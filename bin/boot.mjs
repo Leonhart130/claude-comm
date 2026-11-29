@@ -1529,6 +1529,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		}
 		const since = (name, mtime) => {
 			const t = shownAt(name, mtime), n = dayOf(name)
+			// the last: an undated name whose stat failed - never printed today (its stamp 0 is grandfathered), kept so a row never prints NaN
 			return t !== null ? `${age(Date.now() - t)} ago` : n ? `on ${n.text}` : "at a time nothing says"
 		}
 		// a time nothing says is the start of its LOCAL day (the hours it is compared with are local), else the verdict's stamp
@@ -2553,7 +2554,7 @@ function proveRed() {
 	// (3) POSITIVE CONTROL, the same file with an honest mtime prints that age; (4) one day's TIE: a day-only letter older by
 	// its mtime than a timed one sorting before it (`00h01` < `q`) is named first, and of two replies the later one's age
 	// printed; (5) the legacy row (before 2026-09-08) prints its day, and (6) its tie; (7) an hour that does not round-trip
-	// (`25h00`) and (8) one over 2 min ahead are no time; (9)-(12) below. The expected age is computed from the name before and after the
+	// (`23h60`) and (8) one 3 h ahead (1 h was the wall clock's own hour at the fall-back: review 2 G3) are no time; (9)-(14) below. The expected age is computed from the name before and after the
 	// read, as the row computes it: a slow run or the DST hour is no red. (4) and (6) redden through readdir's sorted order
 	// (tmpfs, where this runs); on a hash-ordered directory the old code was right or wrong by chance. Measured outside the
 	// gate (`REVIEW-boot-age`'s harness, 11-29 CET): the code before red on 12 of the 13 reads (not (10): it printed
@@ -2563,12 +2564,12 @@ function proveRed() {
 		const p2 = (n) => String(n).padStart(2, "0"), day = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`
 		const hm = (d) => `${p2(d.getHours())}h${p2(d.getMinutes())}`, minute = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()).getTime()
 		const now = new Date(), today = day(now), ancient = new Date(now - 400 * 86400000)
-		const ago37 = new Date(now - 37 * 60000), yday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12), fut = new Date(+now + 3600_000)
+		const ago37 = new Date(now - 37 * 60000), yday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12), fut = new Date(+now + 3 * 3600_000)
 		const inF = (n) => join(chIn, n), outF = (n) => join(chOut, n)
 		const timed = inF(`${day(ago37)}-${hm(ago37)}-q.md`), dayOnly = inF(`${today}-q.md`), atOne = inF(`${today}-00h01-q.md`)
 		const r1 = outF(`${today}-00h00-r.md`), r2 = outF(`${today}-${hm(now)}-r.md`)
-		const legY = inF("2026-09-07-y.md"), legX = inF("2026-09-07-00h01-x.md"), bad = inF(`${day(yday)}-25h00-q.md`), ahead = inF(`${day(fut)}-${hm(fut)}-q.md`)
-		const m13 = inF("2026-13-01-10h00-q.md"), feb30 = inF("2026-02-30-q.md"), two = inF(`2026-11-27-x-${day(ago37)}-${hm(ago37)}-q.md`)
+		const legY = inF("2026-09-07-y.md"), legX = inF("2026-09-07-00h01-x.md"), bad = inF(`${day(yday)}-23h60-q.md`), ahead = inF(`${day(fut)}-${hm(fut)}-q.md`)
+		const m13 = inF("2026-13-01-10h00-q.md"), feb30 = inF("2026-02-30-q.md"), late = inF(`${day(yday)}-q.md`), undated = inF("q-undated.md"), two = inF(`2026-11-27-x-${day(ago37)}-${hm(ago37)}-q.md`)
 		const seeded = join(chOut, "answer.md"), aside = join(chOut, "..answer.md.aside")
 		const read = () => { const b = Date.now(), text = rowOf(run(true), "channel:peer").text; return { text, b, a: Date.now() } }
 		// every age the row could have computed while it ran (seconds move during a run), never one fixed instant
@@ -2595,7 +2596,10 @@ function proveRed() {
 			put(two, ancient); R.twoDates = read(); drop(two)
 			// (12) a day that does not exist (`Date.parse` rolls 02-30 to 03-02): no mtime falls on it, even one of 03-02
 			put(feb30, new Date(2026, 2, 2, 12)); R.feb30 = read(); drop(feb30)
-		} finally { drop(timed, dayOnly, atOne, r1, r2, legY, legX, bad, ahead, m13, feb30, two); try { renameSync(aside, seeded) } catch {} }
+			// (13) an mtime AFTER the named day is not on it; (14) a name with no date prints its mtime (review 2 G1, G2)
+			put(late, now); R.late = read(); drop(late)
+			put(undated, now); R.undatedMt = statSync(undated).mtimeMs; R.undated = read(); drop(undated)
+		} finally { drop(timed, dayOnly, atOne, r1, r2, legY, legX, bad, ahead, m13, feb30, late, undated, two); try { renameSync(aside, seeded) } catch {} }
 		const ok = {
 			hour: aged(R.hour, "arrived", minute(ago37)),
 			restored: R.restored.text.includes(`arrived on ${today}`),
@@ -2610,6 +2614,8 @@ function proveRed() {
 			month13: aged(R.month13, "arrived", +ancient),
 			twoDates: R.twoDates.text.includes("arrived on 2026-11-27"),
 			feb30: R.feb30.text.includes("arrived on 2026-02-30"),
+			late: R.late.text.includes(`arrived on ${day(yday)}`),
+			undated: aged(R.undated, "arrived", R.undatedMt),
 		}
 		const red = Object.keys(ok).filter((k) => !ok[k])
 		assert("channel: the age printed is the letter's own time, not its day's midnight", red.length === 0,
