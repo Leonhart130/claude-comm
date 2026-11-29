@@ -15,9 +15,8 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
    (b) **round 5's review**, a sub-agent of the leader session, on a frozen clone at `b1e2998`: `F=$(ls -d
    /tmp/claude-1000/*/6ec88e9a-*/scratchpad/r5/tree)`, brief `$F/BRIEF-review-5.md`, report `$F/REVIEW-reopen-gather-5.md`,
    harness `$F/rv5/`; it runs no cut until pid 3422890 is gone. **After a relay:** the two reviewers (this and (4)) are
-   sub-agents of the leader process, which a `/clear` keeps; wait on their REPORT FILES in ONE background job (`until [ -f
-   $F/REVIEW-reopen-gather-5.md ]; do sleep 60; done`). One is dead when its harness is untouched 30 min with no report
-   (`find $F/rv5 -mmin -30 | head -1` empty; `-newermt '-30 min'` is refused: `find` is bfs in this shell): relaunch it on the same brief (Agent tool, background, the brief's path). **When the chain ends:** copy its three outputs and the log into
+   sub-agents of the leader process, which a `/clear` keeps; wait on their REPORT FILES in ONE background job (`$(ls -d /tmp/claude-1000/*/0f57ace4-*/scratchpad)/wait.sh`: a report is DONE when no `@@SECTION@@` is left - its skeleton comes first). One is dead when its harness is untouched 30 min
+   (`find -mmin -30`; bfs refuses `-newermt`) AND no `while kill -0 3422890` of its own runs (round 5 waits on the chain): relaunch it on the same brief (Agent tool, background, the brief's path). **When the chain ends:** copy its three outputs and the log into
    `exchange/` AND `$F/exchange/round4/` (copies); a survivor is a leg to write. **When the report comes:** dispose it
    (`exchange/WIP-DISPOSITION-reopen-gather-5.md`), fix, arm, mutants, round 6 if a fix is a mechanism. `FINDINGS.md#reopen-gather`
    is current through round 4 (`0a4999e`): add round 5. Cut recipe: `exchange/WIP-reopen-gather-cut/build.mjs` from a frozen
