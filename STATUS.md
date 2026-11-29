@@ -8,19 +8,24 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 *(2026-11-29 relay, 20h47: `2026-11-29.1` shipped (work's 113). On main, NOT released: work's 115 (the gather) and its 111 §3 (a relay's last phase), gate 131/131 at `c9c57cb`, 111 §3's review fixed since (`c8f3ea0`). **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 The owner's rules: after EVERY delivery docs, settings and skills current (measured in work's tree) and a letter to work (11-02); tests never wide while he works (11-05); an adversarial review after EVERY implementation or fix; anything over 1 GB only through `borne`, arranged with work (11-13) - the gate at ≥ 5 000 MB available, announced in one line.)*
 
 000000. **FIRST, WORK'S REQUESTS (the owner, 11-29: theirs first, then mine, then the voice tool).** (1) its 113: DONE, `2026-11-29.1`.
-   (2) **its 115, the gather: round 3 DISPOSED, its fixes WRITTEN, NOT RUN, at `5e42d72`.** Rounds 1-2: `exchange/DISPOSITION-reopen-gather-{1,2}.md`.
-   Round 2's 38 mutants: `exchange/WIP-reopen-gather-mutants-3.log` (27/38 KILLED by their own leg at 20h45, none other; a link; complete at 38
-   lines not starting with `#`; alive if `pgrep -f mut3/a132-cut.mjs` answers). Round 3 (`exchange/REVIEW-reopen-gather-3.md`, 3 should-fix, BY
-   READING: its legs never ran): `exchange/WIP-DISPOSITION-reopen-gather-3.md` F1-F9, fixed in reopen.mjs and boot's E12. **Do, in order, ONE heavy
-   process at a time:** (a) the log at 38: read it, replace the link by a copy; (b) the reviewer's four commands ON `bb868d9` (its "Not checked"):
-   they MEASURE F1-F5; (c) its legs into A132 (the disposition's last column: each rf leg a property), the cut (`exchange/WIP-reopen-gather-cut/`)
-   green on HEAD and the new legs red on `bb868d9`; O1-O8 and a mutant per fixed line; (d) round 4 on a frozen clone (brief as `-brief-3.md`),
-   dispose, fix. 🔴 Never `boot.mjs --prove-red` outside `borne`, even `--only` (LESSONS §17). Then rewrite letter 125 (one line: the gate
-   through `borne`, >= 5 000 MB) and RING it; `borne node bin/boot.mjs`; `install.mjs --release 2026-11-29.2` (text
-   `exchange/WIP-changelog-2026-11-29.2.md`, current to `5e42d72`), the 12 trees, docs/settings/skills in work's tree, **letter 126**: shipped; the
-   timer's NEW name (path tag); 20 min at most and ended while the reading is fresh; `"now"` theirs, bad entries dropped; D3b fixed by a retry
-   timer; its 124 §3 point 4 a later bus option; its 111 §3 answered; **a sub-agent survived my `/clear`, against its §236: the condition - the
-   same process, `/clear`ed not killed, once, 2.1.331.** Its 124 asks nothing else (its §2: measure my own resume, `context.mjs` right after it).
+   (2) **its 115, the gather: round 3 fixed (`5e42d72`) and ARMED in A132 (`1c4144a`, `ae788b9`); round 4 RUNNING.** Rounds 1-3:
+   `exchange/DISPOSITION-reopen-gather-{1,2}.md`, `exchange/WIP-DISPOSITION-reopen-gather-3.md` (its "Measured on bb868d9": F1 F3 F4 F5 F7 confirmed by
+   the reviewer's legs; its harness's zombie lock holder reddened three controls - fixed in A132's copy, `dropLock`). Round 2's 38 mutants: 38/38
+   KILLED by their own leg (`exchange/WIP-reopen-gather-mutants-3.log`, a copy). **A132's cut on `ae788b9`: green (2:50, 70 MB); on bb868d9
+   exactly the 7 new finding legs red, every control green** (`<scratchpad>/r4/{head,old}.out`; scratchpad = session 46f3a7c8's).
+   **Running at the relay:** (i) 17 mutants (O1-O8, R1-R8 minus R4 equivalent, M9/M14 on new text: `exchange/WIP-reopen-gather-cut/mutants-r3.mjs`),
+   log `<scratchpad>/r4/cut/mutants.log`, complete at 17 lines not starting with `#`; a survivor is an arm to strengthen. (ii) **Round 4's
+   reviewer** (a sub-agent; brief `exchange/WIP-reopen-gather-review-brief-4.md`) on the frozen clone `<scratchpad>/r5/tree` at ae788b9; its report
+   `<scratchpad>/r5/tree/REVIEW-reopen-gather-4.md`. **Do:** copy both into `exchange/` (log, report, its `rv4/`), dispose round 4
+   (`exchange/DISPOSITION-reopen-gather-4.md`), fix, arm, mutate; round 5 only if round 4 found a should-fix. 🔴 Never `boot.mjs --prove-red`
+   outside `borne`, even `--only` (LESSONS §17). 🔴 A "runner alive" check by `pgrep -f <pattern>` matches its own waiter's shell: wait on a PID.
+   Then rewrite letter 125 (one line: the gate through `borne`, >= 5 000 MB) and RING it; `borne node bin/boot.mjs`; `install.mjs --release
+   2026-11-29.2` (text `exchange/WIP-changelog-2026-11-29.2.md`, current to `5e42d72`: add the A132 legs), the 12 trees, docs/settings/skills in
+   work's tree, **letter 126**: shipped; the timer's NEW name (path tag, now from the PHYSICAL path); 20 min at most and ended while the reading is
+   fresh; a threshold reached refuses at the hook (no gather); `"now"` theirs, bad entries dropped; D3b fixed by a retry timer, the first tell
+   naming the last try; its 124 §3 point 4 a later bus option; its 111 §3 answered; **a sub-agent survived my `/clear`, against its §236: the
+   condition - the same process, `/clear`ed not killed, once, 2.1.331.** Its 124 asks nothing else (its §2: measure my own resume, `context.mjs`
+   right after it).
    **Also in the gate:** boot's channel age (old NEXT 5) DONE, `ba69ef5`..`5bf9313`, two reviews (`exchange/REVIEW-boot-age{,-2}.md`); its
    15-read arm runs only in `--prove-red`, never yet.
    (3) **its 111 §3: built and fixed on main** - a relay done ends on phase "relayed - its prompt taken by the fresh session"; one
