@@ -5,18 +5,28 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-*(2026-11-29 close: `2026-11-29.1` - work's 113: a usage reading is as old as the last answer behind it (`prompt_cache.expires_at - ttl`, or the process's previous bar when its own values moved), only a fresher one written; an idle session's never wins (`#usage-stale`, A131 27 legs + 10 controls, 53/54 mutants). Four adversarial reviews broke two designs and two versions of the third (`LESSONS.md` §15: my arm was true to my design, not to the field). Installed in 12 trees, letter 119; work's 115 designed (my 120) and AGREED (its 121): build it next. **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 The owner's rules: after EVERY delivery docs, settings and skills current (measured in work's tree) and a letter to work (11-02); tests never wide while he works (11-05); an adversarial review after EVERY implementation or fix; anything over 1 GB only through `borne`, arranged with work (11-13) - the gate at ≥ 5 000 MB available, announced in one line.)*
+*(2026-11-29 close: `2026-11-29.1` - work's 113: a usage reading is as old as the last answer behind it (`prompt_cache.expires_at - ttl`, or the process's previous bar when its own values moved), only a fresher one written; an idle session's never wins (`#usage-stale`, A131 27 legs + 10 controls, 53/54 mutants). Four adversarial reviews broke two designs and two versions of the third (`LESSONS.md` §15: my arm was true to my design, not to the field). Installed in 12 trees, letter 119; work's 115 BUILT on `wip/2026-11-29.2-gather`, not yet gated nor reviewed (item 000000 (2): resume there). **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 The owner's rules: after EVERY delivery docs, settings and skills current (measured in work's tree) and a letter to work (11-02); tests never wide while he works (11-05); an adversarial review after EVERY implementation or fix; anything over 1 GB only through `borne`, arranged with work (11-13) - the gate at ≥ 5 000 MB available, announced in one line.)*
 
 000000. **FIRST, WORK'S REQUESTS (the owner, 11-29: theirs first, then mine, then the voice tool).** (1) **its 113: DONE,
-   `2026-11-29.1`** (`#usage-stale`; its reviews `exchange/REVIEW-usage-stale-1..4.md`). (2) **its 115, NEXT**: `"reopen"` per agent
-   `"gatherMs"` and `"now": ["blocked"]`, `--dry-run` saying WHEN. Its reading of `reopen.mjs` is confirmed (letter 119).
-   **Designed (my 120), AGREED by work (its 121) - BUILD IT**: the gather's end opened by a systemd transient timer, one per
-   agent, `comm-reopen-<project>-<agent>` (measured 11-29: no process while it waits - `sh`+`sleep` 10 MB, a node waiter 53 MB;
-   a duplicate unit name refused; fired 9 s after a 3 s request: `AccuracySec=1s`). Its answers: `gatherMs` ≤ 20 min when the
-   project has a usage threshold, `team.mjs` says so (the 30-min age stays); `"now"` defaults to `["blocked"]` (work adds
-   `"nudge"`); no cap; a refusal at the ring = today's path - say BEFORE re-arming a timer on a refusal for room. 🔴 **First
-   measure, its condition**: a REAL window opened by the timer (a systemd unit's env has no `KITTY_LISTEN_ON`; `reopen.mjs`
-   l. 164 finds a socket for crons, never measured from a unit) - minimized, in the bench, never in the owner's view. (3) **its 111 §3**: a final
+   `2026-11-29.1`** (`#usage-stale`; its reviews `exchange/REVIEW-usage-stale-1..4.md`). (2) **its 115: BUILT, NOT GATED, on branch `wip/2026-11-29.2-gather`** (`b6ed01f`, pushed; main is
+   clean at `bdcee89`). `FINDINGS.md#reopen-gather` (on the branch) has it all. **The witness (work's condition) was RED as
+   designed**: a systemd unit has systemd's PATH, no `kitten` - a real timer refused `kitten @ launch failed (ENOENT)`; given
+   the hook's PATH by `--setenv`, a real minimized window opened, its session started in 889 ms (`exchange/WIP-reopen-gather-
+   timer-witness.mjs`). A fired unit cannot re-arm its own name (measured), so the unit is `comm-reopen-<project>-<agent>-<6
+   chars of the oldest mail's id>` - **tell work, it agreed to the name without the tag**. A132, 19 legs: green. **RESUME, in
+   order:** (a) `git merge wip/2026-11-29.2-gather` into main. (b) The suite through `borne` (≥ 5 000 MB): run 2 had 5 reds,
+   A46 A50 A53 A57 A106, `ERR_MODULE_NOT_FOUND` - MY import of `usage.mjs` into `team.mjs` (those arms copy the bus file by
+   file); reverted on the branch, so expect green, VERIFY. A114a red in run 1, green in run 2, same bytes for it: load
+   (`#relay-death` saw it). (c) The adversarial review: a sub-agent was reviewing a frozen copy (WITH that import) when I
+   relayed - its report, if it finished, is at `ls /tmp/claude-1000/*/dd809f9d-557c-460f-a122-8128a260643e/scratchpad/frozen-gather-1/REVIEW-reopen-gather-1.md` (quote the glob in zsh);
+   if absent, relaunch it on a fresh frozen copy (`cp -a` the tree to your scratchpad) with `exchange/WIP-reopen-gather-review-brief.md`,
+   Opus xhigh, background. Save it as `exchange/REVIEW-reopen-gather-1.md`, fix, re-gate. (d) `node install.mjs --release
+   2026-11-29.2` (or the day's label), write its entry for the agent; install in the 12 trees; docs/settings/skills
+   current in work's tree; **letter 125 to work**: shipped, the timer's name with its tag, their thresholds cap `gatherMs` at
+   20 min (`team.mjs` says so at start), `"now": ["blocked", "nudge"]` is theirs to set, a refusal at the timer's run =
+   today's path (no re-arm on a refusal for room: not done, say so), and its 124's §3 point 4 ("a file written for an agent
+   after its stop, no mail since") taken as a later bus option. My resume read measured 86 k (`context.mjs`), so 250 k holds.
+   (3) **its 111 §3**: a final
    relay phase saying it relayed - NOT small: the arming's replace path reads `phase` to choose replace or refuse (exit 4,
    A129/A130, `#relay-death`), so a new final phase must read as FINISHED there, never "relaying your window": read
    `relay.mjs`'s phase writes and every `phase` reader first, arm a finished record re-armed. **Then mine**: the replace path's
