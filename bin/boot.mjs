@@ -1504,23 +1504,35 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// "arrived 19h ago" (11-29, STATUS NEXT 5) - a row naming what it did not measure. Now the name's HOUR, local as
 		// `date` wrote it (161 of 161 timed names within 1 h of their mtime, measured 11-29); else the mtime when it falls
 		// on the named day; else the day itself, never an age a restored mtime made up. The same time breaks a tie of two
-		// letters of one day, which the day alone leaves to `readdir`'s order.
-		const shownAt = (name, mtime) => {
-			const h = /(\d{4})-(\d{2})-(\d{2})-(\d{2})h(\d{2})/.exec(name || "")
-			if (h && +h[4] < 24 && +h[5] < 60) {
-				const t = new Date(+h[1], +h[2] - 1, +h[3], +h[4], +h[5]).getTime()
-				if (Number.isFinite(t)) return t
+		// letters of one day, which the day alone leaves to `readdir`'s order. Review `REVIEW-boot-age` (11-29), on the first
+		// version: the hour is read off the SAME first date the verdict reads (a name with two dates printed the second's
+		// age), and only when it ROUND-TRIPS (`2026-13-01-10h00` rolled into 2027 and printed "0s ago" while the verdict took
+		// the mtime; `25h00`, `0099`); a time over 2 min ahead is no time (it printed "0s ago", the loudest false "fresh").
+		// A name the verdict cannot date is judged by its mtime, and printed by it.
+		const dayOf = (name) => {
+			const m = /(\d{4})-(\d{2})-(\d{2})(?:-(\d{2})h(\d{2}))?/.exec(name || "")
+			if (!m || nameDate(name) === null) return null
+			const [y, mo, d] = [+m[1], +m[2] - 1, +m[3]], d0 = new Date(y, mo, d)
+			const ok = d0.getFullYear() === y && d0.getMonth() === mo && d0.getDate() === d
+			let at = null
+			if (ok && m[4] !== undefined) {
+				const t = new Date(y, mo, d, +m[4], +m[5])
+				if (t.getDate() === d && t.getHours() === +m[4] && t.getMinutes() === +m[5] && t.getTime() <= Date.now() + 120_000) at = t.getTime()
 			}
-			const d = /(\d{4})-(\d{2})-(\d{2})/.exec(name || "")
-			if (!d) return mtime > 0 ? mtime : null
-			const d0 = new Date(+d[1], +d[2] - 1, +d[3]).getTime(), d1 = new Date(+d[1], +d[2] - 1, +d[3] + 1).getTime()
-			return mtime >= d0 && mtime < d1 ? mtime : null
+			return { text: `${m[1]}-${m[2]}-${m[3]}`, d0: ok ? d0.getTime() : null, d1: ok ? new Date(y, mo, d + 1).getTime() : null, at }
+		}
+		const shownAt = (name, mtime) => {
+			const n = dayOf(name)
+			if (!n) return mtime > 0 ? mtime : null
+			if (n.at !== null) return n.at
+			return n.d0 !== null && mtime >= n.d0 && mtime < n.d1 ? mtime : null
 		}
 		const since = (name, mtime) => {
-			const t = shownAt(name, mtime), d = /(\d{4}-\d{2}-\d{2})/.exec(name || "")
-			return t !== null ? `${age(Date.now() - t)} ago` : d ? `on ${d[1]}` : "at a time nothing says"
+			const t = shownAt(name, mtime), n = dayOf(name)
+			return t !== null ? `${age(Date.now() - t)} ago` : n ? `on ${n.text}` : "at a time nothing says"
 		}
-		const tieOf = (name, mtime, at) => { const t = shownAt(name, mtime); return t === null ? at : t }
+		// a time nothing says is the start of its LOCAL day (the hours it is compared with are local), else the verdict's stamp
+		const tieOf = (name, mtime, at) => { const t = shownAt(name, mtime); if (t !== null) return t; const n = dayOf(name); return n && n.d0 !== null ? n.d0 : at }
 		// 🔴 EVERY LETTER, NEVER "THE NEWEST ONE". The first version of this fix read the date
 		// out of the filename and then handed it `newest()`'s pick - which is still ordered by
 		// MTIME - so a channel holding more than one letter went on deciding by mtime after all.
@@ -2537,38 +2549,72 @@ function proveRed() {
 	}
 
 	// THE AGE PRINTED IS THE LETTER'S OWN TIME (11-29: "arrived 19h ago" for a 17h32 letter at 20h10, the day's UTC midnight).
-	// Four reads, one variable each: (1) the name's hour beats a restored mtime; (2) a day-only name with a restored mtime
-	// prints its day, no age; (3) POSITIVE CONTROL, the same file with an honest mtime prints that age; (4) the TIE of one
-	// day: a day-only letter whose mtime is older than a timed one sorting before it (`00h01` < `a`), named first; and two
-	// replies of one day, the later one's age printed. (4) reddens through readdir's sorted order (tmpfs, where this fixture
-	// is measured): on a hash-ordered directory the old code is right or wrong by chance. Measured on the old code: (1)-(4) red.
+	// One variable per read: (1) the name's hour beats a restored mtime; (2) a day-only name, mtime restored, prints its day;
+	// (3) POSITIVE CONTROL, the same file with an honest mtime prints that age; (4) one day's TIE: a day-only letter older by
+	// its mtime than a timed one sorting before it (`00h01` < `q`) is named first, and of two replies the later one's age
+	// printed; (5) the legacy row (before 2026-09-08) prints its day, and (6) its tie; (7) an hour that does not round-trip
+	// (`25h00`) and (8) one over 2 min ahead are no time; (9)-(12) below. The expected age is computed from the name before and after the
+	// read, as the row computes it: a slow run or the DST hour is no red. (4) and (6) redden through readdir's sorted order
+	// (tmpfs, where this runs); on a hash-ordered directory the old code was right or wrong by chance. Measured outside the
+	// gate (`REVIEW-boot-age`'s harness, 11-29 CET): the code before red on 12 of the 13 reads (not (10): it printed
+	// that mtime's age, right); its first version red on (8)-(12);
+	// 11 mutants of the new lines each red on its own read; a throw at any of the 13 reads leaves the fixture as it found it.
 	{
 		const p2 = (n) => String(n).padStart(2, "0"), day = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`
-		const now = new Date(), ago37 = new Date(now - 37 * 60000), today = day(now), ancient = new Date(now - 400 * 86400000)
-		const timed = join(chIn, `${day(ago37)}-${p2(ago37.getHours())}h${p2(ago37.getMinutes())}-q.md`), dayOnly = join(chIn, `${today}-q.md`)
+		const hm = (d) => `${p2(d.getHours())}h${p2(d.getMinutes())}`, minute = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes()).getTime()
+		const now = new Date(), today = day(now), ancient = new Date(now - 400 * 86400000)
+		const ago37 = new Date(now - 37 * 60000), yday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12), fut = new Date(+now + 3600_000)
+		const inF = (n) => join(chIn, n), outF = (n) => join(chOut, n)
+		const timed = inF(`${day(ago37)}-${hm(ago37)}-q.md`), dayOnly = inF(`${today}-q.md`), atOne = inF(`${today}-00h01-q.md`)
+		const r1 = outF(`${today}-00h00-r.md`), r2 = outF(`${today}-${hm(now)}-r.md`)
+		const legY = inF("2026-09-07-y.md"), legX = inF("2026-09-07-00h01-x.md"), bad = inF(`${day(yday)}-25h00-q.md`), ahead = inF(`${day(fut)}-${hm(fut)}-q.md`)
+		const m13 = inF("2026-13-01-10h00-q.md"), feb30 = inF("2026-02-30-q.md"), two = inF(`2026-11-27-x-${day(ago37)}-${hm(ago37)}-q.md`)
 		const seeded = join(chOut, "answer.md"), aside = join(chOut, "..answer.md.aside")
-		let hour, restoredDay, honest, tieIn, tieOut
+		const read = () => { const b = Date.now(), text = rowOf(run(true), "channel:peer").text; return { text, b, a: Date.now() } }
+		// every age the row could have computed while it ran (seconds move during a run), never one fixed instant
+		const aged = (r, words, t) => { for (let x = r.b; x <= r.a + 500; x += 250) if (r.text.includes(`${words} ${age(x - t)} ago`)) return true; return false }
+		const put = (f, mt) => { writeFileSync(f, "x\n"); if (mt) utimesSync(f, mt, mt) }, drop = (...fs) => fs.forEach((f) => rmSync(f, { force: true }))
+		let R = {}
 		renameSync(seeded, aside)
 		try {
-			writeFileSync(timed, "asked\n"); utimesSync(timed, ancient, ancient)
-			hour = rowOf(run(true), "channel:peer").text; rmSync(timed, { force: true })
-			writeFileSync(dayOnly, "asked\n"); utimesSync(dayOnly, ancient, ancient)
-			restoredDay = rowOf(run(true), "channel:peer").text
-			utimesSync(dayOnly, now, now); honest = rowOf(run(true), "channel:peer").text
-			const early = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 30), atOne = join(chIn, `${today}-00h01-q.md`)
-			utimesSync(dayOnly, early, early); writeFileSync(atOne, "asked\n")
-			tieIn = rowOf(run(true), "channel:peer").text; rmSync(dayOnly, { force: true }); rmSync(atOne, { force: true })
-			// the later reply at this minute, so both are of today at any hour (00h00 and this minute are one file at midnight: harmless)
-			const r1 = join(chOut, `${today}-00h00-r.md`), r2 = join(chOut, `${today}-${p2(now.getHours())}h${p2(now.getMinutes())}-r.md`)
-			writeFileSync(r1, "replied\n"); writeFileSync(r2, "replied\n")
-			tieOut = rowOf(run(true), "channel:peer").text; rmSync(r1, { force: true }); rmSync(r2, { force: true })
-		} finally { for (const f of [timed, dayOnly]) rmSync(f, { force: true }); try { renameSync(aside, seeded) } catch {} }
-		const ok1 = /arrived 3[78]m ago/.test(hour), ok2 = new RegExp(`arrived on ${today}`).test(restoredDay), ok3 = /arrived \d+s ago/.test(honest)
-		const okIn = new RegExp(`${today}-q\\.md arrived`).test(tieIn), okOut = /last reply \d+s ago/.test(tieOut)
-		assert("channel: the age printed is the letter's own time, not its day's midnight", ok1 && ok2 && ok3 && okIn && okOut,
-			`a letter named 37 min ago, mtime 400 d -> "${hour.slice(-24)}" (must say 37-38m); a day-only name, mtime 400 d -> ` +
-			`"${restoredDay.slice(-24)}" (must say its day); the same, mtime now -> ok=${ok3} (POSITIVE CONTROL); one day's tie: ` +
-			`the older letter named first=${okIn}, the later reply's age="${tieOut.slice(0, 40)}"`)
+			put(timed, ancient); R.hour = read(); drop(timed)
+			put(dayOnly, ancient); R.restored = read()
+			put(dayOnly, now); R.honestMt = statSync(dayOnly).mtimeMs; R.honest = read()
+			const early = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 30)
+			utimesSync(dayOnly, early, early); put(atOne); R.tieIn = read(); drop(dayOnly, atOne)
+			// the later reply at this minute, so both are of today at any hour (one file at 00h00: harmless)
+			put(r1); put(r2); R.tieOut = read(); drop(r1, r2)
+			put(legY, ancient); R.legacy = read()
+			const legEarly = new Date(2026, 8, 7, 0, 0, 30); utimesSync(legY, legEarly, legEarly); put(legX); R.legacyTie = read(); drop(legY, legX)
+			put(bad, ancient); R.bad = read(); drop(bad)
+			put(ahead, ancient); R.ahead = read(); drop(ahead)
+			// (9) a letter with NO time ties at its LOCAL midnight: named before `00h01` (east of UTC its UTC midnight came after)
+			put(dayOnly, ancient); put(atOne); R.tieUnknown = read(); drop(dayOnly, atOne)
+			// (10) a month the verdict cannot date is judged by its mtime, and printed by it; (11) of two dates, the verdict's (the first)
+			put(m13, ancient); R.month13 = read(); drop(m13)
+			put(two, ancient); R.twoDates = read(); drop(two)
+			// (12) a day that does not exist (`Date.parse` rolls 02-30 to 03-02): no mtime falls on it, even one of 03-02
+			put(feb30, new Date(2026, 2, 2, 12)); R.feb30 = read(); drop(feb30)
+		} finally { drop(timed, dayOnly, atOne, r1, r2, legY, legX, bad, ahead, m13, feb30, two); try { renameSync(aside, seeded) } catch {} }
+		const ok = {
+			hour: aged(R.hour, "arrived", minute(ago37)),
+			restored: R.restored.text.includes(`arrived on ${today}`),
+			honest: aged(R.honest, "arrived", R.honestMt),
+			tieIn: R.tieIn.text.includes(`${today}-q.md arrived`),
+			tieOut: aged(R.tieOut, "last reply", minute(now)),
+			legacy: R.legacy.text.includes("2026-09-07-y.md arrived on 2026-09-07"),
+			legacyTie: /2026-09-07-y\.md arrived/.test(R.legacyTie.text),
+			bad: R.bad.text.includes(`arrived on ${day(yday)}`),
+			ahead: R.ahead.text.includes(`arrived on ${day(fut)}`),
+			tieUnknown: R.tieUnknown.text.includes(`${today}-q.md arrived on ${today}`),
+			month13: aged(R.month13, "arrived", +ancient),
+			twoDates: R.twoDates.text.includes("arrived on 2026-11-27"),
+			feb30: R.feb30.text.includes("arrived on 2026-02-30"),
+		}
+		const red = Object.keys(ok).filter((k) => !ok[k])
+		assert("channel: the age printed is the letter's own time, not its day's midnight", red.length === 0,
+			`${Object.keys(ok).length} reads (honest is the POSITIVE CONTROL): ` +
+			(red.length ? `RED ${red.map((k) => `${k} -> "${R[k].text.slice(0, 90)}"`).join("; ")}` : "all as the name says"))
 	}
 
 	arm("channel: a peer message goes unanswered", "channel:peer", WARN,
