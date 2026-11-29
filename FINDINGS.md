@@ -5586,6 +5586,38 @@ order:** adoption (orion measured 09-19) → Rust port → value, with atlas's l
 - **`#A20` from 2026-09-04 is still unexplained** (the 09-05 instance was fixed, `#update-signal`). **Run gates
   unfiltered.**
 
+**Moved out of `STATUS.md` on 2026-11-29, at 26 136 B of a 28 000 B tier 0**, the close printing *AMEND THE PROTOCOL* for
+`budget` waved past three times. Verbatim from `STATUS.md` at `7714ae7`, its ▶ NEXT numbers kept; nothing settled by the move.
+
+0000a. **The rename (`2026-11-21.2`): what is left is the owner's call.** Renamed: titles, file headers, help, the boot's
+   first line, the installer's messages, the version notice, the skill's description. **Kept, because something reads
+   them:** the folder `~/Dev/claude-comm` (work's boot reads its `exchange/`; my memory folder is keyed on it), the GitHub
+   repository's name, `.comm/`, `CLAUDE_COMM_*`, the skill id (the leader-expert skill names it), the `[claude-comm]` tag
+   (the eraser, and a tool of work's, recognise bells by it). Changing any of those is a migration with a transition, not
+   an edit. Its review: nothing here or in the 11 fields parses a renamed text; `comm.mjs` and `who.mjs` kept their bytes
+   (A22 at 99.5 %, 279 B left). Named: this repo's own boot hook in `.claude/settings.json` still says `claude-comm:`
+   when node is missing. **Work's 81 ordered `0a`: item 00000.**
+0000. **`2026-11-21.1` (`#withdraw`, A127): what is left.** Work's first real withdrawal: ask what it printed. The
+   review's named ⑥⑦⑧ (`#withdraw`). **The bench (`#bench-geometry`):** `stack` now; it still opens at the size kitty
+   remembers - a tiny one would redden A121 and the relay arms again; its layout is printed, not gated. 🔴 My probe left
+   kitty remembering 205x56 (GNOME will not shrink a minimized window): the owner's next new window opens at that size
+   until he closes one of his own. Its mutants: none written yet - A127's keys are the first to mutate.
+000. **`#hidden-head` (`2026-11-14.1`-`.5`, A125, A126) - what is left.** (a) `.5`'s mutants,
+   `exchange/WIP-hidden-head-mutants-5.json` (74), an evening the owner is not on the machine, one at a time; (b) **a stall
+   remembered across runs**, per window with the screen it froze on - first measure a real frozen Claude Code (SIGSTOP) in
+   a minimized window: what get-text shows, whether keys queue; (c) the capped flow WITH the cursor on a real box that
+   really shrinks; (d) the limits named in `#hidden-head`; (e) the bus's typing through `send-text --stdin`. Probes:
+   `exchange/WIP-hidden-head-probe-*` (start at its `-README.md`). Work's 77: its relay passed on `.5`, 0 alerts.
+
+Moved with them, the same close (its items 6 and 7):
+
+6. **rigel's four memory ideas** (10-25): `claim --machine`, `launch --memory`, memory in `who`, "closed" vs "crashed".
+   **Arm LESSONS §8** (a letter's written time ahead of its file's) **and §11** (a review round starts only on the
+   previous one's green suite). The generated SKILL names every tool: unarmed. `boot --prove-red` is 1-1.6 h: make
+   `#stranded-named`'s one-block harness be `--only` itself.
+7. **A stopped batch leaves `/tmp/comm-attack-*`** (tmpfs; 449 folders deleted by the owner 11-09): say so when stopping
+   one. Sweeping shared `/tmp` is his.
+
 ## `#withdraw` — a request its own author could not take back (2026-11-21, work's letter 78)
 
 **What happened in the field (work, 11-16).** At 06h18 work's leader launched `seo`, an expert of `chef-technique`, in

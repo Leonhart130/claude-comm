@@ -1,4 +1,4 @@
-# STATUS — Claude Toolbox, 2026-11-24 (sessions 4–33)
+# STATUS — Claude Toolbox, 2026-11-29 (sessions 4–34)
 
 Design and gates are in `README.md`; **this file is only what is OPEN.** Keep it short — when it grows,
 fold the settled parts into the README, the carried ones into `FINDINGS.md#carried`.
@@ -43,25 +43,8 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
    its tsv), `.2`, a threshold with an end date, the usage readers, PreToolUse and its `cd` guard's removal; the `echo
    ===` guard is struck. Its tools to take: the night watcher, `remettre-seuils.mjs`, three usage readers, `shells.sh`,
    `veille-memoire.sh`, `garde-borne.mjs` after A110. Its own to keep: boot, relay and close tools.
-0000a. **The rename (`2026-11-21.2`): what is left is the owner's call.** Renamed: titles, file headers, help, the boot's
-   first line, the installer's messages, the version notice, the skill's description. **Kept, because something reads
-   them:** the folder `~/Dev/claude-comm` (work's boot reads its `exchange/`; my memory folder is keyed on it), the GitHub
-   repository's name, `.comm/`, `CLAUDE_COMM_*`, the skill id (the leader-expert skill names it), the `[claude-comm]` tag
-   (the eraser, and a tool of work's, recognise bells by it). Changing any of those is a migration with a transition, not
-   an edit. Its review: nothing here or in the 11 fields parses a renamed text; `comm.mjs` and `who.mjs` kept their bytes
-   (A22 at 99.5 %, 279 B left). Named: this repo's own boot hook in `.claude/settings.json` still says `claude-comm:`
-   when node is missing. **Work's 81 ordered `0a`: item 00000.**
-0000. **`2026-11-21.1` (`#withdraw`, A127): what is left.** Work's first real withdrawal: ask what it printed. The
-   review's named ⑥⑦⑧ (`#withdraw`). **The bench (`#bench-geometry`):** `stack` now; it still opens at the size kitty
-   remembers - a tiny one would redden A121 and the relay arms again; its layout is printed, not gated. 🔴 My probe left
-   kitty remembering 205x56 (GNOME will not shrink a minimized window): the owner's next new window opens at that size
-   until he closes one of his own. Its mutants: none written yet - A127's keys are the first to mutate.
-000. **`#hidden-head` (`2026-11-14.1`-`.5`, A125, A126) - what is left.** (a) `.5`'s mutants,
-   `exchange/WIP-hidden-head-mutants-5.json` (74), an evening the owner is not on the machine, one at a time; (b) **a stall
-   remembered across runs**, per window with the screen it froze on - first measure a real frozen Claude Code (SIGSTOP) in
-   a minimized window: what get-text shows, whether keys queue; (c) the capped flow WITH the cursor on a real box that
-   really shrinks; (d) the limits named in `#hidden-head`; (e) the bus's typing through `send-text --stdin`. Probes:
-   `exchange/WIP-hidden-head-probe-*` (start at its `-README.md`). Work's 77: its relay passed on `.5`, 0 alerts.
+0000a. **Carried, moved 11-29 at 94 % of tier 0** (the close's AMEND, `budget` waved past 3x): the rename's owner's call,
+   `2026-11-21.1`'s leftovers (`#withdraw`, the bench), `#hidden-head`'s - verbatim in `FINDINGS.md#carried`, as open as they were.
 00. **`2026-11-09.1` (`#usage-gate`, its gaps there).** Work has `"refuse": true`, `"reopen"` out for the owner's pause:
    no real reopening yet. `test/teams-real.mjs` 8/8 before changing launch, close or reopen. Suite 511-536 s on 11-24 with A129 (~23 s) and A130 (~12 s); its 600 s ceiling is gone - a hang is now 300 s of SILENCE (`#gate-silence`), so length no longer kills it: speeding it is carried C.
 01. **`2026-11-08.1`'s MUTANTS NOT RUN** - an evening he is inactive (his word 11-08). `node test/mutate.mjs
@@ -85,12 +68,7 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 4. **`who`**: "IDLE, relay armed" (work's (c)); `working` while only a sub-agent runs (show `wake.readTurn`'s turn end).
    Both in `who.mjs`: the bus is at 93 % of A22.
 5. **`channel:` prints "arrived 22h ago" for a letter 1 min old**: the NAME's date (`stampOfName`) - show the mtime.
-6. **rigel's four memory ideas** (10-25): `claim --machine`, `launch --memory`, memory in `who`, "closed" vs "crashed".
-   **Arm LESSONS §8** (a letter's written time ahead of its file's) **and §11** (a review round starts only on the
-   previous one's green suite). The generated SKILL names every tool: unarmed. `boot --prove-red` is 1-1.6 h: make
-   `#stranded-named`'s one-block harness be `--only` itself.
-7. **A stopped batch leaves `/tmp/comm-attack-*`** (tmpfs; 449 folders deleted by the owner 11-09): say so when stopping
-   one. Sweeping shared `/tmp` is his.
+6. **rigel's memory ideas, LESSONS §8 and §11 to arm, a stopped batch's `/tmp` leftovers**: moved 11-29 to `FINDINGS.md#carried`.
 
 **Carried, each still open:** `FINDINGS.md#carried` - B (the registry half of #13 §1), C (tests faster), F (each
 review's named points), the older carried list. Read it before claiming any is done. 🔴 **A33 red TWICE on unchanged bytes**, green on the next run (the 11-24 03h5x close 128/129, its rerun 129/129).
