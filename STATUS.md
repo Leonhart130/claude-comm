@@ -5,32 +5,31 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-*(2026-11-29 close: `2026-11-29.1` - work's 113: a usage reading is as old as the last answer behind it (`prompt_cache.expires_at - ttl`, or the process's previous bar when its own values moved), only a fresher one written; an idle session's never wins (`#usage-stale`, A131 27 legs + 10 controls, 53/54 mutants). Four adversarial reviews broke two designs and two versions of the third (`LESSONS.md` §15: my arm was true to my design, not to the field). Installed in 12 trees, letter 119; work's 115 BUILT on `wip/2026-11-29.2-gather`, not yet gated nor reviewed (item 000000 (2): resume there). **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 The owner's rules: after EVERY delivery docs, settings and skills current (measured in work's tree) and a letter to work (11-02); tests never wide while he works (11-05); an adversarial review after EVERY implementation or fix; anything over 1 GB only through `borne`, arranged with work (11-13) - the gate at ≥ 5 000 MB available, announced in one line.)*
+*(2026-11-29 relay, 19h: `2026-11-29.1` shipped (work's 113). On main, NOT released: work's 115 (the gather) and its 111 §3 (a relay's last phase), gate 131/131 at `c9c57cb`, 111 §3's review fixed since (`c8f3ea0`). **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 The owner's rules: after EVERY delivery docs, settings and skills current (measured in work's tree) and a letter to work (11-02); tests never wide while he works (11-05); an adversarial review after EVERY implementation or fix; anything over 1 GB only through `borne`, arranged with work (11-13) - the gate at ≥ 5 000 MB available, announced in one line.)*
 
-000000. **FIRST, WORK'S REQUESTS (the owner, 11-29: theirs first, then mine, then the voice tool).** (1) **its 113: DONE,
-   `2026-11-29.1`** (`#usage-stale`; its reviews `exchange/REVIEW-usage-stale-1..4.md`). (2) **its 115: BUILT, NOT GATED, on branch `wip/2026-11-29.2-gather`** (`b6ed01f`, pushed; main is
-   clean at `bdcee89`). `FINDINGS.md#reopen-gather` (on the branch) has it all. **The witness (work's condition) was RED as
-   designed**: a systemd unit has systemd's PATH, no `kitten` - a real timer refused `kitten @ launch failed (ENOENT)`; given
-   the hook's PATH by `--setenv`, a real minimized window opened, its session started in 889 ms (`exchange/WIP-reopen-gather-
-   timer-witness.mjs`). A fired unit cannot re-arm its own name (measured), so the unit is `comm-reopen-<project>-<agent>-<6
-   chars of the oldest mail's id>` - **tell work, it agreed to the name without the tag**. A132, 19 legs: green. **RESUME, in
-   order:** (a) `git merge wip/2026-11-29.2-gather` into main. (b) The suite through `borne` (≥ 5 000 MB): run 2 had 5 reds,
-   A46 A50 A53 A57 A106, `ERR_MODULE_NOT_FOUND` - MY import of `usage.mjs` into `team.mjs` (those arms copy the bus file by
-   file); reverted on the branch, so expect green, VERIFY. A114a red in run 1, green in run 2, same bytes for it: load
-   (`#relay-death` saw it). (c) The adversarial review: a sub-agent was reviewing a frozen copy (WITH that import) when I
-   relayed - its report, if it finished, is at `ls /tmp/claude-1000/*/dd809f9d-557c-460f-a122-8128a260643e/scratchpad/frozen-gather-1/REVIEW-reopen-gather-1.md` (quote the glob in zsh);
-   if absent, relaunch it on a fresh frozen copy (`cp -a` the tree to your scratchpad) with `exchange/WIP-reopen-gather-review-brief.md`,
-   Opus xhigh, background. Save it as `exchange/REVIEW-reopen-gather-1.md`, fix, re-gate. (d) `node install.mjs --release
-   2026-11-29.2` (or the day's label), write its entry for the agent; install in the 12 trees; docs/settings/skills
-   current in work's tree; **letter 125 to work**: shipped, the timer's name with its tag, their thresholds cap `gatherMs` at
-   20 min (`team.mjs` says so at start), `"now": ["blocked", "nudge"]` is theirs to set, a refusal at the timer's run =
-   today's path (no re-arm on a refusal for room: not done, say so), and its 124's §3 point 4 ("a file written for an agent
-   after its stop, no mail since") taken as a later bus option. My resume read measured 86 k (`context.mjs`), so 250 k holds.
-   (3) **its 111 §3**: a final
-   relay phase saying it relayed - NOT small: the arming's replace path reads `phase` to choose replace or refuse (exit 4,
-   A129/A130, `#relay-death`), so a new final phase must read as FINISHED there, never "relaying your window": read
-   `relay.mjs`'s phase writes and every `phase` reader first, arm a finished record re-armed. **Then mine**: the replace path's
-   microsecond (`#relay-death`, round 8 F5; §14 first). Work's 115 answer may land first: build it, then 111 §3.
+000000. **FIRST, WORK'S REQUESTS (the owner, 11-29: theirs first, then mine, then the voice tool).** (1) its 113: DONE, `2026-11-29.1`.
+   (2) **its 115, the gather: on main (`e1aaa7c`), gate green at `c9c57cb` (131/131: A132, the import revert held), NOT released -
+   its round-1 reviews say fix first.** `exchange/REVIEW-reopen-gather-1a.md`: the previous session's reviewer, alive through the
+   `/clear`, by reading and a rebuilt harness (I deleted its tree under it: LESSONS §16). **1b**, A132 run on a real frozen copy: in
+   `exchange/REVIEW-reopen-gather-1b.md`, or still in that session's scratchpad (`ls '/tmp/claude-1000/'*/ec720049-6ca4-4576-83cd-4ac16610dbfa/scratchpad/frozen-gather-2/REVIEW-reopen-gather-1.md`);
+   its agent may report to the next session - `ListAgents` before touching that tree. 1a, should fix: **F1** a refusal at the timer's
+   run strands mail at night (usage: an unrung `fyi`, the owner untold; a fire within `retryMs` of a refusal exits, no re-arm; under a
+   threshold end at `min(oldest + gatherMs, reading.at + 30 min - margin)`); **F2** leftover mail starts the clock (age from the oldest
+   asking mail newer than `max(forced close, rec.tried)`); **F3** A132: no hook mid-gather (a leg at 80 %), no `--now` leg, leg 7 runs
+   with the suite's env, not a unit's (`systemctl --user show-environment`); **F4** `comm send`'s "within N min" disagrees with reopen
+   on `now` (one bad entry drops all) and omits "of the next hook". Notes: F7 `--expand-environment=no`, F8 bound `gatherMs` (8.64e15
+   crashes after arming), **F9 A REGRESSION: `liveSock` drops a `tcp:` socket even with no gather**, F10 `gathering` cleared on every
+   exit and `--dry-run` says when, F5 F6 there. **Do:** one disposition of both reviews, fix, a leg and a mutant per finding, the gate
+   through `borne` (a line to work first), a round-2 review. Then `install.mjs --release 2026-11-29.2` (text drafted:
+   `exchange/WIP-changelog-2026-11-29.2.md`, re-read it against the fixes), the 12 trees, docs/settings/skills in work's tree, **letter
+   126**: shipped; the timer's name WITH its tag (`comm-reopen-<project>-<agent>-<6 chars of the oldest mail's id>`, it agreed
+   without); 20 min at most under a threshold; `"now"` theirs; a refusal at the timer's run (after F1); its 124 §3 point 4 a later bus
+   option; its 111 §3 answered (a final phase WAS missing); **a sub-agent survived my `/clear` - its §236 says the opposite: give the
+   condition.** Letter 125 (the gate's line) is written, not rung (its input held text).
+   (3) **its 111 §3: built and fixed on main** - a relay done ends on phase "relayed - its prompt taken by the fresh session"; one
+   `ended()` for both arming reads and `--cancel`, which never writes over an end (`exchange/REVIEW-relayed-phase-1.md`, F1-F3 fixed,
+   A130 31 legs, mutants Ma-Md red; A95 and the suite not run since: the gate above covers them). Ships in `.2`.
+   **Then mine**: the replace path's microsecond (`#relay-death`, round 8 F5; §14 first).
 00000. **RAM, work's 97:** the bench's windows through `systemd-run --slice=agents.slice` so the whole gate fits `borne` (then its
    floor back to 2 500 MB), then the sessions of `launch`/`reopen`/the relay there too (§1, measure first); a memory alert mid-turn
    (§2: `PostToolUse` reads `MemAvailable`). And §13's control: a full `boot.mjs` refuses outside `agents.slice` or under 5 000 MB.
