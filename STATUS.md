@@ -5,33 +5,24 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-*(2026-11-30 relay, 00h05: `2026-11-29.1` shipped (work's 113). On main, NOT released: work's 115 (the gather) and its 111 §3 (a relay's last phase), gate 131/131 at `c9c57cb`, 111 §3's review fixed since (`c8f3ea0`). **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 The owner's rules: after EVERY delivery docs, settings and skills current (measured in work's tree) and a letter to work (11-02); tests never wide while he works (11-05); an adversarial review after EVERY implementation or fix; anything over 1 GB only through `borne`, arranged with work (11-13) - the gate at ≥ 5 000 MB available, announced in one line.)*
+*(2026-11-30 relay, 00h40: `2026-11-29.1` shipped (work's 113). On main, NOT released: work's 115 (the gather, round 5 fixed, its mutants running) and its 111 §3 (a relay's last phase), gate 131/131 at `c9c57cb`, 111 §3's review fixed since (`c8f3ea0`). **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 The owner's rules: after EVERY delivery docs, settings and skills current (measured in work's tree) and a letter to work (11-02); tests never wide while he works (11-05); an adversarial review after EVERY implementation or fix; anything over 1 GB only through `borne`, arranged with work (11-13) - the gate at ≥ 5 000 MB available, announced in one line.)*
 
 000000. **FIRST, WORK'S REQUESTS (the owner, 11-29: theirs first, then mine, then the voice tool).** 113 shipped (`.1`).
-   **(2) its 115, the gather: round 4 fixed (`d491c2b`, `b1e2998`, A132 95 legs), TWO THINGS RUNNING (23h10):**
-   (a) the chain, ONE process, pid 3422890, ~2.6 h: `S=$(ls -d /tmp/claude-1000/*/8f94c186-*/scratchpad/r4)`, `$S/chain.sh` - the cut
-   at `b1e2998` (`$S/base-fix2.out`, must be 95/95), on ae788b9 (`$S/base-old.out`: red for EXACTLY the new legs), the 33 mutants
-   (`$S/cut/mutants.log`; done when `$S/mutants.out` ends "chain done"). Gone without it: run `$S/chain.sh` again, in the background.
-   (b) **round 5's review**, a sub-agent of the leader session, on a frozen clone at `b1e2998`: `F=$(ls -d
-   /tmp/claude-1000/*/6ec88e9a-*/scratchpad/r5/tree)`, brief `$F/BRIEF-review-5.md`, report `$F/REVIEW-reopen-gather-5.md`,
-   harness `$F/rv5/`; it runs no cut until pid 3422890 is gone. **After a relay:** the two reviewers (this and (4)) are
-   sub-agents of the leader process, which a `/clear` keeps; wait on their REPORT FILES in ONE background job (`$(ls -d /tmp/claude-1000/*/0f57ace4-*/scratchpad)/wait.sh`: a report is DONE when no `@@SECTION@@` is left - its skeleton comes first). One is dead when its harness is untouched 30 min
-   (`find -mmin -30`; bfs refuses `-newermt`) AND no `while kill -0 3422890` of its own runs (round 5 waits on the chain): relaunch it on the same brief (Agent tool, background, the brief's path). **When the chain ends:** copy its three outputs and the log into
-   `exchange/` AND `$F/exchange/round4/` (copies); a survivor is a leg to write. **When the report comes:** dispose it
-   (`exchange/WIP-DISPOSITION-reopen-gather-5.md`), fix, arm, mutants, round 6 if a fix is a mechanism. `FINDINGS.md#reopen-gather`
-   is current through round 4 (`0a4999e`): add round 5. Cut recipe: `exchange/WIP-reopen-gather-cut/build.mjs` from a frozen
-   clone's `test/attack.mjs`, `run.mjs <dir> <pkg>`; ~4.5 min, 70 MB. 🔴 Never `boot.mjs --prove-red` outside `borne`, even `--only`
-   (LESSONS §17). 🔴 Wait on a PID, never `pgrep -f` (it matches its own waiter). 🔴 A SIGKILLed lock holder in a fixture is a zombie
-   that holds for good (`#carried`).
-   **Then the release.** Letters: my 125 (the line before, 18h27) is answered by work's 126 (21h27: nothing to ask, waits for the
-   delivery letter); its 124 is unanswered by name - the delivery letter answers 124 and 126. So: **127**, one line (the gate
-   through `borne`, >= 5 000 MB), RUNG; `borne node bin/boot.mjs`; `install.mjs --release 2026-11-29.2` (text
-   `exchange/WIP-changelog-2026-11-29.2.md`, current to `b1e2998`), the 12 trees, docs/settings/skills in work's tree; **128**:
-   shipped; the timer's name (path tag, from the PHYSICAL path); 20 min at most, ended while the reading is fresh; a threshold
-   reached refuses at the hook; `"now"` theirs, bad entries dropped; D3b fixed by a retry timer, the first tell naming the last try;
-   its 124 §3 point 4 a later bus option; its 111 §3 answered; a sub-agent survived my `/clear`, against its §236: the same
-   process, `/clear`ed not killed, twice (23h20, 23h28: 88's report came back after it), 2.1.331. Its 124 §2 (measure my own resume): `context.mjs` after the 23h20 `/clear` and
-   ~20 calls read 91 398 tokens; after 23h28's, ~12 calls, 102 140 - the boot alone not isolated.
+   **(2) its 115, the gather - ROUND 5 DISPOSED AND FIXED (`exchange/WIP-DISPOSITION-reopen-gather-5.md`; F2: a lock that cannot be taken is said, a
+   unit retries by the bounded chain, the dry run probes; F1/F3/F4/F6/F7/F10 legs or fixes; F8, F9 carried). The cut 114/114 on the fix. THREE RUNNING
+   (00h40), each a background job of this process (a `/clear` keeps them): (a) round 4's chain, pid 3422890 (`S=$(ls -d /tmp/claude-1000/*/8f94c186-*/scratchpad/r4)`,
+   done when `$S/mutants.out` ends "chain done"; 10/33 killed at 00h02); (b) MY round-5 chain `C=$(ls -d /tmp/claude-1000/*/7a49451f-*/scratchpad/cut5)`,
+   `$C/chain5.sh`: the cut on b1e2998's code (`$C/base-old.out`: red for exactly the legs that test the new code; v1ro's, F2's, F4's, F6's), then 12 mutants
+   (`$C/mutants.out` ends "chain5 done"; a survivor is a leg to write); (c) the reviewers, sub-agents: round 5 (`F=$(ls -d /tmp/claude-1000/*/6ec88e9a-*/scratchpad/r5/tree)`,
+   `$F/REVIEW-reopen-gather-5.md`: DONE when no `@@SECTION@@` is left; its MUTANTS wait on (a)) and 88's (4). One waiter: `$(ls -d /tmp/claude-1000/*/7a49451f-*/scratchpad)/wait2.sh`.
+   **Then:** read round 5's MUTANTS/SUMMARY against the disposition; A120's new legs (team.mjs: `takeLock`'s why, `lockFault`) are NOT in the cut - the full
+   gate runs them; **round 6**, a review of round 5's diff (a shared primitive changed). Cut recipe: `exchange/WIP-reopen-gather-cut/build.mjs`, `run.mjs <dir> <pkg>`.
+   🔴 Never `boot.mjs --prove-red` outside `borne` (LESSONS §17). 🔴 Wait on a PID, never `pgrep -f`. 🔴 A SIGKILLed lock holder in a fixture is a zombie (`#carried`).
+   **Then the release.** The delivery letter answers work's 124 and 126. So: **127**, one line (the gate through `borne`, >= 5 000 MB), RUNG; `borne node
+   bin/boot.mjs` WITH `exchange/WIP-gate-mem.mjs --out <tsv> --pid <boot's>` beside it (00000's measure, free: what of the gate is outside `agents.slice`;
+   its control passed 00h10, 210 MB seen outside, 220 MB inside); `install.mjs --release 2026-11-29.2` (`exchange/WIP-changelog-2026-11-29.2.md`, current
+   to `b1e2998`: ADD round 5), the 12 trees, docs/settings/skills in work's tree; **128**: shipped, what changed (the gather, the relay's last phase, 88 if
+   merged), and that a sub-agent survives a `/clear` (its §236, twice, 2.1.331).
    (3) **its 111 §3, on main** (a relay ends on phase "relayed - its prompt taken by the fresh session"; A130 31 legs, Ma-Md red;
    `exchange/REVIEW-relayed-phase-1.md` F1-F3 fixed): ships in `.2`. Boot's channel age (old NEXT 5): done, in the gate.
    (4) **its 88 (`who` counts a `claude --bare`): branch `wip/88-bare`, NOT on main. Review 1 disposed and fixed (`b64e569`:
