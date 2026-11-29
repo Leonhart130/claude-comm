@@ -5,6 +5,7 @@
  *   node .comm/bin/reopen.mjs <agent> [--root <dir>]             what wake.mjs runs, detached, from the sender's hook
  *   node .comm/bin/reopen.mjs <agent> [--root <dir>] --now       without waiting out a recent refusal: what a close runs, room having just been freed
  *   node .comm/bin/reopen.mjs <agent> [--root <dir>] --dry-run   what it would do and why, and WHEN: nothing opened, nobody told, no timer armed
+ *                      A chain of retries under way is in no file (its count rides in the unit): `systemctl --user list-timers 'comm-reopen-*'`
  *
  *   .comm/config.json  "reopen": {"<agent>": {"model": "<m>", "effort": "<e>", "say": "<its first prompt, one line>"}}
  *                      mail that asks (not an fyi) for this agent when it is closed: the next hook in the project opens it, in a minimized
@@ -108,10 +109,19 @@ const note = (o, a = agent) => { if (gone()) process.exit(0); try { mkdirSync(di
 // `liveState`'s `comm who` (5 s): the 5 s added is that, no margin (round 3 F9). One that is opening the agent, or waiting for the project's launch
 // lock, holds it longer still - and may then be REFUSED, a hook's run arming no retry: so a unit that waited in vain arms the next try itself
 // (round 3 F1: the strand of round 2's F1 again, through this lock). Bounded by the same 6, counted in the unit; an opening meanwhile clears it,
-// and it fires into nothing. A LOCK THAT CANNOT BE WRITTEN is no holder (round 4 F1): nobody can open it until it can, so no timer, and said so.
+// and it fires into nothing. A LOCK THAT CANNOT BE WRITTEN is no holder (round 4 F1), whatever is left in its folder (round 5 F2): said so, and a
+// unit's run tries again by the same bounded chain - its count needs no write since round 4, and "no timer" stranded the mail a disk full for one
+// minute at a gather's end had refused, until a hook (round 5 F2). A dry run probes it, taking nothing: it said "would open it now" there.
 const KITTEN_MS = 3000, SYSTEMD_MS = 10_000, RETRIES = 6
+if (dryRun) {
+	const f = team.lockFault(join(dir, `${agent}.lock`)); if (f) { say(`would be refused: its lock cannot be taken (${f}): nothing opens it until it can`); process.exit(0) }
+	// what the record says of a chain, as what it is: the last retry written under the lock, never "armed" - a chain that ran without the lock wrote none (round 5 F6)
+	const r = readRec().retry
+	if (r && Number.isInteger(r.n)) say(`the record's last retry: try ${r.n + 1} of ${RETRIES}, ${r.unit}, due ${hhmm(Date.parse(r.at))}; a chain under way writes no file - systemctl --user list-timers 'comm-reopen-*' shows it`)
+	if (TRY) say(`this run is try ${TRY.n + 1} of ${RETRIES} of a chain (COMM_REOPEN_TRY)`)
+}
 const agentLock = dryRun ? {} : team.takeLock(join(dir, `${agent}.lock`), { waitMs: UNIT ? KITTEN_MS + 2 * SYSTEMD_MS + 5000 : 0 })
-if (!dryRun && !agentLock.ok && agentLock.why) { say(`its lock cannot be taken (${agentLock.why}): nothing opens it until it can, no timer tries again; a later hook or a close looks`); process.exit(0) }
+if (!dryRun && !agentLock.ok && agentLock.why) { say(`its lock cannot be taken (${agentLock.why}): nothing opens it until it can.${UNIT ? retryLater(false) : " A later hook or a close looks."}`); process.exit(0) }
 if (!dryRun && !agentLock.ok) { say(`another reopening of it is under way.${UNIT ? retryLater(false) : ""}`); process.exit(0) }
 // its own end: an arm below writes it again (1a F10: every exit of a fired run left an `until` in the past)
 if (UNIT && !dryRun && (readRec().gathering || {}).unit === UNIT) note({ gathering: null })
@@ -191,7 +201,8 @@ const rec = readRec()
 if (rec.tried && rec.tried >= newest) {
 	const why = `it was opened at ${rec.opened_at} for this very mail and is closed again with the mail unread`
 	// keyed on the mail the opening was for, as its own tell was (round 4 F2: behind a leftover the box's oldest is another mail, and it alarmed twice)
-	tell(`rouvert une fois pour ce courrier, et de nouveau fermé sans l'avoir lu`, `${why}. It is not opened again for this mail: a session that dies at its start would otherwise take a boot at every hook. Newer mail opens it again, or a person does.`, rec.opened_for || null)
+	// A RECORD FROM BEFORE round 4 has no `opened_for`: its died tell's `told_for` is that opening's (the opening's note cleared it), so the upgrade alarms no second time (round 5 F4)
+	tell(`rouvert une fois pour ce courrier, et de nouveau fermé sans l'avoir lu`, `${why}. It is not opened again for this mail: a session that dies at its start would otherwise take a boot at every hook. Newer mail opens it again, or a person does.`, rec.opened_for || rec.told_for || null)
 	say(`${why}: not again`)
 	process.exit(0)
 }
@@ -370,10 +381,17 @@ if (checked.status !== 0) {
 
 // THE PROJECT'S LOCK, past the launch (launch.mjs borrows it). A long queue is no refusal of this agent's, but somebody must hear of a lock held for 10 min: something is stuck.
 const got = team.takeLock(join(root, ".comm", "launch.lock"), { waitMs: LOCK_MS })
+if (!got.ok && got.why) {
+	// NOT HELD, UNWRITABLE: it said "held for 10 min" of a lock nobody held, at once (round 5 F2, by reading)
+	const more = retryLater()
+	tell(`le verrou de lancement du projet ne peut pas être pris (${got.why})`, `The project's launch lock cannot be taken (${got.why}): no launch here can read its caps as one step until it can. A later hook looks again.${more}`)
+	say(`the project's launch lock cannot be taken (${got.why}): a later hook looks again.${more}`)
+	process.exit(0)
+}
 if (!got.ok) {
 	const by = got.holder ? ` (pid ${got.holder.pid})` : "", mins = Math.round(LOCK_MS / 60_000), more = retryLater()
 	tell(`le verrou de lancement du projet reste pris depuis ${mins} min${by}`, `The project's launch lock has been held for ${mins} min${by}: every launch here waits behind it. A later hook looks again.${more}`)
-	say(`the project's launch lock stayed held: a later hook looks again${more}`)
+	say(`the project's launch lock stayed held: a later hook looks again.${more}`)
 	process.exit(0)
 }
 lock = got

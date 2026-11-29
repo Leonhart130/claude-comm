@@ -286,6 +286,8 @@ if (capFaults.length) die(`REFUSING to launch '${agent}': ${capFaults.join("; ")
 // A project that declares "reopen" pays for it too, caps or not: a plain launch racing a reopening is two sessions of one agent (a reviewer's fixture, 6 of 6).
 if ((cfg.caps || cfg.reopen) && !printOnly) {
 	const lock = team.takeLock(join(root, ".comm", "launch.lock"))
+	// a lock its folder cannot take is held by nobody: it said "held for 30 s", at once (round 5 F2, by reading)
+	if (!lock.ok && lock.why) die(`this project's launch lock cannot be taken (${lock.why}), so the caps cannot be read as one step. Nothing was opened.`)
 	if (!lock.ok) die(`another launch has held this project's lock for 30 s${lock.holder ? ` (pid ${lock.holder.pid})` : ""}, so the caps cannot be read as one step. Nothing was opened: try again.`)
 	// reopen.mjs is what keeps "once" and "a forced close stands"; only --print may be asked without it
 	if (reopening && !lock.lent) die(`REFUSING --reopen: it is reopen.mjs's own step, under its lock, and that is where "once" and "a forced close stands" are kept. Run: node ${relative(process.cwd(), new URL("reopen.mjs", import.meta.url).pathname)} ${agent}`)

@@ -169,8 +169,22 @@ export function capsCheck(cfg, state) {
 }
 
 // ── ONE LAUNCH AT A TIME: caps read and window opened under one lock, or a burst of reopenings all read the same room ──
+const notAFolder = (d) => `not a folder: ${d}`
 /**
- * Taken, or { ok: false, holder }. A holder whose process is gone is no holder; a parent holding it lends it to its child (reopen -> launch).
+ * What taking the lock at `path` would meet, with nothing taken: a one-byte probe beside it, removed at once. Null when it can be written. A
+ * dry run's (round 5 F2: it said "would open it now" where the run itself said EACCES - it never takes the lock, so it could not see).
+ */
+export function lockFault(path) {
+	let d = dirname(path)
+	try { if (!statSync(d).isDirectory()) return notAFolder(d) } catch (e) { if (e.code !== "ENOENT") return e.code || e.message; d = dirname(d) }
+	const probe = join(d, `.lockprobe-${process.pid}`)
+	try { writeFileSync(probe, "x", { flag: "wx" }) } catch (e) { if (e.code !== "EEXIST") try { unlinkSync(probe) } catch {} return e.code === "ENOTDIR" ? notAFolder(d) : e.code || e.message }
+	try { unlinkSync(probe) } catch {}
+	return null
+}
+/**
+ * Taken, or { ok: false, holder }, or { ok: false, why } when its folder cannot take it. A holder whose process is gone is no holder; a parent
+ * holding it lends it to its child (reopen -> launch).
  * 🔴 TAKING OVER A DEAD HOLDER IS ITS OWN LOCK. Each taker read "stale" and unlinked what was there, so one removed the lock another had just
  * won: a reviewer's six takers after a kill held it two at once, 9 rounds of 25. Now one taker at a time re-reads under `<path>.steal`; nothing can
  * replace a stale file meanwhile (creation needs it gone, and its holder is dead). And a release removes only its own.
@@ -179,27 +193,40 @@ export function takeLock(path, { waitMs = 30_000 } = {}) {
 	const me = { pid: process.pid, start: startTimeOf(process.pid), boot: bootId() }
 	const read = () => { try { return JSON.parse(readFileSync(path, "utf8")) } catch { return null } }
 	const isStale = (h) => { if (h) return processState(h) === "gone"; try { return Date.now() - statSync(path).mtimeMs > 5000 } catch { return false } }
+	// 🔴 A FOLDER THAT CANNOT TAKE IT is no holder, WHATEVER IS LEFT IN IT (round 5 F2, measured): only the first creation said why; behind a
+	// leftover (a dead holder's lock, the empty file a failed write leaves) the same EACCES, EROFS or ENOSPC came from the steal, was swallowed, and
+	// read as "held" - 28 s, then "under way", of a holder that was dead. Every write this makes is exclusive (wx), so one that fails with anything
+	// but EEXIST created nothing, or created the file it then could not fill: removing it removes only its own.
+	const cannot = (e, made) => { if (made) try { unlinkSync(made) } catch {}
+		return { ok: false, why: e.code === "EEXIST" || e.code === "ENOTDIR" ? notAFolder(dirname(path)) : e.code || e.message } }
 	let holder = null
 	for (const t0 = Date.now(); ; nap(50)) {
+		// its own step: `.comm/reopen` a FILE makes mkdir throw EEXIST, which the write's catch below read as "held" (round 5 F2's p9)
+		try { mkdirSync(dirname(path), { recursive: true }) } catch (e) { return cannot(e) }
 		try {
-			mkdirSync(dirname(path), { recursive: true })
 			writeFileSync(path, JSON.stringify(me), { flag: "wx" })
 			const release = () => { const h = read(); if (h && h.pid === me.pid && h.start === me.start) try { unlinkSync(path) } catch {} }
 			process.on("exit", release)
 			return { ok: true, release }
-		} catch (e) { if (e.code !== "EEXIST") return { ok: false, why: e.code || e.message } }
+		} catch (e) { if (e.code !== "EEXIST") return cannot(e, path) }
 		holder = read()
 		if (holder && holder.pid === process.ppid) return { ok: true, lent: true, release: () => {} }
 		// a holder killed: gone by (pid, start, boot). A file with no JSON is a writer between its two calls, or one that died there: old, it is gone too.
 		if (isStale(holder)) {
 			const steal = `${path}.steal`
-			let stolen = false
-			try {
-				writeFileSync(steal, String(process.pid), { flag: "wx" })
-				try { if (isStale(read())) { unlinkSync(path); stolen = true } } catch {}
+			let mine = false
+			try { writeFileSync(steal, String(process.pid), { flag: "wx" }); mine = true } catch (e) {
+				if (e.code !== "EEXIST") return cannot(e, steal)
+				// another taker's, or one that died there: old, it goes - and a folder that cannot let it go cannot take the lock either
+				try { if (Date.now() - statSync(steal).mtimeMs > 5000) unlinkSync(steal) } catch (e2) { if (e2.code !== "ENOENT") return cannot(e2) }
+			}
+			if (mine) {
+				let stolen = false, err = null
+				try { if (isStale(read())) { unlinkSync(path); stolen = true } } catch (e) { if (e.code !== "ENOENT") err = e }
 				try { unlinkSync(steal) } catch {}
-			} catch (e) { if (e.code === "EEXIST") try { if (Date.now() - statSync(steal).mtimeMs > 5000) unlinkSync(steal) } catch {} }
-			if (stolen) continue
+				if (err) return cannot(err)
+				if (stolen) continue
+			}
 		}
 		// past the takeover too: a folder that cannot take the steal file (read-only, full) spun here for ever, and launch.mjs hung instead of refusing
 		if (Date.now() - t0 >= waitMs) return { ok: false, holder }
