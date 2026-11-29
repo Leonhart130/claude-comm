@@ -5,7 +5,7 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-*(2026-11-29 relay, 23h20: `2026-11-29.1` shipped (work's 113). On main, NOT released: work's 115 (the gather) and its 111 §3 (a relay's last phase), gate 131/131 at `c9c57cb`, 111 §3's review fixed since (`c8f3ea0`). **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 The owner's rules: after EVERY delivery docs, settings and skills current (measured in work's tree) and a letter to work (11-02); tests never wide while he works (11-05); an adversarial review after EVERY implementation or fix; anything over 1 GB only through `borne`, arranged with work (11-13) - the gate at ≥ 5 000 MB available, announced in one line.)*
+*(2026-11-29 relay, 23h35: `2026-11-29.1` shipped (work's 113). On main, NOT released: work's 115 (the gather) and its 111 §3 (a relay's last phase), gate 131/131 at `c9c57cb`, 111 §3's review fixed since (`c8f3ea0`). **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 The owner's rules: after EVERY delivery docs, settings and skills current (measured in work's tree) and a letter to work (11-02); tests never wide while he works (11-05); an adversarial review after EVERY implementation or fix; anything over 1 GB only through `borne`, arranged with work (11-13) - the gate at ≥ 5 000 MB available, announced in one line.)*
 
 000000. **FIRST, WORK'S REQUESTS (the owner, 11-29: theirs first, then mine, then the voice tool).** 113 shipped (`.1`).
    **(2) its 115, the gather: round 4 fixed (`d491c2b`, `b1e2998`, A132 95 legs), TWO THINGS RUNNING (23h10):**
@@ -14,7 +14,10 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
    (`$S/cut/mutants.log`; done when `$S/mutants.out` ends "chain done"). Gone without it: run `$S/chain.sh` again, in the background.
    (b) **round 5's review**, a sub-agent of the leader session, on a frozen clone at `b1e2998`: `F=$(ls -d
    /tmp/claude-1000/*/6ec88e9a-*/scratchpad/r5/tree)`, brief `$F/BRIEF-review-5.md`, report `$F/REVIEW-reopen-gather-5.md`,
-   harness `$F/rv5/`; it runs no cut until pid 3422890 is gone. **When the chain ends:** copy its three outputs and the log into
+   harness `$F/rv5/`; it runs no cut until pid 3422890 is gone. **After a relay:** the two reviewers (this and (4)) are
+   sub-agents of the leader process, which a `/clear` keeps; wait on their REPORT FILES in ONE background job (`until [ -f
+   $F/REVIEW-reopen-gather-5.md ]; do sleep 60; done`). One is dead when its harness is untouched 30 min with no report
+   (`find $F/rv5 -newermt '-30 min' | head -1` empty): relaunch it on the same brief (Agent tool, background, the brief's path). **When the chain ends:** copy its three outputs and the log into
    `exchange/` AND `$F/exchange/round4/` (copies); a survivor is a leg to write. **When the report comes:** dispose it
    (`exchange/WIP-DISPOSITION-reopen-gather-5.md`), fix, arm, mutants, round 6 if a fix is a mechanism. `FINDINGS.md#reopen-gather`
    is current through round 4 (`0a4999e`): add round 5. Cut recipe: `exchange/WIP-reopen-gather-cut/build.mjs` from a frozen
