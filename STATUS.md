@@ -7,38 +7,31 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 *(2026-11-29 relay, 23h20: `2026-11-29.1` shipped (work's 113). On main, NOT released: work's 115 (the gather) and its 111 §3 (a relay's last phase), gate 131/131 at `c9c57cb`, 111 §3's review fixed since (`c8f3ea0`). **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 The owner's rules: after EVERY delivery docs, settings and skills current (measured in work's tree) and a letter to work (11-02); tests never wide while he works (11-05); an adversarial review after EVERY implementation or fix; anything over 1 GB only through `borne`, arranged with work (11-13) - the gate at ≥ 5 000 MB available, announced in one line.)*
 
-000000. **FIRST, WORK'S REQUESTS (the owner, 11-29: theirs first, then mine, then the voice tool).** (1) its 113: DONE, `2026-11-29.1`.
-   (2) **its 115, the gather: round 4 DISPOSED AND FIXED (`d491c2b`, `b1e2998`), its cut and mutants RUNNING.** Round 4
-   (`exchange/REVIEW-reopen-gather-4.md`) disposed F1-F12 in `exchange/WIP-DISPOSITION-reopen-gather-4.md`: **F1(b) REVISED** - the
-   retry count rides in the unit (`COMM_REOPEN_TRY=<12 hex of the key>:<n>`), no write needed, which also closes F5 (the run without
-   the agent lock writes nothing); F1(a) a lock error is no holder; F2 `opened_for`; F6; F8 `--root PHYS` and a unit never walks up;
-   F12 ONCE under the launch lock; F9 boot's top-letters filter (measured on the reviewer's fixture: the link warns, `1234-56-78`
-   silent, 11 others unchanged; its prove-red legs NOT run); F10 the lock guard. F7, bind mounts: named, for FINDINGS#carried. A132:
-   +16 legs. **Measured:** the cut at `d491c2b` GREEN 93/93 (266 s, 70 MB). **RUNNING** (started 23h1x, ~2.6 h, ONE process):
-   `S=$(ls -d /tmp/claude-1000/*/8f94c186-*/scratchpad/r4)`, `$S/chain.sh` (pid 3422890):
-   the cut at `b1e2998` on the fix (`$S/base-fix2.out`), on ae788b9 (`$S/base-old.out`: must be red for EXACTLY the new legs), then
-   the 33 mutants (`exchange/WIP-reopen-gather-cut/mutants-r4.mjs`, verdicts `$S/cut/mutants.log`; done when `$S/mutants.out` ends
-   "chain done"). Wait on the PID in ONE background job (`while kill -0 3422890; do sleep 60; done`), never `pgrep -f`; gone without "chain done" (my relay killed it?): run `$S/chain.sh` again, in the background. **Then:** copy the three outputs and the log into `exchange/` (copies, not
-   links); a survivor is a leg to write; round 5 on a NEW frozen clone at the fix's last commit - brief written,
-   `exchange/WIP-reopen-gather-review-brief-5.md` (fill in FROZEN and the commit; lay out `exchange/round{1..4}/` and `exchange/cut/`
-   in the clone as round 4's brief did); update `FINDINGS.md#reopen-gather` (its "Not verified" still says "no retry timer" - stale
-   since round 2; A132's leg count; rounds 2-4). Cut recipe:
-   `exchange/WIP-reopen-gather-cut/build.mjs` from a frozen clone's `test/attack.mjs`, `run.mjs <dir> <pkg>`; ~4.5 min and 70 MB a run.
-   🔴 Never `boot.mjs --prove-red` outside `borne`, even `--only` (LESSONS §17). 🔴 A "runner alive" check by `pgrep -f <pattern>` matches
-   its own waiter's shell: wait on a PID. 🔴 In a fixture, a lock holder SIGKILLed is a zombie that holds for good (`processState`):
-   A132's `dropLock`; the bus's own case named in the round-3 disposition, for FINDINGS#carried.
-   Then rewrite letter 125 (one line: the gate through `borne`, >= 5 000 MB) and RING it; `borne node bin/boot.mjs`; `install.mjs --release
-   2026-11-29.2` (text `exchange/WIP-changelog-2026-11-29.2.md`, current to `b1e2998`), the 12 trees, docs/settings/skills in
-   work's tree, **letter 126**: shipped; the timer's NEW name (path tag, now from the PHYSICAL path); 20 min at most and ended while the reading is
-   fresh; a threshold reached refuses at the hook (no gather); `"now"` theirs, bad entries dropped; D3b fixed by a retry timer, the first tell
-   naming the last try; its 124 §3 point 4 a later bus option; its 111 §3 answered; **a sub-agent survived my `/clear`, against its §236: the
-   condition - the same process, `/clear`ed not killed, once, 2.1.331.** Its 124 asks nothing else (its §2: measure my own resume, `context.mjs`
-   right after it).
-   **Also in the gate:** boot's channel age (old NEXT 5) DONE, `ba69ef5`..`5bf9313`, two reviews (`exchange/REVIEW-boot-age{,-2}.md`); its
-   15-read arm runs only in `--prove-red`, never yet.
-   (3) **its 111 §3: built and fixed on main** - a relay done ends on phase "relayed - its prompt taken by the fresh session"; one
-   `ended()` for both arming reads and `--cancel`, which never writes over an end (`exchange/REVIEW-relayed-phase-1.md`, F1-F3 fixed,
-   A130 31 legs, mutants Ma-Md red; A95 and the suite not run since: the gate above covers them). Ships in `.2`.
+000000. **FIRST, WORK'S REQUESTS (the owner, 11-29: theirs first, then mine, then the voice tool).** 113 shipped (`.1`).
+   **(2) its 115, the gather: round 4 fixed (`d491c2b`, `b1e2998`, A132 95 legs), TWO THINGS RUNNING (23h10):**
+   (a) the chain, ONE process, pid 3422890, ~2.6 h: `S=$(ls -d /tmp/claude-1000/*/8f94c186-*/scratchpad/r4)`, `$S/chain.sh` - the cut
+   at `b1e2998` (`$S/base-fix2.out`, must be 95/95), on ae788b9 (`$S/base-old.out`: red for EXACTLY the new legs), the 33 mutants
+   (`$S/cut/mutants.log`; done when `$S/mutants.out` ends "chain done"). Gone without it: run `$S/chain.sh` again, in the background.
+   (b) **round 5's review**, a sub-agent of the leader session, on a frozen clone at `b1e2998`: `F=$(ls -d
+   /tmp/claude-1000/*/6ec88e9a-*/scratchpad/r5/tree)`, brief `$F/BRIEF-review-5.md`, report `$F/REVIEW-reopen-gather-5.md`,
+   harness `$F/rv5/`; it runs no cut until pid 3422890 is gone. **When the chain ends:** copy its three outputs and the log into
+   `exchange/` AND `$F/exchange/round4/` (copies); a survivor is a leg to write. **When the report comes:** dispose it
+   (`exchange/WIP-DISPOSITION-reopen-gather-5.md`), fix, arm, mutants, round 6 if a fix is a mechanism. `FINDINGS.md#reopen-gather`
+   is current through round 4 (`0a4999e`): add round 5. Cut recipe: `exchange/WIP-reopen-gather-cut/build.mjs` from a frozen
+   clone's `test/attack.mjs`, `run.mjs <dir> <pkg>`; ~4.5 min, 70 MB. 🔴 Never `boot.mjs --prove-red` outside `borne`, even `--only`
+   (LESSONS §17). 🔴 Wait on a PID, never `pgrep -f` (it matches its own waiter). 🔴 A SIGKILLed lock holder in a fixture is a zombie
+   that holds for good (`#carried`).
+   **Then the release.** Letters: my 125 (the line before, 18h27) is answered by work's 126 (21h27: nothing to ask, waits for the
+   delivery letter); its 124 is unanswered by name - the delivery letter answers 124 and 126. So: **127**, one line (the gate
+   through `borne`, >= 5 000 MB), RUNG; `borne node bin/boot.mjs`; `install.mjs --release 2026-11-29.2` (text
+   `exchange/WIP-changelog-2026-11-29.2.md`, current to `b1e2998`), the 12 trees, docs/settings/skills in work's tree; **128**:
+   shipped; the timer's name (path tag, from the PHYSICAL path); 20 min at most, ended while the reading is fresh; a threshold
+   reached refuses at the hook; `"now"` theirs, bad entries dropped; D3b fixed by a retry timer, the first tell naming the last try;
+   its 124 §3 point 4 a later bus option; its 111 §3 answered; a sub-agent survived my `/clear`, against its §236: the same
+   process, `/clear`ed not killed, once, 2.1.331. Its 124 §2 (measure my own resume): `context.mjs` after the 23h20 `/clear` and
+   ~20 calls read 91 398 tokens - the boot alone was not isolated.
+   (3) **its 111 §3, on main** (a relay ends on phase "relayed - its prompt taken by the fresh session"; A130 31 legs, Ma-Md red;
+   `exchange/REVIEW-relayed-phase-1.md` F1-F3 fixed): ships in `.2`. Boot's channel age (old NEXT 5): done, in the gate.
    **Then mine**: the replace path's microsecond (`#relay-death`, round 8 F5; §14 first).
 00000. **RAM, work's 97:** the bench's windows through `systemd-run --slice=agents.slice` so the whole gate fits `borne` (then its
    floor back to 2 500 MB), then the sessions of `launch`/`reopen`/the relay there too (§1, measure first); a memory alert mid-turn
