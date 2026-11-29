@@ -3778,7 +3778,71 @@ the record and the bell; unfed told once a day; restored silent; `settings.local
 silent of it) and A94 (the warning per reason, the fix to type, silent when fed and with no threshold). **Mutated, 12 of 12 killed**, each by
 its own arm and its own leg (baseline green, 5 wide, 540 s). **Measured by work in a real session** (16h20, after a `/clear` on `.2`; its 16h24 letter): the CLI line names its folder, and nothing warned, as predicted. **Not verified:** a threshold note or the daily one read in a real session (none fired); Claude Code's precedence of `settings.local.json` over
 `settings.json` for `statusLine` (taken from the documented order, not measured here); managed settings; a project
-whose sessions all have the statusLine but all idle (the reading then ages honestly, and the note says how old). Work measured, 13h37, that a session already open takes the new statusLine without a restart (the record's `session` became its own): my letter 9's "not measured", closed by the field.
+whose sessions all have the statusLine but all idle (written here as "the reading then ages honestly": **FALSE, measured by work 11-25** - an idle session's bar still refreshes, so `at` stays fresh and its last response's values even overwrote newer ones; `#usage-stale`). Work measured, 13h37, that a session already open takes the new statusLine without a restart (the record's `session` became its own): my letter 9's "not measured", closed by the field.
+
+## `#usage-stale` — an idle session wrote its 25-hour-old usage over the live one (work's 113, 2026-11-29)
+
+**Measured by work** (letter 113, 11-25 05h06): its night watcher read the week fall 77 % -> 61 % twice. A one-second loop on
+`usage.json` caught the writer: `05:03:59 [77, …, "eb93dfe4-…", work]`, then `05:05:05 [61, …, "c09040c1-…", claude-comm]` -
+**my** idle leader session, whose last API response was 2026-11-24T03:15:53Z, 25 h before. `statusline()` stamped `at: now`
+and wrote any reading whose values differed from the file's, so an idle bar's refresh overwrote the live value with its own
+stale one under a fresh age. What it costs: false alarms, and **launch's `"refuse"` and `reopen` read this file** - a stale
+LOW reading can pass a launch over the threshold. My 10-25 "not verified" said such a reading "ages honestly": false, and
+so was `gate()`'s own price ("after 30 idle minutes refused"): an idle bar kept every reading under a minute old.
+
+**Measured.** In 2.1.332's binary: each window comes from one response's headers (`anthropic-ratelimit-unified-{5h,7d}-…`),
+present "only while the API reports it and its resets_at has not passed"; `rate_limits` carries no date. **But the input
+does:** a probe statusLine in this repo's `.claude/settings.local.json` (teeing stdin to the scratchpad, ours run after it),
+in my own session - **2.1.331**, its `version` field and `/proc/<pid>/exe` agree; the machine ran two of each - showed
+`prompt_cache.expires_at` minus its `ttl` (`1h`) at 14:09:21, :40, :51 against a response logged 14:10:00: the main
+conversation's last request. `prompt_cache.requests` went 68 -> 70. The input also carries `cost`, undocumented.
+
+**Three designs, two broken by their review before shipping** (a reviewer sub-agent each, on a frozen copy of the tree: `exchange/REVIEW-usage-stale-{1,2,3,4}.md`; rounds 3 and 4 broke design 3's first two versions too).
+**1 - values** (work's idea, widened: per window `(resets_at, pct)` only moves forward, keep the further on). Armed, 11/11
+mutants killed, and wrong: a fall of the percentage itself (a plan raised, a reset keeping `resets_at`, a stray file with a
+far reset) froze the file high, and since a "behind" reading could not refresh `at`, `gate()` refused every gated agent
+after 30 min, for up to 7 days. Kept windows had no age; merged files named the wrong writer; 5 of its reviewer's 9
+mutants survived. **The arm asserted what I designed, not what a field needs** (form B). **2 - `expires_at` alone.** Its
+review: a subagent's or a refused answer moves `rate_limits` and no `expires_at`, so fresher values were dropped (reasoned:
+nobody measured a subagent's); the clamp of a request dated ahead brought the bug back; a file dated ahead wedged; an
+undated input was silent and the advice could not help; 9 of 12 mutants survived.
+
+**3 - shipped (`bin/usage.mjs` `statusline()`): a reading is as old as the last response behind it.** Its date is the later
+of (1) `expires_at - ttl` and (2) this PROCESS's previous bar, when its own values MOVED since - only a response moves them;
+a window merely gone is no move (Claude Code drops one at its reset). The previous bar is a note per Claude Code process,
+`<runtime>/claude-comm/seen/<sid>.<pid>.<start>.json` - the registry's own rule for which process is the session
+(`sessionPid`) - because a `--resume` of a session open elsewhere gives two live processes one id, and keyed by the id
+each read the other's values as its own moving: 113 back, an idle 61 % kept fresh for hours (its third review, F1). No
+`claude` ancestor: no note, and the reading is marked `unkeyed`, said by the CLI and `gate()`'s line (its fourth review, F3:
+silent, it was design 2's defect back). The note takes the NEW values at each move (kept at the old ones, every later idle bar
+reads as moving - 113 back: the fourth review's worst survivor), and undated bars keep one too (a refused answer after a
+`/clear`). It moves only once the reading it dated is written or found older than the file's (third review, F2),
+at most every 15 s (so evidence (2) is up to 15 s older than the truth); a note ahead of the clock or malformed is no
+evidence and is rewritten; notes go after 2 days. Dated over 60 s ahead: undated. A file over 60 s ahead: no file.
+Written only when FRESHER than the file's (the same values: a minute fresher; a writer change or the same date: none) -
+values are never compared for age, so no idle session's can win, and a fall is taken from the next busy session.
+Undated: shown in the bar, never written, noted in `usage-undated.json` (replaced by a newer one), which `gate()`'s refusal
+and the CLI repeat while under 30 min old, short, naming its project (`a bar 12 s ago (session …) in work had no date to
+be written by: no prompt_cache in its input`). The re-read before the rename (design 2) went: its review measured it
+barely helping (28 vs 32 of 40 rounds of 6 racing bars not ending on the freshest) and it could not be armed - the race is
+named in the code. **Armed: A131** - 27 legs and 10 positive controls, every bar under a FAKE Claude Code process (bash
+named `claude` by `exec -a`, the stub its child as in a session, notes seeded under its real key), and one ORPHANED bar
+(`setsid -f`): this suite runs under a session, so a bar it spawns plainly HAS a `claude` ancestor - my first leg for "no
+ancestor" measured my own session (form B, caught by the leg going red). **Proved red** on the release before. Mutants:
+see the release.
+
+**What a field feels:** `at` is honest, so with no session answering for 30 min a gated launch or reopening IS refused
+until one answers - what `gate()` always said, true only now. A main conversation in one long tool call feeds nothing
+meanwhile, unless its subagents' answers move its values. **Named, not fixed:** a MIXED fleet - one tree on the old bus stamps `at: now` and wins more often than before (fourth
+review, F1: 90 % of 30 min): every tree is installed in the same delivery, and boot's `field:` rows go red on a stale
+`usage.mjs`; the key has no boot id (only the `/tmp` fallback across a reboot, with a recycled pid and start, could collide;
+a mutant dropping the start tick survives, no test recycles a pid); two renders of one process overlapping
+(the older may land last; the next heals it; whether Claude Code overlaps them is not known - round 3, F4); a Claude Code
+that renames `prompt_cache` or its `ttl` makes every reading undated, and every gated launch and reopening refused,
+machine-wide, saying why (F7 - §12's control, a boot row on a new Claude Code, is the place for it). **Not verified:** the
+input after a `/clear`, `--resume`, compaction or a 429, and whether a subagent's answer moves the main session's
+`rate_limits` at all; whether cache reads move `expires_at`; a 5m TTL for real; a real idle session after the fix;
+whether Claude Code lets two live processes hold one session id.
 
 ## `#relay` — a session hands over to a fresh copy of itself, with nobody at the keyboard (2026-10-25)
 

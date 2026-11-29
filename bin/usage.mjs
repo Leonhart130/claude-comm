@@ -18,8 +18,9 @@
  * live. Usage is the ACCOUNT's, so one file for the whole machine, written by whichever session refreshed last.
  *
  * THREE PARTS, each a function the generated stub calls (`.claude/comm-hook.mjs`):
- *   · `statusline(stdin)` - the statusLine's call: the reading written ON CHANGE (115 refreshes in 10 min measured),
- *     its `at` refreshed at most once a minute so the age stays true; returns the line the status bar shows.
+ *   · `statusline(stdin)` - the statusLine's call: the reading, dated by the last response behind it, written when it is
+ *     FRESHER than the file's (115 refreshes in 10 min measured; an idle session's never is, `FINDINGS.md#usage-stale`),
+ *     the same values at most once a minute; returns the line the status bar shows.
  *   · `check(...)` - after each Bash call: an agent whose project set a threshold (`.comm/config.json` `usage`) is told
  *     ONCE per window when the reading reaches it, with its age and WHOSE session wrote it, and its leader gets a bus
  *     message pointing at `.comm/usage/<agent>.md`. The bell stays a pointer: the value is in the file, and in the note.
@@ -34,10 +35,11 @@
  * at install alone could never be seen. So the reading records its project, every note names it, and an agent whose own
  * session has no statusLine of the bus is told once a day.
  */
-import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync } from "node:fs"
+import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, rmSync, readdirSync } from "node:fs"
 import { join, resolve, relative, basename } from "node:path"
 import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
+import { sessionPid, startTimeOf } from "./session-registry.mjs"
 
 // The registry's formula (session-registry.mjs `registryDir`), so the test seam is the same: CLAUDE_COMM_RUNTIME.
 export function usagePath() {
@@ -87,15 +89,15 @@ export function read() {
  * THE SAME CALCULATION AS check(): its own threshold over the project's, reached at >=.
  * NOT KNOWING REFUSES: no reading, one over 30 min old, one from before its window's reset, one without the week. A frozen reading has lied by 20 points, on the comfortable side (work, 10-31).
  * The 5-hour window alone may be absent, and then compares nothing: measured so on this account, 11-09, with sessions running. A week absent was never measured.
- * 30 min is a choice, not a measurement: work and I kept it, 11-09. Its price: at night with nothing running the agent waits for a person, and the first launch by hand after 30 idle minutes is refused until a session has answered.
+ * 30 min is a choice, not a measurement: work and I kept it, 11-09. Its price: at night with nothing running the agent waits for a person, and the first launch by hand after 30 idle minutes is refused until a session has answered - true only since 11-29: before, an idle session's bar kept `at` fresh (`FINDINGS.md#usage-stale`).
  * `key` is what a refusal is told once per: a window of usage and the threshold reached (another agent's own threshold is news), or a local day of not knowing.
  */
 const MAX_AGE_MS = 30 * 60_000
 export function gate(cfg, agent, now = Date.now(), r = read()) {
 	const Ts = thresholdsFor(cfg && cfg.usage, agent)
 	if (!Object.keys(Ts).length) return { ok: true, line: "" }
-	const unknown = (why) => ({ ok: false, why, key: `unknown-${ymd(new Date(now))}`,
-		next: `Not knowing is not room. Only a session's statusLine writes a reading: if none is running, start one by hand in this project (claude), let it answer once, then try again. To look: node .comm/bin/usage.mjs` })
+	const unknown = (why, u = undatedNote(now)) => ({ ok: false, why: u ? `${why} - ${u}` : why, key: `unknown-${ymd(new Date(now))}`,
+		next: `Not knowing is not room. A reading is as old as the last answer of a session with the bus's statusLine: let one answer once (if none is running, start one by hand in this project: claude), then try again. To look: node .comm/bin/usage.mjs` })
 	if (!r) return unknown("there is no usage reading on this machine")
 	const age = now - r.at
 	if (age < -60_000) return unknown(`the usage reading is dated ${ago(-age)} ahead of this clock`)
@@ -113,31 +115,96 @@ export function gate(cfg, agent, now = Date.now(), r = read()) {
 	}
 	if (late.length) return unknown(`the usage reading is from before its reset (${late.join(", ")})`)
 	if (!seen.length || absent.includes("week")) return unknown(`the usage reading does not hold ${absent.join(" or ")}, and '${agent}' has a threshold there`)
-	return { ok: true, line: `${seen.join(", ")}, read ${ago(age)} ago` }
+	return { ok: true, line: `${seen.join(", ")}, read ${ago(age)} ago${r.unkeyed ? " (dated by its requests only: no claude process above its bar)" : ""}` }
 }
 
 // `project` is the stub's own root, passed by it - never the session's cwd (an identity comes from the stub's location).
+//
+// A READING IS AS OLD AS THE LAST RESPONSE BEHIND IT, NOT ITS BAR (work's 113, 11-25; `FINDINGS.md#usage-stale`). An idle
+// session's bar keeps refreshing with its LAST response's rate_limits: one of mine, 25 h old, wrote 61 % over 77 % under
+// `at: now`, and launch's "refuse" reads this file. rate_limits carries no date, so a reading is dated by two pieces of
+// evidence, the later one: (1) `prompt_cache.expires_at` minus its TTL, the main conversation's last request (measured
+// 11-29 on 2.1.331: 14:09:21, :40, :51 against a response logged 14:10:00); (2) THIS session's own values having moved
+// since its previous bar - only a response moves them, and a subagent's or a refused one's moves no expires_at (its second
+// review, F1, S4) - dated by that previous bar. A window merely gone is no evidence: Claude Code drops one at its reset.
+// That note is the Claude Code PROCESS's, not the session id's: a --resume of a session open elsewhere gives two live
+// processes one id, and each would read the other's values as its own moving (its third review, F1). No `claude`
+// ancestor, no note - and the reading SAYS so (`unkeyed`, in the CLI and gate()'s line): a subagent's answer is then not seen
+// (its fourth review, F3). It moves only once the reading it dated is written, or found older than the file's (third, F2).
+// Then it is written only when FRESHER than the file's: values are never compared for age, so no idle session's can win,
+// and a fall of the percentage (a plan raised) is taken from the next busy session (an earlier fix kept the higher value
+// and froze the file for days: its first review, F1). No date at all - no `prompt_cache` yet after a start or a `/clear`,
+// one dated over a minute ahead of this clock (F2) - is shown in the bar, never written, and noted for gate() to say
+// (F5). A file dated ahead of the clock is no file (F3). The same values are rewritten at most once a minute of answers.
+// NAMED, NOT ARMED: two bars may race between the read and the rename; the loser was fresher than the file it replaced,
+// and the next fresher answer heals it (the second review measured 28 of 40 rounds of 6 bars not ending on the freshest).
+const TTL_S = { "5m": 300, "1h": 3600 }, SKEW_MS = 60_000, SEEN_MS = 15_000
+const seenDir = () => join(resolve(usagePath(), ".."), "seen")
+// the registry's rule for which process is the session (sessionPid: the nearest `claude` ancestor), and its start, so a recycled pid is another key
+export function seenKey(sid, from = process.pid) {
+	if (typeof sid !== "string" || !sid) return null
+	const pid = sessionPid(from), start = pid ? startTimeOf(pid) : null
+	return pid && start !== null ? `${sid.replace(/[^\w-]/g, "_")}.${pid}.${start}` : null
+}
+export const undatedPath = () => join(resolve(usagePath(), ".."), "usage-undated.json")
 export function statusline(raw, now = Date.now(), { project = null } = {}) {
-	let rl = null, sid = null
-	try { const j = JSON.parse(raw); rl = j && j.rate_limits; sid = j && j.session_id } catch { return "" }
+	let rl = null, sid = null, pc = null
+	try { const j = JSON.parse(raw); rl = j && j.rate_limits; sid = j && j.session_id; pc = j && j.prompt_cache } catch { return "" }
 	if (!rl || typeof rl !== "object") return ""
 	const win = (x) => x && Number.isFinite(x.used_percentage) ? { pct: x.used_percentage, resets_at: Number(x.resets_at) || null } : null
-	const r = { v: 1, at: now, five_hour: win(rl.five_hour), seven_day: win(rl.seven_day), session: typeof sid === "string" ? sid : null,
-		project: typeof project === "string" ? project : null }
-	if (!r.five_hour && !r.seven_day) return ""
-	const prev = read()
-	// A change of writer alone is NOT a change: the file names the session that wrote these values, at the age it says,
-	// which stays true while another one reports the same; making it a change would double the writes of two projects.
-	const same = prev && WINDOWS.every(([, w]) => JSON.stringify(prev[w]) === JSON.stringify(r[w]))
-	if (!same || now - prev.at >= 60_000) {
-		try {
-			const p = usagePath(), tmp = `${p}.${process.pid}.tmp`
-			mkdirSync(resolve(p, ".."), { recursive: true })
-			writeFileSync(tmp, JSON.stringify(r) + "\n")
-			renameSync(tmp, p)
-		} catch { /* the bar still shows the value; only the other sessions miss it */ }
+	const cur = { five_hour: win(rl.five_hour), seven_day: win(rl.seven_day) }
+	if (!cur.five_hour && !cur.seven_day) return ""
+	const line = [cur.five_hour && `5h ${pct(cur.five_hour.pct)}`, cur.seven_day && `7d ${pct(cur.seven_day.pct)}`].filter(Boolean).join(" · ")
+	// (1) the main conversation's last request
+	const ttl = pc && typeof pc === "object" ? TTL_S[pc.ttl] : undefined
+	let at = ttl && Number.isFinite(pc.expires_at) ? (pc.expires_at - ttl) * 1000 : null
+	let why = at !== null ? null : !pc || typeof pc !== "object" ? "no prompt_cache in its input"
+		: !ttl ? `a prompt_cache TTL it does not know (${JSON.stringify(pc.ttl)})` : "prompt_cache.expires_at not a number"
+	if (at !== null && at > now + SKEW_MS) { why = `its last request dated ${ago(at - now)} ahead of this clock`; at = null }
+	// (2) its own values moved since its previous bar
+	let note = null, key = null
+	try {
+		key = seenKey(sid)
+		if (key) {
+			const sp = join(seenDir(), `${key}.json`)
+			let m = null
+			try { m = JSON.parse(readFileSync(sp, "utf8")) } catch {}
+			const sound = !!m && !!m.v && typeof m.v === "object" && Number.isFinite(m.seen) && m.seen <= now
+			const moved = sound && WINDOWS.some(([, w]) => cur[w] && JSON.stringify(cur[w]) !== JSON.stringify(m.v[w] || null))
+			if (moved && (at === null || m.seen > at)) { at = m.seen; why = null }
+			if (!sound || moved || now - m.seen >= SEEN_MS) note = { sp, first: !m }
+		}
+	} catch { /* evidence (1) still holds */ }
+	const saveNote = () => { if (note) try { mkdirSync(seenDir(), { recursive: true }); writeFileSync(note.sp, JSON.stringify({ seen: now, v: cur })); if (note.first) prune(seenDir(), now) } catch {} }
+	if (at === null) {
+		saveNote()
+		try { const u = JSON.parse(readFileSync(undatedPath(), "utf8")); if (now - u.at < SKEW_MS && u.at <= now) return line } catch {}
+		try { writeFileSync(undatedPath(), JSON.stringify({ at: now, why, session: typeof sid === "string" ? sid : null, project: typeof project === "string" ? project : null })) } catch {}
+		return line
 	}
-	return [r.five_hour && `5h ${pct(r.five_hour.pct)}`, r.seven_day && `7d ${pct(r.seven_day.pct)}`].filter(Boolean).join(" · ")
+	const r = { v: 1, at: Math.min(now, at), ...cur, session: typeof sid === "string" ? sid : null, project: typeof project === "string" ? project : null, ...(key ? {} : { unkeyed: true }) }
+	let prev = read()
+	if (prev && prev.at > now + SKEW_MS) prev = null
+	// A change of writer alone is NOT a change (it would double the writes of two busy projects).
+	if (!prev || (r.at > prev.at && (r.at - prev.at >= 60_000 || WINDOWS.some(([, w]) => JSON.stringify(prev[w]) !== JSON.stringify(r[w]))))) {
+		const p = usagePath(), tmp = `${p}.${process.pid}.tmp`
+		try { mkdirSync(resolve(p, ".."), { recursive: true }); writeFileSync(tmp, JSON.stringify(r) + "\n"); renameSync(tmp, p); saveNote() }
+		catch { try { rmSync(tmp, { force: true }) } catch {} /* the bar still shows the value; only the other sessions miss it, and its note keeps the evidence */ }
+	} else saveNote()
+	return line
+}
+// One note per session, so a tmpfs of them: those not seen for 2 days go, looked at once an hour, when a new one is made.
+function prune(dir, now) {
+	const mark = join(dir, ".pruned")
+	try { if (now - JSON.parse(readFileSync(mark, "utf8")).at < 3600_000) return } catch {}
+	try { writeFileSync(mark, JSON.stringify({ at: now })) } catch { return }
+	for (const f of readdirSync(dir)) if (f.endsWith(".json")) try { const m = JSON.parse(readFileSync(join(dir, f), "utf8")); if (!(now - m.seen < 2 * 86400_000)) rmSync(join(dir, f), { force: true }) } catch {}
+}
+// What gate() and the CLI add to "no reading": sessions DID answer, and theirs could not be dated.
+export function undatedNote(now = Date.now()) {
+	try { const u = JSON.parse(readFileSync(undatedPath(), "utf8"))
+		return now - u.at < MAX_AGE_MS && u.at <= now ? `a bar ${ago(now - u.at)} ago${sess(u)}${u.project ? ` in ${basename(u.project)}` : ""} had no date to be written by: ${u.why}` : ""
+	} catch { return "" }
 }
 
 export function check({ projectRoot, agentRoot, bus, now = Date.now() }) {
@@ -205,10 +272,12 @@ if (process.argv[1] && process.argv[1] === fileURLToPath(import.meta.url)) {
 	if (process.argv.includes("--json")) { console.log(JSON.stringify(r)); process.exit(r ? 0 : 1) }
 	if (!r) {
 		console.log(`no usage reading on this machine (${usagePath()}): a session's statusLine writes it - a project opts in with\n` +
-			`"usage": {"statusLine": true} in .comm/config.json, then re-runs install.mjs`)
+			`"usage": {"statusLine": true} in .comm/config.json, then re-runs install.mjs${(() => { const u = undatedNote(); return u ? `\n${u}` : "" })()}`)
 		process.exit(1)
 	}
 	const age = ago(Date.now() - r.at)
 	for (const [key, w] of WINDOWS) if (r[w]) console.log(`${key.padEnd(8)} ${pct(r[w].pct).padStart(5)}${r[w].resets_at ? `   resets ${when(r[w].resets_at)}` : ""}`)
-	console.log(`read ${age} ago by the statusLine of a session ${r.project ? `in ${r.project}` : "whose project was not recorded (a bus older than 2026-10-31.2)"}${sess(r)}`)
+	console.log(`read ${age} ago by the statusLine of a session ${r.project ? `in ${r.project}` : "whose project was not recorded (a bus older than 2026-10-31.2)"}${sess(r)} - its age is its last answer's`)
+	if (r.unkeyed) console.log("dated by its requests only: no claude process was found above its bar, so a subagent's or a refused answer is not seen")
+	if (Date.now() - r.at > MAX_AGE_MS) { const u = undatedNote(); if (u) console.log(u) }
 }

@@ -7,15 +7,16 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 *(2026-11-24 close: `2026-11-23.2` - work's 93: a relay's watcher that dies says so, and one dead without a word is seen from outside (a keeper, its stderr kept, a log of every relay that did not happen, a reaper at any Stop; `#relay-death`); the arming's replace judged by PHASE (A129 36 legs, A130 25 headless, 29 mutants). Nine adversarial reviews: rounds 5-7 found my own keyboard-hold patch worse than its race - removed (`LESSONS.md` §14). The 23h20 OOM that took the desktop: my gate ran outside `borne` on a September figure; it is 1-2.4 GB, its bench OUTSIDE `agents.slice` (§13). **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 The owner's rules: after EVERY delivery docs, settings and skills current (measured in work's tree) and a letter to work (11-02); tests never wide while he works (11-05); an adversarial review after EVERY implementation or fix; anything over 1 GB only through `borne`, arranged with work (11-13) - the gate at ≥ 5 000 MB available, announced in one line (letters 96-107).)*
 
-000000. **FIRST, WORK'S REQUESTS (the owner, 11-29: theirs first, then mine, then the voice tool), my letter 116:** (1) **its
-   113**: `usage.mjs` `statusline()` lets an IDLE session rewrite `usage.json` with its last, 25 h old `rate_limits` and a fresh
-   `at` (it was MY idle session, c09040c1, 11-25 05h05: 61 % over 77 %) - launch/reopen's `"refuse"` reads that file. Fix (its
-   idea): for one `resets_at`, `used_percentage` never falls - a lower one is stale, not written; a reset changes `resets_at`.
-   Arm it. (2) **its 115**: `"reopen"` per agent `"gatherMs"` (open only when the oldest asking mail is that old) and `"now":
-   ["blocked"]`, `--dry-run` saying WHEN - reread `reopen.mjs` first and confirm what it already batches (its reading: l. 142, 151,
-   160). (3) **its 111 §3**: a final relay phase that says it relayed. `.2` held at work: two real relays, no `.log.jsonl`, no
-   `.died.md` (its 111). **Then mine**: the replace path's microsecond (`#relay-death`, round 8 F5: the watcher notes "typing the
-   /clear" UNDER THE RECORD'S LOCK the arming holds; then "checking" replaceable, another session's watcher never; §14 first).
+000000. **FIRST, WORK'S REQUESTS (the owner, 11-29: theirs first, then mine, then the voice tool).** (1) **its 113: DONE,
+   `2026-11-29.1`** - a usage reading is as old as the last answer behind it (`#usage-stale`, A131; four reviews broke two
+   designs and two versions of the third, `exchange/REVIEW-usage-stale-1..4.md`). (2) **its 115, NEXT**: `"reopen"` per agent
+   `"gatherMs"` and `"now": ["blocked"]`, `--dry-run` saying WHEN. Its reading of `reopen.mjs` is confirmed (letter 118/119).
+   The open design point: what opens at the gather's end when every agent idles (today: "the next hook") - a light waiter,
+   one per agent (an `sh` sleep costs ~2 MB; a node waiter 53 MB), shown to work BEFORE building. (3) **its 111 §3**: a final
+   relay phase saying it relayed. **Then mine**: the replace path's microsecond (`#relay-death`, round 8 F5; §14 first).
+   🔎 **A probe is still on**: `.claude/settings.local.json` (gitignored) tees my statusLine input to an `sl-probe.jsonl`
+   whose path is in that file. After the next `/clear`, read its lines past the clear (does `rate_limits` survive a `/clear`?
+   `prompt_cache`?), put the answer in `#usage-stale`'s "not verified", then DELETE that settings file.
 00000. **RAM, work's 97:** the bench's windows through `systemd-run --slice=agents.slice` so the whole gate fits `borne` (then its
    floor back to 2 500 MB), then the sessions of `launch`/`reopen`/the relay there too (§1, measure first); a memory alert mid-turn
    (§2: `PostToolUse` reads `MemAvailable`). And §13's control: a full `boot.mjs` refuses outside `agents.slice` or under 5 000 MB.

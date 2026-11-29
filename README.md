@@ -189,7 +189,7 @@ tells the owner and the leader. `team.mjs --board`: by chief, each member's stat
 `team.mjs --withdraw <x>` (`FINDINGS.md#withdraw`): the caller's own request on `x` goes - the caller is its session, another's request cannot be named -
 recorded in `.comm/withdrawn.jsonl`, not in the delivery log; a launch over a chief, and a close refused for another's request, print it.
 
-**Under a usage threshold** (since `2026-11-09.1`, `FINDINGS.md#usage-gate`). A reopening is refused at the agent's threshold in `"usage"`, or with no reading under 30 min old, and only the leader hears it, once per window of usage. `"usage": {"refuse": true}` holds an ordinary launch to the same, with no flag past it; a threshold alone stays advice.
+**Under a usage threshold** (since `2026-11-09.1`, `FINDINGS.md#usage-gate`). A reopening is refused at the agent's threshold in `"usage"`, or with no reading under 30 min old (since `2026-11-29.1` its age is its last answer's, not its status bar's: `FINDINGS.md#usage-stale`), and only the leader hears it, once per window of usage. `"usage": {"refuse": true}` holds an ordinary launch to the same, with no flag past it; a threshold alone stays advice.
 
 ## Refs resolve for the READER, not the writer
 

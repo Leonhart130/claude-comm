@@ -8106,7 +8106,7 @@ else if(a.includes("set-user-vars")){if(fs.existsSync(D+"/nomark"))process.exit(
 		usage2({ week: 98, refuse: true, agents: { e1: { week: 10 } } }); reading(50)
 		ok124.itIsTheLaunchedAgentsThreshold = refused(laun("e1", "--print"), /threshold for 'e1' is 10 %/) && passes(laun("x1", "--print"), "x1")
 		usage2({ week: 98, refuse: true }); reading(5, { at: Date.now() - 31 * MIN })
-		ok124.anOldReadingRefusesALaunch = refused(laun("e1", "--print"), /31 min old[\s\S]*statusLine writes a reading/)
+		ok124.anOldReadingRefusesALaunch = refused(laun("e1", "--print"), /31 min old[\s\S]*as old as the last answer of a session with the bus's statusLine/)
 		reading(5); fkReset()
 		const yesWin = laun("e1", "--minimized")
 		ok124.underItTheLaunchSaysTheReading = yesWin.status === 0 && /usage: {2}week 5 % \(threshold 98 %\)/.test(yesWin.stdout) && fkLaunches().length === 1
@@ -8424,8 +8424,10 @@ else if(a.includes("set-user-vars")){if(fs.existsSync(D+"/nomark"))process.exit(
 	delete env93.CLAUDE_COMM_AGENT
 	const uFile = join(r93, "rt", "claude-comm", "usage.json")
 	const uAt = () => { try { return JSON.parse(readFileSync(uFile, "utf8")).at } catch { return null } }
+	// each call a session whose last request was one second after the previous one's: since 11-29 a reading is dated by it (A131)
+	let t93 = Math.floor(Date.now() / 1000) - 600
 	const bar = (rl) => (spawnSync(process.execPath, [join(r93, "ex", ".claude", "comm-hook.mjs"), "statusline"], { cwd: join(r93, "ex"), encoding: "utf8", env: env93,
-		input: JSON.stringify({ session_id: "a93", ...(rl ? { rate_limits: rl } : {}) }) }).stdout || "")
+		input: JSON.stringify({ session_id: "a93", ...(rl ? { rate_limits: rl } : {}), prompt_cache: { ttl: "1h", expires_at: (t93 += 1) + 3600 } }) }).stdout || "")
 	const rl = (fh, sd, wk) => ({ five_hour: { used_percentage: fh, resets_at: 1900000000 }, seven_day: { used_percentage: sd, resets_at: wk } })
 	const post = (agent) => { const dir = agent === "leader" ? r93 : join(r93, agent)
 		const out = spawnSync(process.execPath, [join(dir, ".claude", "comm-hook.mjs"), "post-tool"], { cwd: dir, encoding: "utf8", env: env93, input: JSON.stringify({ hook_event_name: "PostToolUse" }) }).stdout || ""
@@ -8475,6 +8477,167 @@ else if(a.includes("set-user-vars")){if(fs.existsSync(D+"/nomark"))process.exit(
 		`UNFED: ex's statusLine removed -> ${/NO usage reading/.test(unfed) ? "told" : `SILENT ("${unfed.slice(0, 60)}")`}, naming the writer=${/ANOTHER project/.test(unfed)}; again the same day -> ${/NO usage reading/.test(unfedAgain) ? "TOLD AGAIN" : "silent"}; ` +
 		`restored -> ${refed ? `SAID: ${refed.slice(0, 60)}` : "silent"}; the leader's hidden by a settings.local.json of its own -> ${/NO usage reading/.test(hidden) ? "told" : "SILENT"}; ` +
 		`CONTROL every fed case silent of it=${![first, second, lead, newWindow, foreign, below].some((t) => /NO usage reading/.test(t))}`)
+}
+
+// A131 — A USAGE READING IS AS OLD AS THE LAST RESPONSE BEHIND IT, AND ONLY A FRESHER ONE IS WRITTEN (work's 113, 11-25;
+// FINDINGS.md#usage-stale). An idle session's bar still refreshes with its LAST response's rate_limits: work logged an idle session of
+// mine writing 61 % over 77 %, 25 h old, under a fresh `at`, and launch's "refuse" reads this file. A reading is dated by the later of
+// `prompt_cache.expires_at` minus its TTL (the main conversation's last request, measured 11-29) and this PROCESS's previous bar when its
+// own values moved since (a subagent's or a refused answer moves no expires_at). Every bar runs under a FAKE CLAUDE CODE PROCESS - bash
+// named `claude` (exec -a), the stub its child as in a session - so the note's key goes through the registry's real lookup; a note a
+// leg needs is seeded under that key by the installed usage.mjs (`seenKey`). Legs: an older answer moves nothing whatever its values; no
+// date is never written, and the CLI and gate() say why; two processes on one session id do not feed each other; no `claude` ancestor,
+// no note; a window merely gone, a note ahead of the clock or malformed, are no evidence; the later evidence wins; the note survives a
+// failed write and moves at most every 15 s; a writer change or the same date is no change; the minute is a minute; a file or a request
+// over a minute ahead is none; values exact; no tmp left; old notes pruned. Positive controls, the cases two earlier designs froze or
+// lost (their reviews): a fall from a busy session, a file wedged by a far reset, a subagent's answer, a 5-hour move alone, a refused
+// answer, a minute and a second on, a 5-minute TTL - each must be written.
+{
+	const r131 = mkdtempSync(join(tmpdir(), "comm-attack-stale-"))
+	atExit(() => { try { rmSync(r131, { recursive: true, force: true }) } catch {} })
+	mkdirSync(join(r131, ".comm"), { recursive: true }); mkdirSync(join(r131, "home"), { recursive: true })
+	writeFileSync(join(r131, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: "." }, usage: { statusLine: true } }))
+	execFileSync("node", [join(PKG, "install.mjs"), r131], { stdio: "pipe", env: { ...process.env, CLAUDE_CONFIG_DIR: join(r131, "home") } })
+	const env131 = { ...process.env, CLAUDE_COMM_RUNTIME: join(r131, "rt") }
+	delete env131.CLAUDE_COMM_AGENT
+	const rt = join(r131, "rt", "claude-comm"), f131 = join(rt, "usage.json"), seen = join(rt, "seen"), undated = join(rt, "usage-undated.json")
+	const stub = join(r131, ".claude", "comm-hook.mjs"), um = pathToFileURL(join(r131, ".comm", "bin", "usage.mjs")).href
+	const seedJs = join(r131, "seed.mjs")
+	writeFileSync(seedJs, `import { readFileSync, writeFileSync, mkdirSync } from "node:fs"; import { join, dirname } from "node:path"; import { seenKey, usagePath } from ${JSON.stringify(um)}
+const { sid, seen, v } = JSON.parse(readFileSync(process.argv[2], "utf8")), k = seenKey(sid)
+if (!k) { console.log("NO-KEY"); process.exit(3) }
+const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true }); writeFileSync(join(d, k + ".json"), JSON.stringify({ seen, v })); console.log("SEEDED " + k)`)
+	const T = Math.floor(Date.now() / 1000) * 1000, MIN = 60_000, H5 = 1900000000          // expires_at is whole seconds
+	const dated = (ms, ttl = "1h") => ({ ttl, expires_at: ms / 1000 + (ttl === "5m" ? 300 : 3600) })
+	const input = (sid, rl, pc) => JSON.stringify({ session_id: sid, rate_limits: rl, ...(pc === undefined ? {} : { prompt_cache: pc }) })
+	let seedsOk = true
+	// ONE fake Claude Code process, its steps in order: {bar: [sid, rl, pc]}, {seed: {sid, seen, v}}, {mark: name}, {sh: "..."}
+	const proc = (...steps) => {
+		const d = mkdtempSync(join(r131, "p-")), lines = []
+		steps.forEach((st, i) => {
+			if (st.bar) { writeFileSync(join(d, `in${i}`), input(...st.bar)); lines.push(`node "${stub}" statusline < "${join(d, `in${i}`)}" > "${join(d, `out${i}`)}"`) }
+			else if (st.seed) { writeFileSync(join(d, `seed${i}`), JSON.stringify(st.seed)); lines.push(`node "${seedJs}" "${join(d, `seed${i}`)}" > "${join(d, `out${i}`)}"`) }
+			else if (st.mark) lines.push(`node -e 'console.log(Date.now())' > "${join(d, `out${i}`)}"`)
+			else if (st.sh) lines.push(st.sh)
+		})
+		writeFileSync(join(d, "run.sh"), lines.join("\n") + "\ntrue\n")
+		spawnSync("bash", ["-c", 'exec -a claude bash "$0"', join(d, "run.sh")], { cwd: r131, env: env131, encoding: "utf8", timeout: 30_000 })
+		const out = steps.map((st, i) => { try { return readFileSync(join(d, `out${i}`), "utf8").trim() } catch { return "" } })
+		steps.forEach((st, i) => { if (st.seed && !/^SEEDED /.test(out[i])) seedsOk = false })
+		return out
+	}
+	const bar = (sid, rl, pc) => ({ bar: [sid, rl, pc] }), seed = (sid, seenAt, v) => ({ seed: { sid, seen: seenAt, v } })
+	const file = () => { try { return JSON.parse(readFileSync(f131, "utf8")) } catch { return null } }
+	let putAt = 0
+	// the file it starts from (null: none); every note and the undated one gone
+	const put = (at, week) => { rmSync(f131, { recursive: true, force: true }); rmSync(seen, { recursive: true, force: true }); rmSync(undated, { force: true })
+		mkdirSync(rt, { recursive: true }); if (at === null) return; putAt = at; writeFileSync(f131, JSON.stringify({ v: 1, at, five_hour: null, seven_day: week, session: "fresh", project: r131 })) }
+	const W = 1900500000, wk = (p, at = W) => ({ seven_day: { used_percentage: p, resets_at: at } }), win = (p, at = W) => ({ pct: p, resets_at: at })
+	const sum = (f) => !f ? "NO FILE" : `5h=${f.five_hour ? f.five_hour.pct : null} 7d=${f.seven_day ? `${f.seven_day.pct}@${f.seven_day.resets_at}` : null} by ${f.session}, at ${f.at === putAt ? "kept" : `${Math.round((f.at - T) / 1000)} s`}`
+	const runs = []
+	// a leg: the file it starts from, then one fake process's steps; `want(file, the last bar's output, every output)`
+	const run = (kind, name, start, steps, want) => { put(...start); const out = proc(...steps), f = file(); const last = out[steps.map((x) => !!x.bar).lastIndexOf(true)]
+		runs.push({ kind, name, ok: !!want(f || {}, last, out), got: `${sum(f)}; bar "${last}"` }) }
+	const kept = (f) => f.session === "fresh" && f.at === putAt && f.seven_day && f.seven_day.pct === 77
+	const A = [T - MIN, win(77)], OLDF = [T - 120 * MIN, win(77)]
+	run("leg", "work's 113: an idle session's 61 %, its last request 25 h ago, over 77 % a minute old", A, [bar("stale", wk(61), dated(T - 25 * 3600_000))], (f, s) => kept(f) && s === "7d 61 %")
+	run("leg", "an older answer HIGHER (90 %, an earlier window) moves nothing either", A, [bar("older", wk(90, W - 604800), dated(T - 2 * 3600_000))], kept)
+	run("leg", "no prompt_cache (a start, a /clear): shown, never written, even over a file 2 h old", OLDF, [bar("clear", wk(61), undefined)], (f, s) => kept(f) && s === "7d 61 %")
+	run("leg", "expires_at null: never written", OLDF, [bar("nocache", wk(61), { ttl: "1h", expires_at: null })], kept)
+	run("leg", "expires_at not a number: never written", OLDF, [bar("str", wk(61), { ttl: "1h", expires_at: "abc" })], kept)
+	run("leg", "expires_at not a number, and no file: none made", [null], [bar("str", wk(61), { ttl: "1h", expires_at: "abc" })], () => !existsSync(f131))
+	run("leg", "a TTL it does not know: never written", OLDF, [bar("ttl", wk(61), { ttl: "2h", expires_at: T / 1000 + 7200 })], kept)
+	run("leg", "a request dated 90 s ahead of this clock: never written", A, [bar("ahead", wk(61), dated(Math.floor(Date.now() / 1000) * 1000 + 90_000))], kept)
+	run("leg", "a request 30 s ahead: written, at clamped to now", A, [bar("skew", wk(78), dated(T + 30_000))], (f) => f.session === "skew" && f.at <= Date.now() && f.at >= T)
+	run("leg", "the same values from another session 59 s on: no change", [T - 59_000, win(77)], [bar("other", wk(77), dated(T))], kept)
+	run("leg", "the same date, other values, another session: no change", A, [bar("same", wk(78), dated(T - MIN))], kept)
+	run("leg", "at is the answer's, not the bar's: 10 min ago (and a keyed reading is not marked unkeyed)", [T - 20 * MIN, win(77)], [bar("busy", wk(78), dated(T - 10 * MIN))], (f) => f.session === "busy" && f.at === T - 10 * MIN && !("unkeyed" in f))
+	run("leg", "no file: an old answer is written with ITS age (25 h)", [null], [bar("old", wk(61), dated(T - 25 * 3600_000))], (f) => f.session === "old" && f.at === T - 25 * 3600_000)
+	run("leg", "a file dated 2 h ahead is no file", [T + 120 * MIN, win(77)], [bar("busy", wk(78), dated(T))], (f) => f.session === "busy" && f.at === T)
+	run("leg", "a file dated 90 s ahead is no file either", [Date.now() + 90_000, win(77)], [bar("busy", wk(78), dated(T))], (f) => f.session === "busy" && f.at === T)
+	run("leg", "values kept exact, the 5-hour window too", A, [bar("exact", { five_hour: { used_percentage: 96.5, resets_at: H5 }, seven_day: { used_percentage: 77.5, resets_at: W } }, dated(T))],
+		(f) => f.five_hour && f.five_hour.pct === 96.5 && f.five_hour.resets_at === H5 && f.seven_day.pct === 77.5)
+	run("leg", "a reading with no window: nothing", A, [bar("none", {}, dated(T))], kept)
+	// THE NOTE: per process, and evidence only when sound
+	run("leg", "two processes on one session id (a --resume of an open one): the idle one's 61 % is not dated by the other's bar", [null],
+		[{ sh: `node "${stub}" statusline >/dev/null <<'EOF'\n${input("dup", wk(77), dated(T))}\nEOF` }, { sh: `bash -c 'exec -a claude bash -c "node \\"${stub}\\" statusline < /dev/stdin > /dev/null; true"' <<'EOF'\n${input("dup", wk(61), dated(T - 25 * 3600_000))}\nEOF` },
+			bar("dup", wk(77), dated(T)), { sh: `bash -c 'exec -a claude bash -c "node \\"${stub}\\" statusline < /dev/stdin > /dev/null; true"' <<'EOF'\n${input("dup", wk(61), dated(T - 25 * 3600_000))}\nEOF` }],
+		(f) => f.seven_day && f.seven_day.pct === 77 && f.at === T)
+	// NO CLAUDE ANCESTOR: this suite itself runs under a session, so the bar is ORPHANED (setsid -f, its parent gone before it reads
+	// its ancestry) - and says, as a positive control, that the registry's walk finds no session from there
+	{ const orphan = (tag, script) => { const o = join(r131, `orphan-${tag}`); writeFileSync(`${o}.sh`, script)
+			spawnSync("setsid", ["-f", "sh", "-c", `sleep 0.3; sh "${o}.sh" > "${o}.part"; mv "${o}.part" "${o}"`], { cwd: r131, env: env131 })
+			for (let i = 0; i < 600 && !existsSync(o); i++) nap(50)
+			try { return readFileSync(o, "utf8").trim() } catch { return "NO OUTPUT" } }
+		put(T - 10 * MIN, win(80))
+		const bars = [[wk(80), T - 10 * MIN], [wk(99), T - 10 * MIN], [wk(81), T]].map(([rl, at], i) => { writeFileSync(join(r131, `orphan-in${i}`), input("plain", rl, dated(at))); return `node "${stub}" statusline < "${join(r131, `orphan-in${i}`)}" > /dev/null` })
+		const out = orphan("bars", `node --input-type=module -e 'import { seenKey } from ${JSON.stringify(um)}; console.log("key=" + seenKey("plain"))'\n${bars[0]}\n${bars[1]}\necho MID; cat "${f131}"; echo\n${bars[2]}\necho END; node "${join(r131, ".comm", "bin", "usage.mjs")}"\n`)
+		const mid = (() => { try { return JSON.parse(out.split("MID")[1].split("\n").filter(Boolean)[0]) } catch { return {} } })(), f = file() || {}, notes = existsSync(seen) ? readdirSync(seen).length : 0
+		const gLine = spawnSync(process.execPath, ["--input-type=module", "-e", `import { gate } from ${JSON.stringify(um)}; console.log(gate({ usage: { week: 90 } }, "leader").line)`], { cwd: r131, encoding: "utf8", env: env131 }).stdout || ""
+		runs.push({ kind: "leg", name: "no claude ancestor: no note, so no evidence - and a reading written from there is marked, and said by the CLI and gate()",
+			ok: /^key=null/.test(out) && mid.session === "fresh" && mid.seven_day && mid.seven_day.pct === 80 && notes === 0 && f.session === "plain" && f.seven_day.pct === 81 && f.unkeyed === true &&
+				/END[\s\S]*dated by its requests only: no claude process/.test(out) && /\(dated by its requests only: no claude process above its bar\)/.test(gLine),
+			got: `after two bars ${sum(mid)}, notes ${notes}; then ${sum(f)} unkeyed=${f.unkeyed}; the orphan said "${out.split("\n")[0]}"; the CLI said it=${/END[\s\S]*dated by its requests only/.test(out)}; gate "${gLine.trim()}"` }) }
+	run("leg", "its own 5-hour window merely gone (a reset) is no evidence: the idle 61 % stays out", A,
+		[seed("stale", T - 30_000, { five_hour: win(40, H5), seven_day: win(61) }), bar("stale", wk(61), dated(T - 25 * 3600_000))], kept)
+	run("leg", "its previous bar noted 30 s ahead of the clock: no evidence", A, [seed("fut", Date.now() + 30_000, { five_hour: null, seven_day: win(77) }), bar("fut", wk(78), undefined)], kept)
+	run("leg", "a malformed note: no evidence", A, [seed("bad", T - 10_000, "x"), bar("bad", wk(78), undefined)], kept)
+	run("leg", "the LATER evidence wins: a request 5 min ago over a bar 15 min ago", [T - 20 * MIN, win(77)], [seed("lat", T - 15 * MIN, { five_hour: null, seven_day: win(77) }), bar("lat", wk(78), dated(T - 5 * MIN))],
+		(f) => f.session === "lat" && f.at === T - 5 * MIN)
+	run("leg", "a write that fails keeps its evidence: the next bar writes it, dated by the same previous bar", [null],
+		[{ sh: `mkdir -p "${f131}/x"` }, seed("f2", T - 20_000, { five_hour: null, seven_day: win(80) }), bar("f2", wk(99), dated(T - 10 * MIN)), { sh: `rm -rf "${f131}"` }, bar("f2", wk(99), dated(T - 10 * MIN))],
+		(f) => f.session === "f2" && f.seven_day.pct === 99 && f.at === T - 20_000)
+	run("leg", "the note moves at most every 15 s: two bars a moment apart leave the first one's time", [null],
+		[bar("thr", wk(50), dated(T)), { mark: "between" }, bar("thr", wk(50), dated(T))],
+		(f, s, out) => { try { const n = readdirSync(seen).filter((x) => x.startsWith("thr.")); return n.length === 1 && JSON.parse(readFileSync(join(seen, n[0]), "utf8")).seen < Number(out[1]) } catch { return false } })
+	run("leg", "and a note 20 s old IS refreshed by the next bar", [null], [seed("thr2", T - 20_000, { five_hour: null, seven_day: win(50) }), bar("thr2", wk(50), dated(T))],
+		() => { try { const n = readdirSync(seen).filter((x) => x.startsWith("thr2.")); return n.length === 1 && JSON.parse(readFileSync(join(seen, n[0]), "utf8")).seen >= T } catch { return false } })
+	// AFTER A MOVE the note takes the NEW values: kept at the old ones, every later idle bar would read as moving, dated by its previous bar - 113 back (its fourth review, F2)
+	run("leg", "after a move, an idle bar is not dated by it: the note took the new values", [T - 5_000, win(77)],
+		[seed("idle", T - 60_000, { five_hour: null, seven_day: win(61) }), bar("idle", wk(62), dated(T - 25 * 3600_000)), bar("idle", wk(62), dated(T - 25 * 3600_000))], kept)
+	const wrote = (pc) => (f) => f.session !== "fresh" && f.at > putAt && f.seven_day && f.seven_day.pct === pc
+	run("control", "a plan raised: 90 % -> 10 % in the same window, from a busy session", [T - 5 * MIN, win(90)], [bar("busy", wk(10), dated(T))], wrote(10))
+	run("control", "a file wedged by a far reset (2030, 45 min old), then a busy session", [T - 45 * MIN, win(94.4, 1907000000)], [bar("busy", wk(40), dated(T))], wrote(40))
+	run("control", "a subagent's answer: its values moved, its main request 10 min old - dated by its previous bar", [T - 10 * MIN, win(80)],
+		[seed("sub", T - 20_000, { five_hour: null, seven_day: win(80) }), bar("sub", wk(99), dated(T - 10 * MIN))], (f) => wrote(99)(f) && f.at === T - 20_000)
+	run("control", "the 5-hour window alone moved", [T - 5 * MIN, win(77)], [seed("h5", T - 20_000, { five_hour: win(40, H5), seven_day: win(77) }), bar("h5", { five_hour: { used_percentage: 41, resets_at: H5 }, seven_day: { used_percentage: 77, resets_at: W } }, undefined)],
+		(f) => f.session === "h5" && f.five_hour && f.five_hour.pct === 41 && f.at === T - 20_000)
+	run("control", "a refused answer (expires_at null) at 100 %: its values moved", [T - 5 * MIN, win(90)],
+		[seed("s4", T - 10_000, { five_hour: null, seven_day: win(90) }), bar("s4", wk(100), { ttl: "1h", expires_at: null })], (f) => wrote(100)(f) && f.at === T - 10_000)
+	run("control", "the same values, a minute and a second of answers on", [T - 61_000, win(77)], [bar("other", wk(77), dated(T))], wrote(77))
+	run("control", "an undated bar (after a /clear) keeps a note: the refused answer after it is taken", [T - 2 * MIN, win(90)],
+		[bar("clr", wk(90), undefined), bar("clr", wk(100), { ttl: "1h", expires_at: null })], (f) => wrote(100)(f) && f.at >= T)
+	run("control", "idle past 15 s, then a move: dated by its LAST bar, not the first", [T - 20 * MIN, win(77)],
+		[seed("long", T - 30_000, { five_hour: null, seven_day: win(61) }), bar("long", wk(61), dated(T - 25 * 3600_000)), bar("long", wk(62), dated(T - 25 * 3600_000))], (f) => f.session === "long" && f.at >= T)
+	run("control", "a window that appears is a move", [T - 5 * MIN, win(77)], [seed("app", T - 20_000, { five_hour: null, seven_day: win(77) }), bar("app", { five_hour: { used_percentage: 41, resets_at: H5 }, seven_day: { used_percentage: 77, resets_at: W } }, undefined)],
+		(f) => f.session === "app" && f.five_hour && f.five_hour.pct === 41 && f.at === T - 20_000)
+	run("control", "a 5-minute TTL", A, [bar("five", wk(78), dated(T, "5m"))], (f) => wrote(78)(f) && f.at === T)
+	// SAID: no reading, and a bar with no date - the CLI and gate() say why, gate() keeping its own reason; an old or a future note is not said; a newer bar replaces it
+	const cliNow = () => spawnSync(process.execPath, [join(r131, ".comm", "bin", "usage.mjs")], { cwd: r131, encoding: "utf8", env: env131 }).stdout || ""
+	const gateNow = () => spawnSync(process.execPath, ["--input-type=module", "-e", `import { gate } from ${JSON.stringify(um)}; console.log(JSON.stringify(gate({ usage: { week: 90 } }, "leader")))`],
+		{ cwd: r131, encoding: "utf8", env: env131 }).stdout || ""
+	put(null); proc(bar("clear", wk(61), undefined))
+	const cli = cliNow(), g = gateNow()
+	const saidCli = /a bar \d+ s ago \(session clear\) in [\w-]+ had no date to be written by: no prompt_cache in its input/.test(cli)
+	const saidGate = /there is no usage reading on this machine - a bar \d+ s ago \(session clear\).* had no date to be written by: no prompt_cache/.test(g)
+	put(null); const silentWithout = !/had no date/.test(cliNow())
+	put(null); writeFileSync(undated, JSON.stringify({ at: T - 31 * MIN, why: "old", session: "x" })); const silentOld = !/had no date/.test(cliNow())
+	put(null); writeFileSync(undated, JSON.stringify({ at: T + 10 * MIN, why: "future", session: "x" })); const silentFuture = !/had no date/.test(cliNow())
+	put(null); writeFileSync(undated, JSON.stringify({ at: T - 2 * MIN, why: "older one", session: "x" })); proc(bar("clear", wk(61), undefined))
+	const replaced = (() => { try { const u = JSON.parse(readFileSync(undated, "utf8")); return u.at >= T && /no prompt_cache/.test(u.why) && u.session === "clear" } catch { return false } })()
+	// PRUNED: a note not seen for 3 days goes when a new process's first one is made; one from yesterday stays
+	put(null); mkdirSync(seen, { recursive: true }); for (const [n, ago] of [["gone", 3 * 86400_000], ["stays", 86400_000]]) writeFileSync(join(seen, `${n}.json`), JSON.stringify({ seen: T - ago, v: {} }))
+	proc(bar("newcomer", wk(50), dated(T)))
+	const pruned = !existsSync(join(seen, "gone.json")) && existsSync(join(seen, "stays.json")) && readdirSync(seen).some((x) => x.startsWith("newcomer."))
+	const tmps = readdirSync(rt).filter((f) => f.endsWith(".tmp"))
+	const bad = runs.filter((x) => !x.ok)
+	check("A131 a usage reading is as old as the last response behind it and only a fresher one is written: an idle session's never, one with no date never and said; a fall, a subagent's or a refused answer taken; the note per process",
+		bad.length === 0 && runs.filter((x) => x.kind === "leg").length === 27 && runs.filter((x) => x.kind === "control").length === 10 && seedsOk &&
+			saidCli && saidGate && silentWithout && silentOld && silentFuture && replaced && pruned && tmps.length === 0,
+		runs.map((x) => `${x.ok ? "" : "✗ "}${x.kind === "control" ? "CONTROL " : ""}${x.name} -> ${x.got}`).join("; ") +
+		`; ${seedsOk ? "" : "✗ "}every seeded note found its claude ancestor=${seedsOk}; ${saidCli ? "" : "✗ "}no reading, a bar with no date -> the CLI says why=${saidCli}; ${saidGate ? "" : "✗ "}gate() keeps its reason and says why=${saidGate} (${g.trim().slice(0, 120)}); ` +
+		`${silentWithout ? "" : "✗ "}CONTROL without one, silent=${silentWithout}; ${silentOld ? "" : "✗ "}one 31 min old, silent=${silentOld}; ${silentFuture ? "" : "✗ "}one from the future, silent=${silentFuture}; ${replaced ? "" : "✗ "}a newer bar replaces it=${replaced}; ` +
+		`${pruned ? "" : "✗ "}a 3-day note pruned, yesterday's kept=${pruned}; ${tmps.length ? "✗ " : ""}tmp files left: ${tmps.length}`)
 }
 
 // A94 — THE STATUSLINE IS INSTALLED ONLY WHERE THE PROJECT OPTED IN, and never over a person's own (work's rule, 10-25: the

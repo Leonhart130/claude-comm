@@ -55,6 +55,14 @@ already have.
 
 
 
+
+## 2026-11-29.1 — bus print `478a3e78d3da` — 2026-11-29
+
+- **The usage reading now has the age of the last answer behind it, and an idle session can no longer write over a newer one.** An idle session's status bar keeps refreshing with the usage of its LAST answer: work saw one, 25 h old, write 61 % of the week over 77 %, with a fresh age. Now each reading is dated by its session's last request (Claude Code gives it in `prompt_cache`), or by its previous bar when its own values moved since then (a subagent's answer, a refused one). Only a fresher reading replaces the machine's (`node .comm/bin/usage.mjs`). A session that has not answered since its start or a `/clear` writes nothing until it does.
+- **What changes for you: the age is true now. After 30 minutes with no session answering, a launch or a reopening at a threshold is refused** ("the usage reading is N min old"), as the rule always said. Until now, any idle window kept the reading looking fresh. To clear it, let any session with the bus's status bar answer once, then try again.
+- A real fall of the percentage (a plan raised, an early reset) is taken from the next busy session. A threshold note says how old its reading really is. A refusal with no reading says why when a bar had no date to be written by. Your own status bar still shows your own session's value, which can be older than the machine's.
+- New in `/run/user/<uid>/claude-comm/`: `seen/`, one small note per Claude Code process, deleted after 2 days; and `usage-undated.json`.
+
 ## 2026-11-23.2 — bus print `30d2aa9dfb94` — 2026-11-24
 
 - **If the process that types your relay's `/clear` dies, it is no longer silent.** Your relay's watcher now runs under a small keeper. If it ends without finishing, by a crash or a kill, its record says so and how: the error, or the signal. The owner is told. Your leader gets a `blocked` letter that points at `.comm/relay/<you>.died.md`. You hear it at your next Stop if your session is still the one that armed it. Nothing is retried: if your handoff still stands, arm your relay again.
