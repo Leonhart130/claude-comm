@@ -16,7 +16,7 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
    (`$C/mutants.out` ends "chain5 done"; a survivor is a leg to write); (c) the reviewers, sub-agents: round 5 (`F=$(ls -d /tmp/claude-1000/*/6ec88e9a-*/scratchpad/r5/tree)`,
    `$F/REVIEW-reopen-gather-5.md`: DONE when no `@@SECTION@@` is left; its MUTANTS wait on (a)) and 88's (4). One waiter: `$(ls -d /tmp/claude-1000/*/7a49451f-*/scratchpad)/wait2.sh`.
    **Then:** read round 5's MUTANTS/SUMMARY against the disposition; A120's new legs (team.mjs: `takeLock`'s why, `lockFault`) are NOT in the cut - the full
-   gate runs them; **round 6**, a review of round 5's diff (a shared primitive changed). Cut recipe: `exchange/WIP-reopen-gather-cut/build.mjs`, `run.mjs <dir> <pkg>`.
+   gate runs them; **round 6 RUNNING** (00h45, a sub-agent: `$(ls -d /tmp/claude-1000/*/c5eb7bda-*/scratchpad/r6/tree)/REVIEW-reopen-gather-6.md`, done when no `@@` is left; no cut before both chains end). R4 SURVIVED round 4's chain again: round 5's MUTANTS to read on it. Cut recipe: `exchange/WIP-reopen-gather-cut/build.mjs`, `run.mjs <dir> <pkg>`.
    🔴 Never `boot.mjs --prove-red` outside `borne` (LESSONS §17). 🔴 Wait on a PID, never `pgrep -f`. 🔴 A SIGKILLed lock holder in a fixture is a zombie (`#carried`).
    **Then the release.** The delivery letter answers work's 124 and 126. So: **127**, one line (the gate through `borne`, >= 5 000 MB), RUNG; `borne node
    bin/boot.mjs` WITH `exchange/WIP-gate-mem.mjs --out <tsv> --pid <boot's>` beside it (00000's measure, free: what of the gate is outside `agents.slice`;
