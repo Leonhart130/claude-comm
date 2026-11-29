@@ -934,6 +934,60 @@ const REF_AT_MAX = "docs/" + "r".repeat(MAX_REF - 12) + ".md"
 		`default warns=${/other live session/.test(warn)}; warns when none=${/other live session/.test(quiet)}`)
 }
 
+// A133 — a `claude --bare` runs no hook, so no mail reaches it: it shares no inbox, and the CLAUDE_COMM_AGENT it inherits
+// from the chief that ran it is no off-bus declaration (work's 88, 11-23: `who` told a chief "2 SESSIONS SHARE THIS INBOX"
+// for its own `claude -p --bare` review; reopen's "already running", close's one window, launch and the bell read the same
+// pids). Every arm against a control ONE variable away: the same stand-in, `--bare` dropped. FINDINGS.md#bare
+{
+	const rootB = mkdtempSync(join(tmpdir(), "comm-attack-bare-"))
+	const kidsB = []
+	const stopB = () => { for (const c of kidsB.splice(0)) { try { process.kill(-c.pid, "SIGKILL") } catch {} } }
+	atExit(() => { stopB(); try { rmSync(rootB, { recursive: true, force: true }) } catch {} })
+	mkdirSync(join(rootB, "app", "docs"), { recursive: true })
+	mkdirSync(join(rootB, ".comm"), { recursive: true })
+	writeFileSync(join(rootB, "app", "docs", "R.md"), "# r\n")
+	writeFileSync(join(rootB, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" } }))
+	execFileSync("node", [join(PKG, "install.mjs"), rootB], { stdio: "pipe" })
+	const busB = join(rootB, ".comm", "bin", "comm.mjs"), fakeB = join(rootB, "claude")
+	writeFileSync(fakeB, '#!/bin/sh\nsleep "$1"\n', { mode: 0o755 })
+	const runB = (...a) => spawnSync("node", [busB, ...a], { cwd: rootB, encoding: "utf8", env: { ...process.env, CLAUDE_COMM_AGENT: "leader" } }).stdout || ""
+	// A stand-in session in app/: its argv as `claude <flags>`, its declaration as given ("" = none).
+	const standB = (flags, declared = "") => { const c = spawn(fakeB, ["30", ...flags], { cwd: join(rootB, "app"), detached: true, stdio: "ignore",
+		env: { ...process.env, CLAUDE_COMM_AGENT: declared } }); kidsB.push(c); return c.pid }
+	const pidsB = () => { try { return JSON.parse(runB("who", "--json")).agents.app.pids } catch { return null } }
+	const seenB = (pids) => { for (const u = Date.now() + 4000; Date.now() < u; nap(50)) { const all = runB("who", "--all"); if (pids.every((p) => all.includes(String(p)))) return true } return false }
+	const goneB = () => { stopB(); for (const u = Date.now() + 4000; Date.now() < u && runB("who", "--all").match(/\(pid \d/); nap(50)); }
+	// Each case: the stand-ins, then what `who --json`, `who`, `who --all` and `sent` say while they live.
+	const caseB = (...specs) => { const pids = specs.map(([f, d]) => standB(f, d)), seen = seenB(pids)
+		const r = { pids, seen, json: pidsB(), who: runB("who"), all: runB("who", "--all"), sent: runB("sent", "leader") }; goneB(); return r }
+	const mailB = spawnSync("node", [busB, "send", "app", "--ref", "docs/R.md", "--note", "for the stand-ins' sent"], { cwd: rootB, encoding: "utf8", env: { ...process.env, CLAUDE_COMM_AGENT: "leader" } })
+	const line = (s, re) => s.split("\n").some((l) => re.test(l)), same = (x, y) => !!x && JSON.stringify([...x].sort()) === JSON.stringify([...y].sort())
+	// THE REPORTED CASE: the chief and its `-p --bare` review in one folder - one session, no shared inbox, the review shown off bus.
+	const a = caseB([[], ""], [["-p", "--bare"], ""]), aC = caseB([[], ""], [["-p"], ""])
+	const sharedA = (r) => /SHARE THIS INBOX|has 2 live sessions/.test(r.who)
+	// THE CHIEF CLOSED, its review running with the chief's own name inherited: not running, not "declared off bus", not STUCK.
+	const b = caseB([["-p", "--bare"], "app"]), bC = caseB([["-p"], "app"])
+	// A declaration that takes a session off the bus is still said - for a session that could get mail; a bare one could not.
+	const n = caseB([["-p", "--bare"], "none"]), nC = caseB([["-p"], "none"])
+	// `--bare` is a whole ARGUMENT: a prompt that only says it is a session like any other.
+	const q = caseB([["-p", "what does --bare skip?"], ""])
+	const offBus = (r) => /declared OFF-BUS/.test(r.who), stuck = (r) => /STUCK/.test(r.sent), notRunning = (r) => /'app' is not running; lands when relaunched/.test(r.sent)
+	const ok133 = {
+		theMailWasSent: mailB.status === 0, allSeen: [a, aC, b, bC, n, nC, q].every((r) => r.seen),
+		theChiefIsOneSession: same(a.json, [a.pids[0]]) && !sharedA(a),
+		theReviewIsShownOffBusBare: line(a.all, new RegExp(`off bus \\(--bare\\).*\\(pid ${a.pids[1]}\\)`)),
+		withoutBareItIsTwo: same(aC.json, aC.pids) && sharedA(aC),
+		aBareReviewInheritingTheNameIsNotTheAgent: same(b.json, []) && notRunning(b) && !stuck(b) && !offBus(b),
+		withoutBareItIsTheAgent: same(bC.json, bC.pids) && /PENDING — 'app' is running/.test(bC.sent),
+		aBareNoneIsNoDeclaration: same(n.json, []) && !offBus(n) && !stuck(n),
+		withoutBareNoneIsSaid: offBus(nC) && stuck(nC),
+		aPromptSayingBareIsTheAgent: same(q.json, q.pids),
+	}
+	check("A133 a `claude --bare` is no session of its folder's agent: no shared inbox, no declaration, shown off bus",
+		Object.values(ok133).every(Boolean),
+		Object.entries(ok133).map(([k, v]) => `${k}=${v}`).join("; ") + ` - a ${JSON.stringify(a.json)} of ${a.pids}, aC ${JSON.stringify(aC.json)}, b ${JSON.stringify(b.json)}, bC ${JSON.stringify(bC.json)}, n ${JSON.stringify(n.json)}, nC ${JSON.stringify(nC.json)}, q ${JSON.stringify(q.json)} of ${q.pids}`)
+}
+
 // A24 — the audit log must distinguish "this agent's own hook drained its mail"
 // from "some session ASSERTED this agent's name and drained it".
 //

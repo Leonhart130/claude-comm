@@ -73,7 +73,7 @@ export function callerOf(state) {
 export function judge(cfg, c, agent) {
 	if (c.unknown) return { ok: false, why: `who is asking could not be read: ${c.unknown}. Not knowing is not permission.` }
 	if (c.nested) return { ok: false, why: `this session (pid ${c.pid}) was started by another session (pid ${c.nested}), and a sub-session acts for nobody. Run it from the session above.` }
-	if (!c.agent) return { ok: false, why: `this session (pid ${c.pid}) is no agent of this project: its folder is not on the roster, or it declares itself off the bus. Run it from the leader or a chief.` }
+	if (!c.agent) return { ok: false, why: `this session (pid ${c.pid}) is no agent of this project: its folder is not on the roster, it declares itself off the bus, or it runs '--bare' (no hook, so no mail). Run it from the leader or a chief.` }
 	if (c.agent === cfg.leader || leads(cfg, c.agent, agent)) return { ok: true, by: c.agent }
 	return { ok: false, why: `'${c.agent}' is neither the leader nor a chief of '${agent}': only ${[cfg.leader, ...headsOf(cfg, agent)].map((a) => `'${a}'`).join(" or ")} may. Ask them: node ${relative(process.cwd(), COMM)} send @asker --kind blocked --ref <a file saying why>` }
 }

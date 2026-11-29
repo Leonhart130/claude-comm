@@ -238,6 +238,39 @@ matters. This walks every live session under the project root instead.
 
 The default output **warns** rather than staying silent, because the unsafe case has to be the loud one.
 
+## `#bare` — a `claude --bare` counted as its folder's agent (work's 88, 2026-11-23; built 2026-11-29)
+
+**Reported by work** (letter 88): `comm who` showed `● <chief> running (pid 1971575,2822342) … ⚠ 2 SESSIONS SHARE THIS
+INBOX`. The second pid was `claude -p --bare --model … --no-session-persistence …`, a review on API credit started by a
+script of work's, its cwd the chief's folder. `--bare` skips hooks (`claude --help`, 2.1.332): no hook, so no mail - it
+shares no inbox. **Worse than the false alarm, by reading:** every consumer of `who --json`'s `pids` read it as the chief -
+`reopen.mjs` says "already running" and opens nothing (the gather's timer included); the caps (`team.mjs` `capsCheck`,
+`launch.mjs`) count it as an open window - and "working", its runtime keeping no record of it - when no session started it
+(`sessionAbove`; work's was started by a script, a `sh` its parent: by reading, its chain above not measured), so a
+launch or a reopening can be refused for room the review holds; `close.mjs`
+refuses the chief for two sessions; the bell (`wake.mjs`) and boot's field rows count it too.
+
+**The fix, at the one place that decides** (`who.mjs` `liveAgents`): a process with `--bare` as a whole argument
+(`/\0--bare(\0|$)/` on its cmdline) is no agent's, whatever `CLAUDE_COMM_AGENT` it inherited from the chief that ran
+it, and is no off-bus declaration either (else a review inheriting the chief's name, the chief closed, read `⧗ STUCK`).
+It stays in `tree`, so `who` still says another live session is writing in the tree, and `who --all` lists it
+`off bus (--bare)`. A `--bare` session running `launch`/`close` is now refused as no agent (before, it acted as the
+chief); `judge`'s refusal names `--bare` among the reasons.
+
+**Armed: A133**, stand-ins (a `claude` script, `sleep`) in an agent's folder, each case against the same stand-in with
+`--bare` dropped: the chief plus its review is ONE session (control: two, "SHARE"); a review inheriting the chief's
+name, the chief closed, is "not running" in `sent`, not PENDING, not STUCK (control: PENDING, it is the agent); one
+inheriting `none` is no declaration (control: "declared OFF-BUS", STUCK); a prompt merely SAYING `--bare` is the agent.
+Measured 2026-11-29: green on the fix (11 legs, 2 s); on `main`'s code exactly the four property legs red, every
+control green; 5 mutants of the fixed lines (no `bare ?`, no `&& !bare`, no tag, `/--bare/` loose, `bare` not in `tree`)
+each killed by its own leg.
+
+**Not verified:** a real `claude -p --bare` (the stand-in's argv is the property; work's witness `claude -p --bare
+--no-session-persistence "dis ok"` costs an API call, not run); an environment variable that sets bare mode without
+the flag, if there is one (`--bare`'s help names none); `--bare` passed as the VALUE of another flag (`--append-system-prompt
+--bare`: read as bare, contrived); the SessionStart alarm of two sessions (work's 81 §2.2 b) is not built - when it is,
+it must read `liveAgents`.
+
 ## `#A24` — `to_agent` looks like an audit field and cannot fail
 
 **I was its first victim.** Auditing vega's 37 rows with `to !== to_agent` returned *"0 drained by the
@@ -3425,6 +3458,10 @@ anchor of their own, quoted:
   so one was fished out of log.jsonl and was a day old."*
 - **`renderNudge`'s two first lines**: *"Found by finally exercising SessionStart with a real session: it announced mail
   as having arrived 'while you were working' to a session that had just launched and had never worked."*
+- **Cut 2026-11-29 for A133 (`#bare`)**, verbatim from `git show 1aacd4b:bin/who.mjs`: *"An off-bus session is not nothing:
+  an EXPORTED CLAUDE_COMM_AGENT takes the agent off the bus while `sent` says "lands when relaunched" - false, mail queued
+  forever."* (`#A19`) and *"TWO FIXES, the durable one FIRST: its own directory needs nothing typed and keeps its own
+  inbox (measured 09-05, FINDINGS.md#bus-notes); the env var is for two sessions sharing one directory."*
 
 ## `#stranded-named` — a stranded letter warns until a close names it, then only a new one gates (2026-10-25)
 

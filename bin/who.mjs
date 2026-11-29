@@ -40,15 +40,16 @@ export function liveAgents(root, cfg, { whoami, findRoot, clock }) {
 			const hit = env.find((e) => e.startsWith("CLAUDE_COMM_AGENT="))
 			if (hit) declared = hit.slice("CLAUDE_COMM_AGENT=".length).trim() || null
 		} catch { /* not readable — fall back to cwd, same as before */ }
-		const who = whoami(root, cfg, cwd, declared)
+		// `--bare` runs no hook, so gets no mail: no agent, nor a declaration it may inherit (work's 88). FINDINGS.md#bare
+		const bare = /\0--bare(\0|$)/.test(cmd)
+		const who = bare ? null : whoami(root, cfg, cwd, declared)
 		// Scoped by the SAME test as the declaration (A20), so this cannot become a
 		// second, laxer definition of "in this project" that drifts from the first.
 		const home = findRoot(cwd)
-		if (home && resolve(home) === resolve(root)) tree.push({ pid: Number(pid), cwd, declared, agent: who })
-		// An off-bus session is not nothing: an EXPORTED CLAUDE_COMM_AGENT takes the agent off the bus while
-		// `sent` says "lands when relaunched" - false, mail queued forever. FINDINGS.md#A19
+		if (home && resolve(home) === resolve(root)) tree.push({ pid: Number(pid), cwd, declared, agent: who, bare })
+		// Off bus by an EXPORTED declaration: not nothing, its mail queues for ever. FINDINGS.md#A19
 		if (!who) {
-			if (declared) {
+			if (declared && !bare) {
 				const inDir = whoami(root, cfg, cwd, null)
 				if (inDir) (offBus[inDir] ||= []).push({ pid, declared })
 			}
@@ -122,7 +123,7 @@ export function renderWho(root, cfg, me, rest, { liveAgents: live_, pending }) {
 	if (others.length) {
 		if (rest.includes("--all")) {
 			for (const s of others) {
-				const tag = s.declared ? `off bus (${s.declared})` : "off bus"
+				const tag = s.bare ? "off bus (--bare)" : s.declared ? `off bus (${s.declared})` : "off bus"
 				console.log(`  ○ ${tag.padEnd(18)} ${`running (pid ${s.pid})`.padEnd(40)}${s.cwd}`)
 			}
 		} else {
@@ -138,8 +139,7 @@ export function renderWho(root, cfg, me, rest, { liveAgents: live_, pending }) {
 		console.log(`\n  ⚠ ${shared.map(([id, v]) => `'${id}' has ${v.length} live sessions`).join("; ")}.`)
 		console.log(`    Mail is drained by whichever ends a turn FIRST — the others never see it,`)
 		console.log(`    and the sender is still told it was delivered.`)
-		// TWO FIXES, the durable one FIRST: its own directory needs nothing typed and keeps its own inbox
-		// (measured 09-05, FINDINGS.md#bus-notes); the env var is for two sessions sharing one directory.
+		// TWO FIXES, the durable one FIRST: FINDINGS.md#bus-notes
 		const pad = Math.max(cfg.leader.length, 4)
 		console.log(`    Fix, and the first one needs nothing typed at launch:`)
 		console.log(`      give the second session its OWN directory and add it to .comm/config.json,`)
