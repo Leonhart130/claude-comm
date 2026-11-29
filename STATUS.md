@@ -32,7 +32,11 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
    ~20 calls read 91 398 tokens - the boot alone was not isolated.
    (3) **its 111 §3, on main** (a relay ends on phase "relayed - its prompt taken by the fresh session"; A130 31 legs, Ma-Md red;
    `exchange/REVIEW-relayed-phase-1.md` F1-F3 fixed): ships in `.2`. Boot's channel age (old NEXT 5): done, in the gate.
-   **Then mine**: the replace path's microsecond (`#relay-death`, round 8 F5; §14 first).
+   (4) **its 88 (`who` counts a `claude --bare`): built on branch `wip/88-bare` (`8bd2934`), NOT on main, its review RUNNING** -
+   a sub-agent, `F88=$(ls -d /tmp/claude-1000/*/6ec88e9a-*/scratchpad/r88/tree)`, report `$F88/REVIEW-88-bare.md`. Measured:
+   `CLAUDE_CODE_SIMPLE` alone IS bare mode (`FINDINGS.md#bare` on the branch); A133 13 legs, 9 mutants killed. Dispose, then
+   merge into main BEFORE `.2`'s gate if the review clears it (it touches reopen's "already running": the gather's own path).
+   **Then mine**: the replace path's microsecond (`#relay-death`, round 8 F5; §14 first: measure the race and the lock side by side).
 00000. **RAM, work's 97:** the bench's windows through `systemd-run --slice=agents.slice` so the whole gate fits `borne` (then its
    floor back to 2 500 MB), then the sessions of `launch`/`reopen`/the relay there too (§1, measure first); a memory alert mid-turn
    (§2: `PostToolUse` reads `MemAvailable`). And §13's control: a full `boot.mjs` refuses outside `agents.slice` or under 5 000 MB.
@@ -41,8 +45,7 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
    chef only (I recommend the chef only), the chef's permissions limited (recommended); its session to restart (owner).
 0000b. **Then §12's control** (a boot row when the installed Claude Code is newer than the last real-box run; `test/box-real.mjs`
    taking s9, `exchange/WIP-more-edge-probe-box-real-s9.mjs` - its s1, s2, s8 red on the release before too: triage first), **then
-   work's 90 in its order:** 88 (`who` counts a `claude -p --bare`: `liveAgents`, `who.mjs`, keep it in `tree`; A22 has 279 B),
-   85 §2 (`wake` says what a dialog shows), 85 §3 (ask work what is left), 84 §2 (`relay --model --effort`); **then work's 82 and
+   work's 90 in its order:** 88 (000000 (4)), 85 §2 (`wake` says what a dialog shows), 85 §3 (ask work what is left), 84 §2 (`relay --model --effort`); **then work's 82 and
    its 81 §2.2** (its (b), the alarm of two sessions, must ignore a `--bare` too: 88). (a) `comm who` glues state and mail: `working1 pending`
    (`who.mjs`, inside A22: 279 B left); check its IDLE line with mail too. (b) **Two live sessions of one identity, said at
    SessionStart**, at the head of the hook's context: the other's pid, start time, its transcript's last write, its child
