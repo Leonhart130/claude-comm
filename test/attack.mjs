@@ -5361,7 +5361,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		// refusal, a --cancel and a watcher replaced by a new arming each leave one row (#relay-death)
 		stderrKept: /^relay watcher \d+ for 'nominal', armed /.test(S95.nominal.err || "") && S95.nominal.log.length === 0,
 		// every kind of key noted before it went, and where it was (the review's F4): the relay done, a refusal before any key, the Ctrl+A path
-		keysNoted: JSON.stringify(rec("nominal").keys_sent) === JSON.stringify({ kinds: ["/clear", "Enter", "prompt"], enter_after_prompt: true }) && rec("nominal").phase === "proving its prompt was taken"
+		keysNoted: JSON.stringify(rec("nominal").keys_sent) === JSON.stringify({ kinds: ["/clear", "Enter", "prompt"], enter_after_prompt: true }) && rec("nominal").phase === "relayed - its prompt taken by the fresh session" && rec("nominal").phase_at === rec("nominal").said_at
 			&& rec("typed").keys_sent === undefined && ((rec("capNominal").keys_sent || {}).kinds || []).includes("Ctrl+A"),
 		// and noted BEFORE it went: each chunk the session received was already in the record when it arrived (an Enter after the prompt
 		// with the flag set) - the review's "the final record only" (F3 of the second round)
@@ -7211,7 +7211,8 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 // its watcher, no lock left), `f6held` (the lock never had: the holder's lock spared), `f6box` (one waiting for its box: replaced),
 // `locktyping` (typing, seen only under the lock: refused, its lock dropped); and by PHASE at the unlocked read (the fifth and sixth
 // reviews): refused, never killed - `typing`, `heldtyping`, `aftclear`, `prompting`, `proving`, `unknown`; replaced - `heldkb`,
-// `heldother`, `oldrelease`; already armed - `guardphase`, `oldarmed` (see their table); under the lock, `lefttyping` and
+// `heldother`, `oldrelease`; already armed - `guardphase`, `oldarmed` (see their table); armed anew, nothing killed - a record that
+// ENDED, `relayeddone` (as a relay done leaves it, its last phase), `relayedlive` and `endedlive` (work's 111 §3); under the lock, `lefttyping` and
 // `f6checking`; `deadprev`; and a REAL watcher's record read as each of its keys arrives (`realclear`, `realerase`, `realerase2`:
 // the ninth review's F1 - the phase an arming would read then). Positive controls: strace's log of the DELAYED kill, the old watcher's own mark that it wrote, the
 // kitten's log of the arming's `ls` before a swap. strace missing: red, said so. For the block, PATH and CLAUDE_COMM_RUNTIME are its
@@ -7343,6 +7344,12 @@ setInterval(()=>{},1000)\n`)
 			unknown: [{ ...boxed(), phase: "a phase this release does not know" }, null, "refused"],
 			oldrelease: [{ ...boxed(), phase: undefined }, null, "replaced"],
 			oldarmed: [{ phase: undefined }, null, "armed"],
+			// FINISHED (work's 111 §3): a relay done ends on its last phase - re-armed, armed anew, nothing killed, never "relaying this
+			// window right now" (`relayeddone`, as a watcher leaves it: no pid). The same record naming a live pid (`relayedlive`), and one
+			// refused while typing (`endedlive`): a record that says it ended is over, as the lock's read judges it
+			relayeddone: [{ ...boxed(), phase: "relayed - its prompt taken by the fresh session", relayed: true, relay_pid: null, said_at: new Date(Date.now() - 10_000).toISOString() }, null, "fresh"],
+			relayedlive: [{ ...boxed(), phase: "relayed - its prompt taken by the fresh session", relayed: true, said_at: new Date(Date.now() - 10_000).toISOString() }, null, "fresh"],
+			endedlive: [{ ...boxed(), phase: "typing the /clear", relayed: false, ended_at: new Date(Date.now() - 10_000).toISOString(), refused: "an end written by hand" }, null, "fresh"],
 		}
 		for (const [kt, [more, hold, want]] of Object.entries(CASES130)) {
 			reset130()
@@ -7357,6 +7364,7 @@ setInterval(()=>{},1000)\n`)
 			legs130[kt] = want === "refused"
 				? o.status === 4 && /relaying this window right now/.test(o.stderr || "") && alive130(k.pid) && r.armed_at === at && r.relay_pid === k.pid && rows.length === 0 && !existsSync(lock130)
 				: want === "armed" ? o.status === 0 && /already armed/.test(o.stdout || "") && alive130(k.pid) && r.armed_at === at && rows.length === 0 && !existsSync(lock130)
+				: want === "fresh" ? o.status === 0 && /^relay: armed/.test(o.stdout || "") && alive130(k.pid) && r.armed_at !== at && r.relayed === null && rows.length === 0 && !existsSync(lock130)
 				: o.status === 0 && /^relay: armed/.test(o.stdout || "") && !alive130(k.pid) && r.armed_at !== at && rows.length === 1 && /replaced by a new arming/.test(rows[0].cancelled || "") && !existsSync(lock130)
 		}
 		// F6, F6HELD, F6BOX, LOCKTYPING: the record ENDED at the arming's unlocked read; under the lock - held here, as a new arming holds
@@ -7425,8 +7433,8 @@ setInterval(()=>{},1000)\n`)
 		}
 	}
 	reset130()
-	check("A130 the arming's replace and its lock, headless: what the old watcher wrote between the arming's read under the lock and its kill is said, or stands, logged once; a watcher past its box is refused, never killed, one waiting for it replaced, any other 'already armed' - on both reads; a predecessor dead without a word logged",
-		ready130 && Object.keys(legs130).length === 25 && Object.values(legs130).every(Boolean),
+	check("A130 the arming's replace and its lock, headless: what the old watcher wrote between the arming's read under the lock and its kill is said, or stands, logged once; a watcher past its box is refused, never killed, one waiting for it replaced, one that ended armed anew, any other 'already armed' - on both reads; a predecessor dead without a word logged",
+		ready130 && Object.keys(legs130).length === 28 && Object.values(legs130).every(Boolean),
 		!ready130 ? `not run: ${!hasStrace ? "strace is missing (apt install strace) - " : ""}${!ksock ? "no /tmp/kitty-N socket name to borrow - " : ""}${!spid130 ? "the fake session never started" : ""}`
 			: Object.entries(legs130).map(([k, v]) => `${k}=${v} (${said130[k]})`).join("; "))
 	sweep130(true)

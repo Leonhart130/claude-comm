@@ -171,6 +171,9 @@ const sessionLives = (pid) => {
 	try { return basename(readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0")[0] || "") === "claude" } catch { return false }
 }
 const NOTHING = { en: "nothing was typed", fr: "rien n'a été tapé" }
+/** A relay's last phase, written with `relayed: true` once its prompt is in the fresh transcript. Every other end keeps the phase
+ *  it reached: that is where a refusal, a cancel or a death happened (`reached`). */
+const DONE = "relayed - its prompt taken by the fresh session"
 /** How far a record says it got (`phase`, noted as each starts) and what was typed (`keys_sent`, noted BEFORE each new kind of
  *  key goes - the review's F4: a watcher dead between two writes leaves what it typed). A record from before both: its fields. */
 function reached(rec) {
@@ -480,7 +483,9 @@ if (ARGV[0] === "--after-turn") {
 	for (; Date.now() - t0 < TAKEN_MS; nap(250)) {
 		const h = lookup(me)
 		if (h.ok && taken(h.transcript, st.say)) {
-			note({ relayed: true, relay_pid: null, said_at: now(), taken_ms: Date.now() - t0, transcript_now: h.transcript })
+			// ITS LAST PHASE, in the same write as its end (work's 111 §3: a relay done read "proving its prompt was taken" for good)
+			const at = now()
+			note({ relayed: true, relay_pid: null, phase: DONE, phase_at: at, said_at: at, taken_ms: Date.now() - t0, transcript_now: h.transcript })
 			process.exit(0)
 		}
 		// AND WHEN IT IS LOST ANYWAY: its OWN prompt, whole and alone, still in the box - the Enter alone, ONCE, as wake's
@@ -676,9 +681,13 @@ if (has("--cancel")) {
  *  🔴 Not `box_wait_since` alone: written once, never cleared, a watcher typing its /clear was killed as "waiting for its box" -
  *  since 2026-11-08.1 (the fifth review, F1). Not who holds the keyboard either: a waiting watcher holds it a moment at every
  *  LOOK, and an arming that met one was refused and the relay lost (the sixth review, F1; the gate's A95 and A114a, red under
- *  load at 11-24 01h34). Every phase is in the watcher below. */
+ *  load at 11-24 01h34). Every phase is in the watcher below.
+ *  "finished": a record that says it ENDED - relayed (its last phase, DONE), refused or cancelled - whatever pid it names: armed
+ *  anew, nothing killed, as the lock's read below judges it. Its watcher writes that end with `relay_pid: null`, so only a record
+ *  written by hand or by another tool gets here; never "relaying this window right now" for a relay that is over (work's 111 §3). */
 const ARMED = ["waiting for the turn that armed it to end", "checking its guards and its window"]
-const liveState = (rec) => rec.phase == null ? (rec.box_wait_since ? "waiting" : "armed")
+const liveState = (rec) => rec.relayed != null || rec.ended_at || rec.phase === DONE ? "finished"
+	: rec.phase == null ? (rec.box_wait_since ? "waiting" : "armed")
 	: ARMED.includes(rec.phase) ? "armed" : rec.phase === "waiting for its box" ? "waiting" : "typing"
 // its own window, or ANOTHER live session's of this agent (the ninth review, F3: "this session is being cleared" was false there)
 const typingNow = (rec) => rec.session != null && Number(rec.session) !== me
@@ -699,6 +708,7 @@ if (!has("--dry-run") && liveWatcher()) {
 	// would be a lie the agent ends its turn on. This arming replaces it, with its own guards and this turn's end - and stops it only
 	// once every check below has passed: a refusal after the kill left it orphaned, and the reaper then told the owner, the leader and
 	// the agent of a death this arming had caused (the review's F1). Refused, the old one goes on, and cancels at its next look.
+	// "finished" too: the kill below is only ever of a record the lock's read finds NOT ended (an equivalent mutant, measured)
 	replacing = liveWatcher()
 }
 
