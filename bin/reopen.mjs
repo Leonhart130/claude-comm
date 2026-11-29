@@ -4,9 +4,12 @@
  *
  *   node .comm/bin/reopen.mjs <agent> [--root <dir>]             what wake.mjs runs, detached, from the sender's hook
  *   node .comm/bin/reopen.mjs <agent> [--root <dir>] --now       without waiting out a recent refusal: what a close runs, room having just been freed
- *   node .comm/bin/reopen.mjs <agent> [--root <dir>] --dry-run   what it would do and why: nothing opened, nobody told
+ *   node .comm/bin/reopen.mjs <agent> [--root <dir>] --dry-run   what it would do and why, and WHEN: nothing opened, nobody told, no timer armed
  *
  *   .comm/config.json  "reopen": {"<agent>": {"model": "<m>", "effort": "<e>", "say": "<its first prompt, one line>"}}
+ *   .comm/config.json  "reopen": {"<agent>": {..., "gatherMs": 1200000, "now": ["blocked"]}}   wait until the OLDEST mail that asks is that old, so what comes meanwhile
+ *                      falls in the same opening; a kind in "now" (default ["blocked"]) opens at once. A systemd --user timer opens it at the end,
+ *                      comm-reopen-<project>-<agent>-<mail> in `systemctl --user list-timers`; no timer to be had, it opens at once. 20 min at most under a usage threshold
  *                      mail that asks (not an fyi) for this agent when it is closed: the next hook in the project opens it, in a minimized
  *                      OS window, inside "caps", which must then bound it ("windows" or "availableMb"). A refusal tells the owner and the leader
  *                      once per mail waiting. .comm/reopen/<agent>.json says what happened. At its "usage" threshold, or with no reading under
@@ -34,9 +37,10 @@
  * Every path of a hook exits 0 on internal error; this one is detached from it, and still has nothing to break.
  */
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs"
-import { join, dirname, relative, resolve } from "node:path"
+import { join, dirname, relative, resolve, basename, delimiter } from "node:path"
 import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
+import { homedir } from "node:os"
 
 if (process.argv.includes("--help")) {
 	console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").filter((l) => /^ \*\s{2,}node \S*bin\/[\w-]+\.mjs/.test(l))
@@ -159,11 +163,62 @@ if (!dryRun && !ARGV.includes("--now") && rec.refused_at && Date.now() - Date.pa
 const running = (st) => !!st && st.agents[agent].pids.length > 0
 if (running(team.liveState(root))) { say("already running"); process.exit(0) }
 
+// A socket that is a path and is gone (its kitty closed while a timer waited) is no socket: kitten would fail on it, and another may answer.
+const liveSock = (v) => { const p = String(v || "").replace(/^unix:/, ""); return !p ? null : p.startsWith("@") || existsSync(p) ? `unix:${p}` : null }
+
+/**
+ * THE GATHER (work's 115; team.mjs gatherOf). Until the oldest mail that asks has `gatherMs`, nothing opens, and the end is a SYSTEMD --USER TIMER's:
+ * at night nobody's hook comes. Measured 11-29 before building (`FINDINGS.md#reopen-gather`): it holds no process while it waits (a node waiter
+ * is 53 MB); systemd batches timers to the minute, so AccuracySec=1s; and a unit has systemd's PATH, which has neither kitten nor claude - a real
+ * timer refused `kitten @ launch failed (ENOENT)`, the same one given this hook's PATH opened a real window whose session started in 889 ms.
+ * So the unit carries this PATH, kitten's folder first if found, and this kitty's socket if it is still there.
+ * NAMED BY THE OLDEST MAIL, not only the agent: a unit that has fired is still loaded while its service runs, and refused a timer of its own name
+ * (measured), so a run that must wait for a NEWER mail - the one it was armed for read meanwhile - could not arm it. One timer per mail that
+ * starts a gather; the name taken is the "already armed" (a refusal costs 10 ms); a stale one fires into a run that finds nothing to do.
+ * A FIRED RUN THAT MUST WAIT AGAIN FOR THE SAME MAIL (its "gatherMs" raised meanwhile, a clock stepped back) would meet its own name, read the
+ * refusal as "already armed", and leave nobody to end the gather: the unit is told its name, and a run inside it arms under another.
+ * NO TIMER TO BE HAD (no systemd, no user bus): it opens at once, as before the gather. A gather with nobody to end it would hold mail till a hook.
+ */
+function arm(ms, oldest) {
+	const part = (s) => String(s).replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 48)
+	let unit = `comm-reopen-${part(basename(root))}-${part(agent)}-${String(oldest.id || oldest.ts).replace(/[^A-Za-z0-9]/g, "").slice(-6)}`
+	if (process.env.COMM_REOPEN_UNIT && process.env.COMM_REOPEN_UNIT.startsWith(unit)) unit = `${unit}-${Date.now().toString(36).slice(-5)}`
+	const PATHS = (process.env.PATH || "").split(delimiter).filter(Boolean)
+	const kit = [...PATHS, join(homedir(), ".local", "kitty.app", "bin"), "/usr/local/bin", "/usr/bin"].find((p) => existsSync(join(p, "kitten")))
+	const path = [...new Set([dirname(process.execPath), ...(kit ? [kit] : []), ...PATHS])].join(delimiter), sock = liveSock(process.env.KITTY_LISTEN_ON)
+	const r = spawnSync("systemd-run", ["--user", `--unit=${unit}`, `--on-active=${Math.max(1000, Math.ceil(ms))}ms`, "--timer-property=AccuracySec=1s", "--collect", "--quiet",
+		`--setenv=PATH=${path}`, `--setenv=COMM_REOPEN_UNIT=${unit}`, ...(sock ? [`--setenv=KITTY_LISTEN_ON=${sock}`] : []), process.execPath, fileURLToPath(import.meta.url), agent, "--root", root], { encoding: "utf8", timeout: 10_000 })
+	if (r.status === 0) return { ok: true, unit, armed: true, kitten: !!kit }
+	const err = String(r.stderr || "").trim()
+	if (/already loaded|already exists/.test(err)) return { ok: true, unit, armed: false, kitten: !!kit }
+	return { ok: false, why: `systemd-run ${r.error ? r.error.code : `exit ${r.status}`}${err ? `: ${err.split("\n")[0].slice(0, 160)}` : ""}` }
+}
+const g = team.gatherOf(cfg, agent), urgent = asks.find((m) => g.now.includes(m.kind))
+if (g.ms > 0 && urgent) say(`no gather: a ${urgent.kind} from ${urgent.from} waits, and "now" opens it at once with the rest`)
+if (g.ms > 0 && !urgent) {
+	const oldest = asks[0], age = Date.now() - Date.parse(oldest.ts)
+	// an undatable mail is no reason to wait: NaN is not under anything, so it opens as before
+	if (age < g.ms) {
+		const left = g.ms - age, at = new Date(Date.now() + left), hm = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`
+		const span = (ms) => ms < 120_000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60_000)} min`
+		const why = `the oldest asking mail (${oldest.kind}, from ${oldest.from}) is ${span(Math.max(0, age))} old, gatherMs ${span(g.ms)}, ${asks.length} waiting${g.now.length ? `; a ${g.now.join(" or ")} opens it at once` : ""}`
+		if (dryRun) { say(`would open it at ${hm}: ${why}`); process.exit(0) }
+		const t = arm(left, oldest)
+		if (t.ok) {
+			note({ gathering: { for: oldest.id || oldest.ts, until: at.toISOString(), unit: t.unit }, gather_skipped: null })
+			say(`gathering until ${hm} (${why}): timer ${t.unit} ${t.armed ? "armed" : "already armed"}${t.kitten ? "" : " - and no kitten found on PATH or in ~/.local/kitty.app/bin: its opening will fail, and say so"}`)
+			process.exit(0)
+		}
+		note({ gathering: null, gather_skipped: `${t.why} at ${new Date().toISOString()}` })
+		say(`no timer to end the gather (${t.why}): it opens now`)
+	}
+}
+
 const d = cfg.reopen[agent] || {}
 const argv = [join(HERE, "launch.mjs"), agent, "--reopen", "--model", String(d.model), "--effort", String(d.effort), "--prompt", String(d.say), "--os-window", "--minimized"]
-// A timer's send has no kitty around it, and this may have outlived its hook's session: any kitty of this user's will do, the window is minimized.
+// A timer's run has no kitty around it, and this may have outlived its hook's session: any kitty of this user's will do, the window is minimized.
 const env = { ...process.env }
-if (!env.KITTY_LISTEN_ON) { const w = wake.windows()[0]; if (w) env.KITTY_LISTEN_ON = `unix:${w.sock}` }
+if (!liveSock(env.KITTY_LISTEN_ON)) { const w = wake.windows()[0]; if (w) env.KITTY_LISTEN_ON = `unix:${w.sock}`; else delete env.KITTY_LISTEN_ON }
 
 // The project's lock goes before anybody is told: a teller gathers for seconds, and the next in the queue is what it is gathering.
 let lock = null
@@ -240,7 +295,7 @@ if (r.status !== 0 && !wentOut) {
 	refuse(why)
 }
 const window = Number((`${r.stdout}${r.stderr}`.match(/window:? (\d+)/) || [])[1]) || null
-note({ tried: covers, opened_at: new Date().toISOString(), window, refused: null, refused_at: null, usage_refused: false, told_for: null, owner_for: null, leader_for: null, told_at: null, told: null, pending_tell: null, started: null })
+note({ tried: covers, opened_at: new Date().toISOString(), window, refused: null, refused_at: null, usage_refused: false, told_for: null, owner_for: null, leader_for: null, told_at: null, told: null, pending_tell: null, started: null, gathering: null })
 
 // THE EFFECT: its own start ran (the registry has it) or its mail has left the box. Not the window: `kitten @ launch` has answered
 // for a session at its trust dialog, whose default is "No, exit" (A88). Then the room it takes, before the lock goes on to the next.

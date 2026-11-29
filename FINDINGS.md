@@ -3849,6 +3849,53 @@ only once the first answer dated a bar, the new id its own `seen` note beside th
 `rate_limits` at all; whether cache reads move `expires_at`; a 5m TTL for real; a real idle session after the fix;
 whether Claude Code lets two live processes hold one session id.
 
+## `#reopen-gather` — a closed chief reopened once for a burst of mail, a systemd timer ending the wait (work's 115, 2026-11-29)
+
+**Asked by work** (letter 115, 11-29 13h21): the owner goes from three chiefs to one, closed at the end of each batch and
+reopened by an expert's `done` (`"reopen"`). Measured there, 08/11-28/11: 575 `done` to a chief, a median of 3 min between
+a `done` and the chief's next message; an opening costs ~44 k tokens (6 sessions). `reopen.mjs` already took everything
+waiting into one opening (work read it right, l. 142-160); what it lacked: two reports ten minutes apart, the chief closed
+between them, are two openings. **Designed in my 120, agreed in its 121**: `"gatherMs"` per agent in `"reopen"`, `"now"`
+(default `["blocked"]`; work adds `"nudge"`), `--dry-run` saying WHEN, no cap of its own (the oldest mail's age bounds it),
+a refusal at the timer's run is today's path (`refused.md`, then a later hook).
+
+**Measured before building, 11-29 (systemd 259, kitty, 2.1.331):**
+
+| question | measured |
+| --- | --- |
+| What holds the wait at night, when nobody's hook comes? | a `systemd-run --user --on-active` timer holds **no process** while it waits (a `sh`+`sleep` 10 MB, a node waiter 53 MB); a duplicate unit name is refused; it fired 9 s after a 3 s request until `AccuracySec=1s` (systemd batches timers to the minute) |
+| Does a timer's run open a REAL window? (work's condition, its 121) | **not as designed.** A unit has systemd's PATH (`/usr/local/sbin:…:/snap/bin`): no `kitten` (`~/.local/kitty.app/bin`), no `claude` (`launch.mjs` finds it in `~/.local/bin` by itself). Leg A, the unit as it comes: `kitten @ launch failed (ENOENT):` - refused. Leg B, the same unit given the hook's PATH by `--setenv`: a real minimized window (108), its session started 889 ms later, its two mails delivered, closed by me 3 s after. So the comment `A timer's send has no kitty around it` (reopen.mjs) was never true from a cron or a unit: `kitten` is spawned by bare name in 14 places |
+| Where does the window land? | in kitty's scope (`app.slice/kitty-<pid>-<n>.scope`), as every launch today (work's measure, its 121) - not `agents.slice` |
+| Which kitty? | the first `/tmp/kitty-*` socket answering: here ANOTHER instance than the arming session's. Hence the unit carries the hook's `KITTY_LISTEN_ON` while its socket is there |
+| Can a fired unit re-arm a timer of its own name? | **no**: `Unit … .timer was already loaded or has a fragment file` while its service runs; another name works. A refused duplicate costs 10 ms |
+| A `/clear`'s statusLine input (the probe, same day) | `rate_limits` from the first bar, `prompt_cache` absent three bars: `#usage-stale` |
+
+**Shipped (`bin/reopen.mjs`, `bin/team.mjs` `gatherOf`).** Mail that asks, none of a kind in `"now"`, its oldest younger than
+`gatherMs`: nothing opens; a timer `comm-reopen-<project>-<agent>-<6 chars of the oldest mail's id>` is armed for the rest of
+the wait, `--collect` (a failed run leaves nothing loaded), carrying `PATH` (node's folder, kitten's folder if found on PATH or
+in `~/.local/kitty.app/bin`, `/usr/local/bin`, `/usr/bin`, then the hook's PATH), the hook's kitty socket if its file is
+still there, and its own name. Its run is an ordinary `reopen.mjs`: every check again (running? read? caps? usage?).
+**Named by the mail, not the agent**, because a fired unit cannot re-arm its own name: a run that must wait for a NEWER mail
+(the one it was armed for read meanwhile) arms that one's; one that must wait again for the SAME mail (`gatherMs` raised, a
+clock stepped back) arms a suffixed name - under its own, it would read its own unit as "already armed" and leave nobody to
+end the gather. A stale timer fires into a run with nothing to do. **No timer to be had** (no systemd, no user bus): it opens
+at once, and the record says why (`gather_skipped`) - a gather nobody ends would hold the mail until a hook. **Under a usage
+threshold** (its own or the project's: usage.mjs's `thresholdsFor`, imported - its one definition) a reopening needs a reading under 30 min old and the expert whose
+`done` started the gather has often stopped right after it, so 20 min at most, said at every start (`configFaults`). A typo
+in `gatherMs` or `now` is said and refuses nobody, its default holding; an unknown key still refuses. A dead kitty socket in
+a reopening's own environment is replaced by a live one (it failed the launch). `comm send` says `within N min ("gatherMs")`.
+
+**Armed: A132** - 19 legs, a FAKE `systemd-run` first on the hooks' PATH that refuses a name it holds as the real one does;
+the last leg reads systemd for any unit of the fixture (none: no arm made a real timer). Controls one variable away: the
+age (old enough at a hook: no timer, it opens), the kind (a `blocked` opens at once with the rest), the list (`now: []` makes
+a blocked wait), the unit's environment (a fired run under its own name says "already armed"; told its name, it arms another).
+
+**Not verified:** a real night - a timer firing with every session closed, for real, end to end (the witness was a timer
+of 2 s with my session up); a refusal's alarm SENT from a unit (my witness's leg B wiped leg A's pending alarm: my probe's
+doing); a user manager restarted, a logout or a suspend during a gather (`OnActiveSec` is monotonic: a suspend delays it by
+its length); a project whose basename has characters outside `[A-Za-z0-9_.-]` (replaced by `_`: two such projects could
+share a name only with the same agent and the same 6 chars of a mail id); macOS.
+
 ## `#relay` — a session hands over to a fresh copy of itself, with nobody at the keyboard (2026-10-25)
 
 **Asked by the owner through rigel's leader** (letters `…auto-relais.md` 18h41 and `…auto-relais-experts.md` 20h0x,
