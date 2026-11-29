@@ -5,25 +5,30 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-*(2026-11-29 relay, 22h45: `2026-11-29.1` shipped (work's 113). On main, NOT released: work's 115 (the gather) and its 111 §3 (a relay's last phase), gate 131/131 at `c9c57cb`, 111 §3's review fixed since (`c8f3ea0`). **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 The owner's rules: after EVERY delivery docs, settings and skills current (measured in work's tree) and a letter to work (11-02); tests never wide while he works (11-05); an adversarial review after EVERY implementation or fix; anything over 1 GB only through `borne`, arranged with work (11-13) - the gate at ≥ 5 000 MB available, announced in one line.)*
+*(2026-11-29 relay, 23h20: `2026-11-29.1` shipped (work's 113). On main, NOT released: work's 115 (the gather) and its 111 §3 (a relay's last phase), gate 131/131 at `c9c57cb`, 111 §3's review fixed since (`c8f3ea0`). **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 The owner's rules: after EVERY delivery docs, settings and skills current (measured in work's tree) and a letter to work (11-02); tests never wide while he works (11-05); an adversarial review after EVERY implementation or fix; anything over 1 GB only through `borne`, arranged with work (11-13) - the gate at ≥ 5 000 MB available, announced in one line.)*
 
 000000. **FIRST, WORK'S REQUESTS (the owner, 11-29: theirs first, then mine, then the voice tool).** (1) its 113: DONE, `2026-11-29.1`.
-   (2) **its 115, the gather: round 4 IN, two should-fix INSIDE round 3's fixes - DISPOSE AND FIX FIRST.** Round 3: fixed (`5e42d72`),
-   armed in A132 (`1c4144a`, `ae788b9`: green; on bb868d9 exactly its 7 new legs red), 17/17 mutants KILLED by their own leg
-   (`exchange/WIP-reopen-gather-mutants-r3.log`); `exchange/WIP-DISPOSITION-reopen-gather-3.md` (with what was measured). **Round 4**
-   (`exchange/REVIEW-reopen-gather-4.md`, its harness `exchange/review-reopen-gather-4/rv4/`, legs V1-V4): **F1** a unit whose agent lock
-   cannot be WRITTEN arms a retry every minute for ever (the count's note fails silently); **F2** a spent opening behind a leftover alarms
-   twice; **F3** my R4 "equivalent" was false; **F4** "the last about" armed at 60 s only. Decided for F1-F4 in
-   `exchange/WIP-DISPOSITION-reopen-gather-4.md`; **F5-F11 to dispose** (read each section). **Do, ONE heavy process at a time:** dispose
-   F5-F11; fix F1 (both halves) and F2; V1-V4 into A132 (each a property, its control one variable away); the cut green on the fix, red
-   on ae788b9 for exactly the new legs; the mutants (O1-O8, R1-R8 WITH R4, the reviewer's N1-N3, M9/M14, one per fixed line: the list
-   `exchange/WIP-reopen-gather-cut/mutants-r3.mjs` to extend); round 5 on a frozen clone (F1(b) is a new mechanism). Cut recipe:
-   `exchange/WIP-reopen-gather-cut/build.mjs` from a frozen clone's `test/attack.mjs`, `run.mjs <dir> <pkg>`; ~3 min and 70 MB a run.
+   (2) **its 115, the gather: round 4 DISPOSED AND FIXED (`d491c2b`, `b1e2998`), its cut and mutants RUNNING.** Round 4
+   (`exchange/REVIEW-reopen-gather-4.md`) disposed F1-F12 in `exchange/WIP-DISPOSITION-reopen-gather-4.md`: **F1(b) REVISED** - the
+   retry count rides in the unit (`COMM_REOPEN_TRY=<12 hex of the key>:<n>`), no write needed, which also closes F5 (the run without
+   the agent lock writes nothing); F1(a) a lock error is no holder; F2 `opened_for`; F6; F8 `--root PHYS` and a unit never walks up;
+   F12 ONCE under the launch lock; F9 boot's top-letters filter (measured on the reviewer's fixture: the link warns, `1234-56-78`
+   silent, 11 others unchanged; its prove-red legs NOT run); F10 the lock guard. F7, bind mounts: named, for FINDINGS#carried. A132:
+   +16 legs. **Measured:** the cut at `d491c2b` GREEN 93/93 (266 s, 70 MB). **RUNNING** (started 23h1x, ~2.6 h, ONE process):
+   `S=$(ls -d /tmp/claude-1000/*/8f94c186-*/scratchpad/r4)`, `$S/chain.sh` (pid 3422890):
+   the cut at `b1e2998` on the fix (`$S/base-fix2.out`), on ae788b9 (`$S/base-old.out`: must be red for EXACTLY the new legs), then
+   the 33 mutants (`exchange/WIP-reopen-gather-cut/mutants-r4.mjs`, verdicts `$S/cut/mutants.log`; done when `$S/mutants.out` ends
+   "chain done"). Wait on the PID in ONE background job (`while kill -0 3422890; do sleep 60; done`), never `pgrep -f`; gone without "chain done" (my relay killed it?): run `$S/chain.sh` again, in the background. **Then:** copy the three outputs and the log into `exchange/` (copies, not
+   links); a survivor is a leg to write; round 5 on a NEW frozen clone at the fix's last commit - brief written,
+   `exchange/WIP-reopen-gather-review-brief-5.md` (fill in FROZEN and the commit; lay out `exchange/round{1..4}/` and `exchange/cut/`
+   in the clone as round 4's brief did); update `FINDINGS.md#reopen-gather` (its "Not verified" still says "no retry timer" - stale
+   since round 2; A132's leg count; rounds 2-4). Cut recipe:
+   `exchange/WIP-reopen-gather-cut/build.mjs` from a frozen clone's `test/attack.mjs`, `run.mjs <dir> <pkg>`; ~4.5 min and 70 MB a run.
    🔴 Never `boot.mjs --prove-red` outside `borne`, even `--only` (LESSONS §17). 🔴 A "runner alive" check by `pgrep -f <pattern>` matches
    its own waiter's shell: wait on a PID. 🔴 In a fixture, a lock holder SIGKILLed is a zombie that holds for good (`processState`):
    A132's `dropLock`; the bus's own case named in the round-3 disposition, for FINDINGS#carried.
    Then rewrite letter 125 (one line: the gate through `borne`, >= 5 000 MB) and RING it; `borne node bin/boot.mjs`; `install.mjs --release
-   2026-11-29.2` (text `exchange/WIP-changelog-2026-11-29.2.md`, current to `5e42d72`: add the A132 legs), the 12 trees, docs/settings/skills in
+   2026-11-29.2` (text `exchange/WIP-changelog-2026-11-29.2.md`, current to `b1e2998`), the 12 trees, docs/settings/skills in
    work's tree, **letter 126**: shipped; the timer's NEW name (path tag, now from the PHYSICAL path); 20 min at most and ended while the reading is
    fresh; a threshold reached refuses at the hook (no gather); `"now"` theirs, bad entries dropped; D3b fixed by a retry timer, the first tell
    naming the last try; its 124 §3 point 4 a later bus option; its 111 §3 answered; **a sub-agent survived my `/clear`, against its §236: the
