@@ -5,27 +5,24 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-*(2026-11-29 relay, 20h10: `2026-11-29.1` shipped (work's 113). On main, NOT released: work's 115 (the gather) and its 111 §3 (a relay's last phase), gate 131/131 at `c9c57cb`, 111 §3's review fixed since (`c8f3ea0`). **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 The owner's rules: after EVERY delivery docs, settings and skills current (measured in work's tree) and a letter to work (11-02); tests never wide while he works (11-05); an adversarial review after EVERY implementation or fix; anything over 1 GB only through `borne`, arranged with work (11-13) - the gate at ≥ 5 000 MB available, announced in one line.)*
+*(2026-11-29 relay, 20h47: `2026-11-29.1` shipped (work's 113). On main, NOT released: work's 115 (the gather) and its 111 §3 (a relay's last phase), gate 131/131 at `c9c57cb`, 111 §3's review fixed since (`c8f3ea0`). **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 The owner's rules: after EVERY delivery docs, settings and skills current (measured in work's tree) and a letter to work (11-02); tests never wide while he works (11-05); an adversarial review after EVERY implementation or fix; anything over 1 GB only through `borne`, arranged with work (11-13) - the gate at ≥ 5 000 MB available, announced in one line.)*
 
 000000. **FIRST, WORK'S REQUESTS (the owner, 11-29: theirs first, then mine, then the voice tool).** (1) its 113: DONE, `2026-11-29.1`.
-   (2) **its 115, the gather: rounds 1 AND 2 DISPOSED AND FIXED, at `bb868d9`; NOT gated, NOT released.** Round 1:
-   `exchange/DISPOSITION-reopen-gather-1.md` (26/26 mutants killed, `-mutants-2.log`). Round 2 (`exchange/REVIEW-reopen-gather-2.md`,
-   no blocker, 4 should-fix): `exchange/DISPOSITION-reopen-gather-2.md` E1-E12 - **new: a timer's run refused tries again by
-   timer** (retryMs >= 1 min, doubling, 6 tries, `retry` in the record), the end before the window's reset, the tell keyed on
-   the burst (`oldestAnew`), an emptied `now` keeps `["blocked"]`, only this tree's timer counts (`UNIT_BASE`), the lock wait
-   28 s, boot's row for letters with no in/ nor out/. Cut (`exchange/WIP-reopen-gather-cut/`): **50 legs green on `bb868d9`,
-   and on `624f7bc` exactly the six new property legs red.** **38 mutants were RUNNING at the relay** on a frozen clone
-   (`$S/mut3/`, S = `/tmp/claude-1000/*/ab7ee502-*/scratchpad`, the last session's), verdicts in `exchange/WIP-reopen-gather-mutants-3.log` (a link; complete at 38 lines not starting
-   with `#`; alive if `pgrep -f mut3/a132-cut.mjs` answers - LESSONS §16). **Do, in order:** read it (a survivor: strengthen
-   its leg), replace the link by a copy; **launch round 3** - ready: frozen clone `$S/r3/tree` at `bb868d9`, brief
-   `exchange/WIP-reopen-gather-review-brief-3.md` (in the clone as `exchange/BRIEF-round3.md`), report `REVIEW-reopen-gather-3.md`
-   there; dispose, fix, re-cut. 🔴 **Never `boot.mjs --prove-red` outside `borne`, even `--only`** (LESSONS §17): its E12 arm
-   runs with the gate. Then rewrite letter 125 (one line: the gate through `borne`, >= 5 000 MB) and RING it; `borne node
-   bin/boot.mjs`; `install.mjs --release 2026-11-29.2` (text `exchange/WIP-changelog-2026-11-29.2.md` - ADD the retry timer and
-   the reset bound, and D3b is now fixed), the 12 trees, docs/settings/skills in work's tree, **letter 126**: shipped; the timer's NEW name (path tag); 20 min at most and
-   ended while the reading is fresh; `"now"` theirs, bad entries dropped; D3b fixed by a retry timer (round 2's measurement); its 124 §3 point 4 a later bus option; its 111 §3
-   answered; **a sub-agent survived my `/clear`, against its §236: the condition - the same process, `/clear`ed not killed,
-   once, 2.1.331.** Its 124 asks nothing else.
+   (2) **its 115, the gather: round 3 DISPOSED, its fixes WRITTEN, NOT RUN, at `5e42d72`.** Rounds 1-2: `exchange/DISPOSITION-reopen-gather-{1,2}.md`.
+   Round 2's 38 mutants: `exchange/WIP-reopen-gather-mutants-3.log` (27/38 KILLED by their own leg at 20h45, none other; a link; complete at 38
+   lines not starting with `#`; alive if `pgrep -f mut3/a132-cut.mjs` answers). Round 3 (`exchange/REVIEW-reopen-gather-3.md`, 3 should-fix, BY
+   READING: its legs never ran): `exchange/WIP-DISPOSITION-reopen-gather-3.md` F1-F9, fixed in reopen.mjs and boot's E12. **Do, in order, ONE heavy
+   process at a time:** (a) the log at 38: read it, replace the link by a copy; (b) the reviewer's four commands ON `bb868d9` (its "Not checked"):
+   they MEASURE F1-F5; (c) its legs into A132 (the disposition's last column: each rf leg a property), the cut (`exchange/WIP-reopen-gather-cut/`)
+   green on HEAD and the new legs red on `bb868d9`; O1-O8 and a mutant per fixed line; (d) round 4 on a frozen clone (brief as `-brief-3.md`),
+   dispose, fix. 🔴 Never `boot.mjs --prove-red` outside `borne`, even `--only` (LESSONS §17). Then rewrite letter 125 (one line: the gate
+   through `borne`, >= 5 000 MB) and RING it; `borne node bin/boot.mjs`; `install.mjs --release 2026-11-29.2` (text
+   `exchange/WIP-changelog-2026-11-29.2.md`, current to `5e42d72`), the 12 trees, docs/settings/skills in work's tree, **letter 126**: shipped; the
+   timer's NEW name (path tag); 20 min at most and ended while the reading is fresh; `"now"` theirs, bad entries dropped; D3b fixed by a retry
+   timer; its 124 §3 point 4 a later bus option; its 111 §3 answered; **a sub-agent survived my `/clear`, against its §236: the condition - the
+   same process, `/clear`ed not killed, once, 2.1.331.** Its 124 asks nothing else (its §2: measure my own resume, `context.mjs` right after it).
+   **Also in the gate:** boot's channel age (old NEXT 5) DONE, `ba69ef5`..`5bf9313`, two reviews (`exchange/REVIEW-boot-age{,-2}.md`); its
+   15-read arm runs only in `--prove-red`, never yet.
    (3) **its 111 §3: built and fixed on main** - a relay done ends on phase "relayed - its prompt taken by the fresh session"; one
    `ended()` for both arming reads and `--cancel`, which never writes over an end (`exchange/REVIEW-relayed-phase-1.md`, F1-F3 fixed,
    A130 31 legs, mutants Ma-Md red; A95 and the suite not run since: the gate above covers them). Ships in `.2`.
@@ -73,7 +70,6 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 3. **A31 blames a live session's own `/clear`** (11-02): `#review15`'s twin for boot's control. Named in `#pairs`.
 4. **`who`**: "IDLE, relay armed" (work's (c)); `working` while only a sub-agent runs (show `wake.readTurn`'s turn end).
    Both in `who.mjs`: the bus is at 93 % of A22.
-5. **`channel:` prints "arrived 22h ago" for a letter 1 min old**: the NAME's date (`stampOfName`) - show the mtime.
 6. **rigel's memory ideas, LESSONS §8 and §11 to arm, a stopped batch's `/tmp` leftovers**: moved 11-29 to `FINDINGS.md#carried`.
 
 **Carried, each still open:** `FINDINGS.md#carried` - B (the registry half of #13 §1), C (tests faster), F (each
