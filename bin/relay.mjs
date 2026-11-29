@@ -174,6 +174,9 @@ const NOTHING = { en: "nothing was typed", fr: "rien n'a été tapé" }
 /** A relay's last phase, written with `relayed: true` once its prompt is in the fresh transcript. Every other end keeps the phase
  *  it reached: that is where a refusal, a cancel or a death happened (`reached`). */
 const DONE = "relayed - its prompt taken by the fresh session"
+/** A record that says it ENDED - relayed, refused, cancelled. ONE definition for both of an arming's reads and for --cancel's
+ *  (the review of work's 111 §3, F2: a phase test in one read only made the two disagree on one record). */
+const ended = (rec) => !!rec && (rec.relayed != null || !!rec.ended_at)
 /** How far a record says it got (`phase`, noted as each starts) and what was typed (`keys_sent`, noted BEFORE each new kind of
  *  key goes - the review's F4: a watcher dead between two writes leaves what it typed). A record from before both: its fields. */
 function reached(rec) {
@@ -657,11 +660,20 @@ if (has("--cancel")) {
 	if (!takeLock(recordPath, 3000)) die(`the relay of '${agent}' is being ended by somebody else right now - read ${recordPath}`, 4)
 	let rec = {}, pid = liveWatcher(), why = null
 	try { rec = JSON.parse(readFileSync(recordPath, "utf8")) } catch {}
-	if (!pid || rec.relayed != null || rec.ended_at) why = `it ended on its own a moment ago: ${rec.relayed ? "relayed" : rec.refused || rec.cancelled || "see its record"}`
+	const endedWhy = (r) => `it ended on its own a moment ago: ${r.relayed ? "relayed" : r.refused || r.cancelled || "see its record"}`
+	if (!pid || ended(rec)) why = endedWhy(rec)
 	else try { killWatcher(pid, recordPath) } catch (e) { why = `the armed relay (pid ${pid}) could not be stopped: ${e.code || e.message}` }
 	if (why) { dropLock(recordPath); die(why, 4) }
 	// what it typed, read AFTER the kill: a key it sent between the first read and the kill is on record by now (the second review, F4a)
+	const armedAt = rec.armed_at
 	try { rec = JSON.parse(readFileSync(recordPath, "utf8")) } catch {}
+	// AND IF IT ENDED ON ITS OWN BETWEEN THE FIRST READ AND THE KILL - relayed, even - its end stands, as the arming's replace keeps it
+	// (the review of work's 111 §3, F1: a success written there became "cancelled", `relayed: false` under "relayed"'s phase, and a log
+	// row for a relay that happened). Killed between its end and its own log row, a relay that did not happen is logged here, once.
+	if (rec.armed_at === armedAt && ended(rec)) {
+		if (rec.relayed === false && !endLogged(recordPath, rec)) logEnd(recordPath, { ...rec, logged_by: "the --cancel that killed it as it ended" })
+		dropLock(recordPath); die(endedWhy(rec), 4)
+	}
 	// told_at: the agent cancelled it itself, so its Stop hook has nothing to tell it (comm.mjs, untoldRelay)
 	const t = reached(rec).typed
 	try { const out = { ...rec, relay_pid: null, relayed: false, cancelled: `relay.mjs --cancel - ${t.en}`, ended_at: now(), told_at: now() }; writeRecord(recordPath, out); logEnd(recordPath, out) } catch {}
@@ -682,11 +694,11 @@ if (has("--cancel")) {
  *  since 2026-11-08.1 (the fifth review, F1). Not who holds the keyboard either: a waiting watcher holds it a moment at every
  *  LOOK, and an arming that met one was refused and the relay lost (the sixth review, F1; the gate's A95 and A114a, red under
  *  load at 11-24 01h34). Every phase is in the watcher below.
- *  "finished": a record that says it ENDED - relayed (its last phase, DONE), refused or cancelled - whatever pid it names: armed
- *  anew, nothing killed, as the lock's read below judges it. Its watcher writes that end with `relay_pid: null`, so only a record
+ *  "finished": a record that says it ENDED (`ended`) - relayed, refused or cancelled - whatever pid it names: armed anew, nothing
+ *  killed, as the lock's read below judges it. Not by its phase: DONE with no end is a phase this code does not know, so "typing". Its watcher writes that end with `relay_pid: null`, so only a record
  *  written by hand or by another tool gets here; never "relaying this window right now" for a relay that is over (work's 111 §3). */
 const ARMED = ["waiting for the turn that armed it to end", "checking its guards and its window"]
-const liveState = (rec) => rec.relayed != null || rec.ended_at || rec.phase === DONE ? "finished"
+const liveState = (rec) => ended(rec) ? "finished"
 	: rec.phase == null ? (rec.box_wait_since ? "waiting" : "armed")
 	: ARMED.includes(rec.phase) ? "armed" : rec.phase === "waiting for its box" ? "waiting" : "typing"
 // its own window, or ANOTHER live session's of this agent (the ninth review, F3: "this session is being cleared" was false there)
@@ -775,7 +787,7 @@ try { before = JSON.parse(readFileSync(recordPath, "utf8")) } catch {}
 // One waiting for its box is replaced, as the unlocked test does: "already armed" would be the lie the agent ends its turn on, and
 // that watcher then cancels at its next look (the fourth review, F4). One that left its wait since the unlocked read - typing its
 // /clear now - is refused, never killed (the fifth review, F1). Every check of this arming has passed by here.
-if (before && before.relayed == null && !before.ended_at && isWatcher(before.relay_pid, recordPath)) {
+if (before && !ended(before) && isWatcher(before.relay_pid, recordPath)) {
 	const s1 = liveState(before)
 	if (s1 === "waiting") replacing = Number(before.relay_pid)
 	else {
@@ -785,7 +797,7 @@ if (before && before.relayed == null && !before.ended_at && isWatcher(before.rel
 		process.exit(0)
 	}
 }
-if (before && before.relayed == null && !before.ended_at) {
+if (before && !ended(before)) {
 	// 🔴 NO KEYBOARD HOLD, NO WAIT, across the kill (rounds 5-7): a hold and a 4 s wait for the watcher's look, added to close the
 	// microsecond between this test and the kill, lost the relay on a long look and held the record's lock past another arming's
 	// 3 s - two armings armed at once, a watcher blind (the seventh review, F1, F2). The microsecond stays, NAMED: it is what every
@@ -798,7 +810,7 @@ if (before && before.relayed == null && !before.ended_at) {
 		// and if that read says it ENDED on its own a moment before the kill - relayed, even - its end stands: never "replaced" over it.
 		// A watcher killed AS it ended was killed before its own log row (the fourth review, F1: the end kept here, then written over
 		// by the new record, was in no record and no log) - so a relay that did not happen is logged on its behalf, once.
-		if (before.relayed == null && !before.ended_at) {
+		if (!ended(before)) {
 			const out = { ...before, relayed: false, relay_pid: null, ended_at: now(), cancelled: `replaced by a new arming while it waited for its box - ${reached(before).typed.en}`, told_at: now() }
 			writeRecord(recordPath, out); logEnd(recordPath, out)
 		} else if (before.relayed === false && !endLogged(recordPath, before)) {

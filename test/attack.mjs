@@ -5361,7 +5361,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		// refusal, a --cancel and a watcher replaced by a new arming each leave one row (#relay-death)
 		stderrKept: /^relay watcher \d+ for 'nominal', armed /.test(S95.nominal.err || "") && S95.nominal.log.length === 0,
 		// every kind of key noted before it went, and where it was (the review's F4): the relay done, a refusal before any key, the Ctrl+A path
-		keysNoted: JSON.stringify(rec("nominal").keys_sent) === JSON.stringify({ kinds: ["/clear", "Enter", "prompt"], enter_after_prompt: true }) && rec("nominal").phase === "relayed - its prompt taken by the fresh session" && rec("nominal").phase_at === rec("nominal").said_at
+		keysNoted: JSON.stringify(rec("nominal").keys_sent) === JSON.stringify({ kinds: ["/clear", "Enter", "prompt"], enter_after_prompt: true }) && rec("nominal").phase === "relayed - its prompt taken by the fresh session"
 			&& rec("typed").keys_sent === undefined && ((rec("capNominal").keys_sent || {}).kinds || []).includes("Ctrl+A"),
 		// and noted BEFORE it went: each chunk the session received was already in the record when it arrived (an Enter after the prompt
 		// with the flag set) - the review's "the final record only" (F3 of the second round)
@@ -7212,7 +7212,8 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 // `locktyping` (typing, seen only under the lock: refused, its lock dropped); and by PHASE at the unlocked read (the fifth and sixth
 // reviews): refused, never killed - `typing`, `heldtyping`, `aftclear`, `prompting`, `proving`, `unknown`; replaced - `heldkb`,
 // `heldother`, `oldrelease`; already armed - `guardphase`, `oldarmed` (see their table); armed anew, nothing killed - a record that
-// ENDED, `relayeddone` (as a relay done leaves it, its last phase), `relayedlive` and `endedlive` (work's 111 §3); under the lock, `lefttyping` and
+// ENDED, `relayeddone` (as a relay done leaves it, its last phase), `relayedlive`, `endedlive`, `endednull`, and `donenull` refused (work's
+// 111 §3 and its review); `cancelrace`, a --cancel's kill held while the watcher writes its success; under the lock, `lefttyping` and
 // `f6checking`; `deadprev`; and a REAL watcher's record read as each of its keys arrives (`realclear`, `realerase`, `realerase2`:
 // the ninth review's F1 - the phase an arming would read then). Positive controls: strace's log of the DELAYED kill, the old watcher's own mark that it wrote, the
 // kitten's log of the arming's `ls` before a swap. strace missing: red, said so. For the block, PATH and CLAUDE_COMM_RUNTIME are its
@@ -7271,6 +7272,7 @@ const wr=(o)=>{const t=rec+".fw.tmp";fs.writeFileSync(t,JSON.stringify(o));fs.re
 if(mode!=="idle"){const iv=setInterval(()=>{let t="";try{t=fs.readFileSync(slog,"utf8")}catch{}if(!/kill\\(-/.test(t))return;clearInterval(iv);const r=JSON.parse(fs.readFileSync(rec,"utf8")),at=new Date().toISOString()
 if(mode==="note")wr({...r,keys_sent:{kinds:["Ctrl+U"],enter_after_prompt:false}})
 else if(mode==="relayed")wr({...r,relayed:true,relay_pid:null,ended_at:at,clear:{at,typed:true,cleared:true}})
+else if(mode==="done")wr({...r,relayed:true,relay_pid:null,phase:"relayed - its prompt taken by the fresh session",phase_at:at,said_at:at})
 else wr({...r,relayed:false,relay_pid:null,ended_at:at,cancelled:"the old watcher's own end"})},2)}
 setInterval(()=>{},1000)\n`)
 	const fake = (mode, slog = "") => {
@@ -7350,6 +7352,10 @@ setInterval(()=>{},1000)\n`)
 			relayeddone: [{ ...boxed(), phase: "relayed - its prompt taken by the fresh session", relayed: true, relay_pid: null, said_at: new Date(Date.now() - 10_000).toISOString() }, null, "fresh"],
 			relayedlive: [{ ...boxed(), phase: "relayed - its prompt taken by the fresh session", relayed: true, said_at: new Date(Date.now() - 10_000).toISOString() }, null, "fresh"],
 			endedlive: [{ ...boxed(), phase: "typing the /clear", relayed: false, ended_at: new Date(Date.now() - 10_000).toISOString(), refused: "an end written by hand" }, null, "fresh"],
+			// each half of `ended` alone (its review, F4): an end with no `relayed` at all; and the last phase with NO end is not an end -
+			// a phase this code does not know, "typing" on both reads (F2: "finished" unlocked, "already armed" under the lock, before)
+			endednull: [{ ...boxed(), phase: "typing the /clear", ended_at: new Date(Date.now() - 10_000).toISOString() }, null, "fresh"],
+			donenull: [{ ...boxed(), phase: "relayed - its prompt taken by the fresh session" }, null, "refused"],
 		}
 		for (const [kt, [more, hold, want]] of Object.entries(CASES130)) {
 			reset130()
@@ -7432,9 +7438,25 @@ setInterval(()=>{},1000)\n`)
 			}
 		}
 	}
+	// CANCELRACE (the review of work's 111 §3, F1): a --cancel whose kill strace holds 400 ms, the watcher writing its real success
+	// inside the hold - its end stands: refused (4) "it ended on its own a moment ago: relayed", the record still relayed, no row
+	if (ready130) {
+		reset130()
+		const k = fake("done", join(r130, "strace-cancelrace.log")), at = new Date(Date.now() - 60_000).toISOString()
+		writeFileSync(rec130, old130(k.pid, at, { phase: "proving its prompt was taken", turn_ended_at: at, keys_sent: { kinds: ["/clear", "Enter", "prompt"], enter_after_prompt: true } }))
+		const n = ++jobs130, argv = ["strace", "-o", join(r130, "strace-cancelrace.log"), "-e", "trace=kill", "-e", "inject=kill:delay_enter=400000", process.execPath, R130, "--cancel"]
+		writeFileSync(join(sd130, `${n}.job.tmp`), JSON.stringify({ argv, cwd: A130dir, env: env130 })); renameSync(join(sd130, `${n}.job.tmp`), join(sd130, `${n}.job`))
+		let o = { status: null, stdout: "", stderr: "no answer in 30 s" }
+		for (const u = Date.now() + 30000; Date.now() < u; nap(20)) if (existsSync(join(sd130, `${n}.out`))) try { o = JSON.parse(readFileSync(join(sd130, `${n}.out`), "utf8")); break } catch {}
+		leftBy()
+		const r = read130(), wrote = (() => { try { return readFileSync(`${rec130}.fw.done`, "utf8").includes("done") } catch { return false } })()
+		said130.cancelrace = said(o)
+		legs130.cancelrace = o.status === 4 && /ended on its own a moment ago: relayed/.test(o.stderr || "") && delayed("cancelrace") && wrote
+			&& r.armed_at === at && r.relayed === true && r.phase === "relayed - its prompt taken by the fresh session" && !r.cancelled && rows130(at).length === 0 && !existsSync(lock130)
+	}
 	reset130()
-	check("A130 the arming's replace and its lock, headless: what the old watcher wrote between the arming's read under the lock and its kill is said, or stands, logged once; a watcher past its box is refused, never killed, one waiting for it replaced, one that ended armed anew, any other 'already armed' - on both reads; a predecessor dead without a word logged",
-		ready130 && Object.keys(legs130).length === 28 && Object.values(legs130).every(Boolean),
+	check("A130 the arming's replace and its lock, headless: what the old watcher wrote between the arming's read under the lock and its kill is said, or stands, logged once; a watcher past its box is refused, never killed, one waiting for it replaced, one that ended armed anew, any other 'already armed' - on both reads; a predecessor dead without a word logged; a --cancel never writes over an end",
+		ready130 && Object.keys(legs130).length === 31 && Object.values(legs130).every(Boolean),
 		!ready130 ? `not run: ${!hasStrace ? "strace is missing (apt install strace) - " : ""}${!ksock ? "no /tmp/kitty-N socket name to borrow - " : ""}${!spid130 ? "the fake session never started" : ""}`
 			: Object.entries(legs130).map(([k, v]) => `${k}=${v} (${said130[k]})`).join("; "))
 	sweep130(true)
