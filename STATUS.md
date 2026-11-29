@@ -5,7 +5,7 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-*(2026-11-29 relay, 23h35: `2026-11-29.1` shipped (work's 113). On main, NOT released: work's 115 (the gather) and its 111 §3 (a relay's last phase), gate 131/131 at `c9c57cb`, 111 §3's review fixed since (`c8f3ea0`). **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 The owner's rules: after EVERY delivery docs, settings and skills current (measured in work's tree) and a letter to work (11-02); tests never wide while he works (11-05); an adversarial review after EVERY implementation or fix; anything over 1 GB only through `borne`, arranged with work (11-13) - the gate at ≥ 5 000 MB available, announced in one line.)*
+*(2026-11-30 relay, 00h05: `2026-11-29.1` shipped (work's 113). On main, NOT released: work's 115 (the gather) and its 111 §3 (a relay's last phase), gate 131/131 at `c9c57cb`, 111 §3's review fixed since (`c8f3ea0`). **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 The owner's rules: after EVERY delivery docs, settings and skills current (measured in work's tree) and a letter to work (11-02); tests never wide while he works (11-05); an adversarial review after EVERY implementation or fix; anything over 1 GB only through `borne`, arranged with work (11-13) - the gate at ≥ 5 000 MB available, announced in one line.)*
 
 000000. **FIRST, WORK'S REQUESTS (the owner, 11-29: theirs first, then mine, then the voice tool).** 113 shipped (`.1`).
    **(2) its 115, the gather: round 4 fixed (`d491c2b`, `b1e2998`, A132 95 legs), TWO THINGS RUNNING (23h10):**
@@ -30,8 +30,8 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
    shipped; the timer's name (path tag, from the PHYSICAL path); 20 min at most, ended while the reading is fresh; a threshold
    reached refuses at the hook; `"now"` theirs, bad entries dropped; D3b fixed by a retry timer, the first tell naming the last try;
    its 124 §3 point 4 a later bus option; its 111 §3 answered; a sub-agent survived my `/clear`, against its §236: the same
-   process, `/clear`ed not killed, once, 2.1.331. Its 124 §2 (measure my own resume): `context.mjs` after the 23h20 `/clear` and
-   ~20 calls read 91 398 tokens - the boot alone was not isolated.
+   process, `/clear`ed not killed, twice (23h20, 23h28: 88's report came back after it), 2.1.331. Its 124 §2 (measure my own resume): `context.mjs` after the 23h20 `/clear` and
+   ~20 calls read 91 398 tokens; after 23h28's, ~12 calls, 102 140 - the boot alone not isolated.
    (3) **its 111 §3, on main** (a relay ends on phase "relayed - its prompt taken by the fresh session"; A130 31 legs, Ma-Md red;
    `exchange/REVIEW-relayed-phase-1.md` F1-F3 fixed): ships in `.2`. Boot's channel age (old NEXT 5): done, in the gate.
    (4) **its 88 (`who` counts a `claude --bare`): branch `wip/88-bare`, NOT on main. Review 1 disposed and fixed (`b64e569`:
