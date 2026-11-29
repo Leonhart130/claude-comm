@@ -34,10 +34,10 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
    ~20 calls read 91 398 tokens - the boot alone was not isolated.
    (3) **its 111 §3, on main** (a relay ends on phase "relayed - its prompt taken by the fresh session"; A130 31 legs, Ma-Md red;
    `exchange/REVIEW-relayed-phase-1.md` F1-F3 fixed): ships in `.2`. Boot's channel age (old NEXT 5): done, in the gate.
-   (4) **its 88 (`who` counts a `claude --bare`): built on branch `wip/88-bare` (`8bd2934`), NOT on main, its review RUNNING** -
-   a sub-agent, `F88=$(ls -d /tmp/claude-1000/*/6ec88e9a-*/scratchpad/r88/tree)`, report `$F88/REVIEW-88-bare.md`. Measured:
-   `CLAUDE_CODE_SIMPLE` alone IS bare mode (`FINDINGS.md#bare` on the branch); A133 13 legs, 9 mutants killed. Dispose, then
-   merge into main BEFORE `.2`'s gate if the review clears it (it touches reopen's "already running": the gather's own path).
+   (4) **its 88 (`who` counts a `claude --bare`): branch `wip/88-bare`, NOT on main. Review 1 disposed and fixed (`b64e569`:
+   the name exact, `--bare` before `--` only, the suite's scrub; A133 22 legs, 14/15 mutants, the 15th equivalent; `#bare`). REVIEW 2
+   RUNNING, a sub-agent: `$(ls -d /tmp/claude-1000/*/0f57ace4-*/scratchpad/r88b/tree)/REVIEW-88-bare-2.md` (written once, at the end).
+   Cleared: merge into main BEFORE `.2`'s gate (it touches reopen's "already running": the gather's own path).
    **Then mine**: the replace path's microsecond: §14's measure DONE (`exchange/WIP-relay-microsecond.md`: race 524 µs max, the cure's lock 26 µs) - built with 0000b (b), not in `.2`.
 00000. **RAM, work's 97:** the bench's windows through `systemd-run --slice=agents.slice` so the whole gate fits `borne` (then its
    floor back to 2 500 MB), then the sessions of `launch`/`reopen`/the relay there too (§1, measure first); a memory alert mid-turn
