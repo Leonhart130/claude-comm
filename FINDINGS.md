@@ -3894,7 +3894,7 @@ in `gatherMs` (a whole number of ms, 1 h at most) or `now` is said and refuses n
 `within N min of this project's next hook` - its two tests copied from `gatherOf` (A22 has no room for a shared one), A132
 running both on the same configs.
 
-**Armed: A132** - 40 legs, a FAKE `systemd-run` and `systemctl` first on the hooks' PATH (the first refuses a name it holds
+**Armed: A132** - 95 legs at `b1e2998` (40 at round 1's `624f7bc`, 76 at round 3's `ae788b9`), a FAKE `systemd-run` and `systemctl` first on the hooks' PATH (the first refuses a name it holds
 as the real one does), and children with a DEAD user bus: a real `systemd-run` reached all the same fails, and the gather
 opens at once where a leg sees it. The guard at the end lists the real systemd for a fixture unit; it can see only a timer
 still waiting - one that fired is collected (1b F4, measured) - so its positive control arms a `/bin/true` unit of the
@@ -3905,12 +3905,26 @@ and 26 mutants written, one per fix (`exchange/WIP-reopen-gather-cut/`): **26 of
 copy at `624f7bc` (`exchange/WIP-reopen-gather-mutants-2.log`, 50-65 s each, read 2026-11-29 19h41); several redden more
 legs than their own - the verdict asks only that their own be among them.
 
+**Rounds 2-4, each on a frozen clone, each finding its worst defect inside the round before's fix** (reports and dispositions
+in `exchange/`, `REVIEW-reopen-gather-{2,3,4}.md`). **Round 2** (`624f7bc` → `bb868d9`, 38/38 mutants killed,
+`WIP-reopen-gather-mutants-3.log`): a refusal at the timer's run stranded mail (D3b's "nothing asks for it" measured false), so
+it now arms a RETRY timer - `retryMs` (1 min at least), doubling, 6 tries, recorded as `retry`; the end also 2 min before the
+earliest `resets_at` of a window with a threshold; one `oldestAnew()` for the clock and the tell; a copied tree arms its own
+timer. **Round 3** (`bb868d9` → `5e42d72`, legs `ae788b9`, 17/17 killed, `WIP-reopen-gather-mutants-r3.log`): a unit that loses
+the agent lock to a hook arms the next try itself; the tells after a spent opening keyed on the burst's oldest; a threshold
+already reached gathers nothing; the first tell names the last try; a symlinked root one timer. Its legs' own trap, measured:
+a SIGKILLed lock holder is a zombie that `processState` reads as alive - the lock held for good (`dropLock`). **Round 4**
+(`ae788b9` → `d491c2b`, `b1e2998`; `WIP-DISPOSITION-reopen-gather-4.md`): round 3's under-way retry looped for ever when the
+agent lock could not be written, and a spent opening behind a leftover alarmed twice - both inside round 3's fixes. The count
+now rides in the unit (`COMM_REOPEN_TRY=<12 hex of the key>:<n>`), so the bound needs no write; `opened_for` in the record;
+`--root PHYS` and a unit never walks up; ONCE re-checked under the launch lock. Its 33 mutants, and round 5: STATUS `NEXT`.
+
 **Not verified:** a real night - a timer firing with every session closed, for real, end to end (the witness was a timer
 of 2 s with my session up); a refusal's alarm SENT from a unit (my witness's leg B wiped leg A's pending alarm: my probe's
 doing); a user manager restarted, a logout or a suspend during a gather (`OnActiveSec` is monotonic: a suspend delays it by
-its length); a refusal at the timer's run is told and waits for a hook or a close (caps: a close looks at once; usage: the
-leader's unrung fyi, work's 11-09 rule) - no retry timer, no measurement asking for one; `kitten @ ls` against a real hung
-kitty (3 s timeout, by reading); macOS.
+its length); a retry timer firing for real (A132's are fake `systemd-run` calls); a threshold crossed DURING a gather - six
+retries none can pass before the window resets (round 4 F7, named: `#carried`); a bind-mounted project (`--root PHYS` reads
+one physical path, round 4 F8); `kitten @ ls` against a real hung kitty (3 s timeout, by reading); macOS.
 
 ## `#relay` — a session hands over to a fresh copy of itself, with nobody at the keyboard (2026-10-25)
 
@@ -5685,6 +5699,17 @@ Moved with them, the same close (its items 6 and 7):
    `#stranded-named`'s one-block harness be `--only` itself.
 7. **A stopped batch leaves `/tmp/comm-attack-*`** (tmpfs; 449 folders deleted by the owner 11-09): say so when stopping
    one. Sweeping shared `/tmp` is his.
+
+**Named by the gather's reviews, not taken (`#reopen-gather`, 2026-11-29):**
+- **A threshold crossed DURING a gather** (round 4 F7, by reading): round 3's F3 refuses a gather only at its START; one
+  crossed while it waits ends in six retries none can pass before the window resets - six node runs, one fyi to the
+  leader. The same item as round 3's "retry at `resets_at`".
+- **Bind mounts and the upgrade** (round 4 F8): `--root PHYS` is one physical path; a project bind-mounted twice is two.
+  The upgrade's one extra arm: one opening still, a stray unit fires into nothing.
+- **A ZOMBIE HOLDS A LOCK FOR GOOD** (round 3, measured in A132's own fixture): `processState`
+  (`session-registry.mjs`) reads a zombie's `/proc/<pid>/stat` start time as alive, so `takeLock` (`team.mjs`) never takes
+  the lock over. In the field a holder's parent reaps it (a hook's run is detached through `sh ... &`, a unit's is
+  systemd's): it needs a living parent that never reaps, none known. A `Z` in `/proc/<pid>/stat` read as gone would close it.
 
 ## `#withdraw` — a request its own author could not take back (2026-11-21, work's letter 78)
 
