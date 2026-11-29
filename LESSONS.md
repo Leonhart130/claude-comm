@@ -32,7 +32,7 @@ dépôt, aucune n'est une intuition. `FINDINGS.md` (25 défauts) est le gisement
 | 🔴 **F** | 🔴 **J'AJOUTE DE LA CONFIANCE LÀ OÙ IL FALLAIT DE LA PREUVE** | Un pair écrit noir sur blanc *« je ne l'ai pas couru avec deux sessions réelles, donc je ne l'écris pas comme mesuré »*. Je lui réponds que son trou est plus petit qu'il ne croit — **sans une mesure de plus.** ⚠️ **Ça se propage** : la question qu'il avait laissée ouverte à raison a été fermée chez lui, puis SUPPRIMÉE de mon propre fichier d'état | **§2** · **§10** (2026-11-13 : un `grep` à 6,6 Go sur la machine du propriétaire, son coût jamais mesuré) · **§13** (2026-11-23 : ma porte complète hors de `borne`, sur un chiffre de septembre ; le bureau tombe) |
 | 🔴 **G** | 🔴 **JE CITE UN NOM QUI N'EXISTE PAS, ET LE FOND EST JUSTE** | `stateOf` contre `holderState`. Comme la conclusion tenait, rien ne l'a contredite — **et le pair ne POUVAIT pas vérifier ce que je lui affirmais.** Une citation fausse dans un raisonnement juste est un cul-de-sac qu'on ne voit pas | **§2** |
 | 🔴 **K** | 🔴 **MA GARDE A RAISON ET SA SORTIE NE PORTE PAS DE QUOI AGIR** | Le refus du `--ref` donnait la chaîne fautive, jamais **la chaîne à taper** · `--pid` n était documenté que dans un message d erreur qu on voit **après** s être trompé · le refus de `claim` nommait le détenteur et **jamais le demandeur**, donc deux refus de deux agents différents étaient identiques au caractère près. **Trois en une soirée, tous signalés par un agent de terrain, aucun trouvé par moi** | **§6** |
-| 🔴 **J** | 🔴 **JE CONCLUS « NON REPRODUCTIBLE » D'UNE SONDE QUI NE POUVAIT PAS SE DÉCLENCHER** | Trois invocations du hook `Stop`, toutes sorties en 0 — **et toutes avec une boîte vide**, alors que le signal n'apparaît QUE lorsqu'un message est livré. J'ai mesuré une inbox vide et je l'ai écrit comme un mystère, dans `STATUS.md` et dans un message de commit · **§12 : une nouvelle version de Claude Code, et la seule sonde qui pouvait voir sa case ne tournait pas** | **§5** · **§12** |
+| 🔴 **J** | 🔴 **JE CONCLUS « NON REPRODUCTIBLE » D'UNE SONDE QUI NE POUVAIT PAS SE DÉCLENCHER** | Trois invocations du hook `Stop`, toutes sorties en 0 — **et toutes avec une boîte vide**, alors que le signal n'apparaît QUE lorsqu'un message est livré. J'ai mesuré une inbox vide et je l'ai écrit comme un mystère, dans `STATUS.md` et dans un message de commit · **§12 : une nouvelle version de Claude Code, et la seule sonde qui pouvait voir sa case ne tournait pas** | **§5** · **§12** · **§16** (2026-11-29 : l'absence d'un rapport lue comme la mort de son relecteur ; j'ai effacé l'arbre d'un vivant) |
 | 🔴 **I** | 🔴 **JE POSE UNE CONDITION SUR UN MAILLON QUI N'EST PAS CELUI QUE JE JUGE** | `systemd-run --scope` rend **exit 0** pendant que la suite écrit `✗ 8 lignes non rougies` · **2026-09-11, deux de plus le même jour** : le rapport de tâche du harnais annonce *« exit code 0 »* pour une suite qui rend **1** — le 0 était celui du `tail` en bout de chaîne ; et le pair de `atlas` chaîne `contrôle && effacement` sur une base de PRODUCTION, **le contrôle rend 2 rouges, donc l'effacement ne tourne jamais** et le jeu d'essai reste sur la vraie base. ⭐ **Sa formulation est plus large que la mienne et je la prends : un contrôle et son MÉNAGE ne se chaînent jamais par `&&` — c'est précisément quand le contrôle échoue qu'il faut que le ménage tourne** | **§4** · terrain 2026-09-11 |
 | 🔴 **H** | 🔴 **JE CONCLUS « ABSENT » SUR UN AFFICHAGE QUE J'AI MOI-MÊME TRONQUÉ** | `grep … \| head -5` sur un fichier dont la section est ligne 126 : j'annonce deux fois au propriétaire qu'il manque une section qui était écrite, complète, meilleure que ce que je proposais · **2026-11-29** : j'ai cherché l'ancienne phrase entière, un bras en tenait un morceau | **§3** · **§15** |
 | 🔴 **L** | 🔴 **JE FERME UNE MICROSECONDE AVEC UN MÉCANISME QUI DURE DES SECONDES** | Une course de la taille d'un appel système entre un test et un arrêt ; j'ajoute une prise du clavier, puis une attente de 4 s pour elle, et le verrou tenu pendant l'attente laisse passer deux armements à la fois. **Chaque ronde trouvait le défaut dans ma rustine d'avant** | **§14** |
@@ -595,3 +595,22 @@ conceptions jetées. La livraison a eu lieu le jour même.
 processus sur un même identifiant, le test lancé sous une session), et chacun devient une jambe ou un témoin positif. Une
 garde mécanique reste à trouver. Le meilleur candidat : un brief de revue qui exige « trois entrées du terrain qui
 contrediraient l'hypothèse de conception », lancé avant le premier mutant et non après.
+
+## §16 — J'ai effacé l'arbre gelé d'un relecteur VIVANT, parce que son rapport manquait. 2026-11-29.
+
+**Le 2026-11-29 à 18h17**, au boot qui suit un `/clear`. Le NEXT disait : *« son rapport, s'il a fini, est à … ; s'il est
+absent, relance-le sur une copie neuve »*. Le rapport était absent. J'en ai conclu que le relecteur était mort avec la
+session d'avant, j'ai effacé son `frozen-gather-1` (48 Mo de RAM, `/tmp` est en RAM) et j'en ai lancé un second.
+
+**Il vivait.** Un sous-agent survit au `/clear` de sa session : il a fini à 18h4x et rendu son rapport à CETTE session
+(1 552 s, 280 k jetons ; cette version de Claude Code, une fois). Sans son arbre, il n'a couru ni A132 ni un seul mutant : toute sa partie « les bras » est une
+lecture. Et deux relecteurs ont payé la même revue.
+
+**La forme : J.** L'absence d'un rapport ne distingue pas « mort » de « encore au travail » : ma sonde ne pouvait pas
+rendre la réponse que je lui ai fait dire. La question qui tranche était à un appel : `ListAgents`, ou un processus
+qui tient le dossier. **Ça contredit aussi une leçon de work** (sa 124 §1, « un sous-agent en vol meurt au `/clear` », son
+§236) : ici, mesuré, il n'est pas mort. À lui dire, avec la condition (la même session, relancée par `/clear`, pas tuée).
+
+**La garde.** Avant d'effacer ce qu'une session précédente a laissé : `ListAgents` (il liste les sous-agents en cours de ce
+processus : vu pour un lancé dans cette session ; pour un lancé avant le `/clear`, pas vérifié) et `fuser`/`/proc/*/cwd` sur le dossier.
+Le NEXT qui renvoie à un travail en vol dit comment savoir s'il vit, pas seulement où regarder s'il a fini.
