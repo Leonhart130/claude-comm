@@ -5,15 +5,22 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-*(2026-11-24 close: `2026-11-23.2` - work's 93: a relay's watcher that dies says so, and one dead without a word is seen from outside (a keeper, its stderr kept, a log of every relay that did not happen, a reaper at any Stop; `#relay-death`); the arming's replace judged by PHASE (A129 36 legs, A130 25 headless, 29 mutants). Nine adversarial reviews: rounds 5-7 found my own keyboard-hold patch worse than its race - removed (`LESSONS.md` §14). The 23h20 OOM that took the desktop: my gate ran outside `borne` on a September figure; it is 1-2.4 GB, its bench OUTSIDE `agents.slice` (§13). **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 The owner's rules: after EVERY delivery docs, settings and skills current (measured in work's tree) and a letter to work (11-02); tests never wide while he works (11-05); an adversarial review after EVERY implementation or fix; anything over 1 GB only through `borne`, arranged with work (11-13) - the gate at ≥ 5 000 MB available, announced in one line (letters 96-107).)*
+*(2026-11-29 close: `2026-11-29.1` - work's 113: a usage reading is as old as the last answer behind it (`prompt_cache.expires_at - ttl`, or the process's previous bar when its own values moved), only a fresher one written; an idle session's never wins (`#usage-stale`, A131 27 legs + 10 controls, 53/54 mutants). Four adversarial reviews broke two designs and two versions of the third (`LESSONS.md` §15: my arm was true to my design, not to the field). Installed in 12 trees, letter 119; work's 115 designed and sent as letter 120, WAITING for its answer. **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 The owner's rules: after EVERY delivery docs, settings and skills current (measured in work's tree) and a letter to work (11-02); tests never wide while he works (11-05); an adversarial review after EVERY implementation or fix; anything over 1 GB only through `borne`, arranged with work (11-13) - the gate at ≥ 5 000 MB available, announced in one line.)*
 
 000000. **FIRST, WORK'S REQUESTS (the owner, 11-29: theirs first, then mine, then the voice tool).** (1) **its 113: DONE,
-   `2026-11-29.1`** - a usage reading is as old as the last answer behind it (`#usage-stale`, A131; four reviews broke two
-   designs and two versions of the third, `exchange/REVIEW-usage-stale-1..4.md`). (2) **its 115, NEXT**: `"reopen"` per agent
-   `"gatherMs"` and `"now": ["blocked"]`, `--dry-run` saying WHEN. Its reading of `reopen.mjs` is confirmed (letter 118/119).
-   The open design point: what opens at the gather's end when every agent idles (today: "the next hook") - a light waiter,
-   one per agent (an `sh` sleep costs ~2 MB; a node waiter 53 MB), shown to work BEFORE building. (3) **its 111 §3**: a final
-   relay phase saying it relayed. **Then mine**: the replace path's microsecond (`#relay-death`, round 8 F5; §14 first).
+   `2026-11-29.1`** (`#usage-stale`; its reviews `exchange/REVIEW-usage-stale-1..4.md`). (2) **its 115, NEXT**: `"reopen"` per agent
+   `"gatherMs"` and `"now": ["blocked"]`, `--dry-run` saying WHEN. Its reading of `reopen.mjs` is confirmed (letter 119).
+   **Designed (my 120), AGREED by work (its 121) - BUILD IT**: the gather's end opened by a systemd transient timer, one per
+   agent, `comm-reopen-<project>-<agent>` (measured 11-29: no process while it waits - `sh`+`sleep` 10 MB, a node waiter 53 MB;
+   a duplicate unit name refused; fired 9 s after a 3 s request: `AccuracySec=1s`). Its answers: `gatherMs` ≤ 20 min when the
+   project has a usage threshold, `team.mjs` says so (the 30-min age stays); `"now"` defaults to `["blocked"]` (work adds
+   `"nudge"`); no cap; a refusal at the ring = today's path - say BEFORE re-arming a timer on a refusal for room. 🔴 **First
+   measure, its condition**: a REAL window opened by the timer (a systemd unit's env has no `KITTY_LISTEN_ON`; `reopen.mjs`
+   l. 164 finds a socket for crons, never measured from a unit) - minimized, in the bench, never in the owner's view. (3) **its 111 §3**: a final
+   relay phase saying it relayed - NOT small: the arming's replace path reads `phase` to choose replace or refuse (exit 4,
+   A129/A130, `#relay-death`), so a new final phase must read as FINISHED there, never "relaying your window": read
+   `relay.mjs`'s phase writes and every `phase` reader first, arm a finished record re-armed. **Then mine**: the replace path's
+   microsecond (`#relay-death`, round 8 F5; §14 first). Work's 115 answer may land first: build it, then 111 §3.
    🔎 **A probe is still on**: `.claude/settings.local.json` (gitignored) tees my statusLine input to an `sl-probe.jsonl`
    whose path is in that file. After the next `/clear`, read its lines past the clear (does `rate_limits` survive a `/clear`?
    `prompt_cache`?), put the answer in `#usage-stale`'s "not verified", then DELETE that settings file.

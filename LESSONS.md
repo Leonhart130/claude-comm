@@ -25,7 +25,7 @@ dépôt, aucune n'est une intuition. `FINDINGS.md` (25 défauts) est le gisement
 | # | La forme | À quoi ça ressemble sur le moment | source |
 | --- | --- | --- | --- |
 | 🔴 **A** | 🔴 **L'AUTEUR EST EXEMPTÉ DE SA PROPRE RÈGLE** | J'écris le lanceur vérifié, sur le bus, à l'épreuve des hooks morts — et mon dépôt est le seul de la machine sans `.comm/`, donc le lanceur ne peut pas lancer dans le dossier où il vit. **Tout ce que je livre marche ; simplement jamais sur moi** | **§1** |
-| 🔴 **B** | 🔴 **LE BRAS ROUGIT, MAIS PAS POUR LA PROPRIÉTÉ DE SON TITRE** | Un bras qui affirme un refus et mesure un manque au registre ; un instantané qui compare des noms de fichiers quand le dégât est un écrasement | `CLAUDE.md`, amendé le 2026-09-04 : **cinq trouvailles sur sept d'une passe de revue portaient sur les bras, pas sur le code** |
+| 🔴 **B** | 🔴 **LE BRAS ROUGIT, MAIS PAS POUR LA PROPRIÉTÉ DE SON TITRE** | Un bras qui affirme un refus et mesure un manque au registre ; un instantané qui compare des noms de fichiers quand le dégât est un écrasement | `CLAUDE.md`, amendé le 2026-09-04 : **cinq trouvailles sur sept d'une passe de revue portaient sur les bras, pas sur le code** · **§15** (2026-11-29 : un bras vrai pour ma conception, faux pour le terrain ; une jambe « pas d'ancêtre » qui mesurait ma propre session) |
 | 🔴 **C** | 🔴 **JE PARAPHRASE L'ÉTAT AU LIEU DE LE MESURER** | Le fichier d'état disait vert pendant qu'un bus 4 commits en retard tournait sur le terrain. **Même forme le 2026-09-10 : j'ai lu une tranche `sed` de `STATUS.md` et parlé d'après le résumé du boot** | `CLAUDE.md` · **§1** |
 | 🔴 **D** | 🔴 **UNE LIGNE NOMME AUTRE CHOSE QUE CE QU'ELLE A MESURÉ** | La ligne terrain affichait « HOOK DRIFT » alors que ce qui avait changé était un `.gitignore` : elle envoyait le lecteur inspecter des hooks parfaits | `bin/boot.mjs`, commentaire du 2026-09-04 : *« a row that names something other than what it measured is this project's signature defect »* |
 | 🔴 **E** | 🔴 **UN BALAYAGE QUI ÉCHOUE REND LE MÊME RÉSULTAT QU'UN BALAYAGE VIDE** | `catch {}` nu, retour `{at:0}` : un dossier illisible est indiscernable d'un dossier vide, et la ligne **disparaît** au lieu de crier | mesuré le 2026-09-10, `bin/boot.mjs:1011-1023` — à un appel de distance du même défaut corrigé le 09-08 |
@@ -34,7 +34,7 @@ dépôt, aucune n'est une intuition. `FINDINGS.md` (25 défauts) est le gisement
 | 🔴 **K** | 🔴 **MA GARDE A RAISON ET SA SORTIE NE PORTE PAS DE QUOI AGIR** | Le refus du `--ref` donnait la chaîne fautive, jamais **la chaîne à taper** · `--pid` n était documenté que dans un message d erreur qu on voit **après** s être trompé · le refus de `claim` nommait le détenteur et **jamais le demandeur**, donc deux refus de deux agents différents étaient identiques au caractère près. **Trois en une soirée, tous signalés par un agent de terrain, aucun trouvé par moi** | **§6** |
 | 🔴 **J** | 🔴 **JE CONCLUS « NON REPRODUCTIBLE » D'UNE SONDE QUI NE POUVAIT PAS SE DÉCLENCHER** | Trois invocations du hook `Stop`, toutes sorties en 0 — **et toutes avec une boîte vide**, alors que le signal n'apparaît QUE lorsqu'un message est livré. J'ai mesuré une inbox vide et je l'ai écrit comme un mystère, dans `STATUS.md` et dans un message de commit · **§12 : une nouvelle version de Claude Code, et la seule sonde qui pouvait voir sa case ne tournait pas** | **§5** · **§12** |
 | 🔴 **I** | 🔴 **JE POSE UNE CONDITION SUR UN MAILLON QUI N'EST PAS CELUI QUE JE JUGE** | `systemd-run --scope` rend **exit 0** pendant que la suite écrit `✗ 8 lignes non rougies` · **2026-09-11, deux de plus le même jour** : le rapport de tâche du harnais annonce *« exit code 0 »* pour une suite qui rend **1** — le 0 était celui du `tail` en bout de chaîne ; et le pair de `atlas` chaîne `contrôle && effacement` sur une base de PRODUCTION, **le contrôle rend 2 rouges, donc l'effacement ne tourne jamais** et le jeu d'essai reste sur la vraie base. ⭐ **Sa formulation est plus large que la mienne et je la prends : un contrôle et son MÉNAGE ne se chaînent jamais par `&&` — c'est précisément quand le contrôle échoue qu'il faut que le ménage tourne** | **§4** · terrain 2026-09-11 |
-| 🔴 **H** | 🔴 **JE CONCLUS « ABSENT » SUR UN AFFICHAGE QUE J'AI MOI-MÊME TRONQUÉ** | `grep … \| head -5` sur un fichier dont la section est ligne 126 : j'annonce deux fois au propriétaire qu'il manque une section qui était écrite, complète, meilleure que ce que je proposais | **§3** |
+| 🔴 **H** | 🔴 **JE CONCLUS « ABSENT » SUR UN AFFICHAGE QUE J'AI MOI-MÊME TRONQUÉ** | `grep … \| head -5` sur un fichier dont la section est ligne 126 : j'annonce deux fois au propriétaire qu'il manque une section qui était écrite, complète, meilleure que ce que je proposais · **2026-11-29** : j'ai cherché l'ancienne phrase entière, un bras en tenait un morceau | **§3** · **§15** |
 | 🔴 **L** | 🔴 **JE FERME UNE MICROSECONDE AVEC UN MÉCANISME QUI DURE DES SECONDES** | Une course de la taille d'un appel système entre un test et un arrêt ; j'ajoute une prise du clavier, puis une attente de 4 s pour elle, et le verrou tenu pendant l'attente laisse passer deux armements à la fois. **Chaque ronde trouvait le défaut dans ma rustine d'avant** | **§14** |
 
 ---
@@ -559,3 +559,39 @@ part. On ne la colmate pas chez l'appelant pendant une livraison.
 **À armer, et je le nomme** : chaque correctif d'une revue qui ajoute un verrou, une attente ou une prise porte dans sa
 description de commit les deux chiffres, la largeur de la course et la durée ajoutée. Le hook `commit-msg` refuse un commit
 qui touche `takeLock`, `holdKeyboard` ou un `nap(` dans `bin/` sans la ligne `race:`. Pas encore écrit.
+
+## §15 — Mon bras disait vrai sur ce que j'avais conçu, pas sur ce dont le terrain a besoin (2026-11-29)
+
+**La 113 de work** (l'usage d'une session au repos réécrit par-dessus le vrai). J'ai construit sa piste (« pour une même fenêtre,
+le pourcentage ne baisse pas »), je l'ai armée, 11 mutants sur 11 tués, et je la croyais finie. La première revue l'a cassée en
+une question que je ne m'étais pas posée : **et si le pourcentage baisse vraiment ?** Un forfait relevé, une remise qui garde
+`resets_at`, un fichier de test pollué : le fichier restait figé haut, et `gate()` refusait tous les agents à seuil, jusqu'à 7
+jours. Mon bras vérifiait les cas de ma conception, aucun cas que le terrain produirait contre elle. **Forme B.** Quatre revues
+en tout, chacune a trouvé un défaut dans la ronde d'avant (§14 encore).
+
+### La même journée, des formes déjà cataloguées (pour le compte)
+
+- **Forme B, deux fois de plus.** Ma jambe « pas d'ancêtre `claude` » mesurait ma propre session : la suite tourne SOUS une
+  session, donc un enfant lancé normalement en a un. La jambe est passée au rouge, et c'est comme ça que je l'ai vu.
+  Corrigé avec un orphelin (`setsid -f`) qui dit lui-même ce que la recherche trouve.
+- **Forme H.** J'ai changé le texte d'un refus et cherché l'ancienne PHRASE entière : rien. Un bras plus ancien (A124) cherchait
+  un MORCEAU de cette phrase. La porte a rougi. **Pour un texte changé, je cherche chaque morceau qu'un bras peut tenir**, pas la
+  phrase.
+- **Forme G.** J'ai écrit que la sonde venait de 2.1.332. Elle venait de 2.1.331 (son champ `version`, `/proc/<pid>/exe`). Le
+  relecteur l'a pris pour un trou à combler (« 2.1.331 envoie-t-il `prompt_cache` ? »), alors que c'était justement 2.1.331 qui
+  l'avait envoyé.
+- **Forme F, évitée de peu.** J'ai cherché dans le binaire de 400 Mo de Claude Code avec un contexte `.{0,N}`, à travers
+  `strings`. C'est la forme du 11-13 (6,6 Go). Mémoire restée au-dessus de 7,8 Go, une recherche lente arrêtée. La règle existait
+  déjà : l'offset d'abord, puis lire autour.
+
+### Ce que ça a coûté
+
+Quatre revues (118 à 158 k jetons chacune, d'après leurs comptes rendus), deux portes complètes (une rouge, de mon fait), deux
+conceptions jetées. La livraison a eu lieu le jour même.
+
+### La règle — NOMMÉE, PAS ENCORE ARMÉE
+
+**Avant d'armer une conception, j'écris les cas où le monde la contredirait** (la valeur qui baisse, l'horloge en avance, deux
+processus sur un même identifiant, le test lancé sous une session), et chacun devient une jambe ou un témoin positif. Une
+garde mécanique reste à trouver. Le meilleur candidat : un brief de revue qui exige « trois entrées du terrain qui
+contrediraient l'hypothèse de conception », lancé avant le premier mutant et non après.
