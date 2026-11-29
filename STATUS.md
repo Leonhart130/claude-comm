@@ -39,7 +39,7 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
    a sub-agent, `F88=$(ls -d /tmp/claude-1000/*/6ec88e9a-*/scratchpad/r88/tree)`, report `$F88/REVIEW-88-bare.md`. Measured:
    `CLAUDE_CODE_SIMPLE` alone IS bare mode (`FINDINGS.md#bare` on the branch); A133 13 legs, 9 mutants killed. Dispose, then
    merge into main BEFORE `.2`'s gate if the review clears it (it touches reopen's "already running": the gather's own path).
-   **Then mine**: the replace path's microsecond (`#relay-death`, round 8 F5; §14 first: measure the race and the lock side by side).
+   **Then mine**: the replace path's microsecond: §14's measure DONE (`exchange/WIP-relay-microsecond.md`: race 524 µs max, the cure's lock 26 µs) - built with 0000b (b), not in `.2`.
 00000. **RAM, work's 97:** the bench's windows through `systemd-run --slice=agents.slice` so the whole gate fits `borne` (then its
    floor back to 2 500 MB), then the sessions of `launch`/`reopen`/the relay there too (§1, measure first); a memory alert mid-turn
    (§2: `PostToolUse` reads `MemAvailable`). And §13's control: a full `boot.mjs` refuses outside `agents.slice` or under 5 000 MB.
