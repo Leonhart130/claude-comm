@@ -10,9 +10,13 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 000000. **FIRST, WORK'S REQUESTS (the owner, 11-29: theirs first, then mine, then the voice tool).** (1) its 113: DONE, `2026-11-29.1`.
    (2) **its 115, the gather: on main (`e1aaa7c`), gate green at `c9c57cb` (131/131: A132, the import revert held), NOT released -
    its round-1 reviews say fix first.** `exchange/REVIEW-reopen-gather-1a.md`: the previous session's reviewer, alive through the
-   `/clear`, by reading and a rebuilt harness (I deleted its tree under it: LESSONS §16). **1b**, A132 run on a real frozen copy: in
-   `exchange/REVIEW-reopen-gather-1b.md`, or still in that session's scratchpad (`ls '/tmp/claude-1000/'*/ec720049-6ca4-4576-83cd-4ac16610dbfa/scratchpad/frozen-gather-2/REVIEW-reopen-gather-1.md`);
-   its agent may report to the next session - `ListAgents` before touching that tree. 1a, should fix: **F1** a refusal at the timer's
+   `/clear`, by reading and a rebuilt harness (I deleted its tree under it: LESSONS §16). **`exchange/REVIEW-reopen-gather-1b.md`**,
+   A132 run on a frozen copy, its harness and 15 mutants in `exchange/review-reopen-gather-1b/` (both reviewers done). **The SAME
+   defects, 1b measured:** its F1 = 1a F6 (the lock race: REPRODUCED with a slow `systemd-run`, 0 launches - a run inside a unit
+   waits for the lock), F2 = 1a F1's threshold part, F3/F4 = 1a F3 (9 mutants survive A132; the last leg has no positive control;
+   one mutant reaches the real kitty), F5 = 1a F4, F6 = 1a F2, F7 = 1a F9 (1a adds the `tcp:` regression), F8 = 1a F10, F9 = 1a F8;
+   1b only: F10 a hook's cost during a gather, F11 a project copy collides on timer names, F12 four docs defects (the generated
+   README loses the base "reopen" text; FINDINGS says `thresholdsFor` is imported). 1a, should fix: **F1** a refusal at the timer's
    run strands mail at night (usage: an unrung `fyi`, the owner untold; a fire within `retryMs` of a refusal exits, no re-arm; under a
    threshold end at `min(oldest + gatherMs, reading.at + 30 min - margin)`); **F2** leftover mail starts the clock (age from the oldest
    asking mail newer than `max(forced close, rec.tried)`); **F3** A132: no hook mid-gather (a leg at 80 %), no `--now` leg, leg 7 runs
