@@ -2192,6 +2192,9 @@ function proveRed() {
 	// CLAUDE_COMM_PROJECTS are overridden here. A control that inherits the world it measures
 	// is not a control. Review #9 C1.
 	delete process.env.CLAUDE_COMM_AGENT
+	// and bare mode's, which a `--bare` session sets for its children: every stand-in below would be bare, counted for nobody
+	// (88's review 1, F1, measured on attack.mjs's A19 A20 A23 A25; here by reading only). FINDINGS.md#bare
+	delete process.env.CLAUDE_CODE_SIMPLE
 	process.env.CLAUDE_COMM_RUNTIME = join(tmp, "runtime")
 
 	mkdirSync(pkg)

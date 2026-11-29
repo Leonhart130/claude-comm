@@ -167,6 +167,9 @@ atExit(() => {
 // CLAUDE_COMM_PROJECTS are overridden here. A control that inherits the world it measures
 // is not a control. Review #9 C1.
 delete process.env.CLAUDE_COMM_AGENT
+// The same for bare mode: run from a `--bare` session (it sets CLAUDE_CODE_SIMPLE for its children), every stand-in below
+// would be bare and counted for nobody - A19, A20, A23, A25 red for the environment (88's review 1, F1). FINDINGS.md#bare
+delete process.env.CLAUDE_CODE_SIMPLE
 process.env.CLAUDE_COMM_RUNTIME = mkdtempSync(join(tmpdir(), "comm-attack-runtime-"))
 atExit(() => { try { rmSync(process.env.CLAUDE_COMM_RUNTIME, { recursive: true, force: true }) } catch {} })   // review #19 §8
 
@@ -966,29 +969,42 @@ const REF_AT_MAX = "docs/" + "r".repeat(MAX_REF - 12) + ".md"
 	// THE REPORTED CASE: the chief and its `-p --bare` review in one folder - one session, no shared inbox, the review shown off bus.
 	const a = caseB([[], ""], [["-p", "--bare"], ""]), aC = caseB([[], ""], [["-p"], ""])
 	const sharedA = (r) => /SHARE THIS INBOX|has 2 live sessions/.test(r.who)
+	// ...and as launch.mjs opens it: the chief exports CLAUDE_COMM_AGENT=app, so its review inherits it (88's review 1, F4: the tag)
+	const aD = caseB([[], "app"], [["-p", "--bare"], "app"])
 	// THE CHIEF CLOSED, its review running with the chief's own name inherited: not running, not "declared off bus", not STUCK.
 	const b = caseB([["-p", "--bare"], "app"]), bC = caseB([["-p"], "app"])
 	// A declaration that takes a session off the bus is still said - for a session that could get mail; a bare one could not.
 	const n = caseB([["-p", "--bare"], "none"]), nC = caseB([["-p"], "none"])
 	// `--bare` is a whole ARGUMENT: a prompt that only says it is a session like any other.
 	const q = caseB([["-p", "what does --bare skip?"], ""])
+	// ...nor one ENDING in it (X2), nor `--bare-x` (X3); and only BEFORE the first `--`, as Claude Code reads it (2.1.332: after it, a
+	// prompt - the session hooked, its mail drained, measured; 88's review 1, F3). Its control: `--bare` before the `--` is bare.
+	const q2 = caseB([["-p", "skip --bare"], ""], [["-p", "--bare-x"], ""], [["-p", "--", "--bare"], ""], [["-p", "--bare", "--", "x"], ""])
+	const inB = (r, i) => !!r.json && r.json.includes(r.pids[i])
 	// THE MODE WITHOUT THE FLAG: `--bare` sets CLAUDE_CODE_SIMPLE, so a `claude` under a bare one inherits it, and the variable
 	// alone is the mode (measured on 2.1.332: 1, true, TRUE, yes, " yes ", on - no OAuth, no hook; 0 and 2 - a session like any).
 	const e1 = caseB([[], "", { CLAUDE_CODE_SIMPLE: "1" }]), eYes = caseB([[], "", { CLAUDE_CODE_SIMPLE: " Yes " }])
 	const e0 = caseB([[], "", { CLAUDE_CODE_SIMPLE: "0" }]), e2 = caseB([[], "", { CLAUDE_CODE_SIMPLE: "2" }])
+	// the NAME is case-sensitive, the value not (Claude Code's own test): a misspelt name is a hooked session that drains its mail,
+	// so read as bare it would be A17's theft made invisible (88's review 1, F2, measured with a real session); nor another name ending in it (X1)
+	const eL = caseB([[], "", { claude_code_simple: "1" }], [[], "", { Claude_Code_Simple: "yes" }], [[], "", { MY_CLAUDE_CODE_SIMPLE: "1" }])
 	const offBus = (r) => /declared OFF-BUS/.test(r.who), stuck = (r) => /STUCK/.test(r.sent), notRunning = (r) => /'app' is not running; lands when relaunched/.test(r.sent)
 	const ok133 = {
-		theMailWasSent: mailB.status === 0, allSeen: [a, aC, b, bC, n, nC, q, e1, eYes, e0, e2].every((r) => r.seen),
+		theMailWasSent: mailB.status === 0, allSeen: [a, aC, aD, b, bC, n, nC, q, q2, e1, eYes, e0, e2, eL].every((r) => r.seen),
 		theChiefIsOneSession: same(a.json, [a.pids[0]]) && !sharedA(a),
 		theReviewIsShownOffBusBare: line(a.all, new RegExp(`off bus \\(--bare\\).*\\(pid ${a.pids[1]}\\)`)),
 		withoutBareItIsTwo: same(aC.json, aC.pids) && sharedA(aC),
+		declaredByTheChiefItIsOneSessionTaggedBare: same(aD.json, [aD.pids[0]]) && !sharedA(aD) && line(aD.all, new RegExp(`off bus \\(--bare\\).*\\(pid ${aD.pids[1]}\\)`)),
 		aBareReviewInheritingTheNameIsNotTheAgent: same(b.json, []) && notRunning(b) && !stuck(b) && !offBus(b),
 		withoutBareItIsTheAgent: same(bC.json, bC.pids) && /PENDING — 'app' is running/.test(bC.sent),
 		aBareNoneIsNoDeclaration: same(n.json, []) && !offBus(n) && !stuck(n),
 		withoutBareNoneIsSaid: offBus(nC) && stuck(nC),
 		aPromptSayingBareIsTheAgent: same(q.json, q.pids),
+		aPromptEndingInBareIsTheAgent: inB(q2, 0), aBareXIsTheAgent: inB(q2, 1),
+		bareAfterDashDashIsTheAgent: inB(q2, 2), bareBeforeDashDashIsBare: !!q2.json && !inB(q2, 3) && line(q2.all, new RegExp(`off bus \\(--bare\\).*\\(pid ${q2.pids[3]}\\)`)),
 		aTruthySimpleIsBare: same(e1.json, []) && same(eYes.json, []) && line(e1.all, /off bus \(--bare\)/),
 		aFalsySimpleIsTheAgent: same(e0.json, e0.pids) && same(e2.json, e2.pids),
+		aMisspeltNameIsTheAgent: inB(eL, 0) && inB(eL, 1), anotherNameEndingInItIsTheAgent: inB(eL, 2),
 	}
 	check("A133 a `claude --bare` is no session of its folder's agent: no shared inbox, no declaration, shown off bus",
 		Object.values(ok133).every(Boolean),

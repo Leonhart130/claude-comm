@@ -260,7 +260,7 @@ real `claude --bare -p` waiting on stdin: cmdline `claude --bare -p …`, the fi
 it `off bus (--bare)`; a real `claude -p` beside it: counted as the agent.
 
 **The fix, at the one place that decides** (`who.mjs` `liveAgents`): a process with `--bare` as a whole argument
-(`/\0--bare(\0|$)/` on its cmdline) or a truthy `CLAUDE_CODE_SIMPLE` in its environ (trimmed, any case, `1 true yes on`:
+(`/\0--bare(\0|$)/` on its cmdline, before any `--` since review 1) or a truthy `CLAUDE_CODE_SIMPLE` in its environ (the name exact, its value trimmed, any case, `1 true yes on`:
 the set measured) is no agent's, whatever `CLAUDE_COMM_AGENT` it inherited from the chief that ran
 it, and is no off-bus declaration either (else a review inheriting the chief's name, the chief closed, read `⧗ STUCK`).
 It stays in `tree`, so `who` still says another live session is writing in the tree, and `who --all` lists it
@@ -277,12 +277,38 @@ legs red, every control green; on `16f6e1c` (the flag alone) exactly the variabl
 lines (no `bare ?`, no `&& !bare`, no tag, `/--bare/` loose, `bare` not in `tree`, no variable test, no `i`, no trim,
 any value) each killed by its own leg.
 
-**Not verified:** a bare session answering a real prompt (no API key here: the real ones above failed at the login,
-after the cmdline was read); that the variable skips HOOKS on its own, apart from the login (its hook did not fire, but
-the login may fail first - its OAuth refusal is what is measured); a value Claude Code reads as truthy beyond the eight
-tried; the tag says `--bare` for a session bare by the variable; `--bare` passed as the VALUE of another flag (`--append-system-prompt
---bare`: read as bare, contrived); the SessionStart alarm of two sessions (work's 81 §2.2 b) is not built - when it is,
-it must read `liveAgents`.
+**Its first adversarial review** (`exchange/REVIEW-88-bare-1.md`, real sessions under a fake `apiKeyHelper` key, no model
+called; disposition `exchange/WIP-DISPOSITION-88-bare-1.md`): the claims above re-measured and holding; 4 should-fix, all
+taken. **F1** the suite's other gates depended on the environment: run from a `--bare` session, A19 A20 A23 A25 went red on
+the fix (green on main) → `delete process.env.CLAUDE_CODE_SIMPLE` at the suite's top, and in `boot.mjs`'s prove-red beside
+its `CLAUDE_COMM_AGENT` scrub; measured: the four cut under `CLAUDE_CODE_SIMPLE=1`, green with the line, red without it
+(boot's by reading only: no `--prove-red` outside `borne`). **F2** the `i` flag covered the NAME: `claude_code_simple=1` is a
+hooked session (Linux is case-sensitive, Claude Code reads `process.env.CLAUDE_CODE_SIMPLE`) - measured, a real one drained 3
+messages while `who` said `off bus (--bare)`: A17's theft made invisible → the name exact, the value Claude Code's own `De()`
+(`toLowerCase().trim()` in `1 true yes on`, read from the 2.1.332 binary). **F3** Claude Code reads `--bare` only BEFORE the
+first `--` (its startup and its `ZQt`, from the binary): `claude -p -- --bare` is a hooked session whose prompt is `--bare` -
+measured, it drained while `who` said bare → `cmd.split("\0--\0")[0]`. **F4** four mutants survived A133 (the name unanchored,
+both NULs of `--bare`, the tag's order) and "the reported case" ran undeclared where `launch.mjs` exports the chief's name →
+legs: the chief and its review both declared `app`, one session, the review tagged `--bare`; a prompt ENDING in ` --bare`, and
+`--bare-x`, the agent; `-- --bare` the agent, `--bare -- x` bare; `claude_code_simple=1`, `Claude_Code_Simple=yes` and
+`MY_CLAUDE_CODE_SIMPLE=1` the agent. Measured 2026-11-30: A133 green (22 legs, 5 s); on `8bd2934`'s `who.mjs` exactly F2's and
+F3's legs red; 15 mutants of the new line and the old (`exchange/WIP-88-bare-mut.sh`, its `.out`), 14 killed by their own leg - the
+15th, `includes` for `startsWith`, EQUIVALENT: `slice(19)` can be a bare value only when the name starts the entry. The bus
+57 979 B (a comment's head to "bare as Claude Code reads it", filed verbatim in `#bus-notes`).
+**Answered by it, from F5:** the variable skips hooks on its own - a run past the login (its `apiKeyHelper` ran) fired no
+hook and kept its mail, the same run without it drained; the value set is Claude Code's exactly; `--bare` as another flag's
+value is bare to Claude Code too (`includes`), so `who` agrees there.
+**Named, not fixed:** **F6** a WRAPPER is counted as a session - the liveness test matches `claude` as any argument, so
+`timeout 30 claude -p` is two sessions, "2 SESSIONS SHARE" again by another door (the release before's too; testing argv0, as
+`sessionPid` does, would drop it). **F7** the default `who` still prints a ⚠ "WRITING" line per bare review (`--all` alone
+shows it apart; counting it apart needs bytes A22 has not). **F8** the bus's own commands run INSIDE a bare session act as the
+agent it inherited (`dismiss` measured), as before. **F9** by reading: `close --agent <chief>` is no longer refused by its own
+background review, and the window's end may take it - "a child job running" as not at rest, later.
+**Not verified:** a bare session answering a real prompt, and whether its Bash tool's children carry `CLAUDE_CODE_SIMPLE`
+(measured on its `apiKeyHelper` only); ~20 other stand-in blocks of the suite under a bare environment (the top-level delete
+covers them by construction, not by a run); `boot.mjs --prove-red` under it; duplicate `CLAUDE_CODE_SIMPLE` entries in one
+environ (`some` against getenv's first); close, reopen and the caps with a real window; the SessionStart alarm of two
+sessions (work's 81 §2.2 b) is not built - when it is, it must read `liveAgents`.
 
 ## `#A24` — `to_agent` looks like an audit field and cannot fail
 
@@ -3477,6 +3503,9 @@ anchor of their own, quoted:
   inbox (measured 09-05, FINDINGS.md#bus-notes); the env var is for two sessions sharing one directory."*; and of
   `started`: *"Local, via clock(): this decides armed-vs-not against the hook file's mtime. In UTC a stale session reads
   as freshly started."* (`#A26`)
+- **Cut 2026-11-30 for 88's review 1 (F2, F3)**, verbatim from `git show 8bd2934:bin/who.mjs`, its head now "bare as Claude
+  Code reads it": *"`--bare`, or the CLAUDE_CODE_SIMPLE it sets (measured): no hook, no mail - no agent, nor an inherited
+  declaration."* (`#bare`)
 
 ## `#stranded-named` — a stranded letter warns until a close names it, then only a new one gates (2026-10-25)
 

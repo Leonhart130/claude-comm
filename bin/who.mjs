@@ -40,8 +40,8 @@ export function liveAgents(root, cfg, { whoami, findRoot, clock }) {
 			const hit = env.find((e) => e.startsWith("CLAUDE_COMM_AGENT="))
 			if (hit) declared = hit.slice("CLAUDE_COMM_AGENT=".length).trim() || null
 		} catch { /* not readable — fall back to cwd, same as before */ }
-		// `--bare`, or the CLAUDE_CODE_SIMPLE it sets (measured): no hook, no mail - no agent, nor an inherited declaration. FINDINGS.md#bare
-		const bare = /\0--bare(\0|$)/.test(cmd) || env.some((e) => /^CLAUDE_CODE_SIMPLE=\s*(1|true|yes|on)\s*$/i.test(e))
+		// bare as Claude Code reads it: no hook, no mail - no agent, nor an inherited declaration. FINDINGS.md#bare
+		const bare = /\0--bare(\0|$)/.test(cmd.split("\0--\0")[0]) || env.some((e) => e.startsWith("CLAUDE_CODE_SIMPLE=") && /^\s*(1|true|yes|on)\s*$/i.test(e.slice(19)))
 		const who = bare ? null : whoami(root, cfg, cwd, declared)
 		// Scoped by the SAME test as the declaration (A20), so this cannot become a
 		// second, laxer definition of "in this project" that drifts from the first.
