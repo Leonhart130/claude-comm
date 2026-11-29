@@ -1417,6 +1417,14 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	// Keyed on the letter's name, so the next letter gates. Unreadable state names nothing: every letter warns (form E).
 	let namedCh = {}
 	try { namedCh = JSON.parse(readFileSync(join(ROOT, ".boot-state.json"), "utf8")).namedLetters || {} } catch {}
+	// A NAME'S DATE, or null: here, above the loop, because the top-letters filter reads it too (round 4 F9: a bare digit pattern took
+	// `1234-56-78` for a date the verdict could not read)
+	const nameDate = (f) => {
+		const m = /(\d{4})-(\d{2})-(\d{2})/.exec(f || "")
+		if (!m) return null
+		const t = Date.parse(`${m[1]}-${m[2]}-${m[3]}T00:00:00Z`)
+		return Number.isFinite(t) ? t : null
+	}
 	for (const peer of peers) {
 		// A DIRECTORY THAT COULD NOT BE READ IS NOT AN EMPTY DIRECTORY. This returned
 		// {at:0} for both, and `continue` below then DELETED THE WHOLE ROW: review #8
@@ -1444,10 +1452,12 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		if (inb.err === "ENOENT" && outb.err === "ENOENT") {
 			let letters = []
 			// a letter as the channels hold them (11-29: 301 .md, 2 .txt), its date ANYWHERE in the name (`work-leader-2026-09-04-...`, as
-			// nameDate below reads it), a FILE: round 3 F6 measured the date-first `.md` rule silent on both of those, and loud on a directory
+			// nameDate reads it), a FILE: round 3 F6 measured the date-first `.md` rule silent on both of those, and loud on a directory. A LINK TO
+			// A FILE is one (round 4 F9: `isFile()` is false for the link itself, and a symlinked letter fell silent)
+			const isFile = (e) => e.isFile() || (e.isSymbolicLink() && (() => { try { return statSync(join(root, peer, e.name)).isFile() } catch { return false } })())
 			try {
 				letters = readdirSync(join(root, peer), { withFileTypes: true })
-					.filter((e) => e.isFile() && /\d{4}-\d{2}-\d{2}/.test(e.name) && /\.(md|txt)$/.test(e.name)).map((e) => e.name)
+					.filter((e) => isFile(e) && nameDate(e.name) !== null && /\.(md|txt)$/.test(e.name)).map((e) => e.name)
 			} catch (e) { letters = [`(${e.code || e.message})`] }
 			if (letters.length) row(`channel:${peer}`, WARN, `${letters.length} letter(s) at the top of exchange/${peer}/ and neither in/ nor out/ - ` +
 				`read as no channel, so nobody can say whether they are answered (newest name: ${letters.sort().pop()})`)
@@ -1496,12 +1506,6 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// AN UNDATED FILE IS TREATED AS NEW, which is the safe direction: it must be named by a
 		// reply or the row warns. The unsafe direction would grandfather anything unparseable.
 		const CONVENTION_DAY = Date.parse("2026-09-08T00:00:00Z")
-		const nameDate = (f) => {
-			const m = /(\d{4})-(\d{2})-(\d{2})/.exec(f || "")
-			if (!m) return null
-			const t = Date.parse(`${m[1]}-${m[2]}-${m[3]}T00:00:00Z`)
-			return Number.isFinite(t) ? t : null
-		}
 		// The letter's OWN date when it has one, its mtime only as a last resort.
 		const stampOfName = (name, mtime) => { const nd = nameDate(name); return nd === null ? mtime : nd }
 		// THE AGE A ROW PRINTS IS NOT THE STAMP IT DECIDES BY. The verdict keeps the name's DAY (above: it survives a
@@ -2739,6 +2743,10 @@ function proveRed() {
 		// round 3 F6: a DIRECTORY named like a letter is none; the date embedded and a .txt are letters (the corpus has both)
 		mkdirSync(join(hDir, "2026-11-29-dir.md")); const dirLike = level(run(true), "channel:harness"); rmSync(join(hDir, "2026-11-29-dir.md"), { recursive: true, force: true })
 		writeFileSync(join(hDir, "work-leader-2026-11-29-reply.txt"), "a letter\n"); const embedded = level(run(true), "channel:harness"); rmSync(join(hDir, "work-leader-2026-11-29-reply.txt"), { force: true })
+		// round 4 F9: a LINK to a letter is a letter (isFile() is false for the link); digits no date can be read are none (`1234-56-78`)
+		writeFileSync(join(pkg, "exchange", "f9-target.md"), "a letter\n"); symlinkSync(join(pkg, "exchange", "f9-target.md"), join(hDir, "2026-11-29-linked.md"))
+		const linked = level(run(true), "channel:harness"); rmSync(join(hDir, "2026-11-29-linked.md"), { force: true }); rmSync(join(pkg, "exchange", "f9-target.md"), { force: true })
+		writeFileSync(join(hDir, "bench-1234-56-78.md"), "x\n"); const undatable = level(run(true), "channel:harness"); rmSync(join(hDir, "bench-1234-56-78.md"), { force: true })
 		writeFileSync(join(hDir, "2026-11-29-19h00-1-x.md"), "a letter\n")
 		const letters = rowOf(run(true), "channel:harness")
 		// an EMPTY in/ prints no row either (measured): the letter moves into it
@@ -2746,8 +2754,9 @@ function proveRed() {
 		const control = level(run(true), "channel:harness")
 		rmSync(hDir, { recursive: true, force: true })
 		assert("channel: no in/ nor out/, silent only without letters",
-			harness === -1 && dirLike === -1 && embedded === WARN && letters.level === WARN && /letter\(s\) at the top/.test(letters.text) && control !== -1,
+			harness === -1 && dirLike === -1 && embedded === WARN && linked === WARN && undatable === -1 && letters.level === WARN && /letter\(s\) at the top/.test(letters.text) && control !== -1,
 			`a harness -> ${harness === -1 ? "no row" : LV[harness]} (must be none); a directory named like a letter -> ${dirLike === -1 ? "no row" : LV[dirLike]} (must be none); ` +
+			`a link to a letter -> ${LV[linked] || "no row"} (must warn); \`1234-56-78\` -> ${undatable === -1 ? "no row" : LV[undatable]} (must be none); ` +
 			`an embedded-date .txt -> ${LV[embedded] || "no row"} (must warn); letters at its top -> ${LV[letters.level] || "no row"} ` +
 			`"${letters.text.slice(0, 50)}" (must warn); moved into in/ -> ${control === -1 ? "no row" : LV[control]} (POSITIVE CONTROL: a row)`)
 	}

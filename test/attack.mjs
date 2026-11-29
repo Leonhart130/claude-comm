@@ -15,7 +15,7 @@
  * directives? Measuring the wrong thing produced a confident, plausible, wrong
  * result, which is this project's signature failure mode.
  */
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, statSync, lstatSync, symlinkSync, cpSync, utimesSync, chmodSync, renameSync, appendFileSync, openSync, closeSync } from "node:fs"
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, statSync, lstatSync, symlinkSync, cpSync, utimesSync, chmodSync, renameSync, appendFileSync, openSync, closeSync, realpathSync } from "node:fs"
 import { join, delimiter, resolve, dirname, basename, relative } from "node:path"
 import { execFileSync, spawnSync, spawn } from "node:child_process"
 import { createHash, randomUUID } from "node:crypto"
@@ -8318,8 +8318,14 @@ if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,""),U=D+"/sd-un
 			// time as alive - its lock held for good. The reviewer's own harness measured that, not its legs: every leg after L1's control that had to
 			// open waited on it (L2 and both L7 controls red on bb868d9, 20 min instead of 2.5). So the lock goes with its holder, and only if it is ITS.
 			const dropLock = (lh, p) => { try { lh.kill("SIGKILL") } catch {} ; try { if (JSON.parse(readFileSync(p, "utf8")).pid === lh.pid) rmSync(p, { force: true }) } catch {} }
-			// and a lock any leg leaves is RED, by its name, then removed so the next leg measures its own variable
-			const leftLocks = [], reset3 = (cfg) => { for (const p of [LLOCK, ALOCK]) if (existsSync(p)) { leftLocks.push(basename(p)); rmSync(p, { force: true }) } reset132(cfg) }
+			// and a lock any leg leaves is RED, by its name, then removed so the next leg measures its own variable. EVERY lock and steal file, the
+			// project's and the reopenings' (a teller's left would silence every later tell), looked at AFTER the drain: a run still alive has its
+			// lock yet, and removing it under the run had the next leg measure beside it (round 4 F10)
+			const locksNow = () => [join(P2.r, ".comm"), join(P2.r, ".comm", "reopen")].flatMap((d) => { try { return readdirSync(d).filter((f) => /\.(lock|steal)$/.test(f)).map((f) => join(d, f)) } catch { return [] } })
+			const leftLocks = [], reset3 = (cfg) => { drain(); for (const p of locksNow()) { leftLocks.push(relative(P2.r, p)); rmSync(p, { force: true }) } reset132(cfg) }
+			// ITS POSITIVE CONTROL: a lock no leg takes (a teller's), planted, is seen by its name - nothing else is there to be seen yet
+			mkdirSync(join(P2.r, ".comm", "reopen"), { recursive: true }); writeFileSync(join(P2.r, ".comm", "reopen", "tell.lock"), "{}")
+			reset3(P2.cfg); ok132.theLockGuardSeesAPlantedLock = leftLocks.splice(0).join(",") === join(".comm", "reopen", "tell.lock")
 			const capsOkC = (o = {}, t = {}) => ({ ...G({ gatherMs: 1500, ...o }), caps: { availableMb: 1 }, reopenTiming: { ...cfg122.reopenTiming, retryMs: 60000, ...t } })
 			const capsFullC = (o = {}, t = {}) => ({ ...capsOkC(o, t), caps: { availableMb: 9_999_999 } })
 			const act = (c) => c ? parseInt(flag(c, "--on-active="), 10) : null
@@ -8340,10 +8346,11 @@ if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,""),U=D+"/sd-un
 				P2.set(capsFullC())   // the room taken meanwhile, as by the opening that holds the launch lock
 				const U = bg(unitArgv(u), unitEnvOf(u)).wait(45000), Hr = H ? H.wait(30000) : null
 				dropLock(lh, LLOCK)
-				return { held, hookHeld, unitRun: first(U.stdout), hookRun: Hr ? first(Hr.stdout) : "", arms: sdCalls().length, retry: rec2("chiefA").retry || null }
+				return { held, hookHeld, unitRun: first(U.stdout), hookRun: Hr ? first(Hr.stdout) : "", arms: sdCalls().length, retry: rec2("chiefA").retry || null, try1: flag(sdCalls()[1], "--setenv=COMM_REOPEN_TRY=") }
 			}
 			const r1 = l1(true), r1c = l1(false)
-			ok132.aUnitThatWaitedInVainForTheLockArmsTheNextTry = r1.held && r1.hookHeld && /another reopening of it is under way/.test(r1.unitRun) && /A timer tries again at \d\d:\d\d \(1 of 6;/.test(r1.unitRun) && /refused/.test(r1.hookRun) && r1.arms === 2 && !!r1.retry && r1.retry.n === 0
+			// its count is the UNIT's (round 4 F1, F5: the run without the agent lock writes nothing of this agent's, and the hook's refusal records no retry)
+			ok132.aUnitThatWaitedInVainForTheLockArmsTheNextTry = r1.held && r1.hookHeld && /another reopening of it is under way\. A timer tries again at \d\d:\d\d \(1 of 6;/.test(r1.unitRun) && /refused/.test(r1.hookRun) && r1.arms === 2 && /^[0-9a-f]{12}:0$/.test(r1.try1) && r1.retry === null
 			ok132.aUnitRefusedItselfArmsATry = r1c.arms === 2 && /A timer tries again/.test(r1c.unitRun) && !/under way/.test(r1c.unitRun)
 
 			// F2 (L2): AN OPENING SPENT TELLS KEYED ON THE MAIL IT WAS FOR. Its session died at start; mail that came DURING the start wait was its key on
@@ -8452,8 +8459,108 @@ if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,""),U=D+"/sd-un
 				reopenOf([], { ...envG, COMM_REOPEN_UNIT: "comm-reopen-a132-cap" }); drain(); return act(sdCalls()[0]) }
 			ok132.anHourAtMostBetweenTwoTries = l9(2) === 3600000
 			ok132.underTheCapItDoubles = l9(1) === 2400000
+
+			// ROUND 4 (exchange/REVIEW-reopen-gather-4.md, its legs V1-V4 measured on ae788b9; exchange/WIP-DISPOSITION-reopen-gather-4.md): each finding a
+			// property, each with its control one variable away.
+			const RDIR = join(P2.r, ".comm", "reopen"), UENV = (u) => ({ ...envG, COMM_REOPEN_UNIT: u })
+			// F1 (V1): A LOCK THAT CANNOT BE WRITTEN IS NO HOLDER: the unit says why and arms nothing (on ae788b9: a retry every minute, "1 of 6", for ever).
+			// The EACCES in its line is the proof the chmod took. Control, one variable (the folder writable, the lock HELD by a live process): under way,
+			// and the count moves IN THE UNIT, 60 s then 120 s, with no retry written by either run (F5). L7's launch-lock leg is the record's own control:
+			// a refusal under the agent lock writes it.
+			const v1ro = (() => { reset3(capsOkC()); send2("boss", "chiefA"); backdate("chiefA", 10_000); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
+				let run = ""; try { run = first(reopenOf([], UENV("comm-reopen-a132-ro")).stdout); drain() } finally { chmodSync(RDIR, 0o755) }
+				return { run, arms: sdCalls().length, launches: fkLaunches().length } })()
+			const v1wr = (() => { reset3(capsOkC()); send2("boss", "chiefA"); backdate("chiefA", 10_000); mkdirSync(RDIR, { recursive: true })
+				const lh = holdLock(ALOCK, 90000), held = waitFor(ALOCK), runs = []
+				try {
+					runs.push(first(bg([process.execPath, P2.bin("reopen.mjs"), "chiefA", "--root", P2.r], UENV("comm-reopen-a132-wr")).wait(45000).stdout))
+					const c = sdCalls()[0]; if (c) runs.push(first(bg(unitArgv(c), unitEnvOf(c)).wait(45000).stdout))
+				} finally { dropLock(lh, ALOCK) }
+				drain()
+				return { held, runs, acts: sdCalls().map(act), tries: sdCalls().map((c) => flag(c, "--setenv=COMM_REOPEN_TRY=")), retry: rec2("chiefA").retry || null } })()
+			ok132.aLockThatCannotBeWrittenArmsNothing = /its lock cannot be taken \(EACCES\): nothing opens it until it can, no timer tries again/.test(v1ro.run) && v1ro.arms === 0 && v1ro.launches === 0
+			ok132.aHeldLockChainCountsInTheUnit = v1wr.held && JSON.stringify(v1wr.acts) === JSON.stringify([60000, 120000]) && /:0$/.test(v1wr.tries[0]) && /:1$/.test(v1wr.tries[1])
+				&& v1wr.runs.length === 2 && v1wr.runs.every((r) => /under way\. A timer tries again at/.test(r))
+			ok132.theRunWithoutTheLockWritesNoRetry = v1wr.held && v1wr.retry === null && v1wr.acts.length === 2
+
+			// F1 (the bound): A CHAIN WHOSE RECORD CANNOT BE WRITTEN (its file a directory) still stops at six: the count is the unit's (on ae788b9 every
+			// run read n 0 and armed 60 s, for ever). Its control is L3 above: the same chain, the record writable.
+			const v1rec = (() => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 10_000); mkdirSync(join(RDIR, "chiefA.json"), { recursive: true })
+				const runs = [first(reopenOf([], UENV("comm-reopen-a132-rec")).stdout)]; drain()
+				for (let i = 0; i < 8; i++) { const c = sdCalls()[i]; if (!c) break; runs.push(first(runOf(c).stdout)); drain() }
+				const isDir = (() => { try { return statSync(join(RDIR, "chiefA.json")).isDirectory() } catch { return false } })()
+				return { runs, acts: sdCalls().map(act), isDir } })()
+			ok132.aChainWhoseRecordCannotBeWrittenStopsAtSix = v1rec.isDir && JSON.stringify(v1rec.acts) === JSON.stringify([60000, 120000, 240000, 480000, 960000, 1920000]) && /6 tries spent/.test(v1rec.runs[v1rec.runs.length - 1] || "")
+
+			// F2 (V2): A SPENT OPENING BEHIND A LEFTOVER (mail an earlier opening was spent on, told then) is told ONCE: its own tell and the next hook's
+			// ONCE tell both keyed on the mail it was for (on ae788b9 the ONCE tell keyed on the box's oldest: owner 2, bells 2). Control, one variable (no
+			// leftover): once. That a second alarm IS counted here is L2's aRefusalForMailThatCameDuringTheStartIsTold (2 and 2, the same fixture).
+			const v2 = (leftover) => {
+				reset3(cfgD); writeFileSync(join(FK, "mode-chiefA"), "die"); let m0 = null
+				if (leftover) { send2("boss", "chiefA"); backdate("chiefA", 2 * 3600_000); m0 = box2("chiefA")[0]
+					writeRec({ tried: m0.ts, opened_at: new Date(Date.now() - 2 * 3600_000).toISOString(), started: false, told_for: m0.id, owner_for: m0.id, leader_for: m0.id }) }
+				send2("boss", "chiefA"); const m1 = box2("chiefA").find((m) => !m0 || m.id !== m0.id)
+				const o = reopenOf(); drain()
+				const afterOpen = { owner: told().length, bells: bells(), key: rec2("chiefA").told_for }
+				const again = reopenOf(); drain(); rmSync(join(FK, "mode-chiefA"), { force: true })
+				return { opening: first(o.stdout), again: first(again.stdout), afterOpen, owner: told().length, bells: bells(), m1: m1 && m1.id, launches: fkLaunches().length }
+			}
+			const r2v = v2(true), r2vc = v2(false)
+			ok132.aSpentOpeningBehindALeftoverIsToldOnce = /morte/.test(r2v.opening) && /not again/.test(r2v.again) && r2v.afterOpen.owner === 1 && r2v.afterOpen.key === r2v.m1 && r2v.owner === 1 && r2v.bells === 1 && r2v.launches === 1
+			ok132.withoutALeftoverToldOnce = /morte/.test(r2vc.opening) && /not again/.test(r2vc.again) && r2vc.afterOpen.owner === 1 && r2vc.owner === 1 && r2vc.bells === 1
+
+			// F3 (V3): A TWO-MAIL BURST SPENT, then a hook: told once (R4, the newest at the opening as its key, told it twice: my "equivalent" was false).
+			reset3(cfgD); writeFileSync(join(FK, "mode-chiefA"), "die"); send2("boss", "chiefA"); send2("boss", "chiefA")
+			const o3 = first(reopenOf().stdout); drain(); const again3 = first(reopenOf().stdout); drain(); rmSync(join(FK, "mode-chiefA"), { force: true })
+			ok132.aTwoMailBurstSpentIsToldOnce = /morte/.test(o3) && /not again/.test(again3) && told().length === 1 && bells() === 1
+
+			// F4 (V4): "THE LAST ABOUT", where A132's chain cannot see it: retryMs 0 floors each try at 1 min (63 min), 2 min reaches the hour's cap at the
+			// sixth (122), 10 min at the fourth (250); a chain at n=4 names its own last (48). One unit run refused at the caps, the leader's refused.md read.
+			const v4 = (retryMs, n0 = null) => { reset3(capsFullC({}, { retryMs })); send2("boss", "chiefA"); backdate("chiefA", 10_000)
+				if (n0 !== null) writeRec({ retry: { for: box2("chiefA")[0].id, n: n0 } })
+				const t = Date.now(); reopenOf([], UENV("comm-reopen-a132-last")); drain()
+				return { t, md: (refusedMd().match(/A timer tries again[^\n]*/) || [""])[0], act: act(sdCalls()[0]) } }
+			const lastIs = (r, mins) => [0, 60000].some((x) => r.md.includes(`the last about ${hm(r.t + mins * 60000 + x)},`))
+			const z4 = v4(0), two4 = v4(120000), cap4 = v4(600000), late4 = v4(60000, 3)
+			ok132.theLastWithRetryMsZeroIs63Min = lastIs(z4, 63) && z4.act === 60000
+			ok132.theLastWithRetryMs2MinIs122Min = lastIs(two4, 122) && two4.act === 120000
+			ok132.theLastUnderTheHourCapIs250Min = lastIs(cap4, 250) && cap4.act === 600000
+			ok132.aChainAtFiveOfSixNamesItsLast = /\(5 of 6;/.test(late4.md) && lastIs(late4, 48) && late4.act === 960000
+
+			// F8: A UNIT IS ARMED WITH THE PHYSICAL ROOT (through a link, its spelling: removed later, it fired into another tree). And A UNIT'S RUN NEVER
+			// WALKS UP: its project gone inside another, it acts on nothing (on ae788b9: the ancestor's .comm, opened). Control, one variable (a hook's
+			// run, no unit): it walks up and opens, as before.
+			reset3(G()); send2("boss", "chiefA"); const ln8 = `${P2.r}-ln8`; rmSync(ln8, { force: true }); symlinkSync(P2.r, ln8)
+			noSession([process.execPath, P2.bin("reopen.mjs"), "chiefA", "--root", ln8], { cwd: "/", env: envG }); drain(); rmSync(ln8, { force: true })
+			const c8 = sdCalls()[0] || []
+			ok132.aUnitIsArmedWithThePhysicalRoot = c8.length > 0 && JSON.stringify(c8.slice(-2)) === JSON.stringify(["--root", realpathSync(P2.r)]) && ln8 !== realpathSync(P2.r)
+			const gone8 = join(P2.r, "a132-gone8")
+			reset3(cfg122); mkdirSync(gone8, { recursive: true }); send2("boss", "chiefA")
+			const u8 = first(noSession([process.execPath, P2.bin("reopen.mjs"), "chiefA", "--root", gone8], { cwd: "/", env: UENV("comm-reopen-a132-gone") }).stdout); drain()
+			const u8launches = fkLaunches().length
+			const h8 = first(noSession([process.execPath, P2.bin("reopen.mjs"), "chiefA", "--root", gone8], { cwd: "/", env: envG }).stdout); drain(); rmSync(gone8, { recursive: true, force: true })
+			ok132.aUnitWhoseProjectIsGoneActsOnNothing = /its project at \S+a132-gone8 is gone: nothing to do/.test(u8) && u8launches === 0
+			ok132.aHooksRunThereWalksUpAsBefore = /opened in window/.test(h8) && fkLaunches().length === 1
+
+			// F12: ONCE AGAIN UNDER THE LAUNCH LOCK. An opening spent on M0; M1 comes; a hook's run waits on the project's launch lock (another agent
+			// opening), and M1 is read by hand meanwhile: what is left was spent on, so nothing opens (on ae788b9 it opened for M0). Its line is the new
+			// one, so a run that never reached the lock is red too, not green. Control, one variable (M1 left): it opens.
+			const rmMail = (a, id) => { const d = join(P2.r, ".comm", "inbox", a); for (const f of readdirSync(d)) { try { if (JSON.parse(readFileSync(join(d, f), "utf8")).id === id) rmSync(join(d, f)) } catch {} } }
+			const l12 = (readByHand) => {
+				reset3(cfg122); send2("boss", "chiefA"); backdate("chiefA", 2 * 3600_000); const m0 = box2("chiefA")[0]
+				writeRec({ tried: m0.ts, opened_for: m0.id, opened_at: new Date(Date.now() - 2 * 3600_000).toISOString(), started: false, told_for: m0.id, owner_for: m0.id, leader_for: m0.id })
+				send2("boss", "chiefA"); const m1 = box2("chiefA").find((m) => m.id !== m0.id)
+				const lh = holdLock(LLOCK, 7000), held = waitFor(LLOCK)
+				const H = bg([process.execPath, P2.bin("reopen.mjs"), "chiefA", "--root", P2.r], envG); const hookHeld = waitFor(ALOCK); nap(3000)
+				if (readByHand) rmMail("chiefA", m1.id)
+				const Hr = H.wait(30000); dropLock(lh, LLOCK); drain()
+				return { held, hookHeld, run: first(Hr.stdout), launches: fkLaunches().length }
+			}
+			const r12 = l12(true), r12c = l12(false)
+			ok132.onceHoldsUnderTheLaunchLock = r12.held && r12.hookHeld && /its newer mail has gone meanwhile, and it was opened once already for the rest: not again/.test(r12.run) && r12.launches === 0
+			ok132.newerMailLeftOpensUnderIt = r12c.held && r12c.hookHeld && /opened in window/.test(r12c.run) && r12c.launches === 1
 			reset3(P2.cfg); ok132.noRound3LegLeavesALock = leftLocks.length === 0
-			if (leftLocks.length) console.log(`     A132 round 3: a lock left at a reset: ${leftLocks.join(", ")}`)
+			if (leftLocks.length) console.log(`     A132 rounds 3-4: a lock left at a reset: ${leftLocks.join(", ")}`)
 		}
 
 		// THE GUARD: no fixture unit is loaded in the real systemd. It sees only a timer still WAITING (one fired is collected: 1b F4, measured), so the

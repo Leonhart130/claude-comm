@@ -58,9 +58,15 @@ const opt = (f) => { const i = ARGV.indexOf(f); return i >= 0 ? ARGV[i + 1] : nu
 const dryRun = ARGV.includes("--dry-run")
 // THIS RUN IS A GATHER'S TIMER (arm() below names it). Taken out of the environment: what this spawns - a tell's send, a wake - is no timer's run.
 const UNIT = process.env.COMM_REOPEN_UNIT || ""
-delete process.env.COMM_REOPEN_UNIT
+// AND ITS PLACE IN A CHAIN OF RETRIES (retryLater): 12 hex of the burst's key, and n. In the unit, not only the record: a count that must be WRITTEN
+// to bound the chain was no bound when it could not be (round 4 F1: a lock unwritable, every retry "1 of 6" at 1 min, for ever), and the run that
+// waited in vain for the agent lock wrote the record unlocked, racing the holder's opening note (round 4 F5).
+const TRY = (() => { const m = /^([0-9a-f]{12}):(\d{1,3})$/.exec(process.env.COMM_REOPEN_TRY || ""); return m ? { h: m[1], n: Number(m[2]) } : null })()
+delete process.env.COMM_REOPEN_UNIT; delete process.env.COMM_REOPEN_TRY
 if (!agent || agent.startsWith("--")) { console.error("usage: reopen.mjs <agent> [--root <dir>] [--now] [--dry-run]"); process.exit(2) }
 let root = resolve(opt("--root") || process.cwd())
+// A UNIT'S ROOT IS EXACT: armed with its project's physical path. That project gone, the walk up below acted on an ancestor's .comm (round 4, by reading).
+if (UNIT && !existsSync(join(root, ".comm", "config.json"))) { console.log(`reopen ${agent}: its project at ${root} is gone: nothing to do`); process.exit(0) }
 while (!existsSync(join(root, ".comm", "config.json"))) { const up = dirname(root); if (up === root) { console.error("reopen: no .comm/ found"); process.exit(2) } root = up }
 const say = (what) => { console.log(`reopen ${agent}: ${what}`) }
 
@@ -101,10 +107,12 @@ const note = (o, a = agent) => { if (gone()) process.exit(0); try { mkdirSync(di
 // holds it for milliseconds, one arming for a kitten's look and two systemd calls at most (their timeouts: 23 s; round 2 F7, 20 s was not), and
 // `liveState`'s `comm who` (5 s): the 5 s added is that, no margin (round 3 F9). One that is opening the agent, or waiting for the project's launch
 // lock, holds it longer still - and may then be REFUSED, a hook's run arming no retry: so a unit that waited in vain arms the next try itself
-// (round 3 F1: the strand of round 2's F1 again, through this lock). Bounded by the same 6; an opening meanwhile clears it, and it fires into nothing.
+// (round 3 F1: the strand of round 2's F1 again, through this lock). Bounded by the same 6, counted in the unit; an opening meanwhile clears it,
+// and it fires into nothing. A LOCK THAT CANNOT BE WRITTEN is no holder (round 4 F1): nobody can open it until it can, so no timer, and said so.
 const KITTEN_MS = 3000, SYSTEMD_MS = 10_000, RETRIES = 6
 const agentLock = dryRun ? {} : team.takeLock(join(dir, `${agent}.lock`), { waitMs: UNIT ? KITTEN_MS + 2 * SYSTEMD_MS + 5000 : 0 })
-if (!dryRun && !agentLock.ok) { say(`another reopening of it is under way${UNIT ? retryLater() : ""}`); process.exit(0) }
+if (!dryRun && !agentLock.ok && agentLock.why) { say(`its lock cannot be taken (${agentLock.why}): nothing opens it until it can, no timer tries again; a later hook or a close looks`); process.exit(0) }
+if (!dryRun && !agentLock.ok) { say(`another reopening of it is under way.${UNIT ? retryLater(false) : ""}`); process.exit(0) }
 // its own end: an arm below writes it again (1a F10: every exit of a fired run left an `until` in the past)
 if (UNIT && !dryRun && (readRec().gathering || {}).unit === UNIT) note({ gathering: null })
 
@@ -182,7 +190,8 @@ if (closed && closed.forced && closed.at >= newest) { say(`a close was forced ov
 const rec = readRec()
 if (rec.tried && rec.tried >= newest) {
 	const why = `it was opened at ${rec.opened_at} for this very mail and is closed again with the mail unread`
-	tell(`rouvert une fois pour ce courrier, et de nouveau fermé sans l'avoir lu`, `${why}. It is not opened again for this mail: a session that dies at its start would otherwise take a boot at every hook. Newer mail opens it again, or a person does.`)
+	// keyed on the mail the opening was for, as its own tell was (round 4 F2: behind a leftover the box's oldest is another mail, and it alarmed twice)
+	tell(`rouvert une fois pour ce courrier, et de nouveau fermé sans l'avoir lu`, `${why}. It is not opened again for this mail: a session that dies at its start would otherwise take a boot at every hook. Newer mail opens it again, or a person does.`, rec.opened_for || null)
 	say(`${why}: not again`)
 	process.exit(0)
 }
@@ -213,18 +222,20 @@ function hhmm(t) { const d = new Date(t); return `${String(d.getHours()).padStar
  * refusal as "already armed", and leave nobody to end the gather: the unit is told its name, and a run inside it arms under another.
  * NO TIMER TO BE HAD (no systemd, no user bus): it opens at once, as before the gather. A gather with nobody to end it would hold mail till a hook.
  * 4 HEX OF THE PROJECT'S PATH in the name: a copy of a tree (a frozen one, for a review) has the same basename and the same mail ids, and its gather
- * would read the original's timer as its own (1b F11). NO ${VAR} EXPANSION: systemd >= 254 expands it in the command line (measured on 259, a
+ * would read the original's timer as its own (1b F11), and its --root the PHYSICAL path: a link removed or retargeted later fired into another tree
+ * (round 4 F8). NO ${VAR} EXPANSION: systemd >= 254 expands it in the command line (measured on 259, a
  * `${HOME}` became the path), so a project path holding one failed every run; an older systemd refuses the flag, and the arm failing opens at once.
  */
 function part(s) { return String(s).replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 48) }
-function arm(ms, oldest, again = false) {
+function arm(ms, oldest, again = false, tryTag = "") {
 	let unit = `${UNIT_BASE}${String(oldest.id || oldest.ts).replace(/[^A-Za-z0-9]/g, "").slice(-6)}`
 	if (again || UNIT === unit) unit = `${unit}-${Date.now().toString(36).slice(-5)}`
 	const PATHS = (process.env.PATH || "").split(delimiter).filter(Boolean)
 	const kit = [...PATHS, join(homedir(), ".local", "kitty.app", "bin"), "/usr/local/bin", "/usr/bin"].find((p) => existsSync(join(p, "kitten")))
 	const path = [...new Set([dirname(process.execPath), ...(kit ? [kit] : []), ...PATHS])].join(delimiter), sock = liveSock(process.env.KITTY_LISTEN_ON, kit)
 	const r = spawnSync("systemd-run", ["--user", `--unit=${unit}`, `--on-active=${Math.max(1000, Math.ceil(ms))}ms`, "--timer-property=AccuracySec=1s", "--collect", "--quiet", "--expand-environment=no",
-		`--setenv=PATH=${path}`, `--setenv=COMM_REOPEN_UNIT=${unit}`, ...(sock ? [`--setenv=KITTY_LISTEN_ON=${sock}`] : []), process.execPath, fileURLToPath(import.meta.url), agent, "--root", root], { encoding: "utf8", timeout: SYSTEMD_MS })
+		`--setenv=PATH=${path}`, `--setenv=COMM_REOPEN_UNIT=${unit}`, ...(tryTag ? [`--setenv=COMM_REOPEN_TRY=${tryTag}`] : []), ...(sock ? [`--setenv=KITTY_LISTEN_ON=${sock}`] : []),
+		process.execPath, fileURLToPath(import.meta.url), agent, "--root", PHYS], { encoding: "utf8", timeout: SYSTEMD_MS })
 	if (r.status === 0) return { ok: true, unit, armed: true, kitten: !!kit }
 	const err = String(r.stderr || "").trim()
 	if (/already loaded|already exists/.test(err)) return { ok: true, unit, armed: false, kitten: !!kit }
@@ -279,17 +290,21 @@ if (g.ms > 0 && !urgent && gateNow.ok) {
  * at the caps, room back, nothing looked; the leader's turn the alarm caused ended inside the retry wait, and its hook's run was that wait's.
  * BOUNDED AND RECORDED: retryMs (1 min at least: room is not freed in seconds), doubling, an hour at most between two, 6 tries (63 min with the default),
  * `retry` in the record for the burst's mail; an opening clears it, a NEW BURST starts again at one (more mail behind an unopened one keeps its count).
- * Then a later hook, or a close, looks: the FIRST tell says when the last try is (round 3 F4: told once, the spent chain was said only to the journal).
+ * Then a later hook, or a close, looks: the first tell to the LEADER says when the last try is (round 3 F4: told once, the spent chain was said only to
+ * the journal). THE COUNT RIDES IN THE UNIT (COMM_REOPEN_TRY), so the bound holds with no write; the record's, written only under the agent lock, can
+ * only raise it (round 4 F1, F5). `locked` false: the run that waited in vain for that lock writes nothing of this agent's.
  */
-function retryLater() {
+function retryLater(locked = true) {
 	if (!UNIT || dryRun) return ""
 	const a = team.asksFor(root, agent) || [], o = a.length ? oldestAnew(a) : null
 	if (!o) return ""
-	const key = o.id || o.ts, r0 = readRec().retry, n = r0 && r0.for === key ? r0.n + 1 : 0
+	const key = o.id || o.ts, h = createHash("sha1").update(String(key)).digest("hex").slice(0, 12), r0 = readRec().retry
+	const was = (v) => (Number.isInteger(v) && v >= 0 ? v : -1)
+	const n = 1 + Math.max(r0 && r0.for === key ? was(r0.n) : -1, TRY && TRY.h === h ? TRY.n : -1)
 	if (n >= RETRIES) return ` No timer tries again: ${RETRIES} tries spent; a later hook or a close looks.`
-	const ms = Math.min(Math.max(RETRY_MS, 60_000) * 2 ** n, 3600_000), t = arm(ms, o, true)
+	const ms = Math.min(Math.max(RETRY_MS, 60_000) * 2 ** n, 3600_000), t = arm(ms, o, true, `${h}:${n}`)
 	if (!t.ok) return ` No timer to try again (${t.why}): a later hook or a close looks.`
-	note({ retry: { for: key, n, unit: t.unit, at: new Date(Date.now() + ms).toISOString() } })
+	if (locked) note({ retry: { for: key, n, unit: t.unit, at: new Date(Date.now() + ms).toISOString() } })
 	let last = Date.now()
 	for (let i = n; i < RETRIES; i++) last += Math.min(Math.max(RETRY_MS, 60_000) * 2 ** i, 3600_000)
 	return ` A timer tries again at ${hhmm(Date.now() + ms)} (${n + 1} of ${RETRIES}; the last about ${hhmm(last)}, then a later hook or a close looks).`
@@ -367,6 +382,8 @@ if (running(team.liveState(root))) { say("already running"); process.exit(0) }
 const now = team.asksFor(root, agent)
 if (!now || !now.length) { say("its mail has gone meanwhile"); process.exit(0) }
 const covers = now[now.length - 1].ts, openedFor = (() => { const o = oldestAnew(now); return o.id || o.ts })()
+// and ONCE again: the newer mail read by hand meanwhile, what is left is mail an opening was spent on (round 4, by reading)
+if ((readRec().tried || "") >= covers) { say(`its newer mail has gone meanwhile, and it was opened once already for the rest: not again`); process.exit(0) }
 
 const r = spawnSync(process.execPath, argv, { cwd: root, encoding: "utf8", timeout: 60_000, env })
 const why = clean(r)
@@ -379,7 +396,7 @@ if (r.status !== 0 && !wentOut) {
 	refuse(why)
 }
 const window = Number((`${r.stdout}${r.stderr}`.match(/window:? (\d+)/) || [])[1]) || null
-note({ tried: covers, opened_at: new Date().toISOString(), window, refused: null, refused_at: null, usage_refused: false, told_for: null, owner_for: null, leader_for: null, told_at: null, told: null, pending_tell: null, started: null, gathering: null, retry: null })
+note({ tried: covers, opened_for: openedFor, opened_at: new Date().toISOString(), window, refused: null, refused_at: null, usage_refused: false, told_for: null, owner_for: null, leader_for: null, told_at: null, told: null, pending_tell: null, started: null, gathering: null, retry: null })
 
 // THE EFFECT: its own start ran (the registry has it) or its mail has left the box. Not the window: `kitten @ launch` has answered
 // for a session at its trust dialog, whose default is "No, exit" (A88). Then the room it takes, before the lock goes on to the next.
