@@ -263,9 +263,11 @@ export function gatherOf(cfg, agent) {
 	// a bad entry drops itself, not the good ones beside it: ["nudge", "fyi"] gathered the nudge while comm send said it opened at once (both reviews)
 	if (d && typeof d === "object" && own(d, "now")) {
 		const bad = Array.isArray(d.now) ? d.now.filter((k) => !ASKING.includes(k)) : null
-		if (bad && bad.length) said.push(`${at} "now" holds ${bad.map((k) => JSON.stringify(k)).join(", ")}, which ${bad.length > 1 ? "are" : "is"} not ${ASKING.map((k) => JSON.stringify(k)).join(", ")}: dropped, the rest holds`)
-		if (bad) now = d.now.filter((k) => ASKING.includes(k))
-		else said.push(`${at} "now" must be a list of ${ASKING.map((k) => JSON.stringify(k)).join(", ")}, it is ${JSON.stringify(d.now)}: ["blocked"] holds`)
+		// ...and a list a typo EMPTIED is the default's, not none: ["Blocked"] gathered a blocked for the whole gather (round 2 F4). [] stays [].
+		const good = bad ? d.now.filter((k) => ASKING.includes(k)) : null, emptied = !!bad && bad.length > 0 && !good.length
+		if (bad && bad.length) said.push(`${at} "now" holds ${bad.map((k) => JSON.stringify(k)).join(", ")}, which ${bad.length > 1 ? "are" : "is"} not ${ASKING.map((k) => JSON.stringify(k)).join(", ")}: dropped, ${emptied ? 'and with none left ["blocked"] holds' : "the rest holds"}`)
+		if (bad && !emptied) now = good
+		if (!bad) said.push(`${at} "now" must be a list of ${ASKING.map((k) => JSON.stringify(k)).join(", ")}, it is ${JSON.stringify(d.now)}: ["blocked"] holds`)
 	}
 	const usage = thresholded(cfg.usage, agent)
 	if (ms > GATHER_MAX_UNDER_USAGE && usage) {

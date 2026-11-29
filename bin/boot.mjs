@@ -1439,8 +1439,15 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		const inb = newest("in"), outb = newest("out")
 		// NEITHER SIDE THERE is no channel: a folder a reviewer left its harness in (11-29: `review-reopen-gather-1b/`
 		// printed "CANNOT SAY whether mail here is answered" - a row naming a channel that never was one, form D). A
-		// side that exists and cannot be read is still the loud case below.
-		if (inb.err === "ENOENT" && outb.err === "ENOENT") continue
+		// side that exists and cannot be read is still the loud case below. LETTERS AT ITS TOP are a peer writing past
+		// in/ and out/: a row, never a silence (round 2 F12: the skip made such a folder vanish, form E).
+		if (inb.err === "ENOENT" && outb.err === "ENOENT") {
+			let letters = []
+			try { letters = readdirSync(join(root, peer)).filter((f) => /^\d{4}-\d{2}-\d{2}.*\.md$/.test(f)) } catch (e) { letters = [`(${e.code || e.message})`] }
+			if (letters.length) row(`channel:${peer}`, WARN, `${letters.length} letter(s) at the top of exchange/${peer}/ and neither in/ nor out/ - ` +
+				`read as no channel, so nobody can say whether they are answered (newest name: ${letters.sort().pop()})`)
+			continue
+		}
 		// Both sides unreadable means the channel directory itself is: say so LOUDLY rather
 		// than silently, and never fall through to the `continue` that removes the row.
 		if (inb.err && outb.err) {
@@ -2605,6 +2612,25 @@ function proveRed() {
 			`"${noChannel.text.slice(0, 40)}" (must warn, NOT vanish); exchange/ unreadable -> ` +
 			`${LV[noRoot.level]} "${noRoot.text.slice(0, 40)}"; readable again -> ${LV[after]} ` +
 			`(POSITIVE CONTROLS: if these are absent, chmod did nothing and this arm measured nothing)`)
+	}
+
+	// A FOLDER WITH NEITHER in/ NOR out/ (round 2 F12): a harness is no channel and prints nothing; letters at its top print
+	// a WARN, never a silence. POSITIVE CONTROL: the letter moved into an in/ is a channel's, so a row - else `level` sees nothing.
+	// NOT RUN BY ITSELF: `--only` narrows the print, not the fixture, whose `--close` runs the whole suite (11-29: I ran it outside borne).
+	{
+		const hDir = join(pkg, "exchange", "harness")
+		mkdirSync(hDir, { recursive: true }); writeFileSync(join(hDir, "a132-cut.mjs"), "x\n")
+		const harness = level(run(true), "channel:harness")
+		writeFileSync(join(hDir, "2026-11-29-19h00-1-x.md"), "a letter\n")
+		const letters = rowOf(run(true), "channel:harness")
+		// an EMPTY in/ prints no row either (measured): the letter moves into it
+		mkdirSync(join(hDir, "in")); renameSync(join(hDir, "2026-11-29-19h00-1-x.md"), join(hDir, "in", "2026-11-29-19h00-1-x.md"))
+		const control = level(run(true), "channel:harness")
+		rmSync(hDir, { recursive: true, force: true })
+		assert("channel: no in/ nor out/, silent only without letters",
+			harness === -1 && letters.level === WARN && /letter\(s\) at the top/.test(letters.text) && control !== -1,
+			`a harness -> ${harness === -1 ? "no row" : LV[harness]} (must be none); letters at its top -> ${LV[letters.level] || "no row"} ` +
+			`"${letters.text.slice(0, 50)}" (must warn); moved into in/ -> ${control === -1 ? "no row" : LV[control]} (POSITIVE CONTROL: a row)`)
 	}
 
 	// A GATE THAT CANNOT LOOK MUST NOT SAY "ANSWERED". This is the arm for the defect the

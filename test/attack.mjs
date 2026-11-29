@@ -8042,7 +8042,7 @@ if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,""),U=D+"/sd-un
 		const launchSocks = () => lines("launch-env")
 		const flag = (call, k) => ((call || []).find((x) => x.startsWith(k)) || "").slice(k.length)
 		const usageFile = join(RT_B, "claude-comm", "usage.json")
-		const reading = (minsOld) => { mkdirSync(dirname(usageFile), { recursive: true }); writeFileSync(usageFile, JSON.stringify({ v: 1, at: Date.now() - minsOld * 60_000, five_hour: null, seven_day: { pct: 40, resets_at: Math.floor(Date.now() / 1000) + 48 * 3600 }, session: "a132" })) }
+		const reading = (minsOld, resetS = 48 * 3600) => { mkdirSync(dirname(usageFile), { recursive: true }); writeFileSync(usageFile, JSON.stringify({ v: 1, at: Date.now() - minsOld * 60_000, five_hour: null, seven_day: { pct: 40, resets_at: Math.floor(Date.now() / 1000) + resetS }, session: "a132" })) }
 		const reset132 = (cfg) => { reset2(cfg); for (const f of ["sd-calls", "sd-units", "sd-mode", "sd-ctl"]) rmSync(join(FK, f), { force: true }); rmSync(usageFile, { force: true }) }
 		const G = (o = {}) => ({ ...cfg122, reopen: { ...reopenAll, chiefA: { ...DECL(), gatherMs: 600000, ...o } } })
 		const DEADBUS = { XDG_RUNTIME_DIR: join(rB, "no-runtime"), DBUS_SESSION_BUS_ADDRESS: `unix:path=${join(rB, "no-bus")}` }
@@ -8179,6 +8179,18 @@ if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,""),U=D+"/sd-un
 			return within ? s.includes(`"reopen" opens it within ${Math.ceil(g.ms / 60000)} min of this project's next hook`) : /"reopen" opens it at this project's next hook/.test(s)
 		})
 		ok132.theSenderLineAgreesWithTheGather = agree.every(Boolean)
+		// WHERE THEY MAY DIFFER (a typo in "now", a threshold: comm.mjs holds neither rule, A22), comm's line is still a BOUND: "at" only when it opens
+		// at once, "within N" never short of the gather (round 2 F6: "within 30" for a gather of 20 at most - true, not the same rule)
+		const bound = [[G({ now: ["Blocked"] }), "blocked"], [G({ now: ["Blocked"] }), "nudge"], [{ ...G({ gatherMs: 1800000 }), usage: { session: 90, statusLine: true } }, "nudge"], [{ ...G({ gatherMs: 1800000 }), usage: { agents: { chiefA: { week: 90 } }, statusLine: true } }, "nudge"]].map(([c, kind]) => {
+			reset132(c); const s = send2("boss", "chiefA", kind).stdout, g = tm132.gatherOf(c, "chiefA"), within = g.ms > 0 && !g.now.includes(kind), n = Number((s.match(/opens it within (\d+) min of this project's next hook/) || [])[1])
+			return /"reopen" opens it at this project's next hook/.test(s) ? !within : n > 0 && n * 60000 >= g.ms
+		})
+		ok132.theSenderLineIsABoundWhereTheyDiffer = bound.every(Boolean)
+		// a typo that EMPTIES "now" leaves the default, not none (round 2 F4, its L4: a blocked gathered); [] stays [] - nothing opens at once
+		const nb = G({ now: ["Blocked"] }), gNb = tm132.gatherOf(nb, "chiefA")
+		reset132(nb); send2("boss", "chiefA", "blocked"); fireG("e1"); drain()
+		ok132.aTypoEmptyingNowKeepsTheDefault = JSON.stringify(gNb.now) === '["blocked"]' && gNb.said.some((x) => /with none left \["blocked"\] holds/.test(x)) && fkLaunches().length === 1 && sdCalls().length === 0
+			&& JSON.stringify(tm132.gatherOf(G({ now: [] }), "chiefA").now) === "[]"
 
 		// under a usage threshold, its own or the project's, week or session: 20 min at most, said; another agent's threshold is not this one's (MU12)
 		const U = (usage) => ({ ...G({ gatherMs: 1800000 }), usage })
@@ -8198,6 +8210,12 @@ if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,""),U=D+"/sd-un
 		const nearlyOld = sdCalls().length === 0 && fkLaunches().length === 1
 		reset132(U({ week: 95, statusLine: true })); send2("boss", "chiefA"); fireG("e1"); drain()
 		ok132.aReadingTooOldOrNoneNoGather = nearlyOld && sdCalls().length === 0 && fkLaunches().length === 0 && rec2("chiefA").usage_refused === true
+		// AND BEFORE ITS WINDOW RESETS (round 2 F2, its L1: a gather across the week's reset was refused at its end, where the same mail opened at the
+		// hook): the reset in 10 min, a 20-min gather: 8 min; the reset within 2 min: no gather, it opens now. Control, the reset 48 h away: 20 min, above
+		reset132(U({ week: 95, statusLine: true })); reading(0, 600); send2("boss", "chiefA"); fireG("e1"); drain()
+		const actR = parseInt(flag(sdCalls()[0], "--on-active="), 10), beforeReset = sdCalls().length === 1 && actR > 470000 && actR <= 480000 && fkLaunches().length === 0
+		reset132(U({ week: 95, statusLine: true })); reading(0, 60); send2("boss", "chiefA"); fireG("e1"); drain()
+		ok132.aGatherEndsBeforeItsWindowResets = beforeReset && sdCalls().length === 0 && fkLaunches().length === 1
 
 		// THE SOCKET (both reviews; 1a F9 a regression): live when a kitty answers on it. A file of a killed kitty is not carried, a tcp: or an abstract one is,
 		// and a tcp: one reaches the launch when nothing gathers, as before the gather
@@ -8205,19 +8223,22 @@ if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,""),U=D+"/sd-un
 		const carriedOf = (sock) => { reset132(G()); send2("boss", "chiefA"); fireG("e1", { KITTY_LISTEN_ON: sock }); drain(); return sdCalls().length === 1 ? flag(sdCalls()[0], "--setenv=KITTY_LISTEN_ON=") : "no arm" }
 		const cLive = carriedOf(`unix:${live132}`), cGone = carriedOf(`unix:${live132}.gone`)
 		writeFileSync(`${live132}.dead`, ""); const cKilled = carriedOf(`unix:${live132}`); rmSync(`${live132}.dead`, { force: true })
-		const cTcp = carriedOf("tcp:localhost:12488"), cAbs = carriedOf("unix:@a132")
+		const cTcp = carriedOf("tcp:localhost:12488"), cAbs = carriedOf("unix:@a132"), cBare = carriedOf(live132)
 		ok132.aLiveSocketIsCarriedADeadOneIsNot = cLive === `unix:${live132}` && cGone === ""
 		ok132.aKilledKittysFileIsNotCarried = cKilled === ""
 		ok132.aTcpOrAbstractSocketIsCarried = cTcp === "tcp:localhost:12488" && cAbs === "unix:@a132"
+		// a bare path is a unix socket's, said so to kitten (round 2 F7, R4: unarmed)
+		ok132.aBarePathIsCarriedAsUnix = cBare === `unix:${live132}`
 		reset132(G({ gatherMs: 0 })); send2("boss", "chiefA"); fireG("e1", { KITTY_LISTEN_ON: "tcp:localhost:12488" }); drain()
 		ok132.aTcpSocketReachesTheLaunch = fkLaunches().length === 1 && launchSocks()[0] === "tcp:localhost:12488"
 		// a hook whose PATH has no kitten: the unit's PATH gets ~/.local/kitty.app/bin, where the installer puts it (MU4)
 		const kitHome = join(HOME_B, ".local", "kitty.app", "bin"); mkdirSync(kitHome, { recursive: true }); symlinkSync(join(FKBIN, "kitten"), join(kitHome, "kitten"))
 		reset132(G()); send2("boss", "chiefA")
-		fireG("e1", { PATH: [SDBIN, FAKEBIN, dirname(process.execPath), "/usr/bin", "/bin"].join(delimiter) }); drain()
+		fireG("e1", { PATH: [SDBIN, FAKEBIN, dirname(process.execPath), "/usr/bin", "/bin"].join(delimiter), KITTY_LISTEN_ON: `unix:${live132}` }); drain()
 		rmSync(join(HOME_B, ".local"), { recursive: true, force: true })
 		const pathK = flag(sdCalls()[0], "--setenv=PATH=").split(delimiter)
-		ok132.aHookPathWithoutKittenFindsItsFolder = pathK[1] === kitHome
+		// ...and its socket is looked at with THAT kitten, so carried (round 2 F7, R3: looked at with none, a live socket was dropped)
+		ok132.aHookPathWithoutKittenFindsItsFolder = pathK[1] === kitHome && flag(sdCalls()[0], "--setenv=KITTY_LISTEN_ON=") === `unix:${live132}`
 
 		// a fired run that must wait again for the SAME mail arms another name: under its own it would read its own unit as "already armed".
 		// The record lost (so the hook asks systemd): the same name is refused as held, "already armed"; inside that unit, another name
@@ -8227,18 +8248,78 @@ if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,""),U=D+"/sd-un
 		const r12 = reopenOf([], { ...envG, COMM_REOPEN_UNIT: u12 })
 		ok132.aFiredRunWaitingAgainArmsAnotherName = /already armed/.test(same12.stdout) && sdCalls().length === 3 && flag(sdCalls()[2], "--unit=").startsWith(`${u12}-`) && /timer \S+ armed/.test(r12.stdout) && fkLaunches().length === 0
 
+		// A TIMER'S RUN REFUSED TRIES AGAIN BY TIMER (round 2 F1, its L2: refused at the caps, room back with no close, nothing looked): a retry
+		// unit, retryMs then doubled, recorded; the owner told once; the retry's run opens once room is back, and the record forgets the retry.
+		// Controls: a HOOK's refusal arms none (hooks are coming); six spent, none more, said.
+		const capsFull = (o = {}) => ({ ...G({ gatherMs: 1500, ...o }), caps: { availableMb: 9_999_999 }, reopenTiming: { ...cfg122.reopenTiming, retryMs: 60000 } })
+		reset132(capsFull()); send2("boss", "chiefA"); fireG("e1"); drain()
+		const t1 = sdCalls()[0] || [], t1u = flag(t1, "--unit="); nap(1600)
+		const t1run = runOf(t1); drain()
+		const t2 = sdCalls()[1] || [], rt1 = rec2("chiefA").retry || {}
+		const firstRetry = /refused/.test(t1run.stdout) && /A timer tries again at/.test(t1run.stdout) && flag(t2, "--unit=").startsWith(`${t1u}-`) && parseInt(flag(t2, "--on-active="), 10) === 60000 && rt1.n === 0 && rt1.unit === flag(t2, "--unit=") && fkLaunches().length === 0
+		const t2run = runOf(t2); drain()
+		const t3 = sdCalls()[2] || [], doubled = /refused/.test(t2run.stdout) && parseInt(flag(t3, "--on-active="), 10) === 120000 && (rec2("chiefA").retry || {}).n === 1 && told().length === 1
+		P2.set({ ...capsFull(), caps: { availableMb: 1 } })
+		const t3run = runOf(t3); drain()
+		ok132.aTimersRunRefusedTriesAgainByTimer = firstRetry && doubled && /opened in window/.test(t3run.stdout) && fkLaunches().length === 1 && rec2("chiefA").retry === null
+		reset132(capsFull({ gatherMs: 0 })); send2("boss", "chiefA"); fireG("e1"); drain()
+		const hookNoRetry = /caps/.test(String(rec2("chiefA").refused)) && sdCalls().length === 0 && !rec2("chiefA").retry
+		reset132(capsFull()); send2("boss", "chiefA"); backdate("chiefA", 10_000); writeRec({ retry: { for: box2("chiefA")[0].id, n: 5 } })
+		const spent = reopenOf([], { ...envG, COMM_REOPEN_UNIT: "comm-reopen-a132-spent" })
+		ok132.aHooksRefusalArmsNoneAndSixAtMost = hookNoRetry && /6 tries spent/.test(spent.stdout) && sdCalls().length === 0
+
+		// THE TELL'S KEY IS THE BURST'S (round 2 F3, its L9): behind leftover mail an opening was spent on and told for, a refusal for NEW mail is told.
+		// With retryMs 0 here: its retry timer is a minute all the same (room is not freed in seconds)
+		reset132({ ...capsFull(), reopenTiming: cfg122.reopenTiming }); send2("boss", "chiefA"); backdate("chiefA", 2 * 3600_000)
+		const m9 = box2("chiefA")[0]
+		writeRec({ tried: m9.ts, opened_at: new Date(Date.now() - 2 * 3600_000).toISOString(), started: false, told_for: m9.id, owner_for: m9.id, leader_for: m9.id, told: "earlier" })
+		send2("boss", "chiefA"); fireG("e1"); drain()
+		const t9 = sdCalls()[0]; nap(1600); const t9run = t9 ? runOf(t9) : { stdout: "" }; drain()
+		ok132.aRefusalForNewMailBehindAToldLeftoverIsTold = !!t9 && /refused/.test(t9run.stdout) && told().length === 1 && box2("boss").filter((m) => m.kind === "blocked").length >= 1
+		ok132.aRetryIsAMinuteAtLeast = cfg122.reopenTiming.retryMs === 0 && parseInt(flag(sdCalls()[1] || [], "--on-active="), 10) === 60000
+
+		// A COPIED TREE carries the record: it arms its OWN timer and stops nobody's (round 2 F5, its L3: it read the original's as armed)
+		reset132(G()); send2("boss", "chiefA"); fireG("e1"); drain()
+		const u3 = flag(sdCalls()[0], "--unit="), P2c = `${P2.r}c`, tagC = createHash("sha1").update(P2c).digest("hex").slice(0, 4)
+		cpSync(P2.r, P2c, { recursive: true })
+		const cp3 = noSession([process.execPath, join(P2c, ".comm", "bin", "reopen.mjs"), "chiefA", "--root", P2c], { cwd: "/", env: envG })
+		rmSync(P2c, { recursive: true, force: true })
+		ok132.aCopiedTreeArmsItsOwnTimer = sdCalls().length === 2 && flag(sdCalls()[1], "--unit=").includes(`-${tagC}-chiefA-`) && !cp3.stdout.includes(u3) && !sdCtl().some((c) => JSON.stringify(c).includes(u3))
+
+		// D1 IN ITS OWN RACE (round 2 F7, its L7): the unit fired, "gatherMs" raised meanwhile, and a hook's run holds the agent lock while its
+		// systemd-run (slow: 2 s) meets the fired unit's still-loaded name - "already armed". The fired run waits, reads again, arms the new end.
+		const SLOW = join(rB, "slowbin"); mkdirSync(SLOW, { recursive: true })
+		writeFileSync(join(SLOW, "systemd-run"), `#!/bin/sh\nsleep 2\nexec ${join(SDBIN, "systemd-run")} "$@"\n`, { mode: 0o755 })
+		reset132(G({ gatherMs: 1500 })); send2("boss", "chiefA"); fireG("e1"); drain()
+		const t7 = sdCalls()[0], t7u = flag(t7, "--unit="); nap(1600)
+		P2.set(G({ gatherMs: 600000 }))
+		const lock7 = join(P2.r, ".comm", "reopen", "chiefA.lock"), d7 = mkdtempSync(join(rB, "h7-")), c7 = join(d7, "c")
+		spawnSync("sh", ["-c", `( "$@" >/dev/null 2>&1; echo $? >${c7} ) &`, "sh", process.execPath, P2.bin("reopen.mjs"), "chiefA", "--root", P2.r], { cwd: "/", env: { ...envG, PATH: `${SLOW}${delimiter}${envG.PATH}` }, stdio: "ignore" })
+		for (const u = Date.now() + 5000; Date.now() < u && !existsSync(lock7); nap(10)) {}
+		const lockSeen7 = existsSync(lock7), t7run = runOf(t7)
+		for (const u = Date.now() + 15000; Date.now() < u && !existsSync(c7); nap(50)) {}
+		const calls7 = sdCalls().map((c) => flag(c, "--unit=")), g7 = rec2("chiefA").gathering
+		rmSync(SLOW, { recursive: true, force: true }); rmSync(d7, { recursive: true, force: true })
+		ok132.aFiredRunBehindAHooksArmArmsTheNewEnd = lockSeen7 && calls7.length === 3 && calls7[2].startsWith(`${t7u}-`) && /timer \S+ armed/.test(t7run.stdout) && fkLaunches().length === 0 && !!g7 && g7.unit === calls7[2]
+
 		// THE GUARD: no fixture unit is loaded in the real systemd. It sees only a timer still WAITING (one fired is collected: 1b F4, measured), so the
 		// dead bus above is what stops a real arm; this proves the listing sees one, with a harmless /bin/true unit of the pattern, seen then stopped
 		const pat132 = `comm-reopen-${basename(P2.r)}-*`, list132 = () => spawnSync("systemctl", ["--user", "list-units", "--all", "--no-legend", "--plain", pat132], { encoding: "utf8", timeout: 10000 })
 		const ctl132 = `comm-reopen-${basename(P2.r)}-guardctl`
+		// THE DEAD BUS IS THE BARRIER, proved (round 2 F8): the same harmless arm under it fails. Under its bus address alone a real timer was armed
+		// (measured, systemd 259): XDG_RUNTIME_DIR carries it. The control is the arm just below, the same command without the dead bus
+		const deadCtl = `comm-reopen-${basename(P2.r)}-deadctl`
+		const underDead = spawnSync("systemd-run", ["--user", `--unit=${deadCtl}`, "--on-active=600s", "--collect", "--quiet", "/bin/true"], { encoding: "utf8", timeout: 10000, env: { ...process.env, ...DEADBUS } })
+		if (underDead.status === 0) spawnSync("systemctl", ["--user", "stop", `${deadCtl}.timer`], { timeout: 10000 })
 		const armedCtl = spawnSync("systemd-run", ["--user", `--unit=${ctl132}`, "--on-active=600s", "--collect", "--quiet", "/bin/true"], { encoding: "utf8", timeout: 10000 })
 		const seenCtl = list132().stdout.includes(ctl132)
 		spawnSync("systemctl", ["--user", "stop", `${ctl132}.timer`], { timeout: 10000 })
 		const real132 = list132()
 		ok132.theGuardSeesAWaitingUnit = armedCtl.status === 0 && seenCtl
+		ok132.theDeadBusStopsARealArm = underDead.status !== 0 && !underDead.error && armedCtl.status === 0
 		ok132.noRealTimerWasArmed = real132.status === 0 && !real132.stdout.trim()
 		reset132(P2.cfg); rmSync(SDBIN, { recursive: true, force: true })
-		check("A132 a gathering reopening waits for its oldest asking mail to have \"gatherMs\", a systemd timer ending it, carrying the hook's PATH and live socket; \"now\" opens at once; no timer, it opens; a typo refuses nobody; 20 min under a threshold",
+		check("A132 a gathering reopening waits for its oldest asking mail to have \"gatherMs\", a systemd timer ending it, carrying the hook's PATH and live socket; \"now\" opens at once; no timer, it opens; a typo refuses nobody; 20 min under a threshold, ended while the reading holds; refused at its timer, a timer tries again",
 			Object.values(ok132).every(Boolean), Object.entries(ok132).map(([k, v]) => `${k}=${!!v}`).join("; "))
 	}
 
