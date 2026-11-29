@@ -1437,6 +1437,10 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 			return { at: best, name, err: null }
 		}
 		const inb = newest("in"), outb = newest("out")
+		// NEITHER SIDE THERE is no channel: a folder a reviewer left its harness in (11-29: `review-reopen-gather-1b/`
+		// printed "CANNOT SAY whether mail here is answered" - a row naming a channel that never was one, form D). A
+		// side that exists and cannot be read is still the loud case below.
+		if (inb.err === "ENOENT" && outb.err === "ENOENT") continue
 		// Both sides unreadable means the channel directory itself is: say so LOUDLY rather
 		// than silently, and never fall through to the `continue` that removes the row.
 		if (inb.err && outb.err) {

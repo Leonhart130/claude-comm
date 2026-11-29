@@ -8,28 +8,27 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 *(2026-11-29 relay, 19h: `2026-11-29.1` shipped (work's 113). On main, NOT released: work's 115 (the gather) and its 111 §3 (a relay's last phase), gate 131/131 at `c9c57cb`, 111 §3's review fixed since (`c8f3ea0`). **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 The owner's rules: after EVERY delivery docs, settings and skills current (measured in work's tree) and a letter to work (11-02); tests never wide while he works (11-05); an adversarial review after EVERY implementation or fix; anything over 1 GB only through `borne`, arranged with work (11-13) - the gate at ≥ 5 000 MB available, announced in one line.)*
 
 000000. **FIRST, WORK'S REQUESTS (the owner, 11-29: theirs first, then mine, then the voice tool).** (1) its 113: DONE, `2026-11-29.1`.
-   (2) **its 115, the gather: on main (`e1aaa7c`), gate green at `c9c57cb` (131/131: A132, the import revert held), NOT released -
-   its round-1 reviews say fix first.** `exchange/REVIEW-reopen-gather-1a.md`: the previous session's reviewer, alive through the
-   `/clear`, by reading and a rebuilt harness (I deleted its tree under it: LESSONS §16). **`exchange/REVIEW-reopen-gather-1b.md`**,
-   A132 run on a frozen copy, its harness and 15 mutants in `exchange/review-reopen-gather-1b/` (both reviewers done). **The SAME
-   defects, 1b measured:** its F1 = 1a F6 (the lock race: REPRODUCED with a slow `systemd-run`, 0 launches - a run inside a unit
-   waits for the lock), F2 = 1a F1's threshold part, F3/F4 = 1a F3 (9 mutants survive A132; the last leg has no positive control;
-   one mutant reaches the real kitty), F5 = 1a F4, F6 = 1a F2, F7 = 1a F9 (1a adds the `tcp:` regression), F8 = 1a F10, F9 = 1a F8;
-   1b only: F10 a hook's cost during a gather, F11 a project copy collides on timer names, F12 four docs defects (the generated
-   README loses the base "reopen" text; FINDINGS says `thresholdsFor` is imported). 1a, should fix: **F1** a refusal at the timer's
-   run strands mail at night (usage: an unrung `fyi`, the owner untold; a fire within `retryMs` of a refusal exits, no re-arm; under a
-   threshold end at `min(oldest + gatherMs, reading.at + 30 min - margin)`); **F2** leftover mail starts the clock (age from the oldest
-   asking mail newer than `max(forced close, rec.tried)`); **F3** A132: no hook mid-gather (a leg at 80 %), no `--now` leg, leg 7 runs
-   with the suite's env, not a unit's (`systemctl --user show-environment`); **F4** `comm send`'s "within N min" disagrees with reopen
-   on `now` (one bad entry drops all) and omits "of the next hook". Notes: F7 `--expand-environment=no`, F8 bound `gatherMs` (8.64e15
-   crashes after arming), **F9 A REGRESSION: `liveSock` drops a `tcp:` socket even with no gather**, F10 `gathering` cleared on every
-   exit and `--dry-run` says when, F5 F6 there. **Do:** one disposition of both reviews, fix, a leg and a mutant per finding, the gate
-   through `borne` (a line to work first), a round-2 review. Then `install.mjs --release 2026-11-29.2` (text drafted:
-   `exchange/WIP-changelog-2026-11-29.2.md`, re-read it against the fixes), the 12 trees, docs/settings/skills in work's tree, **letter
-   126**: shipped; the timer's name WITH its tag (`comm-reopen-<project>-<agent>-<6 chars of the oldest mail's id>`, it agreed
-   without); 20 min at most under a threshold; `"now"` theirs; a refusal at the timer's run (after F1); its 124 §3 point 4 a later bus
-   option; its 111 §3 answered (a final phase WAS missing); **a sub-agent survived my `/clear` - its §236 says the opposite: give the
-   condition.** Letter 125 (the gate's line) is written, not rung (its input held text).
+   (2) **its 115, the gather: round 1 DISPOSED AND FIXED (this commit), NOT gated, NOT released.** One list for both reviews:
+   `exchange/DISPOSITION-reopen-gather-1.md` (D1-D14; D3b, a refusal at the timer's run, named not fixed). Built: a unit's run
+   waits 20 s for the agent lock and skips the retry wait, clears its gather; the clock from the oldest mail asking ANEW; under a
+   threshold the end before the reading is 30 min old (no reading: no gather); a hook mid-gather asks systemd nothing, a later
+   end is stopped and re-armed; `--expand-environment=no` (measured: 259 expands `${HOME}`, the flag stops it); 4 hex of the
+   path in the name; `gatherMs` whole, 1 h at most; `now` keeps its good entries; `liveSock` = a kitty answers (`kitten @ ls`);
+   comm's line "within N min of this project's next hook" (A22: 57 943 / 58 000 B). Boot: a folder with neither in/ nor out/
+   is no channel (measured 3 shapes by hand; no arm covers channel rows - named). **A132: 40 legs, green alone twice** (cut
+   harness `exchange/WIP-reopen-gather-cut/`: `node build.mjs test/attack.mjs <out>`, then `run.mjs <dir> <pkg>`; ~55 s).
+   **26 mutants were RUNNING at the relay** (3/3 red on their own leg then): verdicts in
+   `exchange/WIP-reopen-gather-cut/live/mutants.log` (a link to the old session's scratchpad, its frozen tree there too), still
+   running if `pgrep -f a132-cut.mjs` answers - **never delete that folder while it does (LESSONS §16).** **Do, in order:**
+   read the log (each line "KILLED by its leg"; else strengthen the leg), copy it to `exchange/WIP-reopen-gather-mutants-2.log`
+   and fix FINDINGS `#reopen-gather`'s "NOT YET READ"; the round-2 review (a fresh sub-agent, frozen clone at a commit, the
+   brief from `exchange/WIP-reopen-gather-review-brief.md` + the disposition; push it at the fixes, the cut, the mutants);
+   rewrite letter 125 (one line: the gate through `borne`, ≥ 5 000 MB) and RING it; `borne node bin/boot.mjs`; then
+   `install.mjs --release 2026-11-29.2` (text `exchange/WIP-changelog-2026-11-29.2.md`, rewritten 11-29 for the fixes), the 12
+   trees, docs/settings/skills in work's tree, **letter 126**: shipped; the timer's NEW name (path tag); 20 min at most and
+   ended while the reading is fresh; `"now"` theirs, bad entries dropped; D3b; its 124 §3 point 4 a later bus option; its 111 §3
+   answered; **a sub-agent survived my `/clear`, against its §236: the condition - the same process, `/clear`ed not killed,
+   once, 2.1.331.** Its 124 asks nothing else.
    (3) **its 111 §3: built and fixed on main** - a relay done ends on phase "relayed - its prompt taken by the fresh session"; one
    `ended()` for both arming reads and `--cancel`, which never writes over an end (`exchange/REVIEW-relayed-phase-1.md`, F1-F3 fixed,
    A130 31 legs, mutants Ma-Md red; A95 and the suite not run since: the gate above covers them). Ships in `.2`.

@@ -3870,31 +3870,45 @@ a refusal at the timer's run is today's path (`refused.md`, then a later hook).
 | Can a fired unit re-arm a timer of its own name? | **no**: `Unit … .timer was already loaded or has a fragment file` while its service runs; another name works. A refused duplicate costs 10 ms |
 | A `/clear`'s statusLine input (the probe, same day) | `rate_limits` from the first bar, `prompt_cache` absent three bars: `#usage-stale` |
 
-**Shipped (`bin/reopen.mjs`, `bin/team.mjs` `gatherOf`).** Mail that asks, none of a kind in `"now"`, its oldest younger than
-`gatherMs`: nothing opens; a timer `comm-reopen-<project>-<agent>-<6 chars of the oldest mail's id>` is armed for the rest of
-the wait, `--collect` (a failed run leaves nothing loaded), carrying `PATH` (node's folder, kitten's folder if found on PATH or
-in `~/.local/kitty.app/bin`, `/usr/local/bin`, `/usr/bin`, then the hook's PATH), the hook's kitty socket if its file is
-still there, and its own name. Its run is an ordinary `reopen.mjs`: every check again (running? read? caps? usage?).
+**Shipped (`bin/reopen.mjs`, `bin/team.mjs` `gatherOf`).** Mail that asks, none of a kind in `"now"`, its oldest asking mail
+ANEW (newer than a forced close and than the last opening's `tried`) younger than `gatherMs`: nothing opens; a timer
+`comm-reopen-<project>-<4 hex of its path>-<agent>-<6 chars of that mail's id>` is armed for the rest of the wait, `--collect`
+(a failed run leaves nothing loaded), `--expand-environment=no`, carrying `PATH` (node's folder, then kitten's folder - the
+first of the hook's PATH, `~/.local/kitty.app/bin`, `/usr/local/bin`, `/usr/bin` that has one; those three are places to
+look, not added - then the hook's PATH), the hook's kitty socket if a kitty answers on it, and its own name. Its run is an
+ordinary `reopen.mjs`: every check again (running? read? caps? usage?), except two that are a hook's: it WAITS 20 s for the
+agent lock, and a recent refusal's retry wait does not apply - the timer is the try scheduled. It clears the gather it ended.
 **Named by the mail, not the agent**, because a fired unit cannot re-arm its own name: a run that must wait for a NEWER mail
-(the one it was armed for read meanwhile) arms that one's; one that must wait again for the SAME mail (`gatherMs` raised, a
-clock stepped back) arms a suffixed name - under its own, it would read its own unit as "already armed" and leave nobody to
-end the gather. A stale timer fires into a run with nothing to do. **No timer to be had** (no systemd, no user bus): it opens
-at once, and the record says why (`gather_skipped`) - a gather nobody ends would hold the mail until a hook. **Under a usage
-threshold** (its own or the project's: usage.mjs's `thresholdsFor`, imported - its one definition) a reopening needs a reading under 30 min old and the expert whose
-`done` started the gather has often stopped right after it, so 20 min at most, said at every start (`configFaults`). A typo
-in `gatherMs` or `now` is said and refuses nobody, its default holding; an unknown key still refuses. A dead kitty socket in
-a reopening's own environment is replaced by a live one (it failed the launch). `comm send` says `within N min ("gatherMs")`.
+(the one it was armed for read meanwhile) arms that one's; one that must wait again for the SAME mail arms a suffixed name -
+under its own, it would read its own unit as "already armed" and leave nobody to end the gather. A stale timer fires into a
+run with nothing to do. **A hook during the gather** of the same mail asks systemd nothing (the record has the timer); one
+whose recorded end is LATER than the config now gives stops that timer and arms another. **No timer to be had** (no systemd,
+no user bus, a systemd older than 254 refusing `--expand-environment`): it opens at once, and the record says why
+(`gather_skipped`) - a gather nobody ends would hold the mail until a hook. **Under a usage threshold** (its own or the
+project's, week or session: re-derived in team.mjs `thresholded` - imported from usage.mjs it broke every bus copied file by
+file, and A132 holds the two to the same cases) 20 min at most, said at every start (`configFaults`), and over 2 min before the
+reading is 30 min old: no reading, or one too old already, no gather - the refusal comes now, while hooks still come. A typo
+in `gatherMs` (a whole number of ms, 1 h at most) or `now` is said and refuses nobody, its default holding; a bad entry of
+`now` drops itself, the rest holds; an unknown key still refuses. A socket is live when a kitty answers on it (`kitten @ --to
+<it> ls`): a killed kitty's leftover file is not carried, a `tcp:` or abstract one is, on every path. `comm send` says
+`within N min of this project's next hook` - its two tests copied from `gatherOf` (A22 has no room for a shared one), A132
+running both on the same configs.
 
-**Armed: A132** - 19 legs, a FAKE `systemd-run` first on the hooks' PATH that refuses a name it holds as the real one does;
-the last leg reads systemd for any unit of the fixture (none: no arm made a real timer). Controls one variable away: the
-age (old enough at a hook: no timer, it opens), the kind (a `blocked` opens at once with the rest), the list (`now: []` makes
-a blocked wait), the unit's environment (a fired run under its own name says "already armed"; told its name, it arms another).
+**Armed: A132** - 40 legs, a FAKE `systemd-run` and `systemctl` first on the hooks' PATH (the first refuses a name it holds
+as the real one does), and children with a DEAD user bus: a real `systemd-run` reached all the same fails, and the gather
+opens at once where a leg sees it. The guard at the end lists the real systemd for a fixture unit; it can see only a timer
+still waiting - one that fired is collected (1b F4, measured) - so its positive control arms a `/bin/true` unit of the
+pattern, sees it, stops it. The timer's run is run with a UNIT's environment: its `--setenv` and the fixture's two seams
+(HOME, the runtime), nothing of the suite's. Round 1's two reviews (`exchange/REVIEW-reopen-gather-1a.md`, `-1b.md`,
+disposed in `exchange/DISPOSITION-reopen-gather-1.md`) found 9 mutants that survived the 19 legs: one leg per mutant since,
+and 26 mutants written, one per fix (`exchange/WIP-reopen-gather-cut/`) - their verdicts NOT YET READ at this commit.
 
 **Not verified:** a real night - a timer firing with every session closed, for real, end to end (the witness was a timer
 of 2 s with my session up); a refusal's alarm SENT from a unit (my witness's leg B wiped leg A's pending alarm: my probe's
 doing); a user manager restarted, a logout or a suspend during a gather (`OnActiveSec` is monotonic: a suspend delays it by
-its length); a project whose basename has characters outside `[A-Za-z0-9_.-]` (replaced by `_`: two such projects could
-share a name only with the same agent and the same 6 chars of a mail id); macOS.
+its length); a refusal at the timer's run is told and waits for a hook or a close (caps: a close looks at once; usage: the
+leader's unrung fyi, work's 11-09 rule) - no retry timer, no measurement asking for one; `kitten @ ls` against a real hung
+kitty (3 s timeout, by reading); macOS.
 
 ## `#relay` — a session hands over to a fresh copy of itself, with nobody at the keyboard (2026-10-25)
 

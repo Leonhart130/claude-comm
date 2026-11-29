@@ -92,7 +92,7 @@ export function read() {
  * 30 min is a choice, not a measurement: work and I kept it, 11-09. Its price: at night with nothing running the agent waits for a person, and the first launch by hand after 30 idle minutes is refused until a session has answered - true only since 11-29: before, an idle session's bar kept `at` fresh (`FINDINGS.md#usage-stale`).
  * `key` is what a refusal is told once per: a window of usage and the threshold reached (another agent's own threshold is news), or a local day of not knowing.
  */
-const MAX_AGE_MS = 30 * 60_000
+export const MAX_AGE_MS = 30 * 60_000
 export function gate(cfg, agent, now = Date.now(), r = read()) {
 	const Ts = thresholdsFor(cfg && cfg.usage, agent)
 	if (!Object.keys(Ts).length) return { ok: true, line: "" }

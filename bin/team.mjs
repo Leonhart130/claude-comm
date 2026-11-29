@@ -245,7 +245,10 @@ export function reopenFaults(cfg, only = null) {
  * refuses nobody. UNDER A USAGE THRESHOLD a reopening needs a reading under 30 min old, and the expert whose `done` started the gather has often
  * stopped right after it: a 30-min gather is then refused at its end, at night, by its own design. So 20 min at most there, said (work, its 121).
  */
-const ASKING = ["nudge", "done", "blocked"], GATHER_MAX_UNDER_USAGE = 20 * 60_000
+// AN HOUR AT MOST, a whole number of ms: a gather is a burst's, and a zero too many (12000000) held mail 3 h 20 in silence; 8.64e15 crashed the run
+// after it had armed, 1e300 cost every reopening a refused systemd-run (both reviews). comm.mjs's send line copies these two tests (A22 has no room
+// for a shared one, and the bus imports nothing of this file's): A132 runs both on the same configs.
+const ASKING = ["nudge", "done", "blocked"], GATHER_MAX_UNDER_USAGE = 20 * 60_000, GATHER_MAX = 60 * 60_000
 // usage.mjs's thresholdsFor, RE-DERIVED: imported, it broke launch.mjs in every bus copied file by file without usage.mjs (5 arms,
 // A46 A50 A53 A57 A106: ERR_MODULE_NOT_FOUND, measured 11-29). A132 holds this to its cases: the project's, its own, another's, none.
 const thresholded = (u, a) => !!u && typeof u === "object" && ["week", "session"].some((k) => Number.isFinite(((u.agents && typeof u.agents === "object" && u.agents[a]) || {})[k]) || Number.isFinite(u[k]))
@@ -254,18 +257,22 @@ export function gatherOf(cfg, agent) {
 	const at = `"reopen" "${agent}"`, said = []
 	let ms = 0, now = ["blocked"]
 	if (d && typeof d === "object" && own(d, "gatherMs")) {
-		if (Number.isFinite(d.gatherMs) && d.gatherMs >= 0) ms = d.gatherMs
-		else said.push(`${at} "gatherMs" must be a number of ms, it is ${JSON.stringify(d.gatherMs)}: it opens at once`)
+		if (Number.isInteger(d.gatherMs) && d.gatherMs >= 0 && d.gatherMs <= GATHER_MAX) ms = d.gatherMs
+		else said.push(`${at} "gatherMs" must be a whole number of ms up to ${GATHER_MAX} (1 h), it is ${JSON.stringify(d.gatherMs)}: it opens at once`)
 	}
+	// a bad entry drops itself, not the good ones beside it: ["nudge", "fyi"] gathered the nudge while comm send said it opened at once (both reviews)
 	if (d && typeof d === "object" && own(d, "now")) {
-		if (Array.isArray(d.now) && d.now.every((k) => ASKING.includes(k))) now = d.now
+		const bad = Array.isArray(d.now) ? d.now.filter((k) => !ASKING.includes(k)) : null
+		if (bad && bad.length) said.push(`${at} "now" holds ${bad.map((k) => JSON.stringify(k)).join(", ")}, which ${bad.length > 1 ? "are" : "is"} not ${ASKING.map((k) => JSON.stringify(k)).join(", ")}: dropped, the rest holds`)
+		if (bad) now = d.now.filter((k) => ASKING.includes(k))
 		else said.push(`${at} "now" must be a list of ${ASKING.map((k) => JSON.stringify(k)).join(", ")}, it is ${JSON.stringify(d.now)}: ["blocked"] holds`)
 	}
-	if (ms > GATHER_MAX_UNDER_USAGE && thresholded(cfg.usage, agent)) {
-		said.push(`${at} "gatherMs" is ${Math.round(ms / 60_000)} min and '${agent}' has a usage threshold: a reopening needs a reading under 30 min old, so it gathers ${GATHER_MAX_UNDER_USAGE / 60_000} min`)
+	const usage = thresholded(cfg.usage, agent)
+	if (ms > GATHER_MAX_UNDER_USAGE && usage) {
+		said.push(`${at} "gatherMs" is ${Math.round(ms / 60_000)} min and '${agent}' has a usage threshold: a reopening needs a reading under 30 min old, so it gathers ${GATHER_MAX_UNDER_USAGE / 60_000} min at most, and ends before the reading is that old`)
 		ms = GATHER_MAX_UNDER_USAGE
 	}
-	return { ms, now, said }
+	return { ms, now, said, usage }
 }
 const gatherFaults = (cfg) => cfg && cfg.reopen && typeof cfg.reopen === "object" && !Array.isArray(cfg.reopen) ? Object.keys(cfg.reopen).flatMap((a) => gatherOf(cfg, a).said) : []
 /** Every message waiting for `agent` that asks something, oldest first: an `fyi` asks nothing, and a boot is the price of a reopening. Null when the box cannot be read. */
