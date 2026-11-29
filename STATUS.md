@@ -5,25 +5,25 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-*(2026-11-29 relay, 19h: `2026-11-29.1` shipped (work's 113). On main, NOT released: work's 115 (the gather) and its 111 §3 (a relay's last phase), gate 131/131 at `c9c57cb`, 111 §3's review fixed since (`c8f3ea0`). **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 The owner's rules: after EVERY delivery docs, settings and skills current (measured in work's tree) and a letter to work (11-02); tests never wide while he works (11-05); an adversarial review after EVERY implementation or fix; anything over 1 GB only through `borne`, arranged with work (11-13) - the gate at ≥ 5 000 MB available, announced in one line.)*
+*(2026-11-29 relay, 20h10: `2026-11-29.1` shipped (work's 113). On main, NOT released: work's 115 (the gather) and its 111 §3 (a relay's last phase), gate 131/131 at `c9c57cb`, 111 §3's review fixed since (`c8f3ea0`). **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 The owner's rules: after EVERY delivery docs, settings and skills current (measured in work's tree) and a letter to work (11-02); tests never wide while he works (11-05); an adversarial review after EVERY implementation or fix; anything over 1 GB only through `borne`, arranged with work (11-13) - the gate at ≥ 5 000 MB available, announced in one line.)*
 
 000000. **FIRST, WORK'S REQUESTS (the owner, 11-29: theirs first, then mine, then the voice tool).** (1) its 113: DONE, `2026-11-29.1`.
-   (2) **its 115, the gather: round 1 DISPOSED AND FIXED (this commit), NOT gated, NOT released.** One list for both reviews:
-   `exchange/DISPOSITION-reopen-gather-1.md` (D1-D14; D3b, a refusal at the timer's run, named not fixed). Built: a unit's run
-   waits 20 s for the agent lock and skips the retry wait, clears its gather; the clock from the oldest mail asking ANEW; under a
-   threshold the end before the reading is 30 min old (no reading: no gather); a hook mid-gather asks systemd nothing, a later
-   end is stopped and re-armed; `--expand-environment=no` (measured: 259 expands `${HOME}`, the flag stops it); 4 hex of the
-   path in the name; `gatherMs` whole, 1 h at most; `now` keeps its good entries; `liveSock` = a kitty answers (`kitten @ ls`);
-   comm's line "within N min of this project's next hook" (A22: 57 943 / 58 000 B). Boot: a folder with neither in/ nor out/
-   is no channel (measured 3 shapes by hand; no arm covers channel rows - named). **A132: 40 legs, green alone twice** (cut
-   harness `exchange/WIP-reopen-gather-cut/`: `node build.mjs test/attack.mjs <out>`, then `run.mjs <dir> <pkg>`; ~55 s).
-   **26 mutants: 26/26 KILLED by their own leg** (`exchange/WIP-reopen-gather-mutants-2.log`, read 19h41). **Round 2 RUNNING**
-   (launched after 19h13, an in-process sub-agent - one SURVIVED a `/clear` (LESSONS §16): `ListAgents` first): frozen clone `<my scratchpad>/r2/tree` at `624f7bc`, brief
-   `exchange/WIP-reopen-gather-review-brief-2.md`, report there as `REVIEW-reopen-gather-2.md`. **Do, in order:** dispose it, fix, re-cut;
-   rewrite letter 125 (one line: the gate through `borne`, ≥ 5 000 MB) and RING it; `borne node bin/boot.mjs`; then
-   `install.mjs --release 2026-11-29.2` (text `exchange/WIP-changelog-2026-11-29.2.md`, rewritten 11-29 for the fixes), the 12
-   trees, docs/settings/skills in work's tree, **letter 126**: shipped; the timer's NEW name (path tag); 20 min at most and
-   ended while the reading is fresh; `"now"` theirs, bad entries dropped; D3b; its 124 §3 point 4 a later bus option; its 111 §3
+   (2) **its 115, the gather: rounds 1 AND 2 DISPOSED AND FIXED, at `bb868d9`; NOT gated, NOT released.** Round 1:
+   `exchange/DISPOSITION-reopen-gather-1.md` (26/26 mutants killed, `-mutants-2.log`). Round 2 (`exchange/REVIEW-reopen-gather-2.md`,
+   no blocker, 4 should-fix): `exchange/DISPOSITION-reopen-gather-2.md` E1-E12 - **new: a timer's run refused tries again by
+   timer** (retryMs >= 1 min, doubling, 6 tries, `retry` in the record), the end before the window's reset, the tell keyed on
+   the burst (`oldestAnew`), an emptied `now` keeps `["blocked"]`, only this tree's timer counts (`UNIT_BASE`), the lock wait
+   28 s, boot's row for letters with no in/ nor out/. Cut (`exchange/WIP-reopen-gather-cut/`): **50 legs green on `bb868d9`,
+   and on `624f7bc` exactly the six new property legs red.** **38 mutants were RUNNING at the relay** on a frozen clone
+   (`$S/mut3/`, S = `/tmp/claude-1000/*/ab7ee502-*/scratchpad`, the last session's), verdicts in `exchange/WIP-reopen-gather-mutants-3.log` (a link; complete at 38 lines not starting
+   with `#`; alive if `pgrep -f mut3/a132-cut.mjs` answers - LESSONS §16). **Do, in order:** read it (a survivor: strengthen
+   its leg), replace the link by a copy; **launch round 3** - ready: frozen clone `$S/r3/tree` at `bb868d9`, brief
+   `exchange/WIP-reopen-gather-review-brief-3.md` (in the clone as `exchange/BRIEF-round3.md`), report `REVIEW-reopen-gather-3.md`
+   there; dispose, fix, re-cut. 🔴 **Never `boot.mjs --prove-red` outside `borne`, even `--only`** (LESSONS §17): its E12 arm
+   runs with the gate. Then rewrite letter 125 (one line: the gate through `borne`, >= 5 000 MB) and RING it; `borne node
+   bin/boot.mjs`; `install.mjs --release 2026-11-29.2` (text `exchange/WIP-changelog-2026-11-29.2.md` - ADD the retry timer and
+   the reset bound, and D3b is now fixed), the 12 trees, docs/settings/skills in work's tree, **letter 126**: shipped; the timer's NEW name (path tag); 20 min at most and
+   ended while the reading is fresh; `"now"` theirs, bad entries dropped; D3b fixed by a retry timer (round 2's measurement); its 124 §3 point 4 a later bus option; its 111 §3
    answered; **a sub-agent survived my `/clear`, against its §236: the condition - the same process, `/clear`ed not killed,
    once, 2.1.331.** Its 124 asks nothing else.
    (3) **its 111 §3: built and fixed on main** - a relay done ends on phase "relayed - its prompt taken by the fresh session"; one

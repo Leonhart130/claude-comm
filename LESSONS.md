@@ -29,7 +29,7 @@ dépôt, aucune n'est une intuition. `FINDINGS.md` (25 défauts) est le gisement
 | 🔴 **C** | 🔴 **JE PARAPHRASE L'ÉTAT AU LIEU DE LE MESURER** | Le fichier d'état disait vert pendant qu'un bus 4 commits en retard tournait sur le terrain. **Même forme le 2026-09-10 : j'ai lu une tranche `sed` de `STATUS.md` et parlé d'après le résumé du boot** | `CLAUDE.md` · **§1** |
 | 🔴 **D** | 🔴 **UNE LIGNE NOMME AUTRE CHOSE QUE CE QU'ELLE A MESURÉ** | La ligne terrain affichait « HOOK DRIFT » alors que ce qui avait changé était un `.gitignore` : elle envoyait le lecteur inspecter des hooks parfaits | `bin/boot.mjs`, commentaire du 2026-09-04 : *« a row that names something other than what it measured is this project's signature defect »* |
 | 🔴 **E** | 🔴 **UN BALAYAGE QUI ÉCHOUE REND LE MÊME RÉSULTAT QU'UN BALAYAGE VIDE** | `catch {}` nu, retour `{at:0}` : un dossier illisible est indiscernable d'un dossier vide, et la ligne **disparaît** au lieu de crier | mesuré le 2026-09-10, `bin/boot.mjs:1011-1023` — à un appel de distance du même défaut corrigé le 09-08 |
-| 🔴 **F** | 🔴 **J'AJOUTE DE LA CONFIANCE LÀ OÙ IL FALLAIT DE LA PREUVE** | Un pair écrit noir sur blanc *« je ne l'ai pas couru avec deux sessions réelles, donc je ne l'écris pas comme mesuré »*. Je lui réponds que son trou est plus petit qu'il ne croit — **sans une mesure de plus.** ⚠️ **Ça se propage** : la question qu'il avait laissée ouverte à raison a été fermée chez lui, puis SUPPRIMÉE de mon propre fichier d'état | **§2** · **§10** (2026-11-13 : un `grep` à 6,6 Go sur la machine du propriétaire, son coût jamais mesuré) · **§13** (2026-11-23 : ma porte complète hors de `borne`, sur un chiffre de septembre ; le bureau tombe) |
+| 🔴 **F** | 🔴 **J'AJOUTE DE LA CONFIANCE LÀ OÙ IL FALLAIT DE LA PREUVE** | Un pair écrit noir sur blanc *« je ne l'ai pas couru avec deux sessions réelles, donc je ne l'écris pas comme mesuré »*. Je lui réponds que son trou est plus petit qu'il ne croit — **sans une mesure de plus.** ⚠️ **Ça se propage** : la question qu'il avait laissée ouverte à raison a été fermée chez lui, puis SUPPRIMÉE de mon propre fichier d'état | **§2** · **§10** (2026-11-13 : un `grep` à 6,6 Go sur la machine du propriétaire, son coût jamais mesuré) · **§13** (2026-11-23 : ma porte complète hors de `borne`, sur un chiffre de septembre ; le bureau tombe) · **§17** (2026-11-29 : `--prove-red --only` pour une ligne, la suite entière dedans) |
 | 🔴 **G** | 🔴 **JE CITE UN NOM QUI N'EXISTE PAS, ET LE FOND EST JUSTE** | `stateOf` contre `holderState`. Comme la conclusion tenait, rien ne l'a contredite — **et le pair ne POUVAIT pas vérifier ce que je lui affirmais.** Une citation fausse dans un raisonnement juste est un cul-de-sac qu'on ne voit pas | **§2** |
 | 🔴 **K** | 🔴 **MA GARDE A RAISON ET SA SORTIE NE PORTE PAS DE QUOI AGIR** | Le refus du `--ref` donnait la chaîne fautive, jamais **la chaîne à taper** · `--pid` n était documenté que dans un message d erreur qu on voit **après** s être trompé · le refus de `claim` nommait le détenteur et **jamais le demandeur**, donc deux refus de deux agents différents étaient identiques au caractère près. **Trois en une soirée, tous signalés par un agent de terrain, aucun trouvé par moi** | **§6** |
 | 🔴 **J** | 🔴 **JE CONCLUS « NON REPRODUCTIBLE » D'UNE SONDE QUI NE POUVAIT PAS SE DÉCLENCHER** | Trois invocations du hook `Stop`, toutes sorties en 0 — **et toutes avec une boîte vide**, alors que le signal n'apparaît QUE lorsqu'un message est livré. J'ai mesuré une inbox vide et je l'ai écrit comme un mystère, dans `STATUS.md` et dans un message de commit · **§12 : une nouvelle version de Claude Code, et la seule sonde qui pouvait voir sa case ne tournait pas** | **§5** · **§12** · **§16** (2026-11-29 : l'absence d'un rapport lue comme la mort de son relecteur ; j'ai effacé l'arbre d'un vivant) |
@@ -614,3 +614,21 @@ qui tient le dossier. **Ça contredit aussi une leçon de work** (sa 124 §1, «
 **La garde.** Avant d'effacer ce qu'une session précédente a laissé : `ListAgents` (il liste les sous-agents en cours de ce
 processus : vu pour un lancé dans cette session ; pour un lancé avant le `/clear`, pas vérifié) et `fuser`/`/proc/*/cwd` sur le dossier.
 Le NEXT qui renvoie à un travail en vol dit comment savoir s'il vit, pas seulement où regarder s'il a fini.
+
+## §17 — J'ai lancé `boot.mjs --prove-red --only` pour UNE ligne : il a couru la suite entière, hors de `borne`. 2026-11-29.
+
+**Ce qui s'est passé.** Pour vérifier une garde de `boot.mjs` (la ligne `channel:` d'un dossier sans `in/` ni `out/`), j'ai
+lancé `node bin/boot.mjs --prove-red --only "channel: no in/"`, au premier plan, sans `borne`. Au bout de 10 min il tournait
+encore : son banc fait un `boot.mjs --close` dans sa fixture, qui court `test/attack.mjs` en entier (1 à 2,4 Go, la règle du
+11-13 : tout ce qui dépasse 1 Go passe par `borne`). Arrêté par `TaskStop` à 10 min (108 Mo à ce moment-là, 5,2 Go libres),
+sa fixture effacée. **Le commentaire au-dessus de `--only` le disait** : *« it only narrows what is printed »*. Je l'avais lu.
+
+**La forme.** **F** : de la confiance (« `--only`, donc petit ») là où il fallait une mesure du coût, comme au §10 et au §13.
+Et **H** sous une autre peau : j'ai lu le nom de l'option, pas ce qu'elle restreint.
+
+**Ce qui a servi à la place.** Le chemin rapide du même code sur une petite fixture (`boot.mjs --json --fast --root <fixture>`,
+0,3 s) : l'ancien code sans ligne, le nouveau en WARN, avec le témoin. Le bras de `--prove-red` est écrit, et ne tourne
+qu'avec la porte, sous `borne`.
+
+**La garde.** Avant de lancer un outil de ce dépôt pour vérifier une chose : ce qu'il lance, lui (`grep -n spawnSync` sur son
+chemin), pas ce que son option promet. Un `--prove-red` de `boot.mjs` est une porte complète : sous `borne`, ≥ 5 000 Mo, annoncée.
