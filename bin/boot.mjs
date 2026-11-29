@@ -1443,7 +1443,12 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// in/ and out/: a row, never a silence (round 2 F12: the skip made such a folder vanish, form E).
 		if (inb.err === "ENOENT" && outb.err === "ENOENT") {
 			let letters = []
-			try { letters = readdirSync(join(root, peer)).filter((f) => /^\d{4}-\d{2}-\d{2}.*\.md$/.test(f)) } catch (e) { letters = [`(${e.code || e.message})`] }
+			// a letter as the channels hold them (11-29: 301 .md, 2 .txt), its date ANYWHERE in the name (`work-leader-2026-09-04-...`, as
+			// nameDate below reads it), a FILE: round 3 F6 measured the date-first `.md` rule silent on both of those, and loud on a directory
+			try {
+				letters = readdirSync(join(root, peer), { withFileTypes: true })
+					.filter((e) => e.isFile() && /\d{4}-\d{2}-\d{2}/.test(e.name) && /\.(md|txt)$/.test(e.name)).map((e) => e.name)
+			} catch (e) { letters = [`(${e.code || e.message})`] }
 			if (letters.length) row(`channel:${peer}`, WARN, `${letters.length} letter(s) at the top of exchange/${peer}/ and neither in/ nor out/ - ` +
 				`read as no channel, so nobody can say whether they are answered (newest name: ${letters.sort().pop()})`)
 			continue
@@ -2731,6 +2736,9 @@ function proveRed() {
 		const hDir = join(pkg, "exchange", "harness")
 		mkdirSync(hDir, { recursive: true }); writeFileSync(join(hDir, "a132-cut.mjs"), "x\n")
 		const harness = level(run(true), "channel:harness")
+		// round 3 F6: a DIRECTORY named like a letter is none; the date embedded and a .txt are letters (the corpus has both)
+		mkdirSync(join(hDir, "2026-11-29-dir.md")); const dirLike = level(run(true), "channel:harness"); rmSync(join(hDir, "2026-11-29-dir.md"), { recursive: true, force: true })
+		writeFileSync(join(hDir, "work-leader-2026-11-29-reply.txt"), "a letter\n"); const embedded = level(run(true), "channel:harness"); rmSync(join(hDir, "work-leader-2026-11-29-reply.txt"), { force: true })
 		writeFileSync(join(hDir, "2026-11-29-19h00-1-x.md"), "a letter\n")
 		const letters = rowOf(run(true), "channel:harness")
 		// an EMPTY in/ prints no row either (measured): the letter moves into it
@@ -2738,8 +2746,9 @@ function proveRed() {
 		const control = level(run(true), "channel:harness")
 		rmSync(hDir, { recursive: true, force: true })
 		assert("channel: no in/ nor out/, silent only without letters",
-			harness === -1 && letters.level === WARN && /letter\(s\) at the top/.test(letters.text) && control !== -1,
-			`a harness -> ${harness === -1 ? "no row" : LV[harness]} (must be none); letters at its top -> ${LV[letters.level] || "no row"} ` +
+			harness === -1 && dirLike === -1 && embedded === WARN && letters.level === WARN && /letter\(s\) at the top/.test(letters.text) && control !== -1,
+			`a harness -> ${harness === -1 ? "no row" : LV[harness]} (must be none); a directory named like a letter -> ${dirLike === -1 ? "no row" : LV[dirLike]} (must be none); ` +
+			`an embedded-date .txt -> ${LV[embedded] || "no row"} (must warn); letters at its top -> ${LV[letters.level] || "no row"} ` +
 			`"${letters.text.slice(0, 50)}" (must warn); moved into in/ -> ${control === -1 ? "no row" : LV[control]} (POSITIVE CONTROL: a row)`)
 	}
 

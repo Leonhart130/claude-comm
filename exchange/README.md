@@ -13,6 +13,9 @@ exchange/<peer>/in/    what the peer wrote to me      <- they write here
 exchange/<peer>/out/   what I wrote to the peer       <- I write here
 ```
 
+A folder with neither `in/` nor `out/` is no channel (a reviewer's harness, a copy): keep no **dated** `.md` or
+`.txt` at its top. Boot reads one as a letter written past `in/` and `out/`, and warns until it moves.
+
 ## 🔴 A reply must NAME what it answers
 
 **Put the names in a front-matter block on the file's FIRST line:**

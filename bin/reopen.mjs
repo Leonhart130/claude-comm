@@ -39,7 +39,7 @@
  *
  * Every path of a hook exits 0 on internal error; this one is detached from it, and still has nothing to break.
  */
-import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs"
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, realpathSync } from "node:fs"
 import { join, dirname, relative, resolve, basename, delimiter } from "node:path"
 import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
@@ -86,6 +86,10 @@ const START_MS = num("startMs", 60_000), SETTLE_MS = num("settleMs", 8000), RETR
 const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 
 const dir = join(root, ".comm", "reopen"), recOf = (a) => join(dir, `${a}.json`)
+// A TIMER'S NAME (see THE GATHER below), here because a unit's run that cannot take the agent lock arms a retry at once (round 3 F1). Its 4 hex
+// and its basename from the PHYSICAL path: a symlinked spelling armed a second timer, and each spelling then read the other's as foreign (round 3 F7).
+const PHYS = (() => { try { return realpathSync(root) } catch { return root } })()
+const UNIT_BASE = `comm-reopen-${part(basename(PHYS))}-${createHash("sha1").update(PHYS).digest("hex").slice(0, 4)}-${part(agent)}-`
 // A PROJECT DELETED UNDER THIS (a test's, measured: 60 s later it re-created the folder, and told a session had died): nothing to say, and nowhere to say it.
 const gone = () => !existsSync(join(root, ".comm", "config.json"))
 const readRec = (a = agent) => { try { return JSON.parse(readFileSync(recOf(a), "utf8")) || {} } catch { return {} } }
@@ -94,11 +98,13 @@ const note = (o, a = agent) => { if (gone()) process.exit(0); try { mkdirSync(di
 // ONE of these per agent, whichever hook came first; the others have nothing to add, and each would hold 53 MB waiting.
 // A TIMER'S RUN WAITS FOR IT, then reads again: the hook's run holding it may be reading this very unit's name, its service still running, as
 // "already armed" - and then nobody ends the gather (both reviews of the gather; 1b measured it with a slow systemd-run: 0 launches). A hook's run
-// holds it for milliseconds, one arming for a kitten's look and two systemd calls at most (their timeouts: 23 s, so the wait is longer: round 2
-// F7, 20 s was not); one that is opening the agent holds it longer still, and then "under way" is true.
-const KITTEN_MS = 3000, SYSTEMD_MS = 10_000
+// holds it for milliseconds, one arming for a kitten's look and two systemd calls at most (their timeouts: 23 s; round 2 F7, 20 s was not), and
+// `liveState`'s `comm who` (5 s): the 5 s added is that, no margin (round 3 F9). One that is opening the agent, or waiting for the project's launch
+// lock, holds it longer still - and may then be REFUSED, a hook's run arming no retry: so a unit that waited in vain arms the next try itself
+// (round 3 F1: the strand of round 2's F1 again, through this lock). Bounded by the same 6; an opening meanwhile clears it, and it fires into nothing.
+const KITTEN_MS = 3000, SYSTEMD_MS = 10_000, RETRIES = 6
 const agentLock = dryRun ? {} : team.takeLock(join(dir, `${agent}.lock`), { waitMs: UNIT ? KITTEN_MS + 2 * SYSTEMD_MS + 5000 : 0 })
-if (!dryRun && !agentLock.ok) { say("another reopening of it is under way"); process.exit(0) }
+if (!dryRun && !agentLock.ok) { say(`another reopening of it is under way${UNIT ? retryLater() : ""}`); process.exit(0) }
 // its own end: an arm below writes it again (1a F10: every exit of a fired run left an `until` in the past)
 if (UNIT && !dryRun && (readRec().gathering || {}).unit === UNIT) note({ gathering: null })
 
@@ -112,7 +118,7 @@ if (UNIT && !dryRun && (readRec().gathering || {}).unit === UNIT) note({ gatheri
  */
 // THE BURST is the oldest mail that asks ANEW: newer than a close forced over mail, and than the mail an opening was spent on. The gather's
 // clock and the tell's key, both (round 2 F3: the tell kept the leftover's key, and a refusal for new mail behind it told nobody).
-const closedOf = () => { try { return JSON.parse(readFileSync(join(root, ".comm", "close", `${agent}.json`), "utf8")) } catch { return null } }
+function closedOf() { try { return JSON.parse(readFileSync(join(root, ".comm", "close", `${agent}.json`), "utf8")) } catch { return null } }
 function oldestAnew(asks) {
 	const c = closedOf(), since = [c && c.forced ? String(c.at) : "", String(readRec().tried || "")].reduce((a, b) => (b > a ? b : a))
 	return asks.find((m) => m.ts > since) || asks[0]
@@ -143,13 +149,15 @@ function sendPending() {
 	for (const r of recs) { const k = r.pending_tell.for
 		note({ owner_for: k, leader_for: leaderTold ? k : null, told_for: leaderTold ? k : null, told_at: new Date().toISOString(), told: r.pending_tell.line, leader_told: leaderTold, pending_tell: null }, r.agent) }
 }
-function tell(line, detail) {
+function tell(line, detail, covered = null) {
 	if (dryRun) return
 	// this process has done what it came for: the close that frees room while this gathers must find the agent free (it found "under way", and nothing looked again)
 	if (agentLock.release) agentLock.release()
 	const first = oldestAnew(team.asksFor(root, agent) || [])
-	// the burst's oldest mail; an inbox that cannot be read has none, so an hour's key: once for that episode, and a later one is told too
-	const key = first ? (first.id || first.ts) : `no-mail-${Math.floor(Date.now() / 3600_000)}`
+	// the burst's oldest mail; an inbox that cannot be read has none, so an hour's key: once for that episode, and a later one is told too.
+	// AFTER AN OPENING, the mail it was for: `tried` is written by then, and the burst's oldest is mail that came during the start wait - keyed on it, a
+	// later refusal for that mail was told to nobody (round 3 F2)
+	const key = covered || (first ? (first.id || first.ts) : `no-mail-${Math.floor(Date.now() / 3600_000)}`)
 	if (readRec().told_for === key) return
 	note({ pending_tell: { line, detail, for: key, at: new Date().toISOString() } })
 	for (;;) {
@@ -186,11 +194,11 @@ if (running(team.liveState(root))) { say("already running"); process.exit(0) }
 
 // A SOCKET IS LIVE WHEN A KITTY ANSWERS ON IT. Its kitty closed while a timer waited, kitten would fail on it and another may answer. Not its file:
 // a kitty killed leaves it, and a `tcp:` or an abstract `@` one has none - this dropped them, on every path, gather or not (a regression: both reviews).
-const liveSock = (v, kit = "") => {
+function liveSock(v, kit = "") {
 	const s = String(v || "").replace(/^\//, "unix:/")
 	return s && spawnSync(join(kit, "kitten"), ["@", "--to", s, "ls"], { stdio: "ignore", timeout: KITTEN_MS }).status === 0 ? s : null
 }
-const hhmm = (t) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` }
+function hhmm(t) { const d = new Date(t); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` }
 
 /**
  * THE GATHER (work's 115; team.mjs gatherOf). Until the oldest mail that asks has `gatherMs`, nothing opens, and the end is a SYSTEMD --USER TIMER's:
@@ -208,11 +216,10 @@ const hhmm = (t) => { const d = new Date(t); return `${String(d.getHours()).padS
  * would read the original's timer as its own (1b F11). NO ${VAR} EXPANSION: systemd >= 254 expands it in the command line (measured on 259, a
  * `${HOME}` became the path), so a project path holding one failed every run; an older systemd refuses the flag, and the arm failing opens at once.
  */
-const part = (s) => String(s).replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 48)
-const UNIT_BASE = `comm-reopen-${part(basename(root))}-${createHash("sha1").update(root).digest("hex").slice(0, 4)}-${part(agent)}-`
+function part(s) { return String(s).replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 48) }
 function arm(ms, oldest, again = false) {
 	let unit = `${UNIT_BASE}${String(oldest.id || oldest.ts).replace(/[^A-Za-z0-9]/g, "").slice(-6)}`
-	if (again || UNIT.startsWith(unit)) unit = `${unit}-${Date.now().toString(36).slice(-5)}`
+	if (again || UNIT === unit) unit = `${unit}-${Date.now().toString(36).slice(-5)}`
 	const PATHS = (process.env.PATH || "").split(delimiter).filter(Boolean)
 	const kit = [...PATHS, join(homedir(), ".local", "kitty.app", "bin"), "/usr/local/bin", "/usr/bin"].find((p) => existsSync(join(p, "kitten")))
 	const path = [...new Set([dirname(process.execPath), ...(kit ? [kit] : []), ...PATHS])].join(delimiter), sock = liveSock(process.env.KITTY_LISTEN_ON, kit)
@@ -224,8 +231,12 @@ function arm(ms, oldest, again = false) {
 	return { ok: false, why: `systemd-run ${r.error ? r.error.code : `exit ${r.status}`}${err ? `: ${err.split("\n")[0].slice(0, 160)}` : ""}` }
 }
 const g = team.gatherOf(cfg, agent), urgent = asks.find((m) => g.now.includes(m.kind))
+// A THRESHOLD THAT REFUSES ALREADY: no gather, the refusal now, while hooks still come (round 3 F3: it gathered 20 min, was refused at its timer, and
+// retried six times before any reset). The same rule as no reading: a gather needs a reading that lets it open.
+const gateNow = g.ms > 0 && !urgent && g.usage ? usageNow() : { ok: true }
+if (!gateNow.ok) say(`no gather: ${gateNow.why}: it tries now`)
 if (g.ms > 0 && urgent) say(`no gather: a ${urgent.kind} from ${urgent.from} waits, and "now" opens it at once with the rest`)
-if (g.ms > 0 && !urgent) {
+if (g.ms > 0 && !urgent && gateNow.ok) {
 	// THE CLOCK is the oldest mail that asks ANEW: one a forced close stood over, or an opening was spent on, starts no burst
 	// (both reviews: behind a 2 h old one, a new mail opened at once, and the next one 3 min later opened it again)
 	const oldest = oldestAnew(asks), age = Date.now() - Date.parse(oldest.ts)
@@ -266,10 +277,10 @@ if (g.ms > 0 && !urgent) {
  * A TIMER'S RUN REFUSED TRIES AGAIN BY TIMER. A hook's refusal waits for a later hook, as hooks are coming; a timer's run is where the gather put
  * the try so that hooks may have stopped, and room comes back with no close (memory freed, a window shut by hand). Round 2 F1, measured: refused
  * at the caps, room back, nothing looked; the leader's turn the alarm caused ended inside the retry wait, and its hook's run was that wait's.
- * BOUNDED AND RECORDED: retryMs (1 min at least: room is not freed in seconds), doubling, 6 tries (1, 2 ... 32 min: 63 min), `retry` in the record for the burst's mail; an opening
- * clears it, newer mail starts again at one. Then a later hook, or a close, looks: said in the tell.
+ * BOUNDED AND RECORDED: retryMs (1 min at least: room is not freed in seconds), doubling, an hour at most between two, 6 tries (63 min with the default),
+ * `retry` in the record for the burst's mail; an opening clears it, a NEW BURST starts again at one (more mail behind an unopened one keeps its count).
+ * Then a later hook, or a close, looks: the FIRST tell says when the last try is (round 3 F4: told once, the spent chain was said only to the journal).
  */
-const RETRIES = 6
 function retryLater() {
 	if (!UNIT || dryRun) return ""
 	const a = team.asksFor(root, agent) || [], o = a.length ? oldestAnew(a) : null
@@ -279,7 +290,9 @@ function retryLater() {
 	const ms = Math.min(Math.max(RETRY_MS, 60_000) * 2 ** n, 3600_000), t = arm(ms, o, true)
 	if (!t.ok) return ` No timer to try again (${t.why}): a later hook or a close looks.`
 	note({ retry: { for: key, n, unit: t.unit, at: new Date(Date.now() + ms).toISOString() } })
-	return ` A timer tries again at ${hhmm(Date.now() + ms)} (${n + 1} of ${RETRIES}).`
+	let last = Date.now()
+	for (let i = n; i < RETRIES; i++) last += Math.min(Math.max(RETRY_MS, 60_000) * 2 ** i, 3600_000)
+	return ` A timer tries again at ${hhmm(Date.now() + ms)} (${n + 1} of ${RETRIES}; the last about ${hhmm(last)}, then a later hook or a close looks).`
 }
 
 const d = cfg.reopen[agent] || {}
@@ -353,7 +366,7 @@ lock = got
 if (running(team.liveState(root))) { say("already running"); process.exit(0) }
 const now = team.asksFor(root, agent)
 if (!now || !now.length) { say("its mail has gone meanwhile"); process.exit(0) }
-const covers = now[now.length - 1].ts
+const covers = now[now.length - 1].ts, openedFor = (() => { const o = oldestAnew(now); return o.id || o.ts })()
 
 const r = spawnSync(process.execPath, argv, { cwd: root, encoding: "utf8", timeout: 60_000, env })
 const why = clean(r)
@@ -383,7 +396,7 @@ if (!started) {
 	const line = pid ? `fenêtre ${window} ouverte, sa session n'a pas démarré en ${Math.round(START_MS / 1000)} s (un dialogue ?)` : `fenêtre ${window} ouverte, et sa session est morte à l'instant`
 	note({ started: false, gave_up_at: new Date().toISOString() })
 	letGo()
-	tell(line, pid ? `Window ${window} was opened and pid ${pid} is alive, but its SessionStart never ran in ${START_MS / 1000} s and its mail is still there: a dialog at its start, probably.` : `Window ${window} was opened and no session of it is alive any more. It is not opened again for this mail.`)
+	tell(line, pid ? `Window ${window} was opened and pid ${pid} is alive, but its SessionStart never ran in ${START_MS / 1000} s and its mail is still there: a dialog at its start, probably.` : `Window ${window} was opened and no session of it is alive any more. It is not opened again for this mail.`, openedFor)
 	say(line)
 	process.exit(1)
 }
@@ -403,6 +416,6 @@ if (!marked(found) && found.ok && found.win.shellPid === pid) {
 const st = team.liveState(root)
 if (!marked(found) && st && st.agents[agent].pids.includes(pid)) {
 	note({ marked: false })
-	tell(`fenêtre ${window} ouverte sans sa marque : seule une personne peut la fermer`, `Pid ${pid} is up and working, but its window carries no CLAUDE_COMM_LAUNCHED mark (${found.ok ? `window ${found.win.id}` : found.why}), so neither it nor close.mjs --agent can close it: a person must, when it is done.`)
+	tell(`fenêtre ${window} ouverte sans sa marque : seule une personne peut la fermer`, `Pid ${pid} is up and working, but its window carries no CLAUDE_COMM_LAUNCHED mark (${found.ok ? `window ${found.win.id}` : found.why}), so neither it nor close.mjs --agent can close it: a person must, when it is done.`, openedFor)
 }
 say(`opened in window ${window}, for ${now.length} message(s)`)
