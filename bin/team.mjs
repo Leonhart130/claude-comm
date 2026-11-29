@@ -230,14 +230,44 @@ export function reopenFaults(cfg, only = null) {
 		const at = `"reopen" "${a}"`
 		if (!own(cfg.agents, a)) { out.push(`${at}: not on the roster`); continue }
 		if (!d || typeof d !== "object" || Array.isArray(d)) { out.push(`${at} is not {"model", "effort", "say"}`); continue }
-		const extra = Object.keys(d).filter((k) => !["model", "effort", "say"].includes(k))
-		if (extra.length) out.push(`${at} has ${extra.map((k) => JSON.stringify(k)).join(", ")}: only "model", "effort" and "say" are read`)
+		const extra = Object.keys(d).filter((k) => !["model", "effort", "say", "gatherMs", "now"].includes(k))
+		if (extra.length) out.push(`${at} has ${extra.map((k) => JSON.stringify(k)).join(", ")}: only "model", "effort", "say", "gatherMs" and "now" are read`)
 		if (typeof d.model !== "string" || !MODEL_RE.test(d.model)) out.push(`${at} "model" is not a model name: ${JSON.stringify(d.model)}`)
 		if (!EFFORTS.includes(d.effort)) out.push(`${at} "effort" is not ${EFFORTS.join(" | ")}: ${JSON.stringify(d.effort)}`)
 		if (typeof d.say !== "string" || !d.say.trim() || d.say.startsWith("-") || /[\0-\x1f]/.test(d.say)) out.push(`${at} "say" must be one line of text not beginning with "-" (claude would read it as a flag)`)
 	}
 	return out
 }
+/**
+ * THE GATHER (work's 115, 11-29): `"gatherMs"` holds a reopening until the OLDEST mail that asks has that age, so what comes meanwhile falls in
+ * the same opening (one costs ~44 k tokens at work, 6 sessions); a mail of a kind in `"now"` (default `["blocked"]`: a blocking that waits is never
+ * wanted) opens at once and takes the rest with it. Like the timing, a typo changes a delay, not who opens: its default holds, it is said, and it
+ * refuses nobody. UNDER A USAGE THRESHOLD a reopening needs a reading under 30 min old, and the expert whose `done` started the gather has often
+ * stopped right after it: a 30-min gather is then refused at its end, at night, by its own design. So 20 min at most there, said (work, its 121).
+ */
+const ASKING = ["nudge", "done", "blocked"], GATHER_MAX_UNDER_USAGE = 20 * 60_000
+// usage.mjs's thresholdsFor, RE-DERIVED: imported, it broke launch.mjs in every bus copied file by file without usage.mjs (5 arms,
+// A46 A50 A53 A57 A106: ERR_MODULE_NOT_FOUND, measured 11-29). A132 holds this to its cases: the project's, its own, another's, none.
+const thresholded = (u, a) => !!u && typeof u === "object" && ["week", "session"].some((k) => Number.isFinite(((u.agents && typeof u.agents === "object" && u.agents[a]) || {})[k]) || Number.isFinite(u[k]))
+export function gatherOf(cfg, agent) {
+	const d = cfg && cfg.reopen && typeof cfg.reopen === "object" && own(cfg.reopen, agent) ? cfg.reopen[agent] : null
+	const at = `"reopen" "${agent}"`, said = []
+	let ms = 0, now = ["blocked"]
+	if (d && typeof d === "object" && own(d, "gatherMs")) {
+		if (Number.isFinite(d.gatherMs) && d.gatherMs >= 0) ms = d.gatherMs
+		else said.push(`${at} "gatherMs" must be a number of ms, it is ${JSON.stringify(d.gatherMs)}: it opens at once`)
+	}
+	if (d && typeof d === "object" && own(d, "now")) {
+		if (Array.isArray(d.now) && d.now.every((k) => ASKING.includes(k))) now = d.now
+		else said.push(`${at} "now" must be a list of ${ASKING.map((k) => JSON.stringify(k)).join(", ")}, it is ${JSON.stringify(d.now)}: ["blocked"] holds`)
+	}
+	if (ms > GATHER_MAX_UNDER_USAGE && thresholded(cfg.usage, agent)) {
+		said.push(`${at} "gatherMs" is ${Math.round(ms / 60_000)} min and '${agent}' has a usage threshold: a reopening needs a reading under 30 min old, so it gathers ${GATHER_MAX_UNDER_USAGE / 60_000} min`)
+		ms = GATHER_MAX_UNDER_USAGE
+	}
+	return { ms, now, said }
+}
+const gatherFaults = (cfg) => cfg && cfg.reopen && typeof cfg.reopen === "object" && !Array.isArray(cfg.reopen) ? Object.keys(cfg.reopen).flatMap((a) => gatherOf(cfg, a).said) : []
 /** Every message waiting for `agent` that asks something, oldest first: an `fyi` asks nothing, and a boot is the price of a reopening. Null when the box cannot be read. */
 export function asksFor(root, agent) {
 	const dir = join(root, ".comm", "inbox", agent)
@@ -280,7 +310,7 @@ export function usageFaults(cfg, only = null) {
 	return out
 }
 /** What is wrong with this project's "caps", "reopen" and "usage", for the start message, the installer and boot. */
-export const configFaults = (cfg) => [...capFaults(cfg), ...reopenFaults(cfg), ...timingFaults(cfg), ...usageFaults(cfg)]
+export const configFaults = (cfg) => [...capFaults(cfg), ...reopenFaults(cfg), ...timingFaults(cfg), ...gatherFaults(cfg), ...usageFaults(cfg)]
 
 // ── THE BOARD ──────────────────────────────────────────────────────────────────────────────────────────────────
 const when = (iso) => { const d = new Date(iso); if (isNaN(d)) return String(iso); const p = (n) => String(n).padStart(2, "0"); return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}` }

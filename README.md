@@ -185,7 +185,8 @@ wait rather than guess. A send to the leader still goes to the leader, with a wa
 **What runs under a declaration** (since `2026-11-08.3`, `FINDINGS.md#teams-b`). With `teams`, only the leader or a chief of an agent launches it, proved from the
 session's own process, and a first turn opens a request. `close.mjs --agent <x>`: the same two close a window `launch.mjs` opened, at rest, verified gone, by name in its record. `"caps"` refuses
 a launch past `working`, `windows` or `availableMb`, with the numbers. `"reopen"` opens a closed agent when mail that asks reaches it, from the sender's hook, once, minimized, inside the caps, and a refusal
-tells the owner and the leader. `team.mjs --board`: by chief, each member's state, open requests, `done` and `blocked` since your last look, pointers only.
+tells the owner and the leader; its `"gatherMs"` waits until the oldest such mail has that age, so a burst is one opening, a systemd `--user` timer
+ending it, and a kind in `"now"` (default `["blocked"]`) opens at once (since `2026-11-29.2`, work's 115, `FINDINGS.md#reopen-gather`). `team.mjs --board`: by chief, each member's state, open requests, `done` and `blocked` since your last look, pointers only.
 `team.mjs --withdraw <x>` (`FINDINGS.md#withdraw`): the caller's own request on `x` goes - the caller is its session, another's request cannot be named -
 recorded in `.comm/withdrawn.jsonl`, not in the delivery log; a launch over a chief, and a close refused for another's request, print it.
 

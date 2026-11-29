@@ -7981,6 +7981,110 @@ else if(a.includes("set-user-vars")){if(fs.existsSync(D+"/nomark"))process.exit(
 	check("A122 mail that asks reopens a declared closed agent from the sender's hook, once, minimized, inside the caps, exactly as declared; a refusal is told once; a burst takes the room there is and no more",
 		Object.values(ok122).every(Boolean), Object.entries(ok122).map(([k, v]) => `${k}=${!!v}`).join("; "))
 
+	// ── A132: THE GATHER (work's 115, 11-29; FINDINGS.md#reopen-gather) ──────────────────────────────────────────
+	// "gatherMs" holds a reopening until the oldest asking mail has that age; a systemd --user timer ends it. A FAKE systemd-run, first on the
+	// hooks' PATH, records each arming and refuses a name it holds as the real one does (measured: "already loaded or has a fragment file"): no
+	// arm here may create a real timer, and the last leg reads systemd to prove none did. The timer's run is the recorded command, run with no
+	// session above and the environment the unit was given. Each leg's positive control is one variable away: the age, the kind, the list.
+	{
+		const ok132 = {}
+		writeFileSync(join(FKBIN, "systemd-run"), `#!${process.execPath}
+const fs=require("fs"),D=${JSON.stringify(FK)},a=process.argv.slice(2);fs.appendFileSync(D+"/sd-calls",JSON.stringify(a)+"\\n");
+let mode="";try{mode=fs.readFileSync(D+"/sd-mode","utf8").trim()}catch{}
+if(mode==="fail"){process.stderr.write("Failed to connect to bus: No medium found\\n");process.exit(1)}
+const unit=(a.find((x)=>x.startsWith("--unit="))||"=").slice(7),U=D+"/sd-units";let us=[];try{us=fs.readFileSync(U,"utf8").split("\\n").filter(Boolean)}catch{}
+if(us.includes(unit)){process.stderr.write("Failed to start transient timer unit: Unit "+unit+".timer was already loaded or has a fragment file.\\n");process.exit(1)}
+fs.appendFileSync(U,unit+"\\n")
+`, { mode: 0o755 })
+		const sdCalls = () => { try { return readFileSync(join(FK, "sd-calls"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) } catch { return [] } }
+		const sdUnits = () => { try { return readFileSync(join(FK, "sd-units"), "utf8").split("\n").filter(Boolean) } catch { return [] } }
+		const flag = (call, k) => ((call || []).find((x) => x.startsWith(k)) || "").slice(k.length)
+		const reset132 = (cfg) => { reset2(cfg); for (const f of ["sd-calls", "sd-units", "sd-mode"]) rmSync(join(FK, f), { force: true }) }
+		const G = (o = {}) => ({ ...cfg122, reopen: { ...reopenAll, chiefA: { ...DECL(), gatherMs: 600000, ...o } } })
+		const reopenOf = (extra = [], env = envK) => noSession([process.execPath, P2.bin("reopen.mjs"), "chiefA", "--root", P2.r, ...extra], { cwd: "/", env })
+		const fireE = (who, extra) => { const d = P2.dirOf(who); return spawnSync(process.execPath, [join(d, ".claude", "comm-hook.mjs"), "stop"], { cwd: d, encoding: "utf8", env: { ...envK, CLAUDE_PROJECT_DIR: d, ...extra },
+			input: JSON.stringify({ cwd: d, hook_event_name: "Stop", session_id: `a132-${who}`, transcript_path: join(P2.r, `${who}.jsonl`), tool_name: "Bash", tool_input: { command: "x" } }) }) }
+		const tm132 = await import(pathToFileURL(P2.bin("team.mjs")).href)
+
+		// young: the hook opens nothing, arms ONE timer, exactly, and the sender is told it waits
+		reset132(G()); const sent132 = send2("boss", "chiefA"); fire("e1"); drain()
+		const a1 = sdCalls()[0] || [], unit1 = flag(a1, "--unit="), path1 = flag(a1, "--setenv=PATH=").split(delimiter), active1 = parseInt(flag(a1, "--on-active="), 10)
+		ok132.youngMailArmsATimerAndOpensNothing = fkLaunches().length === 0 && sdCalls().length === 1 && box2("chiefA").length === 1
+		ok132.theTimerIsExactlyThis = a1[0] === "--user" && /^comm-reopen-[\w.-]+-chiefA-[A-Za-z0-9]{6}$/.test(unit1) && active1 > 590000 && active1 <= 600000 && /^\d+ms$/.test(flag(a1, "--on-active="))
+			&& a1.includes("--timer-property=AccuracySec=1s") && a1.includes("--collect") && path1[0] === dirname(process.execPath) && path1.includes(FKBIN) && flag(a1, "--setenv=COMM_REOPEN_UNIT=") === unit1
+			&& JSON.stringify(a1.slice(-5)) === JSON.stringify([process.execPath, P2.bin("reopen.mjs"), "chiefA", "--root", P2.r])
+		ok132.theRecordSaysIt = !!rec2("chiefA").gathering && rec2("chiefA").gathering.unit === unit1 && !rec2("chiefA").tried
+		ok132.theSenderIsToldWithin = /"reopen" opens it within 10 min \("gatherMs"\)/.test(sent132.stdout)
+		// more mail meanwhile: the same opening - the same name tried, refused as held, one unit, and nothing opened
+		send2("boss", "chiefA"); fire("e1"); drain()
+		ok132.moreMailFallsInTheSameGather = fkLaunches().length === 0 && sdCalls().length === 2 && flag(sdCalls()[1], "--unit=") === unit1 && sdUnits().length === 1 && box2("chiefA").length === 2
+		// --dry-run says WHEN, and arms nothing
+		const dry132 = reopenOf(["--dry-run"])
+		ok132.dryRunSaysWhen = /would open it at \d\d:\d\d: the oldest asking mail \(nudge, from boss\) is \d+ s old, gatherMs 10 min, 2 waiting; a blocked opens it at once/.test(dry132.stdout) && sdCalls().length === 2
+
+		// the timer's own run, once the oldest is old enough: it opens, for everything that came
+		reset132(G({ gatherMs: 1500 })); send2("boss", "chiefA"); fire("e1"); drain(); send2("boss", "chiefA")
+		const armed4 = fkLaunches().length === 0 && sdCalls().length === 1
+		nap(1600)
+		const c4 = sdCalls()[0] || [], unitEnv = Object.fromEntries(c4.filter((x) => x.startsWith("--setenv=")).map((x) => { const kv = x.slice(9), i = kv.indexOf("="); return [kv.slice(0, i), kv.slice(i + 1)] }))
+		const env4 = { ...baseEnv, ...unitEnv }; delete env4.KITTY_LISTEN_ON
+		const ran4 = noSession(c4.slice(c4.findIndex((x) => !x.startsWith("--"))), { cwd: "/", env: env4 })
+		ok132.theTimersRunOpensItForAll = armed4 && fkLaunches().length === 1 && rec2("chiefA").started === true && !rec2("chiefA").gathering && /opened in window \d+, for 2 message\(s\)/.test(ran4.stdout) && !box2("chiefA").length
+		// old enough at a hook: no timer, it opens - g1's control, one variable (the age)
+		reset132(G({ gatherMs: 1500 })); send2("boss", "chiefA"); nap(1600); fire("e1"); drain()
+		ok132.oldEnoughAtAHookOpens = sdCalls().length === 0 && fkLaunches().length === 1
+
+		// a blocked opens at once and takes the rest; "now" is the list given, default ["blocked"]
+		reset132(G()); send2("boss", "chiefA"); fire("e1"); drain(); send2("boss", "chiefA", "blocked"); fire("e1"); drain()
+		ok132.aBlockedOpensAtOnceWithTheRest = sdCalls().length === 1 && fkLaunches().length === 1 && rec2("chiefA").started === true && !box2("chiefA").length
+		reset132(G({ now: ["nudge"] })); send2("boss", "chiefA"); fire("e1"); drain()
+		const nudgeNow = fkLaunches().length === 1 && sdCalls().length === 0
+		reset132(G({ now: [] })); send2("boss", "chiefA", "blocked"); fire("e1"); drain()
+		ok132.nowIsTheListGiven = nudgeNow && fkLaunches().length === 0 && sdCalls().length === 1
+
+		// no timer to be had: it opens at once, and the record says why
+		reset132(G()); writeFileSync(join(FK, "sd-mode"), "fail"); send2("boss", "chiefA"); fire("e1"); drain()
+		ok132.noTimerOpensAtOnce = sdCalls().length === 1 && fkLaunches().length === 1 && /systemd-run exit 1: Failed to connect to bus/.test(rec2("chiefA").gather_skipped || "")
+
+		// a typo is said and refuses nobody, its default holding; an unknown key still refuses (the list grew by two names, it did not open)
+		const bad = G({ gatherMs: "20m", now: "blocked" }), fl = tm132.configFaults(bad)
+		ok132.aTypoIsSaidAndRefusesNobody = fl.some((f) => /"gatherMs" must be a number of ms, it is "20m": it opens at once/.test(f)) && fl.some((f) => /"now" must be a list of .*, it is "blocked": \["blocked"\] holds/.test(f))
+			&& !tm132.reopenFaults(bad, "chiefA").length && tm132.gatherOf(bad, "chiefA").ms === 0 && JSON.stringify(tm132.gatherOf(bad, "chiefA").now) === '["blocked"]'
+		reset132(bad); send2("boss", "chiefA"); fire("e1"); drain()
+		ok132.andItOpensAtOnce = fkLaunches().length === 1 && sdCalls().length === 0
+		ok132.anUnknownKeyStillRefuses = tm132.reopenFaults(G({ gatherMS: 5 }), "chiefA").some((f) => /has "gatherMS"/.test(f)) && tm132.reopenFaults(G({ now: ["fyi"] }), "chiefA").length === 0
+
+		// under a usage threshold, its own or the project's: 20 min at most, said; another agent's threshold is not this one's
+		const U = (usage) => ({ ...G({ gatherMs: 1800000 }), usage })
+		ok132.underAThresholdTwentyMinAtMost = tm132.gatherOf(U({ week: 95, statusLine: true }), "chiefA").ms === 1200000 && tm132.gatherOf(U({ agents: { chiefA: { week: 90 } }, statusLine: true }), "chiefA").ms === 1200000
+			&& tm132.configFaults(U({ week: 95, statusLine: true })).some((f) => /"gatherMs" is 30 min and 'chiefA' has a usage threshold.*gathers 20 min/.test(f))
+			&& tm132.gatherOf(U({ agents: { x1: { week: 90 } }, statusLine: true }), "chiefA").ms === 1800000 && tm132.gatherOf(U(undefined), "chiefA").ms === 1800000
+		reset132(U({ week: 95, statusLine: true })); send2("boss", "chiefA"); fire("e1"); drain()
+		const act10 = parseInt(flag(sdCalls()[0], "--on-active="), 10)
+		ok132.andTheTimerIsTwentyMin = sdCalls().length === 1 && act10 > 1190000 && act10 <= 1200000
+
+		// the hook's kitty socket goes to the unit while it is there, never once gone (kitten would fail on it)
+		const live132 = join(rB, "a132.sock"); writeFileSync(live132, "")
+		reset132(G()); send2("boss", "chiefA"); fireE("e1", { KITTY_LISTEN_ON: `unix:${live132}` }); drain()
+		const carried = (sdCalls()[0] || []).includes(`--setenv=KITTY_LISTEN_ON=unix:${live132}`)
+		reset132(G()); send2("boss", "chiefA"); fireE("e1", { KITTY_LISTEN_ON: `unix:${live132}.gone` }); drain()
+		ok132.aLiveSocketIsCarriedADeadOneIsNot = carried && sdCalls().length === 1 && !sdCalls()[0].some((x) => x.startsWith("--setenv=KITTY_LISTEN_ON="))
+
+		// a fired run that must wait again for the SAME mail arms another name: under its own it would read its own unit as "already armed"
+		reset132(G()); send2("boss", "chiefA"); fire("e1"); drain()
+		const u12 = flag(sdCalls()[0], "--unit=")
+		const same12 = reopenOf()
+		const r12 = reopenOf([], { ...envK, COMM_REOPEN_UNIT: u12 })
+		ok132.aFiredRunWaitingAgainArmsAnotherName = /already armed/.test(same12.stdout) && sdCalls().length === 3 && flag(sdCalls()[2], "--unit=").startsWith(`${u12}-`) && /timer \S+ armed/.test(r12.stdout) && fkLaunches().length === 0
+
+		// THE GUARD: every arm above went to the fake; systemd holds no unit of this fixture's
+		const real132 = spawnSync("systemctl", ["--user", "list-units", "--all", "--no-legend", "--plain", `comm-reopen-${basename(P2.r)}-*`], { encoding: "utf8", timeout: 10000 })
+		ok132.noRealTimerWasArmed = real132.status === 0 && !real132.stdout.trim()
+		reset132(P2.cfg); rmSync(join(FKBIN, "systemd-run"), { force: true })
+		check("A132 a gathering reopening waits for its oldest asking mail to have \"gatherMs\", a systemd timer ending it, carrying the hook's PATH and live socket; \"now\" opens at once; no timer, it opens; a typo refuses nobody; 20 min under a threshold",
+			Object.values(ok132).every(Boolean), Object.entries(ok132).map(([k, v]) => `${k}=${!!v}`).join("; "))
+	}
+
 	// ── A124: THE USAGE THRESHOLD: a reopening always, a launch where the project says so ────────────────────
 	// Work's leader, 11-09 (letters 55, 57): D opened a chief at 98 % of the week, against its owner's rule. Every edge of the reading is the pure function, table below;
 	// the flows are real stubs and a fake kitten. One positive control per side: under the threshold it opens, and a threshold alone leaves a launch as it was.
@@ -8317,7 +8421,7 @@ else if(a.includes("set-user-vars")){if(fs.existsSync(D+"/nomark"))process.exit(
 	// claude's own permission flags, which launch names only to REFUSE them in a "launch" entry (A106)
 	const FOREIGN = { launch: ["--keep-focus", "--match", "--next-to", "--to", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--permission-mode"], close: ["--match", "--to", "--root", "--json", "--after-turn", "--verify"],
 		wake: ["--match", "--to", "--ansi", "--add-cursor", "--add-wrap-markers"], claim: ["--agent-root"], restart: ["--by"], handoff: ["--porcelain", "--short", "--stdin"], ledger: [], usage: ["--ref", "--kind", "--note"],
-		pair: ["--kind", "--note"], "relay-due": ["--agent-root"], team: ["--json"], reopen: ["--to", "--match", "--kind", "--ref", "--note", "--from", "--agent", "--model", "--effort", "--prompt", "--os-window", "--minimized", "--reopen", "--print"] }
+		pair: ["--kind", "--note"], "relay-due": ["--agent-root"], team: ["--json"], reopen: ["--to", "--match", "--kind", "--ref", "--note", "--from", "--agent", "--model", "--effort", "--prompt", "--os-window", "--minimized", "--reopen", "--print", "--user", "--collect", "--quiet"] }
 	const undocumented = (src, foreign) => { const head = src.slice(0, src.indexOf("*/"))
 		return [...new Set([...src.matchAll(/["'](--[a-z][a-z0-9-]+)["']/g)].map((m) => m[1]))].filter((f) => f !== "--help" && !head.includes(f) && !foreign.includes(f)) }
 	const gaps = {}
