@@ -1499,6 +1499,28 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		}
 		// The letter's OWN date when it has one, its mtime only as a last resort.
 		const stampOfName = (name, mtime) => { const nd = nameDate(name); return nd === null ? mtime : nd }
+		// THE AGE A ROW PRINTS IS NOT THE STAMP IT DECIDES BY. The verdict keeps the name's DAY (above: it survives a
+		// restore); the age printed was that day's UTC midnight, so at 20h10 a letter named `2026-11-29-17h32-...` read
+		// "arrived 19h ago" (11-29, STATUS NEXT 5) - a row naming what it did not measure. Now the name's HOUR, local as
+		// `date` wrote it (161 of 161 timed names within 1 h of their mtime, measured 11-29); else the mtime when it falls
+		// on the named day; else the day itself, never an age a restored mtime made up. The same time breaks a tie of two
+		// letters of one day, which the day alone leaves to `readdir`'s order.
+		const shownAt = (name, mtime) => {
+			const h = /(\d{4})-(\d{2})-(\d{2})-(\d{2})h(\d{2})/.exec(name || "")
+			if (h && +h[4] < 24 && +h[5] < 60) {
+				const t = new Date(+h[1], +h[2] - 1, +h[3], +h[4], +h[5]).getTime()
+				if (Number.isFinite(t)) return t
+			}
+			const d = /(\d{4})-(\d{2})-(\d{2})/.exec(name || "")
+			if (!d) return mtime > 0 ? mtime : null
+			const d0 = new Date(+d[1], +d[2] - 1, +d[3]).getTime(), d1 = new Date(+d[1], +d[2] - 1, +d[3] + 1).getTime()
+			return mtime >= d0 && mtime < d1 ? mtime : null
+		}
+		const since = (name, mtime) => {
+			const t = shownAt(name, mtime), d = /(\d{4}-\d{2}-\d{2})/.exec(name || "")
+			return t !== null ? `${age(Date.now() - t)} ago` : d ? `on ${d[1]}` : "at a time nothing says"
+		}
+		const tieOf = (name, mtime, at) => { const t = shownAt(name, mtime); return t === null ? at : t }
 		// 🔴 EVERY LETTER, NEVER "THE NEWEST ONE". The first version of this fix read the date
 		// out of the filename and then handed it `newest()`'s pick - which is still ordered by
 		// MTIME - so a channel holding more than one letter went on deciding by mtime after all.
@@ -1509,7 +1531,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// channel. `newest()` survives for exactly one question - WHEN did mail last arrive -
 		// and decides nothing.
 		const answered = new Set()
-		let outMaxStamp = 0
+		let outMaxStamp = 0, outLast = null
 		let unread = 0
 		try {
 			for (const f of readdirSync(join(root, peer, "out"))) {
@@ -1519,9 +1541,9 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 				// The reply side needs the same treatment: a restore can make an OLD reply the
 				// newest by mtime, and the legacy comparison below would then be judged against it.
 				{
-					const nd = nameDate(f)
-					const st = nd === null ? (() => { try { return statSync(join(root, peer, "out", f)).mtimeMs } catch { return 0 } })() : nd
-					if (st > outMaxStamp) outMaxStamp = st
+					const nd = nameDate(f), mt = (() => { try { return statSync(join(root, peer, "out", f)).mtimeMs } catch { return 0 } })()
+					const st = nd === null ? mt : nd, tie = tieOf(f, mt, st)
+					if (st > outMaxStamp || (st > 0 && st === outMaxStamp && outLast && tie > outLast.tie)) { outMaxStamp = st; outLast = { name: f, mt, tie } }
 				}
 				// THE MARKER LIVES IN A HEADER ANCHORED TO THE FILE'S FIRST BYTE, and a file has
 				// exactly one. The rule used to be "before the first fence, within 20 lines", and
@@ -1560,17 +1582,18 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		try {
 			for (const f of readdirSync(join(root, peer, "in"))) {
 				if (f.startsWith(".")) continue
-				const at = stampOfName(f, (() => { try { return statSync(join(root, peer, "in", f)).mtimeMs } catch { return 0 } })())
+				const mt = (() => { try { return statSync(join(root, peer, "in", f)).mtimeMs } catch { return 0 } })(), at = stampOfName(f, mt)
 				if (!newestLetter || at > newestLetter.at) newestLetter = { name: f, at }
 				// The old rule, applied to EACH pre-convention letter rather than to whichever
 				// one happened to be newest by mtime: it is waiting when no reply is dated after
 				// it. Grandfathered, and it expires on its own as mail turns over.
-				if (at < CONVENTION_DAY) { if (at > outMaxStamp) legacyOpen.push({ name: f, at }); continue }
-				if (!answered.has(f)) open.push({ name: f, at })
+				if (at < CONVENTION_DAY) { if (at > outMaxStamp) legacyOpen.push({ name: f, at, mt }); continue }
+				if (!answered.has(f)) open.push({ name: f, at, mt })
 			}
 		} catch (e) { blind = "in/ could not be read (" + (e.code || e.message) + ")" }
-		open.sort((a, b) => a.at - b.at)                     // the one waiting LONGEST first
-		legacyOpen.sort((a, b) => a.at - b.at)
+		const byWait = (a, b) => a.at - b.at || tieOf(a.name, a.mt, a.at) - tieOf(b.name, b.mt, b.at)
+		open.sort(byWait)                     // the one waiting LONGEST first
+		legacyOpen.sort(byWait)
 		const legacyWaiting = legacyOpen.length > 0
 		const dated = " (by date: this predates the Answers: convention)"
 
@@ -1588,12 +1611,12 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 				(blind || (unread < 0 ? "out/ could not be listed" : unread + " repl(y/ies) could not be read")), ["unreadable"])
 		} else if (openNew.length) {
 			row(`channel:${peer}`, WARN,
-				`UNANSWERED - ${openNew[0].name} arrived ${age(Date.now() - openNew[0].at)} ago` +
+				`UNANSWERED - ${openNew[0].name} arrived ${since(openNew[0].name, openNew[0].mt)}` +
 				(openNew.length > 1 ? ` (+${openNew.length - 1} more unnamed by any reply)` : "") + (namedNote ? ` - ◦ ${namedNote}` : ""),
 				[`unanswered:${openNew[0].name}`], letters)
 		} else if (legacyWaiting) {
 			row(`channel:${peer}`, WARN, `UNANSWERED - ${legacyOpen[0].name} arrived ` +
-				`${age(Date.now() - legacyOpen[0].at)} ago${dated}` +
+				`${since(legacyOpen[0].name, legacyOpen[0].mt)}${dated}` +
 				(legacyOpen.length > 1 ? ` (+${legacyOpen.length - 1} more on the old rule)` : ""), [`unanswered:${legacyOpen[0].name}`], letters)
 		} else if (openNamed.length) {
 			row(`channel:${peer}`, OK, `◦ unanswered, and ${namedNote} - only a new letter gates`, null, letters)
@@ -1602,7 +1625,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 			// mtime - so a restore made the row name the wrong letter while the verdict was
 			// right (review #9 C4, second half).
 			row(`channel:${peer}`, OK,
-				`answered - last reply ${age(Date.now() - (outMaxStamp || outb.at))} ago` +
+				`answered - last reply ${outLast ? since(outLast.name, outLast.mt) : `${age(Date.now() - outb.at)} ago`}` +
 				(newestLetter ? `, to ${newestLetter.name}${answered.has(newestLetter.name) ? " (it says so)"
 					: newestLetter.at < CONVENTION_DAY ? dated : ""}` : ""))
 		}
@@ -2511,6 +2534,41 @@ function proveRed() {
 			`${LV[restoredRow.level]} naming the 09-07=${namesB(restoredRow)} (must not move: this is the ` +
 			`arm); the waiting letter renamed to 09-04 -> ${LV[byName]} (POSITIVE CONTROL: if this is not ` +
 			`ok the row just always warns)`)
+	}
+
+	// THE AGE PRINTED IS THE LETTER'S OWN TIME (11-29: "arrived 19h ago" for a 17h32 letter at 20h10, the day's UTC midnight).
+	// Four reads, one variable each: (1) the name's hour beats a restored mtime; (2) a day-only name with a restored mtime
+	// prints its day, no age; (3) POSITIVE CONTROL, the same file with an honest mtime prints that age; (4) the TIE of one
+	// day: a day-only letter whose mtime is older than a timed one sorting before it (`00h01` < `a`), named first; and two
+	// replies of one day, the later one's age printed. (4) reddens through readdir's sorted order (tmpfs, where this fixture
+	// is measured): on a hash-ordered directory the old code is right or wrong by chance. Measured on the old code: (1)-(4) red.
+	{
+		const p2 = (n) => String(n).padStart(2, "0"), day = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`
+		const now = new Date(), ago37 = new Date(now - 37 * 60000), today = day(now), ancient = new Date(now - 400 * 86400000)
+		const timed = join(chIn, `${day(ago37)}-${p2(ago37.getHours())}h${p2(ago37.getMinutes())}-q.md`), dayOnly = join(chIn, `${today}-q.md`)
+		const seeded = join(chOut, "answer.md"), aside = join(chOut, "..answer.md.aside")
+		let hour, restoredDay, honest, tieIn, tieOut
+		renameSync(seeded, aside)
+		try {
+			writeFileSync(timed, "asked\n"); utimesSync(timed, ancient, ancient)
+			hour = rowOf(run(true), "channel:peer").text; rmSync(timed, { force: true })
+			writeFileSync(dayOnly, "asked\n"); utimesSync(dayOnly, ancient, ancient)
+			restoredDay = rowOf(run(true), "channel:peer").text
+			utimesSync(dayOnly, now, now); honest = rowOf(run(true), "channel:peer").text
+			const early = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 30), atOne = join(chIn, `${today}-00h01-q.md`)
+			utimesSync(dayOnly, early, early); writeFileSync(atOne, "asked\n")
+			tieIn = rowOf(run(true), "channel:peer").text; rmSync(dayOnly, { force: true }); rmSync(atOne, { force: true })
+			// the later reply at this minute, so both are of today at any hour (00h00 and this minute are one file at midnight: harmless)
+			const r1 = join(chOut, `${today}-00h00-r.md`), r2 = join(chOut, `${today}-${p2(now.getHours())}h${p2(now.getMinutes())}-r.md`)
+			writeFileSync(r1, "replied\n"); writeFileSync(r2, "replied\n")
+			tieOut = rowOf(run(true), "channel:peer").text; rmSync(r1, { force: true }); rmSync(r2, { force: true })
+		} finally { for (const f of [timed, dayOnly]) rmSync(f, { force: true }); try { renameSync(aside, seeded) } catch {} }
+		const ok1 = /arrived 3[78]m ago/.test(hour), ok2 = new RegExp(`arrived on ${today}`).test(restoredDay), ok3 = /arrived \d+s ago/.test(honest)
+		const okIn = new RegExp(`${today}-q\\.md arrived`).test(tieIn), okOut = /last reply \d+s ago/.test(tieOut)
+		assert("channel: the age printed is the letter's own time, not its day's midnight", ok1 && ok2 && ok3 && okIn && okOut,
+			`a letter named 37 min ago, mtime 400 d -> "${hour.slice(-24)}" (must say 37-38m); a day-only name, mtime 400 d -> ` +
+			`"${restoredDay.slice(-24)}" (must say its day); the same, mtime now -> ok=${ok3} (POSITIVE CONTROL); one day's tie: ` +
+			`the older letter named first=${okIn}, the later reply's age="${tieOut.slice(0, 40)}"`)
 	}
 
 	arm("channel: a peer message goes unanswered", "channel:peer", WARN,
