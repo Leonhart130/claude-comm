@@ -40,8 +40,8 @@ export function liveAgents(root, cfg, { whoami, findRoot, clock }) {
 			const hit = env.find((e) => e.startsWith("CLAUDE_COMM_AGENT="))
 			if (hit) declared = hit.slice("CLAUDE_COMM_AGENT=".length).trim() || null
 		} catch { /* not readable — fall back to cwd, same as before */ }
-		// `--bare` runs no hook, so gets no mail: no agent, nor a declaration it may inherit (work's 88). FINDINGS.md#bare
-		const bare = /\0--bare(\0|$)/.test(cmd)
+		// `--bare`, or the CLAUDE_CODE_SIMPLE it sets (measured): no hook, no mail - no agent, nor an inherited declaration. FINDINGS.md#bare
+		const bare = /\0--bare(\0|$)/.test(cmd) || env.some((e) => /^CLAUDE_CODE_SIMPLE=\s*(1|true|yes|on)\s*$/i.test(e))
 		const who = bare ? null : whoami(root, cfg, cwd, declared)
 		// Scoped by the SAME test as the declaration (A20), so this cannot become a
 		// second, laxer definition of "in this project" that drifts from the first.
@@ -56,8 +56,7 @@ export function liveAgents(root, cfg, { whoami, findRoot, clock }) {
 			continue
 		}
 		let started = ""
-		// Local, via clock(): this decides armed-vs-not against the hook file's
-		// mtime. In UTC a stale session reads as freshly started. FINDINGS.md#A26
+		// Local, via clock(): held against the hook file's mtime. FINDINGS.md#A26, #bus-notes
 		try { started = clock(statSync(`/proc/${pid}`).mtime, true) } catch {}
 		;(out[who] ||= []).push({ pid: Number(pid), since: started, turn: turnOf(pid, env) })
 	}

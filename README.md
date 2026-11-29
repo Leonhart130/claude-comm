@@ -85,8 +85,8 @@ claude                             # unset → falls back to the directory
 
 An unknown name means *not on the bus* rather than *guess* — the unsafe case is the one that must be loud.
 `comm who` reports when several live sessions resolve to one agent, because that condition used to be
-invisible right up until mail went missing. Gated by **A17**. A `claude --bare` runs no hook, so no mail reaches
-it: it is never one of them, nor an off-bus declaration under a `CLAUDE_COMM_AGENT` it inherited, and
+invisible right up until mail went missing. Gated by **A17**. A `claude --bare` (or one under the
+`CLAUDE_CODE_SIMPLE` it sets) runs no hook, so no mail reaches it: it is never one of them, nor an off-bus declaration under a `CLAUDE_COMM_AGENT` it inherited, and
 `who --all` lists it `off bus (--bare)` (work's 88, **A133**, `FINDINGS.md#bare`).
 
 ### Three questions, never one variable

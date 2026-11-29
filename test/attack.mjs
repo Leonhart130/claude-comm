@@ -952,13 +952,14 @@ const REF_AT_MAX = "docs/" + "r".repeat(MAX_REF - 12) + ".md"
 	writeFileSync(fakeB, '#!/bin/sh\nsleep "$1"\n', { mode: 0o755 })
 	const runB = (...a) => spawnSync("node", [busB, ...a], { cwd: rootB, encoding: "utf8", env: { ...process.env, CLAUDE_COMM_AGENT: "leader" } }).stdout || ""
 	// A stand-in session in app/: its argv as `claude <flags>`, its declaration as given ("" = none).
-	const standB = (flags, declared = "") => { const c = spawn(fakeB, ["30", ...flags], { cwd: join(rootB, "app"), detached: true, stdio: "ignore",
-		env: { ...process.env, CLAUDE_COMM_AGENT: declared } }); kidsB.push(c); return c.pid }
+	// No CLAUDE_CODE_SIMPLE of the suite's own (a suite run from a bare session would make every stand-in bare), unless given.
+	const standB = (flags, declared = "", extra = {}) => { const env = { ...process.env, CLAUDE_COMM_AGENT: declared }; delete env.CLAUDE_CODE_SIMPLE
+		const c = spawn(fakeB, ["30", ...flags], { cwd: join(rootB, "app"), detached: true, stdio: "ignore", env: { ...env, ...extra } }); kidsB.push(c); return c.pid }
 	const pidsB = () => { try { return JSON.parse(runB("who", "--json")).agents.app.pids } catch { return null } }
 	const seenB = (pids) => { for (const u = Date.now() + 4000; Date.now() < u; nap(50)) { const all = runB("who", "--all"); if (pids.every((p) => all.includes(String(p)))) return true } return false }
 	const goneB = () => { stopB(); for (const u = Date.now() + 4000; Date.now() < u && runB("who", "--all").match(/\(pid \d/); nap(50)); }
 	// Each case: the stand-ins, then what `who --json`, `who`, `who --all` and `sent` say while they live.
-	const caseB = (...specs) => { const pids = specs.map(([f, d]) => standB(f, d)), seen = seenB(pids)
+	const caseB = (...specs) => { const pids = specs.map(([f, d, e]) => standB(f, d, e)), seen = seenB(pids)
 		const r = { pids, seen, json: pidsB(), who: runB("who"), all: runB("who", "--all"), sent: runB("sent", "leader") }; goneB(); return r }
 	const mailB = spawnSync("node", [busB, "send", "app", "--ref", "docs/R.md", "--note", "for the stand-ins' sent"], { cwd: rootB, encoding: "utf8", env: { ...process.env, CLAUDE_COMM_AGENT: "leader" } })
 	const line = (s, re) => s.split("\n").some((l) => re.test(l)), same = (x, y) => !!x && JSON.stringify([...x].sort()) === JSON.stringify([...y].sort())
@@ -971,9 +972,13 @@ const REF_AT_MAX = "docs/" + "r".repeat(MAX_REF - 12) + ".md"
 	const n = caseB([["-p", "--bare"], "none"]), nC = caseB([["-p"], "none"])
 	// `--bare` is a whole ARGUMENT: a prompt that only says it is a session like any other.
 	const q = caseB([["-p", "what does --bare skip?"], ""])
+	// THE MODE WITHOUT THE FLAG: `--bare` sets CLAUDE_CODE_SIMPLE, so a `claude` under a bare one inherits it, and the variable
+	// alone is the mode (measured on 2.1.332: 1, true, TRUE, yes, " yes ", on - no OAuth, no hook; 0 and 2 - a session like any).
+	const e1 = caseB([[], "", { CLAUDE_CODE_SIMPLE: "1" }]), eYes = caseB([[], "", { CLAUDE_CODE_SIMPLE: " Yes " }])
+	const e0 = caseB([[], "", { CLAUDE_CODE_SIMPLE: "0" }]), e2 = caseB([[], "", { CLAUDE_CODE_SIMPLE: "2" }])
 	const offBus = (r) => /declared OFF-BUS/.test(r.who), stuck = (r) => /STUCK/.test(r.sent), notRunning = (r) => /'app' is not running; lands when relaunched/.test(r.sent)
 	const ok133 = {
-		theMailWasSent: mailB.status === 0, allSeen: [a, aC, b, bC, n, nC, q].every((r) => r.seen),
+		theMailWasSent: mailB.status === 0, allSeen: [a, aC, b, bC, n, nC, q, e1, eYes, e0, e2].every((r) => r.seen),
 		theChiefIsOneSession: same(a.json, [a.pids[0]]) && !sharedA(a),
 		theReviewIsShownOffBusBare: line(a.all, new RegExp(`off bus \\(--bare\\).*\\(pid ${a.pids[1]}\\)`)),
 		withoutBareItIsTwo: same(aC.json, aC.pids) && sharedA(aC),
@@ -982,6 +987,8 @@ const REF_AT_MAX = "docs/" + "r".repeat(MAX_REF - 12) + ".md"
 		aBareNoneIsNoDeclaration: same(n.json, []) && !offBus(n) && !stuck(n),
 		withoutBareNoneIsSaid: offBus(nC) && stuck(nC),
 		aPromptSayingBareIsTheAgent: same(q.json, q.pids),
+		aTruthySimpleIsBare: same(e1.json, []) && same(eYes.json, []) && line(e1.all, /off bus \(--bare\)/),
+		aFalsySimpleIsTheAgent: same(e0.json, e0.pids) && same(e2.json, e2.pids),
 	}
 	check("A133 a `claude --bare` is no session of its folder's agent: no shared inbox, no declaration, shown off bus",
 		Object.values(ok133).every(Boolean),

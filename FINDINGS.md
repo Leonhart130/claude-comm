@@ -250,8 +250,18 @@ shares no inbox. **Worse than the false alarm, by reading:** every consumer of `
 launch or a reopening can be refused for room the review holds; `close.mjs`
 refuses the chief for two sessions; the bell (`wake.mjs`) and boot's field rows count it too.
 
+**Measured before widening it, 2026-11-29, Claude Code 2.1.332** (real headless runs in a throwaway project, no plugin,
+no MCP, no user settings, a SessionStart hook in the project's settings; ~4 Haiku calls): `--bare` "Sets
+CLAUDE_CODE_SIMPLE=1" (its help), and **the variable alone IS the mode**: `CLAUDE_CODE_SIMPLE=` `1`, `true`, `TRUE`,
+`yes`, ` yes `, `on` - "Not logged in" (OAuth never read: bare's signature) and the hook did not fire, as with `--bare`;
+`0` and `2` - it answered "ok", the hook fired, as with neither. So a `claude` started under it, or under a bare session
+(which sets it for its children; a `--bare` process's OWN environ lacks it, measured), is bare without the flag. A
+real `claude --bare -p` waiting on stdin: cmdline `claude --bare -p …`, the fixed `who` counted it for nobody and listed
+it `off bus (--bare)`; a real `claude -p` beside it: counted as the agent.
+
 **The fix, at the one place that decides** (`who.mjs` `liveAgents`): a process with `--bare` as a whole argument
-(`/\0--bare(\0|$)/` on its cmdline) is no agent's, whatever `CLAUDE_COMM_AGENT` it inherited from the chief that ran
+(`/\0--bare(\0|$)/` on its cmdline) or a truthy `CLAUDE_CODE_SIMPLE` in its environ (trimmed, any case, `1 true yes on`:
+the set measured) is no agent's, whatever `CLAUDE_COMM_AGENT` it inherited from the chief that ran
 it, and is no off-bus declaration either (else a review inheriting the chief's name, the chief closed, read `⧗ STUCK`).
 It stays in `tree`, so `who` still says another live session is writing in the tree, and `who --all` lists it
 `off bus (--bare)`. A `--bare` session running `launch`/`close` is now refused as no agent (before, it acted as the
@@ -260,14 +270,17 @@ chief); `judge`'s refusal names `--bare` among the reasons.
 **Armed: A133**, stand-ins (a `claude` script, `sleep`) in an agent's folder, each case against the same stand-in with
 `--bare` dropped: the chief plus its review is ONE session (control: two, "SHARE"); a review inheriting the chief's
 name, the chief closed, is "not running" in `sent`, not PENDING, not STUCK (control: PENDING, it is the agent); one
-inheriting `none` is no declaration (control: "declared OFF-BUS", STUCK); a prompt merely SAYING `--bare` is the agent.
-Measured 2026-11-29: green on the fix (11 legs, 2 s); on `main`'s code exactly the four property legs red, every
-control green; 5 mutants of the fixed lines (no `bare ?`, no `&& !bare`, no tag, `/--bare/` loose, `bare` not in `tree`)
-each killed by its own leg.
+inheriting `none` is no declaration (control: "declared OFF-BUS", STUCK); a prompt merely SAYING `--bare` is the agent;
+`CLAUDE_CODE_SIMPLE` `1` and ` Yes ` bare (control: `0` and `2`, the agent). The stand-ins drop the suite's own
+`CLAUDE_CODE_SIMPLE`. Measured 2026-11-29: green on the fix (13 legs, ~3 s); on `main`'s code exactly the five property
+legs red, every control green; on `16f6e1c` (the flag alone) exactly the variable's leg red; 9 mutants of the fixed
+lines (no `bare ?`, no `&& !bare`, no tag, `/--bare/` loose, `bare` not in `tree`, no variable test, no `i`, no trim,
+any value) each killed by its own leg.
 
-**Not verified:** a real `claude -p --bare` (the stand-in's argv is the property; work's witness `claude -p --bare
---no-session-persistence "dis ok"` costs an API call, not run); an environment variable that sets bare mode without
-the flag, if there is one (`--bare`'s help names none); `--bare` passed as the VALUE of another flag (`--append-system-prompt
+**Not verified:** a bare session answering a real prompt (no API key here: the real ones above failed at the login,
+after the cmdline was read); that the variable skips HOOKS on its own, apart from the login (its hook did not fire, but
+the login may fail first - its OAuth refusal is what is measured); a value Claude Code reads as truthy beyond the eight
+tried; the tag says `--bare` for a session bare by the variable; `--bare` passed as the VALUE of another flag (`--append-system-prompt
 --bare`: read as bare, contrived); the SessionStart alarm of two sessions (work's 81 §2.2 b) is not built - when it is,
 it must read `liveAgents`.
 
@@ -3461,7 +3474,9 @@ anchor of their own, quoted:
 - **Cut 2026-11-29 for A133 (`#bare`)**, verbatim from `git show 1aacd4b:bin/who.mjs`: *"An off-bus session is not nothing:
   an EXPORTED CLAUDE_COMM_AGENT takes the agent off the bus while `sent` says "lands when relaunched" - false, mail queued
   forever."* (`#A19`) and *"TWO FIXES, the durable one FIRST: its own directory needs nothing typed and keeps its own
-  inbox (measured 09-05, FINDINGS.md#bus-notes); the env var is for two sessions sharing one directory."*
+  inbox (measured 09-05, FINDINGS.md#bus-notes); the env var is for two sessions sharing one directory."*; and of
+  `started`: *"Local, via clock(): this decides armed-vs-not against the hook file's mtime. In UTC a stale session reads
+  as freshly started."* (`#A26`)
 
 ## `#stranded-named` — a stranded letter warns until a close names it, then only a new one gates (2026-10-25)
 
