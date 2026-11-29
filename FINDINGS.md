@@ -291,10 +291,20 @@ measured, it drained while `who` said bare → `cmd.split("\0--\0")[0]`. **F4** 
 both NULs of `--bare`, the tag's order) and "the reported case" ran undeclared where `launch.mjs` exports the chief's name →
 legs: the chief and its review both declared `app`, one session, the review tagged `--bare`; a prompt ENDING in ` --bare`, and
 `--bare-x`, the agent; `-- --bare` the agent, `--bare -- x` bare; `claude_code_simple=1`, `Claude_Code_Simple=yes` and
-`MY_CLAUDE_CODE_SIMPLE=1` the agent. Measured 2026-11-30: A133 green (22 legs, 5 s); on `8bd2934`'s `who.mjs` exactly F2's and
+`MY_CLAUDE_CODE_SIMPLE=1` the agent. Measured 2026-11-30: A133 green (19 legs over 22 stand-ins, 5-8 s - "22 legs" here before review 2 was the stand-ins); on `8bd2934`'s `who.mjs` exactly F2's and
 F3's legs red; 15 mutants of the new line and the old (`exchange/WIP-88-bare-mut.sh`, its `.out`), 14 killed by their own leg - the
 15th, `includes` for `startsWith`, EQUIVALENT: `slice(19)` can be a bare value only when the name starts the entry. The bus
 57 979 B (a comment's head to "bare as Claude Code reads it", filed verbatim in `#bus-notes`).
+**Its second review** (`exchange/REVIEW-88-bare-2.md`, stand-ins only, memory too low for its real-session probe; disposition
+`exchange/WIP-DISPOSITION-88-bare-2.md`): the claims re-measured and holding (the flag test against Claude Code's own reading, 0
+differences over 1M argvs; the value test, 0 over every code point on V8 and JSC); 3 should-fix, all taken. **G1** review 1's `--` cut
+took a WRAPPER's own `--` for Claude Code's (`timeout -- 30 claude -p --bare`: the review the agent again, "SHARE" beside its chief -
+the defect inside the fix) → the cmdline kept from the `claude` element on, `cmd.match(/(^|\/|\0)claude(\0[^]*)?$/)`, +18 B: the bus
+57 997 of 58 000. **G2** A133 spawned the bare stand-in last, so a verdict carried to the pid read next survived → the review spawned
+first. **G3** `test/selftest.mjs` passed the suite's `CLAUDE_CODE_SIMPLE` to its real sessions → deleted and said, as
+`CLAUDE_COMM_AGENT` is (by reading; selftest not run). Measured: A133 22 legs over 28 stand-ins, green; b64e569's line red on exactly
+`aWrappersOwnDashDashLeavesItBare` (its control, `--bare` dropped: the wrapper IS the agent), a sticky `bare` (M5) on exactly
+`theChiefAfterItsReviewIsOneSession`, the first-argument-only variant on 8; review 1's 15 mutants as before (N5 equivalent).
 **Answered by it, from F5:** the variable skips hooks on its own - a run past the login (its `apiKeyHelper` ran) fired no
 hook and kept its mail, the same run without it drained; the value set is Claude Code's exactly; `--bare` as another flag's
 value is bare to Claude Code too (`includes`), so `who` agrees there.
@@ -309,6 +319,11 @@ background review, and the window's end may take it - "a child job running" as n
 covers them by construction, not by a run); `boot.mjs --prove-red` under it; duplicate `CLAUDE_CODE_SIMPLE` entries in one
 environ (`some` against getenv's first); close, reopen and the caps with a real window; the SessionStart alarm of two
 sessions (work's 81 §2.2 b) is not built - when it is, it must read `liveAgents`.
+**Not verified, from review 2:** G4 a `CLAUDE_CODE_SIMPLE` doubled in one environ (only a raw `execve` makes one): bun reads the
+last, node the first, `who` any truthy - not measured on the claude binary, so the 0-byte last-wins reading waits for that run. G5 on
+a node-run (npm) install, Claude Code's `process.title` overwrites the argv area: `--bare` may leave `/proc/<pid>/cmdline` after
+startup (a toy script on node; no npm install here). G7 `--append-system-prompt -- --bare`, by reading: `who` agrees with the hook
+gate. A `--settings` `env` `CLAUDE_CODE_SIMPLE`: would it make a session bare, which `/proc` cannot see?
 
 ## `#A24` — `to_agent` looks like an audit field and cannot fail
 

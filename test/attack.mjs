@@ -956,19 +956,24 @@ const REF_AT_MAX = "docs/" + "r".repeat(MAX_REF - 12) + ".md"
 	const runB = (...a) => spawnSync("node", [busB, ...a], { cwd: rootB, encoding: "utf8", env: { ...process.env, CLAUDE_COMM_AGENT: "leader" } }).stdout || ""
 	// A stand-in session in app/: its argv as `claude <flags>`, its declaration as given ("" = none).
 	// No CLAUDE_CODE_SIMPLE of the suite's own (a suite run from a bare session would make every stand-in bare), unless given.
-	const standB = (flags, declared = "", extra = {}) => { const env = { ...process.env, CLAUDE_COMM_AGENT: declared }; delete env.CLAUDE_CODE_SIMPLE
-		const c = spawn(fakeB, ["30", ...flags], { cwd: join(rootB, "app"), detached: true, stdio: "ignore", env: { ...env, ...extra } }); kidsB.push(c); return c.pid }
+	const standB = (flags, declared = "", extra = {}, wrap = null) => { const env = { ...process.env, CLAUDE_COMM_AGENT: declared }; delete env.CLAUDE_CODE_SIMPLE
+		const c = spawn(wrap ? wrap[0] : fakeB, [...(wrap ? [...wrap.slice(1), fakeB] : []), "30", ...flags], { cwd: join(rootB, "app"), detached: true, stdio: "ignore", env: { ...env, ...extra } }); kidsB.push(c); return c.pid }
 	const pidsB = () => { try { return JSON.parse(runB("who", "--json")).agents.app.pids } catch { return null } }
 	const seenB = (pids) => { for (const u = Date.now() + 4000; Date.now() < u; nap(50)) { const all = runB("who", "--all"); if (pids.every((p) => all.includes(String(p)))) return true } return false }
 	const goneB = () => { stopB(); for (const u = Date.now() + 4000; Date.now() < u && runB("who", "--all").match(/\(pid \d/); nap(50)); }
 	// Each case: the stand-ins, then what `who --json`, `who`, `who --all` and `sent` say while they live.
-	const caseB = (...specs) => { const pids = specs.map(([f, d, e]) => standB(f, d, e)), seen = seenB(pids)
+	const caseB = (...specs) => { const pids = specs.map(([f, d, e, w]) => standB(f, d, e, w)), seen = seenB(pids)
 		const r = { pids, seen, json: pidsB(), who: runB("who"), all: runB("who", "--all"), sent: runB("sent", "leader") }; goneB(); return r }
 	const mailB = spawnSync("node", [busB, "send", "app", "--ref", "docs/R.md", "--note", "for the stand-ins' sent"], { cwd: rootB, encoding: "utf8", env: { ...process.env, CLAUDE_COMM_AGENT: "leader" } })
 	const line = (s, re) => s.split("\n").some((l) => re.test(l)), same = (x, y) => !!x && JSON.stringify([...x].sort()) === JSON.stringify([...y].sort())
 	// THE REPORTED CASE: the chief and its `-p --bare` review in one folder - one session, no shared inbox, the review shown off bus.
 	const a = caseB([[], ""], [["-p", "--bare"], ""]), aC = caseB([[], ""], [["-p"], ""])
 	const sharedA = (r) => /SHARE THIS INBOX|has 2 live sessions/.test(r.who)
+	// ...in the other ORDER (88's review 2, G2): a bare verdict carried to the pid read after it hid the chief, and A133 spawned the bare one last
+	const aR = caseB([["-p", "--bare"], ""], [[], ""])
+	// ...under a WRAPPER whose own argv has a `--` (88's review 2, G1: b64e569 cut at the wrapper's `--`, dropping claude's `--bare` - "SHARE"
+	// again). Its control, one variable: `--bare` dropped, the wrapper IS seen as the agent (so the leg is not green for a wrapper `who` cannot see).
+	const w = caseB([[], ""], [["-p", "--bare"], "", {}, ["timeout", "--", "60"]]), wC = caseB([[], ""], [["-p"], "", {}, ["timeout", "--", "60"]])
 	// ...and as launch.mjs opens it: the chief exports CLAUDE_COMM_AGENT=app, so its review inherits it (88's review 1, F4: the tag)
 	const aD = caseB([[], "app"], [["-p", "--bare"], "app"])
 	// THE CHIEF CLOSED, its review running with the chief's own name inherited: not running, not "declared off bus", not STUCK.
@@ -990,10 +995,12 @@ const REF_AT_MAX = "docs/" + "r".repeat(MAX_REF - 12) + ".md"
 	const eL = caseB([[], "", { claude_code_simple: "1" }], [[], "", { Claude_Code_Simple: "yes" }], [[], "", { MY_CLAUDE_CODE_SIMPLE: "1" }])
 	const offBus = (r) => /declared OFF-BUS/.test(r.who), stuck = (r) => /STUCK/.test(r.sent), notRunning = (r) => /'app' is not running; lands when relaunched/.test(r.sent)
 	const ok133 = {
-		theMailWasSent: mailB.status === 0, allSeen: [a, aC, aD, b, bC, n, nC, q, q2, e1, eYes, e0, e2, eL].every((r) => r.seen),
+		theMailWasSent: mailB.status === 0, allSeen: [a, aR, w, wC, aC, aD, b, bC, n, nC, q, q2, e1, eYes, e0, e2, eL].every((r) => r.seen),
 		theChiefIsOneSession: same(a.json, [a.pids[0]]) && !sharedA(a),
 		theReviewIsShownOffBusBare: line(a.all, new RegExp(`off bus \\(--bare\\).*\\(pid ${a.pids[1]}\\)`)),
 		withoutBareItIsTwo: same(aC.json, aC.pids) && sharedA(aC),
+		theChiefAfterItsReviewIsOneSession: same(aR.json, [aR.pids[1]]) && !sharedA(aR),
+		aWrappersOwnDashDashLeavesItBare: same(w.json, [w.pids[0]]) && !sharedA(w), withoutBareTheWrapperIsTheAgent: !!wC.json && wC.json.includes(wC.pids[1]),
 		declaredByTheChiefItIsOneSessionTaggedBare: same(aD.json, [aD.pids[0]]) && !sharedA(aD) && line(aD.all, new RegExp(`off bus \\(--bare\\).*\\(pid ${aD.pids[1]}\\)`)),
 		aBareReviewInheritingTheNameIsNotTheAgent: same(b.json, []) && notRunning(b) && !stuck(b) && !offBus(b),
 		withoutBareItIsTheAgent: same(bC.json, bC.pids) && /PENDING — 'app' is running/.test(bC.sent),

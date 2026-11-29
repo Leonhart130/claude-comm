@@ -29,7 +29,7 @@ export function liveAgents(root, cfg, { whoami, findRoot, clock }) {
 	for (const pid of pids) {
 		let cmd = ""
 		try { cmd = readFileSync(`/proc/${pid}/cmdline`, "utf8") } catch { continue }
-		if (!/(^|\/|\0)claude(\0|$)/.test(cmd)) continue
+		if (!(cmd = cmd.match(/(^|\/|\0)claude(\0[^]*)?$/)?.[0])) continue
 		let cwd = ""
 		try { cwd = readlinkSync(`/proc/${pid}/cwd`) } catch { continue }
 		// Each process's OWN declaration, so `who` reports what the hook will
