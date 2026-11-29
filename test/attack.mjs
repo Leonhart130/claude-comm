@@ -8491,6 +8491,14 @@ if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,""),U=D+"/sd-un
 				const isDir = (() => { try { return statSync(join(RDIR, "chiefA.json")).isDirectory() } catch { return false } })()
 				return { runs, acts: sdCalls().map(act), isDir } })()
 			ok132.aChainWhoseRecordCannotBeWrittenStopsAtSix = v1rec.isDir && JSON.stringify(v1rec.acts) === JSON.stringify([60000, 120000, 240000, 480000, 960000, 1920000]) && /6 tries spent/.test(v1rec.runs[v1rec.runs.length - 1] || "")
+			// F1 (the count's key): A UNIT'S COUNT FOR ANOTHER BURST is not this one's, so a new burst starts at one. Control, one variable (the count is
+			// for THIS burst, at 5): spent. L6 is the same pair for the record's count.
+			const try4 = (same) => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 10_000); const k = box2("chiefA")[0].id
+				const h = createHash("sha1").update(String(same ? k : `${k}-another`)).digest("hex").slice(0, 12)
+				const run = first(reopenOf([], { ...UENV("comm-reopen-a132-try"), COMM_REOPEN_TRY: `${h}:5` }).stdout); drain(); return { run, act: act(sdCalls()[0]) } }
+			const t4o = try4(false), t4s = try4(true)
+			ok132.aUnitsCountForAnotherBurstStartsAtOne = t4o.act === 60000 && /\(1 of 6;/.test(t4o.run)
+			ok132.aUnitsCountForThisBurstIsSpent = t4s.act === null && /6 tries spent/.test(t4s.run)
 
 			// F2 (V2): A SPENT OPENING BEHIND A LEFTOVER (mail an earlier opening was spent on, told then) is told ONCE: its own tell and the next hook's
 			// ONCE tell both keyed on the mail it was for (on ae788b9 the ONCE tell keyed on the box's oldest: owner 2, bells 2). Control, one variable (no
