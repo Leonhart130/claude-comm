@@ -3839,8 +3839,13 @@ review, F1: 90 % of 30 min): every tree is installed in the same delivery, and b
 a mutant dropping the start tick survives, no test recycles a pid); two renders of one process overlapping
 (the older may land last; the next heals it; whether Claude Code overlaps them is not known - round 3, F4); a Claude Code
 that renames `prompt_cache` or its `ttl` makes every reading undated, and every gated launch and reopening refused,
-machine-wide, saying why (F7 - §12's control, a boot row on a new Claude Code, is the place for it). **Not verified:** the
-input after a `/clear`, `--resume`, compaction or a 429, and whether a subagent's answer moves the main session's
+machine-wide, saying why (F7 - §12's control, a boot row on a new Claude Code, is the place for it). **Measured 11-29,
+after a `/clear`** (2.1.331, the probe: one process, same pid and start tick, a new session id): `rate_limits` is in the
+FIRST bar, before any request, at the previous session's values; `prompt_cache` is ABSENT from three bars (one before any
+prompt, two during the first), then back at `requests: 1`, `expires_at` an hour past that answer. So a `/clear` takes
+the undated path as designed - `usage-undated.json` written for the new id (*"no prompt_cache in its input"*), `usage.json`
+only once the first answer dated a bar, the new id its own `seen` note beside the old one. `five_hour` was in none of the
+360 bars of either session. **Not verified:** the input after `--resume`, compaction or a 429, and whether a subagent's answer moves the main session's
 `rate_limits` at all; whether cache reads move `expires_at`; a 5m TTL for real; a real idle session after the fix;
 whether Claude Code lets two live processes hold one session id.
 

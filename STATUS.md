@@ -21,9 +21,6 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
    A129/A130, `#relay-death`), so a new final phase must read as FINISHED there, never "relaying your window": read
    `relay.mjs`'s phase writes and every `phase` reader first, arm a finished record re-armed. **Then mine**: the replace path's
    microsecond (`#relay-death`, round 8 F5; §14 first). Work's 115 answer may land first: build it, then 111 §3.
-   🔎 **A probe is still on**: `.claude/settings.local.json` (gitignored) tees my statusLine input to an `sl-probe.jsonl`
-   whose path is in that file. After the next `/clear`, read its lines past the clear (does `rate_limits` survive a `/clear`?
-   `prompt_cache`?), put the answer in `#usage-stale`'s "not verified", then DELETE that settings file.
 00000. **RAM, work's 97:** the bench's windows through `systemd-run --slice=agents.slice` so the whole gate fits `borne` (then its
    floor back to 2 500 MB), then the sessions of `launch`/`reopen`/the relay there too (§1, measure first); a memory alert mid-turn
    (§2: `PostToolUse` reads `MemAvailable`). And §13's control: a full `boot.mjs` refuses outside `agents.slice` or under 5 000 MB.
