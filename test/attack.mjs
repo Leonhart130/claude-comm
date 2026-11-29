@@ -8302,6 +8302,152 @@ if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,""),U=D+"/sd-un
 		rmSync(SLOW, { recursive: true, force: true }); rmSync(d7, { recursive: true, force: true })
 		ok132.aFiredRunBehindAHooksArmArmsTheNewEnd = lockSeen7 && calls7.length === 3 && calls7[2].startsWith(`${t7u}-`) && /timer \S+ armed/.test(t7run.stdout) && fkLaunches().length === 0 && !!g7 && g7.unit === calls7[2]
 
+		// ROUND 3 (exchange/REVIEW-reopen-gather-3.md; the reviewer's legs L1-L9, measured on bb868d9 first): each finding it MEASURED is a property
+		// here, each with its control one variable away; and a leg for each of its mutants O1-O8 that A132 alone could not see (its F5).
+		{
+			const bg = (argv, env) => { const d = mkdtempSync(join(rB, "bg-")), o = join(d, "o"), e = join(d, "e"), c = join(d, "c")
+				spawnSync("sh", ["-c", `( "$@" >${o} 2>${e}; echo $? >${c} ) &`, "sh", ...argv], { cwd: "/", env, stdio: "ignore" })
+				const rd = (f) => { try { return readFileSync(f, "utf8") } catch { return "" } }
+				return { wait(ms) { for (const u = Date.now() + ms; Date.now() < u && !existsSync(c); nap(50)) {} nap(30); return { done: existsSync(c), status: Number(rd(c).trim() || -1), stdout: rd(o), stderr: rd(e) } } } }
+			const unitArgv = (call) => call.slice(call.findIndex((x) => !x.startsWith("--")))
+			const teamUrl = JSON.stringify(pathToFileURL(P2.bin("team.mjs")).href)
+			const holdLock = (path, ms) => spawn(process.execPath, ["--input-type=module", "-e", `const m = await import(${teamUrl}); const l = m.takeLock(${JSON.stringify(path)}, { waitMs: 0 }); if (!l.ok) process.exit(3); setTimeout(() => { l.release(); process.exit(0) }, ${ms})`], { stdio: "ignore" })
+			const waitFor = (p, ms = 5000) => { for (const u = Date.now() + ms; Date.now() < u && !existsSync(p); nap(20)) {} return existsSync(p) }
+			const LLOCK = join(P2.r, ".comm", "launch.lock"), ALOCK = join(P2.r, ".comm", "reopen", "chiefA.lock")
+			const capsOkC = (o = {}, t = {}) => ({ ...G({ gatherMs: 1500, ...o }), caps: { availableMb: 1 }, reopenTiming: { ...cfg122.reopenTiming, retryMs: 60000, ...t } })
+			const capsFullC = (o = {}, t = {}) => ({ ...capsOkC(o, t), caps: { availableMb: 9_999_999 } })
+			const act = (c) => c ? parseInt(flag(c, "--on-active="), 10) : null
+			const bells = () => box2("boss").filter((m) => m.kind === "blocked").length
+			const readingX = (o) => { mkdirSync(dirname(usageFile), { recursive: true }); writeFileSync(usageFile, JSON.stringify({ v: 1, at: Date.now(), five_hour: null, seven_day: { pct: 40, resets_at: Math.floor(Date.now() / 1000) + 48 * 3600 }, session: "a132", ...o })) }
+			const first = (s) => String(s || "").trim().split("\n").map((l) => l.trim()).filter(Boolean).join(" | ").slice(-700)
+			const refusedMd = () => { try { return readFileSync(join(P2.r, ".comm", "reopen", "refused.md"), "utf8") } catch { return "" } }
+
+			// F1 (L1): A UNIT THAT WAITED IN VAIN FOR THE AGENT LOCK ARMS THE NEXT TRY. A hook's run holds the lock past the unit's 28 s, waiting on the
+			// project's launch lock (another agent opening), and is then refused at the caps: a hook's refusal arms nothing, so on bb868d9 nobody looked
+			// again. Control, one variable (no hook's run): the unit is refused itself and arms a retry.
+			const l1 = (withHook) => {
+				reset132(capsOkC()); send2("boss", "chiefA"); fireG("e1"); drain()
+				const u = sdCalls()[0]; nap(1600)
+				const lh = holdLock(LLOCK, 40000); const held = waitFor(LLOCK)
+				let H = null, hookHeld = null
+				if (withHook) { H = bg([process.execPath, P2.bin("reopen.mjs"), "chiefA", "--root", P2.r], envG); hookHeld = waitFor(ALOCK); nap(3000) }
+				P2.set(capsFullC())   // the room taken meanwhile, as by the opening that holds the launch lock
+				const U = bg(unitArgv(u), unitEnvOf(u)).wait(45000), Hr = H ? H.wait(30000) : null
+				try { lh.kill("SIGKILL") } catch {}
+				return { held, hookHeld, unitRun: first(U.stdout), hookRun: Hr ? first(Hr.stdout) : "", arms: sdCalls().length, retry: rec2("chiefA").retry || null }
+			}
+			const r1 = l1(true), r1c = l1(false)
+			ok132.aUnitThatWaitedInVainForTheLockArmsTheNextTry = r1.held && r1.hookHeld && /another reopening of it is under way/.test(r1.unitRun) && /A timer tries again at \d\d:\d\d \(1 of 6;/.test(r1.unitRun) && /refused/.test(r1.hookRun) && r1.arms === 2 && !!r1.retry && r1.retry.n === 0
+			ok132.aUnitRefusedItselfArmsATry = r1c.arms === 2 && /A timer tries again/.test(r1c.unitRun) && !/under way/.test(r1c.unitRun)
+
+			// F2 (L2): AN OPENING SPENT TELLS KEYED ON THE MAIL IT WAS FOR. Its session died at start; mail that came DURING the start wait was its key on
+			// bb868d9, so that mail's refusal at a later hook was told to nobody. Control, one variable (the second mail after the opening's run): told.
+			const cfgD = { ...cfg122, reopenTiming: { ...cfg122.reopenTiming, startMs: 4000 } }
+			const l2 = (during) => {
+				reset132(cfgD); writeFileSync(join(FK, "mode-chiefA"), "die"); send2("boss", "chiefA")
+				const H = bg([process.execPath, P2.bin("reopen.mjs"), "chiefA", "--root", P2.r], envG)
+				for (const u = Date.now() + 8000; Date.now() < u && !fkLaunches().length; nap(20)) {}
+				if (during) send2("boss", "chiefA")
+				const Hr = H.wait(20000); drain()
+				if (!during) send2("boss", "chiefA")
+				rmSync(join(FK, "mode-chiefA"), { force: true })
+				const ids = box2("chiefA").sort((a, b) => (a.ts < b.ts ? -1 : 1)).map((m) => m.id), keyAfter = rec2("chiefA").told_for
+				P2.set({ ...cfgD, caps: { availableMb: 9_999_999 } })
+				reopenOf(); drain()
+				return { opening: first(Hr.stdout), ids, keyAfter, refused: /caps/.test(String(rec2("chiefA").refused)), owner: told().length, bells: bells() }
+			}
+			const r2 = l2(true), r2c = l2(false)
+			ok132.aSpentOpeningIsKeyedOnItsOwnMail = /morte/.test(r2.opening) && r2.ids.length === 2 && r2.keyAfter === r2.ids[0]
+			ok132.aRefusalForMailThatCameDuringTheStartIsTold = r2.refused && r2.owner === 2 && r2.bells === 2
+			ok132.aRefusalForMailAfterTheOpeningIsTold = r2c.refused && r2c.owner === 2 && r2c.bells === 2
+
+			// F4 and O6 (L3): THE WHOLE CHAIN - the gather's run and six retries, doubling, told once, and that one tell names the LAST try: 1+2+...+32
+			// min after the first refusal (on bb868d9 "(1 of 6)" for good, and the spent chain said only to the journal).
+			reset132(capsFullC()); send2("boss", "chiefA"); fireG("e1"); drain(); nap(1600)
+			const runs3 = [], t3 = Date.now()
+			for (let i = 0; i < 8; i++) { const c = sdCalls()[i]; if (!c) break; runs3.push(first(runOf(c).stdout)); drain() }
+			const md3 = refusedMd().match(/A timer tries again[^\n]*|No timer[^\n]*/g) || [], acts3 = sdCalls().slice(1).map(act)
+			ok132.sixRetriesDoublingThenSpent = sdCalls().length === 7 && JSON.stringify(acts3) === JSON.stringify([60000, 120000, 240000, 480000, 960000, 1920000]) && /6 tries spent/.test(runs3[runs3.length - 1] || "")
+			ok132.theOneTellNamesTheLastTry = told().length === 1 && bells() === 1 && md3.some((l) => [0, 60000].some((x) => l.includes(`(1 of 6; the last about ${hm(t3 + 3780000 + x)}, then a later hook or a close looks)`)))
+
+			// F3 (L4): A THRESHOLD ALREADY REACHED AT THE HOOK REFUSES THERE: no gather (on bb868d9: 20 min of it, then refused at night and retried six
+			// times before any reset). Control, one variable (the week under its threshold): the same gather, 20 min.
+			const UR = { ...G({ gatherMs: 1800000 }), usage: { week: 95, statusLine: true } }, wk = (pct) => ({ seven_day: { pct, resets_at: Math.floor(Date.now() / 1000) + 48 * 3600 } })
+			reset132(UR); readingX(wk(97)); send2("boss", "chiefA"); fireG("e1"); drain()
+			const r4 = { arms: sdCalls().length, usageRefused: rec2("chiefA").usage_refused || false, launches: fkLaunches().length }
+			reset132(UR); readingX(wk(40)); send2("boss", "chiefA"); fireG("e1"); drain()
+			const a4c = act(sdCalls()[0])
+			ok132.aReachedThresholdRefusesAtTheHookNoGather = r4.arms === 0 && r4.usageRefused === true && r4.launches === 0
+			ok132.underItsThresholdTheSameGathers = sdCalls().length === 1 && a4c > 1190000 && a4c <= 1200000
+
+			// F7 (L5): A SYMLINKED SPELLING OF THE ROOT SEES THE SAME TIMER (its name from the physical path). Control: the real spelling twice, one arm.
+			reset132(G()); send2("boss", "chiefA"); fireG("e1"); drain()
+			const ln5 = `${P2.r}-ln`; rmSync(ln5, { force: true }); symlinkSync(P2.r, ln5)
+			const via5 = noSession([process.execPath, P2.bin("reopen.mjs"), "chiefA", "--root", ln5], { cwd: "/", env: envG }); reopenOf(); rmSync(ln5, { force: true })
+			const units5 = sdCalls().map((c) => flag(c, "--unit="))
+			reset132(G()); send2("boss", "chiefA"); fireG("e1"); drain(); reopenOf(); reopenOf()
+			ok132.aSymlinkedRootSeesTheSameTimer = units5.length === 1 && /already armed/.test(via5.stdout)
+			ok132.theRealSpellingTwiceArmsOnce = sdCalls().length === 1
+
+			// F8: A RETRY UNIT'S RUN THAT GATHERS AGAIN ARMS THE GATHER'S OWN NAME (on bb868d9 `UNIT.startsWith(unit)` read `<base>-xxxxx` as its own and
+			// added a suffix: a hook arming `<base>` meanwhile made two timers end one gather). Control, one variable (the run IS `<base>`): a suffix.
+			const f8 = (suffix) => { reset132(G()); send2("boss", "chiefA"); const m8 = box2("chiefA")[0]
+				const base8 = `comm-reopen-${basename(P2.r)}-${tag132}-chiefA-${String(m8.id).replace(/[^A-Za-z0-9]/g, "").slice(-6)}`
+				const r = reopenOf([], { ...envG, COMM_REOPEN_UNIT: `${base8}${suffix}` }); drain(); return { base8, run: first(r.stdout), unit: flag(sdCalls()[0], "--unit="), arms: sdCalls().length } }
+			const r8 = f8("-zz9zz"), r8c = f8("")
+			ok132.aRetryUnitGatheringAgainArmsTheBaseName = r8.arms === 1 && r8.unit === r8.base8 && /gathering until/.test(r8.run)
+			ok132.theBaseUnitGatheringAgainArmsAnother = r8c.arms === 1 && r8c.unit.startsWith(`${r8c.base8}-`)
+
+			// O1, O2 (L6): A NEW BURST behind a spent chain (an opening spent on M0, its six tries recorded for M0) starts again at one.
+			// Control, one variable (the record's retry is for the new burst): spent.
+			const l6 = (sameBurst) => {
+				reset132(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 2 * 3600_000); const m0 = box2("chiefA")[0]
+				send2("boss", "chiefA"); const m1 = box2("chiefA").find((m) => m.id !== m0.id)
+				writeRec({ tried: m0.ts, opened_at: new Date(Date.now() - 2 * 3600_000).toISOString(), started: false, told_for: m0.id, owner_for: m0.id, leader_for: m0.id, retry: { for: sameBurst ? m1.id : m0.id, n: 5, unit: "x", at: new Date().toISOString() } })
+				fireG("e1"); drain(); const c = sdCalls()[0]; nap(1600); const r = c ? runOf(c) : { stdout: "no arm" }; drain()
+				return { armed: !!c, run: first(r.stdout), retryAct: act(sdCalls()[1]), retry: rec2("chiefA").retry, m1: m1.id }
+			}
+			const r6 = l6(false), r6c = l6(true)
+			ok132.aNewBurstStartsAtOne = r6.armed && r6.retryAct === 60000 && (r6.retry || {}).n === 0 && (r6.retry || {}).for === r6.m1
+			ok132.theSameBurstIsSpent = r6c.armed && /6 tries spent/.test(r6c.run) && r6c.retryAct === null
+
+			// O4, O5 (L7): the other refusals inside a unit: usage (the reading gone by the end), and the launch lock held. Controls, one variable each
+			// (the reading kept; no holder): it opens.
+			const UU = { ...capsOkC(), usage: { week: 95, statusLine: true } }
+			const l7u = (keep) => { reset132(UU); readingX({}); send2("boss", "chiefA"); fireG("e1"); drain(); const c = sdCalls()[0]; if (!keep) rmSync(usageFile, { force: true }); nap(1600)
+				const r = c ? runOf(c) : { stdout: "no arm" }; drain(); let md = ""; try { md = readFileSync(join(P2.r, ".comm", "reopen", "usage.md"), "utf8") } catch {}
+				return { usageRefused: rec2("chiefA").usage_refused, retryAct: act(sdCalls()[1]), mdSays: /A timer tries again/.test(md), launches: fkLaunches().length } }
+			const r7u = l7u(false), r7uc = l7u(true)
+			ok132.aUsageRefusalInAUnitRetries = r7u.usageRefused === true && r7u.retryAct === 60000 && r7u.mdSays
+			ok132.theReadingKeptOpens = r7uc.launches === 1
+			const l7l = (hold) => { reset132(capsOkC({}, { lockMs: 1000 })); send2("boss", "chiefA"); fireG("e1"); drain(); const c = sdCalls()[0]; nap(1600)
+				const lh = hold ? holdLock(LLOCK, 6000) : null; if (hold) waitFor(LLOCK)
+				const r = c ? runOf(c) : { stdout: "no arm" }; if (lh) try { lh.kill("SIGKILL") } catch {} ; drain()
+				return { run: first(r.stdout), retryAct: act(sdCalls()[1]), retry: rec2("chiefA").retry, launches: fkLaunches().length } }
+			const r7l = l7l(true), r7lc = l7l(false)
+			ok132.theLaunchLockHeldInAUnitRetries = /launch lock stayed held/.test(r7l.run) && r7l.retryAct === 60000 && (r7l.retry || {}).n === 0
+			ok132.noHolderOpens = r7lc.launches === 1
+
+			// O7, O8 (L8): only a window WITH a threshold bounds the end; a resets_at absent is no bound (gate() reads it as no reset).
+			// Control: the same reset on the threshold's own window bounds it (8 min).
+			const UW = { ...G({ gatherMs: 1800000 }), usage: { week: 95, statusLine: true } }, now8 = () => Math.floor(Date.now() / 1000)
+			reset132(UW); readingX({ five_hour: { pct: 10, resets_at: now8() + 600 } }); send2("boss", "chiefA"); fireG("e1"); drain()
+			const a8other = act(sdCalls()[0])
+			reset132(UW); readingX({ seven_day: { pct: 40, resets_at: now8() + 600 } }); send2("boss", "chiefA"); fireG("e1"); drain()
+			const a8own = act(sdCalls()[0])
+			reset132(UW); readingX({ seven_day: { pct: 40, resets_at: null } }); send2("boss", "chiefA"); fireG("e1"); drain()
+			const a8none = act(sdCalls()[0]), gate8 = (await import(pathToFileURL(P2.bin("usage.mjs")).href)).gate(UW, "chiefA", Date.now(), { v: 1, at: Date.now(), five_hour: null, seven_day: { pct: 40, resets_at: null } }).ok
+			ok132.anotherWindowsResetIsNotThisOnes = a8other > 1190000 && a8other <= 1200000
+			ok132.itsOwnWindowsResetBounds = a8own > 470000 && a8own <= 480000
+			ok132.noResetAtIsNoBound = a8none > 1190000 && a8none <= 1200000 && gate8 === true
+
+			// O3 (L9): an hour at most between two tries (retryMs 10 min: 10, 20, 40, then 60, not 80). Control: n=1 -> 40 min, under the cap.
+			const l9 = (n) => { reset132(capsFullC({}, { retryMs: 600000 })); send2("boss", "chiefA"); backdate("chiefA", 10_000); writeRec({ retry: { for: box2("chiefA")[0].id, n } })
+				reopenOf([], { ...envG, COMM_REOPEN_UNIT: "comm-reopen-a132-cap" }); drain(); return act(sdCalls()[0]) }
+			ok132.anHourAtMostBetweenTwoTries = l9(2) === 3600000
+			ok132.underTheCapItDoubles = l9(1) === 2400000
+		}
+
 		// THE GUARD: no fixture unit is loaded in the real systemd. It sees only a timer still WAITING (one fired is collected: 1b F4, measured), so the
 		// dead bus above is what stops a real arm; this proves the listing sees one, with a harmless /bin/true unit of the pattern, seen then stopped
 		const pat132 = `comm-reopen-${basename(P2.r)}-*`, list132 = () => spawnSync("systemctl", ["--user", "list-units", "--all", "--no-legend", "--plain", pat132], { encoding: "utf8", timeout: 10000 })
@@ -8319,7 +8465,7 @@ if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,""),U=D+"/sd-un
 		ok132.theDeadBusStopsARealArm = underDead.status !== 0 && !underDead.error && armedCtl.status === 0
 		ok132.noRealTimerWasArmed = real132.status === 0 && !real132.stdout.trim()
 		reset132(P2.cfg); rmSync(SDBIN, { recursive: true, force: true })
-		check("A132 a gathering reopening waits for its oldest asking mail to have \"gatherMs\", a systemd timer ending it, carrying the hook's PATH and live socket; \"now\" opens at once; no timer, it opens; a typo refuses nobody; 20 min under a threshold, ended while the reading holds; refused at its timer, a timer tries again",
+		check("A132 a gathering reopening waits for its oldest asking mail to have \"gatherMs\", a systemd timer ending it, carrying the hook's PATH and live socket; \"now\" opens at once; no timer, it opens; a typo refuses nobody; 20 min under a threshold, ended while the reading holds, and a threshold reached refuses at the hook; refused at its timer - or waiting in vain for its lock - a timer tries again, six at most, the one tell naming the last; one timer name per physical root",
 			Object.values(ok132).every(Boolean), Object.entries(ok132).map(([k, v]) => `${k}=${!!v}`).join("; "))
 	}
 
