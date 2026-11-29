@@ -17,12 +17,9 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
    comm's line "within N min of this project's next hook" (A22: 57 943 / 58 000 B). Boot: a folder with neither in/ nor out/
    is no channel (measured 3 shapes by hand; no arm covers channel rows - named). **A132: 40 legs, green alone twice** (cut
    harness `exchange/WIP-reopen-gather-cut/`: `node build.mjs test/attack.mjs <out>`, then `run.mjs <dir> <pkg>`; ~55 s).
-   **26 mutants were RUNNING at the relay** (3/3 red on their own leg then): verdicts in
-   `exchange/WIP-reopen-gather-cut/live/mutants.log` (a link to the old session's scratchpad, its frozen tree there too), still
-   running if `pgrep -f a132-cut.mjs` answers - **never delete that folder while it does (LESSONS §16).** **Do, in order:**
-   read the log (each line "KILLED by its leg"; else strengthen the leg), copy it to `exchange/WIP-reopen-gather-mutants-2.log`
-   and fix FINDINGS `#reopen-gather`'s "NOT YET READ"; the round-2 review (a fresh sub-agent, frozen clone at a commit, the
-   brief from `exchange/WIP-reopen-gather-review-brief.md` + the disposition; push it at the fixes, the cut, the mutants);
+   **26 mutants: 26/26 KILLED by their own leg** (`exchange/WIP-reopen-gather-mutants-2.log`, read 19h41). **Round 2 RUNNING**
+   (launched after 19h13, an in-process sub-agent - one SURVIVED a `/clear` (LESSONS §16): `ListAgents` first): frozen clone `<my scratchpad>/r2/tree` at `624f7bc`, brief
+   `exchange/WIP-reopen-gather-review-brief-2.md`, report there as `REVIEW-reopen-gather-2.md`. **Do, in order:** dispose it, fix, re-cut;
    rewrite letter 125 (one line: the gate through `borne`, ≥ 5 000 MB) and RING it; `borne node bin/boot.mjs`; then
    `install.mjs --release 2026-11-29.2` (text `exchange/WIP-changelog-2026-11-29.2.md`, rewritten 11-29 for the fixes), the 12
    trees, docs/settings/skills in work's tree, **letter 126**: shipped; the timer's NEW name (path tag); 20 min at most and

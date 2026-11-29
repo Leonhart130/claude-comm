@@ -3901,7 +3901,9 @@ still waiting - one that fired is collected (1b F4, measured) - so its positive 
 pattern, sees it, stops it. The timer's run is run with a UNIT's environment: its `--setenv` and the fixture's two seams
 (HOME, the runtime), nothing of the suite's. Round 1's two reviews (`exchange/REVIEW-reopen-gather-1a.md`, `-1b.md`,
 disposed in `exchange/DISPOSITION-reopen-gather-1.md`) found 9 mutants that survived the 19 legs: one leg per mutant since,
-and 26 mutants written, one per fix (`exchange/WIP-reopen-gather-cut/`) - their verdicts NOT YET READ at this commit.
+and 26 mutants written, one per fix (`exchange/WIP-reopen-gather-cut/`): **26 of 26 KILLED by their own leg** on the frozen
+copy at `624f7bc` (`exchange/WIP-reopen-gather-mutants-2.log`, 50-65 s each, read 2026-11-29 19h41); several redden more
+legs than their own - the verdict asks only that their own be among them.
 
 **Not verified:** a real night - a timer firing with every session closed, for real, end to end (the witness was a timer
 of 2 s with my session up); a refusal's alarm SENT from a unit (my witness's leg B wiped leg A's pending alarm: my probe's
