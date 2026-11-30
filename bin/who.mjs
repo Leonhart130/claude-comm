@@ -29,7 +29,7 @@ export function liveAgents(root, cfg, { whoami, findRoot, clock }) {
 	for (const pid of pids) {
 		let cmd = ""
 		try { cmd = readFileSync(`/proc/${pid}/cmdline`, "utf8") } catch { continue }
-		if (!/(^|\/|\0)claude(\0|$)/.test(cmd)) continue
+		if (!(cmd = cmd.match(/(^|\/|\0)claude(\0[^]*)?$/)?.[0])) continue
 		let cwd = ""
 		try { cwd = readlinkSync(`/proc/${pid}/cwd`) } catch { continue }
 		// Each process's OWN declaration, so `who` reports what the hook will
@@ -40,23 +40,23 @@ export function liveAgents(root, cfg, { whoami, findRoot, clock }) {
 			const hit = env.find((e) => e.startsWith("CLAUDE_COMM_AGENT="))
 			if (hit) declared = hit.slice("CLAUDE_COMM_AGENT=".length).trim() || null
 		} catch { /* not readable — fall back to cwd, same as before */ }
-		const who = whoami(root, cfg, cwd, declared)
+		// bare as Claude Code reads it: no hook, no mail - no agent, nor an inherited declaration. FINDINGS.md#bare
+		const bare = /\0--bare(\0|$)/.test(cmd.split("\0--\0")[0]) || env.some((e) => e.startsWith("CLAUDE_CODE_SIMPLE=") && /^\s*(1|true|yes|on)\s*$/i.test(e.slice(19)))
+		const who = bare ? null : whoami(root, cfg, cwd, declared)
 		// Scoped by the SAME test as the declaration (A20), so this cannot become a
 		// second, laxer definition of "in this project" that drifts from the first.
 		const home = findRoot(cwd)
-		if (home && resolve(home) === resolve(root)) tree.push({ pid: Number(pid), cwd, declared, agent: who })
-		// An off-bus session is not nothing: an EXPORTED CLAUDE_COMM_AGENT takes the agent off the bus while
-		// `sent` says "lands when relaunched" - false, mail queued forever. FINDINGS.md#A19
+		if (home && resolve(home) === resolve(root)) tree.push({ pid: Number(pid), cwd, declared, agent: who, bare })
+		// Off bus by an EXPORTED declaration: not nothing, its mail queues for ever. FINDINGS.md#A19
 		if (!who) {
-			if (declared) {
+			if (declared && !bare) {
 				const inDir = whoami(root, cfg, cwd, null)
 				if (inDir) (offBus[inDir] ||= []).push({ pid, declared })
 			}
 			continue
 		}
 		let started = ""
-		// Local, via clock(): this decides armed-vs-not against the hook file's
-		// mtime. In UTC a stale session reads as freshly started. FINDINGS.md#A26
+		// Local, via clock(): held against the hook file's mtime. FINDINGS.md#A26, #bus-notes
 		try { started = clock(statSync(`/proc/${pid}`).mtime, true) } catch {}
 		;(out[who] ||= []).push({ pid: Number(pid), since: started, turn: turnOf(pid, env) })
 	}
@@ -122,7 +122,7 @@ export function renderWho(root, cfg, me, rest, { liveAgents: live_, pending }) {
 	if (others.length) {
 		if (rest.includes("--all")) {
 			for (const s of others) {
-				const tag = s.declared ? `off bus (${s.declared})` : "off bus"
+				const tag = s.bare ? "off bus (--bare)" : s.declared ? `off bus (${s.declared})` : "off bus"
 				console.log(`  ○ ${tag.padEnd(18)} ${`running (pid ${s.pid})`.padEnd(40)}${s.cwd}`)
 			}
 		} else {
@@ -138,8 +138,7 @@ export function renderWho(root, cfg, me, rest, { liveAgents: live_, pending }) {
 		console.log(`\n  ⚠ ${shared.map(([id, v]) => `'${id}' has ${v.length} live sessions`).join("; ")}.`)
 		console.log(`    Mail is drained by whichever ends a turn FIRST — the others never see it,`)
 		console.log(`    and the sender is still told it was delivered.`)
-		// TWO FIXES, the durable one FIRST: its own directory needs nothing typed and keeps its own inbox
-		// (measured 09-05, FINDINGS.md#bus-notes); the env var is for two sessions sharing one directory.
+		// TWO FIXES, the durable one FIRST: FINDINGS.md#bus-notes
 		const pad = Math.max(cfg.leader.length, 4)
 		console.log(`    Fix, and the first one needs nothing typed at launch:`)
 		console.log(`      give the second session its OWN directory and add it to .comm/config.json,`)

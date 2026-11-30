@@ -91,6 +91,12 @@ delete process.env.CLAUDE_COMM_AGENT
 // applied. The failure that does not look like a failure is this week's recurring bill.
 if (INHERITED_AGENT) log(`⚠ CLAUDE_COMM_AGENT=${INHERITED_AGENT} was set and has been IGNORED for this run — ` +
 	`the sessions spawned here must take their identity from their directory, as a real agent does.`)
+// The same for CLAUDE_CODE_SIMPLE (88's review 2, G3): run from a bare session, every session spawned here would be bare - no hook,
+// so red for the environment, and `--prove-red` green for a reason that is not the hook. FINDINGS.md#bare
+const INHERITED_SIMPLE = process.env.CLAUDE_CODE_SIMPLE
+delete process.env.CLAUDE_CODE_SIMPLE
+if (INHERITED_SIMPLE !== undefined) log(`⚠ CLAUDE_CODE_SIMPLE=${INHERITED_SIMPLE} was set and has been IGNORED for this run — ` +
+	`its sessions must run their hooks as a real agent's do (a truthy value is bare: no hook).`)
 process.env.CLAUDE_COMM_RUNTIME = mkdtempSync(join(tmpdir(), "comm-selftest-runtime-"))
 const root = mkdtempSync(join(tmpdir(), "comm-selftest-"))
 const app = join(root, "app")
