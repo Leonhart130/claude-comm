@@ -2536,10 +2536,11 @@ if (mode === "rename") {
 	res = { ok: true, signal: parsed }
 }
 // The result appears WHOLE or not at all (2026-11-30). The parent counts the out.N files as "done", reads them at once and
-// kills every racer: a file CREATED but not yet WRITTEN read as no signal, and the one winner, doing the most work, is the
-// likeliest last. Racer 0 stalled 300 ms inside its write: 10 empties of 10 before (and the control's 8 winners read as 7),
-// 0 of 10 now (8 of 8); 0 of 50 at rest before. A33 reddened twice on unchanged bytes, under load, "0 winners - want 1": this
-// removes that race, and whether it was those reds' cause is unconfirmed - a red on these bytes says it was not.
+// kills every racer: a file CREATED but not yet WRITTEN read as no signal (the winner, doing the most work, likeliest last: read,
+// not measured). exchange/a33/probe2.out, racer 0 (not the winner) stalled 300 ms inside its write: 10 empties of 10 before and
+// the control's 8 winners read as 7, 0 of 10 now and 8 of 8; at rest before, 0 of 50 (round 7's probe). A33 reddened twice on
+// unchanged bytes, under load, "0 winners - want 1", never reproduced: this removes a race that can produce it, and whether it
+// was those reds' cause is unconfirmed - a red on these bytes says it was not. A late racer now reads barrierOK=false.
 writeFileSync(out + ".part", JSON.stringify(res && res.signal ? res.signal : null))
 renameSync(out + ".part", out)
 `)
@@ -3215,16 +3216,19 @@ process.stdout.write(JSON.stringify({ ops, res }))
 	}
 	// The detached fire records the chain it actually had, runs the stub, then writes a marker with its stderr.
 	// Polled, not waited on: setsid returns as soon as it has forked, so there is nothing to wait for.
+	// The marker appears WHOLE (review a33-race-1 F1, 2026-11-30, A33's race by reading): polled by existence and read at once,
+	// a marker created but not yet written parsed as {} - no chain, no error, ran=true. Written aside and renamed into place.
 	const wrap77 = join(out77, "detached.mjs")
 	writeFileSync(wrap77, [
-		`import { readFileSync, writeFileSync } from "node:fs"`,
+		`import { readFileSync, writeFileSync, renameSync } from "node:fs"`,
 		`import { spawnSync } from "node:child_process"`,
 		`const a0 = (p) => { try { return (readFileSync("/proc/" + p + "/cmdline", "utf8").split("\\0")[0] || "").split("/").pop() } catch { return "" } }`,
 		`const pp = (p) => { try { const s = readFileSync("/proc/" + p + "/stat", "utf8"); return Number(s.slice(s.lastIndexOf(")") + 2).split(" ")[1]) || 0 } catch { return 0 } }`,
 		`const chain = []`,
 		`for (let pid = process.pid, i = 0; i < 32 && pid > 1; i++) { chain.push(a0(pid) || "?"); pid = pp(pid) }`,
 		`const r = spawnSync(process.argv[2], [process.argv[3], "session-start"], { input: readFileSync(process.argv[4], "utf8"), stdio: ["pipe", "ignore", "pipe"] })`,
-		`writeFileSync(process.argv[5], JSON.stringify({ chain, status: r.status, err: String(r.stderr || "") }))`,
+		`writeFileSync(process.argv[5] + ".part", JSON.stringify({ chain, status: r.status, err: String(r.stderr || "") }))`,
+		`renameSync(process.argv[5] + ".part", process.argv[5])`,
 	].join("\n"))
 	const nap77 = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 	const fireDetached77 = (tpToo = true) => {
