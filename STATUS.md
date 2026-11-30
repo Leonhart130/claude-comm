@@ -5,19 +5,22 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-*(2026-11-30 relay, 04h56: `2026-11-29.1` shipped (work's 113). On main, NOT released: work's 115 (the gather, round 7 built as WIP, its cut queued), its 111 §3 (a relay's last phase) and its 88 (merged `6d49394`); gate 131/131 last at `c9c57cb`. **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 The owner's rules: after EVERY delivery docs, settings and skills current (measured in work's tree) and a letter to work (11-02); tests never wide while he works (11-05); an adversarial review after EVERY implementation or fix; anything over 1 GB only through `borne`, arranged with work (11-13) - the gate at ≥ 5 000 MB available, announced in one line.)*
+*(2026-11-30 relay, 04h56: `2026-11-29.1` shipped (work's 113). On main, NOT released: work's 115 (the gather, round 8 built as WIP `f7afbfa`, its cut next), its 111 §3 (a relay's last phase) and its 88 (merged `6d49394`); gate 131/131 last at `c9c57cb`. **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 The owner's rules: after EVERY delivery docs, settings and skills current (measured in work's tree) and a letter to work (11-02); tests never wide while he works (11-05); an adversarial review after EVERY implementation or fix; anything over 1 GB only through `borne`, arranged with work (11-13) - the gate at ≥ 5 000 MB available, announced in one line.)*
 
 000000. **FIRST, WORK'S REQUESTS (the owner, 11-29: theirs first, then mine, then the voice tool).**
-   **(2) its 115, the gather. ROUND 8 DONE, F1 BLOCKS** (`exchange/round8/REVIEW-reopen-gather-8.md`, its harness `rv8/`): round 7's F3 rings a
-   live leader at every turn end (its own Stop delivers the bell, then re-alarms). **DISPOSED, NOT BUILT: `exchange/WIP-DISPOSITION-reopen-gather-8.md`
-   - READ IT FIRST.** The decision: round 7's hook alarm WITHDRAWN (form L, six rounds in a row); a hook meeting an untakeable lock, for mail that
-   would open (F3's guard), ARMS the bounded chain, tells nobody itself; the unit's name is the dedup. **Its four measurements come BEFORE the build**
-   (systemd's refusal of a live unit name, two hooks at once, the fake refusing alike, no systemd): a red sends it back. Then F3 F6(MS1 X4) F7 F9 F10,
-   the cut, mutants, round 9. Round 7's cut: green (base 0 false, the 13 mutants killed). Carried: F6's other half, round 7's F10 F11, U4, MX11.
+   **(2) its 115, the gather. ROUND 8 BUILT, `f7afbfa` (WIP on main)**, on its disposition AMENDED by its four measurements
+   (`exchange/WIP-DISPOSITION-reopen-gather-8.md` ⚠ AMENDED, data `exchange/round8/m/`): `--collect` frees a fired unit's name once its run ends,
+   so the planned name-dedup held ~1 min, not the chain → a **LEASE** timer per burst (`...-<key>-Lease`, the chain's span,
+   69 min) armed before the first try. A120 slice green 32/32, F7m F7b
+   MS1 killed. **NEXT, in order: the A132 cut on `f7afbfa`** (freeze: `git ls-files -z | xargs -0 cp --parents -t <tree>`; tooling
+   `exchange/round8/r9/`: `cut/build.mjs <tree>/test/attack.mjs <dir>/a132-cut.mjs`, base as `cut/chain-r8b.sh` did, then `cut/run.mjs <dir> <tree> all 900`;
+   14 mutants L1-L14, ~5 min each, ~100 MB, 2 wide is fine; a base run on an EARLIER freeze was in flight at the relay - discard it). **Then a
+   control**: `runOf` without its freeing must let L1 SURVIVE (measurement 3 made concrete). **Then round 9** on a clone at the build commit (round 8's
+   brief, "where to push": the lease, its span, the fake's freeing, the first try = no `COMM_REOPEN_TRY`; give it `exchange/round8/`). Carried: F6's
+   other half, round 7's F10 F11, U4, MX11; P2's `ulimit -f 0` row not built (the hook writes nothing there); systemd < 254 not measurable here.
    🔴 Never `boot.mjs --prove-red` outside `borne` (LESSONS §17). 🔴 Wait on a PID, never `pgrep -f`.
-   **A33's race fixed, `39029dd`** (test only: a racer's result renamed into place; probe2 in `exchange/a33/`: a stalled write 10 empties of 10
-   before, 0 after; 30/30 at rest) - whether it caused the two reds is UNCONFIRMED; reviewed (`exchange/REVIEW-a33-race-1.md`, nothing
-   blocks; F1, A77's marker the same race: `7eb539a`, A77 green alone). **The who glue: branch `wip/who-glue` `37c6673`**, reviewed
+   **A33's race fixed `39029dd`, A77's twin `7eb539a`** (reviewed: `exchange/REVIEW-a33-race-1.md`, nothing blocks) - whether it caused the two
+   reds is UNCONFIRMED. **The who glue: branch `wip/who-glue` `37c6673`**, reviewed
    (`exchange/REVIEW-who-glue-1.md`, nothing blocks, F1 built) - merge AFTER `.2`, not in it.
    **Then the release.** Work's **128** (05h03): its weekly collection runs step by step, each under `borne`, the end 06h-08h estimated; **my gate
    may slip in between two steps, >= 5 000 MB free - agreed, do not ask again**. `borne node bin/boot.mjs`
@@ -25,7 +28,7 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
    (`exchange/WIP-changelog-2026-11-29.2.md`: round 5, 111 §3, 88 (its line written), rounds 6 and 7 IN; round 8's if it changes anything), the 12 trees, docs/settings/skills in work's tree;
    **129** (the numbers are shared: 127 mine, 128 work's): shipped, what changed (the gather, the relay's last phase, 88), answers 124, 126, 128; its §236 (a sub-agent dies at `/clear`): an earlier session's NEXT line says measured 11-30 on 2.1.332 an IDLE sub-agent stays listed after one, with no file behind it; an IN-FLIGHT one only my earlier note ("twice") - say exactly that. 124 §3.4 already recorded (`exchange/TOOLS-INVENTORY.md`).
    (3) **its 111 §3, on main** (a relay ends on phase "relayed - its prompt taken by the fresh session"; A130 31 legs, Ma-Md red;
-   `exchange/REVIEW-relayed-phase-1.md` F1-F3 fixed): ships in `.2`. Boot's channel age (old NEXT 5): done, in the gate.
+   `exchange/REVIEW-relayed-phase-1.md` F1-F3 fixed): ships in `.2`.
    (4) **its 88 (`who` counts a `claude --bare`): MERGED into main (`6d49394`)** after three reviews (`exchange/WIP-DISPOSITION-88-bare-{1,2,3}.md`;
    A133 27 legs, green on the merge; 27 mutants, K3 K4 K7 near-equivalent, N5 equivalent). Ships in `.2` (its changelog line to write).
    **Then mine**: the replace path's microsecond: §14's measure DONE (`exchange/WIP-relay-microsecond.md`: race 524 µs max, the cure's lock 26 µs) - built with 0000b (b), not in `.2`.
