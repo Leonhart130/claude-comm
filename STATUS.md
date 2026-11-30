@@ -8,13 +8,13 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 *(2026-11-30 relay, 04h56: `2026-11-29.1` shipped (work's 113). On main, NOT released: work's 115 (the gather, round 7 built as WIP, its cut queued), its 111 §3 (a relay's last phase) and its 88 (merged `6d49394`); gate 131/131 last at `c9c57cb`. **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 The owner's rules: after EVERY delivery docs, settings and skills current (measured in work's tree) and a letter to work (11-02); tests never wide while he works (11-05); an adversarial review after EVERY implementation or fix; anything over 1 GB only through `borne`, arranged with work (11-13) - the gate at ≥ 5 000 MB available, announced in one line.)*
 
 000000. **FIRST, WORK'S REQUESTS (the owner, 11-29: theirs first, then mine, then the voice tool).**
-   **(2) its 115, the gather. ROUND 7 BUILT `a417426`, ITS CUT GREEN** (11-30 06h07): the base 0 legs false (on r8 135/135, then on a417426), the
-   leader's 13 mutants of round 7's lines ALL KILLED by their own legs (M1-M8 A1 A2 F9d N1 Q7, ~295 s each). **ROUND 8 RUNNING since 05h0x** (a
-   sub-agent, Opus) on `1b733c0b-*/scratchpad/r8rev/tree` (a clone at a417426, its brief `BRIEF-round8.md` there, my log in its
-   `exchange/cut/mutants-r8-leader.log`). **FIRST: its report `r8rev/tree/REVIEW-reopen-gather-8.md`** - finished when no `@@` is left. A new
-   session after a /clear: its sub-agent may have died with the old one - unfinished, relaunch it on the same tree, the same brief (it runs at once,
-   the log is in place). Then dispose (`exchange/WIP-DISPOSITION-reopen-gather-8.md`), build, its cut and mutants. Carried: F6's other half, F7
-   F10 F11, U4, MX11 (near-equivalent). 🔴 Never `boot.mjs --prove-red` outside `borne` (LESSONS §17). 🔴 Wait on a PID, never `pgrep -f`.
+   **(2) its 115, the gather. ROUND 8 DONE, F1 BLOCKS** (`exchange/round8/REVIEW-reopen-gather-8.md`, its harness `rv8/`): round 7's F3 rings a
+   live leader at every turn end (its own Stop delivers the bell, then re-alarms). **DISPOSED, NOT BUILT: `exchange/WIP-DISPOSITION-reopen-gather-8.md`
+   - READ IT FIRST.** The decision: round 7's hook alarm WITHDRAWN (form L, six rounds in a row); a hook meeting an untakeable lock, for mail that
+   would open (F3's guard), ARMS the bounded chain, tells nobody itself; the unit's name is the dedup. **Its four measurements come BEFORE the build**
+   (systemd's refusal of a live unit name, two hooks at once, the fake refusing alike, no systemd): a red sends it back. Then F3 F6(MS1 X4) F7 F9 F10,
+   the cut, mutants, round 9. Round 7's cut: green (base 0 false, the 13 mutants killed). Carried: F6's other half, round 7's F10 F11, U4, MX11.
+   🔴 Never `boot.mjs --prove-red` outside `borne` (LESSONS §17). 🔴 Wait on a PID, never `pgrep -f`.
    **A33's race fixed, `39029dd`** (test only: a racer's result renamed into place; probe2 in `exchange/a33/`: a stalled write 10 empties of 10
    before, 0 after; 30/30 at rest) - whether it caused the two reds is UNCONFIRMED; reviewed (`exchange/REVIEW-a33-race-1.md`, nothing
    blocks; F1, A77's marker the same race: `7eb539a`, A77 green alone). **The who glue: branch `wip/who-glue` `37c6673`**, reviewed
