@@ -11379,10 +11379,14 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 // boot.mjs as TEXT (an import is an execution) and run under TWO fences, each enough alone: a preload that RECORDS every
 // child_process call (and ChildProcess.prototype.spawn) and answers with a fake child that exits 7, and `--permission`, under
 // which a real spawn throws ERR_ACCESS_DENIED (measured, Node 24). Every call is counted (review F2: a recorder that exited at
-// the first call saw no respawn after it). Legs: by its path, and by -e (boot's way) -> ONE call, carrying the suite and never
-// the watchdog's own path, and the fake's exit 7 passed on; a ceiling that is not a whole number, or none -> exit 2, no call.
-// Positive control: the old first line (`process.argv.slice(1)`), put back here, run by its path, calls ITSELF - and it runs
-// ONLY once both legs above proved the recorder armed in this same run (review F1: unfenced, that control IS the chain).
+// the first call saw no respawn after it). Legs: by its path, and by -e (boot's way), each with the fake exiting 0 and then 7
+// (round 2's G2: a branch taken only on a PASSING suite never ran under a fake that always failed) -> ONE call, carrying the
+// suite and never the watchdog ITSELF, and the fake's code passed on. Itself is its own path, or - by -e, where it has no path -
+// its own code or an eval flag (G1: `[...process.execArgv, file]`, the usual way to pass a heap cap, is `node -e <itself>
+// <suite>` under boot, which refuses for want of a ceiling: every boot red; it passed). A ceiling that is not a whole number,
+// or none -> exit 2, no call. Positive controls, run ONLY once the four legs proved the recorder armed in this same run
+// (review F1: unfenced, a control IS the chain): the old first line (`process.argv.slice(1)`) by its path calls ITSELF; G1's
+// execArgv forwarding by -e calls ITSELF.
 {
 	const d133 = mkdtempSync(join(tmpdir(), "comm-attack-watchdog-"))
 	atExit(() => { try { rmSync(d133, { recursive: true, force: true }) } catch {} })
@@ -11394,44 +11398,57 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 		[...raw133.matchAll(/\\([\s\S])/g)].every((m) => m[1] === "\\" || m[1] === "n")
 	const body133 = cookable133 ? raw133.replace(/\\([\s\S])/g, (_, c) => (c === "n" ? "\n" : c)) : null
 	const old133 = body133 && body133.replace(/^const a = process\.argv\.slice\(.*\n.*\n/m, "const [file, ms] = process.argv.slice(1)\n")
+	// G1's control: the one spawn line forwarding its own node flags. null when the line is not found, and the control then says so.
+	const fwd133 = body133 && /spawn\(process\.execPath, \[file\]/.test(body133) ? body133.replace("spawn(process.execPath, [file]", "spawn(process.execPath, [...process.execArgv, file]") : null
 	const stub133 = join(d133, "record.cjs"), suite133 = join(d133, "suite.mjs")
+	// The fake's code comes from A134_FAKE_EXIT (G2). Its `pid` is left undefined (G3: a pid of 0 given to `process.kill` signals
+	// the whole process group - the suite and boot - and `--permission` does not stop a signal).
 	writeFileSync(stub133, [
 		`const cp = require("child_process"), { EventEmitter } = require("events"), { writeSync } = require("fs")`,
-		`let n = 0`,
+		`let n = 0; const code = Number(process.env.A134_FAKE_EXIT)`,
 		`const record = (k) => (cmd, args) => {`,
 		`	writeSync(1, "CALL " + JSON.stringify([k, String(cmd), ...(Array.isArray(args) ? args.map(String) : [])]) + "\\n")`,
 		`	if (++n >= 5) process.exit(99)`,
-		`	const c = new EventEmitter(); c.stdout = new EventEmitter(); c.stderr = new EventEmitter(); c.kill = () => true; c.pid = 0`,
-		`	setImmediate(() => { c.emit("exit", 7, null); c.emit("close", 7, null) })`,
+		`	const c = new EventEmitter(); c.stdout = new EventEmitter(); c.stderr = new EventEmitter(); c.kill = () => true`,
+		`	setImmediate(() => { c.emit("exit", code, null); c.emit("close", code, null) })`,
 		`	return c`,
 		`}`,
 		`for (const k of ["spawn", "spawnSync", "fork", "exec", "execSync", "execFile", "execFileSync"]) cp[k] = record(k)`,
 		`cp.ChildProcess.prototype.spawn = function () { writeSync(1, "CALL [\\"ChildProcess.spawn\\"]\\n"); process.exit(98) }`,
 		``].join("\n"))
 	writeFileSync(suite133, "console.log('the suite ran')\n")
-	const run133 = (code, mode, ...args) => {
+	const run133 = (code, mode, fake, ...args) => {
 		const wd = join(d133, `wd-${mode}-${randomUUID().slice(0, 6)}.cjs`)
-		if (!code) return { status: null, calls: [], wd, stderr: "no code" }
+		if (!code) return { status: null, calls: [], wd, code, stderr: "no code" }
 		if (mode === "file") writeFileSync(wd, code)
 		const r = spawnSync(process.execPath, ["--permission", "--allow-fs-read=*", "-r", stub133, ...(mode === "file" ? [wd] : ["-e", code]), ...args],
-			{ cwd: d133, encoding: "utf8", timeout: 10_000, killSignal: "SIGKILL" })
+			{ cwd: d133, encoding: "utf8", timeout: 10_000, killSignal: "SIGKILL", env: { ...process.env, A134_FAKE_EXIT: String(fake) } })
 		const calls = [...(r.stdout || "").matchAll(/^CALL (.*)$/gm)].map((m) => { try { return JSON.parse(m[1]) } catch { return ["unreadable"] } })
-		return { status: r.status, calls, wd, stderr: (r.stderr || "").trim() }
+		return { status: r.status, calls, wd, code, stderr: (r.stderr || "").trim() }
 	}
-	// Review F4: what is asserted is the suite among the arguments and the watchdog's own path absent - not their order.
-	const runsSuite = (r) => r.calls.length === 1 && r.calls[0].includes(suite133) && !r.calls[0].includes(r.wd) && r.status === 7
+	// Itself: its own path, its own code, or an eval flag (G1) - a node flag among the arguments it did not get from boot.
+	const itself = (r, c) => c.includes(r.wd) || c.includes(r.code) || c.some((x) => ["-e", "--eval", "-p", "--print"].includes(x))
+	// Review F4: what is asserted is the suite among the arguments and the watchdog itself absent - not their order.
+	const runsSuite = (r, want) => r.calls.length === 1 && r.calls[0].includes(suite133) && !itself(r, r.calls[0]) && r.status === want
 	const refuses = (r) => r.status === 2 && r.calls.length === 0 && /GATE-WATCHDOG usage/.test(r.stderr)
-	const said = (r) => r.calls.length ? r.calls.map((c) => c.includes(r.wd) ? "ITSELF" : c.includes(suite133) ? "the suite" : JSON.stringify(c).slice(0, 80)).join(" + ") : "nothing"
-	const byPath = run133(body133, "file", suite133, "300000"), byEval = run133(body133, "eval", suite133, "300000")
-	const badMs = run133(body133, "eval", suite133, "soon"), noMs = run133(body133, "file", suite133)
-	const armed133 = runsSuite(byPath) && runsSuite(byEval)
-	const oldByPath = armed133 && old133 !== body133 ? run133(old133, "file", suite133, "300000") : null
-	const oldSelf = !!oldByPath && oldByPath.calls.length >= 1 && oldByPath.calls[0].includes(oldByPath.wd)
+	// G4: an exit that is none of the fake's codes nor the refusal names its error (a `.pipe` refactor, a denied write) - the
+	// error's own line, not node's first, which is only `<file>:<line>` (measured on the `.pipe` mutant).
+	const errLine = (s) => { const ls = s.split("\n"); return (ls.find((l) => /^[A-Za-z_.]*(Error|Exception)\b/.test(l)) || ls[0]).slice(0, 100) }
+	const said = (r) => (r.calls.length ? r.calls.map((c) => itself(r, c) ? "ITSELF" : c.includes(suite133) ? "the suite" : JSON.stringify(c).slice(0, 80)).join(" + ") : "nothing") +
+		(r.status !== 0 && r.status !== 2 && r.status !== 7 && r.stderr ? ` [stderr: ${errLine(r.stderr)}]` : "")
+	const legs133 = [["file", 0], ["file", 7], ["eval", 0], ["eval", 7]].map(([mode, fake]) => ({ mode, fake, r: run133(body133, mode, fake, suite133, "300000") }))
+	const badMs = run133(body133, "eval", 7, suite133, "soon"), noMs = run133(body133, "file", 7, suite133)
+	const armed133 = legs133.every((l) => runsSuite(l.r, l.fake))
+	const oldByPath = armed133 && old133 !== body133 ? run133(old133, "file", 7, suite133, "300000") : null
+	const oldSelf = !!oldByPath && oldByPath.calls.length >= 1 && itself(oldByPath, oldByPath.calls[0])
+	const fwdByEval = armed133 && fwd133 ? run133(fwd133, "eval", 7, suite133, "300000") : null
+	const fwdSelf = !!fwdByEval && fwdByEval.calls.length >= 1 && itself(fwdByEval, fwdByEval.calls[0])
 	check("A134 the gate's watchdog run by its own path spawns the suite, never itself; a ceiling that is not a number refuses",
-		!!body133 && armed133 && refuses(badMs) && refuses(noMs) && oldSelf,
+		!!body133 && armed133 && refuses(badMs) && refuses(noMs) && oldSelf && fwdSelf,
 		`read and cooked from boot.mjs=${!!body133}${raw133 !== null && !cookable133 ? " (REFUSED: an escape other than \\\\ or \\n, a ${ or a CR)" : ""}; ` +
-		`by its path -> ${said(byPath)} (exit ${byPath.status}, want 7); by -e -> ${said(byEval)} (exit ${byEval.status}, want 7); ` +
+		legs133.map((l) => `${l.mode === "file" ? "by its path" : "by -e"}, the suite exiting ${l.fake} -> ${said(l.r)} (exit ${l.r.status}, want ${l.fake})`).join("; ") + "; " +
 		`ceiling "soon" -> exit ${badMs.status}, called ${said(badMs)}; no ceiling, by path -> exit ${noMs.status}, called ${said(noMs)} (want 2, nothing); ` +
-		`control, the old first line by its path -> ${oldByPath ? `${said(oldByPath)}${oldSelf ? " (the defect, seen)" : ""}` : "NOT RUN: the recorder was not proved armed"}`)
+		`controls: the old first line by its path -> ${oldByPath ? `${said(oldByPath)}${oldSelf ? " (the defect, seen)" : ""}` : "NOT RUN: the recorder was not proved armed"}; ` +
+		`its own flags forwarded, by -e -> ${fwdByEval ? `${said(fwdByEval)}${fwdSelf ? " (the defect, seen)" : ""}` : !fwd133 ? "NOT RUN: the spawn line was not found" : "NOT RUN: the recorder was not proved armed"}`)
 }
 finish(null)

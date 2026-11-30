@@ -1851,6 +1851,14 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 				(unchanged ? " - CODE UNCHANGED since last green: the world moved, not the test (FINDINGS.md#A20)" : ""),
 				fails.map((f) => `failed:${(/✗\s+(A\d+)/.exec(f) || [null, f.replace(/^\s*✗\s*/, "").slice(0, 32).trim()])[1]}`).sort())
 			for (const f of fails.slice(0, 4)) row("", RED, f.trim().replace(/\s+/g, " ").slice(0, 150))
+			// A RED WITH NO ✗ LINE SAYS WHY (A134's review, round 2, G5): the watchdog refusing its own arguments (exit 2) printed
+			// "0 FAILED, 0 passed" and nothing else - every gate red, no row naming the cause. Its usage line, else the run's last
+			// line, and the exit. Armed in --prove-red ("gate: a red with no failed arm names").
+			if (!fails.length) {
+				const lines = out.split("\n").map((l) => l.trim()).filter(Boolean)
+				const why = lines.find((l) => l.startsWith("GATE-WATCHDOG usage")) || lines[lines.length - 1] || "no output at all"
+				row("", RED, `exit ${g.status === null ? `none (${g.signal || (g.error && g.error.code) || "?"})` : g.status}: ${why.replace(/\s+/g, " ").slice(0, 150)}`)
+			}
 		}
 	}
 }
@@ -3931,6 +3939,28 @@ function proveRed() {
 				`${/A91 is GONE/.test(r1.text) ? "names it" : `SAID: ${r1.text.slice(0, 90)}`} (want warn on arms-gone:A91); ` +
 				`a close naming it -> ${/✓ CLOSED/.test(closed.stdout || "") ? "CLOSED" : "NOT CLOSED"} (exit ${closed.status}${redsOf(closed)}), the next run -> ${LV[r2.level]} (want ok: the removal is the baseline); ` +
 				`A91 restored -> ${LV[r3.level]} (want ok: an addition never warns)`)
+		}
+
+		// ── a red with no failed arm names its cause (A134's review, round 2, G5) ─────────────
+		//
+		// The watchdog refusing its arguments exits 2 and prints a usage line, no ✗: the row said "0 FAILED, 0 passed" and
+		// nothing more. ONE VARIABLE: the suite dies (exit 3, no ✗ line) with a reason on stderr, then the same suite without it.
+		// The second is the control: the reason in the row came from the run, not from a constant.
+		{
+			const ap = join(pkg, "test", "attack.mjs")
+			const src = readFileSync(ap, "utf8")
+			writeFileSync(ap, 'process.stderr.write("A-REASON-THE-ROW-MUST-CARRY 4711\\n"); process.exit(3)\n')
+			const said = run(false).rows
+			writeFileSync(ap, "process.exit(3)\n")
+			const mute = run(false).rows
+			writeFileSync(ap, src)
+			const detail = (rows) => { const i = rows.findIndex((r) => r.label === "gate"); return i < 0 ? null : { gate: rows[i], next: rows[i + 1] || { text: "" } } }
+			const s = detail(said), m = detail(mute)
+			assert("gate: a red with no failed arm names its cause",
+				!!s && s.gate.level === RED && /exit 3: A-REASON-THE-ROW-MUST-CARRY 4711/.test(s.next.text) &&
+				!!m && m.gate.level === RED && /exit 3: no output at all/.test(m.next.text),
+				`a suite dying with a reason -> ${s ? `${LV[s.gate.level]}, then "${s.next.text.slice(0, 80)}"` : "no gate row"} (want RED, then the exit and the reason); ` +
+				`the same suite with no reason (control) -> ${m ? `${LV[m.gate.level]}, then "${m.next.text.slice(0, 80)}"` : "no gate row"} (want RED, "no output at all")`)
 		}
 
 		// ── F3: mail for an agent NO ROSTER accounts for ─────────────────────────────────
