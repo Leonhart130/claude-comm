@@ -2504,7 +2504,7 @@ const POINTER_SOURCES = (() => {
 	const RACERS = 8, BARRIER_MS = 15_000
 	const racer = join(rootS, "racer.mjs")
 	writeFileSync(racer, `
-import { existsSync, writeFileSync, readFileSync, unlinkSync } from "node:fs"
+import { existsSync, writeFileSync, readFileSync, unlinkSync, renameSync } from "node:fs"
 const [, , mode, rsUrl, root, agent, ready, go, out] = process.argv
 const { claim } = await import(rsUrl)
 writeFileSync(ready, "1")
@@ -2535,7 +2535,13 @@ if (mode === "rename") {
 	try { parsed = txt === null ? null : JSON.parse(txt) } catch {}
 	res = { ok: true, signal: parsed }
 }
-writeFileSync(out, JSON.stringify(res && res.signal ? res.signal : null))
+// The result appears WHOLE or not at all (2026-11-30). The parent counts the out.N files as "done", reads them at once and
+// kills every racer: a file CREATED but not yet WRITTEN read as no signal, and the one winner, doing the most work, is the
+// likeliest last. Racer 0 stalled 300 ms inside its write: 10 empties of 10 before (and the control's 8 winners read as 7),
+// 0 of 10 now (8 of 8); 0 of 50 at rest before. A33 reddened twice on unchanged bytes, under load, "0 winners - want 1": this
+// removes that race, and whether it was those reds' cause is unconfirmed - a red on these bytes says it was not.
+writeFileSync(out + ".part", JSON.stringify(res && res.signal ? res.signal : null))
+renameSync(out + ".part", out)
 `)
 	const rsUrl = pathToFileURL(rsBin).href
 	/** Release `RACERS` claimants together and count how many came away with the signal. */
@@ -2551,7 +2557,7 @@ writeFileSync(out, JSON.stringify(res && res.signal ? res.signal : null))
 		const waitFor = (fn) => { const t = Date.now(); while (!fn() && Date.now() - t < BARRIER_MS) {} return fn() }
 		const allReady = waitFor(() => readdirSync(dirR).filter((f) => f.startsWith("ready.")).length === RACERS)
 		writeFileSync(go, "1")
-		const allDone = waitFor(() => readdirSync(dirR).filter((f) => f.startsWith("out.")).length === RACERS)
+		const allDone = waitFor(() => readdirSync(dirR).filter((f) => /^out\.\d+$/.test(f)).length === RACERS)
 		for (const k of kids) { try { k.kill() } catch {} }
 		let won = 0
 		for (let i = 0; i < RACERS; i++) {
