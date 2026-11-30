@@ -8691,8 +8691,14 @@ if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,""),U=D+"/sd-un
 
 			// F3 (V3): A TWO-MAIL BURST SPENT, then a hook: told once (R4, the newest at the opening as its key, told it twice: my "equivalent" was false).
 			reset3(cfgD); writeFileSync(join(FK, "mode-chiefA"), "die"); send2("boss", "chiefA"); send2("boss", "chiefA")
-			const o3 = first(reopenOf().stdout); drain(); const again3 = first(reopenOf().stdout); drain(); rmSync(join(FK, "mode-chiefA"), { force: true })
+			const o3 = first(reopenOf().stdout); drain()
+			const box3 = box2("chiefA").sort((a, b) => (a.ts < b.ts ? -1 : 1)), rec3 = rec2("chiefA")
+			const again3 = first(reopenOf().stdout); drain(); rmSync(join(FK, "mode-chiefA"), { force: true })
 			ok132.aTwoMailBurstSpentIsToldOnce = /morte/.test(o3) && /not again/.test(again3) && told().length === 1 && bells() === 1
+			// R4 (round 4's survivor, round 6's disposition): THE OPENING IS KEYED ON THE BURST'S OLDEST, the key the gather and the retry chain use
+			// (`oldestAnew`). Told once survives a newest key; the key itself does not. Its control, in the leg: two mails, the older strictly older, so
+			// the oldest and the newest are two different keys and a newest key cannot pass for the oldest.
+			ok132.aTwoMailBurstIsKeyedOnItsOldest = /morte/.test(o3) && box3.length === 2 && box3[0].ts < box3[1].ts && box3[0].id !== box3[1].id && rec3.opened_for === box3[0].id && rec3.told_for === box3[0].id
 
 			// F4 (V4): "THE LAST ABOUT", where A132's chain cannot see it: retryMs 0 floors each try at 1 min (63 min), 2 min reaches the hour's cap at the
 			// sixth (122), 10 min at the fourth (250); a chain at n=4 names its own last (48). One unit run refused at the caps, the leader's refused.md read.
