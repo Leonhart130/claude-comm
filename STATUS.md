@@ -5,7 +5,9 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-*(2026-11-30 relay, 04h56: `2026-11-29.1` shipped (work's 113). On main, NOT released: work's 115 (the gather, round 8 built as WIP `f7afbfa`, its cut next), its 111 §3 (a relay's last phase) and its 88 (merged `6d49394`); gate 131/131 last at `c9c57cb`. **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 The owner's rules: after EVERY delivery docs, settings and skills current (measured in work's tree) and a letter to work (11-02); tests never wide while he works (11-05); an adversarial review after EVERY implementation or fix; anything over 1 GB only through `borne`, arranged with work (11-13) - the gate at ≥ 5 000 MB available, announced in one line.)*
+*(2026-12-01, after my 11-30 OOM (LESSONS §18): `2026-11-29.1` shipped; on main, NOT released: work's 115 (round 8 `f7afbfa`), 111 §3, 88; gate green last at `c9c57cb`, **HUNG 11-30 08:23 on `c25a737`** (silent 301 s, 100 arms passed, cause UNKNOWN). **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 Owner's rules: docs/settings/skills current + a letter to work after EVERY delivery; tests never wide while he works; adversarial review after EVERY fix; **memory, agreed with work (letters 136-140): heavy/unmeasured ONLY as `BORNE_MO=6500 BORNE_MAX=<m> BORNE_TACHES=<≥40> borne <cmd>`, announced if >10 min or >2 GB, work's agents first, WAIT when short.**)*
+
+0000000. **THIS SESSION'S TAIL.** (a) A134 (`db4da85`, `6275c57`): the watchdog run by its path; review 1's six fixed, round 2 RUNNING; full suite NOT RUN. (b) **Round 9's review survived the kill**: `exchange/round8/rv9-saved/REVIEW-reopen-gather-9.md` (**F1 BLOCKS**: `tell()` unbounded), harness beside it: dispose of it BEFORE the A132 cut. (c) my `/tmp` session dirs: 1.4 GB of dead sessions in RAM; deletion refused by auto mode, asked the owner. (d) The HUNG: rerun in `borne`, output kept, never via a hand copy of the watchdog; find the silent arm.
 
 000000. **FIRST, WORK'S REQUESTS (the owner, 11-29: theirs first, then mine, then the voice tool).**
    **(2) its 115, the gather. ROUND 8 BUILT, `f7afbfa` (WIP on main)**, on its disposition AMENDED by its four measurements
@@ -14,30 +16,24 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
    69 min) armed before the first try. A120 slice green 32/32, F7m F7b
    MS1 killed. **NEXT, in order: the A132 cut on `f7afbfa`** (freeze: `git ls-files -z | xargs -0 cp --parents -t <tree>`; tooling
    `exchange/round8/r9/`: `cut/build.mjs <tree>/test/attack.mjs <dir>/a132-cut.mjs`, base as `cut/chain-r8b.sh` did, then `cut/run.mjs <dir> <tree> all 900`;
-   14 mutants L1-L14, ~5 min each, ~100 MB, 2 wide is fine; a base run on an EARLIER freeze was in flight at the relay - discard it). **Then a
-   control**: `runOf` without its freeing must let L1 SURVIVE (measurement 3 made concrete). **Then round 9** on a clone at the build commit (round 8's
-   brief, "where to push": the lease, its span, the fake's freeing, the first try = no `COMM_REOPEN_TRY`; give it `exchange/round8/`). Carried: F6's
+   14 mutants L1-L14, ~5 min each, ~100 MB, 2 wide is fine). **Then a
+   control**: `runOf` without its freeing must let L1 SURVIVE (measurement 3 made concrete). Round 9 done: 0000000 (b). Carried: F6's
    other half, round 7's F10 F11, U4, MX11; P2's `ulimit -f 0` row not built (the hook writes nothing there); systemd < 254 not measurable here.
    🔴 Never `boot.mjs --prove-red` outside `borne` (LESSONS §17). 🔴 Wait on a PID, never `pgrep -f`.
    **A33's race fixed `39029dd`, A77's twin `7eb539a`** (reviewed: `exchange/REVIEW-a33-race-1.md`, nothing blocks) - whether it caused the two
    reds is UNCONFIRMED. **The who glue: branch `wip/who-glue` `37c6673`**, reviewed
    (`exchange/REVIEW-who-glue-1.md`, nothing blocks, F1 built) - merge AFTER `.2`, not in it.
-   **Then the release.** Work's **128** (05h03): its weekly collection runs step by step, each under `borne`, the end 06h-08h estimated; **my gate
-   may slip in between two steps, >= 5 000 MB free - agreed, do not ask again**. `borne node bin/boot.mjs`
-   WITH `exchange/WIP-gate-mem.mjs --out <tsv> --pid <boot's>` beside it (its control passed 11-30 00h10); `install.mjs --release 2026-11-29.2`
+   **Then the release.** Work's **128** (05h03): its weekly collection runs step by step, each under `borne`, the end 06h-08h estimated; My gate: the agreement. `borne node bin/boot.mjs`
+   WITH `exchange/WIP-gate-mem.mjs --out <tsv> --pid <boot's>` beside it; `install.mjs --release 2026-11-29.2`
    (`exchange/WIP-changelog-2026-11-29.2.md`: round 5, 111 §3, 88 (its line written), rounds 6 and 7 IN; round 8's if it changes anything), the 12 trees, docs/settings/skills in work's tree;
-   **129** (the numbers are shared: 127 mine, 128 work's): shipped, what changed (the gather, the relay's last phase, 88), answers 124, 126, 128; its §236 (a sub-agent dies at `/clear`): an earlier session's NEXT line says measured 11-30 on 2.1.332 an IDLE sub-agent stays listed after one, with no file behind it; an IN-FLIGHT one only my earlier note ("twice") - say exactly that. 124 §3.4 already recorded (`exchange/TOOLS-INVENTORY.md`).
+   **the delivery letter** (next number 141, shared with work): shipped, what changed (the gather, the relay's last phase, 88), answers 124, 126, 128; its §236 (a sub-agent dies at `/clear`): an earlier session's NEXT line says measured 11-30 on 2.1.332 an IDLE sub-agent stays listed after one, with no file behind it; an IN-FLIGHT one only my earlier note ("twice") - say exactly that. 124 §3.4 already recorded (`exchange/TOOLS-INVENTORY.md`).
    (3) **its 111 §3, on main** (a relay ends on phase "relayed - its prompt taken by the fresh session"; A130 31 legs, Ma-Md red;
    `exchange/REVIEW-relayed-phase-1.md` F1-F3 fixed): ships in `.2`.
    (4) **its 88 (`who` counts a `claude --bare`): MERGED into main (`6d49394`)** after three reviews (`exchange/WIP-DISPOSITION-88-bare-{1,2,3}.md`;
    A133 27 legs, green on the merge; 27 mutants, K3 K4 K7 near-equivalent, N5 equivalent). Ships in `.2` (its changelog line to write).
    **Then mine**: the replace path's microsecond: §14's measure DONE (`exchange/WIP-relay-microsecond.md`: race 524 µs max, the cure's lock 26 µs) - built with 0000b (b), not in `.2`.
-00000. **RAM, work's 97:** the bench's windows through `systemd-run --slice=agents.slice` so the whole gate fits `borne` (then its
-   floor back to 2 500 MB), then the sessions of `launch`/`reopen`/the relay there too (§1, measure first); a memory alert mid-turn
-   (§2: `PostToolUse` reads `MemAvailable`). And §13's control: a full `boot.mjs` refuses outside `agents.slice` or under 5 000 MB.
-0000v. **The voice tool: PAUSED until everything above is done** (the owner, 11-29). `DESIGN-voice.md`, reviewed
-   (`exchange/REVIEW-voice-design-1.md`, its 13 changes in the design). Open: the 20 s follow-up window for every agent or the
-   chef only (I recommend the chef only), the chef's permissions limited (recommended); its session to restart (owner).
+00000. **RAM, work's 97:** the bench's windows into `agents.slice` so the whole gate fits `borne`, then the sessions of `launch`/`reopen`/the relay (§1, measure first); a mid-turn memory alert (§2); §13's control: a full boot refuses outside `agents.slice`.
+0000v. **The voice tool: PAUSED until all above is done** (owner, 11-29). `DESIGN-voice.md`, reviewed (`exchange/REVIEW-voice-design-1.md`). Open: the 20 s follow-up for the chef only (recommended), its permissions limited; its session to restart (owner).
 0000b. **Then §12's control** (a boot row when the installed Claude Code is newer than the last real-box run; `test/box-real.mjs`
    taking s9, `exchange/WIP-more-edge-probe-box-real-s9.mjs` - its s1, s2, s8 red on the release before too: triage first), **then
    work's 90 in its order:** 88 (000000 (4)), 85 §2 (`wake` says what a dialog shows), 85 §3 (ask work what is left), 84 §2 (`relay --model --effort`); **then work's 82 and
