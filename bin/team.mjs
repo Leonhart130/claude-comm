@@ -176,15 +176,20 @@ const notAFolder = (d) => { for (let x = d; ; x = dirname(x)) { let s = null; tr
  * ENOMEM come before the path is looked at, and what is there is ANOTHER process's lock (round 6 F2, measured: round 5's one exclusive write
  * removed "what it made" on any error, and unlinked a live holder's lock - a second taker then held it too; EMFILE). Only a fill that fails after
  * OUR open removes the file, and only while the path is still that file (its inode, read with the file still open: a stall of over 5 s lets a
- * stale read replace it).
+ * stale read replace it) - a failed close too (round 7 F2: it unlinked whatever was there).
+ * A FILL THAT SUCCEEDED IS NO LOCK EITHER once the path is another file (round 7 F1, measured: a taker stalled 6.5 s between its open and its
+ * fill, its empty file was read stale at 5 s and replaced, its fill then succeeded, and both held): EEXIST, and it removes nothing, the path
+ * being another's. Left: the microseconds between a stealer's re-read and its unlink.
  */
 function createFilled(p, data) {
 	let fd
 	try { fd = openSync(p, "wx") } catch (e) { return e }
-	let err = null
-	try { const b = Buffer.from(String(data)); for (let o = 0; o < b.length; ) o += writeSync(fd, b, o) } catch (e) { err = e }
-	if (err) try { const a = fstatSync(fd), s = statSync(p); if (a.ino === s.ino && a.dev === s.dev) unlinkSync(p) } catch {}
-	try { closeSync(fd) } catch (e) { if (!err) { err = e; try { unlinkSync(p) } catch {} } }
+	let err = null, id = null
+	try { const a = fstatSync(fd); id = `${a.dev}:${a.ino}`; const b = Buffer.from(String(data)); for (let o = 0; o < b.length; ) o += writeSync(fd, b, o) } catch (e) { err = e }
+	const ours = () => { try { const s = statSync(p); return id === `${s.dev}:${s.ino}` } catch { return false } }
+	if (!err && !ours()) { err = new Error(`EEXIST: ${p} became another's while this one filled it`); err.code = "EEXIST" }
+	else if (err && ours()) try { unlinkSync(p) } catch {}
+	try { closeSync(fd) } catch (e) { if (!err) { err = e; if (ours()) try { unlinkSync(p) } catch {} } }
 	return err
 }
 /**
@@ -221,7 +226,8 @@ export function lockFault(path) {
 export function takeLock(path, { waitMs = 30_000 } = {}) {
 	const me = { pid: process.pid, start: startTimeOf(process.pid), boot: bootId() }
 	const read = () => { try { return JSON.parse(readFileSync(path, "utf8")) } catch { return null } }
-	const isStale = (h) => { if (h) return processState(h) === "gone"; try { return Date.now() - statSync(path).mtimeMs > 5000 } catch { return false } }
+	// the file's OWN age, a link's too: a link to nothing made stat throw, and was held for ever - at tell.lock, every alarm silenced (round 7 F9)
+	const isStale = (h) => { if (h) return processState(h) === "gone"; try { return Date.now() - lstatSync(path).mtimeMs > 5000 } catch { return false } }
 	// 🔴 A FOLDER THAT CANNOT TAKE IT is no holder, WHATEVER IS LEFT IN IT (round 5 F2, measured): only the first creation said why; behind a
 	// leftover (a dead holder's lock, the empty file a failed write leaves) the same EACCES, EROFS or ENOSPC came from the steal, was swallowed, and
 	// read as "held" - 28 s, then "under way", of a holder that was dead. Every write this makes is `createFilled`'s: a file it could not fill it
@@ -246,7 +252,7 @@ export function takeLock(path, { waitMs = 30_000 } = {}) {
 			const se = createFilled(steal, String(process.pid)), mine = !se
 			if (se && se.code !== "EEXIST") return cannot(se)
 			// another taker's, or one that died there: old, it goes - and a folder that cannot let it go cannot take the lock either
-			if (se) try { if (Date.now() - statSync(steal).mtimeMs > 5000) unlinkSync(steal) } catch (e2) { if (e2.code !== "ENOENT") return cannot(e2) }
+			if (se) try { if (Date.now() - lstatSync(steal).mtimeMs > 5000) unlinkSync(steal) } catch (e2) { if (e2.code !== "ENOENT") return cannot(e2) }
 			if (mine) {
 				let stolen = false, err = null
 				try { if (isStale(read())) { unlinkSync(path); stolen = true } } catch (e) { if (e.code !== "ENOENT") err = e }

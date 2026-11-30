@@ -101,6 +101,8 @@ const UNIT_BASE = `comm-reopen-${part(basename(PHYS))}-${createHash("sha1").upda
 const gone = () => !existsSync(join(root, ".comm", "config.json"))
 const readRec = (a = agent) => { try { return JSON.parse(readFileSync(recOf(a), "utf8")) || {} } catch { return {} } }
 const note = (o, a = agent) => { if (gone()) process.exit(0); try { mkdirSync(dir, { recursive: true }); const t = `${recOf(a)}.t${process.pid}`; writeFileSync(t, JSON.stringify({ ...readRec(a), agent: a, ...o }, null, 1) + "\n"); renameSync(t, recOf(a)) } catch {} }
+// WHOLE OR NOT AT ALL, as `note`: `w` truncates first, so a full disk's write left refused.md EMPTY, another agent's refusal in it lost (round 7 F6, measured)
+const writeWhole = (f, text) => { const t = `${f}.t${process.pid}`; try { writeFileSync(t, text); renameSync(t, f) } catch (e) { try { rmSync(t, { force: true }) } catch {} throw e } }
 
 // ONE of these per agent, whichever hook came first; the others have nothing to add, and each would hold 53 MB waiting.
 // A TIMER'S RUN WAITS FOR IT, then reads again: the hook's run holding it may be reading this very unit's name, its service still running, as
@@ -119,28 +121,37 @@ if (dryRun) {
 	// what the record says of a chain, as what it is: the last retry written under the lock, never "armed" - a chain that ran without the lock wrote none (round 5 F6).
 	// THIS BURST'S, with a date (round 6 F9, measured: an older mail's retry kept in the record was said as the chain's, and a malformed one as NaN:NaN)
 	const r = readRec().retry, a0 = team.asksFor(root, agent) || [], o0 = a0.length ? oldestAnew(a0) : null
-	if (r && Number.isInteger(r.n) && o0 && r.for === (o0.id || o0.ts) && Number.isFinite(Date.parse(r.at))) say(`the record's last retry: try ${r.n + 1} of ${RETRIES}, ${r.unit}, due ${hhmm(Date.parse(r.at))}; a chain under way writes no file - systemctl --user list-timers 'comm-reopen-*' shows it`)
+	// and as it reads (round 7, Q6): a try past six is no chain's, a unit unrecorded is not "undefined", a date gone by "was due"
+	if (r && Number.isInteger(r.n) && r.n >= 0 && r.n < RETRIES && o0 && r.for === (o0.id || o0.ts) && Number.isFinite(Date.parse(r.at))) say(`the record's last retry: try ${r.n + 1} of ${RETRIES}, ${r.unit ? String(r.unit) : "its unit unrecorded"}, ${Date.parse(r.at) < Date.now() ? "was due" : "due"} ${hhmm(Date.parse(r.at))}; a chain under way writes no file - systemctl --user list-timers 'comm-reopen-*' shows it`)
 	if (TRY) say(`this run is try ${TRY.n + 1} of ${RETRIES} of a chain (COMM_REOPEN_TRY)`)
 }
 /**
  * 🔴 TOLD WITH NOTHING WRITTEN (round 6 F3, measured: an agent lock its folder cannot take ran a chain of 6 tries, owner told 0, leader 0, while the
- * launch lock's told once). A tell is noted in the record, and the record is where the lock could not be: so the chain is the bound - its first try
- * and its spent one tell the owner and ring the leader at once, at refused.md if it can be written, else at the record or the config (a pointer must
- * exist). Two alarms a burst at most; a hook's run is unbounded, so silent, as before.
+ * launch lock's told once). A tell is noted in the record, and the record is where the lock could not be: so it tells the owner and rings the leader
+ * at once, at refused.md if it can be written, else at the record or the config (a pointer must exist).
+ * A HOOK'S RUN TELLS TOO (round 7 F3, measured: `.comm/reopen` unwritable from the start - a sudo once - arms no timer, so no chain, and three hooks
+ * and a close told nobody, ever). Bounded with no write of ours, ON THE BUS'S OWN RECORD: no owner line while `.comm/wake/notified.jsonl` has this
+ * one within the hour, no bell while the leader's box holds this one unread. The chain's first try reads it too (a hook has said it, mostly); its
+ * spent try does not, the end of the chain being news. Per AGENT: two agents' chains are two alarms each (round 7 Q3).
  */
-function alarmUnrecorded(line, detail) {
-	wake.notifyOwner(root, cfg, agent, `réouverture : ${line}`)
+function alarmUnrecorded(line, detail, dedup) {
+	const what = `réouverture : ${line}`, bell = `reopen of ${agent}: ${line}`.slice(0, 200), flat = (x) => String(x || "").replace(/\s+/g, " ").trim()
+	const toldOwner = () => { try { return readFileSync(join(root, ".comm", "wake", "notified.jsonl"), "utf8").split("\n").some((l) => { try { const o = JSON.parse(l); return o.agent === agent && o.what === what && Date.now() - Date.parse(o.at) < 3600_000 } catch { return false } }) } catch { return false } }
+	if (!dedup || !toldOwner()) wake.notifyOwner(root, cfg, agent, what)
 	if (agent === cfg.leader) return
+	if (dedup && (team.asksFor(root, cfg.leader) || []).some((m) => m.from === agent && m.kind === "blocked" && flat(m.note) === flat(bell))) return
 	let ref = join(dir, "refused.md")
-	try { writeFileSync(ref, `# Not reopened (${new Date().toISOString()})\n\n## ${agent}\n\n${detail}\n\nNothing could be recorded: this is said at the chain's first try and its last.\n`) } catch { ref = [recOf(agent), join(root, ".comm", "config.json")].find((f) => existsSync(f)) }
-	const s = spawnSync(process.execPath, [join(HERE, "comm.mjs"), "send", cfg.leader, "--from", agent, "--kind", "blocked", "--ref", relative(join(root, cfg.agents[agent] ?? "."), ref), "--note", `reopen of ${agent}: ${line}`.slice(0, 200)],
+	try { writeWhole(ref, `# Not reopened (${new Date().toISOString()})\n\n## ${agent}\n\n${detail}\n\nNothing could be recorded: this is said once an hour at most, and at a chain's last try.\n`) } catch { ref = [recOf(agent), join(root, ".comm", "config.json")].find((f) => existsSync(f)) }
+	const s = spawnSync(process.execPath, [join(HERE, "comm.mjs"), "send", cfg.leader, "--from", agent, "--kind", "blocked", "--ref", relative(join(root, cfg.agents[agent] ?? "."), ref), "--note", bell],
 		{ cwd: root, encoding: "utf8", timeout: 5000, env: { ...process.env, CLAUDE_COMM_AGENT: cfg.leader } })
 	if (s.status === 0) spawnSync(process.execPath, [join(HERE, "wake.mjs"), "--root", root, "--agent", cfg.leader], { cwd: root, stdio: "ignore", timeout: 10_000 })
 }
 const agentLock = dryRun ? {} : team.takeLock(join(dir, `${agent}.lock`), { waitMs: UNIT ? KITTEN_MS + 2 * SYSTEMD_MS + 5000 : 0 })
 if (!dryRun && !agentLock.ok && agentLock.why) {
 	const more = UNIT ? retryLater(false) : " A later hook or a close looks."
-	if (UNIT && chainN !== null && (chainN === 0 || chainN >= RETRIES)) alarmUnrecorded(`son verrou ne peut pas être pris (${agentLock.why})`, `Its lock .comm/reopen/${agent}.lock cannot be taken (${agentLock.why}): nothing opens it until it can.${more}`)
+	// a hook's run for mail that asks (an fyi alone opens nothing, so no lock of it is news); a unit's at its chain's first try and its spent one
+	const alarm = UNIT ? chainN !== null && (chainN === 0 || chainN >= RETRIES) : (team.asksFor(root, agent) || []).length > 0
+	if (alarm) alarmUnrecorded(`son verrou ne peut pas être pris (${agentLock.why})`, `Its lock .comm/reopen/${agent}.lock cannot be taken (${agentLock.why}): nothing opens it until it can.${more}`, !UNIT || chainN === 0)
 	say(`its lock cannot be taken (${agentLock.why}): nothing opens it until it can.${more}`); process.exit(0)
 }
 if (!dryRun && !agentLock.ok) { say(`another reopening of it is under way.${UNIT ? retryLater(false) : ""}`); process.exit(0) }
@@ -176,7 +187,7 @@ function sendPending() {
 	const file = join(dir, "refused.md"), from = names.find((a) => a !== cfg.leader)
 	let leaderTold = !from
 	try {
-		writeFileSync(file, `# Not reopened (${new Date().toISOString()})\n\n${recs.map((r) => `## ${r.agent}\n\n${r.pending_tell.detail}\n\nRecord: .comm/reopen/${r.agent}.json`).join("\n\n")}\n\nThe mail waits in each inbox and lands at that agent's next start. Later hooks try again unless the record says it was opened once already for this mail.\n`)
+		writeWhole(file, `# Not reopened (${new Date().toISOString()})\n\n${recs.map((r) => `## ${r.agent}\n\n${r.pending_tell.detail}\n\nRecord: .comm/reopen/${r.agent}.json`).join("\n\n")}\n\nThe mail waits in each inbox and lands at that agent's next start. Later hooks try again unless the record says it was opened once already for this mail.\n`)
 		if (from) {
 			// from the root, signed: an agent whose folder is gone is one of the reasons this is sent (a cwd that does not exist ran nothing, and only the owner heard)
 			const s = spawnSync(process.execPath, [join(HERE, "comm.mjs"), "send", cfg.leader, "--from", from, "--kind", "blocked", "--ref", relative(join(root, cfg.agents[from] ?? "."), file), "--note", `reopen of ${names.join(", ")}: ${head}`.slice(0, 200)],
@@ -202,7 +213,8 @@ function tell(line, detail, covered = null) {
 	for (;;) {
 		const t = team.takeLock(join(dir, "tell.lock"), { waitMs: 0 })
 		// A TELL LOCK THAT CANNOT BE TAKEN is no other teller (round 6 F8, measured: a directory left at tell.lock silenced every alarm of the project,
-		// its pending_tell left): told without it - by two tellers at once at worst, never by nobody
+		// its pending_tell left): told without it, never by nobody - once per teller that reads the pending records before the first has noted them
+		// (round 7 F4: no bound but the tellers' timing, 2 alarms of 3 tellers measured)
 		if (!t.ok && t.why) { say(`its tell lock cannot be taken (${t.why}): told without it`); sendPending(); return }
 		if (!t.ok) return
 		sendPending()
@@ -299,7 +311,8 @@ if (g.ms > 0 && !urgent && gateNow.ok) {
 	if (left > 0) {
 		const span = (ms) => ms < 120_000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60_000)} min`
 		const why = `the oldest asking mail (${oldest.kind}, from ${oldest.from}) is ${span(Math.max(0, age))} old, gatherMs ${span(g.ms)}${end < Date.parse(oldest.ts) + g.ms ? ", ended while the usage reading holds" : ""}, ${asks.length} waiting${g.now.length ? `; a ${g.now.join(" or ")} opens it at once` : ""}`
-		if (dryRun) { say(`would open it at ${hhmm(end)}, a systemd --user timer ending the gather (none to be had, it opens now): ${why}`); process.exit(0) }
+		// and what the run at its end would meet: the project's launch lock (round 7 F5, measured: "would open it at" where that run said EACCES)
+		if (dryRun) { const lf = team.lockFault(join(root, ".comm", "launch.lock")); say(`would open it at ${hhmm(end)}, a systemd --user timer ending the gather (none to be had, it opens now): ${why}${lf ? `; and it would then be refused: the project's launch lock cannot be taken (${lf}): a later hook looks again` : ""}`); process.exit(0) }
 		// THIS TREE'S OWN TIMER only: a copied tree carries the record, read the original's timer as armed, and would have stopped it (round 2 F5)
 		const key = oldest.id || oldest.ts, gat = rec.gathering && rec.gathering.for === key && String(rec.gathering.unit).startsWith(UNIT_BASE) ? rec.gathering : null, until = gat ? Date.parse(gat.until) : NaN
 		// A HOOK DURING THE GATHER of this mail: its timer is armed, nothing to ask systemd (1b F10: every hook of every session was a node and a

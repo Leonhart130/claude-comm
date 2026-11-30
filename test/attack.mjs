@@ -15,7 +15,7 @@
  * directives? Measuring the wrong thing produced a confident, plausible, wrong
  * result, which is this project's signature failure mode.
  */
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, statSync, lstatSync, symlinkSync, cpSync, utimesSync, chmodSync, renameSync, appendFileSync, openSync, closeSync, realpathSync } from "node:fs"
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, statSync, lstatSync, symlinkSync, cpSync, utimesSync, lutimesSync, chmodSync, renameSync, appendFileSync, openSync, closeSync, realpathSync } from "node:fs"
 import { join, delimiter, resolve, dirname, basename, relative } from "node:path"
 import { execFileSync, spawnSync, spawn } from "node:child_process"
 import { createHash, randomUUID } from "node:crypto"
@@ -7939,6 +7939,49 @@ else if(a.includes("set-user-vars")){if(fs.existsSync(D+"/nomark"))process.exit(
 	const oneAtATime = stamps.length >= ROUNDS * 2 && stamps.every((x, i) => x === (i % 2 ? "out" : "in"))
 	rmSync(lp, { force: true })
 	ok120.sixTakersOneAtATime = oneAtATime
+	// ROUND 7 F1, F2 (the reviewer's p1 S1 and S5, measured on bb23a12): A TAKER STALLED BETWEEN ITS OPEN AND ITS FILL, its empty file read stale at 5 s
+	// and replaced. Its first write patched in its own process (syncBuiltinESMExports: team.mjs's named imports of node:fs run the patch).
+	// S1: the fill SUCCEEDS at 6.5 s - it holds nothing, the lock is the stealer's (on bb23a12 both held). Its positive control in the leg: the steal
+	// happened while it stalled. Control, one variable (no stall): one at a time.
+	// S5: the fill FAILS at 5.4 s (ENOSPC) - it removes only its own inode, so a third taker at 6.5 s finds the stealer holding (V1, the check dropped,
+	// survived every leg: the third held too). Its positive control: the steal, before the failure.
+	const taker7 = join(rB, "taker7.mjs")
+	writeFileSync(taker7, `import { createRequire, syncBuiltinESMExports } from "node:module"
+const fs = createRequire(import.meta.url)("fs"), [lp, waitMs, holdMs, fault = ""] = process.argv.slice(2), [kind, ms, code] = fault.split(":")
+const out = (o) => fs.writeSync(1, JSON.stringify({ at: Date.now(), pid: process.pid, ...o }) + "\\n"), nap = (t) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, t)
+const real = { openSync: fs.openSync, writeSync: fs.writeSync }
+let lockFd = -1, wrote = false
+fs.openSync = function (p, ...a) { const fd = real.openSync.call(fs, p, ...a); if (p === lp) lockFd = fd; return fd }
+fs.writeSync = function (fd, ...a) { if (fd === lockFd && !wrote) { wrote = true; if (kind) { nap(+ms); if (kind === "fail") { out({ ev: "writefails" }); const e = new Error(code); e.code = code; throw e } } } return real.writeSync.call(fs, fd, ...a) }
+syncBuiltinESMExports()
+const t = await import(process.env.TEAM_URL), l = t.takeLock(lp, { waitMs: +waitMs })
+out({ ev: "took", ok: l.ok, why: l.why || null, holder: l.holder ? l.holder.pid : null })
+if (l.ok) { nap(+holdMs); out({ ev: "end" }); l.release() }
+process.exit(0)
+`)
+	const teamUrl7 = pathToFileURL(join(PKG, "bin", "team.mjs")).href
+	const runTaker = (args, delay) => new Promise((res) => setTimeout(() => {
+		const c = spawn(process.execPath, [taker7, ...args], { cwd: rB, env: { ...process.env, TEAM_URL: teamUrl7 } }); let o = ""
+		c.stdout.on("data", (d) => { o += d }); c.on("exit", () => res(o.trim().split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l) } catch { return {} } })))
+	}, delay))
+	const ev7 = (evs, k) => evs.find((e) => e.ev === k) || {}, s1 = join(rB, "s1.lock"), s1c = join(rB, "s1c.lock"), s5 = join(rB, "s5.lock")
+	const [s1A, s1B, s1cA, s1cB, s5A, s5B, s5C] = await Promise.all([runTaker([s1, "0", "0", "stall:6500"], 0), runTaker([s1, "10000", "3000"], 300),
+		runTaker([s1c, "0", "3000"], 0), runTaker([s1c, "10000", "0"], 300),
+		runTaker([s5, "0", "0", "fail:5400:ENOSPC"], 0), runTaker([s5, "10000", "3000"], 100), runTaker([s5, "1000", "0"], 6500)])
+	const a1 = ev7(s1A, "took"), b1 = ev7(s1B, "took"), ac = ev7(s1cA, "took"), bc = ev7(s1cB, "took"), acEnd = ev7(s1cA, "end"), f5 = ev7(s5A, "writefails"), a5 = ev7(s5A, "took"), b5 = ev7(s5B, "took"), c5 = ev7(s5C, "took")
+	ok120.aFillThatSucceedsOnceItsLockWasTakenHoldsNothing = b1.ok === true && b1.at < a1.at && a1.ok === false && a1.holder === b1.pid
+	ok120.withNoStallOneAtATime = ac.ok === true && bc.ok === true && bc.at >= acEnd.at
+	ok120.aFailedFillRemovesOnlyItsOwnInode = f5.at > 0 && a5.why === "ENOSPC" && b5.ok === true && b5.at < f5.at && c5.ok === false && c5.holder === b5.pid
+	if (!ok120.aFillThatSucceedsOnceItsLockWasTakenHoldsNothing || !ok120.aFailedFillRemovesOnlyItsOwnInode) console.log(`     A120 round 7: S1 ${JSON.stringify([s1A, s1B])} S5 ${JSON.stringify([s5A, s5B, s5C])}`.slice(0, 900))
+	for (const p of [s1, s1c, s5]) { rmSync(p, { force: true }); rmSync(`${p}.steal`, { force: true }) }
+	// ROUND 7 F9: A LINK TO NOTHING at a lock's path, 6 s old, is no holder (its stat threw: held for ever). Control, one variable (the link fresh): held,
+	// a writer between its two calls as an empty file is.
+	const ln7 = join(rB, "ln7.lock"); symlinkSync(join(rB, "nowhere7"), ln7)
+	const fresh7 = lockIn(ln7).stdout; lutimesSync(ln7, new Date(Date.now() - 6000), new Date(Date.now() - 6000))
+	const old7 = lockIn(ln7).stdout
+	ok120.anOldLinkToNothingIsNoHolder = old7 === "true undefined" && !(() => { try { return lstatSync(ln7).isSymbolicLink() } catch { return false } })()
+	ok120.aFreshLinkIsHeldAsAnEmptyFileIs = fresh7 === "false undefined"
+	rmSync(ln7, { force: true })
 	check("A120 caps refuse past working, windows and available memory with the numbers, a fault refuses and names it, and the count is of sessions, not of what they started",
 		Object.values(ok120).every(Boolean), Object.entries(ok120).map(([k, v]) => `${k}=${!!v}`).join("; "))
 
@@ -8695,10 +8738,11 @@ if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,""),U=D+"/sd-un
 			const box3 = box2("chiefA").sort((a, b) => (a.ts < b.ts ? -1 : 1)), rec3 = rec2("chiefA")
 			const again3 = first(reopenOf().stdout); drain(); rmSync(join(FK, "mode-chiefA"), { force: true })
 			ok132.aTwoMailBurstSpentIsToldOnce = /morte/.test(o3) && /not again/.test(again3) && told().length === 1 && bells() === 1
-			// R4 (round 4's survivor, round 6's disposition): THE OPENING IS KEYED ON THE BURST'S OLDEST, the key the gather and the retry chain use
-			// (`oldestAnew`). Told once survives a newest key; the key itself does not. Its control, in the leg: two mails, the older strictly older, so
-			// the oldest and the newest are two different keys and a newest key cannot pass for the oldest.
-			ok132.aTwoMailBurstIsKeyedOnItsOldest = /morte/.test(o3) && box3.length === 2 && box3[0].ts < box3[1].ts && box3[0].id !== box3[1].id && rec3.opened_for === box3[0].id && rec3.told_for === box3[0].id
+			// R4 (round 4's survivor, round 6's disposition): THE RECORD KEYS AN OPENING ON THE BURST'S OLDEST, the key the gather and the retry chain use
+			// (`oldestAnew`). A CONTRACT OF THE RECORD, not of behaviour (round 7 F7, measured: `openedFor` a constant, K1, kept every behaviour leg green -
+			// R4, R4x and K1 are equivalent in behaviour): `.comm/reopen/<agent>.json` says what happened to the person who opens it, `tried` the newest
+			// covered and `opened_for` the oldest. Its control, in the leg: two mails, the older strictly older, so the oldest and the newest are two keys.
+			ok132.theRecordKeysABurstOnItsOldest = /morte/.test(o3) && box3.length === 2 && box3[0].ts < box3[1].ts && box3[0].id !== box3[1].id && rec3.opened_for === box3[0].id && rec3.told_for === box3[0].id
 
 			// F4 (V4): "THE LAST ABOUT", where A132's chain cannot see it: retryMs 0 floors each try at 1 min (63 min), 2 min reaches the hour's cap at the
 			// sixth (122), 10 min at the fourth (250); a chain at n=4 names its own last (48). One unit run refused at the caps, the leader's refused.md read.
@@ -8763,9 +8807,10 @@ if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,""),U=D+"/sd-un
 			ok132.aDeadLockInAnUnwritableFolderSaysWhy = /its lock cannot be taken \(EACCES\): nothing opens it until it can\. A later hook or a close looks\./.test(r5d.run) && r5d.launches === 0
 			ok132.andItsUnitTriesAgainAtOnce = /its lock cannot be taken \(EACCES\)[^|]*A timer tries again at \S+ \(1 of 6;/.test(r5d.unit) && r5d.t < 10_000 && r5d.arms === 1 && /:0$/.test(r5d.tries[0] || "")
 			ok132.aLiveLockThereIsUnderWay = /another reopening of it is under way\./.test(r5l.run) && r5l.launches === 0 && r5l.arms === 0
-			// ROUND 6 F3: SAID TO SOMEBODY with nothing written: the unit's run, its chain's first try, tells the owner and rings the leader (on 0ab16fc:
-			// 0 and 0, the six tries included). Control, one variable (a hook's run, unbounded): silent.
-			ok132.anUnrecordableLockTellsAtTheChainsFirstTry = r5d.hookOwner === 0 && r5d.owner === 1 && r5d.bells === 1
+			// ROUND 6 F3: SAID TO SOMEBODY with nothing written (on 0ab16fc: 0 and 0, the six tries included) - since round 7 F3 by the hook's run, and the
+			// unit's run after it, its chain's first try, reads the bus's record and says it no second time. That the first try tells when nothing has is
+			// r5chain's (twice: its first try and its spent one).
+			ok132.anUnrecordableLockIsToldByTheHookNotAgainByTheChain = r5d.hookOwner === 1 && r5d.owner === 1 && r5d.bells === 1 && /A timer tries again/.test(r5d.unit)
 			// F2 (the bound): THE CHAIN ON SUCH A LOCK stops at six, its count in the unit - nothing can be written there. Control: v1rec, the record unwritable.
 			const r5chain = (() => { reset3(capsOkC()); send2("boss", "chiefA"); backdate("chiefA", 10_000); mkdirSync(RDIR, { recursive: true }); writeFileSync(ALOCK, deadLock); chmodSync(RDIR, 0o555)
 				const runs = []
@@ -8852,6 +8897,73 @@ if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,""),U=D+"/sd-un
 			const d9o = dry9(() => ({ for: "an-older-mail", n: 3, unit: "comm-reopen-a132-d9", at: new Date(Date.now() + 600_000).toISOString() })), d9m = dry9((id) => ({ for: id, n: 2 }))
 			ok132.anotherBurstsRetryIsNotThisChains = !/last retry/.test(d9o) && /would be refused/.test(d9o)
 			ok132.aRetryWithNoDateIsNotSaid = !/last retry|NaN/.test(d9m) && /would be refused/.test(d9m)
+
+			// ROUND 7 (exchange/WIP-DISPOSITION-reopen-gather-7.md; the reviewer's probes Q1-Q9, measured on bb23a12): each finding a property, each with
+			// its control one variable away.
+			// F3 (Q1): `.comm/reopen` UNWRITABLE FROM THE START (round 6 F3's own case, a sudo once): three hooks, a hook-like run and a close's --now tell the
+			// owner once and ring the leader once (on bb23a12: 0 and 0, no timer armed, for good). Two runs that say it and one alarm: the bound is the
+			// bus's own record. Control, one variable (the folder writable): the caps' refusal, told once by the tell.
+			const q1 = (ro) => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); if (ro) chmodSync(RDIR, 0o555)
+				const runs = []
+				try { for (let i = 0; i < 3; i++) { fireG("e1"); drain() } runs.push(first(reopenOf().stdout)); runs.push(first(reopenOf(["--now"]).stdout)); drain() }
+				finally { chmodSync(RDIR, 0o755) }
+				return { runs, owner: told().length, bells: bells(), launches: fkLaunches().length } }
+			const q1r = q1(true), q1c = q1(false)
+			ok132.anUnwritableFolderFromTheStartIsToldOnce = q1r.runs.length === 2 && q1r.runs.every((r) => /its lock cannot be taken \(EACCES\)/.test(r)) && q1r.owner === 1 && q1r.bells === 1 && q1r.launches === 0
+			ok132.writableItsCapsRefusalIsToldOnce = q1c.runs.length === 2 && q1c.runs.every((r) => /refused/.test(r)) && q1c.owner === 1 && q1c.bells === 1 && q1c.launches === 0
+			// ...for mail that ASKS: an fyi alone opens nothing, so its lock is no news. Control, one variable (the kind): q1r, told.
+			const q1f = (() => { reset3(capsFullC()); send2("boss", "chiefA", "fyi"); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
+				try { const run = first(reopenOf().stdout); drain(); return { run, owner: told().length, bells: bells() } } finally { chmodSync(RDIR, 0o755) } })()
+			ok132.anFyiAloneIsNoAlarm = /its lock cannot be taken \(EACCES\)/.test(q1f.run) && q1f.owner === 0 && q1f.bells === 0
+			// F5 (Q5): THE DRY RUN DURING A GATHER says what the run at its end would meet - `.comm` unwritable, the project's launch lock (on bb23a12 "would
+			// open it at" alone, where that run said EACCES). Control, one variable (`.comm` writable): "would open it at", nothing refused.
+			const q5 = (ro) => { reset3(capsOkC({ gatherMs: 600000 })); send2("boss", "chiefA"); mkdirSync(RDIR, { recursive: true }); if (ro) chmodSync(C5, 0o555)
+				try { return first(reopenOf(["--dry-run"]).stdout) } finally { chmodSync(C5, 0o755) } }
+			const q5r = q5(true), q5c = q5(false)
+			ok132.aGathersDryRunSaysTheLaunchLockItsEndWouldMeet = /would open it at \d\d:\d\d[^|]*; and it would then be refused: the project's launch lock cannot be taken \(EACCES\)/.test(q5r)
+			ok132.writableTheGathersDryRunWouldOpen = /would open it at \d\d:\d\d/.test(q5c) && !/refused/.test(q5c)
+			// F6 (Q9), A1, A2: A FULL DISK at a unit's first try keeps refused.md as it was (on bb23a12: 0 bytes, the refusal in it lost - `w` truncates, then
+			// the write fails); the lock a directory 6 s old, so that the alarm runs either way. Control, one variable (no limit): the alarm's text replaces
+			// it - and its bell points at it (A1 survived: the ref went unread) and wakes the leader, the call itself counted (A2 survived), by a preload that
+			// logs every node's argv: its own reopen.mjs line is its positive control.
+			const PRIOR9 = "# Not reopened (earlier)\n\n## chiefB\n\nPRIOR: chiefB refused at the caps, the leader rung for it\n"
+			const ARGV7 = join(FK, "argv7.mjs"), argvLog7 = join(FK, "argv7.log")
+			writeFileSync(ARGV7, 'import { appendFileSync } from "node:fs"\ntry { appendFileSync(process.env.A132_ARGV_LOG, JSON.stringify(process.argv.slice(1)) + "\\n") } catch {}\n')
+			const q9 = (lim) => { const c9 = capsOkC(); c9.notify = ["sh", "-c", 'ulimit -S -f unlimited; printf "%s\\n" "$1" >> "$0"', P2.cfg.notify[3]]
+				reset3(c9); send2("boss", "chiefA"); backdate("chiefA", 10_000); mkdirSync(RDIR, { recursive: true }); mkdirSync(ALOCK); utimesSync(ALOCK, new Date(Date.now() - 6000), new Date(Date.now() - 6000))
+				writeFileSync(join(RDIR, "refused.md"), PRIOR9); rmSync(argvLog7, { force: true })
+				const argv = [process.execPath, P2.bin("reopen.mjs"), "chiefA", "--root", P2.r]
+				let run = ""
+				try { run = first(noSession(lim ? ["/bin/sh", "-c", '( ulimit -S -f 0; exec "$@" ) | cat', "sh", ...argv] : argv, { cwd: "/", env: { ...UENV("comm-reopen-a132-q9"), PATH: `${SDBIN5}${delimiter}${envG.PATH}`, NODE_OPTIONS: `--import=${pathToFileURL(ARGV7).href}`, A132_ARGV_LOG: argvLog7 } }).stdout); drain() }
+				finally { rmSync(ALOCK, { recursive: true, force: true }) }
+				const nodes = lines("argv7.log").map((l) => { try { return JSON.parse(l) } catch { return [] } }), bell = box2("boss").filter((m) => m.kind === "blocked").pop() || {}
+				return { run, md: refusedMd(), owner: told().length, temps: readdirSync(RDIR).filter((f) => /\.t\d+$/.test(f)), ref: String(bell.refPath || ""),
+					wakes: nodes.filter((a) => /wake\.mjs$/.test(a[0] || "") && a[a.indexOf("--agent") + 1] === "boss").length, sawItself: nodes.some((a) => /reopen\.mjs$/.test(a[0] || "")) } }
+			const q9r = q9(true), q9c = q9(false)
+			ok132.aFullDiskKeepsRefusedMdAsItWas = /its lock cannot be taken \(/.test(q9r.run) && q9r.md === PRIOR9 && q9r.owner === 1 && q9r.temps.length === 0
+			ok132.unlimitedTheAlarmReplacesIt = /its lock cannot be taken \(EISDIR\)/.test(q9c.run) && /## chiefA[\s\S]*Nothing could be recorded/.test(q9c.md) && q9c.owner === 1 && q9c.temps.length === 0
+			ok132.theAlarmsBellPointsAtRefusedMd = /(^|\/)\.comm\/reopen\/refused\.md$/.test(q9c.ref)
+			ok132.andWakesTheLeader = q9c.sawItself && q9c.wakes === 1
+			// F8 (Q6): THE RETRY LINE OF A TWO-MAIL BURST is the record's retry keyed on the burst's OLDEST, as retryLater writes it (F9d, the newest, survived
+			// every one-mail leg: the line never said for a real chain). Control in the pair: keyed on the newest, not said. And it reads as it is: "was
+			// due" gone by, no "undefined" for a unit unrecorded, nothing for a try past six (on bb23a12 "due 00:51", "undefined", "try 100 of 6").
+			const q6 = (mk) => { reset3(capsFullC()); send2("boss", "chiefA"); send2("boss", "chiefA"); backdate("chiefA", 10_000); const b = box2("chiefA").sort((x, y) => (x.ts < y.ts ? -1 : 1))
+				writeRec({ retry: mk(b[0].id, b[1].id) }); return { line: first(reopenOf(["--dry-run"], envG).stdout), two: b.length === 2 && b[0].ts < b[1].ts && b[0].id !== b[1].id } }
+			const fut6 = () => new Date(Date.now() + 600_000).toISOString()
+			const q6o = q6((o) => ({ for: o, n: 2, unit: "u-old", at: fut6() })), q6n = q6((o, n) => ({ for: n, n: 2, unit: "u-new", at: fut6() }))
+			ok132.aTwoMailBurstsRetryIsSaidOnItsOldest = q6o.two && /the record's last retry: try 3 of 6, u-old, due \d\d:\d\d/.test(q6o.line)
+			ok132.andNotOnItsNewest = q6n.two && !/last retry/.test(q6n.line) && /would be refused/.test(q6n.line)
+			const q6p = q6((o) => ({ for: o, n: 5, unit: "u-past", at: new Date(Date.now() - 3 * 3600_000).toISOString() })), q6u = q6((o) => ({ for: o, n: 2, at: fut6() })), q6x = q6((o) => ({ for: o, n: 99, unit: "u", at: fut6() }))
+			ok132.aRetryLineReadsAsItIs = /try 6 of 6, u-past, was due \d\d:\d\d/.test(q6p.line) && /try 3 of 6, its unit unrecorded, due \d\d:\d\d/.test(q6u.line) && !/undefined/.test(q6u.line) && !/last retry/.test(q6x.line) && /would be refused/.test(q6x.line)
+			// F9 (Q7): A LINK TO NOTHING AT tell.lock, 6 s old, is no teller: taken over, and told (on bb23a12 held for ever - its stat threw - every alarm
+			// of the project silenced, pending_tell left). Control, one variable (no link): the same tell.
+			const q7 = (link) => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); const tl = join(RDIR, "tell.lock")
+				if (link) { symlinkSync(join(RDIR, "nowhere-a132"), tl); lutimesSync(tl, new Date(Date.now() - 6000), new Date(Date.now() - 6000)) }
+				const wasLink = (() => { try { return lstatSync(tl).isSymbolicLink() } catch { return false } })()
+				try { const run = first(reopenOf().stdout); drain(); return { run, wasLink, owner: told().length, bells: bells(), pending: !!rec2("chiefA").pending_tell } } finally { rmSync(tl, { force: true }) } }
+			const q7l = q7(true), q7c = q7(false)
+			ok132.anOldLinkToNothingAtTheTellLockIsNoTeller = q7l.wasLink && q7l.owner === 1 && q7l.bells === 1 && !q7l.pending
+			ok132.withNoLinkTheSameTell = !q7c.wasLink && q7c.owner === 1 && q7c.bells === 1 && !q7c.pending
 
 			reset3(P2.cfg); ok132.noRound3LegLeavesALock = leftLocks.length === 0
 			if (leftLocks.length) console.log(`     A132 rounds 3-4: a lock left at a reset: ${leftLocks.join(", ")}`)
