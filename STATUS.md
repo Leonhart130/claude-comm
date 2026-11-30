@@ -8,19 +8,21 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 *(2026-11-30 relay, 02h55: `2026-11-29.1` shipped (work's 113). On main, NOT released: work's 115 (the gather, round 6 fixed as WIP, its A132 legs NOT RUN), its 111 §3 (a relay's last phase) and its 88 (merged `6d49394`); gate 131/131 last at `c9c57cb`. **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 The owner's rules: after EVERY delivery docs, settings and skills current (measured in work's tree) and a letter to work (11-02); tests never wide while he works (11-05); an adversarial review after EVERY implementation or fix; anything over 1 GB only through `borne`, arranged with work (11-13) - the gate at ≥ 5 000 MB available, announced in one line.)*
 
 000000. **FIRST, WORK'S REQUESTS (the owner, 11-29: theirs first, then mine, then the voice tool).**
-   **(2) its 115, the gather. ROUND 6's FIXES (`64976d8`) + R4's leg (`bb23a12`) on main as WIP; ROUND 7 RUNNING** (11-30 03h00, sub-agent
-   `aa4e9bedf65469bf5` on a clone at `bb23a12`: `/tmp/claude-1000/*/331c9a2e-*/scratchpad/r7/tree/`, brief
-   `BRIEF-round7.md`, report `REVIEW-reopen-gather-7.md` - done when no `@@` left). It does not wake by itself: it ends on `WAITING on 655942
-   889293`; when both pids are gone, SendMessage it. **Two chains, one at a time**: round 5's (sh 655942, base green 284 s, MX1-13) then
-   mine (sh 889293, `r7/cut/`: the A132 cut on `bb23a12` - round 6's legs and R4's - base, then R4 M1 M2, each to be killed by its own
-   leg). When 655942 is gone, SendMessage round 5's reviewer `af0f3adca6db0f299` to finish. Then **the A33 probe** (`r7/../a33/probe.mjs
-   <pkg> 50 kill|wait|control`, alone): A33's parent SIGTERMs its racers once every out file EXISTS, and `writeFileSync` creates before
-   it writes - an empty winner file reddens `winners === 1` (by reading; one saved run had naive 7 of 8). Measure before fixing.
-   Carried: F7 F10 F11. 🔴 Never `boot.mjs --prove-red` outside `borne` (LESSONS §17). 🔴 Wait on a PID, never `pgrep -f`.
+   **(2) its 115, the gather. ROUND 7 DISPOSED, NOT BUILT** - FIRST read `exchange/WIP-DISPOSITION-reopen-gather-7.md` (every finding decided,
+   each leg specified): build F1 (FIX-V, team.mjs, the reviewer's `rv7/fix-verify.mjs`), F2 (leg S5 + the close branch's inode check), F3 (a
+   hook's run on the agent lock's `why` tells, deduped on the bus's own record), F5, F9 (`isStale` by lstat), legs F8 A1 A2, F7's rename, F4's
+   wording; then the A132 cut + the A120 slice (+ eight takers) on the fix commit, then **round 8** (fresh sub-agent, briefed like
+   `/tmp/claude-1000/*/331c9a2e-*/scratchpad/r7/tree/BRIEF-round7.md`, aimed at FIX-V, F3's dedup, F9). Measured 11-30: the cut on `bb23a12` green
+   122/122, R4 M1 M2 each killed by its own leg (`r7/cut/chain.out`); round 5's report finished (its tail in round 5's disposition), MX3 killed
+   on bb23a12. **Two outputs landed after this relay, read them**: `r7/cut2/chain.out` (MX11 on the cut; the A33 probe `control`, `kill`,
+   `wait` - the A33 flake: the race's parent SIGTERMs its racers once every out file EXISTS, `writeFileSync` creates before it writes, so a
+   killed winner is an empty file and `winners === 1` reddens: `control` must show empties or the probe is blind; `kill` > 0 empties and
+   `wait` 0 confirms it - fix: the racer writes a temp then renames) and `r7/fixv.out` (FIX-V: the cut, expect SURVIVED = 122 green; A120 +
+   eight takers). Carried: F7 F10 F11. 🔴 Never `boot.mjs --prove-red` outside `borne` (LESSONS §17). 🔴 Wait on a PID, never `pgrep -f`.
    **Then the release.** The delivery letter answers work's 124 and 126 (read: nothing asked; 124 §3.4 proposes a bus option - "a file written for an agent
    after its stop, no bell since": record it as a candidate). So: **127**, one line (the gate through `borne`, >= 5 000 MB), RUNG; `borne node bin/boot.mjs`
    WITH `exchange/WIP-gate-mem.mjs --out <tsv> --pid <boot's>` beside it (its control passed 11-30 00h10); `install.mjs --release 2026-11-29.2`
-   (`exchange/WIP-changelog-2026-11-29.2.md`: round 5, 111 §3 and 88 IN - 88's line written; round 6's added 11-30; round 7's to add), the 12 trees, docs/settings/skills in work's tree;
+   (`exchange/WIP-changelog-2026-11-29.2.md`: round 5, 111 §3 and 88 IN - 88's line written; round 6's added 11-30; round 7's to add, and F4's wording there: "twice at worst" is per teller), the 12 trees, docs/settings/skills in work's tree;
    **128**: shipped, what changed (the gather, the relay's last phase, 88), and its §236 (a sub-agent dies at `/clear`): measured 11-30 on 2.1.332, an IDLE sub-agent stays listed and messageable after one; an IN-FLIGHT one only my earlier note ("twice"), not re-measured - say exactly that. 124 §3.4 recorded as a candidate (`exchange/TOOLS-INVENTORY.md`).
    (3) **its 111 §3, on main** (a relay ends on phase "relayed - its prompt taken by the fresh session"; A130 31 legs, Ma-Md red;
    `exchange/REVIEW-relayed-phase-1.md` F1-F3 fixed): ships in `.2`. Boot's channel age (old NEXT 5): done, in the gate.
