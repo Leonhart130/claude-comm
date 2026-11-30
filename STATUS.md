@@ -25,11 +25,8 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
    merged), and that a sub-agent survives a `/clear` (its §236, twice, 2.1.331).
    (3) **its 111 §3, on main** (a relay ends on phase "relayed - its prompt taken by the fresh session"; A130 31 legs, Ma-Md red;
    `exchange/REVIEW-relayed-phase-1.md` F1-F3 fixed): ships in `.2`. Boot's channel age (old NEXT 5): done, in the gate.
-   (4) **its 88 (`who` counts a `claude --bare`): branch `wip/88-bare`, NOT on main. Review 1 disposed and fixed (`b64e569`:
-   the name exact, `--bare` before `--` only, the suite's scrub; A133 22 legs, 14/15 mutants, the 15th equivalent; `#bare`). Review 2 disposed and
-   fixed (`60b4041`, `exchange/WIP-DISPOSITION-88-bare-2.md`: G1 a wrapper's `--`, G2, G3; 19 mutants as stated). REVIEW 3 RUNNING, a sub-agent:
-   `$(ls -d /tmp/claude-1000/*/c5eb7bda-*/scratchpad/r88c/tree)/REVIEW-88-bare-3.md` (done when no `@@` is left).
-   Cleared: merge into main BEFORE `.2`'s gate (it touches reopen's "already running": the gather's own path).
+   (4) **its 88 (`who` counts a `claude --bare`): MERGED into main (`6d49394`)** after three reviews (`exchange/WIP-DISPOSITION-88-bare-{1,2,3}.md`;
+   A133 27 legs, green on the merge; 27 mutants, K3 K4 K7 near-equivalent, N5 equivalent). Ships in `.2` (its changelog line to write).
    **Then mine**: the replace path's microsecond: §14's measure DONE (`exchange/WIP-relay-microsecond.md`: race 524 µs max, the cure's lock 26 µs) - built with 0000b (b), not in `.2`.
 00000. **RAM, work's 97:** the bench's windows through `systemd-run --slice=agents.slice` so the whole gate fits `borne` (then its
    floor back to 2 500 MB), then the sessions of `launch`/`reopen`/the relay there too (§1, measure first); a memory alert mid-turn
