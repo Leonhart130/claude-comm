@@ -7,18 +7,12 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 *(2026-12-01, after my 11-30 OOM (LESSONS §18): `2026-11-29.1` shipped; on main, NOT released: work's 115 (round 8 `f7afbfa`), 111 §3, 88; gate green last at `c9c57cb`, **HUNG 11-30 08:23 on `c25a737`** (silent 301 s, 100 arms passed, cause UNKNOWN). **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 Owner's rules: docs/settings/skills current + a letter to work after EVERY delivery; tests never wide while he works; adversarial review after EVERY fix; **memory, agreed with work (letters 136-140): heavy/unmeasured ONLY as `BORNE_MO=6500 BORNE_MAX=<m> BORNE_TACHES=<≥40> borne <cmd>`, announced if >10 min or >2 GB, work's agents first, WAIT when short.**)*
 
-0000000. **THIS SESSION'S TAIL.** (a) A134 (`db4da85`, `6275c57`): the watchdog run by its path; review 1's six fixed; **round 2: G1, G2 to fix, G3-G5 nits** (`exchange/a134-review/REVIEW-a134-1-2.md`), then round 3; full suite NOT RUN. (b) **Round 9's review survived the kill**: `exchange/round8/rv9-saved/REVIEW-reopen-gather-9.md` (**F1 BLOCKS**: `tell()` unbounded), harness beside it: dispose of it BEFORE the A132 cut. (c) my `/tmp` session dirs: 1.4 GB of dead sessions in RAM; deletion refused by auto mode, asked the owner. (d) The HUNG: rerun in `borne`, output kept, never via a hand copy of the watchdog; find the silent arm.
+0000000. **THIS SESSION'S TAIL (12-01 00h).** (a) A134: round 2's G1-G5 fixed `40ce6a2`; **round 3 review running** → `exchange/a134-review/REVIEW-a134-3.md`; boot `--prove-red` (G5's new leg) NOT RUN. (b) Round 9 **disposed** (`exchange/WIP-DISPOSITION-reopen-gather-9.md`, all accepted: F1 at its cause, the lease the chain's); **a builder sub-agent builds it** → `exchange/round8/BUILD-round9.md` + its commits; then round 10. (c) `/tmp`: 1.4 GB dead sessions, the owner's OK awaited. (d) The HUNG: rerun in `borne`, output kept; find the silent arm.
 
 000000. **FIRST, WORK'S REQUESTS (the owner, 11-29: theirs first, then mine, then the voice tool).**
-   **(2) its 115, the gather. ROUND 8 BUILT, `f7afbfa` (WIP on main)**, on its disposition AMENDED by its four measurements
-   (`exchange/WIP-DISPOSITION-reopen-gather-8.md` ⚠ AMENDED, data `exchange/round8/m/`): `--collect` frees a fired unit's name once its run ends,
-   so the planned name-dedup held ~1 min, not the chain → a **LEASE** timer per burst (`...-<key>-Lease`, the chain's span,
-   69 min) armed before the first try. A120 slice green 32/32, F7m F7b
-   MS1 killed. **NEXT, in order: the A132 cut on `f7afbfa`** (freeze: `git ls-files -z | xargs -0 cp --parents -t <tree>`; tooling
-   `exchange/round8/r9/`: `cut/build.mjs <tree>/test/attack.mjs <dir>/a132-cut.mjs`, base as `cut/chain-r8b.sh` did, then `cut/run.mjs <dir> <tree> all 900`;
-   14 mutants L1-L14, ~5 min each, ~100 MB, 2 wide is fine). **Then a
-   control**: `runOf` without its freeing must let L1 SURVIVE (measurement 3 made concrete). Round 9 done: 0000000 (b). Carried: F6's
-   other half, round 7's F10 F11, U4, MX11; P2's `ulimit -f 0` row not built (the hook writes nothing there); systemd < 254 not measurable here.
+   **(2) its 115, the gather.** Round 8 `f7afbfa` (the lease per burst); round 9 reviewed, disposed, building: 0000000 (b). Cut tooling
+   `exchange/round8/r9/` (freeze: `git ls-files -z | xargs -0 cp --parents -t <tree>`). Then a control: `runOf` without its freeing lets L1
+   SURVIVE. Carried: F6's other half, round 7's F10 F11, U4, MX11; P2's `ulimit -f 0` row; systemd < 254 not measurable here.
    🔴 Never `boot.mjs --prove-red` outside `borne` (LESSONS §17). 🔴 Wait on a PID, never `pgrep -f`.
    **A33's race fixed `39029dd`, A77's twin `7eb539a`** (reviewed: `exchange/REVIEW-a33-race-1.md`, nothing blocks) - whether it caused the two
    reds is UNCONFIRMED. **The who glue: branch `wip/who-glue` `37c6673`**, reviewed
