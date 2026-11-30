@@ -8031,6 +8031,29 @@ process.exit(0)
 	// ...and ONLY its own: its pid with another start (a dead process's, the pid reused) is a dead holder - taken by the steal, and nothing left at exit.
 	// By pid alone (F7b, survived) it was held as its own, and release, which reads the start, left the file behind.
 	ok120.itsPidWithAnotherStartIsNotItself = f7f.faulted === false && f7f.ok === true && !f7f.left
+	// ROUND 9 F1 (its R1, measured on f7afbfa: tell()'s loop took tell.lock again after a release that could not unlink it, read itself as F7's holder,
+	// and told the owner 1 592 times in 8 s): F7 IS ITS OWN FILL'S EEXIST ONLY. A lock LEFT by an earlier take of this process - its folder turned
+	// read-only before the release - is a live holder, as before F7: { ok: false, holder: itself }. Control, one variable (the folder writable at the
+	// release): taken again. Positive control: the release did leave it. F7's own case, a filled EEXIST, is aStatFailingOnItsOwnLockIsHeld above.
+	const self9 = join(rB, "self9.mjs")
+	writeFileSync(self9, `import { chmodSync, existsSync } from "node:fs"
+import { dirname } from "node:path"
+const [lp, ro] = process.argv.slice(2), t = await import(process.env.TEAM_URL), l1 = t.takeLock(lp, { waitMs: 0 })
+if (ro === "1") chmodSync(dirname(lp), 0o555)
+l1.release()
+const left = existsSync(lp), l2 = t.takeLock(lp, { waitMs: 0 })
+chmodSync(dirname(lp), 0o755)
+process.stdout.write(JSON.stringify({ first: l1.ok, left, ok: l2.ok, itself: l2.holder ? l2.holder.pid === process.pid : null, why: l2.why || null }))
+process.exit(0)
+`)
+	const f9 = (ro) => { const d9 = join(rB, `self9${ro ? "ro" : "c"}`); mkdirSync(d9, { recursive: true }); const lp9 = join(d9, "a.lock")
+		const r = spawnSync(process.execPath, [self9, lp9, ro ? "1" : ""], { cwd: rB, encoding: "utf8", timeout: 10_000, env: { ...process.env, TEAM_URL: teamUrl7 } })
+		let o = {}; try { o = JSON.parse(r.stdout) } catch {}
+		try { chmodSync(d9, 0o755) } catch {}
+		const leftAtExit = existsSync(lp9); rmSync(d9, { recursive: true, force: true }); return { ...o, leftAtExit } }
+	const f9r = f9(true), f9c = f9(false)
+	ok120.aLockLeftByItsOwnEarlierTakeIsHeld = f9r.first === true && f9r.left === true && f9r.ok === false && f9r.itself === true && !f9r.why && !f9r.leftAtExit
+	ok120.releasedItIsTakenAgain = f9c.first === true && f9c.left === false && f9c.ok === true && !f9c.leftAtExit
 	check("A120 caps refuse past working, windows and available memory with the numbers, a fault refuses and names it, and the count is of sessions, not of what they started",
 		Object.values(ok120).every(Boolean), `${Object.entries(ok120).map(([k, v]) => `${k}=${!!v}`).join("; ")}; ${margins120}`)
 
@@ -9114,6 +9137,45 @@ syncBuiltinESMExports()
 			const q7l = q7(true), q7c = q7(false)
 			ok132.anOldLinkToNothingAtTheTellLockIsNoTeller = q7l.wasLink && q7l.owner === 1 && q7l.bells === 1 && !q7l.pending
 			ok132.withNoLinkTheSameTell = !q7c.wasLink && q7c.owner === 1 && q7c.bells === 1 && !q7c.pending
+
+			// ROUND 9 (exchange/round8/rv9-saved/REVIEW-reopen-gather-9.md, its legs R1-R10 measured on f7afbfa; exchange/WIP-DISPOSITION-reopen-gather-9.md):
+			// each finding the reviewer's own leg, ported, its control one variable away. A run of this fixture still alive after its leg is a red: killed
+			// by its pid, read from /proc by the fixture's own path (as reopensAlive reads it), never by a pattern.
+			const killRuns9 = () => { const k = []; for (const p of readdirSync("/proc").filter((x) => /^\d+$/.test(x))) { try { if (readFileSync(`/proc/${p}/cmdline`, "utf8").includes(`${P2.r}/.comm/bin/reopen.mjs`)) { process.kill(Number(p), "SIGKILL"); k.push(p) } } catch {} } return k }
+			// F1 (R1): `.comm/reopen` TURNING READ-ONLY MID-TELL (a sudo, a remount ro, inside sendPending's tellMs): told once, and the run ends (on f7afbfa
+			// the release could not unlink tell.lock, pending_tell stayed, and the loop took the lock again as F7's holder - itself: the owner told 1 592
+			// times in 8 s). Bounded at both ends: F7 is its own fill's EEXIST only (A120's aLockLeftByItsOwnEarlierTakeIsHeld), and the loop stops on its
+			// own evidence (rec9 below). Positive control: the state landed while tell.lock was held. Control, one variable (writable): told once, cleared.
+			const TL9 = join(RDIR, "tell.lock")
+			const tell9 = (ro) => { reset3(capsFullC({}, { tellMs: 3000 })); send2("boss", "chiefA"); backdate("chiefA", 10_000); mkdirSync(RDIR, { recursive: true })
+				const h = bg([process.execPath, P2.bin("reopen.mjs"), "chiefA", "--root", P2.r], envG)
+				let saw = false; for (const u = Date.now() + 20000; Date.now() < u && !(saw = existsSync(TL9)); nap(5)) {}
+				try { if (saw && ro) chmodSync(RDIR, 0o555)
+					nap(8000); const o = { saw, owner8s: told().length, alive8s: reopensAlive(), pending: !!rec2("chiefA").pending_tell, lockLeft: existsSync(TL9) }
+					chmodSync(RDIR, 0o755); const out = h.wait(30000), killed = killRuns9(); drain()
+					return { ...o, ownerEnd: told().length, done: out.done, killed, run: first(out.stdout) } }
+				finally { chmodSync(RDIR, 0o755); rmSync(TL9, { force: true }) } }
+			const t9r = tell9(true), t9c = tell9(false)
+			ok132.r1PositiveControlTheFolderTurnedReadOnlyMidTell = t9r.saw && t9r.lockLeft && t9r.pending
+			ok132.aTellWhoseFolderTurnsReadOnlyIsBounded = t9r.owner8s <= 2 && t9r.alive8s === 0 && !t9r.killed.length
+			ok132.writableTheTellIsOnceAndCleared = t9c.saw && t9c.owner8s === 1 && t9c.alive8s === 0 && !t9c.pending && !t9c.lockLeft
+			// ...and THE LOOP'S OWN BOUND, alone: the RECORD unwritable, its folder fine - the release unlinks tell.lock and the next take is a fresh fill,
+			// so F7's line is not on this path. The fault has a full disk's shape at the record's temp, once pending_tell is to be cleared (as X4 injects
+			// it at refused.md). Without the bound the loop told the owner at every turn. Positive control: the fault fired. Control, one variable: no fault.
+			const REC9 = join(FK, "rec9.mjs"), recLog9 = join(FK, "rec9.log")
+			writeFileSync(REC9, `import { createRequire, syncBuiltinESMExports } from "node:module"
+const fs = createRequire(import.meta.url)("fs"), real = fs.writeFileSync
+fs.writeFileSync = function (p, d, ...a) { if (typeof p === "string" && /(^|\\/)chiefA\\.json\\.t\\d+$/.test(p) && String(d).includes('"pending_tell": null')) { try { fs.appendFileSync(process.env.A132_REC_LOG, p + "\\n") } catch {} const e = new Error("ENOSPC: injected"); e.code = "ENOSPC"; throw e } return real.call(fs, p, d, ...a) }
+syncBuiltinESMExports()
+`)
+			const rec9 = (fault) => { reset3(capsFullC({}, { tellMs: 500 })); send2("boss", "chiefA"); backdate("chiefA", 10_000); mkdirSync(RDIR, { recursive: true }); rmSync(recLog9, { force: true })
+				const h = bg([process.execPath, P2.bin("reopen.mjs"), "chiefA", "--root", P2.r], fault ? { ...envG, NODE_OPTIONS: `--import=${pathToFileURL(REC9).href}`, A132_REC_LOG: recLog9 } : envG)
+				const out = h.wait(8000), o = { done: out.done, owner: told().length, alive: reopensAlive(), pending: !!rec2("chiefA").pending_tell, fired: lines("rec9.log").length, run: first(out.stdout) }
+				const killed = killRuns9(); drain(); return { ...o, killed } }
+			const rec9f = rec9(true), rec9c = rec9(false)
+			ok132.aRecordThatCannotBeWrittenIsToldOnce = rec9f.fired >= 1 && rec9f.done && rec9f.owner === 1 && rec9f.alive === 0 && /its record cannot be written: told once/.test(rec9f.run)
+			ok132.noFaultItsTellClearsIt = rec9c.fired === 0 && rec9c.done && rec9c.owner === 1 && !rec9c.pending && !/cannot be written/.test(rec9c.run)
+			if (!ok132.aTellWhoseFolderTurnsReadOnlyIsBounded || !ok132.aRecordThatCannotBeWrittenIsToldOnce) console.log(`     A132 round 9 F1: ${JSON.stringify({ t9r, rec9f })}`.slice(0, 900))
 
 			reset3(P2.cfg); ok132.noRound3LegLeavesALock = leftLocks.length === 0
 			if (leftLocks.length) console.log(`     A132 rounds 3-4: a lock left at a reset: ${leftLocks.join(", ")}`)

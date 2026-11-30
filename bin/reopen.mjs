@@ -211,13 +211,15 @@ function oldestAnew(asks) {
 	return asks.find((m) => m.ts > since) || asks[0]
 }
 const pendingRecs = () => { let n = []; try { n = readdirSync(dir).filter((f) => f.endsWith(".json")) } catch {} return n.map((f) => readRec(f.slice(0, -5))).filter((r) => r.pending_tell) }
+// a pending tell, as one: its agent, its mail and when it was noted - what sendPending returns of what it sent
+const tellOf = (r) => `${r.agent} ${r.pending_tell.for} ${r.pending_tell.at}`
 function sendPending() {
 	for (const t0 = Date.now(); Date.now() - t0 < 60_000; nap(100)) {
 		const last = Math.max(0, ...pendingRecs().map((r) => Date.parse(r.pending_tell.at)))
 		if (Date.now() - last >= TELL_MS) break
 	}
 	const recs = pendingRecs()
-	if (!recs.length || gone()) return
+	if (!recs.length || gone()) return []
 	const names = recs.map((r) => r.agent), head = recs[0].pending_tell.line
 	const fresh = recs.filter((r) => r.owner_for !== r.pending_tell.for)
 	if (fresh.length) wake.notifyOwner(root, cfg, fresh.map((r) => r.agent).join(", "), `réouverture : ${fresh[0].pending_tell.line}`)
@@ -235,6 +237,7 @@ function sendPending() {
 	} catch {}
 	for (const r of recs) { const k = r.pending_tell.for
 		note({ owner_for: k, leader_for: leaderTold ? k : null, told_for: leaderTold ? k : null, told_at: new Date().toISOString(), told: r.pending_tell.line, leader_told: leaderTold, pending_tell: null }, r.agent) }
+	return recs.map(tellOf)
 }
 function tell(line, detail, covered = null) {
 	if (dryRun) return
@@ -254,9 +257,13 @@ function tell(line, detail, covered = null) {
 		// (round 7 F4: no bound but the tellers' timing, 2 alarms of 3 tellers measured)
 		if (!t.ok && t.why) { say(`its tell lock cannot be taken (${t.why}): told without it`); sendPending(); return }
 		if (!t.ok) return
-		sendPending()
+		const sent = sendPending()
 		t.release()
-		if (!pendingRecs().length || gone()) return
+		const left = pendingRecs()
+		if (!left.length || gone()) return
+		// ITS OWN BOUND: nothing pending but what it just sent - their records could not be written (round 9 F1, measured: `.comm/reopen` turned
+		// read-only mid-tell kept pending_tell, and this loop told the owner 1 592 times in 8 s). Whatever else holds it, this does.
+		if (left.every((r) => sent.includes(tellOf(r)))) { say("its record cannot be written: told once"); return }
 	}
 }
 
