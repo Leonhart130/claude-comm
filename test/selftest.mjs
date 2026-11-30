@@ -96,7 +96,7 @@ if (INHERITED_AGENT) log(`⚠ CLAUDE_COMM_AGENT=${INHERITED_AGENT} was set and h
 const INHERITED_SIMPLE = process.env.CLAUDE_CODE_SIMPLE
 delete process.env.CLAUDE_CODE_SIMPLE
 if (INHERITED_SIMPLE !== undefined) log(`⚠ CLAUDE_CODE_SIMPLE=${INHERITED_SIMPLE} was set and has been IGNORED for this run — ` +
-	`a bare session runs no hook, and the hook is what this suite measures.`)
+	`its sessions must run their hooks as a real agent's do (a truthy value is bare: no hook).`)
 process.env.CLAUDE_COMM_RUNTIME = mkdtempSync(join(tmpdir(), "comm-selftest-runtime-"))
 const root = mkdtempSync(join(tmpdir(), "comm-selftest-"))
 const app = join(root, "app")

@@ -957,7 +957,8 @@ const REF_AT_MAX = "docs/" + "r".repeat(MAX_REF - 12) + ".md"
 	// A stand-in session in app/: its argv as `claude <flags>`, its declaration as given ("" = none).
 	// No CLAUDE_CODE_SIMPLE of the suite's own (a suite run from a bare session would make every stand-in bare), unless given.
 	const standB = (flags, declared = "", extra = {}, wrap = null) => { const env = { ...process.env, CLAUDE_COMM_AGENT: declared }; delete env.CLAUDE_CODE_SIMPLE
-		const c = spawn(wrap ? wrap[0] : fakeB, [...(wrap ? [...wrap.slice(1), fakeB] : []), "30", ...flags], { cwd: join(rootB, "app"), detached: true, stdio: "ignore", env: { ...env, ...extra } }); kidsB.push(c); return c.pid }
+		const c = spawn(wrap ? wrap[0] : fakeB, [...(wrap ? [...wrap.slice(1), fakeB] : []), "30", ...flags], { cwd: join(rootB, "app"), detached: true, stdio: "ignore", env: { ...env, ...extra } })
+		c.on("error", () => {}); kidsB.push(c); return c.pid } // a wrapper missing (`timeout`) is allSeen's red, never an unhandled 'error' that aborts the suite (88's review 3, G11)
 	const pidsB = () => { try { return JSON.parse(runB("who", "--json")).agents.app.pids } catch { return null } }
 	const seenB = (pids) => { for (const u = Date.now() + 4000; Date.now() < u; nap(50)) { const all = runB("who", "--all"); if (pids.every((p) => all.includes(String(p)))) return true } return false }
 	const goneB = () => { stopB(); for (const u = Date.now() + 4000; Date.now() < u && runB("who", "--all").match(/\(pid \d/); nap(50)); }
@@ -969,7 +970,8 @@ const REF_AT_MAX = "docs/" + "r".repeat(MAX_REF - 12) + ".md"
 	// THE REPORTED CASE: the chief and its `-p --bare` review in one folder - one session, no shared inbox, the review shown off bus.
 	const a = caseB([[], ""], [["-p", "--bare"], ""]), aC = caseB([[], ""], [["-p"], ""])
 	const sharedA = (r) => /SHARE THIS INBOX|has 2 live sessions/.test(r.who)
-	// ...in the other ORDER (88's review 2, G2): a bare verdict carried to the pid read after it hid the chief, and A133 spawned the bare one last
+	// ...in the other ORDER (88's review 2, G2): a bare verdict carried to the pid read after it hid the chief, and A133 spawned the bare one last.
+	// It holds while the review's pid sorts first AS A STRING (`/proc` is read in name order): not across a wrap, nor a power of ten (review 3, G12)
 	const aR = caseB([["-p", "--bare"], ""], [[], ""])
 	// ...under a WRAPPER whose own argv has a `--` (88's review 2, G1: b64e569 cut at the wrapper's `--`, dropping claude's `--bare` - "SHARE"
 	// again). Its control, one variable: `--bare` dropped, the wrapper IS seen as the agent (so the leg is not green for a wrapper `who` cannot see).
@@ -993,9 +995,26 @@ const REF_AT_MAX = "docs/" + "r".repeat(MAX_REF - 12) + ".md"
 	// the NAME is case-sensitive, the value not (Claude Code's own test): a misspelt name is a hooked session that drains its mail,
 	// so read as bare it would be A17's theft made invisible (88's review 1, F2, measured with a real session); nor another name ending in it (X1)
 	const eL = caseB([[], "", { claude_code_simple: "1" }], [[], "", { Claude_Code_Simple: "yes" }], [[], "", { MY_CLAUDE_CODE_SIMPLE: "1" }])
+	// 88's review 3, G8-G9: line 32's three choices, which no stand-in above exercises (each `/bin/sh /…/claude`, one claude element, no newline).
+	// argv[0] IS `claude` (a session typed in a shell - the `^` branch): one session, its review bare; control, `--bare` dropped: two.
+	const standT = (flags, declared = "") => { const env = { ...process.env, CLAUDE_COMM_AGENT: declared }; delete env.CLAUDE_CODE_SIMPLE
+		const c = spawn("/bin/sh", ["-c", 'sleep "$0"; :', "30", ...flags], { argv0: "claude", cwd: join(rootB, "app"), detached: true, stdio: "ignore", env }); c.on("error", () => {}); kidsB.push(c); return c.pid }
+	const caseT = (...specs) => { const pids = specs.map(([f, d, t]) => t ? standT(f, d) : standB(f, d)), seen = seenB(pids)
+		const r = { pids, seen, json: pidsB(), who: runB("who"), all: runB("who", "--all"), sent: runB("sent", "leader") }; goneB(); return r }
+	const t0 = caseT([[], "", 1], [["-p", "--bare"], "", 1]), t0C = caseT([[], "", 1], [["-p"], "", 1])
+	// a NEWLINE in an argument (a multi-line prompt): the line reads to the cmdline's END, so `.` for `[^]` would lose the session
+	const nl = caseB([["-p", "two\nlines"], ""], [["-p", "--bare", "two\nlines"], ""])
+	// a LATER claude element (`--add-dir /x/claude`): the cut is from the FIRST - from the last, the review would be the agent, SHARE
+	const lt = caseB([[], ""], [["-p", "--bare", "--add-dir", "/x/claude"], ""])
+	// NOT claude, an argument only BEGINNING like it (`claudex`, a path under `/x/claude-1000/`): no session, whatever the fixture's path (G9:
+	// a mutant dropping the `$` was killed only by a scratch path holding `/claude-1000`, under the suite's own /tmp it decided like the line)
+	const ncR = (() => { const env = { ...process.env, CLAUDE_COMM_AGENT: "" }; delete env.CLAUDE_CODE_SIMPLE
+		const c = spawn("/bin/sh", ["-c", 'sleep "$0"; :', "30", "claudex", "/x/claude-1000/y"], { cwd: join(rootB, "app"), detached: true, stdio: "ignore", env }); c.on("error", () => {}); kidsB.push(c)
+		const pc = standB([], ""), seen = seenB([pc]); let nc = false; try { nc = readFileSync(`/proc/${c.pid}/cmdline`, "utf8").includes("claudex") } catch {}
+		const r = { pids: [pc], nc: c.pid, ncSeen: nc, seen, json: pidsB(), all: runB("who", "--all") }; goneB(); return r })()
 	const offBus = (r) => /declared OFF-BUS/.test(r.who), stuck = (r) => /STUCK/.test(r.sent), notRunning = (r) => /'app' is not running; lands when relaunched/.test(r.sent)
 	const ok133 = {
-		theMailWasSent: mailB.status === 0, allSeen: [a, aR, w, wC, aC, aD, b, bC, n, nC, q, q2, e1, eYes, e0, e2, eL].every((r) => r.seen),
+		theMailWasSent: mailB.status === 0, allSeen: [a, aR, w, wC, t0, t0C, nl, lt, ncR, aC, aD, b, bC, n, nC, q, q2, e1, eYes, e0, e2, eL].every((r) => r.seen),
 		theChiefIsOneSession: same(a.json, [a.pids[0]]) && !sharedA(a),
 		theReviewIsShownOffBusBare: line(a.all, new RegExp(`off bus \\(--bare\\).*\\(pid ${a.pids[1]}\\)`)),
 		withoutBareItIsTwo: same(aC.json, aC.pids) && sharedA(aC),
@@ -1012,6 +1031,11 @@ const REF_AT_MAX = "docs/" + "r".repeat(MAX_REF - 12) + ".md"
 		aTruthySimpleIsBare: same(e1.json, []) && same(eYes.json, []) && line(e1.all, /off bus \(--bare\)/),
 		aFalsySimpleIsTheAgent: same(e0.json, e0.pids) && same(e2.json, e2.pids),
 		aMisspeltNameIsTheAgent: inB(eL, 0) && inB(eL, 1), anotherNameEndingInItIsTheAgent: inB(eL, 2),
+		aTypedClaudeIsOneSession: same(t0.json, [t0.pids[0]]) && line(t0.all, new RegExp(`off bus \\(--bare\\).*\\(pid ${t0.pids[1]}\\)`)),
+		withoutBareTwoTypedAreTwo: same(t0C.json, t0C.pids),
+		aNewlineInAPromptIsStillASession: inB(nl, 0) && !inB(nl, 1) && line(nl.all, new RegExp(`off bus \\(--bare\\).*\\(pid ${nl.pids[1]}\\)`)),
+		aLaterClaudeArgumentLeavesItBare: same(lt.json, [lt.pids[0]]) && !sharedA(lt),
+		aNameOnlyBeginningWithClaudeIsNoSession: ncR.ncSeen && same(ncR.json, ncR.pids) && !ncR.all.includes(`pid ${ncR.nc})`),
 	}
 	check("A133 a `claude --bare` is no session of its folder's agent: no shared inbox, no declaration, shown off bus",
 		Object.values(ok133).every(Boolean),

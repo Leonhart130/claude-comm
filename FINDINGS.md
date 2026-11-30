@@ -305,12 +305,21 @@ first. **G3** `test/selftest.mjs` passed the suite's `CLAUDE_CODE_SIMPLE` to its
 `CLAUDE_COMM_AGENT` is (by reading; selftest not run). Measured: A133 22 legs over 28 stand-ins, green; b64e569's line red on exactly
 `aWrappersOwnDashDashLeavesItBare` (its control, `--bare` dropped: the wrapper IS the agent), a sticky `bare` (M5) on exactly
 `theChiefAfterItsReviewIsOneSession`, the first-argument-only variant on 8; review 1's 15 mutants as before (N5 equivalent).
+**Its third review** (`exchange/REVIEW-88-bare-3.md`, disposition `exchange/WIP-DISPOSITION-88-bare-3.md`): line 32 right (0 differences
+from Claude Code's own reading over 1M cmdlines but G10's shape), the merge clean. **G8** three mutants of the line survived A133 - `^`
+dropped (a TYPED `claude`, argv0 exactly that, vanished: 2 of 5 live sessions run so), `.` for `[^]` (a newline in a prompt vanished),
+the cut from the LAST claude element (`--add-dir /x/claude`, the agent: SHARE) - because every stand-in was `/bin/sh /…/claude`, one
+element, no newline → four cases. **G9** `$` dropped was killed only by the scratch path's `/claude-1000` (under the suite's own /tmp it
+decides like the line, computed): a widening mutant run under such a path proves nothing unless the leg for it is among its red →
+`claudex /x/claude-1000/y` is no session, whatever the path. **G11** a missing `timeout` would have been an unhandled spawn
+'error', aborting the suite at its next await → handled, `allSeen` red.
 **Answered by it, from F5:** the variable skips hooks on its own - a run past the login (its `apiKeyHelper` ran) fired no
 hook and kept its mail, the same run without it drained; the value set is Claude Code's exactly; `--bare` as another flag's
 value is bare to Claude Code too (`includes`), so `who` agrees there.
 **Named, not fixed:** **F6** a WRAPPER is counted as a session - the liveness test matches `claude` as any argument, so
 `timeout 30 claude -p` is two sessions, "2 SESSIONS SHARE" again by another door (the release before's too; testing argv0, as
-`sessionPid` does, would drop it). **F7** the default `who` still prints a ⚠ "WRITING" line per bare review (`--all` alone
+`sessionPid` does, would drop it). So does **G10** (review 3): a wrapper with a claude-named argument before its own `--`
+(`time -o …/claude -- claude -p --bare`) is the agent, as on b64e569 - the leftmost element is the wrapper's; contrived, and F6's cure. **F7** the default `who` still prints a ⚠ "WRITING" line per bare review (`--all` alone
 shows it apart; counting it apart needs bytes A22 has not). **F8** the bus's own commands run INSIDE a bare session act as the
 agent it inherited (`dismiss` measured), as before. **F9** by reading: `close --agent <chief>` is no longer refused by its own
 background review, and the window's end may take it - "a child job running" as not at rest, later.
