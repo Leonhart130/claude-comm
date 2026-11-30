@@ -234,17 +234,21 @@ export function takeLock(path, { waitMs = 30_000 } = {}) {
 	// removes itself, and a failed open removes nothing (round 6 F2).
 	const cannot = (e) => ({ ok: false, why: e.code === "EEXIST" || e.code === "ENOTDIR" ? notAFolder(dirname(path)) : e.code || e.message })
 	let holder = null
+	const held = () => {
+		const release = () => { const h = read(); if (h && h.pid === me.pid && h.start === me.start) try { unlinkSync(path) } catch {} }
+		process.on("exit", release)
+		return { ok: true, release }
+	}
 	for (const t0 = Date.now(); ; nap(50)) {
 		// its own step: `.comm/reopen` a FILE makes mkdir throw EEXIST, which the write's catch below read as "held" (round 5 F2's p9)
 		try { mkdirSync(dirname(path), { recursive: true }) } catch (e) { return cannot(e) }
 		const made = createFilled(path, JSON.stringify(me))
-		if (!made) {
-			const release = () => { const h = read(); if (h && h.pid === me.pid && h.start === me.start) try { unlinkSync(path) } catch {} }
-			process.on("exit", release)
-			return { ok: true, release }
-		}
+		if (!made) return held()
 		if (made.code !== "EEXIST") return cannot(made)
 		holder = read()
+		// A HOLDER THAT IS THIS PROCESS is held (round 8 F7, measured: a `stat` failing on the file it had just filled read as another's EEXIST,
+		// and it waited its whole waitMs on itself, then left the lock with its pid). Its pid, start and boot all its own: it wrote that file.
+		if (holder && me.start != null && holder.pid === me.pid && holder.start === me.start && holder.boot === me.boot) return held()
 		if (holder && holder.pid === process.ppid) return { ok: true, lent: true, release: () => {} }
 		// a holder killed: gone by (pid, start, boot). A file with no JSON is a writer between its two calls, or one that died there: old, it is gone too.
 		if (isStale(holder)) {
