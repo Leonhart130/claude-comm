@@ -113,15 +113,36 @@ const note = (o, a = agent) => { if (gone()) process.exit(0); try { mkdirSync(di
 // unit's run tries again by the same bounded chain - its count needs no write since round 4, and "no timer" stranded the mail a disk full for one
 // minute at a gather's end had refused, until a hook (round 5 F2). A dry run probes it, taking nothing: it said "would open it now" there.
 const KITTEN_MS = 3000, SYSTEMD_MS = 10_000, RETRIES = 6
+let chainN = null   // this run's place in its chain, as retryLater counted it
 if (dryRun) {
 	const f = team.lockFault(join(dir, `${agent}.lock`)); if (f) { say(`would be refused: its lock cannot be taken (${f}): nothing opens it until it can`); process.exit(0) }
-	// what the record says of a chain, as what it is: the last retry written under the lock, never "armed" - a chain that ran without the lock wrote none (round 5 F6)
-	const r = readRec().retry
-	if (r && Number.isInteger(r.n)) say(`the record's last retry: try ${r.n + 1} of ${RETRIES}, ${r.unit}, due ${hhmm(Date.parse(r.at))}; a chain under way writes no file - systemctl --user list-timers 'comm-reopen-*' shows it`)
+	// what the record says of a chain, as what it is: the last retry written under the lock, never "armed" - a chain that ran without the lock wrote none (round 5 F6).
+	// THIS BURST'S, with a date (round 6 F9, measured: an older mail's retry kept in the record was said as the chain's, and a malformed one as NaN:NaN)
+	const r = readRec().retry, a0 = team.asksFor(root, agent) || [], o0 = a0.length ? oldestAnew(a0) : null
+	if (r && Number.isInteger(r.n) && o0 && r.for === (o0.id || o0.ts) && Number.isFinite(Date.parse(r.at))) say(`the record's last retry: try ${r.n + 1} of ${RETRIES}, ${r.unit}, due ${hhmm(Date.parse(r.at))}; a chain under way writes no file - systemctl --user list-timers 'comm-reopen-*' shows it`)
 	if (TRY) say(`this run is try ${TRY.n + 1} of ${RETRIES} of a chain (COMM_REOPEN_TRY)`)
 }
+/**
+ * 🔴 TOLD WITH NOTHING WRITTEN (round 6 F3, measured: an agent lock its folder cannot take ran a chain of 6 tries, owner told 0, leader 0, while the
+ * launch lock's told once). A tell is noted in the record, and the record is where the lock could not be: so the chain is the bound - its first try
+ * and its spent one tell the owner and ring the leader at once, at refused.md if it can be written, else at the record or the config (a pointer must
+ * exist). Two alarms a burst at most; a hook's run is unbounded, so silent, as before.
+ */
+function alarmUnrecorded(line, detail) {
+	wake.notifyOwner(root, cfg, agent, `réouverture : ${line}`)
+	if (agent === cfg.leader) return
+	let ref = join(dir, "refused.md")
+	try { writeFileSync(ref, `# Not reopened (${new Date().toISOString()})\n\n## ${agent}\n\n${detail}\n\nNothing could be recorded: this is said at the chain's first try and its last.\n`) } catch { ref = [recOf(agent), join(root, ".comm", "config.json")].find((f) => existsSync(f)) }
+	const s = spawnSync(process.execPath, [join(HERE, "comm.mjs"), "send", cfg.leader, "--from", agent, "--kind", "blocked", "--ref", relative(join(root, cfg.agents[agent] ?? "."), ref), "--note", `reopen of ${agent}: ${line}`.slice(0, 200)],
+		{ cwd: root, encoding: "utf8", timeout: 5000, env: { ...process.env, CLAUDE_COMM_AGENT: cfg.leader } })
+	if (s.status === 0) spawnSync(process.execPath, [join(HERE, "wake.mjs"), "--root", root, "--agent", cfg.leader], { cwd: root, stdio: "ignore", timeout: 10_000 })
+}
 const agentLock = dryRun ? {} : team.takeLock(join(dir, `${agent}.lock`), { waitMs: UNIT ? KITTEN_MS + 2 * SYSTEMD_MS + 5000 : 0 })
-if (!dryRun && !agentLock.ok && agentLock.why) { say(`its lock cannot be taken (${agentLock.why}): nothing opens it until it can.${UNIT ? retryLater(false) : " A later hook or a close looks."}`); process.exit(0) }
+if (!dryRun && !agentLock.ok && agentLock.why) {
+	const more = UNIT ? retryLater(false) : " A later hook or a close looks."
+	if (UNIT && chainN !== null && (chainN === 0 || chainN >= RETRIES)) alarmUnrecorded(`son verrou ne peut pas être pris (${agentLock.why})`, `Its lock .comm/reopen/${agent}.lock cannot be taken (${agentLock.why}): nothing opens it until it can.${more}`)
+	say(`its lock cannot be taken (${agentLock.why}): nothing opens it until it can.${more}`); process.exit(0)
+}
 if (!dryRun && !agentLock.ok) { say(`another reopening of it is under way.${UNIT ? retryLater(false) : ""}`); process.exit(0) }
 // its own end: an arm below writes it again (1a F10: every exit of a fired run left an `until` in the past)
 if (UNIT && !dryRun && (readRec().gathering || {}).unit === UNIT) note({ gathering: null })
@@ -180,6 +201,9 @@ function tell(line, detail, covered = null) {
 	note({ pending_tell: { line, detail, for: key, at: new Date().toISOString() } })
 	for (;;) {
 		const t = team.takeLock(join(dir, "tell.lock"), { waitMs: 0 })
+		// A TELL LOCK THAT CANNOT BE TAKEN is no other teller (round 6 F8, measured: a directory left at tell.lock silenced every alarm of the project,
+		// its pending_tell left): told without it - by two tellers at once at worst, never by nobody
+		if (!t.ok && t.why) { say(`its tell lock cannot be taken (${t.why}): told without it`); sendPending(); return }
 		if (!t.ok) return
 		sendPending()
 		t.release()
@@ -312,6 +336,7 @@ function retryLater(locked = true) {
 	const key = o.id || o.ts, h = createHash("sha1").update(String(key)).digest("hex").slice(0, 12), r0 = readRec().retry
 	const was = (v) => (Number.isInteger(v) && v >= 0 ? v : -1)
 	const n = 1 + Math.max(r0 && r0.for === key ? was(r0.n) : -1, TRY && TRY.h === h ? TRY.n : -1)
+	chainN = n
 	if (n >= RETRIES) return ` No timer tries again: ${RETRIES} tries spent; a later hook or a close looks.`
 	const ms = Math.min(Math.max(RETRY_MS, 60_000) * 2 ** n, 3600_000), t = arm(ms, o, true, `${h}:${n}`)
 	if (!t.ok) return ` No timer to try again (${t.why}): a later hook or a close looks.`
@@ -373,7 +398,10 @@ const clean = (r) => String(r.stderr || "").replace(/^✗ /, "").trim() || (r.er
 if (!dryRun) { const u = usageNow(); if (!u.ok) refuseUsage(u) }
 // launch.mjs's own refusals, every one of them, before queueing: --print refuses exactly as the launch does (A53). A17 is the mechanism working: whoever opened it first has it.
 const checked = spawnSync(process.execPath, [...argv, "--print"], { cwd: root, encoding: "utf8", timeout: 30_000, env })
-if (dryRun) { say(checked.status === 0 ? `would open it now, for ${asks.length} message(s), the newest ${newest}` : `would be refused: ${clean(checked)}`); process.exit(0) }
+// AND THE PROJECT'S LAUNCH LOCK, which the run takes past this point (round 6 F4, measured: `.comm` unwritable, the dry run said "would open it now"
+// where the run said EACCES - `--print` takes no lock)
+const launchFault = dryRun && checked.status === 0 ? team.lockFault(join(root, ".comm", "launch.lock")) : null
+if (dryRun) { say(checked.status !== 0 ? `would be refused: ${clean(checked)}` : launchFault ? `would be refused: the project's launch lock cannot be taken (${launchFault}): a later hook looks again` : `would open it now, for ${asks.length} message(s), the newest ${newest}`); process.exit(0) }
 if (checked.status !== 0) {
 	if (/already running/.test(clean(checked))) { say("already running"); process.exit(0) }
 	refuse(clean(checked))

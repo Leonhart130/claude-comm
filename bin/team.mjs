@@ -14,7 +14,7 @@
  * Only --board and --withdraw write: the board its reader's last look (.comm/board/<reader>), --withdraw the caller's request, gone, and its record.
  * Out of comm.mjs because the bus is capped at one Read call (A22) and only a start message, launch.mjs, close.mjs and the board need these. FINDINGS.md#teams, #teams-b
  */
-import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, readdirSync, unlinkSync, statSync, lstatSync } from "node:fs"
+import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, readdirSync, unlinkSync, statSync, lstatSync, openSync, writeSync, closeSync, fstatSync } from "node:fs"
 import { spawnSync } from "node:child_process"
 import { join, dirname, resolve, relative } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -169,18 +169,47 @@ export function capsCheck(cfg, state) {
 }
 
 // ── ONE LAUNCH AT A TIME: caps read and window opened under one lock, or a burst of reopenings all read the same room ──
-const notAFolder = (d) => `not a folder: ${d}`
+// the component that is NOT a folder, walking up: `x/sub` with `x` a file names `x`, not the `sub` that does not exist (round 6 F12, A5)
+const notAFolder = (d) => { for (let x = d; ; x = dirname(x)) { let s = null; try { s = statSync(x) } catch {} if (s) return `not a folder: ${s.isDirectory() ? d : x}`; if (dirname(x) === x) return `not a folder: ${d}` } }
 /**
- * What taking the lock at `path` would meet, with nothing taken: a one-byte probe beside it, removed at once. Null when it can be written. A
- * dry run's (round 5 F2: it said "would open it now" where the run itself said EACCES - it never takes the lock, so it could not see).
+ * 🔴 OPEN, THEN FILL: null when `p` was created and filled, else the error. A failed OPEN made nothing, so it removes nothing: EMFILE, ENFILE and
+ * ENOMEM come before the path is looked at, and what is there is ANOTHER process's lock (round 6 F2, measured: round 5's one exclusive write
+ * removed "what it made" on any error, and unlinked a live holder's lock - a second taker then held it too; EMFILE). Only a fill that fails after
+ * OUR open removes the file, and only while the path is still that file (its inode, read with the file still open: a stall of over 5 s lets a
+ * stale read replace it).
+ */
+function createFilled(p, data) {
+	let fd
+	try { fd = openSync(p, "wx") } catch (e) { return e }
+	let err = null
+	try { const b = Buffer.from(String(data)); for (let o = 0; o < b.length; ) o += writeSync(fd, b, o) } catch (e) { err = e }
+	if (err) try { const a = fstatSync(fd), s = statSync(p); if (a.ino === s.ino && a.dev === s.dev) unlinkSync(p) } catch {}
+	try { closeSync(fd) } catch (e) { if (!err) { err = e; try { unlinkSync(p) } catch {} } }
+	return err
+}
+/**
+ * What taking the lock at `path` would meet, with nothing taken: a one-byte probe where the take would write, removed at once. Null when it can be
+ * written. A dry run's (round 5 F2: it said "would open it now" where the run itself said EACCES - it never takes the lock, so it could not see).
+ * WHAT THE TAKE WOULD MEET, state by state (round 6 F6, measured: four states read otherwise): a directory at the lock's path is EISDIR to the
+ * take; a folder that is a link to nothing, ENOENT to its mkdir; a missing folder, and its missing parents, the take makes - so the probe goes in
+ * the first that exists. A probe's name is its own (pid and a random part): a pid recycled after a dry run killed between its two calls found the
+ * one left, and read EEXIST.
  */
 export function lockFault(path) {
+	try { if (lstatSync(path).isDirectory()) return "EISDIR" } catch {}
 	let d = dirname(path)
-	try { if (!statSync(d).isDirectory()) return notAFolder(d) } catch (e) { if (e.code !== "ENOENT") return e.code || e.message; d = dirname(d) }
-	const probe = join(d, `.lockprobe-${process.pid}`)
-	try { writeFileSync(probe, "x", { flag: "wx" }) } catch (e) { if (e.code !== "EEXIST") try { unlinkSync(probe) } catch {} return e.code === "ENOTDIR" ? notAFolder(d) : e.code || e.message }
-	try { unlinkSync(probe) } catch {}
-	return null
+	for (;;) {
+		let s = null
+		try { s = statSync(d) } catch (e) { if (e.code === "ENOTDIR") return notAFolder(d); if (e.code !== "ENOENT") return e.code || e.message }
+		if (s) { if (!s.isDirectory()) return notAFolder(d); break }
+		try { lstatSync(d); return "ENOENT" } catch {}
+		if (dirname(d) === d) return "ENOENT"
+		d = dirname(d)
+	}
+	const probe = join(d, `.lockprobe-${process.pid}-${Math.random().toString(36).slice(2, 10)}`)
+	const e = createFilled(probe, "x")
+	if (!e) try { unlinkSync(probe) } catch {}
+	return !e ? null : e.code === "ENOTDIR" ? notAFolder(d) : e.code || e.message
 }
 /**
  * Taken, or { ok: false, holder }, or { ok: false, why } when its folder cannot take it. A holder whose process is gone is no holder; a parent
@@ -195,31 +224,29 @@ export function takeLock(path, { waitMs = 30_000 } = {}) {
 	const isStale = (h) => { if (h) return processState(h) === "gone"; try { return Date.now() - statSync(path).mtimeMs > 5000 } catch { return false } }
 	// 🔴 A FOLDER THAT CANNOT TAKE IT is no holder, WHATEVER IS LEFT IN IT (round 5 F2, measured): only the first creation said why; behind a
 	// leftover (a dead holder's lock, the empty file a failed write leaves) the same EACCES, EROFS or ENOSPC came from the steal, was swallowed, and
-	// read as "held" - 28 s, then "under way", of a holder that was dead. Every write this makes is exclusive (wx), so one that fails with anything
-	// but EEXIST created nothing, or created the file it then could not fill: removing it removes only its own.
-	const cannot = (e, made) => { if (made) try { unlinkSync(made) } catch {}
-		return { ok: false, why: e.code === "EEXIST" || e.code === "ENOTDIR" ? notAFolder(dirname(path)) : e.code || e.message } }
+	// read as "held" - 28 s, then "under way", of a holder that was dead. Every write this makes is `createFilled`'s: a file it could not fill it
+	// removes itself, and a failed open removes nothing (round 6 F2).
+	const cannot = (e) => ({ ok: false, why: e.code === "EEXIST" || e.code === "ENOTDIR" ? notAFolder(dirname(path)) : e.code || e.message })
 	let holder = null
 	for (const t0 = Date.now(); ; nap(50)) {
 		// its own step: `.comm/reopen` a FILE makes mkdir throw EEXIST, which the write's catch below read as "held" (round 5 F2's p9)
 		try { mkdirSync(dirname(path), { recursive: true }) } catch (e) { return cannot(e) }
-		try {
-			writeFileSync(path, JSON.stringify(me), { flag: "wx" })
+		const made = createFilled(path, JSON.stringify(me))
+		if (!made) {
 			const release = () => { const h = read(); if (h && h.pid === me.pid && h.start === me.start) try { unlinkSync(path) } catch {} }
 			process.on("exit", release)
 			return { ok: true, release }
-		} catch (e) { if (e.code !== "EEXIST") return cannot(e, path) }
+		}
+		if (made.code !== "EEXIST") return cannot(made)
 		holder = read()
 		if (holder && holder.pid === process.ppid) return { ok: true, lent: true, release: () => {} }
 		// a holder killed: gone by (pid, start, boot). A file with no JSON is a writer between its two calls, or one that died there: old, it is gone too.
 		if (isStale(holder)) {
 			const steal = `${path}.steal`
-			let mine = false
-			try { writeFileSync(steal, String(process.pid), { flag: "wx" }); mine = true } catch (e) {
-				if (e.code !== "EEXIST") return cannot(e, steal)
-				// another taker's, or one that died there: old, it goes - and a folder that cannot let it go cannot take the lock either
-				try { if (Date.now() - statSync(steal).mtimeMs > 5000) unlinkSync(steal) } catch (e2) { if (e2.code !== "ENOENT") return cannot(e2) }
-			}
+			const se = createFilled(steal, String(process.pid)), mine = !se
+			if (se && se.code !== "EEXIST") return cannot(se)
+			// another taker's, or one that died there: old, it goes - and a folder that cannot let it go cannot take the lock either
+			if (se) try { if (Date.now() - statSync(steal).mtimeMs > 5000) unlinkSync(steal) } catch (e2) { if (e2.code !== "ENOENT") return cannot(e2) }
 			if (mine) {
 				let stolen = false, err = null
 				try { if (isStale(read())) { unlinkSync(path); stolen = true } } catch (e) { if (e.code !== "ENOENT") err = e }

@@ -7900,6 +7900,31 @@ else if(a.includes("set-user-vars")){if(fs.existsSync(D+"/nomark"))process.exit(
 	ok120.theProbeSeesWhatTheLockWouldMeet = lfRo === "EACCES" && lf(join(rB, "nf", "x.lock")) === `not a folder: ${join(rB, "nf")}` && lf(join(roDir, "x.lock")) === null
 		&& lf(join(rB, "not-yet", "x.lock")) === null && !existsSync(join(rB, "not-yet")) && probes(roDir).length === 0 && probes(rB).length === 0
 	rmSync(join(rB, "nf"), { force: true }); rmSync(fz, { recursive: true, force: true })
+	// ROUND 6 F2: A TAKER THAT CANNOT EVEN OPEN (its fd table full: EMFILE comes before the path is looked at) removes nothing. Round 5's "removes
+	// what it made" unlinked the LIVE holder's lock here, and the next taker held it too (measured on 0ab16fc). Control, one variable (free fds): held.
+	const lp6 = join(rB, "e1.lock"); writeFileSync(lp6, holderOf(S2.boss.pid))
+	const holdsLp6 = () => { try { return JSON.parse(readFileSync(lp6, "utf8")).pid === S2.boss.pid } catch { return false } }
+	const emf = spawnSync("sh", ["-c", 'ulimit -n 64; exec "$0" -e "$1"', process.execPath, `const fs=require("fs");import(${teamJs}).then((t)=>{const fds=[];for(;;){try{fds.push(fs.openSync("/dev/null","r"))}catch{break}}` +
+		`const l=t.takeLock(${JSON.stringify(lp6)},{waitMs:0});for(const f of fds)fs.closeSync(f);process.stdout.write(l.ok+" "+l.why);process.exit(0)})`], { encoding: "utf8", timeout: 4000, cwd: rB })
+	ok120.aTakerThatCannotOpenRemovesNothing = emf.stdout === "false EMFILE" && holdsLp6()
+	ok120.withFreeFdsTheLiveHolderHolds = lockIn(lp6).stdout === "false undefined" && holdsLp6()
+	rmSync(lp6, { force: true })
+	// ROUND 6 F5-F6: WHAT THE TAKE WOULD MEET, and the probe the same, state by state: a directory at the lock's path, 6 s old (EISDIR - the stale
+	// path's unlink error is what says it); the probe's own write refused (ulimit -f 0: EFBIG, no probe left); a missing folder in a folder that cannot
+	// take it (EACCES); the folder a link to nothing (ENOENT); a FILE ABOVE the folder, the one named (not the folder below it, which does not exist);
+	// a missing folder and its missing parent, both made by the take. On 0ab16fc the probe said null, -, -, null, ENOTDIR and ENOENT.
+	const dl6 = join(rB, "dl.lock"); mkdirSync(dl6); old6(dl6)
+	const faultIn = (p, pre = "") => spawnSync("sh", ["-c", `${pre}exec "$0" -e "$1"`, process.execPath, `import(${teamJs}).then((t)=>{process.stdout.write(String(t.lockFault(${JSON.stringify(p)})));process.exit(0)})`], { encoding: "utf8", timeout: 4000, cwd: rB }).stdout
+	const fz6 = join(rB, "fz6"); mkdirSync(fz6, { recursive: true })
+	chmodSync(roDir, 0o500); const roMissing = [lf(join(roDir, "missing", "x.lock")), lockIn(join(roDir, "missing", "x.lock")).stdout]; chmodSync(roDir, 0o755)
+	symlinkSync(join(rB, "nowhere6"), join(rB, "dang6")); writeFileSync(join(rB, "nf5"), "x")
+	ok120.aDirectoryAtTheLockIsSaid = lockIn(dl6).stdout === "false EISDIR" && lf(dl6) === "EISDIR"
+	ok120.aProbeThatCannotBeFilledSaysSoAndLeavesNone = faultIn(join(fz6, "x.lock"), "ulimit -S -f 0; ") === "EFBIG" && probes(fz6).length === 0 && faultIn(join(fz6, "x.lock")) === "null"
+	ok120.aMissingFolderIsProbedInItsParent = roMissing[0] === "EACCES" && roMissing[1] === "false EACCES"
+	ok120.aFolderLinkedToNothingIsENOENT = lf(join(rB, "dang6", "x.lock")) === "ENOENT" && lockIn(join(rB, "dang6", "x.lock")).stdout === "false ENOENT"
+	ok120.aFileAboveTheFolderIsTheOneNamed = lockIn(join(rB, "nf5", "sub", "x.lock")).stdout === `false not a folder: ${join(rB, "nf5")}` && lf(join(rB, "nf5", "sub", "x.lock")) === `not a folder: ${join(rB, "nf5")}`
+	ok120.aMissingParentTooIsMadeByTheTake = lf(join(rB, "nope6", "deeper", "x.lock")) === null && !existsSync(join(rB, "nope6"))
+	rmSync(dl6, { recursive: true, force: true }); rmSync(fz6, { recursive: true, force: true }); rmSync(join(rB, "dang6"), { force: true }); rmSync(join(rB, "nf5"), { force: true })
 	// ALL AT ONE INSTANT, many rounds in one process each, and each holder holding past a loser's next try (50 ms): only then can a second holder exist while the first still holds.
 	// Its first form (a process per round, 15 ms held) stayed green with no steal guard, 15 of 15, and again at 40 ms: a mutant said so, twice.
 	const stamp = join(rB, "stamps"), STALE = JSON.stringify({ pid: 999999, start: 1, boot: reg.bootId() }), ROUNDS = 20, PERIOD = 220
@@ -8724,20 +8749,26 @@ if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,""),U=D+"/sd-un
 			const r5ro = (alive) => { reset3(capsOkC()); send2("boss", "chiefA"); backdate("chiefA", 10_000); mkdirSync(RDIR, { recursive: true })
 				const lh = alive ? holdLock(ALOCK, 20000) : null; if (lh) waitFor(ALOCK); else writeFileSync(ALOCK, deadLock)
 				chmodSync(RDIR, 0o555); let run = "", unit = "", t = 0
-				try { run = first(reopenOf().stdout); if (!alive) { const t0 = Date.now(); unit = first(reopenOf([], UENV("comm-reopen-a132-r5ro")).stdout); t = Date.now() - t0 } drain() }
+				let hookOwner = -1
+				try { run = first(reopenOf().stdout); drain(); hookOwner = told().length; if (!alive) { const t0 = Date.now(); unit = first(reopenOf([], UENV("comm-reopen-a132-r5ro")).stdout); t = Date.now() - t0 } drain() }
 				finally { chmodSync(RDIR, 0o755); if (lh) dropLock(lh, ALOCK); rmSync(ALOCK, { force: true }) }
-				return { run, unit, t, arms: sdCalls().length, tries: sdCalls().map((c) => flag(c, "--setenv=COMM_REOPEN_TRY=")), launches: fkLaunches().length } }
+				return { run, unit, t, arms: sdCalls().length, tries: sdCalls().map((c) => flag(c, "--setenv=COMM_REOPEN_TRY=")), launches: fkLaunches().length, hookOwner, owner: told().length, bells: bells() } }
 			const r5d = r5ro(false), r5l = r5ro(true)
 			ok132.aDeadLockInAnUnwritableFolderSaysWhy = /its lock cannot be taken \(EACCES\): nothing opens it until it can\. A later hook or a close looks\./.test(r5d.run) && r5d.launches === 0
 			ok132.andItsUnitTriesAgainAtOnce = /its lock cannot be taken \(EACCES\)[^|]*A timer tries again at \S+ \(1 of 6;/.test(r5d.unit) && r5d.t < 10_000 && r5d.arms === 1 && /:0$/.test(r5d.tries[0] || "")
 			ok132.aLiveLockThereIsUnderWay = /another reopening of it is under way\./.test(r5l.run) && r5l.launches === 0 && r5l.arms === 0
+			// ROUND 6 F3: SAID TO SOMEBODY with nothing written: the unit's run, its chain's first try, tells the owner and rings the leader (on 0ab16fc:
+			// 0 and 0, the six tries included). Control, one variable (a hook's run, unbounded): silent.
+			ok132.anUnrecordableLockTellsAtTheChainsFirstTry = r5d.hookOwner === 0 && r5d.owner === 1 && r5d.bells === 1
 			// F2 (the bound): THE CHAIN ON SUCH A LOCK stops at six, its count in the unit - nothing can be written there. Control: v1rec, the record unwritable.
 			const r5chain = (() => { reset3(capsOkC()); send2("boss", "chiefA"); backdate("chiefA", 10_000); mkdirSync(RDIR, { recursive: true }); writeFileSync(ALOCK, deadLock); chmodSync(RDIR, 0o555)
 				const runs = []
 				try { runs.push(first(reopenOf([], UENV("comm-reopen-a132-r5c")).stdout)); for (let i = 0; i < 8; i++) { const c = sdCalls()[i]; if (!c) break; runs.push(first(runOf(c).stdout)) } drain() }
 				finally { chmodSync(RDIR, 0o755); rmSync(ALOCK, { force: true }) }
-				return { runs, acts: sdCalls().map(act) } })()
+				return { runs, acts: sdCalls().map(act), owner: told().length, bells: bells() } })()
 			ok132.anUnwritableLockChainStopsAtSix = JSON.stringify(r5chain.acts) === JSON.stringify([60000, 120000, 240000, 480000, 960000, 1920000]) && /6 tries spent/.test(r5chain.runs[r5chain.runs.length - 1] || "")
+			// ...and over the whole chain, twice: its first try and its spent one, never the four between (round 6 F3: the bound is the chain's)
+			ok132.andItsChainTellsTwiceAtMost = r5chain.owner === 2 && r5chain.bells === 2
 			// F2 (A3): EVERY WRITE REFUSED (ulimit -f 0, ENOSPC's shape: the file created, the write refused): said, a retry armed, and no empty lock left to send
 			// the next run down the steal (on b1e2998: "no timer", then "under way" 28 s later behind the empty file it left). The fake's own limit is lifted
 			// (its log is a write). Control, one variable (no limit): it goes on, refused at the caps.
@@ -8754,7 +8785,9 @@ if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,""),U=D+"/sd-un
 			// F2 (p5): THE DRY RUN SEES IT, taking nothing (on b1e2998: "would open it now" where the run said EACCES). Control, one variable (writable): would open.
 			const r5dry = (ro) => { reset3(capsOkC()); send2("boss", "chiefA"); backdate("chiefA", 10_000); mkdirSync(RDIR, { recursive: true }); if (ro) chmodSync(RDIR, 0o555)
 				try { return first(reopenOf(["--dry-run"]).stdout) } finally { chmodSync(RDIR, 0o755) } }
-			ok132.aDryRunSeesTheLockItCannotTake = /would be refused: its lock cannot be taken \(EACCES\)/.test(r5dry(true))
+			// and says ONLY that (round 6, M2 survived: `first()` joins every line, so a "would open it now" after the refusal went unseen)
+			const r5dryRo = r5dry(true)
+			ok132.aDryRunSeesTheLockItCannotTake = /would be refused: its lock cannot be taken \(EACCES\)/.test(r5dryRo) && !/would open/.test(r5dryRo)
 			ok132.writableTheDryRunWouldOpen = /would open it now/.test(r5dry(false))
 			// F2 (p9): ITS FOLDER A FILE is named (on b1e2998: mkdir's EEXIST read as "held": "under way"). Control: every leg above, a folder.
 			const r5nf = (() => { reset3(capsOkC()); send2("boss", "chiefA"); backdate("chiefA", 10_000); rmSync(RDIR, { recursive: true, force: true }); writeFileSync(RDIR, "x")
@@ -8765,8 +8798,24 @@ if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,""),U=D+"/sd-un
 			const C5 = join(P2.r, ".comm")
 			const r5ll = (() => { reset3(capsOkC()); send2("boss", "chiefA"); backdate("chiefA", 10_000); mkdirSync(RDIR, { recursive: true }); chmodSync(C5, 0o555)
 				let run = ""; try { run = first(reopenOf([], UENV("comm-reopen-a132-r5ll")).stdout); drain() } finally { chmodSync(C5, 0o755) }
-				return { run, owner: told(), launches: fkLaunches().length } })()
+				return { run, owner: told(), launches: fkLaunches().length, arms: sdCalls().length } })()
+			// ONE retry and nothing of the held block (round 6, M1 survived: the why block falling through armed two, told twice, and the legs' joined
+			// output hid the second line)
 			ok132.anUnwritableLaunchLockIsSaid = /the project's launch lock cannot be taken \(EACCES\): a later hook looks again\. A timer tries again at/.test(r5ll.run) && r5ll.owner.some((l) => /ne peut pas être pris \(EACCES\)/.test(l)) && r5ll.launches === 0
+				&& r5ll.arms === 1 && !/stayed held/.test(r5ll.run) && r5ll.owner.length === 1
+			// ROUND 6 F4: THE DRY RUN SEES THE PROJECT'S LAUNCH LOCK too, which the run takes past `--print` (on 0ab16fc: "would open it now" where the run
+			// said EACCES). Control: writableTheDryRunWouldOpen, one variable (.comm writable).
+			const dry4 = (() => { reset3(capsOkC()); send2("boss", "chiefA"); backdate("chiefA", 10_000); mkdirSync(RDIR, { recursive: true }); chmodSync(C5, 0o555)
+				try { return first(reopenOf(["--dry-run"]).stdout) } finally { chmodSync(C5, 0o755) } })()
+			ok132.aDryRunSeesTheLaunchLockItCannotTake = /would be refused: the project's launch lock cannot be taken \(EACCES\)/.test(dry4) && !/would open/.test(dry4)
+			// ROUND 6 F8: A TELL LOCK THAT CANNOT BE TAKEN (a directory left at it, 6 s old: EISDIR) still tells - on 0ab16fc it silenced every alarm of
+			// the project, its pending_tell left. Control, one variable (no directory there): the same tell.
+			const k6 = (dirAtTell) => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 10_000); mkdirSync(RDIR, { recursive: true }); const tl = join(RDIR, "tell.lock")
+				if (dirAtTell) { mkdirSync(tl); utimesSync(tl, new Date(Date.now() - 6000), new Date(Date.now() - 6000)) }
+				try { const run = first(reopenOf().stdout); drain(); return { run, owner: told().length, bells: bells(), pending: !!rec2("chiefA").pending_tell } } finally { rmSync(tl, { recursive: true, force: true }) } }
+			const k6d = k6(true), k6c = k6(false)
+			ok132.aTellLockThatCannotBeTakenStillTells = /its tell lock cannot be taken \(EISDIR\): told without it/.test(k6d.run) && k6d.owner === 1 && k6d.bells === 1 && !k6d.pending
+			ok132.andWithItTheSameTell = k6c.owner === 1 && k6c.bells === 1 && !k6c.pending && !/tell lock/.test(k6c.run)
 			// with no session above, as a timer's or a person's shell: P2 has "teams", and the suite's own session, judged as the caller, was refused before the lock
 			const l5 = (() => { reset3(capsOkC()); chmodSync(C5, 0o555); try { return noSession([process.execPath, P2.bin("launch.mjs"), "chiefA", ...T], { cwd: P2.r, env: envK }) } finally { chmodSync(C5, 0o755) } })()
 			ok132.launchSaysItsLockCannotBeTaken = l5.status !== 0 && /this project's launch lock cannot be taken \(EACCES\)/.test(l5.stderr) && fkLaunches().length === 0
@@ -8791,6 +8840,12 @@ if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,""),U=D+"/sd-un
 			ok132.aDryRunSaysTheRecordsLastRetry = /the record's last retry: try 4 of 6, comm-reopen-a132-d6/.test(d6r)
 			ok132.aDryRunSaysItsOwnTry = /this run is try 3 of 6 of a chain/.test(d6t)
 			ok132.withNoChainItSaysNone = !/last retry|of a chain/.test(d6c) && /would be refused/.test(d6c)
+			// ROUND 6 F9: ANOTHER BURST'S RETRY, kept in the record, is not this chain's, nor one with no date (on 0ab16fc: "try 4 of 6" of an older mail's
+			// chain, and "due NaN:NaN"). Control: d6r, this burst's and dated, is said.
+			const dry9 = (retry) => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 10_000); writeRec({ retry: retry(box2("chiefA")[0].id) }); return first(reopenOf(["--dry-run"], envG).stdout) }
+			const d9o = dry9(() => ({ for: "an-older-mail", n: 3, unit: "comm-reopen-a132-d9", at: new Date(Date.now() + 600_000).toISOString() })), d9m = dry9((id) => ({ for: id, n: 2 }))
+			ok132.anotherBurstsRetryIsNotThisChains = !/last retry/.test(d9o) && /would be refused/.test(d9o)
+			ok132.aRetryWithNoDateIsNotSaid = !/last retry|NaN/.test(d9m) && /would be refused/.test(d9m)
 
 			reset3(P2.cfg); ok132.noRound3LegLeavesALock = leftLocks.length === 0
 			if (leftLocks.length) console.log(`     A132 rounds 3-4: a lock left at a reset: ${leftLocks.join(", ")}`)
@@ -8801,8 +8856,11 @@ if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,""),U=D+"/sd-un
 		const late132 = lines("sd-late")
 		ok132.noArmPutsAnOptionAfterItsCommand = late132.length === 0
 		if (late132.length) console.log(`     A132: an arm with an option after its command: ${late132[0].slice(0, 300)}`)
+		// its OWN line counted (round 6: `=== 1` reddened with the leg it controls, since any earlier late arm made it 2 - a control that reddens with its
+		// leg proves nothing about the leg)
+		const lateBefore = lines("sd-late").length
 		const lateCtl = spawnSync(join(SDBIN, "systemd-run"), ["--user", "--unit=comm-a132-latectl", process.execPath, "x.mjs", "--setenv=X=1"], { encoding: "utf8", timeout: 10000 })
-		ok132.andTheFakeRefusesOne = lateCtl.status === 1 && /an option after the command/.test(lateCtl.stderr) && lines("sd-late").length === 1
+		ok132.andTheFakeRefusesOne = lateCtl.status === 1 && /an option after the command/.test(lateCtl.stderr) && lines("sd-late").length === lateBefore + 1
 		rmSync(join(FK, "sd-late"), { force: true })
 
 		// THE GUARD: no fixture unit is loaded in the real systemd. It sees only a timer still WAITING (one fired is collected: 1b F4, measured), so the
