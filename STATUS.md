@@ -16,8 +16,8 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
    the log is in place). Then dispose (`exchange/WIP-DISPOSITION-reopen-gather-8.md`), build, its cut and mutants. Carried: F6's other half, F7
    F10 F11, U4, MX11 (near-equivalent). 🔴 Never `boot.mjs --prove-red` outside `borne` (LESSONS §17). 🔴 Wait on a PID, never `pgrep -f`.
    **A33's race fixed, `39029dd`** (test only: a racer's result renamed into place; probe2 in `exchange/a33/`: a stalled write 10 empties of 10
-   before, 0 after; 30/30 at rest) - whether it caused the two reds is UNCONFIRMED; its read-only review `1b733c0b-*/scratchpad/a33-rev/tree/
-   REVIEW-a33-race-1.md` (a sub-agent, may have died the same way). **The who glue: branch `wip/who-glue` `37c6673`**, reviewed
+   before, 0 after; 30/30 at rest) - whether it caused the two reds is UNCONFIRMED; reviewed (`exchange/REVIEW-a33-race-1.md`, nothing
+   blocks; F1, A77's marker the same race: `7eb539a`, A77 green alone). **The who glue: branch `wip/who-glue` `37c6673`**, reviewed
    (`exchange/REVIEW-who-glue-1.md`, nothing blocks, F1 built) - merge AFTER `.2`, not in it.
    **Then the release.** Work's **128** (05h03): its weekly collection runs step by step, each under `borne`, the end 06h-08h estimated; **my gate
    may slip in between two steps, >= 5 000 MB free - agreed, do not ask again**. `borne node bin/boot.mjs`
