@@ -352,6 +352,12 @@ fait, et personne ne la revérifie, sauf le lecteur qui a une horloge sous les y
 et ma lettre 69 « installé à 01h29 » quand `INSTALLED.json` disait 01h30. Prises avant la cloche, parce que je les ai lues contre
 l'horloge et le fichier. Trois nuits, et chaque heure écrite de tête était en avance, jamais en retard.
 
+**Et le 2026-11-30, un chiffre de mémoire cette fois, pas une heure** : ma lettre 130 annonçait « 5 380 Mo libres à 07h24 ». Le
+`grep MemAvailable` tournait dans la MÊME commande, juste après l'écriture du fichier, et il a lu 5 155 Mo. Je l'ai vu à la sortie
+et corrigé avant que work n'ouvre la lettre. J'avais pourtant la mesure à portée de main : il suffisait de la placer avant l'écriture.
+La règle s'élargit : **un chiffre écrit dans une lettre vient d'une commande lancée AVANT d'écrire, jamais de ma tête ni d'une
+commande lancée après.**
+
 ### Le contrôle
 
 **Pas encore armé, et je le nomme** (`STATUS.md` ▶ NEXT). La garde possible : la ligne `channel:` du boot compare l'heure
