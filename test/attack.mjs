@@ -11373,4 +11373,46 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 		`bare -> exit ${bare.status} "${bare.stderr.trim().slice(0, 90)}"; --bogus -> exit ${odd.status}; control --staged, no list -> exit ${real.status} (want 3) NOT ARMED=${/NOT ARMED/.test(real.stderr)}`)
 }
 
+// A134 — THE GATE'S WATCHDOG, RUN BY ITS PATH, RUNS THE SUITE AND NEVER ITSELF. 2026-11-30 08:32 and 08:35: my hand copy of
+// boot.mjs's GATE_WATCHDOG in a file, run as `node watchdog.cjs <suite> <ms>`, read argv[1] - its own path - as the suite and
+// spawned itself without end (+300 MB/s in agents.slice, then oomd killed my window; LESSONS.md §18). The code is read from
+// boot.mjs as TEXT (an import is an execution) and run under a preload that RECORDS any child_process call and exits instead
+// of spawning, so no leg, and no mutant of it, can start a chain. Legs: by its path -> spawns the suite; by -e (boot's way) ->
+// the suite; a ceiling that is not a whole number, or none -> exit 2, nothing spawned. Positive controls: the preload is armed
+// (the -e leg records a spawn), and the old first line (`process.argv.slice(1)`), put back here, records the watchdog's OWN path.
+{
+	const d133 = mkdtempSync(join(tmpdir(), "comm-attack-watchdog-"))
+	atExit(() => { try { rmSync(d133, { recursive: true, force: true }) } catch {} })
+	const m133 = /^const GATE_WATCHDOG = `([\s\S]*?)`$/m.exec(readFileSync(join(PKG, "bin", "boot.mjs"), "utf8"))
+	// The template is cooked by hand (`\\` -> `\`, `\n` -> a line end), never evaluated: a `${` in it would be code, so it refuses.
+	const body133 = m133 && !m133[1].includes("${") ? m133[1].replace(/\\(.)/g, (_, c) => (c === "n" ? "\n" : c)) : null
+	const old133 = body133 && body133.replace(/^const a = process\.argv\.slice\(.*\n.*\n/m, "const [file, ms] = process.argv.slice(1)\n")
+	const stub133 = join(d133, "record.cjs"), suite133 = join(d133, "suite.mjs")
+	writeFileSync(stub133, `const cp = require("child_process")\n` +
+		`for (const k of ["spawn", "spawnSync", "fork", "exec", "execSync", "execFile", "execFileSync"]) ` +
+		`cp[k] = (cmd, args) => { process.stdout.write("SPAWN " + JSON.stringify(args || []) + "\\n"); process.exit(0) }\n`)
+	writeFileSync(suite133, "console.log('the suite ran')\n")
+	const run133 = (code, mode, ...args) => {
+		if (!code) return { status: null, stdout: "", stderr: "no code" }
+		const wd = join(d133, `wd-${mode}-${randomUUID().slice(0, 6)}.cjs`)
+		if (mode === "file") writeFileSync(wd, code)
+		const r = spawnSync(process.execPath, ["-r", stub133, ...(mode === "file" ? [wd] : ["-e", code]), ...args],
+			{ cwd: d133, encoding: "utf8", timeout: 10_000, killSignal: "SIGKILL" })
+		const s = /^SPAWN (.*)$/m.exec(r.stdout || "")
+		let spawned = null; try { spawned = s ? JSON.parse(s[1])[0] : null } catch {}
+		return { status: r.status, spawned, wd, stderr: (r.stderr || "").trim() }
+	}
+	const byPath = run133(body133, "file", suite133, "300000"), byEval = run133(body133, "eval", suite133, "300000")
+	const badMs = run133(body133, "eval", suite133, "soon"), noMs = run133(body133, "file", suite133)
+	const oldByPath = run133(old133, "file", suite133, "300000")
+	const refuses = (r) => r.status === 2 && r.spawned === null && /GATE-WATCHDOG usage/.test(r.stderr)
+	check("A134 the gate's watchdog run by its own path spawns the suite, never itself; a ceiling that is not a number refuses",
+		!!body133 && byPath.spawned === suite133 && byEval.spawned === suite133 && refuses(badMs) && refuses(noMs) &&
+			old133 !== body133 && oldByPath.spawned === oldByPath.wd,
+		`read from boot.mjs=${!!body133}; by its path -> spawned ${byPath.spawned === suite133 ? "the suite" : JSON.stringify(byPath.spawned)} ` +
+		`(exit ${byPath.status}); by -e -> ${byEval.spawned === suite133 ? "the suite" : JSON.stringify(byEval.spawned)} (the preload armed); ` +
+		`ceiling "soon" -> exit ${badMs.status} spawned=${badMs.spawned}; no ceiling, by path -> exit ${noMs.status} spawned=${noMs.spawned} (want 2, null); ` +
+		`control, the old first line by its path -> spawned ${oldByPath.spawned === oldByPath.wd ? "ITSELF (the defect, seen)" : JSON.stringify(oldByPath.spawned)}`)
+}
+
 finish(null)

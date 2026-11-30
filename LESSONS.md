@@ -36,6 +36,7 @@ dépôt, aucune n'est une intuition. `FINDINGS.md` (25 défauts) est le gisement
 | 🔴 **I** | 🔴 **JE POSE UNE CONDITION SUR UN MAILLON QUI N'EST PAS CELUI QUE JE JUGE** | `systemd-run --scope` rend **exit 0** pendant que la suite écrit `✗ 8 lignes non rougies` · **2026-09-11, deux de plus le même jour** : le rapport de tâche du harnais annonce *« exit code 0 »* pour une suite qui rend **1** — le 0 était celui du `tail` en bout de chaîne ; et le pair de `atlas` chaîne `contrôle && effacement` sur une base de PRODUCTION, **le contrôle rend 2 rouges, donc l'effacement ne tourne jamais** et le jeu d'essai reste sur la vraie base. ⭐ **Sa formulation est plus large que la mienne et je la prends : un contrôle et son MÉNAGE ne se chaînent jamais par `&&` — c'est précisément quand le contrôle échoue qu'il faut que le ménage tourne** | **§4** · terrain 2026-09-11 |
 | 🔴 **H** | 🔴 **JE CONCLUS « ABSENT » SUR UN AFFICHAGE QUE J'AI MOI-MÊME TRONQUÉ** | `grep … \| head -5` sur un fichier dont la section est ligne 126 : j'annonce deux fois au propriétaire qu'il manque une section qui était écrite, complète, meilleure que ce que je proposais · **2026-11-29** : j'ai cherché l'ancienne phrase entière, un bras en tenait un morceau | **§3** · **§15** |
 | 🔴 **L** | 🔴 **JE FERME UNE MICROSECONDE AVEC UN MÉCANISME QUI DURE DES SECONDES** | Une course de la taille d'un appel système entre un test et un arrêt ; j'ajoute une prise du clavier, puis une attente de 4 s pour elle, et le verrou tenu pendant l'attente laisse passer deux armements à la fois. **Chaque ronde trouvait le défaut dans ma rustine d'avant** | **§14** |
+| 🔴 **M** | 🔴 **JE LANCE UN CODE DANS UNE FORME OÙ SA SOURCE NE TOURNE JAMAIS** | `node -e <code> <suite> <ms>` met la suite en `argv[1]` ; ma copie du même code dans un fichier, lancée par son chemin, y lisait **son propre chemin** et s'est relancée elle-même sans fin, ~300 Mo/s · **§11** : le chemin de `wake.mjs` en `argv[1]` a lancé son `main` dans ce dépôt. **Une copie ou une extraction ne tourne que sous un plafond dur, jusqu'à ce qu'elle soit mesurée** | **§11** · **§18** |
 
 ---
 
@@ -638,3 +639,47 @@ qu'avec la porte, sous `borne`.
 
 **La garde.** Avant de lancer un outil de ce dépôt pour vérifier une chose : ce qu'il lance, lui (`grep -n spawnSync` sur son
 chemin), pas ce que son option promet. Un `--prove-red` de `boot.mjs` est une porte complète : sous `borne`, ≥ 5 000 Mo, annoncée.
+
+## §18 — Ma copie du chien de garde, lancée par son chemin, s'est relancée elle-même : le pic chez work, puis ma fenêtre tuée. 2026-11-30.
+
+**Ce qui s'est passé.** La porte de 08h11 a dit `attack HUNG`. Pour relancer `attack.mjs` seul en gardant sa sortie, j'ai
+**copié à la main** le chien de garde de `boot.mjs` (`GATE_WATCHDOG`, une chaîne que boot lance par `node -e`) dans un fichier,
+`watchdog.cjs`, et je l'ai lancé par son chemin.
+- **08:32:28**, `borne node watchdog.cjs test/attack.mjs 300000` : `agents.slice` de 215 à 4 080 Mo en 13 s, **en ligne droite**,
+  ~300 Mo/s dès la première seconde, aucune ligne de test écrite, 1 077 Mo libres au plus bas (mon moniteur, 250 ms). Claude Code a
+  coupé ma tâche, **et les trois veilles de work** (sa lettre 132).
+- **08:35:00**, **hors de `borne`**, la même copie sur ma coupe d'A132 (annoncée « ~200 Mo » dans ma lettre 130, jamais mesurée),
+  5 124 Mo libres, swap plein. **08:35:57**, `systemd-oomd` a tué `kitty-1563252-0.scope` (6,2 Go) : ma fenêtre, ma session, le
+  relecteur de la ronde 9 qui tournait dedans. Le propriétaire a trouvé la fenêtre fermée ; c'est work qui lui a parlé de la mémoire.
+
+**Le mécanisme.** `const [file, ms] = process.argv.slice(1)` est juste sous `node -e <code> <suite> <ms>` (`argv[1]` est la suite)
+et faux par chemin (`argv[1]` est le script). **Mesuré le 30/11 à 23h42** : le même code rend `test/attack.mjs` par `-e`, son propre
+chemin par fichier. La copie s'est donc lancée elle-même, qui s'est lancée elle-même : une chaîne de `node`. **La forme M, nouvelle**
+(le §11 en était la première : le chemin de `wake.mjs` en `argv[1]`). Et **F**, une troisième fois après les §13 et §17 : « ~200 Mo »
+tapé, pas mesuré. **Le signe que j'ai manqué** : après la coupe de 08:32, j'ai changé de cible et gardé l'outil. Les deux lancements
+avaient en commun ma copie, pas la suite.
+
+**Ce que ça m'a appris sur la mémoire** (mesuré, et à partager avec work, lettres 135-138) :
+- **Le plafond de `agents.slice` (6 Go) ne pouvait rien** : la machine n'avait que 5 Go de libres. Un plafond au-dessus de ce qui
+  est libre ne protège rien ; c'est Claude Code qui a choisi quoi couper, et il a coupé chez work.
+- **`systemd-oomd` tue tout un `kitty-<pid>-0.scope`** : toutes les fenêtres de cette instance de kitty. Mes sous-agents tournent
+  dans mon propre groupe : leurs coupes comptent sur ma fenêtre.
+- **`TasksMax` compte les threads** : un `node` en a ~7. Avec `TasksMax=10`, une suite d'une ligne n'a jamais démarré (mesuré à
+  23h4x, 10 sur 10). Un plafond de tâches se règle sur une mesure, comme le reste.
+
+**Ce que ça a coûté.** Ma session et son travail en vol (la coupe d'A132, la ronde 9), les veilles de work, dont la relance attend
+le propriétaire. Et deux lettres (135, 136) qui portaient un chiffre faux (« la porte à 4 Go »), corrigé dans la 138 : la porte
+mesurée reste ~2,4 Go au plus.
+
+**La garde.**
+- **A134** (`test/attack.mjs`) : `GATE_WATCHDOG` lu dans `boot.mjs` comme du TEXTE, lancé par chemin, par `-e`, et avec un délai
+  qui n'est pas un nombre, sous un préchargement qui ENREGISTRE tout appel à `child_process` au lieu de lancer : par chemin, la
+  suite, jamais lui-même ; sans nombre, exit 2. **Rouge sur le `boot.mjs` de HEAD** (par chemin, il se lance lui-même), vert sur le
+  correctif, le détecteur identique. Le correctif : les arguments partent de là où le mode les met (`__filename` vaut `"[eval]"` sous
+  `-e`, mesuré), et un délai qui n'est pas un entier refuse.
+- **La règle, en attendant la réponse de work** (lettres 136-138) : rien de lourd hors de `borne`, coupes comprises ; une copie ou
+  une extraction de code ne tourne que sous un plafond dur par lancement (`systemd-run -p MemoryMax=… -p MemorySwapMax=0
+  -p TasksMax=…`, au moins 40 tâches) tant qu'elle n'est pas mesurée ; sous le seuil de mémoire, **j'attends** (le propriétaire,
+  le 30/11 au soir).
+- **Pas armé, et je le nomme** : le plafond par lancement est une règle, pas une garde. Il le deviendra dans `borne` si work
+  l'accepte (sa question 7), sinon dans mes propres harnais.

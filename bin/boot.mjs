@@ -140,7 +140,14 @@ const GATE_SILENCE_MS = 300_000, GATE_BACKSTOP_MS = 1_800_000
 // DECIDED ON THE SUITE'S EXIT, not on its pipes closing (the review of #gate-silence, F6): a grandchild holding stdout made a
 // suite that had passed read as silent, and a killed one wait for the backstop. After the exit, 3 s for the pipes to drain, no
 // more, and never "silent" again. Its own SIGTERM (spawnSync's backstop) is passed to the suite, which ran on unparented before.
-const GATE_WATCHDOG = `const { spawn } = require("child_process"); const [file, ms] = process.argv.slice(1)
+// 🔴 RUN BY ITS PATH, IT MUST STILL RUN THE SUITE (2026-11-30, LESSONS.md §18, A134). Boot runs it by `-e`, where argv[1] is the
+// suite. My hand copy of it in a file, run as `node watchdog.cjs <suite> <ms>`, read argv[1] - ITS OWN PATH - as the suite and
+// spawned itself without end: agents.slice +300 MB/s from the first second, then oomd killed my window. So the arguments start
+// where the mode puts them (`__filename` is "[eval]" under -e, measured), and a ceiling that is not a whole number refuses
+// (exit 2) instead of a NaN that never times out.
+const GATE_WATCHDOG = `const { spawn } = require("child_process")
+const a = process.argv.slice(__filename === "[eval]" ? 1 : 2), [file, ms] = a
+if (!file || !/^[1-9][0-9]*$/.test(String(ms))) { process.stderr.write("GATE-WATCHDOG usage: <suite file> <silence ms, a whole number> - got " + JSON.stringify(a) + "\\n"); process.exit(2) }
 const c = spawn(process.execPath, [file], { stdio: ["ignore", "pipe", "pipe"] })
 let last = Date.now(), silent = 0, code = null, done = false
 const pass = (to) => (d) => { last = Date.now(); to.write(d) }
