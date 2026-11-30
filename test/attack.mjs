@@ -11376,43 +11376,62 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 // A134 — THE GATE'S WATCHDOG, RUN BY ITS PATH, RUNS THE SUITE AND NEVER ITSELF. 2026-11-30 08:32 and 08:35: my hand copy of
 // boot.mjs's GATE_WATCHDOG in a file, run as `node watchdog.cjs <suite> <ms>`, read argv[1] - its own path - as the suite and
 // spawned itself without end (+300 MB/s in agents.slice, then oomd killed my window; LESSONS.md §18). The code is read from
-// boot.mjs as TEXT (an import is an execution) and run under a preload that RECORDS any child_process call and exits instead
-// of spawning, so no leg, and no mutant of it, can start a chain. Legs: by its path -> spawns the suite; by -e (boot's way) ->
-// the suite; a ceiling that is not a whole number, or none -> exit 2, nothing spawned. Positive controls: the preload is armed
-// (the -e leg records a spawn), and the old first line (`process.argv.slice(1)`), put back here, records the watchdog's OWN path.
+// boot.mjs as TEXT (an import is an execution) and run under TWO fences, each enough alone: a preload that RECORDS every
+// child_process call (and ChildProcess.prototype.spawn) and answers with a fake child that exits 7, and `--permission`, under
+// which a real spawn throws ERR_ACCESS_DENIED (measured, Node 24). Every call is counted (review F2: a recorder that exited at
+// the first call saw no respawn after it). Legs: by its path, and by -e (boot's way) -> ONE call, carrying the suite and never
+// the watchdog's own path, and the fake's exit 7 passed on; a ceiling that is not a whole number, or none -> exit 2, no call.
+// Positive control: the old first line (`process.argv.slice(1)`), put back here, run by its path, calls ITSELF - and it runs
+// ONLY once both legs above proved the recorder armed in this same run (review F1: unfenced, that control IS the chain).
 {
 	const d133 = mkdtempSync(join(tmpdir(), "comm-attack-watchdog-"))
 	atExit(() => { try { rmSync(d133, { recursive: true, force: true }) } catch {} })
 	const m133 = /^const GATE_WATCHDOG = `([\s\S]*?)`$/m.exec(readFileSync(join(PKG, "bin", "boot.mjs"), "utf8"))
-	// The template is cooked by hand (`\\` -> `\`, `\n` -> a line end), never evaluated: a `${` in it would be code, so it refuses.
-	const body133 = m133 && !m133[1].includes("${") ? m133[1].replace(/\\(.)/g, (_, c) => (c === "n" ? "\n" : c)) : null
+	// Cooked by hand, never evaluated (a `${` would be code): only `\\` and `\n` are understood, and ANY other escape, a `${` or a
+	// CR refuses (review F3: a `\t` cooked as `t` made the arm test code boot never runs).
+	const raw133 = m133 ? m133[1] : null
+	const cookable133 = raw133 !== null && !raw133.includes("${") && !raw133.includes("\r") &&
+		[...raw133.matchAll(/\\([\s\S])/g)].every((m) => m[1] === "\\" || m[1] === "n")
+	const body133 = cookable133 ? raw133.replace(/\\([\s\S])/g, (_, c) => (c === "n" ? "\n" : c)) : null
 	const old133 = body133 && body133.replace(/^const a = process\.argv\.slice\(.*\n.*\n/m, "const [file, ms] = process.argv.slice(1)\n")
 	const stub133 = join(d133, "record.cjs"), suite133 = join(d133, "suite.mjs")
-	writeFileSync(stub133, `const cp = require("child_process")\n` +
-		`for (const k of ["spawn", "spawnSync", "fork", "exec", "execSync", "execFile", "execFileSync"]) ` +
-		`cp[k] = (cmd, args) => { process.stdout.write("SPAWN " + JSON.stringify(args || []) + "\\n"); process.exit(0) }\n`)
+	writeFileSync(stub133, [
+		`const cp = require("child_process"), { EventEmitter } = require("events"), { writeSync } = require("fs")`,
+		`let n = 0`,
+		`const record = (k) => (cmd, args) => {`,
+		`	writeSync(1, "CALL " + JSON.stringify([k, String(cmd), ...(Array.isArray(args) ? args.map(String) : [])]) + "\\n")`,
+		`	if (++n >= 5) process.exit(99)`,
+		`	const c = new EventEmitter(); c.stdout = new EventEmitter(); c.stderr = new EventEmitter(); c.kill = () => true; c.pid = 0`,
+		`	setImmediate(() => { c.emit("exit", 7, null); c.emit("close", 7, null) })`,
+		`	return c`,
+		`}`,
+		`for (const k of ["spawn", "spawnSync", "fork", "exec", "execSync", "execFile", "execFileSync"]) cp[k] = record(k)`,
+		`cp.ChildProcess.prototype.spawn = function () { writeSync(1, "CALL [\\"ChildProcess.spawn\\"]\\n"); process.exit(98) }`,
+		``].join("\n"))
 	writeFileSync(suite133, "console.log('the suite ran')\n")
 	const run133 = (code, mode, ...args) => {
-		if (!code) return { status: null, stdout: "", stderr: "no code" }
 		const wd = join(d133, `wd-${mode}-${randomUUID().slice(0, 6)}.cjs`)
+		if (!code) return { status: null, calls: [], wd, stderr: "no code" }
 		if (mode === "file") writeFileSync(wd, code)
-		const r = spawnSync(process.execPath, ["-r", stub133, ...(mode === "file" ? [wd] : ["-e", code]), ...args],
+		const r = spawnSync(process.execPath, ["--permission", "--allow-fs-read=*", "-r", stub133, ...(mode === "file" ? [wd] : ["-e", code]), ...args],
 			{ cwd: d133, encoding: "utf8", timeout: 10_000, killSignal: "SIGKILL" })
-		const s = /^SPAWN (.*)$/m.exec(r.stdout || "")
-		let spawned = null; try { spawned = s ? JSON.parse(s[1])[0] : null } catch {}
-		return { status: r.status, spawned, wd, stderr: (r.stderr || "").trim() }
+		const calls = [...(r.stdout || "").matchAll(/^CALL (.*)$/gm)].map((m) => { try { return JSON.parse(m[1]) } catch { return ["unreadable"] } })
+		return { status: r.status, calls, wd, stderr: (r.stderr || "").trim() }
 	}
+	// Review F4: what is asserted is the suite among the arguments and the watchdog's own path absent - not their order.
+	const runsSuite = (r) => r.calls.length === 1 && r.calls[0].includes(suite133) && !r.calls[0].includes(r.wd) && r.status === 7
+	const refuses = (r) => r.status === 2 && r.calls.length === 0 && /GATE-WATCHDOG usage/.test(r.stderr)
+	const said = (r) => r.calls.length ? r.calls.map((c) => c.includes(r.wd) ? "ITSELF" : c.includes(suite133) ? "the suite" : JSON.stringify(c).slice(0, 80)).join(" + ") : "nothing"
 	const byPath = run133(body133, "file", suite133, "300000"), byEval = run133(body133, "eval", suite133, "300000")
 	const badMs = run133(body133, "eval", suite133, "soon"), noMs = run133(body133, "file", suite133)
-	const oldByPath = run133(old133, "file", suite133, "300000")
-	const refuses = (r) => r.status === 2 && r.spawned === null && /GATE-WATCHDOG usage/.test(r.stderr)
+	const armed133 = runsSuite(byPath) && runsSuite(byEval)
+	const oldByPath = armed133 && old133 !== body133 ? run133(old133, "file", suite133, "300000") : null
+	const oldSelf = !!oldByPath && oldByPath.calls.length >= 1 && oldByPath.calls[0].includes(oldByPath.wd)
 	check("A134 the gate's watchdog run by its own path spawns the suite, never itself; a ceiling that is not a number refuses",
-		!!body133 && byPath.spawned === suite133 && byEval.spawned === suite133 && refuses(badMs) && refuses(noMs) &&
-			old133 !== body133 && oldByPath.spawned === oldByPath.wd,
-		`read from boot.mjs=${!!body133}; by its path -> spawned ${byPath.spawned === suite133 ? "the suite" : JSON.stringify(byPath.spawned)} ` +
-		`(exit ${byPath.status}); by -e -> ${byEval.spawned === suite133 ? "the suite" : JSON.stringify(byEval.spawned)} (the preload armed); ` +
-		`ceiling "soon" -> exit ${badMs.status} spawned=${badMs.spawned}; no ceiling, by path -> exit ${noMs.status} spawned=${noMs.spawned} (want 2, null); ` +
-		`control, the old first line by its path -> spawned ${oldByPath.spawned === oldByPath.wd ? "ITSELF (the defect, seen)" : JSON.stringify(oldByPath.spawned)}`)
+		!!body133 && armed133 && refuses(badMs) && refuses(noMs) && oldSelf,
+		`read and cooked from boot.mjs=${!!body133}${raw133 !== null && !cookable133 ? " (REFUSED: an escape other than \\\\ or \\n, a ${ or a CR)" : ""}; ` +
+		`by its path -> ${said(byPath)} (exit ${byPath.status}, want 7); by -e -> ${said(byEval)} (exit ${byEval.status}, want 7); ` +
+		`ceiling "soon" -> exit ${badMs.status}, called ${said(badMs)}; no ceiling, by path -> exit ${noMs.status}, called ${said(noMs)} (want 2, nothing); ` +
+		`control, the old first line by its path -> ${oldByPath ? `${said(oldByPath)}${oldSelf ? " (the defect, seen)" : ""}` : "NOT RUN: the recorder was not proved armed"}`)
 }
-
 finish(null)

@@ -1788,7 +1788,9 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// a timeout that hang is inherited by EVERY boot, and boot runs at every session
 		// start, so one bad commit would make the project unstartable. 300 s was ~7× the
 		// suite's 25-40 s; it is 3.2× its 94 s measured 2026-10-25. A ceiling, not a budget.
-		const g = spawnSync("node", ["-e", GATE_WATCHDOG, join(ROOT, "test", "attack.mjs"), String(GATE_SILENCE_MS)],
+		// Rounded: the watchdog refuses a ceiling that is not a whole number (A134), and a computed one (93e3*1.1*3 =
+		// 306900.00000000006, the 11-30 review's F5) would make every gate red with no row naming why.
+		const g = spawnSync("node", ["-e", GATE_WATCHDOG, join(ROOT, "test", "attack.mjs"), String(Math.round(GATE_SILENCE_MS))],
 			{ encoding: "utf8", timeout: GATE_BACKSTOP_MS, maxBuffer: 64 << 20 })
 		const out = `${g.stdout || ""}${g.stderr || ""}`
 		// A TIMEOUT IS NOT A FAILING SUITE and must not be reported as one: the arms that

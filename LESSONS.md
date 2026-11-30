@@ -673,8 +673,11 @@ mesurée reste ~2,4 Go au plus.
 
 **La garde.**
 - **A134** (`test/attack.mjs`) : `GATE_WATCHDOG` lu dans `boot.mjs` comme du TEXTE, lancé par chemin, par `-e`, et avec un délai
-  qui n'est pas un nombre, sous un préchargement qui ENREGISTRE tout appel à `child_process` au lieu de lancer : par chemin, la
-  suite, jamais lui-même ; sans nombre, exit 2. **Rouge sur le `boot.mjs` de HEAD** (par chemin, il se lance lui-même), vert sur le
+  qui n'est pas un nombre, sous DEUX clôtures, chacune suffisante seule : un préchargement qui ENREGISTRE chaque appel à
+  `child_process` et répond par un faux enfant qui sort en 7, et `--permission`, sous lequel un vrai lancement échoue
+  (`ERR_ACCESS_DENIED`). Par chemin et par `-e` : UN appel, la suite, jamais lui-même ; sans nombre, exit 2. Le témoin de l'ancien
+  code ne tourne que si l'enregistreur s'est prouvé armé dans la même exécution : **la revue adverse (F1) a mesuré que, sans
+  clôture, ce témoin ÉTAIT la chaîne**, et qu'un mutant du bras l'aurait relancée N fois de front. **Rouge sur le `boot.mjs` de HEAD** (par chemin, il se lance lui-même), vert sur le
   correctif, le détecteur identique. Le correctif : les arguments partent de là où le mode les met (`__filename` vaut `"[eval]"` sous
   `-e`, mesuré), et un délai qui n'est pas un entier refuse.
 - **La règle, en attendant la réponse de work** (lettres 136-138) : rien de lourd hors de `borne`, coupes comprises ; une copie ou
