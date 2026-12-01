@@ -9201,13 +9201,15 @@ syncBuiltinESMExports()
 			// (R2's control, R3, R6's control), they count the chain's retries and its tells instead, and the quiet try is asserted quiet.
 			const try9 = (c) => flag(c, "--setenv=COMM_REOPEN_TRY="), h12 = (k) => createHash("sha1").update(String(k)).digest("hex").slice(0, 12)
 			const quiet9 = (runs) => runs.length > 0 && runs.every((x) => /a chain of tries for this mail is under way/.test(x))
+			// a unit's run, or "(none armed)": a fault that arms nothing must redden a leg, not abort A132 before its check (L13 did, on the first pass)
+			const run9 = (c) => c ? first(runOf(c).stdout) : "(none armed)"
 			// F2a (R2): A GATHER'S END IS A CHAIN'S FIRST TRY. Armed while the lock was fine, `.comm/reopen` unwritable meanwhile, no hook (at night): its run
 			// arms the lease, tells, and rings the leader, whose Stop is a hook - its first try meets the lease (on f7afbfa: a second chain, owner 2).
 			// Control, one variable: a hook came during the gather, refused by the gather's pending name. Positive control: the Stop did arm a try.
 			const gat9 = (hookDuring) => { reset3(capsFullC({ gatherMs: 600000 })); send2("boss", "chiefA"); fireG("e1"); drain()
 				const gat = sdArmed()[0]; mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
 				try { let during = ""; if (hookDuring) { during = first(reopenOf().stdout); drain() }
-					const n0 = sdArmed().length, ran = first(runOf(gat).stdout); drain(); const owner1 = told().length
+					const n0 = sdArmed().length, ran = run9(gat); drain(); const owner1 = told().length
 					fireG("boss"); drain()
 					const ft = sdArmed().slice(n0).filter((c) => !isLease(c) && !try9(c)), runs = ft.map((c) => first(runOf(c).stdout)); drain()
 					return { gatTry: try9(gat), during, ran, owner1, owner: told().length, sent: sent8().sent, leases: sdArmed().filter(isLease).length, chains: sdArmed().filter((c) => /:0$/.test(try9(c))).length, runs } }
@@ -9247,11 +9249,11 @@ syncBuiltinESMExports()
 			// burst is m2's: it arms m2's lease and tells (on f7afbfa: silent, a fresh six for m2, and the next hook's chain for m2 told - two chains).
 			// Control, one variable: m1 not read - the retry is the chain's, and the next hook's try meets m1's lease.
 			const rekey9 = (read) => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
-				try { reopenOf(); drain(); runOf(firstTries()[0]); drain()
+				try { reopenOf(); drain(); run9(firstTries()[0]); drain()
 					const r0 = sdArmed().find((c) => /:0$/.test(try9(c))), m1 = box2("chiefA")[0]
 					if (read) for (const f of readdirSync(IB).filter((n) => n.endsWith(".json"))) { try { if (JSON.parse(readFileSync(join(IB, f), "utf8")).id === m1.id) rmSync(join(IB, f)) } catch {} }
 					send2("boss", "chiefA"); const m2 = box2("chiefA").sort((x, y) => (x.ts < y.ts ? -1 : 1)).find((m) => m.id !== m1.id)
-					const ran0 = first(runOf(r0).stdout); drain(); const owner0 = told().length
+					const ran0 = run9(r0); drain(); const owner0 = told().length
 					const n1 = sdArmed().length, hook = first(reopenOf().stdout); drain()
 					const runs = sdArmed().slice(n1).filter((c) => !isLease(c) && !try9(c)).map((c) => first(runOf(c).stdout)); drain()
 					const k = read ? m2.id : m1.id
@@ -9268,7 +9270,7 @@ syncBuiltinESMExports()
 			const lf9 = (sd, ctl) => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
 				try { reopenOf(); drain(); const ft = firstTries()[0], n0 = sdArmed().length
 					if (sd) writeFileSync(join(FK, "sd-mode"), sd); if (ctl) writeFileSync(join(FK, "sd-ctlmode"), ctl)
-					const t0 = Date.now(), ran = first(runOf(ft).stdout), ms = Date.now() - t0; drain()
+					const t0 = Date.now(), ran = run9(ft), ms = Date.now() - t0; drain()
 					rmSync(join(FK, "sd-mode"), { force: true }); rmSync(join(FK, "sd-ctlmode"), { force: true })
 					const o = { ran, ms, owner1: told().length, held: sdUnits().filter((u) => /-Lease$/.test(u)).length, leaseArmed: sdArmed().filter(isLease).length,
 						stops: sdCtl().filter((c) => c.includes("stop") && /-Lease\.timer$/.test(c[c.length - 1])).length, retries: sdArmed().slice(n0).filter((c) => /:0$/.test(try9(c))).length }
@@ -9296,27 +9298,28 @@ syncBuiltinESMExports()
 			// F3 (R4): THE DRY RUN AT A LOCK IT CANNOT TAKE SAYS WHAT THE RUN DOES THERE (on f7afbfa it promised a timer and two tells in six states where the
 			// run armed nothing - said before anything was read). Each state's dry run, then its run: where the run arms nothing, no timer is promised, and
 			// what the run says, the dry run says. States: a forced close, a spent opening, an fyi alone, a LIVE holder in the unwritable folder, no systemd,
-			// this mail's try pending (one hook before), a chain's lease live (its first try run before), and a DEAD holder (the take's "cannot be taken").
-			// Control, one variable (plain): the dry run promises, and the run arms its try.
+			// this mail's try pending (one hook before), a chain's lease live (its first try run before), a DEAD holder (the take's "cannot be taken"), and
+			// an inbox that cannot be read (one try, no chain). Control, one variable (plain): the dry run promises, and the run arms its try.
 			const dryAt9 = (what) => { reset3(capsFullC()); send2("boss", "chiefA", what === "fyi" ? "fyi" : "nudge"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); const m = box2("chiefA")[0], CD = join(P2.r, ".comm", "close")
 				if (what === "forced") { mkdirSync(CD, { recursive: true }); writeFileSync(join(CD, "chiefA.json"), JSON.stringify({ agent: "chiefA", forced: true, at: new Date().toISOString(), by: "boss" })) }
 				if (what === "spent") writeRec({ tried: m.ts, opened_for: m.id, opened_at: new Date(Date.now() - 60_000).toISOString(), started: false })
 				const lh = what === "held" ? holdLock(ALOCK, 20000) : null; if (lh) waitFor(ALOCK)
 				if (what === "dead") writeFileSync(ALOCK, deadLock)
-				chmodSync(RDIR, 0o555)
+				chmodSync(RDIR, 0o555); if (what === "inbox") chmodSync(IB, 0o000)
 				try { if (what === "pending" || what === "lease") { reopenOf(); drain() }
-					if (what === "lease") { runOf(firstTries()[0]); drain() }
+					if (what === "lease") { run9(firstTries()[0]); drain() }
 					if (what === "nosd") writeFileSync(join(FK, "sd-mode"), "fail")
 					const n0 = sdArmed().length, dry = first(reopenOf(["--dry-run"]).stdout), run = first(reopenOf().stdout); drain()
 					return { dry, run, arms: sdArmed().length - n0 } }
-				finally { rmSync(join(FK, "sd-mode"), { force: true }); chmodSync(RDIR, 0o755); if (lh) dropLock(lh, ALOCK); if (what === "dead") rmSync(ALOCK, { force: true }); rmSync(CD, { recursive: true, force: true }) } }
-			const st9 = Object.fromEntries(["forced", "spent", "fyi", "held", "nosd", "pending", "lease", "dead", "plain"].map((w) => [w, dryAt9(w)]))
+				finally { rmSync(join(FK, "sd-mode"), { force: true }); chmodSync(IB, 0o755); chmodSync(RDIR, 0o755); if (lh) dropLock(lh, ALOCK); if (what === "dead") rmSync(ALOCK, { force: true }); rmSync(CD, { recursive: true, force: true }) } }
+			const st9 = Object.fromEntries(["forced", "spent", "fyi", "held", "nosd", "pending", "lease", "dead", "inbox", "plain"].map((w) => [w, dryAt9(w)]))
 			const promises9 = (d) => /a timer tries (once )?in \d+ min/.test(d), why9 = (r) => (r.split("and nothing would open: ")[1] || "\0").split(" | ")[0]
 			ok132.theDryRunPromisesNoTimerWhereTheRunArmsNone = ["forced", "spent", "fyi", "held", "nosd", "pending"].every((w) => st9[w].arms === 0 && !promises9(st9[w].dry))
 			ok132.andSaysWhatTheRunSays = ["forced", "spent", "fyi"].every((w) => st9[w].dry.includes(why9(st9[w].run)))
 				&& [st9.held.dry, st9.held.run].every((x) => /another reopening of it is under way/.test(x)) && [st9.nosd.dry, st9.nosd.run].every((x) => /no timer can try \(\S+ exit 1: Failed to connect to bus/.test(x))
 				&& [st9.pending.dry, st9.pending.run].every((x) => /a timer of this mail's is pending/.test(x)) && /a chain of tries for this mail is under way/.test(st9.lease.dry) && !promises9(st9.lease.dry) && st9.lease.arms === 1
 				&& !/another reopening/.test(st9.dead.dry) && promises9(st9.dead.dry) && st9.dead.arms === 1 && /its lock cannot be taken \(EACCES\)/.test(st9.dead.run)
+				&& /a timer tries once in \d+ min/.test(st9.inbox.dry) && !/times more/.test(st9.inbox.dry) && /a timer tries once at/.test(st9.inbox.run) && st9.inbox.arms === 1
 			ok132.plainTheDryRunAndTheRunAgree = promises9(st9.plain.dry) && /a timer tries at/.test(st9.plain.run) && st9.plain.arms === 1
 			if (!ok132.theDryRunPromisesNoTimerWhereTheRunArmsNone || !ok132.andSaysWhatTheRunSays) console.log(`     A132 round 9 R4: ${JSON.stringify(Object.fromEntries(Object.entries(st9).map(([k, v]) => [k, { ...v, dry: v.dry.slice(-160), run: v.run.slice(-120) }])))}`.slice(0, 1500))
 			// F5 (R9): A RUNNING AGENT'S MAIL ARMS NOTHING at a lock it cannot take: close.mjs runs `reopen <a> --now` for EVERY declared agent with mail, up or
@@ -9335,7 +9338,7 @@ syncBuiltinESMExports()
 			const sd9 = (x) => { const m = /^(\d+)(ms|s|min|h)?$/.exec(String(x)); return m ? Number(m[1]) * { ms: 1, s: 1000, min: 60000, h: 3600000 }[m[2] || "s"] : NaN }
 			const six9 = (r) => [0, 1, 2, 3, 4, 5].reduce((t, i) => t + Math.min(Math.max(r, 60000) * 2 ** i, 3600000), 0)
 			const span9 = (retryMs) => { reset3(capsFullC({}, { retryMs })); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
-				try { reopenOf(); drain(); const f = firstTries()[0]; runOf(f); drain(); const l = sdArmed().find(isLease), r = sdArmed().find((c) => /:0$/.test(try9(c)))
+				try { reopenOf(); drain(); const f = firstTries()[0]; run9(f); drain(); const l = sdArmed().find(isLease), r = sdArmed().find((c) => /:0$/.test(try9(c)))
 					return { first: sd9(flag(f, "--on-active=")), leaseArg: flag(l, "--on-active="), lease: sd9(flag(l, "--on-active=")), retry: sd9(flag(r, "--on-active=")) } }
 				finally { chmodSync(RDIR, 0o755) } }
 			const sp9t = span9(600000), sp9d = span9(60000)
