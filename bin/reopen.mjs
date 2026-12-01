@@ -118,11 +118,13 @@ const writeWhole = (f, text) => { const t = `${f}.t${process.pid}`; try { writeF
 const KITTEN_MS = 3000, SYSTEMD_MS = 10_000, RETRIES = 6
 // the chain's wait before its try i (0-based): retryLater's, and the lease's span below counts the same
 const stepMs = (i) => Math.min(Math.max(RETRY_MS, 60_000) * 2 ** i, 3600_000)
-// THE LEASE'S SPAN: the hook's first try, the chain's six, and 5 min - its spent try runs inside it (armLease)
-const leaseMs = () => { let s = stepMs(0) + 300_000; for (let i = 0; i < RETRIES; i++) s += stepMs(i); return s }
-let chainN = null   // this run's place in its chain, as retryLater counted it
+// THE LEASE'S SPAN, from the first try's run that arms it (round 9 F2): the chain's six, and 5 min - its spent try runs inside it (armLease)
+const leaseMs = () => { let s = 300_000; for (let i = 0; i < RETRIES; i++) s += stepMs(i); return s }
+let chainN = null, retryWhy = ""   // this run's place in its chain, as retryLater counted it, and why its retry could not be armed
+// a burst's key, as the chain counts it in its unit (COMM_REOPEN_TRY's 12 hex): retryLater's, and the first try's below
+const keyHash = (o) => createHash("sha1").update(String(o.id || o.ts)).digest("hex").slice(0, 12)
 if (dryRun) {
-	const f = team.lockFault(join(dir, `${agent}.lock`)); if (f) { say(`would be refused: its lock cannot be taken (${f}): nothing opens it until it can; a timer tries in ${Math.round(stepMs(0) / 60_000)} min, then ${RETRIES} times more over ${Math.round((leaseMs() - stepMs(0) - 300_000) / 60_000)} min, telling the owner and the leader at the first and the last, then a later hook`); process.exit(0) }
+	const f = team.lockFault(join(dir, `${agent}.lock`)); if (f) { say(`would be refused: its lock cannot be taken (${f}): nothing opens it until it can; a timer tries in ${Math.round(stepMs(0) / 60_000)} min, then ${RETRIES} times more over ${Math.round((leaseMs() - 300_000) / 60_000)} min, telling the owner and the leader at the first and the last, then a later hook`); process.exit(0) }
 	// what the record says of a chain, as what it is: the last retry written under the lock, never "armed" - a chain that ran without the lock wrote none (round 5 F6).
 	// THIS BURST'S, with a date (round 6 F9, measured: an older mail's retry kept in the record was said as the chain's, and a malformed one as NaN:NaN)
 	const r = readRec().retry, a0 = team.asksFor(root, agent) || [], o0 = a0.length ? oldestAnew(a0) : null
@@ -138,8 +140,8 @@ if (dryRun) {
  * A HOOK'S RUN TELLS NOBODY ITSELF; IT ARMS THE CHAIN (round 7 F3, measured: `.comm/reopen` unwritable from the start - a sudo once - armed no
  * timer, so no chain, and three hooks and a close told nobody, ever). Round 7 told from the hook, deduped on the bus's records (notified.jsonl, the
  * leader's box): round 8 F1 measured the leader's own Stop emptying its box and ringing it again at every turn end - and every record fails in
- * the states this exists for (round 8 F2, F4). So the dedup is systemd's: a LEASE per burst (armLease), its name refused while it lives. Per AGENT:
- * two agents' chains are two alarms each (round 7 Q3).
+ * the states this exists for (round 8 F2, F4). So the dedup is systemd's: a LEASE per burst, armed by the chain's first try (armLease), its name
+ * refused while it lives. Per AGENT: two agents' chains are two alarms each (round 7 Q3).
  */
 function alarmUnrecorded(line, detail) {
 	wake.notifyOwner(root, cfg, agent, `réouverture : ${line}`)
@@ -166,29 +168,38 @@ function wontOpen(a) {
 	return ""
 }
 /**
- * THE HOOK'S ARMING (round 8, its disposition amended on measurement: exchange/round8/m/). A hook - or a close's --now - at a lock it cannot take
- * arms the bounded chain's first try, a unit's run with no COMM_REOPEN_TRY: that run counts itself 0 and tells, its chain's spent try tells again.
- * The lease first: refused, a chain for this burst is under way, or ended within its span, and this says so and arms nothing. Under the BASE name,
- * the first try: a gather's timer for this burst pending holds it, and its run is that chain. No systemd at all (no user bus, older than 254): no
- * lease, no chain, and nobody told - round 7 F3's "told nobody, ever" stays THERE, named in the changelog.
+ * THE HOOK'S ARMING (round 8, amended on measurement: exchange/round8/m/; round 9 F2). A hook - or a close's --now - at a lock it cannot take arms
+ * the chain's first try, a unit's run with no COMM_REOPEN_TRY, under the BASE name, and nothing else: a timer of that name pending (a gather's for
+ * this burst, another hook's first try) and systemd refuses it, that timer's run being the try. THE LEASE IS THE CHAIN'S: that run arms it, below,
+ * so a chain started by a gather's end or re-keyed to a newer burst has one too (round 9 F2, measured: each had none, and the next hook started a
+ * second chain beside it). Cost: a unit's run a minute at most while hooks come (~0.3 s, ~50 MB). No systemd at all (no user bus, older than 254):
+ * no try, nobody told - round 7 F3's "told nobody, ever" stays THERE, named in the changelog.
  */
 function armChain(a) {
-	const o = a ? oldestAnew(a) : { id: "inbox" }, l = armLease(o)
-	if (!l.ok) return `and no timer can try (${l.why}): a later hook looks`
-	if (!l.armed) return `a chain of tries for this mail is under way, or ran within the last ${Math.round(leaseMs() / 60_000)} min (${l.unit}): that chain tells, not this`
-	const t = arm(stepMs(0), o)
-	if (!t.ok) { spawnSync("systemctl", ["--user", "stop", `${l.unit}.timer`], { stdio: "ignore", timeout: SYSTEMD_MS }); return `and no timer can try (${t.why}): a later hook looks` }
-	if (!t.armed) return `a timer of this mail's is pending (${t.unit}): its run tries, and tells`
-	return `a timer tries at ${hhmm(Date.now() + stepMs(0))} (${t.unit}), then ${RETRIES} times more, telling the owner and the leader at the first and the last`
+	const o = a ? oldestAnew(a) : { id: "inbox" }, at = Date.now() + stepMs(0), t = arm(stepMs(0), o)
+	if (!t.ok) return `and no timer can try (${t.why}): a later hook looks`
+	if (!t.armed) return `a timer of this mail's is pending (${t.unit}): its run tries, and tells unless a chain for this mail is under way`
+	// an inbox that cannot be read keys no retry: one try, the next at a hook after its lease (round 9 F7: "then 6 times more" was a chain that was not)
+	if (!a) return `a timer tries once at ${hhmm(at)} (${t.unit}), then again at a hook after ${hhmm(at + leaseMs())}: its run tells the owner and the leader unless a chain for this mail is under way`
+	return `a timer tries at ${hhmm(at)} (${t.unit}); its run tells the owner and the leader unless a chain for this mail is under way`
 }
 if (!dryRun && !agentLock.ok && agentLock.why) {
 	const a = team.asksFor(root, agent), no = wontOpen(a), head = `its lock cannot be taken (${agentLock.why})`
 	if (no) { say(`${head}, and nothing would open: ${no}`); process.exit(0) }
 	if (!UNIT) { say(`${head}: nothing opens it until it can; ${armChain(a)}`); process.exit(0) }
-	const more = retryLater(false)
-	// a unit's run tells at its chain's FIRST try - the one with no COMM_REOPEN_TRY, a gather's end or a hook's arming, whatever count a record left
-	// raised it to - and at its spent one. With no inbox to read there is no chain, and the first try tells all the same (round 8 F11)
-	if (!TRY || chainN >= RETRIES) alarmUnrecorded(`son verrou ne peut pas être pris (${agentLock.why})${a ? "" : ", et sa boîte ne peut pas être lue"}`, `Its lock .comm/reopen/${agent}.lock cannot be taken (${agentLock.why})${a ? "" : ", and its inbox cannot be read"}: nothing opens it until it can.${more}`)
+	// A UNIT'S RUN IS ITS CHAIN'S FIRST TRY with no COMM_REOPEN_TRY - a gather's end, a hook's arming - or with one for another burst (re-keyed: its mail
+	// read meanwhile, newer behind it). That try ARMS THE LEASE (round 9 F2); refused, a chain for this burst is under way: silent, and no retry.
+	const o = a ? oldestAnew(a) : { id: "inbox" }, first = !TRY || TRY.h !== keyHash(o), lease = first ? armLease(o) : null
+	if (lease && lease.ok && !lease.armed) { say(`${head}: a chain of tries for this mail is under way, or ran within the last ${Math.round(leaseMs() / 60_000)} min (${lease.unit}): that chain tells, not this`); process.exit(0) }
+	// FAILED, not refused (round 9 F4, measured: a systemd-run past its 10 s, killed as ETIMEDOUT, by a manager that armed it all the same - that lease
+	// held every hook off for its span, nobody told): stopped, the stop read. Then this tells and tries again, a first try undeduped
+	let stuck = lease && !lease.ok ? stopLease(lease.unit) : "", more = retryLater(false)
+	// and its RETRY NOT ARMED once the lease was: the lease stopped too, or it would hold the next chain off with no chain behind it
+	if (lease && lease.armed && retryWhy) stuck = stopLease(lease.unit)
+	if (stuck) more += ` Its lease ${lease.unit} could not be stopped (${stuck}): it may hold hooks off until ${hhmm(Date.now() + leaseMs())}.`
+	// it tells at its chain's FIRST try, whatever count a record left raised it to, and at its spent one. With no inbox to read there is no chain,
+	// and the first try tells all the same (round 8 F11)
+	if (first || chainN >= RETRIES) alarmUnrecorded(`son verrou ne peut pas être pris (${agentLock.why})${a ? "" : ", et sa boîte ne peut pas être lue"}`, `Its lock .comm/reopen/${agent}.lock cannot be taken (${agentLock.why})${a ? "" : ", and its inbox cannot be read"}: nothing opens it until it can.${more}`)
 	say(`${head}: nothing opens it until it can.${more}`); process.exit(0)
 }
 if (!dryRun && !agentLock.ok) { say(`another reopening of it is under way.${UNIT ? retryLater(false) : ""}`); process.exit(0) }
@@ -329,14 +340,20 @@ function armed(r, unit, more = {}) {
 /**
  * THE LEASE (round 8, amended on measurement: exchange/round8/m/): a timer that runs nothing, named by the burst, ending after the chain's whole
  * span (leaseMs). While it lives systemd refuses its name (measured, 259: exit 1 "already loaded", the live one untouched; 4 arms at once, one
- * armed, 20/20), so a second hook for this burst arms no second chain, whatever the disk. The first try's own name could not do it: --collect frees
- * it once its run has ended (measured), a minute in, and the leader's bell from that try was the next hook - round 8 F1 a minute late, for ever.
- * `-Lease`, uppercase: a retry's suffix is lowercase base36, never this.
+ * armed, 20/20), so a second first try for this burst starts no second chain, whatever the disk. The first try's own name could not do it:
+ * --collect frees it once its run has ended (measured), a minute in, and the leader's bell from that try was the next hook - round 8 F1 a minute
+ * late, for ever. ARMED BY THE CHAIN'S FIRST TRY, its run (round 9 F2): armed by the hook, a chain begun otherwise had none. `-Lease`, uppercase:
+ * a retry's suffix is lowercase base36, never this.
  */
 function armLease(oldest) {
 	const unit = `${unitOf(oldest)}-Lease`
-	return armed(spawnSync("systemd-run", ["--user", `--unit=${unit}`, `--on-active=${leaseMs()}ms`, "--timer-property=AccuracySec=1s", "--collect", "--quiet", "--expand-environment=no",
-		process.execPath, "-e", "0"], { encoding: "utf8", timeout: SYSTEMD_MS }), unit)
+	return { unit, ...armed(spawnSync("systemd-run", ["--user", `--unit=${unit}`, `--on-active=${leaseMs()}ms`, "--timer-property=AccuracySec=1s", "--collect", "--quiet", "--expand-environment=no",
+		process.execPath, "-e", "0"], { encoding: "utf8", timeout: SYSTEMD_MS }), unit) }
+}
+// a lease stopped, THE STOP READ: 0, or 5 for a name not loaded, is gone (measured, 259: rv9/m8.out, and m10 here); "" then, else why not
+function stopLease(unit) {
+	const s = spawnSync("systemctl", ["--user", "stop", `${unit}.timer`], { encoding: "utf8", timeout: SYSTEMD_MS }), err = String(s.stderr || "").trim()
+	return s.status === 0 || s.status === 5 ? "" : `systemctl ${s.error ? s.error.code : `exit ${s.status}`}${err ? `: ${err.split("\n")[0].slice(0, 160)}` : ""}`
 }
 function arm(ms, oldest, again = false, tryTag = "") {
 	let unit = unitOf(oldest)
@@ -409,13 +426,13 @@ function retryLater(locked = true) {
 	if (!UNIT || dryRun) return ""
 	const a = team.asksFor(root, agent) || [], o = a.length ? oldestAnew(a) : null
 	if (!o) return ""
-	const key = o.id || o.ts, h = createHash("sha1").update(String(key)).digest("hex").slice(0, 12), r0 = readRec().retry
+	const key = o.id || o.ts, h = keyHash(o), r0 = readRec().retry
 	const was = (v) => (Number.isInteger(v) && v >= 0 ? v : -1)
 	const n = 1 + Math.max(r0 && r0.for === key ? was(r0.n) : -1, TRY && TRY.h === h ? TRY.n : -1)
 	chainN = n
 	if (n >= RETRIES) return ` No timer tries again: ${RETRIES} tries spent; a later hook or a close looks.`
 	const ms = stepMs(n), t = arm(ms, o, true, `${h}:${n}`)
-	if (!t.ok) return ` No timer to try again (${t.why}): a later hook or a close looks.`
+	if (!t.ok) { retryWhy = t.why; return ` No timer to try again (${t.why}): a later hook or a close looks.` }
 	if (locked) note({ retry: { for: key, n, unit: t.unit, at: new Date(Date.now() + ms).toISOString() } })
 	let last = Date.now()
 	for (let i = n; i < RETRIES; i++) last += stepMs(i)

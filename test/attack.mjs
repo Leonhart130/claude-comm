@@ -8295,7 +8295,9 @@ process.exit(0)
 	// ── A132: THE GATHER (work's 115, 11-29; FINDINGS.md#reopen-gather) ──────────────────────────────────────────
 	// "gatherMs" holds a reopening until the oldest asking mail has that age; a systemd --user timer ends it. A FAKE systemd-run, first on the
 	// hooks' PATH, records each arming and refuses a name it holds as the real one does (measured: "already loaded or has a fragment file"); a fake
-	// systemctl records a stop. A NAME IS HELD by an exclusive create, so two arms at once get one (measured, 259: 4 at once, one armed, 20/20), and
+	// systemctl records a stop, and exits 5 for a name not held, as the real one (measured, 259: "Unit X.timer not loaded."). Their round 9 modes
+	// (sd-mode "slowlease": a lease armed, then past the caller's 10 s; sd-ctlmode "fail": a stop that fails) are its reviewer's, "faillease" (a
+	// lease refused, not armed) its builder's. A NAME IS HELD by an exclusive create, so two arms at once get one (measured, 259: 4 at once, one armed, 20/20), and
 	// freed by a stop or once `runOf` has run it, as --collect frees it (round 8's measurement 3: it was held for ever, which systemd does not do). AND THE CHILDREN HAVE A DEAD USER BUS: a real systemd-run reached all the same (a mutant, an absolute path) fails, so
 	// the gather opens at once and the leg sees it - the guard at the end can see only a timer still waiting, never one fired and collected (1b F4,
 	// measured). The timer's run is the recorded command, run with no session above and a UNIT's environment: its --setenv and the fixture's two
@@ -8312,12 +8314,16 @@ let mode="";try{mode=fs.readFileSync(D+"/sd-mode","utf8").trim()}catch{}
 if(mode==="fail"){process.stderr.write("Failed to connect to bus: No medium found\\n");process.exit(1)}
 const unit=(a.find((x)=>x.startsWith("--unit="))||"=").slice(7),U=D+"/sd-held";fs.mkdirSync(U,{recursive:true})
 if(mode==="failbase"&&!/-Lease$/.test(unit)){process.stderr.write("Failed to start transient timer unit: Transport endpoint is not connected\\n");process.exit(1)}
+if(mode==="faillease"&&/-Lease$/.test(unit)){process.stderr.write("Failed to start transient timer unit: Connection reset by peer\\n");process.exit(1)}
 try{fs.writeFileSync(U+"/"+unit,"",{flag:"wx"})}catch(e){if(e.code!=="EEXIST")throw e;process.stderr.write("Failed to start transient timer unit: Unit "+unit+".timer was already loaded or has a fragment file.\\n");process.exit(1)}
 fs.appendFileSync(D+"/sd-armed",JSON.stringify(a)+"\\n")
+if(mode==="slowlease"&&/-Lease$/.test(unit))Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,12000)
 `, { mode: 0o755 })
 		writeFileSync(join(SDBIN, "systemctl"), `#!${process.execPath}
 const fs=require("fs"),D=${JSON.stringify(FK)},a=process.argv.slice(2);fs.appendFileSync(D+"/sd-ctl",JSON.stringify(a)+"\\n");
-if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,"");fs.rmSync(D+"/sd-held/"+u,{force:true})}
+let cm="";try{cm=fs.readFileSync(D+"/sd-ctlmode","utf8").trim()}catch{}
+if(cm==="fail"&&a.includes("stop")){process.stderr.write("Failed to stop: Connection timed out\\n");process.exit(1)}
+if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,"");if(!fs.existsSync(D+"/sd-held/"+u)){process.stderr.write("Failed to stop "+u+".timer: Unit "+u+".timer not loaded.\\n");process.exit(5)}fs.rmSync(D+"/sd-held/"+u,{force:true})}
 `, { mode: 0o755 })
 		const lines = (f) => { try { return readFileSync(join(FK, f), "utf8").split("\n").filter(Boolean) } catch { return [] } }
 		const sdCalls = () => lines("sd-calls").map((l) => JSON.parse(l)), sdCtl = () => lines("sd-ctl").map((l) => JSON.parse(l))
@@ -8326,7 +8332,7 @@ if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,"");fs.rmSync(D
 		const flag = (call, k) => ((call || []).find((x) => x.startsWith(k)) || "").slice(k.length)
 		const usageFile = join(RT_B, "claude-comm", "usage.json")
 		const reading = (minsOld, resetS = 48 * 3600) => { mkdirSync(dirname(usageFile), { recursive: true }); writeFileSync(usageFile, JSON.stringify({ v: 1, at: Date.now() - minsOld * 60_000, five_hour: null, seven_day: { pct: 40, resets_at: Math.floor(Date.now() / 1000) + resetS }, session: "a132" })) }
-		const reset132 = (cfg) => { reset2(cfg); for (const f of ["sd-calls", "sd-held", "sd-armed", "sd-mode", "sd-ctl"]) rmSync(join(FK, f), { recursive: true, force: true }); rmSync(usageFile, { force: true }) }
+		const reset132 = (cfg) => { reset2(cfg); for (const f of ["sd-calls", "sd-held", "sd-armed", "sd-mode", "sd-ctl", "sd-ctlmode"]) rmSync(join(FK, f), { recursive: true, force: true }); rmSync(usageFile, { force: true }) }
 		const G = (o = {}) => ({ ...cfg122, reopen: { ...reopenAll, chiefA: { ...DECL(), gatherMs: 600000, ...o } } })
 		const DEADBUS = { XDG_RUNTIME_DIR: join(rB, "no-runtime"), DBUS_SESSION_BUS_ADDRESS: `unix:path=${join(rB, "no-bus")}` }
 		const envG = { ...envK, ...DEADBUS, PATH: `${SDBIN}${delimiter}${envK.PATH}` }
@@ -8761,7 +8767,7 @@ if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,"");fs.rmSync(D
 			// a refusal under the agent lock writes it.
 			const v1ro = (() => { reset3(capsOkC()); send2("boss", "chiefA"); backdate("chiefA", 10_000); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
 				let run = ""; try { run = first(reopenOf([], UENV("comm-reopen-a132-ro")).stdout); drain() } finally { chmodSync(RDIR, 0o755) }
-				return { run, arms: sdCalls().length, launches: fkLaunches().length } })()
+				return { run, arms: sdCalls().length, leases: sdCalls().filter((c) => /-Lease$/.test(flag(c, "--unit="))).length, launches: fkLaunches().length } })()
 			const v1wr = (() => { reset3(capsOkC()); send2("boss", "chiefA"); backdate("chiefA", 10_000); mkdirSync(RDIR, { recursive: true })
 				const lh = holdLock(ALOCK, 90000), held = waitFor(ALOCK), runs = []
 				try {
@@ -8770,7 +8776,8 @@ if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,"");fs.rmSync(D
 				} finally { dropLock(lh, ALOCK) }
 				drain()
 				return { held, runs, acts: sdCalls().map(act), tries: sdCalls().map((c) => flag(c, "--setenv=COMM_REOPEN_TRY=")), retry: rec2("chiefA").retry || null } })()
-			ok132.aLockThatCannotBeWrittenSaysWhyAndTriesAgain = /its lock cannot be taken \(EACCES\): nothing opens it until it can\. A timer tries again at \S+ \(1 of 6;/.test(v1ro.run) && v1ro.arms === 1 && v1ro.launches === 0
+			// (a unit's run with no COMM_REOPEN_TRY is its chain's first try since round 9 F2: it arms the chain's lease, then its retry)
+			ok132.aLockThatCannotBeWrittenSaysWhyAndTriesAgain = /its lock cannot be taken \(EACCES\): nothing opens it until it can\. A timer tries again at \S+ \(1 of 6;/.test(v1ro.run) && v1ro.arms === 2 && v1ro.leases === 1 && v1ro.launches === 0
 			ok132.aHeldLockChainCountsInTheUnit = v1wr.held && JSON.stringify(v1wr.acts) === JSON.stringify([60000, 120000]) && /:0$/.test(v1wr.tries[0]) && /:1$/.test(v1wr.tries[1])
 				&& v1wr.runs.length === 2 && v1wr.runs.every((r) => /under way\. A timer tries again at/.test(r))
 			ok132.theRunWithoutTheLockWritesNoRetry = v1wr.held && v1wr.retry === null && v1wr.acts.length === 2
@@ -8892,10 +8899,12 @@ if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,"");fs.rmSync(D
 			// F2 (the bound): THE CHAIN ON SUCH A LOCK stops at six, its count in the unit - nothing can be written there. Control: v1rec, the record unwritable.
 			const r5chain = (() => { reset3(capsOkC()); send2("boss", "chiefA"); backdate("chiefA", 10_000); mkdirSync(RDIR, { recursive: true }); writeFileSync(ALOCK, deadLock); chmodSync(RDIR, 0o555)
 				const runs = []
-				try { runs.push(first(reopenOf([], UENV("comm-reopen-a132-r5c")).stdout)); for (let i = 0; i < 8; i++) { const c = sdCalls()[i]; if (!c) break; runs.push(first(runOf(c).stdout)) } drain() }
+				// the chain's tries, its first try's lease (round 9 F2) aside
+				const tries = () => sdCalls().filter((c) => !/-Lease$/.test(flag(c, "--unit=")))
+				try { runs.push(first(reopenOf([], UENV("comm-reopen-a132-r5c")).stdout)); for (let i = 0; i < 8; i++) { const c = tries()[i]; if (!c) break; runs.push(first(runOf(c).stdout)) } drain() }
 				finally { chmodSync(RDIR, 0o755); rmSync(ALOCK, { force: true }) }
-				return { runs, acts: sdCalls().map(act), owner: told().length, bells: bells() } })()
-			ok132.anUnwritableLockChainStopsAtSix = JSON.stringify(r5chain.acts) === JSON.stringify([60000, 120000, 240000, 480000, 960000, 1920000]) && /6 tries spent/.test(r5chain.runs[r5chain.runs.length - 1] || "")
+				return { runs, acts: tries().map(act), leases: sdCalls().length - tries().length, owner: told().length, bells: bells() } })()
+			ok132.anUnwritableLockChainStopsAtSix = JSON.stringify(r5chain.acts) === JSON.stringify([60000, 120000, 240000, 480000, 960000, 1920000]) && /6 tries spent/.test(r5chain.runs[r5chain.runs.length - 1] || "") && r5chain.leases === 1
 			// ...and over the whole chain, twice: its first try and its spent one, never the four between (round 6 F3: the bound is the chain's)
 			ok132.andItsChainTellsTwiceAtMost = r5chain.owner === 2 && r5chain.bells === 2
 			// F2 (A3): EVERY WRITE REFUSED (ulimit -f 0, ENOSPC's shape: the file created, the write refused): said, a retry armed, and no empty lock left to send
@@ -8909,7 +8918,7 @@ if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,"");fs.rmSync(D
 				const run = first(noSession(lim ? ["/bin/sh", "-c", '( ulimit -S -f 0; exec "$@" ) | cat', "sh", ...argv] : argv, { cwd: "/", env: { ...UENV("comm-reopen-a132-r5fz"), PATH: `${SDBIN5}${delimiter}${envG.PATH}` } }).stdout); drain()
 				return { run, arms: sdCalls().length, left: readdirSync(RDIR).filter((f) => /\.(lock|steal)$/.test(f)) } }
 			const r5f = r5fz(true), r5fc = r5fz(false)
-			ok132.anUnfillableLockSaysWhyAndTriesAgain = /its lock cannot be taken \(EFBIG\)[^|]*A timer tries again at/.test(r5f.run) && r5f.arms === 1 && r5f.left.length === 0
+			ok132.anUnfillableLockSaysWhyAndTriesAgain = /its lock cannot be taken \(EFBIG\)[^|]*A timer tries again at/.test(r5f.run) && r5f.arms === 2 && r5f.left.length === 0
 			ok132.unlimitedItGoesOn = /refused: REFUSING to launch/.test(r5fc.run) && r5fc.arms === 1
 			// F2 (p5): THE DRY RUN SEES IT, taking nothing (on b1e2998: "would open it now" where the run said EACCES). Control, one variable (writable): would open.
 			const r5dry = (ro) => { reset3(capsOkC()); send2("boss", "chiefA"); backdate("chiefA", 10_000); mkdirSync(RDIR, { recursive: true }); if (ro) chmodSync(RDIR, 0o555)
@@ -8981,9 +8990,10 @@ if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,"");fs.rmSync(D
 			// its control one variable away.
 			// F3 (Q1), AS ROUND 8 HAS IT (exchange/WIP-DISPOSITION-reopen-gather-8.md, AMENDED on its four measurements: exchange/round8/m/): `.comm/reopen`
 			// UNWRITABLE FROM THE START (round 6 F3's own case, a sudo once). The hook tells nobody itself: it arms the chain's first try, and a LEASE per
-			// burst - a timer named by it, live for the chain's whole span - holds off a second chain, refused by name. Each leg runs every FIRST try armed
-			// as it comes (a unit's run with no COMM_REOPEN_TRY: the one that tells), as systemd would, and the fake then frees its name as --collect does
-			// (measured): without the lease, the next hook would arm that name again. Bells SENT are counted, delivered (log.jsonl) and unread, as round 8's P1.
+			// burst - a timer named by it, live for the chain's whole span - holds off a second chain, refused by name; since round 9 F2 THAT TRY'S RUN arms
+			// it, and a first try that meets it ends quietly. Each leg runs every FIRST try armed as it comes (a unit's run with no COMM_REOPEN_TRY), as
+			// systemd would, and the fake then frees its name as --collect does (measured): without the lease, the next try would start a chain again.
+			// Bells SENT are counted, delivered (log.jsonl) and unread, as round 8's P1.
 			const sent8 = () => { let d = 0; try { d = readFileSync(join(P2.r, ".comm", "log.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l) } catch { return {} } }).filter((m) => m.to_agent === "boss" && m.kind === "blocked" && m.from === "chiefA").length } catch {} return { delivered: d, unread: bells(), sent: d + bells() } }
 			const un8 = (c) => flag(c, "--unit="), isLease = (c) => /-Lease$/.test(un8(c)), firstTries = () => sdArmed().filter((c) => !isLease(c) && !flag(c, "--setenv=COMM_REOPEN_TRY="))
 			const q8 = (who, n = 5, { expireAt = -1, pre = () => {}, post = () => {} } = {}) => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); pre(); chmodSync(RDIR, 0o555)
@@ -8994,19 +9004,21 @@ if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,"");fs.rmSync(D
 					fireG(who); drain(); const ft = firstTries(); for (; ran < ft.length; ran++) runs.push(first(runOf(ft[ran]).stdout)); drain() } }
 				finally { chmodSync(RDIR, 0o755); post() }
 				return { runs, calls8: sdArmed(), armed: sdArmed().map(un8), tries: sdArmed().map((c) => flag(c, "--setenv=COMM_REOPEN_TRY=")), leaseTries: sdCalls().filter(isLease).length, owner: told().length, ownerLines: told(), ...sent8(), launches: fkLaunches().length } }
-			// ONE CHAIN: the lease, its first try under the base name, that try's retry (:0) - armed, in that order - and one first try run
+			// ONE CHAIN (round 9 F2's order): the first try under the base name, the lease its run armed, that run's retry (:0) - armed in that order -
+			// then only first tries under the base name again, every one of whose runs met the lease
 			const sdArmedOf = (r, pred) => r.calls8.find(pred)
-			const oneChain = (r) => r.armed.length === 3 && /-Lease$/.test(r.armed[0]) && r.armed[1] === r.armed[0].replace(/-Lease$/, "") && r.armed[2].startsWith(`${r.armed[1]}-`) && /:0$/.test(r.tries[2]) && r.runs.length === 1
+			const oneChain = (r) => r.armed.length >= 3 && r.armed[1] === `${r.armed[0]}-Lease` && r.armed[2].startsWith(`${r.armed[0]}-`) && /:0$/.test(r.tries[2])
+				&& r.armed.slice(3).every((u) => u === r.armed[0]) && r.runs.length === r.armed.length - 2 && r.runs.slice(1).every((x) => /a chain of tries for this mail is under way/.test(x))
 			// F1: THE LEADER'S OWN STOP x5 (each delivers what its box holds): one chain and one bell, at its first try (on a417426: 5 bells, 4 delivered -
 			// round 8's P1). Control, one variable (whose Stop): e1's, the leader's box never read - the same. Positive control: the leader's Stops DID
-			// deliver the bell (log.jsonl), and every Stop after the first met the lease (4 refused).
+			// deliver the bell (log.jsonl), and every Stop armed a first try whose run tried the lease (5 tries, 4 refused).
 			const f1a = q8("boss"), f1c = q8("e1")
-			ok132.theLeadersOwnStopsArmOneChainAndOneBell = oneChain(f1a) && f1a.sent === 1 && f1a.owner === 1 && f1a.launches === 0 && f1a.leaseTries === 5
-			ok132.e1sStopsTheSame = oneChain(f1c) && f1c.sent === 1 && f1c.owner === 1 && f1c.leaseTries === 5
+			ok132.theLeadersOwnStopsArmOneChainAndOneBell = oneChain(f1a) && f1a.runs.length === 5 && f1a.sent === 1 && f1a.owner === 1 && f1a.launches === 0 && f1a.leaseTries === 5
+			ok132.e1sStopsTheSame = oneChain(f1c) && f1c.runs.length === 5 && f1c.sent === 1 && f1c.owner === 1 && f1c.leaseTries === 5
 			ok132.andTheLeadersStopsDidDeliverIt = f1a.delivered === 1 && f1a.unread === 0 && f1c.delivered === 0 && f1c.unread === 1
 			// ...and THE LEASE is what bounds it: its span over before the 4th Stop (one variable), a second chain and a second bell - and no more
 			const f1e = q8("boss", 5, { expireAt: 3 })
-			ok132.theLeasesEndLetsOneMoreChain = f1e.armed.filter((u) => /-Lease$/.test(u)).length === 2 && f1e.runs.length === 2 && f1e.sent === 2 && f1e.owner === 2
+			ok132.theLeasesEndLetsOneMoreChain = f1e.armed.filter((u) => /-Lease$/.test(u)).length === 2 && f1e.tries.filter((t) => /:0$/.test(t)).length === 2 && f1e.runs.length === 5 && f1e.sent === 2 && f1e.owner === 2
 			// F2 (round 8's P2): `.comm/wake` unwritable too - the bus's own record of an owner line (notified.jsonl) - changes nothing: the hook reads no
 			// record to bound itself. Control: f1c, the same five Stops, `.comm/wake` writable.
 			const WK = join(P2.r, ".comm", "wake")
@@ -9028,49 +9040,50 @@ if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,"");fs.rmSync(D
 			const q1f = (() => { reset3(capsFullC()); send2("boss", "chiefA", "fyi"); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
 				try { const run = first(reopenOf().stdout); drain(); return { run, calls: sdCalls().length, owner: told().length, bells: bells() } } finally { chmodSync(RDIR, 0o755) } })()
 			ok132.anFyiAloneIsNoAlarm = /its lock cannot be taken \(EACCES\), and nothing would open: nothing waiting for it asks anything/.test(q1f.run) && q1f.calls === 0 && q1f.owner === 0 && q1f.bells === 0
-			// F5 (round 8's P4): FOUR HOOKS AT ONCE arm one chain: one lease armed, three refused by name, one first try - and one bell when it runs (on
-			// a417426: four bells). Positive control: the four did run at once (each said the lock), one arming, three naming the chain under way.
+			// F5 (round 8's P4): FOUR HOOKS AT ONCE arm one chain: one first try armed under the base name, three refused by it - and its run arms the lease
+			// and rings once (on a417426: four bells). Positive control: the four did run at once (each tried the name), one arming, three naming it pending.
 			const f5 = (() => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
 				try { const hs = Array.from({ length: 4 }, () => bg([process.execPath, P2.bin("reopen.mjs"), "chiefA", "--root", P2.r], envG)), outs = hs.map((h) => first(h.wait(30000).stdout)); drain()
 					const runs = firstTries().map((c) => first(runOf(c).stdout)); drain()
-					return { outs, runs, armed: sdArmed().map(un8), leaseTries: sdCalls().filter(isLease).length, owner: told().length, ...sent8() } } finally { chmodSync(RDIR, 0o755) } })()
-			ok132.fourHooksAtOnceArmOneChain = f5.armed.length === 3 && f5.runs.length === 1 && f5.leaseTries === 4 && f5.sent === 1 && f5.owner === 1
-				&& f5.outs.filter((o) => /a timer tries at/.test(o)).length === 1 && f5.outs.filter((o) => /a chain of tries for this mail is under way/.test(o)).length === 3
-			// THE LEASE OUTLIVES THE CHAIN it bounds: its on-active is past the first try's and every retry's of a whole chain (r5chain's, measured above),
-			// else a hook at its end arms a second chain before the first's spent try (one variable from f1e, where the end is forced). Controls: the
-			// chain's own six, and the first try's minute, read from the arms themselves.
+					return { outs, runs, armed: sdArmed().map(un8), baseTries: sdCalls().filter((c) => !isLease(c) && !flag(c, "--setenv=COMM_REOPEN_TRY=")).length, leaseTries: sdCalls().filter(isLease).length, owner: told().length, ...sent8() } } finally { chmodSync(RDIR, 0o755) } })()
+			ok132.fourHooksAtOnceArmOneChain = f5.armed.length === 3 && f5.armed[1] === `${f5.armed[0]}-Lease` && f5.runs.length === 1 && f5.baseTries === 4 && f5.leaseTries === 1 && f5.sent === 1 && f5.owner === 1
+				&& f5.outs.filter((o) => /a timer tries at/.test(o)).length === 1 && f5.outs.filter((o) => /a timer of this mail's is pending/.test(o)).length === 3
+			// THE LEASE OUTLIVES THE CHAIN it bounds: armed by the first try's run, its on-active is past every retry of a whole chain from there (r5chain's,
+			// measured above), else a hook at its end starts a second chain before the first's spent try (one variable from f1e, where the end is forced).
+			// Controls: the chain's own six, and the first try's minute, read from the arms themselves. At another retryMs, and as systemd reads it: R8.
 			const leaseAct = act(sdArmedOf(f1c, isLease)), firstAct = act(sdArmedOf(f1c, (c) => !isLease(c) && !flag(c, "--setenv=COMM_REOPEN_TRY=")))
 			const chainSum = r5chain.acts.reduce((x, y) => x + y, 0)
-			ok132.theLeaseOutlivesItsChain = r5chain.acts.length === 6 && firstAct === 60000 && leaseAct > firstAct + chainSum && leaseAct <= firstAct + chainSum + 600_000
-			// A FIRST TRY THAT CANNOT BE ARMED after its lease was: the lease is stopped, so the next hook arms the chain (else 69 min with no chain, nobody
-			// told). Its arm fails by the fake's "failbase", the lease's alone succeeding. Control, one variable (the mode cleared): the next hook arms.
+			ok132.theLeaseOutlivesItsChain = r5chain.acts.length === 6 && firstAct === 60000 && leaseAct > chainSum && leaseAct <= chainSum + 600_000
+			// A FIRST TRY THAT CANNOT BE ARMED by the hook: said, and nothing held off - no lease is the hook's since round 9 F2 (round 8 armed one first and
+			// had to stop it). Its arm fails by the fake's "failbase". Control, one variable (the mode cleared): the next hook arms it. A lease left by a
+			// RUN whose retry could not be armed: R7's rows.
 			const fb8 = (() => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
 				try { writeFileSync(join(FK, "sd-mode"), "failbase"); const r1 = first(reopenOf().stdout); rmSync(join(FK, "sd-mode"), { force: true }); const r2 = first(reopenOf().stdout); drain()
-					return { r1, r2, armed: sdArmed().map(un8), stops: sdCtl().filter((c) => c.includes("stop")).map((c) => c[c.length - 1]) } } finally { rmSync(join(FK, "sd-mode"), { force: true }); chmodSync(RDIR, 0o755) } })()
-			ok132.aFirstTryNotArmedStopsItsLease = /and no timer can try \(systemd-run exit 1: Failed to start transient timer unit: Transport endpoint/.test(fb8.r1) && fb8.stops.some((u) => /-Lease\.timer$/.test(u))
-			ok132.andTheNextHookArmsTheChain = /a timer tries at/.test(fb8.r2) && fb8.armed.length === 3 && /-Lease$/.test(fb8.armed[0]) && /-Lease$/.test(fb8.armed[1]) && !/-Lease$/.test(fb8.armed[2])
-			// A GATHER'S TIMER FOR THIS BURST, PENDING, holds the base name: the hook arms the lease, its first try is refused by name, and the gather's run
-			// at its end IS the chain's first try - it tells, once. Control: f1c, no gather, the hook's own first try.
+					return { r1, r2, armed: sdArmed().map(un8), leaseTries: sdCalls().filter(isLease).length } } finally { rmSync(join(FK, "sd-mode"), { force: true }); chmodSync(RDIR, 0o755) } })()
+			ok132.aHooksTryNotArmedHoldsNothingOff = /and no timer can try \(systemd-run exit 1: Failed to start transient timer unit: Transport endpoint/.test(fb8.r1) && fb8.leaseTries === 0
+			ok132.andTheNextHookArmsTheChain = /a timer tries at/.test(fb8.r2) && fb8.armed.length === 1 && !/-Lease$/.test(fb8.armed[0])
+			// A GATHER'S TIMER FOR THIS BURST, PENDING, holds the base name: the hook's first try is refused by name, and the gather's run at its end IS the
+			// chain's first try - it arms the lease and tells, once. Control: f1c, no gather, the hook's own first try.
 			const gp8 = (() => { reset3(capsFullC({ gatherMs: 600000 })); send2("boss", "chiefA"); fireG("e1"); drain(); const g0 = sdArmed().length
 				mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
 				try { const run = first(reopenOf().stdout); drain(); const gat = sdArmed()[0], ran = first(runOf(gat).stdout); drain()
 					return { g0, run, ran, armed: sdArmed().map(un8), owner: told().length, ...sent8() } } finally { chmodSync(RDIR, 0o755) } })()
 			ok132.aPendingGatherTimerIsTheChainsFirstTry = gp8.g0 === 1 && /a timer of this mail's is pending \(comm-reopen-/.test(gp8.run) && gp8.armed.length === 3 && /-Lease$/.test(gp8.armed[1])
 				&& /A timer tries again at/.test(gp8.ran) && gp8.owner === 1 && gp8.sent === 1
-			// A CLOSE'S --now at that lock arms the chain as a hook does, and a second --now meets the lease (round 7's Q1 ran it beside three hooks).
+			// A CLOSE'S --now at that lock arms the first try as a hook does, and a second --now meets it pending (round 7's Q1 ran it beside three hooks).
 			// Control, one variable (no --now): f1c's hooks.
 			const nowL8 = (() => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
 				try { const r1 = first(reopenOf(["--now"]).stdout), r2 = first(reopenOf(["--now"]).stdout); drain(); return { r1, r2, armed: sdArmed().map(un8), owner: told().length, bells: bells() } } finally { chmodSync(RDIR, 0o755) } })()
-			ok132.aClosesNowArmsTheChainAndMeetsItsLease = nowL8.armed.length === 2 && /-Lease$/.test(nowL8.armed[0]) && /a timer tries at/.test(nowL8.r1) && /a chain of tries for this mail is under way/.test(nowL8.r2) && nowL8.owner === 0 && nowL8.bells === 0
-			// F11 (round 8): AN INBOX THAT CANNOT BE READ at a lock that cannot be taken: the lease keyed `inbox`, and the first try tells, saying both. On
+			ok132.aClosesNowArmsTheFirstTryAndASecondMeetsIt = nowL8.armed.length === 1 && !/-Lease$/.test(nowL8.armed[0]) && /a timer tries at/.test(nowL8.r1) && /a timer of this mail's is pending/.test(nowL8.r2) && nowL8.owner === 0 && nowL8.bells === 0
+			// F11 (round 8): AN INBOX THAT CANNOT BE READ at a lock that cannot be taken: the first try and its lease keyed `inbox`, and it tells, saying both. On
 			// a417426 the hook's `|| []` read it as no mail: silent. Control, one variable (the inbox readable): f1c, keyed on the mail, the lock alone said.
 			const IB = join(P2.r, ".comm", "inbox", "chiefA")
 			const f11 = (() => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555); chmodSync(IB, 0o000)
 				try { const run = first(reopenOf().stdout); drain(); const runs = firstTries().map((c) => first(runOf(c).stdout)); drain()
 					return { run, runs, armed: sdArmed().map(un8), owner: told(), ...sent8() } } finally { chmodSync(IB, 0o755); chmodSync(RDIR, 0o755) } })()
-			ok132.anUnreadableInboxArmsTheChainAndItTells = /-chiefA-inbox-Lease$/.test(f11.armed[0] || "") && /-chiefA-inbox$/.test(f11.armed[1] || "") && f11.runs.length === 1 && f11.sent === 1
+			ok132.anUnreadableInboxArmsTheChainAndItTells = /-chiefA-inbox$/.test(f11.armed[0] || "") && f11.armed[1] === `${f11.armed[0]}-Lease` && f11.runs.length === 1 && f11.sent === 1
 				&& f11.owner.length === 1 && /et sa boîte ne peut pas être lue/.test(f11.owner[0])
-			ok132.readableTheMailsOwnChain = /-chiefA-[A-Za-z0-9]{1,6}-Lease$/.test(f1c.armed[0] || "") && !/inbox/.test(f1c.armed[0] || "") && f1c.owner === 1 && /son verrou ne peut pas être pris \(EACCES\)/.test(f1c.ownerLines.join(" ")) && !/boîte/.test(f1c.ownerLines.join(" "))
+			ok132.readableTheMailsOwnChain = /-chiefA-[A-Za-z0-9]{1,6}-Lease$/.test(f1c.armed[1] || "") && !/inbox/.test(f1c.armed[1] || "") && f1c.owner === 1 && /son verrou ne peut pas être pris \(EACCES\)/.test(f1c.ownerLines.join(" ")) && !/boîte/.test(f1c.ownerLines.join(" "))
 			// F5 (Q5): THE DRY RUN DURING A GATHER says what the run at its end would meet - `.comm` unwritable, the project's launch lock (on bb23a12 "would
 			// open it at" alone, where that run said EACCES). Control, one variable (`.comm` writable): "would open it at", nothing refused.
 			const q5 = (ro) => { reset3(capsOkC({ gatherMs: 600000 })); send2("boss", "chiefA"); mkdirSync(RDIR, { recursive: true }); if (ro) chmodSync(C5, 0o555)
@@ -9176,6 +9189,103 @@ syncBuiltinESMExports()
 			ok132.aRecordThatCannotBeWrittenIsToldOnce = rec9f.fired >= 1 && rec9f.done && rec9f.owner === 1 && rec9f.alive === 0 && /its record cannot be written: told once/.test(rec9f.run)
 			ok132.noFaultItsTellClearsIt = rec9c.fired === 0 && rec9c.done && rec9c.owner === 1 && !rec9c.pending && !/cannot be written/.test(rec9c.run)
 			if (!ok132.aTellWhoseFolderTurnsReadOnlyIsBounded || !ok132.aRecordThatCannotBeWrittenIsToldOnce) console.log(`     A132 round 9 F1: ${JSON.stringify({ t9r, rec9f })}`.slice(0, 900))
+			// F2: THE LEASE IS THE CHAIN'S - armed by the first try's run, whatever started the chain. Each leg below was red on f7afbfa, the lease armed by
+			// the hook alone. A first try that meets a live lease now ends quietly ("under way"): where the reviewer's legs counted a hook's try as a chain
+			// (R2's control, R3, R6's control), they count the chain's retries and its tells instead, and the quiet try is asserted quiet.
+			const try9 = (c) => flag(c, "--setenv=COMM_REOPEN_TRY="), h12 = (k) => createHash("sha1").update(String(k)).digest("hex").slice(0, 12)
+			const quiet9 = (runs) => runs.length > 0 && runs.every((x) => /a chain of tries for this mail is under way/.test(x))
+			// F2a (R2): A GATHER'S END IS A CHAIN'S FIRST TRY. Armed while the lock was fine, `.comm/reopen` unwritable meanwhile, no hook (at night): its run
+			// arms the lease, tells, and rings the leader, whose Stop is a hook - its first try meets the lease (on f7afbfa: a second chain, owner 2).
+			// Control, one variable: a hook came during the gather, refused by the gather's pending name. Positive control: the Stop did arm a try.
+			const gat9 = (hookDuring) => { reset3(capsFullC({ gatherMs: 600000 })); send2("boss", "chiefA"); fireG("e1"); drain()
+				const gat = sdArmed()[0]; mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
+				try { let during = ""; if (hookDuring) { during = first(reopenOf().stdout); drain() }
+					const n0 = sdArmed().length, ran = first(runOf(gat).stdout); drain(); const owner1 = told().length
+					fireG("boss"); drain()
+					const ft = sdArmed().slice(n0).filter((c) => !isLease(c) && !try9(c)), runs = ft.map((c) => first(runOf(c).stdout)); drain()
+					return { gatTry: try9(gat), during, ran, owner1, owner: told().length, sent: sent8().sent, leases: sdArmed().filter(isLease).length, chains: sdArmed().filter((c) => /:0$/.test(try9(c))).length, runs } }
+				finally { chmodSync(RDIR, 0o755) } }
+			const gat9n = gat9(false), gat9y = gat9(true)
+			ok132.aGathersEndAndTheBellsStopAreOneChain = !gat9n.gatTry && /A timer tries again at/.test(gat9n.ran) && gat9n.owner1 === 1 && gat9n.chains === 1 && gat9n.leases === 1 && gat9n.owner === 1 && gat9n.sent === 1 && quiet9(gat9n.runs)
+			ok132.withAHookDuringTheGatherOneChain = !gat9y.gatTry && /a timer of this mail's is pending/.test(gat9y.during) && gat9y.chains === 1 && gat9y.leases === 1 && gat9y.owner === 1 && quiet9(gat9y.runs)
+			// F2b (R3): ONE CHAIN AT A TIME, on a virtual clock read from the arms: a unit fires at the virtual time of the run that armed it plus its own
+			// --on-active, a lease's name is freed at its own end, as systemd frees it. An expert's hook every 10 virtual min, the leader's Stop 1 s after each
+			// tell. Over 3 h: the most RETRIES pending at once (one per chain under way) and the tells' minutes (on f7afbfa, gather 60 min: tells at 60, 71,
+			// 123, 134, 141, two chains at once - its lease, counted from the hook, ended before the gather's chain). Control: no gather.
+			const clock9 = (gatherMs) => { reset3(capsFullC({ gatherMs: gatherMs || 1500 })); send2("boss", "chiefA"); if (!gatherMs) backdate("chiefA", 3_600_000)
+				const sched = [], seen = { n: 0 }, tells = [], conc = [], H = 180 * 60_000
+				const take = (at) => { const all = sdArmed(); for (; seen.n < all.length; seen.n++) sched.push({ c: all[seen.n], at: at + act(all[seen.n]), done: false }) }
+				const pend = () => sched.filter((s) => !s.done && !isLease(s.c))
+				if (gatherMs) { fireG("e1"); drain(); take(0) }
+				mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
+				let v = 0, nextHook = 0, bellAt = Infinity, steps = 0
+				try { for (; steps < 300; steps++) {
+					const u = pend().sort((a, b) => a.at - b.at)[0], t = Math.min(nextHook, bellAt, u ? u.at : Infinity)
+					if (t > H) break
+					v = t; for (const s of sched) if (!s.done && isLease(s.c) && s.at <= v) { rmSync(join(FK, "sd-held", un8(s.c)), { force: true }); s.done = true }
+					const before = told().length
+					if (t === bellAt) { bellAt = Infinity; fireG("boss"); drain() }
+					else if (t === nextHook) { nextHook += 600_000; fireG("e1"); drain() }
+					else { u.done = true; runOf(u.c); drain() }
+					take(v); conc.push(pend().filter((s) => try9(s.c)).length)
+					if (told().length > before) { tells.push(Math.round(v / 6000) / 10); bellAt = v + 1000 }
+				} } finally { chmodSync(RDIR, 0o755) }
+				return { tells, maxChains: Math.max(0, ...conc), leases: sdArmed().filter(isLease).length, steps } }
+			const clk9h = clock9(3_600_000), clk9t = clock9(600_000), clk9n = clock9(0)
+			ok132.aPendingHourGathersChainIsAloneInItsLease = clk9h.maxChains === 1 && clk9h.tells[0] === 60 && clk9h.tells.length >= 3
+			ok132.aTenMinuteGathersToo = clk9t.maxChains === 1 && clk9t.tells[0] === 10 && clk9t.tells.length >= 3
+			ok132.noGatherOneChainAtATime = clk9n.maxChains === 1 && clk9n.tells.length >= 4
+			console.log(`     A132 round 9 R3, tells at virtual min (most chains at once): gather 60 ${clk9h.tells.join(" ")} (${clk9h.maxChains}); gather 10 ${clk9t.tells.join(" ")} (${clk9t.maxChains}); none ${clk9n.tells.join(" ")} (${clk9n.maxChains})`)
+			// F2c (R6): A CHAIN RE-KEYED BY ITS OWN RUN is its burst's first try. m1's chain under way; m1 read by hand, m2 comes; m1's retry runs, finds the
+			// burst is m2's: it arms m2's lease and tells (on f7afbfa: silent, a fresh six for m2, and the next hook's chain for m2 told - two chains).
+			// Control, one variable: m1 not read - the retry is the chain's, and the next hook's try meets m1's lease.
+			const rekey9 = (read) => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
+				try { reopenOf(); drain(); runOf(firstTries()[0]); drain()
+					const r0 = sdArmed().find((c) => /:0$/.test(try9(c))), m1 = box2("chiefA")[0]
+					if (read) for (const f of readdirSync(IB).filter((n) => n.endsWith(".json"))) { try { if (JSON.parse(readFileSync(join(IB, f), "utf8")).id === m1.id) rmSync(join(IB, f)) } catch {} }
+					send2("boss", "chiefA"); const m2 = box2("chiefA").sort((x, y) => (x.ts < y.ts ? -1 : 1)).find((m) => m.id !== m1.id)
+					const ran0 = first(runOf(r0).stdout); drain(); const owner0 = told().length
+					const n1 = sdArmed().length, hook = first(reopenOf().stdout); drain()
+					const runs = sdArmed().slice(n1).filter((c) => !isLease(c) && !try9(c)).map((c) => first(runOf(c).stdout)); drain()
+					const k = read ? m2.id : m1.id
+					return { ran0, hook, runs, owner0, owner: told().length, chainsForBurst: sdArmed().filter((c) => try9(c) === `${h12(k)}:0`).length, leases: sdArmed().filter(isLease).map(un8) } }
+				finally { chmodSync(RDIR, 0o755) } }
+			const rk9r = rekey9(true), rk9c = rekey9(false)
+			ok132.aReKeyedChainIsItsBurstsOnlyChain = rk9r.chainsForBurst === 1 && rk9r.owner0 === 2 && rk9r.leases.length === 2 && quiet9(rk9r.runs) && rk9r.owner === 2
+			ok132.notReadTheNextTryMeetsTheLease = rk9c.chainsForBurst === 1 && rk9c.owner0 === 1 && rk9c.leases.length === 1 && quiet9(rk9c.runs) && rk9c.owner === 1
+			// F4 (R7, re-expressed for F2's order: the lease is the first try's run's now). A LEASE LEFT WITH NO CHAIN BEHIND IT (on f7afbfa: the next hook
+			// said "that chain tells", there was none, nobody told for 69 min). The first try's run, faulted: (s) its lease's systemd-run past 10 s - armed,
+			// killed, ETIMEDOUT - stopped, then it tells and tries again; (sf) and the stop fails: said, with the lease's end; (r) its RETRY not armed once the
+			// lease was: the lease stopped; (rf) and that stop fails: said; (n) the lease refused, never armed: the stop's 5 (not loaded) is gone, not stuck. Each
+			// tells at that try. Control, one variable (no fault): the lease held, and the next try meets it.
+			const lf9 = (sd, ctl) => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
+				try { reopenOf(); drain(); const ft = firstTries()[0], n0 = sdArmed().length
+					if (sd) writeFileSync(join(FK, "sd-mode"), sd); if (ctl) writeFileSync(join(FK, "sd-ctlmode"), ctl)
+					const t0 = Date.now(), ran = first(runOf(ft).stdout), ms = Date.now() - t0; drain()
+					rmSync(join(FK, "sd-mode"), { force: true }); rmSync(join(FK, "sd-ctlmode"), { force: true })
+					const o = { ran, ms, owner1: told().length, held: sdUnits().filter((u) => /-Lease$/.test(u)).length, leaseArmed: sdArmed().filter(isLease).length,
+						stops: sdCtl().filter((c) => c.includes("stop") && /-Lease\.timer$/.test(c[c.length - 1])).length, retries: sdArmed().slice(n0).filter((c) => /:0$/.test(try9(c))).length }
+					const n1 = sdArmed().length; reopenOf(); drain(); const next = sdArmed().slice(n1).filter((c) => !isLease(c) && !try9(c)).map((c) => first(runOf(c).stdout)); drain()
+					return { ...o, next, owner: told().length } }
+				finally { rmSync(join(FK, "sd-mode"), { force: true }); rmSync(join(FK, "sd-ctlmode"), { force: true }); chmodSync(RDIR, 0o755) } }
+			const lf9s = lf9("slowlease"), lf9sf = lf9("slowlease", "fail"), lf9r = lf9("failbase"), lf9rf = lf9("failbase", "fail"), lf9n = lf9("faillease"), lf9c = lf9()
+			const mayHold = /could not be stopped \([^)]*\): it may hold hooks off until \d\d:\d\d/
+			ok132.aLeaseArmedTooSlowlyIsStoppedAndTold = lf9s.ms >= 10_000 && lf9s.leaseArmed === 1 && lf9s.stops === 1 && lf9s.held === 0 && lf9s.owner1 === 1 && lf9s.retries === 1 && !mayHold.test(lf9s.ran) && lf9s.next.length === 1 && !/under way/.test(lf9s.next[0])
+			ok132.itsStopFailingIsSaidAndTold = lf9sf.held === 1 && lf9sf.owner1 === 1 && lf9sf.retries === 1 && mayHold.test(lf9sf.ran)
+			ok132.aRetryNotArmedStopsTheLease = /No timer to try again \(systemd-run exit 1: Failed to start transient timer unit: Transport endpoint/.test(lf9r.ran) && lf9r.leaseArmed === 1 && lf9r.stops === 1 && lf9r.held === 0 && lf9r.owner1 === 1 && !mayHold.test(lf9r.ran) && lf9r.next.length === 1 && !/under way/.test(lf9r.next[0])
+			ok132.andThatStopFailingIsSaid = lf9rf.held === 1 && lf9rf.owner1 === 1 && mayHold.test(lf9rf.ran)
+			ok132.aLeaseNeverArmedIsNoLeaseStuck = lf9n.leaseArmed === 0 && lf9n.stops === 1 && lf9n.held === 0 && lf9n.owner1 === 1 && lf9n.retries === 1 && !mayHold.test(lf9n.ran) && /A timer tries again at/.test(lf9n.ran)
+			ok132.noFaultTheLeaseHoldsTheNextTry = lf9c.leaseArmed === 1 && lf9c.held === 1 && lf9c.stops === 0 && lf9c.owner1 === 1 && lf9c.retries === 1 && quiet9(lf9c.next) && lf9c.owner === 1
+			if (!ok132.aLeaseArmedTooSlowlyIsStoppedAndTold || !ok132.aRetryNotArmedStopsTheLease || !ok132.noFaultTheLeaseHoldsTheNextTry) console.log(`     A132 round 9 R7: ${JSON.stringify({ lf9s, lf9r, lf9c })}`.slice(0, 900))
+			// F7 (R10): AN UNREADABLE INBOX's chain is one try (retryLater has no mail to key a retry on), and the hook says so: once, then a hook after its
+			// lease (on f7afbfa it said "then 6 times more"). Control, one variable (readable): the hook's line, and its try arms the chain's retry.
+			const ib9 = (unreadable) => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555); if (unreadable) chmodSync(IB, 0o000)
+				try { const hook = first(reopenOf().stdout); drain(); const ft = firstTries()[0], n0 = sdArmed().length
+					const ran = ft ? first(runOf(ft).stdout) : ""; drain(); return { hook, ran, retries: sdArmed().slice(n0).filter((c) => !isLease(c)).length, owner: told().length } }
+				finally { chmodSync(IB, 0o755); chmodSync(RDIR, 0o755) } }
+			const ib9u = ib9(true), ib9c = ib9(false)
+			ok132.theHookSaysTheOneTryItArms = /a timer tries once at \d\d:\d\d \(\S+-chiefA-inbox\), then again at a hook after \d\d:\d\d: its run tells/.test(ib9u.hook) && !/times more/.test(ib9u.hook) && ib9u.retries === 0 && ib9u.owner === 1
+			ok132.readableItsTryArmsTheChain = /a timer tries at \d\d:\d\d \(comm-reopen-\S+\); its run tells the owner and the leader unless a chain for this mail is under way/.test(ib9c.hook) && !/once/.test(ib9c.hook) && ib9c.retries === 1 && ib9c.owner === 1
 
 			reset3(P2.cfg); ok132.noRound3LegLeavesALock = leftLocks.length === 0
 			if (leftLocks.length) console.log(`     A132 rounds 3-4: a lock left at a reset: ${leftLocks.join(", ")}`)
