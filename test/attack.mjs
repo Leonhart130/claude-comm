@@ -9739,10 +9739,11 @@ syncBuiltinESMExports()
 {
 	// kitty's own (launch, close, wake); wake's, which close passes on; close's own detached closer and probe; comm
 	// whoami's (claim); restart-signal's (restart); git's (handoff); comm send's (usage, a crossing's message; pair's bells);
-	// claude's own permission flags, which launch names only to REFUSE them in a "launch" entry (A106)
+	// claude's own permission flags, which launch names only to REFUSE them in a "launch" entry (A106); claude's own `--bare`, which
+	// team names only in its refusal of a bare session (work's 88)
 	const FOREIGN = { launch: ["--keep-focus", "--match", "--next-to", "--to", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--permission-mode"], close: ["--match", "--to", "--root", "--json", "--after-turn", "--verify"],
 		wake: ["--match", "--to", "--ansi", "--add-cursor", "--add-wrap-markers"], claim: ["--agent-root"], restart: ["--by"], handoff: ["--porcelain", "--short", "--stdin"], ledger: [], usage: ["--ref", "--kind", "--note"],
-		pair: ["--kind", "--note"], "relay-due": ["--agent-root"], team: ["--json"], reopen: ["--to", "--match", "--kind", "--ref", "--note", "--from", "--agent", "--model", "--effort", "--prompt", "--os-window", "--minimized", "--reopen", "--print", "--user", "--collect", "--quiet"] }
+		pair: ["--kind", "--note"], "relay-due": ["--agent-root"], team: ["--json", "--bare"], reopen: ["--to", "--match", "--kind", "--ref", "--note", "--from", "--agent", "--model", "--effort", "--prompt", "--os-window", "--minimized", "--reopen", "--print", "--user", "--collect", "--quiet"] }
 	const undocumented = (src, foreign) => { const head = src.slice(0, src.indexOf("*/"))
 		return [...new Set([...src.matchAll(/["'](--[a-z][a-z0-9-]+)["']/g)].map((m) => m[1]))].filter((f) => f !== "--help" && !head.includes(f) && !foreign.includes(f)) }
 	const gaps = {}
