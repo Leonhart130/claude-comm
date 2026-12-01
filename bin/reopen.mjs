@@ -189,8 +189,8 @@ function wontOpen(a) {
  * the chain's first try, a unit's run with no COMM_REOPEN_TRY, under the BASE name, and nothing else: a timer of that name pending (a gather's for
  * this burst, another hook's first try) and systemd refuses it, that timer's run being the try. THE LEASE IS THE CHAIN'S: that run arms it, below,
  * so a chain started by a gather's end or re-keyed to a newer burst has one too (round 9 F2, measured: each had none, and the next hook started a
- * second chain beside it). Cost: a unit's run a minute at most while hooks come (~0.3 s, ~50 MB). No systemd at all (no user bus, older than 254):
- * no try, nobody told - round 7 F3's "told nobody, ever" stays THERE, named in the changelog.
+ * second chain beside it). Cost: one quiet run per retryMs at most while hooks come, one a minute by default (measured: 0.14 s, 53 MB max RSS,
+ * BUILD-round9.md). No systemd at all (no user bus, older than 254): no try, nobody told - round 7 F3's "told nobody, ever" stays THERE.
  */
 function armChain(a) {
 	const o = a ? oldestAnew(a) : { id: "inbox" }, at = Date.now() + stepMs(0), t = arm(stepMs(0), o)

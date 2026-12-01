@@ -9066,13 +9066,17 @@ if(a.includes("show")){const u=(a.find((x)=>x.endsWith(".timer"))||"").replace(/
 			ok132.aHooksTryNotArmedHoldsNothingOff = /and no timer can try \(systemd-run exit 1: Failed to start transient timer unit: Transport endpoint/.test(fb8.r1) && fb8.leaseTries === 0
 			ok132.andTheNextHookArmsTheChain = /a timer tries at/.test(fb8.r2) && fb8.armed.length === 1 && !/-Lease$/.test(fb8.armed[0])
 			// A GATHER'S TIMER FOR THIS BURST, PENDING, holds the base name: the hook's first try is refused by name, and the gather's run at its end IS the
-			// chain's first try - it arms the lease and tells, once. Control: f1c, no gather, the hook's own first try.
+			// chain's first try - it arms the lease and tells, once. Control: f1c, no gather, the hook's own first try. AND PAST IT (round 9 F6, its V4: the
+			// leg stopped at the gather's run): two hooks, the second meeting the first's try pending, and that try's run meets the lease - one tell still.
 			const gp8 = (() => { reset3(capsFullC({ gatherMs: 600000 })); send2("boss", "chiefA"); fireG("e1"); drain(); const g0 = sdArmed().length
 				mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
 				try { const run = first(reopenOf().stdout); drain(); const gat = sdArmed()[0], ran = first(runOf(gat).stdout); drain()
-					return { g0, run, ran, armed: sdArmed().map(un8), owner: told().length, ...sent8() } } finally { chmodSync(RDIR, 0o755) } })()
-			ok132.aPendingGatherTimerIsTheChainsFirstTry = gp8.g0 === 1 && /a timer of this mail's is pending \(comm-reopen-/.test(gp8.run) && gp8.armed.length === 3 && /-Lease$/.test(gp8.armed[1])
+					const armed = sdArmed().map(un8), owner = told().length, sent = sent8().sent, h1 = first(reopenOf().stdout), h2 = first(reopenOf().stdout); drain()
+					const after = firstTries().slice(1).map((c) => first(runOf(c).stdout)); drain()
+					return { g0, run, ran, armed, owner, sent, h1, h2, after, ownerEnd: told().length, sentEnd: sent8().sent } } finally { chmodSync(RDIR, 0o755) } })()
+			ok132.aPendingGatherTimerIsTheChainsFirstTry = gp8.g0 === 1 && /a timer of this mail's is pending \(comm-reopen-/.test(gp8.run) && gp8.armed.length === 3 && gp8.armed[1] === `${gp8.armed[0]}-Lease`
 				&& /A timer tries again at/.test(gp8.ran) && gp8.owner === 1 && gp8.sent === 1
+			ok132.andPastItsRunOneChainStill = /a timer tries at/.test(gp8.h1) && /a timer of this mail's is pending/.test(gp8.h2) && gp8.after.length === 1 && /a chain of tries for this mail is under way/.test(gp8.after[0]) && gp8.ownerEnd === 1 && gp8.sentEnd === 1
 			// A CLOSE'S --now at that lock arms the first try as a hook does, and a second --now meets it pending (round 7's Q1 ran it beside three hooks).
 			// Control, one variable (no --now): f1c's hooks.
 			const nowL8 = (() => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
@@ -9325,6 +9329,37 @@ syncBuiltinESMExports()
 			const up9r = up9(true), up9c = up9(false)
 			ok132.aRunningAgentsMailArmsNothingAtAnUntakeableLock = up9r.up >= 1 && /its lock cannot be taken \(EACCES\), and nothing would open: already running/.test(up9r.run) && up9r.arms === 0 && up9r.owner === 0 && /nothing would open: already running/.test(up9r.dry)
 			ok132.writableItIsAlreadyRunning = up9c.up >= 1 && /already running/.test(up9c.run) && !/lock cannot/.test(up9c.run) && up9c.arms === 0
+			// F6 (R8): THE LEASE'S SPAN AS SYSTEMD READS IT, at two retryMs: armed by the first try's run, past the chain from there, and by 10 min at most
+			// (theLeaseOutlivesItsChain read the number, at the default only: a lease of 48 days - its unit dropped, systemd's seconds, measured on 259 in
+			// rv9/m9.out - passed it, as did one blind to retryMs). Control in the pair: the default.
+			const sd9 = (x) => { const m = /^(\d+)(ms|s|min|h)?$/.exec(String(x)); return m ? Number(m[1]) * { ms: 1, s: 1000, min: 60000, h: 3600000 }[m[2] || "s"] : NaN }
+			const six9 = (r) => [0, 1, 2, 3, 4, 5].reduce((t, i) => t + Math.min(Math.max(r, 60000) * 2 ** i, 3600000), 0)
+			const span9 = (retryMs) => { reset3(capsFullC({}, { retryMs })); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
+				try { reopenOf(); drain(); const f = firstTries()[0]; runOf(f); drain(); const l = sdArmed().find(isLease), r = sdArmed().find((c) => /:0$/.test(try9(c)))
+					return { first: sd9(flag(f, "--on-active=")), leaseArg: flag(l, "--on-active="), lease: sd9(flag(l, "--on-active=")), retry: sd9(flag(r, "--on-active=")) } }
+				finally { chmodSync(RDIR, 0o755) } }
+			const sp9t = span9(600000), sp9d = span9(60000)
+			ok132.aLeaseOutlivesARetryMsChain = sp9t.first === 600000 && sp9t.retry === 600000 && sp9t.lease > six9(600000) && sp9t.lease <= six9(600000) + 600000
+			ok132.theDefaultToo = sp9d.first === 60000 && sp9d.retry === 60000 && sp9d.lease > six9(60000) && sp9d.lease <= six9(60000) + 600000
+			if (!ok132.aLeaseOutlivesARetryMsChain || !ok132.theDefaultToo) console.log(`     A132 round 9 R8: ${JSON.stringify({ sp9t, sp9d, chain: [six9(600000), six9(60000)] })}`)
+			// F6 (R5): F3'S GUARD AGAINST THE LOCK PATH'S OWN ORDER. (t) A forced close older than the newest mail and newer than the oldest: the lock path would
+			// open (the newest is past the close), so the first try is armed, and it and its run's lease are named by the oldest ANEW - the newer mail - as
+			// the chain's retries key it. (o) Control, one variable (no newer mail): the close stands, nothing armed. (u) A UNIT's first try after a forced
+			// close came between the hook's arming and the try: nothing would open, so it tells nobody and arms nothing. Its control: no close, it tells.
+			const close9 = (at) => { const CD = join(P2.r, ".comm", "close"); mkdirSync(CD, { recursive: true }); writeFileSync(join(CD, "chiefA.json"), JSON.stringify({ agent: "chiefA", forced: true, at, by: "boss" })) }
+			const fc9 = (two) => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 7_200_000); close9(new Date(Date.now() - 3_600_000).toISOString()); if (two) send2("boss", "chiefA")
+				const ids = box2("chiefA").sort((x, y) => (x.ts < y.ts ? -1 : 1)).map((m) => m.id); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
+				try { const run = first(reopenOf().stdout); drain(); const ft = firstTries()[0], ran = ft ? first(runOf(ft).stdout) : ""; drain(); return { run, ran, armed: sdArmed().map(un8), ids } } finally { chmodSync(RDIR, 0o755) } }
+			const fc9t = fc9(true), fc9o = fc9(false), six9id = (id) => String(id).replace(/[^A-Za-z0-9]/g, "").slice(-6)
+			ok132.newMailAfterAForcedCloseArmsItsChain = fc9t.ids.length === 2 && fc9t.armed.length === 3 && fc9t.armed[0].endsWith(`-${six9id(fc9t.ids[1])}`) && fc9t.armed[1] === `${fc9t.armed[0]}-Lease` && /A timer tries again at/.test(fc9t.ran)
+			ok132.theForcedCloseAloneArmsNothing = fc9o.armed.length === 0 && /a close was forced over this mail/.test(fc9o.run)
+			const fcu9 = (close) => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
+				try { reopenOf(); drain(); const ft = firstTries()[0]; if (close) close9(new Date().toISOString())
+					const n0 = sdArmed().length, ran = ft ? first(runOf(ft).stdout) : "(no first try)"; drain(); return { ran, arms: sdArmed().length - n0, owner: told().length } }
+				finally { chmodSync(RDIR, 0o755) } }
+			const fcu9f = fcu9(true), fcu9c = fcu9(false)
+			ok132.aFirstTryAfterAForcedCloseTellsNobody = /nothing would open: a close was forced/.test(fcu9f.ran) && fcu9f.arms === 0 && fcu9f.owner === 0
+			ok132.withNoCloseItTells = fcu9c.arms === 2 && fcu9c.owner === 1
 
 			reset3(P2.cfg); ok132.noRound3LegLeavesALock = leftLocks.length === 0
 			if (leftLocks.length) console.log(`     A132 rounds 3-4: a lock left at a reset: ${leftLocks.join(", ")}`)
