@@ -8295,7 +8295,8 @@ process.exit(0)
 	// ── A132: THE GATHER (work's 115, 11-29; FINDINGS.md#reopen-gather) ──────────────────────────────────────────
 	// "gatherMs" holds a reopening until the oldest asking mail has that age; a systemd --user timer ends it. A FAKE systemd-run, first on the
 	// hooks' PATH, records each arming and refuses a name it holds as the real one does (measured: "already loaded or has a fragment file"); a fake
-	// systemctl records a stop, and exits 5 for a name not held, as the real one (measured, 259: "Unit X.timer not loaded."). Their round 9 modes
+	// systemctl records a stop, and exits 5 for a name not held, as the real one (measured, 259: "Unit X.timer not loaded."); `show -p LoadState`
+	// says "loaded" for a name held, else "not-found", and sd-mode "fail" (no bus) fails it as it fails systemd-run (measured). Their round 9 modes
 	// (sd-mode "slowlease": a lease armed, then past the caller's 10 s; sd-ctlmode "fail": a stop that fails) are its reviewer's, "faillease" (a
 	// lease refused, not armed) its builder's. A NAME IS HELD by an exclusive create, so two arms at once get one (measured, 259: 4 at once, one armed, 20/20), and
 	// freed by a stop or once `runOf` has run it, as --collect frees it (round 8's measurement 3: it was held for ever, which systemd does not do). AND THE CHILDREN HAVE A DEAD USER BUS: a real systemd-run reached all the same (a mutant, an absolute path) fails, so
@@ -8321,9 +8322,11 @@ if(mode==="slowlease"&&/-Lease$/.test(unit))Atomics.wait(new Int32Array(new Shar
 `, { mode: 0o755 })
 		writeFileSync(join(SDBIN, "systemctl"), `#!${process.execPath}
 const fs=require("fs"),D=${JSON.stringify(FK)},a=process.argv.slice(2);fs.appendFileSync(D+"/sd-ctl",JSON.stringify(a)+"\\n");
-let cm="";try{cm=fs.readFileSync(D+"/sd-ctlmode","utf8").trim()}catch{}
+let mode="",cm="";try{mode=fs.readFileSync(D+"/sd-mode","utf8").trim()}catch{};try{cm=fs.readFileSync(D+"/sd-ctlmode","utf8").trim()}catch{}
+if(mode==="fail"){process.stderr.write("Failed to connect to bus: No medium found\\n");process.exit(1)}
 if(cm==="fail"&&a.includes("stop")){process.stderr.write("Failed to stop: Connection timed out\\n");process.exit(1)}
 if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,"");if(!fs.existsSync(D+"/sd-held/"+u)){process.stderr.write("Failed to stop "+u+".timer: Unit "+u+".timer not loaded.\\n");process.exit(5)}fs.rmSync(D+"/sd-held/"+u,{force:true})}
+if(a.includes("show")){const u=(a.find((x)=>x.endsWith(".timer"))||"").replace(/\\.timer$/,"");process.stdout.write("LoadState="+(fs.existsSync(D+"/sd-held/"+u)?"loaded":"not-found")+"\\n")}
 `, { mode: 0o755 })
 		const lines = (f) => { try { return readFileSync(join(FK, f), "utf8").split("\n").filter(Boolean) } catch { return [] } }
 		const sdCalls = () => lines("sd-calls").map((l) => JSON.parse(l)), sdCtl = () => lines("sd-ctl").map((l) => JSON.parse(l))
@@ -9286,6 +9289,42 @@ syncBuiltinESMExports()
 			const ib9u = ib9(true), ib9c = ib9(false)
 			ok132.theHookSaysTheOneTryItArms = /a timer tries once at \d\d:\d\d \(\S+-chiefA-inbox\), then again at a hook after \d\d:\d\d: its run tells/.test(ib9u.hook) && !/times more/.test(ib9u.hook) && ib9u.retries === 0 && ib9u.owner === 1
 			ok132.readableItsTryArmsTheChain = /a timer tries at \d\d:\d\d \(comm-reopen-\S+\); its run tells the owner and the leader unless a chain for this mail is under way/.test(ib9c.hook) && !/once/.test(ib9c.hook) && ib9c.retries === 1 && ib9c.owner === 1
+			// F3 (R4): THE DRY RUN AT A LOCK IT CANNOT TAKE SAYS WHAT THE RUN DOES THERE (on f7afbfa it promised a timer and two tells in six states where the
+			// run armed nothing - said before anything was read). Each state's dry run, then its run: where the run arms nothing, no timer is promised, and
+			// what the run says, the dry run says. States: a forced close, a spent opening, an fyi alone, a LIVE holder in the unwritable folder, no systemd,
+			// this mail's try pending (one hook before), a chain's lease live (its first try run before), and a DEAD holder (the take's "cannot be taken").
+			// Control, one variable (plain): the dry run promises, and the run arms its try.
+			const dryAt9 = (what) => { reset3(capsFullC()); send2("boss", "chiefA", what === "fyi" ? "fyi" : "nudge"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); const m = box2("chiefA")[0], CD = join(P2.r, ".comm", "close")
+				if (what === "forced") { mkdirSync(CD, { recursive: true }); writeFileSync(join(CD, "chiefA.json"), JSON.stringify({ agent: "chiefA", forced: true, at: new Date().toISOString(), by: "boss" })) }
+				if (what === "spent") writeRec({ tried: m.ts, opened_for: m.id, opened_at: new Date(Date.now() - 60_000).toISOString(), started: false })
+				const lh = what === "held" ? holdLock(ALOCK, 20000) : null; if (lh) waitFor(ALOCK)
+				if (what === "dead") writeFileSync(ALOCK, deadLock)
+				chmodSync(RDIR, 0o555)
+				try { if (what === "pending" || what === "lease") { reopenOf(); drain() }
+					if (what === "lease") { runOf(firstTries()[0]); drain() }
+					if (what === "nosd") writeFileSync(join(FK, "sd-mode"), "fail")
+					const n0 = sdArmed().length, dry = first(reopenOf(["--dry-run"]).stdout), run = first(reopenOf().stdout); drain()
+					return { dry, run, arms: sdArmed().length - n0 } }
+				finally { rmSync(join(FK, "sd-mode"), { force: true }); chmodSync(RDIR, 0o755); if (lh) dropLock(lh, ALOCK); if (what === "dead") rmSync(ALOCK, { force: true }); rmSync(CD, { recursive: true, force: true }) } }
+			const st9 = Object.fromEntries(["forced", "spent", "fyi", "held", "nosd", "pending", "lease", "dead", "plain"].map((w) => [w, dryAt9(w)]))
+			const promises9 = (d) => /a timer tries (once )?in \d+ min/.test(d), why9 = (r) => (r.split("and nothing would open: ")[1] || "\0").split(" | ")[0]
+			ok132.theDryRunPromisesNoTimerWhereTheRunArmsNone = ["forced", "spent", "fyi", "held", "nosd", "pending"].every((w) => st9[w].arms === 0 && !promises9(st9[w].dry))
+			ok132.andSaysWhatTheRunSays = ["forced", "spent", "fyi"].every((w) => st9[w].dry.includes(why9(st9[w].run)))
+				&& [st9.held.dry, st9.held.run].every((x) => /another reopening of it is under way/.test(x)) && [st9.nosd.dry, st9.nosd.run].every((x) => /no timer can try \(\S+ exit 1: Failed to connect to bus/.test(x))
+				&& [st9.pending.dry, st9.pending.run].every((x) => /a timer of this mail's is pending/.test(x)) && /a chain of tries for this mail is under way/.test(st9.lease.dry) && !promises9(st9.lease.dry) && st9.lease.arms === 1
+				&& !/another reopening/.test(st9.dead.dry) && promises9(st9.dead.dry) && st9.dead.arms === 1 && /its lock cannot be taken \(EACCES\)/.test(st9.dead.run)
+			ok132.plainTheDryRunAndTheRunAgree = promises9(st9.plain.dry) && /a timer tries at/.test(st9.plain.run) && st9.plain.arms === 1
+			if (!ok132.theDryRunPromisesNoTimerWhereTheRunArmsNone || !ok132.andSaysWhatTheRunSays) console.log(`     A132 round 9 R4: ${JSON.stringify(Object.fromEntries(Object.entries(st9).map(([k, v]) => [k, { ...v, dry: v.dry.slice(-160), run: v.run.slice(-120) }])))}`.slice(0, 1500))
+			// F5 (R9): A RUNNING AGENT'S MAIL ARMS NOTHING at a lock it cannot take: close.mjs runs `reopen <a> --now` for EVERY declared agent with mail, up or
+			// not (on f7afbfa: a chain armed for chiefA, up, its first try telling the owner and the leader). Its dry run says the same. Control, one variable
+			// (writable): "already running". Positive control: the agent was up.
+			const up9 = (ro) => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); const s9 = session(P2.dirOf("chiefA"))
+				try { const up = ((whoP2().chiefA || {}).pids || []).length; if (ro) chmodSync(RDIR, 0o555)
+					const run = first(reopenOf(["--now"]).stdout); drain(); const dry = first(reopenOf(["--dry-run"]).stdout); return { up, run, dry, arms: sdArmed().length, owner: told().length } }
+				finally { chmodSync(RDIR, 0o755); s9.stop() } }
+			const up9r = up9(true), up9c = up9(false)
+			ok132.aRunningAgentsMailArmsNothingAtAnUntakeableLock = up9r.up >= 1 && /its lock cannot be taken \(EACCES\), and nothing would open: already running/.test(up9r.run) && up9r.arms === 0 && up9r.owner === 0 && /nothing would open: already running/.test(up9r.dry)
+			ok132.writableItIsAlreadyRunning = up9c.up >= 1 && /already running/.test(up9c.run) && !/lock cannot/.test(up9c.run) && up9c.arms === 0
 
 			reset3(P2.cfg); ok132.noRound3LegLeavesALock = leftLocks.length === 0
 			if (leftLocks.length) console.log(`     A132 rounds 3-4: a lock left at a reset: ${leftLocks.join(", ")}`)

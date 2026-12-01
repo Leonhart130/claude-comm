@@ -218,6 +218,17 @@ export function lockFault(path) {
 	return !e ? null : e.code === "ENOTDIR" ? notAFolder(d) : e.code || e.message
 }
 /**
+ * The holder a take at `path` would wait on, nothing written: a dry run's (round 9 F3, measured: its folder unwritable and a LIVE holder there, the
+ * dry run promised a timer where the run said "under way"). Null when nothing is there, or what is there is stale as `takeLock` reads it.
+ */
+export function heldBy(path) {
+	try { lstatSync(path) } catch { return null }
+	let h = null
+	try { h = JSON.parse(readFileSync(path, "utf8")) } catch {}
+	if (h) return processState(h) === "gone" ? null : h
+	try { return Date.now() - lstatSync(path).mtimeMs > 5000 ? null : {} } catch { return null }
+}
+/**
  * Taken, or { ok: false, holder }, or { ok: false, why } when its folder cannot take it. A holder whose process is gone is no holder; a parent
  * holding it lends it to its child (reopen -> launch).
  * 🔴 TAKING OVER A DEAD HOLDER IS ITS OWN LOCK. Each taker read "stale" and unlinked what was there, so one removed the lock another had just

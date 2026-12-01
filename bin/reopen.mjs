@@ -124,7 +124,22 @@ let chainN = null, retryWhy = ""   // this run's place in its chain, as retryLat
 // a burst's key, as the chain counts it in its unit (COMM_REOPEN_TRY's 12 hex): retryLater's, and the first try's below
 const keyHash = (o) => createHash("sha1").update(String(o.id || o.ts)).digest("hex").slice(0, 12)
 if (dryRun) {
-	const f = team.lockFault(join(dir, `${agent}.lock`)); if (f) { say(`would be refused: its lock cannot be taken (${f}): nothing opens it until it can; a timer tries in ${Math.round(stepMs(0) / 60_000)} min, then ${RETRIES} times more over ${Math.round((leaseMs() - 300_000) / 60_000)} min, telling the owner and the leader at the first and the last, then a later hook`); process.exit(0) }
+	// AT A LOCK IT CANNOT TAKE, WHAT THE RUN WOULD DO THERE, in its order and written nowhere (round 9 F3, measured: a timer and two tells promised in
+	// six states where the run armed nothing): a live holder ("under way", as the take says), mail nothing would open (wontOpen's own words), a chain's
+	// lease live, this mail's try pending already, systemd unreachable. Only then the promise.
+	const lp = join(dir, `${agent}.lock`), f = team.lockFault(lp)
+	if (f && team.heldBy(lp)) { say("would be refused: another reopening of it is under way"); process.exit(0) }
+	if (f) {
+		const a = team.asksFor(root, agent), no = wontOpen(a), head = `would be refused: its lock cannot be taken (${f})`, o = a ? oldestAnew(a) : { id: "inbox" }
+		if (no) { say(`${head}, and nothing would open: ${no}`); process.exit(0) }
+		const lease = loadOf(`${unitOf(o)}-Lease`), base = lease.why || lease.loaded ? lease : loadOf(unitOf(o)), n = Math.round(stepMs(0) / 60_000)
+		say(`${head}: ${lease.why || base.why ? `nothing opens it until it can, and no timer can try (${lease.why || base.why}): a later hook looks`
+			: lease.loaded ? `a chain of tries for this mail is under way, or ran within the last ${Math.round(leaseMs() / 60_000)} min (${lease.unit}): that chain tells, not this`
+			: base.loaded ? `a timer of this mail's is pending (${base.unit}): its run tries, and tells unless a chain for this mail is under way`
+			: !a ? `nothing opens it until it can; a timer tries once in ${n} min, telling the owner and the leader, then again at a hook after ${Math.round((stepMs(0) + leaseMs()) / 60_000)} min`
+			: `nothing opens it until it can; a timer tries in ${n} min, then ${RETRIES} times more over ${Math.round((leaseMs() - 300_000) / 60_000)} min, telling the owner and the leader at the first and the last, then a later hook`}`)
+		process.exit(0)
+	}
 	// what the record says of a chain, as what it is: the last retry written under the lock, never "armed" - a chain that ran without the lock wrote none (round 5 F6).
 	// THIS BURST'S, with a date (round 6 F9, measured: an older mail's retry kept in the record was said as the chain's, and a malformed one as NaN:NaN)
 	const r = readRec().retry, a0 = team.asksFor(root, agent) || [], o0 = a0.length ? oldestAnew(a0) : null
@@ -156,8 +171,9 @@ function alarmUnrecorded(line, detail) {
 const agentLock = dryRun ? {} : team.takeLock(join(dir, `${agent}.lock`), { waitMs: UNIT ? KITTEN_MS + 2 * SYSTEMD_MS + 5000 : 0 })
 /**
  * WOULD THIS MAIL OPEN ANYTHING (round 8 F3, measured: a close forced over it, an opening spent on it, and a lock that cannot be taken alarmed
- * "nothing opens it until it can" for mail nothing would open). The two checks below the lock, read-only, before it: "" if it would, else why not.
- * An inbox that cannot be read says nothing either way: it would (round 8 F11).
+ * "nothing opens it until it can" for mail nothing would open). The checks below the lock, read-only, before it: "" if it would, else why not.
+ * An inbox that cannot be read says nothing either way: it would (round 8 F11). And the last of them, "already running" (round 9 F5, measured: a
+ * close's --now, run for every declared agent with mail, armed a chain for a RUNNING one, whose first try alarmed): `comm who`, paid only here.
  */
 function wontOpen(a) {
 	if (!a) return ""
@@ -165,6 +181,7 @@ function wontOpen(a) {
 	const newest = a[a.length - 1].ts, c = closedOf(), r = readRec()
 	if (c && c.forced && c.at >= newest) return `a close was forced over this mail at ${c.at}${c.by ? ` by ${c.by}` : ""}: it stands until newer mail`
 	if (r.tried && r.tried >= newest) return `it was opened at ${r.opened_at} for this very mail and is closed again with the mail unread: not again`
+	if (running(team.liveState(root))) return "already running"
 	return ""
 }
 /**
@@ -300,7 +317,7 @@ if (rec.tried && rec.tried >= newest) {
 // not for a timer's run: it IS the try scheduled, and it exiting here left nobody to try again (1a F1)
 if (!dryRun && !ARGV.includes("--now") && !UNIT && rec.refused_at && Date.now() - Date.parse(rec.refused_at) < RETRY_MS) { say(`refused ${Math.round((Date.now() - Date.parse(rec.refused_at)) / 1000)} s ago: the next try is a later hook's`); process.exit(0) }
 
-const running = (st) => !!st && st.agents[agent].pids.length > 0
+function running(st) { return !!st && st.agents[agent].pids.length > 0 }
 if (running(team.liveState(root))) { say("already running"); process.exit(0) }
 
 // A SOCKET IS LIVE WHEN A KITTY ANSWERS ON IT. Its kitty closed while a timer waited, kitten would fail on it and another may answer. Not its file:
@@ -333,10 +350,10 @@ function unitOf(oldest) { return `${UNIT_BASE}${String(oldest.id || oldest.ts).r
 // systemd's answer: armed, or "already" - the name is live, refused as the real one refuses (measured, 259) - or why it failed
 function armed(r, unit, more = {}) {
 	if (r.status === 0) return { ok: true, unit, armed: true, ...more }
-	const err = String(r.stderr || "").trim()
-	if (/already loaded|already exists/.test(err)) return { ok: true, unit, armed: false, ...more }
-	return { ok: false, why: `systemd-run ${r.error ? r.error.code : `exit ${r.status}`}${err ? `: ${err.split("\n")[0].slice(0, 160)}` : ""}` }
+	if (/already loaded|already exists/.test(String(r.stderr || ""))) return { ok: true, unit, armed: false, ...more }
+	return { ok: false, why: failedWhy("systemd-run", r) }
 }
+function failedWhy(tool, r) { const err = String(r.stderr || "").trim(); return `${tool} ${r.error ? r.error.code : `exit ${r.status}`}${err ? `: ${err.split("\n")[0].slice(0, 160)}` : ""}` }
 /**
  * THE LEASE (round 8, amended on measurement: exchange/round8/m/): a timer that runs nothing, named by the burst, ending after the chain's whole
  * span (leaseMs). While it lives systemd refuses its name (measured, 259: exit 1 "already loaded", the live one untouched; 4 arms at once, one
@@ -350,10 +367,15 @@ function armLease(oldest) {
 	return { unit, ...armed(spawnSync("systemd-run", ["--user", `--unit=${unit}`, `--on-active=${leaseMs()}ms`, "--timer-property=AccuracySec=1s", "--collect", "--quiet", "--expand-environment=no",
 		process.execPath, "-e", "0"], { encoding: "utf8", timeout: SYSTEMD_MS }), unit) }
 }
-// a lease stopped, THE STOP READ: 0, or 5 for a name not loaded, is gone (measured, 259: rv9/m8.out, and m10 here); "" then, else why not
+// a lease stopped, THE STOP READ: 0, or 5 for a name not loaded, is gone (measured, 259: rv9/m8.out, exchange/round8/BUILD-round9.md); "" then, else why
 function stopLease(unit) {
-	const s = spawnSync("systemctl", ["--user", "stop", `${unit}.timer`], { encoding: "utf8", timeout: SYSTEMD_MS }), err = String(s.stderr || "").trim()
-	return s.status === 0 || s.status === 5 ? "" : `systemctl ${s.error ? s.error.code : `exit ${s.status}`}${err ? `: ${err.split("\n")[0].slice(0, 160)}` : ""}`
+	const s = spawnSync("systemctl", ["--user", "stop", `${unit}.timer`], { encoding: "utf8", timeout: SYSTEMD_MS })
+	return s.status === 0 || s.status === 5 ? "" : failedWhy("systemctl", s)
+}
+// a timer's LoadState, written nowhere: the dry run's look (measured, 259: "loaded" while it lives, "not-found" after, a dead bus exit 1; BUILD-round9.md)
+function loadOf(unit) {
+	const s = spawnSync("systemctl", ["--user", "show", `${unit}.timer`, "-p", "LoadState"], { encoding: "utf8", timeout: SYSTEMD_MS })
+	return s.status !== 0 ? { unit, why: failedWhy("systemctl", s) } : { unit, loaded: /^LoadState=loaded$/m.test(s.stdout) }
 }
 function arm(ms, oldest, again = false, tryTag = "") {
 	let unit = unitOf(oldest)
