@@ -8054,6 +8054,57 @@ process.exit(0)
 	const f9r = f9(true), f9c = f9(false)
 	ok120.aLockLeftByItsOwnEarlierTakeIsHeld = f9r.first === true && f9r.left === true && f9r.ok === false && f9r.itself === true && !f9r.why && !f9r.leftAtExit
 	ok120.releasedItIsTakenAgain = f9c.first === true && f9c.left === false && f9c.ok === true && !f9c.leftAtExit
+	// ROUND 10 F4 + F8 (its reviewer's five rows, exchange/round10/frozen/rv10/lock/, measured on 76f1b90): THE SELF RULE IS THIS CALL'S NONCE - pid, start,
+	// boot and the take's own `take`, in any iteration. One take per process, faults injected as self8 injects them, then a SECOND taker - another process,
+	// not its child (a child is lent the lock) - tries the same lock while the first says it holds it. `none`: no fault (control). `stat`: F7's own case,
+	// the stat of its just-filled lock failing once. `forge`: between its fill and its look, the path REPLACED by a dead process's lock naming this pid
+	// with another start (its pid reused) - F4: by pid alone (F7b, said "equivalent" in round 9) the first held a lock that was not its own and the second
+	// took it too: two holders. `double`: the stat AND the read of the holder failing once in the same iteration - F8: round 9's one-iteration `filled`
+	// waited its whole wait on itself, its pid left in the lock. `left`: round 9 F1's own case, a lock its own earlier take left - another nonce: a live
+	// holder. Each injection's positive control is in its row (`injected`).
+	const taker10 = join(rB, "taker10.mjs")
+	writeFileSync(taker10, `import { createRequire, syncBuiltinESMExports } from "node:module"
+const fs = createRequire(import.meta.url)("fs"), [lp, mode] = process.argv.slice(2)
+const real = { openSync: fs.openSync, statSync: fs.statSync, readFileSync: fs.readFileSync, writeFileSync: fs.writeFileSync, renameSync: fs.renameSync }
+const reg = await import(new URL("session-registry.mjs", process.env.TEAM_URL))
+let opened = false, statFault = false, readFault = false, forged = false
+fs.openSync = function (p, ...a) { const fd = real.openSync.call(fs, p, ...a); if (p === lp) opened = true; return fd }
+fs.statSync = function (p, ...a) {
+	if (p === lp && opened && (mode === "stat" || mode === "double") && !statFault) { statFault = true; const e = new Error("EACCES: injected"); e.code = "EACCES"; throw e }
+	if (p === lp && opened && mode === "forge" && !forged) { forged = true; const t = lp + ".forge"; real.writeFileSync.call(fs, t, JSON.stringify({ pid: process.pid, start: 1, boot: reg.bootId() })); real.renameSync.call(fs, t, lp) }
+	return real.statSync.call(fs, p, ...a)
+}
+fs.readFileSync = function (p, ...a) {
+	if (p === lp && statFault && mode === "double" && !readFault) { readFault = true; const e = new Error("EACCES: injected"); e.code = "EACCES"; throw e }
+	return real.readFileSync.call(fs, p, ...a)
+}
+syncBuiltinESMExports()
+const t = await import(process.env.TEAM_URL), { chmodSync } = await import("node:fs"), { dirname } = await import("node:path"), { spawnSync } = await import("node:child_process")
+let l0 = null
+if (mode === "left") { l0 = t.takeLock(lp, { waitMs: 0 }); chmodSync(dirname(lp), 0o555); l0.release() }
+const t0 = Date.now(), l = t.takeLock(lp, { waitMs: mode === "left" ? 0 : 1500 }), ms = Date.now() - t0
+if (mode === "left") chmodSync(dirname(lp), 0o755)
+let onDisk = null; try { onDisk = JSON.parse(real.readFileSync.call(fs, lp, "utf8")) } catch {}
+const code = "const t = await import(" + JSON.stringify(process.env.TEAM_URL) + "); const l = t.takeLock(" + JSON.stringify(lp) + ", { waitMs: 0 }); process.stdout.write(JSON.stringify({ ok: l.ok, holder: l.holder ? l.holder.pid : null, ppid: process.ppid })); process.exit(0)"
+const s = spawnSync("sh", ["-c", '"$0" --input-type=module -e "$1"; true', process.execPath, code], { encoding: "utf8", timeout: 10000 })
+let second = {}; try { second = JSON.parse(s.stdout) } catch { second = { err: (s.stderr || "").slice(-200) } }
+fs.writeSync(1, JSON.stringify({ mode, first: l0 ? l0.ok : undefined, injected: { statFault, readFault, forged }, ok: l.ok, holderIsMe: l.holder ? l.holder.pid === process.pid : null, ms,
+	onDiskIsMine: !!onDisk && onDisk.pid === process.pid && onDisk.start === reg.startTimeOf(process.pid), second, secondLent: second.ppid === process.pid }))
+process.exit(0)
+`)
+	const r10 = (mode) => { const d = join(rB, `r10-${mode}`); mkdirSync(d, { recursive: true }); const lp = join(d, "a.lock")
+		const r = spawnSync(process.execPath, [taker10, lp, mode], { cwd: rB, encoding: "utf8", timeout: 20_000, env: { ...process.env, TEAM_URL: teamUrl7 } })
+		let o = {}; try { o = JSON.parse(r.stdout) } catch { o = { err: `${r.status} ${(r.stderr || "").slice(-300)}` } }
+		try { chmodSync(d, 0o755) } catch {}
+		const leftAtExit = existsSync(lp); rmSync(d, { recursive: true, force: true }); return { ...o, leftAtExit } }
+	const l10 = Object.fromEntries(["none", "stat", "forge", "double", "left"].map((m) => [m, r10(m)]))
+	const oneHolder10 = (x) => x.ok === true && x.onDiskIsMine && !!x.second && x.second.ok === false && !x.secondLent && !x.leftAtExit
+	ok120.r10NoFaultOneHolder = oneHolder10(l10.none) && !l10.none.injected.statFault && !l10.none.injected.forged
+	ok120.r10AStatFailingOnItsFillIsItselfAndRefusesASecond = l10.stat.injected.statFault && oneHolder10(l10.stat) && l10.stat.ms < 1000
+	ok120.r10ADeadNamesakeLandedAtItsFillIsNoSelfOneHolder = l10.forge.injected.forged && oneHolder10(l10.forge)
+	ok120.r10AStatAndAReadFailingTogetherIsItselfAtTheNextLook = l10.double.injected.statFault && l10.double.injected.readFault && oneHolder10(l10.double) && l10.double.ms < 1000
+	ok120.r10ALockItsEarlierTakeLeftIsALiveHolder = l10.left.first === true && l10.left.ok === false && l10.left.holderIsMe === true && !l10.left.leftAtExit
+	if (!Object.keys(ok120).filter((k) => k.startsWith("r10")).every((k) => ok120[k])) console.log(`     A120 round 10: ${JSON.stringify(l10)}`.slice(0, 1500))
 	check("A120 caps refuse past working, windows and available memory with the numbers, a fault refuses and names it, and the count is of sessions, not of what they started",
 		Object.values(ok120).every(Boolean), `${Object.entries(ok120).map(([k, v]) => `${k}=${!!v}`).join("; ")}; ${margins120}`)
 

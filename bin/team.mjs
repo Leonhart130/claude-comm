@@ -179,8 +179,7 @@ const notAFolder = (d) => { for (let x = d; ; x = dirname(x)) { let s = null; tr
  * stale read replace it) - a failed close too (round 7 F2: it unlinked whatever was there).
  * A FILL THAT SUCCEEDED IS NO LOCK EITHER once the path is another file (round 7 F1, measured: a taker stalled 6.5 s between its open and its
  * fill, its empty file was read stale at 5 s and replaced, its fill then succeeded, and both held): EEXIST, and it removes nothing, the path
- * being another's. Left: the microseconds between a stealer's re-read and its unlink. That EEXIST, and it alone, says `filled`: what is at the
- * path, if it names this process, was written by THIS call (round 9 F1).
+ * being another's. Left: the microseconds between a stealer's re-read and its unlink.
  */
 function createFilled(p, data) {
 	let fd
@@ -188,7 +187,7 @@ function createFilled(p, data) {
 	let err = null, id = null
 	try { const a = fstatSync(fd); id = `${a.dev}:${a.ino}`; const b = Buffer.from(String(data)); for (let o = 0; o < b.length; ) o += writeSync(fd, b, o) } catch (e) { err = e }
 	const ours = () => { try { const s = statSync(p); return id === `${s.dev}:${s.ino}` } catch { return false } }
-	if (!err && !ours()) { err = new Error(`EEXIST: ${p} became another's while this one filled it`); err.code = "EEXIST"; err.filled = true }
+	if (!err && !ours()) { err = new Error(`EEXIST: ${p} became another's while this one filled it`); err.code = "EEXIST" }
 	else if (err && ours()) try { unlinkSync(p) } catch {}
 	try { closeSync(fd) } catch (e) { if (!err) { err = e; if (ours()) try { unlinkSync(p) } catch {} } }
 	return err
@@ -236,7 +235,8 @@ export function heldBy(path) {
  * replace a stale file meanwhile (creation needs it gone, and its holder is dead). And a release removes only its own.
  */
 export function takeLock(path, { waitMs = 30_000 } = {}) {
-	const me = { pid: process.pid, start: startTimeOf(process.pid), boot: bootId() }
+	// `take`: THIS CALL's nonce (round 10's reviewer, F4 and F8): what names it at the path was written by this call, and by nothing else
+	const me = { pid: process.pid, start: startTimeOf(process.pid), boot: bootId(), take: Math.random().toString(36).slice(2, 12) }
 	const read = () => { try { return JSON.parse(readFileSync(path, "utf8")) } catch { return null } }
 	// the file's OWN age, a link's too: a link to nothing made stat throw, and was held for ever - at tell.lock, every alarm silenced (round 7 F9)
 	const isStale = (h) => { if (h) return processState(h) === "gone"; try { return Date.now() - lstatSync(path).mtimeMs > 5000 } catch { return false } }
@@ -258,11 +258,13 @@ export function takeLock(path, { waitMs = 30_000 } = {}) {
 		if (!made) return held()
 		if (made.code !== "EEXIST") return cannot(made)
 		holder = read()
-		// A HOLDER THAT IS THIS PROCESS is held (round 8 F7, measured: a `stat` failing on the file it had just filled read as another's EEXIST,
-		// and it waited its whole waitMs on itself, then left the lock with its pid). Its pid, start and boot all its own: it wrote that file.
-		// IN THIS CALL only, its fill's own EEXIST (`filled`): a lock left by an EARLIER take of this process - a release that could not unlink -
-		// is a live holder, as before F7 (round 9 F1, measured: read as held, tell()'s loop told the owner 1 592 times in 8 s of a read-only folder).
-		if (made.filled && holder && me.start != null && holder.pid === me.pid && holder.start === me.start && holder.boot === me.boot) return held()
+		// A HOLDER THAT IS THIS CALL is held (round 8 F7, measured: a `stat` failing on the file it had just filled read as another's EEXIST,
+		// and it waited its whole waitMs on itself, then left the lock with its pid): its pid, start, boot AND nonce, in any iteration - a read that
+		// failed in the iteration that filled finds it at the next (round 10 F8: its one-iteration `filled` waited out its waitMs on itself). A lock
+		// left by an EARLIER take of this process - a release that could not unlink - has another nonce: a live holder, as before F7 (round 9 F1,
+		// measured: read as held, tell()'s loop told the owner 1 592 times in 8 s of a read-only folder). And a file naming this pid that this call
+		// did not write - a dead process's, its pid reused, landed between the fill and its look - is no self (round 10 F4: by pid, two held).
+		if (holder && me.start != null && holder.pid === me.pid && holder.start === me.start && holder.boot === me.boot && holder.take === me.take) return held()
 		if (holder && holder.pid === process.ppid) return { ok: true, lent: true, release: () => {} }
 		// a holder killed: gone by (pid, start, boot). A file with no JSON is a writer between its two calls, or one that died there: old, it is gone too.
 		if (isStale(holder)) {
