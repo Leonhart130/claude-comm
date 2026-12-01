@@ -8305,7 +8305,12 @@ process.exit(0)
 	// seams (HOME, the runtime), nothing of the suite's - so no PATH but the unit's can reach a kitten (1a F3, 1b F4). Each leg's positive control is
 	// one variable away. Round 1's reviews (exchange/DISPOSITION-reopen-gather-1.md): a leg per mutant that survived, named in the leg.
 	{
-		const ok132 = {}
+		// 🔴 A132 IS ONE CHECK OF ~185 LEGS, 300-430 s, AND PRINTED NOTHING UNTIL ITS END: the gate's 300 s SILENCE ceiling killed the
+		// suite inside it, read as "attack HUNG" with its cause unknown - 11-30 08:23 and 12-01 05h4x, both after 100 arms (measured 12-01
+		// with a run stamped line by line: A122 at 435.8 s, then still spawning reopen.mjs in this fixture at 90 and 180 s of silence). Each
+		// leg landing now prints one neutral line - no ✓ or ✗, which boot counts - so the ceiling measures a leg, not the arm; a leg that
+		// hangs is still silent. A `set` trap only: every read (the check's values and entries, their order, a leg's own) is the object's.
+		const ok132 = new Proxy({}, { set(t, k, v) { t[k] = v; console.log(`    · A132 ${String(k)}`); return true } })
 		// in a folder of their own: a hook PATH without the fake kitten must still reach them
 		const SDBIN = join(FK, "sdbin"); mkdirSync(SDBIN, { recursive: true })
 		writeFileSync(join(SDBIN, "systemd-run"), `#!${process.execPath}
