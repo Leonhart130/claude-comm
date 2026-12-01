@@ -1229,8 +1229,9 @@ export function windowHasFocus(tree, id) {
  * never what is in the box. Its exit says the command ran, not that anybody read it (kitty-remote-control's lesson): the
  * record keeps what it answered and nothing here claims more. A project under the temp dir is a test's: the default command
  * never runs for it, because nothing a test does lands in the owner's view (STATUS.md, his rule); an arm names its own command.
+ * `burst`, when given, is in the record: a reopening at a lock it cannot take reads it back as its tell's dedup (reopen.mjs toldOf, round 11).
  */
-export function notifyOwner(root, cfg, agent, what) {
+export function notifyOwner(root, cfg, agent, what, burst) {
 	// NO NUL in an argument: spawnSync THROWS on one, and a refusal that quotes a guard's stderr can carry one (the review of
 	// #relay-death, F3: the throw turned the relay's true refusal into "its watcher crashed"). Telling the owner never throws.
 	const line = `${basename(root)} / ${agent} : ${what}`.replace(/\0/g, "")
@@ -1245,7 +1246,7 @@ export function notifyOwner(root, cfg, agent, what) {
 	}
 	try {
 		mkdirSync(join(root, ".comm", "wake"), { recursive: true })
-		appendFileSync(join(root, ".comm", "wake", "notified.jsonl"), JSON.stringify({ at: new Date().toISOString(), agent, what, command: argv[0], answered }) + "\n")
+		appendFileSync(join(root, ".comm", "wake", "notified.jsonl"), JSON.stringify({ at: new Date().toISOString(), agent, what, command: argv[0], answered, ...(burst ? { burst } : {}) }) + "\n")
 	} catch {}
 	return answered
 }
