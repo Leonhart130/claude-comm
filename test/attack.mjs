@@ -2952,6 +2952,35 @@ process.stdout.write(JSON.stringify({ ops, res }))
 		`${late.length ? late.join(" · ") : "all linked"}`)
 }
 
+// A135 — `install --check` names each drifted file ONCE. From 11-08 to 12-01 comm.mjs was written twice per install
+// (the import walk, then a last write), so `--check` listed it twice whenever it had drifted, and boot's `bus` row and
+// `field:` DRIFT rows said so; on disk nothing showed (the second write met the same bytes), so A70's trace could not see it, and the only
+// detector was a `--prove-red` arm that ran 12 h 45 when it finally ran (LESSONS §19, review 12-01 F4). Every installed
+// bus file and each agent's stub made stale, in separate folders (a SHARED folder still writes its stub and settings
+// twice: the review's F3, named, not fixed). Control: every stale path is listed - a `--check` that saw nothing would
+// also have no duplicate.
+{
+	const r135 = mkdtempSync(join(tmpdir(), "comm-attack-once-"))
+	atExit(() => { try { rmSync(r135, { recursive: true, force: true }) } catch {} })
+	mkdirSync(join(r135, ".comm"), { recursive: true })
+	mkdirSync(join(r135, "app"), { recursive: true })
+	writeFileSync(join(r135, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" } }))
+	const inst = spawnSync(process.execPath, [join(PKG, "install.mjs"), r135], { encoding: "utf8" })
+	const stale = [...readdirSync(join(r135, ".comm", "bin")).filter((f) => f.endsWith(".mjs")).map((f) => `.comm/bin/${f}`),
+		".claude/comm-hook.mjs", "app/.claude/comm-hook.mjs"]
+	for (const rel of stale) writeFileSync(join(r135, rel), readFileSync(join(r135, rel), "utf8") + "\n// stale\n")
+	const chk = spawnSync(process.execPath, [join(PKG, "install.mjs"), r135, "--check"], { encoding: "utf8" })
+	let listed = null
+	try { listed = JSON.parse((/^claude-comm-drift: (.*)$/m.exec(chk.stdout || "") || [])[1]) } catch {}
+	const dup = Array.isArray(listed) ? [...new Set(listed.filter((p, i) => listed.indexOf(p) !== i))] : []
+	const missing = Array.isArray(listed) ? stale.filter((p) => !listed.includes(p)) : stale
+	check("A135 install --check names each drifted file once",
+		inst.status === 0 && stale.length >= 18 && Array.isArray(listed) && missing.length === 0 && dup.length === 0,
+		`install exit ${inst.status}; ${stale.length} file(s) made stale; --check exit ${chk.status} listed ` +
+		`${Array.isArray(listed) ? listed.length : "NOTHING READABLE"} - missing (the control): ${missing.length ? missing.join(", ") : "none"}; ` +
+		`twice or more: ${dup.length ? dup.join(", ") : "none"}`)
+}
+
 // A73 — at claude-comm's own root the STUB stands aside; everywhere else it records.
 //
 // Review #11b S1/S2: the first R1 fix made `boot --hook` defer to the stub, which in this repo is the installed
