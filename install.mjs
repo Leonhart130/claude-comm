@@ -820,7 +820,7 @@ const NOTICE = (here, root) => [
 	"`send` — nothing typed at launch. `CLAUDE_COMM_AGENT=` remains the only per-session answer when two",
 	"sessions genuinely must share one directory. `CLAUDE_COMM_AGENT=none` is not that answer: an off-bus",
 	"session receives nothing **and cannot send either**. A `claude -p --bare` you start in an agent's folder (a",
-	"review on API credit, say) is no second session: it runs no hook, so `comm who` counts it for nobody and",
+	"review on API credit, say) is no second session: it runs no hook, so `who` counts it for nobody and",
 	"`who --all` lists it `off bus (--bare)`.",
 	"",
 	"## Launching an expert: YOU choose its model and effort, every time",
