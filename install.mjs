@@ -1241,9 +1241,9 @@ if (ADD.length) {
 }
 
 if (!CHECK) mkdirSync(join(commDir, "bin"), { recursive: true })
-// comm.mjs IMPORTS siblings (who.mjs since 09-11): written before them, an interrupted install leaves a bus that
+// comm.mjs IMPORTS a sibling (who.mjs since 09-11): written before it, an interrupted install leaves a bus that
 // cannot load. The walk below writes every file after its imports; comm.mjs goes in it when a sibling imports it
-// (team.mjs, pair.mjs since 11-08), else LAST, after the loop. Read once, in whichever write runs (review 12-01, F1).
+// (team.mjs, pair.mjs since 11-08), else LAST, after the loop. The bytes written are read by that one write (review 12-01, F1).
 // The two instruments travel WITH the bus rather than being reached by an absolute
 // path into this checkout. An absolute path breaks every field hook the day the
 // checkout moves, and breaks it silently — hooks exit 0 by design. A copy can go
@@ -1283,7 +1283,7 @@ for (const f of writeOrder) {
 // window is milliseconds and the stub no longer breaks the turn either way — this makes the
 // bad state unreachable through an ordinary update rather than merely survivable.
 // 🔴 ONCE. Since 11-08 `team.mjs` and `pair.mjs` IMPORT comm.mjs, so the walk above already wrote it - after its own
-// imports, before its importers, which is the rule. Written here a second time, `--check` listed it twice whenever
+// imports, before its importers, which is the rule. Its write called here a second time, `--check` listed it twice whenever
 // comm.mjs itself had drifted (a `field:` DRIFT row, this repo's `bus` row), and boot's `--prove-red` arm on the bus
 // row's cause was red from 11-08 to 12-01, unseen because no run of that control was recorded in between (LESSONS
 // §19). On disk nothing changed: the second write found the same bytes. A135 now gates a duplicate in `--check`.
