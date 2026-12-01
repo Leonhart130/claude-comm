@@ -164,9 +164,11 @@ if (dryRun) {
  * the hooks' first tries, the listing refuses a second chain), ONE TELL AT A FIRST TRY PER SPAN, ONE AT EACH SPENT TRY. Per AGENT: two agents'
  * chains are two alarms each (round 7 Q3).
  * NAMED, NOT CLOSED: a listing that fails while systemd-run works - nobody told while it fails, the next working listing tells; `:0`'s arm failing
- * while the hook's arm works AND .comm/wake unwritable - a tell at every first try, one per hook-minute (a triple fault); a notified record from a
- * clock set back suppresses one tell; two first tries under two names (a gather's re-armed end and the hook's base) running in the same seconds
- * each list before the other arms - two chains, one tell at their start (the dedup), one at each spent try.
+ * while the hook's arm works AND .comm/wake unwritable - a tell at every first try, one per hook-minute (a triple fault); a STALE notified record
+ * suppresses one tell - this mail's from an earlier episode within the span (the lock fixed, then untakeable again), or one dated ahead by a clock
+ * set back; a try RE-KEYED to a newer burst runs under its old burst's name, which the newer burst's listing does not see: with the hook's first
+ * try for that burst running in the same seconds, each lists before the other arms - two chains, a tell at the start of each unless the other's
+ * record is written first, and one at each spent try.
  */
 function alarmUnrecorded(line, detail, o) {
 	wake.notifyOwner(root, cfg, agent, `réouverture : ${line}`, String(o.id || o.ts))
