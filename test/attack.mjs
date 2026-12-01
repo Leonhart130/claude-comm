@@ -2956,26 +2956,39 @@ process.stdout.write(JSON.stringify({ ops, res }))
 // (the import walk, then a last write), so `--check` listed it twice whenever it had drifted, and boot's `bus` row and
 // `field:` DRIFT rows said so; on disk it landed once (the second call met the same bytes), so A70's trace could not see
 // it, and the only detector was boot's whole `--prove-red`, which ran 12 h 45 when it finally ran (LESSONS §19, review
-// 12-01 F4). EVERY path the install writes (its trace), but its own record INSTALLED.json, is made stale - a settings
-// file by losing its `hooks` (a line appended would make it unparseable, refused rather than listed: review 12-01 R2-1) -
-// in separate folders (a SHARED folder still writes its stub and settings twice: the review's F3, named, not fixed).
-// Two controls: every stale path is listed (a `--check` that saw nothing would have no duplicate either), and the
-// duplicate test, fed the de-duplicated list with its first entry repeated, finds exactly that one (R2-2).
+// 12-01 F4). Every file the install leaves is made stale, but its own record INSTALLED.json and the arm's config.json:
+// the traced ones, and `.gitignore`, written outside the trace (R3-2). A settings file loses its `hooks` (a line appended
+// would make it unparseable, refused rather than listed: R2-1). Separate folders: a SHARED folder still writes its stub
+// and settings twice (the review's F3, named, not fixed). Three controls: every file on disk is in the stale list (a path
+// leaving the trace while another joins it no longer passes on a count: R3-1); every stale path is listed (a `--check`
+// that saw nothing would have no duplicate either); the duplicate test, fed the de-duplicated list with its first entry
+// repeated, finds exactly that entry (R2-2, R3-4). Paths are made relative with `relative()` on a resolved root (R3-3).
 {
-	const r135 = mkdtempSync(join(tmpdir(), "comm-attack-once-"))
+	const r135 = resolve(mkdtempSync(join(tmpdir(), "comm-attack-once-")))
 	atExit(() => { try { rmSync(r135, { recursive: true, force: true }) } catch {} })
 	mkdirSync(join(r135, ".comm"), { recursive: true })
 	mkdirSync(join(r135, "app"), { recursive: true })
 	writeFileSync(join(r135, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" } }))
 	const inst = spawnSync(process.execPath, [join(PKG, "install.mjs"), r135], { encoding: "utf8", env: { ...process.env, CLAUDE_COMM_INSTALL_TRACE: "1" } })
-	const stale = [...new Set([...String(inst.stderr).matchAll(/^claude-comm-write: (.*)$/gm)].map((m) => m[1].replace(r135 + "/", "")))]
-		.filter((rel) => !rel.endsWith("INSTALLED.json"))
+	const relOf = (abs) => { const r = relative(r135, abs); return !r || r.startsWith("..") ? null : r }
+	const traced = [...String(inst.stderr).matchAll(/^claude-comm-write: (.*)$/gm)].map((m) => m[1])
+	const outside = traced.filter((abs) => relOf(abs) === null)
+	const stale = [...new Set([...traced.map(relOf).filter((r) => r && !r.endsWith("INSTALLED.json")), ".gitignore"])]
+	const onDisk = readdirSync(r135, { recursive: true, withFileTypes: true }).filter((d) => d.isFile())
+		.map((d) => relative(r135, join(d.parentPath || d.path, d.name)))
+		.filter((r) => r !== join(".comm", "config.json") && !r.endsWith("INSTALLED.json"))
+	const untraced = onDisk.filter((r) => !stale.includes(r))
 	const unstaled = []
 	for (const rel of stale) {
 		const f = join(r135, rel)
 		try {
-			if (rel.endsWith("settings.json")) { const j = JSON.parse(readFileSync(f, "utf8")); delete j.hooks; writeFileSync(f, JSON.stringify(j, null, 2) + "\n") }
-			else writeFileSync(f, readFileSync(f, "utf8") + "\n// stale\n")
+			const before = readFileSync(f, "utf8")
+			let after
+			if (rel.endsWith("settings.json")) { const j = JSON.parse(before); if (!("hooks" in j)) throw new Error("no hooks"); delete j.hooks; after = JSON.stringify(j, null, 2) + "\n" }
+			else if (rel === ".gitignore") after = before.replace(/^\.comm\/?$/m, "# was .comm/")
+			else after = before + "\n// stale\n"
+			if (after === before) throw new Error("unchanged")
+			writeFileSync(f, after)
 		} catch (e) { unstaled.push(`${rel}: ${e.code || e.message}`) }
 	}
 	const chk = spawnSync(process.execPath, [join(PKG, "install.mjs"), r135, "--check"], { encoding: "utf8" })
@@ -2983,13 +2996,17 @@ process.stdout.write(JSON.stringify({ ops, res }))
 	try { listed = JSON.parse((/^claude-comm-drift: (.*)$/m.exec(chk.stdout || "") || [])[1]) } catch {}
 	const dupsOf = (l) => [...new Set(l.filter((p, i) => l.indexOf(p) !== i))]
 	const dup = Array.isArray(listed) ? dupsOf(listed) : []
-	const dupArmed = Array.isArray(listed) && listed.length > 0 && dupsOf([...new Set(listed), listed[0]]).length === 1
+	const planted = Array.isArray(listed) && listed.length ? dupsOf([...new Set(listed), listed[0]]) : []
+	const dupArmed = planted.length === 1 && planted[0] === listed[0]
 	const missing = Array.isArray(listed) ? stale.filter((p) => !listed.includes(p)) : stale
 	check("A135 install --check names each drifted file once",
-		inst.status === 0 && stale.length >= 25 && !unstaled.length && Array.isArray(listed) && missing.length === 0 && dupArmed && dup.length === 0,
-		`install exit ${inst.status}; ${stale.length} path(s) made stale${unstaled.length ? ` (NOT staled: ${unstaled.join(", ")})` : ""}; --check exit ${chk.status} listed ` +
-		`${Array.isArray(listed) ? listed.length : "NOTHING READABLE"} - missing (control 1): ${missing.length ? missing.join(", ") : "none"}; ` +
-		`a repeat planted in the list is found (control 2): ${dupArmed}; twice or more: ${dup.length ? dup.join(", ") : "none"}`)
+		inst.status === 0 && !outside.length && stale.length >= 20 && !untraced.length && !unstaled.length &&
+			Array.isArray(listed) && missing.length === 0 && dupArmed && dup.length === 0,
+		`install exit ${inst.status}; ${stale.length} path(s) made stale${unstaled.length ? ` (NOT staled: ${unstaled.join(", ")})` : ""}` +
+		`${outside.length ? `; traced OUTSIDE the fixture: ${outside.join(", ")}` : ""}; on disk and not in the list (control 1): ` +
+		`${untraced.length ? untraced.join(", ") : "none"}; --check exit ${chk.status} listed ${Array.isArray(listed) ? listed.length : "NOTHING READABLE"} - ` +
+		`missing (control 2): ${missing.length ? missing.join(", ") : "none"}; a repeat planted in the list is found (control 3): ${dupArmed}; ` +
+		`twice or more: ${dup.length ? dup.join(", ") : "none"}`)
 }
 
 // A73 — at claude-comm's own root the STUB stands aside; everywhere else it records.
