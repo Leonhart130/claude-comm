@@ -16,7 +16,7 @@
  * result, which is this project's signature failure mode.
  */
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, statSync, lstatSync, symlinkSync, cpSync, utimesSync, lutimesSync, chmodSync, renameSync, appendFileSync, openSync, closeSync, realpathSync } from "node:fs"
-import { join, delimiter, resolve, dirname, basename, relative } from "node:path"
+import { join, delimiter, resolve, dirname, basename, relative, isAbsolute } from "node:path"
 import { execFileSync, spawnSync, spawn } from "node:child_process"
 import { createHash, randomUUID } from "node:crypto"
 import { pathToFileURL } from "node:url"
@@ -2963,6 +2963,8 @@ process.stdout.write(JSON.stringify({ ops, res }))
 // leaving the trace while another joins it no longer passes on a count: R3-1); every stale path is listed (a `--check`
 // that saw nothing would have no duplicate either); the duplicate test, fed the de-duplicated list with its first entry
 // repeated, finds exactly that entry (R2-2, R3-4). Paths are made relative with `relative()` on a resolved root (R3-3).
+// The floor of 20 keeps an EMPTY trace and an empty walk from agreeing. Named, latent (R4-2): Node 24's recursive walk
+// follows a directory symlink; install makes none today, and the staling iterates the trace, never the walk.
 {
 	const r135 = resolve(mkdtempSync(join(tmpdir(), "comm-attack-once-")))
 	atExit(() => { try { rmSync(r135, { recursive: true, force: true }) } catch {} })
@@ -2970,14 +2972,16 @@ process.stdout.write(JSON.stringify({ ops, res }))
 	mkdirSync(join(r135, "app"), { recursive: true })
 	writeFileSync(join(r135, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" } }))
 	const inst = spawnSync(process.execPath, [join(PKG, "install.mjs"), r135], { encoding: "utf8", env: { ...process.env, CLAUDE_COMM_INSTALL_TRACE: "1" } })
-	const relOf = (abs) => { const r = relative(r135, abs); return !r || r.startsWith("..") ? null : r }
+	const relOf = (abs) => { const r = relative(r135, abs); return !r || r === ".." || r.startsWith("../") || isAbsolute(r) ? null : r }
 	const traced = [...String(inst.stderr).matchAll(/^claude-comm-write: (.*)$/gm)].map((m) => m[1])
 	const outside = traced.filter((abs) => relOf(abs) === null)
 	const stale = [...new Set([...traced.map(relOf).filter((r) => r && !r.endsWith("INSTALLED.json")), ".gitignore"])]
 	const onDisk = readdirSync(r135, { recursive: true, withFileTypes: true }).filter((d) => d.isFile())
-		.map((d) => relative(r135, join(d.parentPath || d.path, d.name)))
+		.map((d) => relative(r135, join(d.parentPath, d.name)))
 		.filter((r) => r !== join(".comm", "config.json") && !r.endsWith("INSTALLED.json"))
 	const untraced = onDisk.filter((r) => !stale.includes(r))
+	// Its positive control (R4-1): a walk that stops seeing nested files would find nothing untraced, and pass.
+	const unseen = stale.filter((r) => !onDisk.includes(r))
 	const unstaled = []
 	for (const rel of stale) {
 		const f = join(r135, rel)
@@ -3000,11 +3004,11 @@ process.stdout.write(JSON.stringify({ ops, res }))
 	const dupArmed = planted.length === 1 && planted[0] === listed[0]
 	const missing = Array.isArray(listed) ? stale.filter((p) => !listed.includes(p)) : stale
 	check("A135 install --check names each drifted file once",
-		inst.status === 0 && !outside.length && stale.length >= 20 && !untraced.length && !unstaled.length &&
+		inst.status === 0 && !outside.length && stale.length >= 20 && !untraced.length && !unseen.length && !unstaled.length &&
 			Array.isArray(listed) && missing.length === 0 && dupArmed && dup.length === 0,
 		`install exit ${inst.status}; ${stale.length} path(s) made stale${unstaled.length ? ` (NOT staled: ${unstaled.join(", ")})` : ""}` +
 		`${outside.length ? `; traced OUTSIDE the fixture: ${outside.join(", ")}` : ""}; on disk and not in the list (control 1): ` +
-		`${untraced.length ? untraced.join(", ") : "none"}; --check exit ${chk.status} listed ${Array.isArray(listed) ? listed.length : "NOTHING READABLE"} - ` +
+		`${untraced.length ? untraced.join(", ") : "none"}${unseen.length ? ` - stale and NOT SEEN by the walk: ${unseen.join(", ")}` : ""}; --check exit ${chk.status} listed ${Array.isArray(listed) ? listed.length : "NOTHING READABLE"} - ` +
 		`missing (control 2): ${missing.length ? missing.join(", ") : "none"}; a repeat planted in the list is found (control 3): ${dupArmed}; ` +
 		`twice or more: ${dup.length ? dup.join(", ") : "none"}`)
 }
