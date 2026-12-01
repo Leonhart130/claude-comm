@@ -1283,7 +1283,12 @@ for (const f of writeOrder) {
 // reverse order (old comm.mjs beside the new who.mjs) delivers normally and exits 0. The
 // window is milliseconds and the stub no longer breaks the turn either way — this makes the
 // bad state unreachable through an ordinary update rather than merely survivable.
-write(join(commDir, "bin", "comm.mjs"), busSrcForLastWrite, results)
+// 🔴 ONCE. Since 11-08 `team.mjs` and `pair.mjs` IMPORT comm.mjs, so the walk above already wrote it - after its own
+// imports, before its importers, which is the rule. Written here a second time, `--check` listed it twice: every
+// `field:` DRIFT row and this repo's `bus` row named `.comm/bin/comm.mjs` twice, and boot's `--prove-red` arm on the
+// bus row's cause was red from 11-08 to 12-01, unseen because no run of that control was recorded in between
+// (LESSONS §19). Last, as above, only when no sibling imports it.
+if (!writeOrder.includes("comm.mjs")) write(join(commDir, "bin", "comm.mjs"), busSrcForLastWrite, results)
 
 // The notice, and the channel it points at. A feedback path an agent cannot find is a
 // feedback path that does not exist, so the directory is CREATED here rather than
