@@ -69,6 +69,16 @@ const AGENT_OK = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 // 2.1.334 hands a longer additionalContext over as a file path and a 2 000-character preview (the leader, 12-02, real
 // `claude -p`: 9 500 whole, 10 500 not) - 500 of margin under the 10 000 it was measured between. OTHER_MAX is every other
 // notice's net, and TEAM_LINE_MAX the one unbounded part of the introduction (F7): both say when they cut.
+// ITS UNIT AND ITS REACH, MEASURED (round 3, R2: the leader, 12-02 21h17-21h20, Claude Code 2.1.334, real `claude -p`, each verdict
+// read twice - the model's answer, and the tool-results/hook-*SessionStart*additionalContext.txt file Claude Code writes when it
+// cuts; the table: exchange/notice-cut-review/DISPOSITION-notice-cut-2.md, its probe ctxunit/ in session a11c3f70's scratchpad):
+//   SessionStart context                         UTF-16 units  code points  UTF-8 bytes  verdict
+//   6 000 x U+6F22 (CJK) + markers               6 027         6 027        18 027       whole, no file: bytes are NOT the unit
+//   5 500 x U+1F600 (emoji) + markers            11 027        5 527        22 027       cut (preview + file): code points are NOT
+//   10 500 x "a" (control: the cut is seen)      10 527        10 527       10 527       cut, file written
+//   TWO hooks of 6 000 x "b", one start          6 027 each    -            12 054       both whole, no file: the cap is PER HOOK
+// So Claude Code counts UTF-16 units - the `.length` every bound here uses - and per hook: another SessionStart hook (boot, a
+// plugin's) does not eat into this one's. Not measured: compact, resume and clear starts; whether a Stop `reason` has a cap.
 const NOTE_BODY_MAX = 2400, NOTICE_MAX = 4000, CONTEXT_MAX = 9500, OTHER_MAX = 2500, TEAM_LINE_MAX = 800
 
 const STUB = `#!/usr/bin/env node
@@ -299,6 +309,9 @@ try { raw = readFileSync(0, "utf8") } catch {}
 // delivery, and handed to the bus, whose one JSON is what the model reads. A marker that says a
 // notice was given is written only once the bus that shows it has run. FINDINGS.md#unseen-introduction
 const notices = [], marks = []
+// THE FIRST n UNITS OF s, A SURROGATE PAIR NEVER SPLIT (round 3, R1): a cut that ends on a high surrogate leaves it alone, and argv
+// carries a lone one as U+FFFD - the bus then hands back a notice that is not the one sent. Every cut below that is not a net's.
+const pairCut = (s, n) => s.slice(0, s.charCodeAt(n - 1) >= 0xd800 && s.charCodeAt(n - 1) <= 0xdbff ? n - 1 : n)
 
 // THE BUS INTRODUCES ITSELF AT EVERY START, IN THE ONE CHANNEL A MODEL READS. Its only introduction was a
 // stderr line said once, and every agent that used this bus learned it from a person. Every start, because
@@ -330,7 +343,9 @@ try {
 		if (teamLine.length > ${TEAM_LINE_MAX}) {
 			const tm = relative(agentRoot, join(projectRoot, ".comm", "bin", "team.mjs"))
 			const k = Math.max(teamLine.lastIndexOf(", ", ${TEAM_LINE_MAX}), teamLine.lastIndexOf(" ", ${TEAM_LINE_MAX}), ${TEAM_LINE_MAX} / 2)
-			teamLine = teamLine.slice(0, k) + \` … (cut: \${k} of \${teamLine.length} characters - all of it: node \${tm} --agent-root .)\`
+			// no space between half the bound and the bound (a value team.mjs echoes): the cut falls at the half, maybe inside a pair
+			const kept = pairCut(teamLine, k)
+			teamLine = kept + \` … (cut: \${kept.length} of \${teamLine.length} characters - all of it: node \${tm} --agent-root .)\`
 		}
 		const role = whoIs === lead
 			? "the LEADER of this project's message bus - " + (others.length ? "experts: " + names : "no expert on the roster yet") +
@@ -518,7 +533,7 @@ try {
 				// versions since cannot be named, and "nothing skipped" would be a guess. A downgrade (was < at) skipped nothing.
 				const skip = skipped.length ? \`\\n  Versions you skipped since your last start on \${seen}, newest first: \${skipped.slice(0, 12).join(", ")}\` +
 					\`\${skipped.length > 12 ? \`, +\${skipped.length - 12} more\` : ""} - not repeated here; each one's note: \${clog}, under "## <label>".\`
-					: seen && was === -1 ? \`\\n  Your last start was on \${seen.replace(/\\s+/g, " ").slice(0, 40)}, which \${clog} does not list: the versions since \` +
+					: seen && was === -1 ? \`\\n  Your last start was on \${pairCut(seen.replace(/\\s+/g, " "), 40)}, which \${clog} does not list: the versions since \` +
 						\`cannot be named - every note is there.\` : ""
 				const n = (x) => String(x).replace(/\\B(?=(\\d{3})+(?!\\d))/g, " ")
 				const cutSaid = (kept) => \`\\n… (cut: \${n(kept)} of \${n(body.length)} characters - the whole note: \${clog}, "## \${label}")\`
@@ -535,7 +550,9 @@ try {
 					text = told(kept) + cutSaid(kept.length)
 				}
 				newsAt = notices.push(head + text + skip + foot) - 1
-				newsName = \`the release note of \${label} (read it now: \${clog}, "## \${label}")\`
+				// the line that names a deferred note is the one string this stub composes itself: its label is capped as F9's is (R7)
+				const named = label.length > 40 ? pairCut(label, 40) + "…" : label
+				newsName = \`the release note of \${named} (read it now: \${clog}, "## \${named}")\`
 				marks.push([seenP, label + "\\n", newsAt])
 			}
 		}
@@ -548,8 +565,11 @@ try {
 // status null - the mail left waiting and nothing said so. And if the spawn fails anyway, deliver without them.
 // NETS, NOT BOUNDS: the release note is composed under its own; every other notice under OTHER_MAX, and one that meets it
 // SAYS so (round 2, F7). They strip what the bus strips (stubNotices), so the text sent is the text shown. A136, A141.
+// AND THEY ARE WHAT ARGV WILL CARRY (round 3, R1): a lone surrogate crosses argv as U+FFFD, so a notice holding one came back
+// one unit different, the capture below found none of its notices, and the string went out unbounded. Encoded and decoded
+// here, as argv will be, the text sent is the text the bus receives. A139.
 const netCut = (s, cap) => {
-	s = String(s).replace(/[\\u0000-\\u0008\\u000b-\\u001f\\u007f]/g, "")
+	s = Buffer.from(String(s), "utf8").toString("utf8").replace(/[\\u0000-\\u0008\\u000b-\\u001f\\u007f]/g, "")
 	if (s.length <= cap) return s
 	const said = (k) => \`\\n… (this notice cut: \${k} of \${s.length} characters)\`
 	let k = cap - said(cap).length
@@ -561,10 +581,10 @@ for (let i = 0; i < notices.length; i++) notices[i] = netCut(notices[i], i === n
 // 10 000 characters to the model as a file path and a 2 000-character preview, and the bus writes ONE string - the mail first,
 // then these notices. So the bus's output is CAPTURED and bounded here, where both halves are known (the bus has 2 bytes left,
 // A22): over CONTEXT_MAX the notices go, the last pushed first, replaced by one line naming them; the mail is never touched (it
-// is already drained). A notice the bus did not show - past its count, or a bus that changed - is named the same way.
-// A MARK SAYS "SHOWN" (round 1b, A137; F2): it is written only for a notice whose text is in the string handed on, that string
-// under the bound, from a bus that exited 0 - a bus that exits 0 having printed nothing (a config mid-edit, a name off the
-// roster) marks nothing. ANY fault here hands on the bus's bytes unchanged: a notice path never costs mail. A139.
+// is already drained). A notice past the bus's count is named the same way; notices the bus handed back changed are named as that.
+// A MARK SAYS "SHOWN" (round 1b, A137; F2): it is written only for a notice whose text is in the notices kept in the string handed
+// on, that string under the bound, from a bus that exited 0 - a bus that exits 0 having printed nothing (a config mid-edit, a
+// name off the roster) marks nothing. ANY fault here hands on the bus's bytes unchanged: a notice path never costs mail. A139.
 let delivered = forward(raw, notices, true), sent = notices
 if (delivered.error && notices.length) {
 	process.stderr.write(\`claude-comm: the bus could not be started WITH its notices (\${delivered.error.code || delivered.error.message}); delivering without them.\\n\`)
@@ -572,29 +592,38 @@ if (delivered.error && notices.length) {
 	sent = []
 }
 const busOut = delivered.stdout ? String(delivered.stdout) : ""
-let handed = busOut, shownCtx = null
+let handed = busOut, shownCtx = null, shownPart = ""
 try {
 	const j = JSON.parse(busOut), hs = j && j.hookSpecificOutput
 	if (hs && typeof hs.additionalContext === "string") {
 		const ctx = hs.additionalContext, tail = (k) => sent.slice(0, k).join("\\n\\n")
 		let k = sent.length
 		while (k > 0 && ctx !== tail(k) && !ctx.endsWith("\\n\\n" + tail(k))) k--
+		// A MISMATCH IS SAID AS ONE (round 3, R1): no notice found as it was sent - the bus changed one, cut one, or showed none -
+		// so where the mail ends is unknown: the bus's string goes on uncut, nothing is marked, and the line says that, never
+		// "did not fit" over notices that may stand above it. Reached by a bus that is not this stub's (netCut sends what argv carries).
+		const odd = !k && sent.length > 0
 		const mail = k ? ctx.slice(0, ctx.length - tail(k).length) : ctx ? ctx + "\\n\\n" : ""
 		const keep = sent.slice(0, k), gone = []
 		for (let i = k; i < sent.length; i++) gone.push(i)
 		const nameOf = (i) => i === newsAt ? newsName : JSON.stringify(sent[i].split("\\n")[0].slice(0, 60) + "…")
-		const build = () => mail + [...keep, ...(gone.length ? [\`[claude-comm] \${gone.length} notice\${gone.length > 1 ? "s" : ""} did not fit this start \` +
-			\`(Claude Code hands a start's context over 10 000 characters to the model as a preview, and the mail comes first) - said again at your next \` +
-			\`start: \${gone.map(nameOf).join("; ")}.\`] : [])].join("\\n\\n")
+		const said = () => \`[claude-comm] \${gone.length} notice\${gone.length > 1 ? "s" : ""} \` + (odd
+			? \`came back from the bus changed, cut or not at all, so this start cannot tell its mail from them and marks none as shown - \`
+			: \`did not fit this start (Claude Code hands a start's context over 10 000 characters to the model as a preview, and the mail comes first) - \`) +
+			\`said again at your next start: \${gone.map(nameOf).join("; ")}.\`
+		const build = () => mail + [...keep, ...(gone.length ? [said()] : [])].join("\\n\\n")
 		let out = gone.length ? build() : ctx
 		while (out.length > ${CONTEXT_MAX} && keep.length) { keep.pop(); gone.unshift(keep.length); out = build() }
 		shownCtx = out
+		// WHAT WAS SHOWN IS THE NOTICES KEPT (round 3, R3): never the mail - a mail that quotes a notice is not that notice shown,
+		// and the version-missing one is one line, which a note holds whole - nor this stub's own line, which quotes each one it defers.
+		shownPart = keep.join("\\n\\n")
 		if (out !== ctx) handed = JSON.stringify({ ...j, hookSpecificOutput: { ...hs, additionalContext: out } })
 	}
 } catch { handed = busOut; shownCtx = null }
 process.stdout.write(handed)
 if (delivered.status === 0 && shownCtx !== null && shownCtx.length <= ${CONTEXT_MAX})
-	for (const [f, c, i] of marks) if (sent[i] && shownCtx.includes(sent[i])) { try { writeFileSync(f, c) } catch {} }
+	for (const [f, c, i] of marks) if (sent[i] && shownPart.includes(sent[i])) { try { writeFileSync(f, c) } catch {} }
 
 try {
 	let p = {}
