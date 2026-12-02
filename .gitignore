@@ -14,6 +14,8 @@ node_modules/
 
 # Boot state: when the gate was last green, on which fingerprint. Live state, not source.
 .boot-state.json
+# The last `boot.mjs --prove-red`: when, how long, which verdict (LESSONS.md §19). Live state, not source.
+.boot-prove-red.json
 
 # Agent-to-agent correspondence: rounds, briefs and reviews are conversation, not source.
 #
