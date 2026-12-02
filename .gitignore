@@ -14,6 +14,13 @@ node_modules/
 
 # Boot state: when the gate was last green, on which fingerprint. Live state, not source.
 .boot-state.json
+# The last `boot.mjs --prove-red`: when, how long, which verdict (LESSONS.md §19). Live state, not source.
+.boot-prove-red.json
+# Their temp files: a failed write removes its own, but a process killed between the write and the rename cannot.
+.boot-state.json.tmp-*
+.boot-prove-red.json.tmp-*
+# A real suite's whole output, kept by --prove-red when its verdict was not the one its arm wanted (the A126 triage, fix 3).
+.boot-prove-red.*.out
 
 # Agent-to-agent correspondence: rounds, briefs and reviews are conversation, not source.
 #

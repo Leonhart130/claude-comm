@@ -820,7 +820,7 @@ const NOTICE = (here, root) => [
 	"`send` — nothing typed at launch. `CLAUDE_COMM_AGENT=` remains the only per-session answer when two",
 	"sessions genuinely must share one directory. `CLAUDE_COMM_AGENT=none` is not that answer: an off-bus",
 	"session receives nothing **and cannot send either**. A `claude -p --bare` you start in an agent's folder (a",
-	"review on API credit, say) is no second session: it runs no hook, so `comm who` counts it for nobody and",
+	"review on API credit, say) is no second session: it runs no hook, so `who` counts it for nobody and",
 	"`who --all` lists it `off bus (--bare)`.",
 	"",
 	"## Launching an expert: YOU choose its model and effort, every time",
@@ -1241,10 +1241,9 @@ if (ADD.length) {
 }
 
 if (!CHECK) mkdirSync(join(commDir, "bin"), { recursive: true })
-const busSrc = readFileSync(join(HERE, "bin", "comm.mjs"), "utf8")
-// comm.mjs is written LAST, below, because it now IMPORTS a sibling: written first, an
-// interrupted install leaves a bus that cannot load. See the loop under this block.
-const busSrcForLastWrite = busSrc
+// comm.mjs IMPORTS a sibling (who.mjs since 09-11): written before it, an interrupted install leaves a bus that
+// cannot load. The walk below writes every file after its imports; comm.mjs goes in it when a sibling imports it
+// (team.mjs, pair.mjs since 11-08), else LAST, after the loop. The bytes written are read by that one write (review 12-01, F1).
 // The two instruments travel WITH the bus rather than being reached by an absolute
 // path into this checkout. An absolute path breaks every field hook the day the
 // checkout moves, and breaks it silently — hooks exit 0 by design. A copy can go
@@ -1283,7 +1282,13 @@ for (const f of writeOrder) {
 // reverse order (old comm.mjs beside the new who.mjs) delivers normally and exits 0. The
 // window is milliseconds and the stub no longer breaks the turn either way — this makes the
 // bad state unreachable through an ordinary update rather than merely survivable.
-write(join(commDir, "bin", "comm.mjs"), busSrcForLastWrite, results)
+// 🔴 ONCE. Since 11-08 `team.mjs` and `pair.mjs` IMPORT comm.mjs, so the walk above already wrote it - after its own
+// imports, before its importers, which is the rule. Its write called here a second time, `--check` listed it twice whenever
+// comm.mjs itself had drifted (a `field:` DRIFT row, this repo's `bus` row), and boot's `--prove-red` arm on the bus
+// row's cause was red from 11-08 to 12-01, unseen because no run of that control was recorded in between (LESSONS
+// §19). On disk nothing changed: the second write found the same bytes. A135 now gates a duplicate in `--check`.
+// Last, as above, only when no sibling imports it.
+if (!writeOrder.includes("comm.mjs")) write(join(commDir, "bin", "comm.mjs"), readFileSync(join(HERE, "bin", "comm.mjs"), "utf8"), results)
 
 // The notice, and the channel it points at. A feedback path an agent cannot find is a
 // feedback path that does not exist, so the directory is CREATED here rather than
