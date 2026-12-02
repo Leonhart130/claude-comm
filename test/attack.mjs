@@ -12056,7 +12056,7 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 		`try { require("child_process").spawnSync(process.execPath, ["--version"]); r.push("a child spawned") } catch (e) { r.push("child " + e.code) } process.stdout.write("FENCE " + r.join(", ") + "\\n")`, "eval", "bare")
 	const fenced133 = /^FENCE Worker ERR_ACCESS_DENIED, child ERR_ACCESS_DENIED$/m.test(fence133.stdout)
 	const fenceSaid133 = (/^FENCE (.*)$/m.exec(fence133.stdout) || [null, said(fence133, false)])[1]
-	const notRun133 = (mode) => (!fenced133 ? `NOT RUN: --permission not proved on (${fenceSaid133})` : !armedIn133(mode) ? `NOT RUN: the recorder did not record a harmless spawn ${by133(mode)}` : "")
+	const notRun133 = (mode) => (!fenced133 ? `NOT RUN: --permission not proved on (${fenceSaid133})` : !armedIn133(mode) ? `NOT RUN: the harmless spawn ${by133(mode)} is no run of the suite: ${faults133(probe133[mode], { want: 0 }).map((x) => x[0]).join(" + ")}` : "")
 	// The INSTRUMENT's controls: fixed snippets, never the watchdog's text. `want` is the call rule's verdict on the one call it
 	// makes ([] for the one a variable away: fork given process.execArgv itself, from which Node strips -e <code>, measured); `test`
 	// reads what a snippet about the fake said (one call of the suite each, exit 0, and its line). The execve one re-execs once at
@@ -12157,6 +12157,9 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 		once: (r) => ({ ...r, calls: [base133, base133] }),
 		cmd: (r) => ({ ...r, calls: [{ ...base133, shell: true }] }),
 		option: (r) => ({ ...r, calls: [{ ...base133, argv: ["spawn", process.execPath, `--import=${suite133}`, suite133] }] }),
+		// `option`'s other branch, an option no environment may set: `--check` syntax-checks the suite and never runs it (exit 0).
+		// Without this cell nothing armed that branch: the rule switched off (`allowedNodeEnvironmentFlags` unasked) stayed green.
+		"option/env": (r) => ({ ...r, calls: [{ ...base133, argv: ["spawn", process.execPath, "--check", suite133] }] }),
 		first: (r) => ({ ...r, calls: [{ ...base133, argv: ["spawn", process.execPath, `${suite133}.not`] }] }),
 		env: (r) => ({ ...r, calls: [{ ...base133, nodeOptions: `--require ${suite133}` }] }),
 		tag: (r) => ({ ...r, calls: [{ ...base133, tag: true }] }),
@@ -12170,11 +12173,11 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 		called: (r) => ({ ...r, calls: [base133] }),
 		usage: (r, f) => ({ ...r, stderr: lines133(r.stderr).filter((l) => !f.usage.test(l)).join("\n") }),
 	}
-	const legConj133 = (f) => ["fence", "once", "cmd", "option", "first", "env", "tag", "exit", "uncaught", ...(f.line ? ["line"] : []), ...(f.talk ? ["stdout", "stderr", "silent"] : []), ...(f.stall ? ["stall"] : [])]
+	const legConj133 = (f) => ["fence", "once", "cmd", "option", "option/env", "first", "env", "tag", "exit", "uncaught", ...(f.line ? ["line"] : []), ...(f.talk ? ["stdout", "stderr", "silent"] : []), ...(f.stall ? ["stall"] : [])]
 	const matrix133 = [
 		...legs133.filter((l) => runsSuite(l.r, l)).flatMap((l) => legConj133(l).map((m) => {
 			const r = mut133[m](l.r, l), all = legs133.map((x) => (x === l ? { ...x, r } : x)), got = set133(faults133(r, l).map((x) => x[0]))
-			return { cell: `${by133(l.mode)} ${l.fake}/${m}`, ok: !legsHold133(all) && got === m, got }
+			return { cell: `${by133(l.mode)} ${l.fake}/${m}`, ok: !legsHold133(all) && got === m.split("/")[0], got }
 		})),
 		...refusals133.filter((f) => refuses(f.r, f)).flatMap((f) => ["fence", "called", "exit", "usage", "uncaught"].map((m) => {
 			const r = m === "exit" ? { ...f.r, status: 1 } : m === "uncaught" ? mut133.uncaught(f.r) : mut133[m](f.r, f), all = refusals133.map((x) => (x === f ? { ...x, r } : x)), got = set133(refusal133(r, f).map((x) => x[0]))
