@@ -44,7 +44,7 @@
  */
 
 import { existsSync, readFileSync, writeFileSync, mkdirSync, statSync } from "node:fs"
-import { join, dirname, resolve, relative, isAbsolute } from "node:path"
+import { join, dirname, basename, resolve, relative, isAbsolute } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { spawnSync } from "node:child_process"
 
@@ -118,6 +118,20 @@ export async function bell(argv, { wins = null, lookup, send = null, who = null,
 		let st = null
 		try { st = statSync(ref) } catch { die(`--ref cannot be read: ${ref}`) }
 		if (!st.isFile()) die(`--ref is not a file: ${ref}`)
+
+		// A STAMP IS A MEASUREMENT, OR IT IS NOT WRITTEN (LESSONS.md form D). Letter 153 to work said "16h45 (`date`)" in its
+		// byline and its name; the file was written at 16:29:18 and `date` had not run - work saw it (its 154). Above the text
+		// and the ring for the reason review #6 F4 moved the text up: a gate reaches it with --print-text, no peer needed.
+		// A146
+		const late = lateStamps(ref, st.mtimeMs)
+		if (late.length) {
+			const s = late[0], wrote = clock(st.mtimeMs)
+			die(`${s.where} says ${s.said}, but this file was written at ${wrote.hms} (its mtime): that minute had not begun, so the time ` +
+				`was typed, not read (LESSONS.md form D). ` + (s.where === "the file name"
+				? `Rename it to the minute it was written or earlier: mv ${JSON.stringify(ref)} ${JSON.stringify(join(dirname(ref), s.fixed))}`
+				: `Put the time \`date +%Hh%M\` prints into the byline, save, and ring again.`) +
+				(late.length > 1 ? ` (${late.slice(1).map((x) => `${x.where} too: ${x.said}`).join("; ")})` : ""))
+		}
 
 		// THE TEXT. Fixed, except for the path. Read the header: everything that is not a pointer
 		// is something that can be true when it is composed and false when it is read.
@@ -210,6 +224,44 @@ export async function bell(argv, { wins = null, lookup, send = null, who = null,
 		if (e instanceof Refusal) return { code: 64, out: "", err: `exchange-bell: ${e.message}\n` }
 		throw e
 	}
+}
+
+const pad = (n) => String(n).padStart(2, "0")
+/** Local wall-clock parts of an epoch ms: the clock a byline is written in. */
+function clock(ms) {
+	const d = new Date(ms)
+	return { hms: `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`, hhmm: `${pad(d.getHours())}h${pad(d.getMinutes())}` }
+}
+// The byline: "le" then a date (02/12/2026 or 2026-11-05), then the first hh[h:]mm on the SAME line ("à 16h32",
+// ", écrit à 01h13", "à 20:22"). "le " keeps the Answers: line out - it carries the ANSWERED letter's stamp.
+const BYLINE = /\ble (?:(\d{1,2})\/(\d{1,2})\/(\d{4})|(\d{4})-(\d{2})-(\d{2}))\b[^\n]*?\b(\d{1,2})([h:])(\d{2})\b/
+const NAME = /^(\d{4})-(\d{2})-(\d{2})-(\d{1,2})h(\d{2})(?=-|\.|$)/
+/**
+ * The stamps of a letter whose minute STARTS after its file was written: the name's leading YYYY-MM-DD-HHhMM, and the
+ * byline's time in its first 15 lines (its first match only: a body may well say a later hour). Earlier is never refused:
+ * drafting takes minutes, and an edit moves the mtime on.
+ * NOT covered, named: a stamp copied from an older letter (too EARLY: 1 of 64 bylines on 12-02 is over 30 min behind its
+ * mtime, and an edit makes that shape honest too); a byline in another format (English, a time before the date); a
+ * time zone other than this machine's. Measured 2026-12-02 over exchange/*\/out: 168 letters, 107 bylines and 95 names read,
+ * 19 letters late (153's 16 min; 10-25's "01h30" written 00:45:25). Over exchange/*\/in, the peers' letters this tool never
+ * rings: 15 of 174 late, mostly rounded UP to the next minute - `date +%Hh%M` truncates, and passes.
+ */
+export function lateStamps(path, mtimeMs, head = null) {
+	const late = []
+	const at = (y, mo, d, h, mi) => new Date(+y, +mo - 1, +d, +h, +mi).getTime()
+	const n = basename(path).match(NAME)
+	if (n && at(...n.slice(1, 6)) > mtimeMs) {
+		const fixed = `${n[1]}-${n[2]}-${n[3]}-${clock(mtimeMs).hhmm}${basename(path).slice(n[0].length)}`
+		late.push({ where: "the file name", said: `${n[4]}h${n[5]}`, fixed })
+	}
+	let text = head
+	if (text === null) { try { text = readFileSync(path, "utf8").split("\n").slice(0, 15).join("\n") } catch { text = "" } }
+	const b = text.match(BYLINE)
+	if (b) {
+		const [y, mo, d] = b[3] ? [b[3], b[2], b[1]] : [b[4], b[5], b[6]]
+		if (at(y, mo, d, b[7], b[9]) > mtimeMs) late.push({ where: "the byline", said: `${b[7]}${b[8]}${b[9]}` })
+	}
+	return late
 }
 
 // Run only when this file IS the program — the guard wake.mjs and session-registry.mjs use — so a gate can import it.

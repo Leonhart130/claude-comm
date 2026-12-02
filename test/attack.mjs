@@ -3842,6 +3842,63 @@ process.stdout.write(JSON.stringify({ ops, res }))
 		`fixture shapes read busy/idle through A62's reader=${shapeArmed}${busy.err || idle.err ? ` — stderr: ${(busy.err + idle.err).trim().slice(0, 160)}` : ""}`)
 }
 
+// A146 — the exchange bell refuses a letter whose stamp is later than the moment its file was written (LESSONS.md form D).
+//
+// Letter 153 to work said "16h45 (`date`)" in its byline and its name; the file was written at 16:29:18 and `date` had not
+// run - work saw it (154). Swept 12-02: 19 of my 168 letters carry a stamp whose minute had not begun when they were
+// written. The bell is the one step every letter takes, so the stamp is checked there, against the one time the machine
+// wrote: the file's mtime. Through the CLI with --print-text, the path a gate reaches without a peer (review #6 F4).
+// ONE VARIABLE: the mtime, set by utimesSync. The same bytes refuse at (stamp's minute start - 1 s) and ring at (+30 s),
+// so a leg's refusal is the stamp and not the file, and its pass is not a recogniser that read nothing.
+// POSITIVE CONTROL of the anchor: an Answers: line carrying a LATER letter's stamp, and a body hour after the byline, are
+// not the letter's stamp - a recogniser without "le " refuses the honest letter.
+{
+	const rootF = mkdtempSync(join(tmpdir(), "comm-attack-stamp-"))
+	atExit(() => { try { rmSync(rootF, { recursive: true, force: true }) } catch {} })
+	const exF = join(rootF, "exchange"), outF = join(exF, "peer", "out")
+	mkdirSync(outF, { recursive: true })
+	mkdirSync(join(exF, "peer", "in"), { recursive: true })
+	// declared, or the bell refuses before it reads the ref (its first run here: every leg 64 on "I do not know where peer
+	// lives", caught by the +30 s legs). --print-text returns before the peer's bus is asked, so the project need not run
+	writeFileSync(join(exF, "peer", "peer.json"), JSON.stringify({ project: rootF, agent: "leader" }))
+	const cli = (ref) => spawnSync("node", [join(PKG, "bin", "exchange-bell.mjs"), "--exchange", exF, "--peer", "peer", "--ref", ref, "--print-text"], { encoding: "utf8" })
+	const T = new Date(2026, 11, 2, 16, 45, 0)   // the stamp's minute starts here: 16h45, 02/12/2026, local time
+	const set = (f, ms) => utimesSync(f, ms / 1000, ms / 1000)
+	const letter = (name, body) => { const f = join(outF, name); writeFileSync(f, body); return f }
+	const CASES = {
+		"byline 153": letter("LETTER-a.md", "---\nAnswers: none\n---\n\n# 153 — x\n\n*Du mainteneur, le 02/12/2026 à 16h45 (`date`).*\n"),
+		"byline ISO, écrit à": letter("LETTER-b.md", "# x\n**Du leader de claude-comm, le 2026-12-02, écrit à 16h45 (`date`).**\n"),
+		"byline 16:45": letter("LETTER-c.md", "# x\n*Du mainteneur, le 02/12/2026 à 16:45 (`date`). Réponds à ta 78.*\n"),
+		"name": letter("2026-12-02-16h45-153-x.md", "# no byline here\n"),
+	}
+	const edge = (f, refuse) => { set(f, T.getTime() + (refuse ? -1000 : 30_000)); return cli(f) }
+	const legs = Object.entries(CASES).map(([k, f]) => {
+		const no = edge(f, true), yes = edge(f, false)
+		const why = no.stderr || ""
+		const refused = no.status === 64 && /had not begun/.test(why) && /16:44:59/.test(why) && /form D/.test(why) && !no.stdout
+		const rang = yes.status === 0 && /cross-project doorbell/.test(yes.stdout)
+		// the refusal carries the line to type (LESSONS.md form K): a name gets its mv to the minute written, a byline `date`
+		const fix = k === "name" ? why.includes(join(outF, "2026-12-02-16h44-153-x.md")) && /\bmv "/.test(why) : /date \+%Hh%M/.test(why)
+		return { k, refused, rang, fix, said: `exit ${no.status} -> ${yes.status}${refused ? "" : ` (${why.trim().slice(0, 120)})`}` }
+	})
+	// the anchor: a later letter's stamp on the Answers: line, then an honest byline, then a later hour in the body
+	const honest = letter("LETTER-d.md", "---\nAnswers: 2026-12-02-23h59-160-later.md\n---\n\n# x\n\n*Du mainteneur, le 02/12/2026 à 16h40 (`date`).*\n\nJe relance le 02/12/2026 à 23h00.\n")
+	set(honest, T.getTime())
+	const h = cli(honest)
+	const anchorOk = h.status === 0
+	// ...and the same letter, its byline made late, IS refused: the honest leg's pass is the anchor, not a recogniser blind to it
+	const lateD = letter("LETTER-e.md", readFileSync(honest, "utf8").replace("16h40", "16h46"))
+	set(lateD, T.getTime())
+	const hl = cli(lateD)
+	const anchorArmed = hl.status === 64 && /16h46/.test(hl.stderr)
+	const all = legs.every((l) => l.refused && l.rang && l.fix)
+	check("A146 the exchange bell refuses a letter whose stamp is later than its file's writing",
+		all && anchorOk && anchorArmed,
+		legs.map((l) => `${l.k}: refused at -1 s=${l.refused}, rings at +30 s=${l.rang}, says the fix=${l.fix} [${l.said}]`).join("; ") +
+		`; POSITIVE CONTROL, an Answers: stamp at 23h59 and a body hour at 23h00 behind an honest 16h40 byline -> exit ${h.status}${anchorOk ? "" : ` (${(h.stderr || "").trim().slice(0, 120)})`}` +
+		`; the same letter with its byline at 16h46 -> exit ${hl.status}, names 16h46=${/16h46/.test(hl.stderr)}`)
+}
+
 // A65 — a Stop continuation delivers the mail that arrived during it, and a drain that fails cannot loop.
 //
 // Until 2026-09-13 the hook exited at every `stop_hook_active`, the loop guard since the first commit: over the four
