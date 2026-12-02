@@ -30,7 +30,15 @@ const LIM = { WAIT_MS: 4000, ECHO_MARGIN_MS: 300, AWAIT_MS: 6000 }
 const FOLLOW = 5000   // the chef's --follow-ms on the bench (20 000 in the field)
 
 const results = []
-const claim = (name, ok, detail = "") => { if (only && name !== only) return; results.push({ name, ok }); console.log(`${ok ? "PASS" : "FAIL"} ${name}${ok ? "" : `: ${detail}`}`) }
+// --only: the run ends at its claim's verdict - a mutant that breaks an early step would otherwise sit through every later wait
+// (the first mutant pass, 16h40: 4 min for one). The privacy claims are judged at the very end anyway.
+const listeners = []
+const claim = (name, ok, detail = "") => {
+	if (only && name !== only) return
+	results.push({ name, ok })
+	console.log(`${ok ? "PASS" : "FAIL"} ${name}${ok ? "" : `: ${detail}`}`)
+	if (only) process.exit(ok ? 0 : 1)
+}
 
 // ── THE BENCH: one minimized OS window, each fake chef a window in it ──────────────────────────────────────────────
 const ROOT = mkdtempSync(join(tmpdir(), "voice-bench-"))
@@ -56,7 +64,8 @@ function closeAll() {
 	if (!bench) return
 	for (const id of opened.reverse()) try { kit(["close-window", "--match", `id:${id}`]) } catch {}
 }
-process.on("exit", () => { closeAll(); try { rmSync(ROOT, { recursive: true, force: true }) } catch {} })
+// a listener this run started never outlives it (the first mutant pass, stopped by SIGTERM, left one and its fake STT)
+process.on("exit", () => { for (const l of listeners) try { l.kill("SIGKILL") } catch {} closeAll(); try { rmSync(ROOT, { recursive: true, force: true }) } catch {} })
 for (const s of ["SIGINT", "SIGTERM"]) process.on(s, () => process.exit(130))
 
 // ── ONE SCENARIO: a listener, its fakes, its runtime dirs, and the chefs it is given ─────────────────────────────────
@@ -78,6 +87,7 @@ async function scenario(name, fn) {
 		VOICE_PLAYER: JSON.stringify([process.execPath, FAKES, "player", P.played]), VOICE_PACTL: JSON.stringify([process.execPath, FAKES, "pactl", P.dev]),
 		VOICE_LIMITS: JSON.stringify(LIM), VOICE_DEVICE_MS: "200" }
 	const L = spawn(process.execPath, [join(DIR, "voice.mjs"), "--input", "-"], { env, stdio: ["pipe", "pipe", "pipe"] })
+	listeners.push(L)
 	const events = []
 	let stderr = "", exitCode = null
 	L.stderr.on("data", (d) => { stderr += d })

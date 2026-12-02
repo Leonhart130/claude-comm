@@ -11,7 +11,8 @@ set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 UNIT=claude-toolbox-voice.service
 CACHE=${VOICE_CACHE:-$HOME/.cache/claude-toolbox-voice}
-MEMORYMAX=${VOICE_MEMORYMAX:-2560M}
+# measured 12-02 (exchange/BUILD-voice-soiree.md): the service tree peaks at 1 821 MiB RSS, Piper adds ~160 MiB per reading
+MEMORYMAX=${VOICE_MEMORYMAX:-3G}
 
 render() {
 	src=${VOICE_SOURCE:-$(pactl get-default-source)}
