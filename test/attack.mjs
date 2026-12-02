@@ -10063,6 +10063,95 @@ syncBuiltinESMExports()
 		`(5) --release exit ${rel136.status}, spells node .comm/bin/<tool>.mjs=${spelled5}, says ${BODY} characters=${bound5}, placeholder line unchanged=${placeholder5}`)
 }
 
+// A137 — A NOTICE MARKED SEEN IS A NOTICE SHOWN (FINDINGS.md#notice-cut, round 1b). When the bus's spawn WITH the notices
+// fails, the stub delivers without them - and wrote every mark anyway: the release note marked seen, never shown, never said
+// again. Once each notice is capped, the road left to that failure is E2BIG from the environment, so that is the trigger here,
+// real, not a seam: the environment is padded until the spawn fails WITH the notices and succeeds WITHOUT them. The limit is the
+// kernel's (stack rlimit / 4, floor 128 KiB), so the band is FOUND - doubling, then bisection - and the fire proves it landed in
+// it: the stub said "delivering without them", the waiting mail was delivered, no notice was shown. Then no .seen-<agent>, and
+// the next start, unpadded, hands the note and marks it. Positive control: unpadded, the note is shown AND marked.
+{
+	const r137 = mkdtempSync(join(tmpdir(), "comm-attack-marks-"))
+	atExit(() => { try { rmSync(r137, { recursive: true, force: true }) } catch {} })
+	mkdirSync(join(r137, ".comm"), { recursive: true }); mkdirSync(join(r137, "apps", "web", "docs"), { recursive: true })
+	writeFileSync(join(r137, "apps", "web", "docs", "R.md"), "# r\n")
+	writeFileSync(join(r137, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", web: "apps/web" } }))
+	execFileSync("node", [join(PKG, "install.mjs"), r137], { stdio: "pipe" })
+	const web137 = join(r137, "apps", "web"), seen137 = join(r137, ".comm", ".seen-apps_web"), env137 = { ...process.env, CLAUDE_COMM_RUNTIME: join(r137, "runtime") }
+	// a note of ~2 000 characters, so the band (the notices' bytes) is wide enough to land in
+	const kit137 = join(r137, "kit"); mkdirSync(kit137, { recursive: true })
+	writeFileSync(join(kit137, "CHANGELOG.md"), `# notes\n\n## y.2 — bus print \`${"e".repeat(12)}\` — 2026-12-02\n\n- y.2's note:${" word".repeat(400)}\n`)
+	const inst137 = JSON.parse(readFileSync(join(r137, ".comm", "INSTALLED.json"), "utf8"))
+	writeFileSync(join(r137, ".comm", "INSTALLED.json"), JSON.stringify({ ...inst137, label: "y.2", from: kit137 }))
+	const waiting137 = () => { try { return readdirSync(join(r137, ".comm", "inbox", "web")).filter((f) => f.endsWith(".json")).length } catch { return 0 } }
+	const start137 = (pad) => {
+		if (!waiting137()) execFileSync(process.execPath, [join(r137, ".comm", "bin", "comm.mjs"), "send", "web", "--ref", "docs/R.md"], { cwd: r137, stdio: "pipe", env: env137 })
+		const env = { ...env137 }
+		for (let i = 0, n = pad; n > 0; i++, n -= 100000) env[`A137PAD${i}`] = "x".repeat(Math.min(n, 100000))
+		const r = spawnSync(process.execPath, [join(web137, ".claude", "comm-hook.mjs"), "session-start"],
+			{ cwd: web137, encoding: "utf8", input: JSON.stringify({ cwd: web137, source: "startup" }), env })
+		let ctx = ""
+		try { ctx = JSON.parse(r.stdout).hookSpecificOutput.additionalContext || "" } catch {}
+		const shown = ctx.includes("Claude Toolbox is now y.2"), mail = ctx.includes("docs/R.md")
+		return { pad, cls: r.error ? "C" : shown ? "A" : /WITH its notices/.test(r.stderr || "") && mail ? "B" : "C", seen: existsSync(seen137) }
+	}
+	const fire137 = (pad) => { rmSync(seen137, { force: true }); return start137(pad) }
+	const plain137 = fire137(0)
+	let lo = 0, hi = 0, band = null, fires = 1
+	for (let p = 1 << 18; p <= 1 << 24 && !band && !hi; p *= 2, fires++) { const f = fire137(p); if (f.cls === "A") lo = p; else if (f.cls === "B") band = f; else hi = p }
+	while (!band && hi && hi - lo > 64) { const f = fire137(Math.floor((lo + hi) / 2)); fires++; if (f.cls === "A") lo = f.pad; else if (f.cls === "B") band = f; else hi = f.pad }
+	const after137 = band ? start137(0) : null
+	check("A137 a notice is marked seen only when it was shown: delivered without its notices, the release note is said at the next start",
+		plain137.cls === "A" && plain137.seen && !!band && !band.seen && !!after137 && after137.cls === "A" && after137.seen,
+		`positive control, unpadded -> shown=${plain137.cls === "A"}, marked=${plain137.seen}; ` +
+		(band ? `the band found at ${band.pad} B of padding in ${fires} fires (spawn WITH the notices refused, delivered without them, none shown) -> marked seen=${band.seen} (want false); ` +
+			`the next start, unpadded -> shown=${after137.cls === "A"}, marked=${after137.seen}`
+			: `NOT ARMED: no padding between ${lo} B (shown) and ${hi} B (nothing delivered) refused the notices alone, in ${fires} fires`))
+}
+
+// A138 — THE BUS DROPS NO NOTICE (FINDINGS.md#notice-cut, round 1b). stubNotices showed four, and the stub can push five at once:
+// the introduction, git's two answers (a git that exits non-zero having printed a tracked file: unanswered AND tracked), the
+// version-behind notice, the release note - pushed last, so the one dropped, in silence. (a) the five, through the real stub and
+// bus, all arrive, the release note whole; control: the same start with a git that answers clean (three notices; the
+// machine's git plays no part) hands the release note, so (a)'s red is the count, not the note. (b) the bus shows at least as
+// many notices as the generated stub has push sites - a sixth kind added later reddens here before it is dropped in the field;
+// its control: the scan finds the five of (a).
+{
+	const r138 = mkdtempSync(join(tmpdir(), "comm-attack-five-"))
+	atExit(() => { try { rmSync(r138, { recursive: true, force: true }) } catch {} })
+	mkdirSync(join(r138, ".comm"), { recursive: true }); mkdirSync(join(r138, ".git"), { recursive: true }); mkdirSync(join(r138, "apps", "web"), { recursive: true })
+	writeFileSync(join(r138, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", web: "apps/web" } }))
+	execFileSync("node", [join(PKG, "install.mjs"), r138], { stdio: "pipe" })
+	const web138 = join(r138, "apps", "web"), kit138 = join(r138, "kit"), fake138 = join(r138, "fakegit"), clean138 = join(r138, "cleangit")
+	mkdirSync(kit138, { recursive: true }); mkdirSync(fake138, { recursive: true }); mkdirSync(clean138, { recursive: true })
+	writeFileSync(join(fake138, "git"), "#!/bin/sh\necho .comm/config.json\nexit 1\n", { mode: 0o755 })
+	writeFileSync(join(clean138, "git"), "#!/bin/sh\nexit 0\n", { mode: 0o755 })
+	// installed z.2, the checkout at z.3: the version-behind notice; z.2's entry: the release note
+	writeFileSync(join(kit138, "CHANGELOG.md"), `# notes\n\n## z.3 — bus print \`${"f".repeat(12)}\` — 2026-12-02\n\n- z.3\n\n## z.2 — bus print \`${"9".repeat(12)}\` — 2026-12-01\n\n- z.2's note, THE LAST NOTICE PUSHED\n`)
+	const inst138 = JSON.parse(readFileSync(join(r138, ".comm", "INSTALLED.json"), "utf8"))
+	writeFileSync(join(r138, ".comm", "INSTALLED.json"), JSON.stringify({ ...inst138, label: "z.2", from: kit138 }))
+	const start138 = (gitFails) => {
+		for (const m of [".seen-apps_web", ".update-seen"]) rmSync(join(r138, ".comm", m), { force: true })
+		const r = spawnSync(process.execPath, [join(web138, ".claude", "comm-hook.mjs"), "session-start"], { cwd: web138, encoding: "utf8",
+			input: JSON.stringify({ cwd: web138, source: "startup" }),
+			env: { ...process.env, CLAUDE_COMM_RUNTIME: join(r138, "runtime"), PATH: `${gitFails ? fake138 : clean138}${delimiter}${process.env.PATH}` } })
+		let ctx = ""
+		try { ctx = JSON.parse(r.stdout).hookSpecificOutput.additionalContext || "" } catch {}
+		return ctx
+	}
+	const KINDS = { intro: /You are 'web', an EXPERT/, unanswered: /git could not be asked/, tracked: /LIVE BUS STATE are committed/, behind: /z\.2 and z\.3 is available/,
+		release: /Claude Toolbox is now z\.2 [^\n]*\n- z\.2's note, THE LAST NOTICE PUSHED\n {2}Every command, generated from the installed code: \S+ - or any tool's --help\.$/ }
+	const five = start138(true), three = start138(false)
+	const got = Object.keys(KINDS).filter((k) => KINDS[k].test(five)), gotThree = Object.keys(KINDS).filter((k) => KINDS[k].test(three))
+	const shows = Number((/out\.length < (\d+)/.exec(readFileSync(join(PKG, "bin", "comm.mjs"), "utf8")) || [])[1])
+	const sites = (readFileSync(join(web138, ".claude", "comm-hook.mjs"), "utf8").match(/notices\.push\(/g) || []).length
+	check("A138 the bus drops no notice: five at once all arrive, the release note whole, and it shows as many as the stub can push",
+		got.length === 5 && gotThree.includes("release") && !gotThree.includes("tracked") && sites >= 5 && shows >= sites,
+		`(a) five pushed (git exits 1 having printed a tracked file) -> handed: ${got.join(", ") || "none"}${got.length < 5 ? ` - MISSING ${Object.keys(KINDS).filter((k) => !got.includes(k)).join(", ")}` : ""}; ` +
+		`control, git answering clean -> ${gotThree.join(", ")} (the release note is produced here=${gotThree.includes("release")}); ` +
+		`(b) the bus shows ${shows}, the generated stub has ${sites} push site(s)`)
+}
+
 // A93 — THE USAGE READING (FINDINGS.md#usage-statusline): the statusLine writes it ON CHANGE and the bar shows it; an agent
 // at its project's threshold is told ONCE per window, its leader by a bus message pointing at the record. Every case runs
 // the GENERATED stub, the path a real session runs. ONE variable per case: the reading, the window, the config.
