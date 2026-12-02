@@ -11836,7 +11836,9 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	// spanned its due time) first lets a talking fake say its next line - the order a real suite's pipe would have had - so no stall
 	// reads as silence; and every watchdog timer that fires while a fake talks runs at least GAP133 ms after the fake's last line
 	// (DEFER), so a check never shares a moment with a line: the gap it measures is never 0, and a ceiling read 1000x too small
-	// trips at the first check, paused or not (round 6's review: 1 of 8 such runs red when paused).
+	// trips at the first check, paused or not (round 6's review: 1 of 8 such runs red when paused). And a talking fake holds its
+	// end while a check is held, so the held check always measures the talk (round 6's own sweep: a pause just before the talk's
+	// one check let the overdue last line end the talk first - the ceiling read 1000x too small green, 4 of 4).
 	writeFileSync(stub133, [
 		`const cp = require("child_process"), { EventEmitter } = require("events"), { PassThrough } = require("stream"), { writeSync } = require("fs"), os = require("os"), timers = require("timers"), path = require("path")`,
 		`const pm = process.permission, W = (p) => pm.has("fs.write", path.join(p, "x"))`,
@@ -11854,7 +11856,7 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 		`const json = (x) => { try { return JSON.stringify(x) ?? null } catch { return "<not JSON>" } }`,
 		`const note = (call) => { writeSync(1, "CALL " + JSON.stringify(call) + "\\n"); if (++n >= MAX) process.exit(99) }`,
 		`const stdioOf = (k, o) => { const s = o.stdio === undefined ? (k === "fork" && !o.silent ? "inherit" : "pipe") : o.stdio; const a = typeof s === "string" ? [s, s, s] : Array.isArray(s) ? s : []; return [0, 1, 2].map((i) => (a[i] == null ? "pipe" : a[i])) }`,
-		`let spoke = 0`,
+		`let spoke = 0, pending = 0`,
 		`const fake = (k, cmd, args, o, env) => {`,
 		`	const mode = env.A134_FAKE_EXIT != null ? String(env.A134_FAKE_EXIT) : MODE, st = stdioOf(k, o), c = new EventEmitter()`,
 		`	const io = (i) => (st[i] === "pipe" || st[i] === "overlapped" ? new PassThrough() : null)`,
@@ -11880,7 +11882,8 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 		`	c._signal = signal`,
 		`	c.kill = (s) => { const name = sigName(s); if (dead) return false; c.killed = true; signal(name); return true }`,
 		`	const say = (t) => { const o1 = sink(1), o2 = sink(2); for (const l of t.out) if (o1) o1.write(l + "\\n"); for (const l of t.err) if (o2) o2.write(l + "\\n") }`,
-		`	const tick = () => { if (dead) return; say(ticks[i++]); spoke = Date.now(); if (i === ticks.length) die(0, null) }`,
+		`	const last = () => { if (!dead) { if (pending > 0) RST(last, 5); else die(0, null) } }`,
+		`	const tick = () => { if (dead) return; say(ticks[i++]); spoke = Date.now(); if (i === ticks.length) last() }`,
 		`	c._speak = (late) => { writeSync(1, "SPOKE " + late + " ms late\\n"); tick() }`,
 		`	if (mode === "talk" || mode === "stall" || mode === "talk2") { c._talking = true; ticker = RST(() => { tick(); if (!dead) ticker = RSI(tick, 250) }, 125) }`,
 		`	else if (mode === "burst") setImmediate(() => { for (const t of TALK) say(t); die(0, null) })`,
@@ -11908,7 +11911,7 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 		`			if (talking().some((c) => c._stall) && !stalled) { stalled = true; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, STALL); writeSync(1, "STALL " + STALL + " ms\\n") }`,
 		`			const late = Date.now() - due; due = Date.now() + every`,
 		`			if (late > 100) for (const c of talking()) c._speak(late)`,
-		`			const run = () => { if (cleared.has(h)) return; const g = Date.now() - spoke; if (talking().length && g < GAP) { writeSync(1, "DEFER " + (GAP - g) + " ms\\n"); RST(run, GAP - g); return } fn.apply(this, a) }`,
+		`			const run = () => { if (cleared.has(h)) return; const g = Date.now() - spoke; if (talking().length && g < GAP) { writeSync(1, "DEFER " + (GAP - g) + " ms\\n"); pending++; RST(() => { pending--; run() }, GAP - g); return } fn.apply(this, a) }`,
 		`			run()`,
 		`		}, ms, ...rest)`,
 		`		return h`,
