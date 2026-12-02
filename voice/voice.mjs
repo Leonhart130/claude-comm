@@ -115,12 +115,17 @@ const earcon = (kind) => { log("sound", { kind }); play({ pcm: EARCONS[kind], ki
 const say = (text, o = {}) => { log("say", { kind: o.kind || "info", chars: text.length }); play({ text, ...o }) }
 const fail = (text) => { earcon("fail"); say(text, { kind: "failure" }) }
 function play(item) { queue.push(item); pump() }
+// THE HEADSET GONE (R3-3, review 3): nothing is typed while nobody can hear its reply (`holdOf`), no reply is "read" into the
+// void (`readReply`), and what the owner missed is said when it comes back - the reading cut, each reply not read, and every
+// failure sentence nobody heard (fixed sentences: never a word of his, F13)
+const missed = { reading: false, replies: [], says: [] }
+const missSay = (it) => { if (it.kind === "failure" && missed.says.length < 5) missed.says.push(it.text) }
 async function pump() {
 	if (playingNow || stopping && !queue.length) return
 	const it = queue.shift()
 	if (!it) return
 	playingNow = true
-	try { if (headset) await (it.pcm ? playPcm(it.pcm) : playTts(it)) } catch (e) { log("sound-error", { why: e && e.code || "throw" }) }
+	try { if (headset) await (it.pcm ? playPcm(it.pcm) : playTts(it)); else missSay(it) } catch (e) { log("sound-error", { why: e && e.code || "throw" }) }
 	const end = Date.now()
 	muteUntil = end + L.ECHO_MARGIN_MS
 	playingNow = false
@@ -150,8 +155,9 @@ function playTts(it) {
 		player = p
 		let bytes = 0, done = 0, ttsCode = null
 		const finish = () => { if (++done < 2) return; player = null
-			// F3: Piper failed - spd-say says so, a FIXED sentence (its argv is never the reply)
-			if ((ttsCode !== 0 || !bytes) && !stopping) { log("tts-failed", { code: ttsCode }); try { spawnSync("spd-say", ["-l", "fr", "-w", "La synthèse vocale ne marche pas."], { timeout: 15000 }) } catch {} }
+			// F3 (R3-6, review 3): Piper failed, so no sentence can be said: the failure's two beeps, on the HEADSET (the player
+			// pinned by name, capped). Never spd-say: it spoke on the default sink - the room - and its spawnSync blocked the listener
+			if ((ttsCode !== 0 || !bytes) && !stopping) { log("tts-failed", { code: ttsCode }); earcon("fail") }
 			resolve() }
 		tts.on("error", () => { ttsCode = -1 })
 		tts.stdout.on("data", (d) => {
@@ -218,11 +224,12 @@ function onPhrase(seg) {
 		return
 	}
 	if (d.act === "ask") { st.lone = { agent: d.agent, until: now + L.LONE_NAME_MS, level: seg.level_db }; say("Oui ?", { kind: "ask" }); return }
-	if (d.act === "more") { st.window = null; readPart(); return }
-	if (d.act === "enough") { st.window = null; endReading("declined"); earcon("ok"); return }
-	// send: a new phrase while « Je continue ? » is open declines the rest of that reading
+	if (d.act === "more") { st.window = null; st.lone = null; readPart(); return }
+	if (d.act === "enough") { st.window = null; st.lone = null; endReading("declined"); earcon("ok"); return }
+	// send: a new phrase while « Je continue ? » is OPEN declines the rest of that reading. Before the question - a phrase
+	// whose transcription lands just after the Stop (R3-1, review 3) - it ends nothing: it waits behind the reading (`holdOf`)
 	st.lone = null; st.window = null
-	if (st.parts) endReading("a new phrase")
+	if (st.parts && st.parts.asking) endReading("a new phrase")
 	if (d.named) { st.run[d.agent] = 0; st.ref[d.agent] = seg.level_db } else st.run[d.agent] = (st.run[d.agent] || 0) + 1
 	const t = typedText(d.text, L)
 	if (!t.ok) { log("refused", { agent: d.agent, why: t.why }); fail(t.why === "too long" ? "Phrase trop longue, elle n'est pas partie." : "Phrase impossible à taper, elle n'est pas partie."); return }
@@ -270,10 +277,13 @@ const WHY = {
 	window: (a) => `Je ne trouve pas la fenêtre de ${a}, ta phrase n'est pas partie.`,
 	absent: (a) => `${a} n'est pas là, ta phrase n'est pas partie.`,
 	two: (a) => `${a} a deux fenêtres ouvertes, ta phrase n'est pas partie.`,
+	headset: (a) => `Le casque était coupé, ta phrase pour ${a} n'est pas partie.`,
 }
 const whyOf = (agent, why) => (WHY[why] || ((a) => `${a} n'a pas pris ta phrase.`))(agent)
 /** What a phrase for this session waits for, or null - its two holds, each ENDING boundedly (V2-1, V2-2). */
 function holdOf(pid) {
+	// R3-3: nobody can hear its reply - held (WAIT_MS counts: past it, its failure is said when the headset comes back)
+	if (!headset) return "the headset"
 	const prior = awaiting.get(pid)
 	// B1: the phrase typed before this one: its wait not ended (its reply read, or a failure said - `sweep`)
 	if (prior && prior.sent) return "a reply awaited"
@@ -299,8 +309,9 @@ async function attempt(agent) {
 			return
 		}
 		pending.delete(agent)
-		log("refused", { agent, why: "busy", waited_ms: now - p.since })
-		fail(whyOf(agent, "busy"))
+		const why = hold === "the headset" ? "headset" : "busy"
+		log("refused", { agent, why, waited_ms: now - p.since })
+		fail(whyOf(agent, why))
 		return
 	}
 	p.running = true
@@ -355,6 +366,7 @@ const replies = []
 let askTimer = null
 const reading = () => !!st.parts
 function readReply(agent, text, t0) {
+	if (!headset) { missed.replies.push(agent); log("reply-missed", { agent }); return }
 	if (st.parts) { replies.push({ agent, text, t0 }); log("reply-queued", { agent, behind: st.parts.agent }); return }
 	const clean = forTheEar(text), ps = parts(clean)
 	if (ps.length) st.lastReply = { agent, text: clean, endedAt: Infinity }
@@ -373,6 +385,7 @@ function readPart() {
 	const P = st.parts
 	if (!P || P.i >= P.all.length) return
 	clearTimeout(askTimer); askTimer = null
+	P.asking = false
 	const i = P.i++
 	P.left = P.all.length - P.i
 	const more = P.left > 0
@@ -387,7 +400,9 @@ function readPart() {
 			st.window = followMs ? { agent: P.agent, from: end + L.ECHO_MARGIN_MS, until: end + followMs } : null
 			if (st.parts !== P) return
 			if (!more) { endReading("read"); return }
-			// « Je continue ? » is open: unanswered, the reading ends (and what waits for it goes on)
+			// « Je continue ? » is open (no next part queued meanwhile): a new phrase may decline it now (R3-1), and unanswered,
+			// the reading ends (and what waits for it goes on)
+			if (P.i === i + 1) P.asking = true
 			askTimer = setTimeout(() => { if (st.parts === P && P.i === i + 1) endReading("unanswered") }, L.PARTS_ASK_MS)
 		},
 	})
@@ -461,25 +476,30 @@ function sweep() {
 const awaitTimer = setInterval(sweep, 1000)
 
 // ── THE MICROPHONE, or what stands in for it ──────────────────────────────────────────────────────────────────────
-let capture = null, captureTimer = null, lastPcmAt = Date.now(), micSilentSaid = false
+// `lastPcmAt`: the last REAL PCM - never reset by a capture's start (R3-4, review 3: a pw-record that EXITS at once, restarted
+// every second, then never looked silent); reset when the listener starts and when the headset comes back
+let capture = null, captureTimer = null, lastPcmAt = Date.now(), captureAt = 0, micSilentSaid = false
 function startCapture() {
 	if (INPUT || stopping || capture || !headset) return
 	const c = spawn(CAPTURE[0], CAPTURE.slice(1), { stdio: ["ignore", "pipe", "ignore"] })
 	capture = c
-	lastPcmAt = Date.now()
+	captureAt = Date.now()
 	c.stdout.on("data", (d) => { lastPcmAt = Date.now(); if (micSilentSaid) { micSilentSaid = false; log("mic", { back: true }) } feed(d) })
 	c.on("error", () => {})
 	c.on("close", (code) => { if (capture !== c) return; capture = null; if (!stopping && headset) { log("capture-ended", { code }); setTimeout(startCapture, 1000) } })
 }
-// THE MIC'S WATCHDOG (V2-6, review 2): the capture should run and no PCM came for MIC_SILENT_MS - a pw-record that did not
-// exit, refused its device, or hangs. Said ONCE per silence, and the capture killed and started again until PCM comes back.
+// THE MIC'S WATCHDOG (V2-6, R3-4): the capture should run (the headset here) and no real PCM came for MIC_SILENT_MS - a
+// pw-record that hangs, or exits again and again. Said ONCE per silence; the capture replaced until PCM comes back, each new
+// one given MIC_SILENT_MS of its own to connect before it is replaced in turn.
 const micTimer = setInterval(() => {
-	if (INPUT || stopping || !headset || !capture || Date.now() - lastPcmAt < L.MIC_SILENT_MS) return
-	log("mic-silent", { ms: Date.now() - lastPcmAt })
-	if (!micSilentSaid) { micSilentSaid = true; fail("Le micro ne répond plus.") }
+	if (INPUT || stopping || !headset) return
+	const now = Date.now()
+	if (now - lastPcmAt < L.MIC_SILENT_MS) return
+	if (!micSilentSaid) { micSilentSaid = true; log("mic-silent", { ms: now - lastPcmAt }); fail("Le micro ne répond plus.") }
+	if (capture && now - captureAt < L.MIC_SILENT_MS) return
 	const c = capture
 	capture = null
-	try { c.kill("SIGKILL") } catch {}
+	if (c) try { c.kill("SIGKILL") } catch {}
 	startCapture()
 }, 500)
 function stopCapture() { if (capture) try { capture.kill() } catch {} capture = null }
@@ -518,15 +538,25 @@ function checkDevices() {
 		headset = false
 		log("headset", { present: false, source: d.source, sink: d.sink })
 		stopCapture()
+		for (const it of queue) missSay(it)
 		queue.length = 0
+		for (const r of replies) missed.replies.push(r.agent)
 		replies.length = 0
-		if (st.parts) endReading("headset lost")
+		if (st.parts) { if (!st.parts.empty) missed.reading = true; endReading("headset lost") }
 		if (player) try { player.kill() } catch {}
 	} else if (here && !headset) {
 		headset = true
-		log("headset", { present: true })
+		log("headset", { present: true, missed: { reading: missed.reading, replies: missed.replies.length, says: missed.says.length } })
+		lastPcmAt = Date.now(); micSilentSaid = false
 		startCapture()
 		say("Le casque a été coupé. Ce qui a été dit pendant est perdu.", { kind: "headset" })
+		if (missed.reading) say("La lecture en cours a été coupée.", { kind: "missed" })
+		for (const a of [...new Set(missed.replies)]) {
+			const n = missed.replies.filter((x) => x === a).length
+			say(n === 1 ? `Une réponse de ${a} n'a pas été lue.` : `${n} réponses de ${a} n'ont pas été lues.`, { kind: "missed" })
+		}
+		for (const t of missed.says) say(t, { kind: "failure" })
+		Object.assign(missed, { reading: false, replies: [], says: [] })
 	}
 }
 const first = WATCH ? devicesNow() : { read: false }

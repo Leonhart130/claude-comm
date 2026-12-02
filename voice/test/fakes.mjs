@@ -44,6 +44,8 @@ if (role === "stt") {
 	process.stdin.on("data", (d) => { text += d })
 	process.stdin.on("end", () => {
 		appendFileSync(a, JSON.stringify({ at: now(), text: text.trim() }) + "\n")
+		// FAKE_TTS_FAIL: Piper broken - no sound, a failing exit (round 4, R3-6)
+		if (process.env.FAKE_TTS_FAIL) process.exit(1)
 		const ms = Math.max(150, text.length * Number(process.env.FAKE_TTS_MS || 4))
 		const pcm = Buffer.alloc(Math.round(22050 * ms / 1000) * 2, 1)
 		process.stdout.write(pcm, () => process.exit(0))

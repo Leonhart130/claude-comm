@@ -157,6 +157,9 @@ export function route(seg, st, now, L = LIMITS) {
 		return { act: "send", agent: a.name, text: a.rest, named: true, why: "named" }
 	}
 	if (st.lone && now <= st.lone.until) {
+		// « Chef… oui » split by a pause at an open « Je continue ? »: the answer goes to the reading, never typed (R3-2, review 3)
+		const lc = partsCmd(st.lone.agent, text)
+		if (lc) return { act: lc, agent: st.lone.agent, why: "after the name said alone" }
 		// measured against the lone name's own level (voice.mjs keeps it), else the exchange's
 		const lu = unsure(typeof st.lone.level === "number" ? st.lone.level : (st.ref || {})[st.lone.agent])
 		// `unclear`: the owner was asked « Oui ? » and is waiting - the drop is said, never silence (V2-4)

@@ -90,9 +90,16 @@ Le bouton qui coupe le micro du casque reste l'interrupteur sûr : micro coupé,
 - « Chef n'est plus là, sa réponse ne sera pas lue. » : sa session s'est arrêtée pendant que tu attendais sa réponse.
 - « Chef n'a pas répondu. » : toujours rien au bout d'un quart d'heure.
 - « Le micro ne répond plus. » : le micro du casque n'envoie plus rien. L'écoute le relance toute seule ; si ça dure,
-  débranche et rebranche le casque.
+  débranche et rebranche le casque. (Si le bouton qui coupe le micro du casque arrête aussi son signal, tu entendras cette
+  phrase en le coupant : pas encore vérifié avec ce casque.)
+- Deux bips qui descendent, sans phrase : la voix de synthèse ne marche plus. Regarde l'écran, puis relance l'écoute
+  (`voice/voix stop`, `voice/voix start`).
 - « Je n'ai pas compris. » : la reconnaissance a échoué sur cette phrase.
-- « Le casque a été coupé. Ce qui a été dit pendant est perdu. » : le casque est revenu après une coupure.
+- « Le casque a été coupé. Ce qui a été dit pendant est perdu. » : le casque est revenu après une coupure. Pendant la
+  coupure, rien n'est tapé au chef ; au retour, l'écoute dit aussi ce que tu as manqué : « La lecture en cours a été
+  coupée. », « Une réponse de Chef n'a pas été lue. », et chaque phrase de panne que personne n'a entendue. Une phrase qui
+  attendait part au retour ; si la coupure a duré plus d'une minute : « Le casque était coupé, ta phrase pour Chef n'est
+  pas partie. »
 - « La reconnaissance vocale s'est arrêtée. Elle redémarre si elle peut. » : l'écoute est tombée et redémarre seule
   (3 secondes plus tard). « J'écoute. » dit qu'elle est revenue. Si ça ne revient pas, relance-la au PC (`voice/voix start`).
 

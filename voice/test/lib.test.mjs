@@ -134,6 +134,14 @@ claim("follow.silence", () => {
 	const ok = route(seg("Et pour le riz ?"), open(T), T), named = route(seg("Chef, merci d'avoir regardé cette vidéo."), base(), T)
 	return a.act === "drop" && b.act === "drop" && lone.act === "drop" && ok.act === "send" && named.act === "send" || JSON.stringify([a, b, lone, ok, named])
 })
+// R3-2 (review 3): « Chef. » then « Oui. » at an open « Je continue ? » - the answer goes to the reading, never typed; with no
+// reading open, the same « Oui. » after « Oui ? » is a phrase for the chef (the positive control)
+claim("lone.parts", () => {
+	const lone = { agent: "Chef", until: T + 5000, level: -20 }
+	const st = { ...base(), lone, parts: { agent: "Chef", left: 1 } }
+	const a = route(seg("Oui."), st, T), b = route(seg("Non."), st, T), c = route(seg("Oui."), { ...base(), lone }, T)
+	return a.act === "more" && b.act === "enough" && c.act === "send" && c.text === "Oui." || JSON.stringify([a, b, c])
+})
 // V2-7 (review 2): the WHOLE phrase must be a silence phrase - the owner's sentence that starts like one still goes
 claim("silence.whole", () => {
 	const a = route(seg("Merci d'avoir regardé le four, et maintenant ?"), open(T), T), b = route(seg("Abonnez-vous à quoi ?"), open(T), T)
