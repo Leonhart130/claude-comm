@@ -6238,3 +6238,25 @@ exit 0 in 3.1 s; a silent one whose grandchild holds it - killed and marked in 6
 SIGTERM - the suite gone with the watchdog. **The suite is still slow** (STATUS's item C): a
 detector slowness cannot trip says nothing about speed - the row prints the seconds. This replaces the 11-23 close's "speed it
 or split it before the next arm": that rule existed because the ceiling would kill the suite, and it no longer can.
+
+## `#notice-cut` — the release note an agent is handed was cut twice, the second time silently (2026-12-02)
+
+The leader's SessionStart context at its 15h start ended mid-word, *"`node .comm/bin/reopen.mjs <agent> --dry-run` says when i"*.
+The stub cut a note's body at 2 400 with a marker, then EVERY notice again at 1 500 before spawn (review #12 A1's E2BIG/NUL
+net), and the bus's `stubNotices` at 1 500 once more: the second cut took the marker and the footer, and `.seen-<agent>` was
+written, so it was never said again. Measured through efdca9b's real stub on all 75 entries then written: **25 cut silently**,
+from the leader's folder and from an expert's alike (every body over ~1 290 characters) - `2026-11-29.2` (9 602) handed as
+1 500, `2026-11-29.1` (1 460) and `2026-11-23.2` (1 519) among them. And only the CURRENT entry was handed: an agent closed
+across a release never heard of it.
+
+⇒ **One bound, composed once.** `NOTE_BODY_MAX` 2 400 and `NOTICE_MAX` 4 000, declared once in `install.mjs`, written into the
+stub and printed by `--release`. The note is composed to fit its net whole: a body over the bound is cut where a line or a word
+ends and says `… (cut: K of N characters - the whole note: <checkout>/CHANGELOG.md, "## <label>")`, N counted as handed (after
+the per-folder rewrite); the footer always survives. A version skipped is named on one line, labels newest first, with where
+the notes are, no body. The bus keeps 4 000 (one digit moved, the bus still 57 998 B); the other notices keep their 1 500 -
+the introduction is paid at every start. Why 2 400: it was the body bound already, never honored end to end; ~900 tokens
+(2.70 B/token, 1.005 B/char) once per version per agent; 73 of the 75 entries fit it. **A136**, two lines: the release gate
+(this checkout's newest entry reaches the leader and an expert two levels down whole; red names the characters over - shorten
+the note, never the bound) and the mechanism (cut said, pointer, footer; skipped named; the bound at its edge, kept by the bus,
+printed by `--release`). Each leg red on efdca9b's code with the arm byte-identical, or on a one-variable mutant
+(`exchange/BUILD-notice-cut.md`). **Open:** the gate is red until an entry under 2 400 is stamped above `2026-11-29.2`.
