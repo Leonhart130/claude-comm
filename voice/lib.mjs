@@ -130,7 +130,8 @@ const ENOUGH = new Set(["non", "stop", "arrete", "ca suffit", "non merci"])
  *   st.ref         { [name]: dB } - the level of the named phrase that opened the exchange (F2.3)
  *   st.lone        { agent, until } - a name said alone (F12)
  *   st.lastReply   { agent, text, endedAt } - the last reading, for the echo (F8)
- *   st.parts       { agent, left } - parts of a long reply not read yet
+ *   st.parts       { agent, left, asking } - parts of a long reply not read yet; `asking`: its « Je continue ? » is OPEN (heard,
+ *                  no next part queued since)
  * Answers { act, agent?, text?, why }: act is send | ask | more | enough | drop.
  */
 export function route(seg, st, now, L = LIMITS) {
@@ -139,7 +140,11 @@ export function route(seg, st, now, L = LIMITS) {
 	const a = addressOf(text, st.names || [])
 	const echoOf = (t) => st.lastReply && now - st.lastReply.endedAt <= L.ECHO_WINDOW_MS && isEcho(t, st.lastReply.text, { ratio: L.ECHO_RATIO, minWords: L.ECHO_MIN_WORDS })
 	if (a.other) return { act: "drop", why: "another agent's name", closes: true }
-	const partsCmd = (agent, t) => st.parts && st.parts.agent === agent && st.parts.left > 0 ? (MORE.has(norm(t)) ? "more" : ENOUGH.has(norm(t)) ? "enough" : null) : null
+	// a parts word acts on a reading ONLY while its « Je continue ? » is open (R4-1, review 4), in every branch below. Before
+	// it - a phrase spoken while the agent worked, transcribed after its Stop - the owner has heard nothing of the reading:
+	// the word is a phrase like any other, for the agent, typed after the reading (the mic is muted while a part plays, so a
+	// real answer can only come after the part's end, which is when `asking` is set)
+	const partsCmd = (agent, t) => st.parts && st.parts.agent === agent && st.parts.left > 0 && st.parts.asking ? (MORE.has(norm(t)) ? "more" : ENOUGH.has(norm(t)) ? "enough" : null) : null
 	// an UNNAMED phrase must sound like the owner at the mic (F2.3): near the level of the phrase that named the agent, speech
 	// by Whisper's own numbers, not one of Whisper's silence phrases. A follow-up, the phrase after a name said alone (N1) and a
 	// parts answer (N3) all pass it - only the count is the follow-up's own. A named phrase does not need it.
@@ -157,6 +162,9 @@ export function route(seg, st, now, L = LIMITS) {
 		return { act: "send", agent: a.name, text: a.rest, named: true, why: "named" }
 	}
 	if (st.lone && now <= st.lone.until) {
+		// « Chef… oui » split by a pause at an open « Je continue ? »: the answer goes to the reading, never typed (R3-2, review 3)
+		const lc = partsCmd(st.lone.agent, text)
+		if (lc) return { act: lc, agent: st.lone.agent, why: "after the name said alone" }
 		// measured against the lone name's own level (voice.mjs keeps it), else the exchange's
 		const lu = unsure(typeof st.lone.level === "number" ? st.lone.level : (st.ref || {})[st.lone.agent])
 		// `unclear`: the owner was asked « Oui ? » and is waiting - the drop is said, never silence (V2-4)

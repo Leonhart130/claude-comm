@@ -66,6 +66,12 @@ export const MUTANTS = [
 	{ layer: "lib", claim: "follow.silence", file: "lib.mjs", from: "\t\tif (silencePhrase(text)) return \"one of Whisper's silence phrases\"\n", to: "" },
 	{ layer: "lib", claim: "route.hyphen", file: "lib.mjs", from: "\\\\p{N}\\\\-\\u2010\\u2011])", to: "\\\\p{N}])" },
 	{ layer: "lib", claim: "device.pinned", file: "lib.mjs", from: " node.dont-fallback = true }", to: " }" },
+	// round 4, R3-2: after « Oui ? », the parts commands not asked first (as it was)
+	{ layer: "lib", claim: "lone.parts", file: "lib.mjs", from: "\t\tif (lc) return { act: lc, agent: st.lone.agent, why: \"after the name said alone\" }\n", to: "" },
+	// round 4b, R4-1 (review 4): ONE branch of `route` back to the parts test without `asking` (as it was), each its own claim
+	{ layer: "lib", claim: "parts.asking-named", file: "lib.mjs", from: "\t\tconst c = partsCmd(a.name, a.rest)\n", to: "\t\tconst c = st.parts && st.parts.agent === a.name && st.parts.left > 0 ? (MORE.has(norm(a.rest)) ? \"more\" : ENOUGH.has(norm(a.rest)) ? \"enough\" : null) : null\n" },
+	{ layer: "lib", claim: "parts.asking-lone", file: "lib.mjs", from: "\t\tconst lc = partsCmd(st.lone.agent, text)\n", to: "\t\tconst lc = st.parts && st.parts.agent === st.lone.agent && st.parts.left > 0 ? (MORE.has(norm(text)) ? \"more\" : ENOUGH.has(norm(text)) ? \"enough\" : null) : null\n" },
+	{ layer: "lib", claim: "parts.asking-window", file: "lib.mjs", from: "\tconst c = partsCmd(w.agent, text)\n", to: "\tconst c = st.parts && st.parts.agent === w.agent && st.parts.left > 0 ? (MORE.has(norm(text)) ? \"more\" : ENOUGH.has(norm(text)) ? \"enough\" : null) : null\n" },
 	// round 3 (REVIEW-voice-2, DISPOSITION-voice-2): the silence phrases matched WHOLE, not as a part (V2-7)
 	{ layer: "lib", claim: "silence.whole", file: "lib.mjs", from: "`^(?:${SILENCE.join(\"|\")})$`", to: "`(?:${SILENCE.join(\"|\")})`" },
 	// S6: --lockdown says the trust dialog
@@ -99,13 +105,46 @@ export const MUTANTS = [
 	// round 3, V2-4: the drop after « Oui ? » in silence (as it was)
 	{ layer: "listener", claim: "lone.unclear-said", file: "voice.mjs", from: "\t\tif (d.unclear) fail(\"Je n'ai pas compris.\")\n", to: "" },
 	// round 3, V2-6: the watchdog that does not say, and the one that does not restart
-	{ layer: "listener", claim: "mic.watchdog", file: "voice.mjs", from: "\tif (!micSilentSaid) { micSilentSaid = true; fail(\"Le micro ne répond plus.\") }\n", to: "" },
-	{ layer: "listener", claim: "mic.watchdog", file: "voice.mjs", from: "\ttry { c.kill(\"SIGKILL\") } catch {}\n\tstartCapture()\n}, 500)", to: "\ttry { c.kill(\"SIGKILL\") } catch {}\n}, 500)" },
+	{ layer: "listener", claim: "mic.watchdog", file: "voice.mjs", from: "\tif (!micSilentSaid) { micSilentSaid = true; log(\"mic-silent\", { ms: now - lastPcmAt }); fail(\"Le micro ne répond plus.\") }\n", to: "" },
+	{ layer: "listener", claim: "mic.watchdog", file: "voice.mjs", from: "\tif (c) try { c.kill(\"SIGKILL\") } catch {}\n\trestartCapture(0)\n}, 500)", to: "\tif (c) try { c.kill(\"SIGKILL\") } catch {}\n}, 500)" },
+	// round 4 (REVIEW-voice-3, DISPOSITION-voice-3)
+	// R3-1: any phrase ends the reading, the question open or not (as it was)
+	{ layer: "listener", claim: "reading.straddle", file: "voice.mjs", from: "\tif (st.parts && st.parts.asking) endReading(\"a new phrase\")", to: "\tif (st.parts) endReading(\"a new phrase\")" },
+	// R3-3: phrases typed while the headset is gone (as it was); the cut reading not said; a reply read into the void (as it
+	// was); the failures nobody heard not said on its return
+	{ layer: "listener", claim: "headset.holds", file: "voice.mjs", from: "\tif (!headset) return \"the headset\"\n", to: "" },
+	// N5 (review 4): that sentence's removal reddens what it is - the cut reading SAID - in its own claim, no longer `holds`
+	{ layer: "listener", claim: "headset.reading-said", file: "voice.mjs", from: "\t\tif (missed.reading) tell(\"La lecture en cours a été coupée.\", () => { missed.reading = false })\n", to: "" },
+	{ layer: "listener", claim: "headset.reply-missed", file: "voice.mjs", from: "\tif (!headset) { missed.replies.push(agent); log(\"reply-missed\", { agent }); return }\n", to: "" },
+	{ layer: "listener", claim: "headset.reply-missed", file: "voice.mjs", from: "\t\tfor (const t of [...missed.says]) tell(t, () => { const i = missed.says.indexOf(t); if (i >= 0) missed.says.splice(i, 1) })\n", to: "" },
+	// R3-4: each capture's start resets the clock (as it was)
+	{ layer: "listener", claim: "mic.exits", file: "voice.mjs", from: "\tcaptureAt = Date.now()\n", to: "\tcaptureAt = Date.now()\n\tlastPcmAt = Date.now()\n" },
+	// R3-6: spd-say back
+	{ layer: "listener", claim: "tts.fails-quiet", file: "voice.mjs", from: "log(\"tts-failed\", { code: ttsCode }); earcon(\"fail\") }", to: "log(\"tts-failed\", { code: ttsCode }); try { spawnSync(\"spd-say\", [\"-l\", \"fr\", \"-w\", \"La synthèse vocale ne marche pas.\"], { timeout: 15000 }) } catch {} }" },
+	// R3-5: the idle grace 0
+	{ layer: "listener", claim: "wait.ends-late-stop", file: "voice.mjs", from: "if (now - a.idleSince >= L.IDLE_GRACE_MS)", to: "if (true)" },
+	// round 4b (REVIEW-voice-4, DISPOSITION-voice-4)
+	// R4-1: the parts word acting before « Je continue ? » (as it was) - in the named branch (« Chef, stop. », « Chef, vas-y. »),
+	// in the lone one (« Chef. » then « Non. »)
+	{ layer: "listener", claim: "reading.straddle-stop", file: "lib.mjs", from: "\t\tconst c = partsCmd(a.name, a.rest)\n", to: "\t\tconst c = st.parts && st.parts.agent === a.name && st.parts.left > 0 ? (MORE.has(norm(a.rest)) ? \"more\" : ENOUGH.has(norm(a.rest)) ? \"enough\" : null) : null\n" },
+	{ layer: "listener", claim: "reading.straddle-lone", file: "lib.mjs", from: "\t\tconst lc = partsCmd(st.lone.agent, text)\n", to: "\t\tconst lc = st.parts && st.parts.agent === st.lone.agent && st.parts.left > 0 ? (MORE.has(norm(text)) ? \"more\" : ENOUGH.has(norm(text)) ? \"enough\" : null) : null\n" },
+	{ layer: "listener", claim: "reading.straddle-more", file: "lib.mjs", from: "\t\tconst c = partsCmd(a.name, a.rest)\n", to: "\t\tconst c = st.parts && st.parts.agent === a.name && st.parts.left > 0 ? (MORE.has(norm(a.rest)) ? \"more\" : ENOUGH.has(norm(a.rest)) ? \"enough\" : null) : null\n" },
+	// R4-2: `missed` cleared at the return (as it was); never cleared; a sentence CUT by a loss counted heard; the sentence
+	// playing at a loss not recorded (as it was); only failures recorded (as it was)
+	{ layer: "listener", claim: "headset.flap", file: "voice.mjs", from: "\t\tfor (const t of [...missed.says]) tell(t, () => { const i = missed.says.indexOf(t); if (i >= 0) missed.says.splice(i, 1) })\n", to: "\t\tfor (const t of [...missed.says]) tell(t, () => { const i = missed.says.indexOf(t); if (i >= 0) missed.says.splice(i, 1) })\n\t\tObject.assign(missed, { reading: false, replies: [], says: [] })\n" },
+	{ layer: "listener", claim: "headset.flap", file: "voice.mjs", from: "onEnd: () => { if (it.heard) heard() }", to: "onEnd: () => {}" },
+	{ layer: "listener", claim: "headset.flap", file: "voice.mjs", from: "it.heard = !it.cut", to: "it.heard = true" },
+	{ layer: "listener", claim: "headset.cut-said", file: "voice.mjs", from: "if (current) { current.cut = true; missSay(current) }", to: "if (current) current.cut = true" },
+	{ layer: "listener", claim: "headset.every-kind", file: "voice.mjs", from: "\tif (!it || !it.text || it.miss || it.kind === \"headset\" || it.kind === \"ask\") return\n", to: "\tif (!it || !it.text || it.kind !== \"failure\") return\n" },
+	// R4-3: a restart scheduled while one is pending - each watchdog start a chain of its own (as it was)
+	{ layer: "listener", claim: "mic.exits", file: "voice.mjs", from: "\tif (restartTimer) return\n", to: "" },
+	// N1: the sound playing not cut at a stop (as it was)
+	{ layer: "listener", claim: "stop.bye-heard", file: "voice.mjs", from: "\tif (stopSound) stopSound()\n", to: "" },
 	// ── THE BENCH LAYER: the same claims through the real listener, typist, wake and hooks, in a minimized kitty window ──
 	{ layer: "bench", claim: "typed.named", file: "voice.mjs", from: "\tpending.set(d.agent, phraseOf(t, now, seg))\n\tattempt(d.agent)", to: "\tpending.set(d.agent, phraseOf(t, now, seg))" },
 	{ layer: "bench", claim: "drop.other", file: "voice.mjs", from: "\tif (d.act === \"drop\") {\n\t\tif (d.closes) st.window = null", to: "\tif (d.closes) Object.assign(d, { act: \"send\", agent: \"Chef\", text: seg.text, named: true })\n\tif (d.act === \"drop\") {\n\t\tif (d.closes) st.window = null" },
 	{ layer: "bench", claim: "rule.injected", file: "hooks/session-start.mjs", from: "additionalContext: RULE", to: "additionalContext: \"\"" },
-	{ layer: "bench", claim: "parts.more", file: "voice.mjs", from: "if (d.act === \"more\") { st.window = null; readPart(); return }", to: "if (d.act === \"more\") { st.window = null; return }" },
+	{ layer: "bench", claim: "parts.more", file: "voice.mjs", from: "if (d.act === \"more\") { st.window = null; st.lone = null; readPart(); return }", to: "if (d.act === \"more\") { st.window = null; st.lone = null; return }" },
 	{ layer: "bench", claim: "follow.after", file: "voice.mjs", from: "until: end + followMs }", to: "until: end + 10 * followMs }" },
 	{ layer: "bench", claim: "echo.dropped", file: "voice.mjs", from: "st.lastReply = { agent, text: clean, endedAt: Infinity }", to: "st.lastReply = null" },
 	{ layer: "bench", claim: "mute.during", file: "voice.mjs", from: "const muted = () => playingNow || Date.now() < muteUntil", to: "const muted = () => false" },

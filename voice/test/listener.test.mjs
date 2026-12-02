@@ -9,7 +9,10 @@
  *   - READINGS ARE STRICTLY ORDERED AND WHOLE (B1, V2-2): a waiting phrase is typed only after the reading ends; a reply
  *     that comes during one waits; « Je continue ? » unanswered ends it; « oui » goes to the parts, never typed;
  *   - every phrase that got the "heard" beep ends typed, or with a failure SAID (B2, V2-5, S1, S5, V2-4);
- *   - the mic's watchdog: a capture gone deaf is said once and started again until PCM comes back (V2-6).
+ *   - the mic's watchdog: a capture gone deaf is said once and started again until PCM comes back (V2-6); one that exits is
+ *     restarted at a BOUNDED rate, one restart pending at a time (R4-3);
+ *   - a parts word acts on a reading only once its « Je continue ? » is open (R4-1); what the owner missed while the headset
+ *     was gone is heard exactly once, however it flaps (R4-2); « J'arrête d'écouter. » is said at a stop (N1).
  * The bench (bench.test.mjs) holds what needs the real typist and a window. `node voice/test/listener.test.mjs [--only <claim>]`
  * - PASS/FAIL per claim, exit 1 when any failed. No window, no sound, no model; it starts node processes: through borne,
  * windowless. VOICE_DIR points it at another copy of voice/ (prove-red.mjs's mutants).
@@ -20,6 +23,7 @@ import { join, dirname } from "node:path"
 import { tmpdir } from "node:os"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { createInterface } from "node:readline"
+import { chmodSync } from "node:fs"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const DIR = process.env.VOICE_DIR || join(HERE, "..")
@@ -43,6 +47,16 @@ const claim = (name, ok, detail = "") => {
 	console.log(`${ok ? "PASS" : "FAIL"} ${name}${ok ? "" : `: ${detail}`}`)
 }
 const ROOT = mkdtempSync(join(tmpdir(), "voice-listener-"))
+// THE GUARD (review 3's measure): every sound binary first on PATH is a no-op that writes its call down - no test can make a
+// sound, and a call to spd-say (R3-6) is seen. spd-say also takes 3 s, as a real one speaking would: a listener that waits for
+// it is seen too.
+const GUARD = join(ROOT, "guard-bin"), GUARD_LOG = join(ROOT, "guard.log")
+mkdirSync(GUARD)
+for (const b of ["spd-say", "pw-play", "pw-record", "paplay", "aplay", "pw-cat"]) {
+	writeFileSync(join(GUARD, b), `#!/bin/sh\necho "${b}" >> "${GUARD_LOG}"\n${b === "spd-say" ? "sleep 3\n" : ""}exit 0\n`)
+	chmodSync(join(GUARD, b), 0o755)
+}
+const guarded = () => { try { return readFileSync(GUARD_LOG, "utf8").split("\n").filter(Boolean) } catch { return [] } }
 process.on("exit", () => { for (const k of kids) try { k.kill("SIGKILL") } catch {} try { rmSync(ROOT, { recursive: true, force: true }) } catch {} })
 for (const s of ["SIGINT", "SIGTERM"]) process.on(s, () => process.exit(130))
 
@@ -68,7 +82,7 @@ async function scenario(name, fn, opts = {}) {
 		roster[n] = { folder: join(dir, `agent-${n}`), followMs: 5000 }
 	}
 	writeFileSync(join(dir, "roster.json"), JSON.stringify(roster))
-	const env = { ...process.env, VOICE_RUNTIME: rt, VOICE_ROSTER: join(dir, "roster.json"), VOICE_CACHE: join(dir, "cache"),
+	const env = { ...process.env, PATH: `${GUARD}:${process.env.PATH}`, VOICE_RUNTIME: rt, VOICE_ROSTER: join(dir, "roster.json"), VOICE_CACHE: join(dir, "cache"),
 		VOICE_STT: JSON.stringify([process.execPath, FAKES, "stt", P.ctl, P.pcm]), VOICE_TTS: JSON.stringify([process.execPath, FAKES, "tts", P.said]),
 		VOICE_PLAYER: JSON.stringify([process.execPath, FAKES, "player", P.played, P.hang]),
 		VOICE_TYPIST: JSON.stringify([process.execPath, FAKES, "scripted-typist", P.calls, P.answer]), VOICE_LIMITS: JSON.stringify({ ...LIM, ...(opts.lim || {}) }) }
@@ -76,14 +90,15 @@ async function scenario(name, fn, opts = {}) {
 	if (opts.mic) {
 		writeFileSync(P.dev, JSON.stringify({ sources: ["fake-mic"], sinks: ["fake-out"] }))
 		Object.assign(env, { VOICE_SOURCE: "fake-mic", VOICE_SINK: "fake-out", VOICE_PACTL: JSON.stringify([process.execPath, FAKES, "pactl", P.dev]),
-			VOICE_CAPTURE: JSON.stringify([process.execPath, FAKES, "capture", P.deaf, P.starts]), VOICE_DEVICE_MS: "500" })
+			VOICE_CAPTURE: JSON.stringify(opts.capture || [process.execPath, FAKES, "capture", P.deaf, P.starts]), VOICE_DEVICE_MS: "500" })
 	}
+	Object.assign(env, opts.env || {})
 	const L = spawn(process.execPath, [join(DIR, "voice.mjs"), ...(opts.mic ? [] : ["--input", "-"])], { env, stdio: ["pipe", "ignore", "pipe"] })
 	kids.push(L)
 	const events = []
-	let exitCode = null
+	let exitCode = null, exitAt = null
 	createInterface({ input: L.stderr }).on("line", (l) => { try { events.push(JSON.parse(l)) } catch {} })
-	L.on("exit", (c) => { exitCode = c })
+	L.on("exit", (c) => { exitCode = c; exitAt = Date.now() })
 	L.stdin.on("error", () => {})
 	const mic = opts.mic ? null : setInterval(() => { if (!L.stdin.destroyed && exitCode === null) L.stdin.write(Buffer.alloc(640, 0x11)) }, 20)
 	const spool = (pid, o) => {
@@ -110,6 +125,12 @@ async function scenario(name, fn, opts = {}) {
 		notify: (pid) => spool(pid, { hook_event_name: "Notification", notification_type: "permission_prompt", message: "Claude needs your permission" }),
 		marker: (pid) => existsSync(join(rt, "await", String(pid))),
 		order: (pred) => events.filter(pred).map((e) => e.ev === "stop" ? "read" : e.ev),
+		devices: (here) => writeFileSync(P.dev, JSON.stringify(here ? { sources: ["fake-mic"], sinks: ["fake-out"] } : { sources: [], sinks: [] })),
+		// `voix stop` (systemd's SIGTERM), and the listener's exit once it came
+		term: () => L.kill("SIGTERM"),
+		exit: () => exitCode === null ? null : { code: exitCode, at: exitAt },
+		// each text the TTS was asked to say, with when (the fake writes it as it gets it)
+		saidAt: (text, from = 0, to = Infinity) => lines(P.said).filter((r) => r.text === text && r.at >= from && r.at < to).length,
 	}
 	x.answer({ taken: true, proved: true, shownMs: 0 })
 	await until(() => x.ev("ready").length && x.said().includes("J'écoute."), 8000)
@@ -124,6 +145,11 @@ const SCEN = {
 	idle: ["wait.ends-idle"], clear: ["wait.ends-clear"], gone: ["wait.ends-gone"], stale: ["wait.ends-stale"],
 	replaced: ["heard.replaced"], carried: ["heard.carried"], carriedUnproved: ["heard.carried-unproved"], third: ["heard.third"],
 	unproved: ["sent.proved"], control: ["typed.control-said"], unclear: ["lone.unclear-said"], mic: ["mic.watchdog"], hang: ["sound.unstuck"],
+	straddle: ["reading.straddle"], holds: ["headset.holds", "headset.reading-said"], missedReply: ["headset.reply-missed"], exits: ["mic.exits"], ttsFail: ["tts.fails-quiet"],
+	lateStop: ["wait.ends-late-stop"],
+	// round 4b (REVIEW-voice-4, DISPOSITION-voice-4)
+	straddleStop: ["reading.straddle-stop"], straddleLone: ["reading.straddle-lone"], straddleMore: ["reading.straddle-more"],
+	flap: ["headset.flap"], cutSaid: ["headset.cut-said", "headset.every-kind"], bye: ["stop.bye-heard"],
 }
 const want = (s) => !only || SCEN[s].includes(only)
 if (only && !Object.values(SCEN).flat().includes(only)) { console.log(`FAIL ${only}: no such claim`); process.exit(1) }
@@ -267,6 +293,9 @@ if (want("idle")) await scenario("idle", async (x) => {
 	x.interrupt()
 	await until(() => x.taken().includes(P2), 8000)
 	const took = Date.now() - t
+	// the sentence goes through the sound queue (the failure's beeps first): phrase 2's retry may type it before the sentence
+	// reaches the TTS (round 4's first run read `said` 300 ms after the typing, too soon). Bounded: 3 s
+	await until(() => x.said().includes(ENDED), 3000)
 	await nap(300)
 	const said = x.said()
 	claim("wait.ends-idle", endedAfterStop === 0 && keptWhileBusy && said.filter((s) => s === ENDED).length === 1 && x.taken().includes(P2) &&
@@ -442,6 +471,286 @@ if (want("mic")) await scenario("mic", async (x) => {
 	const liveAfter = lines(x.P.pcm).filter((c) => c.at > tBack && !c.zero).length
 	claim("mic.watchdog", quietBefore && saidOnce === 1 && startsDeaf >= 3 && liveAfter > 20, JSON.stringify({ quietBefore, saidOnce, startsDeaf, liveAfter, said: x.said() }))
 }, { mic: true })
+
+// ── R3-1 (review 3): a phrase transcribed just AFTER the Stop, before « Je continue ? » - it ends nothing, it waits; the
+// reading is whole and « Oui. » goes to it. The positive control: a new phrase AFTER the question declines the reading ──
+if (want("straddle")) await scenario("straddle", async (x) => {
+	const PA = parts(forTheEar(LONG)), P2 = "[vocal] et pour le riz ?", P3 = "[vocal] et le sel ?"
+	x.say("Chef, la recette de la sauce ?")
+	await until(() => x.taken().length >= 1, 5000)
+	await nap(1000)
+	x.reply(LONG)
+	await nap(150)
+	x.say("Chef, et pour le riz ?")                     // spoken while the chef worked, transcribed after its Stop
+	await until(() => x.ev("read-end", (e) => e.part === 0 && e.more).length >= 1, 10000)
+	const typedBeforeQuestion = x.taken().includes(P2)
+	await nap(LIM.ECHO_MARGIN_MS + 200)
+	x.say("Oui.")                                       // the owner answers the « Je continue ? » he heard
+	await until(() => x.taken().includes(P2), 10000)
+	x.reply(LONG)                                       // phrase 2's reply, two parts too
+	await until(() => x.ev("read-end", (e) => e.part === 0 && e.more).length >= 2, 10000)
+	await nap(LIM.ECHO_MARGIN_MS + 200)
+	const tDecline = Date.now()
+	x.say("Chef, et le sel ?")                          // the question open: this one declines the rest (the design)
+	await until(() => x.taken().includes(P3), 5000)
+	const tookP3 = Date.now() - tDecline
+	await nap(300)
+	const said = x.said(), ends = x.ev("reading-end").map((e) => e.why)
+	claim("reading.straddle", !typedBeforeQuestion && said.filter((t) => t.startsWith(PA[1].slice(0, 40))).length === 1 && !x.taken().some((t) => /Oui/.test(t)) &&
+		ends[0] === "read" && ends[1] === "a new phrase" && x.taken().includes(P3) && tookP3 < 2500,
+		JSON.stringify({ typedBeforeQuestion, said: said.map((t) => t.slice(0, 40)), taken: x.taken(), ends, tookP3 }))
+})
+
+// ── R3-3 (review 3): the headset gone during a reading - the phrase waiting is HELD, not typed while nobody hears; on its
+// return the cut reading is said, then the phrase goes and its reply is read ────────────────────────────────────────────
+if (want("holds")) await scenario("holds", async (x) => {
+	const P2 = "[vocal] et pour le riz ?", RB = "Pour le riz : douze minutes."
+	x.say("Chef, la recette de la sauce ?")
+	await until(() => x.taken().length >= 1, 5000)
+	x.answer({ retry: true, why: "busy" })
+	x.say("Chef, et pour le riz ?")
+	await until(() => x.ev("waiting").length >= 1, 5000)
+	x.answer({ taken: true, proved: true, shownMs: 0 })
+	x.reply(LONG)
+	await until(() => x.ev("reply-sound").length >= 1, 8000)
+	x.devices(false)
+	await until(() => x.ev("headset", (e) => e.present === false).length, 3000)
+	await nap(2500)
+	const typedWhileGone = x.taken().includes(P2)
+	x.devices(true)
+	await until(() => x.taken().includes(P2), 8000)
+	x.reply(RB)
+	await until(() => x.said().includes(forTheEar(RB)), 8000)
+	const said = x.said(), ib = said.indexOf("Le casque a été coupé. Ce qui a été dit pendant est perdu."), ic = said.indexOf("La lecture en cours a été coupée.")
+	const order = x.order((e) => e.ev === "headset" || e.ev === "typed")
+	claim("headset.holds", !typedWhileGone && ib >= 0 && order.lastIndexOf("typed") > order.lastIndexOf("headset") && said.indexOf(forTheEar(RB)) > ib,
+		JSON.stringify({ typedWhileGone, said: said.map((t) => t.slice(0, 50)), order }))
+	// N5 (review 4): the cut reading SAID is its own claim, not `holds`'s - the positive control: the reading was cut
+	claim("headset.reading-said", x.ev("reading-end", (e) => e.why === "headset lost").length === 1 && ib >= 0 && ic > ib && said.filter((t) => t === "La lecture en cours a été coupée.").length === 1,
+		JSON.stringify({ ends: x.ev("reading-end"), said: said.map((t) => t.slice(0, 50)) }))
+}, { mic: true, lim: { WAIT_MS: 20000 } })
+
+// ── R3-3: a reply, and a failure, while the headset is gone - neither "read" into the void: both said on its return ────
+if (want("missedReply")) await scenario("missedReply", async (x) => {
+	const S = x.sessions.Chef, RA = "Pour les pâtes : dix minutes."
+	x.say("Chef, combien de temps pour les pâtes ?")
+	await until(() => x.taken().length >= 1, 5000)
+	x.devices(false)
+	await until(() => x.ev("headset", (e) => e.present === false).length, 3000)
+	x.notify(S.pid)                                    // a dialog in its window, nobody to hear it
+	await nap(300)
+	x.reply(RA)                                         // its reply, nobody to hear it
+	await nap(1500)
+	const nothingWhileGone = !x.said().some((t) => t === forTheEar(RA) || /attend une réponse/.test(t))
+	x.devices(true)
+	await until(() => x.said().some((t) => /attend une réponse/.test(t)), 5000)
+	await nap(300)
+	await until(() => x.said().includes("Une réponse de Chef n'a pas été lue."), 3000)
+	await nap(2000)                                    // R4-2's positive control: ONE loss says each of them exactly once
+	const said = x.said(), ib = said.indexOf("Le casque a été coupé. Ce qui a été dit pendant est perdu.")
+	const once = (t) => said.filter((s) => s === t).length === 1
+	claim("headset.reply-missed", nothingWhileGone && !said.includes(forTheEar(RA)) && ib >= 0 && said.indexOf("Une réponse de Chef n'a pas été lue.") > ib &&
+		said.indexOf("Chef attend une réponse à l'écran.") > ib && once("Une réponse de Chef n'a pas été lue.") && once("Chef attend une réponse à l'écran.") &&
+		once("Le casque a été coupé. Ce qui a été dit pendant est perdu."), JSON.stringify({ nothingWhileGone, said }))
+}, { mic: true, lim: { AWAIT_MS: 60000 } })
+
+// ── R3-4, R4-3 (reviews 3, 4): a capture that EXITS, again and again - « Le micro ne répond plus. » said ONCE, and its restarts
+// BOUNDED: one pending at a time, at most ~2 starts/s over 20 s, for an instant exit AND a 50-ms life (round 4 added a 1-s
+// chain per watchdog start: 808 starts in 60 s, rising). The positive controls: it really was restarted (>= 10 starts), and a
+// capture that works again recovers (its PCM flows, `mic back`) ────────────────────────────────────────────────────────────
+if (want("exits")) {
+	const SILENT = "Le micro ne répond plus.", r = {}
+	for (const [shape, life] of [["instant", ""], ["50ms", "sleep 0.05; "]]) {
+		const dir = join(ROOT, `exits-${shape}`), startLog = join(dir, "capture-starts"), broken = join(dir, "broken")
+		mkdirSync(dir, { recursive: true }); writeFileSync(broken, ""); writeFileSync(startLog, "")
+		// a pw-record that writes its start down, then exits while `broken` is there - else it is fakes.mjs's live capture
+		const capture = ["/bin/sh", "-c", `echo s >> "$0"; if [ -e "$1" ]; then ${life}exit 1; fi; exec "$2" "$3" capture "$4" "$5"`,
+			startLog, broken, process.execPath, FAKES, join(dir, "never-deaf"), join(dir, "live-starts.jsonl")]
+		await scenario(`exits-${shape}`, async (x) => {
+			const starts = () => readFileSync(startLog, "utf8").split("\n").filter(Boolean).length
+			const n0 = starts(), t0 = Date.now()
+			await nap(20000)
+			const n = starts() - n0, s = (Date.now() - t0) / 1000
+			rmSync(broken)                                  // the device answers again
+			const tBack = Date.now()
+			await until(() => x.ev("mic", (e) => e.back).length, 5000)
+			await nap(1500)
+			r[shape] = { starts: n, perS: Math.round(n / s * 100) / 100, ended: x.ev("capture-ended").length, silentSaid: x.said().filter((t) => t === SILENT).length,
+				back: x.ev("mic", (e) => e.back).length, live: lines(x.P.pcm).filter((c) => c.at > tBack && !c.zero).length }
+		}, { mic: true, capture })
+	}
+	const ok = (v) => !!v && v.silentSaid === 1 && v.starts >= 10 && v.starts <= 40 && v.back === 1 && v.live > 20
+	claim("mic.exits", ok(r.instant) && ok(r["50ms"]), JSON.stringify(r))
+}
+
+// ── R3-6 (review 3): Piper broken - never spd-say (the room, a blocked listener): the failure's beeps on the headset, and
+// the next phrase still typed at once ──────────────────────────────────────────────────────────────────────────────────
+if (want("ttsFail")) await scenario("ttsFail", async (x) => {
+	await nap(1000)
+	const t = Date.now()
+	x.say("Chef, combien de sel ?")
+	await until(() => x.taken().length >= 1, 8000)
+	const took = Date.now() - t
+	await nap(500)
+	claim("tts.fails-quiet", x.ev("tts-failed").length >= 1 && x.ev("sound", (e) => e.kind === "fail").length >= 1 && !guarded().includes("spd-say") && took < 2000,
+		JSON.stringify({ ttsFailed: x.ev("tts-failed").length, failBeeps: x.ev("sound", (e) => e.kind === "fail").length, guard: guarded(), took }))
+}, { env: { FAKE_TTS_FAIL: "1" } })
+
+// ── R3-5 (review 3): the Stop lands AFTER the session already reads idle (turn closed first) - inside the grace: the reply
+// is read, the wait does not end with « a fini sans répondre ». The positive control: the session did read idle first ─────
+if (want("lateStop")) await scenario("lateStop", async (x) => {
+	const S = x.sessions.Chef, R = "Une pincée."
+	const { readTurn } = await import(pathToFileURL(join(DIR, "..", "bin", "wake.mjs")).href)
+	const { lookupOf } = await import(pathToFileURL(join(DIR, "reg.mjs")).href)
+	x.say("Chef, combien de sel ?")
+	await until(() => x.taken().length >= 1, 5000)
+	appendFileSync(S.tx, JSON.stringify({ type: "assistant", message: { role: "assistant", stop_reason: "end_turn", content: [{ type: "text", text: R }] } }) + "\n")
+	appendFileSync(S.tx, JSON.stringify({ type: "system", subtype: "turn_duration", durationMs: 1 }) + "\n")
+	const idleFirst = readTurn(S.pid, lookupOf(x.rt)).state === "idle"
+	await nap(2000)                                    // the Stop's file lands late, still inside the grace
+	const f = join(x.rt, "spool", `${Date.now()}-${S.pid}-late.json`)
+	writeFileSync(`${f}.tmp`, JSON.stringify({ pid: S.pid, at: Date.now(), hook_event_name: "Stop", stop_hook_active: false, transcript_path: S.tx, last_assistant_message: R }))
+	renameSync(`${f}.tmp`, f)
+	await until(() => x.said().includes(R) || x.said().includes(ENDED), 6000)
+	await nap(500)
+	claim("wait.ends-late-stop", idleFirst && x.said().includes(R) && !x.said().includes(ENDED), JSON.stringify({ idleFirst, said: x.said() }))
+}, { lim: { IDLE_GRACE_MS: 3500, AWAIT_MS: 60000 } })
+
+// ── R4-1 (review 4): a PARTS WORD that lands before « Je continue ? » - spoken while the chef worked, transcribed 150 ms after
+// its Stop (the reviewer's `stopstraddle`, `lonenon`, and the « vas-y » form) - acts on nothing: the reading is neither ended
+// nor advanced, its part 2 is read after the owner's « Oui. » to the question he heard, that « Oui. » is never typed, and the
+// early word, a phrase for the chef, is typed AFTER the reading like any other. The positive control, in each: its reply in
+// two parts, and the SAME words said after its « Je continue ? » drive that reading ──────────────────────────────────────────
+const P1S = "[vocal] la recette de la sauce ?"
+async function straddleWord(x, early, typed, again) {
+	const PA = parts(forTheEar(LONG))
+	x.say("Chef, la recette de la sauce ?")
+	await until(() => x.taken().length >= 1, 5000)
+	await nap(1000)
+	x.reply(LONG)
+	await nap(150)
+	await early()                                       // spoken while the chef worked, transcribed after its Stop
+	await until(() => x.ev("read-end", (e) => e.part === 0).length >= 1, 10000)
+	// at the question: nothing ended, part 1 not queued (one reply part asked of the TTS), the early word not typed
+	const atQuestion = { ends: x.ev("reading-end").length, partsQueued: x.ev("say", (e) => e.kind === "reply").length, typed: x.taken().includes(typed) }
+	await nap(LIM.ECHO_MARGIN_MS + 200)
+	x.say("Oui.")                                       // the owner answers the « Je continue ? » he heard
+	await until(() => x.taken().includes(typed), 10000)
+	// the positive control: the early word's own reply, two parts; at ITS question, the same words
+	x.reply(LONG)
+	await until(() => x.ev("read-end", (e) => e.part === 0).length >= 2, 10000)
+	await nap(LIM.ECHO_MARGIN_MS + 200)
+	await again()
+	await until(() => x.ev("reading-end").length >= 2, 6000)
+	await nap(800)
+	// read at the END, every event in: the listener logs `typed` once the typist has EXITED, after the typist's own file shows
+	// the text (read at that moment, `typed` could still be missing - round 4b's first full run)
+	const tEnd = (x.ev("reading-end")[0] || {}).t, tTyped = (x.ev("typed")[1] || {}).t
+	return { atQuestion, part2: x.said().filter((t) => t.startsWith(PA[1].slice(0, 40))).length, ends: x.ev("reading-end").map((e) => e.why),
+		typedAfterReading: tTyped > tEnd, taken: x.taken(), said: x.said().map((t) => t.slice(0, 40)) }
+}
+const quiet = (q) => q.ends === 0 && q.partsQueued === 1 && !q.typed
+if (want("straddleStop")) await scenario("straddleStop", async (x) => {
+	const r = await straddleWord(x, () => x.say("Chef, stop."), "[vocal] stop.", () => x.say("Chef, stop."))
+	claim("reading.straddle-stop", quiet(r.atQuestion) && r.part2 === 1 && r.ends.join() === "read,declined" && r.typedAfterReading &&
+		JSON.stringify(r.taken) === JSON.stringify([P1S, "[vocal] stop."]), JSON.stringify(r))
+})
+if (want("straddleLone")) await scenario("straddleLone", async (x) => {
+	// « Chef. », a pause, « Non. » (the reviewer's 400 ms) - and the same pair at the question
+	const pair = async () => { x.say("Chef."); await nap(400); x.say("Non.") }
+	const r = await straddleWord(x, pair, "[vocal] Non.", async () => { x.say("Chef."); await until(() => x.said().filter((t) => t === "Oui ?").length >= 2, 3000); await nap(LIM.ECHO_MARGIN_MS + 300); x.say("Non.") })
+	claim("reading.straddle-lone", quiet(r.atQuestion) && r.part2 === 1 && r.ends.join() === "read,declined" && r.typedAfterReading &&
+		JSON.stringify(r.taken) === JSON.stringify([P1S, "[vocal] Non."]) && r.said.filter((t) => t === "Oui ?").length === 2, JSON.stringify(r))
+})
+if (want("straddleMore")) await scenario("straddleMore", async (x) => {
+	const r = await straddleWord(x, () => x.say("Chef, vas-y."), "[vocal] vas-y.", () => x.say("Chef, vas-y."))
+	// each reading whole: part 2 read twice (the second by « Chef, vas-y. » at its question), and « vas-y » typed once
+	claim("reading.straddle-more", quiet(r.atQuestion) && r.part2 === 2 && r.ends.join() === "read,read" && r.typedAfterReading &&
+		JSON.stringify(r.taken) === JSON.stringify([P1S, "[vocal] vas-y."]), JSON.stringify(r))
+})
+
+// ── R4-2 (review 4): the headset FLAPS (the reviewer's `flap`) - a reply missed while it was gone; back; gone again 700 ms later,
+// while the return's « Le casque a été coupé… » is still being said (« Une réponse de Chef n'a pas été lue. » still queued);
+// back; gone again WHILE that sentence is being said (cut mid-sentence); back for good. It is heard exactly ONCE after the last
+// return - and, heard, never again at a later loss. Positive controls: each loss came BEFORE it was heard - the second cut
+// the return's first sentence and it had not reached the TTS, the third cut it, by the loss event's own word ─────────────
+if (want("flap")) await scenario("flap", async (x) => {
+	const MISSED = "Une réponse de Chef n'a pas été lue.", CUT = "Le casque a été coupé. Ce qui a été dit pendant est perdu."
+	const at = (n, present) => (x.ev("headset", (e) => e.present === present)[n - 1] || {}).t || Infinity
+	const cutAt = (n) => (x.ev("headset", (e) => e.present === false)[n - 1] || {}).cut
+	const flip = async (present, n) => { x.devices(present); await until(() => x.ev("headset", (e) => e.present === present).length >= n, 3000) }
+	x.say("Chef, combien de temps pour les pâtes ?")
+	await until(() => x.taken().length >= 1, 5000)
+	await flip(false, 1)
+	x.reply("Pour les pâtes : dix minutes.")
+	await until(() => x.ev("reply-missed").length, 3000)
+	await nap(1000)
+	await flip(true, 1)
+	await nap(700)                                      // « Le casque a été coupé… » is being said (~3.5 s at FAKE_TTS_MS 60)
+	await flip(false, 2)
+	await nap(1000)
+	await flip(true, 2)
+	await until(() => x.saidAt(MISSED, at(2, true)) >= 1, 10000)
+	await flip(false, 3)                                // while it is being said (~2.3 s)
+	await nap(1000)
+	await flip(true, 3)
+	await until(() => x.saidAt(MISSED, at(3, true)) >= 1, 10000)
+	await nap(3000)                                     // heard: played whole
+	await flip(false, 4)
+	await nap(1000)
+	await flip(true, 4)
+	await nap(5000)                                     // the last return's own sentence, and anything after it
+	const r = { beforeLoss2: x.saidAt(MISSED, at(1, true), at(2, false)), cut2: cutAt(2), afterBack2: x.saidAt(MISSED, at(2, true), at(3, true)), cut3: cutAt(3),
+		afterBack3: x.saidAt(MISSED, at(3, true), at(4, true)), afterBack4: x.saidAt(MISSED, at(4, true)), headsetSaid4: x.saidAt(CUT, at(4, true)) }
+	claim("headset.flap", r.beforeLoss2 === 0 && r.cut2 === "headset" && r.afterBack2 === 1 && r.cut3 === "missed" && r.afterBack3 === 1 && r.afterBack4 === 0 && r.headsetSaid4 === 1,
+		JSON.stringify({ ...r, said: x.said().map((t) => t.slice(0, 40)) }))
+}, { mic: true, env: { FAKE_TTS_MS: "60" }, lim: { AWAIT_MS: 120000 } })
+
+// ── R4-2 (review 4): at a loss, the sentence PLAYING is said again on the return (a dialog's « Chef attend une réponse à
+// l'écran. », cut mid-sentence), and so is a sentence of another kind than a failure WAITING behind it (the chef's empty
+// reply, « Chef a fini sans rien dire. »). Positive controls: the loss cut the failure (the loss event names it), and the
+// empty reply had not been said yet ─────────────────────────────────────────────────────────────────────────────────────
+if (want("cutSaid")) await scenario("cutSaid", async (x) => {
+	const S = x.sessions.Chef, DIALOG = "Chef attend une réponse à l'écran.", EMPTY = "Chef a fini sans rien dire."
+	x.say("Chef, combien de sel ?")
+	await until(() => x.taken().length >= 1, 5000)
+	x.notify(S.pid)
+	await nap(60)
+	x.reply("")                                         // a turn with no text: the empty reply, queued behind the dialog's sentence
+	await until(() => x.said().includes(DIALOG), 5000)  // its sentence starts (~2 s at FAKE_TTS_MS 60)
+	x.devices(false)
+	await until(() => x.ev("headset", (e) => e.present === false).length, 3000)
+	const loss = x.ev("headset", (e) => e.present === false)[0] || {}, emptyBefore = x.said().includes(EMPTY)
+	await nap(1000)
+	x.devices(true)
+	await until(() => x.ev("headset", (e) => e.present === true).length, 3000)
+	const back = (x.ev("headset", (e) => e.present === true)[0] || {}).t || Infinity
+	await until(() => x.saidAt(EMPTY, back) >= 1 && x.saidAt(DIALOG, back) >= 1, 10000)
+	await nap(500)
+	const r = { cut: loss.cut, dialogAfter: x.saidAt(DIALOG, back), emptyBefore, emptyAfter: x.saidAt(EMPTY, back), ends: x.ev("reading-end").map((e) => e.why), said: x.said() }
+	claim("headset.cut-said", r.cut === "failure" && r.dialogAfter === 1, JSON.stringify(r))
+	claim("headset.every-kind", !r.emptyBefore && r.ends.join() === "headset lost" && r.emptyAfter === 1, JSON.stringify(r))
+}, { mic: true, env: { FAKE_TTS_MS: "60" }, lim: { AWAIT_MS: 60000 } })
+
+// ── N1 (review 4): `voix stop` (SIGTERM) during a part of a reply - « J'arrête d'écouter. » is SAID, whole, and the listener
+// exits at its end, inside the 5-s cap (round 4: it queued behind the part, the cap won, never said). FAKE_TTS_MS 60: the
+// part lasts ~27 s ────────────────────────────────────────────────────────────────────────────────────────────────────────
+if (want("bye")) await scenario("bye", async (x) => {
+	const BYE = "J'arrête d'écouter."
+	x.say("Chef, la recette de la sauce ?")
+	await until(() => x.taken().length >= 1, 5000)
+	x.reply(LONG)
+	await until(() => x.ev("reply-sound").length, 8000)
+	await nap(500)
+	const t = Date.now()
+	x.term()
+	await until(() => x.exit(), 8000)
+	await until(() => x.ev("stopped").length, 1000)    // a child's `exit` may come before its last stderr line is read
+	const ex = x.exit() || {}, playedAfter = lines(x.P.played).filter((p) => p.first >= t).length
+	const r = { took: ex.at - t, code: ex.code, bye: x.saidAt(BYE, t), playedAfter, stopped: x.ev("stopped").length }
+	// played whole after the SIGTERM: the bye alone (the part was cut, it never ended); exited by its end, not the cap
+	claim("stop.bye-heard", r.bye === 1 && r.playedAfter === 1 && r.code === 0 && r.stopped === 1 && r.took < 4500, JSON.stringify(r))
+}, { env: { FAKE_TTS_MS: "60" } })
 
 const failed = results.filter((r) => !r.ok).length
 console.log(failed ? `${failed} FAILED of ${results.length}` : `all ${results.length} passed`)
