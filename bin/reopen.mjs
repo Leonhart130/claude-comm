@@ -135,11 +135,12 @@ if (dryRun) {
 	if (f) {
 		const a = team.asksFor(root, agent), no = wontOpen(a), head = `would be refused: its lock cannot be taken (${f})`, o = a ? oldestAnew(a) : { id: "inbox" }
 		if (no) { say(`${head}, and nothing would open: ${no}`); process.exit(0) }
-		const c = chainOf(o), t = toldOf(o), n = Math.round(stepMs(0) / 60_000)
-		say(`${head}: ${!c.ok ? `nothing opens it until it can, and no timer can try (${c.why}): a later hook looks`
+		// toldOf as the first try will read it, at its time (round 11 F8): a record that lapses before then holds nothing
+		const c = chainOf(o), n = Math.round(stepMs(0) / 60_000), at = Date.now() + stepMs(0), t0 = toldOf(o), t = t0 && Date.parse(t0) + spanMs() > at ? t0 : ""
+		say(`${head}: ${!c.ok ? `nothing opens it until it can, and no timer can try (${c.why}): a later hook looks; if systemd-run arms the hook's try all the same, that try arms nothing and ${t ? `tells nobody (told at ${hhmm(Date.parse(t))}, not again before ${hhmm(Date.parse(t) + spanMs())})` : "tells the owner and the leader"}`
 			// the hook's run arms a try under the base name all the same (round 10 F9: said nowhere), and that try's run sees the chain
 			: c.unit ? `a chain of tries for this mail is under way (${c.unit}): that chain tells, not this${c.base ? "" : "; a hook arms one try more, which finds it and ends"}`
-			: c.base ? `a timer of this mail's is pending (${c.base}): its run tries, and tells unless a chain for this mail is under way`
+			: c.base ? `a timer of this mail's is pending (${c.base}): its run tries, and ${toldWords(o, Date.now())}`
 			: `nothing opens it until it can; a timer tries in ${n} min, then ${RETRIES} times more over ${Math.round((spanMs() - 300_000) / 60_000)} min, telling the owner and the leader at ${t ? `the last (they were told of this mail at ${hhmm(Date.parse(t))})` : "the first and the last"}, then a later hook`}`)
 		process.exit(0)
 	}
@@ -161,14 +162,16 @@ if (dryRun) {
  * THE CHAIN'S OWN UNITS ARE ITS DEDUP (chainOf, listed by every first try), and the first try's TELL has its own, apart from the chain: this
  * line's record in .comm/wake/notified.jsonl (notifyOwner's, keyed by agent and burst; a folder other than the one that cannot be taken), read for a
  * chain's span (toldOf). Neither is the leader's box. While the lock stays untakeable: ONE CHAIN PER BURST AT A TIME (systemd's names serialise
- * the hooks' first tries, the listing refuses a second chain), ONE TELL AT A FIRST TRY PER SPAN, ONE AT EACH SPENT TRY. Per AGENT: two agents'
- * chains are two alarms each (round 7 Q3).
- * NAMED, NOT CLOSED: a listing that fails while systemd-run works - nobody told while it fails, the next working listing tells; `:0`'s arm failing
- * while the hook's arm works AND .comm/wake unwritable - a tell at every first try, one per hook-minute (a triple fault); a STALE notified record
- * suppresses one tell - this mail's from an earlier episode within the span (the lock fixed, then untakeable again), or one dated ahead by a clock
- * set back; a try RE-KEYED to a newer burst runs under its old burst's name, which the newer burst's listing does not see: with the hook's first
- * try for that burst running in the same seconds, each lists before the other arms - two chains, a tell at the start of each unless the other's
- * record is written first, and one at each spent try.
+ * every first try - a hook's, a gather's end, and since round 12 a try re-keyed to a newer burst, which arms that burst's base name and ends - and
+ * the listing refuses a second chain), ONE TELL AT A FIRST TRY PER SPAN, ONE AT EACH SPENT TRY. Per AGENT: two agents' chains are two alarms each
+ * (round 7 Q3). A listing that FAILS while systemd-run works arms nothing, and tells once per span all the same (round 11 F4).
+ * NAMED, NOT CLOSED: `:0`'s arm failing while the hook's arm works AND .comm/wake unwritable - a tell at every first try, one per hook-minute (a
+ * triple fault), and the same with a listing that fails instead of `:0`'s arm; a STALE notified record suppresses one tell - this mail's from an
+ * earlier episode within the span (the lock fixed, then untakeable again), or one dated ahead by a clock set back; THE LOCK FIXED with a chain
+ * under way and a hook's first try pending beside it (round 11 F6, measured): that try takes the lock, is refused at the caps, and its retry and
+ * the chain's leapfrog on the record's count - two chains for the tries left, the six spent sooner, no tell more (told_for) and no second opening
+ * (the agent lock, `tried`); AN INBOX UNREADABLE, THEN READABLE mid-chain (round 11 F7, measured): its mail is a new burst, told once more - the
+ * true new fact that it reads again - and its count starts again.
  */
 function alarmUnrecorded(line, detail, o) {
 	wake.notifyOwner(root, cfg, agent, `réouverture : ${line}`, String(o.id || o.ts))
@@ -207,8 +210,14 @@ function wontOpen(a) {
 function armChain(a) {
 	const o = a ? oldestAnew(a) : { id: "inbox" }, at = Date.now() + stepMs(0), t = arm(stepMs(0), o)
 	if (!t.ok) return `and no timer can try (${t.why}): a later hook looks`
-	if (!t.armed) return `a timer of this mail's is pending (${t.unit}): its run tries, and tells unless a chain for this mail is under way`
-	return `a timer tries at ${hhmm(at)} (${t.unit}); its run tells the owner and the leader unless a chain for this mail is under way`
+	if (!t.armed) return `a timer of this mail's is pending (${t.unit}): its run tries, and ${toldWords(o, Date.now())}`
+	return `a timer tries at ${hhmm(at)} (${t.unit}); its run ${toldWords(o, at)}`
+}
+// WHAT A FIRST TRY'S RUN WILL SAY to the owner and the leader, as its own dedup (toldOf) will read it at `when`: the hook's line, the dry run's, a
+// re-keyed try's (round 11 F8: they promised a tell that toldOf then held - round 9 F3's class, a promise the run does not keep)
+function toldWords(o, when) {
+	const t = toldOf(o), until = t ? Date.parse(t) + spanMs() : 0
+	return until > when ? `tells nobody (told at ${hhmm(Date.parse(t))}, not again before ${hhmm(until)})` : "tells the owner and the leader unless a chain for this mail is under way"
 }
 if (!dryRun && !agentLock.ok && agentLock.why) {
 	const a = team.asksFor(root, agent), no = wontOpen(a), head = `its lock cannot be taken (${agentLock.why})`
@@ -217,13 +226,27 @@ if (!dryRun && !agentLock.ok && agentLock.why) {
 	// AN INBOX THAT CANNOT BE READ keys its chain on "inbox", as retryLater keys any burst (round 10, measured: before, one try and no chain)
 	const o = a ? oldestAnew(a) : { id: "inbox" }, line = `son verrou ne peut pas être pris (${agentLock.why})${a ? "" : ", et sa boîte ne peut pas être lue"}`
 	const detail = `Its lock .comm/reopen/${agent}.lock cannot be taken (${agentLock.why})${a ? "" : ", and its inbox cannot be read"}: nothing opens it until it can.`
-	// A UNIT'S RUN IS ITS CHAIN'S FIRST TRY with no COMM_REOPEN_TRY - a gather's end, a hook's arming - or with one for another burst (re-keyed: its mail
-	// read meanwhile, newer behind it). It LISTS its burst (chainOf). A chain under way: that chain tells, not this - no tell, no retry. The listing
-	// FAILED: no tell and no retry either, said - 🔴 never a tell on a dedup that could not be read: a tell rings the leader, whose Stop is the next
-	// hook (round 8 F1's loop, and round 10 F1's).
+	// A TRY RE-KEYED TO ANOTHER BURST (its mail read meanwhile, newer behind it; its inbox readable again, or no longer) STARTS NO CHAIN ITSELF. It runs
+	// under its old burst's name, which nothing serialises with the new burst's first try - the hook's, under the BASE name - and each listed before
+	// the other armed: two chains, four tells (round 11 F1, measured: owner 4 against 3). It arms the new burst's BASE name and ends: refused "already
+	// loaded", the hook's first try is pending or running, and that run is the chain's. One first try per burst at a time, by systemd's name, as for
+	// hooks; cost one wait (stepMs(0)). Its arm failing otherwise (systemd-run broken under a unit): this run is the first try, below, as before.
+	if (TRY && TRY.h !== keyHash(o)) {
+		const b = arm(stepMs(0), o), at = Date.now() + stepMs(0)
+		if (b.ok) { say(`${head}: this try was for an earlier burst: ${b.armed ? `this mail's first try is armed at ${hhmm(at)} (${b.unit}); its run ${toldWords(o, at)}` : `a timer of this mail's is pending (${b.unit}): its run is the first try`}`); process.exit(0) }
+	}
+	// A UNIT'S RUN IS ITS CHAIN'S FIRST TRY with no COMM_REOPEN_TRY - a gather's end, a hook's arming - or a re-keyed one whose arm failed. It LISTS its
+	// burst (chainOf). A chain under way: that chain tells, not this - no tell, no retry. The listing FAILED: no timer - 🔴 never a chain on a listing
+	// that could not be read, a second chain being what it is read for - but the TELL has its own dedup, readable apart: told iff toldOf holds no
+	// record (round 11 F4: round 11 told nobody for as long as the listing failed; `.2` told there, undeduped). Mail nobody is ever told of is the
+	// worse failure: the agent may never reopen. Its residual is NAMED in the header: that record unwritable too, a tell at every first try.
 	if (!TRY || TRY.h !== keyHash(o)) {
 		const c = chainOf(o)
-		if (!c.ok) { say(`${head}: cannot tell whether a chain of tries for this mail is under way (${c.why}): nobody told, no timer armed; a later hook looks`); process.exit(0) }
+		if (!c.ok) {
+			const t = toldOf(o)
+			if (!t) alarmUnrecorded(line, `${detail} Whether a chain of tries for it is under way cannot be read (${c.why}): no timer tries again; a later hook looks.`, o)
+			say(`${head}: cannot tell whether a chain of tries for this mail is under way (${c.why}): no timer armed, a later hook looks; ${t ? `the owner and the leader were told of this mail at ${hhmm(Date.parse(t))} (.comm/wake/notified.jsonl): not again before ${hhmm(Date.parse(t) + spanMs())}` : "the owner and the leader told"}`); process.exit(0)
+		}
 		if (c.unit) { say(`${head}: a chain of tries for this mail is under way (${c.unit}): that chain tells, not this`); process.exit(0) }
 		// NONE: THIS RUN IS THE CHAIN. It TELLS FIRST, then arms its first retry (round 10 F6: killed between, the owner has heard and no chain stands; the
 		// next hook's first try finds none and starts one, its tell deduped) - unless told of this mail within a span (toldOf): then it arms in silence.
@@ -374,24 +397,30 @@ function armed(r, unit, more = {}) {
 	if (/already loaded|already exists/.test(String(r.stderr || ""))) return { ok: true, unit, armed: false, ...more }
 	return { ok: false, why: failedWhy("systemd-run", r) }
 }
-function failedWhy(tool, r) { const err = String(r.stderr || "").trim(); return `${tool} ${r.error ? r.error.code : `exit ${r.status}`}${err ? `: ${err.split("\n")[0].slice(0, 160)}` : ""}` }
+// ended by a signal (a kill, an OOM), `status` is null: said by its name, not "exit null" (round 11 F9)
+function failedWhy(tool, r) { const err = String(r.stderr || "").trim(); return `${tool} ${r.error ? r.error.code : r.signal ? `ended by ${r.signal}` : `exit ${r.status}`}${err ? `: ${err.split("\n")[0].slice(0, 160)}` : ""}` }
 /**
  * THE CHAIN'S OWN UNITS ARE ITS DEDUP (round 11: the lease deleted - two systemd states that had to agree, and round 10's four design findings
- * where they did not). The burst's units LISTED, read-only: a retry `<unit>-xxxxx` live - its timer waiting, or its service activating or active
- * (a try running) - this run's own excluded: a chain under way, whoever began it (a first try, a gather's end, a refusal at the caps or the launch
- * lock, a re-keyed try); a gather's re-armed end has that name too, a first try about to run: under way, rightly. And the base `<unit>`, the
- * hook's first try, for the dry run. Measured on 259 before building (exchange/round11/probe-listing.out): a pending timer `loaded active waiting`
- * (its service `inactive dead`), a fired one `active running` with its service `active running`, collected within 3 s of its end, success or
- * failure; a pattern matching nothing exits 0 with no line, a dead bus exits 1. So EMPTY and FAILED are told apart by the exit code.
+ * where they did not). The burst's units LISTED, read-only: a retry `<unit>-xxxxx` live - its timer waiting or running, or its service activating
+ * or active (a try running) - this run's own excluded: a chain under way, whoever began it (a first try, a gather's end, a refusal at the caps or
+ * the launch lock); a gather's re-armed end has that name too, a first try about to run: under way, rightly. And the base `<unit>`, the hook's
+ * first try, for the dry run. Measured on 259 before building (exchange/round11/probe-listing.out): a pending timer `loaded active waiting` (its
+ * service `inactive dead`), a fired one `active running` with its service `active running`, collected within 3 s of its end, success or failure;
+ * a pattern matching nothing exits 0 with no line, a dead bus exits 1. So EMPTY and FAILED are told apart - by the exit code, and a listing ended
+ * by a signal (`status` null) is FAILED too. A TIMER RUNNING COUNTS ALONE (round 11 F5, measured on 259: fired while its service's start job
+ * waits, the timer is `active running` and its service `inactive dead`, job `start`: neither row counted, and a lister saw no chain). AND NO
+ * COLOURS (round 11 F2, measured on 259): with SYSTEMD_COLORS in the environment - a unit inherits its manager's, which a login's
+ * `import-environment` fills from a shell - the last row of the services is underlined, its escapes glued to the name, and a running retry alone
+ * read as no chain. So the listing is spawned with SYSTEMD_COLORS=0 (SYSTEMD_URLIFY=1 leaves the names plain: measured, 12-02).
  * { ok: true, unit: a chain's or "", base: the first try's or "" }, or { ok: false, why }.
  */
 function chainOf(o) {
-	const u = unitOf(o), s = spawnSync("systemctl", ["--user", "list-units", "--all", "--plain", "--no-legend", `${u}*`], { encoding: "utf8", timeout: SYSTEMD_MS })
+	const u = unitOf(o), s = spawnSync("systemctl", ["--user", "list-units", "--all", "--plain", "--no-legend", `${u}*`], { encoding: "utf8", timeout: SYSTEMD_MS, env: { ...process.env, SYSTEMD_COLORS: "0" } })
 	if (s.status !== 0) return { ok: false, why: failedWhy("systemctl", s) }
 	let unit = "", base = ""
 	for (const l of String(s.stdout).split("\n")) {
 		const [n = "", , act, sub] = l.trim().split(/\s+/), m = /^(.+)\.(timer|service)$/.exec(n)
-		if (!m || m[1] === UNIT || !(m[2] === "timer" ? act === "active" && sub === "waiting" : act === "active" || act === "activating")) continue
+		if (!m || m[1] === UNIT || !(m[2] === "timer" ? act === "active" && (sub === "waiting" || sub === "running") : act === "active" || act === "activating")) continue
 		if (m[1] === u) base = u
 		else if (/^-[0-9a-z]{5}$/.test(m[1].slice(u.length)) && m[1].startsWith(u)) unit = unit || m[1]
 	}

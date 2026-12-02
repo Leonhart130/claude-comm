@@ -8462,7 +8462,11 @@ process.exit(0)
 	// systemctl records a stop, and exits 5 for a name not held, as the real one (measured, 259: "Unit X.timer not loaded."); `list-units` lists the
 	// names held that its pattern matches, as the real one lists them (measured, 259: exchange/round11/probe-listing.out): a timer pending `loaded
 	// active waiting` with its service `loaded inactive dead`, and while `runOf` runs it, both `loaded active running`; a pattern matching nothing,
-	// exit 0 and no line. sd-mode "fail" (no bus) fails every call as it fails systemd-run (measured). Its modes: sd-ctlmode "fail" (a stop that
+	// exit 0 and no line. Rows grouped by type, services first, each group by name, as the real one sorts them (measured, 259). Round 12: a name in
+	// sd-fired is a timer FIRED while its service's start job waits - `timer active running`, `service inactive dead start` (round 11 F5, measured on
+	// 259); and SYSTEMD_COLORS in its environment colours the rows as the real one does (round 11 F2, measured on 259: exchange/round11/frozen/rv11/
+	// probe-colors.out) - the last row of a group another group follows is underlined and an inactive row greyed, the escapes glued to each field,
+	// the name first; the colours each listing saw are logged (sd-colors). sd-mode "fail" (no bus) fails every call as it fails systemd-run (measured). Its modes: sd-ctlmode "fail" (a stop that
 	// fails), "faillist" (a listing that fails while systemd-run works: round 10 F1); sd-mode "failbase" (a first try not armed), "failtry" (a
 	// retry not armed), "killtry" / "killafter" (the caller SIGKILLed when it arms a retry, before or after arming it: round 10's reviewer's, S2).
 	// A NAME IS HELD by an exclusive create, so two arms at once get one (measured, 259: 4 at once, one armed, 20/20), and
@@ -8500,9 +8504,13 @@ let mode="",cm="";try{mode=fs.readFileSync(D+"/sd-mode","utf8").trim()}catch{};t
 if(mode==="fail"){process.stderr.write("Failed to connect to bus: No medium found\\n");process.exit(1)}
 if(cm==="fail"&&a.includes("stop")){process.stderr.write("Failed to stop: Connection timed out\\n");process.exit(1)}
 if(a.includes("stop")){const u=a[a.length-1].replace(/\\.timer$/,"");if(!fs.existsSync(D+"/sd-held/"+u)){process.stderr.write("Failed to stop "+u+".timer: Unit "+u+".timer not loaded.\\n");process.exit(5)}fs.rmSync(D+"/sd-held/"+u,{force:true})}
-if(a.includes("list-units")){if(cm==="faillist"){process.stderr.write("Failed to list units: Connection timed out\\n");process.exit(1)}
+if(a.includes("list-units")){fs.appendFileSync(D+"/sd-colors",String(process.env.SYSTEMD_COLORS)+"\\n");if(cm==="faillist"){process.stderr.write("Failed to list units: Connection timed out\\n");process.exit(1)}
 const p=a[a.length-1],re=new RegExp("^"+p.split("*").map((s)=>s.replace(/[.+?^\${}()|[\\]\\\\]/g,"\\\\$&")).join(".*")+"$");let held=[];try{held=fs.readdirSync(D+"/sd-held")}catch{}
-for(const u of held.sort()){const run=fs.existsSync(D+"/sd-run/"+u);for(const [k,st] of [["service",run?"active   running":"inactive dead   "],["timer",run?"active   running":"active   waiting"]])if(re.test(u+"."+k))process.stdout.write(u+"."+k+" loaded "+st+" [systemd-run] fake\\n")}}
+const C=process.env.SYSTEMD_COLORS,col=C!==undefined&&!/^(0|false|no|off|)$/i.test(C),rows=[]
+for(const k of ["service","timer"])for(const u of held.sort()){if(!re.test(u+"."+k))continue;const run=fs.existsSync(D+"/sd-run/"+u),fired=fs.existsSync(D+"/sd-fired/"+u)
+rows.push({k,f:[u+"."+k,"loaded",...(k==="service"?(run?["active","running"]:fired?["inactive","dead","start"]:["inactive","dead"]):(run||fired?["active","running"]:["active","waiting"])),"[systemd-run]","fake"]})}
+rows.forEach((r,i)=>{const ul=col&&i<rows.length-1&&rows[i+1].k!==r.k?"\\x1b[4m\\x1b[58:5:245m":"",gr=col&&r.f[2]==="inactive"?"\\x1b[0;38:5:245m":""
+process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+" \\x1b[0m"):r.f.join(" "))+"\\n")})}
 `, { mode: 0o755 })
 		const lines = (f) => { try { return readFileSync(join(FK, f), "utf8").split("\n").filter(Boolean) } catch { return [] } }
 		const sdCalls = () => lines("sd-calls").map((l) => JSON.parse(l)), sdCtl = () => lines("sd-ctl").map((l) => JSON.parse(l))
@@ -8511,7 +8519,7 @@ for(const u of held.sort()){const run=fs.existsSync(D+"/sd-run/"+u);for(const [k
 		const flag = (call, k) => ((call || []).find((x) => x.startsWith(k)) || "").slice(k.length)
 		const usageFile = join(RT_B, "claude-comm", "usage.json")
 		const reading = (minsOld, resetS = 48 * 3600) => { mkdirSync(dirname(usageFile), { recursive: true }); writeFileSync(usageFile, JSON.stringify({ v: 1, at: Date.now() - minsOld * 60_000, five_hour: null, seven_day: { pct: 40, resets_at: Math.floor(Date.now() / 1000) + resetS }, session: "a132" })) }
-		const reset132 = (cfg) => { reset2(cfg); for (const f of ["sd-calls", "sd-held", "sd-armed", "sd-mode", "sd-ctl", "sd-ctlmode", "sd-run"]) rmSync(join(FK, f), { recursive: true, force: true }); rmSync(usageFile, { force: true }) }
+		const reset132 = (cfg) => { reset2(cfg); for (const f of ["sd-calls", "sd-held", "sd-armed", "sd-mode", "sd-ctl", "sd-ctlmode", "sd-run", "sd-fired", "sd-colors"]) rmSync(join(FK, f), { recursive: true, force: true }); rmSync(usageFile, { force: true }) }
 		const G = (o = {}) => ({ ...cfg122, reopen: { ...reopenAll, chiefA: { ...DECL(), gatherMs: 600000, ...o } } })
 		const DEADBUS = { XDG_RUNTIME_DIR: join(rB, "no-runtime"), DBUS_SESSION_BUS_ADDRESS: `unix:path=${join(rB, "no-bus")}` }
 		const envG = { ...envK, ...DEADBUS, PATH: `${SDBIN}${delimiter}${envK.PATH}` }
@@ -9427,23 +9435,29 @@ syncBuiltinESMExports()
 			ok132.aTenMinuteGathersToo = clk9t.maxChains === 1 && clk9t.tells[0] === 10 && clk9t.tells.length >= 3 && apart9(clk9t.tells)
 			ok132.noGatherOneChainAtATime = clk9n.maxChains === 1 && clk9n.tells.length >= 3 && apart9(clk9n.tells)
 			console.log(`     A132 round 9 R3, tells at virtual min (most chains at once): gather 60 ${clk9h.tells.join(" ")} (${clk9h.maxChains}); gather 10 ${clk9t.tells.join(" ")} (${clk9t.maxChains}); none ${clk9n.tells.join(" ")} (${clk9n.maxChains})`)
-			// F2c (R6): A CHAIN RE-KEYED BY ITS OWN RUN is its burst's first try. m1's chain under way; m1 read by hand, m2 comes; m1's retry runs, finds the
-			// burst is m2's: it lists m2's units, tells and arms m2's chain (on f7afbfa: silent, a fresh six for m2, and the next hook's chain for m2 told -
-			// two chains). Control, one variable: m1 not read - the retry is the chain's, and the next hook's try lists it.
+			// F2c (R6), RE-EXPRESSED in round 12 (round 11 F1): A TRY RE-KEYED BY ITS OWN RUN arms its new burst's FIRST TRY, under the base name, and ends.
+			// m1's chain under way; m1 read by hand, m2 comes; m1's retry runs, finds the burst is m2's: it arms m2's base and tells nobody; a hook meanwhile
+			// finds that base pending; the base's run is m2's first try - it lists, tells and arms m2's chain; the next hook's try lists it, quiet (on
+			// f7afbfa: silent, a fresh six for m2, and the next hook's chain for m2 told - two chains; on 6f90758 the re-keyed run was the first try itself,
+			// and a hook's first try racing it made two chains: RV1 below). Control, one variable: m1 not read - the retry is the chain's, the hooks' quiet.
 			const rekey9 = (read) => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
 				try { reopenOf(); drain(); run9(firstTries()[0]); drain()
 					const r0 = sdArmed().find((c) => /:0$/.test(try9(c))), m1 = box2("chiefA")[0]
 					if (read) for (const f of readdirSync(IB).filter((n) => n.endsWith(".json"))) { try { if (JSON.parse(readFileSync(join(IB, f), "utf8")).id === m1.id) rmSync(join(IB, f)) } catch {} }
 					send2("boss", "chiefA"); const m2 = box2("chiefA").sort((x, y) => (x.ts < y.ts ? -1 : 1)).find((m) => m.id !== m1.id)
-					const ran0 = run9(r0); drain(); const owner0 = told().length
-					const n1 = sdArmed().length, hook = first(reopenOf().stdout); drain()
-					const runs = sdArmed().slice(n1).filter((c) => !try9(c)).map((c) => first(runOf(c).stdout)); drain()
+					const n0 = sdArmed().length, ran0 = run9(r0); drain(); const owner0 = told().length, armed0 = sdArmed().slice(n0).map((c) => try9(c) || "base")
+					const hook = first(reopenOf().stdout); drain()
+					const runs = sdArmed().slice(n0).filter((c) => !try9(c)).map((c) => first(runOf(c).stdout)); drain(); const owner1 = told().length
+					const n2 = sdArmed().length, hook2 = first(reopenOf().stdout); drain()
+					const runs2 = sdArmed().slice(n2).filter((c) => !try9(c)).map((c) => first(runOf(c).stdout)); drain()
 					const k = read ? m2.id : m1.id
-					return { ran0, hook, runs, owner0, owner: told().length, chainsForBurst: sdArmed().filter((c) => try9(c) === `${h12(k)}:0`).length, retries: sdArmed().filter((c) => try9(c)).map((c) => try9(c)) } }
+					return { ran0: ran0.slice(-200), armed0, hook: hook.slice(-160), runs: runs.map((x) => x.slice(-160)), owner0, owner1, hook2: hook2.slice(-120), runs2: runs2.map((x) => x.slice(-120)), owner: told().length, chainsForBurst: sdArmed().filter((c) => try9(c) === `${h12(k)}:0`).length, retries: sdArmed().filter((c) => try9(c)).map((c) => try9(c)) } }
 				finally { chmodSync(RDIR, 0o755) } }
 			const rk9r = rekey9(true), rk9c = rekey9(false)
-			ok132.aReKeyedChainIsItsBurstsOnlyChain = rk9r.chainsForBurst === 1 && rk9r.owner0 === 2 && rk9r.retries.length === 2 && quiet9(rk9r.runs) && rk9r.owner === 2
-			ok132.notReadTheNextTryListsTheChain = rk9c.chainsForBurst === 1 && rk9c.owner0 === 1 && rk9c.retries.length === 2 && /:1$/.test(rk9c.retries[1]) && quiet9(rk9c.runs) && rk9c.owner === 1
+			ok132.aReKeyedChainIsItsBurstsOnlyChain = /this try was for an earlier burst: this mail's first try is armed at \d\d:\d\d \(\S+\); its run tells the owner and the leader/.test(rk9r.ran0) && JSON.stringify(rk9r.armed0) === '["base"]' && rk9r.owner0 === 1
+				&& /a timer of this mail's is pending/.test(rk9r.hook) && rk9r.runs.length === 1 && /A timer tries again at \S+ \(1 of 6;/.test(rk9r.runs[0]) && rk9r.owner1 === 2 && quiet9(rk9r.runs2) && rk9r.chainsForBurst === 1 && rk9r.retries.length === 2 && rk9r.owner === 2
+			ok132.notReadTheNextTryListsTheChain = rk9c.chainsForBurst === 1 && rk9c.owner0 === 1 && rk9c.retries.length === 2 && /:1$/.test(rk9c.retries[1]) && quiet9(rk9c.runs) && quiet9(rk9c.runs2) && rk9c.owner === 1
+			if (!ok132.aReKeyedChainIsItsBurstsOnlyChain || !ok132.notReadTheNextTryListsTheChain) console.log(`     A132 round 9 R6: ${JSON.stringify({ rk9r, rk9c })}`.slice(0, 1500))
 			// F4 (R7): its rows were the lease's (armed too slowly, its stop failing, a retry not armed stopping it): the lease is deleted in round 11, and
 			// with it each state R7 measured. R7's `lf9s` asserted round 10 F1's first step as its property (a first try undeduped after a lease that could
 			// not be armed): ROUND 10's S3 below measures that state's bound instead - a listing that fails, a retry that cannot be armed.
@@ -9462,25 +9476,26 @@ syncBuiltinESMExports()
 			// what the run says, the dry run says. States: a forced close, a spent opening, an fyi alone, a LIVE holder in the unwritable folder, no systemd,
 			// this mail's try pending (one hook before), a chain under way (its first try run before: its retry pending - since round 11 the dry run LISTS it,
 			// as the first try does, and says the hook's one try more: round 10 F9), a DEAD holder (the take's "cannot be taken"), an inbox that cannot be
-			// read (a chain keyed `inbox` since round 11), and the owner told of this mail already (round 11: the promise says the last tell only). Control,
-			// one variable (plain): the dry run promises, and the run arms its try.
+			// read (a chain keyed `inbox` since round 11), and the owner told of this mail already (round 11: the promise says the last tell only), the
+			// same with its try pending (round 12, F8). Control, one variable (plain): the dry run promises, and the run arms its try.
 			const dryAt9 = (what) => { reset3(capsFullC()); send2("boss", "chiefA", what === "fyi" ? "fyi" : "nudge"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); const m = box2("chiefA")[0], CD = join(P2.r, ".comm", "close")
 				if (what === "forced") { mkdirSync(CD, { recursive: true }); writeFileSync(join(CD, "chiefA.json"), JSON.stringify({ agent: "chiefA", forced: true, at: new Date().toISOString(), by: "boss" })) }
 				if (what === "spent") writeRec({ tried: m.ts, opened_for: m.id, opened_at: new Date(Date.now() - 60_000).toISOString(), started: false })
-				if (what === "told") { mkdirSync(WK, { recursive: true }); writeFileSync(join(WK, "notified.jsonl"), JSON.stringify({ at: new Date(Date.now() - 600_000).toISOString(), agent: "chiefA", what: "réouverture : x", burst: m.id }) + "\n") }
+				// `toldlapsing`: the record 30 s short of its span (68 min at retryMs 60 s), so it lapses before the try, due in 60 s
+				if (/^told/.test(what)) { mkdirSync(WK, { recursive: true }); writeFileSync(join(WK, "notified.jsonl"), JSON.stringify({ at: new Date(Date.now() - (what === "toldlapsing" ? 4_050_000 : 600_000)).toISOString(), agent: "chiefA", what: "réouverture : x", burst: m.id }) + "\n") }
 				const lh = what === "held" ? holdLock(ALOCK, 20000) : null; if (lh) waitFor(ALOCK)
 				if (what === "dead") writeFileSync(ALOCK, deadLock)
 				chmodSync(RDIR, 0o555); if (what === "inbox") chmodSync(IB, 0o000)
-				try { if (what === "pending" || what === "chain") { reopenOf(); drain() }
+				try { if (what === "pending" || what === "chain" || what === "toldpending") { reopenOf(); drain() }
 					if (what === "chain") { run9(firstTries()[0]); drain() }
 					if (what === "nosd") writeFileSync(join(FK, "sd-mode"), "fail")
 					const n0 = sdArmed().length, dry = first(reopenOf(["--dry-run"]).stdout), run = first(reopenOf().stdout); drain()
 					return { dry, run, arms: sdArmed().length - n0 } }
 				finally { rmSync(join(FK, "sd-mode"), { force: true }); chmodSync(IB, 0o755); chmodSync(RDIR, 0o755); if (lh) dropLock(lh, ALOCK); if (what === "dead") rmSync(ALOCK, { force: true }); rmSync(CD, { recursive: true, force: true }) } }
-			const st9 = Object.fromEntries(["forced", "spent", "fyi", "held", "nosd", "pending", "chain", "dead", "inbox", "told", "plain"].map((w) => [w, dryAt9(w)]))
+			const st9 = Object.fromEntries(["forced", "spent", "fyi", "held", "nosd", "pending", "chain", "dead", "inbox", "told", "toldpending", "toldlapsing", "plain"].map((w) => [w, dryAt9(w)]))
 			const promises9 = (d) => /a timer tries (once )?in \d+ min/.test(d), why9 = (r) => (r.split("and nothing would open: ")[1] || "\0").split(" | ")[0]
 			const firstAndLast9 = (d) => /telling the owner and the leader at the first and the last, then a later hook/.test(d)
-			ok132.theDryRunPromisesNoTimerWhereTheRunArmsNone = ["forced", "spent", "fyi", "held", "nosd", "pending"].every((w) => st9[w].arms === 0 && !promises9(st9[w].dry))
+			ok132.theDryRunPromisesNoTimerWhereTheRunArmsNone = ["forced", "spent", "fyi", "held", "nosd", "pending", "toldpending"].every((w) => st9[w].arms === 0 && !promises9(st9[w].dry))
 			ok132.andSaysWhatTheRunSays = ["forced", "spent", "fyi"].every((w) => st9[w].dry.includes(why9(st9[w].run)))
 				&& [st9.held.dry, st9.held.run].every((x) => /another reopening of it is under way/.test(x)) && [st9.nosd.dry, st9.nosd.run].every((x) => /no timer can try \(\S+ exit 1: Failed to connect to bus/.test(x))
 				&& [st9.pending.dry, st9.pending.run].every((x) => /a timer of this mail's is pending/.test(x))
@@ -9489,7 +9504,19 @@ syncBuiltinESMExports()
 				&& promises9(st9.inbox.dry) && /then 6 times more/.test(st9.inbox.dry) && /a timer tries at \d\d:\d\d \(\S+-chiefA-inbox\)/.test(st9.inbox.run) && st9.inbox.arms === 1
 				&& promises9(st9.told.dry) && /at the last \(they were told of this mail at \d\d:\d\d\)/.test(st9.told.dry) && !firstAndLast9(st9.told.dry) && st9.told.arms === 1
 			ok132.plainTheDryRunAndTheRunAgree = promises9(st9.plain.dry) && firstAndLast9(st9.plain.dry) && /a timer tries at/.test(st9.plain.run) && st9.plain.arms === 1
-			if (!ok132.theDryRunPromisesNoTimerWhereTheRunArmsNone || !ok132.andSaysWhatTheRunSays) console.log(`     A132 round 9 R4: ${JSON.stringify(Object.fromEntries(Object.entries(st9).map(([k, v]) => [k, { ...v, dry: v.dry.slice(-160), run: v.run.slice(-120) }])))}`.slice(0, 1700))
+			// ROUND 12 (round 11 F8): THE HOOK'S LINE AND THE DRY RUN'S "PENDING" LINE READ THE TELL'S DEDUP, as the run does - told of this mail within a
+			// span (`told`: the hook arms the try; `toldpending`: its try pending, one hook before), each says "tells nobody (told at, not again before)"
+			// (on 6f90758 both promised a tell the run then held). Control, one variable (`pending`, `plain`: no record): each says the tell.
+			const toldW12 = /tells nobody \(told at \d\d:\d\d, not again before \d\d:\d\d\)/
+			ok132.theHooksLineAndThePendingLineReadTheTellsDedup = /a timer tries at \d\d:\d\d \(\S+\); its run tells nobody \(told at \d\d:\d\d, not again before \d\d:\d\d\)/.test(st9.told.run)
+				&& [st9.toldpending.dry, st9.toldpending.run].every((x) => /a timer of this mail's is pending \(\S+\): its run tries, and tells nobody \(told at \d\d:\d\d, not again before \d\d:\d\d\)/.test(x)) && st9.toldpending.arms === 0
+			ok132.noRecordTheyPromiseTheTell = [st9.pending.dry, st9.pending.run].every((x) => /a timer of this mail's is pending \(\S+\): its run tries, and tells the owner and the leader unless a chain for this mail is under way/.test(x) && !toldW12.test(x))
+				&& /a timer tries at \d\d:\d\d \(\S+\); its run tells the owner and the leader unless a chain for this mail is under way/.test(st9.plain.run) && !toldW12.test(st9.plain.run)
+			// ...read AT THE TRY'S TIME (`toldlapsing`: a record that holds now and lapses before the try, due in 60 s, holds nothing there): the hook's line
+			// and the dry run promise the tell, as the run will make it
+			ok132.aRecordThatLapsesBeforeTheTryPromisesTheTell = /a timer tries at \d\d:\d\d \(\S+\); its run tells the owner and the leader unless a chain for this mail is under way/.test(st9.toldlapsing.run) && !toldW12.test(st9.toldlapsing.run)
+				&& promises9(st9.toldlapsing.dry) && firstAndLast9(st9.toldlapsing.dry) && st9.toldlapsing.arms === 1
+			if (!ok132.theDryRunPromisesNoTimerWhereTheRunArmsNone || !ok132.andSaysWhatTheRunSays || !ok132.theHooksLineAndThePendingLineReadTheTellsDedup || !ok132.noRecordTheyPromiseTheTell || !ok132.aRecordThatLapsesBeforeTheTryPromisesTheTell) console.log(`     A132 round 9 R4: ${JSON.stringify(Object.fromEntries(Object.entries(st9).map(([k, v]) => [k, { ...v, dry: v.dry.slice(-160), run: v.run.slice(-120) }])))}`.slice(0, 1700))
 			// F5 (R9): A RUNNING AGENT'S MAIL ARMS NOTHING at a lock it cannot take: close.mjs runs `reopen <a> --now` for EVERY declared agent with mail, up or
 			// not (on f7afbfa: a chain armed for chiefA, up, its first try telling the owner and the leader). Its dry run says the same. Control, one variable
 			// (writable): "already running". Positive control: the agent was up.
@@ -9539,18 +9566,24 @@ syncBuiltinESMExports()
 			// none, it TELLS FIRST, then arms, its tell deduped on notified.jsonl. Each leg the property in its name, its control one variable away; the
 			// reviewer's legs ported where they still hold (S4, S5 y), re-expressed where the lease was their subject (S1, S2, S3, S8).
 			const chains10 = () => sdArmed().filter((c) => /:0$/.test(try9(c))).length
-			// every unit armed and not yet run, oldest first, ONE per step; the first `hooks` steps begin with a hook's run (no UNIT). The most RETRIES
-			// pending at once is the number of chains under way (one retry pending per chain). The reviewer's `play`, its leases aside.
-			const play10 = ({ hooks = 0, max = 80 } = {}) => { const done = new Set(), log = []; let maxTries = 0
+			// every unit armed and not yet run, ONE per step, in DUE ORDER: the virtual time of the run (or hook) that armed it plus its --on-active, arm
+			// order breaking a tie; a unit armed before the play is armed at its 0. ROUND 12 (round 11 F3, measured by its reviewer on cd774c3): this ran
+			// them in ARM order, so a 68-min lease ran at the next step - it lasted one step, and 8 of round 10's 12 "red before" legs measured that, not
+			// cd774c3's code. The first `hooks` steps begin with a hook's run (no UNIT) at the step's virtual time. The most RETRIES pending at once is the
+			// number of chains under way (one retry pending per chain); `at`, each run's virtual minute. `done`: units already run by the leg.
+			const playDue = ({ hooks = 0, max = 80, done = new Set() } = {}) => { const due = [], log = [], at = []; let maxTries = 0, v = 0
+				const take = () => { const all = sdArmed(); for (let i = due.length; i < all.length; i++) due.push(v + (act(all[i]) || 0)) }
 				for (let step = 0; step < max; step++) {
-					if (step < hooks) { reopenOf(); drain() }
+					take(); if (step < hooks) { reopenOf(); drain(); take() }
 					const pend = sdArmed().map((c, i) => ({ c, i })).filter((x) => !done.has(x.i))
 					maxTries = Math.max(maxTries, pend.filter((x) => try9(x.c)).length)
 					if (!pend.length) { if (step >= hooks) break; continue }
-					const x = pend[0]; done.add(x.i); const b = told().length, out = first(runOf(x.c).stdout); drain()
-					log.push(`${try9(x.c) || "first"}${told().length > b ? " TOLD" : ""}: ${out.slice(-90)}`)
+					const x = pend.reduce((p, q) => (due[q.i] < due[p.i] ? q : p)); done.add(x.i); v = Math.max(v, due[x.i])
+					const b = told().length, out = first(runOf(x.c).stdout); drain(); take()
+					log.push(`${try9(x.c) || "first"}${told().length > b ? " TOLD" : ""}: ${out.slice(-90)}`); at.push(`${try9(x.c).replace(/^.*:/, ":") || "first"}@${Math.round(v / 6000) / 10}`)
 				}
-				return { log, maxTries } }
+				return { log, maxTries, at } }
+			const play10 = (o) => playDue(o)
 			// S1 (F2): A CHAIN BEGUN BY A REFUSAL AT THE CAPS while the agent lock was fine (a gather's end), the lock untakeable after: the hooks' first tries
 			// list its retry and end quietly (on 76f1b90 they armed a lease and told: two chains at once, owner 4). Played to the end: hooks during the first
 			// 6 steps, every unit run as it comes. Control, one variable (the lock untakeable from the chain's first run): one chain, told at first and spent.
@@ -9565,6 +9598,7 @@ syncBuiltinESMExports()
 			ok132.s1_aCapsChainThenAnUntakeableLockIsOneChain = s1c.refused0 && s1c.owner0 === 1 && s1c.maxTries === 1 && s1c.chains === 1 && s1c.owner === 2 && /:5$/.test(toldAt10(s1c).join(" "))
 				&& s1c.log.some((l) => /^first: .*under way/.test(l))
 			ok132.s1c_untakeableFromTheStartOneChain = /cannot be taken/.test(s1u.r0) && s1u.owner0 === 1 && s1u.maxTries === 1 && s1u.chains === 1 && s1u.owner === 2 && /:5$/.test(toldAt10(s1u).join(" "))
+			console.log(`     A132 round 10 S1, runs at virtual min (due order): caps first ${s1c.at.join(" ")} (owner ${s1c.owner}); untakeable from the start ${s1u.at.join(" ")} (owner ${s1u.owner})`)
 			if (!ok132.s1_aCapsChainThenAnUntakeableLockIsOneChain || !ok132.s1c_untakeableFromTheStartOneChain) console.log(`     A132 round 10 S1: ${JSON.stringify({ s1c, s1u })}`.slice(0, 1500))
 			// S2 (F6): THE FIRST TRY'S RUN KILLED between its tell and its arm (an OOM kill, a crash: the fake SIGKILLs it as it arms the retry, "killtry"). It
 			// TELLS FIRST: the owner has heard; no chain stands, and the next hook's first try lists none, starts one, its tell deduped (on 76f1b90: nobody
@@ -9587,31 +9621,40 @@ syncBuiltinESMExports()
 			if (!ok132.s2_killedBetweenItsTellAndItsArmTheOwnerHasHeardAndTheNextHookStartsTheChain || !ok132.s2c_noKillToldOnceTheNextTriesQuiet) console.log(`     A132 round 10 S2: ${JSON.stringify({ s2k, s2a, s2c })}`.slice(0, 1500))
 			// S3 (F1): THE STATES THAT LOOPED in round 8 F1 and round 10 F1 - a tell rings the leader, whose Stop is the next hook. Five cycles: every first try
 			// run as it comes, then the leader's Stop; then the fault lifted, one cycle more. (l) THE LISTING FAILS while systemd-run works ("faillist"):
-			// nobody told, no chain - never a tell on a dedup that could not be read - and the next working listing tells once. (t) `:0`'S ARM FAILS
-			// ("failtry") while the hook's arm works, notified.jsonl writable: one tell in five cycles, its record holding every later first try's. (w) THE
-			// SAME, `.comm/wake` unwritable: a TRIPLE FAULT, NAMED, NOT CLOSED - measured, a tell at every first try, no more. Control: no fault.
-			const s3 = (mode, { ctl = "", roW = false, cycles = 5 } = {}) => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
+			// no chain - never one on a listing that could not be read - but told ONCE (round 12, round 11 F4: the tell's own dedup is readable apart; on
+			// 6f90758 nobody was told while it failed), its record holding every later first try's, and the next working listing arms the chain in
+			// silence. (r) THE SAME, notified.jsonl unreadable: its residual, NAMED - a tell at every first try. (t) `:0`'S ARM FAILS ("failtry") while
+			// the hook's arm works, notified.jsonl writable: one tell in five cycles, its record holding every later first try's. (w) THE SAME, `.comm/wake`
+			// unwritable: a TRIPLE FAULT, NAMED, NOT CLOSED - measured, a tell at every first try, no more. Control: no fault.
+			const s3 = (mode, { ctl = "", roW = false, roN = false, cycles = 5 } = {}) => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
 				if (roW) { mkdirSync(WK, { recursive: true }); chmodSync(WK, 0o555) }
+				if (roN) { mkdirSync(WK, { recursive: true }); writeFileSync(join(WK, "notified.jsonl"), ""); chmodSync(join(WK, "notified.jsonl"), 0o000) }
 				try { if (mode) writeFileSync(join(FK, "sd-mode"), mode); if (ctl) writeFileSync(join(FK, "sd-ctlmode"), ctl)
-					const done = new Set(), per = [], runs = []; fireG("e1"); drain()
-					const cycle = () => { const b0 = told().length
-						for (const x of sdArmed().map((c, j) => ({ c, j })).filter((x) => !try9(x.c) && !done.has(x.j))) { done.add(x.j); runs.push(first(runOf(x.c).stdout).slice(-320)); drain() }
-						per.push(told().length - b0); fireG("boss"); drain() }
+					const done = new Set(), per = [], runs = [], due = []; let v = 0
+					const take = () => { const all = sdArmed(); for (let i = due.length; i < all.length; i++) due.push(v + (act(all[i]) || 0)) }
+					fireG("e1"); drain(); take()
+					// ONE VIRTUAL MINUTE A CYCLE, a base's wait (round 12, round 11 F3: it ran every unit with no TRY at once, cd774c3's 68-min lease among them):
+					// the first tries due by its end run, each once
+					const cycle = () => { const b0 = told().length; v += 60_000
+						for (let k = 0; k < 50; k++) { const x = sdArmed().map((c, j) => ({ c, j })).find((x) => !try9(x.c) && !done.has(x.j) && due[x.j] <= v); if (!x) break; done.add(x.j); runs.push(first(runOf(x.c).stdout).slice(-320)); drain(); take() }
+						per.push(told().length - b0); fireG("boss"); drain(); take() }
 					for (let i = 0; i < cycles; i++) cycle()
 					const o = { per: per.slice(), owner: told().length, sent: sent8().sent, chains: chains10(), firstRuns: runs.length, lists: sdCtl().filter((c) => c.includes("list-units")).length, runs: runs.slice(0, 2) }
 					rmSync(join(FK, "sd-mode"), { force: true }); rmSync(join(FK, "sd-ctlmode"), { force: true }); cycle()
 					return { ...o, after: per[per.length - 1], ownerAfter: told().length, chainsAfter: chains10(), lastRun: runs[runs.length - 1] } }
-				finally { rmSync(join(FK, "sd-mode"), { force: true }); rmSync(join(FK, "sd-ctlmode"), { force: true }); chmodSync(RDIR, 0o755); if (roW) chmodSync(WK, 0o755) } }
-			const s3l = s3("", { ctl: "faillist" }), s3t = s3("failtry"), s3w = s3("failtry", { roW: true }), s3c = s3("")
-			ok132.s3l_aListingThatFailsTellsNobodyAndArmsNothing = s3l.firstRuns === 5 && s3l.lists === 5 && s3l.owner === 0 && s3l.sent === 0 && s3l.chains === 0
-				&& /cannot tell whether a chain of tries for this mail is under way \(systemctl exit 1: Failed to list units[^)]*\): nobody told, no timer armed/.test(s3l.runs[1] || "")
-			ok132.s3l_andTheNextWorkingListingTellsOnce = s3l.after === 1 && s3l.ownerAfter === 1 && s3l.chainsAfter === 1
+				finally { rmSync(join(FK, "sd-mode"), { force: true }); rmSync(join(FK, "sd-ctlmode"), { force: true }); chmodSync(RDIR, 0o755); if (roW) chmodSync(WK, 0o755); if (roN) chmodSync(join(WK, "notified.jsonl"), 0o644) } }
+			const s3l = s3("", { ctl: "faillist" }), s3r = s3("", { ctl: "faillist", roN: true }), s3t = s3("failtry"), s3w = s3("failtry", { roW: true }), s3c = s3("")
+			const failL12 = /cannot tell whether a chain of tries for this mail is under way \(systemctl exit 1: Failed to list units[^)]*\): no timer armed, a later hook looks; /
+			ok132.s3l_aListingThatFailsArmsNothingAndTellsOncePerSpan = s3l.firstRuns === 5 && s3l.lists === 5 && s3l.owner === 1 && s3l.sent === 1 && s3l.chains === 0 && JSON.stringify(s3l.per) === "[1,0,0,0,0]"
+				&& new RegExp(failL12.source + "the owner and the leader told").test(s3l.runs[0] || "") && new RegExp(failL12.source + "the owner and the leader were told of this mail at \\d\\d:\\d\\d \\(\\.comm/wake/notified\\.jsonl\\): not again before \\d\\d:\\d\\d").test(s3l.runs[1] || "")
+			ok132.s3l_andTheNextWorkingListingArmsTheChainInSilence = s3l.after === 0 && s3l.ownerAfter === 1 && s3l.chainsAfter === 1
+			ok132.s3r_itsRecordUnreadableTooTellsAtEachFirstTryNamed = s3r.firstRuns === 5 && s3r.owner === 5 && JSON.stringify(s3r.per) === "[1,1,1,1,1]" && s3r.chains === 0
 			ok132.s3t_aRetryThatCannotBeArmedIsToldOnceInFiveCycles = s3t.firstRuns === 5 && s3t.owner === 1 && s3t.sent === 1 && s3t.chains === 0 && JSON.stringify(s3t.per) === "[1,0,0,0,0]" && /No timer to try again \(systemd-run exit 1/.test(s3t.runs[1] || "")
 			ok132.s3t_andOnceItCanItsChainStartsSilently = s3t.after === 0 && s3t.ownerAfter === 1 && s3t.chainsAfter === 1
 			ok132.s3w_theTripleFaultTellsAtEachFirstTryNamed = s3w.firstRuns === 5 && s3w.owner === 5 && JSON.stringify(s3w.per) === "[1,1,1,1,1]" && s3w.chains === 0
 			ok132.s3c_noFaultOneTellOneChain = s3c.firstRuns === 5 && s3c.owner === 1 && s3c.sent === 1 && s3c.chains === 1 && JSON.stringify(s3c.per) === "[1,0,0,0,0]" && s3c.after === 0
-			console.log(`     A132 round 10 S3, owner lines per cycle, then the fault lifted: listing fails ${s3l.per.join(" ")} | ${s3l.after}; retry unarmable ${s3t.per.join(" ")} | ${s3t.after}; and .comm/wake unwritable (the triple fault, named) ${s3w.per.join(" ")} | ${s3w.after}; no fault ${s3c.per.join(" ")} | ${s3c.after}`)
-			if (!ok132.s3l_aListingThatFailsTellsNobodyAndArmsNothing || !ok132.s3t_aRetryThatCannotBeArmedIsToldOnceInFiveCycles || !ok132.s3c_noFaultOneTellOneChain) console.log(`     A132 round 10 S3: ${JSON.stringify({ s3l, s3t, s3c })}`.slice(0, 1500))
+			console.log(`     A132 round 10 S3, owner lines per cycle, then the fault lifted: listing fails ${s3l.per.join(" ")} | ${s3l.after}; and notified.jsonl unreadable (its residual, named) ${s3r.per.join(" ")} | ${s3r.after}; retry unarmable ${s3t.per.join(" ")} | ${s3t.after}; and .comm/wake unwritable (the triple fault, named) ${s3w.per.join(" ")} | ${s3w.after}; no fault ${s3c.per.join(" ")} | ${s3c.after}`)
+			if (!ok132.s3l_aListingThatFailsArmsNothingAndTellsOncePerSpan || !ok132.s3t_aRetryThatCannotBeArmedIsToldOnceInFiveCycles || !ok132.s3c_noFaultOneTellOneChain) console.log(`     A132 round 10 S3: ${JSON.stringify({ s3l, s3t, s3c })}`.slice(0, 1500))
 			// S4 (F3): THE TELL'S BOUND DROPS NO OTHER AGENT'S TELL. chiefA's record cannot be written (its clearing note fails, ENOSPC at its temp, as rec9
 			// injects it); at that very note chiefB's refusal lands in chiefB's record, whole, as B's own run leaves it (its take of tell.lock found this
 			// teller holding it, and left the telling to it: "the teller looks again after letting go"). The teller must look again and tell B (X1, `every` ->
@@ -9679,6 +9722,182 @@ syncBuiltinESMExports()
 			const own10s = own10(true), own10o = own10(false)
 			ok132.aFirstTryDoesNotCountItsOwnUnit = /A timer tries again at \S+ \(1 of 6;/.test(own10s.run) && own10s.owner === 1 && own10s.retries === 1
 			ok132.anotherRunningThereIsAChainUnderWay = own10o.run.includes(`a chain of tries for this mail is under way (${own10o.re}): that chain tells, not this`) && own10o.owner === 0 && own10o.retries === 0
+
+			// ROUND 11 (exchange/round11/frozen/REVIEW-reopen-gather-11.md, its legs RV1-RV6 measured on 6f90758; exchange/WIP-DISPOSITION-reopen-gather-11.md):
+			// the reviewer's legs ported, each with its control one variable away, and round 12's own (F2, F5, the `inbox` twin of S3t). Played in DUE order.
+			const RVBIN = join(FK, "rvbin"); mkdirSync(RVBIN, { recursive: true })
+			// IN FRONT OF THE FAKES, on ONE run's PATH only (the reviewer's systemctl; round 12 adds systemd-run). A job, consumed by a rename, runs its unit
+			// WHOLE inside that run's systemd call (marked running, freed after, as runOf does): FK/rv-inter at A's LISTING - A's answer taken first and
+			// given after, so "A lists, B runs whole, A acts" (the reviewer's, as written); FK/rv-inter-any at A's FIRST systemd call, a listing or an arm -
+			// at an arm, B runs before it, so "A decides, B runs whole, A arms". Ordered, with no load. FK/rv-kill: the listing SIGKILLs itself (status null:
+			// a kill, an OOM, not an exit).
+			const rvShim = (tool) => `#!${process.execPath}
+const fs=require("fs"),{spawnSync}=require("child_process"),D=${JSON.stringify(FK)},a=process.argv.slice(2),REAL=${JSON.stringify(join(SDBIN, tool))},L=${tool === "systemctl" ? 'a.includes("list-units")' : "true"}
+const take=(f)=>{try{fs.renameSync(f,f+".t"+process.pid);const j=JSON.parse(fs.readFileSync(f+".t"+process.pid,"utf8"));fs.rmSync(f+".t"+process.pid,{force:true});return j}catch{return null}}
+if(L&&${tool === "systemctl"}){let k=false;try{fs.renameSync(D+"/rv-kill",D+"/rv-kill.t"+process.pid);fs.rmSync(D+"/rv-kill.t"+process.pid,{force:true});k=true}catch{}if(k){fs.appendFileSync(D+"/rv-log","killed at list\\n");process.kill(process.pid,"SIGKILL")}}
+const job=L?(take(D+"/rv-inter-any")${tool === "systemctl" ? '||take(D+"/rv-inter")' : ""}):null
+const runB=()=>{fs.appendFileSync(D+"/rv-log","A at ${tool}\\n");fs.mkdirSync(D+"/sd-run",{recursive:true});fs.writeFileSync(D+"/sd-run/"+job.unit,"")
+const b=spawnSync(job.argv[0],job.argv.slice(1),{cwd:"/",env:job.env,encoding:"utf8",timeout:9000});fs.writeFileSync(D+"/rv-inter.out",String(b.stdout)+String(b.stderr));fs.rmSync(D+"/sd-held/"+job.unit,{force:true});fs.rmSync(D+"/sd-run/"+job.unit,{force:true});fs.appendFileSync(D+"/rv-log","B ran, exit "+b.status+"\\n")}
+if(job&&${tool === "systemd-run"})runB()
+const r=spawnSync(REAL,a,{encoding:"utf8"})
+if(job&&${tool === "systemctl"})runB()
+process.stdout.write(r.stdout||"");process.stderr.write(r.stderr||"");process.exit(r.status==null?1:r.status)
+`
+			for (const t of ["systemctl", "systemd-run"]) writeFileSync(join(RVBIN, t), rvShim(t), { mode: 0o755 })
+			const withRV = (call) => ({ PATH: `${RVBIN}${delimiter}${flag(call, "--setenv=PATH=")}` })
+			const reopenA = (a, extra = [], env = envG) => noSession([process.execPath, P2.bin("reopen.mjs"), a, "--root", P2.r, ...extra], { cwd: "/", env })
+			const rvReset = () => { for (const f of ["rv-log", "rv-inter", "rv-inter-any", "rv-kill", "rv-inter.out"]) rmSync(join(FK, f), { force: true }) }
+			const idxOf = (c) => sdArmed().findIndex((x) => JSON.stringify(x) === JSON.stringify(c))
+			const base12 = (m) => `comm-reopen-${basename(P2.r)}-${tag132}-chiefA-${String(m.id).replace(/[^A-Za-z0-9]/g, "").slice(-6)}`
+			const listRaw12 = (pat, colors) => spawnSync(join(SDBIN, "systemctl"), ["--user", "list-units", "--all", "--plain", "--no-legend", pat], { encoding: "utf8", env: { ...process.env, SYSTEMD_COLORS: colors } }).stdout
+
+			// RV1 (F1): THE RACE ROUND 11 NAMED, ORDERED. m1's chain under way (its :0 pending), m1 read, m2 behind it, a hook arms m2's base (B). m1's retry
+			// (A) runs RE-KEYED to m2. m2's chains (`:0` arms keyed m2, after the play), the most retries pending at once, the owner's lines, played to the end
+			// in due order. "list": B runs whole inside A's LISTING, as the reviewer wrote it (on 6f90758: chains 2, pending 2, owner 4 - A listed, B listed
+			// and armed, A armed its own chain); a round 12 A arms first, refused by B's pending name, and never lists - so B runs after A, as it would.
+			// "any": B runs whole inside A's FIRST systemd call, whichever it is - for a round 12 A, before its arm, which then succeeds: a second first try
+			// for m2, which lists B's chain. Its positive control: B ran inside A. Control, one variable: the two runs one after the other.
+			const rk11 = (interleave) => { reset3(capsFullC()); rvReset(); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
+				const done = new Set()
+				try { reopenOf(); drain(); const b1 = firstTries()[0]; done.add(idxOf(b1)); run9(b1); drain()
+					const m1 = box2("chiefA")[0], aCall = sdArmed().find((c) => try9(c) === `${h12(m1.id)}:0`)
+					for (const f of readdirSync(IB).filter((n) => n.endsWith(".json"))) rmSync(join(IB, f))
+					send2("boss", "chiefA"); const m2 = box2("chiefA")[0]
+					const n0 = sdArmed().length; reopenOf(); drain(); const bCall = sdArmed().slice(n0).find((c) => !try9(c))
+					if (!aCall || !bCall) return { setup: false, aCall: !!aCall, bCall: !!bCall }
+					done.add(idxOf(aCall)); done.add(idxOf(bCall))
+					let ra = "", rb = ""
+					if (interleave) { writeFileSync(join(FK, interleave === "any" ? "rv-inter-any" : "rv-inter"), JSON.stringify({ unit: un8(bCall), argv: bCall.slice(bCall.findIndex((x) => !x.startsWith("--"))), env: unitEnvOf(bCall) }))
+						ra = first(runOf(aCall, withRV(aCall)).stdout); drain()
+						// A never reached the call the job waits at: B is still pending, and runs after A, as it would
+						if (existsSync(join(FK, "rv-inter")) || existsSync(join(FK, "rv-inter-any"))) { rvReset(); rb = `B after A: ${first(runOf(bCall).stdout)}`; drain() }
+						else { try { rb = first(readFileSync(join(FK, "rv-inter.out"), "utf8")) } catch { rb = "(B not run)" } } }
+					else { ra = first(runOf(aCall).stdout); drain(); rb = first(runOf(bCall).stdout); drain() }
+					const owner1 = told().length, order = lines("rv-log"), p = playDue({ done })
+					return { setup: true, ra: ra.slice(-200), rb: rb.slice(-150), owner1, chains: sdArmed().filter((c) => try9(c) === `${h12(m2.id)}:0`).length, maxTries: p.maxTries, owner: told().length, order, at: p.at.join(" ") } }
+				finally { rvReset(); chmodSync(RDIR, 0o755) } }
+			const rk11l = rk11("list"), rk11a = rk11("any"), rk11c = rk11(false)
+			ok132.rv1_aReKeyedTryRacingTheHooksTryIsOneChain = rk11l.setup && rk11l.chains === 1 && rk11l.maxTries === 1 && rk11l.owner === rk11c.owner
+			ok132.rv1b_atItsFirstSystemdCallOneChainToo = rk11a.setup && rk11a.order.includes("B ran, exit 0") && rk11a.chains === 1 && rk11a.maxTries === 1 && rk11a.owner === rk11c.owner
+			ok132.rv1c_oneAfterTheOtherOneChain = rk11c.setup && !rk11c.order.length && rk11c.chains === 1 && rk11c.maxTries === 1
+			console.log(`     A132 round 11 RV1 (F1) the re-keyed race, B inside A's listing: ${JSON.stringify(rk11l)}`.slice(0, 1000))
+			console.log(`     A132 round 11 RV1 (F1) B inside A's first systemd call: ${JSON.stringify(rk11a)}`.slice(0, 1000))
+			console.log(`     A132 round 11 RV1 control, one after the other: ${JSON.stringify(rk11c)}`.slice(0, 700))
+
+			// RV2 (F6, NAMED - a measurement, not a red): a chain under way at an untakeable lock, a hook arms its base beside it, the lock FIXED before that try
+			// runs, the caps full. Played to the end in due order: the most retries pending at once (2 measured on 6f90758: two chains for the tries left),
+			// the owner's lines (no more than the chain's alone: told_for), the openings (none, the caps full), and the virtual minute of the spent try - the
+			// six spent sooner. Its check is the bound named: no tell more, no opening. Control, one variable: no hook beside the chain.
+			const f912 = (extra) => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
+				const done = new Set()
+				try { reopenOf(); drain(); const b = firstTries()[0]; done.add(idxOf(b)); run9(b); drain(); const owner0 = told().length
+					if (extra) { reopenOf(); drain() }
+					chmodSync(RDIR, 0o755)
+					const p = playDue({ done })
+					return { owner0, maxTries: p.maxTries, owner: told().length, launches: fkLaunches().length, spentAt: p.at.filter((_, i) => /tries spent/.test(p.log[i])), at: p.at.join(" ") } }
+				finally { chmodSync(RDIR, 0o755) } }
+			const f912x = f912(true), f912c = f912(false)
+			ok132.rv2_theLeftoverTryIsNoTellMoreAndNoOpening = f912x.owner === f912c.owner && f912x.launches === 0 && f912c.launches === 0
+			ok132.rv2c_noLeftoverOneChain = f912c.maxTries === 1
+			console.log(`     A132 round 11 RV2 (F6, named): the hook's leftover try, the lock fixed - retries pending at once ${f912x.maxTries} (control ${f912c.maxTries}), owner ${f912x.owner} (${f912c.owner}), spent at virtual min ${f912x.spentAt.join(",")} (${f912c.spentAt.join(",")}); runs ${f912x.at} | control ${f912c.at}`)
+
+			// RV3: THE DRY RUN WITH NO USER BUS, the REAL systemctl (the fakes off PATH), an untakeable lock: fast, says why, and calls no fake.
+			const dry11 = () => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
+				try { const t0 = Date.now(), d = reopenOf(["--dry-run"], { ...envG, PATH: envK.PATH }); return { ms: Date.now() - t0, dry: first(d.stdout).slice(-320), sd: sdCalls().length, ctl: sdCtl().length } }
+				finally { chmodSync(RDIR, 0o755) } }
+			const dry11r = dry11()
+			ok132.rv3_theDryRunWithNoBusIsFastAndSaysWhy = dry11r.ms < 3000 && /no timer can try \(systemctl exit 1: Failed to connect/.test(dry11r.dry) && dry11r.sd === 0 && dry11r.ctl === 0
+			if (!ok132.rv3_theDryRunWithNoBusIsFastAndSaysWhy) console.log(`     A132 round 11 RV3: ${JSON.stringify(dry11r)}`)
+
+			// RV4: TWO AGENTS, BOTH INBOXES UNREADABLE, both keyed `inbox`, both first tries run: a tell each - the tell's dedup is per AGENT (round 7 Q3).
+			// RVM-b (toldOf's agent clause dropped) survived the whole cut on 6f90758: every other leg is chiefA's alone.
+			const two11 = () => { reset3(capsFullC()); send2("boss", "chiefA"); send2("boss", "chiefB"); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
+				const IBB = join(P2.r, ".comm", "inbox", "chiefB"); chmodSync(IB, 0); chmodSync(IBB, 0)
+				try { reopenA("chiefA"); drain(); reopenA("chiefB"); drain(); const ft = firstTries(), runs = ft.map((c) => first(runOf(c).stdout).slice(-150)); drain()
+					return { armed: ft.map((c) => un8(c).split("-").slice(-2).join("-")), runs, owner: told().length } }
+				finally { chmodSync(IB, 0o755); chmodSync(IBB, 0o755); chmodSync(RDIR, 0o755) } }
+			const two11r = two11()
+			ok132.rv4_twoAgentsInboxesUnreadableTwoTells = two11r.owner === 2 && JSON.stringify(two11r.armed) === '["chiefA-inbox","chiefB-inbox"]'
+			if (!ok132.rv4_twoAgentsInboxesUnreadableTwoTells) console.log(`     A132 round 11 RV4: ${JSON.stringify(two11r)}`.slice(0, 700))
+
+			// RV5 (+F9): A LISTING ENDED BY A SIGNAL (status null, not an exit): FAILED, as an exit - no timer armed, told once (round 12's F4), and the signal
+			// said by its name (on 6f90758 "systemctl exit null"). RVM-a (`status > 0`: a signal read as an empty listing) survived the whole cut on 6f90758.
+			// Positive control: the listing was killed. Control, one variable: not killed - told and armed.
+			const sig11 = (kill) => { reset3(capsFullC()); rvReset(); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
+				try { reopenOf(); drain(); const ft = firstTries()[0]; if (kill) writeFileSync(join(FK, "rv-kill"), "")
+					const n0 = sdArmed().length, r = first(runOf(ft, withRV(ft)).stdout); drain()
+					return { r: r.slice(-300), arms: sdArmed().length - n0, owner: told().length, log: lines("rv-log") } }
+				finally { rvReset(); chmodSync(RDIR, 0o755) } }
+			const sig11k = sig11(true), sig11c = sig11(false)
+			ok132.rv5_aListingKilledArmsNothingTellsOnceAndSaysItsSignal = sig11k.log.includes("killed at list") && sig11k.arms === 0 && sig11k.owner === 1
+				&& /cannot tell whether a chain of tries for this mail is under way \(systemctl ended by SIGKILL\): no timer armed, a later hook looks; the owner and the leader told/.test(sig11k.r)
+			ok132.rv5c_notKilledToldAndArmed = !sig11c.log.length && sig11c.arms === 1 && sig11c.owner === 1
+			if (!ok132.rv5_aListingKilledArmsNothingTellsOnceAndSaysItsSignal || !ok132.rv5c_notKilledToldAndArmed) console.log(`     A132 round 11 RV5: ${JSON.stringify({ sig11k, sig11c })}`.slice(0, 900))
+
+			// RV6 (F7, NAMED - a measurement): AN UNREADABLE INBOX MADE READABLE mid-chain: its mail is a new burst, told once more (the true new fact), its
+			// count starting again. Its check is the bound named: one tell more at most, one chain at a time. Control, one variable: readable throughout.
+			const ib11 = (unreadable) => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555); if (unreadable) chmodSync(IB, 0)
+				const done = new Set()
+				try { reopenOf(); drain(); const b = firstTries()[0]; done.add(idxOf(b)); run9(b); drain(); const owner0 = told().length
+					chmodSync(IB, 0o755)
+					const p = playDue({ done })
+					return { owner0, owner: told().length, maxTries: p.maxTries, at: p.at.join(" ") } }
+				finally { chmodSync(IB, 0o755); chmodSync(RDIR, 0o755) } }
+			const ib11u = ib11(true), ib11c = ib11(false)
+			ok132.rv6_anInboxMadeReadableIsOneTellMoreAtMost = ib11u.owner0 === 1 && ib11u.owner <= ib11c.owner + 1 && ib11u.maxTries === 1
+			ok132.rv6c_readableThroughoutOneChain = ib11c.owner0 === 1 && ib11c.maxTries === 1
+			console.log(`     A132 round 11 RV6 (F7, named): an inbox made readable mid-chain - owner ${ib11u.owner} (readable throughout ${ib11c.owner}); runs ${ib11u.at} | control ${ib11c.at}`)
+
+			// S3t's `inbox` TWIN (RVM-c - an unreadable inbox's tell never deduped - survived the whole cut on 6f90758: no leg had two first tries of an `inbox`
+			// burst within a span). `:0` unarmable, two hooks' first tries: told at the first, held at the second. Control, one variable: readable, keyed on the mail.
+			const ibt12 = (unreadable) => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555); if (unreadable) chmodSync(IB, 0)
+				try { writeFileSync(join(FK, "sd-mode"), "failtry"); const per = [], runs = []
+					for (let i = 0; i < 2; i++) { const b0 = told().length, n0 = sdArmed().length; reopenOf(); drain()
+						for (const c of sdArmed().slice(n0).filter((c) => !try9(c))) { runs.push(first(runOf(c).stdout).slice(-200)); drain() }
+						per.push(told().length - b0) }
+					return { per, runs, armed: sdArmed().map(un8) } }
+				finally { rmSync(join(FK, "sd-mode"), { force: true }); chmodSync(IB, 0o755); chmodSync(RDIR, 0o755) } }
+			const ibt12u = ibt12(true), ibt12r = ibt12(false)
+			ok132.s3ti_anUnreadableInboxsFirstTriesToldOnceInTwo = JSON.stringify(ibt12u.per) === "[1,0]" && ibt12u.runs.length === 2 && ibt12u.armed.length === 2 && ibt12u.armed.every((u) => /-chiefA-inbox$/.test(u)) && /told of this mail at \d\d:\d\d/.test(ibt12u.runs[1])
+			ok132.s3tic_readableTheSame = JSON.stringify(ibt12r.per) === "[1,0]" && ibt12r.runs.length === 2 && !ibt12r.armed.some((u) => /inbox/.test(u)) && /told of this mail at \d\d:\d\d/.test(ibt12r.runs[1])
+			if (!ok132.s3ti_anUnreadableInboxsFirstTriesToldOnceInTwo || !ok132.s3tic_readableTheSame) console.log(`     A132 round 12 S3t inbox: ${JSON.stringify({ ibt12u, ibt12r })}`.slice(0, 900))
+
+			// F2 (round 12, round 11 F2): A RUNNING RETRY ALONE, LISTED WITH SYSTEMD_COLORS=1 IN THE LISTER'S ENVIRONMENT (a unit inherits its manager's): by a
+			// gather's re-armed end (its own row sorting before the retry's, so the retry's `.service` row is the last service row, underlined) and by the dry
+			// run. Every listing is spawned uncoloured (`uncoloured`: each saw SYSTEMD_COLORS=0), and each sees the chain (`seen`). Positive control: the
+			// fake, listed with SYSTEMD_COLORS=1, glues the escapes to that row's name as 259 does, and with 0 does not. F5's clause counts the retry's
+			// `active running` TIMER row, which colours never touch (services sort first, so only a service row is ever underlined): the effect is held by
+			// either fix alone - `seen` reddens with both reverted, `uncoloured` with the override alone.
+			const col12 = (who) => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); const m = box2("chiefA")[0]; mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
+				const b = base12(m), re = `${b}-r4n5m`, own = `${b}-a0000`, units = who === "gather" ? [own, re] : [re]
+				for (const d of ["sd-held", "sd-run"]) { mkdirSync(join(FK, d), { recursive: true }); for (const u of units) writeFileSync(join(FK, d, u), "") }
+				try { const ctl0 = listRaw12(`${b}*`, "1").includes(`\x1b[4m\x1b[58:5:245m${re}.service\x1b[0m`) && !listRaw12(`${b}*`, "0").includes("\x1b[")
+					rmSync(join(FK, "sd-colors"), { force: true })
+					const out = first(reopenOf(who === "dry" ? ["--dry-run"] : [], { ...(who === "gather" ? UENV(own) : envG), SYSTEMD_COLORS: "1" }).stdout); drain()
+					return { re, ctl0, out: out.slice(-240), colors: lines("sd-colors"), owner: told().length, arms: sdArmed().length } }
+				finally { chmodSync(RDIR, 0o755); for (const d of ["sd-held", "sd-run"]) for (const u of units) rmSync(join(FK, d, u), { force: true }) } }
+			const col12g = col12("gather"), col12d = col12("dry")
+			ok132.f2_positiveControlTheFakeColoursAsSystemd = col12g.ctl0 && col12d.ctl0
+			ok132.f2_aRunningRetryAloneListedUnderColoursIsSeen = col12g.out.includes(`a chain of tries for this mail is under way (${col12g.re}): that chain tells, not this`) && col12g.owner === 0 && col12g.arms === 0
+				&& col12d.out.includes(`a chain of tries for this mail is under way (${col12d.re})`)
+			ok132.f2_everyListingRunsUncoloured = col12g.colors.length === 1 && col12d.colors.length === 1 && [...col12g.colors, ...col12d.colors].every((c) => c === "0")
+			if (!ok132.f2_aRunningRetryAloneListedUnderColoursIsSeen || !ok132.f2_everyListingRunsUncoloured || !ok132.f2_positiveControlTheFakeColoursAsSystemd) console.log(`     A132 round 12 F2: ${JSON.stringify({ col12g, col12d })}`.slice(0, 900))
+
+			// F5 (round 12, round 11 F5): A RETRY'S TIMER FIRED WHILE ITS SERVICE'S START JOB WAITS - `timer active running`, `service inactive dead start`
+			// (measured on 259: exchange/round11/frozen/rv11/probe-units.out (2)). A hook's first try lists it: a chain under way - nobody told, nothing armed
+			// (on 6f90758 neither row counted). Positive control: the fake lists exactly that state. Control, one variable: no such retry - told and armed.
+			const fired12 = (state) => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); const m = box2("chiefA")[0]; mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
+				const re = `${base12(m)}-f1r3d`
+				if (state) for (const d of ["sd-held", "sd-fired"]) { mkdirSync(join(FK, d), { recursive: true }); writeFileSync(join(FK, d, re), "") }
+				try { const raw = listRaw12(`${re}*`, "0")
+					reopenOf(); drain(); const ft = firstTries()[0], n0 = sdArmed().length, ran = run9(ft); drain()
+					return { re, raw, ran: ran.slice(-220), owner: told().length, arms: sdArmed().length - n0 } }
+				finally { chmodSync(RDIR, 0o755); for (const d of ["sd-held", "sd-fired"]) rmSync(join(FK, d, re), { force: true }) } }
+			const fr12 = fired12(true), fr12c = fired12(false)
+			ok132.f5_positiveControlTheFakeListsAFiredTimerWhoseStartWaits = fr12.raw.includes(`${fr12.re}.service loaded inactive dead start `) && fr12.raw.includes(`${fr12.re}.timer loaded active running `)
+			ok132.f5_aFiredTimerWhoseStartWaitsIsAChainUnderWay = fr12.ran.includes(`a chain of tries for this mail is under way (${fr12.re}): that chain tells, not this`) && fr12.owner === 0 && fr12.arms === 0
+			ok132.f5c_noSuchRetryItTellsAndArms = /A timer tries again at \S+ \(1 of 6;/.test(fr12c.ran) && fr12c.owner === 1 && fr12c.arms === 1
+			if (!ok132.f5_aFiredTimerWhoseStartWaitsIsAChainUnderWay || !ok132.f5c_noSuchRetryItTellsAndArms) console.log(`     A132 round 12 F5: ${JSON.stringify({ fr12, fr12c })}`.slice(0, 900))
 
 			reset3(P2.cfg); ok132.noRound3LegLeavesALock = leftLocks.length === 0
 			if (leftLocks.length) console.log(`     A132 rounds 3-4: a lock left at a reset: ${leftLocks.join(", ")}`)
