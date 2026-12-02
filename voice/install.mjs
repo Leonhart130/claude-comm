@@ -155,4 +155,7 @@ for (const n of Object.keys(r)) if (r[n].folder === folder) delete r[n]
 r[name] = { folder, followMs, lockdown, at: new Date().toISOString() }
 writeAtomic(rosterPath(), JSON.stringify(r, null, 2) + "\n")
 console.log(`voice install: ${name} is on the voice - ${file} (${prev ? "updated" : "installed"}; follow-up ${followMs ? `${followMs / 1000} s` : "off"}${lockdown ? "; locked down" : ""}).\n` +
-	`  Its session must restart to load the hooks: /exit, then claude --continue, in the same window.`)
+	`  Its session must restart to load the hooks: /exit, then claude --continue, in the same window.` +
+	// S6 (the leader measured it on Claude Code 2.1.334, 12-02): the permissions this writes are put to the owner first
+	(lockdown ? `\n  --lockdown: at that start Claude Code shows a trust dialog ("This folder pre-approves ${LOCK.allow.length} tool permissions") whose\n` +
+		`  DEFAULT is "No, continue without these permissions". Its hooks do not run until it is answered, at the PC.` : ""))

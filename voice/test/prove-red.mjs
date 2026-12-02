@@ -4,6 +4,7 @@
  * detector byte-identical, the claim named must fail - and pass on the bytes as they are (the positive control).
  *
  *   node voice/test/prove-red.mjs                 the lib layer (pure functions, seconds)
+ *   node voice/test/prove-red.mjs --layer listener  the real listener with a typist on cue, no window (a minute) - through borne
  *   node voice/test/prove-red.mjs --layer bench   the bench layer (a minimized kitty window, a fake chef; minutes) - through borne
  *   node voice/test/prove-red.mjs --only <claim>
  *
@@ -54,9 +55,32 @@ export const MUTANTS = [
 	{ layer: "lib", claim: "install.remove", file: "install.mjs", from: "isDeepStrictEqual(left, JSON.parse(before))", to: "false" },
 	{ layer: "lib", claim: "install.names", file: "install.mjs", from: "if (clash) die(", to: "if (false) die(" },
 	{ layer: "lib", claim: "install.check", file: "install.mjs", from: "process.exit(ok ? 0 : 1)", to: "process.exit(0)" },
+	// round 2 (REVIEW-voice-1, DISPOSITION-voice-1): S1, each class of character its own mutant - \r is Enter
+	{ layer: "lib", claim: "typed.control", file: "lib.mjs", from: "[\\p{Cc}\\u2028", to: "[\\n\\u2028" },
+	{ layer: "lib", claim: "typed.control", file: "lib.mjs", from: "\\u2028\\u2029\\u202A", to: "\\u202A" },
+	{ layer: "lib", claim: "typed.control", file: "lib.mjs", from: "\\u202A-\\u202E\\u2066-\\u2069]/u", to: "]/u" },
+	{ layer: "lib", claim: "typed.control", file: "lib.mjs", from: 'if (t.includes("\\\\")) return { ok: false, why: "backslash" }', to: "" },
+	// N1, N3, N2, N5, S2
+	{ layer: "lib", claim: "lone.gated", file: "lib.mjs", from: "\t\tif (lu) return { act: \"drop\", why: `after the name said alone: ${lu}` }\n", to: "" },
+	{ layer: "lib", claim: "parts.gated", file: "lib.mjs", from: "\tif (c && u) return { act: \"drop\", why: `parts answer: ${u}` }\n", to: "" },
+	{ layer: "lib", claim: "follow.silence", file: "lib.mjs", from: "\t\tif (silencePhrase(text)) return \"one of Whisper's silence phrases\"\n", to: "" },
+	{ layer: "lib", claim: "route.hyphen", file: "lib.mjs", from: "\\\\p{N}\\\\-\\u2010\\u2011])", to: "\\\\p{N}])" },
+	{ layer: "lib", claim: "device.pinned", file: "lib.mjs", from: " node.dont-fallback = true }", to: " }" },
+	// S6: --lockdown says the trust dialog
+	{ layer: "lib", claim: "install.lockdown-warns", file: "install.mjs", from: "(lockdown ? `\\n  --lockdown: at that start", to: "(false ? `\\n  --lockdown: at that start" },
 	// the service's death heard - and only a death, and only in the headset
 	{ layer: "lib", claim: "death.heard", file: "stop-post.sh", from: '[ "$SERVICE_RESULT" = "success" ] && exit 0\n', to: "" },
 	{ layer: "lib", claim: "death.heard", file: "stop-post.sh", from: 'pactl list short sinks 2>/dev/null | cut -f2 | grep -qxF "$VOICE_SINK" || exit 0\n', to: "" },
+	// ── THE LISTENER LAYER: the real voice.mjs, a typist on cue, no window (round 2) ──
+	// B1: the next phrase typed at once over the awaited one (the defect as it was: the slot overwritten)
+	{ layer: "listener", claim: "queue.both-read", file: "voice.mjs", from: "\tif (prior && prior.sent) {", to: "\tif (false) {" },
+	// B2: replaced in silence (as it was), and the phrase heard during a refused attempt dropped (as it was)
+	{ layer: "listener", claim: "heard.replaced", file: "voice.mjs", from: "\t\tif (p.next) { Object.assign(p, p.next, { next: null }); say(\"Phrase remplacée.\", { kind: \"replaced\" }) }", to: "\t\tif (p.next) Object.assign(p, p.next, { next: null })" },
+	{ layer: "listener", claim: "heard.carried", file: "voice.mjs", from: "\tfail(whyOf(agent, res.why))\n\tcarry()\n}", to: "\tfail(whyOf(agent, res.why))\n}" },
+	// S5: "sent" for anything taken, proved or not (as it was)
+	{ layer: "listener", claim: "sent.proved", file: "voice.mjs", from: "if (res.taken && res.proved) {", to: "if (res.taken) {" },
+	// S1: the refusal not said
+	{ layer: "listener", claim: "typed.control-said", file: "voice.mjs", from: "log(\"refused\", { agent: d.agent, why: t.why }); fail(", to: "log(\"refused\", { agent: d.agent, why: t.why }); if (t.why === \"too long\") fail(" },
 	// ── THE BENCH LAYER: the same claims through the real listener, typist, wake and hooks, in a minimized kitty window ──
 	{ layer: "bench", claim: "typed.named", file: "voice.mjs", from: "\tpending.set(d.agent, { text: t.text, since: now, phraseEnd: seg.wallEnd })\n\tattempt(d.agent)", to: "\tpending.set(d.agent, { text: t.text, since: now, phraseEnd: seg.wallEnd })" },
 	{ layer: "bench", claim: "drop.other", file: "voice.mjs", from: "\tif (d.act === \"drop\") { if (d.closes) st.window = null; return }", to: "\tif (d.act === \"drop\" && !d.closes) return\n\tif (d.closes) Object.assign(d, { act: \"send\", agent: \"Chef\", text: seg.text, named: true })" },
@@ -79,6 +103,10 @@ export const MUTANTS = [
 	{ layer: "bench", claim: "fail.whisper", file: "voice.mjs", from: "log(\"stt-failed\", { why: m.why }); fail(\"Je n'ai pas compris.\"); return", to: "log(\"stt-failed\", { why: m.why }); return" },
 	{ layer: "bench", claim: "fail.absent", file: "voice.mjs", from: "[...new Set([...Object.keys(roster()), ...regs.map((r) => r.name)])]", to: "[...new Set([...regs.map((r) => r.name)])]" },
 	{ layer: "bench", claim: "fail.stt-died", file: "voice.mjs", from: "\tfail(\"La reconnaissance vocale s'est arrêtée.\")\n", to: "" },
+	// round 2: B1 with the real typist; S3, the binding's guards (typist.mjs's start tick, then its window)
+	{ layer: "bench", claim: "queue.both-read", file: "voice.mjs", from: "\tif (prior && prior.sent) {", to: "\tif (false) {" },
+	{ layer: "bench", claim: "window.other", file: "typist.mjs", from: "if (reg.kittyWindow && String(r.win.id) !== String(reg.kittyWindow)) out({ refused: true, why: \"window\" })\n", to: "" },
+	{ layer: "bench", claim: "typist.reused-pid", file: "typist.mjs", from: "if (tick === null || (start !== undefined && start !== null && tick !== start)) out({ refused: true, why: \"gone\" })\n", to: "" },
 ]
 
 function copyTree() {
@@ -88,7 +116,7 @@ function copyTree() {
 	return root
 }
 function runClaim(layerName, root, claim) {
-	const test = layerName === "lib" ? join(root, "voice", "test", "lib.test.mjs") : join(root, "voice", "test", "bench.test.mjs")
+	const test = join(root, "voice", "test", { lib: "lib.test.mjs", listener: "listener.test.mjs", bench: "bench.test.mjs" }[layerName])
 	const r = spawnSync(process.execPath, [test, "--only", claim], { encoding: "utf8", env: { ...process.env, VOICE_DIR: join(root, "voice") }, timeout: 600_000 })
 	const line = (r.stdout || "").split("\n").find((l) => l.startsWith(`PASS ${claim}`) || l.startsWith(`FAIL ${claim}`)) || null
 	return { pass: !!line && line.startsWith("PASS"), line, status: r.status, tail: (r.stdout || "").split("\n").slice(-4).join(" | ") + (r.stderr || "").slice(-300) }

@@ -69,6 +69,21 @@ if (role === "stt") {
 		appendFileSync(a, JSON.stringify({ at: now(), pid: o.pid, text: o.text }) + "\n")
 		process.stdout.write(JSON.stringify({ taken: true, proved: true, shownMs: 0 }) + "\n")
 	})
+} else if (role === "scripted-typist") {
+	// listener.test.mjs's typist: `scripted-typist <calls.jsonl> <answer.json>` - answers what answer.json holds WHEN THE CALL
+	// STARTS ({answer, delay}), after `delay` ms; writes down each call's start and end (review 1's drive.mjs pattern)
+	let s = ""
+	process.stdin.on("data", (d) => { s += d })
+	process.stdin.on("end", () => {
+		const o = JSON.parse(s)
+		let plan = { answer: { taken: true, proved: true, shownMs: 0 }, delay: 0 }
+		try { plan = { ...plan, ...JSON.parse(readFileSync(b, "utf8")) } } catch {}
+		appendFileSync(a, JSON.stringify({ at: now(), phase: "start", text: o.text }) + "\n")
+		setTimeout(() => {
+			appendFileSync(a, JSON.stringify({ at: now(), phase: "end", text: o.text, answer: plan.answer }) + "\n")
+			process.stdout.write(JSON.stringify(plan.answer) + "\n", () => process.exit(0))
+		}, plan.delay || 0)
+	})
 } else if (role === "player") {
 	let first = null, n = 0
 	process.stdin.on("data", (d) => { if (first === null) first = now(); n += d.length })

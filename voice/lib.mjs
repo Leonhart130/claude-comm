@@ -49,6 +49,16 @@ export function runtimeDir(env = process.env) {
 	return `${env.XDG_RUNTIME_DIR || `/run/user/${uid}`}/claude-comm/voice`
 }
 
+/**
+ * pw-play / pw-record pinned to ONE device by name (F3): never moved to another when it goes (`node.dont-reconnect`), never
+ * started on the default when it is missing (`node.dont-fallback`: WirePlumber 0.5's linking/find-defined-target.lua destroys
+ * such a stream with "defined target not found" - read in this machine's /usr/share/wireplumber, 12-02, S2 of review 1).
+ * The room never hears a reply, the room's mic never feeds the STT. NOT run: no sound is played to test it.
+ */
+export const PIN = "{ node.dont-reconnect = true node.dont-fallback = true }"
+export const playerArgv = (sink, rate) => ["pw-play", "--raw", "--rate", String(rate), "--channels", "1", "--format", "s16", "--target", sink, "-P", PIN, "-"]
+export const captureArgv = (source) => ["pw-record", "--raw", "--rate", "16000", "--channels", "1", "--format", "s16", "--target", source, "-P", PIN, "-"]
+
 /** Lower case, no accents, no punctuation, single spaces: how two transcriptions of one word are compared. */
 export const norm = (s) => String(s || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()
 const words = (s) => norm(s).split(" ").filter(Boolean)
@@ -61,7 +71,8 @@ const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 export function addressOf(text, names, others = OTHER_NAMES) {
 	const t = String(text || "").normalize("NFC")
 	const lead = `^\\s*(?:(?:${FILLERS.map(esc).join("|")})(?![\\p{L}\\p{N}])[\\s,.!?…;:-]*)*`
-	const tail = `(?![\\p{L}\\p{N}])[\\s,.!?…;:'"«»-]*(.*)$`
+	// a hyphen right after the name is part of a word, not a pause: "Chef-d'œuvre, ce gâteau." is nobody's (N5, review 1)
+	const tail = `(?![\\p{L}\\p{N}\\-\u2010\u2011])[\\s,.!?…;:'"«»-]*(.*)$`
 	for (const n of names) {
 		// the name as written, accents and case free: Whisper wrote "Work ?" and "Chef," for the owner's two phrases (11-28)
 		const m = new RegExp(lead + `(${esc(n)})` + tail, "isu").exec(t)
@@ -94,6 +105,11 @@ export function isEcho(phrase, reply, { ratio = LIMITS.ECHO_RATIO, minWords = LI
 	return longestRun(p, r) / p.length >= ratio
 }
 
+// Whisper's phrases for silence and noise, learned from subtitled video (N2, review 1: both passed the follow-up window).
+// Never the owner's words when nobody is named; a NAMED phrase is never dropped for them.
+const SILENCE = Object.freeze(["amara org", "sous titres realises par", "sous titrage st", "sous titrage societe radio canada", "merci d avoir regarde", "abonnez vous"])
+export const silencePhrase = (t) => { const n = norm(t); return SILENCE.some((x) => n.includes(x)) }
+
 const MORE = new Set(["oui", "la suite", "suite", "continue", "vas y", "oui continue", "oui vas y"])
 const ENOUGH = new Set(["non", "stop", "arrete", "ca suffit", "non merci"])
 
@@ -117,6 +133,15 @@ export function route(seg, st, now, L = LIMITS) {
 	const echoOf = (t) => st.lastReply && now - st.lastReply.endedAt <= L.ECHO_WINDOW_MS && isEcho(t, st.lastReply.text, { ratio: L.ECHO_RATIO, minWords: L.ECHO_MIN_WORDS })
 	if (a.other) return { act: "drop", why: "another agent's name", closes: true }
 	const partsCmd = (agent, t) => st.parts && st.parts.agent === agent && st.parts.left > 0 ? (MORE.has(norm(t)) ? "more" : ENOUGH.has(norm(t)) ? "enough" : null) : null
+	// an UNNAMED phrase must sound like the owner at the mic (F2.3): near the level of the phrase that named the agent, speech
+	// by Whisper's own numbers, not one of Whisper's silence phrases. A follow-up, the phrase after a name said alone (N1) and a
+	// parts answer (N3) all pass it - only the count is the follow-up's own. A named phrase does not need it.
+	const unsure = (ref) => {
+		if (typeof ref === "number" && !(seg.level_db >= ref - L.LEVEL_DROP_DB)) return "too far from the mic"
+		if (!(seg.no_speech_prob <= L.NO_SPEECH_MAX) || !(seg.avg_logprob >= L.LOGPROB_MIN)) return "not confident it is speech"
+		if (silencePhrase(text)) return "one of Whisper's silence phrases"
+		return null
+	}
 	if (a.name) {
 		if (echoOf(a.rest)) return { act: "drop", why: "echo of the last reply" }
 		if (!a.rest) return { act: "ask", agent: a.name, why: "the name alone" }
@@ -125,25 +150,35 @@ export function route(seg, st, now, L = LIMITS) {
 		return { act: "send", agent: a.name, text: a.rest, named: true, why: "named" }
 	}
 	if (st.lone && now <= st.lone.until) {
+		// measured against the lone name's own level (voice.mjs keeps it), else the exchange's
+		const lu = unsure(typeof st.lone.level === "number" ? st.lone.level : (st.ref || {})[st.lone.agent])
+		if (lu) return { act: "drop", why: `after the name said alone: ${lu}` }
 		if (echoOf(text)) return { act: "drop", why: "echo of the last reply" }
 		return { act: "send", agent: st.lone.agent, text, named: true, why: "after the name said alone" }
 	}
 	const w = st.window
 	if (!w || !st.follow || !st.follow[w.agent] || now < w.from || now > w.until) return { act: "drop", why: "not addressed" }
 	const c = partsCmd(w.agent, text)
+	const u = unsure((st.ref || {})[w.agent])
+	if (c && u) return { act: "drop", why: `parts answer: ${u}` }
 	if (c) return { act: c, agent: w.agent, why: "follow-up" }
 	if (((st.run || {})[w.agent] || 0) >= L.FOLLOW_MAX) return { act: "drop", why: `follow-up: ${L.FOLLOW_MAX} unnamed phrases already, the name is required` }
-	const ref = (st.ref || {})[w.agent]
-	if (typeof ref === "number" && !(seg.level_db >= ref - L.LEVEL_DROP_DB)) return { act: "drop", why: "follow-up: too far from the mic" }
-	if (!(seg.no_speech_prob <= L.NO_SPEECH_MAX) || !(seg.avg_logprob >= L.LOGPROB_MIN)) return { act: "drop", why: "follow-up: not confident it is speech" }
+	if (u) return { act: "drop", why: `follow-up: ${u}` }
 	if (echoOf(text)) return { act: "drop", why: "echo of the last reply" }
 	return { act: "send", agent: w.agent, text, named: false, why: "follow-up" }
 }
 
-/** The text typed, or why it cannot be (F5): one line, no backslash, at most MAX_CHARS with its prefix. */
+/**
+ * What never reaches a terminal from the owner's words (S1, review 1: each passed before): every C0 and C1 control and DEL
+ * (\p{Cc}: Enter, Tab, Escape and its sequences - ESC [Z is Shift+Tab, which cycles the permission mode -, Ctrl-C, Ctrl-U,
+ * NUL, CSI, NEL), the line and paragraph separators, the bidi overrides and isolates. `send-text --stdin` sends bytes as they
+ * are. Whisper is the only source, so this is a guard, not a filter: the phrase is refused, and that is said (F5).
+ */
+export const UNTYPABLE = /[\p{Cc}\u2028\u2029\u202A-\u202E\u2066-\u2069]/u
+/** The text typed, or why it cannot be (F5): one line, no control, no backslash, at most MAX_CHARS with its prefix. */
 export function typedText(rest, L = LIMITS) {
 	const t = L.PREFIX + String(rest).trim()
-	if (/[\r\n]/.test(t)) return { ok: false, why: "newline" }
+	if (UNTYPABLE.test(t)) return { ok: false, why: "control" }
 	if (t.includes("\\")) return { ok: false, why: "backslash" }
 	if (t.length > L.MAX_CHARS) return { ok: false, why: "too long" }
 	return { ok: true, text: t }

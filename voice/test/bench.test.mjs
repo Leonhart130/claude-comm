@@ -107,7 +107,7 @@ async function scenario(name, fn) {
 			// NO bus registry entry: the agent's folder has no bus, the tool finds everything in its own state
 			writeFileSync(cfgPath, JSON.stringify({ keys, tx, boot, lifeMs: 240000,
 				hookStart: [process.execPath, join(DIR, "hooks", "session-start.mjs"), "--name", "Chef", "--follow-ms", String(FOLLOW)],
-				hookEvent: [process.execPath, join(DIR, "hooks", "event.mjs")], env: { VOICE_RUNTIME: vrt, CLAUDE_COMM_RUNTIME: ccrt }, ...cfg }))
+				hookEvent: [process.execPath, join(DIR, "hooks", "event.mjs")], env: { VOICE_RUNTIME: vrt, CLAUDE_COMM_RUNTIME: ccrt, ...(cfg.hookEnv || {}) }, ...cfg }))
 			const id = Number(kit(["launch", "--type=window", "--keep-focus", "--match", `window_id:${bench.id}`, "--next-to", `id:${bench.id}`, `--cwd=${dir}`, fake, CHEF, cfgPath]).stdout)
 			if (id > 0) opened.push(id)
 			const reg = await until(() => { try { return readdirSync(join(vrt, "reg")).find((f) => /^\d+\.json$/.test(f) && !chefs.some((c) => c.pid === Number(f.slice(0, -5)))) } catch { return null } }, 10000)
@@ -135,6 +135,8 @@ const SCEN = {
 	failure: ["fail.stopfailure", "headset.lost"],
 	notify: ["fail.notification"],
 	other: ["stop.other-prompt", "fail.noreply"],
+	queue: ["queue.both-read"],
+	window: ["window.other", "typist.reused-pid"],
 	nochef: ["fail.whisper", "fail.toolong", "fail.absent", "fail.stt-died"],
 }
 const scen = (() => { const i = process.argv.indexOf("--scenario"); return i > 0 ? process.argv[i + 1].split(",") : null })()
@@ -300,6 +302,48 @@ if (want("other")) await scenario("other", async (s) => {
 	claim("stop.other-prompt", c.typed().length === 1 && !s.said().some((x) => /tapé au clavier/.test(x)) && s.ev("stop", (x) => x.read === false).length >= 1, JSON.stringify(s.said()))
 	await until(() => s.said().some((x) => /n'a pas répondu/.test(x)), LIM.AWAIT_MS + 8000)
 	claim("fail.noreply", s.said().includes("Chef n'a pas répondu."), JSON.stringify(s.said()))
+})
+
+// ── QUEUE (B1, review 1 + the leader's real-session e2e): a phrase said during the previous one's turn - BOTH replies read ─
+if (want("queue")) await scenario("queue", async (s) => {
+	const RA = "Pour les pâtes : dix minutes.", RB = "Pour le riz : douze minutes."
+	const c = await s.chef({ script: [{ match: "pâtes", reply: RA, busyMs: 1800 }, { match: "riz", reply: RB }] })
+	s.say("Chef, combien de temps pour les pâtes ?")
+	await until(() => c.typed().length >= 1 && s.ev("typed").length >= 1, 15000)
+	s.say("Chef, et pour le riz ?")                       // the chef is working on the first one
+	await until(() => s.said().includes(forTheEar(RB)), 15000)
+	await nap(500)
+	const said = s.said(), ia = said.indexOf(forTheEar(RA)), ib = said.indexOf(forTheEar(RB))
+	const order = s.events.filter((e) => e.ev === "typed" || e.ev === "waiting" || (e.ev === "stop" && e.read)).map((e) => e.ev === "stop" ? "read" : e.ev)
+	const firstRead = order.indexOf("read"), secondTyped = order.indexOf("typed", order.indexOf("typed") + 1)
+	// the positive control: the second phrase really waited DURING the first one's turn
+	claim("queue.both-read", ia >= 0 && ib > ia && JSON.stringify(c.typed()) === JSON.stringify(["[vocal] combien de temps pour les pâtes ?", "[vocal] et pour le riz ?"]) &&
+		order.slice(0, firstRead).includes("waiting") && secondTyped > firstRead && !said.some((t) => /n'a pas répondu/.test(t)), JSON.stringify({ said, typed: c.typed(), order }))
+})
+
+// ── WINDOW (S3, review 1): the binding's guards, each with the real typist at a real window ──────────────────────────
+if (want("window")) await scenario("window", async (s) => {
+	// the registration names ANOTHER window than the one whose foreground process is the session: nothing typed, said
+	const c1 = await s.chef({ hookEnv: { KITTY_WINDOW_ID: String(bench.id) } })
+	s.say("Chef, tu es là ?")
+	await until(() => s.said().some((x) => /fenêtre de Chef/.test(x)), 10000)
+	await nap(500)
+	claim("window.other", s.said().includes("Je ne trouve pas la fenêtre de Chef, ta phrase n'est pas partie.") && readFileSync(c1.keys, "utf8") === "" && !c1.typed().length,
+		JSON.stringify({ said: s.said(), keys: readFileSync(c1.keys, "utf8").length, typed: c1.typed() }))
+	await c1.close()
+	await nap(500)
+	// a reused pid: the order's start tick is not the process's - the typist types into nobody (the listener's own registry
+	// check hides this from voice.mjs, so the typist is called directly); the SAME order with the right tick types: the control
+	const c2 = await s.chef()
+	const start = JSON.parse(readFileSync(join(s.vrt, "reg", `${c2.pid}.json`), "utf8")).start
+	const typist = (st) => { const r = spawnSync(process.execPath, [join(DIR, "typist.mjs")], { input: JSON.stringify({ pid: c2.pid, start: st, text: "[vocal] essai du pid repris" }), encoding: "utf8", env: s.env, timeout: 30000 }); try { return JSON.parse(r.stdout.trim().split("\n").pop()) } catch { return { none: r.stdout } } }
+	const wrong = typist(start + 1)
+	await nap(800)
+	const keysWrong = readFileSync(c2.keys, "utf8")
+	const right = typist(start)
+	await until(() => c2.typed().length, 5000)
+	claim("typist.reused-pid", wrong.refused === true && wrong.why === "gone" && keysWrong === "" && right.taken === true && c2.typed()[0] === "[vocal] essai du pid repris",
+		JSON.stringify({ wrong, keysWrong: keysWrong.length, right, typed: c2.typed() }))
 })
 
 // ── NO CHEF: Whisper's error, a phrase too long, nobody registered, the STT dying ──────────────────────────────────

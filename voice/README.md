@@ -7,12 +7,15 @@ que tu lui tapes.
 ## Mettre un agent sur la voix (une fois par agent)
 
 ```sh
-node voice/install.mjs <dossier-de-l-agent> --name Chef --follow-ms 20000 --lockdown
+node voice/install.mjs <dossier-de-l-agent> --name Chef --follow-ms 20000
 ```
 
 - `--name` : le nom que tu dis avant chaque phrase.
 - `--follow-ms 20000` : après une réponse lue, tu as 20 secondes pour enchaîner sans redire le nom.
-- `--lockdown` : l'agent ne peut que parler, chercher sur le web et lire son dossier. Pour le chef, pas pour Work.
+- `--lockdown` (pas ce soir, c'est à toi de décider) : l'agent ne pourrait plus que parler, chercher sur le web et lire son
+  dossier ; tout le reste serait refusé sans question. **Au démarrage suivant, Claude Code affiche alors une question de
+  confiance (« This folder pre-approves 3 tool permissions ») dont le choix par défaut est « No, continue without these
+  permissions ».** Tant que tu n'y as pas répondu au PC, ses crochets ne tournent pas : la voix ne le trouve pas.
 
 Puis, dans la fenêtre de l'agent : `/exit`, puis `claude --continue` (pour qu'il charge ses crochets).
 
@@ -45,8 +48,10 @@ Le bouton qui coupe le micro du casque reste l'interrupteur sûr : micro coupé,
 - **« Chef, combien de temps pour cuire les pâtes ? »** : la phrase part au chef. « Euh, Chef… » marche aussi.
 - **Sans le nom**, la phrase ne part que dans les 20 secondes après une réponse lue, et deux fois de suite au plus.
   Ensuite, redis le nom. Une phrase dite loin du micro (la télé, quelqu'un d'autre) ne part pas.
-- **« Chef. »** tout seul : il répond « Oui ? », et ta phrase suivante part au chef.
-- **Une longue réponse** est lue par morceaux. Après « Je continue ? », dis « oui » ou « la suite », ou « non ».
+- **« Chef. »** tout seul : il répond « Oui ? », et ta phrase suivante part au chef, si elle est dite près du micro.
+- **Une deuxième phrase pendant qu'il travaille** attend sa réponse à la première (un bip grave), puis part : les deux
+  réponses sont lues, dans l'ordre. Une troisième phrase avant que la deuxième parte la remplace (« Phrase remplacée. »).
+- **Une longue réponse** est lue par morceaux. Après « Je continue ? », dis « oui » ou « la suite », ou « non », près du micro.
 - **« Work, … »** ne part jamais au chef. Une phrase qui ne commence pas par un nom est jetée.
 - Le chef commence sa réponse par ce qu'il a compris (« Pour les pâtes : … ») : c'est ta seule vérification loin de
   l'écran. S'il a mal compris, redis la phrase.
@@ -56,7 +61,7 @@ Le bouton qui coupe le micro du casque reste l'interrupteur sûr : micro coupé,
 | son | ce qu'il veut dire |
 | --- | --- |
 | un bip aigu | ta phrase est entendue et part à l'agent |
-| deux bips qui montent | elle est tapée dans sa fenêtre |
+| deux bips qui montent | elle est tapée dans sa fenêtre, et elle est dans sa conversation |
 | un bip grave | l'agent est occupé : ta phrase attend (une minute au plus) |
 | deux bips qui descendent, puis une phrase | quelque chose ne va pas, et la phrase dit quoi |
 | un bip court | « non » à « Je continue ? » : la lecture s'arrête |
@@ -70,6 +75,13 @@ Le bouton qui coupe le micro du casque reste l'interrupteur sûr : micro coupé,
 - « Chef n'est pas là… » : sa session ne tourne pas, ou n'a pas redémarré depuis l'installation.
 - « Chef a deux fenêtres ouvertes… » : ferme-en une.
 - « Phrase trop longue, elle n'est pas partie. » : plus de 800 caractères.
+- « Phrase impossible à taper, elle n'est pas partie. » : la reconnaissance a écrit un caractère qu'on ne tape pas dans une
+  fenêtre (un retour à la ligne, une touche de contrôle). Redis-la.
+- « Phrase remplacée. » : une nouvelle phrase a pris la place de celle qui attendait.
+- « Je ne vois pas ta phrase chez Chef, sa réponse ne sera pas lue. » : elle a quitté la case de saisie mais n'est pas
+  arrivée dans sa conversation comme une question à part (il venait sans doute de commencer un travail). Regarde l'écran.
+- « Je ne trouve pas la fenêtre de Chef, ta phrase n'est pas partie. » : sa session ne tourne plus dans la fenêtre où elle
+  a démarré. Rien n'est tapé ailleurs.
 - « Je n'ai pas compris. » : la reconnaissance a échoué sur cette phrase.
 - « Le casque a été coupé. Ce qui a été dit pendant est perdu. » : le casque est revenu après une coupure.
 - « La reconnaissance vocale s'est arrêtée. Elle redémarre si elle peut. » : l'écoute est tombée et redémarre seule

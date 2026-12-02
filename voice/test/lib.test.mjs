@@ -8,7 +8,7 @@ import { join, dirname } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
 const DIR = process.env.VOICE_DIR || join(dirname(fileURLToPath(import.meta.url)), "..")
-const { route, typedText, stopToRead, forTheEar, parts, isEcho, LIMITS: L } = await import(pathToFileURL(join(DIR, "lib.mjs")).href)
+const { route, typedText, stopToRead, forTheEar, parts, isEcho, playerArgv, captureArgv, LIMITS: L } = await import(pathToFileURL(join(DIR, "lib.mjs")).href)
 const only = (() => { const i = process.argv.indexOf("--only"); return i > 0 ? process.argv[i + 1] : null })()
 let failed = 0
 const claim = (name, fn) => {
@@ -98,6 +98,52 @@ claim("typed.limits", () => {
 	const ok = typedText("x".repeat(L.MAX_CHARS - L.PREFIX.length)), over = typedText("x".repeat(L.MAX_CHARS - L.PREFIX.length + 1))
 	const nl = typedText("a\nb"), bs = typedText("a\\b")
 	return ok.ok && ok.text.startsWith("[vocal] ") && !over.ok && over.why === "too long" && !nl.ok && !bs.ok || JSON.stringify([ok.ok, over, nl, bs])
+})
+
+// S1 (review 1): every control, separator and bidi override refused, ONE BY ONE (a mutant keeping `\n` and dropping `\r`
+// must redden: `\r` is Enter); the positive control - French as Whisper writes it - goes through untouched
+claim("typed.control", () => {
+	const bad = { CR: "\r", LF: "\n", TAB: "\t", "ESC [Z (Shift+Tab)": "\x1b[Z", "Ctrl-C": "\x03", "Ctrl-U": "\x15", DEL: "\x7f", NUL: "\x00",
+		"C1 CSI": "\x9b", NEL: "\x85", LS: "\u2028", PS: "\u2029", RLO: "\u202e", LRE: "\u202a", LRI: "\u2066", PDI: "\u2069", backslash: "\\" }
+	const through = Object.entries(bad).filter(([, c]) => typedText(`a${c}b`).ok).map(([k]) => k)
+	const fr = "Crème brûlée : 2 œufs « bio », l'été… à 180 °C — 3 € ?"
+	const good = typedText(fr)
+	return !through.length && good.ok && good.text === `[vocal] ${fr}` || JSON.stringify({ through, good })
+})
+// N1 (review 1): the phrase after a name said alone passes the level and confidence gates - against the lone name's level
+claim("lone.gated", () => {
+	const st = { ...base(), ref: {}, lone: { agent: "Chef", until: T + 5000, level: -20 } }
+	const far = route(seg("Tu me passes le sel ?", { level_db: -60 }), st, T)
+	const noise = route(seg("Tu me passes le sel ?", { no_speech_prob: 0.95, avg_logprob: -2 }), st, T)
+	const near = route(seg("Combien de sel ?", { level_db: -22 }), st, T)
+	return far.act === "drop" && noise.act === "drop" && near.act === "send" && near.agent === "Chef" || JSON.stringify([far, noise, near])
+})
+// N3 (review 1): a "oui" / "non" for the parts, unnamed, passes the same gates (not the count: it is no phrase to type)
+claim("parts.gated", () => {
+	const st = { ...open(T), parts: { agent: "Chef", left: 1 }, run: { Chef: 2 } }
+	const far = route(seg("Oui.", { level_db: -60 }), st, T), noise = route(seg("Non.", { no_speech_prob: 0.95 }), st, T)
+	const near = route(seg("Oui.", { level_db: -21 }), st, T), named = route(seg("Chef, non.", { level_db: -60 }), st, T)
+	return far.act === "drop" && noise.act === "drop" && near.act === "more" && named.act === "enough" || JSON.stringify([far, noise, near, named])
+})
+// N2 (review 1): Whisper's silence phrases never pass the window unnamed; a named phrase with the same words still goes
+claim("follow.silence", () => {
+	const a = route(seg("Sous-titres réalisés par la communauté d'Amara.org"), open(T), T)
+	const b = route(seg("Merci d'avoir regardé cette vidéo !"), open(T), T)
+	const lone = route(seg("Sous-titrage ST' 501"), { ...base(), lone: { agent: "Chef", until: T + 5000, level: -20 } }, T)
+	const ok = route(seg("Et pour le riz ?"), open(T), T), named = route(seg("Chef, merci d'avoir regardé cette vidéo."), base(), T)
+	return a.act === "drop" && b.act === "drop" && lone.act === "drop" && ok.act === "send" && named.act === "send" || JSON.stringify([a, b, lone, ok, named])
+})
+// N5 (review 1): a hyphen right after the name is part of a word; a hyphen after a space is a pause
+claim("route.hyphen", () => {
+	const a = route(seg("Chef-d'œuvre, ce gâteau."), base(), T), b = route(seg("Chef‑d’œuvre, ce gâteau."), base(), T)
+	const c = route(seg("Chef - combien de sel ?"), base(), T), d = route(seg("Chefs, à table !"), base(), T)
+	return a.act === "drop" && b.act === "drop" && c.act === "send" && c.text === "combien de sel ?" && d.act === "drop" || JSON.stringify([a, b, c, d])
+})
+// S2 (review 1): the player and the capture pinned to their device by NAME, never moved, never fallen back to the default
+claim("device.pinned", () => {
+	const pl = playerArgv("casque-sortie", 22050), ca = captureArgv("casque-micro")
+	const pinned = (a, dev) => a[a.indexOf("--target") + 1] === dev && /node\.dont-reconnect = true/.test(a[a.indexOf("-P") + 1]) && /node\.dont-fallback = true/.test(a[a.indexOf("-P") + 1])
+	return pl[0] === "pw-play" && ca[0] === "pw-record" && pinned(pl, "casque-sortie") && pinned(ca, "casque-micro") || JSON.stringify([pl, ca])
 })
 
 // ── F1: which Stop is read ──────────────────────────────────────────────────────────────────────────────────────
@@ -209,6 +255,15 @@ claim("install.check", () => {
 		install(x.env, x.agent, "--remove")
 		const after = install(x.env, x.agent, "--check").status
 		return none === 1 && c.status === 0 && j.installed === true && j.name === "Chef" && after === 1 || JSON.stringify({ none, c: c.stdout, after })
+	} finally { rmSync(x.d, { recursive: true, force: true }) }
+})
+// S6 (the leader's E2, measured on Claude Code 2.1.334): --lockdown says the trust dialog and its default; without it, nothing
+claim("install.lockdown-warns", () => {
+	const x = sandbox()
+	try {
+		const locked = install(x.env, x.agent, "--name", "Chef", "--lockdown").stdout, plain = install(x.env, x.other, "--name", "Work").stdout
+		const warns = (o) => /trust dialog/.test(o) && /No, continue without these permissions/.test(o) && /hooks do not run until it is answered/.test(o)
+		return warns(locked) && !warns(plain) && /is on the voice/.test(plain) || JSON.stringify({ locked, plain })
 	} finally { rmSync(x.d, { recursive: true, force: true }) }
 })
 claim("install.names", () => {
