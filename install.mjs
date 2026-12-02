@@ -447,7 +447,7 @@ try {
 				// keyed on the path, because an update command nobody can run is worth knowing.
 				if (said !== \`missing:\${mine.from}\`) {
 					notices.push(\`Claude Toolbox: this bus is \${mine.label}, and I could NOT check whether it is current — \${clog} is unreadable or gone. That is not the same as being up to date.\`)
-					marks.push([mark, \`missing:\${mine.from}\\n\`])
+					marks.push([mark, \`missing:\${mine.from}\\n\`, notices.length - 1])
 				}
 			// KEYED ON THE LABEL, NOT THE PRINT — and the first version keyed on the print,
 			// which was measured saying *"your bus is 2026-09-05.1 and 2026-09-05.1 is
@@ -465,7 +465,7 @@ try {
 					\`  what changed: \${clog}\\n\` +
 					\`  update:       node \${join(mine.from, "install.mjs")} \${projectRoot}\\n\` +
 					\`  said once for this version, not again.\`)
-				marks.push([mark, head.label + "\\n"])
+				marks.push([mark, head.label + "\\n", notices.length - 1])
 			}
 		}
 	} catch { /* a version check must never break a session */ }
@@ -537,20 +537,55 @@ try {
 // of what the harness sees.
 // Bounded HERE, on this side of spawn (review #12 A1): a NUL in one made spawnSync throw and a 140 kB one gave E2BIG,
 // status null - the mail left waiting and nothing said so. And if the spawn fails anyway, deliver without them.
-// A NET, NOT A BOUND: the release note above is composed under its own, and the bus keeps as many (stubNotices). The others
-// keep the 1 500 they had - the introduction is paid at EVERY start, and team.mjs's line in it has no bound of its own. A136.
-// AND THE BUS SHOWS SIX (stubNotices): it showed four, this file can push five at once (both git answers, the version, the
-// release note), and the release note - pushed last - was the one dropped, in silence. Six = this file's push sites. A138.
-for (let i = 0; i < notices.length; i++) notices[i] = String(notices[i]).replace(/\\u0000/g, "").slice(0, i === newsAt ? ${NOTICE_MAX} : 1500)
-let delivered = forward(raw, notices)
-// A MARK SAYS A NOTICE WAS SHOWN, so only the spawn that CARRIED them may write it (round 1b of FINDINGS.md#notice-cut): the
-// fallback below delivered without them and still marked them seen - a release note never shown, never said again. A137.
-const shown = !delivered.error
+// NETS, NOT BOUNDS: the release note is composed under its own; every other notice under OTHER_MAX, and one that meets it
+// SAYS so (round 2, F7). They strip what the bus strips (stubNotices), so the text sent is the text shown. A136, A141.
+const netCut = (s, cap) => {
+	s = String(s).replace(/[\\u0000-\\u0008\\u000b-\\u001f\\u007f]/g, "")
+	if (s.length <= cap) return s
+	const said = (k) => \`\\n… (this notice cut: \${k} of \${s.length} characters)\`
+	let k = cap - said(cap).length
+	if (s.charCodeAt(k - 1) >= 0xd800 && s.charCodeAt(k - 1) <= 0xdbff) k--
+	return s.slice(0, k) + said(k)
+}
+for (let i = 0; i < notices.length; i++) notices[i] = netCut(notices[i], i === newsAt ? ${NOTICE_MAX} : ${OTHER_MAX})
+// ONE STRING, ONE BOUND (FINDINGS.md#notice-cut, round 2, F1). Claude Code hands a SessionStart's additionalContext over
+// 10 000 characters to the model as a file path and a 2 000-character preview, and the bus writes ONE string - the mail first,
+// then these notices. So the bus's output is CAPTURED and bounded here, where both halves are known (the bus has 2 bytes left,
+// A22): over CONTEXT_MAX the notices go, the last pushed first, replaced by one line naming them; the mail is never touched (it
+// is already drained). A notice the bus did not show - past its count, or a bus that changed - is named the same way.
+// A MARK SAYS "SHOWN" (round 1b, A137; F2): it is written only for a notice whose text is in the string handed on, that string
+// under the bound, from a bus that exited 0 - a bus that exits 0 having printed nothing (a config mid-edit, a name off the
+// roster) marks nothing. ANY fault here hands on the bus's bytes unchanged: a notice path never costs mail. A139.
+let delivered = forward(raw, notices, true), sent = notices
 if (delivered.error && notices.length) {
 	process.stderr.write(\`claude-comm: the bus could not be started WITH its notices (\${delivered.error.code || delivered.error.message}); delivering without them.\\n\`)
-	delivered = forward(raw, [])
+	delivered = forward(raw, [], true)
+	sent = []
 }
-if (delivered.status === 0 && shown) for (const [f, c] of marks) { try { writeFileSync(f, c) } catch {} }
+const busOut = delivered.stdout ? String(delivered.stdout) : ""
+let handed = busOut, shownCtx = null
+try {
+	const j = JSON.parse(busOut), hs = j && j.hookSpecificOutput
+	if (hs && typeof hs.additionalContext === "string") {
+		const ctx = hs.additionalContext, tail = (k) => sent.slice(0, k).join("\\n\\n")
+		let k = sent.length
+		while (k > 0 && ctx !== tail(k) && !ctx.endsWith("\\n\\n" + tail(k))) k--
+		const mail = k ? ctx.slice(0, ctx.length - tail(k).length) : ctx ? ctx + "\\n\\n" : ""
+		const keep = sent.slice(0, k), gone = []
+		for (let i = k; i < sent.length; i++) gone.push(i)
+		const nameOf = (i) => i === newsAt ? newsName : JSON.stringify(sent[i].split("\\n")[0].slice(0, 60) + "…")
+		const build = () => mail + [...keep, ...(gone.length ? [\`[claude-comm] \${gone.length} notice\${gone.length > 1 ? "s" : ""} did not fit this start \` +
+			\`(Claude Code hands a start's context over 10 000 characters to the model as a preview, and the mail comes first) - said again at your next \` +
+			\`start: \${gone.map(nameOf).join("; ")}.\`] : [])].join("\\n\\n")
+		let out = gone.length ? build() : ctx
+		while (out.length > ${CONTEXT_MAX} && keep.length) { keep.pop(); gone.unshift(keep.length); out = build() }
+		shownCtx = out
+		if (out !== ctx) handed = JSON.stringify({ ...j, hookSpecificOutput: { ...hs, additionalContext: out } })
+	}
+} catch { handed = busOut; shownCtx = null }
+process.stdout.write(handed)
+if (delivered.status === 0 && shownCtx !== null && shownCtx.length <= ${CONTEXT_MAX})
+	for (const [f, c, i] of marks) if (sent[i] && shownCtx.includes(sent[i])) { try { writeFileSync(f, c) } catch {} }
 
 try {
 	let p = {}
