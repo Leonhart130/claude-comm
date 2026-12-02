@@ -5312,7 +5312,8 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		let atStart = false, dialogNow = false, blankNow = false, dialogDone = false, enters = 0, cleared = false, wordsDone = false
 		// `dialogOnPrompt`: the prompt's characters go into the box UNDRAWN until its dialog is up, so no frame shows any of it before the
 		// dialog and no reading can (12-02, clean-05 of the A126 triage: drawn per character, a loaded relay read it whole in the gap before
-		// the dialog, pressed Ctrl+A and took the other path). `promptDrawn`: the most of it any frame showed first, in `<keys>.onprompt`
+		// the dialog, pressed Ctrl+A and took the other path). `promptDrawn`: the most of it any frame showed first, in `<keys>.onprompt`,
+		// which A126's dialogBeforeTheFirstReading requires to be 0
 		let promptDrawn = 0
 		const WD = c.width || 40, chunks = () => { const o = []; for (let i = 0; i < line.length; i += WD) o.push(line.slice(i, i + WD)); return o }
 		const boxText = () => {
@@ -5623,6 +5624,8 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	// A126 — THE RELAY IN A BOX THAT HIDES ITS START (`#hidden-head`, its relay half). The 52 mutants of 11-14 left 9 of relay.mjs's
 	// alive: nothing drove a relay into such a box. Each scenario one variable against `capNominal`, the box 3 lines of 40 columns.
 	const k126 = (k, tail) => keys(k) === `/clear\r${say(k)}${tail}`
+	// how much of the prompt the fake's frames showed before its `dialogOnPrompt` dialog (`<keys>.onprompt`); no file: no dialog came
+	const onPrompt = (k) => { try { return JSON.parse(readFileSync(join(r95, `${k}.keys.onprompt`), "utf8")) } catch { return {} } }
 	const ok126 = b95 ? {
 		startSeenThenRelayed: rec("capNominal").relayed === true && k126("capNominal", "\x01\r") && (rec("capNominal").prompt_start || {}).seen === true,
 		// refused after its Ctrl+A, the words in front of its start - or at once, on a frame drawn mid-typing that shows "yes " in front of a
@@ -5653,8 +5656,11 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		dialogAteTheKeyThenRelayed: rec("capDialogEats").relayed === true && k126("capDialogEats", "\x01\x01\r"),
 		// words typed after the prompt before its first reading: no Enter, nothing sent, said
 		wordsAtTheEndRefused: rec("capWordsAtEnd").relayed === false && k126("capWordsAtEnd", "") && /in the box with it/.test(why("capWordsAtEnd")),
-		// a dialog before the first reading: the box back within 20 s, relayed; past them, no Enter into it (the eleventh review)
-		dialogBeforeTheFirstReading: rec("capDialogFirst").relayed === true && k126("capDialogFirst", "\x01\r") &&
+		// a dialog before the first reading: the box back within 20 s, relayed; past them, no Enter into it (the eleventh review).
+		// Its precondition ASSERTED, not trusted to the fake: the dialog came, and no frame showed any of the prompt before it (12-02:
+		// drawn per character, a loaded relay read it whole in that gap, pressed Ctrl+A and took the other path)
+		dialogBeforeTheFirstReading: onPrompt("capDialogFirst").drawn === 0 && onPrompt("capDialogFirstLong").drawn === 0 &&
+			rec("capDialogFirst").relayed === true && k126("capDialogFirst", "\x01\r") &&
 			rec("capDialogFirstLong").relayed === false && k126("capDialogFirstLong", "") && /no box was seen within 20 s/.test(why("capDialogFirstLong")),
 		// THE THIRTEENTH REVIEW: the prompt exactly fills the box's 3 lines, a person's line hidden above it: its start asked for anyway, theirs
 		exactFillStillChecked: say("capExactFill").length === 120 && rec("capExactFill").relayed === false && k126("capExactFill", "\x01\x05") && /in front of it/.test(why("capExactFill")),
