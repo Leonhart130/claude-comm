@@ -6260,3 +6260,13 @@ the introduction is paid at every start. Why 2 400: it was the body bound alread
 the note, never the bound) and the mechanism (cut said, pointer, footer; skipped named; the bound at its edge, kept by the bus,
 printed by `--release`). Each leg red on efdca9b's code with the arm byte-identical, or on a one-variable mutant
 (`exchange/BUILD-notice-cut.md`). The same census through the new stub: 73 whole, 2 cut and said, 0 silent. **Open:** the gate is red until an entry under 2 400 is stamped above `2026-11-29.2`.
+
+**Round 1b, two more ways a note was lost.** (1) When the bus's spawn WITH the notices failed, the stub delivered without
+them and still wrote every mark: a note marked seen, never shown. Once each notice is capped the road left is E2BIG from the
+environment; A137 pads the environment until the spawn fails with the notices and succeeds without them (found by bisection:
+2 086 912 B here, under a 2 MiB limit) - efdca9b and round 1 wrote the mark, and the next start said nothing. The marks are now
+written only when the spawn that carried them ran. (2) `stubNotices` showed four, and the stub can push five at once
+(introduction, git's two answers, version-behind, release note): the release note, pushed last, was dropped in silence. A138
+fires the five through a git that exits 1 having printed a tracked file. The bus now shows six - the stub's push sites, and a
+seventh reddens A138 before it is dropped in the field; one digit, the bus still 57 998 B. The worst case handed at one start is
+now five notices, up to 10 000 characters before the mail.
