@@ -26,8 +26,9 @@ const { forTheEar, parts } = await import(pathToFileURL(join(DIR, "lib.mjs")).hr
 const nap = (ms) => new Promise((r) => setTimeout(r, ms))
 const until = async (fn, ms, step = 50) => { for (const t = Date.now(); Date.now() - t < ms; await nap(step)) { const v = fn(); if (v) return v } return fn() }
 const lines = (p) => { try { return readFileSync(p, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) } catch { return [] } }
-const LIM = { WAIT_MS: 4000, ECHO_MARGIN_MS: 300, AWAIT_MS: 6000 }
 const FOLLOW = 5000   // the chef's --follow-ms on the bench (20 000 in the field)
+// « Je continue ? » stays open as long as the bench's follow-up window (both 20 s in the field)
+const LIM = { WAIT_MS: 6000, ECHO_MARGIN_MS: 300, AWAIT_MS: 6000, IDLE_GRACE_MS: 1000, PARTS_ASK_MS: FOLLOW }
 
 const results = []
 // --only: the run ends at its claim's verdict - a mutant that breaks an early step would otherwise sit through every later wait
@@ -136,6 +137,8 @@ const SCEN = {
 	notify: ["fail.notification"],
 	other: ["stop.other-prompt", "fail.noreply"],
 	queue: ["queue.both-read"],
+	idle: ["wait.ends-idle"],
+	whole: ["queue.whole"],
 	window: ["window.other", "typist.reused-pid"],
 	nochef: ["fail.whisper", "fail.toolong", "fail.absent", "fail.stt-died"],
 }
@@ -293,13 +296,20 @@ if (want("notify")) await scenario("notify", async (s) => {
 	claim("fail.notification", s.said().includes("Chef attend une réponse à l'écran."), JSON.stringify(s.said()))
 })
 
-// ── OTHER: a turn whose last real prompt is not the phrase typed is not read; no reply at all is said ───────────────
+// ── OTHER: a turn whose last real prompt is not the phrase typed is not read - its wait ends when the turn does, said;
+// a turn that never ends: AWAIT_MS, the last resort, said ────────────────────────────────────────────────────────────
 if (want("other")) await scenario("other", async (s) => {
 	const c = await s.chef({ script: [{ match: "clavier", mode: "otherFirst", reply: "Réponse au message tapé au clavier." }] })
 	s.say("Chef, test clavier.")
 	await until(() => c.typed().length, 10000)
-	await nap(2500)
-	claim("stop.other-prompt", c.typed().length === 1 && !s.said().some((x) => /tapé au clavier/.test(x)) && s.ev("stop", (x) => x.read === false).length >= 1, JSON.stringify(s.said()))
+	await until(() => s.said().some((x) => /a fini sans répondre/.test(x)), 8000)
+	claim("stop.other-prompt", c.typed().length === 1 && !s.said().some((x) => /tapé au clavier/.test(x)) && s.ev("stop", (x) => x.read === false).length >= 1 &&
+		s.said().includes("Chef a fini sans répondre à ta phrase."), JSON.stringify(s.said()))
+	await c.close()
+	await nap(500)
+	const c2 = await s.chef({ script: [{ match: "silence", busyMs: 1e9 }] })
+	s.say("Chef, test du silence.")
+	await until(() => c2.typed().length, 10000)
 	await until(() => s.said().some((x) => /n'a pas répondu/.test(x)), LIM.AWAIT_MS + 8000)
 	claim("fail.noreply", s.said().includes("Chef n'a pas répondu."), JSON.stringify(s.said()))
 })
@@ -319,6 +329,42 @@ if (want("queue")) await scenario("queue", async (s) => {
 	// the positive control: the second phrase really waited DURING the first one's turn
 	claim("queue.both-read", ia >= 0 && ib > ia && JSON.stringify(c.typed()) === JSON.stringify(["[vocal] combien de temps pour les pâtes ?", "[vocal] et pour le riz ?"]) &&
 		order.slice(0, firstRead).includes("waiting") && secondTyped > firstRead && !said.some((t) => /n'a pas répondu/.test(t)), JSON.stringify({ said, typed: c.typed(), order }))
+})
+
+// ── IDLE (V2-1, review 2): a turn ended with NO Stop (Esc) - its wait ends in seconds, said; the phrase behind it typed ──
+if (want("idle")) await scenario("idle", async (s) => {
+	const R = "Un tour de moulin."
+	const c = await s.chef({ script: [{ match: "minuteur", mode: "interrupt", busyMs: 1500 }, { match: "poivre", reply: R }] })
+	s.say("Chef, mets un minuteur de dix minutes.")
+	await until(() => c.typed().length >= 1 && s.ev("typed").length >= 1, 15000)
+	s.say("Chef, et le poivre ?")                          // its turn running: this one waits
+	await until(() => s.said().includes(forTheEar(R)), 15000)
+	await nap(300)
+	const said = s.said(), ENDED = "Chef a fini sans répondre à ta phrase.", ie = said.indexOf(ENDED), ir = said.indexOf(forTheEar(R))
+	const order = s.events.filter((e) => e.ev === "waiting" || e.ev === "wait-ended" || e.ev === "typed").map((e) => e.ev)
+	// the positive control: the second phrase really waited while the first turn ran, and was typed only after its wait ended
+	claim("wait.ends-idle", ie >= 0 && ir > ie && said.filter((t) => t === ENDED).length === 1 && JSON.stringify(c.typed()) === JSON.stringify(["[vocal] mets un minuteur de dix minutes.", "[vocal] et le poivre ?"]) &&
+		order.indexOf("waiting") < order.indexOf("wait-ended") && order.lastIndexOf("typed") > order.indexOf("wait-ended") && !said.some((t) => /occupé|n'a pas répondu/.test(t)),
+		JSON.stringify({ said, typed: c.typed(), order }))
+})
+
+// ── WHOLE (V2-2, review 2): a first reply in two parts, a phrase waiting - the reading whole, « Oui. » to its parts ──────
+if (want("whole")) await scenario("whole", async (s) => {
+	const RA = Array.from({ length: 6 }, (_, i) => `Étape ${i + 1} : fais revenir les oignons doucement dans le beurre, sans les colorer, pendant cinq bonnes minutes.`).join(" ")
+	const RB = "Pour le riz : douze minutes.", PA = parts(forTheEar(RA))
+	const c = await s.chef({ script: [{ match: "sauce", reply: RA, busyMs: 1500 }, { match: "riz", reply: RB }] })
+	s.say("Chef, la recette de la sauce ?")
+	await until(() => c.typed().length >= 1 && s.ev("typed").length >= 1, 15000)
+	s.say("Chef, et pour le riz ?")
+	await until(() => s.ev("read-end", (e) => e.part === 0 && e.more).length, 15000)
+	await nap(LIM.ECHO_MARGIN_MS + 200)
+	s.say("Oui.")                                           // the owner answers reply 1's « Je continue ? »
+	await until(() => s.said().includes(forTheEar(RB)), 15000)
+	await nap(300)
+	const said = s.said(), i1 = said.indexOf(`${PA[0]} Je continue ?`), i2 = said.findIndex((t) => t.startsWith(PA[1].slice(0, 40))), ib = said.indexOf(forTheEar(RB))
+	const order = s.events.filter((e) => e.ev === "typed" || e.ev === "reading-end").map((e) => e.ev)
+	claim("queue.whole", PA.length === 2 && i1 >= 0 && i2 > i1 && ib > i2 && JSON.stringify(c.typed()) === JSON.stringify(["[vocal] la recette de la sauce ?", "[vocal] et pour le riz ?"]) &&
+		order.indexOf("typed", 1) > order.indexOf("reading-end"), JSON.stringify({ said: said.map((t) => t.slice(0, 50)), typed: c.typed(), order }))
 })
 
 // ── WINDOW (S3, review 1): the binding's guards, each with the real typist at a real window ──────────────────────────

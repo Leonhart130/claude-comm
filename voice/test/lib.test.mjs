@@ -116,7 +116,8 @@ claim("lone.gated", () => {
 	const far = route(seg("Tu me passes le sel ?", { level_db: -60 }), st, T)
 	const noise = route(seg("Tu me passes le sel ?", { no_speech_prob: 0.95, avg_logprob: -2 }), st, T)
 	const near = route(seg("Combien de sel ?", { level_db: -22 }), st, T)
-	return far.act === "drop" && noise.act === "drop" && near.act === "send" && near.agent === "Chef" || JSON.stringify([far, noise, near])
+	// `unclear`: the listener says « Je n'ai pas compris. » for it (V2-4, armed in listener.test.mjs)
+	return far.act === "drop" && far.unclear === true && noise.act === "drop" && noise.unclear === true && near.act === "send" && near.agent === "Chef" || JSON.stringify([far, noise, near])
 })
 // N3 (review 1): a "oui" / "non" for the parts, unnamed, passes the same gates (not the count: it is no phrase to type)
 claim("parts.gated", () => {
@@ -132,6 +133,12 @@ claim("follow.silence", () => {
 	const lone = route(seg("Sous-titrage ST' 501"), { ...base(), lone: { agent: "Chef", until: T + 5000, level: -20 } }, T)
 	const ok = route(seg("Et pour le riz ?"), open(T), T), named = route(seg("Chef, merci d'avoir regardé cette vidéo."), base(), T)
 	return a.act === "drop" && b.act === "drop" && lone.act === "drop" && ok.act === "send" && named.act === "send" || JSON.stringify([a, b, lone, ok, named])
+})
+// V2-7 (review 2): the WHOLE phrase must be a silence phrase - the owner's sentence that starts like one still goes
+claim("silence.whole", () => {
+	const a = route(seg("Merci d'avoir regardé le four, et maintenant ?"), open(T), T), b = route(seg("Abonnez-vous à quoi ?"), open(T), T)
+	const c = route(seg("Merci d'avoir regardé cette vidéo !"), open(T), T), d = route(seg("Sous-titrage ST' 501"), open(T), T)
+	return a.act === "send" && b.act === "send" && c.act === "drop" && d.act === "drop" || JSON.stringify([a, b, c, d])
 })
 // N5 (review 1): a hyphen right after the name is part of a word; a hyphen after a space is a pause
 claim("route.hyphen", () => {

@@ -48,6 +48,11 @@ function answer(prompt) {
 			hook(c.hookEvent, { ...base(), hook_event_name: "StopFailure", error: "rate_limit", last_assistant_message: "API Error: Rate limit reached" })
 			return
 		}
+		if (s.mode === "interrupt") {
+			// Esc at the PC (or "No" to a permission): the turn ends with this row and NO Stop hook (round 3, V2-1)
+			user([{ type: "text", text: "[Request interrupted by user]" }])
+			return
+		}
 		if (s.mode === "notify") {
 			hook(c.hookEvent, { ...base(), hook_event_name: "Notification", notification_type: "permission_prompt", message: "Claude needs your permission to use Bash" })
 			dialog = true; draw()

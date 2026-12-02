@@ -49,9 +49,12 @@ Le bouton qui coupe le micro du casque reste l'interrupteur sûr : micro coupé,
 - **Sans le nom**, la phrase ne part que dans les 20 secondes après une réponse lue, et deux fois de suite au plus.
   Ensuite, redis le nom. Une phrase dite loin du micro (la télé, quelqu'un d'autre) ne part pas.
 - **« Chef. »** tout seul : il répond « Oui ? », et ta phrase suivante part au chef, si elle est dite près du micro.
-- **Une deuxième phrase pendant qu'il travaille** attend sa réponse à la première (un bip grave), puis part : les deux
-  réponses sont lues, dans l'ordre. Une troisième phrase avant que la deuxième parte la remplace (« Phrase remplacée. »).
+  Sinon, il dit « Je n'ai pas compris. » : redis « Chef. ».
+- **Une deuxième phrase pendant qu'il travaille** attend (un bip grave) : sa réponse à la première, puis la fin de sa
+  lecture, puis elle part. Les deux réponses sont lues entières, dans l'ordre. Une troisième phrase avant que la deuxième
+  parte la remplace (« Phrase remplacée. »).
 - **Une longue réponse** est lue par morceaux. Après « Je continue ? », dis « oui » ou « la suite », ou « non », près du micro.
+  Sans réponse pendant 20 secondes, la lecture s'arrête là. Ton « oui » va toujours à la lecture, jamais au chef.
 - **« Work, … »** ne part jamais au chef. Une phrase qui ne commence pas par un nom est jetée.
 - Le chef commence sa réponse par ce qu'il a compris (« Pour les pâtes : … ») : c'est ta seule vérification loin de
   l'écran. S'il a mal compris, redis la phrase.
@@ -82,6 +85,12 @@ Le bouton qui coupe le micro du casque reste l'interrupteur sûr : micro coupé,
   arrivée dans sa conversation comme une question à part (il venait sans doute de commencer un travail). Regarde l'écran.
 - « Je ne trouve pas la fenêtre de Chef, ta phrase n'est pas partie. » : sa session ne tourne plus dans la fenêtre où elle
   a démarré. Rien n'est tapé ailleurs.
+- « Chef a fini sans répondre à ta phrase. » : son tour s'est arrêté sans réponse à ta phrase (Échap au PC, une permission
+  refusée, une question tapée au PC en même temps, ou `/clear`). Ta phrase suivante, s'il y en a une, part juste après.
+- « Chef n'est plus là, sa réponse ne sera pas lue. » : sa session s'est arrêtée pendant que tu attendais sa réponse.
+- « Chef n'a pas répondu. » : toujours rien au bout d'un quart d'heure.
+- « Le micro ne répond plus. » : le micro du casque n'envoie plus rien. L'écoute le relance toute seule ; si ça dure,
+  débranche et rebranche le casque.
 - « Je n'ai pas compris. » : la reconnaissance a échoué sur cette phrase.
 - « Le casque a été coupé. Ce qui a été dit pendant est perdu. » : le casque est revenu après une coupure.
 - « La reconnaissance vocale s'est arrêtée. Elle redémarre si elle peut. » : l'écoute est tombée et redémarre seule

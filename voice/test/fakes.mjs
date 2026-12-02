@@ -80,14 +80,32 @@ if (role === "stt") {
 		try { plan = { ...plan, ...JSON.parse(readFileSync(b, "utf8")) } } catch {}
 		appendFileSync(a, JSON.stringify({ at: now(), phase: "start", text: o.text }) + "\n")
 		setTimeout(() => {
+			// taken AND proved: the session wrote the user row, as Claude Code does at Enter - in the transcript its registration
+			// names (round 3: the listener reads the turn's state there). Not proved: no row (S5's shape)
+			if (plan.answer.taken && plan.answer.proved && process.env.VOICE_RUNTIME) try {
+				const reg = JSON.parse(readFileSync(`${process.env.VOICE_RUNTIME}/reg/${o.pid}.json`, "utf8"))
+				if (reg.transcript) appendFileSync(reg.transcript, JSON.stringify({ type: "user", message: { role: "user", content: o.text } }) + "\n")
+			} catch {}
 			appendFileSync(a, JSON.stringify({ at: now(), phase: "end", text: o.text, answer: plan.answer }) + "\n")
 			process.stdout.write(JSON.stringify(plan.answer) + "\n", () => process.exit(0))
 		}, plan.delay || 0)
 	})
+} else if (role === "capture") {
+	// listener.test.mjs's pw-record: `capture <deaf-flag> <starts.jsonl>` - steady non-zero PCM on stdout; once the flag file
+	// exists it goes DEAF FOR GOOD (alive, writing nothing: a pw-record refused its device and never exited, V2-6). Only a
+	// NEW process started after the flag is gone writes again
+	appendFileSync(b, JSON.stringify({ at: now(), pid: process.pid }) + "\n")
+	let deaf = existsSync(a)
+	setInterval(() => {
+		if (deaf || (deaf = existsSync(a))) return
+		process.stdout.write(Buffer.alloc(640, 0x11))
+	}, 20)
 } else if (role === "player") {
 	let first = null, n = 0
 	process.stdin.on("data", (d) => { if (first === null) first = now(); n += d.length })
 	process.stdin.on("end", () => {
+		// `player <played.jsonl> [<hang-flag>]`: with the flag there it never exits - a pw-play that hangs (round 3)
+		if (b && existsSync(b)) { setInterval(() => {}, 1e6); return }
 		const ms = Math.round(n / 44.1)
 		setTimeout(() => { appendFileSync(a, JSON.stringify({ first, end: now(), bytes: n }) + "\n"); process.exit(0) }, ms)
 	})

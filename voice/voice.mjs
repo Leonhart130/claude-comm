@@ -30,7 +30,9 @@ import { homedir } from "node:os"
 import { fileURLToPath } from "node:url"
 import { createInterface } from "node:readline"
 import { LIMITS as BASE, route, typedText, stopToRead, forTheEar, parts, runtimeDir, playerArgv, captureArgv } from "./lib.mjs"
-import { registrations, roster } from "./reg.mjs"
+import { registrations, roster, lookupOf } from "./reg.mjs"
+// the typist's own reader of a session's turn (rule 6): `idle`, `ending` (a reply whose Stop hooks still run), `busy`
+import { readTurn } from "../bin/wake.mjs"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ARGV = process.argv.slice(2)
@@ -85,10 +87,11 @@ function bindingOf(name) {
 // ── STATE (lib.mjs's `route` reads it; only this file writes it) ────────────────────────────────────────────────────
 const st = { names: [], follow: {}, window: null, run: {}, ref: {}, lone: null, lastReply: null, parts: null }
 const pending = new Map()     // agent -> { text, since, phraseEnd, running, waitSaid }   at most ONE phrase waits per agent (F6)
-// pid -> { agent, typed, since, sent }: the ONE phrase typed into that session whose Stop is awaited (F1). Set before its
-// first key (a Stop that comes at once is not missed), `sent` once the typist proves it. While a sent phrase's Stop is not
-// decided, the next phrase for that session WAITS (B1, review 1 + the leader's real-session e2e, 12-02): typed at once, it
-// would take the text F1 compares, and the first reply would be lost without a word. Both are read, in order.
+// pid -> { agent, typed, since, sent, regAt, idleSince }: the ONE phrase typed into that session whose Stop is awaited (F1).
+// Set before its first key (a Stop that comes at once is not missed), `sent` once the typist proves it. While a sent phrase's
+// wait is not ended, the next phrase for that session WAITS (B1): typed at once, it would take the text F1 compares, and the
+// first reply would be lost without a word. Every sent phrase's wait ENDS, boundedly (V2-1): see `sweep`.
+// A slot NOT sent lives only while its phrase is pending: that phrase's own attempt decides it.
 const awaiting = new Map()
 let headset = true, stopping = false, sttReady = false
 
@@ -124,12 +127,17 @@ async function pump() {
 	if (it.onEnd) try { it.onEnd(end) } catch {}
 	pump()
 }
+// A sound's player that never exits (a pw-play whose device went, S2) would stall the queue: every sound after it, the
+// reading - and every phrase that waits for the reading, whose wait does not count while it reads (V2-2). So each player is
+// killed past its sound's length + PLAYER_SLACK_MS, and Piper past TTS_MAX_MS: the queue always moves on (round 3).
+const capPlayer = (p, bytes) => setTimeout(() => { log("player-stuck", { bytes }); try { p.kill("SIGKILL") } catch {} }, bytes / (RATE_OUT * 2) * 1000 + L.PLAYER_SLACK_MS)
 function playPcm(pcm) {
 	return new Promise((resolve) => {
 		const p = spawn(PLAYER[0], PLAYER.slice(1), { stdio: ["pipe", "ignore", "ignore"] })
 		player = p
+		const cap = capPlayer(p, pcm.length)
 		p.on("error", () => resolve())
-		p.on("close", () => { player = null; resolve() })
+		p.on("close", () => { clearTimeout(cap); player = null; resolve() })
 		p.stdin.on("error", () => {})
 		p.stdin.end(pcm)
 	})
@@ -151,10 +159,12 @@ function playTts(it) {
 			bytes += d.length
 			if (!p.stdin.destroyed) p.stdin.write(d)
 		})
-		tts.on("close", (code) => { ttsCode = ttsCode ?? code; try { p.stdin.end() } catch {} finish() })
+		let pCap = null
+		const ttsCap = setTimeout(() => { log("tts-stuck", {}); try { tts.kill("SIGKILL") } catch {} }, L.TTS_MAX_MS)
+		tts.on("close", (code) => { clearTimeout(ttsCap); pCap = capPlayer(p, bytes); ttsCode = ttsCode ?? code; try { p.stdin.end() } catch {} finish() })
 		p.on("error", () => {})
 		p.stdin.on("error", () => {})
-		p.on("close", () => finish())
+		p.on("close", () => { clearTimeout(pCap); finish() })
 		tts.stdin.on("error", () => {})
 		tts.stdin.end(it.text + "\n")
 	})
@@ -201,12 +211,18 @@ function onPhrase(seg) {
 	st.follow = Object.fromEntries(regs.filter((r) => r.followMs > 0).map((r) => [r.name, r.followMs]))
 	const d = route(seg, st, now, L)
 	log("phrase", { act: d.act, why: d.why, agent: d.agent, level_db: seg.level_db, nsp: seg.no_speech_prob, lp: seg.avg_logprob, stt_ms: seg.stt_ms, after_end_ms: now - seg.wallEnd })
-	if (d.act === "drop") { if (d.closes) st.window = null; return }
+	if (d.act === "drop") {
+		if (d.closes) st.window = null
+		// V2-4: asked « Oui ? », the owner is waiting - a phrase the gates drop then is said, never silence
+		if (d.unclear) fail("Je n'ai pas compris.")
+		return
+	}
 	if (d.act === "ask") { st.lone = { agent: d.agent, until: now + L.LONE_NAME_MS, level: seg.level_db }; say("Oui ?", { kind: "ask" }); return }
 	if (d.act === "more") { st.window = null; readPart(); return }
-	if (d.act === "enough") { st.parts = null; st.window = null; earcon("ok"); return }
-	// send
-	st.lone = null; st.parts = null; st.window = null
+	if (d.act === "enough") { st.window = null; endReading("declined"); earcon("ok"); return }
+	// send: a new phrase while « Je continue ? » is open declines the rest of that reading
+	st.lone = null; st.window = null
+	if (st.parts) endReading("a new phrase")
 	if (d.named) { st.run[d.agent] = 0; st.ref[d.agent] = seg.level_db } else st.run[d.agent] = (st.run[d.agent] || 0) + 1
 	const t = typedText(d.text, L)
 	if (!t.ok) { log("refused", { agent: d.agent, why: t.why }); fail(t.why === "too long" ? "Phrase trop longue, elle n'est pas partie." : "Phrase impossible à taper, elle n'est pas partie."); return }
@@ -214,15 +230,19 @@ function onPhrase(seg) {
 	const prev = pending.get(d.agent)
 	if (prev) {
 		// F6: at most one phrase waits; the new one takes its place, and that is said
-		if (!prev.running) { Object.assign(prev, { text: t.text, since: now, phraseEnd: seg.wallEnd }); say("Phrase remplacée.", { kind: "replaced" }); return }
+		if (!prev.running) { Object.assign(prev, phraseOf(t, now, seg)); say("Phrase remplacée.", { kind: "replaced" }); return }
 		// a third phrase while the typist runs: the second one's place is taken, and that is said too (B2)
 		if (prev.next) say("Phrase remplacée.", { kind: "replaced" })
-		prev.next = { text: t.text, since: now, phraseEnd: seg.wallEnd }
+		prev.next = phraseOf(t, now, seg)
 		return
 	}
-	pending.set(d.agent, { text: t.text, since: now, phraseEnd: seg.wallEnd })
+	pending.set(d.agent, phraseOf(t, now, seg))
 	attempt(d.agent)
 }
+
+// a phrase waiting to be typed: `paused` is the time it waited for a READING, which WAIT_MS does not count (V2-2: a long
+// reading is not the agent being busy)
+const phraseOf = (t, now, seg) => ({ text: t.text, since: now, phraseEnd: seg.wallEnd, paused: 0, heldBy: null, checkedAt: now })
 
 // ── TYPING: one attempt at a time per agent, retried while it may (F6) ────────────────────────────────────────────────
 const markerOf = (pid) => join(RT, "await", String(pid))
@@ -252,24 +272,34 @@ const WHY = {
 	two: (a) => `${a} a deux fenêtres ouvertes, ta phrase n'est pas partie.`,
 }
 const whyOf = (agent, why) => (WHY[why] || ((a) => `${a} n'a pas pris ta phrase.`))(agent)
+/** What a phrase for this session waits for, or null - its two holds, each ENDING boundedly (V2-1, V2-2). */
+function holdOf(pid) {
+	const prior = awaiting.get(pid)
+	// B1: the phrase typed before this one: its wait not ended (its reply read, or a failure said - `sweep`)
+	if (prior && prior.sent) return "a reply awaited"
+	// V2-2: a reading not ended - all its parts, « non », or « Je continue ? » unanswered for PARTS_ASK_MS
+	if (reading()) return "a reading"
+	return null
+}
 async function attempt(agent) {
 	const p = pending.get(agent)
 	if (!p || p.running || stopping) return
 	const b = bindingOf(agent)
 	if (!b.reg) { pending.delete(agent); log("refused", { agent, why: b.why }); fail(whyOf(agent, b.why)); return }
 	const pid = b.reg.pid
-	// B1: the phrase typed before this one still awaits its Stop - this one waits until that Stop is decided (read, failed,
-	// or given up), within the same WAIT_MS as any phrase while the agent works (F6)
-	const prior = awaiting.get(pid)
-	if (prior && prior.sent) {
-		if (Date.now() - p.since < L.WAIT_MS && !stopping) {
-			log("waiting", { agent, why: "a reply awaited" })
+	const now = Date.now()
+	if (p.heldBy === "a reading") p.paused += now - p.checkedAt
+	const hold = holdOf(pid)
+	Object.assign(p, { heldBy: hold, checkedAt: now })
+	if (hold) {
+		if (now - p.since - p.paused < L.WAIT_MS && !stopping) {
+			log("waiting", { agent, why: hold })
 			if (!p.waitSaid) { p.waitSaid = true; earcon("wait") }
 			setTimeout(() => attempt(agent), RETRY_MS)
 			return
 		}
 		pending.delete(agent)
-		log("refused", { agent, why: "busy", waited_ms: Date.now() - p.since })
+		log("refused", { agent, why: "busy", waited_ms: now - p.since })
 		fail(whyOf(agent, "busy"))
 		return
 	}
@@ -277,7 +307,7 @@ async function attempt(agent) {
 	// the marker BEFORE the first key: a Stop that comes at once is not missed (F11: it is the hook's one stat)
 	try { writeFileSync(markerOf(pid), "") } catch {}
 	const text = p.text
-	const slot = { agent, typed: text, since: Date.now(), sent: false }
+	const slot = { agent, typed: text, since: Date.now(), sent: false, regAt: b.reg.at, idleSince: 0 }
 	awaiting.set(pid, slot)
 	const res = await runTypist({ pid, start: b.reg.start, text })
 	p.running = false
@@ -302,7 +332,7 @@ async function attempt(agent) {
 		carry()
 		return
 	}
-	if (res.retry && Date.now() - p.since < L.WAIT_MS && !stopping) {
+	if (res.retry && Date.now() - p.since - p.paused < L.WAIT_MS && !stopping) {
 		log("waiting", { agent, why: res.why })
 		if (!p.waitSaid) { p.waitSaid = true; earcon("wait") }
 		// the phrase heard meanwhile takes this one's place, and that is said (F6), as when no attempt runs
@@ -318,21 +348,36 @@ async function attempt(agent) {
 }
 
 // ── THE REPLY: the chef's hooks drop files; the ONE Stop answering the phrase is read (F1) ──────────────────────
+// READINGS ARE STRICTLY ORDERED, AND EACH IS WHOLE before the next thing happens (V2-2, review 2): a reading runs from its
+// first part queued until all its parts are read, or « non », or a new phrase, or its « Je continue ? » unanswered for
+// PARTS_ASK_MS. A reply that comes meanwhile waits behind it (`replies`); a phrase to type waits for it (`holdOf`).
+const replies = []
+let askTimer = null
+const reading = () => !!st.parts
 function readReply(agent, text, t0) {
+	if (st.parts) { replies.push({ agent, text, t0 }); log("reply-queued", { agent, behind: st.parts.agent }); return }
 	const clean = forTheEar(text), ps = parts(clean)
-	if (!ps.length) { say(`${agent} a fini sans rien dire.`, { kind: "empty" }); return }
-	st.lastReply = { agent, text: clean, endedAt: Infinity }
-	st.parts = { agent, all: ps, i: 0, left: ps.length, t0 }
+	if (ps.length) st.lastReply = { agent, text: clean, endedAt: Infinity }
+	st.parts = { agent, all: ps.length ? ps : [`${agent} a fini sans rien dire.`], i: 0, left: ps.length || 1, t0, empty: !ps.length }
 	readPart()
+}
+function endReading(why) {
+	const P = st.parts
+	st.parts = null
+	clearTimeout(askTimer); askTimer = null
+	if (P) log("reading-end", { agent: P.agent, why, left: P.left })
+	const n = replies.shift()
+	if (n) readReply(n.agent, n.text, n.t0)
 }
 function readPart() {
 	const P = st.parts
 	if (!P || P.i >= P.all.length) return
+	clearTimeout(askTimer); askTimer = null
 	const i = P.i++
 	P.left = P.all.length - P.i
 	const more = P.left > 0
 	say(P.all[i] + (more ? " Je continue ?" : ""), {
-		kind: "reply",
+		kind: P.empty ? "empty" : "reply",
 		onFirst: i === 0 ? (ms) => log("reply-sound", { agent: P.agent, from_hook_ms: Date.now() - P.t0, tts_first_ms: ms }) : null,
 		onEnd: (end) => {
 			log("read-end", { agent: P.agent, part: i, more })
@@ -340,6 +385,10 @@ function readPart() {
 			// the follow-up window opens when the reading ENDS, after the echo margin: never during it, nor just after (F2, F8)
 			const followMs = st.follow[P.agent] || 0
 			st.window = followMs ? { agent: P.agent, from: end + L.ECHO_MARGIN_MS, until: end + followMs } : null
+			if (st.parts !== P) return
+			if (!more) { endReading("read"); return }
+			// « Je continue ? » is open: unanswered, the reading ends (and what waits for it goes on)
+			askTimer = setTimeout(() => { if (st.parts === P && P.i === i + 1) endReading("unanswered") }, L.PARTS_ASK_MS)
 		},
 	})
 }
@@ -353,7 +402,6 @@ function onHook(ev) {
 		log("stop", { agent: a.agent, read: s.read, why: s.why || null })
 		if (!s.read) return
 		clearAwait(ev.pid)
-		if (!s.text.trim()) { say(`${a.agent} a fini sans rien dire.`, { kind: "empty" }); return }
 		readReply(a.agent, s.text, ev.seenAt)
 		return
 	}
@@ -381,22 +429,59 @@ function drainSpool() {
 }
 try { watch(join(RT, "spool"), () => drainSpool()) } catch {}
 const spoolTimer = setInterval(drainSpool, 500)
-const awaitTimer = setInterval(() => {
-	for (const [pid, a] of awaiting) {
-		if (!a.sent) continue   // still being typed: its attempt decides
+// ── EVERY TYPED PHRASE'S WAIT ENDS, boundedly, in its reply read or a failure SAID (V2-1, V2-3, V2-10; review 2) ──────
+// Its Stop read, a StopFailure, S5's unproved: decided where they happen. The rest here, every second, AFTER the spool is
+// drained (a Stop already dropped is decided first; `idle` is written after the Stop hooks have run, so nothing races):
+//   - its registration gone (the session ended, or its pid is another process now) - said;
+//   - the session began another conversation (its SessionStart, source clear or resume) - said;
+//   - the session seen IDLE (wake.readTurn; `ending` is not idle) for IDLE_GRACE_MS: its turn ended without a Stop for the
+//     phrase (Esc, a permission refused, another prompt taken into it) - said;
+//   - AWAIT_MS, the last resort - said.
+// A slot not sent whose phrase is no longer pending is a leftover: dropped (its phrase's end was said by its attempt).
+const lookup = lookupOf(RT)
+const ended = (agent) => `${agent} a fini sans répondre à ta phrase.`
+function endWait(pid, a, why, sentence) { clearAwait(pid); log("wait-ended", { agent: a.agent, why }); fail(sentence) }
+function sweep() {
+	if (stopping) return
+	drainSpool()
+	const regs = registrations(RT), now = Date.now()
+	for (const [pid, a] of [...awaiting]) {
+		if (awaiting.get(pid) !== a) continue
+		if (!a.sent) { if (!pending.get(a.agent)) { clearAwait(pid); log("wait-ended", { agent: a.agent, why: "a leftover slot" }) } continue }
+		const reg = regs.find((r) => r.pid === pid)
+		if (!reg) { endWait(pid, a, "registration gone", `${a.agent} n'est plus là, sa réponse ne sera pas lue.`); continue }
+		if (reg.at !== a.regAt && (reg.source === "clear" || reg.source === "resume")) { endWait(pid, a, `a new conversation (${reg.source})`, ended(a.agent)); continue }
+		if (readTurn(pid, lookup).state === "idle") {
+			if (!a.idleSince) a.idleSince = now
+			if (now - a.idleSince >= L.IDLE_GRACE_MS) { endWait(pid, a, "idle without its Stop", ended(a.agent)); continue }
+		} else a.idleSince = 0
 		if (Date.now() - a.since > L.AWAIT_MS) { clearAwait(pid); log("no-reply", { agent: a.agent }); fail(`${a.agent} n'a pas répondu.`) }
 	}
-}, 5000)
+}
+const awaitTimer = setInterval(sweep, 1000)
 
 // ── THE MICROPHONE, or what stands in for it ──────────────────────────────────────────────────────────────────────
-let capture = null, captureTimer = null
+let capture = null, captureTimer = null, lastPcmAt = Date.now(), micSilentSaid = false
 function startCapture() {
-	if (INPUT || stopping || capture) return
-	capture = spawn(CAPTURE[0], CAPTURE.slice(1), { stdio: ["ignore", "pipe", "ignore"] })
-	capture.stdout.on("data", feed)
-	capture.on("error", () => {})
-	capture.on("close", (code) => { capture = null; if (!stopping && headset) { log("capture-ended", { code }); setTimeout(startCapture, 1000) } })
+	if (INPUT || stopping || capture || !headset) return
+	const c = spawn(CAPTURE[0], CAPTURE.slice(1), { stdio: ["ignore", "pipe", "ignore"] })
+	capture = c
+	lastPcmAt = Date.now()
+	c.stdout.on("data", (d) => { lastPcmAt = Date.now(); if (micSilentSaid) { micSilentSaid = false; log("mic", { back: true }) } feed(d) })
+	c.on("error", () => {})
+	c.on("close", (code) => { if (capture !== c) return; capture = null; if (!stopping && headset) { log("capture-ended", { code }); setTimeout(startCapture, 1000) } })
 }
+// THE MIC'S WATCHDOG (V2-6, review 2): the capture should run and no PCM came for MIC_SILENT_MS - a pw-record that did not
+// exit, refused its device, or hangs. Said ONCE per silence, and the capture killed and started again until PCM comes back.
+const micTimer = setInterval(() => {
+	if (INPUT || stopping || !headset || !capture || Date.now() - lastPcmAt < L.MIC_SILENT_MS) return
+	log("mic-silent", { ms: Date.now() - lastPcmAt })
+	if (!micSilentSaid) { micSilentSaid = true; fail("Le micro ne répond plus.") }
+	const c = capture
+	capture = null
+	try { c.kill("SIGKILL") } catch {}
+	startCapture()
+}, 500)
 function stopCapture() { if (capture) try { capture.kill() } catch {} capture = null }
 if (INPUT === "-") process.stdin.on("data", feed)
 else if (INPUT) {
@@ -434,6 +519,8 @@ function checkDevices() {
 		log("headset", { present: false, source: d.source, sink: d.sink })
 		stopCapture()
 		queue.length = 0
+		replies.length = 0
+		if (st.parts) endReading("headset lost")
 		if (player) try { player.kill() } catch {}
 	} else if (here && !headset) {
 		headset = true
@@ -451,7 +538,7 @@ const devTimer = setInterval(checkDevices, Number(env.VOICE_DEVICE_MS) || 2000)
 function shutdown(code, sayBye) {
 	if (stopping) return
 	stopping = true
-	clearInterval(devTimer); clearInterval(spoolTimer); clearInterval(awaitTimer); if (captureTimer) clearInterval(captureTimer)
+	clearInterval(devTimer); clearInterval(spoolTimer); clearInterval(awaitTimer); clearInterval(micTimer); clearTimeout(askTimer); if (captureTimer) clearInterval(captureTimer)
 	stopCapture()
 	for (const pid of [...awaiting.keys()]) clearAwait(pid)
 	try { unlinkSync(join(RT, "listening.json")) } catch {}

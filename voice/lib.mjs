@@ -24,7 +24,12 @@ export const LIMITS = Object.freeze({
 	MAX_CHARS: 800,           // relay.mjs's limit: over it Claude Code shows "[Pasted text]" and the proof cannot see it (F5)
 	PART_CHARS: 450,          // a long reply is read in parts of about this, then "Je continue ?"
 	LONE_NAME_MS: 8_000,      // "Chef…" alone: the next phrase within this goes to Chef (F12)
-	AWAIT_MS: 15 * 60_000,    // a reply not come within this is given up, and said
+	AWAIT_MS: 15 * 60_000,    // a reply not come within this is given up, and said - the LAST resort (V2-1: the sweep ends a wait sooner)
+	IDLE_GRACE_MS: 3_000,     // the session seen idle this long, with no Stop for the phrase typed: its turn ended without one (V2-1)
+	PARTS_ASK_MS: 20_000,     // « Je continue ? » unanswered this long: the reading ends (V2-2) - the chef's follow-up window
+	MIC_SILENT_MS: 3_000,     // the capture should run and no PCM came for this long: said, and the capture restarted (V2-6)
+	PLAYER_SLACK_MS: 5_000,   // a player still running this long past its sound's length is killed: one hung pw-play would stall
+	TTS_MAX_MS: 60_000,       // every sound after it, the reading, and every phrase waiting for the reading (round 3)
 	PREFIX: "[vocal] ",       // load-bearing (F5.5): out of Claude Code's `/`, `!`, `#` line modes, and inert in a shell
 })
 
@@ -106,9 +111,11 @@ export function isEcho(phrase, reply, { ratio = LIMITS.ECHO_RATIO, minWords = LI
 }
 
 // Whisper's phrases for silence and noise, learned from subtitled video (N2, review 1: both passed the follow-up window).
-// Never the owner's words when nobody is named; a NAMED phrase is never dropped for them.
-const SILENCE = Object.freeze(["amara org", "sous titres realises par", "sous titrage st", "sous titrage societe radio canada", "merci d avoir regarde", "abonnez vous"])
-export const silencePhrase = (t) => { const n = norm(t); return SILENCE.some((x) => n.includes(x)) }
+// Never the owner's words when nobody is named; a NAMED phrase is never dropped for them. The WHOLE phrase must be one of
+// them (review 2, V2-7): « Merci d'avoir regardé le four, et maintenant ? » is the owner's.
+const SILENCE = ["sous titres? realises? par (la communaute d )?amara org", "sous titrage (st 501|st|societe radio canada)", "merci d avoir regarde( cette video)?", "abonnez vous( a la chaine)?"]
+const SILENCE_RE = new RegExp(`^(?:${SILENCE.join("|")})$`)
+export const silencePhrase = (t) => SILENCE_RE.test(norm(t))
 
 const MORE = new Set(["oui", "la suite", "suite", "continue", "vas y", "oui continue", "oui vas y"])
 const ENOUGH = new Set(["non", "stop", "arrete", "ca suffit", "non merci"])
@@ -152,7 +159,8 @@ export function route(seg, st, now, L = LIMITS) {
 	if (st.lone && now <= st.lone.until) {
 		// measured against the lone name's own level (voice.mjs keeps it), else the exchange's
 		const lu = unsure(typeof st.lone.level === "number" ? st.lone.level : (st.ref || {})[st.lone.agent])
-		if (lu) return { act: "drop", why: `after the name said alone: ${lu}` }
+		// `unclear`: the owner was asked « Oui ? » and is waiting - the drop is said, never silence (V2-4)
+		if (lu) return { act: "drop", why: `after the name said alone: ${lu}`, unclear: true }
 		if (echoOf(text)) return { act: "drop", why: "echo of the last reply" }
 		return { act: "send", agent: st.lone.agent, text, named: true, why: "after the name said alone" }
 	}

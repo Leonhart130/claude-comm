@@ -61,11 +61,13 @@ export const MUTANTS = [
 	{ layer: "lib", claim: "typed.control", file: "lib.mjs", from: "\\u202A-\\u202E\\u2066-\\u2069]/u", to: "]/u" },
 	{ layer: "lib", claim: "typed.control", file: "lib.mjs", from: 'if (t.includes("\\\\")) return { ok: false, why: "backslash" }', to: "" },
 	// N1, N3, N2, N5, S2
-	{ layer: "lib", claim: "lone.gated", file: "lib.mjs", from: "\t\tif (lu) return { act: \"drop\", why: `after the name said alone: ${lu}` }\n", to: "" },
+	{ layer: "lib", claim: "lone.gated", file: "lib.mjs", from: "\t\tif (lu) return { act: \"drop\", why: `after the name said alone: ${lu}`, unclear: true }\n", to: "" },
 	{ layer: "lib", claim: "parts.gated", file: "lib.mjs", from: "\tif (c && u) return { act: \"drop\", why: `parts answer: ${u}` }\n", to: "" },
 	{ layer: "lib", claim: "follow.silence", file: "lib.mjs", from: "\t\tif (silencePhrase(text)) return \"one of Whisper's silence phrases\"\n", to: "" },
 	{ layer: "lib", claim: "route.hyphen", file: "lib.mjs", from: "\\\\p{N}\\\\-\\u2010\\u2011])", to: "\\\\p{N}])" },
 	{ layer: "lib", claim: "device.pinned", file: "lib.mjs", from: " node.dont-fallback = true }", to: " }" },
+	// round 3 (REVIEW-voice-2, DISPOSITION-voice-2): the silence phrases matched WHOLE, not as a part (V2-7)
+	{ layer: "lib", claim: "silence.whole", file: "lib.mjs", from: "`^(?:${SILENCE.join(\"|\")})$`", to: "`(?:${SILENCE.join(\"|\")})`" },
 	// S6: --lockdown says the trust dialog
 	{ layer: "lib", claim: "install.lockdown-warns", file: "install.mjs", from: "(lockdown ? `\\n  --lockdown: at that start", to: "(false ? `\\n  --lockdown: at that start" },
 	// the service's death heard - and only a death, and only in the headset
@@ -73,7 +75,7 @@ export const MUTANTS = [
 	{ layer: "lib", claim: "death.heard", file: "stop-post.sh", from: 'pactl list short sinks 2>/dev/null | cut -f2 | grep -qxF "$VOICE_SINK" || exit 0\n', to: "" },
 	// ── THE LISTENER LAYER: the real voice.mjs, a typist on cue, no window (round 2) ──
 	// B1: the next phrase typed at once over the awaited one (the defect as it was: the slot overwritten)
-	{ layer: "listener", claim: "queue.both-read", file: "voice.mjs", from: "\tif (prior && prior.sent) {", to: "\tif (false) {" },
+	{ layer: "listener", claim: "queue.both-read", file: "voice.mjs", from: "\tif (prior && prior.sent) return \"a reply awaited\"\n", to: "" },
 	// B2: replaced in silence (as it was), and the phrase heard during a refused attempt dropped (as it was)
 	{ layer: "listener", claim: "heard.replaced", file: "voice.mjs", from: "\t\tif (p.next) { Object.assign(p, p.next, { next: null }); say(\"Phrase remplacée.\", { kind: \"replaced\" }) }", to: "\t\tif (p.next) Object.assign(p, p.next, { next: null })" },
 	{ layer: "listener", claim: "heard.carried", file: "voice.mjs", from: "\tfail(whyOf(agent, res.why))\n\tcarry()\n}", to: "\tfail(whyOf(agent, res.why))\n}" },
@@ -81,18 +83,36 @@ export const MUTANTS = [
 	{ layer: "listener", claim: "sent.proved", file: "voice.mjs", from: "if (res.taken && res.proved) {", to: "if (res.taken) {" },
 	// S1: the refusal not said
 	{ layer: "listener", claim: "typed.control-said", file: "voice.mjs", from: "log(\"refused\", { agent: d.agent, why: t.why }); fail(", to: "log(\"refused\", { agent: d.agent, why: t.why }); if (t.why === \"too long\") fail(" },
+	// round 3, V2-2: a waiting phrase typed during a reading; a reply read over another; « Je continue ? » never ending
+	{ layer: "listener", claim: "queue.whole", file: "voice.mjs", from: "\tif (reading()) return \"a reading\"\n", to: "" },
+	{ layer: "listener", claim: "readings.queued", file: "voice.mjs", from: "\tif (st.parts) { replies.push({ agent, text, t0 }); log(\"reply-queued\", { agent, behind: st.parts.agent }); return }\n", to: "" },
+	{ layer: "listener", claim: "parts.timeout", file: "voice.mjs", from: "\t\t\taskTimer = setTimeout(() => { if (st.parts === P && P.i === i + 1) endReading(\"unanswered\") }, L.PARTS_ASK_MS)\n", to: "" },
+	{ layer: "listener", claim: "sound.unstuck", file: "voice.mjs", from: "try { p.kill(\"SIGKILL\") } catch {} }, bytes / (RATE_OUT * 2)", to: "}, bytes / (RATE_OUT * 2)" },
+	// round 3, V2-1 / V2-3: each way a wait ends, removed one at a time
+	{ layer: "listener", claim: "wait.ends-idle", file: "voice.mjs", from: "\t\t\tif (now - a.idleSince >= L.IDLE_GRACE_MS) { endWait(pid, a, \"idle without its Stop\", ended(a.agent)); continue }\n", to: "" },
+	{ layer: "listener", claim: "wait.ends-clear", file: "voice.mjs", from: "\t\tif (reg.at !== a.regAt && (reg.source === \"clear\" || reg.source === \"resume\")) { endWait(pid, a, `a new conversation (${reg.source})`, ended(a.agent)); continue }\n", to: "" },
+	{ layer: "listener", claim: "wait.ends-gone", file: "voice.mjs", from: "\t\tif (!reg) { endWait(pid, a, \"registration gone\", `${a.agent} n'est plus là, sa réponse ne sera pas lue.`); continue }\n", to: "" },
+	{ layer: "listener", claim: "wait.ends-stale", file: "voice.mjs", from: "\t\tif (!a.sent) { if (!pending.get(a.agent)) { clearAwait(pid); log(\"wait-ended\", { agent: a.agent, why: \"a leftover slot\" }) } continue }", to: "\t\tif (!a.sent) continue" },
+	// round 3, V2-5: the two replace/carry points round 2 left unarmed
+	{ layer: "listener", claim: "heard.carried-unproved", file: "voice.mjs", from: "\t\tfail(`Je ne vois pas ta phrase chez ${agent}, sa réponse ne sera pas lue.`)\n\t\tcarry()\n", to: "\t\tfail(`Je ne vois pas ta phrase chez ${agent}, sa réponse ne sera pas lue.`)\n" },
+	{ layer: "listener", claim: "heard.third", file: "voice.mjs", from: "\t\tif (prev.next) say(\"Phrase remplacée.\", { kind: \"replaced\" })\n", to: "" },
+	// round 3, V2-4: the drop after « Oui ? » in silence (as it was)
+	{ layer: "listener", claim: "lone.unclear-said", file: "voice.mjs", from: "\t\tif (d.unclear) fail(\"Je n'ai pas compris.\")\n", to: "" },
+	// round 3, V2-6: the watchdog that does not say, and the one that does not restart
+	{ layer: "listener", claim: "mic.watchdog", file: "voice.mjs", from: "\tif (!micSilentSaid) { micSilentSaid = true; fail(\"Le micro ne répond plus.\") }\n", to: "" },
+	{ layer: "listener", claim: "mic.watchdog", file: "voice.mjs", from: "\ttry { c.kill(\"SIGKILL\") } catch {}\n\tstartCapture()\n}, 500)", to: "\ttry { c.kill(\"SIGKILL\") } catch {}\n}, 500)" },
 	// ── THE BENCH LAYER: the same claims through the real listener, typist, wake and hooks, in a minimized kitty window ──
-	{ layer: "bench", claim: "typed.named", file: "voice.mjs", from: "\tpending.set(d.agent, { text: t.text, since: now, phraseEnd: seg.wallEnd })\n\tattempt(d.agent)", to: "\tpending.set(d.agent, { text: t.text, since: now, phraseEnd: seg.wallEnd })" },
-	{ layer: "bench", claim: "drop.other", file: "voice.mjs", from: "\tif (d.act === \"drop\") { if (d.closes) st.window = null; return }", to: "\tif (d.act === \"drop\" && !d.closes) return\n\tif (d.closes) Object.assign(d, { act: \"send\", agent: \"Chef\", text: seg.text, named: true })" },
+	{ layer: "bench", claim: "typed.named", file: "voice.mjs", from: "\tpending.set(d.agent, phraseOf(t, now, seg))\n\tattempt(d.agent)", to: "\tpending.set(d.agent, phraseOf(t, now, seg))" },
+	{ layer: "bench", claim: "drop.other", file: "voice.mjs", from: "\tif (d.act === \"drop\") {\n\t\tif (d.closes) st.window = null", to: "\tif (d.closes) Object.assign(d, { act: \"send\", agent: \"Chef\", text: seg.text, named: true })\n\tif (d.act === \"drop\") {\n\t\tif (d.closes) st.window = null" },
 	{ layer: "bench", claim: "rule.injected", file: "hooks/session-start.mjs", from: "additionalContext: RULE", to: "additionalContext: \"\"" },
 	{ layer: "bench", claim: "parts.more", file: "voice.mjs", from: "if (d.act === \"more\") { st.window = null; readPart(); return }", to: "if (d.act === \"more\") { st.window = null; return }" },
 	{ layer: "bench", claim: "follow.after", file: "voice.mjs", from: "until: end + followMs }", to: "until: end + 10 * followMs }" },
-	{ layer: "bench", claim: "echo.dropped", file: "voice.mjs", from: "\tst.lastReply = { agent, text: clean, endedAt: Infinity }", to: "\tst.lastReply = null" },
+	{ layer: "bench", claim: "echo.dropped", file: "voice.mjs", from: "st.lastReply = { agent, text: clean, endedAt: Infinity }", to: "st.lastReply = null" },
 	{ layer: "bench", claim: "mute.during", file: "voice.mjs", from: "const muted = () => playingNow || Date.now() < muteUntil", to: "const muted = () => false" },
 	{ layer: "bench", claim: "mute.margin", file: "voice.mjs", from: "\tmuteUntil = end + L.ECHO_MARGIN_MS", to: "\tmuteUntil = end" },
 	{ layer: "bench", claim: "privacy.dropped", file: "voice.mjs", from: "log(\"phrase\", { act: d.act,", to: "log(\"phrase\", { text: seg.text, act: d.act," },
 	{ layer: "bench", claim: "privacy.routed", file: "voice.mjs", from: "log(\"typed\", { agent,", to: "log(\"typed\", { text: p.text, agent," },
-	{ layer: "bench", claim: "fail.busy", file: "voice.mjs", from: "if (res.retry && Date.now() - p.since < L.WAIT_MS && !stopping)", to: "if (res.retry && !stopping)" },
+	{ layer: "bench", claim: "fail.busy", file: "voice.mjs", from: "if (res.retry && Date.now() - p.since - p.paused < L.WAIT_MS && !stopping)", to: "if (res.retry && !stopping)" },
 	{ layer: "bench", claim: "wait.then-typed", file: "voice.mjs", from: "\t\tsetTimeout(() => attempt(agent), RETRY_MS)\n\t\treturn\n\t}\n\tclearAwait(pid)", to: "\t\treturn\n\t}\n\tclearAwait(pid)" },
 	{ layer: "bench", claim: "fail.draft", file: "typist.mjs", from: "\t\tif (!rest.ok) {", to: "\t\tif (false) {" },
 	{ layer: "bench", claim: "fail.stopfailure", file: "voice.mjs", from: "if (ev.hook_event_name === \"StopFailure\") {", to: "if (false) {" },
@@ -104,7 +124,9 @@ export const MUTANTS = [
 	{ layer: "bench", claim: "fail.absent", file: "voice.mjs", from: "[...new Set([...Object.keys(roster()), ...regs.map((r) => r.name)])]", to: "[...new Set([...regs.map((r) => r.name)])]" },
 	{ layer: "bench", claim: "fail.stt-died", file: "voice.mjs", from: "\tfail(\"La reconnaissance vocale s'est arrêtée.\")\n", to: "" },
 	// round 2: B1 with the real typist; S3, the binding's guards (typist.mjs's start tick, then its window)
-	{ layer: "bench", claim: "queue.both-read", file: "voice.mjs", from: "\tif (prior && prior.sent) {", to: "\tif (false) {" },
+	{ layer: "bench", claim: "queue.both-read", file: "voice.mjs", from: "\tif (prior && prior.sent) return \"a reply awaited\"\n", to: "" },
+	{ layer: "bench", claim: "wait.ends-idle", file: "voice.mjs", from: "\t\t\tif (now - a.idleSince >= L.IDLE_GRACE_MS) { endWait(pid, a, \"idle without its Stop\", ended(a.agent)); continue }\n", to: "" },
+	{ layer: "bench", claim: "queue.whole", file: "voice.mjs", from: "\tif (reading()) return \"a reading\"\n", to: "" },
 	{ layer: "bench", claim: "window.other", file: "typist.mjs", from: "if (reg.kittyWindow && String(r.win.id) !== String(reg.kittyWindow)) out({ refused: true, why: \"window\" })\n", to: "" },
 	{ layer: "bench", claim: "typist.reused-pid", file: "typist.mjs", from: "if (tick === null || (start !== undefined && start !== null && tick !== start)) out({ refused: true, why: \"gone\" })\n", to: "" },
 ]
