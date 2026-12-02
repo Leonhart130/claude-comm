@@ -35,7 +35,7 @@ const KINDS = {
 // from the bus, not its own copy — re-declaring these made A2 unfalsifiable.
 // See FINDINGS.md#A2 (and why importing them was NOT enough on its own).
 export const MAX_NOTE = 240   // characters kept from a --note
-export const MAX_RENDER = 8   // messages rendered into one nudge; the rest are counted
+export const MAX_RENDER = 6   // messages rendered into one nudge; the rest are counted
 export const STOP_CHAIN = 3   // blocks a Stop CONTINUATION may add; 252 of 258 measured chains need <= 3
 export const MAX_REF = 400    // characters allowed in a --ref; a path is never longer
 
