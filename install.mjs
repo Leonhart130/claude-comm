@@ -431,7 +431,7 @@ try {
 			const clog = join(mine.from, "CHANGELOG.md")
 			let head = null
 			try {
-				const first = readFileSync(clog, "utf8").split(/^## /m)[1] || ""
+				const first = readFileSync(clog, "utf8").split(/^## (?=\\S+ — bus print \`[0-9a-f]{12}\`)/m)[1] || ""
 				const m = /^(\\S+) — bus print \`([0-9a-f]{12})\`/.exec(first)
 				if (m) head = { label: m[1], print: m[2] }
 			} catch {}
@@ -478,7 +478,9 @@ try {
 		try { seen = readFileSync(seenP, "utf8").trim() } catch {}
 		if (label && seen !== label) {
 			const clog = join(inst.from, "CHANGELOG.md")
-			const parts = readFileSync(clog, "utf8").split(/^## /m)
+			// SPLIT ON RELEASE HEADINGS ONLY (round 2, F5): on every "## " line, a subheading inside an entry ended the note there,
+			// in silence. The heading's own format, the one releases() keys on.
+			const parts = readFileSync(clog, "utf8").split(/^## (?=\\S+ — bus print \`[0-9a-f]{12}\`)/m)
 			const entry = parts.find((e) => e.startsWith(label + " "))
 			if (entry) {
 				// the entry is written from the project root; an expert runs from its own folder (A74 caught the root spelling)
@@ -1178,7 +1180,8 @@ function releases() {
 	let text = ""
 	try { text = readFileSync(CHANGELOG, "utf8") } catch { return [] }
 	const out = []
-	for (const part of text.split(/^## /m).slice(1)) {
+	// On release headings only (round 2, F5): a "## " subheading inside an entry is part of that entry, as the stub reads it.
+	for (const part of text.split(/^## (?=\S+ — bus print `[0-9a-f]{12}`)/m).slice(1)) {
 		const m = /^(\S+) — bus print `([0-9a-f]{12})`/.exec(part)
 		if (!m) continue
 		const nl = part.indexOf("\n")
