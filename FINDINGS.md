@@ -6286,3 +6286,17 @@ gate reads an entry with its own line scan. F7: the introduction's team line, th
 `team.mjs`; every net says when it cuts. F8: selftest's ARM C measures the string as the model gets it (built, not run). F9-F11:
 an unknown last start is said; the composition's guarantees armed; a pointer that is no file fails its leg. **Found, not fixed:**
 a hand-written message file's `ts` and `from` are rendered unbounded and unsanitized - no constant bounds that nudge (bus bytes).
+
+**Round 3 (review `exchange/notice-cut-review/REVIEW-notice-cut-2.md`, disposition `DISPOSITION-notice-cut-2.md`).** The capture
+found its notices in the bus's output by exact text, and a notice that crossed argv changed found none: a lone surrogate arrives
+as U+FFFD, and two round-2 cuts could leave one (the team line's fallback at 400, F9's last start at 40). Every notice was then
+taken for mail - the string unbounded (11 388 and 11 636 measured), a line saying they "did not fit" while they stood in it,
+nothing marked, at every start. Now `netCut` sends what argv carries (encoded and decoded), every cut keeps pairs whole
+(`pairCut`), and notices a bus hands back changed are said as that, its string uncut and nothing marked. A mark is read in the
+notices KEPT, never the mail: a mail quoting the one-line version-missing notice marked it while the bound deferred it, and
+`.update-seen` is the whole project's. The deferral line caps the release label at 40, as F9 does. **Claude Code's unit,
+measured (R2):** UTF-16 units, per hook - the table beside `CONTEXT_MAX`. A139 arms the four roads; A140 asserts the FLOOR, the
+mail and a line naming every notice, with the checkout ~200 deep (`MAX_RENDER` 7 had fit only because `/tmp` is short), no mark
+for a notice that line names, and a 1 002-character label; A141 runs the team pointer from the leader and from an expert two
+folders down against `team.mjs`'s own line. selftest ARM C gains a positive control inside `--prove-red`, the note's marker in
+place of a deferral label that unbounded cannot exist, and `deferred` read on the third answer line (built, not run).
