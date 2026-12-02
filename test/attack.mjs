@@ -5310,11 +5310,17 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		// for `ms`, eating that key or not, a blank frame as it closes, Ctrl+A doing nothing after it; `dialogAfterEnters`: one that
 		// comes at the Nth Enter on the prompt and stays. A dialog has the keys: none reaches the box.
 		let atStart = false, dialogNow = false, blankNow = false, dialogDone = false, enters = 0, cleared = false, wordsDone = false
-		// `dialogOnPrompt`: the prompt's characters go into the box UNDRAWN until its dialog is up, so no frame shows any of it before the
-		// dialog and no reading can (12-02, clean-05 of the A126 triage: drawn per character, a loaded relay read it whole in the gap before
-		// the dialog, pressed Ctrl+A and took the other path). `promptDrawn`: the most of it any frame showed first, in `<keys>.onprompt`,
-		// which A126's dialogBeforeTheFirstReading requires to be 0
-		let promptDrawn = 0
+		// THE PICTURE A SCENARIO'S FIRST READING MUST FIND (A126): a dialog over the box (`dialogOnPrompt`), somebody's words after the
+		// prompt (`wordsAfter`), a person's line hidden above a prompt that exactly fills the box (`lineBefore`). Drawn one character at a
+		// time, the prompt showed WITHOUT its picture until the picture went up, and a reading in that gap took another path, the relay
+		// right and the leg red (12-02: the triage's clean-05 for the dialog; the review of the fix, F1, for the other two). So what is
+		// typed after /clear goes in UNDRAWN until the picture is complete, then the picture is drawn once: no frame shows the prompt
+		// without it. A reading before it finds the empty box drawn at /clear, which the relay reads on. `<keys>.picture`, the probe
+		// A126's legs assert: `drawn`, the input line's length at the longest frame drawn in that gap (0: no frame); `line`, the prompt's
+		// length when the picture went up (a prompt arriving in pieces could raise it on a part)
+		const holds = !!(c.dialogOnPrompt || c.wordsAfter || c.lineBefore)
+		let pictured = false, longestDrawn = 0
+		const holding = () => holds && cleared && !pictured
 		const WD = c.width || 40, chunks = () => { const o = []; for (let i = 0; i < line.length; i += WD) o.push(line.slice(i, i + WD)); return o }
 		const boxText = () => {
 			if (blankNow) return "\x1b[m❯ \r\n  \r\n  "
@@ -5328,7 +5334,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		const cursorAt = () => { if (!c.cap || blankNow) return ""; if (c.hideCursor) return "\x1b[?25l"; const ch = chunks(), shown = atStart ? ch.slice(0, c.cap) : ch.slice(-c.cap)
 			const last = shown[shown.length - 1] || ""
 			return atStart || !shown.length ? "\x1b[4;3H" : last.length >= WD ? `\x1b[${4 + shown.length};3H` : `\x1b[${4 + shown.length - 1};${3 + last.length}H` }
-		const draw = () => { if (c.dialogOnPrompt && cleared && !wordsDone) promptDrawn = Math.max(promptDrawn, line.length)
+		const draw = () => { if (holding()) longestDrawn = Math.max(longestDrawn, line.length)
 			return process.stdout.write("\x1b[2J\x1b[H" + (c.dialog || dialogNow
 			? " Quick safety check: Is this a project you created or one you trust?\r\n\r\n ❯ No, exit\r\n   Yes, I trust this folder\r\n\r\n Enter to confirm · Esc to cancel\r\n"
 			: "\r\n\r\n" + TOP + "\r\n" + boxText() + "\r\n" + RULE + "\r\n  ⏵⏵ fake session\r\n" + cursorAt())) }
@@ -5369,7 +5375,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 				if (c.wordsBefore && cleared && !wordsDone && !line && ch !== "\r") { wordsDone = true; line = "yes " }
 				// `lineBefore`: somebody's line, then a newline, in the gap - one whole line of the box above the prompt (the thirteenth review)
 				if (c.lineBefore && cleared && !wordsDone && !line && ch !== "\r") { wordsDone = true; line = "hi".padEnd(WD, " ") }
-				if (ch !== "\r") { line += ch; if (!(c.dialogOnPrompt && cleared && !wordsDone)) draw(); continue }
+				if (ch !== "\r") { line += ch; if (!holding()) draw(); continue }
 				if (pending) continue
 				// A113a: the Enter on /clear, or on the prompt every time, never reaches the box's owner
 				if (c.loseClearEnter && line === "/clear") continue
@@ -5384,16 +5390,17 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 				if (sub !== "/clear" && c.letterAfter) line = "r"
 				draw()
 			}
-			// once the prompt is in (after /clear, a long text): `wordsAfter`, somebody types after it at once; `dialogOnPrompt`, a dialog
-			// comes over the box before its first reading (the tenth review)
-			if (cleared && !wordsDone && line.length >= 100 && (c.wordsAfter || c.dialogOnPrompt)) {
-				wordsDone = true
-				if (c.wordsAfter) { line += " no wait"; draw() }
-				if (c.dialogOnPrompt) {
-					dialogNow = true; draw()
-					fs.writeFileSync(c.keys + ".onprompt", JSON.stringify({ at: new Date().toISOString(), line: line.length, drawn: promptDrawn }))
-					setTimeout(() => { dialogNow = false; draw() }, c.dialogOnPrompt)
-				}
+			// once the prompt is in (after /clear, a long text, past `lineBefore`'s line), its picture, drawn once: `wordsAfter`, somebody
+			// types after it at once; `dialogOnPrompt`, a dialog comes over the box before its first reading (the tenth review);
+			// `lineBefore`, the prompt whole under the line it hides
+			const typed = line.length - (c.lineBefore ? WD : 0)
+			if (holding() && typed >= 100) {
+				pictured = true; wordsDone = true
+				const probe = JSON.stringify({ at: new Date().toISOString(), line: typed, drawn: longestDrawn })
+				if (c.wordsAfter) line += " no wait"
+				if (c.dialogOnPrompt) { dialogNow = true; setTimeout(() => { dialogNow = false; draw() }, c.dialogOnPrompt) }
+				draw()
+				fs.writeFileSync(c.keys + ".picture", probe)
 			}
 		})
 		const t = setInterval(() => {
@@ -5624,8 +5631,20 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	// A126 — THE RELAY IN A BOX THAT HIDES ITS START (`#hidden-head`, its relay half). The 52 mutants of 11-14 left 9 of relay.mjs's
 	// alive: nothing drove a relay into such a box. Each scenario one variable against `capNominal`, the box 3 lines of 40 columns.
 	const k126 = (k, tail) => keys(k) === `/clear\r${say(k)}${tail}`
-	// how much of the prompt the fake's frames showed before its `dialogOnPrompt` dialog (`<keys>.onprompt`); no file: no dialog came
-	const onPrompt = (k) => { try { return JSON.parse(readFileSync(join(r95, `${k}.keys.onprompt`), "utf8")) } catch { return {} } }
+	// THE PICTURE A FIRST READING MUST FIND, ASSERTED, NOT TRUSTED TO THE FAKE (the fake's `<keys>.picture`): `drawn` 0, no frame showed
+	// the prompt without its picture; `line` the prompt's length, the whole prompt in when the picture went up. No file, or no object:
+	// the picture never went up, said so on the check's line (the review of 12-02, F2: a precondition red read like a green there)
+	const PICTURED126 = ["capDialogFirst", "capDialogFirstLong", "capWordsAtEnd", "capExactFill"]
+	const picture126 = (k) => {
+		let o
+		try { o = JSON.parse(readFileSync(join(r95, `${k}.keys.picture`), "utf8")) } catch (e) { return { none: e.code === "ENOENT" ? "no file: the picture never went up" : `unreadable: ${String(e.message).slice(0, 60)}` } }
+		return o !== null && typeof o === "object" && !Array.isArray(o) ? o : { none: `not an object: ${JSON.stringify(o)}` }
+	}
+	const pictured126 = (k) => picture126(k).drawn === 0 && picture126(k).line === say(k).length
+	// capDialogFirst's dialog MET: its prompt shown past the relay's own SHOWN_MS, which only a reading with no box extends (relay.mjs,
+	// the first loop's `until`) - a first reading after a 7 s dialog closed would relay on the nominal path (the review's F3).
+	// The relay's own constant, read from its source: unreadable is NaN, and NaN is red
+	const SHOWN126 = Number((/\bSHOWN_MS = (\d+)/.exec((() => { try { return readFileSync(join(PKG, "bin", "relay.mjs"), "utf8") } catch { return "" } })()) || [])[1])
 	const ok126 = b95 ? {
 		startSeenThenRelayed: rec("capNominal").relayed === true && k126("capNominal", "\x01\r") && (rec("capNominal").prompt_start || {}).seen === true,
 		// refused after its Ctrl+A, the words in front of its start - or at once, on a frame drawn mid-typing that shows "yes " in front of a
@@ -5655,15 +5674,18 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		// THE TENTH REVIEW. The likeliest dialog: it takes the Ctrl+A and goes, Ctrl+A works after it - the check again, then relayed
 		dialogAteTheKeyThenRelayed: rec("capDialogEats").relayed === true && k126("capDialogEats", "\x01\x01\r"),
 		// words typed after the prompt before its first reading: no Enter, nothing sent, said
-		wordsAtTheEndRefused: rec("capWordsAtEnd").relayed === false && k126("capWordsAtEnd", "") && /in the box with it/.test(why("capWordsAtEnd")),
+		// its picture asserted: no frame showed the prompt before the words came (F1 of the review: 3 frames read "shown" before)
+		wordsAtTheEndRefused: pictured126("capWordsAtEnd") && rec("capWordsAtEnd").relayed === false && k126("capWordsAtEnd", "") && /in the box with it/.test(why("capWordsAtEnd")),
 		// a dialog before the first reading: the box back within 20 s, relayed; past them, no Enter into it (the eleventh review).
-		// Its precondition ASSERTED, not trusted to the fake: the dialog came, and no frame showed any of the prompt before it (12-02:
-		// drawn per character, a loaded relay read it whole in that gap, pressed Ctrl+A and took the other path)
-		dialogBeforeTheFirstReading: onPrompt("capDialogFirst").drawn === 0 && onPrompt("capDialogFirstLong").drawn === 0 &&
+		// Its precondition ASSERTED, not trusted to the fake: the dialog came over the whole prompt, no frame showed any of it before (12-02:
+		// drawn per character, a loaded relay read it whole in that gap, pressed Ctrl+A and took the other path), and the relay MET it
+		dialogBeforeTheFirstReading: pictured126("capDialogFirst") && pictured126("capDialogFirstLong") && (rec("capDialogFirst").prompt || {}).shown_ms > SHOWN126 &&
 			rec("capDialogFirst").relayed === true && k126("capDialogFirst", "\x01\r") &&
 			rec("capDialogFirstLong").relayed === false && k126("capDialogFirstLong", "") && /no box was seen within 20 s/.test(why("capDialogFirstLong")),
 		// THE THIRTEENTH REVIEW: the prompt exactly fills the box's 3 lines, a person's line hidden above it: its start asked for anyway, theirs
-		exactFillStillChecked: say("capExactFill").length === 120 && rec("capExactFill").relayed === false && k126("capExactFill", "\x01\x05") && /in front of it/.test(why("capExactFill")),
+		// Its picture asserted: no frame showed the person's line in view while the prompt was typed (F1 of the review: 80 of 120 frames
+		// read as somebody's words, a refusal at once, the relay right and this leg red)
+		exactFillStillChecked: pictured126("capExactFill") && say("capExactFill").length === 120 && rec("capExactFill").relayed === false && k126("capExactFill", "\x01\x05") && /in front of it/.test(why("capExactFill")),
 		// its positive control: the same exact fill, nothing above - the start asked for, seen, relayed
 		exactFillCleanRelayed: say("capExactFillClean").length === 120 && rec("capExactFillClean").relayed === true && k126("capExactFillClean", "\x01\r"),
 		// 800 characters, the edge: armed and relayed (a lower limit would refuse it)
@@ -5680,7 +5702,8 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	check("A126 a relay in a box that hides its start: its start seen before the Enter, words in front refuse it, after a dialog only a start seen goes on, no key into a dialog",
 		!!b95 && Object.values(ok126).every(Boolean),
 		`${b95 ? "" : "THE ARM COULD NOT RUN: no kitty bench for this suite; "}` + Object.entries(ok126).map(([k, v]) => `${k}=${v}`).join("; ") +
-		ARMS.filter((k) => /^cap/.test(k)).map((k) => `; ${k}: keys ${JSON.stringify((keys(k) || "").replace(say(k), "<say>")).slice(0, 40)} "${(why(k) || (rec(k).relayed ? "relayed" : "-")).slice(0, 60)}"`).join(""))
+		ARMS.filter((k) => /^cap/.test(k)).map((k) => `; ${k}: keys ${JSON.stringify((keys(k) || "").replace(say(k), "<say>")).slice(0, 40)} "${(why(k) || (rec(k).relayed ? "relayed" : "-")).slice(0, 60)}"` +
+			(PICTURED126.includes(k) ? ` picture ${JSON.stringify(picture126(k))}${k === "capDialogFirst" ? ` shown_ms ${(rec(k).prompt || {}).shown_ms} (> ${SHOWN126})` : ""}` : "")).join(""))
 	// A113, the relay's half - THE BUS'S OWN TEXT IN THE BOX NEVER STOPS A RELAY, AND SOMEBODY'S WORDS STILL DO. A field's leader,
 	// 11-08: two bells in its box refused its relay twice (and rung nobody), and it slept until the owner came back. One variable
 	// each against `nominal`: the box holds two whole bells, or one cut. Erased, and only that, then the same /clear and prompt.
