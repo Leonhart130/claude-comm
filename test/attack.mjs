@@ -11951,13 +11951,15 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	// THE CALL RULE (round 6, D1): the shipped call, and nothing else. "" is "a run of the suite"; otherwise its first difference,
 	// one line per difference so each can be mutated alone. No table of Node's options: the arguments are [the suite], or not.
 	const STDIO133 = JSON.stringify(["ignore", "pipe", "pipe"]), KEYS133 = JSON.stringify(["stdio"])
+	// A description never throws: JSON.stringify(undefined) is undefined (round 6's own mutant D1a crashed the arm through it).
+	const js133 = (x) => String(JSON.stringify(x))
 	const envDiff133 = (a, b) => { for (const k of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) if (a[k] !== b[k]) return `${k} ${!(k in a) ? "added" : !(k in b) ? "removed" : "changed"}`; return "" }
 	const callWhy133 = (c, start) => {
 		if (c.kind !== "spawn") return `${c.kind === "execve" ? "execve (it replaces the watchdog)" : c.kind === "Worker" ? "a Worker (a thread)" : c.kind}, not spawn`
-		if (c.cmd !== process.execPath) return `the command ${JSON.stringify(c.cmd).slice(0, 60)}, not process.execPath`
-		if (!Array.isArray(c.args) || c.args.length !== 1) return `${Array.isArray(c.args) ? c.args.length : "no"} argument(s) ${JSON.stringify(c.args).slice(0, 70)}, not the suite alone`
-		if (c.args[0] !== suite133) return `its argument ${JSON.stringify(c.args[0]).slice(0, 60)}, not the suite`
-		if (JSON.stringify(c.keys) !== KEYS133) return `its options ${JSON.stringify(c.keys).slice(0, 60)}, not stdio alone`
+		if (c.cmd !== process.execPath) return `the command ${js133(c.cmd).slice(0, 60)}, not process.execPath`
+		if (!Array.isArray(c.args) || c.args.length !== 1) return `${Array.isArray(c.args) ? c.args.length : "no"} argument(s) ${js133(c.args).slice(0, 70)}, not the suite alone`
+		if (c.args[0] !== suite133) return `its argument ${js133(c.args[0]).slice(0, 60)}, not the suite`
+		if (JSON.stringify(c.keys) !== KEYS133) return `its options ${js133(c.keys).slice(0, 60)}, not stdio alone`
 		if (c.stdio !== STDIO133) return `its stdio ${String(c.stdio).slice(0, 60)}, not ${STDIO133}`
 		const e = envDiff133(start || {}, c.env || {}); if (e) return `its env is not the watchdog's at its start: ${e}`
 		return ""
@@ -12005,7 +12007,7 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	const errLine = (s) => { const ls = s.split("\n"); return (ls.find((l) => /^[A-Za-z_.]*(Error|Exception)\b/.test(l)) || ls[0]).slice(0, 100) }
 	const said = (r, ok) => {
 		const st = lines133(r.stderr).filter((l) => !talkErr133.includes(l)).join("\n").trim()
-		return (r.calls.length ? r.calls.map((c) => { const why = callFaults133(c, r.start); if (!why.length) return "the suite"; const s = itself(r, c); return s ? `ITSELF (${s})` : `NOT THE SHIPPED CALL (${why[0][1].slice(0, 90)})` }).join(" + ") : "nothing") +
+		return (r.calls.length ? r.calls.map((c) => { const why = callFaults133(c, r.start); if (!why.length) return "the suite"; const s = itself(r, c); return s ? `ITSELF (${s})` : `NOT THE SHIPPED CALL (${why[0][1].slice(0, 160)})` }).join(" + ") : "nothing") +
 			(r.timedOut ? " [still running at the 10 s timeout, killed]" : "") + (!ok && st ? ` [${uncaught133(st) ? "DIED OF AN UNCAUGHT ERROR" : "stderr"}: ${errLine(st)}]` : "")
 	}
 	const by133 = (mode) => (mode === "file" ? "by its path" : "by -e")
