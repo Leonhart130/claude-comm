@@ -33,7 +33,7 @@
  * A21's import allowlist by design — and stays a short-lived process for exactly the
  * reason the bus does: nothing here lives long enough to leak.
  */
-import { readFileSync, writeFileSync, renameSync, existsSync, readdirSync, statSync, utimesSync, mkdtempSync, mkdirSync, cpSync, rmSync, symlinkSync, readlinkSync, chmodSync } from "node:fs"
+import { readFileSync, writeFileSync, renameSync, existsSync, readdirSync, statSync, utimesSync, mkdtempSync, mkdirSync, cpSync, copyFileSync, rmSync, symlinkSync, readlinkSync, chmodSync } from "node:fs"
 import { tmpdir, homedir } from "node:os"
 import { join, dirname, resolve, basename } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -1839,6 +1839,11 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		const out = `${g.stdout || ""}${g.stderr || ""}`
 		// spawnSync's own failure first: an output past maxBuffer is ENOBUFS, with the SIGTERM it then sent as `signal` (round 3, finding 6, measured)
 		const exitOf = (r) => r.error && r.error.code ? r.error.code : r.status !== null ? String(r.status) : r.signal || "?"
+		// THE SUITE'S WHOLE OUTPUT, FOR TRIAGE (the A126 triage, fix 3, 12-02): the 12-01 red in a --prove-red fixture left
+		// `["failed:A126"]` and nothing else, so nobody could say why. --prove-red sets this for the boots it runs on the REAL
+		// suite, and keeps the file when the verdict is not the one its arm wants. Never set by a session; a failed write
+		// changes no verdict. Armed in --prove-red ("prove-red: a real-suite verdict it did not want keeps ...").
+		if (process.env.PROVE_RED_SUITE_OUT) try { writeFileSync(process.env.PROVE_RED_SUITE_OUT, `${out}\n[boot: the suite exited ${exitOf(g)}]\n`) } catch {}
 		// A TIMEOUT IS NOT A FAILING SUITE and must not be reported as one: the arms that
 		// did run say nothing about the arms that never did. Named separately, or a reader
 		// goes looking for a red case that does not exist.
@@ -2342,10 +2347,10 @@ function proveRed() {
 	writeFileSync(join(proj, "COORDINATION.md"), "# coordination\n")
 	execFileSync("node", [join(pkg, "install.mjs"), proj], { stdio: "ignore" })
 
-	const runAt = (root, fast = true) => {
+	const runAt = (root, fast = true, env = null) => {
 		const a = [SELFFILE, "--json", "--root", root, "--field", tmp]
 		if (fast) a.push("--fast")
-		const r = spawnSync(process.execPath, a, { encoding: "utf8" })
+		const r = spawnSync(process.execPath, a, { encoding: "utf8", ...(env ? { env: { ...process.env, ...env } } : {}) })
 		try { return JSON.parse(r.stdout) } catch { return { worst: -1, rows: [] } }
 	}
 	const run = (fast = true) => runAt(pkg, fast)
@@ -3165,21 +3170,56 @@ function proveRed() {
 	// Every other arm runs the stub: it is about what boot does with a verdict, never about which verdict the suite gives.
 	const NOTE_CAP = "gate: a real bus defect (note cap)", R1_INPUT = "R1 a gate INPUT changing moves --fast"
 	const ANCHOR = (t) => t.replace(/^## `#A17`/m, "## `#A17-renamed`")
+	// 🔴 A VERDICT IT DID NOT WANT KEEPS ITS EVIDENCE (the A126 triage, fix 3, 12-02): the 12-01 red here survived as
+	// `["failed:A126"]` and nothing more, and could not be triaged. Each real run asks the gate row for the suite's whole
+	// output (PROVE_RED_SUITE_OUT); when the level is not the one its arm wants, that output is copied beside this
+	// control's record (`.boot-prove-red.<run>.out`, ignored) and the arm's report names the file. Earlier copies are
+	// removed before the runs, so a file there is always the last run's. Armed on the stub just below.
+	const suiteRun = (root, name) => {
+		const out = join(tmp, `suite-${name}.out`)
+		rmSync(out, { force: true })
+		return { ...rowOf(runAt(root, false, { PROVE_RED_SUITE_OUT: out }), "gate"), out }
+	}
+	const keepIf = (r, want, dest) => {
+		if (r.level === want) return ""
+		try { copyFileSync(r.out, dest); return `; its output KEPT in ${dest}` } catch (e) { return `; its output NOT kept (${(e && e.code) || e})` }
+	}
+	const verdictOf = (r) => `${LV[r.level]}${r.causes && r.causes.length ? ` ${JSON.stringify(r.causes.slice(0, 4))}` : ""}${r.kept || ""}`
 	let realControl = null, realAnchor = null
 	if (wanted(NOTE_CAP) || wanted(R1_INPUT)) {
-		const realGate = () => rowOf(runAt(pkgReal, false), "gate")
-		const said = (r) => `${LV[r.level]}${r.causes && r.causes.length ? ` ${JSON.stringify(r.causes.slice(0, 4))}` : ""}`
-		realControl = realGate()
+		const evidence = (name) => join(SELF, `.boot-prove-red.${name}.out`)
+		for (const name of ["control", "note-cap", "anchor"]) rmSync(evidence(name), { force: true })
+		const realGate = (name, want) => { const r = suiteRun(pkgReal, name); r.kept = keepIf(r, want, evidence(name)); return r }
+		realControl = realGate("control", OK)
 		// The bus defect is restored in the FIXTURE while the gate stays byte-identical,
 		// and the CONSTANT is left alone: raising MAX_NOTE would move the detector as well
 		// as the input, which proves a gate can be broken, not that it can detect.
 		if (wanted(NOTE_CAP)) {
 			const [breakBus, fixBus] = swap(join(pkgReal, "bin", "comm.mjs"), (s) => s.replace(/return flat\.length > MAX_NOTE[^\n]*/, "return flat"))
-			breakBus(); const armed = realGate(); fixBus()
+			breakBus(); const armed = realGate("note-cap", RED); fixBus()
 			assert(NOTE_CAP, realControl.level === OK && armed.level === RED,
-				`the REAL suite: control=${said(realControl)} -> armed=${said(armed)} (want ok, then RED)`)
+				`the REAL suite: control=${verdictOf(realControl)} -> armed=${verdictOf(armed)} (want ok, then RED)`)
 		}
-		if (wanted(R1_INPUT)) { const [b, u] = swap(join(pkgReal, "FINDINGS.md"), ANCHOR); b(); realAnchor = realGate(); u() }
+		if (wanted(R1_INPUT)) { const [b, u] = swap(join(pkgReal, "FINDINGS.md"), ANCHOR); b(); realAnchor = realGate("anchor", RED); u() }
+	}
+
+	// THE EVIDENCE IS KEPT - armed where it costs milliseconds: the same two helpers on the STUB fixture, its suite made to
+	// fail with a line that only a kept output can carry. ONE VARIABLE, the suite's verdict. POSITIVE CONTROLS: the failing
+	// run is RED (else nothing mismatched and nothing was asked of the keeper), and the suite put back is green and keeps
+	// NOTHING - a keeper that copied every time would pass the first half.
+	{
+		const KEEP = "prove-red: a real-suite verdict it did not want keeps that suite's whole output, and names where"
+		const ap = join(pkg, "test", "attack.mjs"), src = readFileSync(ap, "utf8"), st = statSync(ap), dest = join(tmp, "kept-evidence.out")
+		writeFileSync(ap, 'console.log("  ✓ A1 a passing arm")\nconsole.log("  ✗ A7 THE-DETAIL-TRIAGE-NEEDS 4711")\nprocess.exit(1)\n')
+		const red = suiteRun(pkg, "keep-red"), saidRed = keepIf(red, OK, dest)
+		const kept = (() => { try { return readFileSync(dest, "utf8") } catch { return "" } })()
+		writeFileSync(ap, src); utimesSync(ap, st.atime, st.mtime); rmSync(dest, { force: true })
+		const green = suiteRun(pkg, "keep-green"), saidGreen = keepIf(green, OK, dest)
+		const hasX = /✗ A7 THE-DETAIL-TRIAGE-NEEDS 4711/.test(kept), hasV = /✓ A1 a passing arm/.test(kept)
+		assert(KEEP, red.level === RED && hasX && hasV && saidRed.includes(dest) && green.level === OK && saidGreen === "" && !existsSync(dest),
+			`a suite failing A7 -> ${LV[red.level]} (want RED: the mismatch); kept ${kept ? `${kept.length} B, its ✗ line ${hasX}, its ✓ line ${hasV}` : "NOTHING"}; ` +
+			`the report said "${saidRed.slice(2) || "nothing"}" (want the whole output kept and its path named); ` +
+			`the suite put back -> ${LV[green.level]}, kept ${existsSync(dest) ? "A FILE" : "nothing"} (want ok and nothing: the POSITIVE CONTROL)`)
 	}
 
 	// ---- properties review #3 showed the harness could not see ----------------
@@ -3198,7 +3238,8 @@ function proveRed() {
 		fixDoc()
 		const full = realAnchor ? realAnchor.level : -1, ctl = realControl ? realControl.level : -1
 		assert(R1_INPUT, after === WARN && ctl === OK && full === RED,
-			`one anchor renamed in FINDINGS.md -> fast=${LV[after]} full=${LV[full]} (the real suite; unmutated -> ${LV[ctl]})`)
+			`one anchor renamed in FINDINGS.md -> fast=${LV[after]} full=${realAnchor ? verdictOf(realAnchor) : LV[full]} ` +
+			`(the real suite; unmutated -> ${realControl ? verdictOf(realControl) : LV[ctl]})`)
 	}
 
 	// F8/F9 — an input the fingerprint COULD NOT READ is not the same as one that did not
@@ -3703,11 +3744,16 @@ function proveRed() {
 			// THE WINDOW IS MARKED, NOT GUESSED (12-01): the real suite ran ~1 000 s, so a write 3 s in always landed inside the
 			// gate; the stub ends in milliseconds and the same 3 s would land after the boot - this arm red on its positive
 			// control, never on the defect. So the stub writes a mark when it STARTS (the gate row has read `prev` before it
-			// spawns the suite) and holds 5 s, and the concurrent close is written the moment the mark appears.
-			const mark = join(tmp, "f2-suite-started")
-			rmSync(mark, { force: true })
+			// spawns the suite), and the concurrent close is written the moment the mark appears.
+			// 🔴 AND THE WINDOW IS HELD OPEN BY A HANDSHAKE, NOT A DELAY (12-02): with no hold the stub's window was 12 ms
+			// (measured, the cut m-f2b: concurrent write 10.939Z, the boot's 10.951Z) - green by luck, a race any stall of this
+			// process loses. The stub now waits for `release`, which this arm writes only AFTER its concurrent write, so the
+			// boot's write comes second by construction. HOLD_MS bounds the wait (a lost arm must not hang the control); its
+			// expiry shows here as the positive control turning false, never as a pass.
+			const mark = join(tmp, "f2-suite-started"), release = join(tmp, "f2-concurrent-written")
+			rmSync(mark, { force: true }); rmSync(release, { force: true })
 			const child = spawn(process.execPath, [SELFFILE, "--json", "--root", pkg, "--field", tmp],
-				{ encoding: "utf8", stdio: "ignore", env: { ...process.env, PROVE_RED_STUB_MARK: mark, PROVE_RED_STUB_HOLD_MS: "5000" } })
+				{ encoding: "utf8", stdio: "ignore", env: { ...process.env, PROVE_RED_STUB_MARK: mark, PROVE_RED_STUB_RELEASE: release, PROVE_RED_STUB_HOLD_MS: "30000" } })
 			// POLLED THROUGH /proc, NOT THROUGH `child.on("exit")`. A busy-wait blocks the event
 			// loop, so the exit callback cannot run inside it and the loop would always spend its
 			// whole timeout - the first version of this arm sat for 93 s per run and called it
@@ -3723,6 +3769,7 @@ function proveRed() {
 			const before = stateOf()
 			writeFileSync(sp, JSON.stringify({ ...before, ackCounts: { "a-concurrent-close": 7 },
 				lastClose: { at: midAt, head: "cafe123", acked: ["a-concurrent-close"] } }, null, 2) + "\n")
+			writeFileSync(release, "written\n")
 			const t1 = Date.now(); while (Date.now() - t1 < GATE_BACKSTOP_MS + 30_000 && alive()) {}
 			const stillRunning = alive()
 			const after = stateOf()
@@ -4379,20 +4426,21 @@ function proveRed() {
  * THE STUB SUITE a --prove-red fixture runs in place of test/attack.mjs (LESSONS.md §19). It prints what the gate row
  * parses (section 6): one `  ✓ A<n>` line per arm, a summary that is not itself counted (`^[^\S\n]+✓` - it starts at
  * column 0), and exits 0. Its first line is the real suite's `gate-docs` declaration, verbatim: the archive row and the
- * fingerprint read it. `check("A91 ` is the line "gate: an arm gone from a green suite" renames out. Two variables from
- * the environment, set only by the F2 arm: PROVE_RED_STUB_MARK (a file written when the suite starts) and
- * PROVE_RED_STUB_HOLD_MS (how long it then runs) - a window that arm must land inside, which the real suite's ~1 000 s
- * gave for free.
+ * fingerprint read it. `check("A91 ` is the line "gate: an arm gone from a green suite" renames out. Three variables
+ * from the environment, set only by the F2 arm: PROVE_RED_STUB_MARK (a file written when the suite starts),
+ * PROVE_RED_STUB_RELEASE (a file it then waits for, written by that arm after its concurrent write) and
+ * PROVE_RED_STUB_HOLD_MS (the most it waits) - a window that arm must land inside, which the real suite's ~1 000 s gave
+ * for free, held open by a handshake and not by a delay (12 ms without it, measured 12-02).
  */
 function stubSuite(real) {
 	const decl = (/^\/\/\s*gate-docs:[^\n]*$/m.exec(real) || [""])[0]
 	const arms = ["A1 the stub's first arm", "A2 the stub's second arm", "A3 the stub's third arm", "A91 the arm the arms-gone arm renames out"]
 	return [decl,
 		"// THE PROVE-RED STUB SUITE, written by bin/boot.mjs --prove-red into its throwaway fixture (`stubSuite`). Never a real tree's.",
-		'import { writeFileSync } from "node:fs"',
+		'import { writeFileSync, existsSync } from "node:fs"',
 		"if (process.env.PROVE_RED_STUB_MARK) writeFileSync(process.env.PROVE_RED_STUB_MARK, String(process.pid))",
-		"const hold = Number(process.env.PROVE_RED_STUB_HOLD_MS) || 0",
-		"if (hold > 0) await new Promise((r) => setTimeout(r, hold))",
+		"const hold = Number(process.env.PROVE_RED_STUB_HOLD_MS) || 0, release = process.env.PROVE_RED_STUB_RELEASE",
+		"for (const end = Date.now() + hold; Date.now() < end && !(release && existsSync(release));) await new Promise((r) => setTimeout(r, 20))",
 		'const check = (name) => console.log("  ✓ " + name)',
 		'console.log("adversarial gate - the prove-red stub\\n")',
 		...arms.map((a) => `check(${JSON.stringify(a)})`),
