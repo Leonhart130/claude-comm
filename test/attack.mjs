@@ -10868,9 +10868,11 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 // FINDINGS.md#overflow-drained-unseen
 //
 // One fixture, the hook byte-identical, ONE variable between cases: how many messages are waiting.
-//   ① 12 waiting -> 8 named, the other 4 said to be NOT acknowledged, exactly 4 left pending and listed
-//      by `comm inbox`, and 8 deliveries logged — not 12
-//   ② the next turn end delivers those 4 and empties the inbox
+//   ① 12 waiting -> MAX_RENDER named, the other 12 - MAX_RENDER said to be NOT acknowledged, exactly those left
+//      pending and listed by `comm inbox`, and MAX_RENDER deliveries logged — not 12. (These were 8 and 4, MAX_RENDER's
+//      8 written by hand: round 2 of FINDINGS.md#notice-cut lowered it to 6 and this arm went red on a literal, the
+//      property holding. MAX_RENDER must stay under 12 and at least 6, or ① and ② are not the cases they name: NOT ARMED.)
+//   ② the next turn end delivers the rest and empties the inbox
 //   ③ POSITIVE CONTROL, run first: 5 waiting -> all 5 shown, all drained, no overflow line. Without it
 //      ① would pass for a hook that never drains anything at all.
 {
@@ -10909,17 +10911,19 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	const o = stop()
 	const oLeft = waiting(), oLogged = rows() - cRows
 	const inboxOut = spawnSync(process.execPath, [B60, "inbox"], { cwd: r60, env: env60, encoding: "utf8" }).stdout || ""
-	const firstOk = o.shown === 8 && oLeft === 4 && oLogged === 8 &&
-		/4 more NOT acknowledged/.test(o.reason) && /inbox 'leader': 4 pending/.test(inboxOut)
+	const R60 = MAX_RENDER, rest60 = 12 - R60, armed60 = R60 < 12 && rest60 <= R60
+	const firstOk = armed60 && o.shown === R60 && oLeft === rest60 && oLogged === R60 &&
+		new RegExp(`${rest60} more NOT acknowledged`).test(o.reason) && new RegExp(`inbox 'leader': ${rest60} pending`).test(inboxOut)
 	// ② the next turn end
 	const n = stop()
 	const nLeft = waiting(), nLogged = rows() - cRows
-	const secondOk = n.shown === 4 && nLeft === 0 && nLogged === 12 && !n.overflow
+	const secondOk = n.shown === rest60 && nLeft === 0 && nLogged === 12 && !n.overflow
 
 	check("A60 a notice never acknowledges what it did not show",
 		sentAll && controlOk && firstOk && secondOk,
 		`every send landed=${sentAll}; positive control, 5 waiting -> shown ${c.shown}, left ${cLeft}, logged ${cRows}, no overflow line=${controlOk}; ` +
-		`12 waiting -> shown ${o.shown}, left pending ${oLeft}, logged ${oLogged}, says the rest are NOT acknowledged and 'comm inbox' lists 4=${firstOk} ` +
+		`12 waiting (MAX_RENDER ${R60}${armed60 ? "" : ": NOT ARMED"}) -> shown ${o.shown}, left pending ${oLeft}, logged ${oLogged}, ` +
+		`says the rest are NOT acknowledged and 'comm inbox' lists ${rest60}=${firstOk} ` +
 		`(before the fix: shown 8, left 0, logged 12, and 'comm inbox' said empty); ` +
 		`the next turn end -> shown ${n.shown}, left ${nLeft}, logged ${nLogged} in all=${secondOk}`)
 }
