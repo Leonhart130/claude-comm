@@ -132,7 +132,8 @@ export async function bell(argv, { wins = null, lookup, send = null, who = null,
 		if (late.length) {
 			const s = late[0], wrote = clock(st.mtimeMs)
 			die(`${s.where} says ${s.said}, but this file was written ${wrote.ymd} at ${wrote.hms} (its mtime, in this process's local ` +
-				`time${process.env.TZ ? `, TZ=${process.env.TZ}` : ""}): that minute had not begun, so the stamp was typed, not read ` +
+				// SET names the clock, EMPTY included: glibc and node read UTC under TZ="" (review 2 N2)
+				`time${process.env.TZ !== undefined ? `, TZ=${process.env.TZ || '""'}` : ""}): that minute had not begun, so the stamp was typed, not read ` +
 				`(LESSONS.md form D). ` + (s.where === "the file name"
 				? (s.fixed ? `Rename it to the minute it was written or earlier: mv -n ${sh(ref)} ${sh(join(dirname(ref), s.fixed))}`
 					: `Rename it to a free name at or before ${wrote.ymd} ${wrote.hhmm}: every name from that minute back an hour is taken.`)
@@ -244,7 +245,11 @@ function clock(ms) {
 }
 /** A path for a POSIX shell (and zsh): single quotes expand nothing, `$`, backquotes and `!` included (review 1 N1). */
 const sh = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`
-/** The first 15 lines of a letter, from its first 64 KB: the byline is near the top, and a ref may be any size (N9). */
+/**
+ * The first 15 lines of a letter, from its first 64 KB: the byline is near the top, and a ref may be any size (N9). Both
+ * bounds are MARGINS, not measured edges (review 2 N5): over the corpus a byline sits at most on line 8, ending at byte
+ * 563, and the largest 15-line head is 3.0 KB; no leg pins either bound.
+ */
 function headOf(path) {
 	const fd = openSync(path, "r")
 	try {
@@ -254,8 +259,9 @@ function headOf(path) {
 }
 // The byline: "le" then a date (02/12/2026 or 2026-11-05), then the first hh[h:]mm on the SAME line ("à 16h32",
 // ", écrit à 01h13", "à 20:22"). "le " keeps the Answers: line out - it carries the ANSWERED letter's stamp. Not after a
-// letter (`modèle 2026-…`, review 1 N3): \b is ASCII-only, so the look-behind is \p{L}.
-const BYLINE = /(?<!\p{L})le (?:(\d{1,2})\/(\d{1,2})\/(\d{4})|(\d{4})-(\d{2})-(\d{2}))\b[^\n]*?\b(\d{1,2})([h:])(\d{2})\b/u
+// letter (`modèle 2026-…`, review 1 N3): \b is ASCII-only, so the look-behind is \p{L}; and \p{M}, since a decomposed
+// (NFD) « modèle » ends in e + U+0300, a mark, not a letter (review 2 N3).
+const BYLINE = /(?<![\p{L}\p{M}])le (?:(\d{1,2})\/(\d{1,2})\/(\d{4})|(\d{4})-(\d{2})-(\d{2}))\b[^\n]*?\b(\d{1,2})([h:])(\d{2})\b/u
 const NAME = /^(\d{4})-(\d{2})-(\d{2})-(\d{1,2})h(\d{2})(?=-|\.|$)/
 /**
  * The stamps of a letter whose minute STARTS after its file was written: the name's leading YYYY-MM-DD-HHhMM, and the
@@ -268,6 +274,14 @@ const NAME = /^(\d{4})-(\d{2})-(\d{2})-(\d{1,2})h(\d{2})(?=-|\.|$)/
  * bylines of letters written on 12-02 sit over 30 min behind their mtime, measured 12-02 21h4x); a byline in another
  * format (`Le` capitalised, English, a time before the date: review 1 N3, none in my 168); the first match on a title
  * line (N4, none in the corpus); a stamp in the repeated DST hour (N5); a draft moved into out/ keeps its mtime (N6).
+ * Named by review 2, not built (one line each):
+ * - a byline in underscore italics, `_le 02/12/2026 à 16h50_`: no \b between `0` and `_`, so it is not read (0 in the corpus);
+ * - an out-of-range stamp, `16h75`, is read as 17h15: no range check (0 of 206 real bylines out of range);
+ * - a DIRECTORY created at the mv's target after the refusal swallows the letter (`mv -n` moves it inside); `mv -T`
+ *   would stop it but is GNU-only, and the refusal itself already counts a directory there as taken;
+ * - the autumn DST fold: from a taken 02h00 (second pass) the step back offers 02h59, read in the FIRST pass: it rings, 59 min ahead;
+ * - peers' date-only names and bold bylines without « le » (`**<date>, HHhMM · …**`) are not read: this bell never rings in/;
+ * - a one-digit hour (`9h05`) is read by both patterns and pinned by no leg (0 in the corpus, 0 verdicts change).
  * The clock is this PROCESS's local time (its TZ), which the refusal names. Measured 2026-12-02 over exchange/*\/out:
  * 168 letters, 107 bylines and 95 names read, 19 letters late (153's 16 min; 10-25's "01h30" written 00:45:25; 3 of the
  * 19 by under a minute). Over exchange/*\/in, the peers' letters this tool never rings: 15 of 174 late, 5 by under a minute.

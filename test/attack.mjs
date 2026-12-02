@@ -3856,8 +3856,15 @@ process.stdout.write(JSON.stringify({ ops, res }))
 // through `sh` as typed, the byline's `date '<fmt>'` is run at the instant then set as the mtime, and the bell must ring
 // after. A fix that renames into the same name (S1: `mv X X` across midnight), into an existing letter, or that a shell
 // expands (N1), fails its leg. 153's own shape carries both stamps.
+// ROUND 3 (exchange/form-d-review/REVIEW-form-d-2.md): the byline's follow proved "not late", not "the minute `date` ran
+// at" - the bell never refuses an early stamp, so a fmt printing 16h12 for 16:46 passed (S1): the printed stamp must now
+// equal the instant's own minute. The follow runs before the stamp's minute (the save alone cannot ring) and edits the
+// line that says "le <date>" (N1). The control's later hour sits on the byline's own line (S2, the lazy match). Legs for
+// TZ set but empty (N2), an NFD title (N3), two minutes taken (N4).
 // POSITIVE CONTROL of the anchor: an Answers: line carrying a LATER letter's stamp, and a body hour after the byline, are
 // not the letter's stamp - a recogniser without "le " refuses the honest letter.
+// NAMED, not pinned (review 2 N6): the mv is found by a regex that knows ONE quoting spelling ('\''); a correct bell that
+// writes the equivalent '"'"' reddens this arm. (The bell's own unbuilt notes are in lateStamps' comment.)
 {
 	const rootF = mkdtempSync(join(tmpdir(), "comm-attack-stamp-"))
 	atExit(() => { try { rmSync(rootF, { recursive: true, force: true }) } catch {} })
@@ -3892,16 +3899,22 @@ process.stdout.write(JSON.stringify({ ops, res }))
 		return { ok, dst, why: ok ? basename(dst) : `sh exit ${x.status}, src there=${existsSync(src)}, dst there=${existsSync(dst)} ${(x.stderr || "").trim().slice(0, 80)}` }
 	}
 	// THE BYLINE'S FIX, AS TYPED: the refusal's `date '<fmt>'`, run at the instant then set as the mtime (the save), its
-	// output put in place of the stamp it named - date for date, hour for hour, on the line that carries both
+	// output put in place of the stamp it named - date for date, hour for hour, on the BYLINE's line: the one that says
+	// "le <date>" and the hour (review 2 N1: the first line carrying both strings could be a quote of it, and the edit
+	// landed there, the byline untouched)
 	const followDate = (r, f, ms) => {
 		const m = (r.stderr || "").match(/`date '(\+[^']*)'`/), s = (r.stderr || "").match(/the byline says (\S+) (\d{1,2}[h:]\d{2}), but/)
 		if (!m || !s) return { ok: false, why: `no date '<fmt>'=${!!m} or byline stamp=${!!s} in the refusal` }
 		const out = spawnSync("date", ["-d", `@${Math.floor(ms / 1000)}`, m[1]], { encoding: "utf8" }).stdout.trim().split(" ")
-		const lines = readFileSync(f, "utf8").split("\n"), i = lines.findIndex((l) => l.includes(s[1]) && l.includes(s[2]))
+		const lines = readFileSync(f, "utf8").split("\n"), i = lines.findIndex((l) => l.includes(`le ${s[1]}`) && l.includes(s[2]))
 		if (i < 0 || out.length !== 2) return { ok: false, why: `line ${i}, date printed ${JSON.stringify(out)}` }
 		// the fix keeps the byline's own shape (ISO stays ISO, 16:45 stays 16:45): a fix in another form is a new byline
 		const shape = (x) => x.replace(/\d/g, "9")
 		if (shape(out[0]) !== shape(s[1]) || shape(out[1]) !== shape(s[2])) return { ok: false, why: `the fix prints ${out.join(" ")} for a byline written ${s[1]} ${s[2]}` }
+		// ...and names the minute it ran at (review 2 S1): the bell never refuses an EARLIER stamp, so "it rings after" alone
+		// passed a fmt that prints 16h12, 04h46 or 12/02/2026 at 02/12/2026 16:46 - a falsified stamp, handed out by the guard
+		const dp = out[0].split(/[\/-]/), hp = out[1].split(/[h:]/), [yy, mm, dd] = out[0].includes("/") ? [dp[2], dp[1], dp[0]] : dp
+		if (new Date(+yy, +mm - 1, +dd, +hp[0], +hp[1]).getTime() !== Math.floor(ms / 60_000) * 60_000) return { ok: false, why: `the fix prints ${out.join(" ")}, not the minute it ran at` }
 		lines[i] = lines[i].replace(s[1], out[0]).replace(s[2], out[1])
 		writeFileSync(f, lines.join("\n")); set(f, ms)
 		return { ok: true, why: out.join(" ") }
@@ -3909,9 +3922,11 @@ process.stdout.write(JSON.stringify({ ops, res }))
 	const legs = []
 	const leg = (k, ok, said) => legs.push({ k, ok: !!ok, said })
 
-	// 1. the edge, one stamp each: -1 ms refused for that stamp, +0 ms rings; then the fix, followed, rings
+	// 1. the edge, one stamp each: -1 ms refused for that stamp, +0 ms rings; then the fix, followed, rings. The follow runs
+	//    at T - 500 ms, before the stamp's minute, so the save alone (the mtime) cannot make the old stamp honest: the EDIT
+	//    must land (review 2 N1). 153's Answers: line quotes the byline's own date and hour - the edit must not land there.
 	const CASES = {
-		"byline 153": ["LETTER-a.md", "---\nAnswers: none\n---\n\n# 153 — x\n\n*Du mainteneur, le 02/12/2026 à 16h45 (`date`).*\n", "02/12/2026 16h45"],
+		"byline 153": ["LETTER-a.md", "---\nAnswers: ta lettre du 02/12/2026 16h45\n---\n\n# 153 — x\n\n*Du mainteneur, le 02/12/2026 à 16h45 (`date`).*\n", "02/12/2026 16h45"],
 		"byline ISO, écrit à": ["LETTER-b.md", "# x\n**Du leader de claude-comm, le 2026-12-02, écrit à 16h45 (`date`).**\n", "2026-12-02 16h45"],
 		"byline 16:45": ["LETTER-c.md", "# x\n*Du mainteneur, le 02/12/2026 à 16:45 (`date`). Réponds à ta 78.*\n", "02/12/2026 16:45"],
 		"name": ["2026-12-02-16h45-153-x.md", "# no byline here\n", "2026-12-02 16h45"],
@@ -3921,7 +3936,7 @@ process.stdout.write(JSON.stringify({ ops, res }))
 		const no = cli(f)
 		set(f, T); const yes = cli(f)
 		set(f, T - 1); const again = cli(f)
-		const fx = k === "name" ? followMv(again) : followDate(again, f, T + 65_000)
+		const fx = k === "name" ? followMv(again) : followDate(again, f, T - 500)
 		const after = fx.ok ? cli(fx.dst || f) : { status: "not run" }
 		leg(k, refusedFor(no, said, "2026-12-02 at 16:44:59") && rang(yes) && fx.ok && rang(after),
 			`-1 ms ${short(no)}; +0 ms ${short(yes)}; fix followed: ${fx.why}, then ${short(after)}`)
@@ -3967,6 +3982,14 @@ process.stdout.write(JSON.stringify({ ops, res }))
 		const odd = letter("2026-12-02-16h45-155-$b-`printf Z`-l'x.md", "# odd\n", T - 1)
 		const no2 = cli(odd), f2 = followMv(no2)
 		leg("a name a shell expands", f2.ok && f2.dst.endsWith("2026-12-02-16h44-155-$b-`printf Z`-l'x.md"), `${short(no2)}; fix followed: ${f2.why}`)
+		// TWO minutes taken (review 2 N4): the search steps past one - the mv names 16h42, both honest letters' bytes kept
+		// (a search bounded at one step finds no free name and offers no mv)
+		const t1 = letter("2026-12-02-16h44-156-w.md", "# honest, 16h44\n", T - 30_000), t2 = letter("2026-12-02-16h43-156-w.md", "# honest, 16h43\n", T - 90_000)
+		const f3 = letter("2026-12-02-16h45-156-w.md", "# the late one\n", T - 1)
+		const no3 = cli(f3), fx3 = followMv(no3)
+		const kept2 = readFileSync(t1, "utf8") === "# honest, 16h44\n" && readFileSync(t2, "utf8") === "# honest, 16h43\n"
+		leg("two minutes taken", fx3.ok && kept2 && fx3.dst.endsWith("2026-12-02-16h42-156-w.md") && rang(cli(fx3.dst)),
+			`${short(no3)}; fix followed: ${fx3.why}; honest letters kept=${kept2}`)
 	}
 	// 5. the clock is named (N2): an HONEST letter (it rings in this machine's clock) is refused by a bell whose TZ is the
 	//    latest zone there is (UTC-12, POSIX sign), and the line says in which clock it read the stamp
@@ -3974,6 +3997,14 @@ process.stdout.write(JSON.stringify({ ops, res }))
 		const f = letter("LETTER-tz.md", "# x\n*Du mainteneur, le 02/12/2026 à 16h45 (`date`).*\n", T)
 		const here = cli(f), r = cli(f, { TZ: "Etc/GMT+12" })
 		leg("the clock named", rang(here) && r.status === 64 && /TZ=Etc\/GMT\+12/.test(r.stderr), `here ${short(here)}; TZ=Etc/GMT+12 ${short(r)}`)
+		// TZ set but EMPTY (review 2 N2): glibc and node read UTC, and the refusal must say `TZ=""` - a test of TZ's truth
+		// named no clock at all. Written 16:44:59 UTC, the letter is honest in UTC+14 and refused in UTC, whatever this
+		// machine's own zone: one variable, the TZ the bell runs under
+		const z = letter("LETTER-tz0.md", "# x\n*Du mainteneur, le 02/12/2026 à 16h45 (`date`).*\n", Date.UTC(2026, 11, 2, 16, 44, 59))
+		const east = cli(z, { TZ: "Etc/GMT-14" }), empty = cli(z, { TZ: "" })
+		const named = empty.stderr.includes('local time, TZ=""):')
+		leg("TZ set but empty", rang(east) && refusedFor(empty, "02/12/2026 16h45", "2026-12-02 at 16:44:59") && named,
+			`TZ=Etc/GMT-14 ${short(east)}; TZ="" ${short(empty)}, the clock named TZ=""=${named}`)
 	}
 	// 6. a ref that cannot be read refuses (form E), and the SAME file readable rings: the refusal is the read, not the file
 	{
@@ -3982,19 +4013,30 @@ process.stdout.write(JSON.stringify({ ops, res }))
 		leg("an unreadable ref", r.status === 64 && /cannot be read/.test(r.stderr) && rang(ok), `mode 000 ${short(r)}; 644 ${short(ok)}`)
 	}
 	// the anchor: a later letter's stamp on the Answers: line, a title whose "le" ends a word (`modèle 2026-12-03 à 09h00`:
-	// \b is ASCII-only, review 1 N3), then an honest byline, then a later hour in the body
-	const honest = letter("LETTER-d.md", "---\nAnswers: 2026-12-02-23h59-160-later.md\n---\n\n# x, modèle 2026-12-03 à 09h00\n\n*Du mainteneur, le 02/12/2026 à 16h40 (`date`).*\n\nJe relance le 02/12/2026 à 23h00.\n", T)
+	// \b is ASCII-only, review 1 N3), then an honest byline carrying a later hour on its OWN line (review 2 S2: a greedy match
+	// reads the line's last hour - 3 real verdicts move, out E72/E128 and in E148), then a later hour in the body
+	const honest = letter("LETTER-d.md", "---\nAnswers: 2026-12-02-23h59-160-later.md\n---\n\n# x, modèle 2026-12-03 à 09h00\n\n*Du mainteneur, le 02/12/2026 à 16h40 (`date` ; relance à 23h00).*\n\nJe relance le 02/12/2026 à 23h00.\n", T)
 	const h = cli(honest)
 	const anchorOk = rang(h)
 	// ...and the same letter, its byline made late, IS refused: the honest leg's pass is the anchor, not a recogniser blind to it
 	const lateD = letter("LETTER-e.md", readFileSync(honest, "utf8").replace("16h40", "16h46"), T)
 	const hl = cli(lateD)
 	const anchorArmed = refusedFor(hl, "02/12/2026 16h46", "2026-12-02 at 16:45:00")
+	// ...and DECOMPOSED (review 2 N3): « mode\u0300le », e + U+0300, a mark, not a letter, so a look-behind on \p{L} alone read
+	// the title as the byline and refused the honest letter. Its own control: the same NFD title over a late byline IS refused
+	// for the byline (read past the title, not blind), and the fixture is checked to be NFD (an editor may normalise it)
+	{
+		const title = "# x, mode\u0300le 2026-12-03 à 09h00", nfd = (hh) => `${title}\n\n*Du mainteneur, le 02/12/2026 à ${hh} (\`date\`).*\n`
+		const isNfd = title !== title.normalize("NFC") && title.includes("e\u0300le")
+		const r = cli(letter("LETTER-nfd.md", nfd("16h40"), T)), rl = cli(letter("LETTER-nfd2.md", nfd("16h46"), T))
+		leg("an NFD title", isNfd && rang(r) && refusedFor(rl, "02/12/2026 16h46", "2026-12-02 at 16:45:00"),
+			`fixture NFD=${isNfd}; honest 16h40 under it ${short(r)}; late 16h46 under it ${short(rl)}`)
+	}
 	const all = legs.every((l) => l.ok)
 	check("A146 the exchange bell refuses a letter whose stamp is later than its file's writing",
 		all && anchorOk && anchorArmed,
 		legs.map((l) => `${l.k}: ${l.ok ? "ok" : "FAILS"} [${l.said}]`).join("; ") +
-		`; POSITIVE CONTROL, an Answers: stamp at 23h59, a title's "modèle 2026-12-03 à 09h00" and a body hour at 23h00 around an honest 16h40 byline -> ${short(h)}` +
+		`; POSITIVE CONTROL, an Answers: stamp at 23h59, a title's "modèle 2026-12-03 à 09h00", a later hour on the byline's own line and in the body (23h00) around an honest 16h40 byline -> ${short(h)}` +
 		`; the same letter with its byline at 16h46 -> ${short(hl)}, refused for it=${anchorArmed}`)
 }
 
