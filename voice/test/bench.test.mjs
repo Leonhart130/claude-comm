@@ -169,7 +169,9 @@ if (want("talk")) talkCtx = await scenario("talk", async (s) => {
 	claim("drop.unaddressed", !chef.typed().length && !keys0.includes("sel"), JSON.stringify(chef.typed()))
 	// routing by name, an "euh" before it
 	s.say("Euh, Chef, combien de temps pour cuire les pâtes ?")
-	await until(() => chef.typed().length >= 1, 15000)
+	// the row is in the transcript BEFORE the typist returns: it reads the transcript for that row, its proof (the first bench
+	// run, 16h38, checked in between and failed with the right text typed)
+	await until(() => chef.typed().length >= 1 && s.ev("typed").length >= 1 && s.ev("sound", (x) => x.kind === "sent").length >= 1, 15000)
 	claim("typed.named", chef.typed()[0] === "[vocal] combien de temps pour cuire les pâtes ?" && s.ev("typed").length === 1 && s.ev("sound", (x) => x.kind === "heard").length >= 1 && s.ev("sound", (x) => x.kind === "sent").length >= 1, JSON.stringify(chef.typed()))
 	// ONE Stop read: the reply, never the mail continuation the bus's block made the model write
 	await afterReading(1)

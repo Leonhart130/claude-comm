@@ -99,11 +99,17 @@ const chosen = MUTANTS.filter((m) => m.layer === layer && (!only || m.claim === 
 // the bench layer's positive control is ONE clean run of every scenario: a window run per mutant, not two
 let benchGreen = null
 if (layer === "bench") {
-	const clean = copyTree()
-	const r = spawnSync(process.execPath, [join(clean, "voice", "test", "bench.test.mjs")], { encoding: "utf8", env: { ...process.env, VOICE_DIR: join(clean, "voice") }, timeout: 900_000 })
-	rmSync(clean, { recursive: true, force: true })
+	// --green <file>: the output of a clean bench.test.mjs run of these same bytes, made just before (one window run less)
+	const given = ARGV.includes("--green") ? readFileSync(ARGV[ARGV.indexOf("--green") + 1], "utf8") : null
+	let r = { stdout: given }
+	if (given === null) {
+		const clean = copyTree()
+		r = spawnSync(process.execPath, [join(clean, "voice", "test", "bench.test.mjs")], { encoding: "utf8", env: { ...process.env, VOICE_DIR: join(clean, "voice") }, timeout: 900_000 })
+		rmSync(clean, { recursive: true, force: true })
+	}
 	benchGreen = new Map((r.stdout || "").split("\n").filter((l) => /^(PASS|FAIL) /.test(l)).map((l) => [l.split(" ")[1].replace(/:$/, ""), l.startsWith("PASS")]))
 	console.log(`clean bench: ${[...benchGreen.values()].filter(Boolean).length} of ${benchGreen.size} PASS`)
+	for (const l of (r.stdout || "").split("\n")) if (/^(FAIL|MEASURE) /.test(l)) console.log(`  clean: ${l.slice(0, 400)}`)
 }
 for (const m of chosen) {
 	// the positive control: the claim passes on the bytes as they are
