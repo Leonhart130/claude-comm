@@ -38,6 +38,7 @@ import { fileURLToPath } from "node:url"
 import { spawnSync } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import { tmpdir } from "node:os"
+import { MAX_RENDER } from "../bin/comm.mjs"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG = resolve(HERE, "..")
@@ -122,6 +123,68 @@ if (inst.status !== 0) fail(`installer failed:\n${inst.stdout}${inst.stderr}`)
 if (!existsSync(join(app, ".claude", "comm-hook.mjs"))) fail("installer did not write the hook stub")
 log(`✓ installed real hooks into 2 agents`)
 
+// ── ARM C: SessionStart, the ONE string (FINDINGS.md#notice-cut, round 2, F8) ─
+// A real session is handed, at its start, the mail first and then the notices in ONE additionalContext, and Claude Code hands
+// one over 10 000 characters to the model as a file path and a 2 000-character preview (the leader's measurement, 12-02,
+// 2.1.334, scratchpad ctxcap). test/attack.mjs measures the STRING (A139, A140); only a real session measures what the MODEL
+// got. So the model is asked for the marker at the END of each part, the leader's method: a token read out of its own context,
+// no tool. Transport, not obedience - the answer quotes context, it does not act on it.
+//   C1  one mail and a release note that fit: the mail's end marker and the note's are both named.
+//   C2  MAX_RENDER mails and a note that do NOT fit: the stub defers the note, the string ends with the line saying so - the
+//       mail's end marker and that line's label are named, the note's end marker is not (it was deferred, not cut).
+// --prove-red runs C2 with CONTEXT_MAX patched out of the generated hook, the one variable: the same string, unbounded, passes
+// 10 000, and neither end marker may be named. A proof in which no session ran is no proof (review #10 C5).
+stage("ARM C (SessionStart: the one string reaches the model whole)")
+const cBus = join(root, ".comm", "bin", "comm.mjs"), cKit = join(root, `kit-${"k".repeat(180)}`), cInstP = join(root, ".comm", "INSTALLED.json"), cStub = join(app, ".claude", "comm-hook.mjs")
+const cInst = readFileSync(cInstP, "utf8"), cStubSrc = readFileSync(cStub, "utf8")
+mkdirSync(cKit, { recursive: true })
+const CTX_MAX = Number((/\bCONTEXT_MAX = (\d+)/.exec(readFileSync(join(PKG, "install.mjs"), "utf8")) || [])[1])
+const hexC = () => randomBytes(3).toString("hex").toUpperCase()
+const runC = (name, mails, noteLen) => {
+	const MAIL = `MAILEND-${hexC()}`, NOTE = `NOTEEND-${hexC()}`, label = `c${hexC().toLowerCase()}.1`
+	let body = "- what changed:"
+	while (body.length < noteLen) body += " a sentence of the note that an agent reads at its first start."
+	body = body.slice(0, noteLen - NOTE.length - 18).trimEnd() + `\n- the last line: ${NOTE}`
+	// installed <label>, the checkout at <label>.2: the version notice too
+	writeFileSync(join(cKit, "CHANGELOG.md"), `# notes\n\n## ${label}.2 — bus print \`${"d".repeat(12)}\` — 2026-12-02\n\n- newer\n\n` +
+		`## ${label} — bus print \`${"c".repeat(12)}\` — 2026-12-02\n\n${body}\n`)
+	writeFileSync(cInstP, JSON.stringify({ ...JSON.parse(cInst), label, from: cKit }))
+	for (const m of [".seen-app", ".update-seen"]) rmSync(join(root, ".comm", m), { force: true })
+	for (let i = 0; i < mails; i++) {
+		let p = `docs/c/${name}-${i}/`
+		while (p.length < 390) p += "d".repeat(50) + "/"
+		p = (p + "x".repeat(400)).slice(0, 397) + ".md"
+		mkdirSync(join(app, p, ".."), { recursive: true }); writeFileSync(join(app, p), "# brief\n")
+		// quote marks: JSON writes each as two, so few mails reach the bound; the LAST mail rendered ends with the marker
+		const note = i === mails - 1 ? `${'"'.repeat(225)} ${MAIL}` : '"'.repeat(300)
+		const s = spawnSync(process.execPath, [cBus, "send", "app", "--from", "leader", "--ref", p, "--note", note], { cwd: root, encoding: "utf8" })
+		if (s.status !== 0) fail(`ARM C send failed:\n${s.stdout}${s.stderr}`)
+	}
+	const r = spawnSync("claude", ["-p", "Do not use any tool. Look at the context you were given at session start (hook context). Answer on three lines: " +
+		"1) the exact token starting with MAILEND- if you see one, else NONE; 2) the exact token starting with NOTEEND- if you see one, else NONE; " +
+		`3) the token right after the words "the release note of" if you see them, else NONE.`, "--model", MODEL, "--max-turns", "1"],
+		{ cwd: app, encoding: "utf8", timeout: 300000, input: "" })
+	const out = (r.stdout || "") + (r.stderr || "")
+	return { ran: !r.error && r.status === 0, why: r.error ? r.error.code : `exit ${r.status}`, mail: out.includes(MAIL), note: out.includes(NOTE), deferred: out.includes(label), out }
+}
+let C1 = null, C2 = null
+if (PROVE_RED) {
+	const n = (cStubSrc.match(new RegExp(`\\b${CTX_MAX}\\b`, "g")) || []).length
+	if (!Number.isFinite(CTX_MAX) || n < 2) fail(`--prove-red could not take CONTEXT_MAX (${CTX_MAX}) out of the generated hook: found ${n} use(s), want 2`)
+	writeFileSync(cStub, cStubSrc.replace(new RegExp(`\\b${CTX_MAX}\\b`, "g"), "99999999"))
+	log(`⚑ --prove-red: CONTEXT_MAX (${CTX_MAX}) patched out of app's generated hook (${n} uses) - ARM C's C2 inputs unchanged`)
+	C2 = runC("c2", MAX_RENDER, 2400)
+	writeFileSync(cStub, cStubSrc)
+	log(`  C2 unbounded: session ${C2.ran ? "ran" : `did NOT run (${C2.why})`}; mail end named=${C2.mail}, the deferral line's label named=${C2.deferred}`)
+} else {
+	C1 = runC("c1", 1, 1200)
+	log(`  C1 (fits): mail end named=${C1.mail}, note end named=${C1.note}   ${C1.ran && C1.mail && C1.note ? "✓" : "✗"}`)
+	C2 = runC("c2", MAX_RENDER, 2400)
+	log(`  C2 (over the bound): mail end named=${C2.mail}, deferral line named=${C2.deferred}, note end named=${C2.note} (deferred: want false)   ` +
+		`${C2.ran && C2.mail && C2.deferred && !C2.note ? "✓" : "✗"}`)
+}
+writeFileSync(cInstP, cInst)
+
 if (PROVE_RED) {
 	// Remove ONLY the delivery mechanism. The message, the file and the token stay
 	// identical — one variable moved, per the framework.
@@ -198,6 +261,11 @@ if (PROVE_RED) {
 	// mean "the hook was removed" rather than "nothing happened at all". Review #10 C5.
 	if (!B.ran || !A.ran) fail(`--prove-red CANNOT PASS: a session never ran (ARM B: ${B.ran ? "ran" : B.why}; ARM A: ${A.ran ? "ran" : A.why}).\n` +
 		`  "The mail was not delivered" is then true for a reason that has nothing to do with the hook.`)
+	// ARM C: past 10 000 characters the model must name NEITHER end marker, or ARM C does not measure what reaches the model.
+	if (!C2.ran) fail(`--prove-red CANNOT PASS: ARM C's session never ran (${C2.why}).`)
+	if (C2.mail || C2.deferred) fail(`--prove-red FAILED: ARM C, its bound patched out, still had an end marker named (mail=${C2.mail}, deferral line=${C2.deferred}).\n` +
+		`  Then ARM C does not see what Claude Code cuts, and its green proves nothing.\n  The answer was:\n${C2.out.slice(0, 600)}`)
+	log(`✓ --prove-red ARM C: unbounded, the string passed the cap and neither end marker was named`)
 	if (transportOK) fail(`--prove-red FAILED: the mail was still delivered with the hook removed.\n` +
 		`  That means this gate does NOT measure hook delivery, and a green run proves nothing.`)
 	log(`✓ --prove-red PASSED: with the hook removed the mail was never delivered`)
@@ -206,6 +274,10 @@ if (PROVE_RED) {
 	process.exit(0)
 }
 if (!refused) fail(`hub enforcement did not refuse a peer-to-peer send`)
+if (!C1.ran || !C2.ran) fail(`ARM C's session never ran (C1: ${C1.ran ? "ran" : C1.why}; C2: ${C2.ran ? "ran" : C2.why}) - what reaches the model was never measured`)
+if (!C1.mail || !C1.note) fail(`ARM C1: a start that fits was not handed whole - mail end named=${C1.mail}, note end named=${C1.note}.\n  The answer was:\n${C1.out.slice(0, 600)}`)
+if (!C2.mail || !C2.deferred || C2.note) fail(`ARM C2: over the bound, want the mail's end and the deferral line named and the deferred note's end not - ` +
+	`mail=${C2.mail}, deferral line=${C2.deferred}, note=${C2.note}.\n  The answer was:\n${C2.out.slice(0, 600)}`)
 // NAME THE LINK THAT FAILED. Without these two, a session that never started reads below as "the hook
 // did not deliver" (ARM A) or passes as "an empty inbox delivered nothing" (ARM B). Review #10 C5.
 if (!B.ran) fail(`ARM B's session never ran (${B.why}) — "nothing delivered from an empty inbox" was never exercised`)
@@ -218,6 +290,7 @@ log(`✓ PASS — transport measured end to end with real sessions and real hook
 log(`    ARM A   mail drained at the turn boundary, logged via=hook, correct ref`)
 log(`    ARM B   empty inbox delivered nothing`)
 log(`    peer    refused → hub topology enforced`)
+log(`    ARM C   the SessionStart string reached the model whole: C1 every end marker, C2 the mail and the deferral line`)
 log(`\n  BEHAVIOUR (reported, never gated): the agent ${sawA ? "DID" : "did NOT"} read the file it was pointed at.`)
 log(`  Not a failure either way — the bus sends pointers and the agent stays free to`)
 log(`  act on them. Gating this is what made the old version flaky ~1 run in 6.`)
