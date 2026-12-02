@@ -1,31 +1,17 @@
-# STATUS — Claude Toolbox, 2026-11-29 (sessions 4–34)
+# STATUS — Claude Toolbox, 2026-12-02 (sessions 4–35)
 
 Design and gates are in `README.md`; **this file is only what is OPEN.** Keep it short — when it grows,
 fold the settled parts into the README, the carried ones into `FINDINGS.md#carried`.
 
 ## ▶ NEXT
 
-*(2026-12-01, after my 11-30 OOM (LESSONS §18): `2026-11-29.1` shipped; on main, NOT released: work's 115 (round 8 `f7afbfa`), 111 §3, 88; gate green last at `c9c57cb`, **HUNG 11-30 08:23 on `c25a737`** (silent 301 s, 100 arms passed, cause UNKNOWN). **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 Owner's rules: docs/settings/skills current + a letter to work after EVERY delivery; tests never wide while he works; adversarial review after EVERY fix; **memory, agreed with work (letters 136-140): heavy/unmeasured ONLY as `BORNE_MO=6500 BORNE_MAX=<m> BORNE_TACHES=<≥40> borne <cmd>`, announced if >10 min or >2 GB, work's agents first, WAIT when short.**)*
+*(2026-12-02 14h45, relay at 252 k: **`2026-11-29.2` SHIPPED at 14h38 into the 12 trees** (work's 115 gather on round 9's bytes, 111 §3, 88); gate GREEN 134/134 on `36eef81`; `--prove-red` GREEN, 3350 s, recorded in `.boot-prove-red.json` (release `.2`, detector `fa6c28afa901`). Letters 149-151 sent (151 = the delivery). **WORK IS THE MAIN FIELD**; usage up to 100 %. 🔴 Owner's rules: docs/settings/skills current + a letter to work after EVERY delivery; tests never wide while he works; adversarial review after EVERY fix; **memory (work's 136-148): heavy/unmeasured ONLY under `borne`: windowed `BORNE_MO=6500 BORNE_MAX=3G BORNE_TACHES=2000`, windowless (kitty off PATH, `KITTY_LISTEN_ON` unset) `BORNE_MO=<cap+2500>`; one at a time (its lock does it); announce >10 min or >2 GB; work's agents first.** `borne` EXPANDS `${...}` in its arguments (systemd 259, measured 12-02, letter 149 asks work for `--expand-environment=no`): pass code through a FILE.)*
 
-0000000. **THIS SESSION'S TAIL (12-01 05h), all agents done.** (a) **A134**: round 3 fixed `dc54ebb` (boot) + `33b08ab` (arm); **round 4 IN** (`exchange/a134-review/r4/REVIEW-a134-4.md`, tools `r4/work/`): 4 should-fix - the fake suite prints nothing (6 bad edits green, the ✗-relaunch among them; 3rd round of that class), `process.execve` past both fences, 3 safe edits red (the fake has no pid, no ref), nothing proves the VERDICT reddens; notes 5-7. **Dispose it** (its prototype is a sketch). (b) **The gather**: round 9 built `0366aa8`..`76f1b90`; **round 10 IN** (`exchange/round10/frozen/REVIEW-reopen-gather-10.md`, `rv10/`): worst INSIDE round 9's F4 (form L, 8th round): a lease whose arm fails but stops → every first try tells, the leader's Stop arms the next (5 in 5); F2 the builder's gap (2 chains); X1-X3 survive the cut; F7b NOT equivalent; notes F6-F9. Its proposal: a per-call nonce in the lock's JSON closes F1/F7/F7b/F8. **Dispose it: weigh the nonce against another patch.** (c) `--prove-red` + gate NOT RUN since `dc54ebb`: once, on the final bytes, under borne, gate-mem beside it (the 11-30 HUNG with it). (d) `/tmp`: 1.4 GB dead sessions, the owner's OK awaited.
+0000000. **IN FLIGHT. Sub-agents across `/clear` (measured 12-02, letter 151): an IN-FLIGHT one survives and resumes by SendMessage to its id; an IDLE one does NOT (not listed, "No transcript found").** **Gather round 12**: builder `aea6a8d870996a385`, branch `worktree-agent-aea6a8d870996a385` (merges main first), spec `exchange/WIP-DISPOSITION-reopen-gather-11.md` (review `exchange/round11/frozen/REVIEW-reopen-gather-11.md`, nothing blocks: F1 F2 F4 F5 F8 F9 fixed, F3 the claim corrected + `play10` in DUE order, F6 F7 named, RVM-a/b/c killed), output `exchange/round12/BUILD-round12.md`. At its hand-back: freeze a clone at its tip (`exchange/round12/frozen`, as round 11's; brief template `exchange/round11/frozen/BRIEF-round11.md`), launch a FRESH adversarial reviewer, then dispose.
 
-000000. **FIRST, WORK'S REQUESTS (the owner, 11-29: theirs first, then mine, then the voice tool).**
-   **(2) its 115, the gather.** Round 8 `f7afbfa`; round 9 built, round 10 to dispose: 0000000 (b). Cut tooling
-   `exchange/round8/r9/` (freeze: `git ls-files -z | xargs -0 cp --parents -t <tree>`).
-   Carried: F6's other half, round 7's F10 F11, U4, MX11; P2's `ulimit -f 0`; systemd < 254.
-   🔴 Never `boot.mjs --prove-red` outside `borne` (LESSONS §17). 🔴 Wait on a PID, never `pgrep -f`.
-   **A33's race fixed `39029dd`, A77's twin `7eb539a`** (reviewed: `exchange/REVIEW-a33-race-1.md`, nothing blocks) - whether it caused the two
-   reds is UNCONFIRMED. **The who glue: branch `wip/who-glue` `37c6673`**, reviewed
-   (`exchange/REVIEW-who-glue-1.md`, nothing blocks, F1 built) - merge AFTER `.2`, not in it.
-   **Then the release.** Work's **128** (05h03): its weekly collection runs step by step, each under `borne`, the end 06h-08h estimated; My gate: the agreement. `borne node bin/boot.mjs`
-   WITH `exchange/WIP-gate-mem.mjs --out <tsv> --pid <boot's>` beside it; `install.mjs --release 2026-11-29.2`
-   (`exchange/WIP-changelog-2026-11-29.2.md`: round 5, 111 §3, 88 (its line written), rounds 6 and 7 IN; round 8's if it changes anything), the 12 trees, docs/settings/skills in work's tree;
-   **the delivery letter** (next number 141, shared with work): shipped, what changed (the gather, the relay's last phase, 88), answers 124, 126, 128; its §236 (a sub-agent dies at `/clear`): an earlier session's NEXT line says measured 11-30 on 2.1.332 an IDLE sub-agent stays listed after one, with no file behind it; an IN-FLIGHT one only my earlier note ("twice") - say exactly that. 124 §3.4 already recorded (`exchange/TOOLS-INVENTORY.md`).
-   (3) **its 111 §3, on main** (a relay ends on phase "relayed - its prompt taken by the fresh session"; A130 31 legs, Ma-Md red;
-   `exchange/REVIEW-relayed-phase-1.md` F1-F3 fixed): ships in `.2`.
-   (4) **its 88 (`who` counts a `claude --bare`): MERGED into main (`6d49394`)** after three reviews (`exchange/WIP-DISPOSITION-88-bare-{1,2,3}.md`;
-   A133 27 legs, green on the merge; 27 mutants, K3 K4 K7 near-equivalent, N5 equivalent). Ships in `.2` (its changelog line to write).
-   **Then mine**: the replace path's microsecond: §14's measure DONE (`exchange/WIP-relay-microsecond.md`: race 524 µs max, the cure's lock 26 µs) - built with 0000b (b), not in `.2`.
+000000. **`.3`, each piece after its own adversarial review, then gate + `--prove-red` under `borne` (gate ~18 min, prove-red 56 min: announce both):** (a) gather round 12 (above). (b) **A134 round 4**: built, branch `worktree-agent-a78b4e8c652838d71` `8da7459`, NOT reviewed (dropped out of NEXT on 12-02 morning; restored). (c) **cheap `--prove-red` round 4**: `exchange/REVIEW-cheap-prove-red-3.md` F1 should fix (the refusal's own copy of the liveness check, its start-time half unarmed: one shared `liveRun(rec)`), F2-F5 notes (the race window is the two git calls: compute after the start write; a zombie reads alive; the ONE arm kills only the leader: a detached group; exit 2 = refused, document it in boot's usage); plus the gate row's `last green NaNd ago` when `.boot-state.json` lacks `at` (~l.1875). (d) `install.mjs --release`'s prompt: spell commands `node .comm/bin/<tool>.mjs` (A74 caught `node <bus>/` 12-02). 🔴 **A script gating `--prove-red` on "✓ gate" never runs it**: the row is ⚠ until a `--prove-red` is recorded; gate on `attack N/N` (12-02, cost one extra turn). 🔴 Never `boot.mjs --prove-red` outside `borne` (LESSONS §17); wait on a PID, never `pgrep -f`.
+   **Merge now, after `.2`:** the who glue `wip/who-glue` `37c6673` (reviewed, `exchange/REVIEW-who-glue-1.md`, F1 built). **Then mine:** the replace path's microsecond (`exchange/WIP-relay-microsecond.md`: race 524 µs max, the cure's lock 26 µs), built with 0000b (b).
+   Carried from the gather: F6's other half, round 7's F10 F11, U4, MX11; P2's `ulimit -f 0`; systemd < 254. A33's race fixed `39029dd`, A77's twin `7eb539a`: whether it caused the two reds is UNCONFIRMED (green 134/134 today).
 00000. **RAM, work's 97:** the bench's windows into `agents.slice` so the whole gate fits `borne`, then the sessions of `launch`/`reopen`/the relay (§1, measure first); a mid-turn memory alert (§2); §13's control: a full boot refuses outside `agents.slice`.
 0000v. **The voice tool: PAUSED until all above is done** (owner, 11-29). `DESIGN-voice.md`, reviewed (`exchange/REVIEW-voice-design-1.md`). Open: the 20 s follow-up for the chef only (recommended), its permissions limited; its session to restart (owner).
 0000b. **Then §12's control** (a boot row when the installed Claude Code is newer than the last real-box run; `test/box-real.mjs`
@@ -40,15 +26,8 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
    its tsv), `.2`, a threshold with an end date, the usage readers, PreToolUse and its `cd` guard's removal; the `echo
    ===` guard is struck. Its tools to take: the night watcher, `remettre-seuils.mjs`, three usage readers, `shells.sh`,
    `veille-memoire.sh`, `garde-borne.mjs` after A110. Its own to keep: boot, relay and close tools.
-0000a. **Carried, moved 11-29 at 94 % of tier 0** (the close's AMEND, `budget` waved past 3x): the rename's owner's call,
-   `2026-11-21.1`'s leftovers (`#withdraw`, the bench), `#hidden-head`'s - verbatim in `FINDINGS.md#carried`, as open as they were.
 00. **`2026-11-09.1` (`#usage-gate`, its gaps there).** Work has `"refuse": true`, `"reopen"` out for the owner's pause:
    no real reopening yet. `test/teams-real.mjs` 8/8 before changing launch, close or reopen. Suite 511-536 s on 11-24 with A129 (~23 s) and A130 (~12 s); its 600 s ceiling is gone - a hang is now 300 s of SILENCE (`#gate-silence`), so length no longer kills it: speeding it is carried C.
-01. **`2026-11-08.1`'s MUTANTS NOT RUN** - an evening he is inactive (his word 11-08). `node test/mutate.mjs
-   exchange/WIP-box-mutants.json --jobs N` (45, + A119-A123; 3 h 30 in series, measure a suite's peak before 4 wide). A
-   survivor is an arm to strengthen. Waiting from work: `chef-ventes`'s needs (after 11-22); its recount of 43 came, 3 of 3. Later (its 44):
-   `comm remind`, the relay carrying the last reply, `--from` limited to the roster. **Nothing rings me when work writes
-   to `in/`**: I asked it to ring at every letter (58).
 0. 🔴 **RESUME `2026-11-05.2`: built, reviewed, NEVER RUN, on the LOCAL branch `wip/2026-11-05.2`** (next-bell, heavy,
    the CLI's caller from its session, the xvfb bench). **The procedure: `exchange/WIP-next-bell-RESUME.md`.** 🔴 Main is 26
    commits past the branch (11 bin files, +2004 lines): its `git restore --source=` would take them back - MERGE.
@@ -56,15 +35,7 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
    leader-expert's `usage-sessions.py` if rigel agrees) ⑤ a threshold with an end date ⑥ the zsh `=` guard; then the
    PreToolUse hook the stub lacks (heavy's guard; the bus refusing to type into an agent's window). work's cd guard goes
    only after A110 is green on its tree. Its 32: a chief who leads a team without daily pairs - wait for its report.
-0b. **Letters** for altair, deneb and atlas wait for their leaders: `node bin/exchange-bell.mjs --peer <channel> --ref <file>`.
-1b. 🔴 **`selftest`'s real sessions load the machine's plugins** - the owner's Telegram server started at each run and took
-   the bot (11-04). `test/box-real.mjs` runs with `--strict-mcp-config --mcp-config '{"mcpServers":{}}'` and every plugin
-   off in `--settings`: the same flags for selftest, then arm it.
-2. **Ctrl+Z in a shell-less window**: avoided, not detected. The native path (`#native-path`) would type nothing.
-3. **A31 blames a live session's own `/clear`** (11-02): `#review15`'s twin for boot's control. Named in `#pairs`.
-4. **`who`**: "IDLE, relay armed" (work's (c)); `working` while only a sub-agent runs (show `wake.readTurn`'s turn end).
-   Both in `who.mjs`: the bus is at 93 % of A22.
-6. **rigel's memory ideas, LESSONS §8 and §11 to arm, a stopped batch's `/tmp` leftovers**: moved 11-29 to `FINDINGS.md#carried`.
+0000a-6. **The carried (moved 11-29 and 12-01, tier 0 at 94 then 103 %): `2026-11-08.1`'s mutants not run, letters waiting for altair/deneb/atlas's leaders, selftest's plugins, Ctrl+Z, A31's own-`/clear` blame, `who`'s two states, rigel's ideas**: moved 12-01 (tier 0 at 103 %) to `FINDINGS.md#carried`, verbatim, as open as they were.
 
 **Carried, each still open:** `FINDINGS.md#carried` - B (the registry half of #13 §1), C (tests faster), F (each
 review's named points), the older carried list. Read it before claiming any is done. 🔴 **A33 red TWICE on unchanged bytes**, green on the next run (the 11-24 03h5x close 128/129, its rerun 129/129).

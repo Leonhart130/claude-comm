@@ -114,7 +114,7 @@ export function renderWho(root, cfg, me, rest, { liveAgents: live_, pending }) {
 		const names = off ? [...new Set(off.map((s) => s.declared))] : []
 		const many = l && l.length > 1 ? `  ⚠ ${l.length} SESSIONS SHARE THIS INBOX`
 			: !l && off ? `  ⚠ ${off.length} session(s) here declared OFF-BUS (CLAUDE_COMM_AGENT=${names.length === 1 ? names[0] : names.join(", ")})` : ""
-		console.log(`  ${l ? "●" : "○"} ${id.padEnd(18)} ${(l ? `running (pid ${l.map((x) => x.pid).join(",")})${started}${turn}` : "not running").padEnd(40)}${n ? `${n} pending` : ""}${many}`)
+		console.log(`  ${l ? "●" : "○"} ${id.padEnd(18)} ${(l ? `running (pid ${l.map((x) => x.pid).join(",")})${started}${turn}` : "not running").padEnd(39)} ${n ? `${n} pending` : ""}${many}`)
 	}
 	// WHO RECEIVES MAIL is not WHO HOLDS THIS DIRECTORY: a `none` reviewer is invisible to the first and
 	// holds the write lock. Walk live.tree, NOT the off-bus map, keyed by agent directory. FINDINGS.md#A23

@@ -2,10 +2,11 @@
 /**
  * Claude Toolbox BOOT — the orientation a session opening this repo runs first.
  *
- *   node bin/boot.mjs              state + the adversarial gate      (~13 s)
+ *   node bin/boot.mjs              state + the adversarial gate      (attack 957.5 s on 2026-12-01: heavy, under borne)
  *   node bin/boot.mjs --fast       state only, no gate               (~0.3 s)
  *   node bin/boot.mjs --json       the same rows, machine-readable
- *   node bin/boot.mjs --prove-red  negative control: every row shown able to redden
+ *   node bin/boot.mjs --prove-red  negative control: every row shown able to redden (three real suites; its last
+ *                                  length is on the `gate` row, read from the record it writes - never quote a number from here)
  *
  * Three rules, each of them already paid for once:
  *
@@ -32,13 +33,13 @@
  * A21's import allowlist by design — and stays a short-lived process for exactly the
  * reason the bus does: nothing here lives long enough to leak.
  */
-import { readFileSync, writeFileSync, renameSync, existsSync, readdirSync, statSync, utimesSync, mkdtempSync, mkdirSync, cpSync, rmSync, symlinkSync, readlinkSync, chmodSync } from "node:fs"
+import { readFileSync, writeFileSync, renameSync, existsSync, readdirSync, statSync, utimesSync, mkdtempSync, mkdirSync, cpSync, copyFileSync, rmSync, symlinkSync, readlinkSync, chmodSync } from "node:fs"
 import { tmpdir, homedir } from "node:os"
 import { join, dirname, resolve, basename } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { execFileSync, spawnSync, spawn } from "node:child_process"
 import { createHash } from "node:crypto"
-import { record as registryRecord, lookup as registryLookup, registryDir, sessionPid, startTimeOf, bootId } from "./session-registry.mjs"
+import { record as registryRecord, lookup as registryLookup, registryDir, sessionPid, startTimeOf, bootId, processState } from "./session-registry.mjs"
 // NOT AT LINK TIME: boot is what diagnoses this file. A static import of a broken comm.mjs killed boot before its first row, and the session hook hides that.
 let teamFaults = () => []
 try { ({ teamFaults } = await import(new URL("comm.mjs", import.meta.url).href)) } catch {}
@@ -158,6 +159,92 @@ const t = setInterval(() => { const q = Date.now() - last; if (code === null && 
 c.on("exit", (x, sig) => { code = x === null ? 1 : x; if (sig && !silent) process.stdout.write("\\nGATE-WATCHDOG suite killed by " + sig + "\\n"); setTimeout(finish, 3000) })
 c.on("close", () => { if (code !== null) finish() })
 process.on("SIGTERM", () => { try { c.kill("SIGKILL") } catch {} process.exit(124) })`
+// 🔴 THE NEGATIVE CONTROL RECORDS ITSELF (LESSONS.md §19, 2026-12-01). `--prove-red` was announced at "11 to 15 minutes", read from a
+// comment here, and held the machine's heavy-job lock 12 h 45 min; none had been recorded since 11-08 and three releases went out
+// without one, while nothing said so. So the control writes its start, length and verdict in this ignored file beside
+// .boot-state.json, and the `gate` row (full and --fast) prints them and WARNS when there is none, when it cannot be read, when the
+// last one was red, or when it is OLDER than the newest release in CHANGELOG.md.
+// ROUND 2 of its review (exchange/REVIEW-cheap-prove-red-1.md, 12-02) - the record says WHAT it proved, and the row checks it:
+//   R3  OLDER is judged on the record's `release`, the newest label the proven tree carried: a newest release it did not carry
+//       came after it, whatever the days say (a control at 08:00, three bus fixes and a release stamped at 22:00 printed a quiet
+//       green). So stamp the release, THEN run the control. A record with no label (a tree with no release) falls back on the day.
+//   R4  `detector`, the hash of the boot.mjs that RAN (round 3, N3), and `dirty`, when what the fixture copies is not HEAD's (round 3, N2:
+//       untracked files count, the copy takes them): the row warns when this tree's boot.mjs is not those bytes, the way
+//       the gate says "last green on DIFFERENT bytes", and on a dirty proof.
+//   R5  a run writes `started` into the record FIRST, keeping the last verdict; its end replaces the whole record. A `started`
+//       newer than the record's own run, whose process is gone, is a run that crashed or was killed: the row says so.
+//       "Gone" is this repo's rule (round 3, N4): pid + start time + boot, the registry's `processState`, never a command line.
+// A filtered run (--only) is not a control and is never recorded. Declared here, before `proveRed()` is called: it writes it.
+const PROVE_RED_FILE = ".boot-prove-red.json"
+// R4: the detector's bytes, hashed the same way where the record is written and where it is read. Round 3 (N3): the record
+// hashes the MODULE THAT RAN, the row this tree's bin/boot.mjs - a run of another file (an untracked bin/boot-experiment.mjs)
+// recorded bin/boot.mjs's hash, a green proof of bytes that never ran. Now it records its own, and the row says "CHANGED".
+function hashOf(file) {
+	try { return createHash("sha256").update(readFileSync(file)).digest("hex").slice(0, 12) } catch { return null }
+}
+function detectorPrint(root) { return hashOf(join(root, "bin", "boot.mjs")) }
+// R5: the `started` of a run newer than the record's own run: running, or crashed. The row reads it, and so does the
+// refusal of a second run (N5), so both judge the same run.
+function pendingStart(rec) {
+	const st = rec && typeof rec === "object" ? rec.started : null
+	return st && typeof st.at === "string" && !(typeof rec.at === "string" && rec.at >= st.at) ? st : null
+}
+// What --prove-red copies from the proven tree into its fixture: the copy reads it, and so does the record's `dirty` (N2).
+const FIXTURE_ENTRIES = [".gitignore", "bin", "install.mjs", "test", "CLAUDE.md", "README.md", "FINDINGS.md", "STATUS.md", "HISTORY.md", "DESIGN-autonomy.md", "CHANGELOG.md", "LESSONS.md"]
+function newestRelease(root) {
+	let text
+	try { text = readFileSync(join(root, "CHANGELOG.md"), "utf8") } catch (e) { return { why: `CHANGELOG.md unreadable (${(e && e.code) || "?"})` } }
+	// install.mjs's own split (`releases()`), never a lookahead: the newest entry is the first one.
+	for (const part of text.split(/^## /m).slice(1)) {
+		const m = /^(\S+) — bus print `[0-9a-f]{12}`(?: — (\d{4}-\d{2}-\d{2}))?/.exec(part)
+		if (m) return m[2] ? { label: m[1], day: m[2] } : { label: m[1], why: `release ${m[1]} carries no date` }
+	}
+	return { why: "CHANGELOG.md yields no release" }
+}
+function writeProveRed(root, rec) {
+	const p = join(root, PROVE_RED_FILE), t = `${p}.tmp-${process.pid}`
+	// R6: a record that cannot land takes its temp file with it - left behind, it was an untracked file the `tree` row warned
+	// on at every boot after. (.gitignore also covers the name, for a run killed between the write and the rename.)
+	try { writeFileSync(t, JSON.stringify(rec, null, 2) + "\n"); renameSync(t, p) }
+	catch (e) { try { rmSync(t, { force: true }) } catch {} throw e }
+}
+// Kept SHORT: the --fast report is tier 0 (R10), counted in the `budget` row at every boot.
+function proveRedNote(root) {
+	let rec
+	try { rec = JSON.parse(readFileSync(join(root, PROVE_RED_FILE), "utf8")) }
+	catch (e) {
+		// A FAILED READ IS NOT AN ABSENT RECORD (LESSONS form E): each says which it is.
+		if (e && e.code === "ENOENT") return { level: WARN, text: "NO prove-red recorded: run `node bin/boot.mjs --prove-red`", causes: ["prove-red:none"] }
+		return { level: WARN, text: `the prove-red record is unreadable (${(e && e.code) || "not JSON"})`, causes: ["prove-red:unreadable"] }
+	}
+	if (!rec || typeof rec !== "object") return { level: WARN, text: `the prove-red record is unreadable (not its shape)`, causes: ["prove-red:unreadable"] }
+	const causes = []
+	// R5: a run started after the recorded one, and not finished.
+	let run = ""
+	const st = pendingStart(rec)
+	if (st) {
+		// N4: the process that wrote it, by pid + start time + boot. A pid now held by another program, even another
+		// --prove-red, is gone; a `started` without start/boot (round 2's shape) cannot be judged alive, so it is not.
+		if (processState(st) === "alive") run = ` · one RUNNING since ${st.at.slice(0, 16)}Z (pid ${st.pid})`
+		else { run = ` · one started ${st.at.slice(0, 16)}Z and NEVER FINISHED: crashed or killed`; causes.push("prove-red:unfinished") }
+	}
+	if (typeof rec.at !== "string" || !/^\d{4}-\d{2}-\d{2}T/.test(rec.at) || isNaN(Date.parse(rec.at)) || !Number.isFinite(rec.secs) || !["green", "red"].includes(rec.verdict) ||
+		!(typeof rec.release === "string" || rec.release === null) || typeof rec.detector !== "string" || ![true, false, null].includes(rec.dirty)) {
+		// A first run in flight (or crashed) has a `started` and nothing else yet: that is not a corrupt record.
+		if (rec.at === undefined && run) return { level: WARN, text: `NO prove-red finished yet${run}`, causes: causes.length ? causes : ["prove-red:none"] }
+		return { level: WARN, text: `the prove-red record is unreadable (not its shape)${run}`, causes: ["prove-red:unreadable", ...causes] }
+	}
+	const day = rec.at.slice(0, 10)
+	let text = `prove-red ${day} (${age(Date.now() - Date.parse(rec.at))} ago): ${age(rec.secs * 1000)}, ${rec.verdict === "green" ? "green" : `RED (${rec.failed} row(s))`}`
+	if (rec.verdict !== "green") causes.push("prove-red:red")
+	if (rec.dirty === true) { text += " on a DIRTY tree"; causes.push("prove-red:dirty") }
+	const det = detectorPrint(root)
+	if (det !== rec.detector) { text += ` - bin/boot.mjs ${det === null ? "UNREADABLE, cannot compare" : "CHANGED since"}`; causes.push("prove-red:detector") }
+	const rel = newestRelease(root)
+	if (rel.why) { text += ` - CANNOT SAY if it predates the newest release: ${rel.why}`; causes.push("prove-red:no-release") }
+	else if (rel.label !== rec.release && (rec.release !== null || rel.day > day)) { text += ` - OLDER than release ${rel.label}`; causes.push("prove-red:stale") }
+	return { level: causes.length ? WARN : OK, text: text + run, causes }
+}
 let worst = OK
 const rows = []
 // `causes`: the codes a row DECLARES for what made it non-green, where it computed them.
@@ -230,6 +317,7 @@ const git = (...a) => {
 let updateStateWhy = null
 function updateState(mutate) {
 	updateStateWhy = null
+	let tmp = null
 	try {
 		const sp = join(ROOT, ".boot-state.json")
 		let disk = {}
@@ -243,11 +331,16 @@ function updateState(mutate) {
 		try { next = mutate(disk) }
 		catch (e) { updateStateWhy = `the close could not compute its new state: ${(e && e.message) || e}`; return false }
 		if (!next) return false
-		const tmp = `${sp}.tmp-${process.pid}`
+		tmp = `${sp}.tmp-${process.pid}`
 		writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n")
 		renameSync(tmp, sp)
 		return true
-	} catch (e) { updateStateWhy = updateStateWhy || `.boot-state.json could not be written: ${(e && e.message) || e}`; return false }
+	} catch (e) {
+		// A WRITE THAT DID NOT LAND TAKES ITS TEMP FILE WITH IT (review of the cheap prove-red, round 2, R6): left behind, it was an
+		// untracked file the `tree` row warned on at every boot after. Armed in --prove-red's "a record that does not land".
+		if (tmp) try { rmSync(tmp, { force: true }) } catch {}
+		updateStateWhy = updateStateWhy || `.boot-state.json could not be written: ${(e && e.message) || e}`; return false
+	}
 	// IT REPORTS. The first version of this function swallowed its failures the way
 	// `writeState` did, and for the hook and the report-size record that is right - a broken
 	// instrument may not break a session. For the CLOSE it is not: the close's whole output
@@ -1796,6 +1889,11 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		const out = `${g.stdout || ""}${g.stderr || ""}`
 		// spawnSync's own failure first: an output past maxBuffer is ENOBUFS, with the SIGTERM it then sent as `signal` (round 3, finding 6, measured)
 		const exitOf = (r) => r.error && r.error.code ? r.error.code : r.status !== null ? String(r.status) : r.signal || "?"
+		// THE SUITE'S WHOLE OUTPUT, FOR TRIAGE (the A126 triage, fix 3, 12-02): the 12-01 red in a --prove-red fixture left
+		// `["failed:A126"]` and nothing else, so nobody could say why. --prove-red sets this for the boots it runs on the REAL
+		// suite, and keeps the file when the verdict is not the one its arm wants. Never set by a session; a failed write
+		// changes no verdict. Armed in --prove-red ("prove-red: a real-suite verdict it did not want keeps ...").
+		if (process.env.PROVE_RED_SUITE_OUT) try { writeFileSync(process.env.PROVE_RED_SUITE_OUT, `${out}\n[boot: the suite exited ${exitOf(g)}]\n`) } catch {}
 		// A TIMEOUT IS NOT A FAILING SUITE and must not be reported as one: the arms that
 		// did run say nothing about the arms that never did. Named separately, or a reader
 		// goes looking for a red case that does not exist.
@@ -1878,6 +1976,18 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 					[...outLines, ...errLines].filter((l) => !/^Node\.js v\d/.test(l) && !/--trace-warnings/.test(l)).pop() || "no output at all"
 				row("", RED, `exit ${exitOf(g)}: ${why.replace(/\s+/g, " ").slice(0, 150)}`)
 			}
+		}
+	}
+	// THE LAST NEGATIVE CONTROL, on the same row, full and --fast (LESSONS.md §19; `proveRedNote` above). Its own causes, so a
+	// close that waves it past is counted apart from the suite's. It only ever RAISES the row: a red suite stays red.
+	// Armed in --prove-red ("gate: the last prove-red is shown, and warns when it is missing, stale, red or unreadable").
+	{
+		const pr = proveRedNote(ROOT), r = rows.find((x) => x.label === "gate")
+		if (r) {
+			r.text += ` · ${pr.text}`
+			if (pr.level > r.level) r.level = pr.level
+			if (pr.causes.length) r.causes = [...(r.causes || []), ...pr.causes]
+			if (r.level > worst) worst = r.level
 		}
 	}
 }
@@ -2178,6 +2288,40 @@ process.exit(closeFailed || worst === RED ? 1 : 0)
  * semantics; it is labelled informational rather than dressed up as a gate.
  */
 function proveRed() {
+	// ONE RUN AT A TIME IN A TREE (round 3, review 2's N5). Two runs share one record: the second's start erased the first's
+	// `started`, the first to end erased the second's, and the one killed left no trace (measured). borne's lock already
+	// forbids two heavy commands at once; nothing in the code did. The second is refused before it writes anything, the first
+	// judged as the row judges it (`pendingStart`, then pid + start time + boot). Filtered runs too: no record, the same load.
+	// Exit 2: not a verdict. NOT covered: two runs starting within the same few milliseconds both read no `started`.
+	{
+		let cur = null
+		try { cur = JSON.parse(readFileSync(join(SELF, PROVE_RED_FILE), "utf8")) } catch {}
+		const other = pendingStart(cur)
+		if (other && processState(other) === "alive") {
+			console.log(`✗ another --prove-red is RUNNING in this tree since ${other.at.slice(0, 16)}Z (pid ${other.pid}): one at a time. This one did not start.`)
+			process.exit(2)
+		}
+	}
+	// Its own clock and what it proves, for the record it leaves (LESSONS.md §19; PROVE_RED_FILE above).
+	const T0 = Date.now(), startedAt = new Date(T0).toISOString()
+	const provenHead = (() => { try { return execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: SELF, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() } catch { return null } })()
+	const provenRelease = newestRelease(SELF).label || null
+	// R4: the detector that runs (its bytes now, before anything is copied) and whether what the fixture copies is what HEAD says.
+	// `null` where it cannot be said (no git): the row then says nothing about it, rather than "clean".
+	// N2 (round 3): UNTRACKED FILES COUNT. The copy takes bin/, test/ and the documents from the working tree, untracked
+	// files included - one untracked test/*.mjs turned an arm red on a record that said `dirty:false`. So: every change or
+	// untracked file under what the fixture copies (FIXTURE_ENTRIES). Files git IGNORES there are not counted.
+	const provenDetector = hashOf(fileURLToPath(import.meta.url))   // N3: the bytes that RUN, whatever their name
+	const provenDirty = (() => { try { return execFileSync("git", ["status", "--porcelain", "--untracked-files=all", "--", ...FIXTURE_ENTRIES], { cwd: SELF, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() !== "" } catch { return null } })()
+	// R5: THE START IS RECORDED FIRST, the last verdict kept beside it, so a run that crashes or is killed (borne's MemoryMax, oomd,
+	// a timeout) leaves a `started` the row reports, instead of the previous green printed on as if nothing had run.
+	if (!opt("--only", null)) {
+		let prev = null
+		try { prev = JSON.parse(readFileSync(join(SELF, PROVE_RED_FILE), "utf8")) } catch {}
+		// N4: the key the registry judges a process by - pid, start time, boot - so a pid reused later is not this run.
+		try { writeProveRed(SELF, { ...(prev && typeof prev === "object" ? prev : {}), started: { at: startedAt, pid: process.pid, start: startTimeOf(process.pid), boot: bootId() } }) }
+		catch (e) { console.log(`  ⚠ this run's START could not be recorded (${(e && e.code) || e}): a crash would leave no trace`) }
+	}
 	const SELFFILE = fileURLToPath(import.meta.url)
 	const tmp = mkdtempSync(join(tmpdir(), "comm-boot-prove-"))
 	process.on("exit", () => { try { rmSync(tmp, { recursive: true, force: true }) } catch {} })
@@ -2244,7 +2388,7 @@ function proveRed() {
 	// missing a pointed-at document reddens the `gate` row - which then failed SEVEN close arms
 	// behind it, because a close refuses on a red row. Measured 2026-09-10, and the cascade is
 	// the honest behaviour: one dangling pointer, one red row, every gate downstream refusing.
-	for (const e of [".gitignore", "bin", "install.mjs", "test", "CLAUDE.md", "README.md", "FINDINGS.md", "STATUS.md", "HISTORY.md", "DESIGN-autonomy.md", "CHANGELOG.md", "LESSONS.md"]) {
+	for (const e of FIXTURE_ENTRIES) {
 		if (existsSync(join(SELF, e))) cpSync(join(SELF, e), join(pkg, e), { recursive: true })
 	}
 	// SAME REASON AS THE .gitignore ABOVE: the `session` row now reddens for a root that
@@ -2254,6 +2398,23 @@ function proveRed() {
 	mkdirSync(join(pkg, ".comm"), { recursive: true })
 	writeFileSync(join(pkg, ".comm", "config.json"),
 		JSON.stringify({ leader: "leader", agents: { leader: "." } }, null, 2) + "\n")
+	// 🔴 A STUB SUITE IN THIS FIXTURE, the real one only where the real verdict IS the property (LESSONS.md §19, 2026-12-01).
+	// Every full boot here runs the fixture's test/attack.mjs, and ~40 of them ran the REAL one: ~1 000 s each, 12 h 45 min in
+	// all. An arm about the close, the state file, the arm-id ratchet or the fingerprint needs a gate that ANSWERS, not the
+	// suite's verdict - so the fixture carries `stubSuite()`: the real suite's `gate-docs` line verbatim (the archive row and
+	// the fingerprint read it), one `✓ A<n>` line per arm and the suite's own summary, in milliseconds. COMMITTED, so the tree
+	// row is green and `reset --hard baseSha` keeps it. Its mtime is the copy's, so the `status` row still sees a checkout.
+	// The arms whose property IS the real suite's verdict run test/attack.mjs itself, in `pkgReal` below.
+	const suiteP = join(pkg, "test", "attack.mjs")
+	const REAL_SUITE = readFileSync(suiteP, "utf8"), suiteAt = statSync(suiteP)
+	writeFileSync(suiteP, stubSuite(REAL_SUITE))
+	utimesSync(suiteP, suiteAt.atime, suiteAt.mtime)
+	// A FRESH GREEN RECORD of this control, written by the writer the control itself uses: the gate row reads it at every boot,
+	// and without it every gate row here would warn "no prove-red". The arm on that note moves this file, one case at a time.
+	// The shape a real run writes (round 2): the fixture's own newest release, its own detector's bytes, a clean tree.
+	const seedProveRed = () => writeProveRed(pkg, { v: 1, at: new Date().toISOString(), secs: 1, verdict: "green", failed: 0, ran: 1, head: null,
+		release: newestRelease(pkg).label || null, detector: detectorPrint(pkg), dirty: false })
+	seedProveRed()
 	const g = (...a) => execFileSync("git", a, { cwd: pkg, stdio: "ignore" })
 	g("init", "-q")
 	g("config", "user.email", "boot@fixture"); g("config", "user.name", "boot")
@@ -2266,6 +2427,13 @@ function proveRed() {
 	g("remote", "add", "origin", join(tmp, "origin.git"))
 	g("push", "-q", "-u", "origin", "HEAD")
 	const baseSha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: pkg, encoding: "utf8" }).trim()
+	// THE REAL SUITE'S FIXTURE: this one, copied before any boot has run in it, with test/attack.mjs put back and committed.
+	// One directory down, so no `--field` scan of `tmp` takes it for a project. Its own .boot-state.json, so the real suite's
+	// arm ids never meet the stub's in one ratchet (`gate: an arm gone`).
+	const pkgReal = join(tmp, "real-suite", "pkg")
+	cpSync(pkg, pkgReal, { recursive: true })
+	writeFileSync(join(pkgReal, "test", "attack.mjs"), REAL_SUITE)
+	execFileSync("git", ["commit", "-qam", "the real suite"], { cwd: pkgReal, stdio: "ignore" })
 
 	mkdirSync(join(proj, "app", "docs"), { recursive: true })
 	mkdirSync(join(proj, ".comm", "inbox"), { recursive: true })
@@ -2273,12 +2441,13 @@ function proveRed() {
 	writeFileSync(join(proj, "COORDINATION.md"), "# coordination\n")
 	execFileSync("node", [join(pkg, "install.mjs"), proj], { stdio: "ignore" })
 
-	const run = (fast = true) => {
-		const a = [SELFFILE, "--json", "--root", pkg, "--field", tmp]
+	const runAt = (root, fast = true, env = null) => {
+		const a = [SELFFILE, "--json", "--root", root, "--field", tmp]
 		if (fast) a.push("--fast")
-		const r = spawnSync(process.execPath, a, { encoding: "utf8" })
+		const r = spawnSync(process.execPath, a, { encoding: "utf8", ...(env ? { env: { ...process.env, ...env } } : {}) })
 		try { return JSON.parse(r.stdout) } catch { return { worst: -1, rows: [] } }
 	}
+	const run = (fast = true) => runAt(pkg, fast)
 	const level = (res, label) => { const r = res.rows.find((x) => x.label === label); return r ? r.level : -1 }
 	// The whole row, for an assertion about WHAT it said and not only how loud it was.
 	const rowOf = (res, label) => res.rows.find((x) => x.label === label) || { level: -1, text: "" }
@@ -2300,9 +2469,16 @@ function proveRed() {
 	// rescue a machine that cannot finish the suite; it only narrows what is printed.
 	// FINDINGS.md:1690 already said so - the finding lived everywhere except at the point
 	// it applies, which is the one place CLAUDE.md requires it to live.
+	// 🔴 AND THE "~13 min" WENT STALE AS THE SUITE GREW (LESSONS.md §19): 37-39 min in late September, then ~1 h, then
+	// 12 h 45 min on 2026-12-01 (07:06-19:50, under borne), ~40 full boots each running the real suite at ~1 000 s.
+	// Since then the fixture runs a STUB suite (`stubSuite`) and only the real-suite block below runs test/attack.mjs:
+	// THREE suite runs. Its length is not written here, where it would go stale again: the `gate` row prints the last
+	// run's, from the record this control writes. --only still cuts output, not the stub work; it does skip the three
+	// real suite runs unless one of their two arms is selected (`wanted`).
 	const ONLY = opt("--only", null)
 	let skipped = 0, ran = 0
 	const selected = (name) => { if (!ONLY || name.includes(ONLY)) { ran++; return true } skipped++; return false }
+	const wanted = (name) => !ONLY || name.includes(ONLY)
 	const assert = (name, pass, detail) => {
 		if (!selected(name)) return
 		if (!pass) failed++
@@ -2774,7 +2950,8 @@ function proveRed() {
 
 	// A FOLDER WITH NEITHER in/ NOR out/ (round 2 F12): a harness is no channel and prints nothing; letters at its top print
 	// a WARN, never a silence. POSITIVE CONTROL: the letter moved into an in/ is a channel's, so a row - else `level` sees nothing.
-	// NOT RUN BY ITSELF: `--only` narrows the print, not the fixture, whose `--close` runs the whole suite (11-29: I ran it outside borne).
+	// NOT RUN BY ITSELF: `--only` narrows the print, not the fixture, whose `--close` ran the whole suite (11-29: I ran it outside borne).
+	// Since 12-01 those closes run the fixture's stub suite; a --prove-red still runs full boots and the real-suite block: under borne.
 	{
 		const hDir = join(pkg, "exchange", "harness")
 		mkdirSync(hDir, { recursive: true }); writeFileSync(join(hDir, "a132-cut.mjs"), "x\n")
@@ -3080,11 +3257,87 @@ function proveRed() {
 			`CONTROL: if this is not warn the row has stopped reading mtimes at all)`)
 	}
 
-	// The bus defect is restored in the FIXTURE while the gate stays byte-identical,
-	// and the CONSTANT is left alone: raising MAX_NOTE would move the detector as well
-	// as the input, which proves a gate can be broken, not that it can detect.
-	arm("gate: a real bus defect (note cap)", "gate", RED,
-		...swap(busFile, (s) => s.replace(/return flat\.length > MAX_NOTE[^\n]*/, "return flat")), false)
+	// ══ THE REAL SUITE: the two arms whose property IS test/attack.mjs's verdict (LESSONS.md §19) ══════════════════
+	// Three runs of the real suite, ~1 000 s each on 2026-12-01, in `pkgReal` (a copy of this fixture taken before any boot
+	// ran, the real suite put back): the suite as is, which must be GREEN - the control both arms share, without which a
+	// suite red in a fixture for any other reason (A126 on 12-01) would pass them both; then one variable each.
+	// Every other arm runs the stub: it is about what boot does with a verdict, never about which verdict the suite gives.
+	const NOTE_CAP = "gate: a real bus defect (note cap)", R1_INPUT = "R1 a gate INPUT changing moves --fast"
+	const ANCHOR = (t) => t.replace(/^## `#A17`/m, "## `#A17-renamed`")
+	// 🔴 EACH RED MUST BE ITS OWN ARM'S (review round 2, R2): a RED from any cause passed both arms - measured with a stand-in
+	// blind to both defects whose earlier run leaked into the next and failed an unrelated A99. The suite's arms that own each
+	// defect, read in test/attack.mjs on 12-02 (merged 9e46ed3): A3 "oversized note capped" (l.370) and A27 "every FINDINGS
+	// pointer resolves" (l.1289). Renumber either there and these arms go red, naming the id they looked for.
+	const NOTE_CAP_ARM = "failed:A3", ANCHOR_ARM = "failed:A27"
+	const caught = (r, cause) => !!r && r.level === RED && (r.causes || []).includes(cause)
+	// 🔴 AND FOR ITS OWN REASON, NOT ONLY UNDER ITS OWN ID (round 3, N1): a stand-in whose leftovers failed A3 and A27
+	// THEMSELVES passed both arms, and the real suite records A3 red once for a foreign reason ("A3 went red at 7623 chars
+	// rendering 8 of A2's leftovers", test/attack.mjs ~l.360). So each arm reads its suite arm's ✗ line in the run's whole
+	// output (`r.out`, written through PROVE_RED_SUITE_OUT): A3's "50 000-char note -> N chars" must show the WHOLE note
+	// rendered, N >= NOTE_SENT; A27's `dangling=` lists must name the renamed anchor. NOTE_SENT is the note A3 sends: measured
+	// 12-02 with A3's own steps on this branch (not the suite), the notice is 868 chars capped and 50 617 uncapped, and
+	// A2's leftovers gave 7 623. The threshold sits between the foreign cause and the defect, by its definition.
+	const NOTE_SENT = 50000, ANCHOR_ID = "A17"
+	const outOf = (r) => { try { return readFileSync(r.out, "utf8") } catch { return "" } }
+	const failLine = (r, id) => outOf(r).split("\n").find((l) => new RegExp(`^\\s+✗ ${id}\\b`).test(l)) || ""
+	const noteRendered = (r) => { const m = /-> (\d+) chars/.exec(failLine(r, "A3")); return m ? Number(m[1]) : null }
+	const danglingOf = (r) => [...failLine(r, "A27").matchAll(/dangling=([^;]*)/g)].flatMap((m) => m[1].split(",").map((s) => s.trim()))
+	const capCaught = (r) => caught(r, NOTE_CAP_ARM) && (noteRendered(r) || 0) >= NOTE_SENT
+	const anchorCaught = (r) => caught(r, ANCHOR_ARM) && danglingOf(r).includes(ANCHOR_ID)
+	const capWhy = (r) => `A3 rendered ${noteRendered(r) === null ? "NO A3 ✗ LINE" : `${noteRendered(r)} chars`} (want >= ${NOTE_SENT}: the whole note)`
+	const anchorWhy = (r) => `A27 dangling: ${danglingOf(r).filter((d) => d && d !== "none").join(", ") || "NONE"} (want ${ANCHOR_ID})`
+	// 🔴 A VERDICT IT DID NOT WANT KEEPS ITS EVIDENCE (the A126 triage, fix 3, 12-02): the 12-01 red here survived as
+	// `["failed:A126"]` and nothing more, and could not be triaged. Each real run asks the gate row for the suite's whole
+	// output (PROVE_RED_SUITE_OUT); when the level is not the one its arm wants, that output is copied beside this
+	// control's record (`.boot-prove-red.<run>.out`, ignored) and the arm's report names the file. Earlier copies are
+	// removed before the runs, so a file there is always the last run's. Armed on the stub just below.
+	const suiteRun = (root, name) => {
+		const out = join(tmp, `suite-${name}.out`)
+		rmSync(out, { force: true })
+		return { ...rowOf(runAt(root, false, { PROVE_RED_SUITE_OUT: out }), "gate"), out }
+	}
+	const keepIf = (r, matched, dest) => {
+		if (matched) return ""
+		try { copyFileSync(r.out, dest); return `; its output KEPT in ${dest}` } catch (e) { return `; its output NOT kept (${(e && e.code) || e})` }
+	}
+	const verdictOf = (r) => `${LV[r.level]}${r.causes && r.causes.length ? ` ${JSON.stringify(r.causes.slice(0, 4))}` : ""}${r.kept || ""}`
+	let realControl = null, realAnchor = null
+	if (wanted(NOTE_CAP) || wanted(R1_INPUT)) {
+		const evidence = (name) => join(SELF, `.boot-prove-red.${name}.out`)
+		for (const name of ["control", "note-cap", "anchor"]) rmSync(evidence(name), { force: true })
+		const realGate = (name, wants) => { const r = suiteRun(pkgReal, name); r.kept = keepIf(r, wants(r), evidence(name)); return r }
+		realControl = realGate("control", (r) => r.level === OK)
+		// The bus defect is restored in the FIXTURE while the gate stays byte-identical,
+		// and the CONSTANT is left alone: raising MAX_NOTE would move the detector as well
+		// as the input, which proves a gate can be broken, not that it can detect.
+		if (wanted(NOTE_CAP)) {
+			const [breakBus, fixBus] = swap(join(pkgReal, "bin", "comm.mjs"), (s) => s.replace(/return flat\.length > MAX_NOTE[^\n]*/, "return flat"))
+			breakBus(); const armed = realGate("note-cap", capCaught); fixBus()
+			assert(NOTE_CAP, realControl.level === OK && capCaught(armed),
+				`the REAL suite: control=${verdictOf(realControl)} -> armed=${verdictOf(armed)} (want ok, then RED naming ${NOTE_CAP_ARM}: ${caught(armed, NOTE_CAP_ARM)}; ` +
+				`${capWhy(armed)})`)
+		}
+		if (wanted(R1_INPUT)) { const [b, u] = swap(join(pkgReal, "FINDINGS.md"), ANCHOR); b(); realAnchor = realGate("anchor", anchorCaught); u() }
+	}
+
+	// THE EVIDENCE IS KEPT - armed where it costs milliseconds: the same two helpers on the STUB fixture, its suite made to
+	// fail with a line that only a kept output can carry. ONE VARIABLE, the suite's verdict. POSITIVE CONTROLS: the failing
+	// run is RED (else nothing mismatched and nothing was asked of the keeper), and the suite put back is green and keeps
+	// NOTHING - a keeper that copied every time would pass the first half.
+	{
+		const KEEP = "prove-red: a real-suite verdict it did not want keeps that suite's whole output, and names where"
+		const ap = join(pkg, "test", "attack.mjs"), src = readFileSync(ap, "utf8"), st = statSync(ap), dest = join(tmp, "kept-evidence.out")
+		writeFileSync(ap, 'console.log("  ✓ A1 a passing arm")\nconsole.log("  ✗ A7 THE-DETAIL-TRIAGE-NEEDS 4711")\nprocess.exit(1)\n')
+		const red = suiteRun(pkg, "keep-red"), saidRed = keepIf(red, red.level === OK, dest)
+		const kept = (() => { try { return readFileSync(dest, "utf8") } catch { return "" } })()
+		writeFileSync(ap, src); utimesSync(ap, st.atime, st.mtime); rmSync(dest, { force: true })
+		const green = suiteRun(pkg, "keep-green"), saidGreen = keepIf(green, green.level === OK, dest)
+		const hasX = /✗ A7 THE-DETAIL-TRIAGE-NEEDS 4711/.test(kept), hasV = /✓ A1 a passing arm/.test(kept)
+		assert(KEEP, red.level === RED && hasX && hasV && saidRed.includes(dest) && green.level === OK && saidGreen === "" && !existsSync(dest),
+			`a suite failing A7 -> ${LV[red.level]} (want RED: the mismatch); kept ${kept ? `${kept.length} B, its ✗ line ${hasX}, its ✓ line ${hasV}` : "NOTHING"}; ` +
+			`the report said "${saidRed.slice(2) || "nothing"}" (want the whole output kept and its path named); ` +
+			`the suite put back -> ${LV[green.level]}, kept ${existsSync(dest) ? "A FILE" : "nothing"} (want ok and nothing: the POSITIVE CONTROL)`)
+	}
 
 	// ---- properties review #3 showed the harness could not see ----------------
 	// R1: --fast is the path every session runs, and it could render a red gate as a tick.
@@ -3094,13 +3347,17 @@ function proveRed() {
 		const fastLevel = level(run(true), "gate")
 		assert("R1 the --fast gate row is never OK", fastLevel !== OK,
 			`clean tree, fresh green, same bytes -> ${LV[fastLevel]} (must not be ok)`)
-		const [breakDoc, fixDoc] = swap(join(pkg, "FINDINGS.md"), (t) => t.replace(/^## `#A17`/m, "## `#A17-renamed`"))
+		// The SAME anchor renamed in both fixtures: here --fast must move; in `pkgReal` the real suite must go RED, which
+		// is what makes FINDINGS.md a gate INPUT and not just a file the print happens to cover (the stub reads nothing).
+		const [breakDoc, fixDoc] = swap(join(pkg, "FINDINGS.md"), ANCHOR)
 		breakDoc()
 		const after = level(run(true), "gate")
-		const full = level(run(false), "gate")
 		fixDoc()
-		assert("R1 a gate INPUT changing moves --fast", after === WARN && full === RED,
-			`one anchor renamed in FINDINGS.md -> fast=${LV[after]} full=${LV[full]}`)
+		const full = realAnchor ? realAnchor.level : -1, ctl = realControl ? realControl.level : -1
+		assert(R1_INPUT, after === WARN && ctl === OK && !!realAnchor && anchorCaught(realAnchor),
+			`one anchor renamed in FINDINGS.md -> fast=${LV[after]} full=${realAnchor ? verdictOf(realAnchor) : LV[full]} ` +
+			`(want RED naming ${ANCHOR_ARM}: ${caught(realAnchor, ANCHOR_ARM)}; ${realAnchor ? anchorWhy(realAnchor) : "NO REAL RUN"}; ` +
+			`the real suite unmutated -> ${realControl ? verdictOf(realControl) : LV[ctl]})`)
 	}
 
 	// F8/F9 — an input the fingerprint COULD NOT READ is not the same as one that did not
@@ -3164,13 +3421,18 @@ function proveRed() {
 		let st = {}
 		try { st = JSON.parse(readFileSync(sp, "utf8")) } catch {}
 		st.sources = { clear: 7 }; st.lastSource = "clear"
+		// THE POSITIVE CONTROL (12-01): the record survives a boot that WROTE. Planted a year back, so the green the boot
+		// records must replace it; a boot that wrote nothing - a red gate, a refusal - left the plant and "preserved" proved nothing.
+		st.at = "2025-01-01T00:00:00.000Z"
 		writeFileSync(sp, JSON.stringify(st, null, 2))
 		run(false)
 		let after = {}
 		try { after = JSON.parse(readFileSync(sp, "utf8")) } catch {}
+		const wrote = typeof after.at === "string" && after.at > "2025-01-02"
 		assert("R2 a full boot preserves the source record",
-			after.sources && after.sources.clear === 7 && after.lastSource === "clear",
-			`sources=${JSON.stringify(after.sources)} lastSource=${JSON.stringify(after.lastSource)}`)
+			wrote && after.sources && after.sources.clear === 7 && after.lastSource === "clear",
+			`sources=${JSON.stringify(after.sources)} lastSource=${JSON.stringify(after.lastSource)}; ` +
+			`the boot recorded its green=${wrote} (the positive control: false means nothing wrote, and "preserved" is vacuous)`)
 	}
 
 	arm("R4 an undeclared gate dependency", "archive", WARN,
@@ -3597,8 +3859,21 @@ function proveRed() {
 		// only means "nothing wrote at all".
 		{
 			const sp = join(pkg, ".boot-state.json")
+			// THE WINDOW IS MARKED, NOT GUESSED (12-01): the real suite ran ~1 000 s, so a write 3 s in always landed inside the
+			// gate; the stub ends in milliseconds and the same 3 s would land after the boot - this arm red on its positive
+			// control, never on the defect. So the stub writes a mark when it STARTS (the gate row has read `prev` before it
+			// spawns the suite), and the concurrent close is written the moment the mark appears.
+			// 🔴 AND THE WINDOW IS HELD OPEN BY A HANDSHAKE, NOT A DELAY (12-02): with no hold the stub's window was 12 ms
+			// (measured, the cut m-f2b: concurrent write 10.939Z, the boot's 10.951Z) - green by luck, a race any stall of this
+			// process loses. The stub now waits for `release`, which this arm writes only AFTER its concurrent write, so the
+			// boot's write comes second by construction. HOLD_MS bounds the wait (a lost arm must not hang the control).
+			// 🔴 AND THE ARM PROVES THE HANDSHAKE ENGAGED (review round 2, R1): the stub writes WHY it stopped holding into the
+			// mark, `released` or `expired`, and this asserts `released`. Without it, the wait loop deleted (a 12 ms race) and the
+			// release passed under a name the stub does not read (a 30 s timer) both stayed green - an expiry read as a pass.
+			const mark = join(tmp, "f2-suite-started"), release = join(tmp, "f2-concurrent-written")
+			rmSync(mark, { force: true }); rmSync(release, { force: true })
 			const child = spawn(process.execPath, [SELFFILE, "--json", "--root", pkg, "--field", tmp],
-				{ encoding: "utf8", stdio: "ignore" })
+				{ encoding: "utf8", stdio: "ignore", env: { ...process.env, PROVE_RED_STUB_MARK: mark, PROVE_RED_STUB_RELEASE: release, PROVE_RED_STUB_HOLD_MS: "30000" } })
 			// POLLED THROUGH /proc, NOT THROUGH `child.on("exit")`. A busy-wait blocks the event
 			// loop, so the exit callback cannot run inside it and the loop would always spend its
 			// whole timeout - the first version of this arm sat for 93 s per run and called it
@@ -3607,19 +3882,24 @@ function proveRed() {
 			// its /proc entry stands - this waited out every timeout, and F2 passed only when the boot wrote inside it
 			// (measured 10-25: wrote at +94 s, "alive" at 330 s, state Z). A zombie is gone.
 			const alive = () => { try { return !/^Z/.test(readFileSync(`/proc/${child.pid}/stat`, "utf8").split(") ").pop()) } catch { return false } }
-			// Land inside the gate, which is the whole width of the window.
-			const t0 = Date.now(); while (Date.now() - t0 < 3000 && alive()) {}
+			// Land inside the gate, which is the whole width of the window: after the suite started, before it ends.
+			const t0 = Date.now(); while (Date.now() - t0 < 120_000 && alive() && !existsSync(mark)) {}
+			const inGate = existsSync(mark) && alive()
 			const midAt = new Date().toISOString()
 			const before = stateOf()
 			writeFileSync(sp, JSON.stringify({ ...before, ackCounts: { "a-concurrent-close": 7 },
 				lastClose: { at: midAt, head: "cafe123", acked: ["a-concurrent-close"] } }, null, 2) + "\n")
+			writeFileSync(release, "written\n")
 			const t1 = Date.now(); while (Date.now() - t1 < GATE_BACKSTOP_MS + 30_000 && alive()) {}
 			const stillRunning = alive()
 			const after = stateOf()
 			const bootWroteAfter = after.at && Date.parse(after.at) >= Date.parse(midAt)
+			const held = (() => { try { return readFileSync(mark, "utf8").trim() } catch (e) { return `unread (${(e && e.code) || e})` } })()
 			assert("state: a close written during the gate is not erased",
-				bootWroteAfter && after.ackCounts && after.ackCounts["a-concurrent-close"] === 7 &&
+				held === "released" && inGate && bootWroteAfter && after.ackCounts && after.ackCounts["a-concurrent-close"] === 7 &&
 				after.lastClose && after.lastClose.head === "cafe123",
+				`the stub stopped holding: ${held} (want released - the handshake ENGAGED; "expired" is a timer's window, a race's pass); ` +
+				`the write landed after the suite started, the boot still running=${inGate} (a positive control: false means it missed the window); ` +
 				`boot wrote at ${after.at} (after the concurrent write at ${midAt}: ${bootWroteAfter} - the positive control; ` +
 				`${stillRunning ? `false because the boot was STILL RUNNING after ${Math.round((Date.now() - t1) / 1000)} s` : `false would mean nothing wrote and "survived" proves nothing`}); ` +
 				`ackCounts=${JSON.stringify(after.ackCounts)} lastClose.head=${after.lastClose && after.lastClose.head} (want 7 / cafe123)`)
@@ -3832,16 +4112,21 @@ function proveRed() {
 			mkdirSync(sp, { recursive: true })
 			writeFileSync(join(sp, "in-the-way"), "x\n")
 			touchStatus()
+			// R6 of the cheap prove-red's review (round 2): the write that failed must take its temp file with it. Only files
+			// that were NOT there before this close count, so another arm's leftover cannot redden this one.
+			const tmpsOf = () => readdirSync(pkg).filter((n) => n.startsWith(".boot-state.json.tmp-")), tmpsBefore = new Set(tmpsOf())
 			const blocked = closeRun2(acks2)
+			const tmpsLeft = tmpsOf().filter((n) => !tmpsBefore.has(n))
 			rmSync(sp, { recursive: true, force: true })
 			if (saved !== null) writeFileSync(sp, saved)
 			touchStatus()
 			const control = closeRun2(acks2)
-			assert("close: a record that does not land is not a close",
-				blocked.status === 1 && /NOT CLOSED/.test(blocked.stdout) && !/✓ CLOSED/.test(blocked.stdout) &&
+			assert("close: a record that does not land is not a close, and leaves no temp file",
+				blocked.status === 1 && /NOT CLOSED/.test(blocked.stdout) && !/✓ CLOSED/.test(blocked.stdout) && tmpsLeft.length === 0 &&
 				control.status === 0 && /✓ CLOSED/.test(control.stdout),
 				`.boot-state.json replaced by a directory -> exit ${blocked.status}, ` +
-				`${/NOT CLOSED/.test(blocked.stdout) ? "refused and said why" : `WRONG: ${(blocked.stdout || "").slice(-70).trim()}`}; ` +
+				`${/NOT CLOSED/.test(blocked.stdout) ? "refused and said why" : `WRONG: ${(blocked.stdout || "").slice(-70).trim()}`}, ` +
+				`left ${tmpsLeft.length ? tmpsLeft.join(", ") : "no temp file"} (want none); ` +
 				`positive control, the file restored -> exit ${control.status} ${/✓ CLOSED/.test(control.stdout) ? "CLOSED" : "STILL REFUSING - the fixture did not come back"}`)
 		}
 
@@ -3937,6 +4222,8 @@ function proveRed() {
 		// out of the `A<n>` id space, so the suite runs the same checks, green. The positive controls: the same
 		// suite before the rename is ok, the close that names the removal makes the next run ok, and an arm ADDED
 		// back never warns - a ratchet that fired on additions would be noise.
+		// ON THE STUB since 12-01 (`stubSuite`): the ratchet is boot's, never the suite's, so the stub's own `check("A91 ` line
+		// is the one renamed. Five real suites here cost ~85 min, and on 12-01 one went red on A126 and failed this arm for it.
 		{
 			const ap = join(pkg, "test", "attack.mjs")
 			const src = readFileSync(ap, "utf8")
@@ -4146,6 +4433,129 @@ function proveRed() {
 		}
 	}
 
+	// THE LAST PROVE-RED ON THE GATE ROW (LESSONS.md §19: none recorded for three weeks, three releases out without one, and
+	// nothing said so). ONE VARIABLE, the record this control writes at its end, moved one case at a time and written by that
+	// same writer (`writeProveRed`) - so the arm also proves the row reads what the control writes. The stale case sits ONE
+	// DAY before the newest release in the fixture's CHANGELOG.md and its twin ON that day must stay green: the boundary,
+	// both sides. POSITIVE CONTROLS: a fresh green record leaves the row where the gate put it (--fast unknown, full ok) and
+	// names its day; the seed put back at the end does the same - without them a row that always warned passes every case.
+	// ROUND 2 (exchange/REVIEW-cheap-prove-red-1.md): every record here has the shape a real run writes - the fixture's own
+	// newest label in `release`, its own detector's hash, a clean tree - so the positive control is also the case R3's clause
+	// exempts (a label the tree HAD), and the new cases move one field each: a label it LACKED on the release's own day (R3),
+	// a dirty proof and another detector's bytes (R4), a run started after the record, alive and then gone (R5).
+	{
+		const PRN = "gate: the last prove-red is shown, and warns when it is missing, stale, red, unreadable, dirty, of another detector or unfinished"
+		const recP = join(pkg, PROVE_RED_FILE), today = new Date().toISOString().slice(0, 10)
+		// The release and the detector's bytes, read here by the arm's own code and never by the detector's: an arm that asks
+		// the code under test where the boundary is cannot see the boundary move.
+		const relM = /^## (\S+) — bus print `[0-9a-f]{12}` — (\d{4}-\d{2}-\d{2})/m.exec(readFileSync(join(pkg, "CHANGELOG.md"), "utf8")) || []
+		const relLabel = relM[1] || null, relDay = relM[2] || null
+		const ownDetector = createHash("sha256").update(readFileSync(join(pkg, "bin", "boot.mjs"))).digest("hex").slice(0, 12)
+		const fresh = (extra = {}) => writeProveRed(pkg, { v: 1, at: new Date().toISOString(), secs: 2700, verdict: "green", failed: 0, ran: 90, head: "fixture",
+			release: relLabel, detector: ownDetector, dirty: false, ...extra })
+		const gateOf = (fast) => rowOf(run(fast), "gate")
+		const cz = (r) => JSON.stringify((r.causes || []).filter((c) => /^prove-red:/.test(c)))
+		const hourAgo = () => new Date(Date.now() - 36e5).toISOString(), dead = spawnSync(process.execPath, ["-e", ""]).pid
+		run(false)   // a green recorded on these bytes, so --fast says unknown and not "never recorded green"
+		fresh(); const okFast = gateOf(true), okFull = gateOf(false)
+		rmSync(recP, { force: true }); const noneFast = gateOf(true), noneFull = gateOf(false)
+		const dayBefore = relDay ? new Date(Date.parse(relDay) - 864e5).toISOString() : "2000-01-01T00:00:00.000Z"
+		fresh({ at: dayBefore, release: null }); const stale = gateOf(true)
+		fresh({ at: relDay ? `${relDay}T00:00:00.000Z` : "2000-01-01T00:00:00.000Z", release: null }); const sameDay = gateOf(true)
+		fresh({ at: relDay ? `${relDay}T00:00:00.000Z` : "2000-01-01T00:00:00.000Z", release: "an-older-release" }); const lacked = gateOf(true)
+		fresh({ verdict: "red", failed: 2 }); const red = gateOf(true)
+		writeFileSync(recP, "{ not json"); const corrupt = gateOf(true)
+		fresh({ dirty: true }); const dirty = gateOf(true)
+		fresh({ detector: "000000000000" }); const otherDet = gateOf(true)
+		// R5 / N4 (round 3): a run is the process (pid, start time, boot), as the registry judges one. `me` is this run's key.
+		const me = { pid: process.pid, start: startTimeOf(process.pid), boot: bootId() }
+		fresh({ at: hourAgo(), started: { at: new Date().toISOString(), ...me } }); const running = gateOf(true)
+		// The reviewer's planted foreign pid: a LIVE process whose argv even says `bin/boot.mjs --prove-red` (what round 2's
+		// command-line test accepted), holding a pid the record took at another start time - a crashed run's pid, reused.
+		const foreign = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)", join(tmp, "another-tree", "bin", "boot.mjs"), "--prove-red"], { stdio: "ignore" })
+		foreign.unref()
+		const foreignUp = (() => { const d = Date.now() + 5000; while (Date.now() < d && startTimeOf(foreign.pid) === null) {} return startTimeOf(foreign.pid) !== null })()
+		fresh({ at: hourAgo(), started: { at: new Date().toISOString(), pid: foreign.pid, start: me.start, boot: me.boot } }); const reused = gateOf(true)
+		try { foreign.kill("SIGKILL") } catch {}
+		fresh({ at: hourAgo(), started: { at: new Date().toISOString(), pid: dead, start: me.start, boot: me.boot } }); const crashed = gateOf(true)
+		writeProveRed(pkg, { started: { at: new Date().toISOString(), pid: dead, start: me.start, boot: me.boot } }); const firstCrashed = gateOf(true)
+		seedProveRed(); const back = gateOf(true)
+		const names = (r) => new RegExp(`prove-red ${today} \\(\\d+[smhd] ago\\): \\S+, green`).test(r.text)
+		assert(PRN,
+			!!relDay && !!relLabel && okFast.level === UNKNOWN && names(okFast) && cz(okFast) === "[]" && okFull.level === OK && names(okFull) &&
+			noneFast.level === WARN && cz(noneFast) === '["prove-red:none"]' && /NO prove-red recorded/.test(noneFast.text) &&
+			noneFull.level === WARN && JSON.stringify(noneFull.causes || []) === '["prove-red:none"]' &&
+			stale.level === WARN && cz(stale) === '["prove-red:stale"]' && /OLDER than release \S+/.test(stale.text) &&
+			sameDay.level === UNKNOWN && cz(sameDay) === "[]" &&
+			lacked.level === WARN && cz(lacked) === '["prove-red:stale"]' &&
+			red.level === WARN && cz(red) === '["prove-red:red"]' && /RED \(2 row/.test(red.text) &&
+			corrupt.level === WARN && cz(corrupt) === '["prove-red:unreadable"]' &&
+			dirty.level === WARN && cz(dirty) === '["prove-red:dirty"]' && /DIRTY/.test(dirty.text) &&
+			otherDet.level === WARN && cz(otherDet) === '["prove-red:detector"]' && /boot\.mjs CHANGED since/.test(otherDet.text) &&
+			running.level === UNKNOWN && cz(running) === "[]" && /RUNNING since/.test(running.text) &&
+			foreignUp && reused.level === WARN && cz(reused) === '["prove-red:unfinished"]' && /NEVER FINISHED/.test(reused.text) && !/RUNNING/.test(reused.text) &&
+			crashed.level === WARN && cz(crashed) === '["prove-red:unfinished"]' && /NEVER FINISHED/.test(crashed.text) &&
+			firstCrashed.level === WARN && cz(firstCrashed) === '["prove-red:unfinished"]' && /NO prove-red finished yet/.test(firstCrashed.text) &&
+			back.level === UNKNOWN && names(back),
+			`a fresh green record of release ${relLabel || "NOT FOUND"} -> fast ${LV[okFast.level]} ${cz(okFast)}, full ${LV[okFull.level]}, its day named=${names(okFast) && names(okFull)} (want unknown [], ok: the POSITIVE CONTROL); ` +
+			`none -> fast ${LV[noneFast.level]} ${cz(noneFast)}, full ${LV[noneFull.level]} ${JSON.stringify(noneFull.causes || [])} (want warn ["prove-red:none"] on both); ` +
+			`no label, the day before release ${relDay || "NOT FOUND - this arm proves nothing"} -> ${LV[stale.level]} ${cz(stale)}; that release's own day -> ${LV[sameDay.level]} ${cz(sameDay)} (want warn stale, then unknown); ` +
+			`that day, the tree LACKING it -> ${LV[lacked.level]} ${cz(lacked)} (want warn stale); ` +
+			`red -> ${LV[red.level]} ${cz(red)}; corrupt -> ${LV[corrupt.level]} ${cz(corrupt)}; dirty -> ${LV[dirty.level]} ${cz(dirty)}; another detector -> ${LV[otherDet.level]} ${cz(otherDet)}; ` +
+			`a run started and RUNNING (this one) -> ${LV[running.level]} ${cz(running)} ${/RUNNING since/.test(running.text) ? "says running" : "SAYS NOTHING"} (want unknown []); ` +
+			`its pid held by ANOTHER live process, argv "--prove-red" (up=${foreignUp}) -> ${LV[reused.level]} ${cz(reused)} ${/RUNNING/.test(reused.text) ? "SAYS RUNNING" : "not running"} (want warn unfinished); ` +
+			`started and gone -> ${LV[crashed.level]} ${cz(crashed)}; the first run gone -> ${LV[firstCrashed.level]} ${cz(firstCrashed)} (want warn unfinished on both); ` +
+			`the seed put back -> ${LV[back.level]} (want unknown, named)`)
+	}
+
+	// A RECORD THAT CANNOT LAND LEAVES NO TEMP FILE (review round 2, R6): `writeProveRed` writes `<record>.tmp-<pid>` and renames
+	// it; a rename that failed left the temp file, untracked in the proven tree, and the `tree` row warned at every boot after.
+	// ONE VARIABLE: the record's path is a directory. POSITIVE CONTROLS: that write THROWS (the failure happened), and the
+	// same write with the path free lands, alone in its directory.
+	{
+		const d = join(tmp, "r6-record")
+		mkdirSync(join(d, PROVE_RED_FILE), { recursive: true })
+		let threw = null
+		try { writeProveRed(d, { v: 1 }) } catch (e) { threw = (e && e.code) || String(e) }
+		const left = readdirSync(d).filter((n) => n.startsWith(`${PROVE_RED_FILE}.tmp-`))
+		rmSync(join(d, PROVE_RED_FILE), { recursive: true, force: true })
+		let landed = false
+		try { writeProveRed(d, { v: 1 }); landed = existsSync(join(d, PROVE_RED_FILE)) && readdirSync(d).length === 1 } catch {}
+		assert("prove-red: a record that cannot land leaves no temp file behind", !!threw && left.length === 0 && landed,
+			`the record's path a directory -> threw ${threw || "NOTHING"} (want a throw: the failure), left ${left.length ? left.join(", ") : "no temp file"} (want none); ` +
+			`the same write, the path free -> landed alone=${landed} (the POSITIVE CONTROL)`)
+	}
+
+	// ONE RUN AT A TIME (round 3, review 2's N5): a --prove-red started in a tree whose record holds the `started` of a LIVE
+	// run is refused, and writes nothing. ONE VARIABLE, that `started`'s process: this run (alive), or a pid that is gone.
+	// POSITIVE CONTROL: gone, the same command is NOT refused - it records its own start, and is killed there (run on, it
+	// would be a whole nested control). Both in the fixture, their temp files under this run's.
+	{
+		const ONE = "prove-red: a second run in a tree where one is RUNNING is refused, and writes nothing"
+		if (wanted(ONE)) {
+			const recP = join(pkg, PROVE_RED_FILE), nestedTmp = join(tmp, "one-at-a-time"); mkdirSync(nestedTmp, { recursive: true })
+			const me = { pid: process.pid, start: startTimeOf(process.pid), boot: bootId() }, dead = spawnSync(process.execPath, ["-e", ""]).pid
+			const argv = [join(pkg, "bin", "boot.mjs"), "--prove-red"], env = { ...process.env, TMPDIR: nestedTmp }
+			const rec = { v: 1, at: new Date(Date.now() - 36e5).toISOString(), secs: 2700, verdict: "green", failed: 0, ran: 90, head: "fixture", release: null, detector: null, dirty: false }
+			writeProveRed(pkg, { ...rec, started: { at: new Date().toISOString(), ...me } })
+			const before = readFileSync(recP, "utf8")
+			const busy = spawnSync(process.execPath, argv, { encoding: "utf8", env, timeout: 20000, killSignal: "SIGKILL" })
+			const untouched = readFileSync(recP, "utf8") === before, said = /another --prove-red is RUNNING in this tree/.test(busy.stdout || "")
+			writeProveRed(pkg, { ...rec, started: { at: new Date().toISOString(), pid: dead, start: me.start, boot: me.boot } })
+			const free = spawn(process.execPath, argv, { env, stdio: "ignore" })
+			let own = false
+			const nap = new Int32Array(new SharedArrayBuffer(4))
+			for (const until = Date.now() + 20000; Date.now() < until && !own; Atomics.wait(nap, 0, 0, 20)) {
+				try { own = JSON.parse(readFileSync(recP, "utf8")).started.pid === free.pid } catch {}
+			}
+			try { free.kill("SIGKILL") } catch {}
+			seedProveRed()
+			assert(ONE, busy.status === 2 && said && untouched && own,
+				`the record's run ALIVE (this one) -> exit ${busy.status ?? busy.signal} ${said ? "says RUNNING" : "SAYS NOTHING"}, the record ${untouched ? "untouched" : "WRITTEN"} ` +
+				`(want 2, says, untouched); the same run GONE -> ${own ? "not refused: it recorded its own start" : "NEVER RECORDED ITS START"} (the POSITIVE CONTROL)`)
+		}
+	}
+
 	console.log(`\n  session: INFORMATIONAL - reports /proc, has no failing state, is not a gate`)
 	// R5: the archive row said "tracked" when git had been asked nothing at all.
 	{
@@ -4211,9 +4621,52 @@ function proveRed() {
 	// "✓ every arm matching ... passed". The caveat lived in the text and never in the
 	// exit code, so any caller reading the status got a green control out of a filter typo.
 	const nothingRan = ONLY && ran === 0
+	// ITS OWN LENGTH AND VERDICT, RECORDED (LESSONS.md §19): beside .boot-state.json in the tree it proved, read by the gate
+	// row. A filtered run is not a control and leaves the last record standing. A record that does not land fails the run:
+	// the row would go on printing the previous one, and a control nobody can see is the one this record exists to end.
+	const secs = Math.round((Date.now() - T0) / 1000)
+	let recorded = null
+	if (!ONLY) {
+		try {
+			writeProveRed(SELF, { v: 1, at: startedAt, end: new Date().toISOString(), secs, verdict: failed ? "red" : "green", failed, ran, head: provenHead, release: provenRelease,
+				detector: provenDetector, dirty: provenDirty })
+			recorded = true
+		} catch (e) { recorded = (e && e.code) || String(e) }
+	}
 	console.log(`\n${failed ? `✗ ${failed} boot row(s) could NOT be reddened - that row is decoration`
 		: nothingRan ? `✗ --only ${JSON.stringify(ONLY)} selected NO arm - ${skipped} skipped, NOTHING was asserted. This is not a control.`
 		: skipped ? `✓ every arm matching ${JSON.stringify(ONLY)} passed - ⚠ ${skipped} SKIPPED: a filtered run is NOT a green control`
-		: "✓ every gating boot row demonstrated able to go red"}\n`)
-	process.exit(failed || nothingRan ? 1 : 0)
+		: "✓ every gating boot row demonstrated able to go red"}`)
+	console.log(`  ${secs} s (${age(secs * 1000)}) - ${recorded === true ? `recorded in ${join(SELF, PROVE_RED_FILE)}, which the gate row prints`
+		: recorded === null ? "NOT recorded: a filtered run is not a control" : `✗ NOT RECORDED (${recorded}): the gate row goes on printing the previous one`}\n`)
+	process.exit(failed || nothingRan || (recorded !== true && recorded !== null) ? 1 : 0)
+}
+
+/**
+ * THE STUB SUITE a --prove-red fixture runs in place of test/attack.mjs (LESSONS.md §19). It prints what the gate row
+ * parses (section 6): one `  ✓ A<n>` line per arm, a summary that is not itself counted (`^[^\S\n]+✓` - it starts at
+ * column 0), and exits 0. Its first line is the real suite's `gate-docs` declaration, verbatim: the archive row and the
+ * fingerprint read it. `check("A91 ` is the line "gate: an arm gone from a green suite" renames out. Three variables
+ * from the environment, set only by the F2 arm: PROVE_RED_STUB_MARK (a file written when the suite starts),
+ * PROVE_RED_STUB_RELEASE (a file it then waits for, written by that arm after its concurrent write) and
+ * PROVE_RED_STUB_HOLD_MS (the most it waits) - a window that arm must land inside, which the real suite's ~1 000 s gave
+ * for free, held open by a handshake and not by a delay (12 ms without it, measured 12-02). When it stops holding it
+ * writes why into the mark, `released` or `expired` (`no-hold` with no hold): F2 asserts the handshake engaged.
+ */
+function stubSuite(real) {
+	const decl = (/^\/\/\s*gate-docs:[^\n]*$/m.exec(real) || [""])[0]
+	const arms = ["A1 the stub's first arm", "A2 the stub's second arm", "A3 the stub's third arm", "A91 the arm the arms-gone arm renames out"]
+	return [decl,
+		"// THE PROVE-RED STUB SUITE, written by bin/boot.mjs --prove-red into its throwaway fixture (`stubSuite`). Never a real tree's.",
+		'import { writeFileSync, existsSync } from "node:fs"',
+		"const mark = process.env.PROVE_RED_STUB_MARK, release = process.env.PROVE_RED_STUB_RELEASE, hold = Number(process.env.PROVE_RED_STUB_HOLD_MS) || 0",
+		'if (mark) writeFileSync(mark, "started " + process.pid + "\\n")',
+		'let held = hold > 0 ? "expired" : "no-hold"',
+		'for (const end = Date.now() + hold; Date.now() < end;) { if (release && existsSync(release)) { held = "released"; break } await new Promise((r) => setTimeout(r, 20)) }',
+		'if (mark) writeFileSync(mark, held + "\\n")',
+		'const check = (name) => console.log("  ✓ " + name)',
+		'console.log("adversarial gate - the prove-red stub\\n")',
+		...arms.map((a) => `check(${JSON.stringify(a)})`),
+		`console.log("\\n  ${arms.length} of ${arms.length} declared arms reported")`,
+		'console.log("\\n✓ all adversarial checks passed")', ""].join("\n")
 }

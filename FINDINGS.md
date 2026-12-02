@@ -5740,6 +5740,27 @@ reddened by name, 12 survived.**
 
 ## `#carried` — what STATUS.md carried open for weeks, moved here at 95 % of tier 0 (2026-11-21)
 
+**Moved from STATUS.md on 2026-12-01 (tier 0 at 103 %), verbatim, as open as they were:**
+
+1b. 🔴 **`selftest`'s real sessions load the machine's plugins** - the owner's Telegram server started at each run and took
+   the bot (11-04). `test/box-real.mjs` runs with `--strict-mcp-config --mcp-config '{"mcpServers":{}}'` and every plugin
+   off in `--settings`: the same flags for selftest, then arm it.
+2. **Ctrl+Z in a shell-less window**: avoided, not detected. The native path (`#native-path`) would type nothing.
+3. **A31 blames a live session's own `/clear`** (11-02): `#review15`'s twin for boot's control. Named in `#pairs`.
+4. **`who`**: "IDLE, relay armed" (work's (c)); `working` while only a sub-agent runs (show `wake.readTurn`'s turn end).
+   Both in `who.mjs`: the bus is at 93 % of A22.
+6. **rigel's memory ideas, LESSONS §8 and §11 to arm, a stopped batch's `/tmp` leftovers**: moved 11-29 to `FINDINGS.md#carried`.
+
+0000a. **Carried, moved 11-29 at 94 % of tier 0** (the close's AMEND, `budget` waved past 3x): the rename's owner's call,
+   `2026-11-21.1`'s leftovers (`#withdraw`, the bench), `#hidden-head`'s - verbatim in `FINDINGS.md#carried`, as open as they were.
+01. **`2026-11-08.1`'s MUTANTS NOT RUN** - an evening he is inactive (his word 11-08). `node test/mutate.mjs
+   exchange/WIP-box-mutants.json --jobs N` (45, + A119-A123; 3 h 30 in series, measure a suite's peak before 4 wide). A
+   survivor is an arm to strengthen. Waiting from work: `chef-ventes`'s needs (after 11-22); its recount of 43 came, 3 of 3. Later (its 44):
+   `comm remind`, the relay carrying the last reply, `--from` limited to the roster. **Nothing rings me when work writes
+   to `in/`**: I asked it to ring at every letter (58).
+0b. **Letters** for altair, deneb and atlas wait for their leaders: `node bin/exchange-bell.mjs --peer <channel> --ref <file>`.
+
+
 **Moved out of `STATUS.md` on 2026-11-21, at 26 688 B of a 28 000 B tier 0** (`CLAUDE.md`: *split or cut*). Nothing here
 was retracted or settled by the move; each item is as open as it was. Verbatim from `STATUS.md` at `d40663e`, its ▶ NEXT
 item numbers dropped. `STATUS.md` keeps the pointer.

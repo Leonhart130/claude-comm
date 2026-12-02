@@ -16,7 +16,7 @@
  * result, which is this project's signature failure mode.
  */
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, statSync, lstatSync, symlinkSync, cpSync, utimesSync, lutimesSync, chmodSync, renameSync, appendFileSync, openSync, closeSync, realpathSync } from "node:fs"
-import { join, delimiter, resolve, dirname, basename, relative } from "node:path"
+import { join, delimiter, resolve, dirname, basename, relative, isAbsolute } from "node:path"
 import { execFileSync, spawnSync, spawn } from "node:child_process"
 import { createHash, randomUUID } from "node:crypto"
 import { pathToFileURL } from "node:url"
@@ -2952,6 +2952,67 @@ process.stdout.write(JSON.stringify({ ops, res }))
 		`${late.length ? late.join(" · ") : "all linked"}`)
 }
 
+// A135 — `install --check` names each drifted file ONCE. From 11-08 to 12-01 install called its write of comm.mjs twice
+// (the import walk, then a last write), so `--check` listed it twice whenever it had drifted, and boot's `bus` row and
+// `field:` DRIFT rows said so; on disk it landed once (the second call met the same bytes), so A70's trace could not see
+// it, and the only detector was boot's whole `--prove-red`, which ran 12 h 45 when it finally ran (LESSONS §19, review
+// 12-01 F4). Every file the install leaves is made stale, but its own record INSTALLED.json and the arm's config.json:
+// the traced ones, and `.gitignore`, written outside the trace (R3-2). A settings file loses its `hooks` (a line appended
+// would make it unparseable, refused rather than listed: R2-1). Separate folders: a SHARED folder still writes its stub
+// and settings twice (the review's F3, named, not fixed). Three controls: every file on disk is in the stale list (a path
+// leaving the trace while another joins it no longer passes on a count: R3-1); every stale path is listed (a `--check`
+// that saw nothing would have no duplicate either); the duplicate test, fed the de-duplicated list with its first entry
+// repeated, finds exactly that entry (R2-2, R3-4). Paths are made relative with `relative()` on a resolved root (R3-3).
+// The floor of 20 keeps an EMPTY trace and an empty walk from agreeing. Named, latent (R4-2): Node 24's recursive walk
+// follows a directory symlink; install makes none today, and the staling iterates the trace, never the walk.
+{
+	const r135 = resolve(mkdtempSync(join(tmpdir(), "comm-attack-once-")))
+	atExit(() => { try { rmSync(r135, { recursive: true, force: true }) } catch {} })
+	mkdirSync(join(r135, ".comm"), { recursive: true })
+	mkdirSync(join(r135, "app"), { recursive: true })
+	writeFileSync(join(r135, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" } }))
+	const inst = spawnSync(process.execPath, [join(PKG, "install.mjs"), r135], { encoding: "utf8", env: { ...process.env, CLAUDE_COMM_INSTALL_TRACE: "1" } })
+	const relOf = (abs) => { const r = relative(r135, abs); return !r || r === ".." || r.startsWith("../") || isAbsolute(r) ? null : r }
+	const traced = [...String(inst.stderr).matchAll(/^claude-comm-write: (.*)$/gm)].map((m) => m[1])
+	const outside = traced.filter((abs) => relOf(abs) === null)
+	const stale = [...new Set([...traced.map(relOf).filter((r) => r && !r.endsWith("INSTALLED.json")), ".gitignore"])]
+	const onDisk = readdirSync(r135, { recursive: true, withFileTypes: true }).filter((d) => d.isFile())
+		.map((d) => relative(r135, join(d.parentPath, d.name)))
+		.filter((r) => r !== join(".comm", "config.json") && !r.endsWith("INSTALLED.json"))
+	const untraced = onDisk.filter((r) => !stale.includes(r))
+	// Its positive control (R4-1): a walk that stops seeing nested files would find nothing untraced, and pass.
+	const unseen = stale.filter((r) => !onDisk.includes(r))
+	const unstaled = []
+	for (const rel of stale) {
+		const f = join(r135, rel)
+		try {
+			const before = readFileSync(f, "utf8")
+			let after
+			if (rel.endsWith("settings.json")) { const j = JSON.parse(before); if (!("hooks" in j)) throw new Error("no hooks"); delete j.hooks; after = JSON.stringify(j, null, 2) + "\n" }
+			else if (rel === ".gitignore") after = before.replace(/^\.comm\/?$/m, "# was .comm/")
+			else after = before + "\n// stale\n"
+			if (after === before) throw new Error("unchanged")
+			writeFileSync(f, after)
+		} catch (e) { unstaled.push(`${rel}: ${e.code || e.message}`) }
+	}
+	const chk = spawnSync(process.execPath, [join(PKG, "install.mjs"), r135, "--check"], { encoding: "utf8" })
+	let listed = null
+	try { listed = JSON.parse((/^claude-comm-drift: (.*)$/m.exec(chk.stdout || "") || [])[1]) } catch {}
+	const dupsOf = (l) => [...new Set(l.filter((p, i) => l.indexOf(p) !== i))]
+	const dup = Array.isArray(listed) ? dupsOf(listed) : []
+	const planted = Array.isArray(listed) && listed.length ? dupsOf([...new Set(listed), listed[0]]) : []
+	const dupArmed = planted.length === 1 && planted[0] === listed[0]
+	const missing = Array.isArray(listed) ? stale.filter((p) => !listed.includes(p)) : stale
+	check("A135 install --check names each drifted file once",
+		inst.status === 0 && !outside.length && stale.length >= 20 && !untraced.length && !unseen.length && !unstaled.length &&
+			Array.isArray(listed) && missing.length === 0 && dupArmed && dup.length === 0,
+		`install exit ${inst.status}; ${stale.length} path(s) made stale${unstaled.length ? ` (NOT staled: ${unstaled.join(", ")})` : ""}` +
+		`${outside.length ? `; traced OUTSIDE the fixture: ${outside.join(", ")}` : ""}; on disk and not in the list (control 1): ` +
+		`${untraced.length ? untraced.join(", ") : "none"}${unseen.length ? ` - stale and NOT SEEN by the walk: ${unseen.join(", ")}` : ""}; --check exit ${chk.status} listed ${Array.isArray(listed) ? listed.length : "NOTHING READABLE"} - ` +
+		`missing (control 2): ${missing.length ? missing.join(", ") : "none"}; a repeat planted in the list is found (control 3): ${dupArmed}; ` +
+		`twice or more: ${dup.length ? dup.join(", ") : "none"}`)
+}
+
 // A73 — at claude-comm's own root the STUB stands aside; everywhere else it records.
 //
 // Review #11b S1/S2: the first R1 fix made `boot --hook` defer to the stub, which in this repo is the installed
@@ -5249,6 +5310,17 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		// for `ms`, eating that key or not, a blank frame as it closes, Ctrl+A doing nothing after it; `dialogAfterEnters`: one that
 		// comes at the Nth Enter on the prompt and stays. A dialog has the keys: none reaches the box.
 		let atStart = false, dialogNow = false, blankNow = false, dialogDone = false, enters = 0, cleared = false, wordsDone = false
+		// THE PICTURE A SCENARIO'S FIRST READING MUST FIND (A126): a dialog over the box (`dialogOnPrompt`), somebody's words after the
+		// prompt (`wordsAfter`), a person's line hidden above a prompt that exactly fills the box (`lineBefore`). Drawn one character at a
+		// time, the prompt showed WITHOUT its picture until the picture went up, and a reading in that gap took another path, the relay
+		// right and the leg red (12-02: the triage's clean-05 for the dialog; the review of the fix, F1, for the other two). So what is
+		// typed after /clear goes in UNDRAWN until the picture is complete, then the picture is drawn once: no frame shows the prompt
+		// without it. A reading before it finds the empty box drawn at /clear, which the relay reads on. `<keys>.picture`, the probe
+		// A126's legs assert: `drawn`, the input line's length at the longest frame drawn in that gap (0: no frame); `line`, the prompt's
+		// length when the picture went up (a prompt arriving in pieces could raise it on a part)
+		const holds = !!(c.dialogOnPrompt || c.wordsAfter || c.lineBefore)
+		let pictured = false, longestDrawn = 0
+		const holding = () => holds && cleared && !pictured
 		const WD = c.width || 40, chunks = () => { const o = []; for (let i = 0; i < line.length; i += WD) o.push(line.slice(i, i + WD)); return o }
 		const boxText = () => {
 			if (blankNow) return "\x1b[m❯ \r\n  \r\n  "
@@ -5262,9 +5334,10 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		const cursorAt = () => { if (!c.cap || blankNow) return ""; if (c.hideCursor) return "\x1b[?25l"; const ch = chunks(), shown = atStart ? ch.slice(0, c.cap) : ch.slice(-c.cap)
 			const last = shown[shown.length - 1] || ""
 			return atStart || !shown.length ? "\x1b[4;3H" : last.length >= WD ? `\x1b[${4 + shown.length};3H` : `\x1b[${4 + shown.length - 1};${3 + last.length}H` }
-		const draw = () => process.stdout.write("\x1b[2J\x1b[H" + (c.dialog || dialogNow
+		const draw = () => { if (holding()) longestDrawn = Math.max(longestDrawn, line.length)
+			return process.stdout.write("\x1b[2J\x1b[H" + (c.dialog || dialogNow
 			? " Quick safety check: Is this a project you created or one you trust?\r\n\r\n ❯ No, exit\r\n   Yes, I trust this folder\r\n\r\n Enter to confirm · Esc to cancel\r\n"
-			: "\r\n\r\n" + TOP + "\r\n" + boxText() + "\r\n" + RULE + "\r\n  ⏵⏵ fake session\r\n" + cursorAt()))
+			: "\r\n\r\n" + TOP + "\r\n" + boxText() + "\r\n" + RULE + "\r\n  ⏵⏵ fake session\r\n" + cursorAt())) }
 		// on the ALTERNATE screen, as Claude Code is (4 of 4 windows, 11-15): the only screen whose cursor the bus believes - in `cap`
 		// mode only, whose scenarios have a tab each. A pane shrunk after its frame (the shared tab's splits) keeps its bottom rows on
 		// the main screen and loses them on the alternate one, which this fake never redraws (measured 11-15: drawn on 56 rows, shrunk
@@ -5302,7 +5375,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 				if (c.wordsBefore && cleared && !wordsDone && !line && ch !== "\r") { wordsDone = true; line = "yes " }
 				// `lineBefore`: somebody's line, then a newline, in the gap - one whole line of the box above the prompt (the thirteenth review)
 				if (c.lineBefore && cleared && !wordsDone && !line && ch !== "\r") { wordsDone = true; line = "hi".padEnd(WD, " ") }
-				if (ch !== "\r") { line += ch; draw(); continue }
+				if (ch !== "\r") { line += ch; if (!holding()) draw(); continue }
 				if (pending) continue
 				// A113a: the Enter on /clear, or on the prompt every time, never reaches the box's owner
 				if (c.loseClearEnter && line === "/clear") continue
@@ -5317,12 +5390,17 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 				if (sub !== "/clear" && c.letterAfter) line = "r"
 				draw()
 			}
-			// once the prompt is in (after /clear, a long text): `wordsAfter`, somebody types after it at once; `dialogOnPrompt`, a dialog
-			// comes over the box before its first reading (the tenth review)
-			if (cleared && !wordsDone && line.length >= 100 && (c.wordsAfter || c.dialogOnPrompt)) {
-				wordsDone = true
-				if (c.wordsAfter) { line += " no wait"; draw() }
-				if (c.dialogOnPrompt) { dialogNow = true; draw(); setTimeout(() => { dialogNow = false; draw() }, c.dialogOnPrompt) }
+			// once the prompt is in (after /clear, a long text, past `lineBefore`'s line), its picture, drawn once: `wordsAfter`, somebody
+			// types after it at once; `dialogOnPrompt`, a dialog comes over the box before its first reading (the tenth review);
+			// `lineBefore`, the prompt whole under the line it hides
+			const typed = line.length - (c.lineBefore ? WD : 0)
+			if (holding() && typed >= 100) {
+				pictured = true; wordsDone = true
+				const probe = JSON.stringify({ at: new Date().toISOString(), line: typed, drawn: longestDrawn })
+				if (c.wordsAfter) line += " no wait"
+				if (c.dialogOnPrompt) { dialogNow = true; setTimeout(() => { dialogNow = false; draw() }, c.dialogOnPrompt) }
+				draw()
+				fs.writeFileSync(c.keys + ".picture", probe)
 			}
 		})
 		const t = setInterval(() => {
@@ -5553,6 +5631,32 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	// A126 — THE RELAY IN A BOX THAT HIDES ITS START (`#hidden-head`, its relay half). The 52 mutants of 11-14 left 9 of relay.mjs's
 	// alive: nothing drove a relay into such a box. Each scenario one variable against `capNominal`, the box 3 lines of 40 columns.
 	const k126 = (k, tail) => keys(k) === `/clear\r${say(k)}${tail}`
+	// THE PICTURE A FIRST READING MUST FIND, ASSERTED, NOT TRUSTED TO THE FAKE (the fake's `<keys>.picture`): `drawn` 0, no frame showed
+	// the prompt without its picture; `line` the prompt's length, the whole prompt in when the picture went up. No file, or no object:
+	// the picture never went up, said so on the check's line (the review of 12-02, F2: a precondition red read like a green there)
+	const PICTURED126 = ["capDialogFirst", "capDialogFirstLong", "capWordsAtEnd", "capExactFill"]
+	const picture126 = (k) => {
+		let o
+		try { o = JSON.parse(readFileSync(join(r95, `${k}.keys.picture`), "utf8")) } catch (e) { return { none: e.code === "ENOENT" ? "no file: the picture never went up" : `unreadable: ${String(e.message).slice(0, 60)}` } }
+		return o !== null && typeof o === "object" && !Array.isArray(o) ? o : { none: `not an object: ${JSON.stringify(o)}` }
+	}
+	const pictured126 = (k) => picture126(k).drawn === 0 && picture126(k).line === say(k).length
+	// capDialogFirst's dialog MET: its prompt shown past the relay's own SHOWN_MS, which only a reading with no box extends (relay.mjs,
+	// the first loop's `until`) - a first reading after a 7 s dialog closed would relay on the nominal path (the review's F3).
+	// The relay's own constant, read from its DECLARATION - a line that starts `const SHOWN_MS =`, never a comment: digits and `_`
+	// (`5_000` is that file's style), then a `,`, a `;`, a comment or the line's end. Anything else (`5 * 1000`, `5e3`, the name not
+	// first on its line) is unread, and so is a value under the floor of 1 s: unread is NaN, and NaN is red. (The review's R2-1: `\d+`
+	// read `5_000` as 5, and a relay that never met the dialog passed 21/21.)
+	const SHOWN126 = (() => {
+		let src = ""
+		try { src = readFileSync(join(PKG, "bin", "relay.mjs"), "utf8") } catch {}
+		const m = /^const\s+SHOWN_MS\s*=\s*([\d_]+)\s*(?:[,;]|\/\/|\/\*|$)/m.exec(src), n = m ? Number(m[1].replace(/_/g, "")) : NaN
+		return n >= 1000 ? n : NaN
+	})()
+	// each pictured leg's REASON: one regex, used by the leg and printed with its verdict on the check's line (the review's R2-2: the
+	// line's 60-character `why` ended where each regex starts, so a red on the reason alone read like a green)
+	const REASON126 = { capWordsAtEnd: /in the box with it/, capDialogFirstLong: /no box was seen within 20 s/, capExactFill: /in front of it/ }
+	const reason126 = (k) => REASON126[k].test(why(k))
 	const ok126 = b95 ? {
 		startSeenThenRelayed: rec("capNominal").relayed === true && k126("capNominal", "\x01\r") && (rec("capNominal").prompt_start || {}).seen === true,
 		// refused after its Ctrl+A, the words in front of its start - or at once, on a frame drawn mid-typing that shows "yes " in front of a
@@ -5582,12 +5686,18 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		// THE TENTH REVIEW. The likeliest dialog: it takes the Ctrl+A and goes, Ctrl+A works after it - the check again, then relayed
 		dialogAteTheKeyThenRelayed: rec("capDialogEats").relayed === true && k126("capDialogEats", "\x01\x01\r"),
 		// words typed after the prompt before its first reading: no Enter, nothing sent, said
-		wordsAtTheEndRefused: rec("capWordsAtEnd").relayed === false && k126("capWordsAtEnd", "") && /in the box with it/.test(why("capWordsAtEnd")),
-		// a dialog before the first reading: the box back within 20 s, relayed; past them, no Enter into it (the eleventh review)
-		dialogBeforeTheFirstReading: rec("capDialogFirst").relayed === true && k126("capDialogFirst", "\x01\r") &&
-			rec("capDialogFirstLong").relayed === false && k126("capDialogFirstLong", "") && /no box was seen within 20 s/.test(why("capDialogFirstLong")),
+		// its picture asserted: no frame showed the prompt before the words came (F1 of the review: 3 frames read "shown" before)
+		wordsAtTheEndRefused: pictured126("capWordsAtEnd") && rec("capWordsAtEnd").relayed === false && k126("capWordsAtEnd", "") && reason126("capWordsAtEnd"),
+		// a dialog before the first reading: the box back within 20 s, relayed; past them, no Enter into it (the eleventh review).
+		// Its precondition ASSERTED, not trusted to the fake: the dialog came over the whole prompt, no frame showed any of it before (12-02:
+		// drawn per character, a loaded relay read it whole in that gap, pressed Ctrl+A and took the other path), and the relay MET it
+		dialogBeforeTheFirstReading: pictured126("capDialogFirst") && pictured126("capDialogFirstLong") && (rec("capDialogFirst").prompt || {}).shown_ms > SHOWN126 &&
+			rec("capDialogFirst").relayed === true && k126("capDialogFirst", "\x01\r") &&
+			rec("capDialogFirstLong").relayed === false && k126("capDialogFirstLong", "") && reason126("capDialogFirstLong"),
 		// THE THIRTEENTH REVIEW: the prompt exactly fills the box's 3 lines, a person's line hidden above it: its start asked for anyway, theirs
-		exactFillStillChecked: say("capExactFill").length === 120 && rec("capExactFill").relayed === false && k126("capExactFill", "\x01\x05") && /in front of it/.test(why("capExactFill")),
+		// Its picture asserted: no frame showed the person's line in view while the prompt was typed (F1 of the review: 80 of 120 frames
+		// read as somebody's words, a refusal at once, the relay right and this leg red)
+		exactFillStillChecked: pictured126("capExactFill") && say("capExactFill").length === 120 && rec("capExactFill").relayed === false && k126("capExactFill", "\x01\x05") && reason126("capExactFill"),
 		// its positive control: the same exact fill, nothing above - the start asked for, seen, relayed
 		exactFillCleanRelayed: say("capExactFillClean").length === 120 && rec("capExactFillClean").relayed === true && k126("capExactFillClean", "\x01\r"),
 		// 800 characters, the edge: armed and relayed (a lower limit would refuse it)
@@ -5604,7 +5714,10 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	check("A126 a relay in a box that hides its start: its start seen before the Enter, words in front refuse it, after a dialog only a start seen goes on, no key into a dialog",
 		!!b95 && Object.values(ok126).every(Boolean),
 		`${b95 ? "" : "THE ARM COULD NOT RUN: no kitty bench for this suite; "}` + Object.entries(ok126).map(([k, v]) => `${k}=${v}`).join("; ") +
-		ARMS.filter((k) => /^cap/.test(k)).map((k) => `; ${k}: keys ${JSON.stringify((keys(k) || "").replace(say(k), "<say>")).slice(0, 40)} "${(why(k) || (rec(k).relayed ? "relayed" : "-")).slice(0, 60)}"`).join(""))
+		ARMS.filter((k) => /^cap/.test(k)).map((k) => `; ${k}: keys ${JSON.stringify((keys(k) || "").replace(say(k), "<say>")).slice(0, 40)} "${(why(k) || (rec(k).relayed ? "relayed" : "-")).slice(0, 60)}"` +
+			(PICTURED126.includes(k) ? ` picture ${picture126(k).none ? `NONE (${picture126(k).none})` : `drawn ${JSON.stringify(picture126(k).drawn)} (0), line ${JSON.stringify(picture126(k).line)} (${say(k).length})`}` +
+				`${k === "capDialogFirst" ? `, shown_ms ${(rec(k).prompt || {}).shown_ms} (> ${Number.isNaN(SHOWN126) ? "NaN: SHOWN_MS unread in bin/relay.mjs" : SHOWN126})` : ""}` +
+				`${REASON126[k] ? `, reason ${REASON126[k]} ${reason126(k)}` : ""}` : "")).join(""))
 	// A113, the relay's half - THE BUS'S OWN TEXT IN THE BOX NEVER STOPS A RELAY, AND SOMEBODY'S WORDS STILL DO. A field's leader,
 	// 11-08: two bells in its box refused its relay twice (and rung nobody), and it slept until the owner came back. One variable
 	// each against `nominal`: the box holds two whole bells, or one cut. Erased, and only that, then the same /clear and prompt.
@@ -8305,7 +8418,12 @@ process.exit(0)
 	// seams (HOME, the runtime), nothing of the suite's - so no PATH but the unit's can reach a kitten (1a F3, 1b F4). Each leg's positive control is
 	// one variable away. Round 1's reviews (exchange/DISPOSITION-reopen-gather-1.md): a leg per mutant that survived, named in the leg.
 	{
-		const ok132 = {}
+		// 🔴 A132 IS ONE CHECK OF ~185 LEGS, 300-430 s, AND PRINTED NOTHING UNTIL ITS END: the gate's 300 s SILENCE ceiling killed the
+		// suite inside it, read as "attack HUNG" with its cause unknown - 11-30 08:23 and 12-01 05h4x, both after 100 arms (measured 12-01
+		// with a run stamped line by line: A122 at 435.8 s, then still spawning reopen.mjs in this fixture at 90 and 180 s of silence). Each
+		// leg landing now prints one neutral line - no ✓ or ✗, which boot counts - so the ceiling measures a leg, not the arm; a leg that
+		// hangs is still silent. A `set` trap only: every read (the check's values and entries, their order, a leg's own) is the object's.
+		const ok132 = new Proxy({}, { set(t, k, v) { t[k] = v; console.log(`    · A132 ${String(k)}`); return true } })
 		// in a folder of their own: a hook PATH without the fake kitten must still reach them
 		const SDBIN = join(FK, "sdbin"); mkdirSync(SDBIN, { recursive: true })
 		writeFileSync(join(SDBIN, "systemd-run"), `#!${process.execPath}
@@ -9734,10 +9852,11 @@ syncBuiltinESMExports()
 {
 	// kitty's own (launch, close, wake); wake's, which close passes on; close's own detached closer and probe; comm
 	// whoami's (claim); restart-signal's (restart); git's (handoff); comm send's (usage, a crossing's message; pair's bells);
-	// claude's own permission flags, which launch names only to REFUSE them in a "launch" entry (A106)
+	// claude's own permission flags, which launch names only to REFUSE them in a "launch" entry (A106); claude's own `--bare`, which
+	// team names only in its refusal of a bare session (work's 88)
 	const FOREIGN = { launch: ["--keep-focus", "--match", "--next-to", "--to", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--permission-mode"], close: ["--match", "--to", "--root", "--json", "--after-turn", "--verify"],
 		wake: ["--match", "--to", "--ansi", "--add-cursor", "--add-wrap-markers"], claim: ["--agent-root"], restart: ["--by"], handoff: ["--porcelain", "--short", "--stdin"], ledger: [], usage: ["--ref", "--kind", "--note"],
-		pair: ["--kind", "--note"], "relay-due": ["--agent-root"], team: ["--json"], reopen: ["--to", "--match", "--kind", "--ref", "--note", "--from", "--agent", "--model", "--effort", "--prompt", "--os-window", "--minimized", "--reopen", "--print", "--user", "--collect", "--quiet"] }
+		pair: ["--kind", "--note"], "relay-due": ["--agent-root"], team: ["--json", "--bare"], reopen: ["--to", "--match", "--kind", "--ref", "--note", "--from", "--agent", "--model", "--effort", "--prompt", "--os-window", "--minimized", "--reopen", "--print", "--user", "--collect", "--quiet"] }
 	const undocumented = (src, foreign) => { const head = src.slice(0, src.indexOf("*/"))
 		return [...new Set([...src.matchAll(/["'](--[a-z][a-z0-9-]+)["']/g)].map((m) => m[1]))].filter((f) => f !== "--help" && !head.includes(f) && !foreign.includes(f)) }
 	const gaps = {}
@@ -11327,6 +11446,13 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	const appLine = () => ((spawnSync("node", [bus91, "who"], { cwd: r91, encoding: "utf8" }).stdout || "").split("\n").find((l) => /^\s+[●○] app\b/.test(l)) || "")
 	const kids = [], got = {}
 	try {
+		// A SHORT STATE KEEPS ITS COLUMN (review who-glue-1 F1): the fix pads to 39 and adds a space, the bytes of before when the
+		// state is under 40 - so the count starts 40 characters after the state, and a line with no mail ends there.
+		const box91 = join(r91, ".comm", "inbox", "app")
+		got.shortNoMail = appLine()
+		mkdirSync(box91, { recursive: true }); writeFileSync(join(box91, "0000-leg.json"), JSON.stringify({ id: "0000-leg", from: "leader", to: "app", ref: "x.md", note: "the leg" }))
+		got.shortMail = appLine()
+		rmSync(join(box91, "0000-leg.json"))
 		const a = standIn(); kids.push(a)
 		const A = { pid: a.pid, tick: tickOf(a.pid) }
 		rec(A, "busy"); got.busy = appLine()
@@ -11334,6 +11460,13 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 		rec(A, "waiting", { waitingFor: "permission prompt" }); got.waiting = appLine()
 		rec(A, "shell"); got.shell = appLine()
 		rec(A, null); got.none = appLine()
+		// MAIL BESIDE A LONG STATE (11-21, work: "working1 pending"): the state was padded to 40 and a running line with its
+		// since and its turn is longer, so the count was glued on. One variable moved: a message in app's inbox.
+		mkdirSync(join(r91, ".comm", "inbox", "app"), { recursive: true })
+		writeFileSync(join(r91, ".comm", "inbox", "app", "0001-leg.json"), JSON.stringify({ id: "0001-leg", from: "leader", to: "app", ref: "x.md", note: "the leg" }))
+		rec(A, "busy"); got.busyMail = got.busyMailStateLong = appLine()
+		rec(A, "idle"); got.idleMail = appLine()
+		rmSync(join(r91, ".comm", "inbox", "app", "0001-leg.json"))
 		rec(A, "idle")
 		const b = standIn(); kids.push(b)
 		rec({ pid: b.pid, tick: tickOf(b.pid) }, "busy"); got.two = appLine()
@@ -11344,11 +11477,17 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	const ok = {
 		busy: /· working/.test(got.busy), idle: /· IDLE 2 min/.test(got.idle), waiting: /· WAITING on a dialog/.test(got.waiting),
 		shell: /· shell \(its runtime's word\)/.test(got.shell), none: /· turn \?/.test(got.none), two: /running \(pid \d+,\d+\)/.test(got.two) && !/·/.test(got.two),
+		busyMail: /· working 1 pending\s*$/.test(got.busyMail), idleMail: /· IDLE 2 min 1 pending\s*$/.test(got.idleMail),
+		// ITS POSITIVE CONTROL: the state is 40 characters or more, so the old padding glues it - a shorter one would pass blind.
+		shortMail: (got.shortMail || "").indexOf("1 pending") === (got.shortMail || "").indexOf("not running") + 40,
+		shortNoMail: /not running/.test(got.shortNoMail) && (got.shortNoMail || "").length === got.shortNoMail.indexOf("not running") + 40,
+		busyMailStateLong: ((got.busyMail || "").match(/(running \(pid .*?)\s?1 pending/) || [, ""])[1].length >= 40,
 	}
 	check("A91 who says whether a session is working or waiting, and for how long",
 		Object.values(ok).every(Boolean),
 		Object.entries(ok).map(([k, v]) => `${k}=${v}${v ? "" : ` ("${(got[k] || "").trim()}")`}`).join("; ") +
-		" (busy, idle 2 min, a dialog, the runtime's own word, no record; positive control: two sessions on one inbox print no verdict)")
+		" (busy, idle 2 min, a dialog, the runtime's own word, no record; positive control: two sessions on one inbox print no verdict; " +
+		"with a message waiting, the busy and the idle state each a space before \"1 pending\", the state 40 characters or more; a short state, with mail or not, keeps the count's column 40 after it)")
 }
 
 // A83 — `send`'s verdict over SEVERAL sessions, a relocated config dir, and a dialog (review #15 §5, §8,
