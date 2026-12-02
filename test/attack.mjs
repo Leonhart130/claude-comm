@@ -9907,6 +9907,8 @@ process.stdout.write(r.stdout||"");process.stderr.write(r.stderr||"");process.ex
 			// ROUND 13 (exchange/round12/frozen/REVIEW-reopen-gather-12.md, its legs X1-X3, W2, W4, W9 measured on c6df1f7 - harness rv12/; exchange/round12/
 			// DISPOSITION-reopen-gather-12.md): the reviewer's legs adopted, each with its control one variable away, and one leg per line its F2 found with
 			// none. Played in DUE order.
+			// Each check reads a run's WHOLE line (`first`'s 700 chars); only a print cuts, by tail12 (round 12's lesson, met again here on the first pass:
+			// X2's control red on round 12's bytes with its numbers right - its line sliced to 220 before the check, the regex's head cut off).
 			const rvJob13 = (call) => JSON.stringify({ unit: un8(call), argv: call.slice(call.findIndex((x) => !x.startsWith("--"))), env: unitEnvOf(call) })
 			const reset13 = () => { rvReset(); for (const f of ["rv-inter-notify", "sd-ctlmode", "sd-mode"]) rmSync(join(FK, f), { force: true }) }
 			// m1 read by hand: every mail in the inbox gone (each leg sends one at a time)
@@ -9945,7 +9947,7 @@ const b=spawnSync(job.argv[0],job.argv.slice(1),{cwd:"/",env:job.env,encoding:"u
 					else { chmodSync(RDIR, 0o555); const n0 = sdArmed().length; reopenOf(); drain(); aCall = sdArmed().slice(n0).find((c) => !try9(c)) }
 					const m1 = box2("chiefA")[0]; readAll13(); send2("boss", "chiefA"); const m2 = box2("chiefA")[0]
 					const n1 = sdArmed().length, hookB = first(reopenOf().stdout); drain(); const bCall = sdArmed().slice(n1).find((c) => !try9(c))
-					if (!aCall || !bCall || !m1 || !m2) return { setup: false, aCall: !!aCall, bCall: !!bCall, hookB: hookB.slice(-170) }
+					if (!aCall || !bCall || !m1 || !m2) return { setup: false, aCall: !!aCall, bCall: !!bCall, hookB: hookB }
 					done.add(idxOf(aCall)); done.add(idxOf(bCall))
 					let ra = "", rb = "", ownerA = 0
 					if (mode === "seq") { ra = first(runOf(aCall).stdout); drain(); ownerA = told().length; rb = first(runOf(bCall).stdout); drain() }
@@ -9953,7 +9955,7 @@ const b=spawnSync(job.argv[0],job.argv.slice(1),{cwd:"/",env:job.env,encoding:"u
 						if (existsSync(join(FK, "rv-inter")) || existsSync(join(FK, "rv-inter-any"))) { rvReset(); rb = `B after A: ${first(runOf(bCall).stdout)}`; drain() }
 						else { try { rb = first(readFileSync(join(FK, "rv-inter.out"), "utf8")) } catch { rb = "(B not run)" } } }
 					const owner1 = told().length, order = lines("rv-log"), p = playDue({ done })
-					return { setup: true, aUnit: un8(aCall).slice(-6), aTry: try9(aCall), bUnit: un8(bCall).slice(-6), m1: six13(m1), m2: six13(m2), ra: ra.slice(-240), rb: rb.slice(-200), ownerA, owner1,
+					return { setup: true, aUnit: un8(aCall).slice(-6), aTry: try9(aCall), bUnit: un8(bCall).slice(-6), m1: six13(m1), m2: six13(m2), ra: ra, rb: rb, ownerA, owner1,
 						chains: sdArmed().filter((c) => try9(c) === `${h12(m2.id)}:0`).length, maxTries: p.maxTries, owner: told().length, bells: sent8().sent, order, at: p.at.join(" ") } }
 				finally { reset13(); chmodSync(RDIR, 0o755) } }
 			const x13a = x13("any"), x13l = x13("list"), x13s = x13("seq"), x13ga = x13("any", true), x13gl = x13("list", true), x13gs = x13("seq", true)
@@ -9983,7 +9985,7 @@ const b=spawnSync(job.argv[0],job.argv.slice(1),{cwd:"/",env:job.env,encoding:"u
 					if (fail) writeFileSync(join(FK, "sd-mode"), "failbase")
 					const ra = first(runOf(aCall).stdout); drain(); rmSync(join(FK, "sd-mode"), { force: true })
 					const after = sdArmed().slice(n1)
-					return { setup: true, ra: ra.slice(-240), told: told().length - o0, chains: after.filter((c) => try9(c) === `${h12(m2.id)}:0`).length, bases: after.filter((c) => !try9(c)).map((c) => un8(c).slice(-6)), m2: six13(m2) } }
+					return { setup: true, ra: ra, told: told().length - o0, chains: after.filter((c) => try9(c) === `${h12(m2.id)}:0`).length, bases: after.filter((c) => !try9(c)).map((c) => un8(c).slice(-6)), m2: six13(m2) } }
 				finally { reset13(); chmodSync(RDIR, 0o755) } }
 			const w13t = w13(false, true), w13n = w13(true, true), w13tc = w13(false, false), w13nc = w13(true, false)
 			const first13 = (r) => r.setup && r.told === 1 && r.chains === 1 && !r.bases.length && /A timer tries again at \S+ \(1 of 6;/.test(r.ra) && !/earlier burst/.test(r.ra)
@@ -9997,7 +9999,7 @@ const b=spawnSync(job.argv[0],job.argv.slice(1),{cwd:"/",env:job.env,encoding:"u
 			// 9-11 whole: S3l, S3r, RV5 and s3ti each have one of the two faults, never both. Control, one variable (readable): the same, keyed on the mail.
 			const w4_13 = (unreadable) => { reset3(capsFullC()); reset13(); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555); if (unreadable) chmodSync(IB, 0o000)
 				try { writeFileSync(join(FK, "sd-ctlmode"), "faillist"); const per = [], runs = []
-					for (let i = 0; i < 2; i++) { const b = told().length, n0 = sdArmed().length; reopenOf(); drain(); const c = sdArmed().slice(n0).find((x) => !try9(x)); if (c) { runs.push(first(runOf(c).stdout).slice(-200)); drain() } per.push(told().length - b) }
+					for (let i = 0; i < 2; i++) { const b = told().length, n0 = sdArmed().length; reopenOf(); drain(); const c = sdArmed().slice(n0).find((x) => !try9(x)); if (c) { runs.push(first(runOf(c).stdout)); drain() } per.push(told().length - b) }
 					return { per, runs, chains: chains10(), armed: sdArmed().map((c) => un8(c).split("-").slice(-1)[0]) } }
 				finally { reset13(); chmodSync(IB, 0o755); chmodSync(RDIR, 0o755) } }
 			const w4u13 = w4_13(true), w4r13 = w4_13(false)
@@ -10012,7 +10014,7 @@ const b=spawnSync(job.argv[0],job.argv.slice(1),{cwd:"/",env:job.env,encoding:"u
 			const w2_13 = (what) => { reset3(capsFullC()); reset13(); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); const m = box2("chiefA")[0]
 				if (what !== "none") { mkdirSync(WK, { recursive: true }); writeFileSync(join(WK, "notified.jsonl"), JSON.stringify({ at: new Date(Date.now() - (what === "lapsing" ? 4_050_000 : 600_000)).toISOString(), agent: "chiefA", what: "réouverture : x", burst: m.id }) + "\n") }
 				chmodSync(RDIR, 0o555)
-				try { writeFileSync(join(FK, "sd-ctlmode"), "faillist"); const n0 = sdArmed().length, dry = first(reopenOf(["--dry-run"]).stdout).slice(-320); return { dry, arms: sdArmed().length - n0 } }
+				try { writeFileSync(join(FK, "sd-ctlmode"), "faillist"); const n0 = sdArmed().length, dry = first(reopenOf(["--dry-run"]).stdout); return { dry, arms: sdArmed().length - n0 } }
 				finally { reset13(); chmodSync(RDIR, 0o755) } }
 			const w2n13 = w2_13("none"), w2t13 = w2_13("told"), w2l13 = w2_13("lapsing")
 			const failDry13 = "no timer can try \\(systemctl exit 1: Failed to list units[^)]*\\): a later hook looks; if systemd-run arms the hook's try all the same, that try arms nothing and "
@@ -10027,7 +10029,7 @@ const b=spawnSync(job.argv[0],job.argv.slice(1),{cwd:"/",env:job.env,encoding:"u
 				try { reopenOf(); drain(); run9(firstTries()[0]); drain(); const m1 = box2("chiefA")[0], aCall = sdArmed().find((c) => try9(c) === `${h12(m1.id)}:0`)
 					readAll13(); send2("boss", "chiefA"); const m2 = box2("chiefA")[0]
 					mkdirSync(WK, { recursive: true }); writeFileSync(join(WK, "notified.jsonl"), JSON.stringify({ at: new Date(Date.now() - (what === "lapsing" ? 4_050_000 : 600_000)).toISOString(), agent: "chiefA", what: "réouverture : x", burst: m2.id }) + "\n")
-					const o0 = told().length, ra = aCall ? first(runOf(aCall).stdout) : "(none armed)"; drain(); return { ra: ra.slice(-280), told: told().length - o0 } }
+					const o0 = told().length, ra = aCall ? first(runOf(aCall).stdout) : "(none armed)"; drain(); return { ra: ra, told: told().length - o0 } }
 				finally { reset13(); chmodSync(RDIR, 0o755) } }
 			const rk13l = rk13("lapsing"), rk13t = rk13("told")
 			const rkArmed13 = "this try was for an earlier burst: this mail's first try is armed at \\d\\d:\\d\\d \\(\\S+\\); its run "
@@ -10048,7 +10050,7 @@ const b=spawnSync(job.argv[0],job.argv.slice(1),{cwd:"/",env:job.env,encoding:"u
 					if (inside) { writeFileSync(join(FK, "rv-inter-notify"), rvJob13(bCall)); ra = first(reopenOf([], UENV(g)).stdout); drain(); try { rb = first(readFileSync(join(FK, "rv-inter.out"), "utf8")) } catch { rb = "(B not run)" } }
 					else { ra = first(reopenOf([], UENV(g)).stdout); drain(); ungather13(g); rb = first(runOf(bCall).stdout); drain() }
 					const recs = recs13().filter((r) => r.agent === "chiefA" && r.burst === m.id)
-					return { setup: true, ra: ra.slice(-220), rb: rb.slice(-220), order: lines("rv-log"), owner: told().length, bells: sent8().sent, chains: chains10(), records: recs.filter((r) => !r.ended).length, outcomes: recs.filter((r) => r.ended).map((r) => r.answered), firstRec: recs[0] ? recs[0].answered : null, oneAt: new Set(recs.map((r) => r.at)).size } }
+					return { setup: true, ra: ra, rb: rb, order: lines("rv-log"), owner: told().length, bells: sent8().sent, chains: chains10(), records: recs.filter((r) => !r.ended).length, outcomes: recs.filter((r) => r.ended).map((r) => r.answered), firstRec: recs[0] ? recs[0].answered : null, oneAt: new Set(recs.map((r) => r.at)).size } }
 				finally { reset13(); if (g) ungather13(g); chmodSync(RDIR, 0o755) } }
 			const x2i13 = x2_13(true), x2s13 = x2_13(false)
 			const failL13 = "cannot tell whether a chain of tries for this mail is under way \\(systemctl exit 1: Failed to list units[^)]*\\): no timer armed, a later hook looks; "
@@ -10071,7 +10073,7 @@ const b=spawnSync(job.argv[0],job.argv.slice(1),{cwd:"/",env:job.env,encoding:"u
 					let ra = ""
 					if (withG) { g = gather13(m, "g13x3"); writeFileSync(join(FK, "sd-ctlmode"), "faillist"); ra = first(reopenOf([], UENV(g)).stdout); drain(); rmSync(join(FK, "sd-ctlmode"), { force: true }); ungather13(g) }
 					const ownerA = told().length, rb = first(runOf(bCall).stdout); drain()
-					return { setup: true, hookB: hookB.slice(-280), ra: ra.slice(-160), ownerA, rb: rb.slice(-220), ownerB: told().length - ownerA, chains: chains10() } }
+					return { setup: true, hookB: hookB, ra: ra, ownerA, rb: rb, ownerB: told().length - ownerA, chains: chains10() } }
 				finally { reset13(); if (g) ungather13(g); chmodSync(RDIR, 0o755) } }
 			const x3g13 = x3_13(true), x3c13 = x3_13(false)
 			const both13 = /its run tells the owner and the leader unless a chain for this mail is under way or another first try has already told them of it/
