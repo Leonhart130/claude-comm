@@ -1,0 +1,88 @@
+# La voix : parler à un agent avec le casque
+
+Tu parles dans le micro du casque, la phrase est tapée dans la fenêtre de l'agent, et sa réponse est lue dans le casque.
+Tout reste sur le PC pour la voix (Whisper et Piper tournent ici). Ce que l'agent reçoit part chez Anthropic, comme tout ce
+que tu lui tapes.
+
+## Mettre un agent sur la voix (une fois par agent)
+
+```sh
+node voice/install.mjs <dossier-de-l-agent> --name Chef --follow-ms 20000 --lockdown
+```
+
+- `--name` : le nom que tu dis avant chaque phrase.
+- `--follow-ms 20000` : après une réponse lue, tu as 20 secondes pour enchaîner sans redire le nom.
+- `--lockdown` : l'agent ne peut que parler, chercher sur le web et lire son dossier. Pour le chef, pas pour Work.
+
+Puis, dans la fenêtre de l'agent : `/exit`, puis `claude --continue` (pour qu'il charge ses crochets).
+
+Pour Work plus tard : `node voice/install.mjs <dossier-de-work> --name Work`. Une seule écoute sert tous les agents.
+Vérifier : `node voice/install.mjs <dossier> --check`. Retirer : `node voice/install.mjs <dossier> --remove` (le fichier
+de réglages redevient celui d'avant).
+
+## Installer l'écoute (une fois)
+
+Branche le casque : il doit être la sortie et le micro par défaut. Puis :
+
+```sh
+voice/voix install
+```
+
+L'écoute retient le casque **par son nom**. Si le casque décroche, elle ne parle jamais dans les haut-parleurs du PC.
+
+## Démarrer, arrêter
+
+```sh
+voice/voix start     # « J'écoute. » dans le casque après 5 à 10 secondes
+voice/voix stop      # « J'arrête d'écouter. »
+voice/voix status
+```
+
+Le bouton qui coupe le micro du casque reste l'interrupteur sûr : micro coupé, rien n'arrive au PC.
+
+## Parler
+
+- **« Chef, combien de temps pour cuire les pâtes ? »** : la phrase part au chef. « Euh, Chef… » marche aussi.
+- **Sans le nom**, la phrase ne part que dans les 20 secondes après une réponse lue, et deux fois de suite au plus.
+  Ensuite, redis le nom. Une phrase dite loin du micro (la télé, quelqu'un d'autre) ne part pas.
+- **« Chef. »** tout seul : il répond « Oui ? », et ta phrase suivante part au chef.
+- **Une longue réponse** est lue par morceaux. Après « Je continue ? », dis « oui » ou « la suite », ou « non ».
+- **« Work, … »** ne part jamais au chef. Une phrase qui ne commence pas par un nom est jetée.
+- Le chef commence sa réponse par ce qu'il a compris (« Pour les pâtes : … ») : c'est ta seule vérification loin de
+  l'écran. S'il a mal compris, redis la phrase.
+
+## Les sons
+
+| son | ce qu'il veut dire |
+| --- | --- |
+| un bip aigu | ta phrase est entendue et part à l'agent |
+| deux bips qui montent | elle est tapée dans sa fenêtre |
+| un bip grave | l'agent est occupé : ta phrase attend (une minute au plus) |
+| deux bips qui descendent, puis une phrase | quelque chose ne va pas, et la phrase dit quoi |
+| un bip court | « non » à « Je continue ? » : la lecture s'arrête |
+
+## Les phrases de panne
+
+- « Chef est occupé, ta phrase n'est pas partie. » : il travaillait encore après une minute.
+- « Il y a du texte dans la fenêtre de Chef, ta phrase n'est pas partie. » : quelqu'un a commencé à taper dans sa fenêtre.
+- « Une question est ouverte dans la fenêtre de Chef… » ou « Chef attend une réponse à l'écran. » : il faut aller au PC.
+- « Chef : limite d'usage atteinte. » ou « Chef : erreur de l'API. »
+- « Chef n'est pas là… » : sa session ne tourne pas, ou n'a pas redémarré depuis l'installation.
+- « Chef a deux fenêtres ouvertes… » : ferme-en une.
+- « Phrase trop longue, elle n'est pas partie. » : plus de 800 caractères.
+- « Je n'ai pas compris. » : la reconnaissance a échoué sur cette phrase.
+- « Le casque a été coupé. Ce qui a été dit pendant est perdu. » : le casque est revenu après une coupure.
+- « La reconnaissance vocale s'est arrêtée. Elle redémarre si elle peut. » : l'écoute est tombée et redémarre seule
+  (3 secondes plus tard). « J'écoute. » dit qu'elle est revenue. Si ça ne revient pas, relance-la au PC (`voice/voix start`).
+
+## Ce qui n'est jamais écrit
+
+Ce que le micro entend et qui ne part à personne est jeté sur-le-champ : aucun fichier, aucun journal. Les journaux de
+l'écoute (`journalctl --user -u claude-toolbox-voice`) ne contiennent que des événements et des raisons, jamais un mot.
+Une phrase envoyée à un agent est dans sa conversation, comme ce que tu lui tapes.
+
+## Ce que l'écoute ne fait pas encore
+
+Les minuteurs, les commandes de voix (« plus lentement », « voix de Pierre »), couper la parole à l'agent, interrompre un
+tour en cours. Rien de cela n'a été essayé avec le vrai micro dans la cuisine : le bruit, l'écho du casque et la portée
+sont à vérifier ce soir.

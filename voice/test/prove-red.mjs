@@ -57,6 +57,28 @@ export const MUTANTS = [
 	// the service's death heard - and only a death, and only in the headset
 	{ layer: "lib", claim: "death.heard", file: "stop-post.sh", from: '[ "$SERVICE_RESULT" = "success" ] && exit 0\n', to: "" },
 	{ layer: "lib", claim: "death.heard", file: "stop-post.sh", from: 'pactl list short sinks 2>/dev/null | cut -f2 | grep -qxF "$VOICE_SINK" || exit 0\n', to: "" },
+	// ── THE BENCH LAYER: the same claims through the real listener, typist, wake and hooks, in a minimized kitty window ──
+	{ layer: "bench", claim: "typed.named", file: "voice.mjs", from: "\tpending.set(d.agent, { text: t.text, since: now, phraseEnd: seg.wallEnd })\n\tattempt(d.agent)", to: "\tpending.set(d.agent, { text: t.text, since: now, phraseEnd: seg.wallEnd })" },
+	{ layer: "bench", claim: "drop.other", file: "voice.mjs", from: "\tif (d.act === \"drop\") { if (d.closes) st.window = null; return }", to: "\tif (d.act === \"drop\" && !d.closes) return\n\tif (d.closes) Object.assign(d, { act: \"send\", agent: \"Chef\", text: seg.text, named: true })" },
+	{ layer: "bench", claim: "rule.injected", file: "hooks/session-start.mjs", from: "additionalContext: RULE", to: "additionalContext: \"\"" },
+	{ layer: "bench", claim: "parts.more", file: "voice.mjs", from: "if (d.act === \"more\") { st.window = null; readPart(); return }", to: "if (d.act === \"more\") { st.window = null; return }" },
+	{ layer: "bench", claim: "follow.after", file: "voice.mjs", from: "until: end + followMs }", to: "until: end + 10 * followMs }" },
+	{ layer: "bench", claim: "echo.dropped", file: "voice.mjs", from: "\tst.lastReply = { agent, text: clean, endedAt: Infinity }", to: "\tst.lastReply = null" },
+	{ layer: "bench", claim: "mute.during", file: "voice.mjs", from: "const muted = () => playingNow || Date.now() < muteUntil", to: "const muted = () => false" },
+	{ layer: "bench", claim: "mute.margin", file: "voice.mjs", from: "\tmuteUntil = end + L.ECHO_MARGIN_MS", to: "\tmuteUntil = end" },
+	{ layer: "bench", claim: "privacy.dropped", file: "voice.mjs", from: "log(\"phrase\", { act: d.act,", to: "log(\"phrase\", { text: seg.text, act: d.act," },
+	{ layer: "bench", claim: "privacy.routed", file: "voice.mjs", from: "log(\"typed\", { agent,", to: "log(\"typed\", { text: p.text, agent," },
+	{ layer: "bench", claim: "fail.busy", file: "voice.mjs", from: "if (res.retry && Date.now() - p.since < L.WAIT_MS && !stopping)", to: "if (res.retry && !stopping)" },
+	{ layer: "bench", claim: "wait.then-typed", file: "voice.mjs", from: "\t\tsetTimeout(() => attempt(agent), RETRY_MS)\n\t\treturn\n\t}\n\tclearAwait(pid)", to: "\t\treturn\n\t}\n\tclearAwait(pid)" },
+	{ layer: "bench", claim: "fail.draft", file: "typist.mjs", from: "\t\tif (!rest.ok) {", to: "\t\tif (false) {" },
+	{ layer: "bench", claim: "fail.stopfailure", file: "voice.mjs", from: "if (ev.hook_event_name === \"StopFailure\") {", to: "if (false) {" },
+	{ layer: "bench", claim: "headset.lost", file: "voice.mjs", from: "\tif (!headset) { log(\"phrase\", { act: \"drop\", why: \"headset lost\" }); return }\n", to: "" },
+	{ layer: "bench", claim: "fail.notification", file: "voice.mjs", from: "if (SPEAK_FOR.has(ev.notification_type))", to: "if (false)" },
+	{ layer: "bench", claim: "stop.other-prompt", file: "voice.mjs", from: "const s = stopToRead(ev, a.typed, lines)", to: "const s = { read: true, text: ev.last_assistant_message || \"\" }" },
+	{ layer: "bench", claim: "fail.noreply", file: "voice.mjs", from: "if (Date.now() - a.since > L.AWAIT_MS)", to: "if (false)" },
+	{ layer: "bench", claim: "fail.whisper", file: "voice.mjs", from: "log(\"stt-failed\", { why: m.why }); fail(\"Je n'ai pas compris.\"); return", to: "log(\"stt-failed\", { why: m.why }); return" },
+	{ layer: "bench", claim: "fail.absent", file: "voice.mjs", from: "[...new Set([...Object.keys(roster()), ...regs.map((r) => r.name)])]", to: "[...new Set([...regs.map((r) => r.name)])]" },
+	{ layer: "bench", claim: "fail.stt-died", file: "voice.mjs", from: "\tfail(\"La reconnaissance vocale s'est arrêtée.\")\n", to: "" },
 ]
 
 function copyTree() {
@@ -74,11 +96,20 @@ function runClaim(layerName, root, claim) {
 
 let bad = 0
 const chosen = MUTANTS.filter((m) => m.layer === layer && (!only || m.claim === only))
+// the bench layer's positive control is ONE clean run of every scenario: a window run per mutant, not two
+let benchGreen = null
+if (layer === "bench") {
+	const clean = copyTree()
+	const r = spawnSync(process.execPath, [join(clean, "voice", "test", "bench.test.mjs")], { encoding: "utf8", env: { ...process.env, VOICE_DIR: join(clean, "voice") }, timeout: 900_000 })
+	rmSync(clean, { recursive: true, force: true })
+	benchGreen = new Map((r.stdout || "").split("\n").filter((l) => /^(PASS|FAIL) /.test(l)).map((l) => [l.split(" ")[1].replace(/:$/, ""), l.startsWith("PASS")]))
+	console.log(`clean bench: ${[...benchGreen.values()].filter(Boolean).length} of ${benchGreen.size} PASS`)
+}
 for (const m of chosen) {
 	// the positive control: the claim passes on the bytes as they are
-	const clean = copyTree()
-	const green = runClaim(layer, clean, m.claim)
-	rmSync(clean, { recursive: true, force: true })
+	let green
+	if (benchGreen) green = { pass: benchGreen.get(m.claim) === true, tail: "the clean run" }
+	else { const clean = copyTree(); green = runClaim(layer, clean, m.claim); rmSync(clean, { recursive: true, force: true }) }
 	const root = copyTree()
 	const f = join(root, "voice", m.file)
 	const src = readFileSync(f, "utf8")
