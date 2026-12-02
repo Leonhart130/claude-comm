@@ -11446,6 +11446,13 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	const appLine = () => ((spawnSync("node", [bus91, "who"], { cwd: r91, encoding: "utf8" }).stdout || "").split("\n").find((l) => /^\s+[●○] app\b/.test(l)) || "")
 	const kids = [], got = {}
 	try {
+		// A SHORT STATE KEEPS ITS COLUMN (review who-glue-1 F1): the fix pads to 39 and adds a space, the bytes of before when the
+		// state is under 40 - so the count starts 40 characters after the state, and a line with no mail ends there.
+		const box91 = join(r91, ".comm", "inbox", "app")
+		got.shortNoMail = appLine()
+		mkdirSync(box91, { recursive: true }); writeFileSync(join(box91, "0000-leg.json"), JSON.stringify({ id: "0000-leg", from: "leader", to: "app", ref: "x.md", note: "the leg" }))
+		got.shortMail = appLine()
+		rmSync(join(box91, "0000-leg.json"))
 		const a = standIn(); kids.push(a)
 		const A = { pid: a.pid, tick: tickOf(a.pid) }
 		rec(A, "busy"); got.busy = appLine()
@@ -11453,6 +11460,13 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 		rec(A, "waiting", { waitingFor: "permission prompt" }); got.waiting = appLine()
 		rec(A, "shell"); got.shell = appLine()
 		rec(A, null); got.none = appLine()
+		// MAIL BESIDE A LONG STATE (11-21, work: "working1 pending"): the state was padded to 40 and a running line with its
+		// since and its turn is longer, so the count was glued on. One variable moved: a message in app's inbox.
+		mkdirSync(join(r91, ".comm", "inbox", "app"), { recursive: true })
+		writeFileSync(join(r91, ".comm", "inbox", "app", "0001-leg.json"), JSON.stringify({ id: "0001-leg", from: "leader", to: "app", ref: "x.md", note: "the leg" }))
+		rec(A, "busy"); got.busyMail = got.busyMailStateLong = appLine()
+		rec(A, "idle"); got.idleMail = appLine()
+		rmSync(join(r91, ".comm", "inbox", "app", "0001-leg.json"))
 		rec(A, "idle")
 		const b = standIn(); kids.push(b)
 		rec({ pid: b.pid, tick: tickOf(b.pid) }, "busy"); got.two = appLine()
@@ -11463,11 +11477,17 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	const ok = {
 		busy: /· working/.test(got.busy), idle: /· IDLE 2 min/.test(got.idle), waiting: /· WAITING on a dialog/.test(got.waiting),
 		shell: /· shell \(its runtime's word\)/.test(got.shell), none: /· turn \?/.test(got.none), two: /running \(pid \d+,\d+\)/.test(got.two) && !/·/.test(got.two),
+		busyMail: /· working 1 pending\s*$/.test(got.busyMail), idleMail: /· IDLE 2 min 1 pending\s*$/.test(got.idleMail),
+		// ITS POSITIVE CONTROL: the state is 40 characters or more, so the old padding glues it - a shorter one would pass blind.
+		shortMail: (got.shortMail || "").indexOf("1 pending") === (got.shortMail || "").indexOf("not running") + 40,
+		shortNoMail: /not running/.test(got.shortNoMail) && (got.shortNoMail || "").length === got.shortNoMail.indexOf("not running") + 40,
+		busyMailStateLong: ((got.busyMail || "").match(/(running \(pid .*?)\s?1 pending/) || [, ""])[1].length >= 40,
 	}
 	check("A91 who says whether a session is working or waiting, and for how long",
 		Object.values(ok).every(Boolean),
 		Object.entries(ok).map(([k, v]) => `${k}=${v}${v ? "" : ` ("${(got[k] || "").trim()}")`}`).join("; ") +
-		" (busy, idle 2 min, a dialog, the runtime's own word, no record; positive control: two sessions on one inbox print no verdict)")
+		" (busy, idle 2 min, a dialog, the runtime's own word, no record; positive control: two sessions on one inbox print no verdict; " +
+		"with a message waiting, the busy and the idle state each a space before \"1 pending\", the state 40 characters or more; a short state, with mail or not, keeps the count's column 40 after it)")
 }
 
 // A83 — `send`'s verdict over SEVERAL sessions, a relocated config dir, and a dialog (review #15 §5, §8,
