@@ -1945,23 +1945,35 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		} else {
 			// The single inference this tool may draw - and it never suppresses a run.
 			const unchanged = prev && prev.print === print
+			// The watchdog's own line - its refusal, or the suite's signal death - and every cause searched in STDERR FIRST (A134
+			// round 4, note 5, measured by its review with these rows' code on the real watchdog: a suite that failed an arm and was
+			// then SIGKILLed named only the ✗ arm, its kill and the arms it kept from running gone; a kill and a crash both said `exit:1`).
+			const linesOf = (s) => (s || "").split("\n").map((l) => l.trim()).filter(Boolean)
+			const errLines = linesOf(g.stderr), outLines = linesOf(g.stdout)
+			const watchdogSaid = [...errLines, ...outLines].find((l) => l.startsWith("GATE-WATCHDOG"))
+			const killedBy = (/^GATE-WATCHDOG suite killed by (SIG[A-Z0-9]+)$/.exec(watchdogSaid || "") || [])[1]
 			// Codes name WHICH arms failed (review #11b S5): three different red arms acknowledged
-			// on three closes are three problems, not one guard waved past three times.
+			// on three closes are three problems, not one guard waved past three times. A signal death is a code of its own, an arm
+			// failed before it or not: an OOM kill and a crash are two causes, not one `exit:1`.
 			row("gate", RED,
 				`attack: ${fails.length} FAILED, ${pass} passed in ${secs}s` +
 				(unchanged ? " - CODE UNCHANGED since last green: the world moved, not the test (FINDINGS.md#A20)" : ""),
-				fails.length ? fails.map((f) => `failed:${(/✗\s+(A\d+)/.exec(f) || [null, f.replace(/^\s*✗\s*/, "").slice(0, 32).trim()])[1]}`).sort() : [`exit:${exitOf(g)}`])
+				[...(fails.length ? fails.map((f) => `failed:${(/✗\s+(A\d+)/.exec(f) || [null, f.replace(/^\s*✗\s*/, "").slice(0, 32).trim()])[1]}`).sort() : killedBy ? [] : [`exit:${exitOf(g)}`]),
+					...(killedBy ? [`signal:${killedBy}`] : [])])
 			for (const f of fails.slice(0, 4)) row("", RED, f.trim().replace(/\s+/g, " ").slice(0, 150))
 			// A RED WITH NO ✗ LINE SAYS WHY (A134's review, round 2, G5): the watchdog refusing its own arguments (exit 2) printed
 			// "0 FAILED, 0 passed" and nothing else - every gate red, no row naming the cause. Round 3 (finding 4, measured on real
 			// boots): `out` is stdout THEN stderr, so "the last line" was Node's own trailer (`Node.js v24.18.0`) for a syntax error
-			// or a missing import, and a suite killed by a signal named its last PASSING arm. So: a watchdog line first (its usage,
-			// a signal death), then an error's own line, then the last line that is not Node's trailer nor its trace-warnings tip.
-			// Armed in --prove-red ("gate: a red with no failed arm names its cause").
-			if (!fails.length) {
-				const lines = out.split("\n").map((l) => l.trim()).filter(Boolean)
-				const why = lines.find((l) => l.startsWith("GATE-WATCHDOG")) || lines.find((l) => /^[A-Za-z_.]*(Error|Exception)\b/.test(l)) ||
-					lines.filter((l) => !/^Node\.js v\d/.test(l) && !/--trace-warnings/.test(l)).pop() || "no output at all"
+			// or a missing import, and a suite killed by a signal named its last PASSING arm. So: the watchdog's line, a row of its
+			// own WHENEVER it is there, ✗ lines or not (round 4: the HUNG branch's rule - the arms that ran are no verdict on the
+			// ones that never did - holds for a kill after a ✗ too); with neither, an error's own line, stderr's before stdout's
+			// (round 4: an arm may print an error's text as data on stdout), then the last line that is not Node's trailer nor
+			// its trace-warnings tip. Armed in --prove-red ("gate: a red names its cause").
+			if (watchdogSaid) row("", RED, `exit ${exitOf(g)}: ${watchdogSaid.replace(/\s+/g, " ").slice(0, 150)}`)
+			else if (!fails.length) {
+				const isError = (l) => /^[A-Za-z_.]*(Error|Exception)\b/.test(l)
+				const why = errLines.find(isError) || outLines.find(isError) ||
+					[...outLines, ...errLines].filter((l) => !/^Node\.js v\d/.test(l) && !/--trace-warnings/.test(l)).pop() || "no output at all"
 				row("", RED, `exit ${exitOf(g)}: ${why.replace(/\s+/g, " ").slice(0, 150)}`)
 			}
 		}
@@ -4235,32 +4247,41 @@ function proveRed() {
 				`A91 restored -> ${LV[r3.level]} (want ok: an addition never warns)`)
 		}
 
-		// ── a red with no failed arm names its cause (A134's review, round 2, G5) ─────────────
+		// ── a red names its cause, with no failed arm and after one (A134's review, round 2, G5; round 4, note 5) ──────
 		//
 		// The watchdog refusing its arguments exits 2 and prints a usage line, no ✗: the row said "0 FAILED, 0 passed" and
 		// nothing more. Round 3 (finding 4): a stub whose reason is its ONLY line could not see the row naming Node's trailer, nor a
-		// signal death naming the last passing arm. So: a REAL crash (Node's stack and trailer after the reason); a suite that passes
-		// an arm and is then SIGKILLed, as oomd does; the control, the suite with no reason, exits 5 (finding 5: the same 3 in both
-		// runs passed a boot printing a constant). The cause each declares is its exit (finding 7).
+		// signal death naming the last passing arm. So: a REAL crash (Node's stack and trailer after the reason) - after an arm
+		// printed an error's text as data on stdout (round 4: stdout was searched first, so the row named that line); a suite that
+		// passes an arm and is then SIGKILLed, as oomd does; one that FAILS an arm first (round 4: the kill went unnamed whenever a ✗
+		// line existed); the control, the suite with no reason, exits 5 (finding 5: the same 3 in both runs passed a boot printing a
+		// constant). The cause each declares is its exit (finding 7), or its signal (round 4: a kill and a crash both said exit:1).
 		{
 			const ap = join(pkg, "test", "attack.mjs")
 			const src = readFileSync(ap, "utf8")
-			writeFileSync(ap, 'throw new Error("A-REASON-THE-ROW-MUST-CARRY 4711")\n')
+			writeFileSync(ap, 'console.log("TypeError: an arm printed this as data, not the cause"); throw new Error("A-REASON-THE-ROW-MUST-CARRY 4711")\n')
 			const said = run(false).rows
 			writeFileSync(ap, 'console.log("  ✓ A1 a passing arm"); process.kill(process.pid, "SIGKILL")\n')
 			const killed = run(false).rows
+			writeFileSync(ap, 'console.log("  ✓ A1 a passing arm"); console.log("  ✗ A2 an arm that failed"); process.kill(process.pid, "SIGKILL")\n')
+			const failedKilled = run(false).rows
 			writeFileSync(ap, "process.exit(5)\n")
 			const mute = run(false).rows
 			writeFileSync(ap, src)
-			const detail = (rows) => { const i = rows.findIndex((r) => r.label === "gate"); return i < 0 ? null : { gate: rows[i], next: rows[i + 1] || { text: "" } } }
-			const s = detail(said), k = detail(killed), m = detail(mute)
+			// The gate row and its detail rows: the unlabelled rows right after it.
+			const detail = (rows) => { const i = rows.findIndex((r) => r.label === "gate"); if (i < 0) return null; const more = []; for (let j = i + 1; j < rows.length && rows[j].label === ""; j++) more.push(rows[j]); return { gate: rows[i], next: more[0] || { text: "" }, more } }
+			const s = detail(said), k = detail(killed), f = detail(failedKilled), m = detail(mute)
 			const cz = (d) => JSON.stringify((d && d.gate.causes) || [])
-			assert("gate: a red with no failed arm names its cause",
+			const texts = (d) => d.more.map((r) => r.text.slice(0, 60)).join(" | ")
+			assert("gate: a red names its cause - with no failed arm, and a signal death after one",
 				!!s && s.gate.level === RED && /^exit 1: Error: A-REASON-THE-ROW-MUST-CARRY 4711/.test(s.next.text) && cz(s) === '["exit:1"]' &&
-				!!k && k.gate.level === RED && /^exit 1: GATE-WATCHDOG suite killed by SIGKILL/.test(k.next.text) &&
+				!!k && k.gate.level === RED && /^exit 1: GATE-WATCHDOG suite killed by SIGKILL/.test(k.next.text) && cz(k) === '["signal:SIGKILL"]' &&
+				!!f && f.gate.level === RED && cz(f) === '["failed:A2","signal:SIGKILL"]' &&
+				/^✗ A2 an arm that failed/.test(f.next.text) && f.more.slice(1).some((r) => /^exit 1: GATE-WATCHDOG suite killed by SIGKILL/.test(r.text)) &&
 				!!m && m.gate.level === RED && /^exit 5: no output at all/.test(m.next.text) && cz(m) === '["exit:5"]',
-				`a suite crashing with a reason -> ${s ? `${LV[s.gate.level]} ${cz(s)}, then "${s.next.text.slice(0, 80)}"` : "no gate row"} (want RED ["exit:1"], then "exit 1: Error: <the reason>"); ` +
-				`a passing arm, then SIGKILL -> ${k ? `${LV[k.gate.level]}, then "${k.next.text.slice(0, 80)}"` : "no gate row"} (want the signal named, never the arm); ` +
+				`a suite crashing with a reason, an error's text on its stdout -> ${s ? `${LV[s.gate.level]} ${cz(s)}, then "${s.next.text.slice(0, 80)}"` : "no gate row"} (want RED ["exit:1"], then "exit 1: Error: <the reason>", stderr's); ` +
+				`a passing arm, then SIGKILL -> ${k ? `${LV[k.gate.level]} ${cz(k)}, then "${k.next.text.slice(0, 80)}"` : "no gate row"} (want ["signal:SIGKILL"], the signal named, never the arm); ` +
+				`a failed arm, then SIGKILL -> ${f ? `${LV[f.gate.level]} ${cz(f)}, then ${texts(f)}` : "no gate row"} (want ["failed:A2","signal:SIGKILL"], the ✗ row, then the kill); ` +
 				`the suite with no reason, exit 5 (control) -> ${m ? `${LV[m.gate.level]} ${cz(m)}, then "${m.next.text.slice(0, 80)}"` : "no gate row"} (want RED ["exit:5"], "exit 5: no output at all")`)
 		}
 
