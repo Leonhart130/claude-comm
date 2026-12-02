@@ -89,8 +89,10 @@ claim("lone.name", () => {
 	const b = route(seg("Combien de sel ?"), st, T)
 	return a.act === "ask" && b.act === "send" && b.agent === "Chef" || JSON.stringify([a, b])
 })
+// the reading's state as the listener writes it at a part's end with more to read: « Je continue ? » heard, OPEN (R4-1)
+const asked = { agent: "Chef", left: 1, asking: true }, notYet = { agent: "Chef", left: 1, asking: false }
 claim("parts.commands", () => {
-	const st = { ...open(T), parts: { agent: "Chef", left: 1 } }
+	const st = { ...open(T), parts: asked }
 	const m = route(seg("Oui."), st, T), n = route(seg("Chef, la suite."), st, T), s = route(seg("Non."), st, T)
 	return m.act === "more" && n.act === "more" && s.act === "enough" || JSON.stringify([m, n, s])
 })
@@ -121,7 +123,7 @@ claim("lone.gated", () => {
 })
 // N3 (review 1): a "oui" / "non" for the parts, unnamed, passes the same gates (not the count: it is no phrase to type)
 claim("parts.gated", () => {
-	const st = { ...open(T), parts: { agent: "Chef", left: 1 }, run: { Chef: 2 } }
+	const st = { ...open(T), parts: asked, run: { Chef: 2 } }
 	const far = route(seg("Oui.", { level_db: -60 }), st, T), noise = route(seg("Non.", { no_speech_prob: 0.95 }), st, T)
 	const near = route(seg("Oui.", { level_db: -21 }), st, T), named = route(seg("Chef, non.", { level_db: -60 }), st, T)
 	return far.act === "drop" && noise.act === "drop" && near.act === "more" && named.act === "enough" || JSON.stringify([far, noise, near, named])
@@ -138,9 +140,30 @@ claim("follow.silence", () => {
 // reading open, the same « Oui. » after « Oui ? » is a phrase for the chef (the positive control)
 claim("lone.parts", () => {
 	const lone = { agent: "Chef", until: T + 5000, level: -20 }
-	const st = { ...base(), lone, parts: { agent: "Chef", left: 1 } }
+	const st = { ...base(), lone, parts: asked }
 	const a = route(seg("Oui."), st, T), b = route(seg("Non."), st, T), c = route(seg("Oui."), { ...base(), lone }, T)
 	return a.act === "more" && b.act === "enough" && c.act === "send" && c.text === "Oui." || JSON.stringify([a, b, c])
+})
+// R4-1 (review 4): a parts word that lands BEFORE « Je continue ? » (part 0 still queued or playing: `left` is already 1,
+// `asking` not yet) acts on nothing - it is a phrase for the agent, sent like any other. One claim per branch of `route`,
+// each with its positive control: the same words with the question open drive the reading
+claim("parts.asking-named", () => {
+	const words = ["Chef, stop.", "Chef, non.", "Chef, vas-y.", "Chef, oui."]
+	const before = words.map((w) => route(seg(w), { ...base(), parts: notYet }, T)), open_ = words.map((w) => route(seg(w), { ...base(), parts: asked }, T))
+	return before.every((d) => d.act === "send" && d.agent === "Chef" && d.named === true) && before.map((d) => d.text).join("|") === "stop.|non.|vas-y.|oui." &&
+		open_.map((d) => d.act).join() === "enough,enough,more,more" || JSON.stringify({ before, open_ })
+})
+claim("parts.asking-lone", () => {
+	// « Chef. » then « Non. » split by a pause (the reviewer's `lonenon`), and « Oui. », « Vas-y. »
+	const lone = { agent: "Chef", until: T + 5000, level: -20 }, words = ["Non.", "Oui.", "Vas-y.", "Stop."]
+	const before = words.map((w) => route(seg(w), { ...base(), lone, parts: notYet }, T)), open_ = words.map((w) => route(seg(w), { ...base(), lone, parts: asked }, T))
+	return before.every((d, i) => d.act === "send" && d.agent === "Chef" && d.text === words[i]) && open_.map((d) => d.act).join() === "enough,more,more,enough" || JSON.stringify({ before, open_ })
+})
+claim("parts.asking-window", () => {
+	// the follow-up window open for Chef while its reading's question is not: an unnamed « Oui. » / « Non. » is a follow-up
+	const words = ["Oui.", "Non.", "La suite."]
+	const before = words.map((w) => route(seg(w), { ...open(T), parts: notYet }, T)), open_ = words.map((w) => route(seg(w), { ...open(T), parts: asked }, T))
+	return before.every((d, i) => d.act === "send" && d.agent === "Chef" && d.named === false && d.text === words[i]) && open_.map((d) => d.act).join() === "more,enough,more" || JSON.stringify({ before, open_ })
 })
 // V2-7 (review 2): the WHOLE phrase must be a silence phrase - the owner's sentence that starts like one still goes
 claim("silence.whole", () => {

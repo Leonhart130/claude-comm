@@ -37,11 +37,23 @@ L'écoute retient le casque **par son nom**. Si le casque décroche, elle ne par
 
 ```sh
 voice/voix start     # « J'écoute. » dans le casque après 5 à 10 secondes
-voice/voix stop      # « J'arrête d'écouter. »
+voice/voix stop      # « J'arrête d'écouter. » (même au milieu d'une lecture : elle est coupée pour le dire)
 voice/voix status
 ```
 
-Le bouton qui coupe le micro du casque reste l'interrupteur sûr : micro coupé, rien n'arrive au PC.
+### Le bouton qui coupe le micro du casque
+
+Ce qu'il fait au signal n'est **pas mesuré** avec ce casque : il y a quatre cas possibles, et tu entendras l'un d'eux. Aucun
+n'est vérifié.
+
+| ce que fait le bouton (NON MESURÉ) | ce que tu entends |
+| --- | --- |
+| le micro envoie du silence | rien. La reconnaissance n'entend que du silence : c'est l'interrupteur sûr, rien n'arrive au chef |
+| le micro n'envoie plus rien, l'enregistreur reste ouvert | environ 3 secondes après l'appui : deux bips qui descendent et « Le micro ne répond plus. », une fois. L'écoute relance l'enregistreur toutes les 3 secondes tant que c'est coupé. En rallumant : rien n'est dit (l'alarme revient au prochain appui). Appuyé pendant une lecture : l'alarme passe juste après le morceau lu |
+| le micro n'envoie plus rien, l'enregistreur s'arrête | comme le cas d'avant ; l'enregistreur est relancé environ une fois par seconde tant que c'est coupé |
+| le casque disparaît du PC (comme débranché) | rien pendant la coupure, et tes phrases attendent. En rallumant : « Le casque a été coupé. Ce qui a été dit pendant est perdu. », puis ce que tu as manqué |
+
+Dans les quatre cas, d'après le code (pas mesuré non plus), rien de ce que tu dis micro coupé n'arrive au chef.
 
 ## Parler
 
@@ -55,6 +67,8 @@ Le bouton qui coupe le micro du casque reste l'interrupteur sûr : micro coupé,
   parte la remplace (« Phrase remplacée. »).
 - **Une longue réponse** est lue par morceaux. Après « Je continue ? », dis « oui » ou « la suite », ou « non », près du micro.
   Sans réponse pendant 20 secondes, la lecture s'arrête là. Ton « oui » va toujours à la lecture, jamais au chef.
+  Mais seulement après « Je continue ? » : un « Chef, stop. » ou un « Chef, vas-y. » dit avant (pendant qu'il travaillait)
+  ne touche pas la lecture. C'est une phrase pour le chef, tapée après la lecture.
 - **« Work, … »** ne part jamais au chef. Une phrase qui ne commence pas par un nom est jetée.
 - Le chef commence sa réponse par ce qu'il a compris (« Pour les pâtes : … ») : c'est ta seule vérification loin de
   l'écran. S'il a mal compris, redis la phrase.
@@ -89,17 +103,18 @@ Le bouton qui coupe le micro du casque reste l'interrupteur sûr : micro coupé,
   refusée, une question tapée au PC en même temps, ou `/clear`). Ta phrase suivante, s'il y en a une, part juste après.
 - « Chef n'est plus là, sa réponse ne sera pas lue. » : sa session s'est arrêtée pendant que tu attendais sa réponse.
 - « Chef n'a pas répondu. » : toujours rien au bout d'un quart d'heure.
-- « Le micro ne répond plus. » : le micro du casque n'envoie plus rien. L'écoute le relance toute seule ; si ça dure,
-  débranche et rebranche le casque. (Si le bouton qui coupe le micro du casque arrête aussi son signal, tu entendras cette
-  phrase en le coupant : pas encore vérifié avec ce casque.)
+- « Le micro ne répond plus. » : le micro du casque n'envoie plus rien. L'écoute le relance toute seule (une fois par
+  seconde au plus) ; si ça dure, débranche et rebranche le casque. Le bouton qui coupe le micro peut aussi la faire dire :
+  voir « Le bouton qui coupe le micro du casque » plus haut.
 - Deux bips qui descendent, sans phrase : la voix de synthèse ne marche plus. Regarde l'écran, puis relance l'écoute
   (`voice/voix stop`, `voice/voix start`).
 - « Je n'ai pas compris. » : la reconnaissance a échoué sur cette phrase.
 - « Le casque a été coupé. Ce qui a été dit pendant est perdu. » : le casque est revenu après une coupure. Pendant la
   coupure, rien n'est tapé au chef ; au retour, l'écoute dit aussi ce que tu as manqué : « La lecture en cours a été
-  coupée. », « Une réponse de Chef n'a pas été lue. », et chaque phrase de panne que personne n'a entendue. Une phrase qui
-  attendait part au retour ; si la coupure a duré plus d'une minute : « Le casque était coupé, ta phrase pour Chef n'est
-  pas partie. »
+  coupée. », « Une réponse de Chef n'a pas été lue. », et chaque phrase que personne n'a entendue (celle qui était en train
+  d'être dite comprise). Si le casque recoupe avant que tu aies tout entendu, ce qui manque est redit au retour suivant,
+  une seule fois. Une phrase qui attendait part au retour ; si la coupure a duré plus d'une minute : « Le casque était
+  coupé, ta phrase pour Chef n'est pas partie. »
 - « La reconnaissance vocale s'est arrêtée. Elle redémarre si elle peut. » : l'écoute est tombée et redémarre seule
   (3 secondes plus tard). « J'écoute. » dit qu'elle est revenue. Si ça ne revient pas, relance-la au PC (`voice/voix start`).
 
