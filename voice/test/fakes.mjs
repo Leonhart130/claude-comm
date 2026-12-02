@@ -104,8 +104,10 @@ if (role === "stt") {
 	let first = null, n = 0
 	process.stdin.on("data", (d) => { if (first === null) first = now(); n += d.length })
 	process.stdin.on("end", () => {
-		// `player <played.jsonl> [<hang-flag>]`: with the flag there it never exits - a pw-play that hangs (round 3)
-		if (b && existsSync(b)) { setInterval(() => {}, 1e6); return }
+		// `player <played.jsonl> [<hang-flag>]`: with the flag there it does not exit - a pw-play that hangs (round 3). Under
+		// the mutant that removes the listener's kill, it would outlive the run: it leaves by itself after 60 s, long after
+		// any verdict (the first mutant pass left two, killed by pid)
+		if (b && existsSync(b)) { setTimeout(() => process.exit(0), 60_000); return }
 		const ms = Math.round(n / 44.1)
 		setTimeout(() => { appendFileSync(a, JSON.stringify({ first, end: now(), bytes: n }) + "\n"); process.exit(0) }, ms)
 	})
