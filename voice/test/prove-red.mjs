@@ -1,0 +1,94 @@
+#!/usr/bin/env node
+/**
+ * Every claim of the voice tool proves it can go red FOR ITS OWN PROPERTY: one variable moved in a copy of voice/, the
+ * detector byte-identical, the claim named must fail - and pass on the bytes as they are (the positive control).
+ *
+ *   node voice/test/prove-red.mjs                 the lib layer (pure functions, seconds)
+ *   node voice/test/prove-red.mjs --layer bench   the bench layer (a minimized kitty window, a fake chef; minutes) - through borne
+ *   node voice/test/prove-red.mjs --only <claim>
+ *
+ * A mutant whose `from` is not found exactly once is itself a failure: an arm aimed at nothing proves nothing.
+ */
+import { cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs"
+import { join, dirname } from "node:path"
+import { tmpdir } from "node:os"
+import { fileURLToPath } from "node:url"
+import { spawnSync } from "node:child_process"
+
+const VOICE = join(dirname(fileURLToPath(import.meta.url)), "..")
+const REPO = join(VOICE, "..")
+const ARGV = process.argv.slice(2)
+const layer = ARGV.includes("--layer") ? ARGV[ARGV.indexOf("--layer") + 1] : "lib"
+const only = ARGV.includes("--only") ? ARGV[ARGV.indexOf("--only") + 1] : null
+
+// { claim, file, from, to } - `claim` is the check that must go red; the test layer runs only it
+export const MUTANTS = [
+	// routing by name
+	{ layer: "lib", claim: "route.named", file: "lib.mjs", from: "\tif (a.name) {", to: "\tif (false) {" },
+	{ layer: "lib", claim: "route.filler", file: "lib.mjs", from: 'export const FILLERS = Object.freeze(["euh", "heu", "hum", "hmm", "hm", "eh", "dis"])', to: "export const FILLERS = Object.freeze([])" },
+	// the drop: another agent's name, and a phrase with no name outside the window
+	{ layer: "lib", claim: "route.other", file: "lib.mjs", from: '\tif (a.other) return { act: "drop", why: "another agent\'s name", closes: true }', to: "" },
+	{ layer: "lib", claim: "route.unaddressed", file: "lib.mjs", from: '\tif (!w || !st.follow || !st.follow[w.agent] || now < w.from || now > w.until) return { act: "drop", why: "not addressed" }', to: '\tif (!w) return { act: "send", agent: "Chef", text, named: false, why: "mutant" }' },
+	// the follow-up window and its bound
+	{ layer: "lib", claim: "follow.after", file: "lib.mjs", from: "now < w.from || now > w.until)", to: "now < w.from)" },
+	{ layer: "lib", claim: "follow.during", file: "lib.mjs", from: "now < w.from || now > w.until)", to: "now > w.until)" },
+	{ layer: "lib", claim: "follow.count", file: "lib.mjs", from: "((st.run || {})[w.agent] || 0) >= L.FOLLOW_MAX", to: "false" },
+	{ layer: "lib", claim: "follow.level", file: "lib.mjs", from: "!(seg.level_db >= ref - L.LEVEL_DROP_DB)", to: "false" },
+	{ layer: "lib", claim: "follow.confidence", file: "lib.mjs", from: "!(seg.no_speech_prob <= L.NO_SPEECH_MAX) || !(seg.avg_logprob >= L.LOGPROB_MIN)", to: "false" },
+	{ layer: "lib", claim: "follow.opt-in", file: "lib.mjs", from: "!st.follow || !st.follow[w.agent] || ", to: "" },
+	// the echo
+	{ layer: "lib", claim: "echo.dropped", file: "lib.mjs", from: '\tif (echoOf(text)) return { act: "drop", why: "echo of the last reply" }\n\treturn { act: "send", agent: w.agent', to: '\treturn { act: "send", agent: w.agent' },
+	{ layer: "lib", claim: "lone.name", file: "lib.mjs", from: '\t\tif (!a.rest) return { act: "ask", agent: a.name, why: "the name alone" }', to: "" },
+	// the typing limits
+	{ layer: "lib", claim: "typed.limits", file: "lib.mjs", from: "t.length > L.MAX_CHARS", to: "t.length > L.MAX_CHARS + 1" },
+	// one Stop read per phrase
+	{ layer: "lib", claim: "stop.continuation", file: "lib.mjs", from: "if (payload.stop_hook_active === true)", to: "if (false)" },
+	{ layer: "lib", claim: "stop.other-prompt", file: "lib.mjs", from: "m.prompt === null || m.prompt.trim() !== typed.trim()", to: "m.prompt === null" },
+	{ layer: "lib", claim: "stop.toolsplit", file: "lib.mjs", from: "segs.filter((x) => x.length >= LONG && x !== fin)", to: "segs.filter(() => false)" },
+	{ layer: "lib", claim: "stop.no-field", file: "lib.mjs", from: "\tif (!fin) fin = segs.at(-1) || \"\"\n", to: "" },
+	{ layer: "lib", claim: "ear.clean", file: "lib.mjs", from: 't = t.replace(/```[\\s\\S]*?(```|$)/g, " (du code, à l\'écran.) ")', to: "" },
+	{ layer: "lib", claim: "parts.split", file: "lib.mjs", from: "(out.at(-1) + \" \" + s).length <= max", to: "true" },
+	// the install: merged beside other hooks, idempotent, given back byte for byte, one name one agent
+	{ layer: "lib", claim: "install.merge", file: "install.mjs", from: "s.hooks[e] = [...(s.hooks[e] || []), { hooks:", to: "s.hooks[e] = [{ hooks:" },
+	{ layer: "lib", claim: "install.idempotent", file: "install.mjs", from: "const ours = (h) => /\\/voice\\/hooks\\/(event|session-start)\\.mjs\"/.test(String((h && h.command) || \"\"))", to: "const ours = () => false" },
+	{ layer: "lib", claim: "install.remove", file: "install.mjs", from: "isDeepStrictEqual(left, JSON.parse(before))", to: "false" },
+	{ layer: "lib", claim: "install.names", file: "install.mjs", from: "if (clash) die(", to: "if (false) die(" },
+	{ layer: "lib", claim: "install.check", file: "install.mjs", from: "process.exit(ok ? 0 : 1)", to: "process.exit(0)" },
+	// the service's death heard - and only a death, and only in the headset
+	{ layer: "lib", claim: "death.heard", file: "stop-post.sh", from: '[ "$SERVICE_RESULT" = "success" ] && exit 0\n', to: "" },
+	{ layer: "lib", claim: "death.heard", file: "stop-post.sh", from: 'pactl list short sinks 2>/dev/null | cut -f2 | grep -qxF "$VOICE_SINK" || exit 0\n', to: "" },
+]
+
+function copyTree() {
+	const root = mkdtempSync(join(tmpdir(), "voice-mutant-"))
+	cpSync(VOICE, join(root, "voice"), { recursive: true, filter: (s) => !s.includes("__pycache__") })
+	cpSync(join(REPO, "bin"), join(root, "bin"), { recursive: true })
+	return root
+}
+function runClaim(layerName, root, claim) {
+	const test = layerName === "lib" ? join(root, "voice", "test", "lib.test.mjs") : join(root, "voice", "test", "bench.test.mjs")
+	const r = spawnSync(process.execPath, [test, "--only", claim], { encoding: "utf8", env: { ...process.env, VOICE_DIR: join(root, "voice") }, timeout: 600_000 })
+	const line = (r.stdout || "").split("\n").find((l) => l.startsWith(`PASS ${claim}`) || l.startsWith(`FAIL ${claim}`)) || null
+	return { pass: !!line && line.startsWith("PASS"), line, status: r.status, tail: (r.stdout || "").split("\n").slice(-4).join(" | ") + (r.stderr || "").slice(-300) }
+}
+
+let bad = 0
+const chosen = MUTANTS.filter((m) => m.layer === layer && (!only || m.claim === only))
+for (const m of chosen) {
+	// the positive control: the claim passes on the bytes as they are
+	const clean = copyTree()
+	const green = runClaim(layer, clean, m.claim)
+	rmSync(clean, { recursive: true, force: true })
+	const root = copyTree()
+	const f = join(root, "voice", m.file)
+	const src = readFileSync(f, "utf8")
+	const n = src.split(m.from).length - 1
+	let red = null
+	if (n === 1) { writeFileSync(f, src.replace(m.from, m.to)); red = runClaim(layer, root, m.claim) }
+	rmSync(root, { recursive: true, force: true })
+	const ok = green.pass && n === 1 && red && !red.pass && red.line
+	if (!ok) bad++
+	console.log(`${ok ? "ARMED" : "NOT ARMED"} ${m.claim}: green=${green.pass ? "PASS" : `FAIL (${green.tail})`} · mutant ${n === 1 ? `red=${red.pass ? "PASS (the arm did not see it)" : red.line ? "FAIL" : `no verdict (${red.tail})`}` : `'from' found ${n} times`}${red && !red.pass && red.line ? ` · ${red.line.slice(0, 160)}` : ""}`)
+}
+console.log(bad ? `${bad} of ${chosen.length} NOT ARMED` : `all ${chosen.length} armed`)
+process.exit(bad ? 1 : 0)

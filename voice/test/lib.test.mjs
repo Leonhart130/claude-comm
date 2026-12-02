@@ -1,0 +1,242 @@
+#!/usr/bin/env node
+/**
+ * The listener's decisions (voice/lib.mjs), each claim a named check: `node voice/test/lib.test.mjs [--only <claim>]`.
+ * No audio, no window, no Whisper. VOICE_DIR points it at another copy of voice/ - prove-red.mjs's mutants.
+ * Prints PASS/FAIL per claim; exit 1 when any failed.
+ */
+import { join, dirname } from "node:path"
+import { fileURLToPath, pathToFileURL } from "node:url"
+
+const DIR = process.env.VOICE_DIR || join(dirname(fileURLToPath(import.meta.url)), "..")
+const { route, typedText, stopToRead, forTheEar, parts, isEcho, LIMITS: L } = await import(pathToFileURL(join(DIR, "lib.mjs")).href)
+const only = (() => { const i = process.argv.indexOf("--only"); return i > 0 ? process.argv[i + 1] : null })()
+let failed = 0
+const claim = (name, fn) => {
+	if (only && name !== only) return
+	let r
+	try { r = fn() } catch (e) { r = `threw ${e.message}` }
+	if (r === true) console.log(`PASS ${name}`)
+	else { failed++; console.log(`FAIL ${name}: ${r}`) }
+}
+const seg = (text, o = {}) => ({ text, level_db: -20, no_speech_prob: 0.05, avg_logprob: -0.3, ...o })
+const base = () => ({ names: ["Chef"], follow: { Chef: 20_000 }, window: null, run: {}, ref: { Chef: -20 }, lone: null, lastReply: null, parts: null })
+const open = (now) => ({ ...base(), window: { agent: "Chef", from: now - 1000, until: now + 10_000 } })
+const T = 1_000_000
+
+claim("route.named", () => {
+	const d = route(seg("Chef, combien de temps pour cuire les pâtes ?"), base(), T)
+	return d.act === "send" && d.agent === "Chef" && d.text === "combien de temps pour cuire les pâtes ?" && d.named === true || JSON.stringify(d)
+})
+claim("route.filler", () => {
+	const d = route(seg("Euh, Chef, et le sel ?"), base(), T), e = route(seg("Dis chef. Combien de sel ?"), base(), T)
+	return d.act === "send" && d.text === "et le sel ?" && e.act === "send" && e.text === "Combien de sel ?" || JSON.stringify([d, e])
+})
+claim("route.other", () => {
+	// the owner's own sentence, outside AND inside Chef's follow-up window: never Chef's
+	const out = route(seg("Work ? Où en es-tu ?"), base(), T), inside = route(seg("Work, où en es-tu ?"), open(T), T)
+	return out.act === "drop" && inside.act === "drop" && inside.closes === true || JSON.stringify([out, inside])
+})
+claim("route.unaddressed", () => {
+	const d = route(seg("Tu me passes le sel ?"), base(), T), e = route(seg("Le chef a dit de saler."), base(), T)
+	return d.act === "drop" && e.act === "drop" || JSON.stringify([d, e])
+})
+claim("follow.inside", () => {
+	const d = route(seg("Et pour le riz ?"), open(T), T)
+	return d.act === "send" && d.agent === "Chef" && d.named === false || JSON.stringify(d)
+})
+claim("follow.after", () => {
+	const st = { ...base(), window: { agent: "Chef", from: T - 30_000, until: T - 1 } }
+	const d = route(seg("Et pour le riz ?"), st, T)
+	return d.act === "drop" || JSON.stringify(d)
+})
+claim("follow.during", () => {
+	// the window opens after the reading and its margin: a phrase before `from` is never routed
+	const st = { ...base(), window: { agent: "Chef", from: T + 500, until: T + 20_000 } }
+	const d = route(seg("Et pour le riz ?"), st, T)
+	return d.act === "drop" || JSON.stringify(d)
+})
+claim("follow.count", () => {
+	const st = { ...open(T), run: { Chef: 2 } }
+	const d = route(seg("Et pour le riz ?"), st, T), e = route(seg("Et pour le riz ?"), { ...open(T), run: { Chef: 1 } }, T)
+	return d.act === "drop" && e.act === "send" || JSON.stringify([d, e])
+})
+claim("follow.level", () => {
+	const far = route(seg("Et pour le riz ?", { level_db: -20 - L.LEVEL_DROP_DB - 5 }), open(T), T)
+	const near = route(seg("Et pour le riz ?", { level_db: -20 - L.LEVEL_DROP_DB + 1 }), open(T), T)
+	return far.act === "drop" && near.act === "send" || JSON.stringify([far, near])
+})
+claim("follow.confidence", () => {
+	const d = route(seg("Et pour le riz ?", { no_speech_prob: 0.9 }), open(T), T), e = route(seg("Et pour le riz ?", { avg_logprob: -1.6 }), open(T), T)
+	return d.act === "drop" && e.act === "drop" || JSON.stringify([d, e])
+})
+claim("follow.opt-in", () => {
+	const st = { ...open(T), follow: {} }
+	const d = route(seg("Et pour le riz ?"), st, T)
+	return d.act === "drop" || JSON.stringify(d)
+})
+claim("echo.dropped", () => {
+	const reply = "Pour les pâtes : dix minutes dans l'eau bouillante salée. Dis-moi quand l'eau bout."
+	const st = { ...open(T), lastReply: { agent: "Chef", text: reply, endedAt: T - 2000 } }
+	const echo = route(seg("Dis-moi quand l'eau bout."), st, T)
+	const real = route(seg("Et pour les pâtes fraîches ?"), st, T)   // shares words, not a run: the positive control
+	const named = route(seg("Chef, dis-moi quand l'eau bout."), st, T)
+	return echo.act === "drop" && real.act === "send" && named.act === "drop" || JSON.stringify([echo, real, named])
+})
+claim("echo.ratio", () => isEcho("quand l'eau bout", "dis-moi quand l'eau bout") && !isEcho("le sel", "mets le sel") && !isEcho("et pour les pâtes", "cuire les pâtes") || "isEcho")
+claim("lone.name", () => {
+	const a = route(seg("Chef."), base(), T)
+	const st = { ...base(), lone: { agent: "Chef", until: T + 5000 } }
+	const b = route(seg("Combien de sel ?"), st, T)
+	return a.act === "ask" && b.act === "send" && b.agent === "Chef" || JSON.stringify([a, b])
+})
+claim("parts.commands", () => {
+	const st = { ...open(T), parts: { agent: "Chef", left: 1 } }
+	const m = route(seg("Oui."), st, T), n = route(seg("Chef, la suite."), st, T), s = route(seg("Non."), st, T)
+	return m.act === "more" && n.act === "more" && s.act === "enough" || JSON.stringify([m, n, s])
+})
+claim("typed.limits", () => {
+	const ok = typedText("x".repeat(L.MAX_CHARS - L.PREFIX.length)), over = typedText("x".repeat(L.MAX_CHARS - L.PREFIX.length + 1))
+	const nl = typedText("a\nb"), bs = typedText("a\\b")
+	return ok.ok && ok.text.startsWith("[vocal] ") && !over.ok && over.why === "too long" && !nl.ok && !bs.ok || JSON.stringify([ok.ok, over, nl, bs])
+})
+
+// ── F1: which Stop is read ──────────────────────────────────────────────────────────────────────────────────────
+const U = (content, extra = {}) => JSON.stringify({ type: "user", message: { role: "user", content }, ...extra })
+const A = (text, stop = "end_turn") => JSON.stringify({ type: "assistant", message: { role: "assistant", stop_reason: stop, content: [{ type: "text", text }] } })
+const TOOL = JSON.stringify({ type: "assistant", message: { role: "assistant", stop_reason: "tool_use", content: [{ type: "tool_use", id: "t", name: "WebSearch", input: {} }] } })
+const RES = U([{ type: "tool_result", tool_use_id: "t", content: "résultats" }])
+const typed = "[vocal] combien de temps pour cuire les pâtes ?"
+const stop = (o = {}) => ({ hook_event_name: "Stop", stop_hook_active: false, last_assistant_message: "Pour les pâtes : dix minutes.", ...o })
+claim("stop.plain", () => {
+	const s = stopToRead(stop(), typed, [U("bonjour"), A("salut"), U(typed), A("Pour les pâtes : dix minutes.")])
+	return s.read && s.text === "Pour les pâtes : dix minutes." || JSON.stringify(s)
+})
+claim("stop.continuation", () => {
+	const s = stopToRead(stop({ stop_hook_active: true, last_assistant_message: "Courrier lu." }), typed, [U(typed), A("Pour les pâtes : dix minutes."), U("Stop hook feedback: mail", { isMeta: true }), A("Courrier lu.")])
+	return !s.read || JSON.stringify(s)
+})
+claim("stop.other-prompt", () => {
+	// a doorbell's turn, the owner at the PC: its last real user row is not the phrase typed
+	const s = stopToRead(stop({ last_assistant_message: "Rien en attente." }), typed, [U(typed), A("Pour les pâtes : dix minutes."), U("[claude-comm] doorbell. mail"), A("Rien en attente.")])
+	return !s.read || JSON.stringify(s)
+})
+claim("stop.toolsplit", () => {
+	// derniere-reponse's own case (11-13 23h43): the answer, a tool call, then a short line
+	const long = "Pour les pâtes : " + "fais bouillir l'eau, sale-la, mets les pâtes. ".repeat(12)
+	const s = stopToRead(stop({ last_assistant_message: "Je note." }), typed, [U(typed), A(long, "tool_use"), TOOL, RES, A("Je note.")])
+	return s.read && s.text.startsWith("Pour les pâtes") && s.text.endsWith("Je note.") || JSON.stringify(s).slice(0, 200)
+})
+claim("stop.no-field", () => {
+	const s = stopToRead(stop({ last_assistant_message: undefined }), typed, [U(typed), A("Pour les pâtes : dix minutes.")])
+	return s.read && s.text === "Pour les pâtes : dix minutes." || JSON.stringify(s)
+})
+claim("stop.not-a-stop", () => {
+	const s = stopToRead({ ...stop(), hook_event_name: "StopFailure" }, typed, [U(typed), A("x")])
+	return !s.read || JSON.stringify(s)
+})
+claim("ear.clean", () => {
+	const t = forTheEar("## Pâtes\n\n- **Eau** : 2 L → bouillante\n- Sel : 10 g ([source](https://x.y/z))\n\n```sh\nrm -rf /\n```\n| a | b |\n|---|---|\nÀ 100 °C 😀")
+	return !/[#*`|]|https?:|rm -rf|😀/.test(t) && /Pâtes\./.test(t) && /source/.test(t) && /degrés/.test(t) || t
+})
+claim("parts.split", () => {
+	const t = "Phrase numéro un, assez longue pour compter. ".repeat(30)
+	const p = parts(t, L.PART_CHARS)
+	return p.length > 1 && p.every((x) => x.length <= L.PART_CHARS) && p.join(" ") === t.trim() || JSON.stringify(p.map((x) => x.length))
+})
+
+// ── THE CHEF'S SETTINGS, merged beside the bus's hooks; THE SERVICE'S DEATH, heard in the headset only ───────────────
+const { mkdtempSync, writeFileSync, readFileSync, mkdirSync, chmodSync, existsSync, rmSync } = await import("node:fs")
+const { tmpdir } = await import("node:os")
+const { spawnSync } = await import("node:child_process")
+// voice/install.mjs on a folder of its own: merged beside other hooks, idempotent, removed byte for byte, names unique
+const install = (env, ...args) => spawnSync(process.execPath, [join(DIR, "install.mjs"), ...args], { encoding: "utf8", env: { ...process.env, ...env } })
+const sandbox = () => {
+	const d = mkdtempSync(join(tmpdir(), "voice-install-"))
+	const env = { VOICE_ROSTER: join(d, "roster.json"), VOICE_RUNTIME: join(d, "rt") }
+	const agent = join(d, "agent"), other = join(d, "other"), bare = join(d, "bare")
+	for (const f of [agent, other, bare]) mkdirSync(f)
+	mkdirSync(join(agent, ".claude"))
+	// the owner's file, in a form no serializer of ours writes: 4 spaces, its own key order, objects on one line
+	const bus = 'if command -v node >/dev/null 2>&1; then node "$CLAUDE_PROJECT_DIR/.claude/comm-hook.mjs" stop; fi'
+	const original = `{\n    "permissions": {"allow": ["Read(./**)"], "defaultMode": "default"},\n    "hooks": {"Stop": [{"hooks": [{"type": "command", "command": ${JSON.stringify(bus)}}]}]},\n    "model": "opus"\n}\n`
+	writeFileSync(join(agent, ".claude", "settings.json"), original)
+	return { d, env, agent, other, bare, bus, original, file: join(agent, ".claude", "settings.json") }
+}
+claim("install.merge", () => {
+	const x = sandbox()
+	try {
+		const r = install(x.env, x.agent, "--name", "Chef", "--follow-ms", "20000", "--lockdown")
+		const s = JSON.parse(readFileSync(x.file, "utf8"))
+		const cmds = (e) => (s.hooks[e] || []).flatMap((g) => g.hooks.map((h) => h.command))
+		const ro = JSON.parse(readFileSync(x.env.VOICE_ROSTER, "utf8"))
+		return r.status === 0 && cmds("Stop").length === 2 && cmds("Stop")[0] === x.bus && /voice\/hooks\/event\.mjs"/.test(cmds("Stop")[1]) &&
+			cmds("StopFailure").length === 1 && cmds("Notification").length === 1 && /session-start\.mjs" --name Chef --follow-ms 20000/.test(cmds("SessionStart")[0]) &&
+			s.model === "opus" && s.permissions.defaultMode === "dontAsk" && s.permissions.deny.includes("Bash") && s.permissions.allow.filter((p) => p === "Read(./**)").length === 1 &&
+			ro.Chef && ro.Chef.folder === x.agent && ro.Chef.followMs === 20000 || JSON.stringify({ r: r.stderr, s }).slice(0, 400)
+	} finally { rmSync(x.d, { recursive: true, force: true }) }
+})
+claim("install.idempotent", () => {
+	const x = sandbox()
+	try {
+		install(x.env, x.agent, "--name", "Chef", "--follow-ms", "20000", "--lockdown")
+		const once = readFileSync(x.file, "utf8")
+		install(x.env, x.agent, "--name", "Chef", "--follow-ms", "20000", "--lockdown")
+		install(x.env, x.agent, "--name", "Chef", "--follow-ms", "20000", "--lockdown")
+		const thrice = readFileSync(x.file, "utf8")
+		const side = JSON.parse(readFileSync(join(x.agent, ".claude", "voice-install.json"), "utf8"))
+		return once === thrice && side.before === x.original || JSON.stringify({ same: once === thrice, before: side.before === x.original, once: once.slice(0, 300), thrice: thrice.slice(0, 300) })
+	} finally { rmSync(x.d, { recursive: true, force: true }) }
+})
+claim("install.remove", () => {
+	const x = sandbox()
+	try {
+		install(x.env, x.agent, "--name", "Chef", "--follow-ms", "20000", "--lockdown")
+		install(x.env, x.agent, "--name", "Chef", "--follow-ms", "5000")          // re-installed without the lockdown
+		const rm = install(x.env, x.agent, "--remove")
+		install(x.env, x.bare, "--name", "Work")                                   // a folder with no .claude at all
+		install(x.env, x.bare, "--remove")
+		const ro = JSON.parse(readFileSync(x.env.VOICE_ROSTER, "utf8"))
+		return rm.status === 0 && readFileSync(x.file, "utf8") === x.original && !existsSync(join(x.agent, ".claude", "voice-install.json")) &&
+			!existsSync(join(x.bare, ".claude")) && !Object.keys(ro).length || JSON.stringify({ out: rm.stdout, now: readFileSync(x.file, "utf8"), bare: existsSync(join(x.bare, ".claude")), ro })
+	} finally { rmSync(x.d, { recursive: true, force: true }) }
+})
+claim("install.check", () => {
+	const x = sandbox()
+	try {
+		const none = install(x.env, x.agent, "--check").status
+		install(x.env, x.agent, "--name", "Chef", "--follow-ms", "20000")
+		const c = install(x.env, x.agent, "--check"), j = JSON.parse(c.stdout)
+		install(x.env, x.agent, "--remove")
+		const after = install(x.env, x.agent, "--check").status
+		return none === 1 && c.status === 0 && j.installed === true && j.name === "Chef" && after === 1 || JSON.stringify({ none, c: c.stdout, after })
+	} finally { rmSync(x.d, { recursive: true, force: true }) }
+})
+claim("install.names", () => {
+	const x = sandbox()
+	try {
+		install(x.env, x.agent, "--name", "Chef")
+		const twice = install(x.env, x.other, "--name", "chef"), word = install(x.env, x.other, "--name", "Oui"), ok = install(x.env, x.other, "--name", "Work")
+		const ro = JSON.parse(readFileSync(x.env.VOICE_ROSTER, "utf8"))
+		return twice.status !== 0 && word.status !== 0 && ok.status === 0 && Object.keys(ro).sort().join() === "Chef,Work" || JSON.stringify({ twice: twice.status, word: word.status, ok: ok.status, ro })
+	} finally { rmSync(x.d, { recursive: true, force: true }) }
+})
+claim("death.heard", () => {
+	// stop-post.sh with pactl and pw-play stood in for on PATH: a failure plays the sound on the headset; a clean stop, or the
+	// headset gone (PipeWire fell back to the PC's speakers), plays nothing
+	const d = mkdtempSync(join(tmpdir(), "voice-death-"))
+	try {
+		const bin = join(d, "bin"), log = join(d, "played")
+		mkdirSync(bin); mkdirSync(join(d, "cache", "sounds"), { recursive: true }); writeFileSync(join(d, "cache", "sounds", "ecoute-arretee.wav"), "RIFF")
+		writeFileSync(join(bin, "pactl"), `#!/bin/sh\nprintf '60\\t%s\\tPipeWire\\n' "$FAKE_SINK"\n`)
+		writeFileSync(join(bin, "pw-play"), `#!/bin/sh\necho "$@" >> "${log}"\n`)
+		chmodSync(join(bin, "pactl"), 0o755); chmodSync(join(bin, "pw-play"), 0o755)
+		const run = (result, sink) => spawnSync("/bin/sh", [join(DIR, "stop-post.sh")], { env: { PATH: `${bin}:/usr/bin:/bin`, VOICE_CACHE: join(d, "cache"), VOICE_SINK: "headset", FAKE_SINK: sink, SERVICE_RESULT: result } })
+		run("oom-kill", "headset"); const crash = existsSync(log) ? readFileSync(log, "utf8") : ""
+		rmSync(log, { force: true }); run("success", "headset"); const clean = existsSync(log)
+		rmSync(log, { force: true }); run("exit-code", "pc-speakers"); const room = existsSync(log)
+		return /--target headset .*ecoute-arretee\.wav/.test(crash) && !clean && !room || JSON.stringify({ crash, clean, room })
+	} finally { rmSync(d, { recursive: true, force: true }) }
+})
+
+console.log(failed ? `${failed} FAILED` : "all passed")
+process.exit(failed ? 1 : 0)
