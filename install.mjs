@@ -524,13 +524,18 @@ try {
 // status null - the mail left waiting and nothing said so. And if the spawn fails anyway, deliver without them.
 // A NET, NOT A BOUND: the release note above is composed under its own, and the bus keeps as many (stubNotices). The others
 // keep the 1 500 they had - the introduction is paid at EVERY start, and team.mjs's line in it has no bound of its own. A136.
+// AND THE BUS SHOWS SIX (stubNotices): it showed four, this file can push five at once (both git answers, the version, the
+// release note), and the release note - pushed last - was the one dropped, in silence. Six = this file's push sites. A138.
 for (let i = 0; i < notices.length; i++) notices[i] = String(notices[i]).replace(/\\u0000/g, "").slice(0, i === newsAt ? ${NOTICE_MAX} : 1500)
 let delivered = forward(raw, notices)
+// A MARK SAYS A NOTICE WAS SHOWN, so only the spawn that CARRIED them may write it (round 1b of FINDINGS.md#notice-cut): the
+// fallback below delivered without them and still marked them seen - a release note never shown, never said again. A137.
+const shown = !delivered.error
 if (delivered.error && notices.length) {
 	process.stderr.write(\`claude-comm: the bus could not be started WITH its notices (\${delivered.error.code || delivered.error.message}); delivering without them.\\n\`)
 	delivered = forward(raw, [])
 }
-if (delivered.status === 0) for (const [f, c] of marks) { try { writeFileSync(f, c) } catch {} }
+if (delivered.status === 0 && shown) for (const [f, c] of marks) { try { writeFileSync(f, c) } catch {} }
 
 try {
 	let p = {}

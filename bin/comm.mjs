@@ -461,7 +461,7 @@ const readStdin = () => { try { return readFileSync(0, "utf8") } catch { return 
 // SessionStart has to it - its stderr never reaches the model. FINDINGS.md#unseen-introduction
 function stubNotices(argv) {
 	const out = []
-	for (let i = 0; i < argv.length && out.length < 4; i++) {
+	for (let i = 0; i < argv.length && out.length < 6; i++) {
 		if (argv[i] === "--notice" && typeof argv[i + 1] === "string") out.push(argv[++i].replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").slice(0, 4000))
 	}
 	return out
