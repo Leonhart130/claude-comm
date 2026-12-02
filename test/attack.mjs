@@ -9451,13 +9451,16 @@ syncBuiltinESMExports()
 					const n2 = sdArmed().length, hook2 = first(reopenOf().stdout); drain()
 					const runs2 = sdArmed().slice(n2).filter((c) => !try9(c)).map((c) => first(runOf(c).stdout)); drain()
 					const k = read ? m2.id : m1.id
-					return { ran0: ran0.slice(-200), armed0, hook: hook.slice(-160), runs: runs.map((x) => x.slice(-160)), owner0, owner1, hook2: hook2.slice(-120), runs2: runs2.map((x) => x.slice(-120)), owner: told().length, chainsForBurst: sdArmed().filter((c) => try9(c) === `${h12(k)}:0`).length, retries: sdArmed().filter((c) => try9(c)).map((c) => try9(c)) } }
+					return { ran0, armed0, hook, runs, owner0, owner1, hook2, runs2, owner: told().length, chainsForBurst: sdArmed().filter((c) => try9(c) === `${h12(k)}:0`).length, retries: sdArmed().filter((c) => try9(c)).map((c) => try9(c)) } }
 				finally { chmodSync(RDIR, 0o755) } }
 			const rk9r = rekey9(true), rk9c = rekey9(false)
 			ok132.aReKeyedChainIsItsBurstsOnlyChain = /this try was for an earlier burst: this mail's first try is armed at \d\d:\d\d \(\S+\); its run tells the owner and the leader/.test(rk9r.ran0) && JSON.stringify(rk9r.armed0) === '["base"]' && rk9r.owner0 === 1
 				&& /a timer of this mail's is pending/.test(rk9r.hook) && rk9r.runs.length === 1 && /A timer tries again at \S+ \(1 of 6;/.test(rk9r.runs[0]) && rk9r.owner1 === 2 && quiet9(rk9r.runs2) && rk9r.chainsForBurst === 1 && rk9r.retries.length === 2 && rk9r.owner === 2
 			ok132.notReadTheNextTryListsTheChain = rk9c.chainsForBurst === 1 && rk9c.owner0 === 1 && rk9c.retries.length === 2 && /:1$/.test(rk9c.retries[1]) && quiet9(rk9c.runs) && quiet9(rk9c.runs2) && rk9c.owner === 1
-			if (!ok132.aReKeyedChainIsItsBurstsOnlyChain || !ok132.notReadTheNextTryListsTheChain) console.log(`     A132 round 9 R6: ${JSON.stringify({ rk9r, rk9c })}`.slice(0, 1500))
+			// round 12: each check reads the WHOLE line (`first`'s 700 chars); only this print cuts, each string to its last 170 (round 12's dev run: `hook`
+			// cut to 160 before the check dropped "a " from "a timer of this mail's is pending", and the leg was red on bytes that said it)
+			const tail12 = (k, v) => (typeof v === "string" ? v.slice(-170) : v)
+			console.log(`     A132 round 9 R6: ${JSON.stringify({ rk9r, rk9c }, tail12)}`.slice(0, 3000))
 			// F4 (R7): its rows were the lease's (armed too slowly, its stop failing, a retry not armed stopping it): the lease is deleted in round 11, and
 			// with it each state R7 measured. R7's `lf9s` asserted round 10 F1's first step as its property (a first try undeduped after a lease that could
 			// not be armed): ROUND 10's S3 below measures that state's bound instead - a listing that fails, a retry that cannot be armed.
@@ -9853,14 +9856,14 @@ process.stdout.write(r.stdout||"");process.stderr.write(r.stderr||"");process.ex
 			const ibt12 = (unreadable) => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555); if (unreadable) chmodSync(IB, 0)
 				try { writeFileSync(join(FK, "sd-mode"), "failtry"); const per = [], runs = []
 					for (let i = 0; i < 2; i++) { const b0 = told().length, n0 = sdArmed().length; reopenOf(); drain()
-						for (const c of sdArmed().slice(n0).filter((c) => !try9(c))) { runs.push(first(runOf(c).stdout).slice(-200)); drain() }
+						for (const c of sdArmed().slice(n0).filter((c) => !try9(c))) { runs.push(first(runOf(c).stdout)); drain() }
 						per.push(told().length - b0) }
 					return { per, runs, armed: sdArmed().map(un8) } }
 				finally { rmSync(join(FK, "sd-mode"), { force: true }); chmodSync(IB, 0o755); chmodSync(RDIR, 0o755) } }
 			const ibt12u = ibt12(true), ibt12r = ibt12(false)
 			ok132.s3ti_anUnreadableInboxsFirstTriesToldOnceInTwo = JSON.stringify(ibt12u.per) === "[1,0]" && ibt12u.runs.length === 2 && ibt12u.armed.length === 2 && ibt12u.armed.every((u) => /-chiefA-inbox$/.test(u)) && /told of this mail at \d\d:\d\d/.test(ibt12u.runs[1])
 			ok132.s3tic_readableTheSame = JSON.stringify(ibt12r.per) === "[1,0]" && ibt12r.runs.length === 2 && !ibt12r.armed.some((u) => /inbox/.test(u)) && /told of this mail at \d\d:\d\d/.test(ibt12r.runs[1])
-			if (!ok132.s3ti_anUnreadableInboxsFirstTriesToldOnceInTwo || !ok132.s3tic_readableTheSame) console.log(`     A132 round 12 S3t inbox: ${JSON.stringify({ ibt12u, ibt12r })}`.slice(0, 900))
+			console.log(`     A132 round 12 S3t inbox: ${JSON.stringify({ ibt12u, ibt12r }, tail12)}`.slice(0, 1600))
 
 			// F2 (round 12, round 11 F2): A RUNNING RETRY ALONE, LISTED WITH SYSTEMD_COLORS=1 IN THE LISTER'S ENVIRONMENT (a unit inherits its manager's): by a
 			// gather's re-armed end (its own row sorting before the retry's, so the retry's `.service` row is the last service row, underlined) and by the dry
