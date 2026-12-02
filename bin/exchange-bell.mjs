@@ -43,7 +43,7 @@
  * their file in `in/`, which is what boot's `channel:` row already watches.
  */
 
-import { existsSync, readFileSync, writeFileSync, mkdirSync, statSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync, mkdirSync, statSync, openSync, readSync, closeSync } from "node:fs"
 import { join, dirname, basename, resolve, relative, isAbsolute } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { spawnSync } from "node:child_process"
@@ -123,13 +123,20 @@ export async function bell(argv, { wins = null, lookup, send = null, who = null,
 		// byline and its name; the file was written at 16:29:18 and `date` had not run - work saw it (its 154). Above the text
 		// and the ring for the reason review #6 F4 moved the text up: a gate reaches it with --print-text, no peer needed.
 		// A146
-		const late = lateStamps(ref, st.mtimeMs)
+		// Review 1 (exchange/form-d-review/REVIEW-form-d-1.md): S1 - a DATE on both sides, or across midnight the line names an
+		// hour while it measured a date and an hour (form D in form D's own guard); N1 - the mv shell-quoted, never over a letter;
+		// N2 - the clock named; N9 - a bounded read, and a read that fails refuses (form E) instead of passing as "no byline".
+		let head
+		try { head = headOf(ref) } catch (e) { die(`--ref cannot be read: ${ref} (${e.code || e.message})`) }
+		const late = lateStamps(ref, st.mtimeMs, head)
 		if (late.length) {
 			const s = late[0], wrote = clock(st.mtimeMs)
-			die(`${s.where} says ${s.said}, but this file was written at ${wrote.hms} (its mtime): that minute had not begun, so the time ` +
-				`was typed, not read (LESSONS.md form D). ` + (s.where === "the file name"
-				? `Rename it to the minute it was written or earlier: mv ${JSON.stringify(ref)} ${JSON.stringify(join(dirname(ref), s.fixed))}`
-				: `Put the time \`date +%Hh%M\` prints into the byline, save, and ring again.`) +
+			die(`${s.where} says ${s.said}, but this file was written ${wrote.ymd} at ${wrote.hms} (its mtime, in this process's local ` +
+				`time${process.env.TZ ? `, TZ=${process.env.TZ}` : ""}): that minute had not begun, so the stamp was typed, not read ` +
+				`(LESSONS.md form D). ` + (s.where === "the file name"
+				? (s.fixed ? `Rename it to the minute it was written or earlier: mv -n ${sh(ref)} ${sh(join(dirname(ref), s.fixed))}`
+					: `Rename it to a free name at or before ${wrote.ymd} ${wrote.hhmm}: every name from that minute back an hour is taken.`)
+				: `Put the date and time \`date '${s.fmt}'\` prints into the byline, save, and ring again.`) +
 				(late.length > 1 ? ` (${late.slice(1).map((x) => `${x.where} too: ${x.said}`).join("; ")})` : ""))
 		}
 
@@ -230,36 +237,60 @@ const pad = (n) => String(n).padStart(2, "0")
 /** Local wall-clock parts of an epoch ms: the clock a byline is written in. */
 function clock(ms) {
 	const d = new Date(ms)
-	return { hms: `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`, hhmm: `${pad(d.getHours())}h${pad(d.getMinutes())}` }
+	return {
+		ymd: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
+		hms: `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`, hhmm: `${pad(d.getHours())}h${pad(d.getMinutes())}`,
+	}
+}
+/** A path for a POSIX shell (and zsh): single quotes expand nothing, `$`, backquotes and `!` included (review 1 N1). */
+const sh = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`
+/** The first 15 lines of a letter, from its first 64 KB: the byline is near the top, and a ref may be any size (N9). */
+function headOf(path) {
+	const fd = openSync(path, "r")
+	try {
+		const buf = Buffer.alloc(65_536)
+		return buf.subarray(0, readSync(fd, buf, 0, buf.length, 0)).toString("utf8").split("\n").slice(0, 15).join("\n")
+	} finally { closeSync(fd) }
 }
 // The byline: "le" then a date (02/12/2026 or 2026-11-05), then the first hh[h:]mm on the SAME line ("à 16h32",
-// ", écrit à 01h13", "à 20:22"). "le " keeps the Answers: line out - it carries the ANSWERED letter's stamp.
-const BYLINE = /\ble (?:(\d{1,2})\/(\d{1,2})\/(\d{4})|(\d{4})-(\d{2})-(\d{2}))\b[^\n]*?\b(\d{1,2})([h:])(\d{2})\b/
+// ", écrit à 01h13", "à 20:22"). "le " keeps the Answers: line out - it carries the ANSWERED letter's stamp. Not after a
+// letter (`modèle 2026-…`, review 1 N3): \b is ASCII-only, so the look-behind is \p{L}.
+const BYLINE = /(?<!\p{L})le (?:(\d{1,2})\/(\d{1,2})\/(\d{4})|(\d{4})-(\d{2})-(\d{2}))\b[^\n]*?\b(\d{1,2})([h:])(\d{2})\b/u
 const NAME = /^(\d{4})-(\d{2})-(\d{2})-(\d{1,2})h(\d{2})(?=-|\.|$)/
 /**
  * The stamps of a letter whose minute STARTS after its file was written: the name's leading YYYY-MM-DD-HHhMM, and the
- * byline's time in its first 15 lines (its first match only: a body may well say a later hour). Earlier is never refused:
- * drafting takes minutes, and an edit moves the mtime on.
- * NOT covered, named: a stamp copied from an older letter (too EARLY: 1 of 64 bylines on 12-02 is over 30 min behind its
- * mtime, and an edit makes that shape honest too); a byline in another format (English, a time before the date); a
- * time zone other than this machine's. Measured 2026-12-02 over exchange/*\/out: 168 letters, 107 bylines and 95 names read,
- * 19 letters late (153's 16 min; 10-25's "01h30" written 00:45:25). Over exchange/*\/in, the peers' letters this tool never
- * rings: 15 of 174 late, mostly rounded UP to the next minute - `date +%Hh%M` truncates, and passes.
+ * byline's date and time in its first 15 lines (its first match only: a body may well say a later hour). Earlier is never
+ * refused: drafting takes minutes, and an edit moves the mtime on. Each stamp is read WITH its date: across midnight, or
+ * on a mistyped day, an hour alone is a different instant (review 1 S1, S3).
+ * The name's fix is the mtime's own date and minute - never the name's day kept - and, if a letter already holds that
+ * name, the minute before, back an hour: `mv -n` alone exits 0 and moves nothing (measured, GNU coreutils 9.7).
+ * NOT covered, named: a stamp copied from an older letter (too EARLY; an edit makes that shape honest too: 0 of the 18
+ * bylines of letters written on 12-02 sit over 30 min behind their mtime, measured 12-02 21h4x); a byline in another
+ * format (`Le` capitalised, English, a time before the date: review 1 N3, none in my 168); the first match on a title
+ * line (N4, none in the corpus); a stamp in the repeated DST hour (N5); a draft moved into out/ keeps its mtime (N6).
+ * The clock is this PROCESS's local time (its TZ), which the refusal names. Measured 2026-12-02 over exchange/*\/out:
+ * 168 letters, 107 bylines and 95 names read, 19 letters late (153's 16 min; 10-25's "01h30" written 00:45:25; 3 of the
+ * 19 by under a minute). Over exchange/*\/in, the peers' letters this tool never rings: 15 of 174 late, 5 by under a minute.
  */
 export function lateStamps(path, mtimeMs, head = null) {
 	const late = []
 	const at = (y, mo, d, h, mi) => new Date(+y, +mo - 1, +d, +h, +mi).getTime()
 	const n = basename(path).match(NAME)
 	if (n && at(...n.slice(1, 6)) > mtimeMs) {
-		const fixed = `${n[1]}-${n[2]}-${n[3]}-${clock(mtimeMs).hhmm}${basename(path).slice(n[0].length)}`
-		late.push({ where: "the file name", said: `${n[4]}h${n[5]}`, fixed })
+		const rest = basename(path).slice(n[0].length), minute = Math.floor(mtimeMs / 60_000) * 60_000
+		let fixed = null
+		for (let k = 0; k <= 60 && !fixed; k++) {
+			const c = clock(minute - k * 60_000), name = `${c.ymd}-${c.hhmm}${rest}`
+			if (!existsSync(join(dirname(path), name))) fixed = name
+		}
+		late.push({ where: "the file name", said: `${n[1]}-${n[2]}-${n[3]} ${n[4]}h${n[5]}`, fixed })
 	}
-	let text = head
-	if (text === null) { try { text = readFileSync(path, "utf8").split("\n").slice(0, 15).join("\n") } catch { text = "" } }
-	const b = text.match(BYLINE)
+	const b = (head ?? headOf(path)).match(BYLINE)
 	if (b) {
 		const [y, mo, d] = b[3] ? [b[3], b[2], b[1]] : [b[4], b[5], b[6]]
-		if (at(y, mo, d, b[7], b[9]) > mtimeMs) late.push({ where: "the byline", said: `${b[7]}${b[8]}${b[9]}` })
+		const date = b[3] ? `${b[1]}/${b[2]}/${b[3]}` : `${b[4]}-${b[5]}-${b[6]}`
+		const fmt = `+${b[3] ? "%d/%m/%Y" : "%Y-%m-%d"} ${b[8] === ":" ? "%H:%M" : "%Hh%M"}`
+		if (at(y, mo, d, b[7], b[9]) > mtimeMs) late.push({ where: "the byline", said: `${date} ${b[7]}${b[8]}${b[9]}`, fmt })
 	}
 	return late
 }
