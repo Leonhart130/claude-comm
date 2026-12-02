@@ -6270,3 +6270,19 @@ written only when the spawn that carried them ran. (2) `stubNotices` showed four
 fires the five through a git that exits 1 having printed a tracked file. The bus now shows six - the stub's push sites, and a
 seventh reddens A138 before it is dropped in the field; one digit, the bus still 57 998 B. The worst case handed at one start is
 now five notices, up to 10 000 characters before the mail.
+
+**Round 2 - the one string (review `exchange/notice-cut-review/frozen/REVIEW-notice-cut-1.md`, all accepted).** Claude Code hands a
+SessionStart `additionalContext` over 10 000 characters to the model as a file path and a 2 000-character preview (the leader,
+2.1.334: 9 500 whole, 10 500 not), and the bus writes ONE string, the mail first. Round 1 sized the note against E2BIG, never
+against that string: with legal inputs it crossed, 5 of 8 mails drained unseen, the note marked seen (F1, blocks). **The stub now
+captures what the bus printed** and bounds it at `CONTEXT_MAX` 9 500: past it the notices go, the last pushed first, replaced by
+one line naming them (the release note with where to read it now); the mail is never cut; any fault hands on the bus's bytes. A
+mark is written only for text in the string handed on, under the bound, from a bus that exited 0 - which also closes F2 (a bus
+that exits 0 having printed nothing marked everything) and F6 (a notice past the bus's count is named, not dropped). **The mail
+alone must then fit:** the worst the bus's own `send` can make was 10 107 at `MAX_RENDER` 8 (pre-existing, efdca9b too); at 6
+it is 7 735 - one digit, A140. F3: the 2 400 counts the body as written, so depth no longer cuts. F4: the two entries over 2 400
+before the bound are exempt by label, so main is green at merge. F5: the CHANGELOG is split on release headings only, and the
+gate reads an entry with its own line scan. F7: the introduction's team line, the one unbounded part, is cut with a pointer to
+`team.mjs`; every net says when it cuts. F8: selftest's ARM C measures the string as the model gets it (built, not run). F9-F11:
+an unknown last start is said; the composition's guarantees armed; a pointer that is no file fails its leg. **Found, not fixed:**
+a hand-written message file's `ts` and `from` are rendered unbounded and unsanitized - no constant bounds that nudge (bus bytes).
