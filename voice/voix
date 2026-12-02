@@ -1,0 +1,55 @@
+#!/bin/sh
+# Claude Toolbox VOICE - start and stop the listener, one command each (README.md, in French, for the owner).
+#
+#   voice/voix start            the listener starts; "J'écoute." in the headset once Whisper is loaded (~5-10 s)
+#   voice/voix stop             it stops ("J'arrête d'écouter.")
+#   voice/voix status           running or not, and who is registered (the chef's session)
+#   voice/voix install          writes the service into ~/.config/systemd/user/ (the headset's NAMES pinned in it: plug the
+#                               headset first, it must be the default source and sink) and its failure sound; starts nothing
+#   voice/voix render <file>    the service as install would write it, into <file> (a check; nothing installed)
+set -eu
+HERE=$(cd "$(dirname "$0")" && pwd)
+UNIT=claude-toolbox-voice.service
+CACHE=${VOICE_CACHE:-$HOME/.cache/claude-toolbox-voice}
+# measured 12-02 (exchange/BUILD-voice-soiree.md): the service tree peaks at 1 821 MiB RSS, Piper adds ~160 MiB per reading
+MEMORYMAX=${VOICE_MEMORYMAX:-3G}
+
+render() {
+	src=${VOICE_SOURCE:-$(pactl get-default-source)}
+	snk=${VOICE_SINK:-$(pactl get-default-sink)}
+	case "$src$snk" in *pci-*|*hdmi*) echo "voix: the default source or sink is the PC's own ($src / $snk) - plug the headset and make it the default first" >&2; exit 2;; esac
+	kit=$(command -v kitten) || { echo "voix: kitten is not on this PATH - the typist needs it" >&2; exit 2; }
+	path="$(dirname "$kit"):$(dirname "$(command -v node)"):/usr/local/bin:/usr/bin:/bin"
+	sed -e "s|@NODE@|$(command -v node)|" -e "s|@PATH@|$path|" -e "s|@VOICE@|$HERE|g" -e "s|@SOURCE@|$src|" -e "s|@SINK@|$snk|" -e "s|@MEMORYMAX@|$MEMORYMAX|" \
+		"$HERE/claude-toolbox-voice.service.in" > "$1"
+}
+
+case "${1:-}" in
+start)
+	systemctl --user start "$UNIT"
+	echo "voix: started - \"J'écoute.\" in the headset once Whisper is loaded"
+	;;
+stop)
+	systemctl --user stop "$UNIT"
+	echo "voix: stopped"
+	;;
+status)
+	systemctl --user --no-pager status "$UNIT" -n 0 || true
+	node "$HERE/voice.mjs" --check
+	;;
+install)
+	mkdir -p "$HOME/.config/systemd/user" "$CACHE/sounds"
+	render "$HOME/.config/systemd/user/$UNIT"
+	echo "La reconnaissance vocale s'est arrêtée. Elle redémarre si elle peut." | "$CACHE/piper-x/piper/piper" -q \
+		--model "$CACHE/dl/fr_FR-upmc-medium.onnx" --speaker 0 --length_scale 1.176 --output_file "$CACHE/sounds/ecoute-arretee.wav"
+	systemctl --user daemon-reload
+	echo "voix: installed $HOME/.config/systemd/user/$UNIT (not started: voix start)"
+	;;
+render)
+	render "${2:?voix render <file>}"
+	;;
+*)
+	sed -n '2,10p' "$0"
+	exit 2
+	;;
+esac

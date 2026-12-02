@@ -1,0 +1,28 @@
+# Claude Toolbox VOICE - the listener as its own systemd --user service (F7). Rendered by `voice/voix install`, which
+# fills the @…@ fields; never edited by hand in ~/.config/systemd/user/.
+#   - its own service, NOT agents.slice (the test envelope, where it would take a third and be the first OOM victim):
+#     a user service lands in app.slice;
+#   - MemoryMax: the service tree's measured peak plus a margin (exchange/BUILD-voice-soiree.md says the measure);
+#   - Restart=on-failure, and ExecStopPost plays one sound in the headset when it stopped on a failure (F3) - an OOM kill
+#     included (SERVICE_RESULT=oom-kill);
+#   - LimitCORE=0: no core dump of what was heard (F13; stt.py also sets PR_SET_DUMPABLE 0).
+[Unit]
+Description=Claude Toolbox - l'écoute vocale (micro du casque -> agent, sa réponse -> casque)
+After=pipewire.service pipewire-pulse.service wireplumber.service
+StartLimitIntervalSec=120
+StartLimitBurst=4
+
+[Service]
+Type=simple
+ExecStart=@NODE@ @VOICE@/voice.mjs
+ExecStopPost=/bin/sh @VOICE@/stop-post.sh
+# the user manager's PATH has neither kitten (the typist's keys) nor this node: measured 12-02, `systemctl --user show-environment`
+Environment=PATH=@PATH@
+Environment=VOICE_SOURCE=@SOURCE@
+Environment=VOICE_SINK=@SINK@
+Restart=on-failure
+RestartSec=3
+MemoryMax=@MEMORYMAX@
+MemorySwapMax=0
+LimitCORE=0
+TimeoutStopSec=10
