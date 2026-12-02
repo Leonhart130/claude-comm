@@ -9944,6 +9944,125 @@ syncBuiltinESMExports()
 		`positive control, one more key read is named=${keyCtl}; header setting lines ${headerSettings.length}, missing from it: ${settingNotInReadme.length ? settingNotInReadme.slice(0, 2).join(" | ") : "none"}`)
 }
 
+// A136 — THE RELEASE NOTE AN AGENT IS HANDED ARRIVES WHOLE, OR SAYS IT WAS CUT AND WHERE THE REST IS (exchange/WIP-notice-cut.md,
+// 2026-12-02). Found at the leader's boot, its SessionStart context ending mid-word: the stub cut the body at 2 400 with a marker,
+// then EVERY notice again at 1 500 before spawn, and the bus (stubNotices) at 1 500 once more - so 2026-11-29.2 (9 602 characters)
+// reached every agent as 1 500, 2 of its 8 bullets, marker and footer gone, and .seen-<agent> was written: never said again. 25 of
+// the 75 entries written by then were cut that way, measured through efdca9b's stub. Only the CURRENT entry was handed, so a
+// version skipped was never said at all. Everything through the REAL generated stub; legs:
+//   (1) THE GATE - the newest entry of THIS checkout's CHANGELOG reaches the leader and an expert two levels down whole; red names
+//       the characters over. It reddens when a note longer than the bound is stamped: shorten the note, never the bound.
+//       Positive control: (1)'s own detector, on the over-long entry of (2), says cut.
+//   (2) an over-long entry is handed cut WITH its marker (kept K of N, N counted as handed), a pointer that resolves from the
+//       agent's folder to the file holding the entry's heading, and the footer; the kept text a prefix of the body ending where a
+//       line or a word ends; the whole notice under the net. Red on the 1 500 stub: the second cut ate all three.
+//   (3) a skipped version is named: last seen x.1, now x.4 -> "x.3, x.2", newest first, with the CHANGELOG's path, no body.
+//       Controls: last seen x.3, the previous release, and a new agent that saw nothing -> no such line, the note still handed.
+//   (4) one bound: a body of exactly NOTE_BODY_MAX characters is whole and one more is cut (the control), and the BUS keeps a
+//       notice of NOTICE_MAX whole - its own cap is no lower than the stub's net, or the cut comes back one process later.
+//   (5) --release prints the spelling the hook rewrites (`node .comm/bin/<tool>.mjs`) and the bound (4) proves applied; the
+//       placeholder line stays byte-identical (A40 replaces it by its text).
+{
+	const SRC136 = readFileSync(join(PKG, "install.mjs"), "utf8")
+	const BODY = Number((/const NOTE_BODY_MAX = (\d+)/.exec(SRC136) || [])[1]), NET = Number((/\bNOTICE_MAX = (\d+)/.exec(SRC136) || [])[1])
+	const r136 = mkdtempSync(join(tmpdir(), "comm-attack-news-"))
+	atExit(() => { try { rmSync(r136, { recursive: true, force: true }) } catch {} })
+	mkdirSync(join(r136, ".comm"), { recursive: true }); mkdirSync(join(r136, "apps", "web"), { recursive: true })
+	writeFileSync(join(r136, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", web: "apps/web" } }))
+	execFileSync("node", [join(PKG, "install.mjs"), r136], { stdio: "pipe" })
+	const web136 = join(r136, "apps", "web"), instP136 = join(r136, ".comm", "INSTALLED.json"), inst136 = JSON.parse(readFileSync(instP136, "utf8"))
+	const env136 = { ...process.env, CLAUDE_COMM_RUNTIME: join(r136, "runtime") }
+	const seenP136 = (dir) => join(r136, ".comm", `.seen-${(relative(r136, dir) || "root").replace(/[^\w.-]/g, "_")}`)
+	// One start of the agent in `dir`, on `label` read from `from` (none: as installed), having last seen `seen` ("": never).
+	// What it is handed from "Claude Toolbox is now" to the end: the release note is the stub's last notice.
+	const news = (dir, { label, from, seen = "" } = {}) => {
+		writeFileSync(instP136, JSON.stringify(label ? { ...inst136, label, from } : inst136))
+		if (seen) writeFileSync(seenP136(dir), seen + "\n"); else rmSync(seenP136(dir), { force: true })
+		const o = spawnSync(process.execPath, [join(dir, ".claude", "comm-hook.mjs"), "session-start"], { cwd: dir, encoding: "utf8",
+			input: JSON.stringify({ cwd: dir, source: "startup" }), env: env136 })
+		let ctx = ""
+		try { ctx = JSON.parse(o.stdout).hookSpecificOutput.additionalContext || "" } catch {}
+		const i = ctx.indexOf("Claude Toolbox is now "); return i < 0 ? "" : ctx.slice(i)
+	}
+	const asTold = (body, dir) => body.replace(/node \.comm\/bin\//g, `node ${relative(dir, join(r136, ".comm", "bin")) || ".comm/bin"}/`)
+	const foot136 = (t) => /\n {2}Every command, generated from the installed code: (\S+) - or any tool's --help\.$/.exec(t)
+	// (1)'s detector, one function for the gate and its control: the body whole, the footer last, no cut said
+	const whole = (t, body) => !!body && t.includes(body) && !!foot136(t) && !/\n… \(cut: /.test(t)
+	const entryOf = (text, label) => { const p = text.split(/^## /m).find((e) => e.startsWith(label + " ")) || ""; return p.slice(p.indexOf("\n") + 1).trim() }
+
+	// (1) THE GATE: this checkout's newest entry, as installed
+	const label1 = String(inst136.label || "").replace(/\+unreleased$/, "")
+	const body1 = entryOf(readFileSync(join(PKG, "CHANGELOG.md"), "utf8"), label1)
+	const gate1 = [r136, web136].map((dir) => whole(news(dir), asTold(body1, dir)))
+
+	// (2) an over-long entry, with a command in it to rewrite, and two releases skipped
+	const kit136 = join(r136, "kit"), log136 = join(kit136, "CHANGELOG.md")
+	mkdirSync(kit136, { recursive: true })
+	const heading136 = (l, c) => `## ${l} — bus print \`${c.repeat(12)}\` — 2026-12-02\n\n`
+	const kitLog = (top) => `# notes\n\n${heading136("x.4", "a")}${top}\n\n${heading136("x.3", "b")}- three\n\n${heading136("x.2", "c")}- two\n\n${heading136("x.1", "d")}- one\n`
+	let longBody = ""
+	for (let i = 1; longBody.length < 9602; i++) longBody += (i > 1 ? "\n" : "") + `- bullet ${i}: \`node .comm/bin/reopen.mjs <agent> --dry-run\` says when it would reopen an agent, and why not.`
+	longBody = longBody.slice(0, 9602).trimEnd()
+	writeFileSync(log136, kitLog(longBody))
+	const longTold = asTold(longBody, web136), cutT = news(web136, { label: "x.4", from: kit136, seen: "x.1" })
+	const mark = /\n… \(cut: ([\d ]+) of ([\d ]+) characters - the whole note: (\S+), "## x\.4"\)/.exec(cutT)
+	const num136 = (s) => Number(String(s).replace(/ /g, ""))
+	const kept = mark ? cutT.slice(cutT.indexOf("\n") + 1, mark.index) : ""
+	const ptr = mark ? resolve(web136, mark[3]) : ""
+	const said2 = !!mark && num136(mark[2]) === longTold.length && num136(mark[1]) === kept.length
+	const pointer2 = !!ptr && existsSync(ptr) && readFileSync(ptr, "utf8").includes("\n## x.4 ")
+	const f2 = foot136(cutT), footer2 = !!f2 && existsSync(resolve(web136, f2[1]))
+	const clean2 = kept.length >= 0.6 * BODY && kept.length <= BODY && longTold.startsWith(kept) && /^\s/.test(longTold.slice(kept.length))
+	const net2 = cutT.length > 0 && cutT.length <= NET
+	const detectorRed = !!cutT && !whole(cutT, longTold)
+
+	// (3) skipped versions: named, newest first, where their notes are, no body; two controls
+	writeFileSync(log136, kitLog("- four, short"))
+	const sk = news(web136, { label: "x.4", from: kit136, seen: "x.1" })
+	const skLine = sk.split("\n").find((l) => /\bx\.3, x\.2\b/.test(l)) || ""
+	const skPath = (/(\/\S*CHANGELOG\.md)/.exec(skLine) || [])[1] || ""
+	const named3 = !!skLine && resolve(web136, skPath) === log136 && !/x\.4, x\.3|x\.2, x\.1/.test(skLine) && sk.includes("- four, short") && !/- three|- two|- one/.test(sk)
+	const prev3 = news(web136, { label: "x.4", from: kit136, seen: "x.3" }), fresh3 = news(web136, { label: "x.4", from: kit136 })
+	const quiet3 = prev3.includes("- four, short") && !/\bx\.[23]\b/.test(prev3) && fresh3.includes("- four, short") && !/\bx\.[123]\b/.test(fresh3)
+
+	// (4) one bound, at its edge, and the bus behind it
+	const fill = (n) => { let s = "- the bound:"; while (s.length < n) s += " word"; return s.slice(0, n).replace(/\s$/, "x") }
+	writeFileSync(log136, kitLog(fill(BODY)))
+	const atBound = Number.isFinite(BODY) && whole(news(web136, { label: "x.4", from: kit136 }), fill(BODY))
+	writeFileSync(log136, kitLog(fill(BODY + 1)))
+	const pastT = news(web136, { label: "x.4", from: kit136 }), pastBound = Number.isFinite(BODY) && !whole(pastT, fill(BODY + 1)) && /\n… \(cut: /.test(pastT)
+	const big136 = "n".repeat(Math.max(0, NET - 1) || 0) + "Z"
+	const viaBus = spawnSync(process.execPath, [join(r136, ".comm", "bin", "comm.mjs"), "hook", "session-start", "--agent-root", web136, "--notice", big136],
+		{ cwd: web136, encoding: "utf8", input: JSON.stringify({ cwd: web136, source: "startup" }), env: env136 })
+	let busCtx = ""
+	try { busCtx = JSON.parse(viaBus.stdout).hookSpecificOutput.additionalContext || "" } catch {}
+	const busKeeps = Number.isFinite(NET) && NET >= BODY && busCtx.includes(big136)
+
+	// (5) --release says the spelling and the bound, from a copy of this checkout (A40's kit)
+	const rk136 = join(r136, "relkit")
+	mkdirSync(rk136, { recursive: true })
+	cpSync(join(PKG, "install.mjs"), join(rk136, "install.mjs")); cpSync(join(PKG, "bin"), join(rk136, "bin"), { recursive: true })
+	writeFileSync(join(rk136, "CHANGELOG.md"), "# notes\n\n## old.1 — bus print `000000000000` — 2026-01-01\n\n- the old one\n")
+	const rel136 = spawnSync("node", [join(rk136, "install.mjs"), "--release", "new.1"], { encoding: "utf8" })
+	const relOut = String(rel136.stdout || "")
+	const spelled5 = /`node \.comm\/bin\/<tool>\.mjs`/.test(relOut), bound5 = Number.isFinite(BODY) && new RegExp(`\\b${BODY} characters\\b`).test(relOut)
+	const placeholder5 = readFileSync(join(rk136, "CHANGELOG.md"), "utf8").includes("- WRITE WHAT CHANGED FOR THE AGENT READING THIS, not what changed in the code.")
+
+	const over1 = body1.length - BODY
+	check("A136 the newest release note reaches every agent whole - the release gate",
+		gate1.every(Boolean) && detectorRed,
+		`${label1 || "(no label installed)"}'s entry: ${body1.length} characters, ` +
+		(!Number.isFinite(BODY) ? "NO BOUND DECLARED (install.mjs NOTE_BODY_MAX)" : over1 > 0 ? `${over1} OVER the ${BODY} handed whole - shorten the entry, never the bound` : `within the ${BODY} handed whole`) +
+		`; whole from the leader's folder=${gate1[0]}, from apps/web=${gate1[1]}; positive control, the same detector on a ${longBody.length}-character entry says cut=${detectorRed}`)
+	check("A136 a cut note says so with the whole note's address and the footer; a skipped version is named; one bound, kept by the bus, printed by --release",
+		said2 && pointer2 && footer2 && clean2 && net2 && named3 && quiet3 && atBound && pastBound && busKeeps && rel136.status === 0 && spelled5 && bound5 && placeholder5,
+		`(2) ${longTold.length} characters handed as ${cutT.length} (net ${NET}): marker kept ${mark ? mark[1] : "-"} of ${mark ? mark[2] : "-"}, counted as handed=${said2}; ` +
+		`its pointer resolves from apps/web to the entry=${pointer2}; footer intact=${footer2}; kept a prefix ending at a line or word, ${kept.length} chars=${clean2}; under the net=${net2}; ` +
+		`(3) seen x.1 -> names x.3, x.2 newest first, the CHANGELOG, no body=${named3}; controls, seen x.3 and never seen -> no such line, note handed=${quiet3}; ` +
+		`(4) a body of ${BODY} whole=${atBound}, ${BODY + 1} cut and said=${pastBound} (control); the bus keeps a ${NET}-character notice=${busKeeps}; ` +
+		`(5) --release exit ${rel136.status}, spells node .comm/bin/<tool>.mjs=${spelled5}, says ${BODY} characters=${bound5}, placeholder line unchanged=${placeholder5}`)
+}
+
 // A93 — THE USAGE READING (FINDINGS.md#usage-statusline): the statusLine writes it ON CHANGE and the bar shows it; an agent
 // at its project's threshold is told ONCE per window, its leader by a bus message pointing at the record. Every case runs
 // the GENERATED stub, the path a real session runs. ONE variable per case: the reading, the window, the config.
