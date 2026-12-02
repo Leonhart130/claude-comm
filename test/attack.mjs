@@ -5643,8 +5643,20 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	const pictured126 = (k) => picture126(k).drawn === 0 && picture126(k).line === say(k).length
 	// capDialogFirst's dialog MET: its prompt shown past the relay's own SHOWN_MS, which only a reading with no box extends (relay.mjs,
 	// the first loop's `until`) - a first reading after a 7 s dialog closed would relay on the nominal path (the review's F3).
-	// The relay's own constant, read from its source: unreadable is NaN, and NaN is red
-	const SHOWN126 = Number((/\bSHOWN_MS = (\d+)/.exec((() => { try { return readFileSync(join(PKG, "bin", "relay.mjs"), "utf8") } catch { return "" } })()) || [])[1])
+	// The relay's own constant, read from its DECLARATION - a line that starts `const SHOWN_MS =`, never a comment: digits and `_`
+	// (`5_000` is that file's style), then a `,`, a `;`, a comment or the line's end. Anything else (`5 * 1000`, `5e3`, the name not
+	// first on its line) is unread, and so is a value under the floor of 1 s: unread is NaN, and NaN is red. (The review's R2-1: `\d+`
+	// read `5_000` as 5, and a relay that never met the dialog passed 21/21.)
+	const SHOWN126 = (() => {
+		let src = ""
+		try { src = readFileSync(join(PKG, "bin", "relay.mjs"), "utf8") } catch {}
+		const m = /^const\s+SHOWN_MS\s*=\s*([\d_]+)\s*(?:[,;]|\/\/|\/\*|$)/m.exec(src), n = m ? Number(m[1].replace(/_/g, "")) : NaN
+		return n >= 1000 ? n : NaN
+	})()
+	// each pictured leg's REASON: one regex, used by the leg and printed with its verdict on the check's line (the review's R2-2: the
+	// line's 60-character `why` ended where each regex starts, so a red on the reason alone read like a green)
+	const REASON126 = { capWordsAtEnd: /in the box with it/, capDialogFirstLong: /no box was seen within 20 s/, capExactFill: /in front of it/ }
+	const reason126 = (k) => REASON126[k].test(why(k))
 	const ok126 = b95 ? {
 		startSeenThenRelayed: rec("capNominal").relayed === true && k126("capNominal", "\x01\r") && (rec("capNominal").prompt_start || {}).seen === true,
 		// refused after its Ctrl+A, the words in front of its start - or at once, on a frame drawn mid-typing that shows "yes " in front of a
@@ -5675,17 +5687,17 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		dialogAteTheKeyThenRelayed: rec("capDialogEats").relayed === true && k126("capDialogEats", "\x01\x01\r"),
 		// words typed after the prompt before its first reading: no Enter, nothing sent, said
 		// its picture asserted: no frame showed the prompt before the words came (F1 of the review: 3 frames read "shown" before)
-		wordsAtTheEndRefused: pictured126("capWordsAtEnd") && rec("capWordsAtEnd").relayed === false && k126("capWordsAtEnd", "") && /in the box with it/.test(why("capWordsAtEnd")),
+		wordsAtTheEndRefused: pictured126("capWordsAtEnd") && rec("capWordsAtEnd").relayed === false && k126("capWordsAtEnd", "") && reason126("capWordsAtEnd"),
 		// a dialog before the first reading: the box back within 20 s, relayed; past them, no Enter into it (the eleventh review).
 		// Its precondition ASSERTED, not trusted to the fake: the dialog came over the whole prompt, no frame showed any of it before (12-02:
 		// drawn per character, a loaded relay read it whole in that gap, pressed Ctrl+A and took the other path), and the relay MET it
 		dialogBeforeTheFirstReading: pictured126("capDialogFirst") && pictured126("capDialogFirstLong") && (rec("capDialogFirst").prompt || {}).shown_ms > SHOWN126 &&
 			rec("capDialogFirst").relayed === true && k126("capDialogFirst", "\x01\r") &&
-			rec("capDialogFirstLong").relayed === false && k126("capDialogFirstLong", "") && /no box was seen within 20 s/.test(why("capDialogFirstLong")),
+			rec("capDialogFirstLong").relayed === false && k126("capDialogFirstLong", "") && reason126("capDialogFirstLong"),
 		// THE THIRTEENTH REVIEW: the prompt exactly fills the box's 3 lines, a person's line hidden above it: its start asked for anyway, theirs
 		// Its picture asserted: no frame showed the person's line in view while the prompt was typed (F1 of the review: 80 of 120 frames
 		// read as somebody's words, a refusal at once, the relay right and this leg red)
-		exactFillStillChecked: pictured126("capExactFill") && say("capExactFill").length === 120 && rec("capExactFill").relayed === false && k126("capExactFill", "\x01\x05") && /in front of it/.test(why("capExactFill")),
+		exactFillStillChecked: pictured126("capExactFill") && say("capExactFill").length === 120 && rec("capExactFill").relayed === false && k126("capExactFill", "\x01\x05") && reason126("capExactFill"),
 		// its positive control: the same exact fill, nothing above - the start asked for, seen, relayed
 		exactFillCleanRelayed: say("capExactFillClean").length === 120 && rec("capExactFillClean").relayed === true && k126("capExactFillClean", "\x01\r"),
 		// 800 characters, the edge: armed and relayed (a lower limit would refuse it)
@@ -5704,7 +5716,8 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		`${b95 ? "" : "THE ARM COULD NOT RUN: no kitty bench for this suite; "}` + Object.entries(ok126).map(([k, v]) => `${k}=${v}`).join("; ") +
 		ARMS.filter((k) => /^cap/.test(k)).map((k) => `; ${k}: keys ${JSON.stringify((keys(k) || "").replace(say(k), "<say>")).slice(0, 40)} "${(why(k) || (rec(k).relayed ? "relayed" : "-")).slice(0, 60)}"` +
 			(PICTURED126.includes(k) ? ` picture ${picture126(k).none ? `NONE (${picture126(k).none})` : `drawn ${JSON.stringify(picture126(k).drawn)} (0), line ${JSON.stringify(picture126(k).line)} (${say(k).length})`}` +
-				`${k === "capDialogFirst" ? `, shown_ms ${(rec(k).prompt || {}).shown_ms} (> ${SHOWN126})` : ""}` : "")).join(""))
+				`${k === "capDialogFirst" ? `, shown_ms ${(rec(k).prompt || {}).shown_ms} (> ${Number.isNaN(SHOWN126) ? "NaN: SHOWN_MS unread in bin/relay.mjs" : SHOWN126})` : ""}` +
+				`${REASON126[k] ? `, reason ${REASON126[k]} ${reason126(k)}` : ""}` : "")).join(""))
 	// A113, the relay's half - THE BUS'S OWN TEXT IN THE BOX NEVER STOPS A RELAY, AND SOMEBODY'S WORDS STILL DO. A field's leader,
 	// 11-08: two bells in its box refused its relay twice (and rung nobody), and it slept until the owner came back. One variable
 	// each against `nominal`: the box holds two whole bells, or one cut. Erased, and only that, then the same /clear and prompt.
