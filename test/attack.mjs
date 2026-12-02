@@ -5703,7 +5703,8 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		!!b95 && Object.values(ok126).every(Boolean),
 		`${b95 ? "" : "THE ARM COULD NOT RUN: no kitty bench for this suite; "}` + Object.entries(ok126).map(([k, v]) => `${k}=${v}`).join("; ") +
 		ARMS.filter((k) => /^cap/.test(k)).map((k) => `; ${k}: keys ${JSON.stringify((keys(k) || "").replace(say(k), "<say>")).slice(0, 40)} "${(why(k) || (rec(k).relayed ? "relayed" : "-")).slice(0, 60)}"` +
-			(PICTURED126.includes(k) ? ` picture ${JSON.stringify(picture126(k))}${k === "capDialogFirst" ? ` shown_ms ${(rec(k).prompt || {}).shown_ms} (> ${SHOWN126})` : ""}` : "")).join(""))
+			(PICTURED126.includes(k) ? ` picture ${picture126(k).none ? `NONE (${picture126(k).none})` : `drawn ${JSON.stringify(picture126(k).drawn)} (0), line ${JSON.stringify(picture126(k).line)} (${say(k).length})`}` +
+				`${k === "capDialogFirst" ? `, shown_ms ${(rec(k).prompt || {}).shown_ms} (> ${SHOWN126})` : ""}` : "")).join(""))
 	// A113, the relay's half - THE BUS'S OWN TEXT IN THE BOX NEVER STOPS A RELAY, AND SOMEBODY'S WORDS STILL DO. A field's leader,
 	// 11-08: two bells in its box refused its relay twice (and rung nobody), and it slept until the owner came back. One variable
 	// each against `nominal`: the box holds two whole bells, or one cut. Erased, and only that, then the same /clear and prompt.
