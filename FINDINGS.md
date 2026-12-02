@@ -6300,3 +6300,13 @@ mail and a line naming every notice, with the checkout ~200 deep (`MAX_RENDER` 7
 for a notice that line names, and a 1 002-character label; A141 runs the team pointer from the leader and from an expert two
 folders down against `team.mjs`'s own line. selftest ARM C gains a positive control inside `--prove-red`, the note's marker in
 place of a deferral label that unbounded cannot exist, and `deferred` read on the third answer line (built, not run).
+
+**Round 4 (review `REVIEW-notice-cut-3.md`, disposition `DISPOSITION-notice-cut-3.md`).** Round 3's mark moved the leak, it did
+not close it: read in the notices kept, it still searched TEXT, and a kept notice can carry a deferred one's - team.mjs echoes a
+config value with `JSON.stringify` in the introduction, kept last, and the one-line version-missing notice holds nothing it
+escapes. Deferred, named, and marked: the project never heard it. A mark is now a POSITION, `i < keep.length` (the kept notices
+are always a prefix of those sent); A140 arms the reviewer's road with the real stub, bus and team.mjs. The mismatch path hands
+the bus's string on before its line (A139 (h) now carries a mail: a stub that dropped it stayed green) and never makes a string
+that fits a preview; nameOf cuts on a whole pair; the version-missing mark is compared as the file carries it (a lone surrogate
+in `from` was said at every start); A140 reads every naming of the label. selftest ARM C requires Claude Code's own cut file on
+its red side and none on its normal side (built, not run). Named: the floor passes 9 500 only at a CHANGELOG path of ~1 313.
