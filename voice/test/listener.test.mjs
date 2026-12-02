@@ -238,6 +238,7 @@ if (want("hang")) await scenario("hang", async (x) => {
 	await until(() => x.taken().includes(P2), 8000)
 	x.reply(RB)
 	await until(() => x.said().includes(forTheEar(RB)), 8000)
+	await until(() => x.ev("reading-end").length >= 2, 8000)   // reply 2's reading ends when its sound has played
 	claim("sound.unstuck", x.ev("player-stuck").length >= 1 && x.taken().includes(P2) && x.said().includes(forTheEar(RB)) && x.ev("reading-end").length >= 2,
 		JSON.stringify({ stuck: x.ev("player-stuck").length, taken: x.taken(), said: x.said(), ends: x.ev("reading-end").length }))
 }, { lim: { PLAYER_SLACK_MS: 1000, WAIT_MS: 20000 } })
