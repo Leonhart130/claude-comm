@@ -161,17 +161,28 @@ if (dryRun) {
  * had to agree with the chain's own units, and round 10's four design findings were it not agreeing (F1, F2, F6, F7). DELETED in round 11:
  * THE CHAIN'S OWN UNITS ARE ITS DEDUP (chainOf, listed by every first try), and the first try's TELL has its own, apart from the chain: this
  * line's record in .comm/wake/notified.jsonl (notifyOwner's, keyed by agent and burst; a folder other than the one that cannot be taken), read for a
- * chain's span (toldOf). Neither is the leader's box. While the lock stays untakeable: ONE CHAIN PER BURST AT A TIME (systemd's names serialise
- * every first try - a hook's, a gather's end, and since round 12 a try re-keyed to a newer burst, which arms that burst's base name and ends - and
- * the listing refuses a second chain), ONE TELL AT A FIRST TRY PER SPAN, ONE AT EACH SPENT TRY. Per AGENT: two agents' chains are two alarms each
- * (round 7 Q3). A listing that FAILS while systemd-run works arms nothing, and tells once per span all the same (round 11 F4).
+ * chain's span (toldOf). Neither is the leader's box. While the lock stays untakeable: ONE CHAIN PER BURST AT A TIME - a run is its burst's first
+ * try only under that burst's OWN NAMES (round 12 F1): its base, where systemd's name serialises it with every other first try armed there (a
+ * hook's, a close's, a gather's end, a re-keyed run's arm), or `<base>-xxxxx`, a gather's re-armed end, which every other first try's listing
+ * counts as a chain under way; a run under an earlier burst's name, by its COMM_REOPEN_TRY or by its name alone, arms this burst's base and ends -
+ * and the listing refuses a second chain. ONE TELL AT A FIRST TRY PER SPAN, its record written BEFORE the notify command runs (round 12 F4), ONE AT
+ * EACH SPENT TRY. Per AGENT: two agents' chains are two alarms each (round 7 Q3). A listing that FAILS while systemd-run works arms nothing, and
+ * tells once per span all the same (round 11 F4).
  * NAMED, NOT CLOSED: `:0`'s arm failing while the hook's arm works AND .comm/wake unwritable - a tell at every first try, one per hook-minute (a
  * triple fault), and the same with a listing that fails instead of `:0`'s arm; a STALE notified record suppresses one tell - this mail's from an
  * earlier episode within the span (the lock fixed, then untakeable again), or one dated ahead by a clock set back; THE LOCK FIXED with a chain
  * under way and a hook's first try pending beside it (round 11 F6, measured): that try takes the lock, is refused at the caps, and its retry and
  * the chain's leapfrog on the record's count - two chains for the tries left, the six spent sooner, no tell more (told_for) and no second opening
  * (the agent lock, `tried`); AN INBOX UNREADABLE, THEN READABLE mid-chain (round 11 F7, measured): its mail is a new burst, told once more - the
- * true new fact that it reads again - and its count starts again.
+ * true new fact that it reads again - and its count starts again. A NOTIFY COMMAND KILLED OR FAILING (or this run killed inside it): its record,
+ * written before it, says told - `answered: "running"`, or what it answered - and holds the tell for the span; the lesser failure, the other being
+ * two tells at once (round 12 F4, measured: owner 2). Two first tries whose listing fails, each reading toldOf before either writes - the
+ * microseconds between a read and its append, no longer the command's 5 s - tell twice. A RE-KEYED RUN WHOSE ARM OF THE BASE FAILS (systemd-run
+ * refusing it, not "already loaded") is the first try itself, under its old name, which nothing serialises with a hook's first try for the new
+ * burst: two chains if systemd-run fails for the one and works for the other, both listing before either arms. A unit's name outside this
+ * agent's (none of reopen's arms makes one: a hand-made unit, a project whose physical path changed under its timer) is not re-keyed, as before.
+ * A FAILED UNIT of a base's name left loaded (no --collect: every arm here passes it, so a hand-made one; round 12 F6, measured on 259) makes
+ * every arm of that name "already loaded" - read as pending, for ever - while the listing sees nothing.
  */
 function alarmUnrecorded(line, detail, o) {
 	wake.notifyOwner(root, cfg, agent, `réouverture : ${line}`, String(o.id || o.ts))
@@ -214,10 +225,12 @@ function armChain(a) {
 	return `a timer tries at ${hhmm(at)} (${t.unit}); its run ${toldWords(o, at)}`
 }
 // WHAT A FIRST TRY'S RUN WILL SAY to the owner and the leader, as its own dedup (toldOf) will read it at `when`: the hook's line, the dry run's, a
-// re-keyed try's (round 11 F8: they promised a tell that toldOf then held - round 9 F3's class, a promise the run does not keep)
+// re-keyed try's (round 11 F8: they promised a tell that toldOf then held - round 9 F3's class, a promise the run does not keep). AND ITS EXCEPTIONS,
+// both (round 12 F5, measured: the hook's line said "unless a chain for this mail is under way"; before its try ran, another first try for the same
+// mail - a gather's re-armed end at a listing that failed - told, and the try then found no chain, read that record, and told nobody)
 function toldWords(o, when) {
 	const t = toldOf(o), until = t ? Date.parse(t) + spanMs() : 0
-	return until > when ? `tells nobody (told at ${hhmm(Date.parse(t))}, not again before ${hhmm(until)})` : "tells the owner and the leader unless a chain for this mail is under way"
+	return until > when ? `tells nobody (told at ${hhmm(Date.parse(t))}, not again before ${hhmm(until)})` : "tells the owner and the leader unless a chain for this mail is under way or another first try has already told them of it"
 }
 if (!dryRun && !agentLock.ok && agentLock.why) {
 	const a = team.asksFor(root, agent), no = wontOpen(a), head = `its lock cannot be taken (${agentLock.why})`
@@ -231,13 +244,19 @@ if (!dryRun && !agentLock.ok && agentLock.why) {
 	// the other armed: two chains, four tells (round 11 F1, measured: owner 4 against 3). It arms the new burst's BASE name and ends: refused "already
 	// loaded", the hook's first try is pending or running, and that run is the chain's. One first try per burst at a time, by systemd's name, as for
 	// hooks; cost one wait (stepMs(0)). Its arm failing otherwise (systemd-run broken under a unit): this run is the first try, below, as before.
-	if (TRY && TRY.h !== keyHash(o)) {
+	// RE-KEYED BY ITS NAME AS WELL AS BY ITS TRY (round 12 F1, measured: a hook's first try or a gather's end for mail read meanwhile carries no
+	// COMM_REOPEN_TRY, and under its old burst's name it was the new burst's first try beside the hook's under the new base - 2 chains, owner 3
+	// against 2; `.2`'s lease, armed by ANY first try, had serialised it). The burst's own names are its base and `<base>-xxxxx` (a gather's
+	// re-armed end, which every other first try's listing counts as a chain): any other name of this agent's is an earlier burst's. A name outside
+	// this agent's (UNIT_BASE: none of reopen's arms makes one) is not re-keyed, as before - named in the header.
+	const u0 = unitOf(o), ownName = UNIT === u0 || (UNIT.startsWith(u0) && /^-[0-9a-z]{5}$/.test(UNIT.slice(u0.length)))
+	if ((TRY && TRY.h !== keyHash(o)) || (UNIT.startsWith(UNIT_BASE) && !ownName)) {
 		const b = arm(stepMs(0), o), at = Date.now() + stepMs(0)
 		if (b.ok) { say(`${head}: this try was for an earlier burst: ${b.armed ? `this mail's first try is armed at ${hhmm(at)} (${b.unit}); its run ${toldWords(o, at)}` : `a timer of this mail's is pending (${b.unit}): its run is the first try`}`); process.exit(0) }
 	}
-	// A UNIT'S RUN IS ITS CHAIN'S FIRST TRY with no COMM_REOPEN_TRY - a gather's end, a hook's arming - or a re-keyed one whose arm failed. It LISTS its
-	// burst (chainOf). A chain under way: that chain tells, not this - no tell, no retry. The listing FAILED: no timer - 🔴 never a chain on a listing
-	// that could not be read, a second chain being what it is read for - but the TELL has its own dedup, readable apart: told iff toldOf holds no
+	// A UNIT'S RUN IS ITS CHAIN'S FIRST TRY with no COMM_REOPEN_TRY, under its burst's own name - a gather's end, a hook's arming - or a re-keyed one
+	// whose arm failed. It LISTS its burst (chainOf). A chain under way: that chain tells, not this - no tell, no retry. The listing FAILED: no
+	// timer - 🔴 never a chain on a listing that could not be read, a second chain being what it is read for - but the TELL has its own dedup, readable apart: told iff toldOf holds no
 	// record (round 11 F4: round 11 told nobody for as long as the listing failed; `.2` told there, undeduped). Mail nobody is ever told of is the
 	// worse failure: the agent may never reopen. Its residual is NAMED in the header: that record unwritable too, a tell at every first try.
 	if (!TRY || TRY.h !== keyHash(o)) {
