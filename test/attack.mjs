@@ -5310,6 +5310,10 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		// for `ms`, eating that key or not, a blank frame as it closes, Ctrl+A doing nothing after it; `dialogAfterEnters`: one that
 		// comes at the Nth Enter on the prompt and stays. A dialog has the keys: none reaches the box.
 		let atStart = false, dialogNow = false, blankNow = false, dialogDone = false, enters = 0, cleared = false, wordsDone = false
+		// `dialogOnPrompt`: the prompt's characters go into the box UNDRAWN until its dialog is up, so no frame shows any of it before the
+		// dialog and no reading can (12-02, clean-05 of the A126 triage: drawn per character, a loaded relay read it whole in the gap before
+		// the dialog, pressed Ctrl+A and took the other path). `promptDrawn`: the most of it any frame showed first, in `<keys>.onprompt`
+		let promptDrawn = 0
 		const WD = c.width || 40, chunks = () => { const o = []; for (let i = 0; i < line.length; i += WD) o.push(line.slice(i, i + WD)); return o }
 		const boxText = () => {
 			if (blankNow) return "\x1b[m❯ \r\n  \r\n  "
@@ -5323,9 +5327,10 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		const cursorAt = () => { if (!c.cap || blankNow) return ""; if (c.hideCursor) return "\x1b[?25l"; const ch = chunks(), shown = atStart ? ch.slice(0, c.cap) : ch.slice(-c.cap)
 			const last = shown[shown.length - 1] || ""
 			return atStart || !shown.length ? "\x1b[4;3H" : last.length >= WD ? `\x1b[${4 + shown.length};3H` : `\x1b[${4 + shown.length - 1};${3 + last.length}H` }
-		const draw = () => process.stdout.write("\x1b[2J\x1b[H" + (c.dialog || dialogNow
+		const draw = () => { if (c.dialogOnPrompt && cleared && !wordsDone) promptDrawn = Math.max(promptDrawn, line.length)
+			return process.stdout.write("\x1b[2J\x1b[H" + (c.dialog || dialogNow
 			? " Quick safety check: Is this a project you created or one you trust?\r\n\r\n ❯ No, exit\r\n   Yes, I trust this folder\r\n\r\n Enter to confirm · Esc to cancel\r\n"
-			: "\r\n\r\n" + TOP + "\r\n" + boxText() + "\r\n" + RULE + "\r\n  ⏵⏵ fake session\r\n" + cursorAt()))
+			: "\r\n\r\n" + TOP + "\r\n" + boxText() + "\r\n" + RULE + "\r\n  ⏵⏵ fake session\r\n" + cursorAt())) }
 		// on the ALTERNATE screen, as Claude Code is (4 of 4 windows, 11-15): the only screen whose cursor the bus believes - in `cap`
 		// mode only, whose scenarios have a tab each. A pane shrunk after its frame (the shared tab's splits) keeps its bottom rows on
 		// the main screen and loses them on the alternate one, which this fake never redraws (measured 11-15: drawn on 56 rows, shrunk
@@ -5363,7 +5368,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 				if (c.wordsBefore && cleared && !wordsDone && !line && ch !== "\r") { wordsDone = true; line = "yes " }
 				// `lineBefore`: somebody's line, then a newline, in the gap - one whole line of the box above the prompt (the thirteenth review)
 				if (c.lineBefore && cleared && !wordsDone && !line && ch !== "\r") { wordsDone = true; line = "hi".padEnd(WD, " ") }
-				if (ch !== "\r") { line += ch; draw(); continue }
+				if (ch !== "\r") { line += ch; if (!(c.dialogOnPrompt && cleared && !wordsDone)) draw(); continue }
 				if (pending) continue
 				// A113a: the Enter on /clear, or on the prompt every time, never reaches the box's owner
 				if (c.loseClearEnter && line === "/clear") continue
@@ -5383,7 +5388,11 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 			if (cleared && !wordsDone && line.length >= 100 && (c.wordsAfter || c.dialogOnPrompt)) {
 				wordsDone = true
 				if (c.wordsAfter) { line += " no wait"; draw() }
-				if (c.dialogOnPrompt) { dialogNow = true; draw(); setTimeout(() => { dialogNow = false; draw() }, c.dialogOnPrompt) }
+				if (c.dialogOnPrompt) {
+					dialogNow = true; draw()
+					fs.writeFileSync(c.keys + ".onprompt", JSON.stringify({ at: new Date().toISOString(), line: line.length, drawn: promptDrawn }))
+					setTimeout(() => { dialogNow = false; draw() }, c.dialogOnPrompt)
+				}
 			}
 		})
 		const t = setInterval(() => {
