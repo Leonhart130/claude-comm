@@ -285,7 +285,10 @@ if (want("failure")) await scenario("failure", async (s) => {
 	await nap(LIM.ECHO_MARGIN_MS + 500)
 	s.say("Chef, après la coupure.")
 	await until(() => c.typed().some((t) => /après/.test(t)), 10000)
-	claim("headset.lost", quiet && s.said().includes("Le casque a été coupé. Ce qui a été dit pendant est perdu.") && c.typed().some((t) => /après/.test(t)), JSON.stringify({ quiet, said: s.said().slice(n0), typed: c.typed() }))
+	// "est perdu" is the property: the phrase heard during the loss is never typed, not even after the return (round 4's hold
+	// alone would type it then; the bench mutant `headset.lost` was green against this claim without this line, 12-02 20h35)
+	const lostStaysLost = !c.typed().some((t) => /pendant/.test(t))   // "après la coupure" has "coupure" too
+	claim("headset.lost", quiet && lostStaysLost && s.said().includes("Le casque a été coupé. Ce qui a été dit pendant est perdu.") && c.typed().some((t) => /après/.test(t)), JSON.stringify({ quiet, lostStaysLost, said: s.said().slice(n0), typed: c.typed() }))
 })
 
 // ── NOTIFY: a permission dialog in the chef's window is said ────────────────────────────────────────────────────────
