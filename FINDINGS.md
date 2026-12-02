@@ -6259,4 +6259,4 @@ the introduction is paid at every start. Why 2 400: it was the body bound alread
 (this checkout's newest entry reaches the leader and an expert two levels down whole; red names the characters over - shorten
 the note, never the bound) and the mechanism (cut said, pointer, footer; skipped named; the bound at its edge, kept by the bus,
 printed by `--release`). Each leg red on efdca9b's code with the arm byte-identical, or on a one-variable mutant
-(`exchange/BUILD-notice-cut.md`). **Open:** the gate is red until an entry under 2 400 is stamped above `2026-11-29.2`.
+(`exchange/BUILD-notice-cut.md`). The same census through the new stub: 73 whole, 2 cut and said, 0 silent. **Open:** the gate is red until an entry under 2 400 is stamped above `2026-11-29.2`.
