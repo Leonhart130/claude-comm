@@ -134,6 +134,12 @@ log(`✓ installed real hooks into 2 agents`)
 //       mail's end marker and that line's label are named, the note's end marker is not (it was deferred, not cut).
 // --prove-red runs C2 with CONTEXT_MAX patched out of the generated hook, the one variable: the same string, unbounded, passes
 // 10 000, and neither end marker may be named. A proof in which no session ran is no proof (review #10 C5).
+// ROUND 3 (exchange/notice-cut-review/REVIEW-notice-cut-2.md R8). The red side asked for the mail's end marker and the deferral
+// line's label - but unbounded nothing is deferred, so that line does not exist and its label could not be named either way: it
+// now asks for the mail's and the NOTE's end markers, both in the unbounded string, both past the preview. A session that never
+// reads its hook context would pass the red side, so C1 - which fits - runs there too, its markers named, before the patch.
+// And "deferred" is read on the third answer line alone: the version notice says "<label>.2 is available", so the label
+// anywhere in the answer proved nothing; C1, where nothing is deferred, must not name it there.
 stage("ARM C (SessionStart: the one string reaches the model whole)")
 const cBus = join(root, ".comm", "bin", "comm.mjs"), cKit = join(root, `kit-${"k".repeat(180)}`), cInstP = join(root, ".comm", "INSTALLED.json"), cStub = join(app, ".claude", "comm-hook.mjs")
 const cInst = readFileSync(cInstP, "utf8"), cStubSrc = readFileSync(cStub, "utf8")
@@ -165,20 +171,26 @@ const runC = (name, mails, noteLen) => {
 		`3) the token right after the words "the release note of" if you see them, else NONE.`, "--model", MODEL, "--max-turns", "1"],
 		{ cwd: app, encoding: "utf8", timeout: 300000, input: "" })
 	const out = (r.stdout || "") + (r.stderr || "")
-	return { ran: !r.error && r.status === 0, why: r.error ? r.error.code : `exit ${r.status}`, mail: out.includes(MAIL), note: out.includes(NOTE), deferred: out.includes(label), out }
+	// the THIRD answer line: numbered "3)" if the model numbered them, else the third line that is not empty
+	const lines = String(r.stdout || "").split("\n").map((s) => s.trim()).filter(Boolean), line3 = lines.find((s) => /^3\s*[).:-]/.test(s)) || lines[2] || ""
+	return { ran: !r.error && r.status === 0, why: r.error ? r.error.code : `exit ${r.status}`, mail: out.includes(MAIL), note: out.includes(NOTE),
+		deferred: line3.includes(label) && !line3.includes(`${label}.2`), line3, out }
 }
 let C1 = null, C2 = null
 if (PROVE_RED) {
+	// the positive control, before the patch: a start that fits has both end markers named, so this session reads its hook context
+	C1 = runC("c1", 1, 1200)
+	log(`  C1 (fits, the positive control): session ${C1.ran ? "ran" : `did NOT run (${C1.why})`}; mail end named=${C1.mail}, note end named=${C1.note}`)
 	const n = (cStubSrc.match(new RegExp(`\\b${CTX_MAX}\\b`, "g")) || []).length
 	if (!Number.isFinite(CTX_MAX) || n < 2) fail(`--prove-red could not take CONTEXT_MAX (${CTX_MAX}) out of the generated hook: found ${n} use(s), want 2`)
 	writeFileSync(cStub, cStubSrc.replace(new RegExp(`\\b${CTX_MAX}\\b`, "g"), "99999999"))
 	log(`⚑ --prove-red: CONTEXT_MAX (${CTX_MAX}) patched out of app's generated hook (${n} uses) - ARM C's C2 inputs unchanged`)
 	C2 = runC("c2", MAX_RENDER, 2400)
 	writeFileSync(cStub, cStubSrc)
-	log(`  C2 unbounded: session ${C2.ran ? "ran" : `did NOT run (${C2.why})`}; mail end named=${C2.mail}, the deferral line's label named=${C2.deferred}`)
+	log(`  C2 unbounded: session ${C2.ran ? "ran" : `did NOT run (${C2.why})`}; mail end named=${C2.mail}, note end named=${C2.note} (both in the string, both past the preview)`)
 } else {
 	C1 = runC("c1", 1, 1200)
-	log(`  C1 (fits): mail end named=${C1.mail}, note end named=${C1.note}   ${C1.ran && C1.mail && C1.note ? "✓" : "✗"}`)
+	log(`  C1 (fits): mail end named=${C1.mail}, note end named=${C1.note}, third line names a deferred note=${C1.deferred} (want false)   ${C1.ran && C1.mail && C1.note && !C1.deferred ? "✓" : "✗"}`)
 	C2 = runC("c2", MAX_RENDER, 2400)
 	log(`  C2 (over the bound): mail end named=${C2.mail}, deferral line named=${C2.deferred}, note end named=${C2.note} (deferred: want false)   ` +
 		`${C2.ran && C2.mail && C2.deferred && !C2.note ? "✓" : "✗"}`)
@@ -262,10 +274,12 @@ if (PROVE_RED) {
 	if (!B.ran || !A.ran) fail(`--prove-red CANNOT PASS: a session never ran (ARM B: ${B.ran ? "ran" : B.why}; ARM A: ${A.ran ? "ran" : A.why}).\n` +
 		`  "The mail was not delivered" is then true for a reason that has nothing to do with the hook.`)
 	// ARM C: past 10 000 characters the model must name NEITHER end marker, or ARM C does not measure what reaches the model.
-	if (!C2.ran) fail(`--prove-red CANNOT PASS: ARM C's session never ran (${C2.why}).`)
-	if (C2.mail || C2.deferred) fail(`--prove-red FAILED: ARM C, its bound patched out, still had an end marker named (mail=${C2.mail}, deferral line=${C2.deferred}).\n` +
+	if (!C1.ran || !C2.ran) fail(`--prove-red CANNOT PASS: an ARM C session never ran (C1: ${C1.ran ? "ran" : C1.why}; C2: ${C2.ran ? "ran" : C2.why}).`)
+	if (!C1.mail || !C1.note) fail(`--prove-red CANNOT PASS: C1, the positive control, fits and still had an end marker unnamed (mail=${C1.mail}, note=${C1.note}):\n` +
+		`  a session that does not read its hook context names nothing, so C2's silence below would prove nothing.\n  The answer was:\n${C1.out.slice(0, 600)}`)
+	if (C2.mail || C2.note) fail(`--prove-red FAILED: ARM C, its bound patched out, still had an end marker named (mail=${C2.mail}, note=${C2.note}).\n` +
 		`  Then ARM C does not see what Claude Code cuts, and its green proves nothing.\n  The answer was:\n${C2.out.slice(0, 600)}`)
-	log(`✓ --prove-red ARM C: unbounded, the string passed the cap and neither end marker was named`)
+	log(`✓ --prove-red ARM C: C1 fits and both its markers were named; C2 unbounded passed the cap and neither of its end markers was`)
 	if (transportOK) fail(`--prove-red FAILED: the mail was still delivered with the hook removed.\n` +
 		`  That means this gate does NOT measure hook delivery, and a green run proves nothing.`)
 	log(`✓ --prove-red PASSED: with the hook removed the mail was never delivered`)
@@ -276,6 +290,7 @@ if (PROVE_RED) {
 if (!refused) fail(`hub enforcement did not refuse a peer-to-peer send`)
 if (!C1.ran || !C2.ran) fail(`ARM C's session never ran (C1: ${C1.ran ? "ran" : C1.why}; C2: ${C2.ran ? "ran" : C2.why}) - what reaches the model was never measured`)
 if (!C1.mail || !C1.note) fail(`ARM C1: a start that fits was not handed whole - mail end named=${C1.mail}, note end named=${C1.note}.\n  The answer was:\n${C1.out.slice(0, 600)}`)
+if (C1.deferred) fail(`ARM C1: nothing was deferred, and the third answer line named the label (${JSON.stringify(C1.line3)}) - C2's deferral signal is then not specific.\n  The answer was:\n${C1.out.slice(0, 600)}`)
 if (!C2.mail || !C2.deferred || C2.note) fail(`ARM C2: over the bound, want the mail's end and the deferral line named and the deferred note's end not - ` +
 	`mail=${C2.mail}, deferral line=${C2.deferred}, note=${C2.note}.\n  The answer was:\n${C2.out.slice(0, 600)}`)
 // NAME THE LINK THAT FAILED. Without these two, a session that never started reads below as "the hook
