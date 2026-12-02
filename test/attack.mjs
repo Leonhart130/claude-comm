@@ -12185,10 +12185,11 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	// THE FAKE MEASURED AGAINST A REAL CHILD (round 5's F1b): ONE probe, fixed, run twice - unfenced on real harmless children (the
 	// stub above, one per scenario, the talk beside the others), and under both fences on the recorder's fakes - and every field
 	// compared. `later` (close after a turn the exit handler queued) is compared only where the real order is fixed (a child holding
-	// stderr): with no grandchild a real close came in the exit's own turn in most runs and a turn later in some (measured: 1 of 10
-	// deaths by signal 34; a hang killed by process.kill, once) - a race between the pipes' EOF and SIGCHLD - so either is a real
-	// order, and the fake takes the later one, which runs a continuation queued in the exit handler (round 5's IW7, IW4). The stream
-	// ends are compared as sets (stderr's and stdout's order varied too).
+	// stderr): with no grandchild, a real close came in the exit's own turn or a turn later depending on the race between the pipes'
+	// EOF and SIGCHLD (measured over 79 runs of this arm: later for a hang killed by process.kill in 76, by kill(name) in 12, by
+	// kill(34)+SIGKILL in 3, by kill(15) in 1; for a child that ended itself never here, 1 of 10 for signal 34 elsewhere). Either is a
+	// real order; the fake takes the later one, which runs a continuation queued in the exit handler (round 5's IW7, IW4). The
+	// stream ends are compared as sets (stderr's and stdout's order varied too).
 	const DIFF133 = [
 		{ id: "exit 0, stdio ignore/pipe/pipe", mode: "0", stdio: ["ignore", "pipe", "pipe"] }, { id: "exit 7, default stdio", mode: "7" },
 		{ id: "SIGKILL, stdio all pipe", mode: "SIG", stdio: ["pipe", "pipe", "pipe"] }, { id: "SIGKILL, a child holding stderr", mode: "SIGKID", stdio: ["ignore", "pipe", "pipe"], turn: true },
