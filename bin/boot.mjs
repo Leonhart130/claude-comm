@@ -194,7 +194,9 @@ const FIXTURE_ENTRIES = [".gitignore", "bin", "install.mjs", "test", "CLAUDE.md"
 function newestRelease(root) {
 	let text
 	try { text = readFileSync(join(root, "CHANGELOG.md"), "utf8") } catch (e) { return { why: `CHANGELOG.md unreadable (${(e && e.code) || "?"})` } }
-	// install.mjs's own split (`releases()`), never a lookahead: the newest entry is the first one.
+	// Split on EVERY "## " line and take the first part that opens with a release heading: the newest release, the same one
+	// install.mjs's releases() reads first - it splits on release headings only (a lookahead), and a "## " subheading inside an
+	// entry is a part this loop skips, never a release.
 	for (const part of text.split(/^## /m).slice(1)) {
 		const m = /^(\S+) — bus print `[0-9a-f]{12}`(?: — (\d{4}-\d{2}-\d{2}))?/.exec(part)
 		if (m) return m[2] ? { label: m[1], day: m[2] } : { label: m[1], why: `release ${m[1]} carries no date` }
