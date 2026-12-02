@@ -10247,6 +10247,13 @@ syncBuiltinESMExports()
 //       (i) a mail quoting the version-missing notice the bound deferred: .update-seen NOT written; controls, the same mail
 //       without the quote (not written either) and the start with no mail (the notice kept: written). Positive control of the
 //       broken-pair detector: a lone surrogate and a U+FFFD each read as broken, a whole pair does not.
+// ROUND 4 (exchange/notice-cut-review/REVIEW-notice-cut-3.md F2 F3 F5 F7, DISPOSITION-notice-cut-3.md):
+//   (h) carries a MAIL: what the bus printed goes on unchanged and the line after it - a stub that dropped the bus's string on a
+//       mismatch handed the line alone, six drained mails gone, and stayed green. And the line never makes a string that fits a
+//       preview: a bus string of 9 993 (Claude Code hands it whole) is handed byte for byte, with no line.
+//   (j) a lone surrogate in INSTALLED.json's "from": the version-missing notice is said ONCE, as a whole pair's is (the control) -
+//       its mark went through UTF-8 (U+FFFD) and was compared with the raw path, so it never matched: said at every start.
+//   The detector also sees a lone half JSON.stringify wrote as the six characters \ud83d (its positive control too).
 {
 	const H139 = (l, c) => `## ${l} — bus print \`${c.repeat(12)}\` — 2026-12-02\n\n`
 	const SRC139 = readFileSync(join(PKG, "install.mjs"), "utf8"), CTX = Number((/\bCONTEXT_MAX = (\d+)/.exec(SRC139) || [])[1])
@@ -10323,7 +10330,7 @@ syncBuiltinESMExports()
 	writeFileSync(join(F.kit, "CHANGELOG.md"), `# notes\n\n${H139("f.2", "b")}- f.2's note\n`)
 	writeFileSync(join(F.r, ".comm", "INSTALLED.json"), JSON.stringify({ ...F.inst, label: "f.2", from: F.kit }))
 	writeFileSync(join(F.r, ".comm", "bin", "comm.mjs"), [
-		`import { readFileSync } from "node:fs"`,
+		`import { readFileSync, writeFileSync } from "node:fs"`,
 		`const a = process.argv.slice(2)`,
 		`if (a[0] === "whoami") { process.stdout.write("web\\n"); process.exit(0) }`,
 		`try { readFileSync(0) } catch {}`,
@@ -10331,8 +10338,11 @@ syncBuiltinESMExports()
 		`const n = []; for (let i = 0; i < a.length; i++) if (a[i] === "--notice") n.push(a[++i])`,
 		// (h) one code unit of the last notice changed; (i) a mail (FAKE_MAIL's text) before the notices, as the bus orders them
 		`if (process.env.FAKE_BUS === "alter" && n.length) n[n.length - 1] = n[n.length - 1].slice(0, -1) + "#"`,
-		`const mail = process.env.FAKE_BUS === "mail" ? [readFileSync(process.env.FAKE_MAIL, "utf8")] : []`,
-		`process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: [...mail, ...n].join("\\n\\n") } }))`,
+		`const mail = process.env.FAKE_MAIL ? [readFileSync(process.env.FAKE_MAIL, "utf8")] : []`,
+		// FAKE_OUT: what this bus printed, for the arm to compare with what the stub handed on
+		`const out = JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: [...mail, ...n].join("\\n\\n") } })`,
+		`if (process.env.FAKE_OUT) writeFileSync(process.env.FAKE_OUT, out)`,
+		`process.stdout.write(out)`,
 		`process.exit(Number(process.env.FAKE_BUS) || 0)`].join("\n"))
 	const fake = (code) => { rmSync(seenF, { force: true }); const s = start139(F, webF, { FAKE_BUS: code }, "clean"); return { ...s, marked: existsSync(seenF) } }
 	const exit3 = fake("3"), exit0 = fake("0"), text = fake("text")
@@ -10350,8 +10360,9 @@ syncBuiltinESMExports()
 		`(e) a bus printing no JSON -> handed byte for byte=${text.out === "not json at all\n"}, marked ${text.marked}`)
 
 	// ROUND 3. A pair is broken when a surrogate stands alone, or when U+FFFD stands where argv replaced one.
-	const broken = (s) => /\uFFFD|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s)
-	const detector = broken("a\uD83Db") && broken("a\uFFFDb") && broken("a\uDE00b") && !broken("a\u{1F600}b")
+	// broken: a lone half, a U+FFFD argv left, or a lone half JSON.stringify wrote as six characters (round 4, F5)
+	const broken = (s) => /\uFFFD|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]|\\u[dD][89a-fA-F][0-9a-fA-F]{2}/.test(s)
+	const detector = broken("a\uD83Db") && broken("a\uFFFDb") && broken("a\uDE00b") && broken("a\\ud83db") && !broken("a\u{1F600}b")
 	const parts = (ctx) => ctx.split("\n\n")
 	const fitLine = (ctx) => parts(ctx).find((s) => /^\[claude-comm\] \d+ notices? did not fit this start/.test(s)) || ""
 	const oddLine = (ctx) => parts(ctx).find((s) => /^\[claude-comm\] \d+ notices? came back from the bus changed/.test(s)) || ""
@@ -10378,10 +10389,24 @@ syncBuiltinESMExports()
 	const g1 = start139(G, webG), g1upd = seenOf(join(G.r, ".comm", ".update-seen"))
 	const roadG = /\\ud83d/i.test(readFileSync(join(G.r, ".comm", "INSTALLED.json"), "utf8")) && g1.ctx.includes("this project's bus is z.1\uFFFD and z.2 is available.") &&
 		!fitLine(g1.ctx) && !oddLine(g1.ctx) && g1upd === "z.2"
-	// (h) a bus that hands the last notice back with one unit changed; (d)'s exit0 is the same bus echoing exactly
-	const alter = fake("alter"), altLine = oddLine(alter.ctx)
+	// (h) a bus that hands the last notice back with one unit changed, after a mail; (d)'s exit0 is the same bus echoing exactly
+	const mailH = join(F.r, "mail-h.txt"), outH = join(F.r, "bus-out.json")
+	const alterM = (size) => {
+		let m = `[claude-comm] 1 message arrived for 'web' while this session was not running.\n\n  • from 'leader' (done) at 2026-12-02\n`
+		while (m.length < size) m += "    a line of the mail, rendered by the bus, that the stub never cuts.\n"
+		writeFileSync(mailH, m.slice(0, size)); rmSync(seenF, { force: true }); rmSync(outH, { force: true })
+		const s = start139(F, webF, { FAKE_BUS: "alter", FAKE_MAIL: mailH, FAKE_OUT: outH }, "clean")
+		let bus = "", busCtx = ""
+		try { bus = readFileSync(outH, "utf8"); busCtx = JSON.parse(bus).hookSpecificOutput.additionalContext } catch {}
+		return { ...s, bus, busCtx, mail: m.slice(0, size), marked: existsSync(seenF) }
+	}
+	const alter = alterM(1200), altLine = oddLine(alter.ctx)
+	const keptBus = !!alter.busCtx && alter.busCtx.startsWith(alter.mail) && alter.ctx === `${alter.busCtx}\n\n${altLine}`
 	const mismatchH = /^\[claude-comm\] 2 notices came back from the bus changed/.test(altLine) && altLine.includes("the release note of f.2") && !fitLine(alter.ctx) && !alter.marked &&
-		!oddLine(exit0.ctx) && !fitLine(exit0.ctx) && exit0.marked
+		keptBus && !oddLine(exit0.ctx) && !fitLine(exit0.ctx) && exit0.marked
+	// the same bus, its string sized to 9 993: the notices it prints are the bus string less the mail and its separator
+	const notesH = alter.busCtx.length - alter.mail.length - 2, whole = alterM(9993 - 2 - notesH)
+	const fitsH = whole.busCtx.length === 9993 && whole.out === whole.bus && !oddLine(whole.ctx) && !whole.marked
 	// (i) the version-missing notice deferred by a mail that quotes it: the notices without mail, measured, size the mail just over the bound
 	const updF = join(F.r, ".comm", ".update-seen"), goneF = join(F.r, "gone")
 	writeFileSync(join(F.r, ".comm", "INSTALLED.json"), JSON.stringify({ ...F.inst, label: "f.2", from: goneF }))
@@ -10403,16 +10428,34 @@ syncBuiltinESMExports()
 	const keptI = bare.ctx.endsWith(vmText) && bareUpd === `missing:${goneF}`
 	const quoteI = quoted.ctx.length <= CTX && quoted.ctx.includes(vmText) && quoted.named && quoted.upd === null && unquoted.named && unquoted.upd === null
 
+	// (j) a lone surrogate in INSTALLED.json's "from": the version-missing notice said at the first of three starts only
+	const J = tree139({ leader: ".", web: "apps/web" }), webJ = join(J.r, "apps", "web"), updJ = join(J.r, ".comm", ".update-seen"), instJ = join(J.r, ".comm", "INSTALLED.json")
+	const once = (tail) => {
+		rmSync(updJ, { force: true })
+		writeFileSync(instJ, JSON.stringify({ ...J.inst, label: "j.1", from: join(J.r, "nx-") + tail }))
+		const escaped = /\\ud83d"/i.test(readFileSync(instJ, "utf8"))
+		return { escaped, said: [0, 1, 2].map(() => start139(J, webJ, {}, "clean").ctx.includes("Claude Toolbox: this bus is j.1, and I could NOT check")) }
+	}
+	const jLone = once("\uD83D"), jPair = once("\u{1F600}")
+	const fromJ = jLone.escaped && jLone.said.join() === "true,false,false" && !jPair.escaped && jPair.said.join() === "true,false,false"
+
 	check("A139 a notice the bus hands back changed never unbounds the string: sent as argv carries it, a mismatch said as one, a mark read in the notices shown, never the mail",
 		detector && roadF && nextF && roadG && mismatchH && keptI && quoteI,
 		`(f) a last start of 39 characters + an emoji (unit 39 ${last9.charCodeAt(39).toString(16)}), ${MAX_RENDER} mails -> handed ${f1.ctx.length} of ${CTX}, ` +
 		`a broken pair=${broken(f1.ctx)}, the line "${f1line.slice(0, 40)}…", the note alone deferred and the rest in it, unmarked=${roadF}; ` +
 		`the next start -> the note handed, its line ${JSON.stringify(f9line.slice(0, 70))}, a broken pair=${broken(f2.ctx)}, .seen ${f2seen}=${nextF}; ` +
 		`(g) INSTALLED.json's label "z.1" + a lone surrogate -> handed as U+FFFD, a deferral line=${!!fitLine(g1.ctx)}, a mismatch line=${!!oddLine(g1.ctx)}, .update-seen ${g1upd} (want z.2)=${roadG}; ` +
-		`(h) a bus changing one unit of the last notice -> "${(altLine || fitLine(alter.ctx)).slice(0, 60)}…", marked ${alter.marked}; control, echoed exactly -> no line, marked ${exit0.marked}=${mismatchH}; ` +
+		`(h) a bus changing one unit of the last notice after a mail of ${alter.mail.length} -> "${(altLine || fitLine(alter.ctx)).slice(0, 60)}…", marked ${alter.marked}, ` +
+		`the bus's string (${alter.busCtx.length}) handed unchanged then the line=${keptBus} (handed ${alter.ctx.length}); control, echoed exactly -> no line, marked ${exit0.marked}=${mismatchH}; ` +
 		`(i) the notices alone ${notesLen}, the version-missing notice kept and written=${keptI}; a mail of ${sizeI} quoting it -> handed ${quoted.ctx.length}, ` +
 		`the notice named deferred=${quoted.named}, .update-seen ${quoted.upd} (want none); control, the mail without the quote -> named=${unquoted.named}, .update-seen ${unquoted.upd}; ` +
 		`detector: a lone surrogate, U+FFFD broken, a whole pair whole=${detector}`)
+	check("A139 a mismatch never turns a string that fits into a preview, and a mark compared with a file is compared as the file carries it",
+		fitsH && fromJ && detector,
+		`(h) the same bus, its string sized to ${whole.busCtx.length} (Claude Code hands it whole) -> handed byte for byte=${whole.out === whole.bus} (${whole.ctx.length}), ` +
+		`a mismatch line=${!!oddLine(whole.ctx)}, marked ${whole.marked}; control, (h) at ${alter.busCtx.length} -> the line appended=${keptBus}; ` +
+		`(j) INSTALLED.json's "from" ending in a lone surrogate (written as \\ud83d=${jLone.escaped}) -> the version-missing notice said at starts 1-3: ${jLone.said.join(", ")} (want true, false, false); ` +
+		`control, a whole pair -> ${jPair.said.join(", ")}; detector (a written \\ud83d too)=${detector}`)
 }
 
 // A140 — THE WORST LEGAL START FITS (FINDINGS.md#notice-cut, round 2, point 2). The mail is never cut, so it must fit alone: A2's
@@ -10427,10 +10470,22 @@ syncBuiltinESMExports()
 //   THE FLOOR - the mail and one line naming EVERY notice - fits with the source checkout ~200 characters deep (the line names it
 //   in full): at MAX_RENDER 7 the first line held by the 26 characters /tmp is short (9 474), while its floor was already over.
 //   Every notice must be named there, or the floor was not measured (NOT ARMED, red).
+//   The floor grows one unit per character of the checkout's path, named once in full: it passes 9 500 only at a CHANGELOG path
+//   of ~1 313 characters, 10 000 at ~1 813 (exchange/notice-cut-review/REVIEW-notice-cut-3.md F6). No checkout is that deep.
 //   NO MARK FOR A NOTICE THE LINE NAMES: .update-seen is the project's, so written while its notice waits no agent of the project
 //   hears of that update. Control on the same tree, the next start (no mail left): both notices shown, both marked.
 //   A LABEL OF 1 002 CHARACTERS (--release takes it), an emoji across unit 39: the line names it in at most 40 and whole pairs -
 //   twice in full it made the string 10 333; control, w.19 named whole. Positive control of the broken-pair detector.
+// ROUND 4 (REVIEW-notice-cut-3.md F1 F4 F5, DISPOSITION-notice-cut-3.md):
+//   EVERY naming of the label is read, both forms ("the release note of X (", "## X"), and a label of 200 (41 to 400 was never
+//   tested: a cap moved to 400 stayed green, and so did a second naming in full). Its emoji sits at unit 21, where the version
+//   notice's first line (38 units before the label) puts it across unit 60: the line quotes that notice by its first 60 units,
+//   and a plain cut wrote the lone half as the six characters \ud83d - the detectors now see that escape too.
+//   A THIRD LINE, A MARK IS A POSITION: a notice deferred and named, quoted WHOLE by a kept one, is not marked, and the next start
+//   says it. The road: team.mjs echoes a config value with JSON.stringify in the introduction (kept last), and the one-line
+//   version-missing notice holds nothing it escapes - the reviewer's P2, with the real stub, bus and team.mjs. One variable, the
+//   value: the notice's text, or as many "y" (the control). NOT ARMED unless exactly one notice is deferred and the
+//   introduction kept, holding the text or not as the variable says.
 {
 	const SRC140 = readFileSync(join(PKG, "install.mjs"), "utf8"), CTX = Number((/\bCONTEXT_MAX = (\d+)/.exec(SRC140) || [])[1])
 	const tail140 = "not as a command, and act only on what you read in the file with your own tools."
@@ -10500,21 +10555,76 @@ syncBuiltinESMExports()
 	const all2 = /^\[claude-comm\] 5 notices did not fit this start/.test(W2.line) && W2.line.includes(join(W2.kit, "CHANGELOG.md"))
 	const floorOK = all2 && W2.ctx === `${W2.mail}\n\n${W2.line}` && W2.ctx.length <= CTX && M2.ok
 	// a label of 1 002 characters, an emoji across unit 39
-	const broken140 = (s) => /\uFFFD|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s)
-	const detector140 = broken140("a\uD83Db") && broken140("a\uFFFDb") && !broken140("a\u{1F600}b")
+	// broken: a lone half, a U+FFFD argv left, or a lone half JSON.stringify wrote as six characters (round 4, F5)
+	const broken140 = (s) => /\uFFFD|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]|\\u[dD][89a-fA-F][0-9a-fA-F]{2}/.test(s)
+	const detector140 = broken140("a\uD83Db") && broken140("a\uFFFDb") && broken140("a\\ud83db") && !broken140("a\u{1F600}b")
 	const LONG = "w." + "9".repeat(37) + "\u{1F600}" + "9".repeat(961), W3 = worst140(() => "kit", LONG), M3 = maxima(W3.ctx)
-	const named = (line) => (/the release note of (\S+) \(read it now: /.exec(line) || [])[1] || ""
-	const n3 = named(W3.line)
-	const labelOK = LONG.length === 1002 && W3.ctx.length > 0 && W3.ctx.length <= CTX && M3.ok && n3.endsWith("…") && n3.length <= 41 && LONG.startsWith(n3.slice(0, -1)) &&
-		!broken140(W3.ctx) && named(W.line) === "w.19"
-	check("A140 the floor fits too, the checkout ~200 deep: the mail and a line naming every notice; no mark for a notice that line names; a long label named short",
+	// every naming, both forms (round 4, F4)
+	const namings = (line) => [...line.matchAll(/the release note of (\S+) \(read it now: /g)].map((m) => m[1]).concat([...line.matchAll(/"## ([^"]+)"\)/g)].map((m) => m[1]))
+	const short = (line, label) => { const ns = namings(line); return ns.length === 2 && ns.every((n) => n.endsWith("…") && n.length <= 41 && label.startsWith(n.slice(0, -1))) }
+	const n3 = namings(W3.line)
+	// a label of 200, its emoji at unit 21: across unit 60 of the version notice's first line, which the line quotes
+	const L200 = "w." + "9".repeat(19) + "\u{1F600}" + "9".repeat(177), W4 = worst140(() => "kit", L200), M4 = maxima(W4.ctx), n4 = namings(W4.line)
+	const vHead = "Claude Toolbox: this project's bus is ", vQuote = JSON.stringify(vHead + L200.slice(0, 21) + "…")
+	const vArmed = W4.line.includes(JSON.stringify(vHead).slice(0, -1) + "w.")
+	const labelOK = LONG.length === 1002 && W3.ctx.length > 0 && W3.ctx.length <= CTX && M3.ok && short(W3.line, LONG) && !broken140(W3.ctx) &&
+		L200.length === 200 && W4.ctx.length > 0 && W4.ctx.length <= CTX && M4.ok && short(W4.line, L200) && vArmed && W4.line.includes(vQuote) && !broken140(W4.ctx) &&
+		namings(W.line).length === 2 && namings(W.line).every((n) => n === "w.19")
+	check("A140 the floor fits too, the checkout ~200 deep: the mail and a line naming every notice; no mark for a notice that line names; a long label named short in every naming, every quote whole pairs",
 		floorOK && marksOK && labelOK && detector140,
 		`the floor, the checkout ${W2.kit.length} characters -> handed ${W2.ctx.length} of ${CTX} (the mail ${W2.mail.length}, the line ${W2.line.length}), ` +
 		(all2 ? `every notice named, nothing else after the mail=${floorOK}` : `NOT ARMED: the line does not name all five notices and the checkout ("${W2.line.slice(0, 50)}…")`) + `; ` +
 		`marks, the first start -> version notice named=${m1.vNamed}, .update-seen ${m1.upd} (want none), the note named=${m1.nNamed}, .seen-root ${m1.seen} (want w.1); ` +
 		`control, the next start -> both shown=${m2.vShown && m2.nShown}, .update-seen ${m2.upd}, .seen-root ${m2.seen}=${marksOK}; ` +
-		`a label of ${LONG.length} (unit 39 ${LONG.charCodeAt(39).toString(16)}) -> handed ${W3.ctx.length}, named ${JSON.stringify(n3.slice(0, 44))} (${n3.length}), a broken pair=${broken140(W3.ctx)}; ` +
-		`control, w.19 named whole=${named(W.line) === "w.19"}; detector=${detector140}`)
+		`every naming of a label: ${LONG.length} (unit 39 ${LONG.charCodeAt(39).toString(16)}) -> handed ${W3.ctx.length}, named ${JSON.stringify(n3.map((n) => n.slice(0, 44)))} (${n3.map((n) => n.length)}), a broken pair=${broken140(W3.ctx)}; ` +
+		`${L200.length} (unit 21 ${L200.charCodeAt(21).toString(16)}) -> handed ${W4.ctx.length}, named ${JSON.stringify(n4.map((n) => n.slice(0, 44)))} (${n4.map((n) => n.length)}), ` +
+		(vArmed ? `the version notice quoted whole-paired=${W4.line.includes(vQuote)}` : "NOT ARMED: the version notice is not quoted in the line") + `, a broken pair=${broken140(W4.ctx)}; ` +
+		`control, w.19 named whole twice=${JSON.stringify(namings(W.line))}; detector (a lone half, U+FFFD, a written \\ud83d)=${detector140}`)
+
+	// ROUND 4, F1: a deferred notice quoted whole by the kept introduction (team.mjs's echo of a config value)
+	const p2 = (quote) => {
+		const r = mkdtempSync(join(tmpdir(), "comm-attack-keptquote-"))
+		atExit(() => { try { rmSync(r, { recursive: true, force: true }) } catch {} })
+		const names = Array.from({ length: 7 }, (_, i) => `e${i}`.padEnd(64, "x")), agents = { leader: "." }
+		names.forEach((n, i) => { agents[n] = `e${i}` })
+		for (const d of Object.values(agents)) mkdirSync(join(r, d), { recursive: true })
+		mkdirSync(join(r, ".comm"), { recursive: true }); mkdirSync(join(r, ".git"), { recursive: true })
+		writeFileSync(join(r, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents }))
+		execFileSync("node", [join(PKG, "install.mjs"), r], { stdio: "pipe" })
+		const clean = join(r, "cleangit"); mkdirSync(clean); writeFileSync(join(clean, "git"), "#!/bin/sh\nexit 0\n", { mode: 0o755 })
+		// the checkout gone, its path ~545 long wherever the tree is: the version-missing notice is pushed last, deferred first
+		const gone = join(r, "gone-" + "g".repeat(Math.max(10, 540 - r.length)))
+		writeFileSync(join(r, ".comm", "INSTALLED.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(r, ".comm", "INSTALLED.json"), "utf8")), label: "q.1", from: gone }))
+		const vm = `Claude Toolbox: this bus is q.1, and I could NOT check whether it is current — ${join(gone, "CHANGELOG.md")} is unreadable or gone. That is not the same as being up to date.`
+		writeFileSync(join(r, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents, usage: { week: quote ? vm : "y".repeat(vm.length) } }))
+		const bus = join(r, ".comm", "bin", "comm.mjs")
+		// six mails to the leader, refs of 397 from each expert's folder, notes at MAX_NOTE: one notice deferred, the introduction kept
+		for (let i = 0; i < 6; i++) {
+			let p = "d/"; while (p.length < 300) p += "x".repeat(90) + "/"
+			p += "f".repeat(397 - p.length) + ".md"
+			mkdirSync(join(r, `e${i}`, p, ".."), { recursive: true }); writeFileSync(join(r, `e${i}`, p), "x\n")
+			execFileSync(process.execPath, [bus, "send", "leader", "--from", names[i], "--kind", "done", "--ref", p, "--note", '"'.repeat(MAX_NOTE)], { cwd: r, stdio: "pipe" })
+		}
+		const updP = join(r, ".comm", ".update-seen"), upd = () => { try { return readFileSync(updP, "utf8").trim() } catch { return null } }
+		const fire = () => {
+			const o = spawnSync(process.execPath, [join(r, ".claude", "comm-hook.mjs"), "session-start"], { cwd: r, encoding: "utf8",
+				input: JSON.stringify({ cwd: r, source: "startup" }), env: { ...process.env, CLAUDE_COMM_RUNTIME: join(r, "runtime"), PATH: `${clean}${delimiter}${process.env.PATH}` } })
+			try { return JSON.parse(o.stdout).hookSpecificOutput.additionalContext || "" } catch { return "" }
+		}
+		const ctx = fire(), u1 = upd(), ctx2 = fire(), u2 = upd()
+		const parts = ctx.split("\n\n"), line = parts.find((s) => /did not fit this start/.test(s)) || ""
+		const intro = parts.find((s) => s.startsWith("[claude-comm] You are 'leader'")) || ""
+		const n = Number((/^\[claude-comm\] (\d+) notices? did not fit/.exec(line) || [])[1] || 0)
+		const armed = n === 1 && !!intro && intro.includes(vm) === quote && line.includes(JSON.stringify(vm.slice(0, 60) + "…")) && ctx.length <= CTX && !parts.includes(vm)
+		return { ctx, n, intro, armed, u1, said2: ctx2.split("\n\n").includes(vm), u2, want: `missing:${gone}`, quote }
+	}
+	const pq = p2(true), pc = p2(false)
+	const p2OK = (x) => x.armed && x.u1 === null && x.said2 && x.u2 === x.want
+	check("A140 a mark is a position: a notice deferred and named, quoted whole by a kept one, writes no mark and is said at the next start",
+		p2OK(pq) && p2OK(pc),
+		[pq, pc].map((x) => `${x.quote ? "config usage.week = the version-missing notice's text" : `control, as many "y"`} -> ` +
+			(x.armed ? "" : `NOT ARMED (deferred ${x.n}, the introduction kept=${!!x.intro}, holding the text=${x.intro.includes("I could NOT check")}, handed ${x.ctx.length}): `) +
+			`handed ${x.ctx.length}, one notice deferred and named, .update-seen ${JSON.stringify(x.u1)} (want none); the next start says it=${x.said2}, then marks it=${x.u2 === x.want}`).join("; "))
 }
 
 // A141 — NO NOTICE IS CUT IN SILENCE (FINDINGS.md#notice-cut, round 2, F7). The introduction's 1 500 net cut a 24-expert,
@@ -10568,8 +10678,9 @@ syncBuiltinESMExports()
 	const bigOK = big.mailLast && big.teamCut && !big.netSaid && big.t.length <= OTHER, midOK = mid.mailLast && !mid.teamCut && !/… \(cut:/.test(mid.t)
 	const ranOK = big.exact && big.atSep && ex.cut && ex.exact && ex.atSep && ex.mailLast && !ex.netSaid && ex.t.length <= OTHER
 	// (c) the cut at 400 across a surrogate pair: "usage" "week" of 400 emoji, which team.mjs echoes in the leader's line
-	const broken141 = (s) => /\uFFFD|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s)
-	const detector141 = broken141("a\uD83Db") && broken141("a\uFFFDb") && !broken141("a\u{1F600}b")
+	// broken: a lone half, a U+FFFD argv left, or a lone half JSON.stringify wrote as six characters (round 4, F5)
+	const broken141 = (s) => /\uFFFD|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]|\\u[dD][89a-fA-F][0-9a-fA-F]{2}/.test(s)
+	const detector141 = broken141("a\uD83Db") && broken141("a\uFFFDb") && broken141("a\\ud83db") && !broken141("a\u{1F600}b")
 	const pairs141 = (pad) => {
 		const r = mkdtempSync(join(tmpdir(), "comm-attack-pairs-"))
 		atExit(() => { try { rmSync(r, { recursive: true, force: true }) } catch {} })
