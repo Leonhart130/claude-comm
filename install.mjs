@@ -323,6 +323,15 @@ try {
 		const cmd = "node " + relative(agentRoot, join(projectRoot, ".comm", "bin", "comm.mjs"))
 		const others = Object.keys(agents).filter((a) => a !== whoIs && a !== lead)
 		const names = others.slice(0, 12).join(", ") + (others.length > 12 ? ", +" + (others.length - 12) : "")
+		// THE TEAM LINE IS THE ONE PART OF THIS WITH NO BOUND (FINDINGS.md#notice-cut, round 2, F7): team.mjs names every team and
+		// member, and a 24-expert, 4-chief roster met the 1 500 net mid-sentence, its last lines (the send command, the README, the
+		// inbox) gone without a sign. So the team line alone is cut, where a name ends, and says where it is whole. A141.
+		const chiefs = teamLine.includes("You have several chiefs")
+		if (teamLine.length > ${TEAM_LINE_MAX}) {
+			const tm = relative(agentRoot, join(projectRoot, ".comm", "bin", "team.mjs"))
+			const k = Math.max(teamLine.lastIndexOf(", ", ${TEAM_LINE_MAX}), teamLine.lastIndexOf(" ", ${TEAM_LINE_MAX}), ${TEAM_LINE_MAX} / 2)
+			teamLine = teamLine.slice(0, k) + \` … (cut: \${k} of \${teamLine.length} characters - all of it: node \${tm} --agent-root .)\`
+		}
 		const role = whoIs === lead
 			? "the LEADER of this project's message bus - " + (others.length ? "experts: " + names : "no expert on the roster yet") +
 				(inTeam ? ". You are the one who answers the owner." : ". Experts write only to you - or to each other inside a pair you open (.comm/bin/pair.mjs) - you are the bridge between them, and the one who answers the owner.")
@@ -330,7 +339,7 @@ try {
 		notices.push([
 			"[claude-comm] You are '" + whoIs + "', " + role,
 			...(teamLine ? [teamLine] : []),
-			"A message is a doorbell that points at a FILE: " + cmd + " send " + (whoIs === lead ? "<agent>" : teamLine.includes("You have several chiefs") ? "<chief>" : inTeam ? "@asker" : lead) +
+			"A message is a doorbell that points at a FILE: " + cmd + " send " + (whoIs === lead ? "<agent>" : chiefs ? "<chief>" : inTeam ? "@asker" : lead) +
 				' --ref <file> --note "<where to read, then what is decided>". It reaches the other session at its turn boundary.',
 			"How to work with it - replying, launching an expert, restarting, the rules: the claude-comm skill, or " +
 				relative(agentRoot, join(projectRoot, ".comm", "README.md")) + ".",
