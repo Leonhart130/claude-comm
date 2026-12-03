@@ -249,7 +249,7 @@ const sh = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`
  * The first 15 lines of a letter, from its first 64 KB: the byline is near the top, and a ref may be any size (N9). Both
  * bounds are MARGINS, not measured edges (review 2 N5): over the corpus a byline sits at most on line 8, ending at byte
  * 563, and the largest 15-line head is 3.0 KB, so the margins sit above those. A146 pins the corpus' depth, not the
- * margins: a late byline on line 8 ending at byte 560 must be read (review 3 S3: 512 B or 7 lines left 3 real letters unread).
+ * margins: a late byline on line 8 ending at byte 563 must be read (review 3 S3: 512 B or 7 lines left 3 real letters unread).
  */
 function headOf(path) {
 	const fd = openSync(path, "r")

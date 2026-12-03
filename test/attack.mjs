@@ -3864,7 +3864,7 @@ process.stdout.write(JSON.stringify({ ops, res }))
 // ROUND 4 (exchange/form-d-review/REVIEW-form-d-3.md): every follow ran where each field has two digits and the ISO
 // week-year is the year, so five fmts passed, %G a stamp a year early (S1): a follow at a calendar edge, 01/01/2027 09h05,
 // in both shapes. TZ UNSET names no clock (S2: only the empty side was pinned). A late byline as deep as the corpus'
-// deepest, line 8 and byte 560 (S3: a head or window cut below the corpus passed). Under Etc/GMT+12 the refusal prints the
+// deepest, line 8 and byte 563 (S3: a head or window cut below the corpus passed). Under Etc/GMT+12 the refusal prints the
 // clock it read (N3: on a UTC machine nothing else pins it). The finder takes the hour AFTER "le <date>" (N1).
 // POSITIVE CONTROL of the anchor: an Answers: line carrying a LATER letter's stamp, and a body hour after the byline, are
 // not the letter's stamp - a recogniser without "le " refuses the honest letter.
@@ -4057,15 +4057,16 @@ process.stdout.write(JSON.stringify({ ops, res }))
 	// 7. the corpus' DEPTH (review 3 S3). The bell reads 64 KB and 15 lines: MARGINS above what the corpus needs - a byline
 	//    on line 8 (out E98, E101), one ending at byte 563 (out E124) - so the margins sit above those. A head cut to 512 B,
 	//    or a window to 7 lines, stopped reading three real letters and passed. A late byline on line 8, its stamp ending at
-	//    byte 560, must be refused; the fixture checks its own line and byte (an edit that lifts it disarms the leg). A head
-	//    of 600 B or a window of 8 lines still reads it: the margins themselves stay unpinned.
+	//    byte 563 - the corpus' own maximum, so a head of 560-562 B (which cuts out E124 at 563) fails too - must be refused;
+	//    the fixture checks its own line and byte (an edit that lifts it disarms the leg). A head of 600 B or a window of
+	//    8 lines still reads it: the margins themselves stay unpinned.
 	{
 		const stamp = "*Du mainteneur, le 02/12/2026 à 16h46", top = ["---", "Answers: none", "", "---", "", "# x", ""]
-		top[2] = "Ref: " + "r".repeat(560 - Buffer.byteLength(stamp) - Buffer.byteLength(top.join("\n") + "\n") - "Ref: ".length)
+		top[2] = "Ref: " + "r".repeat(563 - Buffer.byteLength(stamp) - Buffer.byteLength(top.join("\n") + "\n") - "Ref: ".length)
 		const body = top.join("\n") + "\n" + stamp + " (`date`).*\n", before = body.slice(0, body.indexOf(stamp))
 		const line = before.split("\n").length, end = Buffer.byteLength(before + stamp)
 		const r = cli(letter("LETTER-deep.md", body, T))
-		leg("a byline at the corpus' depth", line === 8 && end === 560 && refusedFor(r, "02/12/2026 16h46", "2026-12-02 at 16:45:00"),
+		leg("a byline at the corpus' depth", line === 8 && end === 563 && refusedFor(r, "02/12/2026 16h46", "2026-12-02 at 16:45:00"),
 			`line ${line}, its stamp ending at byte ${end}: ${short(r)}`)
 	}
 	// the anchor: a later letter's stamp on the Answers: line, a title whose "le" ends a word (`modèle 2026-12-03 à 09h00`:
