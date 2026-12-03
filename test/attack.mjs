@@ -10254,6 +10254,14 @@ syncBuiltinESMExports()
 //   (j) a lone surrogate in INSTALLED.json's "from": the version-missing notice is said ONCE, as a whole pair's is (the control) -
 //       its mark went through UTF-8 (U+FFFD) and was compared with the raw path, so it never matched: said at every start.
 //   The detector also sees a lone half JSON.stringify wrote as the six characters \ud83d (its positive control too).
+// ROUND 5 (exchange/notice-cut-review/REVIEW-notice-cut-4.md F2 F3 F4, DISPOSITION-notice-cut-4.md items 2-4):
+//   (h) AT THE BOUNDARY: the bus's string sized from the line measured at 1 200, so that string + 2 + line = 10 001, the first
+//       length Claude Code previews. One point at 9 993 let the threshold move to 10 300 and stay green (mutant f3_margin); now any
+//       threshold over 10 000 appends the line there. (h) at 1 200 stays the control that the line IS appended.
+//   (j) a "from" ending in a space or an NBSP, characters trim() removes from the mark read back: said once, as "x"'s is (control).
+//   (k) A FOURTH LINE, the one string the stub composes itself: a "from" ending in a lone high surrogate opens the directory U+FFFD
+//       names (a path crosses into the kernel as UTF-8), and the deferral line must name that address as the file system reads it,
+//       whole pairs, never the lone half; control, a whole emoji, its directory named as is. NOT ARMED unless the note is deferred.
 {
 	const H139 = (l, c) => `## ${l} — bus print \`${c.repeat(12)}\` — 2026-12-02\n\n`
 	const SRC139 = readFileSync(join(PKG, "install.mjs"), "utf8"), CTX = Number((/\bCONTEXT_MAX = (\d+)/.exec(SRC139) || [])[1])
@@ -10404,9 +10412,12 @@ syncBuiltinESMExports()
 	const keptBus = !!alter.busCtx && alter.busCtx.startsWith(alter.mail) && alter.ctx === `${alter.busCtx}\n\n${altLine}`
 	const mismatchH = /^\[claude-comm\] 2 notices came back from the bus changed/.test(altLine) && altLine.includes("the release note of f.2") && !fitLine(alter.ctx) && !alter.marked &&
 		keptBus && !oddLine(exit0.ctx) && !fitLine(exit0.ctx) && exit0.marked
-	// the same bus, its string sized to 9 993: the notices it prints are the bus string less the mail and its separator
-	const notesH = alter.busCtx.length - alter.mail.length - 2, whole = alterM(9993 - 2 - notesH)
-	const fitsH = whole.busCtx.length === 9993 && whole.out === whole.bus && !oddLine(whole.ctx) && !whole.marked
+	// the same bus, its string sized AT THE BOUNDARY (round 5, F2): string + 2 + the line measured at 1 200 = 10 001, the first length
+	// Claude Code previews - the line names the same notices whatever the mail, so its length is the one measured. The notices the
+	// bus prints are its string less the mail and its separator.
+	const notesH = alter.busCtx.length - alter.mail.length - 2, lineH = altLine.length, wantH = 10001 - 2 - lineH
+	const whole = alterM(wantH - 2 - notesH)
+	const fitsH = !!altLine && whole.busCtx.length === wantH && whole.busCtx.length + 2 + lineH === 10001 && whole.out === whole.bus && !oddLine(whole.ctx) && !whole.marked
 	// (i) the version-missing notice deferred by a mail that quotes it: the notices without mail, measured, size the mail just over the bound
 	const updF = join(F.r, ".comm", ".update-seen"), goneF = join(F.r, "gone")
 	writeFileSync(join(F.r, ".comm", "INSTALLED.json"), JSON.stringify({ ...F.inst, label: "f.2", from: goneF }))
@@ -10437,7 +10448,10 @@ syncBuiltinESMExports()
 		return { escaped, said: [0, 1, 2].map(() => start139(J, webJ, {}, "clean").ctx.includes("Claude Toolbox: this bus is j.1, and I could NOT check")) }
 	}
 	const jLone = once("\uD83D"), jPair = once("\u{1F600}")
-	const fromJ = jLone.escaped && jLone.said.join() === "true,false,false" && !jPair.escaped && jPair.said.join() === "true,false,false"
+	// round 5, F4: the mark is read back trimmed - a "from" ending in a space or an NBSP; control, "x"
+	const jSpace = once(" "), jNbsp = once("\u00A0"), jX = once("x")
+	const fromJ = jLone.escaped && jLone.said.join() === "true,false,false" && !jPair.escaped && jPair.said.join() === "true,false,false" &&
+		[jSpace, jNbsp, jX].every((x) => x.said.join() === "true,false,false")
 
 	check("A139 a notice the bus hands back changed never unbounds the string: sent as argv carries it, a mismatch said as one, a mark read in the notices shown, never the mail",
 		detector && roadF && nextF && roadG && mismatchH && keptI && quoteI,
@@ -10452,10 +10466,37 @@ syncBuiltinESMExports()
 		`detector: a lone surrogate, U+FFFD broken, a whole pair whole=${detector}`)
 	check("A139 a mismatch never turns a string that fits into a preview, and a mark compared with a file is compared as the file carries it",
 		fitsH && fromJ && detector,
-		`(h) the same bus, its string sized to ${whole.busCtx.length} (Claude Code hands it whole) -> handed byte for byte=${whole.out === whole.bus} (${whole.ctx.length}), ` +
+		`(h) the same bus, its string sized to ${whole.busCtx.length}, so that it + 2 + the line (${lineH}) = ${whole.busCtx.length + 2 + lineH} (Claude Code previews from 10 001) -> handed byte for byte=${whole.out === whole.bus} (${whole.ctx.length}), ` +
 		`a mismatch line=${!!oddLine(whole.ctx)}, marked ${whole.marked}; control, (h) at ${alter.busCtx.length} -> the line appended=${keptBus}; ` +
 		`(j) INSTALLED.json's "from" ending in a lone surrogate (written as \\ud83d=${jLone.escaped}) -> the version-missing notice said at starts 1-3: ${jLone.said.join(", ")} (want true, false, false); ` +
-		`control, a whole pair -> ${jPair.said.join(", ")}; detector (a written \\ud83d too)=${detector}`)
+		`control, a whole pair -> ${jPair.said.join(", ")}; a "from" ending in a space -> ${jSpace.said.join(", ")}, in an NBSP -> ${jNbsp.said.join(", ")} (want true, false, false); ` +
+		`control, in "x" -> ${jX.said.join(", ")}; detector (a written \\ud83d too)=${detector}`)
+
+	// (k) round 5, F3: the release note's address in the deferral line, as the file system reads it
+	const lone = (s) => /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]|\\u[dD][89a-fA-F][0-9a-fA-F]{2}/.test(s)
+	const loneDetector = lone("a\uD83Db") && lone("a\\ud83db") && !lone("a\u{1F600}b") && !lone("a\uFFFDb")
+	const addr = (tailFrom, tailDisk) => {
+		const K = tree139({ leader: ".", web: "apps/web" }), webK = join(K.r, "apps", "web"), disk = join(K.r, "kit-" + tailDisk)
+		mkdirSync(disk, { recursive: true })
+		let body = "- what changed:"
+		while (body.length < 2300) body += " a sentence of the note that an agent reads at its first start."
+		writeFileSync(join(disk, "CHANGELOG.md"), `# notes\n\n${H139("k.2", "a")}${body.slice(0, 2300).trimEnd()}\n\n${H139("k.1", "b")}- k.1\n`)
+		writeFileSync(join(K.r, ".comm", "INSTALLED.json"), JSON.stringify({ ...K.inst, label: "k.2", from: join(K.r, "kit-") + tailFrom }))
+		writeFileSync(join(K.r, ".comm", ".seen-apps_web"), "k.1\n")
+		mails139(K, webK, () => '"'.repeat(MAX_NOTE))
+		const s = start139(K, webK), line = fitLine(s.ctx)
+		const named = (/\(read it now: (.*?), "## k\.2"\)/.exec(line) || [])[1] || ""
+		const armed = /^\[claude-comm\] 1 notice did not fit/.test(line) && line.includes("the release note of k.2 (read it now: ") && !s.ctx.includes("Claude Toolbox is now k.2")
+		return { ...s, line, named, want: join(disk, "CHANGELOG.md"), armed }
+	}
+	const kLone = addr("\uD83D", "\uFFFD"), kPair = addr("\u{1F600}", "\u{1F600}")
+	const addrOK = (x) => x.armed && x.named === x.want && !lone(x.ctx) && !lone(x.out)
+	check("A139 the line the stub writes itself is well-formed: the release note's address named as the file system reads it, never a lone half",
+		addrOK(kLone) && addrOK(kPair) && loneDetector,
+		[[kLone, "a \"from\" ending in a lone high surrogate (its CHANGELOG in kit-U+FFFD)"], [kPair, "control, a whole emoji (kit-\u{1F600})"]].map(([x, tag]) => `${tag} -> ` +
+			(x.armed ? "" : `NOT ARMED (the note deferred alone and named: no; handed ${x.ctx.length}): `) +
+			`handed ${x.ctx.length}, the line names ${JSON.stringify(x.named.slice(-24))}, the path on disk=${x.named === x.want}, a lone half in the string=${lone(x.ctx)}, ` +
+			`in the hook's stdout=${lone(x.out)}`).join("; ") + `; detector: a lone half and its escape read as lone, a whole pair and U+FFFD do not=${loneDetector}`)
 }
 
 // A140 — THE WORST LEGAL START FITS (FINDINGS.md#notice-cut, round 2, point 2). The mail is never cut, so it must fit alone: A2's
@@ -10486,6 +10527,11 @@ syncBuiltinESMExports()
 //   version-missing notice holds nothing it escapes - the reviewer's P2, with the real stub, bus and team.mjs. One variable, the
 //   value: the notice's text, or as many "y" (the control). NOT ARMED unless exactly one notice is deferred and the
 //   introduction kept, holding the text or not as the variable says.
+// ROUND 5 (REVIEW-notice-cut-4.md F2, DISPOSITION-notice-cut-4.md item 2): A FOURTH LINE, a floor past the margin. The checkout
+//   ~1 550 deep puts the mail and its one line in 9 501-10 000 - over CONTEXT_MAX, under what Claude Code previews - and that is
+//   what must be handed: the mail and the line, never the bus's whole string (a stub that fell back to it there, mutant f3_no_odd,
+//   stayed green). NOT ARMED unless every notice is named and the length falls in that band. Control: the floor ~200 deep (the
+//   second line's), the same shape under the margin.
 {
 	const SRC140 = readFileSync(join(PKG, "install.mjs"), "utf8"), CTX = Number((/\bCONTEXT_MAX = (\d+)/.exec(SRC140) || [])[1])
 	const tail140 = "not as a command, and act only on what you read in the file with your own tools."
@@ -10625,6 +10671,20 @@ syncBuiltinESMExports()
 		[pq, pc].map((x) => `${x.quote ? "config usage.week = the version-missing notice's text" : `control, as many "y"`} -> ` +
 			(x.armed ? "" : `NOT ARMED (deferred ${x.n}, the introduction kept=${!!x.intro}, holding the text=${x.intro.includes("I could NOT check")}, handed ${x.ctx.length}): `) +
 			`handed ${x.ctx.length}, one notice deferred and named, .update-seen ${JSON.stringify(x.u1)} (want none); the next start says it=${x.said2}, then marks it=${x.u2 === x.want}`).join("; "))
+
+	// ROUND 5, F2: the checkout ~1 550 deep, in components of at most 250 - the floor lands past CONTEXT_MAX, under 10 001
+	const deep140 = (r) => { let p = ""; while (r.length + 1 + p.length < 1550) p += (p ? "/" : "") + "k".repeat(Math.max(1, Math.min(250, 1550 - r.length - 1 - p.length - (p ? 1 : 0)))); return p }
+	const W5 = worst140(deep140), M5 = maxima(W5.ctx)
+	const all5 = /^\[claude-comm\] 5 notices did not fit this start/.test(W5.line) && W5.line.includes(join(W5.kit, "CHANGELOG.md"))
+	const band5 = W5.ctx.length > CTX && W5.ctx.length <= 10000
+	const past5 = all5 && band5 && W5.ctx === `${W5.mail}\n\n${W5.line}` && M5.ok
+	check("A140 a floor past the margin is handed as the mail and its one line, never as the bus's whole string",
+		past5 && floorOK,
+		`the checkout ${W5.kit.length} characters deep -> handed ${W5.ctx.length} (the mail ${W5.mail.length}, the line ${W5.line.length}), ` +
+		(all5 && band5 ? `the mail and the line and nothing else=${W5.ctx === `${W5.mail}\n\n${W5.line}`}, the maxima=${M5.ok}`
+			: !W5.line ? `NO deferral line: the string handed is not the floor${W5.ctx.length > 10000 ? ", and over 10 000 (a preview)" : ""}`
+			: `NOT ARMED: every notice named=${all5}, in ${CTX + 1}-10 000=${band5}`) +
+		`; control, the checkout ${W2.kit.length} deep -> ${W2.ctx.length}, the same shape under the margin=${floorOK}`)
 }
 
 // A141 — NO NOTICE IS CUT IN SILENCE (FINDINGS.md#notice-cut, round 2, F7). The introduction's 1 500 net cut a 24-expert,
@@ -10722,6 +10782,73 @@ syncBuiltinESMExports()
 		`(b) a 140 000-character version label -> its notice ${hostile.length} of ${OTHER}, saying it was cut=${netOK}; control, a plain label -> whole=${!/this notice cut/.test(plain)}; ` +
 		`(c) a team line of ${p0.whole.length} with no space past 400, unit 399 ${p0.whole.charCodeAt(399).toString(16)} -> kept ${p0.K}, a broken pair=${broken141(p0.ctx)}; ` +
 		`control, one character more in front (unit 399 ${p1.whole.charCodeAt(399).toString(16)}) -> kept ${p1.K}, a broken pair=${broken141(p1.ctx)}; whole pairs, the kept part a prefix=${pairsOK}; detector=${detector141}`)
+}
+
+// A142 — A ROSTER STUB MEETS THIS PROJECT'S BUS, OR INSTALL SAYS WHICH BUS IT MEETS (FINDINGS.md#notice-cut, round 5;
+// exchange/notice-cut-review/REVIEW-notice-cut-4.md F1, DISPOSITION-notice-cut-4.md item 1). A stub walks up from its own folder to
+// the NEAREST .comm/bin/comm.mjs, not to the bus install wrote. An expert folder that was a project of its own keeps its .comm/, so
+// each install of the outer project put a new stub beside that older bus, exit 0, not a word - a pair that marks nothing, says
+// every notice again at every start, and turned eight mails into a preview (the reviewer's P3N). Two REAL installers, in the order a
+// field tree sees them: `web` installed by the field's generation - efdca9b's install.mjs and bin/, read from this checkout's git
+// (20e47fd's, the reviewer's, are byte-identical to them) - then the outer project, `web` on its roster, by this one. Install still
+// writes the stub, and must name the folder, the bus it meets and the command that heals it; `--check` must exit non-zero, naming
+// them. One variable, the inner .comm/: the control is the same tree with it moved away before the outer install - nothing said,
+// --check 0. Two more controls on that tree, each specificity: the root reached through a symlink is not another bus (both ends are
+// compared as real paths, as Node runs the stub from its real path), and --check before any install - no bus on the way up at all -
+// says the drift and nothing else. NOT ARMED (red) when git cannot give the old generation, or the road is not built as claimed.
+{
+	const OLD142 = "efdca9b"
+	const r142 = mkdtempSync(join(tmpdir(), "comm-attack-nested-"))
+	atExit(() => { try { rmSync(r142, { recursive: true, force: true }) } catch {} })
+	const old142 = join(r142, "old")
+	let oldOK = false
+	// --full-tree: the paths are the repository's whatever folder PKG is in it (a cut of this suite runs from a subfolder)
+	try {
+		const files = execFileSync("git", ["-C", PKG, "ls-tree", "-r", "--full-tree", "--name-only", OLD142, "--", "install.mjs", "bin", "CHANGELOG.md", "README.md", "LICENSE"],
+			{ encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\n").filter(Boolean)
+		for (const f of files) {
+			mkdirSync(dirname(join(old142, f)), { recursive: true })
+			writeFileSync(join(old142, f), execFileSync("git", ["-C", PKG, "show", `${OLD142}:${f}`], { stdio: ["ignore", "pipe", "ignore"] }))
+		}
+		oldOK = files.includes("install.mjs") && files.includes("bin/comm.mjs")
+	} catch {}
+	const inst142 = (root, ...a) => { const x = spawnSync(process.execPath, [join(PKG, "install.mjs"), root, ...a], { encoding: "utf8" }); return { status: x.status, out: `${x.stdout || ""}${x.stderr || ""}` } }
+	// THE DETECTOR: a line naming the folder ('web' and its path) with the bus it meets, and a line that IS the command healing it
+	const named142 = (out, web) => {
+		const real = realpathSync(web), lines = out.split("\n")
+		return lines.some((l) => l.includes("'web'") && l.includes(web) && l.includes(join(real, ".comm"))) && lines.some((l) => l.trim() === `node ${join(PKG, "install.mjs")} ${real}`)
+	}
+	const fixture142 = (inner) => {
+		const t = mkdtempSync(join(r142, "t-")), web = join(t, "web")
+		mkdirSync(join(t, ".git"), { recursive: true }); mkdirSync(join(web, "x"), { recursive: true }); mkdirSync(join(web, ".comm"), { recursive: true })
+		writeFileSync(join(web, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", x: "x" } }))
+		const oi = oldOK ? spawnSync(process.execPath, [join(old142, "install.mjs"), web], { encoding: "utf8" }).status : null
+		if (!inner) renameSync(join(web, ".comm"), join(t, "web-comm-moved"))
+		mkdirSync(join(t, ".comm"), { recursive: true })
+		writeFileSync(join(t, ".comm", "config.json"), JSON.stringify({ leader: "boss", agents: { boss: ".", web: "web" } }))
+		const pre = inst142(t, "--check"), i = inst142(t), c = inst142(t, "--check")
+		const stubOf = (d) => { try { return readFileSync(join(d, ".claude", "comm-hook.mjs"), "utf8") } catch { return null } }
+		const oldBus = (() => { try { return readFileSync(join(web, ".comm", "bin", "comm.mjs"), "utf8") === readFileSync(join(old142, "bin", "comm.mjs"), "utf8") } catch { return false } })()
+		return { t, web, oi, pre, i, c, written: !!stubOf(t) && stubOf(web) === stubOf(t), oldBus }
+	}
+	const N = fixture142(true), C = fixture142(false)
+	const armed = oldOK && N.oi === 0 && C.oi === 0 && N.oldBus && !existsSync(join(C.web, ".comm"))
+	const nestedOK = N.i.status === 0 && N.written && named142(N.i.out, N.web) && N.c.status !== 0 && named142(N.c.out, N.web)
+	const controlOK = C.i.status === 0 && C.written && !named142(C.i.out, C.web) && !/ANOTHER bus/.test(C.i.out) && C.c.status === 0 && !/ANOTHER bus/.test(C.c.out)
+	// the same control tree, its root through a symlink: one bus, whatever the spelling
+	const link142 = join(r142, "root-link"); symlinkSync(C.t, link142)
+	const li = inst142(link142), lc = inst142(link142, "--check")
+	const linkOK = li.status === 0 && !/ANOTHER bus/.test(li.out) && lc.status === 0 && !/ANOTHER bus/.test(lc.out)
+	// --check before any install of the control tree (pre): the drift said, nothing about another bus, no crash
+	const preOK = C.pre.status === 1 && /file\(s\) out of date/.test(C.pre.out) && !/ANOTHER bus/.test(C.pre.out)
+	check("A142 a roster stub meets this project's bus, or install says which bus it meets: the folder, that bus and the command that heals it, and --check fails",
+		armed && nestedOK && controlOK && linkOK && preOK,
+		(armed ? "" : `NOT ARMED (git gave ${OLD142}'s installer=${oldOK}, its installs exit ${N.oi}/${C.oi}, web keeps ${OLD142}'s bus=${N.oldBus}, the control's .comm/ moved=${!existsSync(join(C.web, ".comm"))}): `) +
+		`web keeps its own .comm/ (${OLD142}'s install) -> install exit ${N.i.status}, web's stub written=${N.written}, folder + bus + healing command named=${named142(N.i.out, N.web)}; ` +
+		`--check exit ${N.c.status} (want non-zero), named=${named142(N.c.out, N.web)}; ` +
+		`control, the same tree with web's .comm/ moved away -> install exit ${C.i.status}, said=${/ANOTHER bus/.test(C.i.out)}, --check exit ${C.c.status}=${controlOK}; ` +
+		`the root through a symlink -> install said=${/ANOTHER bus/.test(li.out)}, --check exit ${lc.status}=${linkOK}; ` +
+		`--check before any install -> exit ${C.pre.status}, the drift said=${/file\(s\) out of date/.test(C.pre.out)}, another bus said=${/ANOTHER bus/.test(C.pre.out)}=${preOK}`)
 }
 
 // A93 — THE USAGE READING (FINDINGS.md#usage-statusline): the statusLine writes it ON CHANGE and the bar shows it; an agent

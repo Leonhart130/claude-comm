@@ -123,7 +123,7 @@ transport (kitty `send-text` over a socket); that is deliberately not built here
 cd /path/to/your-project
 node /path/to/claude-comm/bin/comm.mjs init      # auto-discovers git repos as agents
 node /path/to/claude-comm/install.mjs .          # writes hooks into every agent
-node /path/to/claude-comm/install.mjs . --check  # gate: fails on drift, writes nothing
+node /path/to/claude-comm/install.mjs . --check  # gate: fails on drift, or on an agent whose hook meets another bus; writes nothing
 ```
 
 Hooks land in each repo's `.claude/settings.json` (existing keys and unrelated hooks preserved;
@@ -285,5 +285,8 @@ nothing.**
 
 The bus assumes only: one project root, agents in subdirectories, one of them the leader. Nothing is
 hardcoded — the hook stub locates the bus by walking up from its own file, so a project can be moved or
-cloned without breaking. `comm init` auto-discovers any subdirectory containing `.git`; edit
+cloned without breaking. It meets the NEAREST bus: an agent folder that keeps a `.comm/` of its own (a project made
+another's expert) meets that one first, never hears the outer project's mail, and runs a stub of one version beside a
+bus of another - so the installer names such a folder, the bus it meets and the command that heals it, and `--check`
+fails on it (A142). `comm init` auto-discovers any subdirectory containing `.git`; edit
 `.comm/config.json` to trim or rename the roster, then re-run the installer.

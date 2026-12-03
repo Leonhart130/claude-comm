@@ -6310,3 +6310,16 @@ the bus's string on before its line (A139 (h) now carries a mail: a stub that dr
 that fits a preview; nameOf cuts on a whole pair; the version-missing mark is compared as the file carries it (a lone surrogate
 in `from` was said at every start); A140 reads every naming of the label. selftest ARM C requires Claude Code's own cut file on
 its red side and none on its normal side (built, not run). Named: the floor passes 9 500 only at a CHANGELOG path of ~1 313.
+
+**Round 5 (review `REVIEW-notice-cut-4.md`, disposition `DISPOSITION-notice-cut-4.md`).** "A stub newer than its bus" was called
+unreachable because install writes the bus before the stubs. But a stub does not find the bus install wrote: it walks up to the
+NEAREST `.comm/bin/comm.mjs`. A roster folder that keeps a `.comm/` of its own (a project later made another's expert) meets that
+one, so every install of the outer project put a new stub beside an older bus, exit 0, in silence. That pair marks nothing, says
+every notice again at every start, and turned eight mails into a preview (the reviewer's P3N, two real installers). Install now runs
+the stub's walk for each roster folder, from real paths as Node runs the stub. It still writes, but names the folder, the bus it meets
+and the command that heals it, and `--check` (so boot's `field:*` rows) fails on it: A142, two real installers, control the same
+tree without the inner `.comm/`. A139 (h) is pinned at the boundary (string + 2 + line = 10 001), so a threshold moved past 10 000
+reddens. A140 gains a floor in 9 501-10 000, handed as mail + line. The deferral line names the release note's address as the file
+system reads it (a lone surrogate in `from` put a lone half in the string). The version-missing mark is compared trimmed, as it is
+read. Chosen: one margin (CONTEXT_MAX) in the mismatch test. Named: a bus that reorders the notices gets "did not fit" said of
+notices standing in its string; no mark is ever wrong, and the current bus cannot reorder.

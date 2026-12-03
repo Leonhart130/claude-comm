@@ -13,7 +13,7 @@
  * the STUB's own location (import.meta.url), so nothing breaks if the project is
  * moved, cloned, or a hook is invoked from a subdirectory.
  */
-import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, renameSync, unlinkSync, readdirSync, readlinkSync } from "node:fs"
+import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, renameSync, unlinkSync, readdirSync, readlinkSync, realpathSync } from "node:fs"
 import { join, dirname, resolve, sep, relative } from "node:path"
 import { fileURLToPath } from "node:url"
 import { randomBytes, createHash } from "node:crypto"
@@ -473,7 +473,9 @@ try {
 				// The checkout moved, was deleted, or its changelog is unreadable. Say it once,
 				// keyed on the path, because an update command nobody can run is worth knowing.
 				const missing = viaArgv(\`missing:\${mine.from}\`)
-				if (said !== missing) {
+				// COMPARED AS THE FILE GIVES IT BACK (round 5, F4): the mark is read trimmed, so it is compared trimmed - a "from" ending
+				// in a space, an NBSP or any character trim() removes never matched its own mark, and was said at every start. A139 (j).
+				if (said !== missing.trim()) {
 					notices.push(\`Claude Toolbox: this bus is \${mine.label}, and I could NOT check whether it is current — \${clog} is unreadable or gone. That is not the same as being up to date.\`)
 					marks.push([mark, missing + "\\n", notices.length - 1])
 				}
@@ -554,9 +556,11 @@ try {
 					text = told(kept) + cutSaid(kept.length)
 				}
 				newsAt = notices.push(head + text + skip + foot) - 1
-				// the line that names a deferred note is the one string this stub composes itself: its label is capped as F9's is (R7)
+				// the line that names a deferred note is the one string this stub composes itself: its label is capped as F9's is (R7),
+				// and its address goes as argv and a file carry it (round 5, F3): a lone surrogate in "from" opens the directory U+FFFD
+				// names, so it is named so - raw, it put a lone half in the string handed. A139.
 				const named = label.length > 40 ? pairCut(label, 40) + "…" : label
-				newsName = \`the release note of \${named} (read it now: \${clog}, "## \${named}")\`
+				newsName = \`the release note of \${named} (read it now: \${viaArgv(clog)}, "## \${named}")\`
 				marks.push([seenP, label + "\\n", newsAt])
 			}
 		}
@@ -603,6 +607,10 @@ try {
 		const ctx = hs.additionalContext, tail = (k) => sent.slice(0, k).join("\\n\\n")
 		let k = sent.length
 		while (k > 0 && ctx !== tail(k) && !ctx.endsWith("\\n\\n" + tail(k))) k--
+		// A BUS THAT REORDERS THE NOTICES (round 5, F6, named): this search reads them as a suffix in the order sent, so a bus that
+		// reversed or rotated them gets "did not fit" said of notices standing in its string (the reviewer's P8), and in his model
+		// 11 strings of 10 000 or less pushed over it by the line. No mark is ever wrong: a mark is a position in what was kept, and
+		// what it leaves unmarked is said again. The current bus appends the notices in the order it is given them: it cannot reorder.
 		// A MISMATCH IS SAID AS ONE (round 3, R1): no notice found as it was sent - the bus changed one, cut one, or showed none -
 		// so where the mail ends is unknown: the bus's string goes on uncut, nothing is marked, and the line says that, never
 		// "did not fit" over notices that may stand above it. Reached by a bus that is not this stub's (netCut sends what argv carries).
@@ -621,6 +629,9 @@ try {
 		while (out.length > ${CONTEXT_MAX} && keep.length) { keep.pop(); gone.unshift(keep.length); out = build() }
 		// A MISMATCH NEVER TURNS A STRING THAT FITS INTO A PREVIEW (round 4, F3): past the bound the line would stand past the 2 000
 		// characters the model reads, and its one effect would be to push a string Claude Code hands whole over 10 000. A139 (h).
+		// ONE MARGIN (round 5, F5, chosen): the test is CONTEXT_MAX, the margin every other cut here keeps under Claude Code's
+		// 10 000, not 10 000 itself. Its cost - the line dropped from a string of 9 501 to 10 000 that would be handed whole - is
+		// reached only beside a bus of another generation (a mismatch), and install names that pairing now (F1, A142).
 		if (odd && out.length > ${CONTEXT_MAX}) out = ctx
 		shownCtx = out
 		// WHAT WAS SHOWN IS A POSITION (round 4, F1). The search above keeps a prefix of sent and the loop pops its end, so the
@@ -1727,7 +1738,41 @@ try {
 	}
 } catch {}
 
+// ── 4. A ROSTER STUB THAT MEETS ANOTHER BUS (FINDINGS.md#notice-cut, round 5; REVIEW-notice-cut-4 F1) ────────
+// A stub does not find the bus this install wrote: it walks up from its own folder to the NEAREST .comm/bin/comm.mjs (the
+// stub's `for (;;)` above). A roster folder that holds its own .comm/ - a project later made an expert of another - meets
+// THAT bus first, so each install here put a new stub beside an older bus, exit 0, not a word: the pair marks nothing, says
+// every notice again at every start, and turned eight mails into a preview (the reviewer's P3N, measured). Install still
+// writes - refusing would block a project nested on purpose - but names the folder, the bus it meets and the command that
+// heals it, and --check fails on it. The walk is the stub's, from where Node runs it: Node resolves a main module's
+// symlinks, so both ends are compared as real paths - a project reached through a link is not another bus. Not followed: a
+// `.claude` that is itself a link (the stub would walk from its target). A142.
+const realRoot = (() => { try { return realpathSync(ROOT) } catch { return ROOT } })()
+const busMet = (agentRoot) => {
+	let d
+	try { d = join(realpathSync(agentRoot), ".claude") } catch { return null }
+	for (;;) {
+		if (existsSync(join(d, ".comm", "bin", "comm.mjs"))) return d
+		const up = dirname(d)
+		if (up === d) return null
+		d = up
+	}
+}
+// No bus at all on the way up (a folder outside the project, or --check before the first install) is not ANOTHER bus.
+const nested = Object.entries(cfg.agents).map(([id, rel]) => [id, resolve(ROOT, rel), busMet(resolve(ROOT, rel))])
+	.filter(([, , met]) => met && met !== realRoot)
+const sayNested = () => {
+	if (!nested.length) return
+	console.error(`\n⚠ Claude Toolbox: ${nested.length} roster folder(s) whose hook meets ANOTHER bus first - a stub runs the nearest .comm/bin/comm.mjs above it, not necessarily ${join(ROOT, ".comm")}:`)
+	for (const [id, dir, met] of nested) console.error(`    '${id}' (${dir}) meets ${join(met, ".comm")}`)
+	console.error(`  There the folder is that project's agent: this project's mail to it is never handed over, and the stub written here runs`)
+	console.error(`  beside that bus whatever its version (beside an older one: nothing marked, its notices said at every start). Bring it to this version:`)
+	for (const met of new Set(nested.map(([, , m]) => m))) console.error(`    node ${join(HERE, "install.mjs")} ${met}`)
+	console.error(`  or, to make the folder this project's agent, move its .comm/ aside (it holds that project's mail). --check fails while it stands.`)
+}
+
 if (CHECK) {
+	sayNested()
 	if (results.drift.length) {
 		// A MACHINE-READABLE LIST, on its own marked line, because a reader that scrapes the
 		// human prose is a reader that reports whatever else happens to be shaped like it.
@@ -1749,6 +1794,7 @@ if (CHECK) {
 		console.error(`\n  fix:  node ${join(HERE, "install.mjs")} ${ROOT}`)
 		process.exit(1)
 	}
+	if (nested.length) { console.error(`✗ Claude Toolbox: every file is in sync, but ${nested.length} roster folder(s) meet another bus (above).`); process.exit(1) }
 	console.log(`✓ Claude Toolbox: ${results.ok.length} file(s) in sync across ${Object.keys(cfg.agents).length} agents`)
 	if (changelogUnreadable()) console.error(`  ⚠ ${CHANGELOG} exists but no entry could be parsed - version reporting is BLIND, not quiet`)
 	const rsC = releases(), hereC = busPrint()
@@ -1857,4 +1903,6 @@ if (CHECK) {
 			(!optIn ? `    To feed them: add "statusLine": true to "usage" in ${cfgPath}, then: node ${join(HERE, "install.mjs")} ${ROOT}`
 				: `    That statusLine is a person's own: only they can change it.`))
 	}
+	// LAST, where the operator reads: the stubs are written, and one of them meets another bus (A142).
+	sayNested()
 }
