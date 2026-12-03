@@ -1609,6 +1609,67 @@ function SKILL(ids, agentRoot) {
 	return L.join("\n")
 }
 
+// ── 1b. A ROSTER FOLDER THAT IS NOT THIS PROJECT'S AGENT (FINDINGS.md#notice-cut, rounds 5-6) ───────────────
+// A stub does not find the bus this install wrote: it walks up to the NEAREST .comm/bin/comm.mjs (the stub's `for (;;)`
+// above), from where Node runs it - Node resolves a main module's symlinks, so from the real path of the folder's .claude.
+// Read here, BEFORE anything is written, a roster folder is one of:
+//   ours    - its walk meets this project's bus; or, before the first install, nothing up to ROOT (the drift says install:
+//             a bus above ROOT is not "another bus" then, REVIEW-notice-cut-5 S10);
+//   nested  - its walk meets a bus strictly below ROOT, in the folder or between it and ROOT: that project's agent (P3N);
+//   outside - its .claude resolves outside ROOT (a ../ path, a folder or a .claude that is a link): its walk never meets
+//             this bus - it meets another project's (N2, S6b), or none at all: a dead agent, no mail, no introduction (N1).
+// Round 5 still wrote the stub and the skill into a nested folder and offered `install <that bus>` as the heal: then each
+// project's install rewrote the other's skill (S4: two field rows never both green), the heal cleared nothing --check
+// measures, and through a .claude link install wrote another project's files (N2). Now NOTHING is written into such a
+// folder: install names it with the two real choices, --check fails on it, and says so on a line of its own for boot
+// (claude-comm-nested). Not followed: a comm-hook.mjs that is itself a link. A142.
+const realRoot = (() => { try { return realpathSync(ROOT) } catch { return ROOT } })()
+const busFrom = (d, stop) => {
+	for (;;) {
+		if (existsSync(join(d, ".comm", "bin", "comm.mjs"))) return d
+		if (d === stop) return null
+		const up = dirname(d)
+		if (up === d) return null
+		d = up
+	}
+}
+// [id, folder, "nested" | "outside", the folder its walk meets a bus in (or null), where its .claude resolves]
+const nested = []
+for (const [id, rel] of Object.entries(cfg.agents)) {
+	const agentRoot = resolve(ROOT, rel)
+	let claude
+	try { claude = join(realpathSync(agentRoot), ".claude") } catch { continue }   // no folder: section 2 says so
+	try { claude = realpathSync(claude) } catch {}   // no .claude yet: the folder's own
+	if (claude.startsWith(realRoot + sep)) {
+		const met = busFrom(claude, realRoot)
+		if (met && met !== realRoot) nested.push([id, agentRoot, "nested", met, claude])
+	} else nested.push([id, agentRoot, "outside", busFrom(claude, null), claude])
+}
+const notOurs = new Set(nested.map(([id]) => id)), dead = nested.filter(([, , , met]) => !met)
+// EVERY PATH PRINTED IS QUOTED for a POSIX shell (REVIEW-notice-cut-5 S5: unquoted, `install W/my proj é/web app` run as
+// printed installed W/my, another project).
+const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`
+const sayNested = () => {
+	if (!nested.length) return
+	const cmd = (root) => `           node ${shq(join(HERE, "install.mjs"))} ${shq(root)}`
+	console.error(`\n⚠ Claude Toolbox: ${nested.length} roster folder(s) are not this project's agent, and this install wrote NOTHING there:`)
+	for (const [id, dir, kind, met, claude] of nested) {
+		console.error(`    ${shq(id)} (${shq(dir)}) ` + (kind === "nested" ? `meets ${shq(join(met, ".comm"))}, another project's bus: this project's mail to it is never handed over.`
+			: `resolves outside this project (${shq(claude)}): its hook meets ` + (met ? `${shq(join(met, ".comm"))}, another project's bus: this project's mail to it is never handed over.`
+				: `no bus at all - a dead agent: no mail, no introduction, ever.`)))
+		console.error(`      1. take it off THIS roster - no command does that: remove ${JSON.stringify(id)} from "agents" in ${shq(cfgPath)}`)
+		console.error(kind === "nested" ? `      2. or move ${shq(join(met, ".comm"))} aside (it holds that project's mail), then install again:`
+			: `      2. or give it a real folder inside ${shq(ROOT)} (not a link, not a path outside it), then install again:`)
+		console.error(cmd(ROOT))
+	}
+	const others = [...new Set(nested.filter(([, , , met]) => met).map(([, , , met]) => met))]
+	if (others.length) {
+		console.error(`  Optional, apart from this: bring ${others.length > 1 ? "those projects'" : "that project's"} own bus to this version:`)
+		for (const met of others) console.error(cmd(met))
+	}
+	console.error(`  --check fails while any of them stands.${dead.length && !CHECK ? " A dead agent fails this install too." : ""}`)
+}
+
 // ── 2. per-agent stub + hooks ───────────────────────────────────────────────
 const firstHere = []   // [agent, folder] with no stub before this install: see the warning at the end
 for (const [id, relPath] of Object.entries(cfg.agents)) {
@@ -1620,6 +1681,8 @@ for (const [id, relPath] of Object.entries(cfg.agents)) {
 	// operator trusts before a swap; a green line that overstates its own coverage is
 	// the exact failure this project exists to catch.
 	if (!existsSync(agentRoot)) { results.missing.push(`${id} → ${agentRoot}`); continue }
+	// NOT THIS PROJECT'S AGENT (section 1b): nothing is written there - not the stub, not the skill, not its settings. A142.
+	if (notOurs.has(id)) continue
 
 	if (!existsSync(join(agentRoot, ".claude", "comm-hook.mjs"))) firstHere.push([id, agentRoot])
 	write(join(agentRoot, ".claude", "comm-hook.mjs"), STUB, results)
@@ -1694,12 +1757,14 @@ if (results.missing.length) {
 	console.error(`\n✗ Claude Toolbox: ${results.missing.length} roster agent(s) have NO directory — nothing was installed for them:`)
 	for (const m of results.missing) console.error(`    ${m}`)
 	console.error(`  Fix .comm/config.json (or create the directory) and re-run. Mail addressed to them would queue forever.`)
+	sayNested()
 	process.exit(1)
 }
 if (results.failed.length) {
 	console.error(`\n✗ Claude Toolbox: ${results.failed.length} agent(s) SKIPPED — their settings.json could not be parsed and were left untouched:`)
 	for (const p of results.failed) console.error(`    ${p.replace(ROOT + "/", "")}`)
 	console.error(`  Every other agent was installed. Fix the JSON above and re-run.`)
+	sayNested()
 	process.exit(1)
 }
 // The same question the SessionStart guard asks, asked once more at the moment an operator
@@ -1738,41 +1803,12 @@ try {
 	}
 } catch {}
 
-// ── 4. A ROSTER STUB THAT MEETS ANOTHER BUS (FINDINGS.md#notice-cut, round 5; REVIEW-notice-cut-4 F1) ────────
-// A stub does not find the bus this install wrote: it walks up from its own folder to the NEAREST .comm/bin/comm.mjs (the
-// stub's `for (;;)` above). A roster folder that holds its own .comm/ - a project later made an expert of another - meets
-// THAT bus first, so each install here put a new stub beside an older bus, exit 0, not a word: the pair marks nothing, says
-// every notice again at every start, and turned eight mails into a preview (the reviewer's P3N, measured). Install still
-// writes - refusing would block a project nested on purpose - but names the folder, the bus it meets and the command that
-// heals it, and --check fails on it. The walk is the stub's, from where Node runs it: Node resolves a main module's
-// symlinks, so both ends are compared as real paths - a project reached through a link is not another bus. Not followed: a
-// `.claude` that is itself a link (the stub would walk from its target). A142.
-const realRoot = (() => { try { return realpathSync(ROOT) } catch { return ROOT } })()
-const busMet = (agentRoot) => {
-	let d
-	try { d = join(realpathSync(agentRoot), ".claude") } catch { return null }
-	for (;;) {
-		if (existsSync(join(d, ".comm", "bin", "comm.mjs"))) return d
-		const up = dirname(d)
-		if (up === d) return null
-		d = up
-	}
-}
-// No bus at all on the way up (a folder outside the project, or --check before the first install) is not ANOTHER bus.
-const nested = Object.entries(cfg.agents).map(([id, rel]) => [id, resolve(ROOT, rel), busMet(resolve(ROOT, rel))])
-	.filter(([, , met]) => met && met !== realRoot)
-const sayNested = () => {
-	if (!nested.length) return
-	console.error(`\n⚠ Claude Toolbox: ${nested.length} roster folder(s) whose hook meets ANOTHER bus first - a stub runs the nearest .comm/bin/comm.mjs above it, not necessarily ${join(ROOT, ".comm")}:`)
-	for (const [id, dir, met] of nested) console.error(`    '${id}' (${dir}) meets ${join(met, ".comm")}`)
-	console.error(`  There the folder is that project's agent: this project's mail to it is never handed over, and the stub written here runs`)
-	console.error(`  beside that bus whatever its version (beside an older one: nothing marked, its notices said at every start). Bring it to this version:`)
-	for (const met of new Set(nested.map(([, , m]) => m))) console.error(`    node ${join(HERE, "install.mjs")} ${met}`)
-	console.error(`  or, to make the folder this project's agent, move its .comm/ aside (it holds that project's mail). --check fails while it stands.`)
-}
-
 if (CHECK) {
 	sayNested()
+	// BOTH MARKED LINES, whenever both hold, before either exit (REVIEW-notice-cut-5 F2, N6): boot's rows read these, never
+	// the prose - a nested folder with no line of its own read as "BEHIND its own code" on this repo's bus row.
+	if (nested.length) console.log(`claude-comm-nested: ${JSON.stringify(nested.map(([id, dir, kind, met]) =>
+		({ agent: id, folder: relative(ROOT, dir) || ".", kind, bus: met ? join(met, ".comm") : null })))}`)
 	if (results.drift.length) {
 		// A MACHINE-READABLE LIST, on its own marked line, because a reader that scrapes the
 		// human prose is a reader that reports whatever else happens to be shaped like it.
@@ -1791,10 +1827,10 @@ if (CHECK) {
 		console.log(`claude-comm-drift: ${JSON.stringify(results.drift.map((p) => p.replace(ROOT + "/", "")))}`)
 		console.error(`✗ Claude Toolbox: ${results.drift.length} file(s) out of date:`)
 		for (const p of results.drift) console.error(`    ${p.replace(ROOT + "/", "")}`)
-		console.error(`\n  fix:  node ${join(HERE, "install.mjs")} ${ROOT}`)
+		console.error(`\n  fix:  node ${shq(join(HERE, "install.mjs"))} ${shq(ROOT)}`)
 		process.exit(1)
 	}
-	if (nested.length) { console.error(`✗ Claude Toolbox: every file is in sync, but ${nested.length} roster folder(s) meet another bus (above).`); process.exit(1) }
+	if (nested.length) { console.error(`✗ Claude Toolbox: every file is in sync, but ${nested.length} roster folder(s) are not this project's agent (above).`); process.exit(1) }
 	console.log(`✓ Claude Toolbox: ${results.ok.length} file(s) in sync across ${Object.keys(cfg.agents).length} agents`)
 	if (changelogUnreadable()) console.error(`  ⚠ ${CHANGELOG} exists but no entry could be parsed - version reporting is BLIND, not quiet`)
 	const rsC = releases(), hereC = busPrint()
@@ -1903,6 +1939,7 @@ if (CHECK) {
 			(!optIn ? `    To feed them: add "statusLine": true to "usage" in ${cfgPath}, then: node ${join(HERE, "install.mjs")} ${ROOT}`
 				: `    That statusLine is a person's own: only they can change it.`))
 	}
-	// LAST, where the operator reads: the stubs are written, and one of them meets another bus (A142).
+	// LAST, where the operator reads: the folders this install wrote nothing into (A142). A dead agent fails the install.
 	sayNested()
+	if (dead.length) process.exit(1)
 }

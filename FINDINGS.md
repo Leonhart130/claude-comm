@@ -6323,3 +6323,17 @@ reddens. A140 gains a floor in 9 501-10 000, handed as mail + line. The deferral
 system reads it (a lone surrogate in `from` put a lone half in the string). The version-missing mark is compared trimmed, as it is
 read. Chosen: one margin (CONTEXT_MAX) in the mismatch test. Named: a bus that reorders the notices gets "did not fit" said of
 notices standing in its string; no mark is ever wrong, and the current bus cannot reorder.
+
+**Round 6 (review `REVIEW-notice-cut-5.md`, disposition `DISPOSITION-notice-cut-5.md`).** Round 5's red was a correct alarm with a
+wrong cure: install still wrote the stub and the skill into the nested folder, and the "command that heals it" brought the inner
+bus to this version, which nothing `--check` measures. After it, each project's install rewrote the other's skill (two field
+rows never both green), and printed unquoted it installed another project (`my proj é` ran as `my`). Install now classifies every
+roster folder BEFORE writing anything, by the stub's own walk from the real path of its `.claude`: a bus strictly below the root
+makes it another project's agent, a `.claude` resolving outside the root makes it another project's (a link) or a dead agent (no
+bus at all, which also fails the install). Nothing is written into such a folder. The message names the two real choices (take it
+off this roster: the `"agents"` key, since no command does it; or move that `.comm/` aside / give it a folder inside the root),
+the version line apart and optional, every path shell-quoted (the drift's `fix:` line too). Before a project's first install a
+bus above it is not another bus. `--check` prints `claude-comm-nested:` beside `claude-comm-drift:`, both when both hold, and
+boot's `bus` and `field:*` rows read it ("nested: review meets another bus", never "BEHIND its own code"). A142 now runs the stub
+install generates from the folder it names, through a tracer, with two "not a bus" controls. A139 holds a band point at 9 700 for
+the one margin. The abort guard prints each changed entry's pid, start, source and transcript class.
