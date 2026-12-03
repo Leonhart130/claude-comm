@@ -248,7 +248,8 @@ const sh = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`
 /**
  * The first 15 lines of a letter, from its first 64 KB: the byline is near the top, and a ref may be any size (N9). Both
  * bounds are MARGINS, not measured edges (review 2 N5): over the corpus a byline sits at most on line 8, ending at byte
- * 563, and the largest 15-line head is 3.0 KB; no leg pins either bound.
+ * 563, and the largest 15-line head is 3.0 KB, so the margins sit above those. A146 pins the corpus' depth, not the
+ * margins: a late byline on line 8 ending at byte 560 must be read (review 3 S3: 512 B or 7 lines left 3 real letters unread).
  */
 function headOf(path) {
 	const fd = openSync(path, "r")
@@ -282,6 +283,11 @@ const NAME = /^(\d{4})-(\d{2})-(\d{2})-(\d{1,2})h(\d{2})(?=-|\.|$)/
  * - the autumn DST fold: from a taken 02h00 (second pass) the step back offers 02h59, read in the FIRST pass: it rings, 59 min ahead;
  * - peers' date-only names and bold bylines without « le » (`**<date>, HHhMM · …**`) are not read: this bell never rings in/;
  * - a one-digit hour (`9h05`) is read by both patterns and pinned by no leg (0 in the corpus, 0 verdicts change).
+ * Named by review 3, not built (one line each):
+ * - under some POSIX TZ strings node reads /etc/localtime while `date` follows the string (`EST5EDT,M3.2.0,M11.1.0`, uutils
+ *   0.10): a stamp up to 6 h ahead rings, and the refusal names TZ=<string> over another clock's reading (0 such TZ seen;
+ *   GNU date, the opposite direction and Intl's resolvedOptions() not measured);
+ * - a sub-minute UTC offset breaks the minute's floor (ms / 60 000) here and in A146's assertion alike (no zone in 2026 has one).
  * The clock is this PROCESS's local time (its TZ), which the refusal names. Measured 2026-12-02 over exchange/*\/out:
  * 168 letters, 107 bylines and 95 names read, 19 letters late (153's 16 min; 10-25's "01h30" written 00:45:25; 3 of the
  * 19 by under a minute). Over exchange/*\/in, the peers' letters this tool never rings: 15 of 174 late, 5 by under a minute.
