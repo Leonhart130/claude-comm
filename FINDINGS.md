@@ -4031,6 +4031,28 @@ its length); a retry timer firing for real (A132's are fake `systemd-run` calls)
 retries none can pass before the window resets (round 4 F7, named: `#carried`); a bind-mounted project (`--root PHYS` reads
 one physical path, round 4 F8); `kitten @ ls` against a real hung kitty (3 s timeout, by reading); macOS.
 
+**Rounds 11-14 (merged `82d500d`, shipped in `2026-11-29.3`).** The `-Lease` timer is gone: at an agent lock that cannot be taken, a first try lists the mail's own timers (`comm-reopen-…-<mail>*`) and ends quietly when a chain is under way; otherwise it tells the owner and the leader FIRST (once per mail per chain span, read from `.comm/wake/notified.jsonl`; a `"running"` line with no second line counts 35 s), then arms the chain's next try. A try under an earlier mail's timer name arms the newer mail's first try under the hooks' name instead of starting its chain. The lock's own-holder rule is per call (a nonce, `team.mjs`). Builds and reviews: `exchange/round12/`. **Named and not closed** (each needs `.comm/reopen/` untakeable first; round 14 builder's words, F1-corrected, the `.3` entry points here): if the chain's next try cannot be armed while the hook's
+can, or the listing fails, AND `.comm/wake/` (or `notified.jsonl`) cannot be written or read either, the owner and the leader are told at every
+first try, about once a minute (three faults at once, measured); a `notified.jsonl` line for the same mail from an earlier episode within the
+span (the lock fixed, then untakeable again), or one dated in the future by a clock set back, suppresses one tell; a notify command failing,
+killed or cut at its 5 s while its try lives leaves its line saying what it answered, and holds the next tell for the span (the owner told
+nothing, the lines saying told); a try killed inside its command holds it 35 seconds -
+a first try already pending that runs within them tells nobody and, if it can list, starts the chain in silence (the owner then hears at its
+last try), a try killed between its command showing the notice and its second line is told twice, and a command or a try stalled past those
+35 seconds (swap, a suspend) reads as killed, so the next first try tells again; the hook's line or a dry run made while another try's notify
+command runs says "tells nobody (told at HH:MM ...)", and the try tells all the same if that command is then killed; two first tries whose
+listings fail, reading `notified.jsonl` in the same instant before either writes, tell twice; a try under an earlier mail's timer name whose
+arm of the new first try FAILS (systemd-run refusing it) is that first try itself, not serialised with a hook's (measured on the fakes: 2
+chains, 3 owner lines; `.2` made a second chain there with no race); a retry pending under a project's old timer name (the project moved, a
+link left at its old path) is in no listing, so the next hook starts a second chain beside it (measured on the fakes); when the lock is FIXED while a
+chain is under way and a hook's try is pending beside it, that try's refusal at the caps starts a second chain for the tries left - no extra
+tell, no second opening, the six tries spent sooner (measured); an inbox unreadable, then readable again mid-chain, is told once more, with that
+fact (measured); a FAILED timer of a first try's name left loaded (never one of reopen's, which all pass `--collect`) makes every hook say "a
+timer of this mail's is pending" for ever; `daemon-reload`, `daemon-reexec` or a logout against a chain's pending timers, systemd older than
+254, the listing on a manager slow under memory pressure (its 10-second timeout reads as a failed listing: nothing armed, told once per span),
+and every race above on a real systemd (they are ordered on fakes) were not measured. A hook at such a lock still arms one try beside a chain
+under way, which lists it and ends (`--dry-run` says so).
+
 ## `#relay` — a session hands over to a fresh copy of itself, with nobody at the keyboard (2026-10-25)
 
 **Asked by the owner through rigel's leader** (letters `…auto-relais.md` 18h41 and `…auto-relais-experts.md` 20h0x,
