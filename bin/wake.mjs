@@ -13,7 +13,8 @@
  *   .comm/config.json  "box": {"retryMs": 60000, "notifyAfterMs": 300000, "maxMs": 43200000}   how a blocked box is retried (rule 10)
  *   .comm/config.json  "notify": ["<cmd>", "<arg>"]   what tells the owner, the line appended; default notify-send (rule 10)
  *   .comm/wake/rings.jsonl                            every ring, append-only, whoever called - hooks included
- *   .comm/wake/notified.jsonl                         every time the owner was told, and what the command answered
+ *   .comm/wake/notified.jsonl                         every time the owner was told, and what the command answered (a reopening's
+ *                                                     tell: "running" before its command, then its outcome, one `at`)
  *
  * WHY THIS EXISTS. Measured over 26 real field deliveries: leader→expert median 1462 s,
  * expert→leader 586 s. The asymmetry is structural, because mail lands at the recipient's
@@ -1229,24 +1230,31 @@ export function windowHasFocus(tree, id) {
  * never what is in the box. Its exit says the command ran, not that anybody read it (kitty-remote-control's lesson): the
  * record keeps what it answered and nothing here claims more. A project under the temp dir is a test's: the default command
  * never runs for it, because nothing a test does lands in the owner's view (STATUS.md, his rule); an arm names its own command.
+ * `burst`, when given, is in the record: a reopening at a lock it cannot take reads it back as its tell's dedup (reopen.mjs toldOf, round 11).
+ * SUCH A RECORD IS WRITTEN BEFORE THE COMMAND RUNS (round 12 F4, measured: two first tries whose listing failed at once, the second run inside the
+ * first's command - its 5 s - read no record yet and told again: owner 2), `answered: "running"`; its outcome is a second line when the command
+ * ends, the same `at`, with `ended`. Only this process killed inside the command leaves "running" alone: reopen.mjs's toldOf reads it
+ * as told only within NOTIFY_MS and a margin (round 13 F1), then as nobody told. A command killed, or cut at NOTIFY_MS, while this process
+ * lives gets its outcome line (`null`, "ETIMEDOUT"), and that line holds the span (REVIEW-reopen-gather-14 F1). A line with no `burst` is written after its command, as before.
  */
-export function notifyOwner(root, cfg, agent, what) {
+export const NOTIFY_MS = 5000
+export function notifyOwner(root, cfg, agent, what, burst) {
 	// NO NUL in an argument: spawnSync THROWS on one, and a refusal that quotes a guard's stderr can carry one (the review of
 	// #relay-death, F3: the throw turned the relay's true refusal into "its watcher crashed"). Telling the owner never throws.
 	const line = `${basename(root)} / ${agent} : ${what}`.replace(/\0/g, "")
 	const custom = cfg && Array.isArray(cfg.notify) && cfg.notify.length
 	const argv = custom ? [...cfg.notify, line] : ["notify-send", "-u", "critical", "-a", "claude-comm", "claude-comm", line]
+	const log = (o) => { try { mkdirSync(join(root, ".comm", "wake"), { recursive: true }); appendFileSync(join(root, ".comm", "wake", "notified.jsonl"), JSON.stringify(o) + "\n") } catch {} }
+	const at = new Date().toISOString()
+	if (burst) log({ at, agent, what, command: argv[0], answered: "running", burst })
 	let answered = "not run: a test's project"
 	if (custom || ![tmpdir(), "/tmp"].some((d) => String(root).startsWith(`${d}/`))) {
 		try {
-			const r = spawnSync(String(argv[0]).replace(/\0/g, ""), argv.slice(1).map((a) => String(a).replace(/\0/g, "")), { stdio: "ignore", timeout: 5000 })
+			const r = spawnSync(String(argv[0]).replace(/\0/g, ""), argv.slice(1).map((a) => String(a).replace(/\0/g, "")), { stdio: "ignore", timeout: NOTIFY_MS })
 			answered = r.error ? r.error.code : r.status
 		} catch (e) { answered = `threw: ${e.code || e.message}` }
 	}
-	try {
-		mkdirSync(join(root, ".comm", "wake"), { recursive: true })
-		appendFileSync(join(root, ".comm", "wake", "notified.jsonl"), JSON.stringify({ at: new Date().toISOString(), agent, what, command: argv[0], answered }) + "\n")
-	} catch {}
+	log({ at: burst ? at : new Date().toISOString(), agent, what, command: argv[0], answered, ...(burst ? { burst, ended: new Date().toISOString() } : {}) })
 	return answered
 }
 

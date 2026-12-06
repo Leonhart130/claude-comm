@@ -6,7 +6,7 @@
  *   node .comm/bin/reopen.mjs <agent> [--root <dir>] --now       without waiting out a recent refusal: what a close runs, room having just been freed
  *   node .comm/bin/reopen.mjs <agent> [--root <dir>] --dry-run   what it would do and why, and WHEN: nothing opened, nobody told, no timer armed
  *                      A chain of retries under way is in no file (its count rides in the unit): `systemctl --user list-timers 'comm-reopen-*'`;
- *                      a `-Lease` among them is a burst whose lock could not be taken, and holds off a second chain for it until it ends
+ *                      at a lock that cannot be taken those units ARE the dedup: a first try that lists one for its mail starts no second chain
  *
  *   .comm/config.json  "reopen": {"<agent>": {"model": "<m>", "effort": "<e>", "say": "<its first prompt, one line>"}}
  *                      mail that asks (not an fyi) for this agent when it is closed: the next hook in the project opens it, in a minimized
@@ -116,28 +116,34 @@ const writeWhole = (f, text) => { const t = `${f}.t${process.pid}`; try { writeF
 // unit's run tries again by the same bounded chain - its count needs no write since round 4, and "no timer" stranded the mail a disk full for one
 // minute at a gather's end had refused, until a hook (round 5 F2). A dry run probes it, taking nothing: it said "would open it now" there.
 const KITTEN_MS = 3000, SYSTEMD_MS = 10_000, RETRIES = 6
-// the chain's wait before its try i (0-based): retryLater's, and the lease's span below counts the same
+// the chain's wait before its try i (0-based): retryLater's, and the span below counts the same
 const stepMs = (i) => Math.min(Math.max(RETRY_MS, 60_000) * 2 ** i, 3600_000)
-// THE LEASE'S SPAN, from the first try's run that arms it (round 9 F2): the chain's six, and 5 min - its spent try runs inside it (armLease)
-const leaseMs = () => { let s = 300_000; for (let i = 0; i < RETRIES; i++) s += stepMs(i); return s }
-let chainN = null, retryWhy = ""   // this run's place in its chain, as retryLater counted it, and why its retry could not be armed
+// A CHAIN'S SPAN, from its first try: its six waits, and 5 min - its spent try runs inside it. How long a first try's tell stands for its burst (toldOf)
+const spanMs = () => { let s = 300_000; for (let i = 0; i < RETRIES; i++) s += stepMs(i); return s }
+// how long a tell's "running" line alone holds (toldOf): its command's bound, and 30 s. HERE, above the first read: toldOf runs before its own line
+const RUNNING_MS = wake.NOTIFY_MS + 30_000
+// what a retry n armed now promises: retryLater's line, and the first try's tell, said BEFORE its arm (round 10 F6)
+const planOf = (n) => { let last = Date.now(); for (let i = n; i < RETRIES; i++) last += stepMs(i); return ` A timer tries again at ${hhmm(Date.now() + stepMs(n))} (${n + 1} of ${RETRIES}; the last about ${hhmm(last)}, then a later hook or a close looks).` }
+let chainN = null   // this run's place in its chain, as retryLater counted it
 // a burst's key, as the chain counts it in its unit (COMM_REOPEN_TRY's 12 hex): retryLater's, and the first try's below
 const keyHash = (o) => createHash("sha1").update(String(o.id || o.ts)).digest("hex").slice(0, 12)
 if (dryRun) {
 	// AT A LOCK IT CANNOT TAKE, WHAT THE RUN WOULD DO THERE, in its order and written nowhere (round 9 F3, measured: a timer and two tells promised in
-	// six states where the run armed nothing): a live holder ("under way", as the take says), mail nothing would open (wontOpen's own words), a chain's
-	// lease live, this mail's try pending already, systemd unreachable. Only then the promise.
+	// six states where the run armed nothing): a live holder ("under way", as the take says), mail nothing would open (wontOpen's own words), then
+	// its burst's units LISTED as the first try lists them (chainOf: a chain under way, this mail's try pending, systemd unreachable), and whether the
+	// owner was told of this mail already (toldOf). Only then the promise. Read-only: a listing and a file read.
 	const lp = join(dir, `${agent}.lock`), f = team.lockFault(lp)
 	if (f && team.heldBy(lp)) { say("would be refused: another reopening of it is under way"); process.exit(0) }
 	if (f) {
 		const a = team.asksFor(root, agent), no = wontOpen(a), head = `would be refused: its lock cannot be taken (${f})`, o = a ? oldestAnew(a) : { id: "inbox" }
 		if (no) { say(`${head}, and nothing would open: ${no}`); process.exit(0) }
-		const lease = loadOf(`${unitOf(o)}-Lease`), base = lease.why || lease.loaded ? lease : loadOf(unitOf(o)), n = Math.round(stepMs(0) / 60_000)
-		say(`${head}: ${lease.why || base.why ? `nothing opens it until it can, and no timer can try (${lease.why || base.why}): a later hook looks`
-			: lease.loaded ? `a chain of tries for this mail is under way, or ran within the last ${Math.round(leaseMs() / 60_000)} min (${lease.unit}): that chain tells, not this`
-			: base.loaded ? `a timer of this mail's is pending (${base.unit}): its run tries, and tells unless a chain for this mail is under way`
-			: !a ? `nothing opens it until it can; a timer tries once in ${n} min, telling the owner and the leader, then again at a hook after ${Math.round((stepMs(0) + leaseMs()) / 60_000)} min`
-			: `nothing opens it until it can; a timer tries in ${n} min, then ${RETRIES} times more over ${Math.round((leaseMs() - 300_000) / 60_000)} min, telling the owner and the leader at the first and the last, then a later hook`}`)
+		// toldOf as the first try will read it, at its time (round 11 F8): a record that lapses before then holds nothing
+		const c = chainOf(o), n = Math.round(stepMs(0) / 60_000), at = Date.now() + stepMs(0), t0 = toldOf(o), t = t0 && Date.parse(t0) + spanMs() > at ? t0 : ""
+		say(`${head}: ${!c.ok ? `nothing opens it until it can, and no timer can try (${c.why}): a later hook looks; if systemd-run arms the hook's try all the same, that try arms nothing and ${t ? `tells nobody (told at ${hhmm(Date.parse(t))}, not again before ${hhmm(Date.parse(t) + spanMs())})` : "tells the owner and the leader"}`
+			// the hook's run arms a try under the base name all the same (round 10 F9: said nowhere), and that try's run sees the chain
+			: c.unit ? `a chain of tries for this mail is under way (${c.unit}): that chain tells, not this${c.base ? "" : "; a hook arms one try more, which finds it and ends"}`
+			: c.base ? `a timer of this mail's is pending (${c.base}): its run tries, and ${toldWords(o, Date.now())}`
+			: `nothing opens it until it can; a timer tries in ${n} min, then ${RETRIES} times more over ${Math.round((spanMs() - 300_000) / 60_000)} min, telling the owner and the leader at ${t ? `the last (they were told of this mail at ${hhmm(Date.parse(t))})` : "the first and the last"}, then a later hook`}`)
 		process.exit(0)
 	}
 	// what the record says of a chain, as what it is: the last retry written under the lock, never "armed" - a chain that ran without the lock wrote none (round 5 F6).
@@ -150,20 +156,55 @@ if (dryRun) {
 /**
  * 🔴 TOLD WITH NOTHING WRITTEN (round 6 F3, measured: an agent lock its folder cannot take ran a chain of 6 tries, owner told 0, leader 0, while the
  * launch lock's told once). A tell is noted in the record, and the record is where the lock could not be: so it tells the owner and rings the leader
- * at once, at refused.md if it can be written, else at the record or the config (a pointer must exist). UNDEDUPED, at its first try and its spent
- * one: what bounds it is the chain, counted in its unit.
+ * at once, at refused.md if it can be written, else at the record or the config (a pointer must exist). At its chain's first try and its spent one.
  * A HOOK'S RUN TELLS NOBODY ITSELF; IT ARMS THE CHAIN (round 7 F3, measured: `.comm/reopen` unwritable from the start - a sudo once - armed no
- * timer, so no chain, and three hooks and a close told nobody, ever). Round 7 told from the hook, deduped on the bus's records (notified.jsonl, the
- * leader's box): round 8 F1 measured the leader's own Stop emptying its box and ringing it again at every turn end - and every record fails in
- * the states this exists for (round 8 F2, F4). So the dedup is systemd's: a LEASE per burst, armed by the chain's first try (armLease), its name
- * refused while it lives. Per AGENT: two agents' chains are two alarms each (round 7 Q3).
+ * timer, so no chain, and three hooks and a close told nobody, ever). Round 7 told from the hook, deduped on the leader's box: round 8 F1 measured
+ * the leader's own Stop emptying it and ringing it again at every turn end. Rounds 8-10 deduped by a systemd LEASE per burst: a second state that
+ * had to agree with the chain's own units, and round 10's four design findings were it not agreeing (F1, F2, F6, F7). DELETED in round 11:
+ * THE CHAIN'S OWN UNITS ARE ITS DEDUP (chainOf, listed by every first try), and the first try's TELL has its own, apart from the chain: this
+ * line's record in .comm/wake/notified.jsonl (notifyOwner's, keyed by agent and burst; a folder other than the one that cannot be taken), read for a
+ * chain's span (toldOf). Neither is the leader's box. While the lock stays untakeable: ONE CHAIN PER BURST AT A TIME - a run is its burst's first
+ * try only under that burst's OWN NAMES (round 12 F1): its base, where systemd's name serialises it with every other first try armed there (a
+ * hook's, a close's, a gather's end, a re-keyed run's arm), or `<base>-xxxxx`, a gather's re-armed end, which every other first try's listing
+ * counts as a chain under way; a run under an earlier burst's name, by its COMM_REOPEN_TRY or by its name alone, arms this burst's base and ends -
+ * and the listing refuses a second chain. ONE TELL AT A FIRST TRY PER SPAN, its record written BEFORE the notify command runs (round 12 F4) and,
+ * while it has no outcome, holding only for that command's bound and 30 s (round 13 F1); ONE AT EACH SPENT TRY. Per AGENT: two agents' chains
+ * are two alarms each (round 7 Q3). A listing that FAILS while systemd-run works arms nothing, and tells once per span all the same (round 11 F4).
+ * NAMED, NOT CLOSED: `:0`'s arm failing while the hook's arm works AND .comm/wake unwritable - a tell at every first try, one per hook-minute (a
+ * triple fault), and the same with a listing that fails instead of `:0`'s arm; a STALE notified record suppresses one tell - this mail's from an
+ * earlier episode within the span (the lock fixed, then untakeable again), or one dated ahead by a clock set back; THE LOCK FIXED with a chain
+ * under way and a hook's first try pending beside it (round 11 F6, measured): that try takes the lock, is refused at the caps, and its retry and
+ * the chain's leapfrog on the record's count - two chains for the tries left, the six spent sooner, no tell more (told_for) and no second opening
+ * (the agent lock, `tried`); AN INBOX UNREADABLE, THEN READABLE mid-chain (round 11 F7, measured): its mail is a new burst, told once more - the
+ * true new fact that it reads again - and its count starts again. A NOTIFY COMMAND FAILING, KILLED OR CUT AT ITS BOUND WHILE
+ * THIS RUN LIVES: its outcome line says what it answered (`null` for a signal, "ETIMEDOUT") and holds the tell for the span, as round 12's did
+ * - the owner told nothing for 68 min while the next tries' lines say they were told (REVIEW-reopen-gather-14 F1, measured). Reading `null` or
+ * "ETIMEDOUT" as untold would tell twice when the command died AFTER showing it: a design choice, not made. THIS RUN KILLED INSIDE IT (round
+ * 13 F1, measured: told nobody for 68 min): its "running" line alone holds for the command's bound and 30 s (toldOf), then the next first try
+ * tells. Its costs: a run killed between its command showing the owner the notice and its outcome line (the command's whole remaining
+ * time, not microseconds: -14 F5) is told twice; a first try that reads such a line within those 35 s (one already
+ * pending, firing then) tells nobody, its line saying they were told, and, its listing working, starts the chain in silence - the owner hears at
+ * its spent try, 63 min on (measured, round 14's v2i); a
+ * command or a run outliving its bound by more than the margin (a stall in swap, a suspend inside it) reads as killed, and a first try reading
+ * then tells again. A hook's line or a dry run made inside another first try's command reads its "running" line as told ("tells nobody (told
+ * at"); that command killed, the try tells after all - words, nobody left unaware. Two first tries whose listing fails, each reading toldOf
+ * before either writes - the microseconds between a read and its append, no longer the command's 5 s - tell twice. A RE-KEYED RUN WHOSE ARM OF
+ * THE BASE FAILS (systemd-run refusing it, not "already loaded") is the first try itself, under its old name, which nothing serialises with a
+ * hook's first try for the new burst: two chains if systemd-run fails for the one and works for the other, both listing before either arms
+ * (round 13 review F4, measured on the fakes: 2 chains, owner 3, bells 3, round 12's X1 numbers; `.2`'s lease arm failing made a second chain
+ * with no race at all). A unit's name outside this agent's (none of reopen's arms makes one: a hand-made unit, a project whose physical path
+ * changed under its timer) is not re-keyed, as before; and a RETRY pending under such a name (a project moved, a link left at its old path: its
+ * name keeps the old basename and hash) is in no listing, so the next hook's first try starts a second chain beside it, with no race needed
+ * (round 13 review F6, measured on the fakes: 2 retries pending at once, owner 3; `.2`'s lease had the old name too).
+ * A FAILED UNIT of a base's name left loaded (no --collect: every arm here passes it, so a hand-made one; round 12 F6, measured on 259) makes
+ * every arm of that name "already loaded" - read as pending, for ever - while the listing sees nothing.
  */
-function alarmUnrecorded(line, detail) {
-	wake.notifyOwner(root, cfg, agent, `réouverture : ${line}`)
+function alarmUnrecorded(line, detail, o) {
+	wake.notifyOwner(root, cfg, agent, `réouverture : ${line}`, String(o.id || o.ts))
 	if (agent === cfg.leader) return
 	const bell = `reopen of ${agent}: ${line}`.slice(0, 200)
 	let ref = join(dir, "refused.md")
-	try { writeWhole(ref, `# Not reopened (${new Date().toISOString()})\n\n## ${agent}\n\n${detail}\n\nNothing could be recorded: this is said at a chain's first try and at its last, a chain at most once per ${Math.round(leaseMs() / 60_000)} min while hooks come.\n`) } catch { ref = [recOf(agent), join(root, ".comm", "config.json")].find((f) => existsSync(f)) }
+	try { writeWhole(ref, `# Not reopened (${new Date().toISOString()})\n\n## ${agent}\n\n${detail}\n\nNothing could be recorded: this is said at a chain's first try, once per ${Math.round(spanMs() / 60_000)} min for this mail (.comm/wake/notified.jsonl), and at its spent try; one chain of tries for this mail at a time.\n`) } catch { ref = [recOf(agent), join(root, ".comm", "config.json")].find((f) => existsSync(f)) }
 	const s = spawnSync(process.execPath, [join(HERE, "comm.mjs"), "send", cfg.leader, "--from", agent, "--kind", "blocked", "--ref", relative(join(root, cfg.agents[agent] ?? "."), ref), "--note", bell],
 		{ cwd: root, encoding: "utf8", timeout: 5000, env: { ...process.env, CLAUDE_COMM_AGENT: cfg.leader } })
 	if (s.status === 0) spawnSync(process.execPath, [join(HERE, "wake.mjs"), "--root", root, "--agent", cfg.leader], { cwd: root, stdio: "ignore", timeout: 10_000 })
@@ -187,36 +228,72 @@ function wontOpen(a) {
 /**
  * THE HOOK'S ARMING (round 8, amended on measurement: exchange/round8/m/; round 9 F2). A hook - or a close's --now - at a lock it cannot take arms
  * the chain's first try, a unit's run with no COMM_REOPEN_TRY, under the BASE name, and nothing else: a timer of that name pending (a gather's for
- * this burst, another hook's first try) and systemd refuses it, that timer's run being the try. THE LEASE IS THE CHAIN'S: that run arms it, below,
- * so a chain started by a gather's end or re-keyed to a newer burst has one too (round 9 F2, measured: each had none, and the next hook started a
- * second chain beside it). Cost: one quiet run per retryMs at most while hooks come, one a minute by default (measured: 0.14 s, 53 MB max RSS,
- * BUILD-round9.md). No systemd at all (no user bus, older than 254): no try, nobody told - round 7 F3's "told nobody, ever" stays THERE.
+ * this burst, another hook's first try) and systemd refuses it, that timer's run being the try. That run LISTS the burst's units (below), so a
+ * chain begun anywhere - a gather's end, a refusal at the caps or the launch lock, a try re-keyed to a newer burst - is seen (round 10 F2: the
+ * lease saw only chains begun at a first try). Cost: one quiet run per retryMs at most while hooks come, one a minute by default. No systemd at
+ * all (no user bus, older than 254): no try, nobody told - round 7 F3's "told nobody, ever" stays THERE.
  */
 function armChain(a) {
 	const o = a ? oldestAnew(a) : { id: "inbox" }, at = Date.now() + stepMs(0), t = arm(stepMs(0), o)
 	if (!t.ok) return `and no timer can try (${t.why}): a later hook looks`
-	if (!t.armed) return `a timer of this mail's is pending (${t.unit}): its run tries, and tells unless a chain for this mail is under way`
-	// an inbox that cannot be read keys no retry: one try, the next at a hook after its lease (round 9 F7: "then 6 times more" was a chain that was not)
-	if (!a) return `a timer tries once at ${hhmm(at)} (${t.unit}), then again at a hook after ${hhmm(at + leaseMs())}: its run tells the owner and the leader unless a chain for this mail is under way`
-	return `a timer tries at ${hhmm(at)} (${t.unit}); its run tells the owner and the leader unless a chain for this mail is under way`
+	if (!t.armed) return `a timer of this mail's is pending (${t.unit}): its run tries, and ${toldWords(o, Date.now())}`
+	return `a timer tries at ${hhmm(at)} (${t.unit}); its run ${toldWords(o, at)}`
+}
+// WHAT A FIRST TRY'S RUN WILL SAY to the owner and the leader, as its own dedup (toldOf) will read it at `when`: the hook's line, the dry run's, a
+// re-keyed try's (round 11 F8: they promised a tell that toldOf then held - round 9 F3's class, a promise the run does not keep). AND ITS EXCEPTIONS,
+// both (round 12 F5, measured: the hook's line said "unless a chain for this mail is under way"; before its try ran, another first try for the same
+// mail - a gather's re-armed end at a listing that failed - told, and the try then found no chain, read that record, and told nobody)
+function toldWords(o, when) {
+	const t = toldOf(o), until = t ? Date.parse(t) + spanMs() : 0
+	return until > when ? `tells nobody (told at ${hhmm(Date.parse(t))}, not again before ${hhmm(until)})` : "tells the owner and the leader unless a chain for this mail is under way or another first try has already told them of it"
 }
 if (!dryRun && !agentLock.ok && agentLock.why) {
 	const a = team.asksFor(root, agent), no = wontOpen(a), head = `its lock cannot be taken (${agentLock.why})`
 	if (no) { say(`${head}, and nothing would open: ${no}`); process.exit(0) }
 	if (!UNIT) { say(`${head}: nothing opens it until it can; ${armChain(a)}`); process.exit(0) }
-	// A UNIT'S RUN IS ITS CHAIN'S FIRST TRY with no COMM_REOPEN_TRY - a gather's end, a hook's arming - or with one for another burst (re-keyed: its mail
-	// read meanwhile, newer behind it). That try ARMS THE LEASE (round 9 F2); refused, a chain for this burst is under way: silent, and no retry.
-	const o = a ? oldestAnew(a) : { id: "inbox" }, first = !TRY || TRY.h !== keyHash(o), lease = first ? armLease(o) : null
-	if (lease && lease.ok && !lease.armed) { say(`${head}: a chain of tries for this mail is under way, or ran within the last ${Math.round(leaseMs() / 60_000)} min (${lease.unit}): that chain tells, not this`); process.exit(0) }
-	// FAILED, not refused (round 9 F4, measured: a systemd-run past its 10 s, killed as ETIMEDOUT, by a manager that armed it all the same - that lease
-	// held every hook off for its span, nobody told): stopped, the stop read. Then this tells and tries again, a first try undeduped
-	let stuck = lease && !lease.ok ? stopLease(lease.unit) : "", more = retryLater(false)
-	// and its RETRY NOT ARMED once the lease was: the lease stopped too, or it would hold the next chain off with no chain behind it
-	if (lease && lease.armed && retryWhy) stuck = stopLease(lease.unit)
-	if (stuck) more += ` Its lease ${lease.unit} could not be stopped (${stuck}): it may hold hooks off until ${hhmm(Date.now() + leaseMs())}.`
-	// it tells at its chain's FIRST try, whatever count a record left raised it to, and at its spent one. With no inbox to read there is no chain,
-	// and the first try tells all the same (round 8 F11)
-	if (first || chainN >= RETRIES) alarmUnrecorded(`son verrou ne peut pas être pris (${agentLock.why})${a ? "" : ", et sa boîte ne peut pas être lue"}`, `Its lock .comm/reopen/${agent}.lock cannot be taken (${agentLock.why})${a ? "" : ", and its inbox cannot be read"}: nothing opens it until it can.${more}`)
+	// AN INBOX THAT CANNOT BE READ keys its chain on "inbox", as retryLater keys any burst (round 10, measured: before, one try and no chain)
+	const o = a ? oldestAnew(a) : { id: "inbox" }, line = `son verrou ne peut pas être pris (${agentLock.why})${a ? "" : ", et sa boîte ne peut pas être lue"}`
+	const detail = `Its lock .comm/reopen/${agent}.lock cannot be taken (${agentLock.why})${a ? "" : ", and its inbox cannot be read"}: nothing opens it until it can.`
+	// A TRY RE-KEYED TO ANOTHER BURST (its mail read meanwhile, newer behind it; its inbox readable again, or no longer) STARTS NO CHAIN ITSELF. It runs
+	// under its old burst's name, which nothing serialises with the new burst's first try - the hook's, under the BASE name - and each listed before
+	// the other armed: two chains, four tells (round 11 F1, measured: owner 4 against 3). It arms the new burst's BASE name and ends: refused "already
+	// loaded", the hook's first try is pending or running, and that run is the chain's. One first try per burst at a time, by systemd's name, as for
+	// hooks; cost one wait (stepMs(0)). Its arm failing otherwise (systemd-run broken under a unit): this run is the first try, below, as before.
+	// RE-KEYED BY ITS NAME AS WELL AS BY ITS TRY (round 12 F1, measured: a hook's first try or a gather's end for mail read meanwhile carries no
+	// COMM_REOPEN_TRY, and under its old burst's name it was the new burst's first try beside the hook's under the new base - 2 chains, owner 3
+	// against 2; `.2`'s lease, armed by ANY first try, had serialised it). The burst's own names are its base and `<base>-xxxxx` (a gather's
+	// re-armed end, which every other first try's listing counts as a chain): any other name of this agent's is an earlier burst's. A name outside
+	// this agent's (UNIT_BASE: none of reopen's arms makes one) is not re-keyed, as before - named in the header.
+	const u0 = unitOf(o), ownName = UNIT === u0 || (UNIT.startsWith(u0) && /^-[0-9a-z]{5}$/.test(UNIT.slice(u0.length)))
+	if ((TRY && TRY.h !== keyHash(o)) || (UNIT.startsWith(UNIT_BASE) && !ownName)) {
+		const b = arm(stepMs(0), o), at = Date.now() + stepMs(0)
+		if (b.ok) { say(`${head}: this try was for an earlier burst: ${b.armed ? `this mail's first try is armed at ${hhmm(at)} (${b.unit}); its run ${toldWords(o, at)}` : `a timer of this mail's is pending (${b.unit}): its run is the first try`}`); process.exit(0) }
+	}
+	// A UNIT'S RUN IS ITS CHAIN'S FIRST TRY with no COMM_REOPEN_TRY, under its burst's own name - a gather's end, a hook's arming - or a re-keyed one
+	// whose arm failed. It LISTS its burst (chainOf). A chain under way: that chain tells, not this - no tell, no retry. The listing FAILED: no
+	// timer - 🔴 never a chain on a listing that could not be read, a second chain being what it is read for - but the TELL has its own dedup, readable apart: told iff toldOf holds no
+	// record (round 11 F4: round 11 told nobody for as long as the listing failed; `.2` told there, undeduped). Mail nobody is ever told of is the
+	// worse failure: the agent may never reopen. Its residual is NAMED in the header: that record unwritable too, a tell at every first try.
+	if (!TRY || TRY.h !== keyHash(o)) {
+		const c = chainOf(o)
+		if (!c.ok) {
+			const t = toldOf(o)
+			if (!t) alarmUnrecorded(line, `${detail} Whether a chain of tries for it is under way cannot be read (${c.why}): no timer tries again; a later hook looks.`, o)
+			say(`${head}: cannot tell whether a chain of tries for this mail is under way (${c.why}): no timer armed, a later hook looks; ${t ? `the owner and the leader were told of this mail at ${hhmm(Date.parse(t))} (.comm/wake/notified.jsonl): not again before ${hhmm(Date.parse(t) + spanMs())}` : "the owner and the leader told"}`); process.exit(0)
+		}
+		if (c.unit) { say(`${head}: a chain of tries for this mail is under way (${c.unit}): that chain tells, not this`); process.exit(0) }
+		// NONE: THIS RUN IS THE CHAIN. It TELLS FIRST, then arms its first retry (round 10 F6: killed between, the owner has heard and no chain stands; the
+		// next hook's first try finds none and starts one, its tell deduped) - unless told of this mail within a span (toldOf): then it arms in silence.
+		// ITS COUNT STARTS AT ONE, whatever a record says: the listing found no chain, so a record's retry is of a chain that is over. Raised by it, a
+		// record left at its sixth spent every first try at once: no chain ever while it stands, the mail looked at by hooks alone (round 10 F7's state).
+		const t = toldOf(o)
+		if (!t) alarmUnrecorded(line, `${detail}${planOf(0)}`, o)
+		const more = retryLater(false, o, true)
+		say(`${head}: nothing opens it until it can.${t ? ` The owner and the leader were told of this mail at ${hhmm(Date.parse(t))} (.comm/wake/notified.jsonl): not again before ${hhmm(Date.parse(t) + spanMs())}.` : ""}${more}`); process.exit(0)
+	}
+	// A RETRY OF ITS CHAIN: on, silent - and at its SPENT try it always tells (once per chain; chains are one at a time)
+	const more = retryLater(false, o)
+	if (chainN >= RETRIES) alarmUnrecorded(line, `${detail}${more}`, o)
 	say(`${head}: nothing opens it until it can.${more}`); process.exit(0)
 }
 if (!dryRun && !agentLock.ok) { say(`another reopening of it is under way.${UNIT ? retryLater(false) : ""}`); process.exit(0) }
@@ -290,7 +367,8 @@ function tell(line, detail, covered = null) {
 		const left = pendingRecs()
 		if (!left.length || gone()) return
 		// ITS OWN BOUND: nothing pending but what it just sent - their records could not be written (round 9 F1, measured: `.comm/reopen` turned
-		// read-only mid-tell kept pending_tell, and this loop told the owner 1 592 times in 8 s). Whatever else holds it, this does.
+		// read-only mid-tell kept pending_tell, and this loop told the owner 1 592 times in 8 s). Whatever else holds it, this does. Said untruly in one
+		// race, named (round 10 F1(b)): another run's stale note resurrecting a pending tell in the same milliseconds fires it with the record writable.
 		if (left.every((r) => sent.includes(tellOf(r)))) { say("its record cannot be written: told once"); return }
 	}
 }
@@ -353,29 +431,48 @@ function armed(r, unit, more = {}) {
 	if (/already loaded|already exists/.test(String(r.stderr || ""))) return { ok: true, unit, armed: false, ...more }
 	return { ok: false, why: failedWhy("systemd-run", r) }
 }
-function failedWhy(tool, r) { const err = String(r.stderr || "").trim(); return `${tool} ${r.error ? r.error.code : `exit ${r.status}`}${err ? `: ${err.split("\n")[0].slice(0, 160)}` : ""}` }
+// ended by a signal (a kill, an OOM), `status` is null: said by its name, not "exit null" (round 11 F9)
+function failedWhy(tool, r) { const err = String(r.stderr || "").trim(); return `${tool} ${r.error ? r.error.code : r.signal ? `ended by ${r.signal}` : `exit ${r.status}`}${err ? `: ${err.split("\n")[0].slice(0, 160)}` : ""}` }
 /**
- * THE LEASE (round 8, amended on measurement: exchange/round8/m/): a timer that runs nothing, named by the burst, ending after the chain's whole
- * span (leaseMs). While it lives systemd refuses its name (measured, 259: exit 1 "already loaded", the live one untouched; 4 arms at once, one
- * armed, 20/20), so a second first try for this burst starts no second chain, whatever the disk. The first try's own name could not do it:
- * --collect frees it once its run has ended (measured), a minute in, and the leader's bell from that try was the next hook - round 8 F1 a minute
- * late, for ever. ARMED BY THE CHAIN'S FIRST TRY, its run (round 9 F2): armed by the hook, a chain begun otherwise had none. `-Lease`, uppercase:
- * a retry's suffix is lowercase base36, never this.
+ * THE CHAIN'S OWN UNITS ARE ITS DEDUP (round 11: the lease deleted - two systemd states that had to agree, and round 10's four design findings
+ * where they did not). The burst's units LISTED, read-only: a retry `<unit>-xxxxx` live - its timer waiting or running, or its service activating
+ * or active (a try running) - this run's own excluded: a chain under way, whoever began it (a first try, a gather's end, a refusal at the caps or
+ * the launch lock); a gather's re-armed end has that name too, a first try about to run: under way, rightly. And the base `<unit>`, the hook's
+ * first try, for the dry run. Measured on 259 before building (exchange/round11/probe-listing.out): a pending timer `loaded active waiting` (its
+ * service `inactive dead`), a fired one `active running` with its service `active running`, collected within 3 s of its end, success or failure;
+ * a pattern matching nothing exits 0 with no line, a dead bus exits 1. So EMPTY and FAILED are told apart - by the exit code, and a listing ended
+ * by a signal (`status` null) is FAILED too. A TIMER RUNNING COUNTS ALONE (round 11 F5, measured on 259: fired while its service's start job
+ * waits, the timer is `active running` and its service `inactive dead`, job `start`: neither row counted, and a lister saw no chain). AND NO
+ * COLOURS (round 11 F2, measured on 259): with SYSTEMD_COLORS in the environment - a unit inherits its manager's, which a login's
+ * `import-environment` fills from a shell - the last row of the services is underlined, its escapes glued to the name, and a running retry alone
+ * read as no chain. So the listing is spawned with SYSTEMD_COLORS=0 (SYSTEMD_URLIFY=1 leaves the names plain: measured, 12-02).
+ * { ok: true, unit: a chain's or "", base: the first try's or "" }, or { ok: false, why }.
  */
-function armLease(oldest) {
-	const unit = `${unitOf(oldest)}-Lease`
-	return { unit, ...armed(spawnSync("systemd-run", ["--user", `--unit=${unit}`, `--on-active=${leaseMs()}ms`, "--timer-property=AccuracySec=1s", "--collect", "--quiet", "--expand-environment=no",
-		process.execPath, "-e", "0"], { encoding: "utf8", timeout: SYSTEMD_MS }), unit) }
+function chainOf(o) {
+	const u = unitOf(o), s = spawnSync("systemctl", ["--user", "list-units", "--all", "--plain", "--no-legend", `${u}*`], { encoding: "utf8", timeout: SYSTEMD_MS, env: { ...process.env, SYSTEMD_COLORS: "0" } })
+	if (s.status !== 0) return { ok: false, why: failedWhy("systemctl", s) }
+	let unit = "", base = ""
+	for (const l of String(s.stdout).split("\n")) {
+		const [n = "", , act, sub] = l.trim().split(/\s+/), m = /^(.+)\.(timer|service)$/.exec(n)
+		if (!m || m[1] === UNIT || !(m[2] === "timer" ? act === "active" && (sub === "waiting" || sub === "running") : act === "active" || act === "activating")) continue
+		if (m[1] === u) base = u
+		else if (/^-[0-9a-z]{5}$/.test(m[1].slice(u.length)) && m[1].startsWith(u)) unit = unit || m[1]
+	}
+	return { ok: true, unit, base }
 }
-// a lease stopped, THE STOP READ: 0, or 5 for a name not loaded, is gone (measured, 259: rv9/m8.out, exchange/round8/BUILD-round9.md); "" then, else why
-function stopLease(unit) {
-	const s = spawnSync("systemctl", ["--user", "stop", `${unit}.timer`], { encoding: "utf8", timeout: SYSTEMD_MS })
-	return s.status === 0 || s.status === 5 ? "" : failedWhy("systemctl", s)
-}
-// a timer's LoadState, written nowhere: the dry run's look (measured, 259: "loaded" while it lives, "not-found" after, a dead bus exit 1; BUILD-round9.md)
-function loadOf(unit) {
-	const s = spawnSync("systemctl", ["--user", "show", `${unit}.timer`, "-p", "LoadState"], { encoding: "utf8", timeout: SYSTEMD_MS })
-	return s.status !== 0 ? { unit, why: failedWhy("systemctl", s) } : { unit, loaded: /^LoadState=loaded$/m.test(s.stdout) }
+// THE TELL'S OWN DEDUP (round 10 F1): notifyOwner's record of each owner line, in .comm/wake - another folder than the one that cannot be taken -
+// for THIS agent and THIS burst within a chain's span: when, else "" (none, or the file absent or unreadable: it tells)
+// A "RUNNING" LINE ALONE HOLDS ONLY AS LONG AS ITS COMMAND CAN RUN (round 13 F1, measured: a first try killed inside its notify command left the
+// line written before it, and the next first tries read it as told for the span - nobody told for 68 min, the record saying they were). Written
+// before the command (round 12 F4) so that a first try reading inside that command tells nobody; the command's outcome line, the same `at`,
+// holds the span by itself, so a "running" line holds only within the command's bound (notifyOwner's spawnSync timeout) and a margin for a run
+// slowed or stalled around it, EITHER SIDE of its `at`: a clock set back does not stretch it. Past that, nobody was told, and the try tells -
+// as round 12 did. Two runs at one `at`: told if either ended. A line of an older bus (no "running") holds the span, as it did. (RUNNING_MS.)
+function toldOf(o) {
+	const k = String(o.id || o.ts)
+	let t = ""
+	try { for (const l of readFileSync(join(root, ".comm", "wake", "notified.jsonl"), "utf8").split("\n")) { try { const r = JSON.parse(l), age = Date.now() - Date.parse(r.at); if (r.agent === agent && r.burst === k && (r.answered === "running" ? Math.abs(age) < RUNNING_MS : age < spanMs())) t = r.at } catch {} } } catch {}
+	return t
 }
 function arm(ms, oldest, again = false, tryTag = "") {
 	let unit = unitOf(oldest)
@@ -442,23 +539,22 @@ if (g.ms > 0 && !urgent && gateNow.ok) {
  * `retry` in the record for the burst's mail; an opening clears it, a NEW BURST starts again at one (more mail behind an unopened one keeps its count).
  * Then a later hook, or a close, looks: the first tell to the LEADER says when the last try is (round 3 F4: told once, the spent chain was said only to
  * the journal). THE COUNT RIDES IN THE UNIT (COMM_REOPEN_TRY), so the bound holds with no write; the record's, written only under the agent lock, can
- * only raise it (round 4 F1, F5). `locked` false: the run that waited in vain for that lock writes nothing of this agent's.
+ * only raise it (round 4 F1, F5). `locked` false: the run that waited in vain for that lock writes nothing of this agent's. `o0`: the burst, given
+ * where the inbox cannot be read ({ id: "inbox" }); `fresh`: a first try at a lock it cannot take, whose listing found no chain - its count is 0.
  */
-function retryLater(locked = true) {
+function retryLater(locked = true, o0 = null, fresh = false) {
 	if (!UNIT || dryRun) return ""
-	const a = team.asksFor(root, agent) || [], o = a.length ? oldestAnew(a) : null
+	const a = o0 ? [] : team.asksFor(root, agent) || [], o = o0 || (a.length ? oldestAnew(a) : null)
 	if (!o) return ""
 	const key = o.id || o.ts, h = keyHash(o), r0 = readRec().retry
 	const was = (v) => (Number.isInteger(v) && v >= 0 ? v : -1)
-	const n = 1 + Math.max(r0 && r0.for === key ? was(r0.n) : -1, TRY && TRY.h === h ? TRY.n : -1)
+	const n = fresh ? 0 : 1 + Math.max(r0 && r0.for === key ? was(r0.n) : -1, TRY && TRY.h === h ? TRY.n : -1)
 	chainN = n
 	if (n >= RETRIES) return ` No timer tries again: ${RETRIES} tries spent; a later hook or a close looks.`
 	const ms = stepMs(n), t = arm(ms, o, true, `${h}:${n}`)
-	if (!t.ok) { retryWhy = t.why; return ` No timer to try again (${t.why}): a later hook or a close looks.` }
+	if (!t.ok) return ` No timer to try again (${t.why}): a later hook or a close looks.`
 	if (locked) note({ retry: { for: key, n, unit: t.unit, at: new Date(Date.now() + ms).toISOString() } })
-	let last = Date.now()
-	for (let i = n; i < RETRIES; i++) last += stepMs(i)
-	return ` A timer tries again at ${hhmm(Date.now() + ms)} (${n + 1} of ${RETRIES}; the last about ${hhmm(last)}, then a later hook or a close looks).`
+	return planOf(n)
 }
 
 const d = cfg.reopen[agent] || {}
