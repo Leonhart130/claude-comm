@@ -35,7 +35,7 @@ const KINDS = {
 // from the bus, not its own copy — re-declaring these made A2 unfalsifiable.
 // See FINDINGS.md#A2 (and why importing them was NOT enough on its own).
 export const MAX_NOTE = 240   // characters kept from a --note
-export const MAX_RENDER = 8   // messages rendered into one nudge; the rest are counted
+export const MAX_RENDER = 6   // messages rendered into one nudge; the rest are counted
 export const STOP_CHAIN = 3   // blocks a Stop CONTINUATION may add; 252 of 258 measured chains need <= 3
 export const MAX_REF = 400    // characters allowed in a --ref; a path is never longer
 
@@ -461,8 +461,8 @@ const readStdin = () => { try { return readFileSync(0, "utf8") } catch { return 
 // SessionStart has to it - its stderr never reaches the model. FINDINGS.md#unseen-introduction
 function stubNotices(argv) {
 	const out = []
-	for (let i = 0; i < argv.length && out.length < 4; i++) {
-		if (argv[i] === "--notice" && typeof argv[i + 1] === "string") out.push(argv[++i].replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").slice(0, 1500))
+	for (let i = 0; i < argv.length && out.length < 6; i++) {
+		if (argv[i] === "--notice" && typeof argv[i + 1] === "string") out.push(argv[++i].replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").slice(0, 4000))
 	}
 	return out
 }

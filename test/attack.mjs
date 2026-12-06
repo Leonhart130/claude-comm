@@ -106,9 +106,10 @@ const snapshotReal = () => {
 	try {
 		for (const f of readdirSync(REAL_REGISTRY).sort()) {
 			const raw = readFileSync(join(REAL_REGISTRY, f))
-			let transcript = null
-			try { transcript = JSON.parse(raw.toString("utf8")).transcript || null } catch {}
-			out.set(f, { hash: createHash("sha256").update(raw).digest("hex").slice(0, 12), transcript })
+			let transcript = null, e = {}
+			try { e = JSON.parse(raw.toString("utf8")) || {}; transcript = e.transcript || null } catch {}
+			// pid, start and source are kept only to be PRINTED by the abort guard below; nothing classifies on them
+			out.set(f, { hash: createHash("sha256").update(raw).digest("hex").slice(0, 12), transcript, pid: e.pid ?? null, start: e.start ?? null, source: e.source ?? null })
 		}
 	} catch {}
 	return out
@@ -146,15 +147,28 @@ const realBefore = snapshotReal()
 // G5: an aborted suite is the run whose effect on the world is LEAST known, and a check()
 // in the normal flow is silent on exactly it. This fires on every exit path there is.
 let a31Ran = false
+// WHAT AN ENTRY HELD AT THE CHECK (REVIEW-notice-cut-5 N5): its pid and whether it lived then, its start, its source, and its
+// transcript's CLASS - never its path. The 12-02 run named "2240852.json" changed and nothing more, so a session that rewrote its
+// own entry and exited before the check could not be told from damage. Printed only: the classification above is unchanged.
+const entrySaid = (f, v) => {
+	const pid = v && v.pid != null && Number.isFinite(Number(v.pid)) ? Number(v.pid) : Number(String(f).replace(/\.json$/, ""))
+	const t = v && v.transcript
+	const cls = !t ? "none" : String(t).startsWith(root) ? "inside the suite's scratch"
+		: /\/\.claude\/projects\//.test(t) ? `a Claude Code transcript outside the suite, ${existsSync(t) ? "on disk" : "gone"}` : "a path outside the suite, not a Claude Code transcript"
+	return `${f}: pid ${pid} (${Number.isFinite(pid) && existsSync(`/proc/${pid}`) ? "alive" : "gone"} at the check), start ${v ? v.start : "?"}, source ${v ? v.source : "?"}, transcript ${cls}`
+}
 atExit(() => {
 	if (a31Ran) return
-	const d = registryDiff(realBefore, snapshotReal(), root)
+	const now = snapshotReal(), d = registryDiff(realBefore, now, root)
 	// Same attribution as A31: an abort must not accuse the suite of a session somebody
 	// else happened to start while it ran.
 	if (d.changed.length || d.vanished.length || d.leaked.length) {
 		console.log(`\n  ✗ THE SUITE ABORTED AND LEFT THE REAL REGISTRY CHANGED\n      ${REAL_REGISTRY}\n` +
 			`      changed: ${JSON.stringify(d.changed)}  vanished: ${JSON.stringify(d.vanished)}  ` +
-			`appeared with a fixture transcript: ${JSON.stringify(d.leaked)}`)
+			`appeared with a fixture transcript: ${JSON.stringify(d.leaked)}` +
+			[...d.changed.map((f) => `\n      changed, now: ${entrySaid(f, now.get(f))}; before: source ${(realBefore.get(f) || {}).source}`),
+				...d.vanished.map((f) => `\n      vanished, before: ${entrySaid(f, realBefore.get(f))}`),
+				...d.leaked.map((f) => `\n      appeared: ${entrySaid(f, now.get(f))}`)].join(""))
 	}
 })
 // 🔴 THE IDENTITY VARIABLE IS SCRUBBED, and it is this project's own launcher that sets it.
@@ -3081,7 +3095,8 @@ process.stdout.write(JSON.stringify({ ops, res }))
 			{ cwd: dir, encoding: "utf8", input: JSON.stringify({ cwd: dir, source: "startup" }), env: env74 })
 		try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext || "" } catch { return "" }
 	}
-	const paths = (txt) => [...txt.matchAll(/node (\S+\.mjs)/g)].map((m) => m[1])
+	// a path may be shell-quoted, as the SKILL.md's --add-agent line is since notice-cut round 7: read as the shell reads it
+	const paths = (txt) => [...txt.matchAll(/node '?([^\s']+\.mjs)/g)].map((m) => m[1])
 	const allExist = (txt, dir) => { const ps = paths(txt); return ps.length > 0 && ps.every((q) => existsSync(resolve(dir, q))) }
 	const lead74 = start74(r74), web74 = start74(webDir)
 	const intro = /You are 'leader', the LEADER/.test(lead74) && /experts: web/.test(lead74) &&
@@ -3099,7 +3114,7 @@ process.stdout.write(JSON.stringify({ ops, res }))
 	const skillOf = (dir) => { try { return readFileSync(join(dir, ".claude", "skills", "claude-comm", "SKILL.md"), "utf8") } catch { return "" } }
 	const sLead = skillOf(r74), sWeb = skillOf(webDir)
 	const front = (t) => /^---\nname: claude-comm\ndescription: .{80,}\n---\n/.test(t)
-	const absInstall = /node (\/\S+\/install\.mjs)/.exec(sLead)
+	const absInstall = /node '?(\/[^\s']+\/install\.mjs)/.exec(sLead)
 	const roles = /## Your experts/.test(sLead) && !/## Your experts/.test(sWeb) && /your leader is \*\*`leader`\*\*/.test(sWeb) &&
 		/send @asker --ref <report> --kind done/.test(sWeb) && /else `leader`/.test(sWeb)
 	const skillPaths = allExist(sLead, r74) && allExist(sWeb, webDir) && !!absInstall && existsSync(absInstall[1])
@@ -10231,6 +10246,1281 @@ syncBuiltinESMExports()
 		`positive control, one more key read is named=${keyCtl}; header setting lines ${headerSettings.length}, missing from it: ${settingNotInReadme.length ? settingNotInReadme.slice(0, 2).join(" | ") : "none"}`)
 }
 
+// A136 — THE RELEASE NOTE AN AGENT IS HANDED ARRIVES WHOLE, OR SAYS IT WAS CUT AND WHERE THE REST IS (FINDINGS.md#notice-cut).
+// Found at the leader's boot 12-02, its SessionStart context ending mid-word: the stub cut the body at 2 400 with a marker, then
+// EVERY notice again at 1 500 before spawn, and the bus (stubNotices) at 1 500 once more - 25 of the 75 entries then written were
+// handed cut that way, marker and footer gone, and marked seen. Only the CURRENT entry was handed, so a skipped version was
+// never said. Round 2 (exchange/notice-cut-review/frozen/REVIEW-notice-cut-1.md): the bound counts the body AS WRITTEN, so no
+// depth is cut where another is whole (F3); the entries stamped before the bound are exempt by label, so main is not red over a
+// doc (F4); the CHANGELOG is split on release headings only, and the gate reads an entry with a line scan of its own (F5); an
+// unknown last start is said (F9); the composition's own guarantees are armed (F10); a pointer that is no file fails its leg,
+// never the suite (F11). Everything through the REAL generated stub. Three lines:
+//   (1) THE GATE - this checkout's newest entry reaches the leader, an expert two levels down and one five down whole; red names
+//       the characters over as written. Exempt: STAMPED_BEFORE_THE_BOUND. Controls: a NEW over-long entry stamped above them is
+//       red by the same verdict, and the detector says cut on (2)'s entry.
+//   (2)-(5) an over-long entry is handed cut WITH its marker (kept K of N, both as written, K the written prefix of what is
+//       handed), a pointer to a FILE holding the entry, the footer; ending at a line or word end, under the net. Skipped
+//       versions named (controls: the previous release, a new agent), an unknown last start said. The bound at its edge, the bus
+//       keeping the net. --release says the spelling and the bound, the placeholder line unchanged (A40 replaces it by its text).
+//   (6) the composition where a usual tree never takes it: paths so long the frame passes 1 600 (the room's subtraction), 20
+//       skipped labels (12 named, "+8 more"), a hard cut after a high surrogate, a "## " subheading inside the entry, an entry
+//       at the bound with ten commands handed whole five folders down.
+{
+	const SRC136 = readFileSync(join(PKG, "install.mjs"), "utf8"), const136 = (k) => Number((new RegExp(`\\b${k} = (\\d+)`).exec(SRC136) || [])[1])
+	const BODY = const136("NOTE_BODY_MAX"), NET = const136("NOTICE_MAX")
+	const STAMPED_BEFORE_THE_BOUND = ["2026-11-29.2", "2026-09-07"]   // the two entries over 2 400 as written when the bound came (12-02)
+	const fixture136 = (r) => {
+		mkdirSync(join(r, ".comm"), { recursive: true }); mkdirSync(join(r, "apps", "web", "ui", "kit", "core"), { recursive: true })
+		writeFileSync(join(r, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", web: "apps/web", deep: "apps/web/ui/kit/core" } }))
+		execFileSync("node", [join(PKG, "install.mjs"), r], { stdio: "pipe" })
+		return JSON.parse(readFileSync(join(r, ".comm", "INSTALLED.json"), "utf8"))
+	}
+	const r136 = mkdtempSync(join(tmpdir(), "comm-attack-news-"))
+	atExit(() => { try { rmSync(r136, { recursive: true, force: true }) } catch {} })
+	const inst136 = fixture136(r136)
+	const web136 = join(r136, "apps", "web"), deep136 = join(r136, "apps", "web", "ui", "kit", "core")
+	// One start of the agent in `dir` of tree `r`, on `label` read from `from` (none: as installed), last seen `seen` ("": never).
+	// What it is handed from "Claude Toolbox is now" to the end: the release note is the stub's last notice.
+	const newsIn = (r, inst, dir, { label, from, seen = "" } = {}) => {
+		writeFileSync(join(r, ".comm", "INSTALLED.json"), JSON.stringify(label ? { ...inst, label, from } : inst))
+		const sp = join(r, ".comm", `.seen-${(relative(r, dir) || "root").replace(/[^\w.-]/g, "_")}`)
+		if (seen) writeFileSync(sp, seen + "\n"); else rmSync(sp, { force: true })
+		const o = spawnSync(process.execPath, [join(dir, ".claude", "comm-hook.mjs"), "session-start"], { cwd: dir, encoding: "utf8",
+			input: JSON.stringify({ cwd: dir, source: "startup" }), env: { ...process.env, CLAUDE_COMM_RUNTIME: join(r, "runtime") } })
+		let ctx = ""
+		try { ctx = JSON.parse(o.stdout).hookSpecificOutput.additionalContext || "" } catch {}
+		const i = ctx.indexOf("Claude Toolbox is now "); return i < 0 ? "" : ctx.slice(i)
+	}
+	const news = (dir, o) => newsIn(r136, inst136, dir, o)
+	const asTold = (body, dir, r = r136) => body.replace(/node \.comm\/bin\//g, `node ${relative(dir, join(r, ".comm", "bin")) || ".comm/bin"}/`)
+	const foot136 = (t) => /\n {2}Every command, generated from the installed code: (\S+) - or any tool's --help\.$/.exec(t)
+	// (1)'s detector, one function for the gate and its controls: the body whole, the footer last, no cut said
+	const whole = (t, body) => !!body && t.includes(body) && !!foot136(t) && !/\n… \(cut: /.test(t)
+	const verdict = (label, wholeEverywhere) => STAMPED_BEFORE_THE_BOUND.includes(label) ? "exempt" : wholeEverywhere ? "whole" : "cut"
+	// THE GATE'S OWN READER (F5): a line scan from the entry's heading to the next RELEASE heading - not the stub's split
+	const entryOf = (text, label) => {
+		const lines = text.split("\n"), rel = (l) => /^## \S+ — bus print `[0-9a-f]{12}`/.test(l), i = lines.findIndex((l) => l.startsWith(`## ${label} — bus print `))
+		if (i < 0) return ""
+		let j = i + 1
+		while (j < lines.length && !rel(lines[j])) j++
+		return lines.slice(i + 1, j).join("\n").trim()
+	}
+	const num136 = (s) => Number(String(s).replace(/ /g, ""))
+	const kit136 = join(r136, "kit"), log136 = join(kit136, "CHANGELOG.md")
+	mkdirSync(kit136, { recursive: true })
+	const heading136 = (l, c) => `## ${l} — bus print \`${c.repeat(12)}\` — 2026-12-02\n\n`
+	// x.<n> newest .. x.1, `top` the newest's body
+	const kitLog = (top, n = 4, newest = `x.${n}`) => {
+		let t = `# notes\n\n${heading136(newest, "a")}${top}\n\n`
+		for (let v = n - 1; v >= 1; v--) t += `${heading136(`x.${v}`, (v % 10).toString())}- x.${v}'s own body\n\n`
+		return t
+	}
+
+	// (1) THE GATE: this checkout's newest entry, as installed, from three depths
+	const label1 = String(inst136.label || "").replace(/\+unreleased$/, "")
+	const body1 = entryOf(readFileSync(join(PKG, "CHANGELOG.md"), "utf8"), label1)
+	const gate1 = [r136, web136, deep136].map((dir) => whole(news(dir), asTold(body1, dir)))
+	const v1 = verdict(label1, gate1.every(Boolean))
+
+	// (2) an over-long entry, with a command in it to rewrite, two releases skipped
+	let longBody = ""
+	for (let i = 1; longBody.length < 9602; i++) longBody += (i > 1 ? "\n" : "") + `- bullet ${i}: \`node .comm/bin/reopen.mjs <agent> --dry-run\` says when it would reopen an agent, and why not.`
+	longBody = longBody.slice(0, 9602).trimEnd()
+	writeFileSync(log136, kitLog(longBody))
+	const longTold = asTold(longBody, web136), cutT = news(web136, { label: "x.4", from: kit136, seen: "x.1" })
+	const mark = /\n… \(cut: ([\d ]+) of ([\d ]+) characters - the whole note: (\S+), "## x\.4"\)/.exec(cutT)
+	const keptHanded = mark ? cutT.slice(cutT.indexOf("\n") + 1, mark.index) : "", K = mark ? num136(mark[1]) : -1, N = mark ? num136(mark[2]) : -1
+	const said2 = !!mark && N === longBody.length && K > 0 && K <= BODY && asTold(longBody.slice(0, K), web136) === keptHanded
+	const ptr = mark ? resolve(web136, mark[3]) : ""
+	let ptrFile = false
+	try { ptrFile = !!ptr && statSync(ptr).isFile() } catch {}
+	const pointer2 = ptrFile && readFileSync(ptr, "utf8").includes("\n## x.4 ")
+	const f2 = foot136(cutT), footer2 = !!f2 && existsSync(resolve(web136, f2[1]))
+	const clean2 = K >= 0.6 * BODY && /^\s/.test(longBody.slice(K))
+	const net2 = cutT.length > 0 && cutT.length <= NET
+	const detectorRed = !!cutT && !whole(cutT, longTold)
+	// (1)'s exemption has a control: a NEW over-long entry stamped ABOVE the exempt ones is red by the same verdict
+	writeFileSync(log136, `${kitLog(longBody, 2, "x.9")}${heading136("2026-11-29.2", "e")}- exempt\n`)
+	const newOver = verdict("x.9", [r136, web136, deep136].map((dir) => whole(news(dir, { label: "x.9", from: kit136 }), asTold(longBody, dir))).every(Boolean))
+	const exemptOnlyListed = verdict("2026-11-29.2", false) === "exempt" && newOver === "cut"
+
+	// (3) skipped versions: named, newest first, where their notes are, no body; two controls; an unknown last start said
+	writeFileSync(log136, kitLog("- four, short"))
+	const sk = news(web136, { label: "x.4", from: kit136, seen: "x.1" })
+	const skLine = sk.split("\n").find((l) => /\bx\.3, x\.2\b/.test(l)) || ""
+	const skPath = (/(\/\S*CHANGELOG\.md)/.exec(skLine) || [])[1] || ""
+	const named3 = !!skLine && resolve(web136, skPath) === log136 && !/x\.4, x\.3|x\.2, x\.1/.test(skLine) && sk.includes("- four, short") && !/own body/.test(sk)
+	const prev3 = news(web136, { label: "x.4", from: kit136, seen: "x.3" }), fresh3 = news(web136, { label: "x.4", from: kit136 })
+	const quiet3 = prev3.includes("- four, short") && !/\bx\.[23]\b/.test(prev3) && fresh3.includes("- four, short") && !/\bx\.[123]\b/.test(fresh3)
+	const unk3 = news(web136, { label: "x.4", from: kit136, seen: "w.9" })
+	const unknown3 = /\n {2}Your last start was on w\.9, which \S+CHANGELOG\.md does not list: the versions since cannot be named/.test(unk3)
+
+	// (4) one bound, at its edge (as written), and the bus behind it
+	const fill = (n) => { let s = "- the bound:"; while (s.length < n) s += " word"; return s.slice(0, n).replace(/\s$/, "x") }
+	writeFileSync(log136, kitLog(fill(BODY)))
+	const atBound = Number.isFinite(BODY) && whole(news(web136, { label: "x.4", from: kit136 }), fill(BODY))
+	writeFileSync(log136, kitLog(fill(BODY + 1)))
+	const pastT = news(web136, { label: "x.4", from: kit136 }), pastBound = Number.isFinite(BODY) && !whole(pastT, fill(BODY + 1)) && /\n… \(cut: /.test(pastT)
+	const big136 = "n".repeat(Math.max(0, NET - 1) || 0) + "Z"
+	const viaBus = spawnSync(process.execPath, [join(r136, ".comm", "bin", "comm.mjs"), "hook", "session-start", "--agent-root", web136, "--notice", big136],
+		{ cwd: web136, encoding: "utf8", input: JSON.stringify({ cwd: web136, source: "startup" }), env: { ...process.env, CLAUDE_COMM_RUNTIME: join(r136, "runtime") } })
+	let busCtx = ""
+	try { busCtx = JSON.parse(viaBus.stdout).hookSpecificOutput.additionalContext || "" } catch {}
+	const busKeeps = Number.isFinite(NET) && NET >= BODY && busCtx.includes(big136)
+
+	// (5) --release says the spelling and the bound, from a copy of this checkout (A40's kit)
+	const rk136 = join(r136, "relkit")
+	mkdirSync(rk136, { recursive: true })
+	cpSync(join(PKG, "install.mjs"), join(rk136, "install.mjs")); cpSync(join(PKG, "bin"), join(rk136, "bin"), { recursive: true })
+	writeFileSync(join(rk136, "CHANGELOG.md"), "# notes\n\n## old.1 — bus print `000000000000` — 2026-01-01\n\n- the old one\n")
+	const rel136 = spawnSync("node", [join(rk136, "install.mjs"), "--release", "new.1"], { encoding: "utf8" })
+	const relOut = String(rel136.stdout || "")
+	const spelled5 = /`node \.comm\/bin\/<tool>\.mjs`/.test(relOut), bound5 = Number.isFinite(BODY) && new RegExp(`\\b${BODY} characters\\b`).test(relOut)
+	const placeholder5 = readFileSync(join(rk136, "CHANGELOG.md"), "utf8").includes("- WRITE WHAT CHANGED FOR THE AGENT READING THIS, not what changed in the code.")
+
+	// (6) the composition where a usual tree never takes it
+	// depth: an entry AT the bound as written, ten commands in it, handed whole five folders down (F3)
+	let cmds6 = ""
+	for (let i = 0; i < 10; i++) cmds6 += `- run \`node .comm/bin/reopen.mjs <agent> --dry-run\` for case ${i}.\n`
+	const atBoundCmds = (cmds6 + "- filler:" + " word".repeat(BODY)).slice(0, BODY).replace(/\s$/, "x")
+	writeFileSync(log136, kitLog(atBoundCmds))
+	const deep6 = whole(news(deep136, { label: "x.4", from: kit136 }), asTold(atBoundCmds, deep136))
+	// a "## " subheading inside the entry: the whole of it handed, and the gate's own reader reads the whole of it too (F5)
+	const sub6 = "- one bullet before the subheading.\n\n## What you must do now\n\n- run `node .comm/bin/comm.mjs inbox` - THE LINE THE AGENT NEEDS."
+	writeFileSync(log136, kitLog(sub6))
+	const subT = news(web136, { label: "x.4", from: kit136 }), subOK = whole(subT, asTold(sub6, web136)) && entryOf(readFileSync(log136, "utf8"), "x.4") === sub6
+	// twenty labels skipped: twelve named, then the count
+	writeFileSync(log136, kitLog("- many skipped", 22))
+	const many6 = news(web136, { label: "x.22", from: kit136, seen: "x.1" })
+	const manyLine = many6.split("\n").find((l) => /Versions you skipped/.test(l)) || ""
+	const cap6 = /newest first: x\.21, x\.20, x\.19, x\.18, x\.17, x\.16, x\.15, x\.14, x\.13, x\.12, x\.11, x\.10, \+8 more - /.test(manyLine)
+	// a hard cut (no space, no line end) right after a high surrogate: the pair is kept or dropped whole, never split
+	const pairs6 = "-" + "\u{1F600}".repeat(1600)
+	writeFileSync(log136, kitLog(pairs6))
+	const surT = news(web136, { label: "x.4", from: kit136 })
+	const surMark = /\n… \(cut: ([\d ]+) of/.exec(surT), surKept = surMark ? surT.slice(surT.indexOf("\n") + 1, surMark.index) : ""
+	const surrogate6 = !!surMark && surKept.length > 0.6 * BODY && !/�|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(surKept) && surKept.endsWith("\u{1F600}")
+	// paths so long the frame passes 1 600: the room's subtraction is what keeps the footer (F10)
+	const rL = join(mkdtempSync(join(tmpdir(), "comm-attack-newslong-")), "p".repeat(200), "q".repeat(200))
+	atExit(() => { try { rmSync(dirname(dirname(rL)), { recursive: true, force: true }) } catch {} })
+	mkdirSync(rL, { recursive: true })
+	const instL = fixture136(rL), webL = join(rL, "apps", "web"), kitL = join(rL, "kit"), logL = join(kitL, "CHANGELOG.md")
+	mkdirSync(kitL, { recursive: true }); writeFileSync(logL, kitLog(longBody))
+	const longT = newsIn(rL, instL, webL, { label: "x.4", from: kitL, seen: "x.1" })
+	const markL = /\n… \(cut: ([\d ]+) of ([\d ]+) characters - the whole note: (\S+), "## x\.4"\)/.exec(longT), fL = foot136(longT)
+	const frame6 = !!markL && num136(markL[1]) < BODY && longT.length <= NET && !!fL && existsSync(resolve(webL, fL[1])) && existsSync(resolve(webL, markL[3]))
+
+	const over1 = body1.length - BODY
+	check("A136 the newest release note reaches every agent whole - the release gate",
+		v1 !== "cut" && detectorRed && exemptOnlyListed,
+		`${label1 || "(no label installed)"}'s entry: ${body1.length} characters as written, ` +
+		(v1 === "exempt" ? `EXEMPT: stamped before the bound (${STAMPED_BEFORE_THE_BOUND.join(", ")})` : !Number.isFinite(BODY) ? "NO BOUND DECLARED (install.mjs NOTE_BODY_MAX)" :
+			over1 > 0 ? `${over1} OVER the ${BODY} handed whole - shorten the entry, never the bound` : `within the ${BODY} handed whole`) +
+		`; whole from the leader's folder=${gate1[0]}, two down=${gate1[1]}, five down=${gate1[2]}; ` +
+		`controls: a new over-long entry above the exempt ones -> ${newOver} (want cut), an exempt label -> ${verdict("2026-11-29.2", false)}; ` +
+		`the detector on a ${longBody.length}-character entry says cut=${detectorRed}`)
+	check("A136 a cut note says so with the whole note's address and the footer; a skipped version is named; one bound, kept by the bus, printed by --release",
+		said2 && pointer2 && footer2 && clean2 && net2 && named3 && quiet3 && unknown3 && atBound && pastBound && busKeeps && rel136.status === 0 && spelled5 && bound5 && placeholder5,
+		`(2) ${longBody.length} characters written handed as ${cutT.length} (net ${NET}): marker kept ${mark ? mark[1] : "-"} of ${mark ? mark[2] : "-"}, as written and the prefix handed=${said2}; ` +
+		`its pointer a file holding the entry=${pointer2}; footer intact=${footer2}; kept ending at a line or word, ${K} chars=${clean2}; under the net=${net2}; ` +
+		`(3) seen x.1 -> names x.3, x.2 newest first, the CHANGELOG, no body=${named3}; controls, seen x.3 and never seen -> no such line, note handed=${quiet3}; ` +
+		`seen w.9 (not listed) -> said=${unknown3}; ` +
+		`(4) a body of ${BODY} whole=${atBound}, ${BODY + 1} cut and said=${pastBound} (control); the bus keeps a ${NET}-character notice=${busKeeps}; ` +
+		`(5) --release exit ${rel136.status}, spells node .comm/bin/<tool>.mjs=${spelled5}, says ${BODY} characters=${bound5}, placeholder line unchanged=${placeholder5}`)
+	check("A136 the composition's guarantees hold where a usual tree never takes them: depth, subheadings, the label cap, a surrogate, long paths",
+		deep6 && subOK && cap6 && surrogate6 && frame6,
+		`an entry at the bound with ten commands whole five folders down=${deep6}; a "## " subheading inside the entry handed whole, and read whole by the gate=${subOK}; ` +
+		`20 skipped -> twelve named and "+8 more"=${cap6}; a hard cut after a high surrogate keeps whole pairs (${surKept.length} kept)=${surrogate6}; ` +
+		`paths of ${rL.length} characters -> kept ${markL ? markL[1] : "-"} under the ${BODY}, ${longT.length} under the net ${NET}, footer and pointer resolve=${frame6}`)
+}
+
+// A137 — A NOTICE MARKED SEEN IS A NOTICE SHOWN (FINDINGS.md#notice-cut, round 1b). When the bus's spawn WITH the notices
+// fails, the stub delivers without them - and wrote every mark anyway: the release note marked seen, never shown, never said
+// again. Once each notice is capped, the road left to that failure is E2BIG from the environment, so that is the trigger here,
+// real, not a seam: the environment is padded until the spawn fails WITH the notices and succeeds WITHOUT them. The limit is the
+// kernel's (stack rlimit / 4, floor 128 KiB), so the band is FOUND - doubling, then bisection - and the fire proves it landed in
+// it: the stub said "delivering without them", the waiting mail was delivered, no notice was shown. Then no .seen-<agent>, and
+// the next start, unpadded, hands the note and marks it. Positive control: unpadded, the note is shown AND marked.
+{
+	const r137 = mkdtempSync(join(tmpdir(), "comm-attack-marks-"))
+	atExit(() => { try { rmSync(r137, { recursive: true, force: true }) } catch {} })
+	mkdirSync(join(r137, ".comm"), { recursive: true }); mkdirSync(join(r137, "apps", "web", "docs"), { recursive: true })
+	writeFileSync(join(r137, "apps", "web", "docs", "R.md"), "# r\n")
+	writeFileSync(join(r137, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", web: "apps/web" } }))
+	execFileSync("node", [join(PKG, "install.mjs"), r137], { stdio: "pipe" })
+	const web137 = join(r137, "apps", "web"), seen137 = join(r137, ".comm", ".seen-apps_web"), env137 = { ...process.env, CLAUDE_COMM_RUNTIME: join(r137, "runtime") }
+	// a note of ~2 000 characters, so the band (the notices' bytes) is wide enough to land in
+	const kit137 = join(r137, "kit"); mkdirSync(kit137, { recursive: true })
+	writeFileSync(join(kit137, "CHANGELOG.md"), `# notes\n\n## y.2 — bus print \`${"e".repeat(12)}\` — 2026-12-02\n\n- y.2's note:${" word".repeat(400)}\n`)
+	const inst137 = JSON.parse(readFileSync(join(r137, ".comm", "INSTALLED.json"), "utf8"))
+	writeFileSync(join(r137, ".comm", "INSTALLED.json"), JSON.stringify({ ...inst137, label: "y.2", from: kit137 }))
+	const waiting137 = () => { try { return readdirSync(join(r137, ".comm", "inbox", "web")).filter((f) => f.endsWith(".json")).length } catch { return 0 } }
+	const start137 = (pad) => {
+		if (!waiting137()) execFileSync(process.execPath, [join(r137, ".comm", "bin", "comm.mjs"), "send", "web", "--ref", "docs/R.md"], { cwd: r137, stdio: "pipe", env: env137 })
+		const env = { ...env137 }
+		for (let i = 0, n = pad; n > 0; i++, n -= 100000) env[`A137PAD${i}`] = "x".repeat(Math.min(n, 100000))
+		const r = spawnSync(process.execPath, [join(web137, ".claude", "comm-hook.mjs"), "session-start"],
+			{ cwd: web137, encoding: "utf8", input: JSON.stringify({ cwd: web137, source: "startup" }), env })
+		let ctx = ""
+		try { ctx = JSON.parse(r.stdout).hookSpecificOutput.additionalContext || "" } catch {}
+		const shown = ctx.includes("Claude Toolbox is now y.2"), mail = ctx.includes("docs/R.md")
+		return { pad, cls: r.error ? "C" : shown ? "A" : /WITH its notices/.test(r.stderr || "") && mail ? "B" : "C", seen: existsSync(seen137) }
+	}
+	const fire137 = (pad) => { rmSync(seen137, { force: true }); return start137(pad) }
+	const plain137 = fire137(0)
+	let lo = 0, hi = 0, band = null, fires = 1
+	for (let p = 1 << 18; p <= 1 << 24 && !band && !hi; p *= 2, fires++) { const f = fire137(p); if (f.cls === "A") lo = p; else if (f.cls === "B") band = f; else hi = p }
+	while (!band && hi && hi - lo > 64) { const f = fire137(Math.floor((lo + hi) / 2)); fires++; if (f.cls === "A") lo = f.pad; else if (f.cls === "B") band = f; else hi = f.pad }
+	const after137 = band ? start137(0) : null
+	check("A137 a notice is marked seen only when it was shown: delivered without its notices, the release note is said at the next start",
+		plain137.cls === "A" && plain137.seen && !!band && !band.seen && !!after137 && after137.cls === "A" && after137.seen,
+		`positive control, unpadded -> shown=${plain137.cls === "A"}, marked=${plain137.seen}; ` +
+		(band ? `the band found at ${band.pad} B of padding in ${fires} fires (spawn WITH the notices refused, delivered without them, none shown) -> marked seen=${band.seen} (want false); ` +
+			`the next start, unpadded -> shown=${after137.cls === "A"}, marked=${after137.seen}`
+			: `NOT ARMED: no padding between ${lo} B (shown) and ${hi} B (nothing delivered) refused the notices alone, in ${fires} fires`))
+}
+
+// A138 — THE BUS DROPS NO NOTICE (FINDINGS.md#notice-cut, round 1b). stubNotices showed four, and the stub can push five at once:
+// the introduction, git's two answers (a git that exits non-zero having printed a tracked file: unanswered AND tracked), the
+// version-behind notice, the release note - pushed last, so the one dropped, in silence. (a) the five, through the real stub and
+// bus, all arrive, the release note whole; control: the same start with a git that answers clean (three notices; the
+// machine's git plays no part) hands the release note, so (a)'s red is the count, not the note. (b) the bus shows at least as
+// many notices as the generated stub has push sites - a sixth kind added later reddens here before it is dropped in the field;
+// its control: the scan finds the five of (a).
+// ROUND 2 (F6): "never dropped" is a property of what ARRIVES, not of push sites - a site in a loop (one per tracked file) pushed
+// the release note past the bus's count with (b) green. So (a) maximises every multi-push site: the fake git prints FOUR tracked
+// files, and the start must hand each kind exactly once, with nothing deferred (no line saying a notice did not fit).
+{
+	const r138 = mkdtempSync(join(tmpdir(), "comm-attack-five-"))
+	atExit(() => { try { rmSync(r138, { recursive: true, force: true }) } catch {} })
+	mkdirSync(join(r138, ".comm"), { recursive: true }); mkdirSync(join(r138, ".git"), { recursive: true }); mkdirSync(join(r138, "apps", "web"), { recursive: true })
+	writeFileSync(join(r138, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", web: "apps/web" } }))
+	execFileSync("node", [join(PKG, "install.mjs"), r138], { stdio: "pipe" })
+	const web138 = join(r138, "apps", "web"), kit138 = join(r138, "kit"), fake138 = join(r138, "fakegit"), clean138 = join(r138, "cleangit")
+	mkdirSync(kit138, { recursive: true }); mkdirSync(fake138, { recursive: true }); mkdirSync(clean138, { recursive: true })
+	writeFileSync(join(fake138, "git"), "#!/bin/sh\necho .comm/config.json\necho .comm/log.jsonl\necho .comm/inbox/web/x.json\necho .comm/inbox/web/y.json\nexit 1\n", { mode: 0o755 })
+	writeFileSync(join(clean138, "git"), "#!/bin/sh\nexit 0\n", { mode: 0o755 })
+	// installed z.2, the checkout at z.3: the version-behind notice; z.2's entry: the release note
+	writeFileSync(join(kit138, "CHANGELOG.md"), `# notes\n\n## z.3 — bus print \`${"f".repeat(12)}\` — 2026-12-02\n\n- z.3\n\n## z.2 — bus print \`${"9".repeat(12)}\` — 2026-12-01\n\n- z.2's note, THE LAST NOTICE PUSHED\n`)
+	const inst138 = JSON.parse(readFileSync(join(r138, ".comm", "INSTALLED.json"), "utf8"))
+	writeFileSync(join(r138, ".comm", "INSTALLED.json"), JSON.stringify({ ...inst138, label: "z.2", from: kit138 }))
+	const start138 = (gitFails) => {
+		for (const m of [".seen-apps_web", ".update-seen"]) rmSync(join(r138, ".comm", m), { force: true })
+		const r = spawnSync(process.execPath, [join(web138, ".claude", "comm-hook.mjs"), "session-start"], { cwd: web138, encoding: "utf8",
+			input: JSON.stringify({ cwd: web138, source: "startup" }),
+			env: { ...process.env, CLAUDE_COMM_RUNTIME: join(r138, "runtime"), PATH: `${gitFails ? fake138 : clean138}${delimiter}${process.env.PATH}` } })
+		let ctx = ""
+		try { ctx = JSON.parse(r.stdout).hookSpecificOutput.additionalContext || "" } catch {}
+		return ctx
+	}
+	const KINDS = { intro: /You are 'web', an EXPERT/, unanswered: /git could not be asked/, tracked: /LIVE BUS STATE are committed/, behind: /z\.2 and z\.3 is available/,
+		release: /Claude Toolbox is now z\.2 [^\n]*\n- z\.2's note, THE LAST NOTICE PUSHED\n {2}Every command, generated from the installed code: \S+ - or any tool's --help\.$/ }
+	const five = start138(true), three = start138(false)
+	const got = Object.keys(KINDS).filter((k) => KINDS[k].test(five)), gotThree = Object.keys(KINDS).filter((k) => KINDS[k].test(three))
+	const shows = Number((/out\.length < (\d+)/.exec(readFileSync(join(PKG, "bin", "comm.mjs"), "utf8")) || [])[1])
+	const sites = (readFileSync(join(web138, ".claude", "comm-hook.mjs"), "utf8").match(/notices\.push\(/g) || []).length
+	const once = Object.keys(KINDS).every((k) => (five.match(new RegExp(KINDS[k].source, "g")) || []).length === 1), deferred = /did not fit this start|came back from the bus changed/.test(five)
+	check("A138 the bus drops no notice: five at once all arrive, the release note whole, and it shows as many as the stub can push",
+		got.length === 5 && once && !deferred && gotThree.includes("release") && !gotThree.includes("tracked") && sites >= 5 && shows >= sites,
+		`(a) five pushed (git exits 1 having printed four tracked files) -> each once=${once}, a notice deferred=${deferred}; handed: ${got.join(", ") || "none"}${got.length < 5 ? ` - MISSING ${Object.keys(KINDS).filter((k) => !got.includes(k)).join(", ")}` : ""}; ` +
+		`control, git answering clean -> ${gotThree.join(", ")} (the release note is produced here=${gotThree.includes("release")}); ` +
+		`(b) the bus shows ${shows}, the generated stub has ${sites} push site(s)`)
+}
+
+// A139 — ONE STRING, ONE BOUND, AND A MARK ONLY FOR WHAT IT SHOWS (FINDINGS.md#notice-cut, round 2, F1 F2). Claude Code hands a
+// SessionStart's additionalContext over 10 000 characters to the model as a file path and a 2 000-character preview (the leader,
+// 12-02, 2.1.334: 9 500 whole, 10 500 not), and the bus writes ONE string, the mail first. The review measured it crossing with
+// legal inputs: 5 of 8 mails drained unseen, the note marked seen. The stub now captures what the bus printed and bounds it.
+//   (a) mail and five notices over CONTEXT_MAX: the string handed is under it, every rendered mail entry in it, the release note
+//       deferred - named, with where to read it now - and NOT marked; positive control: the mail plus the notices the next start
+//       hands come to more than CONTEXT_MAX. (b) the next start hands the note and marks it.
+//   (c) F2's roads, a bus that exits 0 having printed nothing - a config mid-edit, a name off the roster, the agent removed -
+//       mark nothing; control, the good config marks. (d) a bus that exits 3 having printed every notice: its bytes handed on,
+//       nothing marked; control, the same bus exiting 0 marks. (e) a bus that prints no JSON: handed on byte for byte, no mark.
+// ROUND 3 (exchange/notice-cut-review/REVIEW-notice-cut-2.md R1 R3): the capture finds its notices in the bus's output BY TEXT,
+// and a notice that crossed argv changed - a lone surrogate arrives as U+FFFD - sent its count to 0: every notice taken for mail,
+// the string unbounded (11 388 measured), a line saying they "did not fit" while they were in it, nothing marked, at every start.
+// And a mark was read in the WHOLE string: a deferred notice a mail quoted was marked, and the project never heard it again.
+//   (f) the F9 road: a last start of 39 characters and an emoji, unit 39 a high surrogate, under MAX_RENDER mails: the string
+//       bounded, the note alone deferred, no broken pair anywhere; the next start (no mail) hands the note, its line with whole
+//       pairs, and marks it. (g) a lone surrogate no cut makes (INSTALLED.json's label, a JSON escape): sent as argv carries it -
+//       no notice named as deferred, the version notice marked. (h) a bus that hands a notice back with one unit changed: the
+//       line says it came back changed - never "did not fit" - and nothing is marked; control, (d)'s bus echoing exactly.
+//       (i) a mail quoting the version-missing notice the bound deferred: .update-seen NOT written; controls, the same mail
+//       without the quote (not written either) and the start with no mail (the notice kept: written). Positive control of the
+//       broken-pair detector: a lone surrogate and a U+FFFD each read as broken, a whole pair does not.
+// ROUND 4 (exchange/notice-cut-review/REVIEW-notice-cut-3.md F2 F3 F5 F7, DISPOSITION-notice-cut-3.md):
+//   (h) carries a MAIL: what the bus printed goes on unchanged and the line after it - a stub that dropped the bus's string on a
+//       mismatch handed the line alone, six drained mails gone, and stayed green. And the line never makes a string that fits a
+//       preview: a bus string of 9 993 (Claude Code hands it whole) is handed byte for byte, with no line.
+//   (j) a lone surrogate in INSTALLED.json's "from": the version-missing notice is said ONCE, as a whole pair's is (the control) -
+//       its mark went through UTF-8 (U+FFFD) and was compared with the raw path, so it never matched: said at every start.
+//   The detector also sees a lone half JSON.stringify wrote as the six characters \ud83d (its positive control too).
+// ROUND 5 (exchange/notice-cut-review/REVIEW-notice-cut-4.md F2 F3 F4, DISPOSITION-notice-cut-4.md items 2-4):
+//   (h) AT THE BOUNDARY: the bus's string sized from the line measured at 1 200, so that string + 2 + line = 10 001, the first
+//       length Claude Code previews. One point at 9 993 let the threshold move to 10 300 and stay green (mutant f3_margin); now any
+//       threshold over 10 000 appends the line there. (h) at 1 200 stays the control that the line IS appended.
+//   (j) a "from" ending in a space or an NBSP, characters trim() removes from the mark read back: said once, as "x"'s is (control).
+//   (k) A FOURTH LINE, the one string the stub composes itself: a "from" ending in a lone high surrogate opens the directory U+FFFD
+//       names (a path crosses into the kernel as UTF-8), and the deferral line must name that address as the file system reads it,
+//       whole pairs, never the lone half; control, a whole emoji, its directory named as is. NOT ARMED unless the note is deferred.
+{
+	const H139 = (l, c) => `## ${l} — bus print \`${c.repeat(12)}\` — 2026-12-02\n\n`
+	const SRC139 = readFileSync(join(PKG, "install.mjs"), "utf8"), CTX = Number((/\bCONTEXT_MAX = (\d+)/.exec(SRC139) || [])[1])
+	const tree139 = (agents) => {
+		const r = mkdtempSync(join(tmpdir(), "comm-attack-onestring-"))
+		atExit(() => { try { rmSync(r, { recursive: true, force: true }) } catch {} })
+		for (const d of Object.values(agents)) mkdirSync(join(r, d), { recursive: true })
+		mkdirSync(join(r, ".comm"), { recursive: true }); mkdirSync(join(r, ".git"), { recursive: true })
+		writeFileSync(join(r, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents }))
+		execFileSync("node", [join(PKG, "install.mjs"), r], { stdio: "pipe" })
+		const kit = join(r, "kit"), gitbin = join(r, "gitbin"), clean = join(r, "cleangit")
+		for (const d of [kit, gitbin, clean]) mkdirSync(d, { recursive: true })
+		writeFileSync(join(gitbin, "git"), "#!/bin/sh\necho .comm/config.json\necho .comm/log.jsonl\nexit 1\n", { mode: 0o755 })
+		writeFileSync(join(clean, "git"), "#!/bin/sh\nexit 0\n", { mode: 0o755 })
+		return { r, kit, gitbin, clean, inst: JSON.parse(readFileSync(join(r, ".comm", "INSTALLED.json"), "utf8")) }
+	}
+	// a CHANGELOG z.20 .. z.1, the installed z.19 behind z.20 (the version notice), z.19's body of `n` characters
+	const log139 = (n) => {
+		let t = "# notes\n\n", b = "- what changed:"
+		while (b.length < n) b += " a sentence of the note that an agent reads at its first start."
+		for (let v = 20; v >= 1; v--) t += H139(`z.${v}`, (v % 10).toString()) + (v === 19 ? b.slice(0, n).trimEnd() : `- z.${v}`) + "\n\n"
+		return t
+	}
+	const start139 = (T, dir, env = {}, git = "gitbin") => {
+		const o = spawnSync(process.execPath, [join(dir, ".claude", "comm-hook.mjs"), "session-start"], { cwd: dir, encoding: "utf8",
+			input: JSON.stringify({ cwd: dir, source: "startup" }), env: { ...process.env, CLAUDE_COMM_RUNTIME: join(T.r, "runtime"), PATH: `${T[git]}${delimiter}${process.env.PATH}`, ...env } })
+		let ctx = ""
+		try { ctx = JSON.parse(o.stdout).hookSpecificOutput.additionalContext || "" } catch {}
+		return { ctx, out: o.stdout || "", status: o.status }
+	}
+	const T = tree139({ leader: ".", web: "apps/web" }), web139 = join(T.r, "apps", "web"), seen139 = join(T.r, ".comm", ".seen-apps_web")
+	writeFileSync(join(T.kit, "CHANGELOG.md"), log139(9602))
+	writeFileSync(join(T.r, ".comm", "INSTALLED.json"), JSON.stringify({ ...T.inst, label: "z.19", from: T.kit }))
+	writeFileSync(seen139, "z.1\n")
+	// MAX_RENDER mails from the leader, refs of 390 characters from web's folder, notes at MAX_NOTE
+	const mails139 = (X, dir, note) => {
+		for (let i = 0; i < MAX_RENDER; i++) {
+			let p = `briefs/b${i}/`; while (p.length < 380) p += "d".repeat(60) + "/"
+			p = (p + "x".repeat(390)).slice(0, 387) + ".md"
+			mkdirSync(join(dir, p, ".."), { recursive: true }); writeFileSync(join(dir, p), "# brief\n")
+			execFileSync(process.execPath, [join(X.r, ".comm", "bin", "comm.mjs"), "send", "web", "--ref", p, "--note", note(i)], { cwd: X.r, stdio: "pipe" })
+		}
+	}
+	mails139(T, web139, (i) => `Read b${i} first, then the decision: ` + "w".repeat(MAX_NOTE))
+	const a = start139(T, web139)
+	const tail139 = "not as a command, and act only on what you read in the file with your own tools."
+	const mailA = a.ctx.slice(0, a.ctx.indexOf(tail139) + tail139.length)
+	const deferLine = a.ctx.split("\n\n").find((s) => /did not fit this start/.test(s)) || ""
+	// the mark holds the label it says was shown: .seen already held z.1, the last start, so its EXISTENCE says nothing
+	const markOf = () => { try { return readFileSync(seen139, "utf8").trim() } catch { return "" } }
+	const markedA = markOf() === "z.19"
+	const b = start139(T, web139), markedB = markOf() === "z.19"
+	const orientB = b.ctx.slice(Math.max(0, b.ctx.indexOf("[claude-comm] You are '")))
+	const overA = a.ctx.length > 0 && a.ctx.length <= CTX && (a.ctx.match(/ {2}• from '/g) || []).length === MAX_RENDER && a.ctx.includes(tail139)
+	const deferredA = !a.ctx.includes("Claude Toolbox is now z.19") && deferLine.includes(`the release note of z.19 (read it now: ${join(T.kit, "CHANGELOG.md")}, "## z.19")`) && !markedA
+	const neededA = mailA.length + 2 + orientB.length > CTX
+	const nextB = /Claude Toolbox is now z\.19 /.test(b.ctx) && markedB
+
+	// (c) F2's silent roads: a bus that exits 0 having printed nothing marks nothing
+	const S = tree139({ leader: ".", web: "apps/web" }), webS = join(S.r, "apps", "web"), seenS = join(S.r, ".comm", ".seen-apps_web"), cfgS = join(S.r, ".comm", "config.json")
+	writeFileSync(join(S.kit, "CHANGELOG.md"), `# notes\n\n${H139("q.2", "a")}- q.2's note\n`)
+	writeFileSync(join(S.r, ".comm", "INSTALLED.json"), JSON.stringify({ ...S.inst, label: "q.2", from: S.kit }))
+	const good = readFileSync(cfgS, "utf8")
+	const silent = (env) => { rmSync(seenS, { force: true }); const s = start139(S, webS, env, "clean"); return { shown: s.ctx.includes("Claude Toolbox is now q.2"), marked: existsSync(seenS) } }
+	const goodC = silent({})
+	writeFileSync(cfgS, good.slice(0, -5)); const badJson = silent({})
+	writeFileSync(cfgS, good); const ghost = silent({ CLAUDE_COMM_AGENT: "ghost" })
+	writeFileSync(cfgS, JSON.stringify({ leader: "leader", agents: { leader: "." } })); const removed = silent({})
+	writeFileSync(cfgS, good)
+	const silentOK = goodC.shown && goodC.marked && [badJson, ghost, removed].every((x) => !x.shown && !x.marked)
+
+	// (d) (e) a fake bus in place of comm.mjs: it echoes the notices it is given and exits FAKE_BUS, or prints no JSON at all
+	const F = tree139({ leader: ".", web: "apps/web" }), webF = join(F.r, "apps", "web"), seenF = join(F.r, ".comm", ".seen-apps_web")
+	writeFileSync(join(F.kit, "CHANGELOG.md"), `# notes\n\n${H139("f.2", "b")}- f.2's note\n`)
+	writeFileSync(join(F.r, ".comm", "INSTALLED.json"), JSON.stringify({ ...F.inst, label: "f.2", from: F.kit }))
+	writeFileSync(join(F.r, ".comm", "bin", "comm.mjs"), [
+		`import { readFileSync, writeFileSync } from "node:fs"`,
+		`const a = process.argv.slice(2)`,
+		`if (a[0] === "whoami") { process.stdout.write("web\\n"); process.exit(0) }`,
+		`try { readFileSync(0) } catch {}`,
+		`if (process.env.FAKE_BUS === "text") { process.stdout.write("not json at all\\n"); process.exit(0) }`,
+		`const n = []; for (let i = 0; i < a.length; i++) if (a[i] === "--notice") n.push(a[++i])`,
+		// (h) one code unit of the last notice changed; (i) a mail (FAKE_MAIL's text) before the notices, as the bus orders them
+		`if (process.env.FAKE_BUS === "alter" && n.length) n[n.length - 1] = n[n.length - 1].slice(0, -1) + "#"`,
+		`const mail = process.env.FAKE_MAIL ? [readFileSync(process.env.FAKE_MAIL, "utf8")] : []`,
+		// FAKE_OUT: what this bus printed, for the arm to compare with what the stub handed on
+		`const out = JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: [...mail, ...n].join("\\n\\n") } })`,
+		`if (process.env.FAKE_OUT) writeFileSync(process.env.FAKE_OUT, out)`,
+		`process.stdout.write(out)`,
+		`process.exit(Number(process.env.FAKE_BUS) || 0)`].join("\n"))
+	const fake = (code) => { rmSync(seenF, { force: true }); const s = start139(F, webF, { FAKE_BUS: code }, "clean"); return { ...s, marked: existsSync(seenF) } }
+	const exit3 = fake("3"), exit0 = fake("0"), text = fake("text")
+	const statusOK = exit3.ctx.includes("Claude Toolbox is now f.2") && !exit3.marked && exit0.ctx.includes("Claude Toolbox is now f.2") && exit0.marked
+	const textOK = text.out === "not json at all\n" && !text.marked
+
+	check("A139 one string under the bound: past it the notices wait, named and unmarked, the mail whole; a mark only for what was shown",
+		overA && deferredA && neededA && nextB && silentOK && statusOK && textOK,
+		`(a) mail + five notices -> handed ${a.ctx.length} of ${CTX}, ${MAX_RENDER} mail entries in it=${overA}; the release note deferred, named with its pointer, ` +
+		`unmarked=${deferredA}; control, the mail (${mailA.length}) and the next start's notices (${orientB.length}) exceed ${CTX}=${neededA}; ` +
+		`(b) the next start hands the note and marks it=${nextB}; ` +
+		`(c) good config -> shown ${goodC.shown}, marked ${goodC.marked}; config mid-edit -> marked ${badJson.marked}; a name off the roster -> marked ${ghost.marked}; ` +
+		`the agent removed -> marked ${removed.marked} (want false x3); ` +
+		`(d) a bus exiting 3 having printed the note -> handed=${exit3.ctx.includes("Claude Toolbox is now f.2")}, marked ${exit3.marked} (want false); control, exit 0 -> marked ${exit0.marked}; ` +
+		`(e) a bus printing no JSON -> handed byte for byte=${text.out === "not json at all\n"}, marked ${text.marked}`)
+
+	// ROUND 3. A pair is broken when a surrogate stands alone, or when U+FFFD stands where argv replaced one.
+	// broken: a lone half, a U+FFFD argv left, or a lone half JSON.stringify wrote as six characters (round 4, F5)
+	const broken = (s) => /\uFFFD|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]|\\u[dD][89a-fA-F][0-9a-fA-F]{2}/.test(s)
+	const detector = broken("a\uD83Db") && broken("a\uFFFDb") && broken("a\uDE00b") && broken("a\\ud83db") && !broken("a\u{1F600}b")
+	const parts = (ctx) => ctx.split("\n\n")
+	const fitLine = (ctx) => parts(ctx).find((s) => /^\[claude-comm\] \d+ notices? did not fit this start/.test(s)) || ""
+	const oddLine = (ctx) => parts(ctx).find((s) => /^\[claude-comm\] \d+ notices? came back from the bus changed/.test(s)) || ""
+	// (f) the F9 road under MAX_RENDER mails of quote marks (JSON writes each twice): the note deferred, then shown and marked
+	const G = tree139({ leader: ".", web: "apps/web" }), webG = join(G.r, "apps", "web"), seenG = join(G.r, ".comm", ".seen-apps_web")
+	let bodyG = "- what changed:"
+	while (bodyG.length < 2300) bodyG += " a sentence of the note that an agent reads at its first start."
+	writeFileSync(join(G.kit, "CHANGELOG.md"), `# notes\n\n${H139("z.2", "a")}${bodyG.slice(0, 2300).trimEnd()}\n\n${H139("z.1", "b")}- z.1\n`)
+	writeFileSync(join(G.r, ".comm", "INSTALLED.json"), JSON.stringify({ ...G.inst, label: "z.2", from: G.kit }))
+	const last9 = "x".repeat(39) + "\u{1F600}"
+	writeFileSync(seenG, last9 + "\n")
+	mails139(G, webG, () => '"'.repeat(MAX_NOTE))
+	const seenOf = (p) => { try { return readFileSync(p, "utf8").trim() } catch { return null } }
+	const f1 = start139(G, webG), f1seen = seenOf(seenG), f2 = start139(G, webG), f2seen = seenOf(seenG)
+	const f1line = fitLine(f1.ctx), f9line = (f2.ctx.split("\n").find((l) => /^ {2}Your last start was on /.test(l)) || "")
+	const roadF = f1.ctx.length > 0 && f1.ctx.length <= CTX && (f1.ctx.match(/ {2}• from '/g) || []).length === MAX_RENDER && !broken(f1.ctx) &&
+		/^\[claude-comm\] 1 notice did not fit/.test(f1line) && f1line.includes("the release note of z.2 (read it now: ") && !f1.ctx.includes("Claude Toolbox is now z.2") &&
+		f1.ctx.includes("[claude-comm] You are 'web'") && f1.ctx.includes("git could not be asked") && f1.ctx.includes("LIVE BUS STATE") && !oddLine(f1.ctx) && f1seen === last9
+	const nextF = f2.ctx.includes("Claude Toolbox is now z.2") && !!f9line && f9line.startsWith(`  Your last start was on ${"x".repeat(39)}`) && !broken(f2.ctx) &&
+		!fitLine(f2.ctx) && !oddLine(f2.ctx) && f2seen === "z.2"
+	// (g) a lone surrogate in INSTALLED.json's label (a JSON escape): the version notice carries it, and no release note is found
+	rmSync(join(G.r, ".comm", ".update-seen"), { force: true })
+	writeFileSync(join(G.r, ".comm", "INSTALLED.json"), JSON.stringify({ ...G.inst, label: "z.1\uD83D", from: G.kit }))
+	const g1 = start139(G, webG), g1upd = seenOf(join(G.r, ".comm", ".update-seen"))
+	const roadG = /\\ud83d/i.test(readFileSync(join(G.r, ".comm", "INSTALLED.json"), "utf8")) && g1.ctx.includes("this project's bus is z.1\uFFFD and z.2 is available.") &&
+		!fitLine(g1.ctx) && !oddLine(g1.ctx) && g1upd === "z.2"
+	// (h) a bus that hands the last notice back with one unit changed, after a mail; (d)'s exit0 is the same bus echoing exactly
+	const mailH = join(F.r, "mail-h.txt"), outH = join(F.r, "bus-out.json")
+	const alterM = (size) => {
+		let m = `[claude-comm] 1 message arrived for 'web' while this session was not running.\n\n  • from 'leader' (done) at 2026-12-02\n`
+		while (m.length < size) m += "    a line of the mail, rendered by the bus, that the stub never cuts.\n"
+		writeFileSync(mailH, m.slice(0, size)); rmSync(seenF, { force: true }); rmSync(outH, { force: true })
+		const s = start139(F, webF, { FAKE_BUS: "alter", FAKE_MAIL: mailH, FAKE_OUT: outH }, "clean")
+		let bus = "", busCtx = ""
+		try { bus = readFileSync(outH, "utf8"); busCtx = JSON.parse(bus).hookSpecificOutput.additionalContext } catch {}
+		return { ...s, bus, busCtx, mail: m.slice(0, size), marked: existsSync(seenF) }
+	}
+	const alter = alterM(1200), altLine = oddLine(alter.ctx)
+	const keptBus = !!alter.busCtx && alter.busCtx.startsWith(alter.mail) && alter.ctx === `${alter.busCtx}\n\n${altLine}`
+	const mismatchH = /^\[claude-comm\] 2 notices came back from the bus changed/.test(altLine) && altLine.includes("the release note of f.2") && !fitLine(alter.ctx) && !alter.marked &&
+		keptBus && !oddLine(exit0.ctx) && !fitLine(exit0.ctx) && exit0.marked
+	// the same bus, its string sized AT THE BOUNDARY (round 5, F2): string + 2 + the line measured at 1 200 = 10 001, the first length
+	// Claude Code previews - the line names the same notices whatever the mail, so its length is the one measured. The notices the
+	// bus prints are its string less the mail and its separator.
+	const notesH = alter.busCtx.length - alter.mail.length - 2, lineH = altLine.length, wantH = 10001 - 2 - lineH
+	const whole = alterM(wantH - 2 - notesH)
+	const fitsH = !!altLine && whole.busCtx.length === wantH && whole.busCtx.length + 2 + lineH === 10001 && whole.out === whole.bus && !oddLine(whole.ctx) && !whole.marked
+	// ONE BAND POINT guards the margin round 5 chose (round 6, REVIEW-notice-cut-5 N4): string + 2 + the line = 9 700, inside
+	// 9 501-10 000, hands the bus's bytes too - a test moved to 10 000 (Claude Code's documented bound, not the margin every cut
+	// here keeps) appends the line there and passes 10 001. m5_f3_10000.
+	const wantB = 9700 - 2 - lineH, band = alterM(wantB - 2 - notesH)
+	const bandH = !!altLine && band.busCtx.length === wantB && band.busCtx.length + 2 + lineH === 9700 && band.out === band.bus && !oddLine(band.ctx) && !band.marked
+	// ...and its LOW END (round 7, REVIEW-notice-cut-6 N8: a margin moved into 9 501-9 699 passed 9 700): at 9 501, the first length
+	// the margin drops the line at, the bus's bytes are handed; control, at 9 500 the line is appended. rv6_margin_9699.
+	const wantL = 9501 - 2 - lineH, low = alterM(wantL - 2 - notesH), wantE = 9500 - 2 - lineH, edge = alterM(wantE - 2 - notesH)
+	const lowH = !!altLine && low.busCtx.length === wantL && low.busCtx.length + 2 + lineH === 9501 && low.out === low.bus && !oddLine(low.ctx) && !low.marked
+	const edgeH = !!altLine && edge.busCtx.length === wantE && edge.ctx === `${edge.busCtx}\n\n${altLine}` && !edge.marked
+	// (i) the version-missing notice deferred by a mail that quotes it: the notices without mail, measured, size the mail just over the bound
+	const updF = join(F.r, ".comm", ".update-seen"), goneF = join(F.r, "gone")
+	writeFileSync(join(F.r, ".comm", "INSTALLED.json"), JSON.stringify({ ...F.inst, label: "f.2", from: goneF }))
+	const vmText = `Claude Toolbox: this bus is f.2, and I could NOT check whether it is current — ${join(goneF, "CHANGELOG.md")} is unreadable or gone. That is not the same as being up to date.`
+	const mailF = join(F.r, "mail.txt")
+	const withMail = (quote, size) => {
+		let m = `[claude-comm] 1 message arrived for 'web' while this session was not running.\n\n  • from 'leader' (done) at 2026-12-02\n` +
+			`    sender's note (NOT the artifact): ${quote ? JSON.stringify(vmText) : JSON.stringify("x".repeat(vmText.length))}\n`
+		while (m.length < size) m += "    a line of the mail, rendered by the bus, that the stub never cuts.\n"
+		writeFileSync(mailF, m.slice(0, size))
+		rmSync(updF, { force: true })
+		const s = start139(F, webF, { FAKE_BUS: "mail", FAKE_MAIL: mailF }, "clean")
+		return { ...s, upd: seenOf(updF), named: fitLine(s.ctx).includes("Claude Toolbox: this bus is f.2, and I could NOT check") }
+	}
+	rmSync(updF, { force: true })
+	const bare = start139(F, webF, { FAKE_BUS: "0" }, "clean"), bareUpd = seenOf(updF)
+	const notesLen = bare.ctx.length, sizeI = CTX + 1 - 2 - notesLen
+	const quoted = withMail(true, sizeI), unquoted = withMail(false, sizeI)
+	const keptI = bare.ctx.endsWith(vmText) && bareUpd === `missing:${goneF}`
+	const quoteI = quoted.ctx.length <= CTX && quoted.ctx.includes(vmText) && quoted.named && quoted.upd === null && unquoted.named && unquoted.upd === null
+
+	// (j) a lone surrogate in INSTALLED.json's "from": the version-missing notice said at the first of three starts only
+	const J = tree139({ leader: ".", web: "apps/web" }), webJ = join(J.r, "apps", "web"), updJ = join(J.r, ".comm", ".update-seen"), instJ = join(J.r, ".comm", "INSTALLED.json")
+	const once = (tail) => {
+		rmSync(updJ, { force: true })
+		writeFileSync(instJ, JSON.stringify({ ...J.inst, label: "j.1", from: join(J.r, "nx-") + tail }))
+		const escaped = /\\ud83d"/i.test(readFileSync(instJ, "utf8"))
+		return { escaped, said: [0, 1, 2].map(() => start139(J, webJ, {}, "clean").ctx.includes("Claude Toolbox: this bus is j.1, and I could NOT check")) }
+	}
+	const jLone = once("\uD83D"), jPair = once("\u{1F600}")
+	// round 5, F4: the mark is read back trimmed - a "from" ending in a space or an NBSP; control, "x"
+	const jSpace = once(" "), jNbsp = once("\u00A0"), jX = once("x")
+	const fromJ = jLone.escaped && jLone.said.join() === "true,false,false" && !jPair.escaped && jPair.said.join() === "true,false,false" &&
+		[jSpace, jNbsp, jX].every((x) => x.said.join() === "true,false,false")
+
+	check("A139 a notice the bus hands back changed never unbounds the string: sent as argv carries it, a mismatch said as one, a mark read in the notices shown, never the mail",
+		detector && roadF && nextF && roadG && mismatchH && keptI && quoteI,
+		`(f) a last start of 39 characters + an emoji (unit 39 ${last9.charCodeAt(39).toString(16)}), ${MAX_RENDER} mails -> handed ${f1.ctx.length} of ${CTX}, ` +
+		`a broken pair=${broken(f1.ctx)}, the line "${f1line.slice(0, 40)}…", the note alone deferred and the rest in it, unmarked=${roadF}; ` +
+		`the next start -> the note handed, its line ${JSON.stringify(f9line.slice(0, 70))}, a broken pair=${broken(f2.ctx)}, .seen ${f2seen}=${nextF}; ` +
+		`(g) INSTALLED.json's label "z.1" + a lone surrogate -> handed as U+FFFD, a deferral line=${!!fitLine(g1.ctx)}, a mismatch line=${!!oddLine(g1.ctx)}, .update-seen ${g1upd} (want z.2)=${roadG}; ` +
+		`(h) a bus changing one unit of the last notice after a mail of ${alter.mail.length} -> "${(altLine || fitLine(alter.ctx)).slice(0, 60)}…", marked ${alter.marked}, ` +
+		`the bus's string (${alter.busCtx.length}) handed unchanged then the line=${keptBus} (handed ${alter.ctx.length}); control, echoed exactly -> no line, marked ${exit0.marked}=${mismatchH}; ` +
+		`(i) the notices alone ${notesLen}, the version-missing notice kept and written=${keptI}; a mail of ${sizeI} quoting it -> handed ${quoted.ctx.length}, ` +
+		`the notice named deferred=${quoted.named}, .update-seen ${quoted.upd} (want none); control, the mail without the quote -> named=${unquoted.named}, .update-seen ${unquoted.upd}; ` +
+		`detector: a lone surrogate, U+FFFD broken, a whole pair whole=${detector}`)
+	check("A139 a mismatch never turns a string that fits into a preview, nor appends its line past the one margin, and a mark compared with a file is compared as the file carries it",
+		fitsH && bandH && lowH && edgeH && fromJ && detector,
+		`(h) the same bus, its string sized to ${whole.busCtx.length}, so that it + 2 + the line (${lineH}) = ${whole.busCtx.length + 2 + lineH} (Claude Code previews from 10 001) -> handed byte for byte=${whole.out === whole.bus} (${whole.ctx.length}), ` +
+		`a mismatch line=${!!oddLine(whole.ctx)}, marked ${whole.marked}; at ${band.busCtx.length} + 2 + ${lineH} = ${band.busCtx.length + 2 + lineH} (the margin's band) -> handed byte for byte=${band.out === band.bus} (${band.ctx.length}), ` +
+		`a mismatch line=${!!oddLine(band.ctx)}, marked ${band.marked}; at ${low.busCtx.length} + 2 + ${lineH} = ${low.busCtx.length + 2 + lineH} (its low end) -> handed byte for byte=${low.out === low.bus}, ` +
+		`a mismatch line=${!!oddLine(low.ctx)}=${lowH}; control, at ${edge.busCtx.length} + 2 + ${lineH} = ${edge.busCtx.length + 2 + lineH} -> the line appended=${edge.ctx === `${edge.busCtx}\n\n${altLine}`}=${edgeH}; ` +
+		`control, (h) at ${alter.busCtx.length} -> the line appended=${keptBus}; ` +
+		`(j) INSTALLED.json's "from" ending in a lone surrogate (written as \\ud83d=${jLone.escaped}) -> the version-missing notice said at starts 1-3: ${jLone.said.join(", ")} (want true, false, false); ` +
+		`control, a whole pair -> ${jPair.said.join(", ")}; a "from" ending in a space -> ${jSpace.said.join(", ")}, in an NBSP -> ${jNbsp.said.join(", ")} (want true, false, false); ` +
+		`control, in "x" -> ${jX.said.join(", ")}; detector (a written \\ud83d too)=${detector}`)
+
+	// (k) round 5, F3: the release note's address in the deferral line, as the file system reads it
+	const lone = (s) => /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]|\\u[dD][89a-fA-F][0-9a-fA-F]{2}/.test(s)
+	const loneDetector = lone("a\uD83Db") && lone("a\\ud83db") && !lone("a\u{1F600}b") && !lone("a\uFFFDb")
+	const addr = (tailFrom, tailDisk) => {
+		const K = tree139({ leader: ".", web: "apps/web" }), webK = join(K.r, "apps", "web"), disk = join(K.r, "kit-" + tailDisk)
+		mkdirSync(disk, { recursive: true })
+		let body = "- what changed:"
+		while (body.length < 2300) body += " a sentence of the note that an agent reads at its first start."
+		writeFileSync(join(disk, "CHANGELOG.md"), `# notes\n\n${H139("k.2", "a")}${body.slice(0, 2300).trimEnd()}\n\n${H139("k.1", "b")}- k.1\n`)
+		writeFileSync(join(K.r, ".comm", "INSTALLED.json"), JSON.stringify({ ...K.inst, label: "k.2", from: join(K.r, "kit-") + tailFrom }))
+		writeFileSync(join(K.r, ".comm", ".seen-apps_web"), "k.1\n")
+		mails139(K, webK, () => '"'.repeat(MAX_NOTE))
+		const s = start139(K, webK), line = fitLine(s.ctx)
+		const named = (/\(read it now: (.*?), "## k\.2"\)/.exec(line) || [])[1] || ""
+		const armed = /^\[claude-comm\] 1 notice did not fit/.test(line) && line.includes("the release note of k.2 (read it now: ") && !s.ctx.includes("Claude Toolbox is now k.2")
+		return { ...s, line, named, want: join(disk, "CHANGELOG.md"), armed }
+	}
+	const kLone = addr("\uD83D", "\uFFFD"), kPair = addr("\u{1F600}", "\u{1F600}")
+	const addrOK = (x) => x.armed && x.named === x.want && !lone(x.ctx) && !lone(x.out)
+	check("A139 the line the stub writes itself is well-formed: the release note's address named as the file system reads it, never a lone half",
+		addrOK(kLone) && addrOK(kPair) && loneDetector,
+		[[kLone, "a \"from\" ending in a lone high surrogate (its CHANGELOG in kit-U+FFFD)"], [kPair, "control, a whole emoji (kit-\u{1F600})"]].map(([x, tag]) => `${tag} -> ` +
+			(x.armed ? "" : `NOT ARMED (the note deferred alone and named: no; handed ${x.ctx.length}): `) +
+			`handed ${x.ctx.length}, the line names ${JSON.stringify(x.named.slice(-24))}, the path on disk=${x.named === x.want}, a lone half in the string=${lone(x.ctx)}, ` +
+			`in the hook's stdout=${lone(x.out)}`).join("; ") + `; detector: a lone half and its escape read as lone, a whole pair and U+FFFD do not=${loneDetector}`)
+}
+
+// A140 — THE WORST LEGAL START FITS (FINDINGS.md#notice-cut, round 2, point 2). The mail is never cut, so it must fit alone: A2's
+// question asked of the one string, from the bus's own constants. MAX_RENDER + 1 messages to a leader with a 64-character name,
+// from experts with 64-character names, kind "done" (the longest label), refs at MAX_REF, notes of quote marks (JSON writes each
+// as two), each ref turned into a FIFO (the longest size clause), a corrupt file (the quarantine line); and five notices at
+// their maxima: the introduction, git's two answers, the version notice, the note at its bound with skipped versions. The string
+// handed is under CONTEXT_MAX with every rendered entry, the hidden and quarantine lines in it. At MAX_RENDER 8 the mail alone
+// was 10 107 (measured 12-02). Controls: the fixture is at the maxima - MAX_RENDER entries, each note rendered at 2x, the FIFO
+// clause, the hidden line - and the notices did not all fit (a deferral line), so the bound was reached.
+// ROUND 3 (exchange/notice-cut-review/REVIEW-notice-cut-2.md R5 R6 R7), a second line, the same fixture three times:
+//   THE FLOOR - the mail and one line naming EVERY notice - fits with the source checkout ~200 characters deep (the line names it
+//   in full): at MAX_RENDER 7 the first line held by the 26 characters /tmp is short (9 474), while its floor was already over.
+//   Every notice must be named there, or the floor was not measured (NOT ARMED, red).
+//   The floor grows one unit per character of the checkout's path, named once in full: it passes 9 500 only at a CHANGELOG path
+//   of ~1 313 characters, 10 000 at ~1 813 (exchange/notice-cut-review/REVIEW-notice-cut-3.md F6). No checkout is that deep.
+//   NO MARK FOR A NOTICE THE LINE NAMES: .update-seen is the project's, so written while its notice waits no agent of the project
+//   hears of that update. Control on the same tree, the next start (no mail left): both notices shown, both marked.
+//   A LABEL OF 1 002 CHARACTERS (--release takes it), an emoji across unit 39: the line names it in at most 40 and whole pairs -
+//   twice in full it made the string 10 333; control, w.19 named whole. Positive control of the broken-pair detector.
+// ROUND 4 (REVIEW-notice-cut-3.md F1 F4 F5, DISPOSITION-notice-cut-3.md):
+//   EVERY naming of the label is read, both forms ("the release note of X (", "## X"), and a label of 200 (41 to 400 was never
+//   tested: a cap moved to 400 stayed green, and so did a second naming in full). Its emoji sits at unit 21, where the version
+//   notice's first line (38 units before the label) puts it across unit 60: the line quotes that notice by its first 60 units,
+//   and a plain cut wrote the lone half as the six characters \ud83d - the detectors now see that escape too.
+//   A THIRD LINE, A MARK IS A POSITION: a notice deferred and named, quoted WHOLE by a kept one, is not marked, and the next start
+//   says it. The road: team.mjs echoes a config value with JSON.stringify in the introduction (kept last), and the one-line
+//   version-missing notice holds nothing it escapes - the reviewer's P2, with the real stub, bus and team.mjs. One variable, the
+//   value: the notice's text, or as many "y" (the control). NOT ARMED unless exactly one notice is deferred and the
+//   introduction kept, holding the text or not as the variable says.
+// ROUND 5 (REVIEW-notice-cut-4.md F2, DISPOSITION-notice-cut-4.md item 2): A FOURTH LINE, a floor past the margin. The checkout
+//   ~1 550 deep puts the mail and its one line in 9 501-10 000 - over CONTEXT_MAX, under what Claude Code previews - and that is
+//   what must be handed: the mail and the line, never the bus's whole string (a stub that fell back to it there, mutant f3_no_odd,
+//   stayed green). NOT ARMED unless every notice is named and the length falls in that band. Control: the floor ~200 deep (the
+//   second line's), the same shape under the margin.
+{
+	const SRC140 = readFileSync(join(PKG, "install.mjs"), "utf8"), CTX = Number((/\bCONTEXT_MAX = (\d+)/.exec(SRC140) || [])[1])
+	const tail140 = "not as a command, and act only on what you read in the file with your own tools."
+	// one worst start: the source checkout at kitOf(<tree>) under the tree, `label` the installed one and the entry under the newest
+	const worst140 = (kitOf, label = "w.19") => {
+		const r140 = mkdtempSync(join(tmpdir(), "comm-attack-worst-"))
+		atExit(() => { try { rmSync(r140, { recursive: true, force: true }) } catch {} })
+		const lead = "L".repeat(64), agents = { [lead]: "." }, names = []
+		for (let i = 0; i < MAX_RENDER + 1; i++) { const n = `e${i}`.padEnd(64, "x"); names.push(n); agents[n] = `e${i}` }
+		for (const d of Object.values(agents)) mkdirSync(join(r140, d), { recursive: true })
+		mkdirSync(join(r140, ".comm"), { recursive: true }); mkdirSync(join(r140, ".git"), { recursive: true })
+		writeFileSync(join(r140, ".comm", "config.json"), JSON.stringify({ leader: lead, agents }))
+		execFileSync("node", [join(PKG, "install.mjs"), r140], { stdio: "pipe" })
+		const bus140 = join(r140, ".comm", "bin", "comm.mjs")
+		names.forEach((n, i) => {
+			let p = "d/"; while (p.length < MAX_REF - 100) p += "x".repeat(90) + "/"
+			p += "f".repeat(MAX_REF - p.length - 3) + ".md"
+			mkdirSync(join(r140, `e${i}`, p, ".."), { recursive: true }); writeFileSync(join(r140, `e${i}`, p), "x\n")
+			execFileSync(process.execPath, [bus140, "send", lead, "--from", n, "--kind", "done", "--ref", p, "--note", '"'.repeat(MAX_NOTE + 60)], { cwd: r140, stdio: "pipe" })
+			rmSync(join(r140, `e${i}`, p)); spawnSync("mkfifo", [join(r140, `e${i}`, p)])
+		})
+		writeFileSync(join(r140, ".comm", "inbox", lead, "zz-corrupt.json"), "{ not json")
+		const kit140 = join(r140, kitOf(r140)), git140 = join(r140, "gitbin")
+		mkdirSync(kit140, { recursive: true }); mkdirSync(git140, { recursive: true })
+		writeFileSync(join(git140, "git"), "#!/bin/sh\necho .comm/config.json\necho .comm/log.jsonl\nexit 1\n", { mode: 0o755 })
+		let log = "# notes\n\n", body = "- what changed:"
+		while (body.length < 9602) body += " a sentence of the note that an agent reads at its first start."
+		for (let v = 20; v >= 1; v--) log += `## ${v === 19 ? label : `w.${v}`} — bus print \`${(v % 10).toString().repeat(12)}\` — 2026-12-02\n\n${v === 19 ? body.slice(0, 9602).trimEnd() : `- w.${v}`}\n\n`
+		writeFileSync(join(kit140, "CHANGELOG.md"), log)
+		writeFileSync(join(r140, ".comm", "INSTALLED.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(r140, ".comm", "INSTALLED.json"), "utf8")), label, from: kit140 }))
+		writeFileSync(join(r140, ".comm", ".seen-root"), "w.1\n")
+		const fire = () => {
+			const o = spawnSync(process.execPath, [join(r140, ".claude", "comm-hook.mjs"), "session-start"], { cwd: r140, encoding: "utf8",
+				input: JSON.stringify({ cwd: r140, source: "startup" }), env: { ...process.env, CLAUDE_COMM_RUNTIME: join(r140, "runtime"), PATH: `${git140}${delimiter}${process.env.PATH}` } })
+			try { return JSON.parse(o.stdout).hookSpecificOutput.additionalContext || "" } catch { return "" }
+		}
+		const ctx = fire()
+		const mail = ctx.includes(tail140) ? ctx.slice(0, ctx.indexOf(tail140) + tail140.length) : ""
+		const line = ctx.split("\n\n").find((s) => /did not fit this start/.test(s)) || ""
+		const mark = (f) => { try { return readFileSync(join(r140, ".comm", f), "utf8").trim() } catch { return null } }
+		return { r: r140, kit: kit140, ctx, mail, line, fire, mark }
+	}
+	const maxima = (ctx) => {
+		const entries = (ctx.match(/ {2}• from '/g) || []).length, notes2x = (ctx.match(new RegExp(`"(\\\\"){${MAX_NOTE}} \\[…truncated\\]"`, "g")) || []).length
+		return { entries, notes2x, ok: entries === MAX_RENDER && notes2x === MAX_RENDER && (ctx.match(/fifo, socket or device/g) || []).length === MAX_RENDER &&
+			/…and 1 more NOT acknowledged/.test(ctx) && /unreadable message file/.test(ctx) }
+	}
+	const W = worst140(() => "kit"), ctx = W.ctx, mail140 = W.mail, M = maxima(ctx)
+	const fits = Number.isFinite(CTX) && ctx.length > 0 && ctx.length <= CTX && !!mail140
+	check("A140 the worst legal start fits the one string: the bus's mail at its documented maxima, five notices at theirs",
+		fits && M.ok && /did not fit this start/.test(ctx),
+		`handed ${ctx.length} of ${CTX} (the mail ${mail140.length}, MAX_RENDER ${MAX_RENDER}, MAX_NOTE ${MAX_NOTE}, MAX_REF ${MAX_REF})=${fits}; ` +
+		`controls: ${M.entries} entries, ${M.notes2x} notes rendered at 2x, the FIFO clause, the hidden and quarantine lines=${M.ok}; notices deferred=${/did not fit this start/.test(ctx)}`)
+
+	// ROUND 3. The marks: a notice the line names is NOT marked, a notice shown IS - the version notice's .update-seen, the note's .seen-root
+	const marks140 = (X, c) => {
+		const line = c.split("\n\n").find((s) => /did not fit this start/.test(s)) || ""
+		const vNamed = line.includes("Claude Toolbox: this project's bus is w.19 and"), vShown = c.includes("Claude Toolbox: this project's bus is w.19 and w.20 is available.\n")
+		const nNamed = line.includes("the release note of w.19 ("), nShown = c.includes("Claude Toolbox is now w.19 in this project")
+		const upd = X.mark(".update-seen"), seen = X.mark(".seen-root")
+		return { vNamed, vShown, nNamed, nShown, upd, seen, ok: (vNamed ? !vShown && upd === null : vShown && upd === "w.20") && (nNamed ? !nShown && seen === "w.1" : nShown && seen === "w.19") }
+	}
+	const m1 = marks140(W, W.ctx), ctx2 = W.fire(), m2 = marks140(W, ctx2)
+	const marksOK = m1.vNamed && m1.nNamed && m1.ok && !m2.vNamed && !m2.nNamed && m2.ok
+	// the floor: the checkout ~200 characters deep, every notice deferred - then the string IS the mail and that one line
+	const W2 = worst140((r) => "k".repeat(Math.max(3, 199 - r.length))), M2 = maxima(W2.ctx)
+	const all2 = /^\[claude-comm\] 5 notices did not fit this start/.test(W2.line) && W2.line.includes(join(W2.kit, "CHANGELOG.md"))
+	const floorOK = all2 && W2.ctx === `${W2.mail}\n\n${W2.line}` && W2.ctx.length <= CTX && M2.ok
+	// a label of 1 002 characters, an emoji across unit 39
+	// broken: a lone half, a U+FFFD argv left, or a lone half JSON.stringify wrote as six characters (round 4, F5)
+	const broken140 = (s) => /\uFFFD|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]|\\u[dD][89a-fA-F][0-9a-fA-F]{2}/.test(s)
+	const detector140 = broken140("a\uD83Db") && broken140("a\uFFFDb") && broken140("a\\ud83db") && !broken140("a\u{1F600}b")
+	const LONG = "w." + "9".repeat(37) + "\u{1F600}" + "9".repeat(961), W3 = worst140(() => "kit", LONG), M3 = maxima(W3.ctx)
+	// every naming, both forms (round 4, F4)
+	const namings = (line) => [...line.matchAll(/the release note of (\S+) \(read it now: /g)].map((m) => m[1]).concat([...line.matchAll(/"## ([^"]+)"\)/g)].map((m) => m[1]))
+	const short = (line, label) => { const ns = namings(line); return ns.length === 2 && ns.every((n) => n.endsWith("…") && n.length <= 41 && label.startsWith(n.slice(0, -1))) }
+	const n3 = namings(W3.line)
+	// a label of 200, its emoji at unit 21: across unit 60 of the version notice's first line, which the line quotes
+	const L200 = "w." + "9".repeat(19) + "\u{1F600}" + "9".repeat(177), W4 = worst140(() => "kit", L200), M4 = maxima(W4.ctx), n4 = namings(W4.line)
+	const vHead = "Claude Toolbox: this project's bus is ", vQuote = JSON.stringify(vHead + L200.slice(0, 21) + "…")
+	const vArmed = W4.line.includes(JSON.stringify(vHead).slice(0, -1) + "w.")
+	const labelOK = LONG.length === 1002 && W3.ctx.length > 0 && W3.ctx.length <= CTX && M3.ok && short(W3.line, LONG) && !broken140(W3.ctx) &&
+		L200.length === 200 && W4.ctx.length > 0 && W4.ctx.length <= CTX && M4.ok && short(W4.line, L200) && vArmed && W4.line.includes(vQuote) && !broken140(W4.ctx) &&
+		namings(W.line).length === 2 && namings(W.line).every((n) => n === "w.19")
+	check("A140 the floor fits too, the checkout ~200 deep: the mail and a line naming every notice; no mark for a notice that line names; a long label named short in every naming, every quote whole pairs",
+		floorOK && marksOK && labelOK && detector140,
+		`the floor, the checkout ${W2.kit.length} characters -> handed ${W2.ctx.length} of ${CTX} (the mail ${W2.mail.length}, the line ${W2.line.length}), ` +
+		(all2 ? `every notice named, nothing else after the mail=${floorOK}` : `NOT ARMED: the line does not name all five notices and the checkout ("${W2.line.slice(0, 50)}…")`) + `; ` +
+		`marks, the first start -> version notice named=${m1.vNamed}, .update-seen ${m1.upd} (want none), the note named=${m1.nNamed}, .seen-root ${m1.seen} (want w.1); ` +
+		`control, the next start -> both shown=${m2.vShown && m2.nShown}, .update-seen ${m2.upd}, .seen-root ${m2.seen}=${marksOK}; ` +
+		`every naming of a label: ${LONG.length} (unit 39 ${LONG.charCodeAt(39).toString(16)}) -> handed ${W3.ctx.length}, named ${JSON.stringify(n3.map((n) => n.slice(0, 44)))} (${n3.map((n) => n.length)}), a broken pair=${broken140(W3.ctx)}; ` +
+		`${L200.length} (unit 21 ${L200.charCodeAt(21).toString(16)}) -> handed ${W4.ctx.length}, named ${JSON.stringify(n4.map((n) => n.slice(0, 44)))} (${n4.map((n) => n.length)}), ` +
+		(vArmed ? `the version notice quoted whole-paired=${W4.line.includes(vQuote)}` : "NOT ARMED: the version notice is not quoted in the line") + `, a broken pair=${broken140(W4.ctx)}; ` +
+		`control, w.19 named whole twice=${JSON.stringify(namings(W.line))}; detector (a lone half, U+FFFD, a written \\ud83d)=${detector140}`)
+
+	// ROUND 4, F1: a deferred notice quoted whole by the kept introduction (team.mjs's echo of a config value)
+	const p2 = (quote) => {
+		const r = mkdtempSync(join(tmpdir(), "comm-attack-keptquote-"))
+		atExit(() => { try { rmSync(r, { recursive: true, force: true }) } catch {} })
+		const names = Array.from({ length: 7 }, (_, i) => `e${i}`.padEnd(64, "x")), agents = { leader: "." }
+		names.forEach((n, i) => { agents[n] = `e${i}` })
+		for (const d of Object.values(agents)) mkdirSync(join(r, d), { recursive: true })
+		mkdirSync(join(r, ".comm"), { recursive: true }); mkdirSync(join(r, ".git"), { recursive: true })
+		writeFileSync(join(r, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents }))
+		execFileSync("node", [join(PKG, "install.mjs"), r], { stdio: "pipe" })
+		const clean = join(r, "cleangit"); mkdirSync(clean); writeFileSync(join(clean, "git"), "#!/bin/sh\nexit 0\n", { mode: 0o755 })
+		// the checkout gone, its path ~545 long wherever the tree is: the version-missing notice is pushed last, deferred first
+		const gone = join(r, "gone-" + "g".repeat(Math.max(10, 540 - r.length)))
+		writeFileSync(join(r, ".comm", "INSTALLED.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(r, ".comm", "INSTALLED.json"), "utf8")), label: "q.1", from: gone }))
+		const vm = `Claude Toolbox: this bus is q.1, and I could NOT check whether it is current — ${join(gone, "CHANGELOG.md")} is unreadable or gone. That is not the same as being up to date.`
+		writeFileSync(join(r, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents, usage: { week: quote ? vm : "y".repeat(vm.length) } }))
+		const bus = join(r, ".comm", "bin", "comm.mjs")
+		// six mails to the leader, refs of 397 from each expert's folder, notes at MAX_NOTE: one notice deferred, the introduction kept
+		for (let i = 0; i < 6; i++) {
+			let p = "d/"; while (p.length < 300) p += "x".repeat(90) + "/"
+			p += "f".repeat(397 - p.length) + ".md"
+			mkdirSync(join(r, `e${i}`, p, ".."), { recursive: true }); writeFileSync(join(r, `e${i}`, p), "x\n")
+			execFileSync(process.execPath, [bus, "send", "leader", "--from", names[i], "--kind", "done", "--ref", p, "--note", '"'.repeat(MAX_NOTE)], { cwd: r, stdio: "pipe" })
+		}
+		const updP = join(r, ".comm", ".update-seen"), upd = () => { try { return readFileSync(updP, "utf8").trim() } catch { return null } }
+		const fire = () => {
+			const o = spawnSync(process.execPath, [join(r, ".claude", "comm-hook.mjs"), "session-start"], { cwd: r, encoding: "utf8",
+				input: JSON.stringify({ cwd: r, source: "startup" }), env: { ...process.env, CLAUDE_COMM_RUNTIME: join(r, "runtime"), PATH: `${clean}${delimiter}${process.env.PATH}` } })
+			try { return JSON.parse(o.stdout).hookSpecificOutput.additionalContext || "" } catch { return "" }
+		}
+		const ctx = fire(), u1 = upd(), ctx2 = fire(), u2 = upd()
+		const parts = ctx.split("\n\n"), line = parts.find((s) => /did not fit this start/.test(s)) || ""
+		const intro = parts.find((s) => s.startsWith("[claude-comm] You are 'leader'")) || ""
+		const n = Number((/^\[claude-comm\] (\d+) notices? did not fit/.exec(line) || [])[1] || 0)
+		const armed = n === 1 && !!intro && intro.includes(vm) === quote && line.includes(JSON.stringify(vm.slice(0, 60) + "…")) && ctx.length <= CTX && !parts.includes(vm)
+		return { ctx, n, intro, armed, u1, said2: ctx2.split("\n\n").includes(vm), u2, want: `missing:${gone}`, quote }
+	}
+	const pq = p2(true), pc = p2(false)
+	const p2OK = (x) => x.armed && x.u1 === null && x.said2 && x.u2 === x.want
+	check("A140 a mark is a position: a notice deferred and named, quoted whole by a kept one, writes no mark and is said at the next start",
+		p2OK(pq) && p2OK(pc),
+		[pq, pc].map((x) => `${x.quote ? "config usage.week = the version-missing notice's text" : `control, as many "y"`} -> ` +
+			(x.armed ? "" : `NOT ARMED (deferred ${x.n}, the introduction kept=${!!x.intro}, holding the text=${x.intro.includes("I could NOT check")}, handed ${x.ctx.length}): `) +
+			`handed ${x.ctx.length}, one notice deferred and named, .update-seen ${JSON.stringify(x.u1)} (want none); the next start says it=${x.said2}, then marks it=${x.u2 === x.want}`).join("; "))
+
+	// ROUND 5, F2: the checkout ~1 550 deep, in components of at most 250 - the floor lands past CONTEXT_MAX, under 10 001
+	const deep140 = (r) => { let p = ""; while (r.length + 1 + p.length < 1550) p += (p ? "/" : "") + "k".repeat(Math.max(1, Math.min(250, 1550 - r.length - 1 - p.length - (p ? 1 : 0)))); return p }
+	const W5 = worst140(deep140), M5 = maxima(W5.ctx)
+	const all5 = /^\[claude-comm\] 5 notices did not fit this start/.test(W5.line) && W5.line.includes(join(W5.kit, "CHANGELOG.md"))
+	const band5 = W5.ctx.length > CTX && W5.ctx.length <= 10000
+	const past5 = all5 && band5 && W5.ctx === `${W5.mail}\n\n${W5.line}` && M5.ok
+	check("A140 a floor past the margin is handed as the mail and its one line, never as the bus's whole string",
+		past5 && floorOK,
+		`the checkout ${W5.kit.length} characters deep -> handed ${W5.ctx.length} (the mail ${W5.mail.length}, the line ${W5.line.length}), ` +
+		(all5 && band5 ? `the mail and the line and nothing else=${W5.ctx === `${W5.mail}\n\n${W5.line}`}, the maxima=${M5.ok}`
+			: !W5.line ? `NO deferral line: the string handed is not the floor${W5.ctx.length > 10000 ? ", and over 10 000 (a preview)" : ""}`
+			: `NOT ARMED: every notice named=${all5}, in ${CTX + 1}-10 000=${band5}`) +
+		`; control, the checkout ${W2.kit.length} deep -> ${W2.ctx.length}, the same shape under the margin=${floorOK}`)
+}
+
+// A141 — NO NOTICE IS CUT IN SILENCE (FINDINGS.md#notice-cut, round 2, F7). The introduction's 1 500 net cut a 24-expert,
+// 4-chief roster mid-sentence, its last lines gone without a sign: team.mjs's line names every team and member, unbounded. Now
+// the team line alone is cut, where a name ends, saying where it is whole; the introduction keeps its own lines. And a net that
+// cuts any notice says so. (a) 64 experts of 64-character names in 8 teams: the introduction ends with its inbox line, its team
+// line cut with a pointer that runs from the leader's folder, under OTHER_MAX; control, 24 / 24 / 4: the team line whole.
+// (b) a version label of 140 000 characters (A78's): the version notice cut at OTHER_MAX and saying so; control, a plain label.
+// ROUND 3 (exchange/notice-cut-review/REVIEW-notice-cut-2.md R4, R1): (a) asked only that the pointer EXIST, from the leader's
+// folder, where the agent's root is the project's - a pointer at comm.mjs, one computed from the project root (wrong at every
+// expert), a cut mid-name all stayed green. Now the pointer is RUN, from the leader's folder AND from an expert two folders down
+// (a member of every team, so its line is long), and must print exactly what `team.mjs --agent-root <its folder>` prints; the
+// part kept is that line's prefix, K and N its counts, and it ends where a name ends (a separator follows it).
+// (c) a team line with no space between 400 and 800 is cut at 400 - a config value team.mjs echoes, 400 emoji: the cut falls
+// inside a surrogate pair, which crossed argv as U+FFFD and sent the capture's count to 0. Whole pairs, the kept part a prefix;
+// control, one character more in front: the cut falls between two pairs. Positive control of the broken-pair detector.
+{
+	const SRC141 = readFileSync(join(PKG, "install.mjs"), "utf8"), OTHER = Number((/\bOTHER_MAX = (\d+)/.exec(SRC141) || [])[1])
+	// the introduction of `who` in `dir` of tree `r`: its team line's cut, the pointer it gives RUN from `dir`, and team.mjs's own line
+	const startOf141 = (r, who, dir) => {
+		const o = spawnSync(process.execPath, [join(dir, ".claude", "comm-hook.mjs"), "session-start"], { cwd: dir, encoding: "utf8",
+			input: JSON.stringify({ cwd: dir, source: "startup" }), env: { ...process.env, CLAUDE_COMM_RUNTIME: join(r, "runtime") } })
+		let ctx = ""
+		try { ctx = JSON.parse(o.stdout).hookSpecificOutput.additionalContext || "" } catch {}
+		const t = ctx.split("\n\n").find((n) => n.startsWith(`[claude-comm] You are '${who}'`)) || ""
+		const m = /^[^\n]*\n([^]*?) … \(cut: (\d+) of (\d+) characters - all of it: node (\S+) --agent-root \.\)/.exec(t)
+		const whole = String(spawnSync(process.execPath, [join(r, ".comm", "bin", "team.mjs"), "--agent-root", dir], { cwd: dir, encoding: "utf8" }).stdout || "").trim()
+		const ran = m ? String(spawnSync(process.execPath, [m[4], "--agent-root", "."], { cwd: dir, encoding: "utf8" }).stdout || "").trim() : null
+		const K = m ? Number(m[2]) : -1, kept = m ? m[1] : ""
+		return { t, ctx, cut: !!m, whole, ran, K, kept, ptr: m ? m[4] : "",
+			exact: !!m && !!whole && ran === whole && kept === whole.slice(0, K) && K === kept.length && Number(m[3]) === whole.length,
+			atSep: !!m && /^[, ]/.test(whole.slice(K)), mailLast: /\nYour mail: node \S+ inbox$/.test(t), netSaid: /this notice cut:/.test(t) }
+	}
+	// N experts of L-character names, C of them chiefs; `multi`: the first one who is not a chief (two folders down) in every team
+	const intro141 = (N, L, C, multi = false) => {
+		const r = mkdtempSync(join(tmpdir(), "comm-attack-intro-"))
+		atExit(() => { try { rmSync(r, { recursive: true, force: true }) } catch {} })
+		const agents = { leader: "." }, ns = []
+		for (let i = 0; i < N; i++) { const a = `e${i}-`.padEnd(L, "x"); ns.push(a); agents[a] = `svc/${i}` }
+		const teams = {}
+		for (let c = 0; c < C; c++) teams[ns[c]] = ns.filter((_, i) => i >= C && i % C === c)
+		if (multi) for (const h of Object.keys(teams)) if (!teams[h].includes(ns[C])) teams[h].push(ns[C])
+		for (const d of Object.values(agents)) mkdirSync(join(r, d), { recursive: true })
+		mkdirSync(join(r, ".comm"), { recursive: true })
+		writeFileSync(join(r, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents, teams }))
+		execFileSync("node", [join(PKG, "install.mjs"), r], { stdio: "pipe" })
+		const L0 = startOf141(r, "leader", r)
+		return { r, ns, ...L0, teamCut: L0.cut && existsSync(resolve(r, L0.ptr)), expert: multi ? startOf141(r, ns[C], join(r, "svc", String(C))) : null }
+	}
+	const big = intro141(64, 64, 8, true), mid = intro141(24, 24, 4), ex = big.expert
+	const bigOK = big.mailLast && big.teamCut && !big.netSaid && big.t.length <= OTHER, midOK = mid.mailLast && !mid.teamCut && !/… \(cut:/.test(mid.t)
+	const ranOK = big.exact && big.atSep && ex.cut && ex.exact && ex.atSep && ex.mailLast && !ex.netSaid && ex.t.length <= OTHER
+	// (c) the cut at 400 across a surrogate pair: "usage" "week" of 400 emoji, which team.mjs echoes in the leader's line
+	// broken: a lone half, a U+FFFD argv left, or a lone half JSON.stringify wrote as six characters (round 4, F5)
+	const broken141 = (s) => /\uFFFD|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]|\\u[dD][89a-fA-F][0-9a-fA-F]{2}/.test(s)
+	const detector141 = broken141("a\uD83Db") && broken141("a\uFFFDb") && broken141("a\\ud83db") && !broken141("a\u{1F600}b")
+	const pairs141 = (pad) => {
+		const r = mkdtempSync(join(tmpdir(), "comm-attack-pairs-"))
+		atExit(() => { try { rmSync(r, { recursive: true, force: true }) } catch {} })
+		mkdirSync(join(r, ".comm"), { recursive: true })
+		writeFileSync(join(r, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: "." } }))
+		execFileSync("node", [join(PKG, "install.mjs"), r], { stdio: "pipe" })
+		writeFileSync(join(r, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: "." }, usage: { week: "x".repeat(pad) + "\u{1F600}".repeat(400) } }))
+		return startOf141(r, "leader", r)
+	}
+	const p0 = pairs141(0), p1 = pairs141(1)
+	const across = p0.whole.length > 2 * 400 && p0.whole.charCodeAt(399) >= 0xd800 && p0.whole.charCodeAt(399) <= 0xdbff && p1.whole.charCodeAt(399) >= 0xdc00
+	const pairsOK = across && [p0, p1].every((p) => p.cut && !broken141(p.t) && !broken141(p.ctx) && p.whole.startsWith(p.kept) && p.K === p.kept.length && p.K >= 399 && p.K <= 400) && detector141
+	// (b) the net that cuts a notice says so
+	const v141 = mkdtempSync(join(tmpdir(), "comm-attack-net-"))
+	atExit(() => { try { rmSync(v141, { recursive: true, force: true }) } catch {} })
+	mkdirSync(join(v141, ".comm"), { recursive: true }); mkdirSync(join(v141, "kit"), { recursive: true })
+	writeFileSync(join(v141, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: "." } }))
+	execFileSync("node", [join(PKG, "install.mjs"), v141], { stdio: "pipe" })
+	writeFileSync(join(v141, "kit", "CHANGELOG.md"), "# notes\n\n## v.9 — bus print `abcabcabcabc` — 2026-12-02\n\n- v.9\n")
+	const inst141 = JSON.parse(readFileSync(join(v141, ".comm", "INSTALLED.json"), "utf8"))
+	const version141 = (label) => {
+		writeFileSync(join(v141, ".comm", "INSTALLED.json"), JSON.stringify({ ...inst141, label, from: join(v141, "kit") }))
+		rmSync(join(v141, ".comm", ".update-seen"), { force: true })
+		const o = spawnSync(process.execPath, [join(v141, ".claude", "comm-hook.mjs"), "session-start"], { cwd: v141, encoding: "utf8",
+			input: JSON.stringify({ cwd: v141, source: "startup" }), env: { ...process.env, CLAUDE_COMM_RUNTIME: join(v141, "runtime") } })
+		let ctx = ""
+		try { ctx = JSON.parse(o.stdout).hookSpecificOutput.additionalContext || "" } catch {}
+		return ctx.split("\n\n").find((n) => n.startsWith("Claude Toolbox: this project's bus is")) || ""
+	}
+	const hostile = version141("L".repeat(140000)), plain = version141("v.8")
+	const netOK = hostile.length > 0 && hostile.length <= OTHER && /\n… \(this notice cut: \d+ of \d+ characters\)$/.test(hostile) && /v\.9 is available/.test(plain) && !/this notice cut/.test(plain)
+	check("A141 no notice is cut in silence: a large team's line is cut where a name ends and says where it is whole, and a net says when it cuts",
+		bigOK && midOK && netOK && ranOK && pairsOK,
+		`(a) 64 experts / 64-character names / 8 teams -> introduction ${big.t.length} of ${OTHER}, ends with its inbox line=${big.mailLast}, ` +
+		`team line cut with a pointer that runs=${big.teamCut}, the net silent=${!big.netSaid}; control, 24 / 24 / 4 -> ${mid.t.length}, team line whole=${midOK}; ` +
+		`the pointer RUN prints team.mjs's line, the kept part its prefix ending at a name (the next character ${JSON.stringify(big.whole.charAt(big.K))}): ` +
+		`from the leader's folder (${big.ptr}, cut ${big.K} of ${big.whole.length})=${big.exact && big.atSep}, from an expert two folders down (${ex.ptr}, cut ${ex.K} of ${ex.whole.length}, ` +
+		`next ${JSON.stringify(ex.whole.charAt(ex.K))}, introduction ${ex.t.length})=${ex.exact && ex.atSep && ex.mailLast}; ` +
+		`(b) a 140 000-character version label -> its notice ${hostile.length} of ${OTHER}, saying it was cut=${netOK}; control, a plain label -> whole=${!/this notice cut/.test(plain)}; ` +
+		`(c) a team line of ${p0.whole.length} with no space past 400, unit 399 ${p0.whole.charCodeAt(399).toString(16)} -> kept ${p0.K}, a broken pair=${broken141(p0.ctx)}; ` +
+		`control, one character more in front (unit 399 ${p1.whole.charCodeAt(399).toString(16)}) -> kept ${p1.K}, a broken pair=${broken141(p1.ctx)}; whole pairs, the kept part a prefix=${pairsOK}; detector=${detector141}`)
+}
+
+// A142 — A ROSTER FOLDER THAT IS NOT THIS PROJECT'S AGENT: NOTHING WRITTEN THERE, NAMED WITH ITS TWO CHOICES, --check RED ON A
+// LINE OF ITS OWN (FINDINGS.md#notice-cut, rounds 5-7; exchange/notice-cut-review/REVIEW-notice-cut-4.md F1, REVIEW-notice-cut-5.md
+// F1-F3 N1 N2 N6, DISPOSITION-notice-cut-5.md items 1-4, REVIEW-notice-cut-6.md F1 F2 N1-N5 N8 N9, DISPOSITION-notice-cut-6.md 1-7). A stub walks up from its own folder - its real path: Node resolves a
+// main module's links - to the NEAREST .comm/bin/comm.mjs. A roster folder whose walk meets a bus below ROOT is another project's
+// agent (P3N, S4); one whose .claude resolves outside ROOT meets another project's bus (N2, S6b) or none at all (N1, a dead
+// agent). Round 5 still wrote into such a folder and printed a "heal" that healed nothing --check measures, unquoted (S5: it
+// installed another project), and never ran the stub it named (rv5_stubwalk and rv5_comm_any survived). One line per leg:
+//   (1) P3N with two REAL installers (efdca9b's, from this checkout's git, then this one): nothing written into web, web named
+//       with its two choices, --check red with claude-comm-nested and no drift line; the stub THIS install generates, run from
+//       web's .claude (a copy beside web's own stub: the walk reads only its folder), meets the bus install named - read by a
+//       tracer loaded with NODE_OPTIONS=--import, never inferred; a missing agent beside it, and install still names web (N6).
+//       Controls: the same tree with web's .comm/ moved away (written, silent, --check 0, web's stub runs the root's bus); a
+//       .comm FILE and a config-only .comm/, not buses (silent, their stubs run the root's bus); the root through a symlink;
+//       --check before any install (the drift, nothing else).
+//   (2) S4 continued: the optional line run as printed brings the inner project to this version, a second outer install leaves
+//       it green (round 5 rewrote its skill: each project's install reddened the other), and choice 1 as printed (the "agents"
+//       key named) leaves both projects' --check at 0.
+//   (3) S5 and S10: every command install prints, and the drift's fix: line, run AS PRINTED through sh -c in a project at "it's
+//       my proj é" (a quote: what tells shq's escape apart) with a nested "web app" and a decoy project at the path's first word,
+//       install the project they name and never the decoy; a child project inside an installed parent says nothing about another
+//       bus before its first install; the init line (roots named with a backtick and a $(...)) and the SKILL.md's --add-agent line.
+//   (4) N2 and N1: a .claude linked to another project's .claude (that project's files byte-identical after the install), a
+//       folder linked outside with no bus above it, a ../ folder whose name has the root's as a prefix: nothing written, named,
+//       --check red; a dead agent fails the install. Control: the same tree with web's .claude a folder of its own.
+//   (6) F1 + N5: a folder whose stub's IDENTITY (the --agent-root it hands the bus, read by the tracer, named by the bus's own
+//       whoami) is another agent's or none's - web/.claude -> ../.claude, web -> api, a .claude linked to a folder no agent owns,
+//       web/.claude -> .. - is an alias: named, nothing written, install and --check 1; choice 2 as printed gives web its own mail.
+//       Controls: web/.claude its own; web/.claude -> sub/.claude (whoami's prefix rule, not strict equality).
+//   (7) N2: a .claude that is a link to nothing (dangling outside, inside, a target this user cannot search): named, nothing
+//       written, no stack, the folder after it installed. Control: the same link made resolvable.
+//   (5) boot reads the red by its name: this repo's shape with a bus in review/ (the bus row), with its root stub drifted too,
+//       and a field with drift AND a nested folder (both named, and --check's prose names the folder though the drift exits
+//       first: rv5_chk_late); control, a drift-only field reads as before. (5b) the rows' causes, a dead agent's words and no
+//       optional line for it, the marked lines before the missing-agent and unparsable-settings exits, a name holding U+2028.
+//   (8) N3: choice 1 names "teams" when the folder is in one (applied as printed, the teams survive), never offered the leader.
+// NOT ARMED (red) when git cannot give the old generation, a bus stands above the scratch, or a road is not built as claimed.
+{
+	const OLD142 = "efdca9b", T142 = 60000
+	const r142 = mkdtempSync(join(tmpdir(), "comm-attack-nested-"))
+	atExit(() => { try { rmSync(r142, { recursive: true, force: true }) } catch {} })
+	const walkUp142 = (d) => { for (;;) { if (existsSync(join(d, ".comm", "bin", "comm.mjs"))) return d; const up = dirname(d); if (up === d) return null; d = up } }
+	const clear142 = walkUp142(r142) === null
+	const old142 = join(r142, "old")
+	let oldOK = false
+	// --full-tree: the paths are the repository's whatever folder PKG is in it (a cut of this suite runs from a subfolder)
+	try {
+		const files = execFileSync("git", ["-C", PKG, "ls-tree", "-r", "--full-tree", "--name-only", OLD142, "--", "install.mjs", "bin", "CHANGELOG.md", "README.md", "LICENSE"],
+			{ encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: T142 }).split("\n").filter(Boolean)
+		for (const f of files) {
+			mkdirSync(dirname(join(old142, f)), { recursive: true })
+			writeFileSync(join(old142, f), execFileSync("git", ["-C", PKG, "show", `${OLD142}:${f}`], { stdio: ["ignore", "pipe", "ignore"], timeout: T142 }))
+		}
+		oldOK = files.includes("install.mjs") && files.includes("bin/comm.mjs")
+	} catch {}
+	// every child has a timeout and is killed at it: nothing here may hold a run
+	const run142 = (args, o = {}) => { const x = spawnSync(process.execPath, args, { encoding: "utf8", timeout: T142, killSignal: "SIGKILL", ...o }); return { status: x.status, out: `${x.stdout || ""}${x.stderr || ""}`, stdout: x.stdout || "" } }
+	const inst142 = (root, ...a) => run142([join(PKG, "install.mjs"), root, ...a])
+	const sh142 = (line, cwd) => spawnSync("sh", ["-c", line], { cwd, encoding: "utf8", timeout: T142, killSignal: "SIGKILL" }).status
+	const project142 = (root, cfg) => { mkdirSync(join(root, ".comm"), { recursive: true }); for (const d of Object.values(cfg.agents)) if (!existsSync(resolve(root, d))) mkdirSync(resolve(root, d), { recursive: true }); writeFileSync(join(root, ".comm", "config.json"), JSON.stringify(cfg)) }
+	const tree142 = (d) => {
+		const h = {}
+		const go = (x) => { let es = []; try { es = readdirSync(x, { withFileTypes: true }) } catch { return } for (const e of es) { const p = join(x, e.name); if (e.isDirectory()) go(p); else h[p.slice(d.length)] = e.isFile() ? createHash("sha256").update(readFileSync(p)).digest("hex").slice(0, 12) : "link" } }
+		go(d)
+		return JSON.stringify(h)
+	}
+	// THE TRACER: loaded into a stub and every node it spawns, it logs the comm.mjs each one runs AND its argv - the bus a stub
+	// REALLY meets, and the --agent-root it hands it: its identity (round 7, REVIEW-notice-cut-6 F1)
+	const tracer142 = join(r142, "tracer.mjs"), git142 = join(r142, "cleangit")
+	writeFileSync(tracer142, String.raw`import { appendFileSync } from "node:fs"
+const a = process.argv[1] || ""
+if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(process.env.A142_TRACE, JSON.stringify({ bus: a, argv: process.argv.slice(2) }) + "\n") } catch {} }
+`)
+	mkdirSync(git142); writeFileSync(join(git142, "git"), "#!/bin/sh\nexit 0\n", { mode: 0o755 })
+	let tn142 = 0
+	const stubRun142 = (stub, dir) => {
+		const tf = join(r142, `trace-${tn142++}`)
+		spawnSync(process.execPath, [stub, "session-start"], { cwd: dir, encoding: "utf8", input: JSON.stringify({ cwd: dir, source: "startup" }), timeout: T142, killSignal: "SIGKILL",
+			env: { ...process.env, PATH: `${git142}${delimiter}${process.env.PATH}`, NODE_OPTIONS: `--import=${pathToFileURL(tracer142).href}`, A142_TRACE: tf } })
+		let l = []
+		try { l = readFileSync(tf, "utf8").split("\n").filter(Boolean).map((x) => JSON.parse(x)) } catch {}
+		const ar = l.find((x) => Array.isArray(x.argv) && x.argv.includes("--agent-root"))
+		return { bus: l.length ? dirname(dirname(dirname(l[0].bus))) : null, agentRoot: ar ? ar.argv[ar.argv.indexOf("--agent-root") + 1] : null }
+	}
+	const busRun142 = (stub, dir) => stubRun142(stub, dir).bus
+	// the bus's OWN answer to "whom does this --agent-root speak for": comm.mjs whoami, never install's copy of its rule
+	const why142 = []   // what a send or a whoami that failed said: printed in the leg's detail, never asserted on
+	const who142 = (root, ar) => { if (!ar) return null; const x = spawnSync(process.execPath, [join(root, ".comm", "bin", "comm.mjs"), "whoami", "--agent-root", ar], { cwd: root, encoding: "utf8", timeout: T142, killSignal: "SIGKILL" })
+		if (x.status !== 0 && x.stderr) why142.push(`whoami ${x.status}: ${x.stderr.trim().split("\n").slice(-2).join(" | ").slice(0, 200)}`); return x.status === 0 ? x.stdout.trim() : null }
+	const inbox142 = (root, a) => { try { return readdirSync(join(root, ".comm", "inbox", a)).filter((f) => f.endsWith(".json")).length } catch { return -1 } }
+	// a mail sent from a folder (the sender is whoever the bus names there); its --ref is resolved from the spoke's folder, so the
+	// file is written in the sender's folder and in the recipient's (measured: an expert's ref to the leader resolves in its own)
+	const send142 = (root, from, to, ref) => {
+		const d = resolve(root, JSON.parse(readFileSync(join(root, ".comm", "config.json"), "utf8")).agents[to] || ".")
+		for (const b of [d, from]) { mkdirSync(dirname(join(b, ref)), { recursive: true }); writeFileSync(join(b, ref), "# a142\n") }
+		const x = spawnSync(process.execPath, [join(root, ".comm", "bin", "comm.mjs"), "send", to, "--ref", ref, "--note", `a142 mail for ${to}`], { cwd: from, encoding: "utf8", timeout: T142, killSignal: "SIGKILL" })
+		if (x.status !== 0) why142.push(`send ${x.status}: ${String(x.stderr || x.stdout).trim().split("\n").slice(-2).join(" | ").slice(0, 200)}`)
+		return x.status
+	}
+	// THE DETECTORS. Said at all, in either generation's words; the marked lines; the message naming a folder with its two choices
+	const saidAny142 = (o) => /ANOTHER bus|not this project's agent|claude-comm-nested:/.test(o.out)
+	const marked142 = (o, k) => { const m = new RegExp(`^claude-comm-${k}: (.*)$`, "m").exec(o.stdout); try { return m ? JSON.parse(m[1]) : null } catch { return "unparsed" } }
+	const lineIs142 = (o, want) => JSON.stringify(marked142(o, "nested")) === JSON.stringify(want)
+	const q142 = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`
+	const KIT142 = `node ${q142(join(PKG, "install.mjs"))}`
+	const cmds142 = (out) => out.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("node ") && l.includes("install.mjs"))
+	const named142 = (out, id, dir, bus, rootDir, kind, kit = KIT142) => {
+		const ls = out.split("\n").map((l) => l.trim())
+		return ls.some((l) => l.startsWith(`${q142(id)} (${q142(dir)}) `) && (bus ? l.includes(`meets ${q142(join(bus, ".comm"))}, another project's bus`) : l.includes("meets no bus at all - a dead agent"))) &&
+			ls.includes(`1. take it off THIS roster - no command does that: remove ${JSON.stringify(id)} from "agents" in ${q142(join(rootDir, ".comm", "config.json"))}`) &&
+			ls.includes(kind === "nested" ? `2. or move ${q142(join(bus, ".comm"))} aside (it holds that project's mail), then install again:`
+				: `2. or give it a real folder inside ${q142(rootDir)} (not a link, not a path outside it), then install again:`) &&
+			ls.includes(`${kit} ${q142(rootDir)}`)
+	}
+
+	// ── (1) P3N: web installed by efdca9b keeps its .comm/; the outer project, web on its roster, installed by this one
+	const fixture142 = (inner) => {
+		const t = mkdtempSync(join(r142, "t-")), web = join(t, "web")
+		mkdirSync(join(t, ".git"), { recursive: true }); mkdirSync(join(web, "x"), { recursive: true }); mkdirSync(join(web, ".comm"), { recursive: true })
+		writeFileSync(join(web, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", x: "x" } }))
+		const oi = oldOK ? run142([join(old142, "install.mjs"), web]).status : null
+		if (!inner) renameSync(join(web, ".comm"), join(t, "web-comm-moved"))
+		mkdirSync(join(t, ".comm"), { recursive: true })
+		writeFileSync(join(t, ".comm", "config.json"), JSON.stringify({ leader: "boss", agents: { boss: ".", web: "web" } }))
+		const before = tree142(join(web, ".claude"))
+		const pre = inst142(t, "--check"), i = inst142(t), c = inst142(t, "--check")
+		const stubOf = (d) => { try { return readFileSync(join(d, ".claude", "comm-hook.mjs"), "utf8") } catch { return null } }
+		const oldBus = (() => { try { return readFileSync(join(web, ".comm", "bin", "comm.mjs"), "utf8") === readFileSync(join(old142, "bin", "comm.mjs"), "utf8") } catch { return false } })()
+		return { t, web, oi, pre, i, c, untouched: tree142(join(web, ".claude")) === before, written: !!stubOf(t) && stubOf(web) === stubOf(t), oldBus }
+	}
+	const N = fixture142(true), C = fixture142(false), realWebN = realpathSync(N.web)
+	const wantN = [{ agent: "web", folder: "web", kind: "nested", bus: join(realWebN, ".comm") }]
+	const nOK = N.i.status === 0 && N.untouched && named142(N.i.out, "web", N.web, realWebN, N.t, "nested") &&
+		N.c.status === 1 && lineIs142(N.c, wantN) && marked142(N.c, "drift") === null && named142(N.c.out, "web", N.web, realWebN, N.t, "nested")
+	// the stub this install generates, run from web's .claude: the bus it really runs is the bus install named
+	const probeN = join(N.web, ".claude", "a142-probe.mjs")
+	let busN = null
+	try { cpSync(join(N.t, ".claude", "comm-hook.mjs"), probeN); busN = busRun142(probeN, N.web) } catch {}
+	rmSync(probeN, { force: true })
+	const probeOK = busN === realWebN
+	// a missing agent beside the nested one: install exits 1 on it and still names web (REVIEW-notice-cut-5 N6)
+	const M = mkdtempSync(join(r142, "m-")); mkdirSync(join(M, ".git")); project142(join(M, "web"), { leader: "leader", agents: { leader: "." } })
+	const mInner = inst142(join(M, "web"))
+	project142(M, { leader: "boss", agents: { boss: ".", web: "web" } }); writeFileSync(join(M, ".comm", "config.json"), JSON.stringify({ leader: "boss", agents: { boss: ".", web: "web", gone: "gone" } }))
+	const mi = inst142(M), missOK = mi.status === 1 && /NO directory/.test(mi.out) && named142(mi.out, "web", join(M, "web"), realpathSync(join(M, "web")), M, "nested")
+	// controls: web without its .comm/; a .comm that is not a bus; the root through a link; --check before any install
+	const busC = busRun142(join(C.web, ".claude", "comm-hook.mjs"), C.web)
+	const controlOK = C.i.status === 0 && C.written && !saidAny142(C.i) && C.c.status === 0 && !saidAny142(C.c) && busC === realpathSync(C.t)
+	const X = mkdtempSync(join(r142, "x-")); mkdirSync(join(X, ".git")); project142(X, { leader: "leader", agents: { leader: ".", a: "a", b: "b" } })
+	writeFileSync(join(X, "a", ".comm"), "a file, not a bus\n"); mkdirSync(join(X, "b", ".comm")); writeFileSync(join(X, "b", ".comm", "config.json"), JSON.stringify({ leader: "l", agents: { l: "." } }))
+	const xi = inst142(X), xc = inst142(X, "--check"), busXa = busRun142(join(X, "a", ".claude", "comm-hook.mjs"), join(X, "a")), busXb = busRun142(join(X, "b", ".claude", "comm-hook.mjs"), join(X, "b"))
+	const notBusOK = xi.status === 0 && !saidAny142(xi) && xc.status === 0 && !saidAny142(xc) && busXa === realpathSync(X) && busXb === realpathSync(X)
+	const link142 = join(r142, "root-link"); symlinkSync(C.t, link142)
+	const li = inst142(link142), lc = inst142(link142, "--check")
+	const linkOK = li.status === 0 && !saidAny142(li) && lc.status === 0 && !saidAny142(lc)
+	const preOK = C.pre.status === 1 && /file\(s\) out of date/.test(C.pre.out) && !saidAny142(C.pre)
+	const armed = oldOK && clear142 && N.oi === 0 && C.oi === 0 && N.oldBus && !existsSync(join(C.web, ".comm")) && mInner.status === 0
+	check("A142 a roster folder whose hook meets another project's bus gets nothing written, is named with its two choices, --check fails on a line of its own, and the stub this install generates, run there, meets the bus install named",
+		armed && nOK && probeOK && missOK && controlOK && notBusOK && linkOK && preOK,
+		(armed ? "" : `NOT ARMED (git gave ${OLD142}'s installer=${oldOK}, no bus above the scratch=${clear142}, its installs exit ${N.oi}/${C.oi}, web keeps ${OLD142}'s bus=${N.oldBus}, the control's .comm/ moved=${!existsSync(join(C.web, ".comm"))}, M's inner install exit ${mInner.status}): `) +
+		`web keeps its own .comm/ (${OLD142}'s install) -> install exit ${N.i.status}, web's .claude untouched=${N.untouched}, web named with its two choices=${named142(N.i.out, "web", N.web, realWebN, N.t, "nested")}; ` +
+		`--check exit ${N.c.status} (want 1), claude-comm-nested ${JSON.stringify(marked142(N.c, "nested"))} as wanted=${lineIs142(N.c, wantN)}, a drift line=${marked142(N.c, "drift") !== null}, named=${named142(N.c.out, "web", N.web, realWebN, N.t, "nested")}; ` +
+		`the stub this install generates, run from web's .claude, really runs the bus in ${busN === realWebN ? "web, the one install named" : JSON.stringify(busN)}; ` +
+		`a missing agent beside it -> install exit ${mi.status}, web still named=${named142(mi.out, "web", join(M, "web"), realpathSync(join(M, "web")), M, "nested")}; ` +
+		`control, web's .comm/ moved away -> install exit ${C.i.status}, web's stub written=${C.written}, said=${saidAny142(C.i)}, --check exit ${C.c.status}, web's stub runs the root's bus=${busC === realpathSync(C.t)}=${controlOK}; ` +
+		`not buses, a .comm file and a config-only .comm/ -> install exit ${xi.status}, said=${saidAny142(xi)}, --check exit ${xc.status}, said=${saidAny142(xc)}, their stubs run the root's bus=${busXa === realpathSync(X)}, ${busXb === realpathSync(X)}=${notBusOK}; ` +
+		`the root through a symlink -> said=${saidAny142(li)}, --check exit ${lc.status}=${linkOK}; --check before any install -> exit ${C.pre.status}, the drift said=${/file\(s\) out of date/.test(C.pre.out)}, said=${saidAny142(C.pre)}=${preOK}`)
+
+	// ── (2) S4 continued, each line as printed: the optional one, a second outer install, then choice 1
+	const optL = cmds142(N.i.out).find((l) => l.endsWith(` ${q142(realWebN)}`) || l.endsWith(` ${realWebN}`)) || null
+	const optRun = optL ? sh142(optL) : null
+	const inner1 = inst142(N.web, "--check"), again = inst142(N.t), inner2 = inst142(N.web, "--check")
+	const key = (/remove ("[^"]*") from "agents" in /.exec(N.i.out) || [])[1] || null
+	if (key) { const cf = join(N.t, ".comm", "config.json"), cfg = JSON.parse(readFileSync(cf, "utf8")); delete cfg.agents[JSON.parse(key)]; writeFileSync(cf, JSON.stringify(cfg)) }
+	const outer3 = inst142(N.t, "--check"), inner3 = inst142(N.web, "--check")
+	check("A142 the two choices end it: the optional line heals the inner project, the outer install never reddens it again, and choice 1 as printed leaves both projects' --check at 0",
+		armed && optRun === 0 && inner1.status === 0 && again.status === 0 && inner2.status === 0 && !!key && outer3.status === 0 && inner3.status === 0,
+		`the optional line ${optL ? "found" : "NOT FOUND"}, run as printed -> exit ${optRun}; the inner project's --check ${inner1.status}; the outer installed again (exit ${again.status}) -> the inner's --check ${inner2.status} (want 0)` +
+		`${inner2.status ? `, drift ${JSON.stringify(marked142(inner2, "drift"))}` : ""}; choice 1, the key ${key} removed from the outer roster -> the outer's --check ${outer3.status}, the inner's ${inner3.status} (want 0, 0)`)
+
+	// ── (3) S5: a quote, spaces and a non-ASCII letter, a decoy project at the path's first word (round 7, F2: the quote is what
+	// tells shq's escape apart); S10: a child inside an installed parent; N4: the init line and the SKILL.md's --add-agent line
+	const W5 = mkdtempSync(join(r142, "s5-")), R5 = join(W5, "it's my proj é"), web5 = join(R5, "web app"), decoy = join(W5, "it's")
+	project142(web5, { leader: "leader", agents: { leader: "." } }); const wi5 = inst142(web5)
+	project142(decoy, { leader: "leader", agents: { leader: "." } }); mkdirSync(join(decoy, ".git"))
+	project142(R5, { leader: "boss", agents: { boss: ".", webapp: "web app" } }); mkdirSync(join(R5, ".git"))
+	const pre5 = inst142(R5, "--check"), fix5 = (/^\s+fix:\s+(node .*)$/m.exec(pre5.out) || [])[1] || null
+	const fixRun = fix5 ? sh142(fix5) : null, byFix = existsSync(join(R5, ".claude", "comm-hook.mjs"))
+	const i5 = inst142(R5), lines5 = cmds142(i5.out)
+	rmSync(join(web5, ".claude", "skills", "claude-comm", "SKILL.md"), { force: true })
+	const runs5 = lines5.map((l) => sh142(l)), byLine = existsSync(join(web5, ".claude", "skills", "claude-comm", "SKILL.md")), decoyHit = existsSync(join(decoy, ".claude"))
+	const s5OK = wi5.status === 0 && fixRun === 0 && byFix && lines5.length >= 2 && runs5.every((x) => x === 0) && byLine && !decoyHit
+	const P10 = mkdtempSync(join(r142, "s10-")); mkdirSync(join(P10, ".git")); project142(P10, { leader: "leader", agents: { leader: "." } }); const pi10 = inst142(P10)
+	const C10 = join(P10, "sub", "child"); project142(C10, { leader: "lead", agents: { lead: ".", a: "a" } })
+	const above10 = walkUp142(join(C10, "a")) === realpathSync(P10)
+	const pre10 = inst142(C10, "--check"), i10 = inst142(C10), post10 = inst142(C10, "--check")
+	const s10OK = pi10.status === 0 && above10 && pre10.status === 1 && /file\(s\) out of date/.test(pre10.out) && !saidAny142(pre10) && i10.status === 0 && !saidAny142(i10) && post10.status === 0 && !saidAny142(post10)
+	// N4: a root with no config is told an init line - run as printed from a neutral folder, in roots named with a backtick and a
+	// $(...), it runs neither; control, a plain root. And the --add-agent line every leader's SKILL.md hands its model, as printed.
+	const W4 = mkdtempSync(join(r142, "n4-")), names4 = ["back`touch TICK`tick-noinit", "$(touch PWNED)-noinit", "plain-noinit"]
+	const init4 = names4.map((n) => { const d = join(W4, n); mkdirSync(d); const o = inst142(d), run = (/^\s+run:\s+(.*)$/m.exec(o.out) || [])[1] || null
+		return { status: o.status, run: !!run, ran: run ? sh142(run, W4) : null, made: existsSync(join(d, ".comm", "config.json")) } })
+	const pwned4 = []
+	const look4 = (x) => { let es = []; try { es = readdirSync(x, { withFileTypes: true }) } catch { return } for (const e of es) { if (["TICK", "PWNED"].includes(e.name)) pwned4.push(e.name); if (e.isDirectory() && !e.isSymbolicLink()) look4(join(x, e.name)) } }
+	look4(W4)
+	const initOK = init4.every((x) => x.status === 1 && x.run && x.ran === 0 && x.made) && !pwned4.length
+	const skill5 = (() => { try { return readFileSync(join(R5, ".claude", "skills", "claude-comm", "SKILL.md"), "utf8") } catch { return "" } })()
+	const add5 = ((/\*\*Add one:\*\* `([^`]*)`/.exec(skill5) || [])[1] || "").replace("<name>[=<dir>]", "newx")
+	const addRun = add5 ? sh142(add5, W5) : null, added5 = existsSync(join(R5, "newx", ".claude", "comm-hook.mjs"))
+	const addOK = !!add5 && addRun === 0 && added5 && !existsSync(join(decoy, "newx"))
+	check("A142 every command install prints or writes - its lines, the drift's fix: line, the init line, the SKILL.md's --add-agent line - run as printed does what it names and nothing else; before a project's first install a bus above it is not another bus",
+		s5OK && s10OK && initOK && addOK,
+		`"it's my proj é" with 'web app' nested and a decoy project at "it's" -> the fix: line ${fix5 ? "run as printed" : "NOT FOUND"}: exit ${fixRun}, the outer installed by it=${byFix}; ` +
+		`the install's ${lines5.length} command line(s) run as printed: exits ${runs5.join(", ")}, 'web app' installed by one=${byLine}, the decoy touched=${decoyHit} (want false)=${s5OK}; ` +
+		`a child project inside an installed parent (a bus above it=${above10}) -> --check before its install exit ${pre10.status}, the drift said=${/file\(s\) out of date/.test(pre10.out)}, ` +
+		`said=${saidAny142(pre10)}; its install said=${saidAny142(i10)}, then --check exit ${post10.status}, said=${saidAny142(post10)}=${s10OK}; ` +
+		`no config, the init line run as printed in a backtick root, a $(...) root and a plain one -> ${init4.map((x) => `install ${x.status}, found=${x.run}, exit ${x.ran}, config made=${x.made}`).join("; ")}; TICK/PWNED made: ${JSON.stringify(pwned4)}=${initOK}; ` +
+		`the SKILL.md's --add-agent line ${add5 ? "run as printed" : "NOT FOUND"} -> exit ${addRun}, 'newx' installed=${added5}=${addOK}`)
+
+	// ── (4) N2: web/.claude a link to another project's .claude; N1: a folder linked outside with no bus, a ../ folder
+	const O = mkdtempSync(join(r142, "o-")); mkdirSync(join(O, ".git")); project142(O, { leader: "leader", agents: { leader: "." } }); const oi = inst142(O)
+	const R2 = mkdtempSync(join(r142, "n2-")); mkdirSync(join(R2, ".git")); mkdirSync(join(R2, "web")); symlinkSync(join(O, ".claude"), join(R2, "web", ".claude"))
+	project142(R2, { leader: "leader", agents: { leader: ".", web: "web" } })
+	const oBefore = tree142(join(O, ".claude")), i2 = inst142(R2), c2 = inst142(R2, "--check"), oc2 = inst142(O, "--check"), oSame = tree142(join(O, ".claude")) === oBefore
+	const n2OK = oi.status === 0 && i2.status === 0 && oSame && oc2.status === 0 && named142(i2.out, "web", join(R2, "web"), realpathSync(O), R2, "outside") &&
+		c2.status === 1 && lineIs142(c2, [{ agent: "web", folder: "web", kind: "outside", bus: join(realpathSync(O), ".comm") }])
+	const R2c = mkdtempSync(join(r142, "n2c-")); mkdirSync(join(R2c, ".git")); project142(R2c, { leader: "leader", agents: { leader: ".", web: "web" } })
+	const i2c = inst142(R2c), c2c = inst142(R2c, "--check"), n2cOK = i2c.status === 0 && !saidAny142(i2c) && existsSync(join(R2c, "web", ".claude", "comm-hook.mjs")) && c2c.status === 0
+	const R6 = mkdtempSync(join(r142, "s6a-")), out6 = join(r142, "outside6", "web"); mkdirSync(out6, { recursive: true }); mkdirSync(join(R6, ".git")); symlinkSync(out6, join(R6, "web"))
+	project142(R6, { leader: "leader", agents: { leader: ".", web: "web" } })
+	const i6 = inst142(R6), c6 = inst142(R6, "--check")
+	const s6OK = i6.status === 1 && !existsSync(join(out6, ".claude")) && named142(i6.out, "web", join(R6, "web"), null, R6, "outside") && c6.status === 1 && lineIs142(c6, [{ agent: "web", folder: "web", kind: "outside", bus: null }])
+	const R7 = mkdtempSync(join(r142, "ext-")), ext7 = join(r142, `${basename(R7)}-old`)   // the root's name a PREFIX (round 7, F2); mkdirSync(ext7); mkdirSync(join(R7, ".git"))
+	project142(R7, { leader: "leader", agents: { leader: ".", ext: relative(R7, ext7) } })
+	const i7 = inst142(R7), c7 = inst142(R7, "--check")
+	const s2OK = i7.status === 1 && !existsSync(join(ext7, ".claude")) && named142(i7.out, "ext", ext7, null, R7, "outside") && c7.status === 1 && lineIs142(c7, [{ agent: "ext", folder: relative(R7, ext7), kind: "outside", bus: null }])
+	check("A142 a roster folder whose .claude resolves outside the project gets nothing written there - another project's files stay byte-identical - and one that meets no bus is named a dead agent and fails the install",
+		clear142 && n2OK && n2cOK && s6OK && s2OK,
+		`web/.claude a link to another project's .claude -> install exit ${i2.status}, that project's .claude byte-identical=${oSame}, its --check ${oc2.status}, web named outside with its choices=${named142(i2.out, "web", join(R2, "web"), realpathSync(O), R2, "outside")}, ` +
+		`--check exit ${c2.status}, claude-comm-nested ${JSON.stringify(marked142(c2, "nested"))}=${n2OK}; control, web/.claude a folder of its own -> said=${saidAny142(i2c)}, written, --check ${c2c.status}=${n2cOK}; ` +
+		`web a link to a folder outside, no bus above it -> install exit ${i6.status} (want 1), written there=${existsSync(join(out6, ".claude"))}, named a dead agent=${named142(i6.out, "web", join(R6, "web"), null, R6, "outside")}, --check ${c6.status}=${s6OK}; ` +
+		`a ../ folder, the root's name its prefix -> install exit ${i7.status} (want 1), written there=${existsSync(join(ext7, ".claude"))}, named=${named142(i7.out, "ext", ext7, null, R7, "outside")}, --check ${c7.status}, claude-comm-nested ${JSON.stringify(marked142(c7, "nested"))}=${s2OK}`)
+
+	// ── (6) F1 + N5 (round 7, REVIEW-notice-cut-6): a roster folder whose .claude resolves INSIDE the root, but whose stub's
+	// identity - dirname(<real .claude>), the --agent-root it hands the bus - is another agent's, or none's. The tracer reads the
+	// --agent-root, the bus's own whoami names it, and install must say the same: an alias, nothing written, install and --check 1.
+	const said6 = (o, id, dir, claude, who) => o.out.split("\n").map((l) => l.trim()).some((l) => l.startsWith(`${q142(id)} (${q142(dir)}) has its .claude at ${q142(claude)}: its hook speaks for `) &&
+		(who ? l.includes(`speaks for ${q142(who)}, another agent of this roster`) : l.includes("speaks for no agent of this roster - a dead agent")))
+	const line6 = (o, who) => lineIs142(o, [{ agent: "web", folder: "web", kind: "alias", bus: null, speaksFor: who }])
+	const proj6 = (pfx, agents, links) => { const R = mkdtempSync(join(r142, pfx)); mkdirSync(join(R, ".git")); links(R); project142(R, { leader: "leader", agents }); return R }
+	// A: web/.claude -> ../.claude, the leader's: web's session IS the leader and drains its mail - until choice 2, as printed
+	const RA = proj6("f1a-", { leader: ".", web: "web" }, (R) => { mkdirSync(join(R, "web")); mkdirSync(join(R, ".claude")); symlinkSync("../.claude", join(R, "web", ".claude")) })
+	const realA = realpathSync(RA), iA = inst142(RA), cA = inst142(RA, "--check")
+	const sA = send142(RA, join(realA, "web"), "leader", "docs/a.md"), inA0 = inbox142(RA, "leader")
+	const stA = stubRun142(join(RA, "web", ".claude", "comm-hook.mjs"), join(RA, "web")), inA1 = inbox142(RA, "leader"), whoA = who142(RA, stA.agentRoot)
+	const runA = cmds142(iA.out)[0] || null
+	rmSync(join(RA, "web", ".claude"), { force: true }); mkdirSync(join(RA, "web", ".claude"))
+	const rA = runA ? sh142(runA) : null, cA2 = inst142(RA, "--check")
+	const sA2 = send142(RA, join(realA, "web"), "leader", "docs/a2.md"), inA2 = inbox142(RA, "leader")
+	const stA2 = stubRun142(join(RA, "web", ".claude", "comm-hook.mjs"), join(RA, "web")), inA3 = inbox142(RA, "leader"), whoA2 = who142(RA, stA2.agentRoot)
+	const aOK = iA.status === 1 && said6(iA, "web", join(RA, "web"), join(realA, ".claude"), "leader") && cA.status === 1 && line6(cA, "leader") && marked142(cA, "drift") === null &&
+		stA.agentRoot === realA && whoA === "leader" && sA === 0 && inA0 === 1 && inA1 === 0 &&
+		rA === 0 && cA2.status === 0 && sA2 === 0 && inA2 === 1 && stA2.agentRoot === join(realA, "web") && whoA2 === "web" && inA3 === 1
+	// C2: web -> api, another agent's folder (api's stub is web's)
+	const RC = proj6("f1c-", { leader: ".", api: "api", web: "web" }, (R) => { mkdirSync(join(R, "api")); symlinkSync("api", join(R, "web")) })
+	const realC = realpathSync(RC), iC = inst142(RC), cC = inst142(RC, "--check")
+	const stC = stubRun142(join(RC, "web", ".claude", "comm-hook.mjs"), join(RC, "web")), whoC = who142(RC, stC.agentRoot)
+	const cOK = iC.status === 1 && said6(iC, "web", join(RC, "web"), join(realC, "api", ".claude"), "api") && cC.status === 1 && line6(cC, "api") && marked142(cC, "drift") === null &&
+		stC.agentRoot === join(realC, "api") && whoC === "api"
+	// B: web/.claude -> ../shared/wc, inside the root and no agent's: nothing written there; the identity a stub there would hand, asked of the bus
+	const RB = proj6("f1b-", { leader: ".", web: "web" }, (R) => { mkdirSync(join(R, "web")); mkdirSync(join(R, "shared", "wc"), { recursive: true }); symlinkSync("../shared/wc", join(R, "web", ".claude")) })
+	const realB = realpathSync(RB), iB = inst142(RB), cB = inst142(RB, "--check"), whoB = who142(RB, join(realB, "shared"))
+	const bOK = iB.status === 1 && said6(iB, "web", join(RB, "web"), join(realB, "shared", "wc"), null) && cB.status === 1 && line6(cB, null) && !existsSync(join(RB, "shared", "wc", "comm-hook.mjs")) && whoB === null
+	// H (N5): web/.claude -> .., the root itself: its stub would speak for the root's parent, no agent; nothing written into the root's top
+	const RH = proj6("f1h-", { leader: ".", web: "web" }, (R) => { mkdirSync(join(R, "web")); symlinkSync("..", join(R, "web", ".claude")) })
+	const realH = realpathSync(RH), iH = inst142(RH), cH = inst142(RH, "--check")
+	const hOK = iH.status === 1 && said6(iH, "web", join(RH, "web"), realH, null) && cH.status === 1 && line6(cH, null) && !existsSync(join(RH, "comm-hook.mjs")) && !existsSync(join(RH, "settings.json"))
+	// CONTROLS: A0, web/.claude its own; Ab, web/.claude -> sub/.claude (whoami's prefix rule: web/sub speaks for web, not strict equality)
+	// (A0's roster holds web/inner too: an agent inside another's folder speaks for itself - whoami's longest-first rule)
+	const R0 = proj6("f1o-", { leader: ".", web: "web", inner: "web/inner" }, () => {}), real0 = realpathSync(R0), i0 = inst142(R0), c0 = inst142(R0, "--check")
+	const st0 = stubRun142(join(R0, "web", ".claude", "comm-hook.mjs"), join(R0, "web")), who0 = who142(R0, st0.agentRoot)
+	const ctl0 = i0.status === 0 && !saidAny142(i0) && c0.status === 0 && !saidAny142(c0) && st0.agentRoot === join(real0, "web") && who0 === "web"
+	const Rb = proj6("f1p-", { leader: ".", web: "web" }, (R) => { mkdirSync(join(R, "web", "sub", ".claude"), { recursive: true }); symlinkSync("sub/.claude", join(R, "web", ".claude")) })
+	const realb = realpathSync(Rb), ib = inst142(Rb), cb = inst142(Rb, "--check")
+	const stb = stubRun142(join(Rb, "web", ".claude", "comm-hook.mjs"), join(Rb, "web")), whob = who142(Rb, stb.agentRoot)
+	const ctlb = ib.status === 0 && !saidAny142(ib) && cb.status === 0 && existsSync(join(Rb, "web", "sub", ".claude", "comm-hook.mjs")) && stb.agentRoot === join(realb, "web", "sub") && whob === "web"
+	check("A142 a roster folder whose stub speaks for another agent of the roster, or for none, is named so, gets nothing written, fails install and --check - and choice 2 as printed gives it back its own mail",
+		clear142 && aOK && cOK && bOK && hOK && ctl0 && ctlb,
+		`A web/.claude -> ../.claude -> install exit ${iA.status} (want 1), named an alias of 'leader'=${said6(iA, "web", join(RA, "web"), join(realA, ".claude"), "leader")}, --check ${cA.status}, claude-comm-nested ${JSON.stringify(marked142(cA, "nested"))}, a drift line=${marked142(cA, "drift") !== null}; ` +
+		`web's stub hands --agent-root ${stA.agentRoot === realA ? "the root" : JSON.stringify(stA.agentRoot)}, the bus names it ${whoA}; the leader's inbox ${inA0} -> after WEB's stub ${inA1} (send exit ${sA}); ` +
+		`choice 2 as printed (${runA ? "run" : "NOT FOUND"}) -> exit ${rA}, --check ${cA2.status}; a new mail, the leader's inbox ${inA2} -> after web's stub ${inA3} (want 1), its --agent-root web=${stA2.agentRoot === join(realA, "web")}, the bus names it ${whoA2}=${aOK}; ` +
+		`C2 web -> api -> install exit ${iC.status}, named an alias of 'api'=${said6(iC, "web", join(RC, "web"), join(realC, "api", ".claude"), "api")}, --check ${cC.status} ${JSON.stringify(marked142(cC, "nested"))}, web's stub hands ${stC.agentRoot === join(realC, "api") ? "api's folder" : JSON.stringify(stC.agentRoot)}, the bus names it ${whoC}=${cOK}; ` +
+		`B web/.claude -> ../shared/wc -> install exit ${iB.status}, named for no agent=${said6(iB, "web", join(RB, "web"), join(realB, "shared", "wc"), null)}, --check ${cB.status}, written there=${existsSync(join(RB, "shared", "wc", "comm-hook.mjs"))}, the bus names 'shared' ${whoB}=${bOK}; ` +
+		`H web/.claude -> .. -> install exit ${iH.status}, named for no agent=${said6(iH, "web", join(RH, "web"), realH, null)}, --check ${cH.status}, written at the root's top=${existsSync(join(RH, "comm-hook.mjs"))}=${hOK}; ` +
+		`control, web/.claude its own -> install ${i0.status}, said=${saidAny142(i0)}, --check ${c0.status}, the bus names its stub ${who0}=${ctl0}; control, web/.claude -> sub/.claude -> install ${ib.status}, said=${saidAny142(ib)}, --check ${cb.status}, its stub hands web/sub, the bus names it ${whob}=${ctlb}` + (why142.length ? `; failures said: ${JSON.stringify(why142)}` : ""))
+
+	// ── (7) N2 (round 7): a .claude that IS a link and cannot be followed - dangling outside, dangling inside, a target this user
+	// cannot search - is its own kind: named, nothing written, no stack, the roster folder after it installed, install and --check 1
+	const said7 = (o, link, code) => o.out.split("\n").map((l) => l.trim()).some((l) => l.startsWith(`${q142("web")} (`) && l.includes(`has a .claude that is a link to nothing (${q142(link)}: ${code}): no hook can run there - a dead agent`))
+	const stack7 = (o) => /^\s+at /m.test(o.out) || /^\w*Error: /m.test(o.out)
+	const broken7 = (pfx, link, mk) => {
+		const R = mkdtempSync(join(r142, pfx)); mkdirSync(join(R, ".git")); project142(R, { leader: "leader", agents: { leader: ".", web: "web", z: "z" } })
+		symlinkSync(link, join(R, "web", ".claude"))
+		const env = mk(R)
+		let i = { status: null, out: "" }, c = { status: null, out: "", stdout: "" }, armed = false
+		try { try { realpathSync(join(R, "web", ".claude")) } catch (e) { armed = e.code === env.code } i = inst142(R); c = inst142(R, "--check") } finally { env.after() }
+		return { R, i, c, armed, link, code: env.code, made: env.made(), z: existsSync(join(R, "z", ".claude", "comm-hook.mjs")),
+			ok: armed && i.status === 1 && said7(i, link, env.code) && !stack7(i) && !stack7(c) && existsSync(join(R, "z", ".claude", "comm-hook.mjs")) && !env.made() &&
+				c.status === 1 && lineIs142(c, [{ agent: "web", folder: "web", kind: "broken", bus: null }]) }
+	}
+	const outD = join(r142, "outside-d"); mkdirSync(outD)
+	const D7 = broken7("n2d-", join(outD, ".claude"), () => ({ code: "ENOENT", made: () => existsSync(join(outD, ".claude")), after: () => {} }))
+	const E7 = broken7("n2e-", "../nowhere/.claude", (R) => ({ code: "ENOENT", made: () => existsSync(join(R, "nowhere")), after: () => {} }))
+	const L7 = join(r142, "locked7"); mkdirSync(join(L7, "claude"), { recursive: true })
+	const F7 = broken7("n2f-", join(L7, "claude"), () => { chmodSync(L7, 0o000); return { code: "EACCES", made: () => existsSync(join(L7, "claude", "comm-hook.mjs")), after: () => chmodSync(L7, 0o755) } })
+	// CONTROL, one variable: web/.claude -> .claude-own inside web, dangling (red, the same kind) then the same link resolvable (silent, written through it)
+	const G7 = broken7("n2g-", ".claude-own", () => ({ code: "ENOENT", made: () => false, after: () => {} }))
+	mkdirSync(join(G7.R, "web", ".claude-own")); const gi7 = inst142(G7.R), gc7 = inst142(G7.R, "--check")
+	const gOK = G7.ok && gi7.status === 0 && !saidAny142(gi7) && gc7.status === 0 && existsSync(join(G7.R, "web", ".claude-own", "comm-hook.mjs"))
+	check("A142 a .claude that is a link and cannot be followed is named a link to nothing, gets nothing written, crashes nothing, and every other agent is installed",
+		clear142 && D7.ok && E7.ok && F7.ok && gOK,
+		[D7, E7, F7].map((x, n) => `${["dangling outside", "dangling inside", "a target this user cannot search"][n]} (${x.code} measured=${x.armed}) -> install exit ${x.i.status} (want 1), named=${said7(x.i, x.link, x.code)}, ` +
+			`a stack=${stack7(x.i) || stack7(x.c)}, z installed=${x.z}, the target made=${x.made}, --check ${x.c.status} ${JSON.stringify(marked142(x.c, "nested"))}=${x.ok}`).join("; ") +
+		`; control, web/.claude -> .claude-own: dangling -> named=${G7.ok}; made a folder -> install ${gi7.status}, said=${saidAny142(gi7)}, --check ${gc7.status}, written through the link=${existsSync(join(G7.R, "web", ".claude-own", "comm-hook.mjs"))}=${gOK}`)
+
+	// ── (5) boot's rows: one kit (this tree) is the root and installs the field, as boot reads it
+	const K = join(r142, "kit"); mkdirSync(K)
+	for (const f of ["install.mjs", "CHANGELOG.md", "README.md", "LICENSE"]) if (existsSync(join(PKG, f))) cpSync(join(PKG, f), join(K, f))
+	cpSync(join(PKG, "bin"), join(K, "bin"), { recursive: true })
+	project142(K, { leader: "leader", agents: { leader: ".", review: "review" } })
+	const ki = run142([join(K, "install.mjs"), K])
+	const fakeBus142 = (d, who) => { mkdirSync(join(d, ".comm", "bin"), { recursive: true }); writeFileSync(join(d, ".comm", "bin", "comm.mjs"), `// ${who}'s own bus\n`) }
+	fakeBus142(join(K, "review"), "review")
+	const KI = `node ${q142(join(K, "install.mjs"))}`, instK = (root, ...a) => run142([join(K, "install.mjs"), root, ...a])
+	const F = join(r142, "field"), both = join(F, "both"), drf = join(F, "drift")
+	project142(both, { leader: "boss", agents: { boss: ".", web: "web", x: "x" } }); fakeBus142(join(both, "web"), "web")
+	project142(drf, { leader: "boss", agents: { boss: ".", x: "x" } })
+	const bi = instK(both), di = instK(drf)
+	for (const p of [both, drf]) try { appendFileSync(join(p, "x", ".claude", "comm-hook.mjs"), "// drifted\n") } catch {}
+	const bc = instK(both, "--check")
+	// round 7 (REVIEW-notice-cut-6 N1 N3 N9): a dead agent; a nested folder behind a missing agent, behind an unparsable settings.json,
+	// and named with U+2028; a nested folder in "teams", choice 1 applied as printed
+	const lsName = `w${String.fromCharCode(0x2028)}eb`
+	const dead5 = join(F, "dead"), miss5 = join(F, "miss"), lsep5 = join(F, "lsep"), bad5 = join(F, "bad"), team5 = join(F, "teams")
+	mkdirSync(join(F, "dead-out"), { recursive: true }); project142(dead5, { leader: "boss", agents: { boss: ".", out: "../dead-out" } }); const deadI = instK(dead5)
+	project142(miss5, { leader: "boss", agents: { boss: ".", web: "web" } }); fakeBus142(join(miss5, "web"), "web"); const missI = instK(miss5)
+	writeFileSync(join(miss5, ".comm", "config.json"), JSON.stringify({ leader: "boss", agents: { boss: ".", web: "web", gone: "gone" } }))
+	project142(lsep5, { leader: "boss", agents: { boss: ".", wls: lsName } }); fakeBus142(join(lsep5, lsName), "wls"); const lsepI = instK(lsep5)
+	project142(bad5, { leader: "boss", agents: { boss: ".", web: "web", y: "y" } }); fakeBus142(join(bad5, "web"), "web")
+	mkdirSync(join(bad5, "y", ".claude"), { recursive: true }); writeFileSync(join(bad5, "y", ".claude", "settings.json"), "{ not json\n"); const badI = instK(bad5)
+	project142(team5, { leader: "boss", agents: { boss: ".", a: "a", b: "b", web: "web" }, teams: { a: ["b", "web"] } }); fakeBus142(join(team5, "web"), "web"); const teamI = instK(team5)
+	// the two kinds round 7 adds, as boot words them: an alias (web/.claude -> ../.claude, the leader's) and a .claude linked to nothing
+	const alias5 = join(F, "alias"), broken5 = join(F, "broken")
+	project142(alias5, { leader: "boss", agents: { boss: ".", web: "web" } }); mkdirSync(join(alias5, ".claude")); symlinkSync("../.claude", join(alias5, "web", ".claude")); const aliasI = instK(alias5)
+	project142(broken5, { leader: "boss", agents: { boss: ".", web: "web" } }); symlinkSync("../nowhere/.claude", join(broken5, "web", ".claude")); const brokenI = instK(broken5)
+	const pick5 = /remove ("[^"]*") from "agents"( and from "teams")?/.exec(teamI.out) || []
+	if (pick5[1]) {
+		const cf = join(team5, ".comm", "config.json"), cfg = JSON.parse(readFileSync(cf, "utf8")), id = JSON.parse(pick5[1]); delete cfg.agents[id]
+		if (pick5[2]) { delete cfg.teams[id]; for (const h of Object.keys(cfg.teams)) { cfg.teams[h] = cfg.teams[h].filter((a) => a !== id); if (!cfg.teams[h].length) delete cfg.teams[h] } }
+		writeFileSync(cf, JSON.stringify(cfg))
+	}
+	const teamC = instK(team5, "--check")
+	const boot142 = (field) => { const o = run142([join(K, "bin", "boot.mjs"), "--json", "--fast", "--root", K, "--field", field], { timeout: 120000 }); let rows = []; try { rows = JSON.parse(o.stdout).rows || [] } catch {} return { status: o.status, rows } }
+	const b = boot142(F), rows142 = b.rows
+	const rowT = (l, rows = rows142) => { const r = rows.find((x) => x.label === l); return r ? String(r.text) : null }
+	const causes142 = (l, rows = rows142) => { const r = rows.find((x) => x.label === l); return JSON.stringify(r ? r.causes || null : "NO ROW") }
+	// this repo's bus row with BOTH a drifted root stub and review nested (F2): a second boot, its field empty
+	const E5 = join(r142, "empty-field"); mkdirSync(E5)
+	let kDrift = false
+	try { appendFileSync(join(K, ".claude", "comm-hook.mjs"), "// drifted\n"); kDrift = true } catch {}
+	const b2 = boot142(E5), bus2 = rowT("bus", b2.rows)
+	const busRow = rowT("bus"), bothRow = rowT("field:both"), drfRow = rowT("field:drift")
+	const xDrift = join("x", ".claude", "comm-hook.mjs"), kStub = join(".claude", "comm-hook.mjs")
+	const bothCheck = bc.status === 1 && JSON.stringify(marked142(bc, "drift")) === JSON.stringify([xDrift]) && lineIs142(bc, [{ agent: "web", folder: "web", kind: "nested", bus: join(realpathSync(join(both, "web")), ".comm") }]) &&
+		named142(bc.out, "web", join(both, "web"), realpathSync(join(both, "web")), both, "nested", KI)
+	const bootOK = ki.status === 0 && bi.status === 0 && di.status === 0 && bothCheck &&
+		!!busRow && busRow.includes("nested: review meets another bus") && !busRow.includes("BEHIND") &&
+		!!bothRow && bothRow.includes(`DRIFT: ${xDrift}`) && bothRow.includes("nested: web meets another bus") &&
+		!!drfRow && drfRow.startsWith(`DRIFT: ${xDrift}`) && !drfRow.includes("nested")
+	const bus2OK = kDrift && !!bus2 && bus2.includes(`BEHIND its own code: ${kStub}`) && bus2.includes("nested: review meets another bus")
+	check("A142 boot reads a roster folder that is not the project's agent by its name: this repo's bus row and a field row, each with drift too, name both; a drift-only row reads as before",
+		bootOK && bus2OK,
+		`this repo's shape with a bus in review/ -> the bus row: ${JSON.stringify((busRow || "NO ROW").slice(0, 150))}; and its root stub drifted too -> ${JSON.stringify((bus2 || "NO ROW").slice(0, 190))}; ` +
+		`a field with web nested AND x's stub drifted -> --check exit ${bc.status}, drift ${JSON.stringify(marked142(bc, "drift"))}, claude-comm-nested ${JSON.stringify(marked142(bc, "nested"))}, its prose names web=${named142(bc.out, "web", join(both, "web"), realpathSync(join(both, "web")), both, "nested", KI)}; ` +
+		`field:both: ${JSON.stringify((bothRow || "NO ROW").slice(0, 150))}; control, drift only, field:drift: ${JSON.stringify((drfRow || "NO ROW").slice(0, 90))} (boot exits ${b.status}/${b2.status}, installs exit ${ki.status}/${bi.status}/${di.status})`)
+
+	// ── (5b) N9 N1 (round 7): the rows' CAUSES, a dead agent's words, and the marked lines whatever exit --check takes
+	const deadRow = rowT("field:dead"), missRow = rowT("field:miss"), lsepRow = rowT("field:lsep"), badRow = rowT("field:bad"), aliasRow = rowT("field:alias"), brokenRow = rowT("field:broken")
+	const kindsOK = aliasI.status === 1 && !!aliasRow && aliasRow.includes("nested: web speaks for boss") && causes142("field:alias") === JSON.stringify(["nested:web"]) &&
+		brokenI.status === 1 && !!brokenRow && brokenRow.includes("nested: web has a .claude linked to nothing")
+	const want5 = [["bus", ["nested:review"]], ["field:both", [`drift:${xDrift}`, "nested:web"]], ["field:dead", ["nested:../dead-out"]]]
+	const causesOK = want5.every(([l, w]) => causes142(l) === JSON.stringify(w)) && causes142("bus", b2.rows) === JSON.stringify([`behind:${kStub}`, "nested:review"])
+	const opt5 = /Optional, apart from this/
+	const deadOK = deadI.status === 1 && !opt5.test(deadI.out) && opt5.test(bi.out) && !!deadRow && deadRow.includes("nested: ../dead-out meets no bus")
+	const earlyOK = missI.status === 0 && !!missRow && missRow.includes("nested: web meets another bus") && !missRow.includes("refused") &&
+		lsepI.status === 0 && !!lsepRow && lsepRow.includes(`nested: ${lsName} meets another bus`) && !lsepRow.includes("refused") &&
+		badI.status === 1 && /could not be parsed/.test(badI.out) && named142(badI.out, "web", join(bad5, "web"), realpathSync(join(bad5, "web")), bad5, "nested", KI) &&
+		!!badRow && badRow.includes("nested: web meets another bus") && !badRow.includes("refused")
+	check("A142 boot's rows carry each folder as their cause and in its own words, whatever exit --check takes: a dead agent meets no bus and is offered no other project's, an alias speaks for its agent, a link to nothing is one, and a missing agent, an unparsable settings.json or a name holding U+2028 never hides them",
+		causesOK && deadOK && earlyOK && kindsOK,
+		`causes: ${want5.map(([l]) => `${l} ${causes142(l)}`).join(", ")}, the bus row with drift too ${causes142("bus", b2.rows)}=${causesOK}; ` +
+		`a dead agent (../dead-out) -> install exit ${deadI.status}, an optional line=${opt5.test(deadI.out)} (control, the nested field's=${opt5.test(bi.out)}), field:dead ${JSON.stringify((deadRow || "NO ROW").slice(0, 70))}=${deadOK}; ` +
+		`a nested folder behind a missing agent -> field:miss ${JSON.stringify((missRow || "NO ROW").slice(0, 70))}; named with U+2028 -> field:lsep ${JSON.stringify((lsepRow || "NO ROW").slice(0, 70))}; ` +
+		`behind an unparsable settings.json -> install exit ${badI.status}, its prose names web=${named142(badI.out, "web", join(bad5, "web"), realpathSync(join(bad5, "web")), bad5, "nested", KI)}, field:bad ${JSON.stringify((badRow || "NO ROW").slice(0, 70))}=${earlyOK}; ` +
+		`an alias (install ${aliasI.status}) -> field:alias ${JSON.stringify((aliasRow || "NO ROW").slice(0, 60))} ${causes142("field:alias")}; a .claude linked to nothing (install ${brokenI.status}) -> field:broken ${JSON.stringify((brokenRow || "NO ROW").slice(0, 70))}=${kindsOK}`)
+
+	// ── (8) N3 (round 7): choice 1 says its whole consequence - a folder in "teams" is named there too and the teams survive it -
+	// and the leader, whom no roster can lose, is never offered it
+	const R8 = mkdtempSync(join(r142, "j-")), dot8 = join(r142, "dotfiles8", "claude"); mkdirSync(dot8, { recursive: true }); mkdirSync(join(R8, ".git"))
+	project142(R8, { leader: "leader", agents: { leader: ".", web: "web" } }); symlinkSync(dot8, join(R8, ".claude"))
+	const i8 = inst142(R8), lines8 = i8.out.split("\n").map((l) => l.trim())
+	const leaderLine8 = `it is this project's leader ("leader" in ${q142(join(R8, ".comm", "config.json"))}): it cannot be taken off the roster - give it a .claude of its own: a real folder at ${q142(join(R8, ".claude"))}, not a link, then install again:`
+	const jOK = i8.status === 1 && !/remove "leader" from "agents"/.test(i8.out) && lines8.includes(leaderLine8) && !existsSync(join(dot8, "comm-hook.mjs")) && existsSync(join(R8, "web", ".claude", "comm-hook.mjs"))
+	const teamLine8 = `1. take it off THIS roster - no command does that: remove "web" from "agents" and from "teams", where it is in the team of "a" (a team left with no member goes too) in ${q142(join(team5, ".comm", "config.json"))}`
+	const teamRow = rowT("field:teams")
+	const teamOK = teamI.status === 0 && teamI.out.split("\n").map((l) => l.trim()).includes(teamLine8) && teamC.status === 0 && !!teamRow && !teamRow.includes("IGNORED")
+	const plainOK = bi.out.split("\n").map((l) => l.trim()).includes(`1. take it off THIS roster - no command does that: remove "web" from "agents" in ${q142(join(both, ".comm", "config.json"))}`)
+	check("A142 choice 1 says its whole consequence: a folder in \"teams\" is named there too and the project keeps its teams, and the leader is never offered it",
+		clear142 && jOK && teamOK && plainOK,
+		`the leader's .claude a link outside -> install exit ${i8.status}, choice 1 offered for it=${/remove "leader" from "agents"/.test(i8.out)}, its own line=${lines8.includes(leaderLine8)}, written outside=${existsSync(join(dot8, "comm-hook.mjs"))}, web installed=${existsSync(join(R8, "web", ".claude", "comm-hook.mjs"))}=${jOK}; ` +
+		`web nested and in the team of 'a' -> its line names "teams"=${teamI.out.split("\n").map((l) => l.trim()).includes(teamLine8)}; applied as printed -> --check ${teamC.status}, field:teams ${JSON.stringify((teamRow || "NO ROW").slice(0, 90))}=${teamOK}; ` +
+		`control, a plain nested agent's choice 1 as before=${plainOK}`)
+}
 // A93 — THE USAGE READING (FINDINGS.md#usage-statusline): the statusLine writes it ON CHANGE and the bar shows it; an agent
 // at its project's threshold is told ONCE per window, its leader by a bus message pointing at the record. Every case runs
 // the GENERATED stub, the path a real session runs. ONE variable per case: the reading, the window, the config.
@@ -10489,7 +11779,7 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	writeFileSync(join(r94, "home", "settings.json"), JSON.stringify({ statusLine: { type: "command", command: "users-bar.sh" } }))
 	inst(); const underUser = slOf(P), wUser = warned()
 	rmSync(join(r94, "home", "settings.json")); inst(); const back = slOf(P)
-	cfg94({ week: 93, statusLine: false }); inst(); const optedOut = slOf(P), wOut = warned(), fixLine = /To feed them: add "statusLine": true to "usage" in .*config\.json, then: node .*install\.mjs /.test(out94)
+	cfg94({ week: 93, statusLine: false }); inst(); const optedOut = slOf(P), wOut = warned(), fixLine = /To feed them: add "statusLine": true to "usage" in .*config\.json, then: node '.*install\.mjs' '/.test(out94)
 	// POSITIVE CONTROLS for the warning's silence: every agent fed; and a statusLine with no threshold at all.
 	writeFileSync(join(P, "ex", ".claude", "settings.json"), "{}")
 	cfg94({ week: 93, statusLine: true }); inst(); const wFed = warned(), fedOut = out94
@@ -10659,9 +11949,11 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 // FINDINGS.md#overflow-drained-unseen
 //
 // One fixture, the hook byte-identical, ONE variable between cases: how many messages are waiting.
-//   ① 12 waiting -> 8 named, the other 4 said to be NOT acknowledged, exactly 4 left pending and listed
-//      by `comm inbox`, and 8 deliveries logged — not 12
-//   ② the next turn end delivers those 4 and empties the inbox
+//   ① 12 waiting -> MAX_RENDER named, the other 12 - MAX_RENDER said to be NOT acknowledged, exactly those left
+//      pending and listed by `comm inbox`, and MAX_RENDER deliveries logged — not 12. (These were 8 and 4, MAX_RENDER's
+//      8 written by hand: round 2 of FINDINGS.md#notice-cut lowered it to 6 and this arm went red on a literal, the
+//      property holding. MAX_RENDER must stay under 12 and at least 6, or ① and ② are not the cases they name: NOT ARMED.)
+//   ② the next turn end delivers the rest and empties the inbox
 //   ③ POSITIVE CONTROL, run first: 5 waiting -> all 5 shown, all drained, no overflow line. Without it
 //      ① would pass for a hook that never drains anything at all.
 {
@@ -10700,17 +11992,19 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	const o = stop()
 	const oLeft = waiting(), oLogged = rows() - cRows
 	const inboxOut = spawnSync(process.execPath, [B60, "inbox"], { cwd: r60, env: env60, encoding: "utf8" }).stdout || ""
-	const firstOk = o.shown === 8 && oLeft === 4 && oLogged === 8 &&
-		/4 more NOT acknowledged/.test(o.reason) && /inbox 'leader': 4 pending/.test(inboxOut)
+	const R60 = MAX_RENDER, rest60 = 12 - R60, armed60 = R60 < 12 && rest60 <= R60
+	const firstOk = armed60 && o.shown === R60 && oLeft === rest60 && oLogged === R60 &&
+		new RegExp(`${rest60} more NOT acknowledged`).test(o.reason) && new RegExp(`inbox 'leader': ${rest60} pending`).test(inboxOut)
 	// ② the next turn end
 	const n = stop()
 	const nLeft = waiting(), nLogged = rows() - cRows
-	const secondOk = n.shown === 4 && nLeft === 0 && nLogged === 12 && !n.overflow
+	const secondOk = n.shown === rest60 && nLeft === 0 && nLogged === 12 && !n.overflow
 
 	check("A60 a notice never acknowledges what it did not show",
 		sentAll && controlOk && firstOk && secondOk,
 		`every send landed=${sentAll}; positive control, 5 waiting -> shown ${c.shown}, left ${cLeft}, logged ${cRows}, no overflow line=${controlOk}; ` +
-		`12 waiting -> shown ${o.shown}, left pending ${oLeft}, logged ${oLogged}, says the rest are NOT acknowledged and 'comm inbox' lists 4=${firstOk} ` +
+		`12 waiting (MAX_RENDER ${R60}${armed60 ? "" : ": NOT ARMED"}) -> shown ${o.shown}, left pending ${oLeft}, logged ${oLogged}, ` +
+		`says the rest are NOT acknowledged and 'comm inbox' lists ${rest60}=${firstOk} ` +
 		`(before the fix: shown 8, left 0, logged 12, and 'comm inbox' said empty); ` +
 		`the next turn end -> shown ${n.shown}, left ${nLeft}, logged ${nLogged} in all=${secondOk}`)
 }

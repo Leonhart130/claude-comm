@@ -205,7 +205,9 @@ const FIXTURE_ENTRIES = [".gitignore", "bin", "install.mjs", "test", "CLAUDE.md"
 function newestRelease(root) {
 	let text
 	try { text = readFileSync(join(root, "CHANGELOG.md"), "utf8") } catch (e) { return { why: `CHANGELOG.md unreadable (${(e && e.code) || "?"})` } }
-	// install.mjs's own split (`releases()`), never a lookahead: the newest entry is the first one.
+	// Split on EVERY "## " line and take the first part that opens with a release heading: the newest release, the same one
+	// install.mjs's releases() reads first - it splits on release headings only (a lookahead), and a "## " subheading inside an
+	// entry is a part this loop skips, never a release.
 	for (const part of text.split(/^## /m).slice(1)) {
 		const m = /^(\S+) — bus print `[0-9a-f]{12}`(?: — (\d{4}-\d{2}-\d{2}))?/.exec(part)
 		if (m) return m[2] ? { label: m[1], day: m[2] } : { label: m[1], why: `release ${m[1]} carries no date` }
@@ -827,6 +829,15 @@ function askBus(sessionPidForCwd) {
 	}
 }
 
+// install --check's marked line for roster folders that are not the project's agent (install.mjs section 1b): read, never scraped.
+const nestedOf = (stdout) => {
+	const m = /^claude-comm-nested: (.*)$/m.exec(stdout || "")
+	try { const v = m ? JSON.parse(m[1]) : []; return Array.isArray(v) ? v.filter((x) => x && typeof x.folder === "string") : [] } catch { return [] }
+}
+// Each kind in install's words (section 1b): an alias names the agent its hook speaks for, a broken .claude what it is.
+const nestedSaid = (away) => `nested: ${away.map((x) => `${x.folder} ${x.kind === "alias" ? `speaks for ${typeof x.speaksFor === "string" ? x.speaksFor : "no agent"}`
+	: x.kind === "broken" ? "has a .claude linked to nothing" : `meets ${x.bus ? "another bus" : "no bus"}`}`).join(", ")}`
+
 // -- 1d. this repo's OWN installed bus, against its own code -----------------
 // LESSONS form A, measured twice on 2026-09-18: this tree ran `2026-09-11.7` while the field
 // ran `.8`, and no row said so, because the `field:` loop excludes ROOT by design (review #11
@@ -838,10 +849,17 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	const decl = /^claude-comm-drift: (.*)$/m.exec(chk.stdout || "")
 	if (decl) { try { const v = JSON.parse(decl[1]); if (Array.isArray(v)) behind = v.filter((x) => typeof x === "string") } catch {} }
 	const list = [...behind].sort().join(",")
+	// A ROSTER FOLDER THAT IS NOT THIS PROJECT'S AGENT has a marked line of its own (install.mjs section 1b): read by its name,
+	// never as "behind" - REVIEW-notice-cut-5 F2 measured this row calling it a bus BEHIND its code, every clause false.
+	const away = nestedOf(chk.stdout), awayL = away.map((x) => x.folder).sort().join(",")
 	if (chk.status === 0) row("bus", OK, "this repo's installed bus and hook stubs match its own code")
+	else if (away.length && !behind.length) row("bus", WARN, `this repo's roster has ${away.length} folder(s) that are not its agent: ${nestedSaid(away)} - ` +
+		`this project's mail to them is never handed over. \`node install.mjs . --check\` names the two choices`,
+		[`nested:${awayL.length > 60 ? `${away.length}#${causeSig(awayL)}` : awayL}`])
 	else row("bus", WARN, `this repo runs an installed bus BEHIND its own code: ${behind.length ? behind.join(", ") : `install --check refused (exit ${chk.status})`}` +
-		` - the delivery reaching THIS session is not what bin/ says. \`node install.mjs .\``,
-		[`behind:${!behind.length ? "refused" : list.length > 60 ? `${behind.length}#${causeSig(list)}` : list}`])
+		` - the delivery reaching THIS session is not what bin/ says. \`node install.mjs .\`` + (away.length ? `; and ${nestedSaid(away)}` : ""),
+		[`behind:${!behind.length ? "refused" : list.length > 60 ? `${behind.length}#${causeSig(list)}` : list}`,
+			...(away.length ? [`nested:${awayL.length > 60 ? `${away.length}#${causeSig(awayL)}` : awayL}`] : [])])
 }
 
 // -- 1e. this repo's OWN mail --------------------------------------------------
@@ -1201,7 +1219,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	for (const p of projects) {
 		const name = basename(p)
 		const chk = spawnSync("node", [join(ROOT, "install.mjs"), p, "--check"], { encoding: "utf8" })
-		const drift = chk.status !== 0
+		const drift = chk.status !== 0, awayF = nestedOf(chk.stdout)   // roster folders that are not its agent (section 1b)
 		// One fault in "teams" is no team (comm.mjs): a project that believes it has them must not read green.
 		const teamsWrong = (() => { try { return teamFaults(JSON.parse(readFileSync(join(p, ".comm", "config.json"), "utf8"))) } catch { return [] } })()
 		// A misspelt "caps" refuses every launch there, a misspelt "reopen" is a Monday lost: said here too, before the night finds it.
@@ -1436,7 +1454,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		const bits = [
 			// An unparsed non-zero exit must not borrow the confident wording of a parsed one:
 			// it means the installer refused for a reason this row has not read.
-			drift ? (drifted.length ? `DRIFT: ${drifted.join(", ")}` : `install --check refused (exit ${chk.status})`)
+			drift ? ([drifted.length && `DRIFT: ${drifted.join(", ")}`, awayF.length && nestedSaid(awayF)].filter(Boolean).join(" - ") || `install --check refused (exit ${chk.status})`)
 				: "hooks in sync",
 			...(teamsWrong.length ? [`⚠ "teams" IGNORED, so a star: ${teamsWrong[0]}`] : []),
 			...(configWrong.length ? [`⚠ ${configWrong[0]}`] : []),
@@ -1485,7 +1503,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// would demand an amendment for a row that was right three times. A long list is
 		// shortened to a hash of the list - of the DATA, never of the ack's words.
 		const about = (xs) => { const l = [...xs].sort().join(","); return l.length > 60 ? `${xs.length}#${causeSig(l)}` : l }
-		const causes = [drift && `drift:${drifted.length ? about(drifted) : "refused"}`,
+		const causes = [drift && (drifted.length || !awayF.length) && `drift:${drifted.length ? about(drifted) : "refused"}`, awayF.length > 0 && `nested:${about(awayF.map((x) => x.folder))}`,
 			busStale === true && `bus-stale:${installed.length ? about(staleFiles) : "empty"}`, busStale === null && "bus-uncompared",
 			pending > 0 && unaddressable.length > 0 && `unaddressable:${about(unaddressable)}`, pending > 0 && !busAnswered && "bus-unasked",
 			unannouncedStranded.length > 0 && `stranded-untold:${about(newUntold)}`,

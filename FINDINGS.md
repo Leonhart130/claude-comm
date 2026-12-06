@@ -6266,3 +6266,117 @@ exit 0 in 3.1 s; a silent one whose grandchild holds it - killed and marked in 6
 SIGTERM - the suite gone with the watchdog. **The suite is still slow** (STATUS's item C): a
 detector slowness cannot trip says nothing about speed - the row prints the seconds. This replaces the 11-23 close's "speed it
 or split it before the next arm": that rule existed because the ceiling would kill the suite, and it no longer can.
+
+## `#notice-cut` — the release note an agent is handed was cut twice, the second time silently (2026-12-02)
+
+The leader's SessionStart context at its 15h start ended mid-word, *"`node .comm/bin/reopen.mjs <agent> --dry-run` says when i"*.
+The stub cut a note's body at 2 400 with a marker, then EVERY notice again at 1 500 before spawn (review #12 A1's E2BIG/NUL
+net), and the bus's `stubNotices` at 1 500 once more: the second cut took the marker and the footer, and `.seen-<agent>` was
+written, so it was never said again. Measured through efdca9b's real stub on all 75 entries then written: **25 cut silently**,
+from the leader's folder and from an expert's alike (every body over ~1 290 characters) - `2026-11-29.2` (9 602) handed as
+1 500, `2026-11-29.1` (1 460) and `2026-11-23.2` (1 519) among them. And only the CURRENT entry was handed: an agent closed
+across a release never heard of it.
+
+⇒ **One bound, composed once.** `NOTE_BODY_MAX` 2 400 and `NOTICE_MAX` 4 000, declared once in `install.mjs`, written into the
+stub and printed by `--release`. The note is composed to fit its net whole: a body over the bound is cut where a line or a word
+ends and says `… (cut: K of N characters - the whole note: <checkout>/CHANGELOG.md, "## <label>")`, N counted as handed (after
+the per-folder rewrite); the footer always survives. A version skipped is named on one line, labels newest first, with where
+the notes are, no body. The bus keeps 4 000 (one digit moved, the bus still 57 998 B); the other notices keep their 1 500 -
+the introduction is paid at every start. Why 2 400: it was the body bound already, never honored end to end; ~900 tokens
+(2.70 B/token, 1.005 B/char) once per version per agent; 73 of the 75 entries fit it. **A136**, two lines: the release gate
+(this checkout's newest entry reaches the leader and an expert two levels down whole; red names the characters over - shorten
+the note, never the bound) and the mechanism (cut said, pointer, footer; skipped named; the bound at its edge, kept by the bus,
+printed by `--release`). Each leg red on efdca9b's code with the arm byte-identical, or on a one-variable mutant
+(`exchange/BUILD-notice-cut.md`). The same census through the new stub: 73 whole, 2 cut and said, 0 silent. **Open:** the gate is red until an entry under 2 400 is stamped above `2026-11-29.2`.
+
+**Round 1b, two more ways a note was lost.** (1) When the bus's spawn WITH the notices failed, the stub delivered without
+them and still wrote every mark: a note marked seen, never shown. Once each notice is capped the road left is E2BIG from the
+environment; A137 pads the environment until the spawn fails with the notices and succeeds without them (found by bisection:
+2 086 912 B here, under a 2 MiB limit) - efdca9b and round 1 wrote the mark, and the next start said nothing. The marks are now
+written only when the spawn that carried them ran. (2) `stubNotices` showed four, and the stub can push five at once
+(introduction, git's two answers, version-behind, release note): the release note, pushed last, was dropped in silence. A138
+fires the five through a git that exits 1 having printed a tracked file. The bus now shows six - the stub's push sites, and a
+seventh reddens A138 before it is dropped in the field; one digit, the bus still 57 998 B. The worst case handed at one start is
+now five notices, up to 10 000 characters before the mail.
+
+**Round 2 - the one string (review `exchange/notice-cut-review/frozen/REVIEW-notice-cut-1.md`, all accepted).** Claude Code hands a
+SessionStart `additionalContext` over 10 000 characters to the model as a file path and a 2 000-character preview (the leader,
+2.1.334: 9 500 whole, 10 500 not), and the bus writes ONE string, the mail first. Round 1 sized the note against E2BIG, never
+against that string: with legal inputs it crossed, 5 of 8 mails drained unseen, the note marked seen (F1, blocks). **The stub now
+captures what the bus printed** and bounds it at `CONTEXT_MAX` 9 500: past it the notices go, the last pushed first, replaced by
+one line naming them (the release note with where to read it now); the mail is never cut; any fault hands on the bus's bytes. A
+mark is written only for text in the string handed on, under the bound, from a bus that exited 0 - which also closes F2 (a bus
+that exits 0 having printed nothing marked everything) and F6 (a notice past the bus's count is named, not dropped). **The mail
+alone must then fit:** the worst the bus's own `send` can make was 10 107 at `MAX_RENDER` 8 (pre-existing, efdca9b too); at 6
+it is 7 735 - one digit, A140. F3: the 2 400 counts the body as written, so depth no longer cuts. F4: the two entries over 2 400
+before the bound are exempt by label, so main is green at merge. F5: the CHANGELOG is split on release headings only, and the
+gate reads an entry with its own line scan. F7: the introduction's team line, the one unbounded part, is cut with a pointer to
+`team.mjs`; every net says when it cuts. F8: selftest's ARM C measures the string as the model gets it (built, not run). F9-F11:
+an unknown last start is said; the composition's guarantees armed; a pointer that is no file fails its leg. **Found, not fixed:**
+a hand-written message file's `ts` and `from` are rendered unbounded and unsanitized - no constant bounds that nudge (bus bytes).
+
+**Round 3 (review `exchange/notice-cut-review/REVIEW-notice-cut-2.md`, disposition `DISPOSITION-notice-cut-2.md`).** The capture
+found its notices in the bus's output by exact text, and a notice that crossed argv changed found none: a lone surrogate arrives
+as U+FFFD, and two round-2 cuts could leave one (the team line's fallback at 400, F9's last start at 40). Every notice was then
+taken for mail - the string unbounded (11 388 and 11 636 measured), a line saying they "did not fit" while they stood in it,
+nothing marked, at every start. Now `netCut` sends what argv carries (encoded and decoded), every cut keeps pairs whole
+(`pairCut`), and notices a bus hands back changed are said as that, its string uncut and nothing marked. A mark is read in the
+notices KEPT, never the mail: a mail quoting the one-line version-missing notice marked it while the bound deferred it, and
+`.update-seen` is the whole project's. The deferral line caps the release label at 40, as F9 does. **Claude Code's unit,
+measured (R2):** UTF-16 units, per hook - the table beside `CONTEXT_MAX`. A139 arms the four roads; A140 asserts the FLOOR, the
+mail and a line naming every notice, with the checkout ~200 deep (`MAX_RENDER` 7 had fit only because `/tmp` is short), no mark
+for a notice that line names, and a 1 002-character label; A141 runs the team pointer from the leader and from an expert two
+folders down against `team.mjs`'s own line. selftest ARM C gains a positive control inside `--prove-red`, the note's marker in
+place of a deferral label that unbounded cannot exist, and `deferred` read on the third answer line (built, not run).
+
+**Round 4 (review `REVIEW-notice-cut-3.md`, disposition `DISPOSITION-notice-cut-3.md`).** Round 3's mark moved the leak, it did
+not close it: read in the notices kept, it still searched TEXT, and a kept notice can carry a deferred one's - team.mjs echoes a
+config value with `JSON.stringify` in the introduction, kept last, and the one-line version-missing notice holds nothing it
+escapes. Deferred, named, and marked: the project never heard it. A mark is now a POSITION, `i < keep.length` (the kept notices
+are always a prefix of those sent); A140 arms the reviewer's road with the real stub, bus and team.mjs. The mismatch path hands
+the bus's string on before its line (A139 (h) now carries a mail: a stub that dropped it stayed green) and never makes a string
+that fits a preview; nameOf cuts on a whole pair; the version-missing mark is compared as the file carries it (a lone surrogate
+in `from` was said at every start); A140 reads every naming of the label. selftest ARM C requires Claude Code's own cut file on
+its red side and none on its normal side (built, not run). Named: the floor passes 9 500 only at a CHANGELOG path of ~1 313.
+
+**Round 5 (review `REVIEW-notice-cut-4.md`, disposition `DISPOSITION-notice-cut-4.md`).** "A stub newer than its bus" was called
+unreachable because install writes the bus before the stubs. But a stub does not find the bus install wrote: it walks up to the
+NEAREST `.comm/bin/comm.mjs`. A roster folder that keeps a `.comm/` of its own (a project later made another's expert) meets that
+one, so every install of the outer project put a new stub beside an older bus, exit 0, in silence. That pair marks nothing, says
+every notice again at every start, and turned eight mails into a preview (the reviewer's P3N, two real installers). Install now runs
+the stub's walk for each roster folder, from real paths as Node runs the stub. It still writes, but names the folder, the bus it meets
+and the command that heals it, and `--check` (so boot's `field:*` rows) fails on it: A142, two real installers, control the same
+tree without the inner `.comm/`. A139 (h) is pinned at the boundary (string + 2 + line = 10 001), so a threshold moved past 10 000
+reddens. A140 gains a floor in 9 501-10 000, handed as mail + line. The deferral line names the release note's address as the file
+system reads it (a lone surrogate in `from` put a lone half in the string). The version-missing mark is compared trimmed, as it is
+read. Chosen: one margin (CONTEXT_MAX) in the mismatch test. Named: a bus that reorders the notices gets "did not fit" said of
+notices standing in its string; no mark is ever wrong, and the current bus cannot reorder.
+
+**Round 6 (review `REVIEW-notice-cut-5.md`, disposition `DISPOSITION-notice-cut-5.md`).** Round 5's red was a correct alarm with a
+wrong cure: install still wrote the stub and the skill into the nested folder, and the "command that heals it" brought the inner
+bus to this version, which nothing `--check` measures. After it, each project's install rewrote the other's skill (two field
+rows never both green), and printed unquoted it installed another project (`my proj é` ran as `my`). Install now classifies every
+roster folder BEFORE writing anything, by the stub's own walk from the real path of its `.claude`: a bus strictly below the root
+makes it another project's agent, a `.claude` resolving outside the root makes it another project's (a link) or a dead agent (no
+bus at all, which also fails the install). Nothing is written into such a folder. The message names the two real choices (take it
+off this roster: the `"agents"` key, since no command does it; or move that `.comm/` aside / give it a folder inside the root),
+the version line apart and optional, every path shell-quoted (the drift's `fix:` line too). Before a project's first install a
+bus above it is not another bus. `--check` prints `claude-comm-nested:` beside `claude-comm-drift:`, both when both hold, and
+boot's `bus` and `field:*` rows read it ("nested: review meets another bus", never "BEHIND its own code"). A142 now runs the stub
+install generates from the folder it names, through a tracer, with two "not a bus" controls. A139 holds a band point at 9 700 for
+the one margin. The abort guard prints each changed entry's pid, start, source and transcript class.
+
+**Round 7 (review `REVIEW-notice-cut-6.md`, disposition `DISPOSITION-notice-cut-6.md`).** Round 6 classified a roster folder by the
+BUS its stub meets, never by the AGENT it speaks for: the stub hands the bus `dirname(<real path of its .claude>)` as its
+identity, and inside the root that is always this project's bus, so `web/.claude -> ../.claude` was "ours" - web's session was
+the leader and drained the leader's mail, install exit 0, and `--check` named a SKILL.md drift its `fix:` could never fix. A
+`.claude` linked to a folder no agent owns was a dead agent, all green. Install now compares that identity with the roster by
+`whoami`'s own rule (a copy: comm.mjs has no byte to spare, A22): another agent's or none is a fourth kind, an alias, named,
+nothing written, install and `--check` 1; a `.claude` that is a link to nothing (dangling, unsearchable) is a fifth, where round 6
+crashed with a stack. Choice 1 names `"teams"` when the folder is in one (removing it from `"agents"` alone dropped every team)
+and is never offered for the leader. Both marked lines are printed before the missing-agent and unparsable-settings exits too,
+U+2028/2029 escaped. Every command a human or a model is told to run is quoted, the `init` line and the SKILL.md `--add-agent`
+line included (a root named `$(touch PWNED)` ran it). A142 (3) carries a quote, (4) a `../<root>-old` sibling, (5) the bus row
+with drift and a nested folder, the rows' causes; A139 a band point at 9 501 with its control at 9 500. Named: a config-only
+`.comm/` in a roster folder makes the bus resolve that folder against THAT roster (`findRoot` stops at a config): measured once,
+its stub named the inner config's leader and its mail never handed, install and `--check` silent - not fixed.
