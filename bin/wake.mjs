@@ -1233,8 +1233,9 @@ export function windowHasFocus(tree, id) {
  * `burst`, when given, is in the record: a reopening at a lock it cannot take reads it back as its tell's dedup (reopen.mjs toldOf, round 11).
  * SUCH A RECORD IS WRITTEN BEFORE THE COMMAND RUNS (round 12 F4, measured: two first tries whose listing failed at once, the second run inside the
  * first's command - its 5 s - read no record yet and told again: owner 2), `answered: "running"`; its outcome is a second line when the command
- * ends, the same `at`, with `ended`. A command killed, or this process killed inside it, leaves "running" alone: reopen.mjs's toldOf reads it
- * as told only within NOTIFY_MS and a margin (round 13 F1), then as nobody told. A line with no `burst` is written after its command, as before.
+ * ends, the same `at`, with `ended`. Only this process killed inside the command leaves "running" alone: reopen.mjs's toldOf reads it
+ * as told only within NOTIFY_MS and a margin (round 13 F1), then as nobody told. A command killed, or cut at NOTIFY_MS, while this process
+ * lives gets its outcome line (`null`, "ETIMEDOUT"), and that line holds the span (REVIEW-reopen-gather-14 F1). A line with no `burst` is written after its command, as before.
  */
 export const NOTIFY_MS = 5000
 export function notifyOwner(root, cfg, agent, what, burst) {

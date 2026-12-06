@@ -176,10 +176,13 @@ if (dryRun) {
  * under way and a hook's first try pending beside it (round 11 F6, measured): that try takes the lock, is refused at the caps, and its retry and
  * the chain's leapfrog on the record's count - two chains for the tries left, the six spent sooner, no tell more (told_for) and no second opening
  * (the agent lock, `tried`); AN INBOX UNREADABLE, THEN READABLE mid-chain (round 11 F7, measured): its mail is a new burst, told once more - the
- * true new fact that it reads again - and its count starts again. A NOTIFY COMMAND FAILING: its outcome line says what it answered and holds the
- * tell for the span, as round 12's did. ONE KILLED, OR THIS RUN KILLED INSIDE IT (round 13 F1, measured: told nobody for 68 min): its "running"
- * line alone holds for the command's bound and 30 s (toldOf), then the next first try tells, as round 12 did. Its costs: a run killed in the
- * microseconds between its command's end and its outcome line is told twice; a first try that reads such a line within those 35 s (one already
+ * true new fact that it reads again - and its count starts again. A NOTIFY COMMAND FAILING, KILLED OR CUT AT ITS BOUND WHILE
+ * THIS RUN LIVES: its outcome line says what it answered (`null` for a signal, "ETIMEDOUT") and holds the tell for the span, as round 12's did
+ * - the owner told nothing for 68 min while the next tries' lines say they were told (REVIEW-reopen-gather-14 F1, measured). Reading `null` or
+ * "ETIMEDOUT" as untold would tell twice when the command died AFTER showing it: a design choice, not made. THIS RUN KILLED INSIDE IT (round
+ * 13 F1, measured: told nobody for 68 min): its "running" line alone holds for the command's bound and 30 s (toldOf), then the next first try
+ * tells. Its costs: a run killed between its command showing the owner the notice and its outcome line (the command's whole remaining
+ * time, not microseconds: -14 F5) is told twice; a first try that reads such a line within those 35 s (one already
  * pending, firing then) tells nobody, its line saying they were told, and, its listing working, starts the chain in silence - the owner hears at
  * its spent try, 63 min on (measured, round 14's v2i); a
  * command or a run outliving its bound by more than the margin (a stall in swap, a suspend inside it) reads as killed, and a first try reading
