@@ -1233,9 +1233,10 @@ export function windowHasFocus(tree, id) {
  * `burst`, when given, is in the record: a reopening at a lock it cannot take reads it back as its tell's dedup (reopen.mjs toldOf, round 11).
  * SUCH A RECORD IS WRITTEN BEFORE THE COMMAND RUNS (round 12 F4, measured: two first tries whose listing failed at once, the second run inside the
  * first's command - its 5 s - read no record yet and told again: owner 2), `answered: "running"`; its outcome is a second line when the command
- * ends, the same `at`, with `ended`. A command killed, or this process killed inside it, leaves "running" standing as told for reopen's span:
- * the lesser failure, named in reopen.mjs's header. A line with no `burst` is written after its command, as before.
+ * ends, the same `at`, with `ended`. A command killed, or this process killed inside it, leaves "running" alone: reopen.mjs's toldOf reads it
+ * as told only within NOTIFY_MS and a margin (round 13 F1), then as nobody told. A line with no `burst` is written after its command, as before.
  */
+export const NOTIFY_MS = 5000
 export function notifyOwner(root, cfg, agent, what, burst) {
 	// NO NUL in an argument: spawnSync THROWS on one, and a refusal that quotes a guard's stderr can carry one (the review of
 	// #relay-death, F3: the throw turned the relay's true refusal into "its watcher crashed"). Telling the owner never throws.
@@ -1248,7 +1249,7 @@ export function notifyOwner(root, cfg, agent, what, burst) {
 	let answered = "not run: a test's project"
 	if (custom || ![tmpdir(), "/tmp"].some((d) => String(root).startsWith(`${d}/`))) {
 		try {
-			const r = spawnSync(String(argv[0]).replace(/\0/g, ""), argv.slice(1).map((a) => String(a).replace(/\0/g, "")), { stdio: "ignore", timeout: 5000 })
+			const r = spawnSync(String(argv[0]).replace(/\0/g, ""), argv.slice(1).map((a) => String(a).replace(/\0/g, "")), { stdio: "ignore", timeout: NOTIFY_MS })
 			answered = r.error ? r.error.code : r.status
 		} catch (e) { answered = `threw: ${e.code || e.message}` }
 	}

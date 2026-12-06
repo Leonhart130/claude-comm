@@ -10081,6 +10081,118 @@ const b=spawnSync(job.argv[0],job.argv.slice(1),{cwd:"/",env:job.env,encoding:"u
 			ok132.x3c_noOtherFirstTryTheHookPromisesTheTellAndItIsMade = x3c13.setup && x3c13.ownerA === 0 && x3c13.ownerB === 1 && x3c13.chains === 1 && /its run tells the owner and the leader unless a chain/.test(x3c13.hookB)
 			if (!ok132.x3_theHooksLineNamesATellByAnotherFirstTry || !ok132.x3c_noOtherFirstTryTheHookPromisesTheTellAndItIsMade) console.log(`     A132 round 13 X3: ${JSON.stringify({ x3g13, x3c13 }, tail12)}`.slice(0, 1500))
 
+			// ROUND 14 (exchange/round12/frozen13/REVIEW-reopen-gather-13.md, its legs V2, V4, V5 measured on de20abd - harness rv13/; exchange/round12/
+			// DISPOSITION-reopen-gather-13.md): the review's legs adopted, V2 read as the field reads it (age14), and the bound round 14 puts on a tell's
+			// "running" line attacked: its age either side, two runs at one `at`, a record of round 12's bytes. Each check reads a run's WHOLE line or
+			// value; only a print cuts (tail12).
+			const reset14 = () => { reset13(); rmSync(join(FK, "r14-kill"), { force: true }) }
+			const recs14 = (m) => recs13().filter((r) => r.agent === "chiefA" && r.burst === m.id)
+			// THE RECORD AS A LATER TRY READS IT. The fakes run a unit at once, the field after its --on-active; notified.jsonl's `at` is real time, so a try
+			// armed after a killed tell ran here within the 35 s a "running" line holds - in the field never: a hook's try waits a minute at least. Every
+			// line's `at` and `ended` moved back by `ms`, nothing else.
+			const age14 = (ms) => { const f = join(WK, "notified.jsonl"); let s = ""; try { s = readFileSync(f, "utf8") } catch { return }
+				writeFileSync(f, s.split("\n").filter(Boolean).map((l) => { const r = JSON.parse(l); for (const k of ["at", "ended"]) if (r[k]) r[k] = new Date(Date.parse(r[k]) - ms).toISOString(); return JSON.stringify(r) }).join("\n") + "\n") }
+			// the youngest "running" line's age as a try reads it now: the aging's positive control
+			const runAge14 = (m) => { const r = recs14(m).filter((x) => x.answered === "running").pop(); return r ? Date.now() - Date.parse(r.at) : null }
+			// A NOTIFY COMMAND THAT KILLS ITS CALLER (the review's V2 shim): FK/r14-kill, consumed by a rename, makes it SIGKILL the reopen run BEFORE the
+			// owner's line is appended - the owner never heard. Without the file it appends the line, as told2's printf.
+			const KSHIM14 = join(FK, "r14-killnotify.cjs")
+			writeFileSync(KSHIM14, `const fs=require("fs"),D=${JSON.stringify(FK)},[told,line]=process.argv.slice(2)
+let k=false;try{fs.renameSync(D+"/r14-kill",D+"/r14-kill.t"+process.pid);fs.rmSync(D+"/r14-kill.t"+process.pid,{force:true});k=true}catch{}
+if(k){fs.appendFileSync(D+"/rv-log","notify killed its caller "+process.ppid+"\\n");process.kill(process.ppid,"SIGKILL");process.exit(1)}
+fs.appendFileSync(told,line+"\\n")
+`)
+
+			// V2 (round 13 review F1): A FIRST TRY KILLED INSIDE ITS NOTIFY COMMAND, before the owner's line. Then the next hooks' first tries, each record
+			// aged by that try's own --on-active (age14): (ok) the listing works, one try, then played to the end in due order; (fail) the listing fails
+			// throughout, three tries. On de20abd the lone "running" line held for the span: every next try told nobody, for 68 min, the record saying they
+			// were told. Round 14 holds it for the command's bound and 30 s: the next try tells, as round 12 did. Positive control: the run died by
+			// SIGKILL with no owner line, no bell, its record "running" alone; the aged read past the hook's wait. Controls, one variable each: no kill
+			// (told at the first; the next tries read its outcome line: nobody); the kill, the next try NOT aged - within the bound it reads the line as
+			// told (x2's pair kept; the margin's cost, named in reopen.mjs's header).
+			const v2_14 = (kill, ctl, aged) => { reset3({ ...capsFullC(), notify: [process.execPath, KSHIM14, told2] }); reset14(); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); const m = box2("chiefA")[0]; mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
+				const done = new Set()
+				try { if (ctl) writeFileSync(join(FK, "sd-ctlmode"), ctl)
+					const n0 = sdArmed().length; reopenOf(); drain(); const aCall = sdArmed().slice(n0).find((c) => !try9(c))
+					if (!aCall) return { setup: false }
+					done.add(idxOf(aCall))
+					if (kill) writeFileSync(join(FK, "r14-kill"), "")
+					const r0 = runOf(aCall); drain(); rmSync(join(FK, "r14-kill"), { force: true })
+					const st = { status: r0.status, order: lines("rv-log"), ran: first(r0.stdout), owner0: told().length, bells0: sent8().sent, recs0: recs14(m).map((r) => r.answered) }
+					const next = [], per = [], ages = []
+					for (let i = 0; i < (ctl ? 3 : 1); i++) { const b = told().length, n1 = sdArmed().length; reopenOf(); drain(); const c = sdArmed().slice(n1).find((x) => !try9(x))
+						if (c) { done.add(idxOf(c)); if (aged) age14(act(c)); ages.push(runAge14(m)); next.push(first(runOf(c).stdout)); drain() } per.push(told().length - b) }
+					rmSync(join(FK, "sd-ctlmode"), { force: true })
+					const p = ctl ? { at: [], log: [] } : playDue({ done })
+					const toldAt = p.log.map((l, i) => (/ TOLD:/.test(l) ? p.at[i] : null)).filter(Boolean)
+					return { setup: true, ...st, next, per, ages, owner: told().length, bells: sent8().sent, recs: recs14(m).map((r) => r.answered), toldAt: toldAt.join(" "), at: p.at.join(" ") } }
+				finally { reset14(); chmodSync(RDIR, 0o755) } }
+			const v2k14 = v2_14(true, "", true), v2c14 = v2_14(false, "", true), v2kf14 = v2_14(true, "faillist", true), v2cf14 = v2_14(false, "faillist", true), v2i14 = v2_14(true, "", false)
+			ok132.v2_positiveControlKilledInsideTheCommandBeforeTheOwnersLine = [v2k14, v2kf14, v2i14].every((r) => r.setup && r.status === 137 && r.order.some((l) => /notify killed its caller/.test(l)) && r.owner0 === 0 && r.bells0 === 0
+				&& JSON.stringify(r.recs0) === '["running"]') && v2k14.ages[0] >= 60_000 && v2kf14.ages[0] >= 60_000 && v2i14.ages[0] < 30_000
+			ok132.v2k_killedInsideItsCommandTheNextFirstTryTells = v2k14.setup && v2k14.per[0] === 1 && !/told of this mail at/.test(v2k14.next[0] || "")
+			ok132.v2kf_killedAndTheListingFailsTheNextFirstTryTellsThenItsRecordHolds = v2kf14.setup && JSON.stringify(v2kf14.per) === "[1,0,0]" && /told of this mail at \d\d:\d\d/.test(v2kf14.next[2] || "")
+			ok132.v2c_noKillToldOnceAtTheFirst = v2c14.setup && v2c14.owner0 === 1 && v2c14.per[0] === 0 && v2cf14.setup && v2cf14.owner0 === 1 && JSON.stringify(v2cf14.per) === "[0,0,0]"
+			ok132.v2i_killedTheNextTryWithinTheBoundReadsItsLineAsTold = v2i14.setup && v2i14.per[0] === 0 && /told of this mail at \d\d:\d\d/.test(v2i14.next[0] || "")
+			console.log(`     A132 round 14 V2 (F1), killed notify - owner after the killed run / per next first try / at the end / bells, its records, the aged read: listing ok - killed ${v2k14.owner0}/${(v2k14.per || []).join(",")}/${v2k14.owner}/${v2k14.bells} ${JSON.stringify(v2k14.recs)} read at ${Math.round(v2k14.ages[0] / 1000)} s, told at ${v2k14.toldAt}; no kill ${v2c14.owner0}/${(v2c14.per || []).join(",")}/${v2c14.owner}/${v2c14.bells}; killed, not aged ${v2i14.owner0}/${(v2i14.per || []).join(",")}/${v2i14.owner}/${v2i14.bells} read at ${Math.round(v2i14.ages[0] / 1000)} s, told at ${v2i14.toldAt}; listing fails - killed ${v2kf14.owner0}/${(v2kf14.per || []).join(",")}/${v2kf14.owner}/${v2kf14.bells} ${JSON.stringify(v2kf14.recs)}, no kill ${v2cf14.owner0}/${(v2cf14.per || []).join(",")}/${v2cf14.owner}/${v2cf14.bells}`)
+			console.log(`     A132 round 14 V2: ${JSON.stringify({ v2k14, v2c14, v2kf14, v2cf14, v2i14 }, tail12)}`.slice(0, 4000))
+
+			// THE BOUND ITSELF, attacked: a "running" line with no outcome at an age, then a hook's first try and its run (the listing works, no chain): it
+			// tells iff the line no longer holds. Within the bound either side (15 s old; 15 s ahead - the clock set back that much since it was written)
+			// held; past it either side (60 s old; 60 s ahead - set back by more than the margin) the try tells. Two runs at one `at`, 60 s old: one killed
+			// (its "running" alone) and one ended - held, by the ended one's outcome line; both killed - told. A record of round 12's bytes (one line,
+			// after its command: no "running", no `ended`), 60 s old: it holds the span, as it did. Each age is the record's at its write (`read`: when the
+			// try's run had ended, 2-5 s on).
+			const b14 = (recs) => { reset3(capsFullC()); reset14(); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); const m = box2("chiefA")[0], T = Date.now(); mkdirSync(RDIR, { recursive: true }); mkdirSync(WK, { recursive: true })
+				writeFileSync(join(WK, "notified.jsonl"), recs.map(([age, answered, ended]) => JSON.stringify({ at: new Date(T - age).toISOString(), agent: "chiefA", what: "réouverture : r14", command: "x", answered, burst: m.id, ...(ended ? { ended: new Date(T - age + 900).toISOString() } : {}) })).join("\n") + "\n"); chmodSync(RDIR, 0o555)
+				try { reopenOf(); drain(); const f = firstTries()[0], ran = run9(f); drain(); return { ran, owner: told().length, read: Date.now() - T } }
+				finally { chmodSync(RDIR, 0o755) } }
+			const b14o = b14([[15_000, "running"]]), b14a = b14([[-15_000, "running"]]), b14po = b14([[60_000, "running"]]), b14pa = b14([[-60_000, "running"]])
+			const b14s = b14([[60_000, "running"], [60_000, "running"], [60_000, 0, true]]), b14sc = b14([[60_000, "running"], [60_000, "running"]]), b14v = b14([[60_000, 0]])
+			const held14 = (x) => x.owner === 0 && /told of this mail at \d\d:\d\d/.test(x.ran), tells14 = (x) => x.owner === 1 && !/told of this mail at/.test(x.ran)
+			ok132.b14_aRunningLineAloneHoldsWithinItsBoundEitherSide = held14(b14o) && held14(b14a)
+			ok132.b14p_pastItEitherSideTheFirstTryTells = tells14(b14po) && tells14(b14pa)
+			ok132.b14s_twoRunsAtOneAtOneEndedHoldsTheSpan = held14(b14s)
+			ok132.b14sc_bothKilledTheFirstTryTells = tells14(b14sc)
+			ok132.b14v_aRound12RecordHoldsTheSpan = held14(b14v)
+			console.log(`     A132 round 14 the bound, owner after the try (read at s): 15 s old ${b14o.owner} (${Math.round(b14o.read / 1000)}), 15 s ahead ${b14a.owner}, 60 s old ${b14po.owner}, 60 s ahead ${b14pa.owner}; one at, killed + ended ${b14s.owner}, both killed ${b14sc.owner}; round 12's record ${b14v.owner}`)
+			console.log(`     A132 round 14 the bound: ${JSON.stringify({ b14o, b14a, b14po, b14pa, b14s, b14sc, b14v }, tail12)}`.slice(0, 3000))
+
+			// V4 (round 13 review F2, Q1's leg): AN EARLIER BURST'S `<base>-xxxxx` RUN WITH NO TRY - a gather's re-armed end for m1 (`arm(left, oldest,
+			// later)`) - m1 read, m2 behind, the hook's base B for m2 pending. "list": B whole inside A's listing if A lists; "seq": A then B. Round 13
+			// re-keys A by its NAME (its head is m1's base, not m2's). No round 13 leg ran an earlier burst's no-TRY `-xxxxx`: Q1 (`UNIT.startsWith(u0) &&`
+			// dropped - any `<base>-xxxxx` read as own by its suffix, every base being one length) survived all 242 A132 legs, race 2/2/3/3.
+			const v4_14 = (mode) => { reset3(capsFullC()); reset14(); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); const m1 = box2("chiefA")[0]; mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
+				const done = new Set(); let g = ""
+				try { g = gather13(m1, "rv14g")
+					readAll13(); send2("boss", "chiefA"); const m2 = box2("chiefA")[0]
+					const n1 = sdArmed().length; reopenOf(); drain(); const bCall = sdArmed().slice(n1).find((c) => !try9(c))
+					if (!bCall || !m2) return { setup: false }
+					done.add(idxOf(bCall))
+					let ra = "", rb = ""
+					if (mode === "list") { writeFileSync(join(FK, "rv-inter"), rvJob13(bCall)); ra = first(reopenOf([], { ...UENV(g), PATH: `${RVBIN}${delimiter}${envG.PATH}` }).stdout); drain(); ungather13(g)
+						if (existsSync(join(FK, "rv-inter"))) { rvReset(); rb = `B after A: ${first(runOf(bCall).stdout)}`; drain() } else { try { rb = first(readFileSync(join(FK, "rv-inter.out"), "utf8")) } catch { rb = "(B not run)" } } }
+					else { ra = first(reopenOf([], UENV(g)).stdout); drain(); ungather13(g); rb = first(runOf(bCall).stdout); drain() }
+					const owner1 = told().length, order = lines("rv-log"), p = playDue({ done })
+					return { setup: true, g: g.slice(-13), ra, rb, owner1, order, chains: sdArmed().filter((c) => try9(c) === `${h12(m2.id)}:0`).length, maxTries: p.maxTries, owner: told().length, bells: sent8().sent } }
+				finally { reset14(); if (g) ungather13(g); chmodSync(RDIR, 0o755) } }
+			const v4l14 = v4_14("list"), v4s14 = v4_14("seq")
+			ok132.v4_anEarlierBurstsReArmedEndRacingTheNewBaseIsOneChain = v4l14.setup && v4l14.chains === 1 && v4l14.maxTries === 1 && /this try was for an earlier burst/.test(v4l14.ra)
+			ok132.v4c_oneAfterTheOtherOneChain = v4s14.setup && v4s14.chains === 1 && v4s14.maxTries === 1
+			console.log(`     A132 round 14 V4 (F2) m2's chains / most retries pending / owner / bells: race ${[v4l14.chains, v4l14.maxTries, v4l14.owner, v4l14.bells].join("/")} (${(v4l14.order || []).join(", ") || "B after A"}), seq ${[v4s14.chains, v4s14.maxTries, v4s14.owner, v4s14.bells].join("/")}`)
+			console.log(`     A132 round 14 V4: ${JSON.stringify({ v4l14, v4s14 }, tail12)}`.slice(0, 3000))
+
+			// V5 (round 13 review F3, Q2's leg): THE RECORD BEFORE THE DEFAULT COMMAND (no "notify" in the config: notify-send, not run for a project under
+			// the temp dir). Every other leg runs P2's custom command, so Q2 (`if (burst && custom)`: the default command's record after it, round 12's
+			// order) was a no-op in every A132 leg. The first try's record: "running" first, then its outcome, one `at`. Positive control: no "notify".
+			const v5_14 = () => { const c = capsFullC(); delete c.notify; reset3(c); reset14(); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); const m = box2("chiefA")[0]; mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
+				try { const n0 = sdArmed().length; reopenOf(); drain(); const aCall = sdArmed().slice(n0).find((x) => !try9(x)); const ran = aCall ? first(runOf(aCall).stdout) : "(none armed)"; drain()
+					const recs = recs14(m); return { ran, cfgNotify: JSON.parse(readFileSync(join(P2.r, ".comm", "config.json"), "utf8")).notify, recs: recs.map((r) => [r.answered, !!r.ended]), oneAt: new Set(recs.map((r) => r.at)).size } }
+				finally { reset14(); chmodSync(RDIR, 0o755) } }
+			const v5r14 = v5_14()
+			ok132.v5_theDefaultCommandsRecordSaysRunningFirst = v5r14.cfgNotify === undefined && v5r14.recs.length === 2 && v5r14.recs[0][0] === "running" && !v5r14.recs[0][1] && v5r14.recs[1][1] && v5r14.oneAt === 1
+			console.log(`     A132 round 14 V5 (F3): ${JSON.stringify({ v5r14 }, tail12)}`.slice(0, 1500))
+
 			reset3(P2.cfg); ok132.noRound3LegLeavesALock = leftLocks.length === 0
 			if (leftLocks.length) console.log(`     A132 rounds 3-4: a lock left at a reset: ${leftLocks.join(", ")}`)
 		}

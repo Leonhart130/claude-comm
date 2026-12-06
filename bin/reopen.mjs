@@ -120,6 +120,8 @@ const KITTEN_MS = 3000, SYSTEMD_MS = 10_000, RETRIES = 6
 const stepMs = (i) => Math.min(Math.max(RETRY_MS, 60_000) * 2 ** i, 3600_000)
 // A CHAIN'S SPAN, from its first try: its six waits, and 5 min - its spent try runs inside it. How long a first try's tell stands for its burst (toldOf)
 const spanMs = () => { let s = 300_000; for (let i = 0; i < RETRIES; i++) s += stepMs(i); return s }
+// how long a tell's "running" line alone holds (toldOf): its command's bound, and 30 s. HERE, above the first read: toldOf runs before its own line
+const RUNNING_MS = wake.NOTIFY_MS + 30_000
 // what a retry n armed now promises: retryLater's line, and the first try's tell, said BEFORE its arm (round 10 F6)
 const planOf = (n) => { let last = Date.now(); for (let i = n; i < RETRIES; i++) last += stepMs(i); return ` A timer tries again at ${hhmm(Date.now() + stepMs(n))} (${n + 1} of ${RETRIES}; the last about ${hhmm(last)}, then a later hook or a close looks).` }
 let chainN = null   // this run's place in its chain, as retryLater counted it
@@ -165,22 +167,31 @@ if (dryRun) {
  * try only under that burst's OWN NAMES (round 12 F1): its base, where systemd's name serialises it with every other first try armed there (a
  * hook's, a close's, a gather's end, a re-keyed run's arm), or `<base>-xxxxx`, a gather's re-armed end, which every other first try's listing
  * counts as a chain under way; a run under an earlier burst's name, by its COMM_REOPEN_TRY or by its name alone, arms this burst's base and ends -
- * and the listing refuses a second chain. ONE TELL AT A FIRST TRY PER SPAN, its record written BEFORE the notify command runs (round 12 F4), ONE AT
- * EACH SPENT TRY. Per AGENT: two agents' chains are two alarms each (round 7 Q3). A listing that FAILS while systemd-run works arms nothing, and
- * tells once per span all the same (round 11 F4).
+ * and the listing refuses a second chain. ONE TELL AT A FIRST TRY PER SPAN, its record written BEFORE the notify command runs (round 12 F4) and,
+ * while it has no outcome, holding only for that command's bound and 30 s (round 13 F1); ONE AT EACH SPENT TRY. Per AGENT: two agents' chains
+ * are two alarms each (round 7 Q3). A listing that FAILS while systemd-run works arms nothing, and tells once per span all the same (round 11 F4).
  * NAMED, NOT CLOSED: `:0`'s arm failing while the hook's arm works AND .comm/wake unwritable - a tell at every first try, one per hook-minute (a
  * triple fault), and the same with a listing that fails instead of `:0`'s arm; a STALE notified record suppresses one tell - this mail's from an
  * earlier episode within the span (the lock fixed, then untakeable again), or one dated ahead by a clock set back; THE LOCK FIXED with a chain
  * under way and a hook's first try pending beside it (round 11 F6, measured): that try takes the lock, is refused at the caps, and its retry and
  * the chain's leapfrog on the record's count - two chains for the tries left, the six spent sooner, no tell more (told_for) and no second opening
  * (the agent lock, `tried`); AN INBOX UNREADABLE, THEN READABLE mid-chain (round 11 F7, measured): its mail is a new burst, told once more - the
- * true new fact that it reads again - and its count starts again. A NOTIFY COMMAND KILLED OR FAILING (or this run killed inside it): its record,
- * written before it, says told - `answered: "running"`, or what it answered - and holds the tell for the span; the lesser failure, the other being
- * two tells at once (round 12 F4, measured: owner 2). Two first tries whose listing fails, each reading toldOf before either writes - the
- * microseconds between a read and its append, no longer the command's 5 s - tell twice. A RE-KEYED RUN WHOSE ARM OF THE BASE FAILS (systemd-run
- * refusing it, not "already loaded") is the first try itself, under its old name, which nothing serialises with a hook's first try for the new
- * burst: two chains if systemd-run fails for the one and works for the other, both listing before either arms. A unit's name outside this
- * agent's (none of reopen's arms makes one: a hand-made unit, a project whose physical path changed under its timer) is not re-keyed, as before.
+ * true new fact that it reads again - and its count starts again. A NOTIFY COMMAND FAILING: its outcome line says what it answered and holds the
+ * tell for the span, as round 12's did. ONE KILLED, OR THIS RUN KILLED INSIDE IT (round 13 F1, measured: told nobody for 68 min): its "running"
+ * line alone holds for the command's bound and 30 s (toldOf), then the next first try tells, as round 12 did. Its costs: a run killed in the
+ * microseconds between its command's end and its outcome line is told twice; a first try that reads such a line within those 35 s (one already
+ * pending, firing then) tells nobody, and, its listing working, starts the chain in silence - the owner hears at its spent try, 63 min on; a
+ * command or a run outliving its bound by more than the margin (a stall in swap, a suspend inside it) reads as killed, and a first try reading
+ * then tells again. A hook's line or a dry run made inside another first try's command reads its "running" line as told ("tells nobody (told
+ * at"); that command killed, the try tells after all - words, nobody left unaware. Two first tries whose listing fails, each reading toldOf
+ * before either writes - the microseconds between a read and its append, no longer the command's 5 s - tell twice. A RE-KEYED RUN WHOSE ARM OF
+ * THE BASE FAILS (systemd-run refusing it, not "already loaded") is the first try itself, under its old name, which nothing serialises with a
+ * hook's first try for the new burst: two chains if systemd-run fails for the one and works for the other, both listing before either arms
+ * (round 13 review F4, measured on the fakes: 2 chains, owner 3, bells 3, round 12's X1 numbers; `.2`'s lease arm failing made a second chain
+ * with no race at all). A unit's name outside this agent's (none of reopen's arms makes one: a hand-made unit, a project whose physical path
+ * changed under its timer) is not re-keyed, as before; and a RETRY pending under such a name (a project moved, a link left at its old path: its
+ * name keeps the old basename and hash) is in no listing, so the next hook's first try starts a second chain beside it, with no race needed
+ * (round 13 review F6, measured on the fakes: 2 retries pending at once, owner 3; `.2`'s lease had the old name too).
  * A FAILED UNIT of a base's name left loaded (no --collect: every arm here passes it, so a hand-made one; round 12 F6, measured on 259) makes
  * every arm of that name "already loaded" - read as pending, for ever - while the listing sees nothing.
  */
@@ -447,10 +458,16 @@ function chainOf(o) {
 }
 // THE TELL'S OWN DEDUP (round 10 F1): notifyOwner's record of each owner line, in .comm/wake - another folder than the one that cannot be taken -
 // for THIS agent and THIS burst within a chain's span: when, else "" (none, or the file absent or unreadable: it tells)
+// A "RUNNING" LINE ALONE HOLDS ONLY AS LONG AS ITS COMMAND CAN RUN (round 13 F1, measured: a first try killed inside its notify command left the
+// line written before it, and the next first tries read it as told for the span - nobody told for 68 min, the record saying they were). Written
+// before the command (round 12 F4) so that a first try reading inside that command tells nobody; the command's outcome line, the same `at`,
+// holds the span by itself, so a "running" line holds only within the command's bound (notifyOwner's spawnSync timeout) and a margin for a run
+// slowed or stalled around it, EITHER SIDE of its `at`: a clock set back does not stretch it. Past that, nobody was told, and the try tells -
+// as round 12 did. Two runs at one `at`: told if either ended. A line of an older bus (no "running") holds the span, as it did. (RUNNING_MS.)
 function toldOf(o) {
 	const k = String(o.id || o.ts)
 	let t = ""
-	try { for (const l of readFileSync(join(root, ".comm", "wake", "notified.jsonl"), "utf8").split("\n")) { try { const r = JSON.parse(l); if (r.agent === agent && r.burst === k && Date.now() - Date.parse(r.at) < spanMs()) t = r.at } catch {} } } catch {}
+	try { for (const l of readFileSync(join(root, ".comm", "wake", "notified.jsonl"), "utf8").split("\n")) { try { const r = JSON.parse(l), age = Date.now() - Date.parse(r.at); if (r.agent === agent && r.burst === k && (r.answered === "running" ? Math.abs(age) < RUNNING_MS : age < spanMs())) t = r.at } catch {} } } catch {}
 	return t
 }
 function arm(ms, oldest, again = false, tryTag = "") {
