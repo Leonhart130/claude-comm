@@ -1060,9 +1060,9 @@ const NOTICE = (here, root) => [
 	"## Installing, updating, and adding an expert",
 	"",
 	"```",
-	`node ${join(here, "install.mjs")} ${root}              install or update — safe to re-run, idempotent`,
-	`node ${join(here, "install.mjs")} ${root} --check      what version is here, and is it current?`,
-	`node ${join(here, "install.mjs")} ${root} --add-agent <name>`,
+	`node ${shq(join(here, "install.mjs"))} ${shq(root)}              install or update — safe to re-run, idempotent`,
+	`node ${shq(join(here, "install.mjs"))} ${shq(root)} --check      what version is here, and is it current?`,
+	`node ${shq(join(here, "install.mjs"))} ${shq(root)} --add-agent <name>`,
 	"```",
 	"",
 	"**Adding an expert is one command.** It creates the folder, adds the name to the roster, installs that",
@@ -1695,8 +1695,15 @@ const sayNested = () => {
 				: `no agent of this roster - ${deadSaid}`)
 			: `has a .claude that is a link to nothing (${shq(claude)}: ${why}): no hook can run there - ${deadSaid}`))
 		const tm = teamsOf(id)
+		// the leader's FOLDER a link (REVIEW-notice-cut-7 S2): a real folder at '<dir>/.claude' made THROUGH it is another agent's, or
+		// outside the root, and the line printed for the other shapes never reaches green - the folder itself is what is replaced
+		let realDir = null
+		try { realDir = realpathSync(dir) } catch {}
+		const linkedDir = realDir !== null && realDir !== resolve(realRoot, cfg.agents[id] || ".")
 		if (id === cfg.leader) console.error(`      it is this project's leader ("leader" in ${shq(cfgPath)}): it cannot be taken off the roster - ` +
-			(kind === "nested" ? `move ${shq(join(met, ".comm"))} aside` : `give it a .claude of its own: a real folder at ${shq(join(dir, ".claude"))}, not a link`) + `, then install again:`)
+			(kind === "nested" ? `move ${shq(join(met, ".comm"))} aside`
+				: linkedDir ? `give it a real folder at ${shq(dir)} (it is a link to ${shq(realDir)}) and a .claude of its own there`
+				: `give it a .claude of its own: a real folder at ${shq(join(dir, ".claude"))}, not a link`) + `, then install again:`)
 		else {
 			console.error(`      1. take it off THIS roster - no command does that: remove ${JSON.stringify(id)} from "agents"` +
 				(tm ? ` and from "teams", where ${tm} (a team left with no member goes too)` : "") + ` in ${shq(cfgPath)}`)
