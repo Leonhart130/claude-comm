@@ -5740,6 +5740,11 @@ reddened by name, 12 survived.**
 
 ## `#carried` — what STATUS.md carried open for weeks, moved here at 95 % of tier 0 (2026-11-21)
 
+**Moved from STATUS.md NEXT 2026-12-06 22h (tier 0 at 100 %), verbatim - as open as they were:**
+
+00000. **RAM, work's 97:** the bench's windows into `agents.slice` so the whole gate fits `borne`, then the sessions of `launch`/`reopen`/the relay (§1, measure first); a mid-turn memory alert (§2); §13's control: a full boot refuses outside `agents.slice`.
+0000v. **The voice tool**: see the RELAY block above (`DESIGN-voice.md`, reviewed; tonight's cut `exchange/WIP-voice-soiree.md`; later Work, then any agent the owner picks).
+
 **Moved from STATUS.md NEXT 2026-12-03 01h (tier 0 at 100 %), verbatim - as open as they were:**
 
 00. **`2026-11-09.1` (`#usage-gate`, its gaps there).** Work has `"refuse": true`, `"reopen"` out for the owner's pause:
