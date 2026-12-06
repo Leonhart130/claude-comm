@@ -1268,7 +1268,9 @@ function busPrint() {
 	// either could not be released at all ("identical bytes"), 2026-09-27 (`FINDINGS.md#hook-merge`). Their SOURCE is
 	// hashed: the output depends on each tree's roster, the source is what a release changes.
 	// Review #15 §6: the NOTICE (`.comm/README.md`, every tree) was still outside, and still said what `.4` corrected.
-	for (const fn of [SKILL, withHooks, hookCommand, NOTICE]) h.update(String(fn))
+	// And its callee (REVIEW-notice-cut-8 N2): NOTICE quotes every path through `shq` since round 8, so an edit to `shq` alone
+	// changes the README of any root holding a quote and was refused as "the bus has not changed". A function DECLARATION, below.
+	for (const fn of [SKILL, withHooks, hookCommand, NOTICE, shq]) h.update(String(fn))
 	h.update(PRETTIER_IGNORED.join("\n")); h.update(GITIGNORE_BLOCK)
 	return h.digest("hex").slice(0, 12)
 }
@@ -1347,7 +1349,8 @@ if (process.argv.includes("--release")) {
 // EVERY PATH IN A COMMAND A HUMAN OR A MODEL IS TOLD TO RUN IS QUOTED for a POSIX shell (REVIEW-notice-cut-5 S5: unquoted,
 // `install W/my proj é/web app` run as printed installed W/my, another project; REVIEW-notice-cut-6 N4: the init line below,
 // run as printed in a folder named `$(touch PWNED)`, ran it). A142 (3).
-const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`
+// A declaration, not a const: `--release` hashes it (busPrint) before this line runs.
+function shq(s) { return `'${String(s).replace(/'/g, `'\\''`)}'` }
 const commDir = join(ROOT, ".comm")
 const cfgPath = join(commDir, "config.json")
 if (!existsSync(cfgPath)) {
@@ -1695,14 +1698,20 @@ const sayNested = () => {
 				: `no agent of this roster - ${deadSaid}`)
 			: `has a .claude that is a link to nothing (${shq(claude)}: ${why}): no hook can run there - ${deadSaid}`))
 		const tm = teamsOf(id)
-		// the leader's FOLDER a link (REVIEW-notice-cut-7 S2): a real folder at '<dir>/.claude' made THROUGH it is another agent's, or
-		// outside the root, and the line printed for the other shapes never reaches green - the folder itself is what is replaced
-		let realDir = null
+		// the leader's FOLDER (REVIEW-notice-cut-7 S2, -8 S1 N1). "It is a link" is said of the folder ITSELF, by lstat: a real folder at
+		// '<dir>/.claude' made THROUGH a link is another agent's, or outside the root, and the line for the other shapes never reaches
+		// green - the folder is what is replaced. A link on the way to it (an ancestor, or a roster path that names the root by its
+		// link) is not that: replacing '<dir>' there deletes the leader's REAL folder. The real path is what the roster must name.
+		let realDir = null, dirIsLink = false
 		try { realDir = realpathSync(dir) } catch {}
-		const linkedDir = realDir !== null && realDir !== resolve(realRoot, cfg.agents[id] || ".")
+		try { dirIsLink = lstatSync(dir).isSymbolicLink() } catch {}
+		const viaLink = realDir !== null && !dirIsLink && realDir !== resolve(realRoot, cfg.agents[id] || ".")
+		const realRel = realDir !== null && (realDir === realRoot || realDir.startsWith(realRoot + sep)) ? relative(realRoot, realDir) || "." : null
 		if (id === cfg.leader) console.error(`      it is this project's leader ("leader" in ${shq(cfgPath)}): it cannot be taken off the roster - ` +
-			(kind === "nested" ? `move ${shq(join(met, ".comm"))} aside`
-				: linkedDir ? `give it a real folder at ${shq(dir)} (it is a link to ${shq(realDir)}) and a .claude of its own there`
+			(dirIsLink && realDir !== null ? `give it a real folder at ${shq(dir)} (it is a link to ${shq(realDir)}) and a .claude of its own there`
+				: kind === "nested" ? `move ${shq(join(met, ".comm"))} aside (it holds that project's mail)`
+				: viaLink && realRel !== null ? `its folder ${shq(dir)} is reached through a link and is really ${shq(realDir)}: in ${shq(cfgPath)} change ${JSON.stringify(id)} under "agents" from ${JSON.stringify(cfg.agents[id])} to ${JSON.stringify(realRel)}, and give it a .claude of its own there`
+				: viaLink ? `its folder ${shq(dir)} is reached through a link and is really ${shq(realDir)}, outside ${shq(ROOT)}: no edit inside this project makes that folder its own, so give the leader a real folder inside ${shq(ROOT)} and name it under "agents" in ${shq(cfgPath)}`
 				: `give it a .claude of its own: a real folder at ${shq(join(dir, ".claude"))}, not a link`) + `, then install again:`)
 		else {
 			console.error(`      1. take it off THIS roster - no command does that: remove ${JSON.stringify(id)} from "agents"` +
