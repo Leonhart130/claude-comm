@@ -13400,6 +13400,13 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 // a ceiling read too small by less than 125 ms / 600 ms (the talk legs hold every check to a 125 ms gap); timers from
 // timers/promises and Timeout.refresh() (the pacing wraps setInterval/setTimeout only); process.chdir before the call; and the
 // round 7 residues named above.
+// NAMED, NOT ARMED (review 8; notes R3-R8 in exchange/a134-review/DISPOSITION-a134-8.md, one line each):
+// R3 X4 arms an untagged kill line at one position only: three boot-row mutants survive (last on stdout, only when no arm failed, on stderr);
+// R4 the ABRT fake carries the signal, not V8's heap-death text on stderr, and the red fake's closing is not "SUITE ABORTED";
+// R5 the two hang legs are 2.1 s of pure waiting (they could run beside, now that beside legs write to files);
+// R6 a marker written one level above the tree (dirname(suite)/../..) is outside the box and unnamed;
+// R7 the recorder reads an inherited `options.env` that spawn ignores (the safe side: a red);
+// R8 SIGORPH2's close side holds by timer order, 100 ms from the 3 s cutoff, and the arm cannot see which side it exercised.
 {
 	const d133 = mkdtempSync(join(tmpdir(), "comm-attack-watchdog-"))
 	atExit(() => { try { rmSync(d133, { recursive: true, force: true }) } catch {} })
@@ -13557,8 +13564,12 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	// handed to it wherever its arguments say suite133; and XDG_RUNTIME_DIR the box - a marker beside the suite or in the runtime
 	// dir lands as under boot, where it is written.
 	// Round 7 (F10): `run133p` is the same run, spawned BESIDE the others and read when it closes - for the legs that only wait
-	// (the two orphans: ~3 s each on the watchdog's cutoff), as the differential's real side already runs (round 6, F9 (a)). Its
-	// pipes are read at the end: a run's output waits in them meanwhile (~15 KB here; a pipe holds 64 KB).
+	// (the two orphans: ~3 s each on the watchdog's cutoff), as the differential's real side already runs (round 6, F9 (a)).
+	// Round 8 (R1): its output goes to FILES, read at `close`, not to pipes. Nothing drains a pipe while the arm sits in its
+	// synchronous legs, and the stream the child gets is a socketpair (212 992 B here, not "64 KB"): a run whose output nearly
+	// fills it (the caller's env is written twice, ~15.6 KB + 2 x the env: a 60 KB env value) queued the watchdog's kill line, its
+	// only asynchronous write, and `process.exit` dropped it - red for `line`, a watchdog fault, on the arm's own instrument. A file
+	// never fills and no write is ever queued.
 	let n133 = 0
 	const prep133 = (code, mode, fake, args, opt) => {
 		const wd = join(d133, `wd-${mode}-${randomUUID().slice(0, 6)}.cjs`), box = join(d133, `box-${++n133}`), suite = join(box, "test", "attack.mjs")
@@ -13581,11 +13592,14 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	}
 	const run133p = (code, mode, fake, args = [], opt = {}) => new Promise((res) => {
 		const p = prep133(code, mode, fake, args, opt); if (p.early) return res(p.early)
-		const c = spawn(process.execPath, p.argv, p.o); let out = "", err = "", late = false
-		c.stdin.end(); c.stdout.setEncoding("utf8"); c.stderr.setEncoding("utf8"); c.stdout.on("data", (d) => { out += d }); c.stderr.on("data", (d) => { err += d })
+		const fOut = `${p.wd}.out`, fErr = `${p.wd}.err`, slurp = (f) => { try { return readFileSync(f, "utf8") } catch { return "" } }
+		let fdO = -1, fdE = -1, c = null, late = false
+		const shut = () => { for (const f of [fdO, fdE]) if (f >= 0) try { closeSync(f) } catch {}; fdO = fdE = -1 }
+		try { fdO = openSync(fOut, "w"); fdE = openSync(fErr, "w"); c = spawn(process.execPath, p.argv, { ...p.o, stdio: ["ignore", fdO, fdE] }) } catch (e) { shut(); return res(read133(p, null, "", `${e && e.code}`, false)) }
+		shut()
 		const kill = setTimeout(() => { late = true; try { c.kill("SIGKILL") } catch {} }, 60_000)
-		c.on("error", (e) => { clearTimeout(kill); res(read133(p, null, out, `${err}\n${e && e.code}`, false)) })
-		c.on("close", (status) => { clearTimeout(kill); res(read133(p, status, out, err, late)) })
+		c.on("error", (e) => { clearTimeout(kill); shut(); res(read133(p, null, slurp(fOut), `${slurp(fErr)}\n${e && e.code}`, false)) })
+		c.on("close", (status) => { clearTimeout(kill); res(read133(p, status, slurp(fOut), slurp(fErr), late)) })
 	})
 	// THE CALL RULE (round 6, D1): the shipped call, and nothing else. "" is "a run of the suite"; otherwise its first difference,
 	// one line per difference so each can be mutated alone. No table of Node's options: the arguments are [the suite], or not.
@@ -13937,8 +13951,10 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		called: (r) => ({ ...r, calls: [probe133.eval.calls[0] || { kind: "none" }] }),
 		usage: (r, f) => ({ ...r, stderr: lines133(r.stderr).filter((l) => !f.usage.test(l)).join("\n") }),
 		inproc: (r) => ({ ...r, stdout: `${r.stdout}\n${SUITE_LINE133}\n` }),
+		// round 8 (R2): the same line on STDERR (a suite run in-process with its console sent there): `inproc133` reads both streams
+		"inproc/stderr": (r) => ({ ...r, stderr: `${r.stderr}\n${SUITE_LINE133}\n` }),
 	}
-	const legConj133 = (f) => ["fence", "fence/fs.write=false", "fence/fs.write=true", "once", ...Object.keys(callCells133).map((k) => `call/${k}`), "exit", "uncaught", "inproc",
+	const legConj133 = (f) => ["fence", "fence/fs.write=false", "fence/fs.write=true", "once", ...Object.keys(callCells133).map((k) => `call/${k}`), "exit", "uncaught", "inproc", "inproc/stderr",
 		...(f.line ? ["line"] : []), ...(f.talk ? ["stdout", "stderr", "stderr + stdout/crossed", "silent"] : []), ...(f.stall ? ["stall"] : [])]
 	const matrix133 = [
 		...legs133.filter((l) => runsSuite(l.r, l)).flatMap((l) => legConj133(l).map((m) => {
