@@ -3497,6 +3497,8 @@ mine, none reached them), but it was not asked.
   `drift:<files>`, `bus-stale:<files>`, `unanswered:<letter>`, `note-lapsed:<agent>`, `claim:<resource=state>`; a
   long list becomes a hash of the list, never of the words.
 
+**`causeSig` IGNORES A KEY'S LAST CHARACTER (2026-12-06, found by field-depth round 4's builder, measured by the leader on a copy of the function: 18 000 of 18 000 pairs differing only in their last character collide; `locked2`/`locked3`, `p1`/`p2`).** djb2-xor (`h = (h * 33) ^ c`) puts the last character in the low byte, and `.slice(0, 6)` of the 8 hex digits drops exactly that byte. Every key it makes (`nested:`, `behind:`, `about`, `arms-gone:`, each over a list longer than 60 characters behind its count) merges two lists of one length whose last item differs only in its last character - e.g. two arms `A136` and `A137` gone: an acknowledgement of one then covers the other, the SILENT direction of the count. Field-depth round 4 (`b7858a8`) keys its blind folders with `sha256` instead. **Not fixed on `main`**: fixing it changes every such key once (their acks restart). After `.3`, its own round, armed by a pair that differs only in its last character, with the old function as the positive control.
+
 ## `#bus-notes` — the stories cut from the bus's comments to make room under A22 (2026-10-25)
 
 **Why.** The bus (`comm.mjs` + `who.mjs`) stood at 57 936 of A22's 58 000 B, and 45 % of it was whole-line comments.
