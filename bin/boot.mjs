@@ -4292,6 +4292,9 @@ function proveRed() {
 		// by another run (a nested boot, a stale capture), then a failed arm; and the closing line inside an arm's detail, not last,
 		// then a death by signal 34. Not armed, named: a suite that READS the tag from /proc/<ppid>/cmdline can forge the line
 		// (measured by the review, X3) - the threat model is an accidental forgery, never a suite that means to.
+		// Round 7 (A134's review, F9, measured with boot's `wd` cut out on real watchdog output): the leg armed the tag's EXACTNESS
+		// (X1) but not its PRESENCE - a row reading this run's tag OR none ("a hand run's grammar") kept all ten clauses. So: an
+		// UNTAGGED kill line at column 0 (X4, a nested hand run's line or a suite quoting one), then a failed arm.
 		{
 			const ap = join(pkg, "test", "attack.mjs")
 			const src = readFileSync(ap, "utf8")
@@ -4315,11 +4318,13 @@ function proveRed() {
 			const foreignTag = run(false).rows
 			writeFileSync(ap, 'console.log("  ✓ A1 an arm whose detail carries a nested run:\\n✓ all adversarial checks passed"); console.log("  ✓ A2 a passing arm"); process.kill(process.pid, 34)\n')
 			const closedEarly = run(false).rows
+			writeFileSync(ap, 'console.log("  ✓ A1 a passing arm"); console.log("GATE-WATCHDOG suite killed by SIGKILL"); console.log("  ✗ A2 an arm that failed"); process.exit(1)\n')
+			const untaggedKill = run(false).rows
 			writeFileSync(ap, src)
 			// The gate row and its detail rows: the unlabelled rows right after it.
 			const detail = (rows) => { const i = rows.findIndex((r) => r.label === "gate"); if (i < 0) return null; const more = []; for (let j = i + 1; j < rows.length && rows[j].label === ""; j++) more.push(rows[j]); return { gate: rows[i], next: more[0] || { text: "" }, more } }
 			const s = detail(said), k = detail(killed), f = detail(failedKilled), m = detail(mute)
-			const fk = detail(forgedKill), fu = detail(forgedUsage), ft = detail(forgedTerm), un = detail(unnamed), fo = detail(foreignTag), ce = detail(closedEarly)
+			const fk = detail(forgedKill), fu = detail(forgedUsage), ft = detail(forgedTerm), un = detail(unnamed), fo = detail(foreignTag), ce = detail(closedEarly), ut = detail(untaggedKill)
 			const cz = (d) => JSON.stringify((d && d.gate.causes) || [])
 			const texts = (d) => d.more.map((r) => r.text.slice(0, 60)).join(" | ")
 			const got = (d) => (d ? `${LV[d.gate.level]} ${cz(d)}, then ${texts(d) || "nothing"}` : "no gate row")
@@ -4334,7 +4339,8 @@ function proveRed() {
 				!!ft && ft.gate.level === RED && cz(ft) === '["signal:SIGKILL"]' && /^exit 1: GATE-WATCHDOG suite killed by SIGKILL/.test(ft.next.text) &&
 				!!un && un.gate.level === RED && cz(un) === '["exit:0-unclosed"]' && /^exit 0: the suite never printed its closing line/.test(un.next.text) &&
 				!!fo && fo.gate.level === RED && cz(fo) === '["failed:A2"]' && /^✗ A2 an arm that failed/.test(fo.next.text) && !fo.more.some((r) => /GATE-WATCHDOG/.test(r.text)) &&
-				!!ce && ce.gate.level === RED && cz(ce) === '["exit:0-unclosed"]' && /^exit 0: the suite never printed its closing line/.test(ce.next.text),
+				!!ce && ce.gate.level === RED && cz(ce) === '["exit:0-unclosed"]' && /^exit 0: the suite never printed its closing line/.test(ce.next.text) &&
+				!!ut && ut.gate.level === RED && cz(ut) === '["failed:A2"]' && /^✗ A2 an arm that failed/.test(ut.next.text) && !ut.more.some((r) => /GATE-WATCHDOG/.test(r.text)),
 				`a suite crashing with a reason, an error's text on its stdout -> ${s ? `${LV[s.gate.level]} ${cz(s)}, then "${s.next.text.slice(0, 80)}"` : "no gate row"} (want RED ["exit:1"], then "exit 1: Error: <the reason>", stderr's); ` +
 				`a passing arm, then SIGKILL -> ${k ? `${LV[k.gate.level]} ${cz(k)}, then "${k.next.text.slice(0, 80)}"` : "no gate row"} (want ["signal:SIGKILL"], the signal named, never the arm); ` +
 				`a failed arm, then SIGKILL -> ${f ? `${LV[f.gate.level]} ${cz(f)}, then ${texts(f)}` : "no gate row"} (want ["failed:A2","signal:SIGKILL"], the ✗ row, then the kill); ` +
@@ -4344,7 +4350,8 @@ function proveRed() {
 				`a forged SIGTERM line, then a real SIGKILL -> ${got(ft)} (want ["signal:SIGKILL"]); ` +
 				`a passing arm, then a death by signal 34 -> ${got(un)} (want RED ["exit:0-unclosed"], never a green); ` +
 				`a kill line tagged by ANOTHER run, then a failed arm -> ${got(fo)} (want ["failed:A2"], no watchdog row); ` +
-				`the closing line inside an arm's detail, not last, then a death by signal 34 -> ${got(ce)} (want RED ["exit:0-unclosed"])`)
+				`the closing line inside an arm's detail, not last, then a death by signal 34 -> ${got(ce)} (want RED ["exit:0-unclosed"]); ` +
+				`an UNTAGGED kill line at column 0, then a failed arm -> ${got(ut)} (want ["failed:A2"], no watchdog row)`)
 		}
 
 		// ── F3: mail for an agent NO ROSTER accounts for ─────────────────────────────────
