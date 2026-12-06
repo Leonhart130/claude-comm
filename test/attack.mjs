@@ -14968,7 +14968,8 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 //   F6    a folder that lists but cannot be searched (0644) beside a project, and a project that is itself named node_modules.
 //   F7    a folder that can be searched but not listed (0311), alone: blind AND empty.   F8   a field root at 0644 holding a project.
 //   F9    ONE folder moved through the calls that refuse it: 000 (not searchable), 0311 (unreadable), 0644 (not searchable). F2 also grows a
-//         {locked, locked3} set of the size and first folder of {locked, locked2} (review 3 S1).
+//         {locked, locked3} set of the size and first folder of {locked, locked2} (review 3 S1), then locked4 and locked5: the sets of 4 and 5 blind folders that the
+//         leave-one-out boots are made of (check 4 S1, check 5 S1).
 // Legs: (1) g/p2 has its row, labelled field:g/p2, RED for the drift - and p1 keeps field:p1; nothing for kit/sub (ROOT's subfolder),
 // p1/inner (a project's own folder), the hidden ones; no `field` row at all when nothing was unreadable (the quiet control). (2) F2: a
 // `field` row names the folder and its code, p1's row is still there. (3) F3: the row names the code and the path, never "no installed
@@ -14980,7 +14981,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 // child (S6/N9). And the `field` row declares its causes (review 1 N4): field-empty, field-unreadable, field-blind:<hash of WHICH
 // folders> - three keys; the SAME folders booted twice keep one key (a key new at every boot silences the erosion count: review 2
 // B1), a different folder of the same size is a different key, a folder added AFTER the others (sorting last) is a different key, and so
-// is a second set of the same size and first folder (review 3 S1), and a set of four differs from each of its four neighbours of three (check 4 S1, leave-one-out); and ONE folder moved through 000 / 0311 / 0644 keeps ONE key, whatever
+// is a second set of the same size and first folder (review 3 S1), and a set of four differs from each of its four neighbours of three and from the other sets of four at the same count (check 4 S1, check 5 S1, leave-one-out); and ONE folder moved through 000 / 0311 / 0644 keeps ONE key, whatever
 // call refuses it (review 3 N2). A red leg prints the words it judged (review 3 N6), not an excerpt of the row.
 // NOT ARMED (red) when this
 // user can read a chmod 000 folder (root), or a bus stands above the scratch.
@@ -15042,6 +15043,10 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	for (const x of four152) chmodSync(x, 0)
 	const fAll152 = rowOf152(boot152(F2).rows, "field")
 	const fOut152 = four152.map((x) => { chmodSync(x, 0o755); const r = rowOf152(boot152(F2).rows, "field"); chmodSync(x, 0); return r })
+	// check 5 S1: leave one out at size 5. The five sets of 4 out of {locked, ..., locked5}: the SAME count, only WHICH folders moves.
+	const lk5 = join(F2, "locked5"); mkdirSync(lk5); locked152.push(lk5); const five152 = [...four152, lk5]
+	for (const x of five152) chmodSync(x, 0)
+	const fOut5_152 = five152.map((x) => { chmodSync(x, 0o755); const r = rowOf152(boot152(F2).rows, "field"); chmodSync(x, 0); return r })
 	const key152 = (r) => JSON.stringify(r && r.causes ? r.causes : null)
 	const leg2 = armed2 && iq.status === 0 && !!f2 && f2.level === 2 && txt152(f2).includes(lk) && txt152(f2).includes("not searchable: EACCES") && !txt152(f2).includes("could not be read") && !!rowOf152(b2.rows, "field:q") && !txt152(f2).includes("no installed project")
 	// F3: the field root itself unreadable. F4: empty and readable (the control: its old wording stays)
@@ -15055,15 +15060,22 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	// the causes: three different rows, three different keys; the same folders keep their key, one more folder changes it
 	const blindKey152 = /^\["field-blind:[0-9a-f]{6}"\]$/
 	const stable152 = !!f2s && key152(f2s) === key152(f2)                    // the same folders, booted twice: one key
-	// "which folders" is armed for sets of 1, 2 and 4 folders: A, B and C compare sets of 1 and 2 (a key over the last folder, over the count plus the first), and leave-one-out
-	// compares the set of 4 with each of its four neighbours of 3 (check 4 S1: a key over the count plus the last path, over the first plus the last, or over the first three).
-	// NOT armed: a key salted with something that is stable within seconds and moves per session or per day (review 3 N3: the ppid, the date), and a key that carries the CODE
-	// of each entry with the call stripped (check 4 N1: every code in this arm is EACCES). Sets of 5 or more are not sampled.
+	// "which folders" is armed at a CONSTANT count for sets of 1 (A), 2 (C), 3 (the four 3-subsets of {locked..locked4}, compared AMONG THEMSELVES: a key over the count plus the
+	// last path, or over the first plus the last) and 4 (the five 4-subsets of {locked..locked5}: a key over the count plus any three paths); across counts by B, and by the set
+	// of 4 against each of its 3-subsets (a key over the first three paths without the count). What kills the count plus the last path is the comparison of the neighbours with
+	// each other, not of S with each neighbour: do not "simplify" it to S against each (check 5 S2).
+	// NOT armed: a key salted with something that is stable within seconds and moves per session or per day (review 3 N3: the ppid, the date); a key that carries the CODE of each
+	// entry with the call stripped (check 4 N1: every code in this arm is EACCES); the SORT of the paths (check 5 N1: within one run readdir returns the same order for the same
+	// set, so no single run can see a key over the unsorted list; on a filesystem whose order follows creation it would move); sets of 5 or more at a constant count.
 	const whichA = !!f2c && blindKey152.test(key152(f2c)) && key152(f2c) !== key152(f2)     // {locked2} is not {locked}: another folder, the same count
 	const whichB = !!f2c && key152(f2c) !== key152(f2b)                                     // {locked2} is not {locked, locked2}: a new folder sorting LAST is a new cause
 	const whichC = !!f2d && blindKey152.test(key152(f2d)) && key152(f2d) !== key152(f2b)   // {locked, locked3} is not {locked, locked2}: the same size, the same first folder
 	const loo152 = [fAll152, ...fOut152].every((r) => !!r && blindKey152.test(key152(r))) && new Set([fAll152, ...fOut152].map(key152)).size === 5
-	const which152 = whichA && whichB && whichC && loo152
+	const loo5_152 = fOut5_152.every((r) => !!r && blindKey152.test(key152(r))) && new Set(fOut5_152.map(key152)).size === 5
+	const which152 = whichA && whichB && whichC && loo152 && loo5_152
+	// a red prints WHICH sets share a key: "all" is S = {locked..locked4}, "-x" is the set without x; "none" when every key differs (check 5 S2)
+	const eq152 = (names, rs) => { const o = []; for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) if (key152(rs[i]) === key152(rs[j])) o.push(`${names[i]}=${names[j]}`); return o.join(" ") || "none" }
+	const short152 = (x) => x.slice(x.lastIndexOf("/") + 1)
 	// review 3 N2: ONE folder moving through the calls that refuse it keeps ONE cause. The key hashes the folder, not the call.
 	const F9 = join(r152, "field9"), fl = join(F9, "flip")
 	mkdirSync(fl, { recursive: true }); project152(join(F9, "q9"), lone152); chmodSync(fl, 0); locked152.push(fl)   // a project beside it: the row is blind, not blind AND empty
@@ -15119,15 +15131,15 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		`${clear152 ? "" : "NOT ARMED (a bus stands above the scratch); "}` +
 		`(1) a depth-1 and a depth-2 project beside decoys (ROOT's subfolder, a depth-1 project's inner config; one hidden depth-1 project, WANTED, and three decoys never counted or descended: a hidden depth-2 project, a project under a hidden non-project, a project under node_modules), installs ${ki.status}/${i1.status}/${i2.status}, drifted=${drifted}: ` +
 		`field:p1 ${JSON.stringify(txt152(r1).slice(0, 40))}, field:g/p2 level ${r2 ? r2.level : "NO ROW"} ${JSON.stringify(txt152(r2).slice(0, 70))}, stray field rows ${JSON.stringify(strays)}=${said152(leg1)}; ` +
-		`(2) an unreadable folder beside a project (armed=${armed2}): ${judged152(f2, lk)}, field:q ${rowOf152(b2.rows, "field:q") ? "present" : "NO ROW"}=${said152(leg2)}; ` +
+		`(2) an unreadable folder beside a project (armed=${armed2}): ${judged152(f2, lk)}, install q ${iq.status}, field:q ${rowOf152(b2.rows, "field:q") ? "present" : "NO ROW"}=${said152(leg2)}; ` +
 		`(3) an unreadable field root (armed=${armed3}): ${judged152(f3, F3)}=${said152(leg3)}; ` +
 		`(4) control, an empty readable field: ${JSON.stringify(txt152(f4).slice(0, 80))}=${said152(leg4)}; ` +
 		`(5) boot's own ROOT two levels down (installs ${k5i.status}/${p5i.status}) beside p5: field:p5 ${rowOf152(b5.rows, "field:p5") ? "present" : "NO ROW"}, stray field rows ${JSON.stringify(strays5)}=${said152(leg5)}; ` +
-		`(6) a folder listed but not searched (armed=${armed6}) beside a project: ${judged152(f6, ns)}, field:q6 ${rowOf152(b6.rows, "field:q6") ? "present" : "NO ROW"}=${said152(leg6)}; ` +
+		`(6) a folder listed but not searched (armed=${armed6}) beside a project: ${judged152(f6, ns)}, install q6 ${iq6.status}, field:q6 ${rowOf152(b6.rows, "field:q6") ? "present" : "NO ROW"}=${said152(leg6)}; ` +
 		`(7) a project that is itself named node_modules: field:node_modules ${rowOf152(b6.rows, "field:node_modules") ? "present" : "NO ROW"}=${said152(leg7)}; ` +
 		`(8) a folder searchable but not listed, alone (armed=${armed7}): ${judged152(f7, nl)}, causes ${key152(f7)}=${said152(leg8)}; ` +
 		`(9) a field root listed but not searchable (armed=${armed8}): ${judged152(f8, F8)}, child named ${txt152(f8).includes(c8)}, causes ${key152(f8)}=${said152(leg9)}; ` +
-		`the field row's causes: unreadable root ${key152(f3)}, empty ${key152(f4)}, unreadable folder ${key152(f2)}, one more ${key152(f2b)}, the same set again ${key152(f2s)} (stable=${stable152}), another folder alone ${key152(f2c)}, {locked, locked3} ${key152(f2d)} (which=${which152}: {locked2} vs {locked} ${whichA}, vs {locked, locked2} ${whichB}, {locked, locked3} vs {locked, locked2} ${whichC}, leave-one-out of 4 ${loo152}: ${[fAll152, ...fOut152].map(key152).join(" ")}), ` +
+		`the field row's causes: unreadable root ${key152(f3)}, empty ${key152(f4)}, unreadable folder ${key152(f2)}, one more ${key152(f2b)}, the same set again ${key152(f2s)} (stable=${stable152}), another folder alone ${key152(f2c)}, {locked, locked3} ${key152(f2d)} (which=${which152}: {locked2} vs {locked} ${whichA}, vs {locked, locked2} ${whichB}, {locked, locked3} vs {locked, locked2} ${whichC}, leave-one-out of 4 ${loo152}: ${[fAll152, ...fOut152].map(key152).join(" ")}, equal: ${eq152(["all", ...four152.map((x) => "-" + short152(x))], [fAll152, ...fOut152])}, leave-one-out of 5 ${loo5_152}: ${fOut5_152.map(key152).join(" ")}, equal: ${eq152(five152.map((x) => "-" + short152(x)), fOut5_152)}), ` +
 		`one folder at 000 / 0311 / 0644 ${key152(f9a)} / ${key152(f9b)} / ${key152(f9c)} (calls moved=${moved9}, one key=${same9})=${said152(causeOK)}`)
 }
 finish(null)
