@@ -49,7 +49,7 @@ elle ne tourne pas déjà, et cet agent s'y inscrit, sous son nom vocal et sur S
 agent s'inscrit de la même façon, depuis sa fenêtre. Seule une fenêtre inscrite peut recevoir une phrase : jamais une autre.
 
 **Le nom vocal est celui du propriétaire, pas celui de l'agent** (le propriétaire, le 2026-11-28 : un agent peut se renommer,
-« alimentation » par exemple, et il veut continuer à l'appeler « Chef »). Il est choisi à l'inscription, retenu **par dossier**
+« intendance » par exemple, et il veut continuer à l'appeler « Chef »). Il est choisi à l'inscription, retenu **par dossier**
 (le dossier d'un agent ne change pas quand il se renomme), et un agent peut en avoir plusieurs (« Chef », « Cuistot »). Il se
 change à la voix (« Chef, je t'appelle Cuistot ») ou en le demandant à l'agent. Court de préférence (« Chef », « Work »,
 « Toolbox ») : on le dit à chaque phrase hors de la fenêtre de suite. Deux agents inscrits ne peuvent pas porter le même nom, et
