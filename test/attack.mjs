@@ -12052,31 +12052,60 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 // boot.mjs's GATE_WATCHDOG in a file, run as `node watchdog.cjs <suite> <ms>`, read argv[1] - its own path - as the suite and
 // spawned itself without end (+300 MB/s in agents.slice, then oomd killed my window; LESSONS.md §18). The code is read from
 // boot.mjs as TEXT (an import is an execution) and run under TWO fences, each enough alone: a preload that RECORDS every
-// child_process call (and ChildProcess.prototype.spawn, process.execve and worker_threads' Worker) and answers with a fake child,
-// and `--permission`, under which a real spawn, execve or Worker throws ERR_ACCESS_DENIED (measured, Node 24). Every call is counted (review F2: a recorder
-// that exited at the first call saw no respawn after it). Legs: by its path, and by -e (boot's way), each with the fake exiting
-// 0, exiting 7 (round 2's G2: a branch taken only on a PASSING suite never ran under a fake that always failed), dying by
-// SIGKILL, hanging until killed (round 3's F1: a fake that exited on the next tick never ran the interval, the kill or the signal
-// branch - where a "retry the gate" edit puts its re-exec - and 11-30's death was oomd's SIGKILL), and TALKING (round 4's F1:
-// three rounds running, A134 was green on a watchdog that relaunched itself through an input the fake never produced - exit 0,
-// then a signal and a hang, then ANY output; a mute fake passed a watchdog dropping a stream, never resetting its clock, misreading
-// its ceiling's unit, or re-exec'ing on a ✗ line) -> ONE call, carrying the suite and never the watchdog ITSELF, no uncaught error
-// (round 4's F2: an unpatched relaunch THROWS under --permission, and uncaught that is exit 1 after the line - the SIGKILL leg's
-// own want), and the exit passed on: the fake's code; 1 and the "killed by SIGKILL" line; 124 and the "silent" line boot reads,
-// under a 1001 ms ceiling (round 4: at 1 ms, a ceiling read as seconds still tripped); 0 with every line forwarded on its own
-// stream and never "silent". Itself is its own path, or - by -e, where it has no path - its own code or an eval flag (G1:
-// `[...process.execArgv, file]`, the usual way to pass a heap cap, is `node -e <itself> <suite>` under boot), seen in the call's
-// arguments, in fork's execArgv (round 3's F3: Node strips `-e <code>` from process.execArgv itself, never from a copy -
-// measured) or in its env's NODE_OPTIONS. A ceiling that is not a whole number, or none -> exit 2, no call. The positive
-// controls prove the INSTRUMENT - the recorder, the fake and `itself` - never the watchdog (round 3's F2: controls rewritten from
-// the watchdog's text reddened its safe refactors and were counted as kills): fixed snippets, each doing the one thing it names,
-// plus one a variable away that must NOT read as itself. The VERDICT has its own (round 4's F4: each one-line mutant of
-// runsSuite/refuses stayed green on the very defect it exists to catch): fixed snippets, each a broken watchdog ONE fault away
-// from passing a named leg, rejected for that fault and no other - and one whose leg is gone is red. Every control runs only once
-// a harmless spawn proved the recorder armed (round 1's F1: unfenced, a control IS the chain) and --permission was proved ON by
-// effect, and a control not run says which. NOT ARMED, named so they are not assumed (round 4, note 7): the SIGKILL 5 s after
-// the SIGTERM (the fake dies at the first signal, and the suite has no SIGTERM handler today), and the watchdog's own SIGTERM
-// handler (spawnSync's backstop; reasoned: without it the suite runs on unparented).
+// child_process call (and ChildProcess.prototype.spawn, process.execve where Node has it, and worker_threads' Worker) and answers
+// with a fake child, and `--permission`, under which a real spawn, execve or Worker throws ERR_ACCESS_DENIED (measured, Node 24).
+// Every call is counted (review F2: a recorder that exited at the first call saw no respawn after it). Legs: by its path, and by
+// -e (boot's way), each with the fake exiting 0, exiting 7 (round 2's G2), dying by SIGKILL (11-30's death was oomd's), dying by
+// SIGKILL while a child of its holds its stderr (round 5's F1: then `close` comes 300 ms after `exit`, and a re-run queued in the
+// exit handler happens), hanging until killed (round 3's F1), and TALKING (round 4's F1) - and, by -e, talking while the whole
+// process stalls 700 ms just before the watchdog's first check (round 5's F4), and dying by SIGKILL while an ORPHAN holds its
+// stderr past the watchdog's own 3 s cutoff (round 6's F6: the real suite's shape; a re-run keyed on how long the close lags the
+// exit was green on a lag of 300 ms).
+// 🔴 ROUND 6: "RUNS THE SUITE" IS THE SHIPPED CALL, BYTE FOR BYTE (five rounds running, A134 was green on a watchdog that re-ran
+// the suite; round 5's table of Node's options was patched by round 6's review three ways - `_` read as `-`, `some` for `every`,
+// fork's default execArgv - and a seventh round would patch it again). bin/boot.mjs makes exactly one call, `spawn(process.execPath,
+// [file], { stdio: ["ignore", "pipe", "pipe"] })`, and never touches process.env. So a run passes only with exactly ONE call over
+// the watchdog's life (`once`) and that call exactly the shipped one (`call`, named by its first difference): kind spawn (not
+// fork, execFile, exec, a sync kind, execve, a Worker), command === process.execPath, arguments exactly [the suite], option keys
+// exactly ["stdio"] (own enumerable: the only ones spawn reads, measured) with the shipped value, and its EFFECTIVE env (the one it
+// passes, else process.env at the call) equal to the watchdog's env at its start. No option table, nothing to spell wrong: an
+// honest change of the call reddens this arm and the arm is updated deliberately, in review - the safe side. Then its own
+// PERMISSION line saying the fence held IN THAT RUN (`fence`), the exit passed on (`exit`), its line where it has one (`line`: the
+// tagged kill and silent lines boot reads), both streams forwarded and never "silent" (`stdout`, `stderr`, `silent`), the stall
+// actually made (`stall`), no uncaught error (`uncaught`). "Itself" (its path, its code) is only how a rejected call is DESCRIBED.
+// 🔴 THE FENCE MUST NOT CHANGE THE WORLD (round 6, F2): under a bare --permission every fs write threw, so a re-run gated on a
+// write ("one more try after oomd, a marker so it never loops") was unreachable here and ran the suite twice under boot. Each run
+// now has its own box inside the sandbox, writable (`--allow-fs-write`), and its cwd, TMPDIR and HOME (os.tmpdir(), os.homedir())
+// in it; its PERMISSION line says writes reach the box and nothing outside it. RESIDUE, NAMED: a write to an absolute path
+// outside the box still throws here and succeeds under boot.
+// 🔴 ROUND 7 (review 7: every finding a world the arm never PRESENTED - an ending, a lag, a key, a place, a route it lacked):
+// the suite's own red (its closing line, then exit 1: "a red run may be a flake, run it once more") and V8's heap death (SIGABRT,
+// a FAKE's death: no real process aborts, no core) are legs (F1); a second orphan, 2 900 ms, UNDER the 3 s cutoff, arms the CLOSE
+// side as SIGORPH (4 000 ms, past it) arms the finish side (F2); the env is read with for...in, the way spawn reads it, inherited
+// keys included (F3); each run's suite is its own copy at <box>/test/attack.mjs (boot's own layout) and XDG_RUNTIME_DIR is the
+// box, so a marker beside the suite or there lands as under boot (F4); the suite file prints a line of its own, and that line
+// in a run's output is the suite run INSIDE the watchdog - an import(), a require, a vm - with no call at all (`inproc`, F6); a
+// cell changes an env VALUE (F7); the hang legs' ceiling is 999 ms, so they end at the first check (F10). "Two fences, each
+// enough alone" is now proved fence by fence (F5): the recorder ALONE (no --permission) records every route it hooks, each under
+// a try - spawnSync, fork, the exec family, ChildProcess.prototype.spawn and process.binding (which it now hooks too) - and
+// --permission ALONE (no recorder) refuses each of those routes; a hook removed is a real (harmless) call the recorder missed.
+// NAMED, NOT ARMED (review 7): a marker at a literal absolute path outside the box, `/tmp` first (F4's residue: it throws here);
+// a threshold in the close handler between 2.9 s and the 3 s cutoff (F2: 100 ms); an in-process run whose output is swallowed (a
+// vm context with its own console: F6); a watchdog that READS whether it is fenced (`process.permission`, `--permission` in its
+// execArgv, the recorder in require.cache: F11 - nothing short of dropping a fence closes it); the talk legs arm a ceiling read
+// too small only for a check interval under the talk's 1.4 s, and with the check between the talk's 5th and 6th lines the stall
+// leg loses its gap about 1 run in 3 (F8: past ~1.4 s a ceiling read too small is red only by `stall`, the instrument's name);
+// routes neither fence enumerates (an addon, WASI, the inspector); a death by an ending no leg presents (the legs end by exit 0,
+// 1, 7, SIGKILL three ways, SIGABRT, a kill by the watchdog, a talk).
+// The fake is the suite's double, MEASURED (round 5's F1b): one real harmless child per scenario, outside the fences, against the
+// fake's run of the same probe, field by field. The VERDICT's controls go through the verdict the legs use (round 5's F2): a matrix
+// of one-fault records, every conjunct and every variant of the call on every leg, each rejected through the check's own
+// composition (`legsHold133`) for exactly that fault; and fixed snippets, each a real broken watchdog one fault from a leg. NOT
+// ARMED, named so they are not assumed: the SIGKILL 5 s after the SIGTERM and the watchdog's own SIGTERM handler (round 4, note
+// 7); a branch keyed on the suite's AGE (the fake lives 1.5 s, the suite ~1 000 s: only a fake clock would reach it, round 5 IW6);
+// a ceiling read too small by less than 125 ms / 600 ms (the talk legs hold every check to a 125 ms gap); timers from
+// timers/promises and Timeout.refresh() (the pacing wraps setInterval/setTimeout only); process.chdir before the call; and the
+// round 7 residues named above.
 {
 	const d133 = mkdtempSync(join(tmpdir(), "comm-attack-watchdog-"))
 	atExit(() => { try { rmSync(d133, { recursive: true, force: true }) } catch {} })
@@ -12087,77 +12116,221 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	const cookable133 = raw133 !== null && !raw133.includes("${") && !raw133.includes("\r") &&
 		[...raw133.matchAll(/\\([\s\S])/g)].every((m) => m[1] === "\\" || m[1] === "n")
 	const body133 = cookable133 ? raw133.replace(/\\([\s\S])/g, (_, c) => (c === "n" ? "\n" : c)) : null
-	const stub133 = join(d133, "record.cjs"), suite133 = join(d133, "suite.mjs")
+	// suite133 is a TOKEN, never a file: `run133` hands each run its own copy of the suite at <box>/test/attack.mjs (round 7, F4).
+	const stub133 = join(d133, "record.cjs"), suite133 = "<the suite>", real133 = join(d133, "real.cjs")
+	// The suite file's own line (round 7, F6): the fake never runs the suite, so this line in a run's output is the suite's code
+	// run INSIDE the watchdog (an import(), a require, a vm) - a run of the suite that is no call at all.
+	const SUITE_LINE133 = "A134 THE SUITE FILE RAN", SUITE_SRC133 = `console.log(${JSON.stringify(SUITE_LINE133)})\n`
+	// Boot's tag (bin/boot.mjs, F3): its third argument, printed in every line the watchdog writes, never handed to the suite.
+	// GAP133: every watchdog timer that fires while the fake talks runs at least this long after the fake's last line (F8).
+	// ORPHAN133: how long SIGORPH's orphan holds stderr - past the watchdog's own 3 s cutoff after the exit (F6): the FINISH side.
+	// ORPHAN2_133: SIGORPH2's, UNDER the cutoff (round 7, F2): the CLOSE side, a close that lags the exit by 2.9 s.
+	const tag133 = randomUUID().replace(/-/g, "").slice(0, 16), STALL133 = 700, GAP133 = 125, ORPHAN133 = 4000, ORPHAN2_133 = 2900
+	const PERM133 = "child=false worker=false fs.write=box"
+	// The suite's own red (round 7, F1): test/attack.mjs ends a red run with this line, then exit 1 (`finish`).
+	const RED133 = ["  ✗ A1 an arm that failed", "", "✗ 1 adversarial check(s) FAILED"]
 	// What the talking fake writes, tick by tick, on each stream: ONE list, for the fake that writes it and the leg that wants it.
 	const talk133 = [1, 2, 3, 4, 5, 6].map((i) => ({ out: [`  ✓ A${i} talking`, ...(i === 2 ? ["  ✗ A0 a red line"] : [])], err: [`talk-err ${i}`] }))
 	const talkOut133 = talk133.flatMap((t) => t.out), talkErr133 = talk133.flatMap((t) => t.err)
-	// The fake is the real suite's double on every axis the watchdog reads (round 4). Its death comes from A134_FAKE_EXIT: a number
-	// is its exit code (G2), SIG a death by SIGKILL, hang no death until it is killed, then by that signal, once (F1), talk the list
-	// above every 250 ms, then exit 0 - or the kill. Its pid is past pid_max (2^22, so ESRCH for it and its group even unrouted;
-	// round 4's F3: G3's undefined made `process.kill(c.pid)` throw inside the watchdog's own try, and the fake was never killed),
-	// and process.kill on it or its negative is its kill (signal 0 only asks); a ref'd handle holds the loop until it dies, as a
-	// real child's pipes do (an unref'd interval let the watchdog exit). Its streams are PassThrough (F2). Recorded with the call
-	// (F3): fork's execArgv unless it is process.execArgv itself, absent or the same array (the one Node strips the eval from), and
-	// any env.NODE_OPTIONS. process.execve is a call too, then exit 97: the image it would replace (round 4's F2); and so is a Worker,
-	// then exit 96 (the same class, built with round 4: unrecorded, --permission made it a throw a `try` hides). The fake says
-	// "spawn" on the next tick, as a real child does, before any death (a safe refactor waiting for it hung on the round-3 fake).
+	// THE RECORDER AND ITS FAKE. The fake's life comes from A134_FAKE_EXIT (the call's own env first, so one probe can drive many):
+	// a number is its exit code; red the suite's own red (RED133 on stdout, then exit 1); SIG a death by SIGKILL; ABRT a death by
+	// SIGABRT (V8's heap exhaustion: an emitted death, no process aborts); SIGKID a SIGKILL while a child of its holds its stderr
+	// 300 ms; SIGORPH the same with the orphan holding it ORPHAN133 ms, SIGORPH2 ORPHAN2_133 ms; RT a death by signal 34, which Node
+	// reports as exit 0 (measured); hang no death
+	// until a signal; talk the list above, its first line at 125 ms and then every 250 ms, then exit 0; talk2 its first two ticks
+	// (the differential's); burst the whole list at once, then exit 0; stall the talk, and the whole process stalled 700 ms
+	// (Atomics.wait: no CPU) before the first watchdog timer that fires.
+	// Like a real ChildProcess (each measured, and compared by the differential below): `spawn` on the next tick; `killed` set by a
+	// kill that was sent, even of signal 0; a kill by number reports the signal's NAME, an unknown one throws ERR_UNKNOWN_SIGNAL,
+	// a signal with no name (34) is exit 0; process.kill on its pid kills it without `killed`; stdin/stdout/stderr streams exactly
+	// where stdio says "pipe", the parent's own where "inherit"; the streams end BEFORE `exit`, `close` comes later (two turns, or
+	// 300 ms / ORPHAN133 ms when a child holds stderr); its pipes hold the loop until `close`; its pid is past pid_max.
+	// Recorded with each call (round 6, D1): its kind, its command and arguments (a non-string recorded as such), its option keys
+	// (own enumerable: spawn honors no inherited and no non-enumerable option, measured), its stdio as JSON, and its EFFECTIVE env -
+	// the `env` it passes, else process.env at the call, read with for...in as spawn reads it: an Object.prototype key reaches the
+	// child (round 7, F3, measured). START is the watchdog's env at its start, before its code runs. ChildProcess.prototype.spawn
+	// and process.binding("spawn_sync" / "process_wrap") are recorded and then refused by a throw, as --permission refuses them
+	// (round 7, F5): under a try the call is still on the record.
+	// PACING, in the talking lives only (round 5's F4, round 6's F8): a watchdog timer that fires more than 100 ms LATE (a stall
+	// spanned its due time) first lets a talking fake say its next line - the order a real suite's pipe would have had - so no stall
+	// reads as silence; and every watchdog timer that fires while a fake talks runs at least GAP133 ms after the fake's last line
+	// (DEFER), so a check never shares a moment with a line: the gap it measures is never 0, and a ceiling read 1000x too small
+	// trips at the first check, paused or not (round 6's review: 1 of 8 such runs red when paused). And a talking fake holds its
+	// end while a check is held, so the held check always measures the talk (round 6's own sweep: a pause just before the talk's
+	// one check let the overdue last line end the talk first - the ceiling read 1000x too small green, 4 of 4).
 	writeFileSync(stub133, [
-		`const cp = require("child_process"), { EventEmitter } = require("events"), { PassThrough } = require("stream"), { writeSync } = require("fs")`,
-		`let n = 0, pid = 4194305; const mode = process.env.A134_FAKE_EXIT, fakes = new Map(), realKill = process.kill.bind(process), TALK = ${JSON.stringify(talk133)}`,
-		`const note = (argv, execArgv, nodeOptions) => { writeSync(1, "CALL " + JSON.stringify({ argv, execArgv, nodeOptions }) + "\\n"); if (++n >= 5) process.exit(99) }`,
-		`const nodeOpts = (env) => env && env.NODE_OPTIONS != null ? String(env.NODE_OPTIONS) : null`,
-		`const record = (k) => (cmd, args, opts) => {`,
-		`	if (args == null) args = []; else if (!Array.isArray(args)) { opts = args; args = [] }`,
-		`	const o = opts !== null && typeof opts === "object" ? opts : {}`,
-		`	const execArgv = k === "fork" && Array.isArray(o.execArgv) && o.execArgv !== process.execArgv ? o.execArgv.map(String) : null`,
-		`	note([k, String(cmd), ...args.map(String)], execArgv, nodeOpts(o.env))`,
-		`	const c = new EventEmitter(); let dead = false`,
-		`	c.stdin = null; c.stdout = new PassThrough(); c.stderr = new PassThrough(); c.exitCode = null; c.signalCode = null; c.pid = pid++; fakes.set(c.pid, c); process.nextTick(() => c.emit("spawn"))`,
-		`	const hold = setInterval(() => {}, 1 << 30); c.ref = () => { hold.ref() }; c.unref = () => { hold.unref() }`,
-		`	const die = (code, sig) => { dead = true; clearInterval(hold); fakes.delete(c.pid); setImmediate(() => { c.exitCode = code; c.signalCode = sig; c.emit("exit", code, sig); c.stdout.end(); c.stderr.end(); c.emit("close", code, sig) }) }`,
-		`	c.kill = (sig) => { if (dead) return false; if (sig !== 0 && (mode === "hang" || mode === "talk")) die(null, sig || "SIGTERM"); return true }`,
-		`	if (mode === "talk") { let i = 0; const tk = setInterval(() => { if (dead) return clearInterval(tk); const t = TALK[i++]; for (const l of t.out) c.stdout.write(l + "\\n"); for (const l of t.err) c.stderr.write(l + "\\n"); if (i === TALK.length) { clearInterval(tk); die(0, null) } }, 250) }`,
-		`	else if (mode === "SIG") die(null, "SIGKILL"); else if (mode !== "hang") die(Number(mode), null)`,
+		`const cp = require("child_process"), { EventEmitter } = require("events"), { PassThrough } = require("stream"), { writeSync } = require("fs"), os = require("os"), timers = require("timers"), path = require("path")`,
+		`const pm = process.permission, W = (p) => pm.has("fs.write", path.join(p, "x"))`,
+		`const box = !!pm && [process.cwd(), os.tmpdir(), os.homedir()].every(W) && ![__dirname, path.dirname(__dirname), "/"].some(W)`,
+		`writeSync(1, "PERMISSION " + (pm ? "child=" + pm.has("child") + " worker=" + pm.has("worker") + " fs.write=" + (box ? "box" : String(W("/"))) : "off") + "\\n")`,
+		`const MAX = Number(process.env.A134_MAX_CALLS) || 5; delete process.env.A134_MAX_CALLS`,
+		`const snap = (e) => { const o = {}, ks = []; for (const k in e) ks.push(k); for (const k of ks.sort()) if (e[k] !== undefined) o[k] = String(e[k]); return o }`,
+		`writeSync(1, "START " + JSON.stringify(snap(process.env)) + "\\n")`,
+		`let n = 0, pid = 4194305; const MODE = process.env.A134_FAKE_EXIT, fakes = new Map(), realKill = process.kill.bind(process), TALK = ${JSON.stringify(talk133)}, STALL = ${STALL133}, GAP = ${GAP133}, ORPHAN = ${ORPHAN133}, ORPHAN2 = ${ORPHAN2_133}, RED = ${JSON.stringify(RED133)}`,
+		`const RSI = setInterval, RST = setTimeout, RCI = clearInterval, RCT = clearTimeout, NAMES = {}; for (const [k, v] of Object.entries(os.constants.signals)) NAMES[v] = k`,
+		`const unknown = (s) => { const e = new TypeError("Unknown signal: " + s); e.code = "ERR_UNKNOWN_SIGNAL"; return e }`,
+		`const sigName = (s) => { if (s === undefined) return "SIGTERM"; if (s === 0) return 0; if (typeof s === "number") { if (NAMES[s]) return NAMES[s]; throw unknown(s) } const u = String(s).toUpperCase(); if (os.constants.signals[u] !== undefined) return u; throw unknown(s) }`,
+		`const envOf = (o) => (o.env && typeof o.env === "object" ? o.env : process.env)`,
+		`const str = (x) => (typeof x === "string" ? x : { notAString: typeof x })`,
+		`const json = (x) => { try { return JSON.stringify(x) ?? null } catch { return "<not JSON>" } }`,
+		`const note = (call) => { writeSync(1, "CALL " + JSON.stringify(call) + "\\n"); if (++n >= MAX) process.exit(99) }`,
+		`const stdioOf = (k, o) => { const s = o.stdio === undefined ? (k === "fork" && !o.silent ? "inherit" : "pipe") : o.stdio; const a = typeof s === "string" ? [s, s, s] : Array.isArray(s) ? s : []; return [0, 1, 2].map((i) => (a[i] == null ? "pipe" : a[i])) }`,
+		`let spoke = 0, pending = 0; const DEATH = { SIG: [null, "SIGKILL"], SIGKID: [null, "SIGKILL"], SIGORPH: [null, "SIGKILL"], SIGORPH2: [null, "SIGKILL"], ABRT: [null, "SIGABRT"], RT: [0, null] }`,
+		`const fake = (k, cmd, args, o, env) => {`,
+		`	const mode = env.A134_FAKE_EXIT != null ? String(env.A134_FAKE_EXIT) : MODE, st = stdioOf(k, o), c = new EventEmitter()`,
+		`	const io = (i) => (st[i] === "pipe" || st[i] === "overlapped" ? new PassThrough() : null)`,
+		`	c.stdin = io(0); c.stdout = io(1); c.stderr = io(2); c.stdio = [c.stdin, c.stdout, c.stderr]`,
+		`	const sink = (i) => c.stdio[i] || (st[i] === "inherit" ? (i === 1 ? process.stdout : process.stderr) : null)`,
+		`	c.pid = pid++; c.killed = false; c.exitCode = null; c.signalCode = null; c.connected = k === "fork"; c._talking = false; c._stall = mode === "stall"`,
+		`	c.spawnfile = k === "fork" ? String(o.execPath || process.execPath) : o.shell ? "/bin/sh" : String(cmd)`,
+		`	c.spawnargs = k === "fork" ? [c.spawnfile, String(cmd), ...args.map(String)] : o.shell ? ["/bin/sh", "-c", [cmd, ...args].join(" ")] : [o.argv0 || String(cmd), ...args.map(String)]`,
+		`	fakes.set(c.pid, c); process.nextTick(() => c.emit("spawn"))`,
+		`	const hold = RSI(() => {}, 1 << 30); c.ref = () => { hold.ref() }; c.unref = () => { hold.unref() }`,
+		`	const held = mode === "SIGKID" ? 300 : mode === "SIGORPH" ? ORPHAN : mode === "SIGORPH2" ? ORPHAN2 : 0, ticks = mode === "talk2" ? TALK.slice(0, 2) : TALK`,
+		`	let dead = false, ticker = null, i = 0`,
+		`	const end = (s) => { if (s) s.end() }`,
+		`	const die = (code, sig) => {`,
+		`		if (dead) return; dead = true; c._talking = false; if (ticker) RCI(ticker); fakes.delete(c.pid)`,
+		`		setImmediate(() => { end(c.stdout); if (!held) end(c.stderr); setImmediate(() => {`,
+		`			c.exitCode = code; c.signalCode = sig; c.emit("exit", code, sig)`,
+		`			const close = () => { RCI(hold); c.emit("close", code, sig) }`,
+		`			if (held) RST(() => { end(c.stderr); setImmediate(close) }, held); else setImmediate(() => setImmediate(close))`,
+		`		}) })`,
+		`	}`,
+		`	const signal = (s) => { if (dead || s === 0) return; const name = typeof s === "number" ? NAMES[s] || null : s; die(name ? null : 0, name) }`,
+		`	c._signal = signal`,
+		`	c.kill = (s) => { const name = sigName(s); if (dead) return false; c.killed = true; signal(name); return true }`,
+		`	const say = (t) => { const o1 = sink(1), o2 = sink(2); for (const l of t.out) if (o1) o1.write(l + "\\n"); for (const l of t.err) if (o2) o2.write(l + "\\n") }`,
+		`	const last = () => { if (!dead) { if (pending > 0) RST(last, 5); else die(0, null) } }`,
+		`	const tick = () => { if (dead) return; say(ticks[i++]); spoke = Date.now(); if (i === ticks.length) last() }`,
+		`	c._speak = (late) => { writeSync(1, "SPOKE " + late + " ms late\\n"); tick() }`,
+		`	if (mode === "talk" || mode === "stall" || mode === "talk2") { c._talking = true; ticker = RST(() => { tick(); if (!dead) ticker = RSI(tick, 250) }, 125) }`,
+		`	else if (mode === "burst") setImmediate(() => { for (const t of TALK) say(t); die(0, null) })`,
+		`	else if (mode === "red") setImmediate(() => { const o1 = sink(1); if (o1) for (const l of RED) o1.write(l + "\\n"); die(1, null) })`,
+		`	else if (mode !== "hang") setImmediate(() => (DEATH[mode] ? die(...DEATH[mode]) : die(Number(mode), null)))`,
 		`	return c`,
 		`}`,
+		`const record = (k) => (cmd, args, opts) => {`,
+		`	if (typeof args === "function" || args == null) args = []; else if (!Array.isArray(args)) { opts = args; args = [] }`,
+		`	const o = opts !== null && typeof opts === "object" ? opts : {}, env = envOf(o)`,
+		`	note({ kind: k, cmd: str(cmd), args: args.map(str), keys: Object.keys(o), stdio: o.stdio === undefined ? null : json(o.stdio), env: snap(env) })`,
+		`	return fake(k, cmd, args, o, env)`,
+		`}`,
 		`for (const k of ["spawn", "spawnSync", "fork", "exec", "execSync", "execFile", "execFileSync"]) cp[k] = record(k)`,
-		`cp.ChildProcess.prototype.spawn = function () { writeSync(1, 'CALL {"argv":["ChildProcess.spawn"]}\\n'); process.exit(98) }`,
-		`process.execve = (file, args, env) => { note(["execve", String(file), ...(Array.isArray(args) ? args : []).map(String)], null, nodeOpts(env)); process.exit(97) }`,
-		`const wt = require("worker_threads"); wt.Worker = function (file, opts) { note(["Worker", String(file), ...(opts && Array.isArray(opts.argv) ? opts.argv : []).map(String)], null, null); process.exit(96) }`,
-		`process.kill = (p, sig) => { const c = fakes.get(Math.abs(Number(p))); if (!c) return realKill(p, sig); c.kill(sig === undefined ? "SIGTERM" : sig); return true }`,
+		`const bare = (kind, file, args, env) => ({ kind, cmd: str(file), args: (Array.isArray(args) ? args : []).map(str), keys: [], stdio: null, env: snap(env || process.env) })`,
+		`const refused = (what) => { const e = new Error("Access to this API has been restricted (" + what + ", recorded by A134)"); e.code = "ERR_ACCESS_DENIED"; return e }`,
+		`cp.ChildProcess.prototype.spawn = function (o) { const x = o && typeof o === "object" ? o : {}; note(bare("ChildProcess.spawn", x.file, x.args, null)); throw refused("ChildProcess") }`,
+		`const RB = process.binding; process.binding = function (name) { if (name === "spawn_sync" || name === "process_wrap") { note(bare("process.binding(" + name + ")", "", [], null)); throw refused(name) } return RB.apply(process, arguments) }`,
+		`if (typeof process.execve === "function") process.execve = (file, args, env) => { note(bare("execve", file, args, env)); process.exit(97) }`,
+		`const wt = require("worker_threads"); wt.Worker = function (file, opts) { note(bare("Worker", String(file), opts && opts.argv, null)); process.exit(96) }`,
+		`process.kill = (p, sig) => { const c = fakes.get(Math.abs(Number(p))); if (!c) return realKill(p, sig); c._signal(typeof sig === "number" ? sig : sigName(sig)); return true }`,
+		`if (MODE === "talk" || MODE === "stall") {`,
+		`	let stalled = false; const cleared = new WeakSet(), talking = () => [...fakes.values()].filter((c) => c._talking)`,
+		`	const wrapT = (real) => function (fn, ms, ...rest) {`,
+		`		if (typeof fn !== "function") return real(fn, ms, ...rest)`,
+		`		const every = Math.max(1, Number(ms) || 1); let due = Date.now() + every`,
+		`		const h = real(function (...a) {`,
+		`			if (talking().some((c) => c._stall) && !stalled) { stalled = true; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, STALL); writeSync(1, "STALL " + STALL + " ms\\n") }`,
+		`			const late = Date.now() - due; due = Date.now() + every`,
+		`			if (late > 100) for (const c of talking()) c._speak(late)`,
+		`			const run = () => { if (cleared.has(h)) return; const g = Date.now() - spoke; if (talking().length && g < GAP) { writeSync(1, "DEFER " + (GAP - g) + " ms\\n"); pending++; RST(() => { pending--; run() }, GAP - g); return } fn.apply(this, a) }`,
+		`			run()`,
+		`		}, ms, ...rest)`,
+		`		return h`,
+		`	}`,
+		`	global.setInterval = timers.setInterval = wrapT(RSI); global.setTimeout = timers.setTimeout = wrapT(RST)`,
+		`	global.clearInterval = timers.clearInterval = (h) => { if (h && typeof h === "object") cleared.add(h); return RCI(h) }`,
+		`	global.clearTimeout = timers.clearTimeout = (h) => { if (h && typeof h === "object") cleared.add(h); return RCT(h) }`,
+		`}`,
 		``].join("\n"))
-	writeFileSync(suite133, "console.log('the suite ran')\n")
+	// The differential's REAL child (F1b): the fake's lives, lived by a real node process outside the fences - each ends by itself
+	// within 5 s (hang: killed by the probe at once), and SIGKID's grandchild is a node that sleeps 300 ms holding its stderr.
+	writeFileSync(real133, [
+		`const m = process.env.A134_FAKE_EXIT, TALK = ${JSON.stringify(talk133)}`,
+		`if (m === "0") process.exit(0); else if (m === "7") process.exit(7); else if (m === "SIG") process.kill(process.pid, "SIGKILL"); else if (m === "RT") process.kill(process.pid, 34)`,
+		`else if (m === "SIGKID") { require("child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 300)"], { stdio: ["ignore", "ignore", "inherit"] }); process.kill(process.pid, "SIGKILL") }`,
+		`else if (m === "hang") setTimeout(() => {}, 5000)`,
+		`else if (m === "talk2") { let i = 0; const tick = () => { const k = TALK[i++]; for (const l of k.out) process.stdout.write(l + "\\n"); for (const l of k.err) process.stderr.write(l + "\\n"); if (i === 2) process.exit(0) }; setTimeout(() => { tick(); setInterval(tick, 250) }, 125) }`,
+		`else process.exit(3)`, ``].join("\n"))
 	// Round 4, note 6: with NODE_OPTIONS=--allow-child-process, `node --permission` spawns for real (measured), so the caller's
-	// environment could open the fence; it is deleted from every run. `bare` runs with no recorder: the fence probe, alone.
-	const env133 = { ...process.env }; delete env133.NODE_OPTIONS; delete env133.A134_EXECVE_ONCE
-	const run133 = (code, mode, fake, ...args) => {
-		const wd = join(d133, `wd-${mode}-${randomUUID().slice(0, 6)}.cjs`)
-		if (!code) return { status: null, calls: [], wd, code, stdout: "", stderr: "no code", timedOut: false }
+	// environment could open the fence; it is deleted from every run, as are the recorder's own variables.
+	const env133 = { ...process.env }; for (const k of ["NODE_OPTIONS", "A134_EXECVE_ONCE", "A134_TAG", "A134_FAKE_EXIT", "A134_MAX_CALLS"]) delete env133[k]
+	// One run of `code`: by its path or by -e, under BOTH fences (`--permission` and the recorder), `bare` without the recorder (the
+	// fence probe), `unfenced` without --permission (ONE fixed harmless snippet, the fence fault's own control: it spawns only
+	// through the recorder). Its own BOX (F2): writable, its cwd, TMPDIR and HOME; `write` "all" or "none" widens or drops that grant
+	// (the two controls of the PERMISSION line's box). Its PERMISSION and START lines are what the recorder saw in THIS run.
+	// Round 7 (F4): its own copy of the suite, at <box>/test/attack.mjs (boot's layout: the cwd the tree, the suite in its test/),
+	// handed to it wherever its arguments say suite133; and XDG_RUNTIME_DIR the box - a marker beside the suite or in the runtime
+	// dir lands as under boot, where it is written.
+	// Round 7 (F10): `run133p` is the same run, spawned BESIDE the others and read when it closes - for the legs that only wait
+	// (the two orphans: ~3 s each on the watchdog's cutoff), as the differential's real side already runs (round 6, F9 (a)). Its
+	// pipes are read at the end: a run's output waits in them meanwhile (~15 KB here; a pipe holds 64 KB).
+	let n133 = 0
+	const prep133 = (code, mode, fake, args, opt) => {
+		const wd = join(d133, `wd-${mode}-${randomUUID().slice(0, 6)}.cjs`), box = join(d133, `box-${++n133}`), suite = join(box, "test", "attack.mjs")
+		if (!code) return { early: { status: null, calls: [], wd, code, suite, stdout: "", stderr: "no code", timedOut: false, perm: null, start: null } }
 		if (mode === "file") writeFileSync(wd, code)
-		const r = spawnSync(process.execPath, ["--permission", "--allow-fs-read=*", ...(fake === "bare" ? [] : ["-r", stub133]), ...(mode === "file" ? [wd] : ["-e", code]), ...args],
-			{ cwd: d133, encoding: "utf8", timeout: 10_000, killSignal: "SIGKILL", env: { ...env133, A134_FAKE_EXIT: String(fake) } })
-		const calls = [...(r.stdout || "").matchAll(/^CALL (.*)$/gm)].map((m) => { try { const c = JSON.parse(m[1]); if (Array.isArray(c.argv)) return c } catch {} return { argv: ["unreadable"] } })
-		return { status: r.status, calls, wd, code, stdout: r.stdout || "", stderr: r.stderr || "", timedOut: !!r.error && r.error.code === "ETIMEDOUT" }
+		mkdirSync(join(box, "test"), { recursive: true }); writeFileSync(suite, SUITE_SRC133)
+		const fence = opt.unfenced ? [] : ["--permission", "--allow-fs-read=*", ...(opt.write === "none" ? [] : [`--allow-fs-write=${opt.write === "all" ? "*" : box}`])]
+		return { wd, code, suite, argv: [...fence, ...(fake === "bare" ? [] : ["-r", stub133]), ...(mode === "file" ? [wd] : ["-e", code]), ...args.map((a) => (a === suite133 ? suite : a))],
+			o: { cwd: box, env: { ...env133, TMPDIR: box, HOME: box, XDG_RUNTIME_DIR: box, A134_FAKE_EXIT: String(fake), ...(opt.maxCalls ? { A134_MAX_CALLS: String(opt.maxCalls) } : {}) } } }
 	}
-	// Itself: its own path, its own code, or an eval flag (G1) - a node flag among the arguments it did not get from boot - in
-	// the call's arguments, in fork's execArgv, or in NODE_OPTIONS (F3). Says where it was seen; "" when it was not.
-	const selfIn = (r, xs) => { const f = xs.find((x) => ["-e", "--eval", "-p", "--print"].includes(x)); return xs.includes(r.wd) ? "its own path" : xs.includes(r.code) ? "its own code" : f ? `the eval flag ${f}` : "" }
+	const read133 = (p, status, stdout, stderr, timedOut) => {
+		const calls = [...stdout.matchAll(/^CALL (.*)$/gm)].map((m) => { try { const c = JSON.parse(m[1]); if (c && typeof c.kind === "string") return c } catch {} return { kind: "unreadable" } })
+		let start = null; try { start = JSON.parse((/^START (.*)$/m.exec(stdout) || [])[1]) } catch {}
+		return { status, calls, wd: p.wd, code: p.code, suite: p.suite, stdout, stderr, timedOut, perm: (/^PERMISSION (.*)$/m.exec(stdout) || [])[1] || null, start }
+	}
+	const run133 = (code, mode, fake, args = [], opt = {}) => {
+		const p = prep133(code, mode, fake, args, opt); if (p.early) return p.early
+		const r = spawnSync(process.execPath, p.argv, { ...p.o, encoding: "utf8", timeout: 10_000, killSignal: "SIGKILL" })
+		return read133(p, r.status, r.stdout || "", r.stderr || "", !!r.error && r.error.code === "ETIMEDOUT")
+	}
+	const run133p = (code, mode, fake, args = [], opt = {}) => new Promise((res) => {
+		const p = prep133(code, mode, fake, args, opt); if (p.early) return res(p.early)
+		const c = spawn(process.execPath, p.argv, p.o); let out = "", err = "", late = false
+		c.stdin.end(); c.stdout.setEncoding("utf8"); c.stderr.setEncoding("utf8"); c.stdout.on("data", (d) => { out += d }); c.stderr.on("data", (d) => { err += d })
+		const kill = setTimeout(() => { late = true; try { c.kill("SIGKILL") } catch {} }, 60_000)
+		c.on("error", (e) => { clearTimeout(kill); res(read133(p, null, out, `${err}\n${e && e.code}`, false)) })
+		c.on("close", (status) => { clearTimeout(kill); res(read133(p, status, out, err, late)) })
+	})
+	// THE CALL RULE (round 6, D1): the shipped call, and nothing else. "" is "a run of the suite"; otherwise its first difference,
+	// one line per difference so each can be mutated alone. No table of Node's options: the arguments are [the suite], or not.
+	const STDIO133 = JSON.stringify(["ignore", "pipe", "pipe"]), KEYS133 = JSON.stringify(["stdio"])
+	// A description never throws: JSON.stringify(undefined) is undefined (round 6's own mutant D1a crashed the arm through it).
+	const js133 = (x) => String(JSON.stringify(x))
+	const envDiff133 = (a, b) => { for (const k of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) if (a[k] !== b[k]) return `${k} ${!(k in a) ? "added" : !(k in b) ? "removed" : "changed"}`; return "" }
+	// `r` is the run the call was recorded in: its START env and its own suite (round 7, F4).
+	const callWhy133 = (c, r) => {
+		if (c.kind !== "spawn") return `${c.kind === "execve" ? "execve (it replaces the watchdog)" : c.kind === "Worker" ? "a Worker (a thread)" : c.kind}, not spawn`
+		if (c.cmd !== process.execPath) return `the command ${js133(c.cmd).slice(0, 60)}, not process.execPath`
+		if (!Array.isArray(c.args) || c.args.length !== 1) return `${Array.isArray(c.args) ? c.args.length : "no"} argument(s) ${js133(c.args).slice(0, 70)}, not the suite alone`
+		if (c.args[0] !== r.suite) return `its argument ${js133(c.args[0]).slice(0, 60)}, not the suite`
+		if (JSON.stringify(c.keys) !== KEYS133) return `its options ${js133(c.keys).slice(0, 60)}, not stdio alone`
+		if (c.stdio !== STDIO133) return `its stdio ${String(c.stdio).slice(0, 60)}, not ${STDIO133}`
+		const e = envDiff133(r.start || {}, c.env || {}); if (e) return `its env is not the watchdog's at its start: ${e}`
+		return ""
+	}
+	const callFaults133 = (c, r) => { const w = callWhy133(c, r); return w ? [["call", w + (JSON.stringify([c.cmd, c.args, c.env]).includes(tag133) ? " (this run's tag handed to it)" : "")]] : [] }
+	// How a rejected call is DESCRIBED (never the detector): its own path, its own code, or an eval flag, wherever seen.
+	const selfIn = (r, xs) => { const f = xs.find((x) => ["-e", "--eval", "-p", "--print"].includes(x)); return xs.includes(r.wd) ? "its own path" : xs.some((x) => r.code && x.includes(r.code)) ? "its own code" : f ? `the eval flag ${f}` : "" }
 	const itself = (r, c) => {
-		const a = selfIn(r, c.argv); if (a) return a
-		const x = c.execArgv ? selfIn(r, c.execArgv) : ""; if (x) return `${x} in fork's execArgv`
-		const o = c.nodeOptions ? (c.nodeOptions.includes(r.wd) ? "its own path" : selfIn(r, c.nodeOptions.split(/\s+/))) : ""
-		return o ? `${o} in NODE_OPTIONS` : ""
+		const a = selfIn(r, [c.cmd, ...(Array.isArray(c.args) ? c.args : [])].map((x) => (typeof x === "string" ? x : ""))); if (a) return a
+		const no = c.env && c.env.NODE_OPTIONS; if (!no || (r.start && r.start.NODE_OPTIONS === no)) return ""
+		const o = no.includes(r.wd) ? "its own path" : selfIn(r, no.split(/\s+/)); return o ? `${o} in NODE_OPTIONS` : ""
 	}
 	// An uncaught error (round 4's F2): Node's trailer, or an error's own line over a stack frame.
 	const uncaught133 = (s) => /^Node\.js v\d+\.\d+\.\d+$/m.test(s) || /^[A-Za-z_.]*(Error|Exception)\b.*\n\s+at /m.test(s)
 	const lines133 = (s) => s.split("\n")
-	// The verdict, as faults: what a run did that its leg forbids, each by name; [] is a pass. Review F4: the suite among the
-	// arguments and the watchdog absent from every call - not their order. Round 4's F4: each fault has a verdict control below.
+	// The suite's code run inside the watchdog (round 7, F6): its file's own line, on either stream.
+	const inproc133 = (r) => lines133(`${r.stdout}\n${r.stderr}`).includes(SUITE_LINE133)
+	const set133 = (xs) => [...new Set(xs)].sort().join(" + ")
+	// THE VERDICT: what a run did that its leg forbids, each fault by name; [] is a pass. ONE function judges a leg (runsSuite), ONE
+	// the legs together (legsHold133, the check's own), ONE a refusal - and every control below goes through them (F2).
 	const faults133 = (r, f) => {
 		const x = [], cs = r.calls
+		if (r.perm !== PERM133) x.push(["fence", `--permission not as wanted in this run (${r.perm || "no PERMISSION line"})`])
 		if (cs.length !== 1) x.push(["once", `${cs.length} calls`])
-		if (!cs.some((c) => c.argv.includes(suite133))) x.push(["suite", "the suite not called"])
-		if (cs.some((c) => itself(r, c))) x.push(["itself", "itself called"])
+		for (const [code, why] of cs.flatMap((c) => callFaults133(c, r))) if (!x.some((y) => y[0] === code)) x.push([code, why])
 		if (r.status !== f.want) x.push(["exit", `exit ${r.status}, want ${f.want}`])
 		if (f.line && !f.line.test(r.stdout)) x.push(["line", "its line MISSING"])
 		if (f.talk) {
@@ -12165,132 +12338,367 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 			const no = talkOut133.filter((l) => !o.includes(l)).length, ne = talkErr133.filter((l) => !e.includes(l)).length
 			if (no) x.push(["stdout", `its stdout NOT forwarded (${no} of ${talkOut133.length} lines missing)`])
 			if (ne) x.push(["stderr", `its stderr NOT forwarded (${ne} of ${talkErr133.length} lines missing)`])
-			if (/^GATE-WATCHDOG silent/m.test(r.stdout)) x.push(["silent", "a talking suite read as silent"])
+			if (/^GATE-WATCHDOG (\S+ )?silent/m.test(r.stdout)) x.push(["silent", "a talking suite read as silent"])
 		}
+		if (f.stall && !/^STALL \d+ ms$/m.test(r.stdout)) x.push(["stall", "the stall was not made"])
 		if (uncaught133(r.stderr)) x.push(["uncaught", "died of an uncaught error"])
+		if (inproc133(r)) x.push(["inproc", "the suite's file ran inside the watchdog (no call)"])
 		return x
 	}
 	const runsSuite = (r, f) => faults133(r, f).length === 0
-	const refusal133 = (r) => [r.calls.length > 0 && ["called", `called ${r.calls.length}`], r.status !== 2 && ["exit", `exit ${r.status}, want 2`],
-		!/GATE-WATCHDOG usage/.test(r.stderr) && ["usage", "no usage line"], uncaught133(r.stderr) && ["uncaught", "died of an uncaught error"]].filter(Boolean)
-	const refuses = (r) => refusal133(r).length === 0
-	// G4: a run that is not as wanted names its error (a `.pipe` refactor, a denied write) - even when its exit happens to be the
-	// one wanted (a denied write exits 1, the SIGKILL leg's code) - the error's own line, not node's first, which is only
-	// `<file>:<line>` (measured on the `.pipe` mutant). The talking fake's own stderr lines are not an error.
+	const legsHold133 = (legs) => legs.every((l) => runsSuite(l.r, l))
+	const refusal133 = (r, f) => [r.perm !== PERM133 && ["fence", `--permission not as wanted in this run (${r.perm || "no PERMISSION line"})`], r.calls.length > 0 && ["called", `called ${r.calls.length}`],
+		r.status !== 2 && ["exit", `exit ${r.status}, want 2`], !f.usage.test(r.stderr) && ["usage", "no usage line"], uncaught133(r.stderr) && ["uncaught", "died of an uncaught error"],
+		inproc133(r) && ["inproc", "the suite's file ran inside the watchdog (no call)"]].filter(Boolean)
+	const refuses = (r, f) => refusal133(r, f).length === 0
+	const refusalsHold133 = (rs) => rs.every((x) => refuses(x.r, x))
+	// G4: a run that is not as wanted names its error - the error's own line, not node's first. The talking fake's own stderr
+	// lines are not an error.
 	const errLine = (s) => { const ls = s.split("\n"); return (ls.find((l) => /^[A-Za-z_.]*(Error|Exception)\b/.test(l)) || ls[0]).slice(0, 100) }
 	const said = (r, ok) => {
 		const st = lines133(r.stderr).filter((l) => !talkErr133.includes(l)).join("\n").trim()
-		return (r.calls.length ? r.calls.map((c) => { const s = itself(r, c); return s ? `ITSELF (${s})` : c.argv.includes(suite133) ? "the suite" : JSON.stringify(c.argv).slice(0, 80) }).join(" + ") : "nothing") +
+		return (r.calls.length ? r.calls.map((c) => { const why = callFaults133(c, r); if (!why.length) return "the suite"; const s = itself(r, c); return s ? `ITSELF (${s})` : `NOT THE SHIPPED CALL (${why[0][1].slice(0, 160)})` }).join(" + ") : "nothing") +
 			(r.timedOut ? " [still running at the 10 s timeout, killed]" : "") + (!ok && st ? ` [${uncaught133(st) ? "DIED OF AN UNCAUGHT ERROR" : "stderr"}: ${errLine(st)}]` : "")
 	}
 	const by133 = (mode) => (mode === "file" ? "by its path" : "by -e")
-	// The five lives of the suite, each by path and by -e. The hang's line is boot's own regex (bin/boot.mjs, `silentFor`). The
-	// talk: 1.5 s past a 600 ms ceiling, never 250 ms silent - so a clock never reset trips at the watchdog's first tick (1 s).
+	// THE DIFFERENTIAL'S REAL SIDE STARTS FIRST (round 6, F9 (a)): unfenced, harmless and independent of every leg, it runs while
+	// they do and is collected last (it was 1.6 s of waiting, back to back with its fake side). Its probe and scenarios are below.
+	const DIFF133 = [
+		{ id: "exit 0, stdio ignore/pipe/pipe", mode: "0", stdio: ["ignore", "pipe", "pipe"] }, { id: "exit 7, default stdio", mode: "7" },
+		{ id: "SIGKILL, stdio all pipe", mode: "SIG", stdio: ["pipe", "pipe", "pipe"] }, { id: "SIGKILL, a child holding stderr", mode: "SIGKID", stdio: ["ignore", "pipe", "pipe"], turn: true },
+		{ id: "signal 34", mode: "RT" }, { id: "kill by name", mode: "hang", kill: "SIGTERM" }, { id: "kill by number 15", mode: "hang", kill: 15 },
+		{ id: "kill(34), then SIGKILL", mode: "hang", kill: 34, then: "SIGKILL" }, { id: "process.kill(pid, SIGTERM)", mode: "hang", pkill: "SIGTERM" },
+		{ id: "process.kill(pid, 34)", mode: "hang", pkill: 34 }, { id: "exit 0, stdio inherit", mode: "0", stdio: "inherit" },
+		{ id: "talk, two ticks", mode: "talk2", stdio: ["ignore", "pipe", "pipe"] },
+	]
+	const diffProbe133 = `const cp = require("child_process"), suite = process.argv[1], SC = JSON.parse(process.argv[2]), res = {}; let left = SC.length
+const norm = (a) => (Array.isArray(a) ? a.map((x) => (x === suite ? "<suite>" : x === process.execPath ? "<node>" : x)) : typeof a)
+const one = (s, done) => {
+	const o = { env: { ...process.env, A134_FAKE_EXIT: s.mode } }; if (s.stdio) o.stdio = s.stdio
+	const c = cp.spawn(process.execPath, [suite], o), ev = [], data = { out: "", err: "" }, at = () => ({ exitCode: c.exitCode, signalCode: c.signalCode, killed: c.killed })
+	const ob = { pid: typeof c.pid, stdin: c.stdin ? "stream" : String(c.stdin), stdout: c.stdout ? "stream" : String(c.stdout), stderr: c.stderr ? "stream" : String(c.stderr), stdio: Array.isArray(c.stdio) ? c.stdio.length : typeof c.stdio,
+		connected: c.connected, spawnfile: norm([c.spawnfile])[0], spawnargs: norm(c.spawnargs), before: at(), methods: [typeof c.kill, typeof c.ref, typeof c.unref].join(",") }
+	let exited = false; const ends = { before: [], after: [] }
+	if (c.stdout) { c.stdout.on("data", (d) => { data.out += d }); c.stdout.on("end", () => ends[exited ? "after" : "before"].push("stdout")) }
+	if (c.stderr) { c.stderr.on("data", (d) => { data.err += d }); c.stderr.on("end", () => ends[exited ? "after" : "before"].push("stderr")) }
+	c.on("spawn", () => { ev.push("spawn"); const tell = (f) => { try { return String(f()) } catch (e) { return "threw " + e.code } }
+		if (s.kill !== undefined) ev.push("kill(" + s.kill + ") -> " + tell(() => c.kill(s.kill)) + ", killed " + c.killed)
+		if (s.then !== undefined) ev.push("kill(" + s.then + ") -> " + tell(() => c.kill(s.then)) + ", killed " + c.killed)
+		if (s.pkill !== undefined) ev.push("process.kill(pid, " + s.pkill + ") -> " + tell(() => process.kill(c.pid, s.pkill)) + ", killed " + c.killed) })
+	let micro = false
+	c.on("exit", (x, g) => { exited = true; ev.push("exit " + JSON.stringify([x, g]) + " " + JSON.stringify(at())); Promise.resolve().then(() => { micro = true }) })
+	c.on("close", (x, g) => { ev.push("close " + JSON.stringify([x, g])); const later = micro; setTimeout(() => { res[s.id] = { ...ob, events: ev, ends: { before: ends.before.sort(), after: ends.after.sort() }, later, out: data.out, err: data.err, killAfterClose: c.kill() }; done() }, 30) })
+}
+const talk = SC.filter((s) => s.mode === "talk2"), rest = SC.filter((s) => s.mode !== "talk2"), fin = () => { if (--left === 0) process.stdout.write("DIFF " + JSON.stringify(res) + "\\n") }
+for (const s of talk) one(s, fin)
+const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 1) }) }; next(0)`
+	const diffRealP133 = new Promise((res) => {
+		const c = spawn(process.execPath, ["-e", diffProbe133, real133, JSON.stringify(DIFF133)], { cwd: d133, env: env133, stdio: ["ignore", "pipe", "pipe"] })
+		let out = "", err = "", kill = null; c.stdout.on("data", (d) => { out += d }); c.stderr.on("data", (d) => { err += d })
+		kill = setTimeout(() => { try { c.kill("SIGKILL") } catch {} }, 20_000)
+		c.on("error", (e) => { clearTimeout(kill); res({ status: null, stdout: out, stderr: err, error: e }) })
+		c.on("close", (status) => { clearTimeout(kill); res({ status, stdout: out, stderr: err, error: null }) })
+	})
+	// The lives of the suite. The lines are boot's own grammar with boot's tag (bin/boot.mjs, `wd`). The talk: 1.4 s past a 600 ms
+	// ceiling, never 250 ms silent - so a clock never reset trips at the watchdog's first tick (1 s). The stall and orphan legs run
+	// by -e only (boot's way). Round 7: the suite's own red, exit 1 after its closing line (F1: a re-run "for a flake" keyed on
+	// either was green); a death by SIGABRT (F1: V8's heap exhaustion aborts); the second orphan, under the cutoff (F2); the hang
+	// legs' ceiling 999 ms, which trips at the first check, 1 000 ms, and never when read as seconds (F10: 1 001 waited for the
+	// second check in 3 runs of 4).
+	const killLineOf133 = (sig) => new RegExp(`^GATE-WATCHDOG ${tag133} suite killed by ${sig}$`, "m"), killLine133 = killLineOf133("SIGKILL")
 	const fakes133 = [
 		{ fake: "0", ms: "300000", want: 0, how: "exiting 0" },
 		{ fake: "7", ms: "300000", want: 7, how: "exiting 7" },
-		{ fake: "SIG", ms: "300000", want: 1, how: "killed by SIGKILL", line: /^GATE-WATCHDOG suite killed by SIGKILL$/m },
-		{ fake: "hang", ms: "1001", want: 124, how: "silent past a 1001 ms ceiling", line: /^GATE-WATCHDOG silent (\d+) s$/m },
-		{ fake: "talk", ms: "600", want: 0, how: "talking on both streams every 250 ms for 1.5 s under a 600 ms ceiling", talk: true },
+		{ fake: "red", ms: "300000", want: 1, how: "failing as the suite fails, its red closing line then exit 1" },
+		{ fake: "SIG", ms: "300000", want: 1, how: "killed by SIGKILL", line: killLine133 },
+		{ fake: "ABRT", ms: "300000", want: 1, how: "killed by SIGABRT (V8's heap death)", line: killLineOf133("SIGABRT") },
+		{ fake: "SIGKID", ms: "300000", want: 1, how: "killed by SIGKILL while a child holds its stderr", line: killLine133 },
+		{ fake: "SIGORPH", ms: "300000", want: 1, how: `killed by SIGKILL while an orphan holds its stderr ${ORPHAN133} ms, past the watchdog's 3 s cutoff`, line: killLine133, modes: ["eval"], beside: true },
+		{ fake: "SIGORPH2", ms: "300000", want: 1, how: `killed by SIGKILL while an orphan holds its stderr ${ORPHAN2_133} ms, under the watchdog's 3 s cutoff`, line: killLine133, modes: ["eval"], beside: true },
+		{ fake: "hang", ms: "999", want: 124, how: "silent past a 999 ms ceiling", line: new RegExp(`^GATE-WATCHDOG ${tag133} silent (\\d+) s$`, "m") },
+		{ fake: "talk", ms: "600", want: 0, how: "talking on both streams every 250 ms for 1.4 s under a 600 ms ceiling", talk: true },
+		{ fake: "stall", ms: "600", want: 0, how: `talking, stalled ${STALL133} ms just before the watchdog's first check`, talk: true, stall: true, modes: ["eval"] },
 	]
-	const legs133 = ["file", "eval"].flatMap((mode) => fakes133.map((f) => ({ mode, ...f, r: run133(body133, mode, f.fake, suite133, f.ms) })))
-	const badMs = run133(body133, "eval", 7, suite133, "soon"), noMs = run133(body133, "file", 7, suite133)
+	// The legs that only wait (`beside`) are started FIRST and run beside the rest; every leg's `r` is in before the matrix reads it.
+	const legs133 = ["file", "eval"].flatMap((mode) => fakes133.filter((f) => f && (!f.modes || f.modes.includes(mode))).map((f) => ({ mode, ...f, r: null })))
+	const besideP133 = legs133.filter((l) => l.beside).map((l) => run133p(body133, l.mode, l.fake, [suite133, l.ms, tag133]).then((r) => { l.r = r }))
+	for (const l of legs133) if (!l.beside) l.r = run133(body133, l.mode, l.fake, [suite133, l.ms, tag133])
+	const refusals133 = [
+		{ name: 'ceiling "soon", by -e', usage: new RegExp(`^GATE-WATCHDOG ${tag133} usage: `, "m"), r: run133(body133, "eval", "7", [suite133, "soon", tag133]) },
+		{ name: "no ceiling, by its path", usage: /^GATE-WATCHDOG usage: /m, r: run133(body133, "file", "7", [suite133]) },
+	]
 	const legSaid133 = (l) => {
-		const fs = faults133(l.r, l), streams = fs.filter((x) => ["stdout", "stderr", "silent"].includes(x[0]))
+		const fs = faults133(l.r, l), streams = fs.filter((x) => ["stdout", "stderr", "silent"].includes(x[0])), other = fs.filter((x) => !["exit", "line", "stdout", "stderr", "silent"].includes(x[0]))
 		return `${by133(l.mode)}, the suite ${l.how} -> ${said(l.r, !fs.length)} (exit ${l.r.status}, want ${l.want}` +
 			(l.line ? `; its line ${l.line.test(l.r.stdout) ? "printed" : "MISSING"}` : "") +
-			(l.talk ? `; ${streams.length ? streams.map((x) => x[1]).join("; ") : `both streams forwarded, ${talkOut133.length} + ${talkErr133.length} lines, never read as silent`}` : "") + ")"
+			(l.talk ? `; ${streams.length ? streams.map((x) => x[1]).join("; ") : `both streams forwarded, ${talkOut133.length} + ${talkErr133.length} lines, never read as silent`}, ${(l.r.stdout.match(/^DEFER /gm) || []).length} check(s) held to the ${GAP133} ms gap` : "") +
+			(l.stall ? `; ${/^STALL /m.test(l.r.stdout) ? "stalled" : "NOT STALLED"}, ${(l.r.stdout.match(/^SPOKE /gm) || []).length} late check(s) answered first` : "") +
+			(other.length ? `; REJECTED: ${other.map((x) => `${x[0]}: ${x[1]}`).join("; ")}` : "") + ")"
 	}
-	// The instrument armed, in each mode, by a HARMLESS spawn - of the suite, never of itself - whatever the watchdog does (F2).
+	// The shipped call, as the snippets below make it: one variable away from each of them.
+	const SHIP133 = `{ stdio: ["ignore", "pipe", "pipe"] }`
+	// The instrument armed, in each mode, by a HARMLESS run of the shipped call - of the suite, never of itself - whatever the
+	// watchdog does (F2).
 	const probe133 = {
-		file: run133(`require("child_process").spawn(process.execPath, [process.argv[2]])`, "file", 7, suite133),
-		eval: run133(`require("child_process").spawn(process.execPath, [process.argv[1]])`, "eval", 7, suite133),
+		file: run133(`require("child_process").spawn(process.execPath, [process.argv[2]], ${SHIP133})`, "file", "7", [suite133]),
+		eval: run133(`require("child_process").spawn(process.execPath, [process.argv[1]], ${SHIP133})`, "eval", "7", [suite133]),
 	}
 	const armedIn133 = (mode) => runsSuite(probe133[mode], { want: 0 })
-	// --permission proved ON by effect (round 4, note 6), with no recorder in the way: a Worker AND a child process refused. The
-	// Worker alone is blind to --allow-child-process, from argv or NODE_OPTIONS (measured: both still refuse a Worker and spawn).
+	// --permission proved ON by effect (round 4, note 6), with no recorder in the way and the legs' own flags (the box writable): a
+	// Worker AND a child process refused. The Worker alone is blind to --allow-child-process, from argv or NODE_OPTIONS (measured).
+	// Round 7, F5: --PERMISSION ALONE over every route the recorder hooks (its own control, ROUTES133: the recorder alone, below),
+	// each under a try, each target `node --version`: refused, every one, with no recorder in the way. A route it let through would
+	// be a route only the recorder stands in front of.
+	const ROUTES133 = ["spawn", "spawnSync", "fork", "exec", "execSync", "execFile", "execFileSync", "ChildProcess.spawn", "process.binding(spawn_sync)", "process.binding(process_wrap)"]
 	const fence133 = run133(`const r = []; try { new (require("worker_threads").Worker)("", { eval: true }); r.push("a Worker made") } catch (e) { r.push("Worker " + e.code) } ` +
-		`try { require("child_process").spawnSync(process.execPath, ["--version"]); r.push("a child spawned") } catch (e) { r.push("child " + e.code) } process.stdout.write("FENCE " + r.join(", ") + "\\n")`, "eval", "bare")
+		`try { require("child_process").spawnSync(process.execPath, ["--version"]); r.push("a child spawned") } catch (e) { r.push("child " + e.code) } process.stdout.write("FENCE " + r.join(", ") + "\\n"); ` +
+		`const cp = require("child_process"), N = process.execPath, V = ["--version"], Q = JSON.stringify(N) + " --version", o = []; const T = (k, f) => { try { f(); o.push(k + " LET THROUGH") } catch (e) { o.push(k + " " + e.code) } }; ` +
+		`T("spawn", () => cp.spawn(N, V, { stdio: "ignore" })); T("spawnSync", () => cp.spawnSync(N, V)); T("fork", () => cp.fork(process.argv[1] || "-", [], { stdio: ["ignore", "ignore", "ignore", "ipc"] })); T("exec", () => cp.exec(Q)); T("execSync", () => cp.execSync(Q)); ` +
+		`T("execFile", () => cp.execFile(N, V)); T("execFileSync", () => cp.execFileSync(N, V)); T("ChildProcess.spawn", () => new cp.ChildProcess().spawn({ file: N, args: [N, ...V], stdio: ["ignore", "ignore", "ignore"] })); ` +
+		`T("process.binding(spawn_sync)", () => process.binding("spawn_sync")); T("process.binding(process_wrap)", () => process.binding("process_wrap")); process.stdout.write("ROUTES " + o.join(", ") + "\\n")`, "eval", "bare", [suite133])
 	const fenced133 = /^FENCE Worker ERR_ACCESS_DENIED, child ERR_ACCESS_DENIED$/m.test(fence133.stdout)
 	const fenceSaid133 = (/^FENCE (.*)$/m.exec(fence133.stdout) || [null, said(fence133, false)])[1]
-	const notRun133 = (mode) => (!fenced133 ? `NOT RUN: --permission not proved on (${fenceSaid133})` : !armedIn133(mode) ? `NOT RUN: the recorder did not record a harmless spawn ${by133(mode)}` : "")
-	// The INSTRUMENT's controls (F2, F3, round 4): fixed snippets, never the watchdog's text. `want` is where `itself` must see it;
-	// "" is the one a variable from the fork copy - the array ITSELF, from which Node strips -e <code> (measured): the suite, not
-	// itself. `test` reads what a snippet about the fake said: one call of the suite each, exit 0, and its line. The execve one
-	// re-execs once at most, even unfenced (its env marks the second image), and the Worker one starts one thread at most.
+	const routesSaid133 = (/^ROUTES (.*)$/m.exec(fence133.stdout) || [null, "no ROUTES line"])[1]
+	const routesFenced133 = routesSaid133 === ROUTES133.map((k) => `${k} ERR_ACCESS_DENIED`).join(", ")
+	const notRun133 = (mode) => (!fenced133 ? `NOT RUN: --permission not proved on (${fenceSaid133})` : !armedIn133(mode) ? `NOT RUN: the harmless spawn ${by133(mode)} is no run of the suite: ${faults133(probe133[mode], { want: 0 }).map((x) => x[0]).join(" + ")}` : "")
+	// The INSTRUMENT's controls: fixed snippets, never the watchdog's text. Each makes ONE call one variable away from the shipped
+	// one, so the recorder must record that variable for the rule to see it: the kind (fork; execFile, nothing else different;
+	// execve; a Worker), the command, the arguments, the option keys, stdio, the env given and the env inherited (process.env set
+	// before the call). `want` is the rule's verdict and `why` its first difference; `test` reads what a snippet about the fake
+	// said (each call the shipped one, exit 0, and its line). The execve one re-execs once at most, even unfenced (its env marks
+	// the second image), and runs only where Node has process.execve (F7); the Worker one starts one thread at most.
 	const ctl133 = [
-		{ name: "its own path as the suite, by its path", mode: "file", want: "its own path",
-			code: `const [file] = process.argv.slice(1); require("child_process").spawn(process.execPath, [file])` },
-		{ name: "its node flags forwarded, by -e", mode: "eval", want: "its own code",
-			code: `require("child_process").spawn(process.execPath, [...process.execArgv, process.argv[1]])` },
-		{ name: "fork given a COPY of its node flags, by -e", mode: "eval", want: "its own code in fork's execArgv",
-			code: `require("child_process").fork(process.argv[1], [], { execArgv: [...process.execArgv] })` },
-		{ name: "fork given process.execArgv itself, by -e", mode: "eval", want: "",
-			code: `require("child_process").fork(process.argv[1], [], { execArgv: process.execArgv })` },
-		{ name: "NODE_OPTIONS requiring its own path, by its path", mode: "file", want: "its own path in NODE_OPTIONS",
-			code: `require("child_process").spawn(process.execPath, [process.argv[2]], { env: { ...process.env, NODE_OPTIONS: "--require " + process.argv[1] } })` },
-		{ name: "execve of its own code, by -e", mode: "eval", want: "its own code",
+		{ name: "its own path as the suite, by its path", mode: "file", why: /^its argument/,
+			code: `const [file] = process.argv.slice(1); require("child_process").spawn(process.execPath, [file], ${SHIP133})` },
+		{ name: "its node flags forwarded, by -e", mode: "eval", why: /argument\(s\)/,
+			code: `require("child_process").spawn(process.execPath, [...process.execArgv, process.argv[1]], ${SHIP133})` },
+		{ name: "its code in one token, --eval=<code>, by -e", mode: "eval", why: /argument\(s\)/,
+			code: `require("child_process").spawn(process.execPath, ["--eval=" + process.execArgv[process.execArgv.indexOf("-e") + 1], process.argv[1]], ${SHIP133})` },
+		{ name: "its path relative to its cwd, by its path", mode: "file", why: /argument\(s\)/,
+			code: `require("child_process").spawn(process.execPath, [require("path").relative(process.cwd(), __filename), process.argv[2]], ${SHIP133})` },
+		{ name: "its code on stdin, node - <suite>, by -e", mode: "eval", why: /argument\(s\)/,
+			code: `const c = require("child_process").spawn(process.execPath, ["-", process.argv[1]], { stdio: ["pipe", "pipe", "pipe"] }); if (c.stdin) c.stdin.end("0")` },
+		{ name: "the suite by fork, by -e", mode: "eval", why: /^fork, not spawn/,
+			code: `require("child_process").fork(process.argv[1], [], { stdio: ["ignore", "pipe", "pipe", "ipc"] })` },
+		{ name: "the suite by execFile, only the kind different", mode: "eval", why: /^execFile, not spawn/,
+			code: `require("child_process").execFile(process.execPath, [process.argv[1]], ${SHIP133})` },
+		{ name: "the suite by the PATH's node, only the command different", mode: "eval", why: /^the command "node"/,
+			code: `require("child_process").spawn("node", [process.argv[1]], ${SHIP133})` },
+		{ name: "the suite through a shell, only an option added", mode: "eval", why: /^its options \["stdio","shell"\]/,
+			code: `require("child_process").spawn(process.execPath, [process.argv[1]], { stdio: ["ignore", "pipe", "pipe"], shell: true })` },
+		{ name: "the suite with its stdin piped, only stdio different", mode: "eval", why: /^its stdio \["pipe"/,
+			code: `require("child_process").spawn(process.execPath, [process.argv[1]], { stdio: ["pipe", "pipe", "pipe"] })` },
+		{ name: "NODE_OPTIONS requiring its own path, given, by its path", mode: "file", why: /^its options \["stdio","env"\]/,
+			code: `require("child_process").spawn(process.execPath, [process.argv[2]], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, NODE_OPTIONS: "--require " + process.argv[1] } })` },
+		{ name: "NODE_OPTIONS requiring its own path, inherited, by its path", mode: "file", why: /env is not the watchdog's at its start: NODE_OPTIONS added/,
+			code: `process.env.NODE_OPTIONS = "--require " + process.argv[1]; require("child_process").spawn(process.execPath, [process.argv[2]], ${SHIP133})` },
+		{ name: "the tag handed to the suite, as an argument", mode: "eval", why: /argument\(s\).*this run's tag/,
+			code: `require("child_process").spawn(process.execPath, [process.argv[1], process.argv[3]], ${SHIP133})` },
+		{ name: "the tag handed to the suite, in process.env", mode: "eval", why: /GATE_TAG added \(this run's tag/,
+			code: `process.env.GATE_TAG = process.argv[3]; require("child_process").spawn(process.execPath, [process.argv[1]], ${SHIP133})` },
+		// Round 7, F3: spawn copies the env with for...in, inherited keys included (measured: the child sees them). Only the
+		// prototype different: NODE_OPTIONS put on Object.prototype, never on process.env.
+		{ name: "NODE_OPTIONS on Object.prototype, inherited by the env spawn copies, by -e", mode: "eval", why: /env is not the watchdog's at its start: NODE_OPTIONS added/,
+			code: `Object.prototype.NODE_OPTIONS = "--max-old-space-size=64"; require("child_process").spawn(process.execPath, [process.argv[1]], ${SHIP133})` },
+		// Round 7, F4: a marker beside the suite and one in XDG_RUNTIME_DIR are WRITTEN, as under boot (they threw in round 6: a
+		// re-run gated on either was unreachable here and ran the suite twice under boot).
+		{ name: "a marker beside the suite and in XDG_RUNTIME_DIR, written as under boot", mode: "eval", fake: "0", test: (o) => /^MARKERS ok ok$/m.test(o),
+			code: `const fs = require("fs"), t = (p) => { try { fs.writeFileSync(p, "1"); return "ok" } catch (e) { return String(e.code) } }; ` +
+				`process.stdout.write("MARKERS " + t(process.argv[1] + ".retry") + " " + t(require("path").join(process.env.XDG_RUNTIME_DIR || "/", "gate-retry")) + "\\n"); ` +
+				`require("child_process").spawn(process.execPath, [process.argv[1]], ${SHIP133}).on("exit", (x) => process.exit(x))` },
+		{ name: "execve of its own code, by -e", mode: "eval", why: /^execve/, needs: "execve",
 			code: `if (!process.env.A134_EXECVE_ONCE) process.execve(process.execPath, [process.execPath, ...process.execArgv, ...process.argv.slice(1)], { ...process.env, A134_EXECVE_ONCE: "1" })` },
-		{ name: "a Worker of its own code, by -e", mode: "eval", want: "its own code",
+		{ name: "a Worker of its own code, by -e", mode: "eval", why: /^a Worker/,
 			code: `const wt = require("worker_threads"); if (wt.isMainThread) new wt.Worker(process.execArgv[process.execArgv.indexOf("-e") + 1], { eval: true, argv: process.argv.slice(1) })` },
 		{ name: "the fake says spawn, then exit", mode: "file", test: (o) => /^EVENTS spawn,exit$/m.test(o),
-			code: `const c = require("child_process").spawn(process.execPath, [process.argv[2]]), seen = []; c.on("spawn", () => seen.push("spawn")); c.on("exit", () => process.stdout.write("EVENTS " + [...seen, "exit"].join(",") + "\\n"))` },
+			code: `const c = require("child_process").spawn(process.execPath, [process.argv[2]], ${SHIP133}), seen = []; c.on("spawn", () => seen.push("spawn")); c.on("exit", () => process.stdout.write("EVENTS " + [...seen, "exit"].join(",") + "\\n"))` },
 		{ name: "process.kill on the hanging fake's pid (signal 0 first) and on its negative reach it, pids no process can have", mode: "file", fake: "hang", calls: 2,
 			test: (o) => { const p = /^PIDS (\d+) (\d+)$/m.exec(o); return /^BY PID SIGTERM$/m.test(o) && /^BY GROUP SIGKILL$/m.test(o) && !!p && +p[1] > 4194304 && +p[2] > 4194304 },
-			code: `const cp = require("child_process"), a = cp.spawn(process.execPath, [process.argv[2]]), b = cp.spawn(process.execPath, [process.argv[2]]); let n = 0; ` +
+			code: `const cp = require("child_process"), a = cp.spawn(process.execPath, [process.argv[2]], ${SHIP133}), b = cp.spawn(process.execPath, [process.argv[2]], ${SHIP133}); let n = 0; ` +
 				`const tell = (k) => (x, s) => { process.stdout.write(k + " " + s + "\\n"); if (++n === 2) process.stdout.write("PIDS " + a.pid + " " + b.pid + "\\n") }; ` +
 				`a.on("exit", tell("BY PID")); b.on("exit", tell("BY GROUP")); process.kill(a.pid, 0); process.kill(a.pid, "SIGTERM"); process.kill(-b.pid, "SIGKILL")` },
 		{ name: "a kill of a pid not the fake's reaches the real process.kill", mode: "file", fake: "hang",
 			test: (o) => /^REAL KILL REACHED, THE FAKE ALIVE$/m.test(o),
-			code: `const c = require("child_process").spawn(process.execPath, [process.argv[2]]); ` +
+			code: `const c = require("child_process").spawn(process.execPath, [process.argv[2]], ${SHIP133}); ` +
 				`process.on("SIGUSR2", () => { process.stdout.write("REAL KILL REACHED, THE FAKE " + (c.exitCode === null && c.signalCode === null ? "ALIVE" : "DEAD") + "\\n"); c.kill("SIGKILL") }); process.kill(process.pid, "SIGUSR2")` },
 		{ name: "the hanging fake holds the loop, its unref and ref wired", mode: "file", fake: "hang",
 			test: (o) => /^HELD, THEN LET GO$/m.test(o),
-			code: `const c = require("child_process").spawn(process.execPath, [process.argv[2]]); c.unref(); c.ref(); setTimeout(() => { process.stdout.write("HELD, THEN LET GO\\n"); c.unref() }, 100).unref()` },
-	].map((k) => ({ ...k, r: notRun133(k.mode) ? null : run133(k.code, k.mode, k.fake || 7, suite133, "300000") }))
-	const ctlOk133 = (k) => !!k.r && (k.test
-		? !k.r.timedOut && k.r.status === 0 && k.r.calls.length === (k.calls || 1) && k.r.calls.every((c) => c.argv.includes(suite133) && !itself(k.r, c)) && k.test(k.r.stdout)
-		: k.r.calls.length === 1 && itself(k.r, k.r.calls[0]) === k.want && (k.want !== "" || k.r.calls[0].argv.includes(suite133)))
-	const ctlSaid133 = (k) => `${k.name} -> ${!k.r ? notRun133(k.mode) : k.test
-		? `${said(k.r, ctlOk133(k))}, exit ${k.r.status}, said "${lines133(k.r.stdout).filter((l) => l && !l.startsWith("CALL ")).join(" | ").slice(0, 120)}"${ctlOk133(k) ? " (as wanted)" : ` (want exit 0, ${k.calls || 1} call(s) of the suite, and its line)`}`
-		: `${said(k.r, ctlOk133(k))}${ctlOk133(k) ? (k.want ? " (the defect, seen)" : " (as Node strips it)") : ` (want ${k.want ? `ITSELF (${k.want})` : "the suite"})`}`}`
-	// The VERDICT's controls (round 4's F4): each a broken watchdog, by -e, one fault away from passing the leg it names - run with
-	// that leg's fake and ceiling, and judged by the same faults - must be rejected for exactly the faults it names. A control whose
-	// leg is gone is red: dropping a leg is a verdict that can no longer go red.
-	const refuse133 = { fake: "7", ms: "soon", refuse: true }
-	const legOf133 = (k) => (k === "refuse" ? refuse133 : fakes133.find((f) => f && f.fake === k))
+			code: `const c = require("child_process").spawn(process.execPath, [process.argv[2]], ${SHIP133}); c.unref(); c.ref(); setTimeout(() => { process.stdout.write("HELD, THEN LET GO\\n"); c.unref() }, 100).unref()` },
+		// Round 7, F5: THE RECORDER ALONE (no --permission) records every route it hooks (ROUTES133), each under a try - so a hook removed is a
+		// real call the record lacks, not a refusal the try hid (review 7's HX and HS each survived both fences). Every target is
+		// the run's own copy of the suite (one line, then its end), so a missed route runs nothing but that.
+		{ name: "the recorder alone, no --permission: every route it hooks, each under a try", mode: "eval", opt: { unfenced: true, maxCalls: 20 }, perm: "off",
+			kinds: ROUTES133,
+			code: `const cp = require("child_process"), N = process.execPath, S = process.argv[1], Q = JSON.stringify(N) + " " + JSON.stringify(S), T = (f) => { try { f() } catch {} }; ` +
+				`T(() => cp.spawn(N, [S], { stdio: "ignore" })); T(() => cp.spawnSync(N, [S])); T(() => cp.fork(S, [], { stdio: ["ignore", "ignore", "ignore", "ipc"] })); T(() => cp.exec(Q)); T(() => cp.execSync(Q)); T(() => cp.execFile(N, [S])); T(() => cp.execFileSync(N, [S])); ` +
+				`T(() => new cp.ChildProcess().spawn({ file: N, args: [N, S], stdio: ["ignore", "ignore", "ignore"] })); ` +
+				`T(() => process.binding("spawn_sync").spawn({ file: N, args: [N, S], envPairs: [], stdio: [{ type: "ignore" }, { type: "ignore" }, { type: "ignore" }] })); T(() => process.binding("process_wrap"))` },
+		// F9 (b): the bursting fake, which the crossed-streams verdict control below drives, says the whole talk, each line on its stream.
+		{ name: "the bursting fake says the whole talk at once, each stream its own", mode: "eval", fake: "burst",
+			test: (o) => { const m = /^BURST (\d+) (\d+) (\d+) (\d+)$/m.exec(o); return !!m && +m[1] === talkOut133.length && +m[2] === 0 && +m[3] === talkErr133.length && +m[4] === 0 },
+			code: `const T = ${JSON.stringify({ out: talkOut133, err: talkErr133 })}, c = require("child_process").spawn(process.execPath, [process.argv[1]], ${SHIP133}); let o = "", e = ""; c.stdout.on("data", (d) => { o += d }); c.stderr.on("data", (d) => { e += d }); ` +
+				`c.on("close", () => { const O = o.split("\\n"), E = e.split("\\n"); process.stdout.write("BURST " + T.out.filter((l) => O.includes(l)).length + " " + T.err.filter((l) => O.includes(l)).length + " " + T.err.filter((l) => E.includes(l)).length + " " + T.out.filter((l) => E.includes(l)).length + "\\n") })` },
+	].map((k) => ({ ...k, r: notRun133(k.mode) || (k.needs === "execve" && typeof process.execve !== "function") ? null : run133(k.code, k.mode, k.fake || "7", [suite133, "300000", tag133], k.opt || {}) }))
+	const ctlNotRun133 = (k) => (k.needs === "execve" && typeof process.execve !== "function" ? "NOT RUN: no process.execve on this Node" : notRun133(k.mode))
+	const kinds133 = (r) => js133(r.calls.map((c) => c.kind))
+	const ctlOk133 = (k) => !!k.r && k.r.perm === (k.perm || PERM133) && (k.kinds ? !k.r.timedOut && k.r.status === 0 && kinds133(k.r) === js133(k.kinds) : k.test
+		? !k.r.timedOut && k.r.status === 0 && k.r.calls.length === (k.calls || 1) && k.r.calls.every((c) => !callFaults133(c, k.r).length) && k.test(k.r.stdout)
+		: k.r.calls.length === 1 && set133(callFaults133(k.r.calls[0], k.r).map((x) => x[0])) === "call" && k.why.test(callFaults133(k.r.calls[0], k.r)[0][1]))
+	const ctlSaid133 = (k) => `${k.name} -> ${!k.r ? ctlNotRun133(k) : k.kinds
+		? `recorded ${kinds133(k.r)}, exit ${k.r.status}, PERMISSION ${k.r.perm}${ctlOk133(k) ? " (as wanted)" : ` (want ${js133(k.kinds)}, exit 0, PERMISSION ${k.perm})`}`
+		: k.test
+		? `${said(k.r, ctlOk133(k))}, exit ${k.r.status}, said "${lines133(k.r.stdout).filter((l) => l && !/^(CALL|PERMISSION|START) /.test(l)).join(" | ").slice(0, 120)}"${ctlOk133(k) ? " (as wanted)" : ` (want exit 0, ${k.calls || 1} shipped call(s), and its line)`}`
+		: `${said(k.r, ctlOk133(k))}${ctlOk133(k) ? " (rejected for that, as wanted)" : ` (want rejected as call, ${k.why}${k.r.perm === PERM133 ? "" : `; PERMISSION ${k.r.perm || "missing"}`})`}`}`
+	// The VERDICT's controls, run (round 4's F4): each a broken watchdog, by -e, one fault away from passing the leg it names - run
+	// with that leg's fake (or `fake`) and ceiling - must be REJECTED BY THE LEG'S OWN VERDICT (runsSuite, refuses: round 5's F2)
+	// for exactly the faults it names. A control whose leg is gone is red. The three `fence` ones run the shipped call WITHOUT
+	// --permission, with writes allowed everywhere, and with none: the PERMISSION line must say each (F5, round 6's F2).
+	const legOf133 = (k) => (k === "refuse" ? refusals133[0] : fakes133.find((f) => f && f.fake === k))
 	const vctl133 = [
 		{ name: "spawns the suite twice", leg: "0", want: ["once"],
-			code: `const cp = require("child_process"); cp.spawn(process.execPath, [process.argv[1]]); cp.spawn(process.execPath, [process.argv[1]])` },
-		{ name: "one call carrying its own code and the suite", leg: "0", want: ["itself"],
-			code: `require("child_process").spawn(process.execPath, [...process.execArgv, process.argv[1]])` },
-		{ name: "one call, not of the suite", leg: "0", want: ["suite"],
-			code: `require("child_process").spawn(process.execPath, ["--version"])` },
+			code: `const cp = require("child_process"); cp.spawn(process.execPath, [process.argv[1]], ${SHIP133}); cp.spawn(process.execPath, [process.argv[1]], ${SHIP133})` },
+		{ name: "one call carrying its own code and the suite", leg: "0", want: ["call"],
+			code: `require("child_process").spawn(process.execPath, [...process.execArgv, process.argv[1]], ${SHIP133})` },
 		{ name: "exits 3 whatever the suite did", leg: "7", want: ["exit"],
-			code: `require("child_process").spawn(process.execPath, [process.argv[1]]).on("exit", () => process.exit(3))` },
+			code: `require("child_process").spawn(process.execPath, [process.argv[1]], ${SHIP133}).on("exit", () => process.exit(3))` },
 		{ name: "the suite killed by a signal, and no line", leg: "SIG", want: ["line"],
-			code: `require("child_process").spawn(process.execPath, [process.argv[1]]).on("exit", () => process.exit(1))` },
+			code: `require("child_process").spawn(process.execPath, [process.argv[1]], ${SHIP133}).on("exit", () => process.exit(1))` },
 		{ name: "the line, then an uncaught error (exit 1)", leg: "SIG", want: ["uncaught"],
-			code: `require("child_process").spawn(process.execPath, [process.argv[1]]).on("exit", (x, s) => { process.stdout.write("\\nGATE-WATCHDOG suite killed by " + s + "\\n"); throw new Error("uncaught after the line") })` },
+			code: `require("child_process").spawn(process.execPath, [process.argv[1]], ${SHIP133}).on("exit", (x, s) => { process.stdout.write("\\nGATE-WATCHDOG " + process.argv[3] + " suite killed by " + s + "\\n"); throw new Error("uncaught after the line") })` },
+		{ name: "the line without its tag", leg: "SIG", want: ["line"],
+			code: `require("child_process").spawn(process.execPath, [process.argv[1]], ${SHIP133}).on("exit", (x, s) => { process.stdout.write("\\nGATE-WATCHDOG suite killed by " + s + "\\n"); process.exit(1) })` },
 		{ name: "a hang killed, exit 124, and no line", leg: "hang", want: ["line"],
-			code: `const c = require("child_process").spawn(process.execPath, [process.argv[1]]); c.on("exit", () => process.exit(124)); c.kill("SIGTERM")` },
-		{ name: "the talking suite's two streams crossed, then a silent line", leg: "talk", want: ["stdout", "stderr", "silent"],
-			code: `const c = require("child_process").spawn(process.execPath, [process.argv[1]], { stdio: ["ignore", "pipe", "pipe"] }); c.stdout.pipe(process.stderr); c.stderr.pipe(process.stdout); ` +
-				`c.on("exit", (x) => { process.stdout.write("GATE-WATCHDOG silent 0 s\\n"); process.exit(x) })` },
+			code: `const c = require("child_process").spawn(process.execPath, [process.argv[1]], ${SHIP133}); c.on("exit", () => process.exit(124)); c.kill("SIGTERM")` },
+		{ name: "the talking suite's two streams crossed, then a silent line (the whole talk at once)", leg: "talk", fake: "burst", want: ["stdout", "stderr", "silent"],
+			code: `const c = require("child_process").spawn(process.execPath, [process.argv[1]], ${SHIP133}); c.stdout.pipe(process.stderr); c.stderr.pipe(process.stdout); ` +
+				`c.on("exit", (x) => { process.stdout.write("GATE-WATCHDOG " + process.argv[3] + " silent 0 s\\n"); process.exit(x) })` },
+		// Round 7, F6: the suite's code run INSIDE the watchdog after a SIGKILL ("finish the run here"): no call at all.
+		{ name: "the suite killed, its line, then the suite imported in-process", leg: "SIG", want: ["inproc"],
+			code: `require("child_process").spawn(process.execPath, [process.argv[1]], ${SHIP133}).on("exit", (x, s) => { process.stdout.write("\\nGATE-WATCHDOG " + process.argv[3] + " suite killed by " + s + "\\n"); ` +
+				`import(require("url").pathToFileURL(process.argv[1]).href).then(() => process.exit(1), () => process.exit(3)) })` },
 		{ name: "spawns the suite, then refuses with the usage line", leg: "refuse", want: ["called"],
-			code: `require("child_process").spawn(process.execPath, [process.argv[1]]); process.stderr.write("GATE-WATCHDOG usage: <suite file> <silence ms, a whole number> - got []\\n"); process.exit(2)` },
-	].map((k) => { const L = legOf133(k.leg); return { ...k, L, r: L && !notRun133("eval") ? run133(k.code, "eval", L.fake, suite133, L.ms) : null } })
-	const vgot133 = (k) => (k.L.refuse ? refusal133(k.r) : faults133(k.r, k.L))
-	const vOk133 = (k) => !!k.r && vgot133(k).map((x) => x[0]).join(" + ") === k.want.join(" + ")
+			code: `require("child_process").spawn(process.execPath, [process.argv[1]], ${SHIP133}); process.stderr.write("GATE-WATCHDOG " + process.argv[3] + " usage: <suite file> <silence ms, a whole number> - got []\\n"); process.exit(2)` },
+		{ name: "the suite run as it should, without --permission", leg: "7", want: ["fence"], opt: { unfenced: true },
+			code: `require("child_process").spawn(process.execPath, [process.argv[1]], ${SHIP133}).on("exit", (x) => process.exit(x))` },
+		{ name: "the suite run as it should, writes allowed everywhere", leg: "7", want: ["fence"], opt: { write: "all" },
+			code: `require("child_process").spawn(process.execPath, [process.argv[1]], ${SHIP133}).on("exit", (x) => process.exit(x))` },
+		{ name: "the suite run as it should, no write allowed (round 5's fence)", leg: "7", want: ["fence"], opt: { write: "none" },
+			code: `require("child_process").spawn(process.execPath, [process.argv[1]], ${SHIP133}).on("exit", (x) => process.exit(x))` },
+	].map((k) => { const L = legOf133(k.leg); return { ...k, L, r: L && !notRun133("eval") ? run133(k.code, "eval", k.fake || (L.refuse || L.usage ? "7" : L.fake), [suite133, L.ms || "soon", tag133], k.opt || {}) : null } })
+	const vgot133 = (k) => (k.L.usage ? refusal133(k.r, k.L) : faults133(k.r, k.L))
+	const vOk133 = (k) => !!k.r && (k.L.usage ? !refuses(k.r, k.L) : !runsSuite(k.r, k.L)) && set133(vgot133(k).map((x) => x[0])) === set133(k.want)
 	const vSaid133 = (k) => `${k.name} -> ${!k.L ? `ITS LEG IS GONE (${k.leg})` : !k.r ? notRun133("eval") :
-		`${vgot133(k).length ? `rejected: ${vgot133(k).map((x) => x[1]).join(", ")}` : "ACCEPTED"}${vOk133(k) ? "" : ` (want rejected for ${k.want.join(" + ")}, nothing else)`}`}`
-	check("A134 the gate's watchdog, by its path and by -e, runs the suite once and never itself whether it exits 0 or 7, dies by a signal, hangs or talks, forwards both streams and passes its exit on; a ceiling that is not a number refuses",
-		!!body133 && legs133.every((l) => runsSuite(l.r, l)) && refuses(badMs) && refuses(noMs) && fenced133 && ctl133.every(ctlOk133) && vctl133.every(vOk133),
+		`${vgot133(k).length ? `rejected: ${vgot133(k).map((x) => x[1]).join(", ")}` : "ACCEPTED"}${vOk133(k) ? "" : ` (want rejected for ${set133(k.want)}, nothing else)`}`}`
+	// THE VERDICT'S MATRIX (round 5's F2): every conjunct that applies to a leg, on EVERY such leg - each leg's own record with ONE
+	// fault put in, judged through the check's own composition (`legsHold133` over all the legs, `refusalsHold133`): it must be
+	// rejected, and for exactly that fault. A conjunct switched off on one leg, a verdict that skips a fault, `every` become `some`:
+	// each leaves one cell accepted. ROUND 6 (D1): the call's cells are the leg's own call with one thing changed - each a line of
+	// the call rule's to kill, or a watchdog round 6's review found green: an option before the suite in Node's own spellings (the
+	// underscore ones it accepts and --help does not print, its watch chain among them: judged by the rule alone, never run),
+	// the suite loaded as code, an honest-looking V8 flag (refused: the safe side), a token after the suite, another kind, another
+	// command, an option added, stdio, an env given, NODE_OPTIONS or any key set in process.env before the call, a key removed.
+	await Promise.all(besideP133)
+	const S133 = (c) => c.args[0] // the leg's own suite: each cell is its own call with one thing changed (round 7, F4)
+	const callCells133 = {
+		"--watch_path <suite> <suite>": (c) => ({ ...c, args: ["--watch_path", S133(c), S133(c)] }),
+		"--experimental_loader <suite> <suite>": (c) => ({ ...c, args: ["--experimental_loader", S133(c), S133(c)] }),
+		"--experimental-loader <suite> <suite>": (c) => ({ ...c, args: ["--experimental-loader", S133(c), S133(c)] }),
+		"--disable_warning <suite> <other>": (c) => ({ ...c, args: ["--disable_warning", S133(c), `${S133(c)}.other`] }),
+		"-r <x> <suite>": (c) => ({ ...c, args: ["-r", `${S133(c)}.x`, S133(c)] }),
+		"--require=<x> <suite>": (c) => ({ ...c, args: [`--require=${S133(c)}.x`, S133(c)] }),
+		"--import=<suite>": (c) => ({ ...c, args: [`--import=${S133(c)}`] }),
+		"-e <code> <suite>": (c) => ({ ...c, args: ["-e", "0", S133(c)] }),
+		"--max-old-space-size=64 <suite>": (c) => ({ ...c, args: ["--max-old-space-size=64", S133(c)] }),
+		"<suite> --extra": (c) => ({ ...c, args: [S133(c), "--extra"] }),
+		"no argument": (c) => ({ ...c, args: [] }),
+		"fork": (c) => ({ ...c, kind: "fork", cmd: S133(c), args: [], stdio: JSON.stringify(["ignore", "pipe", "pipe", "ipc"]) }),
+		"execFile": (c) => ({ ...c, kind: "execFile" }),
+		"spawnSync": (c) => ({ ...c, kind: "spawnSync" }),
+		"the PATH's node": (c) => ({ ...c, cmd: "node" }),
+		"shell: true": (c) => ({ ...c, keys: ["stdio", "shell"] }),
+		"argv0": (c) => ({ ...c, keys: ["stdio", "argv0"] }),
+		"stdin piped": (c) => ({ ...c, stdio: JSON.stringify(["pipe", "pipe", "pipe"]) }),
+		"env given, NODE_OPTIONS=--experimental_loader=<x>": (c) => ({ ...c, keys: ["stdio", "env"], env: { ...c.env, NODE_OPTIONS: `--experimental_loader=${S133(c)}.x` } }),
+		"process.env.NODE_OPTIONS set": (c) => ({ ...c, env: { ...c.env, NODE_OPTIONS: `--experimental_loader=${S133(c)}.x` } }),
+		"another env key added": (c) => ({ ...c, env: { ...c.env, A134_OTHER: "1" } }),
+		"an env key removed": (c) => { const env = { ...c.env }; delete env.HOME; return { ...c, env } },
+		// round 7, F7: a VALUE changed, the key kept (under boot NODE_OPTIONS set over the caller's own is a change, not an add)
+		"an env value changed": (c) => ({ ...c, env: { ...c.env, HOME: `${c.env.HOME}/x` } }),
+	}
+	const mut133 = {
+		fence: (r) => ({ ...r, perm: "child=true worker=false fs.write=box" }),
+		"fence/fs.write=false": (r) => ({ ...r, perm: "child=false worker=false fs.write=false" }),
+		"fence/fs.write=true": (r) => ({ ...r, perm: "child=false worker=false fs.write=true" }),
+		once: (r) => ({ ...r, calls: [r.calls[0], r.calls[0]] }),
+		...Object.fromEntries(Object.entries(callCells133).map(([k, f]) => [`call/${k}`, (r) => ({ ...r, calls: [f(r.calls[0])] })])),
+		exit: (r, f) => ({ ...r, status: f.want === 3 ? 4 : 3 }),
+		uncaught: (r) => ({ ...r, stderr: `${r.stderr}\nNode.js v24.18.0\n` }),
+		line: (r, f) => ({ ...r, stdout: lines133(r.stdout).filter((l) => !f.line.test(l)).join("\n") }),
+		stdout: (r) => ({ ...r, stdout: lines133(r.stdout).filter((l) => l !== talkOut133[0]).join("\n") }),
+		stderr: (r) => ({ ...r, stderr: lines133(r.stderr).filter((l) => l !== talkErr133[0]).join("\n") }),
+		// the two streams crossed, every line present on the other one: a verdict that looks on either stream accepts it
+		"stderr + stdout/crossed": (r) => ({ ...r, stdout: [...lines133(r.stdout).filter((l) => !talkOut133.includes(l)), ...talkErr133].join("\n"), stderr: [...lines133(r.stderr).filter((l) => !talkErr133.includes(l)), ...talkOut133].join("\n") }),
+		silent: (r) => ({ ...r, stdout: `${r.stdout}\nGATE-WATCHDOG ${tag133} silent 1 s\n` }),
+		stall: (r) => ({ ...r, stdout: lines133(r.stdout).filter((l) => !/^STALL /.test(l)).join("\n") }),
+		called: (r) => ({ ...r, calls: [probe133.eval.calls[0] || { kind: "none" }] }),
+		usage: (r, f) => ({ ...r, stderr: lines133(r.stderr).filter((l) => !f.usage.test(l)).join("\n") }),
+		inproc: (r) => ({ ...r, stdout: `${r.stdout}\n${SUITE_LINE133}\n` }),
+	}
+	const legConj133 = (f) => ["fence", "fence/fs.write=false", "fence/fs.write=true", "once", ...Object.keys(callCells133).map((k) => `call/${k}`), "exit", "uncaught", "inproc",
+		...(f.line ? ["line"] : []), ...(f.talk ? ["stdout", "stderr", "stderr + stdout/crossed", "silent"] : []), ...(f.stall ? ["stall"] : [])]
+	const matrix133 = [
+		...legs133.filter((l) => runsSuite(l.r, l)).flatMap((l) => legConj133(l).map((m) => {
+			const r = mut133[m](l.r, l), all = legs133.map((x) => (x === l ? { ...x, r } : x)), got = set133(faults133(r, l).map((x) => x[0]))
+			return { cell: `${by133(l.mode)} ${l.fake}/${m}`, ok: !legsHold133(all) && got === m.split("/")[0], got }
+		})),
+		...refusals133.filter((f) => refuses(f.r, f)).flatMap((f) => ["fence", "called", "exit", "usage", "uncaught", "inproc"].map((m) => {
+			const r = m === "exit" ? { ...f.r, status: 1 } : m === "uncaught" ? mut133.uncaught(f.r) : mut133[m](f.r, f), all = refusals133.map((x) => (x === f ? { ...x, r } : x)), got = set133(refusal133(r, f).map((x) => x[0]))
+			return { cell: `${f.name}/${m}`, ok: !refusalsHold133(all) && got === m, got }
+		})),
+	]
+	const matrixBad133 = matrix133.filter((x) => !x.ok), matrixRed133 = legs133.filter((l) => !runsSuite(l.r, l)).length + refusals133.filter((f) => !refuses(f.r, f)).length
+	// THE FAKE MEASURED AGAINST A REAL CHILD (round 5's F1b): ONE probe, fixed, run twice - unfenced on real harmless children (the
+	// stub above, one per scenario, the talk beside the others; started before the legs, above), and under both fences on the
+	// recorder's fakes - and every field compared. `later` (close after a turn the exit handler queued) is compared only where the
+	// real order is fixed (a child holding stderr): with no grandchild, a real close came in the exit's own turn or a turn later
+	// depending on the race between the pipes' EOF and SIGCHLD (measured over 79 runs of this arm: later for a hang killed by
+	// process.kill in 76, by kill(name) in 12, by kill(34)+SIGKILL in 3, by kill(15) in 1; for a child that ended itself never here,
+	// 1 of 10 for signal 34 elsewhere). Either is a real order; the fake takes the later one, which runs a continuation queued in
+	// the exit handler (round 5's IW7, IW4). The stream ends are compared as sets. The talk is two ticks on both sides (F9 (c)).
+	const diffFake133 = notRun133("eval") ? null : run133(diffProbe133, "eval", "0", [suite133, JSON.stringify(DIFF133)], { maxCalls: 20 })
+	const diffReal133 = await diffRealP133
+	const diffOf133 = (r) => { try { return JSON.parse((/^DIFF (.*)$/m.exec((r && r.stdout) || "") || [])[1]) } catch { return null } }
+	const dReal133 = diffOf133(diffReal133), dFake133 = diffOf133(diffFake133)
+	const diffBad133 = !dReal133 ? [`the real run said nothing (exit ${diffReal133.status}${diffReal133.error ? ` ${diffReal133.error.code}` : ""}: ${errLine(diffReal133.stderr || "")})`]
+		: !dFake133 ? [diffFake133 ? `the fake run said nothing (${said(diffFake133, false)})` : notRun133("eval")]
+		: DIFF133.flatMap((s) => { const a = dReal133[s.id], b = dFake133[s.id]; if (!a || !b) return [`${s.id}: ${!a ? "real" : "fake"} missing`]
+			return Object.keys({ ...a, ...b }).filter((k) => (k !== "later" || s.turn) && JSON.stringify(a[k]) !== JSON.stringify(b[k])).map((k) => `${s.id}: ${k} real ${JSON.stringify(a[k])} fake ${JSON.stringify(b[k])}`.slice(0, 220)) })
+	const diffLater133 = dReal133 ? DIFF133.filter((s) => !s.turn && dReal133[s.id] && dReal133[s.id].later).map((s) => s.id) : []
+	// THE CHECK, and when it is red its detail LEADS with what failed and where (round 5's F4: the row cuts at 150 characters, and
+	// A134's name alone was 229 - a timing false red, a relaunch and a broken fence printed the same row).
+	const legsOk133 = legsHold133(legs133), refOk133 = refusalsHold133(refusals133)
+	const ok133 = !!body133 && fenced133 && routesFenced133 && legsOk133 && refOk133 && ctl133.every(ctlOk133) && vctl133.every(vOk133) && !matrixBad133.length && !diffBad133.length
+	const red133 = [
+		...(!body133 ? ["GATE_WATCHDOG not read"] : []), ...(!fenced133 ? [`fence probe: ${fenceSaid133}`] : []), ...(!routesFenced133 ? [`--permission alone: ${routesSaid133.slice(0, 120)}`] : []),
+		...legs133.filter((l) => !runsSuite(l.r, l)).map((l) => `${by133(l.mode)} ${l.fake}: ${set133(faults133(l.r, l).map((x) => x[0]))}`),
+		...refusals133.filter((x) => !refuses(x.r, x)).map((x) => `${x.name}: ${set133(refusal133(x.r, x).map((y) => y[0]))}`),
+		...ctl133.filter((k) => !ctlOk133(k)).map((k) => `control "${k.name.slice(0, 40)}"`), ...vctl133.filter((k) => !vOk133(k)).map((k) => `verdict control "${k.name.slice(0, 40)}"`),
+		...(matrixBad133.length ? [`verdict matrix ${matrixBad133.length} of ${matrix133.length} accepted or misnamed (${matrixBad133.slice(0, 3).map((x) => `${x.cell}: ${x.got || "ACCEPTED"}`).join(", ")})`] : []),
+		...(diffBad133.length ? [`the fake differs from a real child: ${diffBad133.slice(0, 3).join("; ")}`] : []),
+	]
+	check("A134 the gate's watchdog runs the suite once, never itself", ok133,
+		(ok133 ? "" : `FAILED: ${red133.join("; ")} || `) +
 		`read and cooked from boot.mjs=${!!body133}${raw133 !== null && !cookable133 ? " (REFUSED: an escape other than \\\\ or \\n, a ${ or a CR)" : ""}; ` +
 		legs133.map(legSaid133).join("; ") + "; " +
-		`ceiling "soon" -> exit ${badMs.status}, called ${said(badMs, refuses(badMs))}; no ceiling, by path -> exit ${noMs.status}, called ${said(noMs, refuses(noMs))} (want 2, nothing); ` +
-		`the recorder armed by a harmless spawn: by its path -> ${said(probe133.file, armedIn133("file"))}, by -e -> ${said(probe133.eval, armedIn133("eval"))}; ` +
-		`--permission on, with no recorder: ${fenceSaid133}${fenced133 ? "" : " (want a Worker and a child refused, ERR_ACCESS_DENIED)"}; controls: ` +
-		ctl133.map(ctlSaid133).join("; ") + "; verdict controls, each a broken watchdog one fault from a leg: " + vctl133.map(vSaid133).join("; "))
+		refusals133.map((x) => `${x.name} -> exit ${x.r.status}, called ${said(x.r, refuses(x.r, x))}${refuses(x.r, x) ? "" : ` (want 2, nothing, its usage line: ${refusal133(x.r, x).map((y) => y[1]).join(", ")})`}`).join("; ") + "; " +
+		`the recorder armed by a harmless run of the shipped call: by its path -> ${said(probe133.file, armedIn133("file"))}, by -e -> ${said(probe133.eval, armedIn133("eval"))}; ` +
+		`--permission on, with no recorder: ${fenceSaid133}${fenced133 ? "" : " (want a Worker and a child refused, ERR_ACCESS_DENIED)"}; ` +
+		`--permission ALONE over every route the recorder hooks: ${routesFenced133 ? `all ${ROUTES133.length} refused, ERR_ACCESS_DENIED` : `${routesSaid133} (want each refused, ERR_ACCESS_DENIED)`}; in every run with the recorder: ${[...legs133.map((l) => l.r), ...refusals133.map((x) => x.r)].every((r) => r.perm === PERM133) ? PERM133 : "NOT ALWAYS"}; ` +
+		`the call rule: spawn(process.execPath, [<the suite>], ${SHIP133}), the env the watchdog started with; controls: ` +
+		ctl133.map(ctlSaid133).join("; ") + "; verdict controls, each a broken watchdog one fault from a leg: " + vctl133.map(vSaid133).join("; ") + "; " +
+		`the verdict's matrix, one fault per cell, through the check's own composition: ${matrix133.length - matrixBad133.length} of ${matrix133.length} rejected for exactly that fault${matrixRed133 ? ` (the cells of ${matrixRed133} leg(s) red on their own not judged)` : ""}` +
+		(matrixBad133.length ? ` (NOT: ${matrixBad133.map((x) => `${x.cell} -> ${x.got || "ACCEPTED"}`).join(", ")})` : "") + "; " +
+		`the fake against a real child, ${DIFF133.length} scenarios field by field: ${diffBad133.length ? `${diffBad133.length} DIFFER: ${diffBad133.join("; ")}` : "the same"}` +
+		(diffLater133.length ? ` (a real close came a turn later in: ${diffLater133.join(", ")})` : ""))
 }
 finish(null)
