@@ -33,7 +33,7 @@
  * A21's import allowlist by design — and stays a short-lived process for exactly the
  * reason the bus does: nothing here lives long enough to leak.
  */
-import { readFileSync, writeFileSync, renameSync, existsSync, readdirSync, statSync, utimesSync, mkdtempSync, mkdirSync, cpSync, copyFileSync, rmSync, symlinkSync, readlinkSync, chmodSync } from "node:fs"
+import { readFileSync, writeFileSync, renameSync, existsSync, readdirSync, statSync, utimesSync, mkdtempSync, mkdirSync, cpSync, copyFileSync, rmSync, symlinkSync, readlinkSync, chmodSync, accessSync, constants as fsConstants } from "node:fs"
 import { tmpdir, homedir } from "node:os"
 import { join, dirname, resolve, basename } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -1176,10 +1176,14 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	//   - nothing at or inside ROOT counts, at either depth (this repo has subfolders);
 	//   - a folder that IS a project is not read: its subfolders are its agents' folders, not projects (0 of 12 field projects
 	//     here has a depth-2 `.comm/config.json` inside it, measured 2026-12-06);
-	//   - hidden folders (.git, .claude, node_modules, a probe box) are not projects and are not read - they are tool state,
-	//     and `node_modules` is the one that would make this scan cost;
-	//   - a folder that cannot be read is NAMED (code and path), not dropped: it may hold a project, and "could not look" is not
-	//     "none" (form E). FIELD itself unreadable is a failure row, never "no installed project".
+	//   - a depth-1 folder is COUNTED when it is itself a project, hidden or not (a hidden project kept its row, `field:.name`, as it
+	//     had before this scan read two levels - review 1 S1); but a hidden folder (.git, .claude, a probe box, boot's own
+	//     `.real-suite` fixture) and `node_modules` are never DESCENDED - tool state, and `node_modules` is what would make this
+	//     scan cost. At depth 2 a hidden folder is not counted either;
+	//   - a folder that cannot be looked into is NAMED (code and path), not dropped: it may hold a project, and "could not look" is
+	//     not "none" (form E). That is a folder `readdirSync` refuses AND one it reads but cannot be searched (a directory at mode
+	//     0644 lists its names and fails every stat under it - review 1 N3). FIELD itself unreadable is a failure row, never
+	//     "no installed project".
 	const scanBad = []
 	const fieldProjects = []   // { path, label }
 	let fieldErr = null
@@ -1188,12 +1192,13 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		let top = []
 		try { top = readdirSync(FIELD, { withFileTypes: true }) } catch (e) { fieldErr = `${(e && e.code) || (e && e.message) || "unknown error"}` }
 		for (const d of top) {
-			if (!d.isDirectory() || d.name.startsWith(".")) continue
+			if (!d.isDirectory()) continue
 			const a = join(FIELD, d.name)
 			if (resolve(a) === ROOT) continue
 			if (isProject(a)) { fieldProjects.push({ path: a, label: d.name }); continue }
+			if (d.name.startsWith(".") || d.name === "node_modules") continue
 			let subs = []
-			try { subs = readdirSync(a, { withFileTypes: true }) } catch (e) { scanBad.push(`${a} (${(e && e.code) || "unknown error"})`); continue }
+			try { accessSync(a, fsConstants.X_OK); subs = readdirSync(a, { withFileTypes: true }) } catch (e) { scanBad.push(`${a} (${(e && e.code) || "unknown error"})`); continue }
 			for (const s of subs) {
 				if (!s.isDirectory() || s.name.startsWith(".")) continue
 				const b = join(a, s.name)
@@ -1204,8 +1209,13 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	const projects = fieldProjects.map((x) => x.path)
 	const fieldBlind = fieldErr ? `${FIELD} could not be read (${fieldErr}) - no field project could be seen, which is not the same as having none`
 		: scanBad.length ? `${scanBad.length} folder${scanBad.length > 1 ? "s" : ""} under ${FIELD} could not be read (${scanBad.slice(0, 3).join(", ")}${scanBad.length > 3 ? `, and ${scanBad.length - 3} more` : ""}) - a project inside ${scanBad.length > 1 ? "them" : "it"} CANNOT BE SEEN` : ""
-	if (fieldBlind) row("field", WARN, fieldBlind + (!fieldErr && !projects.length ? `; and no installed project was found in the rest` : ""))
-	else if (!projects.length) row("field", WARN, `no installed project under ${FIELD}`)
+	// THE CAUSES THIS ROW DECLARES (review 1 N4, the mechanism above): "no project", "the field could not be read" and "these folders
+	// could not be looked into" are different causes and were counted as one `warn`. The blind code carries a hash of WHICH
+	// folders, so a new unreadable folder is a new cause and the same ones stay one.
+	const fieldCauses = fieldErr ? ["field-unreadable"]
+		: [...(scanBad.length ? [`field-blind:${causeSig([...scanBad].sort().join("\n"))}`] : []), ...(!projects.length ? ["field-empty"] : [])]
+	if (fieldBlind) row("field", WARN, fieldBlind + (!fieldErr && !projects.length ? `; and no installed project was found in the rest` : ""), fieldCauses)
+	else if (!projects.length) row("field", WARN, `no installed project under ${FIELD}`, fieldCauses)
 	// 🟡 DORMANT BY THE OWNER'S WORD, NEVER BY MINE (2026-09-19). His words: "je n'ai pas lancé work depuis pas
 	// mal de temps et je compte pas le faire, le jour où ce sera nécessaire on verra ensemble, tant qu'il a l'outil
 	// à jour c'est ce qui compte". So a field he names in FIELDS.json keeps gating on what makes its TOOL out of date
