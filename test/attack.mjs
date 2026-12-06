@@ -14965,13 +14965,19 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 //         boot's own `.real-suite` fixture has that shape) and node_modules/p4 (the same for node_modules).
 //   F5    boot's own ROOT two levels down (h/kit5) beside a project: no row for the root.
 //   F2    a readable project beside a folder this user cannot read (chmod 000); F3 itself unreadable; F4 empty and readable.
+//   F6    a folder that lists but cannot be searched (0644) beside a project, and a project that is itself named node_modules.
+//   F7    a folder that can be searched but not listed (0311), alone: blind AND empty.   F8   a field root at 0644 holding a project.
 // Legs: (1) g/p2 has its row, labelled field:g/p2, RED for the drift - and p1 keeps field:p1; nothing for kit/sub (ROOT's subfolder),
 // p1/inner (a project's own folder), the hidden ones; no `field` row at all when nothing was unreadable (the quiet control). (2) F2: a
 // `field` row names the folder and its code, p1's row is still there. (3) F3: the row names the code and the path, never "no installed
 // project". (4) F4, the control of (3): an empty readable field still says "no installed project under". (5) F5: no row for the root.
 // (6) F6: a folder that lists but cannot be searched (mode 0644) holding a depth-2 project is NAMED (review 1 N3), with a project
-// beside it. And the `field` row declares its causes (review 1 N4): field-empty, field-unreadable, field-blind:<hash of which folders>
-// - three keys, and a second unreadable folder is a new key.
+// beside it, said "not searchable" - never "could not be read", which is what readdirSync says of ANOTHER shape (review 2 S1); and a
+// project that is itself named node_modules is counted (S2). (7) F7: a folder readdirSync refuses is "unreadable", and a field that is
+// blind AND empty declares both causes (N5). (8) F8: a field root that lists but cannot be searched is named AS THE ROOT, never as its
+// child (S6/N9). And the `field` row declares its causes (review 1 N4): field-empty, field-unreadable, field-blind:<hash of WHICH
+// folders> - three keys; the SAME folders booted twice keep one key (a key new at every boot silences the erosion count: review 2
+// B1), and a different folder of the same size is a different key.
 // NOT ARMED (red) when this
 // user can read a chmod 000 folder (root), or a bus stands above the scratch.
 {
@@ -15019,10 +15025,13 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	chmodSync(lk, 0); locked152.push(lk)
 	let armed2 = false; try { readdirSync(lk) } catch (e) { armed2 = e && e.code === "EACCES" }
 	const b2 = boot152(F2), f2 = rowOf152(b2.rows, "field")
+	const b2s = boot152(F2), f2s = rowOf152(b2s.rows, "field")   // the SAME set, booted again, before locked2 exists
 	const lk2 = join(F2, "locked2"); mkdirSync(lk2); chmodSync(lk2, 0); locked152.push(lk2)
 	const b2b = boot152(F2), f2b = rowOf152(b2b.rows, "field")
+	chmodSync(lk, 0o755)                                          // locked is searchable again: locked2 ALONE is blind, the same size as before
+	const b2c = boot152(F2), f2c = rowOf152(b2c.rows, "field")
 	const key152 = (r) => JSON.stringify(r && r.causes ? r.causes : null)
-	const leg2 = armed2 && iq.status === 0 && !!f2 && f2.level === 2 && txt152(f2).includes(lk) && txt152(f2).includes("EACCES") && !!rowOf152(b2.rows, "field:q") && !txt152(f2).includes("no installed project")
+	const leg2 = armed2 && iq.status === 0 && !!f2 && f2.level === 2 && txt152(f2).includes(lk) && txt152(f2).includes("not searchable: EACCES") && !txt152(f2).includes("could not be read") && !!rowOf152(b2.rows, "field:q") && !txt152(f2).includes("no installed project")
 	// F3: the field root itself unreadable. F4: empty and readable (the control: its old wording stays)
 	const F3 = join(r152, "field3"), F4 = join(r152, "field4")
 	mkdirSync(F3); mkdirSync(F4); chmodSync(F3, 0); locked152.push(F3)
@@ -15032,15 +15041,35 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	const b4 = boot152(F4), f4 = rowOf152(b4.rows, "field")
 	const leg4 = !!f4 && f4.level === 2 && txt152(f4).includes(`no installed project under ${F4}`)
 	// the causes: three different rows, three different keys; the same folders keep their key, one more folder changes it
-	const causeOK = !!f2 && !!f3 && !!f4 && !!f2b && key152(f3) === '["field-unreadable"]' && key152(f4) === '["field-empty"]' && /^\["field-blind:[0-9a-f]{6}"\]$/.test(key152(f2)) &&
-		new Set([key152(f2), key152(f3), key152(f4)]).size === 3 && key152(f2b) !== key152(f2) && /^\["field-blind:[0-9a-f]{6}"\]$/.test(key152(f2b))
+	const blindKey152 = /^\["field-blind:[0-9a-f]{6}"\]$/
+	const stable152 = !!f2s && key152(f2s) === key152(f2)                    // the same folders, booted twice: one key
+	const which152 = !!f2c && blindKey152.test(key152(f2c)) && key152(f2c) !== key152(f2)   // another folder, the same count: another key
+	const causeOK = !!f2 && !!f3 && !!f4 && !!f2b && key152(f3) === '["field-unreadable"]' && key152(f4) === '["field-empty"]' && blindKey152.test(key152(f2)) &&
+		new Set([key152(f2), key152(f3), key152(f4)]).size === 3 && key152(f2b) !== key152(f2) && blindKey152.test(key152(f2b)) && stable152 && which152
 	// F6: listed but not searched (a directory at mode 0644), a project two levels in; and a project beside it, which is seen
 	const F6 = join(r152, "field6"), ns = join(F6, "noexec")
 	mkdirSync(F6); project152(join(ns, "pp"), lone152); project152(join(F6, "q6"), lone152); const iq6 = inst152(join(F6, "q6"))
+	project152(join(F6, "node_modules"), lone152)                // node_modules that is ITSELF a project: counted (it is never descended, but it is not skipped before the project test)
 	chmodSync(ns, 0o644); locked152.push(ns)
 	let armed6 = false; try { armed6 = readdirSync(ns).includes("pp") && !existsSync(join(ns, "pp", ".comm", "config.json")) } catch {}
 	const b6 = boot152(F6), f6 = rowOf152(b6.rows, "field")
-	const leg6 = armed6 && iq6.status === 0 && !!f6 && f6.level === 2 && txt152(f6).includes(ns) && txt152(f6).includes("EACCES") && !!rowOf152(b6.rows, "field:q6")
+	const leg6 = armed6 && iq6.status === 0 && !!f6 && f6.level === 2 && txt152(f6).includes(ns) && txt152(f6).includes("not searchable: EACCES") && !txt152(f6).includes("could not be read") && !!rowOf152(b6.rows, "field:q6")
+	const leg7 = !!rowOf152(b6.rows, "field:node_modules")
+	// F7: a folder that can be searched but not listed (mode 0311), alone in its field: "unreadable", and blind AND empty (both causes)
+	const F7 = join(r152, "field7"), nl = join(F7, "nolist")
+	mkdirSync(nl, { recursive: true }); chmodSync(nl, 0o311); locked152.push(nl)
+	let armed7 = false; try { readdirSync(nl) } catch (e) { armed7 = e && e.code === "EACCES" }
+	if (armed7) { try { statSync(join(nl, "nope")); armed7 = false } catch (e) { armed7 = e && e.code === "ENOENT" } }   // and it IS searchable: a missing name is ENOENT, not EACCES
+	const b7 = boot152(F7), f7 = rowOf152(b7.rows, "field")
+	const leg8 = armed7 && !!f7 && f7.level === 2 && txt152(f7).includes(nl) && txt152(f7).includes("unreadable: EACCES") && !txt152(f7).includes("not searchable") && !txt152(f7).includes("could not be read") &&
+		/^\["field-blind:[0-9a-f]{6}","field-empty"\]$/.test(key152(f7))
+	// F8: a field root that lists but cannot be searched (0644), a project in it: named as THE ROOT, not as its child
+	const F8 = join(r152, "field8"), c8 = join(F8, "pc")
+	mkdirSync(F8); project152(c8, lone152); chmodSync(F8, 0o644); locked152.push(F8)
+	let armed8 = false; try { armed8 = readdirSync(F8).includes("pc") && !existsSync(join(c8, ".comm", "config.json")) } catch {}
+	const b8 = boot152(F8), f8 = rowOf152(b8.rows, "field")
+	const leg9 = armed8 && !!f8 && f8.level === 2 && txt152(f8).includes(F8) && txt152(f8).includes("not searchable: EACCES") && !txt152(f8).includes(c8) && !txt152(f8).includes("no installed project") &&
+		!txt152(f8).includes("could not be read") && key152(f8) === '["field-unreadable"]'
 	// F5: boot's ROOT itself two levels down (field5/h/kit5), beside a project p5: the root is no project of its own field
 	const F5 = join(r152, "field5"), K5 = join(F5, "h", "kit5"), p5 = join(F5, "p5")
 	mkdirSync(K5, { recursive: true })
@@ -15052,15 +15081,18 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	const leg5 = k5i.status === 0 && p5i.status === 0 && !!rowOf152(b5.rows, "field:p5") && !strays5.length
 	const said152 = (v) => v ? "ok" : "RED"
 	check("A152 boot gives a field project two levels under the field root its own field: row, and names a folder or a field root it could not read",
-		clear152 && leg1 && leg2 && leg3 && leg4 && leg5 && leg6 && causeOK,
+		clear152 && leg1 && leg2 && leg3 && leg4 && leg5 && leg6 && leg7 && leg8 && leg9 && causeOK,
 		`${clear152 ? "" : "NOT ARMED (a bus stands above the scratch); "}` +
-		`(1) a depth-1 and a depth-2 project beside decoys (ROOT's subfolder, a depth-1 project's inner config, two hidden folders), installs ${ki.status}/${i1.status}/${i2.status}, drifted=${drifted}: ` +
+		`(1) a depth-1 and a depth-2 project beside decoys (ROOT's subfolder, a depth-1 project's inner config; one hidden depth-1 project, WANTED, and three decoys never counted or descended: a hidden depth-2 project, a project under a hidden non-project, a project under node_modules), installs ${ki.status}/${i1.status}/${i2.status}, drifted=${drifted}: ` +
 		`field:p1 ${JSON.stringify(txt152(r1).slice(0, 40))}, field:g/p2 level ${r2 ? r2.level : "NO ROW"} ${JSON.stringify(txt152(r2).slice(0, 70))}, stray field rows ${JSON.stringify(strays)}=${said152(leg1)}; ` +
 		`(2) an unreadable folder beside a project (armed=${armed2}): ${JSON.stringify(txt152(f2).slice(0, 130))}, field:q ${rowOf152(b2.rows, "field:q") ? "present" : "NO ROW"}=${said152(leg2)}; ` +
 		`(3) an unreadable field root (armed=${armed3}): ${JSON.stringify(txt152(f3).slice(0, 130))}=${said152(leg3)}; ` +
 		`(4) control, an empty readable field: ${JSON.stringify(txt152(f4).slice(0, 80))}=${said152(leg4)}; ` +
 		`(5) boot's own ROOT two levels down (installs ${k5i.status}/${p5i.status}) beside p5: field:p5 ${rowOf152(b5.rows, "field:p5") ? "present" : "NO ROW"}, stray field rows ${JSON.stringify(strays5)}=${said152(leg5)}; ` +
 		`(6) a folder listed but not searched (armed=${armed6}) beside a project: ${JSON.stringify(txt152(f6).slice(0, 110))}, field:q6 ${rowOf152(b6.rows, "field:q6") ? "present" : "NO ROW"}=${said152(leg6)}; ` +
-		`the field row's causes: unreadable root ${key152(f3)}, empty ${key152(f4)}, unreadable folder ${key152(f2)}, one more ${key152(f2b)}=${said152(causeOK)}`)
+		`(7) a project that is itself named node_modules: field:node_modules ${rowOf152(b6.rows, "field:node_modules") ? "present" : "NO ROW"}=${said152(leg7)}; ` +
+		`(8) a folder searchable but not listed, alone (armed=${armed7}): ${JSON.stringify(txt152(f7).slice(0, 130))}, causes ${key152(f7)}=${said152(leg8)}; ` +
+		`(9) a field root listed but not searchable (armed=${armed8}): ${JSON.stringify(txt152(f8).slice(0, 130))}, causes ${key152(f8)}=${said152(leg9)}; ` +
+		`the field row's causes: unreadable root ${key152(f3)}, empty ${key152(f4)}, unreadable folder ${key152(f2)}, one more ${key152(f2b)}, the same set again ${key152(f2s)} (stable=${stable152}), another folder alone ${key152(f2c)} (which=${which152})=${said152(causeOK)}`)
 }
 finish(null)

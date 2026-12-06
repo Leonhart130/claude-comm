@@ -1180,17 +1180,21 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	//     had before this scan read two levels - review 1 S1); but a hidden folder (.git, .claude, a probe box, boot's own
 	//     `.real-suite` fixture) and `node_modules` are never DESCENDED - tool state, and `node_modules` is what would make this
 	//     scan cost. At depth 2 a hidden folder is not counted either;
-	//   - a folder that cannot be looked into is NAMED (code and path), not dropped: it may hold a project, and "could not look" is
-	//     not "none" (form E). That is a folder `readdirSync` refuses AND one it reads but cannot be searched (a directory at mode
-	//     0644 lists its names and fails every stat under it - review 1 N3). FIELD itself unreadable is a failure row, never
-	//     "no installed project".
+	//   - a DEPTH-1 folder that cannot be looked into is NAMED (path, the call that refused, its code), not dropped: it may hold a
+	//     project, and "could not look" is not "none" (form E). Two calls, two words: `not searchable` (the access test: a
+	//     directory at mode 0644 lists its names and fails every stat under it - review 1 N3) and `unreadable` (`readdirSync`). A
+	//     000 folder fails the access test first, so it reads "not searchable". A depth-2 folder that cannot be looked into stays
+	//     silent (as on main; review 2 N3). FIELD itself is tested the same way BEFORE its children, and a root that cannot be
+	//     looked into is a failure row naming THE ROOT, never "no installed project" and never its child (review 2 S6).
 	const scanBad = []
 	const fieldProjects = []   // { path, label }
 	let fieldErr = null
 	{
 		const isProject = (d) => existsSync(join(d, ".comm", "config.json"))
 		let top = []
-		try { top = readdirSync(FIELD, { withFileTypes: true }) } catch (e) { fieldErr = `${(e && e.code) || (e && e.message) || "unknown error"}` }
+		const codeOf = (e) => (e && e.code) || (e && e.message) || "unknown error"
+		try { accessSync(FIELD, fsConstants.X_OK) } catch (e) { fieldErr = `not searchable: ${codeOf(e)}` }
+		if (!fieldErr) try { top = readdirSync(FIELD, { withFileTypes: true }) } catch (e) { fieldErr = `unreadable: ${codeOf(e)}` }
 		for (const d of top) {
 			if (!d.isDirectory()) continue
 			const a = join(FIELD, d.name)
@@ -1198,7 +1202,8 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 			if (isProject(a)) { fieldProjects.push({ path: a, label: d.name }); continue }
 			if (d.name.startsWith(".") || d.name === "node_modules") continue
 			let subs = []
-			try { accessSync(a, fsConstants.X_OK); subs = readdirSync(a, { withFileTypes: true }) } catch (e) { scanBad.push(`${a} (${(e && e.code) || "unknown error"})`); continue }
+			try { accessSync(a, fsConstants.X_OK) } catch (e) { scanBad.push(`${a} (not searchable: ${codeOf(e)})`); continue }
+			try { subs = readdirSync(a, { withFileTypes: true }) } catch (e) { scanBad.push(`${a} (unreadable: ${codeOf(e)})`); continue }
 			for (const s of subs) {
 				if (!s.isDirectory() || s.name.startsWith(".")) continue
 				const b = join(a, s.name)
@@ -1207,8 +1212,8 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		}
 	}
 	const projects = fieldProjects.map((x) => x.path)
-	const fieldBlind = fieldErr ? `${FIELD} could not be read (${fieldErr}) - no field project could be seen, which is not the same as having none`
-		: scanBad.length ? `${scanBad.length} folder${scanBad.length > 1 ? "s" : ""} under ${FIELD} could not be read (${scanBad.slice(0, 3).join(", ")}${scanBad.length > 3 ? `, and ${scanBad.length - 3} more` : ""}) - a project inside ${scanBad.length > 1 ? "them" : "it"} CANNOT BE SEEN` : ""
+	const fieldBlind = fieldErr ? `${FIELD} could not be looked into (${fieldErr}) - no field project could be seen, which is not the same as having none`
+		: scanBad.length ? `${scanBad.length} folder${scanBad.length > 1 ? "s" : ""} under ${FIELD} could not be looked into (${scanBad.slice(0, 3).join(", ")}${scanBad.length > 3 ? `, and ${scanBad.length - 3} more` : ""}) - a project inside ${scanBad.length > 1 ? "them" : "it"} CANNOT BE SEEN` : ""
 	// THE CAUSES THIS ROW DECLARES (review 1 N4, the mechanism above): "no project", "the field could not be read" and "these folders
 	// could not be looked into" are different causes and were counted as one `warn`. The blind code carries a hash of WHICH
 	// folders, so a new unreadable folder is a new cause and the same ones stay one.
@@ -2511,8 +2516,9 @@ function proveRed() {
 	const baseSha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: pkg, encoding: "utf8" }).trim()
 	// THE REAL SUITE'S FIXTURE: this one, copied before any boot has run in it, with test/attack.mjs put back and committed.
 	// In a HIDDEN folder, so no `--field` scan of `tmp` takes it for a project: it carries `.comm/config.json` (copied from pkg),
-	// and the field scan reads two levels (`tmp/real-suite/pkg` was a project the day it did - 2026-12-06, A152) but never a hidden
-	// folder. Its own .boot-state.json, so the real suite's arm ids never meet the stub's in one ratchet (`gate: an arm gone`).
+	// and the field scan reads two levels (`tmp/real-suite/pkg` was a project the day it did - 2026-12-06, A152). The scan asks whether
+	// a hidden depth-1 folder is itself a project (counted if so) and never descends it: `.real-suite` is safe because it is not
+	// itself a project, only its `pkg` is. Its own .boot-state.json, so the real suite's arm ids never meet the stub's in one ratchet (`gate: an arm gone`).
 	const pkgReal = join(tmp, ".real-suite", "pkg")
 	cpSync(pkg, pkgReal, { recursive: true })
 	writeFileSync(join(pkgReal, "test", "attack.mjs"), REAL_SUITE)
