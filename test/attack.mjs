@@ -11136,7 +11136,13 @@ syncBuiltinESMExports()
 //   (8) N3: choice 1 names "teams" when the folder is in one (applied as printed, the teams survive), never offered the leader.
 //       Round 8 (REVIEW-notice-cut-7 S1 S2, DISPOSITION-notice-cut-7 1-2): a team's HEAD, a NESTED leader, and a leader whose FOLDER
 //       is a link (inside: to another agent's folder; outside: no bus) each get the line that fits and reach --check 0 as printed.
-//   (3) also: the .comm/README.md reference block (N3), the --release hint on a kit whose bus differs from its last note (S1).
+//       Round 9 (REVIEW-notice-cut-8 S1 S2 N1): "it is a link" is said of a folder that IS a link, by lstat, and of no other - an
+//       ancestor link (inside: the roster names the real path; outside: no edit makes it the project's, and the line says so) and an
+//       absolute roster path through a linked root are not it, and a reader who rm -rf's "the link" must leave the leader's real folder;
+//       a link onto a folder that holds another bus gets the link line first; a root reached through a link, the leader's folder real, is
+//       the control of the real-root term.
+//   (3) also: the .comm/README.md reference block (N3), the --release hint on a kit whose bus differs from its last note (S1); round 9:
+//       the README's --check and --add-agent lines run as printed from a kit path holding a quote and $(...).
 //   (5b) also: a U+2029 name, a drifted agent folder named with U+2028, an alias of no agent (S1).
 // NOT ARMED (red) when git cannot give the old generation, a bus stands above the scratch, or a road is not built as claimed.
 {
@@ -11149,7 +11155,7 @@ syncBuiltinESMExports()
 	let oldOK = false
 	// --full-tree: the paths are the repository's whatever folder PKG is in it (a cut of this suite runs from a subfolder)
 	try {
-		const files = execFileSync("git", ["-C", PKG, "ls-tree", "-r", "--full-tree", "--name-only", OLD142, "--", "install.mjs", "bin", "CHANGELOG.md", "README.md", "LICENSE"],
+		const files = execFileSync("git", ["-C", PKG, "ls-tree", "-r", "--full-tree", "--name-only", OLD142, "--", "install.mjs", "bin", "CHANGELOG.md", "LICENSE"],
 			{ encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: T142 }).split("\n").filter(Boolean)
 		for (const f of files) {
 			mkdirSync(dirname(join(old142, f)), { recursive: true })
@@ -11315,9 +11321,9 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 	// round 8 (REVIEW-notice-cut-7 S1, m7_release_raw): the --release hint, printed while a kit's bus differs from its last note (a
 	// comment appended to the copy's bus), run AS PRINTED from a neutral folder: it writes the kit's CHANGELOG and runs nothing else,
 	// in a kit path holding a quote and in one holding $(...). Control: a plain kit path.
-	const rel3 = ["k plain é", "k it's é", "k $(touch RPWNED) é"].map((n, k) => {
+	const rel3 = ["k plain é", "k it's é", "k $(touch RPWNED) é", "k it's $(touch RPWNED) é"].map((n, k) => {
 		const KR = join(mkdtempSync(join(r142, "rl-")), n); mkdirSync(KR)
-		for (const f of ["install.mjs", "CHANGELOG.md", "README.md", "LICENSE"]) if (existsSync(join(PKG, f))) cpSync(join(PKG, f), join(KR, f))
+		for (const f of ["install.mjs", "CHANGELOG.md", "LICENSE"]) if (existsSync(join(PKG, f))) cpSync(join(PKG, f), join(KR, f))
 		cpSync(join(PKG, "bin"), join(KR, "bin"), { recursive: true })
 		appendFileSync(join(KR, "bin", "comm.mjs"), "\n// a142 (3): this bus now differs from its last note\n")
 		const Rr = mkdtempSync(join(r142, "rlp-")); mkdirSync(join(Rr, ".git")); project142(Rr, { leader: "leader", agents: { leader: "." } })
@@ -11330,9 +11336,15 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 		let txt = ""; try { txt = readFileSync(join(Rr, ".comm", "README.md"), "utf8") } catch {}
 		const rl = txt.split("\n").map((l) => l.replace(/ {2,}install or update — safe to re-run, idempotent$/, "")).find((l) => /^node .*install\.mjs/.test(l) && !/ --(check|add-agent)/.test(l)) || null
 		const readme = rl ? sh142(rl, cwd) : null
-		return { n, hint: !!hint, ran, readme, written: after !== before && after.includes(`## ${label} —`), made: existsSync(join(cwd, "RPWNED")) }
+		// round 9 (REVIEW-notice-cut-8 S2, rv8_chk_kit_raw / rv8_add_kit_raw): the README's --check and --add-agent lines hold the kit path
+		// too: run as printed (trailing words cut) from the same neutral folder. The right project is checked (exit 0), the right project
+		// gets the agent (rlnew installed in THIS root), and no file is made. A kit path left raw breaks them: exit 2 / exit 1.
+		const cl = txt.split("\n").map((l) => l.replace(/ {2,}what version is here, and is it current\?$/, "")).find((l) => /^node .*install\.mjs.* --check$/.test(l)) || null
+		const al = txt.split("\n").find((l) => /^node .*install\.mjs.* --add-agent <name>$/.test(l)) || null
+		const chkK = cl ? sh142(cl, cwd) : null, addK = al ? sh142(al.replace("<name>", "rlnew"), cwd) : null
+		return { n, hint: !!hint, ran, readme, chkK, addK, addedK: existsSync(join(Rr, "rlnew", ".claude", "comm-hook.mjs")), written: after !== before && after.includes(`## ${label} —`), made: existsSync(join(cwd, "RPWNED")) }
 	})
-	const relOK = rel3.every((x) => x.hint && x.ran === 0 && x.readme === 0 && x.written && !x.made)
+	const relOK = rel3.every((x) => x.hint && x.ran === 0 && x.readme === 0 && x.chkK === 0 && x.addK === 0 && x.addedK && x.written && !x.made)
 	// round 8 (REVIEW-notice-cut-7 N3): .comm/README.md's three reference lines, run AS PRINTED (their trailing words cut) from a
 	// neutral folder in roots named with a space and a first word that is a real project (the decoy), a quote, a backtick and $(...):
 	// the right project is checked/installed, no file made, nothing else touched. The install line only on roots whose first word is
@@ -11361,7 +11373,7 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 		`said=${saidAny142(pre10)}; its install said=${saidAny142(i10)}, then --check exit ${post10.status}, said=${saidAny142(post10)}=${s10OK}; ` +
 		`no config, the init line run as printed in a backtick root, a $(...) root and a plain one -> ${init4.map((x) => `install ${x.status}, found=${x.run}, exit ${x.ran}, config made=${x.made}`).join("; ")}; TICK/PWNED made: ${JSON.stringify(pwned4)}=${initOK}; ` +
 		`the SKILL.md's --add-agent line ${add5 ? "run as printed" : "NOT FOUND"} -> exit ${addRun}, 'newx' installed=${added5}=${addOK}; ` +
-		`the --release hint (a kit whose bus differs from its last note), run as printed in a plain, a quote and a $(...) kit path -> ${rel3.map((x) => `${JSON.stringify(x.n)} hint=${x.hint}, exit ${x.ran}, CHANGELOG written=${x.written}, README's install line exit ${x.readme}, RPWNED made=${x.made}`).join("; ")}=${relOK}; ` +
+		`the --release hint (a kit whose bus differs from its last note), run as printed in a plain, a quote and a $(...) kit path -> ${rel3.map((x) => `${JSON.stringify(x.n)} hint=${x.hint}, exit ${x.ran}, CHANGELOG written=${x.written}, README's install line exit ${x.readme}, --check line exit ${x.chkK}, --add-agent line exit ${x.addK} (rlnew installed in this root=${x.addedK}), RPWNED made=${x.made}`).join("; ")}=${relOK}; ` +
 		`.comm/README.md's three reference lines, run as printed in ${rdNames.length} roots (a quote, a space, a backtick, $(...)) -> ${rd.map((x) => `${JSON.stringify(x.n)} lines=${x.lines}, check ${x.rChk}, add ${x.rAdd}, install ${x.rIns}, made ${JSON.stringify(x.made)}`).join("; ")}; the decoy project 'rd' checked from "rd a b é" -> exit ${rdChkSpace}, untouched=${tree142(decoyR) === decoyBefore}=${rdOK}`)
 
 	// ── (4) N2: web/.claude a link to another project's .claude; N1: a folder linked outside with no bus, a ../ folder
@@ -11472,7 +11484,7 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 
 	// ── (5) boot's rows: one kit (this tree) is the root and installs the field, as boot reads it
 	const K = join(r142, "kit"); mkdirSync(K)
-	for (const f of ["install.mjs", "CHANGELOG.md", "README.md", "LICENSE"]) if (existsSync(join(PKG, f))) cpSync(join(PKG, f), join(K, f))
+	for (const f of ["install.mjs", "CHANGELOG.md", "LICENSE"]) if (existsSync(join(PKG, f))) cpSync(join(PKG, f), join(K, f))
 	cpSync(join(PKG, "bin"), join(K, "bin"), { recursive: true })
 	project142(K, { leader: "leader", agents: { leader: ".", review: "review" } })
 	const ki = run142([join(K, "install.mjs"), K])
@@ -11588,50 +11600,79 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 	const th2 = inst142(Rth), th3 = inst142(Rth, "--check")
 	let thTeams = null; try { thTeams = JSON.parse(readFileSync(join(Rth, ".comm", "config.json"), "utf8")).teams } catch {}
 	const headOK = th1.status === 1 && thM[1] === '"z"' && !!thM[2] && !/"teams" is IGNORED/.test(th1.out) && !/"teams" is IGNORED/.test(th2.out) && th2.status === 0 && th3.status === 0 && JSON.stringify(thTeams) === JSON.stringify({ a: ["b"] })
-	// a NESTED leader (its folder holds another bus): the line says to move that bus aside - as printed, then install again -> --check 0
+	// a NESTED leader (its folder holds another bus): the line says to move that bus aside (round 9, REVIEW-notice-cut-8 N1: and whose mail
+	// it holds, as choice 2 says) - as printed, then install again -> --check 0
 	const Rnl = mkdtempSync(join(r142, "ln-")); mkdirSync(join(Rnl, ".git")); project142(Rnl, { leader: "boss", agents: { boss: "lead", api: "api" } }); fakeBus142(join(Rnl, "lead"), "boss")
 	const realLead = realpathSync(join(Rnl, "lead")), nl1 = inst142(Rnl)
-	const nlLine = `it is this project's leader ("leader" in ${q142(join(Rnl, ".comm", "config.json"))}): it cannot be taken off the roster - move ${q142(join(realLead, ".comm"))} aside, then install again:`
+	const nlLine = `it is this project's leader ("leader" in ${q142(join(Rnl, ".comm", "config.json"))}): it cannot be taken off the roster - move ${q142(join(realLead, ".comm"))} aside (it holds that project's mail), then install again:`
 	const nlSaid = nl1.out.split("\n").map((l) => l.trim()).includes(nlLine)
 	let nlMoved = false; try { renameSync(join(realLead, ".comm"), join(Rnl, "lead-comm-moved")); nlMoved = true } catch {}
 	const nlRun = cmds142(nl1.out)[0] ? sh142(cmds142(nl1.out)[0]) : null, nl2 = inst142(Rnl, "--check")
 	const nestedLeadOK = nl1.status === 0 && nlSaid && !/give it a \.claude of its own|give it a real folder/.test(nl1.out) && nlMoved && nlRun === 0 && nl2.status === 0
-	// a leader whose FOLDER is a link (S2): a real folder at the printed path, then its .claude, as the line says - never made THROUGH the
-	// link (another agent's folder, or a path outside the root). Each followed as printed must reach --check 0 and touch nothing else.
-	// Control: the leader a real folder whose .claude is the link - its line is the one the other shapes always had.
+	// THE LEADER'S FOLDER (S2 round 8; round 9, REVIEW-notice-cut-8 S1 S2 N1). "It is a link" is said when the folder ITSELF is one
+	// (lstat), and only then. Each shape is built twice: once FOLLOWED as printed, once READ by a reader who trusts the claim and
+	// replaces "the link" the way one replaces a link (`rm -rf '<dir>' && mkdir -p '<dir>/.claude'`, the paths as quoted) - with the
+	// leader's real folder holding a marker CLAUDE.md, which must survive. Kinds of line (what):
+	//   link   the folder IS a link: a real folder at the path, a .claude in it; green in one round, whatever the link's target holds
+	//   claude the folder is real, its .claude is the link: the line every other shape had
+	//   edit   a link on the WAY (an ancestor, or a roster path that names the root by its link) to a folder inside the root: the roster
+	//          names the real path - the path is not a link, and replacing it deletes the real folder
+	//   cannot a link on the way to a folder OUTSIDE the root: no edit inside this project makes it the project's; says so, writes nothing
+	// Control: every shape where the folder is the link (inside, outside, a chain, onto a folder that holds a bus) stays green in one round.
 	const unq = (q) => String(q).replace(/^'|'$/g, "")
+	const mkRoot = (B) => { const R = join(B, "R"); mkdirSync(join(R, ".git"), { recursive: true }); return R }
+	const throughLink = (B) => { const Rr = join(B, "Rr"); mkdirSync(join(Rr, ".git"), { recursive: true }); const Rl = join(B, "Rl"); symlinkSync("Rr", Rl); return { Rr, Rl } }
 	const leadShapes = [
-		["inside: lead -> api (another agent's folder)", (R) => { mkdirSync(join(R, "api")); symlinkSync("api", join(R, "lead")) }, "link"],
-		["outside: lead -> a folder beside the root, no bus", (R) => { const o = `${R}-lead`; mkdirSync(o); symlinkSync(o, join(R, "lead")) }, "link"],
-		["control: lead a real folder, its .claude a link outside", (R) => { mkdirSync(join(R, "lead")); const o = join(`${R}-dot`, "claude"); mkdirSync(o, { recursive: true }); symlinkSync(o, join(R, "lead", ".claude")) }, "claude"],
-	].map(([name, mk, what]) => {
-		const R = mkdtempSync(join(r142, "ll-")); mkdirSync(join(R, ".git")); mk(R)
-		project142(R, { leader: "boss", agents: { boss: "lead", api: "api" } })
-		const lead = join(R, "lead"), realL = (() => { try { return realpathSync(lead) } catch { return null } })()
-		const i = inst142(R), apiBefore = tree142(join(R, "api"))
-		const want = what === "link"
-			? `it is this project's leader ("leader" in ${q142(join(R, ".comm", "config.json"))}): it cannot be taken off the roster - give it a real folder at ${q142(lead)} (it is a link to ${q142(realL)}) and a .claude of its own there, then install again:`
-			: `it is this project's leader ("leader" in ${q142(join(R, ".comm", "config.json"))}): it cannot be taken off the roster - give it a .claude of its own: a real folder at ${q142(join(lead, ".claude"))}, not a link, then install again:`
-		const said = i.out.split("\n").map((l) => l.trim()).includes(want)
-		// as printed: replace the link at the path the line names by a real folder, and a .claude of its own in it (the control: the .claude itself)
-		const m = /a real folder at ('(?:[^']|'\\'')*')/.exec(i.out.split("\n").find((l) => l.trim().startsWith("it is this project's leader")) || ""), at = m ? unq(m[1]) : null
-		let isLink = false; try { isLink = !!at && lstatSync(at).isSymbolicLink() } catch {}
-		let made = false
-		if (at) try { if (isLink) rmSync(at, { force: true }); mkdirSync(at, { recursive: true }); if (what === "link") mkdirSync(join(at, ".claude"), { recursive: true }); made = !lstatSync(at).isSymbolicLink() } catch {}
-		const line = cmds142(i.out)[0] || null, run = line && made ? sh142(line) : null, c = inst142(R, "--check")
-		const outside = what === "link" && realL && !realL.startsWith(realpathSync(R)) ? existsSync(join(realL, ".claude")) : false
-		return { name, status: i.status, said, isLink, made, run, check: c.status, outside, apiSame: tree142(join(R, "api")) === apiBefore || what !== "link",
-			choice1: /remove "boss" from "agents"/.test(i.out), ok: i.status === 1 && said && (tree142(join(R, "api")) === apiBefore || what !== "link") && !/remove "boss" from "agents"/.test(i.out) && made && run === 0 && c.status === 0 && !outside, mkApi: existsSync(join(R, "api", ".claude", "comm-hook.mjs")) }
+		["inside: lead -> api (another agent's folder)", "link", 1, (B) => { const R = mkRoot(B); mkdirSync(join(R, "api")); symlinkSync("api", join(R, "lead")); return { R, boss: "lead", marker: join(R, "api", "CLAUDE.md"), watch: join(R, "api") } }],
+		["outside: lead -> a folder beside the root, no bus", "link", 1, (B) => { const R = mkRoot(B), o = join(B, "R-lead"); mkdirSync(o); symlinkSync(o, join(R, "lead")); return { R, boss: "lead", marker: join(o, "CLAUDE.md"), out: o } }],
+		["a chain inside: lead -> l2 -> api", "link", 1, (B) => { const R = mkRoot(B); mkdirSync(join(R, "api")); symlinkSync("api", join(R, "l2")); symlinkSync("l2", join(R, "lead")); return { R, boss: "lead", marker: join(R, "api", "CLAUDE.md"), watch: join(R, "api") } }],
+		["a chain outside: lead -> l2 -> a folder beside the root", "link", 1, (B) => { const R = mkRoot(B), o = join(B, "R-lead"); mkdirSync(o); symlinkSync(o, join(R, "l2")); symlinkSync("l2", join(R, "lead")); return { R, boss: "lead", marker: join(o, "CLAUDE.md"), out: o } }],
+		["lead -> sub, a folder that holds ANOTHER project's bus (the link line first: sub is not touched)", "link", 0, (B) => { const R = mkRoot(B), sub = join(R, "sub"); mkdirSync(sub); fakeBus142(sub, "sub"); symlinkSync("sub", join(R, "lead")); return { R, boss: "lead", marker: join(sub, "CLAUDE.md"), watch: sub } }],
+		["control: the root reached THROUGH A LINK, lead a real folder, its .claude a link outside", "claude", 1, (B) => { const { Rr, Rl } = throughLink(B), dot = join(B, "dot", "claude"); mkdirSync(join(Rr, "lead")); mkdirSync(dot, { recursive: true }); symlinkSync(dot, join(Rr, "lead", ".claude")); return { R: Rl, boss: "lead", marker: join(Rr, "lead", "CLAUDE.md") } }],
+		["control: lead a real folder, its .claude a link outside", "claude", 1, (B) => { const R = mkRoot(B), dot = join(B, "dot", "claude"); mkdirSync(join(R, "lead")); mkdirSync(dot, { recursive: true }); symlinkSync(dot, join(R, "lead", ".claude")); return { R, boss: "lead", marker: join(R, "lead", "CLAUDE.md") } }],
+		["an ANCESTOR is the link, inside: apps -> packages, the leader at apps/lead", "edit", 1, (B) => { const R = mkRoot(B); mkdirSync(join(R, "packages", "lead"), { recursive: true }); symlinkSync("packages", join(R, "apps")); return { R, boss: "apps/lead", marker: join(R, "packages", "lead", "CLAUDE.md"), want: "packages/lead" } }],
+		["an ANCESTOR is the link, outside: apps -> a folder beside the root, the leader at apps/lead", "cannot", 1, (B) => { const R = mkRoot(B), o = join(B, "R-apps"); mkdirSync(join(o, "lead"), { recursive: true }); symlinkSync(o, join(R, "apps")); return { R, boss: "apps/lead", marker: join(o, "lead", "CLAUDE.md"), out: o } }],
+		["an ABSOLUTE roster path through a linked root: the leader named '<link>/lead', lead real", "edit", 1, (B) => { const { Rr, Rl } = throughLink(B); mkdirSync(join(Rr, "lead")); return { R: Rl, boss: join(Rl, "lead"), marker: join(Rr, "lead", "CLAUDE.md"), want: "lead" } }],
+	].map(([name, what, st, build]) => {
+		const B = mkdtempSync(join(r142, "ll-")), m = build(B), R = m.R, dir = resolve(R, m.boss)
+		project142(R, { leader: "boss", agents: { boss: m.boss, api: "api" } })
+		const realL = realpathSync(dir), cfgP = join(R, ".comm", "config.json")
+		const i = inst142(R), watchBefore = m.watch ? tree142(m.watch) : null
+		const leaderLine = (o) => o.out.split("\n").map((l) => l.trim()).find((l) => l.startsWith("it is this project's leader")) || ""
+		const line = leaderLine(i), head = `it is this project's leader ("leader" in ${q142(cfgP)}): it cannot be taken off the roster - `
+		const want = { link: `${head}give it a real folder at ${q142(dir)} (it is a link to ${q142(realL)}) and a .claude of its own there, then install again:`,
+			claude: `${head}give it a .claude of its own: a real folder at ${q142(join(dir, ".claude"))}, not a link, then install again:`,
+			edit: `${head}its folder ${q142(dir)} is reached through a link and is really ${q142(realL)}: in ${q142(cfgP)} change "boss" under "agents" from ${JSON.stringify(m.boss)} to ${JSON.stringify(m.want)}, and give it a .claude of its own there, then install again:`,
+			cannot: `${head}its folder ${q142(dir)} is reached through a link and is really ${q142(realL)}, outside ${q142(R)}: no edit inside this project makes that folder its own, so give the leader a real folder inside ${q142(R)} and name it under "agents" in ${q142(cfgP)}, then install again:` }[what]
+		const said = line === want, claims = /\(it is a link to /.test(line)
+		// FOLLOWED as printed (the line's own words: the path it names, the value it gives)
+		let made = false, isLink = false
+		const at = (/a real folder at ('(?:[^']|'\\'')*')/.exec(line) || [])[1]
+		const ev = (/ from ("(?:[^"\\]|\\.)*") to ("(?:[^"\\]|\\.)*"), and give it/.exec(line) || [])[2]
+		try {
+			if (what === "link" || what === "claude") { const a = unq(at); try { isLink = lstatSync(a).isSymbolicLink() } catch {}; if (isLink) rmSync(a, { force: true }); mkdirSync(a, { recursive: true }); if (what === "link") mkdirSync(join(a, ".claude"), { recursive: true }); made = !lstatSync(a).isSymbolicLink() }
+			else if (what === "edit" && ev) { const c = JSON.parse(readFileSync(cfgP, "utf8")); c.agents.boss = JSON.parse(ev); writeFileSync(cfgP, JSON.stringify(c)); made = true }
+		} catch {}
+		const printed = cmds142(i.out)[0] || null, run = printed && made ? sh142(printed) : null, c = inst142(R, "--check")
+		const outside = m.out ? existsSync(join(realL, ".claude")) || existsSync(join(m.out, ".claude")) : false
+		const watched = m.watch ? tree142(m.watch) === watchBefore : true
+		// READ by the trusting reader, on a fresh copy of the shape: the leader's real folder (its marker) survives
+		const B2 = mkdtempSync(join(r142, "lr-")), m2 = build(B2); project142(m2.R, { leader: "boss", agents: { boss: m2.boss, api: "api" } }); writeFileSync(m2.marker, "# the leader's own notes\n")
+		const l2 = leaderLine(inst142(m2.R)), q2 = (/give it a real folder at ('(?:[^']|'\\'')*') \(it is a link to /.exec(l2) || [])[1] || null
+		const rmRan = q2 ? sh142(`rm -rf ${q2} && mkdir -p ${q2}/.claude`) : null, survived = existsSync(m2.marker)
+		const ok = i.status === st && said && claims === (what === "link") && !/remove "boss" from "agents"/.test(i.out) && !outside && watched && survived &&
+			(what === "cannot" ? c.status === 1 : made && run === 0 && c.status === 0)
+		return { name, what, status: i.status, st, said, claims, isLink, made, run, check: c.status, outside, watched, survived, rmRan, line, want, ok }
 	})
-	const leadLinkOK = leadShapes.every((x) => x.ok) && leadShapes[0].isLink && leadShapes[1].isLink && leadShapes[2].isLink
-	check("A142 choice 1 says its whole consequence: a folder in \"teams\" is named there too and the project keeps its teams, and the leader is never offered it - and the leader's own line fits its shape: a team's head leaves \"teams\" with it, a nested leader moves its bus aside, a leader whose folder is a link gets a real folder, and each, followed as printed, reaches --check 0",
+	const leadLinkOK = leadShapes.every((x) => x.ok) && leadShapes.filter((x) => x.what === "link").every((x) => x.isLink)
+	check("A142 choice 1 says its whole consequence: a folder in \"teams\" is named there too and the project keeps its teams, and the leader is never offered it - and the leader's own line fits its shape: a team's head leaves \"teams\" with it, a nested leader moves its bus aside, a leader whose folder is a link gets a real folder, one whose ancestor is a link is never told it is one, and each, followed as printed, reaches --check 0 (or says it cannot)",
 		clear142 && jOK && teamOK && plainOK && headOK && nestedLeadOK && leadLinkOK,
 		`the leader's .claude a link outside -> install exit ${i8.status}, choice 1 offered for it=${/remove "leader" from "agents"/.test(i8.out)}, its own line=${lines8.includes(leaderLine8)}, written outside=${existsSync(join(dot8, "comm-hook.mjs"))}, web installed=${existsSync(join(R8, "web", ".claude", "comm-hook.mjs"))}=${jOK}; ` +
 		`web nested and in the team of 'a' -> its line names "teams"=${teamI.out.split("\n").map((l) => l.trim()).includes(teamLine8)}; applied as printed -> --check ${teamC.status}, field:teams ${JSON.stringify((teamRow || "NO ROW").slice(0, 90))}=${teamOK}; ` +
 		`control, a plain nested agent's choice 1 as before=${plainOK}; ` +
 		`a team's HEAD with a .claude linked to nothing -> install exit ${th1.status}, choice 1 ${JSON.stringify(thM[1] || "NOT FOUND")} names "teams" (where it leads a team)=${!!thM[2]}, applied as printed -> install ${th2.status}, IGNORED=${/"teams" is IGNORED/.test(th2.out)}, --check ${th3.status}, teams ${JSON.stringify(thTeams)}=${headOK}; ` +
 		`a NESTED leader -> install exit ${nl1.status}, its line says to move the bus aside=${nlSaid}, moved and run as printed -> exit ${nlRun}, --check ${nl2.status}=${nestedLeadOK}; ` +
-		`the leader's FOLDER a link -> ` + leadShapes.map((x) => `[${x.name}] install ${x.status}, its line as wanted=${x.said}, the named path a link=${x.isLink}, a real folder made=${x.made}, choice 1 offered=${x.choice1}, the printed install line exit ${x.run}, --check ${x.check}, written outside=${x.outside}=${x.ok}`).join("; "))
+		`the leader's folder, ${leadShapes.length} shapes (each followed as printed, and read by a reader who trusts "it is a link" and runs rm -rf at the path) -> ` + leadShapes.map((x) => `[${x.name}] kind ${x.what}: install ${x.status} (want ${x.st}), its line as wanted=${x.said}, claims a link=${x.claims}, the named path a link=${x.isLink}, a real folder made / the edit made=${x.made}, the printed install line exit ${x.run}, --check ${x.check}, written outside=${x.outside}, the folder it names untouched=${x.watched}, the rm -rf reader left the leader's CLAUDE.md=${x.survived}=${x.ok}`).join("; "))
 }
 // A93 — THE USAGE READING (FINDINGS.md#usage-statusline): the statusLine writes it ON CHANGE and the bar shows it; an agent
 // at its project's threshold is told ONCE per window, its leader by a bus message pointing at the record. Every case runs
@@ -13067,13 +13108,20 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	// Review #15 §5/§6: the hook command and the NOTICE (`.comm/README.md`) reach every tree too.
 	setup(); const cmdHit = edit('if (verb !== "session-start") return', 'if (verb !== "session-start")  return'), cmd = rel("cmd.2")
 	setup(); const noticeHit = edit("Nobody is interrupted mid-thought.", "Nobody is interrupted mid-thought!"), notice = rel("notice.2")
+	// REVIEW-notice-cut-8 N2: NOTICE quotes every path through `shq` since round 8, so an edit to `shq` ALONE changes the README of a
+	// root holding a quote - and was refused. One edit to its escape (`'\''` written `'"'"'`, the same word to a shell); the README
+	// that edit writes, for a root named with a quote, is read before and after: the edit is a REAL change, not a no-op.
+	const readme81 = () => { const r = join(kit81, "it's root"); mkdirSync(join(r, ".comm"), { recursive: true }); writeFileSync(join(r, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: "." } }))
+		spawnSync("node", [join(kit81, "install.mjs"), r], { encoding: "utf8" }); try { return readFileSync(join(r, ".comm", "README.md"), "utf8") } catch { return "" } }
+	setup(); const shq0 = readme81(); const shqHit = edit("replace(/'/g, `'\\\\''`)}'`", "replace(/'/g, `'\"'\"'`)}'`"), shq1 = readme81(), shqRel = rel("shq.2")
 	rmSync(kit81, { recursive: true, force: true })
 	check("A81 a change to anything the installer generates can be released",
 		base === 0 && untouched.status !== 0 && /has not changed/.test(untouched.stderr) && skillHit === 1 && skill.status === 0 && mergeHit === 1 && merge.status === 0 &&
-		cmdHit === 1 && cmd.status === 0 && noticeHit === 1 && notice.status === 0,
+		cmdHit === 1 && cmd.status === 0 && noticeHit === 1 && notice.status === 0 && shqHit === 1 && shq0 !== "" && shq1 !== shq0 && shqRel.status === 0,
 		`control, untouched kit -> refused "has not changed"=${untouched.status !== 0 && /has not changed/.test(untouched.stderr)}; ` +
 		`one SKILL sentence edited (found ${skillHit}x) -> released=${skill.status === 0}; one withHooks line edited (found ${mergeHit}x) -> released=${merge.status === 0}; ` +
-		`hookCommand (found ${cmdHit}x) -> released=${cmd.status === 0}; the NOTICE (found ${noticeHit}x) -> released=${notice.status === 0}`)
+		`hookCommand (found ${cmdHit}x) -> released=${cmd.status === 0}; the NOTICE (found ${noticeHit}x) -> released=${notice.status === 0}; ` +
+		`shq's escape, the NOTICE's callee (found ${shqHit}x), the README of a root holding a quote changed by it=${shq0 !== "" && shq1 !== shq0} -> released=${shqRel.status === 0}`)
 }
 
 // A82 — THE RING NEVER SKIPS THE LEADER FOR A CALLER THAT IS NOT THE LEADER (review #15 §1, `FINDINGS.md#review15`).
