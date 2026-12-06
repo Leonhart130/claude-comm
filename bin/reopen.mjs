@@ -180,7 +180,8 @@ if (dryRun) {
  * tell for the span, as round 12's did. ONE KILLED, OR THIS RUN KILLED INSIDE IT (round 13 F1, measured: told nobody for 68 min): its "running"
  * line alone holds for the command's bound and 30 s (toldOf), then the next first try tells, as round 12 did. Its costs: a run killed in the
  * microseconds between its command's end and its outcome line is told twice; a first try that reads such a line within those 35 s (one already
- * pending, firing then) tells nobody, and, its listing working, starts the chain in silence - the owner hears at its spent try, 63 min on; a
+ * pending, firing then) tells nobody, its line saying they were told, and, its listing working, starts the chain in silence - the owner hears at
+ * its spent try, 63 min on (measured, round 14's v2i); a
  * command or a run outliving its bound by more than the margin (a stall in swap, a suspend inside it) reads as killed, and a first try reading
  * then tells again. A hook's line or a dry run made inside another first try's command reads its "running" line as told ("tells nobody (told
  * at"); that command killed, the try tells after all - words, nobody left unaware. Two first tries whose listing fails, each reading toldOf
