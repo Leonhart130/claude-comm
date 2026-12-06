@@ -3497,6 +3497,8 @@ mine, none reached them), but it was not asked.
   `drift:<files>`, `bus-stale:<files>`, `unanswered:<letter>`, `note-lapsed:<agent>`, `claim:<resource=state>`; a
   long list becomes a hash of the list, never of the words.
 
+**`causeSig` IGNORES A KEY'S LAST CHARACTER (2026-12-06, found by field-depth round 4's builder, measured by the leader on a copy of the function: 18 000 of 18 000 pairs differing only in their last character collide; `locked2`/`locked3`, `p1`/`p2`; and 17 880 of 81 250, 22 %, differing only in the one before it: `expert10`/`expert20` share `223668`, `expert30` is `223667`, field-depth round 4's check, re-measured by the leader).** djb2-xor (`h = (h * 33) ^ c`) puts the last character in the low byte, and `.slice(0, 6)` of the 8 hex digits drops exactly that byte. Every key it makes (`nested:`, `behind:`, `about`, `arms-gone:`, each over a list longer than 60 characters behind its count) merges two lists of one length whose last item differs only in its last character - e.g. two arms `A136` and `A137` gone: an acknowledgement of one then covers the other, the SILENT direction of the count. Field-depth round 4 (`b7858a8`) keys its blind folders with `sha256` instead. **Not fixed on `main`**: fixing it changes every such key once (their acks restart). After `.3`, its own round, armed by a pair that differs only in its last character, with the old function as the positive control.
+
 ## `#bus-notes` — the stories cut from the bus's comments to make room under A22 (2026-10-25)
 
 **Why.** The bus (`comm.mjs` + `who.mjs`) stood at 57 936 of A22's 58 000 B, and 45 % of it was whole-line comments.
@@ -4030,6 +4032,28 @@ doing); a user manager restarted, a logout or a suspend during a gather (`OnActi
 its length); a retry timer firing for real (A132's are fake `systemd-run` calls); a threshold crossed DURING a gather - six
 retries none can pass before the window resets (round 4 F7, named: `#carried`); a bind-mounted project (`--root PHYS` reads
 one physical path, round 4 F8); `kitten @ ls` against a real hung kitty (3 s timeout, by reading); macOS.
+
+**Rounds 11-14 (merged `82d500d`, for `2026-11-29.3`).** The `-Lease` timer is gone: at an agent lock that cannot be taken, a first try lists the mail's own timers (`comm-reopen-…-<mail>*`) and ends quietly when a chain is under way; otherwise it tells the owner and the leader FIRST (once per mail per chain span, read from `.comm/wake/notified.jsonl`; a `"running"` line with no second line counts 35 s), then arms the chain's next try. A try under an earlier mail's timer name arms the newer mail's first try under the hooks' name instead of starting its chain. The lock's own-holder rule is per call (a nonce, `team.mjs`). Builds and reviews: `exchange/round12/` (rounds 12-14; the maintainer's, untracked). **Named and not closed** (each needs `.comm/reopen/` untakeable first; round 14 builder's words, F1-corrected, the `.3` entry points here): if the chain's next try cannot be armed while the hook's
+can, or the listing fails, AND `.comm/wake/` (or `notified.jsonl`) cannot be written or read either, the owner and the leader are told at every
+first try, about once a minute (three faults at once, measured); a `notified.jsonl` line for the same mail from an earlier episode within the
+span (the lock fixed, then untakeable again), suppresses one tell, and one dated in the future by a clock set back suppresses every first try's tell for its lead plus the span (`toldOf`'s outcome test `age < spanMs()` has no lower bound, its "running" test does; `reopen.mjs:175`'s comment says one: review 1 of `.3`'s entry, N8); a notify command failing,
+killed or cut at its 5 s while its try lives leaves its line saying what it answered, and holds the next tell for the span (the owner told
+nothing, the lines saying told); a try killed inside its command holds it 35 seconds -
+a first try already pending that runs within them tells nobody and, if it can list, starts the chain in silence (the owner then hears at its
+last try), a try killed between its command showing the notice and its second line is told twice, and a command or a try stalled past those
+35 seconds (swap, a suspend) reads as killed, so the next first try tells again; a dry run made while another try's notify
+command runs says "tells nobody (told at HH:MM ...)", and the try tells all the same if that command is then killed; two first tries whose
+listings fail, reading `notified.jsonl` in the same instant before either writes, tell twice; a try under an earlier mail's timer name whose
+arm of the new first try FAILS (systemd-run refusing it) is that first try itself, not serialised with a hook's (measured on the fakes: 2
+chains, 3 owner lines; `.2` made a second chain there with no race); a retry pending under a project's old timer name (the project moved, a
+link left at its old path) is in no listing, so the next hook starts a second chain beside it (measured on the fakes); when the lock is FIXED while a
+chain is under way and a hook's try is pending beside it, that try's refusal at the caps starts a second chain for the tries left - no extra
+tell, no second opening, the six tries spent sooner (measured); an inbox unreadable, then readable again mid-chain, is told once more, with that
+fact (measured); a FAILED timer of a first try's name left loaded (never one of reopen's, which all pass `--collect`) makes every hook say "a
+timer of this mail's is pending" for ever; `daemon-reload`, `daemon-reexec` or a logout against a chain's pending timers, systemd older than
+254, the listing on a manager slow under memory pressure (its 10-second timeout reads as a failed listing: nothing armed, told once per span),
+and every race above on a real systemd (they are ordered on fakes) were not measured. A hook at such a lock still arms one try beside a chain
+under way, which lists it and ends (`--dry-run` says so). The hook's own line goes nowhere (the hook runs `reopen.mjs` with `stdio: "ignore"`): only `--dry-run` says what a try will do (review 1 of `.3`'s entry S1, review 2 N9). **With no systemd --user of 254 or later** (no user bus, or older), no try runs and nobody is told, while `--dry-run` still promises "a timer tries in 1 min" (`reopen.mjs:146`; round 7 F3's "told nobody, ever", `:233-234`; review 2 S3). By reading; this machine runs 259.
 
 ## `#relay` — a session hands over to a fresh copy of itself, with nobody at the keyboard (2026-10-25)
 
@@ -5739,6 +5763,11 @@ reddened by name, 12 survived.**
   cautious, never less.
 
 ## `#carried` — what STATUS.md carried open for weeks, moved here at 95 % of tier 0 (2026-11-21)
+
+**Moved from STATUS.md NEXT 2026-12-06 22h (tier 0 at 100 %), verbatim - as open as they were:**
+
+00000. **RAM, work's 97:** the bench's windows into `agents.slice` so the whole gate fits `borne`, then the sessions of `launch`/`reopen`/the relay (§1, measure first); a mid-turn memory alert (§2); §13's control: a full boot refuses outside `agents.slice`.
+0000v. **The voice tool**: see the RELAY block above (`DESIGN-voice.md`, reviewed; tonight's cut `exchange/WIP-voice-soiree.md`; later Work, then any agent the owner picks).
 
 **Moved from STATUS.md NEXT 2026-12-03 01h (tier 0 at 100 %), verbatim - as open as they were:**
 
