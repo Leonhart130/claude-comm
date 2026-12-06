@@ -3866,6 +3866,15 @@ process.stdout.write(JSON.stringify({ ops, res }))
 // in both shapes. TZ UNSET names no clock (S2: only the empty side was pinned). A late byline as deep as the corpus'
 // deepest, line 8 and byte 563 (S3: a head or window cut below the corpus passed). Under Etc/GMT+12 the refusal prints the
 // clock it read (N3: on a UTC machine nothing else pins it). The finder takes the hour AFTER "le <date>" (N1).
+// ROUND 5 (exchange/form-d-review/REVIEW-form-d-4.md): under a gate run with TZ set, "TZ unset names no clock" is the only
+// leg on the TZ-unset path - every real refusal's path here - and it pinned a refusal only: a bell reading every stamp there
+// an hour or a day late passed (S1). The same letter, honest, is refused at -1 ms and rings at +0 ms beside the late one
+// (ringing alone passed a bell reading that path up to 59 s early). The ask for this machine's 16:45 names its own failure
+// (N4). The finder takes the bell's four boundaries (N1), and 153 carries a decoy per boundary - a title's « modèle <date>
+// à <hour> », an underscore after the date, after the minutes, before the hour: lines the bell does not read.
+// NAMED, not built (review 4 N2): byte 563 pins TODAY's corpus; a check reading the gitignored corpus depends on files no
+// clone has - if built, it is a boot row (world state, FINDINGS.md#A20), not an A146 leg. (N6) "the clock named" is red on
+// the real bell under a gate whose own zone is UTC-12: its two clocks are then one; no inhabited zone sits there.
 // POSITIVE CONTROL of the anchor: an Answers: line carrying a LATER letter's stamp, and a body hour after the byline, are
 // not the letter's stamp - a recogniser without "le " refuses the honest letter.
 // NAMED, not pinned (review 2 N6): the mv is found by a regex that knows ONE quoting spelling ('\''); a correct bell that
@@ -3909,13 +3918,17 @@ process.stdout.write(JSON.stringify({ ops, res }))
 	// output put in place of the stamp it named - date for date, hour for hour, on the BYLINE's line: the one that says
 	// "le <date>" and the hour (review 2 N1: the first line carrying both strings could be a quote of it, and the edit
 	// landed there, the byline untouched) AFTER it, as the bell reads it (review 3 N1: `Answers: 16h45, relue le
-	// 02/12/2026` says both, the hour first, and the edit landed there: a false red). The date stays its own conjunct:
-	// indexOf from -1 searches the whole line.
+	// 02/12/2026` says both, the hour first, and the edit landed there: a false red), with the bell's BOUNDARIES (review 4
+	// N1): no letter or mark before "le", \b after the date, \b on both sides of the hour - `modèle 02/12/2026 à 16h45`,
+	// `_le 02/12/2026_ à 16h45`, `_le 02/12/2026 à 16h45_` and `_le 02/12/2026 à ref_16h45` are lines the bell skips, and
+	// the edit landed there (a false red; a bell reading that line passed: a false green). With all four, a line the finder
+	// takes is one the bell's BYLINE matches.
 	const followDate = (r, f, ms) => {
 		const m = (r.stderr || "").match(/`date '(\+[^']*)'`/), s = (r.stderr || "").match(/the byline says (\S+) (\d{1,2}[h:]\d{2}), but/)
 		if (!m || !s) return { ok: false, why: `no date '<fmt>'=${!!m} or byline stamp=${!!s} in the refusal` }
 		const out = spawnSync("date", ["-d", `@${Math.floor(ms / 1000)}`, m[1]], { encoding: "utf8" }).stdout.trim().split(" ")
-		const lines = readFileSync(f, "utf8").split("\n"), i = lines.findIndex((l) => l.includes(`le ${s[1]}`) && l.indexOf(s[2], l.indexOf(`le ${s[1]}`)) >= 0)
+		const rx = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), BY = new RegExp(`(?<![\\p{L}\\p{M}])le ${rx(s[1])}\\b.*?\\b${rx(s[2])}\\b`, "u")
+		const lines = readFileSync(f, "utf8").split("\n"), i = lines.findIndex((l) => BY.test(l))
 		if (i < 0 || out.length !== 2) return { ok: false, why: `line ${i}, date printed ${JSON.stringify(out)}` }
 		// the fix keeps the byline's own shape (ISO stays ISO, 16:45 stays 16:45): a fix in another form is a new byline
 		const shape = (x) => x.replace(/\d/g, "9")
@@ -3933,9 +3946,15 @@ process.stdout.write(JSON.stringify({ ops, res }))
 
 	// 1. the edge, one stamp each: -1 ms refused for that stamp, +0 ms rings; then the fix, followed, rings. The follow runs
 	//    at T - 500 ms, before the stamp's minute, so the save alone (the mtime) cannot make the old stamp honest: the EDIT
-	//    must land (review 2 N1). 153's Answers: line quotes the byline's own date and hour - the edit must not land there.
+	//    must land (review 2 N1). 153's Answers: line quotes the byline's own date and hour - the edit must not land there;
+	//    nor on a decoy the bell skips, one per boundary, each failing ONE (review 4 N1: a bell reading one, the edit landing
+	//    there too, passed this leg; the edit landing there under a bell that skips it: a false red) - `_le <date>_` (an
+	//    underscore after the date), the Re: line's `16h45_` (after the minutes), the Vu: line's `ref_16h45` (before the
+	//    hour), the title's « modèle » (a letter before "le"). Each decoy holds its line's FIRST date and hour, the ones the
+	//    edit replaces: put after the quote's own stamp, or second on a shared line, a decoy left the bell that reads it
+	//    refused, the finder's wrong line unseen (measured: no false green). The byline stays on line 8, the corpus' depth.
 	const CASES = {
-		"byline 153": ["LETTER-a.md", "---\nAnswers: ta lettre du 02/12/2026 16h45\n---\n\n# 153 — x\n\n*Du mainteneur, le 02/12/2026 à 16h45 (`date`).*\n", "02/12/2026 16h45"],
+		"byline 153": ["LETTER-a.md", "---\nAnswers: _le 02/12/2026_ à 16h45, ta lettre du 02/12/2026 16h45\nRe: _le 02/12/2026 à 16h45_\nVu: _le 02/12/2026 à ref_16h45\n---\n# 153 — x, modèle 02/12/2026 à 16h45\n\n*Du mainteneur, le 02/12/2026 à 16h45 (`date`).*\n", "02/12/2026 16h45"],
 		"byline ISO, écrit à": ["LETTER-b.md", "# x\n**Du leader de claude-comm, le 2026-12-02, écrit à 16h45 (`date`).**\n", "2026-12-02 16h45"],
 		"byline 16:45": ["LETTER-c.md", "# x\n*Du mainteneur, le 02/12/2026 à 16:45 (`date`). Réponds à ta 78.*\n", "02/12/2026 16:45"],
 		"name": ["2026-12-02-16h45-153-x.md", "# no byline here\n", "2026-12-02 16h45"],
@@ -4034,13 +4053,26 @@ process.stdout.write(JSON.stringify({ ops, res }))
 		// machine without TZ. The env value undefined is dropped by spawnSync: TZ is removed, not set to "undefined". Written
 		// at 16:45:00 by the clock the bell will read - THIS MACHINE's, asked of a node without TZ, since under a gate run with
 		// TZ set T is in that zone - and stamped 16h46 the same day: one minute late (a day-late stamp, review 3's first
-		// fixture, also killed a bell blind to the byline's date: a second variable)
+		// fixture, also killed a bell blind to the byline's date: a second variable). Its TWIN (review 4 S1): the same letter
+		// at 16h45 - under a gate with TZ set this is the only leg on the unset path, and a bell reading every stamp there an
+		// hour or a day late refused the late one with the right words. The twin is 1.'s edge, one variable, the mtime: at
+		// this machine's 16:44:59.999 refused for its 16h45, at 16:45:00 it rings (ringing alone passed a bell reading the
+		// unset path up to 59 s early: it rang the twin and still refused 16h46). The ask names its own failure (review 4
+		// N4): this node's binary, not PATH's; a timeout; a guard > 0 - a failed child prints "" or nothing, and Number() of
+		// either is 0, an integer, which wrote the letters at the epoch and said "16:45 = 0"
 		const noTZ = { ...process.env }; delete noTZ.TZ
-		const Tm = Number(spawnSync("node", ["-e", "process.stdout.write(String(new Date(2026, 11, 2, 16, 45).getTime()))"], { encoding: "utf8", env: noTZ }).stdout)
-		const u = Number.isInteger(Tm) ? cli(letter("LETTER-tzu.md", "# x\n*Du mainteneur, le 02/12/2026 à 16h46 (`date`).*\n", Tm), { TZ: undefined }) : { status: "not run", stderr: "" }
+		const ask = spawnSync(process.execPath, ["-e", "process.stdout.write(String(new Date(2026, 11, 2, 16, 45).getTime()))"], { encoding: "utf8", env: noTZ, timeout: 10_000 })
+		const Tm = Number(ask.stdout), asked = Tm > 0
+		const unsetCli = (f) => asked ? cli(f, { TZ: undefined }) : { status: "not run", stderr: "" }
+		const byU = (hhmm) => `# x\n*Du mainteneur, le 02/12/2026 à ${hhmm} (\`date\`).*\n`
+		const f0 = letter("LETTER-tzu0.md", byU("16h45"), asked ? Tm - 1 : undefined), e0 = unsetCli(f0)
+		if (asked) set(f0, Tm)
+		const u0 = unsetCli(f0), u = unsetCli(letter("LETTER-tzu.md", byU("16h46"), asked ? Tm : undefined))
 		const unset = (u.stderr || "").match(/local time[^)]*\)/)?.[0]
-		leg("TZ unset names no clock", refusedFor(u, "02/12/2026 16h46", "2026-12-02 at 16:45:00") && unset === "local time)" && !/TZ=/.test(u.stderr),
-			`this machine's 16:45 = ${Tm}; TZ unset ${short(u)}, the clock named "${unset}"`)
+		leg("TZ unset names no clock", refusedFor(e0, "02/12/2026 16h45", "2026-12-02 at 16:44:59") && rang(u0) &&
+			refusedFor(u, "02/12/2026 16h46", "2026-12-02 at 16:45:00") && unset === "local time)" && !/TZ=/.test(u.stderr),
+			`${asked ? `this machine's 16:45 = ${Tm}` : `the ask for this machine's 16:45 FAILED (exit ${ask.status}${ask.signal ? `, ${ask.signal}` : ""}${ask.error ? `, ${ask.error.code}` : ""}, stdout ${JSON.stringify(ask.stdout ?? null)}${(ask.stderr || "").trim() ? `, ${ask.stderr.trim().split("\n")[0].slice(0, 80)}` : ""})`}; ` +
+			`TZ unset: honest 16h45 at -1 ms ${short(e0)}, at +0 ms ${short(u0)}; late 16h46 ${short(u)}, the clock named "${unset}"`)
 		// the clock NAMED is the clock READ (review 3 N3): written 16:44:59 UTC, 04:44:59 in Etc/GMT+12, a byline 04h45 is
 		// refused there and the refusal PRINTS 04:44:59. On a machine whose zone is UTC no other leg sees a bell that reads
 		// the stamps in local time and prints the clock in UTC (here, 12 legs do)
