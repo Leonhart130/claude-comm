@@ -15065,15 +15065,17 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	// of 4 against each of its 3-subsets (a key over the first three paths without the count). What kills the count plus the last path is the comparison of the neighbours with
 	// each other, not of S with each neighbour: do not "simplify" it to S against each (check 5 S2).
 	// NOT armed: a key salted with something that is stable within seconds and moves per session or per day (review 3 N3: the ppid, the date); a key that carries the CODE of each
-	// entry with the call stripped (check 4 N1: every code in this arm is EACCES); the SORT of the paths (check 5 N1: within one run readdir returns the same order for the same
-	// set, so no single run can see a key over the unsorted list; on a filesystem whose order follows creation it would move); sets of 5 or more at a constant count.
+	// entry with the call stripped (check 4 N1: every code in this arm is EACCES); the SORT of the paths (check 6 N1, measured on tmpfs and ext4: readdirSync already returns names
+	// in byte order whatever the disk keeps - libuv sorts - so a key over the unsorted list is the same function of the set and no run can tell them apart; the sort
+	// guards a change of the listing call, opendir keeps the disk's order); sets of 5 or more at a constant count.
 	const whichA = !!f2c && blindKey152.test(key152(f2c)) && key152(f2c) !== key152(f2)     // {locked2} is not {locked}: another folder, the same count
 	const whichB = !!f2c && key152(f2c) !== key152(f2b)                                     // {locked2} is not {locked, locked2}: a new folder sorting LAST is a new cause
 	const whichC = !!f2d && blindKey152.test(key152(f2d)) && key152(f2d) !== key152(f2b)   // {locked, locked3} is not {locked, locked2}: the same size, the same first folder
 	const loo152 = [fAll152, ...fOut152].every((r) => !!r && blindKey152.test(key152(r))) && new Set([fAll152, ...fOut152].map(key152)).size === 5
 	const loo5_152 = fOut5_152.every((r) => !!r && blindKey152.test(key152(r))) && new Set(fOut5_152.map(key152)).size === 5
 	const which152 = whichA && whichB && whichC && loo152 && loo5_152
-	// a red prints WHICH sets share a key: "all" is S = {locked..locked4}, "-x" is the set without x; "none" when every key differs (check 5 S2)
+	// a red prints WHICH sets share a key: "all" is S = {locked..locked4}; "-x" is S without x in the first "equal:" list and {locked..locked5}
+	// without x in the second (check 6 N2); "none" when every key differs (check 5 S2). Two MISSING rows both key "null" and print as an equal pair: read the keys beside it
 	const eq152 = (names, rs) => { const o = []; for (let i = 0; i < rs.length; i++) for (let j = i + 1; j < rs.length; j++) if (key152(rs[i]) === key152(rs[j])) o.push(`${names[i]}=${names[j]}`); return o.join(" ") || "none" }
 	const short152 = (x) => x.slice(x.lastIndexOf("/") + 1)
 	// review 3 N2: ONE folder moving through the calls that refuse it keeps ONE cause. The key hashes the folder, not the call.
