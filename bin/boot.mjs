@@ -1170,14 +1170,42 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 
 // -- 5. the field: drift, bus staleness, and mail that never landed ----------
 {
-	let projects = []
-	try {
-		projects = readdirSync(FIELD, { withFileTypes: true })
-			.filter((d) => d.isDirectory() && existsSync(join(FIELD, d.name, ".comm", "config.json")))
-			.map((d) => join(FIELD, d.name))
-			.filter((p) => resolve(p) !== ROOT)
-	} catch {}
-	if (!projects.length) row("field", WARN, `no installed project under ${FIELD}`)
+	// WHERE A PROJECT CAN STAND: `<FIELD>/<a>` (label `<a>`, byte for byte what it always was - acks, named letters and FIELDS.json
+	// all key on it) or `<FIELD>/<a>/<b>` (label `<a>/<b>`, which no depth-1 name can equal). Measured 2026-12-06: one read of FIELD
+	// saw 12 projects and missed the 13th, installed two levels down, and nothing said so (form E). Rules, each armed by A152:
+	//   - nothing at or inside ROOT counts, at either depth (this repo has subfolders);
+	//   - a folder that IS a project is not read: its subfolders are its agents' folders, not projects (0 of 12 field projects
+	//     here has a depth-2 `.comm/config.json` inside it, measured 2026-12-06);
+	//   - hidden folders (.git, .claude, node_modules, a probe box) are not projects and are not read - they are tool state,
+	//     and `node_modules` is the one that would make this scan cost;
+	//   - a folder that cannot be read is NAMED (code and path), not dropped: it may hold a project, and "could not look" is not
+	//     "none" (form E). FIELD itself unreadable is a failure row, never "no installed project".
+	const scanBad = []
+	const fieldProjects = []   // { path, label }
+	let fieldErr = null
+	{
+		const isProject = (d) => existsSync(join(d, ".comm", "config.json"))
+		let top = []
+		try { top = readdirSync(FIELD, { withFileTypes: true }) } catch (e) { fieldErr = `${(e && e.code) || (e && e.message) || "unknown error"}` }
+		for (const d of top) {
+			if (!d.isDirectory() || d.name.startsWith(".")) continue
+			const a = join(FIELD, d.name)
+			if (resolve(a) === ROOT) continue
+			if (isProject(a)) { fieldProjects.push({ path: a, label: d.name }); continue }
+			let subs = []
+			try { subs = readdirSync(a, { withFileTypes: true }) } catch (e) { scanBad.push(`${a} (${(e && e.code) || "unknown error"})`); continue }
+			for (const s of subs) {
+				if (!s.isDirectory() || s.name.startsWith(".")) continue
+				const b = join(a, s.name)
+				if (resolve(b) !== ROOT && isProject(b)) fieldProjects.push({ path: b, label: `${d.name}/${s.name}` })
+			}
+		}
+	}
+	const projects = fieldProjects.map((x) => x.path)
+	const fieldBlind = fieldErr ? `${FIELD} could not be read (${fieldErr}) - no field project could be seen, which is not the same as having none`
+		: scanBad.length ? `${scanBad.length} folder${scanBad.length > 1 ? "s" : ""} under ${FIELD} could not be read (${scanBad.slice(0, 3).join(", ")}${scanBad.length > 3 ? `, and ${scanBad.length - 3} more` : ""}) - a project inside ${scanBad.length > 1 ? "them" : "it"} CANNOT BE SEEN` : ""
+	if (fieldBlind) row("field", WARN, fieldBlind + (!fieldErr && !projects.length ? `; and no installed project was found in the rest` : ""))
+	else if (!projects.length) row("field", WARN, `no installed project under ${FIELD}`)
 	// 🟡 DORMANT BY THE OWNER'S WORD, NEVER BY MINE (2026-09-19). His words: "je n'ai pas lancé work depuis pas
 	// mal de temps et je compte pas le faire, le jour où ce sera nécessaire on verra ensemble, tant qu'il a l'outil
 	// à jour c'est ce qui compte". So a field he names in FIELDS.json keeps gating on what makes its TOOL out of date
@@ -1216,8 +1244,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	// what a list never could: a module left behind by an older install that the repo no
 	// longer ships, still sitting on the path a hook executes.
 	const repoHash = (f) => sha(join(ROOT, "bin", f))
-	for (const p of projects) {
-		const name = basename(p)
+	for (const { path: p, label: name } of fieldProjects) {
 		const chk = spawnSync("node", [join(ROOT, "install.mjs"), p, "--check"], { encoding: "utf8" })
 		const drift = chk.status !== 0, awayF = nestedOf(chk.stdout)   // roster folders that are not its agent (section 1b)
 		// One fault in "teams" is no team (comm.mjs): a project that believes it has them must not read green.
@@ -2473,9 +2500,10 @@ function proveRed() {
 	g("push", "-q", "-u", "origin", "HEAD")
 	const baseSha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: pkg, encoding: "utf8" }).trim()
 	// THE REAL SUITE'S FIXTURE: this one, copied before any boot has run in it, with test/attack.mjs put back and committed.
-	// One directory down, so no `--field` scan of `tmp` takes it for a project. Its own .boot-state.json, so the real suite's
-	// arm ids never meet the stub's in one ratchet (`gate: an arm gone`).
-	const pkgReal = join(tmp, "real-suite", "pkg")
+	// In a HIDDEN folder, so no `--field` scan of `tmp` takes it for a project: it carries `.comm/config.json` (copied from pkg),
+	// and the field scan reads two levels (`tmp/real-suite/pkg` was a project the day it did - 2026-12-06, A152) but never a hidden
+	// folder. Its own .boot-state.json, so the real suite's arm ids never meet the stub's in one ratchet (`gate: an arm gone`).
+	const pkgReal = join(tmp, ".real-suite", "pkg")
 	cpSync(pkg, pkgReal, { recursive: true })
 	writeFileSync(join(pkgReal, "test", "attack.mjs"), REAL_SUITE)
 	execFileSync("git", ["commit", "-qam", "the real suite"], { cwd: pkgReal, stdio: "ignore" })

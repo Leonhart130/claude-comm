@@ -14954,4 +14954,91 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		`the fake against a real child, ${DIFF133.length} scenarios field by field: ${diffBad133.length ? `${diffBad133.length} DIFFER: ${diffBad133.join("; ")}` : "the same"}` +
 		(diffLater133.length ? ` (a real close came a turn later in: ${diffLater133.join(", ")})` : ""))
 }
+// A152 — BOOT GIVES A FIELD PROJECT TWO LEVELS UNDER THE FIELD ROOT ITS OWN `field:` ROW, AND SAYS WHAT IT COULD NOT READ
+// (exchange/field-depth/BRIEF-field-depth-1.md; LESSONS.md forms D, E, B). Boot read the field with ONE readdirSync, so a project
+// installed at <field>/<a>/<b>/ had no row at all - its drift, its stale bus, its stranded mail were invisible - and a field root or a
+// folder it could not read printed the same "no installed project" as an empty one. The fixture, run through boot's own --json:
+//   F     the field: p1 (depth 1, installed, clean), g/p2 (depth 2, installed, its hook drifted by one line), kit (THIS arm's root, a
+//         checkout installed in place) holding kit/sub/.comm/config.json two deep, p1/inner/.comm/config.json (a config inside a
+//         depth-1 project: its agents' folders are not projects), and two hidden folders holding a config at each depth.
+//   F5    boot's own ROOT two levels down (h/kit5) beside a project: no row for the root.
+//   F2    a readable project beside a folder this user cannot read (chmod 000); F3 itself unreadable; F4 empty and readable.
+// Legs: (1) g/p2 has its row, labelled field:g/p2, RED for the drift - and p1 keeps field:p1; nothing for kit/sub (ROOT's subfolder),
+// p1/inner (a project's own folder), the hidden ones; no `field` row at all when nothing was unreadable (the quiet control). (2) F2: a
+// `field` row names the folder and its code, p1's row is still there. (3) F3: the row names the code and the path, never "no installed
+// project". (4) F4, the control of (3): an empty readable field still says "no installed project under". (5) F5: no row for the root.
+// NOT ARMED (red) when this
+// user can read a chmod 000 folder (root), or a bus stands above the scratch.
+{
+	const T152 = 120000
+	const r152 = mkdtempSync(join(tmpdir(), "comm-attack-fdepth-"))
+	const locked152 = []
+	atExit(() => { for (const d of locked152) { try { chmodSync(d, 0o755) } catch {} } try { rmSync(r152, { recursive: true, force: true }) } catch {} })
+	const walkUp152 = (d) => { for (;;) { if (existsSync(join(d, ".comm", "bin", "comm.mjs"))) return d; const up = dirname(d); if (up === d) return null; d = up } }
+	const clear152 = walkUp152(r152) === null
+	const run152 = (args) => { const x = spawnSync(process.execPath, args, { encoding: "utf8", timeout: T152, killSignal: "SIGKILL" }); return { status: x.status, out: `${x.stdout || ""}${x.stderr || ""}`, stdout: x.stdout || "" } }
+	const project152 = (root, cfg) => { mkdirSync(join(root, ".comm"), { recursive: true }); writeFileSync(join(root, ".comm", "config.json"), JSON.stringify(cfg)) }
+	const lone152 = { leader: "boss", agents: { boss: "." } }
+	// one checkout installed IN PLACE inside the field: it is boot's ROOT, and a project of the field it reads (so it must be skipped)
+	const F = join(r152, "field"), K = join(F, "kit")
+	mkdirSync(K, { recursive: true })
+	for (const f of ["install.mjs", "CHANGELOG.md", "LICENSE"]) if (existsSync(join(PKG, f))) cpSync(join(PKG, f), join(K, f))
+	cpSync(join(PKG, "bin"), join(K, "bin"), { recursive: true })
+	project152(K, lone152)
+	const inst152 = (root, ...a) => run152([join(K, "install.mjs"), root, ...a])
+	const ki = inst152(K)
+	const p1 = join(F, "p1"), p2 = join(F, "g", "p2")
+	project152(p1, lone152); project152(p2, lone152)
+	const i1 = inst152(p1), i2 = inst152(p2)
+	let drifted = false
+	try { appendFileSync(join(p2, ".claude", "comm-hook.mjs"), "// drifted\n"); drifted = true } catch {}
+	// the decoys: each holds a config where a scan that is too wide would count it
+	project152(join(K, "sub"), lone152)                    // ROOT's own subfolder, two deep from the field
+	project152(join(p1, "inner"), lone152)                 // inside a depth-1 PROJECT
+	project152(join(F, ".hid"), lone152)                   // hidden, depth 1
+	project152(join(F, "g2", ".hid"), lone152)             // hidden, depth 2
+	const boot152 = (field, kit = K) => { const o = run152([join(kit, "bin", "boot.mjs"), "--json", "--fast", "--root", kit, "--field", field]); let rows = []; try { rows = JSON.parse(o.stdout).rows || [] } catch {} return { status: o.status, rows } }
+	const rowOf152 = (rows, l) => rows.find((x) => x.label === l) || null
+	const txt152 = (r) => (r ? String(r.text) : "NO ROW")
+	const b1 = boot152(F)
+	const fieldRows1 = b1.rows.filter((x) => x.label.startsWith("field"))
+	const r1 = rowOf152(b1.rows, "field:p1"), r2 = rowOf152(b1.rows, "field:g/p2")
+	const wanted = ["field:p1", "field:g/p2"]
+	const strays = fieldRows1.map((x) => x.label).filter((l) => !wanted.includes(l))
+	const leg1 = drifted && ki.status === 0 && i1.status === 0 && i2.status === 0 && !!r1 && !!r2 && r2.level === 3 && txt152(r2).includes("DRIFT: .claude/comm-hook.mjs") && !txt152(r1).includes("DRIFT") && !strays.length
+	// F2: a folder this user cannot read, beside a project that can be
+	const F2 = join(r152, "field2"), lk = join(F2, "locked")
+	mkdirSync(lk, { recursive: true }); project152(join(F2, "q"), lone152); const iq = inst152(join(F2, "q"))
+	chmodSync(lk, 0); locked152.push(lk)
+	let armed2 = false; try { readdirSync(lk) } catch (e) { armed2 = e && e.code === "EACCES" }
+	const b2 = boot152(F2), f2 = rowOf152(b2.rows, "field")
+	const leg2 = armed2 && iq.status === 0 && !!f2 && f2.level === 2 && txt152(f2).includes(lk) && txt152(f2).includes("EACCES") && !!rowOf152(b2.rows, "field:q") && !txt152(f2).includes("no installed project")
+	// F3: the field root itself unreadable. F4: empty and readable (the control: its old wording stays)
+	const F3 = join(r152, "field3"), F4 = join(r152, "field4")
+	mkdirSync(F3); mkdirSync(F4); chmodSync(F3, 0); locked152.push(F3)
+	let armed3 = false; try { readdirSync(F3) } catch (e) { armed3 = e && e.code === "EACCES" }
+	const b3 = boot152(F3), f3 = rowOf152(b3.rows, "field")
+	const leg3 = armed3 && !!f3 && f3.level === 2 && txt152(f3).includes(F3) && txt152(f3).includes("EACCES") && !txt152(f3).includes("no installed project")
+	const b4 = boot152(F4), f4 = rowOf152(b4.rows, "field")
+	const leg4 = !!f4 && f4.level === 2 && txt152(f4).includes(`no installed project under ${F4}`)
+	// F5: boot's ROOT itself two levels down (field5/h/kit5), beside a project p5: the root is no project of its own field
+	const F5 = join(r152, "field5"), K5 = join(F5, "h", "kit5"), p5 = join(F5, "p5")
+	mkdirSync(K5, { recursive: true })
+	for (const f of ["install.mjs", "CHANGELOG.md", "LICENSE"]) if (existsSync(join(PKG, f))) cpSync(join(PKG, f), join(K5, f))
+	cpSync(join(PKG, "bin"), join(K5, "bin"), { recursive: true })
+	project152(K5, lone152); project152(p5, lone152)
+	const k5i = run152([join(K5, "install.mjs"), K5]), p5i = run152([join(K5, "install.mjs"), p5])
+	const b5 = boot152(F5, K5), strays5 = b5.rows.filter((x) => x.label.startsWith("field")).map((x) => x.label).filter((l) => l !== "field:p5")
+	const leg5 = k5i.status === 0 && p5i.status === 0 && !!rowOf152(b5.rows, "field:p5") && !strays5.length
+	const said152 = (v) => v ? "ok" : "RED"
+	check("A152 boot gives a field project two levels under the field root its own field: row, and names a folder or a field root it could not read",
+		clear152 && leg1 && leg2 && leg3 && leg4 && leg5,
+		`${clear152 ? "" : "NOT ARMED (a bus stands above the scratch); "}` +
+		`(1) a depth-1 and a depth-2 project beside decoys (ROOT's subfolder, a depth-1 project's inner config, two hidden folders), installs ${ki.status}/${i1.status}/${i2.status}, drifted=${drifted}: ` +
+		`field:p1 ${JSON.stringify(txt152(r1).slice(0, 40))}, field:g/p2 level ${r2 ? r2.level : "NO ROW"} ${JSON.stringify(txt152(r2).slice(0, 70))}, stray field rows ${JSON.stringify(strays)}=${said152(leg1)}; ` +
+		`(2) an unreadable folder beside a project (armed=${armed2}): ${JSON.stringify(txt152(f2).slice(0, 130))}, field:q ${rowOf152(b2.rows, "field:q") ? "present" : "NO ROW"}=${said152(leg2)}; ` +
+		`(3) an unreadable field root (armed=${armed3}): ${JSON.stringify(txt152(f3).slice(0, 130))}=${said152(leg3)}; ` +
+		`(4) control, an empty readable field: ${JSON.stringify(txt152(f4).slice(0, 80))}=${said152(leg4)}; ` +
+		`(5) boot's own ROOT two levels down (installs ${k5i.status}/${p5i.status}) beside p5: field:p5 ${rowOf152(b5.rows, "field:p5") ? "present" : "NO ROW"}, stray field rows ${JSON.stringify(strays5)}=${said152(leg5)}`)
+}
 finish(null)
