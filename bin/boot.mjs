@@ -1187,12 +1187,14 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	//     silent (as on main; review 2 N3). FIELD itself is tested the same way BEFORE its children, and a root that cannot be
 	//     looked into is a failure row naming THE ROOT, never "no installed project" and never its child (review 2 S6).
 	const scanBad = []
+	const scanBadPaths = []   // the same folders, WITHOUT the call and code that refused them: what the cause key hashes (review 3 N2)
 	const fieldProjects = []   // { path, label }
 	let fieldErr = null
 	{
 		const isProject = (d) => existsSync(join(d, ".comm", "config.json"))
 		let top = []
 		const codeOf = (e) => (e && e.code) || (e && e.message) || "unknown error"
+		const bad = (a, call, e) => { scanBad.push(`${a} (${call}: ${codeOf(e)})`); scanBadPaths.push(a) }
 		try { accessSync(FIELD, fsConstants.X_OK) } catch (e) { fieldErr = `not searchable: ${codeOf(e)}` }
 		if (!fieldErr) try { top = readdirSync(FIELD, { withFileTypes: true }) } catch (e) { fieldErr = `unreadable: ${codeOf(e)}` }
 		for (const d of top) {
@@ -1202,8 +1204,8 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 			if (isProject(a)) { fieldProjects.push({ path: a, label: d.name }); continue }
 			if (d.name.startsWith(".") || d.name === "node_modules") continue
 			let subs = []
-			try { accessSync(a, fsConstants.X_OK) } catch (e) { scanBad.push(`${a} (not searchable: ${codeOf(e)})`); continue }
-			try { subs = readdirSync(a, { withFileTypes: true }) } catch (e) { scanBad.push(`${a} (unreadable: ${codeOf(e)})`); continue }
+			try { accessSync(a, fsConstants.X_OK) } catch (e) { bad(a, "not searchable", e); continue }
+			try { subs = readdirSync(a, { withFileTypes: true }) } catch (e) { bad(a, "unreadable", e); continue }
 			for (const s of subs) {
 				if (!s.isDirectory() || s.name.startsWith(".")) continue
 				const b = join(a, s.name)
@@ -1216,9 +1218,15 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		: scanBad.length ? `${scanBad.length} folder${scanBad.length > 1 ? "s" : ""} under ${FIELD} could not be looked into (${scanBad.slice(0, 3).join(", ")}${scanBad.length > 3 ? `, and ${scanBad.length - 3} more` : ""}) - a project inside ${scanBad.length > 1 ? "them" : "it"} CANNOT BE SEEN` : ""
 	// THE CAUSES THIS ROW DECLARES (review 1 N4, the mechanism above): "no project", "the field could not be read" and "these folders
 	// could not be looked into" are different causes and were counted as one `warn`. The blind code carries a hash of WHICH
-	// folders, so a new unreadable folder is a new cause and the same ones stay one.
+	// folders, whatever call refused them (review 3 N2: the PATHS only, never the call word - one folder moving from 000 to 0311
+	// changes the call that refuses it, not the folder, and must not restart its ack count), so a new unreadable folder is a new
+	// cause and the same ones stay one. A sha256 and not `causeSig`: that one keeps the first 6 of its 8 hex digits, and the last
+	// character of the string only moves the last 2, so two paths differing only in their LAST character (`p1`, `p2`) got ONE key
+	// once the call and code were taken off the end (measured 12-06: locked2/locked3 and p1/p2 collide under causeSig).
+	// The cause `field-unreadable` (a root that lists but cannot be searched, or cannot be listed)
+	// keeps the word chosen in round 2 although the row now says "could not be looked into": renaming a cause renames its acks.
 	const fieldCauses = fieldErr ? ["field-unreadable"]
-		: [...(scanBad.length ? [`field-blind:${causeSig([...scanBad].sort().join("\n"))}`] : []), ...(!projects.length ? ["field-empty"] : [])]
+		: [...(scanBad.length ? [`field-blind:${createHash("sha256").update([...scanBadPaths].sort().join("\0")).digest("hex").slice(0, 6)}`] : []), ...(!projects.length ? ["field-empty"] : [])]
 	if (fieldBlind) row("field", WARN, fieldBlind + (!fieldErr && !projects.length ? `; and no installed project was found in the rest` : ""), fieldCauses)
 	else if (!projects.length) row("field", WARN, `no installed project under ${FIELD}`, fieldCauses)
 	// 🟡 DORMANT BY THE OWNER'S WORD, NEVER BY MINE (2026-09-19). His words: "je n'ai pas lancé work depuis pas

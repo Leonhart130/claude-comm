@@ -14954,7 +14954,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		`the fake against a real child, ${DIFF133.length} scenarios field by field: ${diffBad133.length ? `${diffBad133.length} DIFFER: ${diffBad133.join("; ")}` : "the same"}` +
 		(diffLater133.length ? ` (a real close came a turn later in: ${diffLater133.join(", ")})` : ""))
 }
-// A152 — BOOT GIVES A FIELD PROJECT TWO LEVELS UNDER THE FIELD ROOT ITS OWN `field:` ROW, AND SAYS WHAT IT COULD NOT READ
+// A152 — BOOT GIVES A FIELD PROJECT TWO LEVELS UNDER THE FIELD ROOT ITS OWN `field:` ROW, AND SAYS WHAT IT COULD NOT LOOK INTO
 // (exchange/field-depth/BRIEF-field-depth-1.md; LESSONS.md forms D, E, B). Boot read the field with ONE readdirSync, so a project
 // installed at <field>/<a>/<b>/ had no row at all - its drift, its stale bus, its stranded mail were invisible - and a field root or a
 // folder it could not read printed the same "no installed project" as an empty one. The fixture, run through boot's own --json:
@@ -14967,17 +14967,21 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 //   F2    a readable project beside a folder this user cannot read (chmod 000); F3 itself unreadable; F4 empty and readable.
 //   F6    a folder that lists but cannot be searched (0644) beside a project, and a project that is itself named node_modules.
 //   F7    a folder that can be searched but not listed (0311), alone: blind AND empty.   F8   a field root at 0644 holding a project.
+//   F9    ONE folder moved through the calls that refuse it: 000 (not searchable), 0311 (unreadable), 0644 (not searchable). F2 also grows a
+//         {locked, locked3} set of the size and first folder of {locked, locked2} (review 3 S1).
 // Legs: (1) g/p2 has its row, labelled field:g/p2, RED for the drift - and p1 keeps field:p1; nothing for kit/sub (ROOT's subfolder),
 // p1/inner (a project's own folder), the hidden ones; no `field` row at all when nothing was unreadable (the quiet control). (2) F2: a
 // `field` row names the folder and its code, p1's row is still there. (3) F3: the row names the code and the path, never "no installed
 // project". (4) F4, the control of (3): an empty readable field still says "no installed project under". (5) F5: no row for the root.
 // (6) F6: a folder that lists but cannot be searched (mode 0644) holding a depth-2 project is NAMED (review 1 N3), with a project
 // beside it, said "not searchable" - never "could not be read", which is what readdirSync says of ANOTHER shape (review 2 S1); and a
-// project that is itself named node_modules is counted (S2). (7) F7: a folder readdirSync refuses is "unreadable", and a field that is
-// blind AND empty declares both causes (N5). (8) F8: a field root that lists but cannot be searched is named AS THE ROOT, never as its
+// project that is itself named node_modules is counted (S2) - that is leg (7), read off F6's second boot.
+// (8) F7: a folder readdirSync refuses is "unreadable", and a field that is blind AND empty declares both causes (N5). (9) F8: a field root that lists but cannot be searched is named AS THE ROOT, never as its
 // child (S6/N9). And the `field` row declares its causes (review 1 N4): field-empty, field-unreadable, field-blind:<hash of WHICH
 // folders> - three keys; the SAME folders booted twice keep one key (a key new at every boot silences the erosion count: review 2
-// B1), and a different folder of the same size is a different key.
+// B1), a different folder of the same size is a different key, a folder added AFTER the others (sorting last) is a different key, and so
+// is a second set of the same size and first folder (review 3 S1); and ONE folder moved through 000 / 0311 / 0644 keeps ONE key, whatever
+// call refuses it (review 3 N2). A red leg prints the words it judged (review 3 N6), not an excerpt of the row.
 // NOT ARMED (red) when this
 // user can read a chmod 000 folder (root), or a bus stands above the scratch.
 {
@@ -15030,6 +15034,9 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	const b2b = boot152(F2), f2b = rowOf152(b2b.rows, "field")
 	chmodSync(lk, 0o755)                                          // locked is searchable again: locked2 ALONE is blind, the same size as before
 	const b2c = boot152(F2), f2c = rowOf152(b2c.rows, "field")
+	// review 3 S1: a THIRD set of the size and first folder of {locked, locked2}: {locked, locked3}. locked is blind again, locked2 is searchable, locked3 is new.
+	chmodSync(lk, 0); chmodSync(lk2, 0o755); const lk3 = join(F2, "locked3"); mkdirSync(lk3); chmodSync(lk3, 0); locked152.push(lk3)
+	const b2d = boot152(F2), f2d = rowOf152(b2d.rows, "field")
 	const key152 = (r) => JSON.stringify(r && r.causes ? r.causes : null)
 	const leg2 = armed2 && iq.status === 0 && !!f2 && f2.level === 2 && txt152(f2).includes(lk) && txt152(f2).includes("not searchable: EACCES") && !txt152(f2).includes("could not be read") && !!rowOf152(b2.rows, "field:q") && !txt152(f2).includes("no installed project")
 	// F3: the field root itself unreadable. F4: empty and readable (the control: its old wording stays)
@@ -15043,9 +15050,24 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	// the causes: three different rows, three different keys; the same folders keep their key, one more folder changes it
 	const blindKey152 = /^\["field-blind:[0-9a-f]{6}"\]$/
 	const stable152 = !!f2s && key152(f2s) === key152(f2)                    // the same folders, booted twice: one key
-	const which152 = !!f2c && blindKey152.test(key152(f2c)) && key152(f2c) !== key152(f2)   // another folder, the same count: another key
+	// "which folders" is armed in EVERY direction it can fail in (review 3 S1: one comparison of two single-folder sets passed a key over the last folder, or over the count plus the first):
+	const whichA = !!f2c && blindKey152.test(key152(f2c)) && key152(f2c) !== key152(f2)     // {locked2} is not {locked}: another folder, the same count
+	const whichB = !!f2c && key152(f2c) !== key152(f2b)                                     // {locked2} is not {locked, locked2}: a new folder sorting LAST is a new cause
+	const whichC = !!f2d && blindKey152.test(key152(f2d)) && key152(f2d) !== key152(f2b)   // {locked, locked3} is not {locked, locked2}: the same size, the same first folder
+	const which152 = whichA && whichB && whichC
+	// review 3 N2: ONE folder moving through the calls that refuse it keeps ONE cause. The key hashes the folder, not the call.
+	const F9 = join(r152, "field9"), fl = join(F9, "flip")
+	mkdirSync(fl, { recursive: true }); project152(join(F9, "q9"), lone152); chmodSync(fl, 0); locked152.push(fl)   // a project beside it: the row is blind, not blind AND empty
+	const b9a = boot152(F9), f9a = rowOf152(b9a.rows, "field")           // 000: refused by the access test, "not searchable"
+	chmodSync(fl, 0o311)
+	const b9b = boot152(F9), f9b = rowOf152(b9b.rows, "field")           // 0311: searched, then refused by the listing, "unreadable"
+	chmodSync(fl, 0o644)
+	const b9c = boot152(F9), f9c = rowOf152(b9c.rows, "field")           // 0644: "not searchable" again
+	const moved9 = txt152(f9a).includes("(not searchable: EACCES)") && txt152(f9b).includes("(unreadable: EACCES)") && txt152(f9c).includes("(not searchable: EACCES)")   // the call word DID change: the control of the clause below
+	const same9 = !!f9a && !!f9b && !!f9c && blindKey152.test(key152(f9a)) && key152(f9a) === key152(f9b) && key152(f9b) === key152(f9c)
+	const flip152 = moved9 && same9
 	const causeOK = !!f2 && !!f3 && !!f4 && !!f2b && key152(f3) === '["field-unreadable"]' && key152(f4) === '["field-empty"]' && blindKey152.test(key152(f2)) &&
-		new Set([key152(f2), key152(f3), key152(f4)]).size === 3 && key152(f2b) !== key152(f2) && blindKey152.test(key152(f2b)) && stable152 && which152
+		new Set([key152(f2), key152(f3), key152(f4)]).size === 3 && key152(f2b) !== key152(f2) && blindKey152.test(key152(f2b)) && stable152 && which152 && flip152
 	// F6: listed but not searched (a directory at mode 0644), a project two levels in; and a project beside it, which is seen
 	const F6 = join(r152, "field6"), ns = join(F6, "noexec")
 	mkdirSync(F6); project152(join(ns, "pp"), lone152); project152(join(F6, "q6"), lone152); const iq6 = inst152(join(F6, "q6"))
@@ -15080,19 +15102,23 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	const b5 = boot152(F5, K5), strays5 = b5.rows.filter((x) => x.label.startsWith("field")).map((x) => x.label).filter((l) => l !== "field:p5")
 	const leg5 = k5i.status === 0 && p5i.status === 0 && !!rowOf152(b5.rows, "field:p5") && !strays5.length
 	const said152 = (v) => v ? "ok" : "RED"
-	check("A152 boot gives a field project two levels under the field root its own field: row, and names a folder or a field root it could not read",
+	// review 3 N6 (form K): a red leg prints the WORD it judged - every parenthesised entry of the row, and one boolean per other word check - not the row's first N
+	// characters, which end inside the first path.
+	const judged152 = (r, ...paths) => `words ${JSON.stringify((txt152(r).match(/ \([^()]*\)/g) || []).join("") || "NONE")}, names ${paths.map((x) => txt152(r).includes(x)).join("/")}, "could not be read" ${txt152(r).includes("could not be read")}`
+	check("A152 boot gives a field project two levels under the field root its own field: row, and names a folder or a field root that could not be looked into",
 		clear152 && leg1 && leg2 && leg3 && leg4 && leg5 && leg6 && leg7 && leg8 && leg9 && causeOK,
 		`${clear152 ? "" : "NOT ARMED (a bus stands above the scratch); "}` +
 		`(1) a depth-1 and a depth-2 project beside decoys (ROOT's subfolder, a depth-1 project's inner config; one hidden depth-1 project, WANTED, and three decoys never counted or descended: a hidden depth-2 project, a project under a hidden non-project, a project under node_modules), installs ${ki.status}/${i1.status}/${i2.status}, drifted=${drifted}: ` +
 		`field:p1 ${JSON.stringify(txt152(r1).slice(0, 40))}, field:g/p2 level ${r2 ? r2.level : "NO ROW"} ${JSON.stringify(txt152(r2).slice(0, 70))}, stray field rows ${JSON.stringify(strays)}=${said152(leg1)}; ` +
-		`(2) an unreadable folder beside a project (armed=${armed2}): ${JSON.stringify(txt152(f2).slice(0, 130))}, field:q ${rowOf152(b2.rows, "field:q") ? "present" : "NO ROW"}=${said152(leg2)}; ` +
-		`(3) an unreadable field root (armed=${armed3}): ${JSON.stringify(txt152(f3).slice(0, 130))}=${said152(leg3)}; ` +
+		`(2) an unreadable folder beside a project (armed=${armed2}): ${judged152(f2, lk)}, field:q ${rowOf152(b2.rows, "field:q") ? "present" : "NO ROW"}=${said152(leg2)}; ` +
+		`(3) an unreadable field root (armed=${armed3}): ${judged152(f3, F3)}=${said152(leg3)}; ` +
 		`(4) control, an empty readable field: ${JSON.stringify(txt152(f4).slice(0, 80))}=${said152(leg4)}; ` +
 		`(5) boot's own ROOT two levels down (installs ${k5i.status}/${p5i.status}) beside p5: field:p5 ${rowOf152(b5.rows, "field:p5") ? "present" : "NO ROW"}, stray field rows ${JSON.stringify(strays5)}=${said152(leg5)}; ` +
-		`(6) a folder listed but not searched (armed=${armed6}) beside a project: ${JSON.stringify(txt152(f6).slice(0, 110))}, field:q6 ${rowOf152(b6.rows, "field:q6") ? "present" : "NO ROW"}=${said152(leg6)}; ` +
+		`(6) a folder listed but not searched (armed=${armed6}) beside a project: ${judged152(f6, ns)}, field:q6 ${rowOf152(b6.rows, "field:q6") ? "present" : "NO ROW"}=${said152(leg6)}; ` +
 		`(7) a project that is itself named node_modules: field:node_modules ${rowOf152(b6.rows, "field:node_modules") ? "present" : "NO ROW"}=${said152(leg7)}; ` +
-		`(8) a folder searchable but not listed, alone (armed=${armed7}): ${JSON.stringify(txt152(f7).slice(0, 130))}, causes ${key152(f7)}=${said152(leg8)}; ` +
-		`(9) a field root listed but not searchable (armed=${armed8}): ${JSON.stringify(txt152(f8).slice(0, 130))}, causes ${key152(f8)}=${said152(leg9)}; ` +
-		`the field row's causes: unreadable root ${key152(f3)}, empty ${key152(f4)}, unreadable folder ${key152(f2)}, one more ${key152(f2b)}, the same set again ${key152(f2s)} (stable=${stable152}), another folder alone ${key152(f2c)} (which=${which152})=${said152(causeOK)}`)
+		`(8) a folder searchable but not listed, alone (armed=${armed7}): ${judged152(f7, nl)}, causes ${key152(f7)}=${said152(leg8)}; ` +
+		`(9) a field root listed but not searchable (armed=${armed8}): ${judged152(f8, F8)}, child named ${txt152(f8).includes(c8)}, causes ${key152(f8)}=${said152(leg9)}; ` +
+		`the field row's causes: unreadable root ${key152(f3)}, empty ${key152(f4)}, unreadable folder ${key152(f2)}, one more ${key152(f2b)}, the same set again ${key152(f2s)} (stable=${stable152}), another folder alone ${key152(f2c)}, {locked, locked3} ${key152(f2d)} (which=${which152}: {locked2} vs {locked} ${whichA}, vs {locked, locked2} ${whichB}, {locked, locked3} vs {locked, locked2} ${whichC}), ` +
+		`one folder at 000 / 0311 / 0644 ${key152(f9a)} / ${key152(f9b)} / ${key152(f9c)} (calls moved=${moved9}, one key=${same9})=${said152(causeOK)}`)
 }
 finish(null)
