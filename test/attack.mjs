@@ -14975,12 +14975,12 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 // project". (4) F4, the control of (3): an empty readable field still says "no installed project under". (5) F5: no row for the root.
 // (6) F6: a folder that lists but cannot be searched (mode 0644) holding a depth-2 project is NAMED (review 1 N3), with a project
 // beside it, said "not searchable" - never "could not be read", which is what readdirSync says of ANOTHER shape (review 2 S1); and a
-// project that is itself named node_modules is counted (S2) - that is leg (7), read off F6's second boot.
+// project that is itself named node_modules is counted (S2) - that is leg (7), read off the same boot as leg (6) (F6 is booted once).
 // (8) F7: a folder readdirSync refuses is "unreadable", and a field that is blind AND empty declares both causes (N5). (9) F8: a field root that lists but cannot be searched is named AS THE ROOT, never as its
 // child (S6/N9). And the `field` row declares its causes (review 1 N4): field-empty, field-unreadable, field-blind:<hash of WHICH
 // folders> - three keys; the SAME folders booted twice keep one key (a key new at every boot silences the erosion count: review 2
 // B1), a different folder of the same size is a different key, a folder added AFTER the others (sorting last) is a different key, and so
-// is a second set of the same size and first folder (review 3 S1); and ONE folder moved through 000 / 0311 / 0644 keeps ONE key, whatever
+// is a second set of the same size and first folder (review 3 S1), and a set of four differs from each of its four neighbours of three (check 4 S1, leave-one-out); and ONE folder moved through 000 / 0311 / 0644 keeps ONE key, whatever
 // call refuses it (review 3 N2). A red leg prints the words it judged (review 3 N6), not an excerpt of the row.
 // NOT ARMED (red) when this
 // user can read a chmod 000 folder (root), or a bus stands above the scratch.
@@ -15037,6 +15037,11 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	// review 3 S1: a THIRD set of the size and first folder of {locked, locked2}: {locked, locked3}. locked is blind again, locked2 is searchable, locked3 is new.
 	chmodSync(lk, 0); chmodSync(lk2, 0o755); const lk3 = join(F2, "locked3"); mkdirSync(lk3); chmodSync(lk3, 0); locked152.push(lk3)
 	const b2d = boot152(F2), f2d = rowOf152(b2d.rows, "field")
+	// check 4 S1: leave one out at size 4. S = {locked, locked2, locked3, locked4}, all blind; then S without each one in turn (755): five sets of 4 or 3 folders, five keys.
+	const lk4 = join(F2, "locked4"); mkdirSync(lk4); locked152.push(lk4); const four152 = [lk, lk2, lk3, lk4]
+	for (const x of four152) chmodSync(x, 0)
+	const fAll152 = rowOf152(boot152(F2).rows, "field")
+	const fOut152 = four152.map((x) => { chmodSync(x, 0o755); const r = rowOf152(boot152(F2).rows, "field"); chmodSync(x, 0); return r })
 	const key152 = (r) => JSON.stringify(r && r.causes ? r.causes : null)
 	const leg2 = armed2 && iq.status === 0 && !!f2 && f2.level === 2 && txt152(f2).includes(lk) && txt152(f2).includes("not searchable: EACCES") && !txt152(f2).includes("could not be read") && !!rowOf152(b2.rows, "field:q") && !txt152(f2).includes("no installed project")
 	// F3: the field root itself unreadable. F4: empty and readable (the control: its old wording stays)
@@ -15050,11 +15055,15 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	// the causes: three different rows, three different keys; the same folders keep their key, one more folder changes it
 	const blindKey152 = /^\["field-blind:[0-9a-f]{6}"\]$/
 	const stable152 = !!f2s && key152(f2s) === key152(f2)                    // the same folders, booted twice: one key
-	// "which folders" is armed in EVERY direction it can fail in (review 3 S1: one comparison of two single-folder sets passed a key over the last folder, or over the count plus the first):
+	// "which folders" is armed for sets of 1, 2 and 4 folders: A, B and C compare sets of 1 and 2 (a key over the last folder, over the count plus the first), and leave-one-out
+	// compares the set of 4 with each of its four neighbours of 3 (check 4 S1: a key over the count plus the last path, over the first plus the last, or over the first three).
+	// NOT armed: a key salted with something that is stable within seconds and moves per session or per day (review 3 N3: the ppid, the date), and a key that carries the CODE
+	// of each entry with the call stripped (check 4 N1: every code in this arm is EACCES). Sets of 5 or more are not sampled.
 	const whichA = !!f2c && blindKey152.test(key152(f2c)) && key152(f2c) !== key152(f2)     // {locked2} is not {locked}: another folder, the same count
 	const whichB = !!f2c && key152(f2c) !== key152(f2b)                                     // {locked2} is not {locked, locked2}: a new folder sorting LAST is a new cause
 	const whichC = !!f2d && blindKey152.test(key152(f2d)) && key152(f2d) !== key152(f2b)   // {locked, locked3} is not {locked, locked2}: the same size, the same first folder
-	const which152 = whichA && whichB && whichC
+	const loo152 = [fAll152, ...fOut152].every((r) => !!r && blindKey152.test(key152(r))) && new Set([fAll152, ...fOut152].map(key152)).size === 5
+	const which152 = whichA && whichB && whichC && loo152
 	// review 3 N2: ONE folder moving through the calls that refuse it keeps ONE cause. The key hashes the folder, not the call.
 	const F9 = join(r152, "field9"), fl = join(F9, "flip")
 	mkdirSync(fl, { recursive: true }); project152(join(F9, "q9"), lone152); chmodSync(fl, 0); locked152.push(fl)   // a project beside it: the row is blind, not blind AND empty
@@ -15104,7 +15113,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	const said152 = (v) => v ? "ok" : "RED"
 	// review 3 N6 (form K): a red leg prints the WORD it judged - every parenthesised entry of the row, and one boolean per other word check - not the row's first N
 	// characters, which end inside the first path.
-	const judged152 = (r, ...paths) => `words ${JSON.stringify((txt152(r).match(/ \([^()]*\)/g) || []).join("") || "NONE")}, names ${paths.map((x) => txt152(r).includes(x)).join("/")}, "could not be read" ${txt152(r).includes("could not be read")}`
+	const judged152 = (r, ...paths) => `words ${JSON.stringify((txt152(r).match(/ \([^()]*\)/g) || []).join("") || "NONE")}, names ${paths.map((x) => txt152(r).includes(x)).join("/")}, "could not be read" ${txt152(r).includes("could not be read")}, level ${r ? r.level : "NO ROW"}, "no installed project" ${txt152(r).includes("no installed project")}`
 	check("A152 boot gives a field project two levels under the field root its own field: row, and names a folder or a field root that could not be looked into",
 		clear152 && leg1 && leg2 && leg3 && leg4 && leg5 && leg6 && leg7 && leg8 && leg9 && causeOK,
 		`${clear152 ? "" : "NOT ARMED (a bus stands above the scratch); "}` +
@@ -15118,7 +15127,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		`(7) a project that is itself named node_modules: field:node_modules ${rowOf152(b6.rows, "field:node_modules") ? "present" : "NO ROW"}=${said152(leg7)}; ` +
 		`(8) a folder searchable but not listed, alone (armed=${armed7}): ${judged152(f7, nl)}, causes ${key152(f7)}=${said152(leg8)}; ` +
 		`(9) a field root listed but not searchable (armed=${armed8}): ${judged152(f8, F8)}, child named ${txt152(f8).includes(c8)}, causes ${key152(f8)}=${said152(leg9)}; ` +
-		`the field row's causes: unreadable root ${key152(f3)}, empty ${key152(f4)}, unreadable folder ${key152(f2)}, one more ${key152(f2b)}, the same set again ${key152(f2s)} (stable=${stable152}), another folder alone ${key152(f2c)}, {locked, locked3} ${key152(f2d)} (which=${which152}: {locked2} vs {locked} ${whichA}, vs {locked, locked2} ${whichB}, {locked, locked3} vs {locked, locked2} ${whichC}), ` +
+		`the field row's causes: unreadable root ${key152(f3)}, empty ${key152(f4)}, unreadable folder ${key152(f2)}, one more ${key152(f2b)}, the same set again ${key152(f2s)} (stable=${stable152}), another folder alone ${key152(f2c)}, {locked, locked3} ${key152(f2d)} (which=${which152}: {locked2} vs {locked} ${whichA}, vs {locked, locked2} ${whichB}, {locked, locked3} vs {locked, locked2} ${whichC}, leave-one-out of 4 ${loo152}: ${[fAll152, ...fOut152].map(key152).join(" ")}), ` +
 		`one folder at 000 / 0311 / 0644 ${key152(f9a)} / ${key152(f9b)} / ${key152(f9c)} (calls moved=${moved9}, one key=${same9})=${said152(causeOK)}`)
 }
 finish(null)
