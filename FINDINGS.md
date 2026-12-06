@@ -6380,3 +6380,12 @@ line included (a root named `$(touch PWNED)` ran it). A142 (3) carries a quote, 
 with drift and a nested folder, the rows' causes; A139 a band point at 9 501 with its control at 9 500. Named: a config-only
 `.comm/` in a roster folder makes the bus resolve that folder against THAT roster (`findRoot` stops at a config): measured once,
 its stub named the inner config's leader and its mail never handed, install and `--check` silent - not fixed.
+
+**Notice cut, round 8 (micro-round, REVIEW-notice-cut-7 S1 S2 N3).** Round 7's own lines were claimed in prose and armed in part: a
+team's HEAD (choice 1 dropped `"teams"` for it), a U+2029 name and a drifted agent folder named with U+2028 (`install --check refused`
+in boot), a nested leader, an alias of no agent (`speaks for null`) and the `--release` hint each broke with the cut green. A142 now builds
+each as one more input in its leg, with that leg's control (S1). A leader whose FOLDER is a link is told "a real folder at '<dir>' (it
+is a link to '<real>') and a .claude of its own there": the line for the other shapes pointed at another agent's `.claude`, or made the
+folder through the link outside the root, and never reached green (S2). `.comm/README.md`'s three reference lines are quoted like the
+rest (N3): the claim above ("every command a human or a model is told to run is quoted") was false for them, and they ship in every
+field tree.

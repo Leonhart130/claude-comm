@@ -11134,6 +11134,10 @@ syncBuiltinESMExports()
 //       first: rv5_chk_late); control, a drift-only field reads as before. (5b) the rows' causes, a dead agent's words and no
 //       optional line for it, the marked lines before the missing-agent and unparsable-settings exits, a name holding U+2028.
 //   (8) N3: choice 1 names "teams" when the folder is in one (applied as printed, the teams survive), never offered the leader.
+//       Round 8 (REVIEW-notice-cut-7 S1 S2, DISPOSITION-notice-cut-7 1-2): a team's HEAD, a NESTED leader, and a leader whose FOLDER
+//       is a link (inside: to another agent's folder; outside: no bus) each get the line that fits and reach --check 0 as printed.
+//   (3) also: the .comm/README.md reference block (N3), the --release hint on a kit whose bus differs from its last note (S1).
+//   (5b) also: a U+2029 name, a drifted agent folder named with U+2028, an alias of no agent (S1).
 // NOT ARMED (red) when git cannot give the old generation, a bus stands above the scratch, or a road is not built as claimed.
 {
 	const OLD142 = "efdca9b", T142 = 60000
@@ -11308,14 +11312,57 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 	const add5 = ((/\*\*Add one:\*\* `([^`]*)`/.exec(skill5) || [])[1] || "").replace("<name>[=<dir>]", "newx")
 	const addRun = add5 ? sh142(add5, W5) : null, added5 = existsSync(join(R5, "newx", ".claude", "comm-hook.mjs"))
 	const addOK = !!add5 && addRun === 0 && added5 && !existsSync(join(decoy, "newx"))
-	check("A142 every command install prints or writes - its lines, the drift's fix: line, the init line, the SKILL.md's --add-agent line - run as printed does what it names and nothing else; before a project's first install a bus above it is not another bus",
-		s5OK && s10OK && initOK && addOK,
+	// round 8 (REVIEW-notice-cut-7 S1, m7_release_raw): the --release hint, printed while a kit's bus differs from its last note (a
+	// comment appended to the copy's bus), run AS PRINTED from a neutral folder: it writes the kit's CHANGELOG and runs nothing else,
+	// in a kit path holding a quote and in one holding $(...). Control: a plain kit path.
+	const rel3 = ["k plain é", "k it's é", "k $(touch RPWNED) é"].map((n, k) => {
+		const KR = join(mkdtempSync(join(r142, "rl-")), n); mkdirSync(KR)
+		for (const f of ["install.mjs", "CHANGELOG.md", "README.md", "LICENSE"]) if (existsSync(join(PKG, f))) cpSync(join(PKG, f), join(KR, f))
+		cpSync(join(PKG, "bin"), join(KR, "bin"), { recursive: true })
+		appendFileSync(join(KR, "bin", "comm.mjs"), "\n// a142 (3): this bus now differs from its last note\n")
+		const Rr = mkdtempSync(join(r142, "rlp-")); mkdirSync(join(Rr, ".git")); project142(Rr, { leader: "leader", agents: { leader: "." } })
+		const o = run142([join(KR, "install.mjs"), Rr]), hint = (/Write it:\s+(node .*--release <label>)\s*$/m.exec(o.out) || [])[1] || null
+		const cwd = mkdtempSync(join(r142, "rlc-")), label = `2026-12-0${k + 1}.8`
+		const before = readFileSync(join(KR, "CHANGELOG.md"), "utf8")
+		const ran = hint ? sh142(hint.replace("<label>", label), cwd) : null
+		let after = ""; try { after = readFileSync(join(KR, "CHANGELOG.md"), "utf8") } catch {}
+		// the same kit path is in .comm/README.md's install line (N3): run as printed too, the kit path being what is odd here
+		let txt = ""; try { txt = readFileSync(join(Rr, ".comm", "README.md"), "utf8") } catch {}
+		const rl = txt.split("\n").map((l) => l.replace(/ {2,}install or update — safe to re-run, idempotent$/, "")).find((l) => /^node .*install\.mjs/.test(l) && !/ --(check|add-agent)/.test(l)) || null
+		const readme = rl ? sh142(rl, cwd) : null
+		return { n, hint: !!hint, ran, readme, written: after !== before && after.includes(`## ${label} —`), made: existsSync(join(cwd, "RPWNED")) }
+	})
+	const relOK = rel3.every((x) => x.hint && x.ran === 0 && x.readme === 0 && x.written && !x.made)
+	// round 8 (REVIEW-notice-cut-7 N3): .comm/README.md's three reference lines, run AS PRINTED (their trailing words cut) from a
+	// neutral folder in roots named with a space and a first word that is a real project (the decoy), a quote, a backtick and $(...):
+	// the right project is checked/installed, no file made, nothing else touched. The install line only on roots whose first word is
+	// no real place (the decoy is a real project: its --check is read, its install never run).
+	const WR = mkdtempSync(join(r142, "rd-")), rdNames = ["rd it's dir", "rd a b é", "rd back`touch RDTICK`tick", "rd $(touch RDPWNED)"]
+	const rd = rdNames.map((n) => {
+		const Rr = join(WR, n); mkdirSync(join(Rr, ".git"), { recursive: true }); project142(Rr, { leader: "leader", agents: { leader: "." } })
+		const oi = inst142(Rr)
+		let txt = ""; try { txt = readFileSync(join(Rr, ".comm", "README.md"), "utf8") } catch {}
+		const ls = txt.split("\n").filter((l) => /^node .*install\.mjs/.test(l)).map((l) => l.replace(/ {2,}(install or update — safe to re-run, idempotent|what version is here, and is it current\?)$/, ""))
+		const cwd = mkdtempSync(join(r142, "rdc-"))
+		const chk = ls.find((l) => l.endsWith(" --check")), add = ls.find((l) => l.includes(" --add-agent ")), plain = ls.find((l) => !/ --(check|add-agent)/.test(l))
+		const rChk = chk ? sh142(chk, cwd) : null, rAdd = add ? sh142(add.replace("<name>", "rdnew"), cwd) : null, rIns = plain ? sh142(plain, cwd) : null
+		return { n, oi: oi.status, lines: ls.length, rChk, rAdd, rIns, added: existsSync(join(Rr, "rdnew", ".claude", "comm-hook.mjs")), made: ["RDTICK", "RDPWNED"].filter((f) => existsSync(join(cwd, f)) || existsSync(join(WR, f)) || existsSync(join(r142, f))) }
+	})
+	const decoyR = join(WR, "rd"); mkdirSync(join(decoyR, ".git"), { recursive: true }); project142(decoyR, { leader: "leader", agents: { leader: "." } })
+	const decoyBefore = tree142(decoyR)
+	const rdChkSpace = (() => { const Rr = join(WR, "rd a b é"); let txt = ""; try { txt = readFileSync(join(Rr, ".comm", "README.md"), "utf8") } catch {}
+		const l = txt.split("\n").map((x) => x.replace(/ {2,}what version is here, and is it current\?$/, "")).find((x) => /^node .*install\.mjs.* --check$/.test(x)); return l ? sh142(l, WR) : null })()
+	const rdOK = rd.every((x) => x.oi === 0 && x.lines === 3 && x.rChk === 0 && x.rAdd === 0 && x.rIns === 0 && x.added && !x.made.length) && rdChkSpace === 0 && tree142(decoyR) === decoyBefore
+	check("A142 every command install prints or writes - its lines, the drift's fix: line, the init line, the SKILL.md's --add-agent line, the --release hint, the .comm/README.md's reference block - run as printed does what it names and nothing else; before a project's first install a bus above it is not another bus",
+		s5OK && s10OK && initOK && addOK && relOK && rdOK,
 		`"it's my proj é" with 'web app' nested and a decoy project at "it's" -> the fix: line ${fix5 ? "run as printed" : "NOT FOUND"}: exit ${fixRun}, the outer installed by it=${byFix}; ` +
 		`the install's ${lines5.length} command line(s) run as printed: exits ${runs5.join(", ")}, 'web app' installed by one=${byLine}, the decoy touched=${decoyHit} (want false)=${s5OK}; ` +
 		`a child project inside an installed parent (a bus above it=${above10}) -> --check before its install exit ${pre10.status}, the drift said=${/file\(s\) out of date/.test(pre10.out)}, ` +
 		`said=${saidAny142(pre10)}; its install said=${saidAny142(i10)}, then --check exit ${post10.status}, said=${saidAny142(post10)}=${s10OK}; ` +
 		`no config, the init line run as printed in a backtick root, a $(...) root and a plain one -> ${init4.map((x) => `install ${x.status}, found=${x.run}, exit ${x.ran}, config made=${x.made}`).join("; ")}; TICK/PWNED made: ${JSON.stringify(pwned4)}=${initOK}; ` +
-		`the SKILL.md's --add-agent line ${add5 ? "run as printed" : "NOT FOUND"} -> exit ${addRun}, 'newx' installed=${added5}=${addOK}`)
+		`the SKILL.md's --add-agent line ${add5 ? "run as printed" : "NOT FOUND"} -> exit ${addRun}, 'newx' installed=${added5}=${addOK}; ` +
+		`the --release hint (a kit whose bus differs from its last note), run as printed in a plain, a quote and a $(...) kit path -> ${rel3.map((x) => `${JSON.stringify(x.n)} hint=${x.hint}, exit ${x.ran}, CHANGELOG written=${x.written}, README's install line exit ${x.readme}, RPWNED made=${x.made}`).join("; ")}=${relOK}; ` +
+		`.comm/README.md's three reference lines, run as printed in ${rdNames.length} roots (a quote, a space, a backtick, $(...)) -> ${rd.map((x) => `${JSON.stringify(x.n)} lines=${x.lines}, check ${x.rChk}, add ${x.rAdd}, install ${x.rIns}, made ${JSON.stringify(x.made)}`).join("; ")}; the decoy project 'rd' checked from "rd a b é" -> exit ${rdChkSpace}, untouched=${tree142(decoyR) === decoyBefore}=${rdOK}`)
 
 	// ── (4) N2: web/.claude a link to another project's .claude; N1: a folder linked outside with no bus, a ../ folder
 	const O = mkdtempSync(join(r142, "o-")); mkdirSync(join(O, ".git")); project142(O, { leader: "leader", agents: { leader: "." } }); const oi = inst142(O)
@@ -11453,6 +11500,14 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 	const alias5 = join(F, "alias"), broken5 = join(F, "broken")
 	project142(alias5, { leader: "boss", agents: { boss: ".", web: "web" } }); mkdirSync(join(alias5, ".claude")); symlinkSync("../.claude", join(alias5, "web", ".claude")); const aliasI = instK(alias5)
 	project142(broken5, { leader: "boss", agents: { boss: ".", web: "web" } }); symlinkSync("../nowhere/.claude", join(broken5, "web", ".claude")); const brokenI = instK(broken5)
+	// round 8 (REVIEW-notice-cut-7 S1): a nested folder named with U+2029 (lineSafe escapes both separators), an agent folder named with
+	// U+2028 whose stub drifted (the drift line goes through lineSafe too), an alias of NO agent (boot says so, never "null")
+	const ps5 = join(F, "psep"), dl5 = join(F, "ldrift"), an5 = join(F, "aliasnone")
+	const psName = `w${String.fromCharCode(0x2029)}eb`, dlName = `w${String.fromCharCode(0x2028)}d`
+	project142(ps5, { leader: "boss", agents: { boss: ".", wps: psName } }); fakeBus142(join(ps5, psName), "wps"); const psI = instK(ps5)
+	project142(dl5, { leader: "boss", agents: { boss: ".", wd: dlName } }); const dlI = instK(dl5)
+	let dlDrift = false; try { appendFileSync(join(dl5, dlName, ".claude", "comm-hook.mjs"), "// drifted\n"); dlDrift = true } catch {}
+	project142(an5, { leader: "boss", agents: { boss: ".", web: "web" } }); mkdirSync(join(an5, "shared", "wc"), { recursive: true }); symlinkSync("../shared/wc", join(an5, "web", ".claude")); const anI = instK(an5)
 	const pick5 = /remove ("[^"]*") from "agents"( and from "teams")?/.exec(teamI.out) || []
 	if (pick5[1]) {
 		const cf = join(team5, ".comm", "config.json"), cfg = JSON.parse(readFileSync(cf, "utf8")), id = JSON.parse(pick5[1]); delete cfg.agents[id]
@@ -11496,13 +11551,18 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 		lsepI.status === 0 && !!lsepRow && lsepRow.includes(`nested: ${lsName} meets another bus`) && !lsepRow.includes("refused") &&
 		badI.status === 1 && /could not be parsed/.test(badI.out) && named142(badI.out, "web", join(bad5, "web"), realpathSync(join(bad5, "web")), bad5, "nested", KI) &&
 		!!badRow && badRow.includes("nested: web meets another bus") && !badRow.includes("refused")
-	check("A142 boot's rows carry each folder as their cause and in its own words, whatever exit --check takes: a dead agent meets no bus and is offered no other project's, an alias speaks for its agent, a link to nothing is one, and a missing agent, an unparsable settings.json or a name holding U+2028 never hides them",
-		causesOK && deadOK && earlyOK && kindsOK,
+	const psRow = rowT("field:psep"), dlRow = rowT("field:ldrift"), anRow = rowT("field:aliasnone")
+	const wideOK = psI.status === 0 && !!psRow && psRow.includes(`nested: ${psName} meets another bus`) && !psRow.includes("refused") &&
+		dlI.status === 0 && dlDrift && !!dlRow && dlRow.includes(`DRIFT: ${dlName}/.claude/comm-hook.mjs`) && !dlRow.includes("refused") &&
+		anI.status === 1 && !!anRow && anRow.includes("nested: web speaks for no agent") && !/null/.test(anRow)
+	check("A142 boot's rows carry each folder as their cause and in its own words, whatever exit --check takes: a dead agent meets no bus and is offered no other project's, an alias speaks for its agent or for no agent, a link to nothing is one, and a missing agent, an unparsable settings.json or a name holding U+2028 or U+2029 - a nested folder's, or a drifted agent's - never hides them",
+		causesOK && deadOK && earlyOK && kindsOK && wideOK,
 		`causes: ${want5.map(([l]) => `${l} ${causes142(l)}`).join(", ")}, the bus row with drift too ${causes142("bus", b2.rows)}=${causesOK}; ` +
 		`a dead agent (../dead-out) -> install exit ${deadI.status}, an optional line=${opt5.test(deadI.out)} (control, the nested field's=${opt5.test(bi.out)}), field:dead ${JSON.stringify((deadRow || "NO ROW").slice(0, 70))}=${deadOK}; ` +
 		`a nested folder behind a missing agent -> field:miss ${JSON.stringify((missRow || "NO ROW").slice(0, 70))}; named with U+2028 -> field:lsep ${JSON.stringify((lsepRow || "NO ROW").slice(0, 70))}; ` +
 		`behind an unparsable settings.json -> install exit ${badI.status}, its prose names web=${named142(badI.out, "web", join(bad5, "web"), realpathSync(join(bad5, "web")), bad5, "nested", KI)}, field:bad ${JSON.stringify((badRow || "NO ROW").slice(0, 70))}=${earlyOK}; ` +
-		`an alias (install ${aliasI.status}) -> field:alias ${JSON.stringify((aliasRow || "NO ROW").slice(0, 60))} ${causes142("field:alias")}; a .claude linked to nothing (install ${brokenI.status}) -> field:broken ${JSON.stringify((brokenRow || "NO ROW").slice(0, 70))}=${kindsOK}`)
+		`an alias (install ${aliasI.status}) -> field:alias ${JSON.stringify((aliasRow || "NO ROW").slice(0, 60))} ${causes142("field:alias")}; a .claude linked to nothing (install ${brokenI.status}) -> field:broken ${JSON.stringify((brokenRow || "NO ROW").slice(0, 70))}=${kindsOK}; ` +
+		`named with U+2029 (install ${psI.status}) -> field:psep ${JSON.stringify((psRow || "NO ROW").slice(0, 70))}; a drifted agent folder named with U+2028 (install ${dlI.status}, drifted=${dlDrift}) -> field:ldrift ${JSON.stringify((dlRow || "NO ROW").slice(0, 80))}; an alias of no agent (install ${anI.status}) -> field:aliasnone ${JSON.stringify((anRow || "NO ROW").slice(0, 70))}=${wideOK}`)
 
 	// ── (8) N3 (round 7): choice 1 says its whole consequence - a folder in "teams" is named there too and the teams survive it -
 	// and the leader, whom no roster can lose, is never offered it
@@ -11515,11 +11575,63 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 	const teamRow = rowT("field:teams")
 	const teamOK = teamI.status === 0 && teamI.out.split("\n").map((l) => l.trim()).includes(teamLine8) && teamC.status === 0 && !!teamRow && !teamRow.includes("IGNORED")
 	const plainOK = bi.out.split("\n").map((l) => l.trim()).includes(`1. take it off THIS roster - no command does that: remove "web" from "agents" in ${q142(join(both, ".comm", "config.json"))}`)
-	check("A142 choice 1 says its whole consequence: a folder in \"teams\" is named there too and the project keeps its teams, and the leader is never offered it",
-		clear142 && jOK && teamOK && plainOK,
+	// round 8 (REVIEW-notice-cut-7 S1): z, the HEAD of a team (and in no other), has a .claude linked to nothing; choice 1 applied as
+	// printed leaves the other team standing and nothing IGNORED (the member's line above never builds a head)
+	const Rth = mkdtempSync(join(r142, "th-")); mkdirSync(join(Rth, ".git"))
+	project142(Rth, { leader: "leader", agents: { leader: ".", a: "a", b: "b", y: "y", z: "z" }, teams: { a: ["b"], z: ["y"] } }); symlinkSync("../nowhere/.claude", join(Rth, "z", ".claude"))
+	const th1 = inst142(Rth), thM = /remove ("[^"]*") from "agents"( and from "teams", where it leads a team \(a team left with no member goes too\))? in /.exec(th1.out) || []
+	if (thM[1]) {
+		const cf = join(Rth, ".comm", "config.json"), cfg = JSON.parse(readFileSync(cf, "utf8")), id = JSON.parse(thM[1]); delete cfg.agents[id]
+		if (thM[2]) { delete cfg.teams[id]; for (const h of Object.keys(cfg.teams)) { cfg.teams[h] = cfg.teams[h].filter((m) => m !== id); if (!cfg.teams[h].length) delete cfg.teams[h] } }
+		writeFileSync(cf, JSON.stringify(cfg))
+	}
+	const th2 = inst142(Rth), th3 = inst142(Rth, "--check")
+	let thTeams = null; try { thTeams = JSON.parse(readFileSync(join(Rth, ".comm", "config.json"), "utf8")).teams } catch {}
+	const headOK = th1.status === 1 && thM[1] === '"z"' && !!thM[2] && !/"teams" is IGNORED/.test(th1.out) && !/"teams" is IGNORED/.test(th2.out) && th2.status === 0 && th3.status === 0 && JSON.stringify(thTeams) === JSON.stringify({ a: ["b"] })
+	// a NESTED leader (its folder holds another bus): the line says to move that bus aside - as printed, then install again -> --check 0
+	const Rnl = mkdtempSync(join(r142, "ln-")); mkdirSync(join(Rnl, ".git")); project142(Rnl, { leader: "boss", agents: { boss: "lead", api: "api" } }); fakeBus142(join(Rnl, "lead"), "boss")
+	const realLead = realpathSync(join(Rnl, "lead")), nl1 = inst142(Rnl)
+	const nlLine = `it is this project's leader ("leader" in ${q142(join(Rnl, ".comm", "config.json"))}): it cannot be taken off the roster - move ${q142(join(realLead, ".comm"))} aside, then install again:`
+	const nlSaid = nl1.out.split("\n").map((l) => l.trim()).includes(nlLine)
+	let nlMoved = false; try { renameSync(join(realLead, ".comm"), join(Rnl, "lead-comm-moved")); nlMoved = true } catch {}
+	const nlRun = cmds142(nl1.out)[0] ? sh142(cmds142(nl1.out)[0]) : null, nl2 = inst142(Rnl, "--check")
+	const nestedLeadOK = nl1.status === 0 && nlSaid && !/give it a \.claude of its own|give it a real folder/.test(nl1.out) && nlMoved && nlRun === 0 && nl2.status === 0
+	// a leader whose FOLDER is a link (S2): a real folder at the printed path, then its .claude, as the line says - never made THROUGH the
+	// link (another agent's folder, or a path outside the root). Each followed as printed must reach --check 0 and touch nothing else.
+	// Control: the leader a real folder whose .claude is the link - its line is the one the other shapes always had.
+	const unq = (q) => String(q).replace(/^'|'$/g, "")
+	const leadShapes = [
+		["inside: lead -> api (another agent's folder)", (R) => { mkdirSync(join(R, "api")); symlinkSync("api", join(R, "lead")) }, "link"],
+		["outside: lead -> a folder beside the root, no bus", (R) => { const o = `${R}-lead`; mkdirSync(o); symlinkSync(o, join(R, "lead")) }, "link"],
+		["control: lead a real folder, its .claude a link outside", (R) => { mkdirSync(join(R, "lead")); const o = join(`${R}-dot`, "claude"); mkdirSync(o, { recursive: true }); symlinkSync(o, join(R, "lead", ".claude")) }, "claude"],
+	].map(([name, mk, what]) => {
+		const R = mkdtempSync(join(r142, "ll-")); mkdirSync(join(R, ".git")); mk(R)
+		project142(R, { leader: "boss", agents: { boss: "lead", api: "api" } })
+		const lead = join(R, "lead"), realL = (() => { try { return realpathSync(lead) } catch { return null } })()
+		const i = inst142(R), apiBefore = tree142(join(R, "api"))
+		const want = what === "link"
+			? `it is this project's leader ("leader" in ${q142(join(R, ".comm", "config.json"))}): it cannot be taken off the roster - give it a real folder at ${q142(lead)} (it is a link to ${q142(realL)}) and a .claude of its own there, then install again:`
+			: `it is this project's leader ("leader" in ${q142(join(R, ".comm", "config.json"))}): it cannot be taken off the roster - give it a .claude of its own: a real folder at ${q142(join(lead, ".claude"))}, not a link, then install again:`
+		const said = i.out.split("\n").map((l) => l.trim()).includes(want)
+		// as printed: replace the link at the path the line names by a real folder, and a .claude of its own in it (the control: the .claude itself)
+		const m = /a real folder at ('(?:[^']|'\\'')*')/.exec(i.out.split("\n").find((l) => l.trim().startsWith("it is this project's leader")) || ""), at = m ? unq(m[1]) : null
+		let isLink = false; try { isLink = !!at && lstatSync(at).isSymbolicLink() } catch {}
+		let made = false
+		if (at) try { if (isLink) rmSync(at, { force: true }); mkdirSync(at, { recursive: true }); if (what === "link") mkdirSync(join(at, ".claude"), { recursive: true }); made = !lstatSync(at).isSymbolicLink() } catch {}
+		const line = cmds142(i.out)[0] || null, run = line && made ? sh142(line) : null, c = inst142(R, "--check")
+		const outside = what === "link" && realL && !realL.startsWith(realpathSync(R)) ? existsSync(join(realL, ".claude")) : false
+		return { name, status: i.status, said, isLink, made, run, check: c.status, outside, apiSame: tree142(join(R, "api")) === apiBefore || what !== "link",
+			choice1: /remove "boss" from "agents"/.test(i.out), ok: i.status === 1 && said && (tree142(join(R, "api")) === apiBefore || what !== "link") && !/remove "boss" from "agents"/.test(i.out) && made && run === 0 && c.status === 0 && !outside, mkApi: existsSync(join(R, "api", ".claude", "comm-hook.mjs")) }
+	})
+	const leadLinkOK = leadShapes.every((x) => x.ok) && leadShapes[0].isLink && leadShapes[1].isLink && leadShapes[2].isLink
+	check("A142 choice 1 says its whole consequence: a folder in \"teams\" is named there too and the project keeps its teams, and the leader is never offered it - and the leader's own line fits its shape: a team's head leaves \"teams\" with it, a nested leader moves its bus aside, a leader whose folder is a link gets a real folder, and each, followed as printed, reaches --check 0",
+		clear142 && jOK && teamOK && plainOK && headOK && nestedLeadOK && leadLinkOK,
 		`the leader's .claude a link outside -> install exit ${i8.status}, choice 1 offered for it=${/remove "leader" from "agents"/.test(i8.out)}, its own line=${lines8.includes(leaderLine8)}, written outside=${existsSync(join(dot8, "comm-hook.mjs"))}, web installed=${existsSync(join(R8, "web", ".claude", "comm-hook.mjs"))}=${jOK}; ` +
 		`web nested and in the team of 'a' -> its line names "teams"=${teamI.out.split("\n").map((l) => l.trim()).includes(teamLine8)}; applied as printed -> --check ${teamC.status}, field:teams ${JSON.stringify((teamRow || "NO ROW").slice(0, 90))}=${teamOK}; ` +
-		`control, a plain nested agent's choice 1 as before=${plainOK}`)
+		`control, a plain nested agent's choice 1 as before=${plainOK}; ` +
+		`a team's HEAD with a .claude linked to nothing -> install exit ${th1.status}, choice 1 ${JSON.stringify(thM[1] || "NOT FOUND")} names "teams" (where it leads a team)=${!!thM[2]}, applied as printed -> install ${th2.status}, IGNORED=${/"teams" is IGNORED/.test(th2.out)}, --check ${th3.status}, teams ${JSON.stringify(thTeams)}=${headOK}; ` +
+		`a NESTED leader -> install exit ${nl1.status}, its line says to move the bus aside=${nlSaid}, moved and run as printed -> exit ${nlRun}, --check ${nl2.status}=${nestedLeadOK}; ` +
+		`the leader's FOLDER a link -> ` + leadShapes.map((x) => `[${x.name}] install ${x.status}, its line as wanted=${x.said}, the named path a link=${x.isLink}, a real folder made=${x.made}, choice 1 offered=${x.choice1}, the printed install line exit ${x.run}, --check ${x.check}, written outside=${x.outside}=${x.ok}`).join("; "))
 }
 // A93 — THE USAGE READING (FINDINGS.md#usage-statusline): the statusLine writes it ON CHANGE and the bar shows it; an agent
 // at its project's threshold is told ONCE per window, its leader by a bus message pointing at the record. Every case runs
