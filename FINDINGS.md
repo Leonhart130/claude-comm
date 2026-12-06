@@ -6337,3 +6337,18 @@ bus above it is not another bus. `--check` prints `claude-comm-nested:` beside `
 boot's `bus` and `field:*` rows read it ("nested: review meets another bus", never "BEHIND its own code"). A142 now runs the stub
 install generates from the folder it names, through a tracer, with two "not a bus" controls. A139 holds a band point at 9 700 for
 the one margin. The abort guard prints each changed entry's pid, start, source and transcript class.
+
+**Round 7 (review `REVIEW-notice-cut-6.md`, disposition `DISPOSITION-notice-cut-6.md`).** Round 6 classified a roster folder by the
+BUS its stub meets, never by the AGENT it speaks for: the stub hands the bus `dirname(<real path of its .claude>)` as its
+identity, and inside the root that is always this project's bus, so `web/.claude -> ../.claude` was "ours" - web's session was
+the leader and drained the leader's mail, install exit 0, and `--check` named a SKILL.md drift its `fix:` could never fix. A
+`.claude` linked to a folder no agent owns was a dead agent, all green. Install now compares that identity with the roster by
+`whoami`'s own rule (a copy: comm.mjs has no byte to spare, A22): another agent's or none is a fourth kind, an alias, named,
+nothing written, install and `--check` 1; a `.claude` that is a link to nothing (dangling, unsearchable) is a fifth, where round 6
+crashed with a stack. Choice 1 names `"teams"` when the folder is in one (removing it from `"agents"` alone dropped every team)
+and is never offered for the leader. Both marked lines are printed before the missing-agent and unparsable-settings exits too,
+U+2028/2029 escaped. Every command a human or a model is told to run is quoted, the `init` line and the SKILL.md `--add-agent`
+line included (a root named `$(touch PWNED)` ran it). A142 (3) carries a quote, (4) a `../<root>-old` sibling, (5) the bus row
+with drift and a nested folder, the rows' causes; A139 a band point at 9 501 with its control at 9 500. Named: a config-only
+`.comm/` in a roster folder makes the bus resolve that folder against THAT roster (`findRoot` stops at a config): measured once,
+its stub named the inner config's leader and its mail never handed, install and `--check` silent - not fixed.

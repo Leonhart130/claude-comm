@@ -3095,7 +3095,8 @@ process.stdout.write(JSON.stringify({ ops, res }))
 			{ cwd: dir, encoding: "utf8", input: JSON.stringify({ cwd: dir, source: "startup" }), env: env74 })
 		try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext || "" } catch { return "" }
 	}
-	const paths = (txt) => [...txt.matchAll(/node (\S+\.mjs)/g)].map((m) => m[1])
+	// a path may be shell-quoted, as the SKILL.md's --add-agent line is since notice-cut round 7: read as the shell reads it
+	const paths = (txt) => [...txt.matchAll(/node '?([^\s']+\.mjs)/g)].map((m) => m[1])
 	const allExist = (txt, dir) => { const ps = paths(txt); return ps.length > 0 && ps.every((q) => existsSync(resolve(dir, q))) }
 	const lead74 = start74(r74), web74 = start74(webDir)
 	const intro = /You are 'leader', the LEADER/.test(lead74) && /experts: web/.test(lead74) &&
@@ -3113,7 +3114,7 @@ process.stdout.write(JSON.stringify({ ops, res }))
 	const skillOf = (dir) => { try { return readFileSync(join(dir, ".claude", "skills", "claude-comm", "SKILL.md"), "utf8") } catch { return "" } }
 	const sLead = skillOf(r74), sWeb = skillOf(webDir)
 	const front = (t) => /^---\nname: claude-comm\ndescription: .{80,}\n---\n/.test(t)
-	const absInstall = /node (\/\S+\/install\.mjs)/.exec(sLead)
+	const absInstall = /node '?(\/[^\s']+\/install\.mjs)/.exec(sLead)
 	const roles = /## Your experts/.test(sLead) && !/## Your experts/.test(sWeb) && /your leader is \*\*`leader`\*\*/.test(sWeb) &&
 		/send @asker --ref <report> --kind done/.test(sWeb) && /else `leader`/.test(sWeb)
 	const skillPaths = allExist(sLead, r74) && allExist(sWeb, webDir) && !!absInstall && existsSync(absInstall[1])
@@ -10437,6 +10438,11 @@ syncBuiltinESMExports()
 	// here keeps) appends the line there and passes 10 001. m5_f3_10000.
 	const wantB = 9700 - 2 - lineH, band = alterM(wantB - 2 - notesH)
 	const bandH = !!altLine && band.busCtx.length === wantB && band.busCtx.length + 2 + lineH === 9700 && band.out === band.bus && !oddLine(band.ctx) && !band.marked
+	// ...and its LOW END (round 7, REVIEW-notice-cut-6 N8: a margin moved into 9 501-9 699 passed 9 700): at 9 501, the first length
+	// the margin drops the line at, the bus's bytes are handed; control, at 9 500 the line is appended. rv6_margin_9699.
+	const wantL = 9501 - 2 - lineH, low = alterM(wantL - 2 - notesH), wantE = 9500 - 2 - lineH, edge = alterM(wantE - 2 - notesH)
+	const lowH = !!altLine && low.busCtx.length === wantL && low.busCtx.length + 2 + lineH === 9501 && low.out === low.bus && !oddLine(low.ctx) && !low.marked
+	const edgeH = !!altLine && edge.busCtx.length === wantE && edge.ctx === `${edge.busCtx}\n\n${altLine}` && !edge.marked
 	// (i) the version-missing notice deferred by a mail that quotes it: the notices without mail, measured, size the mail just over the bound
 	const updF = join(F.r, ".comm", ".update-seen"), goneF = join(F.r, "gone")
 	writeFileSync(join(F.r, ".comm", "INSTALLED.json"), JSON.stringify({ ...F.inst, label: "f.2", from: goneF }))
@@ -10484,10 +10490,12 @@ syncBuiltinESMExports()
 		`the notice named deferred=${quoted.named}, .update-seen ${quoted.upd} (want none); control, the mail without the quote -> named=${unquoted.named}, .update-seen ${unquoted.upd}; ` +
 		`detector: a lone surrogate, U+FFFD broken, a whole pair whole=${detector}`)
 	check("A139 a mismatch never turns a string that fits into a preview, nor appends its line past the one margin, and a mark compared with a file is compared as the file carries it",
-		fitsH && bandH && fromJ && detector,
+		fitsH && bandH && lowH && edgeH && fromJ && detector,
 		`(h) the same bus, its string sized to ${whole.busCtx.length}, so that it + 2 + the line (${lineH}) = ${whole.busCtx.length + 2 + lineH} (Claude Code previews from 10 001) -> handed byte for byte=${whole.out === whole.bus} (${whole.ctx.length}), ` +
 		`a mismatch line=${!!oddLine(whole.ctx)}, marked ${whole.marked}; at ${band.busCtx.length} + 2 + ${lineH} = ${band.busCtx.length + 2 + lineH} (the margin's band) -> handed byte for byte=${band.out === band.bus} (${band.ctx.length}), ` +
-		`a mismatch line=${!!oddLine(band.ctx)}, marked ${band.marked}; control, (h) at ${alter.busCtx.length} -> the line appended=${keptBus}; ` +
+		`a mismatch line=${!!oddLine(band.ctx)}, marked ${band.marked}; at ${low.busCtx.length} + 2 + ${lineH} = ${low.busCtx.length + 2 + lineH} (its low end) -> handed byte for byte=${low.out === low.bus}, ` +
+		`a mismatch line=${!!oddLine(low.ctx)}=${lowH}; control, at ${edge.busCtx.length} + 2 + ${lineH} = ${edge.busCtx.length + 2 + lineH} -> the line appended=${edge.ctx === `${edge.busCtx}\n\n${altLine}`}=${edgeH}; ` +
+		`control, (h) at ${alter.busCtx.length} -> the line appended=${keptBus}; ` +
 		`(j) INSTALLED.json's "from" ending in a lone surrogate (written as \\ud83d=${jLone.escaped}) -> the version-missing notice said at starts 1-3: ${jLone.said.join(", ")} (want true, false, false); ` +
 		`control, a whole pair -> ${jPair.said.join(", ")}; a "from" ending in a space -> ${jSpace.said.join(", ")}, in an NBSP -> ${jNbsp.said.join(", ")} (want true, false, false); ` +
 		`control, in "x" -> ${jX.said.join(", ")}; detector (a written \\ud83d too)=${detector}`)
@@ -10805,8 +10813,8 @@ syncBuiltinESMExports()
 }
 
 // A142 — A ROSTER FOLDER THAT IS NOT THIS PROJECT'S AGENT: NOTHING WRITTEN THERE, NAMED WITH ITS TWO CHOICES, --check RED ON A
-// LINE OF ITS OWN (FINDINGS.md#notice-cut, rounds 5-6; exchange/notice-cut-review/REVIEW-notice-cut-4.md F1, REVIEW-notice-cut-5.md
-// F1-F3 N1 N2 N6, DISPOSITION-notice-cut-5.md items 1-4). A stub walks up from its own folder - its real path: Node resolves a
+// LINE OF ITS OWN (FINDINGS.md#notice-cut, rounds 5-7; exchange/notice-cut-review/REVIEW-notice-cut-4.md F1, REVIEW-notice-cut-5.md
+// F1-F3 N1 N2 N6, DISPOSITION-notice-cut-5.md items 1-4, REVIEW-notice-cut-6.md F1 F2 N1-N5 N8 N9, DISPOSITION-notice-cut-6.md 1-7). A stub walks up from its own folder - its real path: Node resolves a
 // main module's links - to the NEAREST .comm/bin/comm.mjs. A roster folder whose walk meets a bus below ROOT is another project's
 // agent (P3N, S4); one whose .claude resolves outside ROOT meets another project's bus (N2, S6b) or none at all (N1, a dead
 // agent). Round 5 still wrote into such a folder and printed a "heal" that healed nothing --check measures, unquoted (S5: it
@@ -10821,15 +10829,24 @@ syncBuiltinESMExports()
 //   (2) S4 continued: the optional line run as printed brings the inner project to this version, a second outer install leaves
 //       it green (round 5 rewrote its skill: each project's install reddened the other), and choice 1 as printed (the "agents"
 //       key named) leaves both projects' --check at 0.
-//   (3) S5 and S10: every command install prints, and the drift's fix: line, run AS PRINTED through sh -c in a project at "my
-//       proj é" with a nested "web app" and a decoy project at the path's first word, install the project they name and never
-//       the decoy; a child project inside an installed parent says nothing about another bus before its first install.
+//   (3) S5 and S10: every command install prints, and the drift's fix: line, run AS PRINTED through sh -c in a project at "it's
+//       my proj é" (a quote: what tells shq's escape apart) with a nested "web app" and a decoy project at the path's first word,
+//       install the project they name and never the decoy; a child project inside an installed parent says nothing about another
+//       bus before its first install; the init line (roots named with a backtick and a $(...)) and the SKILL.md's --add-agent line.
 //   (4) N2 and N1: a .claude linked to another project's .claude (that project's files byte-identical after the install), a
-//       folder linked outside with no bus above it, a ../ folder: nothing written, named, --check red; a dead agent fails the
-//       install. Control: the same tree with web's .claude a folder of its own.
-//   (5) boot reads the red by its name: this repo's shape with a bus in review/ (the bus row) and a field with drift AND a
-//       nested folder (both named, and --check's prose names the folder though the drift exits first: rv5_chk_late); control, a
-//       drift-only field reads as before.
+//       folder linked outside with no bus above it, a ../ folder whose name has the root's as a prefix: nothing written, named,
+//       --check red; a dead agent fails the install. Control: the same tree with web's .claude a folder of its own.
+//   (6) F1 + N5: a folder whose stub's IDENTITY (the --agent-root it hands the bus, read by the tracer, named by the bus's own
+//       whoami) is another agent's or none's - web/.claude -> ../.claude, web -> api, a .claude linked to a folder no agent owns,
+//       web/.claude -> .. - is an alias: named, nothing written, install and --check 1; choice 2 as printed gives web its own mail.
+//       Controls: web/.claude its own; web/.claude -> sub/.claude (whoami's prefix rule, not strict equality).
+//   (7) N2: a .claude that is a link to nothing (dangling outside, inside, a target this user cannot search): named, nothing
+//       written, no stack, the folder after it installed. Control: the same link made resolvable.
+//   (5) boot reads the red by its name: this repo's shape with a bus in review/ (the bus row), with its root stub drifted too,
+//       and a field with drift AND a nested folder (both named, and --check's prose names the folder though the drift exits
+//       first: rv5_chk_late); control, a drift-only field reads as before. (5b) the rows' causes, a dead agent's words and no
+//       optional line for it, the marked lines before the missing-agent and unparsable-settings exits, a name holding U+2028.
+//   (8) N3: choice 1 names "teams" when the folder is in one (applied as printed, the teams survive), never offered the leader.
 // NOT ARMED (red) when git cannot give the old generation, a bus stands above the scratch, or a road is not built as claimed.
 {
 	const OLD142 = "efdca9b", T142 = 60000
@@ -10852,7 +10869,7 @@ syncBuiltinESMExports()
 	// every child has a timeout and is killed at it: nothing here may hold a run
 	const run142 = (args, o = {}) => { const x = spawnSync(process.execPath, args, { encoding: "utf8", timeout: T142, killSignal: "SIGKILL", ...o }); return { status: x.status, out: `${x.stdout || ""}${x.stderr || ""}`, stdout: x.stdout || "" } }
 	const inst142 = (root, ...a) => run142([join(PKG, "install.mjs"), root, ...a])
-	const sh142 = (line) => spawnSync("sh", ["-c", line], { encoding: "utf8", timeout: T142, killSignal: "SIGKILL" }).status
+	const sh142 = (line, cwd) => spawnSync("sh", ["-c", line], { cwd, encoding: "utf8", timeout: T142, killSignal: "SIGKILL" }).status
 	const project142 = (root, cfg) => { mkdirSync(join(root, ".comm"), { recursive: true }); for (const d of Object.values(cfg.agents)) if (!existsSync(resolve(root, d))) mkdirSync(resolve(root, d), { recursive: true }); writeFileSync(join(root, ".comm", "config.json"), JSON.stringify(cfg)) }
 	const tree142 = (d) => {
 		const h = {}
@@ -10860,19 +10877,38 @@ syncBuiltinESMExports()
 		go(d)
 		return JSON.stringify(h)
 	}
-	// THE TRACER: loaded into a stub and every node it spawns, it logs the comm.mjs each one runs - the bus a stub REALLY meets
+	// THE TRACER: loaded into a stub and every node it spawns, it logs the comm.mjs each one runs AND its argv - the bus a stub
+	// REALLY meets, and the --agent-root it hands it: its identity (round 7, REVIEW-notice-cut-6 F1)
 	const tracer142 = join(r142, "tracer.mjs"), git142 = join(r142, "cleangit")
 	writeFileSync(tracer142, String.raw`import { appendFileSync } from "node:fs"
 const a = process.argv[1] || ""
-if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(process.env.A142_TRACE, a + "\n") } catch {} }
+if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(process.env.A142_TRACE, JSON.stringify({ bus: a, argv: process.argv.slice(2) }) + "\n") } catch {} }
 `)
 	mkdirSync(git142); writeFileSync(join(git142, "git"), "#!/bin/sh\nexit 0\n", { mode: 0o755 })
 	let tn142 = 0
-	const busRun142 = (stub, dir) => {
+	const stubRun142 = (stub, dir) => {
 		const tf = join(r142, `trace-${tn142++}`)
 		spawnSync(process.execPath, [stub, "session-start"], { cwd: dir, encoding: "utf8", input: JSON.stringify({ cwd: dir, source: "startup" }), timeout: T142, killSignal: "SIGKILL",
 			env: { ...process.env, PATH: `${git142}${delimiter}${process.env.PATH}`, NODE_OPTIONS: `--import=${pathToFileURL(tracer142).href}`, A142_TRACE: tf } })
-		try { const l = readFileSync(tf, "utf8").split("\n").filter(Boolean); return l.length ? dirname(dirname(dirname(l[0]))) : null } catch { return null }
+		let l = []
+		try { l = readFileSync(tf, "utf8").split("\n").filter(Boolean).map((x) => JSON.parse(x)) } catch {}
+		const ar = l.find((x) => Array.isArray(x.argv) && x.argv.includes("--agent-root"))
+		return { bus: l.length ? dirname(dirname(dirname(l[0].bus))) : null, agentRoot: ar ? ar.argv[ar.argv.indexOf("--agent-root") + 1] : null }
+	}
+	const busRun142 = (stub, dir) => stubRun142(stub, dir).bus
+	// the bus's OWN answer to "whom does this --agent-root speak for": comm.mjs whoami, never install's copy of its rule
+	const why142 = []   // what a send or a whoami that failed said: printed in the leg's detail, never asserted on
+	const who142 = (root, ar) => { if (!ar) return null; const x = spawnSync(process.execPath, [join(root, ".comm", "bin", "comm.mjs"), "whoami", "--agent-root", ar], { cwd: root, encoding: "utf8", timeout: T142, killSignal: "SIGKILL" })
+		if (x.status !== 0 && x.stderr) why142.push(`whoami ${x.status}: ${x.stderr.trim().split("\n").slice(-2).join(" | ").slice(0, 200)}`); return x.status === 0 ? x.stdout.trim() : null }
+	const inbox142 = (root, a) => { try { return readdirSync(join(root, ".comm", "inbox", a)).filter((f) => f.endsWith(".json")).length } catch { return -1 } }
+	// a mail sent from a folder (the sender is whoever the bus names there); its --ref is resolved from the spoke's folder, so the
+	// file is written in the sender's folder and in the recipient's (measured: an expert's ref to the leader resolves in its own)
+	const send142 = (root, from, to, ref) => {
+		const d = resolve(root, JSON.parse(readFileSync(join(root, ".comm", "config.json"), "utf8")).agents[to] || ".")
+		for (const b of [d, from]) { mkdirSync(dirname(join(b, ref)), { recursive: true }); writeFileSync(join(b, ref), "# a142\n") }
+		const x = spawnSync(process.execPath, [join(root, ".comm", "bin", "comm.mjs"), "send", to, "--ref", ref, "--note", `a142 mail for ${to}`], { cwd: from, encoding: "utf8", timeout: T142, killSignal: "SIGKILL" })
+		if (x.status !== 0) why142.push(`send ${x.status}: ${String(x.stderr || x.stdout).trim().split("\n").slice(-2).join(" | ").slice(0, 200)}`)
+		return x.status
 	}
 	// THE DETECTORS. Said at all, in either generation's words; the marked lines; the message naming a folder with its two choices
 	const saidAny142 = (o) => /ANOTHER bus|not this project's agent|claude-comm-nested:/.test(o.out)
@@ -10955,8 +10991,9 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 		`the optional line ${optL ? "found" : "NOT FOUND"}, run as printed -> exit ${optRun}; the inner project's --check ${inner1.status}; the outer installed again (exit ${again.status}) -> the inner's --check ${inner2.status} (want 0)` +
 		`${inner2.status ? `, drift ${JSON.stringify(marked142(inner2, "drift"))}` : ""}; choice 1, the key ${key} removed from the outer roster -> the outer's --check ${outer3.status}, the inner's ${inner3.status} (want 0, 0)`)
 
-	// ── (3) S5: spaces and a non-ASCII letter, a decoy project at the path's first word; S10: a child inside an installed parent
-	const W5 = mkdtempSync(join(r142, "s5-")), R5 = join(W5, "my proj é"), web5 = join(R5, "web app"), decoy = join(W5, "my")
+	// ── (3) S5: a quote, spaces and a non-ASCII letter, a decoy project at the path's first word (round 7, F2: the quote is what
+	// tells shq's escape apart); S10: a child inside an installed parent; N4: the init line and the SKILL.md's --add-agent line
+	const W5 = mkdtempSync(join(r142, "s5-")), R5 = join(W5, "it's my proj é"), web5 = join(R5, "web app"), decoy = join(W5, "it's")
 	project142(web5, { leader: "leader", agents: { leader: "." } }); const wi5 = inst142(web5)
 	project142(decoy, { leader: "leader", agents: { leader: "." } }); mkdirSync(join(decoy, ".git"))
 	project142(R5, { leader: "boss", agents: { boss: ".", webapp: "web app" } }); mkdirSync(join(R5, ".git"))
@@ -10964,19 +11001,34 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 	const fixRun = fix5 ? sh142(fix5) : null, byFix = existsSync(join(R5, ".claude", "comm-hook.mjs"))
 	const i5 = inst142(R5), lines5 = cmds142(i5.out)
 	rmSync(join(web5, ".claude", "skills", "claude-comm", "SKILL.md"), { force: true })
-	const runs5 = lines5.map(sh142), byLine = existsSync(join(web5, ".claude", "skills", "claude-comm", "SKILL.md")), decoyHit = existsSync(join(decoy, ".claude"))
+	const runs5 = lines5.map((l) => sh142(l)), byLine = existsSync(join(web5, ".claude", "skills", "claude-comm", "SKILL.md")), decoyHit = existsSync(join(decoy, ".claude"))
 	const s5OK = wi5.status === 0 && fixRun === 0 && byFix && lines5.length >= 2 && runs5.every((x) => x === 0) && byLine && !decoyHit
 	const P10 = mkdtempSync(join(r142, "s10-")); mkdirSync(join(P10, ".git")); project142(P10, { leader: "leader", agents: { leader: "." } }); const pi10 = inst142(P10)
 	const C10 = join(P10, "sub", "child"); project142(C10, { leader: "lead", agents: { lead: ".", a: "a" } })
 	const above10 = walkUp142(join(C10, "a")) === realpathSync(P10)
 	const pre10 = inst142(C10, "--check"), i10 = inst142(C10), post10 = inst142(C10, "--check")
 	const s10OK = pi10.status === 0 && above10 && pre10.status === 1 && /file\(s\) out of date/.test(pre10.out) && !saidAny142(pre10) && i10.status === 0 && !saidAny142(i10) && post10.status === 0 && !saidAny142(post10)
-	check("A142 every command install prints, and the drift's fix: line, run as printed installs the project it names; before a project's first install a bus above it is not another bus",
-		s5OK && s10OK,
-		`'my proj é' with 'web app' nested and a decoy project at 'my' -> the fix: line ${fix5 ? "run as printed" : "NOT FOUND"}: exit ${fixRun}, the outer installed by it=${byFix}; ` +
+	// N4: a root with no config is told an init line - run as printed from a neutral folder, in roots named with a backtick and a
+	// $(...), it runs neither; control, a plain root. And the --add-agent line every leader's SKILL.md hands its model, as printed.
+	const W4 = mkdtempSync(join(r142, "n4-")), names4 = ["back`touch TICK`tick-noinit", "$(touch PWNED)-noinit", "plain-noinit"]
+	const init4 = names4.map((n) => { const d = join(W4, n); mkdirSync(d); const o = inst142(d), run = (/^\s+run:\s+(.*)$/m.exec(o.out) || [])[1] || null
+		return { status: o.status, run: !!run, ran: run ? sh142(run, W4) : null, made: existsSync(join(d, ".comm", "config.json")) } })
+	const pwned4 = []
+	const look4 = (x) => { let es = []; try { es = readdirSync(x, { withFileTypes: true }) } catch { return } for (const e of es) { if (["TICK", "PWNED"].includes(e.name)) pwned4.push(e.name); if (e.isDirectory() && !e.isSymbolicLink()) look4(join(x, e.name)) } }
+	look4(W4)
+	const initOK = init4.every((x) => x.status === 1 && x.run && x.ran === 0 && x.made) && !pwned4.length
+	const skill5 = (() => { try { return readFileSync(join(R5, ".claude", "skills", "claude-comm", "SKILL.md"), "utf8") } catch { return "" } })()
+	const add5 = ((/\*\*Add one:\*\* `([^`]*)`/.exec(skill5) || [])[1] || "").replace("<name>[=<dir>]", "newx")
+	const addRun = add5 ? sh142(add5, W5) : null, added5 = existsSync(join(R5, "newx", ".claude", "comm-hook.mjs"))
+	const addOK = !!add5 && addRun === 0 && added5 && !existsSync(join(decoy, "newx"))
+	check("A142 every command install prints or writes - its lines, the drift's fix: line, the init line, the SKILL.md's --add-agent line - run as printed does what it names and nothing else; before a project's first install a bus above it is not another bus",
+		s5OK && s10OK && initOK && addOK,
+		`"it's my proj é" with 'web app' nested and a decoy project at "it's" -> the fix: line ${fix5 ? "run as printed" : "NOT FOUND"}: exit ${fixRun}, the outer installed by it=${byFix}; ` +
 		`the install's ${lines5.length} command line(s) run as printed: exits ${runs5.join(", ")}, 'web app' installed by one=${byLine}, the decoy touched=${decoyHit} (want false)=${s5OK}; ` +
 		`a child project inside an installed parent (a bus above it=${above10}) -> --check before its install exit ${pre10.status}, the drift said=${/file\(s\) out of date/.test(pre10.out)}, ` +
-		`said=${saidAny142(pre10)}; its install said=${saidAny142(i10)}, then --check exit ${post10.status}, said=${saidAny142(post10)}=${s10OK}`)
+		`said=${saidAny142(pre10)}; its install said=${saidAny142(i10)}, then --check exit ${post10.status}, said=${saidAny142(post10)}=${s10OK}; ` +
+		`no config, the init line run as printed in a backtick root, a $(...) root and a plain one -> ${init4.map((x) => `install ${x.status}, found=${x.run}, exit ${x.ran}, config made=${x.made}`).join("; ")}; TICK/PWNED made: ${JSON.stringify(pwned4)}=${initOK}; ` +
+		`the SKILL.md's --add-agent line ${add5 ? "run as printed" : "NOT FOUND"} -> exit ${addRun}, 'newx' installed=${added5}=${addOK}`)
 
 	// ── (4) N2: web/.claude a link to another project's .claude; N1: a folder linked outside with no bus, a ../ folder
 	const O = mkdtempSync(join(r142, "o-")); mkdirSync(join(O, ".git")); project142(O, { leader: "leader", agents: { leader: "." } }); const oi = inst142(O)
@@ -10991,7 +11043,7 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 	project142(R6, { leader: "leader", agents: { leader: ".", web: "web" } })
 	const i6 = inst142(R6), c6 = inst142(R6, "--check")
 	const s6OK = i6.status === 1 && !existsSync(join(out6, ".claude")) && named142(i6.out, "web", join(R6, "web"), null, R6, "outside") && c6.status === 1 && lineIs142(c6, [{ agent: "web", folder: "web", kind: "outside", bus: null }])
-	const R7 = mkdtempSync(join(r142, "ext-")), ext7 = join(r142, `out-${basename(R7)}`); mkdirSync(ext7); mkdirSync(join(R7, ".git"))
+	const R7 = mkdtempSync(join(r142, "ext-")), ext7 = join(r142, `${basename(R7)}-old`)   // the root's name a PREFIX (round 7, F2); mkdirSync(ext7); mkdirSync(join(R7, ".git"))
 	project142(R7, { leader: "leader", agents: { leader: ".", ext: relative(R7, ext7) } })
 	const i7 = inst142(R7), c7 = inst142(R7, "--check")
 	const s2OK = i7.status === 1 && !existsSync(join(ext7, ".claude")) && named142(i7.out, "ext", ext7, null, R7, "outside") && c7.status === 1 && lineIs142(c7, [{ agent: "ext", folder: relative(R7, ext7), kind: "outside", bus: null }])
@@ -11000,7 +11052,89 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 		`web/.claude a link to another project's .claude -> install exit ${i2.status}, that project's .claude byte-identical=${oSame}, its --check ${oc2.status}, web named outside with its choices=${named142(i2.out, "web", join(R2, "web"), realpathSync(O), R2, "outside")}, ` +
 		`--check exit ${c2.status}, claude-comm-nested ${JSON.stringify(marked142(c2, "nested"))}=${n2OK}; control, web/.claude a folder of its own -> said=${saidAny142(i2c)}, written, --check ${c2c.status}=${n2cOK}; ` +
 		`web a link to a folder outside, no bus above it -> install exit ${i6.status} (want 1), written there=${existsSync(join(out6, ".claude"))}, named a dead agent=${named142(i6.out, "web", join(R6, "web"), null, R6, "outside")}, --check ${c6.status}=${s6OK}; ` +
-		`a ../ folder -> install exit ${i7.status} (want 1), written there=${existsSync(join(ext7, ".claude"))}, named=${named142(i7.out, "ext", ext7, null, R7, "outside")}, --check ${c7.status}, claude-comm-nested ${JSON.stringify(marked142(c7, "nested"))}=${s2OK}`)
+		`a ../ folder, the root's name its prefix -> install exit ${i7.status} (want 1), written there=${existsSync(join(ext7, ".claude"))}, named=${named142(i7.out, "ext", ext7, null, R7, "outside")}, --check ${c7.status}, claude-comm-nested ${JSON.stringify(marked142(c7, "nested"))}=${s2OK}`)
+
+	// ── (6) F1 + N5 (round 7, REVIEW-notice-cut-6): a roster folder whose .claude resolves INSIDE the root, but whose stub's
+	// identity - dirname(<real .claude>), the --agent-root it hands the bus - is another agent's, or none's. The tracer reads the
+	// --agent-root, the bus's own whoami names it, and install must say the same: an alias, nothing written, install and --check 1.
+	const said6 = (o, id, dir, claude, who) => o.out.split("\n").map((l) => l.trim()).some((l) => l.startsWith(`${q142(id)} (${q142(dir)}) has its .claude at ${q142(claude)}: its hook speaks for `) &&
+		(who ? l.includes(`speaks for ${q142(who)}, another agent of this roster`) : l.includes("speaks for no agent of this roster - a dead agent")))
+	const line6 = (o, who) => lineIs142(o, [{ agent: "web", folder: "web", kind: "alias", bus: null, speaksFor: who }])
+	const proj6 = (pfx, agents, links) => { const R = mkdtempSync(join(r142, pfx)); mkdirSync(join(R, ".git")); links(R); project142(R, { leader: "leader", agents }); return R }
+	// A: web/.claude -> ../.claude, the leader's: web's session IS the leader and drains its mail - until choice 2, as printed
+	const RA = proj6("f1a-", { leader: ".", web: "web" }, (R) => { mkdirSync(join(R, "web")); mkdirSync(join(R, ".claude")); symlinkSync("../.claude", join(R, "web", ".claude")) })
+	const realA = realpathSync(RA), iA = inst142(RA), cA = inst142(RA, "--check")
+	const sA = send142(RA, join(realA, "web"), "leader", "docs/a.md"), inA0 = inbox142(RA, "leader")
+	const stA = stubRun142(join(RA, "web", ".claude", "comm-hook.mjs"), join(RA, "web")), inA1 = inbox142(RA, "leader"), whoA = who142(RA, stA.agentRoot)
+	const runA = cmds142(iA.out)[0] || null
+	rmSync(join(RA, "web", ".claude"), { force: true }); mkdirSync(join(RA, "web", ".claude"))
+	const rA = runA ? sh142(runA) : null, cA2 = inst142(RA, "--check")
+	const sA2 = send142(RA, join(realA, "web"), "leader", "docs/a2.md"), inA2 = inbox142(RA, "leader")
+	const stA2 = stubRun142(join(RA, "web", ".claude", "comm-hook.mjs"), join(RA, "web")), inA3 = inbox142(RA, "leader"), whoA2 = who142(RA, stA2.agentRoot)
+	const aOK = iA.status === 1 && said6(iA, "web", join(RA, "web"), join(realA, ".claude"), "leader") && cA.status === 1 && line6(cA, "leader") && marked142(cA, "drift") === null &&
+		stA.agentRoot === realA && whoA === "leader" && sA === 0 && inA0 === 1 && inA1 === 0 &&
+		rA === 0 && cA2.status === 0 && sA2 === 0 && inA2 === 1 && stA2.agentRoot === join(realA, "web") && whoA2 === "web" && inA3 === 1
+	// C2: web -> api, another agent's folder (api's stub is web's)
+	const RC = proj6("f1c-", { leader: ".", api: "api", web: "web" }, (R) => { mkdirSync(join(R, "api")); symlinkSync("api", join(R, "web")) })
+	const realC = realpathSync(RC), iC = inst142(RC), cC = inst142(RC, "--check")
+	const stC = stubRun142(join(RC, "web", ".claude", "comm-hook.mjs"), join(RC, "web")), whoC = who142(RC, stC.agentRoot)
+	const cOK = iC.status === 1 && said6(iC, "web", join(RC, "web"), join(realC, "api", ".claude"), "api") && cC.status === 1 && line6(cC, "api") && marked142(cC, "drift") === null &&
+		stC.agentRoot === join(realC, "api") && whoC === "api"
+	// B: web/.claude -> ../shared/wc, inside the root and no agent's: nothing written there; the identity a stub there would hand, asked of the bus
+	const RB = proj6("f1b-", { leader: ".", web: "web" }, (R) => { mkdirSync(join(R, "web")); mkdirSync(join(R, "shared", "wc"), { recursive: true }); symlinkSync("../shared/wc", join(R, "web", ".claude")) })
+	const realB = realpathSync(RB), iB = inst142(RB), cB = inst142(RB, "--check"), whoB = who142(RB, join(realB, "shared"))
+	const bOK = iB.status === 1 && said6(iB, "web", join(RB, "web"), join(realB, "shared", "wc"), null) && cB.status === 1 && line6(cB, null) && !existsSync(join(RB, "shared", "wc", "comm-hook.mjs")) && whoB === null
+	// H (N5): web/.claude -> .., the root itself: its stub would speak for the root's parent, no agent; nothing written into the root's top
+	const RH = proj6("f1h-", { leader: ".", web: "web" }, (R) => { mkdirSync(join(R, "web")); symlinkSync("..", join(R, "web", ".claude")) })
+	const realH = realpathSync(RH), iH = inst142(RH), cH = inst142(RH, "--check")
+	const hOK = iH.status === 1 && said6(iH, "web", join(RH, "web"), realH, null) && cH.status === 1 && line6(cH, null) && !existsSync(join(RH, "comm-hook.mjs")) && !existsSync(join(RH, "settings.json"))
+	// CONTROLS: A0, web/.claude its own; Ab, web/.claude -> sub/.claude (whoami's prefix rule: web/sub speaks for web, not strict equality)
+	// (A0's roster holds web/inner too: an agent inside another's folder speaks for itself - whoami's longest-first rule)
+	const R0 = proj6("f1o-", { leader: ".", web: "web", inner: "web/inner" }, () => {}), real0 = realpathSync(R0), i0 = inst142(R0), c0 = inst142(R0, "--check")
+	const st0 = stubRun142(join(R0, "web", ".claude", "comm-hook.mjs"), join(R0, "web")), who0 = who142(R0, st0.agentRoot)
+	const ctl0 = i0.status === 0 && !saidAny142(i0) && c0.status === 0 && !saidAny142(c0) && st0.agentRoot === join(real0, "web") && who0 === "web"
+	const Rb = proj6("f1p-", { leader: ".", web: "web" }, (R) => { mkdirSync(join(R, "web", "sub", ".claude"), { recursive: true }); symlinkSync("sub/.claude", join(R, "web", ".claude")) })
+	const realb = realpathSync(Rb), ib = inst142(Rb), cb = inst142(Rb, "--check")
+	const stb = stubRun142(join(Rb, "web", ".claude", "comm-hook.mjs"), join(Rb, "web")), whob = who142(Rb, stb.agentRoot)
+	const ctlb = ib.status === 0 && !saidAny142(ib) && cb.status === 0 && existsSync(join(Rb, "web", "sub", ".claude", "comm-hook.mjs")) && stb.agentRoot === join(realb, "web", "sub") && whob === "web"
+	check("A142 a roster folder whose stub speaks for another agent of the roster, or for none, is named so, gets nothing written, fails install and --check - and choice 2 as printed gives it back its own mail",
+		clear142 && aOK && cOK && bOK && hOK && ctl0 && ctlb,
+		`A web/.claude -> ../.claude -> install exit ${iA.status} (want 1), named an alias of 'leader'=${said6(iA, "web", join(RA, "web"), join(realA, ".claude"), "leader")}, --check ${cA.status}, claude-comm-nested ${JSON.stringify(marked142(cA, "nested"))}, a drift line=${marked142(cA, "drift") !== null}; ` +
+		`web's stub hands --agent-root ${stA.agentRoot === realA ? "the root" : JSON.stringify(stA.agentRoot)}, the bus names it ${whoA}; the leader's inbox ${inA0} -> after WEB's stub ${inA1} (send exit ${sA}); ` +
+		`choice 2 as printed (${runA ? "run" : "NOT FOUND"}) -> exit ${rA}, --check ${cA2.status}; a new mail, the leader's inbox ${inA2} -> after web's stub ${inA3} (want 1), its --agent-root web=${stA2.agentRoot === join(realA, "web")}, the bus names it ${whoA2}=${aOK}; ` +
+		`C2 web -> api -> install exit ${iC.status}, named an alias of 'api'=${said6(iC, "web", join(RC, "web"), join(realC, "api", ".claude"), "api")}, --check ${cC.status} ${JSON.stringify(marked142(cC, "nested"))}, web's stub hands ${stC.agentRoot === join(realC, "api") ? "api's folder" : JSON.stringify(stC.agentRoot)}, the bus names it ${whoC}=${cOK}; ` +
+		`B web/.claude -> ../shared/wc -> install exit ${iB.status}, named for no agent=${said6(iB, "web", join(RB, "web"), join(realB, "shared", "wc"), null)}, --check ${cB.status}, written there=${existsSync(join(RB, "shared", "wc", "comm-hook.mjs"))}, the bus names 'shared' ${whoB}=${bOK}; ` +
+		`H web/.claude -> .. -> install exit ${iH.status}, named for no agent=${said6(iH, "web", join(RH, "web"), realH, null)}, --check ${cH.status}, written at the root's top=${existsSync(join(RH, "comm-hook.mjs"))}=${hOK}; ` +
+		`control, web/.claude its own -> install ${i0.status}, said=${saidAny142(i0)}, --check ${c0.status}, the bus names its stub ${who0}=${ctl0}; control, web/.claude -> sub/.claude -> install ${ib.status}, said=${saidAny142(ib)}, --check ${cb.status}, its stub hands web/sub, the bus names it ${whob}=${ctlb}` + (why142.length ? `; failures said: ${JSON.stringify(why142)}` : ""))
+
+	// ── (7) N2 (round 7): a .claude that IS a link and cannot be followed - dangling outside, dangling inside, a target this user
+	// cannot search - is its own kind: named, nothing written, no stack, the roster folder after it installed, install and --check 1
+	const said7 = (o, link, code) => o.out.split("\n").map((l) => l.trim()).some((l) => l.startsWith(`${q142("web")} (`) && l.includes(`has a .claude that is a link to nothing (${q142(link)}: ${code}): no hook can run there - a dead agent`))
+	const stack7 = (o) => /^\s+at /m.test(o.out) || /^\w*Error: /m.test(o.out)
+	const broken7 = (pfx, link, mk) => {
+		const R = mkdtempSync(join(r142, pfx)); mkdirSync(join(R, ".git")); project142(R, { leader: "leader", agents: { leader: ".", web: "web", z: "z" } })
+		symlinkSync(link, join(R, "web", ".claude"))
+		const env = mk(R)
+		let i = { status: null, out: "" }, c = { status: null, out: "", stdout: "" }, armed = false
+		try { try { realpathSync(join(R, "web", ".claude")) } catch (e) { armed = e.code === env.code } i = inst142(R); c = inst142(R, "--check") } finally { env.after() }
+		return { R, i, c, armed, link, code: env.code, made: env.made(), z: existsSync(join(R, "z", ".claude", "comm-hook.mjs")),
+			ok: armed && i.status === 1 && said7(i, link, env.code) && !stack7(i) && !stack7(c) && existsSync(join(R, "z", ".claude", "comm-hook.mjs")) && !env.made() &&
+				c.status === 1 && lineIs142(c, [{ agent: "web", folder: "web", kind: "broken", bus: null }]) }
+	}
+	const outD = join(r142, "outside-d"); mkdirSync(outD)
+	const D7 = broken7("n2d-", join(outD, ".claude"), () => ({ code: "ENOENT", made: () => existsSync(join(outD, ".claude")), after: () => {} }))
+	const E7 = broken7("n2e-", "../nowhere/.claude", (R) => ({ code: "ENOENT", made: () => existsSync(join(R, "nowhere")), after: () => {} }))
+	const L7 = join(r142, "locked7"); mkdirSync(join(L7, "claude"), { recursive: true })
+	const F7 = broken7("n2f-", join(L7, "claude"), () => { chmodSync(L7, 0o000); return { code: "EACCES", made: () => existsSync(join(L7, "claude", "comm-hook.mjs")), after: () => chmodSync(L7, 0o755) } })
+	// CONTROL, one variable: web/.claude -> .claude-own inside web, dangling (red, the same kind) then the same link resolvable (silent, written through it)
+	const G7 = broken7("n2g-", ".claude-own", () => ({ code: "ENOENT", made: () => false, after: () => {} }))
+	mkdirSync(join(G7.R, "web", ".claude-own")); const gi7 = inst142(G7.R), gc7 = inst142(G7.R, "--check")
+	const gOK = G7.ok && gi7.status === 0 && !saidAny142(gi7) && gc7.status === 0 && existsSync(join(G7.R, "web", ".claude-own", "comm-hook.mjs"))
+	check("A142 a .claude that is a link and cannot be followed is named a link to nothing, gets nothing written, crashes nothing, and every other agent is installed",
+		clear142 && D7.ok && E7.ok && F7.ok && gOK,
+		[D7, E7, F7].map((x, n) => `${["dangling outside", "dangling inside", "a target this user cannot search"][n]} (${x.code} measured=${x.armed}) -> install exit ${x.i.status} (want 1), named=${said7(x.i, x.link, x.code)}, ` +
+			`a stack=${stack7(x.i) || stack7(x.c)}, z installed=${x.z}, the target made=${x.made}, --check ${x.c.status} ${JSON.stringify(marked142(x.c, "nested"))}=${x.ok}`).join("; ") +
+		`; control, web/.claude -> .claude-own: dangling -> named=${G7.ok}; made a folder -> install ${gi7.status}, said=${saidAny142(gi7)}, --check ${gc7.status}, written through the link=${existsSync(join(G7.R, "web", ".claude-own", "comm-hook.mjs"))}=${gOK}`)
 
 	// ── (5) boot's rows: one kit (this tree) is the root and installs the field, as boot reads it
 	const K = join(r142, "kit"); mkdirSync(K)
@@ -11008,31 +11142,97 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 	cpSync(join(PKG, "bin"), join(K, "bin"), { recursive: true })
 	project142(K, { leader: "leader", agents: { leader: ".", review: "review" } })
 	const ki = run142([join(K, "install.mjs"), K])
-	mkdirSync(join(K, "review", ".comm", "bin"), { recursive: true }); writeFileSync(join(K, "review", ".comm", "bin", "comm.mjs"), "// review's own bus\n")
+	const fakeBus142 = (d, who) => { mkdirSync(join(d, ".comm", "bin"), { recursive: true }); writeFileSync(join(d, ".comm", "bin", "comm.mjs"), `// ${who}'s own bus\n`) }
+	fakeBus142(join(K, "review"), "review")
+	const KI = `node ${q142(join(K, "install.mjs"))}`, instK = (root, ...a) => run142([join(K, "install.mjs"), root, ...a])
 	const F = join(r142, "field"), both = join(F, "both"), drf = join(F, "drift")
-	project142(both, { leader: "boss", agents: { boss: ".", web: "web", x: "x" } })
-	mkdirSync(join(both, "web", ".comm", "bin"), { recursive: true }); writeFileSync(join(both, "web", ".comm", "bin", "comm.mjs"), "// web's own bus\n")
+	project142(both, { leader: "boss", agents: { boss: ".", web: "web", x: "x" } }); fakeBus142(join(both, "web"), "web")
 	project142(drf, { leader: "boss", agents: { boss: ".", x: "x" } })
-	const bi = run142([join(K, "install.mjs"), both]), di = run142([join(K, "install.mjs"), drf])
+	const bi = instK(both), di = instK(drf)
 	for (const p of [both, drf]) try { appendFileSync(join(p, "x", ".claude", "comm-hook.mjs"), "// drifted\n") } catch {}
-	const bc = run142([join(K, "install.mjs"), both, "--check"])
-	const b = run142([join(K, "bin", "boot.mjs"), "--json", "--fast", "--root", K, "--field", F], { timeout: 120000 })
-	let rows142 = []
-	try { rows142 = JSON.parse(b.stdout).rows || [] } catch {}
-	const rowT = (l) => { const r = rows142.find((x) => x.label === l); return r ? String(r.text) : null }
+	const bc = instK(both, "--check")
+	// round 7 (REVIEW-notice-cut-6 N1 N3 N9): a dead agent; a nested folder behind a missing agent, behind an unparsable settings.json,
+	// and named with U+2028; a nested folder in "teams", choice 1 applied as printed
+	const lsName = `w${String.fromCharCode(0x2028)}eb`
+	const dead5 = join(F, "dead"), miss5 = join(F, "miss"), lsep5 = join(F, "lsep"), bad5 = join(F, "bad"), team5 = join(F, "teams")
+	mkdirSync(join(F, "dead-out"), { recursive: true }); project142(dead5, { leader: "boss", agents: { boss: ".", out: "../dead-out" } }); const deadI = instK(dead5)
+	project142(miss5, { leader: "boss", agents: { boss: ".", web: "web" } }); fakeBus142(join(miss5, "web"), "web"); const missI = instK(miss5)
+	writeFileSync(join(miss5, ".comm", "config.json"), JSON.stringify({ leader: "boss", agents: { boss: ".", web: "web", gone: "gone" } }))
+	project142(lsep5, { leader: "boss", agents: { boss: ".", wls: lsName } }); fakeBus142(join(lsep5, lsName), "wls"); const lsepI = instK(lsep5)
+	project142(bad5, { leader: "boss", agents: { boss: ".", web: "web", y: "y" } }); fakeBus142(join(bad5, "web"), "web")
+	mkdirSync(join(bad5, "y", ".claude"), { recursive: true }); writeFileSync(join(bad5, "y", ".claude", "settings.json"), "{ not json\n"); const badI = instK(bad5)
+	project142(team5, { leader: "boss", agents: { boss: ".", a: "a", b: "b", web: "web" }, teams: { a: ["b", "web"] } }); fakeBus142(join(team5, "web"), "web"); const teamI = instK(team5)
+	// the two kinds round 7 adds, as boot words them: an alias (web/.claude -> ../.claude, the leader's) and a .claude linked to nothing
+	const alias5 = join(F, "alias"), broken5 = join(F, "broken")
+	project142(alias5, { leader: "boss", agents: { boss: ".", web: "web" } }); mkdirSync(join(alias5, ".claude")); symlinkSync("../.claude", join(alias5, "web", ".claude")); const aliasI = instK(alias5)
+	project142(broken5, { leader: "boss", agents: { boss: ".", web: "web" } }); symlinkSync("../nowhere/.claude", join(broken5, "web", ".claude")); const brokenI = instK(broken5)
+	const pick5 = /remove ("[^"]*") from "agents"( and from "teams")?/.exec(teamI.out) || []
+	if (pick5[1]) {
+		const cf = join(team5, ".comm", "config.json"), cfg = JSON.parse(readFileSync(cf, "utf8")), id = JSON.parse(pick5[1]); delete cfg.agents[id]
+		if (pick5[2]) { delete cfg.teams[id]; for (const h of Object.keys(cfg.teams)) { cfg.teams[h] = cfg.teams[h].filter((a) => a !== id); if (!cfg.teams[h].length) delete cfg.teams[h] } }
+		writeFileSync(cf, JSON.stringify(cfg))
+	}
+	const teamC = instK(team5, "--check")
+	const boot142 = (field) => { const o = run142([join(K, "bin", "boot.mjs"), "--json", "--fast", "--root", K, "--field", field], { timeout: 120000 }); let rows = []; try { rows = JSON.parse(o.stdout).rows || [] } catch {} return { status: o.status, rows } }
+	const b = boot142(F), rows142 = b.rows
+	const rowT = (l, rows = rows142) => { const r = rows.find((x) => x.label === l); return r ? String(r.text) : null }
+	const causes142 = (l, rows = rows142) => { const r = rows.find((x) => x.label === l); return JSON.stringify(r ? r.causes || null : "NO ROW") }
+	// this repo's bus row with BOTH a drifted root stub and review nested (F2): a second boot, its field empty
+	const E5 = join(r142, "empty-field"); mkdirSync(E5)
+	let kDrift = false
+	try { appendFileSync(join(K, ".claude", "comm-hook.mjs"), "// drifted\n"); kDrift = true } catch {}
+	const b2 = boot142(E5), bus2 = rowT("bus", b2.rows)
 	const busRow = rowT("bus"), bothRow = rowT("field:both"), drfRow = rowT("field:drift")
-	const xDrift = join("x", ".claude", "comm-hook.mjs")
+	const xDrift = join("x", ".claude", "comm-hook.mjs"), kStub = join(".claude", "comm-hook.mjs")
 	const bothCheck = bc.status === 1 && JSON.stringify(marked142(bc, "drift")) === JSON.stringify([xDrift]) && lineIs142(bc, [{ agent: "web", folder: "web", kind: "nested", bus: join(realpathSync(join(both, "web")), ".comm") }]) &&
-		named142(bc.out, "web", join(both, "web"), realpathSync(join(both, "web")), both, "nested", `node ${q142(join(K, "install.mjs"))}`)
+		named142(bc.out, "web", join(both, "web"), realpathSync(join(both, "web")), both, "nested", KI)
 	const bootOK = ki.status === 0 && bi.status === 0 && di.status === 0 && bothCheck &&
 		!!busRow && busRow.includes("nested: review meets another bus") && !busRow.includes("BEHIND") &&
 		!!bothRow && bothRow.includes(`DRIFT: ${xDrift}`) && bothRow.includes("nested: web meets another bus") &&
 		!!drfRow && drfRow.startsWith(`DRIFT: ${xDrift}`) && !drfRow.includes("nested")
-	check("A142 boot reads a roster folder that is not the project's agent by its name: this repo's bus row and a field row with drift too name both, a drift-only row reads as before",
-		bootOK,
-		`this repo's shape with a bus in review/ -> the bus row: ${JSON.stringify((busRow || "NO ROW").slice(0, 150))}; ` +
-		`a field with web nested AND x's stub drifted -> --check exit ${bc.status}, drift ${JSON.stringify(marked142(bc, "drift"))}, claude-comm-nested ${JSON.stringify(marked142(bc, "nested"))}, its prose names web=${named142(bc.out, "web", join(both, "web"), realpathSync(join(both, "web")), both, "nested", `node ${q142(join(K, "install.mjs"))}`)}; ` +
-		`field:both: ${JSON.stringify((bothRow || "NO ROW").slice(0, 150))}; control, drift only, field:drift: ${JSON.stringify((drfRow || "NO ROW").slice(0, 90))} (boot exit ${b.status}, installs exit ${ki.status}/${bi.status}/${di.status})`)
+	const bus2OK = kDrift && !!bus2 && bus2.includes(`BEHIND its own code: ${kStub}`) && bus2.includes("nested: review meets another bus")
+	check("A142 boot reads a roster folder that is not the project's agent by its name: this repo's bus row and a field row, each with drift too, name both; a drift-only row reads as before",
+		bootOK && bus2OK,
+		`this repo's shape with a bus in review/ -> the bus row: ${JSON.stringify((busRow || "NO ROW").slice(0, 150))}; and its root stub drifted too -> ${JSON.stringify((bus2 || "NO ROW").slice(0, 190))}; ` +
+		`a field with web nested AND x's stub drifted -> --check exit ${bc.status}, drift ${JSON.stringify(marked142(bc, "drift"))}, claude-comm-nested ${JSON.stringify(marked142(bc, "nested"))}, its prose names web=${named142(bc.out, "web", join(both, "web"), realpathSync(join(both, "web")), both, "nested", KI)}; ` +
+		`field:both: ${JSON.stringify((bothRow || "NO ROW").slice(0, 150))}; control, drift only, field:drift: ${JSON.stringify((drfRow || "NO ROW").slice(0, 90))} (boot exits ${b.status}/${b2.status}, installs exit ${ki.status}/${bi.status}/${di.status})`)
+
+	// ── (5b) N9 N1 (round 7): the rows' CAUSES, a dead agent's words, and the marked lines whatever exit --check takes
+	const deadRow = rowT("field:dead"), missRow = rowT("field:miss"), lsepRow = rowT("field:lsep"), badRow = rowT("field:bad"), aliasRow = rowT("field:alias"), brokenRow = rowT("field:broken")
+	const kindsOK = aliasI.status === 1 && !!aliasRow && aliasRow.includes("nested: web speaks for boss") && causes142("field:alias") === JSON.stringify(["nested:web"]) &&
+		brokenI.status === 1 && !!brokenRow && brokenRow.includes("nested: web has a .claude linked to nothing")
+	const want5 = [["bus", ["nested:review"]], ["field:both", [`drift:${xDrift}`, "nested:web"]], ["field:dead", ["nested:../dead-out"]]]
+	const causesOK = want5.every(([l, w]) => causes142(l) === JSON.stringify(w)) && causes142("bus", b2.rows) === JSON.stringify([`behind:${kStub}`, "nested:review"])
+	const opt5 = /Optional, apart from this/
+	const deadOK = deadI.status === 1 && !opt5.test(deadI.out) && opt5.test(bi.out) && !!deadRow && deadRow.includes("nested: ../dead-out meets no bus")
+	const earlyOK = missI.status === 0 && !!missRow && missRow.includes("nested: web meets another bus") && !missRow.includes("refused") &&
+		lsepI.status === 0 && !!lsepRow && lsepRow.includes(`nested: ${lsName} meets another bus`) && !lsepRow.includes("refused") &&
+		badI.status === 1 && /could not be parsed/.test(badI.out) && named142(badI.out, "web", join(bad5, "web"), realpathSync(join(bad5, "web")), bad5, "nested", KI) &&
+		!!badRow && badRow.includes("nested: web meets another bus") && !badRow.includes("refused")
+	check("A142 boot's rows carry each folder as their cause and in its own words, whatever exit --check takes: a dead agent meets no bus and is offered no other project's, an alias speaks for its agent, a link to nothing is one, and a missing agent, an unparsable settings.json or a name holding U+2028 never hides them",
+		causesOK && deadOK && earlyOK && kindsOK,
+		`causes: ${want5.map(([l]) => `${l} ${causes142(l)}`).join(", ")}, the bus row with drift too ${causes142("bus", b2.rows)}=${causesOK}; ` +
+		`a dead agent (../dead-out) -> install exit ${deadI.status}, an optional line=${opt5.test(deadI.out)} (control, the nested field's=${opt5.test(bi.out)}), field:dead ${JSON.stringify((deadRow || "NO ROW").slice(0, 70))}=${deadOK}; ` +
+		`a nested folder behind a missing agent -> field:miss ${JSON.stringify((missRow || "NO ROW").slice(0, 70))}; named with U+2028 -> field:lsep ${JSON.stringify((lsepRow || "NO ROW").slice(0, 70))}; ` +
+		`behind an unparsable settings.json -> install exit ${badI.status}, its prose names web=${named142(badI.out, "web", join(bad5, "web"), realpathSync(join(bad5, "web")), bad5, "nested", KI)}, field:bad ${JSON.stringify((badRow || "NO ROW").slice(0, 70))}=${earlyOK}; ` +
+		`an alias (install ${aliasI.status}) -> field:alias ${JSON.stringify((aliasRow || "NO ROW").slice(0, 60))} ${causes142("field:alias")}; a .claude linked to nothing (install ${brokenI.status}) -> field:broken ${JSON.stringify((brokenRow || "NO ROW").slice(0, 70))}=${kindsOK}`)
+
+	// ── (8) N3 (round 7): choice 1 says its whole consequence - a folder in "teams" is named there too and the teams survive it -
+	// and the leader, whom no roster can lose, is never offered it
+	const R8 = mkdtempSync(join(r142, "j-")), dot8 = join(r142, "dotfiles8", "claude"); mkdirSync(dot8, { recursive: true }); mkdirSync(join(R8, ".git"))
+	project142(R8, { leader: "leader", agents: { leader: ".", web: "web" } }); symlinkSync(dot8, join(R8, ".claude"))
+	const i8 = inst142(R8), lines8 = i8.out.split("\n").map((l) => l.trim())
+	const leaderLine8 = `it is this project's leader ("leader" in ${q142(join(R8, ".comm", "config.json"))}): it cannot be taken off the roster - give it a .claude of its own: a real folder at ${q142(join(R8, ".claude"))}, not a link, then install again:`
+	const jOK = i8.status === 1 && !/remove "leader" from "agents"/.test(i8.out) && lines8.includes(leaderLine8) && !existsSync(join(dot8, "comm-hook.mjs")) && existsSync(join(R8, "web", ".claude", "comm-hook.mjs"))
+	const teamLine8 = `1. take it off THIS roster - no command does that: remove "web" from "agents" and from "teams", where it is in the team of "a" (a team left with no member goes too) in ${q142(join(team5, ".comm", "config.json"))}`
+	const teamRow = rowT("field:teams")
+	const teamOK = teamI.status === 0 && teamI.out.split("\n").map((l) => l.trim()).includes(teamLine8) && teamC.status === 0 && !!teamRow && !teamRow.includes("IGNORED")
+	const plainOK = bi.out.split("\n").map((l) => l.trim()).includes(`1. take it off THIS roster - no command does that: remove "web" from "agents" in ${q142(join(both, ".comm", "config.json"))}`)
+	check("A142 choice 1 says its whole consequence: a folder in \"teams\" is named there too and the project keeps its teams, and the leader is never offered it",
+		clear142 && jOK && teamOK && plainOK,
+		`the leader's .claude a link outside -> install exit ${i8.status}, choice 1 offered for it=${/remove "leader" from "agents"/.test(i8.out)}, its own line=${lines8.includes(leaderLine8)}, written outside=${existsSync(join(dot8, "comm-hook.mjs"))}, web installed=${existsSync(join(R8, "web", ".claude", "comm-hook.mjs"))}=${jOK}; ` +
+		`web nested and in the team of 'a' -> its line names "teams"=${teamI.out.split("\n").map((l) => l.trim()).includes(teamLine8)}; applied as printed -> --check ${teamC.status}, field:teams ${JSON.stringify((teamRow || "NO ROW").slice(0, 90))}=${teamOK}; ` +
+		`control, a plain nested agent's choice 1 as before=${plainOK}`)
 }
 // A93 — THE USAGE READING (FINDINGS.md#usage-statusline): the statusLine writes it ON CHANGE and the bar shows it; an agent
 // at its project's threshold is told ONCE per window, its leader by a bus message pointing at the record. Every case runs
@@ -11292,7 +11492,7 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	writeFileSync(join(r94, "home", "settings.json"), JSON.stringify({ statusLine: { type: "command", command: "users-bar.sh" } }))
 	inst(); const underUser = slOf(P), wUser = warned()
 	rmSync(join(r94, "home", "settings.json")); inst(); const back = slOf(P)
-	cfg94({ week: 93, statusLine: false }); inst(); const optedOut = slOf(P), wOut = warned(), fixLine = /To feed them: add "statusLine": true to "usage" in .*config\.json, then: node .*install\.mjs /.test(out94)
+	cfg94({ week: 93, statusLine: false }); inst(); const optedOut = slOf(P), wOut = warned(), fixLine = /To feed them: add "statusLine": true to "usage" in .*config\.json, then: node '.*install\.mjs' '/.test(out94)
 	// POSITIVE CONTROLS for the warning's silence: every agent fed; and a statusLine with no threshold at all.
 	writeFileSync(join(P, "ex", ".claude", "settings.json"), "{}")
 	cfg94({ week: 93, statusLine: true }); inst(); const wFed = warned(), fedOut = out94

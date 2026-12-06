@@ -13,7 +13,7 @@
  * the STUB's own location (import.meta.url), so nothing breaks if the project is
  * moved, cloned, or a hook is invoked from a subdirectory.
  */
-import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, renameSync, unlinkSync, readdirSync, readlinkSync, realpathSync } from "node:fs"
+import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, renameSync, unlinkSync, readdirSync, readlinkSync, realpathSync, lstatSync } from "node:fs"
 import { join, dirname, resolve, sep, relative } from "node:path"
 import { fileURLToPath } from "node:url"
 import { randomBytes, createHash } from "node:crypto"
@@ -1344,10 +1344,14 @@ if (process.argv.includes("--release")) {
 	process.exit(0)
 }
 
+// EVERY PATH IN A COMMAND A HUMAN OR A MODEL IS TOLD TO RUN IS QUOTED for a POSIX shell (REVIEW-notice-cut-5 S5: unquoted,
+// `install W/my proj é/web app` run as printed installed W/my, another project; REVIEW-notice-cut-6 N4: the init line below,
+// run as printed in a folder named `$(touch PWNED)`, ran it). A142 (3).
+const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`
 const commDir = join(ROOT, ".comm")
 const cfgPath = join(commDir, "config.json")
 if (!existsSync(cfgPath)) {
-	console.error(`✗ no .comm/config.json at ${ROOT}\n  run:  cd ${ROOT} && node ${join(HERE, "bin/comm.mjs")} init`)
+	console.error(`✗ no .comm/config.json at ${ROOT}\n  run:  cd ${shq(ROOT)} && node ${shq(join(HERE, "bin/comm.mjs"))} init`)
 	process.exit(1)
 }
 const cfg = readJson(cfgPath)
@@ -1539,7 +1543,7 @@ function SKILL(ids, agentRoot) {
 		"")
 	if (isLeader || (shared && hasLeader)) L.push(
 		shared ? "## If you are the leader: your experts" : "## Your experts", "",
-		`- **Add one:** \`node ${join(HERE, "install.mjs")} ${ROOT} --add-agent <name>[=<dir>]\` — folder, roster entry, hooks and inbox.`,
+		`- **Add one:** \`node ${shq(join(HERE, "install.mjs"))} ${shq(ROOT)} --add-agent <name>[=<dir>]\` — folder, roster entry, hooks and inbox.`,
 		"  Never start a second session in an agent's folder: it IS that agent and will drain its mail. Give it its own folder.",
 		"- **Launch one:** write its brief to a file, then",
 		`  \`node ${B}/launch.mjs <agent> --model <model> --effort <level> --prompt "Read <brief> and start."\``,
@@ -1609,19 +1613,24 @@ function SKILL(ids, agentRoot) {
 	return L.join("\n")
 }
 
-// ── 1b. A ROSTER FOLDER THAT IS NOT THIS PROJECT'S AGENT (FINDINGS.md#notice-cut, rounds 5-6) ───────────────
+// ── 1b. A ROSTER FOLDER THAT IS NOT THIS PROJECT'S AGENT (FINDINGS.md#notice-cut, rounds 5-7) ───────────────
 // A stub does not find the bus this install wrote: it walks up to the NEAREST .comm/bin/comm.mjs (the stub's `for (;;)`
 // above), from where Node runs it - Node resolves a main module's symlinks, so from the real path of the folder's .claude.
-// Read here, BEFORE anything is written, a roster folder is one of:
-//   ours    - its walk meets this project's bus; or, before the first install, nothing up to ROOT (the drift says install:
-//             a bus above ROOT is not "another bus" then, REVIEW-notice-cut-5 S10);
+// And it hands that bus its IDENTITY: `dirname(<real path of .claude>)` (the stub's `agentRoot`), which the bus names by
+// `whoami`. Read here, BEFORE anything is written, a roster folder is one of:
+//   ours    - its walk meets this project's bus (or, before the first install, nothing up to ROOT: the drift says install;
+//             a bus above ROOT is not "another bus" then, REVIEW-notice-cut-5 S10), and its identity is this agent;
 //   nested  - its walk meets a bus strictly below ROOT, in the folder or between it and ROOT: that project's agent (P3N);
 //   outside - its .claude resolves outside ROOT (a ../ path, a folder or a .claude that is a link): its walk never meets
-//             this bus - it meets another project's (N2, S6b), or none at all: a dead agent, no mail, no introduction (N1).
+//             this bus - it meets another project's (N2, S6b), or none at all: a dead agent, no mail, no introduction (N1);
+//   alias   - its .claude resolves inside ROOT, but its identity is ANOTHER agent of this roster or none (REVIEW-notice-cut-6
+//             F1, N5): `web/.claude -> ../.claude` made web's session the leader and drained the leader's mail, install 0;
+//   broken  - its .claude is a link that cannot be followed (dangling, a target this user cannot search): no stub runs
+//             there. Round 6 called it ours and section 2's mkdir threw, a stack and the agents after it never installed (N2).
 // Round 5 still wrote the stub and the skill into a nested folder and offered `install <that bus>` as the heal: then each
 // project's install rewrote the other's skill (S4: two field rows never both green), the heal cleared nothing --check
 // measures, and through a .claude link install wrote another project's files (N2). Now NOTHING is written into such a
-// folder: install names it with the two real choices, --check fails on it, and says so on a line of its own for boot
+// folder: install names it with the real choices, --check fails on it, and says so on a line of its own for boot
 // (claude-comm-nested). Not followed: a comm-hook.mjs that is itself a link. A142.
 const realRoot = (() => { try { return realpathSync(ROOT) } catch { return ROOT } })()
 const busFrom = (d, stop) => {
@@ -1633,33 +1642,68 @@ const busFrom = (d, stop) => {
 		d = up
 	}
 }
-// [id, folder, "nested" | "outside", the folder its walk meets a bus in (or null), where its .claude resolves]
+// WHO A STUB SPEAKS FOR, by comm.mjs `whoami`'s own rule: the roster's paths resolved from the root (the bus finds it from the
+// real --agent-root, so the real root), the longest first; an agent AT the root owns the root alone. A copy, not an import:
+// whoami is not exported and comm.mjs has no byte to spare (A22). A142 (6) compares it with the bus's own `whoami`.
+const speaksFor = (abs) => {
+	const entries = Object.entries(cfg.agents || {}).map(([id, p]) => [id, resolve(realRoot, p || ".")]).sort((a, b) => b[1].length - a[1].length)
+	for (const [id, dir] of entries) if (dir === realRoot ? abs === realRoot : abs === dir || abs.startsWith(dir + sep)) return id
+	return null
+}
+// [id, folder, kind, the folder its walk meets ANOTHER bus in (or null), where its .claude resolves (broken: the link's text),
+//  alias: the agent it speaks for (or null) | broken: why it cannot be followed]
 const nested = []
 for (const [id, rel] of Object.entries(cfg.agents)) {
 	const agentRoot = resolve(ROOT, rel)
 	let claude
 	try { claude = join(realpathSync(agentRoot), ".claude") } catch { continue }   // no folder: section 2 says so
-	try { claude = realpathSync(claude) } catch {}   // no .claude yet: the folder's own
-	if (claude.startsWith(realRoot + sep)) {
+	let link = null
+	try { if (lstatSync(claude).isSymbolicLink()) link = readlinkSync(claude) } catch {}
+	try { claude = realpathSync(claude) } catch (e) {   // no .claude yet: the folder's own - unless it is a link to nothing
+		if (link !== null) { nested.push([id, agentRoot, "broken", null, link, (e && e.code) || "unresolved"]); continue }
+	}
+	if (claude === realRoot || claude.startsWith(realRoot + sep)) {
 		const met = busFrom(claude, realRoot)
 		if (met && met !== realRoot) nested.push([id, agentRoot, "nested", met, claude])
+		else {
+			const who = speaksFor(dirname(claude))
+			if (who === null || resolve(realRoot, cfg.agents[who] || ".") !== resolve(realRoot, rel)) nested.push([id, agentRoot, "alias", null, claude, who])
+		}
 	} else nested.push([id, agentRoot, "outside", busFrom(claude, null), claude])
 }
+// `dead`: every folder with no stub of its own that can speak for it - no bus at all, a link to nothing, or the identity of
+// another agent (or none). Each fails the install (REVIEW-notice-cut-5 N1, -6 F1 N2).
 const notOurs = new Set(nested.map(([id]) => id)), dead = nested.filter(([, , , met]) => !met)
-// EVERY PATH PRINTED IS QUOTED for a POSIX shell (REVIEW-notice-cut-5 S5: unquoted, `install W/my proj é/web app` run as
-// printed installed W/my, another project).
-const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`
+// Choice 1's whole consequence (REVIEW-notice-cut-6 N3): one fault in "teams" is no team (comm.mjs teamFaults), so a name
+// removed from "agents" alone dropped every team of the project; and the leader cannot leave the roster at all.
+const teamsOf = (id) => {
+	const t = cfg.teams
+	if (!t || typeof t !== "object" || Array.isArray(t)) return null
+	const leads = Object.prototype.hasOwnProperty.call(t, id), inT = Object.keys(t).filter((h) => Array.isArray(t[h]) && t[h].includes(id))
+	return leads || inT.length ? [leads && "it leads a team", inT.length && `it is in the team of ${inT.map((h) => JSON.stringify(h)).join(", ")}`].filter(Boolean).join(" and ") : null
+}
 const sayNested = () => {
 	if (!nested.length) return
 	const cmd = (root) => `           node ${shq(join(HERE, "install.mjs"))} ${shq(root)}`
 	console.error(`\n⚠ Claude Toolbox: ${nested.length} roster folder(s) are not this project's agent, and this install wrote NOTHING there:`)
-	for (const [id, dir, kind, met, claude] of nested) {
+	for (const [id, dir, kind, met, claude, why] of nested) {
+		const deadSaid = `a dead agent: no mail, no introduction, ever.`
 		console.error(`    ${shq(id)} (${shq(dir)}) ` + (kind === "nested" ? `meets ${shq(join(met, ".comm"))}, another project's bus: this project's mail to it is never handed over.`
-			: `resolves outside this project (${shq(claude)}): its hook meets ` + (met ? `${shq(join(met, ".comm"))}, another project's bus: this project's mail to it is never handed over.`
-				: `no bus at all - a dead agent: no mail, no introduction, ever.`)))
-		console.error(`      1. take it off THIS roster - no command does that: remove ${JSON.stringify(id)} from "agents" in ${shq(cfgPath)}`)
-		console.error(kind === "nested" ? `      2. or move ${shq(join(met, ".comm"))} aside (it holds that project's mail), then install again:`
-			: `      2. or give it a real folder inside ${shq(ROOT)} (not a link, not a path outside it), then install again:`)
+			: kind === "outside" ? `resolves outside this project (${shq(claude)}): its hook meets ` + (met ? `${shq(join(met, ".comm"))}, another project's bus: this project's mail to it is never handed over.`
+				: `no bus at all - ${deadSaid}`)
+			: kind === "alias" ? `has its .claude at ${shq(claude)}: its hook speaks for ` + (why !== null ? `${shq(why)}, another agent of this roster - it takes that agent's mail, and ${shq(id)} gets none.`
+				: `no agent of this roster - ${deadSaid}`)
+			: `has a .claude that is a link to nothing (${shq(claude)}: ${why}): no hook can run there - ${deadSaid}`))
+		const tm = teamsOf(id)
+		if (id === cfg.leader) console.error(`      it is this project's leader ("leader" in ${shq(cfgPath)}): it cannot be taken off the roster - ` +
+			(kind === "nested" ? `move ${shq(join(met, ".comm"))} aside` : `give it a .claude of its own: a real folder at ${shq(join(dir, ".claude"))}, not a link`) + `, then install again:`)
+		else {
+			console.error(`      1. take it off THIS roster - no command does that: remove ${JSON.stringify(id)} from "agents"` +
+				(tm ? ` and from "teams", where ${tm} (a team left with no member goes too)` : "") + ` in ${shq(cfgPath)}`)
+			console.error(kind === "nested" ? `      2. or move ${shq(join(met, ".comm"))} aside (it holds that project's mail), then install again:`
+				: kind === "outside" ? `      2. or give it a real folder inside ${shq(ROOT)} (not a link, not a path outside it), then install again:`
+				: `      2. or give it a real folder inside ${shq(ROOT)} and a .claude of its own there (neither a link), then install again:`)
+		}
 		console.error(cmd(ROOT))
 	}
 	const others = [...new Set(nested.filter(([, , , met]) => met).map(([, , , met]) => met))]
@@ -1667,7 +1711,17 @@ const sayNested = () => {
 		console.error(`  Optional, apart from this: bring ${others.length > 1 ? "those projects'" : "that project's"} own bus to this version:`)
 		for (const met of others) console.error(cmd(met))
 	}
-	console.error(`  --check fails while any of them stands.${dead.length && !CHECK ? " A dead agent fails this install too." : ""}`)
+	console.error(`  --check fails while any of them stands.${dead.length && !CHECK ? " A folder whose hook speaks for no agent of its own - a dead agent, an alias, a link to nothing - fails this install too." : ""}`)
+}
+// BOTH MARKED LINES, whenever they hold, before EVERY exit of --check (REVIEW-notice-cut-5 F2 N6, -6 N1): boot's rows read
+// these, never the prose - a check that exited at a missing agent or an unparsable settings.json before them read
+// "refused". U+2028 and U+2029 escaped: JSON.stringify leaves them raw, and a reader's /m regex stops its `.` there.
+const lineSafe = (v) => JSON.stringify(v).replace(/[\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16)}`)
+const marks = () => {
+	if (!CHECK) return
+	if (nested.length) console.log(`claude-comm-nested: ${lineSafe(nested.map(([id, dir, kind, met, , why]) =>
+		({ agent: id, folder: relative(ROOT, dir) || ".", kind, bus: met ? join(met, ".comm") : null, ...(kind === "alias" ? { speaksFor: why } : {}) })))}`)
+	if (results.drift.length) console.log(`claude-comm-drift: ${lineSafe(results.drift.map((p) => p.replace(ROOT + "/", "")))}`)
 }
 
 // ── 2. per-agent stub + hooks ───────────────────────────────────────────────
@@ -1758,6 +1812,7 @@ if (results.missing.length) {
 	for (const m of results.missing) console.error(`    ${m}`)
 	console.error(`  Fix .comm/config.json (or create the directory) and re-run. Mail addressed to them would queue forever.`)
 	sayNested()
+	marks()
 	process.exit(1)
 }
 if (results.failed.length) {
@@ -1765,6 +1820,7 @@ if (results.failed.length) {
 	for (const p of results.failed) console.error(`    ${p.replace(ROOT + "/", "")}`)
 	console.error(`  Every other agent was installed. Fix the JSON above and re-run.`)
 	sayNested()
+	marks()
 	process.exit(1)
 }
 // The same question the SessionStart guard asks, asked once more at the moment an operator
@@ -1805,12 +1861,9 @@ try {
 
 if (CHECK) {
 	sayNested()
-	// BOTH MARKED LINES, whenever both hold, before either exit (REVIEW-notice-cut-5 F2, N6): boot's rows read these, never
-	// the prose - a nested folder with no line of its own read as "BEHIND its own code" on this repo's bus row.
-	if (nested.length) console.log(`claude-comm-nested: ${JSON.stringify(nested.map(([id, dir, kind, met]) =>
-		({ agent: id, folder: relative(ROOT, dir) || ".", kind, bus: met ? join(met, ".comm") : null })))}`)
+	marks()
 	if (results.drift.length) {
-		// A MACHINE-READABLE LIST, on its own marked line, because a reader that scrapes the
+		// A MACHINE-READABLE LIST, on its own marked line (`marks()` above), because a reader that scrapes the
 		// human prose is a reader that reports whatever else happens to be shaped like it.
 		// Review #6 F3: boot.mjs's field row took "any line indented four spaces, on either
 		// stream" as a drifted filename, and the git-tracking warning above prints its file
@@ -1824,7 +1877,6 @@ if (CHECK) {
 		// Emitted BEFORE the prose and on stdout, so the two never share a channel or a
 		// shape. The prose stays exactly as it was: an operator reads it, and this line is
 		// for the one reader that is a program.
-		console.log(`claude-comm-drift: ${JSON.stringify(results.drift.map((p) => p.replace(ROOT + "/", "")))}`)
 		console.error(`✗ Claude Toolbox: ${results.drift.length} file(s) out of date:`)
 		for (const p of results.drift) console.error(`    ${p.replace(ROOT + "/", "")}`)
 		console.error(`\n  fix:  node ${shq(join(HERE, "install.mjs"))} ${shq(ROOT)}`)
@@ -1890,7 +1942,7 @@ if (CHECK) {
 	// of work, and the sentence is for the person who has to write it.
 	if (rs.length && rs[0].print !== print) {
 		console.log(`\n  ⚠ the bus has CHANGED since the last note (${rs[0].label}, print ${rs[0].print}) — it now prints ${print}.`)
-		console.log(`    Nothing anywhere says what changed. Write it:  node ${join(HERE, "install.mjs")} --release <label>`)
+		console.log(`    Nothing anywhere says what changed. Write it:  node ${shq(join(HERE, "install.mjs"))} --release <label>`)
 	}
 	// This line used to stop at "NEXT session", which is true of settings.json and
 	// FALSE of the bus — the file an upgrade actually changes. The stub spawns
@@ -1936,7 +1988,7 @@ if (CHECK) {
 				: "a person's own statusLine in their .claude/settings.json or settings.local.json, kept") + `.\n` +
 			`    Their checks read the last reading ANY session on this machine wrote, only as fresh as that session's last turn:\n` +
 			`    a threshold can stay silent while the account is past it (FINDINGS.md#usage-statusline).\n` +
-			(!optIn ? `    To feed them: add "statusLine": true to "usage" in ${cfgPath}, then: node ${join(HERE, "install.mjs")} ${ROOT}`
+			(!optIn ? `    To feed them: add "statusLine": true to "usage" in ${cfgPath}, then: node ${shq(join(HERE, "install.mjs"))} ${shq(ROOT)}`
 				: `    That statusLine is a person's own: only they can change it.`))
 	}
 	// LAST, where the operator reads: the folders this install wrote nothing into (A142). A dead agent fails the install.

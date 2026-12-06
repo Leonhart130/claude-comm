@@ -287,8 +287,11 @@ The bus assumes only: one project root, agents in subdirectories, one of them th
 hardcoded — the hook stub locates the bus by walking up from its own file, so a project can be moved or
 cloned without breaking. It meets the NEAREST bus: an agent folder that keeps a `.comm/` of its own (a project made
 another's expert) meets that one first and never hears the outer project's mail, and a folder whose `.claude` resolves
-outside the root (a `../` path, a link) meets another project's bus or none at all. The installer writes nothing into
-such a folder, names it with its two choices - take it off this roster, or move that `.comm/` aside (give it a real
-folder inside the root) - and `--check` fails on it, on a `claude-comm-nested:` line boot's rows read (A142); a folder
-that meets no bus fails the install too. `comm init` auto-discovers any subdirectory containing `.git`; edit
+outside the root (a `../` path, a link) meets another project's bus or none at all. A stub also hands the bus its
+identity, the real folder above its `.claude`: a folder whose `.claude` is a link to another agent's (or to a folder no
+agent owns) speaks for that agent, or for none, and a `.claude` linked to nothing runs no hook at all. The installer writes
+nothing into such a folder, names it with its two choices - take it off this roster (and out of `"teams"`; never the
+leader), or move that `.comm/` aside (give it a real folder, and a `.claude`, of its own inside the root) - and `--check`
+fails on it, on a `claude-comm-nested:` line boot's rows read (A142); a folder with no stub of its own fails the install
+too. `comm init` auto-discovers any subdirectory containing `.git`; edit
 `.comm/config.json` to trim or rename the roster, then re-run the installer.

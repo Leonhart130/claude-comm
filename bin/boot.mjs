@@ -823,7 +823,9 @@ const nestedOf = (stdout) => {
 	const m = /^claude-comm-nested: (.*)$/m.exec(stdout || "")
 	try { const v = m ? JSON.parse(m[1]) : []; return Array.isArray(v) ? v.filter((x) => x && typeof x.folder === "string") : [] } catch { return [] }
 }
-const nestedSaid = (away) => `nested: ${away.map((x) => `${x.folder} meets ${x.bus ? "another bus" : "no bus"}`).join(", ")}`
+// Each kind in install's words (section 1b): an alias names the agent its hook speaks for, a broken .claude what it is.
+const nestedSaid = (away) => `nested: ${away.map((x) => `${x.folder} ${x.kind === "alias" ? `speaks for ${typeof x.speaksFor === "string" ? x.speaksFor : "no agent"}`
+	: x.kind === "broken" ? "has a .claude linked to nothing" : `meets ${x.bus ? "another bus" : "no bus"}`}`).join(", ")}`
 
 // -- 1d. this repo's OWN installed bus, against its own code -----------------
 // LESSONS form A, measured twice on 2026-09-18: this tree ran `2026-09-11.7` while the field
