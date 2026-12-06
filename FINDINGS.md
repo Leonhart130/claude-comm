@@ -4041,7 +4041,7 @@ killed or cut at its 5 s while its try lives leaves its line saying what it answ
 nothing, the lines saying told); a try killed inside its command holds it 35 seconds -
 a first try already pending that runs within them tells nobody and, if it can list, starts the chain in silence (the owner then hears at its
 last try), a try killed between its command showing the notice and its second line is told twice, and a command or a try stalled past those
-35 seconds (swap, a suspend) reads as killed, so the next first try tells again; the hook's line or a dry run made while another try's notify
+35 seconds (swap, a suspend) reads as killed, so the next first try tells again; a dry run made while another try's notify
 command runs says "tells nobody (told at HH:MM ...)", and the try tells all the same if that command is then killed; two first tries whose
 listings fail, reading `notified.jsonl` in the same instant before either writes, tell twice; a try under an earlier mail's timer name whose
 arm of the new first try FAILS (systemd-run refusing it) is that first try itself, not serialised with a hook's (measured on the fakes: 2
@@ -4053,7 +4053,7 @@ fact (measured); a FAILED timer of a first try's name left loaded (never one of 
 timer of this mail's is pending" for ever; `daemon-reload`, `daemon-reexec` or a logout against a chain's pending timers, systemd older than
 254, the listing on a manager slow under memory pressure (its 10-second timeout reads as a failed listing: nothing armed, told once per span),
 and every race above on a real systemd (they are ordered on fakes) were not measured. A hook at such a lock still arms one try beside a chain
-under way, which lists it and ends (`--dry-run` says so).
+under way, which lists it and ends (`--dry-run` says so). The hook's own line goes nowhere (the hook runs `reopen.mjs` with `stdio: "ignore"`): only `--dry-run` says what a try will do (review 1 of `.3`'s entry S1, review 2 N9). **With no systemd --user of 254 or later** (no user bus, or older), no try runs and nobody is told, while `--dry-run` still promises "a timer tries in 1 min" (`reopen.mjs:146`; round 7 F3's "told nobody, ever", `:233-234`; review 2 S3). By reading; this machine runs 259.
 
 ## `#relay` — a session hands over to a fresh copy of itself, with nobody at the keyboard (2026-10-25)
 
