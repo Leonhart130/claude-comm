@@ -2531,6 +2531,35 @@ function proveRed() {
 	cpSync(pkg, pkgReal, { recursive: true })
 	writeFileSync(join(pkgReal, "test", "attack.mjs"), REAL_SUITE)
 	execFileSync("git", ["commit", "-qam", "the real suite"], { cwd: pkgReal, stdio: "ignore" })
+	// 🔴 THE REAL SUITE'S GIT READS THE REAL REPOSITORY'S HISTORY (2026-12-07; REVIEW-prove-red-history S1 S2). `pkg` is one fresh root
+	// commit, so an arm that asks git for an OLD commit of the package (A142 reads install.mjs at efdca9b) could never arm in the real-suite
+	// control: `.3`'s run ended "2 boot row(s) could NOT be reddened" on exactly that, 64 minutes in, the ordinary gate green an hour before.
+	// `objects/info/alternates` lets git READ SELF's objects and write only its own: no ref, no HEAD, nothing written into SELF.
+	// WRITTEN INTO `pkgReal` ONLY, AND ONLY NOW, AFTER ITS COMMIT: `git add` stores nothing git already finds through an alternate, so a file
+	// written before the commit leaves the fixture's OWN blobs in the real repository, where a `gc --prune` can take one (measured, review S1)
+	// - and `pkg`, which serves ~100 stub arms that read no history, is byte-for-byte what it was without this.
+	// SELF may be a worktree: the COMMON dir holds the objects. Only when SELF is itself the top of a checkout (an empty --show-prefix),
+	// never a folder inside some other repository. NOT PRINTED UNTIL READ BACK: SELF's HEAD, which pkgReal's own history does not hold,
+	// must resolve through pkgReal's git (a property of SELF, so no commit of A142's is hard-wired here). Any failure removes the file and
+	// prints git's own words: a path git cannot read (a newline in it), an older git, a refused safe.directory, a full disk.
+	// Known, no arm reads it (review N1): the borrowed store moves a short sha's length once it holds over 16 384 objects (SELF has ~1 300),
+	// `fsck` lists SELF's branch tips as dangling, `count-objects -v` adds an `alternate:` line.
+	const altFile = join(pkgReal, ".git", "objects", "info", "alternates")
+	try {
+		const out = (cwd, ...a) => execFileSync("git", a, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim()
+		if (out(SELF, "rev-parse", "--show-prefix") !== "") throw new Error("SELF is not the top of its git checkout")
+		const objs = join(out(SELF, "rev-parse", "--path-format=absolute", "--git-common-dir"), "objects")
+		if (!existsSync(objs)) throw new Error(`no object directory at ${JSON.stringify(objs)} (git too old for --path-format?)`)
+		const head = out(SELF, "rev-parse", "HEAD")
+		mkdirSync(dirname(altFile), { recursive: true })
+		writeFileSync(altFile, objs + "\n")
+		out(pkgReal, "cat-file", "-e", `${head}^{commit}`)
+		console.log(`  history: pkgReal's git reads ${objs} (alternates, read only; SELF's HEAD ${head.slice(0, 7)} resolves there)`)
+	} catch (e) {
+		try { rmSync(altFile, { force: true }) } catch {}
+		const why = String((e && e.stderr && String(e.stderr).trim()) || (e && e.message) || e).split("\n")[0].slice(0, 200)
+		console.log(`  ⚠ history: the real-suite control's git has NO old commits (${why}) - an arm that reads one (A142) is NOT ARMED here`)
+	}
 
 	mkdirSync(join(proj, "app", "docs"), { recursive: true })
 	mkdirSync(join(proj, ".comm", "inbox"), { recursive: true })
