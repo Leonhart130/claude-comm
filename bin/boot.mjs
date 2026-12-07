@@ -2512,6 +2512,24 @@ function proveRed() {
 	seedProveRed()
 	const g = (...a) => execFileSync("git", a, { cwd: pkg, stdio: "ignore" })
 	g("init", "-q")
+	// 🔴 THE FIXTURE READS THE REAL REPOSITORY'S HISTORY (2026-12-07). `pkg` is one fresh root commit, so an arm that asks git for
+	// an OLD commit of the package (A142 reads install.mjs at efdca9b) could never arm in the real-suite control: `.3`'s run ended
+	// "2 boot row(s) could NOT be reddened" on exactly that, 64 minutes in, the ordinary gate having been green an hour before.
+	// `objects/info/alternates` lets pkg's git READ SELF's objects and write only its own: no ref, no HEAD, nothing written into SELF.
+	// `pkgReal` is a cpSync of pkg, so it carries the file (absolute path). SELF may be a worktree: the COMMON dir holds the objects.
+	// Only when SELF is itself the top of a git checkout (an empty --show-prefix), never a folder inside some other repository.
+	// No git, or not its top: nothing is written and the line below says so, because A142 then stays NOT ARMED here.
+	try {
+		const gs = (...a) => execFileSync("git", ["-C", SELF, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim()
+		const top = gs("rev-parse", "--show-prefix") === ""
+		const objs = join(gs("rev-parse", "--path-format=absolute", "--git-common-dir"), "objects")
+		if (!top || !existsSync(objs)) throw new Error("not a checkout's top")
+		mkdirSync(join(pkg, ".git", "objects", "info"), { recursive: true })
+		writeFileSync(join(pkg, ".git", "objects", "info", "alternates"), objs + "\n")
+		console.log(`  history: this control's git reads ${objs} (alternates, read only)`)
+	} catch {
+		console.log("  ⚠ history: SELF is not the top of a git checkout, so the control's git has NO old commits - an arm that reads one (A142) is NOT ARMED here")
+	}
 	g("config", "user.email", "boot@fixture"); g("config", "user.name", "boot")
 	g("add", "-A"); g("commit", "-qm", "fixture")
 	// The fixture gets a real upstream. Without one the tree row sits at warn ("no
