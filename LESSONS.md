@@ -767,11 +767,21 @@ lettre 153 (12-02) : A146 garde les lettres de la cloche, pas les dispositions n
 attendant, la conduite :** un tampon ne s'écrit que par `$(date +%Hh%M)` dans la commande même qui écrit le fichier.
 
 **La garde existe (12-08, ligne `stamps` de `bin/boot.mjs`, `scanStamps`, bras UNRUN au moment du commit).** Preuve nouvelle le soir même : le
-`## ▶ NEXT` de `STATUS.md`, que toute session suivante lit, était tamponné « 12-08 21h4x » et commité à 21:37:45. Elle lit les lignes d'en-tête
-et les lignes qui commencent par `**` (pas le corps d'un texte, qui nomme légitimement des heures prévues), un tampon `HhMM` ou `HhMx` (la
-décennie, début de la minute ou de la décennie), la date de la même ligne (`AAAA-MM-JJ`, ou un `MM-JJ` réel qui n'est pas dans un nombre plus
-long), sinon le jour du mtime ; **sans date et à plus de 12 h d'avance, la veille** (un « 23h5x » écrit à 00:10). Elle ne lit PAS : les lettres
-(`in/`, `out/`, à A146), les copies (`frozen*`, `trees`, `.git`, `node_modules`), les liens symboliques, un tampon trop TÔT, un tampon dans le corps,
-un intervalle qui ressemble à un `MM-JJ` réel (« lignes 03-12 » dans un en-tête serait lu comme une date). Le balayage du chef, avant de la poser : 112 fichiers, 77 tampons,
-**15 en avance de 1 à 16 min** ; les 4 fausses lectures de son premier motif (« 20:53-21:00 », « lignes 15-24 », « 21h17-21h20 » lu en date)
-ne sont plus lues. Un chemin illisible est dit (forme E), jamais lu comme vide.
+`## ▶ NEXT` de `STATUS.md`, que toute session suivante lit, était tamponné « 12-08 21h4x » et commité à 21:37:45. Elle lit les lignes d'en-tête, les lignes en gras (`**`) et les lignes en italique
+(`*x`, la signature du chef : +17 vrais en avance, jusqu'à 47 min, mesuré par la revue 1), un tampon `HhMM` ou `HhMx` (la décennie : début de la
+minute ou de la décennie), la date AVANT lui sur la même ligne (`AAAA-MM-JJ`, `JJ/MM/AAAA`, un `MM-JJ` réel hors d'un nombre, d'une heure ou d'une
+version ; jamais une date APRÈS lui : 16 fausses versions de `STATUS.md`), sinon la date de la dernière ligne lue datée au-dessus dans le fichier,
+sinon le jour d'écriture ; **sans date nulle part et à plus de 12 h d'avance, la veille** (un « 23h5x » écrit à 00:10). Un tampon entre
+backquotes ou guillemets (un ancien tampon cité par une correction) n'est pas lu. L'heure d'écriture est le mtime ; pour `STATUS.md`, la plus
+petite de lui et de l'heure de son dernier commit quand la copie de travail EST ce commit (un checkout ou un clone ne blanchit plus le fichier).
+Le texte du rouge porte les deux dates et l'horloge (la forme d'A146) et la correction dans la forme de la date de la ligne. Elle ne lit PAS : les lettres
+(`in/`, `out/`, à A146), les copies (`frozen*`, `trees`, `.git`, `node_modules`), les liens symboliques et fichiers non réguliers, un tampon trop
+TÔT, un tampon dans le corps, **ni les lignes `- **`, `1. **`, `🔴 **` (7 de leurs 9 « avances » sont des heures PRÉVUES) : la ligne-titre de ce
+§24 lui-même (la fenêtre d'un tri, sur une ligne `🔴 **`) reste donc non lue, et c'est `$(date)` dans la commande d'écriture qui la couvre.**
+Limites NOMMÉES, non construites : une écriture POSTÉRIEURE d'un fichier d'échange blanchit un tampon en avance plus ancien (aucune autre horloge :
+`exchange/` n'est pas suivi) ; un `00h0x` sans date tapé à 23:52 se lit du même jour ; une date d'une autre proposition AVANT le tampon l'emporte ;
+le repli d'heure d'été (1 h par an) ; « lignes 03-12 » dans un en-tête se lirait comme une date. Le balayage du chef, avant de la poser : 112 fichiers,
+77 tampons, **15 en avance de 1 à 16 min** ; les 4 fausses lectures de son premier motif (« 20:53-21:00 », « lignes 15-24 », « 21h17-21h20 » lu en
+date) ne sont plus lues. Après la revue 1 (italiques) : 33 en avance sur 124 tampons, dont 1 faux (`r11/DISPOSITION-review.md:75`, une note de
+correction qui cite `16h3x-17h2x` sans guillemets). Un chemin illisible, une arborescence plus profonde que 12, un `STATUS.md` absent sont dits (forme E),
+jamais lus comme vides.

@@ -5,6 +5,7 @@
  *   node bin/boot.mjs              state + the adversarial gate      (attack 957.5 s on 2026-12-01: heavy, under borne)
  *   node bin/boot.mjs --fast       state only, no gate               (~0.3 s)
  *   node bin/boot.mjs --json       the same rows, machine-readable
+ *   node bin/boot.mjs --stamps     every stamp the `stamps` row finds ahead of its file (read-only; refused beside --close/--prove-red)
  *   node bin/boot.mjs --prove-red  negative control: every row shown able to redden (three real suites; its last
  *                                  length is on the `gate` row, read from the record it writes - never quote a number from here)
  *
@@ -275,83 +276,117 @@ const row = (label, level, text, causes = null, extra = null) => {
 // both kinds written by hand a minute or ten ahead (the worst: a triage window, so a later triage searched the wrong suite;
 // STATUS.md's NEXT stamped "21h4x" and committed at 21:37:45). This is the same rule, as a boot row, over those files.
 // Same conventions as `lateStamps`: the machine's LOCAL time, an instant = the START of its minute, late = instant > the file's raw
-// mtime (so "21h37" in a file written at 21:37:45 is honest). WHERE IT DIFFERS: it reads every heading and bold-lead line (not one
-// byline), a decade `H h Mx` (instant = the decade's first minute), an optional `~`, and it range-checks (hour 0-23, minute 00-59).
+// mtime (so "21h37" in a file written at 21:37:45 is honest), a refusal that names BOTH dates and the clock (A146 review 1 S1, N2).
+// WHERE IT DIFFERS: it reads every heading, bold-lead (`**`) and italic (`*x`, the leader's byline) line, not one byline; a decade
+// `H h Mx` (instant = the decade's first minute); an optional `~`; a range-checked hour 0-23 and minute 00-59.
 // The leader's corpus sweep (`exchange/stamps/sweep-leader.mjs`, 12-08, 0.09 s): 111 files, 77 stamps, 15 truly ahead (1-16 min),
-// 4 more FALSE (a loose MM-DD read "20:53-21:00" and "h17-21h20" as dates) - this parser's lookarounds refuse those four.
+// 4 more FALSE (a loose MM-DD read "20:53-21:00" and "h17-21h20" as dates) - this parser's lookarounds refuse those four. Review 1
+// (`exchange/stamps/REVIEW-stamps-1.md`, 12-08) measured the italic bylines (+17 true, worst 47 min) and the false reds below.
+// A DATE for a stamp: the nearest `YYYY-MM-DD`, `DD/MM/YYYY` or a real `MM-DD` BEFORE it on its line (never one after it: another
+// clause's date made 16 false versions of STATUS.md); else the nearest dated READ line ABOVE it in the file (a section stamp under a
+// dated title); else the file's written-at day. Undated all the way and more than 12 h ahead = the DAY BEFORE (a `23h5x` heading
+// written at 00:10). An `MM-DD` more than 180 days from the written-at takes the neighbouring year. A stamp inside backquotes or
+// double quotes is a QUOTED one (a correction note's old stamp) and is not read, nor is a date there.
+// WRITTEN-AT: the mtime; for STATUS.md also its last commit's time when the working copy IS that commit (a checkout or clone
+// re-dates the file, and the leader's trigger case read green in any clone) - the smaller of the two. Git failing = the mtime alone.
 // WHAT GATES: STATUS.md always; an exchange file only when its mtime is on or after STAMPS_SINCE (the guard's own day) - the 15
-// older ones are history, counted in the row's text and never gating. NOT READ, named: a stamp in a body line (a body legitimately
-// names planned hours), a letter (A146's: `in/`, `out/`), a copy (`frozen*`, `trees`, `.git`, `node_modules`: their mtime is the
-// copy's), a symlink, a stamp too early (copied from older text), a duration written like a stamp in a heading ("a 1h05 run").
-// UNDATED and more than 12 h ahead of the mtime reads as the DAY BEFORE (a `23h5x` heading written at 00:10): named, a stamp 12-24 h
-// ahead on its own day is therefore missed. A failed scan is never an empty one (form E): an unreadable path is counted and said.
+// older ones are history, counted in the row's text and never gating. NOT READ, named: a stamp in a body line or on a list/emoji-led
+// bold line (`- **`, `1. **`, `🔴 **`: 7 of their 9 "ahead" are PLANNED hours - so LESSONS §24's own headline line, the triage window,
+// stays unread and `$(date)` in the writing command is the guard there), a letter (A146's: `in/`, `out/`), a copy (`frozen*`,
+// `trees`, `.git`, `node_modules`: their mtime is the copy's), a symlink, a non-regular file (a FIFO hung the scan), a stamp too
+// early (copied from older text), a duration written like a stamp in a heading ("a 1h05 run"), a range like "lines 03-12" in a
+// heading that is a real month/day. NAMED LIMITS, not built: an exchange file's LATER write launders an earlier late stamp (no other
+// clock: exchange/ is gitignored); an undated `00h0x` typed at 23:52 reads as the same day's 00:00; a date from another clause
+// BEFORE the stamp wins; the DST fold (1 h a year); `exchange/` itself a symlink is read through. A failed scan is never an empty one
+// (form E): an unreadable path, a tree deeper than 12, a missing STATUS.md is said.
 const STAMPS_SINCE = new Date(2026, 11, 9, 0, 0).getTime()
-const STAMP_LINE = /^(?:#{1,6} |\*\*)/
+const STAMP_LINE = /^(?:#{1,6} |\*\*|\*[^*\s])/
 const STAMP_AT = /(?<![\w:./])(\d{1,2})h([0-5][0-9x])(?![\w])/g
 const STAMP_FULL = /(?<![\w:.\-/])(\d{4})-(\d{2})-(\d{2})(?![\w:.\-/]|\.\d)/g
+const STAMP_DMY = /(?<![\w:.\-/])(\d{1,2})\/(\d{1,2})\/(\d{4})(?![\w:.\-/])/g
 const STAMP_SHORT = /(?<![\w:.\-/])(\d{2})-(\d{2})(?![\w:/]|-\d|\.\d)/g
+const STAMP_QUOTED = /`[^`]*`|"[^"]*"/g
 const STAMP_SKIP_DIR = /^(?:frozen.*|trees|\.git|node_modules|in|out)$/
 const stampsPad = (n) => String(n).padStart(2, "0")
 const stampsHHMMSS = (ms) => { const d = new Date(ms); return `${stampsPad(d.getHours())}:${stampsPad(d.getMinutes())}:${stampsPad(d.getSeconds())}` }
+const stampsYMD = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${stampsPad(d.getMonth() + 1)}-${stampsPad(d.getDate())}` }
+const stampsSinceMD = () => { const d = new Date(STAMPS_SINCE); return `${stampsPad(d.getMonth() + 1)}-${stampsPad(d.getDate())}` }
 const validDay = (y, mo, d) => { const t = new Date(y, mo - 1, d); return t.getFullYear() === y && t.getMonth() === mo - 1 && t.getDate() === d }
-// Every stamp of one heading/bold-lead line: [{said, instant}]. `mtimeMs` supplies the year and the undated day.
-function stampsOfLine(line, mtimeMs) {
-	const out = [], m = new Date(mtimeMs)
+// Every stamp of one READ line: [{said, instant, kind}] (`kind`: the form of the date the LINE itself carries before the stamp, or
+// null). `ref` is the file's written-at; `ctx.carry` the date of the nearest dated read line above (updated here).
+function stampsOfLine(line, ref, ctx = { carry: null }) {
+	const out = [], m = new Date(ref)
+	const quoted = [...line.matchAll(STAMP_QUOTED)].map((x) => [x.index, x.index + x[0].length])
+	const inQ = (i) => quoted.some(([a, b]) => i >= a && i < b)
 	const dates = []
-	for (const x of line.matchAll(STAMP_FULL)) if (validDay(+x[1], +x[2], +x[3])) dates.push({ at: x.index, y: +x[1], mo: +x[2], d: +x[3] })
+	for (const x of line.matchAll(STAMP_FULL)) if (!inQ(x.index) && validDay(+x[1], +x[2], +x[3])) dates.push({ at: x.index, y: +x[1], mo: +x[2], d: +x[3], kind: "full" })
+	for (const x of line.matchAll(STAMP_DMY)) if (!inQ(x.index) && validDay(+x[3], +x[2], +x[1])) dates.push({ at: x.index, y: +x[3], mo: +x[2], d: +x[1], kind: "dmy" })
 	for (const x of line.matchAll(STAMP_SHORT)) {
 		const mo = +x[1], d = +x[2]
-		if (!validDay(2024, mo, d) && !(mo === 2 && d === 29)) continue // a real month/day (a leap day is read as one)
+		if (inQ(x.index) || (!validDay(2024, mo, d) && !(mo === 2 && d === 29))) continue // a real month/day (a leap day is read as one)
 		let y = m.getFullYear()
-		if (new Date(y, mo - 1, d).getTime() > mtimeMs + 180 * 864e5) y--  // "12-31" read in January is last year's
-		dates.push({ at: x.index, y, mo, d })
+		const t = new Date(y, mo - 1, d).getTime()
+		if (t > ref + 180 * 864e5) y--; else if (t < ref - 180 * 864e5) y++   // "12-31" read in January is last year's; "01-01" typed 12-31 is next year's
+		dates.push({ at: x.index, y, mo, d, kind: "short" })
 	}
+	dates.sort((a, b) => a.at - b.at)
 	for (const s of line.matchAll(STAMP_AT)) {
 		const h = +s[1], mm = s[2][1] === "x" ? +s[2][0] * 10 : +s[2]
-		if (h > 23 || mm > 59) continue
-		// the nearest date BEFORE the stamp on its line, else the first after it; none: the mtime's own day
-		const before = dates.filter((x) => x.at < s.index).pop(), dt = before || dates[0]
+		if (h > 23 || mm > 59 || inQ(s.index)) continue
+		const before = dates.filter((x) => x.at < s.index).pop(), dt = before || ctx.carry
 		let instant = dt ? new Date(dt.y, dt.mo - 1, dt.d, h, mm).getTime() : new Date(m.getFullYear(), m.getMonth(), m.getDate(), h, mm).getTime()
-		if (!dt && instant > mtimeMs + 12 * 36e5) instant = new Date(m.getFullYear(), m.getMonth(), m.getDate() - 1, h, mm).getTime()
-		out.push({ said: `${s[1]}h${s[2]}`, instant })
+		if (!dt && instant > ref + 12 * 36e5) instant = new Date(m.getFullYear(), m.getMonth(), m.getDate() - 1, h, mm).getTime()
+		out.push({ said: `${s[1]}h${s[2]}`, instant, kind: before ? before.kind : null })
 	}
+	if (dates.length) { const l = dates[dates.length - 1]; ctx.carry = { y: l.y, mo: l.mo, d: l.d } }
 	return out
 }
-// Walk exchange/ and read STATUS.md. Never throws; `unreadable` lists what could not be read, `noExchange` says there is none.
+// STATUS.md's last commit time when the working copy IS that commit and it is older than the mtime, else null.
+function stampsCommitBound(root, mtimeMs) {
+	try {
+		const git = (...a) => spawnSync("git", a, { cwd: root, encoding: "utf8", timeout: 3000, stdio: ["ignore", "pipe", "ignore"] })
+		const log = git("log", "-1", "--format=%ct", "--", "STATUS.md")
+		const t = log.status === 0 ? parseInt(log.stdout, 10) * 1000 : NaN
+		if (!(t > 0) || t >= mtimeMs) return null
+		return git("diff", "--quiet", "HEAD", "--", "STATUS.md").status === 0 ? t : null
+	} catch { return null }
+}
+// Walk exchange/ and read STATUS.md. Never throws; `unreadable` lists what could not be read, `noExchange` / `noStatus` say there is none.
 function scanStamps(root) {
-	const files = [], unreadable = [], res = { files: 0, stamps: 0, late: [], unreadable, noExchange: false }
-	const note = (p, e) => unreadable.push({ path: p.slice(root.length + 1) || p, why: (e && e.code) || "?" })
+	const files = [], unreadable = [], res = { files: 0, stamps: 0, late: [], unreadable, noExchange: false, noStatus: false }
+	const note = (p, e, why) => unreadable.push({ path: p.slice(root.length + 1) || p, why: why || (e && e.code) || "?" })
 	const walk = (d, depth) => {
-		if (depth > 12) return
+		if (depth > 12) { note(d, null, "deeper than 12 levels"); return }
 		let es
 		try { es = readdirSync(d, { withFileTypes: true }) } catch (e) { if (d === join(root, "exchange") && e && e.code === "ENOENT") res.noExchange = true; else note(d, e); return }
 		for (const e of es) {
 			const p = join(d, e.name)
-			if (e.isSymbolicLink()) continue
 			if (e.isDirectory()) { if (!STAMP_SKIP_DIR.test(e.name)) walk(p, depth + 1) }
-			else if (/^(?:DISPOSITION|BRIEF|RESULT).*\.md$/.test(e.name)) files.push({ p, always: false })
+			else if (e.isFile() && /^(?:DISPOSITION|BRIEF|RESULT).*\.md$/.test(e.name)) files.push({ p, always: false })   // regular files only: a FIFO blocks the read
 		}
 	}
 	walk(join(root, "exchange"), 0)
 	files.push({ p: join(root, "STATUS.md"), always: true })
 	for (const f of files) {
 		let st, txt
-		try { st = statSync(f.p); txt = readFileSync(f.p, "utf8") } catch (e) { if (!(f.always && e && e.code === "ENOENT")) note(f.p, e); continue }
+		try { st = statSync(f.p); txt = readFileSync(f.p, "utf8") } catch (e) { if (f.always && e && e.code === "ENOENT") res.noStatus = true; else note(f.p, e); continue }
 		res.files++
+		const bound = f.always ? stampsCommitBound(root, st.mtimeMs) : null, ref = bound ?? st.mtimeMs, ctx = { carry: null }
 		for (const [i, l] of txt.split("\n").entries()) {
 			if (!STAMP_LINE.test(l)) continue
-			for (const s of stampsOfLine(l, st.mtimeMs)) {
+			for (const s of stampsOfLine(l, ref, ctx)) {
 				res.stamps++
-				if (s.instant > st.mtimeMs) res.late.push({ file: f.p.slice(root.length + 1), line: i + 1, said: s.said, mtimeMs: st.mtimeMs, ahead: s.instant - st.mtimeMs, gating: f.always || st.mtimeMs >= STAMPS_SINCE })
+				if (s.instant > ref) res.late.push({ file: f.p.slice(root.length + 1), line: i + 1, said: s.said, ymd: stampsYMD(s.instant), kind: s.kind, mtimeMs: ref, bound: bound !== null, ahead: s.instant - ref, gating: f.always || st.mtimeMs >= STAMPS_SINCE })
 			}
 		}
 	}
 	return res
 }
+if (has("--stamps") && (has("--prove-red") || has("--close"))) { console.error("--stamps only lists the late stamps; it does not combine with --prove-red or --close (it would pre-empt them)"); process.exit(2) }
 if (has("--stamps")) { // every late stamp, the way the row reads them; read-only, writes nothing
 	const r = scanStamps(ROOT)
-	console.log(`files ${r.files}, stamps ${r.stamps}, late ${r.late.length}${r.noExchange ? ", no exchange/" : ""}${r.unreadable.length ? `, UNREADABLE ${r.unreadable.map((u) => `${u.path} ${u.why}`).join("; ")}` : ""}`)
-	for (const x of r.late.sort((a, b) => a.ahead - b.ahead)) console.log(`${String(Math.round(x.ahead / 6e4)).padStart(5)} min  ${x.gating ? "GATES" : "older"}  ${x.file}:${x.line}  says ${x.said}, written ${stampsHHMMSS(x.mtimeMs)}`)
+	console.log(`files ${r.files}, stamps ${r.stamps}, late ${r.late.length}${r.noExchange ? ", no exchange/" : ""}${r.noStatus ? ", no STATUS.md" : ""}${r.unreadable.length ? `, UNREADABLE ${r.unreadable.map((u) => `${u.path} ${u.why}`).join("; ")}` : ""}`)
+	for (const x of r.late.sort((a, b) => a.ahead - b.ahead)) console.log(`${String(Math.round(x.ahead / 6e4)).padStart(5)} min  ${x.gating ? "GATES" : "older"}  ${x.file}:${x.line}  says ${x.ymd} ${x.said}, written ${stampsYMD(x.mtimeMs)} ${stampsHHMMSS(x.mtimeMs)}${x.bound ? " (last commit)" : ""}`)
 	process.exit(0)
 }
 
@@ -1940,18 +1975,22 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 
 // -- 5b''. stamps typed ahead of the minute they were written in (LESSONS §24, form D) ------------------------------------------
 // A146 guards the LETTERS at ring time; this reads the files it does not: STATUS.md (always) and exchange/**/DISPOSITION*.md,
-// BRIEF*.md, RESULT*.md written on or after STAMPS_SINCE (2026-12-09). The leader's sweep of 12-08 (`exchange/stamps/sweep-leader.mjs`,
+// BRIEF*.md, RESULT*.md written on or after STAMPS_SINCE (2026-12-09), review 1 fixed (REVIEW-stamps-1). The leader's sweep of 12-08 (`exchange/stamps/sweep-leader.mjs`,
 // read-only): 112 files, 77 stamps in heading/bold-lead lines, 15 ahead of their file's mtime by 1-16 min - those older than
 // STAMPS_SINCE are counted in the text, never gating. Rules and what it does not read: `scanStamps`.
 {
 	const r = scanStamps(ROOT), gate = r.late.filter((x) => x.gating).sort((a, b) => b.mtimeMs - a.mtimeMs || (a.file < b.file ? -1 : 1))
 	const old = r.late.length - gate.length, causes = []
 	const hhmm = (ms) => `${stampsPad(new Date(ms).getHours())}h${stampsPad(new Date(ms).getMinutes())}`
+	// the correction in the SAME form as the stamp's own date (a dated line needs a dated stamp, or it stays ahead across midnight)
+	const form = { full: ["%F %Hh%M", (ms) => `${stampsYMD(ms)} ${hhmm(ms)}`], short: ["%m-%d %Hh%M", (ms) => `${stampsYMD(ms).slice(5)} ${hhmm(ms)}`],
+		dmy: ["%d/%m/%Y %Hh%M", (ms) => `${stampsYMD(ms).split("-").reverse().join("/")} ${hhmm(ms)}`], none: ["%Hh%M", hhmm] }
 	let text = ""
 	if (gate.length) {
-		const x = gate[0]
-		text = `${x.file}:${x.line} says ${x.said}, the file was written ${stampsHHMMSS(x.mtimeMs)}: that minute had not begun` +
-			` - type a stamp from $(date +%Hh%M) in the command that writes the file; correct this one to ${hhmm(x.mtimeMs)} and say it was corrected` +
+		const x = gate[0], f = form[x.kind || "none"]
+		text = `${x.file}:${x.line} says ${x.ymd} ${x.said}, the file was written ${stampsYMD(x.mtimeMs)} ${stampsHHMMSS(x.mtimeMs)} (${x.bound ? "its last commit's time" : "its mtime"}, local time` +
+			`${process.env.TZ !== undefined ? `, TZ=${process.env.TZ || '""'}` : ""}): that minute had not begun` +
+			` - type a stamp from $(date '+${f[0]}') in the command that writes the file; correct this one to ${f[1](x.mtimeMs)} and say it was corrected, quoting the old stamp in backquotes` +
 			(gate.length > 1 ? ` (+${gate.length - 1} more: ${[...new Set(gate.slice(1).map((y) => y.file))].slice(0, 3).join(", ")})` : "")
 		causes.push("stamps:late")
 	}
@@ -1960,8 +1999,8 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		text += `${text ? "; " : ""}${u.length} path(s) could not be read (${u[0].path}: ${u[0].why}) - a stamp there CANNOT BE SEEN`
 		causes.push("stamps:unreadable")
 	}
-	if (!text) text = r.noExchange ? `no exchange/ here - read ${r.files} file(s), ${r.stamps} stamp(s), none ${old ? "gating" : "ahead"}` : `read ${r.files} file(s), ${r.stamps} stamp(s), none ${old ? "gating" : "ahead"}`
-	if (old) text += ` (${old} older than 12-09 not gating)`
+	if (!text) text = `${r.noExchange ? "no exchange/ here - " : ""}${r.noStatus ? "no STATUS.md - " : ""}read ${r.files} file(s), ${r.stamps} stamp(s), none ${old ? "gating" : "ahead"}`
+	if (old) text += ` (${old} older than ${stampsSinceMD()} not gating)`
 	row("stamps", causes.length ? WARN : OK, text, causes)
 }
 
@@ -2925,17 +2964,23 @@ function proveRed() {
 
 	// THE STAMPS ROW (LESSONS §24, form D; `scanStamps`). ONE VARIABLE per block, the file's mtime pinned with utimesSync, and in each
 	// block the POSITIVE CONTROL beside it: the control reads the SAME file name through the same row, so a row that simply always
-	// warned (or never looked) cannot satisfy it. Every armed read must also NAME its file with the stamp and the minute it was
-	// written in - a row that reddens for another reason (the real STATUS.md among them) does not pass for its own title.
-	// Fixed local dates after STAMPS_SINCE, never "now": the arms do not depend on the hour they run.
+	// warned (or never looked) cannot satisfy it. Every armed read must also NAME its file with the stamp's date and the minute the
+	// file was written in - a row that reddens for another reason (the real STATUS.md among them) does not pass for its own title.
+	// Fixed local dates after STAMPS_SINCE, never "now": the arms do not depend on the hour they run. Fix round 1 (REVIEW-stamps-1,
+	// S5): a mutant of each rule below was run against these arms in a scratch harness (see BUILD-fix1-stamps.md); an arm per fix.
 	{
 		const ex = join(pkg, "exchange"), statusP = join(pkg, "STATUS.md")
 		const BASE = new Date(2026, 11, 20, 12, 34, 56), PAST = new Date(2026, 11, 8, 12, 0, 0), SMALL = new Date(2026, 11, 21, 0, 10, 0)
 		const put = (rel, text, mt) => { const f = join(ex, rel); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text); utimesSync(f, mt, mt); return f }
-		const wipe = () => { try { chmodSync(join(ex, "sub"), 0o755) } catch {}; try { chmodSync(ex, 0o755) } catch {} rmSync(ex, { recursive: true, force: true }) }
+		const wipe = () => { try { chmodSync(join(ex, "sub"), 0o755) } catch {}; try { chmodSync(ex, 0o755) } catch {}; rmSync(ex, { recursive: true, force: true }) }
 		const probe = () => rowOf(run(true), "stamps")
-		const says = (r, file, stamp, wrote) => r.level === WARN && r.text.includes(`${file} says ${stamp}, the file was written ${wrote}: that minute had not begun`) && /type a stamp from \$\(date \+%Hh%M\)/.test(r.text)
-		const show = (r) => `${LV[r.level]} "${r.text.slice(0, 90)}"`
+		// said = "2026-12-20 12h35", wrote = "2026-12-20 12:34:56": both dates, the way A146's refusal prints them
+		const says = (r, file, said, wrote) => r.level === WARN && r.text.includes(`${file} says ${said}, the file was written ${wrote} (its `) && /type a stamp from \$\(date '\+/.test(r.text)
+		const show = (r) => `${LV[r.level]} "${r.text.slice(0, 100)}"`
+		const read = (r, n) => r.level === OK && r.text.includes(`read ${n} file(s)`)
+		const statusWith = (stamp, mt, extra = "") => { writeFileSync(statusP, `# status\n\n## ▶ NEXT\n\n**▶ 2026-12-20 ${stamp} (relay).** do this first\n${extra}`); utimesSync(statusP, mt, mt) }
+		const statusOrig = readFileSync(statusP, "utf8"), statusSt = statSync(statusP)
+		const statusBack = () => { try { chmodSync(statusP, 0o644) } catch {}; writeFileSync(statusP, statusOrig); utimesSync(statusP, statusSt.atime, statusSt.mtime) }
 		wipe()
 
 		if (selected("stamps: a heading stamped a minute ahead")) {
@@ -2943,7 +2988,8 @@ function proveRed() {
 			const ctl = probe()
 			put("x/DISPOSITION-x.md", "# Disposition (the leader, 2026-12-20 12h35)\n", BASE)
 			const late = probe(); wipe()
-			ran--; assert("stamps: a heading stamped a minute ahead", ctl.level === OK && /read 2 file\(s\)/.test(ctl.text) && says(late, "exchange/x/DISPOSITION-x.md:1", "12h35", "12:34:56") && /correct this one to 12h34 and say it was corrected/.test(late.text),
+			ran--; assert("stamps: a heading stamped a minute ahead", read(ctl, 2) && says(late, "exchange/x/DISPOSITION-x.md:1", "2026-12-20 12h35", "2026-12-20 12:34:56") &&
+				/correct this one to 2026-12-20 12h34 and say it was corrected, quoting the old stamp in backquotes/.test(late.text) && /type a stamp from \$\(date '\+%F %Hh%M'\)/.test(late.text),
 				`the file written 12:34:56: stamp 12h34 (control, read 2 files) -> ${show(ctl)}; the same file, 12h35 -> ${show(late)}`)
 		}
 		if (selected("stamps: a decade starting after the mtime")) {
@@ -2951,24 +2997,64 @@ function proveRed() {
 			const ctl = probe()
 			put("x/BRIEF-d.md", "# Brief (the leader, 2026-12-20 12h4x)\n", BASE)
 			const late = probe(); wipe()
-			ran--; assert("stamps: a decade starting after the mtime", ctl.level === OK && /read 2 file\(s\)/.test(ctl.text) && says(late, "exchange/x/BRIEF-d.md:1", "12h4x", "12:34:56"),
+			ran--; assert("stamps: a decade starting after the mtime", read(ctl, 2) && says(late, "exchange/x/BRIEF-d.md:1", "2026-12-20 12h4x", "2026-12-20 12:34:56"),
 				`12h3x holds 12:34:56 (control) -> ${show(ctl)}; 12h4x starts at 12:40 -> ${show(late)}`)
 		}
 		if (selected("stamps: STATUS.md's NEXT lead stamped ahead")) {
-			const orig = readFileSync(statusP, "utf8"), st = statSync(statusP)
 			const real = probe()  // the fixture's own STATUS.md, copied just now: it must read clean first
-			const put2 = (stamp) => { writeFileSync(statusP, `# status\n\n## ▶ NEXT\n\n**▶ 2026-12-20 ${stamp} (relay).** do this first\n`); utimesSync(statusP, BASE, BASE) }
 			let ctl, late
-			try { put2("12h34"); ctl = probe(); put2("12h35"); late = probe() } finally { writeFileSync(statusP, orig); utimesSync(statusP, st.atime, st.mtime) }
-			ran--; assert("stamps: STATUS.md's NEXT lead stamped ahead", real.level === OK && ctl.level === OK && says(late, "STATUS.md:5", "12h35", "12:34:56"),
+			try { statusWith("12h34", BASE); ctl = probe(); statusWith("12h35", BASE); late = probe() } finally { statusBack() }
+			ran--; assert("stamps: STATUS.md's NEXT lead stamped ahead", real.level === OK && ctl.level === OK && says(late, "STATUS.md:5", "2026-12-20 12h35", "2026-12-20 12:34:56"),
 				`the fixture's real STATUS.md -> ${show(real)}; NEXT stamped 12h34 (control) -> ${show(ctl)}; 12h35 -> ${show(late)}`)
+		}
+		// "STATUS.md always": it gates at a mtime BEFORE STAMPS_SINCE, where an exchange file with the same stamp only counts.
+		if (selected("stamps: STATUS.md gates before STAMPS_SINCE")) {
+			const real = probe()
+			put("x/RESULT.md", "# r (the leader, 2026-12-08 12h35)\n", PAST)
+			const exch = probe(); wipe()
+			let late
+			try { statusWith("12h35", PAST); late = probe() } finally { statusBack() }
+			ran--; assert("stamps: STATUS.md gates before STAMPS_SINCE", real.level === OK && exch.level === OK && /\(1 older than 12-09 not gating\)/.test(exch.text) && late.level === WARN && late.text.includes("STATUS.md:5 says 2026-12-20 12h35"),
+				`an exchange file late at mtime 12-08 12:00 -> ${show(exch)} (counted); STATUS.md late at the same mtime -> ${show(late)} (want warn)`)
+		}
+		// S3: a checkout or a clone re-dates STATUS.md; its last commit time bounds the write when the working copy IS that commit.
+		if (selected("stamps: STATUS.md's last commit bounds its write time")) {
+			const cdate = "2026-12-20 12:34:56", later = new Date(2026, 11, 20, 12, 50, 0)
+			let clean, dirty
+			try {
+				writeFileSync(statusP, `# status\n\n## ▶ NEXT\n\n**▶ 2026-12-20 12h35 (relay).** do this first\n`)
+				g("add", "STATUS.md")
+				execFileSync("git", ["commit", "-qm", "stamps arm", "--", "STATUS.md"], { cwd: pkg, stdio: "ignore", env: { ...process.env, GIT_COMMITTER_DATE: cdate, GIT_AUTHOR_DATE: cdate } })
+				utimesSync(statusP, later, later)   // a later write (a checkout, a clone): the file looks honest by its mtime alone
+				clean = probe()
+				writeFileSync(statusP, `# status\n\n## ▶ NEXT\n\n**▶ 2026-12-20 12h35 (relay).** do this first\nan honest edit later\n`); utimesSync(statusP, later, later)
+				dirty = probe()
+			} finally { g("reset", "-q", "--hard", baseSha); utimesSync(statusP, statusSt.atime, statusSt.mtime) }
+			ran--; assert("stamps: STATUS.md's last commit bounds its write time", says(clean, "STATUS.md:5", "2026-12-20 12h35", "2026-12-20 12:34:56") && clean.text.includes("its last commit's time") && dirty.level === OK,
+				`committed 12:34:56, stamp 12h35, mtime 12:50 (the copy IS HEAD) -> ${show(clean)}; the same with one honest edit after the commit (control) -> ${show(dirty)} (want ok: the mtime counts)`)
+		}
+		if (selected("stamps: an MM-DD date is read")) {
+			put("x/BRIEF-m.md", "# Brief (the leader, 12-20 09h00)\n", BASE)
+			const ctl = probe()
+			put("x/BRIEF-m.md", "# Brief (the leader, 12-21 09h00)\n", BASE)
+			const late = probe(); wipe()
+			ran--; assert("stamps: an MM-DD date is read", read(ctl, 2) && says(late, "exchange/x/BRIEF-m.md:1", "2026-12-21 09h00", "2026-12-20 12:34:56") && /\$\(date '\+%m-%d %Hh%M'\).*correct this one to 12-20 12h34/.test(late.text),
+				`12-20 09h00 at 12-20 12:34 (control) -> ${show(ctl)}; 12-21 09h00 (a day ahead only an MM-DD can say) -> ${show(late)}`)
+		}
+		if (selected("stamps: a DD/MM/YYYY date is read")) {
+			put("x/BRIEF-k.md", "# Brief (the leader, le 19/12/2026 à 09h00)\n", BASE)
+			const ctl = probe()
+			put("x/BRIEF-k.md", "# Brief (the leader, le 21/12/2026 à 09h00)\n", BASE)
+			const late = probe(); wipe()
+			ran--; assert("stamps: a DD/MM/YYYY date is read", read(ctl, 2) && says(late, "exchange/x/BRIEF-k.md:1", "2026-12-21 09h00", "2026-12-20 12:34:56") && /correct this one to 20\/12\/2026 12h34/.test(late.text),
+				`le 19/12/2026 (control) -> ${show(ctl)}; le 21/12/2026 -> ${show(late)}`)
 		}
 		if (selected("stamps: a frozen copy is not read")) {
 			put("x/DISPOSITION-late.md", "# d 2026-12-20 12h35\n", BASE)
 			const ctl = probe(); wipe()
 			put("frozen1/x/DISPOSITION-late.md", "# d 2026-12-20 12h35\n", BASE)
 			const frozen = probe(); wipe()
-			ran--; assert("stamps: a frozen copy is not read", says(ctl, "exchange/x/DISPOSITION-late.md:1", "12h35", "12:34:56") && frozen.level === OK && /read 1 file\(s\)/.test(frozen.text),
+			ran--; assert("stamps: a frozen copy is not read", says(ctl, "exchange/x/DISPOSITION-late.md:1", "2026-12-20 12h35", "2026-12-20 12:34:56") && frozen.level === OK && /read 1 file\(s\)/.test(frozen.text),
 				`the late file in x/ (control) -> ${show(ctl)}; the same file under frozen1/ -> ${show(frozen)} (want ok, read 1 file: STATUS.md)`)
 		}
 		if (selected("stamps: a late hour on a body line is not read")) {
@@ -2976,24 +3062,105 @@ function proveRed() {
 			const body = probe()
 			put("x/BRIEF-b.md", "# b\n\n## we meet 2026-12-20 12h35 tonight\n", BASE)
 			const head = probe(); wipe()
-			ran--; assert("stamps: a late hour on a body line is not read", body.level === OK && /read 2 file\(s\)/.test(body.text) && says(head, "exchange/x/BRIEF-b.md:3", "12h35", "12:34:56"),
+			ran--; assert("stamps: a late hour on a body line is not read", read(body, 2) && says(head, "exchange/x/BRIEF-b.md:3", "2026-12-20 12h35", "2026-12-20 12:34:56"),
 				`the hour on a body line -> ${show(body)} (want ok, read 2 files); the same line as a heading (control) -> ${show(head)}`)
+		}
+		// S1: the leader's italic byline is read; the list/emoji-led bold lines (planned hours) are not.
+		if (selected("stamps: an italic byline is read, a list line is not")) {
+			put("x/DISPOSITION-i.md", "# d\n\n*Leader, 2026-12-20 12h34. Read: the summary.*\n", BASE)
+			const ctl = probe()
+			put("x/DISPOSITION-i.md", "# d\n\n*Leader, 2026-12-20 12h35. Read: the summary.*\n", BASE)
+			const late = probe()
+			put("x/DISPOSITION-i.md", "# d\n\n- **until** 2026-12-20 12h35\n1. **until** 2026-12-20 12h35\n🔴 **until** 2026-12-20 12h35\n", BASE)
+			const lists = probe(); wipe()
+			ran--; assert("stamps: an italic byline is read, a list line is not", read(ctl, 2) && says(late, "exchange/x/DISPOSITION-i.md:3", "2026-12-20 12h35", "2026-12-20 12:34:56") && read(lists, 2),
+				`the byline 12h34 (control) -> ${show(ctl)}; 12h35 -> ${show(late)}; the same hour on "- **", "1. **", "🔴 **" lines -> ${show(lists)} (want ok: planned hours)`)
+		}
+		// S2: a date comes only from BEFORE the stamp; a quoted stamp is not read.
+		if (selected("stamps: a date after the stamp is not used")) {
+			put("x/BRIEF-a.md", "# Brief the leader 12h30 (my share on 2026-12-21)\n", BASE)
+			const after = probe()
+			put("x/BRIEF-a.md", "# Brief (my share on 2026-12-21) the leader 12h30\n", BASE)
+			const before = probe(); wipe()
+			ran--; assert("stamps: a date after the stamp is not used", read(after, 2) && says(before, "exchange/x/BRIEF-a.md:1", "2026-12-21 12h30", "2026-12-20 12:34:56"),
+				`the other clause's date AFTER the stamp -> ${show(after)} (want ok: the written day); the same date BEFORE it (control) -> ${show(before)}`)
+		}
+		if (selected("stamps: a quoted stamp is not read")) {
+			put("x/DISPOSITION-q.md", "# d (the leader, 2026-12-20 12h34; stamp corrected from `12h4x` and \"12h5x\")\n", BASE)
+			const quoted = probe()
+			put("x/DISPOSITION-q.md", "# d (the leader, 2026-12-20 12h34; stamp corrected from 12h4x and 12h5x)\n", BASE)
+			const bare = probe(); wipe()
+			ran--; assert("stamps: a quoted stamp is not read", read(quoted, 2) && says(bare, "exchange/x/DISPOSITION-q.md:1", "2026-12-20 12h4x", "2026-12-20 12:34:56") && /\(\+1 more: exchange\/x\/DISPOSITION-q\.md\)/.test(bare.text),
+				`old stamps in backquotes / double quotes -> ${show(quoted)} (want ok); the same words unquoted (control) -> ${show(bare)}`)
+		}
+		// S3: an undated section stamp takes its date from the nearest dated read line above it, not from a later write.
+		if (selected("stamps: an undated stamp is dated from above")) {
+			const NEXT_MORNING = new Date(2026, 11, 21, 9, 30, 20)
+			put("x/DISPOSITION-r.md", "# Disposition of x (the leader, 2026-12-20)\n\n## Fix 1, 16h06\n\n## Addendum 09h30 (the leader, 2026-12-21)\n", NEXT_MORNING)
+			const above = probe()
+			put("x/DISPOSITION-r.md", "# Disposition of x (the leader, 2026-12-22)\n\n## Fix 1, 16h06\n\n## Addendum 09h30 (the leader, 2026-12-21)\n", NEXT_MORNING)
+			const future = probe(); wipe()
+			ran--; assert("stamps: an undated stamp is dated from above", read(above, 2) && says(future, "exchange/x/DISPOSITION-r.md:3", "2026-12-22 16h06", "2026-12-21 09:30:20"),
+				`16h06 under a title dated 12-20, the file touched 12-21 09:30 -> ${show(above)} (want ok); the same title dated 12-22 (control: the date is the title's) -> ${show(future)}`)
 		}
 		if (selected("stamps: an undated 23h5x at 00:10 is the day before")) {
 			put("x/DISPOSITION-m.md", "# d (the leader, 23h5x)\n", SMALL)
 			const undated = probe()
 			put("x/DISPOSITION-m.md", "# d (the leader, 2026-12-21 23h5x)\n", SMALL)
 			const dated = probe(); wipe()
-			ran--; assert("stamps: an undated 23h5x at 00:10 is the day before", undated.level === OK && /read 2 file\(s\)/.test(undated.text) && says(dated, "exchange/x/DISPOSITION-m.md:1", "23h5x", "00:10:00"),
+			ran--; assert("stamps: an undated 23h5x at 00:10 is the day before", read(undated, 2) && says(dated, "exchange/x/DISPOSITION-m.md:1", "2026-12-21 23h5x", "2026-12-21 00:10:00"),
 				`written 00:10:00, no date -> ${show(undated)} (want ok); the same heading dated the same day (control) -> ${show(dated)}`)
+		}
+		if (selected("stamps: an MM-DD across the year end")) {
+			const NYE = new Date(2026, 11, 31, 23, 58, 30), NY = new Date(2027, 0, 1, 0, 5, 0)
+			put("x/BRIEF-y.md", "# Brief (the leader, 01-01 00h0x)\n", NYE)
+			const late = probe()
+			put("x/BRIEF-y.md", "# Brief (the leader, 01-01 00h0x)\n", NY)
+			const honest = probe(); wipe()
+			ran--; assert("stamps: an MM-DD across the year end", says(late, "exchange/x/BRIEF-y.md:1", "2027-01-01 00h0x", "2026-12-31 23:58:30") && read(honest, 2),
+				`01-01 00h0x typed 12-31 23:58:30 -> ${show(late)}; the same file written 01-01 00:05 (control) -> ${show(honest)}`)
+		}
+		// S4: A146's form - both dates; and the correction, applied literally, reads clean (it stayed red across midnight).
+		if (selected("stamps: the correction the text asks for reads clean")) {
+			const before = new Date(2026, 11, 20, 23, 49, 57), after = new Date(2026, 11, 20, 23, 52, 0)
+			put("x/DISPOSITION-p.md", "# Disposition (the leader, 2026-12-21 00h0x)\n", before)
+			const late = probe()
+			put("x/DISPOSITION-p.md", "# Disposition (the leader, 2026-12-20 23h49; stamp corrected from `2026-12-21 00h0x`)\n", after)
+			const fixed = probe()
+			put("x/DISPOSITION-p.md", "# Disposition (the leader, 2026-12-20 23h49; stamp corrected from 2026-12-21 00h0x)\n", after)
+			const unquoted = probe(); wipe()
+			ran--; assert("stamps: the correction the text asks for reads clean", says(late, "exchange/x/DISPOSITION-p.md:1", "2026-12-21 00h0x", "2026-12-20 23:49:57") && /correct this one to 2026-12-20 23h49/.test(late.text) && read(fixed, 2) && unquoted.level === WARN,
+				`written 23:49:57 across midnight -> ${show(late)}; its instruction followed, old stamp in backquotes, saved 23:52 -> ${show(fixed)} (want ok); the old stamp left bare (control) -> ${show(unquoted)} (want warn)`)
 		}
 		if (selected("stamps: a file before STAMPS_SINCE is counted, not gating")) {
 			put("x/RESULT.md", "# r 12h30\n", PAST)
 			const old = probe()
 			put("x/RESULT.md", "# r 12h30\n", new Date(2026, 11, 20, 12, 0, 0))
 			const fresh = probe(); wipe()
-			ran--; assert("stamps: a file before STAMPS_SINCE is counted, not gating", old.level === OK && /\(1 older than 12-09 not gating\)/.test(old.text) && says(fresh, "exchange/x/RESULT.md:1", "12h30", "12:00:00"),
+			ran--; assert("stamps: a file before STAMPS_SINCE is counted, not gating", old.level === OK && /\(1 older than 12-09 not gating\)/.test(old.text) && says(fresh, "exchange/x/RESULT.md:1", "2026-12-20 12h30", "2026-12-20 12:00:00"),
 				`mtime 12-08 12:00, stamp 12h30 -> ${show(old)} (want ok, counted); the same file with mtime 12-20 12:00 (control) -> ${show(fresh)}`)
+		}
+		// The sweep's four false reads stay unread: ranges and versions are not dates. The control moves ONLY the stamp's minute.
+		if (selected("stamps: ranges, times and versions are not dates")) {
+			const T1 = new Date(2026, 11, 20, 21, 7, 30), T2 = new Date(2026, 11, 20, 21, 27, 10)
+			put("x/DISPOSITION-w.md", "## Witness run 1 -> RED, 20:53-21:00 (398 s), lines 15-24, Claude Code 2.1.334, written 21h07\n", T1)
+			const a = probe()
+			put("x/DISPOSITION-w.md", "## Witness run 1 -> RED, 20:53-21:00 (398 s), lines 15-24, Claude Code 2.1.334, written 21h08\n", T1)
+			const aLate = probe()
+			put("x/DISPOSITION-w.md", "## R2 answered by measurement (the leader, 21h17-21h20, Claude Code 2.1.334)\n", T2)
+			const b = probe()
+			put("x/DISPOSITION-w.md", "## R2 answered by measurement (the leader, 21h30-21h35, Claude Code 2.1.334)\n", T2)
+			const bLate = probe(); wipe()
+			ran--; assert("stamps: ranges, times and versions are not dates", read(a, 2) && aLate.level === WARN && aLate.text.includes("says 2026-12-20 21h08") && read(b, 2) && bLate.level === WARN && bLate.text.includes("says 2026-12-20 21h30"),
+				`"20:53-21:00 ... lines 15-24 ... 2.1.334 ... written 21h07" -> ${show(a)}; 21h08 (control) -> ${show(aLate)}; "21h17-21h20" -> ${show(b)}; 21h30-21h35 (control) -> ${show(bLate)}`)
+		}
+		if (selected("stamps: a range's second stamp is read")) {
+			put("x/BRIEF-r.md", "# x (2026-12-20 12h30-12h34)\n", BASE)
+			const ctl = probe()
+			put("x/BRIEF-r.md", "# x (2026-12-20 12h30-12h35)\n", BASE)
+			const late = probe(); wipe()
+			ran--; assert("stamps: a range's second stamp is read", read(ctl, 2) && says(late, "exchange/x/BRIEF-r.md:1", "2026-12-20 12h35", "2026-12-20 12:34:56"),
+				`12h30-12h34 (control) -> ${show(ctl)}; 12h30-12h35 -> ${show(late)}`)
 		}
 		// FORM E: a scan that could not read is not an empty one. The control is the same tree with its read bit back.
 		if (selected("stamps: a directory that cannot be read")) {
@@ -3008,6 +3175,44 @@ function proveRed() {
 			ran--; assert("stamps: a directory that cannot be read", ctl.level === OK && blocked.level === WARN && /could not be read \(exchange\/sub: EACCES\).*CANNOT BE SEEN/.test(blocked.text) &&
 				noRead.level === WARN && /could not be read \(exchange: EACCES\)/.test(noRead.text) && noEx.level === OK && /no exchange\/ here/.test(noEx.text),
 				`readable (control) -> ${show(ctl)}; exchange/sub unreadable -> ${show(blocked)}; exchange/ unreadable -> ${show(noRead)}; no exchange/ at all -> ${show(noEx)} (said, ok)`)
+		}
+		if (selected("stamps: a file that cannot be read")) {
+			const f = put("z/DISPOSITION-u.md", "# u 2026-12-20 12h34\n", BASE)
+			const ctl = probe()
+			let blocked, noStatus
+			try {
+				chmodSync(f, 0o000); blocked = probe(); chmodSync(f, 0o644)
+				wipe()
+				rmSync(statusP, { force: true }); noStatus = probe()
+			} finally { wipe(); statusBack() }
+			ran--; assert("stamps: a file that cannot be read", read(ctl, 2) && blocked.level === WARN && /could not be read \(exchange\/z\/DISPOSITION-u\.md: EACCES\).*CANNOT BE SEEN/.test(blocked.text) &&
+				noStatus.level === OK && /no STATUS\.md - /.test(noStatus.text),
+				`readable (control) -> ${show(ctl)}; the file unreadable -> ${show(blocked)}; no STATUS.md -> ${show(noStatus)} (said, ok)`)
+		}
+		if (selected("stamps: a tree deeper than the cap")) {
+			put("a/b/DISPOSITION-shallow.md", "# s 2026-12-20 12h34\n", BASE)
+			const ctl = probe(); wipe()
+			put(`${"d/".repeat(14)}DISPOSITION-deep.md`, "# s 2026-12-20 12h34\n", BASE)
+			const deep = probe(); wipe()
+			ran--; assert("stamps: a tree deeper than the cap", read(ctl, 2) && deep.level === WARN && /could not be read \(.*: deeper than 12 levels\)/.test(deep.text),
+				`a file 2 levels down (control) -> ${show(ctl)}; 14 levels down -> ${show(deep)} (want warn, said)`)
+		}
+		// N4: a FIFO named like a brief blocked the scan (readFileSync waits for a writer). The run has its own timeout: a hang reads as no row.
+		if (selected("stamps: a FIFO does not hang the scan")) {
+			const runT = () => { const r = spawnSync(process.execPath, [SELFFILE, "--json", "--root", pkg, "--field", tmp, "--fast"], { encoding: "utf8", timeout: 20000 }); try { return rowOf(JSON.parse(r.stdout), "stamps") } catch { return { level: -1, text: "" } } }
+			put("x/DISPOSITION-late.md", "# d 2026-12-20 12h35\n", BASE)
+			const ctl = runT()
+			let piped = { level: -1, text: "" }, made = true
+			try { execFileSync("mkfifo", [join(ex, "x", "BRIEF-pipe.md")]); piped = runT() } catch { made = false } finally { wipe() }
+			ran--; assert("stamps: a FIFO does not hang the scan", made && says(ctl, "exchange/x/DISPOSITION-late.md:1", "2026-12-20 12h35", "2026-12-20 12:34:56") && says(piped, "exchange/x/DISPOSITION-late.md:1", "2026-12-20 12h35", "2026-12-20 12:34:56"),
+				`the late file alone (control) -> ${show(ctl)}; beside a FIFO named BRIEF-pipe.md -> ${made ? show(piped) : "mkfifo failed"} (want the same warn, in under 20 s)`)
+		}
+		// N5: `--stamps` beside --close / --prove-red is refused (exit 2), never run as a listing that pre-empts them.
+		if (selected("stamps: --stamps is refused beside --close")) {
+			const go = (...a) => spawnSync(process.execPath, [SELFFILE, ...a, "--root", pkg, "--field", tmp], { encoding: "utf8", timeout: 20000 })
+			const lone = go("--stamps"), both = go("--stamps", "--close"), pr = go("--stamps", "--prove-red")
+			ran--; assert("stamps: --stamps is refused beside --close", lone.status === 0 && /^files \d+, stamps \d+, late \d+/.test(lone.stdout) && both.status === 2 && pr.status === 2 && /does not combine/.test(both.stderr),
+				`--stamps alone (control) -> exit ${lone.status}; with --close -> exit ${both.status}; with --prove-red -> exit ${pr.status}`)
 		}
 	}
 
