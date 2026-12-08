@@ -7125,6 +7125,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	if (W.up) { ebTwo = await exchange("ebTwo"); ebWords = await exchange("ebWords") }
 	const armed113 = W.up && L.up && ["two", "one", "three", "twoPlus", "leader", "ebTwo", "ebWords", "words"].every((k) => W.P[k].id)
 	const rr = (k) => r113[k] || {}
+	const said113 = (k) => rr(k).kept ? `Enter withheld by ${rr(k).kept}` : rr(k).enterStayed ? rr(k).enterStayed : (rr(k).why || "rung").slice(0, 50)
 	const enterOnly = (k, bells) => rr(k).sent === true && rr(k).resubmitted === true && W.keys(k) === "\r" && W.rows(k).length === 1 && bellsIn(W.rows(k)[0]) === bells
 	const refusedUntouched = (k) => rr(k).sent === false && rr(k).notAtRest === true && W.keys(k) === "" && !W.quiet(k) && W.screen(k).typed === true
 	const ok113p = armed113 ? {
@@ -7142,8 +7143,10 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	check("A113 every path knows the bus's own text in a box, however many and however cut - one character of anybody else's and nothing is touched",
 		armed113 && Object.values(table).every(Boolean) && Object.values(ok113p).every(Boolean),
 		`${bB ? "" : "THE ARM COULD NOT RUN: no kitty bench for this suite; "}table: ` + Object.entries(table).filter(([, v]) => !v).map(([k]) => k).join(",") + ` (${Object.values(table).filter(Boolean).length}/${Object.keys(table).length} hold); ` + Object.entries(ok113p).map(([k, v]) => `${k}=${v}`).join("; ") +
-		(L.up ? ["cut", "twoLost"].map((k) => `; ${k}: ${JSON.stringify(L.keys(k).replaceAll(N, "<bell>")).slice(0, 44)} (${(rr(k).why || "rung").slice(0, 50)})`).join("") : "") +
-		(W.up ? ["two", "words", "twoPlus", "leader"].map((k) => `; ${k}: ${JSON.stringify(W.keys(k).replaceAll(N, "<bell>")).slice(0, 44)} (${(rr(k).why || "rung").slice(0, 50)})`).join("") + `; ebTwo: exit ${ebTwo && ebTwo.code}, ${JSON.stringify(W.keys("ebTwo")).slice(0, 44)}; ebWords: exit ${ebWords && ebWords.code}` : ""))
+		// a box left as it was says WHICH term withheld its Enter (wake's `kept`), or that the Enter went and the text stayed (`enterStayed`):
+		// batch 1's red printed only that it stayed. The HOOK ring's decision only: the watcher's is not recorded (REVIEW-box-detail N3)
+		(L.up ? ["cut", "twoLost"].map((k) => `; ${k}: ${JSON.stringify(L.keys(k).replaceAll(N, "<bell>")).slice(0, 44)} (${said113(k)})`).join("") : "") +
+		(W.up ? ["two", "one", "three", "words", "twoPlus", "leader"].map((k) => `; ${k}: ${JSON.stringify(W.keys(k).replaceAll(N, "<bell>")).slice(0, 44)} (${said113(k)})`).join("") + `; ebTwo: exit ${ebTwo && ebTwo.code}, ${JSON.stringify(W.keys("ebTwo")).slice(0, 44)}; ebWords: exit ${ebWords && ebWords.code}` : ""))
 
 	// A114 — A REFUSED RING KEEPS LOOKING, AND A REFUSAL THAT LASTS LEAVES THE WINDOW. Nobody else looks when everyone is asleep. `held`:
 	// a person's draft, then the box emptied: rung by the watcher, told once, and never what was in the box. `taken`: the
@@ -7209,6 +7212,19 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	check("A114 a refused ring keeps looking and rings when the box is free; a refusal that lasts tells the owner once, never what is in the box",
 		H.up && Object.values(ok114).every(Boolean),
 		`${bB ? "" : "THE ARM COULD NOT RUN: no kitty bench for this suite; "}` + Object.entries(ok114).map(([k, v]) => `${k}=${v}`).join("; ") + `; told: ${JSON.stringify(readTold().slice(0, 200))}; held ended: ${JSON.stringify(endOf("held"))}; taken ended: ${JSON.stringify(endOf("taken"))}`)
+	// A112-A114's projects are measured: removed here, not at the suite's end. W's rings that keep looking wait an hour: 7 to 11 of them
+	// lived in borne's scope from A112 to the suite's end and past it (TRIAGE (c); 11 in batch 2's baseline-1, ~197 MB PSS, gone 4.4 s
+	// after their root: exchange/box-detail/MEASURE-waiters.md). One ASLEEP leaves <= 5 s after its bus is gone (wake.mjs's slices); a
+	// look in progress ends first and may re-create `.comm/wake`, removed again at exit. The panes stay (they exit at their own 120 s).
+	// A154, at this block's end, counts what is left (gone BY then: the <= 5 s is measured once, MEASURE-waiters.md, not gated); the count
+	// here is its positive control. A waiter is matched by its own arguments - `--until-rung`, and `--root` followed by one of these roots -
+	// never by a substring of a whole command line (a shell quoting both would count; CHECK-fix1 N3). The LIMIT (CHECK-fix2 N2): the exact
+	// spelling - every caller here passes the mkdtemp string, wake.mjs passes it on; a root rung under another spelling would be missed by
+	// both counts. ARMED means a waiter wrote its own `blocked` row (wake.mjs's until-rung loop), read before the removal (N1).
+	const boxRoots = [rb, rc, rd, rmw, rww]
+	const waitersAlive = () => { let n = 0; for (const p of readdirSync("/proc").filter((x) => /^\d+$/.test(x))) { try { const a = readFileSync(`/proc/${p}/cmdline`, "utf8").split("\0"), i = a.indexOf("--root"); if (a.includes("--until-rung") && i >= 0 && boxRoots.includes(a[i + 1])) n++ } catch {} } return n }
+	const lookingBefore = waitersAlive(), rmFailed = [], waiterWrote = ["words", "twoPlus", "typedAfter"].some((k) => W.rings(k).some((x) => x.blocked === true))
+	for (const d of boxRoots) try { rmSync(d, { recursive: true, force: true }) } catch (e) { rmFailed.push(`${d}: ${e.code || e.message}`) }
 
 	// A115 — A BOX AT REST IS AT REST UNDER THE AGENTS' FOOTER, AND A BACKGROUND TASK IS NOBODY TYPING. Work's letter 36, off a
 	// real screen: `● main` and a `◯` per sub-agent under the two status lines, and an expert with designers at work could be
@@ -7815,6 +7831,21 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		Cap.up && Object.values(hh).every(Boolean) && Object.values(ok125).every(Boolean),
 		`${bB ? "" : "THE ARM COULD NOT RUN: no kitty bench for this suite; "}${hhThrew ? `ITS LEGS THREW: ${String(hhThrew.message).slice(0, 80)}; ` : ""}` + Object.entries({ ...hh, ...ok125 }).map(([k, v]) => `${k}=${v}`).join("; ") +
 		(Cap.up ? ["capRing", "capLeft", "capWords", "capEaten", "capEatenAbove", "capFrozen", "capFrozenLate", "capEatenMain", "capDialogEmptied"].map((k) => `; ${k}: ${JSON.stringify(Cap.keys(k).replaceAll(N, "<bell>")).slice(0, 44)} (${(rr125(k).why || "rung").slice(0, 60)})`).join("") + `; capEb: exit ${r125.capEb && r125.capEb.code}, ${JSON.stringify((r125.capEb && r125.capEb.out) || "").slice(0, 80)}` : ""))
+
+	// A154 - A RING THAT KEEPS LOOKING LEAVES ONCE ITS PROJECT IS GONE (`--until-rung`'s loop in bin/wake.mjs: "a project deleted meanwhile
+	// leaves no process asleep"), and the box tests' waiters are not carried to the suite's end. Read at the block's end, long after the
+	// removal under A114 (A125 runs between; 104 s in batch 2's baseline-1), so it costs no wait when green; a count above 0 is given one
+	// more slice (6 s). Positive control: the same scan just before the removal must see them (11 in baseline-1, REVIEW-box-detail N6).
+	// A failed removal is SAID, not judged here: its waiters would still be counted (their bus was left in place), and if they all left the title holds.
+	let lookingAfter = waitersAlive()
+	for (const until = Date.now() + 6000; lookingAfter > 0 && Date.now() < until; nap(250)) lookingAfter = waitersAlive()
+	check("A154 a ring that keeps looking leaves once its project is gone - none of the box tests' waiters is alive at their block's end",
+		W.up && waiterWrote && lookingBefore > 0 && lookingAfter === 0,
+		`${bB ? "" : "THE ARM COULD NOT RUN: no kitty bench for this suite; "}${W.up ? "" : "NOT ARMED: the box project did not come up; "}` +
+		(W.up && !waiterWrote ? "NOT ARMED: no box waiter wrote its blocked row before the removal; " : "") +
+		(W.up && waiterWrote && !lookingBefore ? "ARMED, AND THE SCAN SAW NO WAITER before the removal, though one wrote its blocked row - the scan is blind, or every waiter died before the removal (want >= 1); "
+			: `positive control - rings keeping looking just before their roots were removed: ${lookingBefore} (want >= 1); `) +
+		`left at this block's end: ${lookingAfter}${lookingAfter ? " STILL ALIVE" : ""} (want 0)${rmFailed.length ? `; the removal failed: ${rmFailed.join("; ").slice(0, 200)}` : ""}`)
 }
 
 // A128 — AN EDGE THAT SAYS HOW MANY LINES IT HIDES. Claude Code 2.1.330 writes `↑ 4 more` into the box's top edge and drops the `❯`
