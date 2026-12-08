@@ -5147,7 +5147,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		let parent = null, childPid = 0
 		try {
 			symlinkSync(process.execPath, planted)
-			parent = spawn(planted, ["-e", `const c=require("child_process").spawn("sleep",["60"],{stdio:"ignore"});require("fs").writeFileSync(${JSON.stringify(pidFile)},String(c.pid));setTimeout(()=>{},60000)`], { stdio: "ignore" })
+			parent = spawn(planted, ["-e", `const c=require("child_process").spawn("sleep",["60"],{stdio:"ignore"});require("fs").writeFileSync(${JSON.stringify(pidFile)},String(c.pid));setTimeout(()=>{},60000)`], { stdio: "ignore", cwd: pd })
 			parent.on("error", () => {})
 			for (const until = Date.now() + 5000; Date.now() < until && !childPid; nap(25)) try { childPid = Number(readFileSync(pidFile, "utf8")) } catch {}
 			plantedFound = !!parent.pid && childPid > 0 && claudeAbove(childPid) === parent.pid
@@ -7739,7 +7739,12 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	// A SESSION THAT LIVES: a process named `claude`, as a real session is - the reaper tells only while somebody waits on the relay
 	const fakeClaude = join(r129, "claude")
 	symlinkSync(process.execPath, fakeClaude)
-	const sess = spawn(fakeClaude, ["-e", "setTimeout(()=>{},120000)"], { stdio: "ignore" }); kids129.push(sess)
+	// 🔴 ITS OWN CWD, outside the fixture's root (the second review, C1): a process named `claude` with the SUITE's cwd is a live session of whatever project
+	// the suite was started in - when boot runs the gate from the leader's folder, a second leader to the real bus's `who` and a window to find for
+	// exchange-bell. Nothing here reads its cwd: `sessionLives` is the pid and its argv0 (`relay.mjs:169`), and outside r129 it is what it was.
+	const cwd129 = mkdtempSync(join(tmpdir(), "comm-attack-sess-"))
+	atExit(() => { try { rmSync(cwd129, { recursive: true, force: true }) } catch {} })
+	const sess = spawn(fakeClaude, ["-e", "setTimeout(()=>{},120000)"], { stdio: "ignore", cwd: cwd129 }); kids129.push(sess)
 	const watcherOf = (path) => { const k = spawn(process.execPath, ["-e", "setTimeout(()=>{},120000)", "--", "--after-turn", path], { stdio: "ignore" }); kids129.push(k); return k }
 	const armedLive = (k) => { try { return readFileSync(`/proc/${k.pid}/cmdline`, "utf8").includes("--after-turn") } catch { return false } }
 	const reap = () => spawnSync(process.execPath, [R129, "--reap", r129], { encoding: "utf8", env: env129, timeout: 30000 })
