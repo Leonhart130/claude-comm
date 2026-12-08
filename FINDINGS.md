@@ -6555,8 +6555,8 @@ read in `exchange/ram-4`'s baseline output (`/tmp/comm-mutate-2Oz5B0/baseline.tx
    name is present: deleting them made mutate's bench jobs differ from boot's. Reader by reader: the runner's `Number(KITTY_PID)` is NaN and
    `k>1` is false; `reopen.mjs liveSock` asks kitten on a socket that does not exist and gets a failure (then `anyKitty()`, see 6); `launch.mjs ambient` matches no
    window; `benchRun` overwrites them for a bench job exactly as in boot. A control runs before every batch (a child with a suite's exact
-   environment must see only these; its positive control plants a real pid, a socket and a `GIT_DIR` and the same detector must flag all
-   five or the batch is refused for a blind detector). The repo-location `GIT_*` are dropped too; `CLAUDE_COMM_*` are kept (none names a
+   environment must see only these; its positive control plants a real pid, a socket, a window id, a public key, a `GIT_DIR` and (rounds 2-3) the Claude Code
+   names - 12 names in all - and the same detector must flag every one or the batch is refused for a blind detector). The repo-location `GIT_*` are dropped too; `CLAUDE_COMM_*` are kept (none names a
    window or a pid; the arms set or delete the ones they read).
 
 4. **A verdict needs the LEG, and the line printed must be able to produce one** (round 2). Every spec mutant names an `arm` AND a `leg`
@@ -6564,19 +6564,35 @@ read in `exchange/ram-4`'s baseline output (`/tmp/comm-mutate-2Oz5B0/baseline.tx
    source) is refused at load too, for free. A mutant whose arm reddens without its leg is WRONGLEG and never counts toward exit 0. The three
    A153 mutants that had no leg now carry the legs `CHECK` measured in ram-4's output: `gone-by-pid` `another start tick: called gone=false`,
    `sock-always-removed` `its socket kept=false`, `stop-by-pid` `process survived=false`. The printed line carries what a verdict needs:
-   `--timeout 3000` (a suite is 1 320 s alone, `exchange/ram-2`; 1 470-1 493 s in a batch, `exchange/ram-4`: the old 900 killed them all),
+   `--timeout 3000` (a suite is 1 320 s alone, `exchange/ram-2`; 1 226-1 493 s in a batch, `exchange/ram-4`: the old 900 killed them all),
    `--jobs 1` (a suite peaks ~1.34 GB, `exchange/ram-6`; two exceed `BORNE_MAX=2G`, no swap), `--baselines 2` (a single baseline cannot
    disagree with itself, so it is the only load control), `BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000`, `BORNE_DUREE` = runs x timeout +
-   2500, the spec as an absolute path, a log named per batch. A batch's FIRST output line is its pid and work dir (wait on a pid). `--check`'s
+   2500, the spec as an absolute path, a log named per batch. The first line MUTATE writes is `mutate: pid N, work dir W` (`^mutate: pid`); under the borne line it comes AFTER any `borne :`
+   lines, so until it appears borne is waiting (the heavy-command lock, up to 1 h, or `BORNE_MO` of free memory), `rien lancé` means nothing
+   ran, and the handle meanwhile is borne's pid: the first line of `$XDG_RUNTIME_DIR/borne-lourde.lock.qui` once borne holds the lock (before
+   that the file names the holder). Wait on a pid, never `pgrep -f`. `--check`'s
    own line is `setsid -f` without borne: it runs no suite, and no cost is claimed for it. `--suite` (the tool's own probes only) must name a
    tracked file inside the checkout, prints `suite: <path>` at the start and the verdict, marks every row PROBE, and the batch never exits 0.
    Non-arm `✗` lines are kept: printed as baseline faults, as collateral next to a mutant's row, and `THE SELF-SCAN IS BROKEN` makes a
    baseline's batch VOID and a mutant's row UNJUDGEABLE; a VOID row prints the real cause.
+   **Round 3 (`CHECK-fix2`, 0 S 7 N).** A leg carries the arm's ARMED STATE, not only a conjunct's `=false` (an arm prints `X=false` also when its
+   trial never armed - a bench that died, a target never spawned - so a bare leg reads REDDENED for a flake):
+   `theBenchAloneIsListedWhereTheOldCodeWouldHaveTakenIt=true; reopenFromTheBenchAloneTakesNoSocket=false` (contiguous: `legS3` inserts the control key then the leg key, printed
+   `k=v` joined by `; `), `theOtherKittyLivesAndBothAreListedExactly=true; reopenFallsIntoNoBenchButTheOtherKitty=false` (read from
+   `attack.mjs:9248-9250`, not measurable in ram-4: the control was renamed after it), `unmarked sleep: ran true, survived false`,
+   `process survived=false, its socket kept=false`, `answered 0, the planted parent is`; each occurs once in its ram-4 mutant file and 0 times in the
+   baseline's. A leg that a baseline's block of the arm prints too names no property, and a mutant whose leg occurs in ANY baseline's block is
+   WRONGLEG. A spec key outside `name, file, find, replace, arm, leg` is refused (a `"baseline": true` turned a mutant into a never-mutated
+   baseline that the summary still counted).
 5. **The walk fails closed, and the suites carry no handle on the leader's session** (round 2). A hop other than pid 1 whose `stat` or
    `comm` cannot be read, ppid 0 above a non-1 pid, or the hop cap, REFUSES (exit 2, the pid and the error); witnesses are `comm` and argv0
    by prefix and `/proc/<pid>/exe` (path segment `claude`, basename `kitty*`: claude's exe is `.../claude/versions/2.1.332`), the reader is a
-   parameter so both paths are probed. `CLAUDE_PID`, `CLAUDECODE` and every `CLAUDE_CODE_*` (the messaging socket and its token) are dropped
-   from every suite and bench pane, names only ever printed, and the standing control plants each and must flag it. `KITTY_PID` is `none`:
+   parameter so both paths are probed. Only `stat` and `comm` are mandatory: `exe` is best-effort at EVERY hop - `readlink /proc/<pid>/exe`
+   fails for systemd --user (the reaper of every orphan here, pid 5040 measured) as for pid 1, and requiring it would refuse every orphaned
+   batch. Every name starting `CLAUDE` is dropped from every suite and bench pane (the messaging socket and its token among them) EXCEPT an
+   allow-list - `CLAUDE_COMM_*`, `CLAUDE_CONFIG_DIR` (who, wake, install, the arms), `CLAUDE_PROJECT_DIR` (install, boot's hook command, the
+   arms): a deny-list of today's names let `CLAUDE_EFFORT` through the strip AND the control. Names only are ever printed, and the standing
+   control plants names inside and outside the old list and must flag each. `KITTY_PID` is `none`:
    `process.kill(0, sig)` signals the caller's process group, which under `setsid` is the batch.
 6. **The limit of the isolation.** Orphaning and the environment cover ancestry and env, NOT what a suite re-derives from `/tmp/kitty-*`:
    `wake.windows()` and `reopen.mjs`'s `anyKitty()` scan those sockets whatever the process's ancestry, so a mutant of a fixture's fake-kitten

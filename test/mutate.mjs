@@ -5,7 +5,11 @@
  *   node test/mutate.mjs <mutants.json> [--jobs 1] [--baselines 2] [--timeout 3000]   baselines + every mutant, N suites at a time
  *   node test/mutate.mjs --baselines N [--jobs N]      N unmodified suites: the parallelism control
  *   node test/mutate.mjs <mutants.json> --check        the refusals, the spec, the arms' existence, the environment control: no copy, no suite
- *   (a batch with mutants prints the exact line to type - `setsid -f ... borne ...` - when it refuses; its FIRST output line is its pid and work dir)
+ *   (a batch with mutants prints the exact line to type - `setsid -f ... borne ...` - when it refuses. The first line MUTATE writes is
+ *   `mutate: pid N, work dir W` (match `^mutate: pid`); in the log of the borne line it comes AFTER any `borne :` lines, because borne writes
+ *   first: until `^mutate: pid` appears borne is still waiting (for the machine's heavy-command lock, up to 1 h, or for BORNE_MO of free memory)
+ *   and `rien lancé` in the log means nothing ran. While it waits, the handle is BORNE's pid: the first line of `$XDG_RUNTIME_DIR/borne-lourde.lock.qui`
+ *   (`<project>/<dir> · pid <pid> · ...`), written once borne holds the lock - before that the file names the holder of the lock, not you.)
  *
  * <mutants.json> is `[{ "name", "file", "find", "replace", "arm", "leg" }, ...]`. `file` is relative to the repo, `find` is the
  * source bytes EXACTLY as they sit in the file - in `install.mjs` the stub is a template literal, so its `${` is
@@ -13,8 +17,16 @@
  * be one more thing between the mutant you meant and the one that ran. `arm` ("A132", or a list) is the arm the mutant is
  * MEANT to redden and `leg` is a substring one of that arm's red lines must carry: BOTH are required, a spec mutant without either is refused
  * at load (an arm red for any reason is what a load produces too, and is not the property the mutant removed), and so is an arm the suite does
- * not declare (`check("A<id> ` in its source: a typo costs nothing, not a whole run). A mutant whose arm reddens WITHOUT its leg is WRONGLEG and
- * never counts toward exit 0.
+ * not declare (`check("A<id> ` in its source: a typo costs nothing, not a whole run), and so is any key outside those six (a `"baseline": true`
+ * would turn a mutant into a baseline that is never mutated: fix round 3, CHECK-fix2 N7). A mutant whose arm reddens WITHOUT its leg is WRONGLEG
+ * and never counts toward exit 0.
+ * 🔴 WHAT A LEG MUST CARRY (fix round 3, CHECK-fix2 N1/N2): the arm's ARMED STATE next to the conjunct, not the conjunct's `=false` alone. An arm
+ * prints `<conjunct>=false` as well when its trial never armed (a bench that died in this run, a target that was never spawned): a bare
+ * `reopenFromTheBenchAloneTakesNoSocket=false` reads REDDENED for a flake. So a leg is the control key's `=true` and the leg's `=false`, contiguous
+ * as the arm prints them (`theBenchAloneIsListedWhereTheOldCodeWouldHaveTakenIt=true; reopenFromTheBenchAloneTakesNoSocket=false`), or the text
+ * that names both the armed observation and the red one (`unmarked sleep: ran true, survived false`). And a leg that the GREEN baselines print
+ * too names no property (the control's `called gone=false`, or a bare `=false`): a mutant whose leg occurs in ANY baseline's block of that arm is
+ * WRONGLEG, never REDDENED.
  *
  * WHY IT EXISTS (2026-09-27). Every disposition here ends with a mutation table, and every one was run by a
  * scratch script, one suite after another: nine runs, ~15 min, on one core of twelve (`attack` is 51 s wall for
@@ -57,30 +69,34 @@
  * runner inherited `KITTY_PID` = the OWNER's kitty and would have sent it SIGTERM. The names are KEPT with inert values, not deleted:
  * `benchRun` rewrites `KITTY_LISTEN_ON`/`KITTY_PID`/`KITTY_WINDOW_ID` for a bench job only for a name already present (boot's gate always
  * has them, being run in a window), so deleting them made mutate's bench jobs differ from boot's and could call "reddened" a mutant the
- * gate lets through. `KITTY_PID=0` and `KITTY_WINDOW_ID=0` (the runner's `k>1` is false, kitten's ids start at 1),
+ * gate lets through. `KITTY_PID=none` and `KITTY_WINDOW_ID=0` (the runner's `Number("none")` is NaN so `k>1` is false; kitten's ids start at 1),
  * `KITTY_LISTEN_ON=unix:/nonexistent/comm-mutate-no-kitty` (`reopen.mjs liveSock` asks kitten on it and gets a failure, so `anyKitty()`
  * takes over at reopen.mjs:590 - see THE LIMIT OF THE ISOLATION below; launch.mjs `ambient` matches no window, a socket that does not exist
  * answers nothing). Every other `KITTY_*` (`KITTY_PUBLIC_KEY`, `KITTY_INSTALLATION_DIR`) is dropped. `KITTY_PID` is `none`, NOT 0 (fix round 2,
  * CHECK N5): `process.kill(0, sig)` signals the caller's own process GROUP, which under the printed `setsid` line is the batch; `none` is still
  * present by name (so `benchRun` rewrites it for a bench job), the runner's `Number("none")` is NaN and `k>1` false, and `process.kill(NaN)` throws. The repo-location `GIT_*` variables are dropped too (a `GIT_DIR` would aim A107's commits at
  * another repository); `CLAUDE_COMM_*` are kept - none points at a window or a pid, and the arms set or delete the ones they read.
- * 🔴 NO HANDLE ON THE LEADER'S SESSION EITHER (fix round 2, CHECK N3): `CLAUDE_PID`, `CLAUDECODE` and every `CLAUDE_CODE_*` (among them the
- * messaging socket and its token, a live handle on the session that started the batch) are dropped from every suite's environment, and so from
- * every bench pane: a mutant that got a real `claude` started in one would otherwise hand it that socket. `CLAUDE_COMM_*` are kept. NAMES only
- * are ever printed, here, in the output and in the reports: never a value.
+ * 🔴 NO HANDLE ON THE LEADER'S SESSION EITHER (fix rounds 2-3, CHECK N3 / CHECK-fix2 N5): every name starting `CLAUDE` (`CLAUDE_PID`,
+ * `CLAUDECODE`, `CLAUDE_CODE_*` - among them the messaging socket and its token, a live handle on the session that started the batch - and
+ * whatever Claude Code names next, e.g. `CLAUDE_EFFORT`) is dropped from every suite's environment, and so from every bench pane, EXCEPT an
+ * ALLOW-list: `CLAUDE_COMM_*` and the two names this repo's own code reads (grep of bin/ test/ install.mjs: `CLAUDE_CONFIG_DIR` - who.mjs,
+ * wake.mjs, install.mjs, the arms - and `CLAUDE_PROJECT_DIR` - install.mjs, boot.mjs's hook command, the arms). A mutant that got a real
+ * `claude` started in a bench pane would otherwise hand it that socket. NAMES only are ever printed, here, in the output and in the reports:
+ * never a value.
  * 🔴 A CONTROL RUNS BEFORE EVERY BATCH: a child is spawned with the exact environment a suite gets and the batch REFUSES unless that
- * child sees only the inert values and none of those names; its positive control plants a real pid, a real-looking socket, a GIT_DIR and each
- * Claude Code name (fake values) and the same detector must flag every one.
+ * child sees only the inert values and no `CLAUDE*` name outside the allow-list; its positive control plants a real pid, a real-looking socket, a
+ * GIT_DIR, each Claude Code name known today and one name outside that list (fake values) and the same detector must flag every one.
  *
  * 🔴 MUTANTS ALWAYS RUN ORPHANED (fix round 1, review S1; it replaces a first build that demanded the opposite). A batch holding ANY
- * mutant is REFUSED, with no override, when a `claude` or a `kitty` process is among its ancestors (the /proc walk itself, each
- * process's comm and argv0, not `sessionPid()`: a batch started from the owner's plain terminal has no `claude` and still has his
+ * mutant is REFUSED, with no override, when a `claude` or a `kitty` process is among its ancestors (the /proc walk itself - three witnesses
+ * per hop, below - not `sessionPid()`: a batch started from the owner's plain terminal has no `claude` and still has his
  * window's shell above it). Why: the arms resolve a window by ancestry (`wake.resolveWindow`: the foreground process, else ANY
  * window whose shell is an ancestor - `FINDINGS.md#private-bench` S2), `plain-spawn` puts the bench kitty in the suite's own chain,
  * and a bench `ls` that fails in 5 s then finds the LEADER'S window, which three callers type into or split. Orphaned, no window is
  * above the suite. THE WALK FAILS CLOSED (fix round 2, CHECK N6): a hop other than pid 1 whose `/proc/<pid>/stat` or `comm` cannot be read, or
- * the hop cap reached, REFUSES (exit 2, naming the pid and the error) - a miss refuses; pid 1 ends the walk (its `exe` is unreadable to us).
- * Three witnesses, any one is a hit: `comm` and argv0's basename by PREFIX (`claude`, `kitty`: refusing more is the safe direction), and
+ * the hop cap reached, REFUSES (exit 2, naming the pid and the error) - a miss refuses; pid 1 ends the walk. ONLY `stat` and `comm` are mandatory:
+ * `exe` is best-effort at EVERY hop, because `readlink /proc/<pid>/exe` fails for systemd --user (the reaper of every orphan here, measured on
+ * pid 5040) as it does for pid 1, and requiring it would refuse every orphaned batch. Three witnesses, any one is a hit: `comm` and argv0's basename by PREFIX (`claude`, `kitty`: refusing more is the safe direction), and
  * `/proc/<pid>/exe` - a path SEGMENT `claude` (its exe here is `~/.local/share/claude/versions/2.1.332`, the basename is the version) or a
  * basename starting `kitty`; never a substring of the cmdline (mutate itself runs from `~/Dev/claude-comm`). The reader is a parameter, so both
  * fail-closed paths are probed. The refusal prints the line to type (`setsid -f` around `borne`, `--jobs 1 --baselines 2 --timeout 3000`, the
@@ -98,8 +114,8 @@
  * `--check` runs the refusal, the spec, the arms' existence and the environment control, prints the estimate and the line, and exits before any
  * copy or suite.
  *
- * WALL TIME, measured: a suite is 1 320 s alone (`exchange/ram-2/summary.json`, durationS) and 1 470-1 493 s inside a batch (`exchange/ram-4/
- * mutate-out.txt`), at `BORNE_MAX=2G`, `--jobs 1`. The start prints the estimate for THIS batch at 1 493 s a suite, and the printed line's
+ * WALL TIME, measured: a suite is 1 320 s alone (`exchange/ram-2/summary.json`, durationS) and 1 226-1 493 s inside a batch (`exchange/ram-4/
+ * mutate-out.txt`; 1 226 s was anykitty-null), at `BORNE_MAX=2G`, `--jobs 1`. The start prints the estimate for THIS batch at 1 493 s a suite, and the printed line's
  * `BORNE_DUREE` (runs x timeout + 2500, where borne's default 3 h would stop the scope and print nothing) holds it.
  *
  * REVIEW #15 §4, measured both ways, and each is now refused rather than trusted:
@@ -123,7 +139,7 @@ const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const args = process.argv.slice(2)
 const opt = (k, d) => { const i = args.indexOf(k); return i === -1 ? d : args[i + 1] }
 const jobs = Math.max(1, Number(opt("--jobs", 1)) || 1)
-const timeoutS = Math.max(60, Number(opt("--timeout", 3000)) || 3000) // a suite is 1 320 s alone, 1 470-1 493 s under load (header, WALL TIME)
+const timeoutS = Math.max(60, Number(opt("--timeout", 3000)) || 3000) // a suite is 1 320 s alone, 1 226-1 493 s in a batch (header, WALL TIME)
 const baselines = Number(opt("--baselines", 0)) || 0
 const checkOnly = args.includes("--check")
 const DEFAULT_SUITE = "test/attack.mjs"
@@ -161,6 +177,11 @@ if (specPath) {
 	if (!Array.isArray(mutants) || !mutants.every((m) => m && m.name && m.file && typeof m.find === "string" && typeof m.replace === "string")) {
 		console.error(`✗ ${specPath} must be an array of { name, file, find, replace, arm, leg }`); process.exit(2)
 	}
+	// A key outside the six is refused: `baseline: true` would make the runner treat a mutant as a baseline (never mutated, never judged, still
+	// counted), `armList`/`ran`/`faults`... would collide with what the runner adds. (CHECK-fix2 N7)
+	const SPEC_KEYS = ["name", "file", "find", "replace", "arm", "leg"]
+	const oddKeys = mutants.flatMap((m) => Object.keys(m).filter((k) => !SPEC_KEYS.includes(k)).map((k) => `${m.name}: "${k}"`))
+	if (oddKeys.length) { console.error(`✗ refused - a spec mutant may carry only ${SPEC_KEYS.join(", ")}; these carry others: ${oddKeys.join(", ")}`); process.exit(2) }
 	// A mutant that does not say which arm it is meant to redden has no verdict: "something went red" is what a load produces too. And an arm
 	// is not enough: a red of the arm for ANY reason is not "the arm went red for the property the mutant removed" - the leg says which.
 	const armIds = (m) => (Array.isArray(m.arm) ? m.arm : [m.arm])
@@ -213,8 +234,8 @@ const ownerOf = ({ comm, argv0, exe }) => {
 	return null
 }
 const best = (f, pid) => { try { return f(pid) } catch { return "" } } // a witness that is only a witness: its absence is not a fault
-// -> { hits: [{ pid, name, by }], fault: string | null }. Pid 1 ends the walk: its `exe` is unreadable to us (measured: `readlink /proc/1/exe` fails),
-// so for pid 1 alone every witness is best-effort. For any other hop, `stat` (the parent) and `comm` (a name) MUST be readable.
+// -> { hits: [{ pid, name, by }], fault: string | null }. Pid 1 ends the walk. `exe` is best-effort at EVERY hop (measured: `readlink /proc/1/exe` and
+// `readlink /proc/<systemd --user>/exe` both fail; requiring it would refuse every orphaned batch); only `stat` (the parent) and `comm` (a name) MUST be readable.
 const windowOwnersAbove = (from = process.pid, rd = PROC) => {
 	const hits = []
 	let pid = from
@@ -241,11 +262,11 @@ const owners = walk.hits
 const ownersTxt = owners.map((o) => `${o.name} ${o.pid} (by ${o.by})`)
 const world = owners.length ? `UNDER a session (${ownersTxt.join(", ")})` : "orphaned (no claude and no kitty above)"
 
-// Wall time, measured: a suite is 1 320 s alone (exchange/ram-2/summary.json durationS) and 1 470-1 493 s a suite in the batch of ram-4
+// Wall time, measured: a suite is 1 320 s alone (exchange/ram-2/summary.json durationS) and 1 226-1 493 s a suite in the batch of ram-4
 // (exchange/ram-4/mutate-out.txt). The figure used is the larger, so the estimate is not low.
 const SUITE_S = 1493
 const runCount = Math.max(baselines, specPath ? 1 : 0) + mutants.length
-const estimateOf = (n, j) => `${n} suite run(s), ${j} at a time: about ${Math.ceil(Math.ceil(n / j) * SUITE_S / 60)} min (a suite measured 1 320 s alone, exchange/ram-2; 1 470-1 493 s in a batch, exchange/ram-4)`
+const estimateOf = (n, j) => `${n} suite run(s), ${j} at a time: about ${Math.ceil(Math.ceil(n / j) * SUITE_S / 60)} min (a suite measured 1 320 s alone, exchange/ram-2; 1 226-1 493 s in a batch, exchange/ram-4)`
 const estimate = estimateOf(runCount, jobs)
 // The line to type. Every part of it is there because a batch typed without it cannot give a verdict: --timeout (a suite outlives the old 900 s),
 // --jobs 1 (one suite peaks ~1.34 GB, exchange/ram-6; two exceed BORNE_MAX=2G and the scope has no swap), --baselines 2 (the only load control a
@@ -264,7 +285,10 @@ const lineEstimate = estimateOf(lineRuns, 1)
 if (mutants.length && owners.length) {
 	console.error(`✗ refused - a batch with mutants runs ORPHANED, and ${ownersTxt.join(" and ")} stand above this process (header: 'MUTANTS ALWAYS RUN ORPHANED').\n` +
 		"  A suite resolves a window by ancestry; with a window above it, a mutant of a guard that keeps it off that window can act on it.\n" +
-		"  There is no override. Type, from anywhere (the batch's log starts with its pid and work dir; wait on that pid):\n" +
+		"  There is no override. Type, from anywhere. The first line MUTATE writes to that log is `mutate: pid N, work dir W` (grep '^mutate: pid'); it comes AFTER any\n" +
+		"  `borne :` lines, because borne writes first: until it appears borne is WAITING (for the heavy-command lock, up to 1 h, or for BORNE_MO of free memory), and\n" +
+		"  `rien lancé` in the log means nothing ran. While it waits the handle is BORNE's pid, the first line of $XDG_RUNTIME_DIR/borne-lourde.lock.qui (it names the\n" +
+		"  holder of the lock until borne has taken it); once the mutate pid line is there, wait on that pid:\n" +
 		`    ${batchLine}\n` +
 		`  (${lineEstimate}; BORNE_DUREE = ${lineRuns} runs x ${lineTimeout} s + 2500.)\n` +
 		"  To see this verdict first, with no suite run (--check runs the refusal, the spec, the arms' existence and the environment control only; no borne in its line,\n" +
@@ -302,7 +326,11 @@ const copyTree = (dest) => {
 //   no other file reads KITTY_PID (grep bin/ test/ install.mjs: only attack.mjs's runner at ~4931, `benchRun` ~5089, and the runner's own planted
 //   env at ~5191). KITTY_WINDOW_ID=0: written only by `benchRun`, deleted at ~5002, read by no one. KITTY_LISTEN_ON: see the header (reopen, launch).
 const KITTY_INERT = { KITTY_LISTEN_ON: "unix:/nonexistent/comm-mutate-no-kitty", KITTY_PID: "none", KITTY_WINDOW_ID: "0" }
-const LEADER_SESSION = /^(CLAUDE_PID|CLAUDECODE|CLAUDE_CODE_.*)$/
+// Every name starting CLAUDE goes EXCEPT an allow-list: CLAUDE_COMM_* and the two names this repo's code reads (grep of bin/ test/ install.mjs:
+// CLAUDE_CONFIG_DIR - who.mjs, wake.mjs, install.mjs, the arms; CLAUDE_PROJECT_DIR - install.mjs, boot.mjs's hook command, the arms). A deny-list of
+// today's names would let tomorrow's pass the strip AND the control (CLAUDE_EFFORT already lives outside CLAUDE_CODE_*).
+const CLAUDE_ALLOWED = /^(CLAUDE_COMM_.*|CLAUDE_CONFIG_DIR|CLAUDE_PROJECT_DIR)$/
+const LEADER_SESSION = { test: (k) => k.startsWith("CLAUDE") && !CLAUDE_ALLOWED.test(k) }
 const strippedKitty = Object.keys(process.env).filter((k) => k.startsWith("KITTY_"))
 const strippedClaude = Object.keys(process.env).filter((k) => LEADER_SESSION.test(k))
 const suiteEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("KITTY_") && !GIT_WHERE.test(k) && !LEADER_SESSION.test(k))), ...KITTY_INERT }
@@ -311,7 +339,7 @@ const suiteEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]
 // each of those Claude Code names (planted values are fake): the same detector must flag every one, or it is blind and the batch is refused for
 // that instead. The child reports a CLAUDE name as `(set)`, never its value, so not even the parent reads one.
 const seenBy = (env) => {
-	const r = spawnSync(process.execPath, ["-e", "process.stdout.write(JSON.stringify(Object.entries(process.env).filter(([k]) => /^(KITTY_|GIT_|CLAUDE_PID$|CLAUDECODE$|CLAUDE_CODE_)/.test(k)).map(([k, v]) => [k, /^(KITTY_|GIT_)/.test(k) ? v : '(set)'])))"], { env, encoding: "utf8", timeout: 10_000 })
+	const r = spawnSync(process.execPath, ["-e", "process.stdout.write(JSON.stringify(Object.entries(process.env).filter(([k]) => /^(KITTY_|GIT_|CLAUDE)/.test(k) && !/^(CLAUDE_COMM_|CLAUDE_CONFIG_DIR$|CLAUDE_PROJECT_DIR$)/.test(k)).map(([k, v]) => [k, /^(KITTY_|GIT_)/.test(k) ? v : '(set)'])))"], { env, encoding: "utf8", timeout: 10_000 })
 	try { return Object.fromEntries(JSON.parse(r.stdout)) } catch { return null }
 }
 const leaks = (seen) => seen === null ? ["the child could not report"] : [
@@ -320,7 +348,8 @@ const leaks = (seen) => seen === null ? ["the child could not report"] : [
 	...Object.keys(seen).filter((k) => GIT_WHERE.test(k) || LEADER_SESSION.test(k)).map((k) => `${k} is set`),
 ]
 const PLANTED = { KITTY_PID: String(process.pid), KITTY_LISTEN_ON: `unix:/tmp/kitty-${process.pid}`, KITTY_WINDOW_ID: "1", KITTY_PUBLIC_KEY: "x", GIT_DIR: "/nonexistent",
-	CLAUDE_PID: String(process.pid), CLAUDECODE: "1", CLAUDE_CODE_MESSAGING_SOCKET: "/nonexistent/planted.sock", CLAUDE_CODE_MESSAGING_TOKEN: "planted-not-a-token", CLAUDE_CODE_SESSION_ID: "planted" }
+	CLAUDE_PID: String(process.pid), CLAUDECODE: "1", CLAUDE_CODE_MESSAGING_SOCKET: "/nonexistent/planted.sock", CLAUDE_CODE_MESSAGING_TOKEN: "planted-not-a-token", CLAUDE_CODE_SESSION_ID: "planted",
+	CLAUDE_EFFORT: "planted", CLAUDE_FUTURE_HANDLE: "planted" } // the last two are outside the old CLAUDE_PID|CLAUDECODE|CLAUDE_CODE_* list
 const envControl = (env = suiteEnv) => {
 	const real = leaks(seenBy(env))
 	const planted = leaks(seenBy({ ...env, ...PLANTED }))
@@ -332,7 +361,7 @@ if (envFault) { console.error(`✗ refused - ${envFault}`); process.exit(2) }
 const suiteLine = `suite: ${suiteAbs}${suiteIsGate ? " (the gate)" : " - NOT the gate: every row below is a PROBE of this tool and the batch never exits 0"}`
 if (checkOnly) {
 	console.log(`mutate --check: pid ${process.pid}, no work dir (nothing is copied)`)
-	console.log(`${suiteIsGate ? "✓" : "⚠ PROBE:"} --check: ${mutants.length} mutant(s) applicable, each naming its arm and its leg, every arm declared in the suite; world: ${world}; the suites' environment is clean (${Object.keys(KITTY_INERT).length} KITTY_* inert, GIT_* location, CLAUDE_PID, CLAUDECODE and CLAUDE_CODE_* unset; the positive control flagged all ${Object.keys(PLANTED).length} planted).\n  ${suiteLine}\n  ${mutants.length ? `the printed line: ${lineEstimate}` : estimate}\n  No copy was made and no suite ran.${mutants.length ? ` The batch line to type:\n    ${batchLine}` : ""}`)
+	console.log(`${suiteIsGate ? "✓" : "⚠ PROBE:"} --check: ${mutants.length} mutant(s) applicable, each naming its arm and its leg, every arm declared in the suite; world: ${world}; the suites' environment is clean (${Object.keys(KITTY_INERT).length} KITTY_* inert, GIT_* location, no CLAUDE* name outside the allow-list; the positive control flagged all ${Object.keys(PLANTED).length} planted).\n  ${suiteLine}\n  ${mutants.length ? `the printed line: ${lineEstimate}` : estimate}\n  No copy was made and no suite ran.${mutants.length ? ` The batch line to type:\n    ${batchLine}` : ""}`)
 	process.exit(suiteIsGate ? 0 : 1)
 }
 const work = mkdtempSync(join(tmpdir(), "comm-mutate-"))
@@ -386,19 +415,22 @@ const readSuite = (out, timedOut) => {
 	const { arms, faults } = parseSuite(out)
 	return { passed, ran, arms, faults, selfScan: faults.some((f) => SELF_SCAN.test(f)) }
 }
-// the batch's baselines -> { void: reason | null, red: Set of arms red, seen: Set of every arm reported, faults: [{ run, line }] }
+// the batch's baselines -> { void: reason | null, red: Set of arms red, seen: Set of every arm reported, faults: [{ run, line }], blocks: Map arm -> [text of
+// every baseline block of that arm] } - the blocks are what a leg is checked against: a leg the baselines print too names no property (CHECK-fix2 N2)
 const judgeBaselines = (bases) => {
 	const faults = bases.flatMap((b) => (b.faults || []).map((line) => ({ run: b.name, line })))
-	if (!bases.length) return { void: "no baseline ran", red: new Set(), seen: new Set(), faults }
+	const blocks = new Map()
+	for (const b of bases) for (const [arm, bs] of b.arms) blocks.set(arm, [...(blocks.get(arm) || []), ...bs.map((x) => x.text)])
+	if (!bases.length) return { void: "no baseline ran", red: new Set(), seen: new Set(), faults, blocks }
 	const dnf = bases.filter((b) => !b.ran)
-	if (dnf.length) return { void: `${dnf.map((b) => b.name).join(", ")} did not finish`, red: new Set(), seen: new Set(), faults }
+	if (dnf.length) return { void: `${dnf.map((b) => b.name).join(", ")} did not finish`, red: new Set(), seen: new Set(), faults, blocks }
 	const scan = bases.filter((b) => b.selfScan)
-	if (scan.length) return { void: `${scan.map((b) => b.name).join(", ")} says THE SELF-SCAN IS BROKEN (the suite's own output cannot be trusted)`, red: new Set(), seen: new Set(), faults }
+	if (scan.length) return { void: `${scan.map((b) => b.name).join(", ")} says THE SELF-SCAN IS BROKEN (the suite's own output cannot be trusted)`, red: new Set(), seen: new Set(), faults, blocks }
 	const sets = bases.map((b) => new Set(redArms(b.arms)))
 	const all = new Set(sets.flatMap((x) => [...x]))
 	const differ = [...all].filter((a) => !sets.every((x) => x.has(a)))
-	if (differ.length) return { void: `the baselines disagree on ${differ.join(", ")} (red in some, green in others: that is a load, not a world)`, red: all, seen: new Set(), faults }
-	return { void: null, red: all, seen: new Set(bases.flatMap((b) => [...b.arms.keys()])), faults }
+	if (differ.length) return { void: `the baselines disagree on ${differ.join(", ")} (red in some, green in others: that is a load, not a world)`, red: all, seen: new Set(), faults, blocks }
+	return { void: null, red: all, seen: new Set(bases.flatMap((b) => [...b.arms.keys()])), faults, blocks }
 }
 // one mutant run against the baselines -> { verdict, why, arms: [{ arm, v }], collateral: [arm], faults: [{ line, inBaseline }] }
 const judgeMutant = (m, run, bj) => {
@@ -416,6 +448,8 @@ const judgeMutant = (m, run, bj) => {
 		if (!reds.length) return { arm, v: "SURVIVED", why: `${arm} is green with this mutant in it` }
 		// a red of the arm for ANY reason is not the property the mutant removed: the leg (required in the spec) says which line must be red
 		if (!reds.some((b) => b.text.includes(m.leg))) return { arm, v: "WRONGLEG", why: `${arm} reddened but no red line carries "${m.leg}"` }
+		// a leg that a (green) baseline's block of the arm prints too tells nothing apart: any red of the arm would satisfy it
+		if ((bj.blocks.get(arm) || []).some((t) => t.includes(m.leg))) return { arm, v: "WRONGLEG", why: `${arm} reddened but the green baseline prints the leg "${m.leg}" too: it names no property` }
 		return { arm, v: "REDDENED", why: `${arm} reddened on "${m.leg}"` }
 	})
 	const verdict = per.some((p) => p.v === "REDDENED") ? "REDDENED"
@@ -456,7 +490,7 @@ results.sort((a, b) => order.get(a.name) - order.get(b.name))
 const base = results.filter((r) => r.baseline)
 const bj = judgeBaselines(base)
 const PROBE = suiteIsGate ? "" : "PROBE "
-const strippedTxt = [strippedKitty.length ? `${strippedKitty.join(" ")} set to inert values / dropped` : "no KITTY_* variable was set", strippedClaude.length ? `${strippedClaude.join(" ")} dropped` : "no CLAUDE_PID / CLAUDECODE / CLAUDE_CODE_* variable was set"].join("; ")
+const strippedTxt = [strippedKitty.length ? `${strippedKitty.join(" ")} set to inert values / dropped` : "no KITTY_* variable was set", strippedClaude.length ? `${strippedClaude.join(" ")} dropped` : "no CLAUDE* variable outside the allow-list was set"].join("; ")
 console.log(`\n${runs.length} suite run(s), ${jobs} at a time, ${Math.round((Date.now() - t0) / 1000)} s wall - full output of each in ${work}`)
 console.log(`  ${suiteLine}`)
 console.log(`  world: ${world}; each copy: git history of ${repoHead.slice(0, 7)} + this checkout's edits; ${strippedTxt} in every suite's environment\n`)
