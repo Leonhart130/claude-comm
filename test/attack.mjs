@@ -7843,7 +7843,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		W.up && waiterWrote && lookingBefore > 0 && lookingAfter === 0,
 		`${bB ? "" : "THE ARM COULD NOT RUN: no kitty bench for this suite; "}${W.up ? "" : "NOT ARMED: the box project did not come up; "}` +
 		(W.up && !waiterWrote ? "NOT ARMED: no box waiter wrote its blocked row before the removal; " : "") +
-		(W.up && waiterWrote && !lookingBefore ? "ARMED, AND THE SCAN SAW NO WAITER before the removal, though one wrote its blocked row - the scan is blind (want >= 1); "
+		(W.up && waiterWrote && !lookingBefore ? "ARMED, AND THE SCAN SAW NO WAITER before the removal, though one wrote its blocked row - the scan is blind, or every waiter died before the removal (want >= 1); "
 			: `positive control - rings keeping looking just before their roots were removed: ${lookingBefore} (want >= 1); `) +
 		`left at this block's end: ${lookingAfter}${lookingAfter ? " STILL ALIVE" : ""} (want 0)${rmFailed.length ? `; the removal failed: ${rmFailed.join("; ").slice(0, 200)}` : ""}`)
 }
