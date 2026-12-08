@@ -6525,7 +6525,9 @@ team's HEAD (choice 1 dropped `"teams"` for it), a U+2029 name and a drifted age
 in boot), a nested leader, an alias of no agent (`speaks for null`) and the `--release` hint each broke with the cut green. A142 now builds
 each as one more input in its leg, with that leg's control (S1). A leader whose FOLDER is a link is told "a real folder at '<dir>' (it
 is a link to '<real>') and a .claude of its own there": the line for the other shapes pointed at another agent's `.claude`, or made the
-folder through the link outside the root, and never reached green (S2). `.comm/README.md`'s three reference lines are quoted like the
+folder through the link outside the root, and never reached green (S2). Since round 11 (measured review N4) it also names the safe
+act, `rm '<dir>'` with no `-r` and no trailing slash: GNU `rm -rf '<dir>/'` empties the link's TARGET, another agent's folder, and keeps the
+link (measured 12-08, with `rm -rf` as the positive control; `rm '<dir>/'` refuses, "Is a directory"). `.comm/README.md`'s three reference lines are quoted like the
 rest (N3): the claim above ("every command a human or a model is told to run is quoted") was false for them, and they ship in every
 field tree.
 
