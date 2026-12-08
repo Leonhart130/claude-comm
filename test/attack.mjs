@@ -4920,7 +4920,8 @@ const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0,
 // The runner leaves when the suite does: a suite killed before its exit hooks (mutate's --timeout) would otherwise
 // leave a minimized window looping on the owner's desktop for good. 🔴 AND IT IS THE PRIVATE KITTY'S WATCHDOG (12-08, the review's N4):
 // no exit hook runs at a SIGKILL or a `timeout`'s SIGTERM, and a kitty lives until its last pane's child ends - A95's fakes
-// 90-180 s. So when the suite's pid is gone the runner SIGTERMs ITS OWN kitty (`KITTY_PID`, which kitty puts in its children's
+// 90-180 s. So when the suite's pid is gone - within ~50 ms AFTER THE CURRENT JOB ENDS (a job is a synchronous spawnSync in the same interval,
+// up to 120 s; the second review's C5) - the runner SIGTERMs ITS OWN kitty (`KITTY_PID`, which kitty puts in its children's
 // environment - measured, kprobe5) before it exits. Only a kitty whose own environment carries CLAUDE_COMM_BENCH=1 is signalled
 // (the mark startKitty sets): a runner with another KITTY_PID - A119's orphan sessions run this same file, with the suite's
 // environment, which can hold the OWNER's - or a pid that was reused, kills nothing. "Gone" = absent or a zombie.
@@ -5170,7 +5171,6 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		for (const p of [childPid, parent && parent.pid]) if (p > 1) try { process.kill(p, "SIGKILL") } catch {}
 		try { rmSync(pd, { recursive: true, force: true }) } catch {}
 	}
-	if (benchPane) try { spawnSync("kitten", ["@", "--to", `unix:${benchPane.sock}`, "close-window", "--match", `id:${benchPane.id}`], { timeout: 5000 }) } catch {}
 	// 🔴 THE RUNNER'S MARK TEST, which nothing armed (the second review, C3). The SAME runner serves A119's orphan sessions and A130's `sd130`, whose
 	// `KITTY_PID` is whatever the SUITE's environment holds - the OWNER's kitty when the gate runs from his window - and on a suite that dies mid-arm the
 	// only thing between the runner's exit and a SIGTERM to his whole kitty is the one test of `CLAUDE_COMM_BENCH=1` in that process's environ. No kitty
@@ -5205,6 +5205,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		} catch (e) { runnerWhy = `could not run: ${e && e.message}` }
 		try { rmSync(rd, { recursive: true, force: true }) } catch {}
 	}
+	if (benchPane) try { spawnSync("kitten", ["@", "--to", `unix:${benchPane.sock}`, "close-window", "--match", `id:${benchPane.id}`], { timeout: 5000 }) } catch {}
 	const short = (c) => (c === null ? "unread" : c.replace(/^.*\//, ""))
 	const controlLeft = !!suiteCg && ctrlPaneCg !== null && ctrlPaneCg !== suiteCg
 	const runnerIn = !!suiteCg && benchRunnerCg === suiteCg, paneIn = !!suiteCg && benchPaneCg === suiteCg, kittyIn = !!suiteCg && benchKittyCg === suiteCg
@@ -8391,8 +8392,8 @@ if(tp.startsWith(${JSON.stringify(rB)})&&(!fs.existsSync(tp)||fs.existsSync(tp+"
 const read=()=>{try{return JSON.parse(fs.readFileSync(T,"utf8"))}catch{return[]}},write=(w)=>{const t=T+".t"+process.pid;fs.writeFileSync(t,JSON.stringify(w));fs.renameSync(t,T)};
 const live=(w)=>w.filter((x)=>{try{process.kill(x.pid,0);return true}catch{return false}});
 if(a.includes("ls")&&fs.existsSync(D+"/lsfail")&&Date.now()<Number(fs.readFileSync(D+"/lsfail","utf8")))process.exit(1);
-if(a.includes("ls"))process.stdout.write(JSON.stringify([{id:1,tabs:[{id:1,windows:live(read()).map((w)=>({id:w.id,pid:w.pid,foreground_processes:[{pid:w.pid}],user_vars:w.vars||{}}))}]}]));
 if(a.includes("ls")&&fs.existsSync(D+"/ls-only")){let o=[];try{o=JSON.parse(fs.readFileSync(D+"/ls-only","utf8"))}catch{}if(!o.includes(tp))process.exit(1)}
+if(a.includes("ls"))process.stdout.write(JSON.stringify([{id:1,tabs:[{id:1,windows:live(read()).map((w)=>({id:w.id,pid:w.pid,foreground_processes:[{pid:w.pid}],user_vars:w.vars||{}}))}]}]));
 else if(a.includes("launch")){if(fs.existsSync(D+"/fail")){process.stderr.write("no kitty answers\\n");process.exit(1)}
 const cwd=(a.find((x)=>x.startsWith("--cwd="))||"=").slice(6),env={...process.env};for(const x of a)if(x.startsWith("--env=")){const k=x.slice(6).split("=")[0];env[k]=x.slice(7+k.length)}
 const c=spawn(${JSON.stringify(FAKE)},[D+"/child.cjs"],{cwd,env,detached:true,stdio:"ignore"});c.unref();fs.appendFileSync(D+"/children",c.pid+"\\n");if(fs.existsSync(D+"/flaky"))fs.writeFileSync(D+"/lsfail",String(Date.now()+600));const w=read(),id=2000+w.length+Math.floor(Math.random()*1e5);w.push({id,pid:c.pid,vars:{}});write(w);process.stdout.write(String(id))}

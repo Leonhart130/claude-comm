@@ -411,6 +411,9 @@ function liveSock(v, kit = "") {
  * So: a kitty whose own environment holds CLAUDE_COMM_BENCH=1 (set at its spawn, read from /proc, gone with no window to lose it) is never
  * taken; among the others the one whose process STARTED FIRST is (stat field 22 - the owner's session kitty, not a newer helper), never
  * the directory's order. A pid whose stat or environ cannot be read sorts AFTER every readable one: it is not skipped, and it is not trusted.
+ * NAMED, NOT BUILT (the second review, C4): when the owner's kitty is the NEWEST (restarted after an oomd kill) the oldest unmarked OTHER kitty is taken
+ * - a lingering bench of a pre-mark build, an unmarked probe kitty, another tool's. The better rule is the kitty whose tree holds a live session of
+ * this project, then oldest-unmarked. The mark is armed by A132's "only the bench" leg; the sort has NO leg of its own (the "other one" leg lists one unmarked kitty, the mark covers it).
  */
 function anyKitty() {
 	const socks = [...new Set(wake.windows().map((w) => w.sock))]

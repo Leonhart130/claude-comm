@@ -6033,23 +6033,45 @@ from one fact: the kitty was spawned as a plain CHILD of the suite.**
   **"No field has one" was wrong: the fields run on this machine and scan the same `/tmp`.** **Fix:** `startKitty` puts `CLAUDE_COMM_BENCH=1` in the
   kitty's OWN environment (read from `/proc/<pid>/environ`: set at its spawn, it cannot be lost when a window closes); `reopen.mjs`'s `anyKitty()`
   skips every socket whose kitty carries it and takes, of the rest, the kitty that STARTED FIRST (`/proc/<pid>/stat` field 22), not the
-  directory's order; a pid it cannot read sorts after the readable ones, it is not skipped. A132 has two legs, in a fixture whose fake tree holds
-  a window (the old leg ran on an EMPTY tree, where `windows()` was empty and nothing was picked): the pick the old code made IS the bench (the
-  control - else NOT ARMED), and the launch does not go to it.
+  directory's order; a pid it cannot read sorts after the readable ones, it is not skipped. **A132 has two legs** (`exchange/ram-2/CHECK-fix-private-bench.md`
+  C2: the first build's one leg could not redden with the mark removed, and read NOT ARMED whenever any `/tmp/kitty-*` was newer than the bench -
+  a concurrent suite, `mutate --jobs 2`, a kitty the owner opens), in a fixture whose fake tree holds a window (the old leg ran on an EMPTY tree,
+  where `windows()` was empty and nothing was picked) and whose fake kitten answers `ls` only for the sockets of a switch file (`ls-only`; absent =
+  every one, as every other leg): **"only the bench"** - the owner's kitty "died", the bench is the only socket (control: `windows()` lists exactly
+  it, the pick the old code made) - **ARMS THE MARK**, the one case where the sort cannot help; reopen must launch with NO socket (`launch.mjs` then
+  runs `kitten @ launch` with no `--to` and no `KITTY_LISTEN_ON`, which a real kitten answers from a controlling terminal a timer has not got: a
+  refusal, "no kitty answers", told - never a window in the bench). **"Not the bench, the other one"** - the bench and the oldest unmarked real kitty
+  answer (control: `windows()[0]` is the bench, tmpfs lists the newest first, else NOT ARMED) - the launch goes to the other, exactly; the mark and the
+  sort BOTH cover it, so dropping only one survives it (expected; a mutant that drops the mark reddens the first leg only). **The sort alone has no leg:**
+  it needs two real unmarked kitties on the machine, which a fixture cannot make without starting one - named, not built. Neither leg is reddened by a
+  kitty outside its own list.
+- *C4, named, not built (the second review):* when the owner's kitty is the NEWEST (restarted after an oomd kill), `anyKitty` takes the OLDEST
+  unmarked OTHER kitty - a lingering bench of a pre-mark build, an unmarked probe kitty, another tool's private kitty. Narrower than the old
+  first-listed pick, still not "the owner's kitty". The better rule is to prefer the kitty whose tree holds a live session of this project and fall
+  back to oldest-unmarked after that; not built.
 
 **The audit's omission, named:** it listed every lookup of a window BY ID. What it missed is the two ways to pick a window WITHOUT an id: the ancestor
 fallback (S2) and the first-socket pick (S3).
 
 **Lifecycle (the review's N3, N4).** No exit hook runs at a SIGKILL, nor at a `timeout`'s SIGTERM (the suite has no signal handler), and a kitty lives
 until its last pane's child ends (A95's fakes: 90-180 s, `sleep 120`) - "SIGKILLed suite: no orphan" was not true. Now the bench runner is the
-kitty's WATCHDOG: when the suite's pid is gone (absent or a zombie, polled every 50 ms) it SIGTERMs its own kitty - `KITTY_PID`, which kitty puts in
+kitty's WATCHDOG: when the suite's pid is gone (absent or a zombie; polled every 50 ms, **but a job is a synchronous `spawnSync` in the same interval, up
+to 120 s, so "within ~50 ms AFTER THE CURRENT JOB ENDS"** - the second review's C5) it SIGTERMs its own kitty - `KITTY_PID`, which kitty puts in
 its children's environment (measured, `kprobe5.sh`: present, not clobbered by `-o env=DBUS_SESSION_BUS_ADDRESS`) - but only a kitty that carries the
 mark, so a runner with a foreign or reused `KITTY_PID` kills nothing; the control kitty's runner does the same. Left after each death: a
-clean exit - nothing (`stopKitty`: kitty, socket, directory). A suite SIGKILLed or SIGTERMed - within ~50 ms the runner stops the kitty (its
+clean exit - nothing (`stopKitty`: kitty, socket, directory). A suite SIGKILLed or SIGTERMed - within ~50 ms after the current job ends (a job holds the runner up to 120 s) the runner stops the kitty (its
 panes get SIGHUP with it, as with any closed kitty); the temp directory `comm-attack-bench-*` stays (no hook ran), small; a pane child that ignores
 SIGHUP outlives it. A runner killed first (cgroup OOM) leaves a kitty with no watcher until its panes end. Under `borne` the scope's stop ends all
 of it. `bench()` now notices a dead bench (kitty or runner) on every call after the first, says so ONCE ("THE BENCH DIED at <last arm>"), and
 the arms that need it say COULD NOT RUN, instead of reddening one by one with no cause.
+**Second review (`exchange/ram-2/CHECK-fix-private-bench.md`, C1-C3).** C1: the planted `claude` of A153's positive control and A129's `sess` ran in the
+SUITE's cwd - when boot runs the gate from the leader's folder, that is a live second leader to the real bus's `who`, for the ~100 ms (A153) or the
+seconds (A129) they live, whose ancestor chain reaches the leader's own window; both now have a cwd of their own, outside any project. C3: a pid
+is a name that is handed out again - `stopKitty` and `benchGone` act on the kitty only while its pid still has the start tick (`/proc/<pid>/stat`
+field 22) saved at spawn, and `stopKitty` removes `/tmp/kitty-<pid>` only when it ended the kitty itself or no process has the pid; and the
+runner's mark test, the ONE thing between a suite killed in A119/A130 (whose `KITTY_PID` is the OWNER's kitty when he runs the gate) and a SIGTERM to
+his whole kitty, has a leg in A153 with no kitty involved: the runner with `KITTY_PID` = a planted `sleep` without the mark must leave it alive, with
+the mark (the control) must end it.
 
 **The cost: window ids restart at 1 and collide with the owner's** (his id 1 is another project's leader). Every lookup by id must carry
 its socket. Two did not: `test/attack.mjs` A50 ③ (`wk.windows().find((x) => x.id === id)`, whose answer was then CLOSED by `[sock, id]`
