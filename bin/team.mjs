@@ -14,7 +14,7 @@
  * Only --board and --withdraw write: the board its reader's last look (.comm/board/<reader>), --withdraw the caller's request, gone, and its record.
  * Out of comm.mjs because the bus is capped at one Read call (A22) and only a start message, launch.mjs, close.mjs and the board need these. FINDINGS.md#teams, #teams-b
  */
-import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, readdirSync, unlinkSync, statSync, lstatSync, openSync, writeSync, closeSync, fstatSync } from "node:fs"
+import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, readdirSync, unlinkSync, statSync, lstatSync, openSync, writeSync, closeSync, fstatSync, realpathSync } from "node:fs"
 import { spawnSync } from "node:child_process"
 import { join, dirname, resolve, relative } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -463,7 +463,11 @@ export function board(root, cfg, reader, { now = Date.now() } = {}) {
 	return lines.join("\n")
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// REALPATHS, not the lexical compare (FINDINGS.md#link-main): `argv[1]` through a symlink is not the URL Node realpathed, and the
+// old guard then ran nothing and exited 0. A failed realpath falls back to the lexical compare, as before.
+let isEntry = false
+if (process.argv[1]) try { isEntry = realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)) } catch { isEntry = resolve(process.argv[1]) === fileURLToPath(import.meta.url) }
+if (isEntry) {
 	// HERE, not at the top: launch.mjs, close.mjs, reopen.mjs and the installer import this file, and `install.mjs --help` would print ours and leave
 	if (process.argv.includes("--help")) {
 		console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").filter((l) => /^ \*\s{2,}node \S*bin\/[\w-]+\.mjs/.test(l))

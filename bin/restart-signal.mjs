@@ -52,7 +52,7 @@
  * claimed to be restarting, and the age says whether the restart plausibly followed.
  */
 
-import { existsSync, linkSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs"
+import { existsSync, linkSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, realpathSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { bootId, lookup, processState, sessionPid, startTimeOf } from "./session-registry.mjs"
@@ -334,7 +334,11 @@ function rootDir() {
 	return dirname(dirname(fileURLToPath(import.meta.url)))
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// REALPATHS, not the lexical compare (FINDINGS.md#link-main): `argv[1]` through a symlink is not the URL Node realpathed, and the
+// old guard then ran nothing and exited 0. A failed realpath falls back to the lexical compare, as before.
+let isEntry = false
+if (process.argv[1]) try { isEntry = realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)) } catch { isEntry = resolve(process.argv[1]) === fileURLToPath(import.meta.url) }
+if (isEntry) {
 	const verb = ARGV[0]
 	const root = rootDir()
 	const agent = opt("--agent", process.env.CLAUDE_COMM_AGENT || null)

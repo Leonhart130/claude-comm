@@ -28,7 +28,7 @@
  * a commit that a later commit removed went public; a binary's NAME was never read; the refusal printed a matching path;
  * ref names and annotated-tag messages were never read; merges run `pre-merge-commit`, not `pre-commit`.
  */
-import { readFileSync, writeFileSync, existsSync, chmodSync, mkdirSync, accessSync, constants } from "node:fs"
+import { readFileSync, writeFileSync, existsSync, chmodSync, mkdirSync, accessSync, constants, realpathSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { execFileSync, spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
@@ -292,4 +292,8 @@ function main() {
 	console.log(`✓ leak-check ${mode}: ${rules.length} rule(s), nothing matched`)
 }
 
-if (process.argv[1] && process.argv[1] === fileURLToPath(import.meta.url)) main()
+// REALPATHS, not the lexical compare (FINDINGS.md#link-main): `argv[1]` through a symlink is not the URL Node realpathed, and the
+// old guard then ran nothing and exited 0. A failed realpath falls back to the lexical compare, as before.
+let isEntry = false
+if (process.argv[1]) try { isEntry = realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)) } catch { isEntry = resolve(process.argv[1]) === fileURLToPath(import.meta.url) }
+if (isEntry) main()

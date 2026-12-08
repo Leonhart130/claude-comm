@@ -35,7 +35,7 @@
  * at install alone could never be seen. So the reading records its project, every note names it, and an agent whose own
  * session has no statusLine of the bus is told once a day.
  */
-import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, rmSync, readdirSync } from "node:fs"
+import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, rmSync, readdirSync, realpathSync } from "node:fs"
 import { join, resolve, relative, basename } from "node:path"
 import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
@@ -262,7 +262,11 @@ export function check({ projectRoot, agentRoot, bus, now = Date.now() }) {
 		` Act on your project's rule for this threshold (.comm/config.json "usage"; the record: ${relative(agentRoot, rec)}).`
 }
 
-if (process.argv[1] && process.argv[1] === fileURLToPath(import.meta.url)) {
+// REALPATHS, not the lexical compare (FINDINGS.md#link-main): `argv[1]` through a symlink is not the URL Node realpathed, and the
+// old guard then ran nothing and exited 0. A failed realpath falls back to the lexical compare, as before.
+let isEntry = false
+if (process.argv[1]) try { isEntry = realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)) } catch { isEntry = resolve(process.argv[1]) === fileURLToPath(import.meta.url) }
+if (isEntry) {
 	if (process.argv.includes("--help")) {
 		console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").filter((l) => /^ \*\s{2,}node \S*bin\/[\w-]+\.mjs/.test(l))
 			.map((l) => l.replace(/^ \*\s+/, "").replace(/^node (\.comm\/)?bin\//, "node .comm/bin/")).join("\n"))

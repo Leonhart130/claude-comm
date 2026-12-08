@@ -6614,3 +6614,28 @@ in 13 510 s (1 209-1 258 s each), peak 1 487 MB all inside borne's scope. Both b
 `process survived=true, its socket kept=false` (ram-4: survived=false). By reading `stopKitty`, not measured: under the mutant a stranger gets
 SIGTERM only and "survived" is read at once - a race with the target's death, lost under ram-4's load, won at `--jobs 1`. The leg's
 `process survived=false` is the racy conjunct; re-leg after provoking it. Collateral: anykitty-null also reddened A113 (untriaged).
+
+## `#link-main` — a bus tool run by a path through a symlink ran nothing and exited 0 (2026-12-08)
+
+**Measured** by a reviewer (`exchange/notice-cut-review/r11/REVIEW-measured-notice-cut-11.md`, B1 and S1): ten tools ran `main()` only when
+`resolve(process.argv[1]) === fileURLToPath(import.meta.url)` (`restart-signal.mjs`: ``import.meta.url === `file://${argv[1]}` ``, which a space or `%`
+in the path breaks too). Node realpaths the main module's URL and does NOT realpath `argv[1]`, so `node <link>/.comm/bin/comm.mjs send api --ref x`
+exited 0, printed nothing and delivered nothing (inbox 1 -> 1; the real path 0 -> 1; `--preserve-symlinks-main` restored it). Since `a2ca539`
+(2026-08-05). Mail lost with exit 0: LESSONS form E, a failure that reads as success. Not affected, measured: the hook stub finds the bus from
+its own realpathed location, and no field's bus path crossed a link.
+
+**The guards**, each now `realpathSync(argv[1]) === realpathSync(fileURLToPath(import.meta.url))`: `comm.mjs`, `team.mjs`, `relay-guard.mjs`,
+`leak-check.mjs`, `session-registry.mjs`, `relay-due.mjs`, `usage.mjs`, `wake.mjs`, `exchange-bell.mjs`, `restart-signal.mjs`. Both sides are
+realpathed, so `--preserve-symlinks-main` (the URL then NOT real) is right too. **When the realpath call itself throws** (an `argv[1]` that is no
+file, as under `node -e code x`; the module's own file gone) the guard falls back to the old lexical compare, so the fix is never worse than the
+old guard and a failure is not a silent no-op for a real entry point; an importer's `argv[1]` is a different file and stays silent either way.
+`realpathSync` is `node:fs`, already on A21's allowlist. Not guarded, because they have no guard (top-level scripts): `close`, `launch`, `reopen`,
+`relay`, `claim`, `handoff`, `pair`, `restart`, `boot`, `context`, `ledger`. `test/edge-legs.mjs:248` has the old shape and is NOT fixed (a test, not a bus tool).
+
+**Armed: A155** (`exchange/link-main/BUILD-link-main-1.md`): a project reached through a link; `send` and `whoami` through it, and nine other tools in a
+harmless mode, each against the same call by the real path (the control: it must act). With the old guards put back: `send` through the link
+`delivers=false (exit 0, inbox 1 -> 1)`, `whoami` says "", and the nine rows read `link exit 0 / 0 B ... NO EFFECT`. Mutant `guard-lexical-comm`
+(`exchange/link-main/mutants-link-main.json`).
+
+**The cap.** The guard cost `comm.mjs` +218 B on a bus at 57 998 of 58 000 (A22). Paid out of whole-line comments only: five `// ──` section
+dividers of ~190 B each cut to ten `─`, 750 B. The bus is 57 466 B. No code changed in that cut.

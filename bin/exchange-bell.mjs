@@ -43,7 +43,7 @@
  * their file in `in/`, which is what boot's `channel:` row already watches.
  */
 
-import { existsSync, readFileSync, writeFileSync, mkdirSync, statSync, openSync, readSync, closeSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync, mkdirSync, statSync, openSync, readSync, closeSync, realpathSync } from "node:fs"
 import { join, dirname, basename, resolve, relative, isAbsolute } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { spawnSync } from "node:child_process"
@@ -316,7 +316,11 @@ export function lateStamps(path, mtimeMs, head = null) {
 }
 
 // Run only when this file IS the program — the guard wake.mjs and session-registry.mjs use — so a gate can import it.
-if (process.argv[1] && process.argv[1] === fileURLToPath(import.meta.url)) {
+// REALPATHS, not the lexical compare (FINDINGS.md#link-main): `argv[1]` through a symlink is not the URL Node realpathed, and the
+// old guard then ran nothing and exited 0. A failed realpath falls back to the lexical compare, as before.
+let isEntry = false
+if (process.argv[1]) try { isEntry = realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)) } catch { isEntry = resolve(process.argv[1]) === fileURLToPath(import.meta.url) }
+if (isEntry) {
 	const r = await bell(process.argv.slice(2))
 	if (r.out) process.stdout.write(r.out)
 	if (r.err) process.stderr.write(r.err)

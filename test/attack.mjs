@@ -15667,4 +15667,66 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		`the field row's causes: unreadable root ${key152(f3)}, empty ${key152(f4)}, unreadable folder ${key152(f2)}, one more ${key152(f2b)}, the same set again ${key152(f2s)} (stable=${stable152}), another folder alone ${key152(f2c)}, {locked, locked3} ${key152(f2d)} (which=${which152}: {locked2} vs {locked} ${whichA}, vs {locked, locked2} ${whichB}, {locked, locked3} vs {locked, locked2} ${whichC}, leave-one-out of 4 ${loo152}: ${[fAll152, ...fOut152].map(key152).join(" ")}, equal: ${eq152(["all", ...four152.map((x) => "-" + short152(x))], [fAll152, ...fOut152])}, leave-one-out of 5 ${loo5_152}: ${fOut5_152.map(key152).join(" ")}, equal: ${eq152(five152.map((x) => "-" + short152(x)), fOut5_152)}), ` +
 		`one folder at 000 / 0311 / 0644 ${key152(f9a)} / ${key152(f9b)} / ${key152(f9c)} (calls moved=${moved9}, one key=${same9})=${said152(causeOK)}`)
 }
+// A155 — A BUS TOOL RUN BY A PATH THROUGH A SYMLINK ACTS: IT DELIVERS / ANSWERS AS BY THE REAL PATH, NEVER EXITS 0 HAVING DONE NOTHING
+// (exchange/link-main/BRIEF-build-1.md; FINDINGS.md#link-main; LESSONS.md form E). Ten tools ran `main()` only when `resolve(argv[1])` equalled the module's
+// URL, which Node realpaths and `argv[1]` is not: `node <link>/.comm/bin/comm.mjs send api --ref x` exited 0, printed nothing, delivered nothing
+// (reviewer r11 B1/S1). The fixture: a project REAL, a LINK to it, and a LINK to this checkout (exchange-bell and leak-check are not shipped into a
+// project, so they are reached through that second link). Each tool is run twice with the same arguments, by the real path (the POSITIVE CONTROL:
+// it must act) and by the link. The effect is the recipient's inbox for `send`, the answer for `whoami`, and for the rest the exit code and the whole
+// output (the link's spelling put back to the real one) equal to the real path's AND not empty: exit 0 with no output IS the defect, so the exit code
+// alone is never the test. Last, two NEGATIVE controls (the fix must not turn into "always run main"): the module IMPORTED by a script, and imported
+// under `node -e` with an argv[1] that is no file (the realpath call itself fails: the lexical fallback decides, and it says no) stay silent.
+{
+	const T155 = 30000
+	const S155 = realpathSync(mkdtempSync(join(tmpdir(), "comm-attack-link-")))
+	atExit(() => { try { rmSync(S155, { recursive: true, force: true }) } catch {} })
+	const R155 = join(S155, "real"), L155 = join(S155, "link"), K155 = join(S155, "kit")
+	mkdirSync(join(R155, "api"), { recursive: true }); mkdirSync(join(R155, ".comm"), { recursive: true })
+	writeFileSync(join(R155, ".comm", "config.json"), JSON.stringify({ leader: "boss", agents: { boss: ".", api: "api" } }))
+	for (const d of [R155, join(R155, "api")]) writeFileSync(join(d, "note.md"), "# a155\n")   // the ref is resolved from the sender's own folder
+	symlinkSync(R155, L155); symlinkSync(PKG, K155)
+	const inst155 = spawnSync(process.execPath, [join(PKG, "install.mjs"), R155], { encoding: "utf8", timeout: T155, killSignal: "SIGKILL" })
+	const inbox155 = () => { try { return readdirSync(join(R155, ".comm", "inbox", "api")).filter((f) => f.endsWith(".json")).length } catch { return -1 } }
+	const run155 = (args, cwd) => { const x = spawnSync(process.execPath, args, { cwd, encoding: "utf8", timeout: T155, killSignal: "SIGKILL" }); return { status: x.status, out: `${x.stdout || ""}${x.stderr || ""}` } }
+	// the link's two spellings put back to the real ones, so "the same output" is not a difference of spelling
+	const norm155 = (s) => s.split(L155).join(R155).split(K155).join(PKG.replace(/\/$/, ""))
+	const bin155 = (kind, t) => kind === "link" ? (t.shipped ? join(L155, ".comm", "bin", t.f) : join(K155, "bin", t.f)) : (t.shipped ? join(R155, ".comm", "bin", t.f) : join(PKG, "bin", t.f))
+	const cwd155 = (kind) => kind === "link" ? L155 : R155
+	const COMM155 = { f: "comm.mjs", shipped: true }
+	// (1) comm.mjs: `send` must deliver and `whoami` must answer
+	const sendBy = (kind) => { const a = inbox155(), r = run155([bin155(kind, COMM155), "send", "api", "--ref", "note.md", "--note", `a155 by the ${kind}`], cwd155(kind)); return { exit: r.status, before: a, after: inbox155(), why: r.status === 0 ? "" : r.out.trim().split("\n").slice(-2).join(" | ").slice(0, 160) } }
+	const whoBy = (kind) => { const r = run155([bin155(kind, COMM155), "whoami", "--agent-root", join(R155, "api")], cwd155(kind)); return { exit: r.status, said: r.out.trim() } }
+	const sReal = sendBy("real"), sLink = sendBy("link"), wReal = whoBy("real"), wLink = whoBy("link")
+	const deliv155 = (s) => s.exit === 0 && s.after === s.before + 1
+	// (2) every other fixed tool, a harmless mode each (a help, a refusal that checks nothing, a read, a sentence)
+	const TOOLS155 = [
+		{ f: "team.mjs", args: ["--help"], shipped: true }, { f: "relay-guard.mjs", args: ["--help"], shipped: true },
+		{ f: "relay-due.mjs", args: ["--help"], shipped: true }, { f: "usage.mjs", args: ["--help"], shipped: true },
+		{ f: "wake.mjs", args: ["--help"], shipped: true }, { f: "session-registry.mjs", args: [], shipped: true },
+		{ f: "restart-signal.mjs", args: [], shipped: true },
+		{ f: "exchange-bell.mjs", args: ["--print-text"], shipped: false }, { f: "leak-check.mjs", args: [], shipped: false },
+	]
+	const rows155 = TOOLS155.map((t) => {
+		const real = run155([bin155("real", t), ...t.args], cwd155("real")), link = run155([bin155("link", t), ...t.args], cwd155("link"))
+		const armed = real.out.trim().length > 0, same = link.status === real.status && norm155(link.out) === norm155(real.out)
+		return { f: t.f, armed, same, real, link, acts: armed && same && link.out.trim().length > 0 }
+	})
+	// (3) the negative controls: the module imported, never run as the entry point. With no argument `main()` would print the help text.
+	const commUrl155 = pathToFileURL(join(PKG, "bin", "comm.mjs")).href
+	const probe155 = join(S155, "probe.mjs")
+	writeFileSync(probe155, `await import(${JSON.stringify(commUrl155)}); console.log("imported-and-silent")\n`)
+	const impScript = run155([probe155], S155)
+	const impDash = run155(["-e", `import(${JSON.stringify(commUrl155)}).then(() => console.log("imported-and-silent"))`, join(S155, "no-such-file")], S155)
+	const silent155 = (r) => r.status === 0 && r.out.trim() === "imported-and-silent"
+	const armed155 = inst155.status === 0 && deliv155(sReal) && wReal.exit === 0 && wReal.said === "api" && rows155.every((r) => r.armed)
+	const acts155 = deliv155(sLink) && wLink.exit === 0 && wLink.said === "api" && rows155.every((r) => r.acts)
+	const say155 = (r) => `${r.f} real exit ${r.real.status} / ${r.real.out.length} B, link exit ${r.link.status} / ${r.link.out.length} B, same=${r.same}`
+	check("A155 a bus tool run by a path through a symlink acts, never exits 0 having done nothing",
+		armed155 && acts155 && silent155(impScript) && silent155(impDash),
+		`${armed155 ? "" : `NOT ARMED (install ${inst155.status}; real send delivers=${deliv155(sReal)}; real whoami ${JSON.stringify(wReal.said)}; real runs that print nothing: ${rows155.filter((r) => !r.armed).map((r) => r.f).join(", ") || "none"}); `}` +
+		`comm.mjs send: by the real path delivers=${deliv155(sReal)} (exit ${sReal.exit}, inbox ${sReal.before} -> ${sReal.after}${sReal.why ? `, said ${JSON.stringify(sReal.why)}` : ""}); through the link delivers=${deliv155(sLink)} (exit ${sLink.exit}, inbox ${sLink.before} -> ${sLink.after}${sLink.why ? `, said ${JSON.stringify(sLink.why)}` : ""}); ` +
+		`comm.mjs whoami: by the real path answers api=${wReal.said === "api"} (exit ${wReal.exit}); through the link answers api=${wLink.said === "api"} (exit ${wLink.exit}, said ${JSON.stringify(wLink.said)}); ` +
+		`the other tools (control: the real run prints; the link's run has the same exit and the same output): ${rows155.map((r) => `${say155(r)}${r.acts ? "" : " NO EFFECT"}`).join("; ")}; ` +
+		`negative controls, imported by a script stays silent=${silent155(impScript)}, imported under -e with an argv[1] that is no file stays silent=${silent155(impDash)}`)
+}
 finish(null)

@@ -25,7 +25,7 @@
  * Exit 0: every check passes. 1: one failed - the first stderr line names it (what relay.mjs reports). 2: no
  * declaration for that agent, or one that cannot be read - each fault named. It writes nothing.
  */
-import { readFileSync, statSync, existsSync } from "node:fs"
+import { readFileSync, statSync, existsSync, realpathSync } from "node:fs"
 import { join, dirname, resolve } from "node:path"
 import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
@@ -96,7 +96,11 @@ export function checks(d, dir, now = Date.now()) {
 }
 
 // ── the CLI ──────────────────────────────────────────────────────────────────────────────────────────────────────
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+// REALPATHS, not the lexical compare (FINDINGS.md#link-main): `argv[1]` through a symlink is not the URL Node realpathed, and the
+// old guard then ran nothing and exited 0. A failed realpath falls back to the lexical compare, as before.
+let isEntry = false
+if (process.argv[1]) try { isEntry = realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)) } catch { isEntry = resolve(process.argv[1]) === fileURLToPath(import.meta.url) }
+if (isEntry) {
 	const argv = process.argv.slice(2)
 	if (argv.includes("--help")) {
 		console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").filter((l) => /^ \*\s{2,}node \S*bin\/[\w-]+\.mjs/.test(l))

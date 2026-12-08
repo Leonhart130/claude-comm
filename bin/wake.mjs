@@ -84,7 +84,7 @@
  *    taken or a turn runs (the usual case: one look, 15 s later), and past `notifyAfterMs` of refusals it tells the owner,
  *    once. `FINDINGS.md#left-in-the-box`, A114.
  */
-import { readFileSync, writeFileSync, appendFileSync, renameSync, readdirSync, mkdirSync, existsSync, statSync, openSync, readSync, closeSync, readlinkSync, linkSync, unlinkSync } from "node:fs"
+import { readFileSync, writeFileSync, appendFileSync, renameSync, readdirSync, mkdirSync, existsSync, statSync, openSync, readSync, closeSync, readlinkSync, linkSync, unlinkSync, realpathSync } from "node:fs"
 import { join, dirname, basename } from "node:path"
 import { tmpdir } from "node:os"
 import { fileURLToPath } from "node:url"
@@ -1597,7 +1597,11 @@ async function main() {
 // Run only when this file IS the program. The first version keyed on a flag, and importing
 // it for a test therefore ran main(), which called process.exit(2) and killed the whole
 // suite before it printed a line. Same guard bin/session-registry.mjs uses.
-if (process.argv[1] && process.argv[1] === fileURLToPath(import.meta.url)) {
+// REALPATHS, not the lexical compare (FINDINGS.md#link-main): `argv[1]` through a symlink is not the URL Node realpathed, and the
+// old guard then ran nothing and exited 0. A failed realpath falls back to the lexical compare, as before.
+let isEntry = false
+if (process.argv[1]) try { isEntry = realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)) } catch { isEntry = process.argv[1] === fileURLToPath(import.meta.url) }
+if (isEntry) {
 	// --help: the usage lines of this header and nothing else run (A92) - before main(), which rings
 	if (process.argv.includes("--help")) {
 		console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").filter((l) => /^ \*\s{2,}node \S*bin\/[\w-]+\.mjs/.test(l))

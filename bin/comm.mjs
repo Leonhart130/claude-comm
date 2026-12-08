@@ -15,7 +15,7 @@
  */
 import {
 	readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync,
-	readdirSync, renameSync, rmSync, statSync, lstatSync, readlinkSync,
+	readdirSync, renameSync, rmSync, statSync, lstatSync, readlinkSync, realpathSync,
 } from "node:fs"
 import { join, dirname, resolve, relative, sep, basename, normalize, isAbsolute } from "node:path"
 // A21 permits a relative import of a BUS file and checks it transitively; see
@@ -51,7 +51,7 @@ function sanitizeNote(s) {
 	return flat.length > MAX_NOTE ? flat.slice(0, MAX_NOTE) + " […truncated]" : flat
 }
 
-// ── locating the bus ────────────────────────────────────────────────────────
+// ── locating the bus ──────────
 // Walk UP from cwd to find `.comm/`. No absolute paths baked anywhere, no
 // dependency on env vars: the project can be moved or cloned and still work.
 function findRoot(start = process.cwd()) {
@@ -286,7 +286,7 @@ function staleRef(root, from, to, refPath) {
 	return mtime <= last ? { file: refPath, since: last } : null
 }
 
-// ── sending ─────────────────────────────────────────────────────────────────
+// ── sending ──────────
 function send(root, cfg, { from, to, kind, ref, note, force = false, toState = null }) {
 	if (!Object.prototype.hasOwnProperty.call(cfg.agents || {}, to)) {   // `constructor` is not an agent
 		throw new Error(`unknown recipient '${to}'. Known: ${Object.keys(cfg.agents).join(", ")}`)
@@ -449,12 +449,12 @@ function drain(root, agent, msgs, via = "hook", idSrc = "cli") {
 	} catch {}
 }
 
-// ── liveness: bin/who.mjs ───────────────────────────────────────────────────
+// ── liveness: bin/who.mjs ──────────
 // /proc says what is ALIVE, a registry what was LAUNCHED (FINDINGS.md#liveness). The identity helpers
 // are passed in: one implementation of "which process is which agent" (review #5 F7, G7).
 const liveAgents = (root, cfg) => liveAgentsImpl(root, cfg, { whoami, findRoot, clock })
 
-// ── hook handlers ───────────────────────────────────────────────────────────
+// ── hook handlers ──────────
 const readStdin = () => { try { return readFileSync(0, "utf8") } catch { return "" } }
 
 // WHAT THE STUB HANDS OVER WITH --notice lands in the model's context: this JSON is the one channel a
@@ -550,7 +550,7 @@ function hookDeliver(event) {
 	process.exit(0)
 }
 
-// ── cli ─────────────────────────────────────────────────────────────────────
+// ── cli ──────────
 // The first NON-flag token, skipping each flag WITH its value but VALUELESS_FLAGS: forget one and
 // `dismiss --force leader` clears the operator's own inbox. Keep it in step with the flags. FINDINGS.md#A14
 const VALUELESS_FLAGS = new Set(["--force", "--all"])
@@ -821,7 +821,9 @@ function cmdInit() {
 	console.log(`✓ .comm/ created at ${root}\n  agents: ${Object.keys(agents).join(", ")}\n\nEdit .comm/config.json to adjust the roster, then run the installer to add hooks.`)
 }
 
-// Run only when invoked as the entry point. The gate imports this module for its
-// constants (MAX_NOTE/MAX_RENDER/MAX_REF) so it cannot drift from the bus; without
-// this guard that import would execute the CLI and print help text mid-test.
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main()
+// Entry point only: the gate imports this for its constants; unguarded, that import runs the CLI.
+// REALPATHS (FINDINGS.md#link-main): `argv[1]` through a symlink is not the URL Node realpathed, and the old
+// lexical compare then exited 0 having sent nothing. A failed realpath falls back to that compare.
+let entry = false
+if (process.argv[1]) try { entry = realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)) } catch { entry = resolve(process.argv[1]) === fileURLToPath(import.meta.url) }
+if (entry) main()
