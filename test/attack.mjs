@@ -5861,9 +5861,34 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	const recOf = (k) => { try { return JSON.parse(readFileSync(join(r95, ".comm", "relay", `${k}.json`), "utf8")) } catch { return null } }
 	const keysOf = (k) => { try { return readFileSync(join(r95, `${k}.keys`), "utf8") } catch { return null } }
 	const S95 = {}
-	if (b95) {
+	// 🔴 THE 60 SCENARIOS RUN IN BATCHES OF 20 AT MOST (`exchange/ram-1`, 2026-12-08). All 60 at once were 60 panes, each a node fake and a
+	// node watcher of ~22 MB, alive 1-2 min: the burst that decided the peak of the whole suite (87 windows at once, 1.8 GB of 2.1). Each
+	// batch is launched, run, READ and its windows CLOSED before the next opens; the five checks below judge the UNION, exactly as before.
+	// Nothing a scenario does changed, and no scenario needs another alive: they share files (the config, the registry, `told.txt`, the
+	// bench's tab) but none reads another's window or process - `keyboardHeld`'s typing file is keyed by its own window, `killedWatcher`
+	// finds its own watcher by its own record, `grace` sequences only itself. The LONG ones (a dialog of 9-30 s, the relay's own 10-20 s
+	// waits: capDialogForever, capDialogFirstLong, noclear, clearStuck, untaken ...) share ONE batch, so the other two last only as long as
+	// their own longest (the arming's 15 s and the 45 s settle are ceilings, not durations). `where` is read per scenario and unchanged
+	// (a tab for the refusals and the cap boxes, a split beside the bench for the rest): batching only REMOVES panes, and the bench is
+	// in the `stack` layout anyway (`#bench-geometry`), where a split no longer narrows a neighbour.
+	const BATCHES95 = [
+		["nominal", "typed", "dialog", "guard", "grace", "titled", "titledTyped", "pasted", "lostEnter", "declared", "twoBells", "cutBell", "overBell",
+			"waitBox", "turnInWait", "keyboardHeld", "guardInWait", "movedInWait", "exitInWait", "rearmInWait"],
+		["rearmRefused", "killedWatcher", "capNominal", "capWordsInFront", "capWordsAtEnd", "capExactFill", "capExactFillClean", "capSay800", "capMainScreen",
+			...REFUSED],
+		["capDialogForever", "capDialogFirstLong", "untaken", "noclear", "clearStuck", "sayStuck", "lostEnterTyped", "capLetterAfter", "capLostDialog", "capErase",
+			"capDialogShort", "capDialogUnseen", "capDialogWords", "capDialogFirst", "capDialogBlank", "capDialogEats", "capSlowRedraw", "capLostOnce", "capUnseen", "capUnseenNoCursor"],
+	]
+	// the partition is ASSERTED, not trusted: every scenario once, none twice, none left out, no batch over 20
+	{
+		const flat = BATCHES95.flat()
+		if (flat.length !== SC.length || new Set(flat).size !== SC.length || !SC.every((k) => flat.includes(k)) || BATCHES95.some((b) => b.length > 20))
+			throw new Error(`A95's batches are not its scenarios once each, 20 at most: ${flat.length} listed for ${SC.length} (${SC.filter((k) => !flat.includes(k)).join(",") || "none missing"})`)
+	}
+	if (b95) for (const B of BATCHES95) {
+		const inB = (k) => B.includes(k), bSC = SC.filter(inB), bARMS = ARMS.filter(inB)
 		mkdirSync(regDir95, { recursive: true })
-		for (const k of SC) {
+		for (const k of bSC) {
 			const c = { keys: join(r95, `${k}.keys`), pidFile: join(r95, `${k}.pid`), go: join(r95, `${k}.go`), out: join(r95, `${k}.out`), cwd: join(r95, k),
 				tx: tx(k), tx2: tx2(k), next: join(r95, `${k}.next.json`), regDir: regDir95, clears: k !== "noclear", swallows: k === "untaken" || k === "capLetterAfter",
 				paste: k === "pasted", loseEnter: /^lostEnter/.test(k) || k === "capLostOnce", appendOnLost: k === "lostEnterTyped",
@@ -5893,9 +5918,9 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 			if (Number.isInteger(id) && id > 0) opened95.push([b95.sock, id])
 			S95[k] = { id: Number.isInteger(id) && id > 0 ? id : null, c, pid: 0 }
 		}
-		for (const until = Date.now() + 8000; Date.now() < until && SC.some((k) => !S95[k].pid); nap(100))
-			for (const k of SC) if (!S95[k].pid) try { S95[k].pid = Number(readFileSync(S95[k].c.pidFile, "utf8")) } catch {}
-		for (const k of SC) {
+		for (const until = Date.now() + 8000; Date.now() < until && bSC.some((k) => !S95[k].pid); nap(100))
+			for (const k of bSC) if (!S95[k].pid) try { S95[k].pid = Number(readFileSync(S95[k].c.pidFile, "utf8")) } catch {}
+		for (const k of bSC) {
 			const { pid, id, c } = S95[k]
 			if (!pid || !id) continue
 			const entry = (transcript, source) => JSON.stringify({ v: 1, pid, start: reg.startTimeOf(pid), boot: reg.bootId(), transcript, agent: k, source, at: ts() })
@@ -5906,19 +5931,19 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 			U(k, "write your handoff, then relay"); A(k, "tool_use")
 			writeFileSync(c.go, "")
 		}
-		for (const until = Date.now() + 15000; Date.now() < until && SC.some((k) => S95[k].pid && !existsSync(S95[k].c.out)); nap(100)) {}
-		for (const k of SC) try { S95[k].o = JSON.parse(readFileSync(S95[k].c.out, "utf8")) } catch {}
+		for (const until = Date.now() + 15000; Date.now() < until && bSC.some((k) => S95[k].pid && !existsSync(S95[k].c.out)); nap(100)) {}
+		for (const k of bSC) try { S95[k].o = JSON.parse(readFileSync(S95[k].c.out, "utf8")) } catch {}
 		// the guard's file goes AFTER a passing arming: only the check at the moment of the relay can see it
-		rmSync(join(r95, "guard", "HANDOFF.md"), { force: true })
-		for (const k of ARMS) U(k, [{ type: "tool_result", tool_use_id: "t1", content: "relay: armed" }])
+		if (inB("guard")) rmSync(join(r95, "guard", "HANDOFF.md"), { force: true })
+		for (const k of bARMS) U(k, [{ type: "tool_result", tool_use_id: "t1", content: "relay: armed" }])
 		// `keyboardHeld`: a typist, alive, has the window's keyboard when the relay's look comes
-		if (S95.keyboardHeld.id) {
+		if (inB("keyboardHeld") && S95.keyboardHeld.id) {
 			mkdirSync(join(rt95, "claude-comm", "typing"), { recursive: true })
 			const st95 = readFileSync("/proc/self/stat", "utf8")
 			writeFileSync(join(rt95, "claude-comm", "typing", `${basename(b95.sock)}-${S95.keyboardHeld.id}.json`), JSON.stringify({ pid: process.pid, tick: st95.slice(st95.lastIndexOf(") ") + 2).split(" ")[19], at: Date.now(), what: "the arm's typist" }))
 		}
 		// `killedWatcher` (#relay-death, the review's F2): its turn never ends; its node watcher - not its keeper - is SIGKILLed
-		{
+		if (inB("killedWatcher")) {
 			const recPath = join(r95, ".comm", "relay", "killedWatcher.json")
 			for (const until = Date.now() + 5000; Date.now() < until && !S95.killedWatcher.watcherPid; nap(50))
 				for (const d of readdirSync("/proc")) {
@@ -5929,14 +5954,14 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 				}
 			if (S95.killedWatcher.watcherPid) try { process.kill(S95.killedWatcher.watcherPid, "SIGKILL") } catch {}
 		}
-		for (const k of ARMS) if (k !== "grace" && k !== "killedWatcher") { endTurn(k); if (k === "nominal") S95.nominal.ended = Date.now() }
-		endTurn("grace"); nap(700); U("grace", "attends, ne vide pas"); A("grace", "end_turn", "ok")
+		for (const k of bARMS) if (k !== "grace" && k !== "killedWatcher") { endTurn(k); if (k === "nominal") S95.nominal.ended = Date.now() }
+		if (inB("grace")) { endTurn("grace"); nap(700); U("grace", "attends, ne vide pas"); A("grace", "end_turn", "ok") }
 		const settled = (k) => { const r = recOf(k); return r && r.relayed !== null && !r.relay_pid }
 		// A114a's legs act at the moment the relay SAYS it is waiting for its box, never after a guessed delay
 		const acted95 = {}, ctrlU = (k) => spawnSync("kitten", ["@", "--to", `unix:${b95.sock}`, "send-text", "--match", `id:${S95[k].id}`, "\x15"], { timeout: 5000 })
-		const held95 = S95.keyboardHeld.id ? join(rt95, "claude-comm", "typing", `${basename(b95.sock)}-${S95.keyboardHeld.id}.json`) : null
-		const once = (k, why, act) => { if (S95[k].pid && !acted95[k] && (recOf(k) || {})[why]) { acted95[k] = true; act() } }
-		for (const until = Date.now() + 45000; Date.now() < until && ARMS.some((k) => S95[k].pid && !settled(k)); nap(100)) {
+		const held95 = inB("keyboardHeld") && S95.keyboardHeld.id ? join(rt95, "claude-comm", "typing", `${basename(b95.sock)}-${S95.keyboardHeld.id}.json`) : null
+		const once = (k, why, act) => { if (inB(k) && S95[k].pid && !acted95[k] && (recOf(k) || {})[why]) { acted95[k] = true; act() } }
+		for (const until = Date.now() + 45000; Date.now() < until && bARMS.some((k) => S95[k].pid && !settled(k)); nap(100)) {
 			once("waitBox", "waiting_for_the_box", () => { S95.waitBox.ctrlU = Date.now(); ctrlU("waitBox") })
 			once("turnInWait", "waiting_for_the_box", () => { U("turnInWait", "the owner answers here"); A("turnInWait", "end_turn", "ok") })
 			once("keyboardHeld", "box_wait_since", () => { try { rmSync(held95, { force: true }) } catch {} })
@@ -5952,13 +5977,17 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 			if (acted95.rearmInWait && !acted95.rearmEnd && existsSync(S95.rearmInWait.c.out2)) { acted95.rearmEnd = true; U("rearmInWait", [{ type: "tool_result", tool_use_id: "t1", content: "relay: armed" }]); endTurn("rearmInWait") }
 			if (acted95.rearmEnd && !acted95.rearmFree && (recOf("rearmInWait") || {}).waiting_for_the_box) { acted95.rearmFree = true; ctrlU("rearmInWait") }
 		}
-		for (const k of ["clearStuck", "sayStuck", "capErase"]) if (S95[k].id) S95[k].boxAfter = wk95.screenAtRest({ sock: b95.sock, id: S95[k].id })
-		for (const k of SC) { S95[k].rec = recOf(k); S95[k].keys = keysOf(k) }
+		for (const k of ["clearStuck", "sayStuck", "capErase"]) if (inB(k) && S95[k].id) S95[k].boxAfter = wk95.screenAtRest({ sock: b95.sock, id: S95[k].id })
+		for (const k of bSC) { S95[k].rec = recOf(k); S95[k].keys = keysOf(k) }
 		// what the arming now leaves beside the record (#relay-death): its watcher's stderr, and a log of every relay that did not happen
-		for (const k of SC) {
+		for (const k of bSC) {
 			try { S95[k].err = readFileSync(join(r95, ".comm", "relay", `${k}.err`), "utf8") } catch { S95[k].err = null }
 			try { S95[k].log = readFileSync(join(r95, ".comm", "relay", `${k}.log.jsonl`), "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) } catch { S95[k].log = [] }
 		}
+		// THIS BATCH'S WINDOWS GO NOW, not at exit: everything the checks read is in `S95` or in files. `opened95` holds only this batch's
+		// (the previous one emptied it); each is closed on ITS socket, which is the bench's. The panes' fakes die with their windows.
+		for (const [sock, id] of opened95.splice(0)) try { spawnSync("kitten", ["@", "--to", `unix:${sock}`, "close-window", "--match", `id:${id}`], { timeout: 5000 }) } catch {}
+		for (const until = Date.now() + 8000; Date.now() < until && bSC.some((k) => S95[k].pid && procLive(S95[k].pid)); nap(100));
 	}
 	const rec = (k) => (S95[k] && S95[k].rec) || {}, keys = (k) => S95[k] && S95[k].keys, out = (k) => (S95[k] && S95[k].o) || {}
 	const why = (k) => `${rec(k).refused || ""}${rec(k).cancelled || ""}`
