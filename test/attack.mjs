@@ -11365,18 +11365,19 @@ else fs.appendFileSync(told,line+"\\n")
 		wake: ["--match", "--to", "--ansi", "--add-cursor", "--add-wrap-markers"], claim: ["--agent-root"], restart: ["--by"], handoff: ["--porcelain", "--short", "--stdin"], ledger: [], usage: ["--ref", "--kind", "--note"],
 		pair: ["--kind", "--note"], "relay-due": ["--agent-root"], team: ["--json", "--bare"], reopen: ["--to", "--match", "--kind", "--ref", "--note", "--from", "--agent", "--model", "--effort", "--prompt", "--os-window", "--minimized", "--reopen", "--print", "--user", "--collect", "--quiet"] }
 	// the flags standing AS ELEMENTS of the argv of a call to systemctl (a literal after `[` or `,`, before `,` or the end) are taken out of the scan: they
-	// are systemctl's by where they stand, and a tool's own flag of the same spelling stays named (round 11, N6). It fails CLOSED (fix rounds 1 and 2,
-	// REVIEW-notice-cut-11 N1, CHECK-fix1 N2 N3): an argv is READABLE only if it closes on its own LINE and holds nothing but literals, commas and template
-	// literals - no `[`, `(` or `{` (a call, an inner array, a spread: `pick(ARGV, "--unit", u)`, `...["--now"].filter(...)`) and no flag literal that is not an element
-	// (`x ? "--now" : "--no-block"`). A readable argv loses its element flags; any other argv strips NOTHING and is REPORTED (unread92) - the arm then says
-	// "cannot read systemctl's argv at <line>" and names no flag as the tool's own: a wrapped argv, or an expression, is not a flag the tool forgot to document
+	// are systemctl's by where they stand, and a tool's own flag of the same spelling stays named (round 11, N6). It fails CLOSED (fix rounds 1-3): an argv is
+	// READABLE only if it closes on its own LINE (the first `]` outside any string or template literal), holds no `[`, `(` or `{` outside them, and no flag literal
+	// of the scan's own grammar is left once the elements are taken out (`x ? "--now" : "--no-block"`, or one inside a template literal). A readable argv is
+	// REPLACED by exactly the text that was judged (no second strip of the raw line); any other argv strips NOTHING and is REPORTED (unread92) with what to type
+	// (HOW92) - never a flag named as the tool's own. The last parser round (form L): a further hole here cuts the tie to "FOREIGN is excused only on a line holding a systemctl call"
 	const ELEM92 = /(?<=^\s*|,\s*)["']--[a-z][a-z0-9-]+["'](?=\s*(?:,|$))/g
 	const calls92 = (src) => [...src.matchAll(/\b(?:spawnSync|spawn|execFileSync|execFile)\(\s*["']systemctl["']\s*,\s*\[/g)].map((c) => {
-		const from = c.index + c[0].length, eol = src.indexOf("\n", from), line = src.slice(from, eol < 0 ? src.length : eol), close = line.indexOf("]")
-		const rest = close < 0 ? null : line.slice(0, close).replace(/`[^`]*`/g, "``").replace(ELEM92, "0")
-		return { from, at: src.slice(0, c.index).split("\n").length, end: rest === null || /[\[({]|["']--[a-z]/.test(rest) ? null : from + close } })
-	const sysctl92 = (src) => { let out = src; for (const c of calls92(src).reverse()) if (c.end !== null) out = out.slice(0, c.from) + out.slice(c.from, c.end).replace(ELEM92, "0") + out.slice(c.end); return out }
+		const from = c.index + c[0].length, eol = src.indexOf("\n", from), line = src.slice(from, eol < 0 ? src.length : eol), b = line.replace(/`[^`]*`|"[^"]*"|'[^']*'/g, (m) => "_".repeat(m.length)), close = b.indexOf("]")
+		const judged = close < 0 ? null : line.slice(0, close).split(/(`[^`]*`)/).map((x, i) => i % 2 ? x : x.replace(ELEM92, "0")).join("")
+		return { from, at: src.slice(0, c.index).split("\n").length, judged, end: judged === null || /[\[({]/.test(b.slice(0, close)) || /["']--[a-z][a-z0-9-]+["']/.test(judged) ? null : from + close } })
+	const sysctl92 = (src) => { let out = src; for (const c of calls92(src).reverse()) if (c.end !== null) out = out.slice(0, c.from) + c.judged + out.slice(c.end); return out }
 	const unread92 = (src) => calls92(src).filter((c) => c.end === null).map((c) => c.at)
+	const HOW92 = 'an argv this check cannot read - rewrite it on ONE line as spawnSync("systemctl", ["--user", "show", unit], ...), quoted literals and plain names only: hoist a call, an index or an expression into a const before the call, write --opt=value as two elements'
 	const undocumented = (src, foreign) => { const head = src.slice(0, src.indexOf("*/"))
 		return [...new Set([...sysctl92(src).matchAll(/["'](--[a-z][a-z0-9-]+)["']/g)].map((m) => m[1]))].filter((f) => f !== "--help" && !head.includes(f) && !foreign.includes(f)) }
 	const gaps = {}, unreadable = {}
@@ -11387,15 +11388,17 @@ else fs.appendFileSync(told,line+"\\n")
 	const reopenSrc92 = readFileSync(join(PKG, "bin", "reopen.mjs"), "utf8")
 	const tiedStripped = sysctl92(reopenSrc92) !== reopenSrc92 && !undocumented(reopenSrc92 + '\nspawnSync("systemctl", ["--user", "--a92sys"], {})\n', FOREIGN.reopen).includes("--a92sys")
 	const ctlOwnAll = undocumented(reopenSrc92 + '\nconst a92 = ARGV.includes("--all")\n', FOREIGN.reopen).includes("--all")
-	// fix round 1 (N1): the two ways the tie could fail OPEN, each armed - an own flag read inside a systemctl argv, and one after a `[` that a comment leaves unclosed
-	// fix round 2 (CHECK-fix1 N2): an own flag nested in a call on the argv's line (`pick(ARGV, "--a92pk", u)`, which stands between two commas) is named too
-	const ctlInline = undocumented(reopenSrc92 + '\nspawnSync("systemctl", ["--user", ARGV.includes("--a92in") ? "start" : "status"], {})\n', FOREIGN.reopen).includes("--a92in") &&
-		undocumented(reopenSrc92 + '\nspawnSync("systemctl", ["--user", pick(ARGV, "--a92pk", u)], {})\n', FOREIGN.reopen).includes("--a92pk")
-	// the comment's own text then ends in a line that WOULD close it (`"--a92cm", "x"]`): only the argv-on-its-own-line rule keeps that flag named
-	const ctlComment = undocumented(reopenSrc92 + '\n// spawnSync("systemctl", [\n"--a92cm", "x"]\n', FOREIGN.reopen).includes("--a92cm")
-	// fix round 2 (N3): each argv the scan cannot read is REPORTED, one site each (an expression, an inner array, a flag in a ternary, an argv unclosed on its line)
-	const ctlUnread = ['\nspawnSync("systemctl", ["--user", ARGV.includes("--a92in") ? "start" : "status"], {})\n', '\nspawnSync("systemctl", ["--user", pick(ARGV, "--a92pk", u)], {})\n',
-		'\nspawnSync("systemctl", ["--user", ARGV ? "--a92t1" : "--a92t2"], {})\n', '\n// spawnSync("systemctl", [\n"--a92cm", "x"]\n'].every((x) => unread92(reopenSrc92 + x).length === 1)
+	// fix round 3 (CHECK-fix2 S1 N2): the controls go through the path the real loop takes (an argv it cannot read is REPORTED, one site more than the real source's own), each its own conjunct
+	const un0 = unread92(reopenSrc92).length, reported92 = (x) => unread92(reopenSrc92 + x).length === un0 + 1
+	// the comment's own text then ends in a line that WOULD close it: only the argv-on-its-own-line rule reports it
+	const ctlUOpen = reported92('\n// spawnSync("systemctl", [\n"--a92cm", "x"]\n')
+	const ctlUTern = reported92('\nspawnSync("systemctl", ["--user", ARGV ? "--a92t1" : "--a92t2"], {})\n')
+	// a call (between two commas too), and a flag read inside a template literal's ${} - each reported, never stripped
+	const ctlUCall = reported92('\nspawnSync("systemctl", ["--user", ARGV.includes("--a92in") ? "start" : "status"], {})\n') && reported92('\nspawnSync("systemctl", ["--user", pick(ARGV, "--a92pk", u)], {})\n') &&
+		reported92('\nspawnSync("systemctl", ["--user", `${pick(ARGV, "--a92tp", u)}`], {})\n')
+	// an argv of literals is READ (S2): --opt=value is no flag of the scan's grammar, a unit glob holds brackets inside its string
+	const ctlRead = unread92(reopenSrc92 + '\nspawnSync("systemctl", ["--user", "show", u, "--property=ActiveState", "comm-reopen-[0-9a-f]*"], {})\n').length === un0
+	const unreadText = Object.entries(unreadable).flatMap(([t, ls]) => ls.map((l) => `bin/${t}.mjs:${l}: ${HOW92}`)).join(" | ")
 
 	const r92 = mkdtempSync(join(tmpdir(), "comm-attack-docs-"))
 	atExit(() => { try { rmSync(r92, { recursive: true, force: true }) } catch {} })
@@ -11466,10 +11469,10 @@ else fs.appendFileSync(told,line+"\\n")
 	const told = s1.includes(`Claude Toolbox is now ${label}`) && s1.includes(firstLine.trim().slice(0, 60)), once = !s2.includes("Claude Toolbox is now")
 
 	check("A92 every command and every setting is documented by the code itself, --help does nothing else, and each agent is told what changed",
-		!Object.keys(gaps).length && ctlCaught && tiedStripped && ctlOwnAll && ctlInline && ctlComment && ctlUnread && !Object.keys(unreadable).length && !commGaps.length && helpRuns.every((h) => h.ok) && commHelp.status === 0 && /comm send/.test(commHelp.stdout || "") && helpAnywhere.status === 0 && /comm send/.test(helpAnywhere.stdout || "") &&
+		!Object.keys(gaps).length && ctlCaught && tiedStripped && ctlOwnAll && ctlUOpen && ctlUTern && ctlUCall && ctlRead && !Object.keys(unreadable).length && !commGaps.length && helpRuns.every((h) => h.ok) && commHelp.status === 0 && /comm send/.test(commHelp.stdout || "") && helpAnywhere.status === 0 && /comm send/.test(helpAnywhere.stdout || "") &&
 			quiet && recorderRecords && !notInReadme.length && !!entry && told && once &&
 			shipped.length >= 13 && keys92.length >= 5 && !keysUndoc.length && keyCtl && headerSettings.length >= 5 && !settingNotInReadme.length,
-		`(1) options neither in their tool's header nor declared foreign: ${Object.keys(gaps).length ? JSON.stringify(gaps) : "none"}; positive control, one more parsed flag is named=${ctlCaught}, a flag in a systemctl argv is no gap=${tiedStripped}, reopen's own --all (outside it) is named=${ctlOwnAll}, an own flag read inline in a systemctl argv is named=${ctlInline}, a flag after an unclosed [ in a comment is named=${ctlComment}, an argv it cannot read is reported (an expression, an unclosed line)=${ctlUnread}, the systemctl argvs it cannot read: ${Object.keys(unreadable).length ? JSON.stringify(unreadable) : "none"}; ` +
+		`(1) options neither in their tool's header nor declared foreign: ${Object.keys(gaps).length ? JSON.stringify(gaps) : "none"}${Object.keys(unreadable).length ? ` (NOT scanned: ${Object.keys(unreadable).join(", ")} - an argv it cannot read)` : ""}; positive control, one more parsed flag is named=${ctlCaught}, a flag in a systemctl argv is no gap=${tiedStripped}, reopen's own --all (outside it) is named=${ctlOwnAll}, an argv unclosed on its line is reported=${ctlUOpen}, a flag in a ternary is reported=${ctlUTern}, an argv holding a call is reported=${ctlUCall}, an argv of literals (--property=X, a unit glob holding [) is read=${ctlRead}, the systemctl argvs it cannot read: ${unreadText || "none"}; ` +
 		`(2) comm flags missing from their help line: ${commGaps.join(", ") || "none"}; ` +
 		`(3) --help exits 0 with its usage: ${helpRuns.filter((h) => !h.ok).map((h) => h.t).join(",") || `all ${helpRuns.length}`}, comm --help=${commHelp.status === 0}, comm help outside any project=${helpAnywhere.status === 0}; nothing done (no kitten call, mail still waiting, no wake/close record)=${quiet}; positive control, the recorder records a real wake=${recorderRecords}; ` +
 		`(4) lines missing from the generated README: ${notInReadme.length ? notInReadme.slice(0, 3).join(" | ") : "none"}; ` +
@@ -13048,7 +13051,7 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 		`control, a plain nested agent's choice 1 as before=${plainOK}; ` +
 		`a team's HEAD with a .claude linked to nothing -> install exit ${th1.status}, choice 1 ${JSON.stringify(thM[1] || "NOT FOUND")} names "teams" (where it leads a team)=${!!thM[2]}, applied as printed -> install ${th2.status}, IGNORED=${/"teams" is IGNORED/.test(th2.out)}, --check ${th3.status}, teams ${JSON.stringify(thTeams)}=${headOK}; ` +
 		`a NESTED leader -> install exit ${nl1.status}, its line says to move the bus aside=${nlSaid}, moved and run as printed -> exit ${nlRun}, --check ${nl2.status}=${nestedLeadOK}; ` +
-		`the leader's folder, ${leadShapes.length} shapes (each followed as printed, and read by a reader who trusts "it is a link" and runs rm -rf at the path) -> ` + leadShapes.map((x) => `[${x.name}] kind ${x.what}: install ${x.status} (want ${x.st}), its line as wanted=${x.said}, claims a link=${x.claims}, the named path a link=${x.isLink}, a real folder made / the edit made=${x.made}, the printed install line exit ${x.run}, --check ${x.check}, written outside=${x.outside}, the folder it names untouched=${x.watched}, the trusting reader ${x.what === "link" ? "RAN (rm -rf at the link the line names)" : "was offered no link to replace"}=${x.readerOK} and left the leader's CLAUDE.md=${x.survived}${x.inPl !== null ? `, the in-place reader on [${x.name}] (rm -rf and mkdir -p at the folder the line names first, unless the line says to leave it) armed=${x.inPlArmed}, was told to leave it and did=${x.inPl === "left"}` : ""}, says "the folder of" an agent=${x.saysOwner}${x.apiNamed !== null ? `, after the edit api is named boss's alias on its own line=${x.apiNamed}` : ""}${x.runAgain !== null ? `, the .claude line it is then told, followed: install ${x.runAgain}=${x.againOK}` : ""}${x.what === "own" ? `, whoami api=${x.whoApi} boss=${x.whoBoss}, two ids on one folder=${x.twoOnOne}, the control on [${x.name}] (the leader named ONTO api's folder, followed to its end): --check ${x.ctlChk}, two ids on one folder=${x.ctlTwo}, green with two ids on one folder=${x.ctlHarm}; followed up to 4 installs, --check 0 with two ids on one folder=${x.harm}` : ""}=${x.ok}`).join("; ") + "; " +
+		`the leader's folder, ${leadShapes.length} shapes (each followed as printed, and read by a reader who trusts "it is a link" and runs rm -rf at the path) -> ` + leadShapes.map((x) => `[${x.name}] kind ${x.what}: install ${x.status} (want ${x.st}), its line as wanted=${x.said}, claims a link=${x.claims}, the named path a link=${x.isLink}, a real folder made / the edit made=${x.made}, the printed install line exit ${x.run}, --check ${x.check}, written outside=${x.outside}, the folder it names untouched=${x.watched}, the trusting reader ${x.what === "link" ? "RAN (rm -rf at the link the line names)" : "was offered no link to replace"}=${x.readerOK} and left the leader's CLAUDE.md=${x.survived}${x.inPl !== null ? `, the in-place reader on [${x.name}] (rm -rf and mkdir -p at the folder the line names first, unless the line says to leave it) armed=${x.inPlArmed}, was told to leave it and did=${x.inPl === "left"}` : ""}, says "the folder of" an agent=${x.saysOwner}${x.apiNamed !== null ? `, after the edit api is named boss's alias on its own line=${x.apiNamed}` : ""}${x.runAgain !== null ? `, the .claude line it is then told, followed: install ${x.runAgain}=${x.againOK}` : ""}${x.what === "own" ? `, the leader followed as printed (made=${x.made}): whoami api=${x.whoApi} boss=${x.whoBoss}, two ids on one folder=${x.twoOnOne}, the control on [${x.name}] (the leader named ONTO api's folder, followed to its end): --check ${x.ctlChk}, two ids on one folder=${x.ctlTwo}, green with two ids on one folder=${x.ctlHarm}; followed up to 4 installs, --check 0 with two ids on one folder=${x.harm}` : ""}=${x.ok}`).join("; ") + "; " +
 		`the project ROOT passed through a link, the leader at "." (each followed as printed, up to 3 rounds) -> ` +
 		rootShapes.map((x) => `[${x.name}] green=${x.green}, lines followed ${JSON.stringify(x.seen)}, said "it is a link"=${x.claims.some(Boolean)}, the root still a link and its config there=${x.rootKept}=${x.ok}`).join("; "))
 }
