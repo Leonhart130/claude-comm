@@ -6041,7 +6041,9 @@ from one fact: the kitty was spawned as a plain CHILD of the suite.**
   it, the pick the old code made) - **ARMS THE MARK**, the one case where the sort cannot help; reopen must launch with NO socket (`launch.mjs` then
   runs `kitten @ launch` with no `--to` and no `KITTY_LISTEN_ON`, which a real kitten answers from a controlling terminal a timer has not got: a
   refusal, "no kitty answers", told - never a window in the bench). **"Not the bench, the other one"** - the bench and the oldest unmarked real kitty
-  answer (control: `windows()[0]` is the bench, tmpfs lists the newest first, else NOT ARMED) - the launch goes to the other, exactly; the mark and the
+  answer (control: `windows()` lists exactly those two; whether the bench is FIRST is printed, never gating - the third fix round, 12-08: a tmpfs listed
+  the owner's socket before the bench in a mutate run, `exchange/ram-4/RESULT.md`, and the old gating order reddened A132 from outside its property;
+  such a run's leg does not tell the first-socket pick from the right one, so the mark's arming is the first leg's, plus the 9 mutants there) - the launch goes to the other, exactly; the mark and the
   sort BOTH cover it, so dropping only one survives it (expected; a mutant that drops the mark reddens the first leg only). **The sort alone has no leg:**
   it needs two real unmarked kitties on the machine, which a fixture cannot make without starting one - named, not built. Neither leg is reddened by a
   kitty outside its own list.
