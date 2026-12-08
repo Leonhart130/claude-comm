@@ -11364,9 +11364,11 @@ else fs.appendFileSync(told,line+"\\n")
 	const FOREIGN = { launch: ["--keep-focus", "--match", "--next-to", "--to", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--permission-mode"], close: ["--match", "--to", "--root", "--json", "--after-turn", "--verify"],
 		wake: ["--match", "--to", "--ansi", "--add-cursor", "--add-wrap-markers"], claim: ["--agent-root"], restart: ["--by"], handoff: ["--porcelain", "--short", "--stdin"], ledger: [], usage: ["--ref", "--kind", "--note"],
 		pair: ["--kind", "--note"], "relay-due": ["--agent-root"], team: ["--json", "--bare"], reopen: ["--to", "--match", "--kind", "--ref", "--note", "--from", "--agent", "--model", "--effort", "--prompt", "--os-window", "--minimized", "--reopen", "--print", "--user", "--collect", "--quiet"] }
-	// the argv of a call to systemctl, taken out of the scan: its flags are systemctl's by where they stand, and a tool's own flag of the same
-	// spelling stays named (round 11, N6)
-	const sysctl92 = (src) => src.replace(/\b(?:spawnSync|spawn|execFileSync|execFile)\(\s*["']systemctl["']\s*,\s*\[[^\]]*\]/g, "systemctl()")
+	// the flags standing AS ELEMENTS of the argv of a call to systemctl (a literal after `[` or `,`, before `,` or `]`) are taken out of the scan: they
+	// are systemctl's by where they stand, and a tool's own flag of the same spelling stays named (round 11, N6). Fix round 1 (REVIEW-notice-cut-11 N1):
+	// it fails CLOSED - a flag read INSIDE the argv (`ARGV.includes("--x") ? ...`, `opt("--x")`) is no element and stays scanned, and the argv ends on
+	// its own LINE, so a `spawnSync("systemctl", [` in a comment (no `]` after it on its line) strips nothing of the code below
+	const sysctl92 = (src) => src.replace(/\b(?:spawnSync|spawn|execFileSync|execFile)\(\s*["']systemctl["']\s*,\s*\[[^\]\n]*\]/g, (m) => m.replace(/(?<=[\[,]\s*)["']--[a-z][a-z0-9-]+["'](?=\s*[,\]])/g, "0"))
 	const undocumented = (src, foreign) => { const head = src.slice(0, src.indexOf("*/"))
 		return [...new Set([...sysctl92(src).matchAll(/["'](--[a-z][a-z0-9-]+)["']/g)].map((m) => m[1]))].filter((f) => f !== "--help" && !head.includes(f) && !foreign.includes(f)) }
 	const gaps = {}
@@ -11377,6 +11379,9 @@ else fs.appendFileSync(told,line+"\\n")
 	const reopenSrc92 = readFileSync(join(PKG, "bin", "reopen.mjs"), "utf8")
 	const tiedStripped = sysctl92(reopenSrc92) !== reopenSrc92 && !undocumented(reopenSrc92 + '\nspawnSync("systemctl", ["--user", "--a92sys"], {})\n', FOREIGN.reopen).includes("--a92sys")
 	const ctlOwnAll = undocumented(reopenSrc92 + '\nconst a92 = ARGV.includes("--all")\n', FOREIGN.reopen).includes("--all")
+	// fix round 1 (N1): the two ways the tie could fail OPEN, each armed - an own flag read inside a systemctl argv, and one after a `[` that a comment leaves unclosed
+	const ctlInline = undocumented(reopenSrc92 + '\nspawnSync("systemctl", ["--user", ARGV.includes("--a92in") ? "start" : "status"], {})\n', FOREIGN.reopen).includes("--a92in")
+	const ctlComment = undocumented(reopenSrc92 + '\n// spawnSync("systemctl", [\nconst a92cm = ["--a92cm", "x"]\n', FOREIGN.reopen).includes("--a92cm")
 
 	const r92 = mkdtempSync(join(tmpdir(), "comm-attack-docs-"))
 	atExit(() => { try { rmSync(r92, { recursive: true, force: true }) } catch {} })
@@ -11447,10 +11452,10 @@ else fs.appendFileSync(told,line+"\\n")
 	const told = s1.includes(`Claude Toolbox is now ${label}`) && s1.includes(firstLine.trim().slice(0, 60)), once = !s2.includes("Claude Toolbox is now")
 
 	check("A92 every command and every setting is documented by the code itself, --help does nothing else, and each agent is told what changed",
-		!Object.keys(gaps).length && ctlCaught && tiedStripped && ctlOwnAll && !commGaps.length && helpRuns.every((h) => h.ok) && commHelp.status === 0 && /comm send/.test(commHelp.stdout || "") && helpAnywhere.status === 0 && /comm send/.test(helpAnywhere.stdout || "") &&
+		!Object.keys(gaps).length && ctlCaught && tiedStripped && ctlOwnAll && ctlInline && ctlComment && !commGaps.length && helpRuns.every((h) => h.ok) && commHelp.status === 0 && /comm send/.test(commHelp.stdout || "") && helpAnywhere.status === 0 && /comm send/.test(helpAnywhere.stdout || "") &&
 			quiet && recorderRecords && !notInReadme.length && !!entry && told && once &&
 			shipped.length >= 13 && keys92.length >= 5 && !keysUndoc.length && keyCtl && headerSettings.length >= 5 && !settingNotInReadme.length,
-		`(1) options neither in their tool's header nor declared foreign: ${Object.keys(gaps).length ? JSON.stringify(gaps) : "none"}; positive control, one more parsed flag is named=${ctlCaught}, a flag in a systemctl argv is no gap=${tiedStripped}, reopen's own --all (outside it) is named=${ctlOwnAll}; ` +
+		`(1) options neither in their tool's header nor declared foreign: ${Object.keys(gaps).length ? JSON.stringify(gaps) : "none"}; positive control, one more parsed flag is named=${ctlCaught}, a flag in a systemctl argv is no gap=${tiedStripped}, reopen's own --all (outside it) is named=${ctlOwnAll}, an own flag read inline in a systemctl argv is named=${ctlInline}, a flag after an unclosed [ in a comment is named=${ctlComment}; ` +
 		`(2) comm flags missing from their help line: ${commGaps.join(", ") || "none"}; ` +
 		`(3) --help exits 0 with its usage: ${helpRuns.filter((h) => !h.ok).map((h) => h.t).join(",") || `all ${helpRuns.length}`}, comm --help=${commHelp.status === 0}, comm help outside any project=${helpAnywhere.status === 0}; nothing done (no kitten call, mail still waiting, no wake/close record)=${quiet}; positive control, the recorder records a real wake=${recorderRecords}; ` +
 		`(4) lines missing from the generated README: ${notInReadme.length ? notInReadme.slice(0, 3).join(" | ") : "none"}; ` +
@@ -12365,6 +12370,8 @@ else fs.appendFileSync(told,line+"\\n")
 //       never does - the line is obeyed to its end on a fresh copy and never reaches --check 0 with two ids on one folder; it says "make a NEW
 //       folder, leave '<dir>' as it is", and a reader who acts in place there leaves api's (the leader's) CLAUDE.md; the control that names the
 //       leader ONTO api's folder is seen (t10_own_onto_api); NR (lead -> .) gets the link line.
+//       Fix round 1 (REVIEW-notice-cut-11): "another agent's folder" is the bus's LEXICAL rule (LK, AA, RA: an id that only REALPATHS to the leader's
+//       folder is no owner - the edit, as ever); the control (the leader named ONTO api's folder, followed to its end) is judged on EVERY own row.
 //   (3) also: the .comm/README.md reference block (N3), the --release hint on a kit whose bus differs from its last note (S1); round 9:
 //       the README's --check and --add-agent lines run as printed from a kit path holding a quote and $(...).
 //   (5b) also: a U+2029 name, a drifted agent folder named with U+2028, an alias of no agent (S1).
@@ -12859,7 +12866,6 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 	// round 11 (N1 and S1's helpers): the roster's two ids and whom the bus says each speaks for, read from the bus's own whoami
 	const ownState8 = (R) => { const cNow = JSON.parse(readFileSync(join(R, ".comm", "config.json"), "utf8")), realOf = (id) => { try { return realpathSync(resolve(R, cNow.agents[id])) } catch { return null } }
 		return { whoApi: who142(R, realOf("api")), whoBoss: who142(R, realOf("boss")), twoOnOne: realOf("api") === realOf("boss") || realOf("boss") === null } }
-	const ownGood8 = (st) => st.whoApi === "api" && st.whoBoss === "boss" && st.twoOnOne === false
 	// the leader's line, FOLLOWED as printed round after round (up to n installs): the roster edit, the .claude replaced by a real folder, the NEW folder named
 	// - what a reader who obeys every line does. The harm S1 forbids is its END: --check 0 with two ids on one folder
 	const followRounds8 = (R, n) => {
@@ -12901,6 +12907,11 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 		// round 11 (S1, the over-fire): the leader's folder is INSIDE api's folder, or only its .claude leads into api's: not api's folder - the edit, never "the folder of 'api'"
 		["P10: api owns packages, the leader apps/lead is a folder INSIDE it (really packages/lead)", "edit", 1, (B) => { const R = mkRoot(B); mkdirSync(join(R, "packages"), { recursive: true }); symlinkSync("packages", join(R, "apps")); return { R, boss: "apps/lead", api: "packages", marker: join(R, "packages", "lead", "CLAUDE.md"), want: "packages/lead" } }],
 		["CL: the leader's own folder packages/lead, its .claude a link INTO api's .claude (the edit, then the .claude line)", "edit", 1, (B) => { const R = mkRoot(B); mkdirSync(join(R, "packages", "lead"), { recursive: true }); mkdirSync(join(R, "api", ".claude"), { recursive: true }); symlinkSync("../../api/.claude", join(R, "packages", "lead", ".claude")); symlinkSync("packages", join(R, "apps")); return { R, boss: "apps/lead", marker: join(R, "packages", "lead", "CLAUDE.md"), want: "packages/lead", again: true } }],
+		// fix round 1 (REVIEW-notice-cut-11 S1): api's path reaches the leader's folder only through a link of ITS OWN - the bus names a folder by the LEXICAL path
+		// (whoami; install's speaksFor), so api is no owner of it: the edit, never "the folder of 'api'"; after it api is named boss's alias on its own line (stays)
+		["LK: the leader apps/lead (really packages/lead), api named lead2, a link of its own onto that folder", "edit", 1, (B) => { const R = mkRoot(B); mkdirSync(join(R, "packages", "lead"), { recursive: true }); symlinkSync("packages", join(R, "apps")); symlinkSync("packages/lead", join(R, "lead2")); return { R, boss: "apps/lead", api: "lead2", marker: join(R, "packages", "lead", "CLAUDE.md"), want: "packages/lead", stays: true } }],
+		["AA: the leader apps/lead (really packages/lead), api named apps2/lead, apps2 a link of its own onto packages", "edit", 1, (B) => { const R = mkRoot(B); mkdirSync(join(R, "packages", "lead"), { recursive: true }); symlinkSync("packages", join(R, "apps")); symlinkSync("packages", join(R, "apps2")); return { R, boss: "apps/lead", api: "apps2/lead", marker: join(R, "packages", "lead", "CLAUDE.md"), want: "packages/lead", stays: true } }],
+		["RA: the root passed through a link Rl, the leader apps/lead (really packages/lead), api named by an absolute path through Rl", "edit", 1, (B) => { const { Rr, Rl } = throughLink(B); mkdirSync(join(Rr, "packages", "lead"), { recursive: true }); symlinkSync("packages", join(Rr, "apps")); return { R: Rl, boss: "apps/lead", api: join(Rl, "packages", "lead"), marker: join(Rr, "packages", "lead", "CLAUDE.md"), want: "packages/lead", stays: true } }],
 		// round 11 (N5): a leader's folder that is a link ONTO the root is not the root: the link line, as it is said of any link
 		["NR: lead -> . (the leader's folder is a link onto the ROOT itself)", "link", 1, (B) => { const R = mkRoot(B); symlinkSync(".", join(R, "lead")); return { R, boss: "lead", marker: join(R, "CLAUDE.md") } }],
 		// round 10 (S1's `kind === "alias"` term): `why` is also the error CODE of a .claude linked to nothing - never an agent. Said only: the edit as round 9 had it
@@ -12926,8 +12937,9 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 			if (what === "link" || what === "claude") { const a = unq(at); try { isLink = lstatSync(a).isSymbolicLink() } catch {}; if (isLink) rmSync(a, { force: true }); mkdirSync(a, { recursive: true }); if (what === "link") mkdirSync(join(a, ".claude"), { recursive: true }); made = !lstatSync(a).isSymbolicLink() }
 			else if (what === "edit" && ev) { const c = JSON.parse(readFileSync(cfgP, "utf8")); c.agents.boss = JSON.parse(ev); writeFileSync(cfgP, JSON.stringify(c)); made = true }
 			else if (what === "own") {   // a real folder of the leader's own inside the printed root, named under "agents" in the printed file
-				const inQ = (/ NEW folder for the leader inside ('(?:[^']|'\\'')*'), leave (?:'(?:[^']|'\\'')*') as it is, and name the new folder under "agents" in ('(?:[^']|'\\'')*')/.exec(line) || []), N = join(unq(inQ[1]), "boss-own")
-				mkdirSync(N); const c = JSON.parse(readFileSync(unq(inQ[2]), "utf8")); c.agents.boss = relative(unq(inQ[1]), N); writeFileSync(unq(inQ[2]), JSON.stringify(c)); made = true
+				const inQ = (/ NEW folder for the leader inside ('(?:[^']|'\\'')*'), leave (?:'(?:[^']|'\\'')*') as it is, and name the new folder under "agents" in ('(?:[^']|'\\'')*')/.exec(line) || [])
+				// fix round 1 (N7): a line that is not the own line writes NOTHING (no path is built from `undefined`, nothing is made relative to the suite's cwd): made stays false, the row is red
+				if (inQ[1] && inQ[2]) { const N = join(unq(inQ[1]), "boss-own"); mkdirSync(N); const c = JSON.parse(readFileSync(unq(inQ[2]), "utf8")); c.agents.boss = relative(unq(inQ[1]), N); writeFileSync(unq(inQ[2]), JSON.stringify(c)); made = true }
 			}
 		} catch {}
 		const printed = cmds142(i.out)[0] || null, run = printed && made ? sh142(printed) : null
@@ -12938,23 +12950,26 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 			const aA = (/a real folder at ('(?:[^']|'\\'')*'), not a link/.exec(lineAgain) || [])[1]
 			if (aA) { try { const pA = unq(aA); if (lstatSync(pA).isSymbolicLink()) rmSync(pA, { force: true }); mkdirSync(pA, { recursive: true }) } catch {} runAgain = cmds142(oA.out)[0] ? sh142(cmds142(oA.out)[0]) : null }
 		}
-		const againOK = !m.again || (runAgain === 0 && lineAgain === `${head}give it a .claude of its own: a real folder at ${q142(join(realL, ".claude"))}, not a link, then install again:`)
+		const againOK = !m.again || (runAgain === 0 && lineAgain === `${head}give it a .claude of its own: a real folder at ${q142(join(resolve(R, m.want), ".claude"))}, not a link, then install again:`)
 		const c = inst142(R, "--check")
+		// fix round 1 (S1): after the edit api is named boss's alias on its own line, and stays dead (install 1, --check 1 below)
+		const apiNamed = m.stays && made ? /'api' \([^\n]*\) has its \.claude at [^\n]*: its hook speaks for 'boss', another agent of this roster/.test(inst142(R).out) : null
 		const outside = m.out ? existsSync(join(realL, ".claude")) || existsSync(join(m.out, ".claude")) : false
 		const watched = m.watch ? tree142(m.watch) === watchBefore : true
 		// S1, followed: two ids never on one folder, api's stub still speaks for api (the bus's own whoami) and the leader's for itself
-		let whoApi = null, whoBoss = null, twoOnOne = null, harm = null, ctlRed = null, ctlHarm = null
+		let whoApi = null, whoBoss = null, twoOnOne = null, harm = null, ctlHarm = null
 		if (what === "own") {
 			({ whoApi, whoBoss, twoOnOne } = ownState8(R))
-			// round 11 (S1): the line OBEYED to its end, on a fresh copy - up to 4 installs - never reaches --check 0 with two ids on one folder. Its controls (N4):
-			// the leader named ONTO api's folder (what t10_own_onto_api does to the follower above) is seen by ownGood8, and - api's .claude being dead - followed
-			// to its end IS green with two ids on one folder, so the probe can see the harm
+			// round 11 (S1): the line OBEYED to its end, on a fresh copy - up to 4 installs - never reaches --check 0 with two ids on one folder. Its control (N4,
+			// fix round 1 S2): the leader named ONTO api's folder (what t10_own_onto_api does to the follower above), followed to its end, IS green with two ids
+			// on one folder, so the probe can see the harm
 			const B3 = mkdtempSync(join(r142, "lh-")), m3 = build(B3); project142(m3.R, roster8(m3))
 			const h3 = followRounds8(m3.R, 4); harm = h3.status === 0 && ownState8(m3.R).twoOnOne
+			// fix round 1 (REVIEW-notice-cut-11 S2): the control is the harm judge itself, on EVERY own row - the leader named ONTO api's folder, followed to its end,
+			// IS green with two ids on one folder. Without the edit below the line is the own line, a NEW folder is made, and this is false: it cannot be constant
 			const B4 = mkdtempSync(join(r142, "lc-")), m4 = build(B4); project142(m4.R, roster8(m4))
 			{ const c4 = JSON.parse(readFileSync(join(m4.R, ".comm", "config.json"), "utf8")); c4.agents.boss = m4.api; writeFileSync(join(m4.R, ".comm", "config.json"), JSON.stringify(c4)) }
-			inst142(m4.R); ctlRed = !ownGood8(ownState8(m4.R))
-			if (m.dead) { const h4 = followRounds8(m4.R, 4); ctlHarm = h4.status === 0 && ownState8(m4.R).twoOnOne }
+			const h4 = followRounds8(m4.R, 4); ctlHarm = h4.status === 0 && ownState8(m4.R).twoOnOne
 		}
 		// READ by the trusting reader, on a fresh copy of the shape: the leader's real folder (its marker) survives
 		const B2 = mkdtempSync(join(r142, "lr-")), m2 = build(B2); project142(m2.R, roster8(m2)); writeFileSync(m2.marker, "# the leader's own notes\n")
@@ -12966,11 +12981,11 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 		// round 10 (N5): the trusting reader RAN on every row whose line claims a link - without it `survived` is a promise nothing kept
 		const readerOK = what === "link" ? rmRan === 0 : q2 === null
 		const inPlOK = inPl === null || (inPlArmed === true && inPl === "left" && survived)
-		const ownProbeOK = what !== "own" || (harm === false && ctlRed === true && (!m.dead || ctlHarm === true))
+		const ownProbeOK = what !== "own" || (harm === false && ctlHarm === true)
 		const ownOK = what !== "own" || (whoApi === "api" && whoBoss === "boss" && twoOnOne === false)
-		const ok = i.status === st && said && claims === (what === "link") && !/remove "boss" from "agents"/.test(i.out) && !outside && watched && survived && readerOK && ownOK && inPlOK && ownProbeOK && (what === "own" || !saysOwner) && againOK &&
-			(what === "cannot" ? c.status === 1 : m.sayOnly || (made && (m.dead ? run === 1 && c.status === 1 : m.again ? runAgain === 0 && c.status === 0 : run === 0 && c.status === 0)))
-		return { name, what, status: i.status, st, said, claims, saysOwner, isLink, made, run, runAgain, againOK, check: c.status, outside, watched, survived, rmRan, readerOK, inPl, inPlArmed, whoApi, whoBoss, twoOnOne, harm, ctlRed, ctlHarm, dead: !!m.dead, line, want, ok }
+		const ok = i.status === st && said && claims === (what === "link") && !/remove "boss" from "agents"/.test(i.out) && !outside && watched && survived && readerOK && ownOK && inPlOK && ownProbeOK && (what === "own" || !saysOwner) && againOK && (!m.stays || apiNamed === true) &&
+			(what === "cannot" ? c.status === 1 : m.sayOnly || (made && (m.dead || m.stays ? run === 1 && c.status === 1 : m.again ? runAgain === 0 && c.status === 0 : run === 0 && c.status === 0)))
+		return { name, what, status: i.status, st, said, claims, saysOwner, apiNamed, isLink, made, run, runAgain, againOK, check: c.status, outside, watched, survived, rmRan, readerOK, inPl, inPlArmed, whoApi, whoBoss, twoOnOne, harm, ctlHarm, dead: !!m.dead, line, want, ok }
 	})
 	const leadLinkOK = leadShapes.every((x) => x.ok) && leadShapes.filter((x) => x.what === "link").every((x) => x.isLink)
 	// round 10 (REVIEW-notice-cut-9 S2): "it is a link" is said of no ROOT. The root passed to install through a link (the path every printed
@@ -13014,7 +13029,7 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 		`control, a plain nested agent's choice 1 as before=${plainOK}; ` +
 		`a team's HEAD with a .claude linked to nothing -> install exit ${th1.status}, choice 1 ${JSON.stringify(thM[1] || "NOT FOUND")} names "teams" (where it leads a team)=${!!thM[2]}, applied as printed -> install ${th2.status}, IGNORED=${/"teams" is IGNORED/.test(th2.out)}, --check ${th3.status}, teams ${JSON.stringify(thTeams)}=${headOK}; ` +
 		`a NESTED leader -> install exit ${nl1.status}, its line says to move the bus aside=${nlSaid}, moved and run as printed -> exit ${nlRun}, --check ${nl2.status}=${nestedLeadOK}; ` +
-		`the leader's folder, ${leadShapes.length} shapes (each followed as printed, and read by a reader who trusts "it is a link" and runs rm -rf at the path) -> ` + leadShapes.map((x) => `[${x.name}] kind ${x.what}: install ${x.status} (want ${x.st}), its line as wanted=${x.said}, claims a link=${x.claims}, the named path a link=${x.isLink}, a real folder made / the edit made=${x.made}, the printed install line exit ${x.run}, --check ${x.check}, written outside=${x.outside}, the folder it names untouched=${x.watched}, the trusting reader ${x.what === "link" ? "RAN (rm -rf at the link the line names)" : "was offered no link to replace"}=${x.readerOK} and left the leader's CLAUDE.md=${x.survived}${x.inPl !== null ? `, the in-place reader (rm -rf and mkdir -p at the folder the line names first, unless the line says to leave it) armed=${x.inPlArmed}, was told to leave it and did=${x.inPl === "left"}` : ""}, says "the folder of" an agent=${x.saysOwner}${x.runAgain !== null ? `, the .claude line it is then told, followed: install ${x.runAgain}=${x.againOK}` : ""}${x.what === "own" ? `, whoami api=${x.whoApi} boss=${x.whoBoss}, two ids on one folder=${x.twoOnOne}, the control, the leader named ONTO api's folder, is seen=${x.ctlRed}${x.dead ? ` and followed to its end it IS green with two ids on one folder=${x.ctlHarm}` : ""}; followed up to 4 installs, --check 0 with two ids on one folder=${x.harm}` : ""}=${x.ok}`).join("; ") + "; " +
+		`the leader's folder, ${leadShapes.length} shapes (each followed as printed, and read by a reader who trusts "it is a link" and runs rm -rf at the path) -> ` + leadShapes.map((x) => `[${x.name}] kind ${x.what}: install ${x.status} (want ${x.st}), its line as wanted=${x.said}, claims a link=${x.claims}, the named path a link=${x.isLink}, a real folder made / the edit made=${x.made}, the printed install line exit ${x.run}, --check ${x.check}, written outside=${x.outside}, the folder it names untouched=${x.watched}, the trusting reader ${x.what === "link" ? "RAN (rm -rf at the link the line names)" : "was offered no link to replace"}=${x.readerOK} and left the leader's CLAUDE.md=${x.survived}${x.inPl !== null ? `, the in-place reader on [${x.name}] (rm -rf and mkdir -p at the folder the line names first, unless the line says to leave it) armed=${x.inPlArmed}, was told to leave it and did=${x.inPl === "left"}` : ""}, says "the folder of" an agent=${x.saysOwner}${x.apiNamed !== null ? `, after the edit api is named boss's alias on its own line=${x.apiNamed}` : ""}${x.runAgain !== null ? `, the .claude line it is then told, followed: install ${x.runAgain}=${x.againOK}` : ""}${x.what === "own" ? `, whoami api=${x.whoApi} boss=${x.whoBoss}, two ids on one folder=${x.twoOnOne}, the control on [${x.name}] (the leader named ONTO api's folder, followed to its end) is green with two ids on one folder=${x.ctlHarm}; followed up to 4 installs, --check 0 with two ids on one folder=${x.harm}` : ""}=${x.ok}`).join("; ") + "; " +
 		`the project ROOT passed through a link, the leader at "." (each followed as printed, up to 3 rounds) -> ` +
 		rootShapes.map((x) => `[${x.name}] green=${x.green}, lines followed ${JSON.stringify(x.seen)}, said "it is a link"=${x.claims.some(Boolean)}, the root still a link and its config there=${x.rootKept}=${x.ok}`).join("; "))
 }
