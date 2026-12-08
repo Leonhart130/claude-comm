@@ -36,7 +36,7 @@ dépôt, aucune n'est une intuition. `FINDINGS.md` (25 défauts) est le gisement
 | 🔴 **I** | 🔴 **JE POSE UNE CONDITION SUR UN MAILLON QUI N'EST PAS CELUI QUE JE JUGE** | `systemd-run --scope` rend **exit 0** pendant que la suite écrit `✗ 8 lignes non rougies` · **2026-09-11, deux de plus le même jour** : le rapport de tâche du harnais annonce *« exit code 0 »* pour une suite qui rend **1** — le 0 était celui du `tail` en bout de chaîne ; et le pair de `atlas` chaîne `contrôle && effacement` sur une base de PRODUCTION, **le contrôle rend 2 rouges, donc l'effacement ne tourne jamais** et le jeu d'essai reste sur la vraie base. ⭐ **Sa formulation est plus large que la mienne et je la prends : un contrôle et son MÉNAGE ne se chaînent jamais par `&&` — c'est précisément quand le contrôle échoue qu'il faut que le ménage tourne** | **§4** · terrain 2026-09-11 |
 | 🔴 **H** | 🔴 **JE CONCLUS « ABSENT » SUR UN AFFICHAGE QUE J'AI MOI-MÊME TRONQUÉ** | `grep … \| head -5` sur un fichier dont la section est ligne 126 : j'annonce deux fois au propriétaire qu'il manque une section qui était écrite, complète, meilleure que ce que je proposais · **2026-11-29** : j'ai cherché l'ancienne phrase entière, un bras en tenait un morceau | **§3** · **§15** |
 | 🔴 **L** | 🔴 **JE FERME UNE MICROSECONDE AVEC UN MÉCANISME QUI DURE DES SECONDES** | Une course de la taille d'un appel système entre un test et un arrêt ; j'ajoute une prise du clavier, puis une attente de 4 s pour elle, et le verrou tenu pendant l'attente laisse passer deux armements à la fois. **Chaque ronde trouvait le défaut dans ma rustine d'avant** | **§14** |
-| 🔴 **M** | 🔴 **JE LANCE UN CODE DANS UNE FORME OÙ SA SOURCE NE TOURNE JAMAIS** | `node -e <code> <suite> <ms>` met la suite en `argv[1]` ; ma copie du même code dans un fichier, lancée par son chemin, y lisait **son propre chemin** et s'est relancée elle-même sans fin, ~300 Mo/s · **§11** : le chemin de `wake.mjs` en `argv[1]` a lancé son `main` dans ce dépôt. **Une copie ou une extraction ne tourne que sous un plafond dur, jusqu'à ce qu'elle soit mesurée** | **§11** · **§18** |
+| 🔴 **M** | 🔴 **JE LANCE UN CODE DANS UNE FORME OÙ SA SOURCE NE TOURNE JAMAIS** | `node -e <code> <suite> <ms>` met la suite en `argv[1]` ; ma copie du même code dans un fichier, lancée par son chemin, y lisait **son propre chemin** et s'est relancée elle-même sans fin, ~300 Mo/s · **§11** : le chemin de `wake.mjs` en `argv[1]` a lancé son `main` dans ce dépôt. **Une copie ou une extraction ne tourne que sous un plafond dur, jusqu'à ce qu'elle soit mesurée** | **§11** · **§18** · **§20** |
 | 🔴 **N** | 🔴 **MA RÈGLE COUVRE UNE RESSOURCE, ET JE FABRIQUE LA PRESSION SUR UNE AUTRE** | L'accord avec work borne la **mémoire** ; mon brief de triage A126 (12-01) demandait « 4 boucles `for(;;)` » pour voir un bras sous charge **CPU**, sur la machine où le propriétaire travaille. Le sous-agent en a lancé **12 sur 12 cœurs** (12-02 vers 09h, charge 20). Rien ne l'interdisait par écrit, et c'est exactement le « jamais large pendant qu'il travaille ». **Un brief ne demande jamais de fabriquer une charge (CPU, mémoire, disque) sur cette machine** ; la pression se mesure quand elle arrive, elle ne se crée pas | 2026-12-02, rapport du triage A126 ; brief de la session `cb8572c0` |
 
 ---
@@ -710,3 +710,18 @@ une lettre (143) à corriger par une autre (144).
 affiche, et la ligne `gate` avertit quand la dernière contre-épreuve est plus vieille que la dernière livraison ; (2) une durée
 annoncée dans une lettre vient de cette mesure, sinon « jamais mesurée » ; (3) les bras qui ne portent pas sur la suite font
 tourner une suite-témoin de quelques secondes dans leur fixture, et la contre-épreuve redevient courte, puis est mesurée.
+
+## §20 — Deux exécutions dans la mauvaise forme en une session, la seconde arrêtée par le classifieur, pas par moi. 2026-12-08
+
+**Forme M, deux fois.** (1) Pour réécrire `STATUS.md`, un `node -e '<code>' a.md b.md` lisait `process.argv.slice(2)` : sous `-e`,
+les arguments commencent en `argv[1]` — l'exemple même de la ligne M. Il a levé une exception avant d'écrire : coût nul, par chance
+de l'ordre des instructions. (2) Pour lire `busPrint()`, j'ai tapé `node -e 'import("./install.mjs")'` : un import **exécute** le
+script, donc l'installeur aurait tourné sur ce dépôt. Ma mémoire le dit (« an import is an execution ») ; le classifieur de
+permissions l'a refusé, moi non.
+
+**Ce qui l'a laissé passer** : les deux étaient des « petites lectures » entre deux étapes de livraison, tapées sans relire la forme.
+La règle existait par écrit et n'a rien arrêté — comme §17 et §18.
+
+**La garde, à construire (pas armée, je le nomme)** : un hook `PreToolUse` sur Bash qui refuse `node -e` contenant `import(` ou
+`require(` d'un chemin de ce dépôt hors `node:`, et qui avertit sur `process.argv.slice(2)` sous `-e`. Sa contre-épreuve : les deux
+commandes de ce jour, verbatim, doivent être refusées ; `node --check` et `node -e 'require("fs")…'` passent.
