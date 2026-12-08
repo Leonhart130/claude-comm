@@ -1720,7 +1720,7 @@ const sayNested = () => {
 		const ownerOf = (me, real) => Object.keys(cfg.agents).find((o) => o !== me && resolve(realRoot, cfg.agents[o] || ".") === real) ?? null
 		const owner = id === cfg.leader && viaLink ? ownerOf(id, realDir) : null
 		if (id === cfg.leader) console.error(`      it is this project's leader ("leader" in ${shq(cfgPath)}): it cannot be taken off the roster - ` +
-			(dirIsLink && realDir !== null && dir !== ROOT ? `give it a real folder at ${shq(dir)} (it is a link to ${shq(realDir)}) and a .claude of its own there`
+			(dirIsLink && realDir !== null && dir !== ROOT ? `give it a real folder at ${shq(dir)} (it is a link to ${shq(realDir)}): remove the link itself with rm ${shq(dir)} (no -r, no trailing slash), make the real folder, and a .claude of its own there`
 				: kind === "nested" ? `move ${shq(join(met, ".comm"))} aside (it holds that project's mail)`
 				: owner !== null ? `its folder ${shq(dir)} is reached through a link and is really ${shq(realDir)}, the folder of ${shq(owner)}, another agent of this roster: it cannot be the leader's too, so make a NEW folder for the leader inside ${shq(ROOT)}, leave ${shq(dir)} as it is, and name the new folder under "agents" in ${shq(cfgPath)}`
 				: viaLink && realRel !== null ? `its folder ${shq(dir)} is reached through a link and is really ${shq(realDir)}: in ${shq(cfgPath)} change ${JSON.stringify(id)} under "agents" from ${JSON.stringify(cfg.agents[id])} to ${JSON.stringify(realRel)}, and give it a .claude of its own there`

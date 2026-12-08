@@ -11354,6 +11354,8 @@ else fs.appendFileSync(told,line+"\\n")
 // close record appears; (4) the field README a real install writes carries every one of those lines; (5) an agent is
 // told a new version's changelog entry at its first start on it, and only once; (6) every setting the shipped code reads
 // is in the README's "Every setting". Positive controls on (1), (3) and (6).
+// NAMED limit (round 11 N2, the scanner's parser rounds are closed): the tie knows only the literal "systemctl"; a call through a const or
+// a wrapper makes A92 name systemctl's own flags as the tool's (a misattribution, fail-closed: red, never green).
 {
 	// kitty's own (launch, close, wake); wake's, which close passes on; close's own detached closer and probe; comm
 	// whoami's (claim); restart-signal's (restart); git's (handoff); comm send's (usage, a crossing's message; pair's bells);
@@ -12946,7 +12948,7 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 		const i = inst142(R), watchBefore = m.watch ? tree142(m.watch) : null
 		const leaderLine = (o) => o.out.split("\n").map((l) => l.trim()).find((l) => l.startsWith("it is this project's leader")) || ""
 		const line = leaderLine(i), head = `it is this project's leader ("leader" in ${q142(cfgP)}): it cannot be taken off the roster - `
-		const want = { link: `${head}give it a real folder at ${q142(dir)} (it is a link to ${q142(realL)}) and a .claude of its own there, then install again:`,
+		const want = { link: `${head}give it a real folder at ${q142(dir)} (it is a link to ${q142(realL)}): remove the link itself with rm ${q142(dir)} (no -r, no trailing slash), make the real folder, and a .claude of its own there, then install again:`,
 			claude: `${head}give it a .claude of its own: a real folder at ${q142(join(dir, ".claude"))}, not a link, then install again:`,
 			edit: `${head}its folder ${q142(dir)} is reached through a link and is really ${q142(realL)}: in ${q142(cfgP)} change "boss" under "agents" from ${JSON.stringify(m.boss)} to ${JSON.stringify(m.want)}, and give it a .claude of its own there, then install again:`,
 			own: `${head}its folder ${q142(dir)} is reached through a link and is really ${q142(realL)}, the folder of ${q142("api")}, another agent of this roster: it cannot be the leader's too, so make a NEW folder for the leader inside ${q142(R)}, leave ${q142(dir)} as it is, and name the new folder under "agents" in ${q142(cfgP)}, then install again:`,
