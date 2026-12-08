@@ -59,6 +59,12 @@ already have.
 
 
 
+
+## 2026-11-29.6 — bus print `f407fa123045` — 2026-12-08
+
+- **A bus tool run by a path that goes through a symlink now does its work.** Until this release, `node <a path through a link>/.comm/bin/comm.mjs send <agent> --ref <file>` exited 0, printed nothing and sent nothing - no message, no error. The same held for `team.mjs`, `wake.mjs`, `usage.mjs`, `relay-due.mjs`, `relay-guard.mjs`, `session-registry.mjs` and `restart-signal.mjs`, and for `restart-signal.mjs` run from a real folder whose name holds a space or a `%`. Your hooks were never affected: they reach the bus by its real path. Run by `node .comm/bin/comm.mjs` from your own folder, nothing changes for you. If you ever saw a `send` print nothing and its recipient never got the message, this was the cause; it now delivers.
+- **When `install` tells the maintainer that a leader's folder is a link, its line now names the safe act**: remove the link itself with `rm '<folder>'` - no `-r`, no trailing slash (`rm -rf '<folder>/'` empties the folder the link points to) - then make a new real folder. Only whoever runs `install` sees these lines.
+
 ## 2026-11-29.5 — bus print `abc56b762041` — 2026-12-08
 
 - **A bell left unrung because the bus's own text is still in the recipient's input box now says why.** Its row in `.comm/wake/rings.jsonl` carries `kept`: which of the three conditions withheld the Enter (`cut`, `mayHide`, `hiddenBelow`), each with counts only (rows, whole bells, characters), never the box's text. When the Enter was NOT withheld, the row says `enterStayed` instead: the Enter was sent (send-text exit 0) and the bus's text still read a moment later, which is what was seen, not proof that the key landed. The decision to ring is unchanged; only the record says more.
