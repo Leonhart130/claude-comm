@@ -9239,9 +9239,9 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 			const ran = runOf(c, { KITTY_LISTEN_ON: dead })
 			// the set gates (the switch file worked, the world is the leg's own) and the leg's world must hold what its name says; the ORDER is not gated (above)
 			ok132[ctlKey] = !unarmed && !!bench132 && listed.length === allow.length && allow.every((s) => listed.includes(s))
-			ok132[key] = !!bench132 && fkLaunches().length === 1 && launchSocks().length === 1 && launchSocks()[0] === expectLaunch(listed)
+			ok132[key] = !unarmed && !!bench132 && fkLaunches().length === 1 && launchSocks().length === 1 && launchSocks()[0] === expectLaunch(listed)
 			if (!ok132[ctlKey] || !ok132[key])
-				console.log(`     A132 S3 ${key}${unarmed ? ` NOT ARMED (${unarmed})` : ""}: ${JSON.stringify({ bench: bench132 && bench132.sock, other: other132, allow, listed, launched: launchSocks(), launches: fkLaunches().length, ran: (ran.stdout || "").slice(-200), err: (ran.stderr || "").slice(-200) })}`.slice(0, 900))
+				console.log(`     A132 S3 ${key}${unarmed ? ` NOT ARMED (${unarmed})` : !bench132 ? " NOT ARMED (no bench: bench() gave none)" : ""}: ${JSON.stringify({ bench: bench132 && bench132.sock, other: other132, allow, listed, launched: launchSocks(), launches: fkLaunches().length, ran: (ran.stdout || "").slice(-200), err: (ran.stderr || "").slice(-200) })}`.slice(0, 900))
 			return listed
 		}
 		// the owner's kitty gone: the bench alone answers
@@ -9250,6 +9250,7 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 		const listed2 = legS3(bench132 ? [bench132.sock, ...(other132 ? [other132] : [])] : [], "reopenFallsIntoNoBenchButTheOtherKitty", "theOtherKittyLivesAndBothAreListedExactly",
 			() => (other132 ? `unix:${other132}` : "(none)"), bench132 && !other132 ? "no live unmarked kitty besides the bench: 'the other one' cannot be measured" : "")
 		info132.leg2TellsTheFirstSocketPickApart = !bench132 || !other132 ? "n/a (no bench or no other kitty)"
+			: !ok132.theOtherKittyLivesAndBothAreListedExactly ? "n/a (the listing was not exactly the two sockets: its control is red)"
 			: `${listed2[0] === bench132.sock ? "yes" : "no"} (windows() listed ${listed2.map((s) => basename(s)).join(", ")}: byte order of the names)`
 		rmSync(join(FK, "ls-only"), { force: true })
 		// old enough at a hook: no timer, it opens - the first leg's control, one variable (the age)

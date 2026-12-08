@@ -6030,8 +6030,11 @@ from one fact: the kitty was spawned as a plain CHILD of the suite.**
 - *S3, a real path from this change to a real session:* `reopen.mjs` took `wake.windows()[0]` as "any kitty" when no live socket was carried. `windows()` reads
   `readdirSync("/tmp")`, which Node returns SORTED BY BYTES - corrected 12-08 (`exchange/ram-5/CHECK-fix3-private-bench.md` N1, measured on v24.18.0):
   the review had measured `ls -U`, the kernel's newest-first order (the bench at entry 20, the owner's kitty at 22 552), which is not what
-  `windows()` sees. So the first socket is the one whose pid STRING sorts first, and whenever a bench's did (ram-4's `first-socket` run:
-  `kitty-1298318` before `kitty-1560998`, launched into), a real agent reopened while a suite ran opened as a window of the suite's private kitty - in its cgroup, with the suite's temp `CLAUDE_COMM_RUNTIME` - and died when the suite stopped it.
+  `windows()` sees (the repo knew it: A152's check 6 N1, measured on tmpfs and ext4 - libuv sorts). So the first socket is the one whose pid STRING
+  sorts first; whenever a bench's did - or, whatever the order, the bench was the ONLY live kitty (the owner's killed) - a real agent reopened while a
+  suite ran WOULD open as a window of the suite's private kitty, in its cgroup, with the suite's temp `CLAUDE_COMM_RUNTIME`, and die when the suite
+  stopped it. Shown in the fixture, not seen on a real agent: ram-4's `first-socket` mutant (fake kitten) launched into a bench listed first
+  (`kitty-1298318` before `kitty-1560998`).
   **"No field has one" was wrong: the fields run on this machine and scan the same `/tmp`.** **Fix:** `startKitty` puts `CLAUDE_COMM_BENCH=1` in the
   kitty's OWN environment (read from `/proc/<pid>/environ`: set at its spawn, it cannot be lost when a window closes); `reopen.mjs`'s `anyKitty()`
   skips every socket whose kitty carries it and takes, of the rest, the kitty that STARTED FIRST (`/proc/<pid>/stat` field 22), not the
@@ -6047,9 +6050,10 @@ from one fact: the kitty was spawned as a plain CHILD of the suite.**
   not gated** (fix rounds 3-4, 12-08): Node's byte sort puts the bench first only when its pid string sorts before the other's, which bench pids of
   2-4 million never do against the owner's 1560998 until the pid counter wraps; the old control (`windows()[0]` is the bench) was red on every such
   run from outside its property - the six A153 mutants of ram-4 reddened A132 through it alone. The order decides only whether this leg can tell
-  the old first-socket pick from the right one (printed per run, `info132`); when it cannot, leg 1 alone reddens that pick. Named, not built: a pick
-  that obeys the mark on one socket and takes the first listed among several passes both legs in such a run - the launch goes to the other, exactly; the mark and the
-  sort BOTH cover it, so dropping only one survives it (expected; a mutant that drops the mark reddens the first leg only). **The sort alone has no leg:**
+  the old first-socket pick from the right one (printed per run, `info132`); when it cannot, leg 1 alone reddens that pick. The launch goes to the other,
+  exactly; the mark and the sort BOTH cover it, so dropping only one survives it (expected; a mutant that drops the mark reddens the first leg only).
+  Named, not built: a pick that obeys the mark on one socket and takes the first listed among several passes both legs in a run where the bench is
+  not listed first - here, every run until the pid wrap. **The sort alone has no leg:**
   it needs two real unmarked kitties on the machine, which a fixture cannot make without starting one - named, not built. Neither leg is reddened by a
   kitty outside its own list.
 - *C4, named, not built (the second review):* when the owner's kitty is the NEWEST (restarted after an oomd kill), `anyKitty` takes the OLDEST

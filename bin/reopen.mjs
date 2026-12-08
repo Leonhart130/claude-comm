@@ -407,8 +407,9 @@ function liveSock(v, kit = "") {
 /**
  * "ANY KITTY", WHEN NONE IS AMBIENT (review of the private bench, 2026-12-08, S3). The first socket `wake.windows()` listed was taken - and a
  * test suite's PRIVATE kitty (its bench, `FINDINGS.md#private-bench`) is a socket in the same /tmp, listed in Node's BYTE order of the names
- * (`readdirSync` sorts; not the kernel's newest-first, corrected 12-08): whenever a bench's pid string sorted first, a real agent reopened while
- * a suite ran opened as a window of the suite's kitty, in its cgroup and its temp registry, and died with the suite.
+ * (`readdirSync` sorts; not the kernel's newest-first, corrected 12-08): whenever a bench's pid string sorted first - or, whatever the order, the
+ * bench was the only live kitty - a real agent reopened while a suite ran would open as a window of the suite's kitty, in its cgroup and its temp
+ * registry, and die with the suite (shown in A132's fixture, not seen on a real agent).
  * So: a kitty whose own environment holds CLAUDE_COMM_BENCH=1 (set at its spawn, read from /proc, gone with no window to lose it) is never
  * taken; among the others the one whose process STARTED FIRST is (stat field 22 - the owner's session kitty, not a newer helper), never
  * the directory's order. A pid whose stat or environ cannot be read sorts AFTER every readable one: it is not skipped, and it is not trusted.
