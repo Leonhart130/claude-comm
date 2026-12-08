@@ -6525,3 +6525,27 @@ is a link to '<real>') and a .claude of its own there": the line for the other s
 folder through the link outside the root, and never reached green (S2). `.comm/README.md`'s three reference lines are quoted like the
 rest (N3): the claim above ("every command a human or a model is told to run is quoted") was false for them, and they ship in every
 field tree.
+
+## `#mutate-copies` — a mutate copy had no git and no session above it, so every batch said VOID (2026-12-08, `exchange/ram-4`, `exchange/mutate-git`)
+
+`test/mutate.mjs` was VOID on every batch for a long time and this was read as load. It was the copies' world, in three parts, each
+read in `exchange/ram-4`'s baseline output (`/tmp/comm-mutate-2Oz5B0/baseline.txt`, 9 red checks, the same in every run):
+
+1. **No git history.** A copy was the tracked files with no `.git`; A142 (two checks) reads `install.mjs` at `efdca9b` with `git -C PKG show`
+   and printed "git gave efdca9b's installer=false". Now each copy is `git clone --shared --no-checkout --template=` of the repo, `origin`
+   removed, `core.hooksPath=/dev/null`, `read-tree HEAD`, tracked files copied over: the objects are read through
+   `objects/info/alternates`, nothing is written into the main repo (probe: refs, index, config, hooks, `worktree list`, `status` identical
+   before and after), the uncommitted edits reach the copy, a copy that cannot be made REFUSES the batch. Chosen over `git worktree add`
+   because nothing is registered in the main repo, so a killed batch leaves a temp folder and nothing else.
+2. **No `claude` ancestor** (not git, though it was filed with it). ram-4's batch was started orphaned. Seven arms need the suite to be a
+   descendant of the session: A38 (`take` records the session as holder; with none it is `self` and "reads gone": the baseline's own line
+   says `holder=self`), A46 A53 A57 A106 (`launch.mjs --print`, spawned directly by the suite, refuses with `sessionPid()` = 0), A50 (its
+   recording-kitten legs put `sessionPid()` in a fake window's foreground), A59 (the probe runs against the session's own window).
+   `mutate` now refuses to start without one (`--without-session` overrides; the baseline then ends VOID by design). Probed: `setsid -f`
+   gives `sessionPid()` 0, the inherited ancestry gives a pid. NOT built: giving an orphan an ancestor - a fake `claude` would make
+   A38 green for the wrong reason, and the window half (A46, A59) needs a real kitty window.
+3. **`KITTY_*` in the suites' environment** (`LESSONS.md` §21 (1)). Every `KITTY_*` variable is dropped from each suite's environment, and
+   the batch prints their names. No arm reads one from the ambient environment: the bench is a private kitty, every `kitten @` names its
+   socket, the session's window is found by /proc ancestry.
+
+The VOID line now names the baseline's red arms and says an arm red in every run is the copy's world, not the load.
