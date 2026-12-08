@@ -11370,6 +11370,9 @@ else fs.appendFileSync(told,line+"\\n")
 	// of the scan's own grammar is left once the elements are taken out (`x ? "--now" : "--no-block"`, or one inside a template literal). A readable argv is
 	// REPLACED by exactly the text that was judged (no second strip of the raw line); any other argv strips NOTHING and is REPORTED (unread92) with what to type
 	// (HOW92) - never a flag named as the tool's own. The last parser round (form L): a further hole here cuts the tie to "FOREIGN is excused only on a line holding a systemctl call"
+	// NAMED LIMIT (fix round 4, CHECK-fix3 N1; none of these is in the source, 477 and 546 are read): the blanking knows no escape, no comment and no nested template. An escaped
+	// quote of the same kind (`"q\""`), a quote inside a block comment on the argv's line, or nested templates misalign its pairing, and the shift can hide a `(` or leave a flag
+	// bare - an own flag read through a call in a systemctl argv, with one of those on the same line, would go unnamed. A tokenizer would be a fourth parser round: not built.
 	const ELEM92 = /(?<=^\s*|,\s*)["']--[a-z][a-z0-9-]+["'](?=\s*(?:,|$))/g
 	const calls92 = (src) => [...src.matchAll(/\b(?:spawnSync|spawn|execFileSync|execFile)\(\s*["']systemctl["']\s*,\s*\[/g)].map((c) => {
 		const from = c.index + c[0].length, eol = src.indexOf("\n", from), line = src.slice(from, eol < 0 ? src.length : eol), b = line.replace(/`[^`]*`|"[^"]*"|'[^']*'/g, (m) => "_".repeat(m.length)), close = b.indexOf("]")
@@ -11377,7 +11380,7 @@ else fs.appendFileSync(told,line+"\\n")
 		return { from, at: src.slice(0, c.index).split("\n").length, judged, end: judged === null || /[\[({]/.test(b.slice(0, close)) || /["']--[a-z][a-z0-9-]+["']/.test(judged) ? null : from + close } })
 	const sysctl92 = (src) => { let out = src; for (const c of calls92(src).reverse()) if (c.end !== null) out = out.slice(0, c.from) + c.judged + out.slice(c.end); return out }
 	const unread92 = (src) => calls92(src).filter((c) => c.end === null).map((c) => c.at)
-	const HOW92 = 'an argv this check cannot read - rewrite it on ONE line as spawnSync("systemctl", ["--user", "show", unit], ...), quoted literals and plain names only: hoist a call, an index or an expression into a const before the call, write --opt=value as two elements'
+	const HOW92 = 'an argv this check cannot read - rewrite it on ONE line as spawnSync("systemctl", ["--user", "show", unit], ...), quoted literals and plain names only: hoist a call, an index or an expression into a const before the call (in a comment: reword it so it does not read as a call)'
 	const undocumented = (src, foreign) => { const head = src.slice(0, src.indexOf("*/"))
 		return [...new Set([...sysctl92(src).matchAll(/["'](--[a-z][a-z0-9-]+)["']/g)].map((m) => m[1]))].filter((f) => f !== "--help" && !head.includes(f) && !foreign.includes(f)) }
 	const gaps = {}, unreadable = {}
