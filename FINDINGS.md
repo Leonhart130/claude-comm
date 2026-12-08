@@ -6027,9 +6027,11 @@ from one fact: the kitty was spawned as a plain CHILD of the suite.**
   LEADER's real window from a bench process whenever the bench's `ls` failed or timed out, and `wakeAgent`, `exchange-bell` and `launch.mjs`
   act on that answer (type a nudge, split his tab). The double fork takes him out of every bench chain. Likewise `team.callerOf` /
   `capsCheck` (`bin/team.mjs:57,70,152`) would have counted a bench caller as `nested` - latent, no arm hit it; its cause is gone with S1.
-- *S3, a real path from this change to a real session:* `reopen.mjs` took `wake.windows()[0]` as "any kitty" when no live socket was carried. tmpfs
-  lists `/tmp` NEWEST first (measured: the bench at entry 20, the owner's kitty at 22 552), so a real agent reopened while a suite ran opened
-  as a window of the suite's private kitty - in its cgroup, with the suite's temp `CLAUDE_COMM_RUNTIME` - and died when the suite stopped it.
+- *S3, a real path from this change to a real session:* `reopen.mjs` took `wake.windows()[0]` as "any kitty" when no live socket was carried. `windows()` reads
+  `readdirSync("/tmp")`, which Node returns SORTED BY BYTES - corrected 12-08 (`exchange/ram-5/CHECK-fix3-private-bench.md` N1, measured on v24.18.0):
+  the review had measured `ls -U`, the kernel's newest-first order (the bench at entry 20, the owner's kitty at 22 552), which is not what
+  `windows()` sees. So the first socket is the one whose pid STRING sorts first, and whenever a bench's did (ram-4's `first-socket` run:
+  `kitty-1298318` before `kitty-1560998`, launched into), a real agent reopened while a suite ran opened as a window of the suite's private kitty - in its cgroup, with the suite's temp `CLAUDE_COMM_RUNTIME` - and died when the suite stopped it.
   **"No field has one" was wrong: the fields run on this machine and scan the same `/tmp`.** **Fix:** `startKitty` puts `CLAUDE_COMM_BENCH=1` in the
   kitty's OWN environment (read from `/proc/<pid>/environ`: set at its spawn, it cannot be lost when a window closes); `reopen.mjs`'s `anyKitty()`
   skips every socket whose kitty carries it and takes, of the rest, the kitty that STARTED FIRST (`/proc/<pid>/stat` field 22), not the
@@ -6041,9 +6043,12 @@ from one fact: the kitty was spawned as a plain CHILD of the suite.**
   it, the pick the old code made) - **ARMS THE MARK**, the one case where the sort cannot help; reopen must launch with NO socket (`launch.mjs` then
   runs `kitten @ launch` with no `--to` and no `KITTY_LISTEN_ON`, which a real kitten answers from a controlling terminal a timer has not got: a
   refusal, "no kitty answers", told - never a window in the bench). **"Not the bench, the other one"** - the bench and the oldest unmarked real kitty
-  answer (control: `windows()` lists exactly those two; whether the bench is FIRST is printed, never gating - the third fix round, 12-08: a tmpfs listed
-  the owner's socket before the bench in a mutate run, `exchange/ram-4/RESULT.md`, and the old gating order reddened A132 from outside its property;
-  such a run's leg does not tell the first-socket pick from the right one, so the mark's arming is the first leg's, plus the 9 mutants there) - the launch goes to the other, exactly; the mark and the
+  answer (control: that other kitty lives - none, NOT ARMED, red: one socket is leg 1 again - and `windows()` lists exactly those two). **The order is
+  not gated** (fix rounds 3-4, 12-08): Node's byte sort puts the bench first only when its pid string sorts before the other's, which bench pids of
+  2-4 million never do against the owner's 1560998 until the pid counter wraps; the old control (`windows()[0]` is the bench) was red on every such
+  run from outside its property - the six A153 mutants of ram-4 reddened A132 through it alone. The order decides only whether this leg can tell
+  the old first-socket pick from the right one (printed per run, `info132`); when it cannot, leg 1 alone reddens that pick. Named, not built: a pick
+  that obeys the mark on one socket and takes the first listed among several passes both legs in such a run - the launch goes to the other, exactly; the mark and the
   sort BOTH cover it, so dropping only one survives it (expected; a mutant that drops the mark reddens the first leg only). **The sort alone has no leg:**
   it needs two real unmarked kitties on the machine, which a fixture cannot make without starting one - named, not built. Neither leg is reddened by a
   kitty outside its own list.

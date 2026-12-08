@@ -9090,7 +9090,7 @@ process.exit(0)
 		// leg landing now prints one neutral line - no ✓ or ✗, which boot counts - so the ceiling measures a leg, not the arm; a leg that
 		// hangs is still silent. A `set` trap only: every read (the check's values and entries, their order, a leg's own) is the object's.
 		const ok132 = new Proxy({}, { set(t, k, v) { t[k] = v; console.log(`    · A132 ${String(k)}`); return true } })
-		const info132 = {} // readings printed after A132's detail and never in its verdict (the S3 order, 12-08: a tmpfs is not reliably newest-first)
+		const info132 = {} // readings printed after A132's detail and never in its verdict (the S3 order, 12-08: Node's readdirSync sorts by bytes, so it is the pid strings')
 		// in a folder of their own: a hook PATH without the fake kitten must still reach them
 		const SDBIN = join(FK, "sdbin"); mkdirSync(SDBIN, { recursive: true })
 		writeFileSync(join(SDBIN, "systemd-run"), `#!${process.execPath}
@@ -9198,11 +9198,16 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 		//    the only defence. CONTROL: `windows()` lists exactly the bench - the pick the old code made. LEG: reopen launches with NO socket
 		//    (`launch-env` "(none)"): `launch.mjs` then runs `kitten @ launch` with no `--to` and no KITTY_LISTEN_ON, which a real kitten answers from the
 		//    controlling terminal a timer has not got - a refusal ("no kitty answers", told), no window; never a window in the bench.
-		//  · "NOT THE BENCH, THE OTHER ONE": the bench and the oldest unmarked real kitty answer. CONTROL: `windows()` lists exactly those two sockets.
-		//    Whether the bench comes FIRST - where the old code (the first socket) would have taken it - is INFORMATIONAL (`info132`, printed after the
-		//    detail, never gating): measured 12-08 (`exchange/ram-4/RESULT.md`, the `anykitty-null` run), a tmpfs listed the owner's socket BEFORE the
-		//    bench, and a gating order reddened A132 from outside its property. In such a run this leg does not tell the first-socket pick from the right
-		//    one; the mark is armed by "only the bench" (one socket, so its order cannot vary) and the 9 mutants each redden their own leg (same file).
+		//  · "NOT THE BENCH, THE OTHER ONE": the bench and the oldest unmarked real kitty answer. CONTROL: that other kitty exists, and `windows()` lists
+		//    exactly those two sockets. No other kitty (the owner's killed by oomd, or none listening on a /tmp/kitty-<pid>): NOT ARMED, red - with one
+		//    socket this is leg 1 again and measures no "other" (fix round 3's check, S1). THE ORDER IS NOT GATED: `windows()` reads `readdirSync`, which
+		//    Node returns SORTED BY BYTES (measured 12-08 on v24.18.0; the kernel's own order, `ls -U`, is newest first), so the bench is listed first only
+		//    when its pid STRING sorts before the other's - here bench pids of 2-4 million against the owner's 1560998: never, until the pid counter wraps.
+		//    The old control (`listed[0]` is the bench) was red on every such run from outside its property; the six A153 mutants of ram-4 reddened A132
+		//    through it alone (`exchange/ram-5/CHECK-fix3-private-bench.md`, N1). The order decides only whether this leg can tell the old first-socket
+		//    pick from the right one, and `info132` prints which per run. When it cannot - the usual case here - the first-socket pick is reddened by leg 1
+		//    alone (one socket, the bench: ram-4's `first-socket` launched into it). NAMED, NOT BUILT (N2): a pick that obeys the mark on one socket and
+		//    takes the first listed among several passes both legs in such a run.
 		//    LEG: the launch goes to that other kitty, exactly. This is the leg the mark and the sort both cover: dropping only one of them leaves it
 		//    green (`FINDINGS.md#private-bench`); the first leg is the one that reddens without the mark.
 		// "the oldest unmarked real kitty" is read here from /proc on its own (alive, unmarked, smallest start tick) - not by `anyKitty`, which is under test.
@@ -9225,24 +9230,27 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 			const path132 = process.env.PATH
 			try { process.env.PATH = envK.PATH; return [...new Set(wk132.windows().map((w) => w.sock))] } finally { process.env.PATH = path132 }
 		}
-		const legS3 = (allow, key, ctlKey, expectLaunch) => {
+		const legS3 = (allow, key, ctlKey, expectLaunch, unarmed = "") => {
 			reset132(G({ gatherMs: 1500 })); send2("boss", "chiefA"); fireG("e1"); drain(); send2("boss", "chiefA")
 			nap(1600)
 			const c = sdCalls()[0] || [], dead = `unix:${join(rB, `a132-dead-${key}.sock`)}`
 			writeFileSync(join(FK, "tree.json"), JSON.stringify([{ id: 9001, pid: process.pid, vars: {} }]))
 			const listed = listedWith132(allow)
 			const ran = runOf(c, { KITTY_LISTEN_ON: dead })
-			// the set gates (the switch file worked, the world is the leg's own); the ORDER only informs (above: a tmpfs is not reliably newest-first)
-			ok132[ctlKey] = !!bench132 && listed.length === allow.length && allow.every((s) => listed.includes(s))
+			// the set gates (the switch file worked, the world is the leg's own) and the leg's world must hold what its name says; the ORDER is not gated (above)
+			ok132[ctlKey] = !unarmed && !!bench132 && listed.length === allow.length && allow.every((s) => listed.includes(s))
 			ok132[key] = !!bench132 && fkLaunches().length === 1 && launchSocks().length === 1 && launchSocks()[0] === expectLaunch(listed)
-			info132[`${key}.benchListedFirst`] = !!bench132 && listed[0] === bench132.sock
-			if (!ok132[ctlKey] || !ok132[key] || !info132[`${key}.benchListedFirst`])
-				console.log(`     A132 S3 ${key}: ${JSON.stringify({ bench: bench132 && bench132.sock, other: other132, allow, listed, launched: launchSocks(), launches: fkLaunches().length, ran: (ran.stdout || "").slice(-200), err: (ran.stderr || "").slice(-200) })}`.slice(0, 900))
+			if (!ok132[ctlKey] || !ok132[key])
+				console.log(`     A132 S3 ${key}${unarmed ? ` NOT ARMED (${unarmed})` : ""}: ${JSON.stringify({ bench: bench132 && bench132.sock, other: other132, allow, listed, launched: launchSocks(), launches: fkLaunches().length, ran: (ran.stdout || "").slice(-200), err: (ran.stderr || "").slice(-200) })}`.slice(0, 900))
+			return listed
 		}
 		// the owner's kitty gone: the bench alone answers
 		legS3(bench132 ? [bench132.sock] : [], "reopenFromTheBenchAloneTakesNoSocket", "theBenchAloneIsListedWhereTheOldCodeWouldHaveTakenIt", () => "(none)")
 		// the bench and the other one: the other
-		legS3(bench132 ? [bench132.sock, ...(other132 ? [other132] : [])] : [], "reopenFallsIntoNoBenchButTheOtherKitty", "theBenchAndTheOtherAreListedExactly", () => (other132 ? `unix:${other132}` : "(none)"))
+		const listed2 = legS3(bench132 ? [bench132.sock, ...(other132 ? [other132] : [])] : [], "reopenFallsIntoNoBenchButTheOtherKitty", "theOtherKittyLivesAndBothAreListedExactly",
+			() => (other132 ? `unix:${other132}` : "(none)"), bench132 && !other132 ? "no live unmarked kitty besides the bench: 'the other one' cannot be measured" : "")
+		info132.leg2TellsTheFirstSocketPickApart = !bench132 || !other132 ? "n/a (no bench or no other kitty)"
+			: `${listed2[0] === bench132.sock ? "yes" : "no"} (windows() listed ${listed2.map((s) => basename(s)).join(", ")}: byte order of the names)`
 		rmSync(join(FK, "ls-only"), { force: true })
 		// old enough at a hook: no timer, it opens - the first leg's control, one variable (the age)
 		reset132(G({ gatherMs: 1500 })); send2("boss", "chiefA"); nap(1600); fireG("e1"); drain()
@@ -10892,7 +10900,7 @@ fs.appendFileSync(told,line+"\\n")
 		reset132(P2.cfg); rmSync(SDBIN, { recursive: true, force: true })
 		check("A132 a gathering reopening waits for its oldest asking mail to have \"gatherMs\", a systemd timer ending it, carrying the hook's PATH and live socket; \"now\" opens at once; no timer, it opens; a typo refuses nobody; 20 min under a threshold, ended while the reading holds, and a threshold reached refuses at the hook; refused at its timer - or waiting in vain for its lock - a timer tries again, six at most, the one tell naming the last; one timer name per physical root",
 			Object.values(ok132).every(Boolean), Object.entries(ok132).map(([k, v]) => `${k}=${!!v}`).join("; ") +
-				` | informational, never gating: ${Object.entries(info132).map(([k, v]) => `${k}=${!!v}`).join("; ") || "(none recorded)"}`)
+				` | informational, never gating: ${Object.entries(info132).map(([k, v]) => `${k}=${v}`).join("; ") || "(none recorded)"}`)
 	}
 
 	// ── A124: THE USAGE THRESHOLD: a reopening always, a launch where the project says so ────────────────────
