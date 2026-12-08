@@ -2759,6 +2759,9 @@ rule, and Opus tokenises densest. **No per-module cap** — a total bounds every
 it. Re-measure when the reviewing model changes. For the Rust port the property transfers unchanged; only the
 ratio is re-measured.
 
+*Machine-read:* A22 (`test/attack.mjs`) parses the sentence above - its three numbers must equal the gate's own constants, and the heading and
+the sentence must each occur once. Rewording or rewrapping it, or moving it out of this section, turns A22 red.
+
 Proved red in copies, 2026-09-13, the gate byte-identical: the control is green at 51 379 B (89 %);
 `comm.mjs` grown past the total → 58 383 B, red; **a third module — the split escape, every module under the old
 48 000 — → 58 401 B, red**; growth that stays under → 57 383 B, green, so the threshold sits where it is argued and
