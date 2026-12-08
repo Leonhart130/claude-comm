@@ -7216,10 +7216,12 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	// lived in borne's scope from A112 to the suite's end and past it (TRIAGE (c); 11 in batch 2's baseline-1, ~197 MB PSS, gone 4.4 s
 	// after their root: exchange/box-detail/MEASURE-waiters.md). One ASLEEP leaves <= 5 s after its bus is gone (wake.mjs's slices); a
 	// look in progress ends first and may re-create `.comm/wake`, removed again at exit. The panes stay (they exit at their own 120 s).
-	// A154, at this block's end, counts what is left; the count here is its positive control.
+	// A154, at this block's end, counts what is left (gone BY then: the <= 5 s is measured once, MEASURE-waiters.md, not gated); the count
+	// here is its positive control. A waiter is matched by its own arguments - `--until-rung`, and `--root` followed by one of these roots -
+	// never by a substring of a whole command line (a shell quoting both would count; CHECK-fix1 N3).
 	const boxRoots = [rb, rc, rd, rmw, rww]
-	const keepLooking = () => { let n = 0; for (const p of readdirSync("/proc").filter((x) => /^\d+$/.test(x))) { try { const a = readFileSync(`/proc/${p}/cmdline`, "utf8"); if (a.includes("--until-rung") && boxRoots.some((d) => a.includes(`${d}/.comm/bin/wake.mjs`))) n++ } catch {} } return n }
-	const lookingBefore = keepLooking(), rmFailed = []
+	const waitersAlive = () => { let n = 0; for (const p of readdirSync("/proc").filter((x) => /^\d+$/.test(x))) { try { const a = readFileSync(`/proc/${p}/cmdline`, "utf8").split("\0"), i = a.indexOf("--root"); if (a.includes("--until-rung") && i >= 0 && boxRoots.includes(a[i + 1])) n++ } catch {} } return n }
+	const lookingBefore = waitersAlive(), rmFailed = []
 	for (const d of boxRoots) try { rmSync(d, { recursive: true, force: true }) } catch (e) { rmFailed.push(`${d}: ${e.code || e.message}`) }
 
 	// A115 — A BOX AT REST IS AT REST UNDER THE AGENTS' FOOTER, AND A BACKGROUND TASK IS NOBODY TYPING. Work's letter 36, off a
@@ -7832,13 +7834,15 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	// leaves no process asleep"), and the box tests' waiters are not carried to the suite's end. Read at the block's end, long after the
 	// removal under A114 (A125 runs between; 104 s in batch 2's baseline-1), so it costs no wait when green; a count above 0 is given one
 	// more slice (6 s). Positive control: the same scan just before the removal must see them (11 in baseline-1, REVIEW-box-detail N6).
-	let lookingAfter = keepLooking()
-	for (const until = Date.now() + 6000; lookingAfter > 0 && Date.now() < until; nap(250)) lookingAfter = keepLooking()
+	// A failed removal is SAID, not judged here: its waiters would still be counted (their bus left), and if they all left the title holds.
+	let lookingAfter = waitersAlive()
+	for (const until = Date.now() + 6000; lookingAfter > 0 && Date.now() < until; nap(250)) lookingAfter = waitersAlive()
 	check("A154 a ring that keeps looking leaves once its project is gone - none of the box tests' waiters is alive at their block's end",
-		W.up && lookingBefore > 0 && lookingAfter === 0 && !rmFailed.length,
+		W.up && lookingBefore > 0 && lookingAfter === 0,
 		`${bB ? "" : "THE ARM COULD NOT RUN: no kitty bench for this suite; "}${W.up ? "" : "NOT ARMED: the box project did not come up; "}` +
-		`positive control - rings keeping looking just before their roots were removed: ${lookingBefore} (want >= 1: with none, nothing here is measured); ` +
-		`left at this block's end: ${lookingAfter}${lookingAfter ? " STILL ALIVE" : ""} (want 0)${rmFailed.length ? `; THE REMOVAL FAILED: ${rmFailed.join("; ").slice(0, 200)}` : ""}`)
+		(W.up && !lookingBefore ? "ARMED, AND THE SCAN SAW NO WAITER before the removal - blind, or none was left looking (want >= 1); "
+			: `positive control - rings keeping looking just before their roots were removed: ${lookingBefore} (want >= 1); `) +
+		`left at this block's end: ${lookingAfter}${lookingAfter ? " STILL ALIVE" : ""} (want 0)${rmFailed.length ? `; the removal failed: ${rmFailed.join("; ").slice(0, 200)}` : ""}`)
 }
 
 // A128 — AN EDGE THAT SAYS HOW MANY LINES IT HIDES. Claude Code 2.1.330 writes `↑ 4 more` into the box's top edge and drops the `❯`
