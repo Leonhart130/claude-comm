@@ -6050,10 +6050,10 @@ from one fact: the kitty was spawned as a plain CHILD of the suite.**
   not gated** (fix rounds 3-4, 12-08): Node's byte sort puts the bench first only when its pid string sorts before the other's, which bench pids of
   2-4 million never do against the owner's 1560998 until the pid counter wraps; the old control (`windows()[0]` is the bench) was red on every such
   run from outside its property - the six A153 mutants of ram-4 reddened A132 through it alone. The order decides only whether this leg can tell
-  the old first-socket pick from the right one (printed per run, `info132`); when it cannot, leg 1 alone reddens that pick. The launch goes to the other,
+  the old first-socket pick from the right one (printed per run, `info132`); when it cannot, leg 1 alone reddens that pick. LEG: the launch goes to the other,
   exactly; the mark and the sort BOTH cover it, so dropping only one survives it (expected; a mutant that drops the mark reddens the first leg only).
   Named, not built: a pick that obeys the mark on one socket and takes the first listed among several passes both legs in a run where the bench is
-  not listed first - here, every run until the pid wrap. **The sort alone has no leg:**
+  not listed first - here, every run while the owner's kitty is older than the bench (pid 1560998), until the pid wrap. **The sort alone has no leg:**
   it needs two real unmarked kitties on the machine, which a fixture cannot make without starting one - named, not built. Neither leg is reddened by a
   kitty outside its own list.
 - *C4, named, not built (the second review):* when the owner's kitty is the NEWEST (restarted after an oomd kill), `anyKitty` takes the OLDEST

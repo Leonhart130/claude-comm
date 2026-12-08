@@ -9202,7 +9202,7 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 		//    exactly those two sockets. No other kitty (the owner's killed by oomd, or none listening on a /tmp/kitty-<pid>): NOT ARMED, red - with one
 		//    socket this is leg 1 again and measures no "other" (fix round 3's check, S1). THE ORDER IS NOT GATED: `windows()` reads `readdirSync`, which
 		//    Node returns SORTED BY BYTES (measured 12-08 on v24.18.0; the kernel's own order, `ls -U`, is newest first), so the bench is listed first only
-		//    when its pid STRING sorts before the other's - here bench pids of 2-4 million against the owner's 1560998: never, until the pid counter wraps.
+		//    when its pid STRING sorts before the other's - here bench pids of 2-4 million against the owner's 1560998: never, until the pid counter wraps or his kitty restarts after the bench.
 		//    The old control (`listed[0]` is the bench) was red on every such run from outside its property; the six A153 mutants of ram-4 reddened A132
 		//    through it alone (`exchange/ram-5/CHECK-fix3-private-bench.md`, N1). The order decides only whether this leg can tell the old first-socket
 		//    pick from the right one, and `info132` prints which per run. When it cannot - the usual case here - the first-socket pick is reddened by leg 1
