@@ -1250,7 +1250,12 @@ export function notifyOwner(root, cfg, agent, what, burst) {
 	let answered = "not run: a test's project"
 	if (custom || ![tmpdir(), "/tmp"].some((d) => String(root).startsWith(`${d}/`))) {
 		try {
-			const r = spawnSync(String(argv[0]).replace(/\0/g, ""), argv.slice(1).map((a) => String(a).replace(/\0/g, "")), { stdio: "ignore", timeout: NOTIFY_MS })
+			// SIGKILL, NOT THE DEFAULT SIGTERM (review 14 F3, measured on node 24.18): on the timeout spawnSync signals ONCE, then WAITS for the child to
+			// exit - a command that ignores SIGTERM (a script that traps it) held it 8 007 ms against a 1 000 ms timeout, the try 8.5 s against NOTIFY_MS
+			// 5 s, so toldOf's bound (RUNNING_MS) was no bound for it. SIGKILL cannot be ignored. Only the command itself is killed: stdio is "ignore",
+			// so no pipe of a grandchild can hold the call open, but a grandchild (a shell script's `sleep`) is not signalled and can outlive it
+			// (measured, exchange/BUILD-gather-F3.md) - harmless here: the call has returned, and nothing waits on it.
+			const r = spawnSync(String(argv[0]).replace(/\0/g, ""), argv.slice(1).map((a) => String(a).replace(/\0/g, "")), { stdio: "ignore", timeout: NOTIFY_MS, killSignal: "SIGKILL" })
 			answered = r.error ? r.error.code : r.status
 		} catch (e) { answered = `threw: ${e.code || e.message}` }
 	}

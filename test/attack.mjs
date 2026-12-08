@@ -10831,6 +10831,51 @@ fs.appendFileSync(told,line+"\\n")
 			console.log(`     A132 round 14 the bound, owner after the try (read at s): 15 s old ${b14o.owner} (${Math.round(b14o.read / 1000)}), 15 s ahead ${b14a.owner}, 60 s old ${b14po.owner}, 60 s ahead ${b14pa.owner}; one at, killed + ended ${b14s.owner}, both killed ${b14sc.owner}; round 12's record ${b14v.owner}`)
 			console.log(`     A132 round 14 the bound: ${JSON.stringify({ b14o, b14a, b14po, b14pa, b14s, b14sc, b14v }, tail12)}`.slice(0, 3000))
 
+			// ROUND 15 (REVIEW-reopen-gather-14 F4 and F3; exchange/round12/DISPOSITION-reopen-gather-14.md, "Named, not built").
+			// F4: round 14's bound was pinned only to the open interval (15 s, 60 s) (b14 and b14p), so the margin could move anywhere in it with no leg
+			// reddening - the reviewer's mutant R1, `RUNNING_MS = NOTIFY_MS + 50_000` (a 55 s bound), survived every leg. The pair that closes it, both
+			// sides of the clock as b14 has them: a "running" line 25 s old (or 25 s ahead) is HELD, one 45 s old (or ahead) is TOLD. The ages carry the
+			// read's 2-5 s (b14's `read`): 25 s + that stays under the 35 s bound, 45 s + that stays over it and under R1's 55 s, each with 10 s to spare (the reviewer said about 30 s and 40 s: 25 and 45 leave the same room each side)
+			// for a loaded machine. On the records' own dates - no wait, the fake clock is the file's `at`.
+			const b25o = b14([[25_000, "running"]]), b25a = b14([[-25_000, "running"]]), b45o = b14([[45_000, "running"]]), b45a = b14([[-45_000, "running"]])
+			ok132.b15m_aRunningLine25sOldOrAheadStillHolds = held14(b25o) && held14(b25a)
+			ok132.b15n_aRunningLine45sOldOrAheadTellsTheFirstTry = tells14(b45o) && tells14(b45a)
+			console.log(`     A132 round 15 F4, owner after the try (read at s): 25 s old ${b25o.owner} (${Math.round(b25o.read / 1000)}), 25 s ahead ${b25a.owner}, 45 s old ${b45o.owner} (${Math.round(b45o.read / 1000)}), 45 s ahead ${b45a.owner}`)
+			console.log(`     A132 round 15 F4: ${JSON.stringify({ b25o, b25a, b45o, b45a }, tail12)}`.slice(0, 3000))
+
+			// F3: NOTIFY_MS BOUNDS A COMMAND THAT IGNORES SIGTERM. On the timeout spawnSync signals ONCE (SIGTERM by default) and waits for the child to
+			// exit: the reviewer measured a child ignoring it holding the call 8 007 ms against 1 000, the try 8.5 s against NOTIFY_MS 5 s. The shim:
+			// FK/r15-term holds a number of ms; the command traps SIGTERM (LOGGING it, from the event loop, so the log says it was delivered and ignored),
+			// sleeps that long without exiting, then logs "notify over" and ends. No flag, it appends the owner's line as told2's printf does.
+			// THE BOUND: the shim sleeps NOTIFY_MS + 7 s (12 s); the try must be back within NOTIFY_MS + 4 s. Measured 5.5 s for a command cut at the
+			// bound on a cut-with-SIGTERM stall (the reviewer's rv14_t: 0.5 s of try over the 5 s), so 9 s leaves 3.5 s to spare on a loaded machine, and
+			// the unfixed code returns at the shim's end, 12 s: 3 s the other side. NOTIFY_MS is read from wake.mjs's source, not copied.
+			// THE POSITIVE CONTROL (form B: a leg red or green for another reason): the same shim, run alone under spawnSync with the DEFAULT kill signal
+			// and a 300 ms timeout and a 1.5 s sleep, must have been delivered SIGTERM (its log line) and run on past its timeout (>= 1.2 s, where a
+			// command that dies of SIGTERM is back at 0.3 s) - what the fixture's command does under the old call.
+			const NMS15 = Number((/export const NOTIFY_MS = (\d+)/.exec(readFileSync(join(PKG, "bin", "wake.mjs"), "utf8")) || [])[1])
+			const TSHIM15 = join(FK, "r15-termnotify.cjs")
+			writeFileSync(TSHIM15, `const fs=require("fs"),D=${JSON.stringify(FK)},[told,line]=process.argv.slice(2)
+let ms=0;try{fs.renameSync(D+"/r15-term",D+"/r15-term.t"+process.pid);ms=Number(fs.readFileSync(D+"/r15-term.t"+process.pid,"utf8"));fs.rmSync(D+"/r15-term.t"+process.pid,{force:true})}catch{}
+if(ms>0){process.on("SIGTERM",()=>fs.appendFileSync(D+"/rv-log","notify got SIGTERM and ignored it\\n"));fs.appendFileSync(D+"/rv-log","notify sleeps "+ms+" ms\\n");setTimeout(()=>{fs.appendFileSync(D+"/rv-log","notify over\\n");process.exit(0)},ms)}
+else fs.appendFileSync(told,line+"\\n")
+`)
+			const f15run = () => { reset3({ ...capsFullC(), notify: [process.execPath, TSHIM15, told2] }); reset14(); rmSync(join(FK, "r15-term"), { force: true })
+				send2("boss", "chiefA"); backdate("chiefA", 3_600_000); const m = box2("chiefA")[0]; mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555)
+				try { const n0 = sdArmed().length; reopenOf(); drain(); const aCall = sdArmed().slice(n0).find((c) => !try9(c))
+					if (!aCall) return { setup: false }
+					writeFileSync(join(FK, "r15-term"), String(NMS15 + 7000))
+					const t0 = Date.now(), r0 = runOf(aCall), ms = Date.now() - t0; drain()
+					return { setup: true, status: r0.status, ms, ran: first(r0.stdout), order: lines("rv-log"), owner: told().length, recs: recs14(m).map((r) => r.answered) } }
+				finally { reset14(); rmSync(join(FK, "r15-term"), { force: true }); chmodSync(RDIR, 0o755) } }
+			const pc15 = () => { reset14(); writeFileSync(join(FK, "r15-term"), "1500"); const t0 = Date.now(), r = spawnSync(process.execPath, [TSHIM15, told2, "x"], { stdio: "ignore", timeout: 300 }), ms = Date.now() - t0
+				const order = lines("rv-log"); rmSync(join(FK, "r15-term"), { force: true }); reset14(); return { ms, error: r.error ? r.error.code : null, order } }
+			const f15pc = pc15(), f15r = f15run()
+			ok132.f15c_positiveControlTheShimIsDeliveredSigtermAndRunsOnPastItsTimeout = Number.isFinite(NMS15) && f15pc.error === "ETIMEDOUT" && f15pc.ms >= 1200 && f15pc.order.includes("notify got SIGTERM and ignored it") && f15pc.order.includes("notify over")
+			ok132.f15_aNotifyCommandIgnoringSigtermIsCutAtNotifyMs = f15r.setup && f15r.ms < NMS15 + 4000 && JSON.stringify(f15r.recs) === '["running","ETIMEDOUT"]' && f15r.order.some((l) => l.startsWith("notify sleeps ")) && !f15r.order.includes("notify over")
+			console.log(`     A132 round 15 F3, a command that ignores SIGTERM and sleeps ${NMS15 + 7000} ms (NOTIFY_MS ${NMS15}): the try back after ${f15r.ms} ms (bound ${NMS15 + 4000}), its records ${JSON.stringify(f15r.recs)}, the shim's log ${JSON.stringify(f15r.order)}; control alone (300 ms timeout, default signal, 1.5 s sleep): back after ${f15pc.ms} ms, ${f15pc.error}, ${JSON.stringify(f15pc.order)}`)
+			console.log(`     A132 round 15 F3: ${JSON.stringify({ f15r, f15pc }, tail12)}`.slice(0, 3000))
+
 			// V4 (round 13 review F2, Q1's leg): AN EARLIER BURST'S `<base>-xxxxx` RUN WITH NO TRY - a gather's re-armed end for m1 (`arm(left, oldest,
 			// later)`) - m1 read, m2 behind, the hook's base B for m2 pending. "list": B whole inside A's listing if A lists; "seq": A then B. Round 13
 			// re-keys A by its NAME (its head is m1's base, not m2's). No round 13 leg ran an earlier burst's no-TRY `-xxxxx`: Q1 (`UNIT.startsWith(u0) &&`
