@@ -6604,3 +6604,10 @@ marked window whose process IS the session"). The planted ancestor is a real kit
 so A38's holder is live for the same reason a leader's is - the first build's FINDINGS excluded this for a wrong reason. Then those arms are
 judged orphaned, and boot's own gate stops reading the leader's window (today every boot runs A59 against it and builds `--to` its kitty in
 four `--print` legs: a regression in those guards would split his tab during the gate).
+
+**MEASURED, batch 1 (2026-12-08 09:45-13:30, main `5a194dc`, `exchange/mutate-run-1/RESULT.md`):** orphaned, `--jobs 1`, `BORNE_MAX=2G`: 11 suites
+in 13 510 s (1 209-1 258 s each), peak 1 487 MB all inside borne's scope. Both baselines red on exactly the seven session arms (they agree).
+**8 REDDENED on their own legs** (anykitty-null's leg, read-only before, now measured), **stop-by-pid WRONGLEG**: A153 red, its stranger
+`process survived=true, its socket kept=false` (ram-4: survived=false). By reading `stopKitty`, not measured: under the mutant a stranger gets
+SIGTERM only and "survived" is read at once - a race with the target's death, lost under ram-4's load, won at `--jobs 1`. The leg's
+`process survived=false` is the racy conjunct; re-leg after provoking it. Collateral: anykitty-null also reddened A113 (untriaged).
