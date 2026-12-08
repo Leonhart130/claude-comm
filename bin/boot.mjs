@@ -2905,8 +2905,8 @@ function proveRed() {
 	// its mtime than a timed one sorting before it (`00h01` < `q`) is named first, and of two replies the later one's age
 	// printed; (5) the legacy row (before 2026-09-08) prints its day, and (6) its tie; (7) an hour that does not round-trip
 	// (`23h60`) and (8) one 3 h ahead (1 h was the wall clock's own hour at the fall-back: review 2 G3) are no time; (9)-(14) below. The expected age is computed from the name before and after the
-	// read, as the row computes it: a slow run or the DST hour is no red. (4) and (6) redden through readdir's sorted order
-	// (tmpfs, where this runs); on a hash-ordered directory the old code was right or wrong by chance. Measured outside the
+	// read, as the row computes it: a slow run or the DST hour is no red. (4) and (6) redden through readdirSync's byte order
+	// (Node returns names sorted whatever the disk keeps - libuv sorts: A152's check 6 N1; 12-08, this said "tmpfs, where this runs"). Measured outside the
 	// gate (`REVIEW-boot-age`'s harness, 11-29 CET): the code before red on 12 of the 13 reads (not (10): it printed
 	// that mtime's age, right); its first version red on (8)-(12);
 	// 11 mutants of the new lines each red on its own read; a throw at any of the 13 reads leaves the fixture as it found it.

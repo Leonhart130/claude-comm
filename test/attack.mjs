@@ -208,10 +208,12 @@ const count = (a) => { try { return readdirSync(join(root, ".comm", "inbox", a))
 let failed = 0
 let ran = 0
 const reportedArms = new Set()
+let lastArm = "(no arm yet)"
 const check = (name, pass, detail) => {
 	ran++
 	const id = (String(name).match(/^A\d+/) || [])[0]
 	if (id) reportedArms.add(id)
+	lastArm = id || String(name).slice(0, 40)
 	console.log(`  ${pass ? "✓" : "✗"} ${name.padEnd(34)} ${detail}`)
 	if (!pass) failed++
 }
@@ -4909,50 +4911,160 @@ const besideMe = (w) => ["--match", `window_id:${w.id}`, "--next-to", `id:${w.id
 // visuellement c'est vraiment dérangeant." Measured by polling every socket through one run: 11 windows, 9 of
 // them split into the session's OWN window - and a mutation batch or a boot control multiplies that. Every one
 // is needed: they are the only proof that launch.mjs and close.mjs work in a REAL kitty. None needs to be SEEN.
-// So the suite opens ONE minimized OS window, the bench, whose own process is a fake `claude` (node under that
-// name - sessionPid() matches argv0) running a job loop. A command run THROUGH it is that window's descendant,
+// So the suite opens ONE minimized OS window, the bench - since 12-08 the only window of a PRIVATE kitty it starts itself
+// (below) - whose own process is a fake `claude` (node under that name - sessionPid() matches argv0) running a job loop. A command run THROUGH it is that window's descendant,
 // so the launcher finds the bench as its caller exactly as it finds a leader's window, and every pane an arm
-// opens goes beside the bench. Opened on first use, closed at exit; no kitty, or a bench whose runner is not
-// its window's foreground process, is null, and each arm then says it COULD NOT RUN.
+// opens goes beside the bench. Opened on first use, closed at exit (its kitty gets SIGTERM, then SIGKILL); no kitty on PATH, or a
+// bench whose runner is not its window's foreground process, is null, and each arm then says it COULD NOT RUN.
 const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 // The runner leaves when the suite does: a suite killed before its exit hooks (mutate's --timeout) would otherwise
-// leave a minimized window looping on the owner's desktop for good.
+// leave a minimized window looping on the owner's desktop for good. 🔴 AND IT IS THE PRIVATE KITTY'S WATCHDOG (12-08, the review's N4):
+// no exit hook runs at a SIGKILL or a `timeout`'s SIGTERM, and a kitty lives until its last pane's child ends - A95's fakes
+// 90-180 s. So when the suite's pid is gone - within ~50 ms AFTER THE CURRENT JOB ENDS (a job is a synchronous spawnSync in the same interval,
+// up to 120 s; the second review's C5) - the runner SIGTERMs ITS OWN kitty (`KITTY_PID`, which kitty puts in its children's
+// environment - measured, kprobe5) before it exits. Only a kitty whose own environment carries CLAUDE_COMM_BENCH=1 is signalled
+// (the mark startKitty sets): a runner with another KITTY_PID - A119's orphan sessions run this same file, with the suite's
+// environment, which can hold the OWNER's - or a pid that was reused, kills nothing. "Gone" = absent or a zombie.
 const BENCH_RUNNER = `const fs=require("fs"),{spawnSync}=require("child_process"),D=process.argv[2],P=Number(process.argv[3]);` +
 	`fs.writeFileSync(D+"/ready",String(process.pid));` +
-	`setInterval(()=>{try{process.kill(P,0)}catch{process.exit(0)}for(const f of fs.readdirSync(D).filter((f)=>f.endsWith(".job")).sort((a,b)=>parseInt(a)-parseInt(b))){` +
+	`const live=(p)=>{try{const t=fs.readFileSync("/proc/"+p+"/stat","utf8");return t.slice(t.lastIndexOf(")")+2,t.lastIndexOf(")")+3)!=="Z"}catch{return false}};` +
+	`const bye=()=>{const k=Number(process.env.KITTY_PID);try{if(k>1&&fs.readFileSync("/proc/"+k+"/environ","utf8").split("\\0").includes("CLAUDE_COMM_BENCH=1"))process.kill(k,"SIGTERM")}catch{}process.exit(0)};` +
+	`setInterval(()=>{if(!live(P))bye();for(const f of fs.readdirSync(D).filter((f)=>f.endsWith(".job")).sort((a,b)=>parseInt(a)-parseInt(b))){` +
 	`const p=D+"/"+f;let j;try{j=JSON.parse(fs.readFileSync(p,"utf8"))}catch{continue}fs.unlinkSync(p);` +
 	`const r=spawnSync(j.argv[0],j.argv.slice(1),{cwd:j.cwd,env:j.env,encoding:"utf8",timeout:120000}),o=p.slice(0,-4);` +
 	`fs.writeFileSync(o+".tmp",JSON.stringify({status:r.status,stdout:r.stdout||"",stderr:r.stderr||""}));fs.renameSync(o+".tmp",o+".out")}},50)`
-let benchWin
-async function bench() {
-	if (benchWin !== undefined) return benchWin
-	benchWin = null
+// ── THE BENCH IS A PRIVATE KITTY (2026-12-08, `exchange/ram-1`) ───────────────────────────────────────
+// Until then the bench was an OS window of the CALLER's kitty. Measured on 12-08 under `borne` (a systemd scope with a
+// MemoryMax): of the full gate's 2 114 MB at once, the scope held 241 and 71 windows outside it 1 848 - kitty 0.49 puts
+// every window's child in its own `kitty-<pid>-<n>.scope`, beside the scope the suite runs in, and the cap never saw them.
+// A kitty the suite STARTS keeps its windows in the suite's cgroup, if (measured, `kprobe*.sh`) its D-Bus address answers
+// nothing: kitty makes those scopes through `sd_bus_default_user()`, and libsystemd falls back to `$XDG_RUNTIME_DIR/bus`
+// when the variable is UNSET, but uses an address it is GIVEN as given - and D-Bus autolaunch happens only when it is unset.
+// So the private kitty gets `DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent/comm-bench`, and `-o env=DBUS_SESSION_BUS_ADDRESS`
+// (no `=`: kitty's form that REMOVES a variable for its children - `=_delete_` set the literal) keeps that address out of them.
+// A153 measures the property, with a control that must leave the cgroup.
+// Consequences, each carried below: window ids restart at 1 and collide with the owner's windows, so every lookup by id carries
+// its socket (`FINDINGS.md#private-bench`); the config is `NONE` (his kitty.conf must not decide the bench); its own cache
+// directory (`remember_window_size` must not resize his next window); the socket is `/tmp/kitty-<pid>`, the name product code
+// scans (`wake.windows()`); and the runner is the kitty's watchdog: when the suite is gone it SIGTERMs its own kitty (BENCH_RUNNER above).
+// The kitty is started DOUBLE-FORKED and MARKED (`startKitty`): the first build, a plain child, had the session that ran the suite above
+// every bench process (6 arms red) and could be picked as "any kitty" by reopen.mjs - `FINDINGS.md#private-bench`.
+const BENCH_DEAD_BUS = "unix:path=/nonexistent/comm-bench"
+/** Is `pid` alive and not a zombie? kill(pid, 0) says yes to a zombie, and an exit hook cannot reap one. */
+const procLive = (pid) => { try { const t = readFileSync(`/proc/${pid}/stat`, "utf8"); return t.slice(t.lastIndexOf(")") + 2, t.lastIndexOf(")") + 3) !== "Z" } catch { return false } }
+/** The cgroup a process is in: the `0::` line of /proc/<pid>/cgroup (the file has more than one line on this machine). */
+const cgroupOf = (pid) => { try { const m = readFileSync(`/proc/${pid}/cgroup`, "utf8").match(/^0::(.*)$/m); return m ? m[1] : null } catch { return null } }
+/** The parent of `pid`, 0 when it cannot be read. */
+const ppidOfPid = (pid) => { try { const t = readFileSync(`/proc/${pid}/stat`, "utf8"); return Number(t.slice(t.lastIndexOf(")") + 2).split(" ")[1]) || 0 } catch { return 0 } }
+/** The name a process was started under (basename of cmdline[0], as `bin/relay.mjs:203` reads it); "" when unreadable. */
+const argv0Of = (pid) => { try { return basename(readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0")[0] || "") } catch { return "" } }
+/** Up to 32 ancestors of `pid` (not itself), the walk `bin/relay.mjs:618-620` makes. */
+const ancestorsOf = (pid) => { const out = []; for (let p = ppidOfPid(pid), i = 0; p > 1 && i < 32; p = ppidOfPid(p), i++) out.push(p); return out }
+/** THE DETECTOR of the rule that refused 6 arms (review S1): the pid of the first ancestor named `claude`, 0 when there is none. */
+const claudeAbove = (pid) => ancestorsOf(pid).find((p) => argv0Of(p) === "claude") || 0
+/** The start tick of `pid` (field 22 of /proc/<pid>/stat, as `bin/reopen.mjs` reads it), null when unreadable. */
+const startTickOf = (pid) => { try { const t = readFileSync(`/proc/${pid}/stat`, "utf8"); return t.slice(t.lastIndexOf(")") + 2).split(" ")[19] || null } catch { return null } }
+/**
+ * 🔴 IDENTITY BEFORE A SIGNAL (the second review, C3): is `pid` still THE process started with `tick`, and live? A pid is a name that is handed out
+ * again; a kitty that died mid-suite (OOM, N3) could be replaced by a stranger of the same number - the owner's new kitty - and `kill(pid)` would end
+ * it. A pid with another tick, or none, is not ours: nothing signals it, and its answer is "gone".
+ */
+const sameProc = (pid, tick) => !!tick && startTickOf(pid) === tick && procLive(pid)
+/** SIGTERM, then SIGKILL after ~2 s - each only while the pid is still the kitty started (`k.tick`); the socket and the directory go. Safe to call twice. */
+function stopKitty(k) {
+	if (k.stopped) return
+	k.stopped = true
+	const ours = sameProc(k.pid, k.tick)
+	if (ours) try { process.kill(k.pid, "SIGTERM") } catch {}
+	for (const until = Date.now() + 2000; ours && Date.now() < until && sameProc(k.pid, k.tick); nap(50));
+	if (ours && sameProc(k.pid, k.tick)) try { process.kill(k.pid, "SIGKILL") } catch {}
+	// `/tmp/kitty-<pid>` is a stranger's too once the pid is reused: removed only when we ended the kitty ourselves, or no process has that pid at all
+	if (ours || !existsSync(`/proc/${k.pid}`)) try { rmSync(k.sock, { force: true }) } catch {}
+	try { rmSync(k.dir, { recursive: true, force: true }) } catch {}
+}
+/**
+ * Starts ONE private kitty, its only window running the bench runner, and waits until the runner is that window's foreground
+ * process. `dbus` is the one variable A153's control moves: the address kitty is started with (null = unset).
+ * Answers { k, win, pid } or { k?, why }; `k` is registered to be stopped at exit whatever happens.
+ */
+async function startKitty(dbus) {
 	const wk = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href)
-	const { sessionPid } = await import(pathToFileURL(join(PKG, "bin", "session-registry.mjs")).href)
-	const me = wk.resolveWindow(sessionPid(), wk.windows())
-	const sock = me.ok ? me.win.sock : (process.env.KITTY_LISTEN_ON || "").replace(/^unix:/, "")
-	if (!sock) return null
+	const which = spawnSync("sh", ["-c", "command -v kitty"], { encoding: "utf8", timeout: 5000 })
+	const kittyBin = which.status === 0 ? which.stdout.trim() : ""
+	if (!kittyBin) return { why: "no kitty on PATH" }
 	const dir = mkdtempSync(join(tmpdir(), "comm-attack-bench-"))
 	const fake = join(dir, "claude")
 	symlinkSync(process.execPath, fake)
 	writeFileSync(join(dir, "runner.cjs"), BENCH_RUNNER)
-	const id = Number(spawnSync("kitten", ["@", "--to", `unix:${sock}`, "launch", "--type=os-window", "--os-window-state=minimized",
-		"--keep-focus", `--cwd=${dir}`, fake, join(dir, "runner.cjs"), dir, String(process.pid)], { encoding: "utf8", timeout: 10000 }).stdout)
-	atExit(() => {
-		if (id > 0) try { spawnSync("kitten", ["@", "--to", `unix:${sock}`, "close-window", "--match", `id:${id}`], { timeout: 5000 }) } catch {}
-		try { rmSync(dir, { recursive: true, force: true }) } catch {}
-	})
-	if (!(id > 0)) return null
-	let pid = 0
-	for (const until = Date.now() + 10000; Date.now() < until && !pid; nap(50)) try { pid = Number(readFileSync(join(dir, "ready"), "utf8")) } catch {}
-	const win = wk.windows().find((w) => w.sock === sock && w.id === id)
-	if (!win || !pid || !win.fg.includes(pid)) return null
+	mkdirSync(join(dir, "cache"), { recursive: true })
+	// nothing of the owner's kitty reaches this one: its instance variables go, and its cache directory is ours
+	const env = { ...process.env, KITTY_CACHE_DIRECTORY: join(dir, "cache") }
+	for (const v of ["KITTY_WINDOW_ID", "KITTY_PID", "KITTY_LISTEN_ON", "KITTY_PUBLIC_KEY"]) delete env[v]
+	if (dbus) env.DBUS_SESSION_BUS_ADDRESS = dbus; else delete env.DBUS_SESSION_BUS_ADDRESS
+	// 🔴 THE MARK (the review of 12-08, S3): this kitty's OWN environment says it is a bench's, so that product code which picks "any kitty"
+	// (`bin/reopen.mjs`) can leave it alone - read from /proc, set at its spawn, and there when its last window is long gone.
+	env.CLAUDE_COMM_BENCH = "1"
+	// 🔴 DOUBLE-FORKED (the review of 12-08, S1/S2): `sh` starts kitty in the background, prints its pid and leaves, so the kitty's parent is
+	// whoever adopts an orphan (systemd --user, measured), never this suite. Spawned as a plain child, every process of the bench had the
+	// session that ran the suite above it: relay.mjs refused every A95 arming ("runs inside another claude session", 6 arms red), and
+	// resolveWindow's ancestor walk could reach the leader's REAL window. A119's `session()` has this shape. An orphan keeps its cgroup
+	// (measured, kprobe5: kitty and every pane in the scope of the probe), so A153's containment holds. The stdout of `sh` is the pid.
+	const sh = spawnSync("sh", ["-c", '"$0" "$@" >kitty.log 2>&1 & echo $!', kittyBin, "--config", "NONE",
+		"-o", "allow_remote_control=socket-only", "-o", "listen_on=unix:/tmp/kitty-{kitty_pid}",
+		"-o", "remember_window_size=no", "-o", "confirm_os_window_close=0", "-o", "env=DBUS_SESSION_BUS_ADDRESS",
+		// cells, not pixels: `FINDINGS.md#bench-geometry` - A121 needs its 18 panes readable, and `remember_window_size` had reddened it
+		"-o", "initial_window_width=205c", "-o", "initial_window_height=56c",
+		"--start-as=minimized", `--directory=${dir}`, fake, join(dir, "runner.cjs"), dir, String(process.pid)],
+		{ env, cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 })
+	const kpid = Number((sh.stdout || "").trim())
+	if (!(kpid > 1)) { try { rmSync(dir, { recursive: true, force: true }) } catch {} ; return { why: `kitty did not start (sh said ${JSON.stringify((sh.stdout || "").slice(0, 80))})` } }
+	// its start tick, read at once: every later signal or verdict on `k.pid` is made only while the pid still has it (`sameProc`). Unreadable = the
+	// process is gone already (the pid is a few ms old), and nothing is signalled.
+	const tick = startTickOf(kpid)
+	const k = { pid: kpid, tick, sock: `/tmp/kitty-${kpid}`, dir, stopped: false }
+	atExit(() => stopKitty(k))
+	let pid = 0, win = null
+	for (const until = Date.now() + 15000; Date.now() < until && !win; nap(50)) {
+		if (!sameProc(k.pid, k.tick)) return { k, why: `the private kitty exited: ${(() => { try { return readFileSync(join(dir, "kitty.log"), "utf8").trim().slice(-300) } catch { return "no log" } })()}` }
+		if (!pid) try { pid = Number(readFileSync(join(dir, "ready"), "utf8")) } catch {}
+		if (pid && existsSync(k.sock)) win = wk.windows().find((w) => w.sock === k.sock && w.fg.includes(pid)) || null
+	}
+	if (!win) return { k, why: "the runner is not the foreground process of a window of the private kitty" }
+	return { k, win: { ...win }, pid }
+}
+let benchWin, benchDeathSaid = false
+/**
+ * Is the bench alive? (the review's N3.) Under a tight cap kitty is the biggest process of the cgroup and the likeliest to be OOM-killed, and a
+ * bench that died used to go unnoticed: every later kitty arm then reddened on a launch or an `ls` failure, or waited benchRun's 60 s a job,
+ * and nothing said why. Answers null when both the private kitty and its runner live, else the reason - and SAYS it, once, as a line with no
+ * ✓ or ✗ (boot counts those), naming the arm that had run last.
+ */
+function benchGone(b, quiet = false) {
+	if (!b || !b.kittyPid) return null
+	const why = !sameProc(b.kittyPid, b.kittyTick) ? `its kitty (pid ${b.kittyPid}) is gone` : !procLive(b.pid) ? `its runner (pid ${b.pid}) is gone` : null
+	if (why && !benchDeathSaid && !quiet) {
+		benchDeathSaid = true
+		let log = ""; try { log = readFileSync(join(b.dir, "kitty.log"), "utf8").trim().slice(-200) } catch {}
+		console.log(`  ! THE BENCH DIED at ${lastArm}: ${why}${log ? ` - its log ends: ${JSON.stringify(log)}` : ""}. Every arm that needs it from here says COULD NOT RUN; none of them is red on its own property.`)
+	}
+	return why
+}
+async function bench() {
+	if (benchWin !== undefined) {
+		if (benchWin && benchGone(benchWin)) benchWin = null
+		return benchWin
+	}
+	benchWin = null
+	const s = await startKitty(BENCH_DEAD_BUS)
+	if (!s.win) return null
+	const { k, win, pid } = s, id = win.id, sock = k.sock
 	// 🔴 EVERY PANE THE WHOLE BENCH: the `stack` layout (2026-11-21, `FINDINGS.md#bench-geometry`). In the owner's `grid`, A121's 18 panes
 	// split a bench that opens at the size kitty last REMEMBERED (`remember_window_size`, any OS window closed) - 103x56 that day, so panes
 	// of 19-22 x 7-19: the bell wrapped to 16 rows, its box no longer fitted, and A121 reddened twice on bytes green 6 days before. The
 	// layout is READ BACK from `ls`, never taken from goto-layout's exit code (resize-os-window exited 0 doing nothing that day), and kept:
 	// an arm that depends on the box's geometry prints it. Not resized: GNOME on Wayland grows a minimized window and never shrinks it
-	// (measured: resize exit 0, no effect), and a bench closed at another size changes the size of the owner's next window.
+	// (measured: resize exit 0, no effect). The private kitty opens at a FIXED size in cells and remembers none, so since 12-08 the size is
+	// no longer what the owner's last closed window decided; what a minimized Wayland window really gets is unmeasured, and `geom` says it.
 	// `window_id:`, the TAB holding that window: `id:` names a tab id here, and only kitty's fallback made it the bench's (the review of 11-21)
 	spawnSync("kitten", ["@", "--to", `unix:${sock}`, "goto-layout", "--match", `window_id:${id}`, "stack"], { encoding: "utf8", timeout: 5000 })
 	let geom = "unread"
@@ -4960,12 +5072,26 @@ async function bench() {
 		for (const o of JSON.parse(spawnSync("kitten", ["@", "--to", `unix:${sock}`, "ls"], { encoding: "utf8", timeout: 5000 }).stdout))
 			for (const t of o.tabs) for (const w of t.windows) if (w.id === id) geom = `${t.layout} ${w.columns}x${w.lines}`
 	} catch {}
-	return (benchWin = { ...win, dir, pid, geom })
+	return (benchWin = { ...win, dir: k.dir, pid, geom, kittyPid: k.pid, kittyTick: k.tick })
 }
 let benchJobs = 0
 /** spawnSync's answer for `argv`, run by the bench's own process - so from INSIDE the bench window. */
 function benchRun(b, argv, { cwd, env = process.env, timeout = 60000 } = {}) {
 	const n = ++benchJobs, job = join(b.dir, `${n}.job`), out = join(b.dir, `${n}.out`)
+	// A job runs INSIDE the bench's window, so its kitty variables are the bench's, never the suite's own: since the bench is a private
+	// kitty, an ambient KITTY_LISTEN_ON (what a tool without --to falls back on) would otherwise name the OWNER's kitty. Only a variable the
+	// arm's env carries is changed - an env that deliberately has none keeps having none.
+	// Only when `b` IS the bench (the review's N1): `benchFree` hands this the orphan SESSIONS of A119-A123, which have no `sock`, and their jobs got
+	// `KITTY_LISTEN_ON=unix:undefined`. A job that is not inside the bench keeps the environment it was given.
+	env = { ...env }
+	if (b.sock) {
+		if ("KITTY_LISTEN_ON" in env) env.KITTY_LISTEN_ON = `unix:${b.sock}`
+		if ("KITTY_PID" in env) env.KITTY_PID = String(b.kittyPid)
+		if ("KITTY_WINDOW_ID" in env) env.KITTY_WINDOW_ID = String(b.id)
+		delete env.KITTY_PUBLIC_KEY
+	}
+	// a dead bench answers at once instead of after `timeout`
+	if (benchGone(b)) return { status: null, stdout: "", stderr: `bench: job refused, the bench is dead (${benchGone(b)})` }
 	writeFileSync(`${job}.tmp`, JSON.stringify({ argv, cwd, env }))
 	renameSync(`${job}.tmp`, job)
 	for (const until = Date.now() + timeout; Date.now() < until; nap(50))
@@ -4976,6 +5102,149 @@ function benchRun(b, argv, { cwd, env = process.env, timeout = 60000 } = {}) {
 // before it types: a fake that drew nothing reads "no input box", and every arm whose bell must ARRIVE would redden on
 // the screen instead of on the property it names.
 const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯ \\r\\n"+"─".repeat(60)+"\\r\\n");`
+
+// A153 — a window the bench opens runs in the SUITE'S OWN cgroup (`exchange/ram-1`, 2026-12-08).
+//
+// The owner wants the suite to fit a small memory cap, and the cap is a cgroup (`borne`'s scope). The bench used to be a window of
+// the caller's kitty, whose children kitty moved into scopes of their own: 1 848 MB of a 2 114 MB peak sat outside the cap. The
+// property is not "the bench is a private kitty" (a string could say so): it is WHERE THE PROCESSES ARE, read from the kernel -
+// the `0::` line of /proc/<pid>/cgroup - for the bench's runner (its window's child) AND for a pane opened beside it.
+//
+// 🔴 ITS CONTROL, one variable moved: a SECOND kitty, started by the same function with the same arguments and the same pane,
+// EXCEPT its D-Bus address is the session's real one when there is one, else unset (what makes kitty reach the systemd user bus
+// through $XDG_RUNTIME_DIR/bus). Its pane MUST land in another cgroup. If it does not, the detector has seen nothing change and the
+// bench's "same cgroup" proves nothing - a machine with no systemd user bus, or a kitty that stopped making scopes - so the arm
+// says it CANNOT PROVE containment, and does not pass. The control's kitty is stopped at once.
+{
+	const wk153 = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href)
+	const suiteCg = cgroupOf(process.pid)
+	// a cheap fake pane, opened beside the window as every arm opens its panes; its pid is its window's process (`sleep` is exec'd, no shell)
+	const paneOf = (k, win) => {
+		const id = Number(spawnSync("kitten", ["@", "--to", `unix:${win.sock}`, "launch", "--type=window", "--keep-focus", ...besideMe(win), `--cwd=${k.dir}`, "sleep", "120"],
+			{ encoding: "utf8", timeout: 10000 }).stdout)
+		if (!(id > 0)) return null
+		const w = wk153.windows().find((x) => x.sock === win.sock && x.id === id)
+		return w ? { id, pid: w.shellPid, sock: win.sock } : null
+	}
+	const b153 = await bench()
+	let benchPane = null, ctrl = null, ctrlPane = null, ctrlWhy = "", ctrlRunnerCg = null, ctrlPaneCg = null, ctrlAbove = 0
+	if (b153) {
+		benchPane = paneOf({ dir: b153.dir }, b153)
+		// THE CONTROL: the same kitty, the same runner, the same pane - only the D-Bus address differs
+		ctrl = await startKitty(process.env.DBUS_SESSION_BUS_ADDRESS || null)
+		if (ctrl.win) {
+			ctrlPane = paneOf(ctrl.k, ctrl.win)
+			// kitty makes the scope as it starts a window's child: give it a moment before calling "no move" a result
+			for (const until = Date.now() + 3000; Date.now() < until && ctrlPane && cgroupOf(ctrlPane.pid) === suiteCg; nap(100));
+			ctrlRunnerCg = cgroupOf(ctrl.pid)
+			ctrlPaneCg = ctrlPane ? cgroupOf(ctrlPane.pid) : null
+		} else ctrlWhy = ctrl.why
+		// the control kitty is read for its ancestry too, then stopped at once: it is the same function and must not be a child of a session either
+		ctrlAbove = ctrl.win ? claudeAbove(ctrl.pid) : 0
+		if (ctrl.k) stopKitty(ctrl.k)
+	}
+	// read the bench AFTER the control ran: the longest wait, so a move that comes late has come
+	const benchRunnerCg = b153 ? cgroupOf(b153.pid) : null, benchPaneCg = benchPane ? cgroupOf(benchPane.pid) : null
+	const benchKittyCg = b153 ? cgroupOf(b153.kittyPid) : null
+	// ANCESTRY, the leg the first build lacked (the review's S1: every bench process was a descendant of the session that ran the suite, and
+	// relay.mjs refused 6 arms). Read from /proc for the runner, the pane and the kitty itself.
+	const aboveOf = (pid) => (pid ? { claude: claudeAbove(pid), suite: ancestorsOf(pid).includes(process.pid) } : null)
+	const chains = b153 ? { runner: aboveOf(b153.pid), pane: aboveOf(benchPane && benchPane.pid), kitty: aboveOf(b153.kittyPid) } : null
+	const orphaned = !!chains && Object.values(chains).every((c) => c && !c.claude && !c.suite)
+	// 🔴 ITS POSITIVE CONTROL, armed whoever runs the suite (from a plain shell there is no claude above it, and the leg would pass over a blind
+	// detector): the SAME `claudeAbove`, on a process started under a parent we plant, named `claude` (node under that name, as the bench's
+	// own fake). It must find that parent. If it does not, the detector is blind and the leg says so instead of passing.
+	let plantedFound = false, plantedWhy = ""
+	{
+		const pd = mkdtempSync(join(tmpdir(), "comm-attack-plant-"))
+		const planted = join(pd, "claude"), pidFile = join(pd, "child.pid")
+		let parent = null, childPid = 0
+		try {
+			symlinkSync(process.execPath, planted)
+			parent = spawn(planted, ["-e", `const c=require("child_process").spawn("sleep",["60"],{stdio:"ignore"});require("fs").writeFileSync(${JSON.stringify(pidFile)},String(c.pid));setTimeout(()=>{},60000)`], { stdio: "ignore", cwd: pd })
+			parent.on("error", () => {})
+			for (const until = Date.now() + 5000; Date.now() < until && !childPid; nap(25)) try { childPid = Number(readFileSync(pidFile, "utf8")) } catch {}
+			plantedFound = !!parent.pid && childPid > 0 && claudeAbove(childPid) === parent.pid
+			if (!plantedFound) plantedWhy = childPid > 0 ? `claudeAbove(${childPid}) answered ${claudeAbove(childPid)}, the planted parent is ${parent.pid}` : "the planted parent did not start its child"
+		} catch (e) { plantedWhy = `could not plant: ${e && e.message}` }
+		// the control's process dies at the end of the arm: the child first (it has no other owner), then the planted parent
+		for (const p of [childPid, parent && parent.pid]) if (p > 1) try { process.kill(p, "SIGKILL") } catch {}
+		try { rmSync(pd, { recursive: true, force: true }) } catch {}
+	}
+	// 🔴 THE RUNNER'S MARK TEST, which nothing armed (the second review, C3). The SAME runner serves A119's orphan sessions and A130's `sd130`, whose
+	// `KITTY_PID` is whatever the SUITE's environment holds - the OWNER's kitty when the gate runs from his window - and on a suite that dies mid-arm the
+	// only thing between the runner's exit and a SIGTERM to his whole kitty is the one test of `CLAUDE_COMM_BENCH=1` in that process's environ. No kitty
+	// is involved: BENCH_RUNNER with `P` = a pid that exited at once (so it leaves in its first interval) and `KITTY_PID` = a planted `sleep`.
+	// WITHOUT the mark the sleep must live; its control, one variable moved (the mark in the sleep's environment), must get SIGTERM - and in each trial
+	// the runner must be seen to have run and left (its `ready` file, then gone), else a survivor proves nothing. Every process planted has a cwd of its
+	// own (never the suite's) and is SIGKILLed at the end.
+	let runnerSpares = false, runnerStrikes = false, stopSpares = false, stopStrikes = false, runnerWhy = ""
+	{
+		const rd = mkdtempSync(join(tmpdir(), "comm-attack-wdog-"))
+		const gone = spawnSync(process.execPath, ["-e", "0"], { cwd: rd, stdio: "ignore" }).pid
+		const trial = (marked) => {
+			const d = mkdtempSync(join(rd, "t-")), env = { ...process.env }
+			delete env.CLAUDE_COMM_BENCH
+			writeFileSync(join(d, "runner.cjs"), BENCH_RUNNER)
+			const target = spawn("sleep", ["60"], { cwd: d, stdio: "ignore", env: marked ? { ...env, CLAUDE_COMM_BENCH: "1" } : env })
+			target.on("error", () => {})
+			const runner = target.pid ? spawn(process.execPath, [join(d, "runner.cjs"), d, String(gone)], { cwd: d, stdio: "ignore", env: { ...env, KITTY_PID: String(target.pid) } }) : null
+			if (runner) runner.on("error", () => {})
+			let left = false
+			for (const until = Date.now() + 5000; runner && Date.now() < until && !left; nap(25)) left = existsSync(join(d, "ready")) && !procLive(runner.pid)
+			nap(200)
+			const out = { ran: left, targetAlive: !!target.pid && procLive(target.pid) }
+			for (const p of [target.pid, runner && runner.pid]) if (p > 1) try { process.kill(p, "SIGKILL") } catch {}
+			return out
+		}
+		// IDENTITY BEFORE A SIGNAL, the same way: a planted `sleep` stands for the stranger that took a dead kitty's pid. `stopKitty` of a kitty record
+		// whose start tick is NOT that process's must signal nothing and leave the stranger's `/tmp/kitty-<pid>` (here a file of ours) in place, and
+		// `benchGone` must call that kitty gone; the control, the right tick, must end it, remove the socket, and call it live. No kitty is involved.
+		const identity = (right) => {
+			const d = mkdtempSync(join(rd, "i-")), env = { ...process.env }
+			delete env.CLAUDE_COMM_BENCH
+			const target = spawn("sleep", ["60"], { cwd: d, stdio: "ignore", env })
+			target.on("error", () => {})
+			const tick = target.pid ? startTickOf(target.pid) : null
+			const sock = join(d, "kitty-sock"), kd = join(d, "kitty-dir")
+			writeFileSync(sock, ""); mkdirSync(kd)
+			const rec = { pid: target.pid, tick: tick && (right ? tick : String(Number(tick) + 1)), sock, dir: kd, stopped: false }
+			const goneBefore = !!benchGone({ kittyPid: rec.pid, kittyTick: rec.tick, pid: process.pid, dir: d }, true)
+			if (tick) stopKitty(rec)
+			const out = { armed: !!tick, goneBefore, alive: !!target.pid && procLive(target.pid), sock: existsSync(sock) }
+			if (target.pid > 1) try { process.kill(target.pid, "SIGKILL") } catch {}
+			return out
+		}
+		let idWhy = ""
+		try {
+			const unmarked = trial(false), marked = trial(true)
+			runnerSpares = unmarked.ran && unmarked.targetAlive
+			runnerStrikes = marked.ran && !marked.targetAlive
+			runnerWhy = `runner, unmarked sleep: ran ${unmarked.ran}, survived ${unmarked.targetAlive}; marked sleep (control): ran ${marked.ran}, survived ${marked.targetAlive}`
+			const stranger = identity(false), own = identity(true)
+			stopSpares = stranger.armed && stranger.goneBefore && stranger.alive && stranger.sock
+			stopStrikes = own.armed && !own.goneBefore && !own.alive && !own.sock
+			idWhy = `stopKitty on a record of another start tick: called gone=${stranger.goneBefore}, process survived=${stranger.alive}, its socket kept=${stranger.sock}; the right tick (control): called gone=${own.goneBefore}, survived=${own.alive}, socket kept=${own.sock}`
+		} catch (e) { runnerWhy = `could not run: ${e && e.message}` }
+		if (idWhy) runnerWhy += `; ${idWhy}`
+		try { rmSync(rd, { recursive: true, force: true }) } catch {}
+	}
+	if (benchPane) try { spawnSync("kitten", ["@", "--to", `unix:${benchPane.sock}`, "close-window", "--match", `id:${benchPane.id}`], { timeout: 5000 }) } catch {}
+	const short = (c) => (c === null ? "unread" : c.replace(/^.*\//, ""))
+	const controlLeft = !!suiteCg && ctrlPaneCg !== null && ctrlPaneCg !== suiteCg
+	const runnerIn = !!suiteCg && benchRunnerCg === suiteCg, paneIn = !!suiteCg && benchPaneCg === suiteCg, kittyIn = !!suiteCg && benchKittyCg === suiteCg
+	const fmtChain = (c) => (c ? (c.claude ? `claude ${c.claude} above` : c.suite ? "the suite above" : "clean") : "unread")
+	check("A153 a window the bench opens runs in the suite's own cgroup, under no claude session, each control sees what it must, and the runner signals only a kitty that carries the mark",
+		!!b153 && !!benchPane && runnerIn && paneIn && kittyIn && controlLeft && orphaned && plantedFound && !ctrlAbove && runnerSpares && runnerStrikes && stopSpares && stopStrikes,
+		!b153 ? "THE ARM COULD NOT RUN: no private kitty bench for this suite"
+		: `suite ${short(suiteCg)}; bench runner ${short(benchRunnerCg)} in it=${runnerIn}; a pane beside it ${short(benchPaneCg)} in it=${paneIn}; the private kitty itself ${short(benchKittyCg)} in it=${kittyIn}; ` +
+		  (controlLeft ? `control (D-Bus ${process.env.DBUS_SESSION_BUS_ADDRESS ? "the session's" : "unset"}): its pane ${short(ctrlPaneCg)}, its runner ${short(ctrlRunnerCg)} - left the suite's cgroup=true`
+		   : `CANNOT PROVE CONTAINMENT, so this does not pass: the control ${ctrlWhy ? `did not start (${ctrlWhy})` : ctrlPane ? `kept its pane in ${short(ctrlPaneCg)}, the suite's own cgroup - no systemd user bus here, or kitty no longer makes the scopes; the detector saw nothing change` : "opened no pane"}`) +
+		  `; ancestry (no claude above, the suite not an ancestor): runner ${fmtChain(chains.runner)}, pane ${fmtChain(chains.pane)}, kitty ${fmtChain(chains.kitty)}${ctrlAbove ? `, the control's runner has claude ${ctrlAbove} above` : ""}; ` +
+		  (plantedFound ? "positive control, the same detector on a process under a planted parent named claude finds it=true"
+		   : `CANNOT PROVE THE ANCESTRY LEG, so this does not pass: the detector is blind (${plantedWhy})`) +
+		  `; the runner's mark test (no kitty): spares an unmarked process=${runnerSpares}, strikes a marked one (the control)=${runnerStrikes}; identity before a signal: spares a pid of another start tick=${stopSpares}, ends its own (the control)=${stopStrikes} (${runnerWhy})`)
+}
 
 // A50 — the launcher SPLITS the caller's tab, captures the window id, and marks the window.
 //
@@ -5059,7 +5328,9 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		const id = Number((run.stdout.match(/window: (\d+)/) || [])[1])
 		if (Number.isInteger(id) && id > 0) {
 			opened.push([caller.sock, id])
-			const w = wk.windows().find((x) => x.id === id)
+			// the socket too: ids restart at 1 in the private bench and collide with the owner's windows (`#private-bench`), and
+			// `opened` closes by [sock, id] at exit - a stranger's window found here would be closed there
+			const w = wk.windows().find((x) => x.id === id && x.sock === caller.sock)
 			optOutElsewhere = !!w && !(w.sock === caller.sock && w.tab === caller.tab)
 			if (optOutElsewhere) optOutWin = w
 		}
@@ -5744,9 +6015,34 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	const recOf = (k) => { try { return JSON.parse(readFileSync(join(r95, ".comm", "relay", `${k}.json`), "utf8")) } catch { return null } }
 	const keysOf = (k) => { try { return readFileSync(join(r95, `${k}.keys`), "utf8") } catch { return null } }
 	const S95 = {}
-	if (b95) {
+	// 🔴 THE 60 SCENARIOS RUN IN BATCHES OF 20 AT MOST (`exchange/ram-1`, 2026-12-08). All 60 at once were 60 panes, each a node fake and a
+	// node watcher of ~22 MB, alive 1-2 min: the burst that decided the peak of the whole suite (87 windows at once, 1.8 GB of 2.1). Each
+	// batch is launched, run, READ and its windows CLOSED before the next opens; the five checks below judge the UNION, exactly as before.
+	// Nothing a scenario does changed, and no scenario needs another alive: they share files (the config, the registry, `told.txt`, the
+	// bench's tab) but none reads another's window or process - `keyboardHeld`'s typing file is keyed by its own window, `killedWatcher`
+	// finds its own watcher by its own record, `grace` sequences only itself. The LONG ones (a dialog of 9-30 s, the relay's own 10-20 s
+	// waits: capDialogForever, capDialogFirstLong, noclear, clearStuck, untaken ...) share ONE batch, so the other two last only as long as
+	// their own longest (the arming's 15 s and the 45 s settle are ceilings, not durations). `where` is read per scenario and unchanged
+	// (a tab for the refusals and the cap boxes, a split beside the bench for the rest): batching only REMOVES panes, and the bench is
+	// in the `stack` layout anyway (`#bench-geometry`), where a split no longer narrows a neighbour.
+	const BATCHES95 = [
+		["nominal", "typed", "dialog", "guard", "grace", "titled", "titledTyped", "pasted", "lostEnter", "declared", "twoBells", "cutBell", "overBell",
+			"waitBox", "turnInWait", "keyboardHeld", "guardInWait", "movedInWait", "exitInWait", "rearmInWait"],
+		["rearmRefused", "killedWatcher", "capNominal", "capWordsInFront", "capWordsAtEnd", "capExactFill", "capExactFillClean", "capSay800", "capMainScreen",
+			...REFUSED],
+		["capDialogForever", "capDialogFirstLong", "untaken", "noclear", "clearStuck", "sayStuck", "lostEnterTyped", "capLetterAfter", "capLostDialog", "capErase",
+			"capDialogShort", "capDialogUnseen", "capDialogWords", "capDialogFirst", "capDialogBlank", "capDialogEats", "capSlowRedraw", "capLostOnce", "capUnseen", "capUnseenNoCursor"],
+	]
+	// the partition is ASSERTED, not trusted: every scenario once, none twice, none left out, no batch over 20
+	{
+		const flat = BATCHES95.flat()
+		if (flat.length !== SC.length || new Set(flat).size !== SC.length || !SC.every((k) => flat.includes(k)) || BATCHES95.some((b) => b.length > 20))
+			throw new Error(`A95's batches are not its scenarios once each, 20 at most: ${flat.length} listed for ${SC.length} (${SC.filter((k) => !flat.includes(k)).join(",") || "none missing"})`)
+	}
+	if (b95) for (const B of BATCHES95) {
+		const inB = (k) => B.includes(k), bSC = SC.filter(inB), bARMS = ARMS.filter(inB)
 		mkdirSync(regDir95, { recursive: true })
-		for (const k of SC) {
+		for (const k of bSC) {
 			const c = { keys: join(r95, `${k}.keys`), pidFile: join(r95, `${k}.pid`), go: join(r95, `${k}.go`), out: join(r95, `${k}.out`), cwd: join(r95, k),
 				tx: tx(k), tx2: tx2(k), next: join(r95, `${k}.next.json`), regDir: regDir95, clears: k !== "noclear", swallows: k === "untaken" || k === "capLetterAfter",
 				paste: k === "pasted", loseEnter: /^lostEnter/.test(k) || k === "capLostOnce", appendOnLost: k === "lostEnterTyped",
@@ -5776,9 +6072,9 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 			if (Number.isInteger(id) && id > 0) opened95.push([b95.sock, id])
 			S95[k] = { id: Number.isInteger(id) && id > 0 ? id : null, c, pid: 0 }
 		}
-		for (const until = Date.now() + 8000; Date.now() < until && SC.some((k) => !S95[k].pid); nap(100))
-			for (const k of SC) if (!S95[k].pid) try { S95[k].pid = Number(readFileSync(S95[k].c.pidFile, "utf8")) } catch {}
-		for (const k of SC) {
+		for (const until = Date.now() + 8000; Date.now() < until && bSC.some((k) => !S95[k].pid); nap(100))
+			for (const k of bSC) if (!S95[k].pid) try { S95[k].pid = Number(readFileSync(S95[k].c.pidFile, "utf8")) } catch {}
+		for (const k of bSC) {
 			const { pid, id, c } = S95[k]
 			if (!pid || !id) continue
 			const entry = (transcript, source) => JSON.stringify({ v: 1, pid, start: reg.startTimeOf(pid), boot: reg.bootId(), transcript, agent: k, source, at: ts() })
@@ -5789,19 +6085,19 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 			U(k, "write your handoff, then relay"); A(k, "tool_use")
 			writeFileSync(c.go, "")
 		}
-		for (const until = Date.now() + 15000; Date.now() < until && SC.some((k) => S95[k].pid && !existsSync(S95[k].c.out)); nap(100)) {}
-		for (const k of SC) try { S95[k].o = JSON.parse(readFileSync(S95[k].c.out, "utf8")) } catch {}
+		for (const until = Date.now() + 15000; Date.now() < until && bSC.some((k) => S95[k].pid && !existsSync(S95[k].c.out)); nap(100)) {}
+		for (const k of bSC) try { S95[k].o = JSON.parse(readFileSync(S95[k].c.out, "utf8")) } catch {}
 		// the guard's file goes AFTER a passing arming: only the check at the moment of the relay can see it
-		rmSync(join(r95, "guard", "HANDOFF.md"), { force: true })
-		for (const k of ARMS) U(k, [{ type: "tool_result", tool_use_id: "t1", content: "relay: armed" }])
+		if (inB("guard")) rmSync(join(r95, "guard", "HANDOFF.md"), { force: true })
+		for (const k of bARMS) U(k, [{ type: "tool_result", tool_use_id: "t1", content: "relay: armed" }])
 		// `keyboardHeld`: a typist, alive, has the window's keyboard when the relay's look comes
-		if (S95.keyboardHeld.id) {
+		if (inB("keyboardHeld") && S95.keyboardHeld.id) {
 			mkdirSync(join(rt95, "claude-comm", "typing"), { recursive: true })
 			const st95 = readFileSync("/proc/self/stat", "utf8")
 			writeFileSync(join(rt95, "claude-comm", "typing", `${basename(b95.sock)}-${S95.keyboardHeld.id}.json`), JSON.stringify({ pid: process.pid, tick: st95.slice(st95.lastIndexOf(") ") + 2).split(" ")[19], at: Date.now(), what: "the arm's typist" }))
 		}
 		// `killedWatcher` (#relay-death, the review's F2): its turn never ends; its node watcher - not its keeper - is SIGKILLed
-		{
+		if (inB("killedWatcher")) {
 			const recPath = join(r95, ".comm", "relay", "killedWatcher.json")
 			for (const until = Date.now() + 5000; Date.now() < until && !S95.killedWatcher.watcherPid; nap(50))
 				for (const d of readdirSync("/proc")) {
@@ -5812,14 +6108,14 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 				}
 			if (S95.killedWatcher.watcherPid) try { process.kill(S95.killedWatcher.watcherPid, "SIGKILL") } catch {}
 		}
-		for (const k of ARMS) if (k !== "grace" && k !== "killedWatcher") { endTurn(k); if (k === "nominal") S95.nominal.ended = Date.now() }
-		endTurn("grace"); nap(700); U("grace", "attends, ne vide pas"); A("grace", "end_turn", "ok")
+		for (const k of bARMS) if (k !== "grace" && k !== "killedWatcher") { endTurn(k); if (k === "nominal") S95.nominal.ended = Date.now() }
+		if (inB("grace")) { endTurn("grace"); nap(700); U("grace", "attends, ne vide pas"); A("grace", "end_turn", "ok") }
 		const settled = (k) => { const r = recOf(k); return r && r.relayed !== null && !r.relay_pid }
 		// A114a's legs act at the moment the relay SAYS it is waiting for its box, never after a guessed delay
 		const acted95 = {}, ctrlU = (k) => spawnSync("kitten", ["@", "--to", `unix:${b95.sock}`, "send-text", "--match", `id:${S95[k].id}`, "\x15"], { timeout: 5000 })
-		const held95 = S95.keyboardHeld.id ? join(rt95, "claude-comm", "typing", `${basename(b95.sock)}-${S95.keyboardHeld.id}.json`) : null
-		const once = (k, why, act) => { if (S95[k].pid && !acted95[k] && (recOf(k) || {})[why]) { acted95[k] = true; act() } }
-		for (const until = Date.now() + 45000; Date.now() < until && ARMS.some((k) => S95[k].pid && !settled(k)); nap(100)) {
+		const held95 = inB("keyboardHeld") && S95.keyboardHeld.id ? join(rt95, "claude-comm", "typing", `${basename(b95.sock)}-${S95.keyboardHeld.id}.json`) : null
+		const once = (k, why, act) => { if (inB(k) && S95[k].pid && !acted95[k] && (recOf(k) || {})[why]) { acted95[k] = true; act() } }
+		for (const until = Date.now() + 45000; Date.now() < until && bARMS.some((k) => S95[k].pid && !settled(k)); nap(100)) {
 			once("waitBox", "waiting_for_the_box", () => { S95.waitBox.ctrlU = Date.now(); ctrlU("waitBox") })
 			once("turnInWait", "waiting_for_the_box", () => { U("turnInWait", "the owner answers here"); A("turnInWait", "end_turn", "ok") })
 			once("keyboardHeld", "box_wait_since", () => { try { rmSync(held95, { force: true }) } catch {} })
@@ -5835,13 +6131,17 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 			if (acted95.rearmInWait && !acted95.rearmEnd && existsSync(S95.rearmInWait.c.out2)) { acted95.rearmEnd = true; U("rearmInWait", [{ type: "tool_result", tool_use_id: "t1", content: "relay: armed" }]); endTurn("rearmInWait") }
 			if (acted95.rearmEnd && !acted95.rearmFree && (recOf("rearmInWait") || {}).waiting_for_the_box) { acted95.rearmFree = true; ctrlU("rearmInWait") }
 		}
-		for (const k of ["clearStuck", "sayStuck", "capErase"]) if (S95[k].id) S95[k].boxAfter = wk95.screenAtRest({ sock: b95.sock, id: S95[k].id })
-		for (const k of SC) { S95[k].rec = recOf(k); S95[k].keys = keysOf(k) }
+		for (const k of ["clearStuck", "sayStuck", "capErase"]) if (inB(k) && S95[k].id) S95[k].boxAfter = wk95.screenAtRest({ sock: b95.sock, id: S95[k].id })
+		for (const k of bSC) { S95[k].rec = recOf(k); S95[k].keys = keysOf(k) }
 		// what the arming now leaves beside the record (#relay-death): its watcher's stderr, and a log of every relay that did not happen
-		for (const k of SC) {
+		for (const k of bSC) {
 			try { S95[k].err = readFileSync(join(r95, ".comm", "relay", `${k}.err`), "utf8") } catch { S95[k].err = null }
 			try { S95[k].log = readFileSync(join(r95, ".comm", "relay", `${k}.log.jsonl`), "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) } catch { S95[k].log = [] }
 		}
+		// THIS BATCH'S WINDOWS GO NOW, not at exit: everything the checks read is in `S95` or in files. `opened95` holds only this batch's
+		// (the previous one emptied it); each is closed on ITS socket, which is the bench's. The panes' fakes die with their windows.
+		for (const [sock, id] of opened95.splice(0)) try { spawnSync("kitten", ["@", "--to", `unix:${sock}`, "close-window", "--match", `id:${id}`], { timeout: 5000 }) } catch {}
+		for (const until = Date.now() + 8000; Date.now() < until && bSC.some((k) => S95[k].pid && procLive(S95[k].pid)); nap(100));
 	}
 	const rec = (k) => (S95[k] && S95[k].rec) || {}, keys = (k) => S95[k] && S95[k].keys, out = (k) => (S95[k] && S95[k].o) || {}
 	const why = (k) => `${rec(k).refused || ""}${rec(k).cancelled || ""}`
@@ -7512,7 +7812,12 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	// A SESSION THAT LIVES: a process named `claude`, as a real session is - the reaper tells only while somebody waits on the relay
 	const fakeClaude = join(r129, "claude")
 	symlinkSync(process.execPath, fakeClaude)
-	const sess = spawn(fakeClaude, ["-e", "setTimeout(()=>{},120000)"], { stdio: "ignore" }); kids129.push(sess)
+	// 🔴 ITS OWN CWD, outside the fixture's root (the second review, C1): a process named `claude` with the SUITE's cwd is a live session of whatever project
+	// the suite was started in - when boot runs the gate from the leader's folder, a second leader to the real bus's `who` and a window to find for
+	// exchange-bell. Nothing here reads its cwd: `sessionLives` is the pid and its argv0 (`relay.mjs:169`), and outside r129 it is what it was.
+	const cwd129 = mkdtempSync(join(tmpdir(), "comm-attack-sess-"))
+	atExit(() => { try { rmSync(cwd129, { recursive: true, force: true }) } catch {} })
+	const sess = spawn(fakeClaude, ["-e", "setTimeout(()=>{},120000)"], { stdio: "ignore", cwd: cwd129 }); kids129.push(sess)
 	const watcherOf = (path) => { const k = spawn(process.execPath, ["-e", "setTimeout(()=>{},120000)", "--", "--after-turn", path], { stdio: "ignore" }); kids129.push(k); return k }
 	const armedLive = (k) => { try { return readFileSync(`/proc/${k.pid}/cmdline`, "utf8").includes("--after-turn") } catch { return false } }
 	const reap = () => spawnSync(process.execPath, [R129, "--reap", r129], { encoding: "utf8", env: env129, timeout: 30000 })
@@ -8111,6 +8416,7 @@ if(tp.startsWith(${JSON.stringify(rB)})&&(!fs.existsSync(tp)||fs.existsSync(tp+"
 const read=()=>{try{return JSON.parse(fs.readFileSync(T,"utf8"))}catch{return[]}},write=(w)=>{const t=T+".t"+process.pid;fs.writeFileSync(t,JSON.stringify(w));fs.renameSync(t,T)};
 const live=(w)=>w.filter((x)=>{try{process.kill(x.pid,0);return true}catch{return false}});
 if(a.includes("ls")&&fs.existsSync(D+"/lsfail")&&Date.now()<Number(fs.readFileSync(D+"/lsfail","utf8")))process.exit(1);
+if(a.includes("ls")&&fs.existsSync(D+"/ls-only")){let o=[];try{o=JSON.parse(fs.readFileSync(D+"/ls-only","utf8"))}catch{}if(!o.includes(tp))process.exit(1)}
 if(a.includes("ls"))process.stdout.write(JSON.stringify([{id:1,tabs:[{id:1,windows:live(read()).map((w)=>({id:w.id,pid:w.pid,foreground_processes:[{pid:w.pid}],user_vars:w.vars||{}}))}]}]));
 else if(a.includes("launch")){if(fs.existsSync(D+"/fail")){process.stderr.write("no kitty answers\\n");process.exit(1)}
 const cwd=(a.find((x)=>x.startsWith("--cwd="))||"=").slice(6),env={...process.env};for(const x of a)if(x.startsWith("--env=")){const k=x.slice(6).split("=")[0];env[k]=x.slice(7+k.length)}
@@ -8121,7 +8427,7 @@ else if(a.includes("set-user-vars")){if(fs.existsSync(D+"/nomark"))process.exit(
 	const fkCalls = () => { try { return readFileSync(join(FK, "calls"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) } catch { return [] } }
 	const fkLaunches = () => fkCalls().filter((a) => a.includes("launch"))
 	const fkKids = () => { try { return readFileSync(join(FK, "children"), "utf8").split("\n").filter(Boolean).map(Number) } catch { return [] } }
-	const fkReset = () => { for (const p of fkKids()) try { process.kill(p, "SIGKILL") } catch {} ; for (const f of ["calls", "children", "tree.json", "fail", "nomark", "nomark1", "flaky", "lsfail", "launch-env"]) rmSync(join(FK, f), { force: true }); for (const f of readdirSync(FK).filter((n) => n.startsWith("mode-"))) rmSync(join(FK, f), { force: true }) }
+	const fkReset = () => { for (const p of fkKids()) try { process.kill(p, "SIGKILL") } catch {} ; for (const f of ["calls", "children", "tree.json", "fail", "nomark", "nomark1", "flaky", "lsfail", "ls-only", "launch-env"]) rmSync(join(FK, f), { force: true }); for (const f of readdirSync(FK).filter((n) => n.startsWith("mode-"))) rmSync(join(FK, f), { force: true }) }
 	atExit(fkReset)
 	const askedOf = (P, a) => { try { return readdirSync(join(P.r, ".comm", "asked", a)) } catch { return [] } }
 	const realL = (s, target, ...more) => benchFree(s, [process.execPath, P1.bin("launch.mjs"), target, ...T, "--os-window", "--minimized", ...more], envK)
@@ -8784,6 +9090,7 @@ process.exit(0)
 		// leg landing now prints one neutral line - no ✓ or ✗, which boot counts - so the ceiling measures a leg, not the arm; a leg that
 		// hangs is still silent. A `set` trap only: every read (the check's values and entries, their order, a leg's own) is the object's.
 		const ok132 = new Proxy({}, { set(t, k, v) { t[k] = v; console.log(`    · A132 ${String(k)}`); return true } })
+		const info132 = {} // readings printed after A132's detail and never in its verdict (the S3 order, 12-08: Node's readdirSync sorts by bytes, so it is the pid strings')
 		// in a folder of their own: a hook PATH without the fake kitten must still reach them
 		const SDBIN = join(FK, "sdbin"); mkdirSync(SDBIN, { recursive: true })
 		writeFileSync(join(SDBIN, "systemd-run"), `#!${process.execPath}
@@ -8882,6 +9189,70 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 		const ran4 = runOf(c4, { KITTY_LISTEN_ON: dead4 })
 		ok132.theTimersRunOpensItForAll = armed4 && fkLaunches().length === 1 && rec2("chiefA").started === true && !rec2("chiefA").gathering && /opened in window \d+, for 2 message\(s\)/.test(ran4.stdout) && !box2("chiefA").length
 		ok132.throughALiveSocketNotTheDeadOne = launchSocks().length === 1 && launchSocks()[0] !== dead4
+		// 🔴 "ANY KITTY" IS NEVER THE SUITE'S BENCH (the review of 12-08, S3; the second review's C2). Two legs, in a fixture whose fake tree holds one live
+		// window: the fake kitten answers `ls` on EVERY /tmp/kitty-* socket (the first leg ran on an EMPTY tree, where `windows()` was empty and reopen took
+		// nothing - it could not see S3), and a switch file `ls-only` - a list of sockets, absent = every one answers, as the legs above - makes it answer ONLY
+		// those. The world is therefore the leg's own: another suite's bench, `mutate --jobs 2`'s other jobs, a kitty the owner opens meanwhile are outside
+		// it and cannot redden it (the second review, C2: with "every socket answers" the control read NOT ARMED whenever any /tmp/kitty-* was newer).
+		//  · "ONLY THE BENCH" (arms THE MARK): the owner's kitty "died" - the bench is the only kitty. The oldest-first sort cannot help here, the mark is
+		//    the only defence. CONTROL: `windows()` lists exactly the bench - the pick the old code made. LEG: reopen launches with NO socket
+		//    (`launch-env` "(none)"): `launch.mjs` then runs `kitten @ launch` with no `--to` and no KITTY_LISTEN_ON, which a real kitten answers from the
+		//    controlling terminal a timer has not got - a refusal ("no kitty answers", told), no window; never a window in the bench.
+		//  · "NOT THE BENCH, THE OTHER ONE": the bench and the oldest unmarked real kitty answer. CONTROL: that other kitty exists, and `windows()` lists
+		//    exactly those two sockets. No other kitty (the owner's killed by oomd, or none listening on a /tmp/kitty-<pid>): NOT ARMED, red - with one
+		//    socket this is leg 1 again and measures no "other" (fix round 3's check, S1). THE ORDER IS NOT GATED: `windows()` reads `readdirSync`, which
+		//    Node returns SORTED BY BYTES (measured 12-08 on v24.18.0; the kernel's own order, `ls -U`, is newest first), so the bench is listed first only
+		//    when its pid STRING sorts before the other's - here bench pids of 2-4 million against the owner's 1560998: never, until the pid counter wraps or his kitty restarts after the bench.
+		//    The old control (`listed[0]` is the bench) was red on every such run from outside its property; the six A153 mutants of ram-4 reddened A132
+		//    through it alone (`exchange/ram-5/CHECK-fix3-private-bench.md`, N1). The order decides only whether this leg can tell the old first-socket
+		//    pick from the right one, and `info132` prints which per run. When it cannot - the usual case here - the first-socket pick is reddened by leg 1
+		//    alone (one socket, the bench: ram-4's `first-socket` launched into it). NAMED, NOT BUILT (N2): a pick that obeys the mark on one socket and
+		//    takes the first listed among several passes both legs in such a run.
+		//    LEG: the launch goes to that other kitty, exactly. This is the leg the mark and the sort both cover: dropping only one of them leaves it
+		//    green (`FINDINGS.md#private-bench`); the first leg is the one that reddens without the mark.
+		// "the oldest unmarked real kitty" is read here from /proc on its own (alive, unmarked, smallest start tick) - not by `anyKitty`, which is under test.
+		const wk132 = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href), bench132 = await bench()
+		const tickOf132 = (pid) => { const t = startTickOf(pid); return t === null ? null : Number(t) }
+		const marked132 = (pid) => { try { return readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").includes("CLAUDE_COMM_BENCH=1") } catch { return null } }
+		const other132 = (() => {
+			let best = null
+			try {
+				for (const f of readdirSync("/tmp").filter((n) => /^kitty-\d+$/.test(n))) {
+					const pid = Number(f.slice(6)), t = tickOf132(pid)
+					if (!bench132 || pid === bench132.kittyPid || t === null || !procLive(pid) || marked132(pid) !== false) continue
+					if (!best || t < best.t) best = { sock: `/tmp/${f}`, t }
+				}
+			} catch {}
+			return best && best.sock
+		})()
+		const listedWith132 = (allow) => {
+			writeFileSync(join(FK, "ls-only"), JSON.stringify(allow))
+			const path132 = process.env.PATH
+			try { process.env.PATH = envK.PATH; return [...new Set(wk132.windows().map((w) => w.sock))] } finally { process.env.PATH = path132 }
+		}
+		const legS3 = (allow, key, ctlKey, expectLaunch, unarmed = "") => {
+			reset132(G({ gatherMs: 1500 })); send2("boss", "chiefA"); fireG("e1"); drain(); send2("boss", "chiefA")
+			nap(1600)
+			const c = sdCalls()[0] || [], dead = `unix:${join(rB, `a132-dead-${key}.sock`)}`
+			writeFileSync(join(FK, "tree.json"), JSON.stringify([{ id: 9001, pid: process.pid, vars: {} }]))
+			const listed = listedWith132(allow)
+			const ran = runOf(c, { KITTY_LISTEN_ON: dead })
+			// the set gates (the switch file worked, the world is the leg's own) and the leg's world must hold what its name says; the ORDER is not gated (above)
+			ok132[ctlKey] = !unarmed && !!bench132 && listed.length === allow.length && allow.every((s) => listed.includes(s))
+			ok132[key] = !unarmed && !!bench132 && fkLaunches().length === 1 && launchSocks().length === 1 && launchSocks()[0] === expectLaunch(listed)
+			if (!ok132[ctlKey] || !ok132[key])
+				console.log(`     A132 S3 ${key}${unarmed ? ` NOT ARMED (${unarmed})` : !bench132 ? " NOT ARMED (no bench: bench() gave none)" : ""}: ${JSON.stringify({ bench: bench132 && bench132.sock, other: other132, allow, listed, launched: launchSocks(), launches: fkLaunches().length, ran: (ran.stdout || "").slice(-200), err: (ran.stderr || "").slice(-200) })}`.slice(0, 900))
+			return listed
+		}
+		// the owner's kitty gone: the bench alone answers
+		legS3(bench132 ? [bench132.sock] : [], "reopenFromTheBenchAloneTakesNoSocket", "theBenchAloneIsListedWhereTheOldCodeWouldHaveTakenIt", () => "(none)")
+		// the bench and the other one: the other
+		const listed2 = legS3(bench132 ? [bench132.sock, ...(other132 ? [other132] : [])] : [], "reopenFallsIntoNoBenchButTheOtherKitty", "theOtherKittyLivesAndBothAreListedExactly",
+			() => (other132 ? `unix:${other132}` : "(none)"), bench132 && !other132 ? "no live unmarked kitty besides the bench: 'the other one' cannot be measured" : "")
+		info132.leg2TellsTheFirstSocketPickApart = !bench132 || !other132 ? "n/a (no bench or no other kitty)"
+			: !ok132.theOtherKittyLivesAndBothAreListedExactly ? "n/a (the listing was not exactly the two sockets: its control is red)"
+			: `${listed2[0] === bench132.sock ? "yes" : "no"} (windows() listed ${listed2.map((s) => basename(s)).join(", ")}: byte order of the names)`
+		rmSync(join(FK, "ls-only"), { force: true })
 		// old enough at a hook: no timer, it opens - the first leg's control, one variable (the age)
 		reset132(G({ gatherMs: 1500 })); send2("boss", "chiefA"); nap(1600); fireG("e1"); drain()
 		ok132.oldEnoughAtAHookOpens = sdCalls().length === 0 && fkLaunches().length === 1
@@ -10529,7 +10900,8 @@ fs.appendFileSync(told,line+"\\n")
 		ok132.noRealTimerWasArmed = real132.status === 0 && !real132.stdout.trim()
 		reset132(P2.cfg); rmSync(SDBIN, { recursive: true, force: true })
 		check("A132 a gathering reopening waits for its oldest asking mail to have \"gatherMs\", a systemd timer ending it, carrying the hook's PATH and live socket; \"now\" opens at once; no timer, it opens; a typo refuses nobody; 20 min under a threshold, ended while the reading holds, and a threshold reached refuses at the hook; refused at its timer - or waiting in vain for its lock - a timer tries again, six at most, the one tell naming the last; one timer name per physical root",
-			Object.values(ok132).every(Boolean), Object.entries(ok132).map(([k, v]) => `${k}=${!!v}`).join("; "))
+			Object.values(ok132).every(Boolean), Object.entries(ok132).map(([k, v]) => `${k}=${!!v}`).join("; ") +
+				` | informational, never gating: ${Object.entries(info132).map(([k, v]) => `${k}=${v}`).join("; ") || "(none recorded)"}`)
 	}
 
 	// ── A124: THE USAGE THRESHOLD: a reopening always, a launch where the project says so ────────────────────

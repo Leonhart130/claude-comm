@@ -5995,6 +5995,113 @@ window geometry run without a resize from now on.
 redden the same two keys in `stack` too, and A121's detail now says the size it ran at. Other arms that open panes beside
 the bench now get the whole bench where they had a grid cell: three full suites in `stack`, 126 of 126 each.
 
+## `#private-bench` — the bench is a kitty of its own, so its windows stay in the suite's cgroup (2026-12-08, `exchange/ram-1`)
+
+**The measurement.** Full gate under `borne`, sampled every 500 ms: 2 114 MB at once, of which the scope held 241 and 71 windows
+outside it 1 848 (87 windows at most, 141 opened; one arm, A95, opens 60 at once). kitty 0.49 puts every window's child in its own
+`kitty-<pid>-<n>.scope`, beside the suite's scope, and a kitty OS window grows kitty's own process ~14 MB, charged to ITS scope.
+
+**The mechanism, measured (`kprobe.sh`, `kprobe2.sh`, `kprobe3.sh`).** A kitty started inside the scope with `DBUS_SESSION_BUS_ADDRESS`
+unset still moved each window's child out: it calls `sd_bus_default_user()`, and libsystemd falls back to `$XDG_RUNTIME_DIR/bus`. With
+`DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent/comm-bench` the kitty AND its window's child stayed in the scope (an address that is
+GIVEN is used as given; autolaunch happens only when the variable is UNSET). `-o env=DBUS_SESSION_BUS_ADDRESS` (no `=`) removes the
+variable for the children; `=_delete_` set the literal.
+
+**The change.** `bench()` starts its own kitty (`--config NONE`, socket `/tmp/kitty-<pid>`, its own `KITTY_CACHE_DIRECTORY`, a fixed
+205x56-cell size, no remembered size, minimized), from inside the suite, and stops it at exit (SIGTERM, SIGKILL after 2 s). **A153**
+measures the property, from the kernel (`0::` of `/proc/<pid>/cgroup`), for the bench's runner, its kitty and a pane beside it, with a control
+(a second kitty, one variable moved: the D-Bus address) whose pane must leave the cgroup, else the arm says it cannot prove it.
+
+**The first build was wrong in three ways, found by its review (`exchange/ram-2/REVIEW-private-bench.md`) and by the live gate; all three came
+from one fact: the kitty was spawned as a plain CHILD of the suite.**
+- *S1, measured: 6 arms red* (A95, A126, A113a, A114a, A96, A101). Every process of the bench then had the session that ran the suite above it
+  (`kitty -> node attack.mjs -> ... -> claude`), and `relay.mjs:618-620` refuses a session that has an `argv0 claude` above it
+  ("runs inside another claude session") - every A95-family arming. A153 went green over it: it read cgroups, never ancestry.
+  **Fix:** the kitty is DOUBLE-FORKED (`sh -c '"$0" "$@" >kitty.log 2>&1 & echo $!'`, A119's `session()` shape), so its parent is whatever adopts an
+  orphan (`systemd --user`, measured, `kprobe5.sh`: ppid 5040, no `claude` in the chain) and it KEEPS its cgroup (measured: kitty, its first
+  window's child and a pane from `kitten @ launch` all in the probe's scope). **A153 has two more legs:** the kitty is in the suite's cgroup
+  (it was printed, never asserted), and no ancestor of the runner, the pane or the kitty is `claude` nor the suite's own pid - with a positive
+  control armed whoever runs the suite: the SAME detector (`claudeAbove`, the `relay.mjs` walk) on a process under a planted parent named
+  `claude` must find it, else the leg says CANNOT PROVE and does not pass.
+- *S2, a latent path from S1:* `wake.resolveWindow`'s ancestor fallback (`wins.find((w) => chain.includes(w.shellPid))`) would have reached the
+  LEADER's real window from a bench process whenever the bench's `ls` failed or timed out, and `wakeAgent`, `exchange-bell` and `launch.mjs`
+  act on that answer (type a nudge, split his tab). The double fork takes him out of every bench chain. Likewise `team.callerOf` /
+  `capsCheck` (`bin/team.mjs:57,70,152`) would have counted a bench caller as `nested` - latent, no arm hit it; its cause is gone with S1.
+- *S3, a real path from this change to a real session:* `reopen.mjs` took `wake.windows()[0]` as "any kitty" when no live socket was carried. `windows()` reads
+  `readdirSync("/tmp")`, which Node returns SORTED BY BYTES - corrected 12-08 (`exchange/ram-5/CHECK-fix3-private-bench.md` N1, measured on v24.18.0):
+  the review had measured `ls -U`, the kernel's newest-first order (the bench at entry 20, the owner's kitty at 22 552), which is not what
+  `windows()` sees (the repo knew it: A152's check 6 N1, measured on tmpfs and ext4 - libuv sorts). So the first socket is the one whose pid STRING
+  sorts first; whenever a bench's did - or, whatever the order, the bench was the ONLY live kitty (the owner's killed) - a real agent reopened while a
+  suite ran WOULD open as a window of the suite's private kitty, in its cgroup, with the suite's temp `CLAUDE_COMM_RUNTIME`, and die when the suite
+  stopped it. Shown in the fixture, not seen on a real agent: ram-4's `first-socket` mutant (fake kitten) launched into a bench listed first
+  (`kitty-1298318` before `kitty-1560998`).
+  **"No field has one" was wrong: the fields run on this machine and scan the same `/tmp`.** **Fix:** `startKitty` puts `CLAUDE_COMM_BENCH=1` in the
+  kitty's OWN environment (read from `/proc/<pid>/environ`: set at its spawn, it cannot be lost when a window closes); `reopen.mjs`'s `anyKitty()`
+  skips every socket whose kitty carries it and takes, of the rest, the kitty that STARTED FIRST (`/proc/<pid>/stat` field 22), not the
+  directory's order; a pid it cannot read sorts after the readable ones, it is not skipped. **A132 has two legs** (`exchange/ram-2/CHECK-fix-private-bench.md`
+  C2: the first build's one leg could not redden with the mark removed, and read NOT ARMED whenever any `/tmp/kitty-*` was newer than the bench -
+  a concurrent suite, `mutate --jobs 2`, a kitty the owner opens), in a fixture whose fake tree holds a window (the old leg ran on an EMPTY tree,
+  where `windows()` was empty and nothing was picked) and whose fake kitten answers `ls` only for the sockets of a switch file (`ls-only`; absent =
+  every one, as every other leg): **"only the bench"** - the owner's kitty "died", the bench is the only socket (control: `windows()` lists exactly
+  it, the pick the old code made) - **ARMS THE MARK**, the one case where the sort cannot help; reopen must launch with NO socket (`launch.mjs` then
+  runs `kitten @ launch` with no `--to` and no `KITTY_LISTEN_ON`, which a real kitten answers from a controlling terminal a timer has not got: a
+  refusal, "no kitty answers", told - never a window in the bench). **"Not the bench, the other one"** - the bench and the oldest unmarked real kitty
+  answer (control: that other kitty lives - none, NOT ARMED, red: one socket is leg 1 again - and `windows()` lists exactly those two). **The order is
+  not gated** (fix rounds 3-4, 12-08): Node's byte sort puts the bench first only when its pid string sorts before the other's, which bench pids of
+  2-4 million never do against the owner's 1560998 until the pid counter wraps; the old control (`windows()[0]` is the bench) was red on every such
+  run from outside its property - the six A153 mutants of ram-4 reddened A132 through it alone. The order decides only whether this leg can tell
+  the old first-socket pick from the right one (printed per run, `info132`); when it cannot, leg 1 alone reddens that pick. LEG: the launch goes to the other,
+  exactly; the mark and the sort BOTH cover it, so dropping only one survives it (expected; a mutant that drops the mark reddens the first leg only).
+  Named, not built: a pick that obeys the mark on one socket and takes the first listed among several passes both legs in a run where the bench is
+  not listed first - here, every run while the owner's kitty is older than the bench (pid 1560998), until the pid wrap. **The sort alone has no leg:**
+  it needs two real unmarked kitties on the machine, which a fixture cannot make without starting one - named, not built. Neither leg is reddened by a
+  kitty outside its own list.
+- *C4, named, not built (the second review):* when the owner's kitty is the NEWEST (restarted after an oomd kill), `anyKitty` takes the OLDEST
+  unmarked OTHER kitty - a lingering bench of a pre-mark build, an unmarked probe kitty, another tool's private kitty. Narrower than the old
+  first-listed pick, still not "the owner's kitty". The better rule is to prefer the kitty whose tree holds a live session of this project and fall
+  back to oldest-unmarked after that; not built.
+
+**The audit's omission, named:** it listed every lookup of a window BY ID. What it missed is the two ways to pick a window WITHOUT an id: the ancestor
+fallback (S2) and the first-socket pick (S3).
+
+**Lifecycle (the review's N3, N4).** No exit hook runs at a SIGKILL, nor at a `timeout`'s SIGTERM (the suite has no signal handler), and a kitty lives
+until its last pane's child ends (A95's fakes: 90-180 s, `sleep 120`) - "SIGKILLed suite: no orphan" was not true. Now the bench runner is the
+kitty's WATCHDOG: when the suite's pid is gone (absent or a zombie; polled every 50 ms, **but a job is a synchronous `spawnSync` in the same interval, up
+to 120 s, so "within ~50 ms AFTER THE CURRENT JOB ENDS"** - the second review's C5) it SIGTERMs its own kitty - `KITTY_PID`, which kitty puts in
+its children's environment (measured, `kprobe5.sh`: present, not clobbered by `-o env=DBUS_SESSION_BUS_ADDRESS`) - but only a kitty that carries the
+mark, so a runner with a foreign or reused `KITTY_PID` kills nothing; the control kitty's runner does the same. Left after each death: a
+clean exit - nothing (`stopKitty`: kitty, socket, directory). A suite SIGKILLed or SIGTERMed - within ~50 ms after the current job ends (a job holds the runner up to 120 s) the runner stops the kitty (its
+panes get SIGHUP with it, as with any closed kitty); the temp directory `comm-attack-bench-*` stays (no hook ran), small; a pane child that ignores
+SIGHUP outlives it. A runner killed first (cgroup OOM) leaves a kitty with no watcher until its panes end. Under `borne` the scope's stop ends all
+of it. `bench()` now notices a dead bench (kitty or runner) on every call after the first, says so ONCE ("THE BENCH DIED at <last arm>"), and
+the arms that need it say COULD NOT RUN, instead of reddening one by one with no cause.
+**Second review (`exchange/ram-2/CHECK-fix-private-bench.md`, C1-C3).** C1: the planted `claude` of A153's positive control and A129's `sess` ran in the
+SUITE's cwd - when boot runs the gate from the leader's folder, that is a live second leader to the real bus's `who`, for the ~100 ms (A153) or the
+seconds (A129) they live, whose ancestor chain reaches the leader's own window; both now have a cwd of their own, outside any project. C3: a pid
+is a name that is handed out again - `stopKitty` and `benchGone` act on the kitty only while its pid still has the start tick (`/proc/<pid>/stat`
+field 22) saved at spawn, and `stopKitty` removes `/tmp/kitty-<pid>` only when it ended the kitty itself or no process has the pid; and the
+runner's mark test, the ONE thing between a suite killed in A119/A130 (whose `KITTY_PID` is the OWNER's kitty when he runs the gate) and a SIGTERM to
+his whole kitty, has a leg in A153 with no kitty involved: the runner with `KITTY_PID` = a planted `sleep` without the mark must leave it alive, with
+the mark (the control) must end it.
+
+**The cost: window ids restart at 1 and collide with the owner's** (his id 1 is another project's leader). Every lookup by id must carry
+its socket. Two did not: `test/attack.mjs` A50 ③ (`wk.windows().find((x) => x.id === id)`, whose answer was then CLOSED by `[sock, id]`
+at exit) and `bin/launch.mjs`'s retry loop (asked for the id alone while `born` asked id AND socket, so a collision stopped the retries
+on a stranger's window). Both fixed. Every id lookup audited (`close.mjs`, `relay.mjs`, `wake.mjs`, `exchange-bell.mjs`, `reopen.mjs:687`, and
+every `close-window` / `set-user-vars` / `send-text` in `attack.mjs`) carries the socket or reads one socket's own tree (the review verified this
+part). `benchRun` rewrites the `KITTY_*` variables of a job only when it was given the bench (`b.sock`): the orphan sessions of A119-A123 had
+`KITTY_LISTEN_ON=unix:undefined` (N1).
+
+**Named, NOT fixed (the review's N5-N7):**
+- *N5* - every real hook now also `ls`es the bench (and A153's control, for seconds) in `wake.windows()`, 5 s timeout each; a bench throttled by
+  its cap delays every real Stop hook's wake, which is killed at 10 s. The latency is unmeasured.
+- *N6* - the panes inherit the SUITE's environment as of A153, including its temp `CLAUDE_COMM_RUNTIME` (it used to be unset, i.e. the real
+  registry), and `--config NONE` brings `tab_bar_min_tabs 2`: A95's per-batch tab open/close toggles a row on every bench-tab window
+  (57 <-> 56 lines) per batch. Unmeasured against the owner's `kitty.conf`.
+- *N7* - each suite starts TWO kitty instances (the bench and A153's control, which has the real D-Bus), each `mutate` job two more. Whether GNOME
+  Wayland maps them for a frame, steals focus, notifies "ready" or adds dash entries is unobserved (the owner's rule of 10-24: test windows never
+  cover him).
+
 ## `#more-edge` — 2.1.330 wrote the hidden count into the box's edge, and every reader lost the box (2026-11-23, work's 84-89)
 
 **The field.** 11-22 01h58 → 11-23 01h45, work: a bell, or a relay's first prompt, left typed in an idle agent's box with no
