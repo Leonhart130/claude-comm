@@ -58,6 +58,11 @@ already have.
 
 
 
+
+## 2026-11-29.4 — bus print `b8b111feed96` — 2026-12-08
+
+- **A notify command that ignores SIGTERM is now stopped at its time limit.** Your project's `notify` command (when your config sets one) was stopped with SIGTERM when it ran past its limit; a script that ignored SIGTERM kept the bus waiting for it (8.5 s measured against a 5 s limit). It is now stopped with SIGKILL. Two consequences: a cleanup your script does on SIGTERM (a lock, a temp file) no longer runs on a timeout; and a child your script started (a `sleep`) can outlive it. No project's notify command does either today.
+
 ## 2026-11-29.3 — bus print `e630e5bbc7e6` — 2026-12-06
 
 - **An agent lock that cannot be taken** (`.comm/reopen/` read-only, full, not a folder): the `-Lease` timer is gone; the chain's own timers, in no file, keep a second chain from starting. A first try lists the mail's timers: one under way, it ends quietly; none, it tells the owner and the leader first (once per mail per span, 68 min at the default `retryMs`; again at the last try), then arms the next. There `node .comm/bin/reopen.mjs <agent> --dry-run` says, unless something else refuses: a chain under way, a first try pending, no timer pending, or the listing failed. Without a systemd --user of 254 or later, no try runs: nobody is told. Known gaps: `FINDINGS.md`, `#reopen-gather`, in the toolbox checkout (`from` in the `.comm/INSTALLED.json` beside the README below).
