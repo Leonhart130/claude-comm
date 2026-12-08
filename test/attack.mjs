@@ -2146,7 +2146,7 @@ const POINTER_SOURCES = (() => {
 	const readPin = (text) => {
 		if (typeof text !== "string") return { why: "FINDINGS.md could not be read" }
 		const parts = text.split(/^## `#bus-read-in-one-call`.*$/m)
-		if (parts.length !== 2) return { why: `FINDINGS.md has ${parts.length - 1} heading(s) \`## #bus-read-in-one-call\` (want exactly 1)` }
+		if (parts.length !== 2) return { why: `FINDINGS.md has ${parts.length - 1} heading(s) "## \`#bus-read-in-one-call\`" (want exactly 1)` }
 		const found = [...parts[1].split(/^## /m)[0].matchAll(PIN_SENTENCE)]
 		if (found.length !== 1) return { why: `${found.length} parsable \`A22 gates the TOTAL at N × R = B B\` sentence(s) in that section (want exactly 1)` }
 		const int = (x) => Number(x.replace(/[ \u00a0\u202f]/g, ""))
@@ -2161,13 +2161,17 @@ const POINTER_SOURCES = (() => {
 	// read "blind" the day the pin itself is moved): a sentence written FROM the constants, followed by another section holding a decoy sentence (the
 	// end-of-section split is exercised), must parse back to a pin that matches them; and the constants with ONE value moved at a time - tokens, ratio,
 	// budget (fix 1, N2: a comparison that dropped one of the three conjuncts passed the first control) - must each NOT match it, else the comparison
-	// is blind and this leg does not pass.
+	// is blind and this leg does not pass. And the "exactly one" rule (fix 2, CHECK-fix1 N2: weakened to `< 1` the control above still read green): a text
+	// with TWO sentences in its section and a text with TWO headings must each come back unread, with the count in their `why`, through the same `readPin`.
 	const thousands = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, " ")
-	const pinControl = readPin(`## \`#bus-read-in-one-call\` — control\n\n**A22 gates the TOTAL at ${thousands(READ_CALL_TOKENS)} × ${BYTES_PER_TOKEN} = ${thousands(BUS_TOTAL_BUDGET)} B.** rest\n\n## next\n\nA22 gates the TOTAL at 1 × 1 = 1 B\n`).pin
+	const ctlHead = "## `#bus-read-in-one-call` — control\n\n", ctlSentence = `**A22 gates the TOTAL at ${thousands(READ_CALL_TOKENS)} × ${BYTES_PER_TOKEN} = ${thousands(BUS_TOTAL_BUDGET)} B.** rest\n`
+	const pinControl = readPin(`${ctlHead}${ctlSentence}\n## next\n\nA22 gates the TOTAL at 1 × 1 = 1 B\n`).pin
+	const twoSentences = readPin(`${ctlHead}${ctlSentence}\nA22 gates the TOTAL at 30 000 × 2.32 = 69 600 B (again).\n`), twoHeadings = readPin(`${ctlHead}${ctlSentence}\n${ctlHead}${ctlSentence}`)
+	const countsRefused = [!twoSentences.pin && /^2 parsable/.test(twoSentences.why || ""), !twoHeadings.pin && /^FINDINGS\.md has 2 heading/.test(twoHeadings.why || "")]
 	const moved = [{ ...constants, tokens: READ_CALL_TOKENS + 5_000 }, { ...constants, ratio: BYTES_PER_TOKEN + 0.01 }, { ...constants, budget: BUS_TOTAL_BUDGET + 1_000 }].map((c) => !pinMatches(pinControl, c))
-	const pinSees = pinMatches(pinControl, constants) && moved.every(Boolean)
+	const pinSees = pinMatches(pinControl, constants) && moved.every(Boolean) && countsRefused.every(Boolean)
 	const pinHolds = pinMatches(pin, constants)
-	const controlWhy = `positive control, a sentence written from the constants parses back to them=${pinMatches(pinControl, constants)}; the constants moved one value at a time, tokens/ratio/budget each mismatch=${moved.join("/")}${pinSees ? "" : " — THE COMPARISON IS BLIND"}`
+	const controlWhy = `positive control, a sentence written from the constants parses back to them=${pinMatches(pinControl, constants)}; the constants moved one value at a time, tokens/ratio/budget each mismatch=${moved.join("/")}; the count rule, two sentences/two headings each refused=${countsRefused.join("/")}${pinSees ? "" : " — THE COMPARISON IS BLIND"}`
 	const pinWhy = !pin
 		? `THE PIN COULD NOT BE READ: ${pinRead.why} — red, never green by default; ${controlWhy}`
 		: `pin FINDINGS.md#bus-read-in-one-call: ${pin.tokens} × ${pin.ratio} = ${pin.budget} B, constants here: ${READ_CALL_TOKENS} × ${BYTES_PER_TOKEN} = ${BUS_TOTAL_BUDGET} B, equal=${pinHolds}; ${controlWhy}`
