@@ -5,32 +5,29 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-**▶ 12-08 15h1x.** **`pin-settle` MERGED (`481bfcc`), gate `attack 160/160` 1 290 s, peak 1 521 MB in the scope (`exchange/ram-8/`).** A22's budget is pinned to
-FINDINGS `#bus-read-in-one-call` (exactly one heading + one sentence; the control moves each value and arms the count rule): LESSONS §22's form O is a
-gate now. A153's `identity()` runs three trials: the stranger read after a 1 s settle (the stop-by-pid race PROVOKED, 50/50 alive at once on ONE core,
-0/50 unpinned: `exchange/pin-settle/PROBE-race153.md`), `own` read at once, a TERM-deaf `own` for the SIGKILL step. REVIEW 1 S (MINE, LESSONS §23) 7 N;
-CHECK-fix1..3 0 S. **Batch 2 RUNNING since 15:18:32, mutate pid 1614466, copies in `/tmp/comm-mutate-pKdCmE`** (`exchange/mutate-run-2/`: `run.sh` setsid-orphaned with the sampler + the <2 500 MB guard, its log `run-sh.log`; wait on the PID, the harness does not track it; 13 mutants = gather F3's 6 + pin-settle's 7, 15 suites, `--jobs 1`, ~5-6 h, announced
-in letter 204: "fin vers 21h-21h30, je t'écris à la fin"). 🔴 Caps: EVERY heavy run of mine `BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000` + `BORNE_DUREE`
-(12-02 rule). Usage protocol (179/180): builders Sonnet `high`, reviews Opus `xhigh`, counts Haiku, a line in `exchange/LANCEMENTS.tsv` BEFORE each launch;
-every builder brief requires one-occurrence replaces and every off-target diff line listed (LESSONS §22). `/tmp` is tmpfs. Wait on a PID, never `pgrep -f`.
+**▶ 12-08 16h0x (relay at 251 k).** **Batch 2 RUNNING** (mutate pid 1614466 since 15:18:32, copies `/tmp/comm-mutate-pKdCmE`, `exchange/mutate-run-2/`,
+~374 min -> ~21h30, announced in letter 204). Baseline-1 done 15:40, red on exactly the 7 orphaned session arms (A38 A46 A50 A53 A57 A59 A106) as
+batch 1's: expected, verdicts are per arm. While it runs: nothing heavy, no TRACKED edit in the main tree (work in worktrees + `exchange/`). Built
+meanwhile, ALL UNRUN (usage 179/180: builders Sonnet `high`, reviews Opus `xhigh`, counts Haiku, a `exchange/LANCEMENTS.tsv` line BEFORE each launch;
+briefs: one-occurrence replaces, every off-target diff line listed, RUN NOTHING while a batch runs; `/tmp` is tmpfs):
+- **`wip/box-detail` `6511669`** (`.claude/worktrees/box-detail`): A113's red names the term that withheld the Enter (`wake.mjs` `kept`/`enterStayed`,
+  `ownUnsent` derived from the same list); A112-A114's roots removed after A114 (11 waiters, ~197 MB PSS held to the suite's end, gone 4.4 s after
+  their root: `exchange/box-detail/MEASURE-waiters.md`); new arm **A154** (none left at the block's end; armed on a waiter's own blocked row; control:
+  the scan before). REVIEW 0 S 8 N, CHECK-fix1 2 S (mutant legs), fix2 0 S 3 N, fix3 0 S 2 N, fix4 wording unreviewed (`DISPOSITION-review.md`). 6
+  mutants `exchange/box-detail/mutants-box-detail.json` (`a154-sleep-whole` LAST). Owed at merge: CHANGELOG (`kept`/`enterStayed` ship) + letter.
+- **`borne` r6** (`exchange/borne-review/r6/`): orphans stopped at return unless `BORNE_GARDE=1`, + N1 N6 `BORNE_MO` `.qui`-dead N8. REVIEW 2 S 12 N ->
+  `DISPOSITION-review.md`. Its FIX 1 (builder) was RUNNING at the relay: if `r6/BUILD-fix1-borne-6.md` is missing or partial, relaunch a Sonnet `high`
+  builder on the disposition. Then a CHECK (Opus `xhigh`), the witness AFTER the batch, the letter (N8 timeouts, N12 detached children die at return).
+- **`wip/notice-cut-r11` `820ce7a`** (`.claude/worktrees/notice-cut-r11`): review 10's S1 N1 N4 N5 N6. Review 11 (read half) 2 S 7 N - S1: r11's
+  realpath owner over-fires on LK/AA/RA, ownership is LEXICAL -> `exchange/notice-cut-review/r11/DISPOSITION-review.md`, NOT SENT: launch its fix
+  round (Sonnet `high`), CHECK, then the measured half after the batch ("To settle by a run").
 
-1. **FIRST - is batch 2 alive?** `kill -0 1614466` (never `pgrep -f`); when it is gone, read `run-sh.log`'s tail. **Then its verdicts:** `exchange/mutate-run-2/mutate-out.log` (+ `run-sh.log`, sampler) -> `RESULT.md` as run-1's, FINDINGS `#mutate-copies`;
-   the A22/A153 detail of a BASELINE (`/tmp/comm-mutate-*/baseline-1.txt`: boot never prints an arm's keys) is the only run evidence of the new text.
-   CHECK-fix1 N4: `own-no-sigkill` drops SIGKILL from the bench kitty's stop too - after the batch, read borne's scope line and look for a kitty with
-   `CLAUDE_COMM_BENCH=1` left. Then letter 205 to work (the end announced in 204).
-   **Batch 1's threads (`exchange/mutate-run-1/TRIAGE.md`):** (a) closed by `pin-settle`. (b) **A113 red 1 suite in 11**, NOT the mutant's (by reading):
-   its 4 legs rang with no Enter (`ownUnsent` false: `own.cut` / `mayHide` / `hiddenBelow`, which one NOT printed) - count it over batch 2's 15
-   suites (`grep '✗ A113' /tmp/comm-mutate-*/*.txt`), then make its detail print the condition. (c) **the scope's leftovers = A112's box waiters**
-   (`wake.mjs --until-rung`, 7 at ram-7, 9 at ram-8, all gone by +5 s): alive from A112 to the suite's end because the box is removed in `atExit`
-   (`test/attack.mjs:6748`); remove `rb`/`rc` at the block's end (NEXT 2), cost not measured.
-   **Follow-up round (named):** the 7 arms' session legs into the bench under its planted `claude` (as A58) - REVIEW S2: A46's `--print` leg is one
-   removable line from a real Sonnet pane in my tab. **A132's S3 legs, NOT done** (`exchange/ram-5/CHECK-fix3..5-private-bench.md`, `RESULT.md`): Node's
-   byte sort (`readdirSync`) keeps the bench after `kitty-1560998` until the pid wrap, so leg 2 never tells the first-socket pick apart here (N2); S2
-   named, improbable; the NOT ARMED path and a bench-first run never provoked; `affb2c3` and `5a194dc` (wording only) not reviewed; C1's leftovers
-   (`attack.mjs:2817`, the `sh -c` claude fakes in the suite's cwd). Mutate's not-verified (CHECK-fix3): two remote ways a leg could match with no
-   mutant, reasoned. pin-settle's not-verified: the 1 s settle under real saturation (N4), a stranger dying of another cause within it (N5), `stopKitty`
-   without its 2 s wait is uncovered on an idle host (CHECK-fix1 N3: 0/30 unpinned), the deaf trial on another `sh`/`sleep`.
-2. Then `borne`'s orphans round (work's five proposals, `BORNE_GARDE=1`; the gate's leftovers are A112's box waiters, NEXT 1 (c); 2 after each selftest: identify them); notice-cut S1 + N1 N4 N5 N6 (`exchange/notice-cut-review/DISPOSITION-notice-cut-10.md`); `causeSig` (`FINDINGS.md#peer-state`).
+1. **FIRST** `kill -0 1614466` (never `pgrep -f`). When gone: `run-sh.log`'s tail; `mutate-out.log` -> `RESULT.md` as run-1's (FINDINGS `#mutate-copies`);
+   A113 reds over the 15 suites (`grep '✗ A113' /tmp/comm-mutate-pKdCmE/*.txt`: the old code, so no term printed); pin-settle CHECK-fix1 N4: a kitty
+   with `CLAUDE_COMM_BENCH=1` left?; letter 205 to work (the end announced in 204).
+2. **Then, one at a time under borne:** merge `wip/box-detail` (+ notice-cut once checked), the gate; batch 3 = box-detail's 6 + notice-cut's mutants;
+   `borne` r6's witness. Carried: the 7 arms' session legs into the bench (REVIEW S2: A46's `--print`); A132's S3 legs NOT done (`exchange/ram-5/`);
+   pin-settle's not-verified (the 1 s settle under saturation, N4 N5; `stopKitty` without its 2 s wait); mutate's (CHECK-fix3); `causeSig` (`#peer-state`).
 3. 🔴 **selftest's ARM A is blind to the turn boundary** (since 08-05; `exchange/release-3/REVIEW-selftest-arm-a.md` S3): its mail is pending at launch, SessionStart delivers it, Stop never runs. Measure first whether `claude -p` continues on a Stop `block`; its FINDINGS entry then (a gate input: gate rerun). N5 there: user-level hooks reach its sessions (1b, `#carried`).
 4. **Voice review 9**: its measured half unrun (`exchange/voice-review/frozen9/REVIEW-voice-9.md`, `rv9/run1.sh` with `BORNE_ATTENTE=600`), then merge `wip/voice-r5e` -> `wip/voice-r5b` -> main, docs, a word to work. Listener STOPPED.
 - Never clean the scratchpads of `5247f673`, `e22f3498`, `fd3b9a60`, `7d2e70d7`, `1b83af23`, `a11c3f70`, `72b93828`, `4b8aac01`, `46d9b31c`, `732276bc`, `ec69ab5a`, `139d4ae9` (`rv9w`, `rosters.mjs`). `CHANGELOG.md` is the SHIPPED surface only. My Opus share on 12-13.
