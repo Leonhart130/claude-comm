@@ -5,29 +5,25 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-**▶ 12-08 16h0x (relay at 251 k).** **Batch 2 RUNNING** (mutate pid 1614466 since 15:18:32, copies `/tmp/comm-mutate-pKdCmE`, `exchange/mutate-run-2/`,
-~374 min -> ~21h30, announced in letter 204). Baseline-1 done 15:40, red on exactly the 7 orphaned session arms (A38 A46 A50 A53 A57 A59 A106) as
-batch 1's: expected, verdicts are per arm. While it runs: nothing heavy, no TRACKED edit in the main tree (work in worktrees + `exchange/`). Built
-meanwhile, ALL UNRUN (usage 179/180: builders Sonnet `high`, reviews Opus `xhigh`, counts Haiku, a `exchange/LANCEMENTS.tsv` line BEFORE each launch;
-briefs: one-occurrence replaces, every off-target diff line listed, RUN NOTHING while a batch runs; `/tmp` is tmpfs):
-- **`wip/box-detail` `6511669`** (`.claude/worktrees/box-detail`): A113's red names the term that withheld the Enter (`wake.mjs` `kept`/`enterStayed`,
-  `ownUnsent` derived from the same list); A112-A114's roots removed after A114 (11 waiters, ~197 MB PSS held to the suite's end, gone 4.4 s after
-  their root: `exchange/box-detail/MEASURE-waiters.md`); new arm **A154** (none left at the block's end; armed on a waiter's own blocked row; control:
-  the scan before). REVIEW 0 S 8 N, CHECK-fix1 2 S (mutant legs), fix2 0 S 3 N, fix3 0 S 2 N, fix4 wording unreviewed (`DISPOSITION-review.md`). 6
-  mutants `exchange/box-detail/mutants-box-detail.json` (`a154-sleep-whole` LAST). Owed at merge: CHANGELOG (`kept`/`enterStayed` ship) + letter.
-- **`borne` r6** (`exchange/borne-review/r6/`): orphans stopped at return unless `BORNE_GARDE=1`, + N1 N6 `BORNE_MO` `.qui`-dead N8. REVIEW 2 S 12 N ->
-  `DISPOSITION-review.md`. Its FIX 1 (builder) was RUNNING at the relay: if `r6/BUILD-fix1-borne-6.md` is missing or partial, relaunch a Sonnet `high`
-  builder on the disposition. Then a CHECK (Opus `xhigh`), the witness AFTER the batch, the letter (N8 timeouts, N12 detached children die at return).
-- **`wip/notice-cut-r11` `820ce7a`** (`.claude/worktrees/notice-cut-r11`): review 10's S1 N1 N4 N5 N6. Review 11 (read half) 2 S 7 N - S1: r11's
-  realpath owner over-fires on LK/AA/RA, ownership is LEXICAL -> `exchange/notice-cut-review/r11/DISPOSITION-review.md`, NOT SENT: launch its fix
-  round (Sonnet `high`), CHECK, then the measured half after the batch ("To settle by a run").
+**▶ 12-08 20h50 (relay at ~235 k).** **Batch 2 DONE 20:49:07: 13/13 REDDENED, 0 collateral, A113 0 reds in 15 suites, peak 1 430 MB in the scope**
+(`exchange/mutate-run-2/RESULT.md`); letter 205 sent (end + what comes, and that `borne` r6 will be announced BEFORE its install). **The machine is free;
+nothing of mine runs.** Three branches are READ-CLOSED, each UNRUN (usage 179/180: builders Sonnet `high`, reviews Opus `xhigh`, a `exchange/LANCEMENTS.tsv`
+line BEFORE each launch; stamps ONLY from `$(date +%Hh%M)` in the writing command - LESSONS §24):
+- **`borne` r6** (`exchange/borne-review/r6/borne.r6.sh` + `borne-temoin.r6.sh`): orphans stopped at return unless `BORNE_GARDE=1`; zero read from the
+  KERNEL (`cgroup.events` populated 0, or the cgroup gone); fix 1-5, last CHECK 0 S, fix 5 checked inline (`DISPOSITION-review.md`, end). Exit 5 on an
+  absent unit MEASURED (16:51). **Unmeasured premises the witness settles:** `mkdir`/`rmdir` of a child under its own cgroup, `populated` as expected.
+- **`wip/box-detail` `6511669`**: fix 4 checked inline 0 S 0 N. 6 mutants `exchange/box-detail/mutants-box-detail.json` (`a154-sleep-whole` LAST).
+  Owed at merge: CHANGELOG (`kept`/`enterStayed` ship) + letter.
+- **`wip/notice-cut-r11` `157092e`**: review 11 + fix 1-4 (`exchange/notice-cut-review/r11/DISPOSITION-review.md`, end); 20 mutants `r11/mutants-r11.json`;
+  A92's scanner measured on the real `bin/*.mjs` (extracted verbatim): reopen 477/546 read, nothing undocumented. Its N1 limits NAMED (form L stop rule).
 
-1. **FIRST** `kill -0 1614466` (never `pgrep -f`). When gone: `run-sh.log`'s tail; `mutate-out.log` -> `RESULT.md` as run-1's (FINDINGS `#mutate-copies`);
-   A113 reds over the 15 suites (`grep '✗ A113' /tmp/comm-mutate-pKdCmE/*.txt`: the old code, so no term printed); pin-settle CHECK-fix1 N4: a kitty
-   with `CLAUDE_COMM_BENCH=1` left?; letter 205 to work (the end announced in 204).
-2. **Then, one at a time under borne:** merge `wip/box-detail` (+ notice-cut once checked), the gate; batch 3 = box-detail's 6 + notice-cut's mutants;
-   `borne` r6's witness. Carried: the 7 arms' session legs into the bench (REVIEW S2: A46's `--print`); A132's S3 legs NOT done (`exchange/ram-5/`);
-   pin-settle's not-verified (the 1 s settle under saturation, N4 N5; `stopKitty` without its 2 s wait); mutate's (CHECK-fix3); `causeSig` (`#peer-state`).
+1. **FIRST, each under `borne` (`BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000`, a `BORNE_DUREE`), one at a time, a letter to work BEFORE each with the hour:**
+   (a) `borne` r6's witness (~450 s, unmeasured) - run it with the INSTALLED borne around it; green -> letter (N8 timeouts, N12: detached children die at
+   return unless `BORNE_GARDE=1`) -> install. (b) merge `wip/box-detail` -> the gate (~25 min). (c) notice-cut's MEASURED half (`REVIEW-notice-cut-11.md`
+   "To settle by a run") -> merge -> the gate. (d) batch 3 overnight = box-detail's 6 + notice-cut's 20 (~26 suites, ~9-10 h: announce it).
+2. **Carried:** the 7 arms' session legs into the bench (REVIEW S2: A46's `--print`); A132's S3 legs NOT done (`exchange/ram-5/`); pin-settle's
+   not-verified (the 1 s settle under saturation, N4 N5; `stopKitty` without its 2 s wait); mutate's (CHECK-fix3); `causeSig` (`#peer-state`); A113's
+   1-in-11 of batch 1 unexplained (0 in 15 since). **§24's guard to build:** A146's rule on `exchange/**/DISPOSITION*.md`, `BRIEF*.md`, `RESULT*.md`.
 3. 🔴 **selftest's ARM A is blind to the turn boundary** (since 08-05; `exchange/release-3/REVIEW-selftest-arm-a.md` S3): its mail is pending at launch, SessionStart delivers it, Stop never runs. Measure first whether `claude -p` continues on a Stop `block`; its FINDINGS entry then (a gate input: gate rerun). N5 there: user-level hooks reach its sessions (1b, `#carried`).
 4. **Voice review 9**: its measured half unrun (`exchange/voice-review/frozen9/REVIEW-voice-9.md`, `rv9/run1.sh` with `BORNE_ATTENTE=600`), then merge `wip/voice-r5e` -> `wip/voice-r5b` -> main, docs, a word to work. Listener STOPPED.
 - Never clean the scratchpads of `5247f673`, `e22f3498`, `fd3b9a60`, `7d2e70d7`, `1b83af23`, `a11c3f70`, `72b93828`, `4b8aac01`, `46d9b31c`, `732276bc`, `ec69ab5a`, `139d4ae9` (`rv9w`, `rosters.mjs`). `CHANGELOG.md` is the SHIPPED surface only. My Opus share on 12-13.
