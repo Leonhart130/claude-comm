@@ -18,7 +18,7 @@ reboot obeys it too, since what survives a restart is what was written down.
 
 ```bash
 node bin/boot.mjs          # ~7 min · state + the adversarial gate (attack alone 401 s, 11-09) (it prints the count; do not restate it here)
-node bin/boot.mjs --fast   # ~0.3 s · state only, when you are not touching the bus
+node bin/boot.mjs --fast   # ~3.8 s (12-08: 13 field checks in series, ~0.3 s each) · state only, when you are not touching the bus
 node bin/context.mjs       # how full this session is, resolved from /proc - exact, not guessed
 node bin/ledger.mjs        # did a restart cost us a defect? UNKNOWN until 10 starts per arm
 ```
