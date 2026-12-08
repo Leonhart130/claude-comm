@@ -6530,7 +6530,8 @@ field tree.
 
 `test/mutate.mjs` was VOID on every batch for a long time and this was read as load. It was the copies' world, in three parts, each
 read in `exchange/ram-4`'s baseline output (`/tmp/comm-mutate-2Oz5B0/baseline.txt`, 9 red checks, the same in every run). Fix round 1
-(`exchange/mutate-git/REVIEW-mutate-git.md`, 3 S 9 N) corrected the first build, which had it backwards on the second.
+(`exchange/mutate-git/REVIEW-mutate-git.md`, 3 S 9 N) corrected the first build, which had it backwards on the second; fix round 2
+(`CHECK-fix1-mutate-git.md`, 1 S 8 N) is parts 4-6 below.
 
 1. **No git history.** A copy was the tracked files with no `.git`; A142 (two checks) reads `install.mjs` at `efdca9b` with `git -C PKG show`
    and printed "git gave efdca9b's installer=false". Now each copy is `git clone --shared --no-checkout --template=` of the repo, `origin`
@@ -6549,14 +6550,38 @@ read in `exchange/ram-4`'s baseline output (`/tmp/comm-mutate-2Oz5B0/baseline.tx
    override, and prints the `setsid -f ... borne` line to type.** `--baselines N` alone may run under a session and says which world.
    **The cost, named: those seven arms are red in an orphaned baseline, so a mutant aimed at one is UNJUDGEABLE** (printed, never a pass,
    never a red). The verdict is per arm, against the batch's baselines, the red arms read from the output (not listed in the tool).
-3. **`KITTY_*` in the suites' environment** (`LESSONS.md` §21 (1)). Kept BY NAME with inert values (`KITTY_PID=0`, `KITTY_WINDOW_ID=0`,
+3. **`KITTY_*` in the suites' environment** (`LESSONS.md` §21 (1)). Kept BY NAME with inert values (`KITTY_PID=none` since round 2 - see 5 -, `KITTY_WINDOW_ID=0`,
    `KITTY_LISTEN_ON=unix:/nonexistent/comm-mutate-no-kitty`), the rest dropped, because `benchRun` rewrites a bench job's three only when the
-   name is present: deleting them made mutate's bench jobs differ from boot's. Reader by reader: the runner's `Number(KITTY_PID)` is 0 and
-   `k>1` is false; `reopen.mjs liveSock` asks kitten on a socket that does not exist and gets a failure; `launch.mjs ambient` matches no
+   name is present: deleting them made mutate's bench jobs differ from boot's. Reader by reader: the runner's `Number(KITTY_PID)` is NaN and
+   `k>1` is false; `reopen.mjs liveSock` asks kitten on a socket that does not exist and gets a failure (then `anyKitty()`, see 6); `launch.mjs ambient` matches no
    window; `benchRun` overwrites them for a bench job exactly as in boot. A control runs before every batch (a child with a suite's exact
    environment must see only these; its positive control plants a real pid, a socket and a `GIT_DIR` and the same detector must flag all
    five or the batch is refused for a blind detector). The repo-location `GIT_*` are dropped too; `CLAUDE_COMM_*` are kept (none names a
    window or a pid; the arms set or delete the ones they read).
+
+4. **A verdict needs the LEG, and the line printed must be able to produce one** (round 2). Every spec mutant names an `arm` AND a `leg`
+   (a substring one red line of the arm must carry) or the spec is refused at load; an arm the suite does not declare (`check("A<id> ` in its
+   source) is refused at load too, for free. A mutant whose arm reddens without its leg is WRONGLEG and never counts toward exit 0. The three
+   A153 mutants that had no leg now carry the legs `CHECK` measured in ram-4's output: `gone-by-pid` `another start tick: called gone=false`,
+   `sock-always-removed` `its socket kept=false`, `stop-by-pid` `process survived=false`. The printed line carries what a verdict needs:
+   `--timeout 3000` (a suite is 1 320 s alone, `exchange/ram-2`; 1 470-1 493 s in a batch, `exchange/ram-4`: the old 900 killed them all),
+   `--jobs 1` (a suite peaks ~1.34 GB, `exchange/ram-6`; two exceed `BORNE_MAX=2G`, no swap), `--baselines 2` (a single baseline cannot
+   disagree with itself, so it is the only load control), `BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000`, `BORNE_DUREE` = runs x timeout +
+   2500, the spec as an absolute path, a log named per batch. A batch's FIRST output line is its pid and work dir (wait on a pid). `--check`'s
+   own line is `setsid -f` without borne: it runs no suite, and no cost is claimed for it. `--suite` (the tool's own probes only) must name a
+   tracked file inside the checkout, prints `suite: <path>` at the start and the verdict, marks every row PROBE, and the batch never exits 0.
+   Non-arm `✗` lines are kept: printed as baseline faults, as collateral next to a mutant's row, and `THE SELF-SCAN IS BROKEN` makes a
+   baseline's batch VOID and a mutant's row UNJUDGEABLE; a VOID row prints the real cause.
+5. **The walk fails closed, and the suites carry no handle on the leader's session** (round 2). A hop other than pid 1 whose `stat` or
+   `comm` cannot be read, ppid 0 above a non-1 pid, or the hop cap, REFUSES (exit 2, the pid and the error); witnesses are `comm` and argv0
+   by prefix and `/proc/<pid>/exe` (path segment `claude`, basename `kitty*`: claude's exe is `.../claude/versions/2.1.332`), the reader is a
+   parameter so both paths are probed. `CLAUDE_PID`, `CLAUDECODE` and every `CLAUDE_CODE_*` (the messaging socket and its token) are dropped
+   from every suite and bench pane, names only ever printed, and the standing control plants each and must flag it. `KITTY_PID` is `none`:
+   `process.kill(0, sig)` signals the caller's process group, which under `setsid` is the batch.
+6. **The limit of the isolation.** Orphaning and the environment cover ancestry and env, NOT what a suite re-derives from `/tmp/kitty-*`:
+   `wake.windows()` and `reopen.mjs`'s `anyKitty()` scan those sockets whatever the process's ancestry, so a mutant of a fixture's fake-kitten
+   PATH reaches the owner's kitty even orphaned; with `KITTY_LISTEN_ON` dead, `reopen.mjs:590` falls into `anyKitty()` - the same target as
+   boot's ambient value and as with the variable deleted, not a regression and not isolated either.
 
 **Follow-up, NOT in this round: the seven arms' session legs move into the bench under its planted `claude`** (as A58 does: "armed INSIDE a
 marked window whose process IS the session"). The planted ancestor is a real kitty window and `sessionPid()` walks `/proc` as in the field,
