@@ -6526,26 +6526,40 @@ folder through the link outside the root, and never reached green (S2). `.comm/R
 rest (N3): the claim above ("every command a human or a model is told to run is quoted") was false for them, and they ship in every
 field tree.
 
-## `#mutate-copies` — a mutate copy had no git and no session above it, so every batch said VOID (2026-12-08, `exchange/ram-4`, `exchange/mutate-git`)
+## `#mutate-copies` — a mutate copy had no git, and the seven arms that read a session were red in an orphaned batch (2026-12-08, `exchange/ram-4`, `exchange/mutate-git`)
 
 `test/mutate.mjs` was VOID on every batch for a long time and this was read as load. It was the copies' world, in three parts, each
-read in `exchange/ram-4`'s baseline output (`/tmp/comm-mutate-2Oz5B0/baseline.txt`, 9 red checks, the same in every run):
+read in `exchange/ram-4`'s baseline output (`/tmp/comm-mutate-2Oz5B0/baseline.txt`, 9 red checks, the same in every run). Fix round 1
+(`exchange/mutate-git/REVIEW-mutate-git.md`, 3 S 9 N) corrected the first build, which had it backwards on the second.
 
 1. **No git history.** A copy was the tracked files with no `.git`; A142 (two checks) reads `install.mjs` at `efdca9b` with `git -C PKG show`
    and printed "git gave efdca9b's installer=false". Now each copy is `git clone --shared --no-checkout --template=` of the repo, `origin`
    removed, `core.hooksPath=/dev/null`, `read-tree HEAD`, tracked files copied over: the objects are read through
    `objects/info/alternates`, nothing is written into the main repo (probe: refs, index, config, hooks, `worktree list`, `status` identical
-   before and after), the uncommitted edits reach the copy, a copy that cannot be made REFUSES the batch. Chosen over `git worktree add`
-   because nothing is registered in the main repo, so a killed batch leaves a temp folder and nothing else.
-2. **No `claude` ancestor** (not git, though it was filed with it). ram-4's batch was started orphaned. Seven arms need the suite to be a
-   descendant of the session: A38 (`take` records the session as holder; with none it is `self` and "reads gone": the baseline's own line
-   says `holder=self`), A46 A53 A57 A106 (`launch.mjs --print`, spawned directly by the suite, refuses with `sessionPid()` = 0), A50 (its
-   recording-kitten legs put `sessionPid()` in a fake window's foreground), A59 (the probe runs against the session's own window).
-   `mutate` now refuses to start without one (`--without-session` overrides; the baseline then ends VOID by design). Probed: `setsid -f`
-   gives `sessionPid()` 0, the inherited ancestry gives a pid. NOT built: giving an orphan an ancestor - a fake `claude` would make
-   A38 green for the wrong reason, and the window half (A46, A59) needs a real kitty window.
-3. **`KITTY_*` in the suites' environment** (`LESSONS.md` §21 (1)). Every `KITTY_*` variable is dropped from each suite's environment, and
-   the batch prints their names. No arm reads one from the ambient environment: the bench is a private kitty, every `kitten @` names its
-   socket, the session's window is found by /proc ancestry.
+   before and after), the uncommitted edits reach the copy, a copy that cannot be made, or whose HEAD is not the source's, REFUSES the
+   batch (probed on a branch source, a detached-HEAD worktree and a fed wrong HEAD, which reddens). Chosen over `git worktree add` because
+   nothing is registered in the main repo, so a killed batch leaves a temp folder and nothing else.
+2. **A suite reads the session above it, and a mutant must not have one.** Seven arms need a `claude` ancestor and its window: A38 (`take`
+   records the session as holder; with none it is `self` and "reads gone"), A46 A53 A57 A106 (`launch.mjs --print`, spawned directly by the
+   suite, refuses with `sessionPid()` = 0), A50 (its recording-kitten legs name `sessionPid()` in a fake window), A59 (the probe runs against
+   the session's own window). ram-4's batch was orphaned ON PURPOSE: `resolveWindow` falls back to any window whose shell is an ancestor
+   (`#private-bench` S2) and `plain-spawn` puts the bench in the suite's own chain, so under the leader's session a failed bench `ls` finds
+   HIS window, which three callers type into or split. The first build of this round demanded the session; that armed S2. **Now: `mutate`
+   refuses a batch holding any mutant when a `claude` or a `kitty` is among its ancestors (the /proc walk, no `sessionPid()`), with no
+   override, and prints the `setsid -f ... borne` line to type.** `--baselines N` alone may run under a session and says which world.
+   **The cost, named: those seven arms are red in an orphaned baseline, so a mutant aimed at one is UNJUDGEABLE** (printed, never a pass,
+   never a red). The verdict is per arm, against the batch's baselines, the red arms read from the output (not listed in the tool).
+3. **`KITTY_*` in the suites' environment** (`LESSONS.md` §21 (1)). Kept BY NAME with inert values (`KITTY_PID=0`, `KITTY_WINDOW_ID=0`,
+   `KITTY_LISTEN_ON=unix:/nonexistent/comm-mutate-no-kitty`), the rest dropped, because `benchRun` rewrites a bench job's three only when the
+   name is present: deleting them made mutate's bench jobs differ from boot's. Reader by reader: the runner's `Number(KITTY_PID)` is 0 and
+   `k>1` is false; `reopen.mjs liveSock` asks kitten on a socket that does not exist and gets a failure; `launch.mjs ambient` matches no
+   window; `benchRun` overwrites them for a bench job exactly as in boot. A control runs before every batch (a child with a suite's exact
+   environment must see only these; its positive control plants a real pid, a socket and a `GIT_DIR` and the same detector must flag all
+   five or the batch is refused for a blind detector). The repo-location `GIT_*` are dropped too; `CLAUDE_COMM_*` are kept (none names a
+   window or a pid; the arms set or delete the ones they read).
 
-The VOID line now names the baseline's red arms and says an arm red in every run is the copy's world, not the load.
+**Follow-up, NOT in this round: the seven arms' session legs move into the bench under its planted `claude`** (as A58 does: "armed INSIDE a
+marked window whose process IS the session"). The planted ancestor is a real kitty window and `sessionPid()` walks `/proc` as in the field,
+so A38's holder is live for the same reason a leader's is - the first build's FINDINGS excluded this for a wrong reason. Then those arms are
+judged orphaned, and boot's own gate stops reading the leader's window (today every boot runs A59 against it and builds `--to` its kitty in
+four `--print` legs: a regression in those guards would split his tab during the gate).
