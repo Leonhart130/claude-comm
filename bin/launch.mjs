@@ -441,17 +441,21 @@ if (!Number.isInteger(winId) || winId <= 0)
 // launch that reported an id for a window that is not there is the silent no-op this
 // project keeps paying for, and the exit status above would not have shown it.
 // Read more than once: one `ls` failing right after a launch left a live session with no mark, which nothing but a person can then close (a reviewer's fixture).
-let after = wake.windows()
-for (let i = 0; i < 6 && !after.some((w) => w.id === winId); i++) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300); after = wake.windows() }
 // WHICH INSTANCE. Window ids are per kitty PROCESS, and `windows()` deliberately scans
 // every socket (wake.mjs rule 3), so an id alone can match a window in a DIFFERENT kitty —
 // and the next line would then mark a stranger's window as ours. The caller's socket is
 // the answer when we have one; otherwise the ambient $KITTY_LISTEN_ON, which is the
 // instance `kitten` was just talking to. Only if neither is known do we fall back to the
 // id, and then it is reported as unconfirmed rather than asserted.
+// The retry below asks the SAME question: it asked for the id alone until 2026-12-08, and with a private kitty
+// per suite (ids restart at 1) a collision with another instance's window stopped the retries on a window that
+// was not ours, while the one we launched had not yet appeared.
 const ambient = (process.env.KITTY_LISTEN_ON || "").replace(/^unix:/, "")
 const wantSock = myTab ? myTab.sock : (ambient || null)
-const born = after.find((w) => w.id === winId && (!wantSock || w.sock === wantSock))
+const isBorn = (w) => w.id === winId && (!wantSock || w.sock === wantSock)
+let after = wake.windows()
+for (let i = 0; i < 6 && !after.some(isBorn); i++) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300); after = wake.windows() }
+const born = after.find(isBorn)
 if (!born)
 	die(`kitten @ launch said window ${winId}, and no such window is there.\n` +
 	    `  Reported, not assumed: this was re-read from 'kitten @ ls' after the launch.`)

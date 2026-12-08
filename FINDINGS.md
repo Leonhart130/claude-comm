@@ -5995,6 +5995,31 @@ window geometry run without a resize from now on.
 redden the same two keys in `stack` too, and A121's detail now says the size it ran at. Other arms that open panes beside
 the bench now get the whole bench where they had a grid cell: three full suites in `stack`, 126 of 126 each.
 
+## `#private-bench` — the bench is a kitty of its own, so its windows stay in the suite's cgroup (2026-12-08, `exchange/ram-1`)
+
+**The measurement.** Full gate under `borne`, sampled every 500 ms: 2 114 MB at once, of which the scope held 241 and 71 windows
+outside it 1 848 (87 windows at most, 141 opened; one arm, A95, opens 60 at once). kitty 0.49 puts every window's child in its own
+`kitty-<pid>-<n>.scope`, beside the suite's scope, and a kitty OS window grows kitty's own process ~14 MB, charged to ITS scope.
+
+**The mechanism, measured (`kprobe.sh`, `kprobe2.sh`, `kprobe3.sh`).** A kitty started inside the scope with `DBUS_SESSION_BUS_ADDRESS`
+unset still moved each window's child out: it calls `sd_bus_default_user()`, and libsystemd falls back to `$XDG_RUNTIME_DIR/bus`. With
+`DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent/comm-bench` the kitty AND its window's child stayed in the scope (an address that is
+GIVEN is used as given; autolaunch happens only when the variable is UNSET). `-o env=DBUS_SESSION_BUS_ADDRESS` (no `=`) removes the
+variable for the children; `=_delete_` set the literal.
+
+**The change.** `bench()` starts its own kitty (`--config NONE`, socket `/tmp/kitty-<pid>`, its own `KITTY_CACHE_DIRECTORY`, a fixed
+205x56-cell size, no remembered size, minimized), from inside the suite, and stops it at exit (SIGTERM, SIGKILL after 2 s). **A153**
+measures the property, from the kernel (`0::` of `/proc/<pid>/cgroup`), for the bench's runner and a pane beside it, with a control
+(a second kitty, one variable moved: the D-Bus address) whose pane must leave the cgroup, else the arm says it cannot prove it.
+
+**The cost: window ids restart at 1 and collide with the owner's** (his id 1 is another project's leader). Every lookup by id must carry
+its socket. Two did not: `test/attack.mjs` A50 ③ (`wk.windows().find((x) => x.id === id)`, whose answer was then CLOSED by `[sock, id]`
+at exit) and `bin/launch.mjs`'s retry loop (asked for the id alone while `born` asked id AND socket, so a collision stopped the retries
+on a stranger's window). Both fixed. Everything else audited (`close.mjs`, `relay.mjs`, `wake.mjs`, `reopen.mjs`, `exchange-bell.mjs`
+and every `close-window` / `set-user-vars` / `send-text` in `attack.mjs`) carries the socket or reads one socket's own tree.
+**Named, not changed:** `reopen.mjs` takes `wake.windows()[0]` as "any kitty" when none is ambient - while a suite runs that may be its
+bench; no field has one.
+
 ## `#more-edge` — 2.1.330 wrote the hidden count into the box's edge, and every reader lost the box (2026-11-23, work's 84-89)
 
 **The field.** 11-22 01h58 → 11-23 01h45, work: a bell, or a relay's first prompt, left typed in an idle agent's box with no

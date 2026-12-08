@@ -4909,11 +4909,11 @@ const besideMe = (w) => ["--match", `window_id:${w.id}`, "--next-to", `id:${w.id
 // visuellement c'est vraiment dérangeant." Measured by polling every socket through one run: 11 windows, 9 of
 // them split into the session's OWN window - and a mutation batch or a boot control multiplies that. Every one
 // is needed: they are the only proof that launch.mjs and close.mjs work in a REAL kitty. None needs to be SEEN.
-// So the suite opens ONE minimized OS window, the bench, whose own process is a fake `claude` (node under that
-// name - sessionPid() matches argv0) running a job loop. A command run THROUGH it is that window's descendant,
+// So the suite opens ONE minimized OS window, the bench - since 12-08 the only window of a PRIVATE kitty it starts itself
+// (below) - whose own process is a fake `claude` (node under that name - sessionPid() matches argv0) running a job loop. A command run THROUGH it is that window's descendant,
 // so the launcher finds the bench as its caller exactly as it finds a leader's window, and every pane an arm
-// opens goes beside the bench. Opened on first use, closed at exit; no kitty, or a bench whose runner is not
-// its window's foreground process, is null, and each arm then says it COULD NOT RUN.
+// opens goes beside the bench. Opened on first use, closed at exit (its kitty gets SIGTERM, then SIGKILL); no kitty on PATH, or a
+// bench whose runner is not its window's foreground process, is null, and each arm then says it COULD NOT RUN.
 const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 // The runner leaves when the suite does: a suite killed before its exit hooks (mutate's --timeout) would otherwise
 // leave a minimized window looping on the owner's desktop for good.
@@ -4923,36 +4923,90 @@ const BENCH_RUNNER = `const fs=require("fs"),{spawnSync}=require("child_process"
 	`const p=D+"/"+f;let j;try{j=JSON.parse(fs.readFileSync(p,"utf8"))}catch{continue}fs.unlinkSync(p);` +
 	`const r=spawnSync(j.argv[0],j.argv.slice(1),{cwd:j.cwd,env:j.env,encoding:"utf8",timeout:120000}),o=p.slice(0,-4);` +
 	`fs.writeFileSync(o+".tmp",JSON.stringify({status:r.status,stdout:r.stdout||"",stderr:r.stderr||""}));fs.renameSync(o+".tmp",o+".out")}},50)`
-let benchWin
-async function bench() {
-	if (benchWin !== undefined) return benchWin
-	benchWin = null
+// ── THE BENCH IS A PRIVATE KITTY (2026-12-08, `exchange/ram-1`) ───────────────────────────────────────
+// Until then the bench was an OS window of the CALLER's kitty. Measured on 12-08 under `borne` (a systemd scope with a
+// MemoryMax): of the full gate's 2 114 MB at once, the scope held 241 and 71 windows outside it 1 848 - kitty 0.49 puts
+// every window's child in its own `kitty-<pid>-<n>.scope`, beside the scope the suite runs in, and the cap never saw them.
+// A kitty the suite STARTS keeps its windows in the suite's cgroup, if (measured, `kprobe*.sh`) its D-Bus address answers
+// nothing: kitty makes those scopes through `sd_bus_default_user()`, and libsystemd falls back to `$XDG_RUNTIME_DIR/bus`
+// when the variable is UNSET, but uses an address it is GIVEN as given - and D-Bus autolaunch happens only when it is unset.
+// So the private kitty gets `DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent/comm-bench`, and `-o env=DBUS_SESSION_BUS_ADDRESS`
+// (no `=`: kitty's form that REMOVES a variable for its children - `=_delete_` set the literal) keeps that address out of them.
+// A153 measures the property, with a control that must leave the cgroup.
+// Consequences, each carried below: window ids restart at 1 and collide with the owner's windows, so every lookup by id carries
+// its socket (`FINDINGS.md#private-bench`); the config is `NONE` (his kitty.conf must not decide the bench); its own cache
+// directory (`remember_window_size` must not resize his next window); the socket is `/tmp/kitty-<pid>`, the name product code
+// scans (`wake.windows()`); and the runner leaves when the suite does, which closes the bench's only window and ends the kitty.
+const BENCH_DEAD_BUS = "unix:path=/nonexistent/comm-bench"
+/** Is `pid` alive and not a zombie? kill(pid, 0) says yes to a zombie, and an exit hook cannot reap one. */
+const procLive = (pid) => { try { const t = readFileSync(`/proc/${pid}/stat`, "utf8"); return t.slice(t.lastIndexOf(")") + 2, t.lastIndexOf(")") + 3) !== "Z" } catch { return false } }
+/** The cgroup a process is in: the `0::` line of /proc/<pid>/cgroup (the file has more than one line on this machine). */
+const cgroupOf = (pid) => { try { const m = readFileSync(`/proc/${pid}/cgroup`, "utf8").match(/^0::(.*)$/m); return m ? m[1] : null } catch { return null } }
+/** SIGTERM, then SIGKILL after ~2 s; the socket and the directory go. Safe to call twice. */
+function stopKitty(k) {
+	if (k.stopped) return
+	k.stopped = true
+	try { process.kill(k.pid, "SIGTERM") } catch {}
+	for (const until = Date.now() + 2000; Date.now() < until && procLive(k.pid); nap(50));
+	if (procLive(k.pid)) try { process.kill(k.pid, "SIGKILL") } catch {}
+	try { closeSync(k.logFd) } catch {}
+	try { rmSync(k.sock, { force: true }) } catch {}
+	try { rmSync(k.dir, { recursive: true, force: true }) } catch {}
+}
+/**
+ * Starts ONE private kitty, its only window running the bench runner, and waits until the runner is that window's foreground
+ * process. `dbus` is the one variable A153's control moves: the address kitty is started with (null = unset).
+ * Answers { k, win, pid } or { k?, why }; `k` is registered to be stopped at exit whatever happens.
+ */
+async function startKitty(dbus) {
 	const wk = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href)
-	const { sessionPid } = await import(pathToFileURL(join(PKG, "bin", "session-registry.mjs")).href)
-	const me = wk.resolveWindow(sessionPid(), wk.windows())
-	const sock = me.ok ? me.win.sock : (process.env.KITTY_LISTEN_ON || "").replace(/^unix:/, "")
-	if (!sock) return null
+	const which = spawnSync("sh", ["-c", "command -v kitty"], { encoding: "utf8", timeout: 5000 })
+	const kittyBin = which.status === 0 ? which.stdout.trim() : ""
+	if (!kittyBin) return { why: "no kitty on PATH" }
 	const dir = mkdtempSync(join(tmpdir(), "comm-attack-bench-"))
 	const fake = join(dir, "claude")
 	symlinkSync(process.execPath, fake)
 	writeFileSync(join(dir, "runner.cjs"), BENCH_RUNNER)
-	const id = Number(spawnSync("kitten", ["@", "--to", `unix:${sock}`, "launch", "--type=os-window", "--os-window-state=minimized",
-		"--keep-focus", `--cwd=${dir}`, fake, join(dir, "runner.cjs"), dir, String(process.pid)], { encoding: "utf8", timeout: 10000 }).stdout)
-	atExit(() => {
-		if (id > 0) try { spawnSync("kitten", ["@", "--to", `unix:${sock}`, "close-window", "--match", `id:${id}`], { timeout: 5000 }) } catch {}
-		try { rmSync(dir, { recursive: true, force: true }) } catch {}
-	})
-	if (!(id > 0)) return null
-	let pid = 0
-	for (const until = Date.now() + 10000; Date.now() < until && !pid; nap(50)) try { pid = Number(readFileSync(join(dir, "ready"), "utf8")) } catch {}
-	const win = wk.windows().find((w) => w.sock === sock && w.id === id)
-	if (!win || !pid || !win.fg.includes(pid)) return null
+	mkdirSync(join(dir, "cache"), { recursive: true })
+	// nothing of the owner's kitty reaches this one: its instance variables go, and its cache directory is ours
+	const env = { ...process.env, KITTY_CACHE_DIRECTORY: join(dir, "cache") }
+	for (const v of ["KITTY_WINDOW_ID", "KITTY_PID", "KITTY_LISTEN_ON", "KITTY_PUBLIC_KEY"]) delete env[v]
+	if (dbus) env.DBUS_SESSION_BUS_ADDRESS = dbus; else delete env.DBUS_SESSION_BUS_ADDRESS
+	const logFd = openSync(join(dir, "kitty.log"), "w")
+	const child = spawn(kittyBin, ["--config", "NONE",
+		"-o", "allow_remote_control=socket-only", "-o", "listen_on=unix:/tmp/kitty-{kitty_pid}",
+		"-o", "remember_window_size=no", "-o", "confirm_os_window_close=0", "-o", "env=DBUS_SESSION_BUS_ADDRESS",
+		// cells, not pixels: `FINDINGS.md#bench-geometry` - A121 needs its 18 panes readable, and `remember_window_size` had reddened it
+		"-o", "initial_window_width=205c", "-o", "initial_window_height=56c",
+		"--start-as=minimized", `--directory=${dir}`, fake, join(dir, "runner.cjs"), dir, String(process.pid)],
+		{ env, cwd: dir, stdio: ["ignore", logFd, logFd] })
+	child.on("error", () => {})
+	const k = { pid: child.pid, sock: `/tmp/kitty-${child.pid}`, dir, logFd, stopped: false }
+	atExit(() => stopKitty(k))
+	if (!child.pid) return { k, why: "kitty did not start" }
+	let pid = 0, win = null
+	for (const until = Date.now() + 15000; Date.now() < until && !win; nap(50)) {
+		if (!procLive(k.pid)) return { k, why: `the private kitty exited: ${(() => { try { return readFileSync(join(dir, "kitty.log"), "utf8").trim().slice(-300) } catch { return "no log" } })()}` }
+		if (!pid) try { pid = Number(readFileSync(join(dir, "ready"), "utf8")) } catch {}
+		if (pid && existsSync(k.sock)) win = wk.windows().find((w) => w.sock === k.sock && w.fg.includes(pid)) || null
+	}
+	if (!win) return { k, why: "the runner is not the foreground process of a window of the private kitty" }
+	return { k, win: { ...win }, pid }
+}
+let benchWin
+async function bench() {
+	if (benchWin !== undefined) return benchWin
+	benchWin = null
+	const s = await startKitty(BENCH_DEAD_BUS)
+	if (!s.win) return null
+	const { k, win, pid } = s, id = win.id, sock = k.sock
 	// 🔴 EVERY PANE THE WHOLE BENCH: the `stack` layout (2026-11-21, `FINDINGS.md#bench-geometry`). In the owner's `grid`, A121's 18 panes
 	// split a bench that opens at the size kitty last REMEMBERED (`remember_window_size`, any OS window closed) - 103x56 that day, so panes
 	// of 19-22 x 7-19: the bell wrapped to 16 rows, its box no longer fitted, and A121 reddened twice on bytes green 6 days before. The
 	// layout is READ BACK from `ls`, never taken from goto-layout's exit code (resize-os-window exited 0 doing nothing that day), and kept:
 	// an arm that depends on the box's geometry prints it. Not resized: GNOME on Wayland grows a minimized window and never shrinks it
-	// (measured: resize exit 0, no effect), and a bench closed at another size changes the size of the owner's next window.
+	// (measured: resize exit 0, no effect). The private kitty opens at a FIXED size in cells and remembers none, so since 12-08 the size is
+	// no longer what the owner's last closed window decided; what a minimized Wayland window really gets is unmeasured, and `geom` says it.
 	// `window_id:`, the TAB holding that window: `id:` names a tab id here, and only kitty's fallback made it the bench's (the review of 11-21)
 	spawnSync("kitten", ["@", "--to", `unix:${sock}`, "goto-layout", "--match", `window_id:${id}`, "stack"], { encoding: "utf8", timeout: 5000 })
 	let geom = "unread"
@@ -4960,12 +5014,20 @@ async function bench() {
 		for (const o of JSON.parse(spawnSync("kitten", ["@", "--to", `unix:${sock}`, "ls"], { encoding: "utf8", timeout: 5000 }).stdout))
 			for (const t of o.tabs) for (const w of t.windows) if (w.id === id) geom = `${t.layout} ${w.columns}x${w.lines}`
 	} catch {}
-	return (benchWin = { ...win, dir, pid, geom })
+	return (benchWin = { ...win, dir: k.dir, pid, geom, kittyPid: k.pid })
 }
 let benchJobs = 0
 /** spawnSync's answer for `argv`, run by the bench's own process - so from INSIDE the bench window. */
 function benchRun(b, argv, { cwd, env = process.env, timeout = 60000 } = {}) {
 	const n = ++benchJobs, job = join(b.dir, `${n}.job`), out = join(b.dir, `${n}.out`)
+	// A job runs INSIDE the bench's window, so its kitty variables are the bench's, never the suite's own: since the bench is a private
+	// kitty, an ambient KITTY_LISTEN_ON (what a tool without --to falls back on) would otherwise name the OWNER's kitty. Only a variable the
+	// arm's env carries is changed - an env that deliberately has none keeps having none.
+	env = { ...env }
+	if ("KITTY_LISTEN_ON" in env) env.KITTY_LISTEN_ON = `unix:${b.sock}`
+	if ("KITTY_PID" in env) env.KITTY_PID = String(b.kittyPid)
+	if ("KITTY_WINDOW_ID" in env) env.KITTY_WINDOW_ID = String(b.id)
+	delete env.KITTY_PUBLIC_KEY
 	writeFileSync(`${job}.tmp`, JSON.stringify({ argv, cwd, env }))
 	renameSync(`${job}.tmp`, job)
 	for (const until = Date.now() + timeout; Date.now() < until; nap(50))
@@ -4976,6 +5038,59 @@ function benchRun(b, argv, { cwd, env = process.env, timeout = 60000 } = {}) {
 // before it types: a fake that drew nothing reads "no input box", and every arm whose bell must ARRIVE would redden on
 // the screen instead of on the property it names.
 const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯ \\r\\n"+"─".repeat(60)+"\\r\\n");`
+
+// A153 — a window the bench opens runs in the SUITE'S OWN cgroup (`exchange/ram-1`, 2026-12-08).
+//
+// The owner wants the suite to fit a small memory cap, and the cap is a cgroup (`borne`'s scope). The bench used to be a window of
+// the caller's kitty, whose children kitty moved into scopes of their own: 1 848 MB of a 2 114 MB peak sat outside the cap. The
+// property is not "the bench is a private kitty" (a string could say so): it is WHERE THE PROCESSES ARE, read from the kernel -
+// the `0::` line of /proc/<pid>/cgroup - for the bench's runner (its window's child) AND for a pane opened beside it.
+//
+// 🔴 ITS CONTROL, one variable moved: a SECOND kitty, started by the same function with the same arguments and the same pane,
+// EXCEPT its D-Bus address is the session's real one when there is one, else unset (what makes kitty reach the systemd user bus
+// through $XDG_RUNTIME_DIR/bus). Its pane MUST land in another cgroup. If it does not, the detector has seen nothing change and the
+// bench's "same cgroup" proves nothing - a machine with no systemd user bus, or a kitty that stopped making scopes - so the arm
+// says it CANNOT PROVE containment, and does not pass. The control's kitty is stopped at once.
+{
+	const wk153 = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href)
+	const suiteCg = cgroupOf(process.pid)
+	// a cheap fake pane, opened beside the window as every arm opens its panes; its pid is its window's process (`sleep` is exec'd, no shell)
+	const paneOf = (k, win) => {
+		const id = Number(spawnSync("kitten", ["@", "--to", `unix:${win.sock}`, "launch", "--type=window", "--keep-focus", ...besideMe(win), `--cwd=${k.dir}`, "sleep", "120"],
+			{ encoding: "utf8", timeout: 10000 }).stdout)
+		if (!(id > 0)) return null
+		const w = wk153.windows().find((x) => x.sock === win.sock && x.id === id)
+		return w ? { id, pid: w.shellPid, sock: win.sock } : null
+	}
+	const b153 = await bench()
+	let benchPane = null, ctrl = null, ctrlPane = null, ctrlWhy = "", ctrlRunnerCg = null, ctrlPaneCg = null
+	if (b153) {
+		benchPane = paneOf({ dir: b153.dir }, b153)
+		// THE CONTROL: the same kitty, the same runner, the same pane - only the D-Bus address differs
+		ctrl = await startKitty(process.env.DBUS_SESSION_BUS_ADDRESS || null)
+		if (ctrl.win) {
+			ctrlPane = paneOf(ctrl.k, ctrl.win)
+			// kitty makes the scope as it starts a window's child: give it a moment before calling "no move" a result
+			for (const until = Date.now() + 3000; Date.now() < until && ctrlPane && cgroupOf(ctrlPane.pid) === suiteCg; nap(100));
+			ctrlRunnerCg = cgroupOf(ctrl.pid)
+			ctrlPaneCg = ctrlPane ? cgroupOf(ctrlPane.pid) : null
+		} else ctrlWhy = ctrl.why
+		if (ctrl.k) stopKitty(ctrl.k)
+	}
+	// read the bench AFTER the control ran: the longest wait, so a move that comes late has come
+	const benchRunnerCg = b153 ? cgroupOf(b153.pid) : null, benchPaneCg = benchPane ? cgroupOf(benchPane.pid) : null
+	const benchKittyCg = b153 ? cgroupOf(b153.kittyPid) : null
+	if (benchPane) try { spawnSync("kitten", ["@", "--to", `unix:${benchPane.sock}`, "close-window", "--match", `id:${benchPane.id}`], { timeout: 5000 }) } catch {}
+	const short = (c) => (c === null ? "unread" : c.replace(/^.*\//, ""))
+	const controlLeft = !!suiteCg && ctrlPaneCg !== null && ctrlPaneCg !== suiteCg
+	const runnerIn = !!suiteCg && benchRunnerCg === suiteCg, paneIn = !!suiteCg && benchPaneCg === suiteCg
+	check("A153 a window the bench opens runs in the suite's own cgroup, and the control that starts kitty on the session's D-Bus leaves it",
+		!!b153 && !!benchPane && runnerIn && paneIn && controlLeft,
+		!b153 ? "THE ARM COULD NOT RUN: no private kitty bench for this suite"
+		: `suite ${short(suiteCg)}; bench runner ${short(benchRunnerCg)} in it=${runnerIn}; a pane beside it ${short(benchPaneCg)} in it=${paneIn}; the private kitty itself ${short(benchKittyCg)}; ` +
+		  (controlLeft ? `control (D-Bus ${process.env.DBUS_SESSION_BUS_ADDRESS ? "the session's" : "unset"}): its pane ${short(ctrlPaneCg)}, its runner ${short(ctrlRunnerCg)} - left the suite's cgroup=true`
+		   : `CANNOT PROVE CONTAINMENT, so this does not pass: the control ${ctrlWhy ? `did not start (${ctrlWhy})` : ctrlPane ? `kept its pane in ${short(ctrlPaneCg)}, the suite's own cgroup - no systemd user bus here, or kitty no longer makes the scopes; the detector saw nothing change` : "opened no pane"}`))
+}
 
 // A50 — the launcher SPLITS the caller's tab, captures the window id, and marks the window.
 //
@@ -5059,7 +5174,9 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		const id = Number((run.stdout.match(/window: (\d+)/) || [])[1])
 		if (Number.isInteger(id) && id > 0) {
 			opened.push([caller.sock, id])
-			const w = wk.windows().find((x) => x.id === id)
+			// the socket too: ids restart at 1 in the private bench and collide with the owner's windows (`#private-bench`), and
+			// `opened` closes by [sock, id] at exit - a stranger's window found here would be closed there
+			const w = wk.windows().find((x) => x.id === id && x.sock === caller.sock)
 			optOutElsewhere = !!w && !(w.sock === caller.sock && w.tab === caller.tab)
 			if (optOutElsewhere) optOutWin = w
 		}
