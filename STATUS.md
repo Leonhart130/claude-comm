@@ -1,32 +1,32 @@
-# STATUS — Claude Toolbox, 2026-12-08 (sessions 4–36)
+# STATUS — Claude Toolbox, 2026-12-08 (sessions 4–37)
 
 Design and gates are in `README.md`; **this file is only what is OPEN.** Keep it short — when it grows,
 fold the settled parts into the README, the carried ones into `FINDINGS.md#carried`.
 
 ## ▶ NEXT
 
-**▶ 12-08 20h50 (relay at ~235 k).** **Batch 2 DONE 20:49:07: 13/13 REDDENED, 0 collateral, A113 0 reds in 15 suites, peak 1 430 MB in the scope**
-(`exchange/mutate-run-2/RESULT.md`); letter 205 sent (end + what comes, and that `borne` r6 will be announced BEFORE its install). **The machine is free;
-nothing of mine runs.** Three branches are READ-CLOSED, each UNRUN (usage 179/180: builders Sonnet `high`, reviews Opus `xhigh`, a `exchange/LANCEMENTS.tsv`
-line BEFORE each launch; stamps ONLY from `$(date +%Hh%M)` in the writing command - LESSONS §24):
-- **`borne` r6** (`exchange/borne-review/r6/borne.r6.sh` + `borne-temoin.r6.sh`): orphans stopped at return unless `BORNE_GARDE=1`; zero read from the
-  KERNEL (`cgroup.events` populated 0, or the cgroup gone); fix 1-5, last CHECK 0 S, fix 5 checked inline (`DISPOSITION-review.md`, end). Exit 5 on an
-  absent unit MEASURED (16:51). **Unmeasured premises the witness settles:** `mkdir`/`rmdir` of a child under its own cgroup, `populated` as expected.
-- **`wip/box-detail` `6511669`**: fix 4 checked inline 0 S 0 N. 6 mutants `exchange/box-detail/mutants-box-detail.json` (`a154-sleep-whole` LAST).
-  Owed at merge: CHANGELOG (`kept`/`enterStayed` ship) + letter.
-- **`wip/notice-cut-r11` `157092e`**: review 11 + fix 1-4 (`exchange/notice-cut-review/r11/DISPOSITION-review.md`, end); 20 mutants `r11/mutants-r11.json`;
-  A92's scanner measured on the real `bin/*.mjs` (extracted verbatim): reopen 477/546 read, nothing undocumented. Its N1 limits NAMED (form L stop rule).
+**▶ 12-08 21h4x (relay at ~235 k).** Done this session (usage 179/180: builders Sonnet `high`, reviews Opus `xhigh`, a `exchange/LANCEMENTS.tsv` line
+BEFORE each launch; stamps ONLY from `$(date +%Hh%M)` in the writing command - LESSONS §24):
+- **`borne` r6 GREEN, handed to work, NOT installed by me.** Witness run 1 RED (`r6/WITNESS-run1.out`): SIGPIPE killed borne at **dash's own `Terminated`**
+  line, written before the closure's trap (strace); 3 arms NON ARMÉ because `/proc/self/cgroup` has TWO lines here (`1:net_cls:/`, `0::…`) and the
+  witness used `cut -d: -f3` (premise then MEASURED: a child cgroup under the scope works). Fix 6 (CHECK 1 S 9 N) + fix 7 (checked inline, measured) ->
+  **run 2: 51/51, 0 NON ARMÉ, 461 s** (`r6/WITNESS-run2.out`; all in `r6/DISPOSITION-review.md`, end). Letter 209: files + diff in work's `out/`
+  (`2026-12-08-209-borne*`), work installs as it did 5b (its repo, its commit) or asks me; asked whether a usage needs a detached child to survive.
+- **box-detail merged `25d85cc`, gate 161/161 in 1 352 s** (`exchange/ram-9`, peak 1 273 MB, 1 271 in the scope) -> **delivered `2026-11-29.5`
+  `cf2215d`** (print `abc56b762041`, here + 13 fields, boot rows green, CHANGELOG note), pushed. Letters 206-209 (208, 209: work mid-turn, not rung, waiting).
 
 1. **FIRST, each under `borne` (`BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000`, a `BORNE_DUREE`), one at a time, a letter to work BEFORE each with the hour:**
-   (a) `borne` r6's witness (~450 s, unmeasured) - run it with the INSTALLED borne around it; green -> letter (N8 timeouts, N12: detached children die at
-   return unless `BORNE_GARDE=1`) -> install. (b) merge `wip/box-detail` -> the gate (~25 min). (c) notice-cut's MEASURED half (`REVIEW-notice-cut-11.md`
-   "To settle by a run") -> merge -> the gate. (d) batch 3 overnight = box-detail's 6 + notice-cut's 20 (~26 suites, ~9-10 h: announce it).
+   (c) **notice-cut's MEASURED half**: a FRESH Opus `xhigh` reviewer on `REVIEW-notice-cut-11.md` "To settle by a run", RE-SCOPED by `r11/DISPOSITION-review.md`
+   fix 1-4 (lexical `ownerOf` adopted; LK/AA/RA are A142 legs now; the mutants' RUNS are batch 3's, only `mutate.mjs --check` is its). Harness: copy
+   `frozen10/rv10` (q10, mktree, mkcut, guard, memwait) to `r11/rv11`, TMPDIR on disk, each job under borne through a FILE; r10's runs were light (q10 ~60 s,
+   a cut 70-80 s, ~100 MB). Worktree `.claude/worktrees/notice-cut-r11` (`157092e`, has `d348ca6`; 5 ahead, 9 behind main) is read-only for it. Then
+   merge -> the gate -> deliver. (d) batch 3 overnight = box-detail's 6 + notice-cut's 20 (~26 suites, ~9-10 h: announce it). (e) work's answer to 209.
 2. **Carried:** the 7 arms' session legs into the bench (REVIEW S2: A46's `--print`); A132's S3 legs NOT done (`exchange/ram-5/`); pin-settle's
    not-verified (the 1 s settle under saturation, N4 N5; `stopKitty` without its 2 s wait); mutate's (CHECK-fix3); `causeSig` (`#peer-state`); A113's
    1-in-11 of batch 1 unexplained (0 in 15 since). **§24's guard to build:** A146's rule on `exchange/**/DISPOSITION*.md`, `BRIEF*.md`, `RESULT*.md`.
 3. 🔴 **selftest's ARM A is blind to the turn boundary** (since 08-05; `exchange/release-3/REVIEW-selftest-arm-a.md` S3): its mail is pending at launch, SessionStart delivers it, Stop never runs. Measure first whether `claude -p` continues on a Stop `block`; its FINDINGS entry then (a gate input: gate rerun). N5 there: user-level hooks reach its sessions (1b, `#carried`).
 4. **Voice review 9**: its measured half unrun (`exchange/voice-review/frozen9/REVIEW-voice-9.md`, `rv9/run1.sh` with `BORNE_ATTENTE=600`), then merge `wip/voice-r5e` -> `wip/voice-r5b` -> main, docs, a word to work. Listener STOPPED.
-- Never clean the scratchpads of `5247f673`, `e22f3498`, `fd3b9a60`, `7d2e70d7`, `1b83af23`, `a11c3f70`, `72b93828`, `4b8aac01`, `46d9b31c`, `732276bc`, `ec69ab5a`, `139d4ae9` (`rv9w`, `rosters.mjs`). `CHANGELOG.md` is the SHIPPED surface only. My Opus share on 12-13.
+- Never clean the scratchpads of `5247f673`, `e22f3498`, `fd3b9a60`, `7d2e70d7`, `1b83af23`, `a11c3f70`, `72b93828`, `4b8aac01`, `46d9b31c`, `732276bc`, `ec69ab5a`, `139d4ae9` (`rv9w`, `rosters.mjs`), `a437b03f` (`pipe1` `pipe2` `fix7`: the SIGPIPE strace and probes). `CHANGELOG.md` is the SHIPPED surface only. My Opus share on 12-13.
 - Boot rows to NAME at a close: `channel:work-leader` (receipts), `budget`, `gate` while `bin/boot.mjs` differs from the 12-07 prove-red only by its comment at :2908 (round 5). The user manager reads `degraded` from 2 FIELD services: not mine. The owner's sign-in expires 12-08 to 12-11.
 
 🔴 **Standing rules:** WORK IS THE MAIN FIELD; usage up to 100 %; docs/settings/skills current + a letter to work after EVERY delivery; tests never wide while the owner works; adversarial review after EVERY fix; heavy/unmeasured ONLY under `borne` (`BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000`, windowed or not since 12-08: the windows are inside the scope), one at a time, announce >10 min or >2 GB, work's agents first; `borne` EXPANDS `${...}`: pass code through a FILE; once the duration cap lands, every heavy run of mine sets `BORNE_DUREE` itself (`--prove-red` ran 12 h 45 on 12-01; the default will be 3 h). `.2` shipped 12-02 14h38 (gate 134/134 `36eef81`, `--prove-red` 3350 s).
