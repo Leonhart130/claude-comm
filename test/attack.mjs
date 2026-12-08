@@ -15713,14 +15713,17 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	const dsay155 = (s) => `delivers=${deliv155(s)} (exit ${s.exit}, inbox +${s.after - s.before}${s.why ? `, said ${JSON.stringify(s.why)}` : ""})`
 	// (1b) N1: under --preserve-symlinks-main Node's module URL is the LINK, not the real path (the flag, and NODE_OPTIONS). Each beside the same call by the real path.
 	const PSM155 = "--preserve-symlinks-main", NOPT155 = { NODE_OPTIONS: `${process.env.NODE_OPTIONS || ""} ${PSM155}`.trim() }
-	const fReal = sendVia(bin155("real", COMM155), cwd155("real"), R155, [PSM155]), fLink = sendVia(bin155("link", COMM155), cwd155("link"), R155, [PSM155])
-	const nReal = sendVia(bin155("real", COMM155), cwd155("real"), R155, [], NOPT155), nLink = sendVia(bin155("link", COMM155), cwd155("link"), R155, [], NOPT155)
-	// (1c) CHECK-fix1 N1: the legs above prove the flag only if it took effect. A one-line module printing its own URL, run through the link with the SAME flag / env:
-	// Node's module URL is the link's under the flag and the real path's without it (the control, which also shows the module prints a URL that differs).
-	const u155 = "u.mjs", uOut155 = (flags, env = {}) => run155([...flags, join(L155, u155)], L155, env).out.trim()
+	// (1c) CHECK-fix1 N1: the legs prove the flag only if it took effect. A one-line module printing its own URL, run through the link: Node's module URL is
+	// the link's under the flag and the real path's without it (the control's own control: the module prints a URL that differs). CHECK-fix2 N1: the control
+	// and the leg's two sends run in ONE helper from ONE leg object (flags + env), so a leg that loses its flag at the call loses it in its control too.
+	// Not caught: an edit INSIDE leg155 that drops `g` from the sends alone (the send's own process cannot report its module URL without a preload).
+	const u155 = "u.mjs", url155 = (g) => run155([...g.flags, join(L155, u155)], L155, g.env).out.trim()
 	writeFileSync(join(R155, u155), "console.log(import.meta.url)\n")
 	const URL_LINK155 = pathToFileURL(join(L155, u155)).href, URL_REAL155 = pathToFileURL(join(R155, u155)).href
-	const uPlain = uOut155([]), uFlag = uOut155([PSM155]), uEnv = uOut155([], NOPT155)
+	const leg155 = (g) => ({ url: url155(g), real: sendVia(bin155("real", COMM155), cwd155("real"), R155, g.flags, g.env), link: sendVia(bin155("link", COMM155), cwd155("link"), R155, g.flags, g.env) })
+	const gFlag = leg155({ flags: [PSM155], env: {} }), gEnv = leg155({ flags: [], env: NOPT155 })
+	const fReal = gFlag.real, fLink = gFlag.link, nReal = gEnv.real, nLink = gEnv.link
+	const uPlain = url155({ flags: [], env: {} }), uFlag = gFlag.url, uEnv = gEnv.url
 	// (2) every other fixed tool, a harmless mode each (a help, a refusal that checks nothing, a read, a sentence), and THAT mode's own mark + exit code
 	const HELP155 = (f) => ({ code: 0, mark: `node .comm/bin/${f}` })
 	const TOOLS155 = [
