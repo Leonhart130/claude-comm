@@ -8392,6 +8392,7 @@ const read=()=>{try{return JSON.parse(fs.readFileSync(T,"utf8"))}catch{return[]}
 const live=(w)=>w.filter((x)=>{try{process.kill(x.pid,0);return true}catch{return false}});
 if(a.includes("ls")&&fs.existsSync(D+"/lsfail")&&Date.now()<Number(fs.readFileSync(D+"/lsfail","utf8")))process.exit(1);
 if(a.includes("ls"))process.stdout.write(JSON.stringify([{id:1,tabs:[{id:1,windows:live(read()).map((w)=>({id:w.id,pid:w.pid,foreground_processes:[{pid:w.pid}],user_vars:w.vars||{}}))}]}]));
+if(a.includes("ls")&&fs.existsSync(D+"/ls-only")){let o=[];try{o=JSON.parse(fs.readFileSync(D+"/ls-only","utf8"))}catch{}if(!o.includes(tp))process.exit(1)}
 else if(a.includes("launch")){if(fs.existsSync(D+"/fail")){process.stderr.write("no kitty answers\\n");process.exit(1)}
 const cwd=(a.find((x)=>x.startsWith("--cwd="))||"=").slice(6),env={...process.env};for(const x of a)if(x.startsWith("--env=")){const k=x.slice(6).split("=")[0];env[k]=x.slice(7+k.length)}
 const c=spawn(${JSON.stringify(FAKE)},[D+"/child.cjs"],{cwd,env,detached:true,stdio:"ignore"});c.unref();fs.appendFileSync(D+"/children",c.pid+"\\n");if(fs.existsSync(D+"/flaky"))fs.writeFileSync(D+"/lsfail",String(Date.now()+600));const w=read(),id=2000+w.length+Math.floor(Math.random()*1e5);w.push({id,pid:c.pid,vars:{}});write(w);process.stdout.write(String(id))}
@@ -8401,7 +8402,7 @@ else if(a.includes("set-user-vars")){if(fs.existsSync(D+"/nomark"))process.exit(
 	const fkCalls = () => { try { return readFileSync(join(FK, "calls"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) } catch { return [] } }
 	const fkLaunches = () => fkCalls().filter((a) => a.includes("launch"))
 	const fkKids = () => { try { return readFileSync(join(FK, "children"), "utf8").split("\n").filter(Boolean).map(Number) } catch { return [] } }
-	const fkReset = () => { for (const p of fkKids()) try { process.kill(p, "SIGKILL") } catch {} ; for (const f of ["calls", "children", "tree.json", "fail", "nomark", "nomark1", "flaky", "lsfail", "launch-env"]) rmSync(join(FK, f), { force: true }); for (const f of readdirSync(FK).filter((n) => n.startsWith("mode-"))) rmSync(join(FK, f), { force: true }) }
+	const fkReset = () => { for (const p of fkKids()) try { process.kill(p, "SIGKILL") } catch {} ; for (const f of ["calls", "children", "tree.json", "fail", "nomark", "nomark1", "flaky", "lsfail", "ls-only", "launch-env"]) rmSync(join(FK, f), { force: true }); for (const f of readdirSync(FK).filter((n) => n.startsWith("mode-"))) rmSync(join(FK, f), { force: true }) }
 	atExit(fkReset)
 	const askedOf = (P, a) => { try { return readdirSync(join(P.r, ".comm", "asked", a)) } catch { return [] } }
 	const realL = (s, target, ...more) => benchFree(s, [process.execPath, P1.bin("launch.mjs"), target, ...T, "--os-window", "--minimized", ...more], envK)
@@ -9162,26 +9163,55 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 		const ran4 = runOf(c4, { KITTY_LISTEN_ON: dead4 })
 		ok132.theTimersRunOpensItForAll = armed4 && fkLaunches().length === 1 && rec2("chiefA").started === true && !rec2("chiefA").gathering && /opened in window \d+, for 2 message\(s\)/.test(ran4.stdout) && !box2("chiefA").length
 		ok132.throughALiveSocketNotTheDeadOne = launchSocks().length === 1 && launchSocks()[0] !== dead4
-		// 🔴 "ANY KITTY" IS NEVER THE SUITE'S BENCH (the review of 12-08, S3). The leg above runs with an EMPTY fake tree, so `wake.windows()` was empty and
-		// reopen took no socket at all - it could not see which kitty it would pick. Here the fake tree holds one live window, so the fake kitten answers
-		// `ls` on EVERY /tmp/kitty-* socket with it, the real bench's among them, and the fallback has a real choice. ITS CONTROL, in the same leg: through
-		// the same fake, on the same PATH, `wake.windows()[0]` - the pick the old code made - IS the bench's socket. If it is not (a /tmp that lists in
-		// another order), the leg proves nothing and says NOT ARMED; it does not pass.
-		reset132(G({ gatherMs: 1500 })); send2("boss", "chiefA"); fireG("e1"); drain(); send2("boss", "chiefA")
+		// 🔴 "ANY KITTY" IS NEVER THE SUITE'S BENCH (the review of 12-08, S3; the second review's C2). Two legs, in a fixture whose fake tree holds one live
+		// window: the fake kitten answers `ls` on EVERY /tmp/kitty-* socket (the first leg ran on an EMPTY tree, where `windows()` was empty and reopen took
+		// nothing - it could not see S3), and a switch file `ls-only` - a list of sockets, absent = every one answers, as the legs above - makes it answer ONLY
+		// those. The world is therefore the leg's own: another suite's bench, `mutate --jobs 2`'s other jobs, a kitty the owner opens meanwhile are outside
+		// it and cannot redden it (the second review, C2: with "every socket answers" the control read NOT ARMED whenever any /tmp/kitty-* was newer).
+		//  · "ONLY THE BENCH" (arms THE MARK): the owner's kitty "died" - the bench is the only kitty. The oldest-first sort cannot help here, the mark is
+		//    the only defence. CONTROL: `windows()` lists exactly the bench - the pick the old code made. LEG: reopen launches with NO socket
+		//    (`launch-env` "(none)"): `launch.mjs` then runs `kitten @ launch` with no `--to` and no KITTY_LISTEN_ON, which a real kitten answers from the
+		//    controlling terminal a timer has not got - a refusal ("no kitty answers", told), no window; never a window in the bench.
+		//  · "NOT THE BENCH, THE OTHER ONE": the bench and the oldest unmarked real kitty answer. CONTROL: `windows()[0]` is the bench (a tmpfs lists the newest
+		//    first; else NOT ARMED, as before). LEG: the launch goes to that other kitty, exactly. This is the leg the mark and the sort both cover: dropping
+		//    only one of them leaves it green (`FINDINGS.md#private-bench`); the first leg is the one that reddens without the mark.
+		// "the oldest unmarked real kitty" is read here from /proc on its own (alive, unmarked, smallest start tick) - not by `anyKitty`, which is under test.
 		const wk132 = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href), bench132 = await bench()
-		nap(1600)
-		const c5 = sdCalls()[0] || [], dead5 = `unix:${join(rB, "a132-dead5.sock")}`
-		writeFileSync(join(FK, "tree.json"), JSON.stringify([{ id: 9001, pid: process.pid, vars: {} }]))
-		const path132 = process.env.PATH
-		let listed132 = []
-		try { process.env.PATH = envK.PATH; listed132 = [...new Set(wk132.windows().map((w) => w.sock))] } finally { process.env.PATH = path132 }
-		const ran5 = runOf(c5, { KITTY_LISTEN_ON: dead5 })
-		ok132.theBenchIsListedFirstWhereTheOldCodeWouldHaveTakenIt = !!bench132 && listed132[0] === bench132.sock
-		const others5 = listed132.filter((x) => !bench132 || x !== bench132.sock).map((x) => `unix:${x}`)
-		ok132.reopenFallsIntoNoBench = !!bench132 && fkLaunches().length === 1 && launchSocks().length === 1 && launchSocks()[0] !== `unix:${bench132.sock}`
-			&& (others5.length === 0 || others5.includes(launchSocks()[0]))
-		if (!ok132.theBenchIsListedFirstWhereTheOldCodeWouldHaveTakenIt || !ok132.reopenFallsIntoNoBench)
-			console.log(`     A132 S3: ${JSON.stringify({ bench: bench132 && bench132.sock, listed: listed132, launched: launchSocks(), launches: fkLaunches().length, ran: (ran5.stdout || "").slice(-200), err: (ran5.stderr || "").slice(-200) })}`.slice(0, 900))
+		const tickOf132 = (pid) => { const t = startTickOf(pid); return t === null ? null : Number(t) }
+		const marked132 = (pid) => { try { return readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").includes("CLAUDE_COMM_BENCH=1") } catch { return null } }
+		const other132 = (() => {
+			let best = null
+			try {
+				for (const f of readdirSync("/tmp").filter((n) => /^kitty-\d+$/.test(n))) {
+					const pid = Number(f.slice(6)), t = tickOf132(pid)
+					if (!bench132 || pid === bench132.kittyPid || t === null || !procLive(pid) || marked132(pid) !== false) continue
+					if (!best || t < best.t) best = { sock: `/tmp/${f}`, t }
+				}
+			} catch {}
+			return best && best.sock
+		})()
+		const listedWith132 = (allow) => {
+			writeFileSync(join(FK, "ls-only"), JSON.stringify(allow))
+			const path132 = process.env.PATH
+			try { process.env.PATH = envK.PATH; return [...new Set(wk132.windows().map((w) => w.sock))] } finally { process.env.PATH = path132 }
+		}
+		const legS3 = (allow, key, ctlKey, expectLaunch) => {
+			reset132(G({ gatherMs: 1500 })); send2("boss", "chiefA"); fireG("e1"); drain(); send2("boss", "chiefA")
+			nap(1600)
+			const c = sdCalls()[0] || [], dead = `unix:${join(rB, `a132-dead-${key}.sock`)}`
+			writeFileSync(join(FK, "tree.json"), JSON.stringify([{ id: 9001, pid: process.pid, vars: {} }]))
+			const listed = listedWith132(allow)
+			const ran = runOf(c, { KITTY_LISTEN_ON: dead })
+			ok132[ctlKey] = !!bench132 && listed[0] === bench132.sock && listed.length === allow.length
+			ok132[key] = !!bench132 && fkLaunches().length === 1 && launchSocks().length === 1 && launchSocks()[0] === expectLaunch(listed)
+			if (!ok132[ctlKey] || !ok132[key])
+				console.log(`     A132 S3 ${key}: ${JSON.stringify({ bench: bench132 && bench132.sock, other: other132, allow, listed, launched: launchSocks(), launches: fkLaunches().length, ran: (ran.stdout || "").slice(-200), err: (ran.stderr || "").slice(-200) })}`.slice(0, 900))
+		}
+		// the owner's kitty gone: the bench alone answers
+		legS3(bench132 ? [bench132.sock] : [], "reopenFromTheBenchAloneTakesNoSocket", "theBenchAloneIsListedWhereTheOldCodeWouldHaveTakenIt", () => "(none)")
+		// the bench and the other one: the other
+		legS3(bench132 ? [bench132.sock, ...(other132 ? [other132] : [])] : [], "reopenFallsIntoNoBenchButTheOtherKitty", "theBenchIsListedFirstWhereTheOldCodeWouldHaveTakenIt", () => (other132 ? `unix:${other132}` : "(none)"))
+		rmSync(join(FK, "ls-only"), { force: true })
 		// old enough at a hook: no timer, it opens - the first leg's control, one variable (the age)
 		reset132(G({ gatherMs: 1500 })); send2("boss", "chiefA"); nap(1600); fireG("e1"); drain()
 		ok132.oldEnoughAtAHookOpens = sdCalls().length === 0 && fkLaunches().length === 1
