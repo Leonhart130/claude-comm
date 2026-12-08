@@ -110,14 +110,16 @@ if (INHERITED_SIMPLE !== undefined) log(`⚠ CLAUDE_CODE_SIMPLE=${INHERITED_SIMP
 const INHERITED_RUNTIME = process.env.CLAUDE_COMM_RUNTIME
 process.env.CLAUDE_COMM_RUNTIME = mkdtempSync(join(tmpdir(), "comm-selftest-runtime-"))
 // THE SCRATCH FOLDERS, BOTH, registered the moment the first exists (REVIEW-selftest-arm-a N3): the 12-08 run left one runtime
-// folder per invocation in /tmp, which is RAM, and a throw before the handler would leak it. A signal (borne's stop at
-// BORNE_DUREE, ^C) exits through `exit` too, so it cleans as well - once the spawnSync it interrupts has returned.
+// folder per invocation in /tmp, which is RAM, and a throw before the handler would leak it.
+// 🔴 NO SIGNAL HANDLER, ON PURPOSE (CHECK-selftest-arm-a B1, measured): this file is synchronous, and a JS handler never runs
+// inside spawnSync - with one, a ^C or borne's scope stop killed only the current `claude` child and the suite ran on to a
+// `fail()`; a SIGTERM to node alone was swallowed and the run could exit 0. The default action dies at once (143). Its price,
+// named: a signal-killed run leaves its two scratch folders (a few KB of /tmp each).
 const SCRATCH = [process.env.CLAUDE_COMM_RUNTIME]
 process.on("exit", () => {
 	if (KEEP) { console.error(`  kept for the post-mortem (remove by hand, /tmp is RAM): ${SCRATCH.join(" ")}`); return }
 	for (const d of SCRATCH) try { rmSync(d, { recursive: true, force: true }) } catch {}
 })
-for (const [sig, n] of [["SIGTERM", 15], ["SIGINT", 2], ["SIGHUP", 1]]) process.on(sig, () => process.exit(128 + n))
 if (INHERITED_RUNTIME !== undefined) log(`⚠ CLAUDE_COMM_RUNTIME=${INHERITED_RUNTIME} was set and has been IGNORED for this run — ` +
 	`its sessions write their registry into ${process.env.CLAUDE_COMM_RUNTIME}, never the operator's.`)
 const root = mkdtempSync(join(tmpdir(), "comm-selftest-"))
@@ -287,7 +289,7 @@ log(`  TRANSPORT  log rows added: ${drainedB}   ${drainedB === 0 ? "✓ nothing 
 log(`  behaviour  token present: ${sawB}   ${sawB ? "⚠ the agent read REVIEW.md unprompted" : "(absent, as expected)"}`)
 
 // ── ARM A: mail sent by the leader ──────────────────────────────────────────
-stage('ARM A (a real session must deliver at its turn boundary)')
+stage('ARM A (a real session must drain its mail through a hook - SessionStart here, S3)')
 log(`\n── ARM A (leader sends a nudge) ────────────────`)
 const snd = spawnSync(process.execPath, [bus, "send", "app", "--from", "leader", "--ref", "docs/REVIEW.md", "--note", "correction at end of file"],
 	{ cwd: root, encoding: "utf8" })
@@ -302,29 +304,35 @@ const inboxA = (() => { try { return readdirSync(join(root, ".comm", "inbox", "a
 const beforeA = inboxA.length, idA = beforeA === 1 ? inboxA[0].slice(0, -".json".length) : null
 const A = runAgent("ARM_A_DONE"), outA = A.out
 const afterA = pending("app")
-// EVERY row with its id, not the first (N2): one message logged twice is a double delivery, and `find` would hide it.
-const rowsA = idA ? logRows().filter((m) => m.id === idA) : [], rowA = rowsA[0]
+// ONE MATCHER AND ONE JUDGE, used by ARM A AND by --prove-red's positive control below (CHECK-selftest-arm-a S1): a control
+// judging with its own copy passes while the original is broken. EVERY row with the id, not the first (N2): one message logged
+// twice is a double delivery, and `find` would hide it.
+const matchA = (rows) => ({ rows: idA ? rows.filter((m) => m.id === idA) : [], at: idA ? rows.findIndex((m) => m.id === idA) : -1 })
+const rowWhyA = (rs) => !rs.length ? `no log row carries its id ${idA}`
+	: rs.length > 1 ? `logged ${rs.length} times under one id (a double delivery)`
+	: !rs[0].delivered || rs[0].via !== "hook" ? `logged, but delivered=${rs[0].delivered ? "yes" : "no"} via=${rs[0].via}`
+	: rs[0].ref !== "docs/REVIEW.md" ? `logged with ref ${rs[0].ref}, want docs/REVIEW.md` : null
+const rowsA = matchA(logRows()).rows, rowA = rowsA[0]
 const sawA = outA.includes(TOKEN)
 
 // THE GATE: the transport, and nothing about what the model chose to do. NAME THE LINK THAT FAILED (S2): "the hook did not
 // deliver" was printed for a fixture that left mail behind, and for a row that was another arm's.
 const whyA = beforeA !== 1 ? `the fixture: ${beforeA} mail(s) in app's inbox before the session, want exactly 1 (an earlier arm left mail)`
 	: afterA !== 0 ? `not drained: ${afterA} mail(s) still in app's inbox after the session`
-	: !rowsA.length ? `drained, but no log row carries its id ${idA}`
-	: rowsA.length > 1 ? `logged ${rowsA.length} times under one id (a double delivery)`
-	: !rowA.delivered || rowA.via !== "hook" ? `logged, but delivered=${rowA.delivered ? "yes" : "no"} via=${rowA.via}`
-	: rowA.ref !== "docs/REVIEW.md" ? `logged with ref ${rowA.ref}, want docs/REVIEW.md` : null
+	: ((w) => w && `drained, but ${w}`)(rowWhyA(rowsA))
 const transportOK = whyA === null
 log(`  TRANSPORT  mail ${beforeA} -> ${afterA}, id ${idA ?? "-"}, logged ${rowA?.delivered ? `via=${rowA.via}` : "NOT LOGGED"}, ref=${rowA?.ref ?? "-"}`)
-log(`             ${transportOK ? "✓ a hook drained it and logged it (SessionStart here, not the turn boundary: S3)" : `✗ ${whyA}`}`)
+log(`             ${transportOK ? "✓ a hook drained it and logged it (SessionStart here, not the turn boundary: S3)"
+	: `✗ ${whyA}${PROVE_RED ? "   (expected under --prove-red: the hooks are stripped)" : ""}`}`)
 // --prove-red's POSITIVE CONTROL, no model call, taken HERE - after ARM A's measurement, before the hub step rewrites config.json
 // with a second agent on app's folder: the bus's own session-start hook, run by hand on this fixture, must deliver ARM A's mail
 // and the id matcher must find its row BEHIND other rows (ARM C's) - the case that made ARM A read C1's row from 12-02 to 12-08.
 let ctlA = null
 if (PROVE_RED) {
 	const hA = spawnSync(process.execPath, [bus, "hook", "session-start", "--agent-root", app], { cwd: app, encoding: "utf8", input: "{}", timeout: 30000 })
-	const allCtl = logRows()
-	ctlA = { hA, allCtl, atCtl: idA ? allCtl.findIndex((m) => m.id === idA) : -1, ctl: idA ? allCtl.filter((m) => m.id === idA) : [], inboxCtl: pending("app") }
+	const allCtl = logRows(), m = matchA(allCtl)
+	// BEHIND a row addressed to app (CHECK note): ahead of it only rows to someone else would not be the case that hid ARM A's.
+	ctlA = { hA, allCtl, atCtl: m.at, why: rowWhyA(m.rows), behindApp: m.at > 0 && allCtl.slice(0, m.at).some((r) => r.to === "app"), inboxCtl: pending("app") }
 }
 log(`  behaviour  token present: ${sawA}   ${sawA ? "the agent read the file it was pointed at" : "the agent did NOT read the file (allowed — see header)"}`)
 
@@ -363,11 +371,11 @@ if (PROVE_RED) {
 	if (!(beforeA === 1 && idA && afterA === 1 && rowsA.length === 0))
 		fail(`--prove-red CANNOT PASS: ARM A is not the non-delivery signature - mail ${beforeA} -> ${afterA}, ${rowsA.length} row(s) with id ` +
 			`${idA ?? "-"}; want 1 -> 1 and none (${whyA ?? "the transport was green"}).\n  The control must redden for the hook's absence, not for another link.`)
-	const { hA, allCtl, atCtl, ctl, inboxCtl } = ctlA
-	if (!(hA.status === 0 && inboxCtl === 0 && ctl.length === 1 && atCtl > 0 && !!ctl[0].delivered && ctl[0].via === "hook" && ctl[0].ref === "docs/REVIEW.md"))
-		fail(`--prove-red CANNOT PASS: the positive control - the bus's session-start hook run by hand - did not leave one delivered row with ARM A's id ` +
-			`and ref behind other rows (hook exit ${hA.status}, inbox ${inboxCtl}, ${ctl.length} row(s), at index ${atCtl} of ${allCtl.length}` +
-			`${ctl[0] ? `, via=${ctl[0].via} ref=${ctl[0].ref}` : ""}).\n  Then the matcher's silence above proves nothing.`)
+	const { hA, allCtl, atCtl, why, behindApp, inboxCtl } = ctlA
+	if (!(hA.status === 0 && inboxCtl === 0 && why === null && behindApp))
+		fail(`--prove-red CANNOT PASS: the positive control - the bus's session-start hook run by hand, judged by ARM A's own matcher - did not ` +
+			`pass behind a row to app (hook exit ${hA.status}, inbox ${inboxCtl}, ${why ?? "its row judged sound"}, at index ${atCtl} of ` +
+			`${allCtl.length}, behind a row to app: ${behindApp}).\n  Then the matcher's silence above proves nothing.`)
 	log(`✓ --prove-red PASSED: with the hook removed the mail was never delivered`)
 	log(`    mail ${beforeA} -> ${afterA} (stayed pending), no row with its id; positive control: the bus's hook run by hand delivered it, ` +
 		`its row found by id at index ${atCtl} of ${allCtl.length}`)
