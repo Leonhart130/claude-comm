@@ -7142,8 +7142,9 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	check("A113 every path knows the bus's own text in a box, however many and however cut - one character of anybody else's and nothing is touched",
 		armed113 && Object.values(table).every(Boolean) && Object.values(ok113p).every(Boolean),
 		`${bB ? "" : "THE ARM COULD NOT RUN: no kitty bench for this suite; "}table: ` + Object.entries(table).filter(([, v]) => !v).map(([k]) => k).join(",") + ` (${Object.values(table).filter(Boolean).length}/${Object.keys(table).length} hold); ` + Object.entries(ok113p).map(([k, v]) => `${k}=${v}`).join("; ") +
-		(L.up ? ["cut", "twoLost"].map((k) => `; ${k}: ${JSON.stringify(L.keys(k).replaceAll(N, "<bell>")).slice(0, 44)} (${(rr(k).why || "rung").slice(0, 50)})`).join("") : "") +
-		(W.up ? ["two", "words", "twoPlus", "leader"].map((k) => `; ${k}: ${JSON.stringify(W.keys(k).replaceAll(N, "<bell>")).slice(0, 44)} (${(rr(k).why || "rung").slice(0, 50)})`).join("") + `; ebTwo: exit ${ebTwo && ebTwo.code}, ${JSON.stringify(W.keys("ebTwo")).slice(0, 44)}; ebWords: exit ${ebWords && ebWords.code}` : ""))
+		// a box left as it was says WHICH term kept its Enter off (wake's `kept`): batch 1's red printed only that it stayed
+		(L.up ? ["cut", "twoLost"].map((k) => `; ${k}: ${JSON.stringify(L.keys(k).replaceAll(N, "<bell>")).slice(0, 44)} (${rr(k).kept ? `kept by ${rr(k).kept}` : (rr(k).why || "rung").slice(0, 50)})`).join("") : "") +
+		(W.up ? ["two", "one", "three", "words", "twoPlus", "leader"].map((k) => `; ${k}: ${JSON.stringify(W.keys(k).replaceAll(N, "<bell>")).slice(0, 44)} (${rr(k).kept ? `kept by ${rr(k).kept}` : (rr(k).why || "rung").slice(0, 50)})`).join("") + `; ebTwo: exit ${ebTwo && ebTwo.code}, ${JSON.stringify(W.keys("ebTwo")).slice(0, 44)}; ebWords: exit ${ebWords && ebWords.code}` : ""))
 
 	// A114 — A REFUSED RING KEEPS LOOKING, AND A REFUSAL THAT LASTS LEAVES THE WINDOW. Nobody else looks when everyone is asleep. `held`:
 	// a person's draft, then the box emptied: rung by the watcher, told once, and never what was in the box. `taken`: the
@@ -7209,6 +7210,11 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	check("A114 a refused ring keeps looking and rings when the box is free; a refusal that lasts tells the owner once, never what is in the box",
 		H.up && Object.values(ok114).every(Boolean),
 		`${bB ? "" : "THE ARM COULD NOT RUN: no kitty bench for this suite; "}` + Object.entries(ok114).map(([k, v]) => `${k}=${v}`).join("; ") + `; told: ${JSON.stringify(readTold().slice(0, 200))}; held ended: ${JSON.stringify(endOf("held"))}; taken ended: ${JSON.stringify(endOf("taken"))}`)
+	// A112-A114's projects are measured: removed here, not at the suite's end. A ring that keeps looking leaves <= 5 s after its
+	// project's bus is gone (wake.mjs's slices), and W's look for an hour: 7 to 9 of them lived in borne's scope from A112 to the
+	// suite's end, and past it (exchange/mutate-run-1/TRIAGE.md (c)). The panes stay (they exit at their own 120 s, the bench's
+	// layout untouched); the atExits above remove these again if a throw skipped this line.
+	for (const d of [rb, rc, rd, rmw, rww]) try { rmSync(d, { recursive: true, force: true }) } catch {}
 
 	// A115 — A BOX AT REST IS AT REST UNDER THE AGENTS' FOOTER, AND A BACKGROUND TASK IS NOBODY TYPING. Work's letter 36, off a
 	// real screen: `● main` and a `◯` per sub-agent under the two status lines, and an expert with designers at work could be

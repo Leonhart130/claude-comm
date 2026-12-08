@@ -1343,7 +1343,10 @@ export function wakeAgent(root, agent, pid, { dryRun = false, wins, turn = null,
 	// The Enter alone only on bells the box shows WHOLE: one that may hide its start may hide somebody's words above them.
 	// Those are erased, a line at a time, each line read as the bus's before it goes, and one clean bell follows.
 	// (nor on one whose END an edge says is hidden: below it may be anybody's - the review of #more-edge)
-	const ownUnsent = !!own && !own.cut && !mayHide(rest) && !(rest.hiddenBelow > 0)
+	// WHICH term kept the Enter off is named on the refusal it leads to (batch 1, 12-08: three of A113's legs rang with no Enter, and
+	// nothing said which of the three held); `ownUnsent` is derived from the same list, so the name and the decision cannot drift
+	const kept = own ? [own.cut && "cut", mayHide(rest) && `mayHide (rows ${rest.rows}, hiddenAbove ${rest.hiddenAbove || 0})`, rest.hiddenBelow > 0 && `hiddenBelow ${rest.hiddenBelow}`].filter(Boolean) : []
+	const ownUnsent = !!own && !kept.length
 	if (quiet && !own) return quiet
 	if (!rest.ok && !own) return { agent, pid, sent: false, notAtRest: true, ...seen, ...said,
 		why: `not rung, its input is not at rest: ${rest.typed ? "text is on its input line (a person typing, or a draft left there) - never typed into" : rest.why}` }
@@ -1384,8 +1387,9 @@ export function wakeAgent(root, agent, pid, { dryRun = false, wins, turn = null,
 	if (own) {
 		// a hook's 10 s could kill an erase half-way, and leave a piece nobody can recognise: only the ring that keeps looking erases
 		if (!watcher) {
-			done(false, { stays: true, bells: own.bells, cut: own.cut }, false)
-			return { agent, pid, sent: false, notAtRest: true, stays: true, why: "not rung: the bus's own text is in its box and the ring that keeps looking clears it", ...seen, ...said }
+			const keptBy = ownUnsent ? "the Enter was pressed and the text stayed" : kept.join(", ")
+			done(false, { stays: true, bells: own.bells, cut: own.cut, kept: keptBy }, false)
+			return { agent, pid, sent: false, notAtRest: true, stays: true, kept: keptBy, why: "not rung: the bus's own text is in its box and the ring that keeps looking clears it", ...seen, ...said }
 		}
 		wiped = eraseOwn(read, send, (t, s) => !!busText(t, { hidden: mayHide(s) }))
 		if (!wiped.erased) {
