@@ -20,9 +20,9 @@
  *   · `narrow*`: what the fix must NOT accept - an arrow outside a rule, an arrow on the wrong edge, an edge that says lines are
  *     hidden over rows that look empty, a cursor on a shown row's first cell while the start is out of view.
  */
-import { pathToFileURL } from "node:url"
+import { pathToFileURL, fileURLToPath } from "node:url"
 import { resolve, join } from "node:path"
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, rmSync, realpathSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { SCREENS_2_1_330 as SC } from "./edge-screens.mjs"
 
@@ -245,8 +245,12 @@ export function edgeLegs(wk) {
 	return legs
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === resolve(new URL(import.meta.url).pathname)) {
-	const wk = await import(pathToFileURL(resolve(process.argv[2] || new URL("../bin/wake.mjs", import.meta.url).pathname)).href)
+// The ten bus modules' guard (FINDINGS.md#link-main): realpaths, so a link to this checkout and a real path holding a space or a `%` (`.pathname` stays
+// percent-encoded) both run the legs; a failed realpath falls back to the lexical compare. The old compare exited 0 with no legs printed (review 1 N4).
+let isEntry = false
+if (process.argv[1]) try { isEntry = realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)) } catch { isEntry = resolve(process.argv[1]) === fileURLToPath(import.meta.url) }
+if (isEntry) {
+	const wk = await import(pathToFileURL(resolve(process.argv[2] || fileURLToPath(new URL("../bin/wake.mjs", import.meta.url)))).href)
 	let legs
 	try { legs = edgeLegs(wk) } catch (e) { console.log(`THREW: ${e.message}`); process.exit(2) }
 	for (const [k, v] of Object.entries(legs)) console.log(`${v ? "✓" : "✗"} ${k}`)

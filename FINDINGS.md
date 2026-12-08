@@ -6614,3 +6614,50 @@ in 13 510 s (1 209-1 258 s each), peak 1 487 MB all inside borne's scope. Both b
 `process survived=true, its socket kept=false` (ram-4: survived=false). By reading `stopKitty`, not measured: under the mutant a stranger gets
 SIGTERM only and "survived" is read at once - a race with the target's death, lost under ram-4's load, won at `--jobs 1`. The leg's
 `process survived=false` is the racy conjunct; re-leg after provoking it. Collateral: anykitty-null also reddened A113 (untriaged).
+
+## `#link-main` — a bus tool run by a path through a symlink ran nothing and exited 0 (2026-12-08)
+
+**Measured** by a reviewer (`exchange/notice-cut-review/r11/REVIEW-measured-notice-cut-11.md`, B1 and S1): ten tools ran `main()` only when
+`resolve(process.argv[1]) === fileURLToPath(import.meta.url)` (`restart-signal.mjs`: ``import.meta.url === `file://${argv[1]}` ``, which a space or `%`
+in the path breaks too). Node realpaths the main module's URL and does NOT realpath `argv[1]`, so `node <link>/.comm/bin/comm.mjs send api --ref x`
+exited 0, printed nothing and delivered nothing (inbox 1 -> 1; the real path 0 -> 1; `--preserve-symlinks-main` restored it). Since `a2ca539`
+(2026-08-05). Mail lost with exit 0: LESSONS form E, a failure that reads as success. Not affected, measured: the hook stub finds the bus from
+its own realpathed location, and no field's bus path crossed a link.
+
+**The guards**, each now `realpathSync(argv[1]) === realpathSync(fileURLToPath(import.meta.url))`: `comm.mjs`, `team.mjs`, `relay-guard.mjs`,
+`leak-check.mjs`, `session-registry.mjs`, `relay-due.mjs`, `usage.mjs`, `wake.mjs`, `exchange-bell.mjs`, `restart-signal.mjs`. Both sides are
+realpathed, so `--preserve-symlinks-main` (the URL then NOT real) is right too. **When the realpath call itself throws** (an `argv[1]` that is no
+file, as under `node -e code x`; the module's own file gone) the guard falls back to the old lexical compare: never worse than the old guard. Through a
+link whose path vanishes between Node's load and the guard it is the old silent no-op (measured with a module `load` hook that unlinks the link,
+`exchange/link-main/frozen1/rv1/probe2.mjs` for `whoami`: exit 0, said ""; `exchange/link-main/frozen2/rv2/probe2.mjs` for `send`: exit 0, 0 B, inbox 1 -> 1, no delivery; a race, not a shape a person types). An importer's `argv[1]` is a different
+file and stays silent either way. **`import.meta.main` is NOT adopted.** It is `true` for the entry (by its real path, through a link, under
+`--preserve-symlinks-main`) and `false` when imported, even under `-e` with `argv[1]` = the module (measured, one toy module, Node v24.18); it needs no
+realpath and no fallback and costs fewer bytes. It is `undefined` on Node versions that predate it: which versions have it, and the Node of the 13
+fields, are UNMEASURED, and the repo declares no minimum Node. The option for a later round, a decision, not a fix.
+`realpathSync` is `node:fs`, already on A21's allowlist. Not guarded, because they have no guard (top-level scripts): `close`, `launch`, `reopen`,
+`relay`, `claim`, `handoff`, `pair`, `restart`, `boot`, `context`, `ledger`. `test/edge-legs.mjs` had the old shape (and `.pathname`, percent-encoded): through a link
+to the checkout or from a real path with a space or `%` it exited 0 printing NO legs (measured, review 1 N4); fixed in fix 1 to the same guard with `fileURLToPath`.
+
+**Armed: A155** (`exchange/link-main/BUILD-link-main-1.md`): a project reached through a link; `send` and `whoami` through it, and nine other tools in a
+harmless mode, each against the same call by the real path (the control: it must act, and since fix 1 the real run must carry THAT mode's own mark, the
+first words it prints with its exit code, so a crash at load is not "acts"). With the old guards put back: `send` through the link
+`delivers=false (exit 0, inbox 1 -> 1)`, `whoami` says "", and the nine rows read `link exit 0 / 0 B ... NO EFFECT`. Fix 1 (REVIEW 1, 0 B 0 S 7 N, all FIX) added:
+`send` through the link under `--preserve-symlinks-main` as a flag and as NODE_OPTIONS (`m-argv-only-comm`: the second `realpathSync` dropped, mail lost there with
+A155 green before); a project in a REAL directory `sp ace%41` for `send` and restart-signal (`m-fileurl-restart`); the two import controls, and a positive control
+that the same `-e` import as the module itself runs its main, for all ten modules (`m-main-on-import-bell`); the marks (`m-throw-leak`); and `session-registry`'s row
+reads an empty registry of the arm's own (`CLAUDE_COMM_RUNTIME`, which the tool already reads), not the suite's. Mutants in
+`exchange/link-main/mutants-link-main.json`.
+Fix 2 (CHECK 1, 0 B 0 S 5 N): a control that the flag took effect (a one-line module printing `import.meta.url`, run through the link under the same flag and
+env: the link's URL; without a flag the real one; test mutant `t-noflag`); every tool, not two, from the `sp ace%41` directory (`m-fileurl-team`); the space-path
+`send` judged in the "acts" half only, so a comm defect there is not labelled NOT ARMED (`m-nospace-comm`); two legs carry their armed state (`m-main-on-import-bell`,
+`m-throw-leak`). Not run: each tool in a WRONG mode against its mark.
+Fix 3 (CHECK 2, 0 B 0 S 1 N; written by the leader, CHECK 3 0 B 0 S 1 N): the URL control and a leg's two sends run in ONE helper (`leg155`) from ONE
+leg object, so a leg that loses its flag at the call loses it in its control (`t-noflag`'s leg sharpened, new `t-callnoflag`). **Not caught, measured
+(CHECK 3): an edit INSIDE `leg155` that drops the leg object from its two sends disarms BOTH legs (the flag and NODE_OPTIONS) at once; with
+`m-argv-only-comm` in `bin/` the arm then stays green.** Closing it means the send's own process reporting its module URL (a loader hook): not built,
+stopped by form L (each round found its defect in the previous patch).
+
+**The cap.** The guard cost `comm.mjs` +218 B on a bus at 57 998 of 58 000 (A22). Paid out of whole-line comments only: five `// ──` section
+dividers of ~190 B each cut to ten `─`, 750 B. The bus is 57 466 B. No code changed in that cut. `comm.mjs`'s guard comment was rewritten too, shorter (it
+names the import by the gate and says the unguarded import runs the CLI; the list of constants the gate imports went, and was already stale: it also imports
+`STOP_CHAIN`).

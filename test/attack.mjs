@@ -2093,7 +2093,7 @@ const POINTER_SOURCES = (() => {
 		`import { liveAgents as liveAgentsImpl, renderWho } from "./who.mjs"\n` +
 		`import { join } from 'node:path'\n` +
 		"lines.push(`  • from '${String(m.from).slice(0, 40)}' (${m.kind})`)\n" +
-		`if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main()`)
+		`let entry = false\nif (process.argv[1]) try { entry = realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)) } catch { entry = resolve(process.argv[1]) === fileURLToPath(import.meta.url) }\nif (entry) main()`)
 	const busShapesGreen = busShapes.foreign.length === 0 && !busShapes.liveHit
 	const secondModuleIsChecked = seen.length > 1 && seen.some((m) => m.f !== "comm.mjs")
 
@@ -15666,5 +15666,122 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		`(9) a field root listed but not searchable (armed=${armed8}): ${judged152(f8, F8)}, child named ${txt152(f8).includes(c8)}, causes ${key152(f8)}=${said152(leg9)}; ` +
 		`the field row's causes: unreadable root ${key152(f3)}, empty ${key152(f4)}, unreadable folder ${key152(f2)}, one more ${key152(f2b)}, the same set again ${key152(f2s)} (stable=${stable152}), another folder alone ${key152(f2c)}, {locked, locked3} ${key152(f2d)} (which=${which152}: {locked2} vs {locked} ${whichA}, vs {locked, locked2} ${whichB}, {locked, locked3} vs {locked, locked2} ${whichC}, leave-one-out of 4 ${loo152}: ${[fAll152, ...fOut152].map(key152).join(" ")}, equal: ${eq152(["all", ...four152.map((x) => "-" + short152(x))], [fAll152, ...fOut152])}, leave-one-out of 5 ${loo5_152}: ${fOut5_152.map(key152).join(" ")}, equal: ${eq152(five152.map((x) => "-" + short152(x)), fOut5_152)}), ` +
 		`one folder at 000 / 0311 / 0644 ${key152(f9a)} / ${key152(f9b)} / ${key152(f9c)} (calls moved=${moved9}, one key=${same9})=${said152(causeOK)}`)
+}
+// A155 — A BUS TOOL RUN BY A PATH THROUGH A SYMLINK ACTS: IT DELIVERS / ANSWERS AS BY THE REAL PATH, NEVER EXITS 0 HAVING DONE NOTHING
+// (exchange/link-main/BRIEF-build-1.md and BRIEF-fix1.md; FINDINGS.md#link-main; LESSONS.md form E). Ten tools ran `main()` only when `resolve(argv[1])` equalled the
+// module's URL, which Node realpaths and `argv[1]` is not: `node <link>/.comm/bin/comm.mjs send api --ref x` exited 0, printed nothing, delivered nothing
+// (reviewer r11 B1/S1). The fixture: a project REAL, a LINK to it, a LINK to this checkout (exchange-bell and leak-check are not shipped into a
+// project, so they are reached through that second link), and a second project in a REAL directory named `sp ace%41` (the old `file://` string compare
+// of restart-signal broke there, review 1 N2). Each tool is run twice with the same arguments, by the real path (the POSITIVE CONTROL: it must act)
+// and by the link. The effect is the recipient's inbox for `send` (also under `--preserve-symlinks-main`, as a flag and as NODE_OPTIONS: N1) and the answer
+// for `whoami`; for the other nine, the exit code and the whole output (the link's spelling put back) equal to the real path's AND the real run carries THAT
+// mode's own MARK (the first words it prints, with its exit code): a crash at load prints a stack trace, never a mark, so "the real run printed something"
+// is no longer the control (N5). exit 0 with no output IS the defect, so the exit code alone is never the test. Last, per ALL TEN modules, the NEGATIVE
+// controls (the fix must not turn into "always run main"): the module IMPORTED by a script, and imported under `node -e` with an argv[1] that is no file
+// (the realpath call itself fails: the lexical fallback decides, and it says no) stay silent (N6); and their POSITIVE control, the same `-e` import with
+// argv[1] = the module's own real path and the tool's harmless arguments, runs that tool's main (its mark). CLAUDE_COMM_RUNTIME is S155's, so
+// session-registry's listing is of an empty registry of this arm's own, never the suite's.
+// Fix 2 (CHECK-fix1 N1-N3): the flag legs carry a control that the flag took effect (a module printing its own URL: the link's under the flag); EVERY tool runs from the
+// `sp ace%41` directory too; those runs are judged in the acts half only, so a bus defect there is never labelled NOT ARMED.
+{
+	const T155 = 30000
+	const S155 = realpathSync(mkdtempSync(join(tmpdir(), "comm-attack-link-")))
+	atExit(() => { try { rmSync(S155, { recursive: true, force: true }) } catch {} })
+	const R155 = join(S155, "real"), L155 = join(S155, "link"), K155 = join(S155, "kit"), SP155 = join(S155, "sp ace%41"), P155 = join(SP155, "proj"), RT155 = join(S155, "runtime")
+	const mkProj155 = (d) => {
+		mkdirSync(join(d, "api"), { recursive: true }); mkdirSync(join(d, ".comm"), { recursive: true })
+		writeFileSync(join(d, ".comm", "config.json"), JSON.stringify({ leader: "boss", agents: { boss: ".", api: "api" } }))
+		for (const x of [d, join(d, "api")]) writeFileSync(join(x, "note.md"), "# a155\n")   // the ref is resolved from the sender's own folder
+	}
+	mkdirSync(RT155); mkProj155(R155); mkdirSync(SP155); mkProj155(P155)
+	symlinkSync(R155, L155); symlinkSync(PKG, K155)
+	const install155 = (d) => spawnSync(process.execPath, [join(PKG, "install.mjs"), d], { encoding: "utf8", timeout: T155, killSignal: "SIGKILL" })
+	const inst155 = install155(R155), instSp155 = install155(P155)
+	const inbox155 = (root) => { try { return readdirSync(join(root, ".comm", "inbox", "api")).filter((f) => f.endsWith(".json")).length } catch { return -1 } }
+	const run155 = (args, cwd, env = {}) => { const x = spawnSync(process.execPath, args, { cwd, encoding: "utf8", timeout: T155, killSignal: "SIGKILL", env: { ...process.env, CLAUDE_COMM_RUNTIME: RT155, ...env } }); return { status: x.status, out: `${x.stdout || ""}${x.stderr || ""}` } }
+	// the link's two spellings put back to the real ones, so "the same output" is not a difference of spelling
+	const norm155 = (s) => s.split(L155).join(R155).split(K155).join(PKG.replace(/\/$/, ""))
+	const bin155 = (kind, t) => kind === "link" ? (t.shipped ? join(L155, ".comm", "bin", t.f) : join(K155, "bin", t.f)) : (t.shipped ? join(R155, ".comm", "bin", t.f) : join(PKG, "bin", t.f))
+	const cwd155 = (kind) => kind === "link" ? L155 : R155
+	const COMM155 = { f: "comm.mjs", shipped: true, args: ["whoami", "--agent-root", join(R155, "api")], code: 0, mark: "api" }
+	// (1) comm.mjs: `send` must deliver and `whoami` must answer
+	const sendVia = (bin, cwd, root, flags = [], env = {}) => { const a = inbox155(root), r = run155([...flags, bin, "send", "api", "--ref", "note.md", "--note", "a155"], cwd, env); return { exit: r.status, before: a, after: inbox155(root), why: r.status === 0 ? "" : r.out.trim().split("\n").slice(-2).join(" | ").slice(0, 160) } }
+	const sendBy = (kind) => sendVia(bin155(kind, COMM155), cwd155(kind), R155)
+	const whoBy = (kind) => { const r = run155([bin155(kind, COMM155), "whoami", "--agent-root", join(R155, "api")], cwd155(kind)); return { exit: r.status, said: r.out.trim() } }
+	const sReal = sendBy("real"), sLink = sendBy("link"), wReal = whoBy("real"), wLink = whoBy("link")
+	const deliv155 = (s) => s.exit === 0 && s.after === s.before + 1
+	const dsay155 = (s) => `delivers=${deliv155(s)} (exit ${s.exit}, inbox +${s.after - s.before}${s.why ? `, said ${JSON.stringify(s.why)}` : ""})`
+	// (1b) N1: under --preserve-symlinks-main Node's module URL is the LINK, not the real path (the flag, and NODE_OPTIONS). Each beside the same call by the real path.
+	const PSM155 = "--preserve-symlinks-main", NOPT155 = { NODE_OPTIONS: `${process.env.NODE_OPTIONS || ""} ${PSM155}`.trim() }
+	// (1c) CHECK-fix1 N1: the legs prove the flag only if it took effect. A one-line module printing its own URL, run through the link: Node's module URL is
+	// the link's under the flag and the real path's without it (the control's own control: the module prints a URL that differs). CHECK-fix2 N1: the control
+	// and the leg's two sends run in ONE helper from ONE leg object (flags + env), so a leg that loses its flag at the call loses it in its control too.
+	// Not caught (CHECK-fix3 N1, measured): an edit INSIDE leg155 that drops `g` from its two sends disarms BOTH legs at once, the flag's and
+	// NODE_OPTIONS', and `m-argv-only-comm` then survives A155. Closing it needs the send's own process to report its module URL (a loader hook): not built.
+	const u155 = "u.mjs", url155 = (g) => run155([...g.flags, join(L155, u155)], L155, g.env).out.trim()
+	writeFileSync(join(R155, u155), "console.log(import.meta.url)\n")
+	const URL_LINK155 = pathToFileURL(join(L155, u155)).href, URL_REAL155 = pathToFileURL(join(R155, u155)).href
+	const leg155 = (g) => ({ url: url155(g), real: sendVia(bin155("real", COMM155), cwd155("real"), R155, g.flags, g.env), link: sendVia(bin155("link", COMM155), cwd155("link"), R155, g.flags, g.env) })
+	const gFlag = leg155({ flags: [PSM155], env: {} }), gEnv = leg155({ flags: [], env: NOPT155 })
+	const fReal = gFlag.real, fLink = gFlag.link, nReal = gEnv.real, nLink = gEnv.link
+	const uPlain = url155({ flags: [], env: {} }), uFlag = gFlag.url, uEnv = gEnv.url
+	// (2) every other fixed tool, a harmless mode each (a help, a refusal that checks nothing, a read, a sentence), and THAT mode's own mark + exit code
+	const HELP155 = (f) => ({ code: 0, mark: `node .comm/bin/${f}` })
+	const TOOLS155 = [
+		{ f: "team.mjs", args: ["--help"], shipped: true, ...HELP155("team.mjs") }, { f: "relay-guard.mjs", args: ["--help"], shipped: true, ...HELP155("relay-guard.mjs") },
+		{ f: "relay-due.mjs", args: ["--help"], shipped: true, ...HELP155("relay-due.mjs") }, { f: "usage.mjs", args: ["--help"], shipped: true, ...HELP155("usage.mjs") },
+		{ f: "wake.mjs", args: ["--help"], shipped: true, ...HELP155("wake.mjs") },
+		{ f: "session-registry.mjs", args: [], shipped: true, code: 0, mark: `session registry: ${join(RT155, "claude-comm", "sessions")}` },
+		{ f: "restart-signal.mjs", args: [], shipped: true, code: 64, mark: "usage: restart-signal.mjs arm|peek|claim" },
+		{ f: "exchange-bell.mjs", args: ["--print-text"], shipped: false, code: 64, mark: "exchange-bell: needs --peer" },
+		{ f: "leak-check.mjs", args: [], shipped: false, code: 2, mark: "✗ leak-check: no mode given" },
+	]
+	const carries155 = (r, t) => r.status === t.code && norm155(r.out).startsWith(t.mark)
+	const rows155 = TOOLS155.map((t) => {
+		const real = run155([bin155("real", t), ...t.args], cwd155("real")), link = run155([bin155("link", t), ...t.args], cwd155("link"))
+		const armed = carries155(real, t), same = link.status === real.status && norm155(link.out) === norm155(real.out)
+		return { f: t.f, armed, carry: carries155(link, t), same, real, link, acts: armed && same && carries155(link, t) }
+	})
+	// (2b) N2: a REAL directory whose name holds a space and `%41`: comm `send` and restart-signal's harmless mode, the plain real path (above) as control
+	const rsT155 = TOOLS155.find((t) => t.f === "restart-signal.mjs"), rsRow155 = rows155.find((r) => r.f === "restart-signal.mjs")
+	const spSend = sendVia(join(P155, ".comm", "bin", "comm.mjs"), P155, P155)
+	const spRs = run155([join(P155, ".comm", "bin", "restart-signal.mjs")], P155)
+	const spRsActs = carries155(spRs, rsT155) && spRs.out === rsRow155.real.out
+	// the other eight, each in its harmless mode with its mark (exchange-bell and leak-check are not shipped: from a copy of bin/ in the same directory)
+	const SPK155 = join(SP155, "kit"); cpSync(join(PKG, "bin"), join(SPK155, "bin"), { recursive: true })
+	const spRows155 = TOOLS155.filter((t) => t.f !== "restart-signal.mjs").map((t) => {
+		const r = run155([t.shipped ? join(P155, ".comm", "bin", t.f) : join(SPK155, "bin", t.f), ...t.args], P155), real = rows155.find((x) => x.f === t.f)
+		return { f: t.f, r, armed: real.armed, carry: carries155(r, t), same: r.out === real.real.out, acts: carries155(r, t) && r.out === real.real.out }
+	})
+	// (3) the negative controls, for ALL TEN modules: imported, never run as the entry point (with no argument `main()` would print the help or refuse). The positive
+	// control, in the same block: the same `-e` import with argv[1] = the module's own real path and the tool's harmless arguments runs that tool's main.
+	const probe155 = join(S155, "probe.mjs")
+	writeFileSync(probe155, `await import(process.argv[2]); console.log("imported-and-silent")\n`)
+	const silent155 = (r) => r.status === 0 && r.out.trim() === "imported-and-silent"
+	const imps155 = [COMM155, ...TOOLS155].map((t) => {
+		const url = pathToFileURL(bin155("real", t)).href, code = `import(${JSON.stringify(url)}).then(() => console.log("imported-and-silent"))`
+		const byScript = run155([probe155, url], S155), noFile = run155(["-e", code, join(S155, "no-such-file")], S155), asItself = run155(["-e", code, bin155("real", t), ...t.args], cwd155("real"))
+		return { f: t.f, byScript: silent155(byScript), noFile: silent155(noFile), runs: asItself.status === t.code && asItself.out.startsWith(t.mark) }
+	})
+	// ARMING is what is not under test: the installs, the plain real paths, the flag taking effect (N1), the marks. The space/%41 runs are judged in acts155 ONLY (CHECK-fix1 N3).
+	const flagLive155 = uPlain === URL_REAL155 && uFlag === URL_LINK155 && uEnv === URL_LINK155
+	const armed155 = inst155.status === 0 && instSp155.status === 0 && deliv155(sReal) && deliv155(fReal) && deliv155(nReal) && wReal.exit === 0 && wReal.said === "api" &&
+		flagLive155 && rows155.every((r) => r.armed) && imps155.every((r) => r.runs)
+	const acts155 = deliv155(sLink) && wLink.exit === 0 && wLink.said === "api" && deliv155(fLink) && deliv155(nLink) && deliv155(spSend) && spRsActs && spRows155.every((r) => r.acts) && rows155.every((r) => r.acts)
+	const say155 = (r) => `${r.f}: real exit ${r.real.status}, carrying its mark=${r.armed}; link exit ${r.link.status}, carrying its mark=${r.carry}; same=${r.same} (real ${r.real.out.length} B, link ${r.link.out.length} B)`
+	check("A155 a bus tool run by a path through a symlink acts, never exits 0 having done nothing",
+		armed155 && acts155 && imps155.every((r) => r.byScript && r.noFile),
+		`${armed155 ? "" : `NOT ARMED (install ${inst155.status}/${instSp155.status}; real send delivers=${deliv155(sReal)}, under the flag ${deliv155(fReal)}, under NODE_OPTIONS ${deliv155(nReal)}, the flag live=${flagLive155}; real whoami ${JSON.stringify(wReal.said)}; real runs without their mark: ${rows155.filter((r) => !r.armed).map((r) => r.f).join(", ") || "none"}; ` +
+			`imports whose positive control does not run its main: ${imps155.filter((r) => !r.runs).map((r) => r.f).join(", ") || "none"}); `}` +
+		`comm.mjs send: by the real path delivers=${deliv155(sReal)} (exit ${sReal.exit}, inbox ${sReal.before} -> ${sReal.after}${sReal.why ? `, said ${JSON.stringify(sReal.why)}` : ""}); through the link delivers=${deliv155(sLink)} (exit ${sLink.exit}, inbox ${sLink.before} -> ${sLink.after}${sLink.why ? `, said ${JSON.stringify(sLink.why)}` : ""}); ` +
+		`comm.mjs whoami: by the real path answers api=${wReal.said === "api"} (exit ${wReal.exit}); through the link answers api=${wLink.said === "api"} (exit ${wLink.exit}, said ${JSON.stringify(wLink.said)}); ` +
+		`the flag takes effect (control: a one-line module printing its own import.meta.url, run through the link): without any flag it prints the real URL=${uPlain === URL_REAL155}; under the flag it prints the link's URL=${uFlag === URL_LINK155}; under NODE_OPTIONS it prints the link's URL=${uEnv === URL_LINK155}; ` +
+		`comm.mjs send under the flag ${PSM155}: by the real path ${dsay155(fReal)}; through the link ${dsay155(fLink)}; ` +
+		`comm.mjs send under NODE_OPTIONS=${PSM155}: by the real path ${dsay155(nReal)}; through the link ${dsay155(nLink)}; ` +
+		`from a real directory named "sp ace%41": comm.mjs send, the plain real path ${dsay155(sReal)}, from there ${dsay155(spSend)}; ` +
+		`restart-signal.mjs, the plain real path carrying its mark=${rsRow155.armed}, from there exit ${spRs.status} / ${spRs.out.length} B, carrying its mark=${carries155(spRs, rsT155)}, same output as the plain real path=${spRs.out === rsRow155.real.out}; ` +
+		`the other tools from there: ${spRows155.map((r) => `${r.f}, the plain real path carrying its mark=${r.armed}, from there exit ${r.r.status} / ${r.r.out.length} B, carrying its mark=${r.carry}, same output as the plain real path=${r.same}`).join("; ")}; ` +
+		`the other tools (control: the real run carries the mode's own mark; the link's run has the same exit, the same output, and the mark too): ${rows155.map((r) => `${say155(r)}${r.acts ? "" : " NO EFFECT"}`).join("; ")}; ` +
+		`negative controls, per module (imported by a script / under -e with an argv[1] that is no file stay silent; positive control: under -e as itself it runs its main): ${imps155.map((r) => `${r.f}: by a script silent=${r.byScript}, under -e with no file silent=${r.noFile}, under -e as itself runs its main=${r.runs}`).join("; ")}`)
 }
 finish(null)

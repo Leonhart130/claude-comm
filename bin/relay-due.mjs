@@ -35,7 +35,7 @@
  * that turn is answered first, and no two hooks can loop on each other through this one. Every path is silent on an
  * internal error: a broken guard must never break a turn end.
  */
-import { readFileSync, writeFileSync, mkdirSync, openSync, readSync, fstatSync, closeSync } from "node:fs"
+import { readFileSync, writeFileSync, mkdirSync, openSync, readSync, fstatSync, closeSync, realpathSync } from "node:fs"
 import { join, dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { spawnSync } from "node:child_process"
@@ -170,7 +170,11 @@ export function notice({ root, cfg, agent, payload, relayBin, mark = true, now =
 }
 
 // ── the CLI: what a Stop would say now, written nowhere ─────────────────────────────────────────────────────────────
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+// REALPATHS, not the lexical compare (FINDINGS.md#link-main): `argv[1]` through a symlink is not the URL Node realpathed, and the
+// old guard then ran nothing and exited 0. A failed realpath falls back to the lexical compare, as before.
+let isEntry = false
+if (process.argv[1]) try { isEntry = realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)) } catch { isEntry = resolve(process.argv[1]) === fileURLToPath(import.meta.url) }
+if (isEntry) {
 	if (process.argv.includes("--help")) {
 		console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").filter((l) => /^ \*\s{2,}node \S*bin\/[\w-]+\.mjs/.test(l))
 			.map((l) => l.replace(/^ \*\s+/, "").replace(/^node (\.comm\/)?bin\//, "node .comm/bin/")).join("\n"))

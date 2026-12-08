@@ -47,7 +47,7 @@
  *    this replaces. That answer is plausible, in range, and wrong - strictly worse than
  *    no answer, because a loop cannot tell it from a good one. Refusal it can.
  */
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, unlinkSync, renameSync, statSync, readlinkSync } from "node:fs"
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, unlinkSync, renameSync, statSync, readlinkSync, realpathSync } from "node:fs"
 import { join, basename } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -465,7 +465,11 @@ export function entries() {
 	return out.sort((a, b) => (a.at < b.at ? 1 : -1))
 }
 
-if (process.argv[1] && process.argv[1] === fileURLToPath(import.meta.url)) {
+// REALPATHS, not the lexical compare (FINDINGS.md#link-main): `argv[1]` through a symlink is not the URL Node realpathed, and the
+// old guard then ran nothing and exited 0. A failed realpath falls back to the lexical compare, as before.
+let isEntry = false
+if (process.argv[1]) try { isEntry = realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)) } catch { isEntry = process.argv[1] === fileURLToPath(import.meta.url) }
+if (isEntry) {
 	const live = entries()
 	console.log(`session registry: ${registryDir()}`)
 	if (!live.length) console.log("  (no live sessions recorded - it is written by the SessionStart hook)")
