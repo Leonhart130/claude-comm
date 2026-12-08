@@ -24,8 +24,13 @@
  * which is worse than having no gate, and it also makes a GREEN run weak evidence.
  *
  * So the two questions are now separated:
- *   · TRANSPORT  — did the hook fire at the turn boundary, drain the right mail,
- *                  and log it? Fully deterministic. THIS is the gate.
+ *   · TRANSPORT  — did a hook fire, drain the right mail, and log it? Fully
+ *                  deterministic. THIS is the gate.
+ *                  🔴 WHICH hook is NOT measured (REVIEW-selftest-arm-a S3, 12-08): the
+ *                  mail is pending before `claude -p` starts, so SessionStart delivers it
+ *                  and the Stop path (the turn boundary) is never exercised here. Both log
+ *                  `via: "hook"`. Open since 12-08, carried in STATUS.md (not FINDINGS.md:
+ *                  a gate input, frozen while `.3` ships).
  *   · BEHAVIOUR  — did the agent then read the file? Observed and REPORTED on
  *                  every run, never gated.
  *
@@ -46,7 +51,10 @@ const PROVE_RED = process.argv.includes("--prove-red")
 const MODEL = "claude-haiku-4-5-20251001"
 
 const log = (s) => console.log(s)
-const fail = (s) => { console.error(`\n✗ ${s}`); process.exit(1) }
+// A RED KEEPS ITS SCRATCH (REVIEW-selftest-arm-a S2, 12-08): the exit handler deleted the project, log.jsonl with it, on
+// every exit - so the first red with ARM C had to be diagnosed from the code. A green run, or a signal, still removes it.
+let KEEP = false
+const fail = (s) => { KEEP = true; console.error(`\n✗ ${s}`); process.exit(1) }
 
 // 🔴 THIS SUITE MUST SAY WHERE IT STOPPED. Parity with test/attack.mjs, added the same day
 // and for the reason recorded in FINDINGS.md#one-suite-hardened: **a fix applied to one
@@ -61,6 +69,7 @@ const onAbort = (e) => {
 	console.error(`\n✗ SELFTEST ABORTED during: ${STAGE}`)
 	console.error(`  ${String((e && e.message) || e).split("\n")[0]}`)
 	console.error(`  An abort is NOT a pass — the stages after this one never ran.`)
+	KEEP = true
 	process.exit(1)
 }
 process.on("uncaughtException", onAbort)
@@ -98,8 +107,23 @@ const INHERITED_SIMPLE = process.env.CLAUDE_CODE_SIMPLE
 delete process.env.CLAUDE_CODE_SIMPLE
 if (INHERITED_SIMPLE !== undefined) log(`⚠ CLAUDE_CODE_SIMPLE=${INHERITED_SIMPLE} was set and has been IGNORED for this run — ` +
 	`its sessions must run their hooks as a real agent's do (a truthy value is bare: no hook).`)
+const INHERITED_RUNTIME = process.env.CLAUDE_COMM_RUNTIME
 process.env.CLAUDE_COMM_RUNTIME = mkdtempSync(join(tmpdir(), "comm-selftest-runtime-"))
+// THE SCRATCH FOLDERS, BOTH, registered the moment the first exists (REVIEW-selftest-arm-a N3): the 12-08 run left one runtime
+// folder per invocation in /tmp, which is RAM, and a throw before the handler would leak it.
+// 🔴 NO SIGNAL HANDLER, ON PURPOSE (CHECK-selftest-arm-a B1, measured): this file is synchronous, and a JS handler never runs
+// inside spawnSync - with one, a ^C or borne's scope stop killed only the current `claude` child and the suite ran on to a
+// `fail()`; a SIGTERM to node alone was swallowed and the run could exit 0. The default action dies at once (143). Its price,
+// named: a signal-killed run leaves its two scratch folders (a few KB of /tmp each).
+const SCRATCH = [process.env.CLAUDE_COMM_RUNTIME]
+process.on("exit", () => {
+	if (KEEP) { console.error(`  kept for the post-mortem (remove by hand, /tmp is RAM): ${SCRATCH.join(" ")}`); return }
+	for (const d of SCRATCH) try { rmSync(d, { recursive: true, force: true }) } catch {}
+})
+if (INHERITED_RUNTIME !== undefined) log(`⚠ CLAUDE_COMM_RUNTIME=${INHERITED_RUNTIME} was set and has been IGNORED for this run — ` +
+	`its sessions write their registry into ${process.env.CLAUDE_COMM_RUNTIME}, never the operator's.`)
 const root = mkdtempSync(join(tmpdir(), "comm-selftest-"))
+SCRATCH.push(root)
 const app = join(root, "app")
 mkdirSync(join(app, "docs"), { recursive: true })
 mkdirSync(join(root, ".comm", "inbox"), { recursive: true })
@@ -115,7 +139,6 @@ in your reply so the leader knows the correction was received.
 `)
 
 log(`scratch project : ${root}`)
-process.on("exit", () => { try { rmSync(root, { recursive: true, force: true }) } catch {} })
 log(`sentinel token  : ${TOKEN}  (exists only inside app/docs/REVIEW.md)\n`)
 
 const inst = spawnSync(process.execPath, [join(PKG, "install.mjs"), root], { encoding: "utf8" })
@@ -266,23 +289,51 @@ log(`  TRANSPORT  log rows added: ${drainedB}   ${drainedB === 0 ? "✓ nothing 
 log(`  behaviour  token present: ${sawB}   ${sawB ? "⚠ the agent read REVIEW.md unprompted" : "(absent, as expected)"}`)
 
 // ── ARM A: mail sent by the leader ──────────────────────────────────────────
-stage('ARM A (a real session must deliver at its turn boundary)')
+stage('ARM A (a real session must drain its mail through a hook - SessionStart here, S3)')
 log(`\n── ARM A (leader sends a nudge) ────────────────`)
 const snd = spawnSync(process.execPath, [bus, "send", "app", "--from", "leader", "--ref", "docs/REVIEW.md", "--note", "correction at end of file"],
 	{ cwd: root, encoding: "utf8" })
 if (snd.status !== 0) fail(`send failed:\n${snd.stdout}${snd.stderr}`)
 log(`  ${snd.stdout.trim().split("\n")[0]}`)
 
-const beforeA = pending("app")
+// 🔴 ARM A's row is found by ITS message's id, read from the inbox before the session runs - never "the first row
+// to app". 12-08, the first run with ARM C (built 12-02, never run until then): C1 and C2 write rows to app into
+// this same log BEFORE ARM A, so `find(to === "app")` returned C1's row and ARM A went red on C1's ref while its own
+// mail had been drained (1 -> 0) and read. A row matched by position or by recipient answers for whichever arm ran first.
+const inboxA = (() => { try { return readdirSync(join(root, ".comm", "inbox", "app")).filter((f) => f.endsWith(".json")) } catch { return [] } })()
+const beforeA = inboxA.length, idA = beforeA === 1 ? inboxA[0].slice(0, -".json".length) : null
 const A = runAgent("ARM_A_DONE"), outA = A.out
 const afterA = pending("app")
-const rowA = logRows().find((m) => m.to_agent === "app" || m.to === "app")
+// ONE MATCHER AND ONE JUDGE, used by ARM A AND by --prove-red's positive control below (CHECK-selftest-arm-a S1): a control
+// judging with its own copy passes while the original is broken. EVERY row with the id, not the first (N2): one message logged
+// twice is a double delivery, and `find` would hide it.
+const matchA = (rows) => ({ rows: idA ? rows.filter((m) => m.id === idA) : [], at: idA ? rows.findIndex((m) => m.id === idA) : -1 })
+const rowWhyA = (rs) => !rs.length ? `no log row carries its id ${idA}`
+	: rs.length > 1 ? `logged ${rs.length} times under one id (a double delivery)`
+	: !rs[0].delivered || rs[0].via !== "hook" ? `logged, but delivered=${rs[0].delivered ? "yes" : "no"} via=${rs[0].via}`
+	: rs[0].ref !== "docs/REVIEW.md" ? `logged with ref ${rs[0].ref}, want docs/REVIEW.md` : null
+const rowsA = matchA(logRows()).rows, rowA = rowsA[0]
 const sawA = outA.includes(TOKEN)
 
-// THE GATE: the transport, and nothing about what the model chose to do.
-const transportOK = beforeA === 1 && afterA === 0 && !!rowA?.delivered && rowA.via === "hook" && rowA.ref === "docs/REVIEW.md"
-log(`  TRANSPORT  mail ${beforeA} -> ${afterA}, logged ${rowA?.delivered ? `via=${rowA.via}` : "NOT LOGGED"}, ref=${rowA?.ref ?? "-"}`)
-log(`             ${transportOK ? "✓ the hook fired at the turn boundary and delivered" : "✗ delivery did not happen"}`)
+// THE GATE: the transport, and nothing about what the model chose to do. NAME THE LINK THAT FAILED (S2): "the hook did not
+// deliver" was printed for a fixture that left mail behind, and for a row that was another arm's.
+const whyA = beforeA !== 1 ? `the fixture: ${beforeA} mail(s) in app's inbox before the session, want exactly 1 (an earlier arm left mail)`
+	: afterA !== 0 ? `not drained: ${afterA} mail(s) still in app's inbox after the session`
+	: ((w) => w && `drained, but ${w}`)(rowWhyA(rowsA))
+const transportOK = whyA === null
+log(`  TRANSPORT  mail ${beforeA} -> ${afterA}, id ${idA ?? "-"}, logged ${rowA?.delivered ? `via=${rowA.via}` : "NOT LOGGED"}, ref=${rowA?.ref ?? "-"}`)
+log(`             ${transportOK ? "✓ a hook drained it and logged it (SessionStart here, not the turn boundary: S3)"
+	: `✗ ${whyA}${PROVE_RED ? "   (expected under --prove-red: the hooks are stripped)" : ""}`}`)
+// --prove-red's POSITIVE CONTROL, no model call, taken HERE - after ARM A's measurement, before the hub step rewrites config.json
+// with a second agent on app's folder: the bus's own session-start hook, run by hand on this fixture, must deliver ARM A's mail
+// and the id matcher must find its row BEHIND other rows (ARM C's) - the case that made ARM A read C1's row from 12-02 to 12-08.
+let ctlA = null
+if (PROVE_RED) {
+	const hA = spawnSync(process.execPath, [bus, "hook", "session-start", "--agent-root", app], { cwd: app, encoding: "utf8", input: "{}", timeout: 30000 })
+	const allCtl = logRows(), m = matchA(allCtl)
+	// BEHIND a row addressed to app (CHECK note): ahead of it only rows to someone else would not be the case that hid ARM A's.
+	ctlA = { hA, allCtl, atCtl: m.at, why: rowWhyA(m.rows), behindApp: m.at > 0 && allCtl.slice(0, m.at).some((r) => r.to === "app"), inboxCtl: pending("app") }
+}
 log(`  behaviour  token present: ${sawA}   ${sawA ? "the agent read the file it was pointed at" : "the agent did NOT read the file (allowed — see header)"}`)
 
 // ── hub enforcement (pure logic, no model call) ─────────────────────────────
@@ -315,8 +366,19 @@ if (PROVE_RED) {
 	log(`✓ --prove-red ARM C: C1 fits, both its markers named, no cut file; C2 unbounded: Claude Code wrote its cut file and neither end marker was named`)
 	if (transportOK) fail(`--prove-red FAILED: the mail was still delivered with the hook removed.\n` +
 		`  That means this gate does NOT measure hook delivery, and a green run proves nothing.`)
+	// 🔴 THE CONTROL'S VERDICT IS NON-DELIVERY, ITS OWN SIGNATURE (REVIEW-selftest-arm-a S1): "transportOK is false" is made true
+	// by any of its links, and from 12-02 to 12-08 this control passed on ARM C's ref, never on the hook's absence.
+	if (!(beforeA === 1 && idA && afterA === 1 && rowsA.length === 0))
+		fail(`--prove-red CANNOT PASS: ARM A is not the non-delivery signature - mail ${beforeA} -> ${afterA}, ${rowsA.length} row(s) with id ` +
+			`${idA ?? "-"}; want 1 -> 1 and none (${whyA ?? "the transport was green"}).\n  The control must redden for the hook's absence, not for another link.`)
+	const { hA, allCtl, atCtl, why, behindApp, inboxCtl } = ctlA
+	if (!(hA.status === 0 && inboxCtl === 0 && why === null && behindApp))
+		fail(`--prove-red CANNOT PASS: the positive control - the bus's session-start hook run by hand, judged by ARM A's own matcher - did not ` +
+			`pass behind a row to app (hook exit ${hA.status}, inbox ${inboxCtl}, ${why ?? "its row judged sound"}, at index ${atCtl} of ` +
+			`${allCtl.length}, behind a row to app: ${behindApp}).\n  Then the matcher's silence above proves nothing.`)
 	log(`✓ --prove-red PASSED: with the hook removed the mail was never delivered`)
-	log(`    mail ${beforeA} -> ${afterA} (stayed pending), log row: ${rowA ? "present" : "none"}`)
+	log(`    mail ${beforeA} -> ${afterA} (stayed pending), no row with its id; positive control: the bus's hook run by hand delivered it, ` +
+		`its row found by id at index ${atCtl} of ${allCtl.length}`)
 	log(`  The gate is falsifiable — a green run is therefore meaningful.`)
 	process.exit(0)
 }
@@ -333,11 +395,12 @@ if (!C2.mail || !C2.deferred || C2.note) fail(`ARM C2: over the bound, want the 
 if (!B.ran) fail(`ARM B's session never ran (${B.why}) — "nothing delivered from an empty inbox" was never exercised`)
 if (!A.ran) fail(`ARM A's session never ran (${A.why}) — the transport was never exercised, so this is not a delivery failure`)
 if (drainedB !== 0) fail(`ARM B delivered something from an EMPTY inbox — the fixture is not isolating arms.`)
-if (!transportOK) fail(`ARM A transport FAILED — the hook did not deliver at the turn boundary.\n` +
-	`  mail ${beforeA} -> ${afterA}, log row: ${JSON.stringify(rowA ?? null)}\n  Agent output was:\n${outA.slice(0, 800)}`)
+if (!transportOK) fail(`ARM A transport FAILED — ${whyA}.\n  mail ${beforeA} -> ${afterA}, id ${idA ?? "-"}; every log row:\n` +
+	logRows().map((m) => `    ${m.id} to=${m.to} via=${m.via ?? "-"} delivered=${m.delivered ? "yes" : "no"} ref=${String(m.ref ?? "").slice(0, 40)}`).join("\n") +
+	`\n  Agent output was:\n${outA.slice(0, 800)}`)
 
 log(`✓ PASS — transport measured end to end with real sessions and real hooks:`)
-log(`    ARM A   mail drained at the turn boundary, logged via=hook, correct ref`)
+log(`    ARM A   mail drained by a hook (SessionStart: the turn boundary is not exercised, S3), logged via=hook, its id, correct ref`)
 log(`    ARM B   empty inbox delivered nothing`)
 log(`    peer    refused → hub topology enforced`)
 log(`    ARM C   the SessionStart string reached the model whole: C1 every end marker, C2 the mail and the deferral line`)
