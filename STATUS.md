@@ -5,29 +5,20 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-**▶ 2026-12-08 22h36 (relay at 251 k).** Done this session (builders Sonnet, reviews Opus `xhigh`, a `exchange/LANCEMENTS.tsv` line BEFORE each
-launch; stamps ONLY from `$(date)` in the writing command - LESSONS §24; the previous NEXT said `21h4x`, committed 21:37:45):
-- **notice-cut r11 MEASURED half: 1 B 1 S 6 N** (`exchange/notice-cut-review/r11/REVIEW-measured-notice-cut-11.md`, disposed in
-  `r11/DISPOSITION-measured.md`). Items 1-7 settled (lexical `ownerOf` right on every shape; A92 green, 8 controls; q10 moves only S1).
-  🔴 **B1/S1: a bus tool run by a path through a symlink exits 0 having done NOTHING** (`send` dropped): 10 entry guards compared
-  `argv[1]` lexically with the realpathed module. No field exposed (13/13 bus paths real; stubs realpath). Fix 5 `f1c4806` (the link line
-  names `rm '<dir>'`, no -r, no slash: measured safe, `rm -rf '<dir>/'` empties the target) + `198ed62`, checked inline.
-- **link-main** `1b638a0` on `wip/link-main` (worktree `.claude/worktrees/link-main`): realpath guards, A155 (red on the old guards, green
-  on the fix, in a cut), mutant `exchange/link-main/mutants-link-main.json`; bus 57 466 B by shortening 5 comment dividers (A22 UNRUN).
-  **Its Opus review was RUNNING at the relay** -> `exchange/link-main/REVIEW-link-main-1.md` (frozen clone `exchange/link-main/frozen1`).
-- **stamps row** (§24's guard) `e656603` on `wip/stamps` (worktree `.claude/worktrees/stamps`): REVIEW 0 B 5 S 9 N -> fix 1 -> CHECK
-  0 B 0 S 8 N (named in the code); `--prove-red --only stamps` 24/24 under borne, 150 s, 104 MB. All in `exchange/stamps/`.
-- **borne r7**, letter 212: `bash -n` refused r6 (work's 211: `${_b_st:-d'état illisible}` inside "..."); a variable now, dash bytes
-  identical (measured), work installs. Work 211: r6 installed 21h50, no usage needs a detached child. Letter 210 announced the runs.
-- `--fast` boot is 3.8 s, not 0.3 (CLAUDE.md `a028626`): 13 field checks in series.
+**▶ 2026-12-08 23h48 (relay at 250 k).** Done: **`2026-11-29.6` DELIVERED** (`91b0521`, print `f407fa123045`, here + 13 fields, `--check` 0):
+link-main (REVIEW 0 B 0 S 7 N -> 3 fixes, 3 CHECKs, last 0 B 0 S 1 N named in code + `FINDINGS.md#link-main`, 9 mutants), notice-cut r11, stamps row,
+merged `306d70c` `d22fb10` `719ba22`; **gate attack 162/162** in 1314 s, peak 1 387 MB (`exchange/ram-10/`). A142 after link-main: 10/10 real
+TMPDIR; linked TMPDIR 6/4, the SAME 4 on main -> triaged (`exchange/notice-cut-review/frozen12/TRIAGE-linked-A142.md`, `DISPOSITION-triage.md`).
+Letters 214 (runs tonight), 215 (delivered; waits at work's turn). Reviews Opus `xhigh`, builders Sonnet, `LANCEMENTS.tsv` line first.
 
-1. **FIRST: read `exchange/link-main/REVIEW-link-main-1.md`** (absent = the review died with the relay: relaunch from `BRIEF-review-1.md`,
-   Opus `xhigh`, LANCEMENTS line first). Dispose, fix, check. Then, each under `borne` (`BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000`, a
-   `BORNE_DUREE`), one at a time, a letter to work before each: merge `wip/link-main` -> main; main -> `wip/notice-cut-r11`, A0+A142's cut
-   (expected 10/10, `S1 A-L` green through the link) and the linked-TMPDIR cut (r11 N1's 6 reds re-triaged); merge notice-cut and
-   `wip/stamps` -> main; correct nothing in STATUS.md's stamp by hand after that (the row reads it); **the gate** (`test/attack.mjs` whole)
-   + **`bin/boot.mjs --prove-red` whole** (67 min on 12-07) -> deliver (link-main moves the bus print: CHANGELOG) + letter to work.
-   (d) batch 3 overnight = box-detail's 6 + notice-cut's 21 + link-main's 1 (~10 h: announce it).
+1. **FIRST: `bin/boot.mjs --prove-red` WHOLE** under borne (`BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000 BORNE_DUREE=14400`, ~67 min on 12-07),
+   on `91b0521`+, no tracked edit while it runs; judge its own count, never borne's exit. Then **batch 3** (announced in 214): box-detail's 6
+   + notice-cut's 21 (`r11/mutants-r11.json`) + link-main's 9 (`exchange/link-main/mutants-link-main.json`; `--check`: 9 = 11 suites ~274 min).
+   My advice: of link-main's, only the 2 `bin/comm.mjs` ones go in the batch, the 7 others are judged on cuts (`exchange/link-main/fix3/muts.log`).
+   Read `test/mutate.mjs`'s header for several specs; a letter to work before it (~12 h).
+2. **P1, new, pre-existing: `install.mjs --check` judges a root by its SPELLING** (`:31` lexical ROOT written into `.comm/README.md`/SKILL.md,
+   `write()` :1206 byte-compares; `realRoot` :1638 unused there): installed by a link, checked by the real path = DRIFT on a current project.
+   No field meets it (`~/Dev` real). Branch `wip/root-spelling` + A142's 3 H (`attack.mjs:12589`, `:12778`) so A142 is green under a linked TMPDIR.
 2. **Carried:** the 7 arms' session legs into the bench (REVIEW S2: A46's `--print`); A132's S3 legs NOT done (`exchange/ram-5/`); pin-settle's
    not-verified (the 1 s settle under saturation, N4 N5; `stopKitty` without its 2 s wait); mutate's (CHECK-fix3); `causeSig` (`#peer-state`); A113's
    1-in-11 of batch 1 unexplained (0 in 15 since). **New:** boot exits 1 on an unreadable STATUS.md (`bin/boot.mjs:1240`, stamps CHECK-fix1); run the `--fast` field checks in parallel (3.8 s); `mktree.mjs` copies FINDINGS.md (r11 N6).
