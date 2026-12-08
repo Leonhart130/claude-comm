@@ -6627,15 +6627,28 @@ its own realpathed location, and no field's bus path crossed a link.
 **The guards**, each now `realpathSync(argv[1]) === realpathSync(fileURLToPath(import.meta.url))`: `comm.mjs`, `team.mjs`, `relay-guard.mjs`,
 `leak-check.mjs`, `session-registry.mjs`, `relay-due.mjs`, `usage.mjs`, `wake.mjs`, `exchange-bell.mjs`, `restart-signal.mjs`. Both sides are
 realpathed, so `--preserve-symlinks-main` (the URL then NOT real) is right too. **When the realpath call itself throws** (an `argv[1]` that is no
-file, as under `node -e code x`; the module's own file gone) the guard falls back to the old lexical compare, so the fix is never worse than the
-old guard and a failure is not a silent no-op for a real entry point; an importer's `argv[1]` is a different file and stays silent either way.
+file, as under `node -e code x`; the module's own file gone) the guard falls back to the old lexical compare: never worse than the old guard. Through a
+link whose path vanishes between Node's load and the guard it is the old silent no-op (measured with a module `load` hook that unlinks the link,
+`exchange/link-main/frozen1/rv1/probe2.mjs`: exit 0, said "", no delivery; a race, not a shape a person types). An importer's `argv[1]` is a different
+file and stays silent either way. **`import.meta.main` is NOT adopted.** It is `true` for the entry (by its real path, through a link, under
+`--preserve-symlinks-main`) and `false` when imported, even under `-e` with `argv[1]` = the module (measured, one toy module, Node v24.18); it needs no
+realpath and no fallback and costs fewer bytes. It is `undefined` on Node versions that predate it: which versions have it, and the Node of the 13
+fields, are UNMEASURED, and the repo declares no minimum Node. The option for a later round, a decision, not a fix.
 `realpathSync` is `node:fs`, already on A21's allowlist. Not guarded, because they have no guard (top-level scripts): `close`, `launch`, `reopen`,
-`relay`, `claim`, `handoff`, `pair`, `restart`, `boot`, `context`, `ledger`. `test/edge-legs.mjs:248` has the old shape and is NOT fixed (a test, not a bus tool).
+`relay`, `claim`, `handoff`, `pair`, `restart`, `boot`, `context`, `ledger`. `test/edge-legs.mjs` had the old shape (and `.pathname`, percent-encoded): through a link
+to the checkout or from a real path with a space or `%` it exited 0 printing NO legs (measured, review 1 N4); fixed in fix 1 to the same guard with `fileURLToPath`.
 
 **Armed: A155** (`exchange/link-main/BUILD-link-main-1.md`): a project reached through a link; `send` and `whoami` through it, and nine other tools in a
-harmless mode, each against the same call by the real path (the control: it must act). With the old guards put back: `send` through the link
-`delivers=false (exit 0, inbox 1 -> 1)`, `whoami` says "", and the nine rows read `link exit 0 / 0 B ... NO EFFECT`. Mutant `guard-lexical-comm`
-(`exchange/link-main/mutants-link-main.json`).
+harmless mode, each against the same call by the real path (the control: it must act, and since fix 1 the real run must carry THAT mode's own mark, the
+first words it prints with its exit code, so a crash at load is not "acts"). With the old guards put back: `send` through the link
+`delivers=false (exit 0, inbox 1 -> 1)`, `whoami` says "", and the nine rows read `link exit 0 / 0 B ... NO EFFECT`. Fix 1 (REVIEW 1, 0 B 0 S 7 N, all FIX) added:
+`send` through the link under `--preserve-symlinks-main` as a flag and as NODE_OPTIONS (`m-argv-only-comm`: the second `realpathSync` dropped, mail lost there with
+A155 green before); a project in a REAL directory `sp ace%41` for `send` and restart-signal (`m-fileurl-restart`); the two import controls, and a positive control
+that the same `-e` import as the module itself runs its main, for all ten modules (`m-main-on-import-bell`); the marks (`m-throw-leak`); and `session-registry`'s row
+reads an empty registry of the arm's own (`CLAUDE_COMM_RUNTIME`, which the tool already reads), not the suite's. Mutants in
+`exchange/link-main/mutants-link-main.json`.
 
 **The cap.** The guard cost `comm.mjs` +218 B on a bus at 57 998 of 58 000 (A22). Paid out of whole-line comments only: five `// ──` section
-dividers of ~190 B each cut to ten `─`, 750 B. The bus is 57 466 B. No code changed in that cut.
+dividers of ~190 B each cut to ten `─`, 750 B. The bus is 57 466 B. No code changed in that cut. `comm.mjs`'s guard comment was rewritten too, shorter (it
+names the import by the gate and says the unguarded import runs the CLI; the list of constants the gate imports went, and was already stale: it also imports
+`STOP_CHAIN`).
