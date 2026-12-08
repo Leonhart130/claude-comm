@@ -2134,6 +2134,38 @@ const POINTER_SOURCES = (() => {
 	// round, not floor: 25 000 × 2.32 is 57 999.999… in floating point, and floor printed a budget one
 	// byte short of the 58 000 that CLAUDE.md and FINDINGS state — a gate disagreeing with its own doc
 	const BUS_TOTAL_BUDGET = Math.round(READ_CALL_TOKENS * BYTES_PER_TOKEN)
+	// 🔴 THE PIN (round `pin-settle`, 2026-12-08, LESSONS §22 / form O). Every check below is computed FROM the three constants above, so a builder's global
+	// replace of `25_000` raised the budget to 69 600 B and no gate reddened. The budget is now ALSO written outside this file, beside its measurement:
+	// the sentence `A22 gates the TOTAL at 25 000 × 2.32 = 58 000 B` in FINDINGS.md#bus-read-in-one-call (spaces are thousands separators), and the
+	// three constants must equal its three numbers. Raising the budget is then an edit to FINDINGS.md - a deliberate act. FINDINGS.md is declared in
+	// `// gate-docs:` (line 1237), so boot's fingerprint covers it. A pin not found or not parsed is RED, never green by default. CLAUDE.md's "58 KB" is
+	// prose and stays outside the pin.
+	const readPin = (text) => {
+		const section = text.split(/^## `#bus-read-in-one-call`.*$/m)[1]
+		if (section === undefined) return null
+		const m = section.split(/^## /m)[0].match(/A22 gates the TOTAL at (\d{1,3}(?:[ \u00a0\u202f]\d{3})*) × (\d+(?:\.\d+)?) = (\d{1,3}(?:[ \u00a0\u202f]\d{3})*) B/)
+		if (!m) return null
+		const int = (x) => Number(x.replace(/[ \u00a0\u202f]/g, ""))
+		return { tokens: int(m[1]), ratio: Number(m[2]), budget: int(m[3]) }
+	}
+	const pinMatches = (pin, c) => !!pin && pin.tokens === c.tokens && pin.ratio === c.ratio && pin.budget === c.budget
+	let findingsText = ""
+	try { findingsText = readFileSync(join(PKG, "FINDINGS.md"), "utf8") } catch {}
+	const pin = readPin(findingsText)
+	const constants = { tokens: READ_CALL_TOKENS, ratio: BYTES_PER_TOKEN, budget: BUS_TOTAL_BUDGET }
+	// POSITIVE CONTROL, through the SAME parser and comparison, independent of what FINDINGS.md says today (a control built from the real pin would
+	// read "blind" the day the pin itself is moved): a sentence written FROM the constants must parse back to a pin that matches them, and the
+	// constants with ONE variable moved (READ_CALL_TOKENS + 5 000, the budget following as the code derives it) must NOT match that pin - else the
+	// comparison is blind and this leg does not pass.
+	const movedTokens = { ...constants, tokens: READ_CALL_TOKENS + 5_000, budget: Math.round((READ_CALL_TOKENS + 5_000) * BYTES_PER_TOKEN) }
+	const thousands = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, " ")
+	const pinControl = readPin(`## \`#bus-read-in-one-call\` — control\n\n**A22 gates the TOTAL at ${thousands(READ_CALL_TOKENS)} × ${BYTES_PER_TOKEN} = ${thousands(BUS_TOTAL_BUDGET)} B.** rest\n`)
+	const pinSees = pinMatches(pinControl, constants) && !pinMatches(pinControl, movedTokens)
+	const pinHolds = pinMatches(pin, constants)
+	const pinWhy = !pin
+		? "THE PIN COULD NOT BE READ (FINDINGS.md#bus-read-in-one-call carries no parsable `A22 gates the TOTAL at N × R = B B` sentence) — red, never green by default"
+		: `pin FINDINGS.md#bus-read-in-one-call: ${pin.tokens} × ${pin.ratio} = ${pin.budget} B, constants here: ${READ_CALL_TOKENS} × ${BYTES_PER_TOKEN} = ${BUS_TOTAL_BUDGET} B, equal=${pinHolds}; ` +
+		  `positive control, a sentence written from the constants parses back to them=${pinMatches(pinControl, constants)} and the constants with READ_CALL_TOKENS +5 000 mismatch it=${!pinMatches(pinControl, movedTokens)}${pinSees ? "" : " — THE COMPARISON IS BLIND"}`
 	// 🔴 A third module that comm.mjs IMPORTS cannot escape: A21 above counts an
 	// unlisted relative specifier as foreign, so adding one without listing it reddens.
 	// ⚠️ THAT IS ONE DIRECTION ONLY, and the first draft of this comment overclaimed it as
@@ -2150,8 +2182,8 @@ const POINTER_SOURCES = (() => {
 	const splitEscapeCaught = overBudget([BUS_TOTAL_BUDGET / 2 + 1, BUS_TOTAL_BUDGET / 2 + 1])
 	const atBudgetPasses = !overBudget([BUS_TOTAL_BUDGET])
 	check("A22 the whole bus stays readable in one sitting",
-		!overBudget(sizes.map((m) => m.size)) && splitEscapeCaught && atBudgetPasses,
-		`${sizes.map((m) => `${m.f} ${m.size} B`).join(" + ")} = ${total} B of ${BUS_TOTAL_BUDGET} ` +
+		!overBudget(sizes.map((m) => m.size)) && splitEscapeCaught && atBudgetPasses && pinHolds && pinSees,
+		`${pinWhy}; ${sizes.map((m) => `${m.f} ${m.size} B`).join(" + ")} = ${total} B of ${BUS_TOTAL_BUDGET} ` +
 		`(${Math.round((total / BUS_TOTAL_BUDGET) * 100)}%, ~${Math.round(total / 2.44)} Opus-5 tokens of a ${READ_CALL_TOKENS}-token Read call); ` +
 		`control, a split into modules each under budget still reddens=${splitEscapeCaught}; a bus exactly at budget passes=${atBudgetPasses} — ` +
 		`if this is red, cut, or move narrative to FINDINGS.md; raising the budget without re-measuring is not a fix`)
@@ -5200,6 +5232,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		// IDENTITY BEFORE A SIGNAL, the same way: a planted `sleep` stands for the stranger that took a dead kitty's pid. `stopKitty` of a kitty record
 		// whose start tick is NOT that process's must signal nothing and leave the stranger's `/tmp/kitty-<pid>` (here a file of ours) in place, and
 		// `benchGone` must call that kitty gone; the control, the right tick, must end it, remove the socket, and call it live. No kitty is involved.
+		const ID_SETTLE_MS = 1000
 		const identity = (right) => {
 			const d = mkdtempSync(join(rd, "i-")), env = { ...process.env }
 			delete env.CLAUDE_COMM_BENCH
@@ -5211,7 +5244,17 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 			const rec = { pid: target.pid, tick: tick && (right ? tick : String(Number(tick) + 1)), sock, dir: kd, stopped: false }
 			const goneBefore = !!benchGone({ kittyPid: rec.pid, kittyTick: rec.tick, pid: process.pid, dir: d }, true)
 			if (tick) stopKitty(rec)
-			const out = { armed: !!tick, goneBefore, alive: !!target.pid && procLive(target.pid), sock: existsSync(sock) }
+			// 🔴 `alive` IS READ AFTER A SETTLE, never at once (round `pin-settle`, 12-08; `exchange/pin-settle/PROBE-race153.md`). A SIGTERMed `sleep` needs a CPU
+			// to die and the reader keeps the one it has: with probe and child pinned to ONE core (`taskset -c 5`, no load added) the stop-by-pid mutant read
+			// `survived=true` 50 times of 50 at once, and the stranger was dead 5.7-10.9 ms later (min/max of 50); unpinned, 0 of 50. So the instant read was
+			// a race with the machine's load: a regression that SIGTERMs a stranger and keeps its socket would have PASSED here on a busy host (mutate
+			// batch 1 printed `survived=TRUE` for that very mutant where ram-4 printed `survived=false`). Now: poll until the process is dead or ID_SETTLE_MS
+			// has passed, then read - the same read for the stranger and the control. COST: a green stranger never dies, so its trial waits ID_SETTLE_MS in
+			// full, once per suite; the control (stopKitty has already waited for its death) and a regressed stranger leave at once. 1 000 ms is ~100x the
+			// worst death measured: a settle too SHORT is the dangerous side (a SIGTERMed stranger reads alive); one too long only costs a second.
+			let alive = !!target.pid && procLive(target.pid)
+			for (const until = Date.now() + ID_SETTLE_MS; alive && Date.now() < until; nap(5)) alive = procLive(target.pid)
+			const out = { armed: !!tick, goneBefore, alive, sock: existsSync(sock) }
 			if (target.pid > 1) try { process.kill(target.pid, "SIGKILL") } catch {}
 			return out
 		}
