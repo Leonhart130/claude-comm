@@ -7218,10 +7218,12 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	// look in progress ends first and may re-create `.comm/wake`, removed again at exit. The panes stay (they exit at their own 120 s).
 	// A154, at this block's end, counts what is left (gone BY then: the <= 5 s is measured once, MEASURE-waiters.md, not gated); the count
 	// here is its positive control. A waiter is matched by its own arguments - `--until-rung`, and `--root` followed by one of these roots -
-	// never by a substring of a whole command line (a shell quoting both would count; CHECK-fix1 N3).
+	// never by a substring of a whole command line (a shell quoting both would count; CHECK-fix1 N3). The LIMIT (CHECK-fix2 N2): the exact
+	// spelling - every caller here passes the mkdtemp string, wake.mjs passes it on; a root rung under another spelling would be missed by
+	// both counts. ARMED means a waiter wrote its own `blocked` row (wake.mjs's until-rung loop), read before the removal (N1).
 	const boxRoots = [rb, rc, rd, rmw, rww]
 	const waitersAlive = () => { let n = 0; for (const p of readdirSync("/proc").filter((x) => /^\d+$/.test(x))) { try { const a = readFileSync(`/proc/${p}/cmdline`, "utf8").split("\0"), i = a.indexOf("--root"); if (a.includes("--until-rung") && i >= 0 && boxRoots.includes(a[i + 1])) n++ } catch {} } return n }
-	const lookingBefore = waitersAlive(), rmFailed = []
+	const lookingBefore = waitersAlive(), rmFailed = [], waiterWrote = ["words", "twoPlus", "typedAfter"].some((k) => W.rings(k).some((x) => x.blocked === true))
 	for (const d of boxRoots) try { rmSync(d, { recursive: true, force: true }) } catch (e) { rmFailed.push(`${d}: ${e.code || e.message}`) }
 
 	// A115 — A BOX AT REST IS AT REST UNDER THE AGENTS' FOOTER, AND A BACKGROUND TASK IS NOBODY TYPING. Work's letter 36, off a
@@ -7834,13 +7836,14 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	// leaves no process asleep"), and the box tests' waiters are not carried to the suite's end. Read at the block's end, long after the
 	// removal under A114 (A125 runs between; 104 s in batch 2's baseline-1), so it costs no wait when green; a count above 0 is given one
 	// more slice (6 s). Positive control: the same scan just before the removal must see them (11 in baseline-1, REVIEW-box-detail N6).
-	// A failed removal is SAID, not judged here: its waiters would still be counted (their bus left), and if they all left the title holds.
+	// A failed removal is SAID, not judged here: its waiters would still be counted (their bus was left in place), and if they all left the title holds.
 	let lookingAfter = waitersAlive()
 	for (const until = Date.now() + 6000; lookingAfter > 0 && Date.now() < until; nap(250)) lookingAfter = waitersAlive()
 	check("A154 a ring that keeps looking leaves once its project is gone - none of the box tests' waiters is alive at their block's end",
-		W.up && lookingBefore > 0 && lookingAfter === 0,
+		W.up && waiterWrote && lookingBefore > 0 && lookingAfter === 0,
 		`${bB ? "" : "THE ARM COULD NOT RUN: no kitty bench for this suite; "}${W.up ? "" : "NOT ARMED: the box project did not come up; "}` +
-		(W.up && !lookingBefore ? "ARMED, AND THE SCAN SAW NO WAITER before the removal - blind, or none was left looking (want >= 1); "
+		(W.up && !waiterWrote ? "NOT ARMED: no box waiter wrote its blocked row before the removal; " : "") +
+		(W.up && waiterWrote && !lookingBefore ? "ARMED, AND THE SCAN SAW NO WAITER before the removal, though one wrote its blocked row - the scan is blind (want >= 1); "
 			: `positive control - rings keeping looking just before their roots were removed: ${lookingBefore} (want >= 1); `) +
 		`left at this block's end: ${lookingAfter}${lookingAfter ? " STILL ALIVE" : ""} (want 0)${rmFailed.length ? `; the removal failed: ${rmFailed.join("; ").slice(0, 200)}` : ""}`)
 }
