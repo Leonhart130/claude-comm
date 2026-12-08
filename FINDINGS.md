@@ -6009,16 +6009,65 @@ variable for the children; `=_delete_` set the literal.
 
 **The change.** `bench()` starts its own kitty (`--config NONE`, socket `/tmp/kitty-<pid>`, its own `KITTY_CACHE_DIRECTORY`, a fixed
 205x56-cell size, no remembered size, minimized), from inside the suite, and stops it at exit (SIGTERM, SIGKILL after 2 s). **A153**
-measures the property, from the kernel (`0::` of `/proc/<pid>/cgroup`), for the bench's runner and a pane beside it, with a control
+measures the property, from the kernel (`0::` of `/proc/<pid>/cgroup`), for the bench's runner, its kitty and a pane beside it, with a control
 (a second kitty, one variable moved: the D-Bus address) whose pane must leave the cgroup, else the arm says it cannot prove it.
+
+**The first build was wrong in three ways, found by its review (`exchange/ram-2/REVIEW-private-bench.md`) and by the live gate; all three came
+from one fact: the kitty was spawned as a plain CHILD of the suite.**
+- *S1, measured: 6 arms red* (A95, A126, A113a, A114a, A96, A101). Every process of the bench then had the session that ran the suite above it
+  (`kitty -> node attack.mjs -> ... -> claude`), and `relay.mjs:618-620` refuses a session that has an `argv0 claude` above it
+  ("runs inside another claude session") - every A95-family arming. A153 went green over it: it read cgroups, never ancestry.
+  **Fix:** the kitty is DOUBLE-FORKED (`sh -c '"$0" "$@" >kitty.log 2>&1 & echo $!'`, A119's `session()` shape), so its parent is whatever adopts an
+  orphan (`systemd --user`, measured, `kprobe5.sh`: ppid 5040, no `claude` in the chain) and it KEEPS its cgroup (measured: kitty, its first
+  window's child and a pane from `kitten @ launch` all in the probe's scope). **A153 has two more legs:** the kitty is in the suite's cgroup
+  (it was printed, never asserted), and no ancestor of the runner, the pane or the kitty is `claude` nor the suite's own pid - with a positive
+  control armed whoever runs the suite: the SAME detector (`claudeAbove`, the `relay.mjs` walk) on a process under a planted parent named
+  `claude` must find it, else the leg says CANNOT PROVE and does not pass.
+- *S2, a latent path from S1:* `wake.resolveWindow`'s ancestor fallback (`wins.find((w) => chain.includes(w.shellPid))`) would have reached the
+  LEADER's real window from a bench process whenever the bench's `ls` failed or timed out, and `wakeAgent`, `exchange-bell` and `launch.mjs`
+  act on that answer (type a nudge, split his tab). The double fork takes him out of every bench chain. Likewise `team.callerOf` /
+  `capsCheck` (`bin/team.mjs:57,70,152`) would have counted a bench caller as `nested` - latent, no arm hit it; its cause is gone with S1.
+- *S3, a real path from this change to a real session:* `reopen.mjs` took `wake.windows()[0]` as "any kitty" when no live socket was carried. tmpfs
+  lists `/tmp` NEWEST first (measured: the bench at entry 20, the owner's kitty at 22 552), so a real agent reopened while a suite ran opened
+  as a window of the suite's private kitty - in its cgroup, with the suite's temp `CLAUDE_COMM_RUNTIME` - and died when the suite stopped it.
+  **"No field has one" was wrong: the fields run on this machine and scan the same `/tmp`.** **Fix:** `startKitty` puts `CLAUDE_COMM_BENCH=1` in the
+  kitty's OWN environment (read from `/proc/<pid>/environ`: set at its spawn, it cannot be lost when a window closes); `reopen.mjs`'s `anyKitty()`
+  skips every socket whose kitty carries it and takes, of the rest, the kitty that STARTED FIRST (`/proc/<pid>/stat` field 22), not the
+  directory's order; a pid it cannot read sorts after the readable ones, it is not skipped. A132 has two legs, in a fixture whose fake tree holds
+  a window (the old leg ran on an EMPTY tree, where `windows()` was empty and nothing was picked): the pick the old code made IS the bench (the
+  control - else NOT ARMED), and the launch does not go to it.
+
+**The audit's omission, named:** it listed every lookup of a window BY ID. What it missed is the two ways to pick a window WITHOUT an id: the ancestor
+fallback (S2) and the first-socket pick (S3).
+
+**Lifecycle (the review's N3, N4).** No exit hook runs at a SIGKILL, nor at a `timeout`'s SIGTERM (the suite has no signal handler), and a kitty lives
+until its last pane's child ends (A95's fakes: 90-180 s, `sleep 120`) - "SIGKILLed suite: no orphan" was not true. Now the bench runner is the
+kitty's WATCHDOG: when the suite's pid is gone (absent or a zombie, polled every 50 ms) it SIGTERMs its own kitty - `KITTY_PID`, which kitty puts in
+its children's environment (measured, `kprobe5.sh`: present, not clobbered by `-o env=DBUS_SESSION_BUS_ADDRESS`) - but only a kitty that carries the
+mark, so a runner with a foreign or reused `KITTY_PID` kills nothing; the control kitty's runner does the same. Left after each death: a
+clean exit - nothing (`stopKitty`: kitty, socket, directory). A suite SIGKILLed or SIGTERMed - within ~50 ms the runner stops the kitty (its
+panes get SIGHUP with it, as with any closed kitty); the temp directory `comm-attack-bench-*` stays (no hook ran), small; a pane child that ignores
+SIGHUP outlives it. A runner killed first (cgroup OOM) leaves a kitty with no watcher until its panes end. Under `borne` the scope's stop ends all
+of it. `bench()` now notices a dead bench (kitty or runner) on every call after the first, says so ONCE ("THE BENCH DIED at <last arm>"), and
+the arms that need it say COULD NOT RUN, instead of reddening one by one with no cause.
 
 **The cost: window ids restart at 1 and collide with the owner's** (his id 1 is another project's leader). Every lookup by id must carry
 its socket. Two did not: `test/attack.mjs` A50 ③ (`wk.windows().find((x) => x.id === id)`, whose answer was then CLOSED by `[sock, id]`
 at exit) and `bin/launch.mjs`'s retry loop (asked for the id alone while `born` asked id AND socket, so a collision stopped the retries
-on a stranger's window). Both fixed. Everything else audited (`close.mjs`, `relay.mjs`, `wake.mjs`, `reopen.mjs`, `exchange-bell.mjs`
-and every `close-window` / `set-user-vars` / `send-text` in `attack.mjs`) carries the socket or reads one socket's own tree.
-**Named, not changed:** `reopen.mjs` takes `wake.windows()[0]` as "any kitty" when none is ambient - while a suite runs that may be its
-bench; no field has one.
+on a stranger's window). Both fixed. Every id lookup audited (`close.mjs`, `relay.mjs`, `wake.mjs`, `exchange-bell.mjs`, `reopen.mjs:687`, and
+every `close-window` / `set-user-vars` / `send-text` in `attack.mjs`) carries the socket or reads one socket's own tree (the review verified this
+part). `benchRun` rewrites the `KITTY_*` variables of a job only when it was given the bench (`b.sock`): the orphan sessions of A119-A123 had
+`KITTY_LISTEN_ON=unix:undefined` (N1).
+
+**Named, NOT fixed (the review's N5-N7):**
+- *N5* - every real hook now also `ls`es the bench (and A153's control, for seconds) in `wake.windows()`, 5 s timeout each; a bench throttled by
+  its cap delays every real Stop hook's wake, which is killed at 10 s. The latency is unmeasured.
+- *N6* - the panes inherit the SUITE's environment as of A153, including its temp `CLAUDE_COMM_RUNTIME` (it used to be unset, i.e. the real
+  registry), and `--config NONE` brings `tab_bar_min_tabs 2`: A95's per-batch tab open/close toggles a row on every bench-tab window
+  (57 <-> 56 lines) per batch. Unmeasured against the owner's `kitty.conf`.
+- *N7* - each suite starts TWO kitty instances (the bench and A153's control, which has the real D-Bus), each `mutate` job two more. Whether GNOME
+  Wayland maps them for a frame, steals focus, notifies "ready" or adds dash entries is unobserved (the owner's rule of 10-24: test windows never
+  cover him).
 
 ## `#more-edge` — 2.1.330 wrote the hidden count into the box's edge, and every reader lost the box (2026-11-23, work's 84-89)
 
