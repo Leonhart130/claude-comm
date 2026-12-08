@@ -208,10 +208,12 @@ const count = (a) => { try { return readdirSync(join(root, ".comm", "inbox", a))
 let failed = 0
 let ran = 0
 const reportedArms = new Set()
+let lastArm = "(no arm yet)"
 const check = (name, pass, detail) => {
 	ran++
 	const id = (String(name).match(/^A\d+/) || [])[0]
 	if (id) reportedArms.add(id)
+	lastArm = id || String(name).slice(0, 40)
 	console.log(`  ${pass ? "✓" : "✗"} ${name.padEnd(34)} ${detail}`)
 	if (!pass) failed++
 }
@@ -4916,10 +4918,17 @@ const besideMe = (w) => ["--match", `window_id:${w.id}`, "--next-to", `id:${w.id
 // bench whose runner is not its window's foreground process, is null, and each arm then says it COULD NOT RUN.
 const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 // The runner leaves when the suite does: a suite killed before its exit hooks (mutate's --timeout) would otherwise
-// leave a minimized window looping on the owner's desktop for good.
+// leave a minimized window looping on the owner's desktop for good. 🔴 AND IT IS THE PRIVATE KITTY'S WATCHDOG (12-08, the review's N4):
+// no exit hook runs at a SIGKILL or a `timeout`'s SIGTERM, and a kitty lives until its last pane's child ends - A95's fakes
+// 90-180 s. So when the suite's pid is gone the runner SIGTERMs ITS OWN kitty (`KITTY_PID`, which kitty puts in its children's
+// environment - measured, kprobe5) before it exits. Only a kitty whose own environment carries CLAUDE_COMM_BENCH=1 is signalled
+// (the mark startKitty sets): a runner with another KITTY_PID - A119's orphan sessions run this same file, with the suite's
+// environment, which can hold the OWNER's - or a pid that was reused, kills nothing. "Gone" = absent or a zombie.
 const BENCH_RUNNER = `const fs=require("fs"),{spawnSync}=require("child_process"),D=process.argv[2],P=Number(process.argv[3]);` +
 	`fs.writeFileSync(D+"/ready",String(process.pid));` +
-	`setInterval(()=>{try{process.kill(P,0)}catch{process.exit(0)}for(const f of fs.readdirSync(D).filter((f)=>f.endsWith(".job")).sort((a,b)=>parseInt(a)-parseInt(b))){` +
+	`const live=(p)=>{try{const t=fs.readFileSync("/proc/"+p+"/stat","utf8");return t.slice(t.lastIndexOf(")")+2,t.lastIndexOf(")")+3)!=="Z"}catch{return false}};` +
+	`const bye=()=>{const k=Number(process.env.KITTY_PID);try{if(k>1&&fs.readFileSync("/proc/"+k+"/environ","utf8").split("\\0").includes("CLAUDE_COMM_BENCH=1"))process.kill(k,"SIGTERM")}catch{}process.exit(0)};` +
+	`setInterval(()=>{if(!live(P))bye();for(const f of fs.readdirSync(D).filter((f)=>f.endsWith(".job")).sort((a,b)=>parseInt(a)-parseInt(b))){` +
 	`const p=D+"/"+f;let j;try{j=JSON.parse(fs.readFileSync(p,"utf8"))}catch{continue}fs.unlinkSync(p);` +
 	`const r=spawnSync(j.argv[0],j.argv.slice(1),{cwd:j.cwd,env:j.env,encoding:"utf8",timeout:120000}),o=p.slice(0,-4);` +
 	`fs.writeFileSync(o+".tmp",JSON.stringify({status:r.status,stdout:r.stdout||"",stderr:r.stderr||""}));fs.renameSync(o+".tmp",o+".out")}},50)`
@@ -4936,12 +4945,22 @@ const BENCH_RUNNER = `const fs=require("fs"),{spawnSync}=require("child_process"
 // Consequences, each carried below: window ids restart at 1 and collide with the owner's windows, so every lookup by id carries
 // its socket (`FINDINGS.md#private-bench`); the config is `NONE` (his kitty.conf must not decide the bench); its own cache
 // directory (`remember_window_size` must not resize his next window); the socket is `/tmp/kitty-<pid>`, the name product code
-// scans (`wake.windows()`); and the runner leaves when the suite does, which closes the bench's only window and ends the kitty.
+// scans (`wake.windows()`); and the runner is the kitty's watchdog: when the suite is gone it SIGTERMs its own kitty (BENCH_RUNNER above).
+// The kitty is started DOUBLE-FORKED and MARKED (`startKitty`): the first build, a plain child, had the session that ran the suite above
+// every bench process (6 arms red) and could be picked as "any kitty" by reopen.mjs - `FINDINGS.md#private-bench`.
 const BENCH_DEAD_BUS = "unix:path=/nonexistent/comm-bench"
 /** Is `pid` alive and not a zombie? kill(pid, 0) says yes to a zombie, and an exit hook cannot reap one. */
 const procLive = (pid) => { try { const t = readFileSync(`/proc/${pid}/stat`, "utf8"); return t.slice(t.lastIndexOf(")") + 2, t.lastIndexOf(")") + 3) !== "Z" } catch { return false } }
 /** The cgroup a process is in: the `0::` line of /proc/<pid>/cgroup (the file has more than one line on this machine). */
 const cgroupOf = (pid) => { try { const m = readFileSync(`/proc/${pid}/cgroup`, "utf8").match(/^0::(.*)$/m); return m ? m[1] : null } catch { return null } }
+/** The parent of `pid`, 0 when it cannot be read. */
+const ppidOfPid = (pid) => { try { const t = readFileSync(`/proc/${pid}/stat`, "utf8"); return Number(t.slice(t.lastIndexOf(")") + 2).split(" ")[1]) || 0 } catch { return 0 } }
+/** The name a process was started under (basename of cmdline[0], as `bin/relay.mjs:203` reads it); "" when unreadable. */
+const argv0Of = (pid) => { try { return basename(readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0")[0] || "") } catch { return "" } }
+/** Up to 32 ancestors of `pid` (not itself), the walk `bin/relay.mjs:618-620` makes. */
+const ancestorsOf = (pid) => { const out = []; for (let p = ppidOfPid(pid), i = 0; p > 1 && i < 32; p = ppidOfPid(p), i++) out.push(p); return out }
+/** THE DETECTOR of the rule that refused 6 arms (review S1): the pid of the first ancestor named `claude`, 0 when there is none. */
+const claudeAbove = (pid) => ancestorsOf(pid).find((p) => argv0Of(p) === "claude") || 0
 /** SIGTERM, then SIGKILL after ~2 s; the socket and the directory go. Safe to call twice. */
 function stopKitty(k) {
 	if (k.stopped) return
@@ -4949,7 +4968,6 @@ function stopKitty(k) {
 	try { process.kill(k.pid, "SIGTERM") } catch {}
 	for (const until = Date.now() + 2000; Date.now() < until && procLive(k.pid); nap(50));
 	if (procLive(k.pid)) try { process.kill(k.pid, "SIGKILL") } catch {}
-	try { closeSync(k.logFd) } catch {}
 	try { rmSync(k.sock, { force: true }) } catch {}
 	try { rmSync(k.dir, { recursive: true, force: true }) } catch {}
 }
@@ -4972,18 +4990,25 @@ async function startKitty(dbus) {
 	const env = { ...process.env, KITTY_CACHE_DIRECTORY: join(dir, "cache") }
 	for (const v of ["KITTY_WINDOW_ID", "KITTY_PID", "KITTY_LISTEN_ON", "KITTY_PUBLIC_KEY"]) delete env[v]
 	if (dbus) env.DBUS_SESSION_BUS_ADDRESS = dbus; else delete env.DBUS_SESSION_BUS_ADDRESS
-	const logFd = openSync(join(dir, "kitty.log"), "w")
-	const child = spawn(kittyBin, ["--config", "NONE",
+	// 🔴 THE MARK (the review of 12-08, S3): this kitty's OWN environment says it is a bench's, so that product code which picks "any kitty"
+	// (`bin/reopen.mjs`) can leave it alone - read from /proc, set at its spawn, and there when its last window is long gone.
+	env.CLAUDE_COMM_BENCH = "1"
+	// 🔴 DOUBLE-FORKED (the review of 12-08, S1/S2): `sh` starts kitty in the background, prints its pid and leaves, so the kitty's parent is
+	// whoever adopts an orphan (systemd --user, measured), never this suite. Spawned as a plain child, every process of the bench had the
+	// session that ran the suite above it: relay.mjs refused every A95 arming ("runs inside another claude session", 6 arms red), and
+	// resolveWindow's ancestor walk could reach the leader's REAL window. A119's `session()` has this shape. An orphan keeps its cgroup
+	// (measured, kprobe5: kitty and every pane in the scope of the probe), so A153's containment holds. The stdout of `sh` is the pid.
+	const sh = spawnSync("sh", ["-c", '"$0" "$@" >kitty.log 2>&1 & echo $!', kittyBin, "--config", "NONE",
 		"-o", "allow_remote_control=socket-only", "-o", "listen_on=unix:/tmp/kitty-{kitty_pid}",
 		"-o", "remember_window_size=no", "-o", "confirm_os_window_close=0", "-o", "env=DBUS_SESSION_BUS_ADDRESS",
 		// cells, not pixels: `FINDINGS.md#bench-geometry` - A121 needs its 18 panes readable, and `remember_window_size` had reddened it
 		"-o", "initial_window_width=205c", "-o", "initial_window_height=56c",
 		"--start-as=minimized", `--directory=${dir}`, fake, join(dir, "runner.cjs"), dir, String(process.pid)],
-		{ env, cwd: dir, stdio: ["ignore", logFd, logFd] })
-	child.on("error", () => {})
-	const k = { pid: child.pid, sock: `/tmp/kitty-${child.pid}`, dir, logFd, stopped: false }
+		{ env, cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 })
+	const kpid = Number((sh.stdout || "").trim())
+	if (!(kpid > 1)) { try { rmSync(dir, { recursive: true, force: true }) } catch {} ; return { why: `kitty did not start (sh said ${JSON.stringify((sh.stdout || "").slice(0, 80))})` } }
+	const k = { pid: kpid, sock: `/tmp/kitty-${kpid}`, dir, stopped: false }
 	atExit(() => stopKitty(k))
-	if (!child.pid) return { k, why: "kitty did not start" }
 	let pid = 0, win = null
 	for (const until = Date.now() + 15000; Date.now() < until && !win; nap(50)) {
 		if (!procLive(k.pid)) return { k, why: `the private kitty exited: ${(() => { try { return readFileSync(join(dir, "kitty.log"), "utf8").trim().slice(-300) } catch { return "no log" } })()}` }
@@ -4993,9 +5018,28 @@ async function startKitty(dbus) {
 	if (!win) return { k, why: "the runner is not the foreground process of a window of the private kitty" }
 	return { k, win: { ...win }, pid }
 }
-let benchWin
+let benchWin, benchDeathSaid = false
+/**
+ * Is the bench alive? (the review's N3.) Under a tight cap kitty is the biggest process of the cgroup and the likeliest to be OOM-killed, and a
+ * bench that died used to go unnoticed: every later kitty arm then reddened on a launch or an `ls` failure, or waited benchRun's 60 s a job,
+ * and nothing said why. Answers null when both the private kitty and its runner live, else the reason - and SAYS it, once, as a line with no
+ * ✓ or ✗ (boot counts those), naming the arm that had run last.
+ */
+function benchGone(b) {
+	if (!b || !b.kittyPid) return null
+	const why = !procLive(b.kittyPid) ? `its kitty (pid ${b.kittyPid}) is gone` : !procLive(b.pid) ? `its runner (pid ${b.pid}) is gone` : null
+	if (why && !benchDeathSaid) {
+		benchDeathSaid = true
+		let log = ""; try { log = readFileSync(join(b.dir, "kitty.log"), "utf8").trim().slice(-200) } catch {}
+		console.log(`  ! THE BENCH DIED at ${lastArm}: ${why}${log ? ` - its log ends: ${JSON.stringify(log)}` : ""}. Every arm that needs it from here says COULD NOT RUN; none of them is red on its own property.`)
+	}
+	return why
+}
 async function bench() {
-	if (benchWin !== undefined) return benchWin
+	if (benchWin !== undefined) {
+		if (benchWin && benchGone(benchWin)) benchWin = null
+		return benchWin
+	}
 	benchWin = null
 	const s = await startKitty(BENCH_DEAD_BUS)
 	if (!s.win) return null
@@ -5023,11 +5067,17 @@ function benchRun(b, argv, { cwd, env = process.env, timeout = 60000 } = {}) {
 	// A job runs INSIDE the bench's window, so its kitty variables are the bench's, never the suite's own: since the bench is a private
 	// kitty, an ambient KITTY_LISTEN_ON (what a tool without --to falls back on) would otherwise name the OWNER's kitty. Only a variable the
 	// arm's env carries is changed - an env that deliberately has none keeps having none.
+	// Only when `b` IS the bench (the review's N1): `benchFree` hands this the orphan SESSIONS of A119-A123, which have no `sock`, and their jobs got
+	// `KITTY_LISTEN_ON=unix:undefined`. A job that is not inside the bench keeps the environment it was given.
 	env = { ...env }
-	if ("KITTY_LISTEN_ON" in env) env.KITTY_LISTEN_ON = `unix:${b.sock}`
-	if ("KITTY_PID" in env) env.KITTY_PID = String(b.kittyPid)
-	if ("KITTY_WINDOW_ID" in env) env.KITTY_WINDOW_ID = String(b.id)
-	delete env.KITTY_PUBLIC_KEY
+	if (b.sock) {
+		if ("KITTY_LISTEN_ON" in env) env.KITTY_LISTEN_ON = `unix:${b.sock}`
+		if ("KITTY_PID" in env) env.KITTY_PID = String(b.kittyPid)
+		if ("KITTY_WINDOW_ID" in env) env.KITTY_WINDOW_ID = String(b.id)
+		delete env.KITTY_PUBLIC_KEY
+	}
+	// a dead bench answers at once instead of after `timeout`
+	if (benchGone(b)) return { status: null, stdout: "", stderr: `bench: job refused, the bench is dead (${benchGone(b)})` }
 	writeFileSync(`${job}.tmp`, JSON.stringify({ argv, cwd, env }))
 	renameSync(`${job}.tmp`, job)
 	for (const until = Date.now() + timeout; Date.now() < until; nap(50))
@@ -5063,7 +5113,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		return w ? { id, pid: w.shellPid, sock: win.sock } : null
 	}
 	const b153 = await bench()
-	let benchPane = null, ctrl = null, ctrlPane = null, ctrlWhy = "", ctrlRunnerCg = null, ctrlPaneCg = null
+	let benchPane = null, ctrl = null, ctrlPane = null, ctrlWhy = "", ctrlRunnerCg = null, ctrlPaneCg = null, ctrlAbove = 0
 	if (b153) {
 		benchPane = paneOf({ dir: b153.dir }, b153)
 		// THE CONTROL: the same kitty, the same runner, the same pane - only the D-Bus address differs
@@ -5075,21 +5125,52 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 			ctrlRunnerCg = cgroupOf(ctrl.pid)
 			ctrlPaneCg = ctrlPane ? cgroupOf(ctrlPane.pid) : null
 		} else ctrlWhy = ctrl.why
+		// the control kitty is read for its ancestry too, then stopped at once: it is the same function and must not be a child of a session either
+		ctrlAbove = ctrl.win ? claudeAbove(ctrl.pid) : 0
 		if (ctrl.k) stopKitty(ctrl.k)
 	}
 	// read the bench AFTER the control ran: the longest wait, so a move that comes late has come
 	const benchRunnerCg = b153 ? cgroupOf(b153.pid) : null, benchPaneCg = benchPane ? cgroupOf(benchPane.pid) : null
 	const benchKittyCg = b153 ? cgroupOf(b153.kittyPid) : null
+	// ANCESTRY, the leg the first build lacked (the review's S1: every bench process was a descendant of the session that ran the suite, and
+	// relay.mjs refused 6 arms). Read from /proc for the runner, the pane and the kitty itself.
+	const aboveOf = (pid) => (pid ? { claude: claudeAbove(pid), suite: ancestorsOf(pid).includes(process.pid) } : null)
+	const chains = b153 ? { runner: aboveOf(b153.pid), pane: aboveOf(benchPane && benchPane.pid), kitty: aboveOf(b153.kittyPid) } : null
+	const orphaned = !!chains && Object.values(chains).every((c) => c && !c.claude && !c.suite)
+	// 🔴 ITS POSITIVE CONTROL, armed whoever runs the suite (from a plain shell there is no claude above it, and the leg would pass over a blind
+	// detector): the SAME `claudeAbove`, on a process started under a parent we plant, named `claude` (node under that name, as the bench's
+	// own fake). It must find that parent. If it does not, the detector is blind and the leg says so instead of passing.
+	let plantedFound = false, plantedWhy = ""
+	{
+		const pd = mkdtempSync(join(tmpdir(), "comm-attack-plant-"))
+		const planted = join(pd, "claude"), pidFile = join(pd, "child.pid")
+		let parent = null, childPid = 0
+		try {
+			symlinkSync(process.execPath, planted)
+			parent = spawn(planted, ["-e", `const c=require("child_process").spawn("sleep",["60"],{stdio:"ignore"});require("fs").writeFileSync(${JSON.stringify(pidFile)},String(c.pid));setTimeout(()=>{},60000)`], { stdio: "ignore" })
+			parent.on("error", () => {})
+			for (const until = Date.now() + 5000; Date.now() < until && !childPid; nap(25)) try { childPid = Number(readFileSync(pidFile, "utf8")) } catch {}
+			plantedFound = !!parent.pid && childPid > 0 && claudeAbove(childPid) === parent.pid
+			if (!plantedFound) plantedWhy = childPid > 0 ? `claudeAbove(${childPid}) answered ${claudeAbove(childPid)}, the planted parent is ${parent.pid}` : "the planted parent did not start its child"
+		} catch (e) { plantedWhy = `could not plant: ${e && e.message}` }
+		// the control's process dies at the end of the arm: the child first (it has no other owner), then the planted parent
+		for (const p of [childPid, parent && parent.pid]) if (p > 1) try { process.kill(p, "SIGKILL") } catch {}
+		try { rmSync(pd, { recursive: true, force: true }) } catch {}
+	}
 	if (benchPane) try { spawnSync("kitten", ["@", "--to", `unix:${benchPane.sock}`, "close-window", "--match", `id:${benchPane.id}`], { timeout: 5000 }) } catch {}
 	const short = (c) => (c === null ? "unread" : c.replace(/^.*\//, ""))
 	const controlLeft = !!suiteCg && ctrlPaneCg !== null && ctrlPaneCg !== suiteCg
-	const runnerIn = !!suiteCg && benchRunnerCg === suiteCg, paneIn = !!suiteCg && benchPaneCg === suiteCg
-	check("A153 a window the bench opens runs in the suite's own cgroup, and the control that starts kitty on the session's D-Bus leaves it",
-		!!b153 && !!benchPane && runnerIn && paneIn && controlLeft,
+	const runnerIn = !!suiteCg && benchRunnerCg === suiteCg, paneIn = !!suiteCg && benchPaneCg === suiteCg, kittyIn = !!suiteCg && benchKittyCg === suiteCg
+	const fmtChain = (c) => (c ? (c.claude ? `claude ${c.claude} above` : c.suite ? "the suite above" : "clean") : "unread")
+	check("A153 a window the bench opens runs in the suite's own cgroup, under no claude session, and each control sees what it must",
+		!!b153 && !!benchPane && runnerIn && paneIn && kittyIn && controlLeft && orphaned && plantedFound && !ctrlAbove,
 		!b153 ? "THE ARM COULD NOT RUN: no private kitty bench for this suite"
-		: `suite ${short(suiteCg)}; bench runner ${short(benchRunnerCg)} in it=${runnerIn}; a pane beside it ${short(benchPaneCg)} in it=${paneIn}; the private kitty itself ${short(benchKittyCg)}; ` +
+		: `suite ${short(suiteCg)}; bench runner ${short(benchRunnerCg)} in it=${runnerIn}; a pane beside it ${short(benchPaneCg)} in it=${paneIn}; the private kitty itself ${short(benchKittyCg)} in it=${kittyIn}; ` +
 		  (controlLeft ? `control (D-Bus ${process.env.DBUS_SESSION_BUS_ADDRESS ? "the session's" : "unset"}): its pane ${short(ctrlPaneCg)}, its runner ${short(ctrlRunnerCg)} - left the suite's cgroup=true`
-		   : `CANNOT PROVE CONTAINMENT, so this does not pass: the control ${ctrlWhy ? `did not start (${ctrlWhy})` : ctrlPane ? `kept its pane in ${short(ctrlPaneCg)}, the suite's own cgroup - no systemd user bus here, or kitty no longer makes the scopes; the detector saw nothing change` : "opened no pane"}`))
+		   : `CANNOT PROVE CONTAINMENT, so this does not pass: the control ${ctrlWhy ? `did not start (${ctrlWhy})` : ctrlPane ? `kept its pane in ${short(ctrlPaneCg)}, the suite's own cgroup - no systemd user bus here, or kitty no longer makes the scopes; the detector saw nothing change` : "opened no pane"}`) +
+		  `; ancestry (no claude above, the suite not an ancestor): runner ${fmtChain(chains.runner)}, pane ${fmtChain(chains.pane)}, kitty ${fmtChain(chains.kitty)}${ctrlAbove ? `, the control's runner has claude ${ctrlAbove} above` : ""}; ` +
+		  (plantedFound ? "positive control, the same detector on a process under a planted parent named claude finds it=true"
+		   : `CANNOT PROVE THE ANCESTRY LEG, so this does not pass: the detector is blind (${plantedWhy})`))
 }
 
 // A50 — the launcher SPLITS the caller's tab, captures the window id, and marks the window.
@@ -9028,6 +9109,26 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 		const ran4 = runOf(c4, { KITTY_LISTEN_ON: dead4 })
 		ok132.theTimersRunOpensItForAll = armed4 && fkLaunches().length === 1 && rec2("chiefA").started === true && !rec2("chiefA").gathering && /opened in window \d+, for 2 message\(s\)/.test(ran4.stdout) && !box2("chiefA").length
 		ok132.throughALiveSocketNotTheDeadOne = launchSocks().length === 1 && launchSocks()[0] !== dead4
+		// 🔴 "ANY KITTY" IS NEVER THE SUITE'S BENCH (the review of 12-08, S3). The leg above runs with an EMPTY fake tree, so `wake.windows()` was empty and
+		// reopen took no socket at all - it could not see which kitty it would pick. Here the fake tree holds one live window, so the fake kitten answers
+		// `ls` on EVERY /tmp/kitty-* socket with it, the real bench's among them, and the fallback has a real choice. ITS CONTROL, in the same leg: through
+		// the same fake, on the same PATH, `wake.windows()[0]` - the pick the old code made - IS the bench's socket. If it is not (a /tmp that lists in
+		// another order), the leg proves nothing and says NOT ARMED; it does not pass.
+		reset132(G({ gatherMs: 1500 })); send2("boss", "chiefA"); fireG("e1"); drain(); send2("boss", "chiefA")
+		const wk132 = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href), bench132 = await bench()
+		nap(1600)
+		const c5 = sdCalls()[0] || [], dead5 = `unix:${join(rB, "a132-dead5.sock")}`
+		writeFileSync(join(FK, "tree.json"), JSON.stringify([{ id: 9001, pid: process.pid, vars: {} }]))
+		const path132 = process.env.PATH
+		let listed132 = []
+		try { process.env.PATH = envK.PATH; listed132 = [...new Set(wk132.windows().map((w) => w.sock))] } finally { process.env.PATH = path132 }
+		const ran5 = runOf(c5, { KITTY_LISTEN_ON: dead5 })
+		ok132.theBenchIsListedFirstWhereTheOldCodeWouldHaveTakenIt = !!bench132 && listed132[0] === bench132.sock
+		const others5 = listed132.filter((x) => !bench132 || x !== bench132.sock).map((x) => `unix:${x}`)
+		ok132.reopenFallsIntoNoBench = !!bench132 && fkLaunches().length === 1 && launchSocks().length === 1 && launchSocks()[0] !== `unix:${bench132.sock}`
+			&& (others5.length === 0 || others5.includes(launchSocks()[0]))
+		if (!ok132.theBenchIsListedFirstWhereTheOldCodeWouldHaveTakenIt || !ok132.reopenFallsIntoNoBench)
+			console.log(`     A132 S3: ${JSON.stringify({ bench: bench132 && bench132.sock, listed: listed132, launched: launchSocks(), launches: fkLaunches().length, ran: (ran5.stdout || "").slice(-200), err: (ran5.stderr || "").slice(-200) })}`.slice(0, 900))
 		// old enough at a hook: no timer, it opens - the first leg's control, one variable (the age)
 		reset132(G({ gatherMs: 1500 })); send2("boss", "chiefA"); nap(1600); fireG("e1"); drain()
 		ok132.oldEnoughAtAHookOpens = sdCalls().length === 0 && fkLaunches().length === 1
