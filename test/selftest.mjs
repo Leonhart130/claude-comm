@@ -115,7 +115,9 @@ in your reply so the leader knows the correction was received.
 `)
 
 log(`scratch project : ${root}`)
-process.on("exit", () => { try { rmSync(root, { recursive: true, force: true }) } catch {} })
+// Both scratch folders go: the runtime one too (12-08, the first run with ARM C left one per invocation in /tmp, which is RAM).
+const RUNTIME = process.env.CLAUDE_COMM_RUNTIME
+process.on("exit", () => { for (const d of [root, RUNTIME]) try { rmSync(d, { recursive: true, force: true }) } catch {} })
 log(`sentinel token  : ${TOKEN}  (exists only inside app/docs/REVIEW.md)\n`)
 
 const inst = spawnSync(process.execPath, [join(PKG, "install.mjs"), root], { encoding: "utf8" })
@@ -273,15 +275,20 @@ const snd = spawnSync(process.execPath, [bus, "send", "app", "--from", "leader",
 if (snd.status !== 0) fail(`send failed:\n${snd.stdout}${snd.stderr}`)
 log(`  ${snd.stdout.trim().split("\n")[0]}`)
 
-const beforeA = pending("app")
+// 🔴 ARM A's row is found by ITS message's id, read from the inbox before the session runs - never "the first row
+// to app". 12-08, the first run with ARM C (built 12-02, never run until then): C1 and C2 write rows to app into
+// this same log BEFORE ARM A, so `find(to === "app")` returned C1's row and ARM A went red on C1's ref while its own
+// mail had been drained (1 -> 0) and read. A row matched by position or by recipient answers for whichever arm ran first.
+const inboxA = (() => { try { return readdirSync(join(root, ".comm", "inbox", "app")).filter((f) => f.endsWith(".json")) } catch { return [] } })()
+const beforeA = inboxA.length, idA = beforeA === 1 ? inboxA[0].slice(0, -".json".length) : null
 const A = runAgent("ARM_A_DONE"), outA = A.out
 const afterA = pending("app")
-const rowA = logRows().find((m) => m.to_agent === "app" || m.to === "app")
+const rowA = idA ? logRows().find((m) => m.id === idA) : undefined
 const sawA = outA.includes(TOKEN)
 
 // THE GATE: the transport, and nothing about what the model chose to do.
-const transportOK = beforeA === 1 && afterA === 0 && !!rowA?.delivered && rowA.via === "hook" && rowA.ref === "docs/REVIEW.md"
-log(`  TRANSPORT  mail ${beforeA} -> ${afterA}, logged ${rowA?.delivered ? `via=${rowA.via}` : "NOT LOGGED"}, ref=${rowA?.ref ?? "-"}`)
+const transportOK = beforeA === 1 && !!idA && afterA === 0 && rowA?.id === idA && !!rowA.delivered && rowA.via === "hook" && rowA.ref === "docs/REVIEW.md"
+log(`  TRANSPORT  mail ${beforeA} -> ${afterA}, id ${idA ?? "-"}, logged ${rowA?.delivered ? `via=${rowA.via}` : "NOT LOGGED"}, ref=${rowA?.ref ?? "-"}`)
 log(`             ${transportOK ? "✓ the hook fired at the turn boundary and delivered" : "✗ delivery did not happen"}`)
 log(`  behaviour  token present: ${sawA}   ${sawA ? "the agent read the file it was pointed at" : "the agent did NOT read the file (allowed — see header)"}`)
 
