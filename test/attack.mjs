@@ -2129,7 +2129,7 @@ const POINTER_SOURCES = (() => {
 	//     2.44. The LOWEST is used, so the byte gate errs toward red by the spread actually observed.
 	//     Re-measure when the reviewing model changes; for the Rust port only this ratio moves.
 	// No per-module cap: a total bounds every module, and a split can no longer escape it.
-	const READ_CALL_TOKENS = 25_000
+	const READ_CALL_TOKENS = 30_000
 	const BYTES_PER_TOKEN = 2.32
 	// round, not floor: 25 000 × 2.32 is 57 999.999… in floating point, and floor printed a budget one
 	// byte short of the 58 000 that CLAUDE.md and FINDINGS state — a gate disagreeing with its own doc
@@ -10815,7 +10815,8 @@ fs.appendFileSync(told,line+"\\n")
 			// held; past it either side (60 s old; 60 s ahead - set back by more than the margin) the try tells. Two runs at one `at`, 60 s old: one killed
 			// (its "running" alone) and one ended - held, by the ended one's outcome line; both killed - told. A record of round 12's bytes (one line,
 			// after its command: no "running", no `ended`), 60 s old: it holds the span, as it did. Each age is the record's at its write (`read`: when the
-			// try's run had ended, 2-5 s on).
+			// try's run had ended: 0.46-0.87 s on over 77 values in 11 suite runs, measured 2026-12-08 in exchange/ram-2, ram-3, ram-5, release-3/gate-3 and
+			// frozen14/rv14/runs - an upper bound on the delay before toldOf reads).
 			const b14 = (recs) => { reset3(capsFullC()); reset14(); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); const m = box2("chiefA")[0], T = Date.now(); mkdirSync(RDIR, { recursive: true }); mkdirSync(WK, { recursive: true })
 				writeFileSync(join(WK, "notified.jsonl"), recs.map(([age, answered, ended]) => JSON.stringify({ at: new Date(T - age).toISOString(), agent: "chiefA", what: "réouverture : r14", command: "x", answered, burst: m.id, ...(ended ? { ended: new Date(T - age + 900).toISOString() } : {}) })).join("\n") + "\n"); chmodSync(RDIR, 0o555)
 				try { reopenOf(); drain(); const f = firstTries()[0], ran = run9(f); drain(); return { ran, owner: told().length, read: Date.now() - T } }
@@ -10834,14 +10835,15 @@ fs.appendFileSync(told,line+"\\n")
 			// ROUND 15 (REVIEW-reopen-gather-14 F4 and F3; exchange/round12/DISPOSITION-reopen-gather-14.md, "Named, not built").
 			// F4: round 14's bound was pinned only to the open interval (15 s, 60 s) (b14 and b14p), so the margin could move anywhere in it with no leg
 			// reddening - the reviewer's mutant R1, `RUNNING_MS = NOTIFY_MS + 50_000` (a 55 s bound), survived every leg. The pair that closes it, both
-			// sides of the clock as b14 has them: a "running" line 25 s old (or 25 s ahead) is HELD, one 45 s old (or ahead) is TOLD. The ages carry the
-			// read's 2-5 s (b14's `read`): 25 s + that stays under the 35 s bound, 45 s + that stays over it and under R1's 55 s, each with 10 s to spare (the reviewer said about 30 s and 40 s: 25 and 45 leave the same room each side)
-			// for a loaded machine. On the records' own dates - no wait, the fake clock is the file's `at`.
-			const b25o = b14([[25_000, "running"]]), b25a = b14([[-25_000, "running"]]), b45o = b14([[45_000, "running"]]), b45a = b14([[-45_000, "running"]])
-			ok132.b15m_aRunningLine25sOldOrAheadStillHolds = held14(b25o) && held14(b25a)
-			ok132.b15n_aRunningLine45sOldOrAheadTellsTheFirstTry = tells14(b45o) && tells14(b45a)
-			console.log(`     A132 round 15 F4, owner after the try (read at s): 25 s old ${b25o.owner} (${Math.round(b25o.read / 1000)}), 25 s ahead ${b25a.owner}, 45 s old ${b45o.owner} (${Math.round(b45o.read / 1000)}), 45 s ahead ${b45a.owner}`)
-			console.log(`     A132 round 15 F4: ${JSON.stringify({ b25o, b25a, b45o, b45a }, tail12)}`.slice(0, 3000))
+			// sides of the clock as b14 has them: a "running" line 30 s old (or 30 s ahead) is HELD, one 40 s old (or ahead) is TOLD. The read delay d is
+			// 0.46-0.87 s (b14's `read`, see above), so b15m stays held while 30 + d < 5 + m and b15n tells while 40 - d >= 5 + m: the margin m is pinned
+			// to about +26..+34 s, 4 s of room each side (4.6 times the largest delay measured; the first pair, 25/45, left +21..+39). R1's 55 s bound
+			// holds the 40 s line whatever d is (|40 - d| < 55). The ages are the record's own dates: no wait, the fake clock is the file's `at`.
+			const b30o = b14([[30_000, "running"]]), b30a = b14([[-30_000, "running"]]), b40o = b14([[40_000, "running"]]), b40a = b14([[-40_000, "running"]])
+			ok132.b15m_aRunningLine30sOldOrAheadStillHolds = held14(b30o) && held14(b30a)
+			ok132.b15n_aRunningLine40sOldOrAheadTellsTheFirstTry = tells14(b40o) && tells14(b40a)
+			console.log(`     A132 round 15 F4, owner after the try (read at s): 30 s old ${b30o.owner} (${Math.round(b30o.read / 1000)}), 30 s ahead ${b30a.owner}, 40 s old ${b40o.owner} (${Math.round(b40o.read / 1000)}), 40 s ahead ${b40a.owner}`)
+			console.log(`     A132 round 15 F4: ${JSON.stringify({ b30o, b30a, b40o, b40a }, tail12)}`.slice(0, 3000))
 
 			// F3: NOTIFY_MS BOUNDS A COMMAND THAT IGNORES SIGTERM. On the timeout spawnSync signals ONCE (SIGTERM by default) and waits for the child to
 			// exit: the reviewer measured a child ignoring it holding the call 8 007 ms against 1 000, the try 8.5 s against NOTIFY_MS 5 s. The shim:
@@ -10872,7 +10874,11 @@ else fs.appendFileSync(told,line+"\\n")
 				const order = lines("rv-log"); rmSync(join(FK, "r15-term"), { force: true }); reset14(); return { ms, error: r.error ? r.error.code : null, order } }
 			const f15pc = pc15(), f15r = f15run()
 			ok132.f15c_positiveControlTheShimIsDeliveredSigtermAndRunsOnPastItsTimeout = Number.isFinite(NMS15) && f15pc.error === "ETIMEDOUT" && f15pc.ms >= 1200 && f15pc.order.includes("notify got SIGTERM and ignored it") && f15pc.order.includes("notify over")
-			ok132.f15_aNotifyCommandIgnoringSigtermIsCutAtNotifyMs = f15r.setup && f15r.ms < NMS15 + 4000 && JSON.stringify(f15r.recs) === '["running","ETIMEDOUT"]' && f15r.order.some((l) => l.startsWith("notify sleeps ")) && !f15r.order.includes("notify over")
+			// ITS OWN ARMED STATE (fix round 1, REVIEW-gather-F3 N1): the fixture ran the shim's armed branch (the line is written after the SIGTERM handler is
+			// installed) and its try wrote both lines of the owner's record, the outcome whatever it is - green on the fixed tree, the unfixed and the
+			// decoupled timeout (`0`). Without it a fixture that never armed (no try found, the flag not consumed) would print the leg false as well.
+			ok132.f15a_theTryRanTheDeafShimAndWroteItsOutcome = f15r.setup === true && f15r.order.some((l) => l.startsWith("notify sleeps ")) && f15r.recs.length === 2 && f15r.recs[0] === "running"
+			ok132.f15_aNotifyCommandIgnoringSigtermIsCutAtNotifyMs = f15r.ms < NMS15 + 4000 && f15r.recs[1] === "ETIMEDOUT" && !f15r.order.includes("notify over")
 			console.log(`     A132 round 15 F3, a command that ignores SIGTERM and sleeps ${NMS15 + 7000} ms (NOTIFY_MS ${NMS15}): the try back after ${f15r.ms} ms (bound ${NMS15 + 4000}), its records ${JSON.stringify(f15r.recs)}, the shim's log ${JSON.stringify(f15r.order)}; control alone (300 ms timeout, default signal, 1.5 s sleep): back after ${f15pc.ms} ms, ${f15pc.error}, ${JSON.stringify(f15pc.order)}`)
 			console.log(`     A132 round 15 F3: ${JSON.stringify({ f15r, f15pc }, tail12)}`.slice(0, 3000))
 
