@@ -6629,7 +6629,7 @@ its own realpathed location, and no field's bus path crossed a link.
 realpathed, so `--preserve-symlinks-main` (the URL then NOT real) is right too. **When the realpath call itself throws** (an `argv[1]` that is no
 file, as under `node -e code x`; the module's own file gone) the guard falls back to the old lexical compare: never worse than the old guard. Through a
 link whose path vanishes between Node's load and the guard it is the old silent no-op (measured with a module `load` hook that unlinks the link,
-`exchange/link-main/frozen1/rv1/probe2.mjs`: exit 0, said "", no delivery; a race, not a shape a person types). An importer's `argv[1]` is a different
+`exchange/link-main/frozen1/rv1/probe2.mjs` for `whoami`: exit 0, said ""; `exchange/link-main/frozen2/rv2/probe2.mjs` for `send`: exit 0, 0 B, inbox 1 -> 1, no delivery; a race, not a shape a person types). An importer's `argv[1]` is a different
 file and stays silent either way. **`import.meta.main` is NOT adopted.** It is `true` for the entry (by its real path, through a link, under
 `--preserve-symlinks-main`) and `false` when imported, even under `-e` with `argv[1]` = the module (measured, one toy module, Node v24.18); it needs no
 realpath and no fallback and costs fewer bytes. It is `undefined` on Node versions that predate it: which versions have it, and the Node of the 13
@@ -6647,6 +6647,10 @@ A155 green before); a project in a REAL directory `sp ace%41` for `send` and res
 that the same `-e` import as the module itself runs its main, for all ten modules (`m-main-on-import-bell`); the marks (`m-throw-leak`); and `session-registry`'s row
 reads an empty registry of the arm's own (`CLAUDE_COMM_RUNTIME`, which the tool already reads), not the suite's. Mutants in
 `exchange/link-main/mutants-link-main.json`.
+Fix 2 (CHECK 1, 0 B 0 S 5 N): a control that the flag took effect (a one-line module printing `import.meta.url`, run through the link under the same flag and
+env: the link's URL; without a flag the real one; test mutant `t-noflag`); every tool, not two, from the `sp ace%41` directory (`m-fileurl-team`); the space-path
+`send` judged in the "acts" half only, so a comm defect there is not labelled NOT ARMED (`m-nospace-comm`); two legs carry their armed state (`m-main-on-import-bell`,
+`m-throw-leak`). Not run: each tool in a WRONG mode against its mark.
 
 **The cap.** The guard cost `comm.mjs` +218 B on a bus at 57 998 of 58 000 (A22). Paid out of whole-line comments only: five `// ──` section
 dividers of ~190 B each cut to ten `─`, 750 B. The bus is 57 466 B. No code changed in that cut. `comm.mjs`'s guard comment was rewritten too, shorter (it
