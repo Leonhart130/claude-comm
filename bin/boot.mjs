@@ -299,6 +299,11 @@ const row = (label, level, text, causes = null, extra = null) => {
 // clock: exchange/ is gitignored); an undated `00h0x` typed at 23:52 reads as the same day's 00:00; a date from another clause
 // BEFORE the stamp wins; the DST fold (1 h a year); `exchange/` itself a symlink is read through. A failed scan is never an empty one
 // (form E): an unreadable path, a tree deeper than 12, a missing STATUS.md is said.
+// NAMED by CHECK-fix1 (exchange/stamps/CHECK-fix1-stamps.md, 0 S 8 N, none met in the corpus or STATUS.md's 405 versions): the date
+// carried down from a line above is that line's LAST date (a title "... - ships with the 12-22 release" dates the sections below it);
+// a planned or past-event hour on a READ line still gates (6 of 405 versions; every hit > 12 h ahead was false); a section typed ahead
+// across midnight under the previous day's dated title reads green (a89bafd caught it); an unpaired `"` can hide a stamp; four rules
+// of fix 1 have no arm. Outside the row: an unreadable STATUS.md exits boot at the status row (exit 1, no JSON) - carried in STATUS.md.
 const STAMPS_SINCE = new Date(2026, 11, 9, 0, 0).getTime()
 const STAMP_LINE = /^(?:#{1,6} |\*\*|\*[^*\s])/
 const STAMP_AT = /(?<![\w:./])(\d{1,2})h([0-5][0-9x])(?![\w])/g
