@@ -2129,7 +2129,7 @@ const POINTER_SOURCES = (() => {
 	//     2.44. The LOWEST is used, so the byte gate errs toward red by the spread actually observed.
 	//     Re-measure when the reviewing model changes; for the Rust port only this ratio moves.
 	// No per-module cap: a total bounds every module, and a split can no longer escape it.
-	const READ_CALL_TOKENS = 30_000
+	const READ_CALL_TOKENS = 25_000
 	const BYTES_PER_TOKEN = 2.32
 	// round, not floor: 25 000 × 2.32 is 57 999.999… in floating point, and floor printed a budget one
 	// byte short of the 58 000 that CLAUDE.md and FINDINGS state — a gate disagreeing with its own doc
@@ -10815,8 +10815,8 @@ fs.appendFileSync(told,line+"\\n")
 			// held; past it either side (60 s old; 60 s ahead - set back by more than the margin) the try tells. Two runs at one `at`, 60 s old: one killed
 			// (its "running" alone) and one ended - held, by the ended one's outcome line; both killed - told. A record of round 12's bytes (one line,
 			// after its command: no "running", no `ended`), 60 s old: it holds the span, as it did. Each age is the record's at its write (`read`: when the
-			// try's run had ended: 0.46-0.87 s on over 77 values in 11 suite runs, measured 2026-12-08 in exchange/ram-2, ram-3, ram-5, release-3/gate-3 and
-			// frozen14/rv14/runs - an upper bound on the delay before toldOf reads).
+			// try's run had ended: 0.46-0.87 s over 77 values in 11 suite runs, read on 2026-12-08 from their saved outputs (4 runs of 12-08: exchange/ram-2, ram-3, ram-5,
+			// release-3/gate-3; 7 of 12-06: frozen14/rv14/runs) - an upper bound on the delay before toldOf reads).
 			const b14 = (recs) => { reset3(capsFullC()); reset14(); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); const m = box2("chiefA")[0], T = Date.now(); mkdirSync(RDIR, { recursive: true }); mkdirSync(WK, { recursive: true })
 				writeFileSync(join(WK, "notified.jsonl"), recs.map(([age, answered, ended]) => JSON.stringify({ at: new Date(T - age).toISOString(), agent: "chiefA", what: "réouverture : r14", command: "x", answered, burst: m.id, ...(ended ? { ended: new Date(T - age + 900).toISOString() } : {}) })).join("\n") + "\n"); chmodSync(RDIR, 0o555)
 				try { reopenOf(); drain(); const f = firstTries()[0], ran = run9(f); drain(); return { ran, owner: told().length, read: Date.now() - T } }
@@ -10838,7 +10838,7 @@ fs.appendFileSync(told,line+"\\n")
 			// sides of the clock as b14 has them: a "running" line 30 s old (or 30 s ahead) is HELD, one 40 s old (or ahead) is TOLD. The read delay d is
 			// 0.46-0.87 s (b14's `read`, see above), so b15m stays held while 30 + d < 5 + m and b15n tells while 40 - d >= 5 + m: the margin m is pinned
 			// to about +26..+34 s, 4 s of room each side (4.6 times the largest delay measured; the first pair, 25/45, left +21..+39). R1's 55 s bound
-			// holds the 40 s line whatever d is (|40 - d| < 55). The ages are the record's own dates: no wait, the fake clock is the file's `at`.
+			// holds the 40 s line AHEAD whatever d is (|40 - d| < 55), the old one only while d < 15 s (40 + d < 55); the leg needs both told. The ages are the record's own dates: no wait, the fake clock is the file's `at`.
 			const b30o = b14([[30_000, "running"]]), b30a = b14([[-30_000, "running"]]), b40o = b14([[40_000, "running"]]), b40a = b14([[-40_000, "running"]])
 			ok132.b15m_aRunningLine30sOldOrAheadStillHolds = held14(b30o) && held14(b30a)
 			ok132.b15n_aRunningLine40sOldOrAheadTellsTheFirstTry = tells14(b40o) && tells14(b40a)
