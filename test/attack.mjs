@@ -2140,32 +2140,37 @@ const POINTER_SOURCES = (() => {
 	// three constants must equal its three numbers. Raising the budget is then an edit to FINDINGS.md - a deliberate act. FINDINGS.md is declared in
 	// `// gate-docs:` (line 1237), so boot's fingerprint covers it. A pin not found or not parsed is RED, never green by default. CLAUDE.md's "58 KB" is
 	// prose and stays outside the pin.
+	// EXACTLY ONE heading and EXACTLY ONE sentence in its section (fix 1, REVIEW-pin-settle.md N1: a history line quoting the wording earlier in the section,
+	// or a second heading, was read first and turned the gate green against a moved constant). Answers `{ pin }`, or `{ why }` saying which part failed.
+	const PIN_SENTENCE = /A22 gates the TOTAL at (\d{1,3}(?:[ \u00a0\u202f]\d{3})*) × (\d+(?:\.\d+)?) = (\d{1,3}(?:[ \u00a0\u202f]\d{3})*) B/g
 	const readPin = (text) => {
-		const section = text.split(/^## `#bus-read-in-one-call`.*$/m)[1]
-		if (section === undefined) return null
-		const m = section.split(/^## /m)[0].match(/A22 gates the TOTAL at (\d{1,3}(?:[ \u00a0\u202f]\d{3})*) × (\d+(?:\.\d+)?) = (\d{1,3}(?:[ \u00a0\u202f]\d{3})*) B/)
-		if (!m) return null
+		if (typeof text !== "string") return { why: "FINDINGS.md could not be read" }
+		const parts = text.split(/^## `#bus-read-in-one-call`.*$/m)
+		if (parts.length !== 2) return { why: `FINDINGS.md has ${parts.length - 1} heading(s) \`## #bus-read-in-one-call\` (want exactly 1)` }
+		const found = [...parts[1].split(/^## /m)[0].matchAll(PIN_SENTENCE)]
+		if (found.length !== 1) return { why: `${found.length} parsable \`A22 gates the TOTAL at N × R = B B\` sentence(s) in that section (want exactly 1)` }
 		const int = (x) => Number(x.replace(/[ \u00a0\u202f]/g, ""))
-		return { tokens: int(m[1]), ratio: Number(m[2]), budget: int(m[3]) }
+		return { pin: { tokens: int(found[0][1]), ratio: Number(found[0][2]), budget: int(found[0][3]) } }
 	}
 	const pinMatches = (pin, c) => !!pin && pin.tokens === c.tokens && pin.ratio === c.ratio && pin.budget === c.budget
-	let findingsText = ""
+	let findingsText = null
 	try { findingsText = readFileSync(join(PKG, "FINDINGS.md"), "utf8") } catch {}
-	const pin = readPin(findingsText)
+	const pinRead = readPin(findingsText), pin = pinRead.pin
 	const constants = { tokens: READ_CALL_TOKENS, ratio: BYTES_PER_TOKEN, budget: BUS_TOTAL_BUDGET }
 	// POSITIVE CONTROL, through the SAME parser and comparison, independent of what FINDINGS.md says today (a control built from the real pin would
-	// read "blind" the day the pin itself is moved): a sentence written FROM the constants must parse back to a pin that matches them, and the
-	// constants with ONE variable moved (READ_CALL_TOKENS + 5 000, the budget following as the code derives it) must NOT match that pin - else the
-	// comparison is blind and this leg does not pass.
-	const movedTokens = { ...constants, tokens: READ_CALL_TOKENS + 5_000, budget: Math.round((READ_CALL_TOKENS + 5_000) * BYTES_PER_TOKEN) }
+	// read "blind" the day the pin itself is moved): a sentence written FROM the constants, followed by another section holding a decoy sentence (the
+	// end-of-section split is exercised), must parse back to a pin that matches them; and the constants with ONE value moved at a time - tokens, ratio,
+	// budget (fix 1, N2: a comparison that dropped one of the three conjuncts passed the first control) - must each NOT match it, else the comparison
+	// is blind and this leg does not pass.
 	const thousands = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, " ")
-	const pinControl = readPin(`## \`#bus-read-in-one-call\` — control\n\n**A22 gates the TOTAL at ${thousands(READ_CALL_TOKENS)} × ${BYTES_PER_TOKEN} = ${thousands(BUS_TOTAL_BUDGET)} B.** rest\n`)
-	const pinSees = pinMatches(pinControl, constants) && !pinMatches(pinControl, movedTokens)
+	const pinControl = readPin(`## \`#bus-read-in-one-call\` — control\n\n**A22 gates the TOTAL at ${thousands(READ_CALL_TOKENS)} × ${BYTES_PER_TOKEN} = ${thousands(BUS_TOTAL_BUDGET)} B.** rest\n\n## next\n\nA22 gates the TOTAL at 1 × 1 = 1 B\n`).pin
+	const moved = [{ ...constants, tokens: READ_CALL_TOKENS + 5_000 }, { ...constants, ratio: BYTES_PER_TOKEN + 0.01 }, { ...constants, budget: BUS_TOTAL_BUDGET + 1_000 }].map((c) => !pinMatches(pinControl, c))
+	const pinSees = pinMatches(pinControl, constants) && moved.every(Boolean)
 	const pinHolds = pinMatches(pin, constants)
+	const controlWhy = `positive control, a sentence written from the constants parses back to them=${pinMatches(pinControl, constants)}; the constants moved one value at a time, tokens/ratio/budget each mismatch=${moved.join("/")}${pinSees ? "" : " — THE COMPARISON IS BLIND"}`
 	const pinWhy = !pin
-		? "THE PIN COULD NOT BE READ (FINDINGS.md#bus-read-in-one-call carries no parsable `A22 gates the TOTAL at N × R = B B` sentence) — red, never green by default"
-		: `pin FINDINGS.md#bus-read-in-one-call: ${pin.tokens} × ${pin.ratio} = ${pin.budget} B, constants here: ${READ_CALL_TOKENS} × ${BYTES_PER_TOKEN} = ${BUS_TOTAL_BUDGET} B, equal=${pinHolds}; ` +
-		  `positive control, a sentence written from the constants parses back to them=${pinMatches(pinControl, constants)} and the constants with READ_CALL_TOKENS +5 000 mismatch it=${!pinMatches(pinControl, movedTokens)}${pinSees ? "" : " — THE COMPARISON IS BLIND"}`
+		? `THE PIN COULD NOT BE READ: ${pinRead.why} — red, never green by default; ${controlWhy}`
+		: `pin FINDINGS.md#bus-read-in-one-call: ${pin.tokens} × ${pin.ratio} = ${pin.budget} B, constants here: ${READ_CALL_TOKENS} × ${BYTES_PER_TOKEN} = ${BUS_TOTAL_BUDGET} B, equal=${pinHolds}; ${controlWhy}`
 	// 🔴 A third module that comm.mjs IMPORTS cannot escape: A21 above counts an
 	// unlisted relative specifier as foreign, so adding one without listing it reddens.
 	// ⚠️ THAT IS ONE DIRECTION ONLY, and the first draft of this comment overclaimed it as
@@ -5232,29 +5237,45 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		// IDENTITY BEFORE A SIGNAL, the same way: a planted `sleep` stands for the stranger that took a dead kitty's pid. `stopKitty` of a kitty record
 		// whose start tick is NOT that process's must signal nothing and leave the stranger's `/tmp/kitty-<pid>` (here a file of ours) in place, and
 		// `benchGone` must call that kitty gone; the control, the right tick, must end it, remove the socket, and call it live. No kitty is involved.
+		// THREE trials (round `pin-settle`, fix 1, REVIEW-pin-settle.md S1): `stranger` (a normal `sleep`, another tick: settle), `own` (a normal `sleep`, the
+		// right tick: read AT ONCE) and `deaf` (the right tick, a `sleep` that IGNORES SIGTERM: settle). 🔴 A TOLERANCE (settle, retry, wait) BELONGS ONLY ON THE
+		// SIDE WHERE WAITING CANNOT HIDE THE FAILURE: for the stranger a wait can only REVEAL a stray signal; for `own` it can only FORGIVE a `stopKitty` that
+		// returned before its process was dead (the review's copy without the wait and the SIGKILL was red 30/30 pinned, 18/30 unpinned read at once, green 30/30
+		// both with a settle), so `own` is read at once - `stopKitty` already waits for its death. `deaf` is the control of the SIGKILL escalation: only SIGKILL
+		// can end it, so a settle after `stopKitty` cannot forgive a missing one.
 		const ID_SETTLE_MS = 1000
-		const identity = (right) => {
+		const commOf = (pid) => { try { return readFileSync(`/proc/${pid}/comm`, "utf8").trim() } catch { return "" } }
+		/** Does `pid` ignore SIGTERM (signal 15 = bit 14 = 0x4000 of `SigIgn` in /proc/<pid>/status)? The positive control of the deaf trial. */
+		const ignoresTerm = (pid) => { try { const m = readFileSync(`/proc/${pid}/status`, "utf8").match(/^SigIgn:\s*([0-9a-f]+)$/m); return !!m && (BigInt(`0x${m[1]}`) & 0x4000n) !== 0n } catch { return false } }
+		const identity = (kind) => {
+			const right = kind !== "stranger", deaf = kind === "deaf", settle = kind !== "own"
 			const d = mkdtempSync(join(rd, "i-")), env = { ...process.env }
 			delete env.CLAUDE_COMM_BENCH
-			const target = spawn("sleep", ["60"], { cwd: d, stdio: "ignore", env })
+			// the deaf one is `sh` until its `exec`: a signal sent before then would meet the shell, so the record waits for `comm` to read `sleep` (bounded;
+			// a trial that never gets there is not armed - its tick stays null - and says so)
+			const target = deaf ? spawn("sh", ["-c", 'trap "" TERM; exec sleep 60'], { cwd: d, stdio: "ignore", env }) : spawn("sleep", ["60"], { cwd: d, stdio: "ignore", env })
 			target.on("error", () => {})
-			const tick = target.pid ? startTickOf(target.pid) : null
+			let ready = !!target.pid
+			if (deaf && ready) for (let until = Date.now() + 2000, r = false; !r && Date.now() < until; nap(5)) r = ready = commOf(target.pid) === "sleep"
+			const tick = ready ? startTickOf(target.pid) : null
+			const ignores = deaf && !!tick ? ignoresTerm(target.pid) : null
 			const sock = join(d, "kitty-sock"), kd = join(d, "kitty-dir")
 			writeFileSync(sock, ""); mkdirSync(kd)
 			const rec = { pid: target.pid, tick: tick && (right ? tick : String(Number(tick) + 1)), sock, dir: kd, stopped: false }
 			const goneBefore = !!benchGone({ kittyPid: rec.pid, kittyTick: rec.tick, pid: process.pid, dir: d }, true)
 			if (tick) stopKitty(rec)
-			// 🔴 `alive` IS READ AFTER A SETTLE, never at once (round `pin-settle`, 12-08; `exchange/pin-settle/PROBE-race153.md`). A SIGTERMed `sleep` needs a CPU
-			// to die and the reader keeps the one it has: with probe and child pinned to ONE core (`taskset -c 5`, no load added) the stop-by-pid mutant read
-			// `survived=true` 50 times of 50 at once, and the stranger was dead 5.7-10.9 ms later (min/max of 50); unpinned, 0 of 50. So the instant read was
-			// a race with the machine's load: a regression that SIGTERMs a stranger and keeps its socket would have PASSED here on a busy host (mutate
-			// batch 1 printed `survived=TRUE` for that very mutant where ram-4 printed `survived=false`). Now: poll until the process is dead or ID_SETTLE_MS
-			// has passed, then read - the same read for the stranger and the control. COST: a green stranger never dies, so its trial waits ID_SETTLE_MS in
-			// full, once per suite; the control (stopKitty has already waited for its death) and a regressed stranger leave at once. 1 000 ms is ~100x the
-			// worst death measured: a settle too SHORT is the dangerous side (a SIGTERMed stranger reads alive); one too long only costs a second.
+			// 🔴 `alive` IS READ AFTER A SETTLE where waiting can only reveal (round `pin-settle`, 12-08; `exchange/pin-settle/PROBE-race153.md`). A SIGTERMed `sleep`
+			// needs a CPU to die and the reader keeps the one it has: with probe and child pinned to ONE core (`taskset -c 5`, no load added) the stop-by-pid
+			// mutant read `survived=true` 50 times of 50 at once, and the stranger was dead 5.7-10.9 ms later (min/max of 50); unpinned, 0 of 50. Mutate batch 1
+			// printed `process survived=true` for that mutant (`exchange/mutate-run-1/stop-by-pid.txt`) where ram-4 printed `survived=false`. And the instant
+			// read was blind on an idle host too (`REVIEW-pin-settle.md`): the `stranger-sigterm` mutant (SIGTERM unguarded) passed it 29/30 unpinned at load ~1.2,
+			// 30/30 pinned, because nothing runs between that SIGTERM and the read. Now: poll until the process is dead or ID_SETTLE_MS has passed, then read.
+			// COST: a green stranger never dies, so its trial waits ID_SETTLE_MS in full, once per suite (the deaf trial adds `stopKitty`'s own 2 s wait); a
+			// regressed stranger leaves at once. 1 000 ms is ~92x the worst death measured: a settle too SHORT is the dangerous side (a SIGTERMed stranger reads
+			// alive); one too long only costs a second.
 			let alive = !!target.pid && procLive(target.pid)
-			for (const until = Date.now() + ID_SETTLE_MS; alive && Date.now() < until; nap(5)) alive = procLive(target.pid)
-			const out = { armed: !!tick, goneBefore, alive, sock: existsSync(sock) }
+			if (settle) for (const until = Date.now() + ID_SETTLE_MS; alive && Date.now() < until; nap(5)) alive = procLive(target.pid)
+			const out = { armed: !!tick && (!deaf || ignores), ignores, goneBefore, alive, sock: existsSync(sock) }
 			if (target.pid > 1) try { process.kill(target.pid, "SIGKILL") } catch {}
 			return out
 		}
@@ -5264,10 +5285,11 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 			runnerSpares = unmarked.ran && unmarked.targetAlive
 			runnerStrikes = marked.ran && !marked.targetAlive
 			runnerWhy = `runner, unmarked sleep: ran ${unmarked.ran}, survived ${unmarked.targetAlive}; marked sleep (control): ran ${marked.ran}, survived ${marked.targetAlive}`
-			const stranger = identity(false), own = identity(true)
+			const stranger = identity("stranger"), own = identity("own"), deaf = identity("deaf")
 			stopSpares = stranger.armed && stranger.goneBefore && stranger.alive && stranger.sock
-			stopStrikes = own.armed && !own.goneBefore && !own.alive && !own.sock
-			idWhy = `stopKitty on a record of another start tick: called gone=${stranger.goneBefore}, process survived=${stranger.alive}, its socket kept=${stranger.sock}; the right tick (control): called gone=${own.goneBefore}, survived=${own.alive}, socket kept=${own.sock}`
+			stopStrikes = own.armed && !own.goneBefore && !own.alive && !own.sock && deaf.armed && !deaf.goneBefore && !deaf.alive && !deaf.sock
+			idWhy = `stopKitty on a record of another start tick: called gone=${stranger.goneBefore}, process survived=${stranger.alive}, its socket kept=${stranger.sock}; the right tick (control): called gone=${own.goneBefore}, survived=${own.alive}, socket kept=${own.sock}` +
+				`; a TERM-deaf process of the right tick: ignores SIGTERM=${deaf.ignores === true}, survived=${deaf.alive}, socket kept=${deaf.sock}${deaf.armed ? "" : " - NOT ARMED (comm never read sleep, or SigIgn lacks SIGTERM)"}`
 		} catch (e) { runnerWhy = `could not run: ${e && e.message}` }
 		if (idWhy) runnerWhy += `; ${idWhy}`
 		try { rmSync(rd, { recursive: true, force: true }) } catch {}
