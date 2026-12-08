@@ -59,6 +59,10 @@ already have.
 
 
 
+## 2026-11-29.5 — bus print `abc56b762041` — 2026-12-08
+
+- **A bell left unrung because the bus's own text is still in the recipient's input box now says why.** Its row in `.comm/wake/rings.jsonl` carries `kept`: which of the three conditions withheld the Enter (`cut`, `mayHide`, `hiddenBelow`), each with counts only (rows, whole bells, characters), never the box's text. When the Enter was NOT withheld, the row says `enterStayed` instead: the Enter was sent (send-text exit 0) and the bus's text still read a moment later, which is what was seen, not proof that the key landed. The decision to ring is unchanged; only the record says more.
+
 ## 2026-11-29.4 — bus print `b8b111feed96` — 2026-12-08
 
 - **A notify command that ignores SIGTERM is now stopped at its time limit.** Your project's `notify` command (when your config sets one) was stopped with SIGTERM when it ran past its limit; a script that ignored SIGTERM kept the bus waiting for it (8.5 s measured against a 5 s limit). It is now stopped with SIGKILL. Two consequences: a cleanup your script does on SIGTERM (a lock, a temp file) no longer runs on a timeout; and a child your script started (a `sleep`) can outlive it. No project's notify command does either today.
