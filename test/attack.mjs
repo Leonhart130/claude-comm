@@ -5039,10 +5039,10 @@ let benchWin, benchDeathSaid = false
  * and nothing said why. Answers null when both the private kitty and its runner live, else the reason - and SAYS it, once, as a line with no
  * ✓ or ✗ (boot counts those), naming the arm that had run last.
  */
-function benchGone(b) {
+function benchGone(b, quiet = false) {
 	if (!b || !b.kittyPid) return null
 	const why = !sameProc(b.kittyPid, b.kittyTick) ? `its kitty (pid ${b.kittyPid}) is gone` : !procLive(b.pid) ? `its runner (pid ${b.pid}) is gone` : null
-	if (why && !benchDeathSaid) {
+	if (why && !benchDeathSaid && !quiet) {
 		benchDeathSaid = true
 		let log = ""; try { log = readFileSync(join(b.dir, "kitty.log"), "utf8").trim().slice(-200) } catch {}
 		console.log(`  ! THE BENCH DIED at ${lastArm}: ${why}${log ? ` - its log ends: ${JSON.stringify(log)}` : ""}. Every arm that needs it from here says COULD NOT RUN; none of them is red on its own property.`)
@@ -5178,7 +5178,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	// WITHOUT the mark the sleep must live; its control, one variable moved (the mark in the sleep's environment), must get SIGTERM - and in each trial
 	// the runner must be seen to have run and left (its `ready` file, then gone), else a survivor proves nothing. Every process planted has a cwd of its
 	// own (never the suite's) and is SIGKILLed at the end.
-	let runnerSpares = false, runnerStrikes = false, runnerWhy = ""
+	let runnerSpares = false, runnerStrikes = false, stopSpares = false, stopStrikes = false, runnerWhy = ""
 	{
 		const rd = mkdtempSync(join(tmpdir(), "comm-attack-wdog-"))
 		const gone = spawnSync(process.execPath, ["-e", "0"], { cwd: rd, stdio: "ignore" }).pid
@@ -5197,12 +5197,36 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 			for (const p of [target.pid, runner && runner.pid]) if (p > 1) try { process.kill(p, "SIGKILL") } catch {}
 			return out
 		}
+		// IDENTITY BEFORE A SIGNAL, the same way: a planted `sleep` stands for the stranger that took a dead kitty's pid. `stopKitty` of a kitty record
+		// whose start tick is NOT that process's must signal nothing and leave the stranger's `/tmp/kitty-<pid>` (here a file of ours) in place, and
+		// `benchGone` must call that kitty gone; the control, the right tick, must end it, remove the socket, and call it live. No kitty is involved.
+		const identity = (right) => {
+			const d = mkdtempSync(join(rd, "i-")), env = { ...process.env }
+			delete env.CLAUDE_COMM_BENCH
+			const target = spawn("sleep", ["60"], { cwd: d, stdio: "ignore", env })
+			target.on("error", () => {})
+			const tick = target.pid ? startTickOf(target.pid) : null
+			const sock = join(d, "kitty-sock"), kd = join(d, "kitty-dir")
+			writeFileSync(sock, ""); mkdirSync(kd)
+			const rec = { pid: target.pid, tick: tick && (right ? tick : String(Number(tick) + 1)), sock, dir: kd, stopped: false }
+			const goneBefore = !!benchGone({ kittyPid: rec.pid, kittyTick: rec.tick, pid: process.pid, dir: d }, true)
+			if (tick) stopKitty(rec)
+			const out = { armed: !!tick, goneBefore, alive: !!target.pid && procLive(target.pid), sock: existsSync(sock) }
+			if (target.pid > 1) try { process.kill(target.pid, "SIGKILL") } catch {}
+			return out
+		}
+		let idWhy = ""
 		try {
 			const unmarked = trial(false), marked = trial(true)
 			runnerSpares = unmarked.ran && unmarked.targetAlive
 			runnerStrikes = marked.ran && !marked.targetAlive
 			runnerWhy = `runner, unmarked sleep: ran ${unmarked.ran}, survived ${unmarked.targetAlive}; marked sleep (control): ran ${marked.ran}, survived ${marked.targetAlive}`
+			const stranger = identity(false), own = identity(true)
+			stopSpares = stranger.armed && stranger.goneBefore && stranger.alive && stranger.sock
+			stopStrikes = own.armed && !own.goneBefore && !own.alive && !own.sock
+			idWhy = `stopKitty on a record of another start tick: called gone=${stranger.goneBefore}, process survived=${stranger.alive}, its socket kept=${stranger.sock}; the right tick (control): called gone=${own.goneBefore}, survived=${own.alive}, socket kept=${own.sock}`
 		} catch (e) { runnerWhy = `could not run: ${e && e.message}` }
+		if (idWhy) runnerWhy += `; ${idWhy}`
 		try { rmSync(rd, { recursive: true, force: true }) } catch {}
 	}
 	if (benchPane) try { spawnSync("kitten", ["@", "--to", `unix:${benchPane.sock}`, "close-window", "--match", `id:${benchPane.id}`], { timeout: 5000 }) } catch {}
@@ -5211,7 +5235,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	const runnerIn = !!suiteCg && benchRunnerCg === suiteCg, paneIn = !!suiteCg && benchPaneCg === suiteCg, kittyIn = !!suiteCg && benchKittyCg === suiteCg
 	const fmtChain = (c) => (c ? (c.claude ? `claude ${c.claude} above` : c.suite ? "the suite above" : "clean") : "unread")
 	check("A153 a window the bench opens runs in the suite's own cgroup, under no claude session, each control sees what it must, and the runner signals only a kitty that carries the mark",
-		!!b153 && !!benchPane && runnerIn && paneIn && kittyIn && controlLeft && orphaned && plantedFound && !ctrlAbove && runnerSpares && runnerStrikes,
+		!!b153 && !!benchPane && runnerIn && paneIn && kittyIn && controlLeft && orphaned && plantedFound && !ctrlAbove && runnerSpares && runnerStrikes && stopSpares && stopStrikes,
 		!b153 ? "THE ARM COULD NOT RUN: no private kitty bench for this suite"
 		: `suite ${short(suiteCg)}; bench runner ${short(benchRunnerCg)} in it=${runnerIn}; a pane beside it ${short(benchPaneCg)} in it=${paneIn}; the private kitty itself ${short(benchKittyCg)} in it=${kittyIn}; ` +
 		  (controlLeft ? `control (D-Bus ${process.env.DBUS_SESSION_BUS_ADDRESS ? "the session's" : "unset"}): its pane ${short(ctrlPaneCg)}, its runner ${short(ctrlRunnerCg)} - left the suite's cgroup=true`
@@ -5219,7 +5243,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		  `; ancestry (no claude above, the suite not an ancestor): runner ${fmtChain(chains.runner)}, pane ${fmtChain(chains.pane)}, kitty ${fmtChain(chains.kitty)}${ctrlAbove ? `, the control's runner has claude ${ctrlAbove} above` : ""}; ` +
 		  (plantedFound ? "positive control, the same detector on a process under a planted parent named claude finds it=true"
 		   : `CANNOT PROVE THE ANCESTRY LEG, so this does not pass: the detector is blind (${plantedWhy})`) +
-		  `; the runner's mark test (no kitty): spares an unmarked process=${runnerSpares}, strikes a marked one (the control)=${runnerStrikes} (${runnerWhy})`)
+		  `; the runner's mark test (no kitty): spares an unmarked process=${runnerSpares}, strikes a marked one (the control)=${runnerStrikes}; identity before a signal: spares a pid of another start tick=${stopSpares}, ends its own (the control)=${stopStrikes} (${runnerWhy})`)
 }
 
 // A50 — the launcher SPLITS the caller's tab, captures the window id, and marks the window.
