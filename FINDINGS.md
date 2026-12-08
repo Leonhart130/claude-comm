@@ -6651,6 +6651,11 @@ Fix 2 (CHECK 1, 0 B 0 S 5 N): a control that the flag took effect (a one-line mo
 env: the link's URL; without a flag the real one; test mutant `t-noflag`); every tool, not two, from the `sp ace%41` directory (`m-fileurl-team`); the space-path
 `send` judged in the "acts" half only, so a comm defect there is not labelled NOT ARMED (`m-nospace-comm`); two legs carry their armed state (`m-main-on-import-bell`,
 `m-throw-leak`). Not run: each tool in a WRONG mode against its mark.
+Fix 3 (CHECK 2, 0 B 0 S 1 N; written by the leader, CHECK 3 0 B 0 S 1 N): the URL control and a leg's two sends run in ONE helper (`leg155`) from ONE
+leg object, so a leg that loses its flag at the call loses it in its control (`t-noflag`'s leg sharpened, new `t-callnoflag`). **Not caught, measured
+(CHECK 3): an edit INSIDE `leg155` that drops the leg object from its two sends disarms BOTH legs (the flag and NODE_OPTIONS) at once; with
+`m-argv-only-comm` in `bin/` the arm then stays green.** Closing it means the send's own process reporting its module URL (a loader hook): not built,
+stopped by form L (each round found its defect in the previous patch).
 
 **The cap.** The guard cost `comm.mjs` +218 B on a bus at 57 998 of 58 000 (A22). Paid out of whole-line comments only: five `// ──` section
 dividers of ~190 B each cut to ten `─`, 750 B. The bus is 57 466 B. No code changed in that cut. `comm.mjs`'s guard comment was rewritten too, shorter (it

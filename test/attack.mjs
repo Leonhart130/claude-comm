@@ -15716,7 +15716,8 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	// (1c) CHECK-fix1 N1: the legs prove the flag only if it took effect. A one-line module printing its own URL, run through the link: Node's module URL is
 	// the link's under the flag and the real path's without it (the control's own control: the module prints a URL that differs). CHECK-fix2 N1: the control
 	// and the leg's two sends run in ONE helper from ONE leg object (flags + env), so a leg that loses its flag at the call loses it in its control too.
-	// Not caught: an edit INSIDE leg155 that drops `g` from the sends alone (the send's own process cannot report its module URL without a preload).
+	// Not caught (CHECK-fix3 N1, measured): an edit INSIDE leg155 that drops `g` from its two sends disarms BOTH legs at once, the flag's and
+	// NODE_OPTIONS', and `m-argv-only-comm` then survives A155. Closing it needs the send's own process to report its module URL (a loader hook): not built.
 	const u155 = "u.mjs", url155 = (g) => run155([...g.flags, join(L155, u155)], L155, g.env).out.trim()
 	writeFileSync(join(R155, u155), "console.log(import.meta.url)\n")
 	const URL_LINK155 = pathToFileURL(join(L155, u155)).href, URL_REAL155 = pathToFileURL(join(R155, u155)).href
