@@ -9,12 +9,12 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 FINDINGS `#bus-read-in-one-call` (exactly one heading + one sentence; the control moves each value and arms the count rule): LESSONS §22's form O is a
 gate now. A153's `identity()` runs three trials: the stranger read after a 1 s settle (the stop-by-pid race PROVOKED, 50/50 alive at once on ONE core,
 0/50 unpinned: `exchange/pin-settle/PROBE-race153.md`), `own` read at once, a TERM-deaf `own` for the SIGKILL step. REVIEW 1 S (MINE, LESSONS §23) 7 N;
-CHECK-fix1..3 0 S. **Batch 2 RUNNING** (`exchange/mutate-run-2/`, 13 mutants = gather F3's 6 + pin-settle's 7, 15 suites, `--jobs 1`, ~5-6 h, announced
+CHECK-fix1..3 0 S. **Batch 2 RUNNING since 15:18:32, mutate pid 1614466, copies in `/tmp/comm-mutate-pKdCmE`** (`exchange/mutate-run-2/`: `run.sh` setsid-orphaned with the sampler + the <2 500 MB guard, its log `run-sh.log`; wait on the PID, the harness does not track it; 13 mutants = gather F3's 6 + pin-settle's 7, 15 suites, `--jobs 1`, ~5-6 h, announced
 in letter 204: "fin vers 21h-21h30, je t'écris à la fin"). 🔴 Caps: EVERY heavy run of mine `BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000` + `BORNE_DUREE`
 (12-02 rule). Usage protocol (179/180): builders Sonnet `high`, reviews Opus `xhigh`, counts Haiku, a line in `exchange/LANCEMENTS.tsv` BEFORE each launch;
 every builder brief requires one-occurrence replaces and every off-target diff line listed (LESSONS §22). `/tmp` is tmpfs. Wait on a PID, never `pgrep -f`.
 
-1. **FIRST - batch 2's verdicts:** `exchange/mutate-run-2/mutate-out.log` (+ `run-sh.log`, sampler) -> `RESULT.md` as run-1's, FINDINGS `#mutate-copies`;
+1. **FIRST - is batch 2 alive?** `kill -0 1614466` (never `pgrep -f`); when it is gone, read `run-sh.log`'s tail. **Then its verdicts:** `exchange/mutate-run-2/mutate-out.log` (+ `run-sh.log`, sampler) -> `RESULT.md` as run-1's, FINDINGS `#mutate-copies`;
    the A22/A153 detail of a BASELINE (`/tmp/comm-mutate-*/baseline-1.txt`: boot never prints an arm's keys) is the only run evidence of the new text.
    CHECK-fix1 N4: `own-no-sigkill` drops SIGKILL from the bench kitty's stop too - after the batch, read borne's scope line and look for a kitty with
    `CLAUDE_COMM_BENCH=1` left. Then letter 205 to work (the end announced in 204).
