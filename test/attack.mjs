@@ -2171,7 +2171,7 @@ const POINTER_SOURCES = (() => {
 	const moved = [{ ...constants, tokens: READ_CALL_TOKENS + 5_000 }, { ...constants, ratio: BYTES_PER_TOKEN + 0.01 }, { ...constants, budget: BUS_TOTAL_BUDGET + 1_000 }].map((c) => !pinMatches(pinControl, c))
 	const pinSees = pinMatches(pinControl, constants) && moved.every(Boolean) && countsRefused.every(Boolean)
 	const pinHolds = pinMatches(pin, constants)
-	const controlWhy = `positive control, a sentence written from the constants parses back to them=${pinMatches(pinControl, constants)}; the constants moved one value at a time, tokens/ratio/budget each mismatch=${moved.join("/")}; the count rule, two sentences/two headings each refused=${countsRefused.join("/")}${pinSees ? "" : " — THE COMPARISON IS BLIND"}`
+	const controlWhy = `positive control, a sentence written from the constants parses back to them=${pinMatches(pinControl, constants)}; the constants moved one value at a time, tokens/ratio/budget each mismatch=${moved.join("/")}; the count rule, two sentences/two headings each refused=${countsRefused.join("/")}${pinMatches(pinControl, constants) && moved.every(Boolean) ? "" : " — THE COMPARISON IS BLIND"}${countsRefused.every(Boolean) ? "" : " — THE COUNT RULE IS BLIND (a second pin sentence or heading would pass)"}`
 	const pinWhy = !pin
 		? `THE PIN COULD NOT BE READ: ${pinRead.why} — red, never green by default; ${controlWhy}`
 		: `pin FINDINGS.md#bus-read-in-one-call: ${pin.tokens} × ${pin.ratio} = ${pin.budget} B, constants here: ${READ_CALL_TOKENS} × ${BYTES_PER_TOKEN} = ${BUS_TOTAL_BUDGET} B, equal=${pinHolds}; ${controlWhy}`
