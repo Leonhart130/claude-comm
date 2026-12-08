@@ -188,7 +188,9 @@ wait rather than guess. A send to the leader still goes to the leader, with a wa
 session's own process, and a first turn opens a request. `close.mjs --agent <x>`: the same two close a window `launch.mjs` opened, at rest, verified gone, by name in its record. `"caps"` refuses
 a launch past `working`, `windows` or `availableMb`, with the numbers. `"reopen"` opens a closed agent when mail that asks reaches it, from the sender's hook, once, minimized, inside the caps, and a refusal
 tells the owner and the leader; its `"gatherMs"` waits until the oldest such mail has that age, so a burst is one opening, a systemd `--user` timer
-ending it, and a kind in `"now"` (default `["blocked"]`) opens at once (since `2026-11-29.2`, work's 115, `FINDINGS.md#reopen-gather`). `team.mjs --board`: by chief, each member's state, open requests, `done` and `blocked` since your last look, pointers only.
+ending it, and a kind in `"now"` (default `["blocked"]`) opens at once (since `2026-11-29.2`, work's 115, `FINDINGS.md#reopen-gather`). With no live socket
+carried, it opens in the kitty that STARTED first and is not a test bench (a kitty whose own environment holds `CLAUDE_COMM_BENCH=1`), never the first
+socket listed; with only a bench alive it opens none and says so (unreleased, `FINDINGS.md#private-bench`). `team.mjs --board`: by chief, each member's state, open requests, `done` and `blocked` since your last look, pointers only.
 `team.mjs --withdraw <x>` (`FINDINGS.md#withdraw`): the caller's own request on `x` goes - the caller is its session, another's request cannot be named -
 recorded in `.comm/withdrawn.jsonl`, not in the delivery log; a launch over a chief, and a close refused for another's request, print it.
 
