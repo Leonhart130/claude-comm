@@ -8,8 +8,9 @@
  *   (a batch with mutants prints the exact line to type - `setsid -f ... borne ...` - when it refuses. The first line MUTATE writes is
  *   `mutate: pid N, work dir W` (match `^mutate: pid`); in the log of the borne line it comes AFTER any `borne :` lines, because borne writes
  *   first: until `^mutate: pid` appears borne is still waiting (for the machine's heavy-command lock, up to 1 h, or for BORNE_MO of free memory)
- *   and `rien lancé` in the log means nothing ran. While it waits, the handle is BORNE's pid: the first line of `$XDG_RUNTIME_DIR/borne-lourde.lock.qui`
- *   (`<project>/<dir> · pid <pid> · ...`), written once borne holds the lock - before that the file names the holder of the lock, not you.)
+ *   and `rien lancé` in the log means nothing ran. While borne waits for the LOCK there is no handle on it: `$XDG_RUNTIME_DIR/borne-lourde.lock.qui`
+ *   names the lock's HOLDER, another command (CHECK-fix3 N3: in use at 09:33 on 12-08); once borne holds the lock its first line
+ *   (`<project>/<dir> · pid <pid> · ...`) names THIS borne, the handle while it waits only for memory.)
  *
  * <mutants.json> is `[{ "name", "file", "find", "replace", "arm", "leg" }, ...]`. `file` is relative to the repo, `find` is the
  * source bytes EXACTLY as they sit in the file - in `install.mjs` the stub is a template literal, so its `${` is
@@ -78,9 +79,11 @@
  * another repository); `CLAUDE_COMM_*` are kept - none points at a window or a pid, and the arms set or delete the ones they read.
  * 🔴 NO HANDLE ON THE LEADER'S SESSION EITHER (fix rounds 2-3, CHECK N3 / CHECK-fix2 N5): every name starting `CLAUDE` (`CLAUDE_PID`,
  * `CLAUDECODE`, `CLAUDE_CODE_*` - among them the messaging socket and its token, a live handle on the session that started the batch - and
- * whatever Claude Code names next, e.g. `CLAUDE_EFFORT`) is dropped from every suite's environment, and so from every bench pane, EXCEPT an
+ * any other name under that prefix, e.g. `CLAUDE_EFFORT`) is dropped from every suite's environment, and so from every bench pane, EXCEPT an
  * ALLOW-list: `CLAUDE_COMM_*` and the two names this repo's own code reads (grep of bin/ test/ install.mjs: `CLAUDE_CONFIG_DIR` - who.mjs,
- * wake.mjs, install.mjs, the arms - and `CLAUDE_PROJECT_DIR` - install.mjs, boot.mjs's hook command, the arms). A mutant that got a real
+ * wake.mjs, install.mjs, the arms - and `CLAUDE_PROJECT_DIR` - install.mjs, boot.mjs's hook command, the arms).
+ * The boundary is that PREFIX: Claude Code also sets names outside it (CHECK-fix3 N2, names compared: `AI_AGENT`, `GIT_EDITOR`,
+ * `COREPACK_ENABLE_AUTO_PIN`, `NoDefaultCurrentDirectoryInExePath` - none a socket or a token, none read by this repo), and those pass. A mutant that got a real
  * `claude` started in a bench pane would otherwise hand it that socket. NAMES only are ever printed, here, in the output and in the reports:
  * never a value.
  * 🔴 A CONTROL RUNS BEFORE EVERY BATCH: a child is spawned with the exact environment a suite gets and the batch REFUSES unless that
@@ -115,7 +118,8 @@
  * copy or suite.
  *
  * WALL TIME, measured: a suite is 1 320 s alone (`exchange/ram-2/summary.json`, durationS) and 1 226-1 493 s inside a batch (`exchange/ram-4/
- * mutate-out.txt`; 1 226 s was anykitty-null), at `BORNE_MAX=2G`, `--jobs 1`. The start prints the estimate for THIS batch at 1 493 s a suite, and the printed line's
+ * mutate-out.txt`; 1 226 s was anykitty-null) - ram-2 at `BORNE_MAX=3G`, ram-4 at 5G with `--jobs 3`: NO suite has been timed at 2G with one job,
+ * the first measured batch is. The start prints the estimate for THIS batch at 1 493 s a suite, and the printed line's
  * `BORNE_DUREE` (runs x timeout + 2500, where borne's default 3 h would stop the scope and print nothing) holds it.
  *
  * REVIEW #15 §4, measured both ways, and each is now refused rather than trusted:
@@ -287,8 +291,8 @@ if (mutants.length && owners.length) {
 		"  A suite resolves a window by ancestry; with a window above it, a mutant of a guard that keeps it off that window can act on it.\n" +
 		"  There is no override. Type, from anywhere. The first line MUTATE writes to that log is `mutate: pid N, work dir W` (grep '^mutate: pid'); it comes AFTER any\n" +
 		"  `borne :` lines, because borne writes first: until it appears borne is WAITING (for the heavy-command lock, up to 1 h, or for BORNE_MO of free memory), and\n" +
-		"  `rien lancé` in the log means nothing ran. While it waits the handle is BORNE's pid, the first line of $XDG_RUNTIME_DIR/borne-lourde.lock.qui (it names the\n" +
-		"  holder of the lock until borne has taken it); once the mutate pid line is there, wait on that pid:\n" +
+		"  `rien lancé` in the log means nothing ran. While borne waits for the LOCK there is no handle on it ($XDG_RUNTIME_DIR/borne-lourde.lock.qui names the\n" +
+		"  lock's holder, another command); once borne holds it, that file's first line names this borne; once the mutate pid line is there, wait on that pid:\n" +
 		`    ${batchLine}\n` +
 		`  (${lineEstimate}; BORNE_DUREE = ${lineRuns} runs x ${lineTimeout} s + 2500.)\n` +
 		"  To see this verdict first, with no suite run (--check runs the refusal, the spec, the arms' existence and the environment control only; no borne in its line,\n" +

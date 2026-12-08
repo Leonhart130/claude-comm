@@ -6569,8 +6569,8 @@ read in `exchange/ram-4`'s baseline output (`/tmp/comm-mutate-2Oz5B0/baseline.tx
    disagree with itself, so it is the only load control), `BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000`, `BORNE_DUREE` = runs x timeout +
    2500, the spec as an absolute path, a log named per batch. The first line MUTATE writes is `mutate: pid N, work dir W` (`^mutate: pid`); under the borne line it comes AFTER any `borne :`
    lines, so until it appears borne is waiting (the heavy-command lock, up to 1 h, or `BORNE_MO` of free memory), `rien lancé` means nothing
-   ran, and the handle meanwhile is borne's pid: the first line of `$XDG_RUNTIME_DIR/borne-lourde.lock.qui` once borne holds the lock (before
-   that the file names the holder). Wait on a pid, never `pgrep -f`. `--check`'s
+   ran. While borne waits for the LOCK there is no handle on it (`$XDG_RUNTIME_DIR/borne-lourde.lock.qui` names the lock's holder, another
+   command: CHECK-fix3 N3); once borne holds the lock, that file's first line names this borne. Wait on a pid, never `pgrep -f`. `--check`'s
    own line is `setsid -f` without borne: it runs no suite, and no cost is claimed for it. `--suite` (the tool's own probes only) must name a
    tracked file inside the checkout, prints `suite: <path>` at the start and the verdict, marks every row PROBE, and the batch never exits 0.
    Non-arm `✗` lines are kept: printed as baseline faults, as collateral next to a mutant's row, and `THE SELF-SCAN IS BROKEN` makes a
@@ -6580,8 +6580,8 @@ read in `exchange/ram-4`'s baseline output (`/tmp/comm-mutate-2Oz5B0/baseline.tx
    `theBenchAloneIsListedWhereTheOldCodeWouldHaveTakenIt=true; reopenFromTheBenchAloneTakesNoSocket=false` (contiguous: `legS3` inserts the control key then the leg key, printed
    `k=v` joined by `; `), `theOtherKittyLivesAndBothAreListedExactly=true; reopenFallsIntoNoBenchButTheOtherKitty=false` (read from
    `attack.mjs:9248-9250`, not measurable in ram-4: the control was renamed after it), `unmarked sleep: ran true, survived false`,
-   `process survived=false, its socket kept=false`, `answered 0, the planted parent is`; each occurs once in its ram-4 mutant file and 0 times in the
-   baseline's. A leg that a baseline's block of the arm prints too names no property, and a mutant whose leg occurs in ANY baseline's block is
+   `process survived=false, its socket kept=false`, `answered 0, the planted parent is`; each MEASURED one (all but anykitty-null's) occurs once in
+   its ram-4 mutant file and 0 times in the baseline's. A leg that a baseline's block of the arm prints too names no property, and a mutant whose leg occurs in ANY baseline's block is
    WRONGLEG. A spec key outside `name, file, find, replace, arm, leg` is refused (a `"baseline": true` turned a mutant into a never-mutated
    baseline that the summary still counted).
 5. **The walk fails closed, and the suites carry no handle on the leader's session** (round 2). A hop other than pid 1 whose `stat` or
