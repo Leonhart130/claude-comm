@@ -1702,7 +1702,7 @@ const sayNested = () => {
 		// '<dir>/.claude' made THROUGH a link is another agent's, or outside the root, and the line for the other shapes never reaches
 		// green - the folder is what is replaced. A link on the way to it (an ancestor, or a roster path that names the root by its
 		// link) is not that: replacing '<dir>' there deletes the leader's REAL folder. The real path is what the roster must name -
-		// unless that real folder speaks for ANOTHER agent (round 10, REVIEW-notice-cut-9 S1): the edit would put two ids on one folder,
+		// unless that real folder IS ANOTHER agent's (round 10, REVIEW-notice-cut-9 S1; asked of the roster, round 11): the edit would put two ids on one folder,
 		// the stub of which speaks for whichever is listed first, and install says green with one of them dead. Then the leader needs a
 		// folder of its own. And never of the project ROOT (round 10, S2): a root passed to install through a link is the path every
 		// printed install line repeats, and replacing it deletes the project's address, not a link of the leader's.
@@ -1711,12 +1711,20 @@ const sayNested = () => {
 		try { dirIsLink = lstatSync(dir).isSymbolicLink() } catch {}
 		const viaLink = realDir !== null && !dirIsLink && realDir !== resolve(realRoot, cfg.agents[id] || ".")
 		const realRel = realDir !== null && (realDir === realRoot || realDir.startsWith(realRoot + sep)) ? relative(realRoot, realDir) || "." : null
+		// round 11 (REVIEW-notice-cut-10 S1): whose folder it is is asked of the ROSTER - another id whose folder IS realDir - and never
+		// of where the leader's .claude resolves (round 10's reading: the edit stayed on offer when the other agent's .claude was dead, and
+		// "the folder of 'api'" was said of the leader's own folder when only its .claude led into api's). Fix round 1 (REVIEW-notice-cut-11
+		// S1): "IS" is the bus's LEXICAL rule (`whoami`, bin/comm.mjs; `speaksFor` above): the roster path resolved from the real root, no
+		// realpath - the edit puts two ids on one folder only when both resolve to it THAT way; an id that merely realpaths there is an alias
+		// install names on its own line
+		const ownerOf = (me, real) => Object.keys(cfg.agents).find((o) => o !== me && resolve(realRoot, cfg.agents[o] || ".") === real) ?? null
+		const owner = id === cfg.leader && viaLink ? ownerOf(id, realDir) : null
 		if (id === cfg.leader) console.error(`      it is this project's leader ("leader" in ${shq(cfgPath)}): it cannot be taken off the roster - ` +
-			(dirIsLink && realDir !== null && dir !== ROOT ? `give it a real folder at ${shq(dir)} (it is a link to ${shq(realDir)}) and a .claude of its own there`
+			(dirIsLink && realDir !== null && dir !== ROOT ? `give it a real folder at ${shq(dir)} (it is a link to ${shq(realDir)}): remove the link itself with rm ${shq(dir)} (no -r, no trailing slash), make the real folder, and a .claude of its own there`
 				: kind === "nested" ? `move ${shq(join(met, ".comm"))} aside (it holds that project's mail)`
-				: viaLink && kind === "alias" && why !== null && why !== id ? `its folder ${shq(dir)} is reached through a link and is really ${shq(realDir)}, the folder of ${shq(why)}, another agent of this roster: it cannot be the leader's too, so give the leader a real folder of its own inside ${shq(ROOT)} and name it under "agents" in ${shq(cfgPath)}`
+				: owner !== null ? `its folder ${shq(dir)} is reached through a link and is really ${shq(realDir)}, the folder of ${shq(owner)}, another agent of this roster: it cannot be the leader's too, so make a NEW folder for the leader inside ${shq(ROOT)}, leave ${shq(dir)} as it is, and name the new folder under "agents" in ${shq(cfgPath)}`
 				: viaLink && realRel !== null ? `its folder ${shq(dir)} is reached through a link and is really ${shq(realDir)}: in ${shq(cfgPath)} change ${JSON.stringify(id)} under "agents" from ${JSON.stringify(cfg.agents[id])} to ${JSON.stringify(realRel)}, and give it a .claude of its own there`
-				: viaLink ? `its folder ${shq(dir)} is reached through a link and is really ${shq(realDir)}, outside ${shq(ROOT)}: no edit inside this project makes that folder its own, so give the leader a real folder inside ${shq(ROOT)} and name it under "agents" in ${shq(cfgPath)}`
+				: viaLink ? `its folder ${shq(dir)} is reached through a link and is really ${shq(realDir)}, outside ${shq(ROOT)}: no edit inside this project makes that folder its own, so make a NEW folder for the leader inside ${shq(ROOT)}, leave ${shq(dir)} as it is, and name the new folder under "agents" in ${shq(cfgPath)}`
 				: `give it a .claude of its own: a real folder at ${shq(join(dir, ".claude"))}, not a link`) + `, then install again:`)
 		else {
 			console.error(`      1. take it off THIS roster - no command does that: remove ${JSON.stringify(id)} from "agents"` +
