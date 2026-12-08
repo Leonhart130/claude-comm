@@ -404,6 +404,25 @@ function liveSock(v, kit = "") {
 	const s = String(v || "").replace(/^\//, "unix:/")
 	return s && spawnSync(join(kit, "kitten"), ["@", "--to", s, "ls"], { stdio: "ignore", timeout: KITTEN_MS }).status === 0 ? s : null
 }
+/**
+ * "ANY KITTY", WHEN NONE IS AMBIENT (review of the private bench, 2026-12-08, S3). The first socket `wake.windows()` listed was taken - and a
+ * test suite's PRIVATE kitty (its bench, `FINDINGS.md#private-bench`) is a socket in the same /tmp: tmpfs lists the NEWEST first, so a real
+ * agent reopened while a suite ran opened as a window of the suite's kitty, in its cgroup and its temp registry, and died with the suite.
+ * So: a kitty whose own environment holds CLAUDE_COMM_BENCH=1 (set at its spawn, read from /proc, gone with no window to lose it) is never
+ * taken; among the others the one whose process STARTED FIRST is (stat field 22 - the owner's session kitty, not a newer helper), never
+ * the directory's order. A pid whose stat or environ cannot be read sorts AFTER every readable one: it is not skipped, and it is not trusted.
+ */
+function anyKitty() {
+	const socks = [...new Set(wake.windows().map((w) => w.sock))]
+	const facts = socks.map((s, i) => {
+		const pid = Number((/^\/tmp\/kitty-(\d+)$/.exec(s) || [])[1])
+		let bench = false, start = Infinity
+		try { bench = readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").includes("CLAUDE_COMM_BENCH=1") } catch {}
+		try { const t = readFileSync(`/proc/${pid}/stat`, "utf8"); start = Number(t.slice(t.lastIndexOf(")") + 2).split(" ")[19]) || Infinity } catch {}
+		return { s, i, bench, start }
+	})
+	return facts.filter((f) => !f.bench).sort((a, b) => (a.start === b.start ? a.i - b.i : a.start < b.start ? -1 : 1))[0]?.s || null
+}
 function hhmm(t) { const d = new Date(t); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` }
 
 /**
@@ -562,7 +581,7 @@ const argv = [join(HERE, "launch.mjs"), agent, "--reopen", "--model", String(d.m
 // A timer's run has no kitty around it, and this may have outlived its hook's session: any kitty of this user's will do, the window is minimized.
 const env = { ...process.env }, sock = liveSock(env.KITTY_LISTEN_ON)
 if (sock) env.KITTY_LISTEN_ON = sock
-else { const w = wake.windows()[0]; if (w) env.KITTY_LISTEN_ON = `unix:${w.sock}`; else delete env.KITTY_LISTEN_ON }
+else { const s = anyKitty(); if (s) env.KITTY_LISTEN_ON = `unix:${s}`; else delete env.KITTY_LISTEN_ON }
 
 // The project's lock goes before anybody is told: a teller gathers for seconds, and the next in the queue is what it is gathering.
 let lock = null
