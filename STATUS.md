@@ -20,7 +20,10 @@ Agent ids to resume: `exchange/agent-ids.tsv`.
      snapshot's false red on a LIVE main tree (`exchange/`, `.comm/` runtime written during the gate). Form L: remove before you add.
    - **leak-stream fix 2 `42c353f`**: CHECK-fix2 by the review-1 reviewer on `frozen3` -> `CHECK-fix2-leak-stream.md`. 🔴 A159's cut peaks 221 MB
      (was 63): a new term inside the gate. Never delete `frozen1`/`frozen2`/`frozen3` while a process may read them.
-   - **status-unreadable `51e7eca`**: review 1 RESUMED -> `exchange/status-unreadable/REVIEW-1-status-unreadable.md`, then a disposition. Its arm's 4 runs
+   - **status-unreadable `51e7eca`**: review 1 = **0 B 3 S 5 N** (S1 `existsSync` calls EACCES-through-a-dir "absent", S2 the arm checks the close's words
+     not its refusal, S3 `chmod u+r` for EISDIR) -> `DISPOSITION-review-1.md` -> **fix 1 by a Sonnet builder** (`BRIEF-build-fix1.md`, 6 mutants, prove-red
+     under borne) -> `BUILD-fix1-status-unreadable.md` -> CHECK-fix1 by the same reviewer. N1 (a FIFO hangs boot) and N3 (leak-check skips an
+     unreadable file in silence) carried. Its arm's 4 runs
      JUDGED: green ✓, each mutant ✗ on its own conjunct, peak 108 MB (`exchange/status-unreadable/ARM-RUNS.md`).
    - **unknown-flags build 1** -> `BUILD-unknown-flags-1.md` -> an Opus xhigh review 1 (fresh) on a frozen clone.
    - A report missing at boot, its agent not resumable: launch fresh from the same brief.
