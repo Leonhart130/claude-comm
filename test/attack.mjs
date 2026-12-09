@@ -11175,7 +11175,16 @@ else fs.appendFileSync(told,line+"\\n")
 		const noWin = laun("e1", "--minimized")
 		ok124.refuseStopsTheLaunchWithNoWindow = refused(noWin, says) && /Nothing was opened/.test(noWin.stderr) && fkLaunches().length === 0
 		ok124.andItsPrintAlike = refused(laun("e1", "--print"), says)
-		ok124.noFlagPassesIt = refused(laun("e1", "--print", "--force"), says)
+		// "no flag past it", per REAL flag of launch (KNOWN/VALUED, bin/launch.mjs:96): --model --effort --os-window ride every `laun`, --minimized and --print the two keys above,
+		// --reopen is its own disjunct (theLaunchLooksOnAReopeningToo). --prompt on an ORDINARY launch and the default PANE launch (no --os-window) had no leg: a gate made
+		// `!prompt && ...` left A124 green (review 1 S1, measured). The gate (launch.mjs:346) comes before the placement refusal (:393), so a pane launch reads it too.
+		ok124.aPromptDoesNotPassIt = refused(laun("e1", "--print", "--prompt", "go"), says)
+		ok124.norAPaneLaunch = refused(benchFree(S2.boss, [process.execPath, P2.bin("launch.mjs"), "e1", ...T, "--print"], envK), says)
+		// launch has no `--force` (never had): since unknown-flags (A162) its parse refuses it, BEFORE the usage gate, with exit 2 and the flag named. This leg reddens if launch
+		// grows a --force (the parse would let it through to the usage refusal, whose words it must NOT read); it says nothing of the real flags (the legs above do).
+		// Nothing passed: no launch JSON on stdout (a `--print` call never spawns, so the fake kitten's count could not redden here - review 1 N4).
+		const forced = laun("e1", "--print", "--force")
+		ok124.launchHasNoForceFlagSoItsParseRefusesIt = forced.status === 2 && /unknown flag --force\b/.test(forced.stderr || "") && !says.test(forced.stderr || "") && !/"agent":/.test(forced.stdout || "")
 		ok124.aPlainShellToo = refused(noSession([process.execPath, P2.bin("launch.mjs"), "e1", ...T, "--os-window", "--print"], { cwd: P2.r }), says)
 		usage2({ week: 98, refuse: true, agents: { e1: { week: 10 } } }); reading(50)
 		ok124.itIsTheLaunchedAgentsThreshold = refused(laun("e1", "--print"), /threshold for 'e1' is 10 %/) && passes(laun("x1", "--print"), "x1")
@@ -11197,7 +11206,7 @@ else fs.appendFileSync(told,line+"\\n")
 		usage2({ wek: 98 })
 		ok124.aMisspeltThresholdIsSaidAtTheStart = /"usage" has "wek"/.test(spawnSync(process.execPath, [P2.bin("team.mjs")], { cwd: P2.r, encoding: "utf8", env: envK }).stdout)
 		rmSync(usageFile, { force: true }); reset2(P2.cfg)
-		check("A124 at its usage threshold, or with no reading under 30 min old, a reopening is refused and its leader told once per window, the owner not; \"refuse\" holds a launch to the same, with no flag past it; a threshold alone stays advice",
+		check("A124 at its usage threshold, or with no reading under 30 min old, a reopening is refused and its leader told once per window, the owner not; \"refuse\" holds a launch to the same, and launch has no flag past it (per real flag, --prompt and a pane launch included; a --force it never had is refused by its parse: exit 2, no launch printed); a threshold alone stays advice",
 			Object.values(ok124).every(Boolean), Object.entries(ok124).map(([k, v]) => `${k}=${!!v}`).join("; "))
 	}
 
@@ -16496,11 +16505,25 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	// is expected to change the fixture; ctlRe = what the control's OWN outcome says (asserted, N1); stops = where the fixture stops before any act (the leg cannot see "before any
 	// act" past it); code = the tool's usage code; cls = the other classes of bad call, each [args, the text that names the token] (the control's args plus one bad token)
 	const ctlB = ["--root", BR, "--field", NOFIELD, "--json"]
+	// THE WORLD THE SUITE RUNS IN, measured once (12-09: the gate runs from boot, from a claude session, and relay, close and team refuse differently there than in a bare shell;
+	// every earlier green of this arm ran orphaned, `setsid -f`, so the controls assumed no session above the suite - form B). By the SAME rule the tools use: sessionPid() of
+	// bin/session-registry.mjs (the nearest ancestor whose argv[0] is `claude`; relay.mjs:119 imports it and :635 calls it; team.mjs:66 calls it in callerOf, which close's control reaches through close.mjs:275 - close.mjs:356 is the SELF-close path) - not a copy of it.
+	// For each of relay, close and team the control expects the refusal of THAT world, ONE text, never "either": the other world's text must redden it.
+	// A session this arm has no text for (a `claude` above that one: relay, close and team refuse in other words; a `claude -p`: relay does, relay.mjs:644 - both measured, review 1 N2) is NOT ARMED: a RED line
+	// that says so, never a green and never a tool's fault.
+	const { sessionPid: sp162 } = await import(pathToFileURL(join(PKG, "bin", "session-registry.mjs")).href)
+	const world162 = sp162()
+	const ppid162 = (pid) => { try { const st = readFileSync(`/proc/${pid}/stat`, "utf8"); return Number(st.slice(st.lastIndexOf(")") + 2).split(" ")[1]) || 0 } catch { return 0 } }
+	const cmd162 = (pid) => { try { return readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0") } catch { return [] } }
+	const nested162 = world162 > 0 && ppid162(world162) > 1 && sp162(ppid162(world162)) > 0
+	const print162 = world162 > 0 && (cmd162(world162).includes("-p") || cmd162(world162).includes("--print"))
+	const worldKnown162 = !nested162 && !print162
+	const worldText162 = world162 ? `in-session(pid ${world162}${nested162 ? ", with another claude above it" : ""}${print162 ? ", a claude -p run" : ""})` : "no-session"
 	const W162 = [
-		{ k: "relay", t: "relay", ctl: ["--dry-run", "--say", "x"], add: ["--status"], typo: ["--dry-run", "--sya", "x"], bad: "--sya", ctlRe: /not running inside a claude session/, stops: "no claude above it: the arming refuses",
+		{ k: "relay", t: "relay", ctl: ["--dry-run", "--say", "x"], add: ["--status"], typo: ["--dry-run", "--sya", "x"], bad: "--sya", ctlRe: world162 ? /the session registry cannot name this session's transcript/ : /not running inside a claude session/, stops: world162 ? "the registry cannot name the session: the arming refuses" : "no claude above it: the arming refuses",
 			cls: { Bare: [[["--dry-run", "--say", "x", "status"], "unexpected argument status"], [["cancel"], "unexpected argument cancel"]], Dash: [[["—status"], "—status starts with an em dash, not"], [["--dry-run", "–say", "x"], "–say starts with an en dash"]],
 				Mode: [[["--dry-run", "--say", "x", "--by", "leader"], "unknown flag --by in this call"], [["--dry-run", "--reap", "/x"], "unknown flag --reap in this call"]], Eaten: [[["--dry-run", "--say"], "--say needs a value"]] } },
-		{ k: "close", t: "close", ctl: ["--agent", "app", "--dry-run"], add: ["--status"], typo: ["--agnt", "app", "--dry-run"], bad: "--agnt", ctlRe: /REFUSING: no session here to prove who asks/, stops: "no session to prove who asks",
+		{ k: "close", t: "close", ctl: ["--agent", "app", "--dry-run"], add: ["--status"], typo: ["--agnt", "app", "--dry-run"], bad: "--agnt", ctlRe: world162 ? new RegExp(`REFUSING to close 'app': this session \\(pid ${world162}\\) is no agent of this project`) : /REFUSING: no session here to prove who asks/, stops: world162 ? "a session that is no agent of the project" : "no session to prove who asks",
 			cls: { Bare: [[["--agent", "app", "--dry-run", "app"], "unexpected argument app"], [["app"], "unexpected argument app"]], Dash: [[["–dry-run"], "–dry-run starts with an en dash, not"], [["--agent", "app", "—dry-run"], "—dry-run starts with an em dash"]] } },
 		{ k: "wake", t: "wake", ctl: ["--root", P, "--dry-run"], add: ["--status"], typo: ["--rot", P, "--dry-run"], bad: "--rot", acts: true, ctlRe: /nothing is waiting for anyone else/,
 			cls: { Bare: [[["app", "--root", P, "--dry-run"], "unexpected argument app"]], Dash: [[["--root", P, "—dry-run"], "—dry-run starts with an em dash"]], Eaten: [[["--root", P, "--dry-run", "--agent"], "--agent needs a value"]] } },
@@ -16518,7 +16541,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 			cls: { Bare: [[["--peer", "peer162", "--ref", join(EX, "peer162", "out", "X.md"), "--exchange", EX, "--print-text", "status"], "unexpected argument status"]], Dash: [[["--peer", "peer162", "--ref", join(EX, "peer162", "out", "X.md"), "--exchange", EX, "--print-text", "—force"], "—force starts with an em dash"]] } },
 		{ k: "claim", t: "claim", ctl: ["take", "port:162", "--purpose", "a162", "--agent", "app", "--pid", String(process.pid), "--root", P], bctl: ["take", "port:1621", "--purpose", "a162", "--agent", "app", "--pid", String(process.pid), "--root", P], add: ["--status"], typo: ["take", "port:1621", "--purpse", "a162", "--agent", "app", "--pid", String(process.pid), "--root", P], bad: "--purpse", acts: true, cwd: join(P, "app"), ctlRe: /^claimed port:162/,
 			cls: { Bare: [[["take", "port:1621", "extra", "--purpose", "a162", "--agent", "app", "--pid", String(process.pid), "--root", P], "unexpected argument extra"]], Dash: [[["take", "port:1621", "--purpose", "a162", "--agent", "app", "--pid", String(process.pid), "--root", P, "—force"], "—force starts with an em dash"]] } },
-		{ k: "team", t: "team", ctl: ["--withdraw", "app"], add: ["--status"], typo: ["--withdrw", "app"], bad: "--withdrw", ctlRe: /nothing withdrawn - this is no session/, stops: "no session: nothing is withdrawn",
+		{ k: "team", t: "team", ctl: ["--withdraw", "app"], add: ["--status"], typo: ["--withdrw", "app"], bad: "--withdrw", ctlRe: world162 ? new RegExp(`nothing withdrawn - this session \\(pid ${world162}\\) is no agent of this project`) : /nothing withdrawn - this is no session/, stops: world162 ? "a session that is no agent: nothing is withdrawn" : "no session: nothing is withdrawn",
 			cls: { Bare: [[["app"], "unexpected argument app"], [["--withdraw", "app", "extra"], "unexpected argument extra"]], Dash: [[["—board"], "—board starts with an em dash"]] } },
 		{ k: "ledger", t: "ledger", ctl: ["record", "start", "--agent", "app", "--root", P, "--quiet"], add: ["--status"], typo: ["record", "start", "--agnt", "app", "--root", P, "--quiet"], bad: "--agnt", acts: true, code: 64, ctlRe: /^$/,
 			cls: { Bare: [[["recrod", "start", "--agent", "app", "--root", P, "--quiet"], "unexpected argument recrod"], [["record", "start", "extra", "--agent", "app", "--root", P, "--quiet"], "unexpected argument extra"]], Dash: [[["record", "start", "--agent", "app", "--root", P, "--quiet", "—json"], "—json starts with an em dash"]] } },
@@ -16559,8 +16582,8 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 			`${k}NothingDone=${l.wanted || l.stops === undefined ? l.still : l.still ? `n/a: the fixture stops at "${l.stops}"` : false}`,
 			...(l.wanted ? [`${k}ControlActed=${l.acted}`] : []), ...(k === "wake" ? [`wakeAskedThePlantedSocket=${l.sock}`] : [])].join("; ") })
 	check("A162 a tool that acts refuses what its parse does not consume (an unknown flag, a bare word, an en dash for --, a flag of another mode, a missing value), and does nothing - with a control that reaches its own outcome",
-		hooksInFixture && sockPlanted && Object.keys(legs162).every(leg162) && Object.keys(legs162).length === W162.length,
-		`${hooksInFixture ? "" : `NOT ARMED: git's hooks folder for the fixture is ${JSON.stringify((hd162.stdout || "").trim())}, outside it; `}${sockPlanted ? "" : `NOT ARMED: ${SOCK162} could not be planted, so wake's control cannot ask the recorder anything; `}` +
+		hooksInFixture && sockPlanted && worldKnown162 && Object.keys(legs162).every(leg162) && Object.keys(legs162).length === W162.length,
+		`world=${worldText162}; ${worldKnown162 ? "" : `NOT ARMED: this arm has no expected refusal for relay, close and team under a claude above a claude, nor for relay under a claude -p (each refuses there in other words); `}${hooksInFixture ? "" : `NOT ARMED: git's hooks folder for the fixture is ${JSON.stringify((hd162.stdout || "").trim())}, outside it; `}${sockPlanted ? "" : `NOT ARMED: ${SOCK162} could not be planted, so wake's control cannot ask the recorder anything; `}` +
 		`${names162.join("; ")}; ` + `${Object.keys(legs162).map(text162).join(" | ")}`)
 }
 
