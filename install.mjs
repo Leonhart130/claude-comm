@@ -2,7 +2,8 @@
 /**
  * Claude Toolbox installer — wires the bus into a hub-and-spoke project.
  *
- *   node install.mjs [<project-root>] [--check] [--add-agent <name>[=<dir>]]...
+ *   node install.mjs [<project-root>] [--check]
+ *   node install.mjs [<project-root>] --add-agent <name>[=<dir>] [--add-agent ...]   (not with --check)
  *   node install.mjs --release <label>          (stamps the kit's own CHANGELOG; nothing beside it)
  *
  * The root may stand anywhere among the options; none means the current folder. Anything else is
@@ -59,7 +60,7 @@ const ARGV = (() => {
 		if (x === "--release") {
 			if (release) refuse("--release given twice")
 			const v = a[i + 1]
-			release = { label: v !== undefined && v !== "" && !v.startsWith("-") ? (i++, v) : undefined }
+			release = { label: v !== undefined && !v.startsWith("-") ? (i++, v) : undefined }   // "" is an empty LABEL: "needs a label" below (CHECK-fix2 CN-3)
 			continue
 		}
 		if (x === "--add-agent") {
@@ -1435,16 +1436,17 @@ if (!existsSync(cfgPath)) {
 	// which makes a SECOND bus nested inside the project. So the root's ancestors are looked at first: one that is a project is named,
 	// with its line when nothing else depends on the root (an `--add-agent <dir>` is read FROM the root, so then only its name). The init
 	// line stays, second and said for what it does: a project deliberately nested in another is possible (0 of the 14 under ~/Dev, 12-09).
-	let owner = null
-	for (let up = dirname(ROOT); ; up = dirname(up)) {
-		if (existsSync(join(up, ".comm", "config.json"))) { owner = up; break }
-		if (dirname(up) === up) break
-	}
+	// Both spellings are walked (CHECK-fix2 CS2-2): a root given through a LINK to an agent's folder has no project above its lexical
+	// path, and its init line, followed, made `.comm` in the real folder - a nested bus - so the real path's ancestors are walked too,
+	// lexical-or-canonical as --add-agent's containment. A root that does not exist says so (CN-1), before the project it would be in.
+	const ownerAbove = (start) => { for (let up = dirname(start); ; up = dirname(up)) { if (existsSync(join(up, ".comm", "config.json"))) return up; if (dirname(up) === up) return null } }
+	const owner = ownerAbove(ROOT) || (FILE_ROOT !== ROOT ? ownerAbove(FILE_ROOT) : null)
 	if (owner) {
-		console.error(`✗ no .comm/config.json at ${ROOT}: it is inside the project at ${owner}, and install works on a project's root\n` +
+		const gone = !existsSync(ROOT)
+		console.error(`✗ no .comm/config.json at ${ROOT}: ${gone ? `it does not exist, and would be inside the project at ${owner}` : `it is inside the project at ${owner}`}, and install works on a project's root\n` +
 			(ARGV.add.length ? `  give ${shq(owner)} as the root (an --add-agent <dir> is read from the root)`
 				: `  run:  node ${shq(join(HERE, "install.mjs"))} ${shq(owner)}${CHECK ? " --check" : ""}`) +
-			`\n  (only to make this folder a SECOND project, its own bus nested inside that one: cd ${shq(ROOT)} && node ${shq(join(HERE, "bin/comm.mjs"))} init)`)
+			(gone ? "" : `\n  (only to make this folder a SECOND project, its own bus nested inside that one: cd ${shq(ROOT)} && node ${shq(join(HERE, "bin/comm.mjs"))} init)`))
 		process.exit(1)
 	}
 	console.error(`✗ no .comm/config.json at ${ROOT}\n  run:  cd ${shq(ROOT)} && node ${shq(join(HERE, "bin/comm.mjs"))} init`)
