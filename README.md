@@ -128,6 +128,8 @@ node /path/to/claude-comm/install.mjs . --check  # gate: fails on drift, or on a
 
 Hooks land in each repo's `.claude/settings.json` (existing keys and unrelated hooks preserved;
 `settings.local.json` is never touched). `.comm/` is added to `.gitignore` — it is live state.
+The project's path is written into its files by its REAL path (a root reached through a symlink is resolved), so `--check`
+gives the same answer whichever spelling of the root it is given (`FINDINGS.md#root-spelling`).
 
 ⚠️ Hooks are read at session start, so **an already-running agent picks them up on its next launch.**
 

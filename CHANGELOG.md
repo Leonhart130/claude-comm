@@ -60,6 +60,12 @@ already have.
 
 
 
+
+## 2026-11-29.7 — bus print `d694d17b91ca` — 2026-12-09
+
+- **`install --check` now judges your project, not the spelling of its path.** When a project's folder is reached through a symlink (`~/proj` a link to `/data/proj`), installing by one path and checking by the other read DRIFT on a project that was current, and the printed fix only moved the red to the other path. Install now writes the project's real path into `.comm/README.md` and the leader's `SKILL.md`, so `--check` agrees by either path. A project installed through a link before this release reads DRIFT once after it; one install, by either path, clears it for both. A project installed by its real path sees no change.
+- **The `--add-agent` line in the leader's skill now names the project by its real path**, and a folder given through a link to the same project counts as inside it (it was refused as "outside"). The roster in `.comm/config.json` keeps the folder as given, unless it reaches the project only through a link: then it holds the folder's path inside the project, the one its hooks are found from. Only whoever runs `install` sees these lines.
+
 ## 2026-11-29.6 — bus print `f407fa123045` — 2026-12-08
 
 - **A bus tool run by a path that goes through a symlink now does its work.** Until this release, `node <a path through a link>/.comm/bin/comm.mjs send <agent> --ref <file>` exited 0, printed nothing and sent nothing - no message, no error. The same held for `team.mjs`, `wake.mjs`, `usage.mjs`, `relay-due.mjs`, `relay-guard.mjs`, `session-registry.mjs` and `restart-signal.mjs`, and for `restart-signal.mjs` run from a real folder whose name holds a space or a `%`. Your hooks were never affected: they reach the bus by its real path. Run by `node .comm/bin/comm.mjs` from your own folder, nothing changes for you. If you ever saw a `send` print nothing and its recipient never got the message, this was the cause; it now delivers.
