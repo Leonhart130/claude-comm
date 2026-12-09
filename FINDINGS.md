@@ -6663,3 +6663,33 @@ stopped by form L (each round found its defect in the previous patch).
 dividers of ~190 B each cut to ten `─`, 750 B. The bus is 57 466 B. No code changed in that cut. `comm.mjs`'s guard comment was rewritten too, shorter (it
 names the import by the gate and says the unguarded import runs the CLI; the list of constants the gate imports went, and was already stale: it also imports
 `STOP_CHAIN`).
+
+## `#root-spelling` — `install --check` judged the spelling of a project's root, not the project (2026-12-09)
+
+**Measured** by a reviewer (`exchange/notice-cut-review/frozen12/TRIAGE-linked-A142.md`, P1/P1b/P1c): `install.mjs` took `ROOT = resolve(argv[2] || cwd)`,
+lexical, and wrote it into exactly two generated files: `.comm/README.md` (the NOTICE's three lines) and the leader's `SKILL.md` (the `--add-agent` line).
+`--check` compares bytes, so a project installed by a path through a link and checked by its real path (or the reverse) read `DRIFT [.comm/README.md,
+.claude/skills/claude-comm/SKILL.md]` while current, and the printed `fix:` line only moved the red to the other spelling; boot's field row for such a project
+was a false RED by either spelling. Node gives `process.cwd()` realpathed, so `node install.mjs .` and `node install.mjs ~/Dev/proj` already differed on a linked
+`~/Dev`. Pre-existing; no field exposed here (`~/Dev` is real); a macOS `/var -> /private/var` or any linked project folder meets it.
+
+**Fix** (TRIAGE direction (a)): every byte install WRITES is a function of the project. `FILE_ROOT` (next to `ROOT`) is `realpathSync(ROOT)`; the NOTICE and the
+leader's SKILL are built on it. Sites checked, each `write(` caller's content: `.comm/bin/*` and the stub are copies of the kit / carry no root (the stub finds the
+project at run time); `.comm/README.md` and `SKILL.md` carried `ROOT` (changed); the agents' `settings.json` hooks use `$CLAUDE_PROJECT_DIR`; `INSTALLED.json`
+carries `HERE` (already real); `.gitignore` is a constant block; `SKILL`'s relative paths are `relative(agentRoot, join(ROOT, ...))`, both ends of one spelling, so
+spelling-free. Every PRINTED line keeps `ROOT`, the spelling the user gave (round 10 chose that for the "it is a link" lines); with canonical files `--check`
+agrees under either spelling, so a printed `fix:` / `--check` line in the given spelling is right. `realRoot` (the nested-folder walk) is untouched. If
+`realpathSync` throws, `FILE_ROOT` is `ROOT`; install then refuses before its first `write()` anyway (no `.comm/config.json` at an unreadable or missing
+root, `install.mjs` "no .comm/config.json" exit), so the fallback writes nothing.
+
+**Armed: A156** (its own arm, not a leg of A142: it needs none of A142's old installer, nested projects or tracer, and its mutants then aim at one cheap
+block): six fresh projects each beside a link, installed by one spelling and checked by another: real/real and link/link (controls), link/real, real/link, the cwd
+inside the link (the argument `.`, Node's real spelling) /link, link/cwd (a bare `--check` with no root is taken AS the root, argv[2]: the arm's first run read that as a red). Printed per pair: both exits and the drift line. Positive controls in the block: each link
+is a symlink whose string differs from the real path and whose realpath is it; every install exits 0; the same-spelling pairs are 0 with no drift. Also: the two
+files name the real root and never the link; install's "installed at" line keeps the given spelling. The 3 H of the triage are fixed in A142 (`above10` compares
+realpaths on both sides; `KI` is built on `realpathSync(K)`), so A142 no longer reddens under a linked TMPDIR for the arm's own spelling.
+
+**Not verified:** macOS (the mechanism only); a project whose roster holds an ABSOLUTE agent path spelled the other way (`resolve(ROOT, abs)` and the "outside the
+project" test are lexical and refuse it by either spelling, as before: not widened); boot's `bus` row for a kit installed into itself by a lexical path; the
+SessionStart stub / `who` reading the README's root (they do not, by reading); the full suite, `--prove-red` and the mutant batch (the mutants' `--check` ran,
+their suites did not).

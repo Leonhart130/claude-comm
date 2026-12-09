@@ -12586,7 +12586,8 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 	const s5OK = wi5.status === 0 && fixRun === 0 && byFix && lines5.length >= 2 && runs5.every((x) => x === 0) && byLine && !decoyHit
 	const P10 = mkdtempSync(join(r142, "s10-")); mkdirSync(join(P10, ".git")); project142(P10, { leader: "leader", agents: { leader: "." } }); const pi10 = inst142(P10)
 	const C10 = join(P10, "sub", "child"); project142(C10, { leader: "lead", agents: { lead: ".", a: "a" } })
-	const above10 = walkUp142(join(C10, "a")) === realpathSync(P10)
+	// both sides REALPATHED (TRIAGE-linked-A142 H#4): the walk is lexical, P10's real path is where install and Node put a bus - under a linked TMPDIR they differ
+	const above10 = (() => { const w = walkUp142(join(C10, "a")); try { return w !== null && realpathSync(w) === realpathSync(P10) } catch { return false } })()
 	const pre10 = inst142(C10, "--check"), i10 = inst142(C10), post10 = inst142(C10, "--check")
 	const s10OK = pi10.status === 0 && above10 && pre10.status === 1 && /file\(s\) out of date/.test(pre10.out) && !saidAny142(pre10) && i10.status === 0 && !saidAny142(i10) && post10.status === 0 && !saidAny142(post10)
 	// N4: a root with no config is told an init line - run as printed from a neutral folder, in roots named with a backtick and a
@@ -12775,7 +12776,8 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 	const ki = run142([join(K, "install.mjs"), K])
 	const fakeBus142 = (d, who) => { mkdirSync(join(d, ".comm", "bin"), { recursive: true }); writeFileSync(join(d, ".comm", "bin", "comm.mjs"), `// ${who}'s own bus\n`) }
 	fakeBus142(join(K, "review"), "review")
-	const KI = `node ${q142(join(K, "install.mjs"))}`, instK = (root, ...a) => run142([join(K, "install.mjs"), root, ...a])
+	// install prints HERE, the main module's REAL path (Node resolves a main module's links): the line it is compared with is built on realpathSync(K) (TRIAGE-linked-A142 H#5/#6)
+	const KI = `node ${q142(join(realpathSync(K), "install.mjs"))}`, instK = (root, ...a) => run142([join(K, "install.mjs"), root, ...a])
 	const F = join(r142, "field"), both = join(F, "both"), drf = join(F, "drift")
 	project142(both, { leader: "boss", agents: { boss: ".", web: "web", x: "x" } }); fakeBus142(join(both, "web"), "web")
 	project142(drf, { leader: "boss", agents: { boss: ".", x: "x" } })
@@ -15894,5 +15896,57 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		`the other tools from there: ${spRows155.map((r) => `${r.f}, the plain real path carrying its mark=${r.armed}, from there exit ${r.r.status} / ${r.r.out.length} B, carrying its mark=${r.carry}, same output as the plain real path=${r.same}`).join("; ")}; ` +
 		`the other tools (control: the real run carries the mode's own mark; the link's run has the same exit, the same output, and the mark too): ${rows155.map((r) => `${say155(r)}${r.acts ? "" : " NO EFFECT"}`).join("; ")}; ` +
 		`negative controls, per module (imported by a script / under -e with an argv[1] that is no file stay silent; positive control: under -e as itself it runs its main): ${imps155.map((r) => `${r.f}: by a script silent=${r.byScript}, under -e with no file silent=${r.noFile}, under -e as itself runs its main=${r.runs}`).join("; ")}`)
+}
+// A156 — INSTALL JUDGES A PROJECT, NEVER THE SPELLING OF ITS ROOT (FINDINGS.md#root-spelling; exchange/root-spelling/BRIEF-build-1.md and
+// exchange/notice-cut-review/frozen12/TRIAGE-linked-A142.md P1/P1b). The root is written into two generated files (`.comm/README.md`, the leader's SKILL.md), and
+// `--check` compares bytes: a project installed by a path through a link and checked by its real path (or the reverse) read DRIFT while current, and the printed
+// `fix:` line only moved the red to the other spelling. No arm crossed spellings (A142's "root through a symlink" installs and checks by the SAME link), so the
+// defect was green here: this is its own arm, not a leg of A142 - it needs none of A142's old-generation installer, nested projects or tracer, and the mutant's arm
+// is then one cheap block. Each pair is a fresh project beside its own link (`link -> real`), installed by one spelling and checked by another; a third spelling
+// is the shell's `.` inside the link, which Node gives REALPATHED (process.cwd()), so `install .` and `install <link>` were two spellings of one folder.
+// POSITIVE CONTROLS, in the same block: the link is a link (a symlink whose string differs from the real path and whose realpath is it), the two same-spelling pairs
+// are 0 with no drift, and every install exits 0. The bytes themselves: both generated files name the real root and never the link (the property in the title: what
+// install WRITES is a function of the project), and the lines install PRINTS keep the spelling it was given (round 10 chose that on purpose: "installed at <link>").
+// Prints each pair's exit code AND its drift line, never the exit code alone.
+{
+	const T156 = 30000
+	const S156 = realpathSync(mkdtempSync(join(tmpdir(), "comm-attack-rootspell-")))
+	atExit(() => { try { rmSync(S156, { recursive: true, force: true }) } catch {} })
+	const q156 = (x) => `'${String(x).replace(/'/g, `'\\''`)}'`
+	const mk156 = (n) => {
+		const real = join(S156, n, "real"), link = join(S156, n, "link")
+		mkdirSync(join(real, "api"), { recursive: true }); mkdirSync(join(real, ".comm"))
+		writeFileSync(join(real, ".comm", "config.json"), JSON.stringify({ leader: "boss", agents: { boss: ".", api: "api" } }))
+		symlinkSync(real, link)
+		return { real, link }
+	}
+	// "dot": the argument ".", run from INSIDE the link (a bare `--check` with no root would be taken AS the root: argv[2]) - Node's process.cwd() is the real path, the shell's $PWD is the link
+	const run156 = (P, by, ...a) => {
+		const x = spawnSync(process.execPath, [join(PKG, "install.mjs"), by === "dot" ? "." : by === "link" ? P.link : P.real, ...a],
+			{ cwd: by === "dot" ? P.link : S156, encoding: "utf8", timeout: T156, killSignal: "SIGKILL" })
+		return { status: x.status, out: `${x.stdout || ""}${x.stderr || ""}`, drift: (/^claude-comm-drift: (.*)$/m.exec(x.stdout || "") || [])[1] || null }
+	}
+	const pair156 = (n, ibyk, cby) => {
+		const P = mk156(n), i = run156(P, ibyk), c = run156(P, cby, "--check")
+		const read = (f) => { try { return readFileSync(join(P.real, ...f), "utf8") } catch { return "" } }
+		return { n, ibyk, cby, P, i, c, readme: read([".comm", "README.md"]), skill: read([".claude", "skills", "claude-comm", "SKILL.md"]) }
+	}
+	const rows156 = [pair156("rr", "real", "real"), pair156("ll", "link", "link"), pair156("lr", "link", "real"), pair156("rl", "real", "link"), pair156("dl", "dot", "link"), pair156("ld", "link", "dot")]
+	const [rr, ll, lr, rl, dl, ld] = rows156
+	const isLink156 = (P) => { try { return lstatSync(P.link).isSymbolicLink() && P.link !== P.real && realpathSync(P.link) === P.real } catch { return false } }
+	const agree156 = (r) => r.i.status === 0 && r.c.status === 0 && r.c.drift === null
+	const say156 = (r) => `installed by ${r.ibyk}, checked by ${r.cby}: install exit ${r.i.status}, --check exit ${r.c.status}, drift ${r.c.drift === null ? "none" : r.c.drift}`
+	const armed156 = rows156.every((r) => isLink156(r.P) && r.i.status === 0) && agree156(rr) && agree156(ll)
+	const bytes156 = lr.readme.includes(q156(lr.P.real)) && !lr.readme.includes(lr.P.link) && lr.skill.includes(` ${q156(lr.P.real)} --add-agent `) && !lr.skill.includes(lr.P.link) &&
+		ll.readme.includes(q156(ll.P.real)) && !ll.readme.includes(ll.P.link) && ll.skill.includes(` ${q156(ll.P.real)} --add-agent `) && !ll.skill.includes(ll.P.link)
+	const printed156 = lr.i.out.includes(`installed at ${lr.P.link}`) && !lr.i.out.includes(`installed at ${lr.P.real}`) && rr.i.out.includes(`installed at ${rr.P.real}`)
+	check("A156 install judges a project, never the spelling of its root: installed by a path through a link and checked by the real path (and the reverse, and by the cwd's real spelling), --check agrees; what it writes names the real root",
+		armed156 && agree156(lr) && agree156(rl) && agree156(dl) && agree156(ld) && bytes156 && printed156,
+		`${armed156 ? "" : `NOT ARMED (the links are links: ${rows156.map((r) => isLink156(r.P)).join("/")}; installs exit ${rows156.map((r) => r.i.status).join("/")}; ` +
+			`same-spelling pairs agree: ${agree156(rr)}/${agree156(ll)}): `}` +
+		`${rows156.map(say156).join("; ")}; ` +
+		`the link of the first pair is ${lr.P.link} for ${lr.P.real}; ` +
+		`armed=${armed156}; installByLinkCheckByRealAgrees=${agree156(lr)}; installByRealCheckByLinkAgrees=${agree156(rl)}; installByCwdCheckByLinkAgrees=${agree156(dl)}; installByLinkCheckByCwdAgrees=${agree156(ld)}; ` +
+		`writtenBytesNameTheRealRoot=${bytes156}; printedLinesKeepTheGivenSpelling=${printed156}`)
 }
 finish(null)

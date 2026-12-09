@@ -29,6 +29,16 @@ import { configFaults } from "./bin/team.mjs"
 const HERE = dirname(fileURLToPath(import.meta.url))
 const CHECK = process.argv.includes("--check")
 const ROOT = resolve(process.argv[2] || process.cwd())
+// THE ROOT AS WRITTEN INTO FILES (FINDINGS.md#root-spelling, TRIAGE-linked-A142 P1). ROOT is lexical: `~/Dev/proj` through a link
+// and the real path of the same folder are two spellings, and `node install.mjs .` already gives the real one (process.cwd() is
+// realpathed). The root is written into exactly two generated files - .comm/README.md (NOTICE) and the leader's SKILL.md
+// (--add-agent line) - and --check compares bytes, so a project installed by one spelling read DRIFT by the other while current,
+// and the printed fix: only moved the red. Every byte install WRITES is a function of the project, so those two files get FILE_ROOT,
+// the realpath. PRINTED lines keep ROOT, the spelling the user gave (round 10 chose that for the "it is a link" lines); under
+// canonical files `--check` agrees by either spelling, so a printed line in the given spelling is right.
+// If realpathSync throws (root missing or unreadable) FILE_ROOT is ROOT: no file is written then - the refusal at "no
+// .comm/config.json" below runs before the first write() and an unreadable root cannot show that file either.
+const FILE_ROOT = (() => { try { return realpathSync(ROOT) } catch { return ROOT } })()
 
 /**
  * `--add-agent <name>[=<dir>]`, repeatable — SETTING UP A NEW EXPERT IN ONE COMMAND.
@@ -1460,7 +1470,7 @@ if (!writeOrder.includes("comm.mjs")) write(join(commDir, "bin", "comm.mjs"), re
 // feedback path that does not exist, so the directory is CREATED here rather than
 // documented and hoped for - a notice naming a directory nobody made is a dangling
 // pointer, which this project holds to be worse than no pointer at all (A27/A28).
-write(join(commDir, "README.md"), NOTICE(HERE, ROOT) + "\n\n" + REFERENCE(HERE) + "\n", results)
+write(join(commDir, "README.md"), NOTICE(HERE, FILE_ROOT) + "\n\n" + REFERENCE(HERE) + "\n", results)
 if (!CHECK) { try { mkdirSync(join(HERE, "exchange", "field", "in"), { recursive: true })
 	mkdirSync(join(HERE, "exchange", "field", "out"), { recursive: true }) } catch {} }
 
@@ -1546,7 +1556,7 @@ function SKILL(ids, agentRoot) {
 		"")
 	if (isLeader || (shared && hasLeader)) L.push(
 		shared ? "## If you are the leader: your experts" : "## Your experts", "",
-		`- **Add one:** \`node ${shq(join(HERE, "install.mjs"))} ${shq(ROOT)} --add-agent <name>[=<dir>]\` — folder, roster entry, hooks and inbox.`,
+		`- **Add one:** \`node ${shq(join(HERE, "install.mjs"))} ${shq(FILE_ROOT)} --add-agent <name>[=<dir>]\` — folder, roster entry, hooks and inbox.`,
 		"  Never start a second session in an agent's folder: it IS that agent and will drain its mail. Give it its own folder.",
 		"- **Launch one:** write its brief to a file, then",
 		`  \`node ${B}/launch.mjs <agent> --model <model> --effort <level> --prompt "Read <brief> and start."\``,
