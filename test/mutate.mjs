@@ -135,7 +135,7 @@
  */
 import { mkdtempSync, mkdirSync, readFileSync, readlinkSync, writeFileSync, copyFileSync, existsSync, statSync, rmSync } from "node:fs"
 import { join, dirname, resolve, basename, relative, isAbsolute } from "node:path"
-import { spawn, spawnSync, execFileSync } from "node:child_process"
+import { spawn, execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { tmpdir, availableParallelism } from "node:os"
 import { fileURLToPath } from "node:url"
@@ -338,18 +338,20 @@ const CLAUDE_ALLOWED = /^(CLAUDE_COMM_.*|CLAUDE_CONFIG_DIR|CLAUDE_PROJECT_DIR)$/
 const LEADER_SESSION = { test: (k) => k.startsWith("CLAUDE") && !CLAUDE_ALLOWED.test(k) }
 const strippedKitty = Object.keys(process.env).filter((k) => k.startsWith("KITTY_"))
 const strippedClaude = Object.keys(process.env).filter((k) => LEADER_SESSION.test(k))
-// OLDPWD goes; PWD is inherited here (the folder mutate was launched from: main's tree) and is OVERWRITTEN per spawn with the suite's own copy (`suiteEnvIn`):
-// a tool a suite spawns without its own env passes PWD on, and a mutant that resolves a path from it must meet the copy, never main (exchange/mutate-pwd).
-const suiteEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== "OLDPWD" && !k.startsWith("KITTY_") && !GIT_WHERE.test(k) && !LEADER_SESSION.test(k))), ...KITTY_INERT }
+// OLDPWD and PWD go here (PWD would be the folder mutate was launched from: main's tree); `suiteEnvIn` gives each suite PWD = its own copy.
+// A tool a suite spawns without its own env passes PWD on, and a mutant that resolves a path from it must meet the copy, never main (exchange/mutate-pwd).
+// Dropping PWD here too is the fail-safe for a spawn that bypasses `spawnSuite` with `suiteEnv`: no PWD (a shell derives it from getcwd), never main's (CHECK-fix1 CN2).
+const suiteEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== "OLDPWD" && k !== "PWD" && !k.startsWith("KITTY_") && !GIT_WHERE.test(k) && !LEADER_SESSION.test(k))), ...KITTY_INERT }
 const suiteEnvIn = (dir) => ({ ...suiteEnv, PWD: dir })
 // the ONE place a suite's process is made. runOne spawns every suite through it and the control spawns its child through it,
 // so the control travels the spawn's own cwd and env, not a copy of them. `plant` is the positive control's, and only its.
 const spawnSuite = (dir, argv, plant = {}) => spawn(process.execPath, argv, { cwd: dir, env: { ...suiteEnvIn(dir), ...plant }, stdio: ["ignore", "pipe", "pipe"] })
 // THE STANDING CONTROL: a child with the exact environment a suite gets reports what it sees; clean = only the three inert KITTY_*, no
-// repo-location GIT_*, no CLAUDE_PID / CLAUDECODE / CLAUDE_CODE_*, a PWD that names the child's own cwd (compared as realpaths) and no OLDPWD. Its positive control plants a real pid, a real-looking socket, a GIT_DIR and
-// each of those Claude Code names (planted values are fake): the same detector must flag every one, or it is blind and the batch is refused for
+// repo-location GIT_*, no CLAUDE_PID / CLAUDECODE / CLAUDE_CODE_*, a PWD that names the child's own cwd (compared as realpaths) and no OLDPWD. Its positive control plants a real pid, a real-looking socket, a GIT_DIR,
+// a wrong PWD, an OLDPWD and each of those Claude Code names (planted values are fake): the same detector must flag every one, or it is blind and the batch is refused for
 // that instead. The child reports a CLAUDE name as `(set)`, never its value, so not even the parent reads one.
-// PWD and OLDPWD are reported with their values (paths, not secrets) beside the child's real cwd under the key `$cwd`: a PWD that is not the cwd, or any OLDPWD, is a leak.
+// PWD and OLDPWD are reported with their values (paths, not secrets), with PWD's realpath under `$pwdReal` and the child's real cwd under `$cwd`: a PWD whose
+// realpath is not the cwd, or any OLDPWD, is a leak; an absent PWD is refused because boot's world has one, not as a leak.
 const SEEN = "const fs = require('fs'); const e = Object.entries(process.env).filter(([k]) => /^(KITTY_|GIT_|CLAUDE|PWD$|OLDPWD$)/.test(k) && !/^(CLAUDE_COMM_|CLAUDE_CONFIG_DIR$|CLAUDE_PROJECT_DIR$)/.test(k)).map(([k, v]) => [k, /^(KITTY_|GIT_|PWD$|OLDPWD$)/.test(k) ? v : '(set)']); e.push(['$cwd', fs.realpathSync(process.cwd())]); let pr = '(unresolvable)'; try { pr = fs.realpathSync(process.env.PWD) } catch {} e.push(['$pwdReal', pr]); process.stdout.write(JSON.stringify(e))"
 const seenBy = (dir, plant) => new Promise((ok) => {
 	let out = ""
@@ -357,6 +359,8 @@ const seenBy = (dir, plant) => new Promise((ok) => {
 	const t = setTimeout(() => c.kill("SIGKILL"), 10_000)
 	c.stdout.on("data", (d) => { out += d })
 	c.on("close", () => { clearTimeout(t); try { ok(Object.fromEntries(JSON.parse(out))) } catch { ok(null) } })
+	// a spawn that fails (EAGAIN, ENOMEM, a missing cwd) is "the child could not report", a refusal: never an unhandled crash (CHECK-fix1 CN1)
+	c.on("error", () => { clearTimeout(t); ok(null) })
 })
 const leaks = (seen) => seen === null ? ["the child could not report"] : [
 	...Object.keys(seen).filter((k) => k.startsWith("KITTY_") && !(k in KITTY_INERT)).map((k) => `${k} is set`),
@@ -378,7 +382,7 @@ const envControl = async () => {
 		const real = leaks(await seenBy(probe))
 		const planted = leaks(await seenBy(probe, PLANTED))
 		const missed = Object.keys(PLANTED).filter((k) => !planted.some((l) => l.split(" ")[0] === k))
-		return real.length ? `a suite's environment leaks: ${real.join("; ")}` : missed.length ? `the leak detector is BLIND to: ${missed.join(", ")}` : ""
+		return real.length ? `a suite's environment is not clean: ${real.join("; ")}` : missed.length ? `the leak detector is BLIND to: ${missed.join(", ")}` : ""
 	} finally { rmSync(w, { recursive: true, force: true }) }
 }
 const envFault = await envControl()
@@ -515,7 +519,7 @@ results.sort((a, b) => order.get(a.name) - order.get(b.name))
 const base = results.filter((r) => r.baseline)
 const bj = judgeBaselines(base)
 const PROBE = suiteIsGate ? "" : "PROBE "
-const strippedTxt = [strippedKitty.length ? `${strippedKitty.join(" ")} set to inert values / dropped` : "no KITTY_* variable was set", strippedClaude.length ? `${strippedClaude.join(" ")} dropped` : "no CLAUDE* variable outside the allow-list was set", "OLDPWD dropped", "PWD set to each copy's own dir"].join("; ")
+const strippedTxt = [strippedKitty.length ? `${strippedKitty.join(" ")} set to inert values / dropped` : "no KITTY_* variable was set", strippedClaude.length ? `${strippedClaude.join(" ")} dropped` : "no CLAUDE* variable outside the allow-list was set", "OLDPWD" in process.env ? "OLDPWD dropped" : "no OLDPWD was set", "PWD set to each copy's own dir"].join("; ")
 console.log(`\n${runs.length} suite run(s), ${jobs} at a time, ${Math.round((Date.now() - t0) / 1000)} s wall - full output of each in ${work}`)
 console.log(`  ${suiteLine}`)
 console.log(`  world: ${world}; each copy: git history of ${repoHead.slice(0, 7)} + this checkout's edits; ${strippedTxt} in every suite's environment\n`)
