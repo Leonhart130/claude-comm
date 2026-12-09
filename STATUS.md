@@ -33,7 +33,8 @@ a release control running `--release` on the tree under test) -> **fix 3 `308a28
      review-1 reviewer (resume it; a fresh one from `BRIEF-review-1.md` if gone) on a NEW frozen3. Arms A159-A161 (flag-root owns A158: MERGE
      FLAG-ROOT FIRST). Never delete `frozen1`/`frozen2` while a process may read them.
    - **status-unreadable review 1** (fresh Opus) -> `exchange/status-unreadable/REVIEW-1-status-unreadable.md`. Its arm: `queue.sh` waits on the batch's
-     pid, then `run.sh` under borne (green + `read-bare` `close-no-branch` `row-warn`, ~10 min) -> `exchange/status-unreadable/*.out`, `run.log`. Never
+     pid, then `run.sh` under borne (green + `read-bare` `close-no-branch` `row-warn`, ~10 min) -> `exchange/status-unreadable/*.out`, `run.log`. `queue.sh` is pid **8711** (a background job of the
+     14h28 session): if `kill -0 8711` fails while `run.log` is absent, relaunch `sh exchange/status-unreadable/queue.sh` in the background. Never
      touch `frozen1` there before it ran. Judge: green's arm ✓, each mutant's arm ✗. Merge it with the others in 2b.
    - A report missing at boot, with its agent absent from `ListAgents`: it died. Launch fresh from the same brief.
 2b. **Then, both clean AND the batch done:** merge flag-root, then leak-stream; run the gate under borne (`exchange/gate-12-09/run.sh` as the
