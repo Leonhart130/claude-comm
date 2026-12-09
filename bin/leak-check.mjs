@@ -127,9 +127,9 @@ function scanEntries(entries, rules, prefix = "") {
  * (an object larger than that is a chunk alone), and each chunk is one `cat-file --batch`, scanned and DROPPED before the
  * next. That limits the CONTENT HELD AT ONCE. It does NOT make memory a constant (FINDINGS.md#leak-stream, the numbers):
  * the peak still grows with the bytes read (at the 32 MB default 177 / 286 / 330 MB after 55 / 331 / 734 MB of history: the first
- * two on this repo's own history, the 734 MB one on a synthetic history of 840 objects, 328-330 MB in two runs), a
+ * two on this repo's own history, the 734 MB one on a synthetic history of 840 objects, 330 MB with 352d64e's scanner in review 1, 328 MB with 8759990's in check 1), a
  * binary blob costs about 40 times its size through `textOf` (24 MB: 999 MB, the same as before this change) and each object
- * costs about 90 bytes more than before. The 8 MB bound on that 734 MB history would trade +2.7 to +7.6 s (two runs, 5.0 and 6.0 s
+ * costs about 90 bytes more than before. The 8 MB bound on that 734 MB history would trade +2.7 to +7.6 s (the same two runs: 5.0 and 6.0 s
  * at the default) for about 110 MB less (216 MB); not taken.
  * The bound only changes batching, never coverage. CLAUDE_COMM_LEAK_CHUNK_BYTES (A157 sets 1 = every object alone) unset is
  * the default; set, it must be a positive integer, and anything else (0, a negative, a fraction, `32M`, empty) is REFUSED,

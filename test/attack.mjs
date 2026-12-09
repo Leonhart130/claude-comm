@@ -15070,18 +15070,26 @@ process.stdout.write(buf, () => process.exit(r.status ?? 1))
 	const fired = ctl.whole.b > 0 && ctl.one.b > 0
 	const armed158 = passes && fired && !!realGit && !realGit.startsWith(shimDir) && nObj > 3 && !new RegExp(W, "i").test(plain158.out)
 	const ok1 = ctl.one.b === nObj, okW = ctl.whole.b === 1, okM = ctl.mid.b > 1 && ctl.mid.b < nObj
+	// the EXACT number of chunks at bound 1000 (check 2, N2): the chunk rule over git's own sizes in rev-list's order (the order the scanner reads in). "Strictly between"
+	// alone was armed for the chunk SIZE only by the 0-byte empty tree this fixture leaves (a chunk that overflows by one object read 26 calls at bound 1 for 27 objects).
+	const uniq158 = [...new Set(g158("rev-list", "--objects", "HEAD", "v1").stdout.split("\n").filter(Boolean).map((l) => l.split(" ")[0]))]
+	const sizes158 = spawnSync(realGit, ["cat-file", "--batch-check"], { cwd: repo158, env: base158, encoding: "utf8", input: uniq158.join("\n") + "\n" }).stdout.split("\n").filter(Boolean).map((l) => Number(l.split(" ")[2]))
+	const rule158 = (bound) => { let n = 0; for (let from = 0; from < sizes158.length;) { let to = from, total = 0; while (to < sizes158.length && (to === from || total + sizes158[to] <= bound)) total += sizes158[to++]; n++; from = to } return n }
+	const okX = sizes158.length === nObj && ctl.mid.b === rule158(1000)
 	const okC = Object.values(ctl).every((x) => x.c === 1)
 	// THE DEFAULT BOUND (check 1, S1): every fixture above holds a few KB, so at the default (32 MiB) the scan is ONE call whatever the default is,
-	// and `32 * 1024 * 1024` -> `Number.MAX_SAFE_INTEGER` passed every arm (mutant default-unbounded). Two text blobs of 16 MiB + 1 byte (together
-	// above 32 MiB, each below it), the word at the end of the older, scanned with the variable UNSET: the chunk rule gives 2 calls, the unbounded
-	// default 1. Made with hash-object --stdin: no working-tree file, and .git holds what git compresses (the filler is a repeated line, ~0.4 MB).
+	// and `32 * 1024 * 1024` -> `Number.MAX_SAFE_INTEGER` passed every arm (mutant default-unbounded). 33 text blobs of 1 MiB + 1 byte (together
+	// above 32 MiB, each far below it), the word at the end of the first, scanned with the variable UNSET: the chunk rule gives 2 calls, the unbounded
+	// default 1. Many small blobs, not two of 16 MiB: a scan child peaks at ~154 MB, not ~220 (check 2 N1). Made with hash-object --stdin: no working-tree
+	// file, and .git holds what git compresses (the filler is a repeated line, ~1 MB).
 	const repoD = join(r158, "dflt"); mkdirSync(repoD)
 	const gD = (input, ...a) => spawnSync(realGit, a, { cwd: repoD, env: base158, encoding: "utf8", input, maxBuffer: 1 << 28 })
 	gD(undefined, "init", "-q", "-b", "main")
 	{
-		const SZ = 16 * 1024 * 1024 + 1, line = "a plain line of clean filler text here\n"
+		const SZ = 1024 * 1024 + 1, line = "a plain line of clean filler text here\n"
 		const body = (tail) => { const head = line.repeat(Math.floor((SZ - tail.length) / line.length)); return head + "x".repeat(SZ - tail.length - head.length) + tail }
-		for (const [name, tail] of [["a.txt", `\n${W}\n`], ["b.txt", "\n"]]) {
+		for (let i = 0; i < 33; i++) {
+			const name = `f${String(i).padStart(2, "0")}.txt`, tail = i === 0 ? `\n${W}\n` : `\n${i}\n`
 			const sha = gD(body(tail), "hash-object", "-w", "--stdin").stdout.trim()
 			gD(undefined, "update-index", "--add", "--cacheinfo", `100644,${sha},${name}`); gD(undefined, "commit", "-qm", name)
 		}
@@ -15096,9 +15104,10 @@ process.stdout.write(buf, () => process.exit(r.status ?? 1))
 		plainD.status === 1 && /\(rule 1\)/.test(plainD.out) && !new RegExp(W, "i").test(plainD.out) && dfD.status === 1 && dfD.out === plainD.out && dfD.b > 0 && dfD.c === 1
 	const okD = dfD.b === 2
 	check("A159 a cold scan makes one git call per chunk",
-		armed158 && ok1 && okW && okM && okC && armedD && okD,
+		armed158 && ok1 && okW && okM && okC && okX && armedD && okD,
 		`positive control: the shim (real git ${realGit ? "resolved from PATH" : "NOT FOUND"}) fired and passed git through, ${nObj} objects, ${ctl.whole.b} --batch call(s) at the whole bound, the same output as the unshimmed run at every bound (exit ${plain158.status}) armed=${armed158}; ` +
 		`one cat-file --batch call per object at bound 1 = ${ok1} (${ctl.one.b} calls); a single call at the whole bound = ${okW} (${ctl.whole.b}); strictly between at bound 1000 = ${okM} (${ctl.mid.b}); the sizes come from one --batch-check at every bound = ${okC}; ` +
+		`armed=${armed158}; at bound 1000 exactly the calls the chunk rule gives = ${okX} (${ctl.mid.b} calls, the rule gives ${rule158(1000)}); ` +
 		`armed=${armedD}; at the DEFAULT bound (the variable unset) a history above 32 MiB takes 2 --batch calls = ${okD} (${dfD.b} calls; ${sizesD.length} objects, ${sizesD.reduce((a, b) => a + b, 0)} bytes, the chunk rule gives ${chunksD(DEFAULT_BOUND)}, an unbounded default would give ${chunksD(Number.MAX_SAFE_INTEGER)}; exit ${dfD.status}, same output as the unshimmed run ${dfD.out === plainD.out})`)
 	const damages = [
 		{ label: "the sizing answer one line short", extra: { SHIM_CHECK: "c-drop-last" }, mode: "c-drop-last", why: /could not size every object/, bounds: [null, 1] },

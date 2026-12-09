@@ -4734,7 +4734,7 @@ titles and bodies, the wiki. Outside this repo: GitHub's own caches,
 and third-party archives of the OLD public repo (Software Heritage archives public GitHub repos under their URL, and
 public event feeds may have kept commit messages) - the GitHub API reported 0 forks and 0 stars before the deletion.
 
-### `#leak-stream` — a cold scan holds the history in one buffer (2026-12-09; fix rounds 1 and 2 the same day)
+### `#leak-stream` — a cold scan holds the history in one buffer (2026-12-09; fix rounds 1, 2 and 3 the same day)
 
 **The defect.** `readObjects` sent every object of `rev-list --objects` to ONE `cat-file --batch` and kept the answer as one
 Buffer (`maxBuffer` 512 MB). A scan with no valid mark (fresh clone, new rule, any edit to `leak-check.mjs`, an unknown
@@ -4774,17 +4774,29 @@ tree entry name, the oldest and the newest blob, a blob larger than the middle b
 removed by the second) that is the LAST object read at bound 1 and at bound 1000 - computed from git's own sizes, not assumed. A159 runs the
 scanner DIRECTLY with a PATH shim that counts `cat-file --batch` calls (not through a hook: git puts its exec-path first on a hook's PATH,
 rv1/p10) and execs the git it RESOLVED, never a hard-coded one: calls at bound 1 = objects, at a bound above the history = 1, at 1000
-strictly between, sizes by one `--batch-check` each time, **and (fix round 2, check 1 S1) at the DEFAULT bound, the one production uses: a history of two text
-blobs of 16 MiB + 1 byte (above 32 MiB together, each below it, made with `hash-object --stdin`, 380 KB of `.git` and no working-tree file) takes exactly 2 calls with the variable
-unset. Before it, `32 * 1024 * 1024` -> `Number.MAX_SAFE_INTEGER` left every arm green and a cold `--all-cached` on frozen2's history (3 922 objects,
-335.6 MB) peaked at 769 MB against 292 MB.** A160 damages the answers through the same shim, one damage per check: the sizing
+strictly between **and, since fix round 3 (check 2 N2), EXACTLY the number of calls the chunk rule gives over git's own sizes in rev-list's order (7)** ("strictly
+between" alone armed the chunk SIZE only through the fixture's 0-byte empty tree: a chunk that overflows by one object read 26 calls at bound 1 for 27 objects, and 5 at
+bound 1000 where the rule gives 7, which "strictly between" accepted), sizes by one `--batch-check` each time, **and (fix round 2, check 1 S1) at the DEFAULT bound, the one production uses:
+a history of 33 text blobs of 1 MiB + 1 byte (fix round 3, check 2 N1; above 32 MiB together, each far below it, made with `hash-object --stdin`, about 1 MB of `.git`
+(check 2 P2: 1 012 kB) and no working-tree file) takes exactly 2 calls with the variable unset.** Before it, `32 * 1024 * 1024` -> `Number.MAX_SAFE_INTEGER` left every arm green and a cold `--all-cached` on frozen2's history (3 922 objects,
+335.6 MB) peaked at 769 MB against 292 MB. **The arm's OWN cost** (cut A0 A85 A97 A157 A159 A161, `/usr/bin/time -v` and cgroup `memory.peak`, check 2 `capped.sh`; fix 3 in `exchange/leak-stream/fix3/`):
+
+| | before fix 2 (check 1) | fix 2: 2 x (16 MiB + 1) (check 2) | fix 3: 33 x (1 MiB + 1) |
+| --- | --- | --- | --- |
+| each default-bound scan child, own peak | - | 223.0 and 222.8 MB | 157.1 and 150.1 MB |
+| the cut's main process, own peak (in the gate: attack.mjs) | 61.5 MB | 94.7 MB | 64.2 MB |
+| the scope (cgroup `memory.peak`) | 50.0 MB | 242.5 MB | 141.9 MB (138.5 MB in the run without the RSS log) |
+| wall of the cut | 8.4 s | 10.9 s | 10.8 s (9.8 s without the RSS log) |
+
+About 154 MB per child is the floor for any history above 32 MiB read at the default; the fix-3 shape removes about 66 MB of it. **Not measured: this term inside the full gate**
+(where in its timeline A159 falls, and the main process's size then). A160 damages the answers through the same shim, one damage per check: the sizing
 answer one line short (:142), naming another object whole (:146), an object's header resized (:161), a wrong byte after an object (:163),
 more than was asked (:167), `missing` at sizing, and a tree with no NUL (a hang is killed at 20 s and counts as not refused). A161 is the
 refusal of a bad bound. Positive controls: the shim fired and passed git through (the unshimmed run's output at every bound), every
 damage really changed the answer (digest before and after), the word really sits in the last chunk. Mutants (`exchange/leak-stream/
-mutants-leak-stream.json`, 12): the old one-buffer scanner, the last object of each chunk, the last chunk of several, one per loud
-check (5), the tree-parser hang, `missing` skipped, a bad bound taken as the default, **the default taken as unbounded (fix round 2)** - each
-REDDENED on its own arm and leg in its own cut (`exchange/leak-stream/fix2/`). A leg carries the arm's armed state next to the red conjunct
+mutants-leak-stream.json`, 13): the old one-buffer scanner, the last object of each chunk, the last chunk of several, one per loud
+check (5), the tree-parser hang, `missing` skipped, a bad bound taken as the default, **the default taken as unbounded (fix round 2)**, **a chunk that
+overflows by one object (fix round 3)** - each REDDENED on its own arm and leg in its own cut (`exchange/leak-stream/fix2/`, `fix3/`). A leg carries the arm's armed state next to the red conjunct
 (`armed=true; ...= false`): a scanner that throws on every scan printed the old A157 leg verbatim with `armed=false`, and was judged REDDENED (check 1 N1).
 **Named, not fixed (check 1):** (N2) chunk RETENTION is unarmed: a scanner that keeps every chunk Buffer alive passes every arm and a cold
 `--all-cached` peaks at 471 MB against 292 MB, because counting calls cannot see it and a memory ceiling in an arm would be noisy (review 1 S3);
