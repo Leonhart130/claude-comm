@@ -14927,8 +14927,11 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 // commit message, a tag message, a tree entry NAME, a blob of the oldest commit, a blob of the newest and a blob larger than the
 // middle bound (so it sits alone and its neighbours straddle). The hit list at bound 1 (every object its own chunk), at a middle
 // bound (several objects a chunk) and at a bound above the whole history (one chunk) must be identical, and each planted place
-// must be in it. A bound of 0, a negative or text must fall back to the default, never read nothing. Positive control: the
-// list is armed and the whole-history run hits (a scan that read nothing has equal, empty lists at every bound).
+// must be in it. 🔴 REVIEW 1 (S1): the planted places used to leave the LAST chunk without a word, so a scanner that
+// dropped its last chunk passed; a file added by the first commit and removed by the second now makes its blob the last object
+// read, at bound 1 and at bound 1000 alike (the layout is computed from git's own sizes, not assumed). A bad bound is A160's.
+// Positive control: the list is armed, the whole-history run hits (a scan that read nothing has equal, empty lists at every
+// bound), and the word really sits in the last chunk of the partition at bound 1 and at bound 1000 (several chunks there).
 {
 	const r157 = mkdtempSync(join(tmpdir(), "comm-attack-stream-"))
 	const W = ["zq", "stream", "word"].join("")   // BUILT, never written: this file is itself scanned
@@ -14939,6 +14942,8 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	const g157 = (...a) => spawnSync("git", a, { cwd: repo157, env: env157, encoding: "utf8" })
 	g157("init", "-q", "-b", "main")
 	const fill = (n) => `${"filler line of clean text\n".repeat(Math.ceil(n / 26))}`.slice(0, n)
+	// the LAST object rev-list lists: a blob of the first commit, whose file the second commit removes (S1)
+	writeFileSync(join(repo157, "gone.txt"), `${W}\n`); g157("add", "gone.txt"); g157("commit", "-qm", "first"); g157("rm", "-q", "gone.txt"); g157("commit", "-qm", "removed")
 	writeFileSync(join(repo157, "oldest.txt"), `${fill(300)}${W}\n`); g157("add", "oldest.txt"); g157("commit", "-qm", "oldest")
 	writeFileSync(join(repo157, "big.txt"), `${fill(900)}${W}\n${fill(900)}`); g157("add", "big.txt"); g157("commit", "-qm", "a big blob")
 	for (let i = 0; i < 4; i++) { writeFileSync(join(repo157, `clean${i}.txt`), fill(200 + i)); g157("add", `clean${i}.txt`); g157("commit", "-qm", `clean ${i}`) }
@@ -14953,21 +14958,179 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 		return { status: r.status, out: (r.stderr || "") + (r.stdout || "") }
 	}
 	const one = scan157("1"), mid = scan157("1000"), whole = scan157("100000000"), dflt = scan157(null)
-	const odd = ["0", "-5", "abc", "1.5"].map((b) => scan157(b))
+	// the layout, from git's own answers: the chunk rule of the code (at most BOUND bytes of content, an object above it alone)
+	const real157 = (...a) => spawnSync("git", a, { cwd: repo157, env: env157, encoding: "utf8" }).stdout
+	const shas157 = [...new Set(real157("rev-list", "--objects", "HEAD", "v1").split("\n").filter(Boolean).map((l) => l.split(" ")[0]))]
+	const sizes157 = spawnSync("git", ["cat-file", "--batch-check"], { cwd: repo157, env: env157, encoding: "utf8", input: shas157.join("\n") + "\n" }).stdout.split("\n").filter(Boolean).map((l) => { const [sha, type, n] = l.split(" "); return { sha, type, n: Number(n) } })
+	const partition157 = (bound) => { const out = []; for (let from = 0; from < sizes157.length;) { let to = from, total = 0; while (to < sizes157.length && (to === from || total + sizes157[to].n <= bound)) total += sizes157[to++].n; out.push(sizes157.slice(from, to)); from = to } return out }
+	const carries157 = (o) => new RegExp(W, "i").test(real157("cat-file", "-p", o.sha))
+	const lastHolds = (bound) => partition157(bound).at(-1).some(carries157)
+	const lay = { one: lastHolds(1), mid: lastHolds(1000), midChunks: partition157(1000).length }
 	rmSync(r157, { recursive: true, force: true })
 	const lines = whole.out.split("\n")
 	const found = { message: lines.some((l) => /commit object:\d+ \(rule 1\)/.test(l)), tag: lines.some((l) => /tag object:\d+ \(rule 1\)/.test(l)),
 		name: lines.some((l) => /a name matching rule 1, in tree/.test(l)), oldest: lines.some((l) => /oldest\.txt:\d+ \(rule 1\)/.test(l)),
 		newest: lines.some((l) => /newest\.txt:\d+ \(rule 1\)/.test(l)), big: lines.some((l) => /big\.txt:\d+ \(rule 1\)/.test(l)) }
-	const armed = whole.status === 1 && /private word/.test(whole.out) && Object.values(found).every(Boolean) && !new RegExp(W, "i").test(whole.out)
+	const layoutOk = lay.one && lay.mid && lay.midChunks > 1
+	const armed = whole.status === 1 && /private word/.test(whole.out) && Object.values(found).every(Boolean) && layoutOk && !new RegExp(W, "i").test(whole.out)
 	const same = (a) => a.status === whole.status && a.out === whole.out
 	const sameAll = same(one) && same(mid) && same(dflt)
-	const oddSame = odd.every(same)
-	check("A157 a cold scan loses no object at any chunk bound, and a bad bound never means read nothing",
-		armed && sameAll && oddSame,
-		`positive control: list armed, whole-history run refused with all six places found (message ${found.message} tag ${found.tag} tree name ${found.name} oldest blob ${found.oldest} newest blob ${found.newest} big blob ${found.big}) armed=${armed}; ` +
+	const lastFound = [one, mid].every((a) => a.status === 1 && a.out.split("\n").some((l) => /gone\.txt:\d+ \(rule 1\)/.test(l)))
+	check("A157 a cold scan loses no object at any chunk bound",
+		armed && sameAll && lastFound,
+		`positive control: list armed, whole-history run refused with all six places found (message ${found.message} tag ${found.tag} tree name ${found.name} oldest blob ${found.oldest} newest blob ${found.newest} big blob ${found.big}), the word sits in the LAST chunk at bound 1 ${lay.one} and at bound 1000 (${lay.midChunks} chunks) ${lay.mid} armed=${armed}; ` +
 		`same hits at bound 1 / 1000 / whole / default = ${sameAll} (exit ${one.status}/${mid.status}/${whole.status}/${dflt.status}, hit lines ${one.out.split("\n").length}/${mid.out.split("\n").length}/${whole.out.split("\n").length}/${dflt.out.split("\n").length}); ` +
-		`bound 0, -5, abc, 1.5 fall back to the default and read everything = ${oddSame}`)
+		`the last chunk holds the word=${layoutOk}; and its word is found at bound 1 / 1000 = ${lastFound}`)
+}
+
+// A158 — A COLD SCAN CALLS git IN BOUNDED CHUNKS (and A159, in the same block, one fixture: A DAMAGED ANSWER IS REFUSED, NEVER SCANNED AS "NOTHING MATCHED")
+// (`FINDINGS.md#leak-stream`, review 1 B1 and S2). The property of the bound is a number of CALLS, and A157 cannot see it: the OLD
+// scanner (one `cat-file --batch`, one Buffer) ignores the bound variable and passes A157. So the scanner is run DIRECTLY (not
+// through a hook: git puts its exec-path first on a hook's PATH, and a PATH shim never fires there) with a shim first on PATH that
+// COUNTS the `cat-file --batch` and `--batch-check` calls and can DAMAGE their answers. 🔴 The shim execs the git it RESOLVED from the
+// caller's PATH before it put itself first, never a hard-coded /usr/bin/git. A158: at bound 1 one call per object, at a bound above the
+// whole history one call, at a middle bound strictly between, and the sizes by one `--batch-check` every time. A159: each loud check
+// of `readObjects` has ITS OWN damage, which no other check catches (one mutant per check, `mutants-leak-stream.json`): the sizing
+// answer one line short, the sizing answer naming another object whole (type and size included, so the header check cannot catch
+// it), an object's header resized, a wrong byte after an object, an answer with more than was asked, `missing` at sizing, and a TREE
+// with no NUL (its parser looped forever: -1 + 1 + 20): each must exit 2 with FAILED, the check's own text, and no hit line, at the
+// default bound and at bound 1 (the tree: default only, 20 s - a hang is killed and read as not refused). Positive controls: the
+// shim fired and passed git through (the same output as the unshimmed run, exit 1 with hits), and every damage really changed the
+// answer (the shim logs the digest before and after).
+{
+	const r158 = mkdtempSync(join(tmpdir(), "comm-attack-calls-"))
+	const W = ["zq", "stream", "word"].join("")   // BUILT, never written: this file is itself scanned
+	const list158 = join(r158, "private-words"); writeFileSync(list158, `# test\n${W}\n`)
+	const repo158 = join(r158, "repo"); mkdirSync(repo158)
+	const base158 = { ...process.env, CLAUDE_COMM_PRIVATE_WORDS: list158, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" }
+	delete base158.GIT_DIR; delete base158.CLAUDE_COMM_LEAK_CHUNK_BYTES; delete base158.SHIM_BATCH; delete base158.SHIM_CHECK
+	// THE REAL git, resolved BEFORE the shim directory is put on PATH
+	const realGit = spawnSync("sh", ["-c", "command -v git"], { env: base158, encoding: "utf8" }).stdout.trim()
+	const g158 = (...a) => spawnSync(realGit, a, { cwd: repo158, env: base158, encoding: "utf8" })
+	g158("init", "-q", "-b", "main")
+	const fill = (n) => `${"filler line of clean text\n".repeat(Math.ceil(n / 26))}`.slice(0, n)
+	writeFileSync(join(repo158, "gone.txt"), `${W}\n`); g158("add", "gone.txt"); g158("commit", "-qm", "first"); g158("rm", "-q", "gone.txt"); g158("commit", "-qm", "removed")
+	writeFileSync(join(repo158, "oldest.txt"), `${fill(300)}${W}\n`); g158("add", "oldest.txt"); g158("commit", "-qm", "oldest")
+	writeFileSync(join(repo158, "big.txt"), `${fill(900)}${W}\n${fill(900)}`); g158("add", "big.txt"); g158("commit", "-qm", "a big blob")
+	for (let i = 0; i < 4; i++) { writeFileSync(join(repo158, `clean${i}.txt`), fill(200 + i)); g158("add", `clean${i}.txt`); g158("commit", "-qm", `clean ${i}`) }
+	writeFileSync(join(repo158, "newest.txt"), `${W}\n${fill(300)}`); g158("add", "newest.txt"); g158("commit", "-qm", "newest")
+	g158("tag", "-a", "v1", "-m", `notes ${W}`)
+	const nObj = new Set(g158("rev-list", "--objects", "HEAD", "v1").stdout.split("\n").filter(Boolean).map((l) => l.split(" ")[0])).size
+	// the shim: counts into SHIM_COUNTER ("b" per --batch, "c" per --batch-check), damages through filter.mjs, else execs the real git
+	const shimDir = join(r158, "shim"); mkdirSync(shimDir)
+	const sq = (p) => `'${p.replace(/'/g, `'\\''`)}'`
+	writeFileSync(join(shimDir, "git"), [
+		"#!/bin/sh",
+		`if [ "$1" = "cat-file" ] && [ "$2" = "--batch" ]; then echo b >> "$SHIM_COUNTER"; [ -n "$SHIM_BATCH" ] && exec ${sq(process.execPath)} ${sq(join(shimDir, "filter.mjs"))} batch ${sq(realGit)}; fi`,
+		`if [ "$1" = "cat-file" ] && [ "$2" = "--batch-check" ]; then echo c >> "$SHIM_COUNTER"; [ -n "$SHIM_CHECK" ] && exec ${sq(process.execPath)} ${sq(join(shimDir, "filter.mjs"))} check ${sq(realGit)}; fi`,
+		`exec ${sq(realGit)} "$@"`, ""].join("\n"), { mode: 0o755 })
+	writeFileSync(join(shimDir, "filter.mjs"), `
+import { spawnSync } from "node:child_process"
+import { readFileSync, appendFileSync } from "node:fs"
+import { createHash } from "node:crypto"
+const [kind, real] = process.argv.slice(2)
+const r = spawnSync(real, ["cat-file", kind === "batch" ? "--batch" : "--batch-check"], { input: readFileSync(0), maxBuffer: 1 << 30 })
+const before = r.stdout
+let buf = Buffer.from(before)
+const mode = kind === "batch" ? process.env.SHIM_BATCH : process.env.SHIM_CHECK
+const records = (b) => { const out = []; let at = 0; while (at < b.length) { const nl = b.indexOf(10, at); const hdr = b.slice(at, nl).toString(); const [sha, type, size] = hdr.split(" "); const end = type === "missing" ? nl + 1 : nl + 1 + Number(size) + 1; out.push({ start: at, nl, end, hdr, sha, type }); at = end } return out }
+if (kind === "batch") {
+	const rs = records(buf)
+	const last = rs[rs.length - 1]
+	if (mode === "terminator") buf[last.end - 1] = 0x58
+	else if (mode === "extra") buf = Buffer.concat([buf, buf.slice(rs[0].start, rs[0].end)])
+	else if (mode === "resize-last") { const [s, t, n] = last.hdr.split(" "); buf = Buffer.concat([buf.slice(0, last.start), Buffer.from(s + " " + t + " " + (Number(n) + 1) + "\\n"), buf.slice(last.nl + 1)]) }
+	else if (mode === "tree-no-nul") for (const x of rs) if (x.type === "tree") for (let i = x.nl + 1; i < x.end - 1; i++) if (buf[i] === 0) buf[i] = 0x78
+} else {
+	const ls = buf.toString().split("\\n"); ls.pop()
+	if (mode === "c-drop-last") ls.pop()
+	else if (mode === "c-dup") ls[0] = ls[1]
+	else if (mode === "c-missing-blob") { const i = ls.findIndex((l) => / blob /.test(l)); ls[i] = ls[i].split(" ")[0] + " missing" }
+	buf = Buffer.from(ls.join("\\n") + "\\n")
+}
+const dig = (x) => createHash("sha256").update(x).digest("hex").slice(0, 12)
+appendFileSync(process.env.SHIM_COUNTER, "d " + mode + " " + dig(before) + " " + dig(buf) + "\\n")
+process.stdout.write(buf, () => process.exit(r.status ?? 1))
+`)
+	const counter158 = join(r158, "calls")
+	const lc158 = join(PKG, "bin", "leak-check.mjs")
+	const run158 = (bound, extra = {}, ms = 60000, viaShim = true) => {
+		writeFileSync(counter158, "")
+		const env = { ...base158, ...extra }
+		if (viaShim) { env.PATH = `${shimDir}:${process.env.PATH}`; env.SHIM_COUNTER = counter158 }
+		if (bound !== null) env.CLAUDE_COMM_LEAK_CHUNK_BYTES = String(bound)
+		const r = spawnSync(process.execPath, [lc158, "--commits", "HEAD v1"], { cwd: repo158, env, encoding: "utf8", timeout: ms })
+		const ls = readFileSync(counter158, "utf8").split("\n").filter(Boolean)
+		return { status: r.status, out: (r.stderr || "") + (r.stdout || ""), b: ls.filter((l) => l === "b").length, c: ls.filter((l) => l === "c").length,
+			changed: ls.filter((l) => l.startsWith("d ")).some((l) => { const p = l.split(" "); return p[2] !== p[3] }) }
+	}
+	const plain158 = run158(null, {}, 60000, false)
+	const ctl = { dflt: run158(null), one: run158(1), mid: run158(1000), whole: run158(100000000) }
+	const passes = Object.values(ctl).every((x) => x.status === 1 && x.out === plain158.out) && plain158.status === 1 && /private word/.test(plain158.out)
+	const fired = ctl.whole.b > 0 && ctl.one.b > 0
+	const armed158 = passes && fired && !!realGit && !realGit.startsWith(shimDir) && nObj > 3 && !new RegExp(W, "i").test(plain158.out)
+	const ok1 = ctl.one.b === nObj, okW = ctl.whole.b === 1, okM = ctl.mid.b > 1 && ctl.mid.b < nObj
+	const okC = Object.values(ctl).every((x) => x.c === 1)
+	check("A158 a cold scan makes one git call per chunk",
+		armed158 && ok1 && okW && okM && okC,
+		`positive control: the shim (real git ${realGit ? "resolved from PATH" : "NOT FOUND"}) fired and passed git through, ${nObj} objects, ${ctl.whole.b} --batch call(s) at the whole bound, the same output as the unshimmed run at every bound (exit ${plain158.status}) armed=${armed158}; ` +
+		`one cat-file --batch call per object at bound 1 = ${ok1} (${ctl.one.b} calls); a single call at the whole bound = ${okW} (${ctl.whole.b}); strictly between at bound 1000 = ${okM} (${ctl.mid.b}); the sizes come from one --batch-check at every bound = ${okC}`)
+	const damages = [
+		{ label: "the sizing answer one line short", extra: { SHIM_CHECK: "c-drop-last" }, mode: "c-drop-last", why: /could not size every object/, bounds: [null, 1] },
+		{ label: "the sizing answer naming another object", extra: { SHIM_CHECK: "c-dup" }, mode: "c-dup", why: /answered for another object/, bounds: [null, 1] },
+		{ label: "an object's header resized", extra: { SHIM_BATCH: "resize-last" }, mode: "resize-last", why: /changed or could not be read between sizing and reading/, bounds: [null, 1] },
+		{ label: "a wrong byte after an object", extra: { SHIM_BATCH: "terminator" }, mode: "terminator", why: /was cut short/, bounds: [null, 1] },
+		{ label: "an answer with more than was asked", extra: { SHIM_BATCH: "extra" }, mode: "extra", why: /sent more than was asked/, bounds: [null, 1] },
+		{ label: "an object missing at sizing", extra: { SHIM_CHECK: "c-missing-blob" }, mode: "c-missing-blob", why: /could not find an object that rev-list listed/, bounds: [null, 1] },
+		{ label: "a tree with no NUL", extra: { SHIM_BATCH: "tree-no-nul" }, mode: "tree-no-nul", why: /tree object is corrupt/, bounds: [null], ms: 20000 },
+	]
+	const verdicts = damages.map((d) => {
+		const runs = d.bounds.map((b) => run158(b, d.extra, d.ms || 60000))
+		const damaged = runs.every((x) => x.changed)
+		const refused = runs.every((x) => x.status === 2 && /FAILED/.test(x.out) && d.why.test(x.out) && !/\(rule \d/.test(x.out) && !/nothing matched/.test(x.out))
+		return { label: d.label, damaged, refused, exits: runs.map((x) => String(x.status)).join("/") }
+	})
+	rmSync(r158, { recursive: true, force: true })
+	check("A159 a damaged answer from git is refused loud, one damage per check",
+		armed158 && verdicts.every((v) => v.damaged && v.refused),
+		`positive control: the shim passes git through and the scan hits (exit 1, ${plain158.out.split("\n").length} lines) at every bound armed=${armed158}; ` +
+		verdicts.map((v) => `${v.label} damaged=${v.damaged} refused=${v.refused} (exit ${v.exits}, want 2)`).join("; "))
+}
+
+// A160 — A BAD CHUNK BOUND IS REFUSED, NEVER TAKEN AS THE DEFAULT (`FINDINGS.md#leak-stream`, review 1 N1/N2). `32M` read silently as
+// the 32 MB default is form D: a value that looks accepted and means something else (and the old A157 leg "a bad bound falls back"
+// could not see a missing fallback, because 0 and the like read "every object alone", which still reads everything). Set and not a
+// positive integer (0, a negative, a fraction, a unit, an exponent, hex, a space, empty, 17 digits): exit 2, the variable NAMED, no
+// hit line and no "nothing matched", in every mode that scans (a `--ref` never reads an object and still refuses: a hook with a bad
+// variable must not pass in silence). Positive control: unset, 1 and 1000 are accepted and the word is found (exit 1).
+{
+	const r160 = mkdtempSync(join(tmpdir(), "comm-attack-bound-"))
+	const W = ["zq", "stream", "word"].join("")
+	const list160 = join(r160, "private-words"); writeFileSync(list160, `# test\n${W}\n`)
+	const repo160 = join(r160, "repo"); mkdirSync(repo160)
+	const env160 = { ...process.env, CLAUDE_COMM_PRIVATE_WORDS: list160, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" }
+	delete env160.GIT_DIR; delete env160.CLAUDE_COMM_LEAK_CHUNK_BYTES
+	const g160 = (...a) => spawnSync("git", a, { cwd: repo160, env: env160, encoding: "utf8" })
+	g160("init", "-q", "-b", "main"); writeFileSync(join(repo160, "a.txt"), `${W}\n`); g160("add", "a.txt"); g160("commit", "-qm", "a")
+	const lc160 = join(PKG, "bin", "leak-check.mjs")
+	const run160 = (v, ...args) => {
+		const env = { ...env160 }; if (v !== undefined) env.CLAUDE_COMM_LEAK_CHUNK_BYTES = v
+		const r = spawnSync(process.execPath, [lc160, ...(args.length ? args : ["--commits", "HEAD"])], { cwd: repo160, env, encoding: "utf8" })
+		return { status: r.status, err: r.stderr || "", out: r.stdout || "" }
+	}
+	const good = [undefined, "1", "1000"].map((v) => run160(v))
+	const bad = ["0", "-5", "abc", "1.5", "32M", "", " 7", "1e3", "0x10", "99999999999999999"]
+	const badRuns = bad.map((v) => run160(v))
+	const modes = [["--staged"], ["--ref", "refs/heads/x"]].map((a) => run160("32M", ...a))
+	rmSync(r160, { recursive: true, force: true })
+	const armed = good.every((x) => x.status === 1 && /\(rule 1\)/.test(x.err)) && !new RegExp(W, "i").test(good[0].err)
+	const refused = (x) => x.status === 2 && /CLAUDE_COMM_LEAK_CHUNK_BYTES/.test(x.err) && !/\(rule \d/.test(x.err) && !/nothing matched/.test(x.out) && !new RegExp(W, "i").test(x.err + x.out)
+	const allBad = badRuns.every(refused), allModes = modes.every(refused)
+	check("A160 a bad chunk bound is refused, never read as the default",
+		armed && allBad && allModes,
+		`positive control: unset, 1 and 1000 are accepted and find the word (exit ${good.map((x) => x.status).join("/")}, want 1) armed=${armed}; ` +
+		`every bad bound refused naming the variable = ${allBad} (exit ${badRuns.map((x) => x.status).join("/")}, want 2 each of ${bad.map((b) => JSON.stringify(b)).join(" ")}); ` +
+		`a bad bound refused in --staged and --ref too = ${allModes} (exit ${modes.map((x) => x.status).join("/")})`)
 }
 
 // A134 — THE GATE'S WATCHDOG, RUN BY ITS PATH, RUNS THE SUITE AND NEVER ITSELF. 2026-11-30 08:32 and 08:35: my hand copy of

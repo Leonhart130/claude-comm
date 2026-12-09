@@ -4734,7 +4734,7 @@ titles and bodies, the wiki. Outside this repo: GitHub's own caches,
 and third-party archives of the OLD public repo (Software Heritage archives public GitHub repos under their URL, and
 public event feeds may have kept commit messages) - the GitHub API reported 0 forks and 0 stars before the deletion.
 
-### `#leak-stream` — a cold scan holds the history in one buffer (2026-12-09)
+### `#leak-stream` — a cold scan holds the history in one buffer (2026-12-09; fix round 1 the same day)
 
 **The defect.** `readObjects` sent every object of `rev-list --objects` to ONE `cat-file --batch` and kept the answer as one
 Buffer (`maxBuffer` 512 MB). A scan with no valid mark (fresh clone, new rule, any edit to `leak-check.mjs`, an unknown
@@ -4742,20 +4742,47 @@ push remote) therefore held all unpacked history: 305 MB today. **Measured, main
 (read-only: only `--all-cached` writes the mark): peak RSS 756 MB, 14.1 s; the cold `--all-cached` on a `--shared` scratch
 clone: 711 MB, 21.4 s** - this attributes the reviewer's 743 MB to the scan. Past 512 MB: ENOBUFS (loud, but the tool stops working).
 **The fix.** `--batch-check` once for the sizes, then `--batch` in chunks of at most 32 MB of content (an object above that is a chunk
-alone), each chunk scanned and dropped before the next (`readObjects` is a generator): memory is the bound plus the largest object
-plus the name list, not the history. **After:** `--commits` 287 MB / 15.0 s; cold `--all-cached` 249 MB / 18.6 s. History does not
-move the peak, the bound does: the same run at 8 MB 221 MB, at 64 MB 406 MB (`exchange/leak-stream/build1/`).
-**Form E, closed loud:** each chunk's answer must be exactly the objects asked, in order, with the type and size `--batch-check`
-gave and nothing left over; a short, long, reordered, resized or newly `missing` answer throws. `missing` at sizing is still
-skipped; an unknown type is still loud. The bound is `CLAUDE_COMM_LEAK_CHUNK_BYTES`, read only as a positive integer (0, negative,
-fraction, text: the default): it changes batching, never coverage, so it cannot weaken a scan.
-**A157** (its own arm: one varied variable over one history, A85 has ~40 conjuncts): the synthetic word in a commit message, a tag
-message, a tree entry name, the oldest and the newest blob, and a blob larger than the middle bound; the hit list at bound 1, 1000,
-whole-history and default is identical, all six places are found (positive control), bad bounds fall back. Its mutant (drop the
-last object of each chunk, `mutants-leak-stream.json`): bound 1 read nothing (2 lines vs 9), A157 and A85 red.
-**Not verified:** the full gate and the batch run of the mutant (borne unavailable); a history above 512 MB unpacked (not built);
-the 30 s boot timeout on a cold scan of a much larger history; an object changing between sizing and reading under a concurrent
-write (the check throws; not exercised); SHA-256 repos (the arm runs SHA-1).
+alone), each chunk scanned and dropped before the next (`readObjects` is a generator). **What that bounds is the content held at
+once. It is NOT a constant memory, and "a constant, never the history" was wrong** (review 1, S3, `exchange/leak-stream/rv1/`):
+- **At the 32 MB default the peak still grows with the bytes read:** 177 / 286 / 330 MB after 55 / 331 / 734 MB of history
+  (`rv1/p5-rss-vs-history.out`, `rv1/p6-big-history.out`); at 8 MB 145 / 206 / 216 MB; at bound 1 147 / 234 MB. The JS heap is not what
+  holds it (the scan passes under `--max-old-space-size=24` at 226 MB RSS, `rv1/p5-heap24.err`): the rest is native memory, chunk
+  Buffers and `spawnSync`'s copies waiting for GC. The bound moves the peak by about 3.7 times its own size.
+- **A binary blob costs about 40 times its size** (`textOf`'s six decodings and their run splits): one 24 MB binary 999 MB, the OLD code
+  1 001 MB (`rv1/p7-large-object.out`); a 24 MB text blob 174 MB. Unchanged by this fix, not a regression. **Named risk, extrapolated
+  and NOT measured:** a binary of about 37 MB anywhere in history would put a cold scan past 1.5 GB (the boot row runs it uncapped; the
+  repo's largest object today is 1.5 MB).
+- **About 90 bytes more per object than the old code** (N4, `rv1/p11-many-*.out`): 201 002 objects 355 MB against 336 MB. Negligible at
+  this repo's 3 908 objects.
+- **The 8 MB trade is written down, not taken:** on 734 MB of history the default (32 MB) is 330 MB / 5.0 s and 8 MB is 216 MB, about
+  2.7 s more (review 1). Own numbers on this repo's history (`exchange/leak-stream/build1/`): `--commits` 287 MB / 15.0 s after (756 MB /
+  14.1 s before), the cold `--all-cached` 249 MB / 18.6 s (711 MB / 21.4 s before), 8 MB 221 MB, 64 MB 406 MB.
+**Form E, closed loud, each check with its own arm (A159):** each chunk's answer must be exactly the objects asked, in order, with the type
+and size `--batch-check` gave and nothing left over; a short, long, resized or newly `missing` answer throws. Since review 1 also:
+`missing` AT SIZING (rev-list already dies on a missing object, so it can only be a race or corruption: it was skipped, N3), and a
+TREE whose entry has no NUL (its parser looped forever, `at = -1 + 1 + 20`; reached with none of the other checks, S2). An unknown
+type was already loud.
+**The bound is `CLAUDE_COMM_LEAK_CHUNK_BYTES`** (`git grep` of the repo: only A157-A160 set it, to 1, 1000, 100000000 and the bad values of A160; boot, the
+git hooks and the installer never do). Unset: the default. Set: a positive integer, and anything else (`0`, a negative, a fraction, `32M`, `1e3`, empty, 16 or more
+digits) is REFUSED, exit 2, naming the variable, in every mode (N1/N2: `32M` read as the default was form D, and the old arm leg "a bad bound
+falls back" could not see a missing fallback, because 0 still read every object alone). It changes batching, never coverage.
+**The arms (review 1, B1/S1/S2).** A157 (one varied variable over one history): the synthetic word in a commit message, a tag message, a
+tree entry name, the oldest and the newest blob, a blob larger than the middle bound, and, since S1, a blob of the first commit (file
+removed by the second) that is the LAST object read at bound 1 and at bound 1000 - computed from git's own sizes, not assumed. A158 runs the
+scanner DIRECTLY with a PATH shim that counts `cat-file --batch` calls (not through a hook: git puts its exec-path first on a hook's PATH,
+rv1/p10) and execs the git it RESOLVED, never a hard-coded one: calls at bound 1 = objects, at a bound above the history = 1, at 1000
+strictly between, sizes by one `--batch-check` each time. A159 damages the answers through the same shim, one damage per check: the sizing
+answer one line short (:142), naming another object whole (:146), an object's header resized (:161), a wrong byte after an object (:163),
+more than was asked (:167), `missing` at sizing, and a tree with no NUL (a hang is killed at 20 s and counts as not refused). A160 is the
+refusal of a bad bound. Positive controls: the shim fired and passed git through (the unshimmed run's output at every bound), every
+damage really changed the answer (digest before and after), the word really sits in the last chunk. Mutants (`exchange/leak-stream/
+mutants-leak-stream.json`, 11): the old one-buffer scanner, the last object of each chunk, the last chunk of several, one per loud
+check (5), the tree-parser hang, `missing` skipped, a bad bound taken as the default - each REDDENED on its own arm and leg in its own
+cut (`exchange/leak-stream/fix1/`).
+**Not verified:** the full gate and the batch run of the mutants through `mutate.mjs` (borne unavailable; only `--check`); a history above
+512 MB unpacked (not built); the 30 s boot timeout on a cold scan of a much larger history; an object changing between sizing and reading
+under a concurrent write (the check throws; not exercised); SHA-256 repos (the arms run SHA-1); the shim damages the FIRST (bound 1) or
+LAST (default bound) record of an answer, never the 2nd or 16th call of several (review 1 N5 did, by hand).
 
 ## `#review16` — the rebuilt public repo: clean against the list, and the guard had a hole in the ordinary repair (2026-09-27)
 
