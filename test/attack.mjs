@@ -14929,7 +14929,7 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 // bound (several objects a chunk) and at a bound above the whole history (one chunk) must be identical, and each planted place
 // must be in it. 🔴 REVIEW 1 (S1): the planted places used to leave the LAST chunk without a word, so a scanner that
 // dropped its last chunk passed; a file added by the first commit and removed by the second now makes its blob the last object
-// read, at bound 1 and at bound 1000 alike (the layout is computed from git's own sizes, not assumed). A bad bound is A160's.
+// read, at bound 1 and at bound 1000 alike (the layout is computed from git's own sizes, not assumed). A bad bound is A161's.
 // Positive control: the list is armed, the whole-history run hits (a scan that read nothing has equal, empty lists at every
 // bound), and the word really sits in the last chunk of the partition at bound 1 and at bound 1000 (several chunks there).
 {
@@ -14983,13 +14983,13 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 		`the last chunk holds the word=${layoutOk}; and its word is found at bound 1 / 1000 = ${lastFound}`)
 }
 
-// A158 — A COLD SCAN CALLS git IN BOUNDED CHUNKS (and A159, in the same block, one fixture: A DAMAGED ANSWER IS REFUSED, NEVER SCANNED AS "NOTHING MATCHED")
+// A159 — A COLD SCAN CALLS git IN BOUNDED CHUNKS (and A160, in the same block, one fixture: A DAMAGED ANSWER IS REFUSED, NEVER SCANNED AS "NOTHING MATCHED")
 // (`FINDINGS.md#leak-stream`, review 1 B1 and S2). The property of the bound is a number of CALLS, and A157 cannot see it: the OLD
 // scanner (one `cat-file --batch`, one Buffer) ignores the bound variable and passes A157. So the scanner is run DIRECTLY (not
 // through a hook: git puts its exec-path first on a hook's PATH, and a PATH shim never fires there) with a shim first on PATH that
 // COUNTS the `cat-file --batch` and `--batch-check` calls and can DAMAGE their answers. 🔴 The shim execs the git it RESOLVED from the
-// caller's PATH before it put itself first, never a hard-coded /usr/bin/git. A158: at bound 1 one call per object, at a bound above the
-// whole history one call, at a middle bound strictly between, and the sizes by one `--batch-check` every time. A159: each loud check
+// caller's PATH before it put itself first, never a hard-coded /usr/bin/git. A159: at bound 1 one call per object, at a bound above the
+// whole history one call, at a middle bound strictly between, and the sizes by one `--batch-check` every time. A160: each loud check
 // of `readObjects` has ITS OWN damage, which no other check catches (one mutant per check, `mutants-leak-stream.json`): the sizing
 // answer one line short, the sizing answer naming another object whole (type and size included, so the header check cannot catch
 // it), an object's header resized, a wrong byte after an object, an answer with more than was asked, `missing` at sizing, and a TREE
@@ -15071,7 +15071,7 @@ process.stdout.write(buf, () => process.exit(r.status ?? 1))
 	const armed158 = passes && fired && !!realGit && !realGit.startsWith(shimDir) && nObj > 3 && !new RegExp(W, "i").test(plain158.out)
 	const ok1 = ctl.one.b === nObj, okW = ctl.whole.b === 1, okM = ctl.mid.b > 1 && ctl.mid.b < nObj
 	const okC = Object.values(ctl).every((x) => x.c === 1)
-	check("A158 a cold scan makes one git call per chunk",
+	check("A159 a cold scan makes one git call per chunk",
 		armed158 && ok1 && okW && okM && okC,
 		`positive control: the shim (real git ${realGit ? "resolved from PATH" : "NOT FOUND"}) fired and passed git through, ${nObj} objects, ${ctl.whole.b} --batch call(s) at the whole bound, the same output as the unshimmed run at every bound (exit ${plain158.status}) armed=${armed158}; ` +
 		`one cat-file --batch call per object at bound 1 = ${ok1} (${ctl.one.b} calls); a single call at the whole bound = ${okW} (${ctl.whole.b}); strictly between at bound 1000 = ${okM} (${ctl.mid.b}); the sizes come from one --batch-check at every bound = ${okC}`)
@@ -15091,13 +15091,13 @@ process.stdout.write(buf, () => process.exit(r.status ?? 1))
 		return { label: d.label, damaged, refused, exits: runs.map((x) => String(x.status)).join("/") }
 	})
 	rmSync(r158, { recursive: true, force: true })
-	check("A159 a damaged answer from git is refused loud, one damage per check",
+	check("A160 a damaged answer from git is refused loud, one damage per check",
 		armed158 && verdicts.every((v) => v.damaged && v.refused),
 		`positive control: the shim passes git through and the scan hits (exit 1, ${plain158.out.split("\n").length} lines) at every bound armed=${armed158}; ` +
 		verdicts.map((v) => `${v.label} damaged=${v.damaged} refused=${v.refused} (exit ${v.exits}, want 2)`).join("; "))
 }
 
-// A160 — A BAD CHUNK BOUND IS REFUSED, NEVER TAKEN AS THE DEFAULT (`FINDINGS.md#leak-stream`, review 1 N1/N2). `32M` read silently as
+// A161 — A BAD CHUNK BOUND IS REFUSED, NEVER TAKEN AS THE DEFAULT (`FINDINGS.md#leak-stream`, review 1 N1/N2). `32M` read silently as
 // the 32 MB default is form D: a value that looks accepted and means something else (and the old A157 leg "a bad bound falls back"
 // could not see a missing fallback, because 0 and the like read "every object alone", which still reads everything). Set and not a
 // positive integer (0, a negative, a fraction, a unit, an exponent, hex, a space, empty, 17 digits): exit 2, the variable NAMED, no
@@ -15126,7 +15126,7 @@ process.stdout.write(buf, () => process.exit(r.status ?? 1))
 	const armed = good.every((x) => x.status === 1 && /\(rule 1\)/.test(x.err)) && !new RegExp(W, "i").test(good[0].err)
 	const refused = (x) => x.status === 2 && /CLAUDE_COMM_LEAK_CHUNK_BYTES/.test(x.err) && !/\(rule \d/.test(x.err) && !/nothing matched/.test(x.out) && !new RegExp(W, "i").test(x.err + x.out)
 	const allBad = badRuns.every(refused), allModes = modes.every(refused)
-	check("A160 a bad chunk bound is refused, never read as the default",
+	check("A161 a bad chunk bound is refused, never read as the default",
 		armed && allBad && allModes,
 		`positive control: unset, 1 and 1000 are accepted and find the word (exit ${good.map((x) => x.status).join("/")}, want 1) armed=${armed}; ` +
 		`every bad bound refused naming the variable = ${allBad} (exit ${badRuns.map((x) => x.status).join("/")}, want 2 each of ${bad.map((b) => JSON.stringify(b)).join(" ")}); ` +

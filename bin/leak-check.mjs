@@ -130,9 +130,9 @@ function scanEntries(entries, rules, prefix = "") {
  * costs about 90 bytes more than before. The 8 MB bound would trade +2.7 s for -110 MB on 734 MB of history; not taken.
  * The bound only changes batching, never coverage. CLAUDE_COMM_LEAK_CHUNK_BYTES (A157 sets 1 = every object alone) unset is
  * the default; set, it must be a positive integer, and anything else (0, a negative, a fraction, `32M`, empty) is REFUSED,
- * exit 2 naming the variable: it is never read as the default, and never as "read nothing" (A160).
+ * exit 2 naming the variable: it is never read as the default, and never as "read nothing" (A161).
  * Form E: each chunk's answer must be EXACTLY the objects asked, in order, with the type and size `--batch-check` gave, and
- * nothing left over: a short, long, reordered, resized or `missing` answer is a LOUD error, never "nothing matched" (A159, one
+ * nothing left over: a short, long, reordered, resized or `missing` answer is a LOUD error, never "nothing matched" (A160, one
  * damage per check).
  */
 const BOUND_VAR = "CLAUDE_COMM_LEAK_CHUNK_BYTES"

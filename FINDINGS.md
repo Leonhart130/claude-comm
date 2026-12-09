@@ -4757,23 +4757,23 @@ once. It is NOT a constant memory, and "a constant, never the history" was wrong
 - **The 8 MB trade is written down, not taken:** on 734 MB of history the default (32 MB) is 330 MB / 5.0 s and 8 MB is 216 MB, about
   2.7 s more (review 1). Own numbers on this repo's history (`exchange/leak-stream/build1/`): `--commits` 287 MB / 15.0 s after (756 MB /
   14.1 s before), the cold `--all-cached` 249 MB / 18.6 s (711 MB / 21.4 s before), 8 MB 221 MB, 64 MB 406 MB.
-**Form E, closed loud, each check with its own arm (A159):** each chunk's answer must be exactly the objects asked, in order, with the type
+**Form E, closed loud, each check with its own arm (A160):** each chunk's answer must be exactly the objects asked, in order, with the type
 and size `--batch-check` gave and nothing left over; a short, long, resized or newly `missing` answer throws. Since review 1 also:
 `missing` AT SIZING (rev-list already dies on a missing object, so it can only be a race or corruption: it was skipped, N3), and a
 TREE whose entry has no NUL (its parser looped forever, `at = -1 + 1 + 20`; reached with none of the other checks, S2). An unknown
 type was already loud.
-**The bound is `CLAUDE_COMM_LEAK_CHUNK_BYTES`** (`git grep` of the repo: only A157-A160 set it, to 1, 1000, 100000000 and the bad values of A160; boot, the
+**The bound is `CLAUDE_COMM_LEAK_CHUNK_BYTES`** (`git grep` of the repo: only A157-A161 set it, to 1, 1000, 100000000 and the bad values of A161; boot, the
 git hooks and the installer never do). Unset: the default. Set: a positive integer, and anything else (`0`, a negative, a fraction, `32M`, `1e3`, empty, 16 or more
 digits) is REFUSED, exit 2, naming the variable, in every mode (N1/N2: `32M` read as the default was form D, and the old arm leg "a bad bound
 falls back" could not see a missing fallback, because 0 still read every object alone). It changes batching, never coverage.
 **The arms (review 1, B1/S1/S2).** A157 (one varied variable over one history): the synthetic word in a commit message, a tag message, a
 tree entry name, the oldest and the newest blob, a blob larger than the middle bound, and, since S1, a blob of the first commit (file
-removed by the second) that is the LAST object read at bound 1 and at bound 1000 - computed from git's own sizes, not assumed. A158 runs the
+removed by the second) that is the LAST object read at bound 1 and at bound 1000 - computed from git's own sizes, not assumed. A159 runs the
 scanner DIRECTLY with a PATH shim that counts `cat-file --batch` calls (not through a hook: git puts its exec-path first on a hook's PATH,
 rv1/p10) and execs the git it RESOLVED, never a hard-coded one: calls at bound 1 = objects, at a bound above the history = 1, at 1000
-strictly between, sizes by one `--batch-check` each time. A159 damages the answers through the same shim, one damage per check: the sizing
+strictly between, sizes by one `--batch-check` each time. A160 damages the answers through the same shim, one damage per check: the sizing
 answer one line short (:142), naming another object whole (:146), an object's header resized (:161), a wrong byte after an object (:163),
-more than was asked (:167), `missing` at sizing, and a tree with no NUL (a hang is killed at 20 s and counts as not refused). A160 is the
+more than was asked (:167), `missing` at sizing, and a tree with no NUL (a hang is killed at 20 s and counts as not refused). A161 is the
 refusal of a bad bound. Positive controls: the shim fired and passed git through (the unshimmed run's output at every bound), every
 damage really changed the answer (digest before and after), the word really sits in the last chunk. Mutants (`exchange/leak-stream/
 mutants-leak-stream.json`, 11): the old one-buffer scanner, the last object of each chunk, the last chunk of several, one per loud
