@@ -5,10 +5,11 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-**▶ 19h09 (`date`):** leak-stream CHECK-fix3 = 0 B 0 S 2 N -> **fix 4 BUILDING** (both N taken: `DISPOSITION-check-fix3.md`, `BRIEF-build-fix4.md`);
+**▶ 19h19 (`date`): leak-stream MERGED `521917a`** (fix 4 `d25292d` = N1 N2; CHECK-fix4 0 B 0 S; fix 5 `4f6fab2` comment only, mine: 23 904 B
+measured). Not yet gated. Dry-run: status-unreadable and mutate-pwd merge clean on it. 19h09: leak-stream CHECK-fix3 = 0 B 0 S 2 N -> fix 4;
 status-unreadable fix 1 **BUILT `92cd35e`** -> **CHECK-fix1 RUNNING** (fresh, `frozen2`, `BRIEF-check-fix1.md`); mutate-pwd (2c) **BUILT `c55224a`**
 -> **review 1 RUNNING** (`frozen1`); unknown-flags review 1 still RUNNING. 🔴 **A finished agent from BEFORE a `/clear` does not resume**
-("No transcript found", measured twice): its report missing = launch fresh from its brief. Live ids: tail of `exchange/agent-ids.tsv`.
+("No transcript found", measured twice); one that finished in THIS session resumes (CHECK-fix4, 19h1x). Report missing = launch fresh. Live ids: tail of `exchange/agent-ids.tsv`.
 
 **▶ 2026-12-09 19h03 (`date`), relay at 258 k. flag-root MERGED `73a5e20` (not yet gated). NEXT: merge each other branch as its check lands clean (item 1), then the GATE under borne (2b).** Earlier, 18h44: **Root-spelling's batch ENDED 18:36: 11/11 REDDENED** own arm and leg, batch 3's WRONGLEG now red by the runner
 (`exchange/batch-rs/VERDICT.md`); letter **220** to work. Work's **219**: `relay.mjs --status --agent x` ARMED a relay - unknown flags are ignored and
