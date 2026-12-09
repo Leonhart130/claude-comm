@@ -14921,6 +14921,252 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 		`bare -> exit ${bare.status} "${bare.stderr.trim().slice(0, 90)}"; --bogus -> exit ${odd.status}; control --staged, no list -> exit ${real.status} (want 3) NOT ARMED=${/NOT ARMED/.test(real.stderr)}`)
 }
 
+// A157 — A COLD SCAN READS HISTORY IN BOUNDED CHUNKS AND LOSES NO OBJECT AT ANY BOUND (`FINDINGS.md#leak-stream`). It is its
+// own arm, not a leg of A85: A85 is one scratch history with ~40 conjuncts, and this one varies a single thing - the chunk bound
+// (CLAUDE_COMM_LEAK_CHUNK_BYTES, which changes batching only, never coverage) - over one history holding the synthetic word in a
+// commit message, a tag message, a tree entry NAME, a blob of the oldest commit, a blob of the newest and a blob larger than the
+// middle bound (so it sits alone and its neighbours straddle). The hit list at bound 1 (every object its own chunk), at a middle
+// bound (several objects a chunk) and at a bound above the whole history (one chunk) must be identical, and each planted place
+// must be in it. 🔴 REVIEW 1 (S1): the planted places used to leave the LAST chunk without a word, so a scanner that
+// dropped its last chunk passed; a file added by the first commit and removed by the second now makes its blob the last object
+// read, at bound 1 and at bound 1000 alike (the layout is computed from git's own sizes, not assumed). A bad bound is A161's.
+// Positive control: the list is armed, the whole-history run hits (a scan that read nothing has equal, empty lists at every
+// bound), and the word really sits in the last chunk of the partition at bound 1 and at bound 1000 (several chunks there).
+{
+	const r157 = mkdtempSync(join(tmpdir(), "comm-attack-stream-"))
+	const W = ["zq", "stream", "word"].join("")   // BUILT, never written: this file is itself scanned
+	const list157 = join(r157, "private-words"); writeFileSync(list157, `# test\n${W}\n`)
+	const repo157 = join(r157, "repo"); mkdirSync(repo157)
+	const env157 = { ...process.env, CLAUDE_COMM_PRIVATE_WORDS: list157, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" }
+	delete env157.GIT_DIR; delete env157.CLAUDE_COMM_LEAK_CHUNK_BYTES
+	const g157 = (...a) => spawnSync("git", a, { cwd: repo157, env: env157, encoding: "utf8" })
+	g157("init", "-q", "-b", "main")
+	const fill = (n) => `${"filler line of clean text\n".repeat(Math.ceil(n / 26))}`.slice(0, n)
+	// the LAST object rev-list lists: a blob of the first commit, whose file the second commit removes (S1)
+	writeFileSync(join(repo157, "gone.txt"), `${W}\n`); g157("add", "gone.txt"); g157("commit", "-qm", "first"); g157("rm", "-q", "gone.txt"); g157("commit", "-qm", "removed")
+	writeFileSync(join(repo157, "oldest.txt"), `${fill(300)}${W}\n`); g157("add", "oldest.txt"); g157("commit", "-qm", "oldest")
+	writeFileSync(join(repo157, "big.txt"), `${fill(900)}${W}\n${fill(900)}`); g157("add", "big.txt"); g157("commit", "-qm", "a big blob")
+	for (let i = 0; i < 4; i++) { writeFileSync(join(repo157, `clean${i}.txt`), fill(200 + i)); g157("add", `clean${i}.txt`); g157("commit", "-qm", `clean ${i}`) }
+	// a tree entry NAME: the same bytes as clean0.txt under a second name, so only the tree (not rev-list's one path) holds it
+	writeFileSync(join(repo157, `${W}-copy.txt`), fill(200)); g157("add", `${W}-copy.txt`); g157("commit", "-qm", "a name")
+	writeFileSync(join(repo157, "newest.txt"), `${W}\n${fill(300)}`); g157("add", "newest.txt"); g157("commit", "-qm", `newest, with ${W} in its message`)
+	g157("tag", "-a", "v1", "-m", `notes ${W}`)
+	const lc157 = join(PKG, "bin", "leak-check.mjs")
+	const scan157 = (bound) => {
+		const env = { ...env157 }; if (bound !== null) env.CLAUDE_COMM_LEAK_CHUNK_BYTES = bound
+		const r = spawnSync(process.execPath, [lc157, "--commits", "HEAD v1"], { cwd: repo157, env, encoding: "utf8" })
+		return { status: r.status, out: (r.stderr || "") + (r.stdout || "") }
+	}
+	const one = scan157("1"), mid = scan157("1000"), whole = scan157("100000000"), dflt = scan157(null)
+	// the layout, from git's own answers: the chunk rule of the code (at most BOUND bytes of content, an object above it alone)
+	const real157 = (...a) => spawnSync("git", a, { cwd: repo157, env: env157, encoding: "utf8" }).stdout
+	const shas157 = [...new Set(real157("rev-list", "--objects", "HEAD", "v1").split("\n").filter(Boolean).map((l) => l.split(" ")[0]))]
+	const sizes157 = spawnSync("git", ["cat-file", "--batch-check"], { cwd: repo157, env: env157, encoding: "utf8", input: shas157.join("\n") + "\n" }).stdout.split("\n").filter(Boolean).map((l) => { const [sha, type, n] = l.split(" "); return { sha, type, n: Number(n) } })
+	const partition157 = (bound) => { const out = []; for (let from = 0; from < sizes157.length;) { let to = from, total = 0; while (to < sizes157.length && (to === from || total + sizes157[to].n <= bound)) total += sizes157[to++].n; out.push(sizes157.slice(from, to)); from = to } return out }
+	const carries157 = (o) => new RegExp(W, "i").test(real157("cat-file", "-p", o.sha))
+	const lastHolds = (bound) => partition157(bound).at(-1).some(carries157)
+	const lay = { one: lastHolds(1), mid: lastHolds(1000), midChunks: partition157(1000).length }
+	rmSync(r157, { recursive: true, force: true })
+	const lines = whole.out.split("\n")
+	const found = { message: lines.some((l) => /commit object:\d+ \(rule 1\)/.test(l)), tag: lines.some((l) => /tag object:\d+ \(rule 1\)/.test(l)),
+		name: lines.some((l) => /a name matching rule 1, in tree/.test(l)), oldest: lines.some((l) => /oldest\.txt:\d+ \(rule 1\)/.test(l)),
+		newest: lines.some((l) => /newest\.txt:\d+ \(rule 1\)/.test(l)), big: lines.some((l) => /big\.txt:\d+ \(rule 1\)/.test(l)) }
+	const layoutOk = lay.one && lay.mid && lay.midChunks > 1
+	const armed = whole.status === 1 && /private word/.test(whole.out) && Object.values(found).every(Boolean) && layoutOk && !new RegExp(W, "i").test(whole.out)
+	const same = (a) => a.status === whole.status && a.out === whole.out
+	const sameAll = same(one) && same(mid) && same(dflt)
+	const lastFound = [one, mid].every((a) => a.status === 1 && a.out.split("\n").some((l) => /gone\.txt:\d+ \(rule 1\)/.test(l)))
+	check("A157 a cold scan loses no object at any chunk bound",
+		armed && sameAll && lastFound,
+		`positive control: list armed, whole-history run refused with all six places found (message ${found.message} tag ${found.tag} tree name ${found.name} oldest blob ${found.oldest} newest blob ${found.newest} big blob ${found.big}), the word sits in the LAST chunk at bound 1 ${lay.one} and at bound 1000 (${lay.midChunks} chunks) ${lay.mid} armed=${armed}; ` +
+		`same hits at bound 1 / 1000 / whole / default = ${sameAll} (exit ${one.status}/${mid.status}/${whole.status}/${dflt.status}, hit lines ${one.out.split("\n").length}/${mid.out.split("\n").length}/${whole.out.split("\n").length}/${dflt.out.split("\n").length}); ` +
+		`armed=${armed}; the last chunk holds the word=${layoutOk}; and its word is found at bound 1 / 1000 = ${lastFound}`)
+}
+
+// A159 — A COLD SCAN CALLS git IN BOUNDED CHUNKS (and A160, in the same block, one fixture: A DAMAGED ANSWER IS REFUSED, NEVER SCANNED AS "NOTHING MATCHED")
+// (`FINDINGS.md#leak-stream`, review 1 B1 and S2). The property of the bound is a number of CALLS, and A157 cannot see it: the OLD
+// scanner (one `cat-file --batch`, one Buffer) ignores the bound variable and passes A157. So the scanner is run DIRECTLY (not
+// through a hook: git puts its exec-path first on a hook's PATH, and a PATH shim never fires there) with a shim first on PATH that
+// COUNTS the `cat-file --batch` and `--batch-check` calls and can DAMAGE their answers. 🔴 The shim execs the git it RESOLVED from the
+// caller's PATH before it put itself first, never a hard-coded /usr/bin/git. A159: at bound 1 one call per object, at a bound above the
+// whole history one call, at a middle bound strictly between, and the sizes by one `--batch-check` every time. A160: each loud check
+// of `readObjects` has ITS OWN damage, which no other check catches (one mutant per check, `mutants-leak-stream.json`): the sizing
+// answer one line short, the sizing answer naming another object whole (type and size included, so the header check cannot catch
+// it), an object's header resized, a wrong byte after an object, an answer with more than was asked, `missing` at sizing, and a TREE
+// with no NUL (its parser looped forever: -1 + 1 + 20): each must exit 2 with FAILED, the check's own text, and no hit line, at the
+// default bound and at bound 1 (the tree: default only, 20 s - a hang is killed and read as not refused). Positive controls: the
+// shim fired and passed git through (the same output as the unshimmed run, exit 1 with hits), and every damage really changed the
+// answer (the shim logs the digest before and after).
+{
+	const r158 = mkdtempSync(join(tmpdir(), "comm-attack-calls-"))
+	const W = ["zq", "stream", "word"].join("")   // BUILT, never written: this file is itself scanned
+	const list158 = join(r158, "private-words"); writeFileSync(list158, `# test\n${W}\n`)
+	const repo158 = join(r158, "repo"); mkdirSync(repo158)
+	const base158 = { ...process.env, CLAUDE_COMM_PRIVATE_WORDS: list158, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" }
+	delete base158.GIT_DIR; delete base158.CLAUDE_COMM_LEAK_CHUNK_BYTES; delete base158.SHIM_BATCH; delete base158.SHIM_CHECK
+	// THE REAL git, resolved BEFORE the shim directory is put on PATH
+	const realGit = spawnSync("sh", ["-c", "command -v git"], { env: base158, encoding: "utf8" }).stdout.trim()
+	const g158 = (...a) => spawnSync(realGit, a, { cwd: repo158, env: base158, encoding: "utf8" })
+	g158("init", "-q", "-b", "main")
+	const fill = (n) => `${"filler line of clean text\n".repeat(Math.ceil(n / 26))}`.slice(0, n)
+	writeFileSync(join(repo158, "gone.txt"), `${W}\n`); g158("add", "gone.txt"); g158("commit", "-qm", "first"); g158("rm", "-q", "gone.txt"); g158("commit", "-qm", "removed")
+	writeFileSync(join(repo158, "oldest.txt"), `${fill(300)}${W}\n`); g158("add", "oldest.txt"); g158("commit", "-qm", "oldest")
+	writeFileSync(join(repo158, "big.txt"), `${fill(900)}${W}\n${fill(900)}`); g158("add", "big.txt"); g158("commit", "-qm", "a big blob")
+	for (let i = 0; i < 4; i++) { writeFileSync(join(repo158, `clean${i}.txt`), fill(200 + i)); g158("add", `clean${i}.txt`); g158("commit", "-qm", `clean ${i}`) }
+	writeFileSync(join(repo158, "newest.txt"), `${W}\n${fill(300)}`); g158("add", "newest.txt"); g158("commit", "-qm", "newest")
+	g158("tag", "-a", "v1", "-m", `notes ${W}`)
+	const nObj = new Set(g158("rev-list", "--objects", "HEAD", "v1").stdout.split("\n").filter(Boolean).map((l) => l.split(" ")[0])).size
+	// the shim: counts into SHIM_COUNTER ("b" per --batch, "c" per --batch-check), damages through filter.mjs, else execs the real git
+	const shimDir = join(r158, "shim"); mkdirSync(shimDir)
+	const sq = (p) => `'${p.replace(/'/g, `'\\''`)}'`
+	writeFileSync(join(shimDir, "git"), [
+		"#!/bin/sh",
+		`if [ "$1" = "cat-file" ] && [ "$2" = "--batch" ]; then echo b >> "$SHIM_COUNTER"; [ -n "$SHIM_BATCH" ] && exec ${sq(process.execPath)} ${sq(join(shimDir, "filter.mjs"))} batch ${sq(realGit)}; fi`,
+		`if [ "$1" = "cat-file" ] && [ "$2" = "--batch-check" ]; then echo c >> "$SHIM_COUNTER"; [ -n "$SHIM_CHECK" ] && exec ${sq(process.execPath)} ${sq(join(shimDir, "filter.mjs"))} check ${sq(realGit)}; fi`,
+		`exec ${sq(realGit)} "$@"`, ""].join("\n"), { mode: 0o755 })
+	writeFileSync(join(shimDir, "filter.mjs"), `
+import { spawnSync } from "node:child_process"
+import { readFileSync, appendFileSync } from "node:fs"
+import { createHash } from "node:crypto"
+const [kind, real] = process.argv.slice(2)
+const r = spawnSync(real, ["cat-file", kind === "batch" ? "--batch" : "--batch-check"], { input: readFileSync(0), maxBuffer: 1 << 30 })
+const before = r.stdout
+let buf = Buffer.from(before)
+const mode = kind === "batch" ? process.env.SHIM_BATCH : process.env.SHIM_CHECK
+const records = (b) => { const out = []; let at = 0; while (at < b.length) { const nl = b.indexOf(10, at); const hdr = b.slice(at, nl).toString(); const [sha, type, size] = hdr.split(" "); const end = type === "missing" ? nl + 1 : nl + 1 + Number(size) + 1; out.push({ start: at, nl, end, hdr, sha, type }); at = end } return out }
+if (kind === "batch") {
+	const rs = records(buf)
+	const last = rs[rs.length - 1]
+	if (mode === "terminator") buf[last.end - 1] = 0x58
+	else if (mode === "extra") buf = Buffer.concat([buf, buf.slice(rs[0].start, rs[0].end)])
+	else if (mode === "resize-last") { const [s, t, n] = last.hdr.split(" "); buf = Buffer.concat([buf.slice(0, last.start), Buffer.from(s + " " + t + " " + (Number(n) + 1) + "\\n"), buf.slice(last.nl + 1)]) }
+	else if (mode === "tree-no-nul") for (const x of rs) if (x.type === "tree") for (let i = x.nl + 1; i < x.end - 1; i++) if (buf[i] === 0) buf[i] = 0x78
+} else {
+	const ls = buf.toString().split("\\n"); ls.pop()
+	if (mode === "c-drop-last") ls.pop()
+	else if (mode === "c-dup") ls[0] = ls[1]
+	else if (mode === "c-missing-blob") { const i = ls.findIndex((l) => / blob /.test(l)); ls[i] = ls[i].split(" ")[0] + " missing" }
+	buf = Buffer.from(ls.join("\\n") + "\\n")
+}
+const dig = (x) => createHash("sha256").update(x).digest("hex").slice(0, 12)
+appendFileSync(process.env.SHIM_COUNTER, "d " + mode + " " + dig(before) + " " + dig(buf) + "\\n")
+process.stdout.write(buf, () => process.exit(r.status ?? 1))
+`)
+	const counter158 = join(r158, "calls")
+	const lc158 = join(PKG, "bin", "leak-check.mjs")
+	const run158 = (bound, extra = {}, ms = 60000, viaShim = true, repo = repo158) => {
+		writeFileSync(counter158, "")
+		const env = { ...base158, ...extra }
+		if (viaShim) { env.PATH = `${shimDir}:${process.env.PATH}`; env.SHIM_COUNTER = counter158 }
+		if (bound !== null) env.CLAUDE_COMM_LEAK_CHUNK_BYTES = String(bound)
+		const r = spawnSync(process.execPath, [lc158, "--commits", "HEAD v1"], { cwd: repo, env, encoding: "utf8", timeout: ms })
+		const ls = readFileSync(counter158, "utf8").split("\n").filter(Boolean)
+		return { status: r.status, out: (r.stderr || "") + (r.stdout || ""), b: ls.filter((l) => l === "b").length, c: ls.filter((l) => l === "c").length,
+			changed: ls.filter((l) => l.startsWith("d ")).some((l) => { const p = l.split(" "); return p[2] !== p[3] }) }
+	}
+	const plain158 = run158(null, {}, 60000, false)
+	const ctl = { dflt: run158(null), one: run158(1), mid: run158(1000), whole: run158(100000000) }
+	const passes = Object.values(ctl).every((x) => x.status === 1 && x.out === plain158.out) && plain158.status === 1 && /private word/.test(plain158.out)
+	const fired = ctl.whole.b > 0 && ctl.one.b > 0
+	const armed158 = passes && fired && !!realGit && !realGit.startsWith(shimDir) && nObj > 3 && !new RegExp(W, "i").test(plain158.out)
+	const ok1 = ctl.one.b === nObj, okW = ctl.whole.b === 1, okM = ctl.mid.b > 1 && ctl.mid.b < nObj
+	// the EXACT number of chunks at bound 1000 (check 2, N2): the chunk rule over git's own sizes in rev-list's order (the order the scanner reads in). "Strictly between"
+	// alone was armed for the chunk SIZE only by the 0-byte empty tree this fixture leaves (a chunk that overflows by one object read 26 calls at bound 1 for 27 objects).
+	const uniq158 = [...new Set(g158("rev-list", "--objects", "HEAD", "v1").stdout.split("\n").filter(Boolean).map((l) => l.split(" ")[0]))]
+	const sizes158 = spawnSync(realGit, ["cat-file", "--batch-check"], { cwd: repo158, env: base158, encoding: "utf8", input: uniq158.join("\n") + "\n" }).stdout.split("\n").filter(Boolean).map((l) => Number(l.split(" ")[2]))
+	const rule158 = (bound) => { let n = 0; for (let from = 0; from < sizes158.length;) { let to = from, total = 0; while (to < sizes158.length && (to === from || total + sizes158[to] <= bound)) total += sizes158[to++]; n++; from = to } return n }
+	const okX = sizes158.length === nObj && ctl.mid.b === rule158(1000)
+	const okC = Object.values(ctl).every((x) => x.c === 1)
+	// THE DEFAULT BOUND (check 1, S1): every fixture above holds a few KB, so at the default (32 MiB) the scan is ONE call whatever the default is,
+	// and `32 * 1024 * 1024` -> `Number.MAX_SAFE_INTEGER` passed every arm (mutant default-unbounded). 32 text blobs of 1 MiB + 1 byte (together
+	// above 32 MiB by 23 904 B (33 578 336 B measured), so a 33 MiB default reads 1 call and is red; each far below it), the word at the end of the first, scanned with the variable UNSET: the chunk rule gives 2 calls, the unbounded
+	// default 1. Many small blobs, not two of 16 MiB: a scan child peaks at ~150-153 MB, not ~220 (check 2 N1, check 3 P1). Made with hash-object --stdin: no working-tree
+	// file, and .git holds what git compresses (the filler is a repeated line, ~1 MB).
+	const repoD = join(r158, "dflt"); mkdirSync(repoD)
+	const gD = (input, ...a) => spawnSync(realGit, a, { cwd: repoD, env: base158, encoding: "utf8", input, maxBuffer: 1 << 28 })
+	gD(undefined, "init", "-q", "-b", "main")
+	{
+		const SZ = 1024 * 1024 + 1, line = "a plain line of clean filler text here\n"
+		const body = (tail) => { const head = line.repeat(Math.floor((SZ - tail.length) / line.length)); return head + "x".repeat(SZ - tail.length - head.length) + tail }
+		for (let i = 0; i < 32; i++) {
+			const name = `f${String(i).padStart(2, "0")}.txt`, tail = i === 0 ? `\n${W}\n` : `\n${i}\n`
+			const sha = gD(body(tail), "hash-object", "-w", "--stdin").stdout.trim()
+			gD(undefined, "update-index", "--add", "--cacheinfo", `100644,${sha},${name}`); gD(undefined, "commit", "-qm", name)
+		}
+		gD(undefined, "tag", "v1")
+	}
+	const sizesD = gD(gD(undefined, "rev-list", "--objects", "HEAD").stdout.split("\n").filter(Boolean).map((l) => l.split(" ")[0]).join("\n") + "\n", "cat-file", "--batch-check").stdout
+		.split("\n").filter(Boolean).map((l) => Number(l.split(" ")[2]))
+	const DEFAULT_BOUND = 32 * 1024 * 1024
+	const chunksD = (bound) => { let n = 0; for (let from = 0; from < sizesD.length;) { let to = from, total = 0; while (to < sizesD.length && (to === from || total + sizesD[to] <= bound)) total += sizesD[to++]; n++; from = to } return n }
+	const plainD = run158(null, {}, 120000, false, repoD), dfD = run158(null, {}, 120000, true, repoD)
+	const armedD = armed158 && sizesD.reduce((a, b) => a + b, 0) > DEFAULT_BOUND && sizesD.reduce((a, b) => a + b, 0) <= 33 * 1024 * 1024 && Math.max(...sizesD) < DEFAULT_BOUND && chunksD(DEFAULT_BOUND) === 2 && chunksD(Number.MAX_SAFE_INTEGER) === 1 &&
+		plainD.status === 1 && /\(rule 1\)/.test(plainD.out) && !new RegExp(W, "i").test(plainD.out) && dfD.status === 1 && dfD.out === plainD.out && dfD.b > 0 && dfD.c === 1
+	const okD = dfD.b === 2
+	check("A159 a cold scan makes one git call per chunk",
+		armed158 && ok1 && okW && okM && okC && okX && armedD && okD,
+		`positive control: the shim (real git ${realGit ? "resolved from PATH" : "NOT FOUND"}) fired and passed git through, ${nObj} objects, ${ctl.whole.b} --batch call(s) at the whole bound, the same output as the unshimmed run at every bound (exit ${plain158.status}) armed=${armed158}; ` +
+		`one cat-file --batch call per object at bound 1 = ${ok1} (${ctl.one.b} calls); a single call at the whole bound = ${okW} (${ctl.whole.b}); strictly between at bound 1000 = ${okM} (${ctl.mid.b}); the sizes come from one --batch-check at every bound = ${okC}; ` +
+		`armed=${armed158}; at bound 1000 exactly the calls the chunk rule gives = ${okX} (${ctl.mid.b} calls, the rule gives ${rule158(1000)}); ` +
+		`armed=${armedD}; at the DEFAULT bound (the variable unset) a history above 32 MiB takes 2 --batch calls = ${okD} (${dfD.b} calls; ${sizesD.length} objects, ${sizesD.reduce((a, b) => a + b, 0)} bytes, the chunk rule gives ${chunksD(DEFAULT_BOUND)}, an unbounded default would give ${chunksD(Number.MAX_SAFE_INTEGER)}; exit ${dfD.status}, same output as the unshimmed run ${dfD.out === plainD.out})`)
+	const damages = [
+		{ label: "the sizing answer one line short", extra: { SHIM_CHECK: "c-drop-last" }, mode: "c-drop-last", why: /could not size every object/, bounds: [null, 1] },
+		{ label: "the sizing answer naming another object", extra: { SHIM_CHECK: "c-dup" }, mode: "c-dup", why: /answered for another object/, bounds: [null, 1] },
+		{ label: "an object's header resized", extra: { SHIM_BATCH: "resize-last" }, mode: "resize-last", why: /changed or could not be read between sizing and reading/, bounds: [null, 1] },
+		{ label: "a wrong byte after an object", extra: { SHIM_BATCH: "terminator" }, mode: "terminator", why: /was cut short/, bounds: [null, 1] },
+		{ label: "an answer with more than was asked", extra: { SHIM_BATCH: "extra" }, mode: "extra", why: /sent more than was asked/, bounds: [null, 1] },
+		{ label: "an object missing at sizing", extra: { SHIM_CHECK: "c-missing-blob" }, mode: "c-missing-blob", why: /could not find an object that rev-list listed/, bounds: [null, 1] },
+		{ label: "a tree with no NUL", extra: { SHIM_BATCH: "tree-no-nul" }, mode: "tree-no-nul", why: /tree object is corrupt/, bounds: [null], ms: 20000 },
+	]
+	const verdicts = damages.map((d) => {
+		const runs = d.bounds.map((b) => run158(b, d.extra, d.ms || 60000))
+		const damaged = runs.every((x) => x.changed)
+		const refused = runs.every((x) => x.status === 2 && /FAILED/.test(x.out) && d.why.test(x.out) && !/\(rule \d/.test(x.out) && !/nothing matched/.test(x.out))
+		return { label: d.label, damaged, refused, exits: runs.map((x) => String(x.status)).join("/") }
+	})
+	rmSync(r158, { recursive: true, force: true })
+	check("A160 a damaged answer from git is refused loud, one damage per check",
+		armed158 && verdicts.every((v) => v.damaged && v.refused),
+		`positive control: the shim passes git through and the scan hits (exit 1, ${plain158.out.split("\n").length} lines) at every bound armed=${armed158}; ` +
+		verdicts.map((v) => `${v.label} damaged=${v.damaged} refused=${v.refused} (exit ${v.exits}, want 2)`).join("; "))
+}
+
+// A161 — A BAD CHUNK BOUND IS REFUSED, NEVER TAKEN AS THE DEFAULT (`FINDINGS.md#leak-stream`, review 1 N1/N2). `32M` read silently as
+// the 32 MB default is form D: a value that looks accepted and means something else (and the old A157 leg "a bad bound falls back"
+// could not see a missing fallback, because 0 and the like read "every object alone", which still reads everything). Set and not a
+// positive integer (0, a negative, a fraction, a unit, an exponent, hex, a space, empty, 17 digits): exit 2, the variable NAMED, no
+// hit line and no "nothing matched", in every mode that scans (a `--ref` never reads an object and still refuses: a hook with a bad
+// variable must not pass in silence). Positive control: unset, 1 and 1000 are accepted and the word is found (exit 1).
+{
+	const r160 = mkdtempSync(join(tmpdir(), "comm-attack-bound-"))
+	const W = ["zq", "stream", "word"].join("")
+	const list160 = join(r160, "private-words"); writeFileSync(list160, `# test\n${W}\n`)
+	const repo160 = join(r160, "repo"); mkdirSync(repo160)
+	const env160 = { ...process.env, CLAUDE_COMM_PRIVATE_WORDS: list160, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" }
+	delete env160.GIT_DIR; delete env160.CLAUDE_COMM_LEAK_CHUNK_BYTES
+	const g160 = (...a) => spawnSync("git", a, { cwd: repo160, env: env160, encoding: "utf8" })
+	g160("init", "-q", "-b", "main"); writeFileSync(join(repo160, "a.txt"), `${W}\n`); g160("add", "a.txt"); g160("commit", "-qm", "a")
+	const lc160 = join(PKG, "bin", "leak-check.mjs")
+	const run160 = (v, ...args) => {
+		const env = { ...env160 }; if (v !== undefined) env.CLAUDE_COMM_LEAK_CHUNK_BYTES = v
+		const r = spawnSync(process.execPath, [lc160, ...(args.length ? args : ["--commits", "HEAD"])], { cwd: repo160, env, encoding: "utf8" })
+		return { status: r.status, err: r.stderr || "", out: r.stdout || "" }
+	}
+	const good = [undefined, "1", "1000"].map((v) => run160(v))
+	const bad = ["0", "-5", "abc", "1.5", "32M", "", " 7", "1e3", "0x10", "99999999999999999"]
+	const badRuns = bad.map((v) => run160(v))
+	const modes = [["--staged"], ["--ref", "refs/heads/x"]].map((a) => run160("32M", ...a))
+	rmSync(r160, { recursive: true, force: true })
+	const armed = good.every((x) => x.status === 1 && /\(rule 1\)/.test(x.err)) && !new RegExp(W, "i").test(good[0].err)
+	const refused = (x) => x.status === 2 && /CLAUDE_COMM_LEAK_CHUNK_BYTES/.test(x.err) && !/\(rule \d/.test(x.err) && !/nothing matched/.test(x.out) && !new RegExp(W, "i").test(x.err + x.out)
+	const allBad = badRuns.every(refused), allModes = modes.every(refused)
+	check("A161 a bad chunk bound is refused, never read as the default",
+		armed && allBad && allModes,
+		`positive control: unset, 1 and 1000 are accepted and find the word (exit ${good.map((x) => x.status).join("/")}, want 1) armed=${armed}; ` +
+		`every bad bound refused naming the variable = ${allBad} (exit ${badRuns.map((x) => x.status).join("/")}, want 2 each of ${bad.map((b) => JSON.stringify(b)).join(" ")}); ` +
+		`a bad bound refused in --staged and --ref too = ${allModes} (exit ${modes.map((x) => x.status).join("/")})`)
+}
+
 // A134 — THE GATE'S WATCHDOG, RUN BY ITS PATH, RUNS THE SUITE AND NEVER ITSELF. 2026-11-30 08:32 and 08:35: my hand copy of
 // boot.mjs's GATE_WATCHDOG in a file, run as `node watchdog.cjs <suite> <ms>`, read argv[1] - its own path - as the suite and
 // spawned itself without end (+300 MB/s in agents.slice, then oomd killed my window; LESSONS.md §18). The code is read from
@@ -16004,6 +16250,195 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		`./sub/new/ added by the link -> exit ${k1Link.status}, roster ${JSON.stringify(rosterOf156(k1l))}, by the real path -> exit ${k1Real.status}, roster ${JSON.stringify(rosterOf156(k1r))}; ` +
 		`armed=${armedAdd156}; addByLinkSpelledDirAccepted=${linkAdd156}; reallyOutsideStillRefused=${outRefused156}; relativeDirThroughALinkStoredInsideTheRoot=${relInOK156}; ` +
 		`inProjectLinkToTheOutsideStoredAsGiven=${asGiven156}; rosterBytesDoNotDependOnTheRootsSpelling=${spellingFree156}`)
+}
+
+// A158 — INSTALL READS ITS ARGUMENTS: ONE ROOT WHEREVER IT STANDS, AND NOTHING IT DOES NOT READ (review root-spelling-1 N10; review flag-root-1
+// B1, S1-S3; CHECK-fix1 CS1-CS3, CN1, CN2, CN4; CHECK-fix2 CS1-2, CS2-2, CS3-2, CN-2; CHECK-fix3 CS1-3, CN1-3; CHECK-fix4 CS1-4, CN1-4, CN2-4; CHECK-fix5 CS1-5, CN1-5; CHECK-fix6 CN1-6, CN2-6, CN3-6; CHECK-fix7 CS1-7; CHECK-fix8 CN1-8; CHECK-fix9 CN1-9). The root used to be argv[2] whatever it held, and every argument install does not read was
+// ignored in silence: `--check` judged `<cwd>/--check`, `. --check B` checked `.`, `--dry-run` ran a full install, `--add-agent` with no value
+// ran a plain one. A first fix printed a line with `.` in front, and `--check B` followed from another project then judged THAT project and
+// printed green. Its fix round 1 parsed the arguments but left three other readers of argv beside the parse, and they disagreed on two inputs
+// (CS1, CS3). Each property below is measured on its own input, and the red names which one broke:
+//   rootAfterTheOptionIsTheRoot   `--check B` typed in an installed A, B DRIFTED: B's verdict (exit and drift equal to `B --check`), not A's green;
+//   addAgentReachesTheNamedRoot   `--add-agent x B` typed in A: B's roster gains x, A's config bytes unchanged and no A/x;
+//   aSecondRootIsRefused          `A B --check`: exit 2, nothing written in either - BYTES AND MTIMES, not names: an install on an installed
+//                                 project rewrites .comm/INSTALLED.json under the same name (CN2);
+//   anUnknownOptionIsRefused      `--dry-run`, `-h`, `--release=x` in a never-installed C, and `C --dry-run` with the option AFTER the root (the
+//                                 README's own root-first form: a parse skipping options after a root SURVIVED the arm, CS2): exit 2 each, C unchanged.
+//                                 Run by their own kit copy, its CHANGELOG measured: on PKG a parse accepting `--release=<label>` stamped the
+//                                 tree under test before the arm went red (CHECK-fix3 CS1-3);
+//   addAgentWithoutAValueRefused  `B --add-agent` (and `--add-agent --check`): exit 2, B's roster unchanged;
+//   bareCheckIsTheCwd             `--check` alone typed in A: A's own verdict (exit 0, in sync) - the cwd, as `install.mjs` alone always was;
+//   releaseKeepsItsOwnPath        `--release` alone (on the kit COPY below): its own "needs a label" refusal, not the parser's;
+//   anEmptyArgumentIsRefused      `B --add-agent ""` (fix round 1 consumed it in the parse and a second reader dropped it: a plain install ran,
+//                                 CS1) and `"" --check` typed in A (an unset "$ROOT": it judged the cwd, CN4): exit 2 with the PARSE's refusal,
+//                                 B unchanged. The empty NAME is refused again further down by the agent-name rule, but only after the
+//                                 project is read: the parse's message is what says it was refused before;
+//   releaseTakesNothingBeside     `--check --release L`, `--release L B`, `--release L --release M`, `--release L --add-agent x`: the parser's refusal
+//                                 AND nothing stamped (CS3: `--check --release L` stamped the kit's CHANGELOG, --check dropped in silence).
+//                                 🔴 EVERY run of A158 is a kit-shaped file in the scratch (a COPY of the kit: install.mjs, bin/, a CHANGELOG of its own
+//                                 whose print is not the bus's; or the env probe), never PKG's install.mjs - `inst158` throws by the REAL path of the file that runs. Rounds 3-5
+//                                 each found one more input by which PKG's own install wrote the tree under test (--release, --release=x, a root
+//                                 resolved from the kit's folder: CHECK-fix4 CS1-4): PKG's install.mjs no longer runs at all. The ENVIRONMENT was the next input (a root read
+//                                 from the inherited PWD, CHECK-fix5 CS1-5): each child gets an allowlisted env. PWD is a DECOY inside the scratch,
+//                                 never the child's cwd, so a root read from PWD is a leg that goes red (CHECK-fix6 CN2-6); the allowlist is itself
+//                                 measured by a child that prints its env (CN1-6). What A158 fences is a write into PKG by the
+//                                 install it runs (a kit copy, by real path) and by its env; argv names only scratch paths, by construction,
+//                                 NOT checked (CHECK-fix8 CN1-8). What it does NOT do: detect a write through a door not yet found (an install mutant that
+//                                 writes an absolute path it computes itself, or reads /proc/<ppid>) - no arm here does. A PKG snapshot was built in
+//                                 fix 7 and REMOVED in fix 8: on a live tree it reddened with no code change (CHECK-fix7 CS1-7). Before that: a broken parse on PKG would stamp the tree under test, which is the repo when
+//                                 boot runs the gate (CHECK-fix2 CS1-2 measured it, a duplicate newest heading, with the duplicate refusal
+//                                 cut and a bus change not yet released). On the copy a stamp is REALLY possible, so the arm measures the harm
+//                                 itself; its control, `--release ctl.1` alone stamping, runs on a SECOND fresh copy: on the same copy a broken
+//                                 parse's own stamp made the control read "bus unchanged", and the arm printed NOT ARMED for a measured harm (form D);
+//   aSubfolderNamesItsProject     `--check` typed in A/sub and in A/sub/deep, and `--check` on a LINK to A/sub given as the root: exit 1 naming A,
+//                                 the FIRST run: line is A's install (`comm.mjs init` first would make a bus nested in an agent's folder: N1,
+//                                 CN1; followed through the link it made one, CHECK-fix2 CS2-2), no .comm made; `--add-agent y` typed in
+//                                 A/sub: "give A as the root" and NO run: line (A's plain install, run as printed, dropped the agent: CS3-2).
+//                                 Its control, `--check` in a folder with no project above, still gives the init line first. The nested-bus hint
+//                                 is said SECOND in each (dropping it survived round 3: CHECK-fix3 CN1-3);
+//   envIsTheAllowlist             a child run through `inst158` prints its env: exactly PATH, HOME (the scratch's) and PWD (D158, the decoy `S158/decoy`) - the
+//                                 env fence measured, red if `env: env158()` is dropped (CHECK-fix6 CN1-6);
+//   aMissingRootSaysSo            `A/typo --check` (a root that does not exist, inside A): "it does not exist, and would be inside the project at A",
+//                                 A's line first, NO nested-bus hint, nothing made. Armed: A installed and A/typo absent (CHECK-fix2 CN-1's fix had no arm).
+// A CONTROL INSIDE A CONJUNCT that does not hold prints NOT ARMED with its reason (CHECK-fix2 CN-2: TMPDIR inside a project puts a project
+// above the "no project above" folder; the property was not measured, not failed).
+// POSITIVE CONTROLS: the env probe ran and printed (envProbeArmed); A and B install with exit 0; `A --check` is 0; `B --check` is 1 with a drift line after B's file is removed (the drift
+// the first property must report is really there).
+{
+	const T158 = 30000
+	const S158 = realpathSync(mkdtempSync(join(tmpdir(), "comm-attack-flagroot-")))
+	atExit(() => { try { rmSync(S158, { recursive: true, force: true }) } catch {} })
+	const proj158 = (n) => {
+		const P = join(S158, n)
+		mkdirSync(join(P, ".comm"), { recursive: true })
+		writeFileSync(join(P, ".comm", "config.json"), JSON.stringify({ leader: "boss", agents: { boss: "." } }))
+		return P
+	}
+	const A = proj158("A"), B = proj158("B"), C = proj158("C"), N = join(S158, "N"), sub = join(A, "sub")
+	mkdirSync(N)
+	// ONE runner, and it never runs PKG's install.mjs: `K` is a kit-shaped file in the scratch (a COPY of the kit, kit158 below, or the env probe), by the REAL path of the file that runs, or it throws.
+	// PKG is only the source of the copies. Any install by PKG's own install.mjs can write the tree under test under a mutant: `--release=x`
+	// stamped its CHANGELOG (CHECK-fix3 CS1-3), a root resolved from the kit's folder added an agent and rewrote .claude/settings.json in a tree
+	// with its own bus (CHECK-fix4 CS1-4), and a guard comparing PKG's string let `join(PKG, ".")` through (CN2-4). The REAL path of the FILE that
+	// runs, not of its folder: a kit whose install.mjs links to PKG's stamped PKG (CHECK-fix5 CN1-5). And the ENVIRONMENT is an input too: every
+	// child inherited the suite's PWD, and a root read from it installed into the tree the suite was launched from (CHECK-fix5 CS1-5). So each
+	// child gets an ALLOWLISTED env: PATH, a HOME inside the scratch (install reads ~/.claude/settings.json), and PWD = a decoy folder in the scratch. Nothing else.
+	// PWD is a DECOY: a folder inside the scratch that is never a child's cwd, so a root read from PWD instead of the cwd is a different root and
+	// a leg goes red (CHECK-fix6 CN2-6: with PWD = cwd the mutant `pwd-root` was equivalent by construction, and a real defect for any caller that
+	// spawns install with a cwd and an inherited stale PWD, as boot and mutate do). The decoy is empty and harmless: a read of it writes nothing.
+	const H158 = join(S158, "home"); mkdirSync(H158)
+	const D158 = join(S158, "decoy"); mkdirSync(D158)
+	const env158 = () => ({ PATH: process.env.PATH || "/usr/bin:/bin", HOME: H158, PWD: D158 })
+	const inst158 = (K, cwd, ...args) => {
+		if (!realpathSync(join(K, "install.mjs")).startsWith(S158 + "/")) throw new Error(`A158: '${join(K, "install.mjs")}' is not a kit copy inside ${S158} - A158 never runs PKG's install.mjs (CHECK-fix4 CS1-4, CHECK-fix5 CN1-5)`)
+		const x = spawnSync(process.execPath, [join(K, "install.mjs"), ...args], { cwd, env: env158(), encoding: "utf8", timeout: T158, killSignal: "SIGKILL" })
+		return { status: x.status, out: `${x.stdout || ""}${x.stderr || ""}`, drift: (/^claude-comm-drift: (.*)$/m.exec(x.stdout || "") || [])[1] || null }
+	}
+	// the kit COPIES every run below uses (A40, A81, A136 do the same): a stamp or an install there is real and harms nothing. Made at arm time,
+	// so a mutant applied to PKG's install.mjs is in each copy.
+	const kit158 = (n) => {
+		const K = join(S158, n)
+		mkdirSync(K); cpSync(join(PKG, "install.mjs"), join(K, "install.mjs")); cpSync(join(PKG, "bin"), join(K, "bin"), { recursive: true })
+		writeFileSync(join(K, "CHANGELOG.md"), "# notes\n\n## old.1 — bus print `000000000000` — 2026-01-01\n\n- the old one\n")
+		return K
+	}
+	const KI158 = kit158("kitinst"), run158 = (cwd, ...args) => inst158(KI158, cwd, ...args)
+	// every file's path, mtime and content hash (a link: its mtime, never followed): an overwrite with identical names is seen (CN2)
+	const snap158 = (P) => {
+		const n = []
+		const walk = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) {
+			const f = join(d, e.name)
+			if (e.isDirectory()) { walk(f); continue }
+			const st = lstatSync(f)
+			n.push(`${f} ${st.mtimeMs} ${st.isSymbolicLink() ? "link" : createHash("sha256").update(readFileSync(f)).digest("hex")}`)
+		} }
+		walk(P); return JSON.stringify(n.sort())
+	}
+	const cfg158 = (P) => readFileSync(join(P, ".comm", "config.json"), "utf8")
+	const firstRun158 = (r) => (/^ {2}run:.*$/m.exec(r.out) || [""])[0]
+	const instA = run158(S158, A), instB = run158(S158, B)
+	mkdirSync(sub)                          // an agent-like folder inside A, made after A's install
+	rmSync(join(B, ".comm", "README.md"))   // B drifts by one generated file
+	const ctlA = run158(S158, A, "--check"), ctlB = run158(S158, B, "--check")
+	const armed158 = instA.status === 0 && instB.status === 0 && ctlA.status === 0 && ctlB.status === 1 && ctlB.drift !== null
+	const cfgA0 = cfg158(A), cfgB0 = cfg158(B), snapC0 = snap158(C)
+	const after = run158(A, "--check", B)
+	const rootAfter = after.status === ctlB.status && after.drift === ctlB.drift && after.drift !== null
+	const add = run158(A, "--add-agent", "x", B)
+	let rosterB = {}; try { rosterB = JSON.parse(cfg158(B)).agents } catch {}
+	const addReaches = add.status === 0 && rosterB.x === "x" && cfg158(A) === cfgA0 && !existsSync(join(A, "x"))
+	const cfgB1 = cfg158(B), snapA1 = snap158(A), snapB1 = snap158(B)
+	const two = run158(S158, A, B, "--check")
+	const twoRefused = two.status === 2 && /2 roots given/.test(two.out) && snap158(A) === snapA1 && snap158(B) === snapB1
+	const KU158 = kit158("kitunk"), CLU158 = join(KU158, "CHANGELOG.md"), clU0 = readFileSync(CLU158, "utf8")
+	const unknown = [["--dry-run", C, ["--dry-run"]], ["-h", C, ["-h"]], ["--release=x", C, ["--release=x"]], ["--dry-run", S158, [C, "--dry-run"], "C --dry-run"]]
+		.map(([o, cwd, args, shown]) => ({ o, shown: shown || o, r: inst158(KU158, cwd, ...args) }))
+	const unknownRefused = unknown.every(({ o, r }) => r.status === 2 && r.out.includes(`'${o}' is not an option install knows`)) && snap158(C) === snapC0 && readFileSync(CLU158, "utf8") === clU0
+	const noVal = run158(S158, B, "--add-agent"), noValOpt = run158(S158, B, "--add-agent", "--check")
+	const noValueRefused = noVal.status === 2 && noValOpt.status === 2 && /--add-agent needs <name>/.test(noVal.out) && /--add-agent needs <name>/.test(noValOpt.out) && cfg158(B) === cfgB1
+	const bare = run158(A, "--check")
+	const bareIsCwd = bare.status === 0 && /in sync/.test(bare.out)
+	const snapB2 = snap158(B)
+	const emptyVal = run158(S158, B, "--add-agent", ""), emptyRoot = run158(A, "", "--check")
+	const emptyRefused = emptyVal.status === 2 && /--add-agent needs <name>\[=<dir>\] after it, not an empty argument/.test(emptyVal.out) && snap158(B) === snapB2 &&
+		emptyRoot.status === 2 && /an empty argument where the project's root goes/.test(emptyRoot.out)
+	const K158 = kit158("kit"), KC158 = kit158("kitctl"), CL158 = join(K158, "CHANGELOG.md")
+	const relIn = (K, ...args) => inst158(K, S158, ...args)
+	const relK = (...args) => relIn(K158, ...args)
+	const cl0 = readFileSync(CL158, "utf8")
+	const rel158 = relK("--release")
+	const releaseOwn = rel158.status === 2 && /--release needs a label/.test(rel158.out) && !/is not an option install knows/.test(rel158.out) && readFileSync(CL158, "utf8") === cl0
+	const besides = [["--check", "--release", "b.1"], ["--release", "b.2", B], ["--release", "b.3", "--release", "b.4"], ["--release", "b.5", "--add-agent", "x"]]
+		.map((args) => ({ args, r: relK(...args) }))
+	const besideRefused = ({ r }) => r.status === 2 && /--release takes its label and nothing else|--release given twice/.test(r.out)
+	const cl1 = readFileSync(CL158, "utf8")
+	const relCtl = relIn(KC158, "--release", "ctl.1")
+	const relCtlOK = relCtl.status === 0 && /ctl\.1 stamped/.test(relCtl.out) && /^## ctl\.1 — bus print/m.test(readFileSync(join(KC158, "CHANGELOG.md"), "utf8"))
+	const releaseAlone = relCtlOK && besides.every(besideRefused) && cl1 === cl0
+	const subCtl = run158(N, "--check")
+	const subCtlOK = subCtl.status === 1 && /comm\.mjs' init/.test(firstRun158(subCtl))
+	const deep = join(sub, "deep"), links = join(S158, "links"), subL = join(links, "subL")
+	mkdirSync(deep); mkdirSync(links); symlinkSync(sub, subL)
+	const snapA2 = snap158(A)
+	const names158 = (r) => r.status === 1 && r.out.includes(`inside the project at ${A}`) && firstRun158(r).includes(`'${A}' --check`) && !/comm\.mjs/.test(firstRun158(r)) &&
+		r.out.indexOf("(only to make this folder a SECOND project") > r.out.indexOf(firstRun158(r)) &&   // the hint, said SECOND (CHECK-fix3 CN1-3, CHECK-fix4 CN1-4)
+		/only to make this folder a SECOND project, its own bus nested inside that one: cd .* init\)/.test(r.out)
+	const subRuns = [["A/sub", run158(sub, "--check")], ["A/sub/deep", run158(deep, "--check")], ["links/subL -> A/sub, given as the root", run158(S158, subL, "--check")]]
+	const subAdd = run158(sub, "--add-agent", "y")
+	const subAddOK = subAdd.status === 1 && subAdd.out.includes(`give '${A}' as the root`) && firstRun158(subAdd) === ""
+	const subNames = subCtlOK && subRuns.every(([, r]) => names158(r)) && subAddOK && snap158(A) === snapA2 && !existsSync(join(sub, ".comm")) && !existsSync(join(deep, ".comm"))
+	// a root that does NOT exist inside A (a typo): "it does not exist", A's install line, and NO nested-bus hint - there is nothing to make a
+	// project of (CHECK-fix2 CN-1, fixed in round 3 without an arm; CHECK-fix3 CN1-3 measured its survivor). Armed: A installed, typo absent.
+	const typoP = join(A, "typo"), typoArmed = armed158 && !existsSync(typoP), typo = run158(S158, typoP, "--check")
+	const missingSaid = typo.status === 1 && typo.out.includes(`${typoP}: it does not exist, and would be inside the project at ${A}`) &&
+		firstRun158(typo).includes(`'${A}' --check`) && !/SECOND project|comm\.mjs' init/.test(typo.out) && !existsSync(typoP)
+	const first158 = (r) => JSON.stringify(r.out.trim().split("\n")[0].slice(0, 90))
+	// the env fence, measured (CHECK-fix6 CN1-6): a kit-shaped file in the scratch prints its OWN environment, run through the one runner.
+	// The keys are exactly PATH, HOME, PWD; HOME is the scratch home, PWD the decoy. Deleting `env: env158()` from inst158 reddens it.
+	const KE158 = join(S158, "kitenv"); mkdirSync(KE158); writeFileSync(join(KE158, "install.mjs"), "process.stdout.write(JSON.stringify(process.env))\n")
+	const envRun = inst158(KE158, S158)
+	let envSeen = null; try { envSeen = JSON.parse(envRun.out) } catch {}
+	const envArmed = envRun.status === 0 && envSeen !== null
+	const envIsAllowlist = envArmed && JSON.stringify(Object.keys(envSeen).sort()) === JSON.stringify(["HOME", "PATH", "PWD"]) && envSeen.HOME === H158 && envSeen.PWD === D158
+	check("A158 install reads ONE root wherever it stands and refuses what it does not read: `--check B` judges B (not the folder it is typed in), `--add-agent x B` writes B, a second root, an unknown option (before or after a root), an empty argument and --add-agent without a value are refused with nothing written, `--check` alone is the cwd, --release keeps its own path and takes nothing beside its label, a folder inside a project names that project",
+		armed158 && envIsAllowlist && rootAfter && addReaches && twoRefused && unknownRefused && noValueRefused && bareIsCwd && releaseOwn && emptyRefused && releaseAlone && subNames && typoArmed && missingSaid,
+		`${armed158 ? "" : `NOT ARMED (installs ${instA.status}/${instB.status}, A --check ${ctlA.status}, B --check ${ctlB.status} drift ${ctlB.drift}) - `}` +
+		`'--check B' typed in A -> exit ${after.status}, drift ${after.drift} (B --check: exit ${ctlB.status}, drift ${ctlB.drift}); ` +
+		`'--add-agent x B' typed in A -> exit ${add.status}, B's roster x=${JSON.stringify(rosterB.x)}, A's config unchanged=${cfg158(A) === cfgA0}, A/x made=${existsSync(join(A, "x"))}; ` +
+		`'A B --check' -> exit ${two.status} ${first158(two)}; ` +
+		`on a kit copy: ${unknown.map(({ shown, r }) => `'${shown}' -> exit ${r.status}`).join(", ")}, C unchanged=${snap158(C) === snapC0}, that copy's CHANGELOG unchanged=${readFileSync(CLU158, "utf8") === clU0}; ` +
+		`'B --add-agent' -> exit ${noVal.status}, 'B --add-agent --check' -> exit ${noValOpt.status}; '--check' typed in A -> exit ${bare.status}; '--release' alone -> exit ${rel158.status} ${first158(rel158)}; ` +
+		`'B --add-agent ""' -> exit ${emptyVal.status} ${first158(emptyVal)}, B unchanged=${snap158(B) === snapB2}; '"" --check' typed in A -> exit ${emptyRoot.status} ${first158(emptyRoot)}; ` +
+		`on the kit copy: ${besides.map(({ args, r }) => `'${args.map((a) => a === B ? "B" : a).join(" ")}' -> exit ${r.status}`).join(", ")}, its CHANGELOG unchanged=${cl1 === cl0}; ` +
+		`${relCtlOK ? "" : "RELEASE CONTROL NOT ARMED (no stamp on a fresh copy: a stamp above could not have been seen) - "}control '--release ctl.1' alone on a fresh copy -> exit ${relCtl.status} ${first158(relCtl)}; ` +
+		`${subCtlOK ? "" : "SUBFOLDER CONTROL NOT ARMED (a project above the scratch folder - TMPDIR inside a project?) - "}control '--check' in a folder with no project above -> exit ${subCtl.status}, first run: ${JSON.stringify(firstRun158(subCtl).slice(0, 60))}; ` +
+		`${subRuns.map(([w, r]) => `'--check' in ${w} -> exit ${r.status}, first run: ${JSON.stringify(firstRun158(r).slice(-40))}`).join("; ")}; '--add-agent y' in A/sub -> exit ${subAdd.status}, run: line ${JSON.stringify(firstRun158(subAdd).slice(-40))}; A unchanged=${snap158(A) === snapA2}, sub/.comm made=${existsSync(join(sub, ".comm"))}; ` +
+		`${envArmed ? "" : "ENV PROBE NOT ARMED (the kit-shaped file did not print JSON) - "}the child's env keys: ${JSON.stringify(envSeen && Object.keys(envSeen).sort())}; ` +
+		`armed=${armed158}; rootAfterTheOptionIsTheRoot=${rootAfter}; addAgentReachesTheNamedRoot=${addReaches}; aSecondRootIsRefused=${twoRefused}; ` +
+		`anUnknownOptionIsRefused=${unknownRefused}; addAgentWithoutAValueRefused=${noValueRefused}; bareCheckIsTheCwd=${bareIsCwd}; releaseKeepsItsOwnPath=${releaseOwn}; ` +
+		`anEmptyArgumentIsRefused=${emptyRefused}; releaseControl=${relCtlOK}; releaseTakesNothingBeside=${releaseAlone}; subfolderControl=${subCtlOK}; aSubfolderNamesItsProject=${subNames}; ` +
+		`'A/typo --check' -> exit ${typo.status} ${first158(typo)}; missingRootArmed=${typoArmed}; aMissingRootSaysSo=${missingSaid}; ` +
+		`envProbeArmed=${envArmed}; envIsTheAllowlist=${envIsAllowlist}`)
 }
 
 // A162 — A TOOL THAT ACTS REFUSES A FLAG IT DOES NOT KNOW, AND DOES NOTHING (work's letter 219, 2026-12-09; FINDINGS.md#unknown-flag-acts-on-all).
