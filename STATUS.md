@@ -5,6 +5,9 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
+**▶ 19h37 (`date`): mutate-pwd (2c) MERGED `6f18a57`** (review 1 + CHECK-fix1..3, fix 1 the builder's, fixes 2-4 mine; `--check` on main
+green, 13 leak-stream mutants applicable). Not yet gated. Building: status-unreadable fix 2, unknown-flags fix 1.
+
 **▶ 19h23 (`date`): three fix rounds BUILDING, nothing else running.** status-unreadable CHECK-fix1 = 0 B 3 S 5 N -> fix 2 (resumed builder,
 `DISPOSITION-check-fix1.md`). unknown-flags review 1 = 0 B 4 S 6 N -> main merged INTO the branch by me (`3d3e225`, append-append, both kept)
 -> fix 1 (fresh builder, `BRIEF-build-fix1.md`; S1: bare words and en/em dashes still reach the default act). mutate-pwd review 1 = 0 B 1 S
