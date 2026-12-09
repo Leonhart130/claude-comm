@@ -27,6 +27,16 @@ import { teamFaults } from "./bin/comm.mjs"
 import { configFaults } from "./bin/team.mjs"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
+// A FLAG WHERE THE ROOT GOES (review root-spelling-1 N10). The root is the FIRST argument, so `node install.mjs --check` took
+// `--check` as the project's root and refused "no .comm/config.json at <cwd>/--check", its run: line naming that folder, which
+// does not exist (form K: a refusal whose line cannot be followed). A flag there is refused here with the line to type, the
+// arguments kept in their order. `--release` is not one: it takes no root (it stamps the kit's own CHANGELOG). A root really
+// named `--x` is still reachable as `./--x`. Nothing is read or written before this exit.
+if (process.argv[2] && process.argv[2].startsWith("--") && process.argv[2] !== "--release") {
+	console.error(`✗ ${process.argv[2]} is where the project's root goes (the first argument): give the root first\n` +
+		`  run:  node ${shq(join(HERE, "install.mjs"))} . ${process.argv.slice(2).map(shq).join(" ")}    (from the project's root folder)`)
+	process.exit(2)
+}
 const CHECK = process.argv.includes("--check")
 const ROOT = resolve(process.argv[2] || process.cwd())
 // THE ROOT AS WRITTEN INTO FILES (FINDINGS.md#root-spelling, TRIAGE-linked-A142 P1). ROOT is lexical: `~/Dev/proj` through a link

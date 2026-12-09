@@ -16005,4 +16005,44 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		`armed=${armedAdd156}; addByLinkSpelledDirAccepted=${linkAdd156}; reallyOutsideStillRefused=${outRefused156}; relativeDirThroughALinkStoredInsideTheRoot=${relInOK156}; ` +
 		`inProjectLinkToTheOutsideStoredAsGiven=${asGiven156}; rosterBytesDoNotDependOnTheRootsSpelling=${spellingFree156}`)
 }
+
+// A158 — A FLAG WHERE THE ROOT GOES IS REFUSED WITH THE LINE TO TYPE (review root-spelling-1 N10). The root is install's FIRST argument, so
+// `node install.mjs --check` took `--check` as the root and refused "no .comm/config.json at <cwd>/--check" with a run: line naming that
+// folder, which does not exist: a refusal whose line cannot be followed (LESSONS form K). Now a flag first is refused with exit 2 and a run:
+// line that, run as printed from the project, does what the flag asked. One block, three properties, each named in the red:
+//   the refusal itself (exit 2, nothing made, the roster's bytes unchanged); its line run as printed reaches --check's real verdict;
+//   `--release` (which takes no root) is NOT intercepted - it still reaches its own refusal ("needs a label"): the over-fire control.
+// POSITIVE CONTROLS: the project is installed (exit 0) and `. --check` from it is 0 (the normal form works on the same fixture).
+{
+	const T158 = 30000
+	const S158 = realpathSync(mkdtempSync(join(tmpdir(), "comm-attack-flagroot-")))
+	atExit(() => { try { rmSync(S158, { recursive: true, force: true }) } catch {} })
+	const P158 = join(S158, "proj")
+	mkdirSync(join(P158, ".comm"), { recursive: true })
+	writeFileSync(join(P158, ".comm", "config.json"), JSON.stringify({ leader: "boss", agents: { boss: "." } }))
+	const run158 = (args, cwd = P158) => {
+		const x = spawnSync(process.execPath, [join(PKG, "install.mjs"), ...args], { cwd, encoding: "utf8", timeout: T158, killSignal: "SIGKILL" })
+		return { status: x.status, out: `${x.stdout || ""}${x.stderr || ""}` }
+	}
+	const inst158 = run158(["."]), ctl158 = run158([".", "--check"])
+	const armed158 = inst158.status === 0 && ctl158.status === 0
+	const cfgBefore158 = readFileSync(join(P158, ".comm", "config.json"), "utf8")
+	const f1 = run158(["--check"])
+	const line158 = (/^\s*run:\s+(.*?)\s{4}\(from the project's root folder\)$/m.exec(f1.out) || [])[1] || ""
+	const asPrinted158 = line158 ? spawnSync("sh", ["-c", line158], { cwd: P158, encoding: "utf8", timeout: T158, killSignal: "SIGKILL" }) : { status: null, stdout: "" }
+	const f2 = run158(["--add-agent", "newx"])
+	const rel158 = run158(["--release"])
+	const madeFlagDir158 = existsSync(join(P158, "--check")) || existsSync(join(P158, "--add-agent"))
+	const refused158 = f1.status === 2 && /--check is where the project's root goes/.test(f1.out) && f2.status === 2 && /--add-agent is where the project's root goes/.test(f2.out) &&
+		!madeFlagDir158 && !existsSync(join(P158, "newx")) && readFileSync(join(P158, ".comm", "config.json"), "utf8") === cfgBefore158
+	const lineRuns158 = asPrinted158.status === 0 && /in sync/.test(asPrinted158.stdout || "")
+	const releaseOwn158 = rel158.status === 2 && /--release needs a label/.test(rel158.out) && !/is where the project's root goes/.test(rel158.out)
+	check("A158 a flag given where install's root goes (`install.mjs --check`) is refused with exit 2 and nothing made, its run: line run as printed reaches the check it asked for, and --release (no root) is not intercepted",
+		armed158 && refused158 && lineRuns158 && releaseOwn158,
+		`${armed158 ? "" : `NOT ARMED (install exit ${inst158.status}, '. --check' exit ${ctl158.status}) - `}` +
+		`'--check' first -> exit ${f1.status} (want 2), its run: line ${line158 ? "found" : "MISSING"}, run as printed -> exit ${asPrinted158.status} (want 0, in sync); ` +
+		`'--add-agent newx' first -> exit ${f2.status} (want 2), newx made=${existsSync(join(P158, "newx"))}, a flag-named folder made=${madeFlagDir158}; ` +
+		`'--release' alone -> exit ${rel158.status}, ${JSON.stringify(rel158.out.trim().split("\n")[0].slice(0, 90))}; ` +
+		`armed=${armed158}; aFlagFirstIsRefused=${refused158}; theLinePrintedRunsTheCheck=${lineRuns158}; releaseNotIntercepted=${releaseOwn158}`)
+}
 finish(null)
