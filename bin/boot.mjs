@@ -3922,7 +3922,7 @@ function proveRed() {
 		const legSaid = (r) => !r.probed ? `setup threw: ${r.err}` : r.got === "" ? "reads (root?)" : r.got !== r.want ? `${r.got} (want ${r.want})` : r.err ? `${r.got}, then threw: ${r.err}` : r.got
 		// CHECK-fix3 S1: the label names the part of the control that failed.
 		const closedNotBack = k.status === 0 && /✓ CLOSED/.test(k.out) && k.changed && !k.back
-		const ctlSaid = !eacces.extra ? "not run (leg 1 did not reach it)" : x.nrows === 0 ? "not judged (leg 1's full boot returned no rows)" : control ? "ok"
+		const ctlSaid = x.nrows === 0 ? "not judged (leg 1's full boot returned no rows)" : control ? "ok"
 			: errs ? `FAILED: the state could not be read (${x.before} / ${x.after})`
 			: closedNotBack ? "FAILED: it closed, but its close was not taken back out of .boot-state.json (every later arm sees it)"
 			: "FAILED: it did not close (the refusal above proves nothing)"
@@ -3934,8 +3934,10 @@ function proveRed() {
 			(!armed ? `NOT ARMED (red, never passed): mode 000 -> ${legSaid(eacces)}, link into mode-000 dir -> ${legSaid(linked)}, directory -> ${legSaid(isdir)}; ` : "") +
 				  `readable (control) -> ${LV[ctl.level]} "${ctl.text.slice(0, 40)}"; mode 000 -> ${lvOf(eacces)} named=${named(eacces, "EACCES")} ` +
 				  `closeNamesRead=${said(eacces, "EACCES")} chmodNamed=${/chmod u\+r STATUS\.md/.test(eacces.row.text) && /chmod u\+r STATUS\.md/.test(eacces.out)} modeBack=${modeBack}; ` +
-				  `all-acked close(${x.acked.length} acked: ${x.acked.join(",")}): exit=${x.status} lastCloseUnchanged=${x.after === x.before} refused=${refused}; ` +
-				  `CONTROL ${ctlSaid}: same acks readable exit=${k.status} recorded=${k.changed} stateBack=${k.back}; ` +
+				  // Leg 1 returned nothing: the default `x` is not a measurement, so none of its values is printed (fix 4's own run, during-throws).
+				  (!eacces.extra ? `all-acked close and CONTROL: ${eacces.err ? "results lost (leg 1 threw before returning them)" : "not run (leg 1 not armed)"}; `
+				  : `all-acked close(${x.acked.length} acked: ${x.acked.join(",")}): exit=${x.status} lastCloseUnchanged=${x.after === x.before} refused=${refused}; ` +
+				    `CONTROL ${ctlSaid}: same acks readable exit=${k.status} recorded=${k.changed} stateBack=${k.back}; `) +
 				  `link: ${lvOf(linked)} named=${named(linked, "EACCES")} closeNamesRead=${said(linked, "EACCES")} chmodTextAnywhere=${chmodIn(linked)} namei=${namei(linked)} archiveOk=${archiveOk} budgetOk=${budgetOk}; ` +
 				  `dir: ${lvOf(isdir)} named=${named(isdir, "EISDIR")} closeNamesRead=${said(isdir, "EISDIR")} chmodTextAnywhere=${chmodIn(isdir)} namei=${namei(isdir)}; intact=${intact}`)
 	}
