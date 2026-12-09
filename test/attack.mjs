@@ -16007,7 +16007,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 }
 
 // A158 — INSTALL READS ITS ARGUMENTS: ONE ROOT WHEREVER IT STANDS, AND NOTHING IT DOES NOT READ (review root-spelling-1 N10; review flag-root-1
-// B1, S1-S3; CHECK-fix1 CS1-CS3, CN1, CN2, CN4; CHECK-fix2 CS1-2, CS2-2, CS3-2, CN-2; CHECK-fix3 CS1-3, CN1-3; CHECK-fix4 CS1-4, CN1-4, CN2-4). The root used to be argv[2] whatever it held, and every argument install does not read was
+// B1, S1-S3; CHECK-fix1 CS1-CS3, CN1, CN2, CN4; CHECK-fix2 CS1-2, CS2-2, CS3-2, CN-2; CHECK-fix3 CS1-3, CN1-3; CHECK-fix4 CS1-4, CN1-4, CN2-4; CHECK-fix5 CS1-5, CN1-5). The root used to be argv[2] whatever it held, and every argument install does not read was
 // ignored in silence: `--check` judged `<cwd>/--check`, `. --check B` checked `.`, `--dry-run` ran a full install, `--add-agent` with no value
 // ran a plain one. A first fix printed a line with `.` in front, and `--check B` followed from another project then judged THAT project and
 // printed green. Its fix round 1 parsed the arguments but left three other readers of argv beside the parse, and they disagreed on two inputs
@@ -16032,7 +16032,9 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 //                                 🔴 EVERY run of A158 is a COPY of the kit (install.mjs, bin/, a CHANGELOG of its own whose print is not the
 //                                 bus's), never PKG's install.mjs - `inst158` throws on a kit whose real path is not inside the scratch. Rounds 3-5
 //                                 each found one more input by which PKG's own install wrote the tree under test (--release, --release=x, a root
-//                                 resolved from the kit's folder: CHECK-fix4 CS1-4); the class is closed by never running it. Before that: a broken parse on PKG would stamp the tree under test, which is the repo when
+//                                 resolved from the kit's folder: CHECK-fix4 CS1-4): PKG's install.mjs no longer runs at all. The ENVIRONMENT was the next input (a root read
+//                                 from the inherited PWD, CHECK-fix5 CS1-5): each child gets an allowlisted env. What is NOT closed: an install
+//                                 mutant that writes an absolute path it computes itself - no arm can fence that. Before that: a broken parse on PKG would stamp the tree under test, which is the repo when
 //                                 boot runs the gate (CHECK-fix2 CS1-2 measured it, a duplicate newest heading, with the duplicate refusal
 //                                 cut and a bus change not yet released). On the copy a stamp is REALLY possible, so the arm measures the harm
 //                                 itself; its control, `--release ctl.1` alone stamping, runs on a SECOND fresh copy: on the same copy a broken
@@ -16064,10 +16066,15 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	// ONE runner, and it never runs PKG's install.mjs: `K` is a COPY of the kit (kit158 below) whose REAL path is inside S158, or it throws.
 	// PKG is only the source of the copies. Any install by PKG's own install.mjs can write the tree under test under a mutant: `--release=x`
 	// stamped its CHANGELOG (CHECK-fix3 CS1-3), a root resolved from the kit's folder added an agent and rewrote .claude/settings.json in a tree
-	// with its own bus (CHECK-fix4 CS1-4), and a guard comparing PKG's string let `join(PKG, ".")` through (CN2-4). The real path, not a spelling.
+	// with its own bus (CHECK-fix4 CS1-4), and a guard comparing PKG's string let `join(PKG, ".")` through (CN2-4). The REAL path of the FILE that
+	// runs, not of its folder: a kit whose install.mjs links to PKG's stamped PKG (CHECK-fix5 CN1-5). And the ENVIRONMENT is an input too: every
+	// child inherited the suite's PWD, and a root read from it installed into the tree the suite was launched from (CHECK-fix5 CS1-5). So each
+	// child gets an ALLOWLISTED env: PATH, a HOME inside the scratch (install reads ~/.claude/settings.json), and PWD = its own cwd. Nothing else.
+	const H158 = join(S158, "home"); mkdirSync(H158)
+	const env158 = (cwd) => ({ PATH: process.env.PATH || "/usr/bin:/bin", HOME: H158, PWD: cwd })
 	const inst158 = (K, cwd, ...args) => {
-		if (!realpathSync(K).startsWith(S158 + "/")) throw new Error(`A158: '${K}' is not a kit copy inside ${S158} - A158 never runs PKG's install.mjs (CHECK-fix4 CS1-4)`)
-		const x = spawnSync(process.execPath, [join(K, "install.mjs"), ...args], { cwd, encoding: "utf8", timeout: T158, killSignal: "SIGKILL" })
+		if (!realpathSync(join(K, "install.mjs")).startsWith(S158 + "/")) throw new Error(`A158: '${join(K, "install.mjs")}' is not a kit copy inside ${S158} - A158 never runs PKG's install.mjs (CHECK-fix4 CS1-4, CHECK-fix5 CN1-5)`)
+		const x = spawnSync(process.execPath, [join(K, "install.mjs"), ...args], { cwd, env: env158(cwd), encoding: "utf8", timeout: T158, killSignal: "SIGKILL" })
 		return { status: x.status, out: `${x.stdout || ""}${x.stderr || ""}`, drift: (/^claude-comm-drift: (.*)$/m.exec(x.stdout || "") || [])[1] || null }
 	}
 	// the kit COPIES every run below uses (A40, A81, A136 do the same): a stamp or an install there is real and harms nothing. Made at arm time,
