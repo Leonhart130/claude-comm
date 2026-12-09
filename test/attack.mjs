@@ -16441,79 +16441,126 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		`envProbeArmed=${envArmed}; envIsTheAllowlist=${envIsAllowlist}`)
 }
 
-// A162 — A TOOL THAT ACTS REFUSES A FLAG IT DOES NOT KNOW, AND DOES NOTHING (work's letter 219, 2026-12-09; FINDINGS.md#unknown-flag-acts-on-all).
+// A162 — A TOOL THAT ACTS REFUSES WHAT ITS PARSE DOES NOT CONSUME, AND DOES NOTHING (work's letter 219, 2026-12-09; FINDINGS.md#unknown-flag-acts-on-all).
 //
-// Reported by work's leader: `relay.mjs --status --agent x` (neither flag exists) ARMED its caller's relay - `has()`/`opt()` read only the flags
+// Reported by work's leader: `relay.mjs --status --agent x` (neither flag exists) ARMED its caller's relay - `has()`/`opt()`/`all()` read only the flags
 // they name, so the rest was ignored and the default action ran. comm and pair refused since 09-13 (A61); the others never did.
 //
-// Thirteen tools that act, and leak-check's install: each gets one UNKNOWN flag and one ONE-LETTER TYPO of a flag it has, both in the same
-// fixture. Each leg is three facts: the call exits 2 and its message names THAT flag ("unknown flag X - nothing was done"); the fixture is
-// byte-identical after it (every file of the project, the git folder, the exchange, the registry, and what a recording `kitten` was asked);
-// and 🔴 A POSITIVE CONTROL - the same command WITHOUT the bad flag, run LAST in the same fixture, reaches a DIFFERENT outcome (an effect on
-// the fixture where the tool can act from a script: claim, ledger, restart-signal, handoff, restart, hooks; a ring-less listing, a print, a
-// refusal of its own where it needs a session). Outside a session most of these tools refuse anyway ("no session", "unknown agent"): an arm
-// that saw exit 2 there would measure THAT (CLAUDE.md: "an arm that asserted a refusal and measured a registry miss"). The refusal must be
-// FOR THE FLAG: exit 2 with the flag's name, and the control NOT saying "unknown flag". The bad calls keep a harmless flag (--dry-run,
-// --print, --fast) wherever a mutant that lets them through would otherwise ring, open or close: one that did is then a dry run.
+// Thirteen tools that act, and leak-check's install: each gets one UNKNOWN flag and one ONE-LETTER TYPO of a flag it has, and (fix 1, review 1: S1 S3 S4) the rest of
+// what the parse does not consume: a BARE WORD past its grammar (`relay.mjs status`, `close.mjs app`), a LOOKALIKE of "--" (an en dash, an em dash: `close.mjs –dry-run`),
+// a flag of ANOTHER MODE (`relay.mjs --by x` outside --reap, `boot.mjs --ack x=y` outside --close), a valued flag with NO VALUE (`wake.mjs --agent`, last). Each leg is facts:
+// every bad call exits with the tool's usage code (2; ledger's own 64, R8) and its message names THAT token ("unknown flag X", "unexpected argument X", "X starts with an
+// en dash, not --", "X needs a value"); the fixture is byte-identical after all of them (every file of the project, the git folder, the exchange, the registry, the boot
+// fixture root and its stub's marker, and what a recording `kitten` was asked); and 🔴 A POSITIVE CONTROL - the same command WITHOUT the bad token, run LAST in the same
+// fixture, reaches the outcome its own text names (`ControlReached`: asserted, never only "different") and, where the tool can act from a script, ACTS
+// (`ControlActed`: claim, ledger, restart-signal, handoff, restart, hooks; wake asks the recorder `ls` of the fixture's OWN planted socket; boot runs a STUB suite that
+// writes a marker, WITHOUT --fast). Outside a session the tools that need one (relay, close, launch, team) refuse anyway: for them `NothingDone=n/a: the fixture stops at
+// <x>` says the leg cannot see "before any act" (form D); the refusal there is measured by what the message names. The bad calls keep a harmless flag (--dry-run, --print,
+// --fast) wherever a mutant that lets them through would otherwise ring, open or close.
 {
 	const r162 = mkdtempSync(join(tmpdir(), "comm-attack-unkflag-"))
 	atExit(() => { try { rmSync(r162, { recursive: true, force: true }) } catch {} })
 	const P = join(r162, "p"), G = join(r162, "g"), EX = join(r162, "ex"), REC = join(r162, "recbin"), KLOG = join(r162, "kitten.log"), HOME162 = join(r162, "home"), RT = join(r162, "runtime")
-	for (const d of [join(P, ".comm", "inbox", "leader"), join(P, ".comm", "inbox", "app"), join(P, "app"), G, join(EX, "peer162", "out"), REC, HOME162, RT]) mkdirSync(d, { recursive: true })
+	const BR = join(r162, "bootroot"), NOFIELD = join(r162, "nofield"), MARK = join(r162, "boot-stub.mark")
+	for (const d of [join(P, ".comm", "inbox", "leader"), join(P, ".comm", "inbox", "app"), join(P, "app"), G, join(EX, "peer162", "out"), REC, HOME162, RT, join(BR, "test"), NOFIELD]) mkdirSync(d, { recursive: true })
 	writeFileSync(join(P, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" } }))
 	writeFileSync(join(P, "OBL.md"), "- finish A162\n"); writeFileSync(join(P, "app", "READ.md"), "read\n"); writeFileSync(join(EX, "peer162", "out", "X.md"), "x\n")
 	writeFileSync(join(EX, "peer162", "peer.json"), JSON.stringify({ project: P, agent: "app" }))
 	writeFileSync(KLOG, "")
+	// boot's fixture root: a STUB suite that writes a marker. A non-fast boot RUNS it (boot.mjs: the gate row), so the marker says whether a call got past the refusal.
+	writeFileSync(join(BR, "test", "attack.mjs"), `import { appendFileSync } from "node:fs"\nappendFileSync(${JSON.stringify(MARK)}, "ran\\n")\nconsole.log("  ✓ A1 the stub")\nconsole.log("\\n✓ all adversarial checks passed")\n`)
 	mkdirSync(join(P, ".comm", "bin"), { recursive: true })
 	for (const f of ["comm.mjs", "who.mjs"]) cpSync(join(PKG, "bin", f), join(P, ".comm", "bin", f))
 	writeFileSync(join(REC, "kitten"), `#!${process.execPath}\nrequire("fs").appendFileSync(${JSON.stringify(KLOG)},process.argv.slice(2).join(" ")+"\\n")\n`, { mode: 0o755 })
+	// wake lists kitty windows from /tmp/kitty-<digits> (wake.mjs windows(): a fixed directory) and asks `kitten @ --to unix:<it> ls`: its control acts only if one exists. The
+	// owner's kitty has one; a CI box has none, and the leg was then red with no code change (CHECK of review 1, N2). So the fixture plants its OWN (a file; the recorder is the
+	// only `kitten` on the PATH it gets), and the leg says what it asked: not planted -> NOT ARMED, never a red for the world.
+	const SOCK162 = `/tmp/kitty-${process.pid}0162`
+	let sockPlanted = false
+	try { writeFileSync(SOCK162, "", { flag: "wx" }); sockPlanted = true; atExit(() => { try { rmSync(SOCK162) } catch {} }) } catch {}
 	// no claude and no kitty above or in the env: a tool that WOULD act finds no window of the caller's. No git config of the owner's (a hooks path) is read.
 	const env162 = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(KITTY_|CLAUDE|COMM_)/.test(k)))
 	Object.assign(env162, { PATH: `${REC}${delimiter}${process.env.PATH}`, HOME: HOME162, XDG_RUNTIME_DIR: RT, CLAUDE_COMM_RUNTIME: RT, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" })
 	execFileSync("git", ["init", "-q", G], { env: env162 })
 	const tree162 = (d, out = []) => { for (const e of readdirSync(d, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) { const p = join(d, e.name)
 		if (e.isDirectory()) { out.push(`${p}/`); tree162(p, out) } else { const s = statSync(p); out.push(`${p} ${s.size} ${s.mtimeMs}`) } } return out }
-	const snap162 = () => [P, G, EX, RT, HOME162].flatMap((d) => tree162(d)).join("\n") + `\nkitten: ${readFileSync(KLOG, "utf8")}`
+	const snap162 = () => [P, G, EX, RT, HOME162, BR, NOFIELD].flatMap((d) => tree162(d)).join("\n") + `\nkitten: ${readFileSync(KLOG, "utf8")}\nstub marker: ${existsSync(MARK) ? readFileSync(MARK, "utf8") : "none"}`
 	const run162 = (tool, args, cwd = P) => spawnSync(process.execPath, [join(PKG, "bin", `${tool}.mjs`), ...args], { cwd, env: env162, encoding: "utf8", timeout: 90_000 })
 	const out162 = (r) => `${r.stdout || ""}${r.stderr || ""}`
 	const first162 = (r) => (out162(r).split("\n").find((l) => l.trim()) || "").trim().slice(0, 90)
-	const refused162 = (r, flag) => r.status === 2 && new RegExp(`unknown flag [^\\n]*${flag.replace(/[-]/g, "\\-")}\\b`).test(r.stderr || "")
+	// a refusal: the tool's usage code and its message naming THAT token
+	const says162 = (r, code, text) => r.status !== 0 && r.status !== null && (r.stderr || "").includes(text)   // the code is its own fact (RefusalExitCode)
+	const refused162 = (r, code, flag) => r.status !== 0 && r.status !== null && new RegExp(`unknown flag [^\\n]*${flag.replace(/[-]/g, "\\-")}\\b`).test(r.stderr || "")
 
-	// tool, the control's args, the unknown flag's args (appended), the typo (a one-letter slip of a real flag, in place), the cwd, and whether the control
-	// is expected to change the fixture (then `acted` is part of the leg: a control that cannot act would make "nothing was done" mean nothing)
+	// k, tool; ctl = the control's args (bctl: the bad calls' own base where one that slipped through would change what the control meets - claim: a resource the control then finds HELD); add = an unknown flag appended to it; typo = a one-letter slip of a flag it has (in place); bad = the typo's flag; acts = the control
+	// is expected to change the fixture; ctlRe = what the control's OWN outcome says (asserted, N1); stops = where the fixture stops before any act (the leg cannot see "before any
+	// act" past it); code = the tool's usage code; cls = the other classes of bad call, each [args, the text that names the token] (the control's args plus one bad token)
+	const ctlB = ["--root", BR, "--field", NOFIELD, "--json"]
 	const W162 = [
-		{ k: "relay", t: "relay", ctl: ["--dry-run", "--say", "x"], add: ["--status"], typo: ["--dry-run", "--sya", "x"], bad: "--sya" },
-		{ k: "close", t: "close", ctl: ["--agent", "app", "--dry-run"], add: ["--status"], typo: ["--agnt", "app", "--dry-run"], bad: "--agnt" },
-		{ k: "wake", t: "wake", ctl: ["--root", P, "--dry-run"], add: ["--status"], typo: ["--rot", P, "--dry-run"], bad: "--rot", acts: true },
-		{ k: "launch", t: "launch", ctl: ["app", "--model", "sonnet", "--effort", "low", "--print", "--prompt", "go"], add: ["--status"], typo: ["app", "--modl", "sonnet", "--effort", "low", "--print", "--prompt", "go"], bad: "--modl" },
-		{ k: "reopen", t: "reopen", ctl: ["app", "--root", P, "--dry-run"], add: ["--status"], typo: ["app", "--rot", P, "--dry-run"], bad: "--rot" },
-		{ k: "restart", t: "restart", ctl: ["prepare", "--obligations", join(P, "OBL.md"), "--read", join(P, "app", "READ.md"), "--agent", "app", "--root", P], add: ["--status"], typo: ["prepare", "--obligations", join(P, "OBL.md"), "--read", join(P, "app", "READ.md"), "--agent", "app", "--root", P, "--ttll", "60"], bad: "--ttll", acts: true },
-		{ k: "handoff", t: "handoff", ctl: ["write", "--obligations", join(P, "OBL.md"), "--read", join(P, "app", "READ.md"), "--agent", "app", "--root", P], add: ["--status"], typo: ["write", "--obligations", join(P, "OBL.md"), "--read", join(P, "app", "READ.md"), "--agnt", "app", "--root", P], bad: "--agnt", acts: true },
-		{ k: "bell", t: "exchange-bell", ctl: ["--peer", "peer162", "--ref", join(EX, "peer162", "out", "X.md"), "--exchange", EX, "--print-text"], add: ["--status"], typo: ["--peer", "peer162", "--ref", join(EX, "peer162", "out", "X.md"), "--exchange", EX, "--print-txt"], bad: "--print-txt" },
-		{ k: "claim", t: "claim", ctl: ["take", "port:162", "--purpose", "a162", "--agent", "app", "--pid", String(process.pid), "--root", P], add: ["--status"], typo: ["take", "port:162", "--purpse", "a162", "--agent", "app", "--pid", String(process.pid), "--root", P], bad: "--purpse", acts: true, cwd: join(P, "app") },
-		{ k: "team", t: "team", ctl: ["--withdraw", "app"], add: ["--status"], typo: ["--withdrw", "app"], bad: "--withdrw" },
-		{ k: "ledger", t: "ledger", ctl: ["record", "start", "--agent", "app", "--root", P, "--quiet"], add: ["--status"], typo: ["record", "start", "--agnt", "app", "--root", P, "--quiet"], bad: "--agnt", acts: true },
-		{ k: "signal", t: "restart-signal", ctl: ["arm", "--agent", "app", "--root", P, "--prev-session", "s162", "--quiet"], add: ["--status"], typo: ["arm", "--agent", "app", "--root", P, "--prev-sesion", "s162", "--quiet"], bad: "--prev-sesion", acts: true },
-		{ k: "boot", t: "boot", ctl: ["--fast", "--json", "--root", P, "--field", join(r162, "nofield")], add: ["--status"], typo: ["--fast", "--jsonn", "--root", P, "--field", join(r162, "nofield")], bad: "--jsonn" },
-		{ k: "leak", t: "leak-check", ctl: ["--install-hooks"], add: ["--status"], typo: ["--hooks-dir", "--hooks-dirr"], bad: "--hooks-dirr", cwd: G, acts: true },
+		{ k: "relay", t: "relay", ctl: ["--dry-run", "--say", "x"], add: ["--status"], typo: ["--dry-run", "--sya", "x"], bad: "--sya", ctlRe: /not running inside a claude session/, stops: "no claude above it: the arming refuses",
+			cls: { Bare: [[["--dry-run", "--say", "x", "status"], "unexpected argument status"], [["cancel"], "unexpected argument cancel"]], Dash: [[["—status"], "—status starts with an em dash, not"], [["--dry-run", "–say", "x"], "–say starts with an en dash"]],
+				Mode: [[["--dry-run", "--say", "x", "--by", "leader"], "unknown flag --by in this call"], [["--dry-run", "--reap", "/x"], "unknown flag --reap in this call"]], Eaten: [[["--dry-run", "--say"], "--say needs a value"]] } },
+		{ k: "close", t: "close", ctl: ["--agent", "app", "--dry-run"], add: ["--status"], typo: ["--agnt", "app", "--dry-run"], bad: "--agnt", ctlRe: /REFUSING: no session here to prove who asks/, stops: "no session to prove who asks",
+			cls: { Bare: [[["--agent", "app", "--dry-run", "app"], "unexpected argument app"], [["app"], "unexpected argument app"]], Dash: [[["–dry-run"], "–dry-run starts with an en dash, not"], [["--agent", "app", "—dry-run"], "—dry-run starts with an em dash"]] } },
+		{ k: "wake", t: "wake", ctl: ["--root", P, "--dry-run"], add: ["--status"], typo: ["--rot", P, "--dry-run"], bad: "--rot", acts: true, ctlRe: /nothing is waiting for anyone else/,
+			cls: { Bare: [[["app", "--root", P, "--dry-run"], "unexpected argument app"]], Dash: [[["--root", P, "—dry-run"], "—dry-run starts with an em dash"]], Eaten: [[["--root", P, "--dry-run", "--agent"], "--agent needs a value"]] } },
+		{ k: "launch", t: "launch", ctl: ["app", "--model", "sonnet", "--effort", "low", "--print", "--prompt", "go"], add: ["--status"], typo: ["app", "--modl", "sonnet", "--effort", "low", "--print", "--prompt", "go"], bad: "--modl", ctlRe: /REFUSING to split: no kitty window/, stops: "no kitty window to split",
+			cls: { Bare: [[["app", "--model", "sonnet", "--effort", "low", "--print", "--prompt", "go", "extra"], "unexpected argument extra"]], Dash: [[["app", "--model", "sonnet", "--effort", "low", "--print", "--prompt", "go", "—minimized"], "—minimized starts with an em dash"]] } },
+		{ k: "reopen", t: "reopen", ctl: ["app", "--root", P, "--dry-run"], add: ["--status"], typo: ["app", "--rot", P, "--dry-run"], bad: "--rot", ctlRe: /not declared in "reopen": nothing to do/, stops: "nothing declared in reopen",
+			cls: { Bare: [[["app", "--root", P, "--dry-run", "extra"], "unexpected argument extra"]], Dash: [[["app", "--root", P, "--dry-run", "—now"], "—now starts with an em dash"]] } },
+		{ k: "restart", t: "restart", ctl: ["prepare", "--obligations", join(P, "OBL.md"), "--read", join(P, "app", "READ.md"), "--agent", "app", "--root", P], add: ["--status"], typo: ["prepare", "--obligations", join(P, "OBL.md"), "--read", join(P, "app", "READ.md"), "--agent", "app", "--root", P, "--ttll", "60"], bad: "--ttll", acts: true, ctlRe: /^✓ handoff for 'app'/m,
+			cls: { Bare: [[["prepare", "--obligations", join(P, "OBL.md"), "--agent", "app", "--root", P, "extra"], "unexpected argument extra"]], Dash: [[["prepare", "--obligations", join(P, "OBL.md"), "--agent", "app", "--root", P, "—ttl", "60"], "—ttl starts with an em dash"]],
+				Eaten: [[["prepare", "--obligations", join(P, "OBL.md"), "--agent", "app", "--root", P, "--ttl"], "--ttl needs a value"]] } },
+		{ k: "handoff", t: "handoff", ctl: ["write", "--obligations", join(P, "OBL.md"), "--read", join(P, "app", "READ.md"), "--agent", "app", "--root", P], add: ["--status"], typo: ["write", "--obligations", join(P, "OBL.md"), "--read", join(P, "app", "READ.md"), "--agnt", "app", "--root", P], bad: "--agnt", acts: true, ctlRe: /^✓ handoff for 'app'/m,
+			cls: { Bare: [[["write", "--obligations", join(P, "OBL.md"), "--agent", "app", "--root", P, "extra"], "unexpected argument extra"]], Dash: [[["write", "--obligations", join(P, "OBL.md"), "--agent", "app", "--root", P, "—read", "x"], "—read starts with an em dash"]],
+				Eaten: [[["write", "--obligations", join(P, "OBL.md"), "--agent", "app", "--root", P, "--read"], "--read needs a value"]] } },
+		{ k: "bell", t: "exchange-bell", ctl: ["--peer", "peer162", "--ref", join(EX, "peer162", "out", "X.md"), "--exchange", EX, "--print-text"], add: ["--status"], typo: ["--peer", "peer162", "--ref", join(EX, "peer162", "out", "X.md"), "--exchange", EX, "--print-txt"], bad: "--print-txt", ctlRe: /cross-project doorbell/, stops: "--print-text prints the sentence before any ring",
+			cls: { Bare: [[["--peer", "peer162", "--ref", join(EX, "peer162", "out", "X.md"), "--exchange", EX, "--print-text", "status"], "unexpected argument status"]], Dash: [[["--peer", "peer162", "--ref", join(EX, "peer162", "out", "X.md"), "--exchange", EX, "--print-text", "—force"], "—force starts with an em dash"]] } },
+		{ k: "claim", t: "claim", ctl: ["take", "port:162", "--purpose", "a162", "--agent", "app", "--pid", String(process.pid), "--root", P], bctl: ["take", "port:1621", "--purpose", "a162", "--agent", "app", "--pid", String(process.pid), "--root", P], add: ["--status"], typo: ["take", "port:1621", "--purpse", "a162", "--agent", "app", "--pid", String(process.pid), "--root", P], bad: "--purpse", acts: true, cwd: join(P, "app"), ctlRe: /^claimed port:162/,
+			cls: { Bare: [[["take", "port:1621", "extra", "--purpose", "a162", "--agent", "app", "--pid", String(process.pid), "--root", P], "unexpected argument extra"]], Dash: [[["take", "port:1621", "--purpose", "a162", "--agent", "app", "--pid", String(process.pid), "--root", P, "—force"], "—force starts with an em dash"]] } },
+		{ k: "team", t: "team", ctl: ["--withdraw", "app"], add: ["--status"], typo: ["--withdrw", "app"], bad: "--withdrw", ctlRe: /nothing withdrawn - this is no session/, stops: "no session: nothing is withdrawn",
+			cls: { Bare: [[["app"], "unexpected argument app"], [["--withdraw", "app", "extra"], "unexpected argument extra"]], Dash: [[["—board"], "—board starts with an em dash"]] } },
+		{ k: "ledger", t: "ledger", ctl: ["record", "start", "--agent", "app", "--root", P, "--quiet"], add: ["--status"], typo: ["record", "start", "--agnt", "app", "--root", P, "--quiet"], bad: "--agnt", acts: true, code: 64, ctlRe: /^$/,
+			cls: { Bare: [[["recrod", "start", "--agent", "app", "--root", P, "--quiet"], "unexpected argument recrod"], [["record", "start", "extra", "--agent", "app", "--root", P, "--quiet"], "unexpected argument extra"]], Dash: [[["record", "start", "--agent", "app", "--root", P, "--quiet", "—json"], "—json starts with an em dash"]] } },
+		{ k: "signal", t: "restart-signal", ctl: ["arm", "--agent", "app", "--root", P, "--prev-session", "s162", "--quiet"], add: ["--status"], typo: ["arm", "--agent", "app", "--root", P, "--prev-sesion", "s162", "--quiet"], bad: "--prev-sesion", acts: true, ctlRe: /^$/,
+			cls: { Bare: [[["arm", "--agent", "app", "--root", P, "--prev-session", "s162", "--quiet", "extra"], "unexpected argument extra"]], Dash: [[["arm", "--agent", "app", "--root", P, "--prev-session", "s162", "—quiet"], "—quiet starts with an em dash"]] } },
+		// boot: WITHOUT --fast, against the fixture root whose suite is the stub: a call that gets past the refusal runs the gate, and the marker says so (review 1, S2: the old leg rode --fast --json, a path that neither refuses nor acts)
+		{ k: "boot", t: "boot", ctl: ctlB, add: ["--status"], typo: ["--root", BR, "--field", NOFIELD, "--jsonn"], bad: "--jsonn", acts: true, ctlRe: /^\{/,
+			cls: { Bare: [[[...ctlB, "fast"], "unexpected argument fast"]], Dash: [[["—fast", ...ctlB], "—fast starts with an em dash"]],
+				Mode: [[[...ctlB, "--ack", "x=y"], "unknown flag --ack in this call"], [[...ctlB, "--only", "x"], "unknown flag --only in this call"]], Eaten: [[["--root", BR, "--json", "--field"], "--field needs a value"]] } },
+		// leak-check: only --install-hooks acts. A token after a mode that takes none is an unexpected ARGUMENT (N6), a mode typed with a dash-like "--" is named as such, a typo in place is no mode
+		{ k: "leak", t: "leak-check", ctl: ["--install-hooks"], add: ["--status"], typo: ["--instal-hooks"], bad: "--instal-hooks", cwd: G, acts: true, ctlRe: /written to/, label: "TrailingArgumentAndModeTypo", addText: "unexpected argument --status", typoText: "no mode --instal-hooks",
+			cls: { Bare: [[["--install-hooks", "x"], "unexpected argument x"], [["--hooks-dir", "x"], "unexpected argument x"]], Dash: [[["–install-hooks"], "–install-hooks starts with a dash-like character"]] } },
 	]
 	// the hooks folder the control would write must be this fixture's: the leak leg is void if git named another (a mutant ran in the owner's)
 	const hd162 = run162("leak-check", ["--hooks-dir"], G), hooksInFixture = hd162.status === 0 && resolve(G, (hd162.stdout || "").trim()).startsWith(realpathSync(G))
 	const legs162 = {}
 	for (const w of W162) {
-		const cwd = w.cwd || P
-		const s0 = snap162(), bad1 = run162(w.t, [...w.ctl, ...w.add], cwd), s1 = snap162(), bad2 = run162(w.t, w.typo, cwd), s2 = snap162()
-		const ctl = run162(w.t, w.ctl, cwd), s3 = snap162()
-		const unknownOk = refused162(bad1, w.add[0]), typoOk = refused162(bad2, w.bad), still = s0 === s1 && s1 === s2
-		const ctlClean = !/unknown flag/.test(out162(ctl)), different = ctlClean && out162(ctl) !== out162(bad1) && out162(ctl) !== out162(bad2), acted = s3 !== s2
-		legs162[w.k] = { unknownOk, typoOk, still, different, ctlClean, acted, wanted: !!w.acts, ctl: `exit ${ctl.status} ${JSON.stringify(first162(ctl))}`, bad1: `exit ${bad1.status} ${JSON.stringify(first162(bad1))}`, bad2: `exit ${bad2.status} ${JSON.stringify(first162(bad2))}` }
+		const cwd = w.cwd || P, code = w.code || 2
+		const s0 = snap162(), bad1 = run162(w.t, [...(w.bctl || w.ctl), ...w.add], cwd), bad2 = run162(w.t, w.typo, cwd)
+		const classes = {}
+		for (const [name, calls] of Object.entries(w.cls || {})) classes[name] = calls.map(([args, text]) => { const r = run162(w.t, args, cwd); return { r, ok: says162(r, code, text), text } })
+		const s2 = snap162(), ctl = run162(w.t, w.ctl, cwd), s3 = snap162()
+		const unknownOk = w.addText ? says162(bad1, code, w.addText) : refused162(bad1, code, w.add[0]), typoOk = w.typoText ? says162(bad2, code, w.typoText) : refused162(bad2, code, w.bad), still = s0 === s2
+		const ctlClean = !/unknown flag|unexpected argument/.test(out162(ctl)), reached = w.ctlRe.test(out162(ctl)), different = ctlClean && out162(ctl) !== out162(bad1) && out162(ctl) !== out162(bad2), acted = s3 !== s2
+		const codes = [bad1, bad2, ...Object.values(classes).flat().map((c) => c.r)].map((r) => r.status)
+		legs162[w.k] = { unknownOk, typoOk, still, different, ctlClean, reached, acted, wanted: !!w.acts, stops: w.stops, label: w.label || "ForTheFlag", code: codes.every((c) => c === code) ? String(code) : `${[...new Set(codes)].join("/")} (want ${code})`,
+			classes: Object.fromEntries(Object.entries(classes).map(([n, cs]) => [n, cs.every((c) => c.ok)])), sock: w.k === "wake" ? existsSync(SOCK162) && readFileSync(KLOG, "utf8").includes(`unix:${SOCK162} ls`) : true,
+			ctl: `exit ${ctl.status} ${JSON.stringify(first162(ctl))}`, bad1: `exit ${bad1.status} ${JSON.stringify(first162(bad1))}`, bad2: `exit ${bad2.status} ${JSON.stringify(first162(bad2))}`,
+			cls: Object.entries(classes).map(([n, cs]) => `${n}: ${cs.map((c) => JSON.stringify(first162(c.r).slice(0, 60))).join(" / ")}`).join(", ") }
 	}
-	const leg162 = (k) => { const l = legs162[k]; return l.unknownOk && l.typoOk && l.still && l.different && (!l.wanted || l.acted) }
-		const text162 = (k) => { const l = legs162[k]; return `${k}{control ${l.ctl}${l.wanted ? `, acted=${l.acted}` : ""}; unknown flag -> ${l.bad1}; typo -> ${l.bad2}}` }
-	const names162 = Object.keys(legs162).map((k) => `${k}ControlNamesNoFlagRefusal=${legs162[k].ctlClean}; ${k}RefusedForTheFlag=${legs162[k].unknownOk && legs162[k].typoOk && legs162[k].different}; ${k}NothingDone=${legs162[k].still}${legs162[k].wanted ? `; ${k}ControlActed=${legs162[k].acted}` : ""}`)
-	check("A162 a tool that acts refuses a flag it does not know, and does nothing - for each, an unknown flag and a one-letter typo, with a control that reaches another outcome",
-		hooksInFixture && Object.keys(legs162).every(leg162) && Object.keys(legs162).length === W162.length,
-		`${hooksInFixture ? "" : `NOT ARMED: git's hooks folder for the fixture is ${JSON.stringify((hd162.stdout || "").trim())}, outside it; `}` +
+	try { rmSync(SOCK162) } catch {}   // not left in /tmp for the rest of the suite
+	const leg162 = (k) => { const l = legs162[k]; return l.unknownOk && l.typoOk && l.still && l.different && l.reached && Object.values(l.classes).every(Boolean) && l.code === String(W162.find((w) => w.k === k).code || 2) && (!l.wanted || l.acted) && (k !== "wake" || l.sock) }
+	const text162 = (k) => { const l = legs162[k]; return `${k}{control ${l.ctl}${l.wanted ? `, acted=${l.acted}` : ""}; unknown flag -> ${l.bad1}; typo -> ${l.bad2}; ${l.cls}}` }
+	// one key per fact, in the order a mutant's leg reads it: the key BEFORE a leg is its armed state (`A=true; B=false` = A held, B did not)
+	const names162 = Object.keys(legs162).map((k) => { const l = legs162[k]
+		return [`${k}ControlNamesNoFlagRefusal=${l.ctlClean}`, `${k}ControlReached=${l.reached}`, `${k}Refused${l.label}=${l.unknownOk && l.typoOk && l.different}`,
+			...Object.entries(l.classes).map(([n, ok]) => `${k}Refused${n}=${ok}`), `${k}RefusalExitCode=${l.code}`,
+			`${k}NothingDone=${l.wanted || l.stops === undefined ? l.still : l.still ? `n/a: the fixture stops at "${l.stops}"` : false}`,
+			...(l.wanted ? [`${k}ControlActed=${l.acted}`] : []), ...(k === "wake" ? [`wakeAskedThePlantedSocket=${l.sock}`] : [])].join("; ") })
+	check("A162 a tool that acts refuses what its parse does not consume (an unknown flag, a bare word, an en dash for --, a flag of another mode, a missing value), and does nothing - with a control that reaches its own outcome",
+		hooksInFixture && sockPlanted && Object.keys(legs162).every(leg162) && Object.keys(legs162).length === W162.length,
+		`${hooksInFixture ? "" : `NOT ARMED: git's hooks folder for the fixture is ${JSON.stringify((hd162.stdout || "").trim())}, outside it; `}${sockPlanted ? "" : `NOT ARMED: ${SOCK162} could not be planted, so wake's control cannot ask the recorder anything; `}` +
 		`${names162.join("; ")}; ` + `${Object.keys(legs162).map(text162).join(" | ")}`)
 }
 
