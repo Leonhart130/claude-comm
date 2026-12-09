@@ -331,7 +331,7 @@ const row = (label, level, text, causes = null, extra = null) => {
 // carried down from a line above is that line's LAST date (a title "... - ships with the 12-22 release" dates the sections below it);
 // a planned or past-event hour on a READ line still gates (6 of 405 versions; every hit > 12 h ahead was false); a section typed ahead
 // across midnight under the previous day's dated title reads green (a89bafd caught it); an unpaired `"` can hide a stamp; four rules
-// of fix 1 have no arm. Outside the row: an unreadable STATUS.md exits boot at the status row (exit 1, no JSON) - carried in STATUS.md.
+// of fix 1 have no arm. An unreadable STATUS.md no longer exits boot at the status row (2026-12-09): that row says it, and this one lists it.
 const STAMPS_SINCE = new Date(2026, 11, 9, 0, 0).getTime()
 const STAMP_LINE = /^(?:#{1,6} |\*\*|\*[^*\s])/
 const STAMP_AT = /(?<![\w:./])(\d{1,2})h([0-5][0-9x])(?![\w])/g
@@ -518,6 +518,14 @@ function updateState(mutate) {
 }
 
 let statusText = ""
+let statusUnreadable = ""   // the error code when STATUS.md is not ENOENT and cannot be read (row 4)
+// chmod u+r ONLY when it can work (CHECK-fix1 S1): the file stats, is the caller's, and has no owner read bit. EACCES also comes from a
+// search bit on a directory in the path (stat then fails), and EISDIR/ENOTDIR/ELOOP/another owner have no bit the caller may set.
+// Everything else names `namei -l`, which lists each path component with its type, mode and owner and stops at the one at fault.
+const statusRemedy = (c, p) => {
+	try { const s = statSync(p); if (c === "EACCES" && s.uid === process.getuid?.() && !(s.mode & 0o400)) return "restore its read bit (chmod u+r STATUS.md)" } catch {}
+	return "find what blocks it (namei -l STATUS.md: each path component, its type, mode and owner)"
+}
 let sessionAgent = ""   // who this session is, for the ledger; resolved in row 1
 let thisPid = 0         // the pid of this session, for the registry; resolved in row 1
 let gateDocs = []   // documents the gate suite declares it reads; feeds the fingerprint (R1)
@@ -1188,7 +1196,11 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// every session start costs more than this particular false negative.
 		if (!gated && gateStripped.some((t) => t.split("\n").some((l) => l.includes(f) && /\bPKG\b/.test(l))))
 			undeclared.push(f)
-		if (!existsSync(join(ROOT, f))) bad.push({ f, gated, why: "missing" })
+		// MISSING ONLY ON ENOENT (CHECK-fix1 S3): any other stat error is a file that is there and cannot be reached, and says so.
+		let gone = null
+		try { statSync(join(ROOT, f)) } catch (e) { gone = (e && e.code) || String(e) }
+		if (gone === "ENOENT") bad.push({ f, gated, why: "missing" })
+		else if (gone) bad.push({ f, gated, why: `unreadable (${gone})`, code: "unreadable" })
 		else if (lsFiles !== null && !tracked.has(f)) bad.push({ f, gated, why: "untracked" })
 	}
 	// R5: git returning nothing is not git saying "all tracked". The row's whole purpose
@@ -1200,10 +1212,12 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	else if (!bad.length) row("archive", OK, `${READ_FIRST.length} core documents present and tracked, ${needed.size} declared as gate inputs`)
 	else {
 		const gatedBad = bad.filter((b) => b.gated)
-		row("archive", gatedBad.length || bad.some((b) => b.why === "missing") ? RED : WARN,
+		// CHECK-fix2 S2: "green here, red on any clone" is true only of a gated doc git does not carry; an unreadable or missing one is red here too.
+		// CHECK-fix3 N1: so it is said in THAT entry's own text, never as a row suffix that lands after whichever entry came last.
+		row("archive", gatedBad.length || bad.some((b) => b.why !== "untracked") ? RED : WARN,
 			bad.map((b) => `${b.f} ${b.why}${b.gated ? " (a GATE reads it)" : ""}` +
-				(b.why === "missing" ? "" : " - lives in this working tree only")).join(" - ") +
-			(gatedBad.length ? " - green here, red on any clone" : ""), bad.map((b) => `${b.why}:${b.f}`).sort())
+				(b.why === "untracked" ? ` - lives in this working tree only${b.gated ? ": green here, red on any clone" : ""}` : "")).join(" - "),
+			bad.map((b) => `${b.code || b.why}:${b.f}`).sort())
 	}
 }
 
@@ -1235,9 +1249,9 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// this project keeps finding - a check that passes because it measured nothing.
 		row("budget", WARN, "CLAUDE.md carries no boot-tier0 marker - the boot read set is ungoverned")
 	} else {
-		let total = 0, missing = []
+		let total = 0, missing = [], unreadable = []
 		for (const n of names) {
-			try { total += statSync(join(ROOT, n)).size } catch { missing.push(n) }
+			try { total += statSync(join(ROOT, n)).size } catch (e) { if (e && e.code === "ENOENT") missing.push(n); else unreadable.push(`${n} (${(e && e.code) || e})`) }   // CHECK-fix1 S3: "do not exist" only on ENOENT
 		}
 		// R10: the --fast report is injected into every session, so it IS tier 0 - and
 		// CLAUDE.md's table listed it while the marker did not, which is exactly the drift
@@ -1256,9 +1270,9 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// through a tool, so no preamble inflates it: 7 317 tokens, 2.70 B/token.
 		// Re-measure if this corpus changes character. FINDINGS.md#tier0-calibration
 		const BYTES_PER_TOKEN = 2.70
-		row("budget", missing.length ? RED : total > TIER0_BUDGET ? RED : total > TIER0_BUDGET * 0.85 ? WARN : OK,
-			missing.length
-				? `tier 0 names ${missing.join(", ")}, which do not exist`
+		row("budget", missing.length || unreadable.length ? RED : total > TIER0_BUDGET ? RED : total > TIER0_BUDGET * 0.85 ? WARN : OK,
+			missing.length || unreadable.length
+				? [missing.length && `tier 0 names ${missing.join(", ")}, which do not exist`, unreadable.length && `tier 0 names ${unreadable.join(", ")}, which are here and cannot be read`].filter(Boolean).join(" - ")
 				: `tier 0 is ${total} B of ${TIER0_BUDGET} (${pct}%, ~${Math.round(total / BYTES_PER_TOKEN)} tokens) across ${names.join(" + ")}` +
 				  (reported ? ` + ${reported} B of injected report` : " (report size not yet recorded)") +
 				  (total > TIER0_BUDGET ? " - split it or cut it; raising the cap is not a fix" : ""))
@@ -1268,9 +1282,18 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 // -- 4. does STATUS.md still describe the code, or does it predate it? -------
 {
 	const p = join(ROOT, "STATUS.md")
-	if (!existsSync(p)) row("status", WARN, "STATUS.md absent - nothing states what is OPEN")
+	// AN UNREADABLE STATUS.md IS SAID, NEVER A CRASH (stamps CHECK-fix1 N8, 2026-12-08). A bare readFileSync here threw
+	// EACCES out of the whole boot: exit 1, no row, no JSON - and the SessionStart hook runs boot with `2>/dev/null || true`,
+	// so the session got NO report and nothing said why (form E). RED, not the absent case's WARN: a file that is here and
+	// cannot be read is never a legitimate state. `statusUnreadable` also keeps `--close` from saying "no NEXT section".
+	// ABSENT ONLY ON ENOENT, by the read itself (review 1 S1): a path test says false for EACCES through a directory, ELOOP, ENOTDIR.
+	// The remedy is `chmod u+r` only when that can work (statusRemedy), else `namei -l`: EACCES also comes from a directory in the path.
+	let gone = false
+	try { statusText = readFileSync(p, "utf8") } catch (e) { const c = (e && e.code) || String(e); if (c === "ENOENT") gone = true; else statusUnreadable = c }
+	if (gone) row("status", WARN, "STATUS.md absent - nothing states what is OPEN")
+	else if (statusUnreadable) row("status", RED, `STATUS.md is here and UNREADABLE (${statusUnreadable}) - nothing can read what is OPEN, ` +
+		`nor the NEXT the last close handed on; ${statusRemedy(statusUnreadable, p)} before acting on anything`)
 	else {
-		statusText = readFileSync(p, "utf8")
 		const txt = statusText
 		const m = statusText.match(/^#\s*STATUS.*?(\d{4}-\d{2}-\d{2})/m)
 		const stamp = m ? m[1] : "undated"
@@ -2322,7 +2345,11 @@ if (CLOSE) {
 		const stc = st.lastClose && Date.parse(st.lastClose.at)
 		statusTouched = !stc || statSync(statusPath).mtimeMs > stc
 	} catch {}
-	if (!nextText) {
+	if (statusUnreadable) {
+		closeFailed = true
+		closeReport = `\n  ✗ NOT CLOSED - STATUS.md cannot be read (${statusUnreadable}), so its \`## ▶ NEXT\` section cannot be checked.\n` +
+			`    To fix: ${statusRemedy(statusUnreadable, statusPath)}, then close again.\n`
+	} else if (!nextText) {
 		closeFailed = true
 		closeReport = "\n  ✗ NOT CLOSED - STATUS.md carries no `## ▶ NEXT` section.\n" +
 			"    Write what the next session must do FIRST, in enough detail that a session with no\n" +
@@ -3820,6 +3847,127 @@ function proveRed() {
 			`every file written in the same instant -> ${LV[checkout.level]} "${checkout.text.slice(-42)}"; ` +
 			`the same files with bin/comm.mjs pushed 60 s past STATUS.md -> ${LV[outrun]} (POSITIVE ` +
 			`CONTROL: if this is not warn the row has stopped reading mtimes at all)`)
+	}
+
+	// AN UNREADABLE STATUS.md IS SAID, NEVER A CRASH (stamps CHECK-fix1 N8). Before the fix a bare readFileSync in row 4 threw
+	// EACCES out of the whole boot: no JSON, so `run()` gave no rows at all - which is what this arm reddens on: leg 1 prints
+	// `mode 000 -> absent named=false` (mutant read-bare), and the control below is then not judged (it needs rows to ack).
+	// FOUR LEGS (reviews 1-3): the readable file (the row control: its row must not say UNREADABLE); mode 000 (EACCES) with a close that
+	// acks every non-green row and must still refuse; a link into a mode-000 directory (a path test calls it absent; chmod cannot help;
+	// archive and budget must not say missing); a directory as STATUS.md (EISDIR, no chmod text). Fixtures are made in node and undone
+	// to the SAVED mode. A leg is NOT ARMED when its fixture does not produce its code or the leg throws; the line says which, per leg
+	// (`setup threw`, `reads (root?)` - as root a mode-000 file still reads -, `<got> (want <want>)`, `<want>, then threw`), and NOT
+	// ARMED is red, never passed, printed IN FRONT of the full detail, never instead of it (CHECK-fix3 N2).
+	// Leg 1's variable is the file's mode; the close it runs is the refusal. THE CONTROL (its own labelled conjunct, `controlOk`, judged
+	// only when leg 1's full boot returned rows): with the SAME literal acks and STATUS.md readable, with its mtime moved to now, a close must
+	// exit 0 and record; then the mtime, the mode and `.boot-state.json` (byte for byte) are put back. Without it a refusal would be
+	// indistinguishable from an unacked row. The control still writes `.git/index`, `.git/leak-check-clean` and STATUS.md's ctime (not restorable).
+	// Its label names the part that failed (CHECK-fix3 S1): the state unread, a close not taken back, or no close (the refusal proves nothing).
+	if (selected("status: an unreadable STATUS.md is said, not a crash")) {
+		const sp = join(pkg, "STATUS.md"), side = sp + ".aside", statePath = join(pkg, ".boot-state.json")
+		const mode = statSync(sp).mode & 0o7777   // N5: restore THIS, not a literal
+		const ctl = rowOf(run(true), "status")
+		const probe = () => { try { readFileSync(sp); return "" } catch (e) { return (e && e.code) || String(e) } }
+		// N4: an unreadable or unparseable state is "ERR", never "none": an absent file or key is "none", and "ERR" on either side makes the leg NOT ARMED.
+		const lastClose = () => {
+			let t
+			try { t = readFileSync(statePath, "utf8") } catch (e) { return e && e.code === "ENOENT" ? "none" : `ERR:${(e && e.code) || e}` }
+			try { return JSON.stringify(JSON.parse(t).lastClose) ?? "none" } catch { return "ERR:parse" }
+		}
+		const closeOf = (args = []) => spawnSync(process.execPath, [SELFFILE, "--close", ...args, "--root", pkg, "--field", tmp], { encoding: "utf8" })
+		const quiet = (f) => { try { f() } catch {} }
+		// One leg = one way for the read to fail. `want` is the code the fixture must really produce, else NOT ARMED (said, never passed).
+		// A setup that throws is NOT ARMED for this leg (r.err), never an abort of the run; `undo` takes back only what its setup did (N2).
+		const leg = (want, setup, undo, during = null) => {
+			const r = { want, armed: false, probed: false, booted: false, got: "", err: "", row: { level: -1, text: "" }, rows: {}, out: "", extra: null }
+			try {
+				setup(); r.got = probe(); r.probed = true; r.armed = r.got === want
+				if (r.armed) {
+					const res = run(true); r.booted = true; r.row = rowOf(res, "status"); r.rows = { archive: rowOf(res, "archive"), budget: rowOf(res, "budget") }
+					r.out = closeOf().stdout || ""; if (during) r.extra = during()
+				}
+			} catch (e) { r.err = String((e && e.message) || e); r.armed = false } finally { undo() }
+			return r
+		}
+		// N2: the mode-000 directory lives inside the run's own scratch (`tmp`), restored to 700 after leg 2 and after all legs. A kill DURING leg 2
+		// leaves it at 000 and neither `rm -rf` nor rmSync can remove it: `chmod -R u+rwx <tmp>/comm-status-lock` first, then remove it.
+		const lock = join(tmp, "comm-status-lock"); mkdirSync(lock, { recursive: true })
+		const asideOn = () => renameSync(sp, side), asideOff = () => renameSync(side, sp)
+		// 1. the file itself at mode 000 (EACCES). While it is armed: a close with EVERY non-green row acked, as literal argv, must still refuse (S2),
+		// and the SAME acks with STATUS.md readable must close (the positive control: the refusal then comes from the read, not from a missing ack).
+		const eacces = leg("EACCES", () => chmodSync(sp, 0o000), () => quiet(() => chmodSync(sp, mode)), () => {
+			const full = runAt(pkg, false), acked = full.rows.filter((x) => x.label && x.label !== "close" && x.level !== OK).map((x) => x.label)
+			const argv = acked.flatMap((l) => ["--ack", `${l}=held by the arm`])
+			const before = lastClose()
+			const c = closeOf(argv)
+			const after = lastClose()
+			// the control: same argv, readable. STATUS.md's mtime is moved past any recorded close, then everything is put back byte for byte.
+			let saved = null; try { saved = readFileSync(statePath) } catch {}
+			const stat0 = statSync(sp), ctl2 = { status: -1, out: "", changed: false, back: false }
+			try {
+				chmodSync(sp, mode); const now = new Date(); utimesSync(sp, now, now)
+				const k = closeOf(argv); ctl2.status = k.status; ctl2.out = k.stdout || ""; ctl2.changed = lastClose() !== after
+			} finally {
+				quiet(() => chmodSync(sp, 0o000))
+				quiet(() => utimesSync(sp, stat0.atime, stat0.mtime))
+				quiet(() => { if (saved) writeFileSync(statePath, saved); else rmSync(statePath, { force: true }) })
+				ctl2.back = lastClose() === after && (saved === null || readFileSync(statePath).equals(saved))
+			}
+			return { acked, nrows: full.rows.length, before, after, status: c.status, out: c.stdout || "", ctl2 }
+		})
+		const modeBack = (statSync(sp).mode & 0o7777) === mode
+		// 2. a link into a mode-000 directory (EACCES through the path): a path test says "absent" here (S1), and chmod cannot help (CHECK-fix1 S1).
+		const target = join(lock, "real.md")
+		let aside2 = false, link2 = false
+		const linked = leg("EACCES", () => { writeFileSync(target, "# STATUS\n"); asideOn(); aside2 = true; symlinkSync(target, sp); link2 = true; chmodSync(lock, 0o000) },
+			() => { quiet(() => chmodSync(lock, 0o700)); if (link2) quiet(() => rmSync(sp, { force: true })); if (aside2) quiet(asideOff) })
+		// 3. a directory where the file should be (EISDIR): no read bit to restore, so no chmod anywhere (S3).
+		let aside3 = false, dir3 = false
+		const isdir = leg("EISDIR", () => { asideOn(); aside3 = true; mkdirSync(sp); dir3 = true },
+			() => { if (dir3) quiet(() => rmSync(sp, { recursive: true, force: true })); if (aside3) quiet(asideOff) })
+		quiet(() => chmodSync(lock, 0o700)); quiet(() => rmSync(lock, { recursive: true, force: true }))
+		// N2: after every leg STATUS.md reads again, with the mode it had.
+		const intact = probe() === "" && (statSync(sp).mode & 0o7777) === mode
+		const named = (r, code) => r.armed && r.row.level === RED && r.row.text.includes(`is here and UNREADABLE (${code})`)
+		const said = (r, code) => r.out.includes(`NOT CLOSED - STATUS.md cannot be read (${code})`) && !/carries no `## ▶ NEXT`/.test(r.out)
+		const chmodIn = (r) => /chmod/.test(r.row.text) || /chmod/.test(r.out)
+		const namei = (r) => /namei -l STATUS\.md/.test(r.row.text) && /namei -l STATUS\.md/.test(r.out)
+		// S3: for the link, the rows that run BEFORE the status row say the file is there and unreachable, not missing / do not exist.
+		const archiveOk = linked.armed && /STATUS\.md unreadable \(EACCES\)/.test(linked.rows.archive.text) && !/STATUS\.md missing/.test(linked.rows.archive.text)
+		const budgetOk = linked.armed && /STATUS\.md \(EACCES\), which are here and cannot be read/.test(linked.rows.budget.text) && !/STATUS\.md[^-]*do not exist/.test(linked.rows.budget.text)
+		const x = eacces.extra || { acked: [], nrows: 0, before: "?", after: "?", status: -1, out: "", ctl2: { status: -1, out: "", changed: false, back: false } }
+		const k = x.ctl2
+		const errs = [x.before, x.after].some((v) => String(v).startsWith("ERR"))
+		const control = eacces.armed && !errs && k.status === 0 && /✓ CLOSED/.test(k.out) && k.changed && k.back
+		const refused = eacces.armed && x.acked.includes("status") && x.status !== 0 && x.after === x.before && !/✓ CLOSED/.test(x.out) && /NOT CLOSED - STATUS\.md cannot be read/.test(x.out)
+		// S1 (CHECK-fix2): the control is its own conjunct, judged only when leg 1's full boot returned rows (no rows = the original crash:
+		// the legs' own conjuncts say so, and the line must show them). The disjunct picks the LABEL, never the verdict (CHECK-fix3 N3):
+		// with no rows nothing is acked, so `refused` (which needs "status" acked) is red anyway.
+		const armed = eacces.armed && linked.armed && isdir.armed
+		const controlOk = x.nrows === 0 || control
+		// CHECK-fix3 N2: what each leg's fixture did, in words that are true for that leg.
+		const lvOf = (r) => r.booted ? LV[r.row.level] : "not run"   // a leg whose boot never ran has no row to call absent
+		const legSaid = (r) => !r.probed ? `setup threw: ${r.err}` : r.got === "" ? "reads (root?)" : r.got !== r.want ? `${r.got} (want ${r.want})` : r.err ? `${r.got}, then threw: ${r.err}` : r.got
+		// CHECK-fix3 S1: the label names the part of the control that failed.
+		const closedNotBack = k.status === 0 && /✓ CLOSED/.test(k.out) && k.changed && !k.back
+		const ctlSaid = x.nrows === 0 ? "not judged (leg 1's full boot returned no rows)" : control ? "ok"
+			: errs ? `FAILED: the state could not be read (${x.before} / ${x.after})`
+			: closedNotBack ? "FAILED: it closed, but its close was not taken back out of .boot-state.json (every later arm sees it)"
+			: "FAILED: it did not close (the refusal above proves nothing)"
+		ran--; assert("status: an unreadable STATUS.md is said, not a crash",
+			armed && controlOk && ctl.level !== -1 && !/UNREADABLE/.test(ctl.text) && named(eacces, "EACCES") && said(eacces, "EACCES") &&
+			/chmod u\+r STATUS\.md/.test(eacces.row.text) && /chmod u\+r STATUS\.md/.test(eacces.out) && modeBack && refused &&
+			named(linked, "EACCES") && said(linked, "EACCES") && !chmodIn(linked) && namei(linked) && archiveOk && budgetOk &&
+			named(isdir, "EISDIR") && said(isdir, "EISDIR") && !chmodIn(isdir) && namei(isdir) && intact,
+			(!armed ? `NOT ARMED (red, never passed): mode 000 -> ${legSaid(eacces)}, link into mode-000 dir -> ${legSaid(linked)}, directory -> ${legSaid(isdir)}; ` : "") +
+				  `readable (control) -> ${LV[ctl.level]} "${ctl.text.slice(0, 40)}"; mode 000 -> ${lvOf(eacces)} named=${named(eacces, "EACCES")} ` +
+				  `closeNamesRead=${said(eacces, "EACCES")} chmodNamed=${/chmod u\+r STATUS\.md/.test(eacces.row.text) && /chmod u\+r STATUS\.md/.test(eacces.out)} modeBack=${modeBack}; ` +
+				  // Leg 1 returned nothing: the default `x` is not a measurement, so none of its values is printed (fix 4's own run, during-throws).
+				  (!eacces.extra ? `all-acked close and CONTROL: ${eacces.err ? "results lost (leg 1 threw before returning them)" : "not run (leg 1 not armed)"}; `
+				  : `all-acked close(${x.acked.length} acked: ${x.acked.join(",")}): exit=${x.status} lastCloseUnchanged=${x.after === x.before} refused=${refused}; ` +
+				    `CONTROL ${ctlSaid}: same acks readable exit=${k.status} recorded=${k.changed} stateBack=${k.back}; `) +
+				  `link: ${lvOf(linked)} named=${named(linked, "EACCES")} closeNamesRead=${said(linked, "EACCES")} chmodTextAnywhere=${chmodIn(linked)} namei=${namei(linked)} archiveOk=${archiveOk} budgetOk=${budgetOk}; ` +
+				  `dir: ${lvOf(isdir)} named=${named(isdir, "EISDIR")} closeNamesRead=${said(isdir, "EISDIR")} chmodTextAnywhere=${chmodIn(isdir)} namei=${namei(isdir)}; intact=${intact}`)
 	}
 
 	// ══ THE REAL SUITE: the two arms whose property IS test/attack.mjs's verdict (LESSONS.md §19) ══════════════════
