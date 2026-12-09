@@ -16035,10 +16035,10 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 //                                 resolved from the kit's folder: CHECK-fix4 CS1-4): PKG's install.mjs no longer runs at all. The ENVIRONMENT was the next input (a root read
 //                                 from the inherited PWD, CHECK-fix5 CS1-5): each child gets an allowlisted env. PWD is a DECOY inside the scratch,
 //                                 never the child's cwd, so a root read from PWD is a leg that goes red (CHECK-fix6 CN2-6); the allowlist is itself
-//                                 measured by a child that prints its env (CN1-6). What is NOT closed: an install mutant that writes an absolute
-//                                 path it computes itself, or reads /proc/<ppid> - no arm fences that by env or argv. FIX 7 (CN3-6) DETECTS it:
-//                                 PKG is snapshot before the first run and after the last, and any changed path reddens `pkgUnchanged` and is
-//                                 named in the line (a write seen after it happened; measured cost in exchange/flag-root/BUILD-fix7-flag-root.md). Before that: a broken parse on PKG would stamp the tree under test, which is the repo when
+//                                 measured by a child that prints its env (CN1-6). What A158 fences is a write into PKG by argv,
+//                                 env and real path. What it does NOT do: detect a write through a door not yet found (an install mutant that
+//                                 writes an absolute path it computes itself, or reads /proc/<ppid>) - no arm here does. A PKG snapshot was built in
+//                                 fix 7 and REMOVED in fix 8: on a live tree it reddened with no code change (CHECK-fix7 CS1-7). Before that: a broken parse on PKG would stamp the tree under test, which is the repo when
 //                                 boot runs the gate (CHECK-fix2 CS1-2 measured it, a duplicate newest heading, with the duplicate refusal
 //                                 cut and a bus change not yet released). On the copy a stamp is REALLY possible, so the arm measures the harm
 //                                 itself; its control, `--release ctl.1` alone stamping, runs on a SECOND fresh copy: on the same copy a broken
@@ -16087,23 +16087,6 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	}
 	// the kit COPIES every run below uses (A40, A81, A136 do the same): a stamp or an install there is real and harms nothing. Made at arm time,
 	// so a mutant applied to PKG's install.mjs is in each copy.
-	// 🔴 PKG, the tree under test, is SNAPSHOT before the first run and after the last (CHECK-fix6 CN3-6: "no arm can fence that" was never
-	// measured; each of CS1-2..CS1-5 was found by a reviewer, not by the arm). Any write into PKG - whatever door it came through - reddens
-	// `pkgUnchanged` and the red line names the paths. Measured, not fenced: a write is DETECTED after it happened. Path, size, mtime and content
-	// hash of every file but .git, node_modules and .claude/worktrees (other trees, live); its positive control writes one file in a scratch folder.
-	const pkgSnap158 = (P) => {
-		const m = {}
-		const walk = (d) => { let es = []; try { es = readdirSync(d, { withFileTypes: true }) } catch { return }
-			for (const e of es) {
-				const f = join(d, e.name), rel = f.slice(P.length)
-				if (e.isDirectory()) { if (e.name === ".git" || e.name === "node_modules" || rel === ".claude/worktrees") continue; walk(f); continue }
-				try { const st = lstatSync(f); m[rel] = `${st.size} ${st.mtimeMs} ${st.isSymbolicLink() ? "link" : createHash("sha256").update(readFileSync(f)).digest("hex").slice(0, 16)}` } catch { m[rel] = "unreadable" }
-			} }
-		walk(P); return m
-	}
-	const pkgDiff158 = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => a[k] !== b[k]).sort()
-	const PKGP158 = PKG.replace(/\/?$/, "/")
-	const pkg0 = pkgSnap158(PKGP158)
 	const kit158 = (n) => {
 		const K = join(S158, n)
 		mkdirSync(K); cpSync(join(PKG, "install.mjs"), join(K, "install.mjs")); cpSync(join(PKG, "bin"), join(K, "bin"), { recursive: true })
@@ -16188,12 +16171,8 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	let envSeen = null; try { envSeen = JSON.parse(envRun.out) } catch {}
 	const envArmed = envRun.status === 0 && envSeen !== null
 	const envIsAllowlist = envArmed && JSON.stringify(Object.keys(envSeen).sort()) === JSON.stringify(["HOME", "PATH", "PWD"]) && envSeen.HOME === H158 && envSeen.PWD === D158
-	// PKG after the last run, and the snapshot's positive control: the same function sees one file written in a scratch folder
-	const pkgChanged = pkgDiff158(pkg0, pkgSnap158(PKGP158))
-	const CTL158 = join(S158, "pkgctl"); mkdirSync(CTL158); const ctl0 = pkgSnap158(CTL158 + "/"); writeFileSync(join(CTL158, "one"), "x")
-	const pkgCtlArmed = pkgDiff158(ctl0, pkgSnap158(CTL158 + "/")).join() === "one"
 	check("A158 install reads ONE root wherever it stands and refuses what it does not read: `--check B` judges B (not the folder it is typed in), `--add-agent x B` writes B, a second root, an unknown option (before or after a root), an empty argument and --add-agent without a value are refused with nothing written, `--check` alone is the cwd, --release keeps its own path and takes nothing beside its label, a folder inside a project names that project",
-		armed158 && pkgCtlArmed && pkgChanged.length === 0 && envIsAllowlist && rootAfter && addReaches && twoRefused && unknownRefused && noValueRefused && bareIsCwd && releaseOwn && emptyRefused && releaseAlone && subNames && typoArmed && missingSaid,
+		armed158 && envIsAllowlist && rootAfter && addReaches && twoRefused && unknownRefused && noValueRefused && bareIsCwd && releaseOwn && emptyRefused && releaseAlone && subNames && typoArmed && missingSaid,
 		`${armed158 ? "" : `NOT ARMED (installs ${instA.status}/${instB.status}, A --check ${ctlA.status}, B --check ${ctlB.status} drift ${ctlB.drift}) - `}` +
 		`'--check B' typed in A -> exit ${after.status}, drift ${after.drift} (B --check: exit ${ctlB.status}, drift ${ctlB.drift}); ` +
 		`'--add-agent x B' typed in A -> exit ${add.status}, B's roster x=${JSON.stringify(rosterB.x)}, A's config unchanged=${cfg158(A) === cfgA0}, A/x made=${existsSync(join(A, "x"))}; ` +
@@ -16205,12 +16184,11 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		`${relCtlOK ? "" : "RELEASE CONTROL NOT ARMED (no stamp on a fresh copy: a stamp above could not have been seen) - "}control '--release ctl.1' alone on a fresh copy -> exit ${relCtl.status} ${first158(relCtl)}; ` +
 		`${subCtlOK ? "" : "SUBFOLDER CONTROL NOT ARMED (a project above the scratch folder - TMPDIR inside a project?) - "}control '--check' in a folder with no project above -> exit ${subCtl.status}, first run: ${JSON.stringify(firstRun158(subCtl).slice(0, 60))}; ` +
 		`${subRuns.map(([w, r]) => `'--check' in ${w} -> exit ${r.status}, first run: ${JSON.stringify(firstRun158(r).slice(-40))}`).join("; ")}; '--add-agent y' in A/sub -> exit ${subAdd.status}, run: line ${JSON.stringify(firstRun158(subAdd).slice(-40))}; A unchanged=${snap158(A) === snapA2}, sub/.comm made=${existsSync(join(sub, ".comm"))}; ` +
-		`${pkgCtlArmed ? "" : "PKG SNAPSHOT NOT ARMED (a file written in a scratch folder was not seen) - "}PKG files changed during the arm: ${JSON.stringify(pkgChanged.slice(0, 5))}; ` +
 		`${envArmed ? "" : "ENV PROBE NOT ARMED (the kit-shaped file did not print JSON) - "}the child's env keys: ${JSON.stringify(envSeen && Object.keys(envSeen).sort())}; ` +
 		`armed=${armed158}; rootAfterTheOptionIsTheRoot=${rootAfter}; addAgentReachesTheNamedRoot=${addReaches}; aSecondRootIsRefused=${twoRefused}; ` +
 		`anUnknownOptionIsRefused=${unknownRefused}; addAgentWithoutAValueRefused=${noValueRefused}; bareCheckIsTheCwd=${bareIsCwd}; releaseKeepsItsOwnPath=${releaseOwn}; ` +
 		`anEmptyArgumentIsRefused=${emptyRefused}; releaseControl=${relCtlOK}; releaseTakesNothingBeside=${releaseAlone}; subfolderControl=${subCtlOK}; aSubfolderNamesItsProject=${subNames}; ` +
 		`'A/typo --check' -> exit ${typo.status} ${first158(typo)}; missingRootArmed=${typoArmed}; aMissingRootSaysSo=${missingSaid}; ` +
-		`pkgControl=${pkgCtlArmed}; pkgUnchanged=${pkgChanged.length === 0}; envProbeArmed=${envArmed}; envIsTheAllowlist=${envIsAllowlist}`)
+		`envProbeArmed=${envArmed}; envIsTheAllowlist=${envIsAllowlist}`)
 }
 finish(null)
