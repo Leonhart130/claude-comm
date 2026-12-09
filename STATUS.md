@@ -18,7 +18,9 @@ Agent ids to resume: `exchange/agent-ids.tsv`.
    - **flag-root** (CLEAN FOR MERGE at `3cf3ab9`, CHECK-fix6 0 B 0 S 3 N): **fix 7 BUILT `94a13e6`** (`BUILD-fix7-flag-root.md`: decoy PWD + `pwd-root`
      live, an env-allowlist child, `pkgSnap158` PKG before/after; 25/25 own legs, cut 3.29 s 71 MB) -> CHECK-fix7 RUNNING on `frozen6`, FIRST on the
      snapshot's false red on a LIVE main tree (`exchange/`, `.comm/` runtime written during the gate). Form L: remove before you add.
-   - **leak-stream fix 2 `42c353f`**: CHECK-fix2 by the review-1 reviewer on `frozen3` -> `CHECK-fix2-leak-stream.md`. 🔴 A159's cut peaks 221 MB
+   - **leak-stream: CHECK-fix2 = 0 B 0 S 2 N -> CLEAN FOR MERGE at `42c353f`** (`DISPOSITION-check-fix2.md`). **Fix 3** by the fix-2 builder (resumed):
+     N2 an exact-count conjunct (the chunk SIZE was armed only by an incidental empty tree) + mutant, N1 the 33 x 1 MiB+1 fixture (154 MB/child, not
+     220) measured inside A159 -> `BUILD-fix3-leak-stream.md` -> CHECK-fix3 by the same reviewer on a NEW `frozen4`. 🔴 A159's cut peaks 221 MB
      (was 63): a new term inside the gate. Never delete `frozen1`/`frozen2`/`frozen3` while a process may read them.
    - **status-unreadable `51e7eca`**: review 1 = **0 B 3 S 5 N** (S1 `existsSync` calls EACCES-through-a-dir "absent", S2 the arm checks the close's words
      not its refusal, S3 `chmod u+r` for EISDIR) -> `DISPOSITION-review-1.md` -> **fix 1 by a Sonnet builder** (`BRIEF-build-fix1.md`, 6 mutants, prove-red
