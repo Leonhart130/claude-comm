@@ -14,7 +14,7 @@
  * moved, cloned, or a hook is invoked from a subdirectory.
  */
 import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, renameSync, unlinkSync, readdirSync, readlinkSync, realpathSync, lstatSync } from "node:fs"
-import { join, dirname, resolve, sep, relative, basename, isAbsolute } from "node:path"
+import { join, dirname, resolve, sep, relative, basename } from "node:path"
 import { fileURLToPath } from "node:url"
 import { randomBytes, createHash } from "node:crypto"
 // Only for the git question below: this file already spawns nothing else, and it is the
@@ -1425,9 +1425,15 @@ if (ADD.length) {
 			console.log(`  · ${id} is already on the roster at ${existing}`)
 			continue
 		}
-		// WHAT THE ROSTER HOLDS: the dir as given - except an ABSOLUTE one spelled through a link, which would be stored as a path no stub's
-		// real location equals (the agent classified dead, review N7): that one is stored relative to the canonical root.
-		cfg.agents[id] = dir === "." ? "." : isAbsolute(dir) && cabs !== abs ? relative(FILE_ROOT, cabs) || "." : dir
+		// WHAT THE ROSTER HOLDS (review root-spelling-1 N7, check-1 B1/N1): the dir as given, EXCEPT when its canonical form differs from the
+		// given one AND lies inside the canonical root: then that, relative to it. Why "canonical when it differs and is inside": a stub finds
+		// the project from where its .claude REALLY sits, so a dir accepted only because its realpath is inside (a link-spelled absolute dir; a
+		// relative one that goes out through a link and back in, `../link/x`) names, as given, a path that no stub's real location equals - the
+		// agent is declared dead by the run that added it. Stored relative to the canonical root it is the folder the stub is in. "Inside" is
+		// the other half: a dir lexically inside that is a link to the OUTSIDE (an in-project link) has a canonical form outside the root, and
+		// storing THAT would put a path in the roster that leaves the project and no longer names the link a printed choice asks to replace:
+		// it stays as given (refused or accepted exactly as before this fix; this change decides nothing about it).
+		cfg.agents[id] = dir === "." ? "." : cabs !== abs && (cabs === FILE_ROOT || cabs.startsWith(FILE_ROOT + sep)) ? relative(FILE_ROOT, cabs) || "." : dir
 		mkdirSync(abs, { recursive: true })
 		added.push({ id, dir, abs })
 	}

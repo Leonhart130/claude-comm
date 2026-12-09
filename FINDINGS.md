@@ -6687,9 +6687,12 @@ If `realpathSync` throws, `canonRoot` answers the root as given; install then re
 
 **`--add-agent`'s containment** (review N6): the line the leader's SKILL hands out names the REAL root, so a leader whose shell is in the link spelling met `✗ <link>/web is outside <real>`
 for the same folder. The test is now lexical OR canonical (`canonPath`: realpath of the deepest existing ancestor, then the rest): it only ADDS accepted dirs; a dir lexically inside is accepted as
-before, a dir really outside is still refused. What the roster holds stays the dir as given, except an ABSOLUTE dir spelled through a link, stored relative to the canonical root (stored as
-given, it names a path no stub's real location equals and the agent was classified dead: review N7, measured before the fix; after it, root by link + `--add-agent abs=<link>/abs` exits 0, roster
-`"abs"`, `--check` in sync by both spellings). The idempotence test ("already on the roster") is lexical OR canonical for the same reason.
+before, a dir really outside is still refused. What the roster holds stays the dir as given, EXCEPT when its canonical form differs from the given one and lies inside the canonical root: then that, relative to it (stored as given, such a dir
+names a path no stub's real location equals and the agent was declared dead by the run that added it: an absolute dir in the link spelling, review N7, and, found by the check of fix round 1, a RELATIVE
+one that goes out through a link and back in, `x=../link/x`, which round 1's absolute-only rule left stored as given: exit 1, `--check` 1 in both spellings, before its first fix it was refused cleanly).
+Measured after fix round 2: `x=../link/x` and `x=../../la/real/x` exit 0, roster `"x"`, stub made, `--check` 0/0; root by link + `--add-agent abs=<link>/abs` exits 0, roster `"abs"`, in sync by both
+spellings. A dir lexically inside that is an in-project link to the OUTSIDE has its canonical form outside the root, so it is stored as given, as before (accepted, then named "not this project's agent"
+as before: this change decides nothing about it). The idempotence test ("already on the roster") is lexical OR canonical for the same reason.
 
 **The bus print:** `canonRoot` and `SKILL` are hashed, so a change to either alone is releasable. NOT hashed (named in the code comment at `busPrint`): the line `const FILE_ROOT = canonRoot(ROOT)`
 and the call site `NOTICE(HERE, FILE_ROOT)` (an argument is not part of a function's source): putting `ROOT` back at that one call site rewrites every linked tree's README with the print unchanged
@@ -6701,10 +6704,16 @@ one install by either spelling clears it for both. A project installed by its re
 **Armed: A156**, three checks, one property each (its own arm, not a leg of A142: it needs none of A142's old installer, nested projects or tracer). (1) the bytes: ten fresh projects each beside
 `link -> real` (six plain pairs: real/real, link/link controls, link/real, real/link, `.`-in-link/link, link/`.`; four with an ABSOLUTE roster entry), printing both exits and the drift line;
 positive controls in the block: each link is a symlink whose string differs from the real path and whose realpath is it, every install exits 0, the same-spelling pairs are 0 with no drift;
-the two files name the real root and never the link. (2) the printed `installed at` line keeps the given spelling. (3) the copied `--add-agent` line accepts a link-spelled dir and refuses a dir really
-outside (absolute and `../`). Seven mutants (`exchange/root-spelling/mutants-root-spelling.json`), each leg judged by `mutate.mjs`'s substring rule on the cut outputs: in its own red line, in no green baseline, in no other mutant's red.
+the two files name the real root and never the link. (2) the printed `installed at` line keeps the given spelling. (3) the copied `--add-agent` line accepts a link-spelled dir (absolute, and relative out and back in through the link, `../link/relIn`: stored canonical, printed with both `--check` exits) and refuses a dir really
+outside (absolute and `../`). Eight mutants (`exchange/root-spelling/mutants-root-spelling.json`), each leg judged by `mutate.mjs`'s substring rule on the cut outputs: in its own red line, in no green baseline, in no other mutant's red.
 The 3 H of the triage are fixed in A142 (`above10` compares realpaths on both sides; `KI` is built on `realpathSync(K)`). A142 and A156 print their TMPDIR witness in the cut's runner, not in the arm.
 `canonical-root-not-resolved` reddens the same-spelling control too: with one value for `FILE_ROOT` and `realRoot`, an unresolved canonical root also breaks the nested walk (link/link `--check` 1, no drift line).
+
+**Residual, not fixed (check-1 N2, pre-existing):** a folder named by TWO roster entries of different spellings (`api: "api"` and `api2: "<real>/api"`) is one shared folder by the real path and two
+by the link, because `folderIds` (`install.mjs`, `resolve(ROOT, entry) === agentRoot`) is lexical: each writes its own `SKILL.md` into the same file. Installed by the link, `--check` by the link reads DRIFT on
+`api/.claude/skills/claude-comm/SKILL.md`, a second install writes 3 files and `--check` is still red, and by the real path it turns red too (`exchange/root-spelling/check1/probe-c3.txt`; the same at `e4ffa5f`,
+case C, and re-measured at fix round 2: by link 1, by real 0 right after `--add-agent api2=<real>/api`). `--add-agent` can produce that roster (an absolute real dir is stored as given); a hand-edited one has it either
+way. Exposure: 0 absolute entries in the 14 rosters under `~/Dev`. Respelling every roster `resolve(ROOT, ...)` is a larger change than the defect this branch fixes: carried to NEXT.
 
 **Not verified:** macOS (the mechanism only); a case-insensitive volume (Node's JS `realpathSync` keeps the given case of non-link components, by reading); bind mounts and
 `NODE_OPTIONS=--preserve-symlinks-main`; boot's `bus` row for a kit installed into itself by a lexical path; boot's field row after the fix (inferred from `--check` by the real path, boot not run);

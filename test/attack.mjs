@@ -15971,18 +15971,22 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	const add156 = (line, dir, name) => { const x = spawnSync("sh", ["-c", line.replace("<name>[=<dir>]", `${name}=${q156(dir)}`)], { cwd: S156, encoding: "utf8", timeout: T156, killSignal: "SIGKILL" }); return { status: x.status, out: `${x.stdout || ""}${x.stderr || ""}` } }
 	const lineAd = lineOf156(ad), lineAo = lineOf156(ao)
 	const aReal = add156(lineAd, join(ad.real, "viaReal"), "viareal"), aLink = add156(lineAd, join(ad.link, "viaLink"), "vialink")
+	// a RELATIVE dir that goes out through the root's link and back in (check-1 B1): accepted by the canonical test only, so it must be STORED canonical, or the run that adds it declares it dead
+	const aRelIn = add156(lineAd, "../link/relIn", "relin")
 	const aOut = add156(lineAo, join(S156, "outside156"), "outabs"), aRel = add156(lineAo, "../outside156rel", "outrel")
 	const roster156 = (() => { try { return JSON.parse(readFileSync(join(ad.real, ".comm", "config.json"), "utf8")).agents } catch { return {} } })()
 	const cAdL = run156(ad, "link", "--check"), cAdR = run156(ad, "real", "--check")
-	const namesNew156 = (c) => (c.drift || "").includes("viaLink")
+	const namesNew156 = (c, n = "viaLink") => (c.drift || "").includes(n)
 	const armedAdd156 = iad.status === 0 && iao.status === 0 && lineAd !== "" && lineAo !== "" && aReal.status === 0 && existsSync(join(ad.real, "viaReal")) && roster156.viareal === join(ad.real, "viaReal")
+	const relInOK156 = aRelIn.status === 0 && existsSync(join(ad.real, "relIn", ".claude", "comm-hook.mjs")) && roster156.relin === "relIn" && !namesNew156(cAdL, "relIn") && !namesNew156(cAdR, "relIn")
 	const linkAdd156 = aLink.status === 0 && existsSync(join(ad.real, "viaLink", ".claude", "comm-hook.mjs")) && roster156.vialink === "viaLink" && !namesNew156(cAdL) && !namesNew156(cAdR)
 	const outRefused156 = aOut.status === 2 && /is outside/.test(aOut.out) && !existsSync(join(S156, "outside156")) && aRel.status === 2 && /is outside/.test(aRel.out) && !existsSync(join(S156, "outside156rel"))
-	check("A156 --add-agent as the leader's SKILL prints it accepts a dir spelled through the link and still refuses a dir really outside the project",
-		armedAdd156 && linkAdd156 && outRefused156,
+	check("A156 --add-agent as the leader's SKILL prints it accepts a dir spelled through the link (absolute, or relative out and back in) and stores it as the folder the stub sits in, and still refuses a dir really outside the project",
+		armedAdd156 && linkAdd156 && outRefused156 && relInOK156,
 		`${armedAdd156 ? "" : `NOT ARMED (installs ${iad.status}/${iao.status}; the lines found=${lineAd !== ""}/${lineAo !== ""}; a real-spelled dir exit ${aReal.status}, made=${existsSync(join(ad.real, "viaReal"))}, roster ${JSON.stringify(roster156.viareal)}): `}` +
 		`a dir through the link -> exit ${aLink.status}${aLink.status ? ` (${JSON.stringify(aLink.out.trim().split("\n").pop().slice(0, 140))})` : ""}, its stub made=${existsSync(join(ad.real, "viaLink", ".claude", "comm-hook.mjs"))}, roster ${JSON.stringify(roster156.vialink)}, then --check by the link ${cAdL.status} drift ${cAdL.drift === null ? "none" : cAdL.drift}, by the real path ${cAdR.status} drift ${cAdR.drift === null ? "none" : cAdR.drift}; ` +
+		`a RELATIVE dir out through the link and back in (../link/relIn) -> exit ${aRelIn.status}, its stub made=${existsSync(join(ad.real, "relIn", ".claude", "comm-hook.mjs"))}, roster ${JSON.stringify(roster156.relin)}, then --check by the link ${cAdL.status}, by the real path ${cAdR.status}${namesNew156(cAdL, "relIn") || namesNew156(cAdR, "relIn") ? " (drift names relIn)" : ""}; ` +
 		`a dir really outside (absolute) -> exit ${aOut.status}, made=${existsSync(join(S156, "outside156"))}; (relative ../) -> exit ${aRel.status}, made=${existsSync(join(S156, "outside156rel"))}; ` +
-		`armed=${armedAdd156}; addByLinkSpelledDirAccepted=${linkAdd156}; reallyOutsideStillRefused=${outRefused156}`)
+		`armed=${armedAdd156}; addByLinkSpelledDirAccepted=${linkAdd156}; reallyOutsideStillRefused=${outRefused156}; relativeDirThroughALinkStoredInsideTheRoot=${relInOK156}`)
 }
 finish(null)
