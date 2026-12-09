@@ -1425,15 +1425,17 @@ if (ADD.length) {
 			console.log(`  · ${id} is already on the roster at ${existing}`)
 			continue
 		}
-		// WHAT THE ROSTER HOLDS (review root-spelling-1 N7, check-1 B1/N1): the dir as given, EXCEPT when its canonical form differs from the
-		// given one AND lies inside the canonical root: then that, relative to it. Why "canonical when it differs and is inside": a stub finds
-		// the project from where its .claude REALLY sits, so a dir accepted only because its realpath is inside (a link-spelled absolute dir; a
-		// relative one that goes out through a link and back in, `../link/x`) names, as given, a path that no stub's real location equals - the
-		// agent is declared dead by the run that added it. Stored relative to the canonical root it is the folder the stub is in. "Inside" is
-		// the other half: a dir lexically inside that is a link to the OUTSIDE (an in-project link) has a canonical form outside the root, and
-		// storing THAT would put a path in the roster that leaves the project and no longer names the link a printed choice asks to replace:
-		// it stays as given (refused or accepted exactly as before this fix; this change decides nothing about it).
-		cfg.agents[id] = dir === "." ? "." : cabs !== abs && (cabs === FILE_ROOT || cabs.startsWith(FILE_ROOT + sep)) ? relative(FILE_ROOT, cabs) || "." : dir
+		// WHAT THE ROSTER HOLDS (review root-spelling-1 N7, check-1 B1/N1, check-2 N2): the dir as given, EXCEPT when its canonical form differs from
+		// the given dir RESOLVED FROM THE CANONICAL ROOT (not from ROOT: when the root is given by a link `abs` is in the link spelling and would differ
+		// for every dir, rewriting `./sub/new/` to `sub/new` and so making config.json's bytes a function of the root's spelling) AND lies inside the
+		// canonical root: then that, relative to it. Why "canonical when it differs and is inside": a stub finds the project from where its .claude
+		// REALLY sits, so a dir accepted only because its realpath is inside (a link-spelled absolute dir; a relative one that goes out through a
+		// link and back in, `../link/x`) names, as given, a path that no stub's real location equals - the agent is declared dead by the run that
+		// added it. Stored relative to the canonical root it is the folder the stub is in. "Inside" is the other half: a dir lexically inside that is
+		// a link to the OUTSIDE (an in-project link) has a canonical form outside the root, and storing THAT would put a path in the roster that
+		// leaves the project and no longer names the link a printed choice asks to replace: it stays as given (accepted, then named "not this
+		// project's agent", exactly as before this fix; this change decides nothing about it).
+		cfg.agents[id] = dir === "." ? "." : cabs !== resolve(FILE_ROOT, dir) && (cabs === FILE_ROOT || cabs.startsWith(FILE_ROOT + sep)) ? relative(FILE_ROOT, cabs) || "." : dir
 		mkdirSync(abs, { recursive: true })
 		added.push({ id, dir, abs })
 	}

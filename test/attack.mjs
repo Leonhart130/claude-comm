@@ -15976,17 +15976,33 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	const aOut = add156(lineAo, join(S156, "outside156"), "outabs"), aRel = add156(lineAo, "../outside156rel", "outrel")
 	const roster156 = (() => { try { return JSON.parse(readFileSync(join(ad.real, ".comm", "config.json"), "utf8")).agents } catch { return {} } })()
 	const cAdL = run156(ad, "link", "--check"), cAdR = run156(ad, "real", "--check")
+	// (3b) check-2 N1: the "inside" half of the storage rule - an ABSOLUTE dir lexically inside, through an IN-PROJECT link to the outside, is stored as given (its canonical form
+	// leaves the project). A project of its own: it ends in exit 1 "not this project's agent" with or without the half, which would redden the shared project's --check.
+	const ab = mk156("ab"), iab = run156(ab, "real"), elsewhere156 = join(S156, "ab", "elsewhere")
+	mkdirSync(elsewhere156); symlinkSync(elsewhere156, join(ab.real, "outlink"))
+	const aOutLink = add156(lineOf156(ab), join(ab.real, "outlink", "x"), "outlinkx")
+	const rosterAb156 = (() => { try { return JSON.parse(readFileSync(join(ab.real, ".comm", "config.json"), "utf8")).agents } catch { return {} } })()
+	const asGiven156 = rosterAb156.outlinkx === join(ab.real, "outlink", "x")
+	// (3c) check-2 N2: the roster's bytes are a function of the project, not of the root's spelling: `x=./sub/new/` added by the link stores what it stores by the real path (two projects, one line each)
+	const k1l = mk156("k1l"), k1r = mk156("k1r"), ik1l = run156(k1l, "real"), ik1r = run156(k1r, "real")
+	const rosterOf156 = (P) => { try { return JSON.parse(readFileSync(join(P.real, ".comm", "config.json"), "utf8")).agents.x } catch { return undefined } }
+	const lineK1l = lineOf156(k1l).replace(q156(k1l.real), q156(k1l.link)), lineK1r = lineOf156(k1r)
+	const k1Link = add156(lineK1l, "./sub/new/", "x"), k1Real = add156(lineK1r, "./sub/new/", "x")
+	const spellingFree156 = k1Link.status === 0 && k1Real.status === 0 && rosterOf156(k1l) === rosterOf156(k1r) && rosterOf156(k1r) === "./sub/new/"
 	const namesNew156 = (c, n = "viaLink") => (c.drift || "").includes(n)
-	const armedAdd156 = iad.status === 0 && iao.status === 0 && lineAd !== "" && lineAo !== "" && aReal.status === 0 && existsSync(join(ad.real, "viaReal")) && roster156.viareal === join(ad.real, "viaReal")
+	const armedAdd156 = iad.status === 0 && iao.status === 0 && iab.status === 0 && ik1l.status === 0 && ik1r.status === 0 && lineAd !== "" && lineAo !== "" && aReal.status === 0 && existsSync(join(ad.real, "viaReal")) && roster156.viareal === join(ad.real, "viaReal")
 	const relInOK156 = aRelIn.status === 0 && existsSync(join(ad.real, "relIn", ".claude", "comm-hook.mjs")) && roster156.relin === "relIn" && !namesNew156(cAdL, "relIn") && !namesNew156(cAdR, "relIn")
 	const linkAdd156 = aLink.status === 0 && existsSync(join(ad.real, "viaLink", ".claude", "comm-hook.mjs")) && roster156.vialink === "viaLink" && !namesNew156(cAdL) && !namesNew156(cAdR)
 	const outRefused156 = aOut.status === 2 && /is outside/.test(aOut.out) && !existsSync(join(S156, "outside156")) && aRel.status === 2 && /is outside/.test(aRel.out) && !existsSync(join(S156, "outside156rel"))
-	check("A156 --add-agent as the leader's SKILL prints it accepts a dir spelled through the link (absolute, or relative out and back in) and stores it as the folder the stub sits in, and still refuses a dir really outside the project",
-		armedAdd156 && linkAdd156 && outRefused156 && relInOK156,
+	check("A156 --add-agent as the leader's SKILL prints it accepts a dir spelled through the link (absolute, or relative out and back in) and stores it as the folder the stub sits in, stores an in-project link to the outside and a plain relative dir as given whatever the root's spelling, and still refuses a dir really outside the project",
+		armedAdd156 && linkAdd156 && outRefused156 && relInOK156 && asGiven156 && spellingFree156,
 		`${armedAdd156 ? "" : `NOT ARMED (installs ${iad.status}/${iao.status}; the lines found=${lineAd !== ""}/${lineAo !== ""}; a real-spelled dir exit ${aReal.status}, made=${existsSync(join(ad.real, "viaReal"))}, roster ${JSON.stringify(roster156.viareal)}): `}` +
 		`a dir through the link -> exit ${aLink.status}${aLink.status ? ` (${JSON.stringify(aLink.out.trim().split("\n").pop().slice(0, 140))})` : ""}, its stub made=${existsSync(join(ad.real, "viaLink", ".claude", "comm-hook.mjs"))}, roster ${JSON.stringify(roster156.vialink)}, then --check by the link ${cAdL.status} drift ${cAdL.drift === null ? "none" : cAdL.drift}, by the real path ${cAdR.status} drift ${cAdR.drift === null ? "none" : cAdR.drift}; ` +
 		`a RELATIVE dir out through the link and back in (../link/relIn) -> exit ${aRelIn.status}, its stub made=${existsSync(join(ad.real, "relIn", ".claude", "comm-hook.mjs"))}, roster ${JSON.stringify(roster156.relin)}, then --check by the link ${cAdL.status}, by the real path ${cAdR.status}${namesNew156(cAdL, "relIn") || namesNew156(cAdR, "relIn") ? " (drift names relIn)" : ""}; ` +
 		`a dir really outside (absolute) -> exit ${aOut.status}, made=${existsSync(join(S156, "outside156"))}; (relative ../) -> exit ${aRel.status}, made=${existsSync(join(S156, "outside156rel"))}; ` +
-		`armed=${armedAdd156}; addByLinkSpelledDirAccepted=${linkAdd156}; reallyOutsideStillRefused=${outRefused156}; relativeDirThroughALinkStoredInsideTheRoot=${relInOK156}`)
+		`an ABSOLUTE dir lexically inside through an in-project link to the outside (outlink/x) -> exit ${aOutLink.status}, roster ${JSON.stringify(rosterAb156.outlinkx)}; ` +
+		`./sub/new/ added by the link -> exit ${k1Link.status}, roster ${JSON.stringify(rosterOf156(k1l))}, by the real path -> exit ${k1Real.status}, roster ${JSON.stringify(rosterOf156(k1r))}; ` +
+		`armed=${armedAdd156}; addByLinkSpelledDirAccepted=${linkAdd156}; reallyOutsideStillRefused=${outRefused156}; relativeDirThroughALinkStoredInsideTheRoot=${relInOK156}; ` +
+		`inProjectLinkToTheOutsideStoredAsGiven=${asGiven156}; rosterBytesDoNotDependOnTheRootsSpelling=${spellingFree156}`)
 }
 finish(null)
