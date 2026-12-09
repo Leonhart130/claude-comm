@@ -785,3 +785,23 @@ le repli d'heure d'été (1 h par an) ; « lignes 03-12 » dans un en-tête se l
 date) ne sont plus lues. Après la revue 1 (italiques) : 33 en avance sur 124 tampons, dont 1 faux (`r11/DISPOSITION-review.md:75`, une note de
 correction qui cite `16h3x-17h2x` sans guillemets). Un chemin illisible, une arborescence plus profonde que 12, un `STATUS.md` absent sont dits (forme E),
 jamais lus comme vides.
+
+## §25 — Une course « mesurée légère » que je n'avais pas mesurée, et une jambe de mutant que personne n'avait cherchée dans une ligne rouge. 2026-12-09
+
+**1. Forme F.** Dans `exchange/root-spelling/BRIEF-review-1.md`, la liste des courses permises pendant le lot 3 (qui tenait ~1,3 Go et le
+verrou de `borne` 13 h) disait « MESURÉES légères » et mettait `bin/boot.mjs --fast --root <scratch>` à côté des coupes A156/A142, mesurées,
+elles. Boot `--fast` ne l'était pas : le relecteur l'a couru une fois, **743 Mo dans un seul processus** (10,9 s). Rien n'est tombé. Le mot
+« mesurées » couvrait une ligne qu'aucune mesure ne portait. **Cause probable du pic, lue et non mesurée par ligne** : le balayage froid de
+`bin/leak-check.mjs` (tout l'historique dans un seul tampon, `exchange/leak-cold-scan/NOTE.md`). **Le remède** : une liste de courses permises
+porte, pour chaque ligne, la mesure qui la permet (pic, durée, où) ; une ligne sans mesure est interdite, pas « probablement légère ». Les
+briefs suivants du même soir interdisaient boot dans tous ses modes.
+
+**2. Forme J.** Le mutant `own-owner-no-vialink` (notice-cut r11 N3) a couru 22 min dans le lot 3 et rendu **WRONGLEG** : sa jambe était le
+texte du contrôle S2 **plus 142 caractères de commentaire** qu'aucun bras n'imprime (« (same for UB-B: …); a leader sharing a folder… »). Une
+jambe qui contient un texte jamais imprimé ne peut jamais être trouvée : la sonde ne pouvait pas répondre. Le mutant rougissait bien A142 sur
+ce contrôle (coupée au commentaire, la jambe est dans sa ligne rouge et dans aucune ligne de base : `exchange/batch-3/VERDICT.md`). **Ce que
+j'ai mal fait** : le brief fix-5 disait « sa jambe est le texte que le contrôle imprime » sans exiger de la chercher dans une sortie réelle,
+et j'ai assemblé le lot 3 sans le faire non plus. **Ce qui l'a attrapé** : le coureur lui-même (`test/mutate.mjs:454`), bruyamment, après
+13 h. **Le remède** : avant un lot, chaque jambe est cherchée, octet pour octet, dans la ligne rouge d'une coupe de son mutant et dans aucune
+ligne de la coupe de base (la règle de `mutate.mjs:454`, appliquée à la main ; les briefs root-spelling l'exigeaient déjà) ; une jambe non
+cherchée ne part pas dans un lot. Le mutant repart, jambe corrigée, dans le lot root-spelling.
