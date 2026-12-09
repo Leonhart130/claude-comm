@@ -1,31 +1,32 @@
-# STATUS — Claude Toolbox, 2026-12-08 (sessions 4–37)
+# STATUS — Claude Toolbox, 2026-12-09 (sessions 4–37)
 
 Design and gates are in `README.md`; **this file is only what is OPEN.** Keep it short — when it grows,
 fold the settled parts into the README, the carried ones into `FINDINGS.md#carried`.
 
 ## ▶ NEXT
 
-**▶ 2026-12-08 23h48 (relay at 250 k).** Done: **`2026-11-29.6` DELIVERED** (`91b0521`, print `f407fa123045`, here + 13 fields, `--check` 0):
-link-main (REVIEW 0 B 0 S 7 N -> 3 fixes, 3 CHECKs, last 0 B 0 S 1 N named in code + `FINDINGS.md#link-main`, 9 mutants), notice-cut r11, stamps row,
-merged `306d70c` `d22fb10` `719ba22`; **gate attack 162/162** in 1314 s, peak 1 387 MB (`exchange/ram-10/`). A142 after link-main: 10/10 real
-TMPDIR; linked TMPDIR 6/4, the SAME 4 on main -> triaged (`exchange/notice-cut-review/frozen12/TRIAGE-linked-A142.md`, `DISPOSITION-triage.md`).
-Letters 214 (runs tonight), 215 (delivered; waits at work's turn). Reviews Opus `xhigh`, builders Sonnet, `LANCEMENTS.tsv` line first.
+**▶ 2026-12-09 13h32 (same session since 12-08 23h48, 16 % context).** Done: **`2026-11-29.7` DELIVERED** (`5d7898c`, print `d694d17b91ca`,
+here + 13 fields, install 0, `--check` 0 by the given AND the real path, 0 of 13 linked): root-spelling (REVIEW 1 B 2 S 8 N -> 3 fix rounds, 3 CHECKs,
+last 0 B 0 S; merged `f65b6cb`; `FINDINGS.md#root-spelling`); **gate attack 165/165** in 1358 s, peak 1 354 MB (`exchange/gate-12-09/`).
+`--prove-red` WHOLE green: 107 rows, 4523 s (`exchange/prove-red-12-09/`). **Batch 3: 29 REDDENED, 1 WRONGLEG** (`own-owner-no-vialink`: its leg
+carried commentary no arm prints; REDDENED by hand; `exchange/batch-3/VERDICT.md`, LESSONS §25). NEXT 12-08 said "2 comm.mjs" mutants: there were 3, all REDDENED.
+Letters 216, 217 (batch 3 done, the gate, then the batch below). Reviews Opus `xhigh`, builders Sonnet, `LANCEMENTS.tsv` line first.
 
-1. **FIRST: `bin/boot.mjs --prove-red` WHOLE** under borne (`BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000 BORNE_DUREE=14400`, ~67 min on 12-07),
-   on `91b0521`+, no tracked edit while it runs; judge its own count, never borne's exit. Then **batch 3** (announced in 214): box-detail's 6
-   + notice-cut's 21 (`r11/mutants-r11.json`) + link-main's 9 (`exchange/link-main/mutants-link-main.json`; `--check`: 9 = 11 suites ~274 min).
-   My advice: of link-main's, only the 2 `bin/comm.mjs` ones go in the batch, the 7 others are judged on cuts (`exchange/link-main/fix3/muts.log`).
-   Read `test/mutate.mjs`'s header for several specs; a letter to work before it (~12 h).
-2. **P1, new, pre-existing: `install.mjs --check` judges a root by its SPELLING** (`:31` lexical ROOT written into `.comm/README.md`/SKILL.md,
-   `write()` :1206 byte-compares; `realRoot` :1638 unused there): installed by a link, checked by the real path = DRIFT on a current project.
-   No field meets it (`~/Dev` real). Branch `wip/root-spelling` + A142's 3 H (`attack.mjs:12589`, `:12778`) so A142 is green under a linked TMPDIR.
-2. **Carried:** the 7 arms' session legs into the bench (REVIEW S2: A46's `--print`); A132's S3 legs NOT done (`exchange/ram-5/`); pin-settle's
+1. **The root-spelling mutant batch: 11 mutants** (`exchange/batch-rs/mutants-batch-rs.json`: root-spelling's 10 + `own-owner-no-vialink`, leg cut
+   to the printed text), 13 suites ~324 min, orphaned, `BORNE_DUREE=41500`, log `exchange/batch-rs/run.log` (its start in `LANCEMENTS.tsv`). If it
+   runs: no tracked edit in main (worktrees are fine). Judge mutate's own verdict lines; WRONGLEG or SURVIVED is a finding. Then a word to work.
+2. **New, named, not built:** leak-check's COLD scan reads the whole history in one Buffer (`bin/leak-check.mjs:123-139`, maxBuffer 512 MB; 305 MB
+   today): boot `--fast` on a fresh clone peaked at 743 MB, and the row goes "the scan FAILED" past 512 MB (`exchange/leak-cold-scan/NOTE.md`;
+   stream object by object; measure boot `--fast` per row). Root-spelling residuals (`FINDINGS.md#root-spelling`): N2 `folderIds` lexical (two
+   spellings of one folder drift when installed by the link; 0 absolute entries in 14 rosters) and `x=../real/x`; N4 a dangling in-project link in an
+   `--add-agent` dir (exit 1, nothing written); N10 `node install.mjs --check` takes `--check` as the root (loud); `--add-agent`'s code is not hashed by busPrint.
+3. **Carried:** the 7 arms' session legs into the bench (REVIEW S2: A46's `--print`); A132's S3 legs NOT done (`exchange/ram-5/`); pin-settle's
    not-verified (the 1 s settle under saturation, N4 N5; `stopKitty` without its 2 s wait); mutate's (CHECK-fix3); `causeSig` (`#peer-state`); A113's
    1-in-11 of batch 1 unexplained (0 in 15 since). **New:** boot exits 1 on an unreadable STATUS.md (`bin/boot.mjs:1240`, stamps CHECK-fix1); run the `--fast` field checks in parallel (3.8 s); `mktree.mjs` copies FINDINGS.md (r11 N6).
-3. 🔴 **selftest's ARM A is blind to the turn boundary** (since 08-05; `exchange/release-3/REVIEW-selftest-arm-a.md` S3): its mail is pending at launch, SessionStart delivers it, Stop never runs. Measure first whether `claude -p` continues on a Stop `block`; its FINDINGS entry then (a gate input: gate rerun). N5 there: user-level hooks reach its sessions (1b, `#carried`).
-4. **Voice review 9**: its measured half unrun (`exchange/voice-review/frozen9/REVIEW-voice-9.md`, `rv9/run1.sh` with `BORNE_ATTENTE=600`), then merge `wip/voice-r5e` -> `wip/voice-r5b` -> main, docs, a word to work. Listener STOPPED.
+4. 🔴 **selftest's ARM A is blind to the turn boundary** (since 08-05; `exchange/release-3/REVIEW-selftest-arm-a.md` S3): its mail is pending at launch, SessionStart delivers it, Stop never runs. Measure first whether `claude -p` continues on a Stop `block`; its FINDINGS entry then (a gate input: gate rerun). N5 there: user-level hooks reach its sessions (1b, `#carried`).
+5. **Voice review 9**: its measured half unrun (`exchange/voice-review/frozen9/REVIEW-voice-9.md`, `rv9/run1.sh` with `BORNE_ATTENTE=600`), then merge `wip/voice-r5e` -> `wip/voice-r5b` -> main, docs, a word to work. Listener STOPPED.
 - Never clean the scratchpads of `5247f673`, `e22f3498`, `fd3b9a60`, `7d2e70d7`, `1b83af23`, `a11c3f70`, `72b93828`, `4b8aac01`, `46d9b31c`, `732276bc`, `ec69ab5a`, `139d4ae9` (`rv9w`, `rosters.mjs`), `a437b03f` (`pipe1` `pipe2` `fix7`: the SIGPIPE strace and probes). `CHANGELOG.md` is the SHIPPED surface only. My Opus share on 12-13.
-- Boot rows to NAME at a close: `channel:work-leader` (receipts), `budget`, `gate` while `bin/boot.mjs` differs from the 12-07 prove-red only by its comment at :2908 (round 5). The user manager reads `degraded` from 2 FIELD services: not mine. The owner's sign-in expires 12-08 to 12-11.
+- Boot rows to NAME at a close: `channel:work-leader` (receipts), `budget`, `gate` while the bytes after its green differ only by a release note (CHANGELOG.md is a gate input: the 12-09 gate ran on `5334cb7`, `5d7898c` added the note). The user manager reads `degraded` from 2 FIELD services: not mine. The owner's sign-in expires 12-08 to 12-11.
 
 🔴 **Standing rules:** WORK IS THE MAIN FIELD; usage up to 100 %; docs/settings/skills current + a letter to work after EVERY delivery; tests never wide while the owner works; adversarial review after EVERY fix; heavy/unmeasured ONLY under `borne` (`BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000`, windowed or not since 12-08: the windows are inside the scope), one at a time, announce >10 min or >2 GB, work's agents first; `borne` EXPANDS `${...}`: pass code through a FILE; once the duration cap lands, every heavy run of mine sets `BORNE_DUREE` itself (`--prove-red` ran 12 h 45 on 12-01; the default will be 3 h). `.2` shipped 12-02 14h38 (gate 134/134 `36eef81`, `--prove-red` 3350 s).
 
