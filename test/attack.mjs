@@ -16050,8 +16050,8 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 //                                 A/sub: "give A as the root" and NO run: line (A's plain install, run as printed, dropped the agent: CS3-2).
 //                                 Its control, `--check` in a folder with no project above, still gives the init line first. The nested-bus hint
 //                                 is said SECOND in each (dropping it survived round 3: CHECK-fix3 CN1-3);
-//   envIsTheAllowlist             a child run through `inst158` prints its env: exactly PATH, HOME (the scratch's) and PWD (the decoy N) - the
-//                                 env fence measured, red if `env: env158(cwd)` is dropped (CHECK-fix6 CN1-6);
+//   envIsTheAllowlist             a child run through `inst158` prints its env: exactly PATH, HOME (the scratch's) and PWD (D158, the decoy `S158/decoy`) - the
+//                                 env fence measured, red if `env: env158()` is dropped (CHECK-fix6 CN1-6);
 //   aMissingRootSaysSo            `A/typo --check` (a root that does not exist, inside A): "it does not exist, and would be inside the project at A",
 //                                 A's line first, NO nested-bus hint, nothing made. Armed: A installed and A/typo absent (CHECK-fix2 CN-1's fix had no arm).
 // A CONTROL INSIDE A CONJUNCT that does not hold prints NOT ARMED with its reason (CHECK-fix2 CN-2: TMPDIR inside a project puts a project
