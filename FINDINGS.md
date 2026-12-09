@@ -6561,7 +6561,7 @@ read in `exchange/ram-4`'s baseline output (`/tmp/comm-mutate-2Oz5B0/baseline.tx
    `k>1` is false; `reopen.mjs liveSock` asks kitten on a socket that does not exist and gets a failure (then `anyKitty()`, see 6); `launch.mjs ambient` matches no
    window; `benchRun` overwrites them for a bench job exactly as in boot. A control runs before every batch (a child with a suite's exact
    environment must see only these; its positive control plants a real pid, a socket, a window id, a public key, a `GIT_DIR` and (rounds 2-3) the Claude Code
-   names - 12 names in all - and the same detector must flag every one or the batch is refused for a blind detector). The repo-location `GIT_*` are dropped too; `CLAUDE_COMM_*` are kept (none names a
+   names, then (mutate-pwd) a wrong `PWD` and an `OLDPWD` - 14 names in all - and the same detector must flag every one or the batch is refused for a blind detector). The repo-location `GIT_*` are dropped too; `CLAUDE_COMM_*` are kept (none names a
    window or a pid; the arms set or delete the ones they read).
 
 4. **A verdict needs the LEG, and the line printed must be able to produce one** (round 2). Every spec mutant names an `arm` AND a `leg`
