@@ -1184,10 +1184,11 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	else if (!bad.length) row("archive", OK, `${READ_FIRST.length} core documents present and tracked, ${needed.size} declared as gate inputs`)
 	else {
 		const gatedBad = bad.filter((b) => b.gated)
+		// CHECK-fix2 S2: "green here, red on any clone" is true only of a gated doc git does not carry; an unreadable or missing one is red here too.
 		row("archive", gatedBad.length || bad.some((b) => b.why !== "untracked") ? RED : WARN,
 			bad.map((b) => `${b.f} ${b.why}${b.gated ? " (a GATE reads it)" : ""}` +
 				(b.why === "untracked" ? " - lives in this working tree only" : "")).join(" - ") +
-			(gatedBad.length ? " - green here, red on any clone" : ""), bad.map((b) => `${b.code || b.why}:${b.f}`).sort())
+			(gatedBad.some((b) => b.why === "untracked") ? " - green here, red on any clone" : ""), bad.map((b) => `${b.code || b.why}:${b.f}`).sort())
 	}
 }
 
@@ -3820,14 +3821,16 @@ function proveRed() {
 	}
 
 	// AN UNREADABLE STATUS.md IS SAID, NEVER A CRASH (stamps CHECK-fix1 N8). Before the fix a bare readFileSync in row 4 threw
-	// EACCES out of the whole boot: no JSON, so `run()` gave no rows at all - which is what this arm reddens on (status absent).
-	// FOUR LEGS (review 1): mode 000 (EACCES) with a close that acks every non-green row and must still refuse (S2); a link into a mode-000
-	// directory (S1: a path test calls it absent); a directory as STATUS.md (S3: EISDIR, no chmod text). Fixtures made in node, restored to the SAVED mode (N5).
-	// First leg's variable: the file's mode; its mtime is untouched (chmod moves ctime only), so the `status` row's mtime logic sees the
-	// same world. The readable run is the positive control: the same file through the same row, read. NOT ARMED is said, never
-	// passed: as root a mode-000 file still reads, and the arm then measures nothing. The close is run on the armed state only
-	// (a green control close would record a close in the fixture for every later arm): it must name the read, never claim the
-	// section is missing - the old close said "carries no `## ▶ NEXT`" about a file that has one.
+	// EACCES out of the whole boot: no JSON, so `run()` gave no rows at all - which is what this arm reddens on: leg 1 prints
+	// `mode 000 -> absent named=false` (mutant read-bare), and the control below is then not judged (it needs rows to ack).
+	// FOUR LEGS (reviews 1-2): mode 000 (EACCES) with a close that acks every non-green row and must still refuse; a link into a mode-000
+	// directory (a path test calls it absent; chmod cannot help; archive and budget must not say missing); a directory as STATUS.md
+	// (EISDIR, no chmod text). Fixtures are made in node and undone to the SAVED mode; a setup that throws is NOT ARMED for its leg.
+	// NOT ARMED is said, never passed, and ONLY when a fixture's read code is not the wanted one (as root a mode-000 file still reads).
+	// Leg 1's variable is the file's mode; the close it runs is the refusal. THE CONTROL (its own labelled conjunct, `control`, judged
+	// only when leg 1's boot returned rows): with the SAME literal acks and STATUS.md readable, with its mtime moved to now, a close must
+	// exit 0 and record; then the mtime, the mode and `.boot-state.json` (byte for byte) are put back. Without it a refusal would be
+	// indistinguishable from an unacked row. The control still writes `.git/index`, `.git/leak-check-clean` and STATUS.md's ctime (not restorable).
 	if (selected("status: an unreadable STATUS.md is said, not a crash")) {
 		const sp = join(pkg, "STATUS.md"), side = sp + ".aside", statePath = join(pkg, ".boot-state.json")
 		const mode = statSync(sp).mode & 0o7777   // N5: restore THIS, not a literal
@@ -3854,13 +3857,14 @@ function proveRed() {
 			} catch (e) { r.err = String((e && e.message) || e); r.armed = false } finally { undo() }
 			return r
 		}
-		// N2: the mode-000 directory lives inside the run's own scratch, so a kill leaves nothing `rm -rf` cannot take.
+		// N2: the mode-000 directory lives inside the run's own scratch (`tmp`), restored to 700 after leg 2 and after all legs. A kill DURING leg 2
+		// leaves it at 000 and neither `rm -rf` nor rmSync can remove it: `chmod -R u+rwx <tmp>/comm-status-lock` first, then remove it.
 		const lock = join(tmp, "comm-status-lock"); mkdirSync(lock, { recursive: true })
 		const asideOn = () => renameSync(sp, side), asideOff = () => renameSync(side, sp)
 		// 1. the file itself at mode 000 (EACCES). While it is armed: a close with EVERY non-green row acked, as literal argv, must still refuse (S2),
 		// and the SAME acks with STATUS.md readable must close (the positive control: the refusal then comes from the read, not from a missing ack).
 		const eacces = leg("EACCES", () => chmodSync(sp, 0o000), () => quiet(() => chmodSync(sp, mode)), () => {
-			const acked = runAt(pkg, false).rows.filter((x) => x.label && x.label !== "close" && x.level !== OK).map((x) => x.label)
+			const full = runAt(pkg, false), acked = full.rows.filter((x) => x.label && x.label !== "close" && x.level !== OK).map((x) => x.label)
 			const argv = acked.flatMap((l) => ["--ack", `${l}=held by the arm`])
 			const before = lastClose()
 			const c = closeOf(argv)
@@ -3877,7 +3881,7 @@ function proveRed() {
 				quiet(() => { if (saved) writeFileSync(statePath, saved); else rmSync(statePath, { force: true }) })
 				ctl2.back = lastClose() === after && (saved === null || readFileSync(statePath).equals(saved))
 			}
-			return { acked, before, after, status: c.status, out: c.stdout || "", ctl2 }
+			return { acked, nrows: full.rows.length, before, after, status: c.status, out: c.stdout || "", ctl2 }
 		})
 		const modeBack = (statSync(sp).mode & 0o7777) === mode
 		// 2. a link into a mode-000 directory (EACCES through the path): a path test says "absent" here (S1), and chmod cannot help (CHECK-fix1 S1).
@@ -3899,24 +3903,26 @@ function proveRed() {
 		// S3: for the link, the rows that run BEFORE the status row say the file is there and unreachable, not missing / do not exist.
 		const archiveOk = linked.armed && /STATUS\.md unreadable \(EACCES\)/.test(linked.rows.archive.text) && !/STATUS\.md missing/.test(linked.rows.archive.text)
 		const budgetOk = linked.armed && /STATUS\.md \(EACCES\), which are here and cannot be read/.test(linked.rows.budget.text) && !/STATUS\.md[^-]*do not exist/.test(linked.rows.budget.text)
-		const x = eacces.extra || { acked: [], before: "?", after: "?", status: -1, out: "", ctl2: { status: -1, out: "", changed: false, back: false } }
+		const x = eacces.extra || { acked: [], nrows: 0, before: "?", after: "?", status: -1, out: "", ctl2: { status: -1, out: "", changed: false, back: false } }
 		const k = x.ctl2
 		const errs = [x.before, x.after].some((v) => String(v).startsWith("ERR"))
 		const control = eacces.armed && !errs && k.status === 0 && /✓ CLOSED/.test(k.out) && k.changed && k.back
 		const refused = eacces.armed && x.acked.includes("status") && x.status !== 0 && x.after === x.before && !/✓ CLOSED/.test(x.out) && /NOT CLOSED - STATUS\.md cannot be read/.test(x.out)
-		const armed = eacces.armed && linked.armed && isdir.armed && control
+		// S1 (CHECK-fix2): NOT ARMED only for a fixture whose read code is not the wanted one. The control is its own conjunct, judged only when leg 1's
+		// boot returned rows (no rows = the original crash: the legs' own conjuncts say so, and the line must show them).
+		const armed = eacces.armed && linked.armed && isdir.armed
+		const controlOk = x.nrows === 0 || control
 		ran--; assert("status: an unreadable STATUS.md is said, not a crash",
-			armed && ctl.level !== -1 && !/UNREADABLE/.test(ctl.text) && named(eacces, "EACCES") && said(eacces, "EACCES") &&
+			armed && controlOk && ctl.level !== -1 && !/UNREADABLE/.test(ctl.text) && named(eacces, "EACCES") && said(eacces, "EACCES") &&
 			/chmod u\+r STATUS\.md/.test(eacces.row.text) && /chmod u\+r STATUS\.md/.test(eacces.out) && modeBack && refused &&
 			named(linked, "EACCES") && said(linked, "EACCES") && !chmodIn(linked) && namei(linked) && archiveOk && budgetOk &&
 			named(isdir, "EISDIR") && said(isdir, "EISDIR") && !chmodIn(isdir) && namei(isdir) && intact,
-			!armed ? `NOT ARMED: mode 000 -> ${eacces.got || eacces.err || "reads"}, link into mode-000 dir -> ${linked.got || linked.err || "reads"}, directory -> ${isdir.got || isdir.err || "reads"} ` +
-				`(root? want EACCES, EACCES, EISDIR); control close with the same ${x.acked.length} acks (${x.acked.join(",")}) readable: exit=${k.status} recorded=${k.changed} stateBack=${k.back}` +
-				`${errs ? ` state unreadable (${x.before} / ${x.after})` : ""} - this arm measured nothing`
-				: `readable (control) -> ${LV[ctl.level]} "${ctl.text.slice(0, 40)}"; mode 000 -> ${LV[eacces.row.level]} named=${named(eacces, "EACCES")} ` +
+			!armed ? `NOT ARMED: mode 000 -> ${eacces.got || "reads"}${eacces.err ? ` (err: ${eacces.err})` : ""}, link into mode-000 dir -> ${linked.got || "reads"}${linked.err ? ` (err: ${linked.err})` : ""}, directory -> ${isdir.got || "reads"}${isdir.err ? ` (err: ${isdir.err})` : ""} ` +
+				`(root? want EACCES, EACCES, EISDIR) - this arm measured nothing`
+				: `readable (control) -> ${LV[ctl.level]} "${ctl.text.slice(0, 40)}"; mode 000 -> ${LV[eacces.row.level]}${eacces.err ? ` (err: ${eacces.err})` : ""} named=${named(eacces, "EACCES")} ` +
 				  `closeNamesRead=${said(eacces, "EACCES")} chmodNamed=${/chmod u\+r STATUS\.md/.test(eacces.row.text) && /chmod u\+r STATUS\.md/.test(eacces.out)} modeBack=${modeBack}; ` +
 				  `all-acked close(${x.acked.length} acked: ${x.acked.join(",")}): exit=${x.status} lastCloseUnchanged=${x.after === x.before} refused=${refused}; ` +
-				  `same acks readable: exit=${k.status} recorded=${k.changed} stateBack=${k.back}; ` +
+				  `CONTROL ${x.nrows === 0 ? "not judged (leg 1's boot returned no rows)" : control ? "ok" : "FAILED (the refusal above proves nothing)"}: same acks readable exit=${k.status} recorded=${k.changed} stateBack=${k.back}${errs ? ` state unreadable (${x.before} / ${x.after})` : ""}; ` +
 				  `link: ${LV[linked.row.level]} named=${named(linked, "EACCES")} closeNamesRead=${said(linked, "EACCES")} chmodTextAnywhere=${chmodIn(linked)} namei=${namei(linked)} archiveOk=${archiveOk} budgetOk=${budgetOk}; ` +
 				  `dir: ${LV[isdir.row.level]} named=${named(isdir, "EISDIR")} closeNamesRead=${said(isdir, "EISDIR")} chmodTextAnywhere=${chmodIn(isdir)} namei=${namei(isdir)}; intact=${intact}`)
 	}
