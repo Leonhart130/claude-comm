@@ -16006,43 +16006,69 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		`inProjectLinkToTheOutsideStoredAsGiven=${asGiven156}; rosterBytesDoNotDependOnTheRootsSpelling=${spellingFree156}`)
 }
 
-// A158 — A FLAG WHERE THE ROOT GOES IS REFUSED WITH THE LINE TO TYPE (review root-spelling-1 N10). The root is install's FIRST argument, so
-// `node install.mjs --check` took `--check` as the root and refused "no .comm/config.json at <cwd>/--check" with a run: line naming that
-// folder, which does not exist: a refusal whose line cannot be followed (LESSONS form K). Now a flag first is refused with exit 2 and a run:
-// line that, run as printed from the project, does what the flag asked. One block, three properties, each named in the red:
-//   the refusal itself (exit 2, nothing made, the roster's bytes unchanged); its line run as printed reaches --check's real verdict;
-//   `--release` (which takes no root) is NOT intercepted - it still reaches its own refusal ("needs a label"): the over-fire control.
-// POSITIVE CONTROLS: the project is installed (exit 0) and `. --check` from it is 0 (the normal form works on the same fixture).
+// A158 — INSTALL READS ITS ARGUMENTS: ONE ROOT WHEREVER IT STANDS, AND NOTHING IT DOES NOT READ (review root-spelling-1 N10; review flag-root-1
+// B1, S1-S3). The root used to be argv[2] whatever it held, and every argument install does not read was ignored in silence: `--check` judged
+// `<cwd>/--check`, `. --check B` checked `.`, `--dry-run` ran a full install, `--add-agent` with no value ran a plain one. A first fix printed a
+// line with `.` in front, and `--check B` followed from another project then judged THAT project and printed green. Each property below is
+// measured on its own input, and the red names which one broke:
+//   rootAfterTheOptionIsTheRoot   `--check B` typed in an installed A, B DRIFTED: B's verdict (exit and drift equal to `B --check`), not A's green;
+//   addAgentReachesTheNamedRoot   `--add-agent x B` typed in A: B's roster gains x, A's config bytes unchanged and no A/x;
+//   aSecondRootIsRefused          `A B --check`: exit 2, nothing written in either;
+//   anUnknownOptionIsRefused      `--dry-run`, `-h`, `--release=x` in a never-installed C: exit 2 each, C's files unchanged (it had 1);
+//   addAgentWithoutAValueRefused  `B --add-agent` (and `--add-agent --check`): exit 2, B's roster unchanged;
+//   bareCheckIsTheCwd             `--check` alone typed in A: A's own verdict (exit 0, in sync) - the cwd, as `install.mjs` alone always was;
+//   releaseKeepsItsOwnPath        `--release` alone: its own "needs a label" refusal, not the parser's.
+// POSITIVE CONTROLS: A and B install with exit 0; `A --check` is 0; `B --check` is 1 with a drift line after B's file is removed (the drift
+// the first property must report is really there).
 {
 	const T158 = 30000
 	const S158 = realpathSync(mkdtempSync(join(tmpdir(), "comm-attack-flagroot-")))
 	atExit(() => { try { rmSync(S158, { recursive: true, force: true }) } catch {} })
-	const P158 = join(S158, "proj")
-	mkdirSync(join(P158, ".comm"), { recursive: true })
-	writeFileSync(join(P158, ".comm", "config.json"), JSON.stringify({ leader: "boss", agents: { boss: "." } }))
-	const run158 = (args, cwd = P158) => {
-		const x = spawnSync(process.execPath, [join(PKG, "install.mjs"), ...args], { cwd, encoding: "utf8", timeout: T158, killSignal: "SIGKILL" })
-		return { status: x.status, out: `${x.stdout || ""}${x.stderr || ""}` }
+	const proj158 = (n) => {
+		const P = join(S158, n)
+		mkdirSync(join(P, ".comm"), { recursive: true })
+		writeFileSync(join(P, ".comm", "config.json"), JSON.stringify({ leader: "boss", agents: { boss: "." } }))
+		return P
 	}
-	const inst158 = run158(["."]), ctl158 = run158([".", "--check"])
-	const armed158 = inst158.status === 0 && ctl158.status === 0
-	const cfgBefore158 = readFileSync(join(P158, ".comm", "config.json"), "utf8")
-	const f1 = run158(["--check"])
-	const line158 = (/^\s*run:\s+(.*?)\s{4}\(from the project's root folder\)$/m.exec(f1.out) || [])[1] || ""
-	const asPrinted158 = line158 ? spawnSync("sh", ["-c", line158], { cwd: P158, encoding: "utf8", timeout: T158, killSignal: "SIGKILL" }) : { status: null, stdout: "" }
-	const f2 = run158(["--add-agent", "newx"])
-	const rel158 = run158(["--release"])
-	const madeFlagDir158 = existsSync(join(P158, "--check")) || existsSync(join(P158, "--add-agent"))
-	const refused158 = f1.status === 2 && /--check is where the project's root goes/.test(f1.out) && f2.status === 2 && /--add-agent is where the project's root goes/.test(f2.out) &&
-		!madeFlagDir158 && !existsSync(join(P158, "newx")) && readFileSync(join(P158, ".comm", "config.json"), "utf8") === cfgBefore158
-	const lineRuns158 = asPrinted158.status === 0 && /in sync/.test(asPrinted158.stdout || "")
-	const releaseOwn158 = rel158.status === 2 && /--release needs a label/.test(rel158.out) && !/is where the project's root goes/.test(rel158.out)
-	check("A158 a flag given where install's root goes (`install.mjs --check`) is refused with exit 2 and nothing made, its run: line run as printed reaches the check it asked for, and --release (no root) is not intercepted",
-		armed158 && refused158 && lineRuns158 && releaseOwn158,
-		`${armed158 ? "" : `NOT ARMED (install exit ${inst158.status}, '. --check' exit ${ctl158.status}) - `}` +
-		`'--check' first -> exit ${f1.status} (want 2), its run: line ${line158 ? "found" : "MISSING"}, run as printed -> exit ${asPrinted158.status} (want 0, in sync); ` +
-		`'--add-agent newx' first -> exit ${f2.status} (want 2), newx made=${existsSync(join(P158, "newx"))}, a flag-named folder made=${madeFlagDir158}; ` +
-		`'--release' alone -> exit ${rel158.status}, ${JSON.stringify(rel158.out.trim().split("\n")[0].slice(0, 90))}; ` +
-		`armed=${armed158}; aFlagFirstIsRefused=${refused158}; theLinePrintedRunsTheCheck=${lineRuns158}; releaseNotIntercepted=${releaseOwn158}`)
+	const A = proj158("A"), B = proj158("B"), C = proj158("C")
+	const run158 = (cwd, ...args) => {
+		const x = spawnSync(process.execPath, [join(PKG, "install.mjs"), ...args], { cwd, encoding: "utf8", timeout: T158, killSignal: "SIGKILL" })
+		return { status: x.status, out: `${x.stdout || ""}${x.stderr || ""}`, drift: (/^claude-comm-drift: (.*)$/m.exec(x.stdout || "") || [])[1] || null }
+	}
+	const files158 = (P) => { const n = []; const walk = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) e.isDirectory() ? walk(join(d, e.name)) : n.push(join(d, e.name)) }; walk(P); return n.sort() }
+	const cfg158 = (P) => readFileSync(join(P, ".comm", "config.json"), "utf8")
+	const instA = run158(S158, A), instB = run158(S158, B)
+	rmSync(join(B, ".comm", "README.md"))   // B drifts by one generated file
+	const ctlA = run158(S158, A, "--check"), ctlB = run158(S158, B, "--check")
+	const armed158 = instA.status === 0 && instB.status === 0 && ctlA.status === 0 && ctlB.status === 1 && ctlB.drift !== null
+	const cfgA0 = cfg158(A), cfgB0 = cfg158(B), filesC0 = files158(C)
+	const after = run158(A, "--check", B)
+	const rootAfter = after.status === ctlB.status && after.drift === ctlB.drift && after.drift !== null
+	const add = run158(A, "--add-agent", "x", B)
+	let rosterB = {}; try { rosterB = JSON.parse(cfg158(B)).agents } catch {}
+	const addReaches = add.status === 0 && rosterB.x === "x" && cfg158(A) === cfgA0 && !existsSync(join(A, "x"))
+	const cfgB1 = cfg158(B), filesA1 = files158(A), filesB1 = files158(B)
+	const two = run158(S158, A, B, "--check")
+	const twoRefused = two.status === 2 && /2 roots given/.test(two.out) && cfg158(A) === cfgA0 && cfg158(B) === cfgB1 &&
+		JSON.stringify(files158(A)) === JSON.stringify(filesA1) && JSON.stringify(files158(B)) === JSON.stringify(filesB1)
+	const unknown = ["--dry-run", "-h", "--release=x"].map((o) => ({ o, r: run158(C, o) }))
+	const unknownRefused = unknown.every(({ o, r }) => r.status === 2 && r.out.includes(`'${o}' is not an option install knows`)) && JSON.stringify(files158(C)) === JSON.stringify(filesC0)
+	const noVal = run158(S158, B, "--add-agent"), noValOpt = run158(S158, B, "--add-agent", "--check")
+	const noValueRefused = noVal.status === 2 && noValOpt.status === 2 && /--add-agent needs <name>/.test(noVal.out) && /--add-agent needs <name>/.test(noValOpt.out) && cfg158(B) === cfgB1
+	const bare = run158(A, "--check")
+	const bareIsCwd = bare.status === 0 && /in sync/.test(bare.out)
+	const rel158 = run158(S158, "--release")
+	const releaseOwn = rel158.status === 2 && /--release needs a label/.test(rel158.out) && !/is not an option install knows/.test(rel158.out)
+	const first158 = (r) => JSON.stringify(r.out.trim().split("\n")[0].slice(0, 90))
+	check("A158 install reads ONE root wherever it stands and refuses what it does not read: `--check B` judges B (not the folder it is typed in), `--add-agent x B` writes B, a second root, an unknown option and --add-agent without a value are refused with nothing written, `--check` alone is the cwd, --release keeps its own path",
+		armed158 && rootAfter && addReaches && twoRefused && unknownRefused && noValueRefused && bareIsCwd && releaseOwn,
+		`${armed158 ? "" : `NOT ARMED (installs ${instA.status}/${instB.status}, A --check ${ctlA.status}, B --check ${ctlB.status} drift ${ctlB.drift}) - `}` +
+		`'--check B' typed in A -> exit ${after.status}, drift ${after.drift} (B --check: exit ${ctlB.status}, drift ${ctlB.drift}); ` +
+		`'--add-agent x B' typed in A -> exit ${add.status}, B's roster x=${JSON.stringify(rosterB.x)}, A's config unchanged=${cfg158(A) === cfgA0}, A/x made=${existsSync(join(A, "x"))}; ` +
+		`'A B --check' -> exit ${two.status} ${first158(two)}; ` +
+		`${unknown.map(({ o, r }) => `'${o}' in C -> exit ${r.status}`).join(", ")}, C's files unchanged=${JSON.stringify(files158(C)) === JSON.stringify(filesC0)}; ` +
+		`'B --add-agent' -> exit ${noVal.status}, 'B --add-agent --check' -> exit ${noValOpt.status}; '--check' typed in A -> exit ${bare.status}; '--release' alone -> exit ${rel158.status} ${first158(rel158)}; ` +
+		`armed=${armed158}; rootAfterTheOptionIsTheRoot=${rootAfter}; addAgentReachesTheNamedRoot=${addReaches}; aSecondRootIsRefused=${twoRefused}; ` +
+		`anUnknownOptionIsRefused=${unknownRefused}; addAgentWithoutAValueRefused=${noValueRefused}; bareCheckIsTheCwd=${bareIsCwd}; releaseKeepsItsOwnPath=${releaseOwn}`)
 }
 finish(null)

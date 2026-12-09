@@ -27,18 +27,40 @@ import { teamFaults } from "./bin/comm.mjs"
 import { configFaults } from "./bin/team.mjs"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-// A FLAG WHERE THE ROOT GOES (review root-spelling-1 N10). The root is the FIRST argument, so `node install.mjs --check` took
-// `--check` as the project's root and refused "no .comm/config.json at <cwd>/--check", its run: line naming that folder, which
-// does not exist (form K: a refusal whose line cannot be followed). A flag there is refused here with the line to type, the
-// arguments kept in their order. `--release` is not one: it takes no root (it stamps the kit's own CHANGELOG). A root really
-// named `--x` is still reachable as `./--x`. Nothing is read or written before this exit.
-if (process.argv[2] && process.argv[2].startsWith("--") && process.argv[2] !== "--release") {
-	console.error(`✗ ${process.argv[2]} is where the project's root goes (the first argument): give the root first\n` +
-		`  run:  node ${shq(join(HERE, "install.mjs"))} . ${process.argv.slice(2).map(shq).join(" ")}    (from the project's root folder)`)
-	process.exit(2)
-}
+// THE ARGUMENTS (review root-spelling-1 N10; review flag-root-1 B1, S1-S3). The root USED to be argv[2] whatever it held, and every
+// argument install does not read was ignored in silence: `install.mjs --check` judged `<cwd>/--check` (a refusal whose run: line named a
+// folder that does not exist, form K), `install.mjs . --check B` checked `.`, `--dry-run` ran a full install, `--add-agent` with no value
+// was skipped and a plain install ran. A first fix refused a flag first and printed a line with `.` in front: `--check B` then checked
+// the project the user stood in and printed green (form D). So install reads its arguments: three options - `--check`, `--add-agent
+// <name>[=<dir>]` (any number), `--release <label>` (no root: it stamps the kit's own CHANGELOG, its own messages below) - and ONE root,
+// the argument that is neither an option nor an option's value, WHEREVER it stands (`--check B` checks B), the cwd when there is none
+// (as `install.mjs` alone always did). An option it does not know, a second root, or `--add-agent` with no value is refused with exit 2
+// before anything in the project is read or written, and the refusal names what install takes. No line to retype: with the root read
+// wherever it stands, there is nothing left to put in order. A root that starts with `-` is reachable as `./-x`, and the refusal says so.
+const ARGV = (() => {
+	const a = process.argv.slice(2), roots = []
+	let release = false
+	const refuse = (why) => {
+		console.error(`✗ ${why}\n  install takes one project root (the current folder when none is given) and these options: --check, ` +
+			`--add-agent <name>[=<dir>] (any number), or --release <label> on its own. A root that starts with '-' is written ./-x`)
+		process.exit(2)
+	}
+	for (let i = 0; i < a.length; i++) {
+		const x = a[i]
+		if (x === "--check") continue
+		if (x === "--release") { release = true; if (a[i + 1] !== undefined && !a[i + 1].startsWith("--")) i++; continue }
+		if (x === "--add-agent") {
+			if (a[i + 1] === undefined || a[i + 1].startsWith("-")) refuse(`--add-agent needs <name>[=<dir>] after it${a[i + 1] === undefined ? "" : `, not the option ${shq(a[i + 1])}`}`)
+			i++; continue
+		}
+		if (x.startsWith("-")) refuse(`${shq(x)} is not an option install knows`)
+		roots.push(x)
+	}
+	if (!release && roots.length > 1) refuse(`${roots.length} roots given (${roots.map(shq).join(", ")}): install works on ONE project`)
+	return { root: roots[0] }
+})()
 const CHECK = process.argv.includes("--check")
-const ROOT = resolve(process.argv[2] || process.cwd())
+const ROOT = resolve(ARGV.root || process.cwd())
 // THE ROOT AS WRITTEN INTO FILES (FINDINGS.md#root-spelling, TRIAGE-linked-A142 P1). ROOT is lexical: `~/Dev/proj` through a link
 // and the real path of the same folder are two spellings, and `node install.mjs .` already gives the real one (process.cwd() is
 // realpathed). The root is written into exactly two generated files - .comm/README.md (NOTICE) and the leader's SKILL.md
