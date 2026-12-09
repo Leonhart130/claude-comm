@@ -4734,7 +4734,7 @@ titles and bodies, the wiki. Outside this repo: GitHub's own caches,
 and third-party archives of the OLD public repo (Software Heritage archives public GitHub repos under their URL, and
 public event feeds may have kept commit messages) - the GitHub API reported 0 forks and 0 stars before the deletion.
 
-### `#leak-stream` — a cold scan holds the history in one buffer (2026-12-09; fix rounds 1, 2 and 3 the same day)
+## `#leak-stream` — a cold scan holds the history in one buffer (2026-12-09; fix rounds 1, 2 and 3 the same day)
 
 **The defect.** `readObjects` sent every object of `rev-list --objects` to ONE `cat-file --batch` and kept the answer as one
 Buffer (`maxBuffer` 512 MB). A scan with no valid mark (fresh clone, new rule, any edit to `leak-check.mjs`, an unknown
