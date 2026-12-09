@@ -5,57 +5,34 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-**▶ 19h37 (`date`): mutate-pwd (2c) MERGED `6f18a57`** (review 1 + CHECK-fix1..3, fix 1 the builder's, fixes 2-4 mine; `--check` on main
-green, 13 leak-stream mutants applicable). Not yet gated. Building: status-unreadable fix 2, unknown-flags fix 1.
+**▶ 2026-12-09 20h41 (`date`), relay at 251 k. MAIN = 4 of 5 branches merged, NOT GATED. NEXT, in order:**
 
-**▶ 19h23 (`date`): three fix rounds BUILDING, nothing else running.** status-unreadable CHECK-fix1 = 0 B 3 S 5 N -> fix 2 (resumed builder,
-`DISPOSITION-check-fix1.md`). unknown-flags review 1 = 0 B 4 S 6 N -> main merged INTO the branch by me (`3d3e225`, append-append, both kept)
--> fix 1 (fresh builder, `BRIEF-build-fix1.md`; S1: bare words and en/em dashes still reach the default act). mutate-pwd review 1 = 0 B 1 S
-7 N -> fix 1 (resumed builder; S1: the control proved `suiteEnvIn`, not the spawn). Each then CHECKed by its own reviewer (resumable).
-🔴 Agents share the scratchpad's root: one cleaned with a glob. Every brief now gives each agent its own sub-folder.
+a. **status-unreadable fix 3 is BUILDING** (resumed builder; `exchange/status-unreadable/DISPOSITION-check-fix2.md`: S1 the arm names
+   `read-bare` again, S2 archive's suffix, N3 comments, N4 `err` shown) -> its report `BUILD-fix3-status-unreadable.md` lands in whichever
+   session is live. Then **CHECK-fix3**: its reviewer finished BEFORE this relay, so it CANNOT be resumed ("No transcript found"): launch a
+   FRESH Opus xhigh reviewer on a new `frozen4` at the fix-3 commit, brief = `BRIEF-check-fix1.md`'s shape + `CHECK-fix2-status-unreadable.md`
+   + the fix-3 disposition; short. Report missing at boot and builder gone = launch a fresh builder from `DISPOSITION-check-fix2.md`.
+b. **Merge status-unreadable** when clean (dry-run on `9396ab5`: not yet done; it merged clean on `521917a`).
+c. **THE GATE under borne:** `exchange/gate-12-09b/run.sh` (READY: borne + a guard stopping its scope under 2 500 MB; logs in that folder).
+   ~7-10 min; log its LANCEMENTS line; judge `suite-out.txt` (`attack N/N`, never the exit code). Expect the bench arms (A95 family, A98's,
+   A50, A153, A129, A130) to be the risk: unknown-flags' check saw them red only in a 200-task fence. Then each branch's mutant batch under
+   borne, one at a time (flag-root's 22 `exchange/flag-root/fix5/mutants-flag-root-fix5.json`; leak-stream's 13
+   `exchange/leak-stream/mutants-leak-stream.json`; unknown-flags' 59 `exchange/unknown-flags/mutants-unknown-flags.json`; status-unreadable's 12).
+d. **Install here + the 13 fields** (kit tools: no release note), docs current, then **letter 221 to work**: flag-root (install reads its
+   args), leak-stream (chunked cold scan), unknown-flags (every acting tool refuses unknown/per-mode flags, eaten values, bare words, dash
+   lookalikes: `relay.mjs status` now REFUSES; 0 of their callers refused, measured), mutate-pwd, status-unreadable. Answers their 219.
 
-**▶ 19h19 (`date`): leak-stream MERGED `521917a`** (fix 4 `d25292d` = N1 N2; CHECK-fix4 0 B 0 S; fix 5 `4f6fab2` comment only, mine: 23 904 B
-measured). Not yet gated. Dry-run: status-unreadable and mutate-pwd merge clean on it. 19h09: leak-stream CHECK-fix3 = 0 B 0 S 2 N -> fix 4;
-status-unreadable fix 1 **BUILT `92cd35e`** -> **CHECK-fix1 RUNNING** (fresh, `frozen2`, `BRIEF-check-fix1.md`); mutate-pwd (2c) **BUILT `c55224a`**
--> **review 1 RUNNING** (`frozen1`); unknown-flags review 1 still RUNNING. 🔴 **A finished agent from BEFORE a `/clear` does not resume**
-("No transcript found", measured twice); one that finished in THIS session resumes (CHECK-fix4, 19h1x). Report missing = launch fresh. Live ids: tail of `exchange/agent-ids.tsv`.
-
-**▶ 2026-12-09 19h03 (`date`), relay at 258 k. flag-root MERGED `73a5e20` (not yet gated). NEXT: merge each other branch as its check lands clean (item 1), then the GATE under borne (2b).** Earlier, 18h44: **Root-spelling's batch ENDED 18:36: 11/11 REDDENED** own arm and leg, batch 3's WRONGLEG now red by the runner
-(`exchange/batch-rs/VERDICT.md`); letter **220** to work. Work's **219**: `relay.mjs --status --agent x` ARMED a relay - unknown flags are ignored and
-the default action runs (`#unknown-flag-acts-on-all`'s class, fixed 09-13 in comm and pair only) -> NEW branch **`wip/unknown-flags`**, a Sonnet
-builder on `exchange/unknown-flags/BRIEF-build-1.md` (every acting tool refuses, arm A162; its runs ORPHANED: a bare relay.mjs from a sub-agent's
-shell arms MY relay). 🔴 **Found: a sub-agent's PERMISSION DIALOG sat ~3.5 h in my window** (15h06-18h43): the status-unreadable reviewer's Bash
-call waited for the owner, and my relay read "no input box on screen" all along (notify-send once at 5 min, its why generic). Reviewer stopped and
-resumed without that probe; every agent told: a command needing a prompt is skipped and named. Read-only probe: scratchpad `boxprobe/screens.jsonl`.
-Agent ids to resume: `exchange/agent-ids.tsv`.
-
-1. **RUNNING (each reports into whichever session is live; resume a finished one by its id):**
-   - **flag-root MERGED `73a5e20`** (fixes 1-11; 9-11 comment only; CHECK-fix10 0 B 0 S, its CN1-10 two words fixed by me in `297824d` after reading
-     the code). Dry-run vs the new main: leak-stream and status-unreadable merge clean; **unknown-flags CONFLICTS** (resolve at its merge).
-   - **leak-stream: CHECK-fix2 = 0 B 0 S 2 N -> CLEAN FOR MERGE at `42c353f`** (`DISPOSITION-check-fix2.md`). **Fix 3** by the fix-2 builder (resumed):
-     N2 an exact-count conjunct (the chunk SIZE was armed only by an incidental empty tree) + mutant, N1 the 33 x 1 MiB+1 fixture (154 MB/child, not
-     220) measured inside A159 -> **fix 3 BUILT `affb60a`** (13/13 own legs; children 157/150 MB, scope 142) -> CHECK-fix3
-     RUNNING on `frozen4`. 🔴 A159's cut peaks 221 MB
-     (was 63): a new term inside the gate. Never delete `frozen1`/`frozen2`/`frozen3` while a process may read them.
-   - **status-unreadable `51e7eca`**: review 1 = **0 B 3 S 5 N** (S1 `existsSync` calls EACCES-through-a-dir "absent", S2 the arm checks the close's words
-     not its refusal, S3 `chmod u+r` for EISDIR) -> `DISPOSITION-review-1.md` -> **fix 1 by a Sonnet builder** (`BRIEF-build-fix1.md`, 6 mutants, prove-red
-     under borne) -> `BUILD-fix1-status-unreadable.md` -> CHECK-fix1 by the same reviewer. N1 (a FIFO hangs boot) and N3 (leak-check skips an
-     unreadable file in silence) carried. Its arm's 4 runs
-     JUDGED: green ✓, each mutant ✗ on its own conjunct, peak 108 MB (`exchange/status-unreadable/ARM-RUNS.md`).
-   - **unknown-flags: BUILT `63af187` + `a6e0e63`** (`BUILD-unknown-flags-1.md`): 13 tools refuse an unknown flag (relay close wake launch reopen restart
-     handoff exchange-bell claim team ledger restart-signal boot; leak-check after `--install-hooks`), A162 14 legs, 14 mutants own legs, callers 0
-     unknown (static: 64 files, 13 field trees (review 1 N5: 13, not 14)). Its gap: controls stop at "no session", so "before any action" is UNARMED. **Review 1 RUNNING**
-     (fresh Opus, `BRIEF-review-1.md`, `frozen1`) -> `REVIEW-unknown-flags-1.md` -> a disposition. Ships to the 13 fields at install: a letter to work.
-   - A report missing at boot, its agent not resumable: launch fresh from the same brief.
-2b. **Then, each clean (batch done 18:36):** merge flag-root, then leak-stream, then status-unreadable (then unknown-flags when clean); run the gate under borne (`exchange/gate-12-09/run.sh` as the
-   model); install here (kit tools: no release note); a letter to work. FINDINGS's N10 line and STATUS's N10 then say closed. Each branch's
-   mutant batch under borne (flag-root's 22: `exchange/flag-root/fix5/mutants-flag-root-fix5.json`).
-   - Named, not built: flag-root's `--help` exits 2, and its CN6 (the stub's unquoted `update:` line, shipped: a release); leak-stream's
-     binary-blob term (about 40 times the blob in `textOf`: a ~37 MB blob anywhere in history puts a cold scan past 1.5 GB, and boot's row runs it uncapped).
-   - Named, not built: root-spelling's N2 (`folderIds` lexical) and `x=../real/x`, N4 (dangling in-project link); `--add-agent`'s code outside busPrint; boot `--fast`'s memory per row.
-2c. 🔴 **NEXT FREE SLOT, brief READY `exchange/mutate-pwd/BRIEF-build-1.md` (a Sonnet builder; log it first): `test/mutate.mjs:340`'s `suiteEnv` keeps `PWD`/`OLDPWD`** (flag-root CHECK-fix5 CS1-5):
-   any arm spawning an install without its own env lets a mutant reading PWD write the tree mutate was launched from. Set PWD to the suite's
-   cwd, drop OLDPWD, then sweep the gate's install spawns for an inherited env. Its own branch, review, arm.
+**Merged today (each: review + CHECKs clean, its `exchange/<branch>/`):** flag-root `73a5e20`; leak-stream `521917a` (+ fix 5 mine);
+mutate-pwd `6f18a57` (fixes 2-4 mine); **A27 was RED on main** since leak-stream (`### #leak-stream`; fixed `157af72`, cut green);
+unknown-flags `9396ab5` (main merged into it first, `3d3e225`, append-append conflict, both kept).
+🔴 **Agents:** a finished agent from BEFORE a `/clear` does not resume (measured 3 times); one finished in the same session does.
+Each agent gets its own scratchpad sub-folder (two shared the root, one cleaned by glob). A sub-agent's permission dialog sat 3.5 h in
+my window earlier (15h06-18h43): every brief says "a command needing a prompt is skipped and named". Ids: `exchange/agent-ids.tsv`.
+**Named, not built:** flag-root's `--help` exits 2 and CN6 (the stub's unquoted `update:` line: a release); leak-stream's binary-blob term
+(~40x the blob in `textOf`; boot's row runs it uncapped); root-spelling's N2 (`folderIds` lexical, `x=../real/x`), N4; `--add-agent`'s code
+outside busPrint; boot `--fast`'s memory per row; unknown-flags CHECK N1 (claim/restart-signal/exchange-bell refuse with 2, usage code 64),
+N3 (fullwidth hyphens), review N3 (`--kept`/`--after-turn` skip the filter); status-unreadable N5 (lock dir as a field WARN), **N6 + review-1
+N1 (FIFO) + N3 (leak-check skips an unreadable file): one change "boot's reads say why", its own arm.**
 3. **Carried:** **mutate-pwd N7: boot spawns the gate with no env and no cwd (`bin/boot.mjs:2125-2126`): under boot, a suite's exposed spawns carry PWD = the LIVE repo (its own change, its own arm); N8 `CLAUDE_PROJECT_DIR` allow-listed with its value (inert today).** the 7 arms' session legs into the bench (REVIEW S2: A46's `--print`); A132's S3 legs NOT done (`exchange/ram-5/`); pin-settle's
    not-verified (the 1 s settle under saturation, N4 N5; `stopKitty` without its 2 s wait); mutate's (CHECK-fix3); `causeSig` (`#peer-state`); A113's
    1-in-11 of batch 1 unexplained (0 in 15 since). **New:** a permission dialog read as "no input box on screen (a dialog, a menu…)" for 3.5 h (12-09): measure its shape (`boxprobe/screens.jsonl` 17:42Z: "Bash command · from the general-purpose agent") and say "a permission dialog waits for the owner" in relay/wake's why; run the `--fast` field checks in parallel (3.8 s); `mktree.mjs` copies FINDINGS.md (r11 N6).
