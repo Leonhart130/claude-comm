@@ -5,37 +5,31 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-**▶ 2026-12-09 22h15 (`date`), relay at 253 k. MAIN = all 5 branches merged (`494b542`); THE GATE RED 169/171 on two ARM defects
-(the tools refuse correctly): `exchange/gate-12-09b/TRIAGE.md`. NEXT, in order:**
+**▶ 2026-12-10 00h42 (`date`). MAIN = gate-in-session merged (`66e2652`): the 12-09 gate's two reds were ARM defects, fixed and
+reviewed (review 1 0 B 1 S 9 N, fix 1 mine, CHECK-fix1 0 B 0 S 3 N; `exchange/gate-in-session/DISPOSITION-review-1.md`). NEXT, in order:**
 
-a. **gate-in-session BUILD 1 is RUNNING** (Sonnet high; `exchange/gate-in-session/BRIEF-build-1.md`; branch `wip/gate-in-session`, worktree
-   `.claude/worktrees/gate-in-session`): A124's `--force` leg expects the parse's refusal; A162's relay/close/team controls expect the
-   refusal of the world the suite MEASURES (a claude ancestor or not; the gate runs from my session, every earlier A162 ran orphaned).
-   Its `BUILD-1.md` lands in whichever session is live; missing at boot with the builder gone = a FRESH builder from the brief. Then a
-   FRESH Opus xhigh review (`exchange/status-unreadable/BRIEF-check-fix3.md`'s shape; it must see both worlds), then merge.
-b. **THE GATE again:** `exchange/gate-12-09b/run.sh` (borne + guard; ~23 min, peak 1.31 GB; log its LANCEMENTS line); judge `attack N/N`.
-   Red = `run-triage.sh` (attack alone, FULL detail: boot cuts a red at 150 chars and keeps no output).
-c. Then the mutant batches, one at a time under borne: flag-root 22 (`exchange/flag-root/fix5/mutants-flag-root-fix5.json`), leak-stream 13
-   (`exchange/leak-stream/mutants-leak-stream.json`), unknown-flags 59 (`exchange/unknown-flags/mutants-unknown-flags.json`),
+a. **THE GATE** (`exchange/gate-12-10/run.sh`, IN this session: borne + guard, ~23 min, log its LANCEMENTS line): judge `attack N/N`;
+   A124 and A162 green with `world=in-session(pid …)`. Red = attack alone, full detail (`exchange/gate-12-09b/run-triage.sh`'s shape).
+   No `suite-out.txt` at boot and no borne scope alive = run it again.
+b. **Install here + the 13 fields** (rows `bus` + 13 `field:` DRIFT are 7.5 KB of the report: the `budget` red), docs current, **letter
+   221 to work** (answers 219): draft `exchange/gate-in-session/DRAFT-letter-221.md`. 🔴 **WITHDRAWN: "0 of their callers refused"** (the
+   check covered only the arms it RAN; the gate refused `launch --force`; form F). Measure first: `relay.mjs --dry-run --status` in my session.
+c. The mutant batches, one at a time under borne, each by the orphaned line `test/mutate.mjs` prints: gate-in-session 8
+   (`exchange/gate-in-session/mutants-gate-in-session.json`, `--check` green, ~249 min), flag-root 22 (`exchange/flag-root/fix5/mutants-flag-root-fix5.json`),
+   leak-stream 13 (`exchange/leak-stream/mutants-leak-stream.json`), unknown-flags 59 (`exchange/unknown-flags/mutants-unknown-flags.json`),
    status-unreadable 15 (`exchange/status-unreadable/fix4/mutants.json`).
-d. **Install here + the 13 fields**, docs current, **letter 221 to work** (answers 219): draft `exchange/gate-in-session/DRAFT-letter-221.md`.
-   🔴 **WITHDRAWN: "0 of their callers refused".** unknown-flags' "1 751 gate calls, 0 refused" covered only the arms its check RAN
-   (62, two cuts stalled; A124 in none); the gate refused one (`launch --force`). I repeated it in `9396ab5`'s message and here (form F).
-   Measure before writing: `relay.mjs --dry-run --status` in my own session after the install; their callers by the same sweep.
 
-**Merged today (each: review + CHECKs clean, its `exchange/<branch>/`):** flag-root `73a5e20`; leak-stream `521917a` (+ fix 5 mine);
-mutate-pwd `6f18a57` (fixes 2-4 mine); **A27 was RED on main** since leak-stream (`### #leak-stream`; fixed `157af72`, cut green);
-unknown-flags `9396ab5`; status-unreadable `494b542` (fix 4 `2109a49`+`1def2ed` mine: its own run caught a false "not run"; CHECK-fix4 0 B 0 S).
-New, named: boot's `stamps` row "+N more:" lists at most 3 names with no "…" (`bin/boot.mjs:2027`, form D); 5 stamps corrected (3 had
-quoted the old stamp without backquotes); the permission dialog measured (`exchange/permission-dialog/RESULT.md`, 1 sample in 2 h).
-🔴 **Agents:** a finished agent from BEFORE a `/clear` does not resume (measured 3 times); one finished in the same session does.
-Each agent gets its own scratchpad sub-folder (two shared the root, one cleaned by glob). A sub-agent's permission dialog sat 3.5 h in
-my window earlier (15h06-18h43): every brief says "a command needing a prompt is skipped and named". Ids: `exchange/agent-ids.tsv`.
+🔴 **Agents:** one RUNNING at a `/clear` goes on and reports into the cleared session (12-09, build 1); one FINISHED before it does not
+resume (3 times); one finished in the same session does. Own scratch sub-folder each; "a command needing a prompt is skipped and named"
+in every brief (a dialog sat 3.5 h, 12-09). A sub-agent's background command was SIGKILLed at 848 and 882 s twice (mine ran 24 min):
+heavy runs of theirs go `setsid -f`. Ids: `exchange/agent-ids.tsv`.
 **Named, not built:** flag-root's `--help` exits 2 and CN6 (the stub's unquoted `update:` line: a release); leak-stream's binary-blob term
 (~40x the blob in `textOf`; boot's row runs it uncapped); root-spelling's N2 (`folderIds` lexical, `x=../real/x`), N4; `--add-agent`'s code
 outside busPrint; boot `--fast`'s memory per row; unknown-flags CHECK N1 (claim/restart-signal/exchange-bell refuse with 2, usage code 64),
 N3 (fullwidth hyphens), review N3 (`--kept`/`--after-turn` skip the filter); status-unreadable N5 (lock dir as a field WARN), **N6 + review-1
-N1 (FIFO) + N3 (leak-check skips an unreadable file) + CHECK-fix4 N1-N3 (labels): one change "boot's reads say why", its own arm.**
+N1 (FIFO) + N3 (leak-check skips an unreadable file) + CHECK-fix4 N1-N3 (labels): one change "boot's reads say why", its own arm.** gate-in-session review N1 (A162's `world=` comes from the code under test:
+print an independent witness beside it), N3 (an in-session mutant no catalogue carries), N6 (an A130 cut needs ~2 000 tasks and >900 s);
+boot's DRIFT rows print the same file list twice (form D, the budget).
 3. **Carried:** **mutate-pwd N7: boot spawns the gate with no env and no cwd (`bin/boot.mjs:2125-2126`): under boot, a suite's exposed spawns carry PWD = the LIVE repo (its own change, its own arm); N8 `CLAUDE_PROJECT_DIR` allow-listed with its value (inert today).** the 7 arms' session legs into the bench (REVIEW S2: A46's `--print`); A132's S3 legs NOT done (`exchange/ram-5/`); pin-settle's
    not-verified (the 1 s settle under saturation, N4 N5; `stopKitty` without its 2 s wait); mutate's (CHECK-fix3); `causeSig` (`#peer-state`); A113's
    1-in-11 of batch 1 unexplained (0 in 15 since). **New:** a permission dialog read as "no input box on screen (a dialog, a menu…)" for 3.5 h (12-09): measure its shape (`boxprobe/screens.jsonl` 17:42Z: "Bash command · from the general-purpose agent") and say "a permission dialog waits for the owner" in relay/wake's why; run the `--fast` field checks in parallel (3.8 s); `mktree.mjs` copies FINDINGS.md (r11 N6).
