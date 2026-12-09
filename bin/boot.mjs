@@ -490,7 +490,8 @@ function updateState(mutate) {
 }
 
 let statusText = ""
-let statusUnreadable = ""   // the error code when STATUS.md exists and cannot be read (row 4)
+let statusUnreadable = ""   // the error code when STATUS.md is not ENOENT and cannot be read (row 4)
+const statusRemedy = (c) => c === "EACCES" ? "restore its read bit (chmod u+r STATUS.md)" : "see what it is (ls -l STATUS.md: its type and owner)"
 let sessionAgent = ""   // who this session is, for the ledger; resolved in row 1
 let thisPid = 0         // the pid of this session, for the registry; resolved in row 1
 let gateDocs = []   // documents the gate suite declares it reads; feeds the fingerprint (R1)
@@ -1245,10 +1246,13 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	// EACCES out of the whole boot: exit 1, no row, no JSON - and the SessionStart hook runs boot with `2>/dev/null || true`,
 	// so the session got NO report and nothing said why (form E). RED, not the absent case's WARN: a file that is here and
 	// cannot be read is never a legitimate state. `statusUnreadable` also keeps `--close` from saying "no NEXT section".
-	if (existsSync(p)) try { statusText = readFileSync(p, "utf8") } catch (e) { statusUnreadable = (e && e.code) || String(e) }
-	if (!existsSync(p)) row("status", WARN, "STATUS.md absent - nothing states what is OPEN")
+	// ABSENT ONLY ON ENOENT, by the read itself (review 1 S1): a path test says false for EACCES through a directory, ELOOP, ENOTDIR.
+	// The remedy follows the code (S3): the read bit only for EACCES; a directory or a loop has no bit to restore.
+	let gone = false
+	try { statusText = readFileSync(p, "utf8") } catch (e) { const c = (e && e.code) || String(e); if (c === "ENOENT") gone = true; else statusUnreadable = c }
+	if (gone) row("status", WARN, "STATUS.md absent - nothing states what is OPEN")
 	else if (statusUnreadable) row("status", RED, `STATUS.md is here and UNREADABLE (${statusUnreadable}) - nothing can read what is OPEN, ` +
-		"nor the NEXT the last close handed on; restore it (chmod u+r STATUS.md) before acting on anything")
+		`nor the NEXT the last close handed on; ${statusRemedy(statusUnreadable)} before acting on anything`)
 	else {
 		const txt = statusText
 		const m = statusText.match(/^#\s*STATUS.*?(\d{4}-\d{2}-\d{2})/m)
@@ -2304,7 +2308,7 @@ if (CLOSE) {
 	if (statusUnreadable) {
 		closeFailed = true
 		closeReport = `\n  ✗ NOT CLOSED - STATUS.md cannot be read (${statusUnreadable}), so its \`## ▶ NEXT\` section cannot be checked.\n` +
-			"    Restore its read bit (chmod u+r STATUS.md) and close again.\n"
+			`    To fix: ${statusRemedy(statusUnreadable)}, then close again.\n`
 	} else if (!nextText) {
 		closeFailed = true
 		closeReport = "\n  ✗ NOT CLOSED - STATUS.md carries no `## ▶ NEXT` section.\n" +
@@ -3807,31 +3811,64 @@ function proveRed() {
 
 	// AN UNREADABLE STATUS.md IS SAID, NEVER A CRASH (stamps CHECK-fix1 N8). Before the fix a bare readFileSync in row 4 threw
 	// EACCES out of the whole boot: no JSON, so `run()` gave no rows at all - which is what this arm reddens on (status absent).
-	// ONE VARIABLE, the file's mode; its mtime is untouched (chmod moves ctime only), so the `status` row's mtime logic sees the
+	// FOUR LEGS (review 1): mode 000 (EACCES) with a close that acks every non-green row and must still refuse (S2); a link into a mode-000
+	// directory (S1: a path test calls it absent); a directory as STATUS.md (S3: EISDIR, no chmod text). Fixtures made in node, restored to the SAVED mode (N5).
+	// First leg's variable: the file's mode; its mtime is untouched (chmod moves ctime only), so the `status` row's mtime logic sees the
 	// same world. The readable run is the positive control: the same file through the same row, read. NOT ARMED is said, never
 	// passed: as root a mode-000 file still reads, and the arm then measures nothing. The close is run on the armed state only
 	// (a green control close would record a close in the fixture for every later arm): it must name the read, never claim the
 	// section is missing - the old close said "carries no `## ▶ NEXT`" about a file that has one.
 	if (selected("status: an unreadable STATUS.md is said, not a crash")) {
-		const sp = join(pkg, "STATUS.md")
+		const sp = join(pkg, "STATUS.md"), side = sp + ".aside"
+		const mode = statSync(sp).mode & 0o7777   // N5: restore THIS, not a literal
 		const ctl = rowOf(run(true), "status")
-		let blocked = { level: -1, text: "" }, close = { stdout: "" }, armed = false
-		try {
-			chmodSync(sp, 0o000)
-			try { readFileSync(sp); armed = false } catch (e) { armed = e && e.code === "EACCES" }
-			if (armed) {
-				blocked = rowOf(run(true), "status")
-				close = spawnSync(process.execPath, [SELFFILE, "--close", "--root", pkg, "--field", tmp], { encoding: "utf8" })
-			}
-		} finally { chmodSync(sp, 0o644) }
-		const out = close.stdout || ""
+		const probe = () => { try { readFileSync(sp); return "" } catch (e) { return (e && e.code) || String(e) } }
+		const lastClose = () => { try { return JSON.stringify(JSON.parse(readFileSync(join(pkg, ".boot-state.json"), "utf8")).lastClose) } catch { return "none" } }
+		const closeOf = (args = []) => spawnSync(process.execPath, [SELFFILE, "--close", ...args, "--root", pkg, "--field", tmp], { encoding: "utf8" })
+		const quiet = (f) => { try { f() } catch {} }
+		// One leg = one way for the read to fail. `want` is the code the fixture must really produce, else NOT ARMED (said, never passed).
+		const leg = (want, setup, undo, during = null) => {
+			const r = { armed: false, got: "", row: { level: -1, text: "" }, out: "", extra: null }
+			try {
+				setup(); r.got = probe(); r.armed = r.got === want
+				if (r.armed) { r.row = rowOf(run(true), "status"); r.out = closeOf().stdout || ""; if (during) r.extra = during() }
+			} finally { undo() }
+			return r
+		}
+		const lock = mkdtempSync(join(tmpdir(), "comm-status-lock-"))
+		const asideOn = () => renameSync(sp, side), asideOff = () => renameSync(side, sp)
+		// 1. the file itself at mode 000 (EACCES). While it is armed: a close with EVERY non-green row acked, as literal argv, must still refuse (S2).
+		const eacces = leg("EACCES", () => chmodSync(sp, 0o000), () => chmodSync(sp, mode), () => {
+			const acked = runAt(pkg, false).rows.filter((x) => x.label && x.label !== "close" && x.level !== OK).map((x) => x.label)
+			const before = lastClose()
+			const c = closeOf(acked.flatMap((l) => ["--ack", `${l}=held by the arm`]))
+			return { acked, before, after: lastClose(), status: c.status, out: c.stdout || "" }
+		})
+		const modeBack = (statSync(sp).mode & 0o7777) === mode
+		// 2. a link into a mode-000 directory (EACCES through the path): a path test says "absent" here (S1).
+		const target = join(lock, "real.md")
+		const linked = leg("EACCES", () => { writeFileSync(target, "# STATUS\n"); asideOn(); symlinkSync(target, sp); chmodSync(lock, 0o000) },
+			() => { quiet(() => chmodSync(lock, 0o700)); quiet(() => rmSync(sp, { force: true })); quiet(asideOff) })
+		// 3. a directory where the file should be (EISDIR): no read bit to restore, so no chmod anywhere (S3).
+		const isdir = leg("EISDIR", () => { asideOn(); mkdirSync(sp) }, () => { quiet(() => rmSync(sp, { recursive: true, force: true })); quiet(asideOff) })
+		quiet(() => rmSync(lock, { recursive: true, force: true }))
+		const named = (r, code) => r.armed && r.row.level === RED && r.row.text.includes(`is here and UNREADABLE (${code})`)
+		const said = (r, code) => r.out.includes(`NOT CLOSED - STATUS.md cannot be read (${code})`) && !/carries no `## ▶ NEXT`/.test(r.out)
+		const chmodIn = (r) => /chmod/.test(r.row.text) || /chmod/.test(r.out)
+		const x = eacces.extra || { acked: [], before: "?", after: "?", status: -1, out: "" }
+		const refused = eacces.armed && x.acked.includes("status") && x.status !== 0 && x.after === x.before && !/✓ CLOSED/.test(x.out) && /NOT CLOSED - STATUS\.md cannot be read/.test(x.out)
+		const armed = eacces.armed && linked.armed && isdir.armed
 		ran--; assert("status: an unreadable STATUS.md is said, not a crash",
-			armed && ctl.level !== -1 && !/UNREADABLE/.test(ctl.text) && blocked.level === RED && /is here and UNREADABLE \(EACCES\)/.test(blocked.text) &&
-			/NOT CLOSED - STATUS\.md cannot be read \(EACCES\)/.test(out) && !/carries no `## ▶ NEXT`/.test(out),
-			!armed ? "NOT ARMED: STATUS.md still reads at mode 000 (root?) - this arm measured nothing"
-				: `readable (control) -> ${LV[ctl.level]} "${ctl.text.slice(0, 50)}"; mode 000 -> ${LV[blocked.level]} ` +
-				  `${blocked.text ? `"${blocked.text.slice(0, 60)}"` : "(no row: the boot did not run)"} (want RED, says unreadable); ` +
-				  `the close names the read=${/cannot be read \(EACCES\)/.test(out)}, claims no NEXT=${/carries no `## ▶ NEXT`/.test(out)}`)
+			armed && ctl.level !== -1 && !/UNREADABLE/.test(ctl.text) && named(eacces, "EACCES") && said(eacces, "EACCES") &&
+			/chmod u\+r STATUS\.md/.test(eacces.row.text) && /chmod u\+r STATUS\.md/.test(eacces.out) && modeBack && refused &&
+			named(linked, "EACCES") && said(linked, "EACCES") && named(isdir, "EISDIR") && said(isdir, "EISDIR") && !chmodIn(isdir),
+			!armed ? `NOT ARMED: mode 000 -> ${eacces.got || "reads"}, link into mode-000 dir -> ${linked.got || "reads"}, directory -> ${isdir.got || "reads"} ` +
+				"(root? want EACCES, EACCES, EISDIR) - this arm measured nothing"
+				: `readable (control) -> ${LV[ctl.level]} "${ctl.text.slice(0, 40)}"; mode 000 -> ${LV[eacces.row.level]} named=${named(eacces, "EACCES")} ` +
+				  `closeNamesRead=${said(eacces, "EACCES")} chmodNamed=${/chmod u\+r STATUS\.md/.test(eacces.row.text) && /chmod u\+r STATUS\.md/.test(eacces.out)} modeBack=${modeBack}; ` +
+				  `all-acked close(${x.acked.length} acked): exit=${x.status} lastCloseUnchanged=${x.after === x.before} refused=${refused}; ` +
+				  `link: ${LV[linked.row.level]} named=${named(linked, "EACCES")} closeNamesRead=${said(linked, "EACCES")}; ` +
+				  `dir: ${LV[isdir.row.level]} named=${named(isdir, "EISDIR")} closeNamesRead=${said(isdir, "EISDIR")} chmodTextAnywhere=${chmodIn(isdir)}`)
 	}
 
 	// ══ THE REAL SUITE: the two arms whose property IS test/attack.mjs's verdict (LESSONS.md §19) ══════════════════
