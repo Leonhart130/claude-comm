@@ -16005,4 +16005,193 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		`armed=${armedAdd156}; addByLinkSpelledDirAccepted=${linkAdd156}; reallyOutsideStillRefused=${outRefused156}; relativeDirThroughALinkStoredInsideTheRoot=${relInOK156}; ` +
 		`inProjectLinkToTheOutsideStoredAsGiven=${asGiven156}; rosterBytesDoNotDependOnTheRootsSpelling=${spellingFree156}`)
 }
+
+// A158 — INSTALL READS ITS ARGUMENTS: ONE ROOT WHEREVER IT STANDS, AND NOTHING IT DOES NOT READ (review root-spelling-1 N10; review flag-root-1
+// B1, S1-S3; CHECK-fix1 CS1-CS3, CN1, CN2, CN4; CHECK-fix2 CS1-2, CS2-2, CS3-2, CN-2; CHECK-fix3 CS1-3, CN1-3; CHECK-fix4 CS1-4, CN1-4, CN2-4; CHECK-fix5 CS1-5, CN1-5; CHECK-fix6 CN1-6, CN2-6, CN3-6; CHECK-fix7 CS1-7; CHECK-fix8 CN1-8; CHECK-fix9 CN1-9). The root used to be argv[2] whatever it held, and every argument install does not read was
+// ignored in silence: `--check` judged `<cwd>/--check`, `. --check B` checked `.`, `--dry-run` ran a full install, `--add-agent` with no value
+// ran a plain one. A first fix printed a line with `.` in front, and `--check B` followed from another project then judged THAT project and
+// printed green. Its fix round 1 parsed the arguments but left three other readers of argv beside the parse, and they disagreed on two inputs
+// (CS1, CS3). Each property below is measured on its own input, and the red names which one broke:
+//   rootAfterTheOptionIsTheRoot   `--check B` typed in an installed A, B DRIFTED: B's verdict (exit and drift equal to `B --check`), not A's green;
+//   addAgentReachesTheNamedRoot   `--add-agent x B` typed in A: B's roster gains x, A's config bytes unchanged and no A/x;
+//   aSecondRootIsRefused          `A B --check`: exit 2, nothing written in either - BYTES AND MTIMES, not names: an install on an installed
+//                                 project rewrites .comm/INSTALLED.json under the same name (CN2);
+//   anUnknownOptionIsRefused      `--dry-run`, `-h`, `--release=x` in a never-installed C, and `C --dry-run` with the option AFTER the root (the
+//                                 README's own root-first form: a parse skipping options after a root SURVIVED the arm, CS2): exit 2 each, C unchanged.
+//                                 Run by their own kit copy, its CHANGELOG measured: on PKG a parse accepting `--release=<label>` stamped the
+//                                 tree under test before the arm went red (CHECK-fix3 CS1-3);
+//   addAgentWithoutAValueRefused  `B --add-agent` (and `--add-agent --check`): exit 2, B's roster unchanged;
+//   bareCheckIsTheCwd             `--check` alone typed in A: A's own verdict (exit 0, in sync) - the cwd, as `install.mjs` alone always was;
+//   releaseKeepsItsOwnPath        `--release` alone (on the kit COPY below): its own "needs a label" refusal, not the parser's;
+//   anEmptyArgumentIsRefused      `B --add-agent ""` (fix round 1 consumed it in the parse and a second reader dropped it: a plain install ran,
+//                                 CS1) and `"" --check` typed in A (an unset "$ROOT": it judged the cwd, CN4): exit 2 with the PARSE's refusal,
+//                                 B unchanged. The empty NAME is refused again further down by the agent-name rule, but only after the
+//                                 project is read: the parse's message is what says it was refused before;
+//   releaseTakesNothingBeside     `--check --release L`, `--release L B`, `--release L --release M`, `--release L --add-agent x`: the parser's refusal
+//                                 AND nothing stamped (CS3: `--check --release L` stamped the kit's CHANGELOG, --check dropped in silence).
+//                                 🔴 EVERY run of A158 is a kit-shaped file in the scratch (a COPY of the kit: install.mjs, bin/, a CHANGELOG of its own
+//                                 whose print is not the bus's; or the env probe), never PKG's install.mjs - `inst158` throws by the REAL path of the file that runs. Rounds 3-5
+//                                 each found one more input by which PKG's own install wrote the tree under test (--release, --release=x, a root
+//                                 resolved from the kit's folder: CHECK-fix4 CS1-4): PKG's install.mjs no longer runs at all. The ENVIRONMENT was the next input (a root read
+//                                 from the inherited PWD, CHECK-fix5 CS1-5): each child gets an allowlisted env. PWD is a DECOY inside the scratch,
+//                                 never the child's cwd, so a root read from PWD is a leg that goes red (CHECK-fix6 CN2-6); the allowlist is itself
+//                                 measured by a child that prints its env (CN1-6). What A158 fences is a write into PKG by the
+//                                 install it runs (a kit copy, by real path) and by its env; argv names only scratch paths, by construction,
+//                                 NOT checked (CHECK-fix8 CN1-8). What it does NOT do: detect a write through a door not yet found (an install mutant that
+//                                 writes an absolute path it computes itself, or reads /proc/<ppid>) - no arm here does. A PKG snapshot was built in
+//                                 fix 7 and REMOVED in fix 8: on a live tree it reddened with no code change (CHECK-fix7 CS1-7). Before that: a broken parse on PKG would stamp the tree under test, which is the repo when
+//                                 boot runs the gate (CHECK-fix2 CS1-2 measured it, a duplicate newest heading, with the duplicate refusal
+//                                 cut and a bus change not yet released). On the copy a stamp is REALLY possible, so the arm measures the harm
+//                                 itself; its control, `--release ctl.1` alone stamping, runs on a SECOND fresh copy: on the same copy a broken
+//                                 parse's own stamp made the control read "bus unchanged", and the arm printed NOT ARMED for a measured harm (form D);
+//   aSubfolderNamesItsProject     `--check` typed in A/sub and in A/sub/deep, and `--check` on a LINK to A/sub given as the root: exit 1 naming A,
+//                                 the FIRST run: line is A's install (`comm.mjs init` first would make a bus nested in an agent's folder: N1,
+//                                 CN1; followed through the link it made one, CHECK-fix2 CS2-2), no .comm made; `--add-agent y` typed in
+//                                 A/sub: "give A as the root" and NO run: line (A's plain install, run as printed, dropped the agent: CS3-2).
+//                                 Its control, `--check` in a folder with no project above, still gives the init line first. The nested-bus hint
+//                                 is said SECOND in each (dropping it survived round 3: CHECK-fix3 CN1-3);
+//   envIsTheAllowlist             a child run through `inst158` prints its env: exactly PATH, HOME (the scratch's) and PWD (D158, the decoy `S158/decoy`) - the
+//                                 env fence measured, red if `env: env158()` is dropped (CHECK-fix6 CN1-6);
+//   aMissingRootSaysSo            `A/typo --check` (a root that does not exist, inside A): "it does not exist, and would be inside the project at A",
+//                                 A's line first, NO nested-bus hint, nothing made. Armed: A installed and A/typo absent (CHECK-fix2 CN-1's fix had no arm).
+// A CONTROL INSIDE A CONJUNCT that does not hold prints NOT ARMED with its reason (CHECK-fix2 CN-2: TMPDIR inside a project puts a project
+// above the "no project above" folder; the property was not measured, not failed).
+// POSITIVE CONTROLS: the env probe ran and printed (envProbeArmed); A and B install with exit 0; `A --check` is 0; `B --check` is 1 with a drift line after B's file is removed (the drift
+// the first property must report is really there).
+{
+	const T158 = 30000
+	const S158 = realpathSync(mkdtempSync(join(tmpdir(), "comm-attack-flagroot-")))
+	atExit(() => { try { rmSync(S158, { recursive: true, force: true }) } catch {} })
+	const proj158 = (n) => {
+		const P = join(S158, n)
+		mkdirSync(join(P, ".comm"), { recursive: true })
+		writeFileSync(join(P, ".comm", "config.json"), JSON.stringify({ leader: "boss", agents: { boss: "." } }))
+		return P
+	}
+	const A = proj158("A"), B = proj158("B"), C = proj158("C"), N = join(S158, "N"), sub = join(A, "sub")
+	mkdirSync(N)
+	// ONE runner, and it never runs PKG's install.mjs: `K` is a kit-shaped file in the scratch (a COPY of the kit, kit158 below, or the env probe), by the REAL path of the file that runs, or it throws.
+	// PKG is only the source of the copies. Any install by PKG's own install.mjs can write the tree under test under a mutant: `--release=x`
+	// stamped its CHANGELOG (CHECK-fix3 CS1-3), a root resolved from the kit's folder added an agent and rewrote .claude/settings.json in a tree
+	// with its own bus (CHECK-fix4 CS1-4), and a guard comparing PKG's string let `join(PKG, ".")` through (CN2-4). The REAL path of the FILE that
+	// runs, not of its folder: a kit whose install.mjs links to PKG's stamped PKG (CHECK-fix5 CN1-5). And the ENVIRONMENT is an input too: every
+	// child inherited the suite's PWD, and a root read from it installed into the tree the suite was launched from (CHECK-fix5 CS1-5). So each
+	// child gets an ALLOWLISTED env: PATH, a HOME inside the scratch (install reads ~/.claude/settings.json), and PWD = a decoy folder in the scratch. Nothing else.
+	// PWD is a DECOY: a folder inside the scratch that is never a child's cwd, so a root read from PWD instead of the cwd is a different root and
+	// a leg goes red (CHECK-fix6 CN2-6: with PWD = cwd the mutant `pwd-root` was equivalent by construction, and a real defect for any caller that
+	// spawns install with a cwd and an inherited stale PWD, as boot and mutate do). The decoy is empty and harmless: a read of it writes nothing.
+	const H158 = join(S158, "home"); mkdirSync(H158)
+	const D158 = join(S158, "decoy"); mkdirSync(D158)
+	const env158 = () => ({ PATH: process.env.PATH || "/usr/bin:/bin", HOME: H158, PWD: D158 })
+	const inst158 = (K, cwd, ...args) => {
+		if (!realpathSync(join(K, "install.mjs")).startsWith(S158 + "/")) throw new Error(`A158: '${join(K, "install.mjs")}' is not a kit copy inside ${S158} - A158 never runs PKG's install.mjs (CHECK-fix4 CS1-4, CHECK-fix5 CN1-5)`)
+		const x = spawnSync(process.execPath, [join(K, "install.mjs"), ...args], { cwd, env: env158(), encoding: "utf8", timeout: T158, killSignal: "SIGKILL" })
+		return { status: x.status, out: `${x.stdout || ""}${x.stderr || ""}`, drift: (/^claude-comm-drift: (.*)$/m.exec(x.stdout || "") || [])[1] || null }
+	}
+	// the kit COPIES every run below uses (A40, A81, A136 do the same): a stamp or an install there is real and harms nothing. Made at arm time,
+	// so a mutant applied to PKG's install.mjs is in each copy.
+	const kit158 = (n) => {
+		const K = join(S158, n)
+		mkdirSync(K); cpSync(join(PKG, "install.mjs"), join(K, "install.mjs")); cpSync(join(PKG, "bin"), join(K, "bin"), { recursive: true })
+		writeFileSync(join(K, "CHANGELOG.md"), "# notes\n\n## old.1 — bus print `000000000000` — 2026-01-01\n\n- the old one\n")
+		return K
+	}
+	const KI158 = kit158("kitinst"), run158 = (cwd, ...args) => inst158(KI158, cwd, ...args)
+	// every file's path, mtime and content hash (a link: its mtime, never followed): an overwrite with identical names is seen (CN2)
+	const snap158 = (P) => {
+		const n = []
+		const walk = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) {
+			const f = join(d, e.name)
+			if (e.isDirectory()) { walk(f); continue }
+			const st = lstatSync(f)
+			n.push(`${f} ${st.mtimeMs} ${st.isSymbolicLink() ? "link" : createHash("sha256").update(readFileSync(f)).digest("hex")}`)
+		} }
+		walk(P); return JSON.stringify(n.sort())
+	}
+	const cfg158 = (P) => readFileSync(join(P, ".comm", "config.json"), "utf8")
+	const firstRun158 = (r) => (/^ {2}run:.*$/m.exec(r.out) || [""])[0]
+	const instA = run158(S158, A), instB = run158(S158, B)
+	mkdirSync(sub)                          // an agent-like folder inside A, made after A's install
+	rmSync(join(B, ".comm", "README.md"))   // B drifts by one generated file
+	const ctlA = run158(S158, A, "--check"), ctlB = run158(S158, B, "--check")
+	const armed158 = instA.status === 0 && instB.status === 0 && ctlA.status === 0 && ctlB.status === 1 && ctlB.drift !== null
+	const cfgA0 = cfg158(A), cfgB0 = cfg158(B), snapC0 = snap158(C)
+	const after = run158(A, "--check", B)
+	const rootAfter = after.status === ctlB.status && after.drift === ctlB.drift && after.drift !== null
+	const add = run158(A, "--add-agent", "x", B)
+	let rosterB = {}; try { rosterB = JSON.parse(cfg158(B)).agents } catch {}
+	const addReaches = add.status === 0 && rosterB.x === "x" && cfg158(A) === cfgA0 && !existsSync(join(A, "x"))
+	const cfgB1 = cfg158(B), snapA1 = snap158(A), snapB1 = snap158(B)
+	const two = run158(S158, A, B, "--check")
+	const twoRefused = two.status === 2 && /2 roots given/.test(two.out) && snap158(A) === snapA1 && snap158(B) === snapB1
+	const KU158 = kit158("kitunk"), CLU158 = join(KU158, "CHANGELOG.md"), clU0 = readFileSync(CLU158, "utf8")
+	const unknown = [["--dry-run", C, ["--dry-run"]], ["-h", C, ["-h"]], ["--release=x", C, ["--release=x"]], ["--dry-run", S158, [C, "--dry-run"], "C --dry-run"]]
+		.map(([o, cwd, args, shown]) => ({ o, shown: shown || o, r: inst158(KU158, cwd, ...args) }))
+	const unknownRefused = unknown.every(({ o, r }) => r.status === 2 && r.out.includes(`'${o}' is not an option install knows`)) && snap158(C) === snapC0 && readFileSync(CLU158, "utf8") === clU0
+	const noVal = run158(S158, B, "--add-agent"), noValOpt = run158(S158, B, "--add-agent", "--check")
+	const noValueRefused = noVal.status === 2 && noValOpt.status === 2 && /--add-agent needs <name>/.test(noVal.out) && /--add-agent needs <name>/.test(noValOpt.out) && cfg158(B) === cfgB1
+	const bare = run158(A, "--check")
+	const bareIsCwd = bare.status === 0 && /in sync/.test(bare.out)
+	const snapB2 = snap158(B)
+	const emptyVal = run158(S158, B, "--add-agent", ""), emptyRoot = run158(A, "", "--check")
+	const emptyRefused = emptyVal.status === 2 && /--add-agent needs <name>\[=<dir>\] after it, not an empty argument/.test(emptyVal.out) && snap158(B) === snapB2 &&
+		emptyRoot.status === 2 && /an empty argument where the project's root goes/.test(emptyRoot.out)
+	const K158 = kit158("kit"), KC158 = kit158("kitctl"), CL158 = join(K158, "CHANGELOG.md")
+	const relIn = (K, ...args) => inst158(K, S158, ...args)
+	const relK = (...args) => relIn(K158, ...args)
+	const cl0 = readFileSync(CL158, "utf8")
+	const rel158 = relK("--release")
+	const releaseOwn = rel158.status === 2 && /--release needs a label/.test(rel158.out) && !/is not an option install knows/.test(rel158.out) && readFileSync(CL158, "utf8") === cl0
+	const besides = [["--check", "--release", "b.1"], ["--release", "b.2", B], ["--release", "b.3", "--release", "b.4"], ["--release", "b.5", "--add-agent", "x"]]
+		.map((args) => ({ args, r: relK(...args) }))
+	const besideRefused = ({ r }) => r.status === 2 && /--release takes its label and nothing else|--release given twice/.test(r.out)
+	const cl1 = readFileSync(CL158, "utf8")
+	const relCtl = relIn(KC158, "--release", "ctl.1")
+	const relCtlOK = relCtl.status === 0 && /ctl\.1 stamped/.test(relCtl.out) && /^## ctl\.1 — bus print/m.test(readFileSync(join(KC158, "CHANGELOG.md"), "utf8"))
+	const releaseAlone = relCtlOK && besides.every(besideRefused) && cl1 === cl0
+	const subCtl = run158(N, "--check")
+	const subCtlOK = subCtl.status === 1 && /comm\.mjs' init/.test(firstRun158(subCtl))
+	const deep = join(sub, "deep"), links = join(S158, "links"), subL = join(links, "subL")
+	mkdirSync(deep); mkdirSync(links); symlinkSync(sub, subL)
+	const snapA2 = snap158(A)
+	const names158 = (r) => r.status === 1 && r.out.includes(`inside the project at ${A}`) && firstRun158(r).includes(`'${A}' --check`) && !/comm\.mjs/.test(firstRun158(r)) &&
+		r.out.indexOf("(only to make this folder a SECOND project") > r.out.indexOf(firstRun158(r)) &&   // the hint, said SECOND (CHECK-fix3 CN1-3, CHECK-fix4 CN1-4)
+		/only to make this folder a SECOND project, its own bus nested inside that one: cd .* init\)/.test(r.out)
+	const subRuns = [["A/sub", run158(sub, "--check")], ["A/sub/deep", run158(deep, "--check")], ["links/subL -> A/sub, given as the root", run158(S158, subL, "--check")]]
+	const subAdd = run158(sub, "--add-agent", "y")
+	const subAddOK = subAdd.status === 1 && subAdd.out.includes(`give '${A}' as the root`) && firstRun158(subAdd) === ""
+	const subNames = subCtlOK && subRuns.every(([, r]) => names158(r)) && subAddOK && snap158(A) === snapA2 && !existsSync(join(sub, ".comm")) && !existsSync(join(deep, ".comm"))
+	// a root that does NOT exist inside A (a typo): "it does not exist", A's install line, and NO nested-bus hint - there is nothing to make a
+	// project of (CHECK-fix2 CN-1, fixed in round 3 without an arm; CHECK-fix3 CN1-3 measured its survivor). Armed: A installed, typo absent.
+	const typoP = join(A, "typo"), typoArmed = armed158 && !existsSync(typoP), typo = run158(S158, typoP, "--check")
+	const missingSaid = typo.status === 1 && typo.out.includes(`${typoP}: it does not exist, and would be inside the project at ${A}`) &&
+		firstRun158(typo).includes(`'${A}' --check`) && !/SECOND project|comm\.mjs' init/.test(typo.out) && !existsSync(typoP)
+	const first158 = (r) => JSON.stringify(r.out.trim().split("\n")[0].slice(0, 90))
+	// the env fence, measured (CHECK-fix6 CN1-6): a kit-shaped file in the scratch prints its OWN environment, run through the one runner.
+	// The keys are exactly PATH, HOME, PWD; HOME is the scratch home, PWD the decoy. Deleting `env: env158()` from inst158 reddens it.
+	const KE158 = join(S158, "kitenv"); mkdirSync(KE158); writeFileSync(join(KE158, "install.mjs"), "process.stdout.write(JSON.stringify(process.env))\n")
+	const envRun = inst158(KE158, S158)
+	let envSeen = null; try { envSeen = JSON.parse(envRun.out) } catch {}
+	const envArmed = envRun.status === 0 && envSeen !== null
+	const envIsAllowlist = envArmed && JSON.stringify(Object.keys(envSeen).sort()) === JSON.stringify(["HOME", "PATH", "PWD"]) && envSeen.HOME === H158 && envSeen.PWD === D158
+	check("A158 install reads ONE root wherever it stands and refuses what it does not read: `--check B` judges B (not the folder it is typed in), `--add-agent x B` writes B, a second root, an unknown option (before or after a root), an empty argument and --add-agent without a value are refused with nothing written, `--check` alone is the cwd, --release keeps its own path and takes nothing beside its label, a folder inside a project names that project",
+		armed158 && envIsAllowlist && rootAfter && addReaches && twoRefused && unknownRefused && noValueRefused && bareIsCwd && releaseOwn && emptyRefused && releaseAlone && subNames && typoArmed && missingSaid,
+		`${armed158 ? "" : `NOT ARMED (installs ${instA.status}/${instB.status}, A --check ${ctlA.status}, B --check ${ctlB.status} drift ${ctlB.drift}) - `}` +
+		`'--check B' typed in A -> exit ${after.status}, drift ${after.drift} (B --check: exit ${ctlB.status}, drift ${ctlB.drift}); ` +
+		`'--add-agent x B' typed in A -> exit ${add.status}, B's roster x=${JSON.stringify(rosterB.x)}, A's config unchanged=${cfg158(A) === cfgA0}, A/x made=${existsSync(join(A, "x"))}; ` +
+		`'A B --check' -> exit ${two.status} ${first158(two)}; ` +
+		`on a kit copy: ${unknown.map(({ shown, r }) => `'${shown}' -> exit ${r.status}`).join(", ")}, C unchanged=${snap158(C) === snapC0}, that copy's CHANGELOG unchanged=${readFileSync(CLU158, "utf8") === clU0}; ` +
+		`'B --add-agent' -> exit ${noVal.status}, 'B --add-agent --check' -> exit ${noValOpt.status}; '--check' typed in A -> exit ${bare.status}; '--release' alone -> exit ${rel158.status} ${first158(rel158)}; ` +
+		`'B --add-agent ""' -> exit ${emptyVal.status} ${first158(emptyVal)}, B unchanged=${snap158(B) === snapB2}; '"" --check' typed in A -> exit ${emptyRoot.status} ${first158(emptyRoot)}; ` +
+		`on the kit copy: ${besides.map(({ args, r }) => `'${args.map((a) => a === B ? "B" : a).join(" ")}' -> exit ${r.status}`).join(", ")}, its CHANGELOG unchanged=${cl1 === cl0}; ` +
+		`${relCtlOK ? "" : "RELEASE CONTROL NOT ARMED (no stamp on a fresh copy: a stamp above could not have been seen) - "}control '--release ctl.1' alone on a fresh copy -> exit ${relCtl.status} ${first158(relCtl)}; ` +
+		`${subCtlOK ? "" : "SUBFOLDER CONTROL NOT ARMED (a project above the scratch folder - TMPDIR inside a project?) - "}control '--check' in a folder with no project above -> exit ${subCtl.status}, first run: ${JSON.stringify(firstRun158(subCtl).slice(0, 60))}; ` +
+		`${subRuns.map(([w, r]) => `'--check' in ${w} -> exit ${r.status}, first run: ${JSON.stringify(firstRun158(r).slice(-40))}`).join("; ")}; '--add-agent y' in A/sub -> exit ${subAdd.status}, run: line ${JSON.stringify(firstRun158(subAdd).slice(-40))}; A unchanged=${snap158(A) === snapA2}, sub/.comm made=${existsSync(join(sub, ".comm"))}; ` +
+		`${envArmed ? "" : "ENV PROBE NOT ARMED (the kit-shaped file did not print JSON) - "}the child's env keys: ${JSON.stringify(envSeen && Object.keys(envSeen).sort())}; ` +
+		`armed=${armed158}; rootAfterTheOptionIsTheRoot=${rootAfter}; addAgentReachesTheNamedRoot=${addReaches}; aSecondRootIsRefused=${twoRefused}; ` +
+		`anUnknownOptionIsRefused=${unknownRefused}; addAgentWithoutAValueRefused=${noValueRefused}; bareCheckIsTheCwd=${bareIsCwd}; releaseKeepsItsOwnPath=${releaseOwn}; ` +
+		`anEmptyArgumentIsRefused=${emptyRefused}; releaseControl=${relCtlOK}; releaseTakesNothingBeside=${releaseAlone}; subfolderControl=${subCtlOK}; aSubfolderNamesItsProject=${subNames}; ` +
+		`'A/typo --check' -> exit ${typo.status} ${first158(typo)}; missingRootArmed=${typoArmed}; aMissingRootSaysSo=${missingSaid}; ` +
+		`envProbeArmed=${envArmed}; envIsTheAllowlist=${envIsAllowlist}`)
+}
 finish(null)
