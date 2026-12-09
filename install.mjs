@@ -14,7 +14,7 @@
  * moved, cloned, or a hook is invoked from a subdirectory.
  */
 import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, renameSync, unlinkSync, readdirSync, readlinkSync, realpathSync, lstatSync } from "node:fs"
-import { join, dirname, resolve, sep, relative } from "node:path"
+import { join, dirname, resolve, sep, relative, basename } from "node:path"
 import { fileURLToPath } from "node:url"
 import { randomBytes, createHash } from "node:crypto"
 // Only for the git question below: this file already spawns nothing else, and it is the
@@ -29,6 +29,31 @@ import { configFaults } from "./bin/team.mjs"
 const HERE = dirname(fileURLToPath(import.meta.url))
 const CHECK = process.argv.includes("--check")
 const ROOT = resolve(process.argv[2] || process.cwd())
+// THE ROOT AS WRITTEN INTO FILES (FINDINGS.md#root-spelling, TRIAGE-linked-A142 P1). ROOT is lexical: `~/Dev/proj` through a link
+// and the real path of the same folder are two spellings, and `node install.mjs .` already gives the real one (process.cwd() is
+// realpathed). The root is written into exactly two generated files - .comm/README.md (NOTICE) and the leader's SKILL.md
+// (--add-agent line, and the relative paths of every agent's skill) - and --check compares bytes, so a project installed by one
+// spelling read DRIFT by the other while current, and the printed fix: only moved the red. Every byte install WRITES is a function
+// of the project, so those files get FILE_ROOT, the realpath. The lines install PRINTS keep ROOT, the spelling the user gave, EXCEPT
+// the ones that already print a realpath on purpose (the nested/alias prose, the optional line, claude-comm-nested's bus): round 10
+// chose that for the "it is a link" lines. Under canonical files `--check` agrees by either spelling, so a printed line in the
+// given spelling is right. canonRoot is a function DECLARATION so `--release` hashes it (busPrint): a change to it alone is a change
+// to the README of every linked tree, and must not be refused as "the bus has not changed".
+// If realpathSync throws (root missing or unreadable) the answer is the root as given: no file is written then - the refusal at
+// "no .comm/config.json" below runs before the first write() and an unreadable root cannot show that file either.
+function canonRoot(root) { try { return realpathSync(root) } catch { return root } }
+const FILE_ROOT = canonRoot(ROOT)
+// A path that may not exist yet (--add-agent's dir) on canonical spellings: the realpath of its deepest existing ancestor, then the rest.
+// A dangling link counts as not existing (realpath throws): its name is appended as given.
+function canonPath(p) {
+	const rest = []
+	for (let d = p; ; ) {
+		try { return join(realpathSync(d), ...rest) } catch {}
+		const up = dirname(d)
+		if (up === d) return p
+		rest.unshift(basename(d)); d = up
+	}
+}
 
 /**
  * `--add-agent <name>[=<dir>]`, repeatable — SETTING UP A NEW EXPERT IN ONE COMMAND.
@@ -1270,7 +1295,11 @@ function busPrint() {
 	// Review #15 §6: the NOTICE (`.comm/README.md`, every tree) was still outside, and still said what `.4` corrected.
 	// And its callee (REVIEW-notice-cut-8 N2): NOTICE quotes every path through `shq` since round 8, so an edit to `shq` alone
 	// changes the README of any root holding a quote and was refused as "the bus has not changed". A function DECLARATION, below.
-	for (const fn of [SKILL, withHooks, hookCommand, NOTICE, shq]) h.update(String(fn))
+	// canonRoot (root-spelling): the root's canonical spelling, written into the README and the skills. RESIDUAL, not hashed: the line
+	// `const FILE_ROOT = canonRoot(ROOT)` and the call site `NOTICE(HERE, FILE_ROOT)` (an argument is not part of a function's source), so
+	// putting ROOT back at that one call site alone changes every linked tree's README and is refused as "the bus has not changed"
+	// (measured by review root-spelling-1: print unchanged). A155-style limits are named, not closed: A156 is what reddens on it.
+	for (const fn of [SKILL, withHooks, hookCommand, NOTICE, shq, canonRoot]) h.update(String(fn))
 	h.update(PRETTIER_IGNORED.join("\n")); h.update(GITIGNORE_BLOCK)
 	return h.digest("hex").slice(0, 12)
 }
@@ -1375,8 +1404,11 @@ if (ADD.length) {
 		}
 		const abs = resolve(ROOT, dir)
 		// CONTAINMENT: a directory outside the project is not this project's agent, and the
-		// hook stub resolves identity from where it SITS.
-		if (abs !== ROOT && !abs.startsWith(ROOT + sep)) {
+		// hook stub resolves identity from where it SITS. Lexical OR canonical (review root-spelling-1 N6): the line a leader copies
+		// from its skill names the REAL root, so a dir in the link spelling of the same folder is inside it, not "outside". Canonical
+		// only ADDS to what is accepted: a dir lexically inside stays accepted as before.
+		const cabs = canonPath(abs)
+		if (abs !== ROOT && !abs.startsWith(ROOT + sep) && cabs !== FILE_ROOT && !cabs.startsWith(FILE_ROOT + sep)) {
 			console.error(`✗ ${abs} is outside ${ROOT} — an agent's directory must live inside the project`); process.exit(2)
 		}
 		const existing = cfg.agents[id]
@@ -1384,7 +1416,7 @@ if (ADD.length) {
 			// Idempotent when it agrees; a REFUSAL when it does not. Silently rewriting the
 			// path of an agent that already has mail is the stranding this command exists to
 			// avoid, and it would look like success.
-			if (resolve(ROOT, existing) !== abs) {
+			if (resolve(ROOT, existing) !== abs && canonPath(resolve(ROOT, existing)) !== cabs) {
 				console.error(`✗ "${id}" is already on the roster at ${JSON.stringify(existing)}.\n` +
 					`  Moving an agent that may have mail waiting is not what this command does — its inbox\n` +
 					`  would stay addressed to the old entry. Edit .comm/config.json deliberately if you mean it.`)
@@ -1393,7 +1425,17 @@ if (ADD.length) {
 			console.log(`  · ${id} is already on the roster at ${existing}`)
 			continue
 		}
-		cfg.agents[id] = dir === "." ? "." : dir
+		// WHAT THE ROSTER HOLDS (review root-spelling-1 N7, check-1 B1/N1, check-2 N2): the dir as given, EXCEPT when its canonical form differs from
+		// the given dir RESOLVED FROM THE CANONICAL ROOT (not from ROOT: when the root is given by a link `abs` is in the link spelling and would differ
+		// for every dir, rewriting `./sub/new/` to `sub/new` and so making config.json's bytes a function of the root's spelling) AND lies inside the
+		// canonical root: then that, relative to it. Why "canonical when it differs and is inside": a stub finds the project from where its .claude
+		// REALLY sits, so a dir accepted only because its realpath is inside (a link-spelled absolute dir; a relative one that goes out through a
+		// link and back in, `../link/x`) names, as given, a path that no stub's real location equals - the agent is declared dead by the run that
+		// added it. Stored relative to the canonical root it is the folder the stub is in. "Inside" is the other half: a dir lexically inside that is
+		// a link to the OUTSIDE (an in-project link) has a canonical form outside the root, and storing THAT would put a path in the roster that
+		// leaves the project and no longer names the link a printed choice asks to replace: it stays as given (accepted, then named "not this
+		// project's agent", exactly as before this fix; this change decides nothing about it).
+		cfg.agents[id] = dir === "." ? "." : cabs !== resolve(FILE_ROOT, dir) && (cabs === FILE_ROOT || cabs.startsWith(FILE_ROOT + sep)) ? relative(FILE_ROOT, cabs) || "." : dir
 		mkdirSync(abs, { recursive: true })
 		added.push({ id, dir, abs })
 	}
@@ -1460,7 +1502,7 @@ if (!writeOrder.includes("comm.mjs")) write(join(commDir, "bin", "comm.mjs"), re
 // feedback path that does not exist, so the directory is CREATED here rather than
 // documented and hoped for - a notice naming a directory nobody made is a dangling
 // pointer, which this project holds to be worse than no pointer at all (A27/A28).
-write(join(commDir, "README.md"), NOTICE(HERE, ROOT) + "\n\n" + REFERENCE(HERE) + "\n", results)
+write(join(commDir, "README.md"), NOTICE(HERE, FILE_ROOT) + "\n\n" + REFERENCE(HERE) + "\n", results)
 if (!CHECK) { try { mkdirSync(join(HERE, "exchange", "field", "in"), { recursive: true })
 	mkdirSync(join(HERE, "exchange", "field", "out"), { recursive: true }) } catch {} }
 
@@ -1482,7 +1524,11 @@ function SKILL(ids, agentRoot) {
 	const id = shared ? "<you>" : ids[0]
 	const isLeader = !shared && id === leader
 	const hasLeader = ids.includes(leader), hasExpert = ids.some((a) => a !== leader)
-	const rel = (...f) => relative(agentRoot, join(ROOT, ...f)) || "."
+	// BOTH ENDS ON THE CANONICAL ROOT (review root-spelling-1 S1): `agentRoot` is resolve(ROOT, entry), which for an ABSOLUTE roster entry
+	// does not depend on ROOT while join(ROOT, ...) does, so the written paths changed with the root's spelling. Every id on this folder
+	// names it by an entry that resolves to it (the caller's filter), so the folder is that entry resolved from FILE_ROOT.
+	const home = resolve(FILE_ROOT, cfg.agents[ids[0]] || ".")
+	const rel = (...f) => relative(home, join(FILE_ROOT, ...f)) || "."
 	const C = `node ${rel(".comm", "bin", "comm.mjs")}`
 	const B = rel(".comm", "bin")
 	// NO ROSTER IN HERE: a generated file that lists the experts drifts at every hand edit of config.json (boot's
@@ -1546,7 +1592,7 @@ function SKILL(ids, agentRoot) {
 		"")
 	if (isLeader || (shared && hasLeader)) L.push(
 		shared ? "## If you are the leader: your experts" : "## Your experts", "",
-		`- **Add one:** \`node ${shq(join(HERE, "install.mjs"))} ${shq(ROOT)} --add-agent <name>[=<dir>]\` — folder, roster entry, hooks and inbox.`,
+		`- **Add one:** \`node ${shq(join(HERE, "install.mjs"))} ${shq(FILE_ROOT)} --add-agent <name>[=<dir>]\` — folder, roster entry, hooks and inbox.`,
 		"  Never start a second session in an agent's folder: it IS that agent and will drain its mail. Give it its own folder.",
 		"- **Launch one:** write its brief to a file, then",
 		`  \`node ${B}/launch.mjs <agent> --model <model> --effort <level> --prompt "Read <brief> and start."\``,
@@ -1635,7 +1681,7 @@ function SKILL(ids, agentRoot) {
 // measures, and through a .claude link install wrote another project's files (N2). Now NOTHING is written into such a
 // folder: install names it with the real choices, --check fails on it, and says so on a line of its own for boot
 // (claude-comm-nested). Not followed: a comm-hook.mjs that is itself a link. A142.
-const realRoot = (() => { try { return realpathSync(ROOT) } catch { return ROOT } })()
+const realRoot = FILE_ROOT   // one value (review root-spelling-1 N8): the nested-folder walk and the written bytes read the same root
 const busFrom = (d, stop) => {
 	for (;;) {
 		if (existsSync(join(d, ".comm", "bin", "comm.mjs"))) return d
