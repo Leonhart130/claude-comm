@@ -353,16 +353,17 @@ const spawnSuite = (dir, argv, plant = {}) => spawn(process.execPath, argv, { cw
 // PWD and OLDPWD are reported with their values (paths, not secrets), with PWD's realpath under `$pwdReal` and the child's real cwd under `$cwd`: a PWD whose
 // realpath is not the cwd, or any OLDPWD, is a leak; an absent PWD is refused because boot's world has one, not as a leak.
 const SEEN = "const fs = require('fs'); const e = Object.entries(process.env).filter(([k]) => /^(KITTY_|GIT_|CLAUDE|PWD$|OLDPWD$)/.test(k) && !/^(CLAUDE_COMM_|CLAUDE_CONFIG_DIR$|CLAUDE_PROJECT_DIR$)/.test(k)).map(([k, v]) => [k, /^(KITTY_|GIT_|PWD$|OLDPWD$)/.test(k) ? v : '(set)']); e.push(['$cwd', fs.realpathSync(process.cwd())]); let pr = '(unresolvable)'; try { pr = fs.realpathSync(process.env.PWD) } catch {} e.push(['$pwdReal', pr]); process.stdout.write(JSON.stringify(e))"
+// resolves { seen } or { why }: a child that could not report says WHY (its spawn's code, the 10 s kill, its exit), and the control then
+// refuses for THAT, never as a leak or a blind detector it did not measure (CHECK-fix2 DN1). A failed spawn is a refusal, never a crash (CN1).
 const seenBy = (dir, plant) => new Promise((ok) => {
-	let out = ""
+	let out = "", killed = false
 	const c = spawnSuite(dir, ["-e", SEEN], plant)
-	const t = setTimeout(() => c.kill("SIGKILL"), 10_000)
+	const t = setTimeout(() => { killed = true; c.kill("SIGKILL") }, 10_000)
 	c.stdout.on("data", (d) => { out += d })
-	c.on("close", () => { clearTimeout(t); try { ok(Object.fromEntries(JSON.parse(out))) } catch { ok(null) } })
-	// a spawn that fails (EAGAIN, ENOMEM, a missing cwd) is "the child could not report", a refusal: never an unhandled crash (CHECK-fix1 CN1)
-	c.on("error", () => { clearTimeout(t); ok(null) })
+	c.on("close", (code, sig) => { clearTimeout(t); try { ok({ seen: Object.fromEntries(JSON.parse(out)) }) } catch { ok({ why: killed ? "it did not report in 10 s and was killed" : `it exited ${code ?? sig} without a report (${out.length} B on stdout)` }) } })
+	c.on("error", (e) => { clearTimeout(t); ok({ why: `its spawn failed (${e.code || e.message})` }) })
 })
-const leaks = (seen) => seen === null ? ["the child could not report"] : [
+const leaks = (seen) => [
 	...Object.keys(seen).filter((k) => k.startsWith("KITTY_") && !(k in KITTY_INERT)).map((k) => `${k} is set`),
 	...Object.entries(KITTY_INERT).filter(([k, v]) => seen[k] !== v).map(([k]) => `${k} is not the inert value`),
 	...Object.keys(seen).filter((k) => GIT_WHERE.test(k) || LEADER_SESSION.test(k)).map((k) => `${k} is set`),
@@ -379,8 +380,11 @@ const envControl = async () => {
 	const w = mkdtempSync(join(tmpdir(), "comm-mutate-ctl-")), probe = join(w, "baseline")
 	mkdirSync(probe)
 	try {
-		const real = leaks(await seenBy(probe))
-		const planted = leaks(await seenBy(probe, PLANTED))
+		const clean = await seenBy(probe)
+		if (!clean.seen) return `the control could not run, so nothing was judged - its clean child: ${clean.why}`
+		const dirty = await seenBy(probe, PLANTED)
+		if (!dirty.seen) return `the control could not run, so nothing was judged - its planted child: ${dirty.why}`
+		const real = leaks(clean.seen), planted = leaks(dirty.seen)
 		const missed = Object.keys(PLANTED).filter((k) => !planted.some((l) => l.split(" ")[0] === k))
 		return real.length ? `a suite's environment is not clean: ${real.join("; ")}` : missed.length ? `the leak detector is BLIND to: ${missed.join(", ")}` : ""
 	} finally { rmSync(w, { recursive: true, force: true }) }
