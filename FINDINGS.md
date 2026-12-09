@@ -2791,6 +2791,51 @@ commands (`inbox`, `sent`, `log`) ignored unknown flags harmlessly.
 print the usage and do nothing, and a value after a flag that takes one (`--note "-text"`) is never a flag.
 Every in-repo caller and every field use found (29 + 8 + 7 files) stays inside the lists. Gated by A61.
 
+### 2026-12-09, the same class in the tools that act on a SESSION (work's letter 219; gated by A162)
+
+Work's leader ran `relay.mjs --status --agent x` by mistake (neither flag exists) and the relay ARMED its own session: "armed - 2 s after
+THIS turn ends, window 1 gets /clear", cancelled by hand 5 s later. Same mechanism as above: `has()` / `opt()` / `all()` read only the flags they
+name, so any other is ignored and the default action runs. `comm` (A61) and `pair.mjs` refused since 09-13; the other tools never did.
+
+**Review 1 (fix 1, 12-09): the first build closed the class for dashed tokens only.** A token that did not start with `-` was never looked at:
+`relay.mjs status` and `relay.mjs cancel` armed (`status` is what work's leader wanted), `close.mjs app` took the SELF-close path (a chief that types
+`close.mjs <expert>` closes itself), `wake.mjs app` rang every agent with mail, `boot.mjs fast` ran the 7-minute gate. A flag typed with an en dash,
+an em dash or a minus sign (U+2010-2015, U+2212: autocorrect, a rendered paste) is not `--` either. And one table per tool let a flag of another
+mode through (`relay.mjs --by x` outside `--reap`, `boot.mjs --ack x=y` outside `--close`) and a valued flag with no value (`wake.mjs --agent`, last: every agent rung).
+So each tool now refuses **whatever its parse does not consume**: an unknown flag; a lookalike of `--`, named as that ("an en dash, not --"); a bare word past
+its grammar (`words`: none for relay, close, wake, boot, team, exchange-bell; one for launch, reopen, restart, handoff, restart-signal; two for claim and for ledger's
+`record <event>`); a flag of another mode of the call (relay: `--by` only with `--reap` first, `--guard` / `--say` / `--dry-run` only in the arming, nothing beside `--cancel`;
+boot: `--ack` / `--amended` only with `--close`, `--only` only with `--prove-red`); and, in relay, wake, restart, handoff and boot, a valued flag with no value or whose value
+is a flag (claim and ledger already had it). The value of a valued flag is never read as a flag. `ledger` refuses with ITS usage code, **64** (R8): its 2 stays UNKNOWN.
+leak-check says "unexpected argument" for a token after a mode, which is what it is, and names a dash-like mode.
+
+| tool | acts? | before | now |
+| --- | --- | --- | --- |
+| `relay` | arms a relay, types `/clear` | unknown flag ignored, **armed** (work, 12-09); a bare word too | exit 2: flag, word, lookalike, other mode, eaten value (the tool's own `--after-turn` / `--kept` are spawned by it, not typed: not checked, N3) |
+| `close` | closes a window | ignored | exit 2 (`--verify` / `--after-turn`: its own) |
+| `wake` | rings a window | ignored | exit 2 |
+| `launch` | opens a session | ignored | exit 2 |
+| `reopen` | opens a session, arms a timer | ignored | exit 2 |
+| `restart`, `handoff` | write the handoff, arm the signal | ignored | exit 2 |
+| `exchange-bell` | rings a peer's window | ignored (it had no `--help`: now has) | exit 2, inside `bell()` so a gate reaches it |
+| `claim` | writes / releases a claim | ignored | exit 2 |
+| `team` | `--withdraw` writes `withdrawn.jsonl` | ignored | exit 2 |
+| `ledger`, `restart-signal` | write a log, arm a note (ledger's query mode reads only: same table, one line) | ignored | ledger **64** (its usage code, R8: 2 is UNKNOWN and boot reads it so); restart-signal 2 |
+| `boot` | `--close` writes the close record; a typo of `--fast` ran the 7-minute gate | ignored | exit 2 (and `--help`, which it had not) |
+| `leak-check` | `--install-hooks` writes the four hooks | an unknown MODE already refused (A97); a trailing token after a mode taking none was ignored | exit 2, "unexpected argument"; a dash-like mode is named |
+
+Read, not included: `context` and `usage` (they report; a wrong flag gives a report of the default, never an act), `relay-due`, `session-registry`,
+`who` (library), `relay-guard` (refuses already). `install.mjs` belongs to the `wip/flag-root` branch. Named, not taken: the internal modes (`relay --kept`,
+`--after-turn`, `close --verify`) skip the filter when they are the first token (reachable only by typing the mode, N3); `-h`, `--` and `--x=v` are refused, no caller uses one (N4).
+Shape: `pair.mjs`'s - one function, `refusal()`, copied into each tool (no shared module: `comm.mjs`'s import allowlist (A21) and size (A22) are untouched), before any read of a
+session, a registry, a window or a file.
+**Measured both ways over the same callers:** every tracked file of this repo outside `exchange/` and the 13 field trees (`.comm/config.json` at depth 1-2 beside this
+repo, boot's own rule). Before: 0 refused (nothing was checked). After, flags (an unknown one, a per-mode one, an eaten value, a lookalike): 0 executable callers refused in
+the repo, 0 in the 13 trees, every hit read (prose, comments, a template's escaped backticks); bare words: the first token after each `node ... <tool>.mjs` line is a grammar verb
+or prose in all 40 + 1 175 matches. The A162 control for boot runs a non-fast `boot.mjs` against a fixture root whose `test/attack.mjs` is a stub that writes a marker (0.26 s, 56 MB), so
+`before any action` is measured, not read. Not read by these scans: an argv assembled across lines or through a variable the scan does not alias, a shell variable that expands
+to a flag (2 `$BUSDRY` in the field), and any install outside the 13 trees.
+
 ## `#wake-mid-turn` — `wake` pressed Enter into running turns, and the transcript already knew
 
 **Measured 2026-09-13**, after the `atlas` field counted 18 of 35 doorbells in one day landing *inside* a turn

@@ -5,6 +5,8 @@
  *   node bin/boot.mjs              state + the adversarial gate      (attack 957.5 s on 2026-12-01: heavy, under borne)
  *   node bin/boot.mjs --fast       state only, no gate               (~0.3 s)
  *   node bin/boot.mjs --json       the same rows, machine-readable
+ *   node bin/boot.mjs --root <tree> [--field <dir>] [--only <name>] [--hook]   another tree; where the fields are; one control of --prove-red; the session hook's mode
+ *   node bin/boot.mjs --close [--ack <row>="why"]... [--amended <name>="why"]...   the close: see CLAUDE.md. A flag not listed here, a bare word past these lines, an en dash for "--", a flag of another mode: REFUSED, exit 2, nothing done (A162)
  *   node bin/boot.mjs --stamps     every stamp the `stamps` row finds ahead of its file (read-only; refused beside --close/--prove-red)
  *   node bin/boot.mjs --prove-red  negative control: every row shown able to redden (three real suites; its last
  *                                  length is on the `gate` row, read from the record it writes - never quote a number from here)
@@ -49,6 +51,32 @@ try { ({ configFaults } = await import(new URL("team.mjs", import.meta.url).href
 
 const ARGV = process.argv.slice(2)
 const has = (f) => ARGV.includes(f)
+if (process.argv.includes("--help")) {
+	console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").filter((l) => /^ \*\s{2,}node \S*bin\/[\w-]+\.mjs/.test(l))
+		.map((l) => l.replace(/^ \*\s+/, "").replace(/^node (\.comm\/)?bin\//, "node .comm/bin/")).join("\n"))
+	process.exit(0)
+}
+// An unknown flag REFUSES and does nothing (A162; work's letter 219: `--status --agent x` armed a relay), before any read of a session, a window or a file.
+const KNOWN = new Set(["--fast","--json","--stamps","--prove-red","--hook","--close"]), VALUED = new Set(["--ack","--amended","--field","--only","--root"])
+// What the parse does not consume is refused too, whatever it looks like (A162; fix 1: S1, S3, S4). Nothing is done for: an unknown flag; a lookalike of "--"
+// (U+2010-2015, U+2212: an en dash, an em dash, a minus sign); a bare word past the tool's grammar (`words`); a flag of another mode of this call (`allowed`);
+// a valued flag with no value, or whose value is a flag (`eaten`). The value of a valued flag is never read as a flag.
+const refusal = (tool, argv, { known, valued, words = 0, allowed = null, eaten = false }) => {
+	const why = [], lookalike = (a) => /^[\u2010-\u2015\u2212]/.test(a)
+	let bare = 0
+	argv.forEach((a, i) => {
+		if (valued.has(argv[i - 1])) { if (eaten && a.startsWith("-")) why.push(`${argv[i - 1]} needs a value, and ${a} is a flag`); return }
+		if (lookalike(a)) why.push(`${a} starts with ${a[0] === "\u2013" ? "an en dash" : a[0] === "\u2014" ? "an em dash" : "U+" + a.codePointAt(0).toString(16)}, not "--"`)
+		else if (a.startsWith("-")) { if (!known.has(a) && !valued.has(a)) why.push(`unknown flag ${a}`); else if (allowed && !allowed.has(a)) why.push(`unknown flag ${a} in this call (it belongs to another mode)`) }
+		else if (++bare > words) why.push(`unexpected argument ${a} (this tool takes ${words ? "at most " + words : "no"} bare word${words === 1 ? "" : "s"})`)
+		if (eaten && valued.has(a) && i === argv.length - 1) why.push(`${a} needs a value`)
+	})
+	return why.length ? `${tool}: ${why.join("; ")} - nothing was done. ${tool}.mjs --help\n` : null
+}
+// --ack and --amended are flags of --close, --only of --prove-red: outside their mode they were read by nobody and the full gate ran
+const MODE = new Set([...KNOWN, ...VALUED].filter((f) => !(["--ack", "--amended"].includes(f) && !has("--close")) && !(f === "--only" && !has("--prove-red"))))
+const refused = refusal("boot", ARGV, { known: KNOWN, valued: VALUED, eaten: true, allowed: MODE })
+if (refused) { process.stderr.write(refused); process.exit(2) }
 const opt = (f, d) => { const i = ARGV.indexOf(f); return i >= 0 && ARGV[i + 1] ? ARGV[i + 1] : d }
 
 const SELF = dirname(dirname(fileURLToPath(import.meta.url)))

@@ -7,7 +7,8 @@
  *   node .comm/bin/relay.mjs --guard "<a>" --guard "<b>"         all of them AND the config's must pass: a flag adds
  *   node .comm/bin/relay.mjs --dry-run [--guard "<cmd>"]...      every check, the screen read now; nothing armed
  *   node .comm/bin/relay.mjs --cancel                            disarm a relay armed in this session
- *   node .comm/bin/relay.mjs --reap <root>                       a watcher gone without a word: its record says so, owner and leader told
+ *   node .comm/bin/relay.mjs --reap <root> [--by <who>]          a watcher gone without a word: its record says so, owner and leader told
+ *                                                                A flag not listed here, a bare word past these lines, an en dash for "--", a flag of another mode: REFUSED, exit 2, nothing done (A162)
  *
  *   .comm/config.json  "relay": {"leader": "hey leader expert", "app": {"say": "<prompt>", "guard": "<cmd>"}}
  *                      the first prompt each agent's fresh session is given; "guard": a command that must exit 0 too;
@@ -81,6 +82,26 @@ const has = (f) => ARGV.includes(f)
 const opt = (f, d = null) => { const i = ARGV.indexOf(f); return i >= 0 && ARGV[i + 1] !== undefined ? ARGV[i + 1] : d }
 const all = (f) => ARGV.reduce((a, v, i) => (v === f && ARGV[i + 1] !== undefined ? [...a, ARGV[i + 1]] : a), [])
 const die = (m, code = 2) => { process.stderr.write(`relay: ${m}\n`); process.exit(code) }
+// An unknown flag REFUSES and does nothing (A162; work's letter 219: `--status --agent x` armed a relay), before any read of a session, a window or a file.
+const KNOWN = new Set(["--dry-run","--cancel"]), VALUED = new Set(["--guard","--say","--reap","--by"])
+// What the parse does not consume is refused too, whatever it looks like (A162; fix 1: S1, S3, S4). Nothing is done for: an unknown flag; a lookalike of "--"
+// (U+2010-2015, U+2212: an en dash, an em dash, a minus sign); a bare word past the tool's grammar (`words`); a flag of another mode of this call (`allowed`);
+// a valued flag with no value, or whose value is a flag (`eaten`). The value of a valued flag is never read as a flag.
+const refusal = (tool, argv, { known, valued, words = 0, allowed = null, eaten = false }) => {
+	const why = [], lookalike = (a) => /^[\u2010-\u2015\u2212]/.test(a)
+	let bare = 0
+	argv.forEach((a, i) => {
+		if (valued.has(argv[i - 1])) { if (eaten && a.startsWith("-")) why.push(`${argv[i - 1]} needs a value, and ${a} is a flag`); return }
+		if (lookalike(a)) why.push(`${a} starts with ${a[0] === "\u2013" ? "an en dash" : a[0] === "\u2014" ? "an em dash" : "U+" + a.codePointAt(0).toString(16)}, not "--"`)
+		else if (a.startsWith("-")) { if (!known.has(a) && !valued.has(a)) why.push(`unknown flag ${a}`); else if (allowed && !allowed.has(a)) why.push(`unknown flag ${a} in this call (it belongs to another mode)`) }
+		else if (++bare > words) why.push(`unexpected argument ${a} (this tool takes ${words ? "at most " + words : "no"} bare word${words === 1 ? "" : "s"})`)
+		if (eaten && valued.has(a) && i === argv.length - 1) why.push(`${a} needs a value`)
+	})
+	return why.length ? `${tool}: ${why.join("; ")} - nothing was done. ${tool}.mjs --help\n` : null
+}
+const MODE = ARGV[0] === "--reap" ? ["--reap", "--by"] : has("--cancel") ? ["--cancel"] : ["--dry-run", "--guard", "--say"]   // a flag of another mode is refused: --by only with --reap
+const refused = ["--after-turn", "--kept"].includes(ARGV[0]) ? null : refusal("relay", ARGV, { known: KNOWN, valued: VALUED, eaten: true, allowed: new Set(MODE) })
+if (refused) { process.stderr.write(refused); process.exit(2) }
 const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 const now = () => new Date().toISOString()
 

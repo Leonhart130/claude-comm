@@ -92,6 +92,25 @@ if (process.argv.includes("--help")) {
 	process.exit(0)
 }
 
+// An unknown flag REFUSES and does nothing (A162; work's letter 219: `--status --agent x` armed a relay), before any read of a session, a window or a file.
+const KNOWN = new Set(["--print","--os-window","--minimized","--reopen"]), VALUED = new Set(["--model","--effort","--prompt"])
+// What the parse does not consume is refused too, whatever it looks like (A162; fix 1: S1, S3, S4). Nothing is done for: an unknown flag; a lookalike of "--"
+// (U+2010-2015, U+2212: an en dash, an em dash, a minus sign); a bare word past the tool's grammar (`words`); a flag of another mode of this call (`allowed`);
+// a valued flag with no value, or whose value is a flag (`eaten`). The value of a valued flag is never read as a flag.
+const refusal = (tool, argv, { known, valued, words = 0, allowed = null, eaten = false }) => {
+	const why = [], lookalike = (a) => /^[\u2010-\u2015\u2212]/.test(a)
+	let bare = 0
+	argv.forEach((a, i) => {
+		if (valued.has(argv[i - 1])) { if (eaten && a.startsWith("-")) why.push(`${argv[i - 1]} needs a value, and ${a} is a flag`); return }
+		if (lookalike(a)) why.push(`${a} starts with ${a[0] === "\u2013" ? "an en dash" : a[0] === "\u2014" ? "an em dash" : "U+" + a.codePointAt(0).toString(16)}, not "--"`)
+		else if (a.startsWith("-")) { if (!known.has(a) && !valued.has(a)) why.push(`unknown flag ${a}`); else if (allowed && !allowed.has(a)) why.push(`unknown flag ${a} in this call (it belongs to another mode)`) }
+		else if (++bare > words) why.push(`unexpected argument ${a} (this tool takes ${words ? "at most " + words : "no"} bare word${words === 1 ? "" : "s"})`)
+		if (eaten && valued.has(a) && i === argv.length - 1) why.push(`${a} needs a value`)
+	})
+	return why.length ? `${tool}: ${why.join("; ")} - nothing was done. ${tool}.mjs --help\n` : null
+}
+const refused = refusal("launch", process.argv.slice(2), { known: KNOWN, valued: VALUED, words: 1 })
+if (refused) { process.stderr.write(refused); process.exit(2) }
 const die = (msg) => { console.error(`✗ ${msg}`); process.exit(1) }
 // who may act on whom, the caps, the tier's rules: one reader of the declarations, launch.mjs cannot be imported itself
 const team = await import(new URL("team.mjs", import.meta.url))

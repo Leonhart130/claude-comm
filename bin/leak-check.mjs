@@ -303,6 +303,11 @@ export function hooksCheck(cwd) {
 function main() {
 	const [mode, arg] = process.argv.slice(2)
 	const cwd = process.cwd()
+	// --install-hooks WRITES the hooks: a token after a mode that takes none was ignored, and the hooks were written (A162). It is an unexpected ARGUMENT, not an
+	// unknown flag (fix 1, N6), and a mode typed with an en dash, an em dash or a minus sign for "--" is named as that (S1), not read as "no mode".
+	if (/^[\u2010-\u2015\u2212]/.test(mode || "")) { console.error(`✗ leak-check: ${mode} starts with a dash-like character, not "--" - nothing was done`); process.exit(2) }
+	const NOARG = ["--install-hooks", "--hooks-dir", "--hooks-check", "--staged", "--all-cached"], room = NOARG.includes(mode) ? 1 : 2   // tokens after the program: the mode, and its one argument if it takes one
+	if (process.argv.length - 2 > room) { console.error(`✗ leak-check: unexpected argument ${process.argv.slice(2 + room).join(" ")} - nothing was done. ${mode} takes ${room === 1 ? "no argument" : "one argument at most"}`); process.exit(2) }
 	if (mode === "--install-hooks") { console.log(`✓ pre-commit, pre-merge-commit, commit-msg, pre-push written to ${installHooks(cwd)}`); return }
 	if (mode === "--hooks-dir") { console.log(hooksDir(cwd)); return }
 	if (mode === "--hooks-check") {

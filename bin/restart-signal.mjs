@@ -2,7 +2,7 @@
 /**
  * Claude Toolbox RESTART SIGNAL — the one thing that survives a restart.
  *
- *   node bin/restart-signal.mjs arm --agent leader --prev-session <id> [--ttl 900]
+ *   node bin/restart-signal.mjs arm --agent leader --prev-session <id> [--ttl 900] [--by <who>] [--root <dir>] [--quiet]
  *   node bin/restart-signal.mjs peek  [--agent leader]      read, do NOT consume
  *   node bin/restart-signal.mjs claim [--agent leader]      read AND consume (one-shot)
  *
@@ -340,6 +340,30 @@ let isEntry = false
 if (process.argv[1]) try { isEntry = realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)) } catch { isEntry = resolve(process.argv[1]) === fileURLToPath(import.meta.url) }
 if (isEntry) {
 	const verb = ARGV[0]
+	if (process.argv.includes("--help")) {
+		console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").filter((l) => /^ \*\s{2,}node \S*bin\/[\w-]+\.mjs/.test(l))
+			.map((l) => l.replace(/^ \*\s+/, "").replace(/^node (\.comm\/)?bin\//, "node .comm/bin/")).join("\n"))
+		process.exit(0)
+	}
+	// An unknown flag REFUSES and does nothing (A162; work's letter 219: `--status --agent x` armed a relay), before any read of a session, a window or a file.
+	const KNOWN = new Set(["--quiet"]), VALUED = new Set(["--agent","--prev-session","--ttl","--by","--root"])
+	// What the parse does not consume is refused too, whatever it looks like (A162; fix 1: S1, S3, S4). Nothing is done for: an unknown flag; a lookalike of "--"
+	// (U+2010-2015, U+2212: an en dash, an em dash, a minus sign); a bare word past the tool's grammar (`words`); a flag of another mode of this call (`allowed`);
+	// a valued flag with no value, or whose value is a flag (`eaten`). The value of a valued flag is never read as a flag.
+	const refusal = (tool, argv, { known, valued, words = 0, allowed = null, eaten = false }) => {
+		const why = [], lookalike = (a) => /^[\u2010-\u2015\u2212]/.test(a)
+		let bare = 0
+		argv.forEach((a, i) => {
+			if (valued.has(argv[i - 1])) { if (eaten && a.startsWith("-")) why.push(`${argv[i - 1]} needs a value, and ${a} is a flag`); return }
+			if (lookalike(a)) why.push(`${a} starts with ${a[0] === "\u2013" ? "an en dash" : a[0] === "\u2014" ? "an em dash" : "U+" + a.codePointAt(0).toString(16)}, not "--"`)
+			else if (a.startsWith("-")) { if (!known.has(a) && !valued.has(a)) why.push(`unknown flag ${a}`); else if (allowed && !allowed.has(a)) why.push(`unknown flag ${a} in this call (it belongs to another mode)`) }
+			else if (++bare > words) why.push(`unexpected argument ${a} (this tool takes ${words ? "at most " + words : "no"} bare word${words === 1 ? "" : "s"})`)
+			if (eaten && valued.has(a) && i === argv.length - 1) why.push(`${a} needs a value`)
+		})
+		return why.length ? `${tool}: ${why.join("; ")} - nothing was done. ${tool}.mjs --help\n` : null
+	}
+	const refused = refusal("restart-signal", ARGV, { known: KNOWN, valued: VALUED, words: 1 })
+	if (refused) { process.stderr.write(refused); process.exit(2) }
 	const root = rootDir()
 	const agent = opt("--agent", process.env.CLAUDE_COMM_AGENT || null)
 	if (!["arm", "peek", "claim"].includes(verb || "")) {
