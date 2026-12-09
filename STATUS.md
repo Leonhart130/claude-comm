@@ -29,7 +29,8 @@ a release control running `--release` on the tree under test) -> **fix 3 `308a28
    - **flag-root CHECK of fix 6** (the resumed Opus reviewer) on `exchange/flag-root/frozen5` -> `exchange/flag-root/CHECK-fix6-flag-root.md`. If 0 B 0 S,
      flag-root is READY TO MERGE. Otherwise fix 7 (`DISPOSITION-check-fix6.md`), then its CHECK by the same reviewer. Five rounds have each found
      the worst defect in my previous patch (LESSONS form L): at every fix, REMOVE before you add.
-   - **leak-stream BUILD of fix 2** (fresh Sonnet) on `wip/leak-stream` -> `exchange/leak-stream/BUILD-fix2-leak-stream.md`; then its CHECK by the
+   - **leak-stream fix 2 BUILT `42c353f`** (15h00; `BUILD-fix2-leak-stream.md`: S1's default-bound conjunct in A159, 12 mutants own legs, N1 armed,
+     N4 wording). 🔴 Its A159 cut now peaks **221 MB (was 63)**: a new term inside the gate, measure it there. NEXT: its CHECK by the
      review-1 reviewer (resume it; a fresh one from `BRIEF-review-1.md` if gone) on a NEW frozen3. Arms A159-A161 (flag-root owns A158: MERGE
      FLAG-ROOT FIRST). Never delete `frozen1`/`frozen2` while a process may read them.
    - **status-unreadable review 1** (fresh Opus) -> `exchange/status-unreadable/REVIEW-1-status-unreadable.md`. Its arm: `queue.sh` waits on the batch's
