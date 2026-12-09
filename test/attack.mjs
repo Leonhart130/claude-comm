@@ -15078,9 +15078,9 @@ process.stdout.write(buf, () => process.exit(r.status ?? 1))
 	const okX = sizes158.length === nObj && ctl.mid.b === rule158(1000)
 	const okC = Object.values(ctl).every((x) => x.c === 1)
 	// THE DEFAULT BOUND (check 1, S1): every fixture above holds a few KB, so at the default (32 MiB) the scan is ONE call whatever the default is,
-	// and `32 * 1024 * 1024` -> `Number.MAX_SAFE_INTEGER` passed every arm (mutant default-unbounded). 33 text blobs of 1 MiB + 1 byte (together
-	// above 32 MiB, each far below it), the word at the end of the first, scanned with the variable UNSET: the chunk rule gives 2 calls, the unbounded
-	// default 1. Many small blobs, not two of 16 MiB: a scan child peaks at ~154 MB, not ~220 (check 2 N1). Made with hash-object --stdin: no working-tree
+	// and `32 * 1024 * 1024` -> `Number.MAX_SAFE_INTEGER` passed every arm (mutant default-unbounded). 32 text blobs of 1 MiB + 1 byte (together
+	// above 32 MiB by 23 903 B, so a 33 MiB default reads 1 call and is red; each far below it), the word at the end of the first, scanned with the variable UNSET: the chunk rule gives 2 calls, the unbounded
+	// default 1. Many small blobs, not two of 16 MiB: a scan child peaks at ~150-153 MB, not ~220 (check 2 N1, check 3 P1). Made with hash-object --stdin: no working-tree
 	// file, and .git holds what git compresses (the filler is a repeated line, ~1 MB).
 	const repoD = join(r158, "dflt"); mkdirSync(repoD)
 	const gD = (input, ...a) => spawnSync(realGit, a, { cwd: repoD, env: base158, encoding: "utf8", input, maxBuffer: 1 << 28 })
@@ -15088,7 +15088,7 @@ process.stdout.write(buf, () => process.exit(r.status ?? 1))
 	{
 		const SZ = 1024 * 1024 + 1, line = "a plain line of clean filler text here\n"
 		const body = (tail) => { const head = line.repeat(Math.floor((SZ - tail.length) / line.length)); return head + "x".repeat(SZ - tail.length - head.length) + tail }
-		for (let i = 0; i < 33; i++) {
+		for (let i = 0; i < 32; i++) {
 			const name = `f${String(i).padStart(2, "0")}.txt`, tail = i === 0 ? `\n${W}\n` : `\n${i}\n`
 			const sha = gD(body(tail), "hash-object", "-w", "--stdin").stdout.trim()
 			gD(undefined, "update-index", "--add", "--cacheinfo", `100644,${sha},${name}`); gD(undefined, "commit", "-qm", name)
@@ -15100,7 +15100,7 @@ process.stdout.write(buf, () => process.exit(r.status ?? 1))
 	const DEFAULT_BOUND = 32 * 1024 * 1024
 	const chunksD = (bound) => { let n = 0; for (let from = 0; from < sizesD.length;) { let to = from, total = 0; while (to < sizesD.length && (to === from || total + sizesD[to] <= bound)) total += sizesD[to++]; n++; from = to } return n }
 	const plainD = run158(null, {}, 120000, false, repoD), dfD = run158(null, {}, 120000, true, repoD)
-	const armedD = armed158 && sizesD.reduce((a, b) => a + b, 0) > DEFAULT_BOUND && Math.max(...sizesD) < DEFAULT_BOUND && chunksD(DEFAULT_BOUND) === 2 && chunksD(Number.MAX_SAFE_INTEGER) === 1 &&
+	const armedD = armed158 && sizesD.reduce((a, b) => a + b, 0) > DEFAULT_BOUND && sizesD.reduce((a, b) => a + b, 0) <= 33 * 1024 * 1024 && Math.max(...sizesD) < DEFAULT_BOUND && chunksD(DEFAULT_BOUND) === 2 && chunksD(Number.MAX_SAFE_INTEGER) === 1 &&
 		plainD.status === 1 && /\(rule 1\)/.test(plainD.out) && !new RegExp(W, "i").test(plainD.out) && dfD.status === 1 && dfD.out === plainD.out && dfD.b > 0 && dfD.c === 1
 	const okD = dfD.b === 2
 	check("A159 a cold scan makes one git call per chunk",
