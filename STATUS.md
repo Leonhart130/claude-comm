@@ -5,6 +5,12 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
+**▶ 19h23 (`date`): three fix rounds BUILDING, nothing else running.** status-unreadable CHECK-fix1 = 0 B 3 S 5 N -> fix 2 (resumed builder,
+`DISPOSITION-check-fix1.md`). unknown-flags review 1 = 0 B 4 S 6 N -> main merged INTO the branch by me (`3d3e225`, append-append, both kept)
+-> fix 1 (fresh builder, `BRIEF-build-fix1.md`; S1: bare words and en/em dashes still reach the default act). mutate-pwd review 1 = 0 B 1 S
+7 N -> fix 1 (resumed builder; S1: the control proved `suiteEnvIn`, not the spawn). Each then CHECKed by its own reviewer (resumable).
+🔴 Agents share the scratchpad's root: one cleaned with a glob. Every brief now gives each agent its own sub-folder.
+
 **▶ 19h19 (`date`): leak-stream MERGED `521917a`** (fix 4 `d25292d` = N1 N2; CHECK-fix4 0 B 0 S; fix 5 `4f6fab2` comment only, mine: 23 904 B
 measured). Not yet gated. Dry-run: status-unreadable and mutate-pwd merge clean on it. 19h09: leak-stream CHECK-fix3 = 0 B 0 S 2 N -> fix 4;
 status-unreadable fix 1 **BUILT `92cd35e`** -> **CHECK-fix1 RUNNING** (fresh, `frozen2`, `BRIEF-check-fix1.md`); mutate-pwd (2c) **BUILT `c55224a`**
@@ -47,7 +53,7 @@ Agent ids to resume: `exchange/agent-ids.tsv`.
 2c. 🔴 **NEXT FREE SLOT, brief READY `exchange/mutate-pwd/BRIEF-build-1.md` (a Sonnet builder; log it first): `test/mutate.mjs:340`'s `suiteEnv` keeps `PWD`/`OLDPWD`** (flag-root CHECK-fix5 CS1-5):
    any arm spawning an install without its own env lets a mutant reading PWD write the tree mutate was launched from. Set PWD to the suite's
    cwd, drop OLDPWD, then sweep the gate's install spawns for an inherited env. Its own branch, review, arm.
-3. **Carried:** the 7 arms' session legs into the bench (REVIEW S2: A46's `--print`); A132's S3 legs NOT done (`exchange/ram-5/`); pin-settle's
+3. **Carried:** **mutate-pwd N7: boot spawns the gate with no env and no cwd (`bin/boot.mjs:2125-2126`): under boot, a suite's exposed spawns carry PWD = the LIVE repo (its own change, its own arm); N8 `CLAUDE_PROJECT_DIR` allow-listed with its value (inert today).** the 7 arms' session legs into the bench (REVIEW S2: A46's `--print`); A132's S3 legs NOT done (`exchange/ram-5/`); pin-settle's
    not-verified (the 1 s settle under saturation, N4 N5; `stopKitty` without its 2 s wait); mutate's (CHECK-fix3); `causeSig` (`#peer-state`); A113's
    1-in-11 of batch 1 unexplained (0 in 15 since). **New:** a permission dialog read as "no input box on screen (a dialog, a menu…)" for 3.5 h (12-09): measure its shape (`boxprobe/screens.jsonl` 17:42Z: "Bash command · from the general-purpose agent") and say "a permission dialog waits for the owner" in relay/wake's why; run the `--fast` field checks in parallel (3.8 s); `mktree.mjs` copies FINDINGS.md (r11 N6).
 4. 🔴 **selftest's ARM A is blind to the turn boundary** (since 08-05; `exchange/release-3/REVIEW-selftest-arm-a.md` S3): its mail is pending at launch, SessionStart delivers it, Stop never runs. Measure first whether `claude -p` continues on a Stop `block`; its FINDINGS entry then (a gate input: gate rerun). N5 there: user-level hooks reach its sessions (1b, `#carried`).
