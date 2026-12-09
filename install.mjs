@@ -2,7 +2,11 @@
 /**
  * Claude Toolbox installer — wires the bus into a hub-and-spoke project.
  *
- *   node install.mjs <project-root> [--check]
+ *   node install.mjs [<project-root>] [--check] [--add-agent <name>[=<dir>]]...
+ *   node install.mjs --release <label>          (stamps the kit's own CHANGELOG; nothing beside it)
+ *
+ * The root may stand anywhere among the options; none means the current folder. Anything else is
+ * refused with exit 2 before the project is read (the parse, ARGV below).
  *
  * It is IDEMPOTENT and NON-DESTRUCTIVE: existing `.claude/settings.json` keys and
  * unrelated hooks are preserved; only a hook whose command mentions `comm-hook`
@@ -27,19 +31,23 @@ import { teamFaults } from "./bin/comm.mjs"
 import { configFaults } from "./bin/team.mjs"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-// THE ARGUMENTS (review root-spelling-1 N10; review flag-root-1 B1, S1-S3). The root USED to be argv[2] whatever it held, and every
-// argument install does not read was ignored in silence: `install.mjs --check` judged `<cwd>/--check` (a refusal whose run: line named a
-// folder that does not exist, form K), `install.mjs . --check B` checked `.`, `--dry-run` ran a full install, `--add-agent` with no value
-// was skipped and a plain install ran. A first fix refused a flag first and printed a line with `.` in front: `--check B` then checked
-// the project the user stood in and printed green (form D). So install reads its arguments: three options - `--check`, `--add-agent
-// <name>[=<dir>]` (any number), `--release <label>` (no root: it stamps the kit's own CHANGELOG, its own messages below) - and ONE root,
-// the argument that is neither an option nor an option's value, WHEREVER it stands (`--check B` checks B), the cwd when there is none
-// (as `install.mjs` alone always did). An option it does not know, a second root, or `--add-agent` with no value is refused with exit 2
-// before anything in the project is read or written, and the refusal names what install takes. No line to retype: with the root read
-// wherever it stands, there is nothing left to put in order. A root that starts with `-` is reachable as `./-x`, and the refusal says so.
+// THE ARGUMENTS (review root-spelling-1 N10; review flag-root-1 B1, S1-S3; CHECK-fix1 CS1, CS3, CN4). The root USED to be argv[2] whatever
+// it held, and every argument install does not read was ignored in silence: `install.mjs --check` judged `<cwd>/--check` (a refusal whose
+// run: line named a folder that does not exist, form K), `install.mjs . --check B` checked `.`, `--dry-run` ran a full install, `--add-agent`
+// with no value was skipped and a plain install ran. A first fix refused a flag first and printed a line with `.` in front: `--check B` then
+// checked the project the user stood in and printed green (form D). So install reads its arguments: three options - `--check`, `--add-agent
+// <name>[=<dir>]` (any number), `--release <label>` (no root and nothing else: it stamps the kit's own CHANGELOG, its own messages below) -
+// and ONE root, the argument that is neither an option nor an option's value, WHEREVER it stands (`--check B` checks B), the cwd when there
+// is none (as `install.mjs` alone always did). An option it does not know, a second root, an EMPTY argument (`"$ROOT" --check` with $ROOT
+// unset judged the cwd: B1's effect by another input), `--add-agent` with no value or an empty one, and `--release` with anything beside its
+// label are refused with exit 2 before anything in the project is read or written, and the refusal names what install takes. No line to
+// retype: with the root read wherever it stands, there is nothing left to put in order. A root that starts with `-` is reachable as `./-x`.
+// 🔴 THIS IS THE ONLY READER OF process.argv in this file's own code (the stub's `process.argv` is inside its template string). A second
+// reader beside a first one is how fix round 1 kept `--add-agent ""` (consumed here, skipped there, a plain install ran) and `--check
+// --release L` (passed here, stamped there): CHECK-fix1 CS1, CS3.
 const ARGV = (() => {
-	const a = process.argv.slice(2), roots = []
-	let release = false
+	const a = process.argv.slice(2), roots = [], add = []
+	let check = false, release = null
 	const refuse = (why) => {
 		console.error(`✗ ${why}\n  install takes one project root (the current folder when none is given) and these options: --check, ` +
 			`--add-agent <name>[=<dir>] (any number), or --release <label> on its own. A root that starts with '-' is written ./-x`)
@@ -47,19 +55,29 @@ const ARGV = (() => {
 	}
 	for (let i = 0; i < a.length; i++) {
 		const x = a[i]
-		if (x === "--check") continue
-		if (x === "--release") { release = true; if (a[i + 1] !== undefined && !a[i + 1].startsWith("--")) i++; continue }
-		if (x === "--add-agent") {
-			if (a[i + 1] === undefined || a[i + 1].startsWith("-")) refuse(`--add-agent needs <name>[=<dir>] after it${a[i + 1] === undefined ? "" : `, not the option ${shq(a[i + 1])}`}`)
-			i++; continue
+		if (x === "--check") { check = true; continue }
+		if (x === "--release") {
+			if (release) refuse("--release given twice")
+			const v = a[i + 1]
+			release = { label: v !== undefined && v !== "" && !v.startsWith("-") ? (i++, v) : undefined }
+			continue
 		}
+		if (x === "--add-agent") {
+			const v = a[i + 1]
+			if (v === undefined || v === "" || v.startsWith("-")) refuse(`--add-agent needs <name>[=<dir>] after it${v === undefined ? "" : v === "" ? ", not an empty argument" : `, not the option ${shq(v)}`}`)
+			add.push(v); i++; continue
+		}
+		if (x === "") refuse("an empty argument where the project's root goes: give the root, or nothing for the current folder")
 		if (x.startsWith("-")) refuse(`${shq(x)} is not an option install knows`)
 		roots.push(x)
 	}
-	if (!release && roots.length > 1) refuse(`${roots.length} roots given (${roots.map(shq).join(", ")}): install works on ONE project`)
-	return { root: roots[0] }
+	if (release && (roots.length || check || add.length)) {
+		refuse(`--release takes its label and nothing else (it stamps the kit's own CHANGELOG, no project): ${[...roots.map(shq), ...(check ? ["--check"] : []), ...add.map((v) => `--add-agent ${shq(v)}`)].join(", ")} given beside it`)
+	}
+	if (roots.length > 1) refuse(`${roots.length} roots given (${roots.map(shq).join(", ")}): install works on ONE project`)
+	return { root: roots[0], check, add, release }
 })()
-const CHECK = process.argv.includes("--check")
+const CHECK = ARGV.check
 const ROOT = resolve(ARGV.root || process.cwd())
 // THE ROOT AS WRITTEN INTO FILES (FINDINGS.md#root-spelling, TRIAGE-linked-A142 P1). ROOT is lexical: `~/Dev/proj` through a link
 // and the real path of the same folder are two spellings, and `node install.mjs .` already gives the real one (process.cwd() is
@@ -103,9 +121,7 @@ function canonPath(p) {
  * different failure mode, and one nobody has asked for yet.
  */
 const ADD = []
-for (let i = 0; i < process.argv.length; i++) {
-	if (process.argv[i] !== "--add-agent" || !process.argv[i + 1]) continue
-	const spec = process.argv[i + 1]
+for (const spec of ARGV.add) {
 	const eq = spec.indexOf("=")
 	const id = eq > 0 ? spec.slice(0, eq) : spec
 	const dir = eq > 0 ? spec.slice(eq + 1) : spec
@@ -1363,10 +1379,9 @@ function releases() {
 /** A changelog that exists and yields nothing is a broken parser, not a quiet history. */
 function changelogUnreadable() { return existsSync(CHANGELOG) && releases().length === 0 }
 
-if (process.argv.includes("--release")) {
-	const i = process.argv.indexOf("--release")
-	const label = process.argv[i + 1]
-	if (!label || label.startsWith("--")) { console.error("✗ --release needs a label, e.g. --release 2026-09-06.1"); process.exit(2) }
+if (ARGV.release) {
+	const label = ARGV.release.label
+	if (!label) { console.error("✗ --release needs a label, e.g. --release 2026-09-06.1"); process.exit(2) }
 	const rs = releases()
 	if (rs.some((r) => r.label === label)) { console.error(`✗ ${label} is already in ${CHANGELOG}`); process.exit(2) }
 	const print = busPrint()
@@ -1415,6 +1430,23 @@ function shq(s) { return `'${String(s).replace(/'/g, `'\\''`)}'` }
 const commDir = join(ROOT, ".comm")
 const cfgPath = join(commDir, "config.json")
 if (!existsSync(cfgPath)) {
+	// A FOLDER INSIDE A PROJECT IS NOT A PROJECT (review flag-root-1 N1, widened by its fix round 1: CHECK-fix1 CN1). Typed in an agent's
+	// folder, `install.mjs` - and since the parse, `install.mjs --check` - found no config there and printed the `comm.mjs init` line,
+	// which makes a SECOND bus nested inside the project. So the root's ancestors are looked at first: one that is a project is named,
+	// with its line when nothing else depends on the root (an `--add-agent <dir>` is read FROM the root, so then only its name). The init
+	// line stays, second and said for what it does: a project deliberately nested in another is possible (0 of the 14 under ~/Dev, 12-09).
+	let owner = null
+	for (let up = dirname(ROOT); ; up = dirname(up)) {
+		if (existsSync(join(up, ".comm", "config.json"))) { owner = up; break }
+		if (dirname(up) === up) break
+	}
+	if (owner) {
+		console.error(`✗ no .comm/config.json at ${ROOT}: it is inside the project at ${owner}, and install works on a project's root\n` +
+			(ARGV.add.length ? `  give ${shq(owner)} as the root (an --add-agent <dir> is read from the root)`
+				: `  run:  node ${shq(join(HERE, "install.mjs"))} ${shq(owner)}${CHECK ? " --check" : ""}`) +
+			`\n  (only to make this folder a SECOND project, its own bus nested inside that one: cd ${shq(ROOT)} && node ${shq(join(HERE, "bin/comm.mjs"))} init)`)
+		process.exit(1)
+	}
 	console.error(`✗ no .comm/config.json at ${ROOT}\n  run:  cd ${shq(ROOT)} && node ${shq(join(HERE, "bin/comm.mjs"))} init`)
 	process.exit(1)
 }
