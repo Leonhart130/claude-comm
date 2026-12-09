@@ -5,7 +5,7 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-**▶ 2026-12-09 18h44 (`date`).** **Root-spelling's batch ENDED 18:36: 11/11 REDDENED** own arm and leg, batch 3's WRONGLEG now red by the runner
+**▶ 2026-12-09 19h02 (`date`), relay at 258 k. FIRST: flag-root's CHECK-fix10 then its MERGE (item 1); then the others as they land.** Earlier, 18h44: **Root-spelling's batch ENDED 18:36: 11/11 REDDENED** own arm and leg, batch 3's WRONGLEG now red by the runner
 (`exchange/batch-rs/VERDICT.md`); letter **220** to work. Work's **219**: `relay.mjs --status --agent x` ARMED a relay - unknown flags are ignored and
 the default action runs (`#unknown-flag-acts-on-all`'s class, fixed 09-13 in comm and pair only) -> NEW branch **`wip/unknown-flags`**, a Sonnet
 builder on `exchange/unknown-flags/BRIEF-build-1.md` (every acting tool refuses, arm A162; its runs ORPHANED: a bare relay.mjs from a sub-agent's
@@ -15,10 +15,10 @@ resumed without that probe; every agent told: a command needing a prompt is skip
 Agent ids to resume: `exchange/agent-ids.tsv`.
 
 1. **RUNNING (each reports into whichever session is live; resume a finished one by its id):**
-   - **flag-root**: fix 7 `94a13e6` -> **CHECK-fix7 = 0 B 1 S 1 N: CS1-7, the PKG snapshot reddens on a LIVE main tree** (7 of 11 3-s windows,
-     no code change; 9-18 s, 2 GB of reads per gate) -> `DISPOSITION-check-fix7.md`: **fix 8 REMOVES the snapshot** (form L; decoy PWD and env child
-     confirmed, kept), the comment says only what is measured; **fix 8 BUILT `76a883c`** (+6/-28, 24/24 own legs, `BUILD-fix8-flag-root.md`) -> CHECK-fix8
-     RUNNING on `frozen7` -> MERGE FIRST. `3cf3ab9` stays mergeable if it stalls (fix 7's N named).
+   - **flag-root: READY TO MERGE.** fix 7 `94a13e6` (CS1-7: the PKG snapshot reddened on a LIVE tree) -> fix 8 `76a883c` REMOVED it (CHECK-fix8
+     0 B 0 S 1 N) -> fix 9 `cb92252` + fix 10 `55b89a2`, comment only (CN1-8, CN1-9, applied from the reports' own lists by me; CHECK-fix9 0 B 0 S 1 N),
+     CHECK-fix10 (one-minute read, the flag-root reviewer) -> `exchange/flag-root/CHECK-fix10-flag-root.md`. If no B/S: `git merge --no-ff wip/flag-root`
+     (dry-run 19h00: no conflict; main since the base changed only STATUS.md), message "Merge flag-root (...)" as `f65b6cb`. MERGE FIRST.
    - **leak-stream: CHECK-fix2 = 0 B 0 S 2 N -> CLEAN FOR MERGE at `42c353f`** (`DISPOSITION-check-fix2.md`). **Fix 3** by the fix-2 builder (resumed):
      N2 an exact-count conjunct (the chunk SIZE was armed only by an incidental empty tree) + mutant, N1 the 33 x 1 MiB+1 fixture (154 MB/child, not
      220) measured inside A159 -> **fix 3 BUILT `affb60a`** (13/13 own legs; children 157/150 MB, scope 142) -> CHECK-fix3
@@ -29,7 +29,10 @@ Agent ids to resume: `exchange/agent-ids.tsv`.
      under borne) -> `BUILD-fix1-status-unreadable.md` -> CHECK-fix1 by the same reviewer. N1 (a FIFO hangs boot) and N3 (leak-check skips an
      unreadable file in silence) carried. Its arm's 4 runs
      JUDGED: green ✓, each mutant ✗ on its own conjunct, peak 108 MB (`exchange/status-unreadable/ARM-RUNS.md`).
-   - **unknown-flags build 1** -> `BUILD-unknown-flags-1.md` -> an Opus xhigh review 1 (fresh) on a frozen clone.
+   - **unknown-flags: BUILT `63af187` + `a6e0e63`** (`BUILD-unknown-flags-1.md`): 13 tools refuse an unknown flag (relay close wake launch reopen restart
+     handoff exchange-bell claim team ledger restart-signal boot; leak-check after `--install-hooks`), A162 14 legs, 14 mutants own legs, callers 0
+     unknown (static: 64 files, 14 field trees). Its gap: controls stop at "no session", so "before any action" is UNARMED. **Review 1 RUNNING**
+     (fresh Opus, `BRIEF-review-1.md`, `frozen1`) -> `REVIEW-unknown-flags-1.md` -> a disposition. Ships to the 14 fields at install: a letter to work.
    - A report missing at boot, its agent not resumable: launch fresh from the same brief.
 2b. **Then, each clean (batch done 18:36):** merge flag-root, then leak-stream, then status-unreadable (then unknown-flags when clean); run the gate under borne (`exchange/gate-12-09/run.sh` as the
    model); install here (kit tools: no release note); a letter to work. FINDINGS's N10 line and STATUS's N10 then say closed. Each branch's
@@ -37,7 +40,7 @@ Agent ids to resume: `exchange/agent-ids.tsv`.
    - Named, not built: flag-root's `--help` exits 2, and its CN6 (the stub's unquoted `update:` line, shipped: a release); leak-stream's
      binary-blob term (about 40 times the blob in `textOf`: a ~37 MB blob anywhere in history puts a cold scan past 1.5 GB, and boot's row runs it uncapped).
    - Named, not built: root-spelling's N2 (`folderIds` lexical) and `x=../real/x`, N4 (dangling in-project link); `--add-agent`'s code outside busPrint; boot `--fast`'s memory per row.
-2c. 🔴 **NEXT FREE SLOT (the batch is done): `test/mutate.mjs:340`'s `suiteEnv` keeps `PWD`/`OLDPWD`** (flag-root CHECK-fix5 CS1-5):
+2c. 🔴 **NEXT FREE SLOT, brief READY `exchange/mutate-pwd/BRIEF-build-1.md` (a Sonnet builder; log it first): `test/mutate.mjs:340`'s `suiteEnv` keeps `PWD`/`OLDPWD`** (flag-root CHECK-fix5 CS1-5):
    any arm spawning an install without its own env lets a mutant reading PWD write the tree mutate was launched from. Set PWD to the suite's
    cwd, drop OLDPWD, then sweep the gate's install spawns for an inherited env. Its own branch, review, arm.
 3. **Carried:** the 7 arms' session legs into the bench (REVIEW S2: A46's `--print`); A132's S3 legs NOT done (`exchange/ram-5/`); pin-settle's
