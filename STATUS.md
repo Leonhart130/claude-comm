@@ -21,9 +21,9 @@ a release control running `--release` on the tree under test) -> **fix 3 `308a28
    - **flag-root CHECK of fix 3** (the resumed Opus reviewer) -> `exchange/flag-root/CHECK-fix3-flag-root.md`. If it finds 0 B 0 S, flag-root is
      READY TO MERGE. Otherwise I write fix 4 (`DISPOSITION-check-fix3.md`), then its CHECK by the same reviewer. Five rounds have each found
      the worst defect in my previous patch (LESSONS form L): at every fix, REMOVE before you add.
-   - **The leak-stream builder is renumbering its arms A158-A160 -> A159-A161** (flag-root owns A158, so MERGE FLAG-ROOT FIRST). Then its CHECK: the
-     review-1 reviewer resumed, or a fresh Opus xhigh, given REVIEW-1 + DISPOSITION + BUILD-fix1 + `git diff 352d64e <renumber sha>`, into a
-     NEW frozen dir (`frozen2`; never delete `frozen1`).
+   - **leak-stream CHECK of fix 1** (the review-1 reviewer, resumed 14h3x) on `exchange/leak-stream/frozen2` at **`8759990`** = fix 1 + its arms
+     renumbered A159-A161 (flag-root owns A158, so MERGE FLAG-ROOT FIRST) -> `exchange/leak-stream/CHECK-fix1-leak-stream.md`. Never delete
+     `frozen1`/`frozen2` while a process may read them. A fix 2 goes to a fresh Sonnet builder, from my DISPOSITION-check-fix1.md.
    - A report missing at boot, with its agent absent from `ListAgents`: it died. Launch fresh from the same brief.
 2b. **Then, both clean AND the batch done:** merge flag-root, then leak-stream; run the gate under borne (`exchange/gate-12-09/run.sh` as the
    model); install here (kit tools: no release note); a letter to work. FINDINGS's N10 line and STATUS's N10 then say closed. Each branch's
