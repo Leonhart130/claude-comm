@@ -16007,7 +16007,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 }
 
 // A158 — INSTALL READS ITS ARGUMENTS: ONE ROOT WHEREVER IT STANDS, AND NOTHING IT DOES NOT READ (review root-spelling-1 N10; review flag-root-1
-// B1, S1-S3; CHECK-fix1 CS1-CS3, CN1, CN2, CN4; CHECK-fix2 CS1-2, CS2-2, CS3-2, CN-2; CHECK-fix3 CS1-3, CN1-3). The root used to be argv[2] whatever it held, and every argument install does not read was
+// B1, S1-S3; CHECK-fix1 CS1-CS3, CN1, CN2, CN4; CHECK-fix2 CS1-2, CS2-2, CS3-2, CN-2; CHECK-fix3 CS1-3, CN1-3; CHECK-fix4 CS1-4, CN1-4, CN2-4). The root used to be argv[2] whatever it held, and every argument install does not read was
 // ignored in silence: `--check` judged `<cwd>/--check`, `. --check B` checked `.`, `--dry-run` ran a full install, `--add-agent` with no value
 // ran a plain one. A first fix printed a line with `.` in front, and `--check B` followed from another project then judged THAT project and
 // printed green. Its fix round 1 parsed the arguments but left three other readers of argv beside the parse, and they disagreed on two inputs
@@ -16018,8 +16018,8 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 //                                 project rewrites .comm/INSTALLED.json under the same name (CN2);
 //   anUnknownOptionIsRefused      `--dry-run`, `-h`, `--release=x` in a never-installed C, and `C --dry-run` with the option AFTER the root (the
 //                                 README's own root-first form: a parse skipping options after a root SURVIVED the arm, CS2): exit 2 each, C unchanged.
-//                                 Run by a KIT COPY's install.mjs, its CHANGELOG measured: on PKG a parse accepting `--release=<label>` stamped the
-//                                 tree under test before the arm went red (CHECK-fix3 CS1-3). `inst158` throws on any release-shaped argument for PKG;
+//                                 Run by their own kit copy, its CHANGELOG measured: on PKG a parse accepting `--release=<label>` stamped the
+//                                 tree under test before the arm went red (CHECK-fix3 CS1-3);
 //   addAgentWithoutAValueRefused  `B --add-agent` (and `--add-agent --check`): exit 2, B's roster unchanged;
 //   bareCheckIsTheCwd             `--check` alone typed in A: A's own verdict (exit 0, in sync) - the cwd, as `install.mjs` alone always was;
 //   releaseKeepsItsOwnPath        `--release` alone (on the kit COPY below): its own "needs a label" refusal, not the parser's;
@@ -16029,8 +16029,10 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 //                                 project is read: the parse's message is what says it was refused before;
 //   releaseTakesNothingBeside     `--check --release L`, `--release L B`, `--release L --release M`, `--release L --add-agent x`: the parser's refusal
 //                                 AND nothing stamped (CS3: `--check --release L` stamped the kit's CHANGELOG, --check dropped in silence).
-//                                 🔴 EVERY --release here runs on a COPY of the kit (install.mjs, bin/, a CHANGELOG of its own whose print is
-//                                 not the bus's), never on PKG: a broken parse on PKG would stamp the tree under test, which is the repo when
+//                                 🔴 EVERY run of A158 is a COPY of the kit (install.mjs, bin/, a CHANGELOG of its own whose print is not the
+//                                 bus's), never PKG's install.mjs - `inst158` throws on a kit whose real path is not inside the scratch. Rounds 3-5
+//                                 each found one more input by which PKG's own install wrote the tree under test (--release, --release=x, a root
+//                                 resolved from the kit's folder: CHECK-fix4 CS1-4); the class is closed by never running it. Before that: a broken parse on PKG would stamp the tree under test, which is the repo when
 //                                 boot runs the gate (CHECK-fix2 CS1-2 measured it, a duplicate newest heading, with the duplicate refusal
 //                                 cut and a bus change not yet released). On the copy a stamp is REALLY possible, so the arm measures the harm
 //                                 itself; its control, `--release ctl.1` alone stamping, runs on a SECOND fresh copy: on the same copy a broken
@@ -16059,21 +16061,24 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	}
 	const A = proj158("A"), B = proj158("B"), C = proj158("C"), N = join(S158, "N"), sub = join(A, "sub")
 	mkdirSync(N)
-	// ONE runner: `K` is the kit whose install.mjs runs - PKG, or a COPY of it (kit158 below). PKG never sees a release-shaped argument (CS1-3):
-	// a parse that accepted one would stamp the tree under test, so such a call throws here instead of running.
+	// ONE runner, and it never runs PKG's install.mjs: `K` is a COPY of the kit (kit158 below) whose REAL path is inside S158, or it throws.
+	// PKG is only the source of the copies. Any install by PKG's own install.mjs can write the tree under test under a mutant: `--release=x`
+	// stamped its CHANGELOG (CHECK-fix3 CS1-3), a root resolved from the kit's folder added an agent and rewrote .claude/settings.json in a tree
+	// with its own bus (CHECK-fix4 CS1-4), and a guard comparing PKG's string let `join(PKG, ".")` through (CN2-4). The real path, not a spelling.
 	const inst158 = (K, cwd, ...args) => {
-		if (K === PKG && args.some((a) => String(a).startsWith("--release"))) throw new Error(`A158: '${args.join(" ")}' would run --release on PKG - give it a kit copy (CHECK-fix3 CS1-3)`)
+		if (!realpathSync(K).startsWith(S158 + "/")) throw new Error(`A158: '${K}' is not a kit copy inside ${S158} - A158 never runs PKG's install.mjs (CHECK-fix4 CS1-4)`)
 		const x = spawnSync(process.execPath, [join(K, "install.mjs"), ...args], { cwd, encoding: "utf8", timeout: T158, killSignal: "SIGKILL" })
 		return { status: x.status, out: `${x.stdout || ""}${x.stderr || ""}`, drift: (/^claude-comm-drift: (.*)$/m.exec(x.stdout || "") || [])[1] || null }
 	}
-	const run158 = (cwd, ...args) => inst158(PKG, cwd, ...args)
-	// the kit COPIES every release-shaped argument below runs on (A40, A81, A136 do the same): a stamp there is real and harms nothing
+	// the kit COPIES every run below uses (A40, A81, A136 do the same): a stamp or an install there is real and harms nothing. Made at arm time,
+	// so a mutant applied to PKG's install.mjs is in each copy.
 	const kit158 = (n) => {
 		const K = join(S158, n)
 		mkdirSync(K); cpSync(join(PKG, "install.mjs"), join(K, "install.mjs")); cpSync(join(PKG, "bin"), join(K, "bin"), { recursive: true })
 		writeFileSync(join(K, "CHANGELOG.md"), "# notes\n\n## old.1 — bus print `000000000000` — 2026-01-01\n\n- the old one\n")
 		return K
 	}
+	const KI158 = kit158("kitinst"), run158 = (cwd, ...args) => inst158(KI158, cwd, ...args)
 	// every file's path, mtime and content hash (a link: its mtime, never followed): an overwrite with identical names is seen (CN2)
 	const snap158 = (P) => {
 		const n = []
@@ -16132,7 +16137,8 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	mkdirSync(deep); mkdirSync(links); symlinkSync(sub, subL)
 	const snapA2 = snap158(A)
 	const names158 = (r) => r.status === 1 && r.out.includes(`inside the project at ${A}`) && firstRun158(r).includes(`'${A}' --check`) && !/comm\.mjs/.test(firstRun158(r)) &&
-		/only to make this folder a SECOND project, its own bus nested inside that one: cd .* init\)/.test(r.out)   // the hint, said second (CHECK-fix3 CN1-3)
+		r.out.indexOf("(only to make this folder a SECOND project") > r.out.indexOf(firstRun158(r)) &&   // the hint, said SECOND (CHECK-fix3 CN1-3, CHECK-fix4 CN1-4)
+		/only to make this folder a SECOND project, its own bus nested inside that one: cd .* init\)/.test(r.out)
 	const subRuns = [["A/sub", run158(sub, "--check")], ["A/sub/deep", run158(deep, "--check")], ["links/subL -> A/sub, given as the root", run158(S158, subL, "--check")]]
 	const subAdd = run158(sub, "--add-agent", "y")
 	const subAddOK = subAdd.status === 1 && subAdd.out.includes(`give '${A}' as the root`) && firstRun158(subAdd) === ""
