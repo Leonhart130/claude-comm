@@ -16007,7 +16007,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 }
 
 // A158 — INSTALL READS ITS ARGUMENTS: ONE ROOT WHEREVER IT STANDS, AND NOTHING IT DOES NOT READ (review root-spelling-1 N10; review flag-root-1
-// B1, S1-S3; CHECK-fix1 CS1-CS3, CN1, CN2, CN4; CHECK-fix2 CS1-2, CS2-2, CS3-2, CN-2; CHECK-fix3 CS1-3, CN1-3; CHECK-fix4 CS1-4, CN1-4, CN2-4; CHECK-fix5 CS1-5, CN1-5). The root used to be argv[2] whatever it held, and every argument install does not read was
+// B1, S1-S3; CHECK-fix1 CS1-CS3, CN1, CN2, CN4; CHECK-fix2 CS1-2, CS2-2, CS3-2, CN-2; CHECK-fix3 CS1-3, CN1-3; CHECK-fix4 CS1-4, CN1-4, CN2-4; CHECK-fix5 CS1-5, CN1-5; CHECK-fix6 CN1-6, CN2-6, CN3-6; CHECK-fix7 CS1-7; CHECK-fix8 CN1-8; CHECK-fix9 CN1-9). The root used to be argv[2] whatever it held, and every argument install does not read was
 // ignored in silence: `--check` judged `<cwd>/--check`, `. --check B` checked `.`, `--dry-run` ran a full install, `--add-agent` with no value
 // ran a plain one. A first fix printed a line with `.` in front, and `--check B` followed from another project then judged THAT project and
 // printed green. Its fix round 1 parsed the arguments but left three other readers of argv beside the parse, and they disagreed on two inputs
@@ -16029,8 +16029,8 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 //                                 project is read: the parse's message is what says it was refused before;
 //   releaseTakesNothingBeside     `--check --release L`, `--release L B`, `--release L --release M`, `--release L --add-agent x`: the parser's refusal
 //                                 AND nothing stamped (CS3: `--check --release L` stamped the kit's CHANGELOG, --check dropped in silence).
-//                                 🔴 EVERY run of A158 is a COPY of the kit (install.mjs, bin/, a CHANGELOG of its own whose print is not the
-//                                 bus's), never PKG's install.mjs - `inst158` throws on a kit whose real path is not inside the scratch. Rounds 3-5
+//                                 🔴 EVERY run of A158 is a kit-shaped file in the scratch (a COPY of the kit: install.mjs, bin/, a CHANGELOG of its own
+//                                 whose print is not the bus's; or the env probe), never PKG's install.mjs - `inst158` throws by the REAL path of the file that runs. Rounds 3-5
 //                                 each found one more input by which PKG's own install wrote the tree under test (--release, --release=x, a root
 //                                 resolved from the kit's folder: CHECK-fix4 CS1-4): PKG's install.mjs no longer runs at all. The ENVIRONMENT was the next input (a root read
 //                                 from the inherited PWD, CHECK-fix5 CS1-5): each child gets an allowlisted env. PWD is a DECOY inside the scratch,
@@ -16050,11 +16050,13 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 //                                 A/sub: "give A as the root" and NO run: line (A's plain install, run as printed, dropped the agent: CS3-2).
 //                                 Its control, `--check` in a folder with no project above, still gives the init line first. The nested-bus hint
 //                                 is said SECOND in each (dropping it survived round 3: CHECK-fix3 CN1-3);
+//   envIsTheAllowlist             a child run through `inst158` prints its env: exactly PATH, HOME (the scratch's) and PWD (the decoy N) - the
+//                                 env fence measured, red if `env: env158(cwd)` is dropped (CHECK-fix6 CN1-6);
 //   aMissingRootSaysSo            `A/typo --check` (a root that does not exist, inside A): "it does not exist, and would be inside the project at A",
 //                                 A's line first, NO nested-bus hint, nothing made. Armed: A installed and A/typo absent (CHECK-fix2 CN-1's fix had no arm).
 // A CONTROL INSIDE A CONJUNCT that does not hold prints NOT ARMED with its reason (CHECK-fix2 CN-2: TMPDIR inside a project puts a project
 // above the "no project above" folder; the property was not measured, not failed).
-// POSITIVE CONTROLS: A and B install with exit 0; `A --check` is 0; `B --check` is 1 with a drift line after B's file is removed (the drift
+// POSITIVE CONTROLS: the env probe ran and printed (envProbeArmed); A and B install with exit 0; `A --check` is 0; `B --check` is 1 with a drift line after B's file is removed (the drift
 // the first property must report is really there).
 {
 	const T158 = 30000
@@ -16068,7 +16070,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	}
 	const A = proj158("A"), B = proj158("B"), C = proj158("C"), N = join(S158, "N"), sub = join(A, "sub")
 	mkdirSync(N)
-	// ONE runner, and it never runs PKG's install.mjs: `K` is a COPY of the kit (kit158 below) whose REAL path is inside S158, or it throws.
+	// ONE runner, and it never runs PKG's install.mjs: `K` is a kit-shaped file in the scratch (a COPY of the kit, kit158 below, or the env probe), by the REAL path of the file that runs, or it throws.
 	// PKG is only the source of the copies. Any install by PKG's own install.mjs can write the tree under test under a mutant: `--release=x`
 	// stamped its CHANGELOG (CHECK-fix3 CS1-3), a root resolved from the kit's folder added an agent and rewrote .claude/settings.json in a tree
 	// with its own bus (CHECK-fix4 CS1-4), and a guard comparing PKG's string let `join(PKG, ".")` through (CN2-4). The REAL path of the FILE that
