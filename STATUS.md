@@ -15,14 +15,13 @@ resumed without that probe; every agent told: a command needing a prompt is skip
 Agent ids to resume: `exchange/agent-ids.tsv`.
 
 1. **RUNNING (each reports into whichever session is live; resume a finished one by its id):**
-   - **flag-root** (CLEAN FOR MERGE at `3cf3ab9`, CHECK-fix6 0 B 0 S 3 N): **fix 7** by a Sonnet builder (`BRIEF-build-fix7.md`: decoy PWD + `pwd-root`
-     back, the env control conjunct, a PKG snapshot or the comment reworded) -> `BUILD-fix7-flag-root.md` -> CHECK-fix7 by the flag-root reviewer on a
-     NEW `frozen6`. Form L: remove before you add.
+   - **flag-root** (CLEAN FOR MERGE at `3cf3ab9`, CHECK-fix6 0 B 0 S 3 N): **fix 7 BUILT `94a13e6`** (`BUILD-fix7-flag-root.md`: decoy PWD + `pwd-root`
+     live, an env-allowlist child, `pkgSnap158` PKG before/after; 25/25 own legs, cut 3.29 s 71 MB) -> CHECK-fix7 RUNNING on `frozen6`, FIRST on the
+     snapshot's false red on a LIVE main tree (`exchange/`, `.comm/` runtime written during the gate). Form L: remove before you add.
    - **leak-stream fix 2 `42c353f`**: CHECK-fix2 by the review-1 reviewer on `frozen3` -> `CHECK-fix2-leak-stream.md`. 🔴 A159's cut peaks 221 MB
      (was 63): a new term inside the gate. Never delete `frozen1`/`frozen2`/`frozen3` while a process may read them.
-   - **status-unreadable `51e7eca`**: review 1 RESUMED -> `exchange/status-unreadable/REVIEW-1-status-unreadable.md`, then a disposition. Its arm's runs
-     (borne, 18:36-): green ✓, `read-bare` ✗ (boot crashed, no row), `close-no-branch` ✗ (`names the read=false, claims no NEXT=true`), `row-warn` running
-     (judge: its arm ✗ on the row).
+   - **status-unreadable `51e7eca`**: review 1 RESUMED -> `exchange/status-unreadable/REVIEW-1-status-unreadable.md`, then a disposition. Its arm's 4 runs
+     JUDGED: green ✓, each mutant ✗ on its own conjunct, peak 108 MB (`exchange/status-unreadable/ARM-RUNS.md`).
    - **unknown-flags build 1** -> `BUILD-unknown-flags-1.md` -> an Opus xhigh review 1 (fresh) on a frozen clone.
    - A report missing at boot, its agent not resumable: launch fresh from the same brief.
 2b. **Then, each clean (batch done 18:36):** merge flag-root, then leak-stream, then status-unreadable (then unknown-flags when clean); run the gate under borne (`exchange/gate-12-09/run.sh` as the
