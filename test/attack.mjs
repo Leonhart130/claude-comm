@@ -14980,7 +14980,7 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 		armed && sameAll && lastFound,
 		`positive control: list armed, whole-history run refused with all six places found (message ${found.message} tag ${found.tag} tree name ${found.name} oldest blob ${found.oldest} newest blob ${found.newest} big blob ${found.big}), the word sits in the LAST chunk at bound 1 ${lay.one} and at bound 1000 (${lay.midChunks} chunks) ${lay.mid} armed=${armed}; ` +
 		`same hits at bound 1 / 1000 / whole / default = ${sameAll} (exit ${one.status}/${mid.status}/${whole.status}/${dflt.status}, hit lines ${one.out.split("\n").length}/${mid.out.split("\n").length}/${whole.out.split("\n").length}/${dflt.out.split("\n").length}); ` +
-		`the last chunk holds the word=${layoutOk}; and its word is found at bound 1 / 1000 = ${lastFound}`)
+		`armed=${armed}; the last chunk holds the word=${layoutOk}; and its word is found at bound 1 / 1000 = ${lastFound}`)
 }
 
 // A159 — A COLD SCAN CALLS git IN BOUNDED CHUNKS (and A160, in the same block, one fixture: A DAMAGED ANSWER IS REFUSED, NEVER SCANNED AS "NOTHING MATCHED")
@@ -15054,12 +15054,12 @@ process.stdout.write(buf, () => process.exit(r.status ?? 1))
 `)
 	const counter158 = join(r158, "calls")
 	const lc158 = join(PKG, "bin", "leak-check.mjs")
-	const run158 = (bound, extra = {}, ms = 60000, viaShim = true) => {
+	const run158 = (bound, extra = {}, ms = 60000, viaShim = true, repo = repo158) => {
 		writeFileSync(counter158, "")
 		const env = { ...base158, ...extra }
 		if (viaShim) { env.PATH = `${shimDir}:${process.env.PATH}`; env.SHIM_COUNTER = counter158 }
 		if (bound !== null) env.CLAUDE_COMM_LEAK_CHUNK_BYTES = String(bound)
-		const r = spawnSync(process.execPath, [lc158, "--commits", "HEAD v1"], { cwd: repo158, env, encoding: "utf8", timeout: ms })
+		const r = spawnSync(process.execPath, [lc158, "--commits", "HEAD v1"], { cwd: repo, env, encoding: "utf8", timeout: ms })
 		const ls = readFileSync(counter158, "utf8").split("\n").filter(Boolean)
 		return { status: r.status, out: (r.stderr || "") + (r.stdout || ""), b: ls.filter((l) => l === "b").length, c: ls.filter((l) => l === "c").length,
 			changed: ls.filter((l) => l.startsWith("d ")).some((l) => { const p = l.split(" "); return p[2] !== p[3] }) }
@@ -15071,10 +15071,35 @@ process.stdout.write(buf, () => process.exit(r.status ?? 1))
 	const armed158 = passes && fired && !!realGit && !realGit.startsWith(shimDir) && nObj > 3 && !new RegExp(W, "i").test(plain158.out)
 	const ok1 = ctl.one.b === nObj, okW = ctl.whole.b === 1, okM = ctl.mid.b > 1 && ctl.mid.b < nObj
 	const okC = Object.values(ctl).every((x) => x.c === 1)
+	// THE DEFAULT BOUND (check 1, S1): every fixture above holds a few KB, so at the default (32 MiB) the scan is ONE call whatever the default is,
+	// and `32 * 1024 * 1024` -> `Number.MAX_SAFE_INTEGER` passed every arm (mutant default-unbounded). Two text blobs of 16 MiB + 1 byte (together
+	// above 32 MiB, each below it), the word at the end of the older, scanned with the variable UNSET: the chunk rule gives 2 calls, the unbounded
+	// default 1. Made with hash-object --stdin: no working-tree file, and .git holds what git compresses (the filler is a repeated line, ~0.4 MB).
+	const repoD = join(r158, "dflt"); mkdirSync(repoD)
+	const gD = (input, ...a) => spawnSync(realGit, a, { cwd: repoD, env: base158, encoding: "utf8", input, maxBuffer: 1 << 28 })
+	gD(undefined, "init", "-q", "-b", "main")
+	{
+		const SZ = 16 * 1024 * 1024 + 1, line = "a plain line of clean filler text here\n"
+		const body = (tail) => { const head = line.repeat(Math.floor((SZ - tail.length) / line.length)); return head + "x".repeat(SZ - tail.length - head.length) + tail }
+		for (const [name, tail] of [["a.txt", `\n${W}\n`], ["b.txt", "\n"]]) {
+			const sha = gD(body(tail), "hash-object", "-w", "--stdin").stdout.trim()
+			gD(undefined, "update-index", "--add", "--cacheinfo", `100644,${sha},${name}`); gD(undefined, "commit", "-qm", name)
+		}
+		gD(undefined, "tag", "v1")
+	}
+	const sizesD = gD(gD(undefined, "rev-list", "--objects", "HEAD").stdout.split("\n").filter(Boolean).map((l) => l.split(" ")[0]).join("\n") + "\n", "cat-file", "--batch-check").stdout
+		.split("\n").filter(Boolean).map((l) => Number(l.split(" ")[2]))
+	const DEFAULT_BOUND = 32 * 1024 * 1024
+	const chunksD = (bound) => { let n = 0; for (let from = 0; from < sizesD.length;) { let to = from, total = 0; while (to < sizesD.length && (to === from || total + sizesD[to] <= bound)) total += sizesD[to++]; n++; from = to } return n }
+	const plainD = run158(null, {}, 120000, false, repoD), dfD = run158(null, {}, 120000, true, repoD)
+	const armedD = armed158 && sizesD.reduce((a, b) => a + b, 0) > DEFAULT_BOUND && Math.max(...sizesD) < DEFAULT_BOUND && chunksD(DEFAULT_BOUND) === 2 && chunksD(Number.MAX_SAFE_INTEGER) === 1 &&
+		plainD.status === 1 && /\(rule 1\)/.test(plainD.out) && !new RegExp(W, "i").test(plainD.out) && dfD.status === 1 && dfD.out === plainD.out && dfD.b > 0 && dfD.c === 1
+	const okD = dfD.b === 2
 	check("A159 a cold scan makes one git call per chunk",
-		armed158 && ok1 && okW && okM && okC,
+		armed158 && ok1 && okW && okM && okC && armedD && okD,
 		`positive control: the shim (real git ${realGit ? "resolved from PATH" : "NOT FOUND"}) fired and passed git through, ${nObj} objects, ${ctl.whole.b} --batch call(s) at the whole bound, the same output as the unshimmed run at every bound (exit ${plain158.status}) armed=${armed158}; ` +
-		`one cat-file --batch call per object at bound 1 = ${ok1} (${ctl.one.b} calls); a single call at the whole bound = ${okW} (${ctl.whole.b}); strictly between at bound 1000 = ${okM} (${ctl.mid.b}); the sizes come from one --batch-check at every bound = ${okC}`)
+		`one cat-file --batch call per object at bound 1 = ${ok1} (${ctl.one.b} calls); a single call at the whole bound = ${okW} (${ctl.whole.b}); strictly between at bound 1000 = ${okM} (${ctl.mid.b}); the sizes come from one --batch-check at every bound = ${okC}; ` +
+		`armed=${armedD}; at the DEFAULT bound (the variable unset) a history above 32 MiB takes 2 --batch calls = ${okD} (${dfD.b} calls; ${sizesD.length} objects, ${sizesD.reduce((a, b) => a + b, 0)} bytes, the chunk rule gives ${chunksD(DEFAULT_BOUND)}, an unbounded default would give ${chunksD(Number.MAX_SAFE_INTEGER)}; exit ${dfD.status}, same output as the unshimmed run ${dfD.out === plainD.out})`)
 	const damages = [
 		{ label: "the sizing answer one line short", extra: { SHIM_CHECK: "c-drop-last" }, mode: "c-drop-last", why: /could not size every object/, bounds: [null, 1] },
 		{ label: "the sizing answer naming another object", extra: { SHIM_CHECK: "c-dup" }, mode: "c-dup", why: /answered for another object/, bounds: [null, 1] },

@@ -121,13 +121,16 @@ function scanEntries(entries, rules, prefix = "") {
 
 /**
  * THE BOUND (leak-stream, 2026-12-09). A scan used to send every object to ONE `cat-file --batch` and hold the whole answer
- * as one Buffer: the unpacked history, 305 MB, peak RSS 756 MB measured, ENOBUFS past 512 MB. Now the sizes come first (one
+ * as one Buffer: the unpacked history, 305 MB, peak RSS 756 MB measured; past 512 MB `gitBuf`'s maxBuffer would throw ENOBUFS (by
+ * reading it: the old code was never run above that). Now the sizes come first (one
  * `--batch-check`: ~70 bytes an object, not the content), the objects are cut into CHUNKS of at most CHUNK_BYTES of content
  * (an object larger than that is a chunk alone), and each chunk is one `cat-file --batch`, scanned and DROPPED before the
  * next. That limits the CONTENT HELD AT ONCE. It does NOT make memory a constant (FINDINGS.md#leak-stream, the numbers):
- * the peak still grows with the bytes read (at the 32 MB default 177 / 286 / 330 MB after 55 / 331 / 734 MB of history), a
+ * the peak still grows with the bytes read (at the 32 MB default 177 / 286 / 330 MB after 55 / 331 / 734 MB of history: the first
+ * two on this repo's own history, the 734 MB one on a synthetic history of 840 objects, 328-330 MB in two runs), a
  * binary blob costs about 40 times its size through `textOf` (24 MB: 999 MB, the same as before this change) and each object
- * costs about 90 bytes more than before. The 8 MB bound would trade +2.7 s for -110 MB on 734 MB of history; not taken.
+ * costs about 90 bytes more than before. The 8 MB bound on that 734 MB history would trade +2.7 to +7.6 s (two runs, 5.0 and 6.0 s
+ * at the default) for about 110 MB less (216 MB); not taken.
  * The bound only changes batching, never coverage. CLAUDE_COMM_LEAK_CHUNK_BYTES (A157 sets 1 = every object alone) unset is
  * the default; set, it must be a positive integer, and anything else (0, a negative, a fraction, `32M`, empty) is REFUSED,
  * exit 2 naming the variable: it is never read as the default, and never as "read nothing" (A161).
