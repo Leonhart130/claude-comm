@@ -16035,8 +16035,9 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 //                                 resolved from the kit's folder: CHECK-fix4 CS1-4): PKG's install.mjs no longer runs at all. The ENVIRONMENT was the next input (a root read
 //                                 from the inherited PWD, CHECK-fix5 CS1-5): each child gets an allowlisted env. PWD is a DECOY inside the scratch,
 //                                 never the child's cwd, so a root read from PWD is a leg that goes red (CHECK-fix6 CN2-6); the allowlist is itself
-//                                 measured by a child that prints its env (CN1-6). What A158 fences is a write into PKG by argv,
-//                                 env and real path. What it does NOT do: detect a write through a door not yet found (an install mutant that
+//                                 measured by a child that prints its env (CN1-6). What A158 fences is a write into PKG by the
+//                                 install it runs (a kit copy, by real path) and by its env; argv names only scratch paths, by construction,
+//                                 NOT checked (CHECK-fix8 CN1-8). What it does NOT do: detect a write through a door not yet found (an install mutant that
 //                                 writes an absolute path it computes itself, or reads /proc/<ppid>) - no arm here does. A PKG snapshot was built in
 //                                 fix 7 and REMOVED in fix 8: on a live tree it reddened with no code change (CHECK-fix7 CS1-7). Before that: a broken parse on PKG would stamp the tree under test, which is the repo when
 //                                 boot runs the gate (CHECK-fix2 CS1-2 measured it, a duplicate newest heading, with the duplicate refusal
@@ -16073,7 +16074,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	// with its own bus (CHECK-fix4 CS1-4), and a guard comparing PKG's string let `join(PKG, ".")` through (CN2-4). The REAL path of the FILE that
 	// runs, not of its folder: a kit whose install.mjs links to PKG's stamped PKG (CHECK-fix5 CN1-5). And the ENVIRONMENT is an input too: every
 	// child inherited the suite's PWD, and a root read from it installed into the tree the suite was launched from (CHECK-fix5 CS1-5). So each
-	// child gets an ALLOWLISTED env: PATH, a HOME inside the scratch (install reads ~/.claude/settings.json), and PWD = its own cwd. Nothing else.
+	// child gets an ALLOWLISTED env: PATH, a HOME inside the scratch (install reads ~/.claude/settings.json), and PWD = a decoy folder in the scratch. Nothing else.
 	// PWD is a DECOY: a folder inside the scratch that is never a child's cwd, so a root read from PWD instead of the cwd is a different root and
 	// a leg goes red (CHECK-fix6 CN2-6: with PWD = cwd the mutant `pwd-root` was equivalent by construction, and a real defect for any caller that
 	// spawns install with a cwd and an inherited stale PWD, as boot and mutate do). The decoy is empty and harmless: a read of it writes nothing.
