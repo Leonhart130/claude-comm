@@ -14921,6 +14921,55 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 		`bare -> exit ${bare.status} "${bare.stderr.trim().slice(0, 90)}"; --bogus -> exit ${odd.status}; control --staged, no list -> exit ${real.status} (want 3) NOT ARMED=${/NOT ARMED/.test(real.stderr)}`)
 }
 
+// A157 — A COLD SCAN READS HISTORY IN BOUNDED CHUNKS AND LOSES NO OBJECT AT ANY BOUND (`FINDINGS.md#leak-stream`). It is its
+// own arm, not a leg of A85: A85 is one scratch history with ~40 conjuncts, and this one varies a single thing - the chunk bound
+// (CLAUDE_COMM_LEAK_CHUNK_BYTES, which changes batching only, never coverage) - over one history holding the synthetic word in a
+// commit message, a tag message, a tree entry NAME, a blob of the oldest commit, a blob of the newest and a blob larger than the
+// middle bound (so it sits alone and its neighbours straddle). The hit list at bound 1 (every object its own chunk), at a middle
+// bound (several objects a chunk) and at a bound above the whole history (one chunk) must be identical, and each planted place
+// must be in it. A bound of 0, a negative or text must fall back to the default, never read nothing. Positive control: the
+// list is armed and the whole-history run hits (a scan that read nothing has equal, empty lists at every bound).
+{
+	const r157 = mkdtempSync(join(tmpdir(), "comm-attack-stream-"))
+	const W = ["zq", "stream", "word"].join("")   // BUILT, never written: this file is itself scanned
+	const list157 = join(r157, "private-words"); writeFileSync(list157, `# test\n${W}\n`)
+	const repo157 = join(r157, "repo"); mkdirSync(repo157)
+	const env157 = { ...process.env, CLAUDE_COMM_PRIVATE_WORDS: list157, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" }
+	delete env157.GIT_DIR; delete env157.CLAUDE_COMM_LEAK_CHUNK_BYTES
+	const g157 = (...a) => spawnSync("git", a, { cwd: repo157, env: env157, encoding: "utf8" })
+	g157("init", "-q", "-b", "main")
+	const fill = (n) => `${"filler line of clean text\n".repeat(Math.ceil(n / 26))}`.slice(0, n)
+	writeFileSync(join(repo157, "oldest.txt"), `${fill(300)}${W}\n`); g157("add", "oldest.txt"); g157("commit", "-qm", "oldest")
+	writeFileSync(join(repo157, "big.txt"), `${fill(900)}${W}\n${fill(900)}`); g157("add", "big.txt"); g157("commit", "-qm", "a big blob")
+	for (let i = 0; i < 4; i++) { writeFileSync(join(repo157, `clean${i}.txt`), fill(200 + i)); g157("add", `clean${i}.txt`); g157("commit", "-qm", `clean ${i}`) }
+	// a tree entry NAME: the same bytes as clean0.txt under a second name, so only the tree (not rev-list's one path) holds it
+	writeFileSync(join(repo157, `${W}-copy.txt`), fill(200)); g157("add", `${W}-copy.txt`); g157("commit", "-qm", "a name")
+	writeFileSync(join(repo157, "newest.txt"), `${W}\n${fill(300)}`); g157("add", "newest.txt"); g157("commit", "-qm", `newest, with ${W} in its message`)
+	g157("tag", "-a", "v1", "-m", `notes ${W}`)
+	const lc157 = join(PKG, "bin", "leak-check.mjs")
+	const scan157 = (bound) => {
+		const env = { ...env157 }; if (bound !== null) env.CLAUDE_COMM_LEAK_CHUNK_BYTES = bound
+		const r = spawnSync(process.execPath, [lc157, "--commits", "HEAD v1"], { cwd: repo157, env, encoding: "utf8" })
+		return { status: r.status, out: (r.stderr || "") + (r.stdout || "") }
+	}
+	const one = scan157("1"), mid = scan157("1000"), whole = scan157("100000000"), dflt = scan157(null)
+	const odd = ["0", "-5", "abc", "1.5"].map((b) => scan157(b))
+	rmSync(r157, { recursive: true, force: true })
+	const lines = whole.out.split("\n")
+	const found = { message: lines.some((l) => /commit object:\d+ \(rule 1\)/.test(l)), tag: lines.some((l) => /tag object:\d+ \(rule 1\)/.test(l)),
+		name: lines.some((l) => /a name matching rule 1, in tree/.test(l)), oldest: lines.some((l) => /oldest\.txt:\d+ \(rule 1\)/.test(l)),
+		newest: lines.some((l) => /newest\.txt:\d+ \(rule 1\)/.test(l)), big: lines.some((l) => /big\.txt:\d+ \(rule 1\)/.test(l)) }
+	const armed = whole.status === 1 && /private word/.test(whole.out) && Object.values(found).every(Boolean) && !new RegExp(W, "i").test(whole.out)
+	const same = (a) => a.status === whole.status && a.out === whole.out
+	const sameAll = same(one) && same(mid) && same(dflt)
+	const oddSame = odd.every(same)
+	check("A157 a cold scan loses no object at any chunk bound, and a bad bound never means read nothing",
+		armed && sameAll && oddSame,
+		`positive control: list armed, whole-history run refused with all six places found (message ${found.message} tag ${found.tag} tree name ${found.name} oldest blob ${found.oldest} newest blob ${found.newest} big blob ${found.big}) armed=${armed}; ` +
+		`same hits at bound 1 / 1000 / whole / default = ${sameAll} (exit ${one.status}/${mid.status}/${whole.status}/${dflt.status}, hit lines ${one.out.split("\n").length}/${mid.out.split("\n").length}/${whole.out.split("\n").length}/${dflt.out.split("\n").length}); ` +
+		`bound 0, -5, abc, 1.5 fall back to the default and read everything = ${oddSame}`)
+}
+
 // A134 — THE GATE'S WATCHDOG, RUN BY ITS PATH, RUNS THE SUITE AND NEVER ITSELF. 2026-11-30 08:32 and 08:35: my hand copy of
 // boot.mjs's GATE_WATCHDOG in a file, run as `node watchdog.cjs <suite> <ms>`, read argv[1] - its own path - as the suite and
 // spawned itself without end (+300 MB/s in agents.slice, then oomd killed my window; LESSONS.md §18). The code is read from

@@ -119,24 +119,53 @@ function scanEntries(entries, rules, prefix = "") {
 	return out
 }
 
-/** Many objects in ONE `git cat-file --batch`, not one spawn each: sha -> { type, buf }. */
-function readObjects(shas, cwd) {
-	const map = new Map()
+/**
+ * THE BOUND (leak-stream, 2026-12-09). A scan used to send every object to ONE `cat-file --batch` and hold the whole answer
+ * as one Buffer: the unpacked history, 305 MB, peak RSS 756 MB measured, ENOBUFS past 512 MB. Now the sizes come first (one
+ * `--batch-check`: ~70 bytes an object, not the content), the objects are cut into CHUNKS of at most CHUNK_BYTES of content
+ * (an object larger than that is a chunk alone), and each chunk is one `cat-file --batch`, scanned and DROPPED before the
+ * next. So memory is CHUNK_BYTES plus the largest single object plus the list of names - a constant, never the history.
+ * The bound only changes batching, never coverage: CLAUDE_COMM_LEAK_CHUNK_BYTES (the arm sets 1 = every object alone) is
+ * taken only as a positive safe integer; 0, a negative, a fraction or text is ignored and the default stands, so no
+ * setting can mean "read nothing".
+ * Form E: each chunk's answer must be EXACTLY the objects asked, in order, with the type and size `--batch-check` gave, and
+ * nothing left over: a short, long, reordered, resized or `missing` answer is a LOUD error, never "nothing matched".
+ */
+const chunkBytes = (v = process.env.CLAUDE_COMM_LEAK_CHUNK_BYTES) => /^[1-9][0-9]{0,14}$/.test(String(v ?? "")) ? Number(v) : 32 * 1024 * 1024
+const TYPES = ["blob", "tree", "commit", "tag"]
+
+/** Objects of `shas` as [sha, { type, buf }], read chunk by chunk (a generator: one chunk is alive at a time). */
+function* readObjects(shas, cwd, bound = chunkBytes()) {
 	const uniq = [...new Set(shas)]
-	if (!uniq.length) return map
-	const buf = gitBuf(["cat-file", "--batch"], cwd, uniq.join("\n") + "\n")
-	let at = 0
-	while (at < buf.length) {
-		const nl = buf.indexOf(10, at)
-		const [sha, type, size] = buf.slice(at, nl).toString("utf8").split(" ")
-		if (type === "missing") { at = nl + 1; continue }
+	if (!uniq.length) return
+	const sizes = gitBuf(["cat-file", "--batch-check"], cwd, uniq.join("\n") + "\n").toString("utf8").split("\n")
+	if (sizes.pop() !== "" || sizes.length !== uniq.length) throw unread("git could not size every object - nothing was read")
+	const want = []   // the objects that exist, in order: { sha, type, n }
+	sizes.forEach((l, i) => {
+		const [sha, type, size] = l.split(" ")
+		if (sha !== uniq[i]) throw unread("git answered for another object - nothing after it was read")
+		if (type === "missing") return
 		// `ambiguous`, or anything new: Number(undefined) made the loop stop IN SILENCE, every later object unread (review #18 §8).
-		if (!["blob", "tree", "commit", "tag"].includes(type)) throw unread("git could not read an object - nothing after it was read")
-		const n = Number(size), start = nl + 1
-		map.set(sha, { type, buf: buf.slice(start, start + n) })
-		at = start + n + 1
+		if (!TYPES.includes(type) || !/^[0-9]+$/.test(size ?? "")) throw unread("git could not read an object - nothing after it was read")
+		want.push({ sha, type, n: Number(size) })
+	})
+	for (let from = 0; from < want.length;) {
+		let to = from, total = 0
+		while (to < want.length && (to === from || total + want[to].n <= bound)) total += want[to++].n
+		const chunk = want.slice(from, to)
+		from = to
+		const buf = gitBuf(["cat-file", "--batch"], cwd, chunk.map((o) => o.sha).join("\n") + "\n")
+		let at = 0
+		for (const o of chunk) {
+			const nl = buf.indexOf(10, at)
+			if (nl < 0 || buf.slice(at, nl).toString("utf8") !== `${o.sha} ${o.type} ${o.n}`) throw unread("an object changed or could not be read between sizing and reading - nothing after it was read")
+			const start = nl + 1
+			if (start + o.n + 1 > buf.length || buf[start + o.n] !== 10) throw unread("an object was cut short - nothing after it was read")
+			yield [o.sha, { type: o.type, buf: buf.slice(start, start + o.n) }]
+			at = start + o.n + 1
+		}
+		if (at !== buf.length) throw unread("git sent more than was asked - nothing after it was read")
 	}
-	return map
 }
 
 export function hooksDir(cwd) {

@@ -4734,6 +4734,29 @@ titles and bodies, the wiki. Outside this repo: GitHub's own caches,
 and third-party archives of the OLD public repo (Software Heritage archives public GitHub repos under their URL, and
 public event feeds may have kept commit messages) - the GitHub API reported 0 forks and 0 stars before the deletion.
 
+### `#leak-stream` — a cold scan holds the history in one buffer (2026-12-09)
+
+**The defect.** `readObjects` sent every object of `rev-list --objects` to ONE `cat-file --batch` and kept the answer as one
+Buffer (`maxBuffer` 512 MB). A scan with no valid mark (fresh clone, new rule, any edit to `leak-check.mjs`, an unknown
+push remote) therefore held all unpacked history: 305 MB today. **Measured, main `5539225`, `node bin/leak-check.mjs --commits`
+(read-only: only `--all-cached` writes the mark): peak RSS 756 MB, 14.1 s; the cold `--all-cached` on a `--shared` scratch
+clone: 711 MB, 21.4 s** - this attributes the reviewer's 743 MB to the scan. Past 512 MB: ENOBUFS (loud, but the tool stops working).
+**The fix.** `--batch-check` once for the sizes, then `--batch` in chunks of at most 32 MB of content (an object above that is a chunk
+alone), each chunk scanned and dropped before the next (`readObjects` is a generator): memory is the bound plus the largest object
+plus the name list, not the history. **After:** `--commits` 287 MB / 15.0 s; cold `--all-cached` 249 MB / 18.6 s. History does not
+move the peak, the bound does: the same run at 8 MB 221 MB, at 64 MB 406 MB (`exchange/leak-stream/build1/`).
+**Form E, closed loud:** each chunk's answer must be exactly the objects asked, in order, with the type and size `--batch-check`
+gave and nothing left over; a short, long, reordered, resized or newly `missing` answer throws. `missing` at sizing is still
+skipped; an unknown type is still loud. The bound is `CLAUDE_COMM_LEAK_CHUNK_BYTES`, read only as a positive integer (0, negative,
+fraction, text: the default): it changes batching, never coverage, so it cannot weaken a scan.
+**A157** (its own arm: one varied variable over one history, A85 has ~40 conjuncts): the synthetic word in a commit message, a tag
+message, a tree entry name, the oldest and the newest blob, and a blob larger than the middle bound; the hit list at bound 1, 1000,
+whole-history and default is identical, all six places are found (positive control), bad bounds fall back. Its mutant (drop the
+last object of each chunk, `mutants-leak-stream.json`): bound 1 read nothing (2 lines vs 9), A157 and A85 red.
+**Not verified:** the full gate and the batch run of the mutant (borne unavailable); a history above 512 MB unpacked (not built);
+the 30 s boot timeout on a cold scan of a much larger history; an object changing between sizing and reading under a concurrent
+write (the check throws; not exercised); SHA-256 repos (the arm runs SHA-1).
+
 ## `#review16` — the rebuilt public repo: clean against the list, and the guard had a hole in the ordinary repair (2026-09-27)
 
 `review/REVIEW-16.md`, against the rewritten clone before anything was published: **against the list, publishable** -
