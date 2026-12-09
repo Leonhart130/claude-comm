@@ -303,7 +303,7 @@ const row = (label, level, text, causes = null, extra = null) => {
 // carried down from a line above is that line's LAST date (a title "... - ships with the 12-22 release" dates the sections below it);
 // a planned or past-event hour on a READ line still gates (6 of 405 versions; every hit > 12 h ahead was false); a section typed ahead
 // across midnight under the previous day's dated title reads green (a89bafd caught it); an unpaired `"` can hide a stamp; four rules
-// of fix 1 have no arm. Outside the row: an unreadable STATUS.md exits boot at the status row (exit 1, no JSON) - carried in STATUS.md.
+// of fix 1 have no arm. An unreadable STATUS.md no longer exits boot at the status row (2026-12-09): that row says it, and this one lists it.
 const STAMPS_SINCE = new Date(2026, 11, 9, 0, 0).getTime()
 const STAMP_LINE = /^(?:#{1,6} |\*\*|\*[^*\s])/
 const STAMP_AT = /(?<![\w:./])(\d{1,2})h([0-5][0-9x])(?![\w])/g
@@ -490,6 +490,7 @@ function updateState(mutate) {
 }
 
 let statusText = ""
+let statusUnreadable = ""   // the error code when STATUS.md exists and cannot be read (row 4)
 let sessionAgent = ""   // who this session is, for the ledger; resolved in row 1
 let thisPid = 0         // the pid of this session, for the registry; resolved in row 1
 let gateDocs = []   // documents the gate suite declares it reads; feeds the fingerprint (R1)
@@ -1240,9 +1241,15 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 // -- 4. does STATUS.md still describe the code, or does it predate it? -------
 {
 	const p = join(ROOT, "STATUS.md")
+	// AN UNREADABLE STATUS.md IS SAID, NEVER A CRASH (stamps CHECK-fix1 N8, 2026-12-08). A bare readFileSync here threw
+	// EACCES out of the whole boot: exit 1, no row, no JSON - and the SessionStart hook runs boot with `2>/dev/null || true`,
+	// so the session got NO report and nothing said why (form E). RED, not the absent case's WARN: a file that is here and
+	// cannot be read is never a legitimate state. `statusUnreadable` also keeps `--close` from saying "no NEXT section".
+	if (existsSync(p)) try { statusText = readFileSync(p, "utf8") } catch (e) { statusUnreadable = (e && e.code) || String(e) }
 	if (!existsSync(p)) row("status", WARN, "STATUS.md absent - nothing states what is OPEN")
+	else if (statusUnreadable) row("status", RED, `STATUS.md is here and UNREADABLE (${statusUnreadable}) - nothing can read what is OPEN, ` +
+		"nor the NEXT the last close handed on; restore it (chmod u+r STATUS.md) before acting on anything")
 	else {
-		statusText = readFileSync(p, "utf8")
 		const txt = statusText
 		const m = statusText.match(/^#\s*STATUS.*?(\d{4}-\d{2}-\d{2})/m)
 		const stamp = m ? m[1] : "undated"
@@ -2294,7 +2301,11 @@ if (CLOSE) {
 		const stc = st.lastClose && Date.parse(st.lastClose.at)
 		statusTouched = !stc || statSync(statusPath).mtimeMs > stc
 	} catch {}
-	if (!nextText) {
+	if (statusUnreadable) {
+		closeFailed = true
+		closeReport = `\n  ✗ NOT CLOSED - STATUS.md cannot be read (${statusUnreadable}), so its \`## ▶ NEXT\` section cannot be checked.\n` +
+			"    Restore its read bit (chmod u+r STATUS.md) and close again.\n"
+	} else if (!nextText) {
 		closeFailed = true
 		closeReport = "\n  ✗ NOT CLOSED - STATUS.md carries no `## ▶ NEXT` section.\n" +
 			"    Write what the next session must do FIRST, in enough detail that a session with no\n" +
@@ -3792,6 +3803,35 @@ function proveRed() {
 			`every file written in the same instant -> ${LV[checkout.level]} "${checkout.text.slice(-42)}"; ` +
 			`the same files with bin/comm.mjs pushed 60 s past STATUS.md -> ${LV[outrun]} (POSITIVE ` +
 			`CONTROL: if this is not warn the row has stopped reading mtimes at all)`)
+	}
+
+	// AN UNREADABLE STATUS.md IS SAID, NEVER A CRASH (stamps CHECK-fix1 N8). Before the fix a bare readFileSync in row 4 threw
+	// EACCES out of the whole boot: no JSON, so `run()` gave no rows at all - which is what this arm reddens on (status absent).
+	// ONE VARIABLE, the file's mode; its mtime is untouched (chmod moves ctime only), so the `status` row's mtime logic sees the
+	// same world. The readable run is the positive control: the same file through the same row, read. NOT ARMED is said, never
+	// passed: as root a mode-000 file still reads, and the arm then measures nothing. The close is run on the armed state only
+	// (a green control close would record a close in the fixture for every later arm): it must name the read, never claim the
+	// section is missing - the old close said "carries no `## ▶ NEXT`" about a file that has one.
+	if (selected("status: an unreadable STATUS.md is said, not a crash")) {
+		const sp = join(pkg, "STATUS.md")
+		const ctl = rowOf(run(true), "status")
+		let blocked = { level: -1, text: "" }, close = { stdout: "" }, armed = false
+		try {
+			chmodSync(sp, 0o000)
+			try { readFileSync(sp); armed = false } catch (e) { armed = e && e.code === "EACCES" }
+			if (armed) {
+				blocked = rowOf(run(true), "status")
+				close = spawnSync(process.execPath, [SELFFILE, "--close", "--root", pkg, "--field", tmp], { encoding: "utf8" })
+			}
+		} finally { chmodSync(sp, 0o644) }
+		const out = close.stdout || ""
+		ran--; assert("status: an unreadable STATUS.md is said, not a crash",
+			armed && ctl.level !== -1 && !/UNREADABLE/.test(ctl.text) && blocked.level === RED && /is here and UNREADABLE \(EACCES\)/.test(blocked.text) &&
+			/NOT CLOSED - STATUS\.md cannot be read \(EACCES\)/.test(out) && !/carries no `## ▶ NEXT`/.test(out),
+			!armed ? "NOT ARMED: STATUS.md still reads at mode 000 (root?) - this arm measured nothing"
+				: `readable (control) -> ${LV[ctl.level]} "${ctl.text.slice(0, 50)}"; mode 000 -> ${LV[blocked.level]} ` +
+				  `${blocked.text ? `"${blocked.text.slice(0, 60)}"` : "(no row: the boot did not run)"} (want RED, says unreadable); ` +
+				  `the close names the read=${/cannot be read \(EACCES\)/.test(out)}, claims no NEXT=${/carries no `## ▶ NEXT`/.test(out)}`)
 	}
 
 	// ══ THE REAL SUITE: the two arms whose property IS test/attack.mjs's verdict (LESSONS.md §19) ══════════════════
