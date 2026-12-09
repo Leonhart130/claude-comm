@@ -1608,5 +1608,9 @@ if (isEntry) {
 			.map((l) => l.replace(/^ \*\s+/, "").replace(/^node (\.comm\/)?bin\//, "node .comm/bin/")).join("\n"))
 		process.exit(0)
 	}
+	// An unknown flag REFUSES and does nothing (A162; work's letter 219: `--status --agent x` armed a relay), before any read of a session, a window or a file.
+	const KNOWN = new Set(["--dry-run","--json","--until-rung"]), VALUED = new Set(["--root","--agent","--resolve"])
+	const unknownFlags = process.argv.slice(2).filter((a, i) => a.startsWith("-") && !KNOWN.has(a) && !VALUED.has(a) && !VALUED.has(process.argv.slice(2)[i - 1]))
+	if (unknownFlags.length) { process.stderr.write(`wake: unknown flag ${unknownFlags.join(" ")} - nothing was done. wake.mjs --help\n`); process.exit(2) }
 	await main()
 }

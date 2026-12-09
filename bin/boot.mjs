@@ -5,6 +5,8 @@
  *   node bin/boot.mjs              state + the adversarial gate      (attack 957.5 s on 2026-12-01: heavy, under borne)
  *   node bin/boot.mjs --fast       state only, no gate               (~0.3 s)
  *   node bin/boot.mjs --json       the same rows, machine-readable
+ *   node bin/boot.mjs --root <tree> [--field <dir>] [--only <name>] [--hook]   another tree; where the fields are; one control of --prove-red; the session hook's mode
+ *   node bin/boot.mjs --close [--ack <row>="why"]... [--amended <name>="why"]...   the close: see CLAUDE.md. A flag not listed here is REFUSED, exit 2, nothing done (A162)
  *   node bin/boot.mjs --stamps     every stamp the `stamps` row finds ahead of its file (read-only; refused beside --close/--prove-red)
  *   node bin/boot.mjs --prove-red  negative control: every row shown able to redden (three real suites; its last
  *                                  length is on the `gate` row, read from the record it writes - never quote a number from here)
@@ -49,6 +51,15 @@ try { ({ configFaults } = await import(new URL("team.mjs", import.meta.url).href
 
 const ARGV = process.argv.slice(2)
 const has = (f) => ARGV.includes(f)
+if (process.argv.includes("--help")) {
+	console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").filter((l) => /^ \*\s{2,}node \S*bin\/[\w-]+\.mjs/.test(l))
+		.map((l) => l.replace(/^ \*\s+/, "").replace(/^node (\.comm\/)?bin\//, "node .comm/bin/")).join("\n"))
+	process.exit(0)
+}
+// An unknown flag REFUSES and does nothing (A162; work's letter 219: `--status --agent x` armed a relay), before any read of a session, a window or a file.
+const KNOWN = new Set(["--fast","--json","--stamps","--prove-red","--hook","--close"]), VALUED = new Set(["--ack","--amended","--field","--only","--root"])
+const unknownFlags = ARGV.filter((a, i) => a.startsWith("-") && !KNOWN.has(a) && !VALUED.has(a) && !VALUED.has(ARGV[i - 1]))
+if (unknownFlags.length) { process.stderr.write(`boot: unknown flag ${unknownFlags.join(" ")} - nothing was done. boot.mjs --help\n`); process.exit(2) }
 const opt = (f, d) => { const i = ARGV.indexOf(f); return i >= 0 && ARGV[i + 1] ? ARGV[i + 1] : d }
 
 const SELF = dirname(dirname(fileURLToPath(import.meta.url)))

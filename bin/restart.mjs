@@ -54,6 +54,10 @@ const has = (f) => ARGV.includes(f)
 const opt = (f, d = null) => { const i = ARGV.indexOf(f); return i >= 0 && ARGV[i + 1] ? ARGV[i + 1] : d }
 const all = (f) => ARGV.reduce((a, v, i) => (v === f && ARGV[i + 1] ? [...a, ARGV[i + 1]] : a), [])
 const die = (m, code = 2) => { process.stderr.write(`restart: ${m}\n`); process.exit(code) }
+// An unknown flag REFUSES and does nothing (A162; work's letter 219: `--status --agent x` armed a relay), before any read of a session, a window or a file.
+const KNOWN = new Set(["--prove-red"]), VALUED = new Set(["--obligations","--read","--guard","--ttl","--agent","--root","--prev-session"])
+const unknownFlags = ARGV.filter((a, i) => a.startsWith("-") && !KNOWN.has(a) && !VALUED.has(a) && !VALUED.has(ARGV[i - 1]))
+if (unknownFlags.length) { process.stderr.write(`restart: unknown flag ${unknownFlags.join(" ")} - nothing was done. restart.mjs --help\n`); process.exit(2) }
 // Found, never assumed: see handoff.mjs's ROOT. The caller's folder is its identity, and where its
 // --read paths and guards mean something, so handoff is run FROM there.
 const HOME_DIR = process.cwd()

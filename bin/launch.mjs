@@ -92,6 +92,10 @@ if (process.argv.includes("--help")) {
 	process.exit(0)
 }
 
+// An unknown flag REFUSES and does nothing (A162; work's letter 219: `--status --agent x` armed a relay), before any read of a session, a window or a file.
+const KNOWN = new Set(["--print","--os-window","--minimized","--reopen"]), VALUED = new Set(["--model","--effort","--prompt"])
+const unknownFlags = process.argv.slice(2).filter((a, i) => a.startsWith("-") && !KNOWN.has(a) && !VALUED.has(a) && !VALUED.has(process.argv.slice(2)[i - 1]))
+if (unknownFlags.length) { process.stderr.write(`launch: unknown flag ${unknownFlags.join(" ")} - nothing was done. launch.mjs --help\n`); process.exit(2) }
 const die = (msg) => { console.error(`✗ ${msg}`); process.exit(1) }
 // who may act on whom, the caps, the tier's rules: one reader of the declarations, launch.mjs cannot be imported itself
 const team = await import(new URL("team.mjs", import.meta.url))

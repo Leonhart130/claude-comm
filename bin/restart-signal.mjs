@@ -2,7 +2,7 @@
 /**
  * Claude Toolbox RESTART SIGNAL — the one thing that survives a restart.
  *
- *   node bin/restart-signal.mjs arm --agent leader --prev-session <id> [--ttl 900]
+ *   node bin/restart-signal.mjs arm --agent leader --prev-session <id> [--ttl 900] [--by <who>] [--root <dir>] [--quiet]
  *   node bin/restart-signal.mjs peek  [--agent leader]      read, do NOT consume
  *   node bin/restart-signal.mjs claim [--agent leader]      read AND consume (one-shot)
  *
@@ -340,6 +340,15 @@ let isEntry = false
 if (process.argv[1]) try { isEntry = realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)) } catch { isEntry = resolve(process.argv[1]) === fileURLToPath(import.meta.url) }
 if (isEntry) {
 	const verb = ARGV[0]
+	if (process.argv.includes("--help")) {
+		console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").filter((l) => /^ \*\s{2,}node \S*bin\/[\w-]+\.mjs/.test(l))
+			.map((l) => l.replace(/^ \*\s+/, "").replace(/^node (\.comm\/)?bin\//, "node .comm/bin/")).join("\n"))
+		process.exit(0)
+	}
+	// An unknown flag REFUSES and does nothing (A162; work's letter 219: `--status --agent x` armed a relay), before any read of a session, a window or a file.
+	const KNOWN = new Set(["--quiet"]), VALUED = new Set(["--agent","--prev-session","--ttl","--by","--root"])
+	const unknownFlags = ARGV.filter((a, i) => a.startsWith("-") && !KNOWN.has(a) && !VALUED.has(a) && !VALUED.has(ARGV[i - 1]))
+	if (unknownFlags.length) { process.stderr.write(`restart-signal: unknown flag ${unknownFlags.join(" ")} - nothing was done. restart-signal.mjs --help\n`); process.exit(2) }
 	const root = rootDir()
 	const agent = opt("--agent", process.env.CLAUDE_COMM_AGENT || null)
 	if (!["arm", "peek", "claim"].includes(verb || "")) {

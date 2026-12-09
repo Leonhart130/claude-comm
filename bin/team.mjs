@@ -474,6 +474,10 @@ if (isEntry) {
 			.map((l) => l.replace(/^ \*\s+/, "").replace(/^node (\.comm\/)?bin\//, "node .comm/bin/")).join("\n"))
 		process.exit(0)
 	}
+	// An unknown flag REFUSES and does nothing (A162; work's letter 219: `--status --agent x` armed a relay), before any read of a session, a window or a file.
+	const KNOWN = new Set(["--board"]), VALUED = new Set(["--agent-root","--withdraw"])
+	const unknownFlags = process.argv.slice(2).filter((a, i) => a.startsWith("-") && !KNOWN.has(a) && !VALUED.has(a) && !VALUED.has(process.argv.slice(2)[i - 1]))
+	if (unknownFlags.length) { process.stderr.write(`team: unknown flag ${unknownFlags.join(" ")} - nothing was done. team.mjs --help\n`); process.exit(2) }
 	const i = process.argv.indexOf("--agent-root"), at = resolve(i > 0 && process.argv[i + 1] ? process.argv[i + 1] : process.cwd())
 	// --withdraw is asked for by a caller who waits for its answer: no project, or a config unread, is said, never a silent exit 0 (form E)
 	const W = process.argv.indexOf("--withdraw")

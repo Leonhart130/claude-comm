@@ -5,6 +5,8 @@
  *   node bin/exchange-bell.mjs --peer work-leader --ref exchange/work-leader/out/X.md
  *   node bin/exchange-bell.mjs --peer work-leader --ref ... --dry-run
  *   node bin/exchange-bell.mjs --peer work-leader --ref ... --print-text   the sentence, nothing else
+ *   node bin/exchange-bell.mjs --peer <p> --ref <f> [--exchange <dir>] [--project <dir>] [--agent <a>] [--force]   another channel dir, a peer named by hand, a ring inside the quiet period
+ *   A flag not listed here is REFUSED, exit 2, nothing done (A162)
  *
  * WHY THIS EXISTS, and it is not "because ringing by hand is tedious".
  *
@@ -68,6 +70,10 @@ class Refusal extends Error {}
 export async function bell(argv, { wins = null, lookup, send = null, who = null, screen = null } = {}) {
 	const has = (f) => argv.includes(f)
 	const die = (m) => { throw new Refusal(m) }
+	// An unknown flag REFUSES and does nothing (A162): before the channel, the registry or a window is read.
+	const KNOWN = new Set(["--dry-run", "--print-text", "--force"]), VALUED = new Set(["--peer", "--ref", "--exchange", "--project", "--agent"])
+	const unknownFlags = argv.filter((a, i) => a.startsWith("-") && !KNOWN.has(a) && !VALUED.has(a) && !VALUED.has(argv[i - 1]))
+	if (unknownFlags.length) return { code: 2, out: "", err: `exchange-bell: unknown flag ${unknownFlags.join(" ")} - nothing was done. exchange-bell.mjs --help\n` }
 	function opt(flag, dflt = null) {
 		const i = argv.indexOf(flag)
 		if (i === -1) return dflt
@@ -321,6 +327,11 @@ export function lateStamps(path, mtimeMs, head = null) {
 let isEntry = false
 if (process.argv[1]) try { isEntry = realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)) } catch { isEntry = resolve(process.argv[1]) === fileURLToPath(import.meta.url) }
 if (isEntry) {
+	if (process.argv.includes("--help")) {
+		console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").filter((l) => /^ \*\s{2,}node \S*bin\/[\w-]+\.mjs/.test(l))
+			.map((l) => l.replace(/^ \*\s+/, "").replace(/^node (\.comm\/)?bin\//, "node .comm/bin/")).join("\n"))
+		process.exit(0)
+	}
 	const r = await bell(process.argv.slice(2))
 	if (r.out) process.stdout.write(r.out)
 	if (r.err) process.stderr.write(r.err)

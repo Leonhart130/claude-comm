@@ -7,6 +7,10 @@
  *   node bin/ledger.mjs --window 15         minutes after a start that count as "first minutes"
  *   node bin/ledger.mjs --json | --prove-red
  *   node bin/ledger.mjs record <event> ...  the writer (see RECORDS below)
+ *   node bin/ledger.mjs record <event> --agent <a> [--session <id>] [--context <n>] [--trigger <t>] [--source <s>] [--prev-session <id>] [--quiet]
+ *   node bin/ledger.mjs record <event> [--manifest-checked <n>] [--manifest-moved <a,b>] [--signal-src <s>] [--signal-age <n>] [--signal-ttl <n>] [--signal-armer <a>] [--signal-quiet <n>]
+ *   node bin/ledger.mjs record <event> [--pending <n> | --pending-auto] [--ref <f>] [--authored-at <iso> | --authored-session <id> | --authored-unknown] [--found-at <iso>]
+ *   A flag not listed here is REFUSED, exit 2, nothing done (A162)
  *   node bin/ledger.mjs --root <tree>       another tree's ledger - a field's
  *
  * The `~/Dev/work` leader's charter, and the reason this file exists before the reboot
@@ -95,6 +99,10 @@ const nowISO = () => new Date().toISOString()
 //  64  the call or the environment was wrong; nothing was measured
 const EX_USAGE = 64
 const die = (msg) => { console.error(`ledger: ${msg}`); process.exit(EX_USAGE) }
+// An unknown flag REFUSES and does nothing (A162; work's letter 219: `--status --agent x` armed a relay), before any read of a session, a window or a file.
+const KNOWN = new Set(["--prove-red","--json","--quiet","--pending-auto","--authored-unknown"]), VALUED = new Set(["--root","--agent","--window","--session","--context","--trigger","--manifest-checked","--manifest-moved","--source","--prev-session","--signal-src","--signal-age","--signal-ttl","--signal-armer","--signal-quiet","--pending","--ref","--authored-at","--authored-session","--found-at"])
+const unknownFlags = ARGV.filter((a, i) => a.startsWith("-") && !KNOWN.has(a) && !VALUED.has(a) && !VALUED.has(ARGV[i - 1]))
+if (unknownFlags.length) { process.stderr.write(`ledger: unknown flag ${unknownFlags.join(" ")} - nothing was done. ledger.mjs --help\n`); process.exit(2) }
 /**
  * A flag that is PRESENT but whose value was eaten is an error, never the default.
  * `--window --json` used to leave WINDOW_MIN standing and print a rate against a window

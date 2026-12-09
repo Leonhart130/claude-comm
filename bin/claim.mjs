@@ -88,6 +88,10 @@ const opt = (flag, dflt = null) => {
 }
 const EX_USAGE = 64, EX_HELD = 3, EX_IO = 65
 const die = (m, code = EX_USAGE) => { process.stderr.write(`claim: ${m}\n`); process.exit(code) }
+// An unknown flag REFUSES and does nothing (A162; work's letter 219: `--status --agent x` armed a relay), before any read of a session, a window or a file.
+const KNOWN = new Set(["--force","--json","--quiet","--prove-red"]), VALUED = new Set(["--purpose","--pid","--agent","--root"])
+const unknownFlags = ARGV.filter((a, i) => a.startsWith("-") && !KNOWN.has(a) && !VALUED.has(a) && !VALUED.has(ARGV[i - 1]))
+if (unknownFlags.length) { process.stderr.write(`claim: unknown flag ${unknownFlags.join(" ")} - nothing was done. claim.mjs --help\n`); process.exit(2) }
 
 /**
  * A RESOURCE NAME BECOMES A FILENAME, so it is contained structurally rather than trusted —

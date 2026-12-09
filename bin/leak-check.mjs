@@ -259,6 +259,8 @@ export function hooksCheck(cwd) {
 function main() {
 	const [mode, arg] = process.argv.slice(2)
 	const cwd = process.cwd()
+	// --install-hooks WRITES the hooks: a flag after a mode that takes none was ignored, and the hooks were written (A162)
+	if (["--install-hooks", "--hooks-dir", "--hooks-check"].includes(mode) && process.argv.length > 3) { console.error(`✗ leak-check: unknown flag ${process.argv.slice(3).join(" ")} - nothing was done. ${mode} takes no argument`); process.exit(2) }
 	if (mode === "--install-hooks") { console.log(`✓ pre-commit, pre-merge-commit, commit-msg, pre-push written to ${installHooks(cwd)}`); return }
 	if (mode === "--hooks-dir") { console.log(hooksDir(cwd)); return }
 	if (mode === "--hooks-check") {

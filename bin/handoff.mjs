@@ -68,6 +68,10 @@ const has = (f) => ARGV.includes(f)
 const opt = (f, d = null) => { const i = ARGV.indexOf(f); return i >= 0 && ARGV[i + 1] ? ARGV[i + 1] : d }
 const all = (f) => ARGV.reduce((a, v, i) => (v === f && ARGV[i + 1] ? [...a, ARGV[i + 1]] : a), [])
 const die = (m, code = 2) => { process.stderr.write(`handoff: ${m}\n`); process.exit(code) }
+// An unknown flag REFUSES and does nothing (A162; work's letter 219: `--status --agent x` armed a relay), before any read of a session, a window or a file.
+const KNOWN = new Set(["--prove-red"]), VALUED = new Set(["--obligations","--read","--guard","--agent","--root"])
+const unknownFlags = ARGV.filter((a, i) => a.startsWith("-") && !KNOWN.has(a) && !VALUED.has(a) && !VALUED.has(ARGV[i - 1]))
+if (unknownFlags.length) { process.stderr.write(`handoff: unknown flag ${unknownFlags.join(" ")} - nothing was done. handoff.mjs --help\n`); process.exit(2) }
 
 // THE PROJECT ROOT IS FOUND, NEVER ASSUMED TO BE WHERE YOU STAND (2026-09-19). Both were `cwd`, so an
 // expert running this from its own folder - the only place its commands are written to run from - wrote

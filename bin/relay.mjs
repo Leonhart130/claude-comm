@@ -7,7 +7,8 @@
  *   node .comm/bin/relay.mjs --guard "<a>" --guard "<b>"         all of them AND the config's must pass: a flag adds
  *   node .comm/bin/relay.mjs --dry-run [--guard "<cmd>"]...      every check, the screen read now; nothing armed
  *   node .comm/bin/relay.mjs --cancel                            disarm a relay armed in this session
- *   node .comm/bin/relay.mjs --reap <root>                       a watcher gone without a word: its record says so, owner and leader told
+ *   node .comm/bin/relay.mjs --reap <root> [--by <who>]          a watcher gone without a word: its record says so, owner and leader told
+ *                                                                A flag not listed here is REFUSED, exit 2, nothing done (A162)
  *
  *   .comm/config.json  "relay": {"leader": "hey leader expert", "app": {"say": "<prompt>", "guard": "<cmd>"}}
  *                      the first prompt each agent's fresh session is given; "guard": a command that must exit 0 too;
@@ -81,6 +82,10 @@ const has = (f) => ARGV.includes(f)
 const opt = (f, d = null) => { const i = ARGV.indexOf(f); return i >= 0 && ARGV[i + 1] !== undefined ? ARGV[i + 1] : d }
 const all = (f) => ARGV.reduce((a, v, i) => (v === f && ARGV[i + 1] !== undefined ? [...a, ARGV[i + 1]] : a), [])
 const die = (m, code = 2) => { process.stderr.write(`relay: ${m}\n`); process.exit(code) }
+// An unknown flag REFUSES and does nothing (A162; work's letter 219: `--status --agent x` armed a relay), before any read of a session, a window or a file.
+const KNOWN = new Set(["--dry-run","--cancel"]), VALUED = new Set(["--guard","--say","--reap","--by"])
+const unknownFlags = ARGV.filter((a, i) => a.startsWith("-") && !KNOWN.has(a) && !VALUED.has(a) && !VALUED.has(ARGV[i - 1]))
+if (!["--after-turn", "--kept"].includes(ARGV[0]) && unknownFlags.length) { process.stderr.write(`relay: unknown flag ${unknownFlags.join(" ")} - nothing was done. relay.mjs --help\n`); process.exit(2) }
 const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 const now = () => new Date().toISOString()
 

@@ -2791,6 +2791,35 @@ commands (`inbox`, `sent`, `log`) ignored unknown flags harmlessly.
 print the usage and do nothing, and a value after a flag that takes one (`--note "-text"`) is never a flag.
 Every in-repo caller and every field use found (29 + 8 + 7 files) stays inside the lists. Gated by A61.
 
+### 2026-12-09, the same class in the tools that act on a SESSION (work's letter 219; gated by A162)
+
+Work's leader ran `relay.mjs --status --agent x` by mistake (neither flag exists) and the relay ARMED its own session: "armed - 2 s after
+THIS turn ends, window 1 gets /clear", cancelled by hand 5 s later. Same mechanism as above: `has()` / `opt()` / `all()` read only the flags they
+name, so any other is ignored and the default action runs. `comm` (A61) and `pair.mjs` refused since 09-13; the other tools never did.
+
+| tool | acts? | before | now |
+| --- | --- | --- | --- |
+| `relay` | arms a relay, types `/clear` | unknown flag ignored, **armed** (work, 12-09) | exit 2 (the tool's own `--after-turn` / `--kept` are spawned by it, not typed: not checked) |
+| `close` | closes a window | ignored | exit 2 (`--verify` / `--after-turn`: its own) |
+| `wake` | rings a window | ignored | exit 2 |
+| `launch` | opens a session | ignored | exit 2 |
+| `reopen` | opens a session, arms a timer | ignored | exit 2 |
+| `restart`, `handoff` | write the handoff, arm the signal | ignored | exit 2 |
+| `exchange-bell` | rings a peer's window | ignored (it had no `--help`: now has) | exit 2, inside `bell()` so a gate reaches it |
+| `claim` | writes / releases a claim | ignored | exit 2 |
+| `team` | `--withdraw` writes `withdrawn.jsonl` | ignored | exit 2 |
+| `ledger`, `restart-signal` | write a log, arm a note (ledger's query mode reads only: same table, one line) | ignored | exit 2 (the tools' own usage error is 64; an unknown flag is 2, as in `pair`, so ledger's 2 = UNKNOWN reads clean: nothing on stdout) |
+| `boot` | `--close` writes the close record; a typo of `--fast` ran the 7-minute gate | ignored | exit 2 (and `--help`, which it had not) |
+| `leak-check` | `--install-hooks` writes the four hooks | an unknown MODE already refused (A97); a trailing flag after a mode taking none was ignored | exit 2 |
+
+Read, not included: `context` and `usage` (they report; a wrong flag gives a report of the default, never an act), `relay-due`, `session-registry`,
+`who` (library), `relay-guard` (refuses already). `install.mjs` belongs to the `wip/flag-root` branch.
+Shape: `pair.mjs`'s - a `KNOWN` and a `VALUED` set per tool, before any read of a session, a registry, a window or a file; a value after a valued
+flag is never a flag (`--say "-x"`). No shared module: `comm.mjs`'s import allowlist (A21) and size (A22) are untouched.
+**Measured both ways over the same callers:** every tracked file of this repo outside `exchange/` (64 files naming a tool, 1 229 invocations read) and
+14 field trees: the repo's callers use no flag the tools do not know (19 candidate hits, all prose or comments); the field count is in the build report.
+Not read by this scan: an argv assembled across lines or through a variable the scan does not alias.
+
 ## `#wake-mid-turn` — `wake` pressed Enter into running turns, and the transcript already knew
 
 **Measured 2026-09-13**, after the `atlas` field counted 18 of 35 doorbells in one day landing *inside* a turn

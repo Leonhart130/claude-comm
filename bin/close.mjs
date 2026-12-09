@@ -82,6 +82,10 @@ if (process.argv.includes("--help")) {
 const ARGV = process.argv.slice(2)
 const has = (f) => ARGV.includes(f)
 const die = (msg, code = 2) => { console.error(`close: ${msg}`); process.exit(code) }
+// An unknown flag REFUSES and does nothing (A162; work's letter 219: `--status --agent x` armed a relay), before any read of a session, a window or a file.
+const KNOWN = new Set(["--dry-run","--force","--now","--cancel"]), VALUED = new Set(["--agent"])
+const unknownFlags = ARGV.filter((a, i) => a.startsWith("-") && !KNOWN.has(a) && !VALUED.has(a) && !VALUED.has(ARGV[i - 1]))
+if (!["--verify", "--after-turn"].includes(ARGV[0]) && unknownFlags.length) { process.stderr.write(`close: unknown flag ${unknownFlags.join(" ")} - nothing was done. close.mjs --help\n`); process.exit(2) }
 
 // ── the detached probe: the only part that can see the window go ─────────────────────
 // Runs as its own process group so kitty's close does not take it with the window.

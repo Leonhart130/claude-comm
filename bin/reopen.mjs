@@ -56,6 +56,10 @@ if (process.argv.includes("--help")) {
 
 const ARGV = process.argv.slice(2)
 const agent = ARGV[0]
+// An unknown flag REFUSES and does nothing (A162; work's letter 219: `--status --agent x` armed a relay), before any read of a session, a window or a file.
+const KNOWN = new Set(["--now","--dry-run"]), VALUED = new Set(["--root"])
+const unknownFlags = ARGV.filter((a, i) => a.startsWith("-") && !KNOWN.has(a) && !VALUED.has(a) && !VALUED.has(ARGV[i - 1]))
+if (unknownFlags.length) { process.stderr.write(`reopen: unknown flag ${unknownFlags.join(" ")} - nothing was done. reopen.mjs --help\n`); process.exit(2) }
 const opt = (f) => { const i = ARGV.indexOf(f); return i >= 0 ? ARGV[i + 1] : null }
 const dryRun = ARGV.includes("--dry-run")
 // THIS RUN IS A GATHER'S TIMER (arm() below names it). Taken out of the environment: what this spawns - a tell's send, a wake - is no timer's run.

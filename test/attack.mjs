@@ -16005,4 +16005,81 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		`armed=${armedAdd156}; addByLinkSpelledDirAccepted=${linkAdd156}; reallyOutsideStillRefused=${outRefused156}; relativeDirThroughALinkStoredInsideTheRoot=${relInOK156}; ` +
 		`inProjectLinkToTheOutsideStoredAsGiven=${asGiven156}; rosterBytesDoNotDependOnTheRootsSpelling=${spellingFree156}`)
 }
+
+// A162 — A TOOL THAT ACTS REFUSES A FLAG IT DOES NOT KNOW, AND DOES NOTHING (work's letter 219, 2026-12-09; FINDINGS.md#unknown-flag-acts-on-all).
+//
+// Reported by work's leader: `relay.mjs --status --agent x` (neither flag exists) ARMED its caller's relay - `has()`/`opt()` read only the flags
+// they name, so the rest was ignored and the default action ran. comm and pair refused since 09-13 (A61); the others never did.
+//
+// Thirteen tools that act, and leak-check's install: each gets one UNKNOWN flag and one ONE-LETTER TYPO of a flag it has, both in the same
+// fixture. Each leg is three facts: the call exits 2 and its message names THAT flag ("unknown flag X - nothing was done"); the fixture is
+// byte-identical after it (every file of the project, the git folder, the exchange, the registry, and what a recording `kitten` was asked);
+// and 🔴 A POSITIVE CONTROL - the same command WITHOUT the bad flag, run LAST in the same fixture, reaches a DIFFERENT outcome (an effect on
+// the fixture where the tool can act from a script: claim, ledger, restart-signal, handoff, restart, hooks; a ring-less listing, a print, a
+// refusal of its own where it needs a session). Outside a session most of these tools refuse anyway ("no session", "unknown agent"): an arm
+// that saw exit 2 there would measure THAT (CLAUDE.md: "an arm that asserted a refusal and measured a registry miss"). The refusal must be
+// FOR THE FLAG: exit 2 with the flag's name, and the control NOT saying "unknown flag". The bad calls keep a harmless flag (--dry-run,
+// --print, --fast) wherever a mutant that lets them through would otherwise ring, open or close: one that did is then a dry run.
+{
+	const r162 = mkdtempSync(join(tmpdir(), "comm-attack-unkflag-"))
+	atExit(() => { try { rmSync(r162, { recursive: true, force: true }) } catch {} })
+	const P = join(r162, "p"), G = join(r162, "g"), EX = join(r162, "ex"), REC = join(r162, "recbin"), KLOG = join(r162, "kitten.log"), HOME162 = join(r162, "home"), RT = join(r162, "runtime")
+	for (const d of [join(P, ".comm", "inbox", "leader"), join(P, ".comm", "inbox", "app"), join(P, "app"), G, join(EX, "peer162", "out"), REC, HOME162, RT]) mkdirSync(d, { recursive: true })
+	writeFileSync(join(P, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" } }))
+	writeFileSync(join(P, "OBL.md"), "- finish A162\n"); writeFileSync(join(P, "app", "READ.md"), "read\n"); writeFileSync(join(EX, "peer162", "out", "X.md"), "x\n")
+	writeFileSync(join(EX, "peer162", "peer.json"), JSON.stringify({ project: P, agent: "app" }))
+	writeFileSync(KLOG, "")
+	mkdirSync(join(P, ".comm", "bin"), { recursive: true })
+	for (const f of ["comm.mjs", "who.mjs"]) cpSync(join(PKG, "bin", f), join(P, ".comm", "bin", f))
+	writeFileSync(join(REC, "kitten"), `#!${process.execPath}\nrequire("fs").appendFileSync(${JSON.stringify(KLOG)},process.argv.slice(2).join(" ")+"\\n")\n`, { mode: 0o755 })
+	// no claude and no kitty above or in the env: a tool that WOULD act finds no window of the caller's. No git config of the owner's (a hooks path) is read.
+	const env162 = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(KITTY_|CLAUDE|COMM_)/.test(k)))
+	Object.assign(env162, { PATH: `${REC}${delimiter}${process.env.PATH}`, HOME: HOME162, XDG_RUNTIME_DIR: RT, CLAUDE_COMM_RUNTIME: RT, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" })
+	execFileSync("git", ["init", "-q", G], { env: env162 })
+	const tree162 = (d, out = []) => { for (const e of readdirSync(d, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) { const p = join(d, e.name)
+		if (e.isDirectory()) { out.push(`${p}/`); tree162(p, out) } else { const s = statSync(p); out.push(`${p} ${s.size} ${s.mtimeMs}`) } } return out }
+	const snap162 = () => [P, G, EX, RT, HOME162].flatMap((d) => tree162(d)).join("\n") + `\nkitten: ${readFileSync(KLOG, "utf8")}`
+	const run162 = (tool, args, cwd = P) => spawnSync(process.execPath, [join(PKG, "bin", `${tool}.mjs`), ...args], { cwd, env: env162, encoding: "utf8", timeout: 90_000 })
+	const out162 = (r) => `${r.stdout || ""}${r.stderr || ""}`
+	const first162 = (r) => (out162(r).split("\n").find((l) => l.trim()) || "").trim().slice(0, 90)
+	const refused162 = (r, flag) => r.status === 2 && new RegExp(`unknown flag [^\\n]*${flag.replace(/[-]/g, "\\-")}\\b`).test(r.stderr || "")
+
+	// tool, the control's args, the unknown flag's args (appended), the typo (a one-letter slip of a real flag, in place), the cwd, and whether the control
+	// is expected to change the fixture (then `acted` is part of the leg: a control that cannot act would make "nothing was done" mean nothing)
+	const W162 = [
+		{ k: "relay", t: "relay", ctl: ["--dry-run", "--say", "x"], add: ["--status"], typo: ["--dry-run", "--sya", "x"], bad: "--sya" },
+		{ k: "close", t: "close", ctl: ["--agent", "app", "--dry-run"], add: ["--status"], typo: ["--agnt", "app", "--dry-run"], bad: "--agnt" },
+		{ k: "wake", t: "wake", ctl: ["--root", P, "--dry-run"], add: ["--status"], typo: ["--rot", P, "--dry-run"], bad: "--rot", acts: true },
+		{ k: "launch", t: "launch", ctl: ["app", "--model", "sonnet", "--effort", "low", "--print", "--prompt", "go"], add: ["--status"], typo: ["app", "--modl", "sonnet", "--effort", "low", "--print", "--prompt", "go"], bad: "--modl" },
+		{ k: "reopen", t: "reopen", ctl: ["app", "--root", P, "--dry-run"], add: ["--status"], typo: ["app", "--rot", P, "--dry-run"], bad: "--rot" },
+		{ k: "restart", t: "restart", ctl: ["prepare", "--obligations", join(P, "OBL.md"), "--read", join(P, "app", "READ.md"), "--agent", "app", "--root", P], add: ["--status"], typo: ["prepare", "--obligations", join(P, "OBL.md"), "--read", join(P, "app", "READ.md"), "--agent", "app", "--root", P, "--ttll", "60"], bad: "--ttll", acts: true },
+		{ k: "handoff", t: "handoff", ctl: ["write", "--obligations", join(P, "OBL.md"), "--read", join(P, "app", "READ.md"), "--agent", "app", "--root", P], add: ["--status"], typo: ["write", "--obligations", join(P, "OBL.md"), "--read", join(P, "app", "READ.md"), "--agnt", "app", "--root", P], bad: "--agnt", acts: true },
+		{ k: "bell", t: "exchange-bell", ctl: ["--peer", "peer162", "--ref", join(EX, "peer162", "out", "X.md"), "--exchange", EX, "--print-text"], add: ["--status"], typo: ["--peer", "peer162", "--ref", join(EX, "peer162", "out", "X.md"), "--exchange", EX, "--print-txt"], bad: "--print-txt" },
+		{ k: "claim", t: "claim", ctl: ["take", "port:162", "--purpose", "a162", "--agent", "app", "--pid", String(process.pid), "--root", P], add: ["--status"], typo: ["take", "port:162", "--purpse", "a162", "--agent", "app", "--pid", String(process.pid), "--root", P], bad: "--purpse", acts: true, cwd: join(P, "app") },
+		{ k: "team", t: "team", ctl: ["--withdraw", "app"], add: ["--status"], typo: ["--withdrw", "app"], bad: "--withdrw" },
+		{ k: "ledger", t: "ledger", ctl: ["record", "start", "--agent", "app", "--root", P, "--quiet"], add: ["--status"], typo: ["record", "start", "--agnt", "app", "--root", P, "--quiet"], bad: "--agnt", acts: true },
+		{ k: "signal", t: "restart-signal", ctl: ["arm", "--agent", "app", "--root", P, "--prev-session", "s162", "--quiet"], add: ["--status"], typo: ["arm", "--agent", "app", "--root", P, "--prev-sesion", "s162", "--quiet"], bad: "--prev-sesion", acts: true },
+		{ k: "boot", t: "boot", ctl: ["--fast", "--json", "--root", P, "--field", join(r162, "nofield")], add: ["--status"], typo: ["--fast", "--jsonn", "--root", P, "--field", join(r162, "nofield")], bad: "--jsonn" },
+		{ k: "leak", t: "leak-check", ctl: ["--install-hooks"], add: ["--status"], typo: ["--hooks-dir", "--hooks-dirr"], bad: "--hooks-dirr", cwd: G, acts: true },
+	]
+	// the hooks folder the control would write must be this fixture's: the leak leg is void if git named another (a mutant ran in the owner's)
+	const hd162 = run162("leak-check", ["--hooks-dir"], G), hooksInFixture = hd162.status === 0 && resolve(G, (hd162.stdout || "").trim()).startsWith(realpathSync(G))
+	const legs162 = {}
+	for (const w of W162) {
+		const cwd = w.cwd || P
+		const s0 = snap162(), bad1 = run162(w.t, [...w.ctl, ...w.add], cwd), s1 = snap162(), bad2 = run162(w.t, w.typo, cwd), s2 = snap162()
+		const ctl = run162(w.t, w.ctl, cwd), s3 = snap162()
+		const unknownOk = refused162(bad1, w.add[0]), typoOk = refused162(bad2, w.bad), still = s0 === s1 && s1 === s2
+		const ctlClean = !/unknown flag/.test(out162(ctl)), different = ctlClean && out162(ctl) !== out162(bad1) && out162(ctl) !== out162(bad2), acted = s3 !== s2
+		legs162[w.k] = { unknownOk, typoOk, still, different, acted, wanted: !!w.acts, ctl: `exit ${ctl.status} ${JSON.stringify(first162(ctl))}`, bad1: `exit ${bad1.status} ${JSON.stringify(first162(bad1))}`, bad2: `exit ${bad2.status} ${JSON.stringify(first162(bad2))}` }
+	}
+	const leg162 = (k) => { const l = legs162[k]; return l.unknownOk && l.typoOk && l.still && l.different && (!l.wanted || l.acted) }
+		const text162 = (k) => { const l = legs162[k]; return `${k}{control ${l.ctl}${l.wanted ? `, acted=${l.acted}` : ""}; unknown flag -> ${l.bad1}; typo -> ${l.bad2}}` }
+	const names162 = Object.keys(legs162).map((k) => `${k}ControlNamesNoFlagRefusal=${legs162[k].ctlClean}; ${k}RefusedForTheFlag=${legs162[k].unknownOk && legs162[k].typoOk && legs162[k].different}; ${k}NothingDone=${legs162[k].still}${legs162[k].wanted ? `; ${k}ControlActed=${legs162[k].acted}` : ""}`)
+	check("A162 a tool that acts refuses a flag it does not know, and does nothing - for each, an unknown flag and a one-letter typo, with a control that reaches another outcome",
+		hooksInFixture && Object.keys(legs162).every(leg162) && Object.keys(legs162).length === W162.length,
+		`${hooksInFixture ? "" : `NOT ARMED: git's hooks folder for the fixture is ${JSON.stringify((hd162.stdout || "").trim())}, outside it; `}` +
+		`${names162.join("; ")}; ` + `${Object.keys(legs162).map(text162).join(" | ")}`)
+}
+
 finish(null)
