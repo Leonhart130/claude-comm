@@ -132,7 +132,7 @@
  *   · Since `d348ca6` every suite splits and closes panes inside its OWN private bench kitty, never in the caller's tab, so N
  *     suites at once do not meet in one tab (the old `#split-lands-in-the-active-tab` caution is about the pre-bench suite).
  */
-import { mkdtempSync, mkdirSync, readFileSync, readlinkSync, writeFileSync, copyFileSync, existsSync, statSync, rmSync } from "node:fs"
+import { realpathSync, mkdtempSync, mkdirSync, readFileSync, readlinkSync, writeFileSync, copyFileSync, existsSync, statSync, rmSync } from "node:fs"
 import { join, dirname, resolve, basename, relative, isAbsolute } from "node:path"
 import { spawn, spawnSync, execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
@@ -337,35 +337,47 @@ const CLAUDE_ALLOWED = /^(CLAUDE_COMM_.*|CLAUDE_CONFIG_DIR|CLAUDE_PROJECT_DIR)$/
 const LEADER_SESSION = { test: (k) => k.startsWith("CLAUDE") && !CLAUDE_ALLOWED.test(k) }
 const strippedKitty = Object.keys(process.env).filter((k) => k.startsWith("KITTY_"))
 const strippedClaude = Object.keys(process.env).filter((k) => LEADER_SESSION.test(k))
-const suiteEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("KITTY_") && !GIT_WHERE.test(k) && !LEADER_SESSION.test(k))), ...KITTY_INERT }
+// OLDPWD goes; PWD is inherited here (the folder mutate was launched from: main's tree) and is OVERWRITTEN per spawn with the suite's own copy (`suiteEnvIn`):
+// a tool a suite spawns without its own env passes PWD on, and a mutant that resolves a path from it must meet the copy, never main (exchange/mutate-pwd).
+const suiteEnv = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== "OLDPWD" && !k.startsWith("KITTY_") && !GIT_WHERE.test(k) && !LEADER_SESSION.test(k))), ...KITTY_INERT }
+const suiteEnvIn = (dir) => ({ ...suiteEnv, PWD: dir })
 // THE STANDING CONTROL: a child with the exact environment a suite gets reports what it sees; clean = only the three inert KITTY_*, no
 // repo-location GIT_*, no CLAUDE_PID / CLAUDECODE / CLAUDE_CODE_*. Its positive control plants a real pid, a real-looking socket, a GIT_DIR and
 // each of those Claude Code names (planted values are fake): the same detector must flag every one, or it is blind and the batch is refused for
 // that instead. The child reports a CLAUDE name as `(set)`, never its value, so not even the parent reads one.
-const seenBy = (env) => {
-	const r = spawnSync(process.execPath, ["-e", "process.stdout.write(JSON.stringify(Object.entries(process.env).filter(([k]) => /^(KITTY_|GIT_|CLAUDE)/.test(k) && !/^(CLAUDE_COMM_|CLAUDE_CONFIG_DIR$|CLAUDE_PROJECT_DIR$)/.test(k)).map(([k, v]) => [k, /^(KITTY_|GIT_)/.test(k) ? v : '(set)'])))"], { env, encoding: "utf8", timeout: 10_000 })
+// PWD and OLDPWD are reported with their values (paths, not secrets) beside the child's real cwd under the key `$cwd`: a PWD that is not the cwd, or any OLDPWD, is a leak.
+const seenBy = (env, cwd) => {
+	const r = spawnSync(process.execPath, ["-e", "const e = Object.entries(process.env).filter(([k]) => /^(KITTY_|GIT_|CLAUDE|PWD$|OLDPWD$)/.test(k) && !/^(CLAUDE_COMM_|CLAUDE_CONFIG_DIR$|CLAUDE_PROJECT_DIR$)/.test(k)).map(([k, v]) => [k, /^(KITTY_|GIT_|PWD$|OLDPWD$)/.test(k) ? v : '(set)']); e.push(['$cwd', require('fs').realpathSync(process.cwd())]); process.stdout.write(JSON.stringify(e))"], { env, cwd, encoding: "utf8", timeout: 10_000 })
 	try { return Object.fromEntries(JSON.parse(r.stdout)) } catch { return null }
 }
 const leaks = (seen) => seen === null ? ["the child could not report"] : [
 	...Object.keys(seen).filter((k) => k.startsWith("KITTY_") && !(k in KITTY_INERT)).map((k) => `${k} is set`),
 	...Object.entries(KITTY_INERT).filter(([k, v]) => seen[k] !== v).map(([k]) => `${k} is not the inert value`),
 	...Object.keys(seen).filter((k) => GIT_WHERE.test(k) || LEADER_SESSION.test(k)).map((k) => `${k} is set`),
+	...("PWD" in seen ? (seen.PWD !== seen.$cwd ? ["PWD is not the child's own cwd"] : []) : ["PWD is not set"]),
+	...("OLDPWD" in seen ? ["OLDPWD is set"] : []),
 ]
 const PLANTED = { KITTY_PID: String(process.pid), KITTY_LISTEN_ON: `unix:/tmp/kitty-${process.pid}`, KITTY_WINDOW_ID: "1", KITTY_PUBLIC_KEY: "x", GIT_DIR: "/nonexistent",
 	CLAUDE_PID: String(process.pid), CLAUDECODE: "1", CLAUDE_CODE_MESSAGING_SOCKET: "/nonexistent/planted.sock", CLAUDE_CODE_MESSAGING_TOKEN: "planted-not-a-token", CLAUDE_CODE_SESSION_ID: "planted",
-	CLAUDE_EFFORT: "planted", CLAUDE_FUTURE_HANDLE: "planted" } // the last two are outside the old CLAUDE_PID|CLAUDECODE|CLAUDE_CODE_* list
-const envControl = (env = suiteEnv) => {
-	const real = leaks(seenBy(env))
-	const planted = leaks(seenBy({ ...env, ...PLANTED }))
-	const missed = Object.keys(PLANTED).filter((k) => !planted.some((l) => l.split(" ")[0] === k))
-	return real.length ? `a suite's environment leaks: ${real.join("; ")}` : missed.length ? `the leak detector is BLIND to: ${missed.join(", ")}` : ""
+	CLAUDE_EFFORT: "planted", CLAUDE_FUTURE_HANDLE: "planted",
+	PWD: "/nonexistent/launcher-tree", OLDPWD: "/nonexistent/previous-tree" } // the last two are outside the old CLAUDE_PID|CLAUDECODE|CLAUDE_CODE_* list
+// the control child runs in a copy-like dir with `mk(dir)`, by default `suiteEnvIn`: exactly what `runOne` hands a suite
+const envControl = (mk = suiteEnvIn) => {
+	const probe = realpathSync(mkdtempSync(join(tmpdir(), "comm-mutate-ctl-")))
+	try {
+		const env = mk(probe)
+		const real = leaks(seenBy(env, probe))
+		const planted = leaks(seenBy({ ...env, ...PLANTED }, probe))
+		const missed = Object.keys(PLANTED).filter((k) => !planted.some((l) => l.split(" ")[0] === k))
+		return real.length ? `a suite's environment leaks: ${real.join("; ")}` : missed.length ? `the leak detector is BLIND to: ${missed.join(", ")}` : ""
+	} finally { rmSync(probe, { recursive: true, force: true }) }
 }
 const envFault = envControl()
 if (envFault) { console.error(`✗ refused - ${envFault}`); process.exit(2) }
 const suiteLine = `suite: ${suiteAbs}${suiteIsGate ? " (the gate)" : " - NOT the gate: every row below is a PROBE of this tool and the batch never exits 0"}`
 if (checkOnly) {
 	console.log(`mutate --check: pid ${process.pid}, no work dir (nothing is copied)`)
-	console.log(`${suiteIsGate ? "✓" : "⚠ PROBE:"} --check: ${mutants.length} mutant(s) applicable, each naming its arm and its leg, every arm declared in the suite; world: ${world}; the suites' environment is clean (${Object.keys(KITTY_INERT).length} KITTY_* inert, GIT_* location, no CLAUDE* name outside the allow-list; the positive control flagged all ${Object.keys(PLANTED).length} planted).\n  ${suiteLine}\n  ${mutants.length ? `the printed line: ${lineEstimate}` : estimate}\n  No copy was made and no suite ran.${mutants.length ? ` The batch line to type:\n    ${batchLine}` : ""}`)
+	console.log(`${suiteIsGate ? "✓" : "⚠ PROBE:"} --check: ${mutants.length} mutant(s) applicable, each naming its arm and its leg, every arm declared in the suite; world: ${world}; the suites' environment is clean (${Object.keys(KITTY_INERT).length} KITTY_* inert, GIT_* location, no CLAUDE* name outside the allow-list, PWD = the suite's own copy, no OLDPWD; the positive control flagged all ${Object.keys(PLANTED).length} planted).\n  ${suiteLine}\n  ${mutants.length ? `the printed line: ${lineEstimate}` : estimate}\n  No copy was made and no suite ran.${mutants.length ? ` The batch line to type:\n    ${batchLine}` : ""}`)
 	process.exit(suiteIsGate ? 0 : 1)
 }
 const work = mkdtempSync(join(tmpdir(), "comm-mutate-"))
@@ -471,7 +483,7 @@ const runOne = (r) => new Promise((done) => {
 	const dir = dirOf(r)
 	const start = Date.now()
 	let out = "", timedOut = false
-	const child = spawn(process.execPath, [suiteRel], { cwd: dir, env: suiteEnv, stdio: ["ignore", "pipe", "pipe"] })
+	const child = spawn(process.execPath, [suiteRel], { cwd: dir, env: suiteEnvIn(dir), stdio: ["ignore", "pipe", "pipe"] })
 	const timer = setTimeout(() => { timedOut = true; child.kill("SIGKILL") }, timeoutS * 1000)
 	child.stdout.on("data", (d) => { out += d })
 	child.stderr.on("data", (d) => { out += d })
