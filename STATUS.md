@@ -21,7 +21,8 @@ Agent ids to resume: `exchange/agent-ids.tsv`.
      RUNNING on `frozen7` -> MERGE FIRST. `3cf3ab9` stays mergeable if it stalls (fix 7's N named).
    - **leak-stream: CHECK-fix2 = 0 B 0 S 2 N -> CLEAN FOR MERGE at `42c353f`** (`DISPOSITION-check-fix2.md`). **Fix 3** by the fix-2 builder (resumed):
      N2 an exact-count conjunct (the chunk SIZE was armed only by an incidental empty tree) + mutant, N1 the 33 x 1 MiB+1 fixture (154 MB/child, not
-     220) measured inside A159 -> `BUILD-fix3-leak-stream.md` -> CHECK-fix3 by the same reviewer on a NEW `frozen4`. 🔴 A159's cut peaks 221 MB
+     220) measured inside A159 -> **fix 3 BUILT `affb60a`** (13/13 own legs; children 157/150 MB, scope 142) -> CHECK-fix3
+     RUNNING on `frozen4`. 🔴 A159's cut peaks 221 MB
      (was 63): a new term inside the gate. Never delete `frozen1`/`frozen2`/`frozen3` while a process may read them.
    - **status-unreadable `51e7eca`**: review 1 = **0 B 3 S 5 N** (S1 `existsSync` calls EACCES-through-a-dir "absent", S2 the arm checks the close's words
      not its refusal, S3 `chmod u+r` for EISDIR) -> `DISPOSITION-review-1.md` -> **fix 1 by a Sonnet builder** (`BRIEF-build-fix1.md`, 6 mutants, prove-red
