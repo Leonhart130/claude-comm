@@ -1185,10 +1185,11 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	else {
 		const gatedBad = bad.filter((b) => b.gated)
 		// CHECK-fix2 S2: "green here, red on any clone" is true only of a gated doc git does not carry; an unreadable or missing one is red here too.
+		// CHECK-fix3 N1: so it is said in THAT entry's own text, never as a row suffix that lands after whichever entry came last.
 		row("archive", gatedBad.length || bad.some((b) => b.why !== "untracked") ? RED : WARN,
 			bad.map((b) => `${b.f} ${b.why}${b.gated ? " (a GATE reads it)" : ""}` +
-				(b.why === "untracked" ? " - lives in this working tree only" : "")).join(" - ") +
-			(gatedBad.some((b) => b.why === "untracked") ? " - green here, red on any clone" : ""), bad.map((b) => `${b.code || b.why}:${b.f}`).sort())
+				(b.why === "untracked" ? ` - lives in this working tree only${b.gated ? ": green here, red on any clone" : ""}` : "")).join(" - "),
+			bad.map((b) => `${b.code || b.why}:${b.f}`).sort())
 	}
 }
 
@@ -3823,14 +3824,17 @@ function proveRed() {
 	// AN UNREADABLE STATUS.md IS SAID, NEVER A CRASH (stamps CHECK-fix1 N8). Before the fix a bare readFileSync in row 4 threw
 	// EACCES out of the whole boot: no JSON, so `run()` gave no rows at all - which is what this arm reddens on: leg 1 prints
 	// `mode 000 -> absent named=false` (mutant read-bare), and the control below is then not judged (it needs rows to ack).
-	// FOUR LEGS (reviews 1-2): mode 000 (EACCES) with a close that acks every non-green row and must still refuse; a link into a mode-000
-	// directory (a path test calls it absent; chmod cannot help; archive and budget must not say missing); a directory as STATUS.md
-	// (EISDIR, no chmod text). Fixtures are made in node and undone to the SAVED mode; a setup that throws is NOT ARMED for its leg.
-	// NOT ARMED is said, never passed, and ONLY when a fixture's read code is not the wanted one (as root a mode-000 file still reads).
-	// Leg 1's variable is the file's mode; the close it runs is the refusal. THE CONTROL (its own labelled conjunct, `control`, judged
-	// only when leg 1's boot returned rows): with the SAME literal acks and STATUS.md readable, with its mtime moved to now, a close must
+	// FOUR LEGS (reviews 1-3): the readable file (the row control: its row must not say UNREADABLE); mode 000 (EACCES) with a close that
+	// acks every non-green row and must still refuse; a link into a mode-000 directory (a path test calls it absent; chmod cannot help;
+	// archive and budget must not say missing); a directory as STATUS.md (EISDIR, no chmod text). Fixtures are made in node and undone
+	// to the SAVED mode. A leg is NOT ARMED when its fixture does not produce its code or the leg throws; the line says which, per leg
+	// (`setup threw`, `reads (root?)` - as root a mode-000 file still reads -, `<got> (want <want>)`, `<want>, then threw`), and NOT
+	// ARMED is red, never passed, printed IN FRONT of the full detail, never instead of it (CHECK-fix3 N2).
+	// Leg 1's variable is the file's mode; the close it runs is the refusal. THE CONTROL (its own labelled conjunct, `controlOk`, judged
+	// only when leg 1's full boot returned rows): with the SAME literal acks and STATUS.md readable, with its mtime moved to now, a close must
 	// exit 0 and record; then the mtime, the mode and `.boot-state.json` (byte for byte) are put back. Without it a refusal would be
 	// indistinguishable from an unacked row. The control still writes `.git/index`, `.git/leak-check-clean` and STATUS.md's ctime (not restorable).
+	// Its label names the part that failed (CHECK-fix3 S1): the state unread, a close not taken back, or no close (the refusal proves nothing).
 	if (selected("status: an unreadable STATUS.md is said, not a crash")) {
 		const sp = join(pkg, "STATUS.md"), side = sp + ".aside", statePath = join(pkg, ".boot-state.json")
 		const mode = statSync(sp).mode & 0o7777   // N5: restore THIS, not a literal
@@ -3847,11 +3851,11 @@ function proveRed() {
 		// One leg = one way for the read to fail. `want` is the code the fixture must really produce, else NOT ARMED (said, never passed).
 		// A setup that throws is NOT ARMED for this leg (r.err), never an abort of the run; `undo` takes back only what its setup did (N2).
 		const leg = (want, setup, undo, during = null) => {
-			const r = { armed: false, got: "", err: "", row: { level: -1, text: "" }, rows: {}, out: "", extra: null }
+			const r = { want, armed: false, probed: false, booted: false, got: "", err: "", row: { level: -1, text: "" }, rows: {}, out: "", extra: null }
 			try {
-				setup(); r.got = probe(); r.armed = r.got === want
+				setup(); r.got = probe(); r.probed = true; r.armed = r.got === want
 				if (r.armed) {
-					const res = run(true); r.row = rowOf(res, "status"); r.rows = { archive: rowOf(res, "archive"), budget: rowOf(res, "budget") }
+					const res = run(true); r.booted = true; r.row = rowOf(res, "status"); r.rows = { archive: rowOf(res, "archive"), budget: rowOf(res, "budget") }
 					r.out = closeOf().stdout || ""; if (during) r.extra = during()
 				}
 			} catch (e) { r.err = String((e && e.message) || e); r.armed = false } finally { undo() }
@@ -3908,23 +3912,32 @@ function proveRed() {
 		const errs = [x.before, x.after].some((v) => String(v).startsWith("ERR"))
 		const control = eacces.armed && !errs && k.status === 0 && /✓ CLOSED/.test(k.out) && k.changed && k.back
 		const refused = eacces.armed && x.acked.includes("status") && x.status !== 0 && x.after === x.before && !/✓ CLOSED/.test(x.out) && /NOT CLOSED - STATUS\.md cannot be read/.test(x.out)
-		// S1 (CHECK-fix2): NOT ARMED only for a fixture whose read code is not the wanted one. The control is its own conjunct, judged only when leg 1's
-		// boot returned rows (no rows = the original crash: the legs' own conjuncts say so, and the line must show them).
+		// S1 (CHECK-fix2): the control is its own conjunct, judged only when leg 1's full boot returned rows (no rows = the original crash:
+		// the legs' own conjuncts say so, and the line must show them). The disjunct picks the LABEL, never the verdict (CHECK-fix3 N3):
+		// with no rows nothing is acked, so `refused` (which needs "status" acked) is red anyway.
 		const armed = eacces.armed && linked.armed && isdir.armed
 		const controlOk = x.nrows === 0 || control
+		// CHECK-fix3 N2: what each leg's fixture did, in words that are true for that leg.
+		const lvOf = (r) => r.booted ? LV[r.row.level] : "not run"   // a leg whose boot never ran has no row to call absent
+		const legSaid = (r) => !r.probed ? `setup threw: ${r.err}` : r.got === "" ? "reads (root?)" : r.got !== r.want ? `${r.got} (want ${r.want})` : r.err ? `${r.got}, then threw: ${r.err}` : r.got
+		// CHECK-fix3 S1: the label names the part of the control that failed.
+		const closedNotBack = k.status === 0 && /✓ CLOSED/.test(k.out) && k.changed && !k.back
+		const ctlSaid = !eacces.extra ? "not run (leg 1 did not reach it)" : x.nrows === 0 ? "not judged (leg 1's full boot returned no rows)" : control ? "ok"
+			: errs ? `FAILED: the state could not be read (${x.before} / ${x.after})`
+			: closedNotBack ? "FAILED: it closed, but its close was not taken back out of .boot-state.json (every later arm sees it)"
+			: "FAILED: it did not close (the refusal above proves nothing)"
 		ran--; assert("status: an unreadable STATUS.md is said, not a crash",
 			armed && controlOk && ctl.level !== -1 && !/UNREADABLE/.test(ctl.text) && named(eacces, "EACCES") && said(eacces, "EACCES") &&
 			/chmod u\+r STATUS\.md/.test(eacces.row.text) && /chmod u\+r STATUS\.md/.test(eacces.out) && modeBack && refused &&
 			named(linked, "EACCES") && said(linked, "EACCES") && !chmodIn(linked) && namei(linked) && archiveOk && budgetOk &&
 			named(isdir, "EISDIR") && said(isdir, "EISDIR") && !chmodIn(isdir) && namei(isdir) && intact,
-			!armed ? `NOT ARMED: mode 000 -> ${eacces.got || "reads"}${eacces.err ? ` (err: ${eacces.err})` : ""}, link into mode-000 dir -> ${linked.got || "reads"}${linked.err ? ` (err: ${linked.err})` : ""}, directory -> ${isdir.got || "reads"}${isdir.err ? ` (err: ${isdir.err})` : ""} ` +
-				`(root? want EACCES, EACCES, EISDIR) - this arm measured nothing`
-				: `readable (control) -> ${LV[ctl.level]} "${ctl.text.slice(0, 40)}"; mode 000 -> ${LV[eacces.row.level]}${eacces.err ? ` (err: ${eacces.err})` : ""} named=${named(eacces, "EACCES")} ` +
+			(!armed ? `NOT ARMED (red, never passed): mode 000 -> ${legSaid(eacces)}, link into mode-000 dir -> ${legSaid(linked)}, directory -> ${legSaid(isdir)}; ` : "") +
+				  `readable (control) -> ${LV[ctl.level]} "${ctl.text.slice(0, 40)}"; mode 000 -> ${lvOf(eacces)} named=${named(eacces, "EACCES")} ` +
 				  `closeNamesRead=${said(eacces, "EACCES")} chmodNamed=${/chmod u\+r STATUS\.md/.test(eacces.row.text) && /chmod u\+r STATUS\.md/.test(eacces.out)} modeBack=${modeBack}; ` +
 				  `all-acked close(${x.acked.length} acked: ${x.acked.join(",")}): exit=${x.status} lastCloseUnchanged=${x.after === x.before} refused=${refused}; ` +
-				  `CONTROL ${x.nrows === 0 ? "not judged (leg 1's boot returned no rows)" : control ? "ok" : "FAILED (the refusal above proves nothing)"}: same acks readable exit=${k.status} recorded=${k.changed} stateBack=${k.back}${errs ? ` state unreadable (${x.before} / ${x.after})` : ""}; ` +
-				  `link: ${LV[linked.row.level]} named=${named(linked, "EACCES")} closeNamesRead=${said(linked, "EACCES")} chmodTextAnywhere=${chmodIn(linked)} namei=${namei(linked)} archiveOk=${archiveOk} budgetOk=${budgetOk}; ` +
-				  `dir: ${LV[isdir.row.level]} named=${named(isdir, "EISDIR")} closeNamesRead=${said(isdir, "EISDIR")} chmodTextAnywhere=${chmodIn(isdir)} namei=${namei(isdir)}; intact=${intact}`)
+				  `CONTROL ${ctlSaid}: same acks readable exit=${k.status} recorded=${k.changed} stateBack=${k.back}; ` +
+				  `link: ${lvOf(linked)} named=${named(linked, "EACCES")} closeNamesRead=${said(linked, "EACCES")} chmodTextAnywhere=${chmodIn(linked)} namei=${namei(linked)} archiveOk=${archiveOk} budgetOk=${budgetOk}; ` +
+				  `dir: ${lvOf(isdir)} named=${named(isdir, "EISDIR")} closeNamesRead=${said(isdir, "EISDIR")} chmodTextAnywhere=${chmodIn(isdir)} namei=${namei(isdir)}; intact=${intact}`)
 	}
 
 	// ══ THE REAL SUITE: the two arms whose property IS test/attack.mjs's verdict (LESSONS.md §19) ══════════════════
