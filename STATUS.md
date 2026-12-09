@@ -5,11 +5,12 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-**▶ 2026-12-09 14h39.** After the 14h28 relay: **flag-root** CHECK-fix3 (0 B 1 S 3 N; CS1-3 in MY patch a fifth time: `--release=x` still on PKG)
+**▶ 2026-12-09 14h59.** After the 14h28 relay: **flag-root** CHECK-fix3 (0 B 1 S 3 N; CS1-3 in MY patch a fifth time: `--release=x` still on PKG)
 -> `DISPOSITION-check-fix3.md` -> **fix 4 `7d9f781`** (one runner `inst158` that throws on a release-shaped arg for PKG, unknown options on a kit
 copy, CN1-3's two survivors armed; 19 mutants) -> CHECK-fix4 (0 B 1 S 2 N: CS1-4, PKG's install writes the tree through the ROOT) -> **fix 5
 `f83ed6a`: the class REMOVED, A158 never runs PKG's install.mjs** (kit copies only, `inst158` throws by real path; 22 mutants own legs; own-bus world 0
-changes vs 29 on fix 4's arm, `fix5/`) -> its CHECK running. **leak-stream** CHECK-fix1 (1 S 6 N: the default bound unarmed) -> `DISPOSITION-check-fix1.md`
+changes vs 29 on fix 4's arm, `fix5/`) -> CHECK-fix5 (0 B 1 S 1 N: CS1-5, the children's inherited PWD) -> **fix 6 `3cf3ab9`**
+(allowlisted env PATH/HOME/PWD, guard on the file's real path; `pwd-root` own-bus 0 vs 29 on fix 5, `fix6/`) -> its CHECK running. **leak-stream** CHECK-fix1 (1 S 6 N: the default bound unarmed) -> `DISPOSITION-check-fix1.md`
 -> fix 2 by a fresh Sonnet builder (`BRIEF-build-fix2.md`) running. **status-unreadable** (STATUS 3's
 "boot exits 1 on an unreadable STATUS.md") BUILT `51e7eca` on `wip/status-unreadable` (RED row + the close names the read + an arm), review 1
 running, its arm's 4 prove-red runs QUEUED behind the batch (`exchange/status-unreadable/queue.sh`). Before the relay: **letter 218** to work (the `.7` delivery letter that 217 promised; work's
@@ -25,8 +26,8 @@ a release control running `--release` on the tree under test) -> **fix 3 `308a28
    `exchange/batch-rs/VERDICT.md`, then a word to work.
 2. **RUNNING; each reports into whichever session is live** (background agents survive a `/clear`: the leak-stream reviewer's hand-back
    reached this session after the 13h51 one). `ListAgents` finds them to resume:
-   - **flag-root CHECK of fix 5** (the resumed Opus reviewer) on `exchange/flag-root/frozen4` -> `exchange/flag-root/CHECK-fix5-flag-root.md`. If 0 B 0 S,
-     flag-root is READY TO MERGE. Otherwise fix 6 (`DISPOSITION-check-fix5.md`), then its CHECK by the same reviewer. Five rounds have each found
+   - **flag-root CHECK of fix 6** (the resumed Opus reviewer) on `exchange/flag-root/frozen5` -> `exchange/flag-root/CHECK-fix6-flag-root.md`. If 0 B 0 S,
+     flag-root is READY TO MERGE. Otherwise fix 7 (`DISPOSITION-check-fix6.md`), then its CHECK by the same reviewer. Five rounds have each found
      the worst defect in my previous patch (LESSONS form L): at every fix, REMOVE before you add.
    - **leak-stream BUILD of fix 2** (fresh Sonnet) on `wip/leak-stream` -> `exchange/leak-stream/BUILD-fix2-leak-stream.md`; then its CHECK by the
      review-1 reviewer (resume it; a fresh one from `BRIEF-review-1.md` if gone) on a NEW frozen3. Arms A159-A161 (flag-root owns A158: MERGE
@@ -41,6 +42,9 @@ a release control running `--release` on the tree under test) -> **fix 3 `308a28
    - Named, not built: flag-root's `--help` exits 2, and its CN6 (the stub's unquoted `update:` line, shipped: a release); leak-stream's
      binary-blob term (about 40 times the blob in `textOf`: a ~37 MB blob anywhere in history puts a cold scan past 1.5 GB, and boot's row runs it uncapped).
    - Named, not built: root-spelling's N2 (`folderIds` lexical) and `x=../real/x`, N4 (dangling in-project link); `--add-agent`'s code outside busPrint; boot `--fast`'s memory per row.
+2c. 🔴 **NEW, after the batch (mutate is running it): `test/mutate.mjs:340`'s `suiteEnv` keeps `PWD`/`OLDPWD`** (flag-root CHECK-fix5 CS1-5):
+   any arm spawning an install without its own env lets a mutant reading PWD write the tree mutate was launched from. Set PWD to the suite's
+   cwd, drop OLDPWD, then sweep the gate's install spawns for an inherited env. Its own branch, review, arm.
 3. **Carried:** the 7 arms' session legs into the bench (REVIEW S2: A46's `--print`); A132's S3 legs NOT done (`exchange/ram-5/`); pin-settle's
    not-verified (the 1 s settle under saturation, N4 N5; `stopKitty` without its 2 s wait); mutate's (CHECK-fix3); `causeSig` (`#peer-state`); A113's
    1-in-11 of batch 1 unexplained (0 in 15 since). **New:** run the `--fast` field checks in parallel (3.8 s); `mktree.mjs` copies FINDINGS.md (r11 N6).
