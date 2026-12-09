@@ -26,8 +26,8 @@ a release control running `--release` on the tree under test) -> **fix 3 `308a28
    `exchange/batch-rs/VERDICT.md`, then a word to work.
 2. **RUNNING; each reports into whichever session is live** (background agents survive a `/clear`: the leak-stream reviewer's hand-back
    reached this session after the 13h51 one). `ListAgents` finds them to resume:
-   - **flag-root CHECK of fix 6** (the resumed Opus reviewer) on `exchange/flag-root/frozen5` -> `exchange/flag-root/CHECK-fix6-flag-root.md`. If 0 B 0 S,
-     flag-root is READY TO MERGE. Otherwise fix 7 (`DISPOSITION-check-fix6.md`), then its CHECK by the same reviewer. Five rounds have each found
+   - **flag-root: CHECK-fix6 = 0 B 0 S 3 N -> CLEAN FOR MERGE at `3cf3ab9`.** First, while the batch runs: fix 7 for its 3 N (env control child,
+     decoy PWD + `pwd-root` back in the spec, CN3-6's comment or a PKG snapshot), per `exchange/flag-root/DISPOSITION-check-fix6.md`, then CHECK-fix7, then its CHECK by the same reviewer. Five rounds have each found
      the worst defect in my previous patch (LESSONS form L): at every fix, REMOVE before you add.
    - **leak-stream fix 2 BUILT `42c353f`** (15h00; `BUILD-fix2-leak-stream.md`: S1's default-bound conjunct in A159, 12 mutants own legs, N1 armed,
      N4 wording). 🔴 Its A159 cut now peaks **221 MB (was 63)**: a new term inside the gate, measure it there. NEXT: its CHECK by the
