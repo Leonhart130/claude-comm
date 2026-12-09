@@ -5,7 +5,7 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-**▶ 2026-12-09 19h02 (`date`), relay at 258 k. FIRST: flag-root's CHECK-fix10 then its MERGE (item 1); then the others as they land.** Earlier, 18h44: **Root-spelling's batch ENDED 18:36: 11/11 REDDENED** own arm and leg, batch 3's WRONGLEG now red by the runner
+**▶ 2026-12-09 19h03 (`date`), relay at 258 k. flag-root MERGED `73a5e20` (not yet gated). NEXT: merge each other branch as its check lands clean (item 1), then the GATE under borne (2b).** Earlier, 18h44: **Root-spelling's batch ENDED 18:36: 11/11 REDDENED** own arm and leg, batch 3's WRONGLEG now red by the runner
 (`exchange/batch-rs/VERDICT.md`); letter **220** to work. Work's **219**: `relay.mjs --status --agent x` ARMED a relay - unknown flags are ignored and
 the default action runs (`#unknown-flag-acts-on-all`'s class, fixed 09-13 in comm and pair only) -> NEW branch **`wip/unknown-flags`**, a Sonnet
 builder on `exchange/unknown-flags/BRIEF-build-1.md` (every acting tool refuses, arm A162; its runs ORPHANED: a bare relay.mjs from a sub-agent's
@@ -15,10 +15,8 @@ resumed without that probe; every agent told: a command needing a prompt is skip
 Agent ids to resume: `exchange/agent-ids.tsv`.
 
 1. **RUNNING (each reports into whichever session is live; resume a finished one by its id):**
-   - **flag-root: READY TO MERGE.** fix 7 `94a13e6` (CS1-7: the PKG snapshot reddened on a LIVE tree) -> fix 8 `76a883c` REMOVED it (CHECK-fix8
-     0 B 0 S 1 N) -> fix 9 `cb92252` + fix 10 `55b89a2`, comment only (CN1-8, CN1-9, applied from the reports' own lists by me; CHECK-fix9 0 B 0 S 1 N),
-     CHECK-fix10 (one-minute read, the flag-root reviewer) -> `exchange/flag-root/CHECK-fix10-flag-root.md`. If no B/S: `git merge --no-ff wip/flag-root`
-     (dry-run 19h00: no conflict; main since the base changed only STATUS.md), message "Merge flag-root (...)" as `f65b6cb`. MERGE FIRST.
+   - **flag-root MERGED `73a5e20`** (fixes 1-11; 9-11 comment only; CHECK-fix10 0 B 0 S, its CN1-10 two words fixed by me in `297824d` after reading
+     the code). Dry-run vs the new main: leak-stream and status-unreadable merge clean; **unknown-flags CONFLICTS** (resolve at its merge).
    - **leak-stream: CHECK-fix2 = 0 B 0 S 2 N -> CLEAN FOR MERGE at `42c353f`** (`DISPOSITION-check-fix2.md`). **Fix 3** by the fix-2 builder (resumed):
      N2 an exact-count conjunct (the chunk SIZE was armed only by an incidental empty tree) + mutant, N1 the 33 x 1 MiB+1 fixture (154 MB/child, not
      220) measured inside A159 -> **fix 3 BUILT `affb60a`** (13/13 own legs; children 157/150 MB, scope 142) -> CHECK-fix3
