@@ -16031,7 +16031,8 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 //                                 not the bus's), never on PKG: a broken parse on PKG would stamp the tree under test, which is the repo when
 //                                 boot runs the gate (CHECK-fix2 CS1-2 measured it, a duplicate newest heading, with the duplicate refusal
 //                                 cut and a bus change not yet released). On the copy a stamp is REALLY possible, so the arm measures the harm
-//                                 itself; its control, `--release ctl.1` alone stamping the copy, runs LAST (after it the bus is "unchanged");
+//                                 itself; its control, `--release ctl.1` alone stamping, runs on a SECOND fresh copy: on the same copy a broken
+//                                 parse's own stamp made the control read "bus unchanged", and the arm printed NOT ARMED for a measured harm (form D);
 //   aSubfolderNamesItsProject     `--check` typed in A/sub and in A/sub/deep, and `--check` on a LINK to A/sub given as the root: exit 1 naming A,
 //                                 the FIRST run: line is A's install (`comm.mjs init` first would make a bus nested in an agent's folder: N1,
 //                                 CN1; followed through the link it made one, CHECK-fix2 CS2-2), no .comm made; `--add-agent y` typed in
@@ -16096,11 +16097,15 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	const emptyRefused = emptyVal.status === 2 && /--add-agent needs <name>\[=<dir>\] after it, not an empty argument/.test(emptyVal.out) && snap158(B) === snapB2 &&
 		emptyRoot.status === 2 && /an empty argument where the project's root goes/.test(emptyRoot.out)
 	// the kit COPY every --release below runs on (A40, A81, A136 do the same): a stamp there is real and harms nothing
-	const K158 = join(S158, "kit")
-	mkdirSync(K158); cpSync(join(PKG, "install.mjs"), join(K158, "install.mjs")); cpSync(join(PKG, "bin"), join(K158, "bin"), { recursive: true })
-	const CL158 = join(K158, "CHANGELOG.md")
-	writeFileSync(CL158, "# notes\n\n## old.1 — bus print `000000000000` — 2026-01-01\n\n- the old one\n")
-	const relK = (...args) => { const x = spawnSync(process.execPath, [join(K158, "install.mjs"), ...args], { cwd: S158, encoding: "utf8", timeout: T158, killSignal: "SIGKILL" }); return { status: x.status, out: `${x.stdout || ""}${x.stderr || ""}` } }
+	const kit158 = (n) => {
+		const K = join(S158, n)
+		mkdirSync(K); cpSync(join(PKG, "install.mjs"), join(K, "install.mjs")); cpSync(join(PKG, "bin"), join(K, "bin"), { recursive: true })
+		writeFileSync(join(K, "CHANGELOG.md"), "# notes\n\n## old.1 — bus print `000000000000` — 2026-01-01\n\n- the old one\n")
+		return K
+	}
+	const K158 = kit158("kit"), KC158 = kit158("kitctl"), CL158 = join(K158, "CHANGELOG.md")
+	const relIn = (K, ...args) => { const x = spawnSync(process.execPath, [join(K, "install.mjs"), ...args], { cwd: S158, encoding: "utf8", timeout: T158, killSignal: "SIGKILL" }); return { status: x.status, out: `${x.stdout || ""}${x.stderr || ""}` } }
+	const relK = (...args) => relIn(K158, ...args)
 	const cl0 = readFileSync(CL158, "utf8")
 	const rel158 = relK("--release")
 	const releaseOwn = rel158.status === 2 && /--release needs a label/.test(rel158.out) && !/is not an option install knows/.test(rel158.out) && readFileSync(CL158, "utf8") === cl0
@@ -16108,8 +16113,8 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		.map((args) => ({ args, r: relK(...args) }))
 	const besideRefused = ({ r }) => r.status === 2 && /--release takes its label and nothing else|--release given twice/.test(r.out)
 	const cl1 = readFileSync(CL158, "utf8")
-	const relCtl = relK("--release", "ctl.1")
-	const relCtlOK = relCtl.status === 0 && /ctl\.1 stamped/.test(relCtl.out) && /^## ctl\.1 — bus print/m.test(readFileSync(CL158, "utf8"))
+	const relCtl = relIn(KC158, "--release", "ctl.1")
+	const relCtlOK = relCtl.status === 0 && /ctl\.1 stamped/.test(relCtl.out) && /^## ctl\.1 — bus print/m.test(readFileSync(join(KC158, "CHANGELOG.md"), "utf8"))
 	const releaseAlone = relCtlOK && besides.every(besideRefused) && cl1 === cl0
 	const subCtl = run158(N, "--check")
 	const subCtlOK = subCtl.status === 1 && /comm\.mjs' init/.test(firstRun158(subCtl))
@@ -16132,7 +16137,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		`'B --add-agent' -> exit ${noVal.status}, 'B --add-agent --check' -> exit ${noValOpt.status}; '--check' typed in A -> exit ${bare.status}; '--release' alone -> exit ${rel158.status} ${first158(rel158)}; ` +
 		`'B --add-agent ""' -> exit ${emptyVal.status} ${first158(emptyVal)}, B unchanged=${snap158(B) === snapB2}; '"" --check' typed in A -> exit ${emptyRoot.status} ${first158(emptyRoot)}; ` +
 		`on the kit copy: ${besides.map(({ args, r }) => `'${args.map((a) => a === B ? "B" : a).join(" ")}' -> exit ${r.status}`).join(", ")}, its CHANGELOG unchanged=${cl1 === cl0}; ` +
-		`${relCtlOK ? "" : "RELEASE CONTROL NOT ARMED (no stamp on the copy: nothing above could have been seen) - "}control '--release ctl.1' alone on the copy -> exit ${relCtl.status} ${first158(relCtl)}; ` +
+		`${relCtlOK ? "" : "RELEASE CONTROL NOT ARMED (no stamp on a fresh copy: a stamp above could not have been seen) - "}control '--release ctl.1' alone on a fresh copy -> exit ${relCtl.status} ${first158(relCtl)}; ` +
 		`${subCtlOK ? "" : "SUBFOLDER CONTROL NOT ARMED (a project above the scratch folder - TMPDIR inside a project?) - "}control '--check' in a folder with no project above -> exit ${subCtl.status}, first run: ${JSON.stringify(firstRun158(subCtl).slice(0, 60))}; ` +
 		`${subRuns.map(([w, r]) => `'--check' in ${w} -> exit ${r.status}, first run: ${JSON.stringify(firstRun158(r).slice(-40))}`).join("; ")}; '--add-agent y' in A/sub -> exit ${subAdd.status}, run: line ${JSON.stringify(firstRun158(subAdd).slice(-40))}; A unchanged=${snap158(A) === snapA2}, sub/.comm made=${existsSync(join(sub, ".comm"))}; ` +
 		`armed=${armed158}; rootAfterTheOptionIsTheRoot=${rootAfter}; addAgentReachesTheNamedRoot=${addReaches}; aSecondRootIsRefused=${twoRefused}; ` +
