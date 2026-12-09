@@ -6721,5 +6721,5 @@ way. Exposure: 0 absolute entries in the 14 rosters under `~/Dev`. Respelling ev
 
 **Not verified:** macOS (the mechanism only); a case-insensitive volume (Node's JS `realpathSync` keeps the given case of non-link components, by reading); bind mounts and
 `NODE_OPTIONS=--preserve-symlinks-main`; boot's `bus` row for a kit installed into itself by a lexical path; boot's field row after the fix (inferred from `--check` by the real path, boot not run);
-the SessionStart stub / `who` reading the README's root (they do not, by reading); a bare `node install.mjs --check` takes `--check` as the root (pre-existing, loud, carried); the full suite, `--prove-red` and the
+the SessionStart stub / `who` reading the README's root (they do not, by reading); a bare `node install.mjs --check` took `--check` as the root (pre-existing, loud; its run: line named `<cwd>/--check`, a folder that does not exist: form K) - CLOSED by `wip/flag-root`: a flag first is refused with exit 2 and the line to type, `--release` excepted (A158, three mutants in `exchange/flag-root/`, each red on a cut); the full suite, `--prove-red` and the
 mutant batch under `mutate.mjs` (only its `--check` ran).
