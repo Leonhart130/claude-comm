@@ -360,7 +360,7 @@ const seenBy = (dir, plant) => new Promise((ok) => {
 	const c = spawnSuite(dir, ["-e", SEEN], plant)
 	const t = setTimeout(() => { killed = true; c.kill("SIGKILL") }, 10_000)
 	c.stdout.on("data", (d) => { out += d })
-	c.on("close", (code, sig) => { clearTimeout(t); try { ok({ seen: Object.fromEntries(JSON.parse(out)) }) } catch { ok({ why: killed ? "it did not report in 10 s and was killed" : `it exited ${code ?? sig} without a report (${out.length} B on stdout)` }) } })
+	c.on("close", (code, sig) => { clearTimeout(t); try { ok({ seen: Object.fromEntries(JSON.parse(out)) }) } catch { ok({ why: killed ? "it did not report in 10 s and was killed" : code !== null ? `it exited ${code} without a report (${out.length} B on stdout)` : `it was killed by ${sig}, not by the control (an OOM kill under a memory cap is the likeliest; ${out.length} B on stdout)` }) } })
 	c.on("error", (e) => { clearTimeout(t); ok({ why: `its spawn failed (${e.code || e.message})` }) })
 })
 const leaks = (seen) => [
