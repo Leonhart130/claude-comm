@@ -119,24 +119,66 @@ function scanEntries(entries, rules, prefix = "") {
 	return out
 }
 
-/** Many objects in ONE `git cat-file --batch`, not one spawn each: sha -> { type, buf }. */
-function readObjects(shas, cwd) {
-	const map = new Map()
+/**
+ * THE BOUND (leak-stream, 2026-12-09). A scan used to send every object to ONE `cat-file --batch` and hold the whole answer
+ * as one Buffer: the unpacked history, 305 MB, peak RSS 756 MB measured; past 512 MB `gitBuf`'s maxBuffer would throw ENOBUFS (by
+ * reading it: the old code was never run above that). Now the sizes come first (one
+ * `--batch-check`: ~70 bytes an object, not the content), the objects are cut into CHUNKS of at most CHUNK_BYTES of content
+ * (an object larger than that is a chunk alone), and each chunk is one `cat-file --batch`, scanned and DROPPED before the
+ * next. That limits the CONTENT HELD AT ONCE. It does NOT make memory a constant (FINDINGS.md#leak-stream, the numbers):
+ * the peak still grows with the bytes read (at the 32 MB default 177 / 286 / 330 MB after 55 / 331 / 734 MB of history: the first
+ * two on this repo's own history, the 734 MB one on a synthetic history of 840 objects, 330 MB with 352d64e's scanner in review 1, 328 MB with 8759990's in check 1), a
+ * binary blob costs about 40 times its size through `textOf` (24 MB: 999 MB, the same as before this change) and each object
+ * costs about 90 bytes more than before. The 8 MB bound on that 734 MB history would trade +2.7 to +7.6 s (the same two runs: 5.0 and 6.0 s
+ * at the default) for about 110 MB less (216 MB); not taken.
+ * The bound only changes batching, never coverage. CLAUDE_COMM_LEAK_CHUNK_BYTES (A157 sets 1 = every object alone) unset is
+ * the default; set, it must be a positive integer, and anything else (0, a negative, a fraction, `32M`, empty) is REFUSED,
+ * exit 2 naming the variable: it is never read as the default, and never as "read nothing" (A161).
+ * Form E: each chunk's answer must be EXACTLY the objects asked, in order, with the type and size `--batch-check` gave, and
+ * nothing left over: a short, long, reordered, resized or `missing` answer is a LOUD error, never "nothing matched" (A160, one
+ * damage per check).
+ */
+const BOUND_VAR = "CLAUDE_COMM_LEAK_CHUNK_BYTES"
+const chunkBytes = (v = process.env[BOUND_VAR]) => {
+	if (v === undefined) return 32 * 1024 * 1024
+	if (!/^[1-9][0-9]{0,14}$/.test(v)) throw unread(`${BOUND_VAR} is set and is not a positive integer - nothing was checked`)
+	return Number(v)
+}
+const TYPES = ["blob", "tree", "commit", "tag"]
+
+/** Objects of `shas` as [sha, { type, buf }], read chunk by chunk (a generator: one chunk is alive at a time). */
+function* readObjects(shas, cwd, bound = chunkBytes()) {
 	const uniq = [...new Set(shas)]
-	if (!uniq.length) return map
-	const buf = gitBuf(["cat-file", "--batch"], cwd, uniq.join("\n") + "\n")
-	let at = 0
-	while (at < buf.length) {
-		const nl = buf.indexOf(10, at)
-		const [sha, type, size] = buf.slice(at, nl).toString("utf8").split(" ")
-		if (type === "missing") { at = nl + 1; continue }
+	if (!uniq.length) return
+	const sizes = gitBuf(["cat-file", "--batch-check"], cwd, uniq.join("\n") + "\n").toString("utf8").split("\n")
+	if (sizes.pop() !== "" || sizes.length !== uniq.length) throw unread("git could not size every object - nothing was read")
+	const want = []   // the objects that exist, in order: { sha, type, n }
+	sizes.forEach((l, i) => {
+		const [sha, type, size] = l.split(" ")
+		if (sha !== uniq[i]) throw unread("git answered for another object - nothing after it was read")
+		// rev-list dies on a missing object, so `missing` here is a race or corruption: loud, never skipped (review leak-stream-1 N3).
+		if (type === "missing") throw unread("git could not find an object that rev-list listed - nothing after it was read")
 		// `ambiguous`, or anything new: Number(undefined) made the loop stop IN SILENCE, every later object unread (review #18 §8).
-		if (!["blob", "tree", "commit", "tag"].includes(type)) throw unread("git could not read an object - nothing after it was read")
-		const n = Number(size), start = nl + 1
-		map.set(sha, { type, buf: buf.slice(start, start + n) })
-		at = start + n + 1
+		if (!TYPES.includes(type) || !/^[0-9]+$/.test(size ?? "")) throw unread("git could not read an object - nothing after it was read")
+		want.push({ sha, type, n: Number(size) })
+	})
+	for (let from = 0; from < want.length;) {
+		let to = from, total = 0
+		while (to < want.length && (to === from || total + want[to].n <= bound)) total += want[to++].n
+		const chunk = want.slice(from, to)
+		from = to
+		const buf = gitBuf(["cat-file", "--batch"], cwd, chunk.map((o) => o.sha).join("\n") + "\n")
+		let at = 0
+		for (const o of chunk) {
+			const nl = buf.indexOf(10, at)
+			if (nl < 0 || buf.slice(at, nl).toString("utf8") !== `${o.sha} ${o.type} ${o.n}`) throw unread("an object changed or could not be read between sizing and reading - nothing after it was read")
+			const start = nl + 1
+			if (start + o.n + 1 > buf.length || buf[start + o.n] !== 10) throw unread("an object was cut short - nothing after it was read")
+			yield [o.sha, { type: o.type, buf: buf.slice(start, start + o.n) }]
+			at = start + o.n + 1
+		}
+		if (at !== buf.length) throw unread("git sent more than was asked - nothing after it was read")
 	}
-	return map
 }
 
 export function hooksDir(cwd) {
@@ -181,7 +223,9 @@ export function check(mode, arg, { cwd = process.cwd(), rules, stdin = "" }) {
 			// name carrying the word was never listed - measured, A85's "file NAME pushed" case. The tree holds all names.
 			if (type === "tree") {
 				for (let at = 0; at < buf.length;) {
-					const sp = buf.indexOf(32, at), nul = buf.indexOf(0, sp)
+					const sp = buf.indexOf(32, at), nul = sp < 0 ? -1 : buf.indexOf(0, sp)
+					// An entry with no NUL (or cut short) used to loop forever: at = -1 + 1 + 20 (review leak-stream-1 S2). Loud now.
+					if (nul < 0 || nul + 1 + sha.length / 2 > buf.length) throw unread("a tree object is corrupt - nothing after it was read")
 					const name = buf.slice(sp + 1, nul).toString("utf8")
 					for (const h of scan(name, rules)) out.push(`<a name matching rule ${h.rule}, in tree ${sha.slice(0, 7)}> - the PATH itself (rule ${h.rule})`)
 					at = nul + 1 + sha.length / 2   // the entry's own id: 20 bytes in a SHA-1 repo, 32 in a SHA-256 one
@@ -273,6 +317,7 @@ function main() {
 		console.error(`✗ leak-check: ${mode ? `no mode ${mode}` : "no mode given"} - nothing was checked. One of: ${MODES.join(" ")}, or --install-hooks --hooks-dir --hooks-check (this file's header says what each reads)`)
 		process.exit(2)
 	}
+	try { chunkBytes() } catch (e) { console.error(`✗ leak-check: ${e.message}`); process.exit(2) }
 	const { armed, rules, why, invalid } = loadRules()
 	if (!armed) {
 		console.error(`✗ leak-check NOT ARMED: ${why}. Nothing was checked.`)
