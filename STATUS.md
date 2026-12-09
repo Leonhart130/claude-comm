@@ -5,7 +5,11 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-**▶ 2026-12-09 14h28 (relay at 237 k).** Done this session: **letter 218** to work (the `.7` delivery letter that 217 promised; work's
+**▶ 2026-12-09 14h39.** After the 14h28 relay: **flag-root** CHECK-fix3 (0 B 1 S 3 N; CS1-3 in MY patch a fifth time: `--release=x` still on PKG)
+-> `DISPOSITION-check-fix3.md` -> **fix 4 `7d9f781`** (one runner `inst158` that throws on a release-shaped arg for PKG, unknown options on a kit
+copy, CN1-3's two survivors armed; 19 mutants own legs, `mutate --check` 19, `fix4/`) -> its CHECK running. **status-unreadable** (STATUS 3's
+"boot exits 1 on an unreadable STATUS.md") BUILT `51e7eca` on `wip/status-unreadable` (RED row + the close names the read + an arm), review 1
+running, its arm's 4 prove-red runs QUEUED behind the batch (`exchange/status-unreadable/queue.sh`). Before the relay: **letter 218** to work (the `.7` delivery letter that 217 promised; work's
 `--check` 0 re-measured). **flag-root:** CHECK-fix1 (0 B 3 S 6 N) -> fix 2 `1f84fc0` -> CHECK-fix2 (0 B 3 S 4 N; CS1-2 was in MY patch again,
 a release control running `--release` on the tree under test) -> **fix 3 `308a28a` + `8f631e7`**: ONE parse, the only reader of argv; every
 `--release` of A158 on a kit COPY; the ancestor walk lexical and real; **16 mutants, each red on its own leg, `mutate --check` 16**
@@ -16,24 +20,27 @@ a release control running `--release` on the tree under test) -> **fix 3 `308a28
    **3565826** (borne, `BORNE_DUREE=41500`), log `exchange/batch-rs/run.log`. Alive: `kill -0 3565826`; wait with `tail --pid`. **No tracked edit in
    main until it ends** (worktrees and `exchange/` are fine). Judge mutate's own verdict lines; a WRONGLEG or SURVIVED is a finding; write
    `exchange/batch-rs/VERDICT.md`, then a word to work.
-2. **RUNNING at the relay; both report into the NEXT session** (background agents survive a `/clear`: the leak-stream reviewer's hand-back
+2. **RUNNING; each reports into whichever session is live** (background agents survive a `/clear`: the leak-stream reviewer's hand-back
    reached this session after the 13h51 one). `ListAgents` finds them to resume:
-   - **flag-root CHECK of fix 3** (the resumed Opus reviewer) -> `exchange/flag-root/CHECK-fix3-flag-root.md`. If it finds 0 B 0 S, flag-root is
-     READY TO MERGE. Otherwise I write fix 4 (`DISPOSITION-check-fix3.md`), then its CHECK by the same reviewer. Five rounds have each found
+   - **flag-root CHECK of fix 4** (the resumed Opus reviewer) on `exchange/flag-root/frozen3` -> `exchange/flag-root/CHECK-fix4-flag-root.md`. If 0 B 0 S,
+     flag-root is READY TO MERGE. Otherwise fix 5 (`DISPOSITION-check-fix4.md`), then its CHECK by the same reviewer. Five rounds have each found
      the worst defect in my previous patch (LESSONS form L): at every fix, REMOVE before you add.
    - **leak-stream CHECK of fix 1** (the review-1 reviewer, resumed 14h28) on `exchange/leak-stream/frozen2` at **`8759990`** = fix 1 + its arms
      renumbered A159-A161 (flag-root owns A158, so MERGE FLAG-ROOT FIRST) -> `exchange/leak-stream/CHECK-fix1-leak-stream.md`. Never delete
      `frozen1`/`frozen2` while a process may read them. A fix 2 goes to a fresh Sonnet builder, from my DISPOSITION-check-fix1.md.
+   - **status-unreadable review 1** (fresh Opus) -> `exchange/status-unreadable/REVIEW-1-status-unreadable.md`. Its arm: `queue.sh` waits on the batch's
+     pid, then `run.sh` under borne (green + `read-bare` `close-no-branch` `row-warn`, ~10 min) -> `exchange/status-unreadable/*.out`, `run.log`. Never
+     touch `frozen1` there before it ran. Judge: green's arm ✓, each mutant's arm ✗. Merge it with the others in 2b.
    - A report missing at boot, with its agent absent from `ListAgents`: it died. Launch fresh from the same brief.
 2b. **Then, both clean AND the batch done:** merge flag-root, then leak-stream; run the gate under borne (`exchange/gate-12-09/run.sh` as the
    model); install here (kit tools: no release note); a letter to work. FINDINGS's N10 line and STATUS's N10 then say closed. Each branch's
-   mutant batch under borne (flag-root's 16: `exchange/flag-root/fix3/mutants-flag-root-fix3.json`).
+   mutant batch under borne (flag-root's 19: `exchange/flag-root/fix4/mutants-flag-root-fix4.json`).
    - Named, not built: flag-root's `--help` exits 2, and its CN6 (the stub's unquoted `update:` line, shipped: a release); leak-stream's
      binary-blob term (about 40 times the blob in `textOf`: a ~37 MB blob anywhere in history puts a cold scan past 1.5 GB, and boot's row runs it uncapped).
    - Named, not built: root-spelling's N2 (`folderIds` lexical) and `x=../real/x`, N4 (dangling in-project link); `--add-agent`'s code outside busPrint; boot `--fast`'s memory per row.
 3. **Carried:** the 7 arms' session legs into the bench (REVIEW S2: A46's `--print`); A132's S3 legs NOT done (`exchange/ram-5/`); pin-settle's
    not-verified (the 1 s settle under saturation, N4 N5; `stopKitty` without its 2 s wait); mutate's (CHECK-fix3); `causeSig` (`#peer-state`); A113's
-   1-in-11 of batch 1 unexplained (0 in 15 since). **New:** boot exits 1 on an unreadable STATUS.md (`bin/boot.mjs:1240`, stamps CHECK-fix1); run the `--fast` field checks in parallel (3.8 s); `mktree.mjs` copies FINDINGS.md (r11 N6).
+   1-in-11 of batch 1 unexplained (0 in 15 since). **New:** run the `--fast` field checks in parallel (3.8 s); `mktree.mjs` copies FINDINGS.md (r11 N6).
 4. 🔴 **selftest's ARM A is blind to the turn boundary** (since 08-05; `exchange/release-3/REVIEW-selftest-arm-a.md` S3): its mail is pending at launch, SessionStart delivers it, Stop never runs. Measure first whether `claude -p` continues on a Stop `block`; its FINDINGS entry then (a gate input: gate rerun). N5 there: user-level hooks reach its sessions (1b, `#carried`).
 5. **Voice review 9**: its measured half unrun (`exchange/voice-review/frozen9/REVIEW-voice-9.md`, `rv9/run1.sh` with `BORNE_ATTENTE=600`), then merge `wip/voice-r5e` -> `wip/voice-r5b` -> main, docs, a word to work. Listener STOPPED.
 - Never clean the scratchpads of `5247f673`, `e22f3498`, `fd3b9a60`, `7d2e70d7`, `1b83af23`, `a11c3f70`, `72b93828`, `4b8aac01`, `46d9b31c`, `732276bc`, `ec69ab5a`, `139d4ae9` (`rv9w`, `rosters.mjs`), `a437b03f` (`pipe1` `pipe2` `fix7`: the SIGPIPE strace and probes). `CHANGELOG.md` is the SHIPPED surface only. My Opus share on 12-13.
