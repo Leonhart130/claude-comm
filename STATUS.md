@@ -17,8 +17,8 @@ Agent ids to resume: `exchange/agent-ids.tsv`.
 1. **RUNNING (each reports into whichever session is live; resume a finished one by its id):**
    - **flag-root**: fix 7 `94a13e6` -> **CHECK-fix7 = 0 B 1 S 1 N: CS1-7, the PKG snapshot reddens on a LIVE main tree** (7 of 11 3-s windows,
      no code change; 9-18 s, 2 GB of reads per gate) -> `DISPOSITION-check-fix7.md`: **fix 8 REMOVES the snapshot** (form L; decoy PWD and env child
-     confirmed, kept), the comment says only what is measured; fix-7 builder resumed -> `BUILD-fix8-flag-root.md` -> a short CHECK-fix8 on a NEW
-     `frozen7` -> MERGE FIRST. `3cf3ab9` stays mergeable if it stalls (fix 7's N named).
+     confirmed, kept), the comment says only what is measured; **fix 8 BUILT `76a883c`** (+6/-28, 24/24 own legs, `BUILD-fix8-flag-root.md`) -> CHECK-fix8
+     RUNNING on `frozen7` -> MERGE FIRST. `3cf3ab9` stays mergeable if it stalls (fix 7's N named).
    - **leak-stream: CHECK-fix2 = 0 B 0 S 2 N -> CLEAN FOR MERGE at `42c353f`** (`DISPOSITION-check-fix2.md`). **Fix 3** by the fix-2 builder (resumed):
      N2 an exact-count conjunct (the chunk SIZE was armed only by an incidental empty tree) + mutant, N1 the 33 x 1 MiB+1 fixture (154 MB/child, not
      220) measured inside A159 -> `BUILD-fix3-leak-stream.md` -> CHECK-fix3 by the same reviewer on a NEW `frozen4`. 🔴 A159's cut peaks 221 MB
