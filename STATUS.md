@@ -5,29 +5,32 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-**▶ 2026-12-09 13h51 (relay at 250 k).** Done this session: **`2026-11-29.7` DELIVERED** (`5d7898c`, print `d694d17b91ca`, here + 13
-fields, install 0, `--check` 0 by the given AND the real path): root-spelling (REVIEW 1 B 2 S 8 N -> 3 fix rounds, 3 CHECKs, last 0 B 0 S; merged
-`f65b6cb`; `FINDINGS.md#root-spelling`); **gate attack 165/165** in 1358 s, peak 1 354 MB (`exchange/gate-12-09/`). `--prove-red` WHOLE green
-(107 rows, 4523 s). **Batch 3: 29 REDDENED, 1 WRONGLEG** (a leg carrying commentary; `exchange/batch-3/VERDICT.md`, LESSONS §25). Letters 216, 217.
-This NEXT was committed DURING the batch below: A27 is the only arm reading the package's STATUS.md (its FINDINGS pointers, all resolving on main).
+**▶ 2026-12-09 14h28 (relay at 237 k).** Done this session: **letter 218** to work (the `.7` delivery letter that 217 promised; work's
+`--check` 0 re-measured). **flag-root:** CHECK-fix1 (0 B 3 S 6 N) -> fix 2 `1f84fc0` -> CHECK-fix2 (0 B 3 S 4 N; CS1-2 was in MY patch again,
+a release control running `--release` on the tree under test) -> **fix 3 `308a28a` + `8f631e7`**: ONE parse, the only reader of argv; every
+`--release` of A158 on a kit COPY; the ancestor walk lexical and real; **16 mutants, each red on its own leg, `mutate --check` 16**
+(`exchange/flag-root/fix3/`). **leak-stream:** review 1 (1 B 3 S 6 N, all on the ARMS: the old scanner passes A157) -> `DISPOSITION-review-1.md`
+-> **fix 1 `2d6881c`** (Sonnet builder): a count arm, a damage arm, a bad-bound arm, the last-chunk fixture, 11 mutants (`BUILD-fix1-leak-stream.md`).
 
-1. **RUNNING: root-spelling's mutant batch**, 11 mutants (`exchange/batch-rs/mutants-batch-rs.json`, incl. `own-owner-no-vialink` with its leg cut
-   to the printed text), 13 suites from 13h36, ~324 min, mutate pid **3565826** (orphaned, borne, `BORNE_DUREE=41500`), log
-   `exchange/batch-rs/run.log`. Alive: `kill -0 3565826`; wait on it with `tail --pid`. **No tracked edit in main until it ends** (worktrees are
-   fine). Judge mutate's own verdict lines; WRONGLEG or SURVIVED is a finding; write `exchange/batch-rs/VERDICT.md`, then a word to work.
-2. **Two branches built, each waiting on review** (both are kit tools, never shipped: no release note, a letter only):
-   - **`wip/leak-stream`** `352d64e` (Sonnet builder): leak-check reads history in 32 MB chunks; cold `--commits` 756 -> 287 MB, cold `--all-cached`
-     711 -> 249 MB (`exchange/leak-stream/BUILD-leak-stream-1.md`); A157 + 1 mutant. **An Opus xhigh reviewer was RUNNING at the relay**
-     (`exchange/leak-stream/BRIEF-review-1.md`, frozen `exchange/leak-stream/frozen1`): if `REVIEW-leak-stream-1.md` is missing, it died with this
-     session - launch a FRESH reviewer from the same brief into a NEW frozen dir; never delete `frozen1` while a process may use it (LESSONS §16).
-   - **`wip/flag-root`** `9e91087` (mine): install reads its arguments - ONE root wherever it stands, an unknown option / a second root / `--add-agent`
-     without a value refused (exit 2, nothing written). Review 1 found **1 B 3 S 6 N in my first fix** (`9b8915a`: its printed line made `--check B`
-     judge the cwd's project, green); `DISPOSITION-review-1.md`; fix 1 = `9e91087`, A158 rewritten (7 properties), 6 mutants each red on its own
-     cut, legs by `mutate.mjs:454` (`exchange/flag-root/fix1-*.txt`, `mutants-flag-root.json`). **Next: a CHECK of fix 1** (fresh Opus xhigh reviewer:
-     REVIEW-1 + DISPOSITION + `git diff 9b8915a 9e91087`; capped A0+A158 cuts, 68 MB). Then, both clean and the batch done: merge both, the gate under
-     borne (`exchange/gate-12-09/run.sh` as the model), install here, a letter to work. FINDINGS's N10 line and STATUS's N10 then say closed.
-   - Named, not built: root-spelling's N2 (`folderIds` lexical) and `x=../real/x`, N4 (dangling in-project link); flag-root's N1 (`install.mjs` in a
-     subfolder: its init line would make a nested bus); `--add-agent`'s code outside busPrint; boot `--fast`'s memory per row.
+1. **RUNNING: root-spelling's mutant batch**, 11 mutants (`exchange/batch-rs/mutants-batch-rs.json`), 13 suites from 13h36, **ends ~19h00**, mutate pid
+   **3565826** (borne, `BORNE_DUREE=41500`), log `exchange/batch-rs/run.log`. Alive: `kill -0 3565826`; wait with `tail --pid`. **No tracked edit in
+   main until it ends** (worktrees and `exchange/` are fine). Judge mutate's own verdict lines; a WRONGLEG or SURVIVED is a finding; write
+   `exchange/batch-rs/VERDICT.md`, then a word to work.
+2. **RUNNING at the relay; both report into the NEXT session** (background agents survive a `/clear`: the leak-stream reviewer's hand-back
+   reached this session after the 13h51 one). `ListAgents` finds them to resume:
+   - **flag-root CHECK of fix 3** (the resumed Opus reviewer) -> `exchange/flag-root/CHECK-fix3-flag-root.md`. If it finds 0 B 0 S, flag-root is
+     READY TO MERGE. Otherwise I write fix 4 (`DISPOSITION-check-fix3.md`), then its CHECK by the same reviewer. Five rounds have each found
+     the worst defect in my previous patch (LESSONS form L): at every fix, REMOVE before you add.
+   - **The leak-stream builder is renumbering its arms A158-A160 -> A159-A161** (flag-root owns A158, so MERGE FLAG-ROOT FIRST). Then its CHECK: the
+     review-1 reviewer resumed, or a fresh Opus xhigh, given REVIEW-1 + DISPOSITION + BUILD-fix1 + `git diff 352d64e <renumber sha>`, into a
+     NEW frozen dir (`frozen2`; never delete `frozen1`).
+   - A report missing at boot, with its agent absent from `ListAgents`: it died. Launch fresh from the same brief.
+2b. **Then, both clean AND the batch done:** merge flag-root, then leak-stream; run the gate under borne (`exchange/gate-12-09/run.sh` as the
+   model); install here (kit tools: no release note); a letter to work. FINDINGS's N10 line and STATUS's N10 then say closed. Each branch's
+   mutant batch under borne (flag-root's 16: `exchange/flag-root/fix3/mutants-flag-root-fix3.json`).
+   - Named, not built: flag-root's `--help` exits 2, and its CN6 (the stub's unquoted `update:` line, shipped: a release); leak-stream's
+     binary-blob term (about 40 times the blob in `textOf`: a ~37 MB blob anywhere in history puts a cold scan past 1.5 GB, and boot's row runs it uncapped).
+   - Named, not built: root-spelling's N2 (`folderIds` lexical) and `x=../real/x`, N4 (dangling in-project link); `--add-agent`'s code outside busPrint; boot `--fast`'s memory per row.
 3. **Carried:** the 7 arms' session legs into the bench (REVIEW S2: A46's `--print`); A132's S3 legs NOT done (`exchange/ram-5/`); pin-settle's
    not-verified (the 1 s settle under saturation, N4 N5; `stopKitty` without its 2 s wait); mutate's (CHECK-fix3); `causeSig` (`#peer-state`); A113's
    1-in-11 of batch 1 unexplained (0 in 15 since). **New:** boot exits 1 on an unreadable STATUS.md (`bin/boot.mjs:1240`, stamps CHECK-fix1); run the `--fast` field checks in parallel (3.8 s); `mktree.mjs` copies FINDINGS.md (r11 N6).
