@@ -15079,7 +15079,7 @@ process.stdout.write(buf, () => process.exit(r.status ?? 1))
 	const okC = Object.values(ctl).every((x) => x.c === 1)
 	// THE DEFAULT BOUND (check 1, S1): every fixture above holds a few KB, so at the default (32 MiB) the scan is ONE call whatever the default is,
 	// and `32 * 1024 * 1024` -> `Number.MAX_SAFE_INTEGER` passed every arm (mutant default-unbounded). 32 text blobs of 1 MiB + 1 byte (together
-	// above 32 MiB by 23 903 B, so a 33 MiB default reads 1 call and is red; each far below it), the word at the end of the first, scanned with the variable UNSET: the chunk rule gives 2 calls, the unbounded
+	// above 32 MiB by 23 904 B (33 578 336 B measured), so a 33 MiB default reads 1 call and is red; each far below it), the word at the end of the first, scanned with the variable UNSET: the chunk rule gives 2 calls, the unbounded
 	// default 1. Many small blobs, not two of 16 MiB: a scan child peaks at ~150-153 MB, not ~220 (check 2 N1, check 3 P1). Made with hash-object --stdin: no working-tree
 	// file, and .git holds what git compresses (the filler is a repeated line, ~1 MB).
 	const repoD = join(r158, "dflt"); mkdirSync(repoD)

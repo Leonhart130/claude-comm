@@ -4777,7 +4777,7 @@ rv1/p10) and execs the git it RESOLVED, never a hard-coded one: calls at bound 1
 strictly between **and, since fix round 3 (check 2 N2), EXACTLY the number of calls the chunk rule gives over git's own sizes in rev-list's order (7)** ("strictly
 between" alone armed the chunk SIZE only through the fixture's 0-byte empty tree: a chunk that overflows by one object read 26 calls at bound 1 for 27 objects, and 5 at
 bound 1000 where the rule gives 7, which "strictly between" accepted), sizes by one `--batch-check` each time, **and (fix round 2, check 1 S1) at the DEFAULT bound, the one production uses:
-a history of 32 text blobs of 1 MiB + 1 byte (fix round 3, check 2 N1; 32 since fix round 4, check 3 N2: 33 MiB 1 call, red; above 32 MiB together by 23 903 B, each far below it, made with `hash-object --stdin`, about 1 MB of `.git`
+a history of 32 text blobs of 1 MiB + 1 byte (fix round 3, check 2 N1; 32 since fix round 4, check 3 N2: 33 MiB 1 call, red; above 32 MiB together by 23 904 B (33 578 336 B; the window's top edge is 32 MiB + 23 903), each far below it, made with `hash-object --stdin`, about 1 MB of `.git`
 (check 2 P2: 1 012 kB) and no working-tree file) takes exactly 2 calls with the variable unset.** Before it, `32 * 1024 * 1024` -> `Number.MAX_SAFE_INTEGER` left every arm green and a cold `--all-cached` on frozen2's history (3 922 objects,
 335.6 MB) peaked at 769 MB against 292 MB. **The arm's OWN cost** (cut A0 A85 A97 A157 A159 A161, `/usr/bin/time -v` and cgroup `memory.peak`, check 2 `capped.sh`; fix 4 in `exchange/leak-stream/fix4/`):
 
