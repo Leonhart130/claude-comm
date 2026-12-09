@@ -16071,7 +16071,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		const ctl = run162(w.t, w.ctl, cwd), s3 = snap162()
 		const unknownOk = refused162(bad1, w.add[0]), typoOk = refused162(bad2, w.bad), still = s0 === s1 && s1 === s2
 		const ctlClean = !/unknown flag/.test(out162(ctl)), different = ctlClean && out162(ctl) !== out162(bad1) && out162(ctl) !== out162(bad2), acted = s3 !== s2
-		legs162[w.k] = { unknownOk, typoOk, still, different, acted, wanted: !!w.acts, ctl: `exit ${ctl.status} ${JSON.stringify(first162(ctl))}`, bad1: `exit ${bad1.status} ${JSON.stringify(first162(bad1))}`, bad2: `exit ${bad2.status} ${JSON.stringify(first162(bad2))}` }
+		legs162[w.k] = { unknownOk, typoOk, still, different, ctlClean, acted, wanted: !!w.acts, ctl: `exit ${ctl.status} ${JSON.stringify(first162(ctl))}`, bad1: `exit ${bad1.status} ${JSON.stringify(first162(bad1))}`, bad2: `exit ${bad2.status} ${JSON.stringify(first162(bad2))}` }
 	}
 	const leg162 = (k) => { const l = legs162[k]; return l.unknownOk && l.typoOk && l.still && l.different && (!l.wanted || l.acted) }
 		const text162 = (k) => { const l = legs162[k]; return `${k}{control ${l.ctl}${l.wanted ? `, acted=${l.acted}` : ""}; unknown flag -> ${l.bad1}; typo -> ${l.bad2}}` }
