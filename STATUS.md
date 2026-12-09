@@ -44,8 +44,8 @@ Agent ids to resume: `exchange/agent-ids.tsv`.
      JUDGED: green ✓, each mutant ✗ on its own conjunct, peak 108 MB (`exchange/status-unreadable/ARM-RUNS.md`).
    - **unknown-flags: BUILT `63af187` + `a6e0e63`** (`BUILD-unknown-flags-1.md`): 13 tools refuse an unknown flag (relay close wake launch reopen restart
      handoff exchange-bell claim team ledger restart-signal boot; leak-check after `--install-hooks`), A162 14 legs, 14 mutants own legs, callers 0
-     unknown (static: 64 files, 14 field trees). Its gap: controls stop at "no session", so "before any action" is UNARMED. **Review 1 RUNNING**
-     (fresh Opus, `BRIEF-review-1.md`, `frozen1`) -> `REVIEW-unknown-flags-1.md` -> a disposition. Ships to the 14 fields at install: a letter to work.
+     unknown (static: 64 files, 13 field trees (review 1 N5: 13, not 14)). Its gap: controls stop at "no session", so "before any action" is UNARMED. **Review 1 RUNNING**
+     (fresh Opus, `BRIEF-review-1.md`, `frozen1`) -> `REVIEW-unknown-flags-1.md` -> a disposition. Ships to the 13 fields at install: a letter to work.
    - A report missing at boot, its agent not resumable: launch fresh from the same brief.
 2b. **Then, each clean (batch done 18:36):** merge flag-root, then leak-stream, then status-unreadable (then unknown-flags when clean); run the gate under borne (`exchange/gate-12-09/run.sh` as the
    model); install here (kit tools: no release note); a letter to work. FINDINGS's N10 line and STATUS's N10 then say closed. Each branch's
