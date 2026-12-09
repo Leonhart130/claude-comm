@@ -6667,29 +6667,46 @@ names the import by the gate and says the unguarded import runs the CLI; the lis
 ## `#root-spelling` — `install --check` judged the spelling of a project's root, not the project (2026-12-09)
 
 **Measured** by a reviewer (`exchange/notice-cut-review/frozen12/TRIAGE-linked-A142.md`, P1/P1b/P1c): `install.mjs` took `ROOT = resolve(argv[2] || cwd)`,
-lexical, and wrote it into exactly two generated files: `.comm/README.md` (the NOTICE's three lines) and the leader's `SKILL.md` (the `--add-agent` line).
-`--check` compares bytes, so a project installed by a path through a link and checked by its real path (or the reverse) read `DRIFT [.comm/README.md,
-.claude/skills/claude-comm/SKILL.md]` while current, and the printed `fix:` line only moved the red to the other spelling; boot's field row for such a project
-was a false RED by either spelling. Node gives `process.cwd()` realpathed, so `node install.mjs .` and `node install.mjs ~/Dev/proj` already differed on a linked
-`~/Dev`. Pre-existing; no field exposed here (`~/Dev` is real); a macOS `/var -> /private/var` or any linked project folder meets it.
+lexical, and wrote it into generated files: `.comm/README.md` (the NOTICE's three lines) and the leader's `SKILL.md` (the `--add-agent` line). `--check` compares bytes, so a
+project installed by a path through a link and checked by its real path (or the reverse) read `DRIFT [.comm/README.md, .claude/skills/claude-comm/SKILL.md]` while current,
+and the printed `fix:` line only moved the red to the other spelling; boot's field row for such a project was a false RED by either spelling. Node gives `process.cwd()`
+realpathed, so `node install.mjs .` and `node install.mjs ~/Dev/proj` already differed on a linked `~/Dev`. Pre-existing; no field exposed here (`~/Dev` is real, 0 of 13
+field READMEs name a link); a macOS `/var -> /private/var` or any linked project folder meets it.
 
-**Fix** (TRIAGE direction (a)): every byte install WRITES is a function of the project. `FILE_ROOT` (next to `ROOT`) is `realpathSync(ROOT)`; the NOTICE and the
-leader's SKILL are built on it. Sites checked, each `write(` caller's content: `.comm/bin/*` and the stub are copies of the kit / carry no root (the stub finds the
-project at run time); `.comm/README.md` and `SKILL.md` carried `ROOT` (changed); the agents' `settings.json` hooks use `$CLAUDE_PROJECT_DIR`; `INSTALLED.json`
-carries `HERE` (already real); `.gitignore` is a constant block; `SKILL`'s relative paths are `relative(agentRoot, join(ROOT, ...))`, both ends of one spelling, so
-spelling-free. Every PRINTED line keeps `ROOT`, the spelling the user gave (round 10 chose that for the "it is a link" lines); with canonical files `--check`
-agrees under either spelling, so a printed `fix:` / `--check` line in the given spelling is right. `realRoot` (the nested-folder walk) is untouched. If
-`realpathSync` throws, `FILE_ROOT` is `ROOT`; install then refuses before its first `write()` anyway (no `.comm/config.json` at an unreadable or missing
-root, `install.mjs` "no .comm/config.json" exit), so the fallback writes nothing.
+**Fix** (TRIAGE direction (a)): every byte install WRITES is a function of the project. `canonRoot(ROOT)` (a function declaration, so `busPrint` hashes it) gives `FILE_ROOT`,
+the realpath, next to `ROOT`; the NOTICE and the leader's SKILL line are built on it, and `realRoot` (the nested-folder walk) is the same value (one definition, review N8).
+Sites, each `write(` caller's content: `.comm/bin/*` and the stub are copies of the kit / find the project at run time (no root); `.comm/README.md` and `SKILL.md`'s `--add-agent`
+line carried `ROOT` (changed); the agents' `settings.json` hooks use `$CLAUDE_PROJECT_DIR`; `INSTALLED.json` carries `HERE` (already real); `.gitignore` is a constant block.
+**One more site, found by the review (S1):** every SKILL's relative paths were `relative(agentRoot, join(ROOT, ...))`; for an ABSOLUTE roster entry `agentRoot` does not depend on
+`ROOT` and `join(ROOT, ...)` does, so such an agent's skill changed with the root's spelling (measured: exit 0 install, `--check` by link 1 on `abs/.claude/skills/claude-comm/SKILL.md`,
+and the printed fix only moved it). Both ends are now `FILE_ROOT`-based (`relative(resolve(FILE_ROOT, <its roster entry>), join(FILE_ROOT, ...))`). An earlier version of this entry said an
+absolute roster entry "is refused lexically by :1389": wrong. That is the `--add-agent` block only; the main install never refuses an absolute entry.
+The lines install PRINTS keep `ROOT`, the spelling the user gave (round 10 chose that for the "it is a link" lines), EXCEPT the ones that already print a realpath on purpose (the nested/alias
+prose, the optional line, `claude-comm-nested`'s bus); with canonical files `--check` agrees under either spelling, so a printed `fix:` / `--check` line in the given spelling is right.
+If `realpathSync` throws, `canonRoot` answers the root as given; install then refuses before its first `write()` anyway (no `.comm/config.json` at an unreadable or missing root).
 
-**Armed: A156** (its own arm, not a leg of A142: it needs none of A142's old installer, nested projects or tracer, and its mutants then aim at one cheap
-block): six fresh projects each beside a link, installed by one spelling and checked by another: real/real and link/link (controls), link/real, real/link, the cwd
-inside the link (the argument `.`, Node's real spelling) /link, link/cwd (a bare `--check` with no root is taken AS the root, argv[2]: the arm's first run read that as a red). Printed per pair: both exits and the drift line. Positive controls in the block: each link
-is a symlink whose string differs from the real path and whose realpath is it; every install exits 0; the same-spelling pairs are 0 with no drift. Also: the two
-files name the real root and never the link; install's "installed at" line keeps the given spelling. The 3 H of the triage are fixed in A142 (`above10` compares
-realpaths on both sides; `KI` is built on `realpathSync(K)`), so A142 no longer reddens under a linked TMPDIR for the arm's own spelling.
+**`--add-agent`'s containment** (review N6): the line the leader's SKILL hands out names the REAL root, so a leader whose shell is in the link spelling met `✗ <link>/web is outside <real>`
+for the same folder. The test is now lexical OR canonical (`canonPath`: realpath of the deepest existing ancestor, then the rest): it only ADDS accepted dirs; a dir lexically inside is accepted as
+before, a dir really outside is still refused. What the roster holds stays the dir as given, except an ABSOLUTE dir spelled through a link, stored relative to the canonical root (stored as
+given, it names a path no stub's real location equals and the agent was classified dead: review N7, measured before the fix; after it, root by link + `--add-agent abs=<link>/abs` exits 0, roster
+`"abs"`, `--check` in sync by both spellings). The idempotence test ("already on the roster") is lexical OR canonical for the same reason.
 
-**Not verified:** macOS (the mechanism only); a project whose roster holds an ABSOLUTE agent path spelled the other way (`resolve(ROOT, abs)` and the "outside the
-project" test are lexical and refuse it by either spelling, as before: not widened); boot's `bus` row for a kit installed into itself by a lexical path; the
-SessionStart stub / `who` reading the README's root (they do not, by reading); the full suite, `--prove-red` and the mutant batch (the mutants' `--check` ran,
-their suites did not).
+**The bus print:** `canonRoot` and `SKILL` are hashed, so a change to either alone is releasable. NOT hashed (named in the code comment at `busPrint`): the line `const FILE_ROOT = canonRoot(ROOT)`
+and the call site `NOTICE(HERE, FILE_ROOT)` (an argument is not part of a function's source): putting `ROOT` back at that one call site rewrites every linked tree's README with the print unchanged
+(measured: `d694d17b91ca` before and after). Print: `185e42583496` at `e4ffa5f`, `d694d17b91ca` after fix round 1.
+
+**Upgrade** (review N2): a project installed through a link by the OLD installer reads DRIFT once by either spelling (README and SKILL: old bytes name the link) after this installer arrives;
+one install by either spelling clears it for both. A project installed by its real path reads 0 before and after. Field exposure measured: 0 of 13.
+
+**Armed: A156**, three checks, one property each (its own arm, not a leg of A142: it needs none of A142's old installer, nested projects or tracer). (1) the bytes: ten fresh projects each beside
+`link -> real` (six plain pairs: real/real, link/link controls, link/real, real/link, `.`-in-link/link, link/`.`; four with an ABSOLUTE roster entry), printing both exits and the drift line;
+positive controls in the block: each link is a symlink whose string differs from the real path and whose realpath is it, every install exits 0, the same-spelling pairs are 0 with no drift;
+the two files name the real root and never the link. (2) the printed `installed at` line keeps the given spelling. (3) the copied `--add-agent` line accepts a link-spelled dir and refuses a dir really
+outside (absolute and `../`). Seven mutants (`exchange/root-spelling/mutants-root-spelling.json`), each leg judged by `mutate.mjs`'s substring rule on the cut outputs: in its own red line, in no green baseline, in no other mutant's red.
+The 3 H of the triage are fixed in A142 (`above10` compares realpaths on both sides; `KI` is built on `realpathSync(K)`). A142 and A156 print their TMPDIR witness in the cut's runner, not in the arm.
+`canonical-root-not-resolved` reddens the same-spelling control too: with one value for `FILE_ROOT` and `realRoot`, an unresolved canonical root also breaks the nested walk (link/link `--check` 1, no drift line).
+
+**Not verified:** macOS (the mechanism only); a case-insensitive volume (Node's JS `realpathSync` keeps the given case of non-link components, by reading); bind mounts and
+`NODE_OPTIONS=--preserve-symlinks-main`; boot's `bus` row for a kit installed into itself by a lexical path; boot's field row after the fix (inferred from `--check` by the real path, boot not run);
+the SessionStart stub / `who` reading the README's root (they do not, by reading); a bare `node install.mjs --check` takes `--check` as the root (pre-existing, loud, carried); the full suite, `--prove-red` and the
+mutant batch under `mutate.mjs` (only its `--check` ran).

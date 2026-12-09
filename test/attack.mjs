@@ -15897,26 +15897,32 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		`the other tools (control: the real run carries the mode's own mark; the link's run has the same exit, the same output, and the mark too): ${rows155.map((r) => `${say155(r)}${r.acts ? "" : " NO EFFECT"}`).join("; ")}; ` +
 		`negative controls, per module (imported by a script / under -e with an argv[1] that is no file stay silent; positive control: under -e as itself it runs its main): ${imps155.map((r) => `${r.f}: by a script silent=${r.byScript}, under -e with no file silent=${r.noFile}, under -e as itself runs its main=${r.runs}`).join("; ")}`)
 }
-// A156 — INSTALL JUDGES A PROJECT, NEVER THE SPELLING OF ITS ROOT (FINDINGS.md#root-spelling; exchange/root-spelling/BRIEF-build-1.md and
-// exchange/notice-cut-review/frozen12/TRIAGE-linked-A142.md P1/P1b). The root is written into two generated files (`.comm/README.md`, the leader's SKILL.md), and
-// `--check` compares bytes: a project installed by a path through a link and checked by its real path (or the reverse) read DRIFT while current, and the printed
-// `fix:` line only moved the red to the other spelling. No arm crossed spellings (A142's "root through a symlink" installs and checks by the SAME link), so the
-// defect was green here: this is its own arm, not a leg of A142 - it needs none of A142's old-generation installer, nested projects or tracer, and the mutant's arm
-// is then one cheap block. Each pair is a fresh project beside its own link (`link -> real`), installed by one spelling and checked by another; a third spelling
-// is the shell's `.` inside the link, which Node gives REALPATHED (process.cwd()), so `install .` and `install <link>` were two spellings of one folder.
-// POSITIVE CONTROLS, in the same block: the link is a link (a symlink whose string differs from the real path and whose realpath is it), the two same-spelling pairs
-// are 0 with no drift, and every install exits 0. The bytes themselves: both generated files name the real root and never the link (the property in the title: what
-// install WRITES is a function of the project), and the lines install PRINTS keep the spelling it was given (round 10 chose that on purpose: "installed at <link>").
-// Prints each pair's exit code AND its drift line, never the exit code alone.
+// A156 — INSTALL JUDGES A PROJECT, NEVER THE SPELLING OF ITS ROOT (FINDINGS.md#root-spelling; exchange/root-spelling/BRIEF-build-1.md, BRIEF-review-1.md, REVIEW-root-spelling-1.md and
+// exchange/notice-cut-review/frozen12/TRIAGE-linked-A142.md P1/P1b). The root is written into generated files (`.comm/README.md`, the leader's SKILL.md, and the relative paths of
+// every agent's SKILL.md), and `--check` compares bytes: a project installed by a path through a link and checked by its real path (or the reverse) read DRIFT while current, and the
+// printed `fix:` line only moved the red to the other spelling. No arm crossed spellings (A142's "root through a symlink" installs and checks by the SAME link), so the
+// defect was green here: this is its own arm, not a leg of A142 - it needs none of A142's old-generation installer, nested projects or tracer, and the mutants' arm
+// is then one cheap block. THREE checks, one property each, so a red names what broke (review S2):
+//   (1) the written bytes: each pair is a fresh project beside its own link (`link -> real`), installed by one spelling and checked by another; a third spelling
+//       is the shell's `.` inside the link, which Node gives REALPATHED (process.cwd()). Plus a project whose roster holds an ABSOLUTE entry (review S1: `join(ROOT, ...)`
+//       against an agentRoot that did not depend on ROOT), installed by one spelling and checked by the other, both ways.
+//   (2) the PRINTED lines keep the spelling the user gave (round 10 chose that on purpose: "installed at <link>").
+//   (3) `--add-agent` run as the leader's SKILL prints it (it names the REAL root; review N6): a dir spelled through the link is the same folder, not "outside"; a dir really
+//       outside is still refused (the control, and its own mutant).
+// POSITIVE CONTROLS, in the same block: the link is a link (a symlink whose string differs from the real path and whose realpath is it), the same-spelling pairs
+// are 0 with no drift, and every install exits 0. Prints each pair's exit code AND its drift line, never the exit code alone. Not armed: the dot pairs repeat the real
+// spelling (Node gives `.` real), a link ABOVE the root, a trailing slash and a relative argument hold by construction (realpath): measured by the review, not armed here.
 {
 	const T156 = 30000
 	const S156 = realpathSync(mkdtempSync(join(tmpdir(), "comm-attack-rootspell-")))
 	atExit(() => { try { rmSync(S156, { recursive: true, force: true }) } catch {} })
 	const q156 = (x) => `'${String(x).replace(/'/g, `'\\''`)}'`
-	const mk156 = (n) => {
+	const mk156 = (n, abs = false) => {
 		const real = join(S156, n, "real"), link = join(S156, n, "link")
 		mkdirSync(join(real, "api"), { recursive: true }); mkdirSync(join(real, ".comm"))
-		writeFileSync(join(real, ".comm", "config.json"), JSON.stringify({ leader: "boss", agents: { boss: ".", api: "api" } }))
+		const agents = { boss: ".", api: "api" }
+		if (abs) { mkdirSync(join(real, "abs")); agents.abs = join(real, "abs") }   // an ABSOLUTE roster entry, in the real spelling
+		writeFileSync(join(real, ".comm", "config.json"), JSON.stringify({ leader: "boss", agents }))
 		symlinkSync(real, link)
 		return { real, link }
 	}
@@ -15926,27 +15932,57 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 			{ cwd: by === "dot" ? P.link : S156, encoding: "utf8", timeout: T156, killSignal: "SIGKILL" })
 		return { status: x.status, out: `${x.stdout || ""}${x.stderr || ""}`, drift: (/^claude-comm-drift: (.*)$/m.exec(x.stdout || "") || [])[1] || null }
 	}
-	const pair156 = (n, ibyk, cby) => {
-		const P = mk156(n), i = run156(P, ibyk), c = run156(P, cby, "--check")
+	const pair156 = (n, ibyk, cby, abs = false) => {
+		const P = mk156(n, abs), i = run156(P, ibyk), c = run156(P, cby, "--check")
 		const read = (f) => { try { return readFileSync(join(P.real, ...f), "utf8") } catch { return "" } }
-		return { n, ibyk, cby, P, i, c, readme: read([".comm", "README.md"]), skill: read([".claude", "skills", "claude-comm", "SKILL.md"]) }
+		return { n, ibyk, cby, abs, P, i, c, readme: read([".comm", "README.md"]), skill: read([".claude", "skills", "claude-comm", "SKILL.md"]) }
 	}
 	const rows156 = [pair156("rr", "real", "real"), pair156("ll", "link", "link"), pair156("lr", "link", "real"), pair156("rl", "real", "link"), pair156("dl", "dot", "link"), pair156("ld", "link", "dot")]
 	const [rr, ll, lr, rl, dl, ld] = rows156
+	const absRows156 = [pair156("arr", "real", "real", true), pair156("all", "link", "link", true), pair156("alr", "link", "real", true), pair156("arl", "real", "link", true)]
+	const [arr, all, alr, arl] = absRows156
+	const allRows156 = [...rows156, ...absRows156]
 	const isLink156 = (P) => { try { return lstatSync(P.link).isSymbolicLink() && P.link !== P.real && realpathSync(P.link) === P.real } catch { return false } }
 	const agree156 = (r) => r.i.status === 0 && r.c.status === 0 && r.c.drift === null
-	const say156 = (r) => `installed by ${r.ibyk}, checked by ${r.cby}: install exit ${r.i.status}, --check exit ${r.c.status}, drift ${r.c.drift === null ? "none" : r.c.drift}`
-	const armed156 = rows156.every((r) => isLink156(r.P) && r.i.status === 0) && agree156(rr) && agree156(ll)
+	const say156 = (r) => `installed by ${r.ibyk}, checked by ${r.cby}${r.abs ? ", absolute roster entry" : ""}: install exit ${r.i.status}, --check exit ${r.c.status}, drift ${r.c.drift === null ? "none" : r.c.drift}`
+	const armed156 = allRows156.every((r) => isLink156(r.P) && r.i.status === 0) && agree156(rr) && agree156(ll) && agree156(arr) && agree156(all)
 	const bytes156 = lr.readme.includes(q156(lr.P.real)) && !lr.readme.includes(lr.P.link) && lr.skill.includes(` ${q156(lr.P.real)} --add-agent `) && !lr.skill.includes(lr.P.link) &&
 		ll.readme.includes(q156(ll.P.real)) && !ll.readme.includes(ll.P.link) && ll.skill.includes(` ${q156(ll.P.real)} --add-agent `) && !ll.skill.includes(ll.P.link)
-	const printed156 = lr.i.out.includes(`installed at ${lr.P.link}`) && !lr.i.out.includes(`installed at ${lr.P.real}`) && rr.i.out.includes(`installed at ${rr.P.real}`)
-	check("A156 install judges a project, never the spelling of its root: installed by a path through a link and checked by the real path (and the reverse, and by the cwd's real spelling), --check agrees; what it writes names the real root",
-		armed156 && agree156(lr) && agree156(rl) && agree156(dl) && agree156(ld) && bytes156 && printed156,
-		`${armed156 ? "" : `NOT ARMED (the links are links: ${rows156.map((r) => isLink156(r.P)).join("/")}; installs exit ${rows156.map((r) => r.i.status).join("/")}; ` +
-			`same-spelling pairs agree: ${agree156(rr)}/${agree156(ll)}): `}` +
-		`${rows156.map(say156).join("; ")}; ` +
+	check("A156 install judges a project, never the spelling of its root: installed by a path through a link and checked by the real path (and the reverse, by the cwd's real spelling, and with an absolute roster entry), --check agrees; what it writes names the real root",
+		armed156 && agree156(lr) && agree156(rl) && agree156(dl) && agree156(ld) && agree156(alr) && agree156(arl) && bytes156,
+		`${armed156 ? "" : `NOT ARMED (the links are links: ${allRows156.map((r) => isLink156(r.P)).join("/")}; installs exit ${allRows156.map((r) => r.i.status).join("/")}; ` +
+			`same-spelling pairs agree: ${agree156(rr)}/${agree156(ll)}/${agree156(arr)}/${agree156(all)}): `}` +
+		`${allRows156.map(say156).join("; ")}; ` +
 		`the link of the first pair is ${lr.P.link} for ${lr.P.real}; ` +
 		`armed=${armed156}; installByLinkCheckByRealAgrees=${agree156(lr)}; installByRealCheckByLinkAgrees=${agree156(rl)}; installByCwdCheckByLinkAgrees=${agree156(dl)}; installByLinkCheckByCwdAgrees=${agree156(ld)}; ` +
-		`writtenBytesNameTheRealRoot=${bytes156}; printedLinesKeepTheGivenSpelling=${printed156}`)
+		`absoluteEntryInstallByLinkCheckByRealAgrees=${agree156(alr)}; absoluteEntryInstallByRealCheckByLinkAgrees=${agree156(arl)}; writtenBytesNameTheRealRoot=${bytes156}`)
+
+	// (2) the lines install PRINTS keep the spelling it was given
+	const printed156 = lr.i.out.includes(`installed at ${lr.P.link}`) && !lr.i.out.includes(`installed at ${lr.P.real}`) && rr.i.out.includes(`installed at ${rr.P.real}`)
+	check("A156 the lines install prints keep the spelling the user gave: 'installed at <the link>' when the root was given by the link, the real path when given by it",
+		armed156 && printed156,
+		`${armed156 ? "" : "NOT ARMED (see the check above): "}by the link: ${JSON.stringify((/installed at .*/.exec(lr.i.out) || [""])[0])}; by the real path: ${JSON.stringify((/installed at .*/.exec(rr.i.out) || [""])[0])}; ` +
+		`armed=${armed156}; installedAtKeepsTheGivenSpelling=${printed156}`)
+
+	// (3) --add-agent as the leader's SKILL prints it: a dir spelled through the link (project "ad"), a dir really outside (a project of its own, "ao": an accepted outside agent
+	// would turn that project's --check red for a reason that is not the link's)
+	const ad = mk156("ad"), iad = run156(ad, "real"), ao = mk156("ao"), iao = run156(ao, "real")
+	const lineOf156 = (P) => { try { return (/\*\*Add one:\*\* `([^`]*)`/.exec(readFileSync(join(P.real, ".claude", "skills", "claude-comm", "SKILL.md"), "utf8")) || [])[1] || "" } catch { return "" } }
+	const add156 = (line, dir, name) => { const x = spawnSync("sh", ["-c", line.replace("<name>[=<dir>]", `${name}=${q156(dir)}`)], { cwd: S156, encoding: "utf8", timeout: T156, killSignal: "SIGKILL" }); return { status: x.status, out: `${x.stdout || ""}${x.stderr || ""}` } }
+	const lineAd = lineOf156(ad), lineAo = lineOf156(ao)
+	const aReal = add156(lineAd, join(ad.real, "viaReal"), "viareal"), aLink = add156(lineAd, join(ad.link, "viaLink"), "vialink")
+	const aOut = add156(lineAo, join(S156, "outside156"), "outabs"), aRel = add156(lineAo, "../outside156rel", "outrel")
+	const roster156 = (() => { try { return JSON.parse(readFileSync(join(ad.real, ".comm", "config.json"), "utf8")).agents } catch { return {} } })()
+	const cAdL = run156(ad, "link", "--check"), cAdR = run156(ad, "real", "--check")
+	const namesNew156 = (c) => (c.drift || "").includes("viaLink")
+	const armedAdd156 = iad.status === 0 && iao.status === 0 && lineAd !== "" && lineAo !== "" && aReal.status === 0 && existsSync(join(ad.real, "viaReal")) && roster156.viareal === join(ad.real, "viaReal")
+	const linkAdd156 = aLink.status === 0 && existsSync(join(ad.real, "viaLink", ".claude", "comm-hook.mjs")) && roster156.vialink === "viaLink" && !namesNew156(cAdL) && !namesNew156(cAdR)
+	const outRefused156 = aOut.status === 2 && /is outside/.test(aOut.out) && !existsSync(join(S156, "outside156")) && aRel.status === 2 && /is outside/.test(aRel.out) && !existsSync(join(S156, "outside156rel"))
+	check("A156 --add-agent as the leader's SKILL prints it accepts a dir spelled through the link and still refuses a dir really outside the project",
+		armedAdd156 && linkAdd156 && outRefused156,
+		`${armedAdd156 ? "" : `NOT ARMED (installs ${iad.status}/${iao.status}; the lines found=${lineAd !== ""}/${lineAo !== ""}; a real-spelled dir exit ${aReal.status}, made=${existsSync(join(ad.real, "viaReal"))}, roster ${JSON.stringify(roster156.viareal)}): `}` +
+		`a dir through the link -> exit ${aLink.status}${aLink.status ? ` (${JSON.stringify(aLink.out.trim().split("\n").pop().slice(0, 140))})` : ""}, its stub made=${existsSync(join(ad.real, "viaLink", ".claude", "comm-hook.mjs"))}, roster ${JSON.stringify(roster156.vialink)}, then --check by the link ${cAdL.status} drift ${cAdL.drift === null ? "none" : cAdL.drift}, by the real path ${cAdR.status} drift ${cAdR.drift === null ? "none" : cAdR.drift}; ` +
+		`a dir really outside (absolute) -> exit ${aOut.status}, made=${existsSync(join(S156, "outside156"))}; (relative ../) -> exit ${aRel.status}, made=${existsSync(join(S156, "outside156rel"))}; ` +
+		`armed=${armedAdd156}; addByLinkSpelledDirAccepted=${linkAdd156}; reallyOutsideStillRefused=${outRefused156}`)
 }
 finish(null)
