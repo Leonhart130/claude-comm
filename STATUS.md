@@ -5,21 +5,29 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-**▶ 2026-12-09 13h32 (same session since 12-08 23h48, 16 % context).** Done: **`2026-11-29.7` DELIVERED** (`5d7898c`, print `d694d17b91ca`,
-here + 13 fields, install 0, `--check` 0 by the given AND the real path, 0 of 13 linked): root-spelling (REVIEW 1 B 2 S 8 N -> 3 fix rounds, 3 CHECKs,
-last 0 B 0 S; merged `f65b6cb`; `FINDINGS.md#root-spelling`); **gate attack 165/165** in 1358 s, peak 1 354 MB (`exchange/gate-12-09/`).
-`--prove-red` WHOLE green: 107 rows, 4523 s (`exchange/prove-red-12-09/`). **Batch 3: 29 REDDENED, 1 WRONGLEG** (`own-owner-no-vialink`: its leg
-carried commentary no arm prints; REDDENED by hand; `exchange/batch-3/VERDICT.md`, LESSONS §25). NEXT 12-08 said "2 comm.mjs" mutants: there were 3, all REDDENED.
-Letters 216, 217 (batch 3 done, the gate, then the batch below). Reviews Opus `xhigh`, builders Sonnet, `LANCEMENTS.tsv` line first.
+**▶ 2026-12-09 13h51 (relay at 250 k).** Done this session: **`2026-11-29.7` DELIVERED** (`5d7898c`, print `d694d17b91ca`, here + 13
+fields, install 0, `--check` 0 by the given AND the real path): root-spelling (REVIEW 1 B 2 S 8 N -> 3 fix rounds, 3 CHECKs, last 0 B 0 S; merged
+`f65b6cb`; `FINDINGS.md#root-spelling`); **gate attack 165/165** in 1358 s, peak 1 354 MB (`exchange/gate-12-09/`). `--prove-red` WHOLE green
+(107 rows, 4523 s). **Batch 3: 29 REDDENED, 1 WRONGLEG** (a leg carrying commentary; `exchange/batch-3/VERDICT.md`, LESSONS §25). Letters 216, 217.
+This NEXT was committed DURING the batch below: A27 is the only arm reading the package's STATUS.md (its FINDINGS pointers, all resolving on main).
 
-1. **The root-spelling mutant batch: 11 mutants** (`exchange/batch-rs/mutants-batch-rs.json`: root-spelling's 10 + `own-owner-no-vialink`, leg cut
-   to the printed text), 13 suites ~324 min, orphaned, `BORNE_DUREE=41500`, log `exchange/batch-rs/run.log` (its start in `LANCEMENTS.tsv`). If it
-   runs: no tracked edit in main (worktrees are fine). Judge mutate's own verdict lines; WRONGLEG or SURVIVED is a finding. Then a word to work.
-2. **New, named, not built:** leak-check's COLD scan reads the whole history in one Buffer (`bin/leak-check.mjs:123-139`, maxBuffer 512 MB; 305 MB
-   today): boot `--fast` on a fresh clone peaked at 743 MB, and the row goes "the scan FAILED" past 512 MB (`exchange/leak-cold-scan/NOTE.md`;
-   stream object by object; measure boot `--fast` per row). Root-spelling residuals (`FINDINGS.md#root-spelling`): N2 `folderIds` lexical (two
-   spellings of one folder drift when installed by the link; 0 absolute entries in 14 rosters) and `x=../real/x`; N4 a dangling in-project link in an
-   `--add-agent` dir (exit 1, nothing written); N10 `node install.mjs --check` takes `--check` as the root (loud); `--add-agent`'s code is not hashed by busPrint.
+1. **RUNNING: root-spelling's mutant batch**, 11 mutants (`exchange/batch-rs/mutants-batch-rs.json`, incl. `own-owner-no-vialink` with its leg cut
+   to the printed text), 13 suites from 13h36, ~324 min, mutate pid **3565826** (orphaned, borne, `BORNE_DUREE=41500`), log
+   `exchange/batch-rs/run.log`. Alive: `kill -0 3565826`; wait on it with `tail --pid`. **No tracked edit in main until it ends** (worktrees are
+   fine). Judge mutate's own verdict lines; WRONGLEG or SURVIVED is a finding; write `exchange/batch-rs/VERDICT.md`, then a word to work.
+2. **Two branches built, each waiting on review** (both are kit tools, never shipped: no release note, a letter only):
+   - **`wip/leak-stream`** `352d64e` (Sonnet builder): leak-check reads history in 32 MB chunks; cold `--commits` 756 -> 287 MB, cold `--all-cached`
+     711 -> 249 MB (`exchange/leak-stream/BUILD-leak-stream-1.md`); A157 + 1 mutant. **An Opus xhigh reviewer was RUNNING at the relay**
+     (`exchange/leak-stream/BRIEF-review-1.md`, frozen `exchange/leak-stream/frozen1`): if `REVIEW-leak-stream-1.md` is missing, it died with this
+     session - launch a FRESH reviewer from the same brief into a NEW frozen dir; never delete `frozen1` while a process may use it (LESSONS §16).
+   - **`wip/flag-root`** `9e91087` (mine): install reads its arguments - ONE root wherever it stands, an unknown option / a second root / `--add-agent`
+     without a value refused (exit 2, nothing written). Review 1 found **1 B 3 S 6 N in my first fix** (`9b8915a`: its printed line made `--check B`
+     judge the cwd's project, green); `DISPOSITION-review-1.md`; fix 1 = `9e91087`, A158 rewritten (7 properties), 6 mutants each red on its own
+     cut, legs by `mutate.mjs:454` (`exchange/flag-root/fix1-*.txt`, `mutants-flag-root.json`). **Next: a CHECK of fix 1** (fresh Opus xhigh reviewer:
+     REVIEW-1 + DISPOSITION + `git diff 9b8915a 9e91087`; capped A0+A158 cuts, 68 MB). Then, both clean and the batch done: merge both, the gate under
+     borne (`exchange/gate-12-09/run.sh` as the model), install here, a letter to work. FINDINGS's N10 line and STATUS's N10 then say closed.
+   - Named, not built: root-spelling's N2 (`folderIds` lexical) and `x=../real/x`, N4 (dangling in-project link); flag-root's N1 (`install.mjs` in a
+     subfolder: its init line would make a nested bus); `--add-agent`'s code outside busPrint; boot `--fast`'s memory per row.
 3. **Carried:** the 7 arms' session legs into the bench (REVIEW S2: A46's `--print`); A132's S3 legs NOT done (`exchange/ram-5/`); pin-settle's
    not-verified (the 1 s settle under saturation, N4 N5; `stopKitty` without its 2 s wait); mutate's (CHECK-fix3); `causeSig` (`#peer-state`); A113's
    1-in-11 of batch 1 unexplained (0 in 15 since). **New:** boot exits 1 on an unreadable STATUS.md (`bin/boot.mjs:1240`, stamps CHECK-fix1); run the `--fast` field checks in parallel (3.8 s); `mktree.mjs` copies FINDINGS.md (r11 N6).
