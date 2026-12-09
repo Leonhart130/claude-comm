@@ -16583,7 +16583,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 			...(l.wanted ? [`${k}ControlActed=${l.acted}`] : []), ...(k === "wake" ? [`wakeAskedThePlantedSocket=${l.sock}`] : [])].join("; ") })
 	check("A162 a tool that acts refuses what its parse does not consume (an unknown flag, a bare word, an en dash for --, a flag of another mode, a missing value), and does nothing - with a control that reaches its own outcome",
 		hooksInFixture && sockPlanted && worldKnown162 && Object.keys(legs162).every(leg162) && Object.keys(legs162).length === W162.length,
-		`world=${worldText162}; ${worldKnown162 ? "" : `NOT ARMED: this arm has no expected refusal for relay, close and team under a claude above a claude, nor for relay under a claude -p (each refuses there in other words);`}${hooksInFixture ? "" : `NOT ARMED: git's hooks folder for the fixture is ${JSON.stringify((hd162.stdout || "").trim())}, outside it; `}${sockPlanted ? "" : `NOT ARMED: ${SOCK162} could not be planted, so wake's control cannot ask the recorder anything; `}` +
+		`world=${worldText162}; ${worldKnown162 ? "" : `NOT ARMED: this arm has no expected refusal for relay, close and team under a claude above a claude, nor for relay under a claude -p (each refuses there in other words); `}${hooksInFixture ? "" : `NOT ARMED: git's hooks folder for the fixture is ${JSON.stringify((hd162.stdout || "").trim())}, outside it; `}${sockPlanted ? "" : `NOT ARMED: ${SOCK162} could not be planted, so wake's control cannot ask the recorder anything; `}` +
 		`${names162.join("; ")}; ` + `${Object.keys(legs162).map(text162).join(" | ")}`)
 }
 
