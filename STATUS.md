@@ -16,8 +16,10 @@ ring it first (`node bin/exchange-bell.mjs --peer work-leader --ref exchange/wor
 a. 🔴 **`setsid -f` is for mutant batches and sub-agents' runs ONLY; the gate and `boot --prove-red` run ATTACHED** (a background Bash
    of the session, `exchange/prove-red-12-10b/run.sh`'s form). Named guard, not built (§26): `--prove-red` refuses with no `claude`/`kitty`
    ancestor, its own arm. Also named: `comm.mjs send`/`dismiss`'s guard reads only `-`-prefixed args (a bare word, an en dash pass it).
-b. The mutant batches, one at a time under borne, each by the orphaned line `test/mutate.mjs` prints: gate-in-session 8
-   (`exchange/gate-in-session/mutants-gate-in-session.json`, `--check` green, ~249 min), flag-root 22 (`exchange/flag-root/fix5/mutants-flag-root-fix5.json`),
+b. The mutant batches, one at a time under borne, each by the orphaned line `test/mutate.mjs` prints (log to `exchange/mutants-12-10/`, not /tmp),
+   🔴 **no tracked edit while one runs** (each suite copies the checkout). ✅ gate-in-session **8/8 REDDENED** (03h41-07h27, 13 540 s;
+   baselines red only on the 7 orphan arms; A92 collateral on `launch-grows-a-force-flag` = the undocumented `--force` it plants;
+   `exchange/mutants-12-10/gate-in-session/`). Left: flag-root 22 (`exchange/flag-root/fix5/mutants-flag-root-fix5.json`),
    leak-stream 13 (`exchange/leak-stream/mutants-leak-stream.json`), unknown-flags 59 (`exchange/unknown-flags/mutants-unknown-flags.json`),
    status-unreadable 15 (`exchange/status-unreadable/fix4/mutants.json`).
 
