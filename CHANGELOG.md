@@ -61,6 +61,13 @@ already have.
 
 
 
+
+## 2026-11-29.8 — bus print `31a3a7436490` — 2026-12-10
+
+- **A tool that acts now refuses what it does not read, and does nothing.** `node .comm/bin/relay.mjs`, `close`, `launch`, `wake`, `restart`, `handoff`, `reopen`, `claim`, `team` and `restart-signal` exit 2, before any act, on: an unknown flag (until now `node .comm/bin/relay.mjs --status` ARMED a relay); a flag of another mode of the same call (`--by` without `--reap`); a valued flag with no value, or with a flag as its value; a bare word past the tool's grammar (`node .comm/bin/relay.mjs status`); a dash that only looks like `--` (en dash, em dash, minus sign, as an editor or a chat copy makes them). The refusal names each argument and ends with the tool's `--help`. `node .comm/bin/ledger.mjs` refuses the same way with exit 64, because its 2 already means UNKNOWN. A call spelled as its `--help` shows is unchanged: a sweep of the files naming these tools in the 13 projects installed here (2026-12-10) found no script whose call is now refused. It reads one line at a time, so an argument list built across lines or by a variable it cannot follow is not seen.
+- **`node .comm/bin/restart-signal.mjs --help`** prints its usage lines; it had none.
+- **`install` reads its arguments** (only whoever runs it sees this): one project root, wherever it stands on the line; an option it does not read is refused; `--release` takes its label and nothing else. Typed in an agent's folder, it names the project above instead of offering to make a second bus inside it.
+
 ## 2026-11-29.7 — bus print `d694d17b91ca` — 2026-12-09
 
 - **`install --check` now judges your project, not the spelling of its path.** When a project's folder is reached through a symlink (`~/proj` a link to `/data/proj`), installing by one path and checking by the other read DRIFT on a project that was current, and the printed fix only moved the red to the other path. Install now writes the project's real path into `.comm/README.md` and the leader's `SKILL.md`, so `--check` agrees by either path. A project installed through a link before this release reads DRIFT once after it; one install, by either path, clears it for both. A project installed by its real path sees no change.
