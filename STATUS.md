@@ -5,13 +5,15 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-**▶ 2026-12-10 00h42 (`date`). MAIN = gate-in-session merged (`66e2652`): the 12-09 gate's two reds were ARM defects, fixed and
-reviewed (review 1 0 B 1 S 9 N, fix 1 mine, CHECK-fix1 0 B 0 S 3 N; `exchange/gate-in-session/DISPOSITION-review-1.md`). NEXT, in order:**
+**▶ 2026-12-10 01h07 (`date`), relay at 217 k. MAIN = gate-in-session merged (`66e2652`, review 1 + fix 1 mine + CHECK-fix1 clean,
+`exchange/gate-in-session/`). 🟢 **THE GATE GREEN: attack 171/171** on `5b64369`, IN this session (1 416 s, peak 1 487 MB, borne;
+`exchange/gate-12-10/`); boot's other reds are the named ones (budget 100 %, 13 DRIFT). NEXT, in order:**
 
-a. **THE GATE** (`exchange/gate-12-10/run.sh`, IN this session: borne + guard, ~23 min, log its LANCEMENTS line): judge `attack N/N`;
-   A124 and A162 green with `world=in-session(pid …)`. Red = attack alone, full detail (`exchange/gate-12-09b/run-triage.sh`'s shape).
-   No `suite-out.txt` at boot and no borne scope alive = run it again.
-b. **Install here + the 13 fields** (rows `bus` + 13 `field:` DRIFT are 7.5 KB of the report: the `budget` red), docs current, **letter
+a. **`boot.mjs --prove-red` is RUNNING** (its start: its row in `exchange/LANCEMENTS.tsv`; `setsid -f` under borne 2G/4500/2000/14400; ~75 min; `exchange/prove-red-12-10/prove-red.txt`):
+   boot.mjs changed since 12-08's. 🔴 **No tracked edit until it ends** (it copies the tree). Judge its last lines ("every gating boot row
+   demonstrated able to go red"); a red row = its own triage before any release. Absent at boot with no borne scope alive = run it again.
+   A162's `world=in-session` text in the gate: not seen (boot keeps no detail of a green arm); 171/171 says only that its conjuncts held.
+b. **Release** (`node install.mjs --release <label>`, CHANGELOG), then **install here + the 13 fields** (rows `bus` + 13 `field:` DRIFT are 7.5 KB of the report: the `budget` red), docs current, **letter
    221 to work** (answers 219): draft `exchange/gate-in-session/DRAFT-letter-221.md`. 🔴 **WITHDRAWN: "0 of their callers refused"** (the
    check covered only the arms it RAN; the gate refused `launch --force`; form F). Measure first: `relay.mjs --dry-run --status` in my session.
 c. The mutant batches, one at a time under borne, each by the orphaned line `test/mutate.mjs` prints: gate-in-session 8
