@@ -10,17 +10,16 @@ installed here + the 13 fields at 03h39, each `--check` 0; gate 171/171 on `5b64
 **boot `--prove-red` GREEN on `d2bda62`, ATTACHED** (`exchange/prove-red-12-10b/`, 4 321 s, peak 1 399 MB). The 01h07 `setsid -f` run
 was red for its LAUNCH, not the code (no session above it: the real-suite control failed the 7 arms of `FINDINGS.md#mutate-copies` 2;
 `LESSONS.md` §26; evidence `exchange/prove-red-12-10/`). Measurements in letter 221
-(`exchange/work-leader/out/`); 221 RUNG 03:41 (bell exit 0), no reply by 16h32. NEXT, in order:**
+(`exchange/work-leader/out/`); 221 RUNG 03:41 (bell exit 0), no reply by 22h43. NEXT, in order:**
 
 a. 🔴 **`setsid -f` is for mutant batches and sub-agents' runs ONLY; the gate and `boot --prove-red` run ATTACHED** (a background Bash
    of the session, `exchange/prove-red-12-10b/run.sh`'s form). Named guard, not built (§26): `--prove-red` refuses with no `claude`/`kitty`
    ancestor, its own arm. Also named: `comm.mjs send`/`dismiss`'s guard reads only `-`-prefixed args (a bare word, an en dash pass it).
 b. The mutant batches, one at a time under borne, each by the orphaned line `test/mutate.mjs` prints (log to `exchange/mutants-12-10/`, not /tmp),
-   🔴 **no tracked edit while one runs** (each suite copies the checkout). ✅ gate-in-session **8/8 REDDENED** (03h41-07h27, 13 540 s;
-   baselines red only on the 7 orphan arms; A92 collateral on `launch-grows-a-force-flag` = the undocumented `--force` it plants;
-   `exchange/mutants-12-10/gate-in-session/`). ✅ flag-root **22/22 REDDENED** (07h30-16h31, 32 438 s; same baselines; collateral
-   A40 A41 A81 A136 A142 A156 = arms that drive install's `--add-agent`/`--release`/root, the parse those mutants break;
-   `exchange/mutants-12-10/flag-root/`). Left: leak-stream 13 (`exchange/leak-stream/mutants-leak-stream.json`), unknown-flags 59 (`exchange/unknown-flags/mutants-unknown-flags.json`),
+   🔴 **no tracked edit while one runs** (each suite copies the checkout). Each batch's outputs: `exchange/mutants-12-10/<batch>/`;
+   baselines red only on the 7 orphan arms. ✅ gate-in-session **8/8** (13 540 s; A92 = the `--force` its mutant plants). ✅ flag-root
+   **22/22** (32 438 s; A40 A41 A81 A136 A142 A156 drive install's parse). ✅ leak-stream **13/13** (22 204 s; A85 A159-A161 need the
+   hit a dropped object loses). Left: unknown-flags 59 (`exchange/unknown-flags/mutants-unknown-flags.json`, ~23 h),
    status-unreadable 15 (`exchange/status-unreadable/fix4/mutants.json`).
 
 🔴 **Agents:** one RUNNING at a `/clear` goes on and reports into the cleared session (12-09, build 1); one FINISHED before it does not
