@@ -1,22 +1,22 @@
-# STATUS — Claude Toolbox, 2026-12-09 (sessions 4–37)
+# STATUS — Claude Toolbox, 2026-12-10 (sessions 4–37)
 
 Design and gates are in `README.md`; **this file is only what is OPEN.** Keep it short — when it grows,
 fold the settled parts into the README, the carried ones into `FINDINGS.md#carried`.
 
 ## ▶ NEXT
 
-**▶ 2026-12-10 01h07 (`date`), relay at 217 k. MAIN = gate-in-session merged (`66e2652`, review 1 + fix 1 mine + CHECK-fix1 clean,
-`exchange/gate-in-session/`). 🟢 **THE GATE GREEN: attack 171/171** on `5b64369`, IN this session (1 416 s, peak 1 487 MB, borne;
-`exchange/gate-12-10/`); boot's other reds are the named ones (budget 100 %, 13 DRIFT). NEXT, in order:**
+**▶ 2026-12-10 03h4x (`date` 03:40), session at 181 k (`context.mjs`). 🟢 **`2026-11-29.8` SHIPPED** (`98f0f6c`, print `31a3a7436490`, work's 219):
+installed here + the 13 fields at 03h39, each `--check` 0; boot `bus`, 13 `field:` and `budget` (83 %) green. Gate 171/171 on `5b64369`;
+**boot `--prove-red` GREEN on `d2bda62`, ATTACHED** (`exchange/prove-red-12-10b/`, 4 321 s, peak 1 399 MB). The 01h07 `setsid -f` run
+was red for its LAUNCH, not the code (no session above it: the real-suite control failed the 7 arms of `FINDINGS.md#mutate-copies` 2;
+`LESSONS.md` §26; evidence `exchange/prove-red-12-10/`). Measured: `relay --dry-run --status` exit 2, `.comm/relay/` md5-identical;
+callers sweep 12-10 (`exchange/sweep-12-10/`) 0 executable refused. **Letter 221 WRITTEN, NOT RUNG** (work mid-turn at 03h40, bell exit 3):
+ring it first (`node bin/exchange-bell.mjs --peer work-leader --ref exchange/work-leader/out/2026-12-10-03h40-221-livre-ton-219-drapeau-inconnu.md`). NEXT, in order:**
 
-a. **`boot.mjs --prove-red` is RUNNING** (its start: its row in `exchange/LANCEMENTS.tsv`; `setsid -f` under borne 2G/4500/2000/14400; ~75 min; `exchange/prove-red-12-10/prove-red.txt`):
-   boot.mjs changed since 12-08's. 🔴 **No tracked edit until it ends** (it copies the tree). Judge its last lines ("every gating boot row
-   demonstrated able to go red"); a red row = its own triage before any release. Absent at boot with no borne scope alive = run it again.
-   A162's `world=in-session` text in the gate: not seen (boot keeps no detail of a green arm); 171/171 says only that its conjuncts held.
-b. **Release** (`node install.mjs --release <label>`, CHANGELOG), then **install here + the 13 fields** (rows `bus` + 13 `field:` DRIFT are 7.5 KB of the report: the `budget` red), docs current, **letter
-   221 to work** (answers 219): draft `exchange/gate-in-session/DRAFT-letter-221.md`. 🔴 **WITHDRAWN: "0 of their callers refused"** (the
-   check covered only the arms it RAN; the gate refused `launch --force`; form F). Measure first: `relay.mjs --dry-run --status` in my session.
-c. The mutant batches, one at a time under borne, each by the orphaned line `test/mutate.mjs` prints: gate-in-session 8
+a. 🔴 **`setsid -f` is for mutant batches and sub-agents' runs ONLY; the gate and `boot --prove-red` run ATTACHED** (a background Bash
+   of the session, `exchange/prove-red-12-10b/run.sh`'s form). Named guard, not built (§26): `--prove-red` refuses with no `claude`/`kitty`
+   ancestor, its own arm. Also named: `comm.mjs send`/`dismiss`'s guard reads only `-`-prefixed args (a bare word, an en dash pass it).
+b. The mutant batches, one at a time under borne, each by the orphaned line `test/mutate.mjs` prints: gate-in-session 8
    (`exchange/gate-in-session/mutants-gate-in-session.json`, `--check` green, ~249 min), flag-root 22 (`exchange/flag-root/fix5/mutants-flag-root-fix5.json`),
    leak-stream 13 (`exchange/leak-stream/mutants-leak-stream.json`), unknown-flags 59 (`exchange/unknown-flags/mutants-unknown-flags.json`),
    status-unreadable 15 (`exchange/status-unreadable/fix4/mutants.json`).
@@ -24,7 +24,7 @@ c. The mutant batches, one at a time under borne, each by the orphaned line `tes
 🔴 **Agents:** one RUNNING at a `/clear` goes on and reports into the cleared session (12-09, build 1); one FINISHED before it does not
 resume (3 times); one finished in the same session does. Own scratch sub-folder each; "a command needing a prompt is skipped and named"
 in every brief (a dialog sat 3.5 h, 12-09). A sub-agent's background command was SIGKILLed at 848 and 882 s twice (mine ran 24 min):
-heavy runs of theirs go `setsid -f`. Ids: `exchange/agent-ids.tsv`.
+heavy runs of theirs go `setsid -f` (never a gate or a `--prove-red`: a.). Ids: `exchange/agent-ids.tsv`.
 **Named, not built:** flag-root's `--help` exits 2 and CN6 (the stub's unquoted `update:` line: a release); leak-stream's binary-blob term
 (~40x the blob in `textOf`; boot's row runs it uncapped); root-spelling's N2 (`folderIds` lexical, `x=../real/x`), N4; `--add-agent`'s code
 outside busPrint; boot `--fast`'s memory per row; unknown-flags CHECK N1 (claim/restart-signal/exchange-bell refuse with 2, usage code 64),
