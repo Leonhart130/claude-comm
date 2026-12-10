@@ -5,13 +5,12 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-**▶ 2026-12-10 03h4x (`date` 03:40), session at 181 k (`context.mjs`). 🟢 **`2026-11-29.8` SHIPPED** (`98f0f6c`, print `31a3a7436490`, work's 219):
-installed here + the 13 fields at 03h39, each `--check` 0; boot `bus`, 13 `field:` and `budget` (83 %) green. Gate 171/171 on `5b64369`;
+**▶ 2026-12-10 16h3x (`date` 16:32). 🟢 **`2026-11-29.8` SHIPPED** (`98f0f6c`, print `31a3a7436490`, work's 219):
+installed here + the 13 fields at 03h39, each `--check` 0; gate 171/171 on `5b64369`;
 **boot `--prove-red` GREEN on `d2bda62`, ATTACHED** (`exchange/prove-red-12-10b/`, 4 321 s, peak 1 399 MB). The 01h07 `setsid -f` run
 was red for its LAUNCH, not the code (no session above it: the real-suite control failed the 7 arms of `FINDINGS.md#mutate-copies` 2;
-`LESSONS.md` §26; evidence `exchange/prove-red-12-10/`). Measured: `relay --dry-run --status` exit 2, `.comm/relay/` md5-identical;
-callers sweep 12-10 (`exchange/sweep-12-10/`) 0 executable refused. **Letter 221 WRITTEN, NOT RUNG** (work mid-turn at 03h40, bell exit 3):
-ring it first (`node bin/exchange-bell.mjs --peer work-leader --ref exchange/work-leader/out/2026-12-10-03h40-221-livre-ton-219-drapeau-inconnu.md`). NEXT, in order:**
+`LESSONS.md` §26; evidence `exchange/prove-red-12-10/`). Measurements in letter 221
+(`exchange/work-leader/out/`); 221 RUNG 03:41 (bell exit 0), no reply by 16h32. NEXT, in order:**
 
 a. 🔴 **`setsid -f` is for mutant batches and sub-agents' runs ONLY; the gate and `boot --prove-red` run ATTACHED** (a background Bash
    of the session, `exchange/prove-red-12-10b/run.sh`'s form). Named guard, not built (§26): `--prove-red` refuses with no `claude`/`kitty`
@@ -19,8 +18,9 @@ a. 🔴 **`setsid -f` is for mutant batches and sub-agents' runs ONLY; the gate 
 b. The mutant batches, one at a time under borne, each by the orphaned line `test/mutate.mjs` prints (log to `exchange/mutants-12-10/`, not /tmp),
    🔴 **no tracked edit while one runs** (each suite copies the checkout). ✅ gate-in-session **8/8 REDDENED** (03h41-07h27, 13 540 s;
    baselines red only on the 7 orphan arms; A92 collateral on `launch-grows-a-force-flag` = the undocumented `--force` it plants;
-   `exchange/mutants-12-10/gate-in-session/`). Left: flag-root 22 (`exchange/flag-root/fix5/mutants-flag-root-fix5.json`),
-   leak-stream 13 (`exchange/leak-stream/mutants-leak-stream.json`), unknown-flags 59 (`exchange/unknown-flags/mutants-unknown-flags.json`),
+   `exchange/mutants-12-10/gate-in-session/`). ✅ flag-root **22/22 REDDENED** (07h30-16h31, 32 438 s; same baselines; collateral
+   A40 A41 A81 A136 A142 A156 = arms that drive install's `--add-agent`/`--release`/root, the parse those mutants break;
+   `exchange/mutants-12-10/flag-root/`). Left: leak-stream 13 (`exchange/leak-stream/mutants-leak-stream.json`), unknown-flags 59 (`exchange/unknown-flags/mutants-unknown-flags.json`),
    status-unreadable 15 (`exchange/status-unreadable/fix4/mutants.json`).
 
 🔴 **Agents:** one RUNNING at a `/clear` goes on and reports into the cleared session (12-09, build 1); one FINISHED before it does not
