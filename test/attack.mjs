@@ -5028,20 +5028,25 @@ function stopKitty(k) {
  * windows of its OWN private kitty, and that function lists sockets by reading /tmp with the product's regex: a mutant of that regex (A162's
  * `wake-never-lists-the-fixtures-socket`) hid the bench's own socket, so there was no bench and every kitty arm said COULD NOT RUN, A162 among them. The bench KNOWS
  * its socket. This asks `kitten @ --to unix:<sock> ls` and builds the SAME shape `windows()` returns (`bin/wake.mjs`: sock, osWindow, tab, id, shellPid,
- * alt, vars, fg), so every reader of a bench window finds the fields it read before. An `ls` that fails or does not parse answers [], as `windows()` drops a
- * socket that does not answer. An ARM that measures `wake.windows()` itself (A132, A59, A88's `wins`) still calls the product.
+ * alt, vars, fg), so every reader of a bench window finds the fields it read before. 🔴 UNLIKE `windows()` (which drops a socket that does not answer, so "could
+ * not look" reads as "no window"), it answers null when it could not look - `ls` failed, timed out, printed no JSON, or JSON that is not a list - and [] only for a
+ * kitty that answered and shows no window. Each caller decides what null means for ITS check: a "found" or "still there" check reads null as false, a "gone" check
+ * as NOT gone (`benchSees` below), a wait as "not yet". An ARM that measures `wake.windows()` itself (A132, A59, A88's `wins`) still calls the product.
  */
 function benchWindows(sock) {
 	const r = spawnSync("kitten", ["@", "--to", `unix:${sock}`, "ls"], { encoding: "utf8", timeout: 5000 })
-	if (r.status !== 0 || !r.stdout) return []
-	let tree = []
-	try { tree = JSON.parse(r.stdout) } catch { return [] }
+	if (r.status !== 0 || !r.stdout) return null
+	let tree = null
+	try { tree = JSON.parse(r.stdout) } catch { return null }
+	if (!Array.isArray(tree)) return null
 	const out = []
 	for (const osw of tree) for (const tab of osw.tabs || []) for (const w of tab.windows || [])
 		out.push({ sock, osWindow: osw.id, tab: tab.id, id: w.id, shellPid: w.pid, alt: w.in_alternate_screen === true,
 			vars: w.user_vars || {}, fg: (w.foreground_processes || []).map((p) => p.pid) })
 	return out
 }
+/** Is window `id` on bench socket `sock`? true / false, or null when the socket could not be looked at (never read null as "gone"). */
+const benchSees = (sock, id) => { const l = benchWindows(sock); return l ? l.some((w) => w.id === id) : null }
 /**
  * Starts ONE private kitty, its only window running the bench runner, and waits until the runner is that window's foreground
  * process. `dbus` is the one variable A153's control moves: the address kitty is started with (null = unset).
@@ -5086,7 +5091,7 @@ async function startKitty(dbus) {
 	for (const until = Date.now() + 15000; Date.now() < until && !win; nap(50)) {
 		if (!sameProc(k.pid, k.tick)) return { k, why: `the private kitty exited: ${(() => { try { return readFileSync(join(dir, "kitty.log"), "utf8").trim().slice(-300) } catch { return "no log" } })()}` }
 		if (!pid) try { pid = Number(readFileSync(join(dir, "ready"), "utf8")) } catch {}
-		if (pid && existsSync(k.sock)) win = benchWindows(k.sock).find((w) => w.fg.includes(pid)) || null
+		if (pid && existsSync(k.sock)) win = (benchWindows(k.sock) || []).find((w) => w.fg.includes(pid)) || null   // null (could not look) = keep waiting
 	}
 	if (!win) return { k, why: "the runner is not the foreground process of a window of the private kitty" }
 	return { k, win: { ...win }, pid }
@@ -5115,7 +5120,8 @@ async function bench() {
 	}
 	benchWin = null
 	const s = await startKitty(BENCH_DEAD_BUS)
-	if (!s.win) return null
+	// no ✓ or ✗ on this line (boot counts those): the reason there is no bench, said once, as THE BENCH DIED is
+	if (!s.win) { console.log(`  ! NO BENCH at ${lastArm}: ${s.why || "no reason given"}. Every arm that needs it says COULD NOT RUN; none of them is red on its own property.`); return null }
 	const { k, win, pid } = s, id = win.id, sock = k.sock
 	// 🔴 EVERY PANE THE WHOLE BENCH: the `stack` layout (2026-11-21, `FINDINGS.md#bench-geometry`). In the owner's `grid`, A121's 18 panes
 	// split a bench that opens at the size kitty last REMEMBERED (`remember_window_size`, any OS window closed) - 103x56 that day, so panes
@@ -5175,14 +5181,13 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 // bench's "same cgroup" proves nothing - a machine with no systemd user bus, or a kitty that stopped making scopes - so the arm
 // says it CANNOT PROVE containment, and does not pass. The control's kitty is stopped at once.
 {
-	const wk153 = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href)
 	const suiteCg = cgroupOf(process.pid)
 	// a cheap fake pane, opened beside the window as every arm opens its panes; its pid is its window's process (`sleep` is exec'd, no shell)
 	const paneOf = (k, win) => {
 		const id = Number(spawnSync("kitten", ["@", "--to", `unix:${win.sock}`, "launch", "--type=window", "--keep-focus", ...besideMe(win), `--cwd=${k.dir}`, "sleep", "120"],
 			{ encoding: "utf8", timeout: 10000 }).stdout)
 		if (!(id > 0)) return null
-		const w = benchWindows(win.sock).find((x) => x.id === id)
+		const w = (benchWindows(win.sock) || []).find((x) => x.id === id)
 		return w ? { id, pid: w.shellPid, sock: win.sock } : null
 	}
 	const b153 = await bench()
@@ -5376,7 +5381,6 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	// ① THE ID GUARD, armed: a kitten that exits 0 and prints no id at all. It still answers `ls` with
 	// the session in a window: a kitten that showed NO window was refused by the placement guard (④)
 	// before any launch, and ① read that refusal as this one - red for the wrong guard, 2026-10-24.
-	const wk = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href)
 	const { sessionPid: sp50 } = await import(pathToFileURL(join(PKG, "bin", "session-registry.mjs")).href)
 	const mute = join(r50, "mutebin")
 	mkdirSync(mute, { recursive: true })
@@ -5398,7 +5402,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		idEchoed = Number.isInteger(id) && id > 0
 		if (idEchoed) {
 			opened.push([caller.sock, id])
-			const w = benchWindows(caller.sock).find((x) => x.id === id)
+			const w = (benchWindows(caller.sock) || []).find((x) => x.id === id)
 			splitOk = !!w
 			sameTab = !!w && w.tab === caller.tab
 			marked = !!w && w.vars.CLAUDE_COMM_LAUNCHED === "db"
@@ -5417,7 +5421,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 			opened.push([caller.sock, id])
 			// the socket too: ids restart at 1 in the private bench and collide with the owner's windows (`#private-bench`), and
 			// `opened` closes by [sock, id] at exit - a stranger's window found here would be closed there
-			const w = benchWindows(caller.sock).find((x) => x.id === id)
+			const w = (benchWindows(caller.sock) || []).find((x) => x.id === id)
 			optOutElsewhere = !!w && !(w.sock === caller.sock && w.tab === caller.tab)
 			if (optOutElsewhere) optOutWin = w
 		}
@@ -5467,7 +5471,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 			...besideMe(optOutWin), `--cwd=${r50}`, join(fakeBin, "claude")], { encoding: "utf8", timeout: 10000 }).stdout)
 		if (Number.isInteger(id) && id > 0) {
 			opened.push([optOutWin.sock, id])
-			const w = benchWindows(optOutWin.sock).find((x) => x.id === id)
+			const w = (benchWindows(optOutWin.sock) || []).find((x) => x.id === id)
 			matchBeatsFocus = !!w && w.tab === optOutWin.tab && w.tab !== caller.tab
 		}
 	}
@@ -5518,7 +5522,6 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	const fake51 = join(r51, "claude")
 	try { symlinkSync(process.execPath, fake51) } catch {}
 
-	const wk51 = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href)
 	const caller51 = await bench()
 
 	// ① is armed INSIDE the marked window, below. Running it from the suite's own window
@@ -5587,12 +5590,12 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 			opened51.push([caller51.sock, id])
 			spawnSync("kitten", ["@", "--to", `unix:${caller51.sock}`, "set-user-vars", "--match", `id:${id}`,
 				"CLAUDE_COMM_LAUNCHED=db"], { timeout: 5000 })
-			existedFirst = benchWindows(caller51.sock).some((w) => w.id === id)
+			existedFirst = benchSees(caller51.sock, id) === true
 			// wait for the EFFECT, with a ceiling. A ceiling reached is "I did not know how
 			// to wait", never "it worked" -- the atlas leader's phrasing, 2026-09-10.
 			const until = Date.now() + 10000
 			while (Date.now() < until) {
-				if (!benchWindows(caller51.sock).some((w) => w.id === id)) { closedItself = true; break }
+				if (benchSees(caller51.sock, id) === false) { closedItself = true; break }   // null: could not look, not gone
 				spawnSync(process.execPath, ["-e", "setTimeout(()=>{},200)"])
 			}
 			// The probe is DETACHED, so it finishes on its own clock — measured ~120 ms after
@@ -5658,9 +5661,8 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	const fake87 = join(r87, "claude")
 	try { symlinkSync(process.execPath, fake87) } catch {}
 	const typed = join(r87, "typed.txt"), record = join(r87, ".comm", "close", "db.json")
-	const wk87 = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href)
 	const b87 = await bench()
-	const there = (id) => benchWindows(b87.sock).some((w) => w.id === id)
+	const goneOf = (id) => benchSees(b87.sock, id) === false   // a failed `ls` is not a close
 	const cfg87 = join(r87, "cfg")
 	mkdirSync(join(cfg87, "sessions"), { recursive: true })
 	const pane = (cwd, agent, script) => {
@@ -5681,7 +5683,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		spawnSync("kitten", ["@", "--to", `unix:${b87.sock}`, "set-user-vars", "--match", `id:${id}`, "CLAUDE_COMM_LAUNCHED=db"], { timeout: 5000 })
 		writeFileSync(go, "")
 		let gone = false
-		for (const until = Date.now() + 15000; Date.now() < until && !gone; nap(100)) gone = !there(id)
+		for (const until = Date.now() + 15000; Date.now() < until && !gone; nap(100)) gone = goneOf(id)
 		return { id, gone }
 	}
 	const readRecord = () => { try { return JSON.parse(readFileSync(record, "utf8")) } catch { return null } }
@@ -5820,7 +5822,6 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	const fake89 = join(r89, "claude")
 	try { symlinkSync(process.execPath, fake89) } catch {}
 	const reg = await import(pathToFileURL(join(PKG, "bin", "session-registry.mjs")).href)
-	const wk89 = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href)
 	const b89 = await bench()
 	const ts = () => new Date().toISOString()
 	const tx = (k) => join(r89, `${k}.jsonl`)
@@ -5829,7 +5830,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	const A = (k, stop, text = "x") => row(k, { type: "assistant", message: { role: "assistant", model: "claude-opus-5", stop_reason: stop,
 		content: [stop === "tool_use" ? { type: "tool_use", id: "t1", name: "Bash", input: {} } : { type: "text", text }] } })
 	const endTurn = (k) => { A(k, "end_turn", "report"); nap(130); row(k, { type: "system", subtype: "stop_hook_summary" }); nap(5); row(k, { type: "system", subtype: "turn_duration" }) }
-	const there = (id) => benchWindows(b89.sock).some((w) => w.id === id)
+	const there = (id) => benchSees(b89.sock, id) === true, goneOf = (id) => benchSees(b89.sock, id) === false   // a failed `ls` is neither
 	const recOf = (k) => { try { return JSON.parse(readFileSync(join(r89, ".comm", "close", `${k}.json`), "utf8")) } catch { return null } }
 	const S89 = {}
 	if (b89) {
@@ -5877,7 +5878,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		endTurn("grace"); nap(700); U("grace", "attends, ne ferme pas"); A("grace", "end_turn", "ok")
 		endTurn("cancel")
 		for (const until = Date.now() + 9000; Date.now() < until; nap(100)) {
-			if (!S89.nominal.goneAt && S89.nominal.id && !there(S89.nominal.id)) S89.nominal.goneAt = Date.now()
+			if (!S89.nominal.goneAt && S89.nominal.id && goneOf(S89.nominal.id)) S89.nominal.goneAt = Date.now()
 			if (S89.nominal.goneAt && Date.now() - S89.nominal.goneAt > 2500) break
 		}
 		for (const k of SC) { S89[k].stays = !!S89[k].id && there(S89[k].id); S89[k].rec = recOf(k) }
@@ -6230,10 +6231,6 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		for (const [sock, id] of opened95.splice(0)) try { spawnSync("kitten", ["@", "--to", `unix:${sock}`, "close-window", "--match", `id:${id}`], { timeout: 5000 }) } catch {}
 		for (const until = Date.now() + 8000; Date.now() < until && bSC.some((k) => S95[k].pid && procLive(S95[k].pid)); nap(100));
 	}
-	// 🔴 NO BENCH, NO CRASH (2026-12-12, `exchange/attack-nobench`): the loop above runs only with a bench, so `S95` stayed EMPTY and `S95.nominal.err` threw - "SUITE ABORTED
-	// after 81 check(s)", 70 arms never reported. Each scenario now answers the record of one that never ran (no window, no pid, no record, no keys, no log). Every leg below
-	// reads that as "nothing happened" - false - and the checks that follow say THE ARM COULD NOT RUN by their own `!!b95` / `b95 ?`. Only filled when there is no bench.
-	if (!b95) for (const k of SC) S95[k] = { id: null, c: {}, pid: 0, rec: null, keys: null, err: null, log: [], o: undefined, boxAfter: undefined }
 	const rec = (k) => (S95[k] && S95[k].rec) || {}, keys = (k) => S95[k] && S95[k].keys, out = (k) => (S95[k] && S95[k].o) || {}
 	const why = (k) => `${rec(k).refused || ""}${rec(k).cancelled || ""}`
 	const untouched = (k, re) => rec(k).relayed === false && keys(k) === "" && re.test(why(k))
@@ -6243,7 +6240,10 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	let toldA95 = ""
 	try { toldA95 = readFileSync(told95, "utf8") } catch {}
 	const toldIn = (k, re) => toldA95.split("\n").filter((l) => l.includes(`/ ${k} :`) && re.test(l)).length
-	const ok = {
+	// 🔴 NO BENCH, NO CRASH, NO `=true` (2026-12-12, `exchange/attack-nobench`): `S95` is filled only with a bench, and a direct read of it threw ("SUITE ABORTED", 70 arms never
+	// reported). So `ok`, `ok126`, `ok113`, `ok114r`, `ok96` and `ok101` - every object that reads `S95` or a record of a scenario - are built only `b95 ? {...} : {}`: with no bench
+	// no leg is printed at all, none can read `=true` for a trial that never ran, and each check says THE ARM COULD NOT RUN by its own `!!b95`.
+	const ok = b95 ? {
 		armed: ARMS.every((k) => out(k).s === 0 && /relay: armed/.test(out(k).o || "")),
 		relayed: rec("nominal").relayed === true && keys("nominal") === `/clear\r${say("nominal")}\r` && after.includes(JSON.stringify(say("nominal"))),
 		// the ARMING opens the watcher's stderr (its header line proves the fd reached the watcher); a relay done logs nothing; a
@@ -6315,7 +6315,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		backslashRefused: say("backslashsay").includes("\\") && out("backslashsay").s === 2 && /backslash/.test(out("backslashsay").e || "") && !S95.backslashsay.rec,
 		declaredStaleRefused: out("declaredStale").s === 3 && /guard failed/.test(out("declaredStale").e || "") &&
 			/handoff not written: has - HANDOFF\.md does not contain/.test(out("declaredStale").e || "") && !S95.declaredStale.rec,
-	}
+	} : {}
 	check("A95 a session relays itself after its turn - /clear proved, its prompt proved - and types nothing a step cannot prove",
 		!!b95 && Object.values(ok).every(Boolean),
 		`${b95 ? "" : "THE ARM COULD NOT RUN: no kitty bench for this suite; "}` + Object.entries(ok).map(([k, v]) => `${k}=${v}`).join("; ") +
@@ -6417,7 +6417,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	// Its pair: the same bell with a person's words after it stays refused, untouched. FINDINGS.md#left-in-the-box
 	const relayedAfterErase = (k, bells, cut) => { const m = /^(\x15+)\/clear\r(.*)\r$/.exec(keys(k) || "")
 		return rec(k).relayed === true && !!m && m[2] === say(k) && !!rec(k).erased_own && rec(k).erased_own.erased === true && rec(k).erased_own.bells === bells && rec(k).erased_own.cut === cut }
-	const ok113 = {
+	const ok113 = b95 ? {
 		twoBellsRelayed: relayedAfterErase("twoBells", 2, false),
 		cutBellRelayed: relayedAfterErase("cutBell", 0, true),
 		overBellRefused: untouched("overBell", /not at rest/) && !rec("overBell").erased_own,
@@ -6425,7 +6425,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		// ITS OWN WORD, NOT TAKEN, DOES NOT STAY: /clear with its Enter lost, then the prompt with every Enter lost
 		clearStuckErased: rec("clearStuck").relayed === false && /^\/clear\r\x15+$/.test(keys("clearStuck") || "") && /not confirmed/.test(why("clearStuck")) && !!S95.clearStuck.boxAfter && S95.clearStuck.boxAfter.ok === true,
 		sayStuckErased: rec("sayStuck").relayed === false && (keys("sayStuck") || "").startsWith(`/clear\r${say("sayStuck")}\r\r\x15`) && /no user row carrying it/.test(why("sayStuck")) && !!S95.sayStuck.boxAfter && S95.sayStuck.boxAfter.ok === true,
-	}
+	} : {}
 	check("A113a a relay clears the bus's own text from its box and goes on - and a person's words after a bell still refuse it",
 		!!b95 && Object.values(ok113).every(Boolean),
 		`${b95 ? "" : "THE ARM COULD NOT RUN: no kitty bench for this suite; "}` + Object.entries(ok113).map(([k, v]) => `${k}=${v}`).join("; ") +
@@ -6437,7 +6437,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	let told95Text = ""
 	try { told95Text = readFileSync(told95, "utf8") } catch {}
 	const toldOf = (k, re) => told95Text.split("\n").filter((l) => l.includes(`/ ${k} :`) && re.test(l)).length
-	const ok114r = {
+	const ok114r = b95 ? {
 		armedLegs: !!S95.waitBox && !!rec("waitBox").waiting_for_the_box && !!rec("turnInWait").waiting_for_the_box && !!rec("keyboardHeld").box_wait_since,
 		typedToldWaiting: toldOf("typed", /attend depuis/) === 1,
 		typedToldRefused: toldOf("typed", /n'a pas eu lieu/) === 1 && rec("typed").owner_told === 0,
@@ -6457,7 +6457,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		// armed again while the first watcher waits: not "already armed" (that watcher would cancel at its next look): replaced
 		rearmReplaces: (() => { let o = {}; try { o = JSON.parse(readFileSync(S95.rearmInWait.c.out2, "utf8")) } catch {} return o.s === 0 && /relay: armed/.test(o.o || "") && !/already armed/.test(o.o || "") })() &&
 			rec("rearmInWait").relayed === true && keys("rearmInWait") === `\x15/clear\r${say("rearmInWait")}\r`,
-	}
+	} : {}
 	check("A114a a relay waits for a box somebody holds, a turn taken meanwhile cancels it, and every refusal tells the owner",
 		!!b95 && Object.values(ok114r).every(Boolean),
 		`${b95 ? "" : "THE ARM COULD NOT RUN: no kitty bench for this suite; "}` + Object.entries(ok114r).map(([k, v]) => `${k}=${v}`).join("; ") +
@@ -6470,11 +6470,11 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	// title loosens the edge and nothing else. FINDINGS.md#relay
 	let after96 = ""
 	try { after96 = readFileSync(tx2("titled"), "utf8") } catch {}
-	const ok96 = {
+	const ok96 = b95 ? {
 		titledRelayed: rec("titled").relayed === true && keys("titled") === `/clear\r${say("titled")}\r` && after96.includes(JSON.stringify(say("titled"))),
 		titledTypedRefused: untouched("titledTyped", /text is on the input line/),
 		control: ok.relayed && ok.typedRefused,
-	}
+	} : {}
 	check("A96 a session whose name is drawn in its input box's top edge relays, and a titled box holding text still refuses",
 		!!b95 && Object.values(ok96).every(Boolean),
 		`${b95 ? "" : "THE ARM COULD NOT RUN: no kitty bench for this suite; "}` + Object.entries(ok96).map(([k, v]) => `${k}=${v}`).join("; ") +
@@ -6491,7 +6491,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	const after101 = {}
 	for (const k of ["pasted", "lostEnter"]) try { after101[k] = readFileSync(tx2(k), "utf8") } catch { after101[k] = "" }
 	const shownMs = (k) => rec(k).prompt ? rec(k).prompt.shown_ms : undefined
-	const ok101 = {
+	const ok101 = b95 ? {
 		pastedOneEnter: rec("pasted").relayed === true && keys("pasted") === `/clear\r${say("pasted")}\r` && after101.pasted.includes(JSON.stringify(say("pasted"))),
 		// shown after the 1200 ms draw: the Enter waited for the SCREEN, not a fixed nap (any nap under 1200 ms loses the
 		// Enter here, and any nap leaves `nominal` with no reading). `shown_ms` is set ONLY by a match on the screen, so
@@ -6503,7 +6503,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		lostEnterTypedLeftAlone: rec("lostEnterTyped").relayed === false && keys("lostEnterTyped") === `/clear\r${say("lostEnterTyped")}\r` &&
 			!rec("lostEnterTyped").enter_again_at && /no user row carrying it/.test(why("lostEnterTyped")) && !/pressed again/.test(why("lostEnterTyped")),
 		control: ok.relayed && ok.untakenNotRelayed,
-	}
+	} : {}
 	check("A101 a relay's Enter waits until the box shows its prompt, and a lost one is pressed again only on the relay's own words",
 		!!b95 && Object.values(ok101).every(Boolean),
 		`${b95 ? "" : "THE ARM COULD NOT RUN: no kitty bench for this suite; "}` + Object.entries(ok101).map(([k, v]) => `${k}=${v}`).join("; ") +
@@ -11258,7 +11258,7 @@ else fs.appendFileSync(told,line+"\\n")
 		if (mark) spawnSync("kitten", ["@", "--to", `unix:${b3.sock}`, "set-user-vars", "--match", `id:${id}`, `CLAUDE_COMM_LAUNCHED=${a}`], { timeout: 5000 })
 		return { id, pid }
 	}
-	const there3 = (id) => benchWindows(b3.sock).some((w) => w.id === id)
+	const there3 = (id) => benchSees(b3.sock, id) === true, gone3 = (id) => benchSees(b3.sock, id) === false   // a failed `ls` is neither
 	const ok121 = {}
 	let couldRun = !!b3
 	if (b3) {
@@ -11338,14 +11338,14 @@ else fs.appendFileSync(told,line+"\\n")
 		mkdirSync(join(P3.r, ".comm", "asked", "t_ok"), { recursive: true }); writeFileSync(join(P3.r, ".comm", "asked", "t_ok", "chiefA"), ts3())
 		const realOk = C3(S3.chiefA, "t_ok")
 		const recOk = (() => { try { return JSON.parse(readFileSync(join(P3.r, ".comm", "close", "t_ok.json"), "utf8")) } catch { return {} } })()
-		ok121.aRealCloseGoes = realOk.status === 0 && !there3(W.t_ok.id) && recOk.gone === true && recOk.by === "chiefA" && recOk.forced === false && /Verified gone/.test(realOk.stdout)
+		ok121.aRealCloseGoes = realOk.status === 0 && gone3(W.t_ok.id) && recOk.gone === true && recOk.by === "chiefA" && recOk.forced === false && /Verified gone/.test(realOk.stdout)
 		ok121.whoClosesWithdrawsItsOwnRequest = !existsSync(join(P3.r, ".comm", "asked", "t_ok", "chiefA"))
 		writeFileSync(join(P3.dirOf("t_force"), "M.md"), "m\n")
 		spawnSync(process.execPath, [P3.bin("comm.mjs"), "send", "t_force", "--ref", "M.md"], { cwd: P3.r, encoding: "utf8", env: baseEnv })
 		mkdirSync(join(P3.r, ".comm", "asked", "t_force"), { recursive: true }); for (const a of ["chiefA", "boss"]) writeFileSync(join(P3.r, ".comm", "asked", "t_force", a), ts3())
 		const noForce = C3(S3.boss, "t_force"), withForce = C3(S3.boss, "t_force", "--force")
 		const recF = (() => { try { return JSON.parse(readFileSync(join(P3.r, ".comm", "close", "t_force.json"), "utf8")) } catch { return {} } })()
-		ok121.aForcedCloseIsNoted = noForce.status === 3 && withForce.status === 0 && !there3(W.t_force.id) && recF.forced === true && recF.by === "boss" && recF.blocks.length === 2
+		ok121.aForcedCloseIsNoted = noForce.status === 3 && withForce.status === 0 && gone3(W.t_force.id) && recF.forced === true && recF.by === "boss" && recF.blocks.length === 2
 		ok121.anothersRequestStaysOpen = existsSync(join(P3.r, ".comm", "asked", "t_force", "chiefA")) && !existsSync(join(P3.r, ".comm", "asked", "t_force", "boss"))
 		ok121.theOthersStayed = ["t_busy", "t_sub", "t_words", "t_unmarked", "t_shell", "t_far", "t_dry"].every((a) => there3(W[a].id))
 	}
@@ -13431,7 +13431,6 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	try { symlinkSync(process.execPath, fake58) } catch {}
 	const go58 = join(r58, "go"), out58 = join(r58, "out.json")
 
-	const wk58 = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href)
 	const caller58 = await bench()
 
 	let res = null, marked58 = false
@@ -13457,7 +13456,7 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 			const mark = spawnSync("kitten", ["@", "--to", `unix:${caller58.sock}`, "set-user-vars", "--match", `id:${id}`,
 				"CLAUDE_COMM_LAUNCHED=db"], { timeout: 5000 })
 			marked58 = mark.status === 0 &&
-				benchWindows(caller58.sock).some((w) => w.id === id && w.vars.CLAUDE_COMM_LAUNCHED === "db")
+				(benchWindows(caller58.sock) || []).some((w) => w.id === id && w.vars.CLAUDE_COMM_LAUNCHED === "db")
 			if (marked58) writeFileSync(go58, "")
 			const until = Date.now() + 30000
 			while (Date.now() < until && !existsSync(out58)) spawnSync(process.execPath, ["-e", "setTimeout(()=>{},200)"])
