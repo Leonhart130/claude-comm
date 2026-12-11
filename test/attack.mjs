@@ -5121,7 +5121,7 @@ async function bench() {
 	benchWin = null
 	const s = await startKitty(BENCH_DEAD_BUS)
 	// no ✓ or ✗ on this line (boot counts those): the reason there is no bench, said once, as THE BENCH DIED is
-	if (!s.win) { console.log(`  ! NO BENCH at ${lastArm}: ${s.why || "no reason given"}. Every arm that needs it says COULD NOT RUN; none of them is red on its own property.`); return null }
+	if (!s.win) { console.log(`  ! NO BENCH at ${lastArm}: ${JSON.stringify(s.why || "no reason given")}. Every arm that needs it says COULD NOT RUN; none of them is red on its own property.`); return null }
 	const { k, win, pid } = s, id = win.id, sock = k.sock
 	// 🔴 EVERY PANE THE WHOLE BENCH: the `stack` layout (2026-11-21, `FINDINGS.md#bench-geometry`). In the owner's `grid`, A121's 18 panes
 	// split a bench that opens at the size kitty last REMEMBERED (`remember_window_size`, any OS window closed) - 103x56 that day, so panes
@@ -5881,7 +5881,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 			if (!S89.nominal.goneAt && S89.nominal.id && goneOf(S89.nominal.id)) S89.nominal.goneAt = Date.now()
 			if (S89.nominal.goneAt && Date.now() - S89.nominal.goneAt > 2500) break
 		}
-		for (const k of SC) { S89[k].stays = !!S89[k].id && there(S89[k].id); S89[k].rec = recOf(k) }
+		for (const k of SC) { S89[k].stays = !!S89[k].id && there(S89[k].id); S89[k].gone = !!S89[k].id && goneOf(S89[k].id); S89[k].rec = recOf(k) }
 	}
 	const n = S89.nominal || {}, after = n.goneAt && n.ended ? n.goneAt - n.ended : null
 	const stayed = (k, re) => !!S89[k] && S89[k].heldWhileBusy && S89[k].stays && re.test((S89[k].rec && S89[k].rec.cancelled) || "")
@@ -5892,7 +5892,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		secondCloseNotArmed: /already armed/.test((n.o && n.o.again) || ""),
 		graceCancels: stayed("grace", /new turn|in the grace/), escCancels: stayed("esc", /interrupted/),
 		mailCancels: stayed("mail", /mail was delivered/), cancelCancels: stayed("cancel", /--cancel/) && !!S89.cancel.o && S89.cancel.o.cs === 0,
-		blindGoesOnTheGrace: !!S89.blind && !S89.blind.stays && /could not be read at the arming/.test((S89.blind.rec && S89.blind.rec.turn_ended) || ""),
+		blindGoesOnTheGrace: !!S89.blind && S89.blind.gone === true && /could not be read at the arming/.test((S89.blind.rec && S89.blind.rec.turn_ended) || ""),
 	}
 	check("A89 the window closes after the turn that asked for it, never during it - and anything else disarms it",
 		!!b89 && Object.values(ok).every(Boolean),
