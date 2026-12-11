@@ -5024,12 +5024,30 @@ function stopKitty(k) {
 	try { rmSync(k.dir, { recursive: true, force: true }) } catch {}
 }
 /**
+ * 🔴 THE BENCH'S OWN WINDOW LIST, asked of ITS socket and of nothing else (2026-12-12, `exchange/attack-nobench`). The harness used `wake.windows()` to find the
+ * windows of its OWN private kitty, and that function lists sockets by reading /tmp with the product's regex: a mutant of that regex (A162's
+ * `wake-never-lists-the-fixtures-socket`) hid the bench's own socket, so there was no bench and every kitty arm said COULD NOT RUN, A162 among them. The bench KNOWS
+ * its socket. This asks `kitten @ --to unix:<sock> ls` and builds the SAME shape `windows()` returns (`bin/wake.mjs`: sock, osWindow, tab, id, shellPid,
+ * alt, vars, fg), so every reader of a bench window finds the fields it read before. An `ls` that fails or does not parse answers [], as `windows()` drops a
+ * socket that does not answer. An ARM that measures `wake.windows()` itself (A132, A59, A88's `wins`) still calls the product.
+ */
+function benchWindows(sock) {
+	const r = spawnSync("kitten", ["@", "--to", `unix:${sock}`, "ls"], { encoding: "utf8", timeout: 5000 })
+	if (r.status !== 0 || !r.stdout) return []
+	let tree = []
+	try { tree = JSON.parse(r.stdout) } catch { return [] }
+	const out = []
+	for (const osw of tree) for (const tab of osw.tabs || []) for (const w of tab.windows || [])
+		out.push({ sock, osWindow: osw.id, tab: tab.id, id: w.id, shellPid: w.pid, alt: w.in_alternate_screen === true,
+			vars: w.user_vars || {}, fg: (w.foreground_processes || []).map((p) => p.pid) })
+	return out
+}
+/**
  * Starts ONE private kitty, its only window running the bench runner, and waits until the runner is that window's foreground
  * process. `dbus` is the one variable A153's control moves: the address kitty is started with (null = unset).
  * Answers { k, win, pid } or { k?, why }; `k` is registered to be stopped at exit whatever happens.
  */
 async function startKitty(dbus) {
-	const wk = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href)
 	const which = spawnSync("sh", ["-c", "command -v kitty"], { encoding: "utf8", timeout: 5000 })
 	const kittyBin = which.status === 0 ? which.stdout.trim() : ""
 	if (!kittyBin) return { why: "no kitty on PATH" }
@@ -5068,7 +5086,7 @@ async function startKitty(dbus) {
 	for (const until = Date.now() + 15000; Date.now() < until && !win; nap(50)) {
 		if (!sameProc(k.pid, k.tick)) return { k, why: `the private kitty exited: ${(() => { try { return readFileSync(join(dir, "kitty.log"), "utf8").trim().slice(-300) } catch { return "no log" } })()}` }
 		if (!pid) try { pid = Number(readFileSync(join(dir, "ready"), "utf8")) } catch {}
-		if (pid && existsSync(k.sock)) win = wk.windows().find((w) => w.sock === k.sock && w.fg.includes(pid)) || null
+		if (pid && existsSync(k.sock)) win = benchWindows(k.sock).find((w) => w.fg.includes(pid)) || null
 	}
 	if (!win) return { k, why: "the runner is not the foreground process of a window of the private kitty" }
 	return { k, win: { ...win }, pid }
@@ -5164,7 +5182,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		const id = Number(spawnSync("kitten", ["@", "--to", `unix:${win.sock}`, "launch", "--type=window", "--keep-focus", ...besideMe(win), `--cwd=${k.dir}`, "sleep", "120"],
 			{ encoding: "utf8", timeout: 10000 }).stdout)
 		if (!(id > 0)) return null
-		const w = wk153.windows().find((x) => x.sock === win.sock && x.id === id)
+		const w = benchWindows(win.sock).find((x) => x.id === id)
 		return w ? { id, pid: w.shellPid, sock: win.sock } : null
 	}
 	const b153 = await bench()
@@ -5380,7 +5398,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		idEchoed = Number.isInteger(id) && id > 0
 		if (idEchoed) {
 			opened.push([caller.sock, id])
-			const w = wk.windows().find((x) => x.id === id && x.sock === caller.sock)
+			const w = benchWindows(caller.sock).find((x) => x.id === id)
 			splitOk = !!w
 			sameTab = !!w && w.tab === caller.tab
 			marked = !!w && w.vars.CLAUDE_COMM_LAUNCHED === "db"
@@ -5399,7 +5417,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 			opened.push([caller.sock, id])
 			// the socket too: ids restart at 1 in the private bench and collide with the owner's windows (`#private-bench`), and
 			// `opened` closes by [sock, id] at exit - a stranger's window found here would be closed there
-			const w = wk.windows().find((x) => x.id === id && x.sock === caller.sock)
+			const w = benchWindows(caller.sock).find((x) => x.id === id)
 			optOutElsewhere = !!w && !(w.sock === caller.sock && w.tab === caller.tab)
 			if (optOutElsewhere) optOutWin = w
 		}
@@ -5449,7 +5467,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 			...besideMe(optOutWin), `--cwd=${r50}`, join(fakeBin, "claude")], { encoding: "utf8", timeout: 10000 }).stdout)
 		if (Number.isInteger(id) && id > 0) {
 			opened.push([optOutWin.sock, id])
-			const w = wk.windows().find((x) => x.id === id && x.sock === optOutWin.sock)
+			const w = benchWindows(optOutWin.sock).find((x) => x.id === id)
 			matchBeatsFocus = !!w && w.tab === optOutWin.tab && w.tab !== caller.tab
 		}
 	}
@@ -5569,12 +5587,12 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 			opened51.push([caller51.sock, id])
 			spawnSync("kitten", ["@", "--to", `unix:${caller51.sock}`, "set-user-vars", "--match", `id:${id}`,
 				"CLAUDE_COMM_LAUNCHED=db"], { timeout: 5000 })
-			existedFirst = wk51.windows().some((w) => w.sock === caller51.sock && w.id === id)
+			existedFirst = benchWindows(caller51.sock).some((w) => w.id === id)
 			// wait for the EFFECT, with a ceiling. A ceiling reached is "I did not know how
 			// to wait", never "it worked" -- the atlas leader's phrasing, 2026-09-10.
 			const until = Date.now() + 10000
 			while (Date.now() < until) {
-				if (!wk51.windows().some((w) => w.sock === caller51.sock && w.id === id)) { closedItself = true; break }
+				if (!benchWindows(caller51.sock).some((w) => w.id === id)) { closedItself = true; break }
 				spawnSync(process.execPath, ["-e", "setTimeout(()=>{},200)"])
 			}
 			// The probe is DETACHED, so it finishes on its own clock — measured ~120 ms after
@@ -5642,7 +5660,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	const typed = join(r87, "typed.txt"), record = join(r87, ".comm", "close", "db.json")
 	const wk87 = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href)
 	const b87 = await bench()
-	const there = (id) => wk87.windows().some((w) => w.sock === b87.sock && w.id === id)
+	const there = (id) => benchWindows(b87.sock).some((w) => w.id === id)
 	const cfg87 = join(r87, "cfg")
 	mkdirSync(join(cfg87, "sessions"), { recursive: true })
 	const pane = (cwd, agent, script) => {
@@ -5811,7 +5829,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	const A = (k, stop, text = "x") => row(k, { type: "assistant", message: { role: "assistant", model: "claude-opus-5", stop_reason: stop,
 		content: [stop === "tool_use" ? { type: "tool_use", id: "t1", name: "Bash", input: {} } : { type: "text", text }] } })
 	const endTurn = (k) => { A(k, "end_turn", "report"); nap(130); row(k, { type: "system", subtype: "stop_hook_summary" }); nap(5); row(k, { type: "system", subtype: "turn_duration" }) }
-	const there = (id) => wk89.windows().some((w) => w.sock === b89.sock && w.id === id)
+	const there = (id) => benchWindows(b89.sock).some((w) => w.id === id)
 	const recOf = (k) => { try { return JSON.parse(readFileSync(join(r89, ".comm", "close", `${k}.json`), "utf8")) } catch { return null } }
 	const S89 = {}
 	if (b89) {
@@ -6212,6 +6230,10 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		for (const [sock, id] of opened95.splice(0)) try { spawnSync("kitten", ["@", "--to", `unix:${sock}`, "close-window", "--match", `id:${id}`], { timeout: 5000 }) } catch {}
 		for (const until = Date.now() + 8000; Date.now() < until && bSC.some((k) => S95[k].pid && procLive(S95[k].pid)); nap(100));
 	}
+	// 🔴 NO BENCH, NO CRASH (2026-12-12, `exchange/attack-nobench`): the loop above runs only with a bench, so `S95` stayed EMPTY and `S95.nominal.err` threw - "SUITE ABORTED
+	// after 81 check(s)", 70 arms never reported. Each scenario now answers the record of one that never ran (no window, no pid, no record, no keys, no log). Every leg below
+	// reads that as "nothing happened" - false - and the checks that follow say THE ARM COULD NOT RUN by their own `!!b95` / `b95 ?`. Only filled when there is no bench.
+	if (!b95) for (const k of SC) S95[k] = { id: null, c: {}, pid: 0, rec: null, keys: null, err: null, log: [], o: undefined, boxAfter: undefined }
 	const rec = (k) => (S95[k] && S95[k].rec) || {}, keys = (k) => S95[k] && S95[k].keys, out = (k) => (S95[k] && S95[k].o) || {}
 	const why = (k) => `${rec(k).refused || ""}${rec(k).cancelled || ""}`
 	const untouched = (k, re) => rec(k).relayed === false && keys(k) === "" && re.test(why(k))
@@ -11236,7 +11258,7 @@ else fs.appendFileSync(told,line+"\\n")
 		if (mark) spawnSync("kitten", ["@", "--to", `unix:${b3.sock}`, "set-user-vars", "--match", `id:${id}`, `CLAUDE_COMM_LAUNCHED=${a}`], { timeout: 5000 })
 		return { id, pid }
 	}
-	const there3 = (id) => wkB.windows().some((w) => w.sock === b3.sock && w.id === id)
+	const there3 = (id) => benchWindows(b3.sock).some((w) => w.id === id)
 	const ok121 = {}
 	let couldRun = !!b3
 	if (b3) {
@@ -13435,7 +13457,7 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 			const mark = spawnSync("kitten", ["@", "--to", `unix:${caller58.sock}`, "set-user-vars", "--match", `id:${id}`,
 				"CLAUDE_COMM_LAUNCHED=db"], { timeout: 5000 })
 			marked58 = mark.status === 0 &&
-				wk58.windows().some((w) => w.sock === caller58.sock && w.id === id && w.vars.CLAUDE_COMM_LAUNCHED === "db")
+				benchWindows(caller58.sock).some((w) => w.id === id && w.vars.CLAUDE_COMM_LAUNCHED === "db")
 			if (marked58) writeFileSync(go58, "")
 			const until = Date.now() + 30000
 			while (Date.now() < until && !existsSync(out58)) spawnSync(process.execPath, ["-e", "setTimeout(()=>{},200)"])
