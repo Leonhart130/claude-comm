@@ -5,7 +5,7 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-**▶ 2026-12-12 00h3x. 🟢 **`2026-11-29.8` SHIPPED** (`98f0f6c`, print `31a3a7436490`, work's 219): installed here + the 13 fields
+**▶ 2026-12-12 01h57. 🟢 **`2026-11-29.8` SHIPPED** (`98f0f6c`, print `31a3a7436490`, work's 219): installed here + the 13 fields
 12-10 03h39, each `--check` 0; gate 171/171 on `5b64369`; boot `--prove-red` GREEN on `d2bda62`, ATTACHED (`exchange/prove-red-12-10b/`;
 the 01h07 `setsid -f` run was red for its LAUNCH: `LESSONS.md` §26). Letter 221 rung 12-10 03:41, no reply yet. NEXT, in order:**
 
@@ -15,9 +15,9 @@ a. 🔴 **`setsid -f` is for mutant batches and sub-agents' runs ONLY; the gate 
 b. The mutant batches, one at a time under borne, each by the orphaned line `test/mutate.mjs` prints; outputs `exchange/mutants-12-10/<batch>/`;
    baselines red only on the 7 orphan arms. ✅ gate-in-session 8/8, flag-root 22/22, leak-stream 13/13.
    🟡 unknown-flags **58/59 + 1 DNF** (ended 12-12 00:10): `wake-never-lists-the-fixtures-socket` took the BENCH down, not A162: `startKitty`
-   finds its window by the code under test (`wk.windows()`) -> no bench -> A95 crashed the suite (`S95.nominal.err`,
-   `test/attack.mjs:6229`): 70 arms never spoke. Fix (harness, reviewed):
-   startKitty asks its OWN socket; A95 and what follows say COULD NOT RUN; control = a run with no kitty reaches its end; rerun that mutant.
+   finds its window by the code under test (`wk.windows()`) -> no bench -> A95 crashed the suite: 70 arms silent. ✅ FIXED `311655f`
+   (`FINDINGS.md#private-bench` 12-12; reviewed twice): gate 171/171 attached; no-bench control (a `kitty` shim) reports all 171. Left: that
+   mutant's rerun (`exchange/attack-nobench/mutant.json`, it must finish and A162 redden).
    Collateral A124 = launch's `--force` leg; A122 A132 = 1 run of 61 (the slowest; their path never reaches boot.mjs): load, unconfirmed. Left: status-unreadable 15 (`exchange/status-unreadable/fix4/mutants.json`).
 
 🔴 **Agents:** one RUNNING at a `/clear` goes on and reports into the cleared session (12-09, build 1); one FINISHED before it does not
@@ -36,9 +36,9 @@ boot's DRIFT rows print the same file list twice (form D, the budget).
    1-in-11 of batch 1 unexplained (0 in 15 since). **New:** a permission dialog read as "no input box on screen (a dialog, a menu…)" for 3.5 h (12-09): measure its shape (`boxprobe/screens.jsonl` 17:42Z: "Bash command · from the general-purpose agent") and say "a permission dialog waits for the owner" in relay/wake's why; run the `--fast` field checks in parallel (3.8 s); `mktree.mjs` copies FINDINGS.md (r11 N6).
 4. 🔴 **selftest's ARM A is blind to the turn boundary** (since 08-05; `exchange/release-3/REVIEW-selftest-arm-a.md` S3): its mail is pending at launch, SessionStart delivers it, Stop never runs. Measure first whether `claude -p` continues on a Stop `block`; its FINDINGS entry then (a gate input: gate rerun). N5 there: user-level hooks reach its sessions (1b, `#carried`).
 5. **Voice**: `wip/voice-bench-kitty` (worktree `.claude/worktrees/voice-bench-kitty`; r5e + main
-   merged): the private bench kitty ported to `voice/test/bench.test.mjs`, so voice runs fit 2G/4500; reviewed by READING, all closed. Order
-   and state: `exchange/voice-bench-kitty/NEXT.md` (M1-M8 measured, M1 attached AND `setsid -f`; review 9's measured half `rv9/run1.sh`;
-   merge r5 -> main + docs + a word to work; round 6, pause by voice). Listener STOPPED.
+   merged): the private bench kitty ported to `voice/test/bench.test.mjs`. ✅ **M1-M8 GREEN 12-12** (`exchange/voice-bench-kitty/MEASURED.md`;
+   attached = orphaned; peak 320 MiB; 31/31 armed). Next: review 9's measured half `rv9/run1.sh`; merge r5 -> main + docs + a word to work;
+   round 6 (pause by voice). Listener STOPPED.
 - Never clean the scratchpads of `5247f673`, `e22f3498`, `fd3b9a60`, `7d2e70d7`, `1b83af23`, `a11c3f70`, `72b93828`, `4b8aac01`, `46d9b31c`, `732276bc`, `ec69ab5a`, `139d4ae9` (`rv9w`, `rosters.mjs`), `a437b03f` (`pipe1` `pipe2` `fix7`: the SIGPIPE strace and probes). `CHANGELOG.md` is the SHIPPED surface only. My Opus share on 12-13.
 - Boot rows to NAME at a close: `channel:work-leader` (receipts), `budget`, `gate` while the bytes after its green differ only by a release note (CHANGELOG.md is a gate input: the 12-09 gate ran on `5334cb7`, `5d7898c` added the note). The user manager reads `degraded` from 2 FIELD services: not mine. The owner's sign-in expires 12-08 to 12-11.
 

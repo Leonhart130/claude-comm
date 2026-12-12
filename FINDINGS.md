@@ -6223,6 +6223,17 @@ part). `benchRun` rewrites the `KITTY_*` variables of a job only when it was giv
   Wayland maps them for a frame, steals focus, notifies "ready" or adds dash entries is unobserved (the owner's rule of 10-24: test windows never
   cover him).
 
+**2026-12-12 - the bench found ITSELF with the code under test (`exchange/attack-nobench/`).** The unknown-flags batch's mutant
+`wake-never-lists-the-fixtures-socket` (`/^kitty-\d+$/` -> `/^kitty-x\d+$/` in `bin/wake.mjs`) aimed at A162 and took down the BENCH: `startKitty`
+waited for its own window in `wake.windows()`, which lists sockets with that regex. No bench -> A95 read `S95.nominal.err` of a never-filled
+object -> SUITE ABORTED, 70 arms silent, the mutant DNF. **Fix (`af79ad4` `492540f` `311655f`, reviewed twice, 0 block):** the harness asks
+its OWN socket (`benchWindows(sock)`, `benchSees(sock, id)`: null = could not look, never "gone"; A87 A51 A89 A121's gone-legs need a seen
+absence); with no bench the A95 family builds no leg; `bench()` prints once `  ! NO BENCH at <arm>: "<why>"`. Arms that MEASURE the product's
+window lookup keep it (A88, A132, A59, A162). **Measured:** gate 171/171 (1 506 s, attached, `311655f`); control = a `kitty` shim (`exec sleep 30`)
+first on PATH, the suite byte-identical: 171 reported, no abort, one NO BENCH line, 24 red COULD NOT RUN + A132 A106 red on their bench legs,
+145 green as in the gate. Rule: **a harness never locates its own fixture through the code it tests** - a mutant there blinds every arm at once.
+Named: A59 still finds the suite's own window through the product (why it is red orphaned); `kitten @ ls` output vs spawnSync's 1 MiB buffer.
+
 ## `#more-edge` — 2.1.330 wrote the hidden count into the box's edge, and every reader lost the box (2026-11-23, work's 84-89)
 
 **The field.** 11-22 01h58 → 11-23 01h45, work: a bell, or a relay's first prompt, left typed in an idle agent's box with no
