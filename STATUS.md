@@ -17,8 +17,8 @@ b. The mutant batches, one at a time under borne, each by the orphaned line `tes
    🟡 unknown-flags **58/59 + 1 DNF** (ended 12-12 00:10): `wake-never-lists-the-fixtures-socket` took the BENCH down, not A162: `startKitty`
    finds its window by the code under test (`wk.windows()`) -> no bench -> A95 crashed the suite: 70 arms silent. ✅ FIXED `311655f`
    (`FINDINGS.md#private-bench` 12-12; reviewed twice): gate 171/171 attached; no-bench control (a `kitty` shim) reports all 171. Left: that
-   mutant's rerun (`exchange/attack-nobench/mutant.json`; it must finish, A162 red): a waiter launches it at >=4 800 MB free, OUTSIDE
-   borne (2 087 at 02h00); its log `exchange/attack-nobench/runs/mutant.log`, its borne pid in `mutant.pid` - wait on that pid.
+   mutant's rerun (`exchange/attack-nobench/mutant.json`; it must finish, A162 red): NOT LAUNCHED: its waiter (>=4 800 MB free, outside
+   borne) was reaped by Claude Code for low memory at 02h2x (1 791 MB free, work holding borne); relaunch it on the owner's word or when memory is back.
    Collateral A124 = launch's `--force` leg; A122 A132 = 1 run of 61 (the slowest; their path never reaches boot.mjs): load, unconfirmed. Left: status-unreadable 15 (`exchange/status-unreadable/fix4/mutants.json`).
 
 🔴 **Agents:** one RUNNING at a `/clear` goes on and reports into the cleared session (12-09, build 1); one FINISHED before it does not
