@@ -5,9 +5,12 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-**▶ 2026-12-19 16h21. The owner, 15h56: plenty of weekly usage left, use it on anything useful; settle the RAM with work; no crash, leave him a margin (he is on
+**▶ 2026-12-19 16h45. The owner, 15h56: plenty of weekly usage left, use it on anything useful; settle the RAM with work; no crash, leave him a margin (he is on
 the PC). Agreed with work (223 + its answer; 222 read): one heavy command at a time; no new window under 2 500 MB; tell it (SendMessage, session in `~/Dev/work`) BEFORE each
 `borne` run of mine, its agents first; voice's measurement only after Sunday 12-20 05h00 (weekly reset). **Usage, agreed with work 16h37:** 43 % at 16h36, ~98 % by 19h40 at that pace; what matters first, no secondary agent from 75 % (`node bin/usage.mjs`), `borne` runs (no usage) after. Mine tonight: fix 2, its check, one more round at most. NOTHING of today is merged or shipped. NEXT, in order:**
+
+**RUNNING at 16h45, each reports into this session by itself:** c.'s batch (queued behind work's 4-min command) · b.'s fix 2 (builder a99d2e0c27dc12cf6) · an alarm at 18h45 (the slot is then mine: check work's messages, then d.) · e.'s probe. If work asks for the slot: `systemctl --user stop <my borne-*.scope>`
+(never the `borne` pid alone), tell it, requeue once ITS command holds the lock. Evening order: merge, gate, `--prove-red`, then a. (~3 h).
 
 a. **The mutant rerun (A162) was STOPPED at 16h38 by me, for work's agent (agreed): no verdict yet.** Its first baseline finished: A162 green, 7 red = the known detached ones (`FINDINGS.md#mutate-copies`). Restart AFTER 18h45, once the gate and `--prove-red` are done (~75 min, all from zero):
    `setsid -f env BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000 BORNE_DUREE=11500 borne node test/mutate.mjs $PWD/exchange/attack-nobench/mutant.json --jobs 1 --baselines 2 --timeout 3000 < /dev/null > <log> 2>&1`. Want REDDENED. Wait on the pid (`tail --pid`).
@@ -17,7 +20,7 @@ b. **Three branches, each reviewed by reading (briefs, BUILD, REVIEW, DISPOSITIO
    - `wip/prove-red-orphan` 6111e3a: `boot --prove-red` refuses a launch with no claude + kitty above (LESSONS §26). Its arms' FIRST real run 16h44: all three as declared (attached ✓ ✓, orphaned COULD NOT RUN; `exchange/arms-12-19/runs/orphan-1/*.out`); the mutants are c.
    - `wip/boot-reads-why` 64161ed, CHECK-fix1 = 1 B 2 S 9 N: NOT ready (a FIFO CHANGELOG.md still hangs boot through `install --check`, `bin/boot.mjs:1466`, the one node child with no limit). **FIX 2 RUNNING** since 16h34: builder
      a99d2e0c27dc12cf6, asked: `DISPOSITION-check-fix1.md`, report `BUILD.md ## Fix 2`. Then the same checker (a4f0be8530ea4c92c) on it. R1-R4 of `reads.json` prove nothing before that; L7, L8 go (`isGitlink`, `:0:` leave the code): redo the spec from Fix 2's table.
-c. **QUEUED 16h45** (orphan-1 stopped for work at 16h44, ~23 min whole) behind work's run (output `exchange/arms-12-19/runs/orphan-2/`, `batch.log` + `results.json`; a /clear kills it: relaunch): `BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000 BORNE_DUREE=3600 borne node exchange/arms-12-19/batch.mjs exchange/arms-12-19/orphan.json <outdir> --jobs 3`, ATTACHED (background Bash of the
+c. **QUEUED 16h45** (orphan-1 stopped for work at 16h44, ~23 min whole) behind work's run (output `exchange/arms-12-19/runs/orphan-2/`, `batch.log` + `results.json`; it survives a /clear and reports into the fresh session: the 16h21 waiter did): `BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000 BORNE_DUREE=3600 borne node exchange/arms-12-19/batch.mjs exchange/arms-12-19/orphan.json <outdir> --jobs 3`, ATTACHED (background Bash of the
    session). It replaces `run.sh`: baselines first (the arms' first real run), then the mutants, judged on the named leg of the arm's line (driver proven both ways 12-19 on a stub; `--check` runs nothing). Specs ready, every `find` checked: `orphan.json`
    (13 + 1 orphaned), `reads.json` (23), `status.json` (16: status-unreadable's 15, `read-bare` re-aimed, + M9); ~2.5 min a run, 3 at a time. The last two wait for b.'s check (a fix 2 moves bytes: rerun `mk-*.mjs <ref>` then `--check`).
 d. Merge the three (two touch `bin/boot.mjs`), one gate ATTACHED (~25 min, 1.4 GB), `--prove-red` ATTACHED (~72 min), `status.json` again on the merged arm only if the merge moved its bytes. Then a release (wake + relay ship): CHANGELOG (draft: `exchange/release-12-19/`, before the gate), 13 fields, docs,
