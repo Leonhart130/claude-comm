@@ -16710,17 +16710,19 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 
 // A164 — A SESSION STOPPED ON A DIALOG IS NOT "WORKING" (`exchange/waiting-status/BRIEF-next-change.md`, cause 2). A turn halted
 // on a permission dialog ends its transcript on a tool call, so `readTurn` says busy and the sender read "mid-turn": it is
-// working. Its runtime record says `status: "waiting"`. ONE VARIABLE: that record's `status`, on the same transcript, the same
-// pid, the same ring. `waiting` -> still not rung, still `busy` (its Stop delivers once the dialog is answered), the WORDS say
-// a dialog waits for the owner. Any other state of the record keeps today's words byte for byte. In every case nothing is typed
-// and nothing is recorded. The record is the runtime's own text for `waitingFor`: it carries a marker here, and the words
-// must never quote it. NOT MEASURED here: that a main session's dialog writes `waiting` in 2.1.35x (read in the 2.1.283 binary).
+// working. Its runtime record says `status: "waiting"`. ONE VARIABLE: that record's `status` - every record below carries the
+// same `waitingFor`, so a reader that asks the wrong field is told apart. Same transcript, same pid, same ring. `waiting` -> still
+// not rung, still `busy` (a refused dialog's Stop is NOT measured), the WORDS say a dialog waits for the owner. Any other state of
+// the record keeps today's words byte for byte. The screen is an empty box (`screen: ok`) so a busy case that fell through WOULD
+// type, and one live idle leg, in its own root and agent, shows that this recorder does record. `waitingFor` is the runtime's text:
+// it carries a marker here, and the words must never quote it. NOT MEASURED here: that a main session's dialog writes `waiting` in
+// 2.1.35x (read in the 2.1.283 binary), nor how soon the runtime rewrites the record once the dialog is answered.
 {
 	const wk164 = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href)
 	const r164 = mkdtempSync(join(tmpdir(), "comm-attack-dialog-"))
 	atExit(() => { try { rmSync(r164, { recursive: true, force: true }) } catch {} })
-	const cfg164 = join(r164, "cfg"), sess164 = join(cfg164, "sessions"), root164 = join(r164, "root")
-	mkdirSync(sess164, { recursive: true }); mkdirSync(root164, { recursive: true })
+	const cfg164 = join(r164, "cfg"), sess164 = join(cfg164, "sessions"), root164 = join(r164, "root"), rootLive164 = join(r164, "rootlive")
+	mkdirSync(sess164, { recursive: true }); mkdirSync(root164, { recursive: true }); mkdirSync(rootLive164, { recursive: true })
 	const at164 = new Date(Date.now() - 3 * 3600_000).toISOString()
 	const row164 = (type, message) => ({ type, timestamp: at164, message })
 	const asTool = row164("assistant", { role: "assistant", model: "claude-opus-5", stop_reason: "tool_use", content: [{ type: "tool_use", text: "x" }] })
@@ -16741,35 +16743,45 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	const ask164 = (rec, tr, dryRun = false) => {
 		putRec(rec)
 		const typed = [], turn = wk164.readTurn(pid164, () => ({ ok: true, transcript: tr }))
-		const r = wk164.wakeAgent(root164, "app", pid164, { dryRun, wins: wins164, turn, sendText: (_w, t) => { typed.push(t); return { status: 0, stderr: "" } } })
+		let r
+		try { r = wk164.wakeAgent(root164, "app", pid164, { dryRun, wins: wins164, turn, screen: () => ({ ok: true }), sendText: (_w, t) => { typed.push(t); return { status: 0, stderr: "" } } }) }
+		catch (e) { r = { threw: String(e && e.message || e) } }
 		return { r, turn, typed, recorded: existsSync(join(root164, ".comm", "wake", "app.json")) }
 	}
 	const dialogWords = /a dialog waits for the owner to answer it/
 	const oldWords = (x) => x.r.why === `mid-turn, not rung (${x.turn.why})`
 	const nothing = (x) => x.typed.length === 0 && !x.recorded && x.r.sent === false
 	const stillBusy = (x) => x.r.busy === true && x.r.turn === "busy"
-	let wait, busy, other, none, torn, shell, idleW, started164
+	let wait, busy, other, noStart, none, torn, shell, idleW, started164, lenient164, live
 	if (tick164) {
-		wait = ask164({ status: "waiting", waitingFor: MARK }, trBusy)            // the red case
-		busy = ask164({ status: "busy" }, trBusy)                                  // same everything, status moved
-		other = ask164({ status: "waiting", waitingFor: MARK, procStart: "1" }, trBusy)   // another process's record
+		wait = ask164({ status: "waiting", waitingFor: MARK }, trBusy)                          // the red case
+		busy = ask164({ status: "busy", waitingFor: MARK }, trBusy)                              // same everything, only status moved
+		other = ask164({ status: "waiting", waitingFor: MARK, procStart: "1" }, trBusy)          // another process's record
+		noStart = ask164({ status: "waiting", waitingFor: MARK, procStart: undefined }, trBusy)  // no procStart: turnOf refuses it, so does this
 		none = ask164(null, trBusy)
 		torn = ask164("{not json", trBusy)
-		shell = ask164({ status: "shell" }, trBusy)
-		idleW = ask164({ status: "waiting", waitingFor: MARK }, trIdle, true)       // an idle turn is not this branch
+		shell = ask164({ status: "shell", waitingFor: MARK }, trBusy)
+		idleW = ask164({ status: "waiting", waitingFor: MARK }, trIdle, true)                   // an idle turn is not this branch
+		// the positive control for "nothing typed, nothing recorded": the same record on an IDLE turn, NOT dry, in its own root and agent
+		putRec({ status: "waiting", waitingFor: MARK })
+		const typedL = []
+		const rl = wk164.wakeAgent(rootLive164, "ringer", pid164, { wins: wins164, turn: { state: "idle", why: "a164" }, screen: () => ({ ok: true }), sendText: (_w, t) => { typedL.push(t); return { status: 0, stderr: "" } } })
+		live = { r: rl, typed: typedL, recorded: existsSync(join(rootLive164, ".comm", "wake", "ringer.json")) }
 		putRec({ status: "waiting", waitingFor: MARK }); started164 = wk164.runtimeRecord(pid164)
+		putRec({ status: "waiting", waitingFor: MARK, procStart: undefined }); lenient164 = wk164.runtimeRecord(pid164)
 	}
-	const armed = !!tick164 && !!wait && wait.turn.state === "busy" && busy.turn.state === "busy" && idleW.turn.state === "idle"
+	const armed = !!tick164 && !!wait && wait.turn.state === "busy" && busy.turn.state === "busy" && idleW.turn.state === "idle" && !!live && live.r.sent === true && live.typed.length > 0 && live.recorded
 	const redOk = armed && dialogWords.test(wait.r.why) && stillBusy(wait) && nothing(wait) && !wait.r.why.includes(MARK) && wait.r.why.includes(wait.turn.why)
 	const controlsOk = armed && oldWords(busy) && stillBusy(busy) && nothing(busy) && !dialogWords.test(busy.r.why) &&
-		[other, none, torn, shell].every((x) => oldWords(x) && stillBusy(x) && nothing(x)) &&
-		idleW.r.dryRun === true && !idleW.r.busy && idleW.typed.length === 0 && !dialogWords.test(idleW.r.why || "") && started164 === true
+		[other, noStart, none, torn, shell].every((x) => oldWords(x) && stillBusy(x) && nothing(x)) &&
+		idleW.r.dryRun === true && !idleW.r.busy && idleW.typed.length === 0 && !dialogWords.test(idleW.r.why || "") && started164 === true && lenient164 === true
 	check("A164 a session stopped on a dialog is told as that, not as working: its own runtime record, `waiting`, and nothing else",
 		redOk && controlsOk,
-		!armed ? `NOT ARMED: no stand-in process or no turn read (tick=${tick164}, busy turn=${wait && wait.turn.state}, idle turn=${idleW && idleW.turn.state})`
-		: `a tool-call transcript, one pid, the record's status the only variable: waiting -> "${wait.r.why.slice(0, 90)}" busy=${wait.r.busy} typed=${wait.typed.length} recorded=${wait.recorded} marker quoted=${wait.r.why.includes(MARK)}; ` +
-		`CONTROLS keep today's words byte for byte: busy=${oldWords(busy)}, a waiting record of another process=${oldWords(other)}, no record=${oldWords(none)}, an unreadable record=${oldWords(torn)}, 'shell'=${oldWords(shell)}; ` +
-		`an IDLE turn with a waiting record still goes on to ring=${idleW.r.dryRun === true} (typed ${idleW.typed.length}); runtimeRecord on a waiting record still true=${started164}`)
+		!armed ? `NOT ARMED: no stand-in process, no turn read, or the live idle leg did not ring (tick=${tick164}, busy turn=${wait && wait.turn.state}, idle turn=${idleW && idleW.turn.state}, live ring sent=${live && live.r.sent} typed=${live && live.typed.length} recorded=${live && live.recorded})`
+		: `a tool-call transcript, one pid, the record's status the only variable (every record carries the same waitingFor): waiting -> "${wait.r.why.slice(0, 90)}" busy=${wait.r.busy} typed=${wait.typed.length} recorded=${wait.recorded} marker quoted=${wait.r.why.includes(MARK)}; ` +
+		`CONTROLS keep today's words byte for byte: busy=${oldWords(busy)}, a waiting record of another process=${oldWords(other)}, no procStart=${oldWords(noStart)}, no record=${oldWords(none)}, an unreadable record=${oldWords(torn)}, 'shell'=${oldWords(shell)}; ` +
+		`an IDLE turn with a waiting record still goes on to ring=${idleW.r.dryRun === true} (typed ${idleW.typed.length}); POSITIVE CONTROL for typed/recorded: that same idle turn, not dry, rang=${live.r.sent} typed ${live.typed.length}, recorded=${live.recorded}; ` +
+		`runtimeRecord on a waiting record still true=${started164}, on one with no procStart still true (A88's lenient answer)=${lenient164}`)
 }
 
 finish(null)
