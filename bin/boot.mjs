@@ -271,8 +271,11 @@ function refuseOrphan(w) {
 	process.exit(2)
 }
 // What an arm whose nested runs are `--prove-red` with no `--only` prints when THIS control has no session above it (the guard would refuse those runs): ✗, never a pass.
-const couldNotRunNoSession = () => ` - THE ARM COULD NOT RUN: this control has no session above it (${PROVE_RED_WORLD && PROVE_RED_WORLD.why ? PROVE_RED_WORLD.why : "no verdict"}), and its nested runs are \`--prove-red\` with no \`--only\`, which the orphan guard refuses there. ` +
-	`Launch it from a Bash of a claude session in a kitty window: ${proveRedLaunch(opt("--only", null), new Date().toISOString().replace(/[-:]/g, "").replace(/\..*/, ""))}`
+// PURE, by kind like refusalText (CHECK-fix1 S5): a walk that could not be judged is not a missing session, so it names its cause and gives no launch line.
+const couldNotRunNoSession = (w, only, stamp) => ` - THE ARM COULD NOT RUN: ` + (w && w.kind === "missing"
+	? `this control has no session above it (${w.why}), and its nested runs are \`--prove-red\` with no \`--only\`, which the orphan guard refuses there. Launch it from a Bash of a claude session in a kitty window: ${proveRedLaunch(only, stamp)}`
+	: `it could not be judged whether a session is above this control (${w ? w.why : "no verdict"}), and the orphan guard refuses its nested runs in that state. This is not about how it was launched: fix what could not be read or loaded.`)
+const noSessionHere = () => couldNotRunNoSession(PROVE_RED_WORLD, opt("--only", null), new Date().toISOString().replace(/[-:]/g, "").replace(/\..*/, ""))
 // R4: the detector's bytes, hashed the same way where the record is written and where it is read. Round 3 (N3): the record
 // hashes the MODULE THAT RAN, the row this tree's bin/boot.mjs - a run of another file (an untracked bin/boot-experiment.mjs)
 // recorded bin/boot.mjs's hash, a green proof of bytes that never ran. Now it records its own, and the row says "CHANGED".
@@ -4096,7 +4099,8 @@ function proveRed() {
 				!p[3].ok && /claude/.test(p[3].why) && /kitty/.test(p[3].why) && !p[4].ok && p[4].kind === "fault" && /cannot read/.test(p[4].why) &&
 				!p[5].ok && p[5].kind === "fault" && /ERR_MODULE_NOT_FOUND/.test(p[5].why)
 			const tm = refusalText({ ...p[3], needsReal: true }, "R1 a gate", "S"), tf = refusalText({ ...p[5], needsReal: true }, "R1 a gate", "S")
-			const ok6 = /KITTY window/.test(tm) && BOTH.test(tm) && tm.includes("borne node bin/boot.mjs --prove-red --only 'R1 a gate' > /tmp/comm-prove-red-S.log") &&
+			const cm = couldNotRunNoSession(p[3], "R1 a gate", "S"), cf = couldNotRunNoSession(p[5], "R1 a gate", "S")   // the two arms' own words, same rule
+			const ok6 = /kitty window/.test(cm) && cm.includes("--prove-red --only 'R1 a gate'") && !/kitty window|borne node/.test(cf) && cf.includes(p[5].why) && /KITTY window/.test(tm) && BOTH.test(tm) && tm.includes("borne node bin/boot.mjs --prove-red --only 'R1 a gate' > /tmp/comm-prove-red-S.log") &&
 				/ERR_MODULE_NOT_FOUND/.test(tf) && !/borne node/.test(tf) && !/Type it/.test(tf) && !/attached/i.test(tf)
 			L = { ok1, ok2, ok3, ok4, ok5, ok6, unchanged, emptied, world, cheapSpared, a1, a2, a3, a4 }
 		} catch (e) { thrown = e } finally {
@@ -4110,7 +4114,7 @@ function proveRed() {
 			`⑤ the verdict, one variable each (both above, no claude, no kitty, neither, a walk that failed, a module that did not load)=${L.ok5}; ` +
 			`⑥ the refusal's text by kind (missing: the kitty-window remedy + the launch with the caller's --only; fault: its cause, no launch line)=${L.ok6}; ` +
 			`record unchanged=${L.unchanged}, nested TMPDIR empty=${L.emptied}` +
-			(L.world ? "" : couldNotRunNoSession()))
+			(L.world ? "" : noSessionHere()))
 	}
 
 	// ══ THE REAL SUITE: the two arms whose property IS test/attack.mjs's verdict (LESSONS.md §19) ══════════════════
@@ -5431,7 +5435,7 @@ function proveRed() {
 		const ONE = "prove-red: a second run in a tree where one is RUNNING is refused, and writes nothing"
 		// S1 (review 1): its nested runs are `--prove-red` with NO `--only` (only an unfiltered run records its own start: that is its positive control), which the orphan
 		// guard refuses when this control has no session above it. So: ✗ COULD NOT RUN with the launch to use, never a pass and never a red for the wrong property.
-		if (wanted(ONE) && !(PROVE_RED_WORLD && PROVE_RED_WORLD.ok)) assert(ONE, false, `no nested run was made${couldNotRunNoSession()}`)
+		if (wanted(ONE) && !(PROVE_RED_WORLD && PROVE_RED_WORLD.ok)) assert(ONE, false, `no nested run was made${noSessionHere()}`)
 		else if (wanted(ONE)) {
 			const recP = join(pkg, PROVE_RED_FILE), nestedTmp = join(tmp, "one-at-a-time"); mkdirSync(nestedTmp, { recursive: true })
 			const me = { pid: process.pid, start: startTimeOf(process.pid), boot: bootId() }, dead = spawnSync(process.execPath, ["-e", ""]).pid
