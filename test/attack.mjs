@@ -7348,7 +7348,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		ownerNoticeIsFixed: wkB.ownerWhy(dlg163) === "une boîte de permission attend la réponse du propriétaire",
 		ownerNoticeOtherCases: wkB.ownerWhy({ ok: false, typed: true, text: "secret" }) === "du texte est sur sa ligne de saisie" && wkB.ownerWhy({ ok: false, why: OLD163 }) === OLD163,
 		// WEAK, named: only the SOURCE of the two relay.mjs paths that leave the window; no leg runs the relay's loop on a dialog
-		relayAsksOwnerWhy: readFileSync(join(PKG, "bin", "relay.mjs"), "utf8").split("\n").filter((l) => /const safeWhy = /.test(l)).join().trim() === "const safeWhy = wake.ownerWhy(scr)" && /tell: `la saisie n'est pas revenue après le \/clear : \$\{wake\.ownerWhy\(ready\)\}`/.test(readFileSync(join(PKG, "bin", "relay.mjs"), "utf8")),
+		relayAsksOwnerWhy: readFileSync(join(PKG, "bin", "relay.mjs"), "utf8").split("\n").filter((l) => /const safeWhy = /.test(l)).join().trim() === "const safeWhy = wake.ownerWhy(scr)" && /tell: `la saisie n'est pas revenue après le \/clear : \$\{wake\.ownerWhy\(ready\)\} ; la session neuve attend sans sa phrase`/.test(readFileSync(join(PKG, "bin", "relay.mjs"), "utf8")),
 	}
 	check("A163 a permission dialog at the bottom of a screen with no input box says who must act, read by its own lines and never by the word, quoting no line of the screen; any other shape keeps today's words, and nothing typed is decided by it",
 		Object.values(ok163).every(Boolean), Object.entries(ok163).map(([k, v]) => `${k}=${v}`).join("; "))
