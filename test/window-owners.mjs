@@ -1,6 +1,6 @@
 // WHO IS ABOVE A PROCESS: the /proc walk shared by test/mutate.mjs (a batch of mutants must run ORPHANED) and bin/boot.mjs --prove-red
 // (a run of the real suite needs a session ABOVE it). One walk, so the two cannot disagree about what "above" means. Behaviour moved from
-// mutate.mjs unchanged. boot.mjs loads this file only on its --prove-red path (a fixture or a field tree without test/ must still boot).
+// mutate.mjs unchanged. boot.mjs loads this file only on its --prove-red path (a copy of the repo without test/ must still boot).
 import { readFileSync, readlinkSync } from "node:fs"
 import { basename } from "node:path"
 
