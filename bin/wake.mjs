@@ -1295,11 +1295,12 @@ export function notifyOwner(root, cfg, agent, what, burst) {
 }
 
 /**
- * Does the RUNTIME keep a record of this session - <config>/sessions/<pid>.json, the file who.mjs's turnOf reads its
- * status from (#native-path)? true / false, or null when it cannot say. false only on a POSITIVE absence (ENOENT).
- * The lookup is turnOf's own; it is not imported because who.mjs is the bus and is out of bytes (A22).
+ * The runtime's record of this session - <config>/sessions/<pid>.json, the file who.mjs's turnOf reads its status from
+ * (#native-path): { rec, mine } (`mine` false when it is another process's, by its start tick), false on a POSITIVE
+ * absence (ENOENT), null when it cannot say. ONE reader: runtimeRecord and runtimeWaiting both ask it, so the lookup and
+ * the start-tick test exist once. The lookup is turnOf's own; it is not imported because who.mjs is the bus and is out of bytes (A22).
  */
-export function runtimeRecord(pid) {
+function runtimeRead(pid) {
 	let env = []
 	try { env = readFileSync(`/proc/${pid}/environ`, "utf8").split("\0") } catch { return null }
 	const val = (k) => (env.find((e) => e.startsWith(`${k}=`)) || "").slice(k.length + 1)
@@ -1312,11 +1313,27 @@ export function runtimeRecord(pid) {
 	// a record left by a DEAD session under a pid reused since is no record of this one (turnOf's own test, review #19 §8)
 	let tick = null
 	try { const st = readFileSync(`/proc/${pid}/stat`, "utf8"); tick = st.slice(st.lastIndexOf(") ") + 2).split(" ")[19] } catch {}
-	return !(rec && rec.procStart !== undefined && tick && String(rec.procStart) !== tick)
+	return { rec, mine: !(rec && rec.procStart !== undefined && tick && String(rec.procStart) !== tick) }
+}
+
+/** Does the runtime keep a record of this session? true / false / null, as ever: `mine` for a record, false only on ENOENT. */
+export function runtimeRecord(pid) {
+	const r = runtimeRead(pid)
+	return r === null || r === false ? r : r.mine
+}
+
+/**
+ * Is this session stopped on a dialog - its own record, `status: "waiting"`, THIS process's? true only then: no record, an
+ * unreadable one, another process's, any other status is false, never a guess. Read in the 2.1.283 binary; NOT seen
+ * written by a main session in 2.1.35x.
+ */
+export function runtimeWaiting(pid) {
+	const r = runtimeRead(pid)
+	return !!r && r.mine && !!r.rec && r.rec.status === "waiting"
 }
 
 export function wakeAgent(root, agent, pid, { dryRun = false, wins, turn = null, cfg = null, lookup = null, sendText = null,
-	allowClear = true, confirmMs = FRESH_CONFIRM_MS, fresh = {}, started = runtimeRecord, screen = screenAtRest, watcher = false, onTyping = null } = {}) {
+	allowClear = true, confirmMs = FRESH_CONFIRM_MS, fresh = {}, started = runtimeRecord, waiting = runtimeWaiting, screen = screenAtRest, watcher = false, onTyping = null } = {}) {
 	const prev = lastWake(root, agent)
 	// THE QUIET PERIOD GUARDS A RING THAT HAS NOT WORKED YET - not every ring. A recipient that took a turn AFTER the
 	// last ring and is idle again has consumed it: a second message within 120 s was swallowed and nothing ever retried
@@ -1325,7 +1342,15 @@ export function wakeAgent(root, agent, pid, { dryRun = false, wins, turn = null,
 	// Rule 6 FIRST (review #16 §6): a session mid-turn was told "no turn taken since" by the quiet check below - the
 	// right outcome for the wrong reason, and the reason is what the sender reads. Nothing is recorded, so the next hook
 	// that fires looks again instead of waiting out QUIET_MS for a ring that never happened.
-	if (turn && turn.state === "busy") return { agent, pid, sent: false, busy: true, turn: "busy", why: `mid-turn, not rung (${turn.why})` }
+	// A transcript that ends on a tool call is also a session stopped on a permission dialog: the runtime's own record says which
+	// (`waiting`). Still not rung, still `busy` (its Stop delivers once the dialog is answered); only the words tell the sender
+	// that nobody moves until the owner answers. `waitingFor` is the runtime's text and is not quoted.
+	if (turn && turn.state === "busy") {
+		let dialog = false
+		try { dialog = waiting(pid) === true } catch {}
+		return { agent, pid, sent: false, busy: true, turn: "busy", why: dialog
+			? `mid-turn, not rung - a dialog waits for the owner to answer it, and nothing moves until then (${turn.why})` : `mid-turn, not rung (${turn.why})` }
+	}
 	// 🔴 NEVER TYPE INTO A SESSION THAT HAS NOT STARTED. A field, 2026-10-11: two experts launched into folders Claude
 	// Code had never opened sat at its trust dialog, whose default is "❯ No, exit"; the leader's Stop hook rang them -
 	// turn `unknown`, rung as before - and the Enter answered the dialog: both sessions exited, no transcript. Measured

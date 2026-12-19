@@ -16708,4 +16708,68 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		`${names162.join("; ")}; ` + `${Object.keys(legs162).map(text162).join(" | ")}`)
 }
 
+// A164 — A SESSION STOPPED ON A DIALOG IS NOT "WORKING" (`exchange/waiting-status/BRIEF-next-change.md`, cause 2). A turn halted
+// on a permission dialog ends its transcript on a tool call, so `readTurn` says busy and the sender read "mid-turn": it is
+// working. Its runtime record says `status: "waiting"`. ONE VARIABLE: that record's `status`, on the same transcript, the same
+// pid, the same ring. `waiting` -> still not rung, still `busy` (its Stop delivers once the dialog is answered), the WORDS say
+// a dialog waits for the owner. Any other state of the record keeps today's words byte for byte. In every case nothing is typed
+// and nothing is recorded. The record is the runtime's own text for `waitingFor`: it carries a marker here, and the words
+// must never quote it. NOT MEASURED here: that a main session's dialog writes `waiting` in 2.1.35x (read in the 2.1.283 binary).
+{
+	const wk164 = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href)
+	const r164 = mkdtempSync(join(tmpdir(), "comm-attack-dialog-"))
+	atExit(() => { try { rmSync(r164, { recursive: true, force: true }) } catch {} })
+	const cfg164 = join(r164, "cfg"), sess164 = join(cfg164, "sessions"), root164 = join(r164, "root")
+	mkdirSync(sess164, { recursive: true }); mkdirSync(root164, { recursive: true })
+	const at164 = new Date(Date.now() - 3 * 3600_000).toISOString()
+	const row164 = (type, message) => ({ type, timestamp: at164, message })
+	const asTool = row164("assistant", { role: "assistant", model: "claude-opus-5", stop_reason: "tool_use", content: [{ type: "tool_use", text: "x" }] })
+	const asEnd = row164("assistant", { role: "assistant", model: "claude-opus-5", stop_reason: "end_turn", content: [{ type: "text", text: "x" }] })
+	const toRows = (rows) => rows.map((r) => JSON.stringify(r)).join("\n") + "\n"
+	const trBusy = join(r164, "busy.jsonl"), trIdle = join(r164, "idle.jsonl")
+	writeFileSync(trBusy, toRows([row164("user", { role: "user", content: "do it" }), asTool]))
+	writeFileSync(trIdle, toRows([row164("user", { role: "user", content: "do it" }), asEnd, { type: "system", subtype: "stop_hook_summary", timestamp: at164 }, { type: "system", subtype: "turn_duration", timestamp: at164 }]))
+	const env164 = { ...process.env, CLAUDE_CONFIG_DIR: cfg164 }; delete env164.CLAUDE_COMM_AGENT
+	const kid164 = spawn("sleep", ["30"], { detached: true, stdio: "ignore", env: env164 })
+	atExit(() => { try { process.kill(-kid164.pid) } catch {} })
+	const pid164 = kid164.pid
+	let tick164 = null
+	for (const until = Date.now() + 4000; Date.now() < until && !tick164; ) tick164 = startTickOf(pid164)
+	const MARK = "MARKER-rm-rf-from-the-screen"
+	const putRec = (rec) => { const f = join(sess164, `${pid164}.json`); if (rec === null) rmSync(f, { force: true }); else writeFileSync(f, typeof rec === "string" ? rec : JSON.stringify({ pid: pid164, procStart: tick164, statusUpdatedAt: Date.now() - 120_000, ...rec })) }
+	const wins164 = [{ sock: "/tmp/kitty-attack-164", id: 5, shellPid: 1, fg: [pid164] }]
+	const ask164 = (rec, tr, dryRun = false) => {
+		putRec(rec)
+		const typed = [], turn = wk164.readTurn(pid164, () => ({ ok: true, transcript: tr }))
+		const r = wk164.wakeAgent(root164, "app", pid164, { dryRun, wins: wins164, turn, sendText: (_w, t) => { typed.push(t); return { status: 0, stderr: "" } } })
+		return { r, turn, typed, recorded: existsSync(join(root164, ".comm", "wake", "app.json")) }
+	}
+	const dialogWords = /a dialog waits for the owner to answer it/
+	const oldWords = (x) => x.r.why === `mid-turn, not rung (${x.turn.why})`
+	const nothing = (x) => x.typed.length === 0 && !x.recorded && x.r.sent === false
+	const stillBusy = (x) => x.r.busy === true && x.r.turn === "busy"
+	let wait, busy, other, none, torn, shell, idleW, started164
+	if (tick164) {
+		wait = ask164({ status: "waiting", waitingFor: MARK }, trBusy)            // the red case
+		busy = ask164({ status: "busy" }, trBusy)                                  // same everything, status moved
+		other = ask164({ status: "waiting", waitingFor: MARK, procStart: "1" }, trBusy)   // another process's record
+		none = ask164(null, trBusy)
+		torn = ask164("{not json", trBusy)
+		shell = ask164({ status: "shell" }, trBusy)
+		idleW = ask164({ status: "waiting", waitingFor: MARK }, trIdle, true)       // an idle turn is not this branch
+		putRec({ status: "waiting", waitingFor: MARK }); started164 = wk164.runtimeRecord(pid164)
+	}
+	const armed = !!tick164 && !!wait && wait.turn.state === "busy" && busy.turn.state === "busy" && idleW.turn.state === "idle"
+	const redOk = armed && dialogWords.test(wait.r.why) && stillBusy(wait) && nothing(wait) && !wait.r.why.includes(MARK) && wait.r.why.includes(wait.turn.why)
+	const controlsOk = armed && oldWords(busy) && stillBusy(busy) && nothing(busy) && !dialogWords.test(busy.r.why) &&
+		[other, none, torn, shell].every((x) => oldWords(x) && stillBusy(x) && nothing(x)) &&
+		idleW.r.dryRun === true && !idleW.r.busy && idleW.typed.length === 0 && !dialogWords.test(idleW.r.why || "") && started164 === true
+	check("A164 a session stopped on a dialog is told as that, not as working: its own runtime record, `waiting`, and nothing else",
+		redOk && controlsOk,
+		!armed ? `NOT ARMED: no stand-in process or no turn read (tick=${tick164}, busy turn=${wait && wait.turn.state}, idle turn=${idleW && idleW.turn.state})`
+		: `a tool-call transcript, one pid, the record's status the only variable: waiting -> "${wait.r.why.slice(0, 90)}" busy=${wait.r.busy} typed=${wait.typed.length} recorded=${wait.recorded} marker quoted=${wait.r.why.includes(MARK)}; ` +
+		`CONTROLS keep today's words byte for byte: busy=${oldWords(busy)}, a waiting record of another process=${oldWords(other)}, no record=${oldWords(none)}, an unreadable record=${oldWords(torn)}, 'shell'=${oldWords(shell)}; ` +
+		`an IDLE turn with a waiting record still goes on to ring=${idleW.r.dryRun === true} (typed ${idleW.typed.length}); runtimeRecord on a waiting record still true=${started164}`)
+}
+
 finish(null)
