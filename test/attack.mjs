@@ -6456,6 +6456,10 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		// ITS OWN WORD, NOT TAKEN, DOES NOT STAY: /clear with its Enter lost, then the prompt with every Enter lost
 		clearStuckErased: rec("clearStuck").relayed === false && /^\/clear\r\x15+$/.test(keys("clearStuck") || "") && /not confirmed/.test(why("clearStuck")) && !!S95.clearStuck.boxAfter && S95.clearStuck.boxAfter.ok === true,
 		sayStuckErased: rec("sayStuck").relayed === false && (keys("sayStuck") || "").startsWith(`/clear\r${say("sayStuck")}\r\r\x15`) && /no user row carrying it/.test(why("sayStuck")) && !!S95.sayStuck.boxAfter && S95.sayStuck.boxAfter.ok === true,
+		// A166's watcher half, on the real watcher: a refusal AFTER the /clear carries the fresh session's sentence (its `say`, the new transcript
+		// beside it); the relay that relayed carries none. The reaper's half, and what the bus does with it, is A166's own.
+		sayStuckFreshNote: rec("sayStuck").relayed === false && typeof rec("sayStuck").new_transcript === "string" && typeof rec("sayStuck").fresh_note === "string" &&
+			rec("sayStuck").fresh_note.includes(say("sayStuck")) && !("fresh_note" in rec("nominal")),
 	} : {}
 	check("A113a a relay clears the bus's own text from its box and goes on - and a person's words after a bell still refuse it",
 		!!b95 && Object.values(ok113).every(Boolean),
@@ -16870,6 +16874,100 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		: `peer's transcript ends on a tool call, one pid, the record's status the only variable (same waitingFor): waiting -> exit ${wait.code} typed ${wait.typed.length} recorded=${wait.recorded} "${wait.out.slice(0, 110).trim()}" marker quoted=${wait.out.includes(MARK)}; ` +
 		`CONTROLS say today's sentence (its age masked), exit 3, nothing typed or recorded: busy=${today(busy)}, another process's record=${today(other)}, no procStart=${today(noStart)}, no record=${today(none)}, unreadable=${today(torn)}, ` +
 		`a wake without the export, record waiting=${today(oldWait)}; POSITIVE CONTROL, the same waiting record on a peer AT REST -> exit ${atRest.code}, typed ${atRest.typed.length}, recorded=${atRest.recorded}`)
+}
+
+// A166 — THE SESSION A /clear MADE IS TOLD, ONCE, WHEN ITS RELAY ENDED WITHOUT PROVING ITS FIRST PROMPT (`exchange/waiting-status/BRIEF-next-change.md`,
+// cause 3; `exchange/relay-fresh-told/BRIEF.md`). A99 tells the session that ARMED the relay; after the /clear that session no longer
+// exists, and a relay refused AFTER it matched nobody. relay.mjs now writes `fresh_note` into any end of a record that holds `new_transcript`
+// (a refusal, a crash, the keeper's or the reaper's - the REAPER here, for real: `relay.mjs --reap`), and the bus's own Stop hook hands it to
+// the Stop whose transcript IS `new_transcript`. It wakes nobody: only a fresh session started by something else hears it.
+// ONE VARIABLE, the same record: which transcript the Stop carries (the arming one: A99's sentence, unchanged; the new one: this sentence;
+// a third one: nothing). CONTROLS, one thing each away: the relay that did relay, one still running, one already told, a record with no
+// `new_transcript` (the /clear never proved) or no `fresh_note` (written by a relay.mjs without this change): nothing said to the new
+// transcript. NOT ARMED unless the arming's own transcript is still told A99's sentence and the new one's note is block-able at all.
+{
+	const r166 = mkdtempSync(join(tmpdir(), "comm-attack-freshtold-"))
+	atExit(() => { try { rmSync(r166, { recursive: true, force: true }) } catch {} })
+	mkdirSync(join(r166, ".comm", "bin"), { recursive: true })
+	for (const a of ["leader", "db"]) mkdirSync(join(r166, ".comm", "inbox", a), { recursive: true })
+	mkdirSync(join(r166, ".comm", "relay"), { recursive: true })
+	mkdirSync(join(r166, "db"), { recursive: true })
+	const told166 = join(r166, "told.txt")
+	writeFileSync(join(r166, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", db: "db" }, notify: ["sh", "-c", 'printf "%s\\n" "$1" >> "$0"', told166] }))
+	for (const f of ["comm.mjs", "who.mjs"]) cpSync(join(PKG, "bin", f), join(r166, ".comm", "bin", f))
+	// hermetic, as A129: a kitten that logs and fails stands in for the owner's windows
+	const bin166 = join(r166, "fakebin")
+	mkdirSync(bin166, { recursive: true })
+	writeFileSync(join(bin166, "kitten"), `#!/bin/sh\nexit 1\n`, { mode: 0o755 })
+	const B166 = join(r166, ".comm", "bin", "comm.mjs"), REC = join(r166, ".comm", "relay", "leader.json")
+	const env166 = { ...process.env, PATH: `${bin166}:${process.env.PATH}`, CLAUDE_COMM_RUNTIME: join(r166, "runtime") }
+	delete env166.CLAUDE_COMM_AGENT
+	const T_ARM = join(r166, "armed.jsonl"), T_NEW = join(r166, "fresh.jsonl"), T_THIRD = join(r166, "third.jsonl")
+	const MARK = "SCREEN-OR-MESSAGE-MARK-166"
+	const SAY = "Read HANDOFF.md, then continue the migration where it stopped"
+	const deadPid = Number(spawnSync(process.execPath, ["-e", "console.log(process.pid)"], { encoding: "utf8" }).stdout.trim())
+	const armedAt = new Date(Date.now() - 120_000).toISOString()
+	const orphan = (o) => ({ agent: "leader", session: deadPid, window: 7, transcript: T_ARM, say: SAY, armed_at: armedAt, relay_pid: deadPid, relayed: null,
+		phase: "typing the first prompt", clear: { at: armedAt, typed: true, cleared: true }, keys_sent: { kinds: ["/clear"], enter_after_prompt: false },
+		screen: [MARK], ...o })
+	const recNow = () => { try { return JSON.parse(readFileSync(REC, "utf8")) } catch { return {} } }
+	const plant = (o) => { rmSync(REC, { force: true }); writeFileSync(REC, JSON.stringify(o, null, 1) + "\n") }
+	const reap = (o) => {
+		plant(orphan(o))
+		const r = spawnSync(process.execPath, [join(PKG, "bin", "relay.mjs"), "--reap", r166], { encoding: "utf8", env: env166, timeout: 30000 })
+		return { status: r.status, rec: recNow() }
+	}
+	// THE WRITER, for real: a reaper ending an orphaned record, with and without the /clear proved; a long, dirty `say`
+	const withNew = reap({ new_transcript: T_NEW })
+	const noNew = reap({})
+	const nullNew = reap({ new_transcript: null })
+	const dirty = reap({ new_transcript: T_NEW, say: `${"a".repeat(790)}\u001b[31m` })
+	const note166 = typeof (withNew.rec || {}).fresh_note === "string" ? withNew.rec.fresh_note : ""   // "" when absent: a red run must not throw
+	const stop166 = (transcript, active = true) => {
+		const r = spawnSync(process.execPath, [B166, "hook", "stop", "--agent-root", r166], { cwd: r166, env: env166, encoding: "utf8", timeout: 10000,
+			input: JSON.stringify({ hook_event_name: "Stop", stop_hook_active: active, transcript_path: transcript }) })
+		let j = null
+		try { j = JSON.parse(r.stdout) } catch {}
+		return { block: !!j && j.decision === "block", reason: (j && j.reason) || "", status: r.status, hung: r.error ? r.error.code : null }
+	}
+	const ended = withNew.rec
+	const OLD = /YOUR RELAY DID NOT HAPPEN/, FRESH = /DID NOT PROVE ITS FIRST PROMPT/
+	// THE VARIABLE: the same ended record, the Stop's transcript
+	plant(ended); const toldArm = stop166(T_ARM), armRec = recNow()
+	plant(ended); const toldNew = stop166(T_NEW), newRec = recNow(), againNew = stop166(T_NEW)
+	plant(ended); const third = stop166(T_THIRD), thirdRec = recNow()
+	// CONTROLS
+	plant({ ...ended, relayed: true }); const relayed = stop166(T_NEW)
+	plant({ ...ended, relayed: null, ended_at: undefined }); const running = stop166(T_NEW)
+	plant({ ...ended, told_at: ended.ended_at }); const selfTold = stop166(T_NEW)
+	plant(noNew.rec); const noNewStop = stop166(T_NEW), noNewArm = stop166(T_ARM)
+	const olderWriter = { ...ended }; delete olderWriter.fresh_note
+	plant(olderWriter); const olderStop = stop166(T_NEW), olderRec = recNow()
+	plant({ ...ended, fresh_note: 42 }); const notString = stop166(T_NEW)
+	const ok166 = {
+		armed: toldArm.block && OLD.test(toldArm.reason) && !FRESH.test(toldArm.reason) && !!armRec.told_at && toldNew.block,
+		writerEnds: withNew.rec.relayed === false && !!withNew.rec.ended_at && note166 !== "" && note166.includes(armedAt) && note166.includes(SAY) && FRESH.test(note166)
+			&& note166.includes(".comm/relay/leader.json"),
+		writerNeverTheScreen: !note166.includes(MARK) && !note166.includes(withNew.rec.refused || "\u0000"),
+		writerNoNewNoNote: noNew.rec.relayed === false && !("fresh_note" in noNew.rec) && nullNew.rec.relayed === false && !("fresh_note" in nullNew.rec),
+		writerBounded: typeof dirty.rec.fresh_note === "string" && dirty.rec.fresh_note.length < 1000 && !/[\u0000-\u001f\u007f]/.test(dirty.rec.fresh_note) && dirty.rec.fresh_note.includes("a".repeat(400)) && !dirty.rec.fresh_note.includes("a".repeat(401)),
+		toldNew: toldNew.block && FRESH.test(toldNew.reason) && toldNew.reason.includes(SAY) && !OLD.test(toldNew.reason) && !/without the \/clear/.test(toldNew.reason) && !!newRec.told_at,
+		onceOverTwoStops: !againNew.block,
+		thirdNever: !third.block && !thirdRec.told_at,
+		armingOldSentence: toldArm.reason.includes("without the /clear") && toldArm.reason.includes(armedAt),
+		relayedSilent: !relayed.block, runningSilent: !running.block, selfToldSilent: !selfTold.block,
+		noNewTranscriptSilent: !noNewStop.block && noNewArm.block && OLD.test(noNewArm.reason),
+		olderWriterSilent: !olderStop.block && !olderRec.told_at, notStringSilent: !notString.block,
+		boundedByBus: true,
+	}
+	// the bus cuts what it prints: a 5 000-character note says at most 1 200 of it
+	plant({ ...ended, fresh_note: "x".repeat(5000) }); const long = stop166(T_NEW)
+	ok166.boundedByBus = long.block && long.reason.length < 1300
+	const armed166 = withNew.status === 0 && toldArm.hung === null && toldNew.hung === null
+	check("A166 the session a /clear made is told once when its relay ended without proving its first prompt: the Stop's transcript the only variable",
+		armed166 && Object.values(ok166).every(Boolean),
+		!armed166 ? `NOT ARMED: the reaper exit ${withNew.status}, the hook hung ${toldArm.hung}/${toldNew.hung}`
+		: Object.entries(ok166).map(([k, v]) => `${k}=${v}`).join("; ") + `; the new transcript's Stop -> "${toldNew.reason.slice(0, 90)}…"; the arming's -> "${toldArm.reason.slice(0, 60)}…"; third -> block=${third.block}; again -> block=${againNew.block}`)
 }
 
 finish(null)

@@ -234,6 +234,18 @@ function reached(rec) {
 	return { where, typed }
 }
 
+/** WHAT THE FRESH SESSION IS TOLD when its relay ended after the /clear without proving its first prompt (comm.mjs, untoldRelay: read at
+ *  that session's Stop, said once). Written here, into the record, so the bus carries no sentence of it. TRUE FOR EVERY END after
+ *  `new_transcript` is written - a refusal at any step, a crash, the keeper's or the reaper's: the /clear happened, and the prompt was not
+ *  PROVED to have reached the session (it may be lost, in the box, or taken late). Only fixed words, the arming's time, the agent's name from
+ *  the roster, and its own `say` - one line, control characters out, cut at 400. Never a screen, never a reason string, never a message. */
+const freshNote = (rec, agent) => {
+	const say = String(rec.say ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim()
+	return { fresh_note: `A RELAY OF YOURS CLEARED THIS SESSION AND DID NOT PROVE ITS FIRST PROMPT. The relay armed at ${rec.armed_at} typed its /clear: ` +
+		`this is the fresh session. It ended before it could prove that its first prompt reached you. If you have had that prompt, there is nothing ` +
+		`to do. If you have not, it said: "${say.length > 400 ? `${say.slice(0, 400)}...` : say}". Its record: .comm/relay/${agent}.json` }
+}
+
 const argv0 = (pid) => { try { return basename(readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0")[0] || "") } catch { return "" } }
 const ppidOf = (pid) => {
 	try { const st = readFileSync(`/proc/${pid}/stat`, "utf8"); return Number(st.slice(st.lastIndexOf(")") + 2).split(" ")[1]) || 0 } catch { return 0 }
@@ -310,7 +322,7 @@ if (ARGV[0] === "--after-turn") {
 		try { writeRecord(statePath, next) } catch {}
 		return next
 	}
-	let held = null, cfgNow = null
+	let held = null, cfgNow = null, freshT = null   // freshT: the new transcript, once the /clear is proved (written to the record with `phase`)
 	const rootOf = dirname(dirname(dirname(statePath)))
 	try { cfgNow = JSON.parse(readFileSync(join(rootOf, ".comm", "config.json"), "utf8")) } catch {}
 	// 🔴 A REFUSAL FROM AN IDLE SESSION REACHES NOBODY INSIDE IT: its turn is over, so no Stop hook will ever read this record.
@@ -320,7 +332,7 @@ if (ARGV[0] === "--after-turn") {
 	let ending = false
 	const stop = ({ tell, tellOwner, ...o }, code = 1) => {
 		ending = true
-		const end = { ...o, relayed: false, relay_pid: null, ended_at: now() }
+		const end = { ...o, ...(freshT ? freshNote(st, st.agent) : {}), relayed: false, relay_pid: null, ended_at: now() }
 		const ended = note(end)
 		// LOGGED EVEN WHEN NOT WRITTEN (the third review, F4): every relay that does not happen is logged - here from what this
 		// watcher knows, `unwritten` saying why its record does not hold it
@@ -445,6 +457,7 @@ if (ARGV[0] === "--after-turn") {
 		stop({ refused: `${c.why} - the first prompt was NOT typed`, typed: c.typed ? ["/clear"] : [], ...(e && e.presses ? { erased_own: { erased: e.erased, presses: e.presses } } : {}) })
 	}
 	const fresh = lookup(me)
+	freshT = fresh.ok && typeof fresh.transcript === "string" && fresh.transcript ? fresh.transcript : null
 	phase("waiting for its box after the /clear", { new_transcript: fresh.ok ? fresh.transcript : null })
 	// 6. the prompt box back and empty, then the first prompt, proved by the new transcript
 	let ready = null
@@ -571,7 +584,7 @@ function reapOne(root, cfg, agent, recordPath, by, { quiet = false, how = null, 
 		let err = ""
 		try { err = readFileSync(errPathOf(recordPath), "utf8").split("\n").filter((l) => l.trim()).slice(-8).join("\n").slice(-1500) } catch {}
 		const r = reached(rec), seen = now(), gone = !sessionLives(rec.session)
-		const out = { ...rec, relayed: false, relay_pid: null, ended_at: seen,
+		const out = { ...rec, ...(typeof rec.new_transcript === "string" && rec.new_transcript ? freshNote(rec, agent) : {}), relayed: false, relay_pid: null, ended_at: seen,
 			refused: gone ? `its session (pid ${rec.session ?? "?"}) is gone, and its watcher with it - nobody waits on this relay`
 				: `its watcher (pid ${rec.relay_pid ?? "none"}) ${how || "is gone"} and wrote nothing about why, ${r.where} - ${r.typed.en}. Nothing was retried`,
 			died: { seen_at: seen, by, pid: rec.relay_pid ?? null, ...(how ? { how } : {}), ...(err ? { stderr: err } : {}), ...(gone ? { session_gone: true } : {}) } }
