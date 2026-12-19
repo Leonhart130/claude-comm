@@ -818,7 +818,10 @@ a une session au-dessus de lui ; `boot --prove-red` ne refuse pas le cas inverse
 orpheline, autant qu'on puisse le lire : sa ligne `LANCEMENTS.tsv` ne dit pas `setsid -f`, et sa sortie finit par `borne exit 0`, la
 ligne qu'imprime l'appel `borne` du shell de session (lu, pas reconstitué). Relancée ainsi à 02h22 (`exchange/prove-red-12-10b/`) : verte, 4 321 s, pic 1 399 Mo, même HEAD `d2bda62`, seul le lancement avait changé.
 
-**Le remède, en garde (nommé, pas encore construit)** : `boot.mjs --prove-red` refuse avant de copier quoi que ce soit quand aucun
-`claude` ni `kitty` n'est parmi ses ancêtres (la même marche dans `/proc` que `mutate`, sans `sessionPid()`), et imprime la forme à
-taper. Son bras : un `--prove-red` lancé en `setsid -f` sort en 2 et n'écrit rien ; le même dans un Bash de session passe le contrôle.
-En attendant : **la règle `setsid -f` vaut pour les lots de mutants, jamais pour la porte ni pour `--prove-red`.**
+**Le remède, en garde, construit le 2026-12-19** (`8bf8531`, `ac5b11e`, `6111e3a`) : `boot.mjs --prove-red` sort en 2, avant d'écrire, de copier ou
+de lancer quoi que ce soit, quand il lancerait la suite réelle (pas de `--only`, ou un `--only` qui choisit un des deux bras ci-dessus) sans un
+`claude` ET un `kitty` au-dessus de lui ; il dit ce qu'il a trouvé et la ligne à taper. Si la marche dans `/proc` ne peut pas conclure, il refuse
+aussi, et nomme ce qui n'a pas pu être lu au lieu d'accuser le lancement. Un `--only` d'un autre bras reste permis en orphelin. La marche est celle
+de `mutate` (`test/window-owners.mjs`). Son bras : « prove-red: an orphaned run of the real suite is refused before it writes ». Nommé, pas
+construit : un `claude -p` lancé depuis le Bash d'une session passe la garde et laisse A59 sans sa fenêtre.
+**La règle reste : `setsid -f` vaut pour les lots de mutants, jamais pour la porte ni pour `--prove-red` entier.**

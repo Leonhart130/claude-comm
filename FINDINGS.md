@@ -6682,6 +6682,8 @@ read in `exchange/ram-4`'s baseline output (`/tmp/comm-mutate-2Oz5B0/baseline.tx
    HIS window, which three callers type into or split. The first build of this round demanded the session; that armed S2. **Now: `mutate`
    refuses a batch holding any mutant when a `claude` or a `kitty` is among its ancestors (the /proc walk, no `sessionPid()`), with no
    override, and prints the `setsid -f ... borne` line to type.** `--baselines N` alone may run under a session and says which world.
+   The same walk (`test/window-owners.mjs`) guards `boot.mjs --prove-red` the other way round since 2026-12-19: it refuses to run the real suite
+   with no `claude` and `kitty` above it (`LESSONS.md` §26).
    **The cost, named: those seven arms are red in an orphaned baseline, so a mutant aimed at one is UNJUDGEABLE** (printed, never a pass,
    never a red). The verdict is per arm, against the batch's baselines, the red arms read from the output (not listed in the tool).
 3. **`KITTY_*` in the suites' environment** (`LESSONS.md` §21 (1)). Kept BY NAME with inert values (`KITTY_PID=none` since round 2 - see 5 -, `KITTY_WINDOW_ID=0`,
