@@ -578,6 +578,26 @@ const isTopRule = (l) => isRule(l) || /^─{10,} .*\S ─+$/.test(plain(l).trim(
 // AT COLUMN 0, as Claude Code draws its edges: an indented one is somebody's text - a capture pasted in a draft, quoted in a
 // transcript above a dialog - and read trimmed it made the lines under it the bus's, and an erase took a person's (the review of #more-edge)
 const moreIn = (l, arrow) => { const m = new RegExp(`^─{2,} ${arrow} (\\d+) more ─{2,}${arrow === "↑" ? "(?: .*\\S ─+)?" : ""}$`).exec(plain(l).trimEnd()); return m ? Number(m[1]) : 0 }
+// A PERMISSION DIALOG, read by its own lines at the BOTTOM of a screen with no input box, never by the word "permission" (a person's
+// prose about dialogs is on screens at rest). Measured ONCE, 12-09 (exchange/permission-dialog/RESULT.md: a Bash dialog from a sub-agent,
+// plain lines, no cursor or ANSI kept): `Do you want to proceed?`, `❯ 1. Yes`, `2. No`, last of all `Esc to cancel · Tab to amend ...`.
+// So: the last line starts `Esc to cancel`, above it two or more numbered options whose first is the selected `❯ 1. Yes`, above them a
+// question ending in `?` (checked, never quoted). Blank lines are skipped (the recording kept none; a real screen may draw some). Anything else - an Edit/Write
+// dialog, a main session's, a narrow window, none of them recorded - is NOT recognised and keeps the old words: only WORDS change here,
+// never whether anything is typed. It runs only where no box was found, so a dialog quoted above a real box never reaches it.
+// NO LINE OF THE SCREEN IS QUOTED: the words are fixed. A screen a command may have drawn put its text in a notification, and a quoted
+// question was sometimes not the question (a wrapped one, a file name cut by a filter): the review of 2ba740c, S1 and S2.
+function permissionDialog(lines) {
+	const p = lines.map(plain).filter((l) => l.trim())
+	let i = p.length - 1
+	if (i < 2 || !/^\s*Esc to cancel\b/.test(p[i])) return false
+	let n = 0, first = ""
+	for (i--; i >= 0 && /^\s*(?:❯\s*)?\d+\.\s+\S/.test(p[i]); i--) { n++; first = p[i] }
+	if (n < 2 || i < 0 || !/^\s*❯\s*1\.\s+Yes\b/.test(first) || !/\?\s*$/.test(p[i])) return false
+	return true
+}
+/** What the OWNER is told of a screen that is not at rest: fixed French words for a box with text and for a permission dialog; any other `why` holds no screen text (a constant or a count). */
+export const ownerWhy = (scr) => scr.typed ? "du texte est sur sa ligne de saisie" : scr.dialog === "permission" ? "une boîte de permission attend la réponse du propriétaire" : scr.why
 /** { ok: true } when the screen shows Claude Code's input box at the bottom, empty; else { ok: false, why }. */
 // THE CURSOR, kitten @ get-text --add-cursor: `\e[?25h\e[ROW;COLH` after the text, the same picture, then a blink or shape setting in
 // one form or another. Claude Code puts the terminal's cursor where its input cursor is (measured 2.1.325, a pane 205 wide: the bell
@@ -604,7 +624,10 @@ export function promptAtRest(screen) {
 		if ((/^❯[  ]/.test(plain(lines[i])) || plain(lines[i]) === "❯") && isTopRule(lines[i - 1])) { top = i; break }
 		if ((above = moreIn(lines[i - 1], "↑"))) { top = i; break }
 	}
-	if (top < 0) return { ok: false, why: "no input box on screen (a dialog, a menu, or not Claude Code's prompt)" }
+	if (top < 0) {
+		return permissionDialog(lines) ? { ok: false, dialog: "permission", why: "no input box on screen: a permission dialog is waiting for the owner to answer it" }
+			: { ok: false, why: "no input box on screen (a dialog, a menu, or not Claude Code's prompt)" }
+	}
 	let bottom = -1, belowHidden = 0
 	for (let j = top + 1; j < lines.length; j++) if (isRule(lines[j]) || (belowHidden = moreIn(lines[j], "↓"))) { bottom = j; break }
 	if (bottom < 0) return { ok: false, why: "the input box has no lower edge on screen" }
@@ -1349,7 +1372,7 @@ export function wakeAgent(root, agent, pid, { dryRun = false, wins, turn = null,
 	const kept = own ? [own.cut && `cut (rows ${rest.rows}, ${own.bells} whole bell(s), ${String(rest.text || "").length} chars)`, mayHide(rest) && `mayHide (rows ${rest.rows}, hiddenAbove ${rest.hiddenAbove || 0})`, rest.hiddenBelow > 0 && `hiddenBelow ${rest.hiddenBelow}`].filter(Boolean) : []
 	const ownUnsent = !!own && !kept.length
 	if (quiet && !own) return quiet
-	if (!rest.ok && !own) return { agent, pid, sent: false, notAtRest: true, ...seen, ...said,
+	if (!rest.ok && !own) return { agent, pid, sent: false, notAtRest: true, ...(rest.dialog ? { ownerWhy: ownerWhy(rest) } : {}), ...seen, ...said,
 		why: `not rung, its input is not at rest: ${rest.typed ? "text is on its input line (a person typing, or a draft left there) - never typed into" : rest.why}` }
 	// ONE CLEAR PER RUN. A Stop hook kills this process after 10 s, and a confirmation may wait 4: a second
 	// clear could be typed and never proved or rung. The agent cleared first takes a turn, and ITS Stop hook
@@ -1429,7 +1452,7 @@ export function wakeAgent(root, agent, pid, { dryRun = false, wins, turn = null,
 			const now = screen(r.win)
 			if (!now.ok) {
 				done(false, { after: "not at rest" })
-				return { agent, pid, sent: false, notAtRest: true, cleared: ring.cleared, clearTyped, clearWhy: ring.clearWhy, ...seen, ...said,
+				return { agent, pid, sent: false, notAtRest: true, ...(now.dialog ? { ownerWhy: ownerWhy(now) } : {}), cleared: ring.cleared, clearTyped, clearWhy: ring.clearWhy, ...seen, ...said,
 					why: `not rung after the clear, its input is not at rest: ${now.typed ? "text is on its input line" : now.why}` }
 			}
 		}
@@ -1465,7 +1488,7 @@ async function keepTrying(root, agent, lookup) {
 	try { mkdirSync(join(root, ".comm", "wake", "trying"), { recursive: true }) } catch {}
 	const c = claimFile(join(root, ".comm", "wake", "trying", `${agent}.json`), `until-rung ${agent}`, rules.maxMs + rules.retryMs + 60_000)
 	if (!c.ok) return
-	let told = false, last = "refused", blockedAt = null, erasedTimes = 0, unlandedTimes = 0, whoFailed = 0
+	let told = false, last = "refused", lastOwner = "refused", blockedAt = null, erasedTimes = 0, unlandedTimes = 0, whoFailed = 0
 	const end = (how) => { if (blockedAt) noteRing(root, { at: new Date().toISOString(), agent, blocked: false, ended: how, afterMs: Date.now() - blockedAt, told }); c.release() }
 	const tell = (what) => { told = true; notifyOwner(root, cfg, agent, what) }
 	for (let wait = Math.min(rules.retryMs, 15_000); ; wait = rules.retryMs) {
@@ -1494,7 +1517,7 @@ async function keepTrying(root, agent, lookup) {
 			if (r.erased && !r.unlanded) erasedTimes++
 			if (r.unlanded) unlandedTimes++
 			if (r.stalled) stalled = true
-			if (r.why) last = r.why
+			if (r.why) { last = r.why; lastOwner = r.ownerWhy || r.why }   // what an agent reads keeps `why`; the owner's notice takes the fixed words
 		}
 		if (blocked && !blockedAt) { blockedAt = Date.now(); noteRing(root, { at: new Date(blockedAt).toISOString(), agent, blocked: true }) }
 		// A SESSION THAT WILL NOT TAKE ITS ENTER is not typed into all night: twice, then a person is told. (Measured: a lone Enter has been taken every time.)
@@ -1504,9 +1527,9 @@ async function keepTrying(root, agent, lookup) {
 		if (erasedTimes >= 2) { tell("sa touche Entrée ne prend pas : deux cloches effacées, le courrier reste dans sa boîte"); return end("gave up: its Enter is not taken") }
 		// NOR ONE WHOSE CTRL+A DOES NOT LAND, twice in a run: its box may hide a line above the bell, and the bus cannot see it
 		if (unlandedTimes >= 2) { tell("sa touche Ctrl+A ne prend pas dans une case qui cache son début : la cloche n'est pas envoyée, le courrier reste dans sa boîte"); return end("gave up: its Ctrl+A does not land") }
-		if (!told && blocked && Date.now() - blockedAt >= rules.notifyAfterMs) tell(`du courrier l'attend et sa fenêtre refuse la cloche depuis ${Math.round((Date.now() - blockedAt) / 60_000)} min : ${last}`)
+		if (!told && blocked && Date.now() - blockedAt >= rules.notifyAfterMs) tell(`du courrier l'attend et sa fenêtre refuse la cloche depuis ${Math.round((Date.now() - blockedAt) / 60_000)} min : ${lastOwner}`)
 		if (Date.now() - t0 >= rules.maxMs) {
-			tell(`la surveillance de sa sonnette s'arrête après ${Math.round((Date.now() - t0) / 60_000)} min, le courrier attend toujours : ${last}`)
+			tell(`la surveillance de sa sonnette s'arrête après ${Math.round((Date.now() - t0) / 60_000)} min, le courrier attend toujours : ${lastOwner}`)
 			return end(`gave up after ${Math.round((Date.now() - t0) / 60_000)} min: ${last}`)
 		}
 	}

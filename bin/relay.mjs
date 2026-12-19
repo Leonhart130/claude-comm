@@ -406,7 +406,7 @@ if (ARGV[0] === "--after-turn") {
 			if (stale.length) stop({ refused: `a guard failed after the wait for the box, so the handoff is not proved: ${stale.join("; ")} - nothing was typed` })
 		}
 		const spent = Date.now() - waitFrom
-		const safeWhy = scr.typed ? "du texte est sur sa ligne de saisie" : scr.why
+		const safeWhy = wake.ownerWhy(scr)
 		if (!scr.ok && spent >= rules.maxMs) stop({ refused: `the prompt is not at rest: ${scr.why} - nothing was typed${spent >= 60_000 ? ` (looked for ${Math.round(spent / 60_000)} min)` : ""}`, screen: scr.tail, tell: safeWhy })
 		if (!told && !scr.ok && spent >= rules.notifyAfterMs) {
 			told = true
@@ -436,7 +436,8 @@ if (ARGV[0] === "--after-turn") {
 	// 6. the prompt box back and empty, then the first prompt, proved by the new transcript
 	let ready = null
 	for (const until = Date.now() + READY_MS; Date.now() < until; nap(250)) { ready = atRest(st.sock, st.window, alt); if (ready.ok) break }
-	if (!ready || !ready.ok) stop({ refused: `cleared, but the prompt did not come back at rest within ${READY_MS / 1000} s (${ready ? ready.why : "never read"}) - the first prompt was NOT typed; the session is fresh and waits`, screen: ready && ready.tail })
+	if (!ready || !ready.ok) stop({ refused: `cleared, but the prompt did not come back at rest within ${READY_MS / 1000} s (${ready ? ready.why : "never read"}) - the first prompt was NOT typed; the session is fresh and waits`, screen: ready && ready.tail,
+		...(ready ? { tell: `la saisie n'est pas revenue après le /clear : ${wake.ownerWhy(ready)} ; la session neuve attend sans sa phrase` } : {}) })
 	phase("typing the first prompt")
 	const a = send(st.say)
 	if (a.status !== 0) stop({ refused: `cleared, but the first prompt could not be typed (send-text exit ${a.status}) - the session is fresh and waits` })
