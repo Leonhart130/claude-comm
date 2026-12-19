@@ -7284,57 +7284,74 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		Object.entries({ ...ok115, ...wording }).map(([k, v]) => `${k}=${v}`).join("; "))
 
 	// A163 - A PERMISSION DIALOG SAYS WHO MUST ACT (the leader, 12-09: a Bash dialog from a sub-agent sat 3.5 h behind "no input box on
-	// screen (a dialog, a menu, ...)", true and no help; exchange/permission-dialog/RESULT.md). WORDS only: `ok` stays false, nothing typed.
+	// screen (a dialog, a menu, ...)", true and no help; exchange/permission-dialog/RESULT.md). WORDS only: `ok` stays false, nothing typed,
+	// and NO LINE OF THE SCREEN is quoted (the review of 2ba740c: a quote leaves the window in a notification, and was not always the question).
 	// The recorded dialog is the TAIL of plain lines (no ANSI, no cursor, no blank line) of ONE Bash dialog; its paths are scrubbed (shape
 	// only: the lines the reader looks at, the last four, are verbatim). Each control moves ONE thing in it, and must read as before.
 	// NOT proved here: an Edit/Write dialog, a main session's, a narrow window, the dialog's real ANSI and cursor tail - never recorded.
+	// CONSTRUCTED screens (invented, never recorded; so named): blankLinesBetween, menuFirstOptionNotYes, escInsideTheLastLine, theTrustDialog's footer.
 	const DLG163 = [" Bash command · from the general-purpose agent", " Run the boot with a self-loop symlink", "╌".repeat(40),
 		" │ S=<scratch>; C=$S/clone; rm $C/STATUS.md && ln -s STATUS.md $C/STATUS.md", " │ && node -e '...' $C/STATUS.md", "╌".repeat(40),
 		" │ Where <scratch>/clone/STATUS.md leads on disk could not be determined (a link or directory on the way could not be", " │ examined, or the links do not resolve)",
 		" Do you want to proceed?", " ❯ 1. Yes", "   2. No", " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"]
-	// 18:03:35Z of the same recording: MY prose about permission dialogs on a screen at rest, the real box under it (verbatim)
-	const PROSE163 = ["  - Screen probe: watching my window for permission dialogs.", "  The relay is armed because context passed 250 k. STATUS.md NEXT is the handoff, committed and pushed.",
-		"✻ Waiting for 3 background agents to finish", "─".repeat(200), "❯ ", "─".repeat(200), "  7d 5 %", "  ⏵⏵ auto mode on · 16 background tasks · ← 2 agents · ↓ to manage"]
+	// sample 18:03:35Z of the same recording (row 21): MY prose about permission dialogs on a screen at rest, the real box under it. Every row
+	// is byte-identical to screens.jsonl (U+00A0 after the prompt kept; the long rows are written as their text and a run of spaces or rules);
+	// there was no path to scrub in it.
+	const PROSE163 = [
+		"  - Screen probe: watching my window for permission dialogs.",
+		"  Each branch merges when its check is clean, then one gate run under borne. The mutate PWD fix starts at the next free slot; its brief is ready.",
+		"  The relay is armed because context passed 250 k. STATUS.md NEXT is the handoff, committed and pushed. Any agent report that arrives first will cancel it, as happened earlier.",
+		"✻ Waiting for 3 background agents to finish",
+		" ".repeat(165) + "✔ Update installed · /restart to apply",
+		"─".repeat(205),
+		"❯\u00a0",
+		"─".repeat(205),
+		"  7d 5 %",
+		"  ⏵⏵ auto mode on · 16 background tasks · ← 2 agents · ↓ to manage",
+		"  ● main",
+		"  ◯ general-purpose  Waiting on run.sh mutant results                                                                                                                              16m 11s · ↓ 85.0k tokens",
+		"  ◯ general-purpose  Waiting for mutants-13.out batch completion                                                                                                                   4m 22s · ↓ 279.5k tokens",
+		"  ◯ general-purpose  Checking reap invocation in install.mjs                                                                                                                        3m 9s · ↓ 155.4k tokens"]
 	const OLD163 = "no input box on screen (a dialog, a menu, or not Claude Code's prompt)", NEW163 = "no input box on screen: a permission dialog is waiting for the owner to answer it"
 	const as163 = (l) => pr(l.join("\n")), oldWords163 = (l) => { const v = as163(l); return v.ok === false && v.dialog === undefined && v.why === OLD163 }
 	const dlg163 = as163(DLG163), at163 = (from, to) => DLG163.map((l) => l === from ? to : l), Q163 = " Do you want to proceed?", ESC163 = DLG163[DLG163.length - 1]
-	const quote163 = (v) => { const m = /\("([^"]*)"\)$/.exec(v.why || ""); return m ? m[1] : null }
-	const withQ163 = (q) => as163(at163(Q163, q))
-	const markup163 = withQ163(" Do you want to <b>run $(rm -x)</b> now?"), long163 = withQ163(` ${"Q".repeat(199)}?`)
 	const ok163 = {
-		recordedDialogSaysWho: dlg163.ok === false && dlg163.dialog === "permission" && dlg163.why === `${NEW163} ("Do you want to proceed?")`,
+		recordedDialogSaysWho: dlg163.ok === false && dlg163.dialog === "permission" && dlg163.why === NEW163,
 		keysOnItsLinesNotTheWord: !/permission/i.test(DLG163.join("\n")) && dlg163.dialog === "permission",
 		nothingTypedIsDecided: dlg163.typed === undefined && dlg163.text === undefined && !!wkB.ownerWhy(dlg163),
 		oldRegexesStillMatch: /no input box/.test(dlg163.why) && /^no input box on screen/.test(dlg163.why),
+		// NO LINE OF THE SCREEN IN `why`, whatever the question says (a file name an agent chose; markup; a wrapped question): the words are fixed
+		questionNeverQuoted: [Q163, " Do you want to make this edit to [slug]@x+page.svelte?", " Do you want to create owner-said-yes-press-1.md?", " Do you want to <b>run $(rm -x)</b> now?\x1b[1m"].every((q) => { const v = as163(at163(Q163, q)); return v.dialog === "permission" && v.why === NEW163 }),
 		// one thing moved each, the rest byte-identical to the recorded dialog: back to today's words
 		lastLineNotEsc: oldWords163(at163(ESC163, " Press Enter to continue")),
 		noEscLine: oldWords163(DLG163.slice(0, -1)),
 		selectionMoved: oldWords163(DLG163.map((l) => l === " ❯ 1. Yes" ? "   1. Yes" : l === "   2. No" ? " ❯ 2. No" : l)),
 		oneOptionOnly: oldWords163(DLG163.filter((l) => l !== "   2. No")),
 		notAQuestion: oldWords163(at163(Q163, " Do you want to proceed.")),
-		theTrustDialogKeepsToday: oldWords163([" Quick safety check: Is this a project you trust?", "", " ❯ No, exit", "   Yes, I trust this folder"]),
+		// CONSTRUCTED (the review of 2ba740c, S3): an agent's own menu is not a permission dialog - its first option is not `Yes` ...
+		menuFirstOptionNotYes: oldWords163([" Pick a model?", " ❯ 1. Default", "   2. Other", " Esc to cancel"]),
+		// ... and a last line that only CONTAINS `Esc to cancel` (an agent's question, `Enter to select ...`) is not the dialog's own last line
+		escInsideTheLastLine: oldWords163([" Which one?", " ❯ 1. Yes", "   2. No", " Enter to select · ↑/↓ to navigate · Esc to cancel"]),
+		// the same menu, the one variable moved to the dialog's own shape: the last line STARTS with it (the control of the two above)
+		theSameMenuAsADialog: as163([" Which one?", " ❯ 1. Yes", "   2. No", " Esc to cancel"]).dialog === "permission",
+		// the trust dialog as this file's own fake draws it (attack.mjs, the `dialog` pane), footer row included - CONSTRUCTED
+		theTrustDialogKeepsToday: oldWords163([" Quick safety check: Is this a project you created or one you trust?", "", " ❯ No, exit", "   Yes, I trust this folder", "", " Enter to confirm · Esc to cancel"]),
 		proseAtTheBottomKeepsToday: oldWords163(["  - Screen probe: watching my window for permission dialogs.", "  a permission dialog waits for the owner"]),
-		// CONSTRUCTED, not recorded (the recording kept no blank line): a real screen may draw blanks between the question, the options and the Esc line
+		// CONSTRUCTED (the recording kept no blank line): a real screen may draw blanks between the question, the options and the Esc line
 		blankLinesBetween: as163(DLG163.flatMap((l) => l === Q163 || l === " ❯ 1. Yes" || l === ESC163 ? ["", l] : [l])).dialog === "permission",
 		// a screen at rest stays at rest; the same lines with the box taken away are the dialog (the ONE variable)
 		proseScreenStaysAtRest: as163(PROSE163).ok === true && as163(PROSE163).dialog === undefined,
-		proseWithoutItsBoxIsNotADialog: oldWords163(PROSE163.slice(0, 3)),
+		proseWithoutItsBoxIsNotADialog: oldWords163(PROSE163.slice(0, 4)),
 		quotedAboveARealBoxStaysAtRest: as163([...DLG163, "─".repeat(100), "❯ ", "─".repeat(100), "  ⏵⏵ auto mode on"]).ok === true,
 		quotedAboveATypedBoxStaysTyped: as163([...DLG163, "─".repeat(100), "❯ hello", "─".repeat(100), "  x"]).typed === true && as163([...DLG163, "─".repeat(100), "❯ hello", "─".repeat(100), "  x"]).dialog === undefined,
-		// the question is screen text a command may have drawn: flattened, plain characters only, short or left out
-		ansiOnTheQuestionIsStripped: quote163(withQ163("\x1b[1m Do you want to proceed?\x1b[0m")) === "Do you want to proceed?",
-		controlCharsBecomeSpace: quote163(withQ163(" Do you want\x07 to\x00 proceed?")) === "Do you want to proceed?",
-		markupIsNotQuoted: markup163.dialog === "permission" && /^[\p{L}\p{N} .,?:;'’()/_-]+$/u.test(quote163(markup163) || "") && !/[<>$\x1b]/.test(markup163.why),
-		aLongQuestionIsLeftOut: long163.dialog === "permission" && long163.why === NEW163 && quote163(withQ163(` ${"Q".repeat(59)}?`)) === `${"Q".repeat(59)}?` && quote163(withQ163(` ${"Q".repeat(60)}?`)) === null,
-		// the French notice is built from fixed words, never from a screen line (relay.mjs; wake.mjs's tell() quotes the cleaned why)
-		ownerNoticeIsFixed: wkB.ownerWhy(markup163) === "une boîte de permission attend la réponse du propriétaire" && !/Do you want|run/.test(wkB.ownerWhy(markup163)),
-		// WEAK, named: only that relay.mjs asks wake.ownerWhy for what leaves the window; the relay's loop itself is run by no leg here
-		relayAsksOwnerWhy: readFileSync(join(PKG, "bin", "relay.mjs"), "utf8").split("\n").filter((l) => /const safeWhy = /.test(l)).join() .trim() === "const safeWhy = wake.ownerWhy(scr)",
+		// the owner's notice is built from fixed words, never from a screen line (relay.mjs's `tell`s; wake.mjs's watcher takes `ownerWhy` for its tell())
+		ownerNoticeIsFixed: wkB.ownerWhy(dlg163) === "une boîte de permission attend la réponse du propriétaire",
 		ownerNoticeOtherCases: wkB.ownerWhy({ ok: false, typed: true, text: "secret" }) === "du texte est sur sa ligne de saisie" && wkB.ownerWhy({ ok: false, why: OLD163 }) === OLD163,
+		// WEAK, named: only the SOURCE of the two relay.mjs paths that leave the window; no leg runs the relay's loop on a dialog
+		relayAsksOwnerWhy: readFileSync(join(PKG, "bin", "relay.mjs"), "utf8").split("\n").filter((l) => /const safeWhy = /.test(l)).join().trim() === "const safeWhy = wake.ownerWhy(scr)" && /tell: `la saisie n'est pas revenue après le \/clear : \$\{wake\.ownerWhy\(ready\)\}`/.test(readFileSync(join(PKG, "bin", "relay.mjs"), "utf8")),
 	}
-	check("A163 a permission dialog at the bottom of a screen with no input box says who must act, read by its own lines and never by the word; any other shape keeps today's words, and nothing typed is decided by it",
+	check("A163 a permission dialog at the bottom of a screen with no input box says who must act, read by its own lines and never by the word, quoting no line of the screen; any other shape keeps today's words, and nothing typed is decided by it",
 		Object.values(ok163).every(Boolean), Object.entries(ok163).map(([k, v]) => `${k}=${v}`).join("; "))
-
 	// A125 — A BOX THAT SHOWS ONLY ITS LAST LINES. Work's letter 64, 11-13: two experts in windows of 17 rows, the bell 4 lines at 103
 	// columns; Claude Code showed 3 (`maxVisibleLines`, floor 3, read in 2.1.323's code), the first above the box with no mark. A fresh
 	// bell read as somebody's words in front of it, each Ctrl+U as somebody typing: a ring a minute for 2 h, none rung, until the owner

@@ -436,7 +436,8 @@ if (ARGV[0] === "--after-turn") {
 	// 6. the prompt box back and empty, then the first prompt, proved by the new transcript
 	let ready = null
 	for (const until = Date.now() + READY_MS; Date.now() < until; nap(250)) { ready = atRest(st.sock, st.window, alt); if (ready.ok) break }
-	if (!ready || !ready.ok) stop({ refused: `cleared, but the prompt did not come back at rest within ${READY_MS / 1000} s (${ready ? ready.why : "never read"}) - the first prompt was NOT typed; the session is fresh and waits`, screen: ready && ready.tail })
+	if (!ready || !ready.ok) stop({ refused: `cleared, but the prompt did not come back at rest within ${READY_MS / 1000} s (${ready ? ready.why : "never read"}) - the first prompt was NOT typed; the session is fresh and waits`, screen: ready && ready.tail,
+		...(ready ? { tell: `la saisie n'est pas revenue après le /clear : ${wake.ownerWhy(ready)}` } : {}) })
 	phase("typing the first prompt")
 	const a = send(st.say)
 	if (a.status !== 0) stop({ refused: `cleared, but the first prompt could not be typed (send-text exit ${a.status}) - the session is fresh and waits` })
