@@ -220,7 +220,7 @@ const PROVE_RED_FILE = ".boot-prove-red.json"
 // hashes the MODULE THAT RAN, the row this tree's bin/boot.mjs - a run of another file (an untracked bin/boot-experiment.mjs)
 // recorded bin/boot.mjs's hash, a green proof of bytes that never ran. Now it records its own, and the row says "CHANGED".
 function hashOf(file) {
-	try { return createHash("sha256").update(readFileSync(file)).digest("hex").slice(0, 12) } catch { return null }
+	try { return createHash("sha256").update(readDoc(file)).digest("hex").slice(0, 12) } catch { return null }
 }
 function detectorPrint(root) { return hashOf(join(root, "bin", "boot.mjs")) }
 // R5: the `started` of a run newer than the record's own run: running, or crashed. The row reads it, and so does the
@@ -233,7 +233,7 @@ function pendingStart(rec) {
 const FIXTURE_ENTRIES = [".gitignore", "bin", "install.mjs", "test", "CLAUDE.md", "README.md", "FINDINGS.md", "STATUS.md", "HISTORY.md", "DESIGN-autonomy.md", "CHANGELOG.md", "LESSONS.md"]
 function newestRelease(root) {
 	let text
-	try { text = readFileSync(join(root, "CHANGELOG.md"), "utf8") } catch (e) { return { why: `CHANGELOG.md unreadable (${(e && e.code) || "?"})` } }
+	try { text = readDoc(join(root, "CHANGELOG.md"), "utf8") } catch (e) { return { why: `CHANGELOG.md unreadable (${(e && e.code) || "?"})` } }
 	// Split on EVERY "## " line and take the first part that opens with a release heading: the newest release, the same one
 	// install.mjs's releases() reads first - it splits on release headings only (a lookahead), and a "## " subheading inside an
 	// entry is a part this loop skips, never a release.
@@ -253,7 +253,7 @@ function writeProveRed(root, rec) {
 // Kept SHORT: the --fast report is tier 0 (R10), counted in the `budget` row at every boot.
 function proveRedNote(root) {
 	let rec
-	try { rec = JSON.parse(readFileSync(join(root, PROVE_RED_FILE), "utf8")) }
+	try { rec = JSON.parse(readDoc(join(root, PROVE_RED_FILE), "utf8")) }
 	catch (e) {
 		// A FAILED READ IS NOT AN ABSENT RECORD (LESSONS form E): each says which it is.
 		if (e && e.code === "ENOENT") return { level: WARN, text: "NO prove-red recorded: run `node bin/boot.mjs --prove-red`", causes: ["prove-red:none"] }
@@ -389,7 +389,7 @@ function stampsCommitBound(root, mtimeMs) {
 // SessionStart hook (20 s) would give the session no report and no reason. `statSync` never blocks, so the type is read first and anything
 // that is neither a regular file nor a directory throws code ENOTREG, naming its type. A directory is left to `readFileSync` (EISDIR). A file
 // swapped for a FIFO between the two calls is not covered: no tool here makes one, and the stat is the cheap half.
-const docKind = (st) => st.isFIFO() ? "a FIFO" : st.isSocket() ? "a socket" : st.isCharacterDevice() ? "a character device" : st.isBlockDevice() ? "a block device" : "not a regular file"
+function docKind(st) { return st.isFIFO() ? "a FIFO" : st.isSocket() ? "a socket" : st.isCharacterDevice() ? "a character device" : st.isBlockDevice() ? "a block device" : "not a regular file" }
 function readDoc(p, enc) {
 	const st = statSync(p)
 	if (!st.isFile() && !st.isDirectory()) throw Object.assign(new Error(`${basename(p)} is ${docKind(st)}, not a file`), { code: "ENOTREG" })
@@ -461,7 +461,7 @@ const noteWords = (n) => {
 		: "judged on the clock alone - the note names no session"
 	return `⚠ the restart note for ${n.agent} has LAPSED (${old}, ${promise}; ${why}) - its next start scores COLD`
 }
-const sha = (p) => { try { return createHash("sha256").update(readFileSync(p)).digest("hex").slice(0, 12) } catch { return null } }
+const sha = (p) => { try { return createHash("sha256").update(readDoc(p)).digest("hex").slice(0, 12) } catch { return null } }
 const git = (...a) => {
 	try { return execFileSync("git", a, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() }
 	catch { return null }
@@ -499,7 +499,7 @@ function updateState(mutate) {
 	try {
 		const sp = join(ROOT, ".boot-state.json")
 		let disk = {}
-		try { disk = JSON.parse(readFileSync(sp, "utf8")) || {} } catch {}
+		try { disk = JSON.parse(readDoc(sp, "utf8")) || {} } catch {}
 		// A THROW IN THE MUTATOR IS NOT A WRITE FAILURE, and this reported it as one: the
 		// whole body was inside one try, so a bug in the caller's callback printed ".boot-state
 		// .json could not be written" and sent the reader to check permissions on a healthy
@@ -1048,7 +1048,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 {
 	const ibx = join(ROOT, ".comm", "inbox")
 	let leader = "leader", roster = null
-	try { const c = JSON.parse(readFileSync(join(ROOT, ".comm", "config.json"), "utf8")); leader = c.leader || leader; roster = c.agents || null } catch {}
+	try { const c = JSON.parse(readDoc(join(ROOT, ".comm", "config.json"), "utf8")); leader = c.leader || leader; roster = c.agents || null } catch {}
 	let dirs = []
 	try { dirs = readdirSync(ibx) } catch (e) { if (e && e.code !== "ENOENT") dirs = null }
 	const box = new Map(), bad = []
@@ -1056,7 +1056,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		let files = []
 		try { files = readdirSync(join(ibx, a)).filter((f) => f.endsWith(".json")).sort() } catch (e) { if (!e || e.code !== "ENOTDIR") bad.push(a); continue }
 		for (const f of files) {
-			try { const m = JSON.parse(readFileSync(join(ibx, a, f), "utf8")); (box.get(a) || box.set(a, []).get(a)).push(m) } catch { bad.push(`${a}/${f}`) }
+			try { const m = JSON.parse(readDoc(join(ibx, a, f), "utf8")); (box.get(a) || box.set(a, []).get(a)).push(m) } catch { bad.push(`${a}/${f}`) }
 		}
 	}
 	const mine = box.get(leader) || [], others = [...box.entries()].filter(([a]) => a !== leader)
@@ -1276,7 +1276,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// the marker was introduced to prevent. It cannot be measured before it is
 		// rendered, so the previous run's size is used and labelled.
 		let reported = 0
-		try { reported = JSON.parse(readFileSync(join(ROOT, ".boot-state.json"), "utf8")).reportBytes || 0 } catch {}
+		try { reported = JSON.parse(readDoc(join(ROOT, ".boot-state.json"), "utf8")).reportBytes || 0 } catch {}
 		total += reported
 		const pct = Math.round((total / TIER0_BUDGET) * 100)
 		// MEASURED, not assumed. This row counts BYTES while the reason the cap exists is
@@ -1436,7 +1436,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	const fieldsP = join(ROOT, "FIELDS.json")
 	if (existsSync(fieldsP)) {
 		try {
-			const d = JSON.parse(readFileSync(fieldsP, "utf8")).dormant || {}
+			const d = JSON.parse(readDoc(fieldsP, "utf8")).dormant || {}
 			for (const [k, v] of Object.entries(d)) if (!(v && typeof v.why === "string" && v.why && typeof v.by === "string" && v.by)) throw new Error(`entry '${k}' lacks by/why`)
 			dormant = d
 		} catch (e) { dormantBad = (e && e.message) || String(e) }
@@ -1448,7 +1448,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	// strands are three causes, never one count. A state file that cannot be read names nothing: every letter warns
 	// again, the loud direction (form E).
 	let named = {}
-	try { named = JSON.parse(readFileSync(join(ROOT, ".boot-state.json"), "utf8")).namedLetters || {} } catch {}
+	try { named = JSON.parse(readDoc(join(ROOT, ".boot-state.json"), "utf8")).namedLetters || {} } catch {}
 	// Every file the field hooks actually EXECUTE, not just the bus. `comm.mjs` was the
 	// only one compared until the two instruments started travelling beside it
 	// (2026-09-04); a copy that can go stale and is compared by nothing is a drift class
@@ -1466,9 +1466,9 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		const chk = spawnSync("node", [join(ROOT, "install.mjs"), p, "--check"], { encoding: "utf8" })
 		const drift = chk.status !== 0, awayF = nestedOf(chk.stdout)   // roster folders that are not its agent (section 1b)
 		// One fault in "teams" is no team (comm.mjs): a project that believes it has them must not read green.
-		const teamsWrong = (() => { try { return teamFaults(JSON.parse(readFileSync(join(p, ".comm", "config.json"), "utf8"))) } catch { return [] } })()
+		const teamsWrong = (() => { try { return teamFaults(JSON.parse(readDoc(join(p, ".comm", "config.json"), "utf8"))) } catch { return [] } })()
 		// A misspelt "caps" refuses every launch there, a misspelt "reopen" is a Monday lost: said here too, before the night finds it.
-		const configWrong = (() => { try { return configFaults(JSON.parse(readFileSync(join(p, ".comm", "config.json"), "utf8"))) } catch { return [] } })()
+		const configWrong = (() => { try { return configFaults(JSON.parse(readDoc(join(p, ".comm", "config.json"), "utf8"))) } catch { return [] } })()
 		// NAME WHAT DRIFTED. This row printed "HOOK DRIFT" for any non-zero exit, and on
 		// 2026-09-04 it said exactly that when what had actually changed was the field
 		// project's `.gitignore` - its owner had just put the repo under git and dropped the
@@ -1531,7 +1531,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 					// message the sender's own knowledge (review #11 R4); unstamped mail (sent
 					// before 2026-09-18) and mail sent to a live recipient count as unannounced.
 					let told = false
-					try { told = JSON.parse(readFileSync(join(ibx, a, f), "utf8")).to_state === "not-running" } catch {}
+					try { told = JSON.parse(readDoc(join(ibx, a, f), "utf8")).to_state === "not-running" } catch {}
 					if (!told) unannounced.set(a, [...(unannounced.get(a) || []), `${a}/${f.slice(0, -5)}`])
 					const mt = statSync(join(ibx, a, f)).mtimeMs
 					if (!oldest || mt < oldest) oldest = mt
@@ -1540,7 +1540,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		} catch {}
 		let last = null
 		try {
-			const lines = readFileSync(join(p, ".comm", "log.jsonl"), "utf8").trim().split("\n")
+			const lines = readDoc(join(p, ".comm", "log.jsonl"), "utf8").trim().split("\n")
 			last = JSON.parse(lines[lines.length - 1]).delivered || null
 		} catch {}
 		// THE FIELD IS WHERE THE RESTARTS ARE. A note armed here and left to lapse costs the
@@ -1677,7 +1677,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 			const since = Date.parse(asleep.since || "")
 			try {
 				for (const f of readdirSync(join(p, ".comm", "handoff")).filter((x) => x.endsWith(".log"))) {
-					for (const l of readFileSync(join(p, ".comm", "handoff", f), "utf8").split("\n")) {
+					for (const l of readDoc(join(p, ".comm", "handoff", f), "utf8").split("\n")) {
 						if (!l.includes('"event":"start"')) continue
 						let r = null; try { r = JSON.parse(l) } catch { continue }
 						const at = Date.parse(r.at || "")
@@ -1791,7 +1791,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	// peer's "read, nothing asked" is acked at a close, and a reply to it would only ping-pong with the peer's own boot.
 	// Keyed on the letter's name, so the next letter gates. Unreadable state names nothing: every letter warns (form E).
 	let namedCh = {}
-	try { namedCh = JSON.parse(readFileSync(join(ROOT, ".boot-state.json"), "utf8")).namedLetters || {} } catch {}
+	try { namedCh = JSON.parse(readDoc(join(ROOT, ".boot-state.json"), "utf8")).namedLetters || {} } catch {}
 	// A NAME'S DATE, or null: here, above the loop, because the top-letters filter reads it too (round 4 F9: a bare digit pattern took
 	// `1234-56-78` for a date the verdict could not read)
 	const nameDate = (f) => {
@@ -1934,7 +1934,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 			for (const f of readdirSync(join(root, peer, "out"))) {
 				if (f.startsWith(".")) continue
 				let txt = ""
-				try { txt = readFileSync(join(root, peer, "out", f), "utf8") } catch { unread++; continue }
+				try { txt = readDoc(join(root, peer, "out", f), "utf8") } catch { unread++; continue }
 				// The reply side needs the same treatment: a restore can make an OLD reply the
 				// newest by mtime, and the legacy comparison below would then be judged against it.
 				{
@@ -2090,7 +2090,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
  */
 {
 	let st = {}
-	try { st = JSON.parse(readFileSync(join(ROOT, ".boot-state.json"), "utf8")) } catch {}
+	try { st = JSON.parse(readDoc(join(ROOT, ".boot-state.json"), "utf8")) } catch {}
 	const closedAt = st.lastClose && Date.parse(st.lastClose.at)
 	const startedAt = st.lastStart && Date.parse(st.lastStart)
 	if (!closedAt) row("close", WARN, "no session has ever closed here - the protocol is new or unused")
@@ -2161,7 +2161,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	const print = fp.digest("hex").slice(0, 12)
 	const statePath = join(ROOT, ".boot-state.json")
 	let prev = null
-	try { prev = JSON.parse(readFileSync(statePath, "utf8")) } catch {}
+	try { prev = JSON.parse(readDoc(statePath, "utf8")) } catch {}
 
 	if (FAST) {
 		// NEVER OK. Review #3 R1: this branch could render a genuinely red gate as a tick,
@@ -2345,7 +2345,7 @@ if (CLOSE) {
 	// What an ack of a row waves past: the causes it declares, or - declaring none - its level (review #11 R5a).
 	const causesOf = (r) => r.causes && r.causes.length ? r.causes : [["ok", "unknown", "warn", "red"][r.level] || "open"]
 	let st = {}
-	try { st = JSON.parse(readFileSync(join(ROOT, ".boot-state.json"), "utf8")) } catch {}
+	try { st = JSON.parse(readDoc(join(ROOT, ".boot-state.json"), "utf8")) } catch {}
 
 	// The `close` row describes the state BEFORE this run, and this run is what changes
 	// it - so it reports, it does not block. Blocking on it would make every first close
@@ -2403,7 +2403,7 @@ if (CLOSE) {
 		// invented. Both refusals print what to type instead.
 		{
 			let disk = {}
-			try { disk = JSON.parse(readFileSync(join(ROOT, ".boot-state.json"), "utf8")) || {} } catch {}
+			try { disk = JSON.parse(readDoc(join(ROOT, ".boot-state.json"), "utf8")) || {} } catch {}
 			const known = disk.ackCauses || {}
 			for (const [label, { sig }] of AMENDED) {
 				const rowCauses = known[label] || {}
@@ -3958,7 +3958,7 @@ function proveRed() {
 		const archiveOk = linked.armed && /STATUS\.md unreadable \(EACCES\)/.test(linked.rows.archive.text) && !/STATUS\.md missing/.test(linked.rows.archive.text)
 		const budgetOk = linked.armed && /STATUS\.md \(EACCES\), which are here and cannot be read/.test(linked.rows.budget.text) && !/STATUS\.md[^-]*do not exist/.test(linked.rows.budget.text)
 		// boot-reads-why (CHECK-fix2 N5): the arm's own lock folder must not be a second variable in leg 2's world - the `field` row names none of it.
-		const fieldClear = linked.booted && !/comm-status-lock/.test(linked.rows.field.text)
+		const fieldClear = linked.booted && linked.rows.field.level !== -1 && !/comm-status-lock/.test(linked.rows.field.text)   // N8: the `field` row must EXIST, else "" would pass
 		const x = eacces.extra || { acked: [], nrows: 0, before: "?", after: "?", status: -1, out: "", ctl2: { status: -1, out: "", changed: false, back: false } }
 		const k = x.ctl2
 		const errs = [x.before, x.after].some((v) => String(v).startsWith("ERR"))
@@ -3994,13 +3994,16 @@ function proveRed() {
 				  `dir: ${lvOf(isdir)} named=${namesCode(isdir, "EISDIR")} closeNamesRead=${said(isdir, "EISDIR")} chmodTextAnywhere=${chmodIn(isdir)} namei=${namei(isdir)}; intact=${intact}`)
 	}
 
-	// BOOT'S READS SAY WHY A FILE COULD NOT BE READ (boot-reads-why, 2026-12-19; LESSONS form D). The six points left by `exchange/status-unreadable/`,
+	// BOOT'S READS SAY WHY A FILE COULD NOT BE READ (boot-reads-why, 2026-12-19; LESSONS form D). The points left by `exchange/status-unreadable/`,
 	// three of them here (the labels and the lock folder are in the arm above): (1) an unreadable CLAUDE.md is not "no marker"; (2) a FIFO where a
 	// document should be does not hang boot (a hard timeout: the red case IS the hang); (3) `leak` does not read "clean" when a tracked file was not
-	// read, and a commit (`--staged`, which reads the INDEX) is not touched by it - nor is a file that is simply gone.
-	// ONE VARIABLE per leg, each against a control that differs only in it: the file readable / not; STATUS.md a file / a FIFO; a tracked file readable
-	// / mode 000 / a FIFO / deleted. The fixture is put back after every leg. A leg that cannot run says COULD NOT RUN with its reason, and that is RED,
-	// never a pass: as root a mode-000 file reads, and without `mkfifo` there is no FIFO.
+	// read, and a commit (`--staged`, which reads the INDEX) is not touched by it - nor is a file git says is deleted, nor a gitlink.
+	// FIX 1 (REVIEW-1): the leak legs ask for the scanner's EXACT clean answer (a crashed scan or "NOT ARMED" must not pass for it); a staged gitlink
+	// commits and an unread staged blob is refused; "gone" is git's word (a name that is not UTF-8, a hand run from a subfolder, a parent that became
+	// a file); a symlink is read as its text; a hit beside unread files says so; the mark is written for a clean history; FIFOs at CHANGELOG.md, FIELDS.json
+	// and test/attack.mjs (the fingerprint's and the gate reads' file) do not hang boot.
+	// ONE VARIABLE per leg, each against a control that differs only in it. The fixture is put back after every leg. A leg that cannot run says COULD NOT
+	// RUN with its reason, and that is RED, never a pass: as root a mode-000 file reads, without `mkfifo` (or when it fails) there is no FIFO.
 	if (selected("reads: boot says why a file could not be read, and never hangs")) {
 		const sp = join(pkg, "STATUS.md"), cm = join(pkg, "CLAUDE.md"), un = join(pkg, "UNREAD.txt"), gone = join(pkg, "GONE.txt")
 		const quiet = (f) => { try { f() } catch {} }
@@ -4016,78 +4019,137 @@ function proveRed() {
 		}
 		// A reader still blocked on a FIFO (the red case leaves one: a killed boot's child) is released by opening it read-write, which never blocks.
 		const release = (f) => quiet(() => closeSync(openSync(f, fsConstants.O_RDWR)))
-		const mkfifo = (f) => spawnSync("mkfifo", [f], { encoding: "utf8" }).status === 0
+		let mkfifoWhy = ""
+		const mkfifo = (f) => { const r = spawnSync("mkfifo", [f], { encoding: "utf8" }); if (r.status !== 0) mkfifoWhy = `mkfifo ${basename(f)} exit ${r.status}: ${(r.stderr || r.error || "").toString().trim().slice(0, 80)}`; return r.status === 0 }
+		// `f` becomes a FIFO for `body`, then is put back (a file that was there is moved aside and renamed back; one that was not is removed).
+		const withFifo = (f, body) => {
+			const aside = existsSync(f) ? f + ".aside" : null
+			if (aside) renameSync(f, aside)
+			try { return mkfifo(f) ? body() : null }
+			finally { release(f); quiet(() => rmSync(f, { force: true })); if (aside) renameSync(aside, f) }
+		}
 		const saidOf = (g, label) => g.res.rows.find((x) => x.label === label) || { level: -1, text: "", causes: [] }
 		// the synthetic word, built, never written (this file is itself scanned): a list that arms the `leak` row for the fixture only
-		const listP = join(tmp, "reads-why-words"); writeFileSync(listP, ["zq", "reads", "word"].join("") + "\n")
+		const W = ["zq", "reads", "word"].join("")
+		const listP = join(tmp, "reads-why-words"); writeFileSync(listP, W + "\n")
 		const env = { CLAUDE_COMM_PRIVATE_WORDS: listP }
 		const git2 = (...a) => spawnSync("git", a, { cwd: pkg, encoding: "utf8" })
+		const lcP = join(pkg, "bin", "leak-check.mjs")
+		// the scanner itself, as the hooks and the row run it: { status, out }
+		const lc = (args, cwd = pkg, e2 = env) => { const r = spawnSync(process.execPath, [lcP, ...args], { cwd, encoding: "utf8", timeout: 20000, killSignal: "SIGKILL", env: { ...process.env, ...e2 } }); return { status: r.status, out: (r.stdout || "") + (r.stderr || "") } }
 		const modeCm = statSync(cm).mode & 0o7777
-		const res = { cmCtl: null, cm000: null, cmFifo: null, cmNoMarker: null, stFifo: null, stClose: null, lkCtl: null, lk000: null, lkFifo: null, lkGone: null, lkStaged: null, lkTree: null, threw: "" }
-		let cmAside = false, stAside = false
-		try {
-			// 1. CLAUDE.md. Control: readable. The same row with the marker REMOVED (readable) must still say "no marker": the text follows the cause.
-			res.cmCtl = saidOf(timed(["--json", "--fast"], env), "budget")
-			if (!isRoot) { chmodSync(cm, 0o000); res.cm000 = saidOf(timed(["--json", "--fast"], env), "budget"); chmodSync(cm, modeCm) }
-			{ const orig = readFileSync(cm, "utf8"); writeFileSync(cm, orig.replace(/<!--\s*boot-tier0:[^>]*-->/, "")); try { res.cmNoMarker = saidOf(timed(["--json", "--fast"], env), "budget") } finally { writeFileSync(cm, orig) } }
-			if (fifoOk) {
-				renameSync(cm, cm + ".aside"); cmAside = true
-				try { if (mkfifo(cm)) { const g = timed(["--json", "--fast"], env); res.cmFifo = { hung: g.hung, row: saidOf(g, "budget") } } } finally { release(cm); quiet(() => rmSync(cm, { force: true })); renameSync(cm + ".aside", cm); cmAside = false }
-				// 2. STATUS.md as a FIFO: the boot and the close both return, and both say what it is.
-				renameSync(sp, sp + ".aside"); stAside = true
-				try {
-					if (mkfifo(sp)) {
-						const g = timed(["--json", "--fast"], env), c = timed(["--close"], env, 120000)
-						res.stFifo = { hung: g.hung, row: saidOf(g, "status") }; res.stClose = { hung: c.hung, out: c.out }
-						// 3. leak with the FIFO tracked in place of a file (STATUS.md is tracked): it must say it was not read, within the timeout.
-						const l = timed(["--json", "--fast"], env); res.lkFifo = { hung: l.hung, row: saidOf(l, "leak") }
-					}
-				} finally { release(sp); quiet(() => rmSync(sp, { force: true })); renameSync(sp + ".aside", sp); stAside = false }
-			}
-			// 3. leak. Control: the list armed, nothing unreadable. Then one tracked file at mode 000; one tracked file that is gone; then the commit's scan.
-			res.lkCtl = saidOf(timed(["--json", "--fast"], env), "leak")
-			if (!isRoot) {
-				writeFileSync(un, "plain\n"); git2("add", "UNREAD.txt"); chmodSync(un, 0o000)
-				try {
-					res.lk000 = saidOf(timed(["--json", "--fast"], env), "leak")
-					// a commit: the pre-commit hook's own scan reads the INDEX, so the same unreadable file changes nothing for it; the tree scan does.
-					const lcP = join(pkg, "bin", "leak-check.mjs")
-					res.lkStaged = spawnSync(process.execPath, [lcP, "--staged"], { cwd: pkg, encoding: "utf8", timeout: 20000, env: { ...process.env, ...env } }).status
-					res.lkTree = spawnSync(process.execPath, [lcP, "--tree"], { cwd: pkg, encoding: "utf8", timeout: 20000, env: { ...process.env, ...env } }).status
-				} finally { quiet(() => chmodSync(un, 0o600)); git2("rm", "-q", "--cached", "-f", "UNREAD.txt"); quiet(() => rmSync(un, { force: true })) }
-			}
-			writeFileSync(gone, "plain\n"); git2("add", "GONE.txt"); rmSync(gone, { force: true })
-			try { res.lkGone = saidOf(timed(["--json", "--fast"], env), "leak") } finally { git2("rm", "-q", "--cached", "-f", "GONE.txt") }
-		} catch (e) { res.threw = String((e && e.message) || e) } finally {
-			if (cmAside) { quiet(() => rmSync(cm, { force: true })); quiet(() => renameSync(cm + ".aside", cm)) }
-			if (stAside) { quiet(() => rmSync(sp, { force: true })); quiet(() => renameSync(sp + ".aside", sp)) }
-			quiet(() => chmodSync(cm, modeCm))
+		const res = { threw: [] }
+		// a leg that throws is NOT ARMED for itself (said), never an abort of the legs after it
+		const L = (k, f) => { try { res[k] = f() } catch (e) { res.threw.push(`${k}: ${String((e && e.message) || e).slice(0, 80)}`) } }
+		// a state put in place, measured, and ALWAYS taken back out
+		const at = (setup, measure, undo) => { try { setup(); return measure() } finally { quiet(undo) } }
+		const tracked = (f, text = "plain\n") => { writeFileSync(join(pkg, f), text); git2("add", f) }
+		const untrack = (f) => { git2("rm", "-q", "--cached", "-r", "-f", f); quiet(() => rmSync(join(pkg, f), { recursive: true, force: true })) }
+		const rowIn = saidOf
+		const cleanRow = (r) => !!r && r.level !== -1 && /^clean|^no private word in/.test(r.text) && !(r.causes || []).some((c) => ["failed", "unarmed", "unread", "found"].includes(c))
+		const cleanScan = (r) => !!r && r.status === 0 && /nothing matched/.test(r.out)
+
+		// 1. CLAUDE.md. Control: readable. The same row with the marker REMOVED (readable) must still say "no marker": the text follows the cause.
+		L("cmCtl", () => rowIn(timed(["--json", "--fast"], env), "budget"))
+		if (!isRoot) L("cm000", () => at(() => chmodSync(cm, 0o000), () => rowIn(timed(["--json", "--fast"], env), "budget"), () => chmodSync(cm, modeCm)))
+		L("cmNoMarker", () => { const orig = readFileSync(cm, "utf8"); return at(() => writeFileSync(cm, orig.replace(/<!--\s*boot-tier0:[^>]*-->/, "")), () => rowIn(timed(["--json", "--fast"], env), "budget"), () => writeFileSync(cm, orig)) })
+		if (fifoOk) {
+			L("cmFifo", () => withFifo(cm, () => { const g = timed(["--json", "--fast"], env); return { hung: g.hung, row: rowIn(g, "budget") } }))
+			// 2. STATUS.md as a FIFO: the boot and the close both return, and both say what it is; and `leak` says the tracked file was not read.
+			L("stFifo", () => withFifo(sp, () => {
+				const g = timed(["--json", "--fast"], env), c = timed(["--close"], env, 120000), l = timed(["--json", "--fast"], env)
+				return { boot: { hung: g.hung, row: rowIn(g, "status") }, close: { hung: c.hung, out: c.out }, leak: { hung: l.hung, row: rowIn(l, "leak") } }
+			}))
+			// 2b. the other documents boot reads on every start (S4): CHANGELOG.md (the newest release), FIELDS.json (the dormant list), test/attack.mjs (the
+			// gate's fingerprint AND the `test/*.mjs` scan): all three FIFOs at once, one boot - a hang names no file, the mutant that unguards one does.
+			// 2c. the word LIST as a FIFO (the scanner reads it for the `leak` row and every hook): NOT ARMED (exit 3) at once, never a wait
+			L("listFifo", () => withFifo(join(tmp, "reads-why-fifo-words"), () => lc(["--tree"], pkg, { CLAUDE_COMM_PRIVATE_WORDS: join(tmp, "reads-why-fifo-words") })))
+			L("multiFifo", () => withFifo(join(pkg, "CHANGELOG.md"), () => withFifo(join(pkg, "FIELDS.json"), () => withFifo(join(pkg, "test", "attack.mjs"), () => {
+				const g = timed(["--json", "--fast"], env); return { hung: g.hung, rows: g.res.rows.length }
+			}))))
 		}
-		const cant = [...(isRoot ? ["as root a mode-000 file still reads"] : []), ...(fifoOk ? [] : ["no mkfifo"]), ...(res.threw ? [`the legs threw: ${res.threw}`] : [])]
+		// 3. leak. Control: the list armed, nothing unreadable; the scanner's own exact clean answer as well (S3).
+		L("lkCtl", () => rowIn(timed(["--json", "--fast"], env), "leak"))
+		L("lkCtlDirect", () => lc(["--tree"]))
+		if (!isRoot) {
+			// a tracked file at mode 000: the row says it, the tree scan is exit 5, a commit's scan (the INDEX) is exit 0, a hit beside it exits 1 and says so,
+			// and the history mark is written although the tree could not be read (N2)
+			try {
+				tracked("UNREAD.txt"); chmodSync(un, 0o000)
+				L("lk000", () => rowIn(timed(["--json", "--fast"], env), "leak"))
+				L("lkStaged", () => lc(["--staged"])); L("lkTree", () => lc(["--tree"]))
+				L("hitUnread", () => at(() => tracked("HIT.txt", W + "\n"), () => lc(["--tree"]), () => untrack("HIT.txt")))
+				L("mark", () => { const m = join(pkg, ".git", "leak-check-clean"); rmSync(m, { force: true }); const r = lc(["--all-cached"]); return { r, mark: existsSync(m) ? readFileSync(m, "utf8").split(" ")[0] : "", head: git2("rev-parse", "HEAD").stdout.trim() } })
+			} finally { quiet(() => chmodSync(un, 0o600)); untrack("UNREAD.txt") }
+		}
+		// a tracked file that is gone: the row is clean (S3: its words, no `failed`) and the scanner answers "nothing matched"
+		L("lkGone", () => at(() => { tracked("GONE.txt"); rmSync(gone, { force: true }) }, () => ({ row: rowIn(timed(["--json", "--fast"], env), "leak"), direct: lc(["--tree"]) }), () => untrack("GONE.txt")))
+		// S1: a staged gitlink whose commit this repo does not hold commits (and, on disk, a directory in its place is not a file); an unread staged blob is refused (N7)
+		const fake = (n) => String(n).repeat(40)
+		const vend = join(pkg, "vend")
+		L("gitlink", () => at(() => { git2("update-index", "--add", "--cacheinfo", `160000,${fake(1)},vend`); mkdirSync(vend, { recursive: true }) },
+			() => ({ staged: lc(["--staged"]), tree: lc(["--tree"]) }), () => { git2("update-index", "--force-remove", "vend"); rmSync(vend, { recursive: true, force: true }) }))
+		L("badBlob", () => at(() => git2("update-index", "--add", "--cacheinfo", `100644,${fake(2)},bad.txt`), () => lc(["--staged"]), () => git2("update-index", "--force-remove", "bad.txt")))
+		// N5: a legal name that reads as a stage (`1:x.md`) commits
+		L("colonName", () => at(() => tracked("1:x.md"), () => lc(["--staged"]), () => untrack("1:x.md")))
+		// S2: the word in a file git says is there. A hand run from a subfolder; a name that is not UTF-8 (opened by its BYTES)
+		L("subdir", () => at(() => { mkdirSync(join(pkg, "rsub"), { recursive: true }); tracked("rsub/b.md", W + "\n") }, () => ({ sub: lc(["--tree"], join(pkg, "rsub")), top: lc(["--tree"]) }), () => untrack("rsub")))
+		L("nonUtf8", () => {
+			const nb = Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x2e, 0x6d, 0x64]), fb = Buffer.concat([Buffer.from(pkg + "/"), nb]), z = Buffer.concat([nb, Buffer.from([0])])
+			const idx = (flag) => spawnSync("git", ["update-index", flag, "-z", "--stdin"], { cwd: pkg, input: z })
+			return at(() => { writeFileSync(fb, W + "\n"); idx("--add") }, () => lc(["--tree"]), () => { idx("--force-remove"); rmSync(fb, { force: true }) })
+		})
+		// N3: a tracked symlink is scanned by its own TEXT: to a directory and dangling it is clean, with the word as its text it is a hit
+		const link = (name, target) => at(() => { symlinkSync(target, join(pkg, name)); git2("add", name) }, () => lc(["--tree"]), () => untrack(name))
+		L("symDir", () => link("zz-link-dir", "bin"))
+		L("symDangling", () => link("zz-link-dangling", "no-such-target-here"))
+		L("symText", () => link("zz-link-word", W))
+		// N4: tracked `pdir/b`, and `pdir` is now a FILE: the file is gone (ENOTDIR), not unread
+		L("parentFile", () => at(() => { mkdirSync(join(pkg, "pdir"), { recursive: true }); tracked("pdir/b"); rmSync(join(pkg, "pdir"), { recursive: true, force: true }); writeFileSync(join(pkg, "pdir"), "now a file\n") },
+			() => lc(["--tree"]), () => { rmSync(join(pkg, "pdir"), { force: true }); git2("rm", "-q", "--cached", "-f", "pdir/b") }))
+		quiet(() => chmodSync(cm, modeCm))
+
+		const cant = [...(isRoot ? ["as root a mode-000 file still reads"] : []), ...(fifoOk ? [] : ["no mkfifo"]), ...(mkfifoWhy ? [mkfifoWhy] : []), ...(res.threw.length ? [`legs threw: ${res.threw.join(" | ")}`] : [])]
 		const unreadRow = (r) => !!r && (r.causes || []).includes("unread")
 		const budgetSays = (r, re) => !!r && r.level === WARN && re.test(r.text)
+		const is = (r, status, re) => !!r && r.status === status && re.test(r.out)
 		const ok = {
 			// 1: the control reads; mode 000 says "cannot be read (EACCES)" and NOT "no marker"; the marker really removed still says "no marker"
 			cmCtl: !!res.cmCtl && /tier 0 is \d+ B/.test(res.cmCtl.text),
 			cm000: budgetSays(res.cm000, /CLAUDE\.md is here and cannot be read \(EACCES\)/) && !/carries no boot-tier0 marker/.test(res.cm000?.text || ""),
 			cmNoMarker: budgetSays(res.cmNoMarker, /carries no boot-tier0 marker/) && !/cannot be read/.test(res.cmNoMarker?.text || ""),
 			cmFifo: !!res.cmFifo && !res.cmFifo.hung && budgetSays(res.cmFifo.row, /CLAUDE\.md is here and cannot be read \(ENOTREG: not a regular file\)/),
-			// 2: STATUS.md a FIFO: no hang, the row and the close name it (what it is, not chmod, not namei)
-			stFifo: !!res.stFifo && !res.stFifo.hung && res.stFifo.row.level === RED && /UNREADABLE \(ENOTREG\)/.test(res.stFifo.row.text) && /it is a FIFO/.test(res.stFifo.row.text) && !/chmod|namei/.test(res.stFifo.row.text),
-			stClose: !!res.stClose && !res.stClose.hung && /NOT CLOSED - STATUS\.md cannot be read \(ENOTREG\)/.test(res.stClose.out) && /it is a FIFO/.test(res.stClose.out),
-			// 3: leak
-			lkCtl: !!res.lkCtl && res.lkCtl.level !== -1 && /clean|no private word/.test(res.lkCtl.text) && !unreadRow(res.lkCtl),
+			// 2: STATUS.md a FIFO: no hang, the row and the close name it (what it is, not chmod, not namei); `leak` says it was not read, in time
+			stFifo: !!res.stFifo && !res.stFifo.boot.hung && res.stFifo.boot.row.level === RED && /UNREADABLE \(ENOTREG\)/.test(res.stFifo.boot.row.text) && /it is a FIFO/.test(res.stFifo.boot.row.text) && !/chmod|namei/.test(res.stFifo.boot.row.text),
+			stClose: !!res.stFifo && !res.stFifo.close.hung && /NOT CLOSED - STATUS\.md cannot be read \(ENOTREG\)/.test(res.stFifo.close.out) && /it is a FIFO/.test(res.stFifo.close.out),
+			lkFifo: !!res.stFifo && !res.stFifo.leak.hung && unreadRow(res.stFifo.leak.row) && /\(ENOTREG\)/.test(res.stFifo.leak.row.text),
+			listFifo: res.listFifo?.status === 3 && /NOT ARMED/.test(res.listFifo.out),
+			multiFifo: !!res.multiFifo && !res.multiFifo.hung && res.multiFifo.rows > 0,
+			// 3: leak. The control and the deleted file need the row's clean words AND the scanner's own "nothing matched" (S3)
+			lkCtl: cleanRow(res.lkCtl) && cleanScan(res.lkCtlDirect),
+			lkGone: !!res.lkGone && cleanRow(res.lkGone.row) && cleanScan(res.lkGone.direct),
 			lk000: !!res.lk000 && res.lk000.level === WARN && unreadRow(res.lk000) && /\(EACCES\)/.test(res.lk000.text) && /NOT checked/.test(res.lk000.text) && !/^clean|no private word in/.test(res.lk000.text),
-			lkFifo: !!res.lkFifo && !res.lkFifo.hung && unreadRow(res.lkFifo.row) && /\(ENOTREG\)/.test(res.lkFifo.row.text),
-			lkGone: !!res.lkGone && res.lkGone.level !== -1 && !unreadRow(res.lkGone),
-			lkStaged: res.lkStaged === 0 && res.lkTree === 5,
+			lkStaged: res.lkStaged?.status === 0 && res.lkTree?.status === 5,
+			hitUnread: is(res.hitUnread, 1, /private word/) && /were NOT read \(EACCES\)/.test(res.hitUnread?.out || ""),
+			mark: !!res.mark && res.mark.r.status === 5 && !!res.mark.head && res.mark.mark === res.mark.head,
+			gitlinkStaged: res.gitlink?.staged.status === 0 && /nothing matched/.test(res.gitlink.staged.out),
+			gitlinkDisk: res.gitlink?.tree.status === 0 && /nothing matched/.test(res.gitlink.tree.out),
+			badBlob: is(res.badBlob, 5, /REFUSED/) && /git ls-files -s/.test(res.badBlob?.out || ""),
+			colonName: res.colonName?.status === 0 && /nothing matched/.test(res.colonName.out),
+			subdir: res.subdir?.sub.status === 1 && res.subdir?.top.status === 1,
+			nonUtf8: res.nonUtf8?.status === 1,
+			symDir: res.symDir?.status === 0 && /nothing matched/.test(res.symDir.out),
+			symDangling: res.symDangling?.status === 0 && /nothing matched/.test(res.symDangling.out),
+			symText: res.symText?.status === 1,
+			parentFile: res.parentFile?.status === 0 && /nothing matched/.test(res.parentFile.out),
 		}
-		const need = ["cmCtl", ...(isRoot ? [] : ["cm000"]), "cmNoMarker", ...(fifoOk ? ["cmFifo", "stFifo", "stClose", "lkFifo"] : []), "lkCtl", ...(isRoot ? [] : ["lk000", "lkStaged"]), "lkGone"]
-		const hangs = [["CLAUDE.md", res.cmFifo], ["STATUS.md", res.stFifo], ["STATUS.md close", res.stClose], ["leak", res.lkFifo]].filter(([, v]) => v && v.hung).map(([n]) => n)
+		const need = ["cmCtl", ...(isRoot ? [] : ["cm000"]), "cmNoMarker", ...(fifoOk ? ["cmFifo", "stFifo", "stClose", "lkFifo", "listFifo", "multiFifo"] : []), "lkCtl", ...(isRoot ? [] : ["lk000", "lkStaged", "hitUnread", "mark"]),
+			"lkGone", "gitlinkStaged", "gitlinkDisk", "badBlob", "colonName", "subdir", "nonUtf8", "symDir", "symDangling", "symText", "parentFile"]
+		const hangs = [["CLAUDE.md", res.cmFifo], ["STATUS.md", res.stFifo?.boot], ["STATUS.md close", res.stFifo?.close], ["leak", res.stFifo?.leak], ["CHANGELOG.md / FIELDS.json / test/attack.mjs", res.multiFifo]].filter(([, v]) => v && v.hung).map(([n]) => n)
 		ran--; assert("reads: boot says why a file could not be read, and never hangs",
 			!cant.length && need.every((k) => ok[k]),
 			(cant.length ? `COULD NOT RUN (red, never passed): ${cant.join("; ")}; ` : "") + (hangs.length ? `HUNG (killed at its limit): ${hangs.join(", ")}; ` : "") +
-			need.map((k) => `${k}=${ok[k]}`).join(" ") + `; leak --staged exit=${res.lkStaged} (want 0), --tree exit=${res.lkTree} (want 5)` +
+			need.map((k) => `${k}=${ok[k]}`).join(" ") + `; leak --staged exit=${res.lkStaged?.status} (want 0), --tree exit=${res.lkTree?.status} (want 5)` +
 			(res.lk000 ? `; leak at mode 000 said "${res.lk000.text.slice(0, 110)}"` : "") + (res.cm000 ? `; budget at mode 000 said "${res.cm000.text.slice(0, 80)}"` : ""))
 	}
 
