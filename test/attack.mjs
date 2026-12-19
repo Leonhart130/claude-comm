@@ -16964,6 +16964,8 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		writerNeverTheScreen: !note166.includes(MARK) && !note166.includes(withNew.rec.refused || "\u0000"),
 		writerNoNewNoNote: noNew.rec.relayed === false && !("fresh_note" in noNew.rec) && nullNew.rec.relayed === false && !("fresh_note" in nullNew.rec),
 		// what it must say whatever the case: not to start over, and that the close this very notice cancels is to be armed again
+		// the exact words, conditions included: the legs after it say WHICH part moved, and each starts past its "If" (an "If not" turned "If so" left them green)
+		writerSaysItAll: note166.includes("If you have had it or already have that work in hand, do not start it over. If not, it is yours to do, mail handled or not; if a person has given you something else, that comes first, and tell them this one waits. If you armed a close in this turn, this notice cancelled it: arm it again."),
 		writerSaysNotOver: /had it or already have that work in hand, do not start it over/.test(note166), writerSaysTheBox: /still in your box/.test(note166),
 		writerSaysMailIsNoReason: /it is yours to do, mail handled or not/.test(note166), writerSaysAPersonFirst: /a person has given you something else, that comes first/.test(note166),
 		writerSaysItIsCut: /\(cut: the whole is "say" in its record\)/.test(noteOf(dirty)) && !/cut:/.test(note166), writerSaysTheClose: /armed a close in this turn, this notice cancelled it: arm it again/.test(note166),

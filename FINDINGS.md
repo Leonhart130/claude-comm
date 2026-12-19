@@ -6896,8 +6896,8 @@ Stop hands it over, once, to the session whose transcript that is. The sentence 
 **It wakes nobody:** a fresh session that never had its prompt is idle, so it hears this only after something else has started it.
 
 **Its words answer the review** (`665eeb6`, read): the notice BLOCKS a Stop, which cancels a close armed in that turn, so it says to arm it again; the session may
-have had its prompt late, so it says not to start over; it was most likely woken by mail, so it says that mail handled is no reason to drop the prompt (fix 1 said the
-opposite: its check, F1); and a person's words come first. How a model acts on them is not measured.
+have had its prompt late, so it says not to start over; it may have been woken by mail, so it says that mail handled is no reason to drop the prompt (fix 1 said the
+opposite: its check, F1); and a person's words come first (a NEW brief by mail that replaces the old one is not said to: named, not built). How a model acts on them is not measured.
 
 **Not covered, named:** (1) a `/clear` taken but not proved within `CLEAR_CONFIRM_MS` (a slow SessionStart hook), a watcher dead before it wrote
 `new_transcript`, a registry miss just after the `/clear`: no `new_transcript`, nobody told; (2) mail is said first, so a session rung by mail handles it before it
