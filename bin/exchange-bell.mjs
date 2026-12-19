@@ -219,7 +219,7 @@ export async function bell(argv, { wins = null, lookup, send = null, who = null,
 		const target = found.find((x) => !inMine(x.r.win))
 		if (!target && found.length) die(`${agent} of ${project} (pid ${found.map((x) => x.pid).join(", ")}) is in THIS session's own window: the bell would type into your own turn` +
 			`${found.length < others.length ? `, and pid ${others.filter((p) => !found.some((x) => x.pid === p)).join(", ")} is in no kitty window` : ""}. ` +
-			`Nothing else to ring: hand it the path yourself, or ring from another session. The file is written and waits: ${ref}`)
+			`Nothing else to ring; if you started it, hand it the path yourself. The file is written and waits: ${ref}`)
 		// Rule 1: a refusal that says why, never a hopeful --match. `send-text --match` exits 0
 		// when it matches nothing, so an unresolved bell would read exactly like one that worked.
 		if (!target) die(`could not resolve a kitty window for ${agent} (pid ${others.join(", ")}): ${others.map((p) => wake.resolveWindow(p, wins).why).join("; ")}` +

@@ -6917,16 +6917,20 @@ named project's bus gives, so it would have typed its sentence, and an Enter, in
   compared the bell's own pid, because the probe WAS the session. The other refused a headless session that rang the one that started it, and said
   "your own turn" of somebody else's: a child climbs to its parent's window. So a window is mine only if I am its foreground process.
 - **Not covered:** a bell with no process named `claude` above it (started detached, or a wrapper under another name) does not know whose it is, and
-  rings. A headless session in its parent's own process group would be read as the window's foreground process, and refused: not seen.
+  rings. A headless session in its parent's own process group would be read as the window's foreground process, and refused: not seen. A session that
+  is NOT its window's foreground (suspended, or behind a wrapper with a terminal of its own) keeps its own pid refused, but a child of it rings its
+  window; and a headless session that rings another child of its parent types into the parent's window. Both measured with fakes, neither seen:
+  7 live sessions of 7 were in their window's foreground (12-20).
 
 **Arm:** A168, the bell run as a child of a process named `claude`. Fake windows; no real second kitty, no real `claude -p`.
 
 ## `#dialog-expires` — a removal check's dialog is refused by itself after 120 s
 
-Read-only probe, 2026-12-19 16h12 to 00h12, every 5 s, the runtime's own record of every live session: 22 sessions, 5 758 reads, none unreadable.
+Read-only probe, 2026-12-19 16h12 to 00h12, every 5 s, the runtime's own record of every live session: 22 sessions, 5 758 rounds, no record unreadable.
 
 - `waiting` was written twice, both "permission prompt", by two MAIN sessions (2.1.352, 2.1.353), each stopped on a Bash call.
 - Nobody answered either. From call to refusal 120.1 s and 120.2 s (their transcripts); the runtime's error says its check on removals refused it and that
   "no person did (the permission prompt timed out, or" - the agent goes on, with an error. The record read `busy` again within the next 5 s.
 - So there the words "a dialog waits for the owner" (A164, A165) are true for two minutes at most.
-- **Not seen:** another kind of dialog, one answered by a person, one of a background sub-agent (the 3 h 30 one): whether those expire is not known.
+- **Not seen:** another kind of dialog, one answered by a person, one of a background sub-agent (the one of release `2026-11-29.9`'s note sat open 3.5 h,
+  so that kind does not end after 120 s): when those expire, if they do, is not known.
