@@ -16839,8 +16839,10 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		} catch (e) { r = { code: -1, out: `threw: ${String(e && e.message || e)}`, err: "" } }
 		return { ...r, typed, recorded: existsSync(join(ex, "peer", ".last-bell.json")), pid: pid165 }
 	}
-	const turnWhy165 = () => wk165.readTurn(pid165, () => ({ ok: true, transcript: trBusy })).why
-	const today = (x) => x.out.startsWith(`○ leader (pid ${pid165}) is mid-turn — not rung (${turnWhy165()}). The file is written and waits: `) && x.out.endsWith("\n") && x.out.split("\n").length === 2
+	// the row's age ("10800s ago") is counted when the bell speaks and again here: masked on both sides, or a second passing between the two is a false red
+	const noAge165 = (s) => s.replace(/\b\d+s ago/g, "Ns ago")
+	const turnWhy165 = () => noAge165(wk165.readTurn(pid165, () => ({ ok: true, transcript: trBusy })).why)
+	const today = (x) => noAge165(x.out).startsWith(`○ leader (pid ${pid165}) is mid-turn — not rung (${turnWhy165()}). The file is written and waits: `) && x.out.endsWith("\n") && x.out.split("\n").length === 2
 	const refused = (x) => x.code === 3 && x.typed.length === 0 && !x.recorded
 	const dialog165 = /is mid-turn — not rung, and a dialog waits for the owner to answer it \(/
 	let wait, busy, other, noStart, none, torn, atRest, oldWait
@@ -16855,14 +16857,14 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		oldWait = ebOld165 ? await ring165(ebOld165, { status: "waiting", waitingFor: MARK }, trBusy) : { code: -2, out: "the older bell did not load", typed: [], recorded: false }
 	}
 	const armed = !!tick165 && !!wait && exportCount165 === 1 && !!ebOld165 && wait.out.startsWith("○ leader") && turnWhy165().length > 0
-	const redOk = armed && refused(wait) && dialog165.test(wait.out) && !wait.out.includes(MARK) && wait.out.includes(turnWhy165())
+	const redOk = armed && refused(wait) && dialog165.test(wait.out) && !wait.out.includes(MARK) && noAge165(wait.out).includes(turnWhy165())
 	const controlsOk = armed && [busy, other, noStart, none, torn, oldWait].every((x) => refused(x) && today(x) && !dialog165.test(x.out)) &&
 		atRest.code === 0 && atRest.typed.length === 2 && atRest.recorded
 	check("A165 the exchange bell says a peer stopped on a dialog is waiting for the owner: its own runtime record, `waiting`, and nothing else",
 		redOk && controlsOk,
 		!armed ? `NOT ARMED: no stand-in, or the export was found ${exportCount165} time(s) (want 1), or the older bell did not load (${!!ebOld165}), or the red case did not answer as a busy peer (${wait && JSON.stringify(wait.out).slice(0, 120)})`
 		: `peer's transcript ends on a tool call, one pid, the record's status the only variable (same waitingFor): waiting -> exit ${wait.code} typed ${wait.typed.length} recorded=${wait.recorded} "${wait.out.slice(0, 110).trim()}" marker quoted=${wait.out.includes(MARK)}; ` +
-		`CONTROLS say today's sentence byte for byte, exit 3, nothing typed or recorded: busy=${today(busy)}, another process's record=${today(other)}, no procStart=${today(noStart)}, no record=${today(none)}, unreadable=${today(torn)}, ` +
+		`CONTROLS say today's sentence (its age masked), exit 3, nothing typed or recorded: busy=${today(busy)}, another process's record=${today(other)}, no procStart=${today(noStart)}, no record=${today(none)}, unreadable=${today(torn)}, ` +
 		`a wake without the export, record waiting=${today(oldWait)}; POSITIVE CONTROL, the same waiting record on a peer AT REST -> exit ${atRest.code}, typed ${atRest.typed.length}, recorded=${atRest.recorded}`)
 }
 
