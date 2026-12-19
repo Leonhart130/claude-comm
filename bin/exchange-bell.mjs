@@ -216,7 +216,12 @@ export async function bell(argv, { wins = null, lookup, send = null, who = null,
 			try { ({ lookup } = await import(pathToFileURL(join(ROOT, "bin", "session-registry.mjs")).href)) } catch { lookup = null }
 		}
 		const turn = wake.readTurn(target.pid, lookup)
-		if (turn.state === "busy") return { code: 3, out: `○ ${agent} (pid ${target.pid}) is mid-turn — not rung (${turn.why}). The file is written and waits: ${ref}\n`, err: "" }
+		if (turn.state === "busy") {
+			// wake's own reader of the runtime's record (a dialog waits for the owner); a wake without it (TypeError) or a throw says what it always said
+			let dialog = false
+			try { dialog = wake.runtimeWaiting(target.pid) === true } catch {}
+			return { code: 3, out: `○ ${agent} (pid ${target.pid}) is mid-turn — not rung${dialog ? ", and a dialog waits for the owner to answer it" : ""} (${turn.why}). The file is written and waits: ${ref}\n`, err: "" }
+		}
 		const turnNote = turn.state === "unknown" ? ` · turn state unknown (${turn.why}), rung as before` : turn.state === "ending" ? " · its reply had just ended" : ""
 
 		const quietFile = join(chanDir, ".last-bell.json")

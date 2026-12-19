@@ -16784,4 +16784,86 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		`runtimeRecord on a waiting record still true=${started164}, on one with no procStart still true (A88's lenient answer)=${lenient164}`)
 }
 
+// A165 — THE EXCHANGE BELL SAYS A PEER STOPPED ON A DIALOG IS WAITING FOR THE OWNER, NOT WORKING (A164's reader, one tool over; review
+// of 115d814 N3). The bell has its own busy answer, so a peer leader stopped on a dialog was still told "mid-turn". ONE VARIABLE: the
+// peer's runtime record, `status` (every record carries the same `waitingFor`); the same transcript ending on a tool call, the same
+// pid, the same letter. `waiting` -> exit 3, still not typed, still not recorded, the words add that a dialog waits for the owner;
+// any other state of the record - busy, another process's, no procStart, none, unreadable - says today's sentence byte for byte.
+// A `wake.mjs` WITHOUT `runtimeWaiting` (the bell is run from a copy whose wake has the export renamed) says today's sentence too,
+// whatever the record says. POSITIVE CONTROL: the same peer at rest rings, with the same `waiting` record. NOT MEASURED: that a main
+// session's dialog writes `waiting` in 2.1.35x.
+{
+	const eb165 = await import(pathToFileURL(join(PKG, "bin", "exchange-bell.mjs")).href)
+	const wk165 = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href)
+	const r165 = mkdtempSync(join(tmpdir(), "comm-attack-bell-dialog-"))
+	atExit(() => { try { rmSync(r165, { recursive: true, force: true }) } catch {} })
+	// an older install: the same bell beside a wake.mjs whose `runtimeWaiting` export is not there (renamed; the find is counted)
+	const wakeSrc165 = readFileSync(join(PKG, "bin", "wake.mjs"), "utf8"), exportCount165 = wakeSrc165.split("export function runtimeWaiting(").length - 1
+	mkdirSync(join(r165, "old", "bin"), { recursive: true })
+	writeFileSync(join(r165, "old", "bin", "wake.mjs"), wakeSrc165.replace("export function runtimeWaiting(", "export function runtimeWaitingRenamed("))
+	cpSync(join(PKG, "bin", "exchange-bell.mjs"), join(r165, "old", "bin", "exchange-bell.mjs"))
+	let ebOld165 = null
+	try { ebOld165 = await import(pathToFileURL(join(r165, "old", "bin", "exchange-bell.mjs")).href) } catch {}
+	const cfg165 = join(r165, "cfg"), sess165 = join(cfg165, "sessions")
+	mkdirSync(sess165, { recursive: true })
+	const at165 = new Date(Date.now() - 3 * 3600_000).toISOString()
+	const row165 = (type, message) => ({ type, timestamp: at165, message })
+	const toRows = (rows) => rows.map((r) => JSON.stringify(r)).join("\n") + "\n"
+	const trBusy = join(r165, "busy.jsonl"), trIdle = join(r165, "idle.jsonl")
+	writeFileSync(trBusy, toRows([row165("user", { role: "user", content: "do it" }), row165("assistant", { role: "assistant", model: "claude-opus-5", stop_reason: "tool_use", content: [{ type: "tool_use", text: "x" }] })]))
+	writeFileSync(trIdle, toRows([row165("user", { role: "user", content: "do it" }), row165("assistant", { role: "assistant", model: "claude-opus-5", stop_reason: "end_turn", content: [{ type: "text", text: "x" }] }),
+		{ type: "system", subtype: "stop_hook_summary", timestamp: at165 }, { type: "system", subtype: "turn_duration", timestamp: at165 }]))
+	const env165 = { ...process.env, CLAUDE_CONFIG_DIR: cfg165 }; delete env165.CLAUDE_COMM_AGENT
+	const kid165 = spawn("sleep", ["30"], { detached: true, stdio: "ignore", env: env165 })
+	atExit(() => { try { process.kill(-kid165.pid) } catch {} })
+	const pid165 = kid165.pid
+	let tick165 = null
+	for (const until = Date.now() + 4000; Date.now() < until && !tick165; ) tick165 = startTickOf(pid165)
+	const MARK = "MARKER-rm-rf-from-the-screen"
+	const putRec = (rec) => { const f = join(sess165, `${pid165}.json`); if (rec === null) rmSync(f, { force: true }); else writeFileSync(f, typeof rec === "string" ? rec : JSON.stringify({ pid: pid165, procStart: tick165, statusUpdatedAt: Date.now() - 120_000, ...rec })) }
+	let n165 = 0
+	const ring165 = async (mod, rec, tr) => {
+		putRec(rec)
+		const name = `r${++n165}`, ex = join(r165, name, "exchange"), out = join(ex, "peer", "out"), typed = []
+		mkdirSync(out, { recursive: true }); mkdirSync(join(ex, "peer", "in"), { recursive: true })
+		const letter = join(out, "LETTER.md")
+		writeFileSync(letter, "# a letter\n")
+		let r
+		try {
+			r = await mod.bell(["--exchange", ex, "--peer", "peer", "--ref", letter, "--project", join(r165, name), "--agent", "leader"], {
+				wins: [{ sock: "/tmp/kitty-attack-165", id: 9, shellPid: 1, fg: [pid165] }],
+				who: () => ({ agents: { leader: { pids: [pid165] } } }),
+				lookup: () => ({ ok: true, transcript: tr }),
+				send: (_win, t) => { typed.push(t); return { status: 0, stderr: "" } },
+				screen: () => ({ ok: true }) })
+		} catch (e) { r = { code: -1, out: `threw: ${String(e && e.message || e)}`, err: "" } }
+		return { ...r, typed, recorded: existsSync(join(ex, "peer", ".last-bell.json")), pid: pid165 }
+	}
+	const turnWhy165 = () => wk165.readTurn(pid165, () => ({ ok: true, transcript: trBusy })).why
+	const today = (x) => x.out.startsWith(`○ leader (pid ${pid165}) is mid-turn — not rung (${turnWhy165()}). The file is written and waits: `) && x.out.endsWith("\n") && x.out.split("\n").length === 2
+	const refused = (x) => x.code === 3 && x.typed.length === 0 && !x.recorded
+	const dialog165 = /is mid-turn — not rung, and a dialog waits for the owner to answer it \(/
+	let wait, busy, other, noStart, none, torn, atRest, oldWait
+	if (tick165) {
+		wait = await ring165(eb165, { status: "waiting", waitingFor: MARK }, trBusy)
+		busy = await ring165(eb165, { status: "busy", waitingFor: MARK }, trBusy)
+		other = await ring165(eb165, { status: "waiting", waitingFor: MARK, procStart: "1" }, trBusy)
+		noStart = await ring165(eb165, { status: "waiting", waitingFor: MARK, procStart: undefined }, trBusy)
+		none = await ring165(eb165, null, trBusy)
+		torn = await ring165(eb165, "{not json", trBusy)
+		atRest = await ring165(eb165, { status: "waiting", waitingFor: MARK }, trIdle)
+		oldWait = ebOld165 ? await ring165(ebOld165, { status: "waiting", waitingFor: MARK }, trBusy) : { code: -2, out: "the older bell did not load", typed: [], recorded: false }
+	}
+	const armed = !!tick165 && !!wait && exportCount165 === 1 && !!ebOld165 && wait.out.startsWith("○ leader") && turnWhy165().length > 0
+	const redOk = armed && refused(wait) && dialog165.test(wait.out) && !wait.out.includes(MARK) && wait.out.includes(turnWhy165())
+	const controlsOk = armed && [busy, other, noStart, none, torn, oldWait].every((x) => refused(x) && today(x) && !dialog165.test(x.out)) &&
+		atRest.code === 0 && atRest.typed.length === 2 && atRest.recorded
+	check("A165 the exchange bell says a peer stopped on a dialog is waiting for the owner: its own runtime record, `waiting`, and nothing else",
+		redOk && controlsOk,
+		!armed ? `NOT ARMED: no stand-in, or the export was found ${exportCount165} time(s) (want 1), or the older bell did not load (${!!ebOld165}), or the red case did not answer as a busy peer (${wait && JSON.stringify(wait.out).slice(0, 120)})`
+		: `peer's transcript ends on a tool call, one pid, the record's status the only variable (same waitingFor): waiting -> exit ${wait.code} typed ${wait.typed.length} recorded=${wait.recorded} "${wait.out.slice(0, 110).trim()}" marker quoted=${wait.out.includes(MARK)}; ` +
+		`CONTROLS say today's sentence byte for byte, exit 3, nothing typed or recorded: busy=${today(busy)}, another process's record=${today(other)}, no procStart=${today(noStart)}, no record=${today(none)}, unreadable=${today(torn)}, ` +
+		`a wake without the export, record waiting=${today(oldWait)}; POSITIVE CONTROL, the same waiting record on a peer AT REST -> exit ${atRest.code}, typed ${atRest.typed.length}, recorded=${atRest.recorded}`)
+}
+
 finish(null)
