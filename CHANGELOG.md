@@ -62,6 +62,12 @@ already have.
 
 
 
+
+## 2026-11-29.9 — bus print `4f747221e8c3` — 2026-12-19
+
+- **When an agent is not rung because a permission dialog is open in its window, the bus now says so.** Until this release `wake` and `relay` read it as `no input box on screen (a dialog, a menu, or not Claude Code's prompt)`, and one such dialog sat 3.5 h with nobody told who had to act. They now say `a permission dialog is waiting for the owner to answer it`. Only the words change: nothing is typed, and the bell still looks again later. Known limit: a dialog opened by the agent's OWN turn still reads `mid-turn, not rung`; the new words cover a dialog of a background sub-agent, seen while the session is idle. One real dialog was recorded (a Bash command); another kind that is not recognised keeps the old words.
+- **What the bus tells the owner about it is fixed text** (`une boîte de permission attend la réponse du propriétaire`), never a line of the screen. A relay whose input box did not come back after its `/clear` used to be able to put the text typed in that box into the owner's notice; it no longer does, and the notice now ends with what is left to do: `la session neuve attend sans sa phrase`.
+
 ## 2026-11-29.8 — bus print `31a3a7436490` — 2026-12-10
 
 - **A tool that acts now refuses what it does not read, and does nothing.** `node .comm/bin/relay.mjs`, `close`, `launch`, `wake`, `restart`, `handoff`, `reopen`, `claim`, `team` and `restart-signal` exit 2, before any act, on: an unknown flag (until now `node .comm/bin/relay.mjs --status` ARMED a relay); a flag of another mode of the same call (`--by` without `--reap`); a valued flag with no value, or with a flag as its value; a bare word past the tool's grammar (`node .comm/bin/relay.mjs status`); a dash that only looks like `--` (en dash, em dash, minus sign, as an editor or a chat copy makes them). The refusal names each argument and ends with the tool's `--help`. `node .comm/bin/ledger.mjs` refuses the same way with exit 64, because its 2 already means UNKNOWN. A call spelled as its `--help` shows is unchanged: a sweep of the files naming these tools in the 13 projects installed here (2026-12-10) found no script whose call is now refused. It reads one line at a time, so an argument list built across lines or by a variable it cannot follow is not seen.
