@@ -5,12 +5,12 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-**▶ 2026-12-19 16h45. The owner, 15h56: plenty of weekly usage left, use it on anything useful; settle the RAM with work; no crash, leave him a margin (he is on
-the PC). Agreed with work (223 + its answer; 222 read): one heavy command at a time; no new window under 2 500 MB; tell it (SendMessage, session in `~/Dev/work`) BEFORE each
-`borne` run of mine, its agents first; voice's measurement only after Sunday 12-20 05h00 (weekly reset). **Usage, agreed with work 16h37:** 43 % at 16h36, ~98 % by 19h40 at that pace; what matters first, no secondary agent from 75 % (`node bin/usage.mjs`), `borne` runs (no usage) after. Mine tonight: fix 2, its check, one more round at most. NOTHING of today is merged or shipped. NEXT, in order:**
+**▶ 2026-12-19 17h07. The owner, 15h56: plenty of weekly usage left, use it on anything useful; settle the RAM with work; no crash, leave them a margin (they are on
+the PC). Agreed with work: one heavy command at a time, its agents first; no new window under 2 500 MB; voice's measurement only after Sunday 12-20 05h00 (weekly reset). Usage 50 % at 17h07: no secondary agent from 75 % (`node bin/usage.mjs`), `borne` runs (no usage) after. NOTHING of today is merged into main or shipped.**
 
-**RUNNING at 16h45, each reports into this session by itself:** b.'s CHECK-fix3 (checker aebf355d0a6938496, since 17h06) · the evening alarm, its time in a. (the slot is then mine: check work's messages, then d.) · e.'s probe. If work asks for the slot: `systemctl --user stop <my borne-*.scope>`
-(never the `borne` pid alone), tell it, requeue once ITS command holds the lock. Evening order: `reads.json` (~45 min), merge, gate, `--prove-red`, then a. (~4 h in all; if CHECK-fix3 finds a BLOCK, skip `reads.json` and merge two).
+**RUNNING, each reports into this session by itself, also after a /clear:** b.'s CHECK-fix3 (checker aebf355d0a6938496) · the evening alarm (pid 492015, its time in a.) · e.'s probe. **Until that alarm: reading and small probes only, work is taking a TIMED measure.**
+**NEXT, in order:** (1) CHECK-fix3 comes back: write its `DISPOSITION-check-fix3.md`. Ready -> (2). A BLOCK -> no fourth fix tonight: `boot-reads-why` waits, skip to (3) with two branches. SHOULDs: fix them only if small, then the same checker.
+(2) At the alarm, read work's messages first, then `reads.json` (c., ~45 min). (3) Merge (d.), the gate, `--prove-red`. (4) Both green -> the release. (5) a. (~75 min). If work asks for the slot: `systemctl --user stop <my borne-*.scope>` (never the `borne` pid alone), tell it, requeue once ITS command holds the lock.
 
 a. **The mutant rerun (A162) was STOPPED at 16h38 by me, for work's agent (agreed): no verdict yet.** Its first baseline finished: A162 green, 7 red = the known detached ones (`FINDINGS.md#mutate-copies`). Restart AFTER 18h45, once the gate and `--prove-red` are done (~75 min, all from zero):
    `setsid -f env BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000 BORNE_DUREE=11500 borne node test/mutate.mjs $PWD/exchange/attack-nobench/mutant.json --jobs 1 --baselines 2 --timeout 3000 < /dev/null > <log> 2>&1`. Want REDDENED. Wait on the pid (`tail --pid`).
@@ -23,8 +23,8 @@ b. **Three branches, each reviewed by reading (briefs, BUILD, REVIEW, DISPOSITIO
    - `wip/merge-12-19` (worktree `merge-12-19`) = main + the first two, clean, syntax read; the third merges clean on it (`git merge-tree`); LESSONS §26's remedy and `FINDINGS.md#mutate-copies` are written there (`bb9cb4b`). NOT gated.
 c. ✅ **The 14 mutants of `orphan.json`: 14 of 14 REDDENED on the leg they name**, baselines as declared, no tree left dirty (`exchange/arms-12-19/runs/orphan-2/`, 12-19 17h06). Next `reads.json` (34, from Fix 3's table; X3 not in it, it may survive by design), then `status.json` (16), both `--check`ed on 3a292b7:
    `BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000 BORNE_DUREE=5400 borne node exchange/arms-12-19/batch.mjs exchange/arms-12-19/reads.json exchange/arms-12-19/runs/reads-1 --jobs 3`, ATTACHED (background Bash of the session), ~45 min; never before the evening alarm. If bytes move: `mk-*.mjs <ref>`, then `--check`.
-d. Merge the three (two touch `bin/boot.mjs`), one gate ATTACHED (~25 min, 1.4 GB), `--prove-red` ATTACHED (~72 min), `status.json` again on the merged arm only if the merge moved its bytes. Then a release (wake + relay ship): CHANGELOG (draft: `exchange/release-12-19/`, before the gate), 13 fields, docs,
-   a letter to work. 2ba740c and 8bf8531 are signed Opus but Sonnet wrote them: right it at the merge.
+d. Merge the three (two touch `bin/boot.mjs`), one gate ATTACHED (~25 min, 1.4 GB), `--prove-red` ATTACHED (~72 min), `status.json` again on the merged arm only if the merge moved its bytes. Then a release (wake + relay ship): CHANGELOG (`exchange/release-12-19/CHANGELOG-draft.md`, its quotes checked against the code; before the gate), 13 fields, docs,
+   a letter to work (`LETTER-draft.md` there). 2ba740c and 8bf8531 are signed Opus but Sonnet wrote them: right it at the merge.
 e. **Next change, measure first:** a MAIN session's dialog still reads "mid-turn, not rung" (wake answers before it reads the screen), and nobody tells the OWNER. The runtime writes `status: "waiting"` (`bin/who.mjs:82`).
    Probe running until ~00h12 (pid 185598, read-only): `exchange/waiting-status/states.jsonl`. Also: `untoldRelay` (`comm.mjs` ~478) misses a relay that stopped after its /clear.
 f. **Work's letter 224 (16h47), after Sunday 05h00, not urgent:** neutral names for its folder and agents, a paraphrase for the owner's quoted sentences, current version only. 🔴 **Prepare on a LOCAL branch, push NOTHING of it: the owner has not said yet;
