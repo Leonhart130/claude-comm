@@ -10,6 +10,8 @@
  *   node bin/boot.mjs --stamps     every stamp the `stamps` row finds ahead of its file (read-only; refused beside --close/--prove-red)
  *   node bin/boot.mjs --prove-red  negative control: every row shown able to redden (three real suites; its last
  *                                  length is on the `gate` row, read from the record it writes - never quote a number from here)
+ *                                  LAUNCH IT ATTACHED: a background Bash of a claude session in a kitty window, under borne - never `setsid -f`.
+ *                                  Its real-suite arms read the session above them; a run with none is refused (exit 2, nothing written) and prints the form to type.
  *
  * Three rules, each of them already paid for once:
  *
@@ -216,6 +218,44 @@ process.on("SIGTERM", () => { try { c.kill("SIGKILL") } catch {} process.exit(12
 //       "Gone" is this repo's rule (round 3, N4): pid + start time + boot, the registry's `processState`, never a command line.
 // A filtered run (--only) is not a control and is never recorded. Declared here, before `proveRed()` is called: it writes it.
 const PROVE_RED_FILE = ".boot-prove-red.json"
+// THE ONE LIST of the arms that run the REAL suite (test/attack.mjs) instead of the stub, and the one rule that selects an arm by `--only`. proveRed()'s
+// `wanted` and the orphan guard just below read these two and nothing else, so the guard refuses exactly the runs that execute the real suite.
+const PROVE_RED_REAL_ARMS = ["gate: a real bus defect (note cap)", "R1 a gate INPUT changing moves --fast"]
+const [NOTE_CAP, R1_INPUT] = PROVE_RED_REAL_ARMS
+const armWanted = (only, name) => !only || name.includes(only)
+// 🔴 A RUN OF THE REAL SUITE NEEDS THE SESSION ABOVE IT (LESSONS.md §26). Seven of that suite's arms read it: A38 (claim.mjs `take`: sessionPid() is the holder),
+// A46 A53 A57 A106 (`launch.mjs --print`, spawned by the suite itself: it REFUSES when resolveWindow(sessionPid(), windows()) names no caller window),
+// A50 (names sessionPid() in a fake window), A59 (probes the window `resolveWindow(sessionPid())` names). So BOTH: a `claude` ancestor (what
+// sessionPid() finds: argv0 `claude`) and the kitty window it stands in (a window whose shell is an ancestor of it, so `kitty` is an ancestor too).
+// PURE: the walk and sessionPid()'s answer come in, a verdict goes out, so the arm can hand it a table. A walk that cannot finish REFUSES (a miss refuses).
+function realSuiteWorld(walk, session) {
+	const found = walk && walk.hits && walk.hits.length ? walk.hits.map((h) => `${h.name} ${h.pid} (by ${h.by})`).join(", ") : "no claude and no kitty"
+	if (!walk || walk.fault) return { ok: false, kind: "fault", found, why: `the ancestor walk could not finish: ${walk ? walk.fault : "it could not be loaded"}` }
+	const missing = []
+	if (!(session > 0)) missing.push("a `claude` ancestor (sessionPid() found none)")
+	if (!walk.hits.some((h) => h.name === "kitty")) missing.push("a `kitty` ancestor (the window that session stands in)")
+	return missing.length ? { ok: false, kind: "missing", found, why: `not above this process: ${missing.join(" and ")}` } : { ok: true, kind: "ok", found, why: "" }
+}
+// Loaded HERE and only for --prove-red: this file is copied into fixtures and installed in fields, where test/ may be absent and boot must still run.
+async function proveRedWorld() {
+	const needsReal = PROVE_RED_REAL_ARMS.some((n) => armWanted(opt("--only", null), n))
+	let walk = null, loadFault = null
+	try { walk = (await import(new URL("../test/window-owners.mjs", import.meta.url).href)).windowOwnersAbove() } catch (e) { loadFault = `test/window-owners.mjs: ${(e && (e.code || e.message)) || e}` }
+	const v = walk ? realSuiteWorld(walk, sessionPid()) : { ok: false, kind: "fault", found: "unknown", why: `the ancestor walk could not run (${loadFault})` }
+	return { needsReal, ...v }
+}
+// Exit 2 (not a verdict), before anything is written, copied or spawned: the RUNNING check and the start record come after this.
+function refuseOrphan(w) {
+	if (!w.needsReal || w.ok) return
+	const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..*/, "")
+	console.error(`✗ refused - this --prove-red would run the REAL suite (test/attack.mjs: the two arms "${PROVE_RED_REAL_ARMS.join('" and "')}"), and its arms need a session above it - ${w.why}. Found above: ${w.found}.\n` +
+		"  Seven of that suite's arms (A38 A46 A50 A53 A57 A59 A106) read the session above them (sessionPid(), and the kitty window it stands in). A run with neither\n" +
+		"  (`setsid -f`, cron, a unit) goes red for its LAUNCH, having held the machine's heavy-command lock for its whole length (LESSONS.md §26). Nothing was written, copied or started.\n" +
+		"  Type it from a Bash of the session - attached, never `setsid -f` - as a background command, under borne (exchange/prove-red-12-10b/run.sh is that form, with a guard that stops the scope on low memory):\n" +
+		`    cd ${SELF} && BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000 BORNE_DUREE=9000 borne node bin/boot.mjs --prove-red > /tmp/comm-prove-red-${stamp}.log 2>&1\n` +
+		"  A filtered run that selects neither real-suite arm (--only <another arm>) needs no session and is not refused.")
+	process.exit(2)
+}
 // R4: the detector's bytes, hashed the same way where the record is written and where it is read. Round 3 (N3): the record
 // hashes the MODULE THAT RAN, the row this tree's bin/boot.mjs - a run of another file (an untracked bin/boot-experiment.mjs)
 // recorded bin/boot.mjs's hash, a green proof of bytes that never ran. Now it records its own, and the row says "CHANGED".
@@ -531,7 +571,9 @@ let thisPid = 0         // the pid of this session, for the registry; resolved i
 let gateDocs = []   // documents the gate suite declares it reads; feeds the fingerprint (R1)
 let nextText = ""   // what the previous close said this session must do first
 
-if (has("--prove-red")) proveRed()
+// The world is judged BEFORE proveRed() reads or writes anything (its RUNNING check and its start record come after).
+const PROVE_RED_WORLD = has("--prove-red") ? await proveRedWorld() : null
+if (has("--prove-red")) { refuseOrphan(PROVE_RED_WORLD); proveRed() }
 
 /**
  * When run FROM the SessionStart hook, boot is handed the payload that no other
@@ -2816,7 +2858,7 @@ function proveRed() {
 	const ONLY = opt("--only", null)
 	let skipped = 0, ran = 0
 	const selected = (name) => { if (!ONLY || name.includes(ONLY)) { ran++; return true } skipped++; return false }
-	const wanted = (name) => !ONLY || name.includes(ONLY)
+	const wanted = (name) => armWanted(ONLY, name)
 	const assert = (name, pass, detail) => {
 		if (!selected(name)) return
 		if (!pass) failed++
@@ -3970,12 +4012,78 @@ function proveRed() {
 				  `dir: ${lvOf(isdir)} named=${named(isdir, "EISDIR")} closeNamesRead=${said(isdir, "EISDIR")} chmodTextAnywhere=${chmodIn(isdir)} namei=${namei(isdir)}; intact=${intact}`)
 	}
 
+	// ══ THE ORPHAN GUARD (LESSONS.md §26): a --prove-red that would run the REAL suite is refused where its arms cannot run ═══════════════
+	// Title property: REFUSED BEFORE IT WRITES, and ONLY when it is orphaned and runs the real suite. Every leg runs the FIXTURE's boot, `--prove-red`, with a
+	// LIVE `started` planted in the fixture's record (this process's own pid, which is alive for the whole arm): a run that passes the guard stops at "another
+	// --prove-red is RUNNING" at once, writing nothing - never at a second control. ONE VARIABLE between the red case and its control: `setsid -f`.
+	//   ① attached, no --only: passes the guard, stops at RUNNING (the control: without it ② would pass for a guard that refuses everything)
+	//   ② the same, through `setsid -f` (nothing above it): REFUSED, not at RUNNING
+	//   ③ orphaned `--only` of an arm that is neither real-suite arm: NOT refused by the guard (it stops at RUNNING) - sub-agents' runs are launched so
+	//   ④ orphaned `--only` of EACH real-suite arm (read from PROVE_RED_REAL_ARMS, the list `wanted` reads): REFUSED
+	//   ⑤ the verdict function itself, one variable at a time: both above = ok; no claude; no kitty; neither; a walk that could not finish
+	// And nothing written: the nested runs' TMPDIR stays empty, the planted record is byte-identical after them. THIS control needs the session above it for
+	// ① (a nested run is attached only if this one is): when it was started orphaned with a filter that spared the guard, ① is not attached and the arm
+	// says COULD NOT RUN (✗, never a pass) - run it with `--only` from the session.
+	const ORPHAN_ARM = "prove-red: an orphaned run of the real suite is refused before it writes, an attached or filtered one is not"
+	if (wanted(ORPHAN_ARM)) {
+		const NAME = ORPHAN_ARM
+		const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+		const priv = join(tmp, "orphan-tmp"), io = join(tmp, "orphan-io"), recFile = join(pkg, PROVE_RED_FILE)
+		mkdirSync(priv); mkdirSync(io)
+		const nested = join(pkg, "bin", "boot.mjs"), env = { ...process.env, TMPDIR: priv }
+		const attachedRun = (args) => { const r = spawnSync(process.execPath, [nested, "--prove-red", ...args], { encoding: "utf8", timeout: 20000, killSignal: "SIGKILL", cwd: pkg, env }); return { code: r.status, out: `${r.stdout || ""}${r.stderr || ""}` } }
+		let n = 0
+		const orphanRun = (args) => {
+			const out = join(io, `${++n}.out`), code = join(io, `${n}.code`)
+			const sp = spawnSync("setsid", ["-f", "sh", "-c", 'o=$1; c=$2; shift 2; "$@" > "$o" 2>&1; echo $? > "$c.tmp"; mv "$c.tmp" "$c"', "sh", out, code, process.execPath, nested, "--prove-red", ...args],
+				{ stdio: "ignore", timeout: 10000, env })
+			if (sp.error) return { code: null, out: `setsid: ${sp.error.code || sp.error.message}` }
+			for (const until = Date.now() + 25000; Date.now() < until && !existsSync(code); nap(50)) {}
+			const rd = (f) => { try { return readFileSync(f, "utf8") } catch { return "" } }
+			return { code: existsSync(code) ? Number(rd(code).trim()) : null, out: rd(out) }
+		}
+		const REFUSED = /refused - this --prove-red would run the REAL suite/, RUNNING = /another --prove-red is RUNNING/
+		const keep = (() => { try { return readFileSync(recFile) } catch { return null } })()
+		let legs = null
+		try {
+			writeProveRed(pkg, { v: 1, started: { at: new Date().toISOString(), pid: process.pid, start: startTimeOf(process.pid), boot: bootId() } })
+			const planted = readFileSync(recFile)
+			const cheap = "archive: a gated doc"   // a substring of a cheap arm's name that selects NEITHER real-suite arm (checked below)
+			const cheapSpared = !PROVE_RED_REAL_ARMS.some((m) => armWanted(cheap, m))
+			const world = PROVE_RED_WORLD && PROVE_RED_WORLD.ok
+			const a1 = world ? attachedRun([]) : null, a2 = orphanRun([]), a3 = orphanRun(["--only", cheap])
+			const a4 = PROVE_RED_REAL_ARMS.map((m) => orphanRun(["--only", m]))
+			const unchanged = readFileSync(recFile).equals(planted)
+			let emptied = false
+			try { emptied = readdirSync(priv).length === 0 } catch {}
+			const ok1 = !!a1 && a1.code === 2 && RUNNING.test(a1.out) && !REFUSED.test(a1.out)
+			const ok2 = a2.code === 2 && REFUSED.test(a2.out) && !RUNNING.test(a2.out)
+			const ok3 = cheapSpared && a3.code === 2 && RUNNING.test(a3.out) && !REFUSED.test(a3.out)
+			const ok4 = a4.every((r) => r.code === 2 && REFUSED.test(r.out) && !RUNNING.test(r.out))
+			const hit = (name, pid) => ({ name, pid, by: "comm" })
+			const W = (hits, fault = null) => ({ hits, fault })
+			const p = [realSuiteWorld(W([hit("claude", 5), hit("kitty", 4)]), 5), realSuiteWorld(W([hit("kitty", 4)]), 0), realSuiteWorld(W([hit("claude", 5)]), 5),
+				realSuiteWorld(W([]), 0), realSuiteWorld(W([hit("claude", 5), hit("kitty", 4)], "cannot read /proc/9/stat"), 5)]
+			const ok5 = p[0].ok === true && !p[1].ok && /claude/.test(p[1].why) && !/kitty/.test(p[1].why) && !p[2].ok && /kitty/.test(p[2].why) && !/claude/.test(p[2].why) &&
+				!p[3].ok && /claude/.test(p[3].why) && /kitty/.test(p[3].why) && !p[4].ok && p[4].kind === "fault" && /cannot read/.test(p[4].why)
+			legs = { ok1, ok2, ok3, ok4, ok5, unchanged, emptied, world, cheapSpared, a1, a2, a3, a4, p }
+		} finally {
+			try { if (keep) writeFileSync(recFile, keep); else rmSync(recFile, { force: true }) } catch {}
+		}
+		const L = legs
+		const said = (r) => !r ? "not run" : `exit ${r.code}, ${REFUSED.test(r.out) ? "REFUSED" : RUNNING.test(r.out) ? "stopped at RUNNING" : JSON.stringify(r.out.slice(0, 90))}`
+		assert(NAME, !!L && L.ok1 && L.ok2 && L.ok3 && L.ok4 && L.ok5 && L.unchanged && L.emptied,
+			`① attached: ${said(L.a1)}=${L.ok1}; ② the SAME through setsid -f: ${said(L.a2)}=${L.ok2}; ③ orphaned, --only ${JSON.stringify("archive: a gated doc")}: ${said(L.a3)}=${L.ok3}` +
+			`${L.cheapSpared ? "" : " (that filter selects a real-suite arm: the control is wrong)"}; ④ orphaned, --only each real-suite arm: ${L.a4.map(said).join(" | ")}=${L.ok4}; ` +
+			`⑤ the verdict, one variable each (both above, no claude, no kitty, neither, a walk that failed)=${L.ok5}; nothing written: record unchanged=${L.unchanged}, nested TMPDIR empty=${L.emptied}` +
+			(L.world ? "" : ` — THE ATTACHED LEG COULD NOT RUN: this control has no session above it (${PROVE_RED_WORLD ? PROVE_RED_WORLD.why || "no verdict" : "no verdict"}); run it from the session`))
+	}
+
 	// ══ THE REAL SUITE: the two arms whose property IS test/attack.mjs's verdict (LESSONS.md §19) ══════════════════
 	// Three runs of the real suite, ~1 000 s each on 2026-12-01, in `pkgReal` (a copy of this fixture taken before any boot
 	// ran, the real suite put back): the suite as is, which must be GREEN - the control both arms share, without which a
 	// suite red in a fixture for any other reason (A126 on 12-01) would pass them both; then one variable each.
 	// Every other arm runs the stub: it is about what boot does with a verdict, never about which verdict the suite gives.
-	const NOTE_CAP = "gate: a real bus defect (note cap)", R1_INPUT = "R1 a gate INPUT changing moves --fast"
 	const ANCHOR = (t) => t.replace(/^## `#A17`/m, "## `#A17-renamed`")
 	// 🔴 EACH RED MUST BE ITS OWN ARM'S (review round 2, R2): a RED from any cause passed both arms - measured with a stand-in
 	// blind to both defects whose earlier run leaked into the next and failed an unrelated A99. The suite's arms that own each
