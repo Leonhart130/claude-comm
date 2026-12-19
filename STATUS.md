@@ -14,12 +14,12 @@ a. **RUNNING: the mutant rerun** (A162, `exchange/attack-nobench/mutant.json`): 
 b. **Three branches, each reviewed by reading (briefs, BUILD, REVIEW, DISPOSITION in `exchange/<dir>/`; rules: `exchange/RULES-builder.md`, `RULES-reviewer.md`):**
    - `wip/permission-why` 13a5108 (`exchange/permission-dialog/`): wake/relay say "a permission dialog waits for the owner"; arm A163. READY for the gate.
    - `wip/prove-red-orphan` 6111e3a: `boot --prove-red` refuses a launch with no claude + kitty above (LESSONS §26). READY for its arms' FIRST real run.
-   - `wip/boot-reads-why` b7858db + **fix 1 being written** (builder a99d2e0c27dc12cf6, running; `BUILD.md ## Fix 1`; asked: `DISPOSITION-review-1.md`; it closes two cases where `leak-check` said
-     "nothing matched" on a file it had not read). Then a CHECK by a fresh opus xhigh reviewer.
+   - `wip/boot-reads-why` 64161ed (fix 1 of `DISPOSITION-review-1.md`, builder finished; two cases where `leak-check` said "nothing matched" on a file it had not read). **CHECK RUNNING** since 16h26: fresh opus xhigh
+     a4f0be8530ea4c92c, brief `CHECK-BRIEF-fix1.md`, result `REVIEW.md ## CHECK-fix1`. Its `multiFifo` leg has never exercised its reads: R1-R4 of `reads.json` are the mutants that matter.
 c. When a. is over (tell work first): `BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000 BORNE_DUREE=3600 borne node exchange/arms-12-19/batch.mjs exchange/arms-12-19/orphan.json <outdir> --jobs 3`, ATTACHED (background Bash of the
-   session). It replaces `run.sh`: baselines first (the arms' first real run), then the mutants, judged on the named leg of the arm's line (driver proven both ways 12-19 on a stub; `--check` runs nothing). `boot-reads-why`'s spec: to write from
-   BUILD.md `## Fix 1`'s table once b.'s check is clean (model: `mk-orphan.mjs`); same driver for status-unreadable's 15 (`exchange/status-unreadable/fix4/mutants.json`) on the merged arm.
-d. Merge the three (two touch `bin/boot.mjs`), one gate ATTACHED (~25 min, 1.4 GB), `--prove-red` ATTACHED (~72 min), status-unreadable's 15 mutants on the merged arm. Then a release (wake + relay ship): CHANGELOG, 13 fields, docs,
+   session). It replaces `run.sh`: baselines first (the arms' first real run), then the mutants, judged on the named leg of the arm's line (driver proven both ways 12-19 on a stub; `--check` runs nothing). Specs ready, every `find` checked: `orphan.json`
+   (13 + 1 orphaned), `reads.json` (23), `status.json` (16: status-unreadable's 15, `read-bare` re-aimed, + M9); ~2.5 min a run, 3 at a time. The last two wait for b.'s check (a fix 2 moves bytes: rerun `mk-*.mjs <ref>` then `--check`).
+d. Merge the three (two touch `bin/boot.mjs`), one gate ATTACHED (~25 min, 1.4 GB), `--prove-red` ATTACHED (~72 min), `status.json` again on the merged arm only if the merge moved its bytes. Then a release (wake + relay ship): CHANGELOG (draft: `exchange/release-12-19/`, before the gate), 13 fields, docs,
    a letter to work. 2ba740c and 8bf8531 are signed Opus but Sonnet wrote them: right it at the merge. LESSONS §26's remedy: text proposed in BUILD.md.
 e. **Next change, measure first:** a MAIN session's dialog still reads "mid-turn, not rung" (wake answers before it reads the screen), and nobody tells the OWNER. The runtime writes `status: "waiting"` (`bin/who.mjs:82`).
    Probe running until ~00h12 (pid 185598, read-only): `exchange/waiting-status/states.jsonl`. Also: `untoldRelay` (`comm.mjs` ~478) misses a relay that stopped after its /clear.
