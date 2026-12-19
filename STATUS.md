@@ -16,8 +16,9 @@ b. **Three branches, each reviewed by reading (briefs, BUILD, REVIEW, DISPOSITIO
    - `wip/prove-red-orphan` 6111e3a: `boot --prove-red` refuses a launch with no claude + kitty above (LESSONS §26). READY for its arms' FIRST real run.
    - `wip/boot-reads-why` b7858db + **fix 1 being written** (builder a99d2e0c27dc12cf6, running; `BUILD.md ## Fix 1`; asked: `DISPOSITION-review-1.md`; it closes two cases where `leak-check` said
      "nothing matched" on a file it had not read). Then a CHECK by a fresh opus xhigh reviewer.
-c. When a. is over and b.'s check is clean: `BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000 BORNE_DUREE=1800 borne sh exchange/arms-12-19/run.sh <outdir>`, ATTACHED (background Bash of the session). Judge each
-   `<arm>.exit` and the arm's line. Then the mutants of both BUILD.md tables (judge the named leg, never the exit code).
+c. When a. is over (tell work first): `BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000 BORNE_DUREE=3600 borne node exchange/arms-12-19/batch.mjs exchange/arms-12-19/orphan.json <outdir> --jobs 3`, ATTACHED (background Bash of the
+   session). It replaces `run.sh`: baselines first (the arms' first real run), then the mutants, judged on the named leg of the arm's line (driver proven both ways 12-19 on a stub; `--check` runs nothing). `boot-reads-why`'s spec: to write from
+   BUILD.md `## Fix 1`'s table once b.'s check is clean (model: `mk-orphan.mjs`); same driver for status-unreadable's 15 (`exchange/status-unreadable/fix4/mutants.json`) on the merged arm.
 d. Merge the three (two touch `bin/boot.mjs`), one gate ATTACHED (~25 min, 1.4 GB), `--prove-red` ATTACHED (~72 min), status-unreadable's 15 mutants on the merged arm. Then a release (wake + relay ship): CHANGELOG, 13 fields, docs,
    a letter to work. 2ba740c and 8bf8531 are signed Opus but Sonnet wrote them: right it at the merge. LESSONS §26's remedy: text proposed in BUILD.md.
 e. **Next change, measure first:** a MAIN session's dialog still reads "mid-turn, not rung" (wake answers before it reads the screen), and nobody tells the OWNER. The runtime writes `status: "waiting"` (`bin/who.mjs:82`).
