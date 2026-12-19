@@ -112,10 +112,14 @@ const GRACE_MS = 2000, AFTER_TURN_MAX_MS = 30 * 60_000
 // refusals of this kind in this repo's relay log: this repo's boot hook took 18 321 ms (12-09) and 17 981 ms (12-19) on a loaded machine,
 // the prompt's row was written 2 563 ms and 763 ms AFTER the relay had given up at 15 s, and both sessions had started normally with
 // their prompt (the records said `relayed: false`). The wait ends on the row, so a longer bound costs nothing while the relay works.
-// 45 s: that hook's own limit is 20 s (.claude/settings.json), and the relay's wait started ~2.2 s into the hook (12-19), so a hook
-// killed at its limit needs ~18 s of it; 45 s is 2.5x that. NOT KNOWN: what a field project's other hooks may take (a hook with no
-// `timeout` runs up to 600 s by Claude Code's docs, read 12-19, never enforced-and-measured here), and nothing readable says the hooks
-// are still running (their rows are written as each ENDS) - so this is a number, the one guess in this line. It is a bound on a refusal.
+// 45 s: that hook's own limit is 20 s (.claude/settings.json) and the Enter came 674 ms (12-09) and ~2.2 s (12-19) into the hook, so a
+// hook killed at its limit needs up to ~19.3 s of the wait; 45 s is 2.3x that. NOT KNOWN: whether Claude Code enforces that 20 s; the bus's
+// own SessionStart hook has no `timeout` either (here, and in every field: install.mjs writes `type` and `command` only; it took 526 and
+// 1 594 ms in the two records), so what a hook with none may take is Claude Code's default (600 s by its docs, read 12-19, never measured
+// here). NOT FOLLOWED: the runtime's `status` (<config>/sessions/<pid>.json) as an end instead of a number. Measured on ONE session (12-19):
+// it read `busy` unchanged from before the /clear until after the prompt, so it did not show the hooks; whether `idle` would mean a
+// lost prompt, or can read while hooks run, is not known. Their rows are written as each ENDS, so nothing else readable says they still
+// run: this is a number, the one guess in this line. It is a bound on a refusal.
 const CLEAR_CONFIRM_MS = 10_000, READY_MS = 15_000, TAKEN_MS = 45_000, GUARD_MS = 30_000
 // The box drew a 270-character prompt 57-68 ms after it was typed (11-02, a real session); the prompt was taken 252 ms
 // after its Enter (10-25). 5 s for the first: a loaded kitty answered a screen read in ~1.5 s (11-02, six suites at
@@ -532,12 +536,12 @@ if (ARGV[0] === "--after-turn") {
 	// Whatever it was, the prompt does not stay in the box: a fresh session at rest with an empty box can still be rung.
 	// a box that hides its start shows the prompt's end, then slices of it as each press brings a hidden line down: `pieceOf`.
 	// The cursor at the prompt's start, Ctrl+U would take nothing: back to its end first - only into a box READ to show the prompt's
-	// start, never blind 15 s after an Enter that may have started a turn and a dialog (the fourth review of #hidden-head)
+	// start, never blind TAKEN_MS (45 s) after an Enter that may have started a turn and a dialog (the fourth review of #hidden-head)
 	// and a moment for the box to redraw: a reading from before the key made the erase stop at its first press (the ninth review)
 	if (atStart && wake.startOf(read(), st.say)) { send("\x05"); nap(300) }
 	const left = wake.eraseOwn(read, send, (t, s) => wake.shows(s, st.say) || (wake.mayHide(s) && wake.pieceOf(s, st.say)), { own: st.say })
 	if (left.presses) note({ erased_own: { erased: left.erased, presses: left.presses } })
-	stop({ refused: `cleared and the first prompt typed${again ? `, its Enter pressed again at ${again} on the prompt left whole in the box,` : ","} but no user row carrying it reached the new transcript within ${TAKEN_MS / 1000} s of its Enter - look at window ${st.window}` })
+	stop({ refused: `cleared and the first prompt typed${again ? `, its Enter pressed again at ${again} on the prompt left whole in the box,` : ","} but no user row carrying it reached the new transcript within ${TAKEN_MS / 1000} s of its ${again ? "first " : ""}Enter - look at window ${st.window}` })
 }
 
 // ── THE KEEPER AND THE REAPER: a watcher gone without writing its end (work's 93) ──────────────────────────────────

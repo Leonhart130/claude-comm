@@ -6868,14 +6868,21 @@ types and hook durations only), the only two refusals "no user row carrying it" 
 | 2026-12-19 16:07:48Z | 17 981 ms | 16:08:15.608Z | 16:08:16.371Z | 763 ms |
 
 Both sessions started normally with their prompt; both records say `relayed: false`. The 12-19 hook's own row is stamped 16:08:16.187Z, 184 ms
-before the prompt's: the runtime took the prompt as soon as the hooks ended. The relay's wait started ~2.2 s into the hook (the hook's start is
-its row's stamp minus its duration; the Enter was noted 2.2 s later), so a hook of D ms needs a wait of about D - 2 200 ms.
+before the prompt's: the runtime took the prompt as soon as the hooks ended. The hook started at its row's stamp minus its duration, and the
+relay's Enter was noted 674 ms later on 12-09 and ~2.2 s later on 12-19, so the wait needed was 17 661 ms and 15 970 ms. A hook killed at this repo's
+20 s limit would need up to ~19.3 s of it.
 
 **Fix:** `TAKEN_MS` 15 s -> 45 s (`bin/relay.mjs`). The wait still ends on the row, so a relay that works costs nothing more; the refusal says
-"within 45 s of its Enter". **Why 45:** this repo's hook has a 20 s limit (`.claude/settings.json`), so a hook killed at it needs ~18 s of the
-wait; 45 s is 2.5x. **Not known:** whether Claude Code enforces that 20 s (`#test-debt` names it the harness's promise, never measured); what a field
-project's other hooks take (Claude Code's docs, read 12-19, give a hook with no `timeout` up to 600 s); and nothing readable says the hooks are
-still running - their rows are written as each ENDS, so no state can replace the number. 45 s is a guess about hooks this repo does not own.
-**Arm:** A95 `slowTaken` (row written 18 s after the Enter: relayed, `taken_ms` above 15 000, one Enter) with `untaken` its control (row never
-written: refused), and `untakenSaysItsBound` (the refusal's number is above 15 and is the time it waited).
+"within 45 s of its Enter" ("of its first Enter" when it was pressed twice). **Why 45:** this repo's hook has a 20 s limit (`.claude/settings.json`),
+so a hook killed at it needs up to ~19.3 s of the wait; 45 s is 2.3x. **Not known:** whether Claude Code enforces that 20 s (`#test-debt` names it the
+harness's promise, never measured); what a hook with no `timeout` may take - the bus's own SessionStart hook has none, here and in every field
+(`install.mjs` writes `type` and `command` only; it took 526 and 1 594 ms in the two records), and Claude Code's docs, read 12-19, give such a hook up
+to 600 s. **A lead not followed:** the runtime's `status` (`<config>/sessions/<pid>.json`) as an end in place of a number. Measured on ONE session
+(12-19, the one of the second row): `busy`, unchanged from before the /clear until after the prompt, so it did not show the hooks; whether `idle` would
+mean a lost prompt, or can be read while hooks run, is not known - next change, after one measured /clear with a slow hook. Their rows are written
+as each ENDS, so nothing else readable says they still run: 45 s is a number, the one guess here.
+**Arm:** A95 `slowTaken` (row written 22 s after the Enter, past that 20 s: relayed, `taken_ms` above 15 000, one Enter) with `untaken` its control
+(row never written: refused), and `untakenSaysItsBound` (the refusal's number is above 20 and is the time it waited). Fix round 1 chose its settle
+ceilings by what each batch holds (80 s for the one with scenarios that wait the whole bound, 45 s for the others: sum 215 s against boot's
+`GATE_SILENCE_MS` 300 s).
 **Not verified:** a real session; the arm and its mutants were not run (a batch was being measured).

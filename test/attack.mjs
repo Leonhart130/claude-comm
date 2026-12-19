@@ -6047,7 +6047,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 				line = ""; atStart = false
 				if (sub === "/clear") { cleared = true; if (c.clears) { tx = c.tx2; fs.copyFileSync(c.next, `${c.regDir}/${process.pid}.json`) } }
 				// `lateRow` (A95 slowTaken): the session takes the prompt, but its row is written only that many ms after the Enter - as the
-				// runtime does after its SessionStart hooks have ended (12-19: 17 981 ms for this repo's boot hook, the row 763 ms after the relay gave up)
+				// runtime does after its SessionStart hooks have ended (12-19: 17 981 ms for this repo's boot hook, the row 763 ms after the relay gave up; the arm uses 22 s, past that hook's 20 s limit)
 				else if (!c.swallows) { const into = tx, row = JSON.stringify({ type: "user", timestamp: new Date().toISOString(), message: { role: "user", content: sub } }) + "\n"; if (c.lateRow) setTimeout(() => fs.appendFileSync(into, row), c.lateRow); else fs.appendFileSync(tx, row) }
 				// `letterAfter`: the prompt went, then somebody typed a letter that starts it
 				if (sub !== "/clear" && c.letterAfter) line = "r"
@@ -6079,7 +6079,9 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 			const r = spawnSync(c.argv[0], c.argv.slice(1), { encoding: "utf8", cwd: c.cwd })
 			fs.writeFileSync(c.out2, JSON.stringify({ s: r.status, o: r.stdout, e: r.stderr }))
 		}, 50)
-		setTimeout(() => process.exit(0), 90000)
+		// 150 s, not 90: the settle ceiling (up to 80 s) starts after the batch's launches, the pid wait and the armings, and a fake dead before its screen is read
+		// is a false red (`clearStuck`, `sayStuck`, `capErase` are read on screen once the whole batch has settled). Nothing waits for this death: windows are closed per batch.
+		setTimeout(() => process.exit(0), 150000)
 	}
 	writeFileSync(join(r95, "fake.cjs"), `(${relayFake.toString()})()\n`)
 	// the session inside the session: registered under its own pid as SessionStart would, then relay.mjs in-process
@@ -6105,14 +6107,14 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	const recOf = (k) => { try { return JSON.parse(readFileSync(join(r95, ".comm", "relay", `${k}.json`), "utf8")) } catch { return null } }
 	const keysOf = (k) => { try { return readFileSync(join(r95, `${k}.keys`), "utf8") } catch { return null } }
 	const S95 = {}
-	// 🔴 THE 60 SCENARIOS RUN IN BATCHES OF 20 AT MOST (`exchange/ram-1`, 2026-12-08). All 60 at once were 60 panes, each a node fake and a
+	// 🔴 THE 61 SCENARIOS RUN IN BATCHES OF 20 AT MOST (`exchange/ram-1`, 2026-12-08: then 60). All 60 at once were 60 panes, each a node fake and a
 	// node watcher of ~22 MB, alive 1-2 min: the burst that decided the peak of the whole suite (87 windows at once, 1.8 GB of 2.1). Each
 	// batch is launched, run, READ and its windows CLOSED before the next opens; the five checks below judge the UNION, exactly as before.
 	// Nothing a scenario does changed, and no scenario needs another alive: they share files (the config, the registry, `told.txt`, the
 	// bench's tab) but none reads another's window or process - `keyboardHeld`'s typing file is keyed by its own window, `killedWatcher`
-	// finds its own watcher by its own record, `grace` sequences only itself. The LONG ones (a dialog of 9-30 s, the relay's own 10-20 s
+	// finds its own watcher by its own record, `grace` sequences only itself. The LONG ones (a dialog of 9-30 s, the relay's own 10-45 s
 	// waits: capDialogForever, capDialogFirstLong, noclear, clearStuck, untaken ...) share ONE batch, so the other two last only as long as
-	// their own longest (the arming's 15 s and the 80 s settle are ceilings, not durations; the relay's own 45 s wait for its prompt's row is one, and `slowTaken`, which needs ~20 s, is a batch of its own). `where` is read per scenario and unchanged
+	// their own longest (the arming's 15 s and the settle ceiling - 80 s for a batch holding a scenario that waits the relay's whole 45 s for a row, 45 s for the others - are ceilings, not durations, and `slowTaken`, which needs ~27 s, is a batch of its own). `where` is read per scenario and unchanged
 	// (a tab for the refusals and the cap boxes, a split beside the bench for the rest): batching only REMOVES panes, and the bench is
 	// in the `stack` layout anyway (`#bench-geometry`), where a split no longer narrows a neighbour.
 	const BATCHES95 = [
@@ -6122,7 +6124,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 			...REFUSED],
 		["capDialogForever", "capDialogFirstLong", "untaken", "noclear", "clearStuck", "sayStuck", "lostEnterTyped", "capLetterAfter", "capLostDialog", "capErase",
 			"capDialogShort", "capDialogUnseen", "capDialogWords", "capDialogFirst", "capDialogBlank", "capDialogEats", "capSlowRedraw", "capLostOnce", "capUnseen", "capUnseenNoCursor"],
-		// ALONE: the three batches above are at the 20-window cap, and this one waits ~20 s for a row written late (A95 slowTaken)
+		// ALONE: the three batches above are at the 20-window cap, and this one waits ~22 s for a row written late (A95 slowTaken)
 		["slowTaken"],
 	]
 	// the partition is ASSERTED, not trusted: every scenario once, none twice, none left out, no batch over 20
@@ -6136,7 +6138,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		mkdirSync(regDir95, { recursive: true })
 		for (const k of bSC) {
 			const c = { keys: join(r95, `${k}.keys`), pidFile: join(r95, `${k}.pid`), go: join(r95, `${k}.go`), out: join(r95, `${k}.out`), cwd: join(r95, k),
-				tx: tx(k), tx2: tx2(k), next: join(r95, `${k}.next.json`), regDir: regDir95, clears: k !== "noclear", swallows: k === "untaken" || k === "capLetterAfter", lateRow: k === "slowTaken" ? 18000 : 0,
+				tx: tx(k), tx2: tx2(k), next: join(r95, `${k}.next.json`), regDir: regDir95, clears: k !== "noclear", swallows: k === "untaken" || k === "capLetterAfter", lateRow: k === "slowTaken" ? 22000 : 0,
 				paste: k === "pasted", loseEnter: /^lostEnter/.test(k) || k === "capLostOnce", appendOnLost: k === "lostEnterTyped",
 				loseClearEnter: k === "clearStuck", loseAllEnters: k === "sayStuck" || k === "capLostDialog" || k === "capErase", go2: join(r95, `${k}.go2`), out2: join(r95, `${k}.out2`), rec: k === "nominal" || k === "capNominal" ? join(r95, ".comm", "relay", `${k}.json`) : null,
 				cap: /^cap/.test(k) ? 3 : 0, width: 40, wordsBefore: k === "capWordsInFront" || k === "capDialogWords", letterAfter: k === "capLetterAfter", dialogAfterEnters: k === "capLostDialog" ? 1 : 0,
@@ -6207,9 +6209,13 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		const acted95 = {}, ctrlU = (k) => spawnSync("kitten", ["@", "--to", `unix:${b95.sock}`, "send-text", "--match", `id:${S95[k].id}`, "\x15"], { timeout: 5000 })
 		const held95 = inB("keyboardHeld") && S95.keyboardHeld.id ? join(rt95, "claude-comm", "typing", `${basename(b95.sock)}-${S95.keyboardHeld.id}.json`) : null
 		const once = (k, why, act) => { if (inB(k) && S95[k].pid && !acted95[k] && (recOf(k) || {})[why]) { acted95[k] = true; act() } }
-		// a CEILING, not a duration (the loop ends when every scenario has settled): the relay's own wait for its prompt's row is 45 s (TAKEN_MS), after the
-		// 2 s grace and the /clear, so a scenario that waits it out ends ~50 s in; 80 s keeps it from being cut off, as the old 45 s here would have
-		for (const until = Date.now() + 80000; Date.now() < until && bARMS.some((k) => S95[k].pid && !settled(k)); nap(100)) {
+		// a CEILING, not a duration (the loop ends when every scenario has settled), chosen by what the batch CONTAINS: a scenario whose row never comes -
+		// swallowed (`swallows`), every Enter lost (`loseAllEnters`), or somebody's letter appended (`appendOnLost`) - waits the relay's whole 45 s for it
+		// (TAKEN_MS), after the 2 s grace and the /clear: it ends ~50 s in, so such a batch gets 80 s; every other batch 45 s, as before (`slowTaken`, ~27 s,
+		// included). 🔴 THE SUM OF THE CEILINGS IS WHAT A BROKEN RELAY COSTS in silence: with no record at all (every arming refused, A95 prints nothing before
+		// its check) each batch waits its ceiling, and boot.mjs's GATE_SILENCE_MS (300 s) calls that a hang: 45 + 45 + 80 + 45 = 215 s, not 4 x 80 = 320 s.
+		const ceiling95 = bSC.some((k) => S95[k].c.swallows || S95[k].c.loseAllEnters || S95[k].c.appendOnLost) ? 80000 : 45000
+		for (const until = Date.now() + ceiling95; Date.now() < until && bARMS.some((k) => S95[k].pid && !settled(k)); nap(100)) {
 			once("waitBox", "waiting_for_the_box", () => { S95.waitBox.ctrlU = Date.now(); ctrlU("waitBox") })
 			once("turnInWait", "waiting_for_the_box", () => { U("turnInWait", "the owner answers here"); A("turnInWait", "end_turn", "ok") })
 			once("keyboardHeld", "box_wait_since", () => { try { rmSync(held95, { force: true }) } catch {} })
@@ -6295,17 +6301,20 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		noclearStops: rec("noclear").relayed === false && keys("noclear") === "/clear\r" && /not confirmed/.test(why("noclear")),
 		untakenNotRelayed: rec("untaken").relayed === false && keys("untaken") === `/clear\r${say("untaken")}\r` && /no user row carrying it/.test(why("untaken")),
 		// 🔴 A RELAY THAT WORKED MUST NOT SAY IT FAILED (12-19: the runtime wrote the prompt's row 763 ms after the relay's 15 s, because the session's
-		// start hooks had taken 17 981 ms). `slowTaken` is `untaken` with ONE variable moved: its row is written 18 s after the Enter, not never.
+		// start hooks had taken 17 981 ms). `slowTaken` is `untaken` with ONE variable moved: its row is written 22 s after the Enter - past this repo's 20 s hook limit, the case the bound claims to cover - not never.
 		// Relayed, with ONE Enter (no second one: the box was empty), and `taken_ms` above the OLD 15 s bound (hard-coded here: it is the property,
-		// not a copy of relay.mjs's constant) - a bound back at 15 s refuses it, and `untaken` is its control: no row, still refused.
+		// not a copy of relay.mjs's constant; the row's 22 s leaves 7 s of margin for the send's own time). A bound under 22 s refuses it (mutants 1, 2, 9, 10 in
+		// BUILD.md), and `untaken` is its control: no row, still refused.
 		slowTakenRelayed: rec("slowTaken").relayed === true && keys("slowTaken") === `/clear\r${say("slowTaken")}\r` && !rec("slowTaken").enter_again_at &&
 			rec("slowTaken").taken_ms > 15000 && rec("slowTaken").taken_ms < 40000,
-		// and the refusal says the bound it really waited: the number in its text is above the old 15 s, and the time from the Enter's note to the end
+		// and the refusal says the bound it really waited: the number in its text is above this repo's 20 s hook limit, and the time from the Enter's note to the end
 		// is at least that number (a text saying 45 over a loop of 15, or 15 over a loop of 45, is red)
 		untakenSaysItsBound: (() => {
-			const n = Number((/within (\d+) s of its Enter/.exec(why("untaken")) || [])[1]), t = Date.parse(rec("untaken").ended_at) - Date.parse((rec("untaken").prompt || {}).at)
-			return n > 15 && t >= n * 1000 && t < n * 1000 + 20000
+			const n = Number((/within (\d+) s of its (?:first )?Enter/.exec(why("untaken")) || [])[1]), t = Date.parse(rec("untaken").ended_at) - Date.parse((rec("untaken").prompt || {}).at)
+			return n > 20 && t >= n * 1000 && t < n * 1000 + 20000
 		})(),
+		// the Enter pressed twice (`sayStuck`: every Enter lost, so the relay's lone second one goes at 3 s): the 45 s run from the FIRST, and the text says so
+		sayStuckNamesFirstEnter: /pressed again at/.test(why("sayStuck")) && /within \d+ s of its first Enter/.test(why("sayStuck")),
 		graceCancels: untouched("grace", /in the grace|new turn/),
 		nosayRefused: out("nosay").s === 2 && /no first prompt/.test(out("nosay").e || "") && /"relay": \{"nosay": /.test(out("nosay").e || "") && !S95.nosay.rec,
 		noguardRefused: out("noguard").s === 2 && /no guard/.test(out("noguard").e || "") && !S95.noguard.rec,
