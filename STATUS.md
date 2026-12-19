@@ -1,30 +1,34 @@
-# STATUS — Claude Toolbox, 2026-12-12 (sessions 4–37)
+# STATUS — Claude Toolbox, 2026-12-19 (sessions 4–38)
 
 Design and gates are in `README.md`; **this file is only what is OPEN.** Keep it short — when it grows,
 fold the settled parts into the README, the carried ones into `FINDINGS.md#carried`.
 
 ## ▶ NEXT
 
-**▶ 2026-12-12 01h57. 🟢 **`2026-11-29.8` SHIPPED** (`98f0f6c`, print `31a3a7436490`, work's 219): installed here + the 13 fields
-12-10 03h39, each `--check` 0; gate 171/171 on `5b64369`; boot `--prove-red` GREEN on `d2bda62`, ATTACHED (`exchange/prove-red-12-10b/`;
-the 01h07 `setsid -f` run was red for its LAUNCH: `LESSONS.md` §26). Letter 222 (12-12 02h00: the harness fix, voice measured) written, NOT rung (work's input line busy). NEXT, in order:**
+**▶ 2026-12-19 16h21. The owner, 15h56: plenty of weekly usage left, use it on anything useful; settle the RAM with work; no crash, leave him a margin (he is on
+the PC). Agreed with work (223 + its answer; 222 read): one heavy command at a time; no new window under 2 500 MB; tell it (SendMessage, session in `~/Dev/work`) BEFORE each
+`borne` run of mine, its agents first; voice's measurement only after Sunday 12-20 05h00 (weekly reset). NOTHING of today is merged or shipped. NEXT, in order:**
 
-a. 🔴 **`setsid -f` is for mutant batches and sub-agents' runs ONLY; the gate and `boot --prove-red` run ATTACHED** (a background Bash
-   of the session, `exchange/prove-red-12-10b/run.sh`'s form). Named guard, not built (§26): `--prove-red` refuses with no `claude`/`kitty`
-   ancestor, its own arm. Also named: `comm.mjs send`/`dismiss`'s guard reads only `-`-prefixed args (a bare word, an en dash pass it).
-b. The mutant batches, one at a time under borne, each by the orphaned line `test/mutate.mjs` prints; outputs `exchange/mutants-12-10/<batch>/`;
-   baselines red only on the 7 orphan arms. ✅ gate-in-session 8/8, flag-root 22/22, leak-stream 13/13.
-   🟡 unknown-flags **58/59 + 1 DNF** (ended 12-12 00:10): `wake-never-lists-the-fixtures-socket` took the BENCH down, not A162: `startKitty`
-   finds its window by the code under test (`wk.windows()`) -> no bench -> A95 crashed the suite: 70 arms silent. ✅ FIXED `311655f`
-   (`FINDINGS.md#private-bench` 12-12; reviewed twice): gate 171/171 attached; no-bench control (a `kitty` shim) reports all 171. Left: that
-   mutant's rerun (`exchange/attack-nobench/mutant.json`; it must finish, A162 red): NOT LAUNCHED: its waiter (>=4 800 MB free, outside
-   borne) was reaped by Claude Code for low memory at 02h2x (1 791 MB free, work holding borne); relaunch it on the owner's word or when memory is back.
-   Collateral A124 = launch's `--force` leg; A122 A132 = 1 run of 61 (the slowest; their path never reaches boot.mjs): load, unconfirmed. Left: status-unreadable 15 (`exchange/status-unreadable/fix4/mutants.json`).
+a. **RUNNING: the mutant rerun** (A162, `exchange/attack-nobench/mutant.json`): pid 34637, log `exchange/attack-nobench/runs/mutant-12-19.log`, ends ~17h15. Want REDDENED. Wait on the pid
+   (`tail --pid`). Its three copies were made AT LAUNCH (measured): tracked edits are safe while it runs.
+b. **Three branches, each reviewed by reading (briefs, BUILD, REVIEW, DISPOSITION in `exchange/<dir>/`; rules: `exchange/RULES-builder.md`, `RULES-reviewer.md`):**
+   - `wip/permission-why` 13a5108 (`exchange/permission-dialog/`): wake/relay say "a permission dialog waits for the owner"; arm A163. READY for the gate.
+   - `wip/prove-red-orphan` 6111e3a: `boot --prove-red` refuses a launch with no claude + kitty above (LESSONS §26). READY for its arms' FIRST real run.
+   - `wip/boot-reads-why` b7858db + **fix 1 being written** (builder a99d2e0c27dc12cf6, running; `BUILD.md ## Fix 1`; asked: `DISPOSITION-review-1.md`; it closes two cases where `leak-check` said
+     "nothing matched" on a file it had not read). Then a CHECK by a fresh opus xhigh reviewer.
+c. When a. is over and b.'s check is clean: `BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000 BORNE_DUREE=1800 borne sh exchange/arms-12-19/run.sh <outdir>`, ATTACHED (background Bash of the session). Judge each
+   `<arm>.exit` and the arm's line. Then the mutants of both BUILD.md tables (judge the named leg, never the exit code).
+d. Merge the three (two touch `bin/boot.mjs`), one gate ATTACHED (~25 min, 1.4 GB), `--prove-red` ATTACHED (~72 min), status-unreadable's 15 mutants on the merged arm. Then a release (wake + relay ship): CHANGELOG, 13 fields, docs,
+   a letter to work. 2ba740c and 8bf8531 are signed Opus but Sonnet wrote them: right it at the merge. LESSONS §26's remedy: text proposed in BUILD.md.
+e. **Next change, measure first:** a MAIN session's dialog still reads "mid-turn, not rung" (wake answers before it reads the screen), and nobody tells the OWNER. The runtime writes `status: "waiting"` (`bin/who.mjs:82`).
+   Probe running until ~00h12 (pid 185598, read-only): `exchange/waiting-status/states.jsonl`. Also: `untoldRelay` (`comm.mjs` ~478) misses a relay that stopped after its /clear.
+
+🔴 **`setsid -f` is for mutant batches and sub-agents' runs ONLY; the gate and `--prove-red` run ATTACHED.** Named: `comm.mjs send`/`dismiss`'s guard reads only `-`-prefixed args. unknown-flags' collateral A122 A132 = 1 run of 61: load, unconfirmed.
 
 🔴 **Agents:** one RUNNING at a `/clear` goes on and reports into the cleared session (12-09, build 1); one FINISHED before it does not
 resume (3 times); one finished in the same session does. Own scratch sub-folder each; "a command needing a prompt is skipped and named"
 in every brief (a dialog sat 3.5 h, 12-09). A sub-agent's background command was SIGKILLed at 848 and 882 s twice (mine ran 24 min):
-heavy runs of theirs go `setsid -f` (never a gate or a `--prove-red`: a.). Ids: `exchange/agent-ids.tsv`.
+heavy runs of theirs go `setsid -f` (never a gate or a `--prove-red`). Ids: `exchange/agent-ids.tsv`.
 **Named, not built:** flag-root's `--help` exits 2 and CN6 (the stub's unquoted `update:` line: a release); leak-stream's binary-blob term
 (~40x the blob in `textOf`; boot's row runs it uncapped); root-spelling's N2 (`folderIds` lexical, `x=../real/x`), N4; `--add-agent`'s code
 outside busPrint; boot `--fast`'s memory per row; unknown-flags CHECK N1 (claim/restart-signal/exchange-bell refuse with 2, usage code 64),
@@ -38,7 +42,7 @@ boot's DRIFT rows print the same file list twice (form D, the budget).
 4. 🔴 **selftest's ARM A is blind to the turn boundary** (since 08-05; `exchange/release-3/REVIEW-selftest-arm-a.md` S3): its mail is pending at launch, SessionStart delivers it, Stop never runs. Measure first whether `claude -p` continues on a Stop `block`; its FINDINGS entry then (a gate input: gate rerun). N5 there: user-level hooks reach its sessions (1b, `#carried`).
 5. **Voice**: `wip/voice-bench-kitty` (worktree `.claude/worktrees/voice-bench-kitty`; r5e + main
    merged): the private bench kitty ported to `voice/test/bench.test.mjs`. ✅ **M1-M8 GREEN 12-12** (`exchange/voice-bench-kitty/MEASURED.md`;
-   attached = orphaned; peak 320 MiB; 31/31 armed). Next: review 9's measured half `rv9/run1.sh`; merge r5 -> main + docs + a word to work;
+   attached = orphaned; peak 320 MiB; 31/31 armed). Next (after Sunday 12-20 05h00): review 9's measured half `rv9/run1.sh`; merge r5 -> main + docs + a word to work; only then
    round 6 (pause by voice). Listener STOPPED.
 - Never clean the scratchpads of `5247f673`, `e22f3498`, `fd3b9a60`, `7d2e70d7`, `1b83af23`, `a11c3f70`, `72b93828`, `4b8aac01`, `46d9b31c`, `732276bc`, `ec69ab5a`, `139d4ae9` (`rv9w`, `rosters.mjs`), `a437b03f` (`pipe1` `pipe2` `fix7`: the SIGPIPE strace and probes). `CHANGELOG.md` is the SHIPPED surface only. My Opus share on 12-13.
 - Boot rows to NAME at a close: `channel:work-leader` (receipts), `budget`, `gate` while the bytes after its green differ only by a release note (CHANGELOG.md is a gate input: the 12-09 gate ran on `5334cb7`, `5d7898c` added the note). The user manager reads `degraded` from 2 FIELD services: not mine. The owner's sign-in expires 12-08 to 12-11.
