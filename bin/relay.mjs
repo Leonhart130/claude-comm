@@ -236,14 +236,19 @@ function reached(rec) {
 
 /** WHAT THE FRESH SESSION IS TOLD when its relay ended after the /clear without proving its first prompt (comm.mjs, untoldRelay: read at
  *  that session's Stop, said once). Written here, into the record, so the bus carries no sentence of it. TRUE FOR EVERY END after
- *  `new_transcript` is written - a refusal at any step, a crash, the keeper's or the reaper's: the /clear happened, and the prompt was not
- *  PROVED to have reached the session (it may be lost, in the box, or taken late). Only fixed words, the arming's time, the agent's name from
- *  the roster, and its own `say` - one line, control characters out, cut at 400. Never a screen, never a reason string, never a message. */
+ *  `new_transcript` is written - a refusal at any step, a crash, the keeper's or the reaper's (`--cancel` writes none: the agent did it
+ *  itself): the /clear happened, and the prompt was not PROVED to have reached the session (lost, in the box, or taken late). That session
+ *  may have had it, or been given other work by a person meanwhile: it is told not to start over. And saying this BLOCKS a Stop, which
+ *  cancels a close armed in that turn (wake's sinceArming): said too, or it ends sure that its window closes. Only fixed words, the
+ *  arming's time, the agent's name from the roster, and its own `say` - one line, control characters out (C0 and C1, as sanitizeNote), cut
+ *  at 400 and never inside a pair. Never a screen, never a reason string, never a message. The whole fits the bus's own cut, 1 200. */
 const freshNote = (rec, agent) => {
-	const say = String(rec.say ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim()
+	const say = String(rec.say ?? "").replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").trim()
+	const said = say.length > 400 ? `${say.slice(0, 400).replace(/[\ud800-\udbff]$/, "")}...` : say
 	return { fresh_note: `A RELAY OF YOURS CLEARED THIS SESSION AND DID NOT PROVE ITS FIRST PROMPT. The relay armed at ${rec.armed_at} typed its /clear: ` +
-		`this is the fresh session. It ended before it could prove that its first prompt reached you. If you have had that prompt, there is nothing ` +
-		`to do. If you have not, it said: "${say.length > 400 ? `${say.slice(0, 400)}...` : say}". Its record: .comm/relay/${agent}.json` }
+		`this is the fresh session. It ended before it could prove that its first prompt reached you: that prompt may be lost, late, or still in your ` +
+		`box. It said: "${said}". If you have had it, already have that work in hand, or were given other work since, do not start it over; otherwise ` +
+		`it is yours to do. If you armed a close in this turn, this notice cancelled it: arm it again. Its record: .comm/relay/${agent}.json` }
 }
 
 const argv0 = (pid) => { try { return basename(readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0")[0] || "") } catch { return "" } }
@@ -332,7 +337,7 @@ if (ARGV[0] === "--after-turn") {
 	let ending = false
 	const stop = ({ tell, tellOwner, ...o }, code = 1) => {
 		ending = true
-		const end = { ...o, ...(freshT ? freshNote(st, st.agent) : {}), relayed: false, relay_pid: null, ended_at: now() }
+		const end = { ...o, ...(freshT ? { new_transcript: freshT, ...freshNote(st, st.agent) } : {}), relayed: false, relay_pid: null, ended_at: now() }
 		const ended = note(end)
 		// LOGGED EVEN WHEN NOT WRITTEN (the third review, F4): every relay that does not happen is logged - here from what this
 		// watcher knows, `unwritten` saying why its record does not hold it
@@ -564,7 +569,7 @@ if (ARGV[0] === "--after-turn") {
 // need be awake (the review's F2: a leader whose relay died at night, its experts idle, was seen by nobody). The REAPER,
 // `relay.mjs --reap <root>`, is the backstop for a keeper gone too (the whole group killed, a logout): the hook stub starts it
 // at any agent's Stop when a record looks orphaned. Both end the record as a refusal (so the agent hears it at its next Stop,
-// comm.mjs's untoldRelay, if its session is still the one that armed it), tell the owner, and send the LEADER a `blocked`
+// comm.mjs's untoldRelay: the session that armed it, or the one its proved /clear made), tell the owner, and send the LEADER a `blocked`
 // letter at a file of its own - an idle expert with a dead relay is otherwise found only by somebody looking. Under the
 // record's one lock, the record read again under it. A record whose SESSION is gone too (a reboot, a logout) is closed and
 // logged, and nobody told: nobody waits on it. Nothing is retried: what the watcher typed is only what its record says.
@@ -604,7 +609,7 @@ function reapOne(root, cfg, agent, recordPath, by, { quiet = false, how = null, 
 					`${how || "is gone"} and wrote nothing about why. Seen at ${seen} (${by}).\n\n` +
 					`- **How far it got**, from its record: ${r.where}.\n- **What that left in its window**: ${r.typed.en}.\n` +
 					`- **Its stderr**, last lines: ${err ? `\n\n${FENCE}\n${err.split(FENCE).join("'''")}\n${FENCE}\n` : "nothing.\n"}\n` +
-					`Nothing was retried. If its session is still the one that armed it (no /clear since), it hears this at its next Stop; it is ` +
+					`Nothing was retried. If its session is still the one that armed it, or the fresh one its proved /clear made, it hears this at its next Stop; it is ` +
 					`idle until something rings it - mail does, and it can arm its relay again. Its record: \`.comm/relay/${agent}.json\`; every ` +
 					`relay of it that did not happen, this one included: \`.comm/relay/${agent}.log.jsonl\` (this file holds the latest death only).\n`)
 				const s = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), "comm.mjs"), "send", cfg.leader, "--from", agent, "--kind", "blocked",

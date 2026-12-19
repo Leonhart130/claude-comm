@@ -6456,15 +6456,21 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		// ITS OWN WORD, NOT TAKEN, DOES NOT STAY: /clear with its Enter lost, then the prompt with every Enter lost
 		clearStuckErased: rec("clearStuck").relayed === false && /^\/clear\r\x15+$/.test(keys("clearStuck") || "") && /not confirmed/.test(why("clearStuck")) && !!S95.clearStuck.boxAfter && S95.clearStuck.boxAfter.ok === true,
 		sayStuckErased: rec("sayStuck").relayed === false && (keys("sayStuck") || "").startsWith(`/clear\r${say("sayStuck")}\r\r\x15`) && /no user row carrying it/.test(why("sayStuck")) && !!S95.sayStuck.boxAfter && S95.sayStuck.boxAfter.ok === true,
-		// A166's watcher half, on the real watcher: a refusal AFTER the /clear carries the fresh session's sentence (its `say`, the new transcript
-		// beside it); the relay that relayed carries none. The reaper's half, and what the bus does with it, is A166's own.
-		sayStuckFreshNote: rec("sayStuck").relayed === false && typeof rec("sayStuck").new_transcript === "string" && typeof rec("sayStuck").fresh_note === "string" &&
-			rec("sayStuck").fresh_note.includes(say("sayStuck")) && !("fresh_note" in rec("nominal")),
 	} : {}
 	check("A113a a relay clears the bus's own text from its box and goes on - and a person's words after a bell still refuse it",
 		!!b95 && Object.values(ok113).every(Boolean),
 		`${b95 ? "" : "THE ARM COULD NOT RUN: no kitty bench for this suite; "}` + Object.entries(ok113).map(([k, v]) => `${k}=${v}`).join("; ") +
 		["twoBells", "cutBell", "overBell"].map((k) => `; ${k}: keys ${JSON.stringify((keys(k) || "").slice(0, 40))} erased ${JSON.stringify(rec(k).erased_own || null)} "${(why(k) || (rec(k).relayed ? "relayed" : "-")).slice(0, 70)}"`).join(""))
+	// A167 — A166's OTHER WRITER, THE REAL WATCHER: a relay refused after its /clear leaves the fresh session's sentence in its record, with the
+	// transcript it is matched on. The control is `nominal`, the relay that relayed: none. A watcher that CRASHES there has no arm.
+	const ok167 = b95 ? {
+		refusedAfterTheClear: rec("sayStuck").relayed === false && typeof rec("sayStuck").new_transcript === "string",
+		carriesTheSentence: typeof rec("sayStuck").fresh_note === "string" && rec("sayStuck").fresh_note.includes(say("sayStuck")),
+		relayedCarriesNone: rec("nominal").relayed === true && !("fresh_note" in rec("nominal")),
+	} : {}
+	check("A167 a relay refused after its /clear leaves the fresh session's sentence in its record - the real watcher's own end - and one that relayed leaves none",
+		!!b95 && Object.values(ok167).every(Boolean),
+		`${b95 ? "" : "THE ARM COULD NOT RUN: no kitty bench for this suite; "}` + Object.entries(ok167).map(([k, v]) => `${k}=${v}`).join("; "))
 	// A114, the relay's half - A REFUSAL LEAVES THE WINDOW, AND A BOX SOMEBODY HOLDS IS WAITED FOR. An idle session has no Stop hook
 	// left to read its record. `typed`: looked at until maxMs, the owner told once that it waits and once that it was refused,
 	// and what is in the box never in what he is told. `waitBox`: the same box emptied while it waits - relayed, with no key
@@ -16884,7 +16890,8 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 // ONE VARIABLE, the same record: which transcript the Stop carries (the arming one: A99's sentence, unchanged; the new one: this sentence;
 // a third one: nothing). CONTROLS, one thing each away: the relay that did relay, one still running, one already told, a record with no
 // `new_transcript` (the /clear never proved) or no `fresh_note` (written by a relay.mjs without this change): nothing said to the new
-// transcript. NOT ARMED unless the arming's own transcript is still told A99's sentence and the new one's note is block-able at all.
+// transcript. `armingOldSentence` pins A99's words on a record whose /clear WAS proved: "without the /clear" is false there (a resumed
+// transcript; older than this arm, named in FINDINGS.md#relay-fresh-told). NOT ARMED unless the arming's own transcript is still told A99's sentence and the new one's note is block-able at all.
 {
 	const r166 = mkdtempSync(join(tmpdir(), "comm-attack-freshtold-"))
 	atExit(() => { try { rmSync(r166, { recursive: true, force: true }) } catch {} })
@@ -16921,7 +16928,12 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	const withNew = reap({ new_transcript: T_NEW })
 	const noNew = reap({})
 	const nullNew = reap({ new_transcript: null })
-	const dirty = reap({ new_transcript: T_NEW, say: `${"a".repeat(790)}\u001b[31m` })
+	// the control characters (one C0, one C1) INSIDE the 400 the note keeps: past it, the cut alone would take them away and nothing would be measured
+	const dirty = reap({ new_transcript: T_NEW, say: `${"a".repeat(10)}\u001b[31m\u009b${"a".repeat(780)}` })
+	// an emoji across the cut (its first half is character 400), and one that ends on it: the first is left out whole, the second kept whole
+	const split = reap({ new_transcript: T_NEW, say: `${"b".repeat(399)}\u{1f600}${"b".repeat(100)}` }), kept = reap({ new_transcript: T_NEW, say: `${"b".repeat(398)}\u{1f600}${"b".repeat(100)}` })
+	const LONE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/
+	const noteOf = (x) => typeof (x.rec || {}).fresh_note === "string" ? x.rec.fresh_note : ""
 	const note166 = typeof (withNew.rec || {}).fresh_note === "string" ? withNew.rec.fresh_note : ""   // "" when absent: a red run must not throw
 	const stop166 = (transcript, active = true) => {
 		const r = spawnSync(process.execPath, [B166, "hook", "stop", "--agent-root", r166], { cwd: r166, env: env166, encoding: "utf8", timeout: 10000,
@@ -16950,7 +16962,11 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 			&& note166.includes(".comm/relay/leader.json"),
 		writerNeverTheScreen: !note166.includes(MARK) && !note166.includes(withNew.rec.refused || "\u0000"),
 		writerNoNewNoNote: noNew.rec.relayed === false && !("fresh_note" in noNew.rec) && nullNew.rec.relayed === false && !("fresh_note" in nullNew.rec),
-		writerBounded: typeof dirty.rec.fresh_note === "string" && dirty.rec.fresh_note.length < 1000 && !/[\u0000-\u001f\u007f]/.test(dirty.rec.fresh_note) && dirty.rec.fresh_note.includes("a".repeat(400)) && !dirty.rec.fresh_note.includes("a".repeat(401)),
+		// what it must say whatever the case: not to start over, and that the close this very notice cancels is to be armed again
+		writerSaysNotOver: /do not start it over/.test(note166) && /still in your box/.test(note166), writerSaysTheClose: /armed a close in this turn, this notice cancelled it: arm it again/.test(note166),
+		writerCleans: noteOf(dirty).includes(`${"a".repeat(10)} [31m a`) && !/[\u0000-\u001f\u007f-\u009f]/.test(noteOf(dirty)),
+		writerBounded: noteOf(dirty).includes("a".repeat(384)) && !noteOf(dirty).includes("a".repeat(385)),   // 400 less the 10, the ESC's and the C1's spaces, and "[31m"
+		writerCutsNoPair: noteOf(split).includes(`"${"b".repeat(399)}..."`) && !LONE.test(noteOf(split)) && noteOf(kept).includes(`"${"b".repeat(398)}\u{1f600}..."`),
 		toldNew: toldNew.block && FRESH.test(toldNew.reason) && toldNew.reason.includes(SAY) && !OLD.test(toldNew.reason) && !/without the \/clear/.test(toldNew.reason) && !!newRec.told_at,
 		onceOverTwoStops: !againNew.block,
 		thirdNever: !third.block && !thirdRec.told_at,
@@ -16963,6 +16979,9 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	// the bus cuts what it prints: a 5 000-character note says at most 1 200 of it
 	plant({ ...ended, fresh_note: "x".repeat(5000) }); const long = stop166(T_NEW)
 	ok166.boundedByBus = long.block && long.reason.length < 1300
+	// and the writer's longest sentence is inside that cut: its last words, the record's path, reach the session
+	plant(dirty.rec); const whole = stop166(T_NEW)
+	ok166.wholeThroughTheBus = whole.block && whole.reason.endsWith(".comm/relay/leader.json")
 	const armed166 = withNew.status === 0 && toldArm.hung === null && toldNew.hung === null
 	check("A166 the session a /clear made is told once when its relay ended without proving its first prompt: the Stop's transcript the only variable",
 		armed166 && Object.values(ok166).every(Boolean),

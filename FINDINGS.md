@@ -4182,7 +4182,7 @@ the agent did it. **A99**, the real hook with the record as the variable, 12 leg
 Stop, a plain turn end, a refusal, another transcript, relayed, still armed, self-cancelled, a SessionStart in the same
 transcript, mail first, a read-only record, a FIFO); A95's `selfcancel` leg arms then cancels for real. Mutated, 8 of 8
 redden their own leg alone. **Not covered, named:** a relay that stops AFTER its `/clear` (steps 5-6 - the new
-transcript is not the one that armed); a watcher killed before it writes an end; a resumed turn shorter than the
+transcript is not the one that armed; since 2026-12-19 `#relay-fresh-told`); a watcher killed before it writes an end; a resumed turn shorter than the
 watcher's 300 ms poll (its Stop would come before the cancel is written - 2.5 s in the field case).
 
 **10-30: a session that installed the bus has none of it.** A new field's leader (codename altair) ran `comm.mjs init` and
@@ -6331,7 +6331,7 @@ started telling the owner): rare, and invisible when it happens.
 headed by its pid and arming. (3) **A throw is a refusal** (`uncaughtException`): `relayed: false`, where it was (`phase`,
 noted as each step starts) and what it had typed (`keys_sent`: each new kind of key, and the first Enter after the prompt,
 noted BEFORE it goes - through the one `send` the eraser and the `/clear` are handed), the stack, the owner told; the agent
-hears it at its next Stop (comm.mjs `untoldRelay`, unchanged). A throw once its end is being written rewrites nothing.
+hears it at its next Stop (comm.mjs `untoldRelay`; since 2026-12-19 the fresh session too, `#relay-fresh-told`). A throw once its end is being written rewrites nothing.
 (4) **The watcher runs under a keeper**: the arming starts `sh -c '<watcher>; exec relay.mjs --kept <record> $?'`, which leads
 their process group. A watcher that ended without writing its end - an exit code, or 128 + a signal, SIGKILL included - is
 reported by its keeper the moment it ends: the record ended with `died.how` ("was killed by signal 9 (SIGKILL)"), the owner
@@ -6887,3 +6887,21 @@ tells a hook from the session's other children is not known. Until then 45 s is 
 ceilings by what each batch holds (80 s for the one with scenarios that wait the whole bound, 45 s for the others: sum 215 s against boot's
 `GATE_SILENCE_MS` 300 s).
 **Not verified:** a real session; the arm and its mutants were not run (a batch was being measured).
+
+## `#relay-fresh-told` — the session a /clear made was never told that its relay had failed (2026-12-19)
+
+`untoldRelay` matched the transcript that ARMED the relay. After the `/clear` that session is gone, so a relay refused past that point was told to the
+owner only. Now `relay.mjs` writes the fresh session's sentence (`fresh_note`) into every end of a record that holds `new_transcript`, and the bus's
+Stop hands it over, once, to the session whose transcript that is. The sentence lives in the record because the bus has 215 B left under A22.
+**It wakes nobody:** a fresh session that never had its prompt is idle, so it hears this only after something else has started it.
+
+**Its words answer the review** (`665eeb6`, read): the notice BLOCKS a Stop, which cancels a close armed in that turn, so it says to arm it again; and a person
+may already have given the session that work in other words, so it says not to start over. How a model acts on them is not measured.
+
+**Not covered, named:** (1) a `/clear` taken but not proved within `CLEAR_CONFIRM_MS` (a slow SessionStart hook), a watcher dead before it wrote
+`new_transcript`, a registry miss just after the `/clear`: no `new_transcript`, nobody told; (2) mail is said first, so a session rung by mail handles it before it
+hears of its handoff; (3) the notice does not write `.comm/stop/<agent>.json`, so mail that lands while the session answers it waits for a ring
+(`#stop-continuation`; A99's notice has it too); (4) the ARMING transcript resumed (`/resume`) after such a relay still reads "without the /clear", false there, and
+takes the one mark.
+
+**Arms:** A166 (the reaper as the writer, the real Stop hook, the Stop's transcript the only variable), A167 (the real watcher's end, on the bench).
