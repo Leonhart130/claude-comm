@@ -9,7 +9,7 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 the PC). Agreed with work (223 + its answer; 222 read): one heavy command at a time; no new window under 2 500 MB; tell it (SendMessage, session in `~/Dev/work`) BEFORE each
 `borne` run of mine, its agents first; voice's measurement only after Sunday 12-20 05h00 (weekly reset). **Usage, agreed with work 16h37:** 43 % at 16h36, ~98 % by 19h40 at that pace; what matters first, no secondary agent from 75 % (`node bin/usage.mjs`), `borne` runs (no usage) after. Mine tonight: fix 2, its check, one more round at most. NOTHING of today is merged or shipped. NEXT, in order:**
 
-**RUNNING at 16h45, each reports into this session by itself:** c.'s batch (queued behind work's 4-min command) · b.'s fix 2 (builder a99d2e0c27dc12cf6) · an alarm at 18h45 (the slot is then mine: check work's messages, then d.) · e.'s probe. If work asks for the slot: `systemctl --user stop <my borne-*.scope>`
+**RUNNING at 16h45, each reports into this session by itself:** c.'s batch (queued behind work's 4-min command) · b.'s fix 2 (builder a99d2e0c27dc12cf6) · the evening alarm, its time in a. (the slot is then mine: check work's messages, then d.) · e.'s probe. If work asks for the slot: `systemctl --user stop <my borne-*.scope>`
 (never the `borne` pid alone), tell it, requeue once ITS command holds the lock. Evening order: merge, gate, `--prove-red`, then a. (~3 h).
 
 a. **The mutant rerun (A162) was STOPPED at 16h38 by me, for work's agent (agreed): no verdict yet.** Its first baseline finished: A162 green, 7 red = the known detached ones (`FINDINGS.md#mutate-copies`). Restart AFTER 18h45, once the gate and `--prove-red` are done (~75 min, all from zero):
