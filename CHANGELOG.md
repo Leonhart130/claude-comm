@@ -63,6 +63,13 @@ already have.
 
 
 
+
+## 2026-12-20.1 — bus print `d66ed5351d3a` — 2026-12-19
+
+- **A relay that worked no longer says it failed on a loaded machine.** Claude Code writes the first prompt's row only once the session's start hooks have ended; `relay` waited 15 s for it and gave up 0.8 s and 2.6 s too early, the two times it was seen. It now waits up to 45 s. The wait ends on the row, so a relay that works takes no longer.
+- **The fresh session of a relay that could not prove its first prompt is told so, once**, at a turn end: what that prompt said, not to start over if it has it already, and that a close armed in that turn is to be armed again. Until this release only the session that had ARMED the relay could be told, and after a `/clear` that one is gone. Known limit: a `/clear` whose new transcript was not found yet tells nobody.
+- **An agent stopped on a dialog of its OWN turn is told as that:** `mid-turn, not rung - a dialog waits for the owner to answer it`. It is still not rung. Measured for 8 h on 22 sessions: two such dialogs, both Claude Code's check on a removal (`rm`), both refused by themselves after 120 s with nobody answering, the agent going on with an error - so there the words are true for two minutes at most. No other kind of dialog was seen.
+
 ## 2026-11-29.9 — bus print `4f747221e8c3` — 2026-12-19
 
 - **When an agent is not rung because a permission dialog is open in its window, the bus now says so.** Until this release `wake` and `relay` read it as `no input box on screen (a dialog, a menu, or not Claude Code's prompt)`, and one such dialog sat 3.5 h with nobody told who had to act. They now say `a permission dialog is waiting for the owner to answer it`. Only the words change: nothing is typed, and the bell still looks again later. Known limit: a dialog opened by the agent's OWN turn still reads `mid-turn, not rung`; the new words cover a dialog of a background sub-agent, seen while the session is idle. One real dialog was recorded (a Bash command); another kind that is not recognised keeps the old words.

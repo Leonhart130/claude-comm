@@ -5923,7 +5923,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 // FINDINGS.md#relay
 {
 	const r95 = mkdtempSync(join(tmpdir(), "comm-attack-relay-"))
-	const opened95 = [], ARMS = ["nominal", "typed", "dialog", "guard", "noclear", "untaken", "grace", "titled", "titledTyped", "pasted", "lostEnter", "lostEnterTyped", "declared", "twoBells", "cutBell", "overBell", "waitBox", "turnInWait", "keyboardHeld", "guardInWait", "movedInWait", "exitInWait", "rearmInWait", "rearmRefused", "killedWatcher", "clearStuck", "sayStuck", "capNominal", "capWordsInFront", "capLetterAfter", "capDialogShort", "capDialogForever", "capDialogUnseen", "capDialogBlank", "capLostDialog", "capUnseen", "capLostOnce", "capErase", "capDialogWords", "capDialogEats", "capWordsAtEnd", "capDialogFirst", "capDialogFirstLong", "capSlowRedraw", "capExactFill", "capExactFillClean", "capSay800", "capUnseenNoCursor", "capMainScreen"], REFUSED = ["nosay", "noguard", "nested", "mail", "selfcancel", "unregistered", "unregisteredOld", "flagguard", "declaredStale", "longsay", "backslashsay"], SC = [...ARMS, ...REFUSED]
+	const opened95 = [], ARMS = ["nominal", "typed", "dialog", "guard", "noclear", "untaken", "grace", "titled", "titledTyped", "pasted", "lostEnter", "lostEnterTyped", "slowTaken", "declared", "twoBells", "cutBell", "overBell", "waitBox", "turnInWait", "keyboardHeld", "guardInWait", "movedInWait", "exitInWait", "rearmInWait", "rearmRefused", "killedWatcher", "clearStuck", "sayStuck", "capNominal", "capWordsInFront", "capLetterAfter", "capDialogShort", "capDialogForever", "capDialogUnseen", "capDialogBlank", "capLostDialog", "capUnseen", "capLostOnce", "capErase", "capDialogWords", "capDialogEats", "capWordsAtEnd", "capDialogFirst", "capDialogFirstLong", "capSlowRedraw", "capExactFill", "capExactFillClean", "capSay800", "capUnseenNoCursor", "capMainScreen"], REFUSED = ["nosay", "noguard", "nested", "mail", "selfcancel", "unregistered", "unregisteredOld", "flagguard", "declaredStale", "longsay", "backslashsay"], SC = [...ARMS, ...REFUSED]
 	atExit(() => {
 		for (const [sock, id] of opened95)
 			try { spawnSync("kitten", ["@", "--to", `unix:${sock}`, "close-window", "--match", `id:${id}`], { timeout: 5000 }) } catch {}
@@ -6046,7 +6046,9 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 				const sub = line
 				line = ""; atStart = false
 				if (sub === "/clear") { cleared = true; if (c.clears) { tx = c.tx2; fs.copyFileSync(c.next, `${c.regDir}/${process.pid}.json`) } }
-				else if (!c.swallows) fs.appendFileSync(tx, JSON.stringify({ type: "user", timestamp: new Date().toISOString(), message: { role: "user", content: sub } }) + "\n")
+				// `lateRow` (A95 slowTaken): the session takes the prompt, but its row is written only that many ms after the Enter - as the
+				// runtime does after its SessionStart hooks have ended (12-19: 17 981 ms for this repo's boot hook, the row 763 ms after the relay gave up; the arm uses 22 s, past that hook's 20 s limit)
+				else if (!c.swallows) { const into = tx, row = JSON.stringify({ type: "user", timestamp: new Date().toISOString(), message: { role: "user", content: sub } }) + "\n"; if (c.lateRow) setTimeout(() => fs.appendFileSync(into, row), c.lateRow); else fs.appendFileSync(tx, row) }
 				// `letterAfter`: the prompt went, then somebody typed a letter that starts it
 				if (sub !== "/clear" && c.letterAfter) line = "r"
 				draw()
@@ -6077,7 +6079,9 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 			const r = spawnSync(c.argv[0], c.argv.slice(1), { encoding: "utf8", cwd: c.cwd })
 			fs.writeFileSync(c.out2, JSON.stringify({ s: r.status, o: r.stdout, e: r.stderr }))
 		}, 50)
-		setTimeout(() => process.exit(0), 90000)
+		// 150 s, not 90: the settle ceiling (up to 80 s) starts after the batch's launches, the pid wait and the armings, and a fake dead before its screen is read
+		// is a false red (`clearStuck`, `sayStuck`, `capErase` are read on screen once the whole batch has settled). Nothing waits for this death: windows are closed per batch.
+		setTimeout(() => process.exit(0), 150000)
 	}
 	writeFileSync(join(r95, "fake.cjs"), `(${relayFake.toString()})()\n`)
 	// the session inside the session: registered under its own pid as SessionStart would, then relay.mjs in-process
@@ -6103,14 +6107,14 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	const recOf = (k) => { try { return JSON.parse(readFileSync(join(r95, ".comm", "relay", `${k}.json`), "utf8")) } catch { return null } }
 	const keysOf = (k) => { try { return readFileSync(join(r95, `${k}.keys`), "utf8") } catch { return null } }
 	const S95 = {}
-	// 🔴 THE 60 SCENARIOS RUN IN BATCHES OF 20 AT MOST (`exchange/ram-1`, 2026-12-08). All 60 at once were 60 panes, each a node fake and a
+	// 🔴 THE 61 SCENARIOS RUN IN BATCHES OF 20 AT MOST (`exchange/ram-1`, 2026-12-08: then 60). All 60 at once were 60 panes, each a node fake and a
 	// node watcher of ~22 MB, alive 1-2 min: the burst that decided the peak of the whole suite (87 windows at once, 1.8 GB of 2.1). Each
 	// batch is launched, run, READ and its windows CLOSED before the next opens; the five checks below judge the UNION, exactly as before.
 	// Nothing a scenario does changed, and no scenario needs another alive: they share files (the config, the registry, `told.txt`, the
 	// bench's tab) but none reads another's window or process - `keyboardHeld`'s typing file is keyed by its own window, `killedWatcher`
-	// finds its own watcher by its own record, `grace` sequences only itself. The LONG ones (a dialog of 9-30 s, the relay's own 10-20 s
+	// finds its own watcher by its own record, `grace` sequences only itself. The LONG ones (a dialog of 9-30 s, the relay's own 10-45 s
 	// waits: capDialogForever, capDialogFirstLong, noclear, clearStuck, untaken ...) share ONE batch, so the other two last only as long as
-	// their own longest (the arming's 15 s and the 45 s settle are ceilings, not durations). `where` is read per scenario and unchanged
+	// their own longest (the arming's 15 s and the settle ceiling - 80 s for a batch holding a scenario that waits the relay's whole 45 s for a row, 45 s for the others - are ceilings, not durations, and `slowTaken`, which needs ~27 s, is a batch of its own). `where` is read per scenario and unchanged
 	// (a tab for the refusals and the cap boxes, a split beside the bench for the rest): batching only REMOVES panes, and the bench is
 	// in the `stack` layout anyway (`#bench-geometry`), where a split no longer narrows a neighbour.
 	const BATCHES95 = [
@@ -6120,6 +6124,8 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 			...REFUSED],
 		["capDialogForever", "capDialogFirstLong", "untaken", "noclear", "clearStuck", "sayStuck", "lostEnterTyped", "capLetterAfter", "capLostDialog", "capErase",
 			"capDialogShort", "capDialogUnseen", "capDialogWords", "capDialogFirst", "capDialogBlank", "capDialogEats", "capSlowRedraw", "capLostOnce", "capUnseen", "capUnseenNoCursor"],
+		// ALONE: the three batches above are at the 20-window cap, and this one waits ~22 s for a row written late (A95 slowTaken)
+		["slowTaken"],
 	]
 	// the partition is ASSERTED, not trusted: every scenario once, none twice, none left out, no batch over 20
 	{
@@ -6132,7 +6138,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		mkdirSync(regDir95, { recursive: true })
 		for (const k of bSC) {
 			const c = { keys: join(r95, `${k}.keys`), pidFile: join(r95, `${k}.pid`), go: join(r95, `${k}.go`), out: join(r95, `${k}.out`), cwd: join(r95, k),
-				tx: tx(k), tx2: tx2(k), next: join(r95, `${k}.next.json`), regDir: regDir95, clears: k !== "noclear", swallows: k === "untaken" || k === "capLetterAfter",
+				tx: tx(k), tx2: tx2(k), next: join(r95, `${k}.next.json`), regDir: regDir95, clears: k !== "noclear", swallows: k === "untaken" || k === "capLetterAfter", lateRow: k === "slowTaken" ? 22000 : 0,
 				paste: k === "pasted", loseEnter: /^lostEnter/.test(k) || k === "capLostOnce", appendOnLost: k === "lostEnterTyped",
 				loseClearEnter: k === "clearStuck", loseAllEnters: k === "sayStuck" || k === "capLostDialog" || k === "capErase", go2: join(r95, `${k}.go2`), out2: join(r95, `${k}.out2`), rec: k === "nominal" || k === "capNominal" ? join(r95, ".comm", "relay", `${k}.json`) : null,
 				cap: /^cap/.test(k) ? 3 : 0, width: 40, wordsBefore: k === "capWordsInFront" || k === "capDialogWords", letterAfter: k === "capLetterAfter", dialogAfterEnters: k === "capLostDialog" ? 1 : 0,
@@ -6203,7 +6209,13 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		const acted95 = {}, ctrlU = (k) => spawnSync("kitten", ["@", "--to", `unix:${b95.sock}`, "send-text", "--match", `id:${S95[k].id}`, "\x15"], { timeout: 5000 })
 		const held95 = inB("keyboardHeld") && S95.keyboardHeld.id ? join(rt95, "claude-comm", "typing", `${basename(b95.sock)}-${S95.keyboardHeld.id}.json`) : null
 		const once = (k, why, act) => { if (inB(k) && S95[k].pid && !acted95[k] && (recOf(k) || {})[why]) { acted95[k] = true; act() } }
-		for (const until = Date.now() + 45000; Date.now() < until && bARMS.some((k) => S95[k].pid && !settled(k)); nap(100)) {
+		// a CEILING, not a duration (the loop ends when every scenario has settled), chosen by what the batch CONTAINS: a scenario whose row never comes -
+		// swallowed (`swallows`), every Enter lost (`loseAllEnters`), or somebody's letter appended (`appendOnLost`) - waits the relay's whole 45 s for it
+		// (TAKEN_MS), after the 2 s grace and the /clear: it ends ~50 s in, so such a batch gets 80 s; every other batch 45 s, as before (`slowTaken`, ~27 s,
+		// included). 🔴 THE SUM OF THE CEILINGS IS WHAT A BROKEN RELAY COSTS in silence: with no record at all (every arming refused, A95 prints nothing before
+		// its check) each batch waits its ceiling, and boot.mjs's GATE_SILENCE_MS (300 s) calls that a hang: 45 + 45 + 80 + 45 = 215 s, not 4 x 80 = 320 s.
+		const ceiling95 = bSC.some((k) => S95[k].c.swallows || S95[k].c.loseAllEnters || S95[k].c.appendOnLost) ? 80000 : 45000
+		for (const until = Date.now() + ceiling95; Date.now() < until && bARMS.some((k) => S95[k].pid && !settled(k)); nap(100)) {
 			once("waitBox", "waiting_for_the_box", () => { S95.waitBox.ctrlU = Date.now(); ctrlU("waitBox") })
 			once("turnInWait", "waiting_for_the_box", () => { U("turnInWait", "the owner answers here"); A("turnInWait", "end_turn", "ok") })
 			once("keyboardHeld", "box_wait_since", () => { try { rmSync(held95, { force: true }) } catch {} })
@@ -6288,6 +6300,22 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		guardRefused: untouched("guard", /guard failed/),
 		noclearStops: rec("noclear").relayed === false && keys("noclear") === "/clear\r" && /not confirmed/.test(why("noclear")),
 		untakenNotRelayed: rec("untaken").relayed === false && keys("untaken") === `/clear\r${say("untaken")}\r` && /no user row carrying it/.test(why("untaken")),
+		// 🔴 A RELAY THAT WORKED MUST NOT SAY IT FAILED (12-19: the runtime wrote the prompt's row 763 ms after the relay's 15 s, because the session's
+		// start hooks had taken 17 981 ms). `slowTaken` is `untaken` with ONE variable moved: its row is written 22 s after the Enter - past this repo's 20 s hook limit, the case the bound claims to cover - not never.
+		// Relayed, with ONE Enter (no second one: the box was empty), and `taken_ms` above the OLD 15 s bound (hard-coded here: it is the property,
+		// not a copy of relay.mjs's constant; the row's 22 s leaves 7 s of margin for the send's own time). A bound under 22 s refuses it, and
+		// `untaken` is its control: no row, still refused.
+		slowTakenRelayed: rec("slowTaken").relayed === true && keys("slowTaken") === `/clear\r${say("slowTaken")}\r` && !rec("slowTaken").enter_again_at &&
+			rec("slowTaken").taken_ms > 15000 && rec("slowTaken").taken_ms < 40000,
+		// and the refusal says the bound it really waited: the number in its text is above this repo's 20 s hook limit, and the time from the Enter's note to the end
+		// is at least that number (a text saying 45 over a loop of 15, or 15 over a loop of 45, is red)
+		untakenSaysItsBound: (() => {
+			const n = Number((/within (\d+) s of its (?:first )?Enter/.exec(why("untaken")) || [])[1]), t = Date.parse(rec("untaken").ended_at) - Date.parse((rec("untaken").prompt || {}).at)
+			return n > 20 && t >= n * 1000 && t < n * 1000 + 20000
+		})(),
+		// the Enter pressed twice (`sayStuck`: every Enter lost, so the relay's lone second one goes at 3 s): the wait runs from the FIRST (relay.mjs's `t0`,
+		// set once), and the text must say so. This leg holds the WORDS only; the time waited is `untakenSaysItsBound`'s
+		sayStuckNamesFirstEnter: /pressed again at/.test(why("sayStuck")) && /within \d+ s of its first Enter/.test(why("sayStuck")),
 		graceCancels: untouched("grace", /in the grace|new turn/),
 		nosayRefused: out("nosay").s === 2 && /no first prompt/.test(out("nosay").e || "") && /"relay": \{"nosay": /.test(out("nosay").e || "") && !S95.nosay.rec,
 		noguardRefused: out("noguard").s === 2 && /no guard/.test(out("noguard").e || "") && !S95.noguard.rec,
@@ -6320,7 +6348,10 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		!!b95 && Object.values(ok).every(Boolean),
 		`${b95 ? "" : "THE ARM COULD NOT RUN: no kitty bench for this suite; "}` + Object.entries(ok).map(([k, v]) => `${k}=${v}`).join("; ") +
 		ARMS.map((k) => `; ${k}: keys ${JSON.stringify((keys(k) || "").slice(0, 60))} "${(why(k) || (rec(k).relayed ? "relayed" : "-")).slice(0, 70)}"`).join("") +
-		REFUSED.map((k) => `; ${k}: exit ${out(k).s} "${(out(k).e || "").split("\n")[0].slice(0, 60)}"`).join(""))
+		REFUSED.map((k) => `; ${k}: exit ${out(k).s} "${(out(k).e || "").split("\n")[0].slice(0, 60)}"`).join("") +
+		// what `slowTakenRelayed`, `untakenSaysItsBound` and `sayStuckNamesFirstEnter` read: the 70 characters above end before any of it, so a red would not say why
+		`; the prompt's row: slowTaken taken_ms=${rec("slowTaken").taken_ms}` + ["untaken", "sayStuck"].map((k) =>
+			`, ${k} "${(/within .{0,40}?Enter/.exec(why(k)) || ["no bound said"])[0]}" ended ${Date.parse(rec(k).ended_at) - Date.parse((rec(k).prompt || {}).at)} ms after its Enter`).join(""))
 	// A126 — THE RELAY IN A BOX THAT HIDES ITS START (`#hidden-head`, its relay half). The 52 mutants of 11-14 left 9 of relay.mjs's
 	// alive: nothing drove a relay into such a box. Each scenario one variable against `capNominal`, the box 3 lines of 40 columns.
 	const k126 = (k, tail) => keys(k) === `/clear\r${say(k)}${tail}`
@@ -6430,6 +6461,17 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		!!b95 && Object.values(ok113).every(Boolean),
 		`${b95 ? "" : "THE ARM COULD NOT RUN: no kitty bench for this suite; "}` + Object.entries(ok113).map(([k, v]) => `${k}=${v}`).join("; ") +
 		["twoBells", "cutBell", "overBell"].map((k) => `; ${k}: keys ${JSON.stringify((keys(k) || "").slice(0, 40))} erased ${JSON.stringify(rec(k).erased_own || null)} "${(why(k) || (rec(k).relayed ? "relayed" : "-")).slice(0, 70)}"`).join(""))
+	// A167 — A166's OTHER WRITER, THE REAL WATCHER: a relay refused after its /clear leaves the fresh session's sentence in its record, with the
+	// transcript it is matched on. The control is `nominal`, the relay that relayed: none. A watcher that CRASHES there has no arm.
+	const ok167 = b95 ? {
+		refusedAfterTheClear: rec("sayStuck").relayed === false && /no user row carrying it/.test(why("sayStuck")),
+		matchedOnTheNewTranscript: rec("sayStuck").new_transcript === tx2("sayStuck"),   // the end writes it again: a wrong one there silences the fresh session
+		carriesTheSentence: typeof rec("sayStuck").fresh_note === "string" && rec("sayStuck").fresh_note.includes(say("sayStuck")),
+		relayedCarriesNone: rec("nominal").relayed === true && !("fresh_note" in rec("nominal")),
+	} : {}
+	check("A167 a relay refused after its /clear leaves the fresh session's sentence in its record - the real watcher's own end - and one that relayed leaves none",
+		!!b95 && Object.values(ok167).every(Boolean),
+		`${b95 ? "" : "THE ARM COULD NOT RUN: no kitty bench for this suite; "}` + Object.entries(ok167).map(([k, v]) => `${k}=${v}`).join("; "))
 	// A114, the relay's half - A REFUSAL LEAVES THE WINDOW, AND A BOX SOMEBODY HOLDS IS WAITED FOR. An idle session has no Stop hook
 	// left to read its record. `typed`: looked at until maxMs, the owner told once that it waits and once that it was refused,
 	// and what is in the box never in what he is told. `waitBox`: the same box emptied while it waits - relayed, with no key
@@ -16675,6 +16717,340 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		hooksInFixture && sockPlanted && worldKnown162 && Object.keys(legs162).every(leg162) && Object.keys(legs162).length === W162.length,
 		`world=${worldText162}; ${worldKnown162 ? "" : `NOT ARMED: this arm has no expected refusal for relay, close and team under a claude above a claude, nor for relay under a claude -p (each refuses there in other words); `}${hooksInFixture ? "" : `NOT ARMED: git's hooks folder for the fixture is ${JSON.stringify((hd162.stdout || "").trim())}, outside it; `}${sockPlanted ? "" : `NOT ARMED: ${SOCK162} could not be planted, so wake's control cannot ask the recorder anything; `}` +
 		`${names162.join("; ")}; ` + `${Object.keys(legs162).map(text162).join(" | ")}`)
+}
+
+// A164 — A SESSION STOPPED ON A DIALOG IS NOT "WORKING" (`exchange/waiting-status/BRIEF-next-change.md`, cause 2). A turn halted
+// on a permission dialog ends its transcript on a tool call, so `readTurn` says busy and the sender read "mid-turn": it is
+// working. Its runtime record says `status: "waiting"`. ONE VARIABLE: that record's `status` - every record below carries the
+// same `waitingFor`, so a reader that asks the wrong field is told apart. Same transcript, same pid, same ring. `waiting` -> still
+// not rung, still `busy` (a refused dialog's Stop is NOT measured), the WORDS say a dialog waits for the owner. Any other state of
+// the record keeps today's words byte for byte. The screen is an empty box (`screen: ok`) so a busy case that fell through WOULD
+// type, and one live idle leg, in its own root and agent, shows that this recorder does record. `waitingFor` is the runtime's text:
+// it carries a marker here, and the words must never quote it. A main session's dialog does write `waiting`:
+// seen twice, 2.1.352 and 2.1.353, the record rewritten within 5 s of the end (FINDINGS.md#dialog-expires); one answered by a person was not seen.
+{
+	const wk164 = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href)
+	const r164 = mkdtempSync(join(tmpdir(), "comm-attack-dialog-"))
+	atExit(() => { try { rmSync(r164, { recursive: true, force: true }) } catch {} })
+	const cfg164 = join(r164, "cfg"), sess164 = join(cfg164, "sessions"), root164 = join(r164, "root"), rootLive164 = join(r164, "rootlive")
+	mkdirSync(sess164, { recursive: true }); mkdirSync(root164, { recursive: true }); mkdirSync(rootLive164, { recursive: true })
+	const at164 = new Date(Date.now() - 3 * 3600_000).toISOString()
+	const row164 = (type, message) => ({ type, timestamp: at164, message })
+	const asTool = row164("assistant", { role: "assistant", model: "claude-opus-5", stop_reason: "tool_use", content: [{ type: "tool_use", text: "x" }] })
+	const asEnd = row164("assistant", { role: "assistant", model: "claude-opus-5", stop_reason: "end_turn", content: [{ type: "text", text: "x" }] })
+	const toRows = (rows) => rows.map((r) => JSON.stringify(r)).join("\n") + "\n"
+	const trBusy = join(r164, "busy.jsonl"), trIdle = join(r164, "idle.jsonl")
+	writeFileSync(trBusy, toRows([row164("user", { role: "user", content: "do it" }), asTool]))
+	writeFileSync(trIdle, toRows([row164("user", { role: "user", content: "do it" }), asEnd, { type: "system", subtype: "stop_hook_summary", timestamp: at164 }, { type: "system", subtype: "turn_duration", timestamp: at164 }]))
+	const env164 = { ...process.env, CLAUDE_CONFIG_DIR: cfg164 }; delete env164.CLAUDE_COMM_AGENT
+	const kid164 = spawn("sleep", ["30"], { detached: true, stdio: "ignore", env: env164 })
+	atExit(() => { try { process.kill(-kid164.pid) } catch {} })
+	const pid164 = kid164.pid
+	let tick164 = null
+	for (const until = Date.now() + 4000; Date.now() < until && !tick164; ) tick164 = startTickOf(pid164)
+	const MARK = "MARKER-rm-rf-from-the-screen"
+	const putRec = (rec) => { const f = join(sess164, `${pid164}.json`); if (rec === null) rmSync(f, { force: true }); else writeFileSync(f, typeof rec === "string" ? rec : JSON.stringify({ pid: pid164, procStart: tick164, statusUpdatedAt: Date.now() - 120_000, ...rec })) }
+	const wins164 = [{ sock: "/tmp/kitty-attack-164", id: 5, shellPid: 1, fg: [pid164] }]
+	const ask164 = (rec, tr, dryRun = false) => {
+		putRec(rec)
+		const typed = [], turn = wk164.readTurn(pid164, () => ({ ok: true, transcript: tr }))
+		let r
+		try { r = wk164.wakeAgent(root164, "app", pid164, { dryRun, wins: wins164, turn, screen: () => ({ ok: true }), sendText: (_w, t) => { typed.push(t); return { status: 0, stderr: "" } } }) }
+		catch (e) { r = { threw: String(e && e.message || e) } }
+		// a ring that went out, and a throw, carry no `why`: the checks and the printed detail read a string in every case, or the arm ends the suite instead of going red
+		r = { ...r, why: String(r.why || (r.threw ? `threw: ${r.threw}` : "")) }
+		return { r, turn, typed, recorded: existsSync(join(root164, ".comm", "wake", "app.json")) }
+	}
+	const dialogWords = /a dialog waits for the owner to answer it/
+	const oldWords = (x) => x.r.why === `mid-turn, not rung (${x.turn.why})`
+	const nothing = (x) => x.typed.length === 0 && !x.recorded && x.r.sent === false
+	const stillBusy = (x) => x.r.busy === true && x.r.turn === "busy"
+	let wait, busy, other, noStart, none, torn, shell, idleW, started164, lenient164, live
+	if (tick164) {
+		wait = ask164({ status: "waiting", waitingFor: MARK }, trBusy)                          // the red case
+		busy = ask164({ status: "busy", waitingFor: MARK }, trBusy)                              // same everything, only status moved
+		other = ask164({ status: "waiting", waitingFor: MARK, procStart: "1" }, trBusy)          // another process's record
+		noStart = ask164({ status: "waiting", waitingFor: MARK, procStart: undefined }, trBusy)  // no procStart: turnOf refuses it, so does this
+		none = ask164(null, trBusy)
+		torn = ask164("{not json", trBusy)
+		shell = ask164({ status: "shell", waitingFor: MARK }, trBusy)
+		idleW = ask164({ status: "waiting", waitingFor: MARK }, trIdle, true)                   // an idle turn is not this branch
+		// the positive control for "nothing typed, nothing recorded": the same record on an IDLE turn, NOT dry, in its own root and agent
+		putRec({ status: "waiting", waitingFor: MARK })
+		const typedL = []
+		let rl
+		try { rl = wk164.wakeAgent(rootLive164, "ringer", pid164, { wins: wins164, turn: { state: "idle", why: "a164" }, screen: () => ({ ok: true }), sendText: (_w, t) => { typedL.push(t); return { status: 0, stderr: "" } } }) }
+		catch (e) { rl = { threw: String(e && e.message || e) } }
+		live = { r: rl, typed: typedL, recorded: existsSync(join(rootLive164, ".comm", "wake", "ringer.json")) }
+		putRec({ status: "waiting", waitingFor: MARK }); started164 = wk164.runtimeRecord(pid164)
+		putRec({ status: "waiting", waitingFor: MARK, procStart: undefined }); lenient164 = wk164.runtimeRecord(pid164)
+	}
+	const armed = !!tick164 && !!wait && wait.turn.state === "busy" && busy.turn.state === "busy" && idleW.turn.state === "idle" && !!live && live.r.sent === true && live.typed.length > 0 && live.recorded
+	const redOk = armed && dialogWords.test(wait.r.why) && stillBusy(wait) && nothing(wait) && !wait.r.why.includes(MARK) && wait.r.why.includes(wait.turn.why)
+	const controlsOk = armed && oldWords(busy) && stillBusy(busy) && nothing(busy) && !dialogWords.test(busy.r.why) &&
+		[other, noStart, none, torn, shell].every((x) => oldWords(x) && stillBusy(x) && nothing(x)) &&
+		idleW.r.dryRun === true && !idleW.r.busy && idleW.typed.length === 0 && !dialogWords.test(idleW.r.why || "") && started164 === true && lenient164 === true
+	check("A164 a session stopped on a dialog is told as that, not as working: its own runtime record, `waiting`, and nothing else",
+		redOk && controlsOk,
+		!armed ? `NOT ARMED: no stand-in process, no turn read, or the live idle leg did not ring (tick=${tick164}, busy turn=${wait && wait.turn.state}, idle turn=${idleW && idleW.turn.state}, live ring sent=${live && live.r.sent}${live && live.r.threw ? ` threw ${live.r.threw}` : ""} typed=${live && live.typed.length} recorded=${live && live.recorded})`
+		: `a tool-call transcript, one pid, the record's status the only variable (every record carries the same waitingFor): waiting -> "${wait.r.why.slice(0, 90)}" busy=${wait.r.busy} typed=${wait.typed.length} recorded=${wait.recorded} marker quoted=${wait.r.why.includes(MARK)}; ` +
+		`CONTROLS keep today's words byte for byte: busy=${oldWords(busy)}, a waiting record of another process=${oldWords(other)}, no procStart=${oldWords(noStart)}, no record=${oldWords(none)}, an unreadable record=${oldWords(torn)}, 'shell'=${oldWords(shell)}; ` +
+		`an IDLE turn with a waiting record still goes on to ring=${idleW.r.dryRun === true} (typed ${idleW.typed.length}); POSITIVE CONTROL for typed/recorded: that same idle turn, not dry, rang=${live.r.sent} typed ${live.typed.length}, recorded=${live.recorded}; ` +
+		`runtimeRecord on a waiting record still true=${started164}, on one with no procStart still true (A88's lenient answer)=${lenient164}`)
+}
+
+// A165 — THE EXCHANGE BELL SAYS A PEER STOPPED ON A DIALOG IS WAITING FOR THE OWNER, NOT WORKING (A164's reader, one tool over; review
+// of 115d814 N3). The bell has its own busy answer, so a peer leader stopped on a dialog was still told "mid-turn". ONE VARIABLE: the
+// peer's runtime record, `status` (every record carries the same `waitingFor`); the same transcript ending on a tool call, the same
+// pid, the same letter. `waiting` -> exit 3, still not typed, still not recorded, the words add that a dialog waits for the owner;
+// any other state of the record - busy, another process's, no procStart, none, unreadable - says today's sentence byte for byte.
+// A `wake.mjs` WITHOUT `runtimeWaiting` (the bell is run from a copy whose wake has the export renamed) says today's sentence too,
+// whatever the record says. POSITIVE CONTROL: the same peer at rest rings, with the same `waiting` record. That a main
+// session's dialog writes `waiting` was seen twice (FINDINGS.md#dialog-expires).
+{
+	const eb165 = await import(pathToFileURL(join(PKG, "bin", "exchange-bell.mjs")).href)
+	const wk165 = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href)
+	const r165 = mkdtempSync(join(tmpdir(), "comm-attack-bell-dialog-"))
+	atExit(() => { try { rmSync(r165, { recursive: true, force: true }) } catch {} })
+	// an older install: the same bell beside a wake.mjs whose `runtimeWaiting` export is not there (renamed; the find is counted)
+	const wakeSrc165 = readFileSync(join(PKG, "bin", "wake.mjs"), "utf8"), exportCount165 = wakeSrc165.split("export function runtimeWaiting(").length - 1
+	mkdirSync(join(r165, "old", "bin"), { recursive: true })
+	writeFileSync(join(r165, "old", "bin", "wake.mjs"), wakeSrc165.replace("export function runtimeWaiting(", "export function runtimeWaitingRenamed("))
+	cpSync(join(PKG, "bin", "exchange-bell.mjs"), join(r165, "old", "bin", "exchange-bell.mjs"))
+	let ebOld165 = null, oldWhy165 = ""
+	try { ebOld165 = await import(pathToFileURL(join(r165, "old", "bin", "exchange-bell.mjs")).href) } catch (e) { oldWhy165 = String(e && e.message || e).slice(0, 120) }
+	const cfg165 = join(r165, "cfg"), sess165 = join(cfg165, "sessions")
+	mkdirSync(sess165, { recursive: true })
+	const at165 = new Date(Date.now() - 3 * 3600_000).toISOString()
+	const row165 = (type, message) => ({ type, timestamp: at165, message })
+	const toRows = (rows) => rows.map((r) => JSON.stringify(r)).join("\n") + "\n"
+	const trBusy = join(r165, "busy.jsonl"), trIdle = join(r165, "idle.jsonl")
+	writeFileSync(trBusy, toRows([row165("user", { role: "user", content: "do it" }), row165("assistant", { role: "assistant", model: "claude-opus-5", stop_reason: "tool_use", content: [{ type: "tool_use", text: "x" }] })]))
+	writeFileSync(trIdle, toRows([row165("user", { role: "user", content: "do it" }), row165("assistant", { role: "assistant", model: "claude-opus-5", stop_reason: "end_turn", content: [{ type: "text", text: "x" }] }),
+		{ type: "system", subtype: "stop_hook_summary", timestamp: at165 }, { type: "system", subtype: "turn_duration", timestamp: at165 }]))
+	const env165 = { ...process.env, CLAUDE_CONFIG_DIR: cfg165 }; delete env165.CLAUDE_COMM_AGENT
+	const kid165 = spawn("sleep", ["30"], { detached: true, stdio: "ignore", env: env165 })
+	atExit(() => { try { process.kill(-kid165.pid) } catch {} })
+	const pid165 = kid165.pid
+	let tick165 = null
+	for (const until = Date.now() + 4000; Date.now() < until && !tick165; ) tick165 = startTickOf(pid165)
+	const MARK = "MARKER-rm-rf-from-the-screen"
+	const putRec = (rec) => { const f = join(sess165, `${pid165}.json`); if (rec === null) rmSync(f, { force: true }); else writeFileSync(f, typeof rec === "string" ? rec : JSON.stringify({ pid: pid165, procStart: tick165, statusUpdatedAt: Date.now() - 120_000, ...rec })) }
+	let n165 = 0
+	const ring165 = async (mod, rec, tr) => {
+		putRec(rec)
+		const name = `r${++n165}`, ex = join(r165, name, "exchange"), out = join(ex, "peer", "out"), typed = []
+		mkdirSync(out, { recursive: true }); mkdirSync(join(ex, "peer", "in"), { recursive: true })
+		const letter = join(out, "LETTER.md")
+		writeFileSync(letter, "# a letter\n")
+		let r
+		try {
+			r = await mod.bell(["--exchange", ex, "--peer", "peer", "--ref", letter, "--project", join(r165, name), "--agent", "leader"], {
+				wins: [{ sock: "/tmp/kitty-attack-165", id: 9, shellPid: 1, fg: [pid165] }],
+				who: () => ({ agents: { leader: { pids: [pid165] } } }),
+				lookup: () => ({ ok: true, transcript: tr }),
+				send: (_win, t) => { typed.push(t); return { status: 0, stderr: "" } },
+				screen: () => ({ ok: true }) })
+		} catch (e) { r = { code: -1, out: `threw: ${String(e && e.message || e)}`, err: "" } }
+		return { ...r, typed, recorded: existsSync(join(ex, "peer", ".last-bell.json")), pid: pid165 }
+	}
+	// the row's age ("10800s ago") is counted when the bell speaks and again here: masked on both sides, or a second passing between the two is a false red
+	const noAge165 = (s) => s.replace(/\b\d+s ago/g, "Ns ago")
+	const turnWhy165 = () => noAge165(wk165.readTurn(pid165, () => ({ ok: true, transcript: trBusy })).why)
+	const today = (x) => noAge165(x.out).startsWith(`○ leader (pid ${pid165}) is mid-turn — not rung (${turnWhy165()}). The file is written and waits: `) && x.out.endsWith("\n") && x.out.split("\n").length === 2
+	const refused = (x) => x.code === 3 && x.typed.length === 0 && !x.recorded
+	const dialog165 = /is mid-turn — not rung, and a dialog waits for the owner to answer it \(/
+	let wait, busy, other, noStart, none, torn, atRest, oldWait
+	if (tick165) {
+		wait = await ring165(eb165, { status: "waiting", waitingFor: MARK }, trBusy)
+		busy = await ring165(eb165, { status: "busy", waitingFor: MARK }, trBusy)
+		other = await ring165(eb165, { status: "waiting", waitingFor: MARK, procStart: "1" }, trBusy)
+		noStart = await ring165(eb165, { status: "waiting", waitingFor: MARK, procStart: undefined }, trBusy)
+		none = await ring165(eb165, null, trBusy)
+		torn = await ring165(eb165, "{not json", trBusy)
+		atRest = await ring165(eb165, { status: "waiting", waitingFor: MARK }, trIdle)
+		oldWait = ebOld165 ? await ring165(ebOld165, { status: "waiting", waitingFor: MARK }, trBusy) : { code: -2, out: "the older bell did not load", typed: [], recorded: false }
+	}
+	const armed = !!tick165 && !!wait && exportCount165 === 1 && !!ebOld165 && wait.out.startsWith("○ leader") && turnWhy165().length > 0
+	const redOk = armed && refused(wait) && dialog165.test(wait.out) && !wait.out.includes(MARK) && noAge165(wait.out).includes(turnWhy165())
+	const controlsOk = armed && [busy, other, noStart, none, torn, oldWait].every((x) => refused(x) && today(x) && !dialog165.test(x.out)) &&
+		atRest.code === 0 && atRest.typed.length === 2 && atRest.recorded
+	check("A165 the exchange bell says a peer stopped on a dialog is waiting for the owner: its own runtime record, `waiting`, and nothing else",
+		redOk && controlsOk,
+		!armed ? `NOT ARMED: no stand-in, or the export was found ${exportCount165} time(s) (want 1), or the older bell did not load (loaded=${!!ebOld165} ${oldWhy165}), or the red case did not answer as a busy peer (${wait && JSON.stringify(wait.out + wait.err).slice(0, 160)})`
+		: `peer's transcript ends on a tool call, one pid, the record's status the only variable (same waitingFor): waiting -> exit ${wait.code} typed ${wait.typed.length} recorded=${wait.recorded} "${wait.out.slice(0, 110).trim()}" marker quoted=${wait.out.includes(MARK)}; ` +
+		`CONTROLS say today's sentence (its age masked), exit 3, nothing typed or recorded: busy=${today(busy)}, another process's record=${today(other)}, no procStart=${today(noStart)}, no record=${today(none)}, unreadable=${today(torn)}, ` +
+		`a wake without the export, record waiting=${today(oldWait)}; POSITIVE CONTROL, the same waiting record on a peer AT REST -> exit ${atRest.code}, typed ${atRest.typed.length}, recorded=${atRest.recorded}`)
+}
+
+// A166 — THE SESSION A /clear MADE IS TOLD, ONCE, WHEN ITS RELAY ENDED WITHOUT PROVING ITS FIRST PROMPT (`exchange/waiting-status/BRIEF-next-change.md`,
+// cause 3; `exchange/relay-fresh-told/BRIEF.md`). A99 tells the session that ARMED the relay; after the /clear that session no longer
+// exists, and a relay refused AFTER it matched nobody. relay.mjs now writes `fresh_note` into every end but `--cancel`'s of a record that holds `new_transcript`
+// (a refusal, a crash, the keeper's or the reaper's - the REAPER here, for real: `relay.mjs --reap`), and the bus's own Stop hook hands it to
+// the Stop whose transcript IS `new_transcript`. It wakes nobody: only a fresh session started by something else hears it.
+// ONE VARIABLE, the same record: which transcript the Stop carries (the arming one: A99's sentence, unchanged; the new one: this sentence;
+// a third one: nothing). CONTROLS, one thing each away: the relay that did relay, one still running, one already told, a record with no
+// `new_transcript` (the /clear never proved) or no `fresh_note` (written by a relay.mjs without this change): nothing said to the new
+// transcript. `armingOldSentence` pins A99's words on a record whose /clear WAS proved: "without the /clear" is false there (a resumed
+// transcript; older than this arm, named in FINDINGS.md#relay-fresh-told). NOT ARMED unless the arming's own transcript is still told A99's sentence and the new one's note is block-able at all.
+{
+	const r166 = mkdtempSync(join(tmpdir(), "comm-attack-freshtold-"))
+	atExit(() => { try { rmSync(r166, { recursive: true, force: true }) } catch {} })
+	mkdirSync(join(r166, ".comm", "bin"), { recursive: true })
+	for (const a of ["leader", "db"]) mkdirSync(join(r166, ".comm", "inbox", a), { recursive: true })
+	mkdirSync(join(r166, ".comm", "relay"), { recursive: true })
+	mkdirSync(join(r166, "db"), { recursive: true })
+	const told166 = join(r166, "told.txt")
+	writeFileSync(join(r166, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", db: "db" }, notify: ["sh", "-c", 'printf "%s\\n" "$1" >> "$0"', told166] }))
+	for (const f of ["comm.mjs", "who.mjs"]) cpSync(join(PKG, "bin", f), join(r166, ".comm", "bin", f))
+	// hermetic, as A129: a kitten that logs and fails stands in for the owner's windows
+	const bin166 = join(r166, "fakebin")
+	mkdirSync(bin166, { recursive: true })
+	writeFileSync(join(bin166, "kitten"), `#!/bin/sh\nexit 1\n`, { mode: 0o755 })
+	const B166 = join(r166, ".comm", "bin", "comm.mjs"), REC = join(r166, ".comm", "relay", "leader.json")
+	const env166 = { ...process.env, PATH: `${bin166}:${process.env.PATH}`, CLAUDE_COMM_RUNTIME: join(r166, "runtime") }
+	delete env166.CLAUDE_COMM_AGENT
+	const T_ARM = join(r166, "armed.jsonl"), T_NEW = join(r166, "fresh.jsonl"), T_THIRD = join(r166, "third.jsonl")
+	const MARK = "SCREEN-OR-MESSAGE-MARK-166"
+	const SAY = "Read HANDOFF.md, then continue the migration where it stopped"
+	const deadPid = Number(spawnSync(process.execPath, ["-e", "console.log(process.pid)"], { encoding: "utf8" }).stdout.trim())
+	const armedAt = new Date(Date.now() - 120_000).toISOString()
+	const orphan = (o) => ({ agent: "leader", session: deadPid, window: 7, transcript: T_ARM, say: SAY, armed_at: armedAt, relay_pid: deadPid, relayed: null,
+		phase: "typing the first prompt", clear: { at: armedAt, typed: true, cleared: true }, keys_sent: { kinds: ["/clear"], enter_after_prompt: false },
+		screen: [MARK], ...o })
+	const recNow = () => { try { return JSON.parse(readFileSync(REC, "utf8")) } catch { return {} } }
+	const plant = (o) => { rmSync(REC, { force: true }); writeFileSync(REC, JSON.stringify(o, null, 1) + "\n") }
+	const reap = (o) => {
+		plant(orphan(o))
+		const r = spawnSync(process.execPath, [join(PKG, "bin", "relay.mjs"), "--reap", r166], { encoding: "utf8", env: env166, timeout: 30000 })
+		return { status: r.status, rec: recNow() }
+	}
+	// THE WRITER, for real: a reaper ending an orphaned record, with and without the /clear proved; a long, dirty `say`
+	const withNew = reap({ new_transcript: T_NEW })
+	const noNew = reap({})
+	const nullNew = reap({ new_transcript: null })
+	// the control characters (one C0, one C1) INSIDE the 400 the note keeps: past it, the cut alone would take them away and nothing would be measured
+	const dirty = reap({ new_transcript: T_NEW, say: `${"a".repeat(10)}\u001b[31m\u009b${"a".repeat(780)}` })
+	// an emoji across the cut (its first half is character 400), and one that ends on it: the first is left out whole, the second kept whole
+	const split = reap({ new_transcript: T_NEW, say: `${"b".repeat(399)}\u{1f600}${"b".repeat(100)}` }), kept = reap({ new_transcript: T_NEW, say: `${"b".repeat(398)}\u{1f600}${"b".repeat(100)}` })
+	const LONE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/
+	const noteOf = (x) => typeof (x.rec || {}).fresh_note === "string" ? x.rec.fresh_note : ""
+	const note166 = typeof (withNew.rec || {}).fresh_note === "string" ? withNew.rec.fresh_note : ""   // "" when absent: a red run must not throw
+	const stop166 = (transcript, active = true) => {
+		const r = spawnSync(process.execPath, [B166, "hook", "stop", "--agent-root", r166], { cwd: r166, env: env166, encoding: "utf8", timeout: 10000,
+			input: JSON.stringify({ hook_event_name: "Stop", stop_hook_active: active, transcript_path: transcript }) })
+		let j = null
+		try { j = JSON.parse(r.stdout) } catch {}
+		return { block: !!j && j.decision === "block", reason: (j && j.reason) || "", status: r.status, hung: r.error ? r.error.code : null }
+	}
+	const ended = withNew.rec
+	const OLD = /YOUR RELAY DID NOT HAPPEN/, FRESH = /DID NOT PROVE ITS FIRST PROMPT/
+	// THE VARIABLE: the same ended record, the Stop's transcript
+	plant(ended); const toldArm = stop166(T_ARM), armRec = recNow()
+	plant(ended); const toldNew = stop166(T_NEW), newRec = recNow(), againNew = stop166(T_NEW)
+	plant(ended); const third = stop166(T_THIRD), thirdRec = recNow()
+	// CONTROLS
+	plant({ ...ended, relayed: true }); const relayed = stop166(T_NEW)
+	plant({ ...ended, relayed: null, ended_at: undefined }); const running = stop166(T_NEW)
+	plant({ ...ended, told_at: ended.ended_at }); const selfTold = stop166(T_NEW)
+	plant(noNew.rec); const noNewStop = stop166(T_NEW), noNewArm = stop166(T_ARM)
+	const olderWriter = { ...ended }; delete olderWriter.fresh_note
+	plant(olderWriter); const olderStop = stop166(T_NEW), olderRec = recNow()
+	plant({ ...ended, fresh_note: 42 }); const notString = stop166(T_NEW)
+	const ok166 = {
+		armed: toldArm.block && OLD.test(toldArm.reason) && !FRESH.test(toldArm.reason) && !!armRec.told_at && toldNew.block,
+		writerEnds: withNew.rec.relayed === false && !!withNew.rec.ended_at && note166 !== "" && note166.includes(armedAt) && note166.includes(SAY) && FRESH.test(note166)
+			&& note166.includes(".comm/relay/leader.json"),
+		writerNeverTheScreen: !note166.includes(MARK) && !note166.includes(withNew.rec.refused || "\u0000"),
+		writerNoNewNoNote: noNew.rec.relayed === false && !("fresh_note" in noNew.rec) && nullNew.rec.relayed === false && !("fresh_note" in nullNew.rec),
+		// what it must say whatever the case: not to start over, and that the close this very notice cancels is to be armed again
+		// the exact words, conditions included: the legs after it say WHICH part moved, and each starts past its "If" (an "If not" turned "If so" left them green)
+		writerSaysItAll: note166.includes("If you have had it or already have that work in hand, do not start it over. If not, it is yours to do, mail handled or not; if a person has given you something else, that comes first, and tell them this one waits. If you armed a close in this turn, this notice cancelled it: arm it again."),
+		writerSaysNotOver: /had it or already have that work in hand, do not start it over/.test(note166), writerSaysTheBox: /still in your box/.test(note166),
+		writerSaysMailIsNoReason: /it is yours to do, mail handled or not/.test(note166), writerSaysAPersonFirst: /a person has given you something else, that comes first/.test(note166),
+		writerSaysItIsCut: /\(cut: the whole is "say" in its record\)/.test(noteOf(dirty)) && !/cut:/.test(note166), writerSaysTheClose: /armed a close in this turn, this notice cancelled it: arm it again/.test(note166),
+		writerCleans: noteOf(dirty).includes(`${"a".repeat(10)} [31m a`) && !/[\u0000-\u001f\u007f-\u009f]/.test(noteOf(dirty)),
+		writerBounded: noteOf(dirty).includes("a".repeat(384)) && !noteOf(dirty).includes("a".repeat(385)),   // 400 less the 10, the ESC's and the C1's spaces, and "[31m"
+		writerCutsNoPair: noteOf(split).includes(`"${"b".repeat(399)}..."`) && !LONE.test(noteOf(split)) && noteOf(kept).includes(`"${"b".repeat(398)}\u{1f600}..."`),
+		toldNew: toldNew.block && FRESH.test(toldNew.reason) && toldNew.reason.includes(SAY) && !OLD.test(toldNew.reason) && !/without the \/clear/.test(toldNew.reason) && !!newRec.told_at,
+		onceOverTwoStops: !againNew.block,
+		thirdNever: !third.block && !thirdRec.told_at,
+		armingOldSentence: toldArm.reason.includes("without the /clear") && toldArm.reason.includes(armedAt),
+		relayedSilent: !relayed.block, runningSilent: !running.block, selfToldSilent: !selfTold.block,
+		noNewTranscriptSilent: !noNewStop.block && noNewArm.block && OLD.test(noNewArm.reason),
+		olderWriterSilent: !olderStop.block && !olderRec.told_at, notStringSilent: !notString.block,
+		boundedByBus: true,
+	}
+	// the bus cuts what it prints: a 5 000-character note says at most 1 200 of it
+	plant({ ...ended, fresh_note: "x".repeat(5000) }); const long = stop166(T_NEW)
+	ok166.boundedByBus = long.block && long.reason.length < 1300
+	// and the writer's longest sentence is inside that cut: its last words, the record's path, reach the session
+	plant(dirty.rec); const whole = stop166(T_NEW)
+	ok166.wholeThroughTheBus = whole.block && whole.reason.endsWith(".comm/relay/leader.json")
+	const armed166 = withNew.status === 0 && toldArm.hung === null && toldNew.hung === null
+	check("A166 the session a /clear made is told once when its relay ended without proving its first prompt: the Stop's transcript the only variable",
+		armed166 && Object.values(ok166).every(Boolean),
+		!armed166 ? `NOT ARMED: the reaper exit ${withNew.status}, the hook hung ${toldArm.hung}/${toldNew.hung}`
+		: Object.entries(ok166).map(([k, v]) => `${k}=${v}`).join("; ") + `; the new transcript's Stop -> "${toldNew.reason.slice(0, 90)}…"; the arming's -> "${toldArm.reason.slice(0, 60)}…"; third -> block=${third.block}; again -> block=${againNew.block}`)
+}
+
+// A168 — THE EXCHANGE BELL NEVER RINGS THE SESSION THAT RUNS IT. It types into the window of whatever pid the named project's bus gives, and
+// with `--project <this repo>` (or a peer.json that says so) that pid is the caller's: the bell would type its own sentence, and an Enter,
+// into the turn that rang it. Seen 2026-12-19 on a --dry-run ("would ring leader", my own pid). wake's rule: my own pid is skipped, another
+// session on the same inbox is rung in ITS window; and no pid at all is rung in MY window (a `claude -p` I started climbs to it).
+// THE FIELD SHAPE: the bell is a node CHILD of a process named `claude` (review S1: a probe that WAS the session passed `self = process.pid`).
+// ONE VARIABLE: the pid the peer's bus names, mine or another; then, for one same child of mine, the window it is in, mine or its own.
+// POSITIVE CONTROLS: the other session, and that child in a window of its own, are rung: typed twice THERE and recorded.
+// WHAT "MY WINDOW" IS NOT (CHECK-fix1 C1 C2), each on --dry-run, which names the window and waits for nothing: another kitty's window with my
+// window's id; a split of my OS window; the one my own child stands before on the list; and, for a headless session, the window of the one that
+// started it - BOSS is this suite, the real parent of the process named `claude`, so the climb from ME to its window is a real one.
+{
+	const root168 = mkdtempSync(join(tmpdir(), "comm-attack-a168-"))
+	atExit(() => { try { rmSync(root168, { recursive: true, force: true }) } catch {} })
+	writeFileSync(join(root168, "session.mjs"), `
+import { spawnSync } from "node:child_process"
+const r = spawnSync(process.execPath, process.argv.slice(2), { encoding: "utf8", timeout: 15000 })
+process.stdout.write(r.stdout || ""); process.stderr.write(r.stderr || ""); process.exit(r.status ?? 9)
+`)
+	writeFileSync(join(root168, "probe.mjs"), `
+import { mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs"
+import { join } from "node:path"
+import { pathToFileURL } from "node:url"
+const [pkg, root] = process.argv.slice(2), out = {}, ME = process.ppid, KID = process.pid, OTHER = 4242, BOSS = Number(process.argv[4]), DRY = ["--dry-run"]
+const { bell } = await import(pathToFileURL(join(pkg, "bin", "exchange-bell.mjs")).href)
+const { sessionPid } = await import(pathToFileURL(join(pkg, "bin", "session-registry.mjs")).href)
+out.childOfASession = sessionPid() === ME && ME !== KID
+const st = readFileSync("/proc/" + ME + "/stat", "utf8")
+out.bossStartedMe = Number(st.slice(st.lastIndexOf(")") + 2).split(" ")[1]) === BOSS
+const win = (id, shellPid, pid, more = {}) => ({ sock: "/tmp/kitty-attack-168", osWindow: 7, id, shellPid, fg: [pid], ...more }), MINE = win(1, ME, ME)
+for (const [name, pids, wins, extra] of [["own", [ME], [MINE], []], ["ownDry", [ME], [MINE], ["--dry-run"]], ["other", [OTHER], [MINE, win(2, 1, OTHER)], []],
+	["besideMe", [ME, OTHER], [MINE, win(2, 1, OTHER)], []], ["kidInMine", [KID], [MINE], []], ["kidInItsOwn", [KID], [MINE, win(2, 1, KID, { osWindow: 8 })], []],
+	["twinId", [OTHER], [MINE, win(1, 1, OTHER, { sock: "/tmp/kitty-attack-168b", osWindow: 8 })], DRY], ["kidThenOther", [KID, OTHER], [MINE, win(2, 1, OTHER, { osWindow: 8 })], DRY],
+	["splitOfMine", [OTHER], [MINE, win(2, 1, OTHER)], DRY], ["headless", [BOSS], [win(1, BOSS, BOSS)], DRY]]) {
+	const ch = join(root, "exchange", name), typed = []
+	mkdirSync(join(ch, "out"), { recursive: true }); mkdirSync(join(ch, "in"), { recursive: true })
+	writeFileSync(join(ch, "out", "LETTER.md"), "# a letter\\n")
+	const r = await bell(["--exchange", join(root, "exchange"), "--peer", name, "--ref", join(ch, "out", "LETTER.md"), "--project", root, "--agent", "leader", ...extra], {
+		wins, who: () => ({ agents: { leader: { pids } } }), lookup: () => ({ ok: false, why: "no registry here" }),
+		send: (w) => { typed.push(w.id); return { status: 0, stderr: "" } }, screen: () => ({ ok: true }) })
+	out[name] = { code: r.code, err: r.err.slice(0, 200), out: r.out.slice(0, 90), typed: typed.join(), recorded: existsSync(join(ch, ".last-bell.json")) }
+}
+console.log(JSON.stringify(out))
+`)
+	const p168 = spawnSync(process.execPath, [join(root168, "session.mjs"), join(root168, "probe.mjs"), PKG, root168, String(process.pid)], { argv0: "claude", cwd: root168, encoding: "utf8", timeout: 20000 })
+	let g168 = {}
+	try { g168 = JSON.parse(p168.stdout) } catch {}
+	const refused168 = (r, why) => !!r && r.code === 64 && r.typed === "" && !r.recorded && why.test(r.err)
+	const rang168 = (r) => !!r && r.code === 0 && r.typed === "2,2" && r.recorded
+	const would168 = (r, pid, where) => !!r && r.code === 0 && r.typed === "" && !r.recorded && r.out.startsWith(`would ring leader (pid ${pid}) in window ${where} `)
+	const ok168 = { armedChildOfASession: g168.childOfASession === true, armedStartedByThisSuite: g168.bossStartedMe === true, ownRefused: refused168(g168.own, /is THIS session \(pid \d+\)/), ownDryRunRefused: refused168(g168.ownDry, /is THIS session \(pid \d+\)/),
+		otherRings: rang168(g168.other), theOtherBesideMeRings: rang168(g168.besideMe), myWindowRefused: refused168(g168.kidInMine, /in THIS session's own window/), myChildInItsOwnWindowRings: rang168(g168.kidInItsOwn),
+		myIdInAnotherKittyRings: would168(g168.twinId, 4242, "1 on /tmp/kitty-attack-168b"), theOneAfterMyChildRings: would168(g168.kidThenOther, 4242, "2 on"),
+		aSplitOfMyOsWindowRings: would168(g168.splitOfMine, 4242, "2 on"), aHeadlessSessionRingsWhoStartedIt: would168(g168.headless, process.pid, "1 on") }
+	check("A168 the exchange bell never rings the session that runs it, nor any pid in its window", Object.values(ok168).every(Boolean),
+		`${Object.entries(ok168).map(([k, v]) => `${k}=${v}`).join(", ")}; own -> ${JSON.stringify(g168.own || null)}; a child of mine in my window -> ${JSON.stringify(g168.kidInMine || null)}; ` +
+		`another session beside me -> ${JSON.stringify(g168.besideMe || null)}; what my window is not -> ${JSON.stringify([g168.twinId, g168.kidThenOther, g168.splitOfMine, g168.headless].map((r) => (r ? r.out || r.err : null)))}` +
+		`${p168.status === 0 ? "" : `; THE ARM COULD NOT RUN: the probe exited ${p168.status ?? p168.signal} ${(p168.stderr || "").trim().slice(0, 200)}`}`)
 }
 
 finish(null)

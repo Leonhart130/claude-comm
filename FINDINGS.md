@@ -4182,7 +4182,7 @@ the agent did it. **A99**, the real hook with the record as the variable, 12 leg
 Stop, a plain turn end, a refusal, another transcript, relayed, still armed, self-cancelled, a SessionStart in the same
 transcript, mail first, a read-only record, a FIFO); A95's `selfcancel` leg arms then cancels for real. Mutated, 8 of 8
 redden their own leg alone. **Not covered, named:** a relay that stops AFTER its `/clear` (steps 5-6 - the new
-transcript is not the one that armed); a watcher killed before it writes an end; a resumed turn shorter than the
+transcript is not the one that armed; since 2026-12-19 `#relay-fresh-told`); a watcher killed before it writes an end; a resumed turn shorter than the
 watcher's 300 ms poll (its Stop would come before the cancel is written - 2.5 s in the field case).
 
 **10-30: a session that installed the bus has none of it.** A new field's leader (codename altair) ran `comm.mjs init` and
@@ -6331,7 +6331,7 @@ started telling the owner): rare, and invisible when it happens.
 headed by its pid and arming. (3) **A throw is a refusal** (`uncaughtException`): `relayed: false`, where it was (`phase`,
 noted as each step starts) and what it had typed (`keys_sent`: each new kind of key, and the first Enter after the prompt,
 noted BEFORE it goes - through the one `send` the eraser and the `/clear` are handed), the stack, the owner told; the agent
-hears it at its next Stop (comm.mjs `untoldRelay`, unchanged). A throw once its end is being written rewrites nothing.
+hears it at its next Stop (comm.mjs `untoldRelay`; since 2026-12-19 the fresh session too, `#relay-fresh-told`). A throw once its end is being written rewrites nothing.
 (4) **The watcher runs under a keeper**: the arming starts `sh -c '<watcher>; exec relay.mjs --kept <record> $?'`, which leads
 their process group. A watcher that ended without writing its end - an exit code, or 128 + a signal, SIGKILL included - is
 reported by its keeper the moment it ends: the record ended with `died.how` ("was killed by signal 9 (SIGKILL)"), the owner
@@ -6854,3 +6854,83 @@ way. Exposure: 0 absolute entries in the 14 rosters under `~/Dev`. Respelling ev
 `NODE_OPTIONS=--preserve-symlinks-main`; boot's `bus` row for a kit installed into itself by a lexical path; boot's field row after the fix (inferred from `--check` by the real path, boot not run);
 the SessionStart stub / `who` reading the README's root (they do not, by reading); a bare `node install.mjs --check` took `--check` as the root (pre-existing, loud; its run: line named `<cwd>/--check`, a folder that does not exist: form K) - CLOSED by `wip/flag-root` (review flag-root-1, CHECK-fix1): install reads its arguments in ONE parse - one root wherever it stands (`--check B` judges B), an unknown option, a second root, an empty argument, `--add-agent` with no or an empty value and `--release` with anything beside its label refused with exit 2 before the project is read; a folder inside a project names that project instead of offering a nested bus first (A158, its mutants in `exchange/flag-root/`, each red on a cut); the full suite, `--prove-red` and the
 mutant batch under `mutate.mjs` (only its `--check` ran).
+
+
+## `#relay-slow-start` — a relay that worked said it failed: the prompt's row comes after the session's start hooks, not after its Enter (2026-12-19)
+
+`relay.mjs` typed the first prompt, then waited `TAKEN_MS` = 15 s for a user row carrying it in the new transcript. The runtime writes that row only
+after the SessionStart hooks have ended. Read from the two records in `.comm/relay/leader.log.jsonl` and their new transcripts (timestamps, row
+types and hook durations only), the only two refusals "no user row carrying it" that log holds:
+
+| relay armed | boot hook (SessionStart `durationMs`) | relay gave up | prompt's row written | after the refusal |
+| --- | --- | --- | --- | --- |
+| 2026-12-09 19:41:46Z | 18 321 ms | 19:42:10.674Z | 19:42:13.237Z | 2 563 ms |
+| 2026-12-19 16:07:48Z | 17 981 ms | 16:08:15.608Z | 16:08:16.371Z | 763 ms |
+
+Both sessions started normally with their prompt; both records say `relayed: false`. The 12-19 hook's own row is stamped 16:08:16.187Z, 184 ms
+before the prompt's: the runtime took the prompt as soon as the hooks ended. The hook started at its row's stamp minus its duration, and the
+relay's Enter was noted 674 ms later on 12-09 and ~2.2 s later on 12-19, so the wait needed was 17 661 ms and 15 970 ms. A hook killed at this repo's
+20 s limit would need up to ~19.3 s of it.
+
+**Fix:** `TAKEN_MS` 15 s -> 45 s (`bin/relay.mjs`). The wait still ends on the row, so a relay that works costs nothing more; the refusal says
+"within 45 s of its Enter" ("of its first Enter" when it was pressed twice). **Why 45:** this repo's hook has a 20 s limit (`.claude/settings.json`),
+so a hook killed at it needs up to ~19.3 s of the wait; 45 s is 2.3x. **Not known:** whether Claude Code enforces that 20 s (`#test-debt` names it the
+harness's promise, never measured); what a hook with no `timeout` may take - the bus's own SessionStart hook has none, here and in every field
+(`install.mjs` writes `type` and `command` only; it took 526 and 1 594 ms in the two records), and Claude Code's docs, read 12-19, give such a hook up
+to 600 s. **A lead not followed:** the runtime's `status` (`<config>/sessions/<pid>.json`) as an end in place of a number. Measured on ONE session
+(12-19, the one of the second row): `busy`, unchanged from before the /clear until after the prompt, so it did not show the hooks; whether `idle` would
+mean a lost prompt, or can be read while hooks run, is not known - next change, after one measured /clear with a slow hook. **A second one, not
+followed either:** the hooks run under the session's own process, so `/proc` may show them (their rows are written only as each ENDS); whether that
+tells a hook from the session's other children is not known. Until then 45 s is a number, the one guess here.
+**Arm:** A95 `slowTaken` (row written 22 s after the Enter, past that 20 s: relayed, `taken_ms` above 15 000, one Enter) with `untaken` its control
+(row never written: refused), and `untakenSaysItsBound` (the refusal's number is above 20 and is the time it waited). Fix round 1 chose its settle
+ceilings by what each batch holds (80 s for the one with scenarios that wait the whole bound, 45 s for the others: sum 215 s against boot's
+`GATE_SILENCE_MS` 300 s).
+**Not verified:** a real session; the arm and its mutants were not run (a batch was being measured).
+
+## `#relay-fresh-told` — the session a /clear made was never told that its relay had failed (2026-12-19)
+
+`untoldRelay` matched the transcript that ARMED the relay. After the `/clear` that session is gone, so a relay refused past that point was told to the
+owner only. Now `relay.mjs` writes the fresh session's sentence (`fresh_note`) into every end but `--cancel`'s of a record that holds `new_transcript`, and the bus's
+Stop hands it over, once, to the session whose transcript that is. The sentence lives in the record because the bus had 534 B left under A22 (215 B after this change).
+**It wakes nobody:** a fresh session that never had its prompt is idle, so it hears this only after something else has started it.
+
+**Its words answer the review** (`665eeb6`, read): the notice BLOCKS a Stop, which cancels a close armed in that turn, so it says to arm it again; the session may
+have had its prompt late, so it says not to start over; it may have been woken by mail, so it says that mail handled is no reason to drop the prompt (fix 1 said the
+opposite: its check, F1); and a person's words come first (a NEW brief by mail that replaces the old one is not said to: named, not built). How a model acts on them is not measured.
+
+**Not covered, named:** (1) a `/clear` taken but not proved within `CLEAR_CONFIRM_MS` (a slow SessionStart hook), a watcher dead before it wrote
+`new_transcript`, a registry miss just after the `/clear`: no `new_transcript`, nobody told; (2) mail is said first, so a session rung by mail handles it before it
+hears of its handoff; (3) the notice does not write `.comm/stop/<agent>.json`, so mail that lands while the session answers it waits for a ring,
+unless a mail block came earlier in that session (`#stop-continuation`; A99's notice has it too); (4) the ARMING transcript resumed (`/resume`) after such a relay still reads "without the /clear", false there, and
+takes the one mark.
+
+**Arms:** A166 (the reaper as the writer, the real Stop hook, the Stop's transcript the only variable), A167 (the real watcher's end, on the bench).
+
+## `#bell-self` — the exchange bell could ring the session that runs it
+
+Seen 2026-12-19 on a `--dry-run` with `--project <this repo>`: "would ring leader", my own pid. The bell types into the window of whatever pid the
+named project's bus gives, so it would have typed its sentence, and an Enter, into the turn that rang it.
+
+- **The rule:** my own pid is skipped, another session on that inbox is rung, and no pid is rung in MY window (a `claude -p` I started climbs to it).
+- **The first two versions each broke something else.** One had no `try` around the registry's import and turned A165 red; its arm was green on a guard that
+  compared the bell's own pid, because the probe WAS the session. The other refused a headless session that rang the one that started it, and said
+  "your own turn" of somebody else's: a child climbs to its parent's window. So a window is mine only if I am its foreground process.
+- **Not covered:** a bell with no process named `claude` above it (started detached, or a wrapper under another name) does not know whose it is, and
+  rings. A headless session in its parent's own process group would be read as the window's foreground process, and refused: not seen. A session that
+  is NOT its window's foreground (suspended, or behind a wrapper with a terminal of its own) keeps its own pid refused, but a child of it rings its
+  window; and a headless session that rings another child of its parent types into the parent's window. Both measured with fakes, neither seen:
+  7 live sessions of 7 were in their window's foreground (12-20).
+
+**Arm:** A168, the bell run as a child of a process named `claude`. Fake windows; no real second kitty, no real `claude -p`.
+
+## `#dialog-expires` — a removal check's dialog is refused by itself after 120 s
+
+Read-only probe, 2026-12-19 16h12 to 00h12, every 5 s, the runtime's own record of every live session: 22 sessions, 5 758 rounds, no record unreadable.
+
+- `waiting` was written twice, both "permission prompt", by two MAIN sessions (2.1.352, 2.1.353), each stopped on a Bash call.
+- Nobody answered either. From call to refusal 120.1 s and 120.2 s (their transcripts); the runtime's error says its check on removals refused it and that
+  "no person did (the permission prompt timed out, or" - the agent goes on, with an error. The record read `busy` again within the next 5 s.
+- So there the words "a dialog waits for the owner" (A164, A165) are true for two minutes at most.
+- **Not seen:** another kind of dialog, one answered by a person, one of a background sub-agent (the one of release `2026-11-29.9`'s note sat open 3.5 h,
+  so that kind does not end after 120 s): when those expire, if they do, is not known.

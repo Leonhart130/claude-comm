@@ -1194,8 +1194,9 @@ export function typeAndProve(read, send, text, { shownMs = SHOWN_MS, takenMs = T
 // A file per WINDOW, in the user's runtime dir: wake from this project, wake from a timer, a peer project's exchange bell and
 // a relay all type into the same box. link(2) publishes it whole or not at all. A holder that is dead, or whose pid now
 // names another process, or that has held longer than any typist can (a relay's /clear and first prompt are bounded by
-// its steps' timeouts add up to about 90 s, BOX_BACK_MS's 20 s twice among them, and about 130 s with 1.5 s reads - past
-// HOLD_MAX_MS: another typist may then take the window, and it refuses a box that is not the bus's - the ninth and twelfth
+// its steps' timeouts: 127 s at worst (relay.mjs: CLEAR_CONFIRM_MS 10 + READY_MS 15 + BOX_BACK_MS 20 + 8.5 + BOX_BACK_MS 20 + 8.5 + TAKEN_MS 45, the 8.5
+// being startInView's wait, relay.mjs's SHOWN_MS 5 + LANDING_MS 3.5), 172 s with one erase (ERASE_MAX_MS 35 + ANSWER_MS 5 twice), 217 s with two, slow reads not counted - all
+// past HOLD_MAX_MS: another typist may then take the window, and it refuses a box that is not the bus's - the ninth and twelfth
 // reviews of #hidden-head), holds nothing: a hook killed at its 10 s leaves a file and no typist. A dir that cannot be made does not silence the
 // bell: it types unguarded, as it did before this existed.
 const HOLD_MAX_MS = 120_000
@@ -1294,11 +1295,13 @@ export function notifyOwner(root, cfg, agent, what, burst) {
 }
 
 /**
- * Does the RUNTIME keep a record of this session - <config>/sessions/<pid>.json, the file who.mjs's turnOf reads its
- * status from (#native-path)? true / false, or null when it cannot say. false only on a POSITIVE absence (ENOENT).
- * The lookup is turnOf's own; it is not imported because who.mjs is the bus and is out of bytes (A22).
+ * The runtime's record of this session - <config>/sessions/<pid>.json, the file who.mjs's turnOf reads its status from
+ * (#native-path): { rec, mine, tick } (`mine` false when it is another process's, by its start tick; `tick` the one read, or null),
+ * false on a POSITIVE absence (ENOENT), null when it cannot say. ONE reader: runtimeRecord and runtimeWaiting both ask it, so the
+ * lookup and the start-tick read exist once. The lookup is turnOf's, with one difference: a RELATIVE config dir is the session's,
+ * resolved from its cwd (turnOf does not do that), which is why it is not imported.
  */
-export function runtimeRecord(pid) {
+function runtimeRead(pid) {
 	let env = []
 	try { env = readFileSync(`/proc/${pid}/environ`, "utf8").split("\0") } catch { return null }
 	const val = (k) => (env.find((e) => e.startsWith(`${k}=`)) || "").slice(k.length + 1)
@@ -1308,14 +1311,31 @@ export function runtimeRecord(pid) {
 	if (!dir.startsWith("/")) try { dir = join(readlinkSync(`/proc/${pid}/cwd`), dir) } catch { return null }
 	let rec
 	try { rec = JSON.parse(readFileSync(join(dir, "sessions", `${pid}.json`), "utf8")) } catch (e) { return e.code === "ENOENT" ? false : null }
-	// a record left by a DEAD session under a pid reused since is no record of this one (turnOf's own test, review #19 §8)
+	// a record left by a DEAD session under a pid reused since is no record of this one (review #19 §8; `mine` is laxer than turnOf: no procStart, or no tick read, passes)
 	let tick = null
 	try { const st = readFileSync(`/proc/${pid}/stat`, "utf8"); tick = st.slice(st.lastIndexOf(") ") + 2).split(" ")[19] } catch {}
-	return !(rec && rec.procStart !== undefined && tick && String(rec.procStart) !== tick)
+	return { rec, tick, mine: !(rec && rec.procStart !== undefined && tick && String(rec.procStart) !== tick) }
+}
+
+/** Does the runtime keep a record of this session? true / false / null, as ever: `mine` for a record, false only on ENOENT. */
+export function runtimeRecord(pid) {
+	const r = runtimeRead(pid)
+	return r === null || r === false ? r : r.mine
+}
+
+/**
+ * Is this session stopped on a dialog - its own record, `status: "waiting"`, whose `procStart` EQUALS the tick that was read (as
+ * turnOf asks: a record with none, or a tick that could not be read, is believed by runtimeRecord and NOT here)? true only then:
+ * no record, an unreadable one, another process's, any other status is false, never a guess. Read in the 2.1.283 binary, and
+ * seen written by two main sessions in 2.1.352 and 2.1.353 (FINDINGS.md#dialog-expires).
+ */
+export function runtimeWaiting(pid) {
+	const r = runtimeRead(pid)
+	return !!r && !!r.rec && !!r.tick && String(r.rec.procStart) === r.tick && r.rec.status === "waiting"
 }
 
 export function wakeAgent(root, agent, pid, { dryRun = false, wins, turn = null, cfg = null, lookup = null, sendText = null,
-	allowClear = true, confirmMs = FRESH_CONFIRM_MS, fresh = {}, started = runtimeRecord, screen = screenAtRest, watcher = false, onTyping = null } = {}) {
+	allowClear = true, confirmMs = FRESH_CONFIRM_MS, fresh = {}, started = runtimeRecord, waiting = runtimeWaiting, screen = screenAtRest, watcher = false, onTyping = null } = {}) {
 	const prev = lastWake(root, agent)
 	// THE QUIET PERIOD GUARDS A RING THAT HAS NOT WORKED YET - not every ring. A recipient that took a turn AFTER the
 	// last ring and is idle again has consumed it: a second message within 120 s was swallowed and nothing ever retried
@@ -1324,7 +1344,16 @@ export function wakeAgent(root, agent, pid, { dryRun = false, wins, turn = null,
 	// Rule 6 FIRST (review #16 §6): a session mid-turn was told "no turn taken since" by the quiet check below - the
 	// right outcome for the wrong reason, and the reason is what the sender reads. Nothing is recorded, so the next hook
 	// that fires looks again instead of waiting out QUIET_MS for a ring that never happened.
-	if (turn && turn.state === "busy") return { agent, pid, sent: false, busy: true, turn: "busy", why: `mid-turn, not rung (${turn.why})` }
+	// A transcript that ends on a tool call can also be a session stopped on a dialog: the runtime's own record says which
+	// (`waiting`). Still not rung, still `busy`; only the words change, to say a dialog waits for the owner to answer it - no more
+	// than that: a background agent's dialog may be open while the main turn goes on, and whether a Stop hook runs after a
+	// refused dialog is NOT measured. `waitingFor` is the runtime's text and is not quoted.
+	if (turn && turn.state === "busy") {
+		let dialog = false
+		try { dialog = waiting(pid) === true } catch {}
+		return { agent, pid, sent: false, busy: true, turn: "busy", why: dialog
+			? `mid-turn, not rung - a dialog waits for the owner to answer it (${turn.why})` : `mid-turn, not rung (${turn.why})` }
+	}
 	// 🔴 NEVER TYPE INTO A SESSION THAT HAS NOT STARTED. A field, 2026-10-11: two experts launched into folders Claude
 	// Code had never opened sat at its trust dialog, whose default is "❯ No, exit"; the leader's Stop hook rang them -
 	// turn `unknown`, rung as before - and the Enter answered the dialog: both sessions exited, no transcript. Measured
