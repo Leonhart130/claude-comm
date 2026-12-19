@@ -5923,7 +5923,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 // FINDINGS.md#relay
 {
 	const r95 = mkdtempSync(join(tmpdir(), "comm-attack-relay-"))
-	const opened95 = [], ARMS = ["nominal", "typed", "dialog", "guard", "noclear", "untaken", "grace", "titled", "titledTyped", "pasted", "lostEnter", "lostEnterTyped", "declared", "twoBells", "cutBell", "overBell", "waitBox", "turnInWait", "keyboardHeld", "guardInWait", "movedInWait", "exitInWait", "rearmInWait", "rearmRefused", "killedWatcher", "clearStuck", "sayStuck", "capNominal", "capWordsInFront", "capLetterAfter", "capDialogShort", "capDialogForever", "capDialogUnseen", "capDialogBlank", "capLostDialog", "capUnseen", "capLostOnce", "capErase", "capDialogWords", "capDialogEats", "capWordsAtEnd", "capDialogFirst", "capDialogFirstLong", "capSlowRedraw", "capExactFill", "capExactFillClean", "capSay800", "capUnseenNoCursor", "capMainScreen"], REFUSED = ["nosay", "noguard", "nested", "mail", "selfcancel", "unregistered", "unregisteredOld", "flagguard", "declaredStale", "longsay", "backslashsay"], SC = [...ARMS, ...REFUSED]
+	const opened95 = [], ARMS = ["nominal", "typed", "dialog", "guard", "noclear", "untaken", "grace", "titled", "titledTyped", "pasted", "lostEnter", "lostEnterTyped", "slowTaken", "declared", "twoBells", "cutBell", "overBell", "waitBox", "turnInWait", "keyboardHeld", "guardInWait", "movedInWait", "exitInWait", "rearmInWait", "rearmRefused", "killedWatcher", "clearStuck", "sayStuck", "capNominal", "capWordsInFront", "capLetterAfter", "capDialogShort", "capDialogForever", "capDialogUnseen", "capDialogBlank", "capLostDialog", "capUnseen", "capLostOnce", "capErase", "capDialogWords", "capDialogEats", "capWordsAtEnd", "capDialogFirst", "capDialogFirstLong", "capSlowRedraw", "capExactFill", "capExactFillClean", "capSay800", "capUnseenNoCursor", "capMainScreen"], REFUSED = ["nosay", "noguard", "nested", "mail", "selfcancel", "unregistered", "unregisteredOld", "flagguard", "declaredStale", "longsay", "backslashsay"], SC = [...ARMS, ...REFUSED]
 	atExit(() => {
 		for (const [sock, id] of opened95)
 			try { spawnSync("kitten", ["@", "--to", `unix:${sock}`, "close-window", "--match", `id:${id}`], { timeout: 5000 }) } catch {}
@@ -6046,7 +6046,9 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 				const sub = line
 				line = ""; atStart = false
 				if (sub === "/clear") { cleared = true; if (c.clears) { tx = c.tx2; fs.copyFileSync(c.next, `${c.regDir}/${process.pid}.json`) } }
-				else if (!c.swallows) fs.appendFileSync(tx, JSON.stringify({ type: "user", timestamp: new Date().toISOString(), message: { role: "user", content: sub } }) + "\n")
+				// `lateRow` (A95 slowTaken): the session takes the prompt, but its row is written only that many ms after the Enter - as the
+				// runtime does after its SessionStart hooks have ended (12-19: 17 981 ms for this repo's boot hook, the row 763 ms after the relay gave up)
+				else if (!c.swallows) { const into = tx, row = JSON.stringify({ type: "user", timestamp: new Date().toISOString(), message: { role: "user", content: sub } }) + "\n"; if (c.lateRow) setTimeout(() => fs.appendFileSync(into, row), c.lateRow); else fs.appendFileSync(tx, row) }
 				// `letterAfter`: the prompt went, then somebody typed a letter that starts it
 				if (sub !== "/clear" && c.letterAfter) line = "r"
 				draw()
@@ -6110,7 +6112,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	// bench's tab) but none reads another's window or process - `keyboardHeld`'s typing file is keyed by its own window, `killedWatcher`
 	// finds its own watcher by its own record, `grace` sequences only itself. The LONG ones (a dialog of 9-30 s, the relay's own 10-20 s
 	// waits: capDialogForever, capDialogFirstLong, noclear, clearStuck, untaken ...) share ONE batch, so the other two last only as long as
-	// their own longest (the arming's 15 s and the 45 s settle are ceilings, not durations). `where` is read per scenario and unchanged
+	// their own longest (the arming's 15 s and the 80 s settle are ceilings, not durations; the relay's own 45 s wait for its prompt's row is one, and `slowTaken`, which needs ~20 s, is a batch of its own). `where` is read per scenario and unchanged
 	// (a tab for the refusals and the cap boxes, a split beside the bench for the rest): batching only REMOVES panes, and the bench is
 	// in the `stack` layout anyway (`#bench-geometry`), where a split no longer narrows a neighbour.
 	const BATCHES95 = [
@@ -6120,6 +6122,8 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 			...REFUSED],
 		["capDialogForever", "capDialogFirstLong", "untaken", "noclear", "clearStuck", "sayStuck", "lostEnterTyped", "capLetterAfter", "capLostDialog", "capErase",
 			"capDialogShort", "capDialogUnseen", "capDialogWords", "capDialogFirst", "capDialogBlank", "capDialogEats", "capSlowRedraw", "capLostOnce", "capUnseen", "capUnseenNoCursor"],
+		// ALONE: the three batches above are at the 20-window cap, and this one waits ~20 s for a row written late (A95 slowTaken)
+		["slowTaken"],
 	]
 	// the partition is ASSERTED, not trusted: every scenario once, none twice, none left out, no batch over 20
 	{
@@ -6132,7 +6136,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		mkdirSync(regDir95, { recursive: true })
 		for (const k of bSC) {
 			const c = { keys: join(r95, `${k}.keys`), pidFile: join(r95, `${k}.pid`), go: join(r95, `${k}.go`), out: join(r95, `${k}.out`), cwd: join(r95, k),
-				tx: tx(k), tx2: tx2(k), next: join(r95, `${k}.next.json`), regDir: regDir95, clears: k !== "noclear", swallows: k === "untaken" || k === "capLetterAfter",
+				tx: tx(k), tx2: tx2(k), next: join(r95, `${k}.next.json`), regDir: regDir95, clears: k !== "noclear", swallows: k === "untaken" || k === "capLetterAfter", lateRow: k === "slowTaken" ? 18000 : 0,
 				paste: k === "pasted", loseEnter: /^lostEnter/.test(k) || k === "capLostOnce", appendOnLost: k === "lostEnterTyped",
 				loseClearEnter: k === "clearStuck", loseAllEnters: k === "sayStuck" || k === "capLostDialog" || k === "capErase", go2: join(r95, `${k}.go2`), out2: join(r95, `${k}.out2`), rec: k === "nominal" || k === "capNominal" ? join(r95, ".comm", "relay", `${k}.json`) : null,
 				cap: /^cap/.test(k) ? 3 : 0, width: 40, wordsBefore: k === "capWordsInFront" || k === "capDialogWords", letterAfter: k === "capLetterAfter", dialogAfterEnters: k === "capLostDialog" ? 1 : 0,
@@ -6203,7 +6207,9 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		const acted95 = {}, ctrlU = (k) => spawnSync("kitten", ["@", "--to", `unix:${b95.sock}`, "send-text", "--match", `id:${S95[k].id}`, "\x15"], { timeout: 5000 })
 		const held95 = inB("keyboardHeld") && S95.keyboardHeld.id ? join(rt95, "claude-comm", "typing", `${basename(b95.sock)}-${S95.keyboardHeld.id}.json`) : null
 		const once = (k, why, act) => { if (inB(k) && S95[k].pid && !acted95[k] && (recOf(k) || {})[why]) { acted95[k] = true; act() } }
-		for (const until = Date.now() + 45000; Date.now() < until && bARMS.some((k) => S95[k].pid && !settled(k)); nap(100)) {
+		// a CEILING, not a duration (the loop ends when every scenario has settled): the relay's own wait for its prompt's row is 45 s (TAKEN_MS), after the
+		// 2 s grace and the /clear, so a scenario that waits it out ends ~50 s in; 80 s keeps it from being cut off, as the old 45 s here would have
+		for (const until = Date.now() + 80000; Date.now() < until && bARMS.some((k) => S95[k].pid && !settled(k)); nap(100)) {
 			once("waitBox", "waiting_for_the_box", () => { S95.waitBox.ctrlU = Date.now(); ctrlU("waitBox") })
 			once("turnInWait", "waiting_for_the_box", () => { U("turnInWait", "the owner answers here"); A("turnInWait", "end_turn", "ok") })
 			once("keyboardHeld", "box_wait_since", () => { try { rmSync(held95, { force: true }) } catch {} })
@@ -6288,6 +6294,18 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		guardRefused: untouched("guard", /guard failed/),
 		noclearStops: rec("noclear").relayed === false && keys("noclear") === "/clear\r" && /not confirmed/.test(why("noclear")),
 		untakenNotRelayed: rec("untaken").relayed === false && keys("untaken") === `/clear\r${say("untaken")}\r` && /no user row carrying it/.test(why("untaken")),
+		// 🔴 A RELAY THAT WORKED MUST NOT SAY IT FAILED (12-19: the runtime wrote the prompt's row 763 ms after the relay's 15 s, because the session's
+		// start hooks had taken 17 981 ms). `slowTaken` is `untaken` with ONE variable moved: its row is written 18 s after the Enter, not never.
+		// Relayed, with ONE Enter (no second one: the box was empty), and `taken_ms` above the OLD 15 s bound (hard-coded here: it is the property,
+		// not a copy of relay.mjs's constant) - a bound back at 15 s refuses it, and `untaken` is its control: no row, still refused.
+		slowTakenRelayed: rec("slowTaken").relayed === true && keys("slowTaken") === `/clear\r${say("slowTaken")}\r` && !rec("slowTaken").enter_again_at &&
+			rec("slowTaken").taken_ms > 15000 && rec("slowTaken").taken_ms < 40000,
+		// and the refusal says the bound it really waited: the number in its text is above the old 15 s, and the time from the Enter's note to the end
+		// is at least that number (a text saying 45 over a loop of 15, or 15 over a loop of 45, is red)
+		untakenSaysItsBound: (() => {
+			const n = Number((/within (\d+) s of its Enter/.exec(why("untaken")) || [])[1]), t = Date.parse(rec("untaken").ended_at) - Date.parse((rec("untaken").prompt || {}).at)
+			return n > 15 && t >= n * 1000 && t < n * 1000 + 20000
+		})(),
 		graceCancels: untouched("grace", /in the grace|new turn/),
 		nosayRefused: out("nosay").s === 2 && /no first prompt/.test(out("nosay").e || "") && /"relay": \{"nosay": /.test(out("nosay").e || "") && !S95.nosay.rec,
 		noguardRefused: out("noguard").s === 2 && /no guard/.test(out("noguard").e || "") && !S95.noguard.rec,

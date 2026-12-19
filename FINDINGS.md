@@ -6854,3 +6854,28 @@ way. Exposure: 0 absolute entries in the 14 rosters under `~/Dev`. Respelling ev
 `NODE_OPTIONS=--preserve-symlinks-main`; boot's `bus` row for a kit installed into itself by a lexical path; boot's field row after the fix (inferred from `--check` by the real path, boot not run);
 the SessionStart stub / `who` reading the README's root (they do not, by reading); a bare `node install.mjs --check` took `--check` as the root (pre-existing, loud; its run: line named `<cwd>/--check`, a folder that does not exist: form K) - CLOSED by `wip/flag-root` (review flag-root-1, CHECK-fix1): install reads its arguments in ONE parse - one root wherever it stands (`--check B` judges B), an unknown option, a second root, an empty argument, `--add-agent` with no or an empty value and `--release` with anything beside its label refused with exit 2 before the project is read; a folder inside a project names that project instead of offering a nested bus first (A158, its mutants in `exchange/flag-root/`, each red on a cut); the full suite, `--prove-red` and the
 mutant batch under `mutate.mjs` (only its `--check` ran).
+
+
+## `#relay-slow-start` — a relay that worked said it failed: the prompt's row comes after the session's start hooks, not after its Enter (2026-12-19)
+
+`relay.mjs` typed the first prompt, then waited `TAKEN_MS` = 15 s for a user row carrying it in the new transcript. The runtime writes that row only
+after the SessionStart hooks have ended. Read from the two records in `.comm/relay/leader.log.jsonl` and their new transcripts (timestamps, row
+types and hook durations only), the only two refusals "no user row carrying it" that log holds:
+
+| relay armed | boot hook (SessionStart `durationMs`) | relay gave up | prompt's row written | after the refusal |
+| --- | --- | --- | --- | --- |
+| 2026-12-09 19:41:46Z | 18 321 ms | 19:42:10.674Z | 19:42:13.237Z | 2 563 ms |
+| 2026-12-19 16:07:48Z | 17 981 ms | 16:08:15.608Z | 16:08:16.371Z | 763 ms |
+
+Both sessions started normally with their prompt; both records say `relayed: false`. The 12-19 hook's own row is stamped 16:08:16.187Z, 184 ms
+before the prompt's: the runtime took the prompt as soon as the hooks ended. The relay's wait started ~2.2 s into the hook (the hook's start is
+its row's stamp minus its duration; the Enter was noted 2.2 s later), so a hook of D ms needs a wait of about D - 2 200 ms.
+
+**Fix:** `TAKEN_MS` 15 s -> 45 s (`bin/relay.mjs`). The wait still ends on the row, so a relay that works costs nothing more; the refusal says
+"within 45 s of its Enter". **Why 45:** this repo's hook has a 20 s limit (`.claude/settings.json`), so a hook killed at it needs ~18 s of the
+wait; 45 s is 2.5x. **Not known:** whether Claude Code enforces that 20 s (`#test-debt` names it the harness's promise, never measured); what a field
+project's other hooks take (Claude Code's docs, read 12-19, give a hook with no `timeout` up to 600 s); and nothing readable says the hooks are
+still running - their rows are written as each ENDS, so no state can replace the number. 45 s is a guess about hooks this repo does not own.
+**Arm:** A95 `slowTaken` (row written 18 s after the Enter: relayed, `taken_ms` above 15 000, one Enter) with `untaken` its control (row never
+written: refused), and `untakenSaysItsBound` (the refusal's number is above 15 and is the time it waited).
+**Not verified:** a real session; the arm and its mutants were not run (a batch was being measured).
