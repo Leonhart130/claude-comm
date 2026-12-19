@@ -6891,17 +6891,18 @@ ceilings by what each batch holds (80 s for the one with scenarios that wait the
 ## `#relay-fresh-told` — the session a /clear made was never told that its relay had failed (2026-12-19)
 
 `untoldRelay` matched the transcript that ARMED the relay. After the `/clear` that session is gone, so a relay refused past that point was told to the
-owner only. Now `relay.mjs` writes the fresh session's sentence (`fresh_note`) into every end of a record that holds `new_transcript`, and the bus's
-Stop hands it over, once, to the session whose transcript that is. The sentence lives in the record because the bus has 215 B left under A22.
+owner only. Now `relay.mjs` writes the fresh session's sentence (`fresh_note`) into every end but `--cancel`'s of a record that holds `new_transcript`, and the bus's
+Stop hands it over, once, to the session whose transcript that is. The sentence lives in the record because the bus had 534 B left under A22 (215 B after this change).
 **It wakes nobody:** a fresh session that never had its prompt is idle, so it hears this only after something else has started it.
 
-**Its words answer the review** (`665eeb6`, read): the notice BLOCKS a Stop, which cancels a close armed in that turn, so it says to arm it again; and a person
-may already have given the session that work in other words, so it says not to start over. How a model acts on them is not measured.
+**Its words answer the review** (`665eeb6`, read): the notice BLOCKS a Stop, which cancels a close armed in that turn, so it says to arm it again; the session may
+have had its prompt late, so it says not to start over; it was most likely woken by mail, so it says that mail handled is no reason to drop the prompt (fix 1 said the
+opposite: its check, F1); and a person's words come first. How a model acts on them is not measured.
 
 **Not covered, named:** (1) a `/clear` taken but not proved within `CLEAR_CONFIRM_MS` (a slow SessionStart hook), a watcher dead before it wrote
 `new_transcript`, a registry miss just after the `/clear`: no `new_transcript`, nobody told; (2) mail is said first, so a session rung by mail handles it before it
-hears of its handoff; (3) the notice does not write `.comm/stop/<agent>.json`, so mail that lands while the session answers it waits for a ring
-(`#stop-continuation`; A99's notice has it too); (4) the ARMING transcript resumed (`/resume`) after such a relay still reads "without the /clear", false there, and
+hears of its handoff; (3) the notice does not write `.comm/stop/<agent>.json`, so mail that lands while the session answers it waits for a ring,
+unless a mail block came earlier in that session (`#stop-continuation`; A99's notice has it too); (4) the ARMING transcript resumed (`/resume`) after such a relay still reads "without the /clear", false there, and
 takes the one mark.
 
 **Arms:** A166 (the reaper as the writer, the real Stop hook, the Stop's transcript the only variable), A167 (the real watcher's end, on the bench).

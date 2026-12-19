@@ -238,17 +238,19 @@ function reached(rec) {
  *  that session's Stop, said once). Written here, into the record, so the bus carries no sentence of it. TRUE FOR EVERY END after
  *  `new_transcript` is written - a refusal at any step, a crash, the keeper's or the reaper's (`--cancel` writes none: the agent did it
  *  itself): the /clear happened, and the prompt was not PROVED to have reached the session (lost, in the box, or taken late). That session
- *  may have had it, or been given other work by a person meanwhile: it is told not to start over. And saying this BLOCKS a Stop, which
+ *  may have had it: it is told not to start over. It may have been rung by MAIL and have handled it: that is no reason to drop its prompt, and it is
+ *  said. A person's words come first. And saying this BLOCKS a Stop, which
  *  cancels a close armed in that turn (wake's sinceArming): said too, or it ends sure that its window closes. Only fixed words, the
  *  arming's time, the agent's name from the roster, and its own `say` - one line, control characters out (C0 and C1, as sanitizeNote), cut
  *  at 400 and never inside a pair. Never a screen, never a reason string, never a message. The whole fits the bus's own cut, 1 200. */
 const freshNote = (rec, agent) => {
 	const say = String(rec.say ?? "").replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").trim()
-	const said = say.length > 400 ? `${say.slice(0, 400).replace(/[\ud800-\udbff]$/, "")}...` : say
+	const said = say.length > 400 ? `"${say.slice(0, 400).replace(/[\ud800-\udbff]$/, "")}..." (cut: the whole is "say" in its record)` : `"${say}"`
 	return { fresh_note: `A RELAY OF YOURS CLEARED THIS SESSION AND DID NOT PROVE ITS FIRST PROMPT. The relay armed at ${rec.armed_at} typed its /clear: ` +
 		`this is the fresh session. It ended before it could prove that its first prompt reached you: that prompt may be lost, late, or still in your ` +
-		`box. It said: "${said}". If you have had it, already have that work in hand, or were given other work since, do not start it over; otherwise ` +
-		`it is yours to do. If you armed a close in this turn, this notice cancelled it: arm it again. Its record: .comm/relay/${agent}.json` }
+		`box. It said: ${said}. If you have had it or already have that work in hand, do not start it over. If not, it is yours to do, mail handled or ` +
+		`not; if a person has given you something else, that comes first, and tell them this one waits. If you armed a close in this turn, this ` +
+		`notice cancelled it: arm it again. Its record, from the project's root: .comm/relay/${agent}.json` }
 }
 
 const argv0 = (pid) => { try { return basename(readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0")[0] || "") } catch { return "" } }
@@ -610,7 +612,7 @@ function reapOne(root, cfg, agent, recordPath, by, { quiet = false, how = null, 
 					`- **How far it got**, from its record: ${r.where}.\n- **What that left in its window**: ${r.typed.en}.\n` +
 					`- **Its stderr**, last lines: ${err ? `\n\n${FENCE}\n${err.split(FENCE).join("'''")}\n${FENCE}\n` : "nothing.\n"}\n` +
 					`Nothing was retried. If its session is still the one that armed it, or the fresh one its proved /clear made, it hears this at its next Stop; it is ` +
-					`idle until something rings it - mail does, and it can arm its relay again. Its record: \`.comm/relay/${agent}.json\`; every ` +
+					`idle until something rings it - mail does. The one that armed it can arm its relay again; the fresh one is then told what its first prompt was. Its record: \`.comm/relay/${agent}.json\`; every ` +
 					`relay of it that did not happen, this one included: \`.comm/relay/${agent}.log.jsonl\` (this file holds the latest death only).\n`)
 				const s = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), "comm.mjs"), "send", cfg.leader, "--from", agent, "--kind", "blocked",
 					"--ref", relative(join(root, cfg.agents[agent] ?? "."), file), "--note", `the relay of ${agent} died without a word, ${r.where}: ${r.typed.en}`.slice(0, 200)],

@@ -6464,7 +6464,8 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	// A167 — A166's OTHER WRITER, THE REAL WATCHER: a relay refused after its /clear leaves the fresh session's sentence in its record, with the
 	// transcript it is matched on. The control is `nominal`, the relay that relayed: none. A watcher that CRASHES there has no arm.
 	const ok167 = b95 ? {
-		refusedAfterTheClear: rec("sayStuck").relayed === false && typeof rec("sayStuck").new_transcript === "string",
+		refusedAfterTheClear: rec("sayStuck").relayed === false && /no user row carrying it/.test(why("sayStuck")),
+		matchedOnTheNewTranscript: rec("sayStuck").new_transcript === tx2("sayStuck"),   // the end writes it again: a wrong one there silences the fresh session
 		carriesTheSentence: typeof rec("sayStuck").fresh_note === "string" && rec("sayStuck").fresh_note.includes(say("sayStuck")),
 		relayedCarriesNone: rec("nominal").relayed === true && !("fresh_note" in rec("nominal")),
 	} : {}
@@ -16884,7 +16885,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 
 // A166 — THE SESSION A /clear MADE IS TOLD, ONCE, WHEN ITS RELAY ENDED WITHOUT PROVING ITS FIRST PROMPT (`exchange/waiting-status/BRIEF-next-change.md`,
 // cause 3; `exchange/relay-fresh-told/BRIEF.md`). A99 tells the session that ARMED the relay; after the /clear that session no longer
-// exists, and a relay refused AFTER it matched nobody. relay.mjs now writes `fresh_note` into any end of a record that holds `new_transcript`
+// exists, and a relay refused AFTER it matched nobody. relay.mjs now writes `fresh_note` into every end but `--cancel`'s of a record that holds `new_transcript`
 // (a refusal, a crash, the keeper's or the reaper's - the REAPER here, for real: `relay.mjs --reap`), and the bus's own Stop hook hands it to
 // the Stop whose transcript IS `new_transcript`. It wakes nobody: only a fresh session started by something else hears it.
 // ONE VARIABLE, the same record: which transcript the Stop carries (the arming one: A99's sentence, unchanged; the new one: this sentence;
@@ -16963,7 +16964,9 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		writerNeverTheScreen: !note166.includes(MARK) && !note166.includes(withNew.rec.refused || "\u0000"),
 		writerNoNewNoNote: noNew.rec.relayed === false && !("fresh_note" in noNew.rec) && nullNew.rec.relayed === false && !("fresh_note" in nullNew.rec),
 		// what it must say whatever the case: not to start over, and that the close this very notice cancels is to be armed again
-		writerSaysNotOver: /do not start it over/.test(note166) && /still in your box/.test(note166), writerSaysTheClose: /armed a close in this turn, this notice cancelled it: arm it again/.test(note166),
+		writerSaysNotOver: /had it or already have that work in hand, do not start it over/.test(note166), writerSaysTheBox: /still in your box/.test(note166),
+		writerSaysMailIsNoReason: /it is yours to do, mail handled or not/.test(note166), writerSaysAPersonFirst: /a person has given you something else, that comes first/.test(note166),
+		writerSaysItIsCut: /\(cut: the whole is "say" in its record\)/.test(noteOf(dirty)) && !/cut:/.test(note166), writerSaysTheClose: /armed a close in this turn, this notice cancelled it: arm it again/.test(note166),
 		writerCleans: noteOf(dirty).includes(`${"a".repeat(10)} [31m a`) && !/[\u0000-\u001f\u007f-\u009f]/.test(noteOf(dirty)),
 		writerBounded: noteOf(dirty).includes("a".repeat(384)) && !noteOf(dirty).includes("a".repeat(385)),   // 400 less the 10, the ESC's and the C1's spaces, and "[31m"
 		writerCutsNoPair: noteOf(split).includes(`"${"b".repeat(399)}..."`) && !LONE.test(noteOf(split)) && noteOf(kept).includes(`"${"b".repeat(398)}\u{1f600}..."`),
