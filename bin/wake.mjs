@@ -1194,9 +1194,9 @@ export function typeAndProve(read, send, text, { shownMs = SHOWN_MS, takenMs = T
 // A file per WINDOW, in the user's runtime dir: wake from this project, wake from a timer, a peer project's exchange bell and
 // a relay all type into the same box. link(2) publishes it whole or not at all. A holder that is dead, or whose pid now
 // names another process, or that has held longer than any typist can (a relay's /clear and first prompt are bounded by
-// its steps' timeouts add up to about 120 s (relay.mjs: CLEAR_CONFIRM_MS 10 + READY_MS 15 + 20 for the box + 5 + BOX_BACK_MS 20 + 5 + TAKEN_MS 45;
-// BOX_BACK_MS's 20 s twice among them), and about 160 s with its erase (ERASE_MAX_MS 35) and 1.5 s reads; those were 90 s and 130 s while TAKEN_MS was 15 - the first now at HOLD_MAX_MS, the second
-// past it: another typist may then take the window, and it refuses a box that is not the bus's - the ninth and twelfth
+// its steps' timeouts: 127 s at worst (relay.mjs: CLEAR_CONFIRM_MS 10 + READY_MS 15 + BOX_BACK_MS 20 + 8.5 + BOX_BACK_MS 20 + 8.5 + TAKEN_MS 45, the 8.5
+// being startInView's SHOWN_MS 5 + LANDING_MS 3.5), 162 s with one erase (ERASE_MAX_MS 35), 197 s with two, slow reads not counted - all
+// past HOLD_MAX_MS: another typist may then take the window, and it refuses a box that is not the bus's - the ninth and twelfth
 // reviews of #hidden-head), holds nothing: a hook killed at its 10 s leaves a file and no typist. A dir that cannot be made does not silence the
 // bell: it types unguarded, as it did before this existed.
 const HOLD_MAX_MS = 120_000

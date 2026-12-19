@@ -118,8 +118,9 @@ const GRACE_MS = 2000, AFTER_TURN_MAX_MS = 30 * 60_000
 // 1 594 ms in the two records), so what a hook with none may take is Claude Code's default (600 s by its docs, read 12-19, never measured
 // here). NOT FOLLOWED: the runtime's `status` (<config>/sessions/<pid>.json) as an end instead of a number. Measured on ONE session (12-19):
 // it read `busy` unchanged from before the /clear until after the prompt, so it did not show the hooks; whether `idle` would mean a
-// lost prompt, or can read while hooks run, is not known. Their rows are written as each ENDS, so nothing else readable says they still
-// run: this is a number, the one guess in this line. It is a bound on a refusal.
+// lost prompt, or can read while hooks run, is not known. NOT FOLLOWED either: looking in /proc for the hooks, which run under the
+// session's own process (their rows are written as each ENDS); whether that tells a hook from the session's other children is not known.
+// So this is a number, the one guess in this line. It is a bound on a refusal.
 const CLEAR_CONFIRM_MS = 10_000, READY_MS = 15_000, TAKEN_MS = 45_000, GUARD_MS = 30_000
 // The box drew a 270-character prompt 57-68 ms after it was typed (11-02, a real session); the prompt was taken 252 ms
 // after its Enter (10-25). 5 s for the first: a loaded kitty answered a screen read in ~1.5 s (11-02, six suites at

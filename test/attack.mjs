@@ -6303,8 +6303,8 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		// 🔴 A RELAY THAT WORKED MUST NOT SAY IT FAILED (12-19: the runtime wrote the prompt's row 763 ms after the relay's 15 s, because the session's
 		// start hooks had taken 17 981 ms). `slowTaken` is `untaken` with ONE variable moved: its row is written 22 s after the Enter - past this repo's 20 s hook limit, the case the bound claims to cover - not never.
 		// Relayed, with ONE Enter (no second one: the box was empty), and `taken_ms` above the OLD 15 s bound (hard-coded here: it is the property,
-		// not a copy of relay.mjs's constant; the row's 22 s leaves 7 s of margin for the send's own time). A bound under 22 s refuses it (mutants 1, 2, 9, 10 in
-		// BUILD.md), and `untaken` is its control: no row, still refused.
+		// not a copy of relay.mjs's constant; the row's 22 s leaves 7 s of margin for the send's own time). A bound under 22 s refuses it, and
+		// `untaken` is its control: no row, still refused.
 		slowTakenRelayed: rec("slowTaken").relayed === true && keys("slowTaken") === `/clear\r${say("slowTaken")}\r` && !rec("slowTaken").enter_again_at &&
 			rec("slowTaken").taken_ms > 15000 && rec("slowTaken").taken_ms < 40000,
 		// and the refusal says the bound it really waited: the number in its text is above this repo's 20 s hook limit, and the time from the Enter's note to the end
@@ -6313,7 +6313,8 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 			const n = Number((/within (\d+) s of its (?:first )?Enter/.exec(why("untaken")) || [])[1]), t = Date.parse(rec("untaken").ended_at) - Date.parse((rec("untaken").prompt || {}).at)
 			return n > 20 && t >= n * 1000 && t < n * 1000 + 20000
 		})(),
-		// the Enter pressed twice (`sayStuck`: every Enter lost, so the relay's lone second one goes at 3 s): the 45 s run from the FIRST, and the text says so
+		// the Enter pressed twice (`sayStuck`: every Enter lost, so the relay's lone second one goes at 3 s): the wait runs from the FIRST (relay.mjs's `t0`,
+		// set once), and the text must say so. This leg holds the WORDS only; the time waited is `untakenSaysItsBound`'s
 		sayStuckNamesFirstEnter: /pressed again at/.test(why("sayStuck")) && /within \d+ s of its first Enter/.test(why("sayStuck")),
 		graceCancels: untouched("grace", /in the grace|new turn/),
 		nosayRefused: out("nosay").s === 2 && /no first prompt/.test(out("nosay").e || "") && /"relay": \{"nosay": /.test(out("nosay").e || "") && !S95.nosay.rec,
@@ -6347,7 +6348,10 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		!!b95 && Object.values(ok).every(Boolean),
 		`${b95 ? "" : "THE ARM COULD NOT RUN: no kitty bench for this suite; "}` + Object.entries(ok).map(([k, v]) => `${k}=${v}`).join("; ") +
 		ARMS.map((k) => `; ${k}: keys ${JSON.stringify((keys(k) || "").slice(0, 60))} "${(why(k) || (rec(k).relayed ? "relayed" : "-")).slice(0, 70)}"`).join("") +
-		REFUSED.map((k) => `; ${k}: exit ${out(k).s} "${(out(k).e || "").split("\n")[0].slice(0, 60)}"`).join(""))
+		REFUSED.map((k) => `; ${k}: exit ${out(k).s} "${(out(k).e || "").split("\n")[0].slice(0, 60)}"`).join("") +
+		// what `slowTakenRelayed`, `untakenSaysItsBound` and `sayStuckNamesFirstEnter` read: the 70 characters above end before any of it, so a red would not say why
+		`; the prompt's row: slowTaken taken_ms=${rec("slowTaken").taken_ms}` + ["untaken", "sayStuck"].map((k) =>
+			`, ${k} "${(/within .{0,40}?Enter/.exec(why(k)) || ["no bound said"])[0]}" ended ${Date.parse(rec(k).ended_at) - Date.parse((rec(k).prompt || {}).at)} ms after its Enter`).join(""))
 	// A126 — THE RELAY IN A BOX THAT HIDES ITS START (`#hidden-head`, its relay half). The 52 mutants of 11-14 left 9 of relay.mjs's
 	// alive: nothing drove a relay into such a box. Each scenario one variable against `capNominal`, the box 3 lines of 40 columns.
 	const k126 = (k, tail) => keys(k) === `/clear\r${say(k)}${tail}`

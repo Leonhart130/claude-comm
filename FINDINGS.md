@@ -6879,8 +6879,9 @@ harness's promise, never measured); what a hook with no `timeout` may take - the
 (`install.mjs` writes `type` and `command` only; it took 526 and 1 594 ms in the two records), and Claude Code's docs, read 12-19, give such a hook up
 to 600 s. **A lead not followed:** the runtime's `status` (`<config>/sessions/<pid>.json`) as an end in place of a number. Measured on ONE session
 (12-19, the one of the second row): `busy`, unchanged from before the /clear until after the prompt, so it did not show the hooks; whether `idle` would
-mean a lost prompt, or can be read while hooks run, is not known - next change, after one measured /clear with a slow hook. Their rows are written
-as each ENDS, so nothing else readable says they still run: 45 s is a number, the one guess here.
+mean a lost prompt, or can be read while hooks run, is not known - next change, after one measured /clear with a slow hook. **A second one, not
+followed either:** the hooks run under the session's own process, so `/proc` may show them (their rows are written only as each ENDS); whether that
+tells a hook from the session's other children is not known. Until then 45 s is a number, the one guess here.
 **Arm:** A95 `slowTaken` (row written 22 s after the Enter, past that 20 s: relayed, `taken_ms` above 15 000, one Enter) with `untaken` its control
 (row never written: refused), and `untakenSaysItsBound` (the refusal's number is above 20 and is the time it waited). Fix round 1 chose its settle
 ceilings by what each batch holds (80 s for the one with scenarios that wait the whole bound, 45 s for the others: sum 215 s against boot's
