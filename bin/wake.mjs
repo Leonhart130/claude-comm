@@ -578,6 +578,28 @@ const isTopRule = (l) => isRule(l) || /^─{10,} .*\S ─+$/.test(plain(l).trim(
 // AT COLUMN 0, as Claude Code draws its edges: an indented one is somebody's text - a capture pasted in a draft, quoted in a
 // transcript above a dialog - and read trimmed it made the lines under it the bus's, and an erase took a person's (the review of #more-edge)
 const moreIn = (l, arrow) => { const m = new RegExp(`^─{2,} ${arrow} (\\d+) more ─{2,}${arrow === "↑" ? "(?: .*\\S ─+)?" : ""}$`).exec(plain(l).trimEnd()); return m ? Number(m[1]) : 0 }
+// A PERMISSION DIALOG, read by its own lines at the BOTTOM of a screen with no input box, never by the word "permission" (a person's
+// prose about dialogs is on screens at rest). Measured ONCE, 12-09 (exchange/permission-dialog/RESULT.md: a Bash dialog from a sub-agent,
+// plain lines, no cursor or ANSI kept): `Do you want to proceed?`, `❯ 1. Yes`, `2. No`, last of all `Esc to cancel · Tab to amend ...`.
+// So: the last line starts `Esc to cancel`, above it two or more numbered options whose first is the selected `❯ 1. Yes`, above them a
+// question ending in `?`. Blank lines are skipped (the recording kept none; a real screen may draw some). Anything else - an Edit/Write
+// dialog, a main session's, a narrow window, none of them recorded - is NOT recognised and keeps the old words: only WORDS change here,
+// never whether anything is typed. It runs only where no box was found, so a dialog quoted above a real box never reaches it.
+// The question comes off a screen a command may have drawn: flattened like comm.mjs's sanitizeNote (control characters and runs of space
+// become one space) and held to letters, digits and plain punctuation; past QUESTION_MAX characters it is left out, not cut.
+const QUESTION_MAX = 60
+function permissionDialog(lines) {
+	const p = lines.map(plain).filter((l) => l.trim())
+	let i = p.length - 1
+	if (i < 2 || !/^\s*Esc to cancel\b/.test(p[i])) return null
+	let n = 0, first = ""
+	for (i--; i >= 0 && /^\s*(?:❯\s*)?\d+\.\s+\S/.test(p[i]); i--) { n++; first = p[i] }
+	if (n < 2 || i < 0 || !/^\s*❯\s*1\.\s+Yes\b/.test(first) || !/\?\s*$/.test(p[i])) return null
+	const q = p[i].replace(/[^\p{L}\p{N} .,?:;'’()\/_-]+/gu, " ").replace(/\s+/g, " ").trim()
+	return { question: q.length <= QUESTION_MAX ? q : "" }
+}
+/** What the OWNER is told of a screen that is not at rest, in French, from fixed words: never a line of the screen (it leaves the window). */
+export const ownerWhy = (scr) => scr.typed ? "du texte est sur sa ligne de saisie" : scr.dialog === "permission" ? "une boîte de permission attend la réponse du propriétaire" : scr.why
 /** { ok: true } when the screen shows Claude Code's input box at the bottom, empty; else { ok: false, why }. */
 // THE CURSOR, kitten @ get-text --add-cursor: `\e[?25h\e[ROW;COLH` after the text, the same picture, then a blink or shape setting in
 // one form or another. Claude Code puts the terminal's cursor where its input cursor is (measured 2.1.325, a pane 205 wide: the bell
@@ -604,7 +626,11 @@ export function promptAtRest(screen) {
 		if ((/^❯[  ]/.test(plain(lines[i])) || plain(lines[i]) === "❯") && isTopRule(lines[i - 1])) { top = i; break }
 		if ((above = moreIn(lines[i - 1], "↑"))) { top = i; break }
 	}
-	if (top < 0) return { ok: false, why: "no input box on screen (a dialog, a menu, or not Claude Code's prompt)" }
+	if (top < 0) {
+		const dlg = permissionDialog(lines)
+		return dlg ? { ok: false, dialog: "permission", why: `no input box on screen: a permission dialog is waiting for the owner to answer it${dlg.question ? ` ("${dlg.question}")` : ""}` }
+			: { ok: false, why: "no input box on screen (a dialog, a menu, or not Claude Code's prompt)" }
+	}
 	let bottom = -1, belowHidden = 0
 	for (let j = top + 1; j < lines.length; j++) if (isRule(lines[j]) || (belowHidden = moreIn(lines[j], "↓"))) { bottom = j; break }
 	if (bottom < 0) return { ok: false, why: "the input box has no lower edge on screen" }

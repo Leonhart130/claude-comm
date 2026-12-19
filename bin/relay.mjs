@@ -406,7 +406,7 @@ if (ARGV[0] === "--after-turn") {
 			if (stale.length) stop({ refused: `a guard failed after the wait for the box, so the handoff is not proved: ${stale.join("; ")} - nothing was typed` })
 		}
 		const spent = Date.now() - waitFrom
-		const safeWhy = scr.typed ? "du texte est sur sa ligne de saisie" : scr.why
+		const safeWhy = wake.ownerWhy(scr)
 		if (!scr.ok && spent >= rules.maxMs) stop({ refused: `the prompt is not at rest: ${scr.why} - nothing was typed${spent >= 60_000 ? ` (looked for ${Math.round(spent / 60_000)} min)` : ""}`, screen: scr.tail, tell: safeWhy })
 		if (!told && !scr.ok && spent >= rules.notifyAfterMs) {
 			told = true
