@@ -108,7 +108,20 @@ const now = () => new Date().toISOString()
 const GRACE_MS = 2000, AFTER_TURN_MAX_MS = 30 * 60_000
 // Measured 2026-10-25 on a real session: the registry named the new transcript within a second of the Enter; 09-13: 560 ms.
 // The prompt box was back at once. These bounds are what a relay waits before saying it could not prove a step.
-const CLEAR_CONFIRM_MS = 10_000, READY_MS = 15_000, TAKEN_MS = 15_000, GUARD_MS = 30_000
+// 🔴 TAKEN_MS: THE PROMPT'S ROW COMES AFTER THE SESSION'S START HOOKS HAVE ENDED, not after its Enter. Measured twice, the only two
+// refusals of this kind in this repo's relay log: this repo's boot hook took 18 321 ms (12-09) and 17 981 ms (12-19) on a loaded machine,
+// the prompt's row was written 2 563 ms and 763 ms AFTER the relay had given up at 15 s, and both sessions had started normally with
+// their prompt (the records said `relayed: false`). The wait ends on the row, so a longer bound costs nothing while the relay works.
+// 45 s: that hook's own limit is 20 s (.claude/settings.json) and the Enter came 674 ms (12-09) and ~2.2 s (12-19) into the hook, so a
+// hook killed at its limit needs up to ~19.3 s of the wait; 45 s is 2.3x that. NOT KNOWN: whether Claude Code enforces that 20 s; the bus's
+// own SessionStart hook has no `timeout` either (here, and in every field: install.mjs writes `type` and `command` only; it took 526 and
+// 1 594 ms in the two records), so what a hook with none may take is Claude Code's default (600 s by its docs, read 12-19, never measured
+// here). NOT FOLLOWED: the runtime's `status` (<config>/sessions/<pid>.json) as an end instead of a number. Measured on ONE session (12-19):
+// it read `busy` unchanged from before the /clear until after the prompt, so it did not show the hooks; whether `idle` would mean a
+// lost prompt, or can read while hooks run, is not known. NOT FOLLOWED either: looking in /proc for the hooks, which run under the
+// session's own process (their rows are written as each ENDS); whether that tells a hook from the session's other children is not known.
+// So this is a number, the one guess in this line. It is a bound on a refusal.
+const CLEAR_CONFIRM_MS = 10_000, READY_MS = 15_000, TAKEN_MS = 45_000, GUARD_MS = 30_000
 // The box drew a 270-character prompt 57-68 ms after it was typed (11-02, a real session); the prompt was taken 252 ms
 // after its Enter (10-25). 5 s for the first: a loaded kitty answered a screen read in ~1.5 s (11-02, six suites at
 // once). An Enter still not taken after 3 s, with the prompt whole in the box, was lost.
@@ -221,6 +234,25 @@ function reached(rec) {
 	return { where, typed }
 }
 
+/** WHAT THE FRESH SESSION IS TOLD when its relay ended after the /clear without proving its first prompt (comm.mjs, untoldRelay: read at
+ *  that session's Stop, said once). Written here, into the record, so the bus carries no sentence of it. TRUE FOR EVERY END after
+ *  `new_transcript` is written - a refusal at any step, a crash, the keeper's or the reaper's (`--cancel` writes none: the agent did it
+ *  itself): the /clear happened, and the prompt was not PROVED to have reached the session (lost, in the box, or taken late). That session
+ *  may have had it: it is told not to start over. It may have been rung by MAIL and have handled it: that is no reason to drop its prompt, and it is
+ *  said. A person's words come first. And saying this BLOCKS a Stop, which
+ *  cancels a close armed in that turn (wake's sinceArming): said too, or it ends sure that its window closes. Only fixed words, the
+ *  arming's time, the agent's name from the roster, and its own `say` - one line, control characters out (C0 and C1, as sanitizeNote), cut
+ *  at 400 and never inside a pair. Never a screen, never a reason string, never a message. The whole fits the bus's own cut, 1 200. */
+const freshNote = (rec, agent) => {
+	const say = String(rec.say ?? "").replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").trim()
+	const said = say.length > 400 ? `"${say.slice(0, 400).replace(/[\ud800-\udbff]$/, "")}..." (cut: the whole is "say" in its record)` : `"${say}"`
+	return { fresh_note: `A RELAY OF YOURS CLEARED THIS SESSION AND DID NOT PROVE ITS FIRST PROMPT. The relay armed at ${rec.armed_at} typed its /clear: ` +
+		`this is the fresh session. It ended before it could prove that its first prompt reached you: that prompt may be lost, late, or still in your ` +
+		`box. It said: ${said}. If you have had it or already have that work in hand, do not start it over. If not, it is yours to do, mail handled or ` +
+		`not; if a person has given you something else, that comes first, and tell them this one waits. If you armed a close in this turn, this ` +
+		`notice cancelled it: arm it again. Its record, from the project's root: .comm/relay/${agent}.json` }
+}
+
 const argv0 = (pid) => { try { return basename(readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0")[0] || "") } catch { return "" } }
 const ppidOf = (pid) => {
 	try { const st = readFileSync(`/proc/${pid}/stat`, "utf8"); return Number(st.slice(st.lastIndexOf(")") + 2).split(" ")[1]) || 0 } catch { return 0 }
@@ -297,7 +329,7 @@ if (ARGV[0] === "--after-turn") {
 		try { writeRecord(statePath, next) } catch {}
 		return next
 	}
-	let held = null, cfgNow = null
+	let held = null, cfgNow = null, freshT = null   // freshT: the new transcript, once the /clear is proved (written to the record with `phase`)
 	const rootOf = dirname(dirname(dirname(statePath)))
 	try { cfgNow = JSON.parse(readFileSync(join(rootOf, ".comm", "config.json"), "utf8")) } catch {}
 	// 🔴 A REFUSAL FROM AN IDLE SESSION REACHES NOBODY INSIDE IT: its turn is over, so no Stop hook will ever read this record.
@@ -307,7 +339,7 @@ if (ARGV[0] === "--after-turn") {
 	let ending = false
 	const stop = ({ tell, tellOwner, ...o }, code = 1) => {
 		ending = true
-		const end = { ...o, relayed: false, relay_pid: null, ended_at: now() }
+		const end = { ...o, ...(freshT ? { new_transcript: freshT, ...freshNote(st, st.agent) } : {}), relayed: false, relay_pid: null, ended_at: now() }
 		const ended = note(end)
 		// LOGGED EVEN WHEN NOT WRITTEN (the third review, F4): every relay that does not happen is logged - here from what this
 		// watcher knows, `unwritten` saying why its record does not hold it
@@ -406,7 +438,7 @@ if (ARGV[0] === "--after-turn") {
 			if (stale.length) stop({ refused: `a guard failed after the wait for the box, so the handoff is not proved: ${stale.join("; ")} - nothing was typed` })
 		}
 		const spent = Date.now() - waitFrom
-		const safeWhy = scr.typed ? "du texte est sur sa ligne de saisie" : scr.why
+		const safeWhy = wake.ownerWhy(scr)
 		if (!scr.ok && spent >= rules.maxMs) stop({ refused: `the prompt is not at rest: ${scr.why} - nothing was typed${spent >= 60_000 ? ` (looked for ${Math.round(spent / 60_000)} min)` : ""}`, screen: scr.tail, tell: safeWhy })
 		if (!told && !scr.ok && spent >= rules.notifyAfterMs) {
 			told = true
@@ -432,11 +464,13 @@ if (ARGV[0] === "--after-turn") {
 		stop({ refused: `${c.why} - the first prompt was NOT typed`, typed: c.typed ? ["/clear"] : [], ...(e && e.presses ? { erased_own: { erased: e.erased, presses: e.presses } } : {}) })
 	}
 	const fresh = lookup(me)
+	freshT = fresh.ok && typeof fresh.transcript === "string" && fresh.transcript ? fresh.transcript : null
 	phase("waiting for its box after the /clear", { new_transcript: fresh.ok ? fresh.transcript : null })
 	// 6. the prompt box back and empty, then the first prompt, proved by the new transcript
 	let ready = null
 	for (const until = Date.now() + READY_MS; Date.now() < until; nap(250)) { ready = atRest(st.sock, st.window, alt); if (ready.ok) break }
-	if (!ready || !ready.ok) stop({ refused: `cleared, but the prompt did not come back at rest within ${READY_MS / 1000} s (${ready ? ready.why : "never read"}) - the first prompt was NOT typed; the session is fresh and waits`, screen: ready && ready.tail })
+	if (!ready || !ready.ok) stop({ refused: `cleared, but the prompt did not come back at rest within ${READY_MS / 1000} s (${ready ? ready.why : "never read"}) - the first prompt was NOT typed; the session is fresh and waits`, screen: ready && ready.tail,
+		...(ready ? { tell: `la saisie n'est pas revenue après le /clear : ${wake.ownerWhy(ready)} ; la session neuve attend sans sa phrase` } : {}) })
 	phase("typing the first prompt")
 	const a = send(st.say)
 	if (a.status !== 0) stop({ refused: `cleared, but the first prompt could not be typed (send-text exit ${a.status}) - the session is fresh and waits` })
@@ -523,12 +557,12 @@ if (ARGV[0] === "--after-turn") {
 	// Whatever it was, the prompt does not stay in the box: a fresh session at rest with an empty box can still be rung.
 	// a box that hides its start shows the prompt's end, then slices of it as each press brings a hidden line down: `pieceOf`.
 	// The cursor at the prompt's start, Ctrl+U would take nothing: back to its end first - only into a box READ to show the prompt's
-	// start, never blind 15 s after an Enter that may have started a turn and a dialog (the fourth review of #hidden-head)
+	// start, never blind TAKEN_MS (45 s) after an Enter that may have started a turn and a dialog (the fourth review of #hidden-head)
 	// and a moment for the box to redraw: a reading from before the key made the erase stop at its first press (the ninth review)
 	if (atStart && wake.startOf(read(), st.say)) { send("\x05"); nap(300) }
 	const left = wake.eraseOwn(read, send, (t, s) => wake.shows(s, st.say) || (wake.mayHide(s) && wake.pieceOf(s, st.say)), { own: st.say })
 	if (left.presses) note({ erased_own: { erased: left.erased, presses: left.presses } })
-	stop({ refused: `cleared and the first prompt typed${again ? `, its Enter pressed again at ${again} on the prompt left whole in the box,` : ","} but no user row carrying it reached the new transcript within ${TAKEN_MS / 1000} s - look at window ${st.window}` })
+	stop({ refused: `cleared and the first prompt typed${again ? `, its Enter pressed again at ${again} on the prompt left whole in the box,` : ","} but no user row carrying it reached the new transcript within ${TAKEN_MS / 1000} s of its ${again ? "first " : ""}Enter - look at window ${st.window}` })
 }
 
 // ── THE KEEPER AND THE REAPER: a watcher gone without writing its end (work's 93) ──────────────────────────────────
@@ -537,7 +571,7 @@ if (ARGV[0] === "--after-turn") {
 // need be awake (the review's F2: a leader whose relay died at night, its experts idle, was seen by nobody). The REAPER,
 // `relay.mjs --reap <root>`, is the backstop for a keeper gone too (the whole group killed, a logout): the hook stub starts it
 // at any agent's Stop when a record looks orphaned. Both end the record as a refusal (so the agent hears it at its next Stop,
-// comm.mjs's untoldRelay, if its session is still the one that armed it), tell the owner, and send the LEADER a `blocked`
+// comm.mjs's untoldRelay: the session that armed it, or the one its proved /clear made), tell the owner, and send the LEADER a `blocked`
 // letter at a file of its own - an idle expert with a dead relay is otherwise found only by somebody looking. Under the
 // record's one lock, the record read again under it. A record whose SESSION is gone too (a reboot, a logout) is closed and
 // logged, and nobody told: nobody waits on it. Nothing is retried: what the watcher typed is only what its record says.
@@ -557,7 +591,7 @@ function reapOne(root, cfg, agent, recordPath, by, { quiet = false, how = null, 
 		let err = ""
 		try { err = readFileSync(errPathOf(recordPath), "utf8").split("\n").filter((l) => l.trim()).slice(-8).join("\n").slice(-1500) } catch {}
 		const r = reached(rec), seen = now(), gone = !sessionLives(rec.session)
-		const out = { ...rec, relayed: false, relay_pid: null, ended_at: seen,
+		const out = { ...rec, ...(typeof rec.new_transcript === "string" && rec.new_transcript ? freshNote(rec, agent) : {}), relayed: false, relay_pid: null, ended_at: seen,
 			refused: gone ? `its session (pid ${rec.session ?? "?"}) is gone, and its watcher with it - nobody waits on this relay`
 				: `its watcher (pid ${rec.relay_pid ?? "none"}) ${how || "is gone"} and wrote nothing about why, ${r.where} - ${r.typed.en}. Nothing was retried`,
 			died: { seen_at: seen, by, pid: rec.relay_pid ?? null, ...(how ? { how } : {}), ...(err ? { stderr: err } : {}), ...(gone ? { session_gone: true } : {}) } }
@@ -577,8 +611,8 @@ function reapOne(root, cfg, agent, recordPath, by, { quiet = false, how = null, 
 					`${how || "is gone"} and wrote nothing about why. Seen at ${seen} (${by}).\n\n` +
 					`- **How far it got**, from its record: ${r.where}.\n- **What that left in its window**: ${r.typed.en}.\n` +
 					`- **Its stderr**, last lines: ${err ? `\n\n${FENCE}\n${err.split(FENCE).join("'''")}\n${FENCE}\n` : "nothing.\n"}\n` +
-					`Nothing was retried. If its session is still the one that armed it (no /clear since), it hears this at its next Stop; it is ` +
-					`idle until something rings it - mail does, and it can arm its relay again. Its record: \`.comm/relay/${agent}.json\`; every ` +
+					`Nothing was retried. If its session is still the one that armed it, or the fresh one its proved /clear made, it hears this at its next Stop; it is ` +
+					`idle until something rings it - mail does. The one that armed it can arm its relay again; the fresh one is then told what its first prompt was. Its record: \`.comm/relay/${agent}.json\`; every ` +
 					`relay of it that did not happen, this one included: \`.comm/relay/${agent}.log.jsonl\` (this file holds the latest death only).\n`)
 				const s = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), "comm.mjs"), "send", cfg.leader, "--from", agent, "--kind", "blocked",
 					"--ref", relative(join(root, cfg.agents[agent] ?? "."), file), "--note", `the relay of ${agent} died without a word, ${r.where}: ${r.typed.en}`.slice(0, 200)],

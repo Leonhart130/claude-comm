@@ -471,13 +471,16 @@ function stubNotices(argv) {
 // its record, and a field expert at 300 k then told its leader "the relay follows its course" and sat idle (10-30
 // 22h04: another Stop hook blocked, the turn resumed, the relay cancelled). Matched on the transcript, so a /clear or
 // another session is never told; marked before it is said, and said only if the mark reads back, so it cannot loop.
+// The session the /clear made (`new_transcript`) hears relay.mjs's own `fresh_note`, if the record has one; it wakes nobody.
 function untoldRelay(root, me, transcript) {
 	const f = join(root, ".comm", "relay", `${me}.json`)
 	let r
 	try { if (!transcript || !statSync(f).isFile()) return null; r = JSON.parse(readFileSync(f, "utf8")) } catch { return null }
-	if (!r || r.transcript !== transcript || r.relayed !== false || r.told_at) return null
+	if (!r || r.relayed !== false || r.told_at) return null
+	const old = r.transcript === transcript
+	if (!old && !(r.new_transcript === transcript && typeof r.fresh_note === "string")) return null
 	return {
-		note: `[claude-comm] YOUR RELAY DID NOT HAPPEN. This is from the BUS, not your owner. The relay you armed at ${r.armed_at} ` +
+		note: !old ? `[claude-comm] FROM THE BUS, not your owner: ${r.fresh_note.slice(0, 1200)}` : `[claude-comm] YOUR RELAY DID NOT HAPPEN. This is from the BUS, not your owner. The relay you armed at ${r.armed_at} ` +
 			`ended at ${r.ended_at} without the /clear: ${r.cancelled || r.refused || "no reason recorded"}. This session and its ` +
 			`context are the same. If your handoff still stands, arm it again as the LAST act of this turn; if you mean to stay, ` +
 			`say so and end. Its record: .comm/relay/${me}.json`,

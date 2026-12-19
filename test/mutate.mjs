@@ -93,7 +93,7 @@
  *
  * 🔴 MUTANTS ALWAYS RUN ORPHANED (fix round 1, review S1; it replaces a first build that demanded the opposite). A batch holding ANY
  * mutant is REFUSED, with no override, when a `claude` or a `kitty` process is among its ancestors (the /proc walk itself - three witnesses
- * per hop, below - not `sessionPid()`: a batch started from the owner's plain terminal has no `claude` and still has his
+ * per hop, in test/window-owners.mjs - not `sessionPid()`: a batch started from the owner's plain terminal has no `claude` and still has his
  * window's shell above it). Why: the arms resolve a window by ancestry (`wake.resolveWindow`: the foreground process, else ANY
  * window whose shell is an ancestor - `FINDINGS.md#private-bench` S2), `plain-spawn` puts the bench kitty in the suite's own chain,
  * and a bench `ls` that fails in 5 s then finds the LEADER'S window, which three callers type into or split. Orphaned, no window is
@@ -133,8 +133,9 @@
  *   · Since `d348ca6` every suite splits and closes panes inside its OWN private bench kitty, never in the caller's tab, so N
  *     suites at once do not meet in one tab (the old `#split-lands-in-the-active-tab` caution is about the pre-bench suite).
  */
-import { mkdtempSync, mkdirSync, readFileSync, readlinkSync, writeFileSync, copyFileSync, existsSync, statSync, rmSync } from "node:fs"
-import { join, dirname, resolve, basename, relative, isAbsolute } from "node:path"
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, copyFileSync, existsSync, statSync, rmSync } from "node:fs"
+import { join, dirname, resolve, relative, isAbsolute } from "node:path"
+import { windowOwnersAbove } from "./window-owners.mjs"   // the /proc walk, shared with bin/boot.mjs --prove-red
 import { spawn, execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { tmpdir, availableParallelism } from "node:os"
@@ -213,54 +214,6 @@ for (const m of mutants) {
 }
 if (inert.length) { console.error("✗ refused - these mutants would not mutate anything they name:\n  " + inert.join("\n  ")); process.exit(2) }
 
-// ── who is above this process (the /proc walk; header: MUTANTS ALWAYS RUN ORPHANED). Pure: it takes its /proc reader, so a probe can hand
-// it a table (fix round 2, CHECK N6). It FAILS CLOSED: a hop it cannot read, or the cap reached, is a refusal, never "orphaned". ────────
-const PROC = {
-	stat: (pid) => readFileSync(`/proc/${pid}/stat`, "utf8"),
-	comm: (pid) => readFileSync(`/proc/${pid}/comm`, "utf8").replace(/\n$/, ""),
-	cmdline: (pid) => readFileSync(`/proc/${pid}/cmdline`, "utf8"),
-	exe: (pid) => readlinkSync(`/proc/${pid}/exe`),
-}
-const WINDOW_OWNERS = ["claude", "kitty"]
-const WALK_HOPS = 64
-// Three witnesses, any one is a hit. comm and argv0's basename by PREFIX (refusing more is the safe direction: `kitty-nightly`, `claude-code`).
-// The exe, measured on this machine: claude's is `~/.local/share/claude/versions/2.1.332` (its basename is the VERSION, so the path SEGMENT `claude`
-// is what names it), kitty's `~/.local/kitty.app/bin/kitty` (basename). Never a substring of the cmdline: mutate itself runs from `~/Dev/claude-comm`.
-const ownerOf = ({ comm, argv0, exe }) => {
-	for (const w of WINDOW_OWNERS) {
-		if (comm && comm.startsWith(w)) return { name: w, by: "comm" }
-		if (argv0 && argv0.startsWith(w)) return { name: w, by: "argv0" }
-	}
-	if (exe) {
-		const segs = exe.replace(/ \(deleted\)$/, "").split("/").filter(Boolean)
-		if (segs.includes("claude")) return { name: "claude", by: "exe" }
-		if ((segs[segs.length - 1] || "").startsWith("kitty")) return { name: "kitty", by: "exe" }
-	}
-	return null
-}
-const best = (f, pid) => { try { return f(pid) } catch { return "" } } // a witness that is only a witness: its absence is not a fault
-// -> { hits: [{ pid, name, by }], fault: string | null }. Pid 1 ends the walk. `exe` is best-effort at EVERY hop (measured: `readlink /proc/1/exe` and
-// `readlink /proc/<systemd --user>/exe` both fail; requiring it would refuse every orphaned batch); only `stat` (the parent) and `comm` (a name) MUST be readable.
-const windowOwnersAbove = (from = process.pid, rd = PROC) => {
-	const hits = []
-	let pid = from
-	const witness = (comm) => {
-		const o = ownerOf({ comm, argv0: basename(String(best(rd.cmdline, pid)).split("\0")[0] || ""), exe: best(rd.exe, pid) })
-		if (o) hits.push({ pid, ...o })
-	}
-	for (let hop = 0; hop < WALK_HOPS; hop++) {
-		if (pid === 1) { witness(best(rd.comm, 1)); return { hits, fault: null } }
-		let st, comm
-		try { st = rd.stat(pid) } catch (e) { return { hits, fault: `cannot read /proc/${pid}/stat (hop ${hop}): ${e && (e.code || e.message)}` } }
-		try { comm = rd.comm(pid) } catch (e) { return { hits, fault: `cannot read /proc/${pid}/comm (hop ${hop}): ${e && (e.code || e.message)}` } }
-		const ppid = Number(st.slice(st.lastIndexOf(")") + 2).split(" ")[1])
-		if (!Number.isInteger(ppid) || ppid < 1) return { hits, fault: `/proc/${pid}/stat names no parent (hop ${hop}, ppid read as ${JSON.stringify(st.slice(st.lastIndexOf(")") + 2).split(" ")[1])}): the chain above ${pid} cannot be seen` }
-		witness(comm)
-		pid = ppid
-	}
-	return { hits, fault: `the hop cap (${WALK_HOPS}) was reached at pid ${pid} without meeting pid 1` }
-}
-// ── end of the walk ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 const walk = windowOwnersAbove()
 if (walk.fault) { console.error(`✗ refused - the ancestor walk could not finish: ${walk.fault}.\n  A walk that cannot see every ancestor cannot say this batch is orphaned, so it refuses (a miss REFUSES). Nothing ran.`); process.exit(2) }
 const owners = walk.hits

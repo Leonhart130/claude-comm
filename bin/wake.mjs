@@ -578,6 +578,26 @@ const isTopRule = (l) => isRule(l) || /^─{10,} .*\S ─+$/.test(plain(l).trim(
 // AT COLUMN 0, as Claude Code draws its edges: an indented one is somebody's text - a capture pasted in a draft, quoted in a
 // transcript above a dialog - and read trimmed it made the lines under it the bus's, and an erase took a person's (the review of #more-edge)
 const moreIn = (l, arrow) => { const m = new RegExp(`^─{2,} ${arrow} (\\d+) more ─{2,}${arrow === "↑" ? "(?: .*\\S ─+)?" : ""}$`).exec(plain(l).trimEnd()); return m ? Number(m[1]) : 0 }
+// A PERMISSION DIALOG, read by its own lines at the BOTTOM of a screen with no input box, never by the word "permission" (a person's
+// prose about dialogs is on screens at rest). Measured ONCE, 12-09 (exchange/permission-dialog/RESULT.md: a Bash dialog from a sub-agent,
+// plain lines, no cursor or ANSI kept): `Do you want to proceed?`, `❯ 1. Yes`, `2. No`, last of all `Esc to cancel · Tab to amend ...`.
+// So: the last line starts `Esc to cancel`, above it two or more numbered options whose first is the selected `❯ 1. Yes`, above them a
+// question ending in `?` (checked, never quoted). Blank lines are skipped (the recording kept none; a real screen may draw some). Anything else - an Edit/Write
+// dialog, a main session's, a narrow window, none of them recorded - is NOT recognised and keeps the old words: only WORDS change here,
+// never whether anything is typed. It runs only where no box was found, so a dialog quoted above a real box never reaches it.
+// NO LINE OF THE SCREEN IS QUOTED: the words are fixed. A screen a command may have drawn put its text in a notification, and a quoted
+// question was sometimes not the question (a wrapped one, a file name cut by a filter): the review of 2ba740c, S1 and S2.
+function permissionDialog(lines) {
+	const p = lines.map(plain).filter((l) => l.trim())
+	let i = p.length - 1
+	if (i < 2 || !/^\s*Esc to cancel\b/.test(p[i])) return false
+	let n = 0, first = ""
+	for (i--; i >= 0 && /^\s*(?:❯\s*)?\d+\.\s+\S/.test(p[i]); i--) { n++; first = p[i] }
+	if (n < 2 || i < 0 || !/^\s*❯\s*1\.\s+Yes\b/.test(first) || !/\?\s*$/.test(p[i])) return false
+	return true
+}
+/** What the OWNER is told of a screen that is not at rest: fixed French words for a box with text and for a permission dialog; any other `why` holds no screen text (a constant or a count). */
+export const ownerWhy = (scr) => scr.typed ? "du texte est sur sa ligne de saisie" : scr.dialog === "permission" ? "une boîte de permission attend la réponse du propriétaire" : scr.why
 /** { ok: true } when the screen shows Claude Code's input box at the bottom, empty; else { ok: false, why }. */
 // THE CURSOR, kitten @ get-text --add-cursor: `\e[?25h\e[ROW;COLH` after the text, the same picture, then a blink or shape setting in
 // one form or another. Claude Code puts the terminal's cursor where its input cursor is (measured 2.1.325, a pane 205 wide: the bell
@@ -604,7 +624,10 @@ export function promptAtRest(screen) {
 		if ((/^❯[  ]/.test(plain(lines[i])) || plain(lines[i]) === "❯") && isTopRule(lines[i - 1])) { top = i; break }
 		if ((above = moreIn(lines[i - 1], "↑"))) { top = i; break }
 	}
-	if (top < 0) return { ok: false, why: "no input box on screen (a dialog, a menu, or not Claude Code's prompt)" }
+	if (top < 0) {
+		return permissionDialog(lines) ? { ok: false, dialog: "permission", why: "no input box on screen: a permission dialog is waiting for the owner to answer it" }
+			: { ok: false, why: "no input box on screen (a dialog, a menu, or not Claude Code's prompt)" }
+	}
 	let bottom = -1, belowHidden = 0
 	for (let j = top + 1; j < lines.length; j++) if (isRule(lines[j]) || (belowHidden = moreIn(lines[j], "↓"))) { bottom = j; break }
 	if (bottom < 0) return { ok: false, why: "the input box has no lower edge on screen" }
@@ -1171,8 +1194,9 @@ export function typeAndProve(read, send, text, { shownMs = SHOWN_MS, takenMs = T
 // A file per WINDOW, in the user's runtime dir: wake from this project, wake from a timer, a peer project's exchange bell and
 // a relay all type into the same box. link(2) publishes it whole or not at all. A holder that is dead, or whose pid now
 // names another process, or that has held longer than any typist can (a relay's /clear and first prompt are bounded by
-// its steps' timeouts add up to about 90 s, BOX_BACK_MS's 20 s twice among them, and about 130 s with 1.5 s reads - past
-// HOLD_MAX_MS: another typist may then take the window, and it refuses a box that is not the bus's - the ninth and twelfth
+// its steps' timeouts: 127 s at worst (relay.mjs: CLEAR_CONFIRM_MS 10 + READY_MS 15 + BOX_BACK_MS 20 + 8.5 + BOX_BACK_MS 20 + 8.5 + TAKEN_MS 45, the 8.5
+// being startInView's wait, relay.mjs's SHOWN_MS 5 + LANDING_MS 3.5), 172 s with one erase (ERASE_MAX_MS 35 + ANSWER_MS 5 twice), 217 s with two, slow reads not counted - all
+// past HOLD_MAX_MS: another typist may then take the window, and it refuses a box that is not the bus's - the ninth and twelfth
 // reviews of #hidden-head), holds nothing: a hook killed at its 10 s leaves a file and no typist. A dir that cannot be made does not silence the
 // bell: it types unguarded, as it did before this existed.
 const HOLD_MAX_MS = 120_000
@@ -1271,11 +1295,13 @@ export function notifyOwner(root, cfg, agent, what, burst) {
 }
 
 /**
- * Does the RUNTIME keep a record of this session - <config>/sessions/<pid>.json, the file who.mjs's turnOf reads its
- * status from (#native-path)? true / false, or null when it cannot say. false only on a POSITIVE absence (ENOENT).
- * The lookup is turnOf's own; it is not imported because who.mjs is the bus and is out of bytes (A22).
+ * The runtime's record of this session - <config>/sessions/<pid>.json, the file who.mjs's turnOf reads its status from
+ * (#native-path): { rec, mine, tick } (`mine` false when it is another process's, by its start tick; `tick` the one read, or null),
+ * false on a POSITIVE absence (ENOENT), null when it cannot say. ONE reader: runtimeRecord and runtimeWaiting both ask it, so the
+ * lookup and the start-tick read exist once. The lookup is turnOf's, with one difference: a RELATIVE config dir is the session's,
+ * resolved from its cwd (turnOf does not do that), which is why it is not imported.
  */
-export function runtimeRecord(pid) {
+function runtimeRead(pid) {
 	let env = []
 	try { env = readFileSync(`/proc/${pid}/environ`, "utf8").split("\0") } catch { return null }
 	const val = (k) => (env.find((e) => e.startsWith(`${k}=`)) || "").slice(k.length + 1)
@@ -1285,14 +1311,31 @@ export function runtimeRecord(pid) {
 	if (!dir.startsWith("/")) try { dir = join(readlinkSync(`/proc/${pid}/cwd`), dir) } catch { return null }
 	let rec
 	try { rec = JSON.parse(readFileSync(join(dir, "sessions", `${pid}.json`), "utf8")) } catch (e) { return e.code === "ENOENT" ? false : null }
-	// a record left by a DEAD session under a pid reused since is no record of this one (turnOf's own test, review #19 §8)
+	// a record left by a DEAD session under a pid reused since is no record of this one (review #19 §8; `mine` is laxer than turnOf: no procStart, or no tick read, passes)
 	let tick = null
 	try { const st = readFileSync(`/proc/${pid}/stat`, "utf8"); tick = st.slice(st.lastIndexOf(") ") + 2).split(" ")[19] } catch {}
-	return !(rec && rec.procStart !== undefined && tick && String(rec.procStart) !== tick)
+	return { rec, tick, mine: !(rec && rec.procStart !== undefined && tick && String(rec.procStart) !== tick) }
+}
+
+/** Does the runtime keep a record of this session? true / false / null, as ever: `mine` for a record, false only on ENOENT. */
+export function runtimeRecord(pid) {
+	const r = runtimeRead(pid)
+	return r === null || r === false ? r : r.mine
+}
+
+/**
+ * Is this session stopped on a dialog - its own record, `status: "waiting"`, whose `procStart` EQUALS the tick that was read (as
+ * turnOf asks: a record with none, or a tick that could not be read, is believed by runtimeRecord and NOT here)? true only then:
+ * no record, an unreadable one, another process's, any other status is false, never a guess. Read in the 2.1.283 binary, and
+ * seen written by two main sessions in 2.1.352 and 2.1.353 (FINDINGS.md#dialog-expires).
+ */
+export function runtimeWaiting(pid) {
+	const r = runtimeRead(pid)
+	return !!r && !!r.rec && !!r.tick && String(r.rec.procStart) === r.tick && r.rec.status === "waiting"
 }
 
 export function wakeAgent(root, agent, pid, { dryRun = false, wins, turn = null, cfg = null, lookup = null, sendText = null,
-	allowClear = true, confirmMs = FRESH_CONFIRM_MS, fresh = {}, started = runtimeRecord, screen = screenAtRest, watcher = false, onTyping = null } = {}) {
+	allowClear = true, confirmMs = FRESH_CONFIRM_MS, fresh = {}, started = runtimeRecord, waiting = runtimeWaiting, screen = screenAtRest, watcher = false, onTyping = null } = {}) {
 	const prev = lastWake(root, agent)
 	// THE QUIET PERIOD GUARDS A RING THAT HAS NOT WORKED YET - not every ring. A recipient that took a turn AFTER the
 	// last ring and is idle again has consumed it: a second message within 120 s was swallowed and nothing ever retried
@@ -1301,7 +1344,16 @@ export function wakeAgent(root, agent, pid, { dryRun = false, wins, turn = null,
 	// Rule 6 FIRST (review #16 §6): a session mid-turn was told "no turn taken since" by the quiet check below - the
 	// right outcome for the wrong reason, and the reason is what the sender reads. Nothing is recorded, so the next hook
 	// that fires looks again instead of waiting out QUIET_MS for a ring that never happened.
-	if (turn && turn.state === "busy") return { agent, pid, sent: false, busy: true, turn: "busy", why: `mid-turn, not rung (${turn.why})` }
+	// A transcript that ends on a tool call can also be a session stopped on a dialog: the runtime's own record says which
+	// (`waiting`). Still not rung, still `busy`; only the words change, to say a dialog waits for the owner to answer it - no more
+	// than that: a background agent's dialog may be open while the main turn goes on, and whether a Stop hook runs after a
+	// refused dialog is NOT measured. `waitingFor` is the runtime's text and is not quoted.
+	if (turn && turn.state === "busy") {
+		let dialog = false
+		try { dialog = waiting(pid) === true } catch {}
+		return { agent, pid, sent: false, busy: true, turn: "busy", why: dialog
+			? `mid-turn, not rung - a dialog waits for the owner to answer it (${turn.why})` : `mid-turn, not rung (${turn.why})` }
+	}
 	// 🔴 NEVER TYPE INTO A SESSION THAT HAS NOT STARTED. A field, 2026-10-11: two experts launched into folders Claude
 	// Code had never opened sat at its trust dialog, whose default is "❯ No, exit"; the leader's Stop hook rang them -
 	// turn `unknown`, rung as before - and the Enter answered the dialog: both sessions exited, no transcript. Measured
@@ -1349,7 +1401,7 @@ export function wakeAgent(root, agent, pid, { dryRun = false, wins, turn = null,
 	const kept = own ? [own.cut && `cut (rows ${rest.rows}, ${own.bells} whole bell(s), ${String(rest.text || "").length} chars)`, mayHide(rest) && `mayHide (rows ${rest.rows}, hiddenAbove ${rest.hiddenAbove || 0})`, rest.hiddenBelow > 0 && `hiddenBelow ${rest.hiddenBelow}`].filter(Boolean) : []
 	const ownUnsent = !!own && !kept.length
 	if (quiet && !own) return quiet
-	if (!rest.ok && !own) return { agent, pid, sent: false, notAtRest: true, ...seen, ...said,
+	if (!rest.ok && !own) return { agent, pid, sent: false, notAtRest: true, ...(rest.dialog ? { ownerWhy: ownerWhy(rest) } : {}), ...seen, ...said,
 		why: `not rung, its input is not at rest: ${rest.typed ? "text is on its input line (a person typing, or a draft left there) - never typed into" : rest.why}` }
 	// ONE CLEAR PER RUN. A Stop hook kills this process after 10 s, and a confirmation may wait 4: a second
 	// clear could be typed and never proved or rung. The agent cleared first takes a turn, and ITS Stop hook
@@ -1429,7 +1481,7 @@ export function wakeAgent(root, agent, pid, { dryRun = false, wins, turn = null,
 			const now = screen(r.win)
 			if (!now.ok) {
 				done(false, { after: "not at rest" })
-				return { agent, pid, sent: false, notAtRest: true, cleared: ring.cleared, clearTyped, clearWhy: ring.clearWhy, ...seen, ...said,
+				return { agent, pid, sent: false, notAtRest: true, ...(now.dialog ? { ownerWhy: ownerWhy(now) } : {}), cleared: ring.cleared, clearTyped, clearWhy: ring.clearWhy, ...seen, ...said,
 					why: `not rung after the clear, its input is not at rest: ${now.typed ? "text is on its input line" : now.why}` }
 			}
 		}
@@ -1465,7 +1517,7 @@ async function keepTrying(root, agent, lookup) {
 	try { mkdirSync(join(root, ".comm", "wake", "trying"), { recursive: true }) } catch {}
 	const c = claimFile(join(root, ".comm", "wake", "trying", `${agent}.json`), `until-rung ${agent}`, rules.maxMs + rules.retryMs + 60_000)
 	if (!c.ok) return
-	let told = false, last = "refused", blockedAt = null, erasedTimes = 0, unlandedTimes = 0, whoFailed = 0
+	let told = false, last = "refused", lastOwner = "refused", blockedAt = null, erasedTimes = 0, unlandedTimes = 0, whoFailed = 0
 	const end = (how) => { if (blockedAt) noteRing(root, { at: new Date().toISOString(), agent, blocked: false, ended: how, afterMs: Date.now() - blockedAt, told }); c.release() }
 	const tell = (what) => { told = true; notifyOwner(root, cfg, agent, what) }
 	for (let wait = Math.min(rules.retryMs, 15_000); ; wait = rules.retryMs) {
@@ -1494,7 +1546,7 @@ async function keepTrying(root, agent, lookup) {
 			if (r.erased && !r.unlanded) erasedTimes++
 			if (r.unlanded) unlandedTimes++
 			if (r.stalled) stalled = true
-			if (r.why) last = r.why
+			if (r.why) { last = r.why; lastOwner = r.ownerWhy || r.why }   // what an agent reads keeps `why`; the owner's notice takes the fixed words
 		}
 		if (blocked && !blockedAt) { blockedAt = Date.now(); noteRing(root, { at: new Date(blockedAt).toISOString(), agent, blocked: true }) }
 		// A SESSION THAT WILL NOT TAKE ITS ENTER is not typed into all night: twice, then a person is told. (Measured: a lone Enter has been taken every time.)
@@ -1504,9 +1556,9 @@ async function keepTrying(root, agent, lookup) {
 		if (erasedTimes >= 2) { tell("sa touche Entrée ne prend pas : deux cloches effacées, le courrier reste dans sa boîte"); return end("gave up: its Enter is not taken") }
 		// NOR ONE WHOSE CTRL+A DOES NOT LAND, twice in a run: its box may hide a line above the bell, and the bus cannot see it
 		if (unlandedTimes >= 2) { tell("sa touche Ctrl+A ne prend pas dans une case qui cache son début : la cloche n'est pas envoyée, le courrier reste dans sa boîte"); return end("gave up: its Ctrl+A does not land") }
-		if (!told && blocked && Date.now() - blockedAt >= rules.notifyAfterMs) tell(`du courrier l'attend et sa fenêtre refuse la cloche depuis ${Math.round((Date.now() - blockedAt) / 60_000)} min : ${last}`)
+		if (!told && blocked && Date.now() - blockedAt >= rules.notifyAfterMs) tell(`du courrier l'attend et sa fenêtre refuse la cloche depuis ${Math.round((Date.now() - blockedAt) / 60_000)} min : ${lastOwner}`)
 		if (Date.now() - t0 >= rules.maxMs) {
-			tell(`la surveillance de sa sonnette s'arrête après ${Math.round((Date.now() - t0) / 60_000)} min, le courrier attend toujours : ${last}`)
+			tell(`la surveillance de sa sonnette s'arrête après ${Math.round((Date.now() - t0) / 60_000)} min, le courrier attend toujours : ${lastOwner}`)
 			return end(`gave up after ${Math.round((Date.now() - t0) / 60_000)} min: ${last}`)
 		}
 	}

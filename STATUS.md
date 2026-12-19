@@ -1,31 +1,33 @@
-# STATUS — Claude Toolbox, 2026-12-12 (sessions 4–37)
+# STATUS — Claude Toolbox, 2026-12-20 (sessions 4–38)
 
 Design and gates are in `README.md`; **this file is only what is OPEN.** Keep it short — when it grows,
 fold the settled parts into the README, the carried ones into `FINDINGS.md#carried`.
 
 ## ▶ NEXT
 
-**▶ 2026-12-12 01h57. 🟢 **`2026-11-29.8` SHIPPED** (`98f0f6c`, print `31a3a7436490`, work's 219): installed here + the 13 fields
-12-10 03h39, each `--check` 0; gate 171/171 on `5b64369`; boot `--prove-red` GREEN on `d2bda62`, ATTACHED (`exchange/prove-red-12-10b/`;
-the 01h07 `setsid -f` run was red for its LAUNCH: `LESSONS.md` §26). Letter 222 (12-12 02h00: the harness fix, voice measured) written, NOT rung (work's input line busy). NEXT, in order:**
+**▶ 2026-12-20 00h38. The owner, 00h36: much usage left before Sunday's reset, do everything there is to do, ask work what it needs (letter 233), maintenance welcome; no 75 % limit tonight; until that reset ONLY, agents on the best model at max effort. Release `2026-11-29.9` is OUT (13 fields, letter 232). Release `2026-12-20.1` is merged into main and GOES THROUGH THE GATE. The voice tool is STOPPED on his word (5). Agreed with work: one heavy command at a time; no new window under 2 500 MB.**
 
-a. 🔴 **`setsid -f` is for mutant batches and sub-agents' runs ONLY; the gate and `boot --prove-red` run ATTACHED** (a background Bash
-   of the session, `exchange/prove-red-12-10b/run.sh`'s form). Named guard, not built (§26): `--prove-red` refuses with no `claude`/`kitty`
-   ancestor, its own arm. Also named: `comm.mjs send`/`dismiss`'s guard reads only `-`-prefixed args (a bare word, an en dash pass it).
-b. The mutant batches, one at a time under borne, each by the orphaned line `test/mutate.mjs` prints; outputs `exchange/mutants-12-10/<batch>/`;
-   baselines red only on the 7 orphan arms. ✅ gate-in-session 8/8, flag-root 22/22, leak-stream 13/13.
-   🟡 unknown-flags **58/59 + 1 DNF** (ended 12-12 00:10): `wake-never-lists-the-fixtures-socket` took the BENCH down, not A162: `startKitty`
-   finds its window by the code under test (`wk.windows()`) -> no bench -> A95 crashed the suite: 70 arms silent. ✅ FIXED `311655f`
-   (`FINDINGS.md#private-bench` 12-12; reviewed twice): gate 171/171 attached; no-bench control (a `kitty` shim) reports all 171. Left: that
-   mutant's rerun (`exchange/attack-nobench/mutant.json`; it must finish, A162 red): NOT LAUNCHED: its waiter (>=4 800 MB free, outside
-   borne) was reaped by Claude Code for low memory at 02h2x (1 791 MB free, work holding borne); relaunch it on the owner's word or when memory is back.
-   Collateral A124 = launch's `--force` leg; A122 A132 = 1 run of 61 (the slowest; their path never reaches boot.mjs): load, unconfirmed. Left: status-unreadable 15 (`exchange/status-unreadable/fix4/mutants.json`).
+**Work's lock (letter 227): only `flock -x` is a timed measure - then reading and `node --check` only, no file over 20 MB; `flock -s` does not stop us. Test: `flock -s -n <lock> true` (0 = go), never kept.**
+**NEXT, in order:** (1) `sh exchange/gate-12-20/run.sh gate`, then `... prove-red`: both ATTACHED; from the merge until the push no relay can be armed (its guard wants main pushed) and no tracked edit in main; what never ran in the real suite: `exchange/release-12-20/TODO-before-gate.md`. The guard stops it under 2 500 MB: then free memory and run it again whole. (2) Both green -> push, 13 fields + here (`exchange/release-12-19/installs/one.sh`), docs, a letter. (3) Work's answer to 233, before mine. (4) a., then the bench mutants of e.'s branches. (5) `boot-reads-why` round 4 (b.), f.
+If work asks for the slot: `systemctl --user stop <my borne-*.scope>` (never the `borne` pid alone), tell it, requeue once ITS command holds the lock.
+
+a. **The mutant rerun (A162): STOPPED again, 12-20 00h36, by my own guard (2 423 MB: the owner's browser, and /tmp, which is RAM here): no verdict.** (7 known detached reds: `FINDINGS.md#mutate-copies`.) From zero, ~75 min, with the guard (`exchange/attack-nobench/runs/`):
+   `setsid -f env BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000 BORNE_DUREE=11500 borne node test/mutate.mjs $PWD/exchange/attack-nobench/mutant.json --jobs 1 --baselines 2 --timeout 3000 < /dev/null > <log> 2>&1`. Want REDDENED. Wait on the pid (`tail --pid`).
+b. **One branch left of the three (rules: `exchange/RULES-builder.md`, `RULES-reviewer.md`):**
+   - `wip/boot-reads-why` 3a292b7: 🔴 **BLOCK (12-19 17h11, measured twice): its SIGKILL on `git status` leaves `.git/index.lock`, no commit possible after.** Fix round 4, another day: `DISPOSITION-check-fix3.md` (the cures are measured), then a check, then `reads.json` made again.
+c. `reads.json` (34) and `status.json` (16) WAIT with `boot-reads-why`, then:
+   `BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000 BORNE_DUREE=5400 borne node exchange/arms-12-19/batch.mjs exchange/arms-12-19/reads.json exchange/arms-12-19/runs/reads-1 --jobs 3`, ATTACHED, ~45 min. If bytes move: `mk-*.mjs <ref>`, then `--check`.
+e. **In `2026-12-20.1`: the three causes (`exchange/waiting-status/BRIEF-next-change.md`) and the bell that never rings itself**, each reviewed and checked: the relay's 45 s (`exchange/relay-slow-start/`, 11 mutants never run), a dialog of the agent's own turn (A164 A165), the fresh session told (A166; A167 and mutants R5 R6 R10 need the bench, `exchange/relay-fresh-told/BUILD.md`), A168. Until it ships, a relay's "no user row" refusal is checked against the transcript, not believed. 🔴 The probe (8 h): two dialogs, both a removal check, both expired ALONE after 120 s (`FINDINGS.md#dialog-expires`).
+f. **Work's letter 224 (16h47), after Sunday 05h00, not urgent:** neutral names for its folder and agents, a paraphrase for the owner's quoted sentences, current version only. The script is written and dry-run (`exchange/neutral-names/neutral.mjs <ref>`: 54 folder + 18 names -> 0, `--apply` on a wip/ worktree AFTER the release); left: the owner's quoted sentences, ~50 by my reading of `find-quotes.mjs` beside it, many in SHIPPED files: their paraphrase is a release of its own, written once the owner says yes. 🔴 **Push NOTHING of it: the owner has not said yet;
+   work asks them.** Answer = a letter in `out/` with `git grep` before and after, and the names kept because a test or a path needs them.
+
+🔴 **`setsid -f` is for mutant batches and sub-agents' runs ONLY; the gate and `--prove-red` run ATTACHED.** Named: `comm.mjs send`/`dismiss`'s guard reads only `-`-prefixed args.
 
 🔴 **Agents:** one RUNNING at a `/clear` goes on and reports into the cleared session (12-09, build 1); one FINISHED before it does not
 resume (3 times); one finished in the same session does. Own scratch sub-folder each; "a command needing a prompt is skipped and named"
-in every brief (a dialog sat 3.5 h, 12-09). A sub-agent's background command was SIGKILLed at 848 and 882 s twice (mine ran 24 min):
-heavy runs of theirs go `setsid -f` (never a gate or a `--prove-red`: a.). Ids: `exchange/agent-ids.tsv`.
-**Named, not built:** flag-root's `--help` exits 2 and CN6 (the stub's unquoted `update:` line: a release); leak-stream's binary-blob term
+in every brief. A sub-agent's background command was SIGKILLed at 848 and 882 s twice (mine ran 24 min):
+heavy runs of theirs go `setsid -f` (never a gate or a `--prove-red`). Ids: `exchange/agent-ids.tsv`.
+**Named, not built:** does a Stop hook run after a dialog's "No"?; flag-root's `--help` exits 2 and CN6 (the stub's unquoted `update:` line: a release); leak-stream's binary-blob term
 (~40x the blob in `textOf`; boot's row runs it uncapped); root-spelling's N2 (`folderIds` lexical, `x=../real/x`), N4; `--add-agent`'s code
 outside busPrint; boot `--fast`'s memory per row; unknown-flags CHECK N1 (claim/restart-signal/exchange-bell refuse with 2, usage code 64),
 N3 (fullwidth hyphens), review N3 (`--kept`/`--after-turn` skip the filter); status-unreadable N5 (lock dir as a field WARN), **N6 + review-1
@@ -34,16 +36,14 @@ print an independent witness beside it), N3 (an in-session mutant no catalogue c
 boot's DRIFT rows print the same file list twice (form D, the budget).
 3. **Carried:** **mutate-pwd N7: boot spawns the gate with no env and no cwd (`bin/boot.mjs:2125-2126`): under boot, a suite's exposed spawns carry PWD = the LIVE repo (its own change, its own arm); N8 `CLAUDE_PROJECT_DIR` allow-listed with its value (inert today).** the 7 arms' session legs into the bench (REVIEW S2: A46's `--print`); A132's S3 legs NOT done (`exchange/ram-5/`); pin-settle's
    not-verified (the 1 s settle under saturation, N4 N5; `stopKitty` without its 2 s wait); mutate's (CHECK-fix3); `causeSig` (`#peer-state`); A113's
-   1-in-11 of batch 1 unexplained (0 in 15 since). **New:** a permission dialog read as "no input box on screen (a dialog, a menu…)" for 3.5 h (12-09): measure its shape (`boxprobe/screens.jsonl` 17:42Z: "Bash command · from the general-purpose agent") and say "a permission dialog waits for the owner" in relay/wake's why; run the `--fast` field checks in parallel (3.8 s); `mktree.mjs` copies FINDINGS.md (r11 N6).
+   1-in-11 of batch 1 unexplained (0 in 15 since). **New:** run the `--fast` field checks in parallel (3.8 s); `mktree.mjs` copies FINDINGS.md (r11 N6).
 4. 🔴 **selftest's ARM A is blind to the turn boundary** (since 08-05; `exchange/release-3/REVIEW-selftest-arm-a.md` S3): its mail is pending at launch, SessionStart delivers it, Stop never runs. Measure first whether `claude -p` continues on a Stop `block`; its FINDINGS entry then (a gate input: gate rerun). N5 there: user-level hooks reach its sessions (1b, `#carried`).
-5. **Voice**: `wip/voice-bench-kitty` (worktree `.claude/worktrees/voice-bench-kitty`; r5e + main
-   merged): the private bench kitty ported to `voice/test/bench.test.mjs`. ✅ **M1-M8 GREEN 12-12** (`exchange/voice-bench-kitty/MEASURED.md`;
-   attached = orphaned; peak 320 MiB; 31/31 armed). Next: review 9's measured half `rv9/run1.sh`; merge r5 -> main + docs + a word to work;
-   round 6 (pause by voice). Listener STOPPED.
-- Never clean the scratchpads of `5247f673`, `e22f3498`, `fd3b9a60`, `7d2e70d7`, `1b83af23`, `a11c3f70`, `72b93828`, `4b8aac01`, `46d9b31c`, `732276bc`, `ec69ab5a`, `139d4ae9` (`rv9w`, `rosters.mjs`), `a437b03f` (`pipe1` `pipe2` `fix7`: the SIGPIPE strace and probes). `CHANGELOG.md` is the SHIPPED surface only. My Opus share on 12-13.
+5. **Voice**: STOPPED 12-20 00h39, the owner does not use it now; start it only when he asks (`systemctl --user start claude-toolbox-voice.service`, the headset's output checked first). Round 2 is what it starts, from `.claude/worktrees/voice-pause-2` (`wip/voice-pause-2` 89339a7: 🔴 KEEP that worktree; go back with `exchange/voice-pause-2/unit-before.service`); debug mode OFF. NOT verified: no real phrase, dictation or switch went through it yet: read `exchange/pollux/in/`. Next: C3 C4 of `exchange/voice-pause-2/REVIEW.md` before a second voice agent; never `DICT_POST_MS` under 1 s; its merge into main, with r5's conflicts.
+   `wip/voice-bench-kitty` (r5e + main): M1-M8 GREEN 12-12 (`exchange/voice-bench-kitty/MEASURED.md`). After the reset: review 9's measured half `rv9/run1.sh`; merge r5 -> main + docs + a word to work.
+- The scratchpads this file protected went with the reboot of 12-19 13h09 (/tmp is RAM). 12-19's are on disk: `~/.cache/claude-toolbox-scratch/2026-12-19/`. `CHANGELOG.md` is the SHIPPED surface only.
 - Boot rows to NAME at a close: `channel:work-leader` (receipts), `budget`, `gate` while the bytes after its green differ only by a release note (CHANGELOG.md is a gate input: the 12-09 gate ran on `5334cb7`, `5d7898c` added the note). The user manager reads `degraded` from 2 FIELD services: not mine. The owner's sign-in expires 12-08 to 12-11.
 
-🔴 **Standing rules:** WORK IS THE MAIN FIELD; usage up to 100 %; docs/settings/skills current + a letter to work after EVERY delivery; tests never wide while the owner works; adversarial review after EVERY fix; heavy/unmeasured ONLY under `borne` (`BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000`, windowed or not since 12-08: the windows are inside the scope), one at a time, announce >10 min or >2 GB, work's agents first; `borne` EXPANDS `${...}`: pass code through a FILE; once the duration cap lands, every heavy run of mine sets `BORNE_DUREE` itself (`--prove-red` ran 12 h 45 on 12-01; the default will be 3 h). `.2` shipped 12-02 14h38 (gate 134/134 `36eef81`, `--prove-red` 3350 s).
+🔴 **Standing rules:** WORK IS THE MAIN FIELD; usage up to 100 %; docs/settings/skills current + a letter to work after EVERY delivery; tests never wide while the owner works; adversarial review after EVERY fix; heavy/unmeasured ONLY under `borne` (`BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000`, windowed or not since 12-08: the windows are inside the scope), one at a time, announce >10 min or >2 GB, work's agents first; `borne` EXPANDS `${...}`: pass code through a FILE; once the duration cap lands, every heavy run of mine sets `BORNE_DUREE` itself (`--prove-red` ran 12 h 45 on 12-01; the default will be 3 h).
 
 0000000. **Still open from `.3`'s queue** (the paragraph moved 12-03 VERBATIM to `FINDINGS.md#carried`): notice-cut's found-not-fixed (a hand-written message's `ts`/`from` unbounded in the nudge, ~25 B); (d) the cheap `--prove-red` round 4 (`exchange/REVIEW-cheap-prove-red-3.md` F1 + notes, the gate row's `NaNd ago`): NOT started. 🔴 A script gating `--prove-red` on "✓ gate" never runs it (gate on `attack N/N`); never `boot.mjs --prove-red` outside `borne` (LESSONS §17); wait on a PID, never `pgrep -f`.
    **Then mine:** the replace path's microsecond (`exchange/WIP-relay-microsecond.md`: race 524 µs max, the cure's lock 26 µs), built with 0000b (b).
@@ -55,7 +55,7 @@ boot's DRIFT rows print the same file list twice (form D, the budget).
 
 **Carried, each still open:** `FINDINGS.md#carried` - B (the registry half of #13 §1), C (tests faster), F (each
 review's named points), the older carried list. Read it before claiming any is done. 🔴 **A33 red TWICE on unchanged bytes**, green on the next run (the 11-24 03h5x close 128/129, its rerun 129/129).
-Likely variable, unconfirmed (boot cuts its detail at 150 chars): its control `naive.won > 1` needs a race to HAPPEN.
+Likely, unconfirmed: its control `naive.won > 1` needs a race to HAPPEN.
 Triage before the next close: print its detail, run its block alone. **Done:** every release in `CHANGELOG.md`.
 
 🔴 **THE OWNER'S RULE (09-27): no name of his personal projects in this PUBLIC repo** - every field has a codename here,
