@@ -16994,4 +16994,42 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		: Object.entries(ok166).map(([k, v]) => `${k}=${v}`).join("; ") + `; the new transcript's Stop -> "${toldNew.reason.slice(0, 90)}…"; the arming's -> "${toldArm.reason.slice(0, 60)}…"; third -> block=${third.block}; again -> block=${againNew.block}`)
 }
 
+// A168 — THE EXCHANGE BELL NEVER RINGS THE SESSION THAT RUNS IT. It types into the window of whatever pid the named project's bus gives, and
+// with `--project <this repo>` (or a peer.json that says so) that pid is the caller's: the bell would type its own sentence, and an Enter,
+// into the turn that rang it. Seen 2026-12-19 on a --dry-run ("would ring leader", my own pid). The rule is sessionPid()'s, asked by default:
+// the probe IS a session by that rule (its argv0 is `claude`), so the arm says the same with and without a real session above the suite.
+// ONE VARIABLE: the pid the peer's bus names, the probe's own or another. POSITIVE CONTROL: the other one is rung, twice typed and recorded.
+{
+	const root168 = mkdtempSync(join(tmpdir(), "comm-attack-a168-"))
+	atExit(() => { try { rmSync(root168, { recursive: true, force: true }) } catch {} })
+	writeFileSync(join(root168, "probe.mjs"), `
+import { mkdirSync, writeFileSync, existsSync } from "node:fs"
+import { join } from "node:path"
+import { pathToFileURL } from "node:url"
+const [pkg, root] = process.argv.slice(2), out = {}
+const { bell } = await import(pathToFileURL(join(pkg, "bin", "exchange-bell.mjs")).href)
+const { sessionPid } = await import(pathToFileURL(join(pkg, "bin", "session-registry.mjs")).href)
+out.isSession = sessionPid() === process.pid
+for (const [name, pids, extra] of [["own", [process.pid], []], ["ownDry", [process.pid], ["--dry-run"]], ["ownAndOther", [4242, process.pid], []], ["other", [4242], []]]) {
+	const ch = join(root, "exchange", name), typed = []
+	mkdirSync(join(ch, "out"), { recursive: true }); mkdirSync(join(ch, "in"), { recursive: true })
+	writeFileSync(join(ch, "out", "LETTER.md"), "# a letter\\n")
+	const r = await bell(["--exchange", join(root, "exchange"), "--peer", name, "--ref", join(ch, "out", "LETTER.md"), "--project", root, "--agent", "leader", ...extra], {
+		wins: [{ sock: "/tmp/kitty-attack", id: 168, shellPid: 1, fg: pids }], who: () => ({ agents: { leader: { pids } } }),
+		lookup: () => ({ ok: false, why: "no registry here" }), send: (_w, t) => { typed.push(t); return { status: 0, stderr: "" } }, screen: () => ({ ok: true }) })
+	out[name] = { code: r.code, err: r.err.slice(0, 300), typed: typed.length, recorded: existsSync(join(ch, ".last-bell.json")) }
+}
+console.log(JSON.stringify(out))
+`)
+	const p168 = spawnSync(process.execPath, [join(root168, "probe.mjs"), PKG, root168], { argv0: "claude", cwd: root168, encoding: "utf8", timeout: 20000 })
+	let g168 = {}
+	try { g168 = JSON.parse(p168.stdout) } catch {}
+	const refused168 = (r) => !!r && r.code === 64 && r.typed === 0 && !r.recorded && /is THIS session/.test(r.err)
+	const ok168 = { armedProbeIsASession: g168.isSession === true, ownRefused: refused168(g168.own), ownDryRunRefused: refused168(g168.ownDry),
+		ownAmongTwoRefused: refused168(g168.ownAndOther), otherRings: !!g168.other && g168.other.code === 0 && g168.other.typed === 2 && g168.other.recorded }
+	check("A168 the exchange bell never rings the session that runs it", Object.values(ok168).every(Boolean),
+		`${Object.entries(ok168).map(([k, v]) => `${k}=${v}`).join(", ")}; own -> ${JSON.stringify(g168.own || null)}; other -> ${JSON.stringify(g168.other || null)}` +
+		`${p168.status === 0 ? "" : `; THE ARM COULD NOT RUN: the probe exited ${p168.status ?? p168.signal} ${(p168.stderr || "").trim().slice(0, 200)}`}`)
+}
+
 finish(null)

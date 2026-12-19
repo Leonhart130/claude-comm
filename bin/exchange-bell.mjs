@@ -201,6 +201,13 @@ export async function bell(argv, { wins = null, lookup, send = null, who = null,
 			return { code: 3, out: `${agent} is not running in ${project} — nothing rung. The file is written and waits: ${ref}\n`, err: "" }
 		}
 
+		// NEVER MY OWN WINDOW: with `--project <this repo>` the pid that bus names is the session running this bell, and the sentence would be
+		// typed into the turn that rang it (12-19, seen on a --dry-run). Refused even when another session shares the inbox. A168
+		const { sessionPid } = await import(pathToFileURL(join(ROOT, "bin", "session-registry.mjs")).href)
+		const self = sessionPid()
+		if (pids.includes(self)) die(`${agent} of ${project} is THIS session (pid ${self}): a bell to yourself would type into your own turn. ` +
+			`Name the peer's project (--project, or ${join(chanDir, "peer.json")}); an agent of your own project is written to with comm.mjs send`)
+
 		const wake = await import(pathToFileURL(join(ROOT, "bin", "wake.mjs")).href)
 		if (!wins) wins = wake.windows()
 		const target = pids.map((p) => ({ pid: p, r: wake.resolveWindow(p, wins) })).find((x) => x.r.ok)
