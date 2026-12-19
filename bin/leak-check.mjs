@@ -14,6 +14,10 @@
  *   node bin/leak-check.mjs --hooks-dir            where git runs this repo's hooks (worktrees, core.hooksPath)
  *   node bin/leak-check.mjs --hooks-check          the four hooks, byte for byte against what --install-hooks writes
  *
+ * EXIT CODES: 0 clean · 1 a private word found · 2 the scan itself failed (nothing was checked) · 3 / 4 NOT ARMED (no list / an invalid rule) ·
+ * 5 nothing matched, but some tracked or staged file could NOT be read (a FIFO, no read bit, an unreadable blob): not clean, the mark is not
+ * written, and a commit is refused. A tracked file that is simply gone from the disk is not one of them, and neither is a gitlink.
+ *
  * WHY (2026-09-27). This public repo carried a private project's name in 105 lines of 15 files and 35 commit messages,
  * plus a home path, for three weeks - written by me, one measured field note at a time. The owner had the GitHub repo
  * deleted and rebuilt from a rewritten history. `FINDINGS.md#leak-check`.
@@ -28,7 +32,7 @@
  * a commit that a later commit removed went public; a binary's NAME was never read; the refusal printed a matching path;
  * ref names and annotated-tag messages were never read; merges run `pre-merge-commit`, not `pre-commit`.
  */
-import { readFileSync, writeFileSync, existsSync, chmodSync, mkdirSync, accessSync, constants, realpathSync } from "node:fs"
+import { readFileSync, writeFileSync, existsSync, chmodSync, mkdirSync, accessSync, constants, realpathSync, statSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { execFileSync, spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
@@ -106,17 +110,39 @@ const shown = (p, rules, blob = "") => {
 	return h.length ? `<a path matching rule ${h[0].rule}${blob ? `, blob ${blob.slice(0, 7)}` : ""}>` : p
 }
 
-/** Scan `entries` = [{ path, read() -> Buffer }]: the PATH first, then the content - a binary's printable runs included. */
-function scanEntries(entries, rules, prefix = "") {
+/**
+ * Scan `entries` = [{ path, read() -> Buffer | null }]: the PATH first, then the content - a binary's printable runs included.
+ * A read that throws is a file the scan did NOT look at, and it is pushed to `unreadable` ({ path (masked), code }), never skipped in
+ * silence (boot-reads-why, 2026-12-19; REVIEW-1 N3 of status-unreadable: a skipped file left the scan "clean" and the mark written).
+ * `read` returns null for a file that is simply GONE: nothing there to publish, so not "unread".
+ */
+function scanEntries(entries, rules, prefix = "", unreadable = []) {
 	const out = []
 	for (const e of entries) {
 		const p = shown(e.path, rules, e.blob)
 		for (const h of scan(e.path, rules)) out.push(`${prefix}${p} - the PATH itself (rule ${h.rule})`)
 		let buf
-		try { buf = e.read() } catch { continue }
+		try { buf = e.read() } catch (err) { unreadable.push({ path: p, code: (err && err.code) || (err && err.status != null ? `git exited ${err.status}` : "error") }); continue }
+		if (buf === null) continue
 		for (const h of hitsOf(buf, rules)) out.push(`${prefix}${p}${h.at} (rule ${h.rule})`)
 	}
 	return out
+}
+/** A clean scan with files it could not read is not clean: exit 5, and the line names how many, the codes, and the first path (masked). */
+const refuseUnread = (un, what) => Object.assign(unread(`${un.length} ${what} file(s) could not be read (${[...new Set(un.map((u) => u.code))].join(", ")}) and were NOT checked, the first: ${un[0].path} - nothing matched in the rest`), { unreadFiles: true })
+/** A tracked file on disk: its bytes, or null when it is gone (deleted, a dangling link), or a throw: ENOTREG for a FIFO, socket or device
+ * (`readFileSync` would wait for a writer, and the boot row gives this scan 30 s), a directory is EISDIR unless git tracks it as a gitlink. */
+function readTracked(top, p, cwd) {
+	const f = join(top, p)
+	try {
+		const st = statSync(f)
+		if (!st.isFile() && !st.isDirectory()) throw Object.assign(new Error("not a regular file"), { code: "ENOTREG" })
+		return readFileSync(f)
+	} catch (e) {
+		if (e && e.code === "ENOENT") return null
+		if (e && e.code === "EISDIR" && git(["ls-files", "-s", "-z", "--", p], cwd).startsWith("160000 ")) return null
+		throw e
+	}
 }
 
 /**
@@ -189,6 +215,13 @@ export function hooksDir(cwd) {
 	return resolve(top, git(["rev-parse", "--git-common-dir"], cwd).trim(), "hooks")
 }
 
+/** The tracked files as they are on disk now: { hits, un } - `un` the files not read (see scanEntries). */
+function treeOnDisk(cwd, rules) {
+	const top = git(["rev-parse", "--show-toplevel"], cwd).trim(), un = []
+	const hits = scanEntries(git(["ls-files", "-z"], cwd).split("\0").filter(Boolean).map((p) => ({ path: p, read: () => readTracked(top, p, cwd) })), rules, "", un)
+	return { hits, un }
+}
+
 export function check(mode, arg, { cwd = process.cwd(), rules, stdin = "" }) {
 	if (mode === "--ref") return scan(arg || "", rules).map((h) => `a ref name (rule ${h.rule})`)
 	if (mode === "--message") {
@@ -197,11 +230,14 @@ export function check(mode, arg, { cwd = process.cwd(), rules, stdin = "" }) {
 	}
 	if (mode === "--staged") {
 		const paths = git(["diff", "--cached", "--name-only", "--diff-filter=ACMRT", "-z"], cwd).split("\0").filter(Boolean)
-		return scanEntries(paths.map((p) => ({ path: p, read: () => gitBuf(["show", `:${p}`], cwd) })), rules)
+		const un = [], hits = scanEntries(paths.map((p) => ({ path: p, read: () => gitBuf(["show", `:${p}`], cwd) })), rules, "", un)
+		if (!hits.length && un.length) throw refuseUnread(un, "staged")
+		return hits
 	}
 	if (mode === "--tree" && !arg) {
-		const top = git(["rev-parse", "--show-toplevel"], cwd).trim()
-		return scanEntries(git(["ls-files", "-z"], cwd).split("\0").filter(Boolean).map((p) => ({ path: p, read: () => readFileSync(join(top, p)) })), rules)
+		const t = treeOnDisk(cwd, rules)
+		if (!t.hits.length && t.un.length) throw refuseUnread(t.un, "tracked")
+		return t.hits
 	}
 	// THE OBJECTS, NOT THE COMMITS (review #17 §1). `rev-list <range>` lists commits only, and a tag pointing at a blob, a
 	// tree or another tag has none: nothing was read and the tool said "nothing matched". `rev-list --objects` lists what
@@ -252,7 +288,10 @@ export function check(mode, arg, { cwd = process.cwd(), rules, stdin = "" }) {
 			const [h, k] = readFileSync(mark, "utf8").trim().split(" ")
 			if (k === key && spawnSync("git", ["merge-base", "--is-ancestor", h, head], { cwd, env: gitEnv() }).status === 0) since = h
 		} catch {}
-		const hits = [...check("--tree", "", { cwd, rules }), ...(since === head ? [] : check("--commits", since ? `${since}..${head}` : head, { cwd, rules }))]
+		const t = treeOnDisk(cwd, rules)
+		const hits = [...t.hits, ...(since === head ? [] : check("--commits", since ? `${since}..${head}` : head, { cwd, rules }))]
+		// Unread files and no hit: not clean, and the mark is NOT written (the next scan reads the history again once they can be read).
+		if (!hits.length && t.un.length) throw refuseUnread(t.un, "tracked")
 		if (!hits.length) writeFileSync(mark, `${head} ${key}\n`)
 		return hits
 	}
@@ -332,6 +371,7 @@ function main() {
 	const stdin = arg === "-" ? readFileSync(0, "utf8") : ""
 	// FAILED names the mode and git's exit status - never git's message or arguments, which may carry the word.
 	try { hits = check(mode, arg, { cwd, rules, stdin }) } catch (e) {
+		if (e.unreadFiles) { console.error(`✗ leak-check UNREAD (${mode}): ${e.message}`); process.exit(5) }
 		const why = e.ours ? e.message : e.status !== undefined && e.status !== null ? `git exited ${e.status}` : (e.code || "error")
 		console.error(`✗ leak-check FAILED (${mode}): ${why}`); process.exit(2)
 	}

@@ -36,7 +36,7 @@
  * A21's import allowlist by design — and stays a short-lived process for exactly the
  * reason the bus does: nothing here lives long enough to leak.
  */
-import { readFileSync, writeFileSync, renameSync, existsSync, readdirSync, statSync, utimesSync, mkdtempSync, mkdirSync, cpSync, copyFileSync, rmSync, symlinkSync, readlinkSync, chmodSync, accessSync, constants as fsConstants } from "node:fs"
+import { readFileSync, writeFileSync, renameSync, closeSync, openSync, existsSync, readdirSync, statSync, utimesSync, mkdtempSync, mkdirSync, cpSync, copyFileSync, rmSync, symlinkSync, readlinkSync, chmodSync, accessSync, constants as fsConstants } from "node:fs"
 import { tmpdir, homedir } from "node:os"
 import { join, dirname, resolve, basename } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -384,6 +384,17 @@ function stampsCommitBound(root, mtimeMs) {
 		return git("diff", "--quiet", "HEAD", "--", "STATUS.md").status === 0 ? t : null
 	} catch { return null }
 }
+// A DOCUMENT READ THAT CANNOT HANG (boot-reads-why, 2026-12-19; REVIEW-1 N1 of status-unreadable, measured: STATUS.md as a FIFO, no output
+// at the 30 s cap). `readFileSync` on a FIFO waits for a writer, on a character device it may never end: boot would print nothing and the
+// SessionStart hook (20 s) would give the session no report and no reason. `statSync` never blocks, so the type is read first and anything
+// that is neither a regular file nor a directory throws code ENOTREG, naming its type. A directory is left to `readFileSync` (EISDIR). A file
+// swapped for a FIFO between the two calls is not covered: no tool here makes one, and the stat is the cheap half.
+const docKind = (st) => st.isFIFO() ? "a FIFO" : st.isSocket() ? "a socket" : st.isCharacterDevice() ? "a character device" : st.isBlockDevice() ? "a block device" : "not a regular file"
+function readDoc(p, enc) {
+	const st = statSync(p)
+	if (!st.isFile() && !st.isDirectory()) throw Object.assign(new Error(`${basename(p)} is ${docKind(st)}, not a file`), { code: "ENOTREG" })
+	return readFileSync(p, enc)
+}
 // Walk exchange/ and read STATUS.md. Never throws; `unreadable` lists what could not be read, `noExchange` / `noStatus` say there is none.
 function scanStamps(root) {
 	const files = [], unreadable = [], res = { files: 0, stamps: 0, late: [], unreadable, noExchange: false, noStatus: false }
@@ -402,7 +413,7 @@ function scanStamps(root) {
 	files.push({ p: join(root, "STATUS.md"), always: true })
 	for (const f of files) {
 		let st, txt
-		try { st = statSync(f.p); txt = readFileSync(f.p, "utf8") } catch (e) { if (f.always && e && e.code === "ENOENT") res.noStatus = true; else note(f.p, e); continue }
+		try { st = statSync(f.p); txt = readDoc(f.p, "utf8") } catch (e) { if (f.always && e && e.code === "ENOENT") res.noStatus = true; else note(f.p, e); continue }
 		res.files++
 		const bound = f.always ? stampsCommitBound(root, st.mtimeMs) : null, ref = bound ?? st.mtimeMs, ctx = { carry: null }
 		for (const [i, l] of txt.split("\n").entries()) {
@@ -523,6 +534,8 @@ let statusUnreadable = ""   // the error code when STATUS.md is not ENOENT and c
 // search bit on a directory in the path (stat then fails), and EISDIR/ENOTDIR/ELOOP/another owner have no bit the caller may set.
 // Everything else names `namei -l`, which lists each path component with its type, mode and owner and stops at the one at fault.
 const statusRemedy = (c, p) => {
+	// ENOTREG (boot-reads-why): not a file at all, so neither chmod nor namei helps - name what it is, and the way back.
+	if (c === "ENOTREG") { let k = "not a regular file"; try { k = docKind(statSync(p)) } catch {} return `it is ${k}, not a file (ls -l STATUS.md shows its type): remove it and restore the file (git restore STATUS.md)` }
 	try { const s = statSync(p); if (c === "EACCES" && s.uid === process.getuid?.() && !(s.mode & 0o400)) return "restore its read bit (chmod u+r STATUS.md)" } catch {}
 	return "find what blocks it (namei -l STATUS.md: each path component, its type, mode and owner)"
 }
@@ -1097,6 +1110,8 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		const hooksBad = hc.status !== 0 ? ((hc.stderr || "").replace(/^✗ leak-check: /, "").split("\n")[0] || `--hooks-check exit ${hc.status}`) : ""
 		if (r.status === 3 || r.status === 4) row("leak", WARN, `NOT ARMED - ${(r.stderr || "").split("\n")[0].replace(/^✗ leak-check NOT ARMED: /, "")}`, ["unarmed"])
 		else if (r.status === 1) row("leak", WARN, `${n} private word(s) in the tracked tree or the history on HEAD - NOT publishable: node bin/leak-check.mjs --commits lists them (never the words)`, ["found"])
+		// Exit 5 (boot-reads-why): the scan read what it could, found nothing, and some tracked file could not be read. Not clean, not a crash.
+		else if (r.status === 5) row("leak", WARN, `${(r.stderr || "").split("\n")[0].replace(/^✗ leak-check UNREAD \([^)]*\): /, "").slice(0, 200)} - fix the file, then boot again`, ["unread"])
 		else if (r.status !== 0) row("leak", WARN, `the scan FAILED (exit ${r.status}${r.error ? `, ${r.error.code}` : ""}) - nothing was checked: ${(r.stderr || "").split("\n")[0].slice(0, 120)}`, ["failed"])
 		else if (hooksBad) row("leak", WARN, `clean, but ${hooksBad} - nothing stops the next one: node bin/leak-check.mjs --install-hooks`, ["no-hooks"])
 		else row("leak", OK, "no private word in the tracked tree or any commit on HEAD; the four git hooks are in place")
@@ -1145,7 +1160,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	try {
 		for (const f of readdirSync(join(ROOT, "test"))) {
 			if (!f.endsWith(".mjs")) continue
-			const t = readFileSync(join(ROOT, "test", f), "utf8")
+			const t = readDoc(join(ROOT, "test", f), "utf8")
 			gateProse += t
 			// STRIPPED PER FILE, never over the concatenation. Found 2026-09-05, by this row
 			// going yellow on a commit that touched no document: `/* … */` is matched
@@ -1239,15 +1254,18 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
  */
 {
 	const TIER0_BUDGET = 28_000
-	let names = []
+	let names = [], claudeWhy = ""
 	try {
-		const m = readFileSync(join(ROOT, "CLAUDE.md"), "utf8").match(/<!--\s*boot-tier0:([^>]*?)-->/)
+		const m = readDoc(join(ROOT, "CLAUDE.md"), "utf8").match(/<!--\s*boot-tier0:([^>]*?)-->/)
 		if (m) names = m[1].trim().split(/\s+/).filter(Boolean)
-	} catch {}
+	} catch (e) { claudeWhy = (e && e.code) || String(e) }   // boot-reads-why: a file that could not be read is not a file without a marker
 	if (!names.length) {
 		// A missing marker must not read as "budget fine": that is the void-probe shape
 		// this project keeps finding - a check that passes because it measured nothing.
-		row("budget", WARN, "CLAUDE.md carries no boot-tier0 marker - the boot read set is ungoverned")
+		// And the text names what was measured: no CLAUDE.md, one that cannot be read (with the code), or one without the marker.
+		row("budget", WARN, claudeWhy === "ENOENT" ? "CLAUDE.md is missing - the boot read set is ungoverned"
+			: claudeWhy ? `CLAUDE.md is here and cannot be read (${claudeWhy}${claudeWhy === "ENOTREG" ? ": not a regular file" : ""}) - the boot read set is ungoverned`
+			: "CLAUDE.md carries no boot-tier0 marker - the boot read set is ungoverned")
 	} else {
 		let total = 0, missing = [], unreadable = []
 		for (const n of names) {
@@ -1289,7 +1307,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	// ABSENT ONLY ON ENOENT, by the read itself (review 1 S1): a path test says false for EACCES through a directory, ELOOP, ENOTDIR.
 	// The remedy is `chmod u+r` only when that can work (statusRemedy), else `namei -l`: EACCES also comes from a directory in the path.
 	let gone = false
-	try { statusText = readFileSync(p, "utf8") } catch (e) { const c = (e && e.code) || String(e); if (c === "ENOENT") gone = true; else statusUnreadable = c }
+	try { statusText = readDoc(p, "utf8") } catch (e) { const c = (e && e.code) || String(e); if (c === "ENOENT") gone = true; else statusUnreadable = c }
 	if (gone) row("status", WARN, "STATUS.md absent - nothing states what is OPEN")
 	else if (statusUnreadable) row("status", RED, `STATUS.md is here and UNREADABLE (${statusUnreadable}) - nothing can read what is OPEN, ` +
 		`nor the NEXT the last close handed on; ${statusRemedy(statusUnreadable, p)} before acting on anything`)
@@ -2130,7 +2148,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	const fp = createHash("sha256")
 	if (fpBlind.length) fp.update(Buffer.from(`\0BLIND:${fpBlind.join("|")}\0`))
 	for (const rel of [...gateCode, "install.mjs", "test/attack.mjs", ...gateDocs]) {
-		try { fp.update(readFileSync(join(ROOT, rel))) }
+		try { fp.update(readDoc(join(ROOT, rel))) }
 		catch (e) {
 			const code = (e && e.code) || "ERR"
 			fp.update(Buffer.from(`\0UNREAD:${rel}:${code}\0`))
@@ -3883,15 +3901,17 @@ function proveRed() {
 			try {
 				setup(); r.got = probe(); r.probed = true; r.armed = r.got === want
 				if (r.armed) {
-					const res = run(true); r.booted = true; r.row = rowOf(res, "status"); r.rows = { archive: rowOf(res, "archive"), budget: rowOf(res, "budget") }
+					const res = run(true); r.booted = true; r.row = rowOf(res, "status"); r.rows = { archive: rowOf(res, "archive"), budget: rowOf(res, "budget"), field: rowOf(res, "field") }
 					r.out = closeOf().stdout || ""; if (during) r.extra = during()
 				}
 			} catch (e) { r.err = String((e && e.message) || e); r.armed = false } finally { undo() }
 			return r
 		}
-		// N2: the mode-000 directory lives inside the run's own scratch (`tmp`), restored to 700 after leg 2 and after all legs. A kill DURING leg 2
-		// leaves it at 000 and neither `rm -rf` nor rmSync can remove it: `chmod -R u+rwx <tmp>/comm-status-lock` first, then remove it.
-		const lock = join(tmp, "comm-status-lock"); mkdirSync(lock, { recursive: true })
+		// N2: the mode-000 directory lives in a scratch folder of its OWN, restored to 700 after leg 2 and after all legs. A kill DURING leg 2
+		// leaves it at 000 and neither `rm -rf` nor rmSync can remove it: `chmod -R u+rwx <lockHome>/comm-status-lock` first, then remove it.
+		// boot-reads-why (CHECK-fix2 N5): NOT inside `tmp`, which is the `--field` of every boot here - the field scan named the 000 folder
+		// as one that "could not be looked into" (a `field` WARN) in leg 2's boots. Kept out in the ARM; the product still names such a folder.
+		const lockHome = mkdtempSync(join(tmpdir(), "comm-boot-lock-")), lock = join(lockHome, "comm-status-lock"); mkdirSync(lock, { recursive: true })
 		const asideOn = () => renameSync(sp, side), asideOff = () => renameSync(side, sp)
 		// 1. the file itself at mode 000 (EACCES). While it is armed: a close with EVERY non-green row acked, as literal argv, must still refuse (S2),
 		// and the SAME acks with STATUS.md readable must close (the positive control: the refusal then comes from the read, not from a missing ack).
@@ -3925,16 +3945,20 @@ function proveRed() {
 		let aside3 = false, dir3 = false
 		const isdir = leg("EISDIR", () => { asideOn(); aside3 = true; mkdirSync(sp); dir3 = true },
 			() => { if (dir3) quiet(() => rmSync(sp, { recursive: true, force: true })); if (aside3) quiet(asideOff) })
-		quiet(() => chmodSync(lock, 0o700)); quiet(() => rmSync(lock, { recursive: true, force: true }))
+		quiet(() => chmodSync(lock, 0o700)); quiet(() => rmSync(lockHome, { recursive: true, force: true }))
 		// N2: after every leg STATUS.md reads again, with the mode it had.
 		const intact = probe() === "" && (statSync(sp).mode & 0o7777) === mode
-		const named = (r, code) => r.armed && r.row.level === RED && r.row.text.includes(`is here and UNREADABLE (${code})`)
+		// boot-reads-why (CHECK-fix4 N1): `namesCode` is what the ROW said; `named` (the verdict's conjunct) also needs the leg armed. The detail prints the first.
+		const namesCode = (r, code) => r.booted && r.row.level === RED && r.row.text.includes(`is here and UNREADABLE (${code})`)
+		const named = (r, code) => r.armed && namesCode(r, code)
 		const said = (r, code) => r.out.includes(`NOT CLOSED - STATUS.md cannot be read (${code})`) && !/carries no `## ▶ NEXT`/.test(r.out)
 		const chmodIn = (r) => /chmod/.test(r.row.text) || /chmod/.test(r.out)
 		const namei = (r) => /namei -l STATUS\.md/.test(r.row.text) && /namei -l STATUS\.md/.test(r.out)
 		// S3: for the link, the rows that run BEFORE the status row say the file is there and unreachable, not missing / do not exist.
 		const archiveOk = linked.armed && /STATUS\.md unreadable \(EACCES\)/.test(linked.rows.archive.text) && !/STATUS\.md missing/.test(linked.rows.archive.text)
 		const budgetOk = linked.armed && /STATUS\.md \(EACCES\), which are here and cannot be read/.test(linked.rows.budget.text) && !/STATUS\.md[^-]*do not exist/.test(linked.rows.budget.text)
+		// boot-reads-why (CHECK-fix2 N5): the arm's own lock folder must not be a second variable in leg 2's world - the `field` row names none of it.
+		const fieldClear = linked.booted && !/comm-status-lock/.test(linked.rows.field.text)
 		const x = eacces.extra || { acked: [], nrows: 0, before: "?", after: "?", status: -1, out: "", ctl2: { status: -1, out: "", changed: false, back: false } }
 		const k = x.ctl2
 		const errs = [x.before, x.after].some((v) => String(v).startsWith("ERR"))
@@ -3953,21 +3977,118 @@ function proveRed() {
 		const ctlSaid = x.nrows === 0 ? "not judged (leg 1's full boot returned no rows)" : control ? "ok"
 			: errs ? `FAILED: the state could not be read (${x.before} / ${x.after})`
 			: closedNotBack ? "FAILED: it closed, but its close was not taken back out of .boot-state.json (every later arm sees it)"
-			: "FAILED: it did not close (the refusal above proves nothing)"
+			: "FAILED: it did not close, or closed without recording (the refusal above proves nothing)"
 		ran--; assert("status: an unreadable STATUS.md is said, not a crash",
 			armed && controlOk && ctl.level !== -1 && !/UNREADABLE/.test(ctl.text) && named(eacces, "EACCES") && said(eacces, "EACCES") &&
 			/chmod u\+r STATUS\.md/.test(eacces.row.text) && /chmod u\+r STATUS\.md/.test(eacces.out) && modeBack && refused &&
-			named(linked, "EACCES") && said(linked, "EACCES") && !chmodIn(linked) && namei(linked) && archiveOk && budgetOk &&
+			named(linked, "EACCES") && said(linked, "EACCES") && !chmodIn(linked) && namei(linked) && archiveOk && budgetOk && fieldClear &&
 			named(isdir, "EISDIR") && said(isdir, "EISDIR") && !chmodIn(isdir) && namei(isdir) && intact,
 			(!armed ? `NOT ARMED (red, never passed): mode 000 -> ${legSaid(eacces)}, link into mode-000 dir -> ${legSaid(linked)}, directory -> ${legSaid(isdir)}; ` : "") +
-				  `readable (control) -> ${LV[ctl.level]} "${ctl.text.slice(0, 40)}"; mode 000 -> ${lvOf(eacces)} named=${named(eacces, "EACCES")} ` +
+				  `readable (control) -> ${LV[ctl.level]} "${ctl.text.slice(0, 40)}"; mode 000 -> ${lvOf(eacces)} named=${namesCode(eacces, "EACCES")} ` +
 				  `closeNamesRead=${said(eacces, "EACCES")} chmodNamed=${/chmod u\+r STATUS\.md/.test(eacces.row.text) && /chmod u\+r STATUS\.md/.test(eacces.out)} modeBack=${modeBack}; ` +
 				  // Leg 1 returned nothing: the default `x` is not a measurement, so none of its values is printed (fix 4's own run, during-throws).
-				  (!eacces.extra ? `all-acked close and CONTROL: ${eacces.err ? "results lost (leg 1 threw before returning them)" : "not run (leg 1 not armed)"}; `
+				  (!eacces.extra ? `all-acked close and CONTROL: ${eacces.err ? "none returned (leg 1 threw - see NOT ARMED)" : "not run (leg 1 not armed)"}; `
 				  : `all-acked close(${x.acked.length} acked: ${x.acked.join(",")}): exit=${x.status} lastCloseUnchanged=${x.after === x.before} refused=${refused}; ` +
 				    `CONTROL ${ctlSaid}: same acks readable exit=${k.status} recorded=${k.changed} stateBack=${k.back}; `) +
-				  `link: ${lvOf(linked)} named=${named(linked, "EACCES")} closeNamesRead=${said(linked, "EACCES")} chmodTextAnywhere=${chmodIn(linked)} namei=${namei(linked)} archiveOk=${archiveOk} budgetOk=${budgetOk}; ` +
-				  `dir: ${lvOf(isdir)} named=${named(isdir, "EISDIR")} closeNamesRead=${said(isdir, "EISDIR")} chmodTextAnywhere=${chmodIn(isdir)} namei=${namei(isdir)}; intact=${intact}`)
+				  `link: ${lvOf(linked)} named=${namesCode(linked, "EACCES")} closeNamesRead=${said(linked, "EACCES")} chmodTextAnywhere=${chmodIn(linked)} namei=${namei(linked)} archiveOk=${archiveOk} budgetOk=${budgetOk} fieldClear=${fieldClear}; ` +
+				  `dir: ${lvOf(isdir)} named=${namesCode(isdir, "EISDIR")} closeNamesRead=${said(isdir, "EISDIR")} chmodTextAnywhere=${chmodIn(isdir)} namei=${namei(isdir)}; intact=${intact}`)
+	}
+
+	// BOOT'S READS SAY WHY A FILE COULD NOT BE READ (boot-reads-why, 2026-12-19; LESSONS form D). The six points left by `exchange/status-unreadable/`,
+	// three of them here (the labels and the lock folder are in the arm above): (1) an unreadable CLAUDE.md is not "no marker"; (2) a FIFO where a
+	// document should be does not hang boot (a hard timeout: the red case IS the hang); (3) `leak` does not read "clean" when a tracked file was not
+	// read, and a commit (`--staged`, which reads the INDEX) is not touched by it - nor is a file that is simply gone.
+	// ONE VARIABLE per leg, each against a control that differs only in it: the file readable / not; STATUS.md a file / a FIFO; a tracked file readable
+	// / mode 000 / a FIFO / deleted. The fixture is put back after every leg. A leg that cannot run says COULD NOT RUN with its reason, and that is RED,
+	// never a pass: as root a mode-000 file reads, and without `mkfifo` there is no FIFO.
+	if (selected("reads: boot says why a file could not be read, and never hangs")) {
+		const sp = join(pkg, "STATUS.md"), cm = join(pkg, "CLAUDE.md"), un = join(pkg, "UNREAD.txt"), gone = join(pkg, "GONE.txt")
+		const quiet = (f) => { try { f() } catch {} }
+		const isRoot = process.getuid?.() === 0
+		const fifoOk = spawnSync("mkfifo", ["--version"], { encoding: "utf8" }).status === 0
+		// A boot KILLED at its limit is a hang, said as one: 45 s for a fast boot (~4 s; boot gives `leak` 30 s, so a leak-only regression is seen as
+		// the row's FAILED, not as a hang of the whole boot), 120 s for a close. SIGKILL: a blocked open() on a FIFO may not take a polite signal.
+		// The synthetic word list is always set, so `leak` runs on the fixture whatever the machine's own list is.
+		const timed = (args, env, ms = 45000) => {
+			const r = spawnSync(process.execPath, [SELFFILE, ...args, "--root", pkg, "--field", tmp], { encoding: "utf8", timeout: ms, killSignal: "SIGKILL", env: { ...process.env, ...(env || {}) } })
+			let res = null; try { res = JSON.parse(r.stdout) } catch {}
+			return { hung: !!(r.error && r.error.code === "ETIMEDOUT"), res: res || { rows: [] }, out: (r.stdout || "") + (r.stderr || ""), status: r.status }
+		}
+		// A reader still blocked on a FIFO (the red case leaves one: a killed boot's child) is released by opening it read-write, which never blocks.
+		const release = (f) => quiet(() => closeSync(openSync(f, fsConstants.O_RDWR)))
+		const mkfifo = (f) => spawnSync("mkfifo", [f], { encoding: "utf8" }).status === 0
+		const saidOf = (g, label) => g.res.rows.find((x) => x.label === label) || { level: -1, text: "", causes: [] }
+		// the synthetic word, built, never written (this file is itself scanned): a list that arms the `leak` row for the fixture only
+		const listP = join(tmp, "reads-why-words"); writeFileSync(listP, ["zq", "reads", "word"].join("") + "\n")
+		const env = { CLAUDE_COMM_PRIVATE_WORDS: listP }
+		const git2 = (...a) => spawnSync("git", a, { cwd: pkg, encoding: "utf8" })
+		const modeCm = statSync(cm).mode & 0o7777
+		const res = { cmCtl: null, cm000: null, cmFifo: null, cmNoMarker: null, stFifo: null, stClose: null, lkCtl: null, lk000: null, lkFifo: null, lkGone: null, lkStaged: null, lkTree: null, threw: "" }
+		let cmAside = false, stAside = false
+		try {
+			// 1. CLAUDE.md. Control: readable. The same row with the marker REMOVED (readable) must still say "no marker": the text follows the cause.
+			res.cmCtl = saidOf(timed(["--json", "--fast"], env), "budget")
+			if (!isRoot) { chmodSync(cm, 0o000); res.cm000 = saidOf(timed(["--json", "--fast"], env), "budget"); chmodSync(cm, modeCm) }
+			{ const orig = readFileSync(cm, "utf8"); writeFileSync(cm, orig.replace(/<!--\s*boot-tier0:[^>]*-->/, "")); try { res.cmNoMarker = saidOf(timed(["--json", "--fast"], env), "budget") } finally { writeFileSync(cm, orig) } }
+			if (fifoOk) {
+				renameSync(cm, cm + ".aside"); cmAside = true
+				try { if (mkfifo(cm)) { const g = timed(["--json", "--fast"], env); res.cmFifo = { hung: g.hung, row: saidOf(g, "budget") } } } finally { release(cm); quiet(() => rmSync(cm, { force: true })); renameSync(cm + ".aside", cm); cmAside = false }
+				// 2. STATUS.md as a FIFO: the boot and the close both return, and both say what it is.
+				renameSync(sp, sp + ".aside"); stAside = true
+				try {
+					if (mkfifo(sp)) {
+						const g = timed(["--json", "--fast"], env), c = timed(["--close"], env, 120000)
+						res.stFifo = { hung: g.hung, row: saidOf(g, "status") }; res.stClose = { hung: c.hung, out: c.out }
+						// 3. leak with the FIFO tracked in place of a file (STATUS.md is tracked): it must say it was not read, within the timeout.
+						const l = timed(["--json", "--fast"], env); res.lkFifo = { hung: l.hung, row: saidOf(l, "leak") }
+					}
+				} finally { release(sp); quiet(() => rmSync(sp, { force: true })); renameSync(sp + ".aside", sp); stAside = false }
+			}
+			// 3. leak. Control: the list armed, nothing unreadable. Then one tracked file at mode 000; one tracked file that is gone; then the commit's scan.
+			res.lkCtl = saidOf(timed(["--json", "--fast"], env), "leak")
+			if (!isRoot) {
+				writeFileSync(un, "plain\n"); git2("add", "UNREAD.txt"); chmodSync(un, 0o000)
+				try {
+					res.lk000 = saidOf(timed(["--json", "--fast"], env), "leak")
+					// a commit: the pre-commit hook's own scan reads the INDEX, so the same unreadable file changes nothing for it; the tree scan does.
+					const lcP = join(pkg, "bin", "leak-check.mjs")
+					res.lkStaged = spawnSync(process.execPath, [lcP, "--staged"], { cwd: pkg, encoding: "utf8", timeout: 20000, env: { ...process.env, ...env } }).status
+					res.lkTree = spawnSync(process.execPath, [lcP, "--tree"], { cwd: pkg, encoding: "utf8", timeout: 20000, env: { ...process.env, ...env } }).status
+				} finally { quiet(() => chmodSync(un, 0o600)); git2("rm", "-q", "--cached", "-f", "UNREAD.txt"); quiet(() => rmSync(un, { force: true })) }
+			}
+			writeFileSync(gone, "plain\n"); git2("add", "GONE.txt"); rmSync(gone, { force: true })
+			try { res.lkGone = saidOf(timed(["--json", "--fast"], env), "leak") } finally { git2("rm", "-q", "--cached", "-f", "GONE.txt") }
+		} catch (e) { res.threw = String((e && e.message) || e) } finally {
+			if (cmAside) { quiet(() => rmSync(cm, { force: true })); quiet(() => renameSync(cm + ".aside", cm)) }
+			if (stAside) { quiet(() => rmSync(sp, { force: true })); quiet(() => renameSync(sp + ".aside", sp)) }
+			quiet(() => chmodSync(cm, modeCm))
+		}
+		const cant = [...(isRoot ? ["as root a mode-000 file still reads"] : []), ...(fifoOk ? [] : ["no mkfifo"]), ...(res.threw ? [`the legs threw: ${res.threw}`] : [])]
+		const unreadRow = (r) => !!r && (r.causes || []).includes("unread")
+		const budgetSays = (r, re) => !!r && r.level === WARN && re.test(r.text)
+		const ok = {
+			// 1: the control reads; mode 000 says "cannot be read (EACCES)" and NOT "no marker"; the marker really removed still says "no marker"
+			cmCtl: !!res.cmCtl && /tier 0 is \d+ B/.test(res.cmCtl.text),
+			cm000: budgetSays(res.cm000, /CLAUDE\.md is here and cannot be read \(EACCES\)/) && !/carries no boot-tier0 marker/.test(res.cm000?.text || ""),
+			cmNoMarker: budgetSays(res.cmNoMarker, /carries no boot-tier0 marker/) && !/cannot be read/.test(res.cmNoMarker?.text || ""),
+			cmFifo: !!res.cmFifo && !res.cmFifo.hung && budgetSays(res.cmFifo.row, /CLAUDE\.md is here and cannot be read \(ENOTREG: not a regular file\)/),
+			// 2: STATUS.md a FIFO: no hang, the row and the close name it (what it is, not chmod, not namei)
+			stFifo: !!res.stFifo && !res.stFifo.hung && res.stFifo.row.level === RED && /UNREADABLE \(ENOTREG\)/.test(res.stFifo.row.text) && /it is a FIFO/.test(res.stFifo.row.text) && !/chmod|namei/.test(res.stFifo.row.text),
+			stClose: !!res.stClose && !res.stClose.hung && /NOT CLOSED - STATUS\.md cannot be read \(ENOTREG\)/.test(res.stClose.out) && /it is a FIFO/.test(res.stClose.out),
+			// 3: leak
+			lkCtl: !!res.lkCtl && res.lkCtl.level !== -1 && /clean|no private word/.test(res.lkCtl.text) && !unreadRow(res.lkCtl),
+			lk000: !!res.lk000 && res.lk000.level === WARN && unreadRow(res.lk000) && /\(EACCES\)/.test(res.lk000.text) && /NOT checked/.test(res.lk000.text) && !/^clean|no private word in/.test(res.lk000.text),
+			lkFifo: !!res.lkFifo && !res.lkFifo.hung && unreadRow(res.lkFifo.row) && /\(ENOTREG\)/.test(res.lkFifo.row.text),
+			lkGone: !!res.lkGone && res.lkGone.level !== -1 && !unreadRow(res.lkGone),
+			lkStaged: res.lkStaged === 0 && res.lkTree === 5,
+		}
+		const need = ["cmCtl", ...(isRoot ? [] : ["cm000"]), "cmNoMarker", ...(fifoOk ? ["cmFifo", "stFifo", "stClose", "lkFifo"] : []), "lkCtl", ...(isRoot ? [] : ["lk000", "lkStaged"]), "lkGone"]
+		const hangs = [["CLAUDE.md", res.cmFifo], ["STATUS.md", res.stFifo], ["STATUS.md close", res.stClose], ["leak", res.lkFifo]].filter(([, v]) => v && v.hung).map(([n]) => n)
+		ran--; assert("reads: boot says why a file could not be read, and never hangs",
+			!cant.length && need.every((k) => ok[k]),
+			(cant.length ? `COULD NOT RUN (red, never passed): ${cant.join("; ")}; ` : "") + (hangs.length ? `HUNG (killed at its limit): ${hangs.join(", ")}; ` : "") +
+			need.map((k) => `${k}=${ok[k]}`).join(" ") + `; leak --staged exit=${res.lkStaged} (want 0), --tree exit=${res.lkTree} (want 5)` +
+			(res.lk000 ? `; leak at mode 000 said "${res.lk000.text.slice(0, 110)}"` : "") + (res.cm000 ? `; budget at mode 000 said "${res.cm000.text.slice(0, 80)}"` : ""))
 	}
 
 	// ══ THE REAL SUITE: the two arms whose property IS test/attack.mjs's verdict (LESSONS.md §19) ══════════════════
