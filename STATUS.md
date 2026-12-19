@@ -7,7 +7,7 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 **▶ 2026-12-19 16h21. The owner, 15h56: plenty of weekly usage left, use it on anything useful; settle the RAM with work; no crash, leave him a margin (he is on
 the PC). Agreed with work (223 + its answer; 222 read): one heavy command at a time; no new window under 2 500 MB; tell it (SendMessage, session in `~/Dev/work`) BEFORE each
-`borne` run of mine, its agents first; voice's measurement only after Sunday 12-20 05h00 (weekly reset). NOTHING of today is merged or shipped. NEXT, in order:**
+`borne` run of mine, its agents first; voice's measurement only after Sunday 12-20 05h00 (weekly reset). **Usage, agreed with work 16h37:** 43 % at 16h36, ~98 % by 19h40 at that pace; what matters first, no secondary agent from 75 % (`node bin/usage.mjs`), `borne` runs (no usage) after. Mine tonight: fix 2, its check, one more round at most. NOTHING of today is merged or shipped. NEXT, in order:**
 
 a. **RUNNING: the mutant rerun** (A162, `exchange/attack-nobench/mutant.json`): pid 34637, log `exchange/attack-nobench/runs/mutant-12-19.log`, ends ~17h15. Want REDDENED. Wait on the pid
    (`tail --pid`). Its three copies were made AT LAUNCH (measured): tracked edits are safe while it runs.
