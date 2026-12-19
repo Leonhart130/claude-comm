@@ -1311,7 +1311,7 @@ function runtimeRead(pid) {
 	if (!dir.startsWith("/")) try { dir = join(readlinkSync(`/proc/${pid}/cwd`), dir) } catch { return null }
 	let rec
 	try { rec = JSON.parse(readFileSync(join(dir, "sessions", `${pid}.json`), "utf8")) } catch (e) { return e.code === "ENOENT" ? false : null }
-	// a record left by a DEAD session under a pid reused since is no record of this one (turnOf's own test, review #19 §8)
+	// a record left by a DEAD session under a pid reused since is no record of this one (review #19 §8; `mine` is laxer than turnOf: no procStart, or no tick read, passes)
 	let tick = null
 	try { const st = readFileSync(`/proc/${pid}/stat`, "utf8"); tick = st.slice(st.lastIndexOf(") ") + 2).split(" ")[19] } catch {}
 	return { rec, tick, mine: !(rec && rec.procStart !== undefined && tick && String(rec.procStart) !== tick) }

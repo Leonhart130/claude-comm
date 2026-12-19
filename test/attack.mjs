@@ -16746,6 +16746,8 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		let r
 		try { r = wk164.wakeAgent(root164, "app", pid164, { dryRun, wins: wins164, turn, screen: () => ({ ok: true }), sendText: (_w, t) => { typed.push(t); return { status: 0, stderr: "" } } }) }
 		catch (e) { r = { threw: String(e && e.message || e) } }
+		// a ring that went out, and a throw, carry no `why`: the checks and the printed detail read a string in every case, or the arm ends the suite instead of going red
+		r = { ...r, why: String(r.why || (r.threw ? `threw: ${r.threw}` : "")) }
 		return { r, turn, typed, recorded: existsSync(join(root164, ".comm", "wake", "app.json")) }
 	}
 	const dialogWords = /a dialog waits for the owner to answer it/
@@ -16765,7 +16767,9 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		// the positive control for "nothing typed, nothing recorded": the same record on an IDLE turn, NOT dry, in its own root and agent
 		putRec({ status: "waiting", waitingFor: MARK })
 		const typedL = []
-		const rl = wk164.wakeAgent(rootLive164, "ringer", pid164, { wins: wins164, turn: { state: "idle", why: "a164" }, screen: () => ({ ok: true }), sendText: (_w, t) => { typedL.push(t); return { status: 0, stderr: "" } } })
+		let rl
+		try { rl = wk164.wakeAgent(rootLive164, "ringer", pid164, { wins: wins164, turn: { state: "idle", why: "a164" }, screen: () => ({ ok: true }), sendText: (_w, t) => { typedL.push(t); return { status: 0, stderr: "" } } }) }
+		catch (e) { rl = { threw: String(e && e.message || e) } }
 		live = { r: rl, typed: typedL, recorded: existsSync(join(rootLive164, ".comm", "wake", "ringer.json")) }
 		putRec({ status: "waiting", waitingFor: MARK }); started164 = wk164.runtimeRecord(pid164)
 		putRec({ status: "waiting", waitingFor: MARK, procStart: undefined }); lenient164 = wk164.runtimeRecord(pid164)
@@ -16777,7 +16781,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		idleW.r.dryRun === true && !idleW.r.busy && idleW.typed.length === 0 && !dialogWords.test(idleW.r.why || "") && started164 === true && lenient164 === true
 	check("A164 a session stopped on a dialog is told as that, not as working: its own runtime record, `waiting`, and nothing else",
 		redOk && controlsOk,
-		!armed ? `NOT ARMED: no stand-in process, no turn read, or the live idle leg did not ring (tick=${tick164}, busy turn=${wait && wait.turn.state}, idle turn=${idleW && idleW.turn.state}, live ring sent=${live && live.r.sent} typed=${live && live.typed.length} recorded=${live && live.recorded})`
+		!armed ? `NOT ARMED: no stand-in process, no turn read, or the live idle leg did not ring (tick=${tick164}, busy turn=${wait && wait.turn.state}, idle turn=${idleW && idleW.turn.state}, live ring sent=${live && live.r.sent}${live && live.r.threw ? ` threw ${live.r.threw}` : ""} typed=${live && live.typed.length} recorded=${live && live.recorded})`
 		: `a tool-call transcript, one pid, the record's status the only variable (every record carries the same waitingFor): waiting -> "${wait.r.why.slice(0, 90)}" busy=${wait.r.busy} typed=${wait.typed.length} recorded=${wait.recorded} marker quoted=${wait.r.why.includes(MARK)}; ` +
 		`CONTROLS keep today's words byte for byte: busy=${oldWords(busy)}, a waiting record of another process=${oldWords(other)}, no procStart=${oldWords(noStart)}, no record=${oldWords(none)}, an unreadable record=${oldWords(torn)}, 'shell'=${oldWords(shell)}; ` +
 		`an IDLE turn with a waiting record still goes on to ring=${idleW.r.dryRun === true} (typed ${idleW.typed.length}); POSITIVE CONTROL for typed/recorded: that same idle turn, not dry, rang=${live.r.sent} typed ${live.typed.length}, recorded=${live.recorded}; ` +
@@ -16802,8 +16806,8 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	mkdirSync(join(r165, "old", "bin"), { recursive: true })
 	writeFileSync(join(r165, "old", "bin", "wake.mjs"), wakeSrc165.replace("export function runtimeWaiting(", "export function runtimeWaitingRenamed("))
 	cpSync(join(PKG, "bin", "exchange-bell.mjs"), join(r165, "old", "bin", "exchange-bell.mjs"))
-	let ebOld165 = null
-	try { ebOld165 = await import(pathToFileURL(join(r165, "old", "bin", "exchange-bell.mjs")).href) } catch {}
+	let ebOld165 = null, oldWhy165 = ""
+	try { ebOld165 = await import(pathToFileURL(join(r165, "old", "bin", "exchange-bell.mjs")).href) } catch (e) { oldWhy165 = String(e && e.message || e).slice(0, 120) }
 	const cfg165 = join(r165, "cfg"), sess165 = join(cfg165, "sessions")
 	mkdirSync(sess165, { recursive: true })
 	const at165 = new Date(Date.now() - 3 * 3600_000).toISOString()
@@ -16862,7 +16866,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		atRest.code === 0 && atRest.typed.length === 2 && atRest.recorded
 	check("A165 the exchange bell says a peer stopped on a dialog is waiting for the owner: its own runtime record, `waiting`, and nothing else",
 		redOk && controlsOk,
-		!armed ? `NOT ARMED: no stand-in, or the export was found ${exportCount165} time(s) (want 1), or the older bell did not load (${!!ebOld165}), or the red case did not answer as a busy peer (${wait && JSON.stringify(wait.out).slice(0, 120)})`
+		!armed ? `NOT ARMED: no stand-in, or the export was found ${exportCount165} time(s) (want 1), or the older bell did not load (loaded=${!!ebOld165} ${oldWhy165}), or the red case did not answer as a busy peer (${wait && JSON.stringify(wait.out + wait.err).slice(0, 160)})`
 		: `peer's transcript ends on a tool call, one pid, the record's status the only variable (same waitingFor): waiting -> exit ${wait.code} typed ${wait.typed.length} recorded=${wait.recorded} "${wait.out.slice(0, 110).trim()}" marker quoted=${wait.out.includes(MARK)}; ` +
 		`CONTROLS say today's sentence (its age masked), exit 3, nothing typed or recorded: busy=${today(busy)}, another process's record=${today(other)}, no procStart=${today(noStart)}, no record=${today(none)}, unreadable=${today(torn)}, ` +
 		`a wake without the export, record waiting=${today(oldWait)}; POSITIVE CONTROL, the same waiting record on a peer AT REST -> exit ${atRest.code}, typed ${atRest.typed.length}, recorded=${atRest.recorded}`)
