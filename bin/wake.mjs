@@ -1326,8 +1326,8 @@ export function runtimeRecord(pid) {
 /**
  * Is this session stopped on a dialog - its own record, `status: "waiting"`, whose `procStart` EQUALS the tick that was read (as
  * turnOf asks: a record with none, or a tick that could not be read, is believed by runtimeRecord and NOT here)? true only then:
- * no record, an unreadable one, another process's, any other status is false, never a guess. Read in the 2.1.283 binary; NOT
- * seen written by a main session in 2.1.35x.
+ * no record, an unreadable one, another process's, any other status is false, never a guess. Read in the 2.1.283 binary, and
+ * seen written by two main sessions in 2.1.352 and 2.1.353 (FINDINGS.md#dialog-expires).
  */
 export function runtimeWaiting(pid) {
 	const r = runtimeRead(pid)

@@ -16726,8 +16726,8 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 // not rung, still `busy` (a refused dialog's Stop is NOT measured), the WORDS say a dialog waits for the owner. Any other state of
 // the record keeps today's words byte for byte. The screen is an empty box (`screen: ok`) so a busy case that fell through WOULD
 // type, and one live idle leg, in its own root and agent, shows that this recorder does record. `waitingFor` is the runtime's text:
-// it carries a marker here, and the words must never quote it. NOT MEASURED here: that a main session's dialog writes `waiting` in
-// 2.1.35x (read in the 2.1.283 binary), nor how soon the runtime rewrites the record once the dialog is answered.
+// it carries a marker here, and the words must never quote it. A main session's dialog does write `waiting`:
+// seen twice, 2.1.352 and 2.1.353, the record rewritten within 5 s of the end (FINDINGS.md#dialog-expires); one answered by a person was not seen.
 {
 	const wk164 = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href)
 	const r164 = mkdtempSync(join(tmpdir(), "comm-attack-dialog-"))
@@ -16805,8 +16805,8 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 // pid, the same letter. `waiting` -> exit 3, still not typed, still not recorded, the words add that a dialog waits for the owner;
 // any other state of the record - busy, another process's, no procStart, none, unreadable - says today's sentence byte for byte.
 // A `wake.mjs` WITHOUT `runtimeWaiting` (the bell is run from a copy whose wake has the export renamed) says today's sentence too,
-// whatever the record says. POSITIVE CONTROL: the same peer at rest rings, with the same `waiting` record. NOT MEASURED: that a main
-// session's dialog writes `waiting` in 2.1.35x.
+// whatever the record says. POSITIVE CONTROL: the same peer at rest rings, with the same `waiting` record. That a main
+// session's dialog writes `waiting` was seen twice (FINDINGS.md#dialog-expires).
 {
 	const eb165 = await import(pathToFileURL(join(PKG, "bin", "exchange-bell.mjs")).href)
 	const wk165 = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href)
@@ -17001,6 +17001,9 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 // THE FIELD SHAPE: the bell is a node CHILD of a process named `claude` (review S1: a probe that WAS the session passed `self = process.pid`).
 // ONE VARIABLE: the pid the peer's bus names, mine or another; then, for one same child of mine, the window it is in, mine or its own.
 // POSITIVE CONTROLS: the other session, and that child in a window of its own, are rung: typed twice THERE and recorded.
+// WHAT "MY WINDOW" IS NOT (CHECK-fix1 C1 C2), each on --dry-run, which names the window and waits for nothing: another kitty's window with my
+// window's id; a split of my OS window; the one my own child stands before on the list; and, for a headless session, the window of the one that
+// started it - BOSS is this suite, the real parent of the process named `claude`, so the climb from ME to its window is a real one.
 {
 	const root168 = mkdtempSync(join(tmpdir(), "comm-attack-a168-"))
 	atExit(() => { try { rmSync(root168, { recursive: true, force: true }) } catch {} })
@@ -17010,36 +17013,43 @@ const r = spawnSync(process.execPath, process.argv.slice(2), { encoding: "utf8",
 process.stdout.write(r.stdout || ""); process.stderr.write(r.stderr || ""); process.exit(r.status ?? 9)
 `)
 	writeFileSync(join(root168, "probe.mjs"), `
-import { mkdirSync, writeFileSync, existsSync } from "node:fs"
+import { mkdirSync, writeFileSync, existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
-const [pkg, root] = process.argv.slice(2), out = {}, ME = process.ppid, KID = process.pid, OTHER = 4242
+const [pkg, root] = process.argv.slice(2), out = {}, ME = process.ppid, KID = process.pid, OTHER = 4242, BOSS = Number(process.argv[4]), DRY = ["--dry-run"]
 const { bell } = await import(pathToFileURL(join(pkg, "bin", "exchange-bell.mjs")).href)
 const { sessionPid } = await import(pathToFileURL(join(pkg, "bin", "session-registry.mjs")).href)
 out.childOfASession = sessionPid() === ME && ME !== KID
-const win = (id, shellPid, pid) => ({ sock: "/tmp/kitty-attack-168", id, shellPid, fg: [pid] }), MINE = win(1, ME, ME)
+const st = readFileSync("/proc/" + ME + "/stat", "utf8")
+out.bossStartedMe = Number(st.slice(st.lastIndexOf(")") + 2).split(" ")[1]) === BOSS
+const win = (id, shellPid, pid, more = {}) => ({ sock: "/tmp/kitty-attack-168", osWindow: 7, id, shellPid, fg: [pid], ...more }), MINE = win(1, ME, ME)
 for (const [name, pids, wins, extra] of [["own", [ME], [MINE], []], ["ownDry", [ME], [MINE], ["--dry-run"]], ["other", [OTHER], [MINE, win(2, 1, OTHER)], []],
-	["besideMe", [ME, OTHER], [MINE, win(2, 1, OTHER)], []], ["kidInMine", [KID], [MINE], []], ["kidInItsOwn", [KID], [MINE, win(2, 1, KID)], []]]) {
+	["besideMe", [ME, OTHER], [MINE, win(2, 1, OTHER)], []], ["kidInMine", [KID], [MINE], []], ["kidInItsOwn", [KID], [MINE, win(2, 1, KID, { osWindow: 8 })], []],
+	["twinId", [OTHER], [MINE, win(1, 1, OTHER, { sock: "/tmp/kitty-attack-168b", osWindow: 8 })], DRY], ["kidThenOther", [KID, OTHER], [MINE, win(2, 1, OTHER, { osWindow: 8 })], DRY],
+	["splitOfMine", [OTHER], [MINE, win(2, 1, OTHER)], DRY], ["headless", [BOSS], [win(1, BOSS, BOSS)], DRY]]) {
 	const ch = join(root, "exchange", name), typed = []
 	mkdirSync(join(ch, "out"), { recursive: true }); mkdirSync(join(ch, "in"), { recursive: true })
 	writeFileSync(join(ch, "out", "LETTER.md"), "# a letter\\n")
 	const r = await bell(["--exchange", join(root, "exchange"), "--peer", name, "--ref", join(ch, "out", "LETTER.md"), "--project", root, "--agent", "leader", ...extra], {
 		wins, who: () => ({ agents: { leader: { pids } } }), lookup: () => ({ ok: false, why: "no registry here" }),
 		send: (w) => { typed.push(w.id); return { status: 0, stderr: "" } }, screen: () => ({ ok: true }) })
-	out[name] = { code: r.code, err: r.err.slice(0, 200), typed: typed.join(), recorded: existsSync(join(ch, ".last-bell.json")) }
+	out[name] = { code: r.code, err: r.err.slice(0, 200), out: r.out.slice(0, 90), typed: typed.join(), recorded: existsSync(join(ch, ".last-bell.json")) }
 }
 console.log(JSON.stringify(out))
 `)
-	const p168 = spawnSync(process.execPath, [join(root168, "session.mjs"), join(root168, "probe.mjs"), PKG, root168], { argv0: "claude", cwd: root168, encoding: "utf8", timeout: 20000 })
+	const p168 = spawnSync(process.execPath, [join(root168, "session.mjs"), join(root168, "probe.mjs"), PKG, root168, String(process.pid)], { argv0: "claude", cwd: root168, encoding: "utf8", timeout: 20000 })
 	let g168 = {}
 	try { g168 = JSON.parse(p168.stdout) } catch {}
 	const refused168 = (r, why) => !!r && r.code === 64 && r.typed === "" && !r.recorded && why.test(r.err)
 	const rang168 = (r) => !!r && r.code === 0 && r.typed === "2,2" && r.recorded
-	const ok168 = { armedChildOfASession: g168.childOfASession === true, ownRefused: refused168(g168.own, /is THIS session \(pid \d+\)/), ownDryRunRefused: refused168(g168.ownDry, /is THIS session \(pid \d+\)/),
-		otherRings: rang168(g168.other), theOtherBesideMeRings: rang168(g168.besideMe), myWindowRefused: refused168(g168.kidInMine, /in THIS session's own window/), myChildInItsOwnWindowRings: rang168(g168.kidInItsOwn) }
+	const would168 = (r, pid, where) => !!r && r.code === 0 && r.typed === "" && !r.recorded && r.out.startsWith(`would ring leader (pid ${pid}) in window ${where} `)
+	const ok168 = { armedChildOfASession: g168.childOfASession === true, armedStartedByThisSuite: g168.bossStartedMe === true, ownRefused: refused168(g168.own, /is THIS session \(pid \d+\)/), ownDryRunRefused: refused168(g168.ownDry, /is THIS session \(pid \d+\)/),
+		otherRings: rang168(g168.other), theOtherBesideMeRings: rang168(g168.besideMe), myWindowRefused: refused168(g168.kidInMine, /in THIS session's own window/), myChildInItsOwnWindowRings: rang168(g168.kidInItsOwn),
+		myIdInAnotherKittyRings: would168(g168.twinId, 4242, "1 on /tmp/kitty-attack-168b"), theOneAfterMyChildRings: would168(g168.kidThenOther, 4242, "2 on"),
+		aSplitOfMyOsWindowRings: would168(g168.splitOfMine, 4242, "2 on"), aHeadlessSessionRingsWhoStartedIt: would168(g168.headless, process.pid, "1 on") }
 	check("A168 the exchange bell never rings the session that runs it, nor any pid in its window", Object.values(ok168).every(Boolean),
 		`${Object.entries(ok168).map(([k, v]) => `${k}=${v}`).join(", ")}; own -> ${JSON.stringify(g168.own || null)}; a child of mine in my window -> ${JSON.stringify(g168.kidInMine || null)}; ` +
-		`another session beside me -> ${JSON.stringify(g168.besideMe || null)}` +
+		`another session beside me -> ${JSON.stringify(g168.besideMe || null)}; what my window is not -> ${JSON.stringify([g168.twinId, g168.kidThenOther, g168.splitOfMine, g168.headless].map((r) => (r ? r.out || r.err : null)))}` +
 		`${p168.status === 0 ? "" : `; THE ARM COULD NOT RUN: the probe exited ${p168.status ?? p168.signal} ${(p168.stderr || "").trim().slice(0, 200)}`}`)
 }
 

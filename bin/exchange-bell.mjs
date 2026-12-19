@@ -40,7 +40,8 @@
  * This paragraph said "five rules, unchanged and reused" for a whole release after `wake`
  * learned the sixth, and the bell went on typing into peers' turns. FINDINGS.md#bell-mid-turn
  *
- * WHAT IT DOES NOT DO. It never rings the session that runs it, nor anything in that session's window (A168). It does not deliver: the file is the artifact and the peer reads it
+ * WHAT IT DOES NOT DO. It never rings the session that runs it, nor anything in that session's window (A168, FINDINGS.md#bell-self),
+ * as long as a process named `claude` is above it: started detached, it cannot know whose bell it is, and rings. It does not deliver: the file is the artifact and the peer reads it
  * when their turn ends. It does not know whether they read it — the channel's answer is
  * their file in `in/`, which is what boot's `channel:` row already watches.
  */
@@ -203,7 +204,8 @@ export async function bell(argv, { wins = null, lookup, send = null, who = null,
 
 		// NEVER MYSELF: with `--project <this repo>` the pid that bus names is the session running this bell, and the sentence would be typed into
 		// the turn that rang it (12-19, seen on a --dry-run). wake's rule: my own pid is skipped, another session on that inbox is rung. And never
-		// a pid that climbs to MY window (a `claude -p` I started). No registry: self is 0 and it rings as before, like the lookup below. A168
+		// a pid that climbs to MY window (a `claude -p` I started) - mine only if I am its foreground process: that `claude -p` climbs to it too,
+		// and may ring the session that started it. No registry, or no `claude` above this process: self is 0 and it rings as before. A168
 		let self = 0
 		try { self = (await import(pathToFileURL(join(ROOT, "bin", "session-registry.mjs")).href)).sessionPid() } catch {}
 		const others = pids.filter((p) => p !== self)
@@ -212,13 +214,16 @@ export async function bell(argv, { wins = null, lookup, send = null, who = null,
 
 		const wake = await import(pathToFileURL(join(ROOT, "bin", "wake.mjs")).href)
 		if (!wins) wins = wake.windows()
-		const mine = wake.resolveWindow(self, wins), inMine = (w) => mine.ok && w.sock === mine.win.sock && w.id === mine.win.id
+		const mine = wake.resolveWindow(self, wins), inMine = (w) => mine.ok && mine.how === "foreground process" && w.sock === mine.win.sock && w.id === mine.win.id
 		const found = others.map((p) => ({ pid: p, r: wake.resolveWindow(p, wins) })).filter((x) => x.r.ok)
 		const target = found.find((x) => !inMine(x.r.win))
-		if (!target && found.length) die(`${agent} of ${project} (pid ${found.map((x) => x.pid).join(", ")}) is in THIS session's own window: the bell would type into your own turn. The file is written and waits: ${ref}`)
+		if (!target && found.length) die(`${agent} of ${project} (pid ${found.map((x) => x.pid).join(", ")}) is in THIS session's own window: the bell would type into your own turn` +
+			`${found.length < others.length ? `, and pid ${others.filter((p) => !found.some((x) => x.pid === p)).join(", ")} is in no kitty window` : ""}. ` +
+			`Nothing else to ring: hand it the path yourself, or ring from another session. The file is written and waits: ${ref}`)
 		// Rule 1: a refusal that says why, never a hopeful --match. `send-text --match` exits 0
 		// when it matches nothing, so an unresolved bell would read exactly like one that worked.
-		if (!target) die(`could not resolve a kitty window for ${agent} (pid ${others.join(", ")}): ${others.map((p) => wake.resolveWindow(p, wins).why).join("; ")}`)
+		if (!target) die(`could not resolve a kitty window for ${agent} (pid ${others.join(", ")}): ${others.map((p) => wake.resolveWindow(p, wins).why).join("; ")}` +
+			`${others.length < pids.length ? `; this session (pid ${self}) is on that inbox too and is never rung` : ""}`)
 
 		// RULE 6, wake.mjs's — the one this file claimed to reuse and did not. `wake` stopped typing into running turns in
 		// `.5` (A62); this bell went on, so a letter rung while a peer leader works lands INSIDE that turn, in the window

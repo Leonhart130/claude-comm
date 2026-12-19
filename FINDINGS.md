@@ -6906,3 +6906,27 @@ unless a mail block came earlier in that session (`#stop-continuation`; A99's no
 takes the one mark.
 
 **Arms:** A166 (the reaper as the writer, the real Stop hook, the Stop's transcript the only variable), A167 (the real watcher's end, on the bench).
+
+## `#bell-self` — the exchange bell could ring the session that runs it
+
+Seen 2026-12-19 on a `--dry-run` with `--project <this repo>`: "would ring leader", my own pid. The bell types into the window of whatever pid the
+named project's bus gives, so it would have typed its sentence, and an Enter, into the turn that rang it.
+
+- **The rule:** my own pid is skipped, another session on that inbox is rung, and no pid is rung in MY window (a `claude -p` I started climbs to it).
+- **The first two versions each broke something else.** One had no `try` around the registry's import and turned A165 red; its arm was green on a guard that
+  compared the bell's own pid, because the probe WAS the session. The other refused a headless session that rang the one that started it, and said
+  "your own turn" of somebody else's: a child climbs to its parent's window. So a window is mine only if I am its foreground process.
+- **Not covered:** a bell with no process named `claude` above it (started detached, or a wrapper under another name) does not know whose it is, and
+  rings. A headless session in its parent's own process group would be read as the window's foreground process, and refused: not seen.
+
+**Arm:** A168, the bell run as a child of a process named `claude`. Fake windows; no real second kitty, no real `claude -p`.
+
+## `#dialog-expires` — a removal check's dialog is refused by itself after 120 s
+
+Read-only probe, 2026-12-19 16h12 to 00h12, every 5 s, the runtime's own record of every live session: 22 sessions, 5 758 reads, none unreadable.
+
+- `waiting` was written twice, both "permission prompt", by two MAIN sessions (2.1.352, 2.1.353), each stopped on a Bash call.
+- Nobody answered either. From call to refusal 120.1 s and 120.2 s (their transcripts); the runtime's error says its check on removals refused it and that
+  "no person did (the permission prompt timed out, or" - the agent goes on, with an error. The record read `busy` again within the next 5 s.
+- So there the words "a dialog waits for the owner" (A164, A165) are true for two minutes at most.
+- **Not seen:** another kind of dialog, one answered by a person, one of a background sub-agent (the 3 h 30 one): whether those expire is not known.
