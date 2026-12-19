@@ -18,7 +18,7 @@
  * the STUB's own location (import.meta.url), so nothing breaks if the project is
  * moved, cloned, or a hook is invoked from a subdirectory.
  */
-import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, renameSync, unlinkSync, readdirSync, readlinkSync, realpathSync, lstatSync } from "node:fs"
+import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, renameSync, unlinkSync, readdirSync, readlinkSync, realpathSync, lstatSync, statSync } from "node:fs"
 import { join, dirname, resolve, sep, relative, basename } from "node:path"
 import { fileURLToPath } from "node:url"
 import { randomBytes, createHash } from "node:crypto"
@@ -1366,7 +1366,10 @@ function busPrint() {
  */
 function releases() {
 	let text = ""
-	try { text = readFileSync(CHANGELOG, "utf8") } catch { return [] }
+	// A CHANGELOG.md that is not a regular file (a FIFO would make `readFileSync` wait for a writer, and `--check` with it, boot's field row) answers at once:
+	// no entry, which `changelogUnreadable()` says as "exists but no entry could be parsed" (boot-reads-why fix 2). Not part of `busPrint`: it hashes BUS_FILES,
+	// STUB, SKILL, withHooks, hookCommand, NOTICE, shq, canonRoot and two strings, never `releases`.
+	try { if (!statSync(CHANGELOG).isFile()) return []; text = readFileSync(CHANGELOG, "utf8") } catch { return [] }
 	const out = []
 	// On release headings only (round 2, F5): a "## " subheading inside an entry is part of that entry, as the stub reads it.
 	for (const part of text.split(/^## (?=\S+ — bus print `[0-9a-f]{12}`)/m).slice(1)) {
@@ -1390,7 +1393,8 @@ if (ARGV.release) {
 		console.error(`✗ the bus has not changed since ${rs[0].label} (print ${print}) — a release note for identical bytes says nothing`); process.exit(2)
 	}
 	let text = ""
-	try { text = readFileSync(CHANGELOG, "utf8") } catch {}
+	// not a regular file: refused BEFORE the write below, which would wait on a FIFO the way the read did
+	try { if (!statSync(CHANGELOG).isFile()) { console.error(`✗ ${CHANGELOG} is not a regular file - nothing was written`); process.exit(2) } text = readFileSync(CHANGELOG, "utf8") } catch (e) { if (e && e.code !== "ENOENT") { console.error(`✗ ${CHANGELOG} could not be read (${(e && e.code) || e}) - nothing was written`); process.exit(2) } }
 	const head = text.indexOf("\n## ")
 	const preamble = head === -1 ? text.trimEnd() + "\n" : text.slice(0, head + 1)
 	const rest = head === -1 ? "" : text.slice(head + 1)
