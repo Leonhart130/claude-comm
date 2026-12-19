@@ -22,7 +22,9 @@
  * NAMED, NOT BUILT (boot-reads-why, CHECK-fix1; 0 such files in this repo): a sparse checkout reads UNREAD at every start (`ls-files -d` does not list skip-worktree files);
  * a tracked file replaced by a directory reads UNREAD (EISDIR) until `git add -A`; a SHALLOW clone that is later unshallowed keeps its mark, so commits the shallow
  * scan never saw are never read - the mark can say clean about history it did not read (delete `.git/leak-check-clean` after `git fetch --unshallow`); `--staged` by hand
- * during a conflict does not read unmerged paths (git refuses that commit itself).
+ * during a conflict does not read unmerged paths (git refuses that commit itself); one cut-short staged object ends the scan (exit 2, "git exited 128") without
+ * naming the hit another file may hold - the commit is refused all the same; a mark that cannot be written is said on stdout at exit 0 and the boot row shows no
+ * word of it (only the time of a full history read, at every start); a mark that is a FIFO blocks the scan.
  *
  * WHY (2026-09-27). This public repo carried a private project's name in 105 lines of 15 files and 35 commit messages,
  * plus a home path, for three weeks - written by me, one measured field note at a time. The owner had the GitHub repo
@@ -270,7 +272,7 @@ export function check(mode, arg, { cwd = process.cwd(), rules, stdin = "" }) {
 	}
 	if (mode === "--staged") {
 		// BY ID, NEVER BY NAME (CHECK-fix1 S1): `diff --cached --raw -z` gives each entry's mode and blob id; a gitlink (mode 160000: a commit of another
-		// repo, whose object this one does not hold) is skipped by its mode; the blobs are read by id through the batch reader; no name goes back to git, so a
+		// repo, whose object this one does not hold) has its path scanned and its content skipped, by its mode; the blobs are read by id through the batch reader; no name goes back to git, so a
 		// name that is not UTF-8, one that reads as a stage (`1:x.md`) or a pathspec (`*`) is read like any other. An entry whose blob git does not hold is
 		// UNREAD (exit 5), with its id. Intent-to-add entries are not listed by `--cached` (measured) and are not committed. --no-renames: one path per entry.
 		const toks = git(["diff", "--cached", "--raw", "-z", "--no-abbrev", "--no-renames", "--no-relative", "--diff-filter=ACMT"], cwd).split("\0")
@@ -278,12 +280,15 @@ export function check(mode, arg, { cwd = process.cwd(), rules, stdin = "" }) {
 		for (let i = 0; i + 1 < toks.length; i += 2) {
 			const f = toks[i].replace(/^:/, "").split(" ")   // oldmode newmode oldsha newsha status
 			if (f.length !== 5) throw unread("git diff --cached --raw gave a line this scan cannot read - nothing was checked")
-			if (f[1] === "160000" || /^0+$/.test(f[3])) continue
-			ents.push({ path: toks[i + 1], sha: f[3] })
+			ents.push({ path: toks[i + 1], sha: f[3], gitlink: f[1] === "160000" })
 		}
 		const un = [], out = [], byId = new Map()
 		for (const e of ents) {
 			for (const h of scan(e.path, rules)) out.push(`${shown(e.path, rules, e.sha)} - the PATH itself (rule ${h.rule})`)
+			// A GITLINK's PATH is scanned like any other (CHECK-fix2 B1: it was skipped with the content, and a submodule named with a private word committed); only its
+			// content is skipped. An all-zero id is a blob this scan cannot name: UNREAD, never skipped in silence (git does not keep such an entry in the index, as far as measured).
+			if (e.gitlink) continue
+			if (/^0+$/.test(e.sha)) { un.push({ path: shown(e.path, rules, e.sha), code: "all-zero blob id", id: e.sha }); continue }
 			if (!byId.has(e.sha)) byId.set(e.sha, [])
 			byId.get(e.sha).push(e.path)
 		}
