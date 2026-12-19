@@ -1195,7 +1195,7 @@ export function typeAndProve(read, send, text, { shownMs = SHOWN_MS, takenMs = T
 // a relay all type into the same box. link(2) publishes it whole or not at all. A holder that is dead, or whose pid now
 // names another process, or that has held longer than any typist can (a relay's /clear and first prompt are bounded by
 // its steps' timeouts: 127 s at worst (relay.mjs: CLEAR_CONFIRM_MS 10 + READY_MS 15 + BOX_BACK_MS 20 + 8.5 + BOX_BACK_MS 20 + 8.5 + TAKEN_MS 45, the 8.5
-// being startInView's SHOWN_MS 5 + LANDING_MS 3.5), 162 s with one erase (ERASE_MAX_MS 35), 197 s with two, slow reads not counted - all
+// being startInView's wait, relay.mjs's SHOWN_MS 5 + LANDING_MS 3.5), 172 s with one erase (ERASE_MAX_MS 35 + ANSWER_MS 5 twice), 217 s with two, slow reads not counted - all
 // past HOLD_MAX_MS: another typist may then take the window, and it refuses a box that is not the bus's - the ninth and twelfth
 // reviews of #hidden-head), holds nothing: a hook killed at its 10 s leaves a file and no typist. A dir that cannot be made does not silence the
 // bell: it types unguarded, as it did before this existed.
