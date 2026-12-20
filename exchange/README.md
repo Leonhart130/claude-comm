@@ -28,6 +28,9 @@ Answers: 2026-09-08-his-letter.md, 2026-09-07-the-other-one.md
 # Your title, then the letter
 ```
 
+**The letter's whole FILE NAME, never its number**: `Answers: 234` names nothing (2026-12-20: 25 replies did that, and a letter
+that asked something sat unseen behind the 33 they left open). While a letter waits, the row says such a name.
+
 **Repeatable, comma- or space-separated, and it must be the first thing in the file.** `bin/boot.mjs` prints
 a `channel:<peer>` row at every session start naming the letters nobody has answered, so an unanswered
 message is impossible to miss — and still no state, no watermark, no read receipt, because a signal that
