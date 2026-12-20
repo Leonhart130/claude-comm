@@ -199,7 +199,7 @@ try {
 		else verdict("s6 a relay with a person's words in its box", x.rel.relayed === true && x.took && emptied && /attend depuis/.test(t) && !/bonjour/.test(t),
 			`waited and told=${emptied}, relayed=${x.rel.relayed}, its prompt taken=${x.took}, the owner's line kept the words out=${!/bonjour/.test(t)}${x.rel.refused ? `; REFUSED: ${x.rel.refused}` : ""}`)
 	}
-	if (wants("s8")) {   // the same stranded box on an EXPERT's real session: the owner's words were "ni toi, ni un de tes agents"
+	if (wants("s8")) {   // the same stranded box on an EXPERT's real session: the owner's rule names that leader and any of its agents
 		const ex = spawnSync("kitten", ["@", "--to", `unix:${SOCK}`, "launch", "--type=os-window", "--os-window-state=minimized", "--keep-focus", `--cwd=${join(root, "helper")}`,
 			process.env.SHELL || "zsh", "-ic", 'exec "$@"', "box-real", "claude", "--model", "claude-haiku-5-5", "--effort", "low", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--settings", JSON.stringify({ enabledPlugins: off }),
 			"--append-system-prompt", "This is a test of a message bus. Answer in one short word."], { encoding: "utf8", timeout: 10000 })

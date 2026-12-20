@@ -53,9 +53,9 @@
  *
  * ── THE SPLIT (owner, 2026-09-10) ──────────────────────────────────────────────────
  *
- * *"c'est super d'ouvrir une fenetre et lancer un agent, mais ce serait aussi super de
- * pouvoir fermer celle-ci lorsqu'il a fini, sinon dans un environnement intense et
- * autonome, on risque d'avoir beaucoup de fenetres."* An autonomy design that only ever
+ * The owner said that opening a window and launching an agent is great, and that it would
+ * be just as good to be able to close it once the agent has finished: otherwise an intense,
+ * autonomous setup risks ending up with many windows. An autonomy design that only ever
  * opens is one that fills the screen. So the default is `--type=window` — a pane in the
  * CURRENT tab, what ctrl+shift+enter does by hand — and `--os-window` is the opt-out.
  *
@@ -208,8 +208,8 @@ if (!reopening && team.teams(cfg)) {
 
 // ── THE TIER: which model, at which effort — chosen by the CALLER, on every launch ──
 //
-// Asked by the owner 2026-09-13: *"j'ai bossé avec des agents sous opus 5 avec l'effort en xhigh, les
-// résultats sont super, mais ça me coûte trop d'usage"* — so a leader picks each expert's tier FOR THE
+// Asked by the owner 2026-09-13: they had worked with agents on Opus 5 at the xhigh effort, the results
+// were great, but it cost them too much usage — so a leader picks each expert's tier FOR THE
 // TASK, Sonnet when the work is execution against a precise brief. Measured the same day:
 // ~/.claude/settings.json sets `model: opus` and `effortLevel: xhigh` for the whole machine, and this
 // file passed neither flag — so every expert any leader launched ran on the most expensive tier, and
@@ -386,10 +386,10 @@ const mine = wake.resolveWindow(sessionPid(), before)
 const myTab = mine.ok ? mine.win : null
 // 🔴 NO CALLER WINDOW ⇒ NO SPLIT. This used to fall back to kitty's default, "the ACTIVE tab", and
 // the active tab is the OWNER's whenever he is working elsewhere - 2026-10-24, about this repo's
-// own tests: "ça divise toujours la fenêtre qui est focus … fais en sorte que ça divise seulement
-// la tienne. Parce que ça me dérange." A pane in his tab is not a fallback, it is an intrusion,
-// so this refuses and prints the launch that cannot land on him. Before --print, which must refuse
-// exactly as the real launch does (A53).
+// own tests, the owner said that a pane always split the window that had the focus, asked that it
+// split only the session's own, and gave the reason: it disturbs them. A pane in the owner's tab
+// is not a fallback, it is an intrusion, so this refuses and prints the launch that cannot land there.
+// Before --print, which must refuse exactly as the real launch does (A53).
 if (!osWindow && !myTab) {
 	const q = (s) => /^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`
 	die(`REFUSING to split: no kitty window of this session was found to put the pane beside (${mine.why}).\n` +

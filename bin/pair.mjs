@@ -9,9 +9,9 @@
  * `--ref` is the file saying WHY and ON WHAT, read from the FIRST expert's folder - as `comm send <a> --ref` reads it.
  * Each expert is rung by the bus, pointing at it. `--force`: the file is not written yet (as `send --force`).
  *
- * WHY. work's leader, 2026-11-01 01h20 (`exchange/work-leader/in/…-12-canal-entre-deux-experts.md`), for the owner:
- * *"Je pense que ce serait bien qu'il y ait cette capacité sur Claude-comm"*. `recherche` analysed sites one by one,
- * `automatisation` scripted the mechanical gestures of that analysis; each "your script misses on this site" → fix →
+ * WHY. work's leader, 2026-11-01 01h20 (`exchange/work-leader/in/…-12-canal-entre-deux-experts.md`), for the owner,
+ * who thought it would be good for claude-comm to have this capacity. `expert-h` analysed sites one by one,
+ * `expert-i` scripted the mechanical gestures of that analysis; each "your script misses on this site" → fix →
  * rerun went through the leader, and each cost a leader turn (its whole window re-read) and waited for that turn's end.
  *
  * WHAT STAYS OF THE STAR (README.md "Topology is enforced, not documented"): nothing coordinates off the board. So a pair

@@ -1345,7 +1345,7 @@ const POINTER_SOURCES = (() => {
 //     Usage: comm [OPTION]... FILE1 FILE2
 //
 // Nothing in that names a program, so it is INDISCERNIBLE from a bus that is broken.
-// Found in the field 2026-09-07 by the leader of ~/Dev/work, who had already adopted the
+// Found in the field 2026-09-07 by the leader of ~/Dev/mira, who had already adopted the
 // long form and asked only that we stop shipping the short one. The cost is paid by every
 // NEW agent, once, at the moment it is least able to tell what went wrong.
 //
@@ -1462,8 +1462,8 @@ const POINTER_SOURCES = (() => {
 		`bad exits ${bad.map((r) => r.status).join(",")}; open: "${said(open).split("\n")[0].slice(0, 70)}"`)
 }
 
-// A116 - A118: TEAMS. The owner, 11-08, through work's leader: "Il faut que toi, tu supervises l'entièreté du projet et pas tous les messages un
-// par un [...] une structure efficace à 3 niveaux [...] ça peut également être 4". Measured that day: pairs die at 24 h with no signal, each opening
+// A116 - A118: TEAMS. The owner, 11-08, through work's leader: that leader must supervise the whole project, not every message one
+// by one; an efficient structure with 3 levels, and it may also be 4. Measured that day: pairs die at 24 h with no signal, each opening
 // rings both ends, a report goes back to the leader by default (28 to 1). One declaration, the real installer, the real stub. FINDINGS.md#teams
 {
 	const r116 = mkdtempSync(join(tmpdir(), "comm-attack-teams-"))
@@ -2011,8 +2011,8 @@ const POINTER_SOURCES = (() => {
 }
 
 // ── A21/A22: the properties that erode by accretion, not by a single bad commit ──
-// Asked for directly by the owner (2026-08-05): "performant, compact and secure by
-// default", with a worry about memory leaks as features are added. The honest
+// Asked for directly by the owner (2026-08-05): a bus that is performant, compact and secure
+// by default, with a worry about memory leaks as features are added. The honest
 // answer is that a memory leak is IMPOSSIBLE in this architecture — a process that
 // starts, does file I/O and exits in 61 ms has nothing that lives long enough to
 // leak — and that this is an ARCHITECTURAL property, not a language one. It stops
@@ -2431,7 +2431,7 @@ const POINTER_SOURCES = (() => {
 //
 // At `SessionStart` a relaunch and a cold start are the same event: `source` is "startup"
 // for both, and `prev_session` is null because nothing survived the restart to carry it.
-// Measured 2026-09-04 on the `~/Dev/work` leader, who WAS the reboot — his owner restarted
+// Measured 2026-09-04 on the `~/Dev/mira` leader, who WAS the reboot — his owner restarted
 // him deliberately and the ledger filed it as cold. The reboot arm of the experiment this
 // project exists to run was not under-filled, it was UNREACHABLE. FINDINGS.md#reboot-signal
 //
@@ -3582,7 +3582,7 @@ process.stdout.write(JSON.stringify({ ops, res }))
 // A39 — the boot row says who the BUS resolved, not whether a variable was typed.
 //
 // The owner asked whether agents could set `CLAUDE_COMM_AGENT` themselves. The measurement
-// that answered it also made it moot: **not one live session in `~/Dev/work` declares the
+// that answered it also made it moot: **not one live session in `~/Dev/mira` declares the
 // variable**, and `comm who` names every one of them correctly, by directory — which is what
 // `whoami` falls back to and what delivery has always anchored on (the hook stub's location).
 //
@@ -4256,7 +4256,7 @@ process.stdout.write(JSON.stringify({ ops, res }))
 
 // A36 — live bus state committed to a project's git, and the notice that explains why not.
 //
-// Measured 2026-09-04. The ~/Dev/work leader put his repo under git and wrote a careful
+// Measured 2026-09-04. The ~/Dev/mira leader put his repo under git and wrote a careful
 // .gitignore — against the things he was thinking about. In his words: *".comm/ did not
 // exist in my head as a category, so it did not exist in the file."* Six files of live
 // state were committed: the delivery log, four delivered messages, his config. The
@@ -4407,8 +4407,8 @@ process.stdout.write(JSON.stringify({ ops, res }))
 
 // A40 — a project can say which version of the bus it has, and an update says what it brings.
 //
-// Asked for by the owner on 2026-09-05: *"il faut que l'outil soit facile à mettre à jour chez
-// tous les agents, avec une notice claire et un patch note."* Before this there was no version
+// Asked for by the owner on 2026-09-05: the tool must be easy to update for every agent, with
+// a clear notice and a patch note. Before this there was no version
 // anywhere and no changelog at all, so no field agent could tell this morning's bus from last
 // month's, and an update said only how many files it wrote.
 //
@@ -4478,7 +4478,7 @@ process.stdout.write(JSON.stringify({ ops, res }))
 
 // A41 — a leader sets up a new expert in one command, and cannot strand mail doing it.
 //
-// `~/Dev/work` went from two experts to five, each one costing three manual steps: edit a JSON
+// `~/Dev/mira` went from two experts to five, each one costing three manual steps: edit a JSON
 // roster by hand, remember to re-run the installer, create the directory. The middle step is
 // the one that gets forgotten; the first is the one that is dangerous, because an agent RENAMED
 // in that file while it has mail leaves that mail addressed to a name no hook will deliver to
@@ -4827,7 +4827,7 @@ process.stdout.write(JSON.stringify({ ops, res }))
 // A45 — a --ref at a file you did not write FOR THIS MESSAGE is warned about, and the
 // warning never reaches the recipient.
 //
-// Asked for by the ~/Dev/work leader on 2026-09-06, from a defect he committed himself:
+// Asked for by the ~/Dev/mira leader on 2026-09-06, from a defect he committed himself:
 // the substance went in the --note, the --ref pointed at a file holding the previous
 // day's verdict, and the bus carried it without a word. He also specified the control,
 // and it is the one that matters -- a ref just modified must produce NO warning, or
@@ -4943,13 +4943,13 @@ process.stdout.write(JSON.stringify({ ops, res }))
 
 // A pane ANY arm opens goes beside a window the arm names: `--match` picks the tab, `--next-to` the window in it
 // (kitty ignores --next-to outside the target tab). Without them kitty splits the ACTIVE tab, and that is the
-// owner's whenever he works elsewhere - 2026-10-24: "ça divise toujours la fenêtre qui est focus … fais en sorte
-// que ça divise seulement la tienne". A50 ⑤ measures that --match, not focus, decides.
+// owner's whenever he works elsewhere - 2026-10-24, the owner said that a pane always split the window that had the
+// focus, and asked that it split only the session's own. A50 ⑤ measures that --match, not focus, decides.
 const besideMe = (w) => ["--match", `window_id:${w.id}`, "--next-to", `id:${w.id}`]
 
 // ── THE BENCH ─────────────────────────────────────────────────────────────────────────────────────────
-// The owner, the same evening: "t'as besoin d'ouvrir ces 50 fenêtres et ces 50 onglets à chaque fois ? …
-// visuellement c'est vraiment dérangeant." Measured by polling every socket through one run: 11 windows, 9 of
+// The owner, the same evening, asked whether these 50 windows and 50 tabs had to be opened every time, and said
+// that visually it was really disturbing. Measured by polling every socket through one run: 11 windows, 9 of
 // them split into the session's OWN window - and a mutation batch or a boot control multiplies that. Every one
 // is needed: they are the only proof that launch.mjs and close.mjs work in a REAL kitty. None needs to be SEEN.
 // So the suite opens ONE minimized OS window, the bench - since 12-08 the only window of a PRIVATE kitty it starts itself
@@ -5798,7 +5798,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 }
 
 // A89 — THE WINDOW CLOSES AFTER THE TURN THAT ASKED, NEVER DURING IT - AND ANYTHING ELSE DISARMS IT. The owner,
-// 2026-09-26: "je veux le voir avoir fini son report et 1-2secs après tu ferme sa fenêtre". Review #19 §1: once armed,
+// 2026-09-26: they want to see the agent having finished its report, and its window closed 1 to 2 seconds after. Review #19 §1: once armed,
 // nothing disarmed it - a prompt in the grace, an Esc, mail delivered by the last turn's Stop - and 6 of 7 mutants
 // survived the first version of this arm. One bench pane per scenario, all at once, each its own agent and record, each
 // with a REAL registry entry (its own CLAUDE_COMM_RUNTIME - A31) naming a transcript written here with a real turn end's
@@ -5902,8 +5902,8 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 }
 
 // A95 — A SESSION RELAYS ITSELF: AFTER ITS TURN, `/clear` PROVED, THEN ITS FIRST PROMPT PROVED - AND NOTHING IS TYPED
-// WHEN A STEP CANNOT BE. The owner, 2026-10-25, through a field leader: "ce truc de se clear et se relancer a l'air très
-// important". One bench pane per scenario, each a fake Claude Code that DRAWS the input box measured live that day (a
+// WHEN A STEP CANNOT BE. The owner, 2026-10-25, through a field leader, said that clearing and relaunching oneself looked
+// very important. One bench pane per scenario, each a fake Claude Code that DRAWS the input box measured live that day (a
 // rule, `❯` + NBSP + a dim placeholder, a rule), records every byte typed into it, and answers `/clear` + Enter as the
 // SessionStart hook does - a registry entry naming a NEW transcript - unless it is the one told not to. Each with a REAL
 // registry entry (its own CLAUDE_COMM_RUNTIME, A31) and a transcript written here with a real turn end's timing. One
@@ -6522,7 +6522,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		`${b95 ? "" : "THE ARM COULD NOT RUN: no kitty bench for this suite; "}` + Object.entries(ok96).map(([k, v]) => `${k}=${v}`).join("; ") +
 		["titled", "titledTyped"].map((k) => `; ${k}: keys ${JSON.stringify((keys(k) || "").slice(0, 60))} "${(why(k) || (rec(k).relayed ? "relayed" : "-")).slice(0, 70)}"`).join(""))
 	// A101 — THE FIRST PROMPT'S ENTER IS A KEY OF ITS OWN, AND A LOST ONE IS PRESSED AGAIN ONLY ON THE RELAY'S OWN WORDS. work's
-	// `recherche`, 11-02 03h16: `/clear` proved, its prompt typed, the Enter lost - the prompt whole in the box, the expert
+	// `expert-h`, 11-02 03h16: `/clear` proved, its prompt typed, the Enter lost - the prompt whole in the box, the expert
 	// inert 15 h, no bell or relaunch could reach it. Measured that day on a real session (2.1.316): a long text and its
 	// Enter read in one chunk are a paste, 3/3 left in the box; a lone Enter then submits, 3/3. Same bench, one variable
 	// each against `nominal`: `pasted` draws a long text 1200 ms late and loses an Enter read before (the Enter must wait for
@@ -6553,7 +6553,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		["pasted", "lostEnter", "lostEnterTyped"].map((k) => `; ${k}: keys ${JSON.stringify((keys(k) || "").slice(-12))} "${(why(k) || (rec(k).relayed ? "relayed" : "-")).slice(0, 70)}"`).join(""))
 }
 
-// A99 — A RELAY THAT DID NOT HAPPEN IS SAID TO THE AGENT, ONCE, AT A STOP OF THE SESSION THAT ARMED IT. Work's `agence`,
+// A99 — A RELAY THAT DID NOT HAPPEN IS SAID TO THE AGENT, ONCE, AT A STOP OF THE SESSION THAT ARMED IT. Work's `expert-j`,
 // 10-30 22h04: armed at 300 k, the field's own 150 k Stop hook blocked that turn's end, the turn resumed, the relay
 // cancelled - and the agent told its leader "the relay follows its course" and sat idle; only the record knew. The real
 // hook, byte-identical; the variable is the relay record (once, the mail). `told` is the measured case (a continuation
@@ -6871,7 +6871,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 
 // A111 - A115: THE BUS'S TEXT NEVER STAYS IN A BOX. A field's leader, 2026-11-08: two rings 6 ms apart (01:43:06Z), both recorded
 // as rung, neither Enter taken, two bells in its box. wake refused it at 04:02Z as a person's words, relay at 03:00Z and 03:07Z, and
-// it slept until the owner came back at 12:04Z: "que ça n'affecte ni toi, ni un de tes agents, sous aucune forme" (its letter 41).
+// it slept until the owner came back at 12:04Z and set the rule: this must affect neither that leader nor any of its agents, in no form (its letter 41).
 // Measured on a real session before building (2.1.319, FINDINGS.md#left-in-the-box): the box reads one text of 626 characters that
 // is not "one bell" (6/6), Ctrl+U clears a visual line and starts no turn (12/12), a lone Enter submits both bells (6/6).
 // The bench draws that box: real kitty panes, real wake processes, each fake session taking keys as a session does.
@@ -11518,9 +11518,9 @@ else fs.appendFileSync(told,line+"\\n")
 	for (const s of [...Object.values(S1), ...Object.values(S3), S2.boss]) s.stop()
 }
 
-// A92 — EVERY COMMAND IS DOCUMENTED BY THE CODE ITSELF, AND --help DOES NOTHING ELSE. The owner, 2026-10-24: "tu
-// t'assures également que les experts et leaders, et enfin tous les utilisateurs du projet aient facilement accès à une
-// documentation constamment à jour". Measured that evening: the hand-written docs had drifted - wake.mjs documented none
+// A92 — EVERY COMMAND IS DOCUMENTED BY THE CODE ITSELF, AND --help DOES NOTHING ELSE. The owner, 2026-10-24, asked
+// me to make sure as well that experts, leaders and in the end every user of the project have easy access to
+// documentation that is always up to date. Measured that evening: the hand-written docs had drifted - wake.mjs documented none
 // of its user flags. Six legs: (1) every option a shipped tool's code names is in that tool's own header, or declared
 // FOREIGN here with its owner; (2) every flag of every comm command is on that command's help line; (3) --help on each
 // tool exits 0, prints its usage, and does NOTHING - a recording kitten logs no call, the waiting mail stays, no wake or
@@ -13654,8 +13654,8 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 
 // A60 — a notice never acknowledges what it did not show.
 //
-// Measured 2026-09-13 by a load test written for the owner's question ("4 or 5 agents for hours, does
-// the inbox saturate?"): 100 messages pending at one turn boundary -> the notice rendered 8 refs and
+// Measured 2026-09-13 by a load test written for the owner's question (4 or 5 agents for hours: does
+// the inbox saturate?): 100 messages pending at one turn boundary -> the notice rendered 8 refs and
 // "…and 92 more — run: comm inbox", and the SAME hook drained all 100 into the log. The inbox was then
 // empty, so the command the hint named answered "empty": 92 messages acknowledged and never shown.
 // Latency, disk and a 100-send parallel burst were all fine; this was the one thing that saturated.
@@ -13893,7 +13893,7 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 // never claimed unless the registry names a NEW transcript. And every ring, whoever rings, is appended to a history.
 //
 // Asked by the owner 2026-09-13 through atlas's leader (paraphrased: waking an agent an hour later at 600k tokens
-// would cost a fortune for nothing); his answer to the design: "Build it, opt-in". The thresholds are measured and their
+// would cost a fortune for nothing); the owner's answer to the design: to build it, as an opt-in. The thresholds are measured and their
 // evidence sits at rule 7 in wake.mjs - the 1 h cache (0 of 315 resumes cold inside the hour, 53 of 55 past it), and
 // 300 000, the most the first 10 calls of a fresh start cost across 82 field-expert starts. FINDINGS.md#fresh-restart
 //

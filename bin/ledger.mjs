@@ -13,7 +13,7 @@
  *   A flag not listed here, a bare word past these lines, an en dash for "--": REFUSED, exit 64 (usage, R8; 2 stays UNKNOWN), nothing done (A162)
  *   node bin/ledger.mjs --root <tree>       another tree's ledger - a field's
  *
- * The `~/Dev/work` leader's charter, and the reason this file exists before the reboot
+ * The `~/Dev/mira` leader's charter, and the reason this file exists before the reboot
  * mechanism does: *"nobody can answer whether a rebooted session is measurably worse,
  * because there has never been a reboot. A feature with no ledger is a hobby."*
  *
@@ -279,7 +279,7 @@ function writeRecord() {
 				? null : { src: sigSrc, age_s: sigAge, ttl_s: sigTtl,
 					...(sigArmer === null ? {} : { armer: sigArmer, quiet_s: sigQuiet }) }
 			// WHAT WAS WAITING IN FRONT OF THE SESSION WHEN IT OPENED — the covariate the
-			// ~/Dev/work leader's measurement demanded, and the one his measurement KILLED is
+			// ~/Dev/mira leader's measurement demanded, and the one his measurement KILLED is
 			// not this one. He priced a crashed restart at 115 609 tokens against a declared
 			// one at 116 413: the CLEAN restart cost more, and he named the confound — 246
 			// lines of expert report were sitting on disk waiting for it. The boot turn is
@@ -383,7 +383,7 @@ function readRecords(dir, agentFilter) {
  *
  * Reported here because this is the file that will have to classify them, and because a
  * note nobody claims is invisible until it quietly mislabels a start. Found the hard way
- * on the mechanism's FIRST REAL USE, 2026-09-04: the `~/Dev/work` leader armed a note at
+ * on the mechanism's FIRST REAL USE, 2026-09-04: the `~/Dev/mira` leader armed a note at
  * the start of its close — the natural place to write a handoff — with a 15-minute
  * promise, and a close does not fit in fifteen minutes. Nothing anywhere would have said
  * so; I only knew because I was watching. `FINDINGS.md#reboot-signal`.
@@ -594,7 +594,7 @@ function verdictOf(cold, reboot, rebootReachable = true) {
 	const [a, b] = cold, [c, d] = reboot
 	if (a + b < MIN_ARM || c + d < MIN_ARM) {
 		// A SHORTFALL YOU CANNOT CLOSE IS NOT A SHORTFALL. Found 2026-09-04 by the
-		// ~/Dev/work leader, against this instrument, an hour after it started recording
+		// ~/Dev/mira leader, against this instrument, an hour after it started recording
 		// there: the owner restarted him deliberately, the cleanest reboot available, and
 		// it landed in the COLD arm. `prev_session` is null because NOTHING SURVIVES THE
 		// RESTART TO CARRY IT, so at the hook a relaunch and a cold start are the same
@@ -785,7 +785,7 @@ function analyse(read, windowMin) {
 		lastStart: starts.length ? { agent: starts[starts.length - 1].agent, session: starts[starts.length - 1].session || null, at: starts[starts.length - 1].at } : null,
 		armed: armedNotes(read.dir, read.agent),
 		// THE ARM SAMPLES A SUB-POPULATION, and the place to say so is where the verdict is
-		// READ. Found 2026-09-04 by the ~/Dev/work leader, an hour after the mechanism
+		// READ. Found 2026-09-04 by the ~/Dev/mira leader, an hour after the mechanism
 		// shipped and minutes after he armed the first real note: *a session that CRASHES
 		// never closes, so it never arms — and a crash is one of the commonest reasons a
 		// restart happens at all.* He measured one: his session #39 was cut off mid-work,
@@ -1223,7 +1223,7 @@ function proveRed() {
 	}
 
 	// A SHORTFALL YOU CANNOT CLOSE MUST NOT BE REPORTED AS A SAMPLING PROBLEM.
-	// Found against this instrument by the ~/Dev/work leader, who WAS the reboot: the owner
+	// Found against this instrument by the ~/Dev/mira leader, who WAS the reboot: the owner
 	// restarted him deliberately, and the start landed in the cold arm because nothing
 	// survives a restart to say otherwise. The line still asked for "10 starts in each arm".
 	// One variable between these two worlds: whether a single record carries `source: clear`.
@@ -1508,7 +1508,7 @@ function proveRed() {
 		const all = run(two)
 		const mineNames = (mine.armed.notes || []).map((x) => x.agent).sort()
 		const allNames = (all.armed.notes || []).map((x) => x.agent).sort()
-		// 26. THE COVARIATE, and the reason it is not inbox depth. The ~/Dev/work leader
+		// 26. THE COVARIATE, and the reason it is not inbox depth. The ~/Dev/mira leader
 		//     measured a crashed restart at 115 609 tokens against a declared one at 116 413:
 		//     the CLEAN restart cost MORE, and the confound was 246 lines of report waiting on
 		//     disk. My proposal was inbox depth; he refuted it with his own session #41 - empty

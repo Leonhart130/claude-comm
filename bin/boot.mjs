@@ -676,7 +676,7 @@ if (has("--hook")) {
 	// F7 (review #5). This was `declared || "unnamed"` - the env var alone - while the
 	// field stub asks the BUS, which also matches a directory against the roster. Two rules
 	// for one name, writing the same two instruments: measured, a session declaring nothing
-	// in ~/Dev/work/helix is `helix` to the stub and would be `unnamed` here. Latent
+	// in ~/Dev/mira/helix is `helix` to the stub and would be `unnamed` here. Latent
 	// only because this repo carries no roster; live the moment a self-rebooting leader
 	// runs boot somewhere that does. The bus is the single place identity is resolved, so
 	// this asks it, exactly as the stub does, and keeps the env var as the first authority
@@ -694,7 +694,7 @@ if (has("--hook")) {
 	//
 	// Found 2026-09-05, from the owner asking whether agents could set `CLAUDE_COMM_AGENT`
 	// themselves. Measured first, and the measurement made the question moot: NOT ONE live
-	// session in `~/Dev/work` declares it, and `comm who` names all of them correctly - by
+	// session in `~/Dev/mira` declares it, and `comm who` names all of them correctly - by
 	// directory, which is what `whoami` falls back to and what delivery has always anchored
 	// on. The variable was never needed for the ordinary case.
 	//
@@ -737,9 +737,9 @@ if (has("--hook")) {
 	// GREEN for weeks. `~/Dev/claude-comm` was the one project on this machine with no
 	// `.comm/config.json`, so `bin/launch.mjs` - written here, verified here, installed in
 	// two field trees - could not launch an agent IN THE FOLDER IT LIVES IN, and `review/`
-	// had never been created. The owner had already written the rule three days earlier, in
-	// his own words: "il ne faut pas que j'aie à rappeler à qui que ce soit que l'outil
-	// existe et qu'il doit être utilisé". LESSONS.md §1, form A.
+	// had never been created. The owner had already written the rule three days earlier:
+	// they must not have to remind anyone at all that the tool exists and that it must be
+	// used. LESSONS.md §1, form A.
 	//
 	// "off the bus" is a NEUTRAL FACT for an ordinary project and a DEFECT for this one, so
 	// the row cannot judge it without knowing which it is looking at. The test is whether
@@ -913,7 +913,7 @@ if (has("--hook")) {
 		}
 		// A note is a restart somebody DECLARED and has not yet performed, and it is the
 		// only state here that expires. Surfaced at boot because the mechanism's first real
-		// use showed nothing anywhere would say so: the ~/Dev/work leader armed one at the
+		// use showed nothing anywhere would say so: the ~/Dev/mira leader armed one at the
 		// start of its close with a 15-minute promise, and a close does not fit in fifteen
 		// minutes. It was visible only because I happened to be watching his screen.
 		// In THIS tree the fix is mine, so a lapsed note keeps its instruction.
@@ -1324,7 +1324,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		total += reported
 		const pct = Math.round((total / TIER0_BUDGET) * 100)
 		// MEASURED, not assumed. This row counts BYTES while the reason the cap exists is
-		// a cost in TOKENS, and a ratio nobody checked is how the ~/Dev/work leader spent a
+		// a cost in TOKENS, and a ratio nobody checked is how the ~/Dev/mira leader spent a
 		// day reporting a 25 k-token saving that was worth approximately nothing: he used
 		// bytes/4, his corpus tokenises at ~2.0, and the error ran in the comfortable
 		// direction. Measured here 2026-09-04 by two `claude -p` probes differing in one
@@ -1468,9 +1468,9 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		: [...(scanBad.length ? [`field-blind:${createHash("sha256").update([...scanBadPaths].sort().join("\0")).digest("hex").slice(0, 6)}`] : []), ...(!projects.length ? ["field-empty"] : [])]
 	if (fieldBlind) row("field", WARN, fieldBlind + (!fieldErr && !projects.length ? `; and no installed project was found in the rest` : ""), fieldCauses)
 	else if (!projects.length) row("field", WARN, `no installed project under ${FIELD}`, fieldCauses)
-	// 🟡 DORMANT BY THE OWNER'S WORD, NEVER BY MINE (2026-09-19). His words: "je n'ai pas lancé work depuis pas
-	// mal de temps et je compte pas le faire, le jour où ce sera nécessaire on verra ensemble, tant qu'il a l'outil
-	// à jour c'est ce qui compte". So a field he names in FIELDS.json keeps gating on what makes its TOOL out of date
+	// 🟡 DORMANT BY THE OWNER'S WORD, NEVER BY MINE (2026-09-19). The owner said they had not launched work for quite
+	// a while and did not intend to; the day it becomes necessary, the owner and I look at it together; as long as it has the
+	// tool up to date, that is what counts. So a field he names in FIELDS.json keeps gating on what makes its TOOL out of date
 	// or broken - drift, a stale bus, mail nothing can deliver, two sessions on one inbox, anything unreadable - and
 	// its own operations (gone-holder claims, mail waiting for a relaunch) are printed, marked dormant, not gated:
 	// nobody may act on them until he wakes it. Every entry carries who decided and why, printed in the row. A file
@@ -2372,9 +2372,9 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
  * 1. NO SILENT PASS. A non-green row is either resolved or acknowledged by name with a
  *    reason (`--ack <row>=<why>`). There is no flag that waves everything through.
  *
- * 2. ACKNOWLEDGEMENTS ARE COUNTED, NOT JUST RECORDED. From the owner's own standard: "a
+ * 2. ACKNOWLEDGEMENTS ARE COUNTED, NOT JUST RECORDED. The standard the owner set, as CLAUDE.md's Close holds it: a
  *    guard that is defensible every time it is bypassed is already failing - count the
- *    bypasses, not their justifications; the RATE is the signal." A row waved past
+ *    bypasses, not their justifications; the RATE is the signal. A row waved past
  *    repeatedly is a row that is not doing its job, and this is where a protocol
  *    amendment gets its evidence instead of its opinion.
  *

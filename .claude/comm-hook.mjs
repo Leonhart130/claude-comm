@@ -282,7 +282,7 @@ try {
 		].join("\n"))
 	}
 } catch { /* an introduction must never cost a delivery */ }
-	// IS THE LIVE BUS STATE IN THIS PROJECT'S GIT? Measured 2026-09-04: the ~/Dev/work
+	// IS THE LIVE BUS STATE IN THIS PROJECT'S GIT? Measured 2026-09-04: the ~/Dev/mira
 	// leader put his repo under git and wrote a careful .gitignore — against the things he
 	// was thinking about. In his own words, *".comm/ did not exist in my head as a category,
 	// so it did not exist in the file"*, and six files of live state were committed: the
@@ -359,8 +359,8 @@ try {
 	// second half was no. The only thing on the machine that noticed an out-of-date field bus
 	// was the claude-comm leader's own boot, because it scans sibling projects — so a project's
 	// own agents had no signal at all, and updating depended on somebody remembering. The
-	// owner asked for the opposite: *"il faut que l'outil soit facile à mettre à jour chez tous
-	// les agents."* A mechanism, not a person's vigilance.
+	// owner asked for the opposite: the tool must be easy to update for every agent.
+	// A mechanism, not a person's vigilance.
 	//
 	// It reads two small files and spawns nothing: this project's own `INSTALLED.json`, and
 	// the source checkout's CHANGELOG heading. It speaks ONCE PER VERSION — the marker holds
@@ -712,7 +712,7 @@ try {
 			}
 			// --pending-auto: what was already waiting in front of this session when it
 			// opened, counted by the ledger itself so there is one implementation of it.
-			// The covariate the ~/Dev/work leader's measurement asked for, and it is HIS
+			// The covariate the ~/Dev/mira leader's measurement asked for, and it is HIS
 			// definition, not the inbox depth I proposed - his session #41 had an empty
 			// mailbox and a 246-line report on disk, so mine would have scored the busiest
 			// boot of his last five as EMPTY. Priced before adopting: 14 of 891 files, 17 ms
