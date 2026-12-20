@@ -1529,7 +1529,9 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 			try { lstatSync(c); return true } catch (e) {
 				// fix 1 S3: ENOENT here may be a `.comm` that is itself a link to nothing (a disk not mounted): that is a project, said. Only ENOENT and ENOTDIR are "no project", at either stat.
 				if (!e || e.code === "ENOENT" || e.code === "ENOTDIR") return linkToNothing(join(d, ".comm"))
-				try { lstatSync(join(d, ".comm")); return true } catch (e2) { return !(e2 && (e2.code === "ENOENT" || e2.code === "ENOTDIR")) }
+				// fix 3: EACCES at THIS stat is the folder itself that is closed (000, 0644): nobody saw a `.comm`, so it is no project but a folder the scan below NAMES ("could not be looked into", as main; A152).
+				// deb33f9 gave it a `field:` row that said "restore it", found by a mutant that survived (N1-lock-in-the-field-renamed).
+				try { lstatSync(join(d, ".comm")); return true } catch (e2) { return !(e2 && ["ENOENT", "ENOTDIR", "EACCES"].includes(e2.code)) }
 			}
 		}
 		let top = []
