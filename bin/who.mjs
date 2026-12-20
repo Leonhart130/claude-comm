@@ -79,9 +79,11 @@ export function turnOf(pid, env) {
 	if (!tick || String(rec?.procStart) !== tick) return { state: null, why: `its runtime record is for process start ${rec?.procStart}, not ${tick}` }
 	// `waiting` = a dialog is open (a permission prompt by default; read in the 2.1.283 binary, review #15 §8): a person
 	// must answer it, and a ring would type into it (#bell-into-typing) - so `send` prints no ring for it.
-	if (rec.status === "waiting") return { state: null, waiting: true, why: `it is WAITING on ${rec.waitingFor || "a dialog"} - a person must answer it` }
-	if (rec.status !== "busy" && rec.status !== "idle") return { state: null, status: String(rec.status), why: `its runtime says '${rec.status}'` }
-	return { state: rec.status, at: Number(rec.statusUpdatedAt) || null }
+	// `status` is the runtime's own word and `at` its time, kept for every record that is THIS process's (the watch reads them as data, never from `why`).
+	const at = Number(rec.statusUpdatedAt) || null
+	if (rec.status === "waiting") return { state: null, waiting: true, status: "waiting", at, why: `it is WAITING on ${rec.waitingFor || "a dialog"} - a person must answer it` }
+	if (rec.status !== "busy" && rec.status !== "idle") return { state: null, status: String(rec.status), at, why: `its runtime says '${rec.status}'` }
+	return { state: rec.status, status: rec.status, at }
 }
 
 /** The `who` command, exactly as it rendered inside the bus. */
@@ -92,9 +94,10 @@ export function renderWho(root, cfg, me, rest, { liveAgents: live_, pending }) {
 		const out = { root, leader: cfg.leader, you: me || null, agents: {} }
 		for (const id of Object.keys(cfg.agents)) {
 			// `turns`: one entry per pid, turnOf's verdict as DATA - the watch (bin/watch.mjs) reads it here, never from the printed
-			// table's words. `state` busy | idle | null; `since` ms (when that state began) or null; `why` only when state is null.
+			// table's words. `state` busy | idle | null; `status` the runtime's own word (busy, idle, waiting, shell, ...) or null when the record is no good;
+			// `since` ms (when that status began) or null, also when state is null and the record is good; `why` only when state is null. NO reader may parse `why`.
 			const turns = (live[id] || []).map((x) => { const t = x.turn || {}, s = t.state === "busy" || t.state === "idle" ? t.state : null
-				return { pid: x.pid, state: s, since: s ? (t.at || null) : null, ...(s ? {} : { why: t.why || "its turn could not be read" }) } })
+				return { pid: x.pid, state: s, status: typeof t.status === "string" ? t.status : null, since: t.at || null, ...(s ? {} : { why: t.why || "its turn could not be read" }) } })
 			out.agents[id] = { pids: (live[id] || []).map((x) => x.pid), pending: pending(root, id).msgs.length, turns }
 		}
 		console.log(JSON.stringify(out))
