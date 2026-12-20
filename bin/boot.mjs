@@ -2192,6 +2192,10 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// channel. `newest()` survives for exactly one question - WHEN did mail last arrive -
 		// and decides nothing.
 		const answered = new Set()
+		// An `Answers:` that gives a letter's NUMBER (12-20, LESSONS §29): 25 replies did, where this row reads its file name, so 33 letters read "unanswered" and hid the one that asked
+		// something. Said only when a letter that WAITS carries that number, and is not younger than the reply: the two sides share one numbering, so a number alone may be a letter of ours
+		// (the first version accused 204 and 225, both ours, and five names that live in another channel: CHECK of 68eb817, S1). Any other wrong name gives its reader nothing to write.
+		const claims = [], numberOf = (n) => (/\d{2}h\d{2}-(\d{1,4})-/.exec(n) || [])[1]
 		let outMaxStamp = 0, outLast = null
 		let unread = 0
 		try {
@@ -2201,11 +2205,9 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 				try { txt = readDoc(join(root, peer, "out", f), "utf8") } catch { unread++; continue }
 				// The reply side needs the same treatment: a restore can make an OLD reply the
 				// newest by mtime, and the legacy comparison below would then be judged against it.
-				{
-					const nd = nameDate(f), mt = (() => { try { return statSync(join(root, peer, "out", f)).mtimeMs } catch { return 0 } })()
-					const st = nd === null ? mt : nd, tie = tieOf(f, mt, st)
-					if (st > outMaxStamp || (st > 0 && st === outMaxStamp && outLast && tie > outLast.tie)) { outMaxStamp = st; outLast = { name: f, mt, tie } }
-				}
+				const nd = nameDate(f), omt = (() => { try { return statSync(join(root, peer, "out", f)).mtimeMs } catch { return 0 } })()
+				const st = nd === null ? omt : nd, tie = tieOf(f, omt, st)
+				if (st > outMaxStamp || (st > 0 && st === outMaxStamp && outLast && tie > outLast.tie)) { outMaxStamp = st; outLast = { name: f, mt: omt, tie } }
 				// THE MARKER LIVES IN A HEADER ANCHORED TO THE FILE'S FIRST BYTE, and a file has
 				// exactly one. The rule used to be "before the first fence, within 20 lines", and
 				// review #8 MEASURED what that actually forbids: the fenced form, and nothing else.
@@ -2228,8 +2230,10 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 				// it - `exchange/README.md` - because a constraint that lives only in this comment
 				// is one the next writer loses silently (review #8 D1).
 				const fm = /^---\r?\n([\s\S]*?)\r?\n---(\r?\n|$)/.exec(txt)
-				if (fm) for (const m of fm[1].matchAll(/^(?:\*\*)?Answers:(?:\*\*)?[ \t]*(.+?)[ \t]*$/gm))
+				if (fm) for (const m of fm[1].matchAll(/^(?:\*\*)?Answers:(?:\*\*)?[ \t]*(.+?)[ \t]*$/gm)) {
 					for (const nm of m[1].split(/[,\s]+/)) if (nm) answered.add(nm.replace(/^`|`$/g, ""))
+					for (const p of m[1].split(",")) { const ws = p.trim().split(/\s+/).map((x) => x.replace(/^`|`$/g, "")); if (ws.every((w) => /^(\d{1,4}|\S+\.md)$/.test(w))) for (const w of ws) if (!w.endsWith(".md")) claims.push({ w, f, tie }) }
+				}
 			}
 		} catch { unread = -1 }
 		// A SCAN THAT FAILED IS NOT AN EMPTY SCAN. Found by attacking this very fix, minutes
@@ -2271,9 +2275,15 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 			row(`channel:${peer}`, WARN, "CANNOT SAY whether mail here is answered - " +
 				(blind || (unread < 0 ? "out/ could not be listed" : unread + " repl(y/ies) could not be read")), ["unreadable"])
 		} else if (openNew.length) {
+			// the one waiting longest AND the newest: a letter that asked something sat behind 33 receipts, and the row named the oldest of them (12-20, LESSONS §29). By the letter's own time
+			// (`tieOf`), and never one dated ahead: it would hold the place until it is answered, and hide the letter that just came.
+			const when = (o) => tieOf(o.name, o.mt, o.at), last = openNew.filter((o) => when(o) <= Date.now() + 120_000).sort((a, b) => when(b) - when(a))[0]
+			const newest = last && last !== openNew[0] ? `, the newest ${last.name}, ${since(last.name, last.mt)}` : ""
+			const meant = claims.map((c) => ({ ...c, letter: openNew.find((o) => numberOf(o.name) === c.w && when(o) <= c.tie) })).filter((c) => c.letter).sort((a, b) => b.tie - a.tie)
+			const meantNote = meant.length ? ` - ◦ "Answers: ${meant[0].w}" in out/${meant[0].f}: if that is ${meant[0].letter.name}, write its file name there${meant.length > 1 ? ` (+${meant.length - 1} more)` : ""}` : ""
 			row(`channel:${peer}`, WARN,
 				`UNANSWERED - ${openNew[0].name} arrived ${since(openNew[0].name, openNew[0].mt)}` +
-				(openNew.length > 1 ? ` (+${openNew.length - 1} more unnamed by any reply)` : "") + (namedNote ? ` - ◦ ${namedNote}` : ""),
+				(openNew.length > 1 ? ` (+${openNew.length - 1} more unnamed by any reply${newest})` : "") + meantNote + (namedNote ? ` - ◦ ${namedNote}` : ""),
 				[`unanswered:${openNew[0].name}`], letters)
 		} else if (legacyWaiting) {
 			row(`channel:${peer}`, WARN, `UNANSWERED - ${legacyOpen[0].name} arrived ` +
@@ -3882,6 +3892,37 @@ function proveRed() {
 	arm("channel: a peer message goes unanswered", "channel:peer", WARN,
 		() => writeFileSync(join(chIn, "question.md"), "asked\n"),
 		() => rmSync(join(chIn, "question.md"), { force: true }))
+
+	// THE LETTER THAT ASKED SAT BEHIND 33 RECEIPTS (12-20, LESSONS §29): the row named the oldest, and the 33 waited because their replies wrote a number where it reads a file name.
+	// One variable per read. Two letters -> the second is named with ITS age, the cause stays the first; one letter (control) -> no "newest"; an undated file older than it by its mtime, a letter
+	// dated next year, one a close named -> never "the newest". The same reply with the waiting letter's number -> that letter is named; with a number and a name no waiting letter carries, with
+	// that number inside prose, or sent before the letter came (controls) -> not a word; with the two right names (control) -> answered.
+	if (selected("channel: the newest unanswered letter, and a reply that gave its number")) {
+		const N1 = "2026-12-10-08h00-1-old.md", N2 = "2026-12-12-08h00-2-asks.md", inF = (n) => join(chIn, n), o = join(chOut, "2026-12-13-09h00-r.md"), o2 = join(chOut, "2026-12-12-09h00-r.md"), early = join(chOut, "2026-12-11-09h00-r.md")
+		const und = inF("q-undated.md"), ahead = inF(`${new Date().getFullYear() + 1}-01-05-08h00-9-ahead.md`), third = inF("2026-12-11-08h00-3-mid.md"), state = join(pkg, ".boot-state.json")
+		const put = (f, v) => writeFileSync(f, `---\nAnswers: ${v}\n---\n\ntext\n`), read = () => { const b = Date.now(), r = rowOf(run(true), "channel:peer"); return { ...r, b, a: Date.now() } }
+		const aged = (r, n, t) => { for (let x = r.b; x <= r.a + 500; x += 250) if (r.text.includes(`the newest ${n}, ${age(x - t)} ago)`)) return true; return false }
+		const T2 = new Date(2026, 11, 12, 8).getTime(), cause = (r, n) => JSON.stringify(r.causes) === JSON.stringify([`unanswered:${n}`]), silent = (r) => !/"Answers: /.test(r.text)
+		const said = `"Answers: 2" in out/2026-12-13-09h00-r.md: if that is ${N2}, write its file name there`
+		const L = {}, T = {}, want = (k, r, ok) => { T[k] = r; L[k] = ok }, st0 = existsSync(state) ? readFileSync(state, "utf8") : null
+		try {
+			writeFileSync(inF(N1), "x\n"); let r = read(); want("one.control", r, r.level === WARN && cause(r, N1) && !/the newest/.test(r.text) && silent(r))
+			writeFileSync(inF(N2), "x\n"); r = read(); want("two.newestNamed", r, r.level === WARN && cause(r, N1) && r.text.includes(`${N1} arrived `) && r.text.includes("(+1 more unnamed") && aged(r, N2, T2))
+			writeFileSync(und, "x\n"); utimesSync(und, new Date(2026, 11, 12, 7), new Date(2026, 11, 12, 7)); r = read(); rmSync(und); want("undated.older", r, cause(r, N1) && aged(r, N2, T2))
+			writeFileSync(ahead, "x\n"); r = read(); rmSync(ahead); want("ahead.passedOver", r, cause(r, N1) && r.text.includes("(+2 more") && aged(r, N2, T2))
+			writeFileSync(third, "x\n"); writeFileSync(state, JSON.stringify({ ...(st0 ? JSON.parse(st0) : {}), namedLetters: { "channel:peer": { [N2]: { at: "2026-12-12T09:00:00.000Z", why: "fixture" } } } })); r = read()
+			rmSync(third); if (st0 === null) rmSync(state); else writeFileSync(state, st0); want("named.passedOver", r, cause(r, N1) && r.text.includes("the newest 2026-12-11-08h00-3-mid.md, ") && r.text.includes(`${N2} NAMED at a close`))
+			put(o, "2"); r = read(); want("number.said", r, r.level === WARN && cause(r, N1) && r.text.includes(said) && !/there \(\+/.test(r.text))
+			put(o2, "2"); r = read(); rmSync(o2); want("number.newestReply", r, r.text.includes(`${said} (+1 more)`))
+			put(o, `${N1} 2`); r = read(); want("spaces.said", r, cause(r, N2) && r.text.includes(said))
+			put(o, "204, 2026-12-10-08h00-1-odl.md"); r = read(); want("noSuchLetter.control", r, r.level === WARN && silent(r))
+			put(o, "nothing (it follows 2 and 3) - 4 h"); r = read(); want("prose.control", r, r.level === WARN && silent(r))
+			rmSync(o); put(early, "2"); r = read(); rmSync(early); want("sentBefore.control", r, r.level === WARN && silent(r))
+			put(o, `${N1}, ${N2}, 2`); r = read(); want("right.control", r, r.level === OK && /^answered/.test(r.text) && silent(r))
+		} finally { for (const f of [inF(N1), inF(N2), und, ahead, third, o, o2, early]) rmSync(f, { force: true }); if (st0 === null) rmSync(state, { force: true }); else writeFileSync(state, st0) }
+		const LEGS = ["one.control", "two.newestNamed", "undated.older", "ahead.passedOver", "named.passedOver", "number.said", "number.newestReply", "spaces.said", "noSuchLetter.control", "prose.control", "sentBefore.control", "right.control"], red = LEGS.filter((k) => L[k] !== true)
+		ran--; assert("channel: the newest unanswered letter, and a reply that gave its number", red.length === 0, red.length ? red.map((k) => `RED ${k} -> ${T[k] ? `${LV[T[k].level]} "${T[k].text.slice(0, 260)}"` : "never read"}`).join("; ") : `${LEGS.length} reads, 5 of them controls`)
+	}
 
 	// THE DEFECT THIS ROW ACTUALLY HAD, and the arm above cannot see it. That one moves the
 	// newest in-file past the newest out-file, which the old mtime rule already caught. What
