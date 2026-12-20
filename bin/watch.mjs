@@ -367,7 +367,7 @@ function appendLog(root, rec) {
 	if (ls.length > LOG_LINES) { const tmp = `${p}.tmp-${process.pid}`; writeFileSync(tmp, ls.slice(-LOG_LINES).join("\n") + "\n"); renameSync(tmp, p) }
 }
 /** The source a state key belongs to (a record is forgotten only when ITS source was read well). A fault's name says it: a source, `turn:<agent>`, `asked <agent>`, `letters ...`/`letter ...`. */
-const SOURCE_OF = { mail: "inbox", letter: "letters", task: "tasks", badrow: "tasks", dialog: "who", norun: "who", usage: "usage", "usage-reset": "usage", memory: "memory" }
+const SOURCE_OF = { letter: "letters", dialog: "who", norun: "who", usage: "usage", "usage-reset": "usage" }   // the records the 10 min rule can touch: not the repeat pace (mail, a task, memory)
 const sourceOfKey = (k) => { const [h, n = ""] = String(k).split("|"); return h === "fault" ? (/^(turn:|asked )/.test(n) ? "who" : /^letters? /.test(n) ? "letters" : n) : SOURCE_OF[h] || null }
 const paceMs = (pace, repeatMs) => (pace === "slow" ? SLOW_MS : pace === "never" ? Infinity : repeatMs)
 /** Said already? Within its pace: `repeat` after repeatMin, `slow` after SLOW_MS, `never` while the record stands. A record in the FUTURE (a clock put back) is no record. */
