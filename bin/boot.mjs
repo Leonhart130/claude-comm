@@ -38,7 +38,7 @@
  * A21's import allowlist by design — and stays a short-lived process for exactly the
  * reason the bus does: nothing here lives long enough to leak.
  */
-import { readFileSync, writeFileSync, renameSync, closeSync, openSync, existsSync, readdirSync, statSync, lstatSync, utimesSync, mkdtempSync, mkdirSync, cpSync, copyFileSync, rmSync, symlinkSync, readlinkSync, chmodSync, accessSync, constants as fsConstants } from "node:fs"
+import { readFileSync, writeFileSync, renameSync, closeSync, openSync, existsSync, readdirSync, statSync, lstatSync, utimesSync, mkdtempSync, mkdirSync, cpSync, copyFileSync, rmSync, unlinkSync, symlinkSync, readlinkSync, chmodSync, accessSync, constants as fsConstants } from "node:fs"
 import { tmpdir, homedir } from "node:os"
 import { join, dirname, resolve, basename } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -436,6 +436,14 @@ function stampsOfLine(line, ref, ctx = { carry: null }) {
 	if (dates.length) { const l = dates[dates.length - 1]; ctx.carry = { y: l.y, mo: l.mo, d: l.d } }
 	return out
 }
+// Is there a `.git` - a folder, a file (a worktree), a link even to nothing - in `d` or in a folder above it, where git looks? `lstat`: a link to nothing is there. A folder that
+// cannot be looked into is not "there is none" (boot-greens fix 2 S1). A `.git` above a mount point, which git does not cross, counts too: that errs towards saying it.
+function dotGitFrom(d) {
+	for (d = resolve(d); ; d = dirname(d)) {
+		try { lstatSync(join(d, ".git")); return true } catch (e) { if (!e || (e.code !== "ENOENT" && e.code !== "ENOTDIR")) return true }
+		if (dirname(d) === d) return false
+	}
+}
 // STATUS.md's last commit time when the working copy IS that commit and it is older than the mtime, else null.
 // `unread` (boot-greens S4): a `git diff` that gave NO ANSWER (killed at its limit, or git refused: exit other than 0 or 1) is not "the copy differs" (exit 1, a null that is
 // right): it was pushed on this list, and the `stamps` row says the commit's side was not read, where it had turned from WARN to green by comparing against the mtime alone.
@@ -445,8 +453,9 @@ function stampsCommitBound(root, mtimeMs, unread) {
 		const git = (...a) => spawnSync("git", a, { cwd: root, encoding: "utf8", timeout: 3000, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, LC_ALL: "C" } })
 		const log = git("log", "-1", "--format=%ct", "--", "STATUS.md")
 		// A `log` with NO ANSWER (killed, no git, or an exit other than 0) is unread, as the diff's is below - except where git says there is nothing to read: no commit yet, or no repository here.
-		// "Not a git repository" is also what git says of a corrupt HEAD and of a `.git` it cannot open (measured), so it is quiet only where the root has no `.git` at all.
-		const said = String(log.stderr || ""), nothing = /does not have any commits yet/i.test(said) || (/not a git repository/i.test(said) && !existsSync(join(root, ".git")))
+		// "Not a git repository" is also what git says of a corrupt HEAD and of a `.git` it cannot open (measured), so it is quiet only where there is no `.git` at all, here or above (fix 2 S1).
+		// A limit: a branch whose ref file is gone reads "does not have any commits yet" too, and git cannot tell the two apart from this call.
+		const said = String(log.stderr || ""), nothing = /does not have any commits yet/i.test(said) || (/not a git repository/i.test(said) && !dotGitFrom(root))
 		if (log.status !== 0 && unread && (log.status === null || !nothing)) unread.push(log.status === null ? `git log did not answer${log.error && log.error.code ? ` (${log.error.code})` : ""}` : `git log exit ${log.status}`)
 		const t = log.status === 0 ? parseInt(log.stdout, 10) * 1000 : NaN
 		if (!(t > 0) || t >= mtimeMs) return null
@@ -4305,9 +4314,10 @@ function proveRed() {
 		writeFileSync(join(shimDir, "git"), `#!/bin/sh\ncase "$*" in *diff*--quiet*HEAD*STATUS.md*) exit 129;; esac\nexec '${realGit}' "$@"\n`, { mode: 0o755 })
 		const shimEnv = { ...env, PATH: `${shimDir}:${process.env.PATH}` }
 		// fix 1 S5 and S2: two more `git` shims, one dir each (PATH is the variable): a `diff` KILLED by a signal at once (`kill -TERM $$`: spawnSync gives status null, no wait - the state of a git that hit its limit),
-		// and a `log` refused (exit 129). Each lets every other git call through to the real one.
+		// and a `log` refused with git's own words for a broken repository (exit 128, fix 2 S2: a shim that prints nothing never reaches the code that reads them). Each lets every other git call through to the real one.
 		const gitShim = (name, line) => { const d = join(tmp, name); mkdirSync(d, { recursive: true }); writeFileSync(join(d, "git"), `#!/bin/sh\ncase "$*" in ${line} esac\nexec '${realGit}' "$@"\n`, { mode: 0o755 }); return { ...env, PATH: `${d}:${process.env.PATH}` } }
-		const killEnv = gitShim("reads-shim-kill", "*diff*--quiet*HEAD*STATUS.md*) kill -TERM $$;;"), logEnv = gitShim("reads-shim-log", "*log*-1*--format=%ct*STATUS.md*) exit 129;;")
+		const killEnv = gitShim("reads-shim-kill", "*diff*--quiet*HEAD*STATUS.md*) kill -TERM $$;;"), logEnv = gitShim("reads-shim-log", "*log*-1*--format=%ct*STATUS.md*) echo 'fatal: not a git repository (or any of the parent directories): .git' >&2; exit 128;;")
+		const noCommitEnv = gitShim("reads-shim-nocommit", "*log*-1*--format=%ct*STATUS.md*) echo \"fatal: your current branch 'main' does not have any commits yet\" >&2; exit 128;;")
 		const fieldProj = (g) => ({ hung: g.hung, row: rowIn(g, "field:proj"), rows: g.res.rows.filter((x) => x.label === "field:proj"), commRows: g.res.rows.filter((x) => x.label === "field:reads-commlink"), labels: g.res.rows.map((x) => x.label).filter((l) => /^field:/.test(l || "")) })
 		// S1: an agent's inbox at mode 000, and the whole `.comm/inbox` at mode 000: each was "0 pending", green. The mode is the variable.
 		if (!isRoot) L("inboxUnread", () => {
@@ -4369,6 +4379,7 @@ function proveRed() {
 		// was green in the red case. STATUS.md is committed at 12:34:56 with a stamp of 12h35 and its mtime is put at 12:50 (the idiom of the arm "stamps: STATUS.md's last commit
 		// bounds its write time"); the tree goes back to the fixture's commit and the mtime to its own.
 		L("stampsGit", () => {
+			const dg = join(pkg, ".git"), deadLink = (p) => loud(() => symlinkSync(join(tmp, "reads-no-such-git"), p), () => timed(["--stamps"], env), () => unlinkSync(p))
 			const cdate = "2026-12-20 12:34:56", later = new Date(2026, 11, 20, 12, 50, 0), st0 = statSync(sp), stampsOf = (g) => ({ hung: g.hung, row: rowIn(g, "stamps") })
 			try {
 				writeFileSync(sp, "# status\n\n## ▶ NEXT\n\n**▶ 2026-12-20 12h35 (relay).** do this first\n"); git2("add", "STATUS.md")
@@ -4377,7 +4388,11 @@ function proveRed() {
 				// fix 1 S5 (the diff KILLED, no wait) and S2 (the `log` refused): two more boots, the same commit and mtime, PATH the variable
 				return { ctl: stampsOf(timed(["--json", "--fast"], env)), red: stampsOf(timed(["--json", "--fast"], shimEnv)), killed: stampsOf(timed(["--json", "--fast"], killEnv)), logRefused: stampsOf(timed(["--json", "--fast"], logEnv)),
 					// fix 1 S4: the listing `--stamps` (the second reader of the same scan) prints what the row says, the control's the same line without it
-					listCtl: timed(["--stamps"], env), listRed: timed(["--stamps"], shimEnv) }
+					listCtl: timed(["--stamps"], env), listRed: timed(["--stamps"], shimEnv),
+					// fix 2, the real git, four listings and no boot: `.git` moved aside is the base state (no repository: quiet); then a `.git` that is a link to nothing, here and one
+					// folder up (git says "not a git repository" for each, and neither is "there is none"); last, the words of a repository with no commit (quiet)
+					...loud(() => renameSync(dg, dg + ".aside"), () => ({ listNone: timed(["--stamps"], env), listLink: deadLink(dg), listAbove: deadLink(join(dirname(pkg), ".git")) }), () => renameSync(dg + ".aside", dg)),
+					listNoCommit: timed(["--stamps"], noCommitEnv) }
 			} finally {
 				// fix 1 N6: the reset is read (the older arm's `g` throws); a failed one leaves the commit in the fixture for every later leg
 				const rs = git2("reset", "-q", "--hard", baseSha); quiet(() => utimesSync(sp, st0.atime, st0.mtime))
@@ -4503,6 +4518,7 @@ function proveRed() {
 		const sameRow = (a, b) => !!a && !!b && a.level === b.level && JSON.stringify(a.causes || []) === JSON.stringify(b.causes || [])
 		const noProj = /^field:reads-(bare|nocomm|commok|commok-real)$/
 		const inboxSaid = (r, name) => !!r && r.level >= WARN && (r.causes || []).includes(`inbox-unreadable:${name}`) && r.text.includes(`could not be read (${name}: EACCES)`)
+		const lateOf = (out) => +((/, late (\d+)/.exec(out) || [])[1] ?? NaN)
 		const budgetSays = (r, re) => !!r && r.level === WARN && re.test(r.text)
 		const is = (r, status, re) => !!r && r.status === status && re.test(r.out)
 		const ok = {
@@ -4547,8 +4563,12 @@ function proveRed() {
 				res.stampsGit.red.row.level === WARN && (res.stampsGit.red.row.causes || []).includes("stamps:commit-unread") && /whether STATUS\.md IS its last commit was NOT read \(git diff exit 129\)/.test(res.stampsGit.red.row.text) &&
 				// fix 1 S5: the diff KILLED (no answer, no exit code) is said; S2: a `log` that gives no answer is said, with the commit TIME as what was not read - neither is green
 				!res.stampsGit.killed.hung && res.stampsGit.killed.row.level === WARN && (res.stampsGit.killed.row.causes || []).includes("stamps:commit-unread") && /whether STATUS\.md IS its last commit was NOT read \(git diff did not answer\)/.test(res.stampsGit.killed.row.text) &&
-				!res.stampsGit.logRefused.hung && res.stampsGit.logRefused.row.level === WARN && (res.stampsGit.logRefused.row.causes || []).includes("stamps:commit-unread") && /STATUS\.md's last commit time was NOT read \(git log exit 129\)/.test(res.stampsGit.logRefused.row.text) &&
-				!res.stampsGit.listCtl.hung && !res.stampsGit.listRed.hung && res.stampsGit.listCtl.status === 0 && res.stampsGit.listRed.status === 0 && /^files \d+, stamps \d+, late \d+/.test(res.stampsGit.listCtl.out) && !/COMMIT UNREAD/.test(res.stampsGit.listCtl.out) && /, COMMIT UNREAD \(git diff exit 129\)/.test(res.stampsGit.listRed.out),
+				!res.stampsGit.logRefused.hung && res.stampsGit.logRefused.row.level === WARN && (res.stampsGit.logRefused.row.causes || []).includes("stamps:commit-unread") && /STATUS\.md's last commit time was NOT read \(git log exit 128\)/.test(res.stampsGit.logRefused.row.text) &&
+				!res.stampsGit.listCtl.hung && !res.stampsGit.listRed.hung && res.stampsGit.listCtl.status === 0 && res.stampsGit.listRed.status === 0 && /^files \d+, stamps \d+, late \d+/.test(res.stampsGit.listCtl.out) && !/COMMIT UNREAD/.test(res.stampsGit.listCtl.out) && /, COMMIT UNREAD \(git diff exit 129\)/.test(res.stampsGit.listRed.out) &&
+				// fix 2: a `.git` that is a link to nothing, here or above, is said; no `.git` at all and a repository with no commit are quiet. In all four the stamp the control counts
+				// late (ahead of the commit, behind the mtime) is not: the commit's time was not used, so the state was in place (a shim that no longer fires would leave the count alone)
+				["listNone", "listLink", "listAbove", "listNoCommit"].every((k) => !res.stampsGit[k].hung && res.stampsGit[k].status === 0 && /^files \d+, stamps \d+, late \d+/.test(res.stampsGit[k].out) && lateOf(res.stampsGit[k].out) === lateOf(res.stampsGit.listCtl.out) - 1) &&
+				["listLink", "listAbove"].every((k) => /, COMMIT UNREAD \(git log exit 128\)/.test(res.stampsGit[k].out)) && ["listNone", "listNoCommit"].every((k) => !/COMMIT UNREAD/.test(res.stampsGit[k].out)),
 			cmFifo: !!res.cmFifo && !res.cmFifo.hung && budgetSays(res.cmFifo.row, /CLAUDE\.md is here and cannot be read \(ENOTREG: not a regular file\)/),
 			// 2: STATUS.md a FIFO: no hang, the row and the close name it (what it is, not chmod, not namei); `leak` says it was not read, in time
 			stFifo: !!res.stFifo && !res.stFifo.boot.hung && res.stFifo.boot.row.level === RED && /UNREADABLE \(ENOTREG\)/.test(res.stFifo.boot.row.text) && /it is a FIFO/.test(res.stFifo.boot.row.text) && !/chmod|namei/.test(res.stFifo.boot.row.text),
@@ -4623,7 +4643,7 @@ function proveRed() {
 			(res.inboxUnread ? `; inbox 000: agent -> ${JSON.stringify(res.inboxUnread.agent.row.causes || [])}, whole -> ${JSON.stringify(res.inboxUnread.whole.row.causes || [])}; letters: control ${LV[res.inboxUnread.ctl2.row.level]} ${JSON.stringify(res.inboxUnread.ctl2.row.causes || [])}, a letter gone -> ${LV[res.inboxUnread.gone.row.level]} ${JSON.stringify(res.inboxUnread.gone.row.causes || [])}, stat refused -> ${JSON.stringify(res.inboxUnread.stat.row.causes || [])}, whole a link -> ${JSON.stringify(res.inboxUnread.wholeLink.row.causes || [])}` : "") +
 			(res.cfgGone ? `; config gone: link -> ${res.cfgGone.link.rows.length} row(s) ${JSON.stringify(res.cfgGone.link.row.causes || [])}, .comm 000 -> ${res.cfgGone.closed.rows.length} row(s) ${JSON.stringify(res.cfgGone.closed.row.causes || [])}, no-project folders with a row: ${[res.cfgGone.link, res.cfgGone.closed, res.cfgGone.noBus].flatMap((r) => r.labels).filter((l) => noProj.test(l)).length}, .comm a link to nothing -> ${res.cfgGone.link.commRows.length} row(s) ${JSON.stringify((res.cfgGone.link.commRows[0] || {}).causes || [])}, beside a missing bus -> ${LV[res.cfgGone.noBus.row.level]} ${JSON.stringify(res.cfgGone.noBus.row.causes || [])}` : "") +
 			(res.whoSilent ? `; who refused: ${JSON.stringify(res.whoSilent.red.row.causes || [])}, beside a stale bus: ${res.whoSilent.stale.rows.length} row(s) ${JSON.stringify(res.whoSilent.stale.row.causes || [])}${res.whoPending ? `, with a letter waiting: ${JSON.stringify(res.whoPending.row.causes || [])}` : ""}` : "") +
-			(res.stampsGit ? `; stamps with git diff refused: ${LV[res.stampsGit.red.row.level]} ${JSON.stringify(res.stampsGit.red.row.causes || [])} (control ${LV[res.stampsGit.ctl.row.level]} ${JSON.stringify(res.stampsGit.ctl.row.causes || [])}); diff killed: ${LV[res.stampsGit.killed.row.level]} ${JSON.stringify(res.stampsGit.killed.row.causes || [])}; log refused: ${LV[res.stampsGit.logRefused.row.level]} ${JSON.stringify(res.stampsGit.logRefused.row.causes || [])}; --stamps: ${/COMMIT UNREAD[^\n]*/.exec(res.stampsGit.listRed.out)?.[0] ?? "no COMMIT UNREAD clause"}` : "") +
+			(res.stampsGit ? `; stamps with git diff refused: ${LV[res.stampsGit.red.row.level]} ${JSON.stringify(res.stampsGit.red.row.causes || [])} (control ${LV[res.stampsGit.ctl.row.level]} ${JSON.stringify(res.stampsGit.ctl.row.causes || [])}); diff killed: ${LV[res.stampsGit.killed.row.level]} ${JSON.stringify(res.stampsGit.killed.row.causes || [])}; log refused: ${LV[res.stampsGit.logRefused.row.level]} ${JSON.stringify(res.stampsGit.logRefused.row.causes || [])}; --stamps: ${/COMMIT UNREAD[^\n]*/.exec(res.stampsGit.listRed.out)?.[0] ?? "no COMMIT UNREAD clause"}; said with no .git / a dead link / a dead link above / no commit: ${["listNone", "listLink", "listAbove", "listNoCommit"].map((k) => /COMMIT UNREAD/.test(res.stampsGit[k].out)).join(" ")} (want false true true false)` : "") +
 			// S1: what `idxKept` read
 			(res.idxKept ? `; the index after a boot with STATUS.md's mtime moved: ${res.idxKept.kept ? "not written" : "REWRITTEN"}${res.idxKept.asked ? "" : " (but that boot printed no tree row or no stamps row: it did not ask git)"}` : ""))
 	}
