@@ -371,7 +371,7 @@ export function watchLook(root, cfg, withTasks = false) {
 	try { named(cfg.leader) } catch (e) { out.faults.unshift(`"leader": ${e.message}`); return out }
 	if (!own(cfg.agents, cfg.leader)) { out.faults.unshift(`"leader": '${cfg.leader}' is not on the roster (${Object.keys(cfg.agents).join(", ")})`); return out }   // its lock is not the one a watch started here would take
 	out.lock = readWatch(root, cfg.leader)
-	if (!out.faults.length && !sourcesOn(cfg, cfg.leader).length) out.faults.push('every source is off: the watch would never end (a key left out is that source off; "tasks" and "letters" are the leader\'s)')   // the start refuses it: `sourcesOn` is its own function
+	if (!out.faults.length && !sourcesOn(cfg, cfg.leader).length) out.faults.push('every source is off, so it would never end: add "tasks", "unreadMin", "stuckMin", "memoryMb" or "keepAliveS"')   // the start refuses it: `sourcesOn` is its own function
 	if (withTasks && out.lock.state === "none" && !out.faults.length && own(cfg.watch, "tasks")) {
 		try {
 			const tp = resolve(root, cfg.watch.tasks)
