@@ -27,7 +27,7 @@
  * ONE WAKE says everything that is true and not yet said, up to 10 causes: the first in full, then (+N more: <kind> <name>, ..., K more at the next start), then the note. ONLY what the
  * line names is marked as said; the rest is said by the next launch. A record of the slow or never pace whose cause is no longer true (its source read well) is forgotten after 10 min, at
  * every pass (one of the repeat pace ends by itself at repeatMin); a NOT RUNNING record goes at once when the agent is seen running.
- * The state keeps the session that heard the last wake: from another one, and that one gone, EVERY record of the last hour is dropped (said again). A usage window RESET is the one exception:
+ * The state keeps the session that heard the last wake: from another one, and that one gone, EVERY record of the last 12 hours is dropped (said again). A usage window RESET is the one exception:
  * what makes it true was deleted when it was said, so it is not said again. A relay types /clear in the SAME process: nothing is said again to the fresh context.
  * EXIT CODES. 0 a cause (its line on stdout) · 1 an internal error · 3 the keep-alive · 4 a source that could not be read on two passes in a row (an ITEM of it - a letters folder, a link,
  * one agent's requests or turn - alone, said again only after 2 h; a whole source after "repeatMin"; the other sources going on, and every line then ends with [not read: <source> (<code>)]), or a setting gone bad during the watch ·
@@ -63,7 +63,7 @@ const STALE_USAGE_MS = 2 * 3_600_000  // a reading this old while an agent works
 const NAMED_MAX = 10                  // a line names at most this many causes; only the named are marked as said, the rest is said by the next launch
 const SLOW_MS = 2 * 3_600_000         // the slow pace: a dialog, an agent not running and a fault of one item are said again only this often
 const GONE_MS = 10 * 60_000           // a record (not of the repeat pace) whose cause has not been true for this long (its source read well) is forgotten
-const HEARD_MS = 3_600_000            // records this young, said to a session that is gone since, are said again
+const HEARD_MS = 12 * 3_600_000       // records this young, said to a session that is gone since, are said again
 const PASS_GAP_MS = 5 * 60_000        // a state whose last pass is older than this forgets what it had seen unreadable / not running
 const WINDOWS = [["session", "five_hour"], ["week", "seven_day"]]   // usage.mjs's (not exported there)
 const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k)
@@ -232,7 +232,8 @@ function classify(s) {
 	if (T.some((t) => t.state === "busy")) return { cls: "busy" }
 	const odd = T.find((t) => t.state === null && t.status !== "waiting" && t.status !== "shell")
 	if (!T.length || odd) return { cls: "unreadable", why: (odd || {}).why || "its runtime says nothing of its turn" }
-	if (T.some((t) => t.status === "waiting")) { const times = T.map((t) => t.since).filter(Number.isFinite); return { cls: "dialog", since: times.length ? Math.max(...times) : null } }
+	const waiting = T.filter((t) => t.status === "waiting")
+	if (waiting.length) { const times = waiting.map((t) => t.since).filter(Number.isFinite); return { cls: "dialog", since: times.length ? Math.min(...times) : null } }
 	return { cls: "quiet" }
 }
 /** The agents of the project, as the one watch of `me` sees them: stopped on a dialog; unreadable or not running for UNSEEN_MS with a request open. An idle agent, or one in `shell`, is
@@ -252,7 +253,7 @@ function agentCauses(root, cfg, w, who, me, st, now, item) {
 				if (!rq.length) return []
 				const since = seen(a, "norun")
 				if (now - since < UNSEEN_MS) return []
-				return [{ kind: "NOT RUNNING", pace: "slow", key: `norun|${a}|${oldest}`, short: safe(a), thing: `'${safe(a)}' has not been running since ${hm(since)}, and a request from ${askers} has been open since ${hm(oldest)}`, since: null }]
+				return [{ kind: "NOT RUNNING", pace: "slow", key: `norun|${a}|${oldest}`, short: safe(a), thing: `'${safe(a)}' has been seen not running since ${hm(since)}, and a request from ${askers} has been open since ${hm(oldest)}`, since: null }]
 			}
 			if (c.cls === "unreadable") {
 				if (!rq.length) return []
@@ -422,7 +423,6 @@ if (isEntry) {
 	if (cfg.watch === undefined) die(`.comm/config.json has no "watch", so nothing is watched. Write one, for instance:\n  ${WRITE_THIS}\nnothing was done`)
 	const f0 = faults(cfg)
 	if (f0.length) die(`.comm/config.json: ${f0.join("; ")} - nothing was done`)
-	if (own(cfg.watch, "letters")) for (const f of cfg.watch.letters) { let ok = false; try { ok = statSync(folderOf(root, f)).isDirectory() } catch {} ; if (!ok) die(`"watch" "letters": ${JSON.stringify(f)} is not a folder that can be read - nothing was done`) }
 
 	// WHO IT IS comes from the session above it (team.mjs's callerOf: a session a session started is refused), never from an argument.
 	if (!callerOf(null).session) die("it runs as a command of a session (a `claude` above this process), and none is: no one to wake - nothing was done")
@@ -448,7 +448,7 @@ if (isEntry) {
 	const onDisk = JSON.stringify({ ...st, pass: 0 }), passOnDisk = st.pass
 	// what was seen unreadable or not running by an EARLIER watch, a while ago, is not a first sighting for this one
 	if (!(Number.isFinite(st.pass) && st.pass <= t0 && t0 - st.pass <= PASS_GAP_MS)) st.unseen = {}
-	// what was said to a session that is GONE since (the last wake went to it) is said again: EVERY record of the last hour, whatever its pace, is dropped. The same session, or one alive: nothing.
+	// what was said to a session that is GONE since (the last wake went to it) is said again: EVERY record of the last 12 hours, whatever its pace, is dropped. The same session, or one alive: nothing.
 	if (st.heard && (processState(st.heard) === "gone" || isZombie(st.heard.pid)))
 		for (const [k, e] of Object.entries(st.said)) if (t0 - e.at < HEARD_MS) delete st.said[k]
 	st.heard = session
