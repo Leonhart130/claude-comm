@@ -345,7 +345,7 @@ const isZombie = (pid) => { try { const t = readFileSync(`/proc/${pid}/stat`, "u
 /** Its own file only: a watch taken over (its session was gone) must not remove the one that took it. */
 const releaseLock = (root, agent) => { const p = join(watchDir(root), `${named(agent)}.json`); try { if (JSON.parse(readFileSync(p, "utf8")).pid === process.pid) rmSync(p) } catch {} }
 // ── what boot says about the watch (bin/boot.mjs prints it; the rules stay here) ─────────────────────────────────────
-/** The lock file of `agent`, read as DATA for boot: { state: "live", rec } | { state: "none", dead?: rec (a record whose process or session is gone) } | { state: "unreadable", code }.
+/** The lock file of `agent`, read as DATA for boot: { state: "live", rec } | { state: "none" } (no file, or a record whose process or session is gone) | { state: "unreadable", code }.
  *  A lock that cannot be read is NEVER "none" (LESSONS form E): an unreadable path, a link to nothing, a file that is not a file, text that is not JSON, a record that cannot be judged. */
 export function readWatch(root, agent) {
 	let p
@@ -359,15 +359,16 @@ export function readWatch(root, agent) {
 	let rec
 	try { rec = JSON.parse(readFileSync(p, "utf8")) } catch (e) { return { state: "unreadable", code: e.code || "EJSON" } }
 	if (!isObj(rec) || processState(rec) === "unknown") return { state: "unreadable", code: "ESHAPE" }
-	return watchAlive(rec) ? { state: "live", rec } : { state: "none", dead: rec }
+	return watchAlive(rec) ? { state: "live", rec } : { state: "none" }
 }
-/** Everything boot says of a project: null when its config has no "watch" (not a word). Otherwise { agent (the leader: the watch is its), faults (what the watch would refuse, one sentence each; a leader the watch
- *  cannot take is the first, in `named`'s own words), lock (`readWatch`; null when there is no usable leader: no file called `undefined.json` is read) }, and, only when `withTasks` and no watch is alive, `tasks`:
+/** Everything boot says of a project: null when its config has no "watch" (not a word). Otherwise { agent (the leader: the watch is its), faults (what the watch would refuse, one sentence each; first a config with no
+ *  "agents", or a leader the watch cannot take, in `named`'s own words), lock (`readWatch`; null when there is no usable leader: no file called `undefined.json` is read) }, and, only when `withTasks` and no watch is alive, `tasks`:
  *  what `tasksCauses` itself answers (the function the watch calls: due tasks AND bad rows; never a second reading of the file) or { code } when it cannot. A tasks path that is not a file is never read (a FIFO would be waited on). */
 export function watchLook(root, cfg, withTasks = false) {
 	if (!isObj(cfg) || !own(cfg, "watch")) return null
 	const out = { agent: cfg.leader, faults: faults(cfg), lock: null }
-	try { named(cfg.leader) } catch (e) { out.faults.unshift(e.message); return out }
+	if (!isObj(cfg.agents)) { out.faults.unshift('the config has no "agents"'); return out }   // `readCfg` refuses it too
+	try { named(cfg.leader) } catch (e) { out.faults.unshift(`"leader": ${e.message}`); return out }
 	out.lock = readWatch(root, cfg.leader)
 	if (withTasks && out.lock.state === "none" && !out.faults.length && own(cfg.watch, "tasks")) {
 		try {
