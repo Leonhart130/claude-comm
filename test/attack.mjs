@@ -17847,8 +17847,10 @@ console.log(JSON.stringify(out))
 		const gone = async (label, dies, withDue) => { const w = world(label, { tasks: "TASKS.tsv", keepAliveS: KEEP2 }); writeFileSync(join(w.P, "TASKS.tsv"), "# nothing due\n")
 			const r = await w.run(EVERY, { afterMs: 150, during: (w2, np, sh) => { if (withDue) due(w2); if (dies) kill(w2, np, sh) } }); return { w, r } }
 		const takeover = async (label, dies) => { const w = world(label, { keepAliveS: 2 }); let w1node = null
-			const p1 = w.run(["--every", "1"], { afterMs: 150, during: (w2, np, sh) => { w1node = np; if (dies) kill(w2, np, sh) } })
-			await sleep(500); const p2 = w.run(EVERY); const r1 = await p1
+			let killed = false   // the second watch starts after the first one's session was killed (or spared): never on a timer a loaded machine can outrun
+			const p1 = w.run(["--every", "1"], { afterMs: 150, during: (w2, np, sh) => { w1node = np; if (dies) kill(w2, np, sh); killed = true } })
+			for (let i = 0; i < 1500 && !killed; i++) await sleep(10)
+			await sleep(150); const p2 = w.run(EVERY); const r1 = await p1
 			let lockAfter = null; try { lockAfter = JSON.parse(readFileSync(join(w.P, ".comm", "watch", "leader.json"), "utf8")) } catch {}
 			const lockAlive = !!lockAfter && existsSync(`/proc/${lockAfter.pid}`); const r2 = await p2; return { w, r1, r2, w1node, lockAfter, lockAlive } }
 		const ownSession = async () => { const w = world("ownSession", { keepAliveS: 2 }), h = await hosted(w).ready(); h.go(1, WATCH(w))
