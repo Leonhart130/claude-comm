@@ -38,7 +38,7 @@
  * A21's import allowlist by design — and stays a short-lived process for exactly the
  * reason the bus does: nothing here lives long enough to leak.
  */
-import { readFileSync, writeFileSync, renameSync, closeSync, openSync, existsSync, readdirSync, statSync, utimesSync, mkdtempSync, mkdirSync, cpSync, copyFileSync, rmSync, symlinkSync, readlinkSync, chmodSync, accessSync, constants as fsConstants } from "node:fs"
+import { readFileSync, writeFileSync, renameSync, closeSync, openSync, existsSync, readdirSync, statSync, lstatSync, utimesSync, mkdtempSync, mkdirSync, cpSync, copyFileSync, rmSync, symlinkSync, readlinkSync, chmodSync, accessSync, constants as fsConstants } from "node:fs"
 import { tmpdir, homedir } from "node:os"
 import { join, dirname, resolve, basename } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -437,7 +437,9 @@ function stampsOfLine(line, ref, ctx = { carry: null }) {
 	return out
 }
 // STATUS.md's last commit time when the working copy IS that commit and it is older than the mtime, else null.
-function stampsCommitBound(root, mtimeMs) {
+// `unread` (boot-greens S4): a `git diff` that gave NO ANSWER (killed at its limit, or git refused: exit other than 0 or 1) is not "the copy differs" (exit 1, a null that is
+// right): it was pushed on this list, and the `stamps` row says the commit's side was not read, where it had turned from WARN to green by comparing against the mtime alone.
+function stampsCommitBound(root, mtimeMs, unread) {
 	try {
 		const git = (...a) => spawnSync("git", a, { cwd: root, encoding: "utf8", timeout: 3000, stdio: ["ignore", "pipe", "ignore"] })
 		const log = git("log", "-1", "--format=%ct", "--", "STATUS.md")
@@ -447,7 +449,9 @@ function stampsCommitBound(root, mtimeMs) {
 		// date, and a plain `git diff` then takes `.git/index.lock` and REWRITES the index of the repo boot reports on (and holds the lock for as long as it waits).
 		// `--no-optional-locks` does not stop that write (measured); this setting does, with the same answer (git 2.53.0: exit 0, the index's inode, mtime and bytes
 		// unchanged; exit 1 when the bytes differ). The arm's leg `idxKept` reddens if a boot writes the index again.
-		return git("-c", "diff.autoRefreshIndex=false", "diff", "--quiet", "HEAD", "--", "STATUS.md").status === 0 ? t : null
+		const d = git("-c", "diff.autoRefreshIndex=false", "diff", "--quiet", "HEAD", "--", "STATUS.md")
+		if (d.status !== 0 && d.status !== 1 && unread) unread.push(d.status === null ? "git diff did not answer" : `git diff exit ${d.status}`)
+		return d.status === 0 ? t : null
 	} catch { return null }
 }
 // A DOCUMENT READ THAT CANNOT HANG (boot-reads-why, 2026-12-19; REVIEW-1 N1 of status-unreadable, measured: STATUS.md as a FIFO, no output
@@ -463,7 +467,7 @@ function readDoc(p, enc) {
 }
 // Walk exchange/ and read STATUS.md. Never throws; `unreadable` lists what could not be read, `noExchange` / `noStatus` say there is none.
 function scanStamps(root) {
-	const files = [], unreadable = [], res = { files: 0, stamps: 0, late: [], unreadable, noExchange: false, noStatus: false }
+	const files = [], unreadable = [], res = { files: 0, stamps: 0, late: [], unreadable, commitUnread: [], noExchange: false, noStatus: false }
 	const note = (p, e, why) => unreadable.push({ path: p.slice(root.length + 1) || p, why: why || (e && e.code) || "?" })
 	const walk = (d, depth) => {
 		if (depth > 12) { note(d, null, "deeper than 12 levels"); return }
@@ -481,7 +485,7 @@ function scanStamps(root) {
 		let st, txt
 		try { st = statSync(f.p); txt = readDoc(f.p, "utf8") } catch (e) { if (f.always && e && e.code === "ENOENT") res.noStatus = true; else note(f.p, e); continue }
 		res.files++
-		const bound = f.always ? stampsCommitBound(root, st.mtimeMs) : null, ref = bound ?? st.mtimeMs, ctx = { carry: null }
+		const bound = f.always ? stampsCommitBound(root, st.mtimeMs, res.commitUnread) : null, ref = bound ?? st.mtimeMs, ctx = { carry: null }
 		for (const [i, l] of txt.split("\n").entries()) {
 			if (!STAMP_LINE.test(l)) continue
 			for (const s of stampsOfLine(l, ref, ctx)) {
@@ -530,7 +534,8 @@ const noteWords = (n) => {
 const sha = (p) => { try { return createHash("sha256").update(readDoc(p)).digest("hex").slice(0, 12) } catch { return null } }
 const git = (...a) => {
 	// A LIMIT OF 5 s (CHECK-fix2 S2; it had none, and a comment saying git "does not open a non-regular file", which is false): with STATUS.md or `.gitignore` a FIFO,
-	// `status --porcelain`, `ls-files` and `log` return at once, but with `.git/info/exclude` or `.gitattributes` a FIFO `status` BLOCKS (measured, killed at 2 s). A null answer
+	// `status --porcelain`, `ls-files` and `log` return at once, but with `.git/info/exclude` or `.gitattributes` a FIFO `status` BLOCKS (measured, killed at 2 s) - and so does `git diff`
+	// (CHECK-fix5 N1: `log`, `rev-list` and `ls-files` still return in 9-12 ms), which `stampsCommitBound` asks with a limit of 3 s of its own. A null answer
 	// is a command that gave none: callers must not read it as "nothing to report" (the `tree` row says the count is not known).
 	// 🔴 ENDED WITH THE DEFAULT SIGNAL (SIGTERM), NEVER SIGKILL (CHECK-fix3 B1; fix 3 had SIGKILL here). `git status` takes `.git/index.lock` BEFORE it reads the exclude
 	// file and drops it at the end; a git that is SIGKILLed cannot remove it. Measured on git 2.53.0 (by the check and by its disposition), `.git/info/exclude` a FIFO,
@@ -1101,9 +1106,12 @@ const nestedSaid = (away) => `nested: ${away.map((x) => `${x.folder} ${x.kind ==
 // project had NONE, and a project whose `.claude/settings.json` (or the kit's CHANGELOG.md) is a FIFO blocked the whole boot in the installer. 5 s is the limit every other
 // per-project child has (a normal check takes ~0.2 s, measured): the SessionStart hook is killed at 20 s and prints nothing before the end, so one silent project must not
 // be able to use that up (15 s of this, then `comm who`'s 5 s, was 20 s for ONE project). A project whose `.comm/config.json` is not a file is not asked at all (field loop).
-// THE HOOK'S 20 s ARE STILL NOT SAFE (CHECK-fix4 N3; named, not built). On a quiet machine (a fast boot: ~3.8 s) three such 5 s waits fit and four do not. Under load,
-// where the check's brief puts a fast boot at 18 s, ONE wait - a silent project, or a `git status` that gives no answer - ends past the limit: the session gets no
-// report. That is still better than no limit (boot never returned). One deadline for the whole boot would close it; a smaller limit per child would not.
+// THE HOOK'S 20 s ARE STILL NOT SAFE (CHECK-fix4 N3; named, not built). The sums (CHECK-fix5 N1: the first version of this comment counted three waits of 5 s and no more):
+// a fast boot is ~3.8 s, and three 5 s waits ALONE would end at ~18.8 s. But a `.git/info/exclude` that is a FIFO blocks `git diff` as well as `git status` (each killed at its
+// limit, measured), and when STATUS.md is newer than its commit that one file costs 3 s (the diff) + 5 s (the status) = 8 s: the exclude file alone ends at ~12 s, with ONE silent
+// project at ~17 s, with TWO at ~22 s - past the limit. So three reads that each wait their limit do NOT fit in 20 s when one of them is the exclude file; three 5 s waits fit only
+// when none of them is. Under load, where the check's brief puts a fast boot at 18 s, ONE wait - a silent project, or a `git status` that gives no answer - ends past the limit:
+// the session gets no report. That is still better than no limit (boot never returned). One deadline for the whole boot would close it; a smaller limit per child would not.
 // A CONSTANT (CHECK-fix3 S2): `CLAUDE_COMM_BOOT_CHECK_MS` could shorten it and only the arm set it (2 s). That was three times the slowest check measured on a loaded
 // machine (662 ms), so a slow check could redden the arm for the installer; and no leg tested the default. The arm now waits the real 5 s (leg `setFifo` asks for
 // "did not answer in 5 s"), nothing else read the variable, and it is gone. Of the children boot waits for, the others have a limit of their own
@@ -1491,7 +1499,17 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	const fieldProjects = []   // { path, label }
 	let fieldErr = null
 	{
-		const isProject = (d) => existsSync(join(d, ".comm", "config.json"))
+		// boot-greens S2 (CHECK-fix5 S2): `existsSync` is false for a config that is a DANGLING LINK and for one behind a `.comm` at mode 000, and such a project had NO ROW at all.
+		// A project is also a folder whose `.comm` is there and whose config the stat cannot answer for any reason but "nothing there": a link (lstat sees it), EACCES, ELOOP.
+		// A folder with no `.comm`, or a `.comm` with no config.json (ENOENT), or a `.comm` that is a file (ENOTDIR) stays no project, and has no row: the positive control.
+		const isProject = (d) => {
+			const c = join(d, ".comm", "config.json")
+			if (existsSync(c)) return true
+			try { lstatSync(c); return true } catch (e) {
+				if (!e || e.code === "ENOENT" || e.code === "ENOTDIR") return false
+				try { lstatSync(join(d, ".comm")); return true } catch { return false }
+			}
+		}
 		let top = []
 		const codeOf = (e) => (e && e.code) || (e && e.message) || "unknown error"
 		const bad = (a, call, e) => { scanBad.push(`${a} (${call}: ${codeOf(e)})`); scanBadPaths.push(a) }
@@ -1579,8 +1597,8 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// R9: a null repoBus used to DISABLE the comparison, so the row printed the
 		// reassuring "bus current" having compared nothing - a void probe standing behind
 		// a working one, since the installer happens to fail on the same condition.
-		let installed = []
-		try { installed = readdirSync(join(p, ".comm", "bin")).filter((f) => f.endsWith(".mjs")).sort() } catch {}
+		let installed = [], binErr = null   // boot-greens S2: why `.comm/bin` could not be listed (a `.comm` that cannot be searched), else null
+		try { installed = readdirSync(join(p, ".comm", "bin")).filter((f) => f.endsWith(".mjs")).sort() } catch (e) { if (e && e.code !== "ENOENT") binErr = e.code || "?" }
 		const uncomparable = installed.filter((f) => repoHash(f) === null)
 		const staleFiles = installed.filter((f) => repoHash(f) !== null && sha(join(p, ".comm", "bin", f)) !== repoHash(f))
 		// An empty directory must not read as "everything matches": the bus is the file
@@ -1600,8 +1618,22 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// installer refuses at once and main's row was RED ("install --check refused"): RED here too - a guard that was red does not become a warning. And RED with the
 		// bus's own words and cause when the installed bus is stale, empty or uncompared (N2: RED before this check existed, then WARN with no word of it).
 		// NOT restored (named): what main's row also said of such a project without needing its config - letters pending, claims, restart notes.
-		let cfgKind = ""
-		try { const st = statSync(join(p, ".comm", "config.json")); if (!st.isFile()) cfgKind = st.isDirectory() ? "a directory" : docKind(st) } catch {}
+		// boot-greens S2: a config that cannot be STAT'ed is said too, with a cause of its own (`config-unreachable`): a link to nothing (`cfgKind`), or any other refusal (`cfgReach`,
+		// its code: a `.comm` at mode 000). WARN, as the FIFO is: new rows, main printed none. RED only with a stale bus (as every row here) - and when `.comm` itself cannot be
+		// searched the bus was not compared at all, and the row says so rather than "NOTHING INSTALLED".
+		let cfgKind = "", cfgReach = ""
+		try { const st = statSync(join(p, ".comm", "config.json")); if (!st.isFile()) cfgKind = st.isDirectory() ? "a directory" : docKind(st) } catch (e) {
+			const code = (e && e.code) || "?"
+			if (code === "ENOENT") { try { lstatSync(join(p, ".comm", "config.json")); cfgKind = "a link to nothing" } catch {} }
+			else if (code !== "ENOTDIR") cfgReach = code
+		}
+		if (cfgKind === "a link to nothing" || cfgReach) {
+			const blind = !!binErr
+			row(`field:${name}`, !blind && busStale !== false ? RED : WARN,
+				`\`.comm/config.json\` ${cfgReach ? `cannot be reached (${cfgReach})` : "is a link to nothing, not a file"} - nothing in ${name} was asked (\`install --check\` and \`comm who\` read it): restore it - ${blind ? `the installed bus was not compared (\`.comm/bin\` ${binErr})` : busSaid}`,
+				["config-unreachable", ...(blind ? [] : busCauses)])
+			continue
+		}
 		if (cfgKind) {
 			row(`field:${name}`, busStale !== false || cfgKind !== "a FIFO" ? RED : WARN, `\`.comm/config.json\` is ${cfgKind}, not a file - nothing in ${name} was asked (\`install --check\` and \`comm who\` read it${cfgKind === "a FIFO" ? " and would wait" : ""}): restore it - ${busSaid}`,
 				["config-not-file", ...busCauses])
@@ -1652,10 +1684,13 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		const perDir = new Map()
 		const ibx = join(p, ".comm", "inbox")
 		const unannounced = new Map()
+		// boot-greens S1 (CHECK-fix5 S1): an inbox that cannot be listed was `continue`d, and the whole `.comm/inbox` fell to a bare catch: both read "0 pending", green.
+		// Said now, with the code. Not said: a name that is gone (ENOENT) or that is a file (ENOTDIR) - there is no mail to count there, and main was silent about it too.
+		const inboxBad = []
 		try {
 			for (const a of readdirSync(ibx)) {
 				let files = []
-				try { files = readdirSync(join(ibx, a)) } catch { continue }
+				try { files = readdirSync(join(ibx, a)) } catch (e) { if (e && e.code !== "ENOENT" && e.code !== "ENOTDIR") inboxBad.push({ name: a, code: e.code || "?" }); continue }
 				for (const f of files) {
 					if (!f.endsWith(".json")) continue
 					pending++
@@ -1670,7 +1705,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 					if (!oldest || mt < oldest) oldest = mt
 				}
 			}
-		} catch {}
+		} catch (e) { if (!(e && e.code === "ENOENT")) inboxBad.push({ name: ".comm/inbox", code: (e && e.code) || "?" }) }
 		let last = null
 		try {
 			const lines = readDoc(join(p, ".comm", "log.jsonl"), "utf8").trim().split("\n")
@@ -1729,9 +1764,9 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// this project has now shipped three times. One spawn per field project per boot,
 		// which is what the condition is worth: it is silent, it is live, and the sender gets
 		// a success either way.
-		let shared = [], stranded = [], strandedNames = [], unaddressable = [], busAnswered = false, liveNames = []
+		let shared = [], stranded = [], strandedNames = [], unaddressable = [], busAnswered = false, liveNames = [], whoRes = null
 		try {
-			const w = spawnSync("node", [join(p, ".comm", "bin", "comm.mjs"), "who", "--json"],
+			const w = whoRes = spawnSync("node", [join(p, ".comm", "bin", "comm.mjs"), "who", "--json"],
 				{ cwd: p, encoding: "utf8", timeout: 5000 })
 			const ag = JSON.parse(w.stdout).agents || {}
 			busAnswered = true
@@ -1762,7 +1797,12 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 			const strandedE = Object.entries(ag).filter(([, v]) => (v && v.pending) > 0 && !((v && v.pids) || []).length)
 			stranded = strandedE.map(([name, v]) => `${name} (${v.pending})`)
 			strandedNames = strandedE.map(([name]) => name)
-		} catch { /* the bus not answering is already the DRIFT/STALE half of this row */ }
+		} catch { /* the bus not answering: said below, whatever the count of letters (boot-greens S3) */ }
+		// boot-greens S3 (CHECK-fix5 S3): this catch said nothing when no letter was counted, on the comment that a silent bus "is already the DRIFT/STALE half". Not so for a `who` that
+		// times out (5 s) beside a current bus: with it unasked, two sessions on one inbox (mail loss) and a live session in a dormant project are not read. With letters waiting the
+		// row already says "the bus could not be asked" and `bus-unasked`; with none it says it here, `who-unanswered`. A bus that is also DRIFT or STALE keeps ONE row, both causes.
+		const whoSilent = !busAnswered && !pending
+		const whoWhy = !whoRes ? "was not run" : timedOut(whoRes) ? "did not answer in 5 s" : `gave no answer (exit ${whoRes.status === null ? "none" : whoRes.status})`
 		let claims = [], claimDirBad = false
 		let claimFiles = []
 		try { claimFiles = readdirSync(join(p, ".comm", "claims")).filter((f) => f.endsWith(".json")) }
@@ -1845,6 +1885,8 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 				: stranded.length ? `◦ ${stranded.join(", ")} has mail and is not running - its sender was told so at send; it lands at the relaunch (oldest ${age(Date.now() - oldest)})`
 				: busAnswered ? `${pending} pending, in flight to a running agent (oldest ${age(Date.now() - oldest)})`
 				: `${pending} pending (oldest ${age(Date.now() - oldest)}) - the bus could not be asked who is running`,
+			...(inboxBad.length ? [`⚠ ${inboxBad.length} inbox${inboxBad.length > 1 ? "es" : ""} could not be read (${inboxBad.slice(0, 3).map((x) => `${x.name}: ${x.code}`).join(", ")}${inboxBad.length > 3 ? `, and ${inboxBad.length - 3} more` : ""}) - mail waiting there is NOT counted above`] : []),
+			...(whoSilent ? [`⚠ \`comm who\` ${whoWhy} - which agents are running, and whether two share an inbox, is NOT known`] : []),
 			last ? `last delivery ${age(Date.now() - Date.parse(last))} ago` : "no delivery logged",
 			// Held is information; a holder that is GONE is a crash somebody should see, and
 			// it is the state a naive claim tool turns into a lock nobody can clear.
@@ -1877,12 +1919,13 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// (`about`, what each cause is about, is defined at the top of this loop: the config check's row reads it too)
 		const causes = [unanswered && "check-unanswered", drift && (drifted.length || !awayF.length) && `drift:${drifted.length ? about(drifted) : "refused"}`, awayF.length > 0 && `nested:${about(awayF.map((x) => x.folder))}`,
 			...busCauses,
-			pending > 0 && unaddressable.length > 0 && `unaddressable:${about(unaddressable)}`, pending > 0 && !busAnswered && "bus-unasked",
+			pending > 0 && unaddressable.length > 0 && `unaddressable:${about(unaddressable)}`, pending > 0 && !busAnswered && "bus-unasked", whoSilent && "who-unanswered",
+			inboxBad.length > 0 && `inbox-unreadable:${about(inboxBad.map((x) => x.name))}`,
 			unannouncedStranded.length > 0 && `stranded-untold:${about(newUntold)}`,
 			shared.length > 0 && `shared-inbox:${about(shared)}`,
 			claimsBad && `claim:${claimDirBad ? "unreadable" : about(claims.filter((c) => c.state !== "held" && !namedClaim(c)).map((c) => `${c.resource}=${c.state}`))}`,
 			notesBad && "note-unreadable", dormantBad && "fields-unreadable", awake && "dormant-awake", teamsWrong.length > 0 && "teams-ignored", configWrong.length > 0 && "config-fault"].filter(Boolean)
-		row(`field:${name}`, drift || busStale !== false ? RED : unanswered || mailStuck || claimsBad || shared.length > 0 || notesBad || dormantBad || awake || teamsWrong.length || configWrong.length ? WARN : OK,
+		row(`field:${name}`, drift || busStale !== false ? RED : unanswered || mailStuck || whoSilent || inboxBad.length > 0 || claimsBad || shared.length > 0 || notesBad || dormantBad || awake || teamsWrong.length || configWrong.length ? WARN : OK,
 			bits.join(" - "), causes, { letters: busAnswered && !asleep ? [...untoldLetters, ...claims.filter((c) => c.state === "gone").map(claimId)] : null })
 	}
 }
@@ -2199,6 +2242,11 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		const u = r.unreadable
 		text += `${text ? "; " : ""}${u.length} path(s) could not be read (${u[0].path}: ${u[0].why}) - a stamp there CANNOT BE SEEN`
 		causes.push("stamps:unreadable")
+	}
+	// boot-greens S4: the commit's side of STATUS.md was not read - a stamp ahead of its last commit's time, but not of its mtime, would be green here (it was)
+	if (r.commitUnread.length) {
+		text += `${text ? "; " : ""}STATUS.md's last commit time was NOT read (${r.commitUnread[0]}) - a stamp ahead of it but not of the file's mtime CANNOT BE SEEN`
+		causes.push("stamps:commit-unread")
 	}
 	if (!text) text = `${r.noExchange ? "no exchange/ here - " : ""}${r.noStatus ? "no STATUS.md - " : ""}read ${r.files} file(s), ${r.stamps} stamp(s), none ${old ? "gating" : "ahead"}`
 	if (old) text += ` (${old} older than ${stampsSinceMD()} not gating)`
