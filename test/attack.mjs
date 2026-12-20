@@ -17248,4 +17248,33 @@ console.log(JSON.stringify(out))
 		Object.values(ok170).every(Boolean), `${Object.entries(ok170).map(([k, v]) => `${k}=${v}`).join(", ")}; ${Object.entries(g170).map(([k, v]) => `${k} -> ${JSON.stringify(v)}`).join("; ")}`)
 }
 
+// A180 — A `cd` ON A VARIABLE THAT MAY HAVE COME BACK EMPTY IS REFUSED BEFORE IT RUNS (`bin/cd-guard.mjs`; LESSONS.md section 27). 2026-12-20: a probe's `mktemp` failed, `cd $d` went to
+// the owner's HOME, and `git init` + `git add .` ran there. The hook is fired by the command line of this repo's own .claude/settings.json, as the runtime does, so a guard that is not
+// wired reddens too. The commands are text handed to the hook: none is run. ONE VARIABLE between the accident and each control: how `cd` spells the variable (`"${d:?}"`), a test between
+// the two, where the variable comes from (a literal), where the words stand (a heredoc's body), which tool.
+{
+	let cmd180 = null
+	try { cmd180 = JSON.parse(readFileSync(join(PKG, ".claude", "settings.json"), "utf8")).hooks.PreToolUse.filter((m) => m.matcher === "Bash").flatMap((m) => m.hooks).map((h) => h.command).find((c) => c.includes("cd-guard")) || null } catch {}
+	const fire180 = (input) => {
+		const r = cmd180 ? spawnSync("sh", ["-c", cmd180], { input, encoding: "utf8", timeout: 20000, env: { ...process.env, CLAUDE_PROJECT_DIR: PKG } }) : { status: null, stdout: "", stderr: "not wired" }
+		let o = {}
+		try { o = JSON.parse(r.stdout).hookSpecificOutput } catch {}
+		return { exit: r.status, said: r.stdout.length > 0, deny: o.permissionDecision === "deny" && o.hookEventName === "PreToolUse", why: String(o.permissionDecisionReason || ""), err: String(r.stderr || "").trim().slice(0, 90) }
+	}
+	const bash180 = (command, tool_name = "Bash") => fire180(JSON.stringify({ hook_event_name: "PreToolUse", tool_name, tool_input: { command } }))
+	const mk180 = "d=$(mktemp -d -p /x w-)", rest180 = "git init -q; echo x>STATUS.md; git add ."
+	const g180 = {
+		accident: bash180(`cd /x; ${mk180}; cd $d; ${rest180}`), quoted: bash180(`${mk180}; cd "$d"; ${rest180}`), afterAnd: bash180(`${mk180} && cd \${d} && ${rest180}`),
+		setAgain: bash180(`${mk180}; [ -n "$d" ] || exit 1; ${mk180}; cd $d; ${rest180}`),
+		cure: bash180(`cd /x; ${mk180}; cd "\${d:?}"; ${rest180}`), tested: bash180(`${mk180}; [ -n "$d" ] || exit 1; cd "$d"; ${rest180}`), literal: bash180(`d=/tmp/x; cd $d; ${rest180}`),
+		document: bash180(`cat >> RULES.md <<'EOF'\n${mk180}\ncd $d\nEOF\n`), otherTool: bash180(`${mk180}; cd $d; ${rest180}`, "Read"), notJson: fire180("not json"),
+	}
+	const no180 = (x) => x.exit === 0 && x.deny, pass180 = (x) => x.exit === 0 && !x.said && x.err === ""
+	const ok180 = { wired: !!cmd180, accidentRefused: no180(g180.accident), quotedRefused: no180(g180.quoted), afterAndRefused: no180(g180.afterAnd), setAgainRefused: no180(g180.setAgain),
+		saysWhatToType: g180.accident.why.includes('cd "${d:?}"') && g180.accident.why.includes("`cd $d`"), curePasses: pass180(g180.cure), testedPasses: pass180(g180.tested), literalPasses: pass180(g180.literal),
+		documentPasses: pass180(g180.document), otherToolPasses: pass180(g180.otherTool), brokenSaysAndPasses: g180.notJson.exit === 0 && !g180.notJson.said && /^cd-guard: could not read this call/.test(g180.notJson.err) }
+	check("A180 a cd on a variable taken from $( ) and never tested is refused before it runs, with the words to type - and the tested, literal and written ones pass",
+		Object.values(ok180).every(Boolean), `${Object.entries(ok180).map(([k, v]) => `${k}=${v}`).join(", ")}; ${Object.entries(g180).map(([k, v]) => `${k} -> exit ${v.exit}${v.deny ? " deny" : v.said ? " said something else" : ""}${v.err ? ` "${v.err}"` : ""}`).join("; ")}`)
+}
+
 finish(null)

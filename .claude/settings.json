@@ -50,6 +50,18 @@
           }
         ]
       }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -v node >/dev/null 2>&1; then node \"$CLAUDE_PROJECT_DIR/bin/cd-guard.mjs\"; fi",
+            "timeout": 5
+          }
+        ]
+      }
     ]
   },
   "statusLine": {

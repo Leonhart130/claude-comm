@@ -39,6 +39,7 @@ dépôt, aucune n'est une intuition. `FINDINGS.md` (25 défauts) est le gisement
 | 🔴 **M** | 🔴 **JE LANCE UN CODE DANS UNE FORME OÙ SA SOURCE NE TOURNE JAMAIS** | `node -e <code> <suite> <ms>` met la suite en `argv[1]` ; ma copie du même code dans un fichier, lancée par son chemin, y lisait **son propre chemin** et s'est relancée elle-même sans fin, ~300 Mo/s · **§11** : le chemin de `wake.mjs` en `argv[1]` a lancé son `main` dans ce dépôt. **Une copie ou une extraction ne tourne que sous un plafond dur, jusqu'à ce qu'elle soit mesurée** | **§11** · **§18** · **§20** · **§26** (2026-12-10 : `--prove-red` lancé en orphelin, `setsid -f` ; sa suite témoin lit la session au-dessus d'elle et a rougi seule ; 74 min de `borne` perdues) |
 | 🔴 **N** | 🔴 **MA RÈGLE COUVRE UNE RESSOURCE, ET JE FABRIQUE LA PRESSION SUR UNE AUTRE** | L'accord avec work borne la **mémoire** ; mon brief de triage A126 (12-01) demandait « 4 boucles `for(;;)` » pour voir un bras sous charge **CPU**, sur la machine où le propriétaire travaille. Le sous-agent en a lancé **12 sur 12 cœurs** (12-02 vers 09h, charge 20). Rien ne l'interdisait par écrit, et c'est exactement le « jamais large pendant qu'il travaille ». **Un brief ne demande jamais de fabriquer une charge (CPU, mémoire, disque) sur cette machine** ; la pression se mesure quand elle arrive, elle ne se crée pas | 2026-12-02, rapport du triage A126 ; brief de la session `cb8572c0` |
 | 🔴 **O** | 🔴 **UNE MODIFICATION DÉBORDE SA CIBLE ET DESSERRE UN GARDE QUI NE PEUT PAS ROUGIR** | Un constructeur change deux âges de test (25 s → 30 s) par un remplacement GLOBAL de `25_000` sur `test/attack.mjs` : `READ_CALL_TOKENS = 25_000` (le budget du bus, A22) passe à 30 000, 58 000 → 69 600 octets, le bus étant à 2 octets du plafond. **Aucun garde ne rougit** : les contrôles d’A22 se calculent depuis la même constante. Ni le commit ni le rapport ne le disent ; trouvé par le relecteur qui lisait le diff entier | **§22** |
+| 🔴 **P** | 🔴 **UNE ÉTAPE ÉCHOUE, SA SORTIE EST VIDE, ET LA SUITE S'EXÉCUTE AILLEURS** | `d=$(mktemp …)` échoue, `$d` est vide, `cd $d` va dans le dossier PERSONNEL du propriétaire, et `git init` puis `git add .` y tournent deux minutes. Rien ne rougit : chaque commande suivante réussit, au mauvais endroit. **Écrire `cd "${d:?}"` : la commande s'arrête** | **§27** |
 
 ---
 
@@ -825,3 +826,21 @@ aussi, et nomme ce qui n'a pas pu être lu au lieu d'accuser le lancement. Un `-
 de `mutate` (`test/window-owners.mjs`). Son bras : « prove-red: an orphaned run of the real suite is refused before it writes ». Nommé, pas
 construit : un `claude -p` lancé depuis le Bash d'une session passe la garde et laisse A59 sans sa fenêtre.
 **La règle reste : `setsid -f` vaut pour les lots de mutants, jamais pour la porte ni pour `--prove-red` entier.**
+
+## §27 — La sonde d'un constructeur a lancé `git init` et `git add .` dans le dossier personnel du propriétaire. 2026-12-20
+
+**Forme P.** 06h32:13. Une ligne : `d=$(mktemp -d -p <brouillon> w-); cd $d; git init -q; …; git add .`. Le modèle `w-` n'a pas de `X` : `mktemp`
+échoue, `$d` est vide, et `cd` sans argument va dans le dossier personnel. 1,8 Go y ont été hachés en deux minutes, pendant une course lourde d'un autre
+projet. Le constructeur l'a vu, a retiré le `.git` et le `STATUS.md` que sa sonde venait de créer, et l'a dit. **Rien du propriétaire n'a été perdu** : les
+deux étaient nés à 06h32 (`ls --time=birth`), donc aucun n'était à lui. Il a été prévenu, l'autre projet aussi.
+
+**Ce que ça aurait pu coûter** : un dossier personnel qui aurait déjà été un dépôt. Son index réécrit par `git add .`, puis son `.git` effacé « pour réparer ».
+
+**Pourquoi personne ne l'a arrêté** : la ligne a l'air prudente (un dossier jetable). Le dossier personnel n'y est écrit nulle part. Mesuré : sans
+guillemets, zsh, bash et sh vont tous dans le dossier personnel ; avec guillemets, ils restent où ils étaient, ce qui est faux aussi.
+
+**La garde, en place** : `bin/cd-guard.mjs`, un crochet `PreToolUse` sur Bash. Il refuse `cd` sur une variable prise d'un `$( )` dans la même commande et jamais
+testée, et donne la forme à taper : `cd "${d:?}"`, qui arrête la commande dans les trois shells. Mesuré avant de la choisir, sur 14 467 vraies commandes de 14
+jours : 2 refus, l'accident et une commande du chef. Son bras : A180. **Ce qu'elle ne couvre pas** est écrit dans son en-tête (un script écrit dans un
+heredoc, une variable venue d'ailleurs). La règle des constructeurs (`exchange/RULES-builder.md`) reste, pour ceux-là.
+**La garde de §20** (`node -e` avec un `import(` d'un fichier du dépôt) a maintenant son endroit : le même crochet. Pas construite.
