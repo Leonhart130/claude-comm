@@ -361,34 +361,22 @@ export function readWatch(root, agent) {
 	if (!isObj(rec) || processState(rec) === "unknown") return { state: "unreadable", code: "ESHAPE" }
 	return watchAlive(rec) ? { state: "live", rec } : { state: "none", dead: rec }
 }
-/** What waits, whatever its hour: `requests` = the files of `.comm/asked/<agent>/` of every agent on the roster (an asker on the roster, as `requestsOn`), `tasks` = the rows of the "tasks" file that begin
- *  with a real `YYYY-MM-DD HH:MM` (a row of another form is the watch's to name, not counted here). `unread` = [{source, code}]: a source that could not be read is said, never counted as empty. */
-export function whatWaits(root, cfg) {
-	const out = { requests: [], tasks: [], unread: [] }
-	for (const a of Object.keys(isObj(cfg.agents) ? cfg.agents : {})) {
-		try { for (const r of requestsOn(root, cfg, a)) out.requests.push({ agent: a, ...r }) } catch (e) { out.unread.push({ source: `asked/${a}`, code: e.code || "?" }) }
-	}
-	const w = cfg.watch
-	if (isObj(w) && own(w, "tasks") && typeof w.tasks === "string" && w.tasks.trim()) {
-		try {
-			const tp = resolve(root, w.tasks)
-			if (!statSync(tp).isFile()) throw coded("ENOTREG", `${w.tasks} is not a file`)   // a FIFO would be waited on
-			for (const line of readFileSync(tp, "utf8").split("\n")) {
-				const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})\t/.exec(line.replace(/\r$/, ""))
-				if (!m) continue
-				const t = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5])
-				if (t.getFullYear() === +m[1] && t.getMonth() === +m[2] - 1 && t.getDate() === +m[3] && t.getHours() === +m[4] && t.getMinutes() === +m[5]) out.tasks.push({ at: t.getTime(), stamp: line.slice(0, 16) })
-			}
-			out.tasks.sort((a, b) => a.at - b.at)
-		} catch (e) { out.unread.push({ source: "tasks", code: e.code || "?" }) }
-	}
-	out.requests.sort((a, b) => a.at - b.at)
-	return out
-}
-/** Everything boot says of a project: null when its config has no "watch" (not a word). Otherwise { agent (the leader: the watch is its), faults (the settings the watch would refuse), lock, waits }. */
-export function watchLook(root, cfg) {
+/** Everything boot says of a project: null when its config has no "watch" (not a word). Otherwise { agent (the leader: the watch is its), faults (what the watch would refuse, one sentence each; a leader the watch
+ *  cannot take is the first, in `named`'s own words), lock (`readWatch`; null when there is no usable leader: no file called `undefined.json` is read) }, and, only when `withTasks` and no watch is alive, `tasks`:
+ *  what `tasksCauses` itself answers (the function the watch calls: due tasks AND bad rows; never a second reading of the file) or { code } when it cannot. A tasks path that is not a file is never read (a FIFO would be waited on). */
+export function watchLook(root, cfg, withTasks = false) {
 	if (!isObj(cfg) || !own(cfg, "watch")) return null
-	return { agent: cfg.leader, faults: faults(cfg), lock: readWatch(root, cfg.leader), waits: whatWaits(root, cfg) }
+	const out = { agent: cfg.leader, faults: faults(cfg), lock: null }
+	try { named(cfg.leader) } catch (e) { out.faults.unshift(e.message); return out }
+	out.lock = readWatch(root, cfg.leader)
+	if (withTasks && out.lock.state === "none" && !out.faults.length && own(cfg.watch, "tasks")) {
+		try {
+			const tp = resolve(root, cfg.watch.tasks)
+			if (!statSync(tp).isFile()) throw coded("ENOTREG", `${cfg.watch.tasks} is not a file`)
+			out.tasks = tasksCauses(root, cfg.watch, Date.now())
+		} catch (e) { out.tasks = { code: e.code || "?" } }
+	}
+	return out
 }
 
 /** What was said: `said[key] = {at, pace, goneSince?}` (an old state file kept a number: {at: n, pace: "repeat"}, or {at, once}), the windows seen over, the letters' floors, what was seen
