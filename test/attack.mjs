@@ -17053,4 +17053,61 @@ console.log(JSON.stringify(out))
 		`${p168.status === 0 ? "" : `; THE ARM COULD NOT RUN: the probe exited ${p168.status ?? p168.signal} ${(p168.stderr || "").trim().slice(0, 200)}`}`)
 }
 
+// A170 — A SUB-AGENT'S COMPACTION IS NOT ITS AGENT'S START (`FINDINGS.md#subagent-start`; release review 2026-12-20, S1). Claude Code runs the
+// project's SessionStart hooks when a SUB-AGENT's context is compacted, with the SESSION's transcript_path: the mail that waited for the agent
+// was rendered to the sub-agent and DRAINED, the once-per-version notes were marked as said, a start was logged. The REAL stub and bus under a
+// process named `claude` that owns its session file (A77's shape), one letter waiting before every fire, the marks and the registry entry gone.
+// ONE VARIABLE, the payload's `agent_id`: with it, nothing is said, nothing leaves the inbox, no mark, no start row, no registry entry; one line
+// on stderr, which the runtime files in the transcript. Every fire carries an `agent_type` (a main session under --agent has one too) and stands
+// beside a sub-agent's transcript written just now: that is the world of the defect, and neither may stand in for the field.
+// POSITIVE CONTROLS, the agent's OWN compaction there - no `agent_id`, an empty one, a null one: the letter and both notes handed, all written.
+// boot's half of it (`bin/boot.mjs --hook`, this repo's own recorder) is in its --prove-red, beside R2.
+{
+	const r170 = mkdtempSync(join(tmpdir(), "comm-attack-subagent-start-")), out170 = mkdtempSync(join(tmpdir(), "comm-attack-subagent-start-out-"))
+	atExit(() => { for (const d of [r170, out170]) try { rmSync(d, { recursive: true, force: true }) } catch {} })
+	mkdirSync(join(r170, ".comm"), { recursive: true }); mkdirSync(join(r170, "app"), { recursive: true }); mkdirSync(join(out170, "kit"), { recursive: true })
+	const sess170 = join(out170, ".claude", "sessions"), SID170 = "17017017-2222-3333-4444-555555555555", fake170 = join(out170, "claude")
+	mkdirSync(sess170, { recursive: true }); symlinkSync("/bin/sh", fake170)
+	writeFileSync(join(r170, "app", "R170.md"), "# r\n")
+	writeFileSync(join(r170, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" } }))
+	execFileSync("node", [join(PKG, "install.mjs"), r170], { stdio: "pipe" })
+	// both once-per-version notes due: y.1's entry for this project's bus, and y.2 above it
+	writeFileSync(join(out170, "kit", "CHANGELOG.md"), `# notes\n\n## y.2 — bus print \`${"e".repeat(12)}\` — 2026-12-20\n\n- y.2's\n\n## y.1 — bus print \`${"d".repeat(12)}\` — 2026-12-19\n\n- y.1's\n`)
+	const instF170 = join(r170, ".comm", "INSTALLED.json")
+	writeFileSync(instF170, JSON.stringify({ ...JSON.parse(readFileSync(instF170, "utf8")), label: "y.1", from: join(out170, "kit") }))
+	const env170 = { ...process.env, HOME: out170, CLAUDE_COMM_RUNTIME: join(out170, "runtime"), CLAUDE_PROJECT_DIR: r170 }
+	delete env170.CLAUDE_COMM_AGENT
+	const tp170 = join(out170, `${SID170}.jsonl`), subs170 = join(out170, SID170, "subagents"), stub170 = join(r170, ".claude", "comm-hook.mjs")
+	mkdirSync(subs170, { recursive: true })
+	writeFileSync(tp170, "\n")
+	const marks170 = [".seen-root", ".update-seen"].map((f) => join(r170, ".comm", f))
+	const left170 = () => { try { return readdirSync(join(r170, ".comm", "inbox", "leader")).filter((f) => f.endsWith(".json")).length } catch { return 0 } }
+	const rows170 = () => { try { return readFileSync(join(r170, ".comm", "handoff", "leader.log"), "utf8").split("\n").filter((l) => l.includes('"event":"start"')).length } catch { return 0 } }
+	// the fake claude writes its own session file, as the runtime does before SessionStart: its pid is known only inside the fire
+	const plant170 = join(out170, "plant.mjs"), pl170 = join(out170, "payload.json")
+	writeFileSync(plant170, `import { readFileSync, writeFileSync } from "node:fs"\nconst pp = process.ppid, t = readFileSync("/proc/" + pp + "/stat", "utf8")\n` +
+		`writeFileSync(${JSON.stringify(sess170)} + "/" + pp + ".json", JSON.stringify({ pid: pp, procStart: t.slice(t.lastIndexOf(")") + 2).split(" ")[19], sessionId: ${JSON.stringify(SID170)}, cwd: ${JSON.stringify(r170)}, kind: "interactive" }))\n`)
+	const start170 = (payload) => {
+		for (const f of marks170) rmSync(f, { force: true })
+		rmSync(join(out170, "runtime"), { recursive: true, force: true })
+		for (const f of readdirSync(sess170)) rmSync(join(sess170, f), { force: true })
+		writeFileSync(join(subs170, "agent-a17.jsonl"), "\n")   // the sub-agent at work: its last row, now
+		if (!left170()) execFileSync(process.execPath, [join(r170, ".comm", "bin", "comm.mjs"), "send", "leader", "--ref", "R170.md"], { cwd: join(r170, "app"), stdio: "pipe", env: env170 })
+		const armed = left170() === 1, before = rows170()
+		writeFileSync(pl170, JSON.stringify({ session_id: SID170, transcript_path: tp170, cwd: r170, hook_event_name: "SessionStart", source: "compact", agent_type: "general-purpose", ...payload }))
+		const r = spawnSync(fake170, ["-c", `${process.execPath} ${plant170} && ${process.execPath} ${stub170} session-start < ${pl170}; exit $?`], { cwd: r170, encoding: "utf8", env: env170 })
+		let text = ""
+		try { text = String(JSON.parse(r.stdout).hookSpecificOutput.additionalContext) } catch {}
+		return { armed, exit: r.status, bytes: r.stdout.length, err: r.stderr.trim().slice(0, 160), mail: text.includes("R170.md"), intro: text.includes("You are 'leader', the LEADER"), note: text.includes("Claude Toolbox is now y.1"),
+			left: left170(), marks: marks170.filter((f) => existsSync(f)).length, rows: rows170() - before, registered: existsSync(join(out170, "runtime", "claude-comm", "sessions", `${r.pid}.json`)) }
+	}
+	const g170 = { sub: start170({ agent_id: "a2f9a105e9586186f" }), own: start170({}), emptyId: start170({ agent_id: "" }), nullId: start170({ agent_id: null }) }
+	const whole170 = (x) => x.armed && x.exit === 0 && x.err === "" && x.mail && x.intro && x.note && x.left === 0 && x.marks === 2 && x.rows === 1 && x.registered
+	const ok170 = { subHearsNothing: g170.sub.armed && g170.sub.exit === 0 && g170.sub.bytes === 0, subDrainsNothing: g170.sub.left === 1, subMarksNothing: g170.sub.marks === 0,
+		subIsNoStart: g170.sub.rows === 0 && !g170.sub.registered, subLeavesItsLine: /^claude-comm: a sub-agent's session start \(agent_id in its payload\)/.test(g170.sub.err),
+		ownBesideASubAgentIsWhole: whole170(g170.own), emptyIdIsTheAgent: whole170(g170.emptyId), nullIdIsTheAgent: whole170(g170.nullId) }
+	check("A170 a sub-agent's compaction is not its agent's start: nothing said, drained, marked or recorded - and the agent's own, beside that sub-agent, is whole",
+		Object.values(ok170).every(Boolean), `${Object.entries(ok170).map(([k, v]) => `${k}=${v}`).join(", ")}; ${Object.entries(g170).map(([k, v]) => `${k} -> ${JSON.stringify(v)}`).join("; ")}`)
+}
+
 finish(null)

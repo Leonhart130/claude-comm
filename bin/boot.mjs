@@ -640,6 +640,11 @@ if (has("--hook")) {
 		process.exit(2)
 	}
 	try { payload = JSON.parse(readFileSync(0, "utf8")) } catch { payload = null }
+	// A SUB-AGENT'S COMPACTION IS NOT THIS SESSION'S START (FINDINGS.md#subagent-start): the runtime fires this hook there too, with
+	// the session's transcript_path and, since Claude Code 2.1.323, an `agent_id`. It took a start row, the source count and this whole
+	// report (6.9 KB, 4 to 10 s) into the sub-agent's context, four times on 2026-12-20. Nothing is written, nothing said: the bus's stub,
+	// fired beside this one, leaves the line that tells it happened.
+	if (payload && typeof payload.agent_id === "string" && payload.agent_id !== "") process.exit(0)
 	if (payload && payload.source) {
 		updateState((st) => {
 			st.sources = st.sources || {}
@@ -4428,11 +4433,26 @@ function proveRed() {
 			const noteHere = join(pkg, ".comm", "restart", `${hookAgent}.json`)
 			const logPath = join(pkg, ".comm", "handoff", handoffLogs[0])
 			const lines = () => { try { return readFileSync(logPath, "utf8").trim().split("\n").length } catch { return 0 } }
-			const fire = (source, sid) => spawnSync(process.execPath, [SELFFILE, "--json", "--fast", "--hook", "--root", pkg, "--field", tmp],
-				{ encoding: "utf8", input: JSON.stringify({ source, transcript_path: `/x/${sid}.jsonl` }) })
+			const fire = (source, sid, more = {}) => spawnSync(process.execPath, [SELFFILE, "--json", "--fast", "--hook", "--root", pkg, "--field", tmp],
+				{ encoding: "utf8", input: JSON.stringify({ source, transcript_path: `/x/${sid}.jsonl`, ...more }) })
 			spawnSync(process.execPath, [rsHere, "arm", "--agent", hookAgent, "--root", pkg, "--quiet", "--prev-session", "PREV-R2", "--by", "prove-red"], { encoding: "utf8" })
 			fire("compact", "88888888-8888-8888-8888-888888888888")
 			const keptOnCompact = existsSync(noteHere)
+			// A SUB-AGENT'S COMPACTION IS NOT A START (FINDINGS.md#subagent-start). ONE VARIABLE over three fires of one compaction, all with an
+			// `agent_type`: no `agent_id` (a main session under --agent) and an empty one are this session's - a report, a row, a source
+			// counted - and a real one is a sub-agent's: none of the three.
+			const stateOf = () => { try { return readFileSync(join(pkg, ".boot-state.json"), "utf8") } catch { return null } }
+			const compacted = (id) => {
+				const rows = lines(), state = stateOf(), r = fire("compact", "88888888-8888-8888-8888-888888888888", { agent_type: "general-purpose", ...id })
+				let report = false
+				try { report = JSON.parse(r.stdout).rows.length > 0 } catch {}
+				return { exit: r.status, bytes: r.stdout.length, report, rows: lines() - rows, counted: stateOf() !== state }
+			}
+			const byMain = compacted({}), byEmpty = compacted({ agent_id: "" }), bySub = compacted({ agent_id: "a2f9a105e9586186f" })
+			const isStart = (x) => x.report && x.rows === 1 && x.counted
+			assert("a sub-agent's compaction is not this session's start: no report, no row, no count",
+				isStart(byMain) && isStart(byEmpty) && bySub.exit === 0 && bySub.bytes === 0 && bySub.rows === 0 && !bySub.counted,
+				`no agent_id -> ${JSON.stringify(byMain)}; an empty one -> ${JSON.stringify(byEmpty)} (both want a report, 1 row, counted); a sub-agent's -> ${JSON.stringify(bySub)} (wants exit 0 and nothing)`)
 			const settingsDir = join(pkg, ".claude"), settings = join(settingsDir, "settings.json")
 			mkdirSync(settingsDir, { recursive: true })
 			writeFileSync(settings, JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: "command",
