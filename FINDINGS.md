@@ -7009,13 +7009,12 @@ the once-per-version notes marked as said, "You are the leader", a `start` row. 
 **The rule, in the stub:** with a non-empty `agent_id`, nothing is delivered, marked or recorded, exit 0, one line on stderr. boot's `--hook` does the
 same and says nothing. The bus is untouched.
 
-**🔴 Documented, not seen.** Nobody here has read such a payload. After the install, read the STUB's row (its `command` holds `comm-hook.mjs`) that follows
-a sub-agent's `compact_boundary`, in `<session>/subagents/agent-*.jsonl`. Three cases, not two:
-- "a sub-agent's session start (agent_id in its payload)" in its `stderr`: the field came, the cure works;
-- a non-empty `stdout` (the introduction, the mail): the field did not come, the defect stands;
-- no row of the stub at all: nothing was said to the sub-agent, so the field very probably came. Not proven: of 446 hook rows read on 2026-12-20 (2.1.325 to
-  2.1.353) none had an empty `stdout`, so a hook that prints nothing there seems to leave no row.
-Until the first case was read, do not call it cured.
+**Seen in the field, 2026-12-20 08:16:15 (2.1.353).** The first sub-agent compacted after the install, in this repo: its `compact_boundary`, then 0.2 s later one
+row whose `command` holds `comm-hook.mjs`, exit 0, `stdout` 0 B, `stderr` "a sub-agent's session start (agent_id in its payload), not this agent's: nothing
+delivered, marked or recorded". So the runtime sends `agent_id` there and the cure works. One case, one project, one version.
+To read another one: the STUB's row that follows a sub-agent's `compact_boundary`, in `<session>/subagents/agent-*.jsonl`. A non-empty `stdout` (the
+introduction, the mail) would mean the field did not come. boot's `--hook`, which prints nothing there, left no row: as expected (of 446 hook rows read
+that day, 2.1.325 to 2.1.353, none had an empty `stdout`; this one has, with a line on stderr), but the absence proves nothing by itself.
 
 **Not covered: a Claude Code older than 2.1.323.** It sends no `agent_id` there (2.1.70's script, read, builds the payload without an agent), so the old
 behaviour stands. A first version guessed instead: a compaction with no `agent_id` beside a sub-agent's fresh transcript held the mail back. Dropped in
