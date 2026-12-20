@@ -460,7 +460,7 @@ if (isEntry) {
 	// what was seen unreadable or not running by an EARLIER watch, a while ago, is not a first sighting for this one
 	if (!(Number.isFinite(st.pass) && st.pass <= t0 && t0 - st.pass <= PASS_GAP_MS)) st.unseen = {}
 	// what was said to a session that is GONE since (the last wake went to it) is said again: the "never" records of the last hour are dropped. The same session, or one alive: nothing.
-	if (st.heard && (st.heard.pid !== session.pid || st.heard.start !== session.start || st.heard.boot !== session.boot) && processState(st.heard) === "gone")
+	if (st.heard && processState(st.heard) === "gone")
 		for (const [k, e] of Object.entries(st.said)) if (e.pace === "never" && t0 - e.at < HEARD_MS) delete st.said[k]
 	st.heard = session
 	const stateBody = () => JSON.stringify({ ...st, pass: 0 })
