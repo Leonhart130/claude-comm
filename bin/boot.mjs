@@ -3272,7 +3272,10 @@ function proveRed() {
 			want("badRow.warns", badRow.level === WARN && /TASKS FILE/.test(badRow.text) && (badRow.causes || []).includes("watch-task"), `${LV[badRow.level]} "${badRow.text.slice(0, 260)}"`)
 			// the tasks file is not there (control: it is, with its 2099 row)
 			rmSync(ptasks); const missing = wrow(bootAt(pkg)); want("tasksMissing", missing.level === WARN && /tasks file could not be read \(ENOENT\)/.test(missing.text) && (missing.causes || []).includes("watch-unreadable:tasks"), `${LV[missing.level]} "${missing.text.slice(0, 220)}"`)
-			writeFileSync(ptasks, `${day(2099)}\tfar\tsrc\n`)
+			// the tasks path is a FIFO: answered with its code, never waited on (a hang is red)
+			const tfOk = spawnSync("mkfifo", [ptasks]).status === 0; const tf = bootAt(pkg), tfr = wrow(tf)
+			want("tasksFifo", tfOk && !tf.hung && tfr.level === WARN && /tasks file could not be read \(ENOTREG\)/.test(tfr.text), `${tfOk ? "" : "mkfifo missing; "}${tf.hung ? "HUNG; " : ""}${LV[tfr.level]} "${tfr.text.slice(0, 200)}"`)
+			rmSync(ptasks, { force: true }); writeFileSync(ptasks, `${day(2099)}\tfar\tsrc\n`)
 			// the lock is text that is not a record: said, with its cure
 			mkdirSync(pwd, { recursive: true }); writeFileSync(plock, "{junk"); const junk = wrow(bootAt(pkg))
 			want("lockJunk", junk.level === WARN && /could not be read \(EJSON\)/.test(junk.text) && /start one: it refuses if one lives, and replaces this file/.test(junk.text) && (junk.causes || []).includes("watch-unreadable:lock") && !/no watch running/.test(junk.text), `${LV[junk.level]} "${junk.text.slice(0, 260)}"`)
@@ -3316,7 +3319,7 @@ function proveRed() {
 			for (const f of [ptasks, ftasks, plock, flock]) rmSync(f, { force: true })
 			rmSync(pwd, { recursive: true, force: true }); rmSync(fwd, { recursive: true, force: true })
 		}
-		const LEGS = ["none.quiet", "live", "deadLock", "taskDue.warns", "taskDue.liveWatchSilent", "badRow.warns", "tasksMissing", "lockJunk", "lockFifo", "watchInvalid", "noLeader", "clearSaysTheSame", "noKey.noRow", "importFails",
+		const LEGS = ["none.quiet", "live", "deadLock", "taskDue.warns", "taskDue.liveWatchSilent", "badRow.warns", "tasksMissing", "tasksFifo", "lockJunk", "lockFifo", "watchInvalid", "noLeader", "clearSaysTheSame", "noKey.noRow", "importFails",
 			"field.none.mention", "field.taskDue.notAWord", "field.live", "field.invalid.noLevel", "field.noKey.notAWord"]
 		ran--; assert("watch: boot says whether the leader's watch lives, and what it could not read", LEGS.every((k) => L[k] === true), `${LEGS.map((k) => `${k}=${L[k]}`).join(" ")}${said.length ? `; ${said.join("; ")}` : ""}`)
 	}
