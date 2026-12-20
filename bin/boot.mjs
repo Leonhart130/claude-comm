@@ -4019,6 +4019,8 @@ function proveRed() {
 			try { return JSON.stringify(JSON.parse(t).lastClose) ?? "none" } catch { return "ERR:parse" }
 		}
 		const closeOf = (args = []) => spawnSync(process.execPath, [SELFFILE, "--close", ...args, "--root", pkg, "--field", tmp], { encoding: "utf8" })
+		// Every row of the field scan: `field:<project>` for each project (this fixture holds one, `proj`), and the bare `field` only when the scan is blind or finds none.
+		const fieldRows = (res) => { const f = res.rows.filter((x) => x.label === "field" || String(x.label).startsWith("field:")); return { n: f.length, text: f.map((x) => x.text).join(" | ") } }
 		const quiet = (f) => { try { f() } catch {} }
 		// One leg = one way for the read to fail. `want` is the code the fixture must really produce, else NOT ARMED (said, never passed).
 		// A setup that throws is NOT ARMED for this leg (r.err), never an abort of the run; `undo` takes back only what its setup did (N2).
@@ -4027,7 +4029,7 @@ function proveRed() {
 			try {
 				setup(); r.got = probe(); r.probed = true; r.armed = r.got === want
 				if (r.armed) {
-					const res = run(true); r.booted = true; r.row = rowOf(res, "status"); r.rows = { archive: rowOf(res, "archive"), budget: rowOf(res, "budget"), field: rowOf(res, "field") }
+					const res = run(true); r.booted = true; r.row = rowOf(res, "status"); r.rows = { archive: rowOf(res, "archive"), budget: rowOf(res, "budget"), field: fieldRows(res) }
 					r.out = closeOf().stdout || ""; if (during) r.extra = during()
 				}
 			} catch (e) { r.err = String((e && e.message) || e); r.armed = false } finally { undo() }
@@ -4083,8 +4085,9 @@ function proveRed() {
 		// S3: for the link, the rows that run BEFORE the status row say the file is there and unreachable, not missing / do not exist.
 		const archiveOk = linked.armed && /STATUS\.md unreadable \(EACCES\)/.test(linked.rows.archive.text) && !/STATUS\.md missing/.test(linked.rows.archive.text)
 		const budgetOk = linked.armed && /STATUS\.md \(EACCES\), which are here and cannot be read/.test(linked.rows.budget.text) && !/STATUS\.md[^-]*do not exist/.test(linked.rows.budget.text)
-		// boot-reads-why (CHECK-fix2 N5): the arm's own lock folder must not be a second variable in leg 2's world - the `field` row names none of it.
-		const fieldClear = linked.booted && linked.rows.field.level !== -1 && !/comm-status-lock/.test(linked.rows.field.text)   // N8: the `field` row must EXIST, else "" would pass
+		// boot-reads-why (CHECK-fix2 N5): the arm's own lock folder must not be a second variable in leg 2's world - no row of the field scan names it.
+		// Until 2026-12-20 this read the bare `field` label, which this fixture never prints: false on good code, found by its first run.
+		const fieldClear = linked.booted && linked.rows.field.n > 0 && !/comm-status-lock/.test(linked.rows.field.text)   // N8: a field row must EXIST, else "" would pass
 		const x = eacces.extra || { acked: [], nrows: 0, before: "?", after: "?", status: -1, out: "", ctl2: { status: -1, out: "", changed: false, back: false } }
 		const k = x.ctl2
 		const errs = [x.before, x.after].some((v) => String(v).startsWith("ERR"))
@@ -4116,7 +4119,7 @@ function proveRed() {
 				  (!eacces.extra ? `all-acked close and CONTROL: ${eacces.err ? "none returned (leg 1 threw - see NOT ARMED)" : "not run (leg 1 not armed)"}; `
 				  : `all-acked close(${x.acked.length} acked: ${x.acked.join(",")}): exit=${x.status} lastCloseUnchanged=${x.after === x.before} refused=${refused}; ` +
 				    `CONTROL ${ctlSaid}: same acks readable exit=${k.status} recorded=${k.changed} stateBack=${k.back}; `) +
-				  `link: ${lvOf(linked)} named=${namesCode(linked, "EACCES")} closeNamesRead=${said(linked, "EACCES")} chmodTextAnywhere=${chmodIn(linked)} namei=${namei(linked)} archiveOk=${archiveOk} budgetOk=${budgetOk} fieldClear=${fieldClear}; ` +
+				  `link: ${lvOf(linked)} named=${namesCode(linked, "EACCES")} closeNamesRead=${said(linked, "EACCES")} chmodTextAnywhere=${chmodIn(linked)} namei=${namei(linked)} archiveOk=${archiveOk} budgetOk=${budgetOk} fieldClear=${fieldClear} (${linked.rows.field?.n ?? 0} field row(s)); ` +
 				  `dir: ${lvOf(isdir)} named=${namesCode(isdir, "EISDIR")} closeNamesRead=${said(isdir, "EISDIR")} chmodTextAnywhere=${chmodIn(isdir)} namei=${namei(isdir)}; intact=${intact}`)
 	}
 
