@@ -15,7 +15,7 @@
  * of a thing an agent is HOLDING. `bin/comm.mjs` knows senders and refs; it does not know
  * a port, a socket or a server exists.
  *
- * The `~/Dev/work` leader measured what makes it expensive, and it is not the collision:
+ * The `~/Dev/mira` leader measured what makes it expensive, and it is not the collision:
  * **three of his applications declared port 4173, and two agents started in parallel would
  * each have read the result as a broken test rather than a port conflict** — so both would
  * have searched in the wrong place, separately, for as long as it took. A conflict that
@@ -201,7 +201,7 @@ function allClaims(root) {
  * `resolve(opt("--root", process.cwd()))`, which is the defect review #7 F1 measured.
  *
  * cwd is where the AGENT stands, not where the project is, and five of the six agents in
- * `~/Dev/work` live in subdirectories. Each got its own `.comm/claims/` and none could see
+ * `~/Dev/mira` live in subdirectories. Each got its own `.comm/claims/` and none could see
  * the others: three agents, three holders of `port:4173`, three exit-0s, and the leader's
  * boot counting one. A tool whose entire value is that two agents look at the SAME file may
  * not choose that file from the caller's cwd.

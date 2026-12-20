@@ -387,7 +387,7 @@ export function readTurn(pid, lookup) {
 // ── RULE 7: A COLD, BIG, IDLE AGENT IS RESTARTED FRESH BEFORE IT IS RUNG ───────────────────────────
 //
 // Asked by the owner 2026-09-13 through atlas's leader - (paraphrased: waking an agent an hour later at 600k
-// tokens would cost a fortune for nothing) - and built on his answer: "Build it, opt-in". Every number is measured on
+// tokens would cost a fortune for nothing) - and built on the owner's answer, to build it as an opt-in. Every number is measured on
 // this machine's transcripts, none chosen by feel. FINDINGS.md#cache-lives-an-hour, #fresh-restart
 //
 // · AGE. Every call writes the 1 h cache (29 101 of 29 120). Resumed after 10-60 min: 0 of 315 cold; after 60

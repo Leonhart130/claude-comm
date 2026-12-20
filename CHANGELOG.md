@@ -444,8 +444,8 @@ already have.
 - **`comm who` says what each session is doing**: `· working`, `· IDLE <n> min`, `· WAITING on a dialog`, or the
   runtime's own word (`· shell`, a session waiting on a background shell). An expert idle for an hour with an empty
   inbox is one waiting for a bell nobody sent.
-- **A missed `--ref` suggests the path you typed, from the project root.** `--ref redaction/X.md` sent to `agence`
-  now answers `found at the project root: pass --ref ../redaction/X.md`, not just a missing file.
+- **A missed `--ref` suggests the path you typed, from the project root.** `--ref reports/X.md` sent to `expert-j`
+  now answers `found at the project root: pass --ref ../reports/X.md`, not just a missing file.
 
 ## 2026-10-24.1 — bus print `66e75cfb08ba` — 2026-10-24
 

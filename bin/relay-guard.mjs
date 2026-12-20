@@ -14,8 +14,8 @@
  *                      no uncommitted tracked change; "how": where the procedure is written, said with RELAY SOON and
  *                      RELAY DUE. Beside the agent's "say" and "at".
  *
- * WHY THE BUS DOES IT. The owner, 2026-11-05: "claude-comm est devenu une toolbox [...] je veux que ce soit toi qui gères
- * tous les outils" - about the handoff tool a field built. Measured that day: the trigger it carried (a 150 k Stop hook,
+ * WHY THE BUS DOES IT. The owner, 2026-11-05, said that claude-comm had become a toolbox and that they want its leader
+ * to manage all the tools - about the handoff tool a field built. Measured that day: the trigger it carried (a 150 k Stop hook,
  * `relais-150k.mjs`) had been copied from one field to a second and a third, each copy differing only in its messages, and
  * its guard (`garde-relais.sh`) existed in FOUR versions, the youngest copied 40 min before. Every guard checked the same
  * few things in its own words: a file that opens on a handoff heading, committed recently, the notes clean. So those

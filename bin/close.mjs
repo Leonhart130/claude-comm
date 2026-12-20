@@ -9,9 +9,9 @@
  *   node .comm/bin/close.mjs --cancel        disarm a close armed in this window: it stays open
  *   node .comm/bin/close.mjs --agent <x> [--dry-run] [--force]   the leader or a chief of <x> closes its window, at rest only: FINDINGS.md#teams-b
  *
- * WHY THIS EXISTS. The owner, 2026-09-10: *"c'est super d'ouvrir une fenetre et lancer un
- * agent, mais ce serait aussi super de pouvoir fermer celle-ci lorsqu'il a fini, sinon dans
- * un environnement intense et autonome, on risque d'avoir beaucoup de fenetres."*
+ * WHY THIS EXISTS. The owner, 2026-09-10, said that opening a window and launching an agent
+ * is great, and that it would be just as good to be able to close it once the agent has
+ * finished: otherwise an intense, autonomous setup risks ending up with many windows.
  * `bin/launch.mjs` only ever opens, by its own rule — *an agent may close ITSELF, never a
  * sibling* — so the closing verb is a separate program and the CHILD is the one that runs it.
  *
@@ -170,8 +170,9 @@ if (ARGV[0] === "--verify") {
 }
 
 // ── the deferred closer: the window goes AFTER the turn that asked, never during it ──────
-// The owner, 2026-09-26: "quand tu ferme un agent je veux le voir avoir fini son report et 1-2secs après tu ferme
-// sa fenêtre, ça me rassurera que tout se passe bien". Measured in atlas's tree that day: four experts closed 4.0 to
+// The owner, 2026-09-26, set the rule: when an agent is closed, they want to see it having finished its report, and its
+// window closed 1 to 2 seconds after that; it will reassure them that all goes well.
+// Measured in atlas's tree that day: four experts closed 4.0 to
 // 11.0 s after their final bell, every one finished and unforced - and each window vanished while its last answer was
 // still being WRITTEN, because the close ran inside the very turn that was writing it. So the default arms this
 // detached process and returns: it reads the session's own transcript with wake's reader until THAT turn has ended,
@@ -252,8 +253,8 @@ function claimBlocks(root, pid, agent) {
 
 // ── ANOTHER AGENT'S WINDOW: the leader, or a chief of it (work's letter 38, the owner's own question) ───────────
 // A chief's relay sentence sat unsent in its box, 329 MB and a place under the caps until the owner closed it by hand at
-// 00h50: "pourquoi le bus ne laisse pas fermer la fenêtre d'un autre? T'es le leader expert, tu devrais être en mesure de
-// les fermer". The header's trap stands, and is answered otherwise here: a sub-session is told by the session above it
+// 00h50, asking why the bus does not let one close another's window, and saying that the leader expert should be able to
+// close them. The header's trap stands, and is answered otherwise here: a sub-session is told by the session above it
 // (team.mjs, callerOf), because a hand-started leader is not its window's process. Who the target is comes from THIS
 // project's `who`, never a window's mark alone: every project has its own `review`, and the mark is only the second proof.
 // --force lifts what is unfinished (mail, a claim, a request) and is noted. It never lifts identity or "at rest": a turn

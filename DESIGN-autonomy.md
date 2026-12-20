@@ -97,7 +97,7 @@ defects this project has already paid for:
 
 ## 🧠 RAM — measured 2026-09-04, and it changes the /clear-versus-relaunch answer
 
-The owner's second reason for wanting reboots is his machine's memory, not tokens: "sometimes the agents forget to close things, so memory grows over time." Measured before designing
+The owner's second reason for wanting reboots is his machine's memory, not tokens: agents sometimes forget to close things, so memory grows over time. Measured before designing
 anything for it.
 
 **A session's RSS tracks its context almost linearly**, across the three that were live:
@@ -360,7 +360,7 @@ document a future session would have believed.** The generated stub records star
 
 | tree | records | cold | reboot |
 | --- | --- | --- | --- |
-| `~/Dev/work` | 53 across 6 agent logs | 49 | 4 |
+| `~/Dev/mira` | 53 across 6 agent logs | 49 | 4 |
 | `~/Dev/atlas` | 4 across 3 | 3 | 1 |
 | `~/Dev/vega` | 1 | 1 | 0 |
 
@@ -444,11 +444,11 @@ and only some of those are declared. ⇒ the arm fills when the trigger ships, n
    | socket | os_window | splits |
    | --- | --- | --- |
    | `/tmp/kitty-526075` | 1 | 3 × `claude` in `~/Dev/claude-comm` (shell pids 526092, 580310, 745419) |
-   | `/tmp/kitty-8435` | 1 | `claude` in `~/Dev/work`, plus idle shells in `~/Dev/work` and `~/Dev/work/helix` |
+   | `/tmp/kitty-8435` | 1 | `claude` in `~/Dev/mira`, plus idle shells in `~/Dev/mira` and `~/Dev/mira/helix` |
 
    **Each OS window is its own kitty PROCESS, so `listen_on unix:/tmp/kitty-{kitty_pid}` gives one socket per
    OS window — not one per machine.** `KITTY_LISTEN_ON` therefore names an agent's *local* world only: from
-   `~/Dev/claude-comm` the three panes beside me are reachable and the `~/Dev/work` leader is not, because it
+   `~/Dev/claude-comm` the three panes beside me are reachable and the `~/Dev/mira` leader is not, because it
    lives behind a different socket.
 
    ⚠️ **This is the silent-no-op shape again, one level up.** A wake that consults only `$KITTY_LISTEN_ON`
@@ -508,9 +508,9 @@ and only some of those are declared. ⇒ the arm fills when the trigger ships, n
 > **A50** and **A51**, each proved red on its own clause. **Three sentences of the design below were refuted
 > by building it, and they are struck through in place rather than deleted** — `FINDINGS.md#self-close`.
 
-Both come from the same observation, and it is the right one: *"c'est super d'ouvrir une fenêtre et lancer
-un agent, mais ce serait aussi super de pouvoir fermer celle-ci lorsqu'il a fini, sinon dans un
-environnement intense et autonome, on risque d'avoir beaucoup de fenêtres"*. **An autonomy design that only
+Both come from the same observation of the owner's, and it is the right one: opening a window and launching
+an agent is great, and it would be just as good to be able to close it once the agent has finished; otherwise
+an intense, autonomous setup risks ending up with many windows. **An autonomy design that only
 ever opens is one that fills the screen.** Neither is built. This is the design, not a plan to make one.
 
 ### A — split the current tab instead of opening an OS window

@@ -384,7 +384,7 @@ heading carries a title — so all 21 anchors reported dangling. A gate failing 
 claims to verify, caught only by running it. The shell check I had run by hand minutes earlier did not anchor
 the end, which is exactly why the two disagreed.
 
-## 🛡️ "Performant, compact and secure by default" — what that is worth, measured
+## 🛡️ Fast, small and safe by default — what that is worth, measured
 
 The owner asked (2026-08-05) whether the project should be **ported to Rust**, out of a concern about memory
 leaks and security as features accrete. Measured rather than argued, and the recommendation was **not to
@@ -526,7 +526,7 @@ Claude Code enforces the hook `timeout`, which is R8's only remaining mitigation
 ## ✅ Session 10b — the bus reaches the work
 
 **Installed 2026-09-04.** The owner reversed his deferral the
-   same day ("you can install the utility on work"), after abandoning vega for now. the owner's live project now
+   same day (they allowed the utility to be installed on work), after abandoning vega for now. the owner's live project now
    carries `.comm/` with **leader + the site expert**, 6 files, `--check` green, and the installer's portability
    claim is exercised for the first time outside the project it was written beside.
 
@@ -639,7 +639,7 @@ you that nothing is missing.
 
 ## The port collision — 2026-09-04, and why it landed on this project's design
 
-Reported from the field by the `~/Dev/work` leader. Two agents inside **one** project root collided over a
+Reported from the field by the `~/Dev/mira` leader. Two agents inside **one** project root collided over a
 port: an adversarial reviewer took the project's default preview port, re-ran a browser suite against it, and
 twice killed processes listening there — one of which may have belonged to the app developer working in the
 same repo, who discovered his own runner could photograph another session's server and moved his port.
