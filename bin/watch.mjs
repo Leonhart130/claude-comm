@@ -339,13 +339,15 @@ export function takeLock(root, agent, session = null) {
 	try {
 		let other = null
 		try { other = JSON.parse(readFileSync(p, "utf8")) } catch {}
-		if (other && other.pid !== process.pid && processState(other) === "alive" && !(isObj(other.session) && processState(other.session) === "gone")) return { held: other }
+		if (other && other.pid !== process.pid && processState(other) === "alive" && !isZombie(other.pid) && !(isObj(other.session) && (processState(other.session) === "gone" || isZombie(other.session.pid)))) return { held: other }
 		const tmp = `${p}.tmp-${process.pid}`
 		writeFileSync(tmp, JSON.stringify(mine) + "\n")
 		renameSync(tmp, p)
 		return { ok: true, path: p }
 	} catch (e) { return { error: e } } finally { try { rmdirSync(mutex) } catch {} }
 }
+/** A process killed a moment ago stays in /proc, a zombie, until its parent reaps it: it is gone. */
+const isZombie = (pid) => { try { const t = readFileSync(`/proc/${pid}/stat`, "utf8"); return /^[ZX]/.test(t.slice(t.lastIndexOf(")") + 2)) } catch { return true } }
 /** Its own file only: a watch taken over (its session was gone) must not remove the one that took it. */
 const releaseLock = (root, agent) => { const p = join(watchDir(root), `${named(agent)}.json`); try { if (JSON.parse(readFileSync(p, "utf8")).pid === process.pid) rmSync(p) } catch {} }
 /** What was said: `said[key] = {at, pace, goneSince?}` (an old state file kept a number: {at: n, pace: "repeat"}, or {at, once}), the windows seen over, the letters' floors, what was seen
@@ -444,7 +446,7 @@ if (isEntry) {
 	if (!sourcesOn(cfg, me).length) die(`every source is off for '${me}' (no idleMin, unreadMin, memoryMb, keepAliveS, nor a "usage" threshold; "tasks" and "letters" are the leader's): the watch would never end - nothing was done`)
 	const session = { pid: spid, start: startTimeOf(spid), boot: bootId() }
 	// alive = the same process (pid, start, boot) AND not a zombie: a session killed a moment ago is still in /proc until its parent reaps it
-	const sessionAlive = () => { if (processState(session) !== "alive") return false; try { const t = readFileSync(`/proc/${session.pid}/stat`, "utf8"); return !/^[ZX]/.test(t.slice(t.lastIndexOf(")") + 2)) } catch { return false } }
+	const sessionAlive = () => processState(session) === "alive" && !isZombie(session.pid)
 
 	let lock; try { lock = takeLock(root, me, session) } catch (e) { lock = { error: e } }
 	if (lock.held) die(`'${me}' already has a watch: pid ${lock.held.pid} (since ${lock.held.at}) - ${isObj(lock.held.session) && lock.held.session.pid === spid ? "it is this session's own: its exit will wake you - " : ""}one per agent, nothing was done`)
