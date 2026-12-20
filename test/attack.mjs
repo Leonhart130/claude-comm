@@ -17053,4 +17053,142 @@ console.log(JSON.stringify(out))
 		`${p168.status === 0 ? "" : `; THE ARM COULD NOT RUN: the probe exited ${p168.status ?? p168.signal} ${(p168.stderr || "").trim().slice(0, 200)}`}`)
 }
 
+// A169 — THE EXCHANGE BELL DOES NOT RING FOR NOTHING: not a file the session it would ring has ALREADY READ, not a letter its writer says ASKS
+// NOTHING (work's letter 234, 2026-12-20: it read letter 232 at 00h23 when it started; the bell for it came at 00h29 into the same session and
+// cost a whole turn. Replayed on its 70 past bells: 14 rang a session that already held the letter's text). FINDINGS.md#bell-read
+// THE FIELD SHAPE of a read, the incident's own: a Bash call, `cd <channel> && ls -t … | head -5; echo ---; cat out/<letter>`, answered with the
+// listing and then the letter's whole text (all 14 were Bash calls). The Read tool's shape (`N<tab>` before each line) is the second red case.
+// RULE 1, ONE VARIABLE EACH from that red case: the file written again after the read, the same bytes, so only its time moves - THE POSITIVE
+// CONTROL, a real ring: typed twice, recorded; written again and its mtime set back before the read (only its ctime tells); the answer an error; the
+// answer a listing that names the file; the answer some of its lines (a search result); the text held by the answer to ANOTHER call of the same row, one that does not name the file (a glob); the same rows a sub-agent's;
+// the name and the whole text in a message, no tool call; the call never answered; an empty file (every answer "holds" it); a file over 64 KB and
+// 17 MB of transcript after the read (not known: rung, and the line says so), the same read under 3 MB (found). --force rings anyway.
+// THE TURN THAT READ IT MUST HAVE CLOSED, the one variable being the rows after the answer (each key of ENDS169 is a leg): each rings. A Stop hook's
+// block or a skill opened, then the close; a close, then an error in a LATER turn: still read. THE WHOLE text: the answer is its first lines, or all but
+// its end -> rings. A one-line letter held by a line of a listing that names it: not known, rung. TWO SESSIONS on the inbox, the first has read: the
+// gate is not asked, the FIRST is rung as ever; the two in ONE window and the first mid-turn: "mid-turn", never the second in its place (A64).
+// Every control that rings says today's sentence BYTE FOR BYTE: the one a transcript with no tool call at all gets.
+// RULE 2, ONE VARIABLE, the flag: --no-ring on the positive control's own fixture -> exit 3, nothing typed, nothing recorded, "written and waits";
+// a letter whose stamp is late is refused with it as without (the file is checked as ever). The control's letter SAYS "nothing to do", and rings.
+{
+	const eb169 = await import(pathToFileURL(join(PKG, "bin", "exchange-bell.mjs")).href)
+	const r169 = mkdtempSync(join(tmpdir(), "comm-attack-bell-read-"))
+	atExit(() => { try { rmSync(r169, { recursive: true, force: true }) } catch {} })
+	const NAME169 = "LETTER-232.md", DRY169 = ["--dry-run"]
+	const TEXT169 = "# a letter\n\nNothing to do: this one asks nothing.\n\n- first point, with a tab\there\n- second point\n12\ta line that starts like a numbered one\n"
+	const iso = (ms) => new Date(ms).toISOString()
+	const U = (ms, content, more = {}) => ({ type: "user", timestamp: iso(ms), message: { role: "user", content }, ...more })
+	const A = (ms, content, stop, more = {}) => ({ type: "assistant", timestamp: iso(ms), message: { role: "assistant", model: "claude-opus-5", stop_reason: stop, usage: { input_tokens: 1 }, content }, ...more })
+	const REST = (ms) => [A(ms, [{ type: "text", text: "done" }], "end_turn"), { type: "system", subtype: "stop_hook_summary", timestamp: iso(ms) }, { type: "system", subtype: "turn_duration", timestamp: iso(ms) }]
+	// S is the read: the call's stamp, 20 ms after the file was written
+	const call169 = (S, tool, input, answer, { err = false, more = {}, answered = true, pad = 0, end = REST } = {}) => [U(S - 5000, "do it"),
+		A(S, [{ type: "tool_use", id: "toolu_169", name: tool, input }], "tool_use", more),
+		...(answered ? [U(S + 900, [{ type: "tool_result", tool_use_id: "toolu_169", content: answer, ...(err ? { is_error: true } : {}) }], more)] : []),
+		...Array.from({ length: pad }, () => U(S + 1500, [{ type: "tool_result", tool_use_id: "toolu_pad", content: "x".repeat(1 << 20) }])), ...end(S + 2000)]
+	const field = ({ cmd = `cd ~/x/exchange/peer && ls -t out | head -5; echo ---; cat out/${NAME169}`, answer = `${NAME169}\nOLDER-231.md\n---\n${TEXT169}Shell cwd was reset to /x`, ...o } = {}) =>
+		(S) => call169(S, "Bash", { command: cmd, description: "the newest letter" }, answer, o)
+	const readTool = (S, letter) => call169(S, "Read", { file_path: letter }, TEXT169.replace(/\n$/, "").split("\n").map((l, i) => `${i + 1}\t${l}`).join("\n"))
+	const DIED = (ms) => [A(ms, [{ type: "text", text: "API Error" }], "stop_sequence", { isApiErrorMessage: true })]
+	const noCall = (S) => [U(S, "do it"), ...REST(S + 2000)]
+	const nap169 = (ms) => new Promise((done) => setTimeout(done, ms))
+	const rewrite = async (letter, S) => { while (Date.now() < S + 40) await nap169(10); writeFileSync(letter, TEXT169) }
+	let n169 = 0
+	const run169 = async ({ rows, flags = [], name = NAME169, text = TEXT169, after = null, ahead = 20, pids = [4242], oneWindow = false }) => {
+		const dir = join(r169, `c${++n169}`), ex = join(dir, "exchange"), out = join(ex, "peer", "out"), letter = join(out, name), tr = join(dir, "peer.jsonl"), typed = []
+		mkdirSync(out, { recursive: true }); mkdirSync(join(ex, "peer", "in"), { recursive: true })
+		writeFileSync(letter, text)
+		const st = statSync(letter), S = Math.floor(Math.max(st.mtimeMs, st.ctimeMs)) + ahead
+		writeFileSync(tr, "")
+		for (const row of rows(S, letter)) appendFileSync(tr, JSON.stringify(row) + "\n")   // a row at a time: one leg's transcript is 17 MB
+		if (after) await after(letter, S)
+		let r
+		try {
+			r = await eb169.bell(["--exchange", ex, "--peer", "peer", "--ref", letter, "--project", dir, "--agent", "leader", ...flags], {
+				wins: (oneWindow ? [pids] : pids.map((p) => [p])).map((fg, i) => ({ sock: "/tmp/kitty-attack-169", id: 9 + i, shellPid: 1, fg })), who: () => ({ agents: { leader: { pids } } }),
+				lookup: (p) => (p === 4242 ? { ok: true, transcript: tr } : { ok: false, why: "not in the registry" }), send: (_w, t) => { typed.push(t); return { status: 0, stderr: "" } }, screen: () => ({ ok: true }) })
+		} catch (e) { r = { code: -1, out: "", err: `threw: ${String(e && e.message || e)}` } }
+		const now = statSync(letter)
+		return { ...r, typed, recorded: existsSync(join(ex, "peer", ".last-bell.json")), S, letter, mtime: now.mtimeMs, written: Math.max(now.mtimeMs, now.ctimeMs), same: r.out.split(dir).join("") }
+	}
+	const p169 = (n) => String(n).padStart(2, "0")
+	const local169 = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${p169(d.getMonth() + 1)}-${p169(d.getDate())} ${p169(d.getHours())}:${p169(d.getMinutes())}:${p169(d.getSeconds())}` }
+	// the session took a turn and called no tool: what the bell says today, and must go on saying for every control that rings
+	const base169 = await run169({ rows: noCall, flags: DRY169 })
+	const red = await run169({ rows: field() })
+	const redDry = await run169({ rows: field(), flags: DRY169 })
+	const forced = await run169({ rows: field(), flags: ["--dry-run", "--force"] })
+	const redTool = await run169({ rows: readTool })
+	// the same read stamped an hour ahead of this run: the time the bell prints is that row's, not the clock's, not the file's
+	const redLater = await run169({ rows: field(), ahead: 3_600_020 })
+	const underCap = await run169({ rows: field({ pad: 3 }) })
+	const rewritten = await run169({ rows: field(), after: rewrite })
+	const backdated = await run169({ rows: field(), flags: DRY169, after: async (letter, S) => { await rewrite(letter, S); utimesSync(letter, new Date(S - 60_000), new Date(S - 60_000)) } })
+	const failed = await run169({ rows: field({ err: true }), flags: DRY169 })
+	const listing = await run169({ rows: field({ cmd: `cd ~/x/exchange/peer && ls -la out/${NAME169}`, answer: `-rw-rw-r-- 1 x x 133 Dec 20 00:19 out/${NAME169}` }), flags: DRY169 })
+	const search = await run169({ rows: field({ cmd: `grep -n point ~/x/exchange/peer/out/${NAME169}`, answer: TEXT169.split("\n").filter((l) => /point/.test(l)).join("\n") }), flags: DRY169 })
+	// two calls in one row: the one that names the file is answered with a listing, the one that holds its text (a glob) does not name it
+	const otherFile = await run169({ rows: (S) => [U(S - 5000, "do it"),
+		A(S, [{ type: "tool_use", id: "toolu_169a", name: "Bash", input: { command: `ls -la ~/x/exchange/peer/out/${NAME169}` } }, { type: "tool_use", id: "toolu_169b", name: "Bash", input: { command: "cat ~/x/exchange/peer/out/*232*" } }], "tool_use"),
+		U(S + 900, [{ type: "tool_result", tool_use_id: "toolu_169a", content: `-rw-rw-r-- 1 x x 133 Dec 20 00:19 out/${NAME169}` }, { type: "tool_result", tool_use_id: "toolu_169b", content: TEXT169 }]),
+		...REST(S + 2000)], flags: DRY169 })
+	const subAgent = await run169({ rows: field({ more: { isSidechain: true } }), flags: DRY169 })
+	const message = await run169({ rows: (S, letter) => [U(S, [{ type: "text", text: `read ${letter}:\n${TEXT169}` }]), ...REST(S + 2000)], flags: DRY169 })
+	const unanswered = await run169({ rows: field({ answered: false }), flags: DRY169 })
+	const empty = await run169({ rows: field({ answer: "" }), text: "\n", flags: DRY169 })
+	const bigText = TEXT169 + "y".repeat(70_000) + "\n"
+	const bigLetter = await run169({ rows: field({ answer: bigText }), text: bigText, flags: DRY169 })
+	const tooBig = await run169({ rows: field({ pad: 17 }), flags: DRY169 })
+	// B1: what follows the answer, and nothing else
+	const dry = (o, more = {}) => run169({ rows: field(o), flags: DRY169, ...more })
+	const M = (ms, text) => U(ms, text, { isMeta: true }), CLOSE = { type: "system", subtype: "turn_duration" }, BLOCK = (ms) => [...REST(ms).slice(0, 2), M(ms + 10, "Stop hook feedback:\nnot yet")]
+	const ENDS169 = { diedOnErrorRings: DIED, errorThenCloseRings: (ms) => [...DIED(ms), { ...CLOSE, timestamp: iso(ms + 10) }], hookBlockedThenErrorRings: (ms) => [...BLOCK(ms), ...DIED(ms + 500)],
+		escRings: (ms) => [U(ms, [{ type: "text", text: "[Request interrupted by user]" }])],
+		compactedMidTurnRings: (ms) => [{ type: "system", subtype: "compact_boundary", timestamp: iso(ms) }, U(ms, "This session is being continued", { isCompactSummary: true }), ...REST(ms + 500)],
+		// killed with no row of its own, resumed, and the next turn closes: what began that turn
+		typedPromptRings: (ms) => [U(ms, "go on"), ...REST(ms + 500)], otherSessionRings: (ms) => [M(ms, "Another Claude session sent a message:\nhello"), ...REST(ms + 500)],
+		scheduledTaskRings: (ms) => [{ type: "system", subtype: "scheduled_task_fire", timestamp: iso(ms) }, ...REST(ms + 500)],
+		slashCommandRings: (ms) => [U(ms, "<command-message>x</command-message>\n<command-name>/x</command-name>"), M(ms, "Base directory for this skill: /x"), ...REST(ms + 500)] }
+	const ended = {}
+	for (const [k, end] of Object.entries(ENDS169)) ended[k] = await dry({ end })
+	const hookThenClose = await dry({ end: (ms) => [...BLOCK(ms), ...REST(ms + 500)] }), skillThenClose = await dry({ end: (ms) => [M(ms, "Base directory for this skill: /x"), ...REST(ms + 500)] })
+	const laterError = await dry({ end: (ms) => [...REST(ms), U(ms + 500, "something else"), ...DIED(ms + 900)] })
+	// S3: the peer saw the first lines only, or all but the end
+	const firstLines = await dry({ cmd: `head -5 ~/x/exchange/peer/out/${NAME169}`, answer: TEXT169.split("\n").slice(0, 5).join("\n") })
+	const cutShort = await dry({ answer: TEXT169.trim().slice(0, -8) })
+	const oneLine = await dry({ cmd: `ls -la ~/x/exchange/peer/out/${NAME169}; echo OK`, answer: `-rw-rw-r-- 1 x x 3 Dec 20 00:19 out/${NAME169}\nOK` }, { text: "OK\n" })
+	const twoSessions = await dry({}, { pids: [4242, 4243] })
+	const childInWindow = await dry({ end: (ms) => [...REST(ms), U(ms + 500, "something else"), A(ms + 900, [{ type: "tool_use", id: "toolu_later", name: "Bash", input: { command: "make" } }], "tool_use")] }, { pids: [4242, 4243], oneWindow: true })
+	const noRing = await run169({ rows: field(), after: rewrite, flags: ["--no-ring"] })
+	const lateName = "2099-01-01-00h00-late.md"
+	const noRingLate = await run169({ rows: field(), name: lateName, flags: ["--no-ring"] }), lateCtl = await run169({ rows: field(), name: lateName, flags: DRY169 })
+	const notRung = (r) => r.code === 3 && r.typed.length === 0 && !r.recorded
+	const saysRead = (r) => notRung(r) && r.out.includes(`: not rung, already read at ${local169(r.S)} - `) && r.out.endsWith(`: ${r.letter}\n`)
+	const would = (r) => r.code === 0 && r.typed.length === 0 && !r.recorded && r.out.startsWith("would ring leader (pid 4242) in window 9 ")
+	const asToday = (r) => would(r) && r.same === base169.same
+	const notKnown = (r, why) => would(r) && r.out.split("\n")[0].endsWith(` · not known whether it has read the file (${why}), rung as before`)
+	const rang = (r) => r.code === 0 && r.typed.length === 2 && r.typed[1] === "\r" && r.recorded
+	const lateRefusal = (r) => r.code === 64 && r.typed.length === 0 && /that minute had not begun/.test(r.err)
+	const armed169 = { theBellSpeaksOfATurnWithNoCall: would(base169) && !/not known|already read/.test(base169.out), theReadIsAfterTheWrite: red.S > red.written,
+		theRewriteIsAfterTheRead: rewritten.written > rewritten.S && noRing.written > noRing.S, onlyTheCtimeTells: backdated.mtime < backdated.S && backdated.written > backdated.S,
+		aLateStampIsRefusedWithoutTheFlag: lateRefusal(lateCtl) }
+	const ok169 = { readNotRung: saysRead(red), dryRunSaysTheSame: saysRead(redDry), forceRings: asToday(forced), readToolNotRung: saysRead(redTool), saysTheRowsOwnTime: saysRead(redLater), readUnder3MbNotRung: saysRead(underCap),
+		rewrittenRings: rang(rewritten), backdatedRings: asToday(backdated), failedReadRings: asToday(failed), listingRings: asToday(listing), searchResultRings: asToday(search),
+		otherFileRings: asToday(otherFile), subAgentRings: asToday(subAgent), messageRings: asToday(message), unansweredRings: asToday(unanswered), emptyFileRings: asToday(empty),
+		bigLetterRingsAndSaysSo: notKnown(bigLetter, "the file is over 64 KB"), tooBigRingsAndSaysSo: notKnown(tooBig, "the last 16 MB of its transcript do not go back to when the file was written"),
+		...Object.fromEntries(Object.entries(ended).map(([k, r]) => [k, asToday(r)])), hookBlockedThenClosedStillRead: saysRead(hookThenClose), skillOpenedStillRead: saysRead(skillThenClose),
+		laterErrorStillRead: saysRead(laterError), firstLinesRing: asToday(firstLines), cutShortRings: asToday(cutShort), oneLineLetterRingsAndSaysSo: notKnown(oneLine, "the file holds a single line, which a listing may hold too"),
+		twoSessionsFirstRung: asToday(twoSessions), childInWindowMidTurn: notRung(childInWindow) && childInWindow.out.startsWith("○ leader (pid 4242) is mid-turn — not rung"),
+		noRingNotRung: notRung(noRing) && noRing.out === `○ leader is not rung (--no-ring): nothing typed, nothing recorded. The file is written and waits: ${noRing.letter}\n`,
+		noRingStillChecksTheFile: lateRefusal(noRingLate) }
+	const isArmed169 = Object.values(armed169).every(Boolean)
+	check("A169 the exchange bell does not ring a file the peer's session has already read, nor a letter its writer says asks nothing (--no-ring)",
+		isArmed169 && Object.values(ok169).every(Boolean),
+		(isArmed169 ? "" : `NOT ARMED: ${Object.entries(armed169).map(([k, v]) => `${k}=${v}`).join(", ")}; `) + `${Object.entries(ok169).map(([k, v]) => `${k}=${v}`).join(", ")}; ` +
+		`read -> exit ${red.code} typed ${red.typed.length} recorded=${red.recorded} "${(red.out || red.err).slice(0, 120).trim()}"; POSITIVE CONTROL, the same rows and the file written again -> exit ${rewritten.code} ` +
+		`typed ${rewritten.typed.length} recorded=${rewritten.recorded}; 17 MB after the read -> "${(tooBig.out || tooBig.err).split("\n")[0].slice(-150)}"; --no-ring -> exit ${noRing.code} typed ${noRing.typed.length} ` +
+		`recorded=${noRing.recorded}; a late stamp with --no-ring -> exit ${noRingLate.code}; a control that rings and does not say today's sentence: ` +
+		`${[["backdated", backdated], ["failed", failed], ["listing", listing], ["search", search], ["otherFile", otherFile], ["subAgent", subAgent], ["message", message], ["unanswered", unanswered], ["empty", empty], ["forced", forced],
+			...Object.entries(ended), ["firstLines", firstLines], ["cutShort", cutShort], ["twoSessions", twoSessions]].filter(([, r]) => !asToday(r)).map(([k, r]) => `${k}: exit ${r.code} "${(r.out || r.err).slice(0, 100).trim()}"`).join(" | ") || "none"}`)
+}
+
 finish(null)

@@ -5,7 +5,8 @@
  *   node bin/exchange-bell.mjs --peer work-leader --ref exchange/work-leader/out/X.md
  *   node bin/exchange-bell.mjs --peer work-leader --ref ... --dry-run
  *   node bin/exchange-bell.mjs --peer work-leader --ref ... --print-text   the sentence, nothing else
- *   node bin/exchange-bell.mjs --peer <p> --ref <f> [--exchange <dir>] [--project <dir>] [--agent <a>] [--force]   another channel dir, a peer named by hand, a ring inside the quiet period
+ *   node bin/exchange-bell.mjs --peer work-leader --ref ... --no-ring      a letter that asks nothing: the file is checked as ever, nothing is typed, exit 3
+ *   node bin/exchange-bell.mjs --peer <p> --ref <f> [--exchange <dir>] [--project <dir>] [--agent <a>] [--force]   another channel dir, a peer named by hand, a ring inside the quiet period or of a file already read
  *   A flag not listed here, a bare word past these lines, an en dash for "--", a flag of another mode: REFUSED, exit 2, nothing done (A162)
  *
  * WHY THIS EXISTS, and it is not "because ringing by hand is tedious".
@@ -42,8 +43,13 @@
  *
  * WHAT IT DOES NOT DO. It never rings the session that runs it, nor anything in that session's window (A168, FINDINGS.md#bell-self),
  * as long as a process named `claude` is above it: started detached, it cannot know whose bell it is, and rings. It does not deliver: the file is the artifact and the peer reads it
- * when their turn ends. It does not know whether they read it — the channel's answer is
- * their file in `in/`, which is what boot's `channel:` row already watches.
+ * when their turn ends. IT DOES NOT RING FOR NOTHING (A169, FINDINGS.md#bell-read). A peer with ONE session, that printed this very text since the file
+ * was last written, in a turn that closed, is not rung (exit 3, "already read at"; --force rings anyway). Everything else rings, whatever is in doubt;
+ * except a letter its writer says asks nothing, with --no-ring (a flag, never the letter's words). Once it has rung it does not know whether they read it —
+ * the channel's answer is their file in `in/`, which is what boot's `channel:` row already watches.
+ *
+ * EXIT CODES. 0 rang (--dry-run: would ring) · 3 not rung, nothing typed, nothing recorded: the file is written and waits (not running, mid-turn,
+ * quiet period, its input not at rest), or was already read, or --no-ring · 64 refused, with the reason · 2 an argument it does not know.
  */
 
 import { existsSync, readFileSync, writeFileSync, mkdirSync, statSync, openSync, readSync, closeSync, realpathSync } from "node:fs"
@@ -66,13 +72,13 @@ class Refusal extends Error {}
  * machine running a gate has. So rule 6 could only have been gated by reading this source, the shape review #6 F4
  * caught in A35. `wins`, `lookup`, `send` and `who` are the four things a test machine lacks; every other line is
  * the code the CLI runs. Returns { code, out, err }: 0 rang or would ring · 3 not rung (not running, mid-turn,
- * quiet period) · 64 refused.
+ * quiet period, already read, --no-ring) · 64 refused.
  */
 export async function bell(argv, { wins = null, lookup, send = null, who = null, screen = null } = {}) {
 	const has = (f) => argv.includes(f)
 	const die = (m) => { throw new Refusal(m) }
 	// An unknown flag REFUSES and does nothing (A162; work's letter 219: `--status --agent x` armed a relay), before any read of a session, a window or a file.
-	const KNOWN = new Set(["--dry-run", "--print-text", "--force"]), VALUED = new Set(["--peer", "--ref", "--exchange", "--project", "--agent"])
+	const KNOWN = new Set(["--dry-run", "--print-text", "--force", "--no-ring"]), VALUED = new Set(["--peer", "--ref", "--exchange", "--project", "--agent"])
 	// What the parse does not consume is refused too, whatever it looks like (A162; fix 1: S1, S3, S4). Nothing is done for: an unknown flag; a lookalike of "--"
 	// (U+2010-2015, U+2212: an en dash, an em dash, a minus sign); a bare word past the tool's grammar (`words`); a flag of another mode of this call (`allowed`);
 	// a valued flag with no value, or whose value is a flag (`eaten`). The value of a valued flag is never read as a flag.
@@ -183,6 +189,10 @@ export async function bell(argv, { wins = null, lookup, send = null, who = null,
 		// inferring it.
 		if (has("--print-text")) return { code: 0, out: TEXT + "\n", err: "" }
 
+		// NOTHING ASKED, NOTHING RUNG (A169). A letter that says "nothing to do" still cost its reader a whole turn (work's letter 234). Its WRITER says so,
+		// with a flag: the bell never reads a letter's meaning. Every check of the file above has run; the bus, the windows and the quiet period are not asked.
+		if (has("--no-ring")) return { code: 3, out: `○ ${agent} is not rung (--no-ring): nothing typed, nothing recorded. The file is written and waits: ${ref}\n`, err: "" }
+
 		// The peer's pid comes from THEIR bus, asked rather than reimplemented. A second
 		// implementation of "which claude process is which agent" has already disagreed with the
 		// first twice in this project (wake.mjs, rule 2).
@@ -249,7 +259,23 @@ export async function bell(argv, { wins = null, lookup, send = null, who = null,
 			return { code: 3, out: `rung ${Math.round(sinceMs / 1000)}s ago (quiet period ${QUIET_MS / 1000}s) — not ringing. --force overrides.\n`, err: "" }
 		}
 
-		if (has("--dry-run")) return { code: 0, out: `would ring ${agent} (pid ${target.pid}) in window ${target.r.win.id} on ${target.r.win.sock} — ${target.r.how}${turnNote}\n  ${TEXT}\n`, err: "" }
+		// ALREADY READ, NOT RUNG (A169, FINDINGS.md#bell-read). work, 12-20: it read letter 232 at 00h23 when it started; the bell for it came at 00h29 into
+		// the same session and cost a whole turn. Replayed on its 70 past bells: 14 rang a session that already held the letter's text. THE LAST GATE before
+		// anything is typed, so every answer above says what it said. Not asked when the turn reader could not read that transcript: its note says so
+		// already. A file written again rings. --force rings anyway: the text was printed to that session, and nothing here can tell that anyone acted on it.
+		// Nor asked with several sessions on that inbox (a `claude -p` the peer started counts): one's read says nothing of the others, and they ring as before.
+		let readNote = ""
+		if (others.length === 1 && turn.state !== "unknown" && !has("--force")) {
+			const hit = lookup(target.pid), seen = hit.ok ? alreadyRead(hit.transcript, ref, wake.rowVerdict) : { why: hit.why }
+			if (seen && seen.at !== undefined) {
+				const c = clock(seen.at)
+				return { code: 3, out: `○ ${agent} (pid ${target.pid}): not rung, already read at ${c.ymd} ${c.hms} - a tool call of that session, made after the file was last ` +
+					`written, was answered with its whole text (its transcript). A file written again rings; --force rings anyway. The file is written and was read: ${ref}\n`, err: "" }
+			}
+			if (seen) readNote = ` · not known whether it has read the file (${seen.why}), rung as before`
+		}
+
+		if (has("--dry-run")) return { code: 0, out: `would ring ${agent} (pid ${target.pid}) in window ${target.r.win.id} on ${target.r.win.sock} — ${target.r.how}${turnNote}${readNote}\n  ${TEXT}\n`, err: "" }
 		// WAKE'S RULE 8, NEVER INTO SOMEBODY'S WORDS. This bell is the one that cut the owner's half-written message to a peer
 		// leader (09-27): the turn was over, so it typed. The screen, read now; not recorded, so the next run looks again. A98
 		const read = () => (screen || wake.screenAtRest)(target.r.win)
@@ -269,7 +295,7 @@ export async function bell(argv, { wins = null, lookup, send = null, who = null,
 		if (!p.typed) die(p.why)
 		if (!p.taken && !p.unproved) return { code: 3, out: `○ ${agent} (pid ${target.pid}): not rung - ${p.why}. The file is written and waits: ${ref}\n`, err: "" }
 		try { writeFileSync(quietFile, JSON.stringify({ at: new Date().toISOString(), peer, agent, pid: target.pid, ref }) + "\n") } catch {}
-		return { code: 0, out: `● rang ${agent} (pid ${target.pid}) in window ${target.r.win.id} — ${target.r.how}${turnNote}${p.unproved ? ` · NOT PROVED: ${p.why}` : ""}\n  ref: ${ref}\n`, err: "" }
+		return { code: 0, out: `● rang ${agent} (pid ${target.pid}) in window ${target.r.win.id} — ${target.r.how}${turnNote}${readNote}${p.unproved ? ` · NOT PROVED: ${p.why}` : ""}\n  ref: ${ref}\n`, err: "" }
 		} finally { kb.release() }
 	} catch (e) {
 		if (e instanceof Refusal) return { code: 64, out: "", err: `exchange-bell: ${e.message}\n` }
@@ -356,6 +382,94 @@ export function lateStamps(path, mtimeMs, head = null) {
 		if (at(y, mo, d, b[7], b[9]) > mtimeMs) late.push({ where: "the byline", said: `${date} ${b[7]}${b[8]}${b[9]}`, fmt })
 	}
 	return late
+}
+
+// The most of a transcript's END read to learn whether a file was read. The passes grow 64 KB, 256 KB, 1, 4, 16 MB and stop at the first whose first row
+// is older than the file. Replayed on work's 70 past bells (12-20): the transcript written since the letter was 0 B at the median, 278 KB at p90, 2.0 MB
+// at most, so the first pass decides the median bell. 16 MB that do not go back that far: not known, and the bell rings as before and says so.
+const READ_MAX = 1 << 24
+// The rows no tool answered that come INSIDE a turn: a Stop hook's block, a skill the model opened. Each was seen there (FINDINGS.md#bell-read).
+const INSIDE = /^\s*(Stop hook feedback:|Base directory for this skill)/
+/**
+ * HAS THE SESSION THAT WRITES `transcript` ALREADY READ THIS FILE? (A169, FINDINGS.md#bell-read) The proof is the file's TEXT, never its name:
+ *   a tool call of that session (an `assistant` row, not a sub-agent's) stamped AFTER the file was last written (its mtime, or its ctime if later: a
+ *   `mv` of an older draft over a letter keeps an old mtime) NAMES the file (its basename is in the call's input), and the row that answers it
+ *   (`tool_result`, the same id, not an error) HOLDS the file's whole text: as printed (a shell `cat`), or under the Read tool's line numbers.
+ * So a name in a message, a listing, a checksum or a search result is not a read (no answer holds the text), a failed read is not one, and a file
+ * written again after the read rings. Not a shell parser on purpose: work read letter 232 with `cd … && ls -t … | head -5; echo ---; cat out/<letter>`,
+ * and its 14 reads of 14 were Bash calls, never the Read tool: the answer holding the text is what they share.
+ * The call's stamp is compared, not the answer's: the call precedes the read, so a file written between the two rings.
+ * AND THE TURN THAT READ IT CLOSED: its own `turn_duration` row comes after the answer. Before that row, an API error, a usage limit, an Esc, or ANY row
+ * that can begin a turn (a `user` row that is no tool result: a prompt, a slash command, another session's message, a compaction's summary; a scheduled
+ * task) forgets the read: the turn died, or was killed and the session resumed, and the bell is what starts it again. Only INSIDE's two rows do not. An
+ * `end_turn` reply is not enough (a Stop hook may block it, and the turn then die). A read whose turn closed stays read, whatever a later turn does.
+ * `verdict` is wake's rowVerdict, the one reader of "this row ends a turn".
+ * Returns { at } (the call's stamp, ms) · null (not read) · { why } (cannot say: the caller rings as before and says so).
+ * NOT covered, named: a read whose turn closed BEFORE a compaction or a `/resume` still counts, though the text may be out of that session's context;
+ * so does one the session was rewound past (parentUuid is not followed), and one in the transcript of before a `/clear` whose hook did not run (the
+ * registry names the old one until the next Stop): --force is the way out of the three. Text given by an attachment (@file) or a hook is not seen,
+ * and rings; a letter over 64 KB is not checked (221 letters: 13.5 KB at most), nor one whose name needs a JSON escape;
+ * one of a single line is never "read" (a listing could hold that line; the shortest letter here has 6 that are not blank); the numbers the Read tool
+ * puts before each line were `N<tab>` on 12-20 (3 rows of this machine's Claude Code): another form is not recognised, and rings.
+ */
+export function alreadyRead(transcript, ref, verdict) {
+	let want, written, size, fd
+	try {
+		const st = statSync(ref)
+		if (st.size > 65_536) return { why: "the file is over 64 KB" }
+		want = readFileSync(ref, "utf8").trim()
+		written = Math.max(st.mtimeMs, st.ctimeMs)
+	} catch (e) { return { why: `the file cannot be read (${e.code || e.message})` } }
+	// an empty file: every answer "holds" it
+	if (!want) return null
+	try { size = statSync(transcript).size } catch (e) { return e.code === "ENOENT" ? null : { why: `its transcript cannot be read (${e.code || e.message})` } }
+	const base = basename(ref), textOf = (c) => typeof c === "string" ? c : Array.isArray(c) ? c.map((y) => (y && y.text) || "").join("") : ""
+	const holds = (s) => s.includes(want) || s.replace(/^\d+\t/gm, "").includes(want)
+	try {
+		fd = openSync(transcript, "r")
+		for (let n = 1 << 16; ; n *= 4) {
+			const len = Math.min(n, size, READ_MAX), buf = Buffer.alloc(len)
+			readSync(fd, buf, 0, len, size - len)
+			const lines = buf.toString("utf8").split("\n"), asked = new Map()
+			if (len < size) lines.shift()
+			// `first`: the stamp of the first row held (0: the whole file is). At or before `written`, nothing earlier can be a read of this text.
+			// `held`: the stamp of a read whose turn has not closed yet; `at`: of one whose turn has.
+			let first = len < size ? null : 0, at = null, held = null
+			for (const l of lines) {
+				// only a row that names the file, or answers a call that did, is parsed - and the first rows, until one carries a stamp; and the rest of a turn that read it
+				if (first !== null && held === null && !l.includes(base) && ![...asked.keys()].some((id) => l.includes(id))) continue
+				let r
+				try { r = JSON.parse(l) } catch { held = null; continue }
+				if (!r) continue
+				const t = Date.parse(r.timestamp), c = !r.isSidechain && r.message && r.message.content
+				if (first === null && !Number.isNaN(t)) first = t
+				if (held !== null && !r.isSidechain) {
+					const v = verdict(r), begins = r.type === "system" ? v === "busy" : r.type === "user" && !(Array.isArray(c) && c.some((x) => x && x.type === "tool_result")) &&
+						!(r.isMeta && INSIDE.test(textOf(c)))
+					if (v === "idle" && r.type === "system") { at = held; held = null }
+					else if (v === "idle" || begins) held = null
+				}
+				if (!Array.isArray(c)) continue
+				for (const x of c) {
+					if (!x) continue
+					if (r.type === "assistant" && x.type === "tool_use" && typeof x.id === "string" && t > written &&
+						Object.values(x.input || {}).some((v) => typeof v === "string" && v.includes(base))) asked.set(x.id, t)
+					else if (r.type === "user" && x.type === "tool_result" && asked.has(x.tool_use_id)) {
+						if (!x.is_error && holds(textOf(x.content))) held = asked.get(x.tool_use_id)
+						asked.delete(x.tool_use_id)
+					}
+				}
+			}
+			// one line of text may be held by a line of a listing that names the file
+			if (at !== null) return want.includes("\n") ? { at } : { why: "the file holds a single line, which a listing may hold too" }
+			if (first !== null && first <= written) return null
+			if (len === READ_MAX) return { why: `the last ${READ_MAX >> 20} MB of its transcript do not go back to when the file was written` }
+		}
+	} catch (e) {
+		return { why: `its transcript cannot be read (${e.code || e.message})` }
+	} finally {
+		if (fd !== undefined) try { closeSync(fd) } catch {}
+	}
 }
 
 // Run only when this file IS the program — the guard wake.mjs and session-registry.mjs use — so a gate can import it.
