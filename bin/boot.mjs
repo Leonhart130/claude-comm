@@ -1527,11 +1527,12 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 			const c = join(d, ".comm", "config.json")
 			if (existsSync(c)) return true
 			try { lstatSync(c); return true } catch (e) {
-				// fix 1 S3: ENOENT here may be a `.comm` that is itself a link to nothing (a disk not mounted): that is a project, said. Only ENOENT and ENOTDIR are "no project", at either stat.
+				// fix 1 S3: ENOENT here may be a `.comm` that is itself a link to nothing (a disk not mounted): that is a project, said. ENOENT and ENOTDIR otherwise: no project.
 				if (!e || e.code === "ENOENT" || e.code === "ENOTDIR") return linkToNothing(join(d, ".comm"))
-				// fix 3: EACCES at THIS stat is the folder itself that is closed (000, 0644): nobody saw a `.comm`, so it is no project but a folder the scan below NAMES ("could not be looked into", as main; A152).
-				// deb33f9 gave it a `field:` row that said "restore it", found by a mutant that survived (N1-lock-in-the-field-renamed).
-				try { lstatSync(join(d, ".comm")); return true } catch (e2) { return !(e2 && ["ENOENT", "ENOTDIR", "EACCES"].includes(e2.code)) }
+				// fix 3: NO `.comm` SEEN, NO PROJECT, whatever the code. EACCES here is the folder itself that is closed (000, 0644), ENOTCONN a mount whose server is gone (CHECK-fix3 S1): nobody saw
+				// a `.comm`, so the scan below names the folder ("could not be looked into", A152) where main does, and is silent where main is (hidden, node_modules, two levels down).
+				// deb33f9 gave it a `field:` row that said "restore it", found by a mutant that survived (N1-lock-in-the-field-renamed). No arm makes a dead mount: that half was measured by hand.
+				try { lstatSync(join(d, ".comm")); return true } catch (e2) { return false }
 			}
 		}
 		let top = []
