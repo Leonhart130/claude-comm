@@ -3260,6 +3260,9 @@ function proveRed() {
 			request(); const req = fp(); want("noWatch.requestWarns", req.level === WARN && /NO WATCH while 1 request\(s\) open/.test(req.text) && (req.causes || []).includes("watch-absent") && /node \.comm\/bin\/watch\.mjs/.test(req.text), `${LV[req.level]} "${req.text.slice(0, 200)}"`)
 			// the variable: a live watch (its pid and since when)
 			liveLock(); const live = fp(); want("liveWatch.silent", live.level === OK && new RegExp(`watch live: pid ${lockKid.pid}, since 20\\d\\d-`).test(live.text) && !/NO WATCH/.test(live.text), `${LV[live.level]} "${live.text.slice(0, 200)}"`)
+			// the variable: the SAME lock file, its process gone (killed; waited for until /proc says it is gone or a zombie) - the rule is takeLock's own (`watchAlive`), a dead record is no watch
+			{ const k = lockKid; k.kill("SIGKILL"); const t0 = Date.now(); for (;;) { let st = ""; try { st = readFileSync(`/proc/${k.pid}/stat`, "utf8") } catch { break } if (/^\d+ \(.*\) [ZX]/.test(st) || Date.now() - t0 > 5000) break }
+				const dead = fp(); want("deadLock.isNoWatch", dead.level === WARN && new RegExp(`NO WATCH \\(a record of pid ${k.pid} is gone\\)`).test(dead.text), `${LV[dead.level]} "${dead.text.slice(0, 200)}"`) }
 			noLock(); noRequest()
 			// the variable: a dated task, whatever its hour (a year ahead), instead of the request
 			writeFileSync(tasksP, "2099-01-01 09:00\tfar\tsrc\n"); const task = fp(); want("noWatch.taskWarnsWhateverItsHour", task.level === WARN && /NO WATCH while 1 dated task/.test(task.text), `${LV[task.level]} "${task.text.slice(0, 200)}"`)
@@ -3302,7 +3305,7 @@ function proveRed() {
 			want("root.resumedSessionIsJudged", resumed.level === WARN && /NO WATCH/.test(resumed.text), `${LV[resumed.level]} "${resumed.text.slice(0, 200)}"`)
 			writeFileSync(pcfgP, pcfg0); const nokey = rootRow(null); want("root.noWatchKeyNoRow", nokey.level === -1, `${LV[nokey.level]} "${nokey.text.slice(0, 120)}"`)
 		} finally { writeFileSync(pcfgP, pcfg0); rmSync(join(pkg, ".comm", "asked"), { recursive: true, force: true }) }
-		const LEGS = ["nothingWaits.quiet", "noWatch.requestWarns", "liveWatch.silent", "noWatch.taskWarnsWhateverItsHour", "leaderNotRunning.noWarn", "noWatchKey.notAWord", "lockUnreadable.said", "tasksUnreadable.said", "askedUnreadable.said", "watchInvalid.said",
+		const LEGS = ["nothingWaits.quiet", "noWatch.requestWarns", "liveWatch.silent", "deadLock.isNoWatch", "noWatch.taskWarnsWhateverItsHour", "leaderNotRunning.noWarn", "noWatchKey.notAWord", "lockUnreadable.said", "tasksUnreadable.said", "askedUnreadable.said", "watchInvalid.said",
 			"root.plainBootWarns", "root.freshSessionIsNotAFault", "root.resumedSessionIsJudged", "root.noWatchKeyNoRow"]
 		ran--; assert("watch: boot says when no watch runs, and what it could not read", LEGS.every((k) => L[k] === true), `${LEGS.map((k) => `${k}=${L[k]}`).join(" ")}${said.length ? `; ${said.join("; ")}` : ""}`)
 	}
