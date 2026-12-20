@@ -17322,7 +17322,9 @@ console.log(JSON.stringify(out))
 						if (!fired && (during || signal) && shPid && (existsSync(lockP) || Date.now() - t0 > 10_000)) { fired = true
 							setTimeout(() => { const np = nodePid(); if (during) during(w, np, shPid); if (signal && np) try { process.kill(np, signal) } catch {} }, afterMs) }
 					}, 5)
-					const guard = setTimeout(() => { timedOut = true; try { process.kill(-shPid, "SIGKILL") } catch {} }, timeoutMs)
+					// a watch that never ends (a mutant that took a source away) is killed at `timeoutMs`; the runner is killed with it and writes no exit code, so the run is ended here, not waited for for ever
+					const guard = setTimeout(() => { timedOut = true; try { process.kill(-shPid, "SIGKILL") } catch {}
+						setTimeout(() => { if (rf("c") === "") { clearInterval(poll); done({ code: null, sig: "SIGKILL", out: rf("o"), err: rf("e"), ms: Date.now() - t0, timedOut, pid: shPid }) } }, 500) }, timeoutMs)
 				})
 			} }
 		w.cfg(watch)
