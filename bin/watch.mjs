@@ -6,30 +6,31 @@
  *
  *   node .comm/bin/watch.mjs [--every <s>]    one pass every <s> seconds (30; fractions allowed, the arms use them); who it is comes from its session
  *
- *   .comm/config.json  "watch": {"tasks": "TASKS.tsv", "idleMin": 20, "unreadMin": 10, "letters": ["exchange/peer/out"], "memoryMb": 2500, "repeatMin": 30, "keepAliveS": 3300, "leave": {"app": "2026-12-25"}, "note": "..."}
+ *   .comm/config.json  "watch": {"tasks": "TASKS.tsv", "stuckMin": 20, "unreadMin": 10, "letters": ["exchange/peer/out"], "memoryMb": 2500, "repeatMin": 30, "keepAliveS": 3300, "leave": {"app": "2026-12-25"}, "note": "..."}
  *                      Read again at every pass. A key ABSENT is that source OFF; a key of the wrong type, an unknown key or an unknown agent is
  *                      refused at the start (exit 2) and, appearing DURING the watch, ends it (exit 4), named.
  *                      "tasks": the dated tasks file (a path from the project root), rows `YYYY-MM-DD HH:MM<tab>task<tab>source`, `#` and empty lines skipped:
  *                      a task whose hour has come ends the watch; a row of another form, and two tasks stuck on one line (a row of more than three fields
  *                      holding two dates), are named and end it too.
- *                      "idleMin": an agent idle that long, counted from the LATER of its idle time, its oldest open request and the last turn that ended under it,
- *                      with a request open on it and nothing moving under it, ends it (IDLE). An agent in `shell` (a turn ended, a command of its own still running) is a cause only
- *                      from 2 h on, and a member in `shell` counts as moving only below 2 h. An agent stopped on a dialog for that long (DIALOG), one whose turn cannot be read for 3 min
- *                      with a request open (UNREADABLE) and one that is not running with a request open for 3 min (NOT RUNNING) end it too. It needs a valid "teams".
+ *                      "stuckMin": turns the agents' source on. An agent stopped on a dialog for that long ends it (DIALOG); one whose turn cannot be read for 3 min with a request open
+ *                      (UNREADABLE) and one that is not running with a request open for 3 min (NOT RUNNING) end it too. THE WATCH DOES NOT JUDGE AN IDLE AGENT: an agent that is idle, or
+ *                      in `shell` (a turn ended, a command of its own still running), is nothing to say, whatever it has been for and whatever is open on it. It needs a valid "teams".
  *                      "unreadMin": mail of yours unread that long ends it, one cause per mail. "letters": folders (from the project root, or absolute; the files of the folder, not
  *                      the folders in it), each file of them older than "unreadMin" is said once and never again (key: path + mtime); it needs "unreadMin". The watch cannot tell a
  *                      letter READ from one UNREAD: one already read can cost one wake. "tasks" and "letters" are the LEADER's watch only; "memoryMb" is everyone's.
  *                      "memoryMb": MemAvailable under it ends it. "keepAliveS": it ends, exit 3, after that long with nothing to say.
- *                      "repeatMin": the PACE of mail, a task, memory, an idle agent and a fault (default 30): said again after that long while it stays true. An agent in `shell`, a
- *                      dialog and an agent not running are said again after 2 h; a letter, a usage threshold and a window reset never (while the same thing stays true).
+ *                      "repeatMin": the PACE of mail, a task, memory and a fault of a whole source (default 30): said again after that long while it stays true. A dialog, an agent not
+ *                      running and a fault of one ITEM of a source are said again after 2 h; a letter, a usage threshold and a window reset never (while the same thing stays true).
  *                      "leave": {"<agent>": "YYYY-MM-DD"}: that agent is not judged until the midnight that begins that day. "note": free text, printed after the cause.
  *                      The usage thresholds are the existing "usage" ones, for this agent: passed, or the window reset after a pass over it.
  *
  * ONE WAKE says everything that is true and not yet said, up to 10 causes: the first in full, then (+N more: <kind> <name>, ..., K more at the next start), then the note. ONLY what the
- * line names is marked as said; the rest is said by the next launch. A record whose cause is no longer true (its source read well) is forgotten after 10 min, at every pass.
- * The state keeps the session that heard the last wake: from another one, and that one gone, the "never" records of the last hour are dropped (said again).
+ * line names is marked as said; the rest is said by the next launch. A record of the slow or never pace whose cause is no longer true (its source read well) is forgotten after 10 min, at
+ * every pass (one of the repeat pace ends by itself at repeatMin); a NOT RUNNING record goes at once when the agent is seen running.
+ * The state keeps the session that heard the last wake: from another one, and that one gone, EVERY record of the last hour is dropped (said again). A usage window RESET is the one exception:
+ * what makes it true was deleted when it was said, so it is not said again. A relay types /clear in the SAME process: nothing is said again to the fresh context.
  * EXIT CODES. 0 a cause (its line on stdout) · 1 an internal error · 3 the keep-alive · 4 a source that could not be read on two passes in a row (an ITEM of it - a letters folder, a link,
- * one agent's requests - alone; said again only after "repeatMin", the other sources going on, and every line then ends with [not read: <source> (<code>)]), or a setting gone bad during the watch ·
+ * one agent's requests - alone, said again only after 2 h; a whole source after "repeatMin"; the other sources going on, and every line then ends with [not read: <source> (<code>)]), or a setting gone bad during the watch ·
  * 5 the session above the watch is gone (nothing is marked as said) · 2 a bad call or a bad setting at the start, nothing done · 128+n a signal. The same line, as JSON, is appended to
  * .comm/watch/log.jsonl (500 lines kept) - also when a signal stopped it. ONE WATCH PER AGENT: .comm/watch/<agent>.json holds its pid, start time and its
  * SESSION's (session-registry.mjs judges them); a second is refused, the file of a watch whose session is dead is taken over. .comm/watch/<agent>.state.json keeps
@@ -46,13 +47,13 @@ import { fileURLToPath } from "node:url"
 import { spawnSync } from "node:child_process"
 import { startTimeOf, bootId, processState } from "./session-registry.mjs"
 import { thresholdsFor, usagePath, MAX_AGE_MS } from "./usage.mjs"
-import { ASKED, teams, headsOf } from "./comm.mjs"
+import { ASKED, teams } from "./comm.mjs"
 import { availableMb, callerOf } from "./team.mjs"
 
 const HERE = fileURLToPath(import.meta.url)
 const COMM = join(dirname(HERE), "comm.mjs")
-const KEYS = ["tasks", "idleMin", "leave", "memoryMb", "unreadMin", "letters", "repeatMin", "keepAliveS", "note"]
-const NUMS = ["idleMin", "memoryMb", "unreadMin", "repeatMin", "keepAliveS"]
+const KEYS = ["tasks", "stuckMin", "leave", "memoryMb", "unreadMin", "letters", "repeatMin", "keepAliveS", "note"]
+const NUMS = ["stuckMin", "memoryMb", "unreadMin", "repeatMin", "keepAliveS"]
 const DEFAULT_REPEAT_MIN = 30
 const LOG_LINES = 500
 const UNSEEN_MS = 3 * 60_000          // an agent seen unreadable / not running this long, with a request open, is a cause
@@ -60,9 +61,9 @@ const DAY_MS = 86_400_000
 const RESET_MOVE_MS = 5 * 60_000      // a usage window is a new one only when its `resets_at` moved by more than this
 const STALE_USAGE_MS = 2 * 3_600_000  // a reading this old while an agent works is a blind source
 const NAMED_MAX = 10                  // a line names at most this many causes; only the named are marked as said, the rest is said by the next launch
-const SLOW_MS = 2 * 3_600_000         // the slow pace: an agent in `shell`, a dialog, an agent not running are said again only this often (and `shell` is a cause only from this age)
-const GONE_MS = 10 * 60_000           // a record whose cause has not been true for this long (its source read well) is forgotten
-const HEARD_MS = 3_600_000            // "never" records this young, said to a session that is gone since, are said again
+const SLOW_MS = 2 * 3_600_000         // the slow pace: a dialog, an agent not running and a fault of one item are said again only this often
+const GONE_MS = 10 * 60_000           // a record (not of the repeat pace) whose cause has not been true for this long (its source read well) is forgotten
+const HEARD_MS = 3_600_000            // records this young, said to a session that is gone since, are said again
 const PASS_GAP_MS = 5 * 60_000        // a state whose last pass is older than this forgets what it had seen unreadable / not running
 const WINDOWS = [["session", "five_hour"], ["week", "seven_day"]]   // usage.mjs's (not exported there)
 const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k)
@@ -88,8 +89,8 @@ export function faults(cfg) {
 	for (const k of NUMS) if (own(w, k) && !(typeof w[k] === "number" && Number.isFinite(w[k]) && w[k] > 0)) out.push(`"watch" "${k}" must be a number above 0, it is ${JSON.stringify(w[k])}`)
 	if (own(w, "tasks") && !(typeof w.tasks === "string" && w.tasks.trim())) out.push(`"watch" "tasks" must be a path, it is ${JSON.stringify(w.tasks)}`)
 	if (own(w, "note") && typeof w.note !== "string") out.push(`"watch" "note" must be text, it is ${JSON.stringify(w.note)}`)
-	// a request is recorded only in a project with "teams" (comm.mjs `send`), and a faulty "teams" is no teams: idleMin would be accepted and never fire (as "reopen" needs "caps")
-	if (own(w, "idleMin") && !teams(cfg)) out.push(`"watch" "idleMin" needs a valid "teams": an open request is recorded only in a project with teams, and a faulty "teams" is no teams, so idleMin could never fire`)
+	// a request is recorded only in a project with "teams" (comm.mjs `send`), and a faulty "teams" is no teams: stuckMin would be accepted and its requests never seen (as "reopen" needs "caps")
+	if (own(w, "stuckMin") && !teams(cfg)) out.push(`"watch" "stuckMin" needs a valid "teams": an open request is recorded only in a project with teams, and a faulty "teams" is no teams, so a request could never be seen`)
 	if (own(w, "letters")) {
 		if (!Array.isArray(w.letters) || !w.letters.length || !w.letters.every((f) => typeof f === "string" && f.trim())) out.push(`"watch" "letters" must be a list of folders (from the project root, or absolute), it is ${JSON.stringify(w.letters)}`)
 		else if (!own(w, "unreadMin")) out.push('"watch" "letters" needs "unreadMin": a letter is said once it is older than that')
@@ -105,9 +106,9 @@ export function faults(cfg) {
 	return out
 }
 /** Which sources are on for `me`; none = the process would never end. */
-const sourcesOn = (cfg, me) => [own(cfg.watch, "tasks") && me === cfg.leader && "tasks", own(cfg.watch, "letters") && me === cfg.leader && "letters", own(cfg.watch, "idleMin") && "idle", own(cfg.watch, "unreadMin") && "mail", own(cfg.watch, "memoryMb") && "memory",
+const sourcesOn = (cfg, me) => [own(cfg.watch, "tasks") && me === cfg.leader && "tasks", own(cfg.watch, "letters") && me === cfg.leader && "letters", own(cfg.watch, "stuckMin") && "agents", own(cfg.watch, "unreadMin") && "mail", own(cfg.watch, "memoryMb") && "memory",
 	own(cfg.watch, "keepAliveS") && "keep-alive", Object.keys(thresholdsFor(cfg.usage, me)).length && "usage"].filter(Boolean)
-const WRITE_THIS = '{"watch": {"idleMin": 20, "unreadMin": 10, "memoryMb": 2500, "keepAliveS": 3300, "tasks": "TASKS.tsv"}}   (a key you leave out is that source off; "idleMin" needs "teams")'
+const WRITE_THIS = '{"watch": {"stuckMin": 20, "unreadMin": 10, "memoryMb": 2500, "keepAliveS": 3300, "tasks": "TASKS.tsv"}}   (a key you leave out is that source off; "stuckMin" needs "teams")'
 
 // ── the sources, each a function that returns its causes or THROWS with a code ─────────────────────────────────────
 // A cause: { kind, key, short, thing, since (ms or null: nothing says since when), pace ("repeat": again after repeatMin, the default; "slow": again after SLOW_MS; "never": while it stays true),
@@ -224,41 +225,34 @@ function requestsOn(root, cfg, a) {
 	}
 	return out
 }
-/** What one agent's turns say: busy | dialog | shell | idle | unreadable | off (no session), from `turns` as DATA (`status`, `since`), never from `why`. */
+/** What one agent's turns say: busy | dialog | unreadable | off (no session) | quiet (idle, or `shell`: nothing to say), from `turns` as DATA (`status`, `since`), never from `why`. */
 function classify(s) {
 	if (!s || !s.pids.length) return { cls: "off" }
 	const T = s.turns
 	if (T.some((t) => t.state === "busy")) return { cls: "busy" }
 	const odd = T.find((t) => t.state === null && t.status !== "waiting" && t.status !== "shell")
 	if (!T.length || odd) return { cls: "unreadable", why: (odd || {}).why || "its runtime says nothing of its turn" }
-	const times = T.map((t) => t.since).filter(Number.isFinite), since = times.length === T.length ? Math.max(...times) : null
-	if (T.some((t) => t.status === "waiting")) return { cls: "dialog", since: times.length ? Math.max(...times) : null }
-	if (since === null) return { cls: "unreadable", why: "its runtime record has no time (statusUpdatedAt)" }
-	return { cls: T.some((t) => t.status === "shell") ? "shell" : "idle", since }
+	if (T.some((t) => t.status === "waiting")) { const times = T.map((t) => t.since).filter(Number.isFinite); return { cls: "dialog", since: times.length ? Math.max(...times) : null } }
+	return { cls: "quiet" }
 }
-/** The agents of the project, as the one watch of `me` sees them: idle with a request open and nothing moving under it (an agent in `shell` only from SLOW_MS on); stopped on a dialog;
- *  unreadable or not running for UNSEEN_MS with a request open. `st.unseen` is when each was first seen so (kept in the state). A fault is the AGENT's (its `.comm/asked/<agent>`). */
+/** The agents of the project, as the one watch of `me` sees them: stopped on a dialog; unreadable or not running for UNSEEN_MS with a request open. An idle agent, or one in `shell`, is
+ *  not judged. `st.unseen` is when each was first seen so (kept in the state). A fault is the AGENT's (its `.comm/asked/<agent>`). */
 function agentCauses(root, cfg, w, who, me, st, now, item) {
-	const out = [], next = {}, tm = teams(cfg) || {}, isLeader = me === cfg.leader, today = ymd(new Date(now)), idleMs = w.idleMin * 60_000
-	const memo = {}, cls = (a) => (memo[a] ||= classify(who.agents[a])), reqs = {}
-	const all = (a) => (reqs[a] ||= requestsOn(root, cfg, a))
-	const kept = (a) => (isLeader ? all(a) : all(a).filter((r) => r.asker === me))   // a watch that is not the leader's keeps the requests ITS agent opened
+	const out = [], next = {}, tm = teams(cfg) || {}, isLeader = me === cfg.leader, today = ymd(new Date(now)), stuckMs = w.stuckMin * 60_000
+	const memo = {}, cls = (a) => (memo[a] ||= classify(who.agents[a]))
+	const kept = (a) => (isLeader ? requestsOn(root, cfg, a) : requestsOn(root, cfg, a).filter((r) => r.asker === me))   // a watch that is not the leader's keeps the requests ITS agent opened
 	const seen = (a, what) => { const u = st.unseen[a], since = u && u.what === what && u.since <= now ? u.since : now; next[a] = { what, since }; return since }
-	const askedDirs = listDir(join(root, ".comm", "asked")).filter((e) => e.isDirectory() && own(cfg.agents, e.name)).map((e) => e.name)
-	// a member counts as under `a` if the work may be a's: a request FROM a, or no other chief, or no request at all (nothing says for whom it works). Its requests unreadable: it counts.
-	const counts = (m, a) => { let r; try { r = all(m) } catch { return true } return r.some((x) => x.asker === a) || headsOf(cfg, m).length <= 1 || r.length === 0 }
-	const under = (a) => [...new Set([...(tm[a] || []), ...askedDirs.filter((x) => x !== a && existsSync(join(ASKED(root, x), a)))])].filter((x) => x !== a && own(who.agents, x) && counts(x, a))
-	// moving: busy, or in `shell` for less than SLOW_MS (a command that has run for hours is no work in sight)
-	const moving = (a) => under(a).filter((x) => { const k = cls(x); return k.cls === "busy" || (k.cls === "shell" && now - k.since < SLOW_MS) })
-	const latest = (a) => Math.max(0, ...under(a).map((x) => cls(x).since).filter(Number.isFinite))   // the latest turn that ended under `a`
 	for (const a of Object.keys(who.agents)) {
 		if (a === me || (own(w.leave, a) && today < w.leave[a])) continue
 		out.push(...item("who", `asked ${a}`, () => {
-			const c = cls(a), rq = kept(a), askers = [...new Set(rq.map((r) => r.asker))].sort().map(safe).join(", "), oldest = rq.length ? Math.min(...rq.map((r) => r.at)) : null
+			const c = cls(a)
+			if (c.cls !== "off") for (const k of Object.keys(st.said)) if (k.startsWith(`norun|${a}|`)) delete st.said[k]   // seen running: what was said of its death is over, a second death is said again
+			const rq = kept(a), askers = [...new Set(rq.map((r) => r.asker))].sort().map(safe).join(", "), oldest = rq.length ? Math.min(...rq.map((r) => r.at)) : null
 			if (c.cls === "off") {
 				if (!rq.length) return []
-				if (now - seen(a, "norun") < UNSEEN_MS) return []
-				return [{ kind: "NOT RUNNING", pace: "slow", key: `norun|${a}|${oldest}`, short: safe(a), thing: `'${safe(a)}' is not running, and a request from ${askers} is open`, since: oldest }]
+				const since = seen(a, "norun")
+				if (now - since < UNSEEN_MS) return []
+				return [{ kind: "NOT RUNNING", pace: "slow", key: `norun|${a}|${oldest}`, short: safe(a), thing: `'${safe(a)}' has not been running since ${hm(since)}, and a request from ${askers} has been open since ${hm(oldest)}`, since: null }]
 			}
 			if (c.cls === "unreadable") {
 				if (!rq.length) return []
@@ -269,13 +263,7 @@ function agentCauses(root, cfg, w, who, me, st, now, item) {
 			if (c.cls === "dialog") {
 				if (!rq.length && !(isLeader || (tm[me] || []).includes(a))) return []
 				const since = c.since ?? seen(a, "dialog")
-				return now - since >= idleMs ? [{ kind: "DIALOG", pace: "slow", key: `dialog|${a}|${since}`, short: safe(a), thing: `'${safe(a)}' has waited on a dialog for ${minutes(now - since)} min: a person must answer it${rq.length ? `, a request from ${askers} is open` : ""}`, since }] : []
-			}
-			if ((c.cls === "idle" || c.cls === "shell") && rq.length) {
-				const shell = c.cls === "shell", base = Math.max(c.since, oldest, latest(a))   // counted from the LATER of: idle since, the oldest request kept, the last turn that ended under it
-				if (now - base < (shell ? Math.max(idleMs, SLOW_MS) : idleMs) || moving(a).length) return []
-				return [{ kind: "IDLE", pace: shell ? "slow" : "repeat", key: `${shell ? "shell" : "idle"}|${a}|${base}`, short: safe(a),
-					thing: `'${safe(a)}' idle ${minutes(now - base)} min, request open from ${askers}, nothing moving under it${shell ? ", a background command of its own still runs" : ""}`, since: base }]
+				return now - since >= stuckMs ? [{ kind: "DIALOG", pace: "slow", key: `dialog|${a}|${since}`, short: safe(a), thing: `'${safe(a)}' has waited on a dialog for ${minutes(now - since)} min: a person must answer it${rq.length ? `, a request from ${askers} is open` : ""}`, since }] : []
 			}
 			return []
 		}, []))
@@ -379,16 +367,17 @@ function appendLog(root, rec) {
 	if (ls.length > LOG_LINES) { const tmp = `${p}.tmp-${process.pid}`; writeFileSync(tmp, ls.slice(-LOG_LINES).join("\n") + "\n"); renameSync(tmp, p) }
 }
 /** The source a state key belongs to (a record is forgotten only when ITS source was read well). A fault's name says it: a source, `turn:<agent>`, `asked <agent>`, `letters ...`/`letter ...`. */
-const SOURCE_OF = { mail: "inbox", letter: "letters", task: "tasks", badrow: "tasks", idle: "who", shell: "who", dialog: "who", norun: "who", usage: "usage", "usage-reset": "usage", memory: "memory" }
+const SOURCE_OF = { mail: "inbox", letter: "letters", task: "tasks", badrow: "tasks", dialog: "who", norun: "who", usage: "usage", "usage-reset": "usage", memory: "memory" }
 const sourceOfKey = (k) => { const [h, n = ""] = String(k).split("|"); return h === "fault" ? (/^(turn:|asked )/.test(n) ? "who" : /^letters? /.test(n) ? "letters" : n) : SOURCE_OF[h] || null }
 const paceMs = (pace, repeatMs) => (pace === "slow" ? SLOW_MS : pace === "never" ? Infinity : repeatMs)
 /** Said already? Within its pace: `repeat` after repeatMin, `slow` after SLOW_MS, `never` while the record stands. A record in the FUTURE (a clock put back) is no record. */
 const isSaid = (x, st, now, repeatMs) => { const e = st.said[x.key]; return !!e && e.at <= now && now - e.at < paceMs(x.pace, repeatMs) }
-/** At EVERY pass: a record is dropped when it is in the future, or older than its pace; one whose source was read well and whose cause is not true gets `goneSince`, and is dropped
- *  GONE_MS later; the cause there again before that, `goneSince` goes. What stopped being true is forgotten, so its next time is said. */
+/** At EVERY pass: a record is dropped when it is in the future, or older than its pace; one (not of the repeat pace) whose source was read well and whose cause is not true gets `goneSince`,
+ *  and is dropped GONE_MS later; the cause there again before that, `goneSince` goes. What stopped being true is forgotten, so its next time is said. */
 function tidy(st, now, repeatMs, live, read) {
 	for (const [k, e] of Object.entries(st.said)) {
 		if (!(e.at <= now) || now - e.at >= paceMs(e.pace, repeatMs)) delete st.said[k]
+		else if (e.pace === "repeat") continue   // it ends by itself at repeatMin: the 10 min rule does not touch it
 		else if (live.has(k)) delete e.goneSince
 		else if (read.has(sourceOfKey(k))) { if (!Number.isFinite(e.goneSince)) e.goneSince = now; else if (now - e.goneSince >= GONE_MS) delete st.said[k] }
 	}
@@ -443,7 +432,7 @@ if (isEntry) {
 	const me = caller.agent
 	if (!me) die(`this session (pid ${spid}) is no agent of this project: its folder is not on the roster, it declares itself off the bus, or it runs in bare mode - nothing was done`)
 	if (caller.nested) die(`this session (pid ${spid}) was started by another session (pid ${caller.nested}), and a sub-session acts for nobody: its watch would wake the wrong one. Run it from the session above - nothing was done`)
-	if (!sourcesOn(cfg, me).length) die(`every source is off for '${me}' (no idleMin, unreadMin, memoryMb, keepAliveS, nor a "usage" threshold; "tasks" and "letters" are the leader's): the watch would never end - nothing was done`)
+	if (!sourcesOn(cfg, me).length) die(`every source is off for '${me}' (no stuckMin, unreadMin, memoryMb, keepAliveS, nor a "usage" threshold; "tasks" and "letters" are the leader's): the watch would never end - nothing was done`)
 	const session = { pid: spid, start: startTimeOf(spid), boot: bootId() }
 	// alive = the same process (pid, start, boot) AND not a zombie: a session killed a moment ago is still in /proc until its parent reaps it
 	const sessionAlive = () => processState(session) === "alive" && !isZombie(session.pid)
@@ -459,9 +448,9 @@ if (isEntry) {
 	const onDisk = JSON.stringify({ ...st, pass: 0 }), passOnDisk = st.pass
 	// what was seen unreadable or not running by an EARLIER watch, a while ago, is not a first sighting for this one
 	if (!(Number.isFinite(st.pass) && st.pass <= t0 && t0 - st.pass <= PASS_GAP_MS)) st.unseen = {}
-	// what was said to a session that is GONE since (the last wake went to it) is said again: the "never" records of the last hour are dropped. The same session, or one alive: nothing.
-	if (st.heard && processState(st.heard) === "gone")
-		for (const [k, e] of Object.entries(st.said)) if (e.pace === "never" && t0 - e.at < HEARD_MS) delete st.said[k]
+	// what was said to a session that is GONE since (the last wake went to it) is said again: EVERY record of the last hour, whatever its pace, is dropped. The same session, or one alive: nothing.
+	if (st.heard && (processState(st.heard) === "gone" || isZombie(st.heard.pid)))
+		for (const [k, e] of Object.entries(st.said)) if (t0 - e.at < HEARD_MS) delete st.said[k]
 	st.heard = session
 	const stateBody = () => JSON.stringify({ ...st, pass: 0 })
 	let lastSaved = onDisk, passSaved = Number.isFinite(passOnDisk) ? passOnDisk : 0, ended = false, warned = false
@@ -506,9 +495,9 @@ if (isEntry) {
 		const now = Date.now()
 		if (!sessionAlive()) return gone()   // FIRST, before any source: a watch whose session is gone wakes nobody
 		const causes = [], read = new Set(), partial = new Set(), ctx = { usageOldMin: null }
-		const fault = (name, e) => { const code = e.code || (e instanceof SyntaxError ? "EPARSE" : flat(e.message, 40)); return { kind: "UNREADABLE", exit: 4, fault: true, source: name, code, key: `fault|${String(name).replace(/\|/g, "_")}|${code}`, short: name,
+		const fault = (name, e, isItem = false) => { const code = e.code || (e instanceof SyntaxError ? "EPARSE" : flat(e.message, 40)); return { kind: "UNREADABLE", exit: 4, fault: true, ...(isItem ? { pace: "slow" } : {}), source: name, code, key: `fault|${String(name).replace(/\|/g, "_")}|${code}`, short: name,
 			thing: `${name}: could not be read on two passes in a row (${code}) ${flat(e.message, 160)}`, since: null } }
-		const count = (name, e, source) => { fails[name] = (fails[name] || 0) + 1; partial.add(source); if (fails[name] >= 2) causes.push(fault(name, e)) }
+		const count = (name, e, source) => { fails[name] = (fails[name] || 0) + 1; partial.add(source); if (fails[name] >= 2) causes.push(fault(name, e, name !== source)) }
 		// a source, or an ITEM of one (a letters folder, a link, one agent's requests): a fault is the item's, the others go on. `.fail` on a result: it was read AND failed.
 		const src = (name, fn) => {
 			let r = [], err = null
@@ -536,7 +525,7 @@ if (isEntry) {
 		// (a) mail, letters (b) tasks (c) the agents (d) usage (e) memory - the order of the line when several are true. Tasks and letters are the LEADER's.
 		if (own(w, "unreadMin")) { src("inbox", () => mailCauses(root, me, w, now)); if (leader && own(w, "letters")) src("letters", () => letterCauses(root, w, st, now, item)) }
 		if (leader && own(w, "tasks")) src("tasks", () => tasksCauses(root, w, now))
-		if (own(w, "idleMin")) src("who", () => agentCauses(root, c, w, getWho(), me, st, now, item))
+		if (own(w, "stuckMin")) src("who", () => agentCauses(root, c, w, getWho(), me, st, now, item))
 		if (Object.keys(thresholdsFor(c.usage, me)).length) {
 			src("usage", () => usageCauses(c, me, st, now, ctx, () => { try { return Object.entries(getWho().agents).filter(([, s]) => s.turns.some((t) => t.state === "busy")).map(([a]) => a) } catch { return [] } }))
 			if (ctx.usageOldMin !== null) read.delete("usage")   // an old reading judges no threshold: its records are kept
