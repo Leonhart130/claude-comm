@@ -38,7 +38,7 @@
  * A21's import allowlist by design — and stays a short-lived process for exactly the
  * reason the bus does: nothing here lives long enough to leak.
  */
-import { readFileSync, writeFileSync, renameSync, existsSync, readdirSync, statSync, utimesSync, mkdtempSync, mkdirSync, cpSync, copyFileSync, rmSync, symlinkSync, readlinkSync, chmodSync, accessSync, constants as fsConstants } from "node:fs"
+import { readFileSync, writeFileSync, renameSync, closeSync, openSync, existsSync, readdirSync, statSync, utimesSync, mkdtempSync, mkdirSync, cpSync, copyFileSync, rmSync, symlinkSync, readlinkSync, chmodSync, accessSync, constants as fsConstants } from "node:fs"
 import { tmpdir, homedir } from "node:os"
 import { join, dirname, resolve, basename } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -280,7 +280,7 @@ const noSessionHere = () => couldNotRunNoSession(PROVE_RED_WORLD, opt("--only", 
 // hashes the MODULE THAT RAN, the row this tree's bin/boot.mjs - a run of another file (an untracked bin/boot-experiment.mjs)
 // recorded bin/boot.mjs's hash, a green proof of bytes that never ran. Now it records its own, and the row says "CHANGED".
 function hashOf(file) {
-	try { return createHash("sha256").update(readFileSync(file)).digest("hex").slice(0, 12) } catch { return null }
+	try { return createHash("sha256").update(readDoc(file)).digest("hex").slice(0, 12) } catch { return null }
 }
 function detectorPrint(root) { return hashOf(join(root, "bin", "boot.mjs")) }
 // R5: the `started` of a run newer than the record's own run: running, or crashed. The row reads it, and so does the
@@ -293,7 +293,7 @@ function pendingStart(rec) {
 const FIXTURE_ENTRIES = [".gitignore", "bin", "install.mjs", "test", "CLAUDE.md", "README.md", "FINDINGS.md", "STATUS.md", "HISTORY.md", "DESIGN-autonomy.md", "CHANGELOG.md", "LESSONS.md"]
 function newestRelease(root) {
 	let text
-	try { text = readFileSync(join(root, "CHANGELOG.md"), "utf8") } catch (e) { return { why: `CHANGELOG.md unreadable (${(e && e.code) || "?"})` } }
+	try { text = readDoc(join(root, "CHANGELOG.md"), "utf8") } catch (e) { return { why: `CHANGELOG.md unreadable (${(e && e.code) || "?"})` } }
 	// Split on EVERY "## " line and take the first part that opens with a release heading: the newest release, the same one
 	// install.mjs's releases() reads first - it splits on release headings only (a lookahead), and a "## " subheading inside an
 	// entry is a part this loop skips, never a release.
@@ -313,7 +313,7 @@ function writeProveRed(root, rec) {
 // Kept SHORT: the --fast report is tier 0 (R10), counted in the `budget` row at every boot.
 function proveRedNote(root) {
 	let rec
-	try { rec = JSON.parse(readFileSync(join(root, PROVE_RED_FILE), "utf8")) }
+	try { rec = JSON.parse(readDoc(join(root, PROVE_RED_FILE), "utf8")) }
 	catch (e) {
 		// A FAILED READ IS NOT AN ABSENT RECORD (LESSONS form E): each says which it is.
 		if (e && e.code === "ENOENT") return { level: WARN, text: "NO prove-red recorded: run `node bin/boot.mjs --prove-red`", causes: ["prove-red:none"] }
@@ -340,6 +340,8 @@ function proveRedNote(root) {
 	let text = `prove-red ${day} (${age(Date.now() - Date.parse(rec.at))} ago): ${age(rec.secs * 1000)}, ${rec.verdict === "green" ? "green" : `RED (${rec.failed} row(s))`}`
 	if (rec.verdict !== "green") causes.push("prove-red:red")
 	if (rec.dirty === true) { text += " on a DIRTY tree"; causes.push("prove-red:dirty") }
+	// CHECK-fix4 S1: `null` is a `git status` that gave no answer (its limit, or no git). It was printed as NOTHING, which reads as a clean tree: it is said, and warns.
+	else if (rec.dirty === null) { text += " on a tree whose state was NOT read (git status gave no answer)"; causes.push("prove-red:dirty-unknown") }
 	const det = detectorPrint(root)
 	if (det !== rec.detector) { text += ` - bin/boot.mjs ${det === null ? "UNREADABLE, cannot compare" : "CHANGED since"}`; causes.push("prove-red:detector") }
 	const rel = newestRelease(root)
@@ -441,8 +443,23 @@ function stampsCommitBound(root, mtimeMs) {
 		const log = git("log", "-1", "--format=%ct", "--", "STATUS.md")
 		const t = log.status === 0 ? parseInt(log.stdout, 10) * 1000 : NaN
 		if (!(t > 0) || t >= mtimeMs) return null
-		return git("diff", "--quiet", "HEAD", "--", "STATUS.md").status === 0 ? t : null
+		// `-c diff.autoRefreshIndex=false` (CHECK-fix4 S1): here the mtime is later than the commit, so when the bytes did not change the index's cached stat is out of
+		// date, and a plain `git diff` then takes `.git/index.lock` and REWRITES the index of the repo boot reports on (and holds the lock for as long as it waits).
+		// `--no-optional-locks` does not stop that write (measured); this setting does, with the same answer (git 2.53.0: exit 0, the index's inode, mtime and bytes
+		// unchanged; exit 1 when the bytes differ). The arm's leg `idxKept` reddens if a boot writes the index again.
+		return git("-c", "diff.autoRefreshIndex=false", "diff", "--quiet", "HEAD", "--", "STATUS.md").status === 0 ? t : null
 	} catch { return null }
+}
+// A DOCUMENT READ THAT CANNOT HANG (boot-reads-why, 2026-12-19; REVIEW-1 N1 of status-unreadable, measured: STATUS.md as a FIFO, no output
+// at the 30 s cap). `readFileSync` on a FIFO waits for a writer, on a character device it may never end: boot would print nothing and the
+// SessionStart hook (20 s) would give the session no report and no reason. `statSync` never blocks, so the type is read first and anything
+// that is neither a regular file nor a directory throws code ENOTREG, naming its type. A directory is left to `readFileSync` (EISDIR). A file
+// swapped for a FIFO between the two calls is not covered: no tool here makes one, and the stat is the cheap half.
+function docKind(st) { return st.isFIFO() ? "a FIFO" : st.isSocket() ? "a socket" : st.isCharacterDevice() ? "a character device" : st.isBlockDevice() ? "a block device" : "not a regular file" }
+function readDoc(p, enc) {
+	const st = statSync(p)
+	if (!st.isFile() && !st.isDirectory()) throw Object.assign(new Error(`${basename(p)} is ${docKind(st)}, not a file`), { code: "ENOTREG" })
+	return readFileSync(p, enc)
 }
 // Walk exchange/ and read STATUS.md. Never throws; `unreadable` lists what could not be read, `noExchange` / `noStatus` say there is none.
 function scanStamps(root) {
@@ -462,7 +479,7 @@ function scanStamps(root) {
 	files.push({ p: join(root, "STATUS.md"), always: true })
 	for (const f of files) {
 		let st, txt
-		try { st = statSync(f.p); txt = readFileSync(f.p, "utf8") } catch (e) { if (f.always && e && e.code === "ENOENT") res.noStatus = true; else note(f.p, e); continue }
+		try { st = statSync(f.p); txt = readDoc(f.p, "utf8") } catch (e) { if (f.always && e && e.code === "ENOENT") res.noStatus = true; else note(f.p, e); continue }
 		res.files++
 		const bound = f.always ? stampsCommitBound(root, st.mtimeMs) : null, ref = bound ?? st.mtimeMs, ctx = { carry: null }
 		for (const [i, l] of txt.split("\n").entries()) {
@@ -510,9 +527,20 @@ const noteWords = (n) => {
 		: "judged on the clock alone - the note names no session"
 	return `⚠ the restart note for ${n.agent} has LAPSED (${old}, ${promise}; ${why}) - its next start scores COLD`
 }
-const sha = (p) => { try { return createHash("sha256").update(readFileSync(p)).digest("hex").slice(0, 12) } catch { return null } }
+const sha = (p) => { try { return createHash("sha256").update(readDoc(p)).digest("hex").slice(0, 12) } catch { return null } }
 const git = (...a) => {
-	try { return execFileSync("git", a, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() }
+	// A LIMIT OF 5 s (CHECK-fix2 S2; it had none, and a comment saying git "does not open a non-regular file", which is false): with STATUS.md or `.gitignore` a FIFO,
+	// `status --porcelain`, `ls-files` and `log` return at once, but with `.git/info/exclude` or `.gitattributes` a FIFO `status` BLOCKS (measured, killed at 2 s). A null answer
+	// is a command that gave none: callers must not read it as "nothing to report" (the `tree` row says the count is not known).
+	// 🔴 ENDED WITH THE DEFAULT SIGNAL (SIGTERM), NEVER SIGKILL (CHECK-fix3 B1; fix 3 had SIGKILL here). `git status` takes `.git/index.lock` BEFORE it reads the exclude
+	// file and drops it at the end; a git that is SIGKILLed cannot remove it. Measured on git 2.53.0 (by the check and by its disposition), `.git/info/exclude` a FIFO,
+	// killed at 1 s: SIGKILL -> the lock stays and the next `git add` in that repo exits 128 until someone deletes the lock; SIGTERM -> no lock, `add` exits 0. Boot did
+	// that to the repo it reports on. The `tree` row also asks with `--no-optional-locks` (no lock is taken at all), which covers what this signal cannot: a boot that is
+	// itself killed from outside (the SessionStart hook's limit) while its `status` still waits. Fix 4 measured this row with both cures (no lock) and with neither (the lock).
+	// NOT covered: a git that does not die of SIGTERM would hold boot - node sends the signal once and then waits for the child (measured on a child that ignores it).
+	// Git does not ignore it, and an ignore set above boot is not inherited: what node spawns starts with the default (CHECK-fix4 N4, measured there: SigIgn 0 in
+	// node's child). What is left is a git stuck in the kernel, and SIGKILL would not end that one either.
+	try { return execFileSync("git", a, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).trim() }
 	catch { return null }
 }
 
@@ -548,7 +576,7 @@ function updateState(mutate) {
 	try {
 		const sp = join(ROOT, ".boot-state.json")
 		let disk = {}
-		try { disk = JSON.parse(readFileSync(sp, "utf8")) || {} } catch {}
+		try { disk = JSON.parse(readDoc(sp, "utf8")) || {} } catch {}
 		// A THROW IN THE MUTATOR IS NOT A WRITE FAILURE, and this reported it as one: the
 		// whole body was inside one try, so a bug in the caller's callback printed ".boot-state
 		// .json could not be written" and sent the reader to check permissions on a healthy
@@ -583,6 +611,8 @@ let statusUnreadable = ""   // the error code when STATUS.md is not ENOENT and c
 // search bit on a directory in the path (stat then fails), and EISDIR/ENOTDIR/ELOOP/another owner have no bit the caller may set.
 // Everything else names `namei -l`, which lists each path component with its type, mode and owner and stops at the one at fault.
 const statusRemedy = (c, p) => {
+	// ENOTREG (boot-reads-why): not a file at all, so neither chmod nor namei helps - name what it is, and the way back.
+	if (c === "ENOTREG") { let k = "not a regular file"; try { k = docKind(statSync(p)) } catch {} return `it is ${k}, not a file (ls -l STATUS.md shows its type): remove it and restore the file (git restore STATUS.md)` }
 	try { const s = statSync(p); if (c === "EACCES" && s.uid === process.getuid?.() && !(s.mode & 0o400)) return "restore its read bit (chmod u+r STATUS.md)" } catch {}
 	return "find what blocks it (namei -l STATUS.md: each path component, its type, mode and owner)"
 }
@@ -1067,13 +1097,27 @@ const nestedOf = (stdout) => {
 const nestedSaid = (away) => `nested: ${away.map((x) => `${x.folder} ${x.kind === "alias" ? `speaks for ${typeof x.speaksFor === "string" ? x.speaksFor : "no agent"}`
 	: x.kind === "broken" ? "has a .claude linked to nothing" : `meets ${x.bus ? "another bus" : "no bus"}`}`).join(", ")}`
 
+// THE LIMIT ON `install.mjs --check` (boot-reads-why fix 2, CHECK-fix1 B1; 5 s since fix 3, CHECK-fix2 S1): every node child boot waits for has one; this call per field
+// project had NONE, and a project whose `.claude/settings.json` (or the kit's CHANGELOG.md) is a FIFO blocked the whole boot in the installer. 5 s is the limit every other
+// per-project child has (a normal check takes ~0.2 s, measured): the SessionStart hook is killed at 20 s and prints nothing before the end, so one silent project must not
+// be able to use that up (15 s of this, then `comm who`'s 5 s, was 20 s for ONE project). A project whose `.comm/config.json` is not a file is not asked at all (field loop).
+// THE HOOK'S 20 s ARE STILL NOT SAFE (CHECK-fix4 N3; named, not built). On a quiet machine (a fast boot: ~3.8 s) three such 5 s waits fit and four do not. Under load,
+// where the check's brief puts a fast boot at 18 s, ONE wait - a silent project, or a `git status` that gives no answer - ends past the limit: the session gets no
+// report. That is still better than no limit (boot never returned). One deadline for the whole boot would close it; a smaller limit per child would not.
+// A CONSTANT (CHECK-fix3 S2): `CLAUDE_COMM_BOOT_CHECK_MS` could shorten it and only the arm set it (2 s). That was three times the slowest check measured on a loaded
+// machine (662 ms), so a slow check could redden the arm for the installer; and no leg tested the default. The arm now waits the real 5 s (leg `setFifo` asks for
+// "did not answer in 5 s"), nothing else read the variable, and it is gone. Of the children boot waits for, the others have a limit of their own
+// (comm/claim/ledger 5 s, leak-check 30 s and 5 s, the gate's watchdog its backstop) and `git` (`git()` above: 5 s, since `status` blocks on a FIFO `.git/info/exclude`).
+const CHECK_MS = 5000
+const timedOut = (r) => !!(r && r.error && r.error.code === "ETIMEDOUT")
+
 // -- 1d. this repo's OWN installed bus, against its own code -----------------
 // LESSONS form A, measured twice on 2026-09-18: this tree ran `2026-09-11.7` while the field
 // ran `.8`, and no row said so, because the `field:` loop excludes ROOT by design (review #11
 // E, #11b S2). The delivery that reaches THIS session goes through `.comm/bin` and the stubs,
 // not `bin/`. Silent when this root has no install, like every row about something absent.
 if (existsSync(join(ROOT, ".comm", "bin"))) {
-	const chk = spawnSync(process.execPath, [join(ROOT, "install.mjs"), ROOT, "--check"], { encoding: "utf8", timeout: 15000 })
+	const chk = spawnSync(process.execPath, [join(ROOT, "install.mjs"), ROOT, "--check"], { encoding: "utf8", timeout: CHECK_MS, killSignal: "SIGKILL" })
 	let behind = []
 	const decl = /^claude-comm-drift: (.*)$/m.exec(chk.stdout || "")
 	if (decl) { try { const v = JSON.parse(decl[1]); if (Array.isArray(v)) behind = v.filter((x) => typeof x === "string") } catch {} }
@@ -1081,7 +1125,9 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	// A ROSTER FOLDER THAT IS NOT THIS PROJECT'S AGENT has a marked line of its own (install.mjs section 1b): read by its name,
 	// never as "behind" - REVIEW-notice-cut-5 F2 measured this row calling it a bus BEHIND its code, every clause false.
 	const away = nestedOf(chk.stdout), awayL = away.map((x) => x.folder).sort().join(",")
-	if (chk.status === 0) row("bus", OK, "this repo's installed bus and hook stubs match its own code")
+	// A check that did not answer is neither "in sync" nor "behind": it said nothing (status null). Said as that, never as drift (forms D, E).
+	if (timedOut(chk)) row("bus", WARN, `\`install.mjs --check\` did not answer in ${CHECK_MS / 1000} s - whether this repo's installed bus matches its own code is NOT known (it may be waiting on a file that is not a regular file)`, ["check-unanswered"])
+	else if (chk.status === 0) row("bus", OK, "this repo's installed bus and hook stubs match its own code")
 	else if (away.length && !behind.length) row("bus", WARN, `this repo's roster has ${away.length} folder(s) that are not its agent: ${nestedSaid(away)} - ` +
 		`this project's mail to them is never handed over. \`node install.mjs . --check\` names the two choices`,
 		[`nested:${awayL.length > 60 ? `${away.length}#${causeSig(awayL)}` : awayL}`])
@@ -1102,7 +1148,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 {
 	const ibx = join(ROOT, ".comm", "inbox")
 	let leader = "leader", roster = null
-	try { const c = JSON.parse(readFileSync(join(ROOT, ".comm", "config.json"), "utf8")); leader = c.leader || leader; roster = c.agents || null } catch {}
+	try { const c = JSON.parse(readDoc(join(ROOT, ".comm", "config.json"), "utf8")); leader = c.leader || leader; roster = c.agents || null } catch {}
 	let dirs = []
 	try { dirs = readdirSync(ibx) } catch (e) { if (e && e.code !== "ENOENT") dirs = null }
 	const box = new Map(), bad = []
@@ -1110,7 +1156,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		let files = []
 		try { files = readdirSync(join(ibx, a)).filter((f) => f.endsWith(".json")).sort() } catch (e) { if (!e || e.code !== "ENOTDIR") bad.push(a); continue }
 		for (const f of files) {
-			try { const m = JSON.parse(readFileSync(join(ibx, a, f), "utf8")); (box.get(a) || box.set(a, []).get(a)).push(m) } catch { bad.push(`${a}/${f}`) }
+			try { const m = JSON.parse(readDoc(join(ibx, a, f), "utf8")); (box.get(a) || box.set(a, []).get(a)).push(m) } catch { bad.push(`${a}/${f}`) }
 		}
 	}
 	const mine = box.get(leader) || [], others = [...box.entries()].filter(([a]) => a !== leader)
@@ -1163,7 +1209,11 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		const hc = spawnSync(process.execPath, [lc, "--hooks-check"], { cwd: ROOT, encoding: "utf8", timeout: 5000 })
 		const hooksBad = hc.status !== 0 ? ((hc.stderr || "").replace(/^✗ leak-check: /, "").split("\n")[0] || `--hooks-check exit ${hc.status}`) : ""
 		if (r.status === 3 || r.status === 4) row("leak", WARN, `NOT ARMED - ${(r.stderr || "").split("\n")[0].replace(/^✗ leak-check NOT ARMED: /, "")}`, ["unarmed"])
-		else if (r.status === 1) row("leak", WARN, `${n} private word(s) in the tracked tree or the history on HEAD - NOT publishable: node bin/leak-check.mjs --commits lists them (never the words)`, ["found"])
+		// A hit AND unread files says both (CHECK-fix1 N4): the scanner's "and K file(s) were NOT read" line. `--all-cached` is what lists a word that is only in the TREE.
+		else if (r.status === 1) { const un = /and (\d+) (?:tracked|staged) file\(s\) were NOT read \(([^)]*)\)/.exec(r.stderr || ""); row("leak", WARN, `${n} private word(s) in the tracked tree or the history on HEAD - NOT publishable: node bin/leak-check.mjs --all-cached lists them (never the words)` +
+			(un ? `; and ${un[1]} tracked file(s) were NOT read (${un[2]}), so that list may be incomplete` : ""), ["found"]) }
+		// Exit 5 (boot-reads-why): the scan read what it could, found nothing, and some tracked file could not be read. Not clean, not a crash.
+		else if (r.status === 5) row("leak", WARN, `${(r.stderr || "").split("\n")[0].replace(/^✗ leak-check UNREAD \([^)]*\): /, "").slice(0, 200)} - fix the file, then boot again`, ["unread"])
 		else if (r.status !== 0) row("leak", WARN, `the scan FAILED (exit ${r.status}${r.error ? `, ${r.error.code}` : ""}) - nothing was checked: ${(r.stderr || "").split("\n")[0].slice(0, 120)}`, ["failed"])
 		else if (hooksBad) row("leak", WARN, `clean, but ${hooksBad} - nothing stops the next one: node bin/leak-check.mjs --install-hooks`, ["no-hooks"])
 		else row("leak", OK, "no private word in the tracked tree or any commit on HEAD; the four git hooks are in place")
@@ -1176,14 +1226,17 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	if (!head) row("tree", WARN, "not a git repository", ["no-git"])
 	else {
 		const [h, ct, ...rest] = head.split(" ")
-		const dirty = (git("status", "--porcelain") || "").split("\n").filter(Boolean).length
+		// null: it gave no answer (the limit, or git refusing at once: a corrupt index) - NOT "clean" (CHECK-fix2 S2), and said without a time, which only the limit has (CHECK-fix3 N3).
+		// `--no-optional-locks`: a status that is only read must not take `.git/index.lock` in the repo it reports on (CHECK-fix3 B1, the comment above `git()`).
+		const statusOut = git("--no-optional-locks", "status", "--porcelain")
+		const dirty = (statusOut || "").split("\n").filter(Boolean).length
 		const aheadRaw = git("rev-list", "--count", "@{u}..HEAD")
 		const ahead = aheadRaw === null ? -1 : Number(aheadRaw)
-		const bits = [`${h} ${age(Date.now() - Number(ct) * 1000)} ago`, dirty ? `${dirty} uncommitted` : "clean"]
+		const bits = [`${h} ${age(Date.now() - Number(ct) * 1000)} ago`, statusOut === null ? "uncommitted count NOT known (git status gave no answer)" : dirty ? `${dirty} uncommitted` : "clean"]
 		if (ahead > 0) bits.push(`${ahead} unpushed`)
 		else if (ahead < 0) bits.push("no upstream")
-		row("tree", dirty || ahead !== 0 ? WARN : OK, `${bits.join(" - ")} - "${rest.join(" ").slice(0, 44)}"`,
-			[dirty && "uncommitted", ahead > 0 && "unpushed", ahead < 0 && "no-upstream"].filter(Boolean))
+		row("tree", dirty || ahead !== 0 || statusOut === null ? WARN : OK, `${bits.join(" - ")} - "${rest.join(" ").slice(0, 44)}"`,
+			[dirty && "uncommitted", statusOut === null && "status-unanswered", ahead > 0 && "unpushed", ahead < 0 && "no-upstream"].filter(Boolean))
 	}
 }
 
@@ -1212,7 +1265,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	try {
 		for (const f of readdirSync(join(ROOT, "test"))) {
 			if (!f.endsWith(".mjs")) continue
-			const t = readFileSync(join(ROOT, "test", f), "utf8")
+			const t = readDoc(join(ROOT, "test", f), "utf8")
 			gateProse += t
 			// STRIPPED PER FILE, never over the concatenation. Found 2026-09-05, by this row
 			// going yellow on a commit that touched no document: `/* … */` is matched
@@ -1306,15 +1359,18 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
  */
 {
 	const TIER0_BUDGET = 28_000
-	let names = []
+	let names = [], claudeWhy = ""
 	try {
-		const m = readFileSync(join(ROOT, "CLAUDE.md"), "utf8").match(/<!--\s*boot-tier0:([^>]*?)-->/)
+		const m = readDoc(join(ROOT, "CLAUDE.md"), "utf8").match(/<!--\s*boot-tier0:([^>]*?)-->/)
 		if (m) names = m[1].trim().split(/\s+/).filter(Boolean)
-	} catch {}
+	} catch (e) { claudeWhy = (e && e.code) || String(e) }   // boot-reads-why: a file that could not be read is not a file without a marker
 	if (!names.length) {
 		// A missing marker must not read as "budget fine": that is the void-probe shape
 		// this project keeps finding - a check that passes because it measured nothing.
-		row("budget", WARN, "CLAUDE.md carries no boot-tier0 marker - the boot read set is ungoverned")
+		// And the text names what was measured: no CLAUDE.md, one that cannot be read (with the code), or one without the marker.
+		row("budget", WARN, claudeWhy === "ENOENT" ? "CLAUDE.md is missing - the boot read set is ungoverned"
+			: claudeWhy ? `CLAUDE.md is here and cannot be read (${claudeWhy}${claudeWhy === "ENOTREG" ? ": not a regular file" : ""}) - the boot read set is ungoverned`
+			: "CLAUDE.md carries no boot-tier0 marker - the boot read set is ungoverned")
 	} else {
 		let total = 0, missing = [], unreadable = []
 		for (const n of names) {
@@ -1325,7 +1381,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// the marker was introduced to prevent. It cannot be measured before it is
 		// rendered, so the previous run's size is used and labelled.
 		let reported = 0
-		try { reported = JSON.parse(readFileSync(join(ROOT, ".boot-state.json"), "utf8")).reportBytes || 0 } catch {}
+		try { reported = JSON.parse(readDoc(join(ROOT, ".boot-state.json"), "utf8")).reportBytes || 0 } catch {}
 		total += reported
 		const pct = Math.round((total / TIER0_BUDGET) * 100)
 		// MEASURED, not assumed. This row counts BYTES while the reason the cap exists is
@@ -1356,7 +1412,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	// ABSENT ONLY ON ENOENT, by the read itself (review 1 S1): a path test says false for EACCES through a directory, ELOOP, ENOTDIR.
 	// The remedy is `chmod u+r` only when that can work (statusRemedy), else `namei -l`: EACCES also comes from a directory in the path.
 	let gone = false
-	try { statusText = readFileSync(p, "utf8") } catch (e) { const c = (e && e.code) || String(e); if (c === "ENOENT") gone = true; else statusUnreadable = c }
+	try { statusText = readDoc(p, "utf8") } catch (e) { const c = (e && e.code) || String(e); if (c === "ENOENT") gone = true; else statusUnreadable = c }
 	if (gone) row("status", WARN, "STATUS.md absent - nothing states what is OPEN")
 	else if (statusUnreadable) row("status", RED, `STATUS.md is here and UNREADABLE (${statusUnreadable}) - nothing can read what is OPEN, ` +
 		`nor the NEXT the last close handed on; ${statusRemedy(statusUnreadable, p)} before acting on anything`)
@@ -1485,7 +1541,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	const fieldsP = join(ROOT, "FIELDS.json")
 	if (existsSync(fieldsP)) {
 		try {
-			const d = JSON.parse(readFileSync(fieldsP, "utf8")).dormant || {}
+			const d = JSON.parse(readDoc(fieldsP, "utf8")).dormant || {}
 			for (const [k, v] of Object.entries(d)) if (!(v && typeof v.why === "string" && v.why && typeof v.by === "string" && v.by)) throw new Error(`entry '${k}' lacks by/why`)
 			dormant = d
 		} catch (e) { dormantBad = (e && e.message) || String(e) }
@@ -1497,7 +1553,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	// strands are three causes, never one count. A state file that cannot be read names nothing: every letter warns
 	// again, the loud direction (form E).
 	let named = {}
-	try { named = JSON.parse(readFileSync(join(ROOT, ".boot-state.json"), "utf8")).namedLetters || {} } catch {}
+	try { named = JSON.parse(readDoc(join(ROOT, ".boot-state.json"), "utf8")).namedLetters || {} } catch {}
 	// Every file the field hooks actually EXECUTE, not just the bus. `comm.mjs` was the
 	// only one compared until the two instruments started travelling beside it
 	// (2026-09-04); a copy that can go stale and is compared by nothing is a drift class
@@ -1512,12 +1568,52 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	// longer ships, still sitting on the path a hook executes.
 	const repoHash = (f) => sha(join(ROOT, "bin", f))
 	for (const { path: p, label: name } of fieldProjects) {
-		const chk = spawnSync("node", [join(ROOT, "install.mjs"), p, "--check"], { encoding: "utf8" })
-		const drift = chk.status !== 0, awayF = nestedOf(chk.stdout)   // roster folders that are not its agent (section 1b)
+		// WHAT each cause is about, not only its kind (review #11 R5b): `drift` over relay's
+		// missing hooks and `drift` over a stale web hook are two problems, and one code for both
+		// would demand an amendment for a row that was right three times. A long list is
+		// shortened to a hash of the list - of the DATA, never of the ack's words.
+		const about = (xs) => { const l = [...xs].sort().join(","); return l.length > 60 ? `${xs.length}#${causeSig(l)}` : l }
+		// Checked independently of the installer's own count: the installed bus is the
+		// file the hooks actually execute, and it going stale is a defect this project
+		// has already shipped twice without noticing.
+		// R9: a null repoBus used to DISABLE the comparison, so the row printed the
+		// reassuring "bus current" having compared nothing - a void probe standing behind
+		// a working one, since the installer happens to fail on the same condition.
+		let installed = []
+		try { installed = readdirSync(join(p, ".comm", "bin")).filter((f) => f.endsWith(".mjs")).sort() } catch {}
+		const uncomparable = installed.filter((f) => repoHash(f) === null)
+		const staleFiles = installed.filter((f) => repoHash(f) !== null && sha(join(p, ".comm", "bin", f)) !== repoHash(f))
+		// An empty directory must not read as "everything matches": the bus is the file
+		// every hook executes, so its absence is the loudest possible staleness.
+		const busStale = !installed.length ? true : uncomparable.length ? null : staleFiles.length > 0
+		// ONE wording and ONE pair of causes for what that comparison found, read by both rows of this loop (CHECK-fix3 N2). The comparison asks no child, so it
+		// stands ABOVE the config check (it was below it, with `about`): a project that is not asked still says a stale, empty or uncompared bus, at the level it always had.
+		const busSaid = busStale === null ? `UNCOMPARED (this repo has no ${uncomparable.join(", ")} to compare against)`
+			: !installed.length ? "NOTHING INSTALLED in .comm/bin"
+			: busStale ? `STALE vs repo: ${staleFiles.join(", ")}`
+			: `bus current (${installed.length} files)`
+		const busCauses = [busStale === true && `bus-stale:${installed.length ? about(staleFiles) : "empty"}`, busStale === null && "bus-uncompared"].filter(Boolean)
+		// A project whose `.comm/config.json` is there but is not a regular file is NOT ASKED. `install --check` and `who` read it, and on a FIFO they wait (CHECK-fix2 S1:
+		// 20 s for one project, the SessionStart hook's whole allowance); `claim.mjs` only tests that it exists and `ledger.mjs` never names it, and nothing waits on a
+		// directory (CHECK-fix3 N1, measured there) - so the row says "would wait" of those two and of a FIFO only. It names the file and what it is, its own cause.
+		// THE LEVEL (CHECK-fix4 S2): only a FIFO made main wait, and that row is new: WARN (DISPOSITION-check-fix2). Anything else (a directory, a link to /dev/null) the
+		// installer refuses at once and main's row was RED ("install --check refused"): RED here too - a guard that was red does not become a warning. And RED with the
+		// bus's own words and cause when the installed bus is stale, empty or uncompared (N2: RED before this check existed, then WARN with no word of it).
+		// NOT restored (named): what main's row also said of such a project without needing its config - letters pending, claims, restart notes.
+		let cfgKind = ""
+		try { const st = statSync(join(p, ".comm", "config.json")); if (!st.isFile()) cfgKind = st.isDirectory() ? "a directory" : docKind(st) } catch {}
+		if (cfgKind) {
+			row(`field:${name}`, busStale !== false || cfgKind !== "a FIFO" ? RED : WARN, `\`.comm/config.json\` is ${cfgKind}, not a file - nothing in ${name} was asked (\`install --check\` and \`comm who\` read it${cfgKind === "a FIFO" ? " and would wait" : ""}): restore it - ${busSaid}`,
+				["config-not-file", ...busCauses])
+			continue
+		}
+		const chk = spawnSync("node", [join(ROOT, "install.mjs"), p, "--check"], { encoding: "utf8", timeout: CHECK_MS, killSignal: "SIGKILL" })
+		const unanswered = timedOut(chk)   // CHECK-fix1 B1: no answer is not drift, and not "in sync": its own words and cause below
+		const drift = chk.status !== 0 && !unanswered, awayF = nestedOf(chk.stdout)   // roster folders that are not its agent (section 1b)
 		// One fault in "teams" is no team (comm.mjs): a project that believes it has them must not read green.
-		const teamsWrong = (() => { try { return teamFaults(JSON.parse(readFileSync(join(p, ".comm", "config.json"), "utf8"))) } catch { return [] } })()
+		const teamsWrong = (() => { try { return teamFaults(JSON.parse(readDoc(join(p, ".comm", "config.json"), "utf8"))) } catch { return [] } })()
 		// A misspelt "caps" refuses every launch there, a misspelt "reopen" is a Monday lost: said here too, before the night finds it.
-		const configWrong = (() => { try { return configFaults(JSON.parse(readFileSync(join(p, ".comm", "config.json"), "utf8"))) } catch { return [] } })()
+		const configWrong = (() => { try { return configFaults(JSON.parse(readDoc(join(p, ".comm", "config.json"), "utf8"))) } catch { return [] } })()
 		// NAME WHAT DRIFTED. This row printed "HOOK DRIFT" for any non-zero exit, and on
 		// 2026-09-04 it said exactly that when what had actually changed was the field
 		// project's `.gitignore` - its owner had just put the repo under git and dropped the
@@ -1549,19 +1645,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 				if (Array.isArray(v)) drifted = v.filter((x) => typeof x === "string")
 			} catch { /* an unparseable declaration is no declaration; the row says "refused" */ }
 		}
-		// Checked independently of the installer's own count: the installed bus is the
-		// file the hooks actually execute, and it going stale is a defect this project
-		// has already shipped twice without noticing.
-		// R9: a null repoBus used to DISABLE the comparison, so the row printed the
-		// reassuring "bus current" having compared nothing - a void probe standing behind
-		// a working one, since the installer happens to fail on the same condition.
-		let installed = []
-		try { installed = readdirSync(join(p, ".comm", "bin")).filter((f) => f.endsWith(".mjs")).sort() } catch {}
-		const uncomparable = installed.filter((f) => repoHash(f) === null)
-		const staleFiles = installed.filter((f) => repoHash(f) !== null && sha(join(p, ".comm", "bin", f)) !== repoHash(f))
-		// An empty directory must not read as "everything matches": the bus is the file
-		// every hook executes, so its absence is the loudest possible staleness.
-		const busStale = !installed.length ? true : uncomparable.length ? null : staleFiles.length > 0
+		// (the comparison of the installed bus files - `installed`, `staleFiles`, `busStale` - now stands at the top of this loop, above the config check: CHECK-fix3 N2)
 		let pending = 0, oldest = 0
 		// PER DIRECTORY, because "how much mail" and "whose mail" are different questions and
 		// the row answered the second one from a different source than the first (review #7 F3).
@@ -1580,7 +1664,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 					// message the sender's own knowledge (review #11 R4); unstamped mail (sent
 					// before 2026-09-18) and mail sent to a live recipient count as unannounced.
 					let told = false
-					try { told = JSON.parse(readFileSync(join(ibx, a, f), "utf8")).to_state === "not-running" } catch {}
+					try { told = JSON.parse(readDoc(join(ibx, a, f), "utf8")).to_state === "not-running" } catch {}
 					if (!told) unannounced.set(a, [...(unannounced.get(a) || []), `${a}/${f.slice(0, -5)}`])
 					const mt = statSync(join(ibx, a, f)).mtimeMs
 					if (!oldest || mt < oldest) oldest = mt
@@ -1589,7 +1673,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		} catch {}
 		let last = null
 		try {
-			const lines = readFileSync(join(p, ".comm", "log.jsonl"), "utf8").trim().split("\n")
+			const lines = readDoc(join(p, ".comm", "log.jsonl"), "utf8").trim().split("\n")
 			last = JSON.parse(lines[lines.length - 1]).delivered || null
 		} catch {}
 		// THE FIELD IS WHERE THE RESTARTS ARE. A note armed here and left to lapse costs the
@@ -1726,7 +1810,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 			const since = Date.parse(asleep.since || "")
 			try {
 				for (const f of readdirSync(join(p, ".comm", "handoff")).filter((x) => x.endsWith(".log"))) {
-					for (const l of readFileSync(join(p, ".comm", "handoff", f), "utf8").split("\n")) {
+					for (const l of readDoc(join(p, ".comm", "handoff", f), "utf8").split("\n")) {
 						if (!l.includes('"event":"start"')) continue
 						let r = null; try { r = JSON.parse(l) } catch { continue }
 						const at = Date.parse(r.at || "")
@@ -1748,14 +1832,12 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		const bits = [
 			// An unparsed non-zero exit must not borrow the confident wording of a parsed one:
 			// it means the installer refused for a reason this row has not read.
-			drift ? ([drifted.length && `DRIFT: ${drifted.join(", ")}`, awayF.length && nestedSaid(awayF)].filter(Boolean).join(" - ") || `install --check refused (exit ${chk.status})`)
+			unanswered ? `\`install --check\` did not answer in ${CHECK_MS / 1000} s - hook drift NOT known (a file it reads may not be a regular file)`
+				: drift ? ([drifted.length && `DRIFT: ${drifted.join(", ")}`, awayF.length && nestedSaid(awayF)].filter(Boolean).join(" - ") || `install --check refused (exit ${chk.status})`)
 				: "hooks in sync",
 			...(teamsWrong.length ? [`⚠ "teams" IGNORED, so a star: ${teamsWrong[0]}`] : []),
 			...(configWrong.length ? [`⚠ ${configWrong[0]}`] : []),
-			busStale === null ? `UNCOMPARED (this repo has no ${uncomparable.join(", ")} to compare against)`
-				: !installed.length ? "NOTHING INSTALLED in .comm/bin"
-				: busStale ? `STALE vs repo: ${staleFiles.join(", ")}`
-				: `bus current (${installed.length} files)`,
+			busSaid,
 			!pending ? "0 pending"
 				: unaddressable.length ? `⚠ ${unaddressable.join(", ")} has mail and IS ON NO ROSTER - nothing will ever deliver it: the bus does not know the name (oldest ${age(Date.now() - oldest)})`
 				: stranded.length && unannouncedStranded.length ? `⚠ ${stranded.join(", ")} has mail and is NOT RUNNING, and ${unannouncedStranded.join(", ")} was sent while it ran or before sends were stamped - nobody was told it would wait for a relaunch (oldest ${age(Date.now() - oldest)})${namedUntold.length ? ` - ${namedUntold.length} more already named at a close` : ""}`
@@ -1792,19 +1874,15 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// (2026-09-18): what reddens is mail NOTHING can deliver, or a bus that could not be
 		// asked and so cannot tell the cases apart.
 		const mailStuck = pending > 0 && (unaddressable.length > 0 || !busAnswered || unannouncedStranded.length > 0)
-		// WHAT each cause is about, not only its kind (review #11 R5b): `drift` over relay's
-		// missing hooks and `drift` over a stale web hook are two problems, and one code for both
-		// would demand an amendment for a row that was right three times. A long list is
-		// shortened to a hash of the list - of the DATA, never of the ack's words.
-		const about = (xs) => { const l = [...xs].sort().join(","); return l.length > 60 ? `${xs.length}#${causeSig(l)}` : l }
-		const causes = [drift && (drifted.length || !awayF.length) && `drift:${drifted.length ? about(drifted) : "refused"}`, awayF.length > 0 && `nested:${about(awayF.map((x) => x.folder))}`,
-			busStale === true && `bus-stale:${installed.length ? about(staleFiles) : "empty"}`, busStale === null && "bus-uncompared",
+		// (`about`, what each cause is about, is defined at the top of this loop: the config check's row reads it too)
+		const causes = [unanswered && "check-unanswered", drift && (drifted.length || !awayF.length) && `drift:${drifted.length ? about(drifted) : "refused"}`, awayF.length > 0 && `nested:${about(awayF.map((x) => x.folder))}`,
+			...busCauses,
 			pending > 0 && unaddressable.length > 0 && `unaddressable:${about(unaddressable)}`, pending > 0 && !busAnswered && "bus-unasked",
 			unannouncedStranded.length > 0 && `stranded-untold:${about(newUntold)}`,
 			shared.length > 0 && `shared-inbox:${about(shared)}`,
 			claimsBad && `claim:${claimDirBad ? "unreadable" : about(claims.filter((c) => c.state !== "held" && !namedClaim(c)).map((c) => `${c.resource}=${c.state}`))}`,
 			notesBad && "note-unreadable", dormantBad && "fields-unreadable", awake && "dormant-awake", teamsWrong.length > 0 && "teams-ignored", configWrong.length > 0 && "config-fault"].filter(Boolean)
-		row(`field:${name}`, drift || busStale !== false ? RED : mailStuck || claimsBad || shared.length > 0 || notesBad || dormantBad || awake || teamsWrong.length || configWrong.length ? WARN : OK,
+		row(`field:${name}`, drift || busStale !== false ? RED : unanswered || mailStuck || claimsBad || shared.length > 0 || notesBad || dormantBad || awake || teamsWrong.length || configWrong.length ? WARN : OK,
 			bits.join(" - "), causes, { letters: busAnswered && !asleep ? [...untoldLetters, ...claims.filter((c) => c.state === "gone").map(claimId)] : null })
 	}
 }
@@ -1840,7 +1918,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	// peer's "read, nothing asked" is acked at a close, and a reply to it would only ping-pong with the peer's own boot.
 	// Keyed on the letter's name, so the next letter gates. Unreadable state names nothing: every letter warns (form E).
 	let namedCh = {}
-	try { namedCh = JSON.parse(readFileSync(join(ROOT, ".boot-state.json"), "utf8")).namedLetters || {} } catch {}
+	try { namedCh = JSON.parse(readDoc(join(ROOT, ".boot-state.json"), "utf8")).namedLetters || {} } catch {}
 	// A NAME'S DATE, or null: here, above the loop, because the top-letters filter reads it too (round 4 F9: a bare digit pattern took
 	// `1234-56-78` for a date the verdict could not read)
 	const nameDate = (f) => {
@@ -1983,7 +2061,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 			for (const f of readdirSync(join(root, peer, "out"))) {
 				if (f.startsWith(".")) continue
 				let txt = ""
-				try { txt = readFileSync(join(root, peer, "out", f), "utf8") } catch { unread++; continue }
+				try { txt = readDoc(join(root, peer, "out", f), "utf8") } catch { unread++; continue }
 				// The reply side needs the same treatment: a restore can make an OLD reply the
 				// newest by mtime, and the legacy comparison below would then be judged against it.
 				{
@@ -2139,7 +2217,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
  */
 {
 	let st = {}
-	try { st = JSON.parse(readFileSync(join(ROOT, ".boot-state.json"), "utf8")) } catch {}
+	try { st = JSON.parse(readDoc(join(ROOT, ".boot-state.json"), "utf8")) } catch {}
 	const closedAt = st.lastClose && Date.parse(st.lastClose.at)
 	const startedAt = st.lastStart && Date.parse(st.lastStart)
 	if (!closedAt) row("close", WARN, "no session has ever closed here - the protocol is new or unused")
@@ -2197,7 +2275,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	const fp = createHash("sha256")
 	if (fpBlind.length) fp.update(Buffer.from(`\0BLIND:${fpBlind.join("|")}\0`))
 	for (const rel of [...gateCode, "install.mjs", "test/attack.mjs", ...gateDocs]) {
-		try { fp.update(readFileSync(join(ROOT, rel))) }
+		try { fp.update(readDoc(join(ROOT, rel))) }
 		catch (e) {
 			const code = (e && e.code) || "ERR"
 			fp.update(Buffer.from(`\0UNREAD:${rel}:${code}\0`))
@@ -2210,7 +2288,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	const print = fp.digest("hex").slice(0, 12)
 	const statePath = join(ROOT, ".boot-state.json")
 	let prev = null
-	try { prev = JSON.parse(readFileSync(statePath, "utf8")) } catch {}
+	try { prev = JSON.parse(readDoc(statePath, "utf8")) } catch {}
 
 	if (FAST) {
 		// NEVER OK. Review #3 R1: this branch could render a genuinely red gate as a tick,
@@ -2394,7 +2472,7 @@ if (CLOSE) {
 	// What an ack of a row waves past: the causes it declares, or - declaring none - its level (review #11 R5a).
 	const causesOf = (r) => r.causes && r.causes.length ? r.causes : [["ok", "unknown", "warn", "red"][r.level] || "open"]
 	let st = {}
-	try { st = JSON.parse(readFileSync(join(ROOT, ".boot-state.json"), "utf8")) } catch {}
+	try { st = JSON.parse(readDoc(join(ROOT, ".boot-state.json"), "utf8")) } catch {}
 
 	// The `close` row describes the state BEFORE this run, and this run is what changes
 	// it - so it reports, it does not block. Blocking on it would make every first close
@@ -2452,7 +2530,7 @@ if (CLOSE) {
 		// invented. Both refusals print what to type instead.
 		{
 			let disk = {}
-			try { disk = JSON.parse(readFileSync(join(ROOT, ".boot-state.json"), "utf8")) || {} } catch {}
+			try { disk = JSON.parse(readDoc(join(ROOT, ".boot-state.json"), "utf8")) || {} } catch {}
 			const known = disk.ackCauses || {}
 			for (const [label, { sig }] of AMENDED) {
 				const rowCauses = known[label] || {}
@@ -2681,12 +2759,16 @@ function proveRed() {
 	const provenHead = (() => { try { return execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: SELF, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() } catch { return null } })()
 	const provenRelease = newestRelease(SELF).label || null
 	// R4: the detector that runs (its bytes now, before anything is copied) and whether what the fixture copies is what HEAD says.
-	// `null` where it cannot be said (no git): the row then says nothing about it, rather than "clean".
+	// `null` where it cannot be said (no git, or no answer within the limit): the row then says the tree's state was NOT read, and warns (CHECK-fix4 S1; it said
+	// nothing, which reads as "clean").
 	// N2 (round 3): UNTRACKED FILES COUNT. The copy takes bin/, test/ and the documents from the working tree, untracked
 	// files included - one untracked test/*.mjs turned an arm red on a record that said `dirty:false`. So: every change or
 	// untracked file under what the fixture copies (FIXTURE_ENTRIES). Files git IGNORES there are not counted.
 	const provenDetector = hashOf(fileURLToPath(import.meta.url))   // N3: the bytes that RUN, whatever their name
-	const provenDirty = (() => { try { return execFileSync("git", ["status", "--porcelain", "--untracked-files=all", "--", ...FIXTURE_ENTRIES], { cwd: SELF, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() !== "" } catch { return null } })()
+	// CHECK-fix4 S1: this `status` runs in the REAL repository. `--no-optional-locks`: it must not take `.git/index.lock` there - a kill of the whole run (borne's
+	// MemoryMax, oomd) is a SIGKILL, and a lock held at that moment stays. The limit of `git()`, 5 s and the default signal: with `.git/info/exclude` a FIFO this call
+	// waited without end. No leg sees either (it runs once, before the fixture exists): NAMED.
+	const provenDirty = (() => { try { return execFileSync("git", ["--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--", ...FIXTURE_ENTRIES], { cwd: SELF, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).trim() !== "" } catch { return null } })()
 	// R5: THE START IS RECORDED FIRST, the last verdict kept beside it, so a run that crashes or is killed (borne's MemoryMax, oomd,
 	// a timeout) leaves a `started` the row reports, instead of the previous green printed on as if nothing had run.
 	if (!opt("--only", null)) {
@@ -3950,15 +4032,17 @@ function proveRed() {
 			try {
 				setup(); r.got = probe(); r.probed = true; r.armed = r.got === want
 				if (r.armed) {
-					const res = run(true); r.booted = true; r.row = rowOf(res, "status"); r.rows = { archive: rowOf(res, "archive"), budget: rowOf(res, "budget") }
+					const res = run(true); r.booted = true; r.row = rowOf(res, "status"); r.rows = { archive: rowOf(res, "archive"), budget: rowOf(res, "budget"), field: rowOf(res, "field") }
 					r.out = closeOf().stdout || ""; if (during) r.extra = during()
 				}
 			} catch (e) { r.err = String((e && e.message) || e); r.armed = false } finally { undo() }
 			return r
 		}
-		// N2: the mode-000 directory lives inside the run's own scratch (`tmp`), restored to 700 after leg 2 and after all legs. A kill DURING leg 2
-		// leaves it at 000 and neither `rm -rf` nor rmSync can remove it: `chmod -R u+rwx <tmp>/comm-status-lock` first, then remove it.
-		const lock = join(tmp, "comm-status-lock"); mkdirSync(lock, { recursive: true })
+		// N2: the mode-000 directory lives in a scratch folder of its OWN, restored to 700 after leg 2 and after all legs. A kill DURING leg 2
+		// leaves it at 000 and neither `rm -rf` nor rmSync can remove it: `chmod -R u+rwx <lockHome>/comm-status-lock` first, then remove it.
+		// boot-reads-why (CHECK-fix2 N5): NOT inside `tmp`, which is the `--field` of every boot here - the field scan named the 000 folder
+		// as one that "could not be looked into" (a `field` WARN) in leg 2's boots. Kept out in the ARM; the product still names such a folder.
+		const lockHome = mkdtempSync(join(tmpdir(), "comm-boot-lock-")), lock = join(lockHome, "comm-status-lock"); mkdirSync(lock, { recursive: true })
 		const asideOn = () => renameSync(sp, side), asideOff = () => renameSync(side, sp)
 		// 1. the file itself at mode 000 (EACCES). While it is armed: a close with EVERY non-green row acked, as literal argv, must still refuse (S2),
 		// and the SAME acks with STATUS.md readable must close (the positive control: the refusal then comes from the read, not from a missing ack).
@@ -3992,16 +4076,20 @@ function proveRed() {
 		let aside3 = false, dir3 = false
 		const isdir = leg("EISDIR", () => { asideOn(); aside3 = true; mkdirSync(sp); dir3 = true },
 			() => { if (dir3) quiet(() => rmSync(sp, { recursive: true, force: true })); if (aside3) quiet(asideOff) })
-		quiet(() => chmodSync(lock, 0o700)); quiet(() => rmSync(lock, { recursive: true, force: true }))
+		quiet(() => chmodSync(lock, 0o700)); quiet(() => rmSync(lockHome, { recursive: true, force: true }))
 		// N2: after every leg STATUS.md reads again, with the mode it had.
 		const intact = probe() === "" && (statSync(sp).mode & 0o7777) === mode
-		const named = (r, code) => r.armed && r.row.level === RED && r.row.text.includes(`is here and UNREADABLE (${code})`)
+		// boot-reads-why (CHECK-fix4 N1): `namesCode` is what the ROW said; `named` (the verdict's conjunct) also needs the leg armed. The detail prints the first.
+		const namesCode = (r, code) => r.booted && r.row.level === RED && r.row.text.includes(`is here and UNREADABLE (${code})`)
+		const named = (r, code) => r.armed && namesCode(r, code)
 		const said = (r, code) => r.out.includes(`NOT CLOSED - STATUS.md cannot be read (${code})`) && !/carries no `## ▶ NEXT`/.test(r.out)
 		const chmodIn = (r) => /chmod/.test(r.row.text) || /chmod/.test(r.out)
 		const namei = (r) => /namei -l STATUS\.md/.test(r.row.text) && /namei -l STATUS\.md/.test(r.out)
 		// S3: for the link, the rows that run BEFORE the status row say the file is there and unreachable, not missing / do not exist.
 		const archiveOk = linked.armed && /STATUS\.md unreadable \(EACCES\)/.test(linked.rows.archive.text) && !/STATUS\.md missing/.test(linked.rows.archive.text)
 		const budgetOk = linked.armed && /STATUS\.md \(EACCES\), which are here and cannot be read/.test(linked.rows.budget.text) && !/STATUS\.md[^-]*do not exist/.test(linked.rows.budget.text)
+		// boot-reads-why (CHECK-fix2 N5): the arm's own lock folder must not be a second variable in leg 2's world - the `field` row names none of it.
+		const fieldClear = linked.booted && linked.rows.field.level !== -1 && !/comm-status-lock/.test(linked.rows.field.text)   // N8: the `field` row must EXIST, else "" would pass
 		const x = eacces.extra || { acked: [], nrows: 0, before: "?", after: "?", status: -1, out: "", ctl2: { status: -1, out: "", changed: false, back: false } }
 		const k = x.ctl2
 		const errs = [x.before, x.after].some((v) => String(v).startsWith("ERR"))
@@ -4020,21 +4108,306 @@ function proveRed() {
 		const ctlSaid = x.nrows === 0 ? "not judged (leg 1's full boot returned no rows)" : control ? "ok"
 			: errs ? `FAILED: the state could not be read (${x.before} / ${x.after})`
 			: closedNotBack ? "FAILED: it closed, but its close was not taken back out of .boot-state.json (every later arm sees it)"
-			: "FAILED: it did not close (the refusal above proves nothing)"
+			: "FAILED: it did not close, or closed without recording (the refusal above proves nothing)"
 		ran--; assert("status: an unreadable STATUS.md is said, not a crash",
 			armed && controlOk && ctl.level !== -1 && !/UNREADABLE/.test(ctl.text) && named(eacces, "EACCES") && said(eacces, "EACCES") &&
 			/chmod u\+r STATUS\.md/.test(eacces.row.text) && /chmod u\+r STATUS\.md/.test(eacces.out) && modeBack && refused &&
-			named(linked, "EACCES") && said(linked, "EACCES") && !chmodIn(linked) && namei(linked) && archiveOk && budgetOk &&
+			named(linked, "EACCES") && said(linked, "EACCES") && !chmodIn(linked) && namei(linked) && archiveOk && budgetOk && fieldClear &&
 			named(isdir, "EISDIR") && said(isdir, "EISDIR") && !chmodIn(isdir) && namei(isdir) && intact,
 			(!armed ? `NOT ARMED (red, never passed): mode 000 -> ${legSaid(eacces)}, link into mode-000 dir -> ${legSaid(linked)}, directory -> ${legSaid(isdir)}; ` : "") +
-				  `readable (control) -> ${LV[ctl.level]} "${ctl.text.slice(0, 40)}"; mode 000 -> ${lvOf(eacces)} named=${named(eacces, "EACCES")} ` +
+				  `readable (control) -> ${LV[ctl.level]} "${ctl.text.slice(0, 40)}"; mode 000 -> ${lvOf(eacces)} named=${namesCode(eacces, "EACCES")} ` +
 				  `closeNamesRead=${said(eacces, "EACCES")} chmodNamed=${/chmod u\+r STATUS\.md/.test(eacces.row.text) && /chmod u\+r STATUS\.md/.test(eacces.out)} modeBack=${modeBack}; ` +
 				  // Leg 1 returned nothing: the default `x` is not a measurement, so none of its values is printed (fix 4's own run, during-throws).
-				  (!eacces.extra ? `all-acked close and CONTROL: ${eacces.err ? "results lost (leg 1 threw before returning them)" : "not run (leg 1 not armed)"}; `
+				  (!eacces.extra ? `all-acked close and CONTROL: ${eacces.err ? "none returned (leg 1 threw - see NOT ARMED)" : "not run (leg 1 not armed)"}; `
 				  : `all-acked close(${x.acked.length} acked: ${x.acked.join(",")}): exit=${x.status} lastCloseUnchanged=${x.after === x.before} refused=${refused}; ` +
 				    `CONTROL ${ctlSaid}: same acks readable exit=${k.status} recorded=${k.changed} stateBack=${k.back}; `) +
-				  `link: ${lvOf(linked)} named=${named(linked, "EACCES")} closeNamesRead=${said(linked, "EACCES")} chmodTextAnywhere=${chmodIn(linked)} namei=${namei(linked)} archiveOk=${archiveOk} budgetOk=${budgetOk}; ` +
-				  `dir: ${lvOf(isdir)} named=${named(isdir, "EISDIR")} closeNamesRead=${said(isdir, "EISDIR")} chmodTextAnywhere=${chmodIn(isdir)} namei=${namei(isdir)}; intact=${intact}`)
+				  `link: ${lvOf(linked)} named=${namesCode(linked, "EACCES")} closeNamesRead=${said(linked, "EACCES")} chmodTextAnywhere=${chmodIn(linked)} namei=${namei(linked)} archiveOk=${archiveOk} budgetOk=${budgetOk} fieldClear=${fieldClear}; ` +
+				  `dir: ${lvOf(isdir)} named=${namesCode(isdir, "EISDIR")} closeNamesRead=${said(isdir, "EISDIR")} chmodTextAnywhere=${chmodIn(isdir)} namei=${namei(isdir)}; intact=${intact}`)
+	}
+
+	// BOOT'S READS SAY WHY A FILE COULD NOT BE READ (boot-reads-why, 2026-12-19; LESSONS form D). The points left by `exchange/status-unreadable/`,
+	// three of them here (the labels and the lock folder are in the arm above): (1) an unreadable CLAUDE.md is not "no marker"; (2) a FIFO where a
+	// document should be does not hang boot (a hard timeout: the red case IS the hang); (3) `leak` does not read "clean" when a tracked file was not
+	// read, and a commit (`--staged`, which reads the INDEX) is not touched by it - nor is a file git says is deleted, nor a gitlink.
+	// FIX 1 (REVIEW-1): the leak legs ask for the scanner's EXACT clean answer (a crashed scan or "NOT ARMED" must not pass for it); a staged gitlink
+	// commits and an unread staged blob is refused; "gone" is git's word (a name that is not UTF-8, a hand run from a subfolder, a parent that became
+	// a file); a symlink is read as its text; a hit beside unread files says so; the mark is written for a clean history; FIFOs at CHANGELOG.md, FIELDS.json
+	// and test/attack.mjs (the fingerprint's and the gate reads' file) do not hang boot.
+	// ONE VARIABLE per leg, each against a control that differs only in it. The fixture is put back after every leg. A leg that cannot run says COULD NOT
+	// RUN with its reason, and that is RED, never a pass: as root a mode-000 file reads, without `mkfifo` (or when it fails) there is no FIFO.
+	if (selected("reads: boot says why a file could not be read, and never hangs")) {
+		const sp = join(pkg, "STATUS.md"), cm = join(pkg, "CLAUDE.md"), un = join(pkg, "UNREAD.txt"), gone = join(pkg, "GONE.txt")
+		const quiet = (f) => { try { f() } catch {} }
+		const isRoot = process.getuid?.() === 0
+		const fifoOk = spawnSync("mkfifo", ["--version"], { encoding: "utf8" }).status === 0
+		// A boot KILLED at its limit is a hang, said as one: 45 s for a fast boot (~4 s; boot gives `leak` 30 s, so a leak-only regression is seen as
+		// the row's FAILED, not as a hang of the whole boot), 120 s for a close. SIGKILL: a blocked open() on a FIFO may not take a polite signal.
+		// The synthetic word list is always set, so `leak` runs on the fixture whatever the machine's own list is.
+		const timed = (args, env, ms = 45000) => {
+			const r = spawnSync(process.execPath, [SELFFILE, ...args, "--root", pkg, "--field", tmp], { encoding: "utf8", timeout: ms, killSignal: "SIGKILL", env: { ...process.env, ...(env || {}) } })
+			let res = null; try { res = JSON.parse(r.stdout) } catch {}
+			return { hung: !!(r.error && r.error.code === "ETIMEDOUT"), res: res || { rows: [] }, out: (r.stdout || "") + (r.stderr || ""), status: r.status }
+		}
+		// A reader still blocked on a FIFO (the red case leaves one: a killed boot's child) is released by opening it read-write, which never blocks.
+		const release = (f) => quiet(() => closeSync(openSync(f, fsConstants.O_RDWR)))
+		let mkfifoWhy = ""
+		const mkfifo = (f) => { const r = spawnSync("mkfifo", [f], { encoding: "utf8" }); if (r.status !== 0) mkfifoWhy = `mkfifo ${basename(f)} exit ${r.status}: ${(r.stderr || r.error || "").toString().trim().slice(0, 80)}`; return r.status === 0 }
+		// `f` becomes a FIFO for `body`, then is put back (a file that was there is moved aside and renamed back; one that was not is removed).
+		const withFifo = (f, body) => {
+			const aside = existsSync(f) ? f + ".aside" : null
+			if (aside) renameSync(f, aside)
+			try { return mkfifo(f) ? body() : null }
+			finally { release(f); quiet(() => rmSync(f, { force: true })); if (aside) renameSync(aside, f) }
+		}
+		const saidOf = (g, label) => g.res.rows.find((x) => x.label === label) || { level: -1, text: "", causes: [] }
+		// the synthetic word, built, never written (this file is itself scanned): a list that arms the `leak` row for the fixture only
+		const W = ["zq", "reads", "word"].join("")
+		const listP = join(tmp, "reads-why-words"); writeFileSync(listP, W + "\n")
+		// The limit on `install --check` is boot's own constant (CHECK_MS, 5 s) in every boot of this arm (CHECK-fix3 S2: the arm shortened it to 2 s through the environment,
+		// three times the slowest check measured under load, and no leg tested the default). The leg whose .claude/settings.json is a FIFO waits the real 5 s once.
+		const env = { CLAUDE_COMM_PRIVATE_WORDS: listP }
+		// git2 returns the whole result (its exit code in `.status`); `inIndex` and `mustStage` are how a leg PROVES its state was put in place (CHECK-fix1 N3): a git
+		// that failed to stage the name would otherwise leave the scanner a clean tree and the leg a pass.
+		const git2 = (...a) => spawnSync("git", a, { cwd: pkg, encoding: "utf8" })
+		const inIndex = (name) => (spawnSync("git", ["--literal-pathspecs", "ls-files", "-s", "--", name], { cwd: pkg, encoding: "utf8" }).stdout || "").trim() !== ""
+		const mustStage = (name, r) => { if (!inIndex(name)) throw new Error(`NOT ARMED: ${name} is not in the index${r ? ` (git exit ${r.status}: ${String(r.stderr || "").trim().slice(0, 60)})` : ""}`) }
+		const lcP = join(pkg, "bin", "leak-check.mjs")
+		// the scanner itself, as the hooks and the row run it: { status, out }
+		const lc = (args, cwd = pkg, e2 = env) => { const r = spawnSync(process.execPath, [lcP, ...args], { cwd, encoding: "utf8", timeout: 20000, killSignal: "SIGKILL", env: { ...process.env, ...e2 } }); return { status: r.status, out: (r.stdout || "") + (r.stderr || "") } }
+		const modeCm = statSync(cm).mode & 0o7777
+		const res = { threw: [] }
+		// a leg that throws is NOT ARMED for itself (said), never an abort of the legs after it
+		const L = (k, f) => { try { res[k] = f() } catch (e) { res.threw.push(`${k}: ${String((e && e.message) || e).slice(0, 80)}`) } }
+		// a state put in place, measured, and ALWAYS taken back out
+		const at = (setup, measure, undo) => { try { setup(); return measure() } finally { quiet(undo) } }
+		const tracked = (f, text = "plain\n") => { writeFileSync(join(pkg, f), text); mustStage(f, git2("add", f)) }
+		const untrack = (f) => { git2("rm", "-q", "--cached", "-r", "-f", f); quiet(() => rmSync(join(pkg, f), { recursive: true, force: true })) }
+		const rowIn = saidOf
+		const cleanRow = (r) => !!r && r.level !== -1 && /^clean|^no private word in/.test(r.text) && !(r.causes || []).some((c) => ["failed", "unarmed", "unread", "found"].includes(c))
+		const cleanScan = (r) => !!r && r.status === 0 && /nothing matched/.test(r.out)
+
+		// 1. CLAUDE.md. Control: readable. The same row with the marker REMOVED (readable) must still say "no marker": the text follows the cause.
+		// the control boot also counts the field rows that say "did not answer": none, with every file a file (the control of `cfgFifo`),
+		// and keeps its `tree` row: with `.git/info/exclude` a file, `git status` answers (the control of `statusFifo`, CHECK-fix4 N1)
+		L("cmCtl", () => { const g = timed(["--json", "--fast"], env); res.ctlUnanswered = g.res.rows.filter((x) => /^field:/.test(x.label || "") && /did not answer/.test(x.text || "")).length; res.ctlTree = rowIn(g, "tree"); return rowIn(g, "budget") })
+		if (!isRoot) L("cm000", () => at(() => chmodSync(cm, 0o000), () => rowIn(timed(["--json", "--fast"], env), "budget"), () => chmodSync(cm, modeCm)))
+		L("cmNoMarker", () => { const orig = readFileSync(cm, "utf8"); return at(() => writeFileSync(cm, orig.replace(/<!--\s*boot-tier0:[^>]*-->/, "")), () => rowIn(timed(["--json", "--fast"], env), "budget"), () => writeFileSync(cm, orig)) })
+		// 1b. A BOOT DOES NOT WRITE THE INDEX of the repo it reports on (CHECK-fix4 S1). The state: STATUS.md's mtime later than its last commit and its bytes those of
+		// HEAD, so the index's cached stat is out of date. There the `stamps` row's `git diff --quiet HEAD -- STATUS.md` took `.git/index.lock` and rewrote the index, and
+		// before fix 4 the `tree` row's `status` did. Measured on the index itself: same inode, same mtime, same bytes after the boot. THE POSITIVE CONTROL is asked by the
+		// leg once the boot has left the index alone: the same diff WITHOUT the setting (one variable) must rewrite it - else nothing here could have shown a write.
+		L("idxKept", () => {
+			const ix = join(pkg, ".git", "index"), snap = () => { const s = statSync(ix); return `${s.ino} ${s.mtimeMs} ${sha(ix)}` }
+			// 2 s AHEAD, not "now": this git compares whole seconds (measured: an mtime moved inside the second the index cached is no change to it, and the control
+			// below then has nothing to rewrite - NOT ARMED on a fixture built in that same second).
+			const st0 = statSync(sp), later = new Date(Date.now() + 2000)
+			try {
+				utimesSync(sp, later, later)
+				const t = parseInt(git2("log", "-1", "--format=%ct", "--", "STATUS.md").stdout, 10) * 1000
+				if (!(t > 0) || t >= statSync(sp).mtimeMs) throw new Error(`NOT ARMED: STATUS.md's mtime is not later than its last commit (${t}): boot would not ask the diff`)
+				const before = snap(), g = timed(["--json", "--fast"], env), kept = snap() === before
+				if (kept) {
+					const ctl = git2("diff", "--quiet", "HEAD", "--", "STATUS.md")
+					if (ctl.status !== 0 || snap() === before) throw new Error(`NOT ARMED: the same diff without the setting ${ctl.status !== 0 ? `exited ${ctl.status} (STATUS.md is not HEAD's)` : "did not rewrite the index either"}`)
+				}
+				// and that boot did print the two rows whose git calls could write: a boot that died before them would leave the index alone too
+				return { hung: g.hung, kept, asked: ["tree", "stamps"].every((l) => g.res.rows.some((x) => x.label === l)) }
+			} finally { quiet(() => utimesSync(sp, st0.atime, st0.mtime)) }
+		})
+		if (fifoOk) {
+			L("cmFifo", () => withFifo(cm, () => { const g = timed(["--json", "--fast"], env); return { hung: g.hung, row: rowIn(g, "budget") } }))
+			// 2. STATUS.md as a FIFO: the boot and the close both return, and both say what it is; and `leak` says the tracked file was not read.
+			L("stFifo", () => withFifo(sp, () => {
+				const g = timed(["--json", "--fast"], env), c = timed(["--close"], env, 120000), l = timed(["--json", "--fast"], env)
+				return { boot: { hung: g.hung, row: rowIn(g, "status") }, close: { hung: c.hung, out: c.out }, leak: { hung: l.hung, row: rowIn(l, "leak") } }
+			}))
+			// 2b. the other documents boot reads on every start (S4): CHANGELOG.md (the newest release), FIELDS.json (the dormant list), test/attack.mjs (the
+			// gate's fingerprint AND the `test/*.mjs` scan): all three FIFOs at once, one boot - a hang names no file, the mutant that unguards one does.
+			// 2c. the word LIST as a FIFO (the scanner reads it for the `leak` row and every hook): NOT ARMED (exit 3) at once, never a wait
+			L("listFifo", () => withFifo(join(tmp, "reads-why-fifo-words"), () => lc(["--tree"], pkg, { CLAUDE_COMM_PRIVATE_WORDS: join(tmp, "reads-why-fifo-words") })))
+			// 2d. the FIELD PROJECT's config.json as a FIFO (CHECK-fix2 S1a): no child is asked about that project - boot returns at once, its row names config.json and what it is,
+			// and NO row says "did not answer" (the limit is not what saved it). The limit has its own leg, `setFifo`.
+			L("cfgFifo", () => withFifo(join(proj, ".comm", "config.json"), () => {
+				const g = timed(["--json", "--fast"], env)
+				return { hung: g.hung, rows: g.res.rows.filter((x) => x.label === "field:proj"), unanswered: g.res.rows.filter((x) => /did not answer/.test(x.text || "")).length }
+			}))
+			// 2d-bis. the same FIFO AND one installed bus file changed (CHECK-fix3 N2; ONE variable against `cfgFifo`: that file's bytes): comparing the installed bus asks no
+			// child, so the row is RED and names the file and the bus's own cause - it was WARN with no word about the bus. `swap` and `fieldBus` are the two the arm
+			// "field: the installed bus goes stale" uses. Neither undo here is quiet: a bus left stale, or a config.json that did not come back, would break later legs in silence.
+			L("cfgStale", () => { const [stale, current] = swap(fieldBus, (s) => `${s}\n// stale\n`); stale()
+				try { return withFifo(join(proj, ".comm", "config.json"), () => { const g = timed(["--json", "--fast"], env); return { hung: g.hung, rows: g.res.rows.filter((x) => x.label === "field:proj") } }) }
+				finally { current() } })
+			// 2d-ter. the same path a DIRECTORY (CHECK-fix3 N1; ONE variable against `cfgFifo`: what stands at the path): worded as a directory, nothing "would wait" on one,
+			// and RED where the FIFO is WARN (CHECK-fix4 S2: the installer refuses a directory at once and main's row was RED there; only the FIFO's row is new).
+			L("cfgDir", () => { const c = join(proj, ".comm", "config.json"); let made = false
+				renameSync(c, c + ".aside")
+				try { mkdirSync(c); made = true; const g = timed(["--json", "--fast"], env); return { hung: g.hung, rows: g.res.rows.filter((x) => x.label === "field:proj") } }
+				finally { if (made) quiet(() => rmSync(c, { recursive: true, force: true })); renameSync(c + ".aside", c) } })
+			// 2e. the limit itself (CHECK-fix1 B1, CHECK-fix2 S1b): the project's .claude/settings.json a FIFO blocks `install --check` (the leader measured it, killed at 3 s);
+			// the row says it did not answer in CHECK_MS - boot's own 5 s, which nothing shortens (CHECK-fix3 S2: a default moved back to 15 s reddens this leg) -,
+			// never drift, never "hooks in sync"
+			L("setFifo", () => { mkdirSync(join(proj, ".claude"), { recursive: true }); return withFifo(join(proj, ".claude", "settings.json"), () => {
+				const g = timed(["--json", "--fast"], env, 90000)
+				return { hung: g.hung, rows: g.res.rows.filter((x) => x.label === "field:proj") }
+			}) })
+			// 2f. `.git/info/exclude` a FIFO: `git status` blocks (measured), `log` / `ls-files` return. The `tree` row must say the count is not known, in time (CHECK-fix2 S2).
+			// AND boot leaves no `.git/index.lock` behind (CHECK-fix3 B1): fix 3 ended that `status` with SIGKILL, the lock it held stayed, and nothing could be staged in the
+			// repo afterwards. Read once boot has returned and before the FIFO is released; a lock that is there is this leg's red, then it is taken out so the legs below can stage.
+			L("statusFifo", () => withFifo(join(pkg, ".git", "info", "exclude"), () => {
+				// CHECK-fix4 N2: a lock ALREADY there (an earlier boot of this arm, killed while one of its git calls held it) is taken out first and said on the arm's
+				// line: it is not this boot's, and the red would blame the wrong one.
+				const lockP = join(pkg, ".git", "index.lock"), lockBefore = existsSync(lockP)
+				if (lockBefore) quiet(() => rmSync(lockP, { force: true }))
+				const g = timed(["--json", "--fast"], env), lock = existsSync(lockP)
+				if (lock) quiet(() => rmSync(lockP, { force: true }))
+				return { hung: g.hung, row: rowIn(g, "tree"), lock, lockBefore }
+			}))
+			L("multiFifo", () => withFifo(join(pkg, "CHANGELOG.md"), () => withFifo(join(pkg, "FIELDS.json"), () => withFifo(join(pkg, "test", "attack.mjs"), () => {
+				const g = timed(["--json", "--fast"], env); return { hung: g.hung, rows: g.res.rows.length, proj: rowIn(g, "field:proj"), unanswered: g.res.rows.filter((x) => /^field:/.test(x.label || "") && /did not answer/.test(x.text || "")).length }
+			}))))
+		}
+		// 3. leak. Control: the list armed, nothing unreadable; the scanner's own exact clean answer as well (S3).
+		L("lkCtl", () => rowIn(timed(["--json", "--fast"], env), "leak"))
+		L("lkCtlDirect", () => lc(["--tree"]))
+		if (!isRoot) {
+			// a tracked file at mode 000: the row says it, the tree scan is exit 5, a commit's scan (the INDEX) is exit 0, a hit beside it exits 1 and says so,
+			// and the history mark is written although the tree could not be read (N2)
+			// CHECK-fix3 S1: the staging is these legs' setup, so it stands in an L() like every other. A git that refuses it (a lock left in `.git`: measured, exit 128)
+			// reads NOT ARMED for them - `unread000` in "legs threw", the five measures below not run, so `lk000 lkStaged hitUnread mark` read false - where it threw out of
+			// proveRed() and lost every later arm. The `finally` runs either way.
+			try {
+				L("unread000", () => { tracked("UNREAD.txt"); chmodSync(un, 0o000); return true })
+				if (res.unread000) {
+					L("lk000", () => rowIn(timed(["--json", "--fast"], env), "leak"))
+					L("lkStaged", () => lc(["--staged"])); L("lkTree", () => lc(["--tree"]))
+					L("hitUnread", () => at(() => tracked("HIT.txt", W + "\n"), () => ({ direct: lc(["--tree"]), row: rowIn(timed(["--json", "--fast"], env), "leak") }), () => untrack("HIT.txt")))
+					L("mark", () => { const m = join(pkg, ".git", "leak-check-clean"); rmSync(m, { force: true }); const r = lc(["--all-cached"]); return { r, mark: existsSync(m) ? readFileSync(m, "utf8").split(" ")[0] : "", head: git2("rev-parse", "HEAD").stdout.trim() } })
+				}
+			} finally { quiet(() => chmodSync(un, 0o600)); untrack("UNREAD.txt") }
+		}
+		// a tracked file that is gone: the row is clean (S3: its words, no `failed`) and the scanner answers "nothing matched"
+		L("lkGone", () => at(() => { tracked("GONE.txt"); rmSync(gone, { force: true }) }, () => ({ row: rowIn(timed(["--json", "--fast"], env), "leak"), direct: lc(["--tree"]) }), () => untrack("GONE.txt")))
+		// S1: a staged gitlink whose commit this repo does not hold commits (and, on disk, a directory in its place is not a file); an unread staged blob is refused (N7)
+		const fake = (n) => String(n).repeat(40)
+		const vend = join(pkg, "vend")
+		L("gitlink", () => at(() => { mustStage("vend", git2("update-index", "--add", "--cacheinfo", `160000,${fake(1)},vend`)); mkdirSync(vend, { recursive: true }) },
+			() => ({ staged: lc(["--staged"]), tree: lc(["--tree"]) }), () => { git2("update-index", "--force-remove", "vend"); rmSync(vend, { recursive: true, force: true }) }))
+		// CHECK-fix2 B1: a staged gitlink whose PATH carries the word is refused (only its content is skipped), and the report never prints the word
+		L("gitlinkWord", () => at(() => mustStage(`${W}-sub`, git2("update-index", "--add", "--cacheinfo", `160000,${fake(1)},${W}-sub`)), () => lc(["--staged"]), () => git2("update-index", "--force-remove", `${W}-sub`)))
+		L("badBlob", () => at(() => mustStage("bad.txt", git2("update-index", "--add", "--cacheinfo", `100644,${fake(2)},bad.txt`)), () => lc(["--staged"]), () => git2("update-index", "--force-remove", "bad.txt")))
+		// N5: a legal name that reads as a stage (`1:x.md`) commits
+		L("colonName", () => at(() => tracked("1:x.md"), () => lc(["--staged"]), () => untrack("1:x.md")))
+		// S2: the word in a file git says is there. A hand run from a subfolder; a name that is not UTF-8 (opened by its BYTES)
+		L("subdir", () => at(() => { mkdirSync(join(pkg, "rsub"), { recursive: true }); tracked("rsub/b.md", W + "\n") }, () => ({ sub: lc(["--tree"], join(pkg, "rsub")), top: lc(["--tree"]) }), () => untrack("rsub")))
+		// the name `caf\xe9.md`, and THE SAME NAME staged clean and with the word (S1 of CHECK-fix1: a clean one must commit, one with the word must not)
+		const nb = Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x2e, 0x6d, 0x64]), fb = Buffer.concat([Buffer.from(pkg + "/"), nb]), z = Buffer.concat([nb, Buffer.from([0])])
+		const idx = (flag) => spawnSync("git", ["update-index", flag, "-z", "--stdin"], { cwd: pkg, input: z })
+		const nonUtf8At = (text, measure) => at(() => { writeFileSync(fb, text); const r = idx("--add"); if (r.status !== 0 || !(spawnSync("git", ["ls-files", "-z"], { cwd: pkg }).stdout || Buffer.alloc(0)).includes(nb)) throw new Error(`NOT ARMED: the non-UTF-8 name is not in the index (git exit ${r.status})`) },
+			measure, () => { idx("--force-remove"); rmSync(fb, { force: true }) })
+		L("nonUtf8", () => nonUtf8At(W + "\n", () => lc(["--tree"])))
+		L("nonUtf8Staged", () => nonUtf8At(W + "\n", () => lc(["--staged"])))
+		L("nonUtf8Clean", () => nonUtf8At("fine\n", () => lc(["--staged"])))
+		// intent-to-add (`git add -N`): not in the commit, so not read, and not refused - even with the WORD in it (CHECK-fix2 N3). `ita` reddens under a mutant that reads the
+		// working tree or lists it (`diff HEAD`: an all-zero id -> UNREAD); it cannot redden for "not read" alone, since an unread file and a clean one both exit 0 - that is what it is worth.
+		L("ita", () => at(() => { writeFileSync(join(pkg, "zz-ita.txt"), W + "\n"); mustStage("zz-ita.txt", git2("add", "-N", "zz-ita.txt")) }, () => lc(["--staged"]), () => untrack("zz-ita.txt")))
+		// N3: a tracked symlink is scanned by its own TEXT: to a directory and dangling it is clean, with the word as its text it is a hit
+		const link = (name, target) => at(() => { symlinkSync(target, join(pkg, name)); mustStage(name, git2("add", name)) }, () => lc(["--tree"]), () => untrack(name))
+		L("symDir", () => link("zz-link-dir", "bin"))
+		L("symDangling", () => link("zz-link-dangling", "no-such-target-here"))
+		L("symText", () => link("zz-link-word", W))
+		// N4: tracked `pdir/b`, and `pdir` is now a FILE: the file is gone (ENOTDIR), not unread
+		// S2 of CHECK-fix1: the word in the tree AND the mark's path a directory (it cannot be written): the answer is still exit 1 naming the file, plus a line about the mark
+		L("markDir", () => { const m = join(pkg, ".git", "leak-check-clean"); return at(() => { rmSync(m, { force: true }); mkdirSync(m); tracked("HIT2.txt", W + "\n") }, () => lc(["--all-cached"]), () => { quiet(() => rmSync(m, { recursive: true, force: true })); untrack("HIT2.txt") }) })
+		// N6: a word list that is a directory, or has no read bit, is NOT ARMED (exit 3) with its code - never exit 1 ("a private word was found")
+		L("listDir", () => { const d = join(tmp, "reads-why-wdir"); mkdirSync(d, { recursive: true }); return lc(["--tree"], pkg, { CLAUDE_COMM_PRIVATE_WORDS: d }) })
+		if (!isRoot) L("list000", () => { const f = join(tmp, "reads-why-w000"); writeFileSync(f, W + "\n"); return at(() => chmodSync(f, 0o000), () => lc(["--tree"], pkg, { CLAUDE_COMM_PRIVATE_WORDS: f }), () => chmodSync(f, 0o600)) })
+		L("parentFile", () => at(() => { mkdirSync(join(pkg, "pdir"), { recursive: true }); tracked("pdir/b"); rmSync(join(pkg, "pdir"), { recursive: true, force: true }); writeFileSync(join(pkg, "pdir"), "now a file\n") },
+			() => lc(["--tree"]), () => { rmSync(join(pkg, "pdir"), { force: true }); git2("rm", "-q", "--cached", "-f", "pdir/b") }))
+		quiet(() => chmodSync(cm, modeCm))
+
+		const cant = [...(isRoot ? ["as root a mode-000 file still reads"] : []), ...(fifoOk ? [] : ["no mkfifo"]), ...(mkfifoWhy ? [mkfifoWhy] : []), ...(res.threw.length ? [`legs threw: ${res.threw.join(" | ")}`] : [])]
+		const unreadRow = (r) => !!r && (r.causes || []).includes("unread")
+		const budgetSays = (r, re) => !!r && r.level === WARN && re.test(r.text)
+		const is = (r, status, re) => !!r && r.status === status && re.test(r.out)
+		const ok = {
+			// 1: the control reads; mode 000 says "cannot be read (EACCES)" and NOT "no marker"; the marker really removed still says "no marker"
+			cmCtl: !!res.cmCtl && /tier 0 is \d+ B/.test(res.cmCtl.text),
+			cm000: budgetSays(res.cm000, /CLAUDE\.md is here and cannot be read \(EACCES\)/) && !/carries no boot-tier0 marker/.test(res.cm000?.text || ""),
+			cmNoMarker: budgetSays(res.cmNoMarker, /carries no boot-tier0 marker/) && !/cannot be read/.test(res.cmNoMarker?.text || ""),
+			// STATUS.md's mtime moved, its bytes unchanged: the boot returns and the index is as it was - its inode, its mtime, its bytes (CHECK-fix4 S1)
+			idxKept: !!res.idxKept && !res.idxKept.hung && res.idxKept.kept === true && res.idxKept.asked === true,
+			cmFifo: !!res.cmFifo && !res.cmFifo.hung && budgetSays(res.cmFifo.row, /CLAUDE\.md is here and cannot be read \(ENOTREG: not a regular file\)/),
+			// 2: STATUS.md a FIFO: no hang, the row and the close name it (what it is, not chmod, not namei); `leak` says it was not read, in time
+			stFifo: !!res.stFifo && !res.stFifo.boot.hung && res.stFifo.boot.row.level === RED && /UNREADABLE \(ENOTREG\)/.test(res.stFifo.boot.row.text) && /it is a FIFO/.test(res.stFifo.boot.row.text) && !/chmod|namei/.test(res.stFifo.boot.row.text),
+			stClose: !!res.stFifo && !res.stFifo.close.hung && /NOT CLOSED - STATUS\.md cannot be read \(ENOTREG\)/.test(res.stFifo.close.out) && /it is a FIFO/.test(res.stFifo.close.out),
+			lkFifo: !!res.stFifo && !res.stFifo.leak.hung && unreadRow(res.stFifo.leak.row) && /\(ENOTREG\)/.test(res.stFifo.leak.row.text),
+			listFifo: res.listFifo?.status === 3 && /NOT ARMED/.test(res.listFifo.out),
+			// no hang AND no field row that says its `install --check` did not answer: the installer answers at once on a CHANGELOG.md that is a FIFO (its own type check),
+			// so only the boot's limit would have saved it, and that is not what this leg is for (CHECK-fix1 B1)
+			multiFifo: !!res.multiFifo && !res.multiFifo.hung && res.multiFifo.rows > 0 && res.multiFifo.unanswered === 0 && res.ctlUnanswered === 0 &&
+				/hooks in sync/.test(res.multiFifo.proj.text) && !/DRIFT/.test(res.multiFifo.proj.text),   // N1: a DRIFTED project never reaches CHANGELOG.md in `--check`, so the leg would pass without the guard
+			// config.json a FIFO: boot returns, its row names config.json and what it is, WARN, its own cause - not drift, not "in sync", and no row says "did not answer" (nothing was asked).
+			// CHECK-fix3 N1: it names the two that read the file and would wait, no other; N2: it says what the bus comparison found (here: current - the control of `cfgStale`)
+			cfgFifo: !!res.cfgFifo && !res.cfgFifo.hung && res.cfgFifo.rows.length === 1 && res.cfgFifo.rows[0].level === WARN && /config\.json` is a FIFO, not a file/.test(res.cfgFifo.rows[0].text) &&
+				!/DRIFT|hooks in sync/.test(res.cfgFifo.rows[0].text) && (res.cfgFifo.rows[0].causes || []).includes("config-not-file") && !(res.cfgFifo.rows[0].causes || []).some((c) => /^drift|check-unanswered/.test(c)) && res.cfgFifo.unanswered === 0 &&
+				/\(`install --check` and `comm who` read it and would wait\)/.test(res.cfgFifo.rows[0].text) && / - bus current \(\d+ files\)/.test(res.cfgFifo.rows[0].text),
+			// the same FIFO and one installed bus file changed: RED, the stale file named, both causes (N2)
+			cfgStale: !!res.cfgStale && !res.cfgStale.hung && res.cfgStale.rows.length === 1 && res.cfgStale.rows[0].level === RED && /config\.json` is a FIFO, not a file/.test(res.cfgStale.rows[0].text) &&
+				/ - STALE vs repo: comm\.mjs/.test(res.cfgStale.rows[0].text) && (res.cfgStale.rows[0].causes || []).includes("config-not-file") && (res.cfgStale.rows[0].causes || []).includes("bus-stale:comm.mjs"),
+			// the same path a directory: said as a directory, the same cause, no "would wait" (N1) - and RED with the bus current, where the FIFO is WARN (CHECK-fix4 S2)
+			cfgDir: !!res.cfgDir && !res.cfgDir.hung && res.cfgDir.rows.length === 1 && res.cfgDir.rows[0].level === RED && /config\.json` is a directory, not a file/.test(res.cfgDir.rows[0].text) &&
+				!/would wait|not a regular file/.test(res.cfgDir.rows[0].text) && (res.cfgDir.rows[0].causes || []).includes("config-not-file") && / - bus current \(\d+ files\)/.test(res.cfgDir.rows[0].text),
+			// .claude/settings.json a FIFO: the limit answers - ITS row says the check did not answer in 5 s (boot's own limit: CHECK-fix3 S2), cause check-unanswered, never drift, never "hooks in sync"
+			setFifo: !!res.setFifo && !res.setFifo.hung && res.setFifo.rows.length === 1 && res.setFifo.rows[0].level >= WARN && /did not answer in 5 s/.test(res.setFifo.rows[0].text) && !/DRIFT|hooks in sync/.test(res.setFifo.rows[0].text) &&
+				(res.setFifo.rows[0].causes || []).includes("check-unanswered") && !(res.setFifo.rows[0].causes || []).some((c) => /^drift/.test(c)),
+			// .git/info/exclude a FIFO: boot returns, and the `tree` row says the count is NOT known (WARN, its own cause) - never "clean", never "0 uncommitted".
+			// CHECK-fix3 N3: the reason carries no time ("gave no answer)" closes the bracket). N4: `status-unanswered` is its ONLY cause, so the WARN is this state's alone
+			// (a fixture with unpushed work or no upstream is WARN whatever `status` says, and the level would prove nothing). B1: and no `.git/index.lock` is left once boot has returned.
+			// CHECK-fix4 N1: and in the CONTROL boot (`cmCtl`: the same fixture, the exclude file a file) the row does NOT carry that cause. Without it this leg passed when
+			// git gave no answer for another reason (a flag it refuses: exit 129 at once), the FIFO never read. N5: the single cause depends on the upstream only.
+			statusFifo: !!res.statusFifo && !res.statusFifo.hung && res.statusFifo.row.level === WARN && /uncommitted count NOT known/.test(res.statusFifo.row.text) && !/ - clean/.test(res.statusFifo.row.text) && (res.statusFifo.row.causes || []).includes("status-unanswered") &&
+				/\(git status gave no answer\)/.test(res.statusFifo.row.text) && (res.statusFifo.row.causes || []).length === 1 && res.statusFifo.lock === false &&
+				!!res.ctlTree && res.ctlTree.level !== -1 && !(res.ctlTree.causes || []).includes("status-unanswered"),
+			// 3: leak. The control and the deleted file need the row's clean words AND the scanner's own "nothing matched" (S3)
+			lkCtl: cleanRow(res.lkCtl) && cleanScan(res.lkCtlDirect),
+			lkGone: !!res.lkGone && cleanRow(res.lkGone.row) && cleanScan(res.lkGone.direct),
+			lk000: !!res.lk000 && res.lk000.level === WARN && unreadRow(res.lk000) && /\(EACCES\)/.test(res.lk000.text) && /NOT checked/.test(res.lk000.text) && !/^clean|no private word in/.test(res.lk000.text),
+			lkStaged: res.lkStaged?.status === 0 && res.lkTree?.status === 5,
+			// the scanner says both, and so does the boot row (N4): the hit AND the files it did not read
+			hitUnread: is(res.hitUnread?.direct, 1, /private word/) && /were NOT read \(EACCES\)/.test(res.hitUnread?.direct.out || "") && !!res.hitUnread && res.hitUnread.row.level === WARN && (res.hitUnread.row.causes || []).includes("found") && /were NOT read \(EACCES\)/.test(res.hitUnread.row.text),
+			mark: !!res.mark && res.mark.r.status === 5 && !!res.mark.head && res.mark.mark === res.mark.head,
+			gitlinkWord: is(res.gitlinkWord, 1, /private word/) && !(res.gitlinkWord?.out || "").includes(W),
+			gitlinkStaged: res.gitlink?.staged.status === 0 && /nothing matched/.test(res.gitlink.staged.out),
+			gitlinkDisk: res.gitlink?.tree.status === 0 && /nothing matched/.test(res.gitlink.tree.out),
+			badBlob: is(res.badBlob, 5, /REFUSED/) && /git cat-file -p 2{40}/.test(res.badBlob?.out || ""),
+			nonUtf8Staged: is(res.nonUtf8Staged, 1, /private word/),
+			nonUtf8Clean: res.nonUtf8Clean?.status === 0 && /nothing matched/.test(res.nonUtf8Clean.out),
+			ita: res.ita?.status === 0 && /nothing matched/.test(res.ita.out),
+			markDir: is(res.markDir, 1, /HIT2\.txt/) && /private word/.test(res.markDir?.out || "") && /clean mark could not be written \(EISDIR\)/.test(res.markDir?.out || "") && /re-reads the whole history/.test(res.markDir?.out || ""),
+			listDir: is(res.listDir, 3, /NOT ARMED.*cannot be read \(EISDIR\)/),
+			list000: is(res.list000, 3, /NOT ARMED.*cannot be read \(EACCES\)/),
+			colonName: res.colonName?.status === 0 && /nothing matched/.test(res.colonName.out),
+			subdir: res.subdir?.sub.status === 1 && res.subdir?.top.status === 1 && /private word/.test(res.subdir?.sub.out + res.subdir?.top.out),
+			nonUtf8: is(res.nonUtf8, 1, /private word/),
+			symDir: res.symDir?.status === 0 && /nothing matched/.test(res.symDir.out),
+			symDangling: res.symDangling?.status === 0 && /nothing matched/.test(res.symDangling.out),
+			symText: is(res.symText, 1, /private word/),
+			parentFile: res.parentFile?.status === 0 && /nothing matched/.test(res.parentFile.out),
+		}
+		const need = ["cmCtl", ...(isRoot ? [] : ["cm000"]), "cmNoMarker", "idxKept", ...(fifoOk ? ["cmFifo", "stFifo", "stClose", "lkFifo", "listFifo", "multiFifo", "cfgFifo", "cfgStale", "cfgDir", "setFifo", "statusFifo"] : []), "lkCtl", ...(isRoot ? [] : ["lk000", "lkStaged", "hitUnread", "mark"]),
+			"lkGone", "gitlinkWord", "gitlinkStaged", "gitlinkDisk", "badBlob", "nonUtf8Staged", "nonUtf8Clean", "ita", "markDir", "listDir", ...(isRoot ? [] : ["list000"]), "colonName", "subdir", "nonUtf8", "symDir", "symDangling", "symText", "parentFile"]
+		const hangs = [["CLAUDE.md", res.cmFifo], ["STATUS.md with its mtime moved", res.idxKept], ["STATUS.md", res.stFifo?.boot], ["STATUS.md close", res.stFifo?.close], ["leak", res.stFifo?.leak], ["CHANGELOG.md / FIELDS.json / test/attack.mjs", res.multiFifo], ["a field project's config.json", res.cfgFifo], ["a field project's config.json beside a stale bus file", res.cfgStale], ["a field project's config.json as a directory", res.cfgDir], ["a field project's .claude/settings.json", res.setFifo], [".git/info/exclude", res.statusFifo]].filter(([, v]) => v && v.hung).map(([n]) => n)
+		ran--; assert("reads: boot says why a file could not be read, and never hangs",
+			!cant.length && need.every((k) => ok[k]),
+			(cant.length ? `COULD NOT RUN (red, never passed): ${cant.join("; ")}; ` : "") + (hangs.length ? `HUNG (killed at its limit): ${hangs.join(", ")}; ` : "") +
+			need.map((k) => `${k}=${ok[k]}`).join(" ") + `; leak --staged exit=${res.lkStaged?.status} (want 0), --tree exit=${res.lkTree?.status} (want 5)` +
+			(res.lk000 ? `; leak at mode 000 said "${res.lk000.text.slice(0, 110)}"` : "") + (res.cm000 ? `; budget at mode 000 said "${res.cm000.text.slice(0, 80)}"` : "") +
+			// B1 and N4: what `statusFifo` read, so a red there says WHICH of its conjuncts it is (the lock, or a second cause)
+			(res.statusFifo ? `; tree with .git/info/exclude a FIFO: causes=${JSON.stringify(res.statusFifo.row.causes || [])}, .git/index.lock ${res.statusFifo.lock ? "LEFT BEHIND" : "not left"}` +
+				`${res.statusFifo.lockBefore ? " (one was ALREADY there before this boot and was taken out first)" : ""}; the control's tree row ` +
+				((res.ctlTree?.causes || []).includes("status-unanswered") ? "had NO ANSWER either (git refused at once: the FIFO was not what was measured)" : res.ctlTree && res.ctlTree.level !== -1 ? "answered" : "is MISSING") : "") +
+			// S1: what `idxKept` read
+			(res.idxKept ? `; the index after a boot with STATUS.md's mtime moved: ${res.idxKept.kept ? "not written" : "REWRITTEN"}${res.idxKept.asked ? "" : " (but that boot printed no tree row or no stamps row: it did not ask git)"}` : ""))
 	}
 
 	// ══ THE ORPHAN GUARD (LESSONS.md §26): a --prove-red that would run the REAL suite is refused where its arms cannot run ═══════════════
@@ -5387,6 +5760,8 @@ function proveRed() {
 		fresh({ verdict: "red", failed: 2 }); const red = gateOf(true)
 		writeFileSync(recP, "{ not json"); const corrupt = gateOf(true)
 		fresh({ dirty: true }); const dirty = gateOf(true)
+		// CHECK-fix4 S1: a record whose `git status` gave no answer (`dirty: null`) SAYS so and warns. ONE variable against `okFast` (`dirty: false`): that field.
+		fresh({ dirty: null }); const unread = gateOf(true)
 		fresh({ detector: "000000000000" }); const otherDet = gateOf(true)
 		// R5 / N4 (round 3): a run is the process (pid, start time, boot), as the registry judges one. `me` is this run's key.
 		const me = { pid: process.pid, start: startTimeOf(process.pid), boot: bootId() }
@@ -5412,6 +5787,7 @@ function proveRed() {
 			red.level === WARN && cz(red) === '["prove-red:red"]' && /RED \(2 row/.test(red.text) &&
 			corrupt.level === WARN && cz(corrupt) === '["prove-red:unreadable"]' &&
 			dirty.level === WARN && cz(dirty) === '["prove-red:dirty"]' && /DIRTY/.test(dirty.text) &&
+			unread.level === WARN && cz(unread) === '["prove-red:dirty-unknown"]' && /state was NOT read/.test(unread.text) && !/DIRTY/.test(unread.text) &&
 			otherDet.level === WARN && cz(otherDet) === '["prove-red:detector"]' && /boot\.mjs CHANGED since/.test(otherDet.text) &&
 			running.level === UNKNOWN && cz(running) === "[]" && /RUNNING since/.test(running.text) &&
 			foreignUp && reused.level === WARN && cz(reused) === '["prove-red:unfinished"]' && /NEVER FINISHED/.test(reused.text) && !/RUNNING/.test(reused.text) &&
@@ -5422,7 +5798,7 @@ function proveRed() {
 			`none -> fast ${LV[noneFast.level]} ${cz(noneFast)}, full ${LV[noneFull.level]} ${JSON.stringify(noneFull.causes || [])} (want warn ["prove-red:none"] on both); ` +
 			`no label, the day before release ${relDay || "NOT FOUND - this arm proves nothing"} -> ${LV[stale.level]} ${cz(stale)}; that release's own day -> ${LV[sameDay.level]} ${cz(sameDay)} (want warn stale, then unknown); ` +
 			`that day, the tree LACKING it -> ${LV[lacked.level]} ${cz(lacked)} (want warn stale); ` +
-			`red -> ${LV[red.level]} ${cz(red)}; corrupt -> ${LV[corrupt.level]} ${cz(corrupt)}; dirty -> ${LV[dirty.level]} ${cz(dirty)}; another detector -> ${LV[otherDet.level]} ${cz(otherDet)}; ` +
+			`red -> ${LV[red.level]} ${cz(red)}; corrupt -> ${LV[corrupt.level]} ${cz(corrupt)}; dirty -> ${LV[dirty.level]} ${cz(dirty)}; its tree's state not read -> ${LV[unread.level]} ${cz(unread)} (want warn ["prove-red:dirty-unknown"]); another detector -> ${LV[otherDet.level]} ${cz(otherDet)}; ` +
 			`a run started and RUNNING (this one) -> ${LV[running.level]} ${cz(running)} ${/RUNNING since/.test(running.text) ? "says running" : "SAYS NOTHING"} (want unknown []); ` +
 			`its pid held by ANOTHER live process, argv "--prove-red" (up=${foreignUp}) -> ${LV[reused.level]} ${cz(reused)} ${/RUNNING/.test(reused.text) ? "SAYS RUNNING" : "not running"} (want warn unfinished); ` +
 			`started and gone -> ${LV[crashed.level]} ${cz(crashed)}; the first run gone -> ${LV[firstCrashed.level]} ${cz(firstCrashed)} (want warn unfinished on both); ` +
