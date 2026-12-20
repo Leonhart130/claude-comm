@@ -162,32 +162,39 @@ A shell alias is a convenience for a HUMAN at a prompt; it is not a thing to doc
 alive**, and those differ exactly when it matters. `send` tells you which one you got, so a message to a
 dead expert is never mistaken for a delivered one.
 
-**The watch** (`bin/watch.mjs`). A leader with nothing to do runs `node .comm/bin/watch.mjs` as a background command of its session: it
-ends at its first cause, and its exit, with ONE line, is what wakes the session. **One wake says everything that is true and not yet said**:
-the first cause in full, then ` (+N more: <kind> <name>, ...)` (five named at most), then the note; `.comm/watch/log.jsonl` holds every cause with
-its key, and all are marked as said. A cause is said **again** after `repeatMin` (mail, tasks, memory, an idle agent, a dialog), or **once** (a
-letter, a usage threshold, an agent in `shell`, an agent not running: never again while the same thing stays true). The watch reads `comm who --json`
-(each agent's `turns`: the runtime's own `status`, and since when) and its other sources as data, never from printed words, and **a source it
-cannot read on two passes in a row is a cause of its own** (exit 4, said again only after `repeatMin`; the other sources go on, and every line
-then ends with `[not read: <source> (<code>)]`), never a silence. Exit 0 a cause, 3 the keep-alive, 4 an unreadable source or a setting gone bad
-during the watch, **5 the session above it is gone** (it ends by itself, marking nothing as said, and a new session's watch may take its file),
-2 a bad call or setting at the start. One watch per agent; the second of the same session is told its exit will wake it. A session started by
-another session is refused. Settings in `.comm/config.json` `"watch"`, read again at every pass; a key absent is that source off.
+**The watch** (`bin/watch.mjs`). A leader with nothing to do runs `node .comm/bin/watch.mjs` as a background command of its session; it ends at
+its first cause, and its exit, with ONE line, is what wakes the session. **Start it again after each wake.** One wake says everything true and not
+yet said, up to ten causes: the first in full, then ` (+N more: <kind> <name>, ...)` (more than ten: `K more at the next start`; only what the line
+names is marked as said), then the note; `.comm/watch/log.jsonl` holds each cause with its key. Each cause has a **pace**: said again after
+`repeatMin` (mail, a task, memory, an idle agent, an unreadable source), after 2 h (an agent in `shell`, a dialog, an agent not running), or never
+while the same thing stays true (a letter, a usage threshold, a window reset). What stopped being true is forgotten 10 minutes later, at every pass,
+so its next time is said; what was said to a session that is gone since (the last hour, "never" pace) is said again by the next session's watch.
+It reads `comm who --json` (each agent's `turns`: the runtime's own `status` and since when) and its other sources as data, and **a source, or one
+item of it (a letters folder, a dead link, one agent's requests), that cannot be read on two passes in a row is a cause of its own** (exit 4; the
+rest goes on, and a line then ends with `[not read: <source> (<code>)]`), never a silence.
+Exit 0 a cause, 1 an internal error, 3 the keep-alive, 4 an unreadable source or a setting gone bad during the watch, **5 the session above it is
+gone** (nothing is marked as said, and a new session's watch may take its file), 2 a bad call or setting at the start, 128+n a signal. One watch per
+agent (the second of the same session is told its exit will wake it); a session started by another session is refused. Settings in
+`.comm/config.json` `"watch"`, read again at every pass; a key absent is that source off, and a project with none gets this example from the tool:
+
+```json
+"watch": {"idleMin": 20, "unreadMin": 10, "memoryMb": 2500, "keepAliveS": 3300, "tasks": "TASKS.tsv"}
+```
 
 | key | what it ends the watch for |
 | --- | --- |
-| `unreadMin` | your mail unread that long, one cause per mail |
-| `letters` | `["<folder>", ...]` (from the project root, or absolute; needs `unreadMin`; the leader's watch only): each file of them, not a dot file, older than `unreadMin`, said once (key: path + mtime); what was over 24 h old when a folder was first seen is taken as known. The watch cannot tell a letter read from one unread, so a letter already read can cost one wake |
-| `tasks` | a row `YYYY-MM-DD HH:MM<tab>task<tab>source` whose hour has come; a row of another form, named by its line (two tasks on one line: a row of more than three fields holding two dates) |
-| `idleMin` | an agent idle that long with an open request on it and nothing moving under it, counted from the later of its idle time and its oldest request (`leave`: `{"<agent>": "YYYY-MM-DD"}` spares one from the midnight that begins that day). An agent stopped on a dialog that long (`DIALOG`), an agent whose turn cannot be read, or that is not running, for 3 minutes with a request open (`UNREADABLE`, `NOT RUNNING`) end it too. **Needs a valid `"teams"`**: an open request is recorded only there, so without it `idleMin` could never fire. A watch that is not the leader's keeps only the requests its own agent opened |
-| `memoryMb` | available memory under it |
-| `keepAliveS` | that long with nothing to say (exit 3) |
-| `repeatMin` | a cause said is not said again for that long (default 30), except those said once |
+| `unreadMin` | minutes: your mail unread that long, one cause per mail |
+| `letters` | folders (from the project root, or absolute; needs `unreadMin`; **the leader's watch only**): each file of them, not a dot file, older than `unreadMin`, said once (key: path + mtime); a folder inside one is not read, and what was over 24 h old when a folder was first seen is taken as known. The watch cannot tell a letter read from one unread: one already read can cost one wake |
+| `tasks` | a path from the project root (**the leader's watch only**) to rows `YYYY-MM-DD HH:MM<tab>task<tab>source` whose hour has come; a row of another form is named by its line |
+| `idleMin` | minutes: an agent idle that long with a request open on it and nothing moving under it, counted from the latest of its idle time, its oldest request and the last turn that ended under it; one in `shell` (a command of its own still runs) only from 2 h on; a dialog; a turn that cannot be read, or an agent not running, for 3 minutes with a request open. **Needs a valid `"teams"`.** An agent that has been `busy` for hours is not judged, nor the chief above it; two sessions of one agent are read as one. `"leave": {"<agent>": "YYYY-MM-DD"}` spares one until the midnight that begins that day |
+| `memoryMb` | MB: available memory under it (every watch) |
+| `keepAliveS` | seconds: that long with nothing to say (exit 3) |
+| `repeatMin` | minutes: the pace of mail, a task, memory, an idle agent and an unreadable source (default 30) |
 | `note` | free text printed after the cause |
 
-The usage thresholds are the existing `"usage"` ones (passed, said once per window; or the window reset after a pass over it). A reading over
-30 minutes old is no cause and every line then ends with `[usage reading N min old]`; over 2 hours old while an agent works, it is an unreadable source.
-Its exit resumes the session's turn, so it also cancels a relay or a close that is being armed at that moment (`sinceArming`, `bin/wake.mjs`).
+The usage thresholds are the existing `"usage"` ones (passed, said once per window; or the window reset after a pass over it, judged by the clock).
+A reading over 30 minutes old is no cause and every line then ends with `[usage reading N min old]`; over 2 hours old while an agent works, it is an
+unreadable source. Its exit resumes the session's turn, so it also cancels a relay or a close that is being armed at that moment (`sinceArming`, `bin/wake.mjs`).
 
 ## Topology is enforced, not documented
 
