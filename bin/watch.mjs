@@ -234,7 +234,7 @@ function agentCauses(root, cfg, w, who, me, st, now) {
 		.filter((x) => x !== a && own(who.agents, x) && ["busy", "shell"].includes(cls(x).cls) && counts(x, a))
 	for (const a of Object.keys(who.agents)) {
 		if (a === me || (own(w.leave, a) && today < w.leave[a])) continue
-		const c = cls(a), rq = kept(a), askers = [...new Set(rq.map((r) => r.asker))].map(safe).join(", "), oldest = rq.length ? Math.min(...rq.map((r) => r.at)) : null
+		const c = cls(a), rq = kept(a), askers = [...new Set(rq.map((r) => r.asker))].sort().map(safe).join(", "), oldest = rq.length ? Math.min(...rq.map((r) => r.at)) : null
 		if (c.cls === "off") {
 			if (!rq.length) continue
 			if (now - seen(a, "norun") < UNSEEN_MS) continue
@@ -411,6 +411,8 @@ if (isEntry) {
 	if (caller.nested) die(`this session (pid ${spid}) was started by another session (pid ${caller.nested}), and a sub-session acts for nobody: its watch would wake the wrong one. Run it from the session above - nothing was done`)
 	if (!sourcesOn(cfg, me).length) die(`every source is off for '${me}' (no tasks, idleMin, unreadMin, memoryMb, keepAliveS, nor a "usage" threshold): the watch would never end - nothing was done`)
 	const session = { pid: spid, start: startTimeOf(spid), boot: bootId() }
+	// alive = the same process (pid, start, boot) AND not a zombie: a session killed a moment ago is still in /proc until its parent reaps it
+	const sessionAlive = () => { if (processState(session) !== "alive") return false; try { const t = readFileSync(`/proc/${session.pid}/stat`, "utf8"); return !/^[ZX]/.test(t.slice(t.lastIndexOf(")") + 2)) } catch { return false } }
 
 	let lock; try { lock = takeLock(root, me, session) } catch (e) { lock = { error: e } }
 	if (lock.held) die(`'${me}' already has a watch: pid ${lock.held.pid} (since ${lock.held.at}) - ${isObj(lock.held.session) && lock.held.session.pid === spid ? "it is this session's own: its exit will wake you - " : ""}one per agent, nothing was done`)
@@ -451,7 +453,7 @@ if (isEntry) {
 	let c = cfg
 	const pass = () => {
 		const now = Date.now()
-		if (processState(session) !== "alive") return gone()   // FIRST, before any source: a watch whose session is gone wakes nobody
+		if (!sessionAlive()) return gone()   // FIRST, before any source: a watch whose session is gone wakes nobody
 		const causes = [], read = new Set(), ctx = { usageOldMin: null }
 		const fault = (name, e) => { const code = e.code || (e instanceof SyntaxError ? "EPARSE" : flat(e.message, 40)); return { kind: "UNREADABLE", exit: 4, fault: true, source: name, code, key: `fault|${name}|${code}`, short: name,
 			thing: `${name}: could not be read on two passes in a row (${code}) ${flat(e.message, 160)}`, since: null } }
@@ -481,7 +483,7 @@ if (isEntry) {
 		const fresh = ordered.filter((x) => !isSaid(x, st, now, repeatMs)), held = ordered.filter((x) => x.fault && !fresh.includes(x))
 		const tails = [...(held.length ? [`[not read: ${held.map((h) => `${h.source} (${h.code})`).join(", ")}]`] : []), ...(ctx.usageOldMin !== null ? [`[usage reading ${ctx.usageOldMin} min old]`] : [])]
 		if (fresh.length) {
-			if (processState(session) !== "alive") return gone()   // looked at again just before anything is marked as said
+			if (!sessionAlive()) return gone()   // looked at again just before anything is marked as said
 			for (const x of fresh) { if (x.apply) x.apply(st); st.said[x.key] = { at: now, once: !!x.once } }
 			tidy(st, now, repeatMs, new Set(ordered.map((x) => x.key)), read)
 			if (!save()) tails.push("[its state could not be written: this will be said again]")
