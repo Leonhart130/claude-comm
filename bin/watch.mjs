@@ -328,17 +328,69 @@ export function takeLock(root, agent, session = null) {
 	try {
 		let other = null
 		try { other = JSON.parse(readFileSync(p, "utf8")) } catch {}
-		if (other && other.pid !== process.pid && processState(other) === "alive" && !isZombie(other.pid) && !(isObj(other.session) && (processState(other.session) === "gone" || isZombie(other.session.pid)))) return { held: other }
+		if (other && other.pid !== process.pid && watchAlive(other)) return { held: other }
 		const tmp = `${p}.tmp-${process.pid}`
 		writeFileSync(tmp, JSON.stringify(mine) + "\n")
 		renameSync(tmp, p)
 		return { ok: true, path: p }
 	} catch (e) { return { error: e } } finally { try { rmdirSync(mutex) } catch {} }
 }
+/** THE RULE "is a watch alive", once: the record's own process is the same one (pid, start, boot), it is not a zombie, and the SESSION it names (when it names one) is not gone.
+ *  `takeLock` asks it, and so does `readWatch` (what boot says): there is no second copy of it. */
+export function watchAlive(rec) {
+	return !!rec && processState(rec) === "alive" && !isZombie(rec.pid) && !(isObj(rec.session) && (processState(rec.session) === "gone" || isZombie(rec.session.pid)))
+}
 /** A process killed a moment ago stays in /proc, a zombie, until its parent reaps it: it is gone. */
 const isZombie = (pid) => { try { const t = readFileSync(`/proc/${pid}/stat`, "utf8"); return /^[ZX]/.test(t.slice(t.lastIndexOf(")") + 2)) } catch { return true } }
 /** Its own file only: a watch taken over (its session was gone) must not remove the one that took it. */
 const releaseLock = (root, agent) => { const p = join(watchDir(root), `${named(agent)}.json`); try { if (JSON.parse(readFileSync(p, "utf8")).pid === process.pid) rmSync(p) } catch {} }
+// ── what boot says about the watch (bin/boot.mjs prints it; the rules stay here) ─────────────────────────────────────
+/** The lock file of `agent`, read as DATA for boot: { state: "live", rec } | { state: "none", dead?: rec (a record whose process or session is gone) } | { state: "unreadable", code }.
+ *  A lock that cannot be read is NEVER "none" (LESSONS form E): an unreadable path, a link to nothing, a file that is not a file, text that is not JSON, a record that cannot be judged. */
+export function readWatch(root, agent) {
+	let p
+	try { p = join(watchDir(root), `${named(agent)}.json`) } catch (e) { return { state: "unreadable", code: e.code || "EARG" } }
+	let st
+	try { st = statSync(p) } catch (e) {
+		if (e.code !== "ENOENT") return { state: "unreadable", code: e.code || "?" }
+		return deadLink(p) ? { state: "unreadable", code: "ELINK" } : { state: "none" }
+	}
+	if (!st.isFile()) return { state: "unreadable", code: "ENOTREG" }   // a FIFO would be waited on
+	let rec
+	try { rec = JSON.parse(readFileSync(p, "utf8")) } catch (e) { return { state: "unreadable", code: e.code || "EJSON" } }
+	if (!isObj(rec) || processState(rec) === "unknown") return { state: "unreadable", code: "ESHAPE" }
+	return watchAlive(rec) ? { state: "live", rec } : { state: "none", dead: rec }
+}
+/** What waits, whatever its hour: `requests` = the files of `.comm/asked/<agent>/` of every agent on the roster (an asker on the roster, as `requestsOn`), `tasks` = the rows of the "tasks" file that begin
+ *  with a real `YYYY-MM-DD HH:MM` (a row of another form is the watch's to name, not counted here). `unread` = [{source, code}]: a source that could not be read is said, never counted as empty. */
+export function whatWaits(root, cfg) {
+	const out = { requests: [], tasks: [], unread: [] }
+	for (const a of Object.keys(isObj(cfg.agents) ? cfg.agents : {})) {
+		try { for (const r of requestsOn(root, cfg, a)) out.requests.push({ agent: a, ...r }) } catch (e) { out.unread.push({ source: `asked/${a}`, code: e.code || "?" }) }
+	}
+	const w = cfg.watch
+	if (isObj(w) && own(w, "tasks") && typeof w.tasks === "string" && w.tasks.trim()) {
+		try {
+			const tp = resolve(root, w.tasks)
+			if (!statSync(tp).isFile()) throw coded("ENOTREG", `${w.tasks} is not a file`)   // a FIFO would be waited on
+			for (const line of readFileSync(tp, "utf8").split("\n")) {
+				const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})\t/.exec(line.replace(/\r$/, ""))
+				if (!m) continue
+				const t = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5])
+				if (t.getFullYear() === +m[1] && t.getMonth() === +m[2] - 1 && t.getDate() === +m[3] && t.getHours() === +m[4] && t.getMinutes() === +m[5]) out.tasks.push({ at: t.getTime(), stamp: line.slice(0, 16) })
+			}
+			out.tasks.sort((a, b) => a.at - b.at)
+		} catch (e) { out.unread.push({ source: "tasks", code: e.code || "?" }) }
+	}
+	out.requests.sort((a, b) => a.at - b.at)
+	return out
+}
+/** Everything boot says of a project: null when its config has no "watch" (not a word). Otherwise { agent (the leader: the watch is its), faults (the settings the watch would refuse), lock, waits }. */
+export function watchLook(root, cfg) {
+	if (!isObj(cfg) || !own(cfg, "watch")) return null
+	return { agent: cfg.leader, faults: faults(cfg), lock: readWatch(root, cfg.leader), waits: whatWaits(root, cfg) }
+}
+
 /** What was said: `said[key] = {at, pace, goneSince?}` (an old state file kept a number: {at: n, pace: "repeat"}, or {at, once}), the windows seen over, the letters' floors, what was seen
  *  unreadable, the time of the last pass (`pass`) and the session that heard the last wake (`heard`). */
 const PACES = ["repeat", "slow", "never"]
