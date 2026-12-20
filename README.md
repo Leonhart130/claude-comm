@@ -173,7 +173,7 @@ since is said again by the next session's watch, whatever its pace - except a us
 to the fresh context. **The watch does not judge an idle agent**: an agent that has been idle or in `shell` for hours, with a request open, is nothing to say; it judges only
 a dialog nobody answered, an agent that is not running and an agent whose turn cannot be read.
 It reads `comm who --json` (each agent's `turns`: the runtime's own `status` and since when) and its other sources as data, and **a source, or one
-item of it (a letters folder, a dead link, one agent's requests), that cannot be read on two passes in a row is a cause of its own** (exit 4; the
+item of it (a letters folder, a dead link, one agent's requests or turn), that cannot be read on two passes in a row is a cause of its own** (exit 4; the
 rest goes on, and a line then ends with `[not read: <source> (<code>)]`), never a silence; an item is said again after 2 h, a whole source after `repeatMin`.
 Exit 0 a cause, 1 an internal error, 3 the keep-alive, 4 an unreadable source or a setting gone bad during the watch, **5 the session above it is
 gone** (nothing is marked as said, and a new session's watch may take its file), 2 a bad call or setting at the start, 128+n a signal. One watch per

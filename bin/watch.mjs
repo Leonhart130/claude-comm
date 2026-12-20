@@ -30,7 +30,7 @@
  * The state keeps the session that heard the last wake: from another one, and that one gone, EVERY record of the last hour is dropped (said again). A usage window RESET is the one exception:
  * what makes it true was deleted when it was said, so it is not said again. A relay types /clear in the SAME process: nothing is said again to the fresh context.
  * EXIT CODES. 0 a cause (its line on stdout) · 1 an internal error · 3 the keep-alive · 4 a source that could not be read on two passes in a row (an ITEM of it - a letters folder, a link,
- * one agent's requests - alone, said again only after 2 h; a whole source after "repeatMin"; the other sources going on, and every line then ends with [not read: <source> (<code>)]), or a setting gone bad during the watch ·
+ * one agent's requests or turn - alone, said again only after 2 h; a whole source after "repeatMin"; the other sources going on, and every line then ends with [not read: <source> (<code>)]), or a setting gone bad during the watch ·
  * 5 the session above the watch is gone (nothing is marked as said) · 2 a bad call or a bad setting at the start, nothing done · 128+n a signal. The same line, as JSON, is appended to
  * .comm/watch/log.jsonl (500 lines kept) - also when a signal stopped it. ONE WATCH PER AGENT: .comm/watch/<agent>.json holds its pid, start time and its
  * SESSION's (session-registry.mjs judges them); a second is refused, the file of a watch whose session is dead is taken over. .comm/watch/<agent>.state.json keeps
@@ -257,7 +257,7 @@ function agentCauses(root, cfg, w, who, me, st, now, item) {
 			if (c.cls === "unreadable") {
 				if (!rq.length) return []
 				const since = seen(a, "turn")
-				return now - since >= UNSEEN_MS ? [{ kind: "UNREADABLE", exit: 4, fault: true, source: `turn of '${safe(a)}'`, code: "ETURN", key: `fault|turn:${a}|ETURN`, short: `turn of ${safe(a)}`,
+				return now - since >= UNSEEN_MS ? [{ kind: "UNREADABLE", exit: 4, fault: true, pace: "slow", source: `turn of '${safe(a)}'`, code: "ETURN", key: `fault|turn:${a}|ETURN`, short: `turn of ${safe(a)}`,
 					thing: `turn of '${safe(a)}': it could not be read for ${minutes(now - since)} min, with a request open from ${askers} (${flat(c.why, 160)})`, since }] : []
 			}
 			if (c.cls === "dialog") {
