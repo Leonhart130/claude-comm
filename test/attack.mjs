@@ -17269,12 +17269,12 @@ console.log(JSON.stringify(out))
 		emptyBody: bash180(`cat <<EOF\nEOF\n${mk180}\ncd $d\ncat <<EOF\nEOF\n`), hereString: bash180(`cat <<<EOF\n${mk180}\ncd $d\necho x\nEOF\n`),
 		setAgain: bash180(`${mk180}; [ -n "$d" ] || exit 1; ${mk180}; cd $d; ${rest180}`),
 		cure: bash180(`cd /x; ${mk180}; cd "\${d:?}"; ${rest180}`), tested: bash180(`${mk180}; [ -n "$d" ] || exit 1; cd "$d"; ${rest180}`), literal: bash180(`d=/tmp/x; cd $d; ${rest180}`),
-		document: bash180(`cat >> RULES.md <<'EOF'\n${mk180}\ncd $d\nEOF\n`), otherTool: bash180(`${mk180}; cd $d; ${rest180}`, "Read"), notJson: fire180("not json"),
+		document: bash180(`cat >> RULES.md <<'EOF'\n${mk180}\ncd $d\nEOF\n`), otherWord: bash180(`cat >> N.md <<\\END-1\n${mk180}\ncd $d\nEND-1\n`), otherTool: bash180(`${mk180}; cd $d; ${rest180}`, "Read"), notJson: fire180("not json"),
 	}
 	const no180 = (x) => x.exit === 0 && x.deny, pass180 = (x) => x.exit === 0 && !x.said && x.err === ""
 	const ok180 = { wired: !!cmd180, accidentRefused: no180(g180.accident), quotedRefused: no180(g180.quoted), afterAndRefused: no180(g180.afterAnd), setAgainRefused: no180(g180.setAgain), thirdCdRefused: no180(g180.third), afterEmptyBodyRefused: no180(g180.emptyBody), afterHereStringRefused: no180(g180.hereString),
 		saysWhatToType: g180.accident.why.includes('cd "${d:?}"') && g180.accident.why.includes("`cd $d`") && g180.accident.why.includes("Write tool"), curePasses: pass180(g180.cure), testedPasses: pass180(g180.tested), literalPasses: pass180(g180.literal),
-		documentPasses: pass180(g180.document), otherToolPasses: pass180(g180.otherTool), brokenSaysAndPasses: g180.notJson.exit === 0 && !g180.notJson.said && /^cd-guard: could not read this call/.test(g180.notJson.err) }
+		documentPasses: pass180(g180.document), otherWordPasses: pass180(g180.otherWord), otherToolPasses: pass180(g180.otherTool), brokenSaysAndPasses: g180.notJson.exit === 0 && !g180.notJson.said && /^cd-guard: could not read this call/.test(g180.notJson.err) }
 	check("A180 a cd on a variable taken from $( ) and never tested is refused before it runs, with the words to type - and the tested, literal and written ones pass",
 		Object.values(ok180).every(Boolean), `${Object.entries(ok180).map(([k, v]) => `${k}=${v}`).join(", ")}; ${Object.entries(g180).map(([k, v]) => `${k} -> exit ${v.exit}${v.deny ? " deny" : v.said ? " said something else" : ""}${v.err ? ` "${v.err}"` : ""}`).join("; ")}`)
 }

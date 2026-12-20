@@ -2895,7 +2895,7 @@ function proveRed() {
 	// below writes the same path, then takes the folder away. `git add`, for `commit -a` takes no new file. Absent in SELF: A180 says so by itself, in the gate as here.
 	if (existsSync(join(SELF, ".claude", "settings.json"))) {
 		cpSync(join(SELF, ".claude", "settings.json"), join(pkgReal, ".claude", "settings.json"))
-		execFileSync("git", ["add", "--", ".claude/settings.json"], { cwd: pkgReal, stdio: "ignore" })
+		execFileSync("git", ["add", "-f", "--", ".claude/settings.json"], { cwd: pkgReal, stdio: "ignore" })
 	}
 	execFileSync("git", ["commit", "-qam", "the real suite"], { cwd: pkgReal, stdio: "ignore" })
 	// 🔴 THE REAL SUITE'S GIT READS THE REAL REPOSITORY'S HISTORY (2026-12-07; REVIEW-prove-red-history S1 S2). `pkg` is one fresh root
@@ -4605,8 +4605,8 @@ function proveRed() {
 		const withWiring = level(run(true), "gate")
 		rmSync(wired, { force: true })
 		const withoutIt = level(run(true), "gate")
-		assert("R1 .claude/settings.json is in the gate's print", withWiring === WARN && withoutIt === fastLevel,
-			`written after a green -> ${LV[withWiring]} (want ${LV[WARN]}); taken away again -> ${LV[withoutIt]} (want ${LV[fastLevel]}, as before)`)
+		assert("R1 .claude/settings.json is in the gate's print", fastLevel === UNKNOWN && withWiring === WARN && withoutIt === fastLevel,
+			`the row before -> ${LV[fastLevel]} (want ${LV[UNKNOWN]}: from a row that already warns this leg would prove nothing); written after a green -> ${LV[withWiring]} (want ${LV[WARN]}); taken away again -> ${LV[withoutIt]} (want ${LV[fastLevel]}, as before)`)
 		const full = realAnchor ? realAnchor.level : -1, ctl = realControl ? realControl.level : -1
 		assert(R1_INPUT, after === WARN && ctl === OK && !!realAnchor && anchorCaught(realAnchor),
 			`one anchor renamed in FINDINGS.md -> fast=${LV[after]} full=${realAnchor ? verdictOf(realAnchor) : LV[full]} ` +

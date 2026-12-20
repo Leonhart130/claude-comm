@@ -5,13 +5,13 @@
 // the owner's home folder (LESSONS.md, section 27).
 // Why only this form: of 14 467 real commands of 14 days, 414 have a `cd` on a variable the same command set to something else than a `$( )` (nearly always a literal path), and 2 have the form refused here: the accident, and one that went well.
 // NOT covered, on purpose: the body of a heredoc (a script or a document being written), a variable set by an earlier command or by a function's argument, `pushd`, `git -C $d`, a
-// path built on the variable (`cd $d/sub`), `cd $(...)` typed directly, `builtin cd`, `cd -P`, `! cd`, a copy of the variable (`e=$d; cd $e`), `read d`. Nor the `review/` expert: its own settings.json has no such hook.
-// REFUSED THOUGH RIGHT: a check by exit status (`|| exit`, `&&`, `set -e`), another spelling of the test (`[ "$d" ]`, `[ -e ... ]`, `case`), `d=$(...)/sub`, a command that only QUOTES the form (an echo, a
+// path built on the variable (`cd $d/sub`), `cd $(...)` typed directly, `builtin cd`, `cd -P`, `! cd`, a copy of the variable (`e=$d; cd $e`), `read d`, and other spellings (`command cd`, `\cd`, `if cd $d`, `bash -c '...'`): none was in the real commands. Nor the `review/` expert: its own settings.json has no such hook.
+// REFUSED THOUGH RIGHT: a check by exit status (`|| exit`, `&&`, `set -e`), another spelling of the test (`[ "$d" ]`, `[ -e ... ]`, `case`), `d=$(...)/sub` (never empty, so the cure stops nothing there: test the folder), a command that only QUOTES the form (an echo, a
 // commit message): type the cure, or write the text with the Write tool. 165 real commands follow a `$( )` with `||` or `&&`; none of them is refused. A test of the variable (`[ -n "$d" ]`, `[ -d ... ]`, `[ -z ... ]`, `test`, `${d:?}`) between the two is believed, whatever it does with the answer.
 // It reads the hook's JSON on stdin and takes no argument. It answers only to refuse, and exits 0 always: a guard that breaks must not break a session, so it says it on stderr (the debug log: the agent does not see it).
 import { readFileSync } from "node:fs"
 
-// A here-string (`<<<x`) opens no body, a body may be empty, and the closing word may be written \EOF or hold `-` and `.`: else what follows, the accident included, is taken for a document.
+// A here-string (`<<<x`) opens no body, and a body may be empty: else what follows, the accident included, is taken for a document. The closing word may be written \EOF or hold `-` and `.`: else a document is read as commands, and refused.
 const noHeredocs = (c) => c.replace(/((?<!<)<<-?[ \t]*(?:\\|(["']))?([A-Za-z_][\w.-]*)\2[^\n]*)(?=\n)[\s\S]*?\n[ \t]*\3(?=\n|$)/g, "$1")
 /** The first `cd` refused in this command, as { name, typed }, or null. */
 function bareCd(command) {
