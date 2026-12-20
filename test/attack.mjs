@@ -17775,10 +17775,11 @@ console.log(JSON.stringify(out))
 		const nested = async (inner) => { const w = world(inner ? "nested" : "notNested", { keepAliveS: KEEP }), h = await hosted(w).ready()
 			if (inner) h.go(1, [process.execPath, "-e", `process.exit(require("node:child_process").spawnSync(process.execPath, [process.argv[1], "--every", "0.2"], { stdio: "inherit" }).status)`, join(w.BIN, "watch.mjs")], "claude"); else h.go(1, WATCH(w))
 			return { w, r: await h.done(1) } }
-		// the session dies DURING a pass: the world's copy of the memory read (the last source of a pass) kills it when a file says so; the cause that came true in that pass must not be marked as said
+		// the session dies DURING a pass: the world's copy of the memory read (the last source of a pass) kills it when a file says so, and waits until the kill is seen in /proc (the fixture, not the watch); the cause that came true in that pass must not be marked as said
 		const midPass = async (label, dies) => { const w = world(label, { tasks: "TASKS.tsv", memoryMb: 1, keepAliveS: KEEP2 }); due(w)
 			const p = join(w.BIN, "team.mjs"), t = readFileSync(p, "utf8"), a = "export function availableMb() {"; if (!t.includes(a)) throw new Error("NOT ARMED: team.mjs no longer has the line the mid-pass kill hangs on")
-			writeFileSync(p, t.replace(a, `${a} try { const f = process.getBuiltinModule("node:fs"), pp = (q) => { const s = f.readFileSync("/proc/" + q + "/stat", "utf8"); return Number(s.slice(s.lastIndexOf(")") + 2).split(" ")[1]) }; if (f.existsSync(${JSON.stringify(join(w.d, "killme"))})) process.kill(pp(process.ppid), "SIGKILL") } catch {}`))
+			writeFileSync(p, t.replace(a, `${a} try { const f = process.getBuiltinModule("node:fs"), pp = (q) => { const s = f.readFileSync("/proc/" + q + "/stat", "utf8"); return Number(s.slice(s.lastIndexOf(")") + 2).split(" ")[1]) }; if (f.existsSync(${JSON.stringify(join(w.d, "killme"))})) { const gp = pp(process.ppid); process.kill(gp, "SIGKILL")
+				for (let i = 0; i < 400; i++) { try { const z = f.readFileSync("/proc/" + gp + "/stat", "utf8"); if (/^[ZX]/.test(z.slice(z.lastIndexOf(")") + 2))) break } catch { break } Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5) } } } catch {}`))
 			if (dies) writeFileSync(join(w.d, "killme"), "x"); return { w, r: await w.run(EVERY) } }
 		const [dead, alive, deadDue, aliveDue, tk, tkCtl, own, other, sub, subCtl, mid, midCtl] = await Promise.all([gone("sessionDead", true, false), gone("sessionAlive", false, false), gone("sessionDeadDue", true, true), gone("sessionAliveDue", false, true),
 			takeover("takeoverDead", true), takeover("takeoverAlive", false), ownSession(), otherSession(), nested(true), nested(false), midPass("midPassDead", true), midPass("midPassAlive", false)])
