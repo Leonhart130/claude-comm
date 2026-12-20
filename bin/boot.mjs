@@ -2361,7 +2361,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	} catch (e) { fpBlind.push(`bin/ could not be listed (${(e && e.code) || "unreadable"})`) }
 	const fp = createHash("sha256")
 	if (fpBlind.length) fp.update(Buffer.from(`\0BLIND:${fpBlind.join("|")}\0`))
-	for (const rel of [...gateCode, "install.mjs", "test/attack.mjs", ...gateDocs]) {
+	for (const rel of [...gateCode, "install.mjs", "test/attack.mjs", ".claude/settings.json", ...gateDocs]) {   // the settings: A180 fires the hook they wire
 		try { fp.update(readDoc(join(ROOT, rel))) }
 		catch (e) {
 			const code = (e && e.code) || "ERR"
@@ -2855,7 +2855,7 @@ function proveRed() {
 	// CHECK-fix4 S1: this `status` runs in the REAL repository. `--no-optional-locks`: it must not take `.git/index.lock` there - a kill of the whole run (borne's
 	// MemoryMax, oomd) is a SIGKILL, and a lock held at that moment stays. The limit of `git()`, 5 s and the default signal: with `.git/info/exclude` a FIFO this call
 	// waited without end. No leg sees either (it runs once, before the fixture exists): NAMED.
-	const provenDirty = (() => { try { return execFileSync("git", ["--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--", ...FIXTURE_ENTRIES], { cwd: SELF, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).trim() !== "" } catch { return null } })()
+	const provenDirty = (() => { try { return execFileSync("git", ["--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--", ...FIXTURE_ENTRIES, ".claude/settings.json"], { cwd: SELF, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).trim() !== "" } catch { return null } })()
 	// R5: THE START IS RECORDED FIRST, the last verdict kept beside it, so a run that crashes or is killed (borne's MemoryMax, oomd,
 	// a timeout) leaves a `started` the row reports, instead of the previous green printed on as if nothing had run.
 	if (!opt("--only", null)) {
@@ -2978,6 +2978,12 @@ function proveRed() {
 	const pkgReal = join(tmp, ".real-suite", "pkg")
 	cpSync(pkg, pkgReal, { recursive: true })
 	writeFileSync(join(pkgReal, "test", "attack.mjs"), REAL_SUITE)
+	// A180 fires the hook through this repo's own .claude/settings.json: without that file the real suite is red here on a tree whose gate is green (cd-guard REVIEW B1). In pkgReal ONLY: in `pkg` a leg
+	// below writes the same path, then takes the folder away. `git add`, for `commit -a` takes no new file. Absent in SELF: A180 says so by itself, in the gate as here.
+	if (existsSync(join(SELF, ".claude", "settings.json"))) {
+		cpSync(join(SELF, ".claude", "settings.json"), join(pkgReal, ".claude", "settings.json"))
+		execFileSync("git", ["add", "-f", "--", ".claude/settings.json"], { cwd: pkgReal, stdio: "ignore" })
+	}
 	execFileSync("git", ["commit", "-qam", "the real suite"], { cwd: pkgReal, stdio: "ignore" })
 	// 🔴 THE REAL SUITE'S GIT READS THE REAL REPOSITORY'S HISTORY (2026-12-07; REVIEW-prove-red-history S1 S2). `pkg` is one fresh root
 	// commit, so an arm that asks git for an OLD commit of the package (A142 reads install.mjs at efdca9b) could never arm in the real-suite
@@ -4831,6 +4837,14 @@ function proveRed() {
 		breakDoc()
 		const after = level(run(true), "gate")
 		fixDoc()
+		// The hook's wiring is a gate input too (A180 reads it): a settings file that appears must move --fast as the anchor does, and its absence again must not.
+		const wired = join(pkg, ".claude", "settings.json")
+		mkdirSync(dirname(wired), { recursive: true }); writeFileSync(wired, "{}\n")
+		const withWiring = level(run(true), "gate")
+		rmSync(wired, { force: true })
+		const withoutIt = level(run(true), "gate")
+		assert("R1 .claude/settings.json is in the gate's print", fastLevel === UNKNOWN && withWiring === WARN && withoutIt === fastLevel,
+			`the row before -> ${LV[fastLevel]} (want ${LV[UNKNOWN]}: from a row that already warns this leg would prove nothing); written after a green -> ${LV[withWiring]} (want ${LV[WARN]}); taken away again -> ${LV[withoutIt]} (want ${LV[fastLevel]}, as before)`)
 		const full = realAnchor ? realAnchor.level : -1, ctl = realControl ? realControl.level : -1
 		assert(R1_INPUT, after === WARN && ctl === OK && !!realAnchor && anchorCaught(realAnchor),
 			`one anchor renamed in FINDINGS.md -> fast=${LV[after]} full=${realAnchor ? verdictOf(realAnchor) : LV[full]} ` +
