@@ -17,7 +17,7 @@
  *                      in `shell` (a turn ended, a command of its own still running), is nothing to say, whatever it has been for and whatever is open on it. It needs a valid "teams".
  *                      "unreadMin": mail of yours unread that long ends it, one cause per mail. "letters": folders (from the project root, or absolute; the files of the folder, not
  *                      the folders in it), each file of them older than "unreadMin" is said once and never again (key: path + mtime); it needs "unreadMin". The watch cannot tell a
- *                      letter READ from one UNREAD: one already read can cost one wake. "tasks" and "letters" are the LEADER's watch only; "memoryMb" is everyone's.
+ *                      letter READ from one UNREAD: one already read can cost one wake, and one more to each new session while its file stays there. "tasks" and "letters" are the LEADER's watch only; "memoryMb" is everyone's.
  *                      "memoryMb": MemAvailable under it ends it. "keepAliveS": it ends, exit 3, after that long with nothing to say.
  *                      "repeatMin": the PACE of mail, a task, memory and a fault of a whole source (default 30): said again after that long while it stays true. A dialog, an agent not
  *                      running and a fault of one ITEM of a source are said again after 2 h; a letter, a usage threshold and a window reset never (while the same thing stays true).
@@ -108,7 +108,7 @@ export function faults(cfg) {
 /** Which sources are on for `me`; none = the process would never end. */
 const sourcesOn = (cfg, me) => [own(cfg.watch, "tasks") && me === cfg.leader && "tasks", own(cfg.watch, "letters") && me === cfg.leader && "letters", own(cfg.watch, "stuckMin") && "agents", own(cfg.watch, "unreadMin") && "mail", own(cfg.watch, "memoryMb") && "memory",
 	own(cfg.watch, "keepAliveS") && "keep-alive", Object.keys(thresholdsFor(cfg.usage, me)).length && "usage"].filter(Boolean)
-const WRITE_THIS = '{"watch": {"stuckMin": 20, "unreadMin": 10, "memoryMb": 2500, "keepAliveS": 3300, "tasks": "TASKS.tsv"}}   (a key you leave out is that source off; "stuckMin" needs "teams")'
+const WRITE_THIS = '{"watch": {"stuckMin": 20, "unreadMin": 10, "memoryMb": 2500, "keepAliveS": 3300}}   (a key you leave out is that source off; "stuckMin" needs "teams"; after "keepAliveS" seconds with nothing to say it ends too)'
 
 // ── the sources, each a function that returns its causes or THROWS with a code ─────────────────────────────────────
 // A cause: { kind, key, short, thing, since (ms or null: nothing says since when), pace ("repeat": again after repeatMin, the default; "slow": again after SLOW_MS; "never": while it stays true),

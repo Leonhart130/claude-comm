@@ -172,7 +172,7 @@ while the same thing stays true (a letter, a usage threshold, a window reset). W
 The 10 minutes count only while every item of the record's source is read: one folder that stays broken for hours holds the records of the others, for up to 2 h. What was said, in the last 12 hours, to a session that is gone
 since is said again by the next session's watch, whatever its pace - except a usage window reset, which is not. A relay types `/clear` in the same process: nothing is said again
 to the fresh context. **The watch does not judge an idle agent**: an agent that has been idle or in `shell` for hours, with a request open, is nothing to say; it judges only
-a dialog nobody answered, an agent that is not running and an agent whose turn cannot be read. **Two sessions of one agent are read as one:** a dialog is said from the hour of the OLDEST session that waits, and while one of them is `busy` a dialog in the other is not said.
+a dialog nobody answered, an agent that is not running and an agent whose turn cannot be read. **Two sessions of one agent are read as one:** a dialog is said from the hour of the OLDEST session that waits, and while one of them is `busy` a dialog in the other is not said, and after a turn of more than 10 minutes it is said again.
 It reads `comm who --json` (each agent's `turns`: the runtime's own `status` and since when) and its other sources as data, and **a source, or one
 item of it (a letters folder, a dead link, one agent's requests or turn), that cannot be read on two passes in a row is a cause of its own** (exit 4; the
 rest goes on, and a line then ends with `[not read: <source> (<code>)]`), never a silence; an item is said again after 2 h, a whole source after `repeatMin`.
@@ -182,13 +182,13 @@ agent (the second of the same session is told its exit will wake it); a session 
 `.comm/config.json` `"watch"`, read again at every pass; a key absent is that source off, and a project with none gets this example from the tool:
 
 ```json
-"watch": {"stuckMin": 20, "unreadMin": 10, "memoryMb": 2500, "keepAliveS": 3300, "tasks": "TASKS.tsv"}
+"watch": {"stuckMin": 20, "unreadMin": 10, "memoryMb": 2500, "keepAliveS": 3300}
 ```
 
 | key | what it ends the watch for |
 | --- | --- |
 | `unreadMin` | minutes: your mail unread that long, one cause per mail |
-| `letters` | folders (from the project root, or absolute; needs `unreadMin`; **the leader's watch only**): each file of them, not a dot file, older than `unreadMin`, said once (key: path + mtime); a folder inside one is not read, and what was over 24 h old when a folder was first seen is taken as known. The watch cannot tell a letter read from one unread: one already read can cost one wake |
+| `letters` | folders (from the project root, or absolute; needs `unreadMin`; **the leader's watch only**): each file of them, not a dot file, older than `unreadMin`, said once (key: path + mtime); a folder inside one is not read, and what was over 24 h old when a folder was first seen is taken as known. The watch cannot tell a letter read from one unread: one already read can cost one wake, and one more to each new session (what was said in the last 12 hours is said again, and that counts anew each time). **Move a letter out of the folder once it is dealt with** |
 | `tasks` | a path from the project root (**the leader's watch only**) to rows `YYYY-MM-DD HH:MM<tab>task<tab>source` whose hour has come; a row of another form is named by its line |
 | `stuckMin` | minutes; it turns the agents' source on: an agent stopped on a dialog that long (DIALOG, with a request open or not), an agent whose turn cannot be read for 3 minutes with a request open, an agent not running for 3 minutes with a request open (NOT RUNNING: it says since when it was seen not running, and since when the request is open). **Needs a valid `"teams"`.** An agent that is idle or in `shell` is not judged, whatever it has been for. `"leave": {"<agent>": "YYYY-MM-DD"}` spares one until the midnight that begins that day |
 | `memoryMb` | MB: available memory under it (every watch) |
