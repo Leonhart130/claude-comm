@@ -219,6 +219,18 @@ if (process.argv[2] !== "session-start") {
 let raw = ""
 try { raw = readFileSync(0, "utf8") } catch {}
 
+// A SUB-AGENT'S COMPACTION IS NOT THIS AGENT'S START (`FINDINGS.md#subagent-start`, A170). Claude Code runs these hooks when a
+// SUB-AGENT's context is compacted too, with the SESSION's transcript_path: the agent's waiting mail was rendered to the sub-agent and
+// drained, its once-per-version notes marked as said, a start logged. Since 2.1.323 that payload carries `agent_id` (its changelog),
+// the test post-tool makes above; empty or absent, it is the agent itself. With it nothing is delivered, marked or recorded. The line
+// below goes to the transcript, where no model reads it: it is the proof, on a live session, that the field came.
+let startedIn = ""
+try { startedIn = JSON.parse(raw).agent_id } catch {}
+if (typeof startedIn === "string" && startedIn !== "") {
+	process.stderr.write("claude-comm: a sub-agent's session start (agent_id in its payload), not this agent's: nothing delivered, marked or recorded.\n")
+	process.exit(0)
+}
+
 // WHAT THE AGENT MUST BE TOLD GOES TO THE BUS, NEVER TO STDERR (2026-09-19). Claude Code files a
 // SessionStart hook's stderr in the transcript and never in the model's context: the bus's own
 // introduction went there, said once, and 2 of ~180 field transcripts carry it, both with an
