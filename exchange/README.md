@@ -30,6 +30,7 @@ Answers: 2026-09-08-his-letter.md, 2026-09-07-the-other-one.md
 
 **The letter's whole FILE NAME, never its number**: `Answers: 234` names nothing (2026-12-20: 25 replies did that, and a letter
 that asked something sat unseen behind the 33 they left open). While the letter with that number waits, the row names it.
+Both sides share one numbering: a follow-up to OUR OWN letter writes `Answers: nothing (follows our 204)`, which is not read as a number.
 
 **Repeatable, comma- or space-separated, and it must be the first thing in the file.** `bin/boot.mjs` prints
 a `channel:<peer>` row at every session start naming the letters nobody has answered, so an unanswered
