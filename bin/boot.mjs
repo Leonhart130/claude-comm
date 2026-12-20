@@ -538,10 +538,10 @@ const age = (ms) => {
  * bin/watch.mjs (the one `takeLock` uses) and the tasks are read by `tasksCauses`, the function the watch calls: boot only asks and prints. `watch.mjs` is loaded only when a config has the key.
  * Returns null | { text, warn, causes }. This tree: a live watch OK; none OK with the line to type; a due task, a row of the tasks file that cannot be read, a tasks file, a lock or a config that
  * cannot be read, a "watch" that cannot start, WARN. What cannot be read is said (a lock is never "no watch"). Each WARN says what CLEARS it, and starting a watch clears neither a due task nor a
- * missing file: it would end at once, saying the same (measured, CHECK-build2-cut S1).
+ * missing file: it would end at its second pass, 30 s later, saying the same (measured, CHECK-build2-cut S1).
  */
 let watchLib
-/** `t` cut at a word after `n` characters (code points: an emoji is never cut in two), its last `tail` kept: a task's source, line and file are at its end. */
+/** `t` cut at a word after `n` code points, its last `tail` kept: a task's source, line and file are at its end. NOT every emoji is whole: `flat` (bin/watch.mjs) has cut the task at 200 UTF-16 units before, and one of several code points can still be cut at its joiner. */
 const cutAtWord = (t, n, tail = 0) => { const x = [...String(t)]; if (x.length <= n + tail) return x.join(""); const c = x.slice(0, n).join(""), i = c.lastIndexOf(" "); return `${(i > n / 2 ? c.slice(0, i) : c).replace(/[ ,;:-]+$/, "")}...${tail ? ` ${x.slice(-tail).join("")}` : ""}` }
 async function watchSaid(root, { tree = false } = {}) {
 	let cfg
@@ -551,9 +551,9 @@ async function watchSaid(root, { tree = false } = {}) {
 	}
 	if (!cfg || typeof cfg !== "object" || !Object.prototype.hasOwnProperty.call(cfg, "watch")) return null
 	if (watchLib === undefined) { try { watchLib = await import(new URL("watch.mjs", import.meta.url).href) } catch (e) { watchLib = { failed: (e && e.code) || (e && e.message) || "?" } } }
-	if (watchLib.failed) return { text: `bin/watch.mjs could not be loaded (${String(watchLib.failed).slice(0, 60)}) - whether a watch runs is NOT known`, warn: tree, causes: tree ? ["watch-unreadable:lib"] : [] }
+	if (watchLib.failed) return { text: `bin/watch.mjs could not be loaded (${String(watchLib.failed).slice(0, 60)}) - whether a watch runs is NOT known${tree ? ": repair bin/watch.mjs, or a file it imports" : ""}`, warn: tree, causes: tree ? ["watch-unreadable:lib"] : [] }
 	let look
-	try { look = watchLib.watchLook(root, cfg, tree) } catch (e) { return { text: `it could not be looked at (${(e && e.code) || (e && e.message) || "?"}) - whether a watch runs is NOT known`, warn: tree, causes: tree ? ["watch-unreadable:look"] : [] } }
+	try { look = watchLib.watchLook(root, cfg, tree) } catch (e) { return { text: `it could not be looked at (${(e && e.code) || (e && e.message) || "?"}) - whether a watch runs is NOT known${tree ? ": repair .comm/config.json or bin/watch.mjs" : ""}`, warn: tree, causes: tree ? ["watch-unreadable:look"] : [] } }
 	if (!look) return null
 	const { lock, faults: bad } = look, hasMore = bad.length > 1 ? ` (+${bad.length - 1} more)` : ""
 	const invalid = `its "watch" cannot start: ${cutAtWord(bad[0] || "", 110)}${hasMore}`
@@ -563,13 +563,14 @@ async function watchSaid(root, { tree = false } = {}) {
 		return { text: lock.state === "live" ? `◦ watch live: pid ${lock.rec.pid}, since ${String(lock.rec.at || "?").slice(0, 16)}Z` : "◦ no watch running", warn: false, causes: [] }
 	}
 	if (bad.length) return { text: `⚠ ${invalid}`, warn: true, causes: ["watch-invalid"] }
+	const start = "node bin/watch.mjs, as a background command of the leader's session (from the root of this tree)"
 	if (lock.state === "unreadable") {
-		const cure = lock.code === "EJSON" || lock.code === "ESHAPE" ? "start one: it replaces this file (if an old watch still lives, both will wake you)" : "repair or remove it"
+		const cure = lock.code === "EJSON" || lock.code === "ESHAPE" ? `start one: ${start}. It replaces this file (if an old watch still lives, both will wake you)` : "repair or remove .comm/watch"
 		return { text: `⚠ its lock .comm/watch/${look.agent}.json could not be read (${lock.code}) - whether a watch runs is NOT known; ${cure}`, warn: true, causes: ["watch-unreadable:lock"] }
 	}
 	if (lock.state === "live") return { text: `watch live: pid ${lock.rec.pid}, since ${String(lock.rec.at || "?").slice(0, 16)}Z`, warn: false, causes: [] }
-	const how = "when you have nothing to do: node bin/watch.mjs, as a background command of the leader's session (from the root of this tree)", file = cfg.watch.tasks
-	if (look.tasks && !Array.isArray(look.tasks)) return { text: `⚠ no watch running, and its tasks file ${cutAtWord(file, 60, 60)} could not be read (${look.tasks.code}) - what is due is NOT known: write it, or correct "tasks" in .comm/config.json`, warn: true, causes: ["watch-unreadable:tasks"] }
+	const file = cfg.watch.tasks, how = `when you have nothing to do: ${start}`
+	if (look.tasks && !Array.isArray(look.tasks)) return { text: `⚠ no watch running, and its tasks file ${cutAtWord(file, 60, 60)} could not be read (${look.tasks.code}) - what is due is NOT known: repair or write it, or correct "tasks" in .comm/config.json`, warn: true, causes: ["watch-unreadable:tasks"] }
 	if (look.tasks && look.tasks.length) {
 		const f = look.tasks[0], due = f.kind === "TASK"   // the due ones come first, the oldest at the head
 		return { text: `⚠ no watch running, and ${look.tasks.length} task row(s) are due or cannot be read - first: ${f.kind} ${cutAtWord(f.thing, 120, 60)}${due ? `, due ${age(Date.now() - f.since)} ago - do it, then take its row out` : " - correct that row"}; ${how}`, warn: true, causes: ["watch-task"] }
@@ -1264,7 +1265,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	}
 }
 
-// -- 1e. the leader's watch of THIS tree (the `field:` loop excludes ROOT; a field gets a mention in its own row) ----
+// -- 1e2. the leader's watch of THIS tree (the `field:` loop excludes ROOT; a field gets a mention in its own row) ----
 // A tree whose `.comm/config.json` has no "watch" gets no row. No test of the session: a session start, a /clear, a resume and a run by hand say the same.
 {
 	const w = await watchSaid(ROOT, { tree: true })
@@ -3245,15 +3246,23 @@ function proveRed() {
 		const W = (w) => ({ watch: w })
 		const liveLock = (dir, file) => { const k = spawn("sleep", ["60"], { stdio: "ignore" }); kids.push(k); mkdirSync(dir, { recursive: true }); writeFileSync(file, JSON.stringify({ pid: k.pid, start: startTimeOf(k.pid), boot: bootId(), at: new Date().toISOString() })); return k }
 		const killWait = (k) => { k.kill("SIGKILL"); const t0 = Date.now(); for (;;) { let st = ""; try { st = readFileSync(`/proc/${k.pid}/stat`, "utf8") } catch { break } if (/^\d+ \(.*\) [ZX]/.test(st) || Date.now() - t0 > 5000) break } }
-		const bootAt = (root, args = [], input = null, script = SELFFILE) => {
-			const r = spawnSync(process.execPath, [script, "--json", "--fast", ...args, "--root", root, "--field", tmp], { encoding: "utf8", timeout: 40000, killSignal: "SIGKILL", ...(input ? { input } : {}) })
+		const bootAt = (root, args = [], input = null, script = SELFFILE, env = null) => {
+			const r = spawnSync(process.execPath, [script, "--json", "--fast", ...args, "--root", root, "--field", tmp], { encoding: "utf8", timeout: 40000, killSignal: "SIGKILL", ...(input ? { input } : {}), ...(env ? { env: { ...process.env, ...env } } : {}) })
 			let res = { rows: [] }; try { res = JSON.parse(r.stdout) } catch {}
 			return { res, hung: !!(r.error && r.error.code === "ETIMEDOUT") }
 		}
 		const wrow = (a) => rowOf(a.res, "watch"), has = (a, label) => a.res.rows.some((x) => x.label === label)
 		const noWatchCause = (r) => !(r.causes || []).some((c) => /^watch/.test(c))
 		const day = (y) => `${y}-01-01 09:00`
+		// What the group may not leave in the fixture every later arm uses: the one session start of `clearSaysTheSame` is written into its OWN runtime, and the ledger it adds and the state file are taken back.
+		const hdir = join(pkg, ".comm", "handoff"), spath = join(pkg, ".boot-state.json"), rtOwn = join(tmp, "runtime-watch")
+		const textOf = (f) => { try { return readFileSync(f, "utf8") } catch { return null } }
+		const dirOf = (d) => { try { return readdirSync(d).sort().map((f) => [f, textOf(join(d, f))]) } catch { return null } }
+		const world = () => { const r = bootAt(pkg).res; return JSON.stringify({ rows: ["registry", "ledger"].map((l) => `${l} ${LV[rowOf(r, l).level]} ${rowOf(r, l).text}`), state: textOf(spath), handoff: dirOf(hdir), runtime: dirOf(join(process.env.CLAUDE_COMM_RUNTIME, "claude-comm", "sessions")) }) }
+		let before = null, after = null
+		const hdirBefore = dirOf(hdir), stateBefore = textOf(spath)
 		try {
+			before = world()
 			// THIS TREE. The control: a "watch", no lock, no task -> OK, and the line to type.
 			setP(W({ keepAliveS: 3300, tasks: "T.tsv" })); writeFileSync(ptasks, `${day(2099)}\tfar\tsrc\n`)
 			const none = wrow(bootAt(pkg)); want("none.quiet", none.level === OK && /no watch running - when you have nothing to do: node bin\/watch\.mjs, as a background command of the leader's session/.test(none.text) && noWatchCause(none), `${LV[none.level]} "${none.text.slice(0, 220)}"`)
@@ -3264,7 +3273,7 @@ function proveRed() {
 			rmSync(plock, { force: true })
 			// a due task (control: the same row dated 2099 = none.quiet)
 			writeFileSync(ptasks, `${day(2020)}\tdo the thing\tsrc\n`); const due = wrow(bootAt(pkg))
-			want("taskDue.warns", due.level === WARN && /1 task row\(s\) are due/.test(due.text) && /TASK do the thing \(src\), line 1 of T\.tsv, due \d+d ago - do it, then take its row out; when you have nothing to do: node bin\/watch\.mjs/.test(due.text) && (due.causes || []).includes("watch-task"), `${LV[due.level]} "${due.text.slice(0, 260)}"`)
+			want("taskDue.warns", due.level === WARN && /1 task row\(s\) are due/.test(due.text) && /TASK do the thing \(src\), line 1 of T\.tsv, due \d{4}d ago - do it, then take its row out; when you have nothing to do: node bin\/watch\.mjs/.test(due.text) && (due.causes || []).includes("watch-task"), `${LV[due.level]} "${due.text.slice(0, 260)}"`)
 			// the same task, a live watch: silent (it says the rest itself)
 			const k2 = liveLock(pwd, plock); const dueLive = wrow(bootAt(pkg)); want("taskDue.liveWatchSilent", dueLive.level === OK && /^watch live/.test(dueLive.text) && !/task/.test(dueLive.text), `${LV[dueLive.level]} "${dueLive.text.slice(0, 200)}"`)
 			killWait(k2); rmSync(plock, { force: true })
@@ -3272,17 +3281,17 @@ function proveRed() {
 			writeFileSync(ptasks, `${day(2099)}\tfar\tsrc\n2099-01-01 09:00 spaces instead of a tab\n`); const badRow = wrow(bootAt(pkg))
 			want("badRow.warns", badRow.level === WARN && /TASKS FILE T\.tsv line 2: .* - correct that row; /.test(badRow.text) && (badRow.causes || []).includes("watch-task"), `${LV[badRow.level]} "${badRow.text.slice(0, 260)}"`)
 			// the tasks file is not there (control: it is, with its 2099 row)
-			rmSync(ptasks); const missing = wrow(bootAt(pkg)); want("tasksMissing", missing.level === WARN && /tasks file T\.tsv could not be read \(ENOENT\).*: write it, or correct "tasks"/.test(missing.text) && !/node bin\/watch\.mjs/.test(missing.text) && (missing.causes || []).includes("watch-unreadable:tasks"), `${LV[missing.level]} "${missing.text.slice(0, 220)}"`)
+			rmSync(ptasks); const missing = wrow(bootAt(pkg)); want("tasksMissing", missing.level === WARN && /tasks file T\.tsv could not be read \(ENOENT\).*: repair or write it, or correct "tasks"/.test(missing.text) && !/node bin\/watch\.mjs/.test(missing.text) && (missing.causes || []).includes("watch-unreadable:tasks"), `${LV[missing.level]} "${missing.text.slice(0, 220)}"`)
 			// the tasks path is a FIFO: answered with its code, never waited on (a hang is red)
 			const tfOk = spawnSync("mkfifo", [ptasks]).status === 0; const tf = bootAt(pkg), tfr = wrow(tf)
 			want("tasksFifo", tfOk && !tf.hung && tfr.level === WARN && /tasks file T\.tsv could not be read \(ENOTREG\)/.test(tfr.text), `${tfOk ? "" : "mkfifo missing; "}${tf.hung ? "HUNG; " : ""}${LV[tfr.level]} "${tfr.text.slice(0, 200)}"`)
 			rmSync(ptasks, { force: true }); writeFileSync(ptasks, `${day(2099)}\tfar\tsrc\n`)
 			// the lock is text that is not a record: said, with its cure
 			mkdirSync(pwd, { recursive: true }); writeFileSync(plock, "{junk"); const junk = wrow(bootAt(pkg))
-			want("lockJunk", junk.level === WARN && /could not be read \(EJSON\)/.test(junk.text) && /start one: it replaces this file \(if an old watch still lives, both will wake you\)/.test(junk.text) && (junk.causes || []).includes("watch-unreadable:lock") && !/no watch running/.test(junk.text), `${LV[junk.level]} "${junk.text.slice(0, 260)}"`)
+			want("lockJunk", junk.level === WARN && /could not be read \(EJSON\)/.test(junk.text) && /start one: node bin\/watch\.mjs, as a background command of the leader's session \(from the root of this tree\)\. It replaces this file \(if an old watch still lives, both will wake you\)/.test(junk.text) && (junk.causes || []).includes("watch-unreadable:lock") && !/no watch running/.test(junk.text), `${LV[junk.level]} "${junk.text.slice(0, 260)}"`)
 			// the lock is a FIFO: answered with its code, never waited on (a hang is red)
 			rmSync(plock); const fifoOk = spawnSync("mkfifo", [plock]).status === 0; const fifo = bootAt(pkg), fr = wrow(fifo)
-			want("lockFifo", fifoOk && !fifo.hung && fr.level === WARN && /lock \.comm\/watch\/leader\.json could not be read \(ENOTREG\).*repair or remove it/.test(fr.text), `${fifoOk ? "" : "mkfifo missing; "}${fifo.hung ? "HUNG; " : ""}${LV[fr.level]} "${fr.text.slice(0, 200)}"`)
+			want("lockFifo", fifoOk && !fifo.hung && fr.level === WARN && /lock \.comm\/watch\/leader\.json could not be read \(ENOTREG\).*repair or remove \.comm\/watch/.test(fr.text), `${fifoOk ? "" : "mkfifo missing; "}${fifo.hung ? "HUNG; " : ""}${LV[fr.level]} "${fr.text.slice(0, 200)}"`)
 			rmSync(plock, { force: true })
 			// an invalid "watch": no line to type, the first fault cut at a word and the rest counted
 			setP(W({ bogus: 1, memoryMb: -1 })); const inv = wrow(bootAt(pkg))
@@ -3293,20 +3302,44 @@ function proveRed() {
 			// a config with no "agents" (the watch refuses it at its start): said, no line to type
 			{ const c = { ...pbase, watch: { keepAliveS: 3300 } }; delete c.agents; writeFileSync(pcfgP, JSON.stringify(c)); const na = wrow(bootAt(pkg))
 				want("noAgents", na.level === WARN && /cannot start: the config has no "agents"/.test(na.text) && !/node bin\/watch\.mjs/.test(na.text) && (na.causes || []).includes("watch-invalid"), `${LV[na.level]} "${na.text.slice(0, 220)}"`) }
+			// a "watch" with no source on cannot start (the start's own `sourcesOn`): said, no line to type (control: `keepAliveS`, the line above's world)
+			setP(W({})); const ns = wrow(bootAt(pkg))
+			want("noSource", ns.level === WARN && /cannot start: every source is off: the watch would never end/.test(ns.text) && !/node bin\/watch\.mjs/.test(ns.text) && (ns.causes || []).includes("watch-invalid"), `${LV[ns.level]} "${ns.text.slice(0, 220)}"`)
+			// a leader who is not on the roster: the watch started here would take another lock than the one boot reads
+			writeFileSync(pcfgP, JSON.stringify({ ...pbase, leader: "boss", watch: { keepAliveS: 3300 } })); const nr = wrow(bootAt(pkg))
+			want("leaderNotOnRoster", nr.level === WARN && /cannot start: "leader": 'boss' is not on the roster \(leader\)/.test(nr.text) && !/node bin\/watch\.mjs/.test(nr.text) && (nr.causes || []).includes("watch-invalid"), `${LV[nr.level]} "${nr.text.slice(0, 220)}"`)
+			// a leader called something else, on the roster: ITS lock is the one read (control: the same config with no lock = `no watch running`)
+			writeFileSync(pcfgP, JSON.stringify({ ...pbase, leader: "boss", agents: { boss: "." }, watch: { keepAliveS: 3300 } }))
+			const bn = wrow(bootAt(pkg)); const kb = liveLock(pwd, join(pwd, "boss.json")); const bl = wrow(bootAt(pkg))
+			want("leaderOther", bn.level === OK && /no watch running/.test(bn.text) && bl.level === OK && new RegExp(`^watch live: pid ${kb.pid}, since 20`).test(bl.text), `no lock: ${LV[bn.level]} "${bn.text.slice(0, 120)}"; lock: ${LV[bl.level]} "${bl.text.slice(0, 160)}"`)
+			killWait(kb); rmSync(join(pwd, "boss.json"), { force: true })
+			// a lock that is a link to nothing, and a `.comm/watch` that is a plain file: never "no watch" (control: no lock at all = `none.quiet`)
+			setP(W({ keepAliveS: 3300 })); mkdirSync(pwd, { recursive: true }); symlinkSync(join(pkg, "no-such-lock"), plock); const dl = wrow(bootAt(pkg)); unlinkSync(plock)
+			want("lockDeadLink", dl.level === WARN && /lock \.comm\/watch\/leader\.json could not be read \(ELINK\).*repair or remove \.comm\/watch/.test(dl.text) && !/no watch running/.test(dl.text) && (dl.causes || []).includes("watch-unreadable:lock"), `${LV[dl.level]} "${dl.text.slice(0, 220)}"`)
+			rmSync(pwd, { recursive: true, force: true }); writeFileSync(pwd, "not a folder"); const wf = wrow(bootAt(pkg)); rmSync(pwd, { force: true })
+			want("watchDirFile", wf.level === WARN && /lock \.comm\/watch\/leader\.json could not be read \(ENOTDIR\).*repair or remove \.comm\/watch/.test(wf.text) && !/no watch running/.test(wf.text) && (wf.causes || []).includes("watch-unreadable:lock"), `${LV[wf.level]} "${wf.text.slice(0, 220)}"`)
+			// the oldest due task is said first, among a bad row and a younger task, with its whole tail (the count, its source, its line and its file) behind words cut at a word
+			setP(W({ keepAliveS: 3300, tasks: "T.tsv" })); writeFileSync(ptasks, `2099-01-01 09:00 spaces instead of a tab\n${day(2021)}\tthe young task\tsrc2\n${day(2020)}\t${"lorem ipsum ".repeat(20)}end\tsrc\n`); const ord = wrow(bootAt(pkg))
+			want("taskOrder", ord.level === WARN && /^⚠ no watch running, and 3 task row\(s\) are due or cannot be read - first: TASK lorem ipsum .*\.\.\. .*\(src\), line 3 of T\.tsv, due \d{4}d ago - do it/.test(ord.text) && !/young|TASKS FILE/.test(ord.text), `${LV[ord.level]} "${ord.text.slice(0, 300)}"`)
 			// a config that is not JSON: whether a watch is wanted is not known, and it is this leader's to repair
 			writeFileSync(pcfgP, "{bad"); const cu = wrow(bootAt(pkg))
 			want("configUnreadable", cu.level === WARN && /^⚠ \.comm\/config\.json could not be read \(not JSON\).*repair that file/.test(cu.text) && (cu.causes || []).includes("watch-unreadable:config"), `${LV[cu.level]} "${cu.text.slice(0, 220)}"`)
 			// a /clear at a session start says what a hand-run boot says, word for word
 			setP(W({ keepAliveS: 3300, tasks: "T.tsv" })); writeFileSync(ptasks, `${day(2020)}\tdo the thing\tsrc\n`)
-			const clr = wrow(bootAt(pkg, ["--hook"], JSON.stringify({ source: "clear", transcript_path: "/x/watch-arm.jsonl" })))
-			want("clearSaysTheSame", clr.level === WARN && (clr.causes || []).includes("watch-task") && clr.text === due.text, `${LV[clr.level]} "${clr.text.slice(0, 200)}"`)
+			const clr = wrow(bootAt(pkg, ["--hook"], JSON.stringify({ source: "clear", transcript_path: "/x/watch-arm.jsonl" }), SELFFILE, { CLAUDE_COMM_RUNTIME: rtOwn }))
+			const noAge = (t) => t.replace(/due \d+[smhd] ago/, "due N ago")   // two boots, seconds apart, may fall either side of the hour a task's number of days changes
+			want("clearSaysTheSame", clr.level === WARN && (clr.causes || []).includes("watch-task") && /due \d+[smhd] ago/.test(clr.text) && noAge(clr.text) === noAge(due.text), `${LV[clr.level]} "${clr.text.slice(0, 200)}"`)
 			// no "watch" in the config: no row - and the boot DID print (the `session` row is there)
 			writeFileSync(pcfgP, pcfg0); const nk = bootAt(pkg); want("noKey.noRow", !has(nk, "watch") && has(nk, "session"), `watch row ${has(nk, "watch") ? "there" : "absent"}, session row ${has(nk, "session") ? "there" : "ABSENT (boot printed nothing)"}`)
 			// a bin/watch.mjs that throws, in the fixture's own copy only: boot keeps its rows, and the row says so
 			{ const own = join(pkg, "bin", "watch.mjs"), t0 = readFileSync(own, "utf8")
 				try { setP(W({ keepAliveS: 3300 })); writeFileSync(own, 'throw new Error("watch arm: a watch.mjs that throws")\n')
 					const f = bootAt(pkg, [], null, join(pkg, "bin", "boot.mjs")), fw = wrow(f)
-					want("importFails", f.res.rows.length > 5 && has(f, "session") && fw.level === WARN && /bin\/watch\.mjs could not be loaded/.test(fw.text) && !/^watch:/.test(fw.text), `${f.res.rows.length} rows, ${LV[fw.level]} "${fw.text.slice(0, 200)}"`)
+					want("importFails", f.res.rows.length > 5 && has(f, "session") && fw.level === WARN && /bin\/watch\.mjs could not be loaded/.test(fw.text) && /NOT known: repair bin\/watch\.mjs, or a file it imports$/.test(fw.text) && !/^watch:/.test(fw.text), `${f.res.rows.length} rows, ${LV[fw.level]} "${fw.text.slice(0, 200)}"`)
+					// and a watchLook that throws (no config does it): said with what to repair
+					writeFileSync(own, 'export function watchLook() { throw new Error("watch arm: a watchLook that throws") }\n')
+					const g = bootAt(pkg, [], null, join(pkg, "bin", "boot.mjs")), gw = wrow(g)
+					want("lookFails", g.res.rows.length > 5 && has(g, "session") && gw.level === WARN && /it could not be looked at \(watch arm: a watchLook that throws\) - whether a watch runs is NOT known: repair \.comm\/config\.json or bin\/watch\.mjs$/.test(gw.text) && (gw.causes || []).includes("watch-unreadable:look"), `${g.res.rows.length} rows, ${LV[gw.level]} "${gw.text.slice(0, 220)}"`)
 				} finally { writeFileSync(own, t0) } }
 
 			// A FIELD: a mention, never a level, never a cause. The control: its own level without the key.
@@ -3320,14 +3353,21 @@ function proveRed() {
 			killWait(fk); writeFileSync(flock, "{junk"); const fj = rowOf(run(true), "field:proj"); want("field.lockUnreadable.named", same(fj) && /◦ the watch's lock could not be read \(EJSON\)/.test(fj.text), `${LV[fj.level]} "${fj.text.slice(0, 200)}"`)
 			rmSync(flock, { force: true })
 			setF(W({ bogus: 1 })); const fi = rowOf(run(true), "field:proj"); want("field.invalid.noLevel", same(fi) && /◦ its "watch" cannot start/.test(fi.text), `${LV[fi.level]} "${fi.text.slice(0, 200)}"`)
+			writeFileSync(fcfgP, "{bad"); const fb = rowOf(run(true), "field:proj"); want("field.configUnreadable", /◦ watch: \.comm\/config\.json could not be read \(not JSON\) - whether a watch is wanted here is NOT known/.test(fb.text) && noWatchCause(fb), `${LV[fb.level]} "${fb.text.slice(0, 260)}"`)   // its level is the field's own (the bus row refuses that config too): only the words of the mention are asked
 			setF({}); const fn = rowOf(run(true), "field:proj"); want("field.noKey.notAWord", same(fn) && !/watch/i.test(fn.text), `${LV[fn.level]} "${fn.text.slice(0, 200)}"`)
 		} finally {
 			for (const k of kids) { try { k.kill("SIGKILL") } catch {} }
 			writeFileSync(pcfgP, pcfg0); writeFileSync(fcfgP, fcfg0)
 			for (const f of [ptasks, ftasks, plock, flock]) rmSync(f, { force: true })
 			rmSync(pwd, { recursive: true, force: true }); rmSync(fwd, { recursive: true, force: true })
+			// what the one session start left: its runtime, the ledger it wrote, the state file (absent stays absent)
+			rmSync(rtOwn, { recursive: true, force: true }); rmSync(hdir, { recursive: true, force: true })
+			if (hdirBefore) { mkdirSync(hdir, { recursive: true }); for (const [f, t] of hdirBefore) writeFileSync(join(hdir, f), t) }
+			if (stateBefore === null) rmSync(spath, { force: true }); else writeFileSync(spath, stateBefore)
 		}
+		after = world(); want("leavesNothing", before !== null && after === before, `the group left the fixture changed: before ${before} / after ${after}`)
 		const LEGS = ["none.quiet", "live", "deadLock", "taskDue.warns", "taskDue.liveWatchSilent", "badRow.warns", "tasksMissing", "tasksFifo", "lockJunk", "lockFifo", "watchInvalid", "noLeader", "noAgents", "configUnreadable", "clearSaysTheSame", "noKey.noRow", "importFails",
+			"noSource", "leaderNotOnRoster", "leaderOther", "lockDeadLink", "watchDirFile", "taskOrder", "lookFails", "leavesNothing", "field.configUnreadable",
 			"field.none.mention", "field.taskDue.notAWord", "field.live", "field.lockUnreadable.named", "field.invalid.noLevel", "field.noKey.notAWord"]
 		ran--; assert("watch: boot says whether the leader's watch lives, and what it could not read", LEGS.every((k) => L[k] === true), `${LEGS.map((k) => `${k}=${L[k]}`).join(" ")}${said.length ? `; ${said.join("; ")}` : ""}`)
 	}

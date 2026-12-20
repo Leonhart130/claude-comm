@@ -178,7 +178,7 @@ item of it (a letters folder, a dead link, one agent's requests or turn), that c
 rest goes on, and a line then ends with `[not read: <source> (<code>)]`), never a silence; an item is said again after 2 h, a whole source after `repeatMin`.
 Exit 0 a cause, 1 an internal error, 3 the keep-alive, 4 an unreadable source or a setting gone bad during the watch, **5 the session above it is
 gone** (nothing is marked as said, and a new session's watch may take its file), 2 a bad call or setting at the start, 128+n a signal. One watch per
-agent (the second of the same session is told its exit will wake it); a session started by another session is refused. **Boot** (not shipped: this repo's leader reads it) says, for a tree whose config has a `"watch"`, whether the leader's watch lives (`watch` row: a due dated task, a lock, a tasks file or a config it cannot read, or a `"watch"` that cannot start WARN; a `field:` row only mentions it, never warns). Settings in
+agent (the second of the same session is told its exit will wake it); a session started by another session is refused. **Boot** (not shipped: this repo's leader reads it) says, for a tree whose config has a `"watch"`, whether the leader's watch lives (`watch` row: a due dated task, a row of the tasks file that cannot be read, a lock, a tasks file or a config it cannot read, or a `"watch"` that cannot start WARN; a `field:` row only mentions it, never warns). Settings in
 `.comm/config.json` `"watch"`, read again at every pass; a key absent is that source off, and a project with none gets this example from the tool:
 
 ```json

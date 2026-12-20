@@ -357,19 +357,21 @@ export function readWatch(root, agent) {
 	}
 	if (!st.isFile()) return { state: "unreadable", code: "ENOTREG" }   // a FIFO would be waited on
 	let rec
-	try { rec = JSON.parse(readFileSync(p, "utf8")) } catch (e) { return { state: "unreadable", code: e.code || "EJSON" } }
+	try { rec = JSON.parse(readFileSync(p, "utf8")) } catch (e) { return e.code === "ENOENT" ? { state: "none" } : { state: "unreadable", code: e.code || "EJSON" } }   // gone between the stat and the read: none
 	if (!isObj(rec) || processState(rec) === "unknown") return { state: "unreadable", code: "ESHAPE" }
 	return watchAlive(rec) ? { state: "live", rec } : { state: "none" }
 }
 /** Everything boot says of a project: null when its config has no "watch" (not a word). Otherwise { agent (the leader: the watch is its), faults (what the watch would refuse, one sentence each; first a config with no
- *  "agents", or a leader the watch cannot take, in `named`'s own words), lock (`readWatch`; null when there is no usable leader: no file called `undefined.json` is read) }, and, only when `withTasks` and no watch is alive, `tasks`:
+ *  "agents", or a leader the watch cannot take, in `named`'s own words, or one who is not on the roster; last a "watch" with no source on, by `sourcesOn`, the start's own function), lock (`readWatch`; null when there is no usable leader: no file called `undefined.json` is read) }, and, only when `withTasks` and no watch is alive, `tasks`:
  *  what `tasksCauses` itself answers (the function the watch calls: due tasks AND bad rows; never a second reading of the file) or { code } when it cannot. A tasks path that is not a file is never read (a FIFO would be waited on). */
 export function watchLook(root, cfg, withTasks = false) {
 	if (!isObj(cfg) || !own(cfg, "watch")) return null
 	const out = { agent: cfg.leader, faults: faults(cfg), lock: null }
 	if (!isObj(cfg.agents)) { out.faults.unshift('the config has no "agents"'); return out }   // `readCfg` refuses it too
 	try { named(cfg.leader) } catch (e) { out.faults.unshift(`"leader": ${e.message}`); return out }
+	if (!own(cfg.agents, cfg.leader)) { out.faults.unshift(`"leader": '${cfg.leader}' is not on the roster (${Object.keys(cfg.agents).join(", ")})`); return out }   // its lock is not the one a watch started here would take
 	out.lock = readWatch(root, cfg.leader)
+	if (!out.faults.length && !sourcesOn(cfg, cfg.leader).length) out.faults.push('every source is off: the watch would never end (a key left out is that source off; "tasks" and "letters" are the leader\'s)')   // the start refuses it: `sourcesOn` is its own function
 	if (withTasks && out.lock.state === "none" && !out.faults.length && own(cfg.watch, "tasks")) {
 		try {
 			const tp = resolve(root, cfg.watch.tasks)
