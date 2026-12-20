@@ -1345,7 +1345,7 @@ const POINTER_SOURCES = (() => {
 //     Usage: comm [OPTION]... FILE1 FILE2
 //
 // Nothing in that names a program, so it is INDISCERNIBLE from a bus that is broken.
-// Found in the field 2026-09-07 by the leader of ~/Dev/work, who had already adopted the
+// Found in the field 2026-09-07 by the leader of ~/Dev/mira, who had already adopted the
 // long form and asked only that we stop shipping the short one. The cost is paid by every
 // NEW agent, once, at the moment it is least able to tell what went wrong.
 //
@@ -1462,8 +1462,8 @@ const POINTER_SOURCES = (() => {
 		`bad exits ${bad.map((r) => r.status).join(",")}; open: "${said(open).split("\n")[0].slice(0, 70)}"`)
 }
 
-// A116 - A118: TEAMS. The owner, 11-08, through work's leader: "Il faut que toi, tu supervises l'entièreté du projet et pas tous les messages un
-// par un [...] une structure efficace à 3 niveaux [...] ça peut également être 4". Measured that day: pairs die at 24 h with no signal, each opening
+// A116 - A118: TEAMS. The owner, 11-08, through work's leader: that leader must supervise the whole project, not every message one
+// by one; an efficient structure with 3 levels, and it may also be 4. Measured that day: pairs die at 24 h with no signal, each opening
 // rings both ends, a report goes back to the leader by default (28 to 1). One declaration, the real installer, the real stub. FINDINGS.md#teams
 {
 	const r116 = mkdtempSync(join(tmpdir(), "comm-attack-teams-"))
@@ -2011,8 +2011,8 @@ const POINTER_SOURCES = (() => {
 }
 
 // ── A21/A22: the properties that erode by accretion, not by a single bad commit ──
-// Asked for directly by the owner (2026-08-05): "performant, compact and secure by
-// default", with a worry about memory leaks as features are added. The honest
+// Asked for directly by the owner (2026-08-05): a bus that is performant, compact and secure
+// by default, with a worry about memory leaks as features are added. The honest
 // answer is that a memory leak is IMPOSSIBLE in this architecture — a process that
 // starts, does file I/O and exits in 61 ms has nothing that lives long enough to
 // leak — and that this is an ARCHITECTURAL property, not a language one. It stops
@@ -2431,7 +2431,7 @@ const POINTER_SOURCES = (() => {
 //
 // At `SessionStart` a relaunch and a cold start are the same event: `source` is "startup"
 // for both, and `prev_session` is null because nothing survived the restart to carry it.
-// Measured 2026-09-04 on the `~/Dev/work` leader, who WAS the reboot — his owner restarted
+// Measured 2026-09-04 on the `~/Dev/mira` leader, who WAS the reboot — his owner restarted
 // him deliberately and the ledger filed it as cold. The reboot arm of the experiment this
 // project exists to run was not under-filled, it was UNREACHABLE. FINDINGS.md#reboot-signal
 //
@@ -3582,7 +3582,7 @@ process.stdout.write(JSON.stringify({ ops, res }))
 // A39 — the boot row says who the BUS resolved, not whether a variable was typed.
 //
 // The owner asked whether agents could set `CLAUDE_COMM_AGENT` themselves. The measurement
-// that answered it also made it moot: **not one live session in `~/Dev/work` declares the
+// that answered it also made it moot: **not one live session in `~/Dev/mira` declares the
 // variable**, and `comm who` names every one of them correctly, by directory — which is what
 // `whoami` falls back to and what delivery has always anchored on (the hook stub's location).
 //
@@ -4256,7 +4256,7 @@ process.stdout.write(JSON.stringify({ ops, res }))
 
 // A36 — live bus state committed to a project's git, and the notice that explains why not.
 //
-// Measured 2026-09-04. The ~/Dev/work leader put his repo under git and wrote a careful
+// Measured 2026-09-04. The ~/Dev/mira leader put his repo under git and wrote a careful
 // .gitignore — against the things he was thinking about. In his words: *".comm/ did not
 // exist in my head as a category, so it did not exist in the file."* Six files of live
 // state were committed: the delivery log, four delivered messages, his config. The
@@ -4407,8 +4407,8 @@ process.stdout.write(JSON.stringify({ ops, res }))
 
 // A40 — a project can say which version of the bus it has, and an update says what it brings.
 //
-// Asked for by the owner on 2026-09-05: *"il faut que l'outil soit facile à mettre à jour chez
-// tous les agents, avec une notice claire et un patch note."* Before this there was no version
+// Asked for by the owner on 2026-09-05: the tool must be easy to update for every agent, with
+// a clear notice and a patch note. Before this there was no version
 // anywhere and no changelog at all, so no field agent could tell this morning's bus from last
 // month's, and an update said only how many files it wrote.
 //
@@ -4478,7 +4478,7 @@ process.stdout.write(JSON.stringify({ ops, res }))
 
 // A41 — a leader sets up a new expert in one command, and cannot strand mail doing it.
 //
-// `~/Dev/work` went from two experts to five, each one costing three manual steps: edit a JSON
+// `~/Dev/mira` went from two experts to five, each one costing three manual steps: edit a JSON
 // roster by hand, remember to re-run the installer, create the directory. The middle step is
 // the one that gets forgotten; the first is the one that is dangerous, because an agent RENAMED
 // in that file while it has mail leaves that mail addressed to a name no hook will deliver to
@@ -4827,7 +4827,7 @@ process.stdout.write(JSON.stringify({ ops, res }))
 // A45 — a --ref at a file you did not write FOR THIS MESSAGE is warned about, and the
 // warning never reaches the recipient.
 //
-// Asked for by the ~/Dev/work leader on 2026-09-06, from a defect he committed himself:
+// Asked for by the ~/Dev/mira leader on 2026-09-06, from a defect he committed himself:
 // the substance went in the --note, the --ref pointed at a file holding the previous
 // day's verdict, and the bus carried it without a word. He also specified the control,
 // and it is the one that matters -- a ref just modified must produce NO warning, or
@@ -4943,13 +4943,13 @@ process.stdout.write(JSON.stringify({ ops, res }))
 
 // A pane ANY arm opens goes beside a window the arm names: `--match` picks the tab, `--next-to` the window in it
 // (kitty ignores --next-to outside the target tab). Without them kitty splits the ACTIVE tab, and that is the
-// owner's whenever he works elsewhere - 2026-10-24: "ça divise toujours la fenêtre qui est focus … fais en sorte
-// que ça divise seulement la tienne". A50 ⑤ measures that --match, not focus, decides.
+// owner's whenever he works elsewhere - 2026-10-24, the owner said that a pane always split the window that had the
+// focus, and asked that it split only the session's own. A50 ⑤ measures that --match, not focus, decides.
 const besideMe = (w) => ["--match", `window_id:${w.id}`, "--next-to", `id:${w.id}`]
 
 // ── THE BENCH ─────────────────────────────────────────────────────────────────────────────────────────
-// The owner, the same evening: "t'as besoin d'ouvrir ces 50 fenêtres et ces 50 onglets à chaque fois ? …
-// visuellement c'est vraiment dérangeant." Measured by polling every socket through one run: 11 windows, 9 of
+// The owner, the same evening, asked whether these 50 windows and 50 tabs had to be opened every time, and said
+// that visually it was really disturbing. Measured by polling every socket through one run: 11 windows, 9 of
 // them split into the session's OWN window - and a mutation batch or a boot control multiplies that. Every one
 // is needed: they are the only proof that launch.mjs and close.mjs work in a REAL kitty. None needs to be SEEN.
 // So the suite opens ONE minimized OS window, the bench - since 12-08 the only window of a PRIVATE kitty it starts itself
@@ -5798,7 +5798,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 }
 
 // A89 — THE WINDOW CLOSES AFTER THE TURN THAT ASKED, NEVER DURING IT - AND ANYTHING ELSE DISARMS IT. The owner,
-// 2026-09-26: "je veux le voir avoir fini son report et 1-2secs après tu ferme sa fenêtre". Review #19 §1: once armed,
+// 2026-09-26: they want to see the agent having finished its report, and its window closed 1 to 2 seconds after. Review #19 §1: once armed,
 // nothing disarmed it - a prompt in the grace, an Esc, mail delivered by the last turn's Stop - and 6 of 7 mutants
 // survived the first version of this arm. One bench pane per scenario, all at once, each its own agent and record, each
 // with a REAL registry entry (its own CLAUDE_COMM_RUNTIME - A31) naming a transcript written here with a real turn end's
@@ -5902,8 +5902,8 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 }
 
 // A95 — A SESSION RELAYS ITSELF: AFTER ITS TURN, `/clear` PROVED, THEN ITS FIRST PROMPT PROVED - AND NOTHING IS TYPED
-// WHEN A STEP CANNOT BE. The owner, 2026-10-25, through a field leader: "ce truc de se clear et se relancer a l'air très
-// important". One bench pane per scenario, each a fake Claude Code that DRAWS the input box measured live that day (a
+// WHEN A STEP CANNOT BE. The owner, 2026-10-25, through a field leader, said that clearing and relaunching oneself looked
+// very important. One bench pane per scenario, each a fake Claude Code that DRAWS the input box measured live that day (a
 // rule, `❯` + NBSP + a dim placeholder, a rule), records every byte typed into it, and answers `/clear` + Enter as the
 // SessionStart hook does - a registry entry naming a NEW transcript - unless it is the one told not to. Each with a REAL
 // registry entry (its own CLAUDE_COMM_RUNTIME, A31) and a transcript written here with a real turn end's timing. One
@@ -6522,7 +6522,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		`${b95 ? "" : "THE ARM COULD NOT RUN: no kitty bench for this suite; "}` + Object.entries(ok96).map(([k, v]) => `${k}=${v}`).join("; ") +
 		["titled", "titledTyped"].map((k) => `; ${k}: keys ${JSON.stringify((keys(k) || "").slice(0, 60))} "${(why(k) || (rec(k).relayed ? "relayed" : "-")).slice(0, 70)}"`).join(""))
 	// A101 — THE FIRST PROMPT'S ENTER IS A KEY OF ITS OWN, AND A LOST ONE IS PRESSED AGAIN ONLY ON THE RELAY'S OWN WORDS. work's
-	// `recherche`, 11-02 03h16: `/clear` proved, its prompt typed, the Enter lost - the prompt whole in the box, the expert
+	// `expert-h`, 11-02 03h16: `/clear` proved, its prompt typed, the Enter lost - the prompt whole in the box, the expert
 	// inert 15 h, no bell or relaunch could reach it. Measured that day on a real session (2.1.316): a long text and its
 	// Enter read in one chunk are a paste, 3/3 left in the box; a lone Enter then submits, 3/3. Same bench, one variable
 	// each against `nominal`: `pasted` draws a long text 1200 ms late and loses an Enter read before (the Enter must wait for
@@ -6553,7 +6553,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		["pasted", "lostEnter", "lostEnterTyped"].map((k) => `; ${k}: keys ${JSON.stringify((keys(k) || "").slice(-12))} "${(why(k) || (rec(k).relayed ? "relayed" : "-")).slice(0, 70)}"`).join(""))
 }
 
-// A99 — A RELAY THAT DID NOT HAPPEN IS SAID TO THE AGENT, ONCE, AT A STOP OF THE SESSION THAT ARMED IT. Work's `agence`,
+// A99 — A RELAY THAT DID NOT HAPPEN IS SAID TO THE AGENT, ONCE, AT A STOP OF THE SESSION THAT ARMED IT. Work's `expert-j`,
 // 10-30 22h04: armed at 300 k, the field's own 150 k Stop hook blocked that turn's end, the turn resumed, the relay
 // cancelled - and the agent told its leader "the relay follows its course" and sat idle; only the record knew. The real
 // hook, byte-identical; the variable is the relay record (once, the mail). `told` is the measured case (a continuation
@@ -6871,7 +6871,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 
 // A111 - A115: THE BUS'S TEXT NEVER STAYS IN A BOX. A field's leader, 2026-11-08: two rings 6 ms apart (01:43:06Z), both recorded
 // as rung, neither Enter taken, two bells in its box. wake refused it at 04:02Z as a person's words, relay at 03:00Z and 03:07Z, and
-// it slept until the owner came back at 12:04Z: "que ça n'affecte ni toi, ni un de tes agents, sous aucune forme" (its letter 41).
+// it slept until the owner came back at 12:04Z and set the rule: this must affect neither that leader nor any of its agents, in no form (its letter 41).
 // Measured on a real session before building (2.1.319, FINDINGS.md#left-in-the-box): the box reads one text of 626 characters that
 // is not "one bell" (6/6), Ctrl+U clears a visual line and starts no turn (12/12), a lone Enter submits both bells (6/6).
 // The bench draws that box: real kitty panes, real wake processes, each fake session taking keys as a session does.
@@ -11518,9 +11518,9 @@ else fs.appendFileSync(told,line+"\\n")
 	for (const s of [...Object.values(S1), ...Object.values(S3), S2.boss]) s.stop()
 }
 
-// A92 — EVERY COMMAND IS DOCUMENTED BY THE CODE ITSELF, AND --help DOES NOTHING ELSE. The owner, 2026-10-24: "tu
-// t'assures également que les experts et leaders, et enfin tous les utilisateurs du projet aient facilement accès à une
-// documentation constamment à jour". Measured that evening: the hand-written docs had drifted - wake.mjs documented none
+// A92 — EVERY COMMAND IS DOCUMENTED BY THE CODE ITSELF, AND --help DOES NOTHING ELSE. The owner, 2026-10-24, asked
+// me to make sure as well that experts, leaders and in the end every user of the project have easy access to
+// documentation that is always up to date. Measured that evening: the hand-written docs had drifted - wake.mjs documented none
 // of its user flags. Six legs: (1) every option a shipped tool's code names is in that tool's own header, or declared
 // FOREIGN here with its owner; (2) every flag of every comm command is on that command's help line; (3) --help on each
 // tool exits 0, prints its usage, and does NOTHING - a recording kitten logs no call, the waiting mail stays, no wake or
@@ -13654,8 +13654,8 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 
 // A60 — a notice never acknowledges what it did not show.
 //
-// Measured 2026-09-13 by a load test written for the owner's question ("4 or 5 agents for hours, does
-// the inbox saturate?"): 100 messages pending at one turn boundary -> the notice rendered 8 refs and
+// Measured 2026-09-13 by a load test written for the owner's question (4 or 5 agents for hours: does
+// the inbox saturate?): 100 messages pending at one turn boundary -> the notice rendered 8 refs and
 // "…and 92 more — run: comm inbox", and the SAME hook drained all 100 into the log. The inbox was then
 // empty, so the command the hint named answered "empty": 92 messages acknowledged and never shown.
 // Latency, disk and a 100-send parallel burst were all fine; this was the one thing that saturated.
@@ -13893,7 +13893,7 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 // never claimed unless the registry names a NEW transcript. And every ring, whoever rings, is appended to a history.
 //
 // Asked by the owner 2026-09-13 through atlas's leader (paraphrased: waking an agent an hour later at 600k tokens
-// would cost a fortune for nothing); his answer to the design: "Build it, opt-in". The thresholds are measured and their
+// would cost a fortune for nothing); the owner's answer to the design: to build it, as an opt-in. The thresholds are measured and their
 // evidence sits at rule 7 in wake.mjs - the 1 h cache (0 of 315 resumes cold inside the hour, 53 of 55 past it), and
 // 300 000, the most the first 10 calls of a fresh start cost across 82 field-expert starts. FINDINGS.md#fresh-restart
 //
@@ -17051,6 +17051,201 @@ console.log(JSON.stringify(out))
 		`${Object.entries(ok168).map(([k, v]) => `${k}=${v}`).join(", ")}; own -> ${JSON.stringify(g168.own || null)}; a child of mine in my window -> ${JSON.stringify(g168.kidInMine || null)}; ` +
 		`another session beside me -> ${JSON.stringify(g168.besideMe || null)}; what my window is not -> ${JSON.stringify([g168.twinId, g168.kidThenOther, g168.splitOfMine, g168.headless].map((r) => (r ? r.out || r.err : null)))}` +
 		`${p168.status === 0 ? "" : `; THE ARM COULD NOT RUN: the probe exited ${p168.status ?? p168.signal} ${(p168.stderr || "").trim().slice(0, 200)}`}`)
+}
+
+// A169 — THE EXCHANGE BELL DOES NOT RING FOR NOTHING: not a file the session it would ring has ALREADY READ, not a letter its writer says ASKS
+// NOTHING (work's letter 234, 2026-12-20: it read letter 232 at 00h23 when it started; the bell for it came at 00h29 into the same session and
+// cost a whole turn. Replayed on its 70 past bells: 14 rang a session that already held the letter's text). FINDINGS.md#bell-read
+// THE FIELD SHAPE of a read, the incident's own: a Bash call, `cd <channel> && ls -t … | head -5; echo ---; cat out/<letter>`, answered with the
+// listing and then the letter's whole text (all 14 were Bash calls). The Read tool's shape (`N<tab>` before each line) is the second red case.
+// RULE 1, ONE VARIABLE EACH from that red case: the file written again after the read, the same bytes, so only its time moves - THE POSITIVE
+// CONTROL, a real ring: typed twice, recorded; written again and its mtime set back before the read (only its ctime tells); the answer an error; the
+// answer a listing that names the file; the answer some of its lines (a search result); the text held by the answer to ANOTHER call of the same row, one that does not name the file (a glob); the same rows a sub-agent's;
+// the name and the whole text in a message, no tool call; the call never answered; an empty file (every answer "holds" it); a file over 64 KB and
+// 17 MB of transcript after the read (not known: rung, and the line says so), the same read under 3 MB (found). --force rings anyway.
+// THE TURN THAT READ IT MUST HAVE CLOSED, the one variable being the rows after the answer (each key of ENDS169 is a leg): each rings. A Stop hook's
+// block or a skill opened, then the close; a close, then an error in a LATER turn: still read. THE WHOLE text: the answer is its first lines, or all but
+// its end -> rings. A one-line letter held by a line of a listing that names it: not known, rung. TWO SESSIONS on the inbox, the first has read: the
+// gate is not asked, the FIRST is rung as ever; the two in ONE window and the first mid-turn: "mid-turn", never the second in its place (A64).
+// Every control that rings says today's sentence BYTE FOR BYTE: the one a transcript with no tool call at all gets.
+// RULE 2, ONE VARIABLE, the flag: --no-ring on the positive control's own fixture -> exit 3, nothing typed, nothing recorded, "written and waits";
+// a letter whose stamp is late is refused with it as without (the file is checked as ever). The control's letter SAYS "nothing to do", and rings.
+{
+	const eb169 = await import(pathToFileURL(join(PKG, "bin", "exchange-bell.mjs")).href)
+	const r169 = mkdtempSync(join(tmpdir(), "comm-attack-bell-read-"))
+	atExit(() => { try { rmSync(r169, { recursive: true, force: true }) } catch {} })
+	const NAME169 = "LETTER-232.md", DRY169 = ["--dry-run"]
+	const TEXT169 = "# a letter\n\nNothing to do: this one asks nothing.\n\n- first point, with a tab\there\n- second point\n12\ta line that starts like a numbered one\n"
+	const iso = (ms) => new Date(ms).toISOString()
+	const U = (ms, content, more = {}) => ({ type: "user", timestamp: iso(ms), message: { role: "user", content }, ...more })
+	const A = (ms, content, stop, more = {}) => ({ type: "assistant", timestamp: iso(ms), message: { role: "assistant", model: "claude-opus-5", stop_reason: stop, usage: { input_tokens: 1 }, content }, ...more })
+	const REST = (ms) => [A(ms, [{ type: "text", text: "done" }], "end_turn"), { type: "system", subtype: "stop_hook_summary", timestamp: iso(ms) }, { type: "system", subtype: "turn_duration", timestamp: iso(ms) }]
+	// S is the read: the call's stamp, 20 ms after the file was written
+	const call169 = (S, tool, input, answer, { err = false, more = {}, answered = true, pad = 0, end = REST } = {}) => [U(S - 5000, "do it"),
+		A(S, [{ type: "tool_use", id: "toolu_169", name: tool, input }], "tool_use", more),
+		...(answered ? [U(S + 900, [{ type: "tool_result", tool_use_id: "toolu_169", content: answer, ...(err ? { is_error: true } : {}) }], more)] : []),
+		...Array.from({ length: pad }, () => U(S + 1500, [{ type: "tool_result", tool_use_id: "toolu_pad", content: "x".repeat(1 << 20) }])), ...end(S + 2000)]
+	const field = ({ cmd = `cd ~/x/exchange/peer && ls -t out | head -5; echo ---; cat out/${NAME169}`, answer = `${NAME169}\nOLDER-231.md\n---\n${TEXT169}Shell cwd was reset to /x`, ...o } = {}) =>
+		(S) => call169(S, "Bash", { command: cmd, description: "the newest letter" }, answer, o)
+	const readTool = (S, letter) => call169(S, "Read", { file_path: letter }, TEXT169.replace(/\n$/, "").split("\n").map((l, i) => `${i + 1}\t${l}`).join("\n"))
+	const DIED = (ms) => [A(ms, [{ type: "text", text: "API Error" }], "stop_sequence", { isApiErrorMessage: true })]
+	const noCall = (S) => [U(S, "do it"), ...REST(S + 2000)]
+	const nap169 = (ms) => new Promise((done) => setTimeout(done, ms))
+	const rewrite = async (letter, S) => { while (Date.now() < S + 40) await nap169(10); writeFileSync(letter, TEXT169) }
+	let n169 = 0
+	const run169 = async ({ rows, flags = [], name = NAME169, text = TEXT169, after = null, ahead = 20, pids = [4242], oneWindow = false }) => {
+		const dir = join(r169, `c${++n169}`), ex = join(dir, "exchange"), out = join(ex, "peer", "out"), letter = join(out, name), tr = join(dir, "peer.jsonl"), typed = []
+		mkdirSync(out, { recursive: true }); mkdirSync(join(ex, "peer", "in"), { recursive: true })
+		writeFileSync(letter, text)
+		const st = statSync(letter), S = Math.floor(Math.max(st.mtimeMs, st.ctimeMs)) + ahead
+		writeFileSync(tr, "")
+		for (const row of rows(S, letter)) appendFileSync(tr, JSON.stringify(row) + "\n")   // a row at a time: one leg's transcript is 17 MB
+		if (after) await after(letter, S)
+		let r
+		try {
+			r = await eb169.bell(["--exchange", ex, "--peer", "peer", "--ref", letter, "--project", dir, "--agent", "leader", ...flags], {
+				wins: (oneWindow ? [pids] : pids.map((p) => [p])).map((fg, i) => ({ sock: "/tmp/kitty-attack-169", id: 9 + i, shellPid: 1, fg })), who: () => ({ agents: { leader: { pids } } }),
+				lookup: (p) => (p === 4242 ? { ok: true, transcript: tr } : { ok: false, why: "not in the registry" }), send: (_w, t) => { typed.push(t); return { status: 0, stderr: "" } }, screen: () => ({ ok: true }) })
+		} catch (e) { r = { code: -1, out: "", err: `threw: ${String(e && e.message || e)}` } }
+		const now = statSync(letter)
+		return { ...r, typed, recorded: existsSync(join(ex, "peer", ".last-bell.json")), S, letter, mtime: now.mtimeMs, written: Math.max(now.mtimeMs, now.ctimeMs), same: r.out.split(dir).join("") }
+	}
+	const p169 = (n) => String(n).padStart(2, "0")
+	const local169 = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${p169(d.getMonth() + 1)}-${p169(d.getDate())} ${p169(d.getHours())}:${p169(d.getMinutes())}:${p169(d.getSeconds())}` }
+	// the session took a turn and called no tool: what the bell says today, and must go on saying for every control that rings
+	const base169 = await run169({ rows: noCall, flags: DRY169 })
+	const red = await run169({ rows: field() })
+	const redDry = await run169({ rows: field(), flags: DRY169 })
+	const forced = await run169({ rows: field(), flags: ["--dry-run", "--force"] })
+	const redTool = await run169({ rows: readTool })
+	// the same read stamped an hour ahead of this run: the time the bell prints is that row's, not the clock's, not the file's
+	const redLater = await run169({ rows: field(), ahead: 3_600_020 })
+	const underCap = await run169({ rows: field({ pad: 3 }) })
+	const rewritten = await run169({ rows: field(), after: rewrite })
+	const backdated = await run169({ rows: field(), flags: DRY169, after: async (letter, S) => { await rewrite(letter, S); utimesSync(letter, new Date(S - 60_000), new Date(S - 60_000)) } })
+	const failed = await run169({ rows: field({ err: true }), flags: DRY169 })
+	const listing = await run169({ rows: field({ cmd: `cd ~/x/exchange/peer && ls -la out/${NAME169}`, answer: `-rw-rw-r-- 1 x x 133 Dec 20 00:19 out/${NAME169}` }), flags: DRY169 })
+	const search = await run169({ rows: field({ cmd: `grep -n point ~/x/exchange/peer/out/${NAME169}`, answer: TEXT169.split("\n").filter((l) => /point/.test(l)).join("\n") }), flags: DRY169 })
+	// two calls in one row: the one that names the file is answered with a listing, the one that holds its text (a glob) does not name it
+	const otherFile = await run169({ rows: (S) => [U(S - 5000, "do it"),
+		A(S, [{ type: "tool_use", id: "toolu_169a", name: "Bash", input: { command: `ls -la ~/x/exchange/peer/out/${NAME169}` } }, { type: "tool_use", id: "toolu_169b", name: "Bash", input: { command: "cat ~/x/exchange/peer/out/*232*" } }], "tool_use"),
+		U(S + 900, [{ type: "tool_result", tool_use_id: "toolu_169a", content: `-rw-rw-r-- 1 x x 133 Dec 20 00:19 out/${NAME169}` }, { type: "tool_result", tool_use_id: "toolu_169b", content: TEXT169 }]),
+		...REST(S + 2000)], flags: DRY169 })
+	const subAgent = await run169({ rows: field({ more: { isSidechain: true } }), flags: DRY169 })
+	const message = await run169({ rows: (S, letter) => [U(S, [{ type: "text", text: `read ${letter}:\n${TEXT169}` }]), ...REST(S + 2000)], flags: DRY169 })
+	const unanswered = await run169({ rows: field({ answered: false }), flags: DRY169 })
+	const empty = await run169({ rows: field({ answer: "" }), text: "\n", flags: DRY169 })
+	const bigText = TEXT169 + "y".repeat(70_000) + "\n"
+	const bigLetter = await run169({ rows: field({ answer: bigText }), text: bigText, flags: DRY169 })
+	const tooBig = await run169({ rows: field({ pad: 17 }), flags: DRY169 })
+	// B1: what follows the answer, and nothing else
+	const dry = (o, more = {}) => run169({ rows: field(o), flags: DRY169, ...more })
+	const M = (ms, text) => U(ms, text, { isMeta: true }), CLOSE = { type: "system", subtype: "turn_duration" }, BLOCK = (ms) => [...REST(ms).slice(0, 2), M(ms + 10, "Stop hook feedback:\nnot yet")]
+	const ENDS169 = { diedOnErrorRings: DIED, errorThenCloseRings: (ms) => [...DIED(ms), { ...CLOSE, timestamp: iso(ms + 10) }], hookBlockedThenErrorRings: (ms) => [...BLOCK(ms), ...DIED(ms + 500)],
+		escRings: (ms) => [U(ms, [{ type: "text", text: "[Request interrupted by user]" }])],
+		compactedMidTurnRings: (ms) => [{ type: "system", subtype: "compact_boundary", timestamp: iso(ms) }, U(ms, "This session is being continued", { isCompactSummary: true }), ...REST(ms + 500)],
+		// killed with no row of its own, resumed, and the next turn closes: what began that turn
+		typedPromptRings: (ms) => [U(ms, "go on"), ...REST(ms + 500)], otherSessionRings: (ms) => [M(ms, "Another Claude session sent a message:\nhello"), ...REST(ms + 500)],
+		scheduledTaskRings: (ms) => [{ type: "system", subtype: "scheduled_task_fire", timestamp: iso(ms) }, ...REST(ms + 500)],
+		slashCommandRings: (ms) => [U(ms, "<command-message>x</command-message>\n<command-name>/x</command-name>"), M(ms, "Base directory for this skill: /x"), ...REST(ms + 500)] }
+	const ended = {}
+	for (const [k, end] of Object.entries(ENDS169)) ended[k] = await dry({ end })
+	const hookThenClose = await dry({ end: (ms) => [...BLOCK(ms), ...REST(ms + 500)] }), skillThenClose = await dry({ end: (ms) => [M(ms, "Base directory for this skill: /x"), ...REST(ms + 500)] })
+	const laterError = await dry({ end: (ms) => [...REST(ms), U(ms + 500, "something else"), ...DIED(ms + 900)] })
+	// S3: the peer saw the first lines only, or all but the end
+	const firstLines = await dry({ cmd: `head -5 ~/x/exchange/peer/out/${NAME169}`, answer: TEXT169.split("\n").slice(0, 5).join("\n") })
+	const cutShort = await dry({ answer: TEXT169.trim().slice(0, -8) })
+	const oneLine = await dry({ cmd: `ls -la ~/x/exchange/peer/out/${NAME169}; echo OK`, answer: `-rw-rw-r-- 1 x x 3 Dec 20 00:19 out/${NAME169}\nOK` }, { text: "OK\n" })
+	const twoSessions = await dry({}, { pids: [4242, 4243] })
+	const childInWindow = await dry({ end: (ms) => [...REST(ms), U(ms + 500, "something else"), A(ms + 900, [{ type: "tool_use", id: "toolu_later", name: "Bash", input: { command: "make" } }], "tool_use")] }, { pids: [4242, 4243], oneWindow: true })
+	const noRing = await run169({ rows: field(), after: rewrite, flags: ["--no-ring"] })
+	const lateName = "2099-01-01-00h00-late.md"
+	const noRingLate = await run169({ rows: field(), name: lateName, flags: ["--no-ring"] }), lateCtl = await run169({ rows: field(), name: lateName, flags: DRY169 })
+	const notRung = (r) => r.code === 3 && r.typed.length === 0 && !r.recorded
+	const saysRead = (r) => notRung(r) && r.out.includes(`: not rung, already read at ${local169(r.S)} - `) && r.out.endsWith(`: ${r.letter}\n`)
+	const would = (r) => r.code === 0 && r.typed.length === 0 && !r.recorded && r.out.startsWith("would ring leader (pid 4242) in window 9 ")
+	const asToday = (r) => would(r) && r.same === base169.same
+	const notKnown = (r, why) => would(r) && r.out.split("\n")[0].endsWith(` · not known whether it has read the file (${why}), rung as before`)
+	const rang = (r) => r.code === 0 && r.typed.length === 2 && r.typed[1] === "\r" && r.recorded
+	const lateRefusal = (r) => r.code === 64 && r.typed.length === 0 && /that minute had not begun/.test(r.err)
+	const armed169 = { theBellSpeaksOfATurnWithNoCall: would(base169) && !/not known|already read/.test(base169.out), theReadIsAfterTheWrite: red.S > red.written,
+		theRewriteIsAfterTheRead: rewritten.written > rewritten.S && noRing.written > noRing.S, onlyTheCtimeTells: backdated.mtime < backdated.S && backdated.written > backdated.S,
+		aLateStampIsRefusedWithoutTheFlag: lateRefusal(lateCtl) }
+	const ok169 = { readNotRung: saysRead(red), dryRunSaysTheSame: saysRead(redDry), forceRings: asToday(forced), readToolNotRung: saysRead(redTool), saysTheRowsOwnTime: saysRead(redLater), readUnder3MbNotRung: saysRead(underCap),
+		rewrittenRings: rang(rewritten), backdatedRings: asToday(backdated), failedReadRings: asToday(failed), listingRings: asToday(listing), searchResultRings: asToday(search),
+		otherFileRings: asToday(otherFile), subAgentRings: asToday(subAgent), messageRings: asToday(message), unansweredRings: asToday(unanswered), emptyFileRings: asToday(empty),
+		bigLetterRingsAndSaysSo: notKnown(bigLetter, "the file is over 64 KB"), tooBigRingsAndSaysSo: notKnown(tooBig, "the last 16 MB of its transcript do not go back to when the file was written"),
+		...Object.fromEntries(Object.entries(ended).map(([k, r]) => [k, asToday(r)])), hookBlockedThenClosedStillRead: saysRead(hookThenClose), skillOpenedStillRead: saysRead(skillThenClose),
+		laterErrorStillRead: saysRead(laterError), firstLinesRing: asToday(firstLines), cutShortRings: asToday(cutShort), oneLineLetterRingsAndSaysSo: notKnown(oneLine, "the file holds a single line, which a listing may hold too"),
+		twoSessionsFirstRung: asToday(twoSessions), childInWindowMidTurn: notRung(childInWindow) && childInWindow.out.startsWith("○ leader (pid 4242) is mid-turn — not rung"),
+		noRingNotRung: notRung(noRing) && noRing.out === `○ leader is not rung (--no-ring): nothing typed, nothing recorded. The file is written and waits: ${noRing.letter}\n`,
+		noRingStillChecksTheFile: lateRefusal(noRingLate) }
+	const isArmed169 = Object.values(armed169).every(Boolean)
+	check("A169 the exchange bell does not ring a file the peer's session has already read, nor a letter its writer says asks nothing (--no-ring)",
+		isArmed169 && Object.values(ok169).every(Boolean),
+		(isArmed169 ? "" : `NOT ARMED: ${Object.entries(armed169).map(([k, v]) => `${k}=${v}`).join(", ")}; `) + `${Object.entries(ok169).map(([k, v]) => `${k}=${v}`).join(", ")}; ` +
+		`read -> exit ${red.code} typed ${red.typed.length} recorded=${red.recorded} "${(red.out || red.err).slice(0, 120).trim()}"; POSITIVE CONTROL, the same rows and the file written again -> exit ${rewritten.code} ` +
+		`typed ${rewritten.typed.length} recorded=${rewritten.recorded}; 17 MB after the read -> "${(tooBig.out || tooBig.err).split("\n")[0].slice(-150)}"; --no-ring -> exit ${noRing.code} typed ${noRing.typed.length} ` +
+		`recorded=${noRing.recorded}; a late stamp with --no-ring -> exit ${noRingLate.code}; a control that rings and does not say today's sentence: ` +
+		`${[["backdated", backdated], ["failed", failed], ["listing", listing], ["search", search], ["otherFile", otherFile], ["subAgent", subAgent], ["message", message], ["unanswered", unanswered], ["empty", empty], ["forced", forced],
+			...Object.entries(ended), ["firstLines", firstLines], ["cutShort", cutShort], ["twoSessions", twoSessions]].filter(([, r]) => !asToday(r)).map(([k, r]) => `${k}: exit ${r.code} "${(r.out || r.err).slice(0, 100).trim()}"`).join(" | ") || "none"}`)
+}
+
+// A170 — A SUB-AGENT'S COMPACTION IS NOT ITS AGENT'S START (`FINDINGS.md#subagent-start`; release review 2026-12-20, S1). Claude Code runs the
+// project's SessionStart hooks when a SUB-AGENT's context is compacted, with the SESSION's transcript_path: the mail that waited for the agent
+// was rendered to the sub-agent and DRAINED, the once-per-version notes were marked as said, a start was logged. The REAL stub and bus under a
+// process named `claude` that owns its session file (A77's shape), one letter waiting before every fire, the marks and the registry entry gone.
+// ONE VARIABLE, the payload's `agent_id`: with it, nothing is said, nothing leaves the inbox, no mark, no start row, no registry entry; one line
+// on stderr, which the runtime files in the transcript. Every fire carries an `agent_type` (a main session under --agent has one too) and stands
+// beside a sub-agent's transcript written just now: that is the world of the defect, and neither may stand in for the field.
+// POSITIVE CONTROLS, the agent's OWN compaction there - no `agent_id`, an empty one, a null one: the letter and both notes handed, all written.
+// boot's half of it (`bin/boot.mjs --hook`, this repo's own recorder) is in its --prove-red, beside R2.
+{
+	const r170 = mkdtempSync(join(tmpdir(), "comm-attack-subagent-start-")), out170 = mkdtempSync(join(tmpdir(), "comm-attack-subagent-start-out-"))
+	atExit(() => { for (const d of [r170, out170]) try { rmSync(d, { recursive: true, force: true }) } catch {} })
+	mkdirSync(join(r170, ".comm"), { recursive: true }); mkdirSync(join(r170, "app"), { recursive: true }); mkdirSync(join(out170, "kit"), { recursive: true })
+	const sess170 = join(out170, ".claude", "sessions"), SID170 = "17017017-2222-3333-4444-555555555555", fake170 = join(out170, "claude")
+	mkdirSync(sess170, { recursive: true }); symlinkSync("/bin/sh", fake170)
+	writeFileSync(join(r170, "app", "R170.md"), "# r\n")
+	writeFileSync(join(r170, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" } }))
+	execFileSync("node", [join(PKG, "install.mjs"), r170], { stdio: "pipe" })
+	// both once-per-version notes due: y.1's entry for this project's bus, and y.2 above it
+	writeFileSync(join(out170, "kit", "CHANGELOG.md"), `# notes\n\n## y.2 — bus print \`${"e".repeat(12)}\` — 2026-12-20\n\n- y.2's\n\n## y.1 — bus print \`${"d".repeat(12)}\` — 2026-12-19\n\n- y.1's\n`)
+	const instF170 = join(r170, ".comm", "INSTALLED.json")
+	writeFileSync(instF170, JSON.stringify({ ...JSON.parse(readFileSync(instF170, "utf8")), label: "y.1", from: join(out170, "kit") }))
+	const env170 = { ...process.env, HOME: out170, CLAUDE_COMM_RUNTIME: join(out170, "runtime"), CLAUDE_PROJECT_DIR: r170 }
+	delete env170.CLAUDE_COMM_AGENT
+	const tp170 = join(out170, `${SID170}.jsonl`), subs170 = join(out170, SID170, "subagents"), stub170 = join(r170, ".claude", "comm-hook.mjs")
+	mkdirSync(subs170, { recursive: true })
+	writeFileSync(tp170, "\n")
+	const marks170 = [".seen-root", ".update-seen"].map((f) => join(r170, ".comm", f))
+	const left170 = () => { try { return readdirSync(join(r170, ".comm", "inbox", "leader")).filter((f) => f.endsWith(".json")).length } catch { return 0 } }
+	const rows170 = () => { try { return readFileSync(join(r170, ".comm", "handoff", "leader.log"), "utf8").split("\n").filter((l) => l.includes('"event":"start"')).length } catch { return 0 } }
+	// the fake claude writes its own session file, as the runtime does before SessionStart: its pid is known only inside the fire
+	const plant170 = join(out170, "plant.mjs"), pl170 = join(out170, "payload.json")
+	writeFileSync(plant170, `import { readFileSync, writeFileSync } from "node:fs"\nconst pp = process.ppid, t = readFileSync("/proc/" + pp + "/stat", "utf8")\n` +
+		`writeFileSync(${JSON.stringify(sess170)} + "/" + pp + ".json", JSON.stringify({ pid: pp, procStart: t.slice(t.lastIndexOf(")") + 2).split(" ")[19], sessionId: ${JSON.stringify(SID170)}, cwd: ${JSON.stringify(r170)}, kind: "interactive" }))\n`)
+	const start170 = (payload) => {
+		for (const f of marks170) rmSync(f, { force: true })
+		rmSync(join(out170, "runtime"), { recursive: true, force: true })
+		for (const f of readdirSync(sess170)) rmSync(join(sess170, f), { force: true })
+		writeFileSync(join(subs170, "agent-a17.jsonl"), "\n")   // the sub-agent at work: its last row, now
+		if (!left170()) execFileSync(process.execPath, [join(r170, ".comm", "bin", "comm.mjs"), "send", "leader", "--ref", "R170.md"], { cwd: join(r170, "app"), stdio: "pipe", env: env170 })
+		const armed = left170() === 1, before = rows170()
+		writeFileSync(pl170, JSON.stringify({ session_id: SID170, transcript_path: tp170, cwd: r170, hook_event_name: "SessionStart", source: "compact", agent_type: "general-purpose", ...payload }))
+		const r = spawnSync(fake170, ["-c", `${process.execPath} ${plant170} && ${process.execPath} ${stub170} session-start < ${pl170}; exit $?`], { cwd: r170, encoding: "utf8", env: env170 })
+		let text = ""
+		try { text = String(JSON.parse(r.stdout).hookSpecificOutput.additionalContext) } catch {}
+		return { armed, exit: r.status, bytes: r.stdout.length, err: r.stderr.trim().slice(0, 160), mail: text.includes("R170.md"), intro: text.includes("You are 'leader', the LEADER"), note: text.includes("Claude Toolbox is now y.1"),
+			left: left170(), marks: marks170.filter((f) => existsSync(f)).length, rows: rows170() - before, registered: existsSync(join(out170, "runtime", "claude-comm", "sessions", `${r.pid}.json`)) }
+	}
+	const g170 = { sub: start170({ agent_id: "a2f9a105e9586186f" }), own: start170({}), emptyId: start170({ agent_id: "" }), nullId: start170({ agent_id: null }) }
+	const whole170 = (x) => x.armed && x.exit === 0 && x.err === "" && x.mail && x.intro && x.note && x.left === 0 && x.marks === 2 && x.rows === 1 && x.registered
+	const ok170 = { subHearsNothing: g170.sub.armed && g170.sub.exit === 0 && g170.sub.bytes === 0, subDrainsNothing: g170.sub.left === 1, subMarksNothing: g170.sub.marks === 0,
+		subIsNoStart: g170.sub.rows === 0 && !g170.sub.registered, subLeavesItsLine: /^claude-comm: a sub-agent's session start \(agent_id in its payload\)/.test(g170.sub.err),
+		ownBesideASubAgentIsWhole: whole170(g170.own), emptyIdIsTheAgent: whole170(g170.emptyId), nullIdIsTheAgent: whole170(g170.nullId) }
+	check("A170 a sub-agent's compaction is not its agent's start: nothing said, drained, marked or recorded - and the agent's own, beside that sub-agent, is whole",
+		Object.values(ok170).every(Boolean), `${Object.entries(ok170).map(([k, v]) => `${k}=${v}`).join(", ")}; ${Object.entries(g170).map(([k, v]) => `${k} -> ${JSON.stringify(v)}`).join("; ")}`)
 }
 
 finish(null)

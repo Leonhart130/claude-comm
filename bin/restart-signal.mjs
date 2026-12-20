@@ -8,7 +8,7 @@
  *
  * WHY THIS FILE EXISTS. `bin/ledger.mjs` asks whether the fifteen minutes after a restart
  * cost us a defect, and it cannot answer, because at the `SessionStart` hook a relaunch
- * and a cold start are THE SAME EVENT. Measured 2026-09-04: the `~/Dev/work` leader was
+ * and a cold start are THE SAME EVENT. Measured 2026-09-04: the `~/Dev/mira` leader was
  * restarted deliberately by his owner — the cleanest reboot available — and the ledger
  * filed it as cold, because `prev_session` was null because nothing carried it across.
  * The reboot arm was not under-filled, it was UNREACHABLE. `FINDINGS.md#reboot-signal`.
@@ -60,7 +60,7 @@ import { bootId, lookup, processState, sessionPid, startTimeOf } from "./session
 const SCHEMA = 1
 // A default, and named as one. A restart driven by a program takes seconds; one driven by
 // a human hand — which is every restart this project has actually observed — takes as long
-// as the human takes. Be exact about what this bounds, in the ~/Dev/work leader's words:
+// as the human takes. Be exact about what this bounds, in the ~/Dev/mira leader's words:
 // **it does not bound staleness on disk, it bounds how long a human may take.** Two sessions
 // with identical hygiene land in different arms because one owner answered a message faster.
 // That is a real cost of this design, it is not fixable by choosing a bigger number, and it

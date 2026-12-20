@@ -18,7 +18,7 @@
  * the STUB's own location (import.meta.url), so nothing breaks if the project is
  * moved, cloned, or a hook is invoked from a subdirectory.
  */
-import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, renameSync, unlinkSync, readdirSync, readlinkSync, realpathSync, lstatSync } from "node:fs"
+import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, renameSync, unlinkSync, readdirSync, readlinkSync, realpathSync, lstatSync, statSync } from "node:fs"
 import { join, dirname, resolve, sep, relative, basename } from "node:path"
 import { fileURLToPath } from "node:url"
 import { randomBytes, createHash } from "node:crypto"
@@ -109,7 +109,7 @@ function canonPath(p) {
 /**
  * `--add-agent <name>[=<dir>]`, repeatable — SETTING UP A NEW EXPERT IN ONE COMMAND.
  *
- * Asked for by the owner on 2026-09-05, from the shape of the real problem: `~/Dev/work`
+ * Asked for by the owner on 2026-09-05, from the shape of the real problem: `~/Dev/mira`
  * grew from two experts to five, and every one of them cost the same three manual steps —
  * hand-edit a JSON roster, remember to re-run this installer, create the directory. The
  * middle step is the one that gets forgotten, and the first is the one that is dangerous:
@@ -376,6 +376,18 @@ if (process.argv[2] !== "session-start") {
 let raw = ""
 try { raw = readFileSync(0, "utf8") } catch {}
 
+// A SUB-AGENT'S COMPACTION IS NOT THIS AGENT'S START (\`FINDINGS.md#subagent-start\`, A170). Claude Code runs these hooks when a
+// SUB-AGENT's context is compacted too, with the SESSION's transcript_path: the agent's waiting mail was rendered to the sub-agent and
+// drained, its once-per-version notes marked as said, a start logged. Since 2.1.323 that payload carries \`agent_id\` (its changelog),
+// the test post-tool makes above; empty or absent, it is the agent itself. With it nothing is delivered, marked or recorded. The line
+// below goes to the transcript, where no model reads it: it is the proof, on a live session, that the field came.
+let startedIn = ""
+try { startedIn = JSON.parse(raw).agent_id } catch {}
+if (typeof startedIn === "string" && startedIn !== "") {
+	process.stderr.write("claude-comm: a sub-agent's session start (agent_id in its payload), not this agent's: nothing delivered, marked or recorded.\\n")
+	process.exit(0)
+}
+
 // WHAT THE AGENT MUST BE TOLD GOES TO THE BUS, NEVER TO STDERR (2026-09-19). Claude Code files a
 // SessionStart hook's stderr in the transcript and never in the model's context: the bus's own
 // introduction went there, said once, and 2 of ~180 field transcripts carry it, both with an
@@ -439,7 +451,7 @@ try {
 		].join("\\n"))
 	}
 } catch { /* an introduction must never cost a delivery */ }
-	// IS THE LIVE BUS STATE IN THIS PROJECT'S GIT? Measured 2026-09-04: the ~/Dev/work
+	// IS THE LIVE BUS STATE IN THIS PROJECT'S GIT? Measured 2026-09-04: the ~/Dev/mira
 	// leader put his repo under git and wrote a careful .gitignore — against the things he
 	// was thinking about. In his own words, *".comm/ did not exist in my head as a category,
 	// so it did not exist in the file"*, and six files of live state were committed: the
@@ -516,8 +528,8 @@ try {
 	// second half was no. The only thing on the machine that noticed an out-of-date field bus
 	// was the claude-comm leader's own boot, because it scans sibling projects — so a project's
 	// own agents had no signal at all, and updating depended on somebody remembering. The
-	// owner asked for the opposite: *"il faut que l'outil soit facile à mettre à jour chez tous
-	// les agents."* A mechanism, not a person's vigilance.
+	// owner asked for the opposite: the tool must be easy to update for every agent.
+	// A mechanism, not a person's vigilance.
 	//
 	// It reads two small files and spawns nothing: this project's own \`INSTALLED.json\`, and
 	// the source checkout's CHANGELOG heading. It speaks ONCE PER VERSION — the marker holds
@@ -869,7 +881,7 @@ try {
 			}
 			// --pending-auto: what was already waiting in front of this session when it
 			// opened, counted by the ledger itself so there is one implementation of it.
-			// The covariate the ~/Dev/work leader's measurement asked for, and it is HIS
+			// The covariate the ~/Dev/mira leader's measurement asked for, and it is HIS
 			// definition, not the inbox depth I proposed - his session #41 had an empty
 			// mailbox and a 246-line report on disk, so mine would have scored the busiest
 			// boot of his last five as EMPTY. Priced before adopting: 14 of 891 files, 17 ms
@@ -931,8 +943,8 @@ process.exit(0)
 const PRETTIER_IGNORED = [".claude/comm-hook.mjs", ".claude/settings.json", ".claude/skills/claude-comm/SKILL.md"]
 const GITIGNORE_BLOCK = "# claude-comm live state (regenerate with install.mjs)\n.comm/\n"
 // ── THE REFERENCE, GENERATED FROM THE CODE BEING INSTALLED ──────────────────────────────────────────────
-// The owner, 2026-10-24: "tu t'assures également que les experts et leaders, et enfin tous les utilisateurs du projet
-// aient facilement accès à une documentation constamment à jour". Measured that evening: the hand-written docs had
+// The owner, 2026-10-24, asked me to make sure as well that experts, leaders and in the end every user of the project
+// have easy access to documentation that is always up to date. Measured that evening: the hand-written docs had
 // drifted - wake.mjs documented none of its user flags, `who --all` and `comm log` were nowhere. So this section is
 // BUILT, at every install, from each tool's own usage lines (what its --help prints) and from `comm help`, read from
 // the very files written beside it: it cannot describe a version other than the one installed. A92 gates both ends.
@@ -987,7 +999,7 @@ const NOTICE = (here, root) => [
 	"",
 	"**3. The bus does not coordinate LOCAL RESOURCES — if you open one, say where.** Ports, sockets,",
 	"containers, dev servers: nothing here sees them, and two agents in one tree will take the same one",
-	"without either being told. Reported from `~/Dev/work` on 2026-09-04, and it is worth the line because",
+	"without either being told. Reported from a field project on 2026-09-04, and it is worth the line because",
 	"of HOW it fails: three of that project's applications declared port `4173`, and two agents started in",
 	"parallel would have killed each other's server while each read the result as *a broken test, not a",
 	"port conflict* — so both would have searched in the wrong place, separately.",
@@ -1078,8 +1090,8 @@ const NOTICE = (here, root) => [
 	"## Closing yourself when you are done — and the window you must never close",
 	"",
 	"`node .comm/bin/launch.mjs <agent>` opens a **pane beside your own window** (it refuses when it cannot find it), not a separate OS window",
-	"(`--os-window` is the opt-out). The reason is the owner's: *an autonomy design that only ever opens",
-	"fills the screen.*",
+	"(`--os-window` is the opt-out). The reason is the owner's (2026-09-10): a setup that only ever opens windows ends up",
+	"filling the screen.",
 	"",
 	"**So close yourself once your work is written down:** `node .comm/bin/close.mjs`. Run it AFTER the report",
 	"is written and the bell is rung — the file is the artifact, and a window closing hands nothing over. It answers",
@@ -1305,9 +1317,9 @@ function write(path, content, results) {
 // ── 1. the bus itself ───────────────────────────────────────────────────────
 /**
  * WHAT VERSION IS INSTALLED HERE, AND WHAT CHANGED SINCE — and until 2026-09-05 there was
- * no answer to either. Asked for by the owner in the plainest terms: *"il faut que l'outil
- * soit facile à mettre à jour chez tous les agents, avec une notice claire et un patch
- * note."* A field agent had no version, no changelog, and no way to know whether the bus in
+ * no answer to either. Asked for by the owner in the plainest terms: the tool must be easy
+ * to update for every agent, with a clear notice and a patch note.
+ * A field agent had no version, no changelog, and no way to know whether the bus in
  * its project was this morning's or last month's.
  *
  * TWO DIFFERENT QUESTIONS, and they must not share one answer:
@@ -1366,7 +1378,10 @@ function busPrint() {
  */
 function releases() {
 	let text = ""
-	try { text = readFileSync(CHANGELOG, "utf8") } catch { return [] }
+	// A CHANGELOG.md that is not a regular file (a FIFO would make `readFileSync` wait for a writer, and `--check` with it, boot's field row) answers at once:
+	// no entry, which `changelogUnreadable()` says as "exists but no entry could be parsed" (boot-reads-why fix 2). Not part of `busPrint`: it hashes BUS_FILES,
+	// STUB, SKILL, withHooks, hookCommand, NOTICE, shq, canonRoot and two strings, never `releases`.
+	try { if (!statSync(CHANGELOG).isFile()) return []; text = readFileSync(CHANGELOG, "utf8") } catch { return [] }
 	const out = []
 	// On release headings only (round 2, F5): a "## " subheading inside an entry is part of that entry, as the stub reads it.
 	for (const part of text.split(/^## (?=\S+ — bus print `[0-9a-f]{12}`)/m).slice(1)) {
@@ -1390,7 +1405,8 @@ if (ARGV.release) {
 		console.error(`✗ the bus has not changed since ${rs[0].label} (print ${print}) — a release note for identical bytes says nothing`); process.exit(2)
 	}
 	let text = ""
-	try { text = readFileSync(CHANGELOG, "utf8") } catch {}
+	// not a regular file: refused BEFORE the write below, which would wait on a FIFO the way the read did
+	try { if (!statSync(CHANGELOG).isFile()) { console.error(`✗ ${CHANGELOG} is not a regular file - nothing was written`); process.exit(2) } text = readFileSync(CHANGELOG, "utf8") } catch (e) { if (e && e.code !== "ENOENT") { console.error(`✗ ${CHANGELOG} could not be read (${(e && e.code) || e}) - nothing was written`); process.exit(2) } }
 	const head = text.indexOf("\n## ")
 	const preamble = head === -1 ? text.trimEnd() + "\n" : text.slice(0, head + 1)
 	const rest = head === -1 ? "" : text.slice(head + 1)

@@ -64,6 +64,14 @@ already have.
 
 
 
+
+## 2026-12-20.2 — bus print `a754b94b0ce7` — 2026-12-20
+
+- **A sub-agent's compaction no longer takes your mail.** When a sub-agent you launched had its context compacted, the bus could take it for your own restart: your waiting mail was handed to the
+  sub-agent and counted as delivered. Now nothing is handed there. Your own starts and compactions are as before. It needs Claude Code 2.1.323 or later.
+  **If an older letter seems missing:** `node .comm/bin/comm.mjs log` lists what was delivered, and the file each message points at is untouched.
+  **Your project's own `SessionStart` hooks run in that sub-agent too:** one that marks or consumes something should exit when its payload holds a non-empty `agent_id`.
+
 ## 2026-12-20.1 — bus print `d66ed5351d3a` — 2026-12-19
 
 - **A relay that worked no longer says it failed on a loaded machine.** Claude Code writes the first prompt's row only once the session's start hooks have ended; `relay` waited 15 s for it and gave up 0.8 s and 2.6 s too early, the two times it was seen. It now waits up to 45 s. The wait ends on the row, so a relay that works takes no longer.
@@ -444,8 +452,8 @@ already have.
 - **`comm who` says what each session is doing**: `· working`, `· IDLE <n> min`, `· WAITING on a dialog`, or the
   runtime's own word (`· shell`, a session waiting on a background shell). An expert idle for an hour with an empty
   inbox is one waiting for a bell nobody sent.
-- **A missed `--ref` suggests the path you typed, from the project root.** `--ref redaction/X.md` sent to `agence`
-  now answers `found at the project root: pass --ref ../redaction/X.md`, not just a missing file.
+- **A missed `--ref` suggests the path you typed, from the project root.** `--ref reports/X.md` sent to `expert-j`
+  now answers `found at the project root: pass --ref ../reports/X.md`, not just a missing file.
 
 ## 2026-10-24.1 — bus print `66e75cfb08ba` — 2026-10-24
 

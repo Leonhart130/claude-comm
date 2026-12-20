@@ -19,9 +19,9 @@
  *   .comm/relay/<agent>.died.md                                  what the leader is sent when a watcher died without a word
  *
  * WHY THIS EXISTS. The owner, 2026-10-25, through a field leader that hands over at ~150 k tokens and needed him at the
- * keyboard each time (`/clear`, then "hey leader expert"): *"ce truc de se clear et se relancer a l'air très important
- * […] faut que le truc soit adapté à toi en tant que leader expert […] Et il faut également que ça marche bien pour les
- * experts."* The same field measured the cost of his absence: a session that ran on 2 h past its close, at a 386 k median.
+ * keyboard each time (`/clear`, then "hey leader expert"), said that clearing and relaunching oneself looked very
+ * important, that it had to be adapted to that leader as a leader expert, and that it must also work well for the
+ * experts. The same field measured the cost of his absence: a session that ran on 2 h past its close, at a 386 k median.
  *
  * ── HOW, and every part of it was already measured here ─────────────────────────────────────────────────────────
  *

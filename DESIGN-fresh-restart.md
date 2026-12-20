@@ -1,8 +1,8 @@
 # DESIGN — restart a cold, big, idle agent fresh before ringing it
 
 **Status: BUILT 2026-09-13 — rule 7 in `bin/wake.mjs`, gated by A63, with the ring history (`.comm/wake/rings.jsonl`).
-What the build measured, settled and left open: `FINDINGS.md#fresh-restart`.** The owner's answer was "Build it,
-opt-in". Written by the session that measured it, for a session that remembers none of it; the sections below are
+What the build measured, settled and left open: `FINDINGS.md#fresh-restart`.** The owner's answer was to build it, as an
+opt-in. Written by the session that measured it, for a session that remembers none of it; the sections below are
 the plan as it stood before the build, kept for how the decision was reached. Read `FINDINGS.md#cache-lives-an-hour` and
 `#wake-mid-turn` first; this file does not repeat their tables.
 

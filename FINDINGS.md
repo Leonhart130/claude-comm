@@ -491,7 +491,7 @@ The `▶ NEXT` written for the ledger said: *one JSON line per lifecycle event*.
 defect"*) is a comparison. With no control arm the first reboot arrives against nothing, and the honest
 answer stays UNKNOWN however long the feature runs.
 
-Worse, the confound is already measured: the `~/Dev/work` leader found **four of five defects authored in the
+Worse, the confound is already measured: the `~/Dev/mira` leader found **four of five defects authored in the
 first thirteen minutes of a session** — of *any* session, rebooted or not. So the effect a reboot-only ledger
 would eventually "find" is the effect every session start already has. The comparison is not
 *rebooted-session vs ordinary-session*; it is **reboot-start vs cold-start**, and the cold arm has to be
@@ -695,7 +695,7 @@ profile and by nothing else. Measured on the launched process:
 **So every hook died, and the session ran normally.** No bus, no ledger, no registry entry, no mail delivered
 at any turn boundary — and nothing in the session says so beyond one non-blocking line that scrolls away.
 `install.mjs` generates the field hooks the same way (`node "$CLAUDE_PROJECT_DIR/.claude/comm-hook.mjs"`), so
-`~/Dev/work` and `~/Dev/vega` carry the identical failure.
+`~/Dev/mira` and `~/Dev/vega` carry the identical failure.
 
 ### 🔴 Why this is fatal to the autonomy mandate specifically
 
@@ -706,7 +706,7 @@ delivery, latency and lifecycle taken on a hand-opened terminal would simply not
 
 ### 🔴 CORRECTED 2026-09-05: the fix was written as "a login shell" and that is FALSE here
 
-The `~/Dev/work` leader was told to use window-launching for his own work, applied what this section said,
+The `~/Dev/mira` leader was told to use window-launching for his own work, applied what this section said,
 and measured it failing. He is right, and the reproduction on this machine is two commands:
 
 ```sh
@@ -846,7 +846,7 @@ that resizes, focuses or closes a window writes into what every later window inh
 
 ## `#tier0-calibration` — the tier-0 cap counts bytes; here is what a byte is worth
 
-Prompted 2026-09-04 by the `~/Dev/work` leader, who found the same class of defect in his own instrument and
+Prompted 2026-09-04 by the `~/Dev/mira` leader, who found the same class of defect in his own instrument and
 sent it over. His boot-cost guard converted bytes to tokens with `/4`, reported green six times in a day, and
 on its word he archived ~750 KB and reported the startup falling from ~105 000 tokens to ~80 000. He then
 measured the real turn: **100 725**, against 99 809 / 102 753 / 111 464 before the archiving. **The archiving
@@ -939,7 +939,7 @@ closes the whole family - A18, this, and whatever fires a stub next - and it is 
 
 ## `#reboot-signal` — the reboot arm cannot fill, and the verdict was calling that a sampling problem
 
-Found 2026-09-04 by the `~/Dev/work` leader, against this project's newest instrument, an hour after it
+Found 2026-09-04 by the `~/Dev/mira` leader, against this project's newest instrument, an hour after it
 started recording there — and he was the evidence. The owner restarted him deliberately, at this project's
 request; it is the cleanest reboot available, and the ledger recorded it as:
 
@@ -1009,7 +1009,7 @@ still printing *"last green on these bytes"* — review #3 R1's finding, re-earn
 the ledger's arms inside the gate (3.7 s), and the fingerprint is **enumerated from `bin/` with the two
 non-bus tools named as exceptions**, so a tool added tomorrow is a gate input by default. Armed as R11.
 
-**FIRST REAL USE, 2026-09-04 20:26, and it found the design fact nobody had.** The `~/Dev/work` leader read
+**FIRST REAL USE, 2026-09-04 20:26, and it found the design fact nobody had.** The `~/Dev/mira` leader read
 this, agreed, and armed a note for his own restart within minutes — `--by handoff --ttl 900`, at the **start**
 of his close. A close is boot, STATUS, a commit and a handoff; it does not fit in fifteen minutes. His note
 would have lapsed and his first real reboot would have been filed as a cold start. He read it that way because
@@ -1036,7 +1036,7 @@ it. Read twice, present twice.
 so. Absence is not inaccessibility. A row that cries wolf at every session start is the same defect as a
 silent miss, wearing the opposite face.
 
-**THE SIGNAL CROSSED A REAL RESTART, 2026-09-04 20:44:22 local.** The `~/Dev/work` leader armed the note as
+**THE SIGNAL CROSSED A REAL RESTART, 2026-09-04 20:44:22 local.** The `~/Dev/mira` leader armed the note as
 his last act, his owner relaunched him, and his `SessionStart` hook claimed it:
 
 ```
@@ -1087,7 +1087,7 @@ the telling to me. So the channel ran for one evening on hand-typed `kitten @ se
 
 **It took three uses to produce a false alarm.** The third bell said *"your note expires 20:41:59 (armed
 18:26:59Z + 900s)"*. The note on disk at that moment read `at: 18:30:34Z` — the peer had re-armed twice and
-had 357 seconds left. The tool I had asked (`ledger --root ~/Dev/work`, run 30 s earlier) had answered
+had 357 seconds left. The tool I had asked (`ledger --root ~/Dev/mira`, run 30 s earlier) had answered
 **correctly**; the sentence I typed quoted what I remembered arming.
 
 He caught it and returned my own rule: *"a row that speaks for another tool has to read what that tool
@@ -1354,12 +1354,12 @@ reading our own env would report a session as declared while every real scanner 
 
 ### 2. 🔴 And it was never needed, because identity already resolves without it
 
-Measured on the three live sessions in `~/Dev/work`, mid-work, none of them staged for this:
+Measured on the three live sessions in `~/Dev/mira`, mid-work, none of them staged for this:
 
 | pid | `CLAUDE_COMM_AGENT` | cwd | `comm who` says |
 | --- | --- | --- | --- |
-| 61733 | **none** | `~/Dev/work` | `leader` ✓ |
-| 303652 | **none** | `~/Dev/work/db` | `db` ✓ |
+| 61733 | **none** | `~/Dev/mira` | `leader` ✓ |
+| 303652 | **none** | `~/Dev/mira/db` | `db` ✓ |
 | 307719 | **none** | *(exited between measurements)* | `leader` ✓ |
 
 **Not one declared anything.** `whoami` falls back to the directory, and **delivery never used the variable
@@ -1691,7 +1691,7 @@ produced.
 Updating a field project was already one idempotent command, documented in the notice installed in that
 project. What did not exist was any way for that project to KNOW it was behind. The only thing on this
 machine that detected an out-of-date field bus was the claude-comm leader's own boot, because it scans
-sibling projects — so the update depended on a person noticing. `~/Dev/work` going from two experts to five
+sibling projects — so the update depended on a person noticing. `~/Dev/mira` going from two experts to five
 is exactly the scale at which that stops working.
 
 Three pieces now: `install.mjs --add-agent <name>[=<dir>]` (folder, roster, hooks, inbox — in that order,
@@ -1828,7 +1828,7 @@ fires for everybody is how a real signal gets skipped. Armed as **A44**, whose t
 
 ## `#stale-ref` — a pointer at a file you did not write for this message, and the limiter I nearly shipped
 
-Asked for by the `~/Dev/work` leader on 2026-09-06, from a defect he committed himself and caught by luck a
+Asked for by the `~/Dev/mira` leader on 2026-09-06, from a defect he committed himself and caught by luck a
 minute later: the substance went into `--note`, the `--ref` pointed at a file holding the previous day's
 verdict, and the bus carried it without a word. The recipient would have opened something it had already
 read and hunted for what was meant.
@@ -1968,7 +1968,7 @@ succeeded.
 
 ### The witness, which is what the field asked for
 
-The `~/Dev/work` leader had opened all five of his windows by hand, and said why: *"I do not dare depend on
+The `~/Dev/mira` leader had opened all five of his windows by hand, and said why: *"I do not dare depend on
 a mechanism I have no witness for."* Circular, as he noted, and it was this repo's job to break the circle.
 Launched 2026-09-07 through `.comm/bin/launch.mjs` into a throwaway project:
 
@@ -2001,8 +2001,8 @@ until a launch was actually attempted rather than designed.
 `kitten @ send-key --match id:2 down enter` returned **exit 0 and did nothing** — the silent-discard trap
 already recorded for `send-text`, now measured for `send-key` too. The prompt was answered ~3 minutes later
 by the OWNER, and the registry entry is timestamped after his message, not after my keystroke. **The
-owner's own question — "do you want me to confirm?" — is the finding: the launch needed a human, and that
-is the thing the mandate has to solve.**
+owner asked whether they should confirm it, and that question is the finding: the launch needed a human, and
+that is the thing the mandate has to solve.**
 
 ⭐ And the probe nearly lied in the other direction: an empty registry after the launch reads exactly like a
 dead hook. It was a blocking dialog. **A negative that is never inspected is a conclusion, not a
@@ -2430,8 +2430,8 @@ the other forbade**, and neither was wrong about its own property.
 
 ### What A21 is actually for, which is what decided the amendment
 
-A21 exists because the owner asked for *"performant, compact and secure by default"* and worried about
-leaks. The honest answer was that a leak is **architecturally** impossible in a process that starts, does
+A21 exists because the owner asked (2026-08-05) for a bus that is performant, compact and secure by default,
+and worried about leaks. The honest answer was that a leak is **architecturally** impossible in a process that starts, does
 file I/O and exits in 61 ms — and that this stops being true the moment someone adds a daemon, a timer or a
 watcher. **The property is "the bus cannot become a daemon". It was never "the bus is one file".** The
 filename was the implementation of the check, and the check had quietly become the property.
@@ -2530,8 +2530,8 @@ opened an OS window, and a split launched from a session sitting in tab 1 landed
 
 🔴 **And the failure mode is the expensive one — it does not look like a failure.** The window IS created,
 an id IS returned, the mark IS set, the agent starts and works. Only the *placement* is wrong, and placement
-is the entire reason the split exists: the owner asked for it because *"un environnement intense et autonome
-risque d'avoir beaucoup de fenêtres"*. **A leader launching four experts while windows come and go around it
+is the entire reason the split exists: the owner asked for it (2026-09-10) because an intense, autonomous setup
+risks ending up with many windows. **A leader launching four experts while windows come and go around it
 is exactly the case where "active" is wrong**, and exactly the case this launcher was built for.
 
 🟢 **Fixed by naming the tab through a window we resolved ourselves:** `--match window_id:<caller>`. The
@@ -2567,8 +2567,8 @@ mysterious — and the author being exempt from his own tool is `LESSONS.md` for
 
 ### 2026-10-24 — "the honest fallback" was the owner's tab, and this repo's own suite split it
 
-The owner: *"à chaque fois, ça divise la fenêtre qui est focus … fais en sorte que ça divise seulement la tienne"*.
-Two causes, both "the ACTIVE tab" again. A51 and A58 opened their panes with **no `--match` at all**. And
+The owner reported that every time, a pane split the window that had the focus, and told me to make it split only
+mine. Two causes, both "the ACTIVE tab" again. A51 and A58 opened their panes with **no `--match` at all**. And
 `launch.mjs` used the caller only when it resolved as a window's FOREGROUND process, so an ancestor-resolved caller
 (the same window, one hop down) fell through to "kitty's default", which is the tab the owner is looking at. ⇒ Either
 resolution places the pane (`close.mjs` keeps refusing the ancestor answer: who may ACT is its question, not where).
@@ -2578,8 +2578,8 @@ three trees (foreground, shell only, no window); ⑤ proves `--match` beats focu
 Mutated 3/3, each reddening its own condition. ① had to show a window: with none, the new refusal fired first and ①
 read it as the id refusal, which is red for the wrong guard (form B), caught on the first run.
 
-**Then the owner, the same evening: *"t'as besoin d'ouvrir ces 50 fenêtres … visuellement c'est vraiment
-dérangeant."*** Measured by polling every socket through one suite: **11 windows, 9 split into the session's own
+**Then the owner, the same evening, asked whether I needed to open those 50 windows, and said that visually it
+was really disturbing.** Measured by polling every socket through one suite: **11 windows, 9 split into the session's own
 window**. A mutation batch or a boot control multiplies that. All are needed (the only proof the launcher and the
 closer work in a real kitty), but none needs to be SEEN. So `bench()` opens ONE minimized OS window whose process is a
 fake `claude` running a job loop, and `benchRun()` runs a command from inside it: the launcher finds the bench as its
@@ -2706,9 +2706,9 @@ would have worked (A49), on the author of A49.
 
 ## `#overflow-drained-unseen` — the notice showed 8 messages and acknowledged 100
 
-**Measured 2026-09-13**, by a load test written for the owner's question — *« imaginons qu'on tourne avec 4
-voir 5 agents pendant plusieurs heures et que vous échangiez beaucoup, l'inbox a pas de soucis elle saturera
-pas ? »* A leader and five experts on the real bus files and the real hook path, history seeded to 50 000:
+**Measured 2026-09-13**, by a load test written for the owner's question: with 4 or even 5 agents running for
+several hours and exchanging a lot, does the inbox hold, or does it saturate?
+A leader and five experts on the real bus files and the real hook path, history seeded to 50 000:
 
 | history | hook delivery | `send` | `comm sent` | `log.jsonl` + `delivered/` |
 | --- | --- | --- | --- | --- |
@@ -2971,8 +2971,9 @@ types nothing; `send done` then close makes the bell ARRIVE. Mutated 2/2 (no rin
 
 ## `#close-after-the-turn` — the window vanished mid-paragraph, so the owner read "closed before it finished" (2026-10-24)
 
-**The owner, 2026-09-26, through atlas's leader:** *"j'ai un peu l'impression que tu ferme les agents avant qu'ils aient
-fini ? … je veux le voir avoir fini son report et 1-2secs après tu ferme sa fenêtre"*. Measured in atlas's tree that day:
+**The owner, 2026-09-26, through atlas's leader,** had the impression that agents were being closed before they had
+finished, and set the rule: they want to see the agent having finished its report, and its window closed 1 to 2 seconds
+after that. Measured in atlas's tree that day:
 four experts closed **4.0 to 11.0 s** after their final bell, all four finished and unforced. They HAD finished, but the
 expert runs `close.mjs` inside its own turn, so each window vanished while its last answer was still being written.
 That brief sat unanswered for four weeks at the repo root, a place no boot row reads.
@@ -3112,7 +3113,7 @@ the substring `comm-hook` also matched a person's `my-telecomm-hook.sh` and dele
 
 20 random 100 KB files: 18 refused by rule 5 (two letters). latin1 makes 0x80-0xFF printable, so the ≥ 4 filter
 filters nothing. And a word glued to a letter-valued CRC byte passes. The remedy changes what the rules mean in a
-binary, rule by rule, and that choice is the owner's. **Asked 10-25 with three options, he chose "ignore the short words":**
+binary, rule by rule, and that choice is the owner's. **Asked 10-25 with three options, the owner chose to ignore the short words:**
 in a binary (a NUL, no UTF-16 BOM), a rule of fewer than 4 letters is not applied. Of his 15 rules, that is rule 5 alone
 (3 letters by `lettersOf`; it carries a character class). Measured on the same 20 random 100 KB files: 20 refused before,
 **0 after**. Text keeps every rule. A85 adds a short rule: in an image it passes, in text it is refused, and 100 KB of
@@ -3142,9 +3143,9 @@ brief, and names the oldest first. The suite removes its own runtime dir.
 
 ## `#docs-from-code` — the docs drifted, and nobody was ever told what changed (2026-10-25)
 
-**The owner, 2026-10-24:** *"tu t'assures également que les experts et leaders, et enfin tous les utilisateurs du projet
-aient facilement accès à une documentation constamment à jour … pour savoir tout ce qu'ils peuvent faire avec l'outil et
-comment."* Measured that evening against the generated field docs (`.comm/README.md`, the per-role skill): `wake.mjs`,
+**The owner, 2026-10-24,** asked me to make sure as well that experts, leaders and in the end every user of the project
+have easy access to documentation that is always up to date, so that they know everything they can do with the tool and
+how. Measured that evening against the generated field docs (`.comm/README.md`, the per-role skill): `wake.mjs`,
 the ring command, documented 0 of its user options. `who --all`, `comm log`, `close --dry-run`, `launch --print` and
 `--minimized` were nowhere. Each tool's own header usage lines missed some options too, and `ledger` left 19 of its
 record options unnamed. And **no field agent was ever told what a release changed**: the update notice speaks only when a
@@ -3219,7 +3220,7 @@ numbers: that is the threshold the proposal in `STATUS.md` still needs.
 
 ## `#fresh-restart` — a cold, big, idle agent is cleared before its ring: what was measured before building it
 
-**2026-09-13, built on the owner's "Build it, opt-in"** (`DESIGN-fresh-restart.md`, `#cache-lives-an-hour`). Rule 7
+**2026-09-13, built on the owner's answer, to build it as an opt-in** (`DESIGN-fresh-restart.md`, `#cache-lives-an-hour`). Rule 7
 in `bin/wake.mjs`, gated by A63, the ring history beside it.
 
 ### What a fresh start costs — the threshold, measured
@@ -3767,15 +3768,15 @@ Claude Code now does natively (`#native-path`). Revisit if transcripts show agen
 
 ## `#dormant-field` — a field the owner put to sleep gates only on its tool (2026-09-19)
 
-The owner, 2026-09-19: *"je n'ai pas lancé work depuis pas mal de temps et je compte pas le faire, le jour où ce
-sera nécessaire on verra ensemble, tant qu'il a l'outil à jour c'est ce qui compte."* `field:work` had been
+The owner, 2026-09-19, said they had not launched work for quite a while and did not intend to; the day it becomes
+necessary, the owner and I look at it together; as long as it has the tool up to date, that is what counts. `field:work` had been
 acknowledged at every close for two gone-holder `zz-` claims that nobody may now release — the one cause review #11
 R4 put back on the gate because they were releasable. His decision removes the "releasable": acting in that tree is
 off until he wakes it.
 
 `FIELDS.json` (tracked) names a dormant field with **who decided and why**, printed in its row. In that row, gone-
 holder claims and mail waiting for a relaunch are shown `◦` and do not gate; drift, a stale bus, mail nothing can
-deliver, two sessions on one inbox and anything unreadable still do — *"l'outil à jour"* is exactly those. A
+deliver, two sessions on one inbox and anything unreadable still do — the tool being up to date is exactly those. A
 `FIELDS.json` that exists and cannot be read makes nothing dormant and every field row says so. Armed in
 `boot --prove-red` (one variable against the gone-claim arm: the file; then drift under dormancy stays RED).
 
@@ -4107,9 +4108,9 @@ under way, which lists it and ends (`--dry-run` says so). The hook's own line go
 
 **Asked by the owner through rigel's leader** (letters `…auto-relais.md` 18h41 and `…auto-relais-experts.md` 20h0x,
 `exchange/field/in/`): the field hands its leader over at ~150 k tokens (a Stop hook), and each handover needed him to
-type `/clear` then "hey leader expert". In his words: *"ce truc de se clear et se relancer a l'air très important […] Et il
-faut également que ça marche bien pour les experts."* To me, the same evening: *"c'est très important pour son travail
-[…] j'aimerais que tu traites ça en priorité."* The shape was already settled in `DESIGN-autonomy.md` (09-04: `/clear`
+type `/clear` then "hey leader expert". The owner said that clearing and relaunching oneself looked very important, and
+that it must also work well for the experts. To me, the same evening, they said it was very important for that leader's
+work and asked me to treat it as a priority. The shape was already settled in `DESIGN-autonomy.md` (09-04: `/clear`
 typed into the window, not a relaunch), and most parts were already measured. **Measured tonight, before building,
 on Claude Code 2.1.310, a real session in a minimized window (Haiku 5.5):**
 
@@ -4170,7 +4171,7 @@ again as the turn's last act. A95's `mail` leg, one message in the inbox and not
 anything else that resumes the turn - their expert idled at 192 k until its leader typed `/clear` by hand (14h17).
 
 **10-30: a relay that did not happen is now SAID to the agent, once, at a Stop of the session that armed it.** Work's
-`agence`, 22h04, read in its transcript: armed at 300 k; work's own 150 k Stop hook (in the leader's
+`expert-j`, 22h04, read in its transcript: armed at 300 k; work's own 150 k Stop hook (in the leader's
 `settings.local.json`, so it runs in the experts too, `#settings-inheritance`) blocked that turn's end; the turn resumed;
 the watcher recorded the cancel 252 ms later; and the agent told its leader *"le relais que j'ai armé suit son cours"*
 and sat idle. Its leader found it five minutes on and fixed its hook (never block an expert's session); re-armed, the
@@ -4210,7 +4211,7 @@ the config's when given (it ARMED, exit 0); the config's replace the flags (no f
 
 ## `#enter-in-the-paste` — a long text and its Enter read in one chunk are a paste, and nothing is submitted (2026-11-02)
 
-**The field case.** work's `recherche` relayed itself at 02:16Z on 11-02 (its 15th relay since 22:32Z): `/clear` proved
+**The field case.** work's `expert-h` relayed itself at 02:16Z on 11-02 (its 15th relay since 22:32Z): `/clear` proved
 302 ms later, the prompt (270 characters, accents) typed, then `refused: … no user row carrying it reached the new
 transcript within 15 s`. The screen showed the prompt WHOLE in the box, unsent; the new transcript held only the
 `/clear`. And then nothing could reach it: `wake` refused (*text on its input line*, rule 8, rightly), the project's guard
@@ -4262,11 +4263,12 @@ reading the box.
 ## `#pairs` — two experts may write to each other, inside a pair the leader opened, until it ends (2026-11-02)
 
 **Asked by the owner through work's leader** (11-01 01h20, `exchange/work-leader/in/…-12-canal-entre-deux-experts.md`):
-*"Je pense que ce serait bien qu'il y ait cette capacité sur Claude-comm, t'en penses quoi ? […] c'est rare ici […] mais ça
-peut arriver."* The case: `recherche` analysed sites one by one, `automatisation` scripted the mechanical gestures of that
+the owner told it they thought it would be good for claude-comm to have this capacity, and asked what it thought; the
+need is rare there, they added, but it can happen.
+The case: `expert-h` analysed sites one by one, `expert-i` scripted the mechanical gestures of that
 analysis, and each round of "your script misses on this site" → fix → rerun was two hops through the leader - a leader
-turn each (its whole window re-read), and a wait for that turn's end. On 11-02 the owner, to me: *"si c'est bon, tu la
-traites"*.
+turn each (its whole window re-read), and a wait for that turn's end. On 11-02 the owner told me to handle it if it
+was good.
 
 **My view, given before building: yes, in the shape work's leader proposed** - it keeps the star's reason and removes only
 the hop. The reason (README "Topology is enforced, not documented") is that nothing may coordinate off the board. So:
@@ -4313,11 +4315,11 @@ Named, not fixed.
 ## `#relay-due` — the relay's trigger moves into the bus: past an "at", the turn end is held until it is armed (2026-11-02)
 
 **Asked by the owner through work's leader** (11-02 21h52, `exchange/work-leader/in/…-14-declencheur-du-relais.md`, and its
-21h57 correction): *"est-ce que ça devrait être Claude Comm qui devrait développer ça ?"*. `relay.mjs` said "No trigger"
+21h57 correction): the owner asked whether claude-comm should be the one to develop this. `relay.mjs` said "No trigger"
 since 10-25: when to hand over was the agent's, or its project's hook. **Three measured reasons it was the wrong side:**
 (1) two field projects already carried copies of the same Stop hook, and each project that launches experts would write
 it again; (2) the two pieces got in each other's way when they ignored each other - 10-30, that hook blocked a turn end
-3 s after the relay was armed, and the relay cancelled (`exchange/work-leader/out/…-8-le-relais-d-agence-annule.md`);
+3 s after the relay was armed, and the relay cancelled (`exchange/work-leader/out/`, letter 8);
 (3) 11-02 evening an expert wrote its handoff twice without arming, sure it had relayed - its threshold was a sentence
 in its brief, and the project's own guard was silently off in every sub-folder (their correction: it exited before
 reading its own `--expert` flag; three experts finished at 176-227 k with no message).
@@ -4350,13 +4352,13 @@ dropping `at > 0` changed nothing there - what it guards is a NEGATIVE "at", whi
 is the mail's delivery path): real sessions, delivered at the turn boundary and logged `via=hook`; hook removed, the mail
 stays. Release `2026-11-02.3`.
 
-**In the field the same evening, measured by work** (its 23h02 letter, `…-17-seuils-poses.md`): `"agence": {"at": 140000}`,
+**In the field the same evening, measured by work** (its 23h02 letter, `…-17-seuils-poses.md`): `"expert-j": {"at": 140000}`,
 `"*": {"at": 150000}`, its leader `"at": 0`; `relay-due.mjs` on a live expert read 83 k, under 140 k; on a REAL 227 k
-transcript, HOLD at 150 k under `"*"` and at 140 k under `agence`. Its own Stop guards are removed from four experts. It
+transcript, HOLD at 150 k under `"*"` and at 140 k under `expert-j`. Its own Stop guards are removed from four experts. It
 KEEPS its `PostToolUse` one, and the reason is a measurement: its overflows come MID-turn (an expert relayed at 180 k,
 then 297 k, in the middle of a file; turns often run past 60 k), and this one speaks only at a turn's end.
 
-**The middle of a turn, built the same night at the owner's word** (*"tu peux le faire maintenant tant qu'on y est"*;
+**The middle of a turn, built the same night at the owner's word** (it could be done now, while we were at it;
 `2026-11-02.4`): after a tool call, past the "at", **advice in the model's context, never a block** (*RELAY SOON*: finish
 the task in hand, start no other, hand over), once per 25 k, silent while a relay is armed - the same reading as the
 hold. **Its step has its own key in the same file**: a notice does NOT silence the hold, which stays the backstop for an
@@ -4453,8 +4455,8 @@ tree at 21:22, before the gates; the bytes were the ones gated after (my reinsta
 
 ## `#relay-guard` — the fields' handoff tool comes into the bus: a declared handoff, checked by it (2026-11-05)
 
-**The owner, 11-05**, about the handoff tool work's leader runs: *"claude-comm est devenu une toolbox aujourd'hui. Et
-moi je veux que ce soit toi qui gères tous les outils."* Measured before designing anything, across `~/Dev`:
+**The owner, 11-05**, about the handoff tool work's leader runs, said that claude-comm had become a toolbox,
+and that they want me to be the one who manages all the tools. Measured before designing anything, across `~/Dev`:
 
 - **The trigger**, `outils/relais-150k.mjs` (a Stop hook past 150 k, once per 25 k, a PostToolUse `--expert` variant, an
   unwired `--pre`): written by rigel's leader (10-26, its `--pre` checked by a second reading, 800b445), copied by work
@@ -4515,8 +4517,8 @@ protocol: proposed by letter with the exact declaration, measured equal on its t
 
 **The switch, measured (2026-11-05 18h).** work's leader applied it at 01h14 and was **refused by auto mode's classifier
 as "Self-Modification"**: removing a relay hook from one's own settings is self-modification, whoever proposed it. It did
-not work around it and asked the owner. The owner then gave the yes to me, for three fields: *"je préfère que tu t'en
-occupes, t'as mon oui pour les trois projets"*. Applied from here, every file backed up first and round-tripped
+not work around it and asked the owner. The owner then gave the yes to me, for three fields: they preferred that I take
+care of it, and I had their yes for the three projects. Applied from here, every file backed up first and round-tripped
 (`JSON.stringify(…, 2)` reproduced each byte for byte, so only the intended keys moved): three `config.json` (work's
 leader; capella's leader and one expert; rigel's leader, its guard KEPT, and 5 experts whose guard the declaration
 replaced), ten `settings.local.json`, **15 hook entries** removed and the 4 unrelated hooks beside them kept; the installer
@@ -4972,7 +4974,7 @@ session left its `<pid>.json` behind (normal exits, 5 of 5, removed theirs) - so
 | 🟢 5 | `EPERM` counted as alive | now refused: a pid this user cannot signal, in this user's 0700 session directory, is a pid recycled away from a dead session. A torn `<pid>.json` (the runtime rewrites it IN PLACE around SessionStart) gets one retry, and if still unreadable is named as such, never as a hand-fire |
 | 🟢 6 | A29's registry half was masked by its own first arm (the `stop` wrote an entry with the same transcript) | A29 now asserts the entry is the START's (`source: "startup"`) |
 
-**Mutation, `test/mutate.mjs` (new, built for the owner's "faster, still reliable"), 3 wide, 11 runs in 238 s:**
+**Mutation, `test/mutate.mjs` (new, built for the owner's request of 09-27, tests faster and still reliable), 3 wide, 11 runs in 238 s:**
 
 | mutant | suite | the row that moved |
 | --- | --- | --- |
@@ -5272,9 +5274,9 @@ it did not print); re-run with the exit printed.
 ## `#left-in-the-box` — the bus's own text stayed in a leader's box, and every path took it for a person's (2026-11-08)
 
 **The field case** (work's letters 40 and 41, re-measured here in its logs). Its leader slept from 04:07 to 13:04 local, an
-expert waited on its verdict from 05:30, and the team was not restarted at 05:00 as the owner had asked: *"C'était un message du
-bus de communication qui avait été écrit mais qui n'avait pas été envoyé [...] Il faut que ça affecte ni toi, ni un de tes
-agents à l'avenir. Sous aucune forme."*
+expert waited on its verdict from 05:30, and the team was not restarted at 05:00 as the owner had asked. The owner said
+what it was, a message of the communication bus that had been written but not sent, and set the rule: this must affect
+neither that leader nor any of its agents in the future, in no form.
 
 | when (Z, 11-08) | what | where it is written |
 | --- | --- | --- |
@@ -5283,7 +5285,7 @@ agents à l'avenir. Sous aucune forme."*
 | 02:56:28, 03:02:00 | two messages to an idle leader, and no ring recorded: refused, and a refusal was not recorded | `log.jsonl`, `rings.jsonl` |
 | 03:00, 03:07 | its relay refused: *the input holds more than one line of text*; the screen record shows a bell's last lines in the box | its transcript, a `cat` of the record |
 | 04:02 | its timer's ring refused: *a person typing, or a draft left there* | `journalctl` |
-| 12:04 | the owner clears the box and types: *"Pourquoi vous bossez pas ?"* | its transcript |
+| 12:04 | the owner clears the box and asks why nobody is working | its transcript |
 
 **The cause, and what is measured of it.** Three defects in a row, each sufficient to make the next one matter:
 
@@ -5390,8 +5392,8 @@ Run on the code before: 0 of 6. **So the replay reddens for the field's defect, 
 
 ## `#teams` — the star becomes optional: a chief and its experts, declared once (2026-11-08)
 
-**The owner, through work's leader (letter 42):** *"Il faut que toi, tu supervises l'entièreté du projet et pas tous les messages un par un. [...] Je veux
-une structure efficace à 3 niveaux [...] ça peut également être 4 niveaux."* Measured in that field on 11-07 and 11-08: a pair dies at 24 h with no signal, and three
+**The owner, through work's leader (letter 42),** set the rule: that leader must supervise the whole project, not every message one by one; they want
+an efficient structure with 3 levels, and it may also be 4 levels. Measured in that field on 11-07 and 11-08: a pair dies at 24 h with no signal, and three
 of a chief's were dead for two days; each opening rings both ends, so opening them all (153) would ring each agent 17 times; an expert's `done` came to the leader 28 times
 against 1 to its chief; a chief's day was 0 messages to its experts and 12 from the leader. His three decisions: letter 45.
 
@@ -5428,7 +5430,7 @@ the opener's minute, the leader's pair, two chiefs at once, delivery to a chief 
 
 ## `#teams-b` — who opens and closes, inside what room, and a closed agent reopened by its mail (2026-11-08)
 
-**Work's leader, for the owner (letters 38, 44, 48):** nothing checked who launches, only its instructions forbade it; a chief's relay sentence sat unsent in its box and held 329 MB and a place until the owner closed it by hand at 00h50 (*"pourquoi le bus ne laisse pas fermer la fenêtre d'un autre?"*); its review counted 13 chiefs reopened by hand for one Monday, so it wrote "a chief stays open until its chain is done", memory held all night.
+**Work's leader, for the owner (letters 38, 44, 48):** nothing checked who launches, only its instructions forbade it; a chief's relay sentence sat unsent in its box and held 329 MB and a place until the owner closed it by hand at 00h50 (and asked why the bus does not let one close another's window); its review counted 13 chiefs reopened by hand for one Monday, so it wrote "a chief stays open until its chain is done", memory held all night.
 
 **Who asks (`team.mjs`, `callerOf`, `judge`).** The session's own process, never this shell: `who --json` already names every session by what /proc says of IT, so a Bash that moved changes nothing, and it is one implementation of "which process is which agent". **A deviation from what letter 38 asked and STATUS repeated, "proved as close proves it":** `sessionPid() === window.pid` cannot be asked of the caller, because a leader started by hand is not its window's process (measured, `teams-real` r1: window process 2238578, session 2239037). What that test was for, a sub-session speaking for its parent, is answered by a `claude` above it, which is exact. So a caller needs no window. A guard against mistakes, as the "launch" entry is: an agent can edit config.json.
 
@@ -5509,12 +5511,12 @@ the opener's minute, the leader's pair, two chiefs at once, delivery to a chief 
 
 ## `#hidden-head` — the box showed the bell's last lines, and every reader took them for all of it (2026-11-13)
 
-**The field case** (work's letter 64, its `rings.jsonl` read here). Two experts, `commercial` from 20h51 and
-`recherche-commerciale` from 22h34, each in a kitty window of **17 rows**, 103 columns, Claude Code 2.1.323. Their boxes
+**The field case** (work's letter 64, its `rings.jsonl` read here). Two experts, `expert-a` from 20h51 and
+`expert-b` from 22h34, each in a kitty window of **17 rows**, 103 columns, Claude Code 2.1.323. Their boxes
 showed three lines, the end of the bell, from `than asking you for anything`. Work read it as the start erased. The ring
 that keeps looking alternated once a minute for two hours: `erasedOwn:false, presses:1, "somebody started typing"`, then
-`erasedOwn:true, presses:3, mixed`. None rang, until the owner pressed Enter at 23h19. Work called it a new form of letter 41's
-*"sous aucune forme"*, and it is one.
+`erasedOwn:true, presses:3, mixed`. None rang, until the owner pressed Enter at 23h19. Work called it a new form of what the
+owner's rule in letter 41 forbids in any form, and it is one.
 
 **Measured before building.** (1) **Claude Code's own code** (the 2.1.323 binary, read with `grep -b` + `dd`, never `-o` with
 a wide context: `LESSONS.md` §10): the prompt's `maxVisibleLines` is `Math.max(3, Math.floor(rows/2) - rowsAroundInput)` while
@@ -5933,7 +5935,7 @@ reddened by name, 12 survived.**
    `2026-11-21.1`'s leftovers (`#withdraw`, the bench), `#hidden-head`'s - verbatim in `FINDINGS.md#carried`, as open as they were.
 01. **`2026-11-08.1`'s MUTANTS NOT RUN** - an evening he is inactive (his word 11-08). `node test/mutate.mjs
    exchange/WIP-box-mutants.json --jobs N` (45, + A119-A123; 3 h 30 in series, measure a suite's peak before 4 wide). A
-   survivor is an arm to strengthen. Waiting from work: `chef-ventes`'s needs (after 11-22); its recount of 43 came, 3 of 3. Later (its 44):
+   survivor is an arm to strengthen. Waiting from work: `chief-b`'s needs (after 11-22); its recount of 43 came, 3 of 3. Later (its 44):
    `comm remind`, the relay carrying the last reply, `--from` limited to the roster. **Nothing rings me when work writes
    to `in/`**: I asked it to ring at every letter (58).
 0b. **Letters** for altair, deneb and atlas wait for their leaders: `node bin/exchange-bell.mjs --peer <channel> --ref <file>`.
@@ -6017,10 +6019,10 @@ Moved with them, the same close (its items 6 and 7):
 
 ## `#withdraw` — a request its own author could not take back (2026-11-21, work's letter 78)
 
-**What happened in the field (work, 11-16).** At 06h18 work's leader launched `seo`, an expert of `chef-technique`, in
-its chief's place, with a first turn: `launch.mjs` opened `.comm/asked/seo/leader` (A119). `seo` reported to its chief,
-as it should - four `done` to `chef-technique` from 06h42 to 08h20 - and each closed the CHIEF's request, never the
-leader's. The chief then had to close `seo` with `--force` three times (06h50, 07h31, 08h24): `close.mjs` keeps another's
+**What happened in the field (work, 11-16).** At 06h18 work's leader launched `expert-g`, an expert of `chief-a`, in
+its chief's place, with a first turn: `launch.mjs` opened `.comm/asked/expert-g/leader` (A119). `expert-g` reported to its chief,
+as it should - four `done` to `chief-a` from 06h42 to 08h20 - and each closed the CHIEF's request, never the
+leader's. The chief then had to close `expert-g` with `--force` three times (06h50, 07h31, 08h24): `close.mjs` keeps another's
 request (decision 2, work's letter 48). At 08h25 the leader removed the file by hand. No command did it: a request closed
 only by the agent's `done` to that asker, or by that asker closing the window itself.
 
@@ -6237,8 +6239,8 @@ Named: A59 still finds the suite's own window through the product (why it is red
 ## `#more-edge` — 2.1.330 wrote the hidden count into the box's edge, and every reader lost the box (2026-11-23, work's 84-89)
 
 **The field.** 11-22 01h58 → 11-23 01h45, work: a bell, or a relay's first prompt, left typed in an idle agent's box with no
-Enter - `developpeur-sites` 87 min, then `chef-ventes` (three times), `video` (twice, after a relay's `/clear`), `comptable`,
-`juridique` (twice): five agents, the owner the first to see it twice ("Il y a trois textes qui sont bloqués"). Work's leader
+Enter - `expert-c` 87 min, then `chief-b` (three times), `expert-d` (twice, after a relay's `/clear`), `expert-e`,
+`expert-f` (twice): five agents, the owner the first to see it twice (they reported three texts stuck). Work's leader
 pressed Enter by hand each time (allowed by the owner, R1060). `wake.mjs` answered "not rung, its input is not at rest: no
 input box on screen" on a screen that showed the box with the bell in it; the relay "no box was seen within 20 s (a dialog?)".
 Six letters, 84-89, over 25 h with no session here to read them.
@@ -6924,6 +6926,62 @@ named project's bus gives, so it would have typed its sentence, and an Enter, in
 
 **Arm:** A168, the bell run as a child of a process named `claude`. Fake windows; no real second kitty, no real `claude -p`.
 
+## `#bell-read` — the exchange bell rang a session that had already read the letter (2026-12-20)
+
+work's letter 234: it read my letter 232 when it started, at 00h23; the bell for 232 came at 00h29 into the same session and cost it a whole
+turn. The letter itself said "nothing to do".
+
+**Measured on its transcripts** (256, 860 MB, read in memory, nothing copied; row types, tool names, paths and times only):
+
+- 74 bell rows from 11-21 to 12-19; 4 letters written again since; 70 replayed. **14 of 70 rang a session that already held the letter's whole
+  text**, read 41 to 386 s before the bell.
+- All 14 reads are a `Bash` call; the Read tool: 0. The incident's own: `cd <channel> && ls -t … | head -5; echo ---; cat out/<letter>` (the other 13
+  command lines were not read). So the tool's name proves nothing here, and a shell line is not something to parse.
+- What the 14 share: the row that answers the call HOLDS the letter's text. A `sha256sum out/<letter>` made after the bell names the file and holds
+  nothing: not a read.
+- No answer held a letter's text while its call did not name the file (0 of 70).
+
+**The rule, the last gate before the bell types:** a peer with ONE session, that printed this very text since the file was last written, in a turn that
+closed, is not rung (exit 3, nothing typed, nothing recorded, "already read at" the call's time; `--force` rings anyway). Everything else rings.
+
+- *Printed this very text* (`alreadyRead`): a tool call stamped after the last write (mtime, or ctime if later) names the file, and its answer, not an
+  error, holds the whole text, as printed or under the Read tool's line numbers.
+- *In a turn that closed* (review 1, its block): an API error, a usage limit and an Esc all read "idle", so a session whose reading turn DIED passed the
+  mid-turn gate and was "already read": the ring that starts it again was refused, and nobody sees that. Only the turn's own `turn_duration` row settles a
+  read. Before it, an error, an Esc or any row that can BEGIN a turn forgets it: a killed session leaves no row, and the close of the turn that follows its
+  resume is not the reading turn's (the check of fix 1: started by another session's message, a scheduled task, a slash command). Two rows are known
+  to come inside a turn and do not: a Stop hook's block (in 10 of 495 closed turns here) and a skill the model opened (44 rows, all after a tool result).
+- Measured on work's 40 transcripts that hold a bell (175 MB): 81 whole reads; 79 settled, 1 forgotten by a compaction, 1 by a `<system-reminder>` row
+  inside its turn (it would ring for nothing; nothing says such a row cannot begin a turn).
+- *One session* (the check of fix 1): the gate chose, for a while, the first session that had not read the file. A `claude -p` the peer starts is on its
+  inbox and in its window: it became the target while the peer was mid-turn, and the bell would have typed into that turn (A64 undone; seen with fakes).
+  So with several sessions the gate is not asked, and the bell does what it did before.
+
+**`--no-ring`:** the writer of a letter that asks nothing says so. The file is checked as ever (its place, its stamps), then exit 3 and nothing
+typed. A flag: the bell never reads a letter's meaning.
+
+**Cost of the read** (the extracted function, 12-20): the tail of the transcript grows 64 KB, 256 KB, 1, 4, 16 MB and stops at the first pass
+whose first row is older than the file. At those 70 bells the transcript written since the letter was 0 B at the median, 278 KB at p90, 2.0 MB at
+most: the first pass decides the median bell. The worst measured: a 15.8 MB transcript read whole for a letter older than the session, 75 ms,
+115 MB resident at the peak (node alone is about 45). The incident's own transcript, 4.8 MB read whole: 31 ms.
+
+**Not covered, named:** (1) a read whose turn closed BEFORE a compaction or a `/resume` still counts, though the text may be out of that session's context;
+(2) text given by an attachment (`@file`) or by a hook is not seen, and the bell rings; (3) a read through a glob or a variable does not name the
+file: it rings (0 of 70 here); (4) the registry misses or the transcript cannot be read: the bell rings and says what it said before, "turn state
+unknown (why), rung as before", with no second sentence about the read; (5) 16 MB of transcript that do not go back to the file's last write, or a
+letter over 64 KB: it rings and says "not known whether it has read the file"; (6) a letter of a single line is never "read" (a line
+of a listing that names it could hold it): held by an answer, it rings and says so (0 of the letters here: 346 B and 6 lines at least); (7) the Read tool's numbers were
+`N<tab>` on 12-20 (3 rows of this machine's Claude Code, its version not read): another form is not recognised, and rings; (8) only the call's stamp is
+compared, and the call comes before the read: a file written again between the call and its answer rings; (9) a read the session was REWOUND past still
+counts: `parentUuid` is not followed (seen with fakes only); (10) after a `/clear` whose hook did not run, the registry names the old transcript until
+the next Stop, and a read in it still counts (by reading; `~/.claude/sessions/<pid>.json` named the same session as the registry for 8 live ones of 8,
+so a mismatch could mean "not known"; not built). `--force` is the way out of (1), (9) and (10); (11) a bell rung while the
+reading turn's Stop hook still runs rings: that turn has not closed; (12) no leg holds the ORDER of the gates (mid-turn and the quiet period speak before "already read"; all
+exit 3), nor the "not known" words on the line of a real ring (they are held on `--dry-run`'s).
+
+**Arm:** A169 (the bell executed with fakes; the field's own shape of a read; one variable to each control, the rows after the read included; a
+real ring as the positive control).
+
 ## `#dialog-expires` — a removal check's dialog is refused by itself after 120 s
 
 Read-only probe, 2026-12-19 16h12 to 00h12, every 5 s, the runtime's own record of every live session: 22 sessions, 5 758 rounds, no record unreadable.
@@ -6934,3 +6992,40 @@ Read-only probe, 2026-12-19 16h12 to 00h12, every 5 s, the runtime's own record 
 - So there the words "a dialog waits for the owner" (A164, A165) are true for two minutes at most.
 - **Not seen:** another kind of dialog, one answered by a person, one of a background sub-agent (the one of release `2026-11-29.9`'s note sat open 3.5 h,
   so that kind does not end after 120 s): when those expire, if they do, is not known.
+
+## `#subagent-start` — a sub-agent's compaction took its agent's mail (2026-12-20)
+
+Found by the release review of `2026-12-20.1` (S1), in its own transcript. When a SUB-AGENT's context is compacted, Claude Code runs the project's
+SessionStart hooks (`source: compact`), and the stub answered as if the agent were starting: the waiting mail rendered to the sub-agent and DRAINED,
+the once-per-version notes marked as said, "You are the leader", a `start` row. In this repo also boot's report: 6.9 KB, 4 to 10 s each time.
+
+**What tells the two apart: `agent_id`.**
+- Claude Code's changelog, 2.1.323: "Fixed `PreCompact`, `PostCompact` and post-compaction `SessionStart` hooks not receiving `agent_id` and
+  `agent_type` when a subagent compacts". The same test as `#subagent-note`; `agent_type` alone is a main session under `--agent`, and an empty or
+  null `agent_id` is the agent itself.
+- NOT `transcript_path`: it is the SESSION's (the start row and the registry entry written at that second name the leader's, 2.1.353).
+- The docs (read 12-20) give `agent_id` among the fields common to every hook, and do not list it under SessionStart.
+
+**The rule, in the stub:** with a non-empty `agent_id`, nothing is delivered, marked or recorded, exit 0, one line on stderr. boot's `--hook` does the
+same and says nothing. The bus is untouched.
+
+**🔴 Documented, not seen.** Nobody here has read such a payload. After the install, read the STUB's row (its `command` holds `comm-hook.mjs`) that follows
+a sub-agent's `compact_boundary`, in `<session>/subagents/agent-*.jsonl`. Three cases, not two:
+- "a sub-agent's session start (agent_id in its payload)" in its `stderr`: the field came, the cure works;
+- a non-empty `stdout` (the introduction, the mail): the field did not come, the defect stands;
+- no row of the stub at all: nothing was said to the sub-agent, so the field very probably came. Not proven: of 446 hook rows read on 2026-12-20 (2.1.325 to
+  2.1.353) none had an empty `stdout`, so a hook that prints nothing there seems to leave no row.
+Until the first case was read, do not call it cured.
+
+**Not covered: a Claude Code older than 2.1.323.** It sends no `agent_id` there (2.1.70's script, read, builds the payload without an agent), so the old
+behaviour stands. A first version guessed instead: a compaction with no `agent_id` beside a sub-agent's fresh transcript held the mail back. Dropped in
+review: on every runtime in use here that guess can only meet the AGENT's own compaction, and a file's age does not say a sub-agent is at work.
+
+**The ledger, measured on a copy:** of 23 `compact` rows of the leader, 11 its own, 4 a sub-agent's (all on 2026-12-20, one session), 8 whose transcript
+is gone. Without those 4: `other` 23 -> 19, every arm, trial and the verdict (UNKNOWN) the same. An `other` row does end the span before it, so one within
+15 min of a start would take that trial out: none did. The four rows stay in the log.
+
+**Arms:** A170 (the stub; `agent_id` the one variable, every fire beside a sub-agent's transcript written just then) and one assert in boot's `--prove-red`.
+**Same door, not closed here:** a project's OWN SessionStart hooks; the voice tool's (a compacted sub-agent is given its 1 KB rule and the registration is
+rewritten with the same values: nothing is lost); a `/fork` (`source: "fork"`), a whole session in the same folder that takes the agent's mail, before and
+after this. **Not verified:** a sub-agent of a sub-agent, an in-process teammate, whether a field has lost mail.

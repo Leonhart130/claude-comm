@@ -4,11 +4,11 @@
 
 ⭐ **Et une leçon ne se termine pas en prose : elle se termine en garde armée.** *« Knowing the rule does
 not protect you. Running a control does. »* — `~/Dev/sable-project/LESSONS.md` §1, via
-`~/Dev/work/notes/LESSONS.md`. C'est déjà la règle de `CLAUDE.md` pour tout amendement de protocole :
+`~/Dev/mira/notes/LESSONS.md`. C'est déjà la règle de `CLAUDE.md` pour tout amendement de protocole :
 **preuve, changement gardé, bras. Jamais un paragraphe.**
 
 **Créé le 2026-09-10**, sur le constat du propriétaire qu'il n'y avait ici aucun protocole d'apprentissage
-de mes erreurs — sur le modèle de `~/Dev/work/notes/LESSONS.md` (§1–§132, créé le 2026-09-05 à sa
+de mes erreurs — sur le modèle de `~/Dev/mira/notes/LESSONS.md` (§1–§132, créé le 2026-09-05 à sa
 consigne). En français comme son modèle : ce document est lu par le propriétaire et par moi.
 
 🔴 **Tier 2 — à la demande, JAMAIS au boot.** Le tier 0 est plafonné en OCTETS et était à 85 % le jour où
@@ -45,8 +45,8 @@ dépôt, aucune n'est une intuition. `FINDINGS.md` (25 défauts) est le gisement
 ## §1 — J'ai bâti le bus et laissé mon propre dépôt hors du bus. Il a fallu qu'il me le redise, trois jours après l'avoir écrit.
 
 **Le 2026-09-10.** Il me demande de lancer la revue adversariale #8. Je réponds que je peux, et je lance un
-**sous-agent en processus** — pas une session. Puis il demande : *« tu peux utiliser claude comm pour ouvrir
-une fenêtre kitty et boot un agent ? c'est plus efficace non ? »*
+**sous-agent en processus** — pas une session. Puis le propriétaire demande si je peux utiliser claude-comm pour ouvrir
+une fenêtre kitty et y démarrer un agent, en faisant remarquer que ce serait plus efficace.
 
 Mesuré alors, et pas avant : `~/Dev/claude-comm` **n'a pas de `.comm/config.json`**. La ligne `session` de
 mon propre boot l'imprime à chaque démarrage — `not on any roster here - off the bus` — **en vert**, depuis
@@ -63,8 +63,8 @@ marchent, le lanceur marche, les claims marchent — chez les autres. Il n'y a a
 moi, puisque je ne l'utilise pas. Et la ligne qui aurait dû hurler imprimait un `✓` : *off the bus* était
 traité comme un **fait neutre** alors que c'est, pour ce dépôt précis, le défaut central.
 
-⚠️ **Et la règle existait déjà, écrite par lui, le 2026-09-07, dans `~/Dev/work/CLAUDE.md` §7 :**
-*« il ne faut pas que j'aie à rappeler à qui que ce soit que l'outil existe et qu'il doit être utilisé »*.
+⚠️ **Et la règle existait déjà, écrite par lui, le 2026-09-07, dans `~/Dev/mira/CLAUDE.md` §7 :**
+le propriétaire ne doit pas avoir à rappeler à qui que ce soit que l'outil existe et qu'il doit être utilisé.
 J'ai grepé ce fichier **le jour même** de cette leçon, et j'en ai cité la ligne 139 sans lire la 137.
 C'est la forme **C** dans le même geste.
 
@@ -103,7 +103,7 @@ armée, cette leçon est une platitude, et c'est ce fichier qui le dit.
 
 ## §2 — Un pair avait refusé d'écrire « mesuré ». Je lui ai répondu que son trou était plus petit, sans une mesure de plus — et c'est revenu supprimer la ligne chez moi.
 
-**Le 2026-09-08.** Le leader de `~/Dev/work` m'écrit sur `bin/claim.mjs`. Il fait lui-même l'argument de
+**Le 2026-09-08.** Le leader de `~/Dev/mira` m'écrit sur `bin/claim.mjs`. Il fait lui-même l'argument de
 code — le verdict de vivacité lit `pid` + `start` + `boot` quelle que soit la façon dont l'enregistrement a
 été écrit — **puis il refuse explicitement d'en conclure une mesure** : *« je ne l'ai pas couru avec deux
 sessions réelles, et je ne l'écris donc pas comme mesuré »*.
@@ -160,7 +160,7 @@ registre » et interdit à un expert d'interroger le propriétaire directement.
 
 **`head -5` n'est pas une mesure d'absence, c'est une mesure de mes cinq premières lignes.** Le `grep`
 n'a pas menti : il a rendu des correspondances, et je les ai coupées avant d'atteindre la bonne. C'est la
-forme I du registre de `~/Dev/work` — *je compte un affichage fait pour l'œil, et il abrège* — sauf que
+forme I du registre de `~/Dev/mira` — *je compte un affichage fait pour l'œil, et il abrège* — sauf que
 cette fois c'est moi qui ai posé le couteau.
 
 ### Ce que ça a coûté
@@ -411,7 +411,7 @@ de 20 000 caractères garde en mémoire une « ligne » géante. Le processus a 
 disponibles, avec le propriétaire au travail et cinq agents de work ouverts. Le harnais a passé la commande en fond au bout de
 120 s, et je l'ai arrêtée parce qu'elle était lente, pas parce que je la voyais grossir. **C'est work qui l'a vue** (sa
 veille mémoire, seuil 1 500 Mo, sa lettre 65). Le mode auto lui a refusé le `kill`, et le propriétaire a libéré la mémoire à la main.
-Il m'avait écrit à 23h13:58 : « évite de lancer des actions qui consomment de la RAM [...] ou échange avec Work ».
+Il m'avait demandé à 23h13:58 d'éviter les actions qui consomment de la RAM, ou sinon d'en parler avec Work.
 
 ### Le mécanisme
 
