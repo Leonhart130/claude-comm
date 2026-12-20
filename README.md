@@ -162,6 +162,25 @@ A shell alias is a convenience for a HUMAN at a prompt; it is not a thing to doc
 alive**, and those differ exactly when it matters. `send` tells you which one you got, so a message to a
 dead expert is never mistaken for a delivered one.
 
+**The watch** (`bin/watch.mjs`). A leader with nothing to do runs `node .comm/bin/watch.mjs` as a background command of its session: it
+ends at its first cause, and its exit, with ONE line naming the cause (also in `.comm/watch/log.jsonl`), is what wakes the session. It
+reads `comm who --json` (each agent's `turns`: busy or idle, since when) and its other sources as data, never from printed words, and
+**a source it cannot read on two passes in a row is a cause of its own** (exit 4), never a silence. Exit 0 a cause, 3 the keep-alive,
+4 an unreadable source or a setting gone bad during the watch, 2 a bad call or setting at the start. One watch per agent. Settings in
+`.comm/config.json` `"watch"`, read again at every pass; a key absent is that source off.
+
+| key | what it ends the watch for |
+| --- | --- |
+| `unreadMin` | your mail, or (leader) a letter in `exchange/<peer>/in` newer than your newest in `out`, unread that long |
+| `tasks` | a row `YYYY-MM-DD HH:MM<tab>task<tab>source` whose hour has come; a row of another form, named by its line |
+| `idleMin` | an agent idle that long with an open request on it and nothing moving under it (`leave`: `{"<agent>": "YYYY-MM-DD"}` spares one until that day) |
+| `memoryMb` | available memory under it |
+| `keepAliveS` | that long with nothing to say (exit 3) |
+| `repeatMin` | a cause said at an earlier exit is not said again for that long (default 30) |
+| `note` | free text printed after the cause |
+
+The usage thresholds are the existing `"usage"` ones (passed, or the window reset after a pass over it).
+
 ## Topology is enforced, not documented
 
 Every message must have the leader at one end. A peer-to-peer send is **refused with an error**, not

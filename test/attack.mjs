@@ -11538,7 +11538,7 @@ else fs.appendFileSync(told,line+"\\n")
 	// `--all`; systemctl's flags are those inside the argv of a call to systemctl, and sysctl92 below takes that argv out of the scan
 	const FOREIGN = { launch: ["--keep-focus", "--match", "--next-to", "--to", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--permission-mode"], close: ["--match", "--to", "--root", "--json", "--after-turn", "--verify"],
 		wake: ["--match", "--to", "--ansi", "--add-cursor", "--add-wrap-markers"], claim: ["--agent-root"], restart: ["--by"], handoff: ["--porcelain", "--short", "--stdin"], ledger: [], usage: ["--ref", "--kind", "--note"],
-		pair: ["--kind", "--note"], "relay-due": ["--agent-root"], team: ["--json", "--bare"], reopen: ["--to", "--match", "--kind", "--ref", "--note", "--from", "--agent", "--model", "--effort", "--prompt", "--os-window", "--minimized", "--reopen", "--print", "--user", "--collect", "--quiet"] }
+		pair: ["--kind", "--note"], watch: ["--json"], "relay-due": ["--agent-root"], team: ["--json", "--bare"], reopen: ["--to", "--match", "--kind", "--ref", "--note", "--from", "--agent", "--model", "--effort", "--prompt", "--os-window", "--minimized", "--reopen", "--print", "--user", "--collect", "--quiet"] }
 	// the flags standing AS ELEMENTS of the argv of a call to systemctl (a literal after `[` or `,`, before `,` or the end) are taken out of the scan: they
 	// are systemctl's by where they stand, and a tool's own flag of the same spelling stays named (round 11, N6). It fails CLOSED (fix rounds 1-3): an argv is
 	// READABLE only if it closes on its own LINE (the first `]` outside any string or template literal), holds no `[`, `(` or `{` outside them, and no flag literal
@@ -16587,7 +16587,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 // Reported by work's leader: `relay.mjs --status --agent x` (neither flag exists) ARMED its caller's relay - `has()`/`opt()`/`all()` read only the flags
 // they name, so the rest was ignored and the default action ran. comm and pair refused since 09-13 (A61); the others never did.
 //
-// Thirteen tools that act, and leak-check's install: each gets one UNKNOWN flag and one ONE-LETTER TYPO of a flag it has, and (fix 1, review 1: S1 S3 S4) the rest of
+// Fourteen tools that act (the watch among them, since 2026-12-20), and leak-check's install: each gets one UNKNOWN flag and one ONE-LETTER TYPO of a flag it has, and (fix 1, review 1: S1 S3 S4) the rest of
 // what the parse does not consume: a BARE WORD past its grammar (`relay.mjs status`, `close.mjs app`), a LOOKALIKE of "--" (an en dash, an em dash: `close.mjs –dry-run`),
 // a flag of ANOTHER MODE (`relay.mjs --by x` outside --reap, `boot.mjs --ack x=y` outside --close), a valued flag with NO VALUE (`wake.mjs --agent`, last). Each leg is facts:
 // every bad call exits with the tool's usage code (2; ledger's own 64, R8) and its message names THAT token ("unknown flag X", "unexpected argument X", "X starts with an
@@ -16675,6 +16675,9 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 			cls: { Bare: [[["take", "port:1621", "extra", "--purpose", "a162", "--agent", "app", "--pid", String(process.pid), "--root", P], "unexpected argument extra"]], Dash: [[["take", "port:1621", "--purpose", "a162", "--agent", "app", "--pid", String(process.pid), "--root", P, "—force"], "—force starts with an em dash"]] } },
 		{ k: "team", t: "team", ctl: ["--withdraw", "app"], add: ["--status"], typo: ["--withdrw", "app"], bad: "--withdrw", ctlRe: world162 ? new RegExp(`nothing withdrawn - this session \\(pid ${world162}\\) is no agent of this project`) : /nothing withdrawn - this is no session/, stops: world162 ? "a session that is no agent: nothing is withdrawn" : "no session: nothing is withdrawn",
 			cls: { Bare: [[["app"], "unexpected argument app"], [["--withdraw", "app", "extra"], "unexpected argument extra"]], Dash: [[["—board"], "—board starts with an em dash"]] } },
+		// watch: no "watch" in the fixture's config, so the control stops at its own refusal (the line to write) in any world - session or none - before any file is written
+		{ k: "watch", t: "watch", ctl: ["--every", "1"], add: ["--status"], typo: ["--evry", "1"], bad: "--evry", ctlRe: /has no "watch", so nothing is watched/, stops: 'no "watch" in the config: nothing is watched',
+			cls: { Bare: [[["--every", "1", "now"], "unexpected argument now"]], Dash: [[["\u2014every", "1"], "\u2014every starts with an em dash"]], Eaten: [[["--every"], "--every needs a value"]] } },
 		{ k: "ledger", t: "ledger", ctl: ["record", "start", "--agent", "app", "--root", P, "--quiet"], add: ["--status"], typo: ["record", "start", "--agnt", "app", "--root", P, "--quiet"], bad: "--agnt", acts: true, code: 64, ctlRe: /^$/,
 			cls: { Bare: [[["recrod", "start", "--agent", "app", "--root", P, "--quiet"], "unexpected argument recrod"], [["record", "start", "extra", "--agent", "app", "--root", P, "--quiet"], "unexpected argument extra"]], Dash: [[["record", "start", "--agent", "app", "--root", P, "--quiet", "—json"], "—json starts with an em dash"]] } },
 		{ k: "signal", t: "restart-signal", ctl: ["arm", "--agent", "app", "--root", P, "--prev-session", "s162", "--quiet"], add: ["--status"], typo: ["arm", "--agent", "app", "--root", P, "--prev-sesion", "s162", "--quiet"], bad: "--prev-sesion", acts: true, ctlRe: /^$/,
@@ -17246,6 +17249,311 @@ console.log(JSON.stringify(out))
 		ownBesideASubAgentIsWhole: whole170(g170.own), emptyIdIsTheAgent: whole170(g170.emptyId), nullIdIsTheAgent: whole170(g170.nullId) }
 	check("A170 a sub-agent's compaction is not its agent's start: nothing said, drained, marked or recorded - and the agent's own, beside that sub-agent, is whole",
 		Object.values(ok170).every(Boolean), `${Object.entries(ok170).map(([k, v]) => `${k}=${v}`).join(", ")}; ${Object.entries(g170).map(([k, v]) => `${k} -> ${JSON.stringify(v)}`).join("; ")}`)
+}
+
+// ═══ THE WATCH (`bin/watch.mjs`, exchange/watch/DESIGN.md, BRIEF-build1.md) — A171 to A179 ═══════════════════════════════════════════════════════════════════════
+// A leader with nothing to do runs the watch as a background command of its session; its exit, with ONE line naming the cause, is the wake. The arms below run the
+// REAL tool, from a COPY of the bus in a throwaway project (the installed layout), under a FAKE `claude` (a shell or a node process whose argv[0] is `claude`, which
+// sessionPid() and `comm who` take for a session) and a fake HOME that carries the runtime's session records (`status`, `procStart`). No window, no real session, the
+// machine's registry and usage file untouched (CLAUDE_COMM_RUNTIME). `--every` is a fraction of a second. EVERY ARM'S CONTROL is the same world with ONE variable moved,
+// and ends at the keep-alive (exit 3, "KEEP-ALIVE"): a control that merely printed nothing would pass a watch that never ran, so it must REACH its own outcome.
+{
+	const KIDS = [], DIRS = []
+	atExit(() => { for (const c of KIDS) try { c.kill("SIGKILL") } catch {} ; for (const d of DIRS) try { rmSync(d, { recursive: true, force: true }) } catch {} })
+	const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+	const iso = (ms) => new Date(ms).toISOString()
+	const tickOf = (pid) => { const s = readFileSync(`/proc/${pid}/stat`, "utf8"); return s.slice(s.lastIndexOf(") ") + 2).split(" ")[19] }
+	const BASE_ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(KITTY_|CLAUDE|COMM_)/.test(k)))
+	const MIN = 60_000
+	const WATCH_FILES = ["comm", "who", "team", "usage", "session-registry", "watch"]
+
+	/** A throwaway project: leader at the root, `app` and `exp`; the watch's own config (null: no "watch" at all); a copy of the bus; a fake home and runtime. */
+	const world = (label, watch, extra = {}) => {
+		const d = mkdtempSync(join(tmpdir(), `comm-attack-watch-${label}-`)); DIRS.push(d)
+		const P = join(d, "p"), HOME = join(d, "home"), RT = join(d, "rt"), BIN = join(P, ".comm", "bin"), SESS = join(HOME, ".claude", "sessions")
+		for (const x of [join(P, "app"), join(P, "exp"), join(P, ".comm", "inbox", "leader"), BIN, SESS, RT]) mkdirSync(x, { recursive: true })
+		for (const f of WATCH_FILES) cpSync(join(PKG, "bin", `${f}.mjs`), join(BIN, `${f}.mjs`))
+		const cfgPath = join(P, ".comm", "config.json")
+		const w = { d, P, HOME, RT, BIN, SESS, cfgPath, kids: [],
+			env: { ...BASE_ENV, HOME, XDG_RUNTIME_DIR: RT, CLAUDE_COMM_RUNTIME: RT },
+			cfg(watch2, more = {}) { writeFileSync(cfgPath, JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app", exp: "exp" }, ...(extra.cfg || {}), ...more, ...(watch2 === null ? {} : { watch: watch2 }) })) },
+			mail(ageMs, from = "app") { const id = `m-${Math.random().toString(16).slice(2, 8)}`; writeFileSync(join(P, ".comm", "inbox", "leader", `${id}.json`), JSON.stringify({ id, from, to: "leader", ts: iso(Date.now() - ageMs) })); return id },
+			asked(agent, asker) { mkdirSync(join(P, ".comm", "asked", agent), { recursive: true }); writeFileSync(join(P, ".comm", "asked", agent, asker), iso(Date.now())) },
+			usage(over) { mkdirSync(join(RT, "claude-comm"), { recursive: true }); writeFileSync(join(RT, "claude-comm", "usage.json"), JSON.stringify({ v: 1, at: Date.now(), ...over })) },
+			log() { try { return readFileSync(join(P, ".comm", "watch", "log.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) } catch { return [] } },
+			tree() { const out = []; const walk = (x) => { for (const e of readdirSync(x, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) { const p = join(x, e.name); if (e.isDirectory()) walk(p); else out.push(`${p} ${statSync(p).size}`) } }; walk(P); return out.join("\n") },
+			/** A live fake session of `agent`, with the runtime's record: status busy | idle | waiting, since (ms), `badStart` to make the record another process's. */
+			async agent(agent, status, sinceMs = Date.now(), { badStart = false } = {}) {
+				const cwd = agent === "leader" ? P : join(P, agent)
+				const c = spawn(process.execPath, ["-e", "setTimeout(() => {}, 120000)"], { argv0: "claude", cwd, env: this.env, stdio: "ignore" }); KIDS.push(c); w.kids.push(c)
+				for (let i = 0; i < 100; i++) { try { if (readFileSync(`/proc/${c.pid}/cmdline`, "utf8").startsWith("claude\0")) break } catch {} await sleep(10) }
+				writeFileSync(join(SESS, `${c.pid}.json`), JSON.stringify({ pid: c.pid, procStart: badStart ? "1" : tickOf(c.pid), status, statusUpdatedAt: sinceMs, ...(status === "waiting" ? { waitingFor: "a dialog" } : {}) }))
+				return c.pid
+			},
+			/** The watch as a command of a fake session of the leader: sh named claude -> node watch.mjs. `during(w, nodePid)` runs after `afterMs`; `signal` is sent to the node process then. */
+			run(args = [], { cwd = P, bin = BIN, afterMs = 0, during = null, signal = null, timeoutMs = 25_000 } = {}) {
+				return new Promise((done) => {
+					const t0 = Date.now(), c = spawn("/bin/sh", ["-c", '"$0" "$@"; exit $?', process.execPath, join(bin, "watch.mjs"), ...args], { argv0: "claude", cwd, env: w.env, stdio: ["ignore", "pipe", "pipe"], detached: true })
+					KIDS.push(c)
+					let out = "", err = "", timedOut = false
+					c.stdout.on("data", (b) => { out += b }); c.stderr.on("data", (b) => { err += b })
+					const nodePid = () => { try { return Number(readFileSync(`/proc/${c.pid}/task/${c.pid}/children`, "utf8").trim().split(/\s+/)[0]) || null } catch { return null } }
+					// `afterMs` counts from the watch's LOCK appearing (its start is done, its first pass is next): a start that takes 300 ms under load must not eat the arm's timing
+					if (during || signal) { const lockP = join(P, ".comm", "watch", "leader.json"), poll = setInterval(() => { if (!existsSync(lockP) && Date.now() - t0 < 10_000) return; clearInterval(poll)
+						setTimeout(() => { const np = nodePid(); if (during) during(w, np); if (signal && np) try { process.kill(np, signal) } catch {} }, afterMs) }, 5) }
+					const guard = setTimeout(() => { timedOut = true; try { process.kill(-c.pid, "SIGKILL") } catch {} }, timeoutMs)
+					c.on("close", (code, sig) => { clearTimeout(guard); done({ code, sig, out, err, ms: Date.now() - t0, timedOut, pid: c.pid }) })
+				})
+			} }
+		w.cfg(watch)
+		return w
+	}
+	const EVERY = ["--every", "0.2"]
+	const KEEP = 0.8   // a control's own end: the keep-alive, in seconds
+	const lines = (r) => r.out.split("\n").filter(Boolean)
+	const said = (r, kind, thing) => r.code === 0 && lines(r).length === 1 && lines(r)[0].includes(` ${kind} - `) && (!thing || lines(r)[0].includes(thing))
+	const kept = (r) => r.code === 3 && lines(r).length === 1 && lines(r)[0].includes(" KEEP-ALIVE - ") && !r.timedOut
+	const brief = (r) => `exit ${r.code}${r.sig ? `/${r.sig}` : ""}${r.timedOut ? " TIMED OUT" : ""} ${JSON.stringify(lines(r)[0] || r.err.trim().split("\n")[0] || "").slice(0, 150)} (${r.ms} ms)`
+	/** One scenario: a world, its setup, one run. */
+	const go = async (label, watch, setup, opts = {}, extra = {}) => { const w = world(label, watch, extra); if (setup) await setup(w); const r = await w.run(EVERY, opts); return { w, r } }
+	const pairs = async (defs) => Promise.all(defs.map(([name, ...a]) => go(name, ...a).then((x) => [name, x])))
+
+	// A171 — OWN MAIL AND A PEER'S LETTER, UNREAD FOR `unreadMin`, ARE A CAUSE; ONE MOVED VARIABLE EACH ───────────────────────────────────────────────────────────────────────
+	// The bus rings an idle leader at once; a letter refused mid-turn is rung by nobody, and a bell that failed leaves the mail waiting: this is the net under both. The mail: its `ts`,
+	// 30 min against 0. The letter: the newest file of exchange/<peer>/out against it (boot's stateless rule: answering is what changes the state), and its own age. A letter nothing
+	// can say was READ (that is a transcript's word) is judged by that rule, and the arm says so.
+	{
+		const letter = (w, { inAge, outAge }) => {
+			const ex = join(w.P, "exchange", "peer171"); mkdirSync(join(ex, "in"), { recursive: true }); mkdirSync(join(ex, "out"), { recursive: true })
+			writeFileSync(join(ex, "in", "L171.md"), "a letter\n"); writeFileSync(join(ex, "out", "R171.md"), "an answer\n")
+			const t = (ago) => new Date(Date.now() - ago); utimesSync(join(ex, "in", "L171.md"), t(inAge), t(inAge)); utimesSync(join(ex, "out", "R171.md"), t(outAge), t(outAge))
+		}
+		const wcfg = { unreadMin: 5, keepAliveS: KEEP }
+		const R = Object.fromEntries(await pairs([
+			["mailRed", wcfg, (w) => w.mail(30 * MIN)], ["mailCtl", wcfg, (w) => w.mail(0)],
+			["letterRed", wcfg, (w) => letter(w, { inAge: 30 * MIN, outAge: 60 * MIN })], ["letterAnswered", wcfg, (w) => letter(w, { inAge: 30 * MIN, outAge: 10 * MIN })], ["letterYoung", wcfg, (w) => letter(w, { inAge: 0, outAge: 60 * MIN })],
+			["off", { keepAliveS: KEEP }, (w) => { w.mail(30 * MIN); letter(w, { inAge: 30 * MIN, outAge: 60 * MIN }) }],
+		]))
+		const logRow = R.mailRed.w.log()[0] || {}
+		const ok = { mailSaid: said(R.mailRed.r, "MAIL", "mail from app unread 30 min"), mailYoungIsNoCause: kept(R.mailCtl.r),
+			letterSaid: said(R.letterRed.r, "LETTER", "exchange/peer171/in/L171.md"), letterAnsweredIsNoCause: kept(R.letterAnswered.r), letterYoungIsNoCause: kept(R.letterYoung.r),
+			keyAbsentIsSourceOff: kept(R.off.r), logRowIsTheLine: R.mailRed.w.log().length === 1 && logRow.cause === "MAIL" && logRow.exit === 0 && logRow.agent === "leader" && lines(R.mailRed.r)[0].includes(logRow.thing) }
+		check("A171 mail of mine unread for unreadMin, and a letter unanswered for it, end the watch with one line naming them; a young one, an answered one, an absent key do not - each control reaches its keep-alive",
+			Object.values(ok).every(Boolean), `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; ${Object.entries(R).map(([k, x]) => `${k}: ${brief(x.r)}`).join(" | ")}`)
+	}
+
+	// A172 — A DATED TASK WHOSE HOUR HAS COME; A BAD ROW IS NAMED, AND IS A CAUSE ────────────────────────────────────────────────────────────────────────────────────────────────
+	// ONE VARIABLE: the hour (2020 against 2999). Then the file's own faults, each named by its LINE NUMBER: a row with no tabs, an hour that is no hour, and two tasks stuck on one line
+	// (work's defect: a line break lost). Comments and empty lines are skipped, and a well-formed file with nothing due ends at the keep-alive.
+	{
+		const file = (w, text) => writeFileSync(join(w.P, "TASKS.tsv"), text)
+		const wcfg = { tasks: "TASKS.tsv", keepAliveS: KEEP }
+		const R = Object.fromEntries(await pairs([
+			["due", wcfg, (w) => file(w, "# tasks\n\n2020-01-01 09:00\tcall the owner\tSTATUS.md\n")], ["future", wcfg, (w) => file(w, "# tasks\n\n2999-01-01 09:00\tcall the owner\tSTATUS.md\n")],
+			["twoDue", wcfg, (w) => file(w, "2020-01-02 09:00\tsecond\ts\n2020-01-01 09:00\tfirst\ts\n")],
+			["noTab", wcfg, (w) => file(w, "# tasks\n\n2020-01-01 09:00 call the owner STATUS.md\n")], ["notAnHour", wcfg, (w) => file(w, "2020-13-45 99:99\tx\ty\n")],
+			["stuck", wcfg, (w) => file(w, "2999-01-01 09:00\ta\tb2999-01-02 09:00\tc\td\n")], ["clean", wcfg, (w) => file(w, "# only comments\n\n   \n2999-01-01 09:00\tlater\ts\n")],
+		]))
+		const ok = { dueSaid: said(R.due.r, "TASK", "call the owner (STATUS.md), line 3 of TASKS.tsv"), futureIsNoCause: kept(R.future.r), earliestFirst: said(R.twoDue.r, "TASK", "first"),
+			noTabNamedByLine: said(R.noTab.r, "TASKS FILE", "TASKS.tsv line 3: it does not start with YYYY-MM-DD HH:MM<tab>"), notAnHourNamed: said(R.notAnHour.r, "TASKS FILE", "line 1: 2020-13-45 99:99 is not a real date and hour"),
+			stuckNamed: said(R.stuck.r, "TASKS FILE", "line 1: two tasks stuck on one line"), cleanFileIsNoCause: kept(R.clean.r) }
+		check("A172 a dated task whose hour has come ends the watch (the earliest first); a row of another form and two tasks stuck on one line are named by their line and end it; a clean file with nothing due does not",
+			Object.values(ok).every(Boolean), `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; ${Object.entries(R).map(([k, x]) => `${k}: ${brief(x.r)}`).join(" | ")}`)
+	}
+
+	// A173 — AN AGENT IDLE FOR `idleMin`, WITH AN OPEN REQUEST AND NOTHING MOVING UNDER IT ──────────────────────────────────────────────────────────────────────────────────────
+	// The runtime's own record says idle and since when (`who --json` `turns`), never the printed words. Each leg moves ONE variable of the red world (app idle 30 min, a request of the
+	// leader open on it): no open request · idle only 1 min · working · its runtime record is another process's (an unknown turn is not idle) · left alone until a future day (a past day
+	// is no leave) · its expert (a team of the project) WORKING, against the same expert idle · an agent it asked WORKING, against idle.
+	{
+		const wcfg = { idleMin: 5, keepAliveS: KEEP }
+		const base = (over = {}) => async (w) => {
+			const { status = "idle", since = Date.now() - 30 * MIN, req = true, badStart = false, expert = null, askedOne = null } = over
+			await w.agent("app", status, since, { badStart }); if (req) w.asked("app", "leader")
+			if (expert) { await w.agent("exp", expert, Date.now() - 30 * MIN) }
+			if (askedOne) { await w.agent("exp", askedOne, Date.now() - 30 * MIN); w.asked("exp", "app") }
+		}
+		const teams = { cfg: { teams: { app: ["exp"] } } }
+		const defs = [["red", wcfg, base()], ["noRequest", wcfg, base({ req: false })], ["fresh", wcfg, base({ since: Date.now() - 1 * MIN })], ["working", wcfg, base({ status: "busy" })],
+			["unknownTurn", wcfg, base({ badStart: true })], ["leaveFuture", { ...wcfg, leave: { app: "2999-01-01" } }, base()], ["leavePast", { ...wcfg, leave: { app: "2000-01-01" } }, base()],
+			["expertIdle", wcfg, base({ expert: "idle" }), {}, teams], ["expertWorking", wcfg, base({ expert: "busy" }), {}, teams],
+			["askedIdle", wcfg, base({ askedOne: "idle" })], ["askedWorking", wcfg, base({ askedOne: "busy" })]]
+		const R = Object.fromEntries(await pairs(defs))
+		const ok = { redSaid: said(R.red.r, "IDLE", "'app' idle 30 min, request open from leader, nothing moving under it"), noRequestIsNoCause: kept(R.noRequest.r), freshIsNoCause: kept(R.fresh.r), workingIsNoCause: kept(R.working.r),
+			unknownTurnIsNoCause: kept(R.unknownTurn.r), leaveFutureIsNoCause: kept(R.leaveFuture.r), leavePastIsNoLeave: said(R.leavePast.r, "IDLE", "'app'"),
+			expertIdleSaid: said(R.expertIdle.r, "IDLE", "'app'"), expertWorkingIsNoCause: kept(R.expertWorking.r), askedIdleSaid: said(R.askedIdle.r, "IDLE", "'app'"), askedWorkingIsNoCause: kept(R.askedWorking.r) }
+		check("A173 an agent idle for idleMin with an open request on it and nothing moving under it ends the watch; no request, a short idle, work, an unknown turn, a leave, or an expert at work do not - each control reaches its keep-alive",
+			Object.values(ok).every(Boolean), `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; ${Object.entries(R).map(([k, x]) => `${k}: ${brief(x.r)}`).join(" | ")}`)
+	}
+
+	// A174 — USAGE (PASSED; RESET AFTER A PASS), MEMORY, THE KEEP-ALIVE, A SIGNAL, THE LOG'S 500 LINES ───────────────────────────────────────────────────────────────────────────
+	// usage: the project's own "usage" threshold for this agent, on a reading under 30 min old; ONE VARIABLE: its pct (90 against 50), then its age (10 s against 2 h: an old reading says
+	// nothing about a pass). The RESET is two runs of one world: the first sees the week over (and keeps it), the second finds the same window with a NEW resets_at: said once; the same
+	// resets_at is no reset. memory: the floor (1e9 MB against 1). The keep-alive is the control of every arm above; here its own key gone, so a signal ends it: exit 143, a line, a log row, and the
+	// lock gone. The log keeps 500 lines.
+	{
+		const nowS = () => Math.floor(Date.now() / 1000), usageCfg = { cfg: { usage: { week: 80 } } }
+		const wcfg = { keepAliveS: KEEP }
+		const reading = (pct, resets) => (w) => w.usage({ seven_day: { pct, resets_at: resets ?? nowS() + 3600 } })
+		const R = Object.fromEntries(await pairs([["usageRed", wcfg, reading(90), {}, usageCfg], ["usageLow", wcfg, reading(50), {}, usageCfg],
+			["usageOld", wcfg, (w) => { w.usage({ seven_day: { pct: 90, resets_at: nowS() + 3600 } }); const p = join(w.RT, "claude-comm", "usage.json"), j = JSON.parse(readFileSync(p, "utf8")); j.at = Date.now() - 2 * 3600_000; writeFileSync(p, JSON.stringify(j)) }, {}, usageCfg],
+			["memRed", { memoryMb: 1e9, keepAliveS: KEEP }], ["memCtl", { memoryMb: 1, keepAliveS: KEEP }]]))
+		// the reset: one world, two runs
+		const resetRuns = async (second) => { const w = world("reset", wcfg, usageCfg), r1 = nowS() + 3600; reading(90, r1)(w); const a = await w.run(EVERY); second(w, r1); const b = await w.run(EVERY); return { w, a, b } }
+		const reset = await resetRuns((w) => w.usage({ seven_day: { pct: 10, resets_at: nowS() + 7 * 86400 } }))
+		const noReset = await resetRuns((w, r1) => w.usage({ seven_day: { pct: 10, resets_at: r1 } }))
+		// a signal, the log's 500 lines
+		const sig = world("signal", { memoryMb: 1 })
+		const rs = await sig.run(EVERY, { afterMs: 700, signal: "SIGTERM" })
+		const big = world("log", { memoryMb: 1e9 })
+		mkdirSync(join(big.P, ".comm", "watch"), { recursive: true }); writeFileSync(join(big.P, ".comm", "watch", "log.jsonl"), Array.from({ length: 600 }, (_, i) => JSON.stringify({ n: i })).join("\n") + "\n")
+		const rb = await big.run(EVERY), bl = readFileSync(join(big.P, ".comm", "watch", "log.jsonl"), "utf8").split("\n").filter(Boolean)
+		const sigLog = sig.log().at(-1) || {}
+		const ok = { usageSaid: said(R.usageRed.r, "USAGE", "the week is at 90 % and the threshold is 80 %"), usageLowIsNoCause: kept(R.usageLow.r), usageOldIsNoCause: kept(R.usageOld.r),
+			resetSaidOnce: said(reset.a, "USAGE", "week is at 90") && said(reset.b, "USAGE RESET", "the week window reset (it was at 90 %, threshold 80 %)"), sameWindowIsNoReset: said(noReset.a, "USAGE") && kept(noReset.b),
+			memSaid: said(R.memRed.r, "MEMORY", "the floor is 1000000000 MB"), memCtlIsNoCause: kept(R.memCtl.r),
+			signalEndsIt: rs.code === 143 && lines(rs)[0]?.includes(" STOPPED - a signal, SIGTERM - ") && sigLog.cause === "STOPPED" && sigLog.signal === "SIGTERM" && sigLog.exit === 143, signalReleasesTheLock: !existsSync(join(sig.P, ".comm", "watch", "leader.json")),
+			logKeeps500: bl.length === 500 && JSON.parse(bl.at(-1)).cause === "MEMORY" && JSON.parse(bl[0]).n === 101, exitReleasesTheLock: !existsSync(join(big.P, ".comm", "watch", "leader.json")) && rb.code === 0 }
+		check("A174 usage passed (and the window reset after a pass over it), memory under its floor, and a signal each end the watch with a line and a log row; an old reading, a low pct, the same window and a low floor do not; the log keeps 500 lines",
+			Object.values(ok).every(Boolean), `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; usageRed ${brief(R.usageRed.r)}; reset a ${brief(reset.a)} b ${brief(reset.b)}; sameWindow a ${brief(noReset.a)} b ${brief(noReset.b)}; mem ${brief(R.memRed.r)} / ${brief(R.memCtl.r)}; signal ${brief(rs)}; log ${bl.length}`)
+	}
+
+	// A175 — A SOURCE THAT CANNOT BE READ ON TWO PASSES IN A ROW IS A CAUSE OF ITS OWN: exit 4, which source, the error's code ─────────────────────────────────────────────────────
+	// The defect that made the rewrite worth doing: `2>/dev/null` on each source read as "nothing". Each source is broken in its own way (the inbox, the letters' folder, the tasks file, `comm who`
+	// answering without `turns`, no usage reading, MemAvailable, the project's own config) and each says its name and its code. ONE VARIABLE per source: the break against the same world whole
+	// (keep-alive). And the "two passes" itself: the tasks file and the config broken for ONE pass and healed before the second end at the keep-alive, not at exit 4.
+	{
+		const usageCfg = { cfg: { usage: { week: 80 } } }
+		const whole = (over = {}) => ({ keepAliveS: KEEP, unreadMin: 5, tasks: "TASKS.tsv", idleMin: 5, memoryMb: 1, ...over })
+		const mk = (w) => { writeFileSync(join(w.P, "TASKS.tsv"), "2999-01-01 09:00\tlater\ts\n"); w.usage({ seven_day: { pct: 10, resets_at: Math.floor(Date.now() / 1000) + 3600 } }) }
+		const breaks = {
+			inbox: (w) => { rmSync(join(w.P, ".comm", "inbox"), { recursive: true }); writeFileSync(join(w.P, ".comm", "inbox"), "x") },
+			letters: (w) => writeFileSync(join(w.P, "exchange"), "x"),
+			tasks: (w) => rmSync(join(w.P, "TASKS.tsv")),
+			who: (w) => { const p = join(w.BIN, "who.mjs"), s = readFileSync(p, "utf8"), t = s.replace("pending: pending(root, id).msgs.length, turns }", "pending: pending(root, id).msgs.length }"); if (t === s) throw new Error("NOT ARMED: who.mjs no longer has the line this leg edits"); writeFileSync(p, t) },
+			usage: (w) => rmSync(join(w.RT, "claude-comm", "usage.json")),
+			memory: (w) => writeFileSync(join(w.BIN, "team.mjs"), "export const availableMb = () => null\n"),
+		}
+		const code = { inbox: "ENOTDIR", letters: "ENOTDIR", tasks: "ENOENT", who: "ESHAPE", usage: "ENOENT", memory: "EMEMINFO" }
+		const sources = { inbox: "inbox", letters: "letters", tasks: "tasks", who: "who", usage: "usage", memory: "memory" }
+		const defs = []
+		// `who` must answer once (the start asks it who the session is): it breaks AFTER the first pass
+		for (const k of Object.keys(breaks)) defs.push(k === "who" ? [`${k}Red`, whole(), mk, { afterMs: 100, during: breaks.who }, usageCfg] : [`${k}Red`, whole(), (w) => { mk(w); breaks[k](w) }, {}, usageCfg])
+		defs.push(["wholeCtl", whole(), (w) => { mk(w) }, {}, usageCfg])
+		const R = Object.fromEntries(await pairs(defs))
+		const bad = {}
+		for (const k of Object.keys(breaks)) { const x = R[`${k}Red`], row = x.w.log()[0] || {}; bad[k] = x.r.code === 4 && !x.r.timedOut && lines(x.r).length === 1 && lines(x.r)[0].includes(` UNREADABLE - ${sources[k]}: could not be read on two passes in a row (${code[k]})`) && row.source === sources[k] && row.error === code[k] && row.exit === 4 }
+		// the config: unreadable for two passes; and ONE pass only
+		const conf = async (garbageFor) => { const w = world("config", whole()); mk(w); const good = readFileSync(w.cfgPath, "utf8")
+			const r = await w.run(["--every", "0.3"], { afterMs: 150, during: (w2) => { writeFileSync(w2.cfgPath, "{not json"); if (garbageFor) setTimeout(() => writeFileSync(w2.cfgPath, good), garbageFor) } }); return { w, r } }
+		const confRed = await conf(0), confHeal = await conf(300)
+		// a source healed after ONE pass: the tasks file created after the first pass
+		const heal = world("heal", whole()); mk(heal); const tp = join(heal.P, "TASKS.tsv"); rmSync(tp)
+		const rHeal = await heal.run(["--every", "0.4"], { afterMs: 200, during: () => writeFileSync(tp, "2999-01-01 09:00\tlater\ts\n") })
+		bad.config = confRed.r.code === 4 && lines(confRed.r)[0]?.includes(" UNREADABLE - config: .comm/config.json could not be read on two passes (") && (confRed.w.log()[0] || {}).source === "config"
+		const ok = { ...Object.fromEntries(Object.entries(bad).map(([k, v]) => [`${k}Unreadable`, v])), wholeCtlReachesKeepAlive: kept(R.wholeCtl.r), healedBeforeThe2ndPassIsNoCause: kept(rHeal), configHealedIsNoCause: kept(confHeal.r) }
+		check("A175 a source that cannot be read on two passes in a row ends the watch with exit 4, its name and its error's code (inbox, letters, tasks, who, usage, memory, config); the same world whole, or healed after one pass, ends at the keep-alive",
+			Object.values(ok).every(Boolean), `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; ${Object.entries(R).map(([k, x]) => `${k}: ${brief(x.r)}`).join(" | ")}; config ${brief(confRed.r)}; configHealed ${brief(confHeal.r)}; healed ${brief(rHeal)}`)
+	}
+
+	// A176 — A CAUSE ALREADY TRUE AT THE START IS SAID AT ONCE, EXCEPT THE ONE SAID AT AN EARLIER EXIT, WITHIN `repeatMin` ─────────────────────────────────────────────────────────
+	// Else a relaunch loops: the task of 09:00 stays in the file until the leader strikes it out. The same world, three launches in a row: the first says task 1, the second says TASK 2 AT ONCE (a
+	// different thing: and not 1 again, or two stale tasks would alternate for ever), the third has nothing new and ends at the keep-alive. ONE VARIABLE: repeatMin - tiny, the same task is said again
+	// after it. And a cause suppressed at the start is said when its repeatMin passes DURING the watch.
+	{
+		const rows = "2020-01-01 09:00\tfirst\ts\n2020-01-02 09:00\tsecond\ts\n"
+		const wcfg = (repeatMin) => ({ tasks: "TASKS.tsv", repeatMin, keepAliveS: KEEP })
+		const a = world("repeat", wcfg(30)); writeFileSync(join(a.P, "TASKS.tsv"), rows)
+		const a1 = await a.run(EVERY), a2 = await a.run(EVERY), a3 = await a.run(EVERY)
+		const b = world("repeatTiny", wcfg(0.01)); writeFileSync(join(b.P, "TASKS.tsv"), "2020-01-01 09:00\tfirst\ts\n")
+		const b1 = await b.run(EVERY); await sleep(1000); const b2 = await b.run(EVERY)
+		const c = world("repeatDuring", { tasks: "TASKS.tsv", repeatMin: 0.015, keepAliveS: 5 }); writeFileSync(join(c.P, "TASKS.tsv"), "2020-01-01 09:00\tfirst\ts\n")
+		const c1 = await c.run(EVERY), c2 = await c.run(EVERY)
+		const ok = { firstSaysTask1: said(a1, "TASK", "first"), secondSaysTask2AtOnce: said(a2, "TASK", "second") && a2.ms < 3000, thirdHasNothingNew: kept(a3),
+			tinyRepeatSaysItAgain: said(b1, "TASK", "first") && said(b2, "TASK", "first"), suppressedIsSaidWhenItsRepeatMinPasses: said(c1, "TASK", "first") && said(c2, "TASK", "first") && c2.ms >= 700 && c2.ms < 4500 }
+		check("A176 a cause already true at the start is said at once, except one said at an earlier exit within repeatMin (a different thing is said, the same one waits and is said again after repeatMin)",
+			Object.values(ok).every(Boolean), `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; 30 min: ${[a1, a2, a3].map(brief).join(" / ")}; 0.01 min: ${[b1, b2].map(brief).join(" / ")}; during: ${[c1, c2].map(brief).join(" / ")}`)
+	}
+
+	// A177 — ONE WATCH PER AGENT ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+	// `.comm/watch/<agent>.json` holds pid + start time + boot id, judged with session-registry. ONE VARIABLE: the START TIME of a live pid. The real one: refused, exit 2, its pid named, its file
+	// untouched. Another start (the pid recycled): its file is TAKEN OVER. A dead holder, a file that is no JSON: taken over. The take-over is made under a mutex directory: one held by a taker that
+	// is still at work (young) is waited for, then refused (exit 4, ELOCK); one left by a taker that was killed (over 10 s old) is cleared. Two launched at once: one runs, one is refused, three
+	// times - this last leg does NOT prove the mutex (the window it closes is microseconds wide): the two mutex legs do.
+	{
+		const bootId = readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim()
+		const hold = (w, rec) => { mkdirSync(join(w.P, ".comm", "watch"), { recursive: true }); writeFileSync(join(w.P, ".comm", "watch", "leader.json"), typeof rec === "string" ? rec : JSON.stringify(rec)); return rec }
+		const wcfg = { keepAliveS: KEEP }
+		const live = world("lockLive", wcfg), kid = await live.agent("leader", "idle"); const rec = { pid: kid, start: Number(tickOf(kid)), boot: bootId, at: iso(Date.now()) }
+		const lockText = JSON.stringify(rec); hold(live, lockText)
+		const recyc = world("lockRecycled", wcfg); const kid2 = await recyc.agent("leader", "idle"); hold(recyc, { pid: kid2, start: Number(tickOf(kid2)) + 1, boot: bootId, at: iso(Date.now()) })
+		const dead = world("lockDead", wcfg); const dp = spawn(process.execPath, ["-e", "0"], { stdio: "ignore" }); const dstart = await new Promise((r) => { let s = null; try { s = Number(tickOf(dp.pid)) } catch {} dp.on("close", () => r(s)) })
+		hold(dead, { pid: dp.pid, start: dstart ?? 1, boot: bootId, at: iso(Date.now()) })
+		const junk = world("lockJunk", wcfg); hold(junk, "not json {")
+		const mxFresh = world("lockMutexFresh", wcfg); mkdirSync(join(mxFresh.P, ".comm", "watch", "leader.json.taking"), { recursive: true })
+		const mxStale = world("lockMutexStale", wcfg); mkdirSync(join(mxStale.P, ".comm", "watch", "leader.json.taking"), { recursive: true }); const old = new Date(Date.now() - 60_000); utimesSync(join(mxStale.P, ".comm", "watch", "leader.json.taking"), old, old)
+		const raceWorlds = [0, 1, 2].map(() => world("lockRace", { keepAliveS: 1 }))
+		const [second, rr, rd, rj, rmf, rms, ...rounds] = await Promise.all([live.run(EVERY), recyc.run(EVERY), dead.run(EVERY), junk.run(EVERY), mxFresh.run(EVERY), mxStale.run(EVERY), ...raceWorlds.map((w) => Promise.all([w.run(EVERY), w.run(EVERY)]))])
+		let after = null; try { after = readFileSync(join(live.P, ".comm", "watch", "leader.json"), "utf8") } catch {}
+		const exactlyOne = ([x, y]) => [x, y].filter((r) => r.code === 3).length === 1 && [x, y].filter((r) => r.code === 2 && /already has a watch: pid \d+/.test(r.err)).length === 1
+		const ok = { liveHolderRefused: second.code === 2 && second.err.includes(`already has a watch: pid ${kid}`) && second.err.includes("nothing was done") && second.out === "", liveFileUntouched: after === lockText,
+			recycledPidIsTakenOver: kept(rr), deadHolderIsTakenOver: kept(rd), junkFileIsTakenOver: kept(rj), youngMutexIsWaitedForThenRefused: rmf.code === 4 && rmf.out === "" && rmf.err.includes("could not be taken (ELOCK)") && rmf.ms >= 1500, staleMutexIsCleared: kept(rms), twoAtOnceOneRuns: rounds.every(exactlyOne) }
+		check("A177 one watch per agent: a live holder (pid and start time) is refused with its pid, a recycled pid, a dead holder, a junk file and a stale mutex are taken over, a young mutex is waited for then refused, and two started at once leave exactly one",
+			Object.values(ok).every(Boolean), `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; live ${brief(second)} ${JSON.stringify(second.err.trim().slice(0, 120))}; recycled ${brief(rr)}; dead ${brief(rd)}; junk ${brief(rj)}; young mutex ${brief(rmf)} ${JSON.stringify(rmf.err.trim().slice(0, 90))}; stale mutex ${brief(rms)}; races ${rounds.map(([x, y]) => `${x.code}/${y.code}`).join(" ")}`)
+	}
+
+	// A178 — THE SETTINGS: NONE, BAD AT THE START (exit 2, NOTHING DONE), BAD DURING THE WATCH (exit 4), AND THE CALLS THAT ACT ON NOTHING ──────────────────────────────────────────
+	// A project with no "watch" gets exit 2 and the line to write. Each bad setting is refused at the start naming itself, and the project is byte-identical after (no .comm/watch). The same fault
+	// appearing DURING the watch is exit 4, named; a good rewrite is not. `--help` and a bad call act on nothing. Outside any session: refused too.
+	{
+		const wcfg = { keepAliveS: 0.8 }
+		const noWatch = world("nowatch", null); const t0 = noWatch.tree(), rn = await noWatch.run(EVERY)
+		const badOnes = [["wrongType", { idleMin: "x", keepAliveS: 1 }, '"watch" "idleMin" must be a number above 0, it is "x"'], ["unknownKey", { idelMin: 5, keepAliveS: 1 }, `"watch" has "idelMin"`],
+			["unknownAgent", { leave: { ghost: "2030-01-01" }, keepAliveS: 1 }, `names 'ghost', who is not on the roster`], ["badDay", { leave: { app: "2030-02-31" }, keepAliveS: 1 }, `"2030-02-31" is not a day YYYY-MM-DD`],
+			["tasksNumber", { tasks: 5 }, '"watch" "tasks" must be a path'], ["noteNumber", { note: 5, keepAliveS: 1 }, '"watch" "note" must be text'], ["leaveNotObject", { leave: ["app"], keepAliveS: 1 }, '"watch" "leave" must be an object'],
+			["allOff", { note: "n" }, "every source is off"], ["notAnObject", "yes", '"watch" is not an object'], ["zero", { keepAliveS: 0 }, '"watch" "keepAliveS" must be a number above 0']]
+		const starts = await Promise.all(badOnes.map(async ([k, cfgv, text]) => { const w = world(`bad-${k}`, cfgv); const before = w.tree(); const r = await w.run(EVERY); return { k, r, text, still: before === w.tree() && !existsSync(join(w.P, ".comm", "watch")) } }))
+		const good = await go("goodStart", { ...wcfg, note: "the note" })
+		const during = await go("during", { keepAliveS: 3 }, null, { afterMs: 250, during: (w) => w.cfg({ idleMin: "x", keepAliveS: 3 }) })
+		const duringGood = await go("duringGood", { keepAliveS: 1.2 }, null, { afterMs: 250, during: (w) => w.cfg({ keepAliveS: 1.2, memoryMb: 1 }) })
+		const w2 = world("calls", wcfg); const b0 = w2.tree()
+		const help = await w2.run(["--help"]), flag = await w2.run(["--status"]), every = await w2.run(["--every", "abc"]), nov = await w2.run(["--every"]), bare = await w2.run(["now"])
+		const plain = spawnSync(process.execPath, [join(w2.BIN, "watch.mjs")], { cwd: w2.P, env: w2.env, encoding: "utf8" })
+		const ok = { noWatchRefused: rn.code === 2 && rn.out === "" && rn.err.includes('has no "watch"') && rn.err.includes('"keepAliveS"') && rn.err.includes("nothing was done") && t0 === noWatch.tree() && !existsSync(join(noWatch.P, ".comm", "watch")),
+			...Object.fromEntries(starts.map((s) => [`${s.k}Refused`, s.r.code === 2 && s.r.out === "" && s.r.err.includes(s.text) && s.r.err.includes("nothing was done") && s.still])),
+			goodStartRuns: kept(good.r) && /KEEP-ALIVE - .* - the note$/.test(lines(good.r)[0]), badDuringIsExit4: during.r.code === 4 && !during.r.timedOut && lines(during.r)[0].includes(' BAD SETTING - "watch" "idleMin" must be a number above 0, it is "x"') && (during.w.log()[0] || {}).exit === 4,
+			goodRewriteDuringIsNoCause: kept(duringGood.r),
+			helpActsOnNothing: help.code === 0 && help.out.includes("node .comm/bin/watch.mjs [--every <s>]") && b0 === w2.tree(), badCallsRefused: [flag, every, nov, bare].every((r) => r.code === 2 && r.out === "" && r.err.includes("nothing was done")) && flag.err.includes("unknown flag --status") && bare.err.includes("unexpected argument now") && nov.err.includes("--every needs a value"),
+			noSessionRefusedOrNoAgent: plain.status === 2 && /no one to wake|is no agent of this project/.test(plain.stderr) && plain.stdout === "" && b0 === w2.tree() }
+		check("A178 no \"watch\" in the config gives exit 2 and the line to write; each bad setting is refused at the start naming itself with the project untouched, one gone bad DURING the watch is exit 4; --help and a bad call act on nothing",
+			Object.values(ok).every(Boolean), `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; noWatch ${brief(rn)} ${JSON.stringify(rn.err.trim().slice(0, 100))}; during ${brief(during.r)}; plain ${plain.status} ${JSON.stringify(plain.stderr.trim().slice(0, 100))}; ${starts.map((s) => `${s.k}: ${brief(s.r)}`).join(" | ")}`)
+	}
+
+	// A179 — `who --json` SAYS THE TURN AS DATA, AND AGREES WITH THE PRINTED TABLE ───────────────────────────────────────────────────────────────────────────────────────────────
+	// `turns`: one entry per pid, {pid, state: busy | idle | null, since (ms or null), why when null}; `pids` and `pending` keep their form. ONE VARIABLE per agent: its runtime record's status
+	// (busy, idle, waiting on a dialog), and a record that is another process's (no record at all is the fifth). The printed table is read for the SAME agents in the same world: its word
+	// (working / IDLE n min / WAITING / turn ?) must be the JSON's state. The watch reads the JSON, so a reworded table moves nothing - and a JSON that drifts from the table is red here.
+	{
+		const w = world("whojson", { keepAliveS: 1 }), since = Date.now() - 12 * MIN
+		const pids = { leader: await w.agent("leader", "busy", Date.now() - 3 * MIN), app: await w.agent("app", "idle", since), exp: await w.agent("exp", "waiting", Date.now()) }
+		w.mail(0)
+		const comm = join(w.BIN, "comm.mjs"), j = JSON.parse(spawnSync(process.execPath, [comm, "who", "--json"], { cwd: w.P, env: w.env, encoding: "utf8" }).stdout)
+		const table = spawnSync(process.execPath, [comm, "who"], { cwd: w.P, env: w.env, encoding: "utf8" }).stdout.split("\n")
+		const row = (a) => table.find((l) => new RegExp(`^\\s+[●○] ${a}\\s`).test(l)) || ""
+		const t = (a) => ((j.agents[a] || {}).turns || [])[0] || {}
+		const ok = { shape: Object.values(j.agents).every((x) => Array.isArray(x.pids) && Array.isArray(x.turns) && typeof x.pending === "number" && x.turns.length === x.pids.length),
+			pidsAndPendingKeepTheirForm: j.agents.leader.pids.includes(pids.leader) && j.agents.app.pids.length === 1 && j.agents.app.pids[0] === pids.app && j.agents.leader.pending === 1 && j.agents.app.pending === 0,
+			busyIsWorking: t("leader").state === "busy" && typeof t("leader").since === "number" && !("why" in t("leader")) && / · working/.test(row("leader")),
+			idleIsIdleAndSince: t("app").state === "idle" && t("app").since === since && new RegExp(` · IDLE ${Math.round((Date.now() - since) / 60000)} min`).test(row("app")),
+			waitingIsNullAndSaysWhy: t("exp").state === null && t("exp").since === null && /WAITING on a dialog|a person must answer/.test(t("exp").why || "") && / · WAITING on a dialog/.test(row("exp")) }
+		// a record that is another process's: state null, and why says so; the table says `turn ?`
+		const w3 = world("whojson2", { keepAliveS: 1 }); const p3 = await w3.agent("app", "idle", since, { badStart: true })
+		const j3 = JSON.parse(spawnSync(process.execPath, [join(w3.BIN, "comm.mjs"), "who", "--json"], { cwd: w3.P, env: w3.env, encoding: "utf8" }).stdout), t3 = j3.agents.app.turns[0] || {}
+		const tab3 = spawnSync(process.execPath, [join(w3.BIN, "comm.mjs"), "who"], { cwd: w3.P, env: w3.env, encoding: "utf8" }).stdout
+		ok.otherProcessRecordIsNullWithWhy = t3.pid === p3 && t3.state === null && t3.since === null && /is for process start 1, not/.test(t3.why || "") && / · turn \?/.test(tab3)
+		check("A179 `who --json` carries `turns` (state, since, why when null) per pid, additive to pids and pending, and says the same turn as the printed table for busy, idle, waiting and a record of another process",
+			Object.values(ok).every(Boolean), `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; leader ${JSON.stringify(t("leader"))} | app ${JSON.stringify(t("app"))} | exp ${JSON.stringify(t("exp"))} | other ${JSON.stringify(t3)}; rows ${JSON.stringify([row("leader"), row("app"), row("exp")].map((x) => x.trim().slice(0, 90)))}`)
+	}
 }
 
 finish(null)

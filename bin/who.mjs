@@ -91,7 +91,11 @@ export function renderWho(root, cfg, me, rest, { liveAgents: live_, pending }) {
 	if (rest.includes("--json")) {
 		const out = { root, leader: cfg.leader, you: me || null, agents: {} }
 		for (const id of Object.keys(cfg.agents)) {
-			out.agents[id] = { pids: (live[id] || []).map((x) => x.pid), pending: pending(root, id).msgs.length }
+			// `turns`: one entry per pid, turnOf's verdict as DATA - the watch (bin/watch.mjs) reads it here, never from the printed
+			// table's words. `state` busy | idle | null; `since` ms (when that state began) or null; `why` only when state is null.
+			const turns = (live[id] || []).map((x) => { const t = x.turn || {}, s = t.state === "busy" || t.state === "idle" ? t.state : null
+				return { pid: x.pid, state: s, since: s ? (t.at || null) : null, ...(s ? {} : { why: t.why || "its turn could not be read" }) } })
+			out.agents[id] = { pids: (live[id] || []).map((x) => x.pid), pending: pending(root, id).msgs.length, turns }
 		}
 		console.log(JSON.stringify(out))
 		return
