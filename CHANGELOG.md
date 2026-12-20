@@ -65,6 +65,16 @@ already have.
 
 
 
+
+## 2026-12-20.3 — bus print `f4f24c70d408` — 2026-12-20
+
+- **New, and off until you ask for it: the watch.** A leader with nothing to do had to wake on a timer, or slept through what happened. `node .comm/bin/watch.mjs`, run as a BACKGROUND command of your session, ends when something needs you; its end wakes you, with one line that names everything new at once. Start it again after each wake.
+  Each thing it looks at is a setting: your mail left unread, letters in the folders you name, dated tasks whose hour has come, an agent stopped on a dialog, an agent not running while it has a request open, your usage thresholds and their reset, available memory under a floor. A source it cannot read is said too, never passed over.
+- **What it does not do.** It does not judge an idle agent: at rest, late and done look the same from outside. It cannot tell a letter already read from an unread one. After a `/clear` it repeats nothing.
+- **To use it:** write a `"watch"` in `.comm/config.json` (started without one, the command prints an example). `"stuckMin"`, which turns on the part about agents, needs a valid `"teams"`. Every key is in Claude Toolbox's `README.md`, "The watch". Not seen yet: a whole night on a real project.
+- `node .comm/bin/comm.mjs who --json` now also gives `turns`: for each session of an agent, whether it is busy or idle, and since when. Its other fields are as they were.
+- Nothing to do if you do not want it.
+
 ## 2026-12-20.2 — bus print `a754b94b0ce7` — 2026-12-20
 
 - **A sub-agent's compaction no longer takes your mail.** When a sub-agent you launched had its context compacted, the bus could take it for your own restart: your waiting mail was handed to the
