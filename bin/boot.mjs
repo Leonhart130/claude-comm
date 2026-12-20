@@ -533,6 +533,46 @@ const age = (ms) => {
 	return `${Math.round(s / 86400)}d`
 }
 /**
+ * THE WATCH (bin/watch.mjs, the night watch's part 2). Says whether the leader's watch runs, for a project whose `.comm/config.json` HAS a "watch" (this repo's `watch` row and each
+ * `field:` row); a project with none gets not a word, not even a green one. The rule "is a watch alive" is `watchAlive` in bin/watch.mjs, the same one `takeLock` uses: boot only reads
+ * the lock through `readWatch` and prints. `watch.mjs` is loaded here only when a config asks for it (no import cost for a project without "watch"), and a tree without it says so.
+ *   runs(leader): true | false | null (not known) - is the leader's session running; fresh: this session has just started (its own watch cannot exist yet); asleep: a dormant field; cmd: the line that starts it there.
+ * Returns null | { text, warn, causes }. WARN only for: no live watch AND something waits AND the leader's session is not known to be down AND nobody is asleep or has just started.
+ * What cannot be read is said (a "watch" that is not valid, the lock, the tasks file, an asked folder): never "no watch" for a lock that could not be read.
+ */
+let watchLib
+async function watchSaid(root, { runs = () => null, fresh = false, asleep = false, cmd = "node .comm/bin/watch.mjs" } = {}) {
+	let cfg
+	try { cfg = JSON.parse(readDoc(join(root, ".comm", "config.json"), "utf8")) } catch (e) {
+		if (e && (e.code === "ENOENT" || e.code === "ENOTDIR")) return null
+		return { text: `◦ watch: .comm/config.json could not be read (${(e && e.code) || "not JSON"}) - whether a watch is wanted here is not known`, warn: false, causes: [] }
+	}
+	if (!cfg || typeof cfg !== "object" || !Object.prototype.hasOwnProperty.call(cfg, "watch")) return null
+	if (watchLib === undefined) { try { watchLib = await import(new URL("watch.mjs", import.meta.url).href) } catch (e) { watchLib = { failed: (e && e.code) || (e && e.message) || "?" } } }
+	if (watchLib.failed) return { text: `⚠ watch: bin/watch.mjs could not be loaded (${String(watchLib.failed).slice(0, 60)}) - a watch's state is NOT known`, warn: true, causes: ["watch-unreadable:lib"] }
+	let look
+	try { look = watchLib.watchLook(root, cfg) } catch (e) { return { text: `⚠ watch: it could not be looked at (${(e && e.code) || (e && e.message) || "?"}) - a watch's state is NOT known`, warn: true, causes: ["watch-unreadable:look"] } }
+	if (!look) return null
+	const { lock, waits, faults: bad } = look, leaderRuns = runs(look.agent), can = leaderRuns !== false && !asleep && !fresh
+	const parts = [], causes = []
+	let warn = false
+	const say = (text, cause, loud) => { parts.push(`${loud ? "⚠" : "◦"} ${text}`); if (loud) { warn = true; causes.push(cause) } }
+	if (bad.length) say(`its "watch" is not valid: ${String(bad[0]).slice(0, 110)} - none can start`, "watch-invalid", can)
+	if (lock.state === "unreadable") say(`its lock .comm/watch/${look.agent}.json could not be read (${lock.code}) - whether a watch runs is NOT known`, "watch-unreadable:lock", can)
+	const wait = [waits.requests.length ? `${waits.requests.length} request(s) open, oldest ${age(Date.now() - waits.requests[0].at)}` : "", waits.tasks.length ? `${waits.tasks.length} dated task(s), the next ${waits.tasks.find((t) => t.at > Date.now())?.stamp || waits.tasks[waits.tasks.length - 1].stamp}` : ""].filter(Boolean).join(" and ")
+	if (lock.state === "live") parts.push(`watch live: pid ${lock.rec.pid}, since ${String(lock.rec.at || "?").slice(0, 16)}Z${waits.unread.length ? "" : wait ? ` (${wait})` : ""}`)
+	else if (lock.state === "none") {
+		const gone = lock.dead ? ` (a record of pid ${lock.dead.pid} is gone)` : ""
+		if (wait) {
+			const why = fresh ? "none yet in this session" : leaderRuns === false ? "its leader is not running" : asleep ? "dormant" : ""
+			if (why) parts.push(`◦ no watch (${why})${gone}: ${wait}`)
+			else say(`NO WATCH${gone} while ${wait} - start it: ${cmd}, as a background command of the leader's session`, "watch-absent", true)
+		} else if (!waits.unread.length) parts.push(`◦ no watch running, nothing waits${fresh ? " (none yet in this session)" : ""}${gone}`)
+	}
+	if (waits.unread.length) say(`what waits could not be read: ${waits.unread.slice(0, 3).map((u) => `${u.source} (${u.code})`).join(", ")}${waits.unread.length > 3 ? `, +${waits.unread.length - 3}` : ""} - ${lock.state === "live" ? "the watch names its own" : "a watch is missing and what waits is NOT all known"}`, `watch-unreadable:${waits.unread.map((u) => u.source).sort().join(",").slice(0, 60)}`, can && lock.state !== "live")
+	return { text: parts.join(" - "), warn, causes }
+}
+/**
  * A restart note, in the words of the reason the ledger gave for it (`basis`). ONE
  * rendering for the `ledger` row and every `field:` row: the two used to word the same
  * note differently, and both implied the clock was the only thing that could keep it live.
@@ -1218,6 +1258,16 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		if (untold.length) causes.push(`stranded-untold:${untold.join(",")}`)
 		row("mail", causes.length ? WARN : OK, parts.join(" - "), causes.length ? causes : null)
 	}
+}
+
+// -- 1e. the leader's watch of THIS tree (the `field:` loop excludes ROOT; its rows say the same of a field) ----
+// A tree whose `.comm/config.json` has no "watch" gets no row. `fresh`: this session has JUST STARTED (the SessionStart hook, source startup or clear, or none named): its own watch
+// cannot exist yet, so "none" is said as "none yet in this session" and never reddens. A resumed session lost its background commands, and a compacted one kept them: both are judged.
+// Whether the session is the leader's: `sessionAgent` (the bus's answer for this session); another agent's session is not the leader's, and the leader's state is not known (WARN stays).
+{
+	const w = await watchSaid(ROOT, { runs: (lead) => (sessionAgent === lead ? true : null), cmd: "node bin/watch.mjs",
+		fresh: has("--hook") && (!payload || !payload.source || payload.source === "startup" || payload.source === "clear") })
+	if (w) row("watch", w.warn ? WARN : OK, w.text, w.causes)
 }
 
 // -- 1f. a private word in what this repo would publish ------------------------
@@ -1908,6 +1958,9 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		const perAgent = new Map()
 		for (const id of newUntold) { const a = id.slice(0, id.indexOf("/")); perAgent.set(a, (perAgent.get(a) || 0) + 1) }
 		const unannouncedStranded = [...perAgent].map(([n, k]) => `${k} for ${n}`)
+		// the leader's watch (bin/watch.mjs): said only for a project whose config has a "watch"; unknown who runs = `null`, not "not running"
+		const watchRow = await watchSaid(p, { runs: (lead) => (busAnswered && typeof lead === "string" ? liveNames.includes(lead) : null), asleep: !!asleep,
+			cmd: `node .comm/bin/watch.mjs${existsSync(join(p, ".comm", "bin", "watch.mjs")) ? "" : " (NOT installed there yet: node install.mjs <project> first)"}` })
 		const bits = [
 			// An unparsed non-zero exit must not borrow the confident wording of a parsed one:
 			// it means the installer refused for a reason this row has not read.
@@ -1916,6 +1969,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 				: "hooks in sync",
 			...(teamsWrong.length ? [`⚠ "teams" IGNORED, so a star: ${teamsWrong[0]}`] : []),
 			...(configWrong.length ? [`⚠ ${configWrong[0]}`] : []),
+			...(watchRow ? [`watch: ${watchRow.text}`] : []),
 			busSaid,
 			!pending ? "0 pending"
 				: unaddressable.length ? `⚠ ${unaddressable.join(", ")} has mail and IS ON NO ROSTER - nothing will ever deliver it: the bus does not know the name (oldest ${age(Date.now() - oldest)})`
@@ -1963,8 +2017,8 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 			unannouncedStranded.length > 0 && `stranded-untold:${about(newUntold)}`,
 			shared.length > 0 && `shared-inbox:${about(shared)}`,
 			claimsBad && `claim:${claimDirBad ? "unreadable" : about(claims.filter((c) => c.state !== "held" && !namedClaim(c)).map((c) => `${c.resource}=${c.state}`))}`,
-			notesBad && "note-unreadable", dormantBad && "fields-unreadable", awake && "dormant-awake", teamsWrong.length > 0 && "teams-ignored", configWrong.length > 0 && "config-fault"].filter(Boolean)
-		row(`field:${name}`, drift || busStale !== false ? RED : unanswered || mailStuck || whoSilent || inboxBad.length > 0 || claimsBad || shared.length > 0 || notesBad || dormantBad || awake || teamsWrong.length || configWrong.length ? WARN : OK,
+			notesBad && "note-unreadable", dormantBad && "fields-unreadable", awake && "dormant-awake", teamsWrong.length > 0 && "teams-ignored", configWrong.length > 0 && "config-fault", ...(watchRow ? watchRow.causes : [])].filter(Boolean)
+		row(`field:${name}`, drift || busStale !== false ? RED : unanswered || mailStuck || whoSilent || inboxBad.length > 0 || claimsBad || shared.length > 0 || notesBad || dormantBad || awake || teamsWrong.length || configWrong.length || (watchRow && watchRow.warn) ? WARN : OK,
 			bits.join(" - "), causes, { letters: busAnswered && !asleep ? [...untoldLetters, ...claims.filter((c) => c.state === "gone").map(claimId)] : null })
 	}
 }
@@ -3172,6 +3226,85 @@ function proveRed() {
 				}
 			},
 			() => { for (const k of kids) { try { k.kill("SIGKILL") } catch {} } kids = [] })
+	}
+
+	// 🔴 THE WATCH (bin/watch.mjs, part 2): boot says when no watch runs, for a project whose config has a "watch" and for it only. Every leg moves ONE variable from a control in the SAME world, and
+	// the arm names the property: "no live watch while something waits" WARNs; a live watch, an empty queue, a leader that is not running, a tree that has just started and a config with no
+	// "watch" do NOT; and a lock / tasks file / asked folder / "watch" that cannot be read is SAID, never read as "no watch" or "nothing waits". The watch is the leader's: the fixture's `claude`
+	// stand-in runs in the project's own folder, which the bus names the leader. Waited for by what it is (the process is named `claude`), never by a fixed time.
+	if (selected("watch: boot says when no watch runs, and what it could not read")) {
+		const cfgP = join(proj, ".comm", "config.json"), cfg0 = readFileSync(cfgP, "utf8"), base = JSON.parse(cfg0)
+		const askedApp = join(proj, ".comm", "asked", "app"), wdir = join(proj, ".comm", "watch"), tasksP = join(proj, "T.tsv"), lockP = join(wdir, "leader.json")
+		const L = {}, said = []
+		const setCfg = (w) => writeFileSync(cfgP, JSON.stringify(w === null ? base : { ...base, watch: w }))
+		const want = (k, ok, got) => { L[k] = !!ok; if (!ok) said.push(`${k}: ${got}`) }
+		const fake = join(proj, "claude"); try { symlinkSync("/bin/sh", fake) } catch {}
+		let kids = [], lockKid = null
+		const leaderUp = () => {
+			const k = spawn(fake, ["-c", "sleep 60; :"], { cwd: proj, stdio: "ignore" }); kids.push(k)
+			const t0 = Date.now(); let n = ""
+			while (Date.now() - t0 < 5000) { try { n = readFileSync(`/proc/${k.pid}/comm`, "utf8").trim() } catch {} if (n === "claude") break }
+		}
+		const leaderDown = () => { for (const k of kids) { try { k.kill("SIGKILL") } catch {} } kids = [] }
+		const request = () => { mkdirSync(askedApp, { recursive: true }); writeFileSync(join(askedApp, "leader"), new Date().toISOString() + "\n") }
+		const noRequest = () => { rmSync(askedApp, { recursive: true, force: true }); mkdirSync(askedApp, { recursive: true }) }
+		const liveLock = () => { lockKid = spawn("sleep", ["60"], { stdio: "ignore" }); mkdirSync(wdir, { recursive: true }); writeFileSync(lockP, JSON.stringify({ pid: lockKid.pid, start: startTimeOf(lockKid.pid), boot: bootId(), at: new Date().toISOString() })) }
+		const noLock = () => { rmSync(lockP, { force: true }); if (lockKid) { try { lockKid.kill("SIGKILL") } catch {} lockKid = null } }
+		const fp = () => rowOf(run(true), "field:proj")
+		try {
+			noRequest(); leaderUp()
+			setCfg({ keepAliveS: 3300, tasks: "T.tsv" }); writeFileSync(tasksP, "# no row\n")
+			// the CONTROL of every leg: this world, nothing waits, no watch -> quiet mention, no WARN
+			const quiet = fp(); want("nothingWaits.quiet", quiet.level === OK && /no watch running, nothing waits/.test(quiet.text) && !(quiet.causes || []).includes("watch-absent"), `${LV[quiet.level]} "${quiet.text.slice(0, 160)}"`)
+			// the variable: a request open on an agent
+			request(); const req = fp(); want("noWatch.requestWarns", req.level === WARN && /NO WATCH while 1 request\(s\) open/.test(req.text) && (req.causes || []).includes("watch-absent") && /node \.comm\/bin\/watch\.mjs/.test(req.text), `${LV[req.level]} "${req.text.slice(0, 200)}"`)
+			// the variable: a live watch (its pid and since when)
+			liveLock(); const live = fp(); want("liveWatch.silent", live.level === OK && new RegExp(`watch live: pid ${lockKid.pid}, since 20\\d\\d-`).test(live.text) && !/NO WATCH/.test(live.text), `${LV[live.level]} "${live.text.slice(0, 200)}"`)
+			noLock(); noRequest()
+			// the variable: a dated task, whatever its hour (a year ahead), instead of the request
+			writeFileSync(tasksP, "2099-01-01 09:00\tfar\tsrc\n"); const task = fp(); want("noWatch.taskWarnsWhateverItsHour", task.level === WARN && /NO WATCH while 1 dated task/.test(task.text), `${LV[task.level]} "${task.text.slice(0, 200)}"`)
+			writeFileSync(tasksP, "# no row\n")
+			// the variable: the leader's session is not running (the request is open, no watch)
+			request(); leaderDown(); const down = fp(); want("leaderNotRunning.noWarn", down.level === OK && /its leader is not running/.test(down.text) && !(down.causes || []).includes("watch-absent"), `${LV[down.level]} "${down.text.slice(0, 200)}"`)
+			leaderUp()
+			// the variable: no "watch" in the config (the request is open, the leader up): not a word
+			setCfg(null); const none = fp(); want("noWatchKey.notAWord", none.level === OK && !/watch/i.test(none.text), `${LV[none.level]} "${none.text.slice(0, 200)}"`)
+			setCfg({ keepAliveS: 3300, tasks: "T.tsv" })
+			// UNREADABLE: the lock (text that is not JSON) - said, and NEVER "no watch"
+			mkdirSync(wdir, { recursive: true }); writeFileSync(lockP, "{not json"); const bad = fp()
+			want("lockUnreadable.said", bad.level === WARN && /lock \.comm\/watch\/leader\.json could not be read \(EJSON\)/.test(bad.text) && !/NO WATCH/.test(bad.text) && (bad.causes || []).includes("watch-unreadable:lock"), `${LV[bad.level]} "${bad.text.slice(0, 220)}"`)
+			noLock(); noRequest()
+			// UNREADABLE: the tasks file (the control above had it, with no row: "nothing waits")
+			rmSync(tasksP); const noTasks = fp(); want("tasksUnreadable.said", noTasks.level === WARN && /could not be read: tasks \(ENOENT\)/.test(noTasks.text) && !/nothing waits/.test(noTasks.text), `${LV[noTasks.level]} "${noTasks.text.slice(0, 220)}"`)
+			writeFileSync(tasksP, "# no row\n")
+			// UNREADABLE: an asked folder (a link to nothing; the control had it as an empty folder)
+			rmSync(askedApp, { recursive: true, force: true }); symlinkSync(join(tmp, "watch-no-such-asked"), askedApp); const link = fp()
+			want("askedUnreadable.said", link.level === WARN && /could not be read: asked\/app \(ELINK\)/.test(link.text) && !/nothing waits/.test(link.text), `${LV[link.level]} "${link.text.slice(0, 220)}"`)
+			rmSync(askedApp, { force: true }); noRequest()
+			// UNREADABLE: a "watch" that is not valid (the control is the same config with a known key)
+			setCfg({ bogus: 1 }); const inv = fp(); want("watchInvalid.said", inv.level === WARN && /its "watch" is not valid/.test(inv.text) && (inv.causes || []).includes("watch-invalid"), `${LV[inv.level]} "${inv.text.slice(0, 220)}"`)
+		} finally {
+			leaderDown(); noLock(); writeFileSync(cfgP, cfg0); rmSync(tasksP, { force: true }); rmSync(join(proj, ".comm", "asked"), { recursive: true, force: true }); rmSync(wdir, { recursive: true, force: true })
+		}
+		// THIS TREE'S OWN ROW (`watch`, the root `pkg`): a request open on its leader, no watch. The variable is the SESSION: one that has just started (hook, startup) cannot have a watch yet.
+		const pcfgP = join(pkg, ".comm", "config.json"), pcfg0 = readFileSync(pcfgP, "utf8"), pasked = join(pkg, ".comm", "asked", "leader")
+		const rootRow = (hook) => {
+			const r = spawnSync(process.execPath, [SELFFILE, "--json", "--fast", ...(hook ? ["--hook"] : []), "--root", pkg, "--field", tmp], { encoding: "utf8", ...(hook ? { input: JSON.stringify({ source: hook, transcript_path: "/x/watch-arm.jsonl" }) } : {}) })
+			let res = { rows: [] }; try { res = JSON.parse(r.stdout) } catch {}
+			return rowOf(res, "watch")
+		}
+		try {
+			mkdirSync(pasked, { recursive: true }); writeFileSync(join(pasked, "leader"), new Date().toISOString() + "\n")
+			writeFileSync(pcfgP, JSON.stringify({ ...JSON.parse(pcfg0), watch: { keepAliveS: 3300 } }))
+			const plain = rootRow(null), fresh = rootRow("startup"), resumed = rootRow("resume")
+			want("root.plainBootWarns", plain.level === WARN && /NO WATCH while 1 request\(s\) open/.test(plain.text) && /node bin\/watch\.mjs/.test(plain.text), `${LV[plain.level]} "${plain.text.slice(0, 200)}"`)
+			want("root.freshSessionIsNotAFault", fresh.level === OK && /none yet in this session/.test(fresh.text), `${LV[fresh.level]} "${fresh.text.slice(0, 200)}"`)
+			want("root.resumedSessionIsJudged", resumed.level === WARN && /NO WATCH/.test(resumed.text), `${LV[resumed.level]} "${resumed.text.slice(0, 200)}"`)
+			writeFileSync(pcfgP, pcfg0); const nokey = rootRow(null); want("root.noWatchKeyNoRow", nokey.level === -1, `${LV[nokey.level]} "${nokey.text.slice(0, 120)}"`)
+		} finally { writeFileSync(pcfgP, pcfg0); rmSync(join(pkg, ".comm", "asked"), { recursive: true, force: true }) }
+		const LEGS = ["nothingWaits.quiet", "noWatch.requestWarns", "liveWatch.silent", "noWatch.taskWarnsWhateverItsHour", "leaderNotRunning.noWarn", "noWatchKey.notAWord", "lockUnreadable.said", "tasksUnreadable.said", "askedUnreadable.said", "watchInvalid.said",
+			"root.plainBootWarns", "root.freshSessionIsNotAFault", "root.resumedSessionIsJudged", "root.noWatchKeyNoRow"]
+		ran--; assert("watch: boot says when no watch runs, and what it could not read", LEGS.every((k) => L[k] === true), `${LEGS.map((k) => `${k}=${L[k]}`).join(" ")}${said.length ? `; ${said.join("; ")}` : ""}`)
 	}
 
 	// 🔴 AMENDED 2026-09-18 and CORRECTED by review #11 R4 (`FINDINGS.md#peer-state`). Mail for a
