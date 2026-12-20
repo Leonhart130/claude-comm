@@ -5,7 +5,7 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-**▶ 2026-12-20 06h30. Release `2026-12-20.2` is OUT (13 fields + here; gate 179/179, `--prove-red` green). The owner, that night: do everything there is to do; the USUAL models and efforts (build Sonnet high, review Opus xhigh); the voice tool is STOPPED (5). Agreed with work: one heavy command at a time; no new window under 2 500 MB. Details: the end of `exchange/release-12-20/HANDOFF.md`, `exchange/agent-ids.tsv`.**
+**▶ 2026-12-20 06h27. Release `2026-12-20.2` is OUT (13 fields + here; gate 179/179, `--prove-red` green). The owner, that night: do everything there is to do; the USUAL models and efforts (build Sonnet high, review Opus xhigh); the voice tool is STOPPED (5). Agreed with work: one heavy command at a time; no new window under 2 500 MB. Details: the end of `exchange/release-12-20/HANDOFF.md`, `exchange/agent-ids.tsv`.**
 
 **Work's lock (letter 227): only `flock -x` is a timed measure - then reading and `node --check` only, no file over 20 MB; `flock -s` does not stop us. Test: `flock -s -n <lock> true` (0 = go), never kept.**
 **NEXT, in order:** (1) 🔴 **The proof in the field** (`FINDINGS.md#subagent-start`: three cases): a background task waits for the first compacted sub-agent of any project (`python3 -I exchange/subagent-start/watch-compact.py "2026-12-20 06:05"`; proven on 13 known ones; launch it again if it died). Until it is seen a missing letter is still a file. Then tell work (its 244).
