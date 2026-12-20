@@ -6934,3 +6934,40 @@ Read-only probe, 2026-12-19 16h12 to 00h12, every 5 s, the runtime's own record 
 - So there the words "a dialog waits for the owner" (A164, A165) are true for two minutes at most.
 - **Not seen:** another kind of dialog, one answered by a person, one of a background sub-agent (the one of release `2026-11-29.9`'s note sat open 3.5 h,
   so that kind does not end after 120 s): when those expire, if they do, is not known.
+
+## `#subagent-start` — a sub-agent's compaction took its agent's mail (2026-12-20)
+
+Found by the release review of `2026-12-20.1` (S1), in its own transcript. When a SUB-AGENT's context is compacted, Claude Code runs the project's
+SessionStart hooks (`source: compact`), and the stub answered as if the agent were starting: the waiting mail rendered to the sub-agent and DRAINED,
+the once-per-version notes marked as said, "You are the leader", a `start` row. In this repo also boot's report: 6.9 KB, 4 to 10 s each time.
+
+**What tells the two apart: `agent_id`.**
+- Claude Code's changelog, 2.1.323: "Fixed `PreCompact`, `PostCompact` and post-compaction `SessionStart` hooks not receiving `agent_id` and
+  `agent_type` when a subagent compacts". The same test as `#subagent-note`; `agent_type` alone is a main session under `--agent`, and an empty or
+  null `agent_id` is the agent itself.
+- NOT `transcript_path`: it is the SESSION's (the start row and the registry entry written at that second name the leader's, 2.1.353).
+- The docs (read 12-20) give `agent_id` among the fields common to every hook, and do not list it under SessionStart.
+
+**The rule, in the stub:** with a non-empty `agent_id`, nothing is delivered, marked or recorded, exit 0, one line on stderr. boot's `--hook` does the
+same and says nothing. The bus is untouched.
+
+**🔴 Documented, not seen.** Nobody here has read such a payload. After the install, read the STUB's row (its `command` holds `comm-hook.mjs`) that follows
+a sub-agent's `compact_boundary`, in `<session>/subagents/agent-*.jsonl`. Three cases, not two:
+- "a sub-agent's session start (agent_id in its payload)" in its `stderr`: the field came, the cure works;
+- a non-empty `stdout` (the introduction, the mail): the field did not come, the defect stands;
+- no row of the stub at all: nothing was said to the sub-agent, so the field very probably came. Not proven: of 446 hook rows read on 2026-12-20 (2.1.325 to
+  2.1.353) none had an empty `stdout`, so a hook that prints nothing there seems to leave no row.
+Until the first case was read, do not call it cured.
+
+**Not covered: a Claude Code older than 2.1.323.** It sends no `agent_id` there (2.1.70's script, read, builds the payload without an agent), so the old
+behaviour stands. A first version guessed instead: a compaction with no `agent_id` beside a sub-agent's fresh transcript held the mail back. Dropped in
+review: on every runtime in use here that guess can only meet the AGENT's own compaction, and a file's age does not say a sub-agent is at work.
+
+**The ledger, measured on a copy:** of 23 `compact` rows of the leader, 11 its own, 4 a sub-agent's (all on 2026-12-20, one session), 8 whose transcript
+is gone. Without those 4: `other` 23 -> 19, every arm, trial and the verdict (UNKNOWN) the same. An `other` row does end the span before it, so one within
+15 min of a start would take that trial out: none did. The four rows stay in the log.
+
+**Arms:** A170 (the stub; `agent_id` the one variable, every fire beside a sub-agent's transcript written just then) and one assert in boot's `--prove-red`.
+**Same door, not closed here:** a project's OWN SessionStart hooks; the voice tool's (a compacted sub-agent is given its 1 KB rule and the registration is
+rewritten with the same values: nothing is lost); a `/fork` (`source: "fork"`), a whole session in the same folder that takes the agent's mail, before and
+after this. **Not verified:** a sub-agent of a sub-agent, an in-process teammate, whether a field has lost mail.
