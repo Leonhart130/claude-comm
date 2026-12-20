@@ -17310,7 +17310,7 @@ console.log(JSON.stringify(out))
 				if (!keepHeard) try { const sp = join(P, ".comm", "watch", "leader.state.json"), s = JSON.parse(readFileSync(sp, "utf8")); if (s.heard) { delete s.heard; writeFileSync(sp, JSON.stringify(s)) } } catch {}
 				const holding = !!afterPass; try { rmSync(join(P, "hold-on"), { force: true }) } catch {}; if (holding) writeFileSync(join(P, "hold-on"), "x")
 				return new Promise((done0) => {
-					const done = (x) => { try { rmSync(join(P, "hold-on"), { force: true }) } catch {}; done0(x) }
+					const done = (x) => { try { rmSync(join(P, "hold-on"), { force: true }) } catch {}; for (const ap of [].concat(afterPass || [])) if (!doneAp.has(ap) && !ap.mayMiss) NOT_REACHED.push(`pass ${ap.n} (${label})`); done0(x) }
 					const rd = mkdtempSync(join(d, "run-")), t0 = Date.now(), kidsOf = (p) => { try { return readFileSync(`/proc/${p}/task/${p}/children`, "utf8").trim().split(/\s+/).filter(Boolean).map(Number) } catch { return [] } }
 					writeFileSync(join(rd, "runner.sh"), 'd=$1; shift\n"$@" >"$d/o" 2>"$d/e"\necho $? >"$d/c.tmp"; mv "$d/c.tmp" "$d/c"\n')
 					spawn(process.execPath, ["-e", ORPHAN, rd, cwd, process.execPath, join(bin, "watch.mjs"), ...args], { env: w.env, stdio: "ignore" })
@@ -17345,7 +17345,11 @@ console.log(JSON.stringify(out))
 		setTimeout(() => process.exit(0), 40000)`
 	const START = `const { spawn } = require("node:child_process"), fs = require("node:fs"); const [d, cwd, code] = process.argv.slice(1)
 		const c = spawn(process.execPath, ["-e", code, d, cwd], { argv0: "claude", cwd, env: process.env, stdio: "ignore", detached: true }); fs.writeFileSync(d + "/pid", String(c.pid)); c.unref()`
-	const hosted = (w) => { const d = mkdtempSync(join(w.d, "host-")); spawn(process.execPath, ["-e", START, d, w.P, HOST], { env: w.env, stdio: "ignore" })
+	// the same session, but its PARENT is a `sleep` that never waits: a session killed there stays a zombie (a `claude` named by a link, started by a shell that then execs into `sleep 90`)
+	const ZSTART = `const { spawn } = require("node:child_process"); const [d, cwd, code] = process.argv.slice(1)
+		spawn("/bin/sh", ["-c", 'claude -e "$0" "$1" "$2" & echo $! > "$1/pid.tmp"; mv "$1/pid.tmp" "$1/pid"; exec sleep 90', code, d, cwd], { cwd, env: { ...process.env, PATH: d + "/bin:" + process.env.PATH }, stdio: "ignore", detached: true }).unref()`
+	const hosted = (w, { zombie = false } = {}) => { const d = mkdtempSync(join(w.d, "host-")); if (zombie) { mkdirSync(join(d, "bin")); symlinkSync(process.execPath, join(d, "bin", "claude")) }
+		spawn(process.execPath, ["-e", zombie ? ZSTART : START, d, w.P, HOST], { env: w.env, stdio: "ignore" })
 		return { d, async ready() { for (let i = 0; i < 300 && !existsSync(join(d, "pid")); i++) await sleep(10); GROUPS.push(Number(readFileSync(join(d, "pid"), "utf8"))); return this },
 			go(k, argv, argv0 = null) { writeFileSync(join(d, `go-${k}.tmp`), JSON.stringify({ argv, argv0 })); renameSync(join(d, `go-${k}.tmp`), join(d, `go-${k}`)) },   // written beside, then renamed: the host never reads half a file
 			async done(k, ms = 12_000) { for (let i = 0; i < ms / 20 && !existsSync(join(d, `c${k}`)); i++) await sleep(20); const rd = (f) => { try { return readFileSync(join(d, f), "utf8") } catch { return "" } }; return { code: rd(`c${k}`) === "" ? null : Number(rd(`c${k}`)), out: rd(`o${k}`), err: rd(`e${k}`) } } } }
@@ -17356,6 +17360,9 @@ console.log(JSON.stringify(out))
 	/** What an arm waited for and never came is said as such (and the arm is red): the THING is polled, the time is only a ceiling. */
 	const wait = async (nv, what, f, ms = 30_000) => { for (const t0 = Date.now(); Date.now() - t0 < ms;) { if (await f()) return true; await sleep(10) } nv.push(what); return false }
 	const never = (nv) => (nv.length ? `NEVER CAME: ${nv.join("; ")}; ` : "")
+	/** Every `afterPass` a run was given and the watch never reached (it ended first) is put here by `run`; an arm that holds its worlds takes them with `missed()` and is RED, saying `NEVER CAME: pass <n>`
+	 *  (an `afterPass` that may be missed by design carries `mayMiss: true`): a leg that is green because the pass it waited for never came is no leg. */
+	const NOT_REACHED = [], missed = () => NOT_REACHED.splice(0)
 	/** A process that is a zombie (killed, its parent never reaps it): a shell that starts `sleep 0 &` and execs into another sleep. Its pid. */
 	const zombiePid = async () => { const z = spawn("/bin/sh", ["-c", "sleep 0 & echo $!; exec sleep 30"], { stdio: ["ignore", "pipe", "ignore"] }); KIDS.push(z); const pid = await new Promise((r) => z.stdout.once("data", (b) => r(Number(String(b).trim()))))
 		for (let i = 0; i < 300; i++) { try { const t = readFileSync(`/proc/${pid}/stat`, "utf8"); if (/^Z/.test(t.slice(t.lastIndexOf(")") + 2))) break } catch {} await sleep(10) }
@@ -17385,6 +17392,7 @@ console.log(JSON.stringify(out))
 			["letterOver24h", wcfg, (w) => put(w, "LET/L171.md", 30 * 3600_000)],
 			["letterIsALink", wcfg, (w) => { put(w, "REAL/L171.md", 30 * MIN); mkdirSync(join(w.P, "LET"), { recursive: true }); symlinkSync(join(w.P, "REAL", "L171.md"), join(w.P, "LET", "L171.md")) }],
 			["twoLetters", wcfg, (w) => { put(w, "LET/newer.md", 20 * MIN); put(w, "LET/older.md", 40 * MIN) }],
+			["folderInside", wcfg, (w) => { mkdirSync(join(w.P, "LET", "inner"), { recursive: true }); const t = new Date(Date.now() - 30 * MIN); utimesSync(join(w.P, "LET", "inner"), t, t) }],
 			["absolute", mcfg, (w) => { put(w, "ELSEWHERE/L171.md", 30 * MIN); w.cfg({ ...wcfg, letters: [join(w.P, "ELSEWHERE")] }) }],
 			["off", { unreadMin: 5, keepAliveS: KEEP }, (w) => put(w, "LET/L171.md", 30 * MIN)],
 		]))
@@ -17399,7 +17407,7 @@ console.log(JSON.stringify(out))
 		const ok = { mailSaid: said(R.mailRed.r, "MAIL", "mail from app unread 30 min"), mailYoungIsNoCause: kept(R.mailCtl.r),
 			aNewMailIsSaidAtOnceAlone: said(n1, "MAIL", "from app") && said(n2, "MAIL", "mail from exp unread 20 min") && !(lines(n2)[0] || "").includes("from app"), twoMailsOneWakeOldestInFull: said(R.twoMails.r, "MAIL", "mail from app unread 40 min") && (lines(R.twoMails.r)[0] || "").includes(" (+1 more: MAIL from exp)") && (row2.causes || []).length === 2 && (row2.causes || []).every((x) => /^mail\|/.test(x.key || "")),
 			letterSaid: said(R.letterRed.r, "LETTER", "letter L171.md unread 30 min: LET/L171.md"), letterYoungIsNoCause: kept(R.letterYoung.r), dotFileIsNoLetter: kept(R.letterDot.r), over24hIsKnown: kept(R.letterOver24h.r),
-			letterThatIsALinkCounts: said(R.letterIsALink.r, "LETTER", "letter L171.md unread 30 min"), twoLettersOldestInFull: said(R.twoLetters.r, "LETTER", "letter older.md") && (lines(R.twoLetters.r)[0] || "").includes(" (+1 more: LETTER newer.md)"), absoluteFolderIsRead: said(R.absolute.r, "LETTER", "L171.md"),
+			aFolderInsideAFolderIsNoLetter: kept(R.folderInside.r), letterThatIsALinkCounts: said(R.letterIsALink.r, "LETTER", "letter L171.md unread 30 min"), twoLettersOldestInFull: said(R.twoLetters.r, "LETTER", "letter older.md") && (lines(R.twoLetters.r)[0] || "").includes(" (+1 more: LETTER newer.md)"), absoluteFolderIsRead: said(R.absolute.r, "LETTER", "L171.md"),
 			letterSaidOnce: said(o1, "LETTER") && kept(o2), letterChangedIsSaidAgain: said(o3, "LETTER") && Object.keys(st1.floors || {}).length === 1,
 			keyAbsentIsSourceOff: kept(R.off.r), chiefReadsNoLetters: kept(rChief),
 			logRowIsTheLine: R.mailRed.w.log().length === 1 && row.cause === "MAIL" && row.exit === 0 && row.agent === "leader" && (lines(R.mailRed.r)[0] || "").includes(row.thing) && (row.causes || []).length === 1 && /^mail\|/.test((row.causes || [])[0].key) }
@@ -17419,6 +17427,7 @@ console.log(JSON.stringify(out))
 			["due", wcfg, (w) => file(w, "# tasks\n\n2020-01-01 09:00\tcall the owner\tSTATUS.md\n")], ["future", wcfg, (w) => file(w, "# tasks\n\n2999-01-01 09:00\tcall the owner\tSTATUS.md\n")],
 			["twoDue", wcfg, (w) => file(w, "2020-01-02 09:00\tsecond\ts\n2020-01-01 09:00\tfirst\ts\n")],
 			["noTab", wcfg, (w) => file(w, "# tasks\n\n2020-01-01 09:00 call the owner STATUS.md\n")], ["notAnHour", wcfg, (w) => file(w, "2020-13-45 99:99\tx\ty\n")],
+			["noSource", wcfg, (w) => file(w, "2020-01-01 09:00\tcall the owner\n")], ["emptyTask", wcfg, (w) => file(w, "2020-01-01 09:00\t \ts\n")],
 			["stuck", wcfg, (w) => file(w, "2999-01-01 09:00\ta\tb2999-01-02 09:00\tc\td\n")], ["clean", wcfg, (w) => file(w, "# only comments\n\n   \n2999-01-01 09:00\tlater\ts\n")],
 			// a GOOD row (three fields) may name another date and hour: it is a task, and its own hour is judged
 			["namesADate", wcfg, (w) => file(w, "2020-01-01 09:00\tcall before 2999-01-02 09:00 sharp\tSTATUS.md\n")], ["namesADateFuture", wcfg, (w) => file(w, "2999-01-01 09:00\tcall before 2020-01-02 09:00 sharp\tSTATUS.md\n")],
@@ -17435,7 +17444,7 @@ console.log(JSON.stringify(out))
 		const sev = lines(R.sevenDue.r)[0] || "", sevRow = R.sevenDue.w.log()[0] || {}, ten = lines(R.tenDue.r)[0] || ""
 		const ok = { aTaskDueIn30MinutesIsNoCause: kept(R.inThirtyMinutes.r), aTaskDue30MinutesAgoIsSaid: said(R.thirtyMinutesAgo.r, "TASK", "justdue"), dueSaid: said(R.due.r, "TASK", "call the owner (STATUS.md), line 3 of TASKS.tsv"), futureIsNoCause: kept(R.future.r), earliestFirst: said(R.twoDue.r, "TASK", "first (s), line 2") && (lines(R.twoDue.r)[0] || "").includes(" TASK - first (s)"),
 			noTabNamedByLine: said(R.noTab.r, "TASKS FILE", "TASKS.tsv line 3: it does not start with YYYY-MM-DD HH:MM<tab>"), notAnHourNamed: said(R.notAnHour.r, "TASKS FILE", "line 1: 2020-13-45 99:99 is not a real date and hour"),
-			stuckNamed: said(R.stuck.r, "TASKS FILE", "line 1: two tasks stuck on one line"), cleanFileIsNoCause: kept(R.clean.r),
+			aRowWithADateAndNoSourceIsNamedNotDone: said(R.noSource.r, "TASKS FILE", "line 1: it is not date<tab>task<tab>source") && !(lines(R.noSource.r)[0] || "").includes("TASK -") && said(R.emptyTask.r, "TASKS FILE", "line 1: it is not date<tab>task<tab>source"), stuckNamed: said(R.stuck.r, "TASKS FILE", "line 1: two tasks stuck on one line"), cleanFileIsNoCause: kept(R.clean.r),
 			goodRowNamingADateIsATask: said(R.namesADate.r, "TASK", "call before 2999-01-02 09:00 sharp") && !(lines(R.namesADate.r)[0] || "").includes("TASKS FILE"), goodRowNamingADateIsJudgedByItsOwnHour: kept(R.namesADateFuture.r),
 			twoDueOneWake: (lines(R.twoDue.r)[0] || "").includes(" (+1 more: TASK second)"), sevenDueAllNamed: said(R.sevenDue.r, "TASK", "due1") && sev.includes(" (+6 more: TASK due2, TASK due3, TASK due4, TASK due5, TASK due6, TASK due7)") && (sevRow.causes || []).length === 7 && (sevRow.causes || []).every((x) => /^task\|2020-01-0\d 09:00\|due\d$/.test(x.key || "")),
 			tasksAreTheLeadersOnly: kept(chiefTask.r) && said(R.due.r, "TASK"), memoryIsEveryones: said(chiefMem.r, "MEMORY", "the floor is 1000000000 MB"), aChiefWithOnlyTasksHasNoSourceAndIsToldWhy: chiefOnlyTasks.r.code === 2 && chiefOnlyTasks.r.err.includes("every source is off") && chiefOnlyTasks.r.err.includes("\"tasks\" and \"letters\" are the leader's"),
@@ -17462,11 +17471,12 @@ console.log(JSON.stringify(out))
 			mkdirSync(join(w.P, ".comm", "watch"), { recursive: true }); writeFileSync(join(w.P, ".comm", "watch", "leader.state.json"), JSON.stringify({ said: {}, over: {}, floors: {}, pass: Date.now() - 20_000, unseen: { app: { what: "turn", since: Date.now() - 10 * MIN }, exp: { what: "turn", since: Date.now() - 10 * MIN } } }))
 		}
 		const R = Object.fromEntries(await pairs([["idleAndShell", wcfg, world3("idle"), {}, web], ["theControlSaysTheDialog", wcfg, world3("waiting"), {}, web],
+			["twoIdleSessionsOfOneAgent", wcfg, async (w) => { await world3("idle")(w); await w.agent("app", "idle", Date.now() - 500 * MIN); await w.agent("web", "idle", Date.now() - 40 * MIN) }, {}, web],
 			["noTimeInTheirRecords", wcfg, world3("idle", { since: false }), {}, web], ["noTimeBesideADialog", wcfg, world3("waiting", { since: false }), {}, web]]))
 		const row = (x) => x.w.log()[0] || {}, first = (x) => lines(x.r)[0] || ""
 		const ok = { anIdleAgentAndOneInShellWithRequestsOpenSayNothing: kept(R.idleAndShell.r),
 			theSameWorldWithOneMovedSaysTheDialogAlone: said(R.theControlSaysTheDialog.r, "DIALOG", "'web' has waited on a dialog for 30 min") && !first(R.theControlSaysTheDialog).includes("(+") && !/'app'|'exp'|IDLE/.test(first(R.theControlSaysTheDialog)) && (row(R.theControlSaysTheDialog).causes || []).length === 1,
-			aRecordWithNoTimeIsNothingToSayNotUnreadable: kept(R.noTimeInTheirRecords.r) && !R.noTimeInTheirRecords.r.out.includes("UNREADABLE"),
+			twoIdleSessionsOfOneAgentAreIdleNotUnreadable: kept(R.twoIdleSessionsOfOneAgent.r) && !R.twoIdleSessionsOfOneAgent.r.out.includes("UNREADABLE"), aRecordWithNoTimeIsNothingToSayNotUnreadable: kept(R.noTimeInTheirRecords.r) && !R.noTimeInTheirRecords.r.out.includes("UNREADABLE"),
 			theSameWithNoTimeBesideADialogSaysTheDialogAlone: said(R.noTimeBesideADialog.r, "DIALOG", "'web'") && !first(R.noTimeBesideADialog).includes("(+") && !/'app'|'exp'|UNREADABLE/.test(first(R.noTimeBesideADialog)) }
 		check("A173 the watch does not judge an idle agent: one idle for hours with a request open, and one in shell, with or without a time in their record, say nothing; the same world with a third agent on a dialog says the dialog, alone",
 			Object.values(ok).every(Boolean), `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; ${Object.entries(R).map(([k, x]) => `${k}: ${brief(x.r)}`).join(" | ")}`)
@@ -17481,7 +17491,7 @@ console.log(JSON.stringify(out))
 		const nowS = () => Math.floor(Date.now() / 1000), usageCfg = { cfg: { usage: { week: 80 } } }
 		const wcfg = { keepAliveS: KEEP }
 		const reading = (pct, resets) => (w) => w.usage({ seven_day: { pct, resets_at: resets ?? nowS() + 3600 } })
-		const R = Object.fromEntries(await pairs([["usageRed", wcfg, reading(90), {}, usageCfg], ["usageLow", wcfg, reading(50), {}, usageCfg],
+		const R = Object.fromEntries(await pairs([["usageRed", wcfg, reading(90), {}, usageCfg], ["usageLow", wcfg, reading(50), {}, usageCfg], ["usageAtThreshold", wcfg, reading(80), {}, usageCfg],
 			["usageOld", wcfg, (w) => { w.usage({ seven_day: { pct: 90, resets_at: nowS() + 3600 } }); const p = join(w.RT, "claude-comm", "usage.json"), j = JSON.parse(readFileSync(p, "utf8")); j.at = Date.now() - 2 * 3600_000; writeFileSync(p, JSON.stringify(j)) }, {}, usageCfg],
 			["memRed", { memoryMb: 1e9, keepAliveS: KEEP }], ["memCtl", { memoryMb: 1, keepAliveS: KEEP }]]))
 		// the reset: one world, two runs
@@ -17501,7 +17511,7 @@ console.log(JSON.stringify(out))
 			(async () => { const w = world("sessionReset", wcfg, sessCfg); sess(90, nowS() + 3600)(w); const a = await w.run(EVERY); w.usage({ five_hour: { pct: 10, resets_at: nowS() + 5 * 3600 } }); return { a, b: await w.run(EVERY) } })()])
 		const sigLog = sig.log().at(-1) || {}
 		const ok = { sessionSaid: said(sessRed.r, "USAGE", "the session is at 90 % and the threshold is 80 %"), sessionLowIsNoCause: kept(sessLow.r), sessionResetSaid: said(sessReset.a, "USAGE", "the session is at 90") && said(sessReset.b, "USAGE RESET", "the session window reset (it was at 90 %, threshold 80 %)"),
-			usageSaid: said(R.usageRed.r, "USAGE", "the week is at 90 % and the threshold is 80 %"), usageLowIsNoCause: kept(R.usageLow.r), usageOldIsNoCause: kept(R.usageOld.r),
+			usageSaid: said(R.usageRed.r, "USAGE", "the week is at 90 % and the threshold is 80 %"), usageLowIsNoCause: kept(R.usageLow.r), aReadingExactlyAtTheThresholdIsPassed: said(R.usageAtThreshold.r, "USAGE", "the week is at 80 % and the threshold is 80 %"), usageOldIsNoCause: kept(R.usageOld.r),
 			resetSaidOnce: said(reset.a, "USAGE", "week is at 90") && said(reset.b, "USAGE RESET", "the week window reset (it was at 90 %, threshold 80 %)"), sameWindowIsNoReset: said(noReset.a, "USAGE") && kept(noReset.b),
 			memSaid: said(R.memRed.r, "MEMORY", "the floor is 1000000000 MB"), aCauseThatSaysNothingOfWhenPrintsNoSince: !(lines(R.memRed.r)[0] || "").includes(" - since "), memCtlIsNoCause: kept(R.memCtl.r),
 			resetIsJudgedByTheClock: said(clockA, "USAGE", "week is at 90") && said(clockB, "USAGE RESET", "the week window reset (it was at 90 %, threshold 80 %)"), aWindowAlreadyOverCountsForNothing: kept(overW.r),
@@ -17529,7 +17539,7 @@ console.log(JSON.stringify(out))
 			tasks: (w) => rmSync(join(w.P, "TASKS.tsv")),
 			usage: (w) => rmSync(join(w.RT, "claude-comm", "usage.json")),
 			memory: (w) => { const p = join(w.BIN, "team.mjs"), s = readFileSync(p, "utf8"), t = s.replace("return m ? Math.floor(Number(m[1]) / 1024) : null", "return null"); if (t === s) throw new Error("NOT ARMED: team.mjs no longer has the line this leg edits"); writeFileSync(p, t) },
-			// `who` and the letters' folder break AFTER the first pass: the start asks `who` once (who it is), and the letters' folder must exist at the start
+			// `who` and the letters' folder break AFTER the first pass: the start asks `who` once (who it is); a letters folder that is not there at the start is its item's fault, as one that goes away
 			who: (w) => { const p = join(w.BIN, "who.mjs"), s = readFileSync(p, "utf8"), t = s.replace(", turns: (live[id] || []).map((x) => ({ pid: x.pid, ...x.turn })) }", " }"); if (t === s) throw new Error("NOT ARMED: who.mjs no longer has the line this leg edits"); writeFileSync(p, t) },
 			letters: (w) => rmSync(join(w.P, "LET"), { recursive: true }),
 			lettersLink: (w) => symlinkSync(join(w.d, "nowhere"), join(w.P, "LET", "dead.md")),
@@ -17548,12 +17558,17 @@ console.log(JSON.stringify(out))
 		const confHeal = async (healN) => { const w = world("config", whole({ keepAliveS: HELD })); mk(w); const good = readFileSync(w.cfgPath, "utf8")
 			const r = await w.run(EVERY, { afterPass: [{ n: 1, fn: () => writeFileSync(w.cfgPath, "{not json") }, ...(healN ? [{ n: healN, fn: () => writeFileSync(w.cfgPath, good) }] : [])] }); return { w, r } }
 		const tasksHeal = async (healN) => { const w = world("heal", whole({ keepAliveS: HELD })); mk(w); const tp = join(w.P, "TASKS.tsv"); rmSync(tp); const r = await w.run(EVERY, { afterPass: { n: healN, fn: () => writeFileSync(tp, "2999-01-01 09:00\tlater\ts\n") } }); return { w, r } }
-		// two blips that are NOT in a row (broken, healed, broken, healed - each between two passes) are no fault: a whole source (the tasks file) and an ITEM of one (a letters folder)
-		const blips = async (label, mk2, breakIt, healIt) => { const w = world(label, whole({ keepAliveS: 4 })); mk(w); mk2(w)
-			return { w, r: await w.run(EVERY, { afterPass: [{ n: 1, fn: () => breakIt(w) }, { n: 2, fn: () => healIt(w) }, { n: 3, fn: () => breakIt(w) }, { n: 4, fn: () => healIt(w) }] }) } }
-		const [confRed, confOnePass, confLate, taskHeal, taskLate, blipTasks, blipLetters] = await Promise.all([confHeal(0), confHeal(2), confHeal(3), tasksHeal(1), tasksHeal(2),
-			blips("blipTasks", () => {}, (w) => rmSync(join(w.P, "TASKS.tsv")), (w) => writeFileSync(join(w.P, "TASKS.tsv"), "2999-01-01 09:00\tlater\ts\n")),
-			blips("blipLetters", () => {}, (w) => rmSync(join(w.P, "LET"), { recursive: true }), (w) => mkdirSync(join(w.P, "LET"), { recursive: true }))])
+		// two blips that are NOT in a row (broken, healed, broken, healed - each between two passes) are no fault: a whole source (the tasks file), an ITEM of one (a letters folder) and the config. The watch
+		// ends by a THING: after the 4th pass a task falls due and is said (the watch passed through all four, and none of them was a fault); the keep-alive is only a ceiling
+		const due = (w) => writeFileSync(join(w.P, "TASKS.tsv"), "2020-01-01 09:00\tdue\ts\n")
+		const blips = async (label, breakIt, healIt) => { const w = world(label, whole({ keepAliveS: 20 })); mk(w); const good = readFileSync(w.cfgPath, "utf8"); w.good = good
+			return { w, r: await w.run(EVERY, { afterPass: [{ n: 1, fn: () => breakIt(w) }, { n: 2, fn: () => healIt(w) }, { n: 3, fn: () => breakIt(w) }, { n: 4, fn: () => healIt(w) }, { n: 5, fn: () => due(w) }] }) } }
+		const [confRed, confOnePass, confLate, taskHeal, taskLate, blipTasks, blipLetters, blipConfig] = await Promise.all([confHeal(0), confHeal(2), confHeal(3), tasksHeal(1), tasksHeal(2),
+			blips("blipTasks", (w) => rmSync(join(w.P, "TASKS.tsv")), (w) => writeFileSync(join(w.P, "TASKS.tsv"), "2999-01-01 09:00\tlater\ts\n")),
+			blips("blipLetters", (w) => rmSync(join(w.P, "LET"), { recursive: true }), (w) => mkdirSync(join(w.P, "LET"), { recursive: true })),
+			blips("blipConfig", (w) => writeFileSync(w.cfgPath, "{not json"), (w) => writeFileSync(w.cfgPath, w.good))])
+		// S2: a letters folder that goes away during the watch is that item's fault (said after two passes); the NEXT launch is not refused for it: a mail that came meanwhile is said
+		R.lettersRed.w.mail(30 * MIN); const lettersRelaunch = await R.lettersRed.w.run(EVERY)
 		bad.config = confRed.r.code === 4 && lines(confRed.r)[0]?.includes(" UNREADABLE - config: could not be read on two passes in a row (") && (confRed.w.log()[0] || {}).source === "config"
 		// S2: a fault belongs to the ITEM; the others are read. A letter that appears after the first pass, beside an item that fails on both: both in one wake, the fault first. Each against its control (the item whole).
 		const urgent = (w, dir = "LET") => { const f = join(w.P, dir, "urgent.md"); mkdirSync(join(w.P, dir), { recursive: true }); writeFileSync(f, "urgent\n"); const t = new Date(Date.now() - 30 * MIN); utimesSync(f, t, t) }
@@ -17587,9 +17602,11 @@ console.log(JSON.stringify(out))
 			theSameWorldWithItWholeSaysTheDialogAlone: said(askCtl.r, "DIALOG", "'exp' has waited on a dialog for 30 min") && !first(askCtl).includes("UNREADABLE"),
 				aFaultOfAnItemIsHeldAtTheSlowPaceAndOneOfAWholeSourceAtRepeatMin: paceOf(linkRed, "fault|letter ") === "slow" && paceOf(dirRed, "fault|letters LET|") === "slow" && paceOf(askRed, "fault|asked app|") === "slow" && paceOf(R.inboxRed, "fault|inbox|") === "repeat" && paceOf(R.usageRed, "fault|usage|") === "repeat",
 				aFaultOfAnItemIsNotSaidAgainAfterRepeatMin: itemTiny.r1.code === 4 && kept(itemTiny.r2) && (lines(itemTiny.r2)[0] || "").includes("[not read: letter ") }
-		const ok = { ...Object.fromEntries(Object.entries(bad).map(([k, v]) => [`${k}Unreadable`, v])), ...items, wholeCtlReachesKeepAlive: kept(R.wholeCtl.r), twoBlipsOfTheTasksFileThatAreNotInARowAreNoFault: kept(blipTasks.r), twoBlipsOfAnItemThatAreNotInARowAreNoFault: kept(blipLetters.r), healedBeforeThe2ndPassIsNoCause: kept(taskHeal.r), healedOnePassTooLateIsACause: taskLate.r.code === 4 && lines(taskLate.r)[0]?.includes(" UNREADABLE - tasks:"), configHealedAfterOnePassIsNoCause: kept(confOnePass.r), configHealedOnePassTooLateIsACause: confLate.r.code === 4 && !!lines(confLate.r)[0]?.includes(" UNREADABLE - config:") }
+		const ok = { ...Object.fromEntries(Object.entries(bad).map(([k, v]) => [`${k}Unreadable`, v])), ...items, wholeCtlReachesKeepAlive: kept(R.wholeCtl.r), twoBlipsOfTheTasksFileThatAreNotInARowAreNoFault: said(blipTasks.r, "TASK", "due") && !blipTasks.r.out.includes("UNREADABLE"), twoBlipsOfAnItemThatAreNotInARowAreNoFault: said(blipLetters.r, "TASK", "due") && !blipLetters.r.out.includes("UNREADABLE"), twoBlipsOfTheConfigThatAreNotInARowAreNoFault: said(blipConfig.r, "TASK", "due") && !blipConfig.r.out.includes("UNREADABLE"),
+			aLettersFolderThatWentAwayDoesNotRefuseTheNextLaunch: said(lettersRelaunch, "MAIL", "mail from app unread 30 min"), healedBeforeThe2ndPassIsNoCause: kept(taskHeal.r), healedOnePassTooLateIsACause: taskLate.r.code === 4 && lines(taskLate.r)[0]?.includes(" UNREADABLE - tasks:"), configHealedAfterOnePassIsNoCause: kept(confOnePass.r), configHealedOnePassTooLateIsACause: confLate.r.code === 4 && !!lines(confLate.r)[0]?.includes(" UNREADABLE - config:") }
+		const miss175 = missed()
 		check("A175 a source that cannot be read on two passes in a row ends the watch with exit 4, its name and its error's code (inbox, a link to nothing, letters, tasks, who, usage, memory, config); the same world whole, or healed after ONE pass, ends at the keep-alive; healed one pass later it does not",
-			Object.values(ok).every(Boolean), `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; ${Object.entries(R).map(([k, x]) => `${k}: ${brief(x.r)}`).join(" | ")}; partial ${brief(partRed.r)} ${partRed.has} / ${brief(partCtl.r)} ${partCtl.has}; items ${[linkRed, linkCtl, dirRed, dirCtl, askRed, askCtl].map((x) => brief(x.r)).join(" / ")}; config ${brief(confRed.r)}; configHealed ${brief(confOnePass.r)}; configLate ${brief(confLate.r)}; healed ${brief(taskHeal.r)}; healedLate ${brief(taskLate.r)}`)
+			Object.values(ok).every(Boolean) && !miss175.length, `${never(miss175)}${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; ${Object.entries(R).map(([k, x]) => `${k}: ${brief(x.r)}`).join(" | ")}; partial ${brief(partRed.r)} ${partRed.has} / ${brief(partCtl.r)} ${partCtl.has}; items ${[linkRed, linkCtl, dirRed, dirCtl, askRed, askCtl].map((x) => brief(x.r)).join(" / ")}; config ${brief(confRed.r)}; configHealed ${brief(confOnePass.r)}; configLate ${brief(confLate.r)}; healed ${brief(taskHeal.r)}; healedLate ${brief(taskLate.r)}`)
 	}
 
 	// A176 — A CAUSE ALREADY SAID IS NOT SAID AGAIN BEFORE `repeatMin` (A DIFFERENT THING IS SAID AT ONCE); THE STATE'S RECORDS ───────────────────────────────────────────────────────────
@@ -17616,15 +17633,19 @@ console.log(JSON.stringify(out))
 			seeded("stateFuture", (n) => ({ said: { [K1]: { at: n + 5 * 3600_000, once: false } } })), seeded("stateMinuteOld", (n) => ({ said: { [K1]: { at: n - 60_000, once: false } } })),
 			seeded("stateNumberOld", (n) => ({ said: { [K1]: n - 2 * 3600_000 } })), seeded("stateNumberFresh", (n) => ({ said: { [K1]: n - 60_000 } })),
 			seeded("stateDropped", (n) => ({ said: { [K1]: { at: n - 2 * 3600_000, once: false }, "task|other": { at: n - 2 * 3600_000, once: false } } })), seeded("stateDroppedCtl", (n) => ({ said: { "task|other": { at: n - 60_000, once: false } } }))])
+		// the record carries the hour it was SAID, not the hour the watch started: a task falls due after the 6th pass, the arm notes the hour it wrote it, and the record's hour is not before it
+		const hourOfTheSaying = await (async () => { const w = world("recordHour", { tasks: "TASKS.tsv", memoryMb: 1, keepAliveS: HELD }); w.counting(); writeFileSync(join(w.P, "TASKS.tsv"), "2999-01-01 09:00\tlater\ts\n"); let wrote = 0
+			const r = await w.run(EVERY, { afterPass: { n: 6, fn: () => { wrote = Date.now(); writeFileSync(join(w.P, "TASKS.tsv"), "2020-01-01 09:00\tdue\ts\n") } } }); const rec = Object.values((getState(w) || {}).said || {})[0]; return { r, wrote, at: rec && rec.at } })()
+		const miss176 = missed()
 		// at the FIRST pass: one pass every 30 s, the run ends at its timeout if nothing was said (a record in the future must not hold the first pass)
 		const futureFirst = world("stateFutureFirst", wcfg(30)); writeFileSync(join(futureFirst.P, "TASKS.tsv"), "2020-01-01 09:00\tfirst\ts\n"); setState(futureFirst, { said: { [K1]: { at: Date.now() + 5 * 3600_000, pace: "repeat" } } })
 		const futureFirstR = await futureFirst.run(["--every", "30"], { timeoutMs: 6000 })
-		const ok = { aRecordInTheFutureIsNoRecordAtTheFirstPass: said(futureFirstR, "TASK", "first") && !futureFirstR.timedOut, firstSaysBothInOneWake: said(a1, "TASK", "first") && (lines(a1)[0] || "").includes(" (+1 more: TASK second)"), secondHasNothingNew: kept(a2), aNewOneIsSaidAtOnceAlone: said(a3, "TASK", "third") && !(lines(a3)[0] || "").includes("first") && !(lines(a3)[0] || "").includes("second") && !a3.timedOut,
+		const ok = { aRecordCarriesTheHourItWasSaidNotTheHourTheWatchStarted: said(hourOfTheSaying.r, "TASK", "due") && hourOfTheSaying.wrote > 0 && hourOfTheSaying.at >= hourOfTheSaying.wrote - 20, aRecordInTheFutureIsNoRecordAtTheFirstPass: said(futureFirstR, "TASK", "first") && !futureFirstR.timedOut, firstSaysBothInOneWake: said(a1, "TASK", "first") && (lines(a1)[0] || "").includes(" (+1 more: TASK second)"), secondHasNothingNew: kept(a2), aNewOneIsSaidAtOnceAlone: said(a3, "TASK", "third") && !(lines(a3)[0] || "").includes("first") && !(lines(a3)[0] || "").includes("second") && !a3.timedOut,
 			tinyRepeatSaysItAgain: said(b1, "TASK", "first") && said(b2, "TASK", "first"), suppressedIsSaidWhenItsRepeatMinPasses: said(c1, "TASK", "first") && said(c2, "TASK", "first") && c2passes >= 2 && !c2.timedOut, theDefaultRepeatMinIs30: kept(def10.r) && said(def40.r, "TASK", "first"),
 			aRecordInTheFutureIsNoRecord: said(future.r, "TASK", "first"), aMinuteOldRecordHolds: kept(minuteOld.r), anOldFormNumberIsARecord: said(oldNumber.r, "TASK") && kept(oldNumberFresh.r),
 			aRecordOlderThanRepeatMinIsDropped: said(dropped.r, "TASK") && !("task|other" in ((getState(dropped.w) || {}).said || {})) && K1 in ((getState(dropped.w) || {}).said || {}), aRecentRecordIsKept: said(droppedCtl.r, "TASK") && "task|other" in ((getState(droppedCtl.w) || {}).said || {}) }
 		check("A176 a cause already said is not said again within repeatMin (a different thing is said at once, alone), and is said after it; a record in the future is no record, an old-form number is one, a record older than repeatMin is dropped",
-			Object.values(ok).every(Boolean), `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; 30 min: ${[a1, a2, a3].map(brief).join(" / ")}; 0.01 min: ${[b1, b2].map(brief).join(" / ")}; during: ${[c1, c2].map(brief).join(" / ")}; future ${brief(future.r)}; minuteOld ${brief(minuteOld.r)}; numberOld ${brief(oldNumber.r)}; numberFresh ${brief(oldNumberFresh.r)}; dropped ${brief(dropped.r)}`)
+			Object.values(ok).every(Boolean) && !miss176.length, `${never(miss176)}${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; 30 min: ${[a1, a2, a3].map(brief).join(" / ")}; 0.01 min: ${[b1, b2].map(brief).join(" / ")}; during: ${[c1, c2].map(brief).join(" / ")}; future ${brief(future.r)}; minuteOld ${brief(minuteOld.r)}; numberOld ${brief(oldNumber.r)}; numberFresh ${brief(oldNumberFresh.r)}; dropped ${brief(dropped.r)}`)
 	}
 
 	// A177 — ONE WATCH PER AGENT ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -17643,7 +17664,7 @@ console.log(JSON.stringify(out))
 		hold(dead, { pid: dp.pid, start: dstart ?? 1, boot: bootId, at: iso(Date.now()) })
 		const junk = world("lockJunk", wcfg); hold(junk, "not json {")
 		const mxFresh = world("lockMutexFresh", wcfg); mkdirSync(join(mxFresh.P, ".comm", "watch", "leader.json.taking"), { recursive: true })
-		const mxStale = world("lockMutexStale", wcfg); mkdirSync(join(mxStale.P, ".comm", "watch", "leader.json.taking"), { recursive: true }); const old = new Date(Date.now() - 60_000); utimesSync(join(mxStale.P, ".comm", "watch", "leader.json.taking"), old, old)
+		const mxStale = world("lockMutexStale", wcfg); mkdirSync(join(mxStale.P, ".comm", "watch", "leader.json.taking"), { recursive: true }); const old = new Date(Date.now() - 20_000); utimesSync(join(mxStale.P, ".comm", "watch", "leader.json.taking"), old, old)   // over 10 s, far under 50: a taker that was killed
 		// two started at once: the refused one ends at once, the other is HELD (a task file with nothing due, 60 s only a ceiling) and the arm lets it go when the refused one is out
 		const raceWorlds = [0, 1, 2].map(() => world("lockRace", { tasks: "TASKS.tsv", keepAliveS: 60 }))
 		const race = async (w) => { writeFileSync(join(w.P, "TASKS.tsv"), "# nothing due\n"); const a = w.run(EVERY), b = w.run(EVERY), out = await Promise.race([a.then((r) => [b, r]), b.then((r) => [a, r])])
@@ -17668,10 +17689,13 @@ console.log(JSON.stringify(out))
 			["unknownAgent", { leave: { ghost: "2030-01-01" }, keepAliveS: 1 }, `names 'ghost', who is not on the roster`], ["badDay", { leave: { app: "2030-02-31" }, keepAliveS: 1 }, `"2030-02-31" is not a day YYYY-MM-DD`],
 			["tasksNumber", { tasks: 5 }, '"watch" "tasks" must be a path'], ["noteNumber", { note: 5, keepAliveS: 1 }, '"watch" "note" must be text'], ["leaveNotObject", { leave: ["app"], keepAliveS: 1 }, '"watch" "leave" must be an object'],
 			["lettersNoUnread", { letters: ["LET"], keepAliveS: 1 }, '"watch" "letters" needs "unreadMin"'], ["lettersNotAList", { letters: "LET", unreadMin: 5, keepAliveS: 1 }, '"watch" "letters" must be a list of folders'],
-			["lettersMissing", { letters: ["NOPE"], unreadMin: 5, keepAliveS: 1 }, '"watch" "letters": "NOPE" is not a folder that can be read'], ["allOff", { note: "n" }, "every source is off"], ["notAnObject", "yes", '"watch" is not an object'], ["zero", { keepAliveS: 0 }, '"watch" "keepAliveS" must be a number above 0']]
+			["unreadMinWrongType", { unreadMin: "x", keepAliveS: 1 }, '"watch" "unreadMin" must be a number above 0, it is "x"'], ["memoryMbWrongType", { memoryMb: "x", keepAliveS: 1 }, '"watch" "memoryMb" must be a number above 0, it is "x"'],
+			["repeatMinWrongType", { repeatMin: "x", keepAliveS: 1 }, '"watch" "repeatMin" must be a number above 0, it is "x"'], ["allOff", { note: "n" }, "every source is off"], ["notAnObject", "yes", '"watch" is not an object'], ["zero", { keepAliveS: 0 }, '"watch" "keepAliveS" must be a number above 0']]
 		const starts = await Promise.all(badOnes.map(async ([k, cfgv, text]) => { const w = world(`bad-${k}`, cfgv); const before = w.tree(); const r = await w.run(EVERY); return { k, r, text, still: before === w.tree() && !existsSync(join(w.P, ".comm", "watch")) } }))
 		const [good, during, duringGood, lettersOk] = await Promise.all([go("goodStart", { ...wcfg, note: "the note" }), go("during", { keepAliveS: 3 }, null, { afterMs: 250, during: (w) => w.cfg({ stuckMin: "x", keepAliveS: 3 }) }),
 			go("duringGood", { keepAliveS: KEEP }, null, { afterMs: 250, during: (w) => w.cfg({ keepAliveS: KEEP, memoryMb: 1 }) }), go("lettersGood", { letters: ["LET"], unreadMin: 5, keepAliveS: KEEP }, (w) => mkdirSync(join(w.P, "LET")))])
+		// S2: a letters folder that is not there at the start is no refusal: it is that item's fault, said after two passes (the control above: the folder there, the keep-alive)
+		const lettersAbsent = await go("lettersAbsent", { letters: ["NOPE"], unreadMin: 5, keepAliveS: 20 })
 		// "stuckMin" needs a valid "teams": a request is recorded only there, so without it stuckMin is accepted and its requests can never be seen. No teams, a faulty teams (a name off the roster), and the control: good teams.
 		const b3 = await Promise.all([["noTeams", { teams: undefined }, true], ["faultyTeams", { teams: { ghost: ["exp"] } }, true], ["goodTeams", {}, false]].map(async ([k, cfgx, refused]) => {
 			const w = world(`b3-${k}`, { stuckMin: 5, keepAliveS: KEEP }, { cfg: cfgx }); const before = w.tree(); const r = await w.run(EVERY); return { k, r, refused, still: before === w.tree() && !existsSync(join(w.P, ".comm", "watch")) } }))
@@ -17681,7 +17705,7 @@ console.log(JSON.stringify(out))
 		const ok = { noWatchRefused: rn.code === 2 && rn.out === "" && rn.err.includes('has no "watch"') && rn.err.includes('"keepAliveS"') && rn.err.includes("nothing was done") && t0 === noWatch.tree() && !existsSync(join(noWatch.P, ".comm", "watch")),
 			...Object.fromEntries(starts.map((s) => [`${s.k}Refused`, s.r.code === 2 && s.r.out === "" && s.r.err.includes(s.text) && s.r.err.includes("nothing was done") && s.still])),
 			goodStartRuns: kept(good.r) && /KEEP-ALIVE - .* - the note$/.test(lines(good.r)[0]), badDuringIsExit4: during.r.code === 4 && !during.r.timedOut && (lines(during.r)[0] || "").includes(' BAD SETTING - "watch" "stuckMin" must be a number above 0, it is "x"') && (during.w.log()[0] || {}).exit === 4,
-			goodRewriteDuringIsNoCause: kept(duringGood.r), lettersFolderThatExistsRuns: kept(lettersOk.r),
+			goodRewriteDuringIsNoCause: kept(duringGood.r), lettersFolderThatExistsRuns: kept(lettersOk.r), aLettersFolderNotThereAtTheStartIsThatItemsFaultNotARefusal: lettersAbsent.r.code === 4 && (lines(lettersAbsent.r)[0] || "").includes(" UNREADABLE - letters NOPE: could not be read on two passes in a row (ENOENT)") && lettersAbsent.r.err === "",
 			stuckMinWithoutTeamsIsRefused: b3.filter((x) => x.refused).every((x) => x.r.code === 2 && x.r.out === "" && x.r.err.includes('"watch" "stuckMin" needs a valid "teams"') && x.r.err.includes("nothing was done") && x.still), stuckMinWithGoodTeamsRuns: kept(b3.find((x) => !x.refused).r),
 			helpActsOnNothing: help.code === 0 && help.out.includes("node .comm/bin/watch.mjs [--every <s>]") && b0 === w2.tree(), badCallsRefused: [flag, every, nov, bare].every((r) => r.code === 2 && r.out === "" && r.err.includes("nothing was done")) && flag.err.includes("unknown flag --status") && bare.err.includes("unexpected argument now") && nov.err.includes("--every needs a value"),
 			noSessionRefusedOrNoAgent: plain.status === 2 && /no one to wake|is no agent of this project/.test(plain.stderr) && plain.stdout === "" && b0 === w2.tree() }
@@ -17726,10 +17750,10 @@ console.log(JSON.stringify(out))
 		check("A179 `who --json` carries `turns` (state, at, why / waiting / status when null) per pid, additive to pids and pending, and says the same turn as the printed table for busy, idle, waiting, shell, an unknown word and a record of another process",
 			Object.values(ok).every(Boolean), `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; leader ${JSON.stringify(t("leader"))} | app ${JSON.stringify(t("app"))} | exp ${JSON.stringify(t("exp"))} | other ${JSON.stringify(t3)}; rows ${JSON.stringify([row("leader"), row("app"), row("exp")].map((x) => x.trim().slice(0, 90)))}`)
 	}
-	// A181 — THE MODEL: ONE WAKE SAYS EVERYTHING THAT IS TRUE AND NOT YET SAID; TWO WAYS TO BE SAID AGAIN (repeat, once); EXIT 4 OBEYS repeat TOO; THE LAST WORDS (state not written, line not built) ─────────
+	// A181 — THE MODEL: ONE WAKE SAYS EVERYTHING THAT IS TRUE AND NOT YET SAID; THREE PACES (repeat, slow, never); A FAULT HAS ONE TOO; THE LAST WORDS (state not written, line not built) ─────────
 	// Four things true at once (a mail, a letter, a due task, memory under its floor): ONE line - the first in full, the others named after it - and ONE row holding all four with their keys; the second
-	// launch is quiet (the mail, the task and memory REPEAT after repeatMin, the letter is said ONCE). With a tiny repeatMin the third launch says the three that repeat, never the letter. A `once`
-	// record is dropped only when it is over 24 h old AND its source was read well AND its cause is not true any more (each of the three, moved alone). An exit 4 is held back like any cause: the
+	// launch is quiet (the mail, the task and memory REPEAT after repeatMin, the letter is said ONCE). With a tiny repeatMin the third launch says the three that repeat, never the letter. A record
+	// of the slow or never pace is dropped only when its source was read well AND its cause has not been true for 10 min (each moved alone; the repeat pace ends by itself at repeatMin). An exit 4 is held back at its own pace: the
 	// second launch goes on with the other sources and every line ends with [not read: ...]; a new thing is still said at once. A state that cannot be written is said (and said again);
 	// a line that cannot be built is a plain line, not an empty exit 0 with the lock left.
 	{
@@ -17758,17 +17782,20 @@ console.log(JSON.stringify(out))
 		// S3: memory under its floor one minute in every twelve: the record of the repeat pace was said 20 min ago, its cause has been gone for 11 min, and it is true again: it is NOT said before repeatMin (30)
 		const dips = async () => { const w = world("memoryDips", { memoryMb: 1, tasks: "TASKS.tsv", keepAliveS: KEEP }); w.counting(); writeFileSync(join(w.P, "TASKS.tsv"), "2999-01-01 09:00\tlater\ts\n"); setState(w, { said: { memory: { at: Date.now() - 20 * MIN, pace: "repeat", goneSince: Date.now() - 11 * MIN }, "fault|tasks|EACCES": { at: Date.now() - 20 * MIN, pace: "repeat", goneSince: Date.now() - 11 * MIN } }, over: {}, floors: {}, unseen: {} })
 			const r = await w.run(EVERY, { afterPass: { n: 1, fn: () => w.cfg({ memoryMb: 1e9, keepAliveS: KEEP }) } }); return { w, r } }
+		// the 10 min rule touches the SLOW pace too: a dialog said, the agent not on a dialog any more for 11 min (against 5), the agents' source read well: forgotten (kept)
+		const slowGone = async (goneMin) => { const w = world(`slowGone${goneMin}`, { stuckMin: 5, keepAliveS: KEEP }); await w.agent("app", "idle", Date.now() - 30 * MIN); const k = "dialog|app|1"
+			setState(w, { said: { [k]: { at: Date.now() - 30 * MIN, pace: "slow", goneSince: Date.now() - goneMin * MIN } }, over: {}, floors: {}, unseen: {} }); return { w, r: await w.run(EVERY), k } }
 		const unbuildable = async (over, more = false) => { const w = world(`build${over}${more}`, { keepAliveS: KEEP, ...(more ? { memoryMb: 1e9 } : {}) }, { cfg: { usage: { week: 80 } } }); w.usage({ seven_day: { pct: 10, resets_at: nowS() + 7 * 86400 } })
 			setState(w, { said: {}, over: { week: { resets_at: over, pct: 90, T: 80 } }, floors: {}, unseen: {} }); const r = await w.run(EVERY), s1 = getState(w); return { w, r, s1, r2: more ? await w.run(EVERY) : null } }
 		// rule 2: what stopped being true is forgotten at EVERY pass (not only at a wake): a record whose source was read well and whose cause is not there gets `goneSince`, and goes 10 min later
-		const [many, manyTiny, dropOld, dropCtlYoung, dropCtlTrue, dropUnread, dropNoMark, dropNoMarkNoWake, dropNoWake, dropNoWakeCtl, held, [t1, t2], bad, good, fb, fbCtl, fb2, errB, errG, quietW, dipsW] = await Promise.all([everything(30), everything(0.01),
+		const [many, manyTiny, dropOld, dropCtlYoung, dropCtlTrue, dropUnread, dropNoMark, dropNoMarkNoWake, dropNoWake, dropNoWakeCtl, held, [t1, t2], bad, good, fb, fbCtl, fb2, errB, errG, quietW, dipsW, slowOld, slowYoung] = await Promise.all([everything(30), everything(0.01),
 			dropper("dropOld", (n, d) => ({ [`letter|${d}/gone.md|1`]: { at: n - 30 * H, pace: "never", goneSince: n - 11 * MIN } })), dropper("dropYoung", (n, d) => ({ [`letter|${d}/gone.md|1`]: { at: n - 2 * H, pace: "never", goneSince: n - 5 * MIN } })),
 			dropper("dropTrue", (n, d, f) => ({ [`letter|${f.path}|${f.mtime}`]: { at: n - 30 * H, pace: "never", goneSince: n - 11 * MIN } }), { mutate: (w) => { const p = put(w, "LET/L.md", 20 * H); return { path: join(w.P, "LET", "L.md"), mtime: Math.floor(statSync(p).mtimeMs) } } }),
 			dropper("dropUnread", (n) => ({ "usage|week|5|80": { at: n - 30 * H, pace: "never", goneSince: n - 11 * MIN } }), { letters: false }),
 			dropper("dropNoMark", (n, d) => ({ [`letter|${d}/gone.md|1`]: { at: n - 30 * H, pace: "never" } })),
 			dropper("dropNoMarkNoWake", (n, d) => ({ [`letter|${d}/gone.md|1`]: { at: n - 30 * H, pace: "never" } }), { due: false }),
 			dropper("dropNoWake", (n, d) => ({ [`letter|${d}/gone.md|1`]: { at: n - 30 * H, pace: "never", goneSince: n - 11 * MIN } }), { due: false }), dropper("dropNoWakeCtl", (n, d) => ({ [`letter|${d}/gone.md|1`]: { at: n - 30 * H, pace: "never", goneSince: n - 5 * MIN } }), { due: false }),
-			heldBack(), heldTiny(), unwritable(true), unwritable(false), unbuildable(1e20), unbuildable(nowS() - 100), unbuildable(1e20, true), stderrOnce(true), stderrOnce(false), quiet(), dips()])
+			heldBack(), heldTiny(), unwritable(true), unwritable(false), unbuildable(1e20), unbuildable(nowS() - 100), unbuildable(1e20, true), stderrOnce(true), stderrOnce(false), quiet(), dips(), slowGone(11), slowGone(5)])
 		const row = many.w.log()[0] || {}, rowTiny = manyTiny.w.log().at(-1) || {}, st = getState(many.w) || {}, one = lines(many.r1)[0] || ""
 		const dropped = (x) => !(x.keys[0] in ((getState(x.w) || {}).said || {}))
 		const ok = { oneLineForFourCauses: lines(many.r1).length === 1 && said(many.r1, "MAIL", "mail from app unread 30 min") && one.includes(" (+3 more: LETTER L.md, TASK dueone, MEMORY memory)"),
@@ -17787,15 +17814,17 @@ console.log(JSON.stringify(out))
 			aStateThatCannotBeWrittenIsToldOncePerWatchNotPerPass: kept(errB.r) && (errB.r.err.match(/its state could not be written/g) || []).length === 1 && (errG.r.err.match(/its state could not be written/g) || []).length === 0 && kept(errG.r),
 			theStateIsWrittenOnlyWhenItChanged: said(quietW.r, "MEMORY") && quietW.m1 !== null && quietW.m1 === quietW.m2,
 				aRecordOfTheRepeatPaceIsNotForgottenAt10Min: kept(dipsW.r) && "memory" in ((getState(dipsW.w) || {}).said || {}),
+				aSlowRecordWhoseCauseWasGoneFor10MinIsForgottenAndOneGoneFor5Stays: kept(slowOld.r) && !(slowOld.k in ((getState(slowOld.w) || {}).said || {})) && kept(slowYoung.r) && slowYoung.k in ((getState(slowYoung.w) || {}).said || {}),
 				aFaultRecordOfTheRepeatPaceIsNotForgottenAt10Min: kept(dipsW.r) && "fault|tasks|EACCES" in ((getState(dipsW.w) || {}).said || {}),
 			aLineThatCanBeBuiltIsNot: said(fbCtl.r, "USAGE RESET") && !(lines(fbCtl.r)[0] || "").includes("could not be built") && !(fbCtl.w.log()[0] || {}).fallback }
+		const miss181 = missed()
 		check("A181 one wake says everything true and not yet said (first in full, the rest named, one row with every key); what repeats is said again after repeatMin, a letter never; a record whose cause is gone for 10 min is forgotten at every pass, not before and not while its source is unread; an exit 4 is held back too (the rest goes on, [not read]); the last words are plain",
-			Object.values(ok).every(Boolean), `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; many ${[many.r1, many.r2, many.r3].map(brief).join(" / ")}; manyTiny ${[manyTiny.r1, manyTiny.r2, manyTiny.r3].map(brief).join(" / ")}; held ${[held.r1, held.r2, held.r3].map(brief).join(" / ")}; tiny ${[t1, t2].map(brief).join(" / ")}; state ${[bad.r1, bad.r2].map(brief).join(" / ")}; build ${brief(fb.r)} / ${brief(fbCtl.r)} / ${brief(fb2.r)} / ${brief(fb2.r2)}; drop ${[dropOld, dropCtlYoung, dropCtlTrue, dropUnread, dropNoMark, dropNoWake, dropNoWakeCtl].map((x) => brief(x.r)).join(" / ")}`)
+			Object.values(ok).every(Boolean) && !miss181.length, `${never(miss181)}${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; many ${[many.r1, many.r2, many.r3].map(brief).join(" / ")}; manyTiny ${[manyTiny.r1, manyTiny.r2, manyTiny.r3].map(brief).join(" / ")}; held ${[held.r1, held.r2, held.r3].map(brief).join(" / ")}; tiny ${[t1, t2].map(brief).join(" / ")}; state ${[bad.r1, bad.r2].map(brief).join(" / ")}; build ${brief(fb.r)} / ${brief(fbCtl.r)} / ${brief(fb2.r)} / ${brief(fb2.r2)}; drop ${[dropOld, dropCtlYoung, dropCtlTrue, dropUnread, dropNoMark, dropNoWake, dropNoWakeCtl].map((x) => brief(x.r)).join(" / ")}`)
 	}
 
 	// A182 — AN AGENT WHOSE TURN CANNOT BE READ, OR THAT WAITS ON A DIALOG, IS NOT SILENT ────────────────────────────────────────────────────────────────────────────────────────────────────────
 	// An agent with an open request whose runtime record cannot be read (a word nobody knows, another process's; an idle record with no time is nothing to say) is a cause after 3 MINUTES of it (a constant; the arm WRITES the
-	// first time it was seen so into the state, `unseen`): kind UNREADABLE, exit 4, the agent named, held back by repeatMin as any exit 4. Its control, the same world seen so for 1 minute, ends at the
+	// first time it was seen so into the state, `unseen`): kind UNREADABLE, exit 4, the agent named, held back at the slow pace (one agent's fault, 2 h). Its control, the same world seen so for 1 minute, ends at the
 	// keep-alive; seen so for the first time it writes the `since`; read well again it is forgotten; no request, nothing owed. An agent stopped on a DIALOG for stuckMin is a cause (DIALOG) with or
 	// without a request (a person must answer it); a chief's watch hears only its own team's dialogs.
 	{
@@ -17811,6 +17840,12 @@ console.log(JSON.stringify(out))
 			for (const e of Object.values(s1.said)) e.at -= ageMin * MIN; s1.pass = Date.now() - 20_000; writeFileSync(stateP(w), JSON.stringify(s1)); return { w, r1, r2: await w.run(EVERY) } }
 		const bad = { status: "working" }, noTime = { status: "idle", since: null }, other = { status: "idle", badStart: true }, dialog = { status: "waiting" }
 		const [dlg1h, dlg3h] = await Promise.all([agedDialog("dlgAged1h", 60), agedDialog("dlgAged3h", 180)])
+		// S1: a dialog's age is the OLDEST of the sessions that wait (an idle or busy session of the agent is not in it); a second session taking short turns does not make it new
+		const [dlgTwoAges, dlgShortTurns, dlgBesideBusy] = await Promise.all([
+			(async () => { const w = world("dlgTwoAges", wcfg); await w.agent("app", "waiting", agoMs(90)); await w.agent("app", "waiting", agoMs(10)); return { w, r: await w.run(EVERY) } })(),
+			(async () => { const w = world("dlgShortTurns", wcfg); await w.agent("app", "waiting", agoMs(30)); const q = await w.agent("app", "idle", agoMs(2)); const r1 = await w.run(EVERY)
+				writeFileSync(join(w.SESS, `${q}.json`), JSON.stringify({ pid: q, procStart: tickOf(q), status: "idle", statusUpdatedAt: Date.now() - 1000 })); return { w, r1, r2: await w.run(EVERY) } })(),
+			(async () => { const w = world("dlgBesideBusy", wcfg); await w.agent("app", "waiting", agoMs(30)); await w.agent("app", "busy", agoMs(2)); return { w, r: await w.run(EVERY) } })()])
 		const [busyWeird, dlgTwo, badRed, noTimeRed, otherRed, badYoung, badFirst, healed, noReq, badTwice, dlgNoReq, dlgReq, dlgYoung, dlgNoTime, dlgNoTimeSeed, dlgSaid1h, dlgSaid3h, badTwoMin, badAfterNorun, badOldPass, badFreshPass, badBesideMail, mailAlone, chiefDlg, chiefNotTeam] = await Promise.all([
 			// a dialog beside a second window of the same agent that is idle: the agent waits on a dialog (one session is enough)
 			(async () => { const w = world("busyBesideWeird", wcfg); await w.agent("app", "busy", agoMs(30)); await w.agent("app", "dozing", agoMs(30)); w.asked("app", "leader", 60 * MIN); setState(w, seeded("turn", 4)); return { w, r: await w.run(EVERY) } })(),
@@ -17830,7 +17865,8 @@ console.log(JSON.stringify(out))
 			(async () => { const w = world("chiefDialog", wcfg, web); await w.agent("exp", "waiting", agoMs(30)); return { w, r: await w.run(EVERY, { cwd: join(w.P, "app") }) } })(),
 			(async () => { const w = world("chiefDialogOther", wcfg, web); await w.agent("web", "waiting", agoMs(30)); return { w, r: await w.run(EVERY, { cwd: join(w.P, "app") }) } })()])
 		const row = (x) => x.w.log()[0] || {}, unreadable = (x) => x.r.code === 4 && lines(x.r).length === 1 && (lines(x.r)[0] || "").includes(" UNREADABLE - turn of 'app': it could not be read for 4 min, with a request open from leader (") && row(x).source === "turn of 'app'" && row(x).error === "ETURN" && row(x).exit === 4
-		const ok = { aWordNobodyKnowsIsUnreadable: unreadable(badRed), aRecordOfAnIdleAgentWithNoTimeIsNothingToSayNotUnreadable: kept(noTimeRed.r) && !noTimeRed.r.out.includes("UNREADABLE"), aWorkingSessionBesideAnUnreadableOneIsNotUnreadable: kept(busyWeird.r), aDialogBesideASecondSessionOfTheAgentIsSaid: said(dlgTwo.r, "DIALOG", "'app' has waited on a dialog for 30 min"), aRecordOfAnotherProcessIsUnreadable: unreadable(otherRed),
+		const ok = { aWordNobodyKnowsIsUnreadable: unreadable(badRed), aRecordOfAnIdleAgentWithNoTimeIsNothingToSayNotUnreadable: kept(noTimeRed.r) && !noTimeRed.r.out.includes("UNREADABLE"), aWorkingSessionBesideAnUnreadableOneIsNotUnreadable: kept(busyWeird.r), aDialogBesideASecondSessionOfTheAgentIsSaid: said(dlgTwo.r, "DIALOG", "'app' has waited on a dialog for 30 min"), aDialogOfTwoSessionsIsAsOldAsTheOldestOfThem: said(dlgTwoAges.r, "DIALOG", "'app' has waited on a dialog for 90 min"),
+			aSecondSessionThatTakesShortTurnsNeitherHidesTheDialogNorMakesItNew: said(dlgShortTurns.r1, "DIALOG", "'app' has waited on a dialog for 30 min") && kept(dlgShortTurns.r2), aDialogBesideABusySessionOfTheAgentIsNotSaid: kept(dlgBesideBusy.r), aRecordOfAnotherProcessIsUnreadable: unreadable(otherRed),
 			seenFor1MinuteIsNoCause: kept(badYoung.r), seenForTheFirstTimeWritesItsSince: kept(badFirst.r) && ((getState(badFirst.w) || {}).unseen || {}).app?.what === "turn" && Math.abs(((getState(badFirst.w) || {}).unseen || {}).app?.since - Date.now()) < 30_000,
 			readWellItIsForgotten: kept(healed.r) && !("app" in ((getState(healed.w) || {}).unseen || {})), noRequestNothingIsOwed: kept(noReq.r) && !("app" in ((getState(noReq.w) || {}).unseen || {})),
 			anUnreadableTurnIsOneAgentsFaultAtTheSlowPace: Object.entries((getState(badRed.w) || {}).said || {}).find(([k]) => k.startsWith("fault|turn:app|"))?.[1].pace === "slow",
@@ -17842,14 +17878,14 @@ console.log(JSON.stringify(out))
 			aChiefHearsItsTeamsDialog: said(chiefDlg.r, "DIALOG", "'exp'"), aChiefHearsNoOtherDialog: kept(chiefNotTeam.r),
 			unreadableFor2MinIsNoCause: kept(badTwoMin.r), whatWasSeenIsPartOfTheSighting: kept(badAfterNorun.r), aStateWhoseLastPassIsOldForgetsWhatItSaw: kept(badOldPass.r) && badFreshPass.r.code === 4 && (lines(badFreshPass.r)[0] || "").includes(" UNREADABLE - turn of 'app'"),
 			aFaultIsFirstAndTheMailIsNamedAfterIt: badBesideMail.r.code === 4 && (lines(badBesideMail.r)[0] || "").includes(" UNREADABLE - turn of 'app'") && (lines(badBesideMail.r)[0] || "").includes("(+1 more: MAIL from app)"), theMailAloneIsSaidAlone: said(mailAlone.r, "MAIL", "mail from app unread 30 min") }
-		check("A182 an agent with a request open whose turn cannot be read for 3 minutes is an UNREADABLE cause (exit 4, named, held back by repeatMin); one that waits on a dialog for stuckMin is a DIALOG cause, request or not; a chief hears only its own team's; each control reaches its keep-alive",
+		check("A182 an agent with a request open whose turn cannot be read for 3 minutes is an UNREADABLE cause (exit 4, named, held back 2 h); one that waits on a dialog for stuckMin is a DIALOG cause, request or not; a chief hears only its own team's; each control reaches its keep-alive",
 			Object.values(ok).every(Boolean), `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; bad ${brief(badRed.r)}; noTime ${brief(noTimeRed.r)}; other ${brief(otherRed.r)}; young ${brief(badYoung.r)}; twice ${brief(badTwice.r)} / ${brief(badTwice.r2)}; dialog ${brief(dlgNoReq.r)} | ${brief(dlgReq.r)} | ${brief(dlgNoTimeSeed.r)}; chief ${brief(chiefDlg.r)} | ${brief(chiefNotTeam.r)}`)
 	}
 
 	// A183 — WHOSE REQUEST COUNTS (S11), AND AN AGENT THAT IS NOT RUNNING (S6) ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 	// A request counts only if its asker is on the roster (a file from a name off it is nobody's); a watch that is not the leader's keeps only the requests its own agent opened (an idle expert that owes
-	// the leader is not a chief's business). An agent with an open request and NO session, seen so for 3 minutes (the arm writes the first sighting), is NOT RUNNING: said ONCE (exit 0), never again
-	// while the same request stands, and again for a NEW one (the key is the agent and the request's time).
+	// the leader is not a chief's business). An agent with an open request and NO session, seen so for 3 minutes (the arm writes the first sighting), is NOT RUNNING: said (exit 0) at the slow pace, 2 h, not again
+	// while the same request stands, at once for a NEW one (the key is the agent and the request's time), and again when the agent was seen running and died a second time.
 	{
 		const stateP = (w) => join(w.P, ".comm", "watch", "leader.state.json"), setState = (w, o) => { mkdirSync(join(w.P, ".comm", "watch"), { recursive: true }); writeFileSync(stateP(w), JSON.stringify({ said: {}, over: {}, floors: {}, unseen: {}, pass: Date.now() - 20_000, ...o })) }
 		const agoMs = (m) => Date.now() - m * MIN, wcfg = { stuckMin: 5, keepAliveS: KEEP }, web = { cfg: { agents: { leader: ".", app: "app", exp: "exp", web: "web" }, teams: { app: ["exp"] } } }
@@ -17868,7 +17904,7 @@ console.log(JSON.stringify(out))
 		const reopened = async (label, between) => { const w = world(label, wcfg); w.asked("app", "leader", 60 * MIN); setState(w, { unseen: { app: { what: "norun", since: agoMs(4) } } })
 			const r1 = await w.run(EVERY); const norunRecord = () => Object.keys((getState(w) || {}).said || {}).some((k) => k.startsWith("norun|app|")); w.had = norunRecord()
 			// it works for ONE pass (a pass sees it running): its record goes at once, not after 10 min
-			if (between) { const pid = await w.agent("app", "busy", Date.now()); const r2 = await w.run(EVERY); w.goneAtOnce = !norunRecord()
+			if (between) { const pid = await w.agent("app", between === "idle" ? "idle" : "busy", Date.now()); const r2 = await w.run(EVERY); w.goneAtOnce = !norunRecord()
 				try { process.kill(pid, "SIGKILL") } catch {}; for (let i = 0; i < 200 && existsSync(`/proc/${pid}`); i++) await sleep(10); w.between = r2 }
 			const s2 = getState(w); s2.unseen = { app: { what: "norun", since: agoMs(4) } }; s2.pass = Date.now() - 20_000; writeFileSync(stateP(w), JSON.stringify(s2)); return { w, r1, r3: await w.run(EVERY) } }
 		// a chief's watch: its agent `exp` is not running; the request on it is the LEADER's (not the chief's business) against the chief's own
@@ -17877,16 +17913,17 @@ console.log(JSON.stringify(out))
 		const [nrAged1h, nrAged3h, nrNewRequest] = await Promise.all([norunTwice("norunAged1h", (s1) => { for (const e of Object.values(s1.said)) e.at -= 60 * MIN }), norunTwice("norunAged3h", (s1) => { for (const e of Object.values(s1.said)) e.at -= 180 * MIN }), norunTwice("norunNewRequest", () => {}, true)])
 		const [leaveFuture, leavePast] = await Promise.all([norun("leaveFuture", { cfg2: { ...wcfg, leave: { app: "2999-01-01" } } }), norun("leavePast", { cfg2: { ...wcfg, leave: { app: "2000-01-01" } } })])
 		const twoReq = await (async () => { const w = world("norunTwoRequests", wcfg); w.asked("app", "leader", 60 * MIN); w.asked("app", "exp", 10 * MIN); setState(w, { unseen: { app: { what: "norun", since: agoMs(4) } } }); return { w, r: await w.run(EVERY) } })()
-		const [ghost, nr, nrYoung, nrNoSeed, nrNoReq, nr1h, nr3h, nrOther, reopenedRed, reopenedCtl] = await Promise.all([norun("askerGhost", { asker: "ghost", cfgx: { cfg: web.cfg } }),
-			norun("norun"), norun("norunYoung", { since: 1 }), norun("norunNoSeed", { since: -1 }), norun("norunNoReq", { req: false }), norun("norunSaid1h", { said: 60 }), norun("norunSaid3h", { said: 180 }), norun("norunOtherRequest", { other: true }), reopened("reopenedAndKilledAgain", true), reopened("killedAgainWithNoWorkBetween", false)])
+		const [ghost, nr, nrYoung, nrNoSeed, nrNoReq, nr1h, nr3h, nrOther, reopenedRed, reopenedCtl, reopenedIdle] = await Promise.all([norun("askerGhost", { asker: "ghost", cfgx: { cfg: web.cfg } }),
+			norun("norun"), norun("norunYoung", { since: 1 }), norun("norunNoSeed", { since: -1 }), norun("norunNoReq", { req: false }), norun("norunSaid1h", { said: 60 }), norun("norunSaid3h", { said: 180 }), norun("norunOtherRequest", { other: true }), reopened("reopenedAndKilledAgain", true), reopened("killedAgainWithNoWorkBetween", false), reopened("reopenedIdleAndKilledAgain", "idle")])
 		const line = (x) => lines(x.r)[0] || ""
-		const ok = { aRequestFromANameOffTheRosterIsNobodys: kept(ghost.r), aRequestFromTheLeaderCounts: said(nr.r, "NOT RUNNING", "'app' has not been running since"), anAgentOnLeaveUntilAFutureDayIsNotJudgedEvenClosed: kept(leaveFuture.r), aLeaveInThePastIsNoLeave: said(leavePast.r, "NOT RUNNING"), theOldestRequestCounts: line(twoReq).includes(`a request from exp, leader has been open since ${hhmm(reqAt(twoReq.w))}`) && hhmm(reqAt(twoReq.w)) !== hhmm(reqAt(twoReq.w, "app", "exp")),
-			notRunningSaysSinceWhenItWasSeenNotRunningAndTheRequestsHourAsTheRequests: line(nr).includes(`'app' has not been running since ${hhmm(nr.seed)}, and a request from leader has been open since ${hhmm(reqAt(nr.w))}`) && hhmm(nr.seed) !== hhmm(reqAt(nr.w)), notRunningSeen1MinuteIsNoCause: kept(nrYoung.r), notRunningFirstSightingIsNoCause: kept(nrNoSeed.r), notRunningWithNoRequestIsNothing: kept(nrNoReq.r),
-			aChiefsNotRunningKeepsOnlyItsOwnRequests: kept(chiefNorunOthers.r) && said(chiefNorunOwn.r, "NOT RUNNING", "'exp' has not been running since") && line(chiefNorunOwn).includes("a request from app has been open since"),
+		const ok = { aRequestFromANameOffTheRosterIsNobodys: kept(ghost.r), aRequestFromTheLeaderCounts: said(nr.r, "NOT RUNNING", "'app' has been seen not running since"), anAgentOnLeaveUntilAFutureDayIsNotJudgedEvenClosed: kept(leaveFuture.r), aLeaveInThePastIsNoLeave: said(leavePast.r, "NOT RUNNING"), theOldestRequestCounts: line(twoReq).includes(`a request from exp, leader has been open since ${hhmm(reqAt(twoReq.w))}`) && hhmm(reqAt(twoReq.w)) !== hhmm(reqAt(twoReq.w, "app", "exp")),
+			notRunningSaysSinceWhenItWasSeenNotRunningAndTheRequestsHourAsTheRequests: line(nr).includes(`'app' has been seen not running since ${hhmm(nr.seed)}, and a request from leader has been open since ${hhmm(reqAt(nr.w))}`) && hhmm(nr.seed) !== hhmm(reqAt(nr.w)), notRunningSeen1MinuteIsNoCause: kept(nrYoung.r), notRunningFirstSightingIsNoCause: kept(nrNoSeed.r), notRunningWithNoRequestIsNothing: kept(nrNoReq.r),
+			aChiefsNotRunningKeepsOnlyItsOwnRequests: kept(chiefNorunOthers.r) && said(chiefNorunOwn.r, "NOT RUNNING", "'exp' has been seen not running since") && line(chiefNorunOwn).includes("a request from app has been open since"),
 			aNotRunningSaidByARunAndAged1hIsQuiet: said(nrAged1h.r1, "NOT RUNNING") && kept(nrAged1h.r2), aNotRunningSaidByARunAndAged3hIsSaidAgain: said(nrAged3h.r1, "NOT RUNNING") && said(nrAged3h.r2, "NOT RUNNING"),
 			aNewRequestAfterASaidOneIsSaidAtOnce: said(nrNewRequest.r1, "NOT RUNNING") && said(nrNewRequest.r2, "NOT RUNNING", "since"),
 			notRunningSaid1hAgoIsNotSaidAgain: kept(nr1h.r), notRunningSaid3hAgoIsSaidAgain: said(nr3h.r, "NOT RUNNING"), aNewRequestIsSaidAtOnce: said(nrOther.r, "NOT RUNNING"),
 			killedOpenedAndKilledAgainWithTheSameRequestIsSaidAgain: said(reopenedRed.r1, "NOT RUNNING") && said(reopenedRed.r3, "NOT RUNNING") && kept(reopenedRed.w.between), theSameWithNoWorkInBetweenIsNotSaidTwice: said(reopenedCtl.r1, "NOT RUNNING") && kept(reopenedCtl.r3),
+			anAgentSeenIdleBetweenTwoDeathsIsSeenRunningToo: reopenedIdle.w.had === true && reopenedIdle.w.goneAtOnce === true && said(reopenedIdle.r3, "NOT RUNNING") && kept(reopenedIdle.w.between),
 			aNotRunningRecordGoesAtOnceWhenTheAgentIsSeenRunning: reopenedRed.w.had === true && reopenedRed.w.goneAtOnce === true && reopenedCtl.w.had === true }
 		check("A183 a request counts only when its asker is on the roster, and a chief's watch keeps only the requests its own agent opened; an agent with a request open and no session for 3 minutes is NOT RUNNING, said at the slow pace, at once for a new request, and again when it died a second time after working",
 			Object.values(ok).every(Boolean), `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; ghost ${brief(ghost.r)}; notRunning ${brief(nr.r)} | ${brief(nrYoung.r)} | ${brief(nrNoSeed.r)} | ${brief(nrNoReq.r)}; chiefNorun ${brief(chiefNorunOthers.r)} / ${brief(chiefNorunOwn.r)}; slow ${[nr1h.r, nr3h.r, nrOther.r].map(brief).join(" / ")}; reopened ${[reopenedRed.r1, reopenedRed.w.between, reopenedRed.r3].map((x) => (x ? brief(x) : "-")).join(" / ")}; noWork ${[reopenedCtl.r1, reopenedCtl.r3].map(brief).join(" / ")}`)
@@ -17909,7 +17946,8 @@ console.log(JSON.stringify(out))
 		// file, whatever the speed of either. The new watch is held by a task file with nothing due (60 s is only a ceiling) and let go (a task due) when the old one has ended. The control: the session lives,
 		// the second is refused at once, and the first is let go the same way.
 		const takeover = async (label, dies) => { const nv = [], w = world(label, { tasks: "TASKS.tsv", keepAliveS: 60 }); nothingDue(w); let w1node = null, killed = false
-			const p1 = w.run(EVERY, { afterMs: 150, during: (w2, np, sh) => { w1node = np; if (dies && np) try { process.kill(np, "SIGSTOP") } catch {}; if (dies) kill(w2, np, sh); killed = true } })
+			const p1 = w.run(EVERY, { afterMs: 150, during: (w2, np, sh) => { w1node = np; if (dies && np) { try { process.kill(np, "SIGSTOP") } catch {}; spawn("/bin/sh", ["-c", `sleep 60; kill -CONT ${np} 2>/dev/null`], { detached: true, stdio: "ignore" }).unref() }   // whatever becomes of this arm, the watch is let go in 60 s
+				if (dies) kill(w2, np, sh); killed = true } })
 			await wait(nv, "the first watch was started and its session dealt with", () => killed)
 			const p2 = w.run(EVERY); let r1, r2, lockAfter = null, lockAlive = false
 			if (dies) {
@@ -17926,6 +17964,14 @@ console.log(JSON.stringify(out))
 			const second = await secondOf(w, h); if (second.code === null) nv.push("the second watch's exit"); due(w); const first = await h.done(1, 30_000); if (first.code === null) nv.push("the first watch's exit"); return { w, first, second, nv } }
 		const ownSession = () => hostedPair("ownSession", async (w, h) => { h.go(2, WATCH(w)); return h.done(2, 30_000) })
 		const otherSession = () => hostedPair("otherSession", (w) => w.run(EVERY))
+		// the session ABOVE the watch is killed and stays a zombie (its parent never waits): the watch is told it is gone, as for a session that vanished. The code of the watch's exit is lost with the session
+		// (it was the session that waited), so the log row is read; the control: the same session alive, a task falls due and is said.
+		const zombieAbove = async (label, kill) => { const nv = [], w = world(label, { tasks: "TASKS.tsv", keepAliveS: 60 }), h = await hosted(w, { zombie: true }).ready(); nothingDue(w); h.go(1, WATCH(w))
+			await wait(nv, "the watch's lock", () => existsSync(lockP(w))); const sp = Number(readFileSync(join(h.d, "pid"), "utf8")), isZ = () => { try { const t = readFileSync(`/proc/${sp}/stat`, "utf8"); return /^Z/.test(t.slice(t.lastIndexOf(")") + 2)) } catch { return false } }
+			let out = null
+			if (kill) { try { process.kill(sp, "SIGKILL") } catch {} await wait(nv, "the session is a zombie", isZ, 10_000); await wait(nv, "the watch said SESSION GONE", () => (w.log().at(-1) || {}).cause === "SESSION GONE", 15_000); due(w) }
+			else { due(w); out = await h.done(1, 30_000) }
+			return { w, nv, out, row: w.log().at(-1) || {} } }
 		const nested = async (inner) => { const w = world(inner ? "nested" : "notNested", { keepAliveS: KEEP }), h = await hosted(w).ready()
 			if (inner) h.go(1, [process.execPath, "-e", `process.exit(require("node:child_process").spawnSync(process.execPath, [process.argv[1], "--every", "0.2"], { stdio: "inherit" }).status)`, join(w.BIN, "watch.mjs")], "claude"); else h.go(1, WATCH(w))
 			return { w, r: await h.done(1) } }
@@ -17942,12 +17988,14 @@ console.log(JSON.stringify(out))
 			mkdirSync(join(w.P, ".comm", "watch"), { recursive: true }); writeFileSync(join(w.P, ".comm", "watch", "leader.json"), JSON.stringify({ pid: holder, start: Number(tickOf(holder)), boot, at: iso(Date.now()), session: { pid: sp, start: Number(tickOf(sp)), boot } }))
 			return { w, r: await w.run(EVERY) } }
 		const [zomb, zombWatch, zombCtl] = await Promise.all([zombieLock("lockZombieSession", "session"), zombieLock("lockZombieWatch", "watch"), zombieLock("lockLiveSession", null)])
+		const [zAbove, zAboveCtl] = await Promise.all([zombieAbove("zombieAbove", true), zombieAbove("zombieAboveCtl", false)])
 		const [dead, alive, deadDue, aliveDue, tk, tkCtl, own, other, sub, subCtl, mid, midCtl] = await Promise.all([gone("sessionDead", true, false), gone("sessionAlive", false, false), gone("sessionDeadDue", true, true), gone("sessionAliveDue", false, true),
 			takeover("takeoverDead", true), takeover("takeoverAlive", false), ownSession(), otherSession(), nested(true), nested(false), midPass("midPassDead", true), midPass("midPassAlive", false)])
 		const ok = { aWatchWhoseSessionIsGoneEndsWithExit5: dead.r.code === 5 && !dead.r.timedOut && lines(dead.r).length === 1 && (lines(dead.r)[0] || "").includes(" SESSION GONE - the session above this watch (pid ") && row(dead.w).cause === "SESSION GONE" && row(dead.w).exit === 5 && dead.w.log().length === 1,
 			itsLockIsReleased: !existsSync(join(dead.w.P, ".comm", "watch", "leader.json")), theSessionAliveIsTheKeepAlive: kept(alive.r),
 			aCauseTrueAtThatMomentIsNotMarkedAsSaid: deadDue.r.code === 5 && Object.keys((state(deadDue.w) || {}).said || {}).length === 0 && (lines(deadDue.r)[0] || "").includes(" SESSION GONE - "), theSameCauseWithTheSessionAliveIsSaid: said(aliveDue.r, "TASK", "dueone") && Object.keys((state(aliveDue.w) || {}).said || {}).length === 1,
 			aWatchOfADeadSessionIsTakenOver: said(tk.r2, "TASK", "dueone") && tk.r1.code === 5 && !!tk.w1node, theOldOneDoesNotRemoveTheNewOnesFile: !!tk.lockAfter && tk.lockAfter.pid !== tk.w1node && tk.lockAlive,
+			aWatchWhoseOwnSessionIsAZombieEndsAsGone: zAbove.row.cause === "SESSION GONE" && zAbove.row.exit === 5 && zAbove.nv.length === 0, theSameWatchWithItsSessionAliveSaysTheTask: said(zAboveCtl.out, "TASK", "dueone"),
 			aWatchWhoseSessionIsAZombieIsTakenOver: kept(zomb.r), aWatchThatIsItselfAZombieIsTakenOver: kept(zombWatch.r), theSameLockWithASessionThatLivesIsRefused: zombCtl.r.code === 2 && zombCtl.r.err.includes("already has a watch: pid"),
 			aWatchOfALiveSessionIsStillRefused: tkCtl.r2.code === 2 && tkCtl.r2.err.includes("already has a watch: pid") && said(tkCtl.r1, "TASK", "dueone"),
 			aSecondWatchOfTheSameSessionIsToldItsOwn: own.second.code === 2 && own.second.err.includes("it is this session's own: its exit will wake you") && own.second.err.includes("already has a watch: pid") && said(own.first, "TASK", "dueone"),
@@ -17955,7 +18003,7 @@ console.log(JSON.stringify(out))
 			aSessionThatDiesDuringAPassIsCaughtBeforeMarking: mid.r.code === 5 && lines(mid.r)[0]?.includes(" SESSION GONE - ") && Object.keys((state(mid.w) || {}).said || {}).length === 0, theSamePassWithTheSessionAliveSaysTheTask: said(midCtl.r, "TASK", "dueone") && Object.keys((state(midCtl.w) || {}).said || {}).length === 1,
 			aSubSessionIsRefused: sub.r.code === 2 && sub.r.err.includes("was started by another session") && sub.r.out === "", theSessionItselfIsNot: sub.r.code === 2 && subCtl.r.code === 3 && lines(subCtl.r)[0]?.includes(" KEEP-ALIVE - ") }
 		check("A184 a watch whose session is gone ends by itself (exit 5, SESSION GONE, nothing marked as said) and its file is a dead one's (taken over, and the old one does not remove the new one's); a second watch of the same session is told it is its own; a sub-session is refused",
-			Object.values(ok).every(Boolean) && ![tk, tkCtl, own, other].some((x) => x.nv.length), `${never([tk, tkCtl, own, other].flatMap((x) => x.nv))}${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; dead ${brief(dead.r)}; alive ${brief(alive.r)}; deadDue ${brief(deadDue.r)}; takeover ${brief(tk.r1)} / ${brief(tk.r2)}; ctl ${brief(tkCtl.r1)} / ${brief(tkCtl.r2)}; own ${own.second.code} ${JSON.stringify(own.second.err.trim().slice(0, 150))}; other ${other.second.code}; sub ${sub.r.code} ${JSON.stringify(sub.r.err.trim().slice(0, 120))} / ${subCtl.r.code}; midPass ${brief(mid.r)} / ${brief(midCtl.r)}`)
+			Object.values(ok).every(Boolean) && ![tk, tkCtl, own, other, zAbove, zAboveCtl].some((x) => x.nv.length), `${never([tk, tkCtl, own, other, zAbove, zAboveCtl].flatMap((x) => x.nv))}${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; dead ${brief(dead.r)}; alive ${brief(alive.r)}; deadDue ${brief(deadDue.r)}; takeover ${brief(tk.r1)} / ${brief(tk.r2)}; ctl ${brief(tkCtl.r1)} / ${brief(tkCtl.r2)}; own ${own.second.code} ${JSON.stringify(own.second.err.trim().slice(0, 150))}; other ${other.second.code}; sub ${sub.r.code} ${JSON.stringify(sub.r.err.trim().slice(0, 120))} / ${subCtl.r.code}; midPass ${brief(mid.r)} / ${brief(midCtl.r)}`)
 	}
 
 	// A185 — USAGE: A THRESHOLD PASSED IS SAID ONCE PER WINDOW; A WINDOW WITHOUT A RESET TIME IS NEVER "RESET"; A READING THAT NO LONGER FEEDS IS SAID ──────────────────────────────────────────────
@@ -17997,8 +18045,12 @@ console.log(JSON.stringify(out))
 		const staleKeeps = async (label, ageMin) => { const w = world(label, { keepAliveS: KEEP }, ucfg()); mkdirSync(join(w.P, ".comm", "watch"), { recursive: true })
 			writeFileSync(join(w.P, ".comm", "watch", "leader.state.json"), JSON.stringify({ said: { "usage|week|123|80": { at: Date.now() - 9 * 3600_000, pace: "never", goneSince: Date.now() - 11 * MIN } }, over: {}, floors: {}, unseen: {}, pass: Date.now() }))
 			read(5, nowS() + 3600, Date.now() - ageMin * MIN)(w); return { w, r: await w.run(EVERY) } }
+		// the reset of ONE window forgets that window only: the week was seen over and has ended, the session window was seen over and has not; the week's reset is said and the session's sighting stays
+		const twoWindows = await (async () => { const w = world("usageTwoWindows", { keepAliveS: KEEP }, { cfg: { usage: { week: 80, session: 80 } } }); const rs = nowS() + 3600; mkdirSync(join(w.P, ".comm", "watch"), { recursive: true })
+			writeFileSync(join(w.P, ".comm", "watch", "leader.state.json"), JSON.stringify({ said: {}, over: { week: { resets_at: nowS() - 3600, pct: 100, T: 80 }, session: { resets_at: rs, pct: 95, T: 80 } }, floors: {}, unseen: {}, pass: Date.now() }))
+			w.usage({ seven_day: { pct: 10, resets_at: nowS() + 7 * 86400 }, five_hour: { pct: 50, resets_at: rs } }); return { w, r: await w.run(EVERY) } })()
 		const [sr, srIdle, srBoth, nb11, nb5, keepStale, dropFresh] = await Promise.all([staleReset("usageStaleReset", "busy"), staleReset("usageStaleResetIdle", "idle"), staleResetBoth(), nullBack("usageNullBack11", 11), nullBack("usageNullBack5", 5), staleKeeps("usageStaleKeeps", 180), staleKeeps("usageFreshDrops", 1)])
-		const ok = { theSessionWindowIsSaidOncePerWindow: said(sessOnce.a, "USAGE", "the session is at 90 %") && kept(sessOnce.b), aNewSessionWindowIsSaidAgain: said(sessNew.a, "USAGE") && said(sessNew.b, "USAGE RESET", "the session window reset"),
+		const ok = { theResetOfOneWindowForgetsThatWindowOnly: said(twoWindows.r, "USAGE RESET", "the week window reset (it was at 100 %, threshold 80 %)") && "session" in (st(twoWindows).over || {}) && !("week" in (st(twoWindows).over || {})), theSessionWindowIsSaidOncePerWindow: said(sessOnce.a, "USAGE", "the session is at 90 %") && kept(sessOnce.b), aNewSessionWindowIsSaidAgain: said(sessNew.a, "USAGE") && said(sessNew.b, "USAGE RESET", "the session window reset"),
 			staleBusy60IsOnlyTheTail: kept(staleBusy60.r) && (lines(staleBusy60.r)[0] || "").endsWith(" [usage reading 60 min old]"),
 			aStaleReadingDoesNotHideTheReset: said(sr.r, "USAGE RESET", "the week window reset (it was at 100 %, threshold 80 %)") && (lines(sr.r)[0] || "").endsWith(" [usage reading 180 min old]"), theSameWithNobodyWorkingSaysTheReset: said(srIdle.r, "USAGE RESET", "the week window reset"),
 			theFaultOfABlindSourceAndTheResetAreOneWake: srBoth.r.code === 4 && (lines(srBoth.r)[0] || "").includes(" UNREADABLE - usage: could not be read on two passes in a row (ESTALE)") && (lines(srBoth.r)[0] || "").includes("(+1 more: USAGE RESET week)"),
@@ -18010,12 +18062,13 @@ console.log(JSON.stringify(out))
 			aReadingOver30MinIsNoCauseAndSaysItsAge: kept(stale.r) && (lines(stale.r)[0] || "").endsWith(" [usage reading 31 min old]"), staleWithAgentAtWorkUnder2hIsStillOnlyTheTail: kept(staleBusy.r) && (lines(staleBusy.r)[0] || "").endsWith(" [usage reading 31 min old]"),
 			anAncientReadingWhileNobodyWorksIsOnlyTheTail: kept(ancient.r) && (lines(ancient.r)[0] || "").includes(" [usage reading 180 min old]"),
 			anAncientReadingWhileAnAgentWorksIsUnreadable: ancientBusy.r.code === 4 && lines(ancientBusy.r)[0]?.includes(" UNREADABLE - usage: could not be read on two passes in a row (ESTALE)") && (lines(ancientBusy.r)[0] || "").includes("'app' works"), aFreshReadingWithAnAgentAtWorkIsSaid: said(fresh.r, "USAGE"), aReadingDatedInTheFutureIsUnreadable: future.r.code === 4 && !!lines(future.r)[0]?.includes(" UNREADABLE - usage: could not be read on two passes in a row (EFUTURE)") }
+		const miss185 = missed()
 		check("A185 a usage threshold passed is said once per window (a new threshold or window is said again); a null resets_at is never judged reset, and one that moves by seconds is no new window; a reading over 30 min old is no cause and every line says its age, over 2 h with an agent at work it is UNREADABLE",
-			Object.values(ok).every(Boolean), `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; staleReset ${brief(sr.r)} / ${brief(srIdle.r)} / ${brief(srBoth.r)}; stale60 ${brief(staleBusy60.r)}; nullBack ${[nb11.a, nb11.b, nb5.a, nb5.b].map(brief).join(" / ")}; once ${brief(once.a)} / ${brief(once.b)}; newT ${brief(newT.b)}; null ${brief(nullA.a)} / ${brief(nullA.b)}; wobble ${brief(wobble.b)}; moved ${brief(moved.b)}; stale ${brief(stale.r)}; ancientBusy ${brief(ancientBusy.r)}`)
+			Object.values(ok).every(Boolean) && !miss185.length, `${never(miss185)}${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; staleReset ${brief(sr.r)} / ${brief(srIdle.r)} / ${brief(srBoth.r)}; stale60 ${brief(staleBusy60.r)}; nullBack ${[nb11.a, nb11.b, nb5.a, nb5.b].map(brief).join(" / ")}; once ${brief(once.a)} / ${brief(once.b)}; newT ${brief(newT.b)}; null ${brief(nullA.a)} / ${brief(nullA.b)}; wobble ${brief(wobble.b)}; moved ${brief(moved.b)}; stale ${brief(stale.r)}; ancientBusy ${brief(ancientBusy.r)}`)
 	}
 
 	// A186 — WHAT WAS SAID TO A SESSION THAT IS GONE IS SAID AGAIN, WHATEVER ITS PACE; TO THE SAME SESSION, OR ONE STILL ALIVE, IT IS NOT ──────────────────────────────────────────────────────────────────────────
-	// The state keeps the session (pid, start, boot) that heard the last wake. A watch of ANOTHER session, that one gone (or a zombie), drops EVERY record said in the last hour, whatever its pace (a letter, a usage threshold, a not-running agent, a mail; a window
+	// The state keeps the session (pid, start, boot) that heard the last wake. A watch of ANOTHER session, that one gone (or a zombie), drops EVERY record said in the last 12 hours, whatever its pace (a letter, a usage threshold, a not-running agent, a mail; a window
 	// RESET is the one exception, said in the README): they are said again, in one wake. ONE VARIABLE each: the session (the same one, another that lives, another that is gone, a zombie), the record's age (2 h). A relay types /clear in the SAME process: nothing is said again to the fresh context. (
 	// The world's `run` is a new fake session each time (and says "the same" by forgetting `heard` unless `keepHeard`); `hosted` is one session that runs
 	// two commands in turn.
@@ -18025,7 +18078,7 @@ console.log(JSON.stringify(out))
 		const letterWorld = (label, cfg = wcfg) => { const w = world(label, cfg), f = join(w.P, "LET", "L.md"); mkdirSync(join(w.P, "LET"), { recursive: true }); writeFileSync(f, "a letter\n"); const t = new Date(Date.now() - 30 * MIN); utimesSync(f, t, t); return w }
 		const keep = { keepHeard: true }
 		const gone = async () => { const w = letterWorld("heardGone"), r1 = await w.run(EVERY, keep), s1 = getState(w), r2 = await w.run(EVERY, keep); return { w, r1, r2, s1, s2: getState(w) } }
-		const old = async () => { const w = letterWorld("heardGoneOld"), r1 = await w.run(EVERY, keep), s = getState(w); for (const e of Object.values(s.said)) e.at -= 2 * 3600_000; writeFileSync(stateP(w), JSON.stringify(s)); return { w, r1, r2: await w.run(EVERY, keep) } }
+		const aged = (h) => async () => { const w = letterWorld(`heardGoneAged${h}h`), r1 = await w.run(EVERY, keep), s = getState(w); for (const e of Object.values(s.said)) e.at -= h * 3600_000; writeFileSync(stateP(w), JSON.stringify(s)); return { w, r1, r2: await w.run(EVERY, keep) } }
 		const same = async () => { const w = letterWorld("heardSame"), h = await hosted(w).ready(); h.go(1, WATCH(w)); const r1 = await h.done(1); h.go(2, WATCH(w)); return { w, r1, r2: await h.done(2) } }
 		const alive = async () => { const w = letterWorld("heardAlive"), h = await hosted(w).ready(); h.go(1, WATCH(w)); const r1 = await h.done(1); return { w, r1, r2: await w.run(EVERY, keep) } }
 		const slow = async () => { const w = world("heardSlow", { stuckMin: 5, keepAliveS: KEEP }); w.asked("app", "leader", 60 * MIN); const seed = () => { mkdirSync(join(w.P, ".comm", "watch"), { recursive: true }); const s = getState(w); writeFileSync(stateP(w), JSON.stringify({ said: {}, over: {}, floors: {}, ...s, unseen: { app: { what: "norun", since: Date.now() - 4 * MIN } }, pass: Date.now() - 20_000 })) }
@@ -18033,15 +18086,15 @@ console.log(JSON.stringify(out))
 		const mailGone = async () => { const w = world("heardMail", { unreadMin: 5, keepAliveS: KEEP }); w.mail(30 * MIN); const r1 = await w.run(EVERY, keep); return { w, r1, r2: await w.run(EVERY, keep) } }
 		const usageGone = async () => { const w = world("heardUsage", { keepAliveS: KEEP }, { cfg: { usage: { week: 80 } } }); w.usage({ seven_day: { pct: 90, resets_at: Math.floor(Date.now() / 1000) + 3600 } }); const r1 = await w.run(EVERY, keep); return { w, r1, r2: await w.run(EVERY, keep) } }
 		// the session that heard is a ZOMBIE (killed, not yet reaped): gone as well; the control: a session that lives
-		const heardBy = async (label, zombie) => { const w = letterWorld(label), r1 = await w.run(EVERY, keep), st = getState(w), pid = zombie ? await zombiePid() : await w.agent("leader", "idle")
-			st.heard = { pid, start: Number(tickOf(pid)), boot: readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim() }; writeFileSync(stateP(w), JSON.stringify(st)); return { w, r1, r2: await w.run(EVERY, keep) } }
-		const [g, o, sm, al, sl, mg, ug, zh, zl] = await Promise.all([gone(), old(), same(), alive(), slow(), mailGone(), usageGone(), heardBy("heardZombie", true), heardBy("heardLiveOther", false)])
+		const heardBy = async (label, zombie, recycled = false) => { const w = letterWorld(label), r1 = await w.run(EVERY, keep), st = getState(w), pid = zombie ? await zombiePid() : await w.agent("leader", "idle")
+			st.heard = { pid, start: Number(tickOf(pid)) + (recycled ? 1 : 0), boot: readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim() }; writeFileSync(stateP(w), JSON.stringify(st)); return { w, r1, r2: await w.run(EVERY, keep) } }
+		const [g, o, o9, sm, al, sl, mg, ug, zh, zl, rc] = await Promise.all([gone(), aged(13)(), aged(9)(), same(), alive(), slow(), mailGone(), usageGone(), heardBy("heardZombie", true), heardBy("heardLiveOther", false), heardBy("heardRecycledPid", false, true)])
 		const ok = { aLetterSaidToASessionThatIsGoneIsSaidAgain: said(g.r1, "LETTER", "L.md") && said(g.r2, "LETTER", "L.md"), theStateKeepsTheSessionThatHeard: !!g.s1.heard && !!getState(g.w).heard && g.s1.heard.pid !== getState(g.w).heard.pid && Number.isFinite(g.s1.heard.start) && typeof g.s1.heard.boot === "string",
-			aRecordOver1hOldIsNotSaidAgain: said(o.r1, "LETTER") && kept(o.r2), toTheSameSessionItIsNotSaidAgain: said(sm.r1, "LETTER") && kept(sm.r2), toAnotherSessionThatLivesItIsNotSaidAgain: said(al.r1, "LETTER") && kept(al.r2),
+			aRecordOver12hOldIsNotSaidAgain: said(o.r1, "LETTER") && kept(o.r2), aRecordSaid9hAgoToASessionThatIsGoneIsSaidAgain: said(o9.r1, "LETTER") && said(o9.r2, "LETTER"), aSessionWhoseNumberAnotherProcessTookIsGone: said(rc.r1, "LETTER") && said(rc.r2, "LETTER"), toTheSameSessionItIsNotSaidAgain: said(sm.r1, "LETTER") && kept(sm.r2), toAnotherSessionThatLivesItIsNotSaidAgain: said(al.r1, "LETTER") && kept(al.r2),
 			aSlowRecordIsSaidAgainToo: said(sl.r1, "NOT RUNNING") && said(sl.r2, "NOT RUNNING"), aRecordOfTheRepeatPaceIsSaidAgainToo: said(mg.r1, "MAIL") && said(mg.r2, "MAIL"),
 				aUsageThresholdIsSaidAgainToo: said(ug.r1, "USAGE") && said(ug.r2, "USAGE"), aSessionThatHeardAndIsAZombieIsGone: said(zh.r1, "LETTER") && said(zh.r2, "LETTER"), theSameWithAnotherSessionThatLivesIsNot: said(zl.r1, "LETTER") && kept(zl.r2) }
-		check("A186 what was said to a session that is gone (or a zombie), at whatever pace, is said again by the next session's watch; to the same session, to one that lives, or a record over an hour old, it is not",
-			Object.values(ok).every(Boolean), `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; gone ${brief(g.r1)} / ${brief(g.r2)}; old ${brief(o.r2)}; same ${brief(sm.r1)} / ${brief(sm.r2)}; alive ${brief(al.r2)}; slow ${brief(sl.r1)} / ${brief(sl.r2)}; mail ${brief(mg.r2)}; usage ${brief(ug.r2)}; zombie ${brief(zh.r2)}; live ${brief(zl.r2)}`)
+		check("A186 what was said to a session that is gone (or a zombie), at whatever pace, is said again by the next session's watch; to the same session, to one that lives, or a record over 12 hours old, it is not",
+			Object.values(ok).every(Boolean), `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; gone ${brief(g.r1)} / ${brief(g.r2)}; old ${brief(o.r2)}; 9h ${brief(o9.r2)}; recycled ${brief(rc.r2)}; same ${brief(sm.r1)} / ${brief(sm.r2)}; alive ${brief(al.r2)}; slow ${brief(sl.r1)} / ${brief(sl.r2)}; mail ${brief(mg.r2)}; usage ${brief(ug.r2)}; zombie ${brief(zh.r2)}; live ${brief(zl.r2)}`)
 	}
 
 }
