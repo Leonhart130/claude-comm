@@ -17765,7 +17765,11 @@ console.log(JSON.stringify(out))
 		// a world: app with `rec` (status, since, badStart), a request 60 min old unless `req` is false, the seeded state
 		const world1 = async (label, rec, st = {}, { req = true, cfgx = {}, cfg2 = wcfg, twice = false, mail = false } = {}) => { const w = world(label, cfg2, cfgx); if (mail) w.mail(30 * MIN); await w.agent("app", rec.status, rec.since === undefined ? agoMs(30) : rec.since, { badStart: !!rec.badStart }); if (req) w.asked("app", "leader", 60 * MIN)
 			setState(w, st); const r = await w.run(EVERY); return { w, r, r2: twice ? await w.run(EVERY) : null } }
+		// a dialog said by a REAL run, then its record aged 1 h and 3 h (the world cannot wait): the slow pace is the one the record was written with
+		const agedDialog = async (label, ageMin) => { const w = world(label, wcfg); await w.agent("app", "waiting", agoMs(30)); const r1 = await w.run(EVERY), s1 = getState(w)
+			for (const e of Object.values(s1.said)) e.at -= ageMin * MIN; s1.pass = Date.now() - 20_000; writeFileSync(stateP(w), JSON.stringify(s1)); return { w, r1, r2: await w.run(EVERY) } }
 		const bad = { status: "working" }, noTime = { status: "idle", since: null }, other = { status: "idle", badStart: true }, dialog = { status: "waiting" }
+		const [dlg1h, dlg3h] = await Promise.all([agedDialog("dlgAged1h", 60), agedDialog("dlgAged3h", 180)])
 		const [badRed, noTimeRed, otherRed, badYoung, badFirst, healed, noReq, badTwice, dlgNoReq, dlgReq, dlgYoung, dlgNoTime, dlgNoTimeSeed, dlgSaid1h, dlgSaid3h, badTwoMin, badAfterNorun, badOldPass, badFreshPass, badBesideMail, mailAlone, chiefDlg, chiefNotTeam] = await Promise.all([
 			world1("badWord", bad, seeded("turn", 4)), world1("noTime", noTime, seeded("turn", 4)), world1("otherProc", other, seeded("turn", 4)),
 			world1("badYoung", bad, seeded("turn", 1)), world1("badFirst", bad), world1("badHealed", { status: "busy" }, seeded("turn", 4)), world1("badNoReq", bad, seeded("turn", 4), { req: false }),
@@ -17789,6 +17793,7 @@ console.log(JSON.stringify(out))
 			aDialogWithNoRequestIsSaid: said(dlgNoReq.r, "DIALOG", "'app' has waited on a dialog for 30 min: a person must answer it") && !(lines(dlgNoReq.r)[0] || "").includes("request"), aDialogWithARequestIsSaid: said(dlgReq.r, "DIALOG", "a request from leader is open"),
 			aYoungDialogIsNoCause: kept(dlgYoung.r), aDialogWithNoTimeIsKeptFromTheFirstSighting: kept(dlgNoTime.r) && ((getState(dlgNoTime.w) || {}).unseen || {}).app?.what === "dialog" && said(dlgNoTimeSeed.r, "DIALOG", "waited on a dialog for 30 min"),
 			aDialogSaidAnHourAgoIsNotSaidAgain: kept(dlgSaid1h.r), aDialogSaid3hAgoIsSaidAgain: said(dlgSaid3h.r, "DIALOG", "waited on a dialog for 30 min"),
+			aDialogSaidByARunAndAged1hIsQuiet: said(dlg1h.r1, "DIALOG") && kept(dlg1h.r2), aDialogSaidByARunAndAged3hIsSaidAgain: said(dlg3h.r1, "DIALOG") && said(dlg3h.r2, "DIALOG"),
 			aChiefHearsItsTeamsDialog: said(chiefDlg.r, "DIALOG", "'exp'"), aChiefHearsNoOtherDialog: kept(chiefNotTeam.r),
 			unreadableFor2MinIsNoCause: kept(badTwoMin.r), whatWasSeenIsPartOfTheSighting: kept(badAfterNorun.r), aStateWhoseLastPassIsOldForgetsWhatItSaw: kept(badOldPass.r) && badFreshPass.r.code === 4 && (lines(badFreshPass.r)[0] || "").includes(" UNREADABLE - turn of 'app'"),
 			aFaultIsFirstAndTheMailIsNamedAfterIt: badBesideMail.r.code === 4 && (lines(badBesideMail.r)[0] || "").includes(" UNREADABLE - turn of 'app'") && (lines(badBesideMail.r)[0] || "").includes("(+1 more: MAIL from app)"), theMailAloneIsSaidAlone: said(mailAlone.r, "MAIL", "mail from app unread 30 min") }
@@ -17811,6 +17816,10 @@ console.log(JSON.stringify(out))
 		const norun = async (label, { since = 4, req = true, said = null, other = false } = {}) => { const w = world(label, wcfg); if (req) w.asked("app", "leader", 60 * MIN)
 			const sd = {}; if (said !== null) sd[`norun|app|${reqAt(w)}`] = { at: Date.now() - said * MIN, pace: "slow" }; if (other) sd[`norun|app|${reqAt(w) - 5000}`] = { at: Date.now() - 30 * MIN, pace: "slow" }
 			setState(w, { said: sd, unseen: { app: { what: "norun", since: agoMs(since) } } }); return { w, r: await w.run(EVERY) } }
+		// the slow pace of a record a REAL run wrote (aged 1 h and 3 h), and a NEW request after one that was said: said at once, whatever the record of the old one
+		const reseed = (w, mut) => { const s1 = getState(w); s1.unseen = { app: { what: "norun", since: agoMs(4) } }; s1.pass = Date.now() - 20_000; mut(s1); writeFileSync(stateP(w), JSON.stringify(s1)) }
+		const norunTwice = async (label, mutState, newRequest = false) => { const w = world(label, wcfg); w.asked("app", "leader", 60 * MIN); setState(w, { unseen: { app: { what: "norun", since: agoMs(4) } } }); const r1 = await w.run(EVERY)
+			reseed(w, mutState); if (newRequest) w.asked("app", "leader", 30 * MIN); return { w, r1, r2: await w.run(EVERY) } }
 		// B1: killed with the request open (said), opened again and it works (a pass sees it: after 10 min of that the record is forgotten - here its `goneSince` is seeded 11 min back, the world cannot wait),
 		// killed again, the SAME request: said again; the control has no time of work in between, and the second death is the same state of things: not said again
 		const reopened = async (label, between) => { const w = world(label, wcfg); w.asked("app", "leader", 60 * MIN); setState(w, { unseen: { app: { what: "norun", since: agoMs(4) } } })
@@ -17821,6 +17830,7 @@ console.log(JSON.stringify(out))
 		// a chief's watch: its agent `exp` is not running; the request on it is the LEADER's (not the chief's business) against the chief's own
 		const chiefNorun = async (label, asker) => { const w = world(label, wcfg, web); w.asked("exp", asker, 60 * MIN); mkdirSync(join(w.P, ".comm", "watch"), { recursive: true }); writeFileSync(join(w.P, ".comm", "watch", "app.state.json"), JSON.stringify({ said: {}, over: {}, floors: {}, unseen: { exp: { what: "norun", since: agoMs(4) } }, pass: Date.now() - 20_000 })); return { w, r: await w.run(EVERY, { cwd: join(w.P, "app") }) } }
 		const [chiefNorunOthers, chiefNorunOwn] = await Promise.all([chiefNorun("chiefNorunLeader", "leader"), chiefNorun("chiefNorunOwn", "app")])
+		const [nrAged1h, nrAged3h, nrNewRequest] = await Promise.all([norunTwice("norunAged1h", (s1) => { for (const e of Object.values(s1.said)) e.at -= 60 * MIN }), norunTwice("norunAged3h", (s1) => { for (const e of Object.values(s1.said)) e.at -= 180 * MIN }), norunTwice("norunNewRequest", () => {}, true)])
 		const [ghost, leaderAsk, chiefOthers, chiefOwn, nr, nrYoung, nrNoSeed, nrNoReq, nr1h, nr3h, nrOther, reopenedRed, reopenedCtl] = await Promise.all([idle("askerGhost", "ghost", { cfgx: { cfg: web.cfg } }), idle("askerLeader", "leader"),
 			idle("chiefOthersRequest", "leader", { as: "app", who: "exp", cfgx: web }), idle("chiefOwnRequest", "app", { as: "app", who: "exp", cfgx: web }),
 			norun("norun"), norun("norunYoung", { since: 1 }), norun("norunNoSeed", { since: -1 }), norun("norunNoReq", { req: false }), norun("norunSaid1h", { said: 60 }), norun("norunSaid3h", { said: 180 }), norun("norunOtherRequest", { other: true }), reopened("reopenedAndKilledAgain", true), reopened("killedAgainWithNoWorkBetween", false)])
@@ -17828,6 +17838,8 @@ console.log(JSON.stringify(out))
 			aChiefKeepsOnlyItsOwnRequests: kept(chiefOthers.r) && said(chiefOwn.r, "IDLE", "'exp' idle 30 min, request open from app"),
 			notRunningIsSaid: said(nr.r, "NOT RUNNING", "'app' is not running, and a request from leader is open"), notRunningSeen1MinuteIsNoCause: kept(nrYoung.r), notRunningFirstSightingIsNoCause: kept(nrNoSeed.r), notRunningWithNoRequestIsNothing: kept(nrNoReq.r),
 			aChiefsNotRunningKeepsOnlyItsOwnRequests: kept(chiefNorunOthers.r) && said(chiefNorunOwn.r, "NOT RUNNING", "'exp' is not running, and a request from app is open"),
+			aNotRunningSaidByARunAndAged1hIsQuiet: said(nrAged1h.r1, "NOT RUNNING") && kept(nrAged1h.r2), aNotRunningSaidByARunAndAged3hIsSaidAgain: said(nrAged3h.r1, "NOT RUNNING") && said(nrAged3h.r2, "NOT RUNNING"),
+			aNewRequestAfterASaidOneIsSaidAtOnce: said(nrNewRequest.r1, "NOT RUNNING") && said(nrNewRequest.r2, "NOT RUNNING", "since"),
 			notRunningSaid1hAgoIsNotSaidAgain: kept(nr1h.r), notRunningSaid3hAgoIsSaidAgain: said(nr3h.r, "NOT RUNNING"), aNewRequestIsSaidAtOnce: said(nrOther.r, "NOT RUNNING"),
 			killedOpenedAndKilledAgainWithTheSameRequestIsSaidAgain: said(reopenedRed.r1, "NOT RUNNING") && said(reopenedRed.r3, "NOT RUNNING") && kept(reopenedRed.w.between), theSameWithNoWorkInBetweenIsNotSaidTwice: said(reopenedCtl.r1, "NOT RUNNING") && kept(reopenedCtl.r3) }
 		check("A183 a request counts only when its asker is on the roster, and a chief's watch keeps only the requests its own agent opened; an agent with a request open and no session for 3 minutes is NOT RUNNING, said at the slow pace, at once for a new request, and again when it died a second time after working",
