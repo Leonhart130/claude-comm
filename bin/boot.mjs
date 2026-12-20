@@ -441,8 +441,13 @@ function stampsOfLine(line, ref, ctx = { carry: null }) {
 // right): it was pushed on this list, and the `stamps` row says the commit's side was not read, where it had turned from WARN to green by comparing against the mtime alone.
 function stampsCommitBound(root, mtimeMs, unread) {
 	try {
-		const git = (...a) => spawnSync("git", a, { cwd: root, encoding: "utf8", timeout: 3000, stdio: ["ignore", "pipe", "ignore"] })
+		// `LC_ALL=C` and a piped stderr (boot-greens fix 1 S2): the `log` that gives no answer is told from "not a repository" / "no commit yet" by git's own words, which must not depend on the owner's language
+		const git = (...a) => spawnSync("git", a, { cwd: root, encoding: "utf8", timeout: 3000, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, LC_ALL: "C" } })
 		const log = git("log", "-1", "--format=%ct", "--", "STATUS.md")
+		// A `log` with NO ANSWER (killed, no git, or an exit other than 0) is unread, as the diff's is below - except where git says there is nothing to read: no commit yet, or no repository here.
+		// "Not a git repository" is also what git says of a corrupt HEAD and of a `.git` it cannot open (measured), so it is quiet only where the root has no `.git` at all.
+		const said = String(log.stderr || ""), nothing = /does not have any commits yet/i.test(said) || (/not a git repository/i.test(said) && !existsSync(join(root, ".git")))
+		if (log.status !== 0 && unread && (log.status === null || !nothing)) unread.push(log.status === null ? `git log did not answer${log.error && log.error.code ? ` (${log.error.code})` : ""}` : `git log exit ${log.status}`)
 		const t = log.status === 0 ? parseInt(log.stdout, 10) * 1000 : NaN
 		if (!(t > 0) || t >= mtimeMs) return null
 		// `-c diff.autoRefreshIndex=false` (CHECK-fix4 S1): here the mtime is later than the commit, so when the bytes did not change the index's cached stat is out of
@@ -464,6 +469,13 @@ function readDoc(p, enc) {
 	const st = statSync(p)
 	if (!st.isFile() && !st.isDirectory()) throw Object.assign(new Error(`${basename(p)} is ${docKind(st)}, not a file`), { code: "ENOTREG" })
 	return readFileSync(p, enc)
+}
+// boot-greens fix 1 (S3): is `p` a symbolic link whose target is not there? `lstat` sees the link, `stat` finds nothing (ENOENT). False for anything else, a link loop included.
+function linkToNothing(p) {
+	let l
+	try { l = lstatSync(p) } catch { return false }
+	if (!l.isSymbolicLink()) return false
+	try { statSync(p); return false } catch (e) { return !!e && e.code === "ENOENT" }
 }
 // Walk exchange/ and read STATUS.md. Never throws; `unreadable` lists what could not be read, `noExchange` / `noStatus` say there is none.
 function scanStamps(root) {
@@ -499,7 +511,7 @@ function scanStamps(root) {
 if (has("--stamps") && (has("--prove-red") || has("--close"))) { console.error("--stamps only lists the late stamps; it does not combine with --prove-red or --close (it would pre-empt them)"); process.exit(2) }
 if (has("--stamps")) { // every late stamp, the way the row reads them; read-only, writes nothing
 	const r = scanStamps(ROOT)
-	console.log(`files ${r.files}, stamps ${r.stamps}, late ${r.late.length}${r.noExchange ? ", no exchange/" : ""}${r.noStatus ? ", no STATUS.md" : ""}${r.unreadable.length ? `, UNREADABLE ${r.unreadable.map((u) => `${u.path} ${u.why}`).join("; ")}` : ""}`)
+	console.log(`files ${r.files}, stamps ${r.stamps}, late ${r.late.length}${r.noExchange ? ", no exchange/" : ""}${r.noStatus ? ", no STATUS.md" : ""}${r.unreadable.length ? `, UNREADABLE ${r.unreadable.map((u) => `${u.path} ${u.why}`).join("; ")}` : ""}${r.commitUnread.length ? `, COMMIT UNREAD (${r.commitUnread[0]})` : ""}`)
 	for (const x of r.late.sort((a, b) => a.ahead - b.ahead)) console.log(`${String(Math.round(x.ahead / 6e4)).padStart(5)} min  ${x.gating ? "GATES" : "older"}  ${x.file}:${x.line}  says ${x.ymd} ${x.said}, written ${stampsYMD(x.mtimeMs)} ${stampsHHMMSS(x.mtimeMs)}${x.bound ? " (last commit)" : ""}`)
 	process.exit(0)
 }
@@ -1506,8 +1518,9 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 			const c = join(d, ".comm", "config.json")
 			if (existsSync(c)) return true
 			try { lstatSync(c); return true } catch (e) {
-				if (!e || e.code === "ENOENT" || e.code === "ENOTDIR") return false
-				try { lstatSync(join(d, ".comm")); return true } catch { return false }
+				// fix 1 S3: ENOENT here may be a `.comm` that is itself a link to nothing (a disk not mounted): that is a project, said. Only ENOENT and ENOTDIR are "no project", at either stat.
+				if (!e || e.code === "ENOENT" || e.code === "ENOTDIR") return linkToNothing(join(d, ".comm"))
+				try { lstatSync(join(d, ".comm")); return true } catch (e2) { return !(e2 && (e2.code === "ENOENT" || e2.code === "ENOTDIR")) }
 			}
 		}
 		let top = []
@@ -1599,6 +1612,8 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// a working one, since the installer happens to fail on the same condition.
 		let installed = [], binErr = null   // boot-greens S2: why `.comm/bin` could not be listed (a `.comm` that cannot be searched), else null
 		try { installed = readdirSync(join(p, ".comm", "bin")).filter((f) => f.endsWith(".mjs")).sort() } catch (e) { if (e && e.code !== "ENOENT") binErr = e.code || "?" }
+		const commGone = linkToNothing(join(p, ".comm"))   // fix 1 S3: `.comm` is a link to nothing - its bin is behind it, not absent: the bus was not compared
+		if (commGone) binErr = "ENOENT"
 		const uncomparable = installed.filter((f) => repoHash(f) === null)
 		const staleFiles = installed.filter((f) => repoHash(f) !== null && sha(join(p, ".comm", "bin", f)) !== repoHash(f))
 		// An empty directory must not read as "everything matches": the bus is the file
@@ -1627,10 +1642,10 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 			if (code === "ENOENT") { try { lstatSync(join(p, ".comm", "config.json")); cfgKind = "a link to nothing" } catch {} }
 			else if (code !== "ENOTDIR") cfgReach = code
 		}
-		if (cfgKind === "a link to nothing" || cfgReach) {
+		if (cfgKind === "a link to nothing" || cfgReach || commGone) {
 			const blind = !!binErr
 			row(`field:${name}`, !blind && busStale !== false ? RED : WARN,
-				`\`.comm/config.json\` ${cfgReach ? `cannot be reached (${cfgReach})` : "is a link to nothing, not a file"} - nothing in ${name} was asked (\`install --check\` and \`comm who\` read it): restore it - ${blind ? `the installed bus was not compared (\`.comm/bin\` ${binErr})` : busSaid}`,
+				`${commGone ? "`.comm` is a link to nothing, not a folder" : `\`.comm/config.json\` ${cfgReach ? `cannot be reached (${cfgReach})` : "is a link to nothing, not a file"}`} - nothing in ${name} was asked (\`install --check\` and \`comm who\` read it): restore it - ${blind ? `the installed bus was not compared (${commGone ? "`.comm` leads nowhere" : `\`.comm/bin\` ${binErr}`})` : busSaid}`,
 				["config-unreachable", ...(blind ? [] : busCauses)])
 			continue
 		}
@@ -1690,9 +1705,22 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		try {
 			for (const a of readdirSync(ibx)) {
 				let files = []
-				try { files = readdirSync(join(ibx, a)) } catch (e) { if (e && e.code !== "ENOENT" && e.code !== "ENOTDIR") inboxBad.push({ name: a, code: e.code || "?" }); continue }
+				try { files = readdirSync(join(ibx, a)) } catch (e) {
+					// fix 1 S3: a listed name that is a link to nothing is said; a name that is gone or a file (ENOENT, ENOTDIR) is not
+					const code = (e && e.code) || "?"
+					if (code === "ENOENT" ? linkToNothing(join(ibx, a)) : code !== "ENOTDIR") inboxBad.push({ name: a, code: code === "ENOENT" ? "a link to nothing" : code })
+					continue
+				}
 				for (const f of files) {
 					if (!f.endsWith(".json")) continue
+					// fix 1 S1: the letter's own stat first, in its own `try`. Gone (ENOENT: drained since the listing): it is not counted and the walk goes on. Any other code
+					// is THIS box's (named), and the walk goes on to the next box - a letter that fails its stat no longer ends the walk of every later inbox.
+					let mt
+					try { mt = statSync(join(ibx, a, f)).mtimeMs } catch (e) {
+						const code = (e && e.code) || "?"
+						if (code === "ENOENT") continue
+						inboxBad.push({ name: a, code }); break
+					}
 					pending++
 					perDir.set(a, (perDir.get(a) || 0) + 1)
 					// Was its sender told the recipient was NOT running? Only then is a stranded
@@ -1701,11 +1729,10 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 					let told = false
 					try { told = JSON.parse(readDoc(join(ibx, a, f), "utf8")).to_state === "not-running" } catch {}
 					if (!told) unannounced.set(a, [...(unannounced.get(a) || []), `${a}/${f.slice(0, -5)}`])
-					const mt = statSync(join(ibx, a, f)).mtimeMs
 					if (!oldest || mt < oldest) oldest = mt
 				}
 			}
-		} catch (e) { if (!(e && e.code === "ENOENT")) inboxBad.push({ name: ".comm/inbox", code: (e && e.code) || "?" }) }
+		} catch (e) { if (!(e && e.code === "ENOENT")) inboxBad.push({ name: ".comm/inbox", code: (e && e.code) || "?" }); else if (linkToNothing(ibx)) inboxBad.push({ name: ".comm/inbox", code: "a link to nothing" }) }
 		let last = null
 		try {
 			const lines = readDoc(join(p, ".comm", "log.jsonl"), "utf8").trim().split("\n")
@@ -2243,9 +2270,9 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		text += `${text ? "; " : ""}${u.length} path(s) could not be read (${u[0].path}: ${u[0].why}) - a stamp there CANNOT BE SEEN`
 		causes.push("stamps:unreadable")
 	}
-	// boot-greens S4: the commit's side of STATUS.md was not read - a stamp ahead of its last commit's time, but not of its mtime, would be green here (it was)
+	// boot-greens S4 (fix 1 N1): the commit's side of STATUS.md was not read: its time (the `log`), or whether the file IS that commit (the `diff`) - a stamp ahead of the commit's time, but not of the mtime, would be green here (it was)
 	if (r.commitUnread.length) {
-		text += `${text ? "; " : ""}STATUS.md's last commit time was NOT read (${r.commitUnread[0]}) - a stamp ahead of it but not of the file's mtime CANNOT BE SEEN`
+		text += `${text ? "; " : ""}${/^git log/.test(r.commitUnread[0]) ? "STATUS.md's last commit time" : "whether STATUS.md IS its last commit"} was NOT read (${r.commitUnread[0]}) - a stamp ahead of its last commit's time but not of the file's mtime CANNOT BE SEEN`
 		causes.push("stamps:commit-unread")
 	}
 	if (!text) text = `${r.noExchange ? "no exchange/ here - " : ""}${r.noStatus ? "no STATUS.md - " : ""}read ${r.files} file(s), ${r.stamps} stamp(s), none ${old ? "gating" : "ahead"}`
@@ -4233,6 +4260,8 @@ function proveRed() {
 		const L = (k, f) => { try { res[k] = f() } catch (e) { res.threw.push(`${k}: ${String((e && e.message) || e).slice(0, 80)}`) } }
 		// a state put in place, measured, and ALWAYS taken back out
 		const at = (setup, measure, undo) => { try { setup(); return measure() } finally { quiet(undo) } }
+		// as `at`, but an undo that fails is THROWN (boot-greens fix 1 N6): the state would be left in place for every leg after it, in silence
+		const loud = (setup, measure, undo) => { try { setup(); return measure() } finally { undo() } }
 		const tracked = (f, text = "plain\n") => { writeFileSync(join(pkg, f), text); mustStage(f, git2("add", f)) }
 		const untrack = (f) => { git2("rm", "-q", "--cached", "-r", "-f", f); quiet(() => rmSync(join(pkg, f), { recursive: true, force: true })) }
 		const rowIn = saidOf
@@ -4275,34 +4304,66 @@ function proveRed() {
 		writeFileSync(join(shimDir, "node"), `#!/bin/sh\ncase "$*" in *comm.mjs\\ who*) exit 7;; esac\nexec '${process.execPath}' "$@"\n`, { mode: 0o755 })
 		writeFileSync(join(shimDir, "git"), `#!/bin/sh\ncase "$*" in *diff*--quiet*HEAD*STATUS.md*) exit 129;; esac\nexec '${realGit}' "$@"\n`, { mode: 0o755 })
 		const shimEnv = { ...env, PATH: `${shimDir}:${process.env.PATH}` }
-		const fieldProj = (g) => ({ hung: g.hung, row: rowIn(g, "field:proj"), rows: g.res.rows.filter((x) => x.label === "field:proj"), labels: g.res.rows.map((x) => x.label).filter((l) => /^field:/.test(l || "")) })
+		// fix 1 S5 and S2: two more `git` shims, one dir each (PATH is the variable): a `diff` KILLED by a signal at once (`kill -TERM $$`: spawnSync gives status null, no wait - the state of a git that hit its limit),
+		// and a `log` refused (exit 129). Each lets every other git call through to the real one.
+		const gitShim = (name, line) => { const d = join(tmp, name); mkdirSync(d, { recursive: true }); writeFileSync(join(d, "git"), `#!/bin/sh\ncase "$*" in ${line} esac\nexec '${realGit}' "$@"\n`, { mode: 0o755 }); return { ...env, PATH: `${d}:${process.env.PATH}` } }
+		const killEnv = gitShim("reads-shim-kill", "*diff*--quiet*HEAD*STATUS.md*) kill -TERM $$;;"), logEnv = gitShim("reads-shim-log", "*log*-1*--format=%ct*STATUS.md*) exit 129;;")
+		const fieldProj = (g) => ({ hung: g.hung, row: rowIn(g, "field:proj"), rows: g.res.rows.filter((x) => x.label === "field:proj"), commRows: g.res.rows.filter((x) => x.label === "field:reads-commlink"), labels: g.res.rows.map((x) => x.label).filter((l) => /^field:/.test(l || "")) })
 		// S1: an agent's inbox at mode 000, and the whole `.comm/inbox` at mode 000: each was "0 pending", green. The mode is the variable.
 		if (!isRoot) L("inboxUnread", () => {
 			const ib = join(proj, ".comm", "inbox"), ag = join(ib, "app"), made = !existsSync(ag)
 			if (made) mkdirSync(ag, { recursive: true })
 			const mAg = statSync(ag).mode & 0o7777, mIb = statSync(ib).mode & 0o7777
+			// fix 1 S1 and S3: the states that put an undo of their own are LOUD (`loud`: an undo that fails is thrown, the leg then says NOT ARMED - as `cfgStale`'s comment says), `at`'s is quiet.
+			// The control (`ctl2`) is an untold letter for `leader` (box after `app`) and a stray FILE in the inbox: it must say exactly `stranded-untold:leader/m1`, nothing about an inbox
+			// (the stray file keeps the ENOTDIR silence in the control). Then ONE variable each: a letter of `app` that is a link to nothing (gone: still exactly the control's row); a
+			// letter of `app` that refuses its stat (`app` at 0644) beside a box that is a link to nothing (named `app` and `ghost`, never `.comm/inbox`; `leader`'s letter still counted);
+			// and the whole `.comm/inbox` a link to nothing.
+			const lead = join(ib, "leader"), leadMade = !existsSync(lead), m1 = join(lead, "m1.json"), stray = join(ib, ".stray")
+			if (leadMade) mkdirSync(lead, { recursive: true })
 			try {
 				const agent = at(() => chmodSync(ag, 0o000), () => fieldProj(timed(["--json", "--fast"], env)), () => chmodSync(ag, mAg))
 				const whole = at(() => chmodSync(ib, 0o000), () => fieldProj(timed(["--json", "--fast"], env)), () => chmodSync(ib, mIb))
-				return { agent, whole }
-			} finally { if (made) quiet(() => rmSync(ag, { recursive: true, force: true })) }
+				writeFileSync(m1, JSON.stringify({ id: "m1", to: "leader" })); writeFileSync(stray, "x")
+				const ctl2 = fieldProj(timed(["--json", "--fast"], env))
+				const gone = loud(() => symlinkSync(join(tmp, "reads-no-such-letter"), join(ag, "gone.json")), () => fieldProj(timed(["--json", "--fast"], env)), () => rmSync(join(ag, "gone.json"), { force: true }))
+				const stat = loud(() => { writeFileSync(join(ag, "m0.json"), "{}"); symlinkSync(join(tmp, "reads-no-such-box"), join(ib, "ghost")); chmodSync(ag, 0o644) }, () => fieldProj(timed(["--json", "--fast"], env)),
+					() => { chmodSync(ag, mAg); rmSync(join(ib, "ghost"), { force: true }); rmSync(join(ag, "m0.json"), { force: true }) })
+				const wholeLink = loud(() => { renameSync(ib, ib + ".aside"); symlinkSync(join(tmp, "reads-no-such-inbox"), ib) }, () => fieldProj(timed(["--json", "--fast"], env)), () => { rmSync(ib, { force: true }); renameSync(ib + ".aside", ib) })
+				return { agent, whole, ctl2, gone, stat, wholeLink }
+			} finally { quiet(() => rmSync(stray, { force: true })); quiet(() => rmSync(m1, { force: true })); if (leadMade) quiet(() => rmSync(lead, { recursive: true, force: true })); if (made) quiet(() => rmSync(ag, { recursive: true, force: true })) }
 		})
 		// S2: the project's config.json a DANGLING LINK, and its `.comm` at mode 000: each had NO ROW. And the control that keeps it quiet: a folder with no `.comm`, and a `.comm` with no
 		// config.json, stand in the same field in the same boots and have no row.
 		if (!isRoot) L("cfgGone", () => {
 			const cm = join(proj, ".comm"), c = join(cm, "config.json"), bare = join(tmp, "reads-bare"), nocomm = join(tmp, "reads-nocomm"), mCm = statSync(cm).mode & 0o7777
 			mkdirSync(join(bare, ".comm"), { recursive: true }); mkdirSync(nocomm, { recursive: true })
+			// fix 1 S3 (a `.comm` that is itself a link to nothing) rides in the same boots as two more folders: `reads-commlink` (its `.comm` leads nowhere: a row) and, the control, `reads-commok`
+			// (its `.comm` is a link to a real folder with no config: no row, like `reads-bare`). Fix 1 N4: the dangling config beside an installed bus that is MISSING (`.comm/bin` moved aside: ENOENT
+			// there is "nothing installed", not "not compared"): RED, with the bus's own cause beside ours. Every undo of these states is loud (N6).
+			const cl = join(tmp, "reads-commlink"), okc = join(tmp, "reads-commok"), okReal = join(tmp, "reads-commok-real"), bin = join(cm, "bin")
+			mkdirSync(okReal, { recursive: true }); mkdirSync(okc, { recursive: true })
 			try {
-				const link = at(() => { renameSync(c, c + ".aside"); symlinkSync(join(tmp, "reads-no-such-config"), c) }, () => fieldProj(timed(["--json", "--fast"], env)), () => { quiet(() => rmSync(c, { force: true })); renameSync(c + ".aside", c) })
+				mkdirSync(cl, { recursive: true }); symlinkSync(join(tmp, "reads-no-such-comm"), join(cl, ".comm")); symlinkSync(okReal, join(okc, ".comm"))
+				const link = loud(() => { renameSync(c, c + ".aside"); symlinkSync(join(tmp, "reads-no-such-config"), c) }, () => fieldProj(timed(["--json", "--fast"], env)), () => { rmSync(c, { force: true }); renameSync(c + ".aside", c) })
 				const closed = at(() => chmodSync(cm, 0o000), () => fieldProj(timed(["--json", "--fast"], env)), () => chmodSync(cm, mCm))
-				return { link, closed }
-			} finally { quiet(() => rmSync(bare, { recursive: true, force: true })); quiet(() => rmSync(nocomm, { recursive: true, force: true })) }
+				const noBus = loud(() => { renameSync(c, c + ".aside"); symlinkSync(join(tmp, "reads-no-such-config"), c); renameSync(bin, bin + ".aside") }, () => fieldProj(timed(["--json", "--fast"], env)),
+					() => { rmSync(c, { force: true }); renameSync(c + ".aside", c); renameSync(bin + ".aside", bin) })
+				return { link, closed, noBus }
+			} finally { for (const d of [bare, nocomm, cl, okc, okReal]) quiet(() => rmSync(d, { recursive: true, force: true })) }
 		})
 		// S3: `comm who` with no answer and no letter counted: said, with its own cause; and beside a STALE bus, ONE row with both causes. PATH is the variable.
 		L("whoSilent", () => {
 			const red = fieldProj(timed(["--json", "--fast"], shimEnv))
 			const [stale, current] = swap(fieldBus, (x) => `${x}\n// stale\n`); stale()
 			try { return { red, stale: fieldProj(timed(["--json", "--fast"], shimEnv)) } } finally { current() }
+		})
+		// fix 1 N4: the `!pending` half. The same refused `comm who` with ONE letter waiting in `app`: the old words and `bus-unasked` stay, and the second sentence (`who-unanswered`) is not added.
+		L("whoPending", () => {
+			const lt = join(proj, ".comm", "inbox", "app", "0001-w.json"), made = !existsSync(join(proj, ".comm", "inbox", "app"))
+			if (made) mkdirSync(join(proj, ".comm", "inbox", "app"), { recursive: true })
+			try { writeFileSync(lt, JSON.stringify({ id: "0001-w", to: "app" })); return fieldProj(timed(["--json", "--fast"], shimEnv)) }
+			finally { rmSync(lt, { force: true }); if (made) quiet(() => rmSync(join(proj, ".comm", "inbox", "app"), { recursive: true, force: true })) }
 		})
 		// S4: `git diff` of STATUS.md with no answer, where the control's answers: the stamp ahead of the COMMIT's time (not of the mtime) is seen by the control and, without this guard,
 		// was green in the red case. STATUS.md is committed at 12:34:56 with a stamp of 12h35 and its mtime is put at 12:50 (the idiom of the arm "stamps: STATUS.md's last commit
@@ -4313,8 +4374,15 @@ function proveRed() {
 				writeFileSync(sp, "# status\n\n## ▶ NEXT\n\n**▶ 2026-12-20 12h35 (relay).** do this first\n"); git2("add", "STATUS.md")
 				execFileSync("git", ["commit", "-qm", "reads arm: stamps", "--", "STATUS.md"], { cwd: pkg, stdio: "ignore", env: { ...process.env, GIT_COMMITTER_DATE: cdate, GIT_AUTHOR_DATE: cdate } })
 				utimesSync(sp, later, later)
-				return { ctl: stampsOf(timed(["--json", "--fast"], env)), red: stampsOf(timed(["--json", "--fast"], shimEnv)) }
-			} finally { git2("reset", "-q", "--hard", baseSha); quiet(() => utimesSync(sp, st0.atime, st0.mtime)) }
+				// fix 1 S5 (the diff KILLED, no wait) and S2 (the `log` refused): two more boots, the same commit and mtime, PATH the variable
+				return { ctl: stampsOf(timed(["--json", "--fast"], env)), red: stampsOf(timed(["--json", "--fast"], shimEnv)), killed: stampsOf(timed(["--json", "--fast"], killEnv)), logRefused: stampsOf(timed(["--json", "--fast"], logEnv)),
+					// fix 1 S4: the listing `--stamps` (the second reader of the same scan) prints what the row says, the control's the same line without it
+					listCtl: timed(["--stamps"], env), listRed: timed(["--stamps"], shimEnv) }
+			} finally {
+				// fix 1 N6: the reset is read (the older arm's `g` throws); a failed one leaves the commit in the fixture for every later leg
+				const rs = git2("reset", "-q", "--hard", baseSha); quiet(() => utimesSync(sp, st0.atime, st0.mtime))
+				if (rs.status !== 0) throw new Error(`NOT UNDONE: git reset --hard ${baseSha.slice(0, 7)} exit ${rs.status}: ${String(rs.stderr || "").trim().slice(0, 80)}`)
+			}
 		})
 		if (fifoOk) {
 			L("cmFifo", () => withFifo(cm, () => { const g = timed(["--json", "--fast"], env); return { hung: g.hung, row: rowIn(g, "budget") } }))
@@ -4430,7 +4498,10 @@ function proveRed() {
 		const cant = [...(isRoot ? ["as root a mode-000 file still reads"] : []), ...(fifoOk ? [] : ["no mkfifo"]), ...(mkfifoWhy ? [mkfifoWhy] : []), ...(res.threw.length ? [`legs threw: ${res.threw.join(" | ")}`] : [])]
 		const unreadRow = (r) => !!r && (r.causes || []).includes("unread")
 		// boot-greens: the control row of the field legs exists (`cmCtl`'s boot) and carries no cause of the kind the leg is about; an inbox said by name and code, at WARN or more
-		const ctlQuiet = (re) => !!res.ctlField && res.ctlField.level !== -1 && !(res.ctlField.causes || []).some((c) => re.test(c))
+		// fix 1 N2: and the control row is GREEN (`OK`) by itself: a row that already warned would make every `>= WARN` below prove nothing
+		const ctlQuiet = (re) => !!res.ctlField && res.ctlField.level === OK && !(res.ctlField.causes || []).some((c) => re.test(c))
+		const sameRow = (a, b) => !!a && !!b && a.level === b.level && JSON.stringify(a.causes || []) === JSON.stringify(b.causes || [])
+		const noProj = /^field:reads-(bare|nocomm|commok|commok-real)$/
 		const inboxSaid = (r, name) => !!r && r.level >= WARN && (r.causes || []).includes(`inbox-unreadable:${name}`) && r.text.includes(`could not be read (${name}: EACCES)`)
 		const budgetSays = (r, re) => !!r && r.level === WARN && re.test(r.text)
 		const is = (r, status, re) => !!r && r.status === status && re.test(r.out)
@@ -4443,20 +4514,41 @@ function proveRed() {
 			idxKept: !!res.idxKept && !res.idxKept.hung && res.idxKept.kept === true && res.idxKept.asked === true,
 			// boot-greens S1: the row says WHICH inbox could not be read and its code, at WARN or more, with a cause of its own - and the control (the same boot, nothing moved) says none of it
 			inboxUnread: !!res.inboxUnread && !res.inboxUnread.agent.hung && !res.inboxUnread.whole.hung && ctlQuiet(/^inbox-unreadable/) && /0 pending/.test(res.ctlField.text) &&
-				inboxSaid(res.inboxUnread.agent.row, "app") && inboxSaid(res.inboxUnread.whole.row, ".comm/inbox"),
+				inboxSaid(res.inboxUnread.agent.row, "app") && inboxSaid(res.inboxUnread.whole.row, ".comm/inbox") &&
+				// fix 1 S1 (the letters) and S3 (the links): the control `ctl2` says the untold letter of `leader` and nothing about an inbox (the stray file is silent); the vanished letter of `app` leaves
+				// that row EXACTLY (level, causes, and no age counted from 1970); a letter whose stat is refused names `app` (not `.comm/inbox`), the link box `ghost`, and `leader`'s letter is still counted;
+				// the whole inbox a link to nothing is said under its own name
+				!res.inboxUnread.ctl2.hung && !res.inboxUnread.gone.hung && !res.inboxUnread.stat.hung && !res.inboxUnread.wholeLink.hung &&
+				res.inboxUnread.ctl2.row.level === WARN && (res.inboxUnread.ctl2.row.causes || []).some((c) => /^stranded-untold:.*leader\/m1/.test(c)) && !(res.inboxUnread.ctl2.row.causes || []).some((c) => /^inbox-unreadable/.test(c)) &&
+				sameRow(res.inboxUnread.gone.row, res.inboxUnread.ctl2.row) && !/\(oldest \d+d\)/.test(res.inboxUnread.gone.row.text) &&
+				res.inboxUnread.stat.row.level >= WARN && /2 inboxes could not be read \(app: EACCES, ghost: a link to nothing\)/.test(res.inboxUnread.stat.row.text) && !/\.comm\/inbox: /.test(res.inboxUnread.stat.row.text) &&
+				(res.inboxUnread.stat.row.causes || []).some((c) => /^inbox-unreadable:/.test(c)) && (res.inboxUnread.stat.row.causes || []).some((c) => /^stranded-untold:.*leader\/m1/.test(c)) &&
+				res.inboxUnread.wholeLink.row.level >= WARN && (res.inboxUnread.wholeLink.row.causes || []).includes("inbox-unreadable:.comm/inbox") && res.inboxUnread.wholeLink.row.text.includes("could not be read (.comm/inbox: a link to nothing)"),
 			// boot-greens S2: a dangling config link and a `.comm` at mode 000 each have a row (one, WARN, the cause `config-unreachable`, its words), the bus not compared when `.comm` is closed;
 			// and the folders that are no project (no `.comm`; a `.comm` with no config) stand in the same boots with NO row - the control that keeps the rule from going noisy
 			cfgGone: !!res.cfgGone && !res.cfgGone.link.hung && !res.cfgGone.closed.hung && ctlQuiet(/^config-unreachable/) &&
-				[res.cfgGone.link, res.cfgGone.closed].every((r) => r.rows.length === 1 && r.rows[0].level === WARN && (r.rows[0].causes || []).includes("config-unreachable") && !r.labels.some((l) => /^field:reads-(bare|nocomm)$/.test(l))) &&
+				!res.cfgGone.noBus.hung && [res.cfgGone.link, res.cfgGone.closed, res.cfgGone.noBus].every((r) => r.rows.length === 1 && (r.rows[0].causes || []).includes("config-unreachable") && !r.labels.some((l) => noProj.test(l))) &&
+				[res.cfgGone.link, res.cfgGone.closed].every((r) => r.rows[0].level === WARN) &&
+				// fix 1 S3: `.comm` itself a link to nothing has its row (one, WARN, its own words, the bus not compared); a `.comm` that is a link to a REAL folder with no config does not (it is in the same boot)
+				res.cfgGone.link.commRows.length === 1 && res.cfgGone.link.commRows[0].level === WARN && (res.cfgGone.link.commRows[0].causes || []).includes("config-unreachable") &&
+				/`\.comm` is a link to nothing, not a folder/.test(res.cfgGone.link.commRows[0].text) && /installed bus was not compared/.test(res.cfgGone.link.commRows[0].text) && !/NOTHING INSTALLED/.test(res.cfgGone.link.commRows[0].text) &&
+				// fix 1 N4: beside a MISSING installed bus (`.comm/bin` gone: ENOENT) the same row is RED and carries the bus's own cause - not "not compared"
+				res.cfgGone.noBus.rows[0].level === RED && (res.cfgGone.noBus.rows[0].causes || []).includes("bus-stale:empty") && /NOTHING INSTALLED in \.comm\/bin/.test(res.cfgGone.noBus.rows[0].text) && !/not compared/.test(res.cfgGone.noBus.rows[0].text) &&
 				/config\.json` is a link to nothing, not a file/.test(res.cfgGone.link.row.text) && / - bus current \(\d+ files\)/.test(res.cfgGone.link.row.text) &&
 				/config\.json` cannot be reached \(EACCES\)/.test(res.cfgGone.closed.row.text) && /installed bus was not compared/.test(res.cfgGone.closed.row.text),
 			// boot-greens S3: `comm who` with no answer and no letter counted is said, WARN or more, `who-unanswered`; beside a stale bus there is ONE row with both causes
 			whoSilent: !!res.whoSilent && !res.whoSilent.red.hung && !res.whoSilent.stale.hung && ctlQuiet(/^who-unanswered|^bus-unasked/) && /0 pending/.test(res.whoSilent.red.row.text) &&
 				res.whoSilent.red.row.level >= WARN && (res.whoSilent.red.row.causes || []).includes("who-unanswered") && /`comm who` gave no answer \(exit 7\)/.test(res.whoSilent.red.row.text) &&
-				res.whoSilent.stale.rows.length === 1 && res.whoSilent.stale.row.level === RED && (res.whoSilent.stale.row.causes || []).includes("who-unanswered") && (res.whoSilent.stale.row.causes || []).includes("bus-stale:comm.mjs"),
+				res.whoSilent.stale.rows.length === 1 && res.whoSilent.stale.row.level === RED && (res.whoSilent.stale.row.causes || []).includes("who-unanswered") && (res.whoSilent.stale.row.causes || []).includes("bus-stale:comm.mjs") &&
+				// fix 1 N4: with a letter waiting the old words and `bus-unasked` stay and the second sentence is not added
+				!!res.whoPending && !res.whoPending.hung && (res.whoPending.row.causes || []).includes("bus-unasked") && !(res.whoPending.row.causes || []).includes("who-unanswered") && !/`comm who` (did not answer|gave no answer)/.test(res.whoPending.row.text),
 			// boot-greens S4: the control (git answers) sees the stamp ahead of the commit's time; with the `git diff` refused the row is WARN and says the commit's side was not read - never green
 			stampsGit: !!res.stampsGit && !res.stampsGit.ctl.hung && !res.stampsGit.red.hung && res.stampsGit.ctl.row.level === WARN && (res.stampsGit.ctl.row.causes || []).includes("stamps:late") && /its last commit's time/.test(res.stampsGit.ctl.row.text) &&
-				res.stampsGit.red.row.level === WARN && (res.stampsGit.red.row.causes || []).includes("stamps:commit-unread") && /last commit time was NOT read \(git diff exit 129\)/.test(res.stampsGit.red.row.text),
+				res.stampsGit.red.row.level === WARN && (res.stampsGit.red.row.causes || []).includes("stamps:commit-unread") && /whether STATUS\.md IS its last commit was NOT read \(git diff exit 129\)/.test(res.stampsGit.red.row.text) &&
+				// fix 1 S5: the diff KILLED (no answer, no exit code) is said; S2: a `log` that gives no answer is said, with the commit TIME as what was not read - neither is green
+				!res.stampsGit.killed.hung && res.stampsGit.killed.row.level === WARN && (res.stampsGit.killed.row.causes || []).includes("stamps:commit-unread") && /whether STATUS\.md IS its last commit was NOT read \(git diff did not answer\)/.test(res.stampsGit.killed.row.text) &&
+				!res.stampsGit.logRefused.hung && res.stampsGit.logRefused.row.level === WARN && (res.stampsGit.logRefused.row.causes || []).includes("stamps:commit-unread") && /STATUS\.md's last commit time was NOT read \(git log exit 129\)/.test(res.stampsGit.logRefused.row.text) &&
+				!res.stampsGit.listCtl.hung && !res.stampsGit.listRed.hung && res.stampsGit.listCtl.status === 0 && res.stampsGit.listRed.status === 0 && /^files \d+, stamps \d+, late \d+/.test(res.stampsGit.listCtl.out) && !/COMMIT UNREAD/.test(res.stampsGit.listCtl.out) && /, COMMIT UNREAD \(git diff exit 129\)/.test(res.stampsGit.listRed.out),
 			cmFifo: !!res.cmFifo && !res.cmFifo.hung && budgetSays(res.cmFifo.row, /CLAUDE\.md is here and cannot be read \(ENOTREG: not a regular file\)/),
 			// 2: STATUS.md a FIFO: no hang, the row and the close name it (what it is, not chmod, not namei); `leak` says it was not read, in time
 			stFifo: !!res.stFifo && !res.stFifo.boot.hung && res.stFifo.boot.row.level === RED && /UNREADABLE \(ENOTREG\)/.test(res.stFifo.boot.row.text) && /it is a FIFO/.test(res.stFifo.boot.row.text) && !/chmod|namei/.test(res.stFifo.boot.row.text),
@@ -4517,7 +4609,7 @@ function proveRed() {
 		}
 		const need = ["cmCtl", ...(isRoot ? [] : ["cm000"]), "cmNoMarker", "idxKept", ...(isRoot ? [] : ["inboxUnread", "cfgGone"]), "whoSilent", "stampsGit", ...(fifoOk ? ["cmFifo", "stFifo", "stClose", "lkFifo", "listFifo", "multiFifo", "cfgFifo", "cfgStale", "cfgDir", "setFifo", "statusFifo"] : []), "lkCtl", ...(isRoot ? [] : ["lk000", "lkStaged", "hitUnread", "mark"]),
 			"lkGone", "gitlinkWord", "gitlinkStaged", "gitlinkDisk", "badBlob", "nonUtf8Staged", "nonUtf8Clean", "ita", "markDir", "listDir", ...(isRoot ? [] : ["list000"]), "colonName", "subdir", "nonUtf8", "symDir", "symDangling", "symText", "parentFile"]
-		const hangs = [["CLAUDE.md", res.cmFifo], ["STATUS.md with its mtime moved", res.idxKept], ["a field project's inbox at mode 000", res.inboxUnread?.agent], ["the whole .comm/inbox at mode 000", res.inboxUnread?.whole], ["a field project's config.json as a dangling link", res.cfgGone?.link], ["a field project's .comm at mode 000", res.cfgGone?.closed], ["comm who refused", res.whoSilent?.red], ["comm who refused beside a stale bus", res.whoSilent?.stale], ["STATUS.md's git diff refused", res.stampsGit?.red], ["STATUS.md", res.stFifo?.boot], ["STATUS.md close", res.stFifo?.close], ["leak", res.stFifo?.leak], ["CHANGELOG.md / FIELDS.json / test/attack.mjs", res.multiFifo], ["a field project's config.json", res.cfgFifo], ["a field project's config.json beside a stale bus file", res.cfgStale], ["a field project's config.json as a directory", res.cfgDir], ["a field project's .claude/settings.json", res.setFifo], [".git/info/exclude", res.statusFifo]].filter(([, v]) => v && v.hung).map(([n]) => n)
+		const hangs = [["CLAUDE.md", res.cmFifo], ["STATUS.md with its mtime moved", res.idxKept], ["a field project's inbox at mode 000", res.inboxUnread?.agent], ["the whole .comm/inbox at mode 000", res.inboxUnread?.whole], ["a field project's config.json as a dangling link", res.cfgGone?.link], ["a field project's .comm at mode 000", res.cfgGone?.closed], ["a dangling config beside a missing bus", res.cfgGone?.noBus], ["an untold letter beside a stray file", res.inboxUnread?.ctl2], ["a letter of an inbox that is a link to nothing", res.inboxUnread?.gone], ["a letter that refuses its stat", res.inboxUnread?.stat], ["the whole .comm/inbox a link to nothing", res.inboxUnread?.wholeLink], ["comm who refused", res.whoSilent?.red], ["comm who refused beside a stale bus", res.whoSilent?.stale], ["comm who refused with a letter waiting", res.whoPending], ["STATUS.md's git diff refused", res.stampsGit?.red], ["STATUS.md's git diff killed", res.stampsGit?.killed], ["STATUS.md's git log refused", res.stampsGit?.logRefused], ["--stamps with the git diff refused", res.stampsGit?.listRed], ["STATUS.md", res.stFifo?.boot], ["STATUS.md close", res.stFifo?.close], ["leak", res.stFifo?.leak], ["CHANGELOG.md / FIELDS.json / test/attack.mjs", res.multiFifo], ["a field project's config.json", res.cfgFifo], ["a field project's config.json beside a stale bus file", res.cfgStale], ["a field project's config.json as a directory", res.cfgDir], ["a field project's .claude/settings.json", res.setFifo], [".git/info/exclude", res.statusFifo]].filter(([, v]) => v && v.hung).map(([n]) => n)
 		ran--; assert("reads: boot says why a file could not be read, and never hangs",
 			!cant.length && need.every((k) => ok[k]),
 			(cant.length ? `COULD NOT RUN (red, never passed): ${cant.join("; ")}; ` : "") + (hangs.length ? `HUNG (killed at its limit): ${hangs.join(", ")}; ` : "") +
@@ -4528,10 +4620,10 @@ function proveRed() {
 				`${res.statusFifo.lockBefore ? " (one was ALREADY there before this boot and was taken out first)" : ""}; the control's tree row ` +
 				((res.ctlTree?.causes || []).includes("status-unanswered") ? "had NO ANSWER either (git refused at once: the FIFO was not what was measured)" : res.ctlTree && res.ctlTree.level !== -1 ? "answered" : "is MISSING") : "") +
 			// boot-greens: what the four new legs read, so a red says WHICH conjunct (the cause, the words, or the control)
-			(res.inboxUnread ? `; inbox 000: agent -> ${JSON.stringify(res.inboxUnread.agent.row.causes || [])}, whole -> ${JSON.stringify(res.inboxUnread.whole.row.causes || [])}` : "") +
-			(res.cfgGone ? `; config gone: link -> ${res.cfgGone.link.rows.length} row(s) ${JSON.stringify(res.cfgGone.link.row.causes || [])}, .comm 000 -> ${res.cfgGone.closed.rows.length} row(s) ${JSON.stringify(res.cfgGone.closed.row.causes || [])}, no-project folders with a row: ${[res.cfgGone.link, res.cfgGone.closed].flatMap((r) => r.labels).filter((l) => /^field:reads-(bare|nocomm)$/.test(l)).length}` : "") +
-			(res.whoSilent ? `; who refused: ${JSON.stringify(res.whoSilent.red.row.causes || [])}, beside a stale bus: ${res.whoSilent.stale.rows.length} row(s) ${JSON.stringify(res.whoSilent.stale.row.causes || [])}` : "") +
-			(res.stampsGit ? `; stamps with git diff refused: ${LV[res.stampsGit.red.row.level]} ${JSON.stringify(res.stampsGit.red.row.causes || [])} (control ${LV[res.stampsGit.ctl.row.level]} ${JSON.stringify(res.stampsGit.ctl.row.causes || [])})` : "") +
+			(res.inboxUnread ? `; inbox 000: agent -> ${JSON.stringify(res.inboxUnread.agent.row.causes || [])}, whole -> ${JSON.stringify(res.inboxUnread.whole.row.causes || [])}; letters: control ${LV[res.inboxUnread.ctl2.row.level]} ${JSON.stringify(res.inboxUnread.ctl2.row.causes || [])}, a letter gone -> ${LV[res.inboxUnread.gone.row.level]} ${JSON.stringify(res.inboxUnread.gone.row.causes || [])}, stat refused -> ${JSON.stringify(res.inboxUnread.stat.row.causes || [])}, whole a link -> ${JSON.stringify(res.inboxUnread.wholeLink.row.causes || [])}` : "") +
+			(res.cfgGone ? `; config gone: link -> ${res.cfgGone.link.rows.length} row(s) ${JSON.stringify(res.cfgGone.link.row.causes || [])}, .comm 000 -> ${res.cfgGone.closed.rows.length} row(s) ${JSON.stringify(res.cfgGone.closed.row.causes || [])}, no-project folders with a row: ${[res.cfgGone.link, res.cfgGone.closed, res.cfgGone.noBus].flatMap((r) => r.labels).filter((l) => noProj.test(l)).length}, .comm a link to nothing -> ${res.cfgGone.link.commRows.length} row(s) ${JSON.stringify((res.cfgGone.link.commRows[0] || {}).causes || [])}, beside a missing bus -> ${LV[res.cfgGone.noBus.row.level]} ${JSON.stringify(res.cfgGone.noBus.row.causes || [])}` : "") +
+			(res.whoSilent ? `; who refused: ${JSON.stringify(res.whoSilent.red.row.causes || [])}, beside a stale bus: ${res.whoSilent.stale.rows.length} row(s) ${JSON.stringify(res.whoSilent.stale.row.causes || [])}${res.whoPending ? `, with a letter waiting: ${JSON.stringify(res.whoPending.row.causes || [])}` : ""}` : "") +
+			(res.stampsGit ? `; stamps with git diff refused: ${LV[res.stampsGit.red.row.level]} ${JSON.stringify(res.stampsGit.red.row.causes || [])} (control ${LV[res.stampsGit.ctl.row.level]} ${JSON.stringify(res.stampsGit.ctl.row.causes || [])}); diff killed: ${LV[res.stampsGit.killed.row.level]} ${JSON.stringify(res.stampsGit.killed.row.causes || [])}; log refused: ${LV[res.stampsGit.logRefused.row.level]} ${JSON.stringify(res.stampsGit.logRefused.row.causes || [])}; --stamps: ${/COMMIT UNREAD[^\n]*/.exec(res.stampsGit.listRed.out)?.[0] ?? "no COMMIT UNREAD clause"}` : "") +
 			// S1: what `idxKept` read
 			(res.idxKept ? `; the index after a boot with STATUS.md's mtime moved: ${res.idxKept.kept ? "not written" : "REWRITTEN"}${res.idxKept.asked ? "" : " (but that boot printed no tree row or no stamps row: it did not ask git)"}` : ""))
 	}
