@@ -79,9 +79,10 @@ export function turnOf(pid, env) {
 	if (!tick || String(rec?.procStart) !== tick) return { state: null, why: `its runtime record is for process start ${rec?.procStart}, not ${tick}` }
 	// `waiting` = a dialog is open (a permission prompt by default; read in the 2.1.283 binary, review #15 §8): a person
 	// must answer it, and a ring would type into it (#bell-into-typing) - so `send` prints no ring for it.
-	if (rec.status === "waiting") return { state: null, waiting: true, why: `it is WAITING on ${rec.waitingFor || "a dialog"} - a person must answer it` }
-	if (rec.status !== "busy" && rec.status !== "idle") return { state: null, status: String(rec.status), why: `its runtime says '${rec.status}'` }
-	return { state: rec.status, at: Number(rec.statusUpdatedAt) || null }
+	const at = Number(rec.statusUpdatedAt) || null
+	if (rec.status === "waiting") return { state: null, waiting: true, at, why: `it is WAITING on ${rec.waitingFor || "a dialog"} - a person must answer it` }
+	if (rec.status !== "busy" && rec.status !== "idle") return { state: null, status: String(rec.status), at, why: `its runtime says '${rec.status}'` }
+	return { state: rec.status, at }
 }
 
 /** The `who` command, exactly as it rendered inside the bus. */
@@ -91,7 +92,8 @@ export function renderWho(root, cfg, me, rest, { liveAgents: live_, pending }) {
 	if (rest.includes("--json")) {
 		const out = { root, leader: cfg.leader, you: me || null, agents: {} }
 		for (const id of Object.keys(cfg.agents)) {
-			out.agents[id] = { pids: (live[id] || []).map((x) => x.pid), pending: pending(root, id).msgs.length }
+			// `turns`: turnOf's verdict per pid as DATA; the watch reads it. NO reader may parse `why`.
+			out.agents[id] = { pids: (live[id] || []).map((x) => x.pid), pending: pending(root, id).msgs.length, turns: (live[id] || []).map((x) => ({ pid: x.pid, ...x.turn })) }
 		}
 		console.log(JSON.stringify(out))
 		return

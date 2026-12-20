@@ -948,7 +948,7 @@ const GITIGNORE_BLOCK = "# claude-comm live state (regenerate with install.mjs)\
 // drifted - wake.mjs documented none of its user flags, `who --all` and `comm log` were nowhere. So this section is
 // BUILT, at every install, from each tool's own usage lines (what its --help prints) and from `comm help`, read from
 // the very files written beside it: it cannot describe a version other than the one installed. A92 gates both ends.
-const CLI_TOOLS = ["launch", "close", "reopen", "relay", "relay-due", "relay-guard", "wake", "claim", "pair", "team", "restart", "handoff", "ledger", "usage"]
+const CLI_TOOLS = ["launch", "close", "reopen", "relay", "relay-due", "relay-guard", "wake", "claim", "pair", "team", "restart", "handoff", "ledger", "usage", "watch"]
 const usageLines = (src) => src.split("\n").filter((l) => /^ \*\s{2,}node \S*bin\/[\w-]+\.mjs/.test(l))
 	.map((l) => l.replace(/^ \*\s+/, "").replace(/^node (\.comm\/)?bin\//, "node .comm/bin/"))
 // A SETTING IS DOCUMENTED WHERE IT IS READ (work 10-31: a project could learn that thresholds exist only from a CHANGELOG
@@ -1343,7 +1343,7 @@ function write(path, content, results) {
 // restarts happen HERE - 53 cold starts in one field tree against 5 declared reboots - and
 // the ledger verdict stays UNKNOWN until declared restarts exist to count. A tool only the
 // maintainer can run cannot fill an arm the field is the source of.
-const BUS_FILES = ["comm.mjs", "session-registry.mjs", "ledger.mjs", "wake.mjs", "restart-signal.mjs", "claim.mjs", "launch.mjs", "close.mjs", "handoff.mjs", "restart.mjs", "who.mjs", "usage.mjs", "relay.mjs", "pair.mjs", "relay-due.mjs", "relay-guard.mjs", "team.mjs", "reopen.mjs"]
+const BUS_FILES = ["comm.mjs", "session-registry.mjs", "ledger.mjs", "wake.mjs", "restart-signal.mjs", "claim.mjs", "launch.mjs", "close.mjs", "handoff.mjs", "restart.mjs", "who.mjs", "usage.mjs", "relay.mjs", "pair.mjs", "relay-due.mjs", "relay-guard.mjs", "team.mjs", "reopen.mjs", "watch.mjs"]
 const CHANGELOG = join(HERE, "CHANGELOG.md")
 function busPrint() {
 	const h = createHash("sha256")
@@ -1689,6 +1689,7 @@ function SKILL(ids, agentRoot) {
 		`- **Room:** \`"caps": {"working": 5, "availableMb": 2500, "windows": 12}\`: a launch past any of them is refused, with the numbers.`,
 		`- **A closed agent reopened by its mail:** \`"reopen": {"<agent>": {"model": "...", "effort": "...", "say": "<first prompt>"}}\`: mail that asks (not an \`fyi\`) opens it from the sender's hook, once, minimized, inside the caps; a refusal tells the owner and you. \`"gatherMs": 1200000\` in its entry waits until the oldest such mail is that old, so what comes meanwhile is one opening (a systemd timer ends it, \`systemctl --user list-timers\`), and a kind in \`"now"\` (default \`["blocked"]\`) opens at once; 20 min at most under a usage threshold. \`node ${B}/reopen.mjs <agent> --dry-run\` says what it would do, and when.`,
 		`- **Usage:** at the agent's threshold in \`"usage"\`, or with no reading under 30 min old (its age is its last answer's, so 30 min with no session answering counts), a reopening is refused: you get one \`fyi\` per window of usage. \`"usage": {"refuse": true}\` holds an ordinary launch to the same: no flag passes it, change the threshold.`,
+		`- **Nothing to do but wait:** \`node ${B}/watch.mjs\`, as a BACKGROUND command of your session, ends when something needs you, and its end wakes you: unread mail, a letter, a dated task, an agent stopped on a dialog or not running with a request open, usage, memory. Off until \`"watch"\` is in \`.comm/config.json\`: without it, it prints the line to write. It also ends after \`keepAliveS\` seconds with nothing to say. Start it again after each wake. It does not judge an idle agent.`,
 		`- **Two experts in a tight loop** (one writes a script, the other runs it on its cases): \`node ${B}/pair.mjs <a> <b> --for 2h --ref <file>\``,
 		"  lets them send to each other until then (24 h at most), so each round no longer costs you a turn. The file says why",
 		"  and on what; each is rung pointing at it. `comm log` shows every message, marked `(pair)`; `--close` ends it early.",
