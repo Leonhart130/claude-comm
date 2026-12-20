@@ -17528,7 +17528,7 @@ console.log(JSON.stringify(out))
 			usage: (w) => rmSync(join(w.RT, "claude-comm", "usage.json")),
 			memory: (w) => { const p = join(w.BIN, "team.mjs"), s = readFileSync(p, "utf8"), t = s.replace("return m ? Math.floor(Number(m[1]) / 1024) : null", "return null"); if (t === s) throw new Error("NOT ARMED: team.mjs no longer has the line this leg edits"); writeFileSync(p, t) },
 			// `who` and the letters' folder break AFTER the first pass: the start asks `who` once (who it is), and the letters' folder must exist at the start
-			who: (w) => { const p = join(w.BIN, "who.mjs"), s = readFileSync(p, "utf8"), t = s.replace("pending: pending(root, id).msgs.length, turns }", "pending: pending(root, id).msgs.length }"); if (t === s) throw new Error("NOT ARMED: who.mjs no longer has the line this leg edits"); writeFileSync(p, t) },
+			who: (w) => { const p = join(w.BIN, "who.mjs"), s = readFileSync(p, "utf8"), t = s.replace(", turns: (live[id] || []).map((x) => ({ pid: x.pid, ...x.turn })) }", " }"); if (t === s) throw new Error("NOT ARMED: who.mjs no longer has the line this leg edits"); writeFileSync(p, t) },
 			letters: (w) => rmSync(join(w.P, "LET"), { recursive: true }),
 			lettersLink: (w) => symlinkSync(join(w.d, "nowhere"), join(w.P, "LET", "dead.md")),
 		}
@@ -17659,7 +17659,7 @@ console.log(JSON.stringify(out))
 	}
 
 	// A179 — `who --json` SAYS THE TURN AS DATA, AND AGREES WITH THE PRINTED TABLE ───────────────────────────────────────────────────────────────────────────────────────────────
-	// `turns`: one entry per pid, {pid, state: busy | idle | null, since (ms or null), why when null}; `pids` and `pending` keep their form. ONE VARIABLE per agent: its runtime record's status
+	// `turns`: one entry per pid, turnOf's RAW verdict {pid, state: busy | idle | null, at (ms, when the status began), why when null, waiting on a dialog, status the runtime's word when it is neither}; `pids` and `pending` keep their form (the watch maps it, A173/A182). ONE VARIABLE per agent: its runtime record's status
 	// (busy, idle, waiting on a dialog), and a record that is another process's (no record at all is the fifth). The printed table is read for the SAME agents in the same world: its word
 	// (working / IDLE n min / WAITING / turn ?) must be the JSON's state. The watch reads the JSON, so a reworded table moves nothing - and a JSON that drifts from the table is red here.
 	{
@@ -17672,23 +17672,23 @@ console.log(JSON.stringify(out))
 		const t = (a) => ((j.agents[a] || {}).turns || [])[0] || {}
 		const ok = { shape: Object.values(j.agents).every((x) => Array.isArray(x.pids) && Array.isArray(x.turns) && typeof x.pending === "number" && x.turns.length === x.pids.length),
 			pidsAndPendingKeepTheirForm: j.agents.leader.pids.includes(pids.leader) && j.agents.app.pids.length === 1 && j.agents.app.pids[0] === pids.app && j.agents.leader.pending === 1 && j.agents.app.pending === 0,
-			busyIsWorking: t("leader").state === "busy" && typeof t("leader").since === "number" && !("why" in t("leader")) && / · working/.test(row("leader")),
-			idleIsIdleAndSince: t("app").state === "idle" && t("app").since === since && new RegExp(` · IDLE ${Math.round((Date.now() - since) / 60000)} min`).test(row("app")),
-			waitingIsNullAndSaysWhy: t("exp").state === null && t("exp").status === "waiting" && /WAITING on a dialog|a person must answer/.test(t("exp").why || "") && / · WAITING on a dialog/.test(row("exp")),
-			// the runtime's own word and its time are DATA, also when the state is null and the record is good
-			statusIsTheRuntimesWord: t("leader").status === "busy" && t("app").status === "idle" && t("exp").status === "waiting", sinceHoldsForANullStateToo: typeof t("exp").since === "number" && t("exp").since > Date.now() - 60_000 }
+			busyIsWorking: t("leader").state === "busy" && typeof t("leader").at === "number" && !("why" in t("leader")) && / · working/.test(row("leader")),
+			idleIsIdleAndSince: t("app").state === "idle" && t("app").at === since && new RegExp(` · IDLE ${Math.round((Date.now() - since) / 60000)} min`).test(row("app")),
+			waitingIsNullAndSaysWhy: t("exp").state === null && t("exp").waiting === true && /WAITING on a dialog|a person must answer/.test(t("exp").why || "") && / · WAITING on a dialog/.test(row("exp")),
+			// the time is DATA, also when the state is null and the record is good
+			atHoldsForANullStateToo: typeof t("exp").at === "number" && t("exp").at > Date.now() - 60_000 }
 		// `shell` (a turn ended, a command still running) and a word nobody knows: state null, the status said, the time kept, a `why`; the table says its runtime's word
 		const w4 = world("whojson3", { keepAliveS: 1 }); const p4 = await w4.agent("app", "shell", since), p5 = await w4.agent("exp", "dozing", since)
 		const j4 = JSON.parse(spawnSync(process.execPath, [join(w4.BIN, "comm.mjs"), "who", "--json"], { cwd: w4.P, env: w4.env, encoding: "utf8" }).stdout), t4 = (a) => ((j4.agents[a] || {}).turns || [])[0] || {}
 		const tab4 = spawnSync(process.execPath, [join(w4.BIN, "comm.mjs"), "who"], { cwd: w4.P, env: w4.env, encoding: "utf8" }).stdout
-		ok.shellIsNullWithItsStatusAndTime = t4("app").pid === p4 && t4("app").state === null && t4("app").status === "shell" && t4("app").since === since && / · shell \(its runtime's word\)/.test(tab4)
-		ok.anUnknownWordIsKeptAsStatus = t4("exp").pid === p5 && t4("exp").state === null && t4("exp").status === "dozing" && t4("exp").since === since
+		ok.shellIsNullWithItsStatusAndTime = t4("app").pid === p4 && t4("app").state === null && t4("app").status === "shell" && t4("app").at === since && / · shell \(its runtime's word\)/.test(tab4)
+		ok.anUnknownWordIsKeptAsStatus = t4("exp").pid === p5 && t4("exp").state === null && t4("exp").status === "dozing" && t4("exp").at === since
 		// a record that is another process's: state null, and why says so; the table says `turn ?`
 		const w3 = world("whojson2", { keepAliveS: 1 }); const p3 = await w3.agent("app", "idle", since, { badStart: true })
 		const j3 = JSON.parse(spawnSync(process.execPath, [join(w3.BIN, "comm.mjs"), "who", "--json"], { cwd: w3.P, env: w3.env, encoding: "utf8" }).stdout), t3 = (((j3.agents || {}).app || {}).turns || [])[0] || {}
 		const tab3 = spawnSync(process.execPath, [join(w3.BIN, "comm.mjs"), "who"], { cwd: w3.P, env: w3.env, encoding: "utf8" }).stdout
-		ok.otherProcessRecordIsNullWithWhy = t3.pid === p3 && t3.state === null && t3.since === null && t3.status === null && /is for process start 1, not/.test(t3.why || "") && / · turn \?/.test(tab3)
-		check("A179 `who --json` carries `turns` (state, status, since, why when null) per pid, additive to pids and pending, and says the same turn as the printed table for busy, idle, waiting, shell, an unknown word and a record of another process",
+		ok.otherProcessRecordIsNullWithWhy = t3.pid === p3 && t3.state === null && !("at" in t3) && !("status" in t3) && /is for process start 1, not/.test(t3.why || "") && / · turn \?/.test(tab3)
+		check("A179 `who --json` carries `turns` (state, at, why / waiting / status when null) per pid, additive to pids and pending, and says the same turn as the printed table for busy, idle, waiting, shell, an unknown word and a record of another process",
 			Object.values(ok).every(Boolean), `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; leader ${JSON.stringify(t("leader"))} | app ${JSON.stringify(t("app"))} | exp ${JSON.stringify(t("exp"))} | other ${JSON.stringify(t3)}; rows ${JSON.stringify([row("leader"), row("app"), row("exp")].map((x) => x.trim().slice(0, 90)))}`)
 	}
 	// A181 — THE MODEL: ONE WAKE SAYS EVERYTHING THAT IS TRUE AND NOT YET SAID; TWO WAYS TO BE SAID AGAIN (repeat, once); EXIT 4 OBEYS repeat TOO; THE LAST WORDS (state not written, line not built) ─────────

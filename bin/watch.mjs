@@ -121,6 +121,11 @@ function readWho(root) {
 	try { j = JSON.parse(r.stdout) } catch { throw coded("EJSON", "comm who --json did not answer JSON") }
 	if (!isObj(j) || !isObj(j.agents)) throw coded("ESHAPE", "comm who --json has no agents")
 	for (const [a, s] of Object.entries(j.agents)) if (!isObj(s) || !Array.isArray(s.pids) || !Array.isArray(s.turns)) throw coded("ESHAPE", `comm who --json says nothing of the turns of '${a}' (a bus older than the watch?)`)
+	// `turns` is turnOf's raw verdict, {pid, state, at, why?, waiting?, status?}: `state` busy | idle | null; a dialog is `waiting`; `status` the runtime's own word (shell, ...) only when it is not
+	// busy or idle; `at` ms, when that status began, present for every record that is this process's. Read here as {pid, state, status, since, why}: `status` is the word whatever the state
+	// (waiting, shell, an unknown one; null when the record is no good), `since` its time. The watch decides on `state`, `status` and `since` only; `why` is for the line, NO reader parses it.
+	for (const s of Object.values(j.agents)) s.turns = s.turns.map((t) => { const x = isObj(t) ? t : {}, st = x.state === "busy" || x.state === "idle" ? x.state : null
+		return { pid: x.pid, state: st, status: st || (x.waiting ? "waiting" : typeof x.status === "string" ? x.status : null), since: Number.isFinite(x.at) && x.at ? x.at : null, ...(st ? {} : { why: typeof x.why === "string" ? x.why : "its turn could not be read" }) } })
 	return j
 }
 /** The first part of `d` that is a LINK leading to nothing, or null (a part that is simply not there is a real absence). */
@@ -434,7 +439,7 @@ if (isEntry) {
 	try { who0 = readWho(root) } catch (e) { die(`who is asking could not be read: ${e.message} - nothing was done`) }
 	const caller = callerOf(who0), spid = caller.pid
 	const me = caller.agent
-	if (!me) die(`this session (pid ${spid}) is no agent of this project: its folder is not on the roster, it declares itself off the bus, or it runs '--bare' - nothing was done`)
+	if (!me) die(`this session (pid ${spid}) is no agent of this project: its folder is not on the roster, it declares itself off the bus, or it runs in bare mode - nothing was done`)
 	if (caller.nested) die(`this session (pid ${spid}) was started by another session (pid ${caller.nested}), and a sub-session acts for nobody: its watch would wake the wrong one. Run it from the session above - nothing was done`)
 	if (!sourcesOn(cfg, me).length) die(`every source is off for '${me}' (no idleMin, unreadMin, memoryMb, keepAliveS, nor a "usage" threshold; "tasks" and "letters" are the leader's): the watch would never end - nothing was done`)
 	const session = { pid: spid, start: startTimeOf(spid), boot: bootId() }
