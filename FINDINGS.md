@@ -6924,6 +6924,62 @@ named project's bus gives, so it would have typed its sentence, and an Enter, in
 
 **Arm:** A168, the bell run as a child of a process named `claude`. Fake windows; no real second kitty, no real `claude -p`.
 
+## `#bell-read` — the exchange bell rang a session that had already read the letter (2026-12-20)
+
+work's letter 234: it read my letter 232 when it started, at 00h23; the bell for 232 came at 00h29 into the same session and cost it a whole
+turn. The letter itself said "nothing to do".
+
+**Measured on its transcripts** (256, 860 MB, read in memory, nothing copied; row types, tool names, paths and times only):
+
+- 74 bell rows from 11-21 to 12-19; 4 letters written again since; 70 replayed. **14 of 70 rang a session that already held the letter's whole
+  text**, read 41 to 386 s before the bell.
+- All 14 reads are a `Bash` call; the Read tool: 0. The incident's own: `cd <channel> && ls -t … | head -5; echo ---; cat out/<letter>` (the other 13
+  command lines were not read). So the tool's name proves nothing here, and a shell line is not something to parse.
+- What the 14 share: the row that answers the call HOLDS the letter's text. A `sha256sum out/<letter>` made after the bell names the file and holds
+  nothing: not a read.
+- No answer held a letter's text while its call did not name the file (0 of 70).
+
+**The rule, the last gate before the bell types:** a peer with ONE session, that printed this very text since the file was last written, in a turn that
+closed, is not rung (exit 3, nothing typed, nothing recorded, "already read at" the call's time; `--force` rings anyway). Everything else rings.
+
+- *Printed this very text* (`alreadyRead`): a tool call stamped after the last write (mtime, or ctime if later) names the file, and its answer, not an
+  error, holds the whole text, as printed or under the Read tool's line numbers.
+- *In a turn that closed* (review 1, its block): an API error, a usage limit and an Esc all read "idle", so a session whose reading turn DIED passed the
+  mid-turn gate and was "already read": the ring that starts it again was refused, and nobody sees that. Only the turn's own `turn_duration` row settles a
+  read. Before it, an error, an Esc or any row that can BEGIN a turn forgets it: a killed session leaves no row, and the close of the turn that follows its
+  resume is not the reading turn's (the check of fix 1: started by another session's message, a scheduled task, a slash command). Two rows are known
+  to come inside a turn and do not: a Stop hook's block (in 10 of 495 closed turns here) and a skill the model opened (44 rows, all after a tool result).
+- Measured on work's 40 transcripts that hold a bell (175 MB): 81 whole reads; 79 settled, 1 forgotten by a compaction, 1 by a `<system-reminder>` row
+  inside its turn (it would ring for nothing; nothing says such a row cannot begin a turn).
+- *One session* (the check of fix 1): the gate chose, for a while, the first session that had not read the file. A `claude -p` the peer starts is on its
+  inbox and in its window: it became the target while the peer was mid-turn, and the bell would have typed into that turn (A64 undone; seen with fakes).
+  So with several sessions the gate is not asked, and the bell does what it did before.
+
+**`--no-ring`:** the writer of a letter that asks nothing says so. The file is checked as ever (its place, its stamps), then exit 3 and nothing
+typed. A flag: the bell never reads a letter's meaning.
+
+**Cost of the read** (the extracted function, 12-20): the tail of the transcript grows 64 KB, 256 KB, 1, 4, 16 MB and stops at the first pass
+whose first row is older than the file. At those 70 bells the transcript written since the letter was 0 B at the median, 278 KB at p90, 2.0 MB at
+most: the first pass decides the median bell. The worst measured: a 15.8 MB transcript read whole for a letter older than the session, 75 ms,
+115 MB resident at the peak (node alone is about 45). The incident's own transcript, 4.8 MB read whole: 31 ms.
+
+**Not covered, named:** (1) a read whose turn closed BEFORE a compaction or a `/resume` still counts, though the text may be out of that session's context;
+(2) text given by an attachment (`@file`) or by a hook is not seen, and the bell rings; (3) a read through a glob or a variable does not name the
+file: it rings (0 of 70 here); (4) the registry misses or the transcript cannot be read: the bell rings and says what it said before, "turn state
+unknown (why), rung as before", with no second sentence about the read; (5) 16 MB of transcript that do not go back to the file's last write, or a
+letter over 64 KB: it rings and says "not known whether it has read the file"; (6) a letter of a single line is never "read" (a line
+of a listing that names it could hold it): held by an answer, it rings and says so (0 of the letters here: 346 B and 6 lines at least); (7) the Read tool's numbers were
+`N<tab>` on 12-20 (3 rows of this machine's Claude Code, its version not read): another form is not recognised, and rings; (8) only the call's stamp is
+compared, and the call comes before the read: a file written again between the call and its answer rings; (9) a read the session was REWOUND past still
+counts: `parentUuid` is not followed (seen with fakes only); (10) after a `/clear` whose hook did not run, the registry names the old transcript until
+the next Stop, and a read in it still counts (by reading; `~/.claude/sessions/<pid>.json` named the same session as the registry for 8 live ones of 8,
+so a mismatch could mean "not known"; not built). `--force` is the way out of (1), (9) and (10); (11) a bell rung while the
+reading turn's Stop hook still runs rings: that turn has not closed; (12) no leg holds the ORDER of the gates (mid-turn and the quiet period speak before "already read"; all
+exit 3), nor the "not known" words on the line of a real ring (they are held on `--dry-run`'s).
+
+**Arm:** A169 (the bell executed with fakes; the field's own shape of a read; one variable to each control, the rows after the read included; a
+real ring as the positive control).
+
 ## `#dialog-expires` — a removal check's dialog is refused by itself after 120 s
 
 Read-only probe, 2026-12-19 16h12 to 00h12, every 5 s, the runtime's own record of every live session: 22 sessions, 5 758 rounds, no record unreadable.
