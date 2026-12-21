@@ -5,7 +5,7 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-**▶ 2026-12-21 03h00 (close; the owner shut the PC down). Release `2026-12-20.3` (the watch, part 1) is OUT: d398d57 pushed, 13 fields + here, gate 175/175, `--prove-red` green 21:58; letter 257 to work, rung. The owner, that night: do everything there is to do; the USUAL models and efforts (build Sonnet high, review Opus xhigh); the voice tool is STOPPED (5). Agreed with work: one heavy command at a time; while somebody is at the PC, 4 000 MB stay available (its letter 251; `runs-12-20/floor.sh`), 2 500 otherwise. Details: the end of `exchange/release-12-20/HANDOFF.md`, `exchange/agent-ids.tsv`.**
+**▶ 2026-12-21 02h57 (close; the owner shut the PC down). Release `2026-12-20.3` (the watch, part 1) is OUT: d398d57 pushed, 13 fields + here, gate 175/175, `--prove-red` green 21:58; letter 257 to work, rung. The owner, that night: do everything there is to do; the USUAL models and efforts (build Sonnet high, review Opus xhigh); the voice tool is STOPPED (5). Agreed with work: one heavy command at a time; while somebody is at the PC, 4 000 MB stay available (its letter 251; `runs-12-20/floor.sh`), 2 500 otherwise. Details: the end of `exchange/release-12-20/HANDOFF.md`, `exchange/agent-ids.tsv`.**
 
 **Work's lock (letter 227): only `flock -x` is a timed measure - then reading and `node --check` only, no file over 20 MB; `flock -s` does not stop us. Test: `flock -s -n <lock> true` (0 = go), never kept.**
 **NEXT, in order** (1 to 4: CLOSED):
