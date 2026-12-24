@@ -266,17 +266,29 @@ if (process.argv[2] === "post-tool") {
 		}
 		let seen = null, first = false
 		try { const m = JSON.parse(readFileSync(mark, "utf8")); if (Array.isArray(m)) seen = new Set(m) } catch (e) { first = e.code === "ENOENT" }
-		const unseen = (n) => {
-			if (!first) return !seen || !seen.has(n)
-			try { return statSync(join(ibx, n)).mtimeMs >= Date.now() - 5000 } catch { return false }
+		const young = (n) => { try { return statSync(join(ibx, n)).mtimeMs >= Date.now() - 5000 } catch { return false } }
+		let fresh = waiting.filter((n) => first ? young(n) : !seen || !seen.has(n))
+		// NEVER THE SESSION'S OWN INBOX, neither rung for nor recorded: wake skips the session that runs it, so its own look
+		// rings nobody and would use the message up (a sub-agent of an idle agent, calling a tool before the sender's hook).
+		// Who it is: relay-due's agentOf. Off the bus: nobody, it rings and records all. Two agents of one folder: the one
+		// the session declares, else the bus's first, which its mail goes to as well. Not known: it rings and records nothing.
+		let own = null, known = true
+		if (fresh.length || first && waiting.length) {
+			try {
+				const cfg = JSON.parse(readFileSync(join(projectRoot, ".comm", "config.json"), "utf8")), said = String(process.env.CLAUDE_COMM_AGENT ?? "").trim()
+				own = (await import(pathToFileURL(join(dirname(bus), "relay-due.mjs")).href)).agentOf({ root: projectRoot, cfg, agentRoot, bus })
+				known = own !== null || said !== "" && !Object.hasOwn(cfg.agents || {}, said)
+			} catch { known = false }
 		}
-		const ring = waiting.some(unseen)
+		const mine = (n) => own !== null && n.startsWith(own + "/")
+		fresh = fresh.filter((n) => !mine(n))
+		const ring = fresh.length > 0
 		let looked = !ring
 		if (ring && existsSync(wake)) looked = spawnSync(process.execPath, [wake, "--root", projectRoot], { timeout: 10000, stdio: "ignore" }).status === 0
 		// written when there is something new in it (a ring), or to make the first one: no write on an ordinary call
-		if (looked && (ring || first)) {
+		if (known && looked && (ring || first)) {
 			mkdirSync(dirname(mark), { recursive: true })
-			writeFileSync(mark + "." + process.pid, JSON.stringify(waiting))
+			writeFileSync(mark + "." + process.pid, JSON.stringify(waiting.filter((n) => !mine(n) || seen?.has(n))))
 			renameSync(mark + "." + process.pid, mark)
 		}
 	} catch { /* a doorbell must never break a tool call */ }

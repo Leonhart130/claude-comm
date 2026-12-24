@@ -18179,12 +18179,15 @@ console.log(JSON.stringify(out))
 	writeFileSync(join(r, ".comm", "bin", "wake.mjs"), `import { appendFileSync, readFileSync } from "node:fs"\nappendFileSync(${JSON.stringify(calls)}, "x")\n` +
 		`let m = ""\ntry { m = readFileSync(${JSON.stringify(mode)}, "utf8") } catch {}\nif (m === "kill") process.kill(process.ppid, "SIGKILL")\nprocess.exit(m === "fail" ? 2 : 0)\n`)
 	const rung = () => { try { return readFileSync(calls, "utf8").length } catch { return 0 } }
-	const hook = () => { const x = spawnSync(process.execPath, [join(r, ".claude", "comm-hook.mjs"), "post-tool"], { cwd: r, encoding: "utf8", timeout: 20_000,
-		input: JSON.stringify({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "x" } }) }); return { status: x.status, signal: x.signal, n: rung() } }
+	const env = { ...process.env }; delete env.CLAUDE_COMM_AGENT
+	const marked = () => { try { return JSON.parse(readFileSync(mark, "utf8")) } catch { return [] } }
+	// the leader's hook, or `who`'s: db's own stub, as its sessions and their sub-agents run it
+	const hook = (who = "", extra = {}) => { const x = spawnSync(process.execPath, [join(r, who, ".claude", "comm-hook.mjs"), "post-tool"], { cwd: join(r, who), encoding: "utf8", timeout: 20_000,
+		env: { ...env, ...extra }, input: JSON.stringify({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "x" } }) }); return { status: x.status, signal: x.signal, n: rung() } }
 	// a send, then the command goes on: the file is `ago` seconds old when the hook first looks
 	const send = (ago) => {
 		const before = new Set(existsSync(inbox) ? readdirSync(inbox) : [])
-		const x = spawnSync(process.execPath, [join(r, ".comm", "bin", "comm.mjs"), "send", "db", "--ref", "BRIEF.md", "--note", "a188"], { cwd: r, encoding: "utf8" })
+		const x = spawnSync(process.execPath, [join(r, ".comm", "bin", "comm.mjs"), "send", "db", "--ref", "BRIEF.md", "--note", "a188"], { cwd: r, encoding: "utf8", env })
 		const added = (existsSync(inbox) ? readdirSync(inbox) : []).filter((f) => f.endsWith(".json") && !before.has(f))
 		if (ago) for (const f of added) { const t = new Date(Date.now() - ago * 1000); utimesSync(join(inbox, f), t, t) }
 		return x.status === 0 && added.length === 1
@@ -18204,8 +18207,13 @@ console.log(JSON.stringify(out))
 	const noMarkOld = hook(), baseline = existsSync(mark)
 	rmSync(mark, { force: true })
 	const sent3 = send(0), noMarkNew = hook()
+	// F1: the recipient's own session looks first (its sub-agent calls a tool before the sender's hook); declared or not
+	const sent4 = send(7), name4 = () => marked().filter((n) => n.startsWith("db/")).length, had = name4()
+	const ownLook = hook("db"), ownDeclared = hook("db", { CLAUDE_COMM_AGENT: "db" }), ownRecorded = name4() - had, theirs = hook(), theirRecorded = name4() - had
+	// a session that declares itself off the bus is nobody: it rings for every inbox, this folder's too
+	const sent5 = send(7), offBus = hook("db", { CLAUDE_COMM_AGENT: "none" })
 	const ok = {
-		sends: sent1 && sent2 && sent3,
+		sends: sent1 && sent2 && sent3 && sent4 && sent5,
 		aLookWithNothingWaitingRingsNothingAndIsRecorded: first.status === 0 && first.n === 0 && madeMark,
 		aMessage7sOldAtTheFirstLookRings: late.n === 1,
 		whatALookSawIsNotRungAgain: again.n === 1,
@@ -18214,10 +18222,13 @@ console.log(JSON.stringify(out))
 		anUnreadableMarkRingsAndIsMended: garbled.n === 6 && mended.n === 6,
 		withNoMarkAnOldMessageIsNotRung: noMarkOld.n === 6 && baseline,
 		withNoMarkAFreshOneIs: noMarkNew.n === 7,
+		theRecipientsOwnLookRingsAndRecordsNothing: ownLook.n === 7 && ownDeclared.n === 7 && ownRecorded === 0,
+		andTheSendersHookStillRings: theirs.n === ownDeclared.n + 1 && theirRecorded === 1,
+		aSessionOffTheBusIsNobody: offBus.n === theirs.n + 1,
 	}
 	check("A188 the hook after a tool call rings for a message no hook has looked at, however long the send's command ran, and a look that did not finish is none",
 		Object.values(ok).every(Boolean), Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ") +
-		`; rings ${[first, late, again, failed, retried, killed, afterKill, quiet, garbled, mended, noMarkOld, noMarkNew].map((x) => x.n).join(" ")}`)
+		`; rings ${[first, late, again, failed, retried, killed, afterKill, quiet, garbled, mended, noMarkOld, noMarkNew, ownLook, ownDeclared, theirs, offBus].map((x) => x.n).join(" ")}`)
 }
 
 finish(null)
