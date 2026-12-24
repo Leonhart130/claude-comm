@@ -209,9 +209,9 @@ const forward = (input, notices = [], capture = false) => spawnSync(process.exec
 // AFTER A SEND, RING (work's leader, 2026-10-24): the doorbell rode only the Stop hook, so a leader that sent to an
 // idle expert and went on working woke nobody until its own turn ended - measured that evening, its bell to a resting
 // expert sat until it rang by hand. The bus cannot ring (it spawns nothing, A21); this stub can, and already does at
-// every Stop. So after a Bash call whose command is a \`comm.mjs send\`, it runs the same \`wake --root\`, with every
-// rule of wake intact. It touches no mail: delivery is still the turn boundary's. Any other command costs one stdin
-// read. Never fails the tool call. A90.
+// every Stop. So after a tool call that finds a message nobody has looked at, it runs the same \`wake --root\`, with every
+// rule of wake intact. It touches no mail: delivery is still the turn boundary's. Any other call costs a stdin read and
+// a readdir of the inboxes. Never fails the tool call. A90, A188.
 // THE STATUS BAR (\`FINDINGS.md#usage-statusline\`): a statusLine installed where the project opted in hands its usage
 // here; usage.mjs writes it for the whole machine on a change and returns the line the bar shows.
 if (process.argv[2] === "statusline") {
