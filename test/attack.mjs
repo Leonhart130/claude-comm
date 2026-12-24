@@ -18262,4 +18262,45 @@ console.log(JSON.stringify(out))
 		`; rings ${[first, late, again, failed, held, held2, newName, newHeld, expired, future, healed, healedQuiet, killed, afterKill, later, quiet, garbled, mended, roOld, roNew, rwAgain, rwQuiet, dropping, afterDrop, dropQuiet, noMarkOld, noMarkNew, ownLook, ownDeclared, theirs, offBus].map((x) => x.n).join(" ")}`)
 }
 
+// A189 — A SESSION A SESSION STARTED HAS NO WINDOW OF ITS OWN (`FINDINGS.md#nested-window`). `resolveWindow` walked up through another `claude`, so a `claude -p` started
+// from an agent's Bash call resolved to that agent's window and its bell was typed there (the review of 2026-12-24). Real processes, a made-up window list: a shell, then a
+// `claude` or a node that is not one (the ONE VARIABLE), then the session asked about. A `claude` ABOVE the window's shell is not between, and must not refuse.
+{
+	const wake = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href)
+	const d = mkdtempSync(join(tmpdir(), "comm-attack-nested-"))
+	const fake = join(d, "claude")
+	symlinkSync(process.execPath, fake)
+	const tops = []
+	atExit(() => { for (const k of tops) try { process.kill(-k.pid, "SIGKILL") } catch {} try { rmSync(d, { recursive: true, force: true }) } catch {} })
+	const tree = (tag, mid, above) => {
+		const at = (f) => join(d, `${tag}.${f}`)
+		writeFileSync(at("cjs"), `const fs = require("node:fs")\nfs.writeFileSync(${JSON.stringify(at("shell"))}, String(process.ppid))\n` +
+			`require("node:child_process").spawnSync(${JSON.stringify(fake)}, ["-e", ${JSON.stringify(`require("node:fs").writeFileSync(${JSON.stringify(at("inner"))}, process.pid + " " + process.ppid); setTimeout(() => {}, 30000)`)}])\n`)
+		const sh = ["/bin/sh", ["-c", '"$0" "$1"; :', mid, at("cjs")]]
+		const [file, args] = above ? [fake, ["-e", `require("node:child_process").spawnSync(...${JSON.stringify(sh)})`]] : sh
+		tops.push(spawn(file, args, { detached: true, stdio: "ignore" }))
+		for (const until = Date.now() + 10_000; Date.now() < until; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)) {
+			try {
+				const [inner, parent] = readFileSync(at("inner"), "utf8").split(" ").map(Number), shell = Number(readFileSync(at("shell"), "utf8"))
+				if (inner && parent && shell) return { inner, mid: parent, shell }
+			} catch {}
+		}
+		return null
+	}
+	const two = tree("two", fake, false), one = tree("one", process.execPath, false), over = tree("over", process.execPath, true)
+	const ask = (t, pid, fg = []) => wake.resolveWindow(pid, [{ sock: "/tmp/kitty-attack", id: 7, shellPid: t.shell, fg }])
+	const up = !!(two && one && over)
+	const r = up ? { nested: ask(two, two.inner), listed: ask(two, two.inner, [two.inner]), outer: ask(two, two.mid), alone: ask(one, one.inner), aloneListed: ask(one, one.inner, [one.inner]), above: ask(over, over.inner) } : {}
+	const ok = {
+		theTreesStarted: up,
+		behindAnotherSessionItIsRefused: up && !r.nested.ok && r.nested.behind === two.mid && /is running INSIDE window 7 behind another claude session/.test(r.nested.why),
+		evenListedInTheForeground: up && !r.listed.ok && r.listed.behind === two.mid,
+		theOneThatStartedItResolves: up && r.outer.ok && r.outer.how === "ancestor of the window's shell",
+		theSameTreeWithoutTheOtherResolves: up && r.alone.ok && r.aloneListed.ok && r.aloneListed.how === "foreground process",
+		aClaudeAboveTheShellIsNotBetween: up && r.above.ok,
+	}
+	check("A189 a session started by another session is in no window of its own: a second claude below the window's shell refuses, and says so",
+		Object.values(ok).every(Boolean), Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ") + (up ? `; ${r.nested.why || "resolved"}` : ""))
+}
+
 finish(null)

@@ -7070,3 +7070,19 @@ tool only in a folder whose agent has a relay `at`.
 
 The rules of `wake` are unchanged: a ring `wake` refuses (busy, rate limit, somebody's draft) is not asked again by the hook - the recipient's own Stop, the
 `--until-rung` waiter and the sender's Stop are what remain, as before. A188.
+
+## `#nested-window` — a session started by a session resolved to its parent's window (2026-12-24)
+
+`resolveWindow` walks from a pid up to a window's shell, for a session started through wrappers. It walked through another `claude` too: a `claude -p` started from
+an agent's Bash call resolved to that agent's window, so a ring aimed at it was typed into the agent above, and a relay it armed would have typed `/clear` there.
+Found by the review of this change: a probe's fake session was a child of the leader's shell, and the doorbell landed in the leader's window.
+
+⇒ two processes named `claude` from the pid up to the window's shell, both included: refused, "is running INSIDE window N behind another claude session". The
+same for a pid kitty lists in the foreground (a child keeps its parent's process group). A `claude` above the window's shell is not between. Before it: every
+caller of `resolveWindow` (`wake`, `relay`, `close`, `launch`, `reopen`, `exchange-bell`, the voice typist) and every way this repo starts a session (`launch.mjs`
+and `reopen` run `claude` as a new window's own process, under kitty; `borne` wraps a command, not a session's window; `claude -p` only in `selftest`, which
+resolves none) - none has a session standing under another one that should reach a window. One change: a sub-session calling `launch.mjs` without `--os-window`
+is now refused the split (it could split beside its parent before; with `teams` it was already refused). A189.
+
+Not covered: a session started by another through something that leaves no `claude` between them (a daemon, `setsid`): it has no window to reach either way.
+
