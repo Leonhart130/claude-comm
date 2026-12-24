@@ -284,20 +284,24 @@ if (process.argv[2] === "post-tool") {
 		fresh = fresh.filter((n) => !mine(n))
 		const ring = fresh.length > 0
 		// A WAKE THAT DID NOT ANSWER IS NOT ASKED AGAIN FOR 60 s ABOUT THE SAME NAMES: a \`who\` over 5 s or a broken config cost
-		// every tool call of every agent. Kept BEFORE it runs (.comm/wake/tried), so a hook killed at 10 s counts too; a new
-		// name rings at once; a time in the future is expired. A record that cannot be read is none, and is written over.
+		// every tool call of every agent. Kept BEFORE it runs (.comm/wake/tried), so a hook killed at 10 s counts too, ONE TIME
+		// PER NAME: each hook leaves its own inbox out, so two agents try different names, and one list replaced the other's at
+		// every call. Another hook's names stay until their minute is over; past it, or in the future, a name is dropped at the
+		// next write, so the file holds no more than the names tried in the last minute. A new name rings at once. Two hooks
+		// writing at once: the last wins, and a name lost that way is tried once more. A record that cannot be read is none.
 		// Where nothing can be kept (nor the mark), only what was written in the last 5 s rings, as before this change.
 		const tried = join(projectRoot, ".comm", "wake", "tried")
 		let looked = !ring
 		if (ring && existsSync(wake)) {
-			let t = null
-			try { t = JSON.parse(readFileSync(tried, "utf8")) } catch {}
-			const age = t ? Date.now() - t.at : -1
-			if (!(age >= 0 && age < 60000 && Array.isArray(t.names) && fresh.every((n) => t.names.includes(n)))) {
+			let t = {}
+			try { t = JSON.parse(readFileSync(tried, "utf8")) || {} } catch {}
+			const now = Date.now(), held = (n) => now - t[n] >= 0 && now - t[n] < 60000
+			if (!fresh.every(held)) {
+				const keep = Object.fromEntries([...Object.keys(t).filter(held).map((n) => [n, t[n]]), ...fresh.map((n) => [n, now])])
 				let kept = false
 				try {
 					mkdirSync(dirname(tried), { recursive: true })
-					writeFileSync(tried + "." + process.pid, JSON.stringify({ at: Date.now(), names: fresh }))
+					writeFileSync(tried + "." + process.pid, JSON.stringify(keep))
 					renameSync(tried + "." + process.pid, tried)
 					kept = true
 				} catch {}

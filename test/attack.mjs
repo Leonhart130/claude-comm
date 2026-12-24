@@ -18196,7 +18196,7 @@ console.log(JSON.stringify(out))
 	}
 	const tried = join(r, ".comm", "wake", "tried"), wakeDir = join(r, ".comm", "wake")
 	// the kept failure, `ms` old (negative: a time in the future)
-	const aged = (ms) => { try { const t = JSON.parse(readFileSync(tried, "utf8")); t.at = Date.now() - ms; writeFileSync(tried, JSON.stringify(t)) } catch {} }
+	const aged = (ms) => { try { const t = JSON.parse(readFileSync(tried, "utf8")); for (const k of Object.keys(t)) if (typeof t[k] === "number") t[k] = Date.now() - ms; writeFileSync(tried, JSON.stringify(t)) } catch {} }
 	const first = hook(), madeMark = existsSync(mark)
 	const sent1 = send(7), late = hook(), again = hook()
 	// a wake that fails (F2)
@@ -18236,9 +18236,15 @@ console.log(JSON.stringify(out))
 	const ownLook = hook("db"), ownDeclared = hook("db", { CLAUDE_COMM_AGENT: "db" }), ownRecorded = name4() - had, theirs = hook(), theirRecorded = name4() - had
 	// a session that declares itself off the bus is nobody: it rings for every inbox, this folder's too
 	const sent5 = send(7), offBus = hook("db", { CLAUDE_COMM_AGENT: "none" })
+	// F5: mail waits in BOTH inboxes and wake fails; db's hook and the leader's in turn, twice. Each tries the other's inbox once. db's goes first: a kept try that
+	// held its OWN inbox too would then hold the leader's ring for db's message.
+	writeFileSync(mode, "fail")
+	const sent10 = send(7)
+	const back = spawnSync(process.execPath, [join(r, ".comm", "bin", "comm.mjs"), "send", "leader", "--ref", "BRIEF.md", "--note", "a188 back"], { cwd: join(r, "db"), encoding: "utf8", env }).status === 0
+	const dbTries = hook("db"), leaderTries = hook(), dbAgain = hook("db"), leaderAgain = hook()
 	const rang = (x, since) => x.n - since.n
 	const ok = {
-		sends: sent1 && sent2 && sent2b && sent6 && sent7 && sent8 && sent9 && sent3 && sent4 && sent5,
+		sends: sent1 && sent2 && sent2b && sent6 && sent7 && sent8 && sent9 && sent3 && sent4 && sent5 && sent10 && back,
 		aLookWithNothingWaitingRingsNothingAndIsRecorded: first.status === 0 && first.n === 0 && madeMark,
 		aMessage7sOldAtTheFirstLookRings: rang(late, first) === 1,
 		whatALookSawIsNotRungAgain: rang(again, late) === 0,
@@ -18256,10 +18262,11 @@ console.log(JSON.stringify(out))
 		theRecipientsOwnLookRingsAndRecordsNothing: rang(ownLook, noMarkNew) === 0 && rang(ownDeclared, ownLook) === 0 && ownRecorded === 0,
 		andTheSendersHookStillRings: rang(theirs, ownDeclared) === 1 && theirRecorded === 1,
 		aSessionOffTheBusIsNobody: rang(offBus, theirs) === 1,
+		whereMailWaitsForTwoEachIsTriedOnce: rang(dbTries, offBus) === 1 && rang(leaderTries, dbTries) === 1 && rang(dbAgain, leaderTries) === 0 && rang(leaderAgain, dbAgain) === 0,
 	}
 	check("A188 the hook after a tool call rings for a message no hook has looked at, however long the send's command ran, and a look that did not finish is none",
 		Object.values(ok).every(Boolean), Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ") +
-		`; rings ${[first, late, again, failed, held, held2, newName, newHeld, expired, future, healed, healedQuiet, killed, afterKill, later, quiet, garbled, mended, roOld, roNew, rwAgain, rwQuiet, dropping, afterDrop, dropQuiet, noMarkOld, noMarkNew, ownLook, ownDeclared, theirs, offBus].map((x) => x.n).join(" ")}`)
+		`; rings ${[first, late, again, failed, held, held2, newName, newHeld, expired, future, healed, healedQuiet, killed, afterKill, later, quiet, garbled, mended, roOld, roNew, rwAgain, rwQuiet, dropping, afterDrop, dropQuiet, noMarkOld, noMarkNew, ownLook, ownDeclared, theirs, offBus, dbTries, leaderTries, dbAgain, leaderAgain].map((x) => x.n).join(" ")}`)
 }
 
 // A189 — A SESSION A SESSION STARTED HAS NO WINDOW OF ITS OWN (`FINDINGS.md#nested-window`). `resolveWindow` walked up through another `claude`, so a `claude -p` started
