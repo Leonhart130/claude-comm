@@ -18230,6 +18230,13 @@ console.log(JSON.stringify(out))
 	const tried = join(r, ".comm", "wake", "tried"), wakeDir = join(r, ".comm", "wake")
 	// the kept failure, `ms` old (negative: a time in the future)
 	const aged = (ms) => { try { const t = JSON.parse(readFileSync(tried, "utf8")); for (const k of Object.keys(t)) if (typeof t[k] === "number") t[k] = Date.now() - ms; writeFileSync(tried, JSON.stringify(t)) } catch {} }
+	// `agentOf`, where only `whoami` can say (two agents of one folder), asked of a stand-in bus: it answers, or never does
+	const named = (body) => {
+		const fake = join(r, "whoami-stand-in.mjs")
+		writeFileSync(fake, body + "\n")
+		const ask = `const m = await import(${JSON.stringify(pathToFileURL(join(PKG, "bin", "relay-due.mjs")).href)}); console.log(JSON.stringify(m.agentOf(${JSON.stringify({ root: r, cfg: { agents: { a: "db", b: "db" } }, agentRoot: join(r, "db"), bus: fake })})))`
+		return spawnSync(process.execPath, ["--input-type=module", "-e", ask], { encoding: "utf8", env, timeout: 12000 }).stdout.trim()
+	}
 	const first = hook(), madeMark = existsSync(mark)
 	const sent1 = send(7), late = hook(), again = hook()
 	// a wake that fails (F2)
@@ -18295,6 +18302,8 @@ console.log(JSON.stringify(out))
 		theRecipientsOwnLookRingsAndRecordsNothing: rang(ownLook, noMarkNew) === 0 && rang(ownDeclared, ownLook) === 0 && ownRecorded === 0,
 		andTheSendersHookStillRings: rang(theirs, ownDeclared) === 1 && theirRecorded === 1,
 		aSessionOffTheBusIsNobody: rang(offBus, theirs) === 1,
+		whoamiAnswersTwoAgentsOfOneFolder: named("process.stdout.write('a')") === "\"a\"",
+		whoamiThatNeverAnswersIsGivenUpAsNobody: named("setTimeout(() => {}, 30000)") === "null",
 		whereMailWaitsForTwoEachIsTriedOnce: rang(dbTries, offBus) === 1 && rang(leaderTries, dbTries) === 1 && rang(dbAgain, leaderTries) === 0 && rang(leaderAgain, dbAgain) === 0,
 	}
 	check("A188 the hook after a tool call rings for a message no hook has looked at, however long the send's command ran, and a look that did not finish is none",
