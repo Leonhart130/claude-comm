@@ -21,16 +21,19 @@
  *                      letter READ from one UNREAD: one read and not answered can cost one wake, and one more to each new session while its file stays there. "tasks" and "letters" are the LEADER's watch only; "memoryMb" is everyone's.
  *                      "memoryMb": MemAvailable under it ends it. "keepAliveS": it ends, exit 3, after that long with nothing to say.
  *                      "repeatMin": the PACE of mail, a task, memory and a fault of a whole source (default 30): said again after that long while it stays true. A dialog and a fault of
- *                      one ITEM of a source are said again after 2 h; an agent not running once for each open request and each death (again on a new request, or when it was seen running
- *                      and is dead again); a letter, a usage threshold and a window reset never (while the same thing stays true).
+ *                      one ITEM of a source are said again after 2 h; an agent not running once for each open request and each death (again on a new request, when it was seen running and is
+ *                      dead again, or when it has STARTED since it was said - its `start` row in .comm/handoff/<agent>.log: a death no watch saw alive; with no `start` row it can read, again
+ *                      after 12 h); a letter, a usage threshold and a window reset never (while the same thing stays true).
  *                      "leave": {"<agent>": "YYYY-MM-DD"}: that agent is not judged until the midnight that begins that day. "note": free text, printed after the cause.
  *                      The usage thresholds are the existing "usage" ones, for this agent: passed, or the window reset after a pass over it.
  *
  * ONE WAKE says everything that is true and not yet said, up to 10 causes: the first in full, then (+N more: <kind> <name>, ..., K more at the next start), then the note. ONLY what the
  * line names is marked as said; the rest is said by the next launch. A record of the slow or never pace whose cause is no longer true (its source read well) is forgotten after 10 min, at
- * every pass (one of the repeat pace ends by itself at repeatMin); a NOT RUNNING record goes at once when the agent is seen running.
+ * every pass (one of the repeat pace ends by itself at repeatMin); a NOT RUNNING record goes at once when the agent is seen running, and stays while it is off with that request open,
+ * however short the watches and long the time with none.
  * The state keeps the session that heard the last wake: from another one, and that one gone, EVERY record of the last 12 hours is dropped (said again). A usage window RESET is the one exception:
- * what makes it true was deleted when it was said, so it is not said again. A relay types /clear in the SAME process: nothing is said again to the fresh context.
+ * what makes it true was deleted when it was said, so it is not said again. A relay types /clear in the SAME process: nothing is said again to the fresh context, except the NOT RUNNING of
+ * the last 12 hours (the runtime's record of the process then names a new session).
  * EXIT CODES. 0 a cause (its line on stdout) · 1 an internal error · 3 the keep-alive · 4 a source that could not be read on two passes in a row (an ITEM of it - a letters folder, a link,
  * one agent's requests or turn - alone, said again only after 2 h; a whole source after "repeatMin"; the other sources going on, and every line then ends with [not read: <source> (<code>)]), or a setting gone bad during the watch ·
  * 5 the session above the watch is gone (nothing is marked as said) · 2 a bad call or a bad setting at the start, nothing done · 128+n a signal. The same line, as JSON, is appended to
@@ -43,7 +46,7 @@
  * function or as `comm who --json` (data, with `turns`), and a source that fails twice in a row is a CAUSE, never a silence (LESSONS form E).
  * It tells; it decides nothing in the leader's place.
  */
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, lstatSync, appendFileSync, renameSync, rmSync, rmdirSync, existsSync, realpathSync, openSync, readSync, closeSync } from "node:fs"
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, lstatSync, appendFileSync, renameSync, rmSync, rmdirSync, existsSync, realpathSync, openSync, readSync, closeSync, fstatSync } from "node:fs"
 import { join, dirname, resolve, isAbsolute, basename } from "node:path"
 import { fileURLToPath } from "node:url"
 import { spawnSync } from "node:child_process"
@@ -67,6 +70,7 @@ const SLOW_MS = 2 * 3_600_000         // the slow pace: a dialog, an agent not r
 const GONE_MS = 10 * 60_000           // a record (not of the repeat pace) whose cause has not been true for this long (its source read well) is forgotten
 const HEARD_MS = 12 * 3_600_000       // records this young, said to a session that is gone since, are said again
 const PASS_GAP_MS = 5 * 60_000        // a state whose last pass is older than this forgets what it had seen unreadable / not running
+const UNRECORDED_MS = 12 * 3_600_000  // an agent with no `start` row at all: its NOT RUNNING is said again after this long
 const WINDOWS = [["session", "five_hour"], ["week", "seven_day"]]   // usage.mjs's (not exported there)
 const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k)
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v)
@@ -264,13 +268,27 @@ function classify(s) {
 	if (waiting.length) { const times = waiting.map((t) => t.since).filter(Number.isFinite); return { cls: "dialog", since: times.length ? Math.min(...times) : null } }
 	return { cls: "quiet" }
 }
+/** When `a` last STARTED a session: the `at` of the last `start` row of .comm/handoff/<a>.log (ledger.mjs's, written by the SessionStart hook; it is still there after the death, where the session
+ *  registry's entry and the runtime's record are removed). Its last 16 KB only. null: no such row, or a log that cannot be read. */
+function lastStart(root, a) {
+	let fd = null
+	try {
+		fd = openSync(join(root, ".comm", "handoff", `${a}.log`), "r")
+		const size = fstatSync(fd).size, b = Buffer.alloc(Math.min(size, 16_384))
+		for (const line of b.toString("utf8", 0, readSync(fd, b, 0, b.length, size - b.length)).split("\n").reverse()) {
+			try { const r = JSON.parse(line), at = Date.parse(r.at); if (r.event === "start" && Number.isFinite(at)) return at } catch {}   // an empty line, the cut first one
+		}
+	} catch {} finally { if (fd !== null) closeSync(fd) }
+	return null
+}
 /** The agents of the project, as the one watch of `me` sees them: stopped on a dialog; unreadable or not running for UNSEEN_MS with a request open. An idle agent, or one in `shell`, is
- *  not judged. `st.unseen` is when each was first seen so (kept in the state). A fault is the AGENT's (its `.comm/asked/<agent>`). */
-function agentCauses(root, cfg, w, who, me, st, now, item) {
+ *  not judged. `st.unseen` is when each was first seen so (kept in the state). A fault is the AGENT's (its `.comm/asked/<agent>`). `still` is given the keys of what is true but not a cause yet. */
+function agentCauses(root, cfg, w, who, me, st, now, item, still) {
 	const out = [], next = {}, tm = teams(cfg) || {}, isLeader = me === cfg.leader, today = ymd(new Date(now)), stuckMs = w.stuckMin * 60_000
 	const memo = {}, cls = (a) => (memo[a] ||= classify(who.agents[a]))
 	const kept = (a) => (isLeader ? requestsOn(root, cfg, a) : requestsOn(root, cfg, a).filter((r) => r.asker === me))   // a watch that is not the leader's keeps the requests ITS agent opened
-	const seen = (a, what) => { const u = st.unseen[a], since = u && u.what === what && u.since <= now ? u.since : now; next[a] = { what, since }; return since }
+	// `born`: a start after the first sighting means it ran in between: the count begins again
+	const seen = (a, what, born = null) => { const u = st.unseen[a], since = u && u.what === what && u.since <= now && !(born > u.since) ? u.since : now; next[a] = { what, since }; return since }
 	for (const a of Object.keys(who.agents)) {
 		if (a === me || (own(w.leave, a) && today < w.leave[a])) continue
 		out.push(...item("who", `asked ${a}`, () => {
@@ -279,10 +297,15 @@ function agentCauses(root, cfg, w, who, me, st, now, item) {
 			const rq = kept(a), askers = [...new Set(rq.map((r) => r.asker))].sort().map(safe).join(", "), oldest = rq.length ? Math.min(...rq.map((r) => r.at)) : null
 			if (c.cls === "off") {
 				if (!rq.length) return []
-				const since = seen(a, "norun")
+				// ONCE PER REQUEST AND PER DEATH (work's watch said it twice for one request, 2 h apart): one key per open request, and the records go when it is seen running.
+				const born = lastStart(root, a), keys = rq.map((r) => `norun|${a}|${r.at}`)
+				// A DEATH NO WATCH SAW ALIVE IS A NEW ONE: what was said before its last start is over. With no start row at all, what was said is over after UNRECORDED_MS.
+				for (const k of Object.keys(st.said)) if (k.startsWith(`norun|${a}|`) && (born === null ? now - st.said[k].at >= UNRECORDED_MS : born > st.said[k].at)) delete st.said[k]
+				// still true, however short this watch: `tidy` must not count the time when no watch ran as "gone"
+				for (const k of keys) still.add(k)
+				const since = seen(a, "norun", born)
 				if (now - since < UNSEEN_MS) return []
-				// ONCE PER REQUEST AND PER DEATH (work's watch said it twice for one request, 2 h apart): one key per open request, and the records go when it is seen running
-				return [{ kind: "NOT RUNNING", pace: "never", key: `norun|${a}|${oldest}`, keys: rq.map((r) => `norun|${a}|${r.at}`), short: safe(a), thing: `'${safe(a)}' has been seen not running since ${hm(since)}, and a request from ${askers} has been open since ${hm(oldest)}`, since: null }]
+				return [{ kind: "NOT RUNNING", pace: "never", key: `norun|${a}|${oldest}`, keys, short: safe(a), thing: `'${safe(a)}' has been seen not running since ${hm(since)}, and a request from ${askers} has been open since ${hm(oldest)}`, since: null }]
 			}
 			if (c.cls === "unreadable") {
 				if (!rq.length) return []
@@ -425,7 +448,7 @@ const readState = (root, agent) => {
 		if (isObj(s.floors)) for (const [k, v] of Object.entries(s.floors)) if (Number.isFinite(v)) floors[k] = v
 		if (isObj(s.unseen)) for (const [k, v] of Object.entries(s.unseen)) if (isObj(v) && typeof v.what === "string" && Number.isFinite(v.since)) unseen[k] = { what: v.what, since: v.since }
 		const h = s.heard
-		return { said, over: isObj(s.over) ? s.over : {}, floors, unseen, pass: Number.isFinite(s.pass) ? s.pass : null, heard: isObj(h) && Number.isFinite(h.pid) && Number.isFinite(h.start) && typeof h.boot === "string" ? { pid: h.pid, start: h.start, boot: h.boot } : null }
+		return { said, over: isObj(s.over) ? s.over : {}, floors, unseen, pass: Number.isFinite(s.pass) ? s.pass : null, heard: isObj(h) && Number.isFinite(h.pid) && Number.isFinite(h.start) && typeof h.boot === "string" ? { pid: h.pid, start: h.start, boot: h.boot, ...(typeof h.id === "string" ? { id: h.id } : {}) } : null }
 	} catch (e) { if (e.code !== "ENOENT") process.stderr.write(`watch: its state file could not be read (${e.code || e.message}): read as empty\n`); return blank }
 }
 function writeState(root, agent, st) {
@@ -509,6 +532,9 @@ if (isEntry) {
 	const session = { pid: spid, start: startTimeOf(spid), boot: bootId() }
 	// alive = the same process (pid, start, boot) AND not a zombie: a session killed a moment ago is still in /proc until its parent reaps it
 	const sessionAlive = () => processState(session) === "alive" && !isZombie(session.pid)
+	// the session id the runtime's record of this process names: a /clear changes it in the same process (measured, session-registry.mjs `witnessStart`); null: not told
+	let context = null
+	try { const r = JSON.parse(readFileSync(join(process.env.CLAUDE_CONFIG_DIR || join(process.env.HOME, ".claude"), "sessions", `${spid}.json`), "utf8")); if (String(r.procStart) === String(session.start) && typeof r.sessionId === "string") context = r.sessionId } catch {}
 
 	let lock; try { lock = takeLock(root, me, session) } catch (e) { lock = { error: e } }
 	if (lock.held) die(`'${me}' already has a watch: pid ${lock.held.pid} (since ${lock.held.at}) - ${isObj(lock.held.session) && lock.held.session.pid === spid ? "it is this session's own: its exit will wake you - " : ""}one per agent, nothing was done`)
@@ -522,9 +548,11 @@ if (isEntry) {
 	// what was seen unreadable or not running by an EARLIER watch, a while ago, is not a first sighting for this one
 	if (!(Number.isFinite(st.pass) && st.pass <= t0 && t0 - st.pass <= PASS_GAP_MS)) st.unseen = {}
 	// what was said to a session that is GONE since (the last wake went to it) is said again: EVERY record of the last 12 hours, whatever its pace, is dropped. The same session, or one alive: nothing.
-	if (st.heard && (processState(st.heard) === "gone" || isZombie(st.heard.pid)))
-		for (const [k, e] of Object.entries(st.said)) if (t0 - e.at < HEARD_MS) delete st.said[k]
-	st.heard = session
+	const heardGone = !!st.heard && (processState(st.heard) === "gone" || isZombie(st.heard.pid))
+	// the same process after a /clear has not been told who is not running: those records only, the others stay (a relay says nothing else again)
+	const cleared = !!(st.heard && st.heard.id && context) && st.heard.pid === session.pid && st.heard.start === session.start && st.heard.id !== context
+	for (const [k, e] of Object.entries(st.said)) if (t0 - e.at < HEARD_MS && (heardGone || (cleared && k.startsWith("norun|")))) delete st.said[k]
+	st.heard = context ? { ...session, id: context } : session
 	const stateBody = () => JSON.stringify({ ...st, pass: 0 })
 	let lastSaved = onDisk, passSaved = Number.isFinite(passOnDisk) ? passOnDisk : 0, ended = false, warned = false
 	/** Written only when it changed (the time of the last pass at most once a minute). */
@@ -567,7 +595,7 @@ if (isEntry) {
 	const pass = () => {
 		const now = Date.now()
 		if (!sessionAlive()) return gone()   // FIRST, before any source: a watch whose session is gone wakes nobody
-		const causes = [], read = new Set(), partial = new Set(), ctx = { usageOldMin: null }
+		const causes = [], read = new Set(), partial = new Set(), still = new Set(), ctx = { usageOldMin: null }
 		const fault = (name, e, isItem = false) => { const code = e.code || (e instanceof SyntaxError ? "EPARSE" : flat(e.message, 40)); return { kind: "UNREADABLE", exit: 4, fault: true, ...(isItem ? { pace: "slow" } : {}), source: name, code, key: `fault|${String(name).replace(/\|/g, "_")}|${code}`, short: name,
 			thing: `${name}: could not be read on two passes in a row (${code}) ${flat(e.message, 160)}`, since: null } }
 		const count = (name, e, source) => { fails[name] = (fails[name] || 0) + 1; partial.add(source); if (fails[name] >= 2) causes.push(fault(name, e, name !== source)) }
@@ -598,7 +626,7 @@ if (isEntry) {
 		// (a) mail, letters (b) tasks (c) the agents (d) usage (e) memory - the order of the line when several are true. Tasks and letters are the LEADER's.
 		if (own(w, "unreadMin")) { src("inbox", () => mailCauses(root, me, w, now)); if (leader && own(w, "letters")) src("letters", () => letterCauses(root, w, st, now, item)) }
 		if (leader && own(w, "tasks")) src("tasks", () => tasksCauses(root, w, now))
-		if (own(w, "stuckMin")) src("who", () => agentCauses(root, c, w, getWho(), me, st, now, item))
+		if (own(w, "stuckMin")) src("who", () => agentCauses(root, c, w, getWho(), me, st, now, item, still))
 		if (Object.keys(thresholdsFor(c.usage, me)).length) {
 			src("usage", () => usageCauses(c, me, st, now, ctx, () => { try { return Object.entries(getWho().agents).filter(([, s]) => s.turns.some((t) => t.state === "busy")).map(([a]) => a) } catch { return [] } }))
 			if (ctx.usageOldMin !== null) read.delete("usage")   // an old reading judges no threshold: its records are kept
@@ -606,7 +634,7 @@ if (isEntry) {
 		if (own(w, "memoryMb")) src("memory", () => memoryCauses(w, now))
 		for (const p of partial) read.delete(p)   // a source with an item that failed was not read well: what it said is kept
 		const repeatMs = (own(w, "repeatMin") ? w.repeatMin : DEFAULT_REPEAT_MIN) * 60_000
-		const ordered = [...causes.filter((x) => x.fault), ...causes.filter((x) => !x.fault)], live = new Set(ordered.flatMap(keysOf))
+		const ordered = [...causes.filter((x) => x.fault), ...causes.filter((x) => !x.fault)], live = new Set([...ordered.flatMap(keysOf), ...still])
 		const fresh = ordered.filter((x) => !isSaid(x, st, now, repeatMs)), held = ordered.filter((x) => x.fault && !fresh.includes(x))
 		const tails = [...(held.length ? [`[not read: ${held.map((h) => `${h.source} (${h.code})`).join(", ")}]`] : []), ...(ctx.usageOldMin !== null ? [`[usage reading ${ctx.usageOldMin} min old]`] : [])]
 		st.pass = now

@@ -170,9 +170,11 @@ names is marked as said), then the note; `.comm/watch/log.jsonl` holds each caus
 `repeatMin` (mail, a task, memory, a whole source that cannot be read), after 2 h (a dialog, one item of a source that cannot be read), or never
 while the same thing stays true (a letter, a usage threshold, a window reset, and an agent not running: once for each open request and each death). What stopped being true is forgotten 10 minutes later, at every pass, so its next time is said
 (not for the pace of `repeatMin`, which ends by itself; an agent seen running again loses its NOT RUNNING at once, so **an agent that is opened and dies again and again wakes the leader at each death**).
+A death no watch saw alive is a new death too: a NOT RUNNING is said again when the agent has started since it was said (its `start` row in `.comm/handoff/<agent>.log`, which the SessionStart hook writes); **an agent with no `start` row the watch can read is said again after 12 h**.
+While it is off with its request open the record stays, however short the watches and long the time with none.
 The 10 minutes count only while every item of the record's source is read: one folder that stays broken for hours holds the records of the others, for up to 2 h. What was said, in the last 12 hours, to a session that is gone
 since is said again by the next session's watch, whatever its pace - except a usage window reset, which is not. A relay types `/clear` in the same process: nothing is said again
-to the fresh context. **The watch does not judge an idle agent**: an agent that has been idle or in `shell` for hours, with a request open, is nothing to say; it judges only
+to the fresh context, except the NOT RUNNING of the last 12 hours. **The watch does not judge an idle agent**: an agent that has been idle or in `shell` for hours, with a request open, is nothing to say; it judges only
 a dialog nobody answered, an agent that is not running and an agent whose turn cannot be read. **Two sessions of one agent are read as one:** a dialog is said from the hour of the OLDEST session that waits, and while one of them is `busy` a dialog in the other is not said, and after a turn of more than 10 minutes it is said again.
 It reads `comm who --json` (each agent's `turns`: the runtime's own `status` and since when) and its other sources as data, and **a source, or one
 item of it (a letters folder, a dead link, one agent's requests or turn), that cannot be read on two passes in a row is a cause of its own** (exit 4; the
