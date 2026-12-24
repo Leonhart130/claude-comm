@@ -1714,6 +1714,8 @@ function SKILL(ids, agentRoot) {
 		"instead declare what your handoff is, beside that prompt - `\"handoff\": {\"file\": \"RAPPORT.md\", \"written\": 30}` - and the",
 		`bus checks it as a guard: \`node ${B}/relay-guard.mjs\` says what is still missing. Anything that`,
 		`starts another turn first cancels it. Every step lands in \`.comm/relay/${id}.json\`; \`--dry-run\` checks it all and arms nothing.`,
+		"A guard red after your turn is read once more 10 s later. A relay refused, or whose watcher died, while your session is there",
+		"and at rest mails you (`blocked`, from `relay.mjs`) and rings you: read what it points at. At most 3 times in an hour.",
 		"Exit 4: your relay armed before is past your box and relaying this window right now, so nothing was armed: this session",
 		"is being cleared and given its first prompt. If that does not come, arm again in a moment, as this turn's last act.",
 		"When to restart is yours - or your project's: an `\"at\"` beside your prompt (or under `\"*\"`) in that `\"relay\"` key, in",
