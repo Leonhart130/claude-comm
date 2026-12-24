@@ -16,11 +16,13 @@
  *                      (UNREADABLE) and one that is not running with a request open for 3 min (NOT RUNNING) end it too. THE WATCH DOES NOT JUDGE AN IDLE AGENT: an agent that is idle, or
  *                      in `shell` (a turn ended, a command of its own still running), is nothing to say, whatever it has been for and whatever is open on it. It needs a valid "teams".
  *                      "unreadMin": mail of yours unread that long ends it, one cause per mail. "letters": folders (from the project root, or absolute; the files of the folder, not
- *                      the folders in it), each file of them older than "unreadMin" is said once and never again (key: path + mtime); it needs "unreadMin". The watch cannot tell a
- *                      letter READ from one UNREAD: one already read can cost one wake, and one more to each new session while its file stays there. "tasks" and "letters" are the LEADER's watch only; "memoryMb" is everyone's.
+ *                      the folders in it), each file of them older than "unreadMin" is said once and never again (key: path + mtime); it needs "unreadMin". A letter ALREADY ANSWERED is
+ *                      not said: in a folder named "in" or "out", a letter whose exact file name stands in an `Answers:` header of a newer file of the folder "out" or "in" beside it. The watch cannot tell a
+ *                      letter READ from one UNREAD: one read and not answered can cost one wake, and one more to each new session while its file stays there. "tasks" and "letters" are the LEADER's watch only; "memoryMb" is everyone's.
  *                      "memoryMb": MemAvailable under it ends it. "keepAliveS": it ends, exit 3, after that long with nothing to say.
- *                      "repeatMin": the PACE of mail, a task, memory and a fault of a whole source (default 30): said again after that long while it stays true. A dialog, an agent not
- *                      running and a fault of one ITEM of a source are said again after 2 h; a letter, a usage threshold and a window reset never (while the same thing stays true).
+ *                      "repeatMin": the PACE of mail, a task, memory and a fault of a whole source (default 30): said again after that long while it stays true. A dialog and a fault of
+ *                      one ITEM of a source are said again after 2 h; an agent not running once for each open request and each death (again on a new request, or when it was seen running
+ *                      and is dead again); a letter, a usage threshold and a window reset never (while the same thing stays true).
  *                      "leave": {"<agent>": "YYYY-MM-DD"}: that agent is not judged until the midnight that begins that day. "note": free text, printed after the cause.
  *                      The usage thresholds are the existing "usage" ones, for this agent: passed, or the window reset after a pass over it.
  *
@@ -41,8 +43,8 @@
  * function or as `comm who --json` (data, with `turns`), and a source that fails twice in a row is a CAUSE, never a silence (LESSONS form E).
  * It tells; it decides nothing in the leader's place.
  */
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, lstatSync, appendFileSync, renameSync, rmSync, rmdirSync, existsSync, realpathSync } from "node:fs"
-import { join, dirname, resolve, isAbsolute } from "node:path"
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, lstatSync, appendFileSync, renameSync, rmSync, rmdirSync, existsSync, realpathSync, openSync, readSync, closeSync } from "node:fs"
+import { join, dirname, resolve, isAbsolute, basename } from "node:path"
 import { fileURLToPath } from "node:url"
 import { spawnSync } from "node:child_process"
 import { startTimeOf, bootId, processState } from "./session-registry.mjs"
@@ -111,7 +113,7 @@ const sourcesOn = (cfg, me) => [own(cfg.watch, "tasks") && me === cfg.leader && 
 const WRITE_THIS = '{"watch": {"stuckMin": 20, "unreadMin": 10, "memoryMb": 2500, "keepAliveS": 3300}}   (a key you leave out is that source off; "stuckMin" needs "teams"; after "keepAliveS" seconds with nothing to say it ends too)'
 
 // ── the sources, each a function that returns its causes or THROWS with a code ─────────────────────────────────────
-// A cause: { kind, key, short, thing, since (ms or null: nothing says since when), pace ("repeat": again after repeatMin, the default; "slow": again after SLOW_MS; "never": while it stays true),
+// A cause: { kind, key, keys (when it stands for several things: said once ALL are), short, thing, since (ms or null: nothing says since when), pace ("repeat": again after repeatMin, the default; "slow": again after SLOW_MS; "never": while it stays true),
 //            fault + source + code + exit 4 (a source that cannot be read), apply(state) (what to keep when it is said) }.
 /** `comm who --json`: data, with `turns`. An answer without `turns` is an older bus: unreadable, never "nobody idle". */
 function readWho(root) {
@@ -164,8 +166,31 @@ function mailCauses(root, me, w, now) {
 	}
 	return out.sort((a, b) => a.since - b.since)
 }
+// A LETTER ALREADY ANSWERED (work's letter 259): a folder "in" or "out" has its other direction beside it, and a reply names what it answers in its header. The line is read as
+// bin/boot.mjs's channel row reads it (front matter anchored at the first byte, `Answers:` lines), copied: the bus's files import nothing from boot. Bounded: the header's first bytes, of
+// the replies newer than the letter only, and so many of them. A sibling that is not there or cannot be read answers nothing: the letter is said.
+const HEADER_BYTES = 4096, REPLIES_READ = 200
+function namedInHeader(path) {
+	let fd = null
+	try {
+		fd = openSync(path, "r")
+		const b = Buffer.alloc(HEADER_BYTES), fm = /^---\r?\n([\s\S]*?)\r?\n---(\r?\n|$)/.exec(b.toString("utf8", 0, readSync(fd, b, 0, HEADER_BYTES, 0))), out = []
+		if (fm) for (const m of fm[1].matchAll(/^(?:\*\*)?Answers:(?:\*\*)?[ \t]*(.+?)[ \t]*$/gm)) for (const n of m[1].split(/[,\s]+/)) if (n) out.push(n.replace(/^`|`$/g, ""))
+		return out
+	} catch { return [] } finally { if (fd !== null) closeSync(fd) }
+}
+/** The files of the other direction beside `dir`, oldest first: [{ path, at }]. */
+function repliesTo(dir) {
+	const here = basename(dir), other = here === "in" ? "out" : here === "out" ? "in" : null, out = []
+	if (!other) return out
+	const sib = join(dirname(dir), other)
+	try { for (const n of readdirSync(sib)) if (!n.startsWith(".")) try { const s = statSync(join(sib, n)); if (s.isFile()) out.push({ path: join(sib, n), at: s.mtimeMs }) } catch {} } catch {}
+	return out.sort((a, b) => a.at - b.at)
+}
+// each reply's header is read once a pass however many letters ask: an answered letter is never marked said, so every pass asks again
+const answered = (replies, name, since) => replies.filter((r) => r.at > since).slice(0, REPLIES_READ).some((r) => (r.names ||= namedInHeader(r.path)).includes(name))
 /** The letters (the leader's, "letters": folders): each file, not a dot file, older than `unreadMin`, said NEVER again (key: path + mtime). The first time a folder is seen, what is
- *  older than 24 h is taken as known (its floor is kept in the state). Nothing on disk says a letter was READ: one already read can cost one wake. A fault is the ITEM's: a folder
+ *  older than 24 h is taken as known (its floor is kept in the state); so is a letter already answered. Nothing on disk says a letter was READ: one read, not answered, can cost one wake. A fault is the ITEM's: a folder
  *  that cannot be read, a link that leads to nothing - the others are read. Only the files of a folder itself are read, not the folders in it. */
 function letterCauses(root, w, st, now, item) {
 	const out = []
@@ -174,6 +199,7 @@ function letterCauses(root, w, st, now, item) {
 		out.push(...item("letters", `letters ${f}`, () => {
 			const ents = readdirSync(dir, { withFileTypes: true }), got = []   // a folder that is not there is UNREADABLE here, not empty
 			if (!Number.isFinite(st.floors[dir]) || st.floors[dir] > now) st.floors[dir] = now - DAY_MS
+			let replies = null   // read once a pass, and only when a letter not yet said asks
 			for (const e of ents) {
 				if (e.name.startsWith(".")) continue
 				const p = join(dir, e.name)
@@ -181,7 +207,9 @@ function letterCauses(root, w, st, now, item) {
 					let s
 					try { s = statSync(p) } catch (err) { if (err.code === "ENOENT") { if (e.isSymbolicLink()) throw coded("ELINK", `${p} is a link that leads to nothing`); return [] } throw err }
 					if (!s.isFile() || s.mtimeMs < st.floors[dir] || now - s.mtimeMs < w.unreadMin * 60_000) return []
-					return [{ kind: "LETTER", pace: "never", key: `letter|${p}|${Math.floor(s.mtimeMs)}`, short: safe(e.name), thing: `letter ${safe(e.name)} unread ${minutes(now - s.mtimeMs)} min: ${safe(f)}/${safe(e.name)}`, since: s.mtimeMs }]
+					const key = `letter|${p}|${Math.floor(s.mtimeMs)}`
+					if (!st.said[key] && answered((replies ||= repliesTo(dir)), e.name, s.mtimeMs)) return []
+					return [{ kind: "LETTER", pace: "never", key, short: safe(e.name), thing: `letter ${safe(e.name)} unread ${minutes(now - s.mtimeMs)} min: ${safe(f)}/${safe(e.name)}`, since: s.mtimeMs }]
 				}, [])
 				got.push(...l)
 			}
@@ -253,7 +281,8 @@ function agentCauses(root, cfg, w, who, me, st, now, item) {
 				if (!rq.length) return []
 				const since = seen(a, "norun")
 				if (now - since < UNSEEN_MS) return []
-				return [{ kind: "NOT RUNNING", pace: "slow", key: `norun|${a}|${oldest}`, short: safe(a), thing: `'${safe(a)}' has been seen not running since ${hm(since)}, and a request from ${askers} has been open since ${hm(oldest)}`, since: null }]
+				// ONCE PER REQUEST AND PER DEATH (work's watch said it twice for one request, 2 h apart): one key per open request, and the records go when it is seen running
+				return [{ kind: "NOT RUNNING", pace: "never", key: `norun|${a}|${oldest}`, keys: rq.map((r) => `norun|${a}|${r.at}`), short: safe(a), thing: `'${safe(a)}' has been seen not running since ${hm(since)}, and a request from ${askers} has been open since ${hm(oldest)}`, since: null }]
 			}
 			if (c.cls === "unreadable") {
 				if (!rq.length) return []
@@ -415,7 +444,8 @@ const SOURCE_OF = { letter: "letters", dialog: "who", norun: "who", usage: "usag
 const sourceOfKey = (k) => { const [h, n = ""] = String(k).split("|"); return h === "fault" ? (/^(turn:|asked )/.test(n) ? "who" : /^letters? /.test(n) ? "letters" : n) : SOURCE_OF[h] || null }
 const paceMs = (pace, repeatMs) => (pace === "slow" ? SLOW_MS : pace === "never" ? Infinity : repeatMs)
 /** Said already? Within its pace: `repeat` after repeatMin, `slow` after SLOW_MS, `never` while the record stands. A record in the FUTURE (a clock put back) is no record. */
-const isSaid = (x, st, now, repeatMs) => { const e = st.said[x.key]; return !!e && e.at <= now && now - e.at < paceMs(x.pace, repeatMs) }
+const keysOf = (x) => x.keys || [x.key]
+const isSaid = (x, st, now, repeatMs) => keysOf(x).every((k) => { const e = st.said[k]; return !!e && e.at <= now && now - e.at < paceMs(x.pace, repeatMs) })
 /** At EVERY pass: a record is dropped when it is in the future, or older than its pace; one (not of the repeat pace) whose source was read well and whose cause is not true gets `goneSince`,
  *  and is dropped GONE_MS later; the cause there again before that, `goneSince` goes. What stopped being true is forgotten, so its next time is said. */
 function tidy(st, now, repeatMs, live, read) {
@@ -576,14 +606,14 @@ if (isEntry) {
 		if (own(w, "memoryMb")) src("memory", () => memoryCauses(w, now))
 		for (const p of partial) read.delete(p)   // a source with an item that failed was not read well: what it said is kept
 		const repeatMs = (own(w, "repeatMin") ? w.repeatMin : DEFAULT_REPEAT_MIN) * 60_000
-		const ordered = [...causes.filter((x) => x.fault), ...causes.filter((x) => !x.fault)], live = new Set(ordered.map((x) => x.key))
+		const ordered = [...causes.filter((x) => x.fault), ...causes.filter((x) => !x.fault)], live = new Set(ordered.flatMap(keysOf))
 		const fresh = ordered.filter((x) => !isSaid(x, st, now, repeatMs)), held = ordered.filter((x) => x.fault && !fresh.includes(x))
 		const tails = [...(held.length ? [`[not read: ${held.map((h) => `${h.source} (${h.code})`).join(", ")}]`] : []), ...(ctx.usageOldMin !== null ? [`[usage reading ${ctx.usageOldMin} min old]`] : [])]
 		st.pass = now
 		if (fresh.length) {
 			if (!sessionAlive()) return gone()   // looked at again just before anything is marked as said
 			let b = build(null, fresh, { tails })
-			for (const x of b.named) { if (x.apply) x.apply(st); st.said[x.key] = { at: now, pace: x.pace || "repeat" } }   // ONLY what the line names is marked
+			for (const x of b.named) { if (x.apply) x.apply(st); for (const k of keysOf(x)) st.said[k] = { at: now, pace: x.pace || "repeat" } }   // ONLY what the line names is marked
 			tidy(st, now, repeatMs, live, read)
 			if (!save()) b = build(null, fresh, { tails: [...tails, "[its state could not be written: this will be said again]"] })
 			return emit(b)

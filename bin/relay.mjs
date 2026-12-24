@@ -7,7 +7,7 @@
  *   node .comm/bin/relay.mjs --guard "<a>" --guard "<b>"         all of them AND the config's must pass: a flag adds
  *   node .comm/bin/relay.mjs --dry-run [--guard "<cmd>"]...      every check, the screen read now; nothing armed
  *   node .comm/bin/relay.mjs --cancel                            disarm a relay armed in this session
- *   node .comm/bin/relay.mjs --reap <root> [--by <who>]          a watcher gone without a word: its record says so, owner and leader told
+ *   node .comm/bin/relay.mjs --reap <root> [--by <who>]          a watcher gone without a word: its record says so; owner, leader and its agent told
  *                                                                A flag not listed here, a bare word past these lines, an en dash for "--", a flag of another mode: REFUSED, exit 2, nothing done (A162)
  *
  *   .comm/config.json  "relay": {"leader": "hey leader expert", "app": {"say": "<prompt>", "guard": "<cmd>"}}
@@ -17,6 +17,7 @@
  *   .comm/relay/<agent>.err                                      the watcher's stderr, one run's: a crash's stack lands here
  *   .comm/relay/<agent>.log.jsonl                                every relay of it that did NOT happen, whoever ended it
  *   .comm/relay/<agent>.died.md                                  what the leader is sent when a watcher died without a word
+ *   .comm/relay/<agent>.refused.md                               what its own agent is sent when its relay is refused or dead
  *
  * WHY THIS EXISTS. The owner, 2026-10-25, through a field leader that hands over at ~150 k tokens and needed him at the
  * keyboard each time (`/clear`, then "hey leader expert"), said that clearing and relaunching oneself looked very
@@ -34,6 +35,12 @@
  * told past `box.notifyAfterMs`, the relay refused only at `box.maxMs` - and any refusal tells the owner, because an idle session
  * has no Stop hook left to read it. FINDINGS.md#left-in-the-box.)
  *
+ * A REFUSAL OR A DEATH ALSO WAKES ITS OWN AGENT, when its session is there and not mid-turn (a busy one hears it at its Stop):
+ * a `blocked` mail in its inbox, signed `relay.mjs` (the bus refuses a sender that is its own recipient), pointing at
+ * `<agent>.refused.md`, then a ring by wake.mjs with all of wake's rules. Then the Stop hook says nothing more of it. At most
+ * 3 in an hour with no relay between: a guard red at the arming refuses there and wakes nobody, so what repeats is a refusal
+ * after a green arming. A cancel (a turn taken, a /clear, --cancel) and a session gone wake nobody.
+ *
  * 1. AT THE ARMING, in the agent's own turn: who it is (the registry, never the cwd), its window (as its FOREGROUND
  *    process, never by ancestry - see close.mjs's header), the first prompt, and the GUARDS - commands that exit 0 only
  *    when the handoff is written. **No guard, no relay**: a /clear on faith is the loss this repo's first rule exists to
@@ -41,7 +48,8 @@
  *    and resume the turn, which cancels (step 2). Then a detached watcher, and the turn goes on.
  * 2. THE TURN THAT ASKED ENDS, then 2 s with nothing after it - close.mjs's wait, now wake's `awaitTurnEnd` (A89).
  *    Anything else first - a prompt, an Esc, mail delivered at the Stop - CANCELS, and the record says why.
- * 3. THE GUARDS AGAIN: the turn may have gone on writing after the arming.
+ * 3. THE GUARDS AGAIN: the turn may have gone on writing after the arming. A red one, here or after a wait for the box, is read
+ *    once more 10 s later, and only then refuses (a turn or a /clear meanwhile cancels). Never between the /clear and the prompt.
  * 4. THE SCREEN: the input box at rest and EMPTY (`promptAtRest`). The transcript says whether a TURN runs; only the
  *    screen says whether a PERSON has typed - and a half-typed line plus `/clear` is SUBMITTED as one prompt (09-13).
  * 5. `/clear`, PROVED: the registry names a new transcript for the same pid (the SessionStart hook writes it).
@@ -67,6 +75,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync, statSync, readlinkS
 import { join, dirname, resolve, basename, relative } from "node:path"
 import { constants as osConstants } from "node:os"
 import { spawnSync, spawn } from "node:child_process"
+import { randomBytes } from "node:crypto"
 import { fileURLToPath } from "node:url"
 
 // --help: this header's usage lines and NOTHING else - no window, no mail, no write (A92). The field's .comm/README.md is
@@ -127,6 +136,9 @@ const CLEAR_CONFIRM_MS = 10_000, READY_MS = 15_000, TAKEN_MS = 45_000, GUARD_MS 
 // once). An Enter still not taken after 3 s, with the prompt whole in the box, was lost.
 const SHOWN_MS = 5000, ENTER_LOST_MS = 3000
 const BOX_BACK_MS = 20_000   // a dialog over the box after its Ctrl+A: how long the relay waits for the box, to take its prompt back out
+// A RED GUARD IS READ ONCE MORE (work's letter 260): the one case measured was a file committed 8 s after the refusal (a
+// colleague's line, between the arming and the turn's end). 10 s covers it; a guard that stays red is refused 10 s later.
+const GUARD_AGAIN_MS = 10_000, GUARD_AGAIN_PHASE = "waiting to read its guard again"
 
 const wake = await import(new URL("wake.mjs", import.meta.url))
 const { sessionPid, lookup } = await import(new URL("session-registry.mjs", import.meta.url))
@@ -302,6 +314,40 @@ function taken(transcript, text) {
 	return false
 }
 
+// ── A REFUSAL WAKES THE AGENT WHOSE RELAY IT WAS (work's letter 260): it armed, ended its turn and waits for a /clear that
+// will not come; nothing else would ring it, the leader least of all. ─────────────────────────────────────────────────
+// ITS BOUND: an agent woken arms again and may be refused again. `woken` (the hours it was woken at) goes from one arming's
+// record to the next and starts again at a relay; past WAKES_AN_HOUR in an hour it is not woken (the owner is told still).
+// Declared above the watcher: it runs as the module loads, and a `const` below it would not exist yet when it calls.
+const rosterHas = (cfg, agent) => !!cfg && !!cfg.agents && typeof cfg.agents === "object" && Object.hasOwn(cfg.agents, agent)
+const WAKES_AN_HOUR = 3
+const wokenLately = (rec) => (Array.isArray(rec?.woken) ? rec.woken : []).filter((t) => Date.now() - Date.parse(t) < 3_600_000)
+/** The agent's own mail and ring: null when nobody is there to wake, else what was done, for the record. Its inbox file is written
+ *  here, not by `comm send`: the bus refuses a sender that is its own recipient, and signing it as another agent would be a lie. */
+function wakeRefused(root, cfg, agent, recordPath, rec, reason) {
+	if (!rosterHas(cfg, agent) || !sessionLives(rec.session)) return null
+	if (wake.readTurn(rec.session, lookup).state === "busy") return "not sent: mid-turn, its Stop says it"
+	const woken = wokenLately(rec)
+	if (woken.length >= WAKES_AN_HOUR) return `not sent: refusals woke it ${woken.length} times within the hour`
+	const at = now(), r = reached(rec), file = recordPath.replace(/\.json$/, ".refused.md"), dir = join(root, ".comm", "inbox", agent)
+	const id = `${at.replace(/[:.]/g, "-")}-${randomBytes(3).toString("hex")}`
+	try {
+		writeFileSync(file, `# Your relay was refused\n\nThe relay you armed at ${rec.armed_at} (window ${rec.window ?? "?"}) ended at ${rec.ended_at}, ${r.where}: ${reason}\n\n` +
+			`- **What it typed**: ${r.typed.en}.\n\n` + (rec.fresh_note ? `${rec.fresh_note}\n` :
+			`If your handoff still stands: put right what was refused, clear this mail (an arming is refused while mail waits: ` +
+			`node .comm/bin/comm.mjs dismiss), and arm it again as the last act of a turn. If you mean to stay, say so and end.\n`) +
+			`\nIts record, from the project's root: .comm/relay/${agent}.json\n`)
+		mkdirSync(dir, { recursive: true })
+		writeFileSync(join(dir, `.${id}.tmp`), JSON.stringify({ id, from: "relay.mjs", to: agent, kind: "blocked", ref: relative(resolve(root, cfg.agents[agent] ?? "."), file),
+			refPath: relative(root, file), note: `your relay was refused: ${r.typed.en}`.slice(0, 200), ts: at, to_state: null }, null, 2))
+		renameSync(join(dir, `.${id}.tmp`), join(dir, `${id}.json`))
+	} catch (e) { return `not sent: ${e.message}` }
+	// ONE TELLING: `told_at` BEFORE the ring - the turn it starts must not hear this again from its Stop hook (comm.mjs, untoldRelay)
+	try { const n = JSON.parse(readFileSync(recordPath, "utf8")); if (n.armed_at === rec.armed_at && n.ended_at === rec.ended_at) writeRecord(recordPath, { ...n, told_at: at, woken: [...woken, at] }) } catch {}
+	spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), "wake.mjs"), "--root", root, "--agent", agent], { cwd: root, stdio: "ignore", timeout: 10_000 })
+	return "sent"
+}
+
 // ── THE WATCHER: detached, outlives the turn that armed it, and writes everything it does ─────────────────────────
 if (ARGV[0] === "--after-turn") {
 	const statePath = ARGV[1]
@@ -347,6 +393,12 @@ if (ARGV[0] === "--after-turn") {
 		// `tell`: what he may read when `refused` quotes the box. Never what is in it: this leaves the window.
 		const line = o.refused ? `son relais n'a pas eu lieu : ${tell || o.refused}` : tellOwner || null
 		if (line) note({ owner_told: wake.notifyOwner(rootOf, cfgNow, st.agent, line) })
+		// AND ITS AGENT IS WOKEN, on a refusal only (a cancel is a turn taken, or a session gone). Never on a record that is another
+		// arming's now (`ended` null). `tell` when `refused` quotes the box: the letter leaves the window too.
+		if (o.refused && ended) {
+			if (held) { held.release(); held = null }   // the ring types into this window: its keyboard must be free
+			try { const did = wakeRefused(rootOf, cfgNow, st.agent, statePath, ended, tell || o.refused); if (did) note({ woke_agent: did }) } catch {}
+		}
 		process.exit(code)
 	}
 	process.on("exit", () => { if (held) held.release() })
@@ -375,8 +427,30 @@ if (ARGV[0] === "--after-turn") {
 	if (w.gone) stop({ cancelled: "the session exited before its turn ended - nothing was typed" })
 	if (w.abandoned) stop({ cancelled: `the turn did not end within ${AFTER_TURN_MAX_MS / 60_000} min - nothing was typed into a working session` })
 	phase("checking its guards and its window", { turn_ended: "the turn that asked for the relay ended", turn_ended_at: now() })
+	// A wait is only worth it for the session it was armed in: a turn taken meanwhile is new work the handoff does not cover. Told
+	// outside the window: that turn's Stop may already have passed, and it believes it is armed.
+	let size = 0
+	try { size = statSync(st.transcript).size } catch {}
+	const stillTheSame = (during, pendant) => {
+		if (grewBusy(st.transcript, size)) stop({ cancelled: `the session took a turn while the relay ${during} - nothing was typed; arm it again at the end of the turn that is running now`, tellOwner: `son relais est annulé : la session a repris pendant qu'il ${pendant}` })
+		const h = lookup(me)
+		if (h.ok && h.transcript !== st.transcript) stop({ cancelled: `the session moved to a new transcript (a /clear) while the relay ${during} - nothing was typed`, tellOwner: "son relais est annulé : la session a été vidée pendant qu'il attendait" })
+		try { process.kill(me, 0) } catch { stop({ cancelled: `the session exited while the relay ${during} - nothing was typed` }) }
+	}
+	// THE GUARDS, a red one read once more (GUARD_AGAIN_MS). Its own phase while it waits: nothing is typed or held then, so a new
+	// arming replaces this watcher (`liveState`) - "already armed" would be a lie to a turn that this wait is about to cancel for.
+	const provedGuards = (phaseAfter) => {
+		const first = runGuards(st.guards, st.cwd)
+		if (!first.length) return first
+		phase(GUARD_AGAIN_PHASE, { guard_read_again: { at: now(), failed: first } })
+		nap(GUARD_AGAIN_MS)
+		const again = runGuards(st.guards, st.cwd)
+		stillTheSame("waited to read its guard again", "attendait de relire sa garde")
+		phase(phaseAfter)
+		return again
+	}
 	// 3. the handoff, proved again
-	const failed = runGuards(st.guards, st.cwd)
+	const failed = provedGuards("checking its guards and its window")
 	if (failed.length) stop({ refused: `a guard failed at the moment of the relay, so the handoff is not proved: ${failed.join("; ")} - nothing was typed` })
 	// the window: still this session's, as its foreground process
 	const r = wake.resolveWindow(me, wake.windows())
@@ -403,8 +477,7 @@ if (ARGV[0] === "--after-turn") {
 	const alt = r.win.alt === true
 	const read = () => atRest(st.sock, st.window, alt)
 	const rules = wake.boxRules(cfgNow), waitFrom = Date.now()
-	let scr = null, told = false, waited = false, size = 0, boxWaitSince = null
-	try { size = statSync(st.transcript).size } catch {}
+	let scr = null, told = false, waited = false, boxWaitSince = null
 	for (;;) {
 		held = wake.holdKeyboard({ sock: st.sock, id: st.window }, `the relay of ${st.agent}`)
 		if (held.ok) {
@@ -434,7 +507,7 @@ if (ARGV[0] === "--after-turn") {
 		// The handoff, proved again after a wait, OUTSIDE the hold and BEFORE the look that lets the /clear go: nobody may start typing
 		// unseen during a guard, and a slow guard does not age the hold.
 		if (waited === "free") {
-			const stale = runGuards(st.guards, st.cwd)
+			const stale = provedGuards("waiting for its box")
 			if (stale.length) stop({ refused: `a guard failed after the wait for the box, so the handoff is not proved: ${stale.join("; ")} - nothing was typed` })
 		}
 		const spent = Date.now() - waitFrom
@@ -445,12 +518,7 @@ if (ARGV[0] === "--after-turn") {
 			note({ waiting_for_the_box: safeWhy, owner_told: wake.notifyOwner(rootOf, cfgNow, st.agent, `son relais attend depuis ${Math.round(spent / 60_000)} min : ${safeWhy}`) })
 		}
 		nap(Math.min(rules.retryMs, Math.max(50, rules.maxMs - spent)))
-		// A wait is only worth it for the session it was armed in: a turn taken meanwhile is new work the handoff does not cover. Told
-		// outside the window: that turn's Stop may already have passed, and it believes it is armed.
-		if (grewBusy(st.transcript, size)) stop({ cancelled: "the session took a turn while the relay waited for its box - nothing was typed; arm it again at the end of the turn that is running now", tellOwner: "son relais est annulé : la session a repris pendant qu'il attendait sa ligne de saisie" })
-		const h = lookup(me)
-		if (h.ok && h.transcript !== st.transcript) stop({ cancelled: "the session moved to a new transcript (a /clear) while the relay waited for its box - nothing was typed", tellOwner: "son relais est annulé : la session a été vidée pendant qu'il attendait" })
-		try { process.kill(me, 0) } catch { stop({ cancelled: "the session exited while the relay waited for its box - nothing was typed" }) }
+		stillTheSame("waited for its box", "attendait sa ligne de saisie")
 	}
 	const turn = wake.readTurn(me, lookup)
 	if (turn.state !== "idle") stop({ refused: `the session reads ${turn.state} (${turn.why}) - nothing was typed` })
@@ -611,8 +679,8 @@ function reapOne(root, cfg, agent, recordPath, by, { quiet = false, how = null, 
 					`${how || "is gone"} and wrote nothing about why. Seen at ${seen} (${by}).\n\n` +
 					`- **How far it got**, from its record: ${r.where}.\n- **What that left in its window**: ${r.typed.en}.\n` +
 					`- **Its stderr**, last lines: ${err ? `\n\n${FENCE}\n${err.split(FENCE).join("'''")}\n${FENCE}\n` : "nothing.\n"}\n` +
-					`Nothing was retried. If its session is still the one that armed it, or the fresh one its proved /clear made, it hears this at its next Stop; it is ` +
-					`idle until something rings it - mail does. The one that armed it can arm its relay again; the fresh one is then told what its first prompt was. Its record: \`.comm/relay/${agent}.json\`; every ` +
+					`Nothing was retried. If its session is there and not mid-turn, it is mailed and rung itself (.comm/relay/${agent}.refused.md, at most ` +
+					`${WAKES_AN_HOUR} times in an hour); else it hears this at its next Stop. The one that armed it can arm its relay again. Its record: \`.comm/relay/${agent}.json\`; every ` +
 					`relay of it that did not happen, this one included: \`.comm/relay/${agent}.log.jsonl\` (this file holds the latest death only).\n`)
 				const s = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), "comm.mjs"), "send", cfg.leader, "--from", agent, "--kind", "blocked",
 					"--ref", relative(join(root, cfg.agents[agent] ?? "."), file), "--note", `the relay of ${agent} died without a word, ${r.where}: ${r.typed.en}`.slice(0, 200)],
@@ -621,12 +689,13 @@ function reapOne(root, cfg, agent, recordPath, by, { quiet = false, how = null, 
 				if (s.status === 0) spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), "wake.mjs"), "--root", root, "--agent", cfg.leader], { cwd: root, stdio: "ignore", timeout: 10_000 })
 			} catch (e) { told.leader = `not sent: ${e.message}` }
 		}
+		// AND ITS AGENT, the leader's own included: nobody else would wake it
+		try { told.agent = wakeRefused(root, cfg, agent, recordPath, out, out.refused) } catch (e) { told.agent = `not sent: ${e.message}` }
 		// only onto the record it ended: a new arming could not have written its own meanwhile (it takes this lock), but say so in code
 		try { const n = JSON.parse(readFileSync(recordPath, "utf8")); if (n.armed_at === out.armed_at && n.ended_at === out.ended_at) writeRecord(recordPath, { ...n, died: { ...out.died, told } }) } catch {}
 		return out
 	} finally { dropLock(recordPath) }
 }
-const rosterHas = (cfg, agent) => !!cfg && !!cfg.agents && typeof cfg.agents === "object" && Object.hasOwn(cfg.agents, agent)
 if (ARGV[0] === "--kept") {
 	const recordPath = ARGV[1] || "", rc = Number(ARGV[2]), armedAt = ARGV[3] || ""
 	let rec = null
@@ -755,7 +824,7 @@ if (has("--cancel")) {
 const ARMED = ["waiting for the turn that armed it to end", "checking its guards and its window"]
 const liveState = (rec) => ended(rec) ? "finished"
 	: rec.phase == null ? (rec.box_wait_since ? "waiting" : "armed")
-	: ARMED.includes(rec.phase) ? "armed" : rec.phase === "waiting for its box" ? "waiting" : "typing"
+	: ARMED.includes(rec.phase) ? "armed" : rec.phase === "waiting for its box" || rec.phase === GUARD_AGAIN_PHASE ? "waiting" : "typing"
 // its own window, or ANOTHER live session's of this agent (the ninth review, F3: "this session is being cleared" was false there)
 const typingNow = (rec) => rec.session != null && Number(rec.session) !== me
 	? `the relay armed before by ANOTHER session of '${agent}' (pid ${rec.session}) is past its box, relaying its window right now (${rec.phase || "?"}) - nothing armed: two sessions share this agent's name; close one`
@@ -880,6 +949,8 @@ if (before && !ended(before)) {
 		previously = `\n  ⚠ Your previous relay (armed ${before.armed_at}) died without a word, ${r.where} - ${r.typed.en}. Logged: ${logPathOf(recordPath)}`
 	}
 }
+// the wakes of the refusals before this arming, kept until a relay happens (wakeRefused's bound)
+if (before && before.relayed !== true && wokenLately(before).length) state.woken = wokenLately(before)
 // ITS STDERR IS KEPT, one run's worth: a death prints there, and the keeper quotes it (before, "ignore" - work's 93)
 let errFd = "ignore"
 try { errFd = openSync(errPathOf(recordPath), "w") } catch {}
