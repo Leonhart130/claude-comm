@@ -18192,16 +18192,32 @@ console.log(JSON.stringify(out))
 		if (ago) for (const f of added) { const t = new Date(Date.now() - ago * 1000); utimesSync(join(inbox, f), t, t) }
 		return x.status === 0 && added.length === 1
 	}
+	const tried = join(r, ".comm", "wake", "tried"), wakeDir = join(r, ".comm", "wake")
+	// the kept failure, `ms` old (negative: a time in the future)
+	const aged = (ms) => { try { const t = JSON.parse(readFileSync(tried, "utf8")); t.at = Date.now() - ms; writeFileSync(tried, JSON.stringify(t)) } catch {} }
 	const first = hook(), madeMark = existsSync(mark)
 	const sent1 = send(7), late = hook(), again = hook()
+	// a wake that fails (F2)
 	writeFileSync(mode, "fail")
-	const sent2 = send(7), failed = hook(), retried = hook()
-	writeFileSync(mode, "kill")
-	const killed = hook()
+	const sent2 = send(7), failed = hook(), held = hook(), held2 = hook()
+	const sent2b = send(7), newName = hook(), newHeld = hook()
+	aged(61_000); const expired = hook()
+	aged(-3_600_000); const future = hook()
 	writeFileSync(mode, "")
-	const afterKill = hook(), quiet = hook()
+	aged(61_000); const healed = hook(), healedQuiet = hook()
+	// a hook killed while its wake runs
+	writeFileSync(mode, "kill")
+	const sent6 = send(7), killed = hook()
+	writeFileSync(mode, "")
+	const afterKill = hook()
+	aged(61_000); const later = hook(), quiet = hook()
 	writeFileSync(mark, "{")
 	const garbled = hook(), mended = hook()
+	// nothing can be kept: .comm/wake not writable
+	chmodSync(wakeDir, 0o500)
+	const sent7 = send(7), roOld = hook(), sent8 = send(0), roNew = hook()
+	chmodSync(wakeDir, 0o755)
+	const rwAgain = hook(), rwQuiet = hook()
 	rmSync(mark, { force: true })
 	for (const f of readdirSync(inbox)) { const t = new Date(Date.now() - 60_000); utimesSync(join(inbox, f), t, t) }
 	const noMarkOld = hook(), baseline = existsSync(mark)
@@ -18212,23 +18228,29 @@ console.log(JSON.stringify(out))
 	const ownLook = hook("db"), ownDeclared = hook("db", { CLAUDE_COMM_AGENT: "db" }), ownRecorded = name4() - had, theirs = hook(), theirRecorded = name4() - had
 	// a session that declares itself off the bus is nobody: it rings for every inbox, this folder's too
 	const sent5 = send(7), offBus = hook("db", { CLAUDE_COMM_AGENT: "none" })
+	const rang = (x, since) => x.n - since.n
 	const ok = {
-		sends: sent1 && sent2 && sent3 && sent4 && sent5,
+		sends: sent1 && sent2 && sent2b && sent6 && sent7 && sent8 && sent3 && sent4 && sent5,
 		aLookWithNothingWaitingRingsNothingAndIsRecorded: first.status === 0 && first.n === 0 && madeMark,
-		aMessage7sOldAtTheFirstLookRings: late.n === 1,
-		whatALookSawIsNotRungAgain: again.n === 1,
-		aWakeThatFailedIsNoLook: failed.n === 2 && retried.n === 3,
-		aHookKilledDuringItsWakeIsNoLook: killed.signal === "SIGKILL" && killed.n === 4 && afterKill.n === 5 && quiet.n === 5,
-		anUnreadableMarkRingsAndIsMended: garbled.n === 6 && mended.n === 6,
-		withNoMarkAnOldMessageIsNotRung: noMarkOld.n === 6 && baseline,
-		withNoMarkAFreshOneIs: noMarkNew.n === 7,
-		theRecipientsOwnLookRingsAndRecordsNothing: ownLook.n === 7 && ownDeclared.n === 7 && ownRecorded === 0,
-		andTheSendersHookStillRings: theirs.n === ownDeclared.n + 1 && theirRecorded === 1,
-		aSessionOffTheBusIsNobody: offBus.n === theirs.n + 1,
+		aMessage7sOldAtTheFirstLookRings: rang(late, first) === 1,
+		whatALookSawIsNotRungAgain: rang(again, late) === 0,
+		threeCallsAfterAFailedWakeCostOne: rang(failed, again) === 1 && rang(held2, failed) === 0 && rang(held, failed) === 0,
+		aNewNameRingsInsideTheMinute: rang(newName, held2) === 1 && rang(newHeld, newName) === 0,
+		afterTheMinuteItRingsAgain: rang(expired, newHeld) === 1,
+		aTimeInTheFutureIsExpired: rang(future, expired) === 1,
+		aWakeThatFailedIsNoLook: rang(healed, future) === 1 && rang(healedQuiet, healed) === 0,
+		aHookKilledDuringItsWakeIsNoLookAndCountsAsAFailure: killed.signal === "SIGKILL" && rang(killed, healedQuiet) === 1 && rang(afterKill, killed) === 0 && rang(later, afterKill) === 1 && rang(quiet, later) === 0,
+		anUnreadableMarkRingsAndIsMended: rang(garbled, quiet) === 1 && rang(mended, garbled) === 0,
+		whereNothingIsKeptOnlyAFreshMessageRings: rang(roOld, mended) === 0 && rang(roNew, roOld) === 1 && rang(rwAgain, roNew) === 1 && rang(rwQuiet, rwAgain) === 0,
+		withNoMarkAnOldMessageIsNotRung: rang(noMarkOld, rwQuiet) === 0 && baseline,
+		withNoMarkAFreshOneIs: rang(noMarkNew, noMarkOld) === 1,
+		theRecipientsOwnLookRingsAndRecordsNothing: rang(ownLook, noMarkNew) === 0 && rang(ownDeclared, ownLook) === 0 && ownRecorded === 0,
+		andTheSendersHookStillRings: rang(theirs, ownDeclared) === 1 && theirRecorded === 1,
+		aSessionOffTheBusIsNobody: rang(offBus, theirs) === 1,
 	}
 	check("A188 the hook after a tool call rings for a message no hook has looked at, however long the send's command ran, and a look that did not finish is none",
 		Object.values(ok).every(Boolean), Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ") +
-		`; rings ${[first, late, again, failed, retried, killed, afterKill, quiet, garbled, mended, noMarkOld, noMarkNew, ownLook, ownDeclared, theirs, offBus].map((x) => x.n).join(" ")}`)
+		`; rings ${[first, late, again, failed, held, held2, newName, newHeld, expired, future, healed, healedQuiet, killed, afterKill, later, quiet, garbled, mended, roOld, roNew, rwAgain, rwQuiet, noMarkOld, noMarkNew, ownLook, ownDeclared, theirs, offBus].map((x) => x.n).join(" ")}`)
 }
 
 finish(null)
