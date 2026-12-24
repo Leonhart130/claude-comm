@@ -18297,7 +18297,9 @@ console.log(JSON.stringify(out))
 	const two = tree("two", fake, false), one = tree("one", process.execPath, false), over = tree("over", process.execPath, true)
 	const ask = (t, pid, fg = []) => wake.resolveWindow(pid, [{ sock: "/tmp/kitty-attack", id: 7, shellPid: t.shell, fg }])
 	const up = !!(two && one && over)
-	const r = up ? { nested: ask(two, two.inner), listed: ask(two, two.inner, [two.inner]), outer: ask(two, two.mid), alone: ask(one, one.inner), aloneListed: ask(one, one.inner, [one.inner]), above: ask(over, over.inner) } : {}
+	const r = up ? { nested: ask(two, two.inner), listed: ask(two, two.inner, [two.inner]), outer: ask(two, two.mid), alone: ask(one, one.inner), aloneListed: ask(one, one.inner, [one.inner]), above: ask(over, over.inner),
+		// the window's own process IS a `claude`, as launch.mjs opens one: the same tree, `mid` as the window's process
+		underIt: ask({ ...two, shell: two.mid }, two.inner), itself: ask({ ...two, shell: two.mid }, two.mid) } : {}
 	const ok = {
 		theTreesStarted: up,
 		behindAnotherSessionItIsRefused: up && !r.nested.ok && r.nested.behind === two.mid && /is running INSIDE window 7 behind another claude session/.test(r.nested.why),
@@ -18305,6 +18307,8 @@ console.log(JSON.stringify(out))
 		theOneThatStartedItResolves: up && r.outer.ok && r.outer.how === "ancestor of the window's shell",
 		theSameTreeWithoutTheOtherResolves: up && r.alone.ok && r.aloneListed.ok && r.aloneListed.how === "foreground process",
 		aClaudeAboveTheShellIsNotBetween: up && r.above.ok,
+		underAWindowWhoseProcessIsAClaudeItIsRefused: up && !r.underIt.ok && r.underIt.behind === two.mid,
+		andThatWindowsOwnSessionResolves: up && r.itself.ok,
 	}
 	check("A189 a session started by another session is in no window of its own: a second claude below the window's shell refuses, and says so",
 		Object.values(ok).every(Boolean), Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ") + (up ? `; ${r.nested.why || "resolved"}` : ""))
