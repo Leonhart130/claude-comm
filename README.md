@@ -58,8 +58,9 @@ session.
 turn (A62), never onto anybody's words (A98), one typist at a window, and it proves the text left the box (A111-A113). A ring
 refused, or killed with its hook, leaves one `--until-rung` looking again; if the refusal lasts, the owner is told (A114). **Opt-in fresh restart** (A63): with `"freshRestart": ["scribe", "web"]` in `.comm/config.json`, `wake`
 first types `/clear` into an agent that is idle, whose last API call is over 60 min old (the cache has expired) and
-whose context is at least 300 000 tokens — never a leader, and a clear counts only when the session registry names a
-new transcript. Every ring, whoever caused it, is appended to `.comm/wake/rings.jsonl`. `FINDINGS.md#fresh-restart`.
+whose context is at least 300 000 tokens — never a leader, never while a letter from `relay.mjs` waits in its inbox (its
+relay did not happen, so its handoff is not proved) or that inbox cannot be read, and a clear counts only when the session
+registry names a new transcript. Every ring, whoever caused it, is appended to `.comm/wake/rings.jsonl`. `FINDINGS.md#fresh-restart`.
 
 ⭐ **An agent's identity comes from its hook stub's location, never from the session's cwd.** The stub is
 installed one per agent at `<agentRoot>/.claude/comm-hook.mjs` and passes that path to the bus. This was a

@@ -6333,7 +6333,8 @@ started telling the owner): rare, and invisible when it happens.
 headed by its pid and arming. (3) **A throw is a refusal** (`uncaughtException`): `relayed: false`, where it was (`phase`,
 noted as each step starts) and what it had typed (`keys_sent`: each new kind of key, and the first Enter after the prompt,
 noted BEFORE it goes - through the one `send` the eraser and the `/clear` are handed), the stack, the owner told; the agent
-hears it at its next Stop (comm.mjs `untoldRelay`; since 2026-12-19 the fresh session too, `#relay-fresh-told`). A throw once its end is being written rewrites nothing.
+hears it at its next Stop (comm.mjs `untoldRelay`; since 2026-12-19 the fresh session too, `#relay-fresh-told`; since 2026-12-24
+a session at rest is mailed by `relay.mjs` and rung instead, and no ring restarts it fresh while that mail waits, A195). A throw once its end is being written rewrites nothing.
 (4) **The watcher runs under a keeper**: the arming starts `sh -c '<watcher>; exec relay.mjs --kept <record> $?'`, which leads
 their process group. A watcher that ended without writing its end - an exit code, or 128 + a signal, SIGKILL included - is
 reported by its keeper the moment it ends: the record ended with `died.how` ("was killed by signal 9 (SIGKILL)"), the owner

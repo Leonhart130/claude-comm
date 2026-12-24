@@ -62,6 +62,8 @@
  *    NEVER A LEADER.** Resuming a 600 k context after its 1 h cache expired re-writes all of it;
  *    a `/clear` keeps the process, its model, its effort and its window, and the agent rebuilds
  *    from its files. It counts only when the registry names a NEW transcript for the pid.
+ *    NEVER WHILE A LETTER FROM `relay.mjs` WAITS in its inbox, or while that inbox cannot be read, whoever rings: its relay was
+ *    refused or cancelled, so its handoff is not proved. It is rung with the ordinary doorbell.
  *
  * 8. **NEVER TYPE INTO SOMEBODY'S WORDS.** Rule 6 asks whether the AGENT works; in a window a person
  *    talks in, an idle agent is exactly when they type to it. Only the screen knows: the input box must
@@ -432,8 +434,22 @@ export const FRESH_NUDGE = "[claude-comm] doorbell. This line is from the BUS, n
 	"its cache lifetime, and mail is waiting for you. It may have been handed over as this session started; " +
 	"`comm inbox` tells you whether any is still waiting and consumes nothing."
 
-/** Rule 7's decision, pure: { clear, opted, why }. `turn` is readTurn's answer, `call` included. */
-export function freshDecision(agent, cfg, turn, { now = Date.now(), ageMs = FRESH_AGE_MS, minContext = FRESH_MIN_CONTEXT } = {}) {
+/** Why no `/clear` while the inbox says so, or null: a letter from relay.mjs says this agent's relay did NOT happen (its wakeRefused), so
+ *  nothing proves its handoff, and a clear here would do what the guard has just refused to. An inbox or a letter that cannot be read says no too. */
+function relayHolds(root, agent) {
+	const dir = join(root, ".comm", "inbox", agent)
+	let names
+	try { names = readdirSync(dir) } catch (e) { return e.code === "ENOENT" ? null : `its inbox cannot be read (${e.code}), so a letter from relay.mjs may wait there` }
+	for (const f of names) {
+		if (!f.endsWith(".json")) continue
+		try { if (JSON.parse(readFileSync(join(dir, f), "utf8")).from === "relay.mjs") return "a letter from relay.mjs waits in its inbox: its relay did not happen, so its handoff is not proved" }
+		catch (e) { if (e.code !== "ENOENT") return `a message of its inbox cannot be read (${e.code || e.name}), so it may be a letter from relay.mjs` }
+	}
+	return null
+}
+
+/** Rule 7's decision: { clear, opted, why }. `turn` is readTurn's answer, `call` included. `root`: whose inbox is asked, last. */
+export function freshDecision(agent, cfg, turn, { now = Date.now(), ageMs = FRESH_AGE_MS, minContext = FRESH_MIN_CONTEXT, root = null } = {}) {
 	const list = cfg ? cfg.freshRestart : undefined
 	if (list === undefined) return { clear: false, opted: false, why: "not opted in" }
 	if (!Array.isArray(list) || !list.every((x) => typeof x === "string"))
@@ -449,6 +465,8 @@ export function freshDecision(agent, cfg, turn, { now = Date.now(), ageMs = FRES
 	const min = Math.floor((now - c.at) / 60_000), n = (x) => x.toLocaleString("en-US")
 	if (now - c.at <= ageMs) return no(`last call ${min} min ago, its cache is still warm`)
 	if (c.context < minContext) return no(`context ${n(c.context)}, under the ${n(minContext)} a fresh start pays back`)
+	const held = root ? relayHolds(root, agent) : null
+	if (held) return no(held)
 	return { clear: true, opted: true, why: `context ${n(c.context)}, last call ${min} min ago` }
 }
 
@@ -1382,7 +1400,7 @@ export function wakeAgent(root, agent, pid, { dryRun = false, wins, turn = null,
 	if (quiet && !watcher) return quiet
 	const seen = turn ? { turn: turn.state, turnWhy: turn.why } : {}
 	// Rule 7, decided on the same read rule 6 used.
-	const decision = freshDecision(agent, cfg, turn, fresh)
+	let decision = freshDecision(agent, cfg, turn, { ...fresh, root })
 	const said = decision.opted ? { freshWhy: decision.why } : {}
 	const r = resolveWindow(pid, wins)
 	// Rule 1. A refusal, never a hopeful --match.
@@ -1472,6 +1490,8 @@ export function wakeAgent(root, agent, pid, { dryRun = false, wins, turn = null,
 		if (decision.clear && !allowClear) { done(false, { erasedOwn: true, presses: wiped.presses }, false); return { agent, pid, sent: false, deferred: true, erasedOwn: true, why: `its box was cleared of the bus's own text; a fresh restart is due (${decision.why}) and this run already typed one - left for the next turn boundary`, ...seen, ...said } }
 	}
 	let text = NUDGE, clearTyped = false
+	// ASKED AGAIN, last thing before the /clear: a relay's letter may have landed since, while the screen was read or a box erased
+	if (decision.clear) { decision = freshDecision(agent, cfg, turn, { ...fresh, root }); said.freshWhy = decision.why }
 	if (decision.clear) {
 		const c = clearFresh(pid, lookup, send, confirmMs)
 		clearTyped = c.typed
@@ -1630,16 +1650,16 @@ async function main() {
 			if (pid === self) continue          // never ring your own session
 			// Nobody else looks again if everyone is asleep. It claims per agent, so a second one ends at once.
 			const keepLooking = () => { try { spawn(process.execPath, [fileURLToPath(import.meta.url), "--root", root, "--agent", agent, "--until-rung"], { detached: true, stdio: "ignore" }).unref() } catch {} }
-			if (!has("--dry-run") && Date.now() > budgetEnds) { keepLooking(); results.push({ agent, pid, sent: false, why: "left for the ring that keeps looking: this run's time went on an earlier ring" }); continue }
+			if (!has("--dry-run") && Date.now() > budgetEnds) { keepLooking(); results.push({ agent, pid, sent: false, looking: true, why: "left for the ring that keeps looking: this run's time went on an earlier ring" }); continue }
 			let looking = false
 			const r = wakeAgent(root, agent, pid, { dryRun: has("--dry-run"), wins, turn: readTurn(pid, lookup), cfg, lookup, allowClear: clearsLeft > 0, onTyping: () => { looking = true; keepLooking() } })
 			if (r.clearTyped) clearsLeft--
-			results.push(r)
-			if ((r.notAtRest || r.ringing) && !looking && !has("--dry-run")) keepLooking()
+			if ((r.notAtRest || r.ringing) && !looking && !has("--dry-run")) { looking = true; keepLooking() }
+			results.push(looking ? { ...r, looking } : r)   // `looking`: one was left to look again (relay.mjs reads it, not to start a second)
 		}
 	}
 	// A dry run reports rule 7 for every listed agent, mail or not (freshReport, A66). A real run does not: it rings.
-	const report = has("--dry-run") ? freshReport(cfg, state.agents, (pid) => readTurn(pid, lookup)) : []
+	const report = has("--dry-run") ? freshReport(cfg, state.agents, (pid) => readTurn(pid, lookup), { root }) : []
 	if (has("--json")) console.log(JSON.stringify({ root, results, ...(has("--dry-run") ? { fresh: report } : {}) }))
 	else {
 		if (!results.length) console.log("wake: nothing is waiting for anyone else")

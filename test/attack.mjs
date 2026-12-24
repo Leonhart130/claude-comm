@@ -8056,7 +8056,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	for (const a of AG) mkdirSync(join(r129, a), { recursive: true })
 	mkdirSync(join(r129, ".comm"), { recursive: true })
 	writeFileSync(join(r129, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", ...Object.fromEntries(AG.map((a) => [a, a])) },
-		notify: ["sh", "-c", 'printf "%s\n" "$1" >> "$0"', told129] }))
+		box: { retryMs: 200 }, notify: ["sh", "-c", 'printf "%s\n" "$1" >> "$0"', told129] }))
 	execFileSync("node", [join(PKG, "install.mjs"), r129], { stdio: "pipe" })
 	const rel129 = join(r129, ".comm", "relay"); mkdirSync(rel129, { recursive: true })
 	const rec129 = (a) => join(rel129, `${a}.json`), read129 = (a) => { try { return JSON.parse(readFileSync(rec129(a), "utf8")) } catch { return {} } }
@@ -8085,8 +8085,8 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	// exchange-bell. Nothing here reads its cwd: `sessionLives` is the pid and its argv0 (`relay.mjs:169`), and outside r129 it is what it was.
 	const cwd129 = mkdtempSync(join(tmpdir(), "comm-attack-sess-"))
 	atExit(() => { try { rmSync(cwd129, { recursive: true, force: true }) } catch {} })
-	const sess = spawn(fakeClaude, ["-e", "setTimeout(()=>{},120000)"], { stdio: "ignore", cwd: cwd129 }); kids129.push(sess)
-	const watcherOf = (path) => { const k = spawn(process.execPath, ["-e", "setTimeout(()=>{},120000)", "--", "--after-turn", path], { stdio: "ignore" }); kids129.push(k); return k }
+	const sess = spawn(fakeClaude, ["-e", "setTimeout(()=>{},240000)"], { stdio: "ignore", cwd: cwd129 }); kids129.push(sess)
+	const watcherOf = (path) => { const k = spawn(process.execPath, ["-e", "setTimeout(()=>{},240000)", "--", "--after-turn", path], { stdio: "ignore" }); kids129.push(k); return k }
 	const armedLive = (k) => { try { return readFileSync(`/proc/${k.pid}/cmdline`, "utf8").includes("--after-turn") } catch { return false } }
 	const reap = () => spawnSync(process.execPath, [R129, "--reap", r129], { encoding: "utf8", env: env129, timeout: 30000 })
 	const orphanRec = (a, more = {}) => writeFileSync(rec129(a), JSON.stringify({ agent: a, session: sess.pid, window: 20, armed_at: ago(60_000), relay_pid: deadPid, relayed: null, ...more }))
@@ -8101,7 +8101,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		writeFileSync(rec129(a), JSON.stringify({ agent: a, session: sess.pid, cwd: join(r129, a), window: 9, sock: "/nonexistent", transcript: tx,
 			armed_offset: 0, say: "resume", guards, armed_at: at, relay_pid: null, relayed: null }))
 		const efd = openSync(join(rel129, `${a}.err`), "w")
-		const w = spawnSync(process.execPath, [R129, "--after-turn", rec129(a)], { stdio: ["ignore", "ignore", efd], env: env129, timeout: 20000 })
+		const w = spawnSync(process.execPath, [R129, "--after-turn", rec129(a)], { stdio: ["ignore", "ignore", efd], env: env129, timeout: 40000 })
 		closeSync(efd)
 		w.armedAt = at
 		return w
@@ -8301,11 +8301,20 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	for (const u = Date.now() + 15000; Date.now() < u && read129("stubother").relayed !== false; nap(50)) {}
 	legs.stubRecycled = read129("stubother").relayed === false
 	legs.stubLive = read129("stublive").relayed === null && armedLive(stubLiveK)
+	// NOTHING THIS ARM STARTED OUTLIVES IT: a reaper still ringing, or a ring left looking (`--until-rung`), lost its stand-in kitten with the arm's
+	// folder and called the next one on PATH, the owner's real kitty (CHECK-2 F9). Each is waited for, by pid, 40 s at most; the config's retryMs
+	// of 200 ms is why a ring left looking ends here ("the session is gone" at its first look).
+	const roots129 = [r129, realpathSync(r129)]
+	const left129 = () => readdirSync("/proc").filter((d) => /^\d+$/.test(d) && Number(d) !== process.pid).map((d) => { try { return readFileSync(`/proc/${d}/cmdline`, "utf8").split("\0").join(" ") } catch { return "" } })
+		.filter((c) => /(relay|wake)\.mjs/.test(c) && roots129.some((x) => c.includes(x)))
+	for (const u = Date.now() + 40000; Date.now() < u && left129().length; nap(100)) {}
+	const outlived = left129()
+	legs.nothingOutlivesIt = outlived.length === 0
 	// the stand-in was the kitten asked, whenever a socket was there to ask about (none on a machine with no kitty)
 	legs.hermetic = (() => { let socks = []; try { socks = readdirSync("/tmp").filter((f) => /^kitty-\d+$/.test(f)) } catch {} try { return !socks.length || readFileSync(kittenLog129, "utf8").includes(" ls") } catch { return false } })()
 	check("A129 a relay's watcher that dies says so - a throw ends its record as a refusal, its stack kept, the owner told - and one gone without a word is reaped from any Stop: the record, the owner, the leader's letter, once",
 		Object.values(legs).every(Boolean),
-		Object.entries(legs).map(([k, v]) => `${k}=${v}`).join("; ") + `; watcher exit ${w.status}`)
+		Object.entries(legs).map(([k, v]) => `${k}=${v}`).join("; ") + `; watcher exit ${w.status}${outlived.length ? `; still alive after 40 s: ${outlived.join(" | ").slice(0, 300)}` : ""}`)
 	// its fake watchers carry `--after-turn` in /proc: gone before any later arm looks
 	for (const k of kids129) try { k.kill("SIGKILL") } catch {}
 	process.env.PATH = path0_129
@@ -18394,6 +18403,10 @@ console.log(JSON.stringify(out))
 // file is back 3 s after the first red read (relayed), `red` never (refused once, its letter and its ring), both for the leader AND an expert; `turn` a turn taken during the wait
 // (cancelled, nobody woken); `woke3` three wakes within the hour in the record before (not woken), `wokeOld` one of them two hours old and `wokeRelayed` a relay since (woken);
 // `busy` mid-turn at its refusal (its Stop says it, no letter); `typed` somebody's words in the box (the letter never carries them). A second Stop after the letter says nothing.
+// Its correction (CHECK-2): `redCold` a cold, big agent in "freshRestart" is rung with the ordinary doorbell, by the relay and by a colleague's send, never cleared - `coldPlain`, the same
+// agent with an ordinary letter, is; `noWindow` kitty answers nothing at the ring (one ring is left looking, it rings later); `waitGreen` a guard red after a wait for the box, green 3 s
+// later; `noClear` a refusal while the relay holds the keyboard; `gone` the session exits at the /clear (no letter); `turnClosed` a turn taken and ENDED during the wait (letter and ring),
+// `turn` one still running (its Stop says it); `woke2` the third letter says it is the last; its printed `dismiss` runs from the expert's folder and takes that letter alone.
 // NO REAL WINDOW: this arm RINGS. Each world's kitten stands first on its PATH and answers that world alone; behind it, for the whole block, window tools that log and fail - whatever
 // loses its world's PATH reaches those, never the owner's, and their log stays empty (the control: one call made here is in it).
 {
@@ -18417,7 +18430,7 @@ console.log(JSON.stringify(out))
 	function kitten195() {
 		const fs = require("fs"), a = process.argv.slice(2), D = process.argv[1].replace(/\/fakebin\/kitten$/, ""), w = JSON.parse(fs.readFileSync(D + "/win.json", "utf8"))
 		if (a[2] !== "unix:" + w.sock) process.exit(1)
-		if (a[3] === "ls") { process.stdout.write(fs.readFileSync(D + "/ls.json", "utf8")); process.exit(0) }
+		if (a[3] === "ls") { if (fs.existsSync(D + "/deaf")) process.exit(1); process.stdout.write(fs.readFileSync(D + "/ls.json", "utf8")); process.exit(0) }
 		const rule = "\x1b[38:2:136:136:136m" + "─".repeat(60) + "\x1b[39m"
 		if (a[3] === "get-text") { process.stdout.write("\r\n\r\n" + rule + "\r\n\x1b[m❯ " + (w.line || "\x1b[22;2mTry \"fake\"\x1b[22m") + "\r\n" + rule + "\r\n  ⏵⏵ fake session\r\n"); process.exit(0) }
 		if (a[3] !== "send-text") process.exit(1)
@@ -18426,7 +18439,9 @@ console.log(JSON.stringify(out))
 		if (t !== "\r") w.line = t === "\x15" ? "" : w.line + t
 		else {
 			const entry = JSON.parse(fs.readFileSync(w.reg, "utf8")), row = (content) => JSON.stringify({ type: "user", timestamp: new Date().toISOString(), message: { role: "user", content } }) + "\n"
-			if (w.line === "/clear" && !w.stuck) fs.writeFileSync(w.reg, JSON.stringify({ ...entry, transcript: w.tx2, source: "clear" }))
+			if (w.line === "/clear" && w.die) process.kill(entry.pid, "SIGKILL")
+			else if (w.line === "/clear" && w.swallow) {}
+			else if (w.line === "/clear" && !w.stuck) fs.writeFileSync(w.reg, JSON.stringify({ ...entry, transcript: w.tx2, source: "clear" }))
 			else fs.appendFileSync(entry.transcript, row(w.line))
 			w.line = ""
 		}
@@ -18451,13 +18466,16 @@ console.log(JSON.stringify(out))
 	const readJ = (p) => { try { return JSON.parse(readFileSync(p, "utf8")) } catch { return {} } }
 	const txt = (p) => { try { return readFileSync(p, "utf8") } catch { return "" } }
 	const row195 = (p, r) => appendFileSync(p, JSON.stringify({ timestamp: new Date().toISOString(), ...r }) + "\n")
-	const SC195 = { greenLeader: "leader", greenApp: "app", redLeader: "leader", redApp: "app", turn: "app", woke3: "app", wokeOld: "app", wokeRelayed: "app", busy: "app", typed: "app" }
+	const SC195 = { greenLeader: "leader", greenApp: "app", redLeader: "leader", redApp: "app", turn: "app", woke3: "app", wokeOld: "app", wokeRelayed: "app", busy: "app", typed: "app",
+		turnClosed: "app", woke2: "app", waitGreen: "app", noClear: "app", gone: "app", redCold: "app", coldPlain: "app", noWindow: "app" }
+	const COLD = /^(redCold|coldPlain)$/, LONG = /^(waitGreen|noWindow)$/
 	const W = {}
 	for (const [k, agent] of Object.entries(SC195)) {
 		if (!ksock) break
 		const D = join(r195, k), P = join(D, "p"), dir = agent === "leader" ? P : join(P, "app")
 		for (const x of [join(P, "app"), join(P, ".comm", "relay"), join(D, "fakebin"), join(D, "rt", "claude-comm", "sessions")]) mkdirSync(x, { recursive: true })
-		writeFileSync(join(P, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" }, box: { retryMs: 200, notifyAfterMs: 600000, maxMs: 1500 },
+		writeFileSync(join(P, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" }, box: { retryMs: 200, notifyAfterMs: 600000, maxMs: LONG.test(k) ? 120000 : 1500 },
+			...(COLD.test(k) ? { freshRestart: ["app"] } : {}), ...(/^(wokeRelayed|coldPlain)$/.test(k) ? { reopen: { app: { say: SAY } } } : {}),
 			notify: ["sh", "-c", 'printf "%s\n" "$1" >> "$0"', join(D, "told.txt")], relay: { [agent]: { say: SAY, guard: "echo x >> runs; test -f HANDOFF.md" } } }))
 		execFileSync("node", [join(PKG, "install.mjs"), P], { stdio: "pipe" })
 		writeFileSync(join(dir, "HANDOFF.md"), "written\n")
@@ -18470,19 +18488,22 @@ console.log(JSON.stringify(out))
 		for (const u = Date.now() + 10000; Date.now() < u && !s.pid; nap195(20)) s.pid = Number(txt(join(s.D, "ready"))) || 0
 		s.reg = join(s.D, "rt", "claude-comm", "sessions", `${s.pid}.json`)
 		writeFileSync(s.reg, JSON.stringify({ v: 1, pid: s.pid, start: reg195.startTimeOf(s.pid), boot: reg195.bootId(), transcript: s.tx, agent: s.agent, source: "startup", at: stamp(0) }))
-		writeFileSync(join(s.D, "win.json"), JSON.stringify({ sock: ksock, reg: s.reg, tx2: s.tx2, line: s.k === "typed" ? SECRET : "", stuck: s.k === "busy" }))
+		writeFileSync(join(s.D, "win.json"), JSON.stringify({ sock: ksock, reg: s.reg, tx2: s.tx2, line: /^(typed|waitGreen)$/.test(s.k) ? SECRET : "", stuck: s.k === "busy", swallow: s.k === "noClear", die: s.k === "gone" }))
 		writeFileSync(join(s.D, "ls.json"), JSON.stringify([{ id: 1, tabs: [{ id: 1, windows: [{ id: 7, pid: 1, in_alternate_screen: true, foreground_processes: [{ pid: s.pid }], user_vars: {} }] }] }]))
+		// a COLD, BIG last call, 70 min old: what rule 7 restarts fresh
+		if (COLD.test(s.k)) row195(s.tx, { type: "assistant", timestamp: stamp(4200000), message: { role: "assistant", model: "claude-opus-5", stop_reason: "end_turn", usage: { cache_read_input_tokens: 350000 }, content: [{ type: "text", text: "earlier" }] } })
 		row195(s.tx, { type: "user", message: { role: "user", content: "hand over" } })
 		row195(s.tx, { type: "assistant", message: { role: "assistant", model: "claude-opus-5", stop_reason: "tool_use", content: [{ type: "tool_use", id: "t1", name: "Bash", input: {} }] } })
 		// the record of the relay before: what a new arming carries over of its wakes
 		const recent = [stamp(600000), stamp(1200000), stamp(1800000)]
-		if (/^woke/.test(s.k)) writeFileSync(s.rec, JSON.stringify({ agent: s.agent, armed_at: stamp(3000000), ended_at: stamp(600000), relayed: s.k === "wokeRelayed", woken: s.k === "wokeOld" ? [recent[0], recent[1], stamp(7200000)] : recent }))
-		writeFileSync(join(s.D, "job"), JSON.stringify({ argv: [process.execPath, join(s.P, ".comm", "bin", "relay.mjs")], cwd: s.dir, env: s.env }))
+		if (/^woke/.test(s.k)) writeFileSync(s.rec, JSON.stringify({ agent: s.agent, armed_at: stamp(3000000), ended_at: stamp(600000), relayed: s.k === "wokeRelayed", woken: s.k === "wokeOld" ? [recent[0], recent[1], stamp(7200000)] : s.k === "woke2" ? recent.slice(0, 2) : recent }))
+		if (s.k !== "coldPlain") writeFileSync(join(s.D, "job"), JSON.stringify({ argv: [process.execPath, join(s.P, ".comm", "bin", "relay.mjs")], cwd: s.dir, env: s.env }))
 	}
-	for (const s of Object.values(W)) {
+	const armed = () => Object.values(W).filter((s) => s.k !== "coldPlain")
+	for (const s of armed()) {
 		for (const u = Date.now() + 30000; Date.now() < u && !existsSync(join(s.D, "out")); nap195(20)) {}
 		s.armed = readJ(join(s.D, "out"))
-		if (!["greenLeader", "greenApp", "redLeader", "redApp", "turn", "woke3", "wokeOld", "wokeRelayed"].includes(s.k)) continue
+		if (["busy", "typed", "waitGreen", "noClear", "gone"].includes(s.k)) continue
 		rmSync(join(s.dir, "HANDOFF.md"), { force: true })   // the arming passed: only the read at the relay's moment sees it gone
 	}
 	for (const s of Object.values(W)) {
@@ -18490,12 +18511,22 @@ console.log(JSON.stringify(out))
 		row195(s.tx, { type: "system", subtype: "stop_hook_summary" })
 		row195(s.tx, { type: "system", subtype: "turn_duration" })
 	}
-	const done = (s) => { const r = readJ(s.rec); return r.relayed === true || (r.relayed === false && !!r.ended_at && r.relay_pid === null && (!r.refused || !!r.woke_agent)) }
-	for (const u = Date.now() + 45000; Date.now() < u && Object.values(W).some((s) => s.pid && !done(s)); nap195(100)) {
-		for (const s of Object.values(W)) {
+	// ended: its record says so AND its watcher and keeper are gone, so what they do after the record (the letter, the ring) is done
+	const done = (s) => { const r = readJ(s.rec); return (r.relayed === true || (r.relayed === false && !!r.ended_at && r.relay_pid === null)) && !mine195().some((p) => txt(`/proc/${p}/cmdline`).includes(`${s.rec}`)) }
+	const setLine = (s, line) => writeFileSync(join(s.D, "win.json"), JSON.stringify({ ...readJ(join(s.D, "win.json")), line }))
+	const turnRows = (s, closed) => {
+		row195(s.tx, { type: "user", message: { role: "user", content: "a person answers here" } })
+		row195(s.tx, { type: "assistant", message: { role: "assistant", model: "claude-opus-5", stop_reason: closed ? "end_turn" : "tool_use", content: [closed ? { type: "text", text: "ok" } : { type: "tool_use", id: "t2", name: "Bash", input: {} }] } })
+		if (closed) for (const subtype of ["stop_hook_summary", "turn_duration"]) row195(s.tx, { type: "system", subtype })
+	}
+	for (const u = Date.now() + 45000; Date.now() < u && armed().some((s) => s.pid && !done(s)); nap195(100)) {
+		for (const s of armed()) {
+			// somebody's words are wiped from the box by their author, and the guard's file goes at the same moment: red at the read after the wait
+			if (s.k === "waitGreen" && !s.freed && readJ(s.rec).box_wait_since) { s.freed = true; rmSync(join(s.dir, "HANDOFF.md"), { force: true }); setLine(s, "") }
 			if (s.acted || !readJ(s.rec).guard_read_again) continue
-			if (/^green/.test(s.k)) { s.acted = true; s.backAt = Date.now() + 3000 }
-			if (s.k === "turn") { s.acted = true; row195(s.tx, { type: "user", message: { role: "user", content: "a person answers here" } }); row195(s.tx, { type: "assistant", message: { role: "assistant", model: "claude-opus-5", stop_reason: "end_turn", content: [{ type: "text", text: "ok" }] } }) }
+			if (/^(green|waitGreen)/.test(s.k)) { s.acted = true; s.backAt = Date.now() + 3000 }
+			if (s.k === "turn" || s.k === "turnClosed") { s.acted = true; turnRows(s, s.k === "turnClosed") }
+			if (s.k === "noWindow") { s.acted = true; writeFileSync(join(s.D, "deaf"), "") }
 		}
 		for (const s of Object.values(W)) if (s.backAt && Date.now() >= s.backAt) { writeFileSync(join(s.dir, "HANDOFF.md"), "written\n"); s.backAt = 0 }
 	}
@@ -18505,12 +18536,15 @@ console.log(JSON.stringify(out))
 	const letter = (k) => (W[k] ? txt(W[k].rec.replace(/\.json$/, ".refused.md")) : "")
 	const told = (k) => (W[k] ? txt(join(W[k].D, "told.txt")).split("\n").filter(Boolean) : [])
 	const runs = (k) => (W[k] ? txt(join(W[k].dir, "runs")).split("\n").filter(Boolean).length : 0)
-	const woken = (k) => { const l = mail(k); return l.length === 1 && l[0].from === "relay.mjs" && l[0].to === W[k].agent && l[0].kind === "blocked" && l[0].refPath === `.comm/relay/${W[k].agent}.refused.md` &&
+	const woken = (k) => { const l = mail(k); return l.length === 1 && l[0].from === "relay.mjs" && l[0].to === W[k].agent && l[0].kind === "fyi" && l[0].refPath === `.comm/relay/${W[k].agent}.refused.md` &&
 		letter(k).includes(rec(k).armed_at) && !!rec(k).told_at && rec(k).woke_agent === "sent" }
 	const rung = (k) => keys(k) === `${wk195.NUDGE}\r`
 	const stop = (k) => spawnSync(process.execPath, [join(W[k].P, ".comm", "bin", "comm.mjs"), "hook", "stop", "--agent-root", W[k].dir], { cwd: W[k].dir, env: W[k].env, encoding: "utf8", timeout: 10000,
 		input: JSON.stringify({ hook_event_name: "Stop", stop_hook_active: false, transcript_path: W[k].tx }) }).stdout || ""
-	const ready195 = Object.keys(W).length === Object.keys(SC195).length && Object.values(W).every((s) => s.pid && s.armed.s === 0 && /relay: armed/.test(s.armed.o || ""))
+	const ready195 = Object.keys(W).length === Object.keys(SC195).length && Object.values(W).every((s) => s.pid && (s.k === "coldPlain" || (s.armed.s === 0 && /relay: armed/.test(s.armed.o || ""))))
+	const run195 = (k, tool, ...args) => spawnSync(process.execPath, [join(W[k].P, ".comm", "bin", `${tool}.mjs`), ...args], { cwd: W[k].P, env: W[k].env, encoding: "utf8", timeout: 20000 })
+	const sendApp = (k) => { writeFileSync(join(W[k].P, "app", "brief.md"), "b\n"); return run195(k, "comm", "send", "app", "--ref", "brief.md") }
+	const wakeApp = (k, ...more) => { try { return JSON.parse(run195(k, "wake", "--root", W[k].P, "--agent", "app", "--json", ...more).stdout) } catch { return {} } }
 	const ok = {}
 	if (ready195) {
 		for (const [k, n] of [["greenLeader", "Leader"], ["greenApp", "Expert"]]) ok[`aGuardGreenAgain3sLaterRelaysThe${n}`] = rec(k).relayed === true && runs(k) === 3 && keys(k) === `/clear\r${SAY}\r` && mail(k).length === 0 && !rec(k).woke_agent
@@ -18521,19 +18555,69 @@ console.log(JSON.stringify(out))
 			const s1 = stop(k), s2 = stop(k)
 			ok[`the${n}IsToldOnce`] = s1.includes(".refused.md") && !/RELAY DID NOT HAPPEN/.test(s1 + s2) && s2.trim() === ""
 		}
-		ok.aTurnTakenWhileItWaitedCancelsAndWakesNobody = rec("turn").relayed === false && /took a turn while the relay waited to read its guard again/.test(rec("turn").cancelled || "") && mail("turn").length === 0 && keys("turn") === ""
+		ok.aTurnStillRunningIsLeftToItsStop = rec("turn").relayed === false && /took a turn while the relay waited to read its guard again/.test(rec("turn").cancelled || "") && mail("turn").length === 0 && keys("turn") === "" && /mid-turn/.test(rec("turn").woke_agent || "") && !rec("turn").told_at
+		ok.andThatTurnsStopSaysIt = stop("turn").includes("YOUR RELAY DID NOT HAPPEN")
+		ok.aTurnAlreadyEndedGetsTheLetterAndTheRing = woken("turnClosed") && rung("turnClosed") && /took a turn/.test(rec("turnClosed").cancelled || "") && letter("turnClosed").startsWith("# Your relay was cancelled")
 		ok.threeWakesWithinTheHourAreTheBound = rec("woke3").relayed === false && mail("woke3").length === 0 && keys("woke3") === "" && /3 times within the hour/.test(rec("woke3").woke_agent || "") && told("woke3").length === 1
 		ok.aWakeOverAnHourOldDoesNotCount = woken("wokeOld") && rung("wokeOld") && (rec("wokeOld").woken || []).length === 3
 		ok.aRelaySinceStartsTheCountAgain = woken("wokeRelayed") && rung("wokeRelayed") && (rec("wokeRelayed").woken || []).length === 1
 		ok.aSessionMidTurnIsLeftToItsStop = rec("busy").relayed === false && /clear not confirmed/.test(rec("busy").refused || "") && /mid-turn/.test(rec("busy").woke_agent || "") && mail("busy").length === 0 && !rec("busy").told_at && keys("busy") === "/clear\r"
+		for (const k of ["redLeader", "wokeOld"]) ok[`aRingThatLandedIsSaidRung_${k}`] = rec(k).ring === "rung"
+		ok.aRingAlreadyLookedForStartsNoSecond = woken("typed") && rec("typed").ring === "looked for: its ring left one looking"
+		// NOBODY TO RING NOW: the letter once, one ring left looking - and it rings once kitty answers again
+		const deaf = W.noWindow ? join(W.noWindow.D, "deaf") : ""
+		ok.aRingThatFailedIsLookedFor = woken("noWindow") && /^looked for: not rung \(.*no kitty window.*one started here$/.test(rec("noWindow").ring || "") && (rec("noWindow").woken || []).length === 1 && keys("noWindow") === "" && existsSync(deaf)
+		rmSync(deaf, { force: true })
+		for (const u = Date.now() + 15000; Date.now() < u && !rung("noWindow"); nap195(100)) {}
+		ok.andItRingsOnceKittyAnswers = rung("noWindow") && mail("noWindow").length === 1
+		ok.theThirdLetterSaysItIsTheLast = woken("woke2") && /last such letter within the hour/.test(letter("woke2")) && !/last such letter/.test(letter("redApp"))
+		ok.aGuardRedAfterTheBoxWaitIsReadAgain = rec("waitGreen").relayed === true && !!rec("waitGreen").box_wait_since && runs("waitGreen") === 4 && keys("waitGreen") === `/clear\r${SAY}\r`
+		ok.theRingIsNotHeldOffByItsOwnRelay = rec("noClear").relayed === false && /clear not confirmed/.test(rec("noClear").refused || "") && rec("noClear").ring === "rung" && keys("noClear") === `/clear\r${wk195.NUDGE}\r`
+		ok.aSessionGoneGetsNoLetter = rec("gone").relayed === false && /clear not confirmed/.test(rec("gone").refused || "") && keys("gone") === "/clear\r" && mail("gone").length === 0 && letter("gone") === "" && !rec("gone").woke_agent
+		// THE PRINTED COMMAND, as printed, from the expert's folder, with a brief that landed since
+		const cmd = /(node [^()]*?dismiss[^()]*?)\)/.exec(letter("wokeOld"))
+		const sent = sendApp("wokeOld"), two = mail("wokeOld").length
+		const ran = cmd ? spawnSync("sh", ["-c", cmd[1]], { cwd: W.wokeOld.dir, env: W.wokeOld.env, encoding: "utf8", timeout: 10000 }) : null
+		ok.itsDismissRunsFromItsFolderAndTakesOursAlone = sent.status === 0 && two === 2 && ran?.status === 0 && mail("wokeOld").length === 1 && mail("wokeOld")[0].from === "leader"
+		// F1: the letter waits, so no ring clears - the relay's own (above its keys), then a colleague's send; the reason is where rule 7 says its others
+		ok.aColdAgentsRefusedRelayIsRungNeverCleared = woken("redCold") && rung("redCold")
+		row195(W.redCold.tx, { type: "system", subtype: "turn_duration" })
+		rmSync(join(W.redCold.P, ".comm", "wake", "app.json"), { force: true })
+		const colleague = sendApp("redCold"), dry = wakeApp("redCold", "--dry-run")
+		ok.theReasonIsSaidByADryRun = (dry.fresh || []).length === 1 && dry.fresh[0].clear === false && /a letter from relay\.mjs waits in its inbox/.test(dry.fresh[0].why)
+		wakeApp("redCold")
+		ok.aColleaguesRingDoesNotClearItEither = colleague.status === 0 && keys("redCold") === `${wk195.NUDGE}\r`.repeat(2)
+		// THE CONTROL: the same cold agent, an ordinary letter - cleared, then rung
+		const plain = sendApp("coldPlain"), dry2 = wakeApp("coldPlain", "--dry-run"), opens = () => run195("coldPlain", "reopen", "app", "--dry-run").stdout || ""
+		const asked = opens()
+		wakeApp("coldPlain")
+		ok.theSameColdAgentWithAnOrdinaryLetterIsCleared = plain.status === 0 && dry2.fresh?.[0]?.clear === true && keys("coldPlain") === `/clear\r${wk195.FRESH_NUDGE}\r`
+		// F5: the letter asks no opening; the control, an ordinary letter does
+		ok.theLetterOpensNobody = mail("wokeRelayed").length === 1 && /asks anything \(an fyi asks nothing\)/.test(run195("wokeRelayed", "reopen", "app", "--dry-run").stdout || "") && !!asked && !/asks anything/.test(asked)
+		// an inbox nobody can read: no /clear (the control: the same call over no inbox at all)
+		const cold = { state: "idle", call: { at: Date.now() - 4200000, context: 350000 } }, opted = { freshRestart: ["app"] }, U = join(r195, "unreadable")
+		mkdirSync(join(U, ".comm", "inbox"), { recursive: true })
+		const before = wk195.freshDecision("app", opted, cold, { root: U })
+		writeFileSync(join(U, ".comm", "inbox", "app"), "not a folder")
+		const shut = wk195.freshDecision("app", opted, cold, { root: U })
+		ok.anInboxNobodyCanReadMeansNoClear = before.clear === true && shut.clear === false && /cannot be read/.test(shut.why)
+		// a relay's letter that lands while the screen is read: asked again before the /clear (stand-ins, no process)
+		const H = join(r195, "late"), typed = []
+		let line = "", looks = 0
+		mkdirSync(join(H, ".comm", "inbox", "app"), { recursive: true })
+		wk195.wakeAgent(H, "app", 999999999, { cfg: opted, turn: cold, wins: [{ sock: join(H, "sock"), id: 7, shellPid: 999999998, alt: true, fg: [999999999] }], lookup: () => ({ ok: true, transcript: join(H, "t") }),
+			confirmMs: 100, sendText: (w, t) => { typed.push(t); line = t === "\r" ? "" : line + t; return { status: 0 } },
+			screen: () => { if (!looks++) writeFileSync(join(H, ".comm", "inbox", "app", "l.json"), JSON.stringify({ from: "relay.mjs" })); return line ? { ok: false, typed: true, text: line, rows: 1 } : { ok: true } } })
+		ok.aLetterLandedDuringTheLookIsSeen = typed.join("") === `${wk195.NUDGE}\r`
 		ok.noWindowToolPastItsStandIn = txt(blockLog) === "kitten control-195\n"
 		ok.theLetterNeverCarriesWhatIsInTheBox = woken("typed") && letter("typed").includes("du texte est sur sa ligne de saisie") && !letter("typed").includes(SECRET) && !JSON.stringify(mail("typed")).includes(SECRET) && (rec("typed").refused || "").includes(SECRET) && keys("typed") === ""
 	}
-	check("A195 a relay refused wakes its own agent - leader or expert - with a letter and a ring, once, bounded, never for a turn taken; a red guard is read once more before the refusal",
+	check("A195 a relay refused wakes its own agent - leader or expert - with a letter and a ring, once, bounded, never restarted fresh, looked for when the ring fails; a red guard is read once more before the refusal",
 		ready195 && Object.values(ok).every(Boolean),
 		!ready195 ? `NOT ARMED: ${ksock ? "" : "no /tmp/kitty-* socket name to borrow; "}${Object.values(W).map((s) => `${s.k}: ${s.pid ? "" : "no session "}${s.armed?.s} ${String(s.armed?.e || "").slice(0, 120)}`).join(" | ")}`
-		: `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join("; ")}; ${Object.keys(W).filter((k) => k !== "greenLeader").map((k) => `${k}: ${rec(k).relayed} ${String(rec(k).refused || rec(k).cancelled || "").slice(0, 60)} [${rec(k).woke_agent || "-"}] keys ${JSON.stringify(keys(k).slice(0, 12))}`).join(" | ")}`)
-	for (const p of mine195()) try { process.kill(p, "SIGKILL") } catch {}
+		: `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join("; ")}; ${Object.keys(W).filter((k) => k !== "greenLeader" && !Object.values(ok).every(Boolean)).map((k) => `${k}: ${rec(k).relayed} ${String(rec(k).refused || rec(k).cancelled || "").slice(0, 60)} [${rec(k).woke_agent || "-"}] ${rec(k).ring || "-"} keys ${JSON.stringify(keys(k).slice(0, 12))}`).join(" | ")}`)
+	// nothing outlives it (a ring left looking would lose its stand-in with the folder): killed, then waited for
+	for (const u = Date.now() + 10000; Date.now() < u && mine195().length; nap195(100)) for (const p of mine195()) try { process.kill(p, "SIGKILL") } catch {}
 	process.env.PATH = path0_195
 }
 
