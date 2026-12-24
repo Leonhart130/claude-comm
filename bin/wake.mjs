@@ -276,9 +276,10 @@ export function rowVerdict(r) {
 	// hours (work 10-11 and 10-24, deneb 10-11). It decides nothing; the row before it does - the closed turn,
 	// or the turn the compaction cut into. FINDINGS.md#compacted-at-rest
 	// A ROW CLAUDE CODE SHOWS AND OPENS NO TURN FOR decides nothing either: the row before it does (work, 2026-12-24: the notice of an agent "waiting on its own
-	// background work" was the last row, it read busy, and nothing rang that agent). The runtime marks such a row `queueTranscriptOnly`: 624 notices and 26
-	// reminders of 2 303 transcripts (2.1.331 to 2.1.358) carried it, and none was followed by a reply before another row. The row that opens a turn does not carry
-	// it. A version that writes no mark reads busy, as before. An age is no test: that notice came back every minute. FINDINGS.md#notice-no-turn
+	// background work" was the last row, it read busy, and nothing rang that agent). The runtime marks such a row `queueTranscriptOnly`: on 2 304 transcripts
+	// (2.1.331 to 2.1.358) it was on all 624 notices without `turnOrigin` and on none with it, and no such row was followed by a reply before another row. (The
+	// reminders that carry it are `isMeta` and decided nothing already.) A version that writes no mark reads busy, as before. No age test: that notice came back
+	// every minute. FINDINGS.md#notice-no-turn
 	if (r.isCompactSummary || r.queueTranscriptOnly === true) return null
 	const c = r.message?.content, t = textOf(c)
 	if (isInterruption(c, t)) return "idle"

@@ -53,7 +53,7 @@ arrives while an agent answers a notice is delivered in the same turn end, and a
 session.
 
 **An idle agent is rung, never delivered to.** When mail waits for someone else, a `Stop` hook spawns
-`bin/wake.mjs`, and so does the hook after a tool call when it finds a message no hook has looked at (`.comm/wake/looked`,
+`bin/wake.mjs`, and so does the hook after a Bash call (any tool where a relay `at` is set) when it finds another agent's message no hook has looked at (`.comm/wake/looked`,
 `FINDINGS.md#looked-mark`). `wake` types a doorbell into that agent's window so it takes a turn — never into a running
 turn (A62), never onto anybody's words (A98), one typist at a window, and it proves the text left the box (A111-A113). A ring
 refused, or killed with its hook, leaves one `--until-rung` looking again; if the refusal lasts, the owner is told (A114). **Opt-in fresh restart** (A63): with `"freshRestart": ["scribe", "web"]` in `.comm/config.json`, `wake`

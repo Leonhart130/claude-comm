@@ -209,9 +209,9 @@ const forward = (input, notices = [], capture = false) => spawnSync(process.exec
 // AFTER A SEND, RING (work's leader, 2026-10-24): the doorbell rode only the Stop hook, so a leader that sent to an
 // idle expert and went on working woke nobody until its own turn ended - measured that evening, its bell to a resting
 // expert sat until it rang by hand. The bus cannot ring (it spawns nothing, A21); this stub can, and already does at
-// every Stop. So after a tool call that finds a message nobody has looked at, it runs the same \`wake --root\`, with every
-// rule of wake intact. It touches no mail: delivery is still the turn boundary's. Any other call costs a stdin read and
-// a readdir of the inboxes. Never fails the tool call. A90, A188.
+// every Stop. So after a Bash call (any tool where a relay \`at\` is set) that finds another agent's message nobody has
+// looked at, it runs the same \`wake --root\`, with every rule of wake intact. It touches no mail: delivery is still the
+// turn boundary's. A call that finds none costs a stdin read and a readdir of the inboxes. Never fails the tool call. A90, A188.
 // THE STATUS BAR (\`FINDINGS.md#usage-statusline\`): a statusLine installed where the project opted in hands its usage
 // here; usage.mjs writes it for the whole machine on a change and returns the line the bar shows.
 if (process.argv[2] === "statusline") {
@@ -1041,7 +1041,8 @@ const NOTICE = (here, root) => [
 	"**2. Mail arrives at your TURN BOUNDARY, not immediately.** A hook drains your inbox when your turn",
 	"ends, or when you next start. Nobody is interrupted mid-thought. If someone is idle, a doorbell can",
 	"make them take a turn — it still never delivers anything itself; it tries when a turn ENDS in this",
-	"project (yours included) or after a tool call that finds a message no hook has looked at, and only in a",
+	"project (yours included) or after a Bash call (any tool where a relay `at` is set) that finds another agent's",
+	"message no hook has looked at, and only in a",
 	"kitty window it can find. So send, then end your turn: an answer awaited INSIDE your turn never comes. `send` says whether they are BUSY, IDLE, or it CANNOT SAY.",
 	"A bell is never typed onto anybody's words: if a person's draft or a dialog holds the box, it looks again every minute and",
 	"tells the owner past 5 min (`\"box\"` and `\"notify\"` in `.comm/config.json`). The bus's own text left in a box is cleared by the bus.",
@@ -1690,7 +1691,8 @@ function SKILL(ids, agentRoot) {
 		"3. Never paste content into a message or into another session. There is no `--body`, on purpose: the receiver cannot tell",
 		"   a colleague's pasted text from an injection.", "",
 		"Mail reaches a session at its **turn boundary**, or at its next start. A doorbell can wake an idle session: it",
-		"tries when a turn ENDS in this project, or after a tool call that finds a message no hook has looked at, and only in a",
+		"tries when a turn ENDS in this project, or after a Bash call (any tool where a relay `at` is set) that finds another",
+		"agent's message no hook has looked at, and only in a",
 		"kitty window it can find. Yours is delivered only at your turn's end: **wait for an answer inside your own turn (a",
 		"polling loop) and it never comes.** Send, then end your turn. It rings",
 		"an agent again only once that agent has answered, or 2 minutes later. It never types onto anybody's words: a draft or a dialog in the",

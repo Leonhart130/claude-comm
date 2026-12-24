@@ -6673,12 +6673,13 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 
 // A90 — A `send` RINGS AN IDLE RECIPIENT AT ONCE, NOT AT THE SENDER'S TURN END. Work's leader, 2026-10-24: a bell to
 // a resting expert sat until it rang by hand, because the doorbell rode only the sender's Stop hook - a leader that
-// sends and works on wakes nobody. The installed stub now rings after a Bash call that was a `comm.mjs send`. In a
-// fixture installed by the REAL installer, a fake started expert idle in the bench records every byte typed into it;
-// the leader's own stub is handed a PostToolUse payload. A matched pair, ONE variable since review #19 §3-4 - the age of
-// the newest message: the same mail made a minute old, after a `comm.mjs inbox` that names the bus and sends nothing
-// (nothing typed, nothing rung), then a fresh send typed in the form the first version's regex missed (`node $C send`)
-// - the bell must arrive. Registered on Bash for PostToolUse AND PostToolUseFailure (a failing Bash fires only the second).
+// sends and works on wakes nobody. The installed stub now rings after a tool call that finds another agent's message no
+// hook has looked at (A188, since 2026-12-24). In a fixture installed by the REAL installer, a fake started expert idle in
+// the bench records every byte typed into it; the leader's own stub is handed a PostToolUse payload. The quiet leg is a
+// project's FIRST look (no mark yet), where only what was written in the last 5 s rings: the mail made a minute old, after
+// a `comm.mjs inbox` that names the bus and sends nothing (nothing typed, nothing rung). Then a fresh send typed in the
+// form the first version's regex missed (`node $C send`) - the bell must arrive. Registered on Bash for PostToolUse AND
+// PostToolUseFailure (a failing Bash fires only the second).
 {
 	const r90 = mkdtempSync(join(tmpdir(), "comm-attack-postsend-"))
 	const opened90 = []
@@ -18166,7 +18167,8 @@ console.log(JSON.stringify(out))
 
 // A188 — THE HOOK AFTER A TOOL CALL RINGS FOR A MESSAGE NOBODY HAS LOOKED AT, HOWEVER OLD (`FINDINGS.md#looked-mark`). Work, 2026-12-24: two messages sent by a
 // command that went on 20 s were over the 5 s the hook looked back, and nothing rang until the sender's own Stop. A RECORDER stands in for the installed
-// wake.mjs, so this measures what the hook decided (no window, nothing typed): it exits as told, or kills the hook that ran it. ONE VARIABLE per leg.
+// wake.mjs, so this measures what the hook decided (no window, nothing typed): it exits as told, or kills the hook that ran it. ONE VARIABLE per leg. Each leg counts
+// from the look before it, but a defect that changes the mark or the kept try changes the later looks too: the FIRST false leg names it.
 {
 	const r = mkdtempSync(join(tmpdir(), "comm-attack-looked-"))
 	atExit(() => { try { rmSync(r, { recursive: true, force: true }) } catch {} })
@@ -18211,6 +18213,7 @@ console.log(JSON.stringify(out))
 	writeFileSync(mode, "")
 	const afterKill = hook()
 	aged(61_000); const later = hook(), quiet = hook()
+	mkdirSync(wakeDir, { recursive: true })   // a hook that records no look must redden its own leg, not throw here
 	writeFileSync(mark, "{")
 	const garbled = hook(), mended = hook()
 	// nothing can be kept: .comm/wake not writable
