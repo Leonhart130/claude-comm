@@ -18176,8 +18176,8 @@ console.log(JSON.stringify(out))
 	execFileSync("node", [join(PKG, "install.mjs"), r], { stdio: "pipe" })
 	writeFileSync(join(r, "db", "BRIEF.md"), "go\n")
 	const calls = join(r, "calls"), mode = join(r, "mode"), mark = join(r, ".comm", "wake", "looked"), inbox = join(r, ".comm", "inbox", "db")
-	writeFileSync(join(r, ".comm", "bin", "wake.mjs"), `import { appendFileSync, readFileSync } from "node:fs"\nappendFileSync(${JSON.stringify(calls)}, "x")\n` +
-		`let m = ""\ntry { m = readFileSync(${JSON.stringify(mode)}, "utf8") } catch {}\nif (m === "kill") process.kill(process.ppid, "SIGKILL")\nprocess.exit(m === "fail" ? 2 : 0)\n`)
+	writeFileSync(join(r, ".comm", "bin", "wake.mjs"), `import { appendFileSync, readFileSync, writeFileSync } from "node:fs"\nappendFileSync(${JSON.stringify(calls)}, "x")\n` +
+		`let m = ""\ntry { m = readFileSync(${JSON.stringify(mode)}, "utf8") } catch {}\nif (m === "kill") process.kill(process.ppid, "SIGKILL")\nif (m === "drop") writeFileSync(${JSON.stringify(join(inbox, "zz-landed.json"))}, "{}")\nprocess.exit(m === "fail" ? 2 : 0)\n`)
 	const rung = () => { try { return readFileSync(calls, "utf8").length } catch { return 0 } }
 	const env = { ...process.env }; delete env.CLAUDE_COMM_AGENT
 	const marked = () => { try { return JSON.parse(readFileSync(mark, "utf8")) } catch { return [] } }
@@ -18218,6 +18218,11 @@ console.log(JSON.stringify(out))
 	const sent7 = send(7), roOld = hook(), sent8 = send(0), roNew = hook()
 	chmodSync(wakeDir, 0o755)
 	const rwAgain = hook(), rwQuiet = hook()
+	// a message that lands while the wake runs was not rung for: the next call rings (F3)
+	writeFileSync(mode, "drop")
+	const sent9 = send(7), dropping = hook()
+	writeFileSync(mode, "")
+	const afterDrop = hook(), dropQuiet = hook()
 	rmSync(mark, { force: true })
 	for (const f of readdirSync(inbox)) { const t = new Date(Date.now() - 60_000); utimesSync(join(inbox, f), t, t) }
 	const noMarkOld = hook(), baseline = existsSync(mark)
@@ -18230,7 +18235,7 @@ console.log(JSON.stringify(out))
 	const sent5 = send(7), offBus = hook("db", { CLAUDE_COMM_AGENT: "none" })
 	const rang = (x, since) => x.n - since.n
 	const ok = {
-		sends: sent1 && sent2 && sent2b && sent6 && sent7 && sent8 && sent3 && sent4 && sent5,
+		sends: sent1 && sent2 && sent2b && sent6 && sent7 && sent8 && sent9 && sent3 && sent4 && sent5,
 		aLookWithNothingWaitingRingsNothingAndIsRecorded: first.status === 0 && first.n === 0 && madeMark,
 		aMessage7sOldAtTheFirstLookRings: rang(late, first) === 1,
 		whatALookSawIsNotRungAgain: rang(again, late) === 0,
@@ -18242,7 +18247,8 @@ console.log(JSON.stringify(out))
 		aHookKilledDuringItsWakeIsNoLookAndCountsAsAFailure: killed.signal === "SIGKILL" && rang(killed, healedQuiet) === 1 && rang(afterKill, killed) === 0 && rang(later, afterKill) === 1 && rang(quiet, later) === 0,
 		anUnreadableMarkRingsAndIsMended: rang(garbled, quiet) === 1 && rang(mended, garbled) === 0,
 		whereNothingIsKeptOnlyAFreshMessageRings: rang(roOld, mended) === 0 && rang(roNew, roOld) === 1 && rang(rwAgain, roNew) === 1 && rang(rwQuiet, rwAgain) === 0,
-		withNoMarkAnOldMessageIsNotRung: rang(noMarkOld, rwQuiet) === 0 && baseline,
+		aMessageThatLandsDuringTheWakeRingsNext: rang(dropping, rwQuiet) === 1 && rang(afterDrop, dropping) === 1 && rang(dropQuiet, afterDrop) === 0,
+		withNoMarkAnOldMessageIsNotRung: rang(noMarkOld, dropQuiet) === 0 && baseline,
 		withNoMarkAFreshOneIs: rang(noMarkNew, noMarkOld) === 1,
 		theRecipientsOwnLookRingsAndRecordsNothing: rang(ownLook, noMarkNew) === 0 && rang(ownDeclared, ownLook) === 0 && ownRecorded === 0,
 		andTheSendersHookStillRings: rang(theirs, ownDeclared) === 1 && theirRecorded === 1,
@@ -18250,7 +18256,7 @@ console.log(JSON.stringify(out))
 	}
 	check("A188 the hook after a tool call rings for a message no hook has looked at, however long the send's command ran, and a look that did not finish is none",
 		Object.values(ok).every(Boolean), Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ") +
-		`; rings ${[first, late, again, failed, held, held2, newName, newHeld, expired, future, healed, healedQuiet, killed, afterKill, later, quiet, garbled, mended, roOld, roNew, rwAgain, rwQuiet, noMarkOld, noMarkNew, ownLook, ownDeclared, theirs, offBus].map((x) => x.n).join(" ")}`)
+		`; rings ${[first, late, again, failed, held, held2, newName, newHeld, expired, future, healed, healedQuiet, killed, afterKill, later, quiet, garbled, mended, roOld, roNew, rwAgain, rwQuiet, dropping, afterDrop, dropQuiet, noMarkOld, noMarkNew, ownLook, ownDeclared, theirs, offBus].map((x) => x.n).join(" ")}`)
 }
 
 finish(null)
