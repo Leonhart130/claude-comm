@@ -7028,3 +7028,69 @@ is gone. Without those 4: `other` 23 -> 19, every arm, trial and the verdict (UN
 **Same door, not closed here:** a project's OWN SessionStart hooks; the voice tool's (a compacted sub-agent is given its 1 KB rule and the registration is
 rewritten with the same values: nothing is lost); a `/fork` (`source: "fork"`), a whole session in the same folder that takes the agent's mail, before and
 after this. **Not verified:** a sub-agent of a sub-agent, an in-process teammate, whether a field has lost mail.
+
+## `#notice-no-turn` — a notice Claude Code showed and opened no turn read "busy" for ever (2026-12-24)
+
+Reported by work's leader, twice in one day: the last row of an expert's transcript was a `user` row, `<task-notification>`, saying the agent "is waiting on its
+own background work". Claude Code showed it and ran no turn. `rowVerdict` read an unclassified user row as busy, so `wake` answered "mid-turn" and nobody rang:
+five letters held 35 min, then 29 min more. An age is no test: the same notice came back every minute.
+
+**Measured on 2 304 transcripts, 2.1.331 to 2.1.358** (files of 19 MB and more left out): `queueTranscriptOnly: true` was on every `<task-notification>` row
+without `turnOrigin` (624), and on none with it (1 996). 26 `<system-reminder>` rows carried it too; they are `isMeta`, so they already decided nothing: the change is about the notices. No row carrying it was followed by a
+reply before another row.
+In the last 40 days, 0 of 629 notices without `turnOrigin` opened a turn, and 1 990 with it did (9 had another row first). Every row carrying the mark followed a
+closed turn or a compaction summary, never a turn in progress.
+
+⇒ a `user` row with `queueTranscriptOnly === true` decides nothing (`if (r.isCompactSummary || r.queueTranscriptOnly === true) return null`); the row before it does.
+A version that writes no mark reads busy, as before. Every reader of `rowVerdict` changes with it: `wake`'s `turnState` and `sinceArming` (an armed relay or close is
+no longer cancelled by it), `relay.mjs`'s wait for the box, `close.mjs`'s rest check. `exchange-bell`'s "any user row forgets the read" still counts it (loud: one ring
+more), and no such row was seen inside a turn. `who`, `team` and `watch` read the runtime's own status file, not rows. A187.
+
+An agent whose background work still runs now reads idle, so a relay or a fresh restart may `/clear` it. Background agents go on through a `/clear` and report
+into the new session (seen twice, 2026-12-09 and 2026-12-24).
+
+## `#looked-mark` — a send in a command that goes on was never rung (2026-12-24)
+
+Work's leader: two messages were written by a command that ended 20 s later. The hook after a tool call looked for a message younger than 5 s, so it saw none;
+every later call saw none either. Nothing rang and nothing was reopened until the sender's own Stop, minutes later - for a ring as for a reopening.
+
+**The project keeps the names of the messages its last look saw** (`.comm/wake/looked`): a waiting message not in it rings, whoever looked since. No clock is read, so
+a file renamed into the inbox after it was written, a coarse file time, or a clock set back cannot make a message look seen. The hook hears a Bash call, and every
+tool only in a folder whose agent has a relay `at`.
+- **A session's hook never rings for, nor records, its own agent's inbox** (`relay-due`'s `agentOf` says whose it is). `wake` skips the session that runs it, so
+  such a look rang nobody and used the message up: a sub-agent of an idle agent, calling a tool before the sender's hook, left the recipient asleep (found by
+  the review of this change). Off the bus, a session is nobody and records all; where who it is cannot be told, it rings and records nothing.
+- **The mark is written only after `wake` answered** with exit 0. A `wake` that did not (exit 2, or the hook killed at 10 s) is kept before it runs
+  (`.comm/wake/tried`), one time per name, and a name is not asked again for 60 s: a `who` over 5 s cost every tool call of every agent 5 s. One time per name because
+  each hook leaves its own inbox out: with mail waiting for two agents, two hooks try different names, and one shared list was replaced at every call (second review).
+  A new name rings at once, a time in the future is expired, an unreadable record is written over; the file holds the names tried in the last minute. Two hooks
+  writing at once: the last wins, and a name lost is tried once more; so is another hook's after a `wake` that succeeded, which removes the file. Where nothing can
+  be kept, only a message written in the last 5 s rings, as before.
+- Every hook that looks before the first of them has kept its try runs its own `wake` (parallel Bash calls, several agents): N for N, and `wake`'s own rules
+  refuse the later rings.
+- **Accepted price**: while its own message is not yet recorded, a declared agent's hook starts `comm.mjs whoami` at each call it hears: 151 ms a call against 49
+  with no mail at load 8 to 11, 90 against 40 on a quieter machine; for an agent with a relay `at`, that is every tool. It is recorded as soon as a hook of another
+  agent looks, so it lasts only where none runs (a letter sent from a person's shell or by a detached tool, or every `wake` failing), and ends at the latest at the
+  recipient's own turn end. `whoami` has 5 s to answer; past that the hook rings and records nothing.
+- A mark that cannot be read rings everything waiting. With no mark yet (the first look), only what was written in the last 5 s rings, as before, and the look is
+  recorded.
+
+The rules of `wake` are unchanged: a ring `wake` refuses (busy, rate limit, somebody's draft) is not asked again by the hook - the recipient's own Stop, the
+`--until-rung` waiter and the sender's Stop are what remain, as before. A188.
+
+## `#nested-window` — a session started by a session resolved to its parent's window (2026-12-24)
+
+`resolveWindow` walks from a pid up to a window's shell, for a session started through wrappers. It walked through another `claude` too: a `claude -p` started from
+an agent's Bash call resolved to that agent's window, so a ring aimed at it was typed into the agent above (a relay it asked for was already refused: `relay.mjs` turns away a session inside another `claude`).
+Found by the review of this change: a probe's fake session was a child of the leader's shell, and the doorbell landed in the leader's window.
+
+⇒ two processes named `claude` from the pid up to the window's shell, both included: refused, "is running INSIDE window N behind another claude session". The
+same for a pid kitty lists in the foreground (a child keeps its parent's process group). A `claude` above the window's shell is not between. Before it: every
+caller of `resolveWindow` (`wake`, `relay`, `close`, `launch`, `reopen`, `exchange-bell`, the voice typist) and every way this repo starts a session (`launch.mjs`
+and `reopen` run `claude` as a new window's own process, under kitty; `borne` wraps a command, not a session's window; `claude -p` only in `selftest`, which
+resolves none) - none has a session standing under another one that should reach a window. One change: a sub-session calling `launch.mjs` without `--os-window`
+is now refused the split (it could split beside its parent before; with `teams` it was already refused). A189.
+
+Not covered: a session started by another through something that leaves no `claude` between them (a daemon, `setsid`): it has no window to reach either way. Named, not built: the test is argv[0] named `claude`, as in `sessionPid`, so a nested
+session of the form `node …/claude`, which `who` also accepts, still climbs.
+

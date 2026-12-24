@@ -137,17 +137,23 @@ export function windows() {
  * `window.pid` is the SHELL, not the agent — the agent is in `foreground_processes` —
  * so the direct match is against that list. The ancestor walk is the fallback for a
  * session started through wrappers, where the shell is several hops up.
+ * NEITHER ANSWERS FOR A SESSION A SESSION STARTED (`claude -p` from a Bash call): a second `claude` between the pid and the
+ * window's shell refuses, or its bell, relay or close would reach the session above it. FINDINGS.md#nested-window
  */
+// a `claude` by argv[0], the one test `sessionPid()` (session-registry.mjs) uses
+const isClaude = (pid) => { try { return basename(readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0")[0] || "") === "claude" } catch { return false } }
 export function resolveWindow(pid, wins = windows()) {
 	if (!pid) return { ok: false, why: "no pid to resolve" }
-	const direct = wins.find((w) => w.fg.includes(pid))
-	if (direct) return { ok: true, win: direct, how: "foreground process" }
 	const chain = []
 	let p = pid
 	for (let i = 0; i < 32 && p > 1; i++) { chain.push(p); p = ppidOf(p) }
-	const byAncestor = wins.find((w) => chain.includes(w.shellPid))
-	if (byAncestor) return { ok: true, win: byAncestor, how: "ancestor of the window's shell" }
-	return { ok: false, why: `pid ${pid} is in no kitty window on any of ${wins.length} window(s) this user can see` }
+	const direct = wins.find((w) => w.fg.includes(pid))
+	const win = direct || wins.find((w) => chain.includes(w.shellPid))
+	if (!win) return { ok: false, why: `pid ${pid} is in no kitty window on any of ${wins.length} window(s) this user can see` }
+	// from the pid up to the window's shell, both included; a shell not found above the pid leaves nothing to judge
+	const sessions = chain.slice(0, chain.indexOf(win.shellPid) + 1).filter(isClaude)
+	if (sessions.length > 1) return { ok: false, behind: sessions[1], why: `pid ${pid} is running INSIDE window ${win.id} behind another claude session (pid ${sessions[1]}): a session a session started has no window of its own, and what is typed there reaches that other one` }
+	return { ok: true, win, how: direct ? "foreground process" : "ancestor of the window's shell" }
 }
 
 const quietPath = (root, agent) => join(root, ".comm", "wake", `${agent}.json`)
@@ -275,7 +281,12 @@ export function rowVerdict(r) {
 	// 35 on this machine (2026-10-24) were "Compacted while idle" and each read busy here, so no bell rang them for
 	// hours (work 10-11 and 10-24, deneb 10-11). It decides nothing; the row before it does - the closed turn,
 	// or the turn the compaction cut into. FINDINGS.md#compacted-at-rest
-	if (r.isCompactSummary) return null
+	// A ROW CLAUDE CODE SHOWS AND OPENS NO TURN FOR decides nothing either: the row before it does (work, 2026-12-24: the notice of an agent "waiting on its own
+	// background work" was the last row, it read busy, and nothing rang that agent). The runtime marks such a row `queueTranscriptOnly`: on 2 304 transcripts
+	// (2.1.331 to 2.1.358) it was on all 624 notices without `turnOrigin` and on none with it, and no such row was followed by a reply before another row. (The
+	// reminders that carry it are `isMeta` and decided nothing already.) A version that writes no mark reads busy, as before. No age test: that notice came back
+	// every minute. FINDINGS.md#notice-no-turn
+	if (r.isCompactSummary || r.queueTranscriptOnly === true) return null
 	const c = r.message?.content, t = textOf(c)
 	if (isInterruption(c, t)) return "idle"
 	// Meta rows are written at rest (a permission granted, a rename) EXCEPT these, each followed by

@@ -24,7 +24,8 @@
  * throwaway subprocess close the real session's window. DESIGN-autonomy.md proposed
  * exactly that cross-check; building it is what showed it does not separate them.
  *
- * Two things do, and this file requires BOTH:
+ * Two things do, and this file requires BOTH (since 2026-12-24 `resolveWindow` also refuses a second `claude` on the way up,
+ * so a `claude -p` is turned away before either; `FINDINGS.md#nested-window`):
  *
  * 1. **DEPTH: the session must BE the window's own process.** `launch.mjs` runs `claude`
  *    as the window's process directly (`kitten @ launch … claudeBin`), so for every window
@@ -360,15 +361,15 @@ if (!me) die(`this is not running inside a claude session (no 'claude' ancestor 
 
 const wins = wake.windows()
 const r = wake.resolveWindow(me, wins)
-if (!r.ok) die(`session ${me} is in no kitty window this user can see (${wins.length} checked).\n  ${r.why}`)
+if (!r.ok) die(r.behind ? `REFUSING: ${r.why}.\n  An agent closes ITSELF, never the session that started it.`
+	: `session ${me} is in no kitty window this user can see (${wins.length} checked).\n  ${r.why}`)
 // 🔴 THE GUARD THIS FILE IS FOR. See the header: the ancestor fallback answers the SAME
 // window for a `claude -p` a session spawned, so accepting it would hand a subprocess the
 // power to close the real session's window.
 if (r.how !== "foreground process")
 	die(`REFUSING: session ${me} was resolved to window ${r.win.id} only as "${r.how}", not as that\n` +
-	    `  window's foreground process. That is what a subprocess of the real session looks like —\n` +
-	    `  a 'claude -p' would resolve here to its PARENT's window. An agent closes ITSELF, never\n` +
-	    `  the session that spawned it.`)
+	    `  window's foreground process. That is what a subprocess of the real session looks like.\n` +
+	    `  An agent closes ITSELF, never the session that spawned it.`)
 
 // 🔴 DEPTH — the guard that does the real work. See header note 1: presence in the
 // foreground list is NOT enough, because a child spawned with spawnSync keeps its caller's

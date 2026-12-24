@@ -96,12 +96,14 @@ export function armedFor(record, transcript, now = Date.now()) {
 /**
  * Who this stub speaks for, cheaply: the one agent whose folder IS the stub's, when no session declares itself; else the
  * bus's own `comm.mjs whoami` (one implementation of identity; the cheap path is its directory rule, for one agent).
- * Run after every tool of an agent with an "at", so a spawn is avoided where it can be. null: nobody.
+ * Run after every tool of an agent with an "at", and by every declared agent's hook while a message is unrecorded, so a spawn is avoided where it can be.
+ * null: nobody, or no answer in 5 s - the limit the bus's own `who` is given, 30 times the slowest call measured: a hook must not wait on it. On null the two
+ * relay readings say nothing for that call, and the ring reading rings and records nothing.
  */
 export function agentOf({ root, cfg, agentRoot, bus }) {
 	const here = Object.keys((cfg && cfg.agents) || {}).filter((a) => resolve(root, cfg.agents[a]) === agentRoot)
 	if (!String(process.env.CLAUDE_COMM_AGENT ?? "").trim() && here.length === 1) return here[0]
-	const w = spawnSync(process.execPath, [bus, "whoami", "--agent-root", agentRoot], { encoding: "utf8" })
+	const w = spawnSync(process.execPath, [bus, "whoami", "--agent-root", agentRoot], { encoding: "utf8", timeout: 5000 })
 	return w.status === 0 ? String(w.stdout).trim() || null : null
 }
 

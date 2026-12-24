@@ -5497,6 +5497,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 // same window's shell, so neither an env var nor an ancestor walk separates the two. What
 // does: kitty's `foreground_processes`, matched against `sessionPid()` -- which from a
 // `claude -p` returns THAT CHILD, and a child is in no window's foreground list.
+// (Since 2026-12-24 `resolveWindow` turns that child away first, A189; leg ④ holds close.mjs's depth guard for a session under a shell.)
 //
 // 🔴 And the effect is gated on the WINDOW BEING GONE, never on an exit code. The closer
 // cannot do this for itself -- closing the window destroys the pty it prints to -- which
@@ -5611,8 +5612,8 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 				}
 			}
 			// ① read back: the nested `claude` ran against THIS window, which is marked and
-			// which the session itself closed moments later — so the only thing that refused
-			// it is the depth guard.
+			// which the session itself closed moments later. `resolveWindow` turns it away, as a
+			// session behind another one (A189): close.mjs's depth guard is leg ④'s to hold.
 			try {
 				const j = JSON.parse(readFileSync(trapFile, "utf8"))
 				trapRefused = j.s !== 0 && !/would_close/.test(j.o || "")
@@ -5624,17 +5625,50 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		}
 	}
 
+	// ④ THE DEPTH GUARD ALONE: one `claude` under a shell that is the window's process, in a window marked like ③'s. resolveWindow
+	// lets it through (one session, in the foreground list), so only `me !== shellPid` stands between it and a close.
+	let underShellRan = false, refusesUnderShell = false, underShellSaid = null
+	if (caller51) {
+		const df = join(r51, "under-shell.json"), ds = join(r51, "under-shell.cjs"), go = join(r51, "under-shell.go")
+		writeFileSync(ds,
+			`const{spawnSync}=require("node:child_process"),fs=require("node:fs");` +
+			`const t=setInterval(()=>{if(!fs.existsSync(${JSON.stringify(go)}))return;clearInterval(t);` +
+			`const r=spawnSync(process.execPath,[${JSON.stringify(C51)},"--dry-run"],{encoding:"utf8",cwd:${JSON.stringify(r51)}});` +
+			`fs.writeFileSync(${JSON.stringify(df)},JSON.stringify({s:r.status,e:r.stderr,o:r.stdout}));` +
+			`setTimeout(()=>{},20000)},100)`)
+		// `; :` keeps the shell from exec'ing its last command: it stays the window's process, the `claude` its child
+		const did = Number(spawnSync("kitten", ["@", "--to", `unix:${caller51.sock}`, "launch", "--type=window",
+			"--keep-focus", ...besideMe(caller51), `--cwd=${r51}`, "/bin/sh", "-c", '"$0" "$1"; :', fake51, ds], { encoding: "utf8", timeout: 10000 }).stdout)
+		if (Number.isInteger(did) && did > 0) {
+			opened51.push([caller51.sock, did])
+			spawnSync("kitten", ["@", "--to", `unix:${caller51.sock}`, "set-user-vars", "--match", `id:${did}`,
+				"CLAUDE_COMM_LAUNCHED=db"], { timeout: 5000 })
+			writeFileSync(go, "")
+			const until = Date.now() + 10000
+			while (Date.now() < until) {
+				try { underShellSaid = JSON.parse(readFileSync(df, "utf8")); break } catch {}
+				spawnSync(process.execPath, ["-e", "setTimeout(()=>{},200)"])
+			}
+			if (underShellSaid) {
+				underShellRan = true
+				refusesUnderShell = underShellSaid.s !== 0 && /not the window's own\s+process/.test(underShellSaid.e || "") && !/would_close/.test(underShellSaid.o || "")
+			}
+		}
+	}
+
 	check("A51 an agent closes its OWN window, and a subprocess of it cannot",
 		trapRefused && trapNamedTheWindow && unmarkedRan && refusesUnmarked && !!caller51 && existedFirst &&
-		closedItself && probeSaid === true && selfCouldNotReport,
+		closedItself && probeSaid === true && selfCouldNotReport && underShellRan && refusesUnderShell,
 		`a nested 'claude' INSIDE the marked window (where a close would otherwise succeed) -> REFUSED=${trapRefused}, ` +
-		`and refused for DEPTH, naming the window it was in=${trapNamedTheWindow} ` +
+		`as a session inside another, naming the window it was in=${trapNamedTheWindow} ` +
 		`(run from an unmarked window instead, this reddens for the mark guard and proves nothing about its own title); ` +
 		`an UNMARKED window whose process IS the session (a person's window) -> ran=${unmarkedRan}, REFUSED for the MARK=${refusesUnmarked}; ` +
 		`positive control: a marked window whose foreground IS the session -> existed first=${existedFirst}, ` +
 		`window GONE from kitten @ ls=${closedItself} (the effect, not the exit code), detached probe recorded gone=${probeSaid}; ` +
 		`and the closer could NOT report its own success=${selfCouldNotReport} — the pty died with the window, ` +
-		`which is why the probe is detached${caller51 ? "" : " — THE ARM COULD NOT RUN: no kitty window for this suite"}`)
+		`which is why the probe is detached; one 'claude' under a shell that is the window's process, marked -> ran=${underShellRan}, ` +
+		`REFUSED for DEPTH=${refusesUnderShell} (it said ${JSON.stringify(underShellSaid && (underShellSaid.e || underShellSaid.o || "").slice(0, 160))})` +
+		`${caller51 ? "" : " — THE ARM COULD NOT RUN: no kitty window for this suite"}`)
 }
 
 // A87 — AN AGENT THAT CLOSES ITSELF RINGS FIRST WHAT ITS OWN TURN END WOULD HAVE RUNG. Work's leader, 2026-10-24,
@@ -6673,12 +6707,13 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 
 // A90 — A `send` RINGS AN IDLE RECIPIENT AT ONCE, NOT AT THE SENDER'S TURN END. Work's leader, 2026-10-24: a bell to
 // a resting expert sat until it rang by hand, because the doorbell rode only the sender's Stop hook - a leader that
-// sends and works on wakes nobody. The installed stub now rings after a Bash call that was a `comm.mjs send`. In a
-// fixture installed by the REAL installer, a fake started expert idle in the bench records every byte typed into it;
-// the leader's own stub is handed a PostToolUse payload. A matched pair, ONE variable since review #19 §3-4 - the age of
-// the newest message: the same mail made a minute old, after a `comm.mjs inbox` that names the bus and sends nothing
-// (nothing typed, nothing rung), then a fresh send typed in the form the first version's regex missed (`node $C send`)
-// - the bell must arrive. Registered on Bash for PostToolUse AND PostToolUseFailure (a failing Bash fires only the second).
+// sends and works on wakes nobody. The installed stub now rings after a tool call that finds another agent's message no
+// hook has looked at (A188, since 2026-12-24). In a fixture installed by the REAL installer, a fake started expert idle in
+// the bench records every byte typed into it; the leader's own stub is handed a PostToolUse payload. The quiet leg is a
+// project's FIRST look (no mark yet), where only what was written in the last 5 s rings: the mail made a minute old, after
+// a `comm.mjs inbox` that names the bus and sends nothing (nothing typed, nothing rung). Then a fresh send typed in the
+// form the first version's regex missed (`node $C send`) - the bell must arrive. Registered on Bash for PostToolUse AND
+// PostToolUseFailure (a failing Bash fires only the second).
 {
 	const r90 = mkdtempSync(join(tmpdir(), "comm-attack-postsend-"))
 	const opened90 = []
@@ -17000,7 +17035,8 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 // A168 — THE EXCHANGE BELL NEVER RINGS THE SESSION THAT RUNS IT. It types into the window of whatever pid the named project's bus gives, and
 // with `--project <this repo>` (or a peer.json that says so) that pid is the caller's: the bell would type its own sentence, and an Enter,
 // into the turn that rang it. Seen 2026-12-19 on a --dry-run ("would ring leader", my own pid). wake's rule: my own pid is skipped, another
-// session on the same inbox is rung in ITS window; and no pid at all is rung in MY window (a `claude -p` I started climbs to it).
+// session on the same inbox is rung in ITS window; and no pid at all is rung in MY window (a child of mine that is no session climbs to it;
+// a `claude -p` I started no longer does, `resolveWindow` refuses it as a session behind another, A189 - the arm's child is a plain node).
 // THE FIELD SHAPE: the bell is a node CHILD of a process named `claude` (review S1: a probe that WAS the session passed `self = process.pid`).
 // ONE VARIABLE: the pid the peer's bus names, mine or another; then, for one same child of mine, the window it is in, mine or its own.
 // POSITIVE CONTROLS: the other session, and that child in a window of its own, are rung: typed twice THERE and recorded.
@@ -18128,6 +18164,198 @@ console.log(JSON.stringify(out))
 			Object.values(ok).every(Boolean), `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; gone ${brief(g.r1)} / ${brief(g.r2)}; old ${brief(o.r2)}; 9h ${brief(o9.r2)}; recycled ${brief(rc.r2)}; same ${brief(sm.r1)} / ${brief(sm.r2)}; alive ${brief(al.r2)}; slow ${brief(sl.r1)} / ${brief(sl.r2)}; mail ${brief(mg.r2)}; usage ${brief(ug.r2)}; zombie ${brief(zh.r2)}; live ${brief(zl.r2)}`)
 	}
 
+}
+
+// A187 — A ROW CLAUDE CODE SHOWS AND OPENS NO TURN FOR DECIDES NOTHING (`FINDINGS.md#notice-no-turn`). Work, 2026-12-24: the last row of an expert's transcript was the
+// notice of an agent "waiting on its own background work"; it read busy and nothing rang that expert, 35 min and then 29 min. The runtime marks such a row
+// `queueTranscriptOnly`. ONE VARIABLE each, on the same notice: the mark (shown), the turn's origin instead of it (opened: still busy), neither (a version that
+// writes no mark: busy, as before). And the two readers of the same rows: the ring's (readTurn, which must not call it "a prompt") and the armed relay's or close's.
+{
+	const wake = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href)
+	const at = new Date(Date.now() - 5000).toISOString()
+	const NOTICE = '<task-notification>\n<summary>Agent "x" is waiting on its own background work</summary>\n</task-notification>'
+	const note = (extra) => ({ type: "user", timestamp: at, message: { role: "user", content: NOTICE }, promptSource: "system", rowSource: "recorded", ...extra })
+	const shown = note({ queueTranscriptOnly: true }), opened = note({ turnOrigin: "task_notification" }), unmarked = note({})
+	const U = (text) => ({ type: "user", timestamp: at, message: { role: "user", content: text } })
+	const TR = () => ({ type: "user", timestamp: at, message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] } })
+	const A = (stop) => ({ type: "assistant", timestamp: at, message: { role: "assistant", model: "claude-opus-5", stop_reason: stop, content: [{ type: stop === "tool_use" ? "tool_use" : "text", text: "x" }] } })
+	const S = (subtype) => ({ type: "system", subtype, timestamp: at })
+	const closed = [U("do it"), A("tool_use"), TR(), A("end_turn"), S("stop_hook_summary"), S("turn_duration")]
+	const state = (rows) => wake.turnState(rows).state
+	const dirN = mkdtempSync(join(tmpdir(), "comm-attack-notice-"))
+	atExit(() => { try { rmSync(dirN, { recursive: true, force: true }) } catch {} })
+	writeFileSync(join(dirN, "t.jsonl"), [...closed, shown].map((r) => JSON.stringify(r)).join("\n") + "\n")
+	const read = wake.readTurn(1, () => ({ ok: true, transcript: join(dirN, "t.jsonl") }))
+	const armed = (rows) => wake.sinceArming(rows)
+	const ok = {
+		shownAtRestIsIdle: state([...closed, shown]) === "idle" && state([...closed, shown, shown]) === "idle",
+		openedATurnIsBusy: state([...closed, opened]) === "busy",
+		unmarkedIsBusyAsBefore: state([...closed, unmarked]) === "busy",
+		midTurnTheRowBeforeDecides: state([U("do it"), A("tool_use"), TR(), shown]) === "busy",
+		theRingReadsTheTurnClosed: read.state === "idle" && /the turn closed/.test(read.why) && !/a prompt/.test(read.why),
+		anArmedActionIsNotCancelledByIt: armed([TR(), A("end_turn"), S("turn_duration"), shown]).ended === true && armed([TR(), shown, A("end_turn"), S("turn_duration")]).ended === true,
+		aNoticeThatOpensATurnStillCancels: /a new turn/.test(armed([TR(), A("end_turn"), S("turn_duration"), opened]).cancel || ""),
+	}
+	check("A187 a row Claude Code shows and opens no turn for decides nothing: the row before it does, for the ring and for an armed relay or close",
+		Object.values(ok).every(Boolean), Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ") + `; read ${read.state}: ${read.why}`)
+}
+
+// A188 — THE HOOK AFTER A TOOL CALL RINGS FOR A MESSAGE NOBODY HAS LOOKED AT, HOWEVER OLD (`FINDINGS.md#looked-mark`). Work, 2026-12-24: two messages sent by a
+// command that went on 20 s were over the 5 s the hook looked back, and nothing rang until the sender's own Stop. A RECORDER stands in for the installed
+// wake.mjs, so this measures what the hook decided (no window, nothing typed): it exits as told, or kills the hook that ran it. ONE VARIABLE per leg. Each leg counts
+// from the look before it, but a defect that changes the mark or the kept try changes the later looks too: the FIRST false leg names it.
+{
+	const r = mkdtempSync(join(tmpdir(), "comm-attack-looked-"))
+	atExit(() => { try { rmSync(r, { recursive: true, force: true }) } catch {} })
+	mkdirSync(join(r, ".comm"), { recursive: true })
+	mkdirSync(join(r, "db"), { recursive: true })
+	writeFileSync(join(r, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", db: "db" } }))
+	execFileSync("node", [join(PKG, "install.mjs"), r], { stdio: "pipe" })
+	writeFileSync(join(r, "db", "BRIEF.md"), "go\n")
+	const calls = join(r, "calls"), mode = join(r, "mode"), mark = join(r, ".comm", "wake", "looked"), inbox = join(r, ".comm", "inbox", "db")
+	writeFileSync(join(r, ".comm", "bin", "wake.mjs"), `import { appendFileSync, readFileSync, writeFileSync } from "node:fs"\nappendFileSync(${JSON.stringify(calls)}, "x")\n` +
+		`let m = ""\ntry { m = readFileSync(${JSON.stringify(mode)}, "utf8") } catch {}\nif (m === "kill") process.kill(process.ppid, "SIGKILL")\nif (m === "drop") writeFileSync(${JSON.stringify(join(inbox, "zz-landed.json"))}, "{}")\nprocess.exit(m === "fail" ? 2 : 0)\n`)
+	const rung = () => { try { return readFileSync(calls, "utf8").length } catch { return 0 } }
+	const env = { ...process.env }; delete env.CLAUDE_COMM_AGENT
+	const marked = () => { try { return JSON.parse(readFileSync(mark, "utf8")) } catch { return [] } }
+	// the leader's hook, or `who`'s: db's own stub, as its sessions and their sub-agents run it
+	const hook = (who = "", extra = {}) => { const x = spawnSync(process.execPath, [join(r, who, ".claude", "comm-hook.mjs"), "post-tool"], { cwd: join(r, who), encoding: "utf8", timeout: 20_000,
+		env: { ...env, ...extra }, input: JSON.stringify({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "x" } }) }); return { status: x.status, signal: x.signal, n: rung() } }
+	// a send, then the command goes on: the file is `ago` seconds old when the hook first looks
+	const send = (ago) => {
+		const before = new Set(existsSync(inbox) ? readdirSync(inbox) : [])
+		const x = spawnSync(process.execPath, [join(r, ".comm", "bin", "comm.mjs"), "send", "db", "--ref", "BRIEF.md", "--note", "a188"], { cwd: r, encoding: "utf8", env })
+		const added = (existsSync(inbox) ? readdirSync(inbox) : []).filter((f) => f.endsWith(".json") && !before.has(f))
+		if (ago) for (const f of added) { const t = new Date(Date.now() - ago * 1000); utimesSync(join(inbox, f), t, t) }
+		return x.status === 0 && added.length === 1
+	}
+	const tried = join(r, ".comm", "wake", "tried"), wakeDir = join(r, ".comm", "wake")
+	// the kept failure, `ms` old (negative: a time in the future)
+	const aged = (ms) => { try { const t = JSON.parse(readFileSync(tried, "utf8")); for (const k of Object.keys(t)) if (typeof t[k] === "number") t[k] = Date.now() - ms; writeFileSync(tried, JSON.stringify(t)) } catch {} }
+	// `agentOf`, where only `whoami` can say (two agents of one folder), asked of a stand-in bus: it answers, or never does
+	const named = (body) => {
+		const fake = join(r, "whoami-stand-in.mjs")
+		writeFileSync(fake, body + "\n")
+		const ask = `const m = await import(${JSON.stringify(pathToFileURL(join(PKG, "bin", "relay-due.mjs")).href)}); console.log(JSON.stringify(m.agentOf(${JSON.stringify({ root: r, cfg: { agents: { a: "db", b: "db" } }, agentRoot: join(r, "db"), bus: fake })})))`
+		return spawnSync(process.execPath, ["--input-type=module", "-e", ask], { encoding: "utf8", env, timeout: 12000 }).stdout.trim()
+	}
+	const first = hook(), madeMark = existsSync(mark)
+	const sent1 = send(7), late = hook(), again = hook()
+	// a wake that fails (F2)
+	writeFileSync(mode, "fail")
+	const sent2 = send(7), failed = hook(), held = hook(), held2 = hook()
+	const sent2b = send(7), newName = hook(), newHeld = hook()
+	aged(61_000); const expired = hook()
+	aged(-3_600_000); const future = hook()
+	writeFileSync(mode, "")
+	aged(61_000); const healed = hook(), healedQuiet = hook()
+	// a hook killed while its wake runs
+	writeFileSync(mode, "kill")
+	const sent6 = send(7), killed = hook()
+	writeFileSync(mode, "")
+	const afterKill = hook()
+	aged(61_000); const later = hook(), quiet = hook()
+	mkdirSync(wakeDir, { recursive: true })   // a hook that records no look must redden its own leg, not throw here
+	writeFileSync(mark, "{")
+	const garbled = hook(), mended = hook()
+	// nothing can be kept: .comm/wake not writable
+	chmodSync(wakeDir, 0o500)
+	const sent7 = send(7), roOld = hook(), sent8 = send(0), roNew = hook()
+	chmodSync(wakeDir, 0o755)
+	const rwAgain = hook(), rwQuiet = hook()
+	// a message that lands while the wake runs was not rung for: the next call rings (F3)
+	writeFileSync(mode, "drop")
+	const sent9 = send(7), dropping = hook()
+	writeFileSync(mode, "")
+	const afterDrop = hook(), dropQuiet = hook()
+	rmSync(mark, { force: true })
+	for (const f of readdirSync(inbox)) { const t = new Date(Date.now() - 60_000); utimesSync(join(inbox, f), t, t) }
+	const noMarkOld = hook(), baseline = existsSync(mark)
+	rmSync(mark, { force: true })
+	const sent3 = send(0), noMarkNew = hook()
+	// F1: the recipient's own session looks first (its sub-agent calls a tool before the sender's hook); declared or not
+	const sent4 = send(7), name4 = () => marked().filter((n) => n.startsWith("db/")).length, had = name4()
+	const ownLook = hook("db"), ownDeclared = hook("db", { CLAUDE_COMM_AGENT: "db" }), ownRecorded = name4() - had, theirs = hook(), theirRecorded = name4() - had
+	// a session that declares itself off the bus is nobody: it rings for every inbox, this folder's too
+	const sent5 = send(7), offBus = hook("db", { CLAUDE_COMM_AGENT: "none" })
+	// F5: mail waits in BOTH inboxes and wake fails; db's hook and the leader's in turn, twice. Each tries the other's inbox once. db's goes first: a kept try that
+	// held its OWN inbox too would then hold the leader's ring for db's message.
+	writeFileSync(mode, "fail")
+	const sent10 = send(7)
+	const back = spawnSync(process.execPath, [join(r, ".comm", "bin", "comm.mjs"), "send", "leader", "--ref", "BRIEF.md", "--note", "a188 back"], { cwd: join(r, "db"), encoding: "utf8", env }).status === 0
+	const dbTries = hook("db"), leaderTries = hook(), dbAgain = hook("db"), leaderAgain = hook()
+	const rang = (x, since) => x.n - since.n
+	const ok = {
+		sends: sent1 && sent2 && sent2b && sent6 && sent7 && sent8 && sent9 && sent3 && sent4 && sent5 && sent10 && back,
+		aLookWithNothingWaitingRingsNothingAndIsRecorded: first.status === 0 && first.n === 0 && madeMark,
+		aMessage7sOldAtTheFirstLookRings: rang(late, first) === 1,
+		whatALookSawIsNotRungAgain: rang(again, late) === 0,
+		threeCallsAfterAFailedWakeCostOne: rang(failed, again) === 1 && rang(held2, failed) === 0 && rang(held, failed) === 0,
+		aNewNameRingsInsideTheMinute: rang(newName, held2) === 1 && rang(newHeld, newName) === 0,
+		afterTheMinuteItRingsAgain: rang(expired, newHeld) === 1,
+		aTimeInTheFutureIsExpired: rang(future, expired) === 1,
+		aWakeThatFailedIsNoLook: rang(healed, future) === 1 && rang(healedQuiet, healed) === 0,
+		aHookKilledDuringItsWakeIsNoLookAndCountsAsAFailure: killed.signal === "SIGKILL" && rang(killed, healedQuiet) === 1 && rang(afterKill, killed) === 0 && rang(later, afterKill) === 1 && rang(quiet, later) === 0,
+		anUnreadableMarkRingsAndIsMended: rang(garbled, quiet) === 1 && rang(mended, garbled) === 0,
+		whereNothingIsKeptOnlyAFreshMessageRings: rang(roOld, mended) === 0 && rang(roNew, roOld) === 1 && rang(rwAgain, roNew) === 1 && rang(rwQuiet, rwAgain) === 0,
+		aMessageThatLandsDuringTheWakeRingsNext: rang(dropping, rwQuiet) === 1 && rang(afterDrop, dropping) === 1 && rang(dropQuiet, afterDrop) === 0,
+		withNoMarkAnOldMessageIsNotRung: rang(noMarkOld, dropQuiet) === 0 && baseline,
+		withNoMarkAFreshOneIs: rang(noMarkNew, noMarkOld) === 1,
+		theRecipientsOwnLookRingsAndRecordsNothing: rang(ownLook, noMarkNew) === 0 && rang(ownDeclared, ownLook) === 0 && ownRecorded === 0,
+		andTheSendersHookStillRings: rang(theirs, ownDeclared) === 1 && theirRecorded === 1,
+		aSessionOffTheBusIsNobody: rang(offBus, theirs) === 1,
+		whoamiAnswersTwoAgentsOfOneFolder: named("process.stdout.write('a')") === "\"a\"",
+		whoamiThatNeverAnswersIsGivenUpAsNobody: named("setTimeout(() => {}, 30000)") === "null",
+		whereMailWaitsForTwoEachIsTriedOnce: rang(dbTries, offBus) === 1 && rang(leaderTries, dbTries) === 1 && rang(dbAgain, leaderTries) === 0 && rang(leaderAgain, dbAgain) === 0,
+	}
+	check("A188 the hook after a tool call rings for a message no hook has looked at, however long the send's command ran, and a look that did not finish is none",
+		Object.values(ok).every(Boolean), Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ") +
+		`; rings ${[first, late, again, failed, held, held2, newName, newHeld, expired, future, healed, healedQuiet, killed, afterKill, later, quiet, garbled, mended, roOld, roNew, rwAgain, rwQuiet, dropping, afterDrop, dropQuiet, noMarkOld, noMarkNew, ownLook, ownDeclared, theirs, offBus, dbTries, leaderTries, dbAgain, leaderAgain].map((x) => x.n).join(" ")}`)
+}
+
+// A189 — A SESSION A SESSION STARTED HAS NO WINDOW OF ITS OWN (`FINDINGS.md#nested-window`). `resolveWindow` walked up through another `claude`, so a `claude -p` started
+// from an agent's Bash call resolved to that agent's window and its bell was typed there (the review of 2026-12-24). Real processes, a made-up window list: a shell, then a
+// `claude` or a node that is not one (the ONE VARIABLE), then the session asked about. A `claude` ABOVE the window's shell is not between, and must not refuse.
+{
+	const wake = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href)
+	const d = mkdtempSync(join(tmpdir(), "comm-attack-nested-"))
+	const fake = join(d, "claude")
+	symlinkSync(process.execPath, fake)
+	const tops = []
+	atExit(() => { for (const k of tops) try { process.kill(-k.pid, "SIGKILL") } catch {} try { rmSync(d, { recursive: true, force: true }) } catch {} })
+	const tree = (tag, mid, above) => {
+		const at = (f) => join(d, `${tag}.${f}`)
+		writeFileSync(at("cjs"), `const fs = require("node:fs")\nfs.writeFileSync(${JSON.stringify(at("shell"))}, String(process.ppid))\n` +
+			`require("node:child_process").spawnSync(${JSON.stringify(fake)}, ["-e", ${JSON.stringify(`require("node:fs").writeFileSync(${JSON.stringify(at("inner"))}, process.pid + " " + process.ppid); setTimeout(() => {}, 30000)`)}])\n`)
+		const sh = ["/bin/sh", ["-c", '"$0" "$1"; :', mid, at("cjs")]]
+		const [file, args] = above ? [fake, ["-e", `require("node:child_process").spawnSync(...${JSON.stringify(sh)})`]] : sh
+		tops.push(spawn(file, args, { detached: true, stdio: "ignore" }))
+		for (const until = Date.now() + 10_000; Date.now() < until; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)) {
+			try {
+				const [inner, parent] = readFileSync(at("inner"), "utf8").split(" ").map(Number), shell = Number(readFileSync(at("shell"), "utf8"))
+				if (inner && parent && shell) return { inner, mid: parent, shell }
+			} catch {}
+		}
+		return null
+	}
+	const two = tree("two", fake, false), one = tree("one", process.execPath, false), over = tree("over", process.execPath, true)
+	const ask = (t, pid, fg = []) => wake.resolveWindow(pid, [{ sock: "/tmp/kitty-attack", id: 7, shellPid: t.shell, fg }])
+	const up = !!(two && one && over)
+	const r = up ? { nested: ask(two, two.inner), listed: ask(two, two.inner, [two.inner]), outer: ask(two, two.mid), alone: ask(one, one.inner), aloneListed: ask(one, one.inner, [one.inner]), above: ask(over, over.inner),
+		// the window's own process IS a `claude`, as launch.mjs opens one: the same tree, `mid` as the window's process
+		underIt: ask({ ...two, shell: two.mid }, two.inner), itself: ask({ ...two, shell: two.mid }, two.mid) } : {}
+	const ok = {
+		theTreesStarted: up,
+		behindAnotherSessionItIsRefused: up && !r.nested.ok && r.nested.behind === two.mid && /is running INSIDE window 7 behind another claude session/.test(r.nested.why),
+		evenListedInTheForeground: up && !r.listed.ok && r.listed.behind === two.mid,
+		theOneThatStartedItResolves: up && r.outer.ok && r.outer.how === "ancestor of the window's shell",
+		theSameTreeWithoutTheOtherResolves: up && r.alone.ok && r.aloneListed.ok && r.aloneListed.how === "foreground process",
+		aClaudeAboveTheShellIsNotBetween: up && r.above.ok,
+		underAWindowWhoseProcessIsAClaudeItIsRefused: up && !r.underIt.ok && r.underIt.behind === two.mid,
+		andThatWindowsOwnSessionResolves: up && r.itself.ok,
+	}
+	check("A189 a session started by another session is in no window of its own: a second claude below the window's shell refuses, and says so",
+		Object.values(ok).every(Boolean), Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ") + (up ? `; ${r.nested.why || "resolved"}` : ""))
 }
 
 finish(null)
