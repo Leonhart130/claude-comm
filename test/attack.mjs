@@ -5497,6 +5497,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 // same window's shell, so neither an env var nor an ancestor walk separates the two. What
 // does: kitty's `foreground_processes`, matched against `sessionPid()` -- which from a
 // `claude -p` returns THAT CHILD, and a child is in no window's foreground list.
+// (Since 2026-12-24 `resolveWindow` turns that child away first, A189; leg ④ holds close.mjs's depth guard for a session under a shell.)
 //
 // 🔴 And the effect is gated on the WINDOW BEING GONE, never on an exit code. The closer
 // cannot do this for itself -- closing the window destroys the pty it prints to -- which
@@ -17034,7 +17035,8 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 // A168 — THE EXCHANGE BELL NEVER RINGS THE SESSION THAT RUNS IT. It types into the window of whatever pid the named project's bus gives, and
 // with `--project <this repo>` (or a peer.json that says so) that pid is the caller's: the bell would type its own sentence, and an Enter,
 // into the turn that rang it. Seen 2026-12-19 on a --dry-run ("would ring leader", my own pid). wake's rule: my own pid is skipped, another
-// session on the same inbox is rung in ITS window; and no pid at all is rung in MY window (a `claude -p` I started climbs to it).
+// session on the same inbox is rung in ITS window; and no pid at all is rung in MY window (a child of mine that is no session climbs to it;
+// a `claude -p` I started no longer does, `resolveWindow` refuses it as a session behind another, A189 - the arm's child is a plain node).
 // THE FIELD SHAPE: the bell is a node CHILD of a process named `claude` (review S1: a probe that WAS the session passed `self = process.pid`).
 // ONE VARIABLE: the pid the peer's bus names, mine or another; then, for one same child of mine, the window it is in, mine or its own.
 // POSITIVE CONTROLS: the other session, and that child in a window of its own, are rung: typed twice THERE and recorded.

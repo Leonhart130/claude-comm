@@ -270,6 +270,7 @@ if (process.argv[2] === "post-tool") {
 		let fresh = waiting.filter((n) => first ? young(n) : !seen || !seen.has(n))
 		// NEVER THE SESSION'S OWN INBOX, neither rung for nor recorded: wake skips the session that runs it, so its own look
 		// rings nobody and would use the message up (a sub-agent of an idle agent, calling a tool before the sender's hook).
+		// Accepted price (#looked-mark): a declared agent starts \`whoami\` at each call while its own message is unrecorded, until another agent's hook or its turn end.
 		// Who it is: relay-due's agentOf. Off the bus: nobody, it rings and records all. Two agents of one folder: the one
 		// the session declares, else the bus's first, which its mail goes to as well. Not known: it rings and records nothing.
 		let own = null, known = true

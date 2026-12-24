@@ -7061,10 +7061,17 @@ tool only in a folder whose agent has a relay `at`.
   such a look rang nobody and used the message up: a sub-agent of an idle agent, calling a tool before the sender's hook, left the recipient asleep (found by
   the review of this change). Off the bus, a session is nobody and records all; where who it is cannot be told, it rings and records nothing.
 - **The mark is written only after `wake` answered** with exit 0. A `wake` that did not (exit 2, or the hook killed at 10 s) is kept before it runs
-  (`.comm/wake/tried`) and is not asked again about the same names for 60 s: a `who` over 5 s cost every tool call of every agent 5 s. A new name rings at once, a
-  time in the future is expired, an unreadable record is written over. Where nothing can be kept, only a message written in the last 5 s rings, as before.
+  (`.comm/wake/tried`), one time per name, and a name is not asked again for 60 s: a `who` over 5 s cost every tool call of every agent 5 s. One time per name because
+  each hook leaves its own inbox out: with mail waiting for two agents, two hooks try different names, and one shared list was replaced at every call (second review).
+  A new name rings at once, a time in the future is expired, an unreadable record is written over; the file holds the names tried in the last minute. Two hooks
+  writing at once: the last wins, and a name lost is tried once more; so is another hook's after a `wake` that succeeded, which removes the file. Where nothing can
+  be kept, only a message written in the last 5 s rings, as before.
 - Every hook that looks before the first of them has kept its try runs its own `wake` (parallel Bash calls, several agents): N for N, and `wake`'s own rules
   refuse the later rings.
+- **Accepted price**: while its own message is not yet recorded, a declared agent's hook starts `comm.mjs whoami` at each call it hears: 151 ms a call against 49
+  with no mail at load 8 to 11, 90 against 40 on a quieter machine; for an agent with a relay `at`, that is every tool. It is recorded as soon as a hook of another
+  agent looks, so it lasts only where none runs (a letter sent from a person's shell or by a detached tool, or every `wake` failing), and ends at the latest at the
+  recipient's own turn end. `whoami` has 5 s to answer; past that the hook rings and records nothing.
 - A mark that cannot be read rings everything waiting. With no mark yet (the first look), only what was written in the last 5 s rings, as before, and the look is
   recorded.
 
@@ -7074,7 +7081,7 @@ The rules of `wake` are unchanged: a ring `wake` refuses (busy, rate limit, some
 ## `#nested-window` — a session started by a session resolved to its parent's window (2026-12-24)
 
 `resolveWindow` walks from a pid up to a window's shell, for a session started through wrappers. It walked through another `claude` too: a `claude -p` started from
-an agent's Bash call resolved to that agent's window, so a ring aimed at it was typed into the agent above, and a relay it armed would have typed `/clear` there.
+an agent's Bash call resolved to that agent's window, so a ring aimed at it was typed into the agent above (a relay it asked for was already refused: `relay.mjs` turns away a session inside another `claude`).
 Found by the review of this change: a probe's fake session was a child of the leader's shell, and the doorbell landed in the leader's window.
 
 ⇒ two processes named `claude` from the pid up to the window's shell, both included: refused, "is running INSIDE window N behind another claude session". The
@@ -7084,5 +7091,6 @@ and `reopen` run `claude` as a new window's own process, under kitty; `borne` wr
 resolves none) - none has a session standing under another one that should reach a window. One change: a sub-session calling `launch.mjs` without `--os-window`
 is now refused the split (it could split beside its parent before; with `teams` it was already refused). A189.
 
-Not covered: a session started by another through something that leaves no `claude` between them (a daemon, `setsid`): it has no window to reach either way.
+Not covered: a session started by another through something that leaves no `claude` between them (a daemon, `setsid`): it has no window to reach either way. Named, not built: the test is argv[0] named `claude`, as in `sessionPid`, so a nested
+session of the form `node …/claude`, which `who` also accepts, still climbs.
 
