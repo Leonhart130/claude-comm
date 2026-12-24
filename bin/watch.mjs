@@ -33,7 +33,8 @@
  * however short the watches and long the time with none.
  * The state keeps the session that heard the last wake: from another one, and that one gone, EVERY record of the last 12 hours is dropped (said again). A usage window RESET is the one exception:
  * what makes it true was deleted when it was said, so it is not said again. A relay types /clear in the SAME process: nothing is said again to the fresh context, except the NOT RUNNING of
- * the last 12 hours (the runtime's record of the process then names a new session).
+ * the last 12 hours. The runtime's record of the process then names a new session; it is read at the start and at every pass, so the watch ALREADY RUNNING tells the fresh context, once, at its
+ * next pass. An id that cannot be read drops nothing. Watches that each live under 3 min, more than 5 min apart, never say a death.
  * EXIT CODES. 0 a cause (its line on stdout) · 1 an internal error · 3 the keep-alive · 4 a source that could not be read on two passes in a row (an ITEM of it - a letters folder, a link,
  * one agent's requests or turn - alone, said again only after 2 h; a whole source after "repeatMin"; the other sources going on, and every line then ends with [not read: <source> (<code>)]), or a setting gone bad during the watch ·
  * 5 the session above the watch is gone (nothing is marked as said) · 2 a bad call or a bad setting at the start, nothing done · 128+n a signal. The same line, as JSON, is appended to
@@ -269,14 +270,14 @@ function classify(s) {
 	return { cls: "quiet" }
 }
 /** When `a` last STARTED a session: the `at` of the last `start` row of .comm/handoff/<a>.log (ledger.mjs's, written by the SessionStart hook; it is still there after the death, where the session
- *  registry's entry and the runtime's record are removed). Its last 16 KB only. null: no such row, or a log that cannot be read. */
-function lastStart(root, a) {
+ *  registry's entry and the runtime's record are removed). Its last 16 KB only; a row dated later than `now` (a clock set back) is skipped. null: no such row, or a log that cannot be read. */
+function lastStart(root, a, now) {
 	let fd = null
 	try {
 		fd = openSync(join(root, ".comm", "handoff", `${a}.log`), "r")
 		const size = fstatSync(fd).size, b = Buffer.alloc(Math.min(size, 16_384))
 		for (const line of b.toString("utf8", 0, readSync(fd, b, 0, b.length, size - b.length)).split("\n").reverse()) {
-			try { const r = JSON.parse(line), at = Date.parse(r.at); if (r.event === "start" && Number.isFinite(at)) return at } catch {}   // an empty line, the cut first one
+			try { const r = JSON.parse(line), at = Date.parse(r.at); if (r.event === "start" && Number.isFinite(at) && at <= now) return at } catch {}   // an empty line, the cut first one
 		}
 	} catch {} finally { if (fd !== null) closeSync(fd) }
 	return null
@@ -298,7 +299,7 @@ function agentCauses(root, cfg, w, who, me, st, now, item, still) {
 			if (c.cls === "off") {
 				if (!rq.length) return []
 				// ONCE PER REQUEST AND PER DEATH (work's watch said it twice for one request, 2 h apart): one key per open request, and the records go when it is seen running.
-				const born = lastStart(root, a), keys = rq.map((r) => `norun|${a}|${r.at}`)
+				const born = lastStart(root, a, now), keys = rq.map((r) => `norun|${a}|${r.at}`)
 				// A DEATH NO WATCH SAW ALIVE IS A NEW ONE: what was said before its last start is over. With no start row at all, what was said is over after UNRECORDED_MS.
 				for (const k of Object.keys(st.said)) if (k.startsWith(`norun|${a}|`) && (born === null ? now - st.said[k].at >= UNRECORDED_MS : born > st.said[k].at)) delete st.said[k]
 				// still true, however short this watch: `tidy` must not count the time when no watch ran as "gone"
@@ -532,9 +533,6 @@ if (isEntry) {
 	const session = { pid: spid, start: startTimeOf(spid), boot: bootId() }
 	// alive = the same process (pid, start, boot) AND not a zombie: a session killed a moment ago is still in /proc until its parent reaps it
 	const sessionAlive = () => processState(session) === "alive" && !isZombie(session.pid)
-	// the session id the runtime's record of this process names: a /clear changes it in the same process (measured, session-registry.mjs `witnessStart`); null: not told
-	let context = null
-	try { const r = JSON.parse(readFileSync(join(process.env.CLAUDE_CONFIG_DIR || join(process.env.HOME, ".claude"), "sessions", `${spid}.json`), "utf8")); if (String(r.procStart) === String(session.start) && typeof r.sessionId === "string") context = r.sessionId } catch {}
 
 	let lock; try { lock = takeLock(root, me, session) } catch (e) { lock = { error: e } }
 	if (lock.held) die(`'${me}' already has a watch: pid ${lock.held.pid} (since ${lock.held.at}) - ${isObj(lock.held.session) && lock.held.session.pid === spid ? "it is this session's own: its exit will wake you - " : ""}one per agent, nothing was done`)
@@ -547,12 +545,21 @@ if (isEntry) {
 	const onDisk = JSON.stringify({ ...st, pass: 0 }), passOnDisk = st.pass
 	// what was seen unreadable or not running by an EARLIER watch, a while ago, is not a first sighting for this one
 	if (!(Number.isFinite(st.pass) && st.pass <= t0 && t0 - st.pass <= PASS_GAP_MS)) st.unseen = {}
-	// what was said to a session that is GONE since (the last wake went to it) is said again: EVERY record of the last 12 hours, whatever its pace, is dropped. The same session, or one alive: nothing.
-	const heardGone = !!st.heard && (processState(st.heard) === "gone" || isZombie(st.heard.pid))
-	// the same process after a /clear has not been told who is not running: those records only, the others stay (a relay says nothing else again)
-	const cleared = !!(st.heard && st.heard.id && context) && st.heard.pid === session.pid && st.heard.start === session.start && st.heard.id !== context
-	for (const [k, e] of Object.entries(st.said)) if (t0 - e.at < HEARD_MS && (heardGone || (cleared && k.startsWith("norun|")))) delete st.said[k]
-	st.heard = context ? { ...session, id: context } : session
+	// WHO WOULD HEAR A WAKE NOW, at the start and at EVERY pass (a /clear happens under a running watch, and that watch's wake is what the fresh context reads). What was said to a session that is GONE
+	// since (the last wake went to it) is said again: EVERY record of the last 12 hours, whatever its pace, is dropped. The same session, or one alive: nothing. The SAME process under another session
+	// id (the runtime's record of it: a /clear changes it, measured, session-registry.mjs `witnessStart`) has not been told who is not running: those records only, the others stay (a relay says
+	// nothing else again). An id that cannot be read (absent, torn, another process's) drops nothing and never erases the one this process was heard under.
+	const hear = (now) => {
+		let id = null
+		try { const r = JSON.parse(readFileSync(join(process.env.CLAUDE_CONFIG_DIR || join(process.env.HOME, ".claude"), "sessions", `${spid}.json`), "utf8")); if (String(r.procStart) === String(session.start) && typeof r.sessionId === "string") id = r.sessionId } catch {}
+		const h = st.heard, same = !!h && h.pid === session.pid && h.start === session.start
+		const heardGone = !!h && (processState(h) === "gone" || isZombie(h.pid))
+		const cleared = same && !!h.id && !!id && h.id !== id
+		for (const [k, e] of Object.entries(st.said)) if (now - e.at < HEARD_MS && (heardGone || (cleared && k.startsWith("norun|")))) delete st.said[k]
+		const context = id || (same ? h.id : null)
+		st.heard = context ? { ...session, id: context } : session
+	}
+	hear(t0)
 	const stateBody = () => JSON.stringify({ ...st, pass: 0 })
 	let lastSaved = onDisk, passSaved = Number.isFinite(passOnDisk) ? passOnDisk : 0, ended = false, warned = false
 	/** Written only when it changed (the time of the last pass at most once a minute). */
@@ -595,6 +602,7 @@ if (isEntry) {
 	const pass = () => {
 		const now = Date.now()
 		if (!sessionAlive()) return gone()   // FIRST, before any source: a watch whose session is gone wakes nobody
+		hear(now)   // before the causes are judged: what a /clear dropped is said by this same pass
 		const causes = [], read = new Set(), partial = new Set(), still = new Set(), ctx = { usageOldMin: null }
 		const fault = (name, e, isItem = false) => { const code = e.code || (e instanceof SyntaxError ? "EPARSE" : flat(e.message, 40)); return { kind: "UNREADABLE", exit: 4, fault: true, ...(isItem ? { pace: "slow" } : {}), source: name, code, key: `fault|${String(name).replace(/\|/g, "_")}|${code}`, short: name,
 			thing: `${name}: could not be read on two passes in a row (${code}) ${flat(e.message, 160)}`, since: null } }
