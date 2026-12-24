@@ -330,6 +330,8 @@ const wokenLately = (rec) => (Array.isArray(rec?.woken) ? rec.woken : []).filter
 function wakeRefused(root, cfg, agent, recordPath, rec, reason) {
 	if (!rosterHas(cfg, agent) || !sessionLives(rec.session)) return null
 	if (wake.readTurn(rec.session, lookup).state === "busy") return "not sent: mid-turn, its Stop says it"
+	// the turn that has just closed may have read this record already, ended, while the owner was being told (CHECK-fix-3a N1)
+	try { const n = JSON.parse(readFileSync(recordPath, "utf8")); if (n.armed_at === rec.armed_at && n.told_at) return "not sent: its Stop has said it" } catch {}
 	const woken = wokenLately(rec)
 	if (woken.length >= WAKES_AN_HOUR) return `not sent: woken ${woken.length} times within the hour`
 	const at = now(), r = reached(rec), ended = rec.refused ? "refused" : "cancelled", file = recordPath.replace(/\.json$/, ".refused.md"), dir = join(root, ".comm", "inbox", agent)
@@ -340,6 +342,7 @@ function wakeRefused(root, cfg, agent, recordPath, rec, reason) {
 	try {
 		writeFileSync(file, `# Your relay was ${ended}\n\nThe relay you armed at ${rec.armed_at} (window ${rec.window ?? "?"}) ended at ${rec.ended_at}, ${r.where}: ${reason}\n\n` +
 			`- **What it typed**: ${r.typed.en}.\n\n` + (rec.fresh_note ? `${rec.fresh_note}\n` :
+			`If your session began after that (a new window, a /clear by hand), this was the relay of the session before you: clear this mail, nothing else to do.\n\n` +
 			`If your handoff still stands: put right what stopped it, clear this mail (an arming is refused while mail waits; from ` +
 			`your folder: ${dismiss}), and arm it again as the last act of a turn. If you mean to stay, say so and end.\n`) +
 			(woken.length === WAKES_AN_HOUR - 1 ? `\nThis is the last such letter within the hour: if your relay is refused again in that time, with no relay ` +

@@ -18406,7 +18406,7 @@ console.log(JSON.stringify(out))
 // Its correction (CHECK-2): `redCold` a cold, big agent in "freshRestart" is rung with the ordinary doorbell, by the relay and by a colleague's send, never cleared - `coldPlain`, the same
 // agent with an ordinary letter, is; `noWindow` kitty answers nothing at the ring (one ring is left looking, it rings later); `waitGreen` a guard red after a wait for the box, green 3 s
 // later; `noClear` a refusal while the relay holds the keyboard; `gone` the session exits at the /clear (no letter); `turnClosed` a turn taken and ENDED during the wait (letter and ring),
-// `turn` one still running (its Stop says it); `woke2` the third letter says it is the last; its printed `dismiss` runs from the expert's folder and takes that letter alone.
+// `turn` one still running (its Stop says it); `rearmed` another arming's record stands there once the ring lands; `stopFirst` its Stop told it while the owner was being told; `woke2` the third letter says it is the last; its printed `dismiss` runs from the expert's folder and takes that letter alone.
 // NO REAL WINDOW: this arm RINGS. Each world's kitten stands first on its PATH and answers that world alone; behind it, for the whole block, window tools that log and fail - whatever
 // loses its world's PATH reaches those, never the owner's, and their log stays empty (the control: one call made here is in it).
 {
@@ -18442,7 +18442,10 @@ console.log(JSON.stringify(out))
 			if (w.line === "/clear" && w.die) process.kill(entry.pid, "SIGKILL")
 			else if (w.line === "/clear" && w.swallow) {}
 			else if (w.line === "/clear" && !w.stuck) fs.writeFileSync(w.reg, JSON.stringify({ ...entry, transcript: w.tx2, source: "clear" }))
-			else fs.appendFileSync(entry.transcript, row(w.line))
+			else {
+				fs.appendFileSync(entry.transcript, row(w.line))
+				if (w.rearm) fs.writeFileSync(w.rearm, JSON.stringify({ ...JSON.parse(fs.readFileSync(w.rearm, "utf8")), armed_at: "another arming" }))
+			}
 			w.line = ""
 		}
 		fs.writeFileSync(D + "/win.json", JSON.stringify(w))
@@ -18467,7 +18470,7 @@ console.log(JSON.stringify(out))
 	const txt = (p) => { try { return readFileSync(p, "utf8") } catch { return "" } }
 	const row195 = (p, r) => appendFileSync(p, JSON.stringify({ timestamp: new Date().toISOString(), ...r }) + "\n")
 	const SC195 = { greenLeader: "leader", greenApp: "app", redLeader: "leader", redApp: "app", turn: "app", woke3: "app", wokeOld: "app", wokeRelayed: "app", busy: "app", typed: "app",
-		turnClosed: "app", woke2: "app", waitGreen: "app", noClear: "app", gone: "app", redCold: "app", coldPlain: "app", noWindow: "app" }
+		turnClosed: "app", woke2: "app", waitGreen: "app", noClear: "app", gone: "app", redCold: "app", coldPlain: "app", noWindow: "app", rearmed: "app", stopFirst: "app" }
 	const COLD = /^(redCold|coldPlain)$/, LONG = /^(waitGreen|noWindow)$/
 	const W = {}
 	for (const [k, agent] of Object.entries(SC195)) {
@@ -18476,7 +18479,8 @@ console.log(JSON.stringify(out))
 		for (const x of [join(P, "app"), join(P, ".comm", "relay"), join(D, "fakebin"), join(D, "rt", "claude-comm", "sessions")]) mkdirSync(x, { recursive: true })
 		writeFileSync(join(P, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" }, box: { retryMs: 200, notifyAfterMs: 600000, maxMs: LONG.test(k) ? 120000 : 1500 },
 			...(COLD.test(k) ? { freshRestart: ["app"] } : {}), ...(/^(wokeRelayed|coldPlain)$/.test(k) ? { reopen: { app: { say: SAY } } } : {}),
-			notify: ["sh", "-c", 'printf "%s\n" "$1" >> "$0"', join(D, "told.txt")], relay: { [agent]: { say: SAY, guard: "echo x >> runs; test -f HANDOFF.md" } } }))
+			notify: k === "stopFirst" ? [process.execPath, "-e", `const fs=require("fs"),p=${JSON.stringify(join(P, ".comm", "relay", "app.json"))};fs.writeFileSync(p,JSON.stringify({...JSON.parse(fs.readFileSync(p,"utf8")),told_at:"by its Stop"}))`]
+				: ["sh", "-c", 'printf "%s\n" "$1" >> "$0"', join(D, "told.txt")], relay: { [agent]: { say: SAY, guard: "echo x >> runs; test -f HANDOFF.md" } } }))
 		execFileSync("node", [join(PKG, "install.mjs"), P], { stdio: "pipe" })
 		writeFileSync(join(dir, "HANDOFF.md"), "written\n")
 		writeFileSync(join(D, "fakebin", "kitten"), `#!${process.execPath}\n(${kitten195.toString()})()\n`, { mode: 0o755 })
@@ -18488,7 +18492,7 @@ console.log(JSON.stringify(out))
 		for (const u = Date.now() + 10000; Date.now() < u && !s.pid; nap195(20)) s.pid = Number(txt(join(s.D, "ready"))) || 0
 		s.reg = join(s.D, "rt", "claude-comm", "sessions", `${s.pid}.json`)
 		writeFileSync(s.reg, JSON.stringify({ v: 1, pid: s.pid, start: reg195.startTimeOf(s.pid), boot: reg195.bootId(), transcript: s.tx, agent: s.agent, source: "startup", at: stamp(0) }))
-		writeFileSync(join(s.D, "win.json"), JSON.stringify({ sock: ksock, reg: s.reg, tx2: s.tx2, line: /^(typed|waitGreen)$/.test(s.k) ? SECRET : "", stuck: s.k === "busy", swallow: s.k === "noClear", die: s.k === "gone" }))
+		writeFileSync(join(s.D, "win.json"), JSON.stringify({ sock: ksock, reg: s.reg, tx2: s.tx2, line: /^(typed|waitGreen)$/.test(s.k) ? SECRET : "", stuck: s.k === "busy", swallow: s.k === "noClear", die: s.k === "gone", rearm: s.k === "rearmed" ? s.rec : null }))
 		writeFileSync(join(s.D, "ls.json"), JSON.stringify([{ id: 1, tabs: [{ id: 1, windows: [{ id: 7, pid: 1, in_alternate_screen: true, foreground_processes: [{ pid: s.pid }], user_vars: {} }] }] }]))
 		// a COLD, BIG last call, 70 min old: what rule 7 restarts fresh
 		if (COLD.test(s.k)) row195(s.tx, { type: "assistant", timestamp: stamp(4200000), message: { role: "assistant", model: "claude-opus-5", stop_reason: "end_turn", usage: { cache_read_input_tokens: 350000 }, content: [{ type: "text", text: "earlier" }] } })
@@ -18563,6 +18567,10 @@ console.log(JSON.stringify(out))
 		ok.aRelaySinceStartsTheCountAgain = woken("wokeRelayed") && rung("wokeRelayed") && (rec("wokeRelayed").woken || []).length === 1
 		ok.aSessionMidTurnIsLeftToItsStop = rec("busy").relayed === false && /clear not confirmed/.test(rec("busy").refused || "") && /mid-turn/.test(rec("busy").woke_agent || "") && mail("busy").length === 0 && !rec("busy").told_at && keys("busy") === "/clear\r"
 		for (const k of ["redLeader", "wokeOld"]) ok[`aRingThatLandedIsSaidRung_${k}`] = rec(k).ring === "rung"
+		// THE AGENT ARMS AGAIN while its ring is still being written down: the new arming's record keeps nothing of the old one
+		ok.anArmingMadeDuringTheRingKeepsItsRecord = rec("rearmed").armed_at === "another arming" && rung("rearmed") && mail("rearmed").length === 1 && !("ring" in rec("rearmed")) && !("woke_agent" in rec("rearmed"))
+		// ITS STOP TOLD IT while the owner was being told: no letter, no ring
+		ok.whatItsStopHasSaidIsNotMailed = rec("stopFirst").relayed === false && rec("stopFirst").told_at === "by its Stop" && /its Stop has said it/.test(rec("stopFirst").woke_agent || "") && mail("stopFirst").length === 0 && keys("stopFirst") === ""
 		ok.aRingAlreadyLookedForStartsNoSecond = woken("typed") && rec("typed").ring === "looked for: its ring left one looking"
 		// NOBODY TO RING NOW: the letter once, one ring left looking - and it rings once kitty answers again
 		const deaf = W.noWindow ? join(W.noWindow.D, "deaf") : ""
@@ -18600,6 +18608,12 @@ console.log(JSON.stringify(out))
 		const before = wk195.freshDecision("app", opted, cold, { root: U })
 		writeFileSync(join(U, ".comm", "inbox", "app"), "not a folder")
 		const shut = wk195.freshDecision("app", opted, cold, { root: U })
+		// one message of it nobody can read: the same
+		const V = join(r195, "torn")
+		mkdirSync(join(V, ".comm", "inbox", "app"), { recursive: true })
+		writeFileSync(join(V, ".comm", "inbox", "app", "l.json"), "{\"from\":")
+		const torn = wk195.freshDecision("app", opted, cold, { root: V })
+		ok.aMessageNobodyCanReadMeansNoClear = torn.clear === false && /a message of its inbox cannot be read/.test(torn.why)
 		ok.anInboxNobodyCanReadMeansNoClear = before.clear === true && shut.clear === false && /cannot be read/.test(shut.why)
 		// a relay's letter that lands while the screen is read: asked again before the /clear (stand-ins, no process)
 		const H = join(r195, "late"), typed = []
