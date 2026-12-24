@@ -18130,4 +18130,94 @@ console.log(JSON.stringify(out))
 
 }
 
+// A187 — A ROW CLAUDE CODE SHOWS AND OPENS NO TURN FOR DECIDES NOTHING (`FINDINGS.md#notice-no-turn`). Work, 2026-12-24: the last row of an expert's transcript was the
+// notice of an agent "waiting on its own background work"; it read busy and nothing rang that expert, 35 min and then 29 min. The runtime marks such a row
+// `queueTranscriptOnly`. ONE VARIABLE each, on the same notice: the mark (shown), the turn's origin instead of it (opened: still busy), neither (a version that
+// writes no mark: busy, as before). And the two readers of the same rows: the ring's (readTurn, which must not call it "a prompt") and the armed relay's or close's.
+{
+	const wake = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href)
+	const at = new Date(Date.now() - 5000).toISOString()
+	const NOTICE = '<task-notification>\n<summary>Agent "x" is waiting on its own background work</summary>\n</task-notification>'
+	const note = (extra) => ({ type: "user", timestamp: at, message: { role: "user", content: NOTICE }, promptSource: "system", rowSource: "recorded", ...extra })
+	const shown = note({ queueTranscriptOnly: true }), opened = note({ turnOrigin: "task_notification" }), unmarked = note({})
+	const U = (text) => ({ type: "user", timestamp: at, message: { role: "user", content: text } })
+	const TR = () => ({ type: "user", timestamp: at, message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] } })
+	const A = (stop) => ({ type: "assistant", timestamp: at, message: { role: "assistant", model: "claude-opus-5", stop_reason: stop, content: [{ type: stop === "tool_use" ? "tool_use" : "text", text: "x" }] } })
+	const S = (subtype) => ({ type: "system", subtype, timestamp: at })
+	const closed = [U("do it"), A("tool_use"), TR(), A("end_turn"), S("stop_hook_summary"), S("turn_duration")]
+	const state = (rows) => wake.turnState(rows).state
+	const dirN = mkdtempSync(join(tmpdir(), "comm-attack-notice-"))
+	atExit(() => { try { rmSync(dirN, { recursive: true, force: true }) } catch {} })
+	writeFileSync(join(dirN, "t.jsonl"), [...closed, shown].map((r) => JSON.stringify(r)).join("\n") + "\n")
+	const read = wake.readTurn(1, () => ({ ok: true, transcript: join(dirN, "t.jsonl") }))
+	const armed = (rows) => wake.sinceArming(rows)
+	const ok = {
+		shownAtRestIsIdle: state([...closed, shown]) === "idle" && state([...closed, shown, shown]) === "idle",
+		openedATurnIsBusy: state([...closed, opened]) === "busy",
+		unmarkedIsBusyAsBefore: state([...closed, unmarked]) === "busy",
+		midTurnTheRowBeforeDecides: state([U("do it"), A("tool_use"), TR(), shown]) === "busy",
+		theRingReadsTheTurnClosed: read.state === "idle" && /the turn closed/.test(read.why) && !/a prompt/.test(read.why),
+		anArmedActionIsNotCancelledByIt: armed([TR(), A("end_turn"), S("turn_duration"), shown]).ended === true && armed([TR(), shown, A("end_turn"), S("turn_duration")]).ended === true,
+		aNoticeThatOpensATurnStillCancels: /a new turn/.test(armed([TR(), A("end_turn"), S("turn_duration"), opened]).cancel || ""),
+	}
+	check("A187 a row Claude Code shows and opens no turn for decides nothing: the row before it does, for the ring and for an armed relay or close",
+		Object.values(ok).every(Boolean), Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ") + `; read ${read.state}: ${read.why}`)
+}
+
+// A188 — THE HOOK AFTER A TOOL CALL RINGS FOR A MESSAGE NOBODY HAS LOOKED AT, HOWEVER OLD (`FINDINGS.md#looked-mark`). Work, 2026-12-24: two messages sent by a
+// command that went on 20 s were over the 5 s the hook looked back, and nothing rang until the sender's own Stop. A RECORDER stands in for the installed
+// wake.mjs, so this measures what the hook decided (no window, nothing typed): it exits as told, or kills the hook that ran it. ONE VARIABLE per leg.
+{
+	const r = mkdtempSync(join(tmpdir(), "comm-attack-looked-"))
+	atExit(() => { try { rmSync(r, { recursive: true, force: true }) } catch {} })
+	mkdirSync(join(r, ".comm"), { recursive: true })
+	mkdirSync(join(r, "db"), { recursive: true })
+	writeFileSync(join(r, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", db: "db" } }))
+	execFileSync("node", [join(PKG, "install.mjs"), r], { stdio: "pipe" })
+	writeFileSync(join(r, "db", "BRIEF.md"), "go\n")
+	const calls = join(r, "calls"), mode = join(r, "mode"), mark = join(r, ".comm", "wake", "looked"), inbox = join(r, ".comm", "inbox", "db")
+	writeFileSync(join(r, ".comm", "bin", "wake.mjs"), `import { appendFileSync, readFileSync } from "node:fs"\nappendFileSync(${JSON.stringify(calls)}, "x")\n` +
+		`let m = ""\ntry { m = readFileSync(${JSON.stringify(mode)}, "utf8") } catch {}\nif (m === "kill") process.kill(process.ppid, "SIGKILL")\nprocess.exit(m === "fail" ? 2 : 0)\n`)
+	const rung = () => { try { return readFileSync(calls, "utf8").length } catch { return 0 } }
+	const hook = () => { const x = spawnSync(process.execPath, [join(r, ".claude", "comm-hook.mjs"), "post-tool"], { cwd: r, encoding: "utf8", timeout: 20_000,
+		input: JSON.stringify({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "x" } }) }); return { status: x.status, signal: x.signal, n: rung() } }
+	// a send, then the command goes on: the file is `ago` seconds old when the hook first looks
+	const send = (ago) => {
+		const before = new Set(existsSync(inbox) ? readdirSync(inbox) : [])
+		const x = spawnSync(process.execPath, [join(r, ".comm", "bin", "comm.mjs"), "send", "db", "--ref", "BRIEF.md", "--note", "a188"], { cwd: r, encoding: "utf8" })
+		const added = (existsSync(inbox) ? readdirSync(inbox) : []).filter((f) => f.endsWith(".json") && !before.has(f))
+		if (ago) for (const f of added) { const t = new Date(Date.now() - ago * 1000); utimesSync(join(inbox, f), t, t) }
+		return x.status === 0 && added.length === 1
+	}
+	const first = hook(), madeMark = existsSync(mark)
+	const sent1 = send(7), late = hook(), again = hook()
+	writeFileSync(mode, "fail")
+	const sent2 = send(7), failed = hook(), retried = hook()
+	writeFileSync(mode, "kill")
+	const killed = hook()
+	writeFileSync(mode, "")
+	const afterKill = hook(), quiet = hook()
+	writeFileSync(mark, "{")
+	const garbled = hook(), mended = hook()
+	rmSync(mark, { force: true })
+	for (const f of readdirSync(inbox)) { const t = new Date(Date.now() - 60_000); utimesSync(join(inbox, f), t, t) }
+	const noMarkOld = hook(), baseline = existsSync(mark)
+	rmSync(mark, { force: true })
+	const sent3 = send(0), noMarkNew = hook()
+	const ok = {
+		sends: sent1 && sent2 && sent3,
+		aLookWithNothingWaitingRingsNothingAndIsRecorded: first.status === 0 && first.n === 0 && madeMark,
+		aMessage7sOldAtTheFirstLookRings: late.n === 1,
+		whatALookSawIsNotRungAgain: again.n === 1,
+		aWakeThatFailedIsNoLook: failed.n === 2 && retried.n === 3,
+		aHookKilledDuringItsWakeIsNoLook: killed.signal === "SIGKILL" && killed.n === 4 && afterKill.n === 5 && quiet.n === 5,
+		anUnreadableMarkRingsAndIsMended: garbled.n === 6 && mended.n === 6,
+		withNoMarkAnOldMessageIsNotRung: noMarkOld.n === 6 && baseline,
+		withNoMarkAFreshOneIs: noMarkNew.n === 7,
+	}
+	check("A188 the hook after a tool call rings for a message no hook has looked at, however long the send's command ran, and a look that did not finish is none",
+		Object.values(ok).every(Boolean), Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ") +
+		`; rings ${[first, late, again, failed, retried, killed, afterKill, quiet, garbled, mended, noMarkOld, noMarkNew].map((x) => x.n).join(" ")}`)
+}
+
 finish(null)

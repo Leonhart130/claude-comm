@@ -7028,3 +7028,32 @@ is gone. Without those 4: `other` 23 -> 19, every arm, trial and the verdict (UN
 **Same door, not closed here:** a project's OWN SessionStart hooks; the voice tool's (a compacted sub-agent is given its 1 KB rule and the registration is
 rewritten with the same values: nothing is lost); a `/fork` (`source: "fork"`), a whole session in the same folder that takes the agent's mail, before and
 after this. **Not verified:** a sub-agent of a sub-agent, an in-process teammate, whether a field has lost mail.
+
+## `#notice-no-turn` — a notice Claude Code showed and opened no turn read "busy" for ever (2026-12-24)
+
+Reported by work's leader, twice in one day: the last row of an expert's transcript was a `user` row, `<task-notification>`, saying the agent "is waiting on its
+own background work". Claude Code showed it and ran no turn. `rowVerdict` read an unclassified user row as busy, so `wake` answered "mid-turn" and nobody rang:
+five letters held 35 min, then 29 min more. An age is no test: the same notice came back every minute.
+
+**Measured on 2 304 transcripts, 2.1.331 to 2.1.358** (files of 19 MB and more left out): `queueTranscriptOnly: true` was on every `<task-notification>` row
+without `turnOrigin` (624), and on none with it (1 996). 26 `<system-reminder>` rows carried it too. No row carrying it was followed by a reply before another row.
+In the last 40 days, 0 of 629 notices without `turnOrigin` opened a turn, and 1 990 with it did (9 had another row first). Every row carrying the mark followed a
+closed turn or a compaction summary, never a turn in progress.
+
+⇒ a `user` row with `queueTranscriptOnly === true` decides nothing (`if (r.isCompactSummary || r.queueTranscriptOnly === true) return null`); the row before it does.
+A version that writes no mark reads busy, as before. Every reader of `rowVerdict` changes with it: `wake`'s `turnState` and `sinceArming` (an armed relay or close is
+no longer cancelled by it), `relay.mjs`'s wait for the box, `close.mjs`'s rest check. `exchange-bell`'s "any user row forgets the read" still counts it (loud: one ring
+more), and no such row was seen inside a turn. `who`, `team` and `watch` read the runtime's own status file, not rows. A187.
+
+## `#looked-mark` — a send in a command that goes on was never rung (2026-12-24)
+
+Work's leader: two messages were written by a command that ended 20 s later. The hook after a tool call looked for a message younger than 5 s, so it saw none;
+every later call saw none either. Nothing rang and nothing was reopened until the sender's own Stop, minutes later - for a ring as for a reopening.
+
+**The project keeps the names of the messages its last look saw** (`.comm/wake/looked`): a waiting message not in it rings, whoever looked since. No clock is read, so
+a file renamed into the inbox after it was written, a coarse file time, or a clock set back cannot make a message look seen. The mark is written only after `wake`
+answered with exit 0 (a hook killed, or a wake that failed, is not a look); two hooks at once ring twice at worst, and `wake` refuses the second. A mark that cannot
+be read rings everything waiting. With no mark yet (the first look), only what was written in the last 5 s rings, as before, and the look is recorded. The
+rules of `wake` are unchanged: a ring `wake` refuses (busy, rate limit, somebody's draft) is not asked again by the hook - the recipient's own Stop, the `--until-rung`
+waiter and the sender's Stop are what remain, as before. A188.
+
