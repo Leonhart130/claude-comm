@@ -66,6 +66,13 @@ already have.
 
 
 
+
+## 2026-12-21.1 — bus print `645d8bcf87cb` — 2026-12-20
+
+- **Nothing changes in what your project runs.** The watch (`node .comm/bin/watch.mjs`) wakes for the same things, on the same settings, and still lets one watch per agent run.
+- `watch.mjs` only gained functions that READ: the maintainer's boot report uses them to say, in the toolbox's own repository, whether the leader's watch is alive and which dated task is due. Of your project it says only whether a watch runs there, and it never warns about it. Nothing tells YOU that no watch runs: start it again after each wake.
+- Nothing to do.
+
 ## 2026-12-20.3 — bus print `633686d51446` — 2026-12-20
 
 - **New, and off until you ask for it: the watch.** A leader with nothing to do had to wake on a timer, or slept through what happened. `node .comm/bin/watch.mjs`, run as a BACKGROUND command of your session, ends when something needs you; its end wakes you, with one line that names what is new, ten things at most, the rest at the next start. Start it again after each wake. With `"keepAliveS"` it also ends after that many seconds with nothing to say (`KEEP-ALIVE`): that is not a fault.
