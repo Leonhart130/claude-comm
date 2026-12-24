@@ -5611,8 +5611,8 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 				}
 			}
 			// ① read back: the nested `claude` ran against THIS window, which is marked and
-			// which the session itself closed moments later — so the only thing that refused
-			// it is the depth guard.
+			// which the session itself closed moments later. `resolveWindow` turns it away, as a
+			// session behind another one (A189): close.mjs's depth guard is leg ④'s to hold.
 			try {
 				const j = JSON.parse(readFileSync(trapFile, "utf8"))
 				trapRefused = j.s !== 0 && !/would_close/.test(j.o || "")
@@ -5624,17 +5624,50 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		}
 	}
 
+	// ④ THE DEPTH GUARD ALONE: one `claude` under a shell that is the window's process, in a window marked like ③'s. resolveWindow
+	// lets it through (one session, in the foreground list), so only `me !== shellPid` stands between it and a close.
+	let underShellRan = false, refusesUnderShell = false, underShellSaid = null
+	if (caller51) {
+		const df = join(r51, "under-shell.json"), ds = join(r51, "under-shell.cjs"), go = join(r51, "under-shell.go")
+		writeFileSync(ds,
+			`const{spawnSync}=require("node:child_process"),fs=require("node:fs");` +
+			`const t=setInterval(()=>{if(!fs.existsSync(${JSON.stringify(go)}))return;clearInterval(t);` +
+			`const r=spawnSync(process.execPath,[${JSON.stringify(C51)},"--dry-run"],{encoding:"utf8",cwd:${JSON.stringify(r51)}});` +
+			`fs.writeFileSync(${JSON.stringify(df)},JSON.stringify({s:r.status,e:r.stderr,o:r.stdout}));` +
+			`setTimeout(()=>{},20000)},100)`)
+		// `; :` keeps the shell from exec'ing its last command: it stays the window's process, the `claude` its child
+		const did = Number(spawnSync("kitten", ["@", "--to", `unix:${caller51.sock}`, "launch", "--type=window",
+			"--keep-focus", ...besideMe(caller51), `--cwd=${r51}`, "/bin/sh", "-c", '"$0" "$1"; :', fake51, ds], { encoding: "utf8", timeout: 10000 }).stdout)
+		if (Number.isInteger(did) && did > 0) {
+			opened51.push([caller51.sock, did])
+			spawnSync("kitten", ["@", "--to", `unix:${caller51.sock}`, "set-user-vars", "--match", `id:${did}`,
+				"CLAUDE_COMM_LAUNCHED=db"], { timeout: 5000 })
+			writeFileSync(go, "")
+			const until = Date.now() + 10000
+			while (Date.now() < until) {
+				try { underShellSaid = JSON.parse(readFileSync(df, "utf8")); break } catch {}
+				spawnSync(process.execPath, ["-e", "setTimeout(()=>{},200)"])
+			}
+			if (underShellSaid) {
+				underShellRan = true
+				refusesUnderShell = underShellSaid.s !== 0 && /not the window's own\s+process/.test(underShellSaid.e || "") && !/would_close/.test(underShellSaid.o || "")
+			}
+		}
+	}
+
 	check("A51 an agent closes its OWN window, and a subprocess of it cannot",
 		trapRefused && trapNamedTheWindow && unmarkedRan && refusesUnmarked && !!caller51 && existedFirst &&
-		closedItself && probeSaid === true && selfCouldNotReport,
+		closedItself && probeSaid === true && selfCouldNotReport && underShellRan && refusesUnderShell,
 		`a nested 'claude' INSIDE the marked window (where a close would otherwise succeed) -> REFUSED=${trapRefused}, ` +
-		`and refused for DEPTH, naming the window it was in=${trapNamedTheWindow} ` +
+		`as a session inside another, naming the window it was in=${trapNamedTheWindow} ` +
 		`(run from an unmarked window instead, this reddens for the mark guard and proves nothing about its own title); ` +
 		`an UNMARKED window whose process IS the session (a person's window) -> ran=${unmarkedRan}, REFUSED for the MARK=${refusesUnmarked}; ` +
 		`positive control: a marked window whose foreground IS the session -> existed first=${existedFirst}, ` +
 		`window GONE from kitten @ ls=${closedItself} (the effect, not the exit code), detached probe recorded gone=${probeSaid}; ` +
 		`and the closer could NOT report its own success=${selfCouldNotReport} — the pty died with the window, ` +
-		`which is why the probe is detached${caller51 ? "" : " — THE ARM COULD NOT RUN: no kitty window for this suite"}`)
+		`which is why the probe is detached; one 'claude' under a shell that is the window's process, marked -> ran=${underShellRan}, ` +
+		`REFUSED for DEPTH=${refusesUnderShell} (it said ${JSON.stringify(underShellSaid && (underShellSaid.e || underShellSaid.o || "").slice(0, 160))})` +
+		`${caller51 ? "" : " — THE ARM COULD NOT RUN: no kitty window for this suite"}`)
 }
 
 // A87 — AN AGENT THAT CLOSES ITSELF RINGS FIRST WHAT ITS OWN TURN END WOULD HAVE RUNG. Work's leader, 2026-10-24,
