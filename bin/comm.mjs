@@ -678,7 +678,7 @@ function dispatch(root, cfg, me, cmd, rest) {
 			console.log(!live?.length ? `  '${to}' is NOT running — held in inbox, ${own(cfg.reopen, to) && m.kind !== "fyi" ? `"reopen" opens it ${((g) => Number.isInteger(g.gatherMs) && g.gatherMs > 0 && g.gatherMs <= 36e5 && !(Array.isArray(g.now) ? g.now : ["blocked"]).includes(m.kind) ? `within ${Math.ceil(g.gatherMs / 6e4)} min of` : "at")(cfg.reopen[to] || {})} this project's next hook` : "delivered when you next launch it"}.`
 				: turn === "busy" ? `  ${run} and BUSY — delivered when its current turn ends.`
 				: turn === "idle" ? `  ${run} but IDLE (its runtime's status, set ${ago}) — no turn is in progress, so none ends.\n` +
-					`  The doorbell tries after this Bash call and at every turn END in this project, only in a kitty window it can find. An answer to you comes at your turn's end: wait for it INSIDE this turn and it never comes.\n` +
+					`  The doorbell tries after this Bash call and at each turn END here, only in a kitty window it can find: an answer never comes INSIDE your turn.\n` +
 					`  End your turn, or ring now: ${ring}`
 				: `  ${run} — delivered at its next turn end. Busy or idle: CANNOT SAY (${t.map((x) => x.why).filter(Boolean).join("; ")}).` +
 					(t.some((x) => x.waiting) ? "" : `\n  If it is idle, only a ring starts a turn: ${ring}`))
