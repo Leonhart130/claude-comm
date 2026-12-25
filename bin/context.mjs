@@ -511,9 +511,9 @@ function report() {
 
 // The arms are test/context-red.mjs, loaded only here: a tree copied without test/ still reads its context.
 if (has("--prove-red")) {
-	let red
-	try { red = await import(new URL("../test/context-red.mjs", import.meta.url).href) }
-	catch (e) { console.error(`context: --prove-red needs test/context-red.mjs beside this bin/, and it could not be loaded: ${String((e && e.message) || e).split("\n")[0]}`); process.exit(2) }
+	const at = new URL("../test/context-red.mjs", import.meta.url)
+	if (!existsSync(at)) { console.error("context: --prove-red needs test/context-red.mjs beside this bin/, and it is not there"); process.exit(2) }
+	const red = await import(at.href)   // a fault INSIDE it is Node's to say, with its line
 	red.proveRed({ argv0Of, SELFFILE: fileURLToPath(import.meta.url) })
 }
 else if (has("--sessions")) sessions()

@@ -13,7 +13,6 @@ import { sessionPid, startTimeOf, bootId, processState } from "../bin/session-re
 // From the tool, set by proveRed(): its own values and functions. SELF is the tree of the tool that RUNS, SELFFILE that tool.
 let opt, SELF, SELFFILE, PROVE_RED_FILE, PROVE_RED_REAL_ARMS, PROVE_RED_WORLD, armWanted, proveRedLaunch, realSuiteWorld, refusalText
 let hashOf, detectorPrint, pendingStart, newestRelease, age, sha, OK, UNKNOWN, WARN, RED, GATE_BACKSTOP_MS
-let NOTE_CAP, R1_INPUT   // the two names of PROVE_RED_REAL_ARMS
 
 // What an arm whose nested runs are `--prove-red` with no `--only` prints when THIS control has no session above it (the guard would refuse those runs): ✗, never a pass.
 // PURE, by kind like refusalText (CHECK-fix1 S5): a walk that could not be judged is not a missing session, so it names its cause and gives no launch line.
@@ -33,7 +32,7 @@ function writeProveRed(root, rec) {
 
 // -- the negative control ---------------------------------------------------
 /**
- * Every row above is an assertion about the world, and this project's own history is
+ * Every row of bin/boot.mjs is an assertion about the world, and this project's own history is
  * blunt about what an unfalsifiable one is worth: A10 spent a session asserting a
  * property true for every reachable value, and `to_agent` "looked like an audit field
  * and could not fail - and I was its first victim". So each row is DEMONSTRATED to
@@ -50,10 +49,11 @@ export function proveRed(tool) {
 	// A name the tool stopped passing would be `undefined` here and turn a control red, or green, for no reason of its own.
 	const gone = ("opt SELF SELFFILE PROVE_RED_FILE PROVE_RED_REAL_ARMS PROVE_RED_WORLD armWanted proveRedLaunch realSuiteWorld refusalText " +
 		"hashOf detectorPrint pendingStart newestRelease age sha OK UNKNOWN WARN RED GATE_BACKSTOP_MS").split(" ").filter((n) => tool[n] === undefined)
+	const [NOTE_CAP, R1_INPUT] = tool.PROVE_RED_REAL_ARMS || []   // two names, each an arm's
+	if (!R1_INPUT) gone.push("the two names of PROVE_RED_REAL_ARMS")
 	if (gone.length) { console.error(`✗ --prove-red: bin/boot.mjs did not pass ${gone.join(", ")} to test/boot-red.mjs`); process.exit(2) }
 	;({ opt, SELF, SELFFILE, PROVE_RED_FILE, PROVE_RED_REAL_ARMS, PROVE_RED_WORLD, armWanted, proveRedLaunch, realSuiteWorld, refusalText,
 		hashOf, detectorPrint, pendingStart, newestRelease, age, sha, OK, UNKNOWN, WARN, RED, GATE_BACKSTOP_MS } = tool)
-	;[NOTE_CAP, R1_INPUT] = PROVE_RED_REAL_ARMS   // the `;` is needed: without it this line is an index into the one above, and both names stay undefined
 	// ONE RUN AT A TIME IN A TREE (round 3, review 2's N5). Two runs share one record: the second's start erased the first's
 	// `started`, the first to end erased the second's, and the one killed left no trace (measured). borne's lock already
 	// forbids two heavy commands at once; nothing in the code did. The second is refused before it writes anything, the first
@@ -3348,7 +3348,7 @@ export function proveRed(tool) {
 
 /**
  * THE STUB SUITE a --prove-red fixture runs in place of test/attack.mjs (LESSONS.md §19). It prints what the gate row
- * parses (section 6): one `  ✓ A<n>` line per arm, a summary that is not itself counted (`^[^\S\n]+✓` - it starts at
+ * parses (bin/boot.mjs, section 6): one `  ✓ A<n>` line per arm, a summary that is not itself counted (`^[^\S\n]+✓` - it starts at
  * column 0), and exits 0. Its first line is the real suite's `gate-docs` declaration, verbatim: the archive row and the
  * fingerprint read it. `check("A91 ` is the line "gate: an arm gone from a green suite" renames out. Three variables
  * from the environment, set only by the F2 arm: PROVE_RED_STUB_MARK (a file written when the suite starts),

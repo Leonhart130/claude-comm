@@ -7137,7 +7137,10 @@ the command `config.mjs` say that list. Moved with no refusal, order or word cha
 - 🔴 **It printed what an entry holds.** `"launch": {"<agent that left>": {"env": {"<X>_TOKEN": "..."}}}` put the token in each agent's
   context at each start; so did a misspelt `"lanch"`. A sentence made for the one who edits the file had gained every agent as a reader.
   Now an entry nobody reads is named, never shown; so is what a list or an object holds, wherever it stands; a short text is shown for the
-  keys that hold a number, a name or a path. A name in `"env"` written `X=<token>` and `--print=<token>` in `"args"` are cut at their `=`.
+  keys that hold a number, a name or a path. A NAME of the file that holds an `=` (a `X=<token>` line pasted
+  as a key, at any level, or in a list) is cut there in every sentence, in one place, whatever the row; an `"env"` name is cut at its first
+  character no variable may have, and one that begins with a digit is not shown (name and value swapped). Still shown: a token that is a
+  key by itself and looks like a name.
 - **"no fault" on a config that stops all mail**: a `"leader"` misspelt, missing or no text. It has a row.
 - `"relay" "*"` holds a threshold and nothing else: a bad handoff there was said to refuse a relay that never reads it.
 - A newline in a name of the file was a line of its own in an agent's context: flattened once, in `allFaults`.

@@ -217,6 +217,7 @@ process.on("SIGTERM", () => { try { c.kill("SIGKILL") } catch {} process.exit(12
 //       "Gone" is this repo's rule (round 3, N4): pid + start time + boot, the registry's `processState`, never a command line.
 // A filtered run (--only) is not a control and is never recorded. Declared here, before `proveRed()` (test/boot-red.mjs) is called: it writes it.
 const PROVE_RED_FILE = ".boot-prove-red.json"
+const TOOL_CONTROLS = ["boot-red.mjs", "context-red.mjs"]   // in test/: this file's and context.mjs's negative controls, no part of the gate suite
 // THE ONE LIST of the arms that run the REAL suite (test/attack.mjs) instead of the stub, and the one rule that selects an arm by `--only`. proveRed()'s
 // `wanted` (test/boot-red.mjs) and the orphan guard just below read these two and nothing else, so the guard refuses exactly the runs that execute the real suite.
 const PROVE_RED_REAL_ARMS = ["gate: a real bus defect (note cap)", "R1 a gate INPUT changing moves --fast"]
@@ -661,9 +662,9 @@ let nextText = ""   // what the previous close said this session must do first
 const PROVE_RED_WORLD = has("--prove-red") ? await proveRedWorld() : null
 if (has("--prove-red")) {
 	// The arms are test/boot-red.mjs, loaded only here: a tree copied without test/ still boots.
-	let red
-	try { red = await import(new URL("../test/boot-red.mjs", import.meta.url).href) }
-	catch (e) { console.error(`✗ refused - --prove-red needs test/boot-red.mjs beside this bin/, and it could not be loaded: ${String((e && e.message) || e).split("\n")[0]}`); process.exit(2) }
+	const at = new URL("../test/boot-red.mjs", import.meta.url)
+	if (!existsSync(at)) { console.error("✗ refused - --prove-red needs test/boot-red.mjs beside this bin/, and it is not there"); process.exit(2) }
+	const red = await import(at.href)   // a fault INSIDE it is Node's to say, with its line
 	refuseOrphan(PROVE_RED_WORLD)
 	red.proveRed({ opt, SELF, SELFFILE: fileURLToPath(import.meta.url), PROVE_RED_FILE, PROVE_RED_REAL_ARMS, PROVE_RED_WORLD, armWanted, proveRedLaunch, realSuiteWorld, refusalText,
 		hashOf, detectorPrint, pendingStart, newestRelease, age, sha, OK, UNKNOWN, WARN, RED, GATE_BACKSTOP_MS })
@@ -1132,7 +1133,8 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	const gateStripped = []
 	try {
 		for (const f of readdirSync(join(ROOT, "test"))) {
-			if (!f.endsWith(".mjs")) continue
+			// not the two tools' own controls: the text an arm of theirs PLANTS to redden this row kept it at WARN on every boot, hiding its reds (2026-12-25)
+			if (!f.endsWith(".mjs") || TOOL_CONTROLS.includes(f)) continue
 			const t = readDoc(join(ROOT, "test", f), "utf8")
 			gateProse += t
 			// STRIPPED PER FILE, never over the concatenation. Found 2026-09-05, by this row
@@ -2156,8 +2158,8 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	const NOT_GATE_INPUTS = new Set(["boot.mjs", "context.mjs"])
 	// test/ THE SAME WAY since 2026-12-25: claim-red.mjs, then edge-legs.mjs (A128's 47 legs) and edge-screens.mjs (A130) were each found
 	// outside a list written by hand. Named here: what a person runs and no arm of the gate executes, imports or reads.
-	// boot-red.mjs and context-red.mjs are the negative controls of the two tools of NOT_GATE_INPUTS, out of the gate for their reason.
-	const NOT_GATE_TESTS = new Set(["boot-red.mjs", "context-red.mjs", "box-real.mjs", "kitty-resolve.mjs", "latency.mjs", "mutate.mjs", "teams-real.mjs", "turn-corpus.mjs", "window-owners.mjs"])
+	// TOOL_CONTROLS are out of the gate as their two tools are (NOT_GATE_INPUTS); A27 and A28 read their pointers, as they read the tools'.
+	const NOT_GATE_TESTS = new Set([...TOOL_CONTROLS, "box-real.mjs", "kitty-resolve.mjs", "latency.mjs", "mutate.mjs", "teams-real.mjs", "turn-corpus.mjs", "window-owners.mjs"])
 	let gateCode = [], gateTests = ["test/attack.mjs"]
 	// WHAT COULD NOT BE READ IS PART OF THE FINGERPRINT, and part of the row. Review #6 F8
 	// and F9, both raised as "what I did not check" and both real:

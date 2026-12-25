@@ -184,7 +184,7 @@ export function launchFaults(cfg, agent) {
 	const e = extra.env ?? {}
 	if (!isObj(e)) out.push(`${where} "env" must be an object of names to strings — REFUSING.`)
 	else for (const [k, v] of Object.entries(e)) {
-		if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) out.push(`${where} "env" name ${JSON.stringify(k.replace(/\W[^]*/, "…"))} is not a variable name — REFUSING.`)
+		if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) out.push(`${where} "env" name ${JSON.stringify(k.replace(/^\d[^]*|\W[^]*/, "…"))} is not a variable name — REFUSING.`)
 		else if (k === "PATH" || k.startsWith("CLAUDE_COMM_")) out.push(`${where} "env" sets ${k} — REFUSING: this launcher builds it (PATH is how the child's hooks find node, CLAUDE_COMM_AGENT is its name).`)
 		else if (typeof v !== "string" || /[\0\n\r]/.test(v)) out.push(`${where} "env" ${k} must be a string on one line — REFUSING.`)
 	}
@@ -333,8 +333,13 @@ export function allFaults(cfg, only = null) {
 	const read = ["agents", ...new Set(ROWS.map((r) => r[0]))]
 	// a key nobody knows is SAID, never refused: an older bus must live with a newer config. "//", "_" or "$" first: a comment, on purpose
 	for (const k of Object.keys(cfg)) if (!read.includes(k) && !/^(\/\/|_|\$)/.test(k)) out.push({ key: k, says: `${JSON.stringify(k)}: no tool reads this key, so nothing comes of it (read: ${read.join(", ")})`, refuses: null })
-	// a name or a regex of the file may hold a newline: it would be a line of its own in an agent's context
-	return out.map((f) => ({ ...f, says: f.says.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ") }))
+	// A NAME of the file may be a token's line pasted as a key ({"X_TOKEN=<token>": ""}, at any level) or as an item of a list: each one that holds an "="
+	// is cut there wherever a sentence quotes it, as it is or as JSON writes it, the longest first. And a name or a regex of the file may hold a newline:
+	// it would be a line of its own in an agent's context.
+	const names = new Set(), todo = out.length ? [cfg] : []
+	while (todo.length) { const v = todo.pop(); if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) { for (const n of [k, Array.isArray(v) ? x : ""]) if (typeof n === "string" && /=./s.test(n)) names.add(n); todo.push(x) } }
+	const cuts = [...names].sort((x, y) => y.length - x.length).flatMap((n) => [n, JSON.stringify(n).slice(1, -1)].map((t) => [t, `${n.slice(0, n.indexOf("="))}=…`]))
+	return out.map((f) => ({ ...f, says: cuts.reduce((t, [n, cut]) => t.replaceAll(n, () => cut), f.says).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ") }))
 }
 
 // ── the command ──

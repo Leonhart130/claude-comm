@@ -18477,7 +18477,7 @@ console.log(JSON.stringify(out))
 	// WHAT AN ENTRY HOLDS IS NEVER SHOWN where it may be a token (B1 of the check, 12-25): each of these is said, without it. Its control: "at" shows its value
 	const T = "123:SECRET", hide = [{ launch: { ap: { env: { X: T } } } }, { lanch: { app: { env: { X: T } } } }, { token: T }, { launch: T }, { launch: { app: { args: T } } }, { launch: { app: { args: ["--x", [T]] } } }, { launch: { app: { env: T } } }, { launch: { app: { env: { X: [T] } } } },
 		{ relay: T }, { relay: { ap: { say: T } } }, { relay: { "*": T } }, relay({ tok: T }), relay({ guard: { c: T } }), relay({ say: `${T}\n` }), relay({ say: [T] }), { notify: T }, { notify: [{ c: T }] }, { box: T }, { box: { k: T } },
-			{ launch: { app: { env: { [`X=${T}`]: "" } } } }, { launch: { app: { args: [`--print=${T}`] } } }, { launch: { app: { args: [`--permission-mode=${T}`] } } }, { watch: { note: { X: T } } }, { watch: { letters: [T, 3] } }, { caps: { windows: { X: T } } }, { usage: { week: { X: T } } }, reopen({ ...D, model: { X: T } }), reopen({ ...D, now: { X: T } })]
+			{ launch: { app: { env: { [`X=${T}`]: "" } } } }, { launch: { app: { args: [`--print=${T}`] } } }, { launch: { app: { args: [`--permission-mode=${T}`] } } }, { launch: { app: { env: { "9SECRET": "X" } } } }, { launch: { app: { env: { "X-SECRET": "" } } } }, ...[`X=${T}`, `export X=${T}`, `X="${T}"`].flatMap((k) => [{ [k]: "" }, { launch: { [k]: "" } }, { launch: { app: { [k]: "" } } }, { relay: { [k]: "" } }, relay({ [k]: "" }), relay({ handoff: { file: "x", [k]: "" } }), { watch: { [k]: 1 } }, { watch: { leave: { [k]: "x" } } }, { box: { [k]: 1 } }, { caps: { [k]: 1 } }, { reopen: { [k]: "" }, caps: CAPS }, { teams: { [k]: ["app"] } }]), { watch: { note: { X: T } } }, { watch: { letters: [T, 3] } }, { caps: { windows: { X: T } } }, { usage: { week: { X: T } } }, reopen({ ...D, model: { X: T } }), reopen({ ...D, now: { X: T } })]
 	const shown = hide.flatMap((c, i) => { const r = cmd198(c); return r.status === 1 && !r.lines.join().includes("SECRET") ? [] : [i] })
 	ok198.whatAnEntryHoldsIsNotShown = shown.length === 0 && cmd198(relay({ at: T })).lines.join().includes(T)
 	ok198.aLongValueIsCut = cmd198(relay({ at: "9".repeat(5000) })).lines[0].length < 300
@@ -18578,8 +18578,8 @@ console.log(JSON.stringify(out))
 	rmSync(join(K, "bin", "config.mjs"))
 	const rowBlind = row198({})
 	ok198.bootSaysIt = /⚠ "box" has "retryms": only [^·]*\(and 1 more: /.test(rowBoth)
-	// (a waiting letter has its own warning in this row: a config's fault begins with the key it names)
-	ok198.bootIsQuietOnARepairedOne = rowNone.includes("bus current") && !/⚠ (?:"|its settings)/.test(rowNone)
+	// (the settings' faults are said before the bus's state; a waiting letter has its own warning, after it)
+	ok198.bootIsQuietOnARepairedOne = /^[^⚠]*bus current/.test(rowNone)
 	ok198.bootSaysItJudgedNothing = rowBlind.includes("its settings were NOT judged")
 	check("A198 what a key of .comm/config.json may hold is ONE table: a bad value in any of them is said with what comes of it, what refused still refuses, what is only said does not",
 		Object.values(ok198).every(Boolean),
