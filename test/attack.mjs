@@ -18977,8 +18977,8 @@ const lineKit = (name) => {
 }
 
 // ── A202: the line itself, read from the settings.json the real installer wrote, run by `sh -c` as Claude Code runs it ──
-// Five states of the program: there, absent, a file for another machine, one that dies after reading, and no `node` on PATH.
-// The control is the line of the release before, on the same states.
+// The program there, absent, a file for another machine, an EMPTY file with the executable bit, one that dies after reading, a script
+// that ends 0 after reading, and no `node` on PATH. The line believes exit 97 alone. The control is the line of the release before.
 {
 	const lines202 = []
 	let ok202 = {}
@@ -19005,6 +19005,8 @@ const lineKit = (name) => {
 				// an ELF header for another machine (aarch64), then zeros
 				foreign: (p) => writeFileSync(p, Buffer.concat([Buffer.from("7f454c46020101000000000000000000" + "0200b700", "hex"), Buffer.alloc(200)]), { mode: 0o755 }),
 				dies: (p) => writeFileSync(p, "#!/bin/sh\ncat > /dev/null\nkill -9 $$\n", { mode: 0o755 }),
+				empty: (p) => writeFileSync(p, "", { mode: 0o755 }),
+				endsZero: (p) => writeFileSync(p, "#!/bin/sh\ncat > /dev/null\nexit 0\n", { mode: 0o755 }),
 			}
 			// idle: the one message looked at. mail: another agent's message nobody looked at. past: the same, and the week past its threshold
 			const play = (line, agent, program, state, { nodeless = false } = {}) => {
@@ -19039,10 +19041,13 @@ const lineKit = (name) => {
 			for (const state of ["idle", "mail", "past"]) {
 				const before = play(BEFORE, "deep", "absent", state)
 				if (state === "past") want("theStatesAreNotAllSilence", before, !!before.out && !!before.told && before.wakes === 1)
-				for (const program of ["absent", "foreign"]) { const x = play(deep, "deep", program, state); want("noUsableProgramIsTheLineBefore", x, same(x, before)) }
+				for (const program of ["absent", "foreign", "empty"]) { const x = play(deep, "deep", program, state); want("noUsableProgramIsTheLineBefore", x, same(x, before)) }
 			}
-			const died = play(deep, "deep", "dies", "past")
-			want("oneThatDiesAfterReadingSpendsNothingAndTheRingIsMade", died, died.status === 0 && !died.out && !died.told && died.wakes === 1 && died.starts === 1)
+			// either has eaten the payload: Node runs on an empty one, which spends nothing and still rings
+			for (const [leg, program] of [["oneThatDiesAfterReadingSpendsNothingAndTheRingIsMade", "dies"], ["aScriptThatEndsZeroIsNotBelieved", "endsZero"]]) {
+				const x = play(deep, "deep", program, "past")
+				want(leg, x, x.status === 0 && !x.out && !x.told && x.wakes === 1 && x.starts === 1)
+			}
 			for (const program of ["absent", "there"]) {
 				const x = play(deep, "deep", program, "mail", { nodeless: true })
 				want("noNodeOnPathEndsZeroAndSaysNothing", x, x.status === 0 && !x.out && x.wakes === 0)

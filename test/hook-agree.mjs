@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url"
 import { HERE as HOOK, binaryIn, printOf, sourcesOf, build } from "../hook/build.mjs"
 
 const PKG = dirname(dirname(fileURLToPath(import.meta.url)))
+const DONE = 97   // the one exit the hook's line reads as "nothing left to do" (hook/src/main.rs): wanted of every silence and every handover
 
 // ── a state ───────────────────────────────────────────────────────────────────────────────────────────────────────
 // The plain one: fed, under both thresholds, under its relay "at", the one message looked at. A case changes it.
@@ -213,8 +214,9 @@ function kit() {
 	script(join(fake, "node"), NOTES_ITS_CALL)
 	writeFileSync(join(bare, "node"), NOTES_ITS_CALL + "\n", { mode: 0o755 })
 	writeFileSync(join(broken, "node"), "#!/nonexistent/sh\n", { mode: 0o755 })
-	script(join(T, "says-nothing"), "cat > /dev/null")
-	script(join(T, "hands-always"), 'exec node "$1" "$2"')
+	// both end as the program does, or they would be red for that and not for what each one does
+	script(join(T, "says-nothing"), `cat > /dev/null\nexit ${DONE}`)
+	script(join(T, "hands-always"), `node "$1" "$2"\nexit ${DONE}`)
 	const base = { HOME: join(T, "home"), TZ: "UTC" }
 	writeFileSync(join(tpl, ".comm", "config.json"), JSON.stringify(plain(tpl, 0).config))
 	const path = (...first) => [...first, block, dirname(process.execPath), "/usr/bin", "/bin"].join(delimiter)
@@ -301,7 +303,7 @@ function kit() {
 		const before = snap(st.swap?.to), r = run(bin, [st.stub, "post-tool"], st, { PATH, HOOK_AGREE_NOTES: notes })
 		const hands = existsSync(join(notes, "args")), wrong = []
 		const gaveUp = r.status === 1
-		if (r.status !== 0 && !gaveUp) wrong.push(`exit ${r.status ?? r.signal ?? r.error?.code}: ${String(r.stderr).trim().split("\n")[0]}`)
+		if (r.status !== DONE && !gaveUp) wrong.push(`exit ${r.status ?? r.signal ?? r.error?.code}, ${DONE} wanted: ${String(r.stderr).trim().split("\n")[0]}`)
 		if (gaveUp && st.node !== "broken") wrong.push("exit 1 with a node that can run")
 		if (String(r.stdout) !== (hands ? "PASS\n" : "")) wrong.push("its stdout is not node's, or not empty")
 		if (snap(st.swap?.to) !== before) wrong.push("it changed .comm")
@@ -325,7 +327,7 @@ const judge = (node, bin, acts, hands) => [
 	node.acts && !bin.hands && !bin.gaveUp && `SILENT WHERE NODE ACTS (${node.did.join(", ")})`,
 	node.acts !== !!acts && `Node ${node.acts ? `acts (${node.did.join(", ")})` : "is silent"}, the case says otherwise`,
 	bin.hands !== (hands === 1) && (bin.hands ? "handed over, none expected" : node.acts ? "" : "silent, a handover expected"),
-	bin.gaveUp !== (hands === GIVES_UP) && (bin.gaveUp ? "exit 1, 0 expected" : "exit 0 where it could not hand over: nobody goes on"),
+	bin.gaveUp !== (hands === GIVES_UP) && (bin.gaveUp ? `exit 1, ${DONE} expected` : `not exit 1 where it could not hand over: nobody goes on`),
 	...bin.wrong,
 ].filter(Boolean)
 

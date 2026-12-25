@@ -1,6 +1,8 @@
 //! comm-hook: the tool-call hook's "nothing to do", in Rust. It says nothing and writes nothing of the bus: unless it is SURE that
 //! the Node hook (install.mjs STUB, its post-tool branch) would print nothing, change nothing under .comm/ and start no wake, it
 //! hands the call to that hook, payload and all. Every `Doubt(..)` is one such place; `Ok` out of `silent` is the only silence.
+//! Exit: 97 (`DONE`) nothing to do, or handed over to a Node that ran · 1 the shell could not run node · 2 a verb it does not
+//! know, stdin unread · `--print` and `--why` 0. The hook's line starts Node after anything but 97.
 //! A change in STUB's post-tool, usage.mjs or relay-due.mjs is a change to make here: test/hook-agree.mjs plays both.
 //! The reads keep the Node hook's order: config.json, the usage reading, the two settings files, the transcript, the inbox
 //! before the mark, then config.json again, since the stub reads it again after the reading: other bytes by then are a doubt. So a
@@ -23,6 +25,9 @@ const PRINT: &str = match option_env!("COMM_HOOK_PRINT") {
     Some(p) => p,
     None => "unknown",
 };
+/// What the hook's line reads as "done": this number and no other. Exit 0 is what any file ends with - an empty one with the
+/// executable bit (`sh` runs it as an empty script), a script, a cut copy - and a line that believed 0 never reached Node then.
+const DONE: i32 = 97;
 const TAIL_MAX: u64 = 16 << 20; // of a transcript: a call further back hands over
 
 struct Doubt(&'static str); // the line of the design it stands on, for `--why`
@@ -35,7 +40,7 @@ fn main() {
         (["--print"], _) => return say(PRINT),
         (["--why", _, "post-tool"], [_, stub, _]) => (true, stub),
         ([_, "post-tool"], [stub, _]) => (false, stub),
-        // nothing read: whoever runs `|| node` after this still has the whole payload
+        // nothing read: the line goes on to Node, which still has the whole payload
         _ => std::process::exit(2),
     };
     let mut raw = Vec::new();
@@ -43,7 +48,7 @@ fn main() {
     let verdict = if whole { silent(stub, &raw) } else { Err(Doubt("1 stdin not read")) };
     match verdict {
         _ if why => say(verdict.err().map_or("silent", |d| d.0)),
-        Ok(()) => {}
+        Ok(()) => std::process::exit(DONE),
         Err(_) => hand_over(stub, &raw),
     }
 }
@@ -56,16 +61,15 @@ fn say(line: &str) {
 const HANDOVER: [&str; 3] = ["-c", "exec node \"$1\" post-tool", "sh"];
 
 /// The one way out of a doubt: today's hook, through the shell, the same bytes on its stdin, its answer passed through. There is
-/// no second way. Exit 1 when the shell could not start, or says it could not run `node` (126, 127): whoever called can still go
-/// on. Anything else is exit 0, whatever Node answers.
-fn hand_over(stub: &OsStr, raw: &[u8]) {
+/// no second way. Exit 1 when the shell could not start, or says it could not run `node` (126, 127): the line can still go on.
+/// Anything else is `DONE`, whatever Node answers: it ran, and must not run twice.
+fn hand_over(stub: &OsStr, raw: &[u8]) -> ! {
     let Ok(mut node) = Command::new("/bin/sh").args(HANDOVER).arg(stub).stdin(Stdio::piped()).spawn() else { std::process::exit(1) };
     if let Some(mut pipe) = node.stdin.take() {
         let _ = pipe.write_all(raw); // a node that ends without reading closes the pipe: not our fault to report
     }
-    if matches!(node.wait().ok().and_then(|s| s.code()), Some(126 | 127)) {
-        std::process::exit(1)
-    }
+    let code = node.wait().ok().and_then(|s| s.code());
+    std::process::exit(if matches!(code, Some(126 | 127)) { 1 } else { DONE })
 }
 
 fn silent(stub: &OsStr, raw: &[u8]) -> Sure<()> {

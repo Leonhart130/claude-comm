@@ -1205,15 +1205,16 @@ function readJson(p, fallback) {
  * It still exits 0 on every path: a broken bus must never break a session.
  *
  * AFTER A TOOL CALL, THE PROGRAM FIRST (hook/, `comm-hook`): one line, the same with or without it, so settings.json does not
- * move when the program comes or goes, and it is silent when absent. Exit 0 is its only "done": anything else goes on to Node,
- * with what is left on stdin. `up` leads from the agent's folder to the project root ("" for the root's own, ".." per level
+ * move when the program comes or goes, and it is silent when absent. Its only "done" is exit 97, which the program alone says
+ * (hook/src/main.rs `DONE`): after anything else - none there, a 0 from a file that is not it, a failure - Node runs, with what
+ * is left on stdin. The line ends 0. `up` leads from the agent's folder to the project root ("" for the root's own, ".." per level
  * down); null, a folder that is not under the root: today's line. A202.
  */
 const hookCommand = (verb, up = null) => {
 	const run = `node "$CLAUDE_PROJECT_DIR/.claude/comm-hook.mjs" ${verb}`
 	if (verb === "post-tool" && up !== null) {
 		const program = `"$CLAUDE_PROJECT_DIR/${up && `${up}/`}.comm/bin/comm-hook"`
-		return `if [ -x ${program} ] && ${program} "$CLAUDE_PROJECT_DIR/.claude/comm-hook.mjs" ${verb}; then :; elif command -v node >/dev/null 2>&1; then ${run}; fi`
+		return `[ -x ${program} ] && ${program} "$CLAUDE_PROJECT_DIR/.claude/comm-hook.mjs" ${verb}; if [ $? -ne 97 ] && command -v node >/dev/null 2>&1; then ${run}; fi`
 	}
 	if (verb !== "session-start") return `if command -v node >/dev/null 2>&1; then ${run}; fi`
 	return `if command -v node >/dev/null 2>&1; then ${run}; else ` +
