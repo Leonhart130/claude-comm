@@ -7203,7 +7203,9 @@ a closed agent declared in `"reopen"` still goes to `reopen.mjs`, which reads th
 leader, keyed on the clock hour (`no-mail-<hour>`): once per hour for as long as the folder stays shut and a hook fires.
 The watcher that keeps looking ends and says the inbox cannot be read, never "the mail was taken".
 
-**Not covered.** A folder that can be listed and not entered (mode 600) still counts 0: each message fails its read, and the
+**Not covered.** The installed stub's own look before `wake.mjs` (`install.mjs`, both hooks) skips a folder it cannot list
+(`catch {}`): while the shut box holds the only mail, no hook runs `wake.mjs`, and nobody is told until another box holds
+some (measured with a real Stop stub: 0 told lines, then 1). A folder that can be listed and not entered (mode 600) still counts 0: each message fails its read, and the
 quarantine's rename fails in silence. `.comm/inbox` itself shut counts 0 for all (`existsSync` answers false). A running
 agent with a shut inbox is told to nobody: its own Stop hook exits 0 in silence. `comm inbox`, `sent` and `dismiss` exit 1
 on the folder. Arms: A200; legs in A114 and A122.
