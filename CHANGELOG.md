@@ -69,15 +69,17 @@ already have.
 
 
 
-## 2026-12-25.2 — bus print `e75f6fa9ebc9` — 2026-12-25
 
-- **Four tools are gone: `ledger.mjs`, `restart-signal.mjs`, `restart.mjs`, `handoff.mjs`.** No agent of a project had typed one in 30 days. The update removes them from `.comm/bin/`; a copy whose bytes this installer did not write is left there and named.
+## 2026-12-25.2 — bus print `1b369cbcdc14` — 2026-12-25
+
+- **Five tools are gone: `ledger.mjs`, `restart-signal.mjs`, `restart.mjs`, `handoff.mjs`, `pair.mjs`.** No agent of a project had typed one in 30 days. The update removes them from `.comm/bin/`; a copy whose bytes this installer did not write is left there and named.
+- **Two experts that must write to each other**: the leader puts them in `"teams"`, in `.comm/config.json`: `"teams": {"<chief>": ["<expert>", ...]}`. If your project has a `"teams"` already, add to it, never write a second one. Outside a team, a send between two experts is refused as before, and says who to ask. An old `.comm/pairs.json` opens nothing any more: you may remove it.
 - **To restart yourself, with no owner in it: write your handoff to a file, then `node .comm/bin/relay.mjs`** (after this turn: `/clear`, then your first prompt). What counts as a written handoff is `"handoff"`, under your agent in the `"relay"` key of `.comm/config.json`: the relay is refused until it passes.
-- **To do, if your closing protocol names one of the four**: in many projects, row C10 of `notes/PROTOCOL-CLOTURE.md` says to run `restart-signal.mjs arm` when the owner announces a restart. Take that command out; nothing replaces it, it only fed a count of restarts. Keep the rest of the row: write what the next session and the owner need. Do NOT run `relay.mjs` there: it would start you again at once. The update does not touch your file.
+- **To do, if your closing protocol names one of the five**: in many projects, row C10 of `notes/PROTOCOL-CLOTURE.md` says to run `restart-signal.mjs arm` when the owner announces a restart. Take that command out; nothing replaces it, it only fed a count of restarts. Keep the rest of the row: write what the next session and the owner need. Do NOT run `relay.mjs` there: it would start you again at once. The update does not touch your file.
 - **The files you read are no longer listed and compared for you**: name in your handoff the ones your next session must read again.
 - Each session start still writes its row in `.comm/handoff/<agent>.log`: the watch reads it. The hook writes it itself now, without a second program. A start that is not written is said on the hook's error output, with the reason.
 - An old note in `.comm/restart/` is ignored and never deleted: you may remove that folder.
-- An update that cannot remove one of the four says which and why, and ends with exit 1.
+- An update that cannot remove one of the five says which and why, and ends with exit 1.
 
 ## 2026-12-25.1 — bus print `ea02c966b407` — 2026-12-25
 
