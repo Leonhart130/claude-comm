@@ -9330,12 +9330,16 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 			// project's launch lock (another agent opening), and is then refused at the caps: a hook's refusal arms nothing, so on bb868d9 nobody looked
 			// again. Control, one variable (no hook's run): the unit is refused itself and arms a retry.
 			const l1 = (withHook) => {
-				reset3(capsOkC()); send2("boss", "chiefA"); fireG("e1"); drain()
-				const u = sdCalls()[0]; nap(1600)
+				// ARMED, OR SAID: the hook arms a timer only while the mail is younger than "gatherMs"; on a loaded machine 1.5 s were over before it looked (likely:
+				// load 20, not measured in the act), and the missing call, read bare, threw: SUITE ABORTED, 77 arms silent (12-25 16h37). A longer window then, the property the same
+				let u = null, g = 0
+				for (g of [1500, 4000, 8000]) { reset3(capsOkC({ gatherMs: g })); send2("boss", "chiefA"); fireG("e1"); drain(); u = sdCalls()[0]; if (u) break }
+				if (!u) { console.log("     A132 round 3 L1 NOT ARMED: no timer in windows of 1.5, 4 and 8 s"); return { held: false, hookHeld: false, unitRun: "", hookRun: "", arms: 0, retry: null, try1: "" } }
+				nap(g + 100)
 				const lh = holdLock(LLOCK, 40000); const held = waitFor(LLOCK)
 				let H = null, hookHeld = null
 				if (withHook) { H = bg([process.execPath, P2.bin("reopen.mjs"), "chiefA", "--root", P2.r], envG); hookHeld = waitFor(ALOCK); nap(3000) }
-				P2.set(capsFullC())   // the room taken meanwhile, as by the opening that holds the launch lock
+				P2.set(capsFullC({ gatherMs: g }))   // the room taken meanwhile, as by the opening that holds the launch lock
 				const U = bg(unitArgv(u), unitEnvOf(u)).wait(45000), Hr = H ? H.wait(30000) : null
 				dropLock(lh, LLOCK)
 				return { held, hookHeld, unitRun: first(U.stdout), hookRun: Hr ? first(Hr.stdout) : "", arms: sdCalls().length, retry: rec2("chiefA").retry || null, try1: flag(sdCalls()[1], "--setenv=COMM_REOPEN_TRY=") }
