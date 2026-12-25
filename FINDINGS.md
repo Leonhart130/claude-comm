@@ -3580,7 +3580,12 @@ anchor of their own, quoted:
   as freshly started."* (`#A26`)
 - **Cut 2026-12-25 for the saying of an unreadable config** (cut 2a), verbatim from `git show 939cd71:bin/comm.mjs`, above
   `untoldRelay`: *"The watcher can only write its record, and a field expert at 300 k then told its leader "the relay follows
-  its course" and sat idle (10-30 22h04: another Stop hook blocked, the turn resumed, the relay cancelled)."*
+  its course" and sat idle (10-30 22h04: another Stop hook blocked, the turn resumed, the relay cancelled)."*; above
+  `whereItActuallyIs`'s two rules: *"work, 10-24: a typed subpath that existed from the root was suggested nowhere"* and
+  *"(`./review`, review #19 §7) [...] work, 10-25: `../da/SPEC.md` resolved, `SPEC.md` is what anyone would type"*; above
+  the drain: *"a lost round report the log calls delivered"* (`#A10`); above `dismiss`: *"`rm` on an inbox is how a real
+  round report was almost lost during development"*; in `who`: *"A22 went red and A21 forbade the only remedy A22 names.
+  The seam is liveness, chosen by open item 5."* (`#bus-split`)
 - **Cut 2026-11-30 for 88's review 1 (F2, F3)**, verbatim from `git show 8bd2934:bin/who.mjs`, its head now "bare as Claude
   Code reads it": *"`--bare`, or the CLAUDE_CODE_SIMPLE it sets (measured): no hook, no mail - no agent, nor an inherited
   declaration."* (`#bare`)
@@ -7118,3 +7123,22 @@ installed copy only when its bytes are a version of this history; a copy install
 it is left and named. Older entries that name the four tools are history.
 
 `pair.mjs` left the same day (typed by nobody in 30 days; the project that asked for it agreed): the refusal of a send between two experts no team links stays, and says to relay or to declare `"teams"`.
+
+## `#config-unread` — one stray comma in `.comm/config.json` stopped a project's mail, and nobody was told (2026-12-25)
+
+**Measured on 939cd71**, one message waiting: with a good config the hook prints 715 B at a start and 658 B at a stop; with
+one comma too many it printed 0 B at both, exit 0, for every agent of the project. The hook's outer `catch` (a broken bus
+must never break a session) swallowed it. `comm who`, `inbox`, `launch`, `close --agent`, `relay-due` and `reopen` died on
+Node's bare stack, which names no file. `relay-due` walked PAST a config it could not read and answered for the project around it.
+
+**Now** `comm.mjs`'s `loadConfig` is the one read: one sentence, the file and why (not JSON, not readable, no `"agents"`, an
+agent whose folder is no string). The hook says it at every start, and at a stop once per agent folder and version of the
+file. Three things the first writing had wrong or unheld, found by its adversarial check:
+- **The agent that repaired the file in the turn it was held for got no mail when that turn ended**: a continuation
+  delivers only on its session's own count, and the saying wrote none. Now the mark is spent there: that end counts as a
+  first stop, once. A record left by an OLDER session must not hide it, so the mark is looked at before the record.
+- `"agents": {"app": {"dir": "app"}}` passed the read and the hook was silent again.
+- The file's own bytes reach an agent's context through JSON's error text: flattened to one line, now with a leg.
+
+**Its price, accepted:** one held stop per agent folder and version (six folders, six); a file caught half-written holds one
+stop. **Not covered:** a config that is a dangling link or a FIFO; a second session in one folder is told at its start only.

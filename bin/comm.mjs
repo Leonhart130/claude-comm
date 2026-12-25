@@ -68,9 +68,9 @@ export function findRoot(start = process.cwd()) {
 export function loadConfig(root) {
 	const f = join(root, ".comm", "config.json")
 	try {
-		const c = JSON.parse(readFileSync(f, "utf8"))
-		if (c?.agents && typeof c.agents === "object" && !Array.isArray(c.agents)) return c
-		throw new Error('it has no "agents" object')
+		const c = JSON.parse(readFileSync(f, "utf8")), a = c?.agents
+		if (a && typeof a === "object" && !Array.isArray(a) && Object.values(a).every((d) => typeof d === "string")) return c
+		throw new Error('it has no "agents" object of "name": "folder"')
 	} catch (e) { throw Object.assign(new Error(`${f} cannot be used: ${sanitizeNote(e.message)}`), { code: e.code || (e.name === "SyntaxError" ? "EPARSE" : "ESHAPE") }) }
 }
 
@@ -484,13 +484,14 @@ function untoldRelay(root, me, transcript) {
 }
 
 // SILENT, a config the bus cannot read stops a project's mail. Said at every start; at a stop once per folder and version
-// of the file, the mark written first: none kept, nothing said at a stop, never a loop.
+// of the file, the mark written first: none kept, nothing said at a stop, never a loop. FINDINGS.md#config-unread
+const unreadMark = (root, anchor) => join(root, ".comm", "unread-" + encodeURIComponent(relative(root, resolve(anchor))))
 function sayUnread(root, anchor, event, p, why) {
-	const text = `[claude-comm] FROM THE BUS: ${why}. No mail is delivered to anyone in this project until that file is repaired; the messages wait on disk, none is lost.`
+	const text = `[claude-comm] FROM THE BUS: ${why}. No mail is delivered to anyone in this project until the leader repairs that file; the messages wait on disk, none is lost.`
 	if (event !== "stop") return process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: text } }))
 	if (p.stop_hook_active) return
 	const s = statSync(join(root, ".comm", "config.json")), v = `${s.mtimeMs} ${s.size}`
-	const mark = join(root, ".comm", "unread-" + encodeURIComponent(relative(root, resolve(anchor))))
+	const mark = unreadMark(root, anchor)
 	try { if (readFileSync(mark, "utf8") === v) return } catch {}
 	writeFileSync(mark, v)
 	process.stdout.write(JSON.stringify({ decision: "block", reason: text }))
@@ -530,16 +531,15 @@ function hookDeliver(event) {
 	// count bounds it, and a count that cannot be read exits as before. FINDINGS.md#stop-continuation
 	const chainFile = join(root, ".comm", "stop", `${me}.json`)
 	let chain = 1
-	if (event === "stop" && p.stop_hook_active) {
+	// Held for a config repaired since (its mark goes): this end counts as a first stop.
+	if (event === "stop" && p.stop_hook_active) try { rmSync(unreadMark(root, anchor)) } catch {
 		let c = null
 		try { c = JSON.parse(readFileSync(chainFile, "utf8")) } catch {}
 		if (!c || !p.transcript_path || c.t !== p.transcript_path || !(c.n <= STOP_CHAIN)) process.exit(0)
 		chain = c.n + 1
 	}
 
-	// ORDER MATTERS: render FIRST, drain only once a nudge exists. Swap these and
-	// a render exception destroys the message while the hook still exits 0 — a
-	// lost round report the log calls delivered. FINDINGS.md#A10
+	// RENDER FIRST, then drain: swapped, a render exception destroys the message while the hook still exits 0. FINDINGS.md#A10
 	const reason = renderNudge(root, cfg, msgs, me, quarantined, event)
 	// ONLY WHAT WAS SHOWN, or unseen mail is acknowledged. FINDINGS.md#overflow-drained-unseen
 	drain(root, me, msgs.slice(0, MAX_RENDER), "hook", idSrc)
@@ -760,10 +760,8 @@ function dispatch(root, cfg, me, cmd, rest) {
 			}
 			break
 		}
-		// Clearing mail must never DESTROY it. `rm` on an inbox is how a real
-		// round report was almost lost during development: the inbox listing is
-		// the only copy until delivery, so dismissal moves-and-logs like a real
-		// delivery instead of unlinking.
+		// Clearing mail must never DESTROY it: the inbox is the only copy until delivery, so a dismissal
+		// moves and logs, as a delivery does.
 		case "dismiss": {
 			const who = rosterAgent(cfg, firstPositional(rest) || me, root)
 			const id = arg(rest, "id")
@@ -784,8 +782,7 @@ function dispatch(root, cfg, me, cmd, rest) {
 			break
 		}
 		case "who": {
-			// The body lives in bin/who.mjs — see its header: A22 went red and A21 forbade
-			// the only remedy A22 names. The seam is liveness, chosen by open item 5.
+			// The body lives in bin/who.mjs: see its header.
 			renderWho(root, cfg, me, rest, { liveAgents, pending })
 			break
 		}
