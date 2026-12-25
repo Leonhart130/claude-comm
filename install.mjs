@@ -1203,9 +1203,18 @@ function readJson(p, fallback) {
  * session was given when it started.
  *
  * It still exits 0 on every path: a broken bus must never break a session.
+ *
+ * AFTER A TOOL CALL, THE PROGRAM FIRST (hook/, `comm-hook`): one line, the same with or without it, so settings.json does not
+ * move when the program comes or goes, and it is silent when absent. Exit 0 is its only "done": anything else goes on to Node,
+ * with what is left on stdin. `up` leads from the agent's folder to the project root ("" for the root's own, ".." per level
+ * down); null, a folder that is not under the root: today's line. A202.
  */
-const hookCommand = (verb) => {
+const hookCommand = (verb, up = null) => {
 	const run = `node "$CLAUDE_PROJECT_DIR/.claude/comm-hook.mjs" ${verb}`
+	if (verb === "post-tool" && up !== null) {
+		const program = `"$CLAUDE_PROJECT_DIR/${up && `${up}/`}.comm/bin/comm-hook"`
+		return `if [ -x ${program} ] && ${program} "$CLAUDE_PROJECT_DIR/.claude/comm-hook.mjs" ${verb}; then :; elif command -v node >/dev/null 2>&1; then ${run}; fi`
+	}
 	if (verb !== "session-start") return `if command -v node >/dev/null 2>&1; then ${run}; fi`
 	return `if command -v node >/dev/null 2>&1; then ${run}; else ` +
 		`echo "claude-comm: node is NOT on this session PATH, so the bus hooks did not run. ` +
@@ -1216,8 +1225,9 @@ const hookCommand = (verb) => {
 }
 
 /** Merge our hooks into a settings object without disturbing anything else. `everyTool`: this folder's agent has a relay
- * "at", so its PostToolUse hears every tool, not only Bash - the middle of a long turn is where it overflows (#relay-due). */
-function withHooks(settings, everyTool = false) {
+ * "at", so its PostToolUse hears every tool, not only Bash - the middle of a long turn is where it overflows (#relay-due).
+ * `up`: `hookCommand`'s, for this folder. */
+function withHooks(settings, everyTool = false, up = null) {
 	const s = { ...settings }
 	s.hooks = { ...(s.hooks || {}) }
 	// PER HOOK, NOT PER GROUP (measured 2026-09-27): the filter dropped every GROUP holding our command, so a person's
@@ -1236,7 +1246,7 @@ function withHooks(settings, everyTool = false) {
 			.filter((g) => !(g && Array.isArray(g.hooks)) || g.hooks.length)
 		s.hooks[event] = [
 			...keep,
-			{ ...(matcher ? { matcher } : {}), hooks: [{ type: "command", command: hookCommand(verb) }] },
+			{ ...(matcher ? { matcher } : {}), hooks: [{ type: "command", command: hookCommand(verb, up) }] },
 		]
 	}
 	return s
@@ -1907,7 +1917,9 @@ for (const [id, relPath] of Object.entries(cfg.agents)) {
 	// reported as installed either.
 	const sPath = join(agentRoot, ".claude", "settings.json")
 	try {
-		const merged = withStatusLine(withHooks(readJson(sPath, {}), folderIds.some((a) => !!thresholdOf(cfg, a))), !!(cfg.usage && cfg.usage.statusLine === true), USER_STATUSLINE)
+		// from the folder as it really is to the root as it really is: the shell's `..` is the filesystem's, past any link
+		const toRoot = relative(realpathSync(agentRoot), FILE_ROOT)
+		const merged = withStatusLine(withHooks(readJson(sPath, {}), folderIds.some((a) => !!thresholdOf(cfg, a)), /^(\.\.(\/\.\.)*)?$/.test(toRoot) ? toRoot : null), !!(cfg.usage && cfg.usage.statusLine === true), USER_STATUSLINE)
 		write(sPath, JSON.stringify(merged, null, 2) + "\n", results)
 	} catch (e) {
 		console.error(`  ✗ ${id}: ${e.message}`)
