@@ -1566,7 +1566,7 @@ async function keepTrying(root, agent, lookup) {
 		}
 		whoFailed = 0
 		const a = state.agents && state.agents[agent]
-		if (!a || !a.pending) return end("the mail was taken")
+		if (!a || !a.pending) return end(a && a.pending === null ? `its inbox cannot be read (${a.pendingError}): not rung` : "the mail was taken")   // null is not 0
 		if (!a.pids.length) return end("the session is gone: its mail waits for its next start")
 		const wins = windows()
 		let blocked = false, stalled = false
@@ -1638,11 +1638,13 @@ async function main() {
 	const budgetEnds = Date.now() + 6000
 	for (const [agent, a] of Object.entries(state.agents)) {
 		if (only && agent !== only) continue
-		if (!a.pending) continue
+		if (a.pending === 0) continue
+		const declared = !!cfg && !!cfg.reopen && Object.prototype.hasOwnProperty.call(cfg.reopen, agent)
+		// null is NOT 0: an inbox that cannot be read is not rung. A closed, declared agent goes on below: reopen.mjs tells of it, once per clock hour. FINDINGS.md#who-unreadable
+		if (a.pending === null && (a.pids.length || !declared)) { results.push({ agent, sent: false, why: `its inbox cannot be read (${a.pendingError}): not rung` }); continue }
 		if (!a.pids.length) {
 			// A CLOSED AGENT ITS PROJECT DECLARED: opened from the sender's hook, detached, because a hook is killed at 10 s and a
 			// reopening waits its turn behind others. reopen.mjs decides everything else, and says what it did. FINDINGS.md#teams-b
-			const declared = !!cfg && !!cfg.reopen && Object.prototype.hasOwnProperty.call(cfg.reopen, agent)
 			if (declared && !has("--dry-run")) try { spawn(process.execPath, [fileURLToPath(new URL("reopen.mjs", import.meta.url)), agent, "--root", root], { detached: true, stdio: "ignore" }).unref() } catch {}
 			results.push({ agent, sent: false, why: declared ? `not running, and declared in "reopen": reopen.mjs takes it from here, .comm/reopen/${agent}.json says what it did` : "not running — its mail waits for its next start, which is correct" })
 			continue

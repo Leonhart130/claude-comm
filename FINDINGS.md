@@ -3590,6 +3590,13 @@ anchor of their own, quoted:
 - **Cut 2026-11-30 for 88's review 1 (F2, F3)**, verbatim from `git show 8bd2934:bin/who.mjs`, its head now "bare as Claude
   Code reads it": *"`--bare`, or the CLAUDE_CODE_SIMPLE it sets (measured): no hook, no mail - no agent, nor an inherited
   declaration."* (`#bare`)
+- **Cut 2026-12-25 for `#who-unreadable`**, verbatim from `git show 0d62de5:bin/who.mjs`: above `turnOf`: *"mail lands at a
+  turn END: `send` promised one to an idle session and the mail sat 6 min until a hand wake (`FINDINGS.md#idle-send`)."*;
+  above the turn's words: *"THE TURN, not just "running" (atlas, 09-25: an expert waited 53 min for a bell nobody rang,
+  shown `running` with an empty inbox). turnOf's verdict, rendered for ONE session only - several share an inbox, warned
+  below."* (`#who-shows-the-turn`); above the shared-inbox warning: *"The condition that used to be silent, and the one that
+  loses mail: whichever session ends a turn first drains the inbox, the rest never see it, and the sender is told ✓
+  delivered. FINDINGS.md#A17"*
 
 ## `#stranded-named` — a stranded letter warns until a close names it, then only a new one gates (2026-10-25)
 
@@ -7183,3 +7190,20 @@ file. Three things the first writing had wrong or unheld, found by its adversari
 **Its price, accepted:** one held stop per agent folder and version (six folders, six); a file caught half-written holds one
 stop. **Not covered:** a config that is a dangling link or a FIFO; a second session in one folder is told at
 its next start only; a mark that cannot be kept: starts say it, no stop does.
+
+## `#who-unreadable` — one inbox that cannot be read is its agent's fact, not the project's silence (2026-12-25)
+
+**The defect.** `who.mjs` counted each agent's mail with `pending()`, whose `readdirSync` throws on a folder it cannot list.
+`comm who` then exited 1 for everybody, `wake.mjs` got no answer and exited 2, and at every hook of the project nobody was
+rung, reopened or told. One folder is enough (a `sudo` once). No project was found in that state.
+
+**The rule.** `who --json` says `"pending": null` with `"pendingError"`, the text marks that agent's line, exit 0. A readable
+inbox prints the same bytes as before. 🔴 **null is never 0.** `wake.mjs` rings nobody whose pending is null and says why;
+a closed agent declared in `"reopen"` still goes to `reopen.mjs`, which reads the folder itself and tells the owner and the
+leader, keyed on the clock hour (`no-mail-<hour>`): once per hour for as long as the folder stays shut and a hook fires.
+The watcher that keeps looking ends and says the inbox cannot be read, never "the mail was taken".
+
+**Not covered.** A folder that can be listed and not entered (mode 600) still counts 0: each message fails its read, and the
+quarantine's rename fails in silence. `.comm/inbox` itself shut counts 0 for all (`existsSync` answers false). A running
+agent with a shut inbox is told to nobody: its own Stop hook exits 0 in silence. `comm inbox`, `sent` and `dismiss` exit 1
+on the folder. Arms: A200; legs in A114 and A122.

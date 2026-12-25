@@ -6785,7 +6785,8 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	// A114 — A REFUSED RING KEEPS LOOKING, AND A REFUSAL THAT LASTS LEAVES THE WINDOW. Nobody else looks when everyone is asleep. `held`:
 	// a person's draft, then the box emptied: rung by the watcher, told once, and never what was in the box. `taken`: the
 	// mail is taken while it waits: it ends, having typed nothing. One watcher per agent, however many rings are refused.
-	const H = project(rc, { held: { line: "bonjour je voul" }, taken: { line: "bonjour je voul" }, keyboard: {} }, { retryMs: 250, notifyAfterMs: 700, maxMs: 30000 })
+	// `shut` (FINDINGS.md#who-unreadable): the same wait as `taken`, its inbox folder shut instead of emptied - it ends, and never says the mail was taken.
+	const H = project(rc, { held: { line: "bonjour je voul" }, taken: { line: "bonjour je voul" }, shut: { line: "bonjour je voul" }, keyboard: {} }, { retryMs: 250, notifyAfterMs: 700, maxMs: 30000 })
 	const readTold = () => { try { return readFileSync(H.told, "utf8") } catch { return "" } }
 	const r114 = { }
 	const rmw = mkdtempSync(join(tmpdir(), "comm-attack-boxmax-")), rww = mkdtempSync(join(tmpdir(), "comm-attack-boxwho-"))
@@ -6796,6 +6797,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		r114.first = H.ring("held")
 		r114.second = H.ring("held")
 		r114.takenFirst = H.ring("taken")
+		r114.shutFirst = H.ring("shut")
 		// another typist has this window's keyboard when the ring comes: it types nothing, and somebody still looks after it
 		const stH = readFileSync("/proc/self/stat", "utf8"), heldFile = join(process.env.CLAUDE_COMM_RUNTIME, "claude-comm", "typing", `${basename(bB.sock)}-${H.P.keyboard.id}.json`)
 		mkdirSync(dirname(heldFile), { recursive: true })
@@ -6808,8 +6810,13 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		r114.toldOnce = readTold().split("\n").filter((l) => l.includes("/ held :")).length
 		r114.keysBefore = H.keys("held")
 		for (const f of readdirSync(join(rc, ".comm", "inbox", "taken"))) rmSync(join(rc, ".comm", "inbox", "taken", f), { force: true })
+		const shut114 = join(rc, ".comm", "inbox", "shut")
+		atExit(() => { try { chmodSync(shut114, 0o755) } catch {} })
+		for (const until = Date.now() + 5000; Date.now() < until && !H.rings("shut").some((x) => x.blocked === true); nap(50)) {}
+		chmodSync(shut114, 0o000)
 		spawnSync("kitten", ["@", "--to", `unix:${bB.sock}`, "send-text", "--match", `id:${H.P.held.id}`, "\x15"], { timeout: 5000 })
-		for (const until = Date.now() + 10000; Date.now() < until && !(H.rows("held").length && H.rings("held").some((x) => x.ended) && H.rings("taken").some((x) => x.ended) && H.rows("keyboard").length); nap(100)) {}
+		for (const until = Date.now() + 10000; Date.now() < until && !(H.rows("held").length && H.rings("held").some((x) => x.ended) && H.rings("taken").some((x) => x.ended) && H.rings("shut").some((x) => x.ended) && H.rows("keyboard").length); nap(100)) {}
+		chmodSync(shut114, 0o755)
 	}
 	if (M.up) {
 		r114.limit = M.ring("limit")
@@ -6836,6 +6843,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		oneWatcher: blocks("held") === 1,
 		rungWhenFreed: H.rows("held").length === 1 && bellsIn(H.rows("held")[0]) === 1 && endOf("held").ended === "rung" && endOf("held").told === true,
 		mailTakenEnds: endOf("taken").ended === "the mail was taken" && H.keys("taken") === "",
+		aShutInboxIsNotMailTaken: endOf("shut").ended === "its inbox cannot be read (EACCES): not rung" && H.keys("shut") === "",
 		recorded: (() => { try { return readFileSync(join(rc, ".comm", "wake", "notified.jsonl"), "utf8").includes('"answered":0') } catch { return false } })(),
 		keyboardHeldTypesNothing: !!r114.kbRefused && r114.kbRefused.ringing === true && r114.kbKeys === "",
 		keyboardHeldIsLookedAfter: H.rows("keyboard").length === 1 && bellsIn(H.rows("keyboard")[0]) === 1,
@@ -6845,7 +6853,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	} : {}
 	check("A114 a refused ring keeps looking and rings when the box is free; a refusal that lasts tells the owner once, never what is in the box",
 		H.up && Object.values(ok114).every(Boolean),
-		`${bB ? "" : "THE ARM COULD NOT RUN: no kitty bench for this suite; "}` + Object.entries(ok114).map(([k, v]) => `${k}=${v}`).join("; ") + `; told: ${JSON.stringify(readTold().slice(0, 200))}; held ended: ${JSON.stringify(endOf("held"))}; taken ended: ${JSON.stringify(endOf("taken"))}`)
+		`${bB ? "" : "THE ARM COULD NOT RUN: no kitty bench for this suite; "}` + Object.entries(ok114).map(([k, v]) => `${k}=${v}`).join("; ") + `; told: ${JSON.stringify(readTold().slice(0, 200))}; held ended: ${JSON.stringify(endOf("held"))}; taken ended: ${JSON.stringify(endOf("taken"))}; shut ended: ${JSON.stringify(endOf("shut"))}`)
 	// A112-A114's projects are measured: removed here, not at the suite's end. W's rings that keep looking wait an hour: 7 to 11 of them
 	// lived in borne's scope from A112 to the suite's end and past it (TRIAGE (c); 11 in batch 2's baseline-1, ~197 MB PSS, gone 4.4 s
 	// after their root: exchange/box-detail/MEASURE-waiters.md). One ASLEEP leaves <= 5 s after its bus is gone (wake.mjs's slices); a
@@ -8877,7 +8885,7 @@ process.exit(0)
 	const opened122 = twoAlarms122("an opening between", (was) => { writeFileSync(join(FK, "mode-x1"), "keep"); P2.set({ ...cfg122, caps: { windows: 5 } }); alone122("x1"); P2.set({ ...cfg122, caps: { windows: 1 } })
 		return rec2("x1").started === true && rec2("x1").opened_at > was.told_at && box2("x1").length === 1 })
 	ok122.andDropsItOnceAnOpeningCameBetween = opened122.armed && !opened122.named
-	// x1's inbox unreadable between the two: x2 is refused all the same (`comm who` fails: below), and x1 is kept though nobody can say its mail still waits
+	// x1's inbox unreadable between the two: x2 is refused all the same (the cap), and x1 is kept though nobody can say its mail still waits
 	const mode122 = (d, m) => { try { chmodSync(d, m) } catch {} }, shut122 = () => { mode122(x1Box122, 0); try { readdirSync(x1Box122); return false } catch { return true } }
 	const blind122 = twoAlarms122("an inbox unreadable", shut122)
 	mode122(x1Box122, 0o755)
@@ -8894,20 +8902,23 @@ process.exit(0)
 	ok122.theUnrecordedAlarmSaysItsOwnAgentOnce = twice122.armed && twice122.named && twice122.md.split("\n## x2\n").length === 2
 	const pend122 = twoAlarms122("unrecorded, one pending", (was) => { writeFileSync(join(P2.r, ".comm", "reopen", "x1.json"), JSON.stringify({ ...was, pending_tell: { line: "a122", detail: "a122", for: was.told_for, at: new Date().toISOString() } })) }, unrec122)
 	ok122.aPendingTellIsLeftToItsTeller = pend122.armed && !pend122.named
-	// A LAUNCH THAT CANNOT TELL IS NOT "ALREADY RUNNING" (12-25): with any inbox unreadable `comm who` fails, launch.mjs refuses "cannot ask 'comm who' whether
-	// 'x2' is already running", and those last words ended the reopening in silence. Room is free here. Control, one variable: x1's inbox readable.
+	// A LAUNCH THAT CANNOT TELL IS NOT "ALREADY RUNNING" (12-25): `comm who` fails, launch.mjs refuses "cannot ask 'comm who' whether
+	// 'x2' is already running", and those last words ended the reopening in silence. Room is free here. Control, one variable: `who` answers.
+	// (One inbox shut made every `who` fail until FINDINGS.md#who-unreadable: the failure is now the preload's.)
 	const refusedAsk122 = () => bells122() === 1 && String(rec2("x2").refused || "").startsWith("cannot ask") && told().length === 1 && told()[0].includes("cannot ask") && fkLaunches().length === 0
-	const whoFails122 = (shut) => { reset2(); send2("boss", "x1"); send2("boss", "x2"); const armed = shut ? shut122() : true; const run = said(alone122("x2")); drain(); mode122(x1Box122, 0o755); return { armed, run } }
+	// by a preload on `comm who`. "all": every `who` fails (the control below). The two other ways in - "json": the look of reopen.mjs's own (`who --json`) answers nothing, so an agent that IS up is met by
+	// launch.mjs's own sentence. "second": the second plain `who`, the real launch's, fails after the check passed
+	const WHO122 = join(FK, "who122.mjs"), whoLog122 = join(FK, "who122.log")
+	writeFileSync(WHO122, 'import { appendFileSync, readFileSync } from "node:fs"\nconst [, script = "", verb, opt] = process.argv\nif (/comm\\.mjs$/.test(script) && verb === "who") { const kind = opt === "--json" ? "json" : "plain", log = process.env.A122_WHO_LOG\n\tlet n = 1; try { n += readFileSync(log, "utf8").split("\\n").filter((l) => l === kind).length } catch {}\n\tappendFileSync(log, kind + "\\n")\n\tif (process.env.A122_WHO === "all" || (process.env.A122_WHO === "json" ? kind === "json" : kind === "plain" && n === 2)) process.exit(1) }\n')
+	const rigged122 = (how) => { rmSync(whoLog122, { force: true }); const run = said(alone122("x2", { NODE_OPTIONS: `--import=${pathToFileURL(WHO122).href}`, A122_WHO: how, A122_WHO_LOG: whoLog122 })); drain()
+		const asked = (() => { try { return readFileSync(whoLog122, "utf8").split("\n").filter((l) => l === "plain").length } catch { return 0 } })(); return { run, asked } }
+	const whoFails122 = (fail) => { reset2(); send2("boss", "x1"); send2("boss", "x2")
+		if (!fail) { const run = said(alone122("x2")); drain(); return { armed: true, run } }
+		const r = rigged122("all"); return { armed: r.asked >= 1, run: r.run } }
 	const lost122 = whoFails122(true)
 	ok122.aWhoThatFailsIsARefusalNotAlreadyRunning = lost122.armed && /refused: cannot ask/.test(lost122.run) && refusedAsk122()
 	const found122 = whoFails122(false)
-	ok122.andWithThatInboxReadableItOpens = found122.armed && fkLaunches().length === 1 && rec2("x2").started === true && !rec2("x2").refused && !bells122()
-	// the two other ways in, by a preload on `comm who`. "json": the look of reopen.mjs's own (`who --json`) answers nothing, so an agent that IS up is met by
-	// launch.mjs's own sentence. "second": the second plain `who`, the real launch's, fails after the check passed
-	const WHO122 = join(FK, "who122.mjs"), whoLog122 = join(FK, "who122.log")
-	writeFileSync(WHO122, 'import { appendFileSync, readFileSync } from "node:fs"\nconst [, script = "", verb, opt] = process.argv\nif (/comm\\.mjs$/.test(script) && verb === "who") { const kind = opt === "--json" ? "json" : "plain", log = process.env.A122_WHO_LOG\n\tlet n = 1; try { n += readFileSync(log, "utf8").split("\\n").filter((l) => l === kind).length } catch {}\n\tappendFileSync(log, kind + "\\n")\n\tif (process.env.A122_WHO === "json" ? kind === "json" : kind === "plain" && n === 2) process.exit(1) }\n')
-	const rigged122 = (how) => { rmSync(whoLog122, { force: true }); const run = said(alone122("x2", { NODE_OPTIONS: `--import=${pathToFileURL(WHO122).href}`, A122_WHO: how, A122_WHO_LOG: whoLog122 })); drain()
-		const asked = (() => { try { return readFileSync(whoLog122, "utf8").split("\n").filter((l) => l === "plain").length } catch { return 0 } })(); return { run, asked } }
+	ok122.andWithWhoAnsweringItOpens = found122.armed && fkLaunches().length === 1 && rec2("x2").started === true && !rec2("x2").refused && !bells122()
 	reset2(); send2("boss", "x2"); const isThere122 = session(P2.dirOf("x2"))
 	const up122 = rigged122("json")
 	ok122.anAgentThatIsUpStillEndsInSilence = up122.asked === 1 && /x2: already running/.test(up122.run) && !bells122() && !told().length && !rec2("x2").refused && fkLaunches().length === 0
@@ -8915,8 +8926,40 @@ process.exit(0)
 	reset2(); send2("boss", "x2")
 	const late122 = rigged122("second")
 	ok122.aWhoThatFailsAtTheLaunchItselfIsToldToo = late122.asked === 2 && /refused: cannot ask/.test(late122.run) && refusedAsk122()
-	if (!ok122.aWhoThatFailsIsARefusalNotAlreadyRunning || !ok122.andWithThatInboxReadableItOpens || !ok122.anAgentThatIsUpStillEndsInSilence || !ok122.aWhoThatFailsAtTheLaunchItselfIsToldToo)
+	if (!ok122.aWhoThatFailsIsARefusalNotAlreadyRunning || !ok122.andWithWhoAnsweringItOpens || !ok122.anAgentThatIsUpStillEndsInSilence || !ok122.aWhoThatFailsAtTheLaunchItselfIsToldToo)
 		console.log(`     A122 who fails: ${JSON.stringify({ lost: lost122, found: found122.run.slice(-200), up: up122, late: late122 })}`.slice(0, 1200))
+	// ONE SHUT INBOX IS ITS AGENT'S FACT (12-25, FINDINGS.md#who-unreadable): `comm who` failed for everybody, so a hook opened nobody and told nobody.
+	// x1's box shut, x2's mail waiting, two real hooks: x2 opens, x1 does not, and reopen.mjs tells of x1 once. Control, one variable: nothing shut, both open.
+	// Both hooks must fall in one clock hour (reopen.mjs's key for a box it cannot read): else the run is played once more.
+	const oneShut122 = (shut) => {
+		for (let again = 0; ; again++) {
+			const hour = Math.floor(Date.now() / 3600_000)
+			reset2(); send2("boss", "x1"); send2("boss", "x2")
+			const armed = shut ? shut122() : true
+			fire("e1"); drain(); fire("e2"); drain()
+			const opened = (a) => fkLaunches().filter((l) => l.includes(`--env=CLAUDE_COMM_AGENT=${a}`)).length
+			const r = { armed, x1: opened("x1"), x2: opened("x2"), told: told().length, ofTheBox: told().filter((l) => /n'a pas pu être lue/.test(l)).length, bells: box2("boss").filter((m) => m.from === "x1").length,
+				file: (() => { try { return readFileSync(join(P2.r, ".comm", "reopen", "refused.md"), "utf8").includes("## x1\n") } catch { return false } })() }
+			mode122(x1Box122, 0o755)
+			if (Math.floor(Date.now() / 3600_000) === hour || again) return r
+		}
+	}
+	const gone122 = oneShut122(true), both122 = oneShut122(false)
+	ok122.aShutInboxStopsNobodyElse = gone122.armed && gone122.x2 === 1 && gone122.x1 === 0
+	ok122.andItsOwnAgentIsToldOnceOverTwoHooks = gone122.told === 1 && gone122.ofTheBox === 1 && gone122.bells === 1 && gone122.file
+	ok122.withNothingShutBothOpen = both122.x1 === 1 && both122.x2 === 1 && !both122.told && !both122.bells
+	// running (e2), or closed and not declared (e1): not rung, and its result line says why. Control: the same two, readable
+	reset2(); const e2On122 = session(P2.dirOf("e2")); send2("boss", "e1"); send2("boss", "e2")
+	const boxes122 = ["e1", "e2"].map((a) => join(P2.r, ".comm", "inbox", a))
+	const lines122 = () => { try { return JSON.parse(spawnSync(process.execPath, [P2.bin("wake.mjs"), "--root", P2.r, "--dry-run", "--json"], { cwd: P2.r, encoding: "utf8", env: envK }).stdout).results.filter((r) => r.agent === "e1" || r.agent === "e2") } catch { return [] } }
+	for (const d of boxes122) mode122(d, 0)
+	const both2Shut122 = boxes122.every((d) => { try { readdirSync(d); return false } catch { return true } }), unread122 = lines122()
+	for (const d of boxes122) mode122(d, 0o755)
+	const read122 = lines122(); e2On122.stop()
+	ok122.aShutInboxIsNotRungAndItsLineSaysWhy = both2Shut122 && unread122.length === 2 && unread122.every((r) => !r.sent && !r.dryRun && r.why === "its inbox cannot be read (EACCES): not rung")
+	ok122.andReadableNeitherLineSaysIt = read122.length === 2 && !read122.some((r) => /cannot be read/.test(r.why || ""))
+	if (!ok122.aShutInboxStopsNobodyElse || !ok122.andItsOwnAgentIsToldOnceOverTwoHooks || !ok122.withNothingShutBothOpen || !ok122.aShutInboxIsNotRungAndItsLineSaysWhy || !ok122.andReadableNeitherLineSaysIt)
+		console.log(`     A122 shut inbox: ${JSON.stringify({ shut: gone122, open: both122, unread: unread122, read: read122 })}`.slice(0, 1500))
 	// --reopen has one authority, the declaration: anybody may ask for exactly it, for mail that asks, and for nothing else
 	reset2(); send2("boss", "chiefA")
 	const asE1 = session(P2.dirOf("e1"))
@@ -18753,6 +18796,38 @@ console.log(JSON.stringify(out))
 	check("A199 the tool-call hook names a declared agent of its own project without starting a process, whatever the cwd, and asks the bus for the others",
 		names.length === 0 && starts.length === 0,
 		`${Object.keys(CASES).length} cases; not the bus's name: ${names.join(" | ") || "none"}; starts not as wanted: ${starts.join(" | ") || "none"}`)
+}
+
+// ── A200 (2026-12-25): one unreadable inbox is its agent's fact, not the whole project's silence (FINDINGS.md#who-unreadable) ──
+// `comm who` exited 1 for EVERYBODY on one folder it could not read, and `wake` then rang nobody. No window, no session: three agents, one
+// folder shut; the control is the same project with that folder readable, and everything but that agent's own words must be the same bytes.
+{
+	const r200 = mkdtempSync(join(tmpdir(), "comm-attack-whoshut-")), b200 = join(r200, ".comm", "inbox", "b")
+	atExit(() => { try { chmodSync(b200, 0o755) } catch {} try { rmSync(r200, { recursive: true, force: true }) } catch {} })
+	mkdirSync(join(r200, ".comm", "bin"), { recursive: true })
+	for (const f of ["comm.mjs", "who.mjs"]) cpSync(join(PKG, "bin", f), join(r200, ".comm", "bin", f))
+	writeFileSync(join(r200, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", a: "a", b: "b" } }))
+	for (const [a, n] of [["a", 2], ["b", 1]]) {
+		mkdirSync(join(r200, ".comm", "inbox", a), { recursive: true }); mkdirSync(join(r200, a))
+		for (let i = 0; i < n; i++) writeFileSync(join(r200, ".comm", "inbox", a, `${a}${i}.json`), JSON.stringify({ id: `${a}${i}`, ts: "2026-01-01T00:00:00.000Z", from: "leader", kind: "nudge", ref: "R.md" }))
+	}
+	const who200 = (...f) => spawnSync(process.execPath, [join(r200, ".comm", "bin", "comm.mjs"), "who", ...f], { cwd: r200, encoding: "utf8", env: { ...process.env, CLAUDE_COMM_AGENT: "" } })
+	const text0 = who200(), json0 = who200("--json")
+	chmodSync(b200, 0o000)
+	const armed200 = (() => { try { readdirSync(b200); return false } catch { return true } })()
+	const text1 = who200(), json1 = who200("--json")
+	chmodSync(b200, 0o755)
+	// the control's own words for `b`: found once each, or the replacements below compare nothing
+	const was200 = '"b":{"pids":[],"pending":1,"turns":[]}', now200 = '"b":{"pids":[],"pending":null,"pendingError":"EACCES","turns":[]}'
+	const ok200 = {
+		controlCounts: text0.status === 0 && json0.status === 0 && text0.stdout.split("1 pending").length === 2 && /2 pending/.test(text0.stdout) && json0.stdout.split(was200).length === 2,
+		bothExitZero: text1.status === 0 && json1.status === 0,
+		textMarksItAndNothingElseMoves: text1.stdout === text0.stdout.replace("1 pending", "⚠ inbox unreadable (EACCES)"),
+		jsonSaysNullAndTheCodeAndNothingElseMoves: json1.stdout === json0.stdout.replace(was200, now200),
+	}
+	check("A200 one inbox that cannot be read is its own agent's fact: `who` exits 0, marks it, and says the others as before",
+		armed200 && Object.values(ok200).every(Boolean),
+		(armed200 ? "" : "NOT ARMED: the shut folder can still be read (running as root?); ") + Object.entries(ok200).map(([k, v]) => `${k}=${v}`).join("; ") + `; shut: exit ${text1.status}/${json1.status} ${(text1.stderr || json1.stderr || "").trim().slice(0, 100)}`)
 }
 
 finish(null)
