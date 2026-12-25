@@ -8978,7 +8978,7 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 		// 1.5 s was too short on a loaded machine (the mail's age at the arm: 0.5 s at load 6-10, 1.4 s at load 16) and the missing timer, read bare, threw:
 		// SUITE ABORTED, 77 arms silent (12-25 16h37; exchange/rust/c0/CHECK-3c1947f.md). A leg whose timer is not there is RED by its name, says why, and the suite goes on.
 		const GW = 4000
-		const unarmed = () => { const n = fkLaunches().length; console.log(`     A132 NOT ARMED: no timer to run; ${n ? `${n} launch(es): the hook opened it itself, the mail was older than the window` : "0 launch: no reopening ran, or it was refused"}; load ${loadavg()[0].toFixed(1)}; ${JSON.stringify(rec2("chiefA")).slice(0, 300)}`) }
+		const unarmed = () => { const n = fkLaunches().length; console.log(`     A132 NOT ARMED: no timer to run; ${n ? `${n} launch(es) so far: by the hook if the mail was older than the window, or by an earlier run of this leg` : "0 launch: no reopening ran, or it was refused"}; load ${loadavg()[0].toFixed(1)}; ${JSON.stringify(rec2("chiefA")).slice(0, 300)}`) }
 		const runOf = (call, extra = {}) => { if (!call || !call.length) { unarmed(); return { status: -2, stdout: "(none armed)", stderr: "" } } const u = flag(call, "--unit=")
 			try { if (u) { mkdirSync(join(FK, "sd-run"), { recursive: true }); writeFileSync(join(FK, "sd-run", u), "") } return noSession(call.slice(call.findIndex((x) => !x.startsWith("--"))), { cwd: "/", env: { ...unitEnvOf(call), ...extra } }) }
 			finally { if (u) { rmSync(join(FK, "sd-held", u), { force: true }); rmSync(join(FK, "sd-run", u), { force: true }) } } }
