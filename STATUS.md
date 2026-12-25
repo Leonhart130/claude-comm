@@ -1,22 +1,24 @@
-# STATUS — Claude Toolbox, 2026-12-24 (sessions 4–39)
+# STATUS — Claude Toolbox, 2026-12-25 (sessions 4–40)
 
 Design and gates are in `README.md`; **this file is only what is OPEN.** Keep it short — when it grows,
 fold the settled parts into the README, the carried ones into `FINDINGS.md#carried`.
 
 ## ▶ NEXT
 
-**▶ 2026-12-24 21h42 (relay, context over 250 k). The owner's YES to a plan, IN THIS ORDER: (A) work's fixes built, checked, installed; (B) every rule of the code kept, merged or removed on evidence (`exchange/sorting/NOTES.md`); (C) Rust, the hook path first, beside Node, same tests; installing Rust on the PC is part of the yes, at (C), not before. Out: `2026-12-20.3`. Models as usual (build Sonnet high, review Opus xhigh). Agreed with work: one heavy command at a time, 4 000 MB stay available while somebody is at the PC (`runs-12-20/floor.sh`), 2 500 otherwise. The four-agent field the owner asked for that night is installed (one bus; no voice tool there, the owner's word). Details: the end of `exchange/release-12-20/HANDOFF.md`.**
+**▶ 2026-12-25 08h55. The owner's YES of 12-24 to a plan, IN THIS ORDER: (A) work's fixes: DONE, `2026-12-25.1` is out: gate 179 of 179, `--prove-red` 114 of 114 on fda61bd, pushed, installed here and in the 13 fields, letter 271; (B) every rule of the code kept, merged or removed on evidence: cut 1 = `wip/cut-1` (item (7)), then cut 2 (`exchange/sorting/PLAN-cut-2.md`, a draft); (C) Rust, the hook path first, beside Node, same tests; installing Rust is part of the yes, at (C), not before. Models as usual (build Sonnet high, review Opus xhigh). Details: the end of `exchange/release-12-20/HANDOFF.md`.**
 
 **Work's lock (letter 227): only `flock -x` is a timed measure - then reading and `node --check` only, no file over 20 MB; `flock -s` does not stop us. Test: `flock -s -n <lock> true` (0 = go), never kept.**
-**NEXT, in order** (1 to 4: CLOSED):
-(3) In main since e7e9ef5, pushed: boot-greens + cd-guard (gate and `--prove-red` green 12-20; nothing of it ships). Every heavy run goes through `sh exchange/runs-12-20/when-free.sh <name> <s> <script>`, ATTACHED, in the background. 🔴 Never `/clear` nor relay while a gate or a `--prove-red` runs (the registry entry changes under it); no tracked edit in main during a `--prove-red`.
-(5) **TO DO FIRST. Two BUILDS run since 21h36 and report into the fresh session** (`exchange/work-letters/`: BRIEF-build-1 and -2 -> BUILD-1.md, BUILD-2.md; ids in `agent-ids.tsv`; worktrees `work-letters`, `work-letters-2`, both on 7a8a684): a notice that opens no turn read as busy; a send in a command that goes on over 5 s; a refused relay wakes nobody; two needless wakes of the watch. No report and no new commit there = look, then launch again. Each: its check (fresh Opus xhigh), then both merged.
-   **`2026-12-21.1`** (bd2395a, `wip/release-12-20d`): gate GREEN 12-20, `--prove-red` NEVER FINISHED; queued 21h32 to 21h42, the machine never free, taken out for this relay. 7a8a684 = its merge into main: undone in main (never pushed), kept as the base of both builds.
-   **Its `--prove-red`:** if the builds are not back, `git merge --no-ff wip/release-12-20d` in main, then `WF_EXTRA=2500 sh exchange/runs-12-20/when-free.sh prove-red-20d 10800 $PWD/exchange/runs-12-20/prove-red-20d.sh 28800 > exchange/runs-12-20/prove-red-20d-guard.log 2>&1`, ATTACHED, in the background; nothing tracked in main meanwhile. If the builds are checked before it starts, take it out of the queue: ONE release with both, one gate, one `--prove-red`. Tonight work's security run goes first (due 12-25 18h00); 12-25 20h00 a rehearsal of its needs the machine.
-   Green: push; `node install.mjs .`; `sh exchange/release-12-20b/installs-3/all.sh`; a letter to work (draft: `exchange/release-12-20b/LETTER-259-draft.md`, its number the next free one, 265 or more) that says INSTALLED: it then removes its two workarounds (its 264). Then a `"watch"` in THIS repo's `.comm/config.json` (form A).
-   **Filing answered letters: NOT done, measured** (HANDOFF 22:05): it would move 181 letters, 19 of them named by work's LIVE files, every recent one included; the watch holds a letter over 24 h old as known. Ask work before moving any.
-   Named, not built: the end of `exchange/watch/CHECK-part2-fix.md` (N3 N6) and `exchange/channel-newest/CHECK-2.md` (N1 N3 N4 N5).
-(6) The accident of 06h32 (`git init` in the owner's HOME; he is told): its guard is LIVE (`bin/cd-guard.mjs`).
+**Every heavy run** goes through `sh exchange/runs-12-20/when-free.sh <name> <s> <script> [max wait s]`, ATTACHED, in the background, <script> by its ABSOLUTE path (work finds my heavy runs by it, 268); one at a time, work's first. 🔴 Never `/clear` nor relay while a gate or a `--prove-red` runs (the registry entry changes under it); no tracked edit in main during a `--prove-red`. Memory left to the owner: 4 000 MB until the end of 12-26, then 4 000 while somebody is at the PC and 2 500 otherwise (`runs-12-20/floor.sh`).
+**The night's agreement (letters 265 to 269): no session more, two sub-agents at most, nothing heavy of mine 12-25 19h30-22h00 nor 12-26 from 09h00 until work writes its trial is over; so no `--prove-red` (about 105 min; `BORNE_DUREE` 9000, `WF_EXTRA=2500`) starts after 17h00 on 12-25.** Small runs outside `borne`: ONLY `sh exchange/runs-12-20/small.sh <wait s> <s at most> <command>`. Work's letter "essai fini" -> `touch exchange/runs-12-20/essai-fini`. Work may have ONE drawing session open at any time, a second never during a heavy run of mine (268).
+**NEXT, in order:**
+(7) **Cut 1** (`wip/cut-1`, its worktree; checked, merge YES; NEVER a squash: A196 needs 2cc184e in the history):
+   (i) `owed-cut-1` is queued since 12-25 08h47 (`runs-12-20/owed-cut-1-chain.log`; wanted: three boot controls green, three mutants red, the watcher's block 15 green). Start it again only if the log has no verdict and nothing of mine runs.
+   (ii) Its whole suite: `sh exchange/runs-12-20/when-free.sh gate-cut-1 7200 $PWD/exchange/runs-12-20/gate-cut-1.sh 28800`.
+   (iii) Green: its release note in `CHANGELOG.md` (what replaces C10 of the fields' closing protocol: write the handoff file, then `relay.mjs`), merge and `node install.mjs .` in ONE go (CHECK-cut-1 S6: between the two this repo writes no start row), its `--prove-red` on main, push, the fields (`exchange/release-12-20b/installs-3/all.sh`), two letters: work, and the maintainer of the `leader-expert` skill's template (never edit their files).
+   Named, not built: `sorting/CHECK-fix-cut-1.md`, last part, N1 to N4. `pair.mjs`: removed only on work's yes (asked in 271).
+(8) A letter from work: the watch says it (`"watch"` in this repo's config since 12-25; `node .comm/bin/watch.mjs` as a background command when there is nothing to do). Filing answered letters: asked in 271; no answer = they stay.
+   Named, not built, by `2026-12-25.1`'s checks: the end of `exchange/watch/CHECK-part2-fix.md` (N3 N6) and `exchange/channel-newest/CHECK-2.md` (N1 N3 N4 N5); `work-letters/CHECK-2.md` N3 N4 N6 N7, `CHECK-fix-3a.md` N2 N3; the bell's erase on a long path (HANDOFF 12-25). Not verified in the field: a real refused relay, a real ring over a waiting sub-agent, a real watch across a real `/clear`.
+(6) `bin/cd-guard.mjs` is LIVE (the accident of 12-20 06h32, `git init` in the owner's HOME; he is told).
 Worktrees: never remove form-d-guard (dirty) nor voice-*. If work asks for the slot: `systemctl --user stop <my borne-*.scope>` (never the `borne` pid alone), tell it, requeue once ITS command holds the lock.
 
 e. A removal check's dialog expires ALONE after 120 s (`FINDINGS.md#dialog-expires`); it wants literal paths, never `"$x"`.
@@ -24,7 +26,7 @@ f. **The neutral names are published** (current version only, never the history;
 
 🔴 **`setsid -f` is for mutant batches and sub-agents' runs ONLY; the gate and `--prove-red` run ATTACHED.** Named: `comm.mjs send`/`dismiss`'s guard reads only `-`-prefixed args.
 
-🔴 **Agents:** one RUNNING at a `/clear` goes on and reports into the cleared session (12-09, build 1); one FINISHED before it does not
+🔴 **Agents:** a probe of the real wake/relay/close puts `exchange/arms-alone/nokitty` first on PATH (12-24: a reviewer's typed in my window; LESSONS form N, on the branch). One RUNNING at a `/clear` goes on and reports into the cleared session (12-09, 12-24); one FINISHED before it does not
 resume (3 times); one finished in the same session does. Own scratch sub-folder each; "a command needing a prompt is skipped and named"
 in every brief. A sub-agent's background command was SIGKILLed at 848 and 882 s twice (mine ran 24 min):
 heavy runs of theirs go `setsid -f` (never a gate or a `--prove-red`). Ids: `exchange/agent-ids.tsv`.
