@@ -21,7 +21,8 @@ const couldNotRunNoSession = (w, only, stamp) => ` - THE ARM COULD NOT RUN: ` + 
 	: `it could not be judged whether a session is above this control (${w ? w.why : "no verdict"}), and the orphan guard refuses its nested runs in that state. This is not about how it was launched: fix what could not be read or loaded.`)
 const noSessionHere = () => couldNotRunNoSession(PROVE_RED_WORLD, opt("--only", null), new Date().toISOString().replace(/[-:]/g, "").replace(/\..*/, ""))
 // What --prove-red copies from the proven tree into its fixture: the copy reads it, and so does the record's `dirty` (N2).
-const FIXTURE_ENTRIES = [".gitignore", "bin", "install.mjs", "test", "CLAUDE.md", "README.md", "FINDINGS.md", "STATUS.md", "HISTORY.md", "DESIGN-autonomy.md", "CHANGELOG.md", "LESSONS.md"]
+// hook/: test/hook-agree.mjs imports it (the suite's A201), and a built program under hook/target comes along with it
+const FIXTURE_ENTRIES = [".gitignore", "bin", "hook", "install.mjs", "test", "CLAUDE.md", "README.md", "FINDINGS.md", "STATUS.md", "HISTORY.md", "DESIGN-autonomy.md", "CHANGELOG.md", "LESSONS.md"]
 function writeProveRed(root, rec) {
 	const p = join(root, PROVE_RED_FILE), t = `${p}.tmp-${process.pid}`
 	// R6: a record that cannot land takes its temp file with it - left behind, it was an untracked file the `tree` row warned
