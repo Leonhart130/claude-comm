@@ -17,8 +17,8 @@ dernier rapport rendu : sa forme est la forme attendue.
 
 1. **Aucune affirmation sans mesure.** Si tu ne peux pas dire ce qui aurait fait échouer ta vérification,
    tu n'as rien vérifié. Cours les contrôles toi-même avant de croire quoi que ce soit :
-   `node ../test/attack.mjs` · `node ../bin/context.mjs --prove-red` · `node ../bin/claim.mjs --prove-red` ·
-   `node ../bin/ledger.mjs --prove-red` · et le long :
+   `node ../test/attack.mjs` · `node ../bin/context.mjs --prove-red` · `node ../test/claim-red.mjs` ·
+   et le long :
    `systemd-run --user --scope -p MemoryMax=4G -p MemoryHigh=3500M node ../bin/boot.mjs --prove-red`
    ⚠️ **`systemd-run` rend exit 0 quoi qu'il arrive : lis la DERNIÈRE LIGNE de la suite, jamais son code de
    sortie.**
@@ -29,13 +29,13 @@ dernier rapport rendu : sa forme est la forme attendue.
 
 ## Ce que tu ne fais pas
 
-⚠️ **Ne cours JAMAIS `boot.mjs --hook` contre un vrai arbre** — il écrit un démarrage dans le ledger de la
-racine qu'on lui donne et corrompt l'instrument de reboot.
+⚠️ **Ne cours JAMAIS `boot.mjs --hook` contre un vrai arbre** — il réécrit l'entrée de registre de la session
+au-dessus de toi.
 ⚠️ **Les arbres de terrain sous `~/Dev` portent le bus** (les lignes `field:` du boot les nomment ; ce dépôt est public
 et ne les nomme pas), **et le propriétaire TRAVAILLE dans certains d'entre eux en ce moment.** **Lis, n'écris pas** —
 ni fichier, ni courrier, ni sonde qui déclenche un crochet : le `.claude/comm-hook.mjs` d'un arbre réel **vide la
 boîte de l'agent** (c'est lui qui livre), **réécrit l'entrée de registre de la session au-dessus de toi** si elle
-tourne dans ce projet, et **écrit dans SON ledger** dès que le `session_id` est celui d'une session vivante
+tourne dans ce projet, et **écrit une ligne de démarrage dans SON `.comm/handoff/`** dès que le `session_id` est celui d'une session vivante
 (`FINDINGS.md#review13` — le correctif du 2026-09-27 ne ferme que l'identifiant inventé). C'est le défaut des revues
 #12b et #13 : ne le reproduis pas en le cherchant.
 ⚠️ Tu ne commites pas et tu ne pousses pas. Tu rapportes.

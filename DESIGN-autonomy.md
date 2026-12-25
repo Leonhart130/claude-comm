@@ -274,100 +274,9 @@ theirs · **guards already run WITH THEIR OUTPUT, never "passed"** · the read m
 
 ## The ledger
 
-**Built 2026-09-04, before the mechanism.** (The heading is bare on purpose: review #4 R7 found
-`DESIGN-autonomy.md#the-ledger` cited in three places and resolving under no anchor rule, because the date
-and the emphasis were in the heading. A pointer one hop short of its target reads exactly like a pointer.)
-
-`node bin/ledger.mjs` · negative control `--prove-red` (28 arms) · findings `FINDINGS.md#ledger-control`,
-`FINDINGS.md#ledger-blame`, `FINDINGS.md#ledger-unknown`.
-
-The consumer's charter, and the reason this exists first: *"nobody can answer whether a rebooted session is
-measurably worse, because there has never been a reboot. A feature with no ledger is a hobby."*
-
-**The question it answers is not "did the reboot save tokens".** It is **"did the fifteen minutes after a
-restart cost us a defect"** — because four of five of their recorded defects were authored in the first
-thirteen minutes at 35–42 % of peak, and a reboot manufactures more first minutes.
-
-### The record
-
-One JSON object per line in `.comm/handoff/<agent>.log` — beside the handoff, gitignored live state, per
-agent. Three events, and the writer is the only thing that produces them:
-
-| event | carries |
-| --- | --- |
-| `start` | `session` · `source` (verbatim from the hook payload) · `prev_session` · `trigger` · `context` · `manifest` |
-| `handoff` | `session` · `context` before the restart · `trigger` and its measured value · the sha256 manifest's verdict · `ref` |
-| `defect` | `ref` (a POINTER, never the story) · `authored_at` · `authored_session` · `found_at` |
-
-Nothing stores "this was a reboot". `classify()` derives the arm from `source`/`trigger`/`prev_session`, so
-when `/clear`'s real `source` is finally observed, one function changes and every record ever written is
-re-read under the correction. A stored verdict would have frozen today's guess into the data.
-
-### What it refuses to do
-
-- **It records the CONTROL.** `bin/boot.mjs` writes a `start` record on every session start from today,
-  months before the mechanism. Reboot-only recording gives one arm and no denominator
-  (`FINDINGS.md#ledger-control`).
-- **It says UNKNOWN below ten starts per arm** — their number, not one chosen so this tool could speak
-  sooner. Exit 2, never a percentage.
-- **It survives the worst reading of what it could not read.** Unreadable lines and unplaceable defects form
-  a pool; the verdict is recomputed with the pool in each arm, and a verdict that moves is withdrawn.
-- **It refuses an untimed defect**, because `found_at` charges a defect to whoever noticed it and reboots
-  manufacture noticers (`FINDINGS.md#ledger-blame`).
-- **Exposure is measured, not assumed.** A session cut short by the next start keeps only the minutes it
-  had, and arms whose mean exposure differs by more than 20 % are flagged in the report.
-
-### The instrument cannot go silent unnoticed
-
-A ledger reporting "no reboots recorded" is indistinguishable from "no reboots happened" — `prove-the-probe`,
-exactly. So boot carries a **`ledger` row** that reads the tool's own answer (never a reimplementation of it)
-and states whether *this* session's start was recorded. Both halves are armed in `bin/boot.mjs --prove-red`:
-the instrument made unparseable drives the row to `?`, a torn line drives it to `⚠`, and a `--hook` boot is
-asserted to leave a record carrying the right session id.
-
-Cost measured: `--fast` went **0.20 s → 0.30 s** (two extra `node` spawns on the SessionStart path, one to
-write and one to read back). Paid once per session.
-
-### Review #4 — nine findings, all nine dispositioned
-
-`REVIEW-adversarial-4.md`, 2026-09-04. Three severe, and all three were the shape the brief named. Every one
-is fixed with an arm that goes red on the old behaviour; the arm count went 18 → 28.
-
-| | finding | disposition |
-| --- | --- | --- |
-| **R1** | a directional verdict from arms with unequal exposure — **manufactured by the feature under test**, since a reboot IS a start followed by another start. 20 v 20 at identical density published `BETTER (p=0.0000), exit 0`; 100 % of it was exposure. Already at **93 %** on this repo's own first four records | **fixed structurally.** A truncated or unfinished window is not a weaker trial, it is not a trial. Only completed windows enter an arm, so exposure is equal by construction; excluded starts and any defects inside them are counted, reported and pooled. `--window` is the operator's lever when restarts really are minutes apart |
-| **R2** | an unreadable FILE counted as one unreadable LINE, so the tool grew **more confident the more it failed to read**; an unreadable DIRECTORY was byte-identical to an empty one | **fixed.** An unreadable file has unknown magnitude and cannot be priced into a pool at all — it withdraws the verdict. An unreadable directory is now a distinct, stated fact |
-| **R3** | the boot row printed `✓` over a start that was never recorded, and the documented "the write is VERIFIED by re-reading" **did not exist** — in one variant `0 cold + 0 reboot` and `this start recorded` in the same green sentence | **fixed.** Failing to record on a `--hook` run is a WARN with its reason; the re-read now really happens — the ledger reports its newest start and it must be the one just written |
-| **R4** | `2026-09-04T12:05:00` is valid ISO, parsed as LOCAL, stored as UTC — a silent 120-minute shift, eight windows, moving a defect into the other arm's numerator where the pool could not see it | **fixed.** A stamp carrying a time and no zone is refused at the door |
-| **R5** | (a) a defect reached another **agent's** arm through a session id, a field no guard covered; (b) a repeated session id resolved first-wins toward the earliest start, draining the reboot arm toward "clean" | **fixed.** The session index is keyed by agent **and** id, and a repeated id is unusable for attribution rather than silently resolved |
-| **R6** | the boot row dropped `mislabelled` and `exposureSkew` — a tampering counter visible only in the tool nobody runs daily | **fixed.** The row carries every caveat the ledger computed |
-| **R7** | `DESIGN-autonomy.md#the-ledger` resolved to nothing; A28 was widened to `bin/ledger.mjs` and **A27 was not** | **fixed.** The heading is bare so the anchor resolves; the fixture refs cite a real finding; A27 now scans every lifecycle tool, proved red on a dangling pointer in `ledger.mjs` alone |
-| **R8** | an I/O failure bypassed `die()` with a Node stack trace and exit 1; `exit 2` meant both UNKNOWN and "you called me wrong" | **fixed.** Guarded, and usage/environment failures exit **64** (`EX_USAGE`) while 2 stays UNKNOWN |
-| **R9** | the currently-running session was credited a full window, in **every** boot report | **fixed with R1** — it is the same property: a window that has not elapsed is not a trial |
-
-**What the review could not break, and said so:** Fisher is exact to 2.28e-13 over 7 529 tables including
-183 ties with **zero α=0.05 decision flips**; concurrent appends are 6 400/6 400 on ext4 and tmpfs; the
-pool's cap saturates correctly and never re-issues a safer verdict as an answer; `classify()` fails into
-`other` rather than into a wrong arm. Its own uncovered list is in the file and is worth reading before the
-next change — DST and NTP steps, network filesystems, scale past ~6 400 records, and the fact that **the
-ledger has still never scored a real defect.**
-
-### ✅ The field IS wired — corrected 2026-09-10 by measurement, this section said the opposite
-
-It said *"the field is not wired … no field session leaves a record"*. **False, and it was false in a
-document a future session would have believed.** The generated stub records starts through the installed
-`ledger.mjs`, and the field has been recording all along. Measured, three trees, the same day:
-
-| tree | records | cold | reboot |
-| --- | --- | --- | --- |
-| `~/Dev/mira` | 53 across 6 agent logs | 49 | 4 |
-| `~/Dev/atlas` | 4 across 3 | 3 | 1 |
-| `~/Dev/vega` | 1 | 1 | 0 |
-
-🔴 **So the reboot arm is short for a different reason than the one written here, and it is the reason that
-matters: a DECLARED restart is rare.** Five in the field against 53 cold. Wiring was never the blocker —
-**the trigger is.** Nothing decides when to restart, so restarts only happen when a human does one by hand,
-and only some of those are declared. ⇒ the arm fills when the trigger ships, not before.
+Built 2026-09-04, **removed 2026-12-25** (`FINDINGS.md#cut-1`): 5 657 field starts recorded, 0 declared restart, 0 field
+defect, so its question could not be answered. What stays is the start row in `.comm/handoff/<agent>.log`, written by the
+hook stub. The design, its review and its measurements are in git history.
 
 ## Phase 2 — the kitty wake, as it stood before the lifecycle mandate
 
@@ -522,7 +431,7 @@ which is what `ctrl+shift+enter` does by hand. That is the whole change; the res
   launches several agents, and many OS windows is the failure he named.
 - ⚠️ **Nothing about identity changes** — the child's cwd is still the agent's directory, and identity comes
   from the hook stub's location. But **do not assume it: measure it.** A split child must still register
-  (pid → its own transcript) and still record a ledger start. A46 already asserts the launcher builds the
+  (pid → its own transcript) and still write its start row. A46 already asserts the launcher builds the
   child's PATH and returns a window id; extend it to assert the id belongs to the CURRENT tab when split.
 - ⚠️ **A split has no window id of its own until kitty answers.** `launch.mjs` REFUSES with no window id
   today, and that refusal must survive the change: a split that silently lands nowhere is the hookless

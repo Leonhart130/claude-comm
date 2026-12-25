@@ -4262,6 +4262,8 @@ reading the box.
 
 ## `#pairs` — two experts may write to each other, inside a pair the leader opened, until it ends (2026-11-02)
 
+**Removed 2026-12-25:** typed by nobody in 30 days in any project, and the one that asked for it says its declared `"teams"` do the work. `bin/pair.mjs` is gone and a `pairs.json` on disk is ignored; what follows is history.
+
 **Asked by the owner through work's leader** (11-01 01h20, `exchange/work-leader/in/…-12-canal-entre-deux-experts.md`):
 the owner told it they thought it would be good for claude-comm to have this capacity, and asked what it thought; the
 need is rare there, they added, but it can happen.
@@ -5411,6 +5413,8 @@ Never rerouted: `send leader` goes to the leader, with a warning naming who stil
 **A chief's `SPEC.md` is its expert's** (`subjectOf`): a chief is its team's leader for refs. **A chief opens a pair** for one of its own experts, the other perhaps another chief's. Its bell is an `fyi`:
 a pair is not work. It may ring the two of them for a minute (`opened_at`), never later. What the leader opened, a chief neither closes nor replaces. Many writers now, so `pairs.json` takes a lock.
 
+**Removed 2026-12-25:** the pair left (typed by nobody in 30 days; `#pairs`), so the paragraph above is history: a declared team is the only link between two experts.
+
 **The bus's size is why `team.mjs` exists:** the role sentences pushed the bus over A22 (59 084 B of 58 000). Only a start message needs them, so they left it. It sits right under the cap now, and step C goes in `team.mjs` too.
 
 **An adversarial read of the first version** (Opus, read only, no conclusion of mine) found 12 and four of them high, each run on a fixture before anything changed: `@asker` followed ANY nudge, so a
@@ -5628,7 +5632,12 @@ Round 5 swept every width (30-200 columns, cut by characters and by words) and f
 
 Round 7 also found that the exchange bell's liveness had no arm. It now has one: five letter names (no extension, accents,
 long, `.txt`, `.md`), every 7 columns from 51 to 160, cut by characters and by words, with the blank cursor line. Every one
-is erased. The measured edge: clean from 51 columns; at 44-50 some still stop.
+is erased. The measured edge: clean from 51 columns; at 44-50 some still stop. That edge is for a channel folder of 40
+characters: the bell holds its path twice, and where an erase stops depends on its length. Measured 2026-12-25 02h00: with
+a folder of 48 characters - the real one of our letters to a field leader - it stops at 51, 52 and 53 columns, clean from 54.
+**It is not one edge that moves** (swept 12-25 02h55, on the arm's model of a box, not a real one): from 49 characters on, folders stop again
+higher up, on some letter names: 49, 50 and 53 at 59 columns, 51 at 50 to 53 and 59, 54 at 50 to 53, 59, 60, 74 and 75; 60 and 64 up to 61 and 62.
+Four channel folders of this machine have 51 to 54 characters. No arm holds those lengths, and the eraser is as it was.
 
 **Round 8 (on `.2`; fixed in `.3`)** found that the relay's dialog branch, new in `.2`, pressed Enter on an "unseen" start.
 A dialog that ate a key could make that true on the measured version, and words typed in front of the prompt would go with
@@ -5637,7 +5646,8 @@ the refusal says so. The 20 s wait now reads past blank frames. Two legs were pi
 160 (the step of 7 missed both reverts), and the 40-character threshold with a 39-character quote.
 
 What stays named from that sweep:
-- **the exchange bell erased in a box 50 columns wide or less** still stops at some widths (measured: clean from 51);
+- **the exchange bell erased in a box 50 columns wide or less** still stops at some widths (measured: clean from 51 for a
+  channel folder of 40 characters; from 54 for one of 48; at 49 characters and more also at some wider widths, from 59 up to 75, 2026-12-25);
 - **a person's head equal to the bell's own closing words** ("tells you and consumes nothing.") is partly erased under a box model
   where every press leaves a blank cursor line. That model is the reviewer's own; one blank after the FIRST press is what was measured.
 
@@ -6378,7 +6388,7 @@ also what the record said the moment each key ARRIVED in the fake session; `rear
 F1 directly); `cancelNoDeath` holds by the lock alone, the group kill being defence in depth (named). **F4** `--cancel` read
 what was typed before its kill → after; `dropLock` removed whatever lock was there → only its own; A129's `young` control
 armed at once, not 5 s back. Named: a Stop reaper can beat the keeper by ~0.1 s and record no signal; the watchdog kills the
-suite, not its children (as before); boot's prove-red wait grew to the backstop's 1 830 s, only when a fixture boot hangs.
+suite, not its children (as before); boot's prove-red wait grew to the backstop's 1 830 s (2 730 since 2026-12-25), only when a fixture boot hangs.
 
 **Its third review** (`exchange/REVIEW-relay-death-3.md`, on round 2's fixes; its first run was killed by the 23h20 OOM, `LESSONS.md`
 §13, and run again): 7 findings, none a live false alarm today, all taken. **F1** the keeper's identity test UNDER THE LOCK -
@@ -7095,3 +7105,13 @@ is now refused the split (it could split beside its parent before; with `teams` 
 Not covered: a session started by another through something that leaves no `claude` between them (a daemon, `setsid`): it has no window to reach either way. Named, not built: the test is argv[0] named `claude`, as in `sessionPid`, so a nested
 session of the form `node …/claude`, which `who` also accepts, still climbs.
 
+
+## `#cut-1` — four tools left: the ledger, the restart signal, restart and handoff (2026-12-25)
+
+The ledger's question, "did a restart cost us a defect?", had no answer: 5 657 field starts recorded, 0 declared
+restart, 0 field defect. `restart.mjs` and `handoff.mjs` are covered by the relay with a `"handoff"` declared. What
+stayed: the hook stub appends the start row the watch reads, and is its one writer. `install.mjs` RETIRED deletes an
+installed copy only when its bytes are a version of this history; a copy installed from an uncommitted tree is not one:
+it is left and named. Older entries that name the four tools are history.
+
+`pair.mjs` left the same day (typed by nobody in 30 days; the project that asked for it agreed): the refusal of a send between two experts no team links stays, and says to relay or to declare `"teams"`.

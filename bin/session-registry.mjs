@@ -17,7 +17,7 @@
  * working.
  *
  * MEASURED, not assumed: the SessionStart hook is handed the LIVE session's
- * `transcript_path`. This repo's own ledger carries the proof - at 10:41:04 on
+ * `transcript_path`. This repo's own start log carried the proof - at 10:41:04 on
  * 2026-09-04 a `clear` start was recorded as session `57ede2e1` while that same
  * process's scratch directory still named `803208db`. The hook sees the live session.
  * Nothing else on this machine does, which is why this file exists at all.
@@ -80,11 +80,9 @@ export function bootId() { return BOOT_ID }
  * A record that does not carry `start`/`boot` cannot be judged on them, and is `unknown`
  * rather than either answer.
  *
- * MOVED HERE from `bin/claim.mjs`'s `holderState`, 2026-09-18, byte-for-byte in its logic,
- * because a restart note needs the same judgment about the session that armed it and
- * claim.mjs cannot be imported: it parses `--root` at load and may exit the importer. Two
- * copies of "is this process still that process" is the shape this project has paid for
- * three times; the registry is where the (pid, start, boot) key already lives.
+ * MOVED HERE from `bin/claim.mjs`'s `holderState`, 2026-09-18, byte-for-byte in its logic: other tools need the same
+ * judgment, and claim.mjs cannot be imported (it parses `--root` at load and may exit the importer). Two copies of
+ * "is this process still that process" is the shape this project has paid for three times.
  */
 export function processState({ pid, start, boot } = {}) {
 	const p = Number(pid)
@@ -174,19 +172,18 @@ export function sessionPid(from = process.pid) {
  *   review #12 E1   read 0 as FOREIGN  -> dropped real starts
  *   its disposition read 0 as CANNOT TELL and RECORDED
  *                   -> review #12b measured the cost: a stub fired with no `claude`
- *                      ancestor writes a PHANTOM cold start into the ledger of any tree,
+ *                      ancestor writes a PHANTOM cold start into the start log of any tree,
  *                      byte-shaped like a real one, with nothing marking it unwitnessed.
  *
- * The ledger is THE reboot instrument and its verdict stays UNKNOWN until ten starts per
- * arm, so a phantom is not noise - it is a fabricated data point in the only experiment
- * this repo runs. Guessing harder is not the fix; asking a second witness is.
+ * The watch reads that log to tell a second death from the first, so a phantom is not noise:
+ * it is a start that never happened. Guessing harder is not the fix; asking a second witness is.
  *
  * The runtime keeps one: `~/.claude/sessions/<pid>.json`, one file per live session,
  * carrying its `pid`, `procStart`, `sessionId` and `cwd`. MEASURED 2026-09-20 against a real
  * `claude -p` session, and 2026-09-27 against an INTERACTIVE one through a startup and two
  * `/clear`s (`FINDINGS.md#review13`): at the moment the SessionStart hook fires, the file
  * already carries the id that hook's payload carries - 3 of 3, both re-mints included, so the
- * reboot arm (`source: "clear"`) is witnessed as well as the cold one. So the payload's
+ * a relay's start (`source: "clear"`) is witnessed as well as the cold one. So the payload's
  * `session_id` is MATCHED instead of guessed at, and it is matched on BOTH paths:
  *
  *   no session file carries the id              ->  there is no such session: a PHANTOM
@@ -208,7 +205,7 @@ export function sessionPid(from = process.pid) {
  * reads the machine's real session registry is a control that inherits the world it
  * measures (`FINDINGS.md#measurement-traps`).
  *
- * 🔴 THIS ANSWERS FOR THE LEDGER, NOT FOR THIS REGISTRY. The registry is keyed on /proc
+ * 🔴 THIS ANSWERS FOR THE START ROW, NOT FOR THIS REGISTRY. The registry is keyed on /proc
  * facts, so it may only ever record a session /proc itself resolved - a hand-fired stub
  * carrying a real session id must not be able to point a live pid's entry at a transcript
  * from somewhere else, which is `FINDINGS.md#clear-blind` silently inverted. The caller

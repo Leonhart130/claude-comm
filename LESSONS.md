@@ -71,10 +71,10 @@ C'est la forme **C** dans le même geste.
 
 ### Ce que ça a coûté
 
-- **Une donnée de ledger jetée.** `bin/ledger.mjs` est l'instrument de reboot ; son verdict reste `UNKNOWN`
-  jusqu'à 10 démarrages par bras (11 cold + 5 reboot au moment d'écrire). Un démarrage réel de reviewer est
-  un point de mesure gratuit. Un sous-agent n'en donne **aucun**. La question ouverte n°8 attend cet
-  instrument, et je viens de la faire attendre un tour de plus.
+- **Une donnée de ledger jetée.** `bin/ledger.mjs` était l'instrument de reboot (retiré le 2026-12-25) ; son
+  verdict restait `UNKNOWN` jusqu'à 10 démarrages par bras (11 cold + 5 reboot au moment d'écrire). Un démarrage
+  réel de reviewer était un point de mesure gratuit. Un sous-agent n'en donnait **aucun**. La question ouverte
+  n°8 attendait cet instrument, et je venais de la faire attendre un tour de plus.
 - **J'ai dû écrire à la main la liste de lecture et les règles de sécurité du reviewer** au lieu de le
   laisser **booter** — c'est-à-dire reproduire à la main, en un prompt, ce que le tier 0 fait correctement à
   chaque session. Vingt minutes plus tôt, il venait précisément de me prendre à ne pas avoir booté.

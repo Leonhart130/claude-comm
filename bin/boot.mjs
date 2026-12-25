@@ -41,7 +41,7 @@
 import { readFileSync, writeFileSync, renameSync, closeSync, openSync, existsSync, readdirSync, statSync, lstatSync, utimesSync, mkdtempSync, mkdirSync, cpSync, copyFileSync, rmSync, unlinkSync, symlinkSync, readlinkSync, chmodSync, accessSync, constants as fsConstants } from "node:fs"
 import { tmpdir, homedir } from "node:os"
 import { join, dirname, resolve, basename } from "node:path"
-import { fileURLToPath, pathToFileURL } from "node:url"
+import { fileURLToPath } from "node:url"
 import { execFileSync, spawnSync, spawn } from "node:child_process"
 import { createHash, randomBytes } from "node:crypto"
 import { record as registryRecord, lookup as registryLookup, registryDir, sessionPid, startTimeOf, bootId, processState } from "./session-registry.mjs"
@@ -578,26 +578,6 @@ async function watchSaid(root, { tree = false } = {}) {
 	}
 	return { text: `◦ no watch running - ${how}`, warn: false, causes: [] }
 }
-/**
- * A restart note, in the words of the reason the ledger gave for it (`basis`). ONE
- * rendering for the `ledger` row and every `field:` row: the two used to word the same
- * note differently, and both implied the clock was the only thing that could keep it live.
- *
- * `running` is the state three acknowledgements on 2026-09-13 were about — "LAPSED" printed
- * under a leader that was alive and still working. Nothing has lapsed while the armer runs:
- * the restart it declared has not happened yet. `FINDINGS.md#armer`.
- */
-const noteWords = (n) => {
-	const promise = n.ttl_s === null || n.ttl_s === undefined ? "no promise" : `${age(n.ttl_s * 1000)} promise`
-	const old = n.age_s === null || n.age_s === undefined ? "age unmeasurable" : `armed ${age(n.age_s * 1000)} ago`
-	if (n.basis === "running") return `◷ restart note for ${n.agent} (${old}) - its armer${n.by_pid ? ` (pid ${n.by_pid})` : ""} is still running, so nothing has lapsed: the ${promise} counts from its exit`
-	if (n.basis === "quiet") return `◷ restart note for ${n.agent} waits for the relaunch - its armer exited, quiet ${age(n.quiet_s * 1000)} of a ${promise}`
-	if (n.fresh) return `◷ restart note for ${n.agent} (${old}, ${promise})`
-	const why = n.armer === "gone"
-		? (n.quiet_s === null || n.quiet_s === undefined ? "its armer exited and its last activity could not be measured" : `its armer exited ${age(n.quiet_s * 1000)} ago with no relaunch`)
-		: "judged on the clock alone - the note names no session"
-	return `⚠ the restart note for ${n.agent} has LAPSED (${old}, ${promise}; ${why}) - its next start scores COLD`
-}
 const sha = (p) => { try { return createHash("sha256").update(readDoc(p)).digest("hex").slice(0, 12) } catch { return null } }
 const git = (...a) => {
 	// A LIMIT OF 5 s (CHECK-fix2 S2; it had none, and a comment saying git "does not open a non-regular file", which is false): with STATUS.md or `.gitignore` a FIFO,
@@ -688,7 +668,7 @@ const statusRemedy = (c, p) => {
 	try { const s = statSync(p); if (c === "EACCES" && s.uid === process.getuid?.() && !(s.mode & 0o400)) return "restore its read bit (chmod u+r STATUS.md)" } catch {}
 	return "find what blocks it (namei -l STATUS.md: each path component, its type, mode and owner)"
 }
-let sessionAgent = ""   // who this session is, for the ledger; resolved in row 1
+let sessionAgent = ""   // who this session is, for the registry; resolved in row 1
 let thisPid = 0         // the pid of this session, for the registry; resolved in row 1
 let gateDocs = []   // documents the gate suite declares it reads; feeds the fingerprint (R1)
 let nextText = ""   // what the previous close said this session must do first
@@ -709,15 +689,10 @@ if (has("--prove-red")) { refuseOrphan(PROVE_RED_WORLD); proveRed() }
  */
 let payload = null
 if (has("--hook")) {
-	// 🔴 `--hook` WRITES TWO INSTRUMENTS, and `--root` governs only one of them (review #7
-	// F13). It records a start into the ledger of whatever `--root` it is given — which
-	// STATUS.md and the brief both warned about, twice, after it wrote fabricated data into
-	// the real ledger twice in one day — and it ALSO writes
-	// `$CLAUDE_COMM_RUNTIME/claude-comm/sessions/<pid>.json` for the CALLING process, which
-	// `--root` does not touch at all. That second write always lands on the live machine and
-	// always on the live session, and `bin/context.mjs` is keyed on it: a probe rooted at a
-	// throwaway checkout replaced this session's registry entry with a scratchpad transcript
-	// path while review #7 was being written.
+	// 🔴 `--hook` WRITES THE MACHINE'S SESSION REGISTRY, and `--root` does not govern that write (review #7 F13): it files
+	// `$CLAUDE_COMM_RUNTIME/claude-comm/sessions/<pid>.json` for the CALLING process, always on the live machine and the
+	// live session, and `bin/context.mjs` is keyed on it: a probe rooted at a throwaway checkout replaced this session's
+	// registry entry with a scratchpad transcript path while review #7 was being written.
 	//
 	// So a `--hook` aimed at another tree must ALSO have been aimed away from the machine's
 	// registry. That is one env var, the arms already set it, and a person at a prompt gets a
@@ -725,9 +700,8 @@ if (has("--hook")) {
 	// SessionStart hook passes no `--root` (see .claude/settings.json), so this branch is
 	// unreachable from it.
 	if (resolve(ROOT) !== resolve(SELF) && !process.env.CLAUDE_COMM_RUNTIME) {
-		const msg = "boot: --hook --root <other tree> writes TWO instruments and --root governs one.\n" +
-			`  · the ledger under ${ROOT} - a start recorded there is real data in that experiment\n` +
-			"  · the machine-global session registry for THIS pid, which --root does not touch\n" +
+		const msg = "boot: --hook --root <other tree> writes the machine-global session registry, which --root does not govern:\n" +
+			`  the entry for THIS pid would name what a probe of ${ROOT} hands it.\n` +
 			"  Set CLAUDE_COMM_RUNTIME to a throwaway directory first, or drop --root.\n"
 		process.stdout.write(msg)
 		process.stderr.write(msg)
@@ -743,7 +717,7 @@ if (has("--hook")) {
 	}
 	try { payload = JSON.parse(readFileSync(0, "utf8")) } catch { payload = null }
 	// A SUB-AGENT'S COMPACTION IS NOT THIS SESSION'S START (FINDINGS.md#subagent-start): the runtime fires this hook there too, with
-	// the session's transcript_path and, since Claude Code 2.1.323, an `agent_id`. It took a start row, the source count and this whole
+	// the session's transcript_path and, since Claude Code 2.1.323, an `agent_id`. It was counted as a start and got this whole
 	// report (6.9 KB, 4 to 10 s) into the sub-agent's context, four times on 2026-12-20. Nothing is written, nothing said: the bus's stub,
 	// fired beside this one, leaves the line that tells it happened.
 	if (payload && typeof payload.agent_id === "string" && payload.agent_id !== "") process.exit(0)
@@ -777,9 +751,8 @@ if (has("--hook")) {
 	}
 	thisPid = session
 	const declared = env ? (env.get("CLAUDE_COMM_AGENT") || "").trim() : ""
-	// The ledger needs a subject and this is the only place that resolves one. An off-bus
-	// session is still a session that can author a defect in its first fifteen minutes, so
-	// it is recorded under a name that says exactly what it is rather than dropped.
+	// The registry needs a subject and this is the only place that resolves one. An off-bus
+	// session is recorded under a name that says exactly what it is rather than dropped.
 	// F7 (review #5). This was `declared || "unnamed"` - the env var alone - while the
 	// field stub asks the BUS, which also matches a directory against the roster. Two rules
 	// for one name, writing the same two instruments: measured, a session declaring nothing
@@ -823,7 +796,7 @@ if (has("--hook")) {
 	// is what the BUS resolved three lines up, and this branch discarded it again — the same
 	// sentence the comment above says was fixed, now in the present case instead of the
 	// absent one. Measured, one variable, same fixture: `=none` and `=bogus` are REFUSED by
-	// `whoami` (not in the roster) and record as `unnamed` in the ledger, while `=leader` is
+	// `whoami` (not in the roster) and record as `unnamed`, while `=leader` is
 	// honoured — and all three printed the identical `declared "X"` with no mention of the
 	// bus at all. A session that typed a typo is off the bus and was told its declaration
 	// took.
@@ -863,189 +836,10 @@ if (has("--hook")) {
 			" there, so launch.mjs cannot start an agent in it. Run: node install.mjs . --add-agent <name>=<dir>" : ""))
 }
 
-// -- 1b. the ledger: every session start, recorded where a reboot can be compared to it -
-/**
- * `bin/ledger.mjs` answers "did the fifteen minutes after a restart cost us a defect".
- * It cannot answer anything without a CONTROL, and the control is every ordinary start -
- * so the recording begins now, months before the reboot mechanism exists. A ledger that
- * only starts recording when the feature ships has one arm and no denominator.
- *
- * Two properties this block is built for, both of them failure modes this repo has paid
- * for already:
- *
- *   · A HOOK MUST NOT BREAK A SESSION. Every path here is wrapped and the row never
- *     rises above WARN. The instrument is not worth one broken boot.
- *   · A SILENT INSTRUMENT MUST NOT READ AS A QUIET WORLD. If the append fails, the
- *     ledger later reports "no reboots recorded", which is indistinguishable from
- *     "no reboots happened" - `prove-the-probe`, exactly. So the write is VERIFIED by
- *     re-reading through the same tool, and a start that did not land is a WARN.
- */
-{
-	const LEDGER = join(ROOT, "bin", "ledger.mjs")
-	const node = (args) => {
-		try { return spawnSync(process.execPath, [LEDGER, ...args, "--root", ROOT], { encoding: "utf8", timeout: 5000 }) }
-		catch { return null }
-	}
-	let wrote = null
-	// Review #7 F9: what the muted stderr was trying to say, on its way to the row instead.
-	let signalTrouble = null
-	// R3(a), review #4: this used to require `payload.source` before recording, so a payload
-	// that was empty, unparseable, or simply carried no `source` recorded NOTHING and left
-	// `wrote` null - and the WARN branch was guarded by `wrote && !wrote.ok`, so the row
-	// rendered a plain ✓ with the words "this start recorded" merely absent. Measured: three
-	// payloads through the real --hook path gave identical ticks, 1 record and 0 records.
-	// A suffix is not a mark. On a --hook run, failing to record is now a WARN, and the
-	// reason travels with it.
-	if (has("--hook") && !payload) {
-		wrote = { ok: false, sid: null, why: "the hook payload was empty or unparseable" }
-	} else if (has("--hook") && !(payload.source && sessionAgent)) {
-		wrote = { ok: false, sid: null, why: !payload.source ? "the hook payload carried no `source`" : "no agent could be resolved for this session" }
-	} else if (has("--hook") && payload && payload.source && sessionAgent) {
-		// 🔴 ONE RECORDER PER ROOT, AND AT THIS ROOT IT IS THIS ONE (review #11 R1, then #11b
-		// S1/S2). Since this repo went on its own bus `.claude/settings.json` ran this hook AND the
-		// stub, and both recorded: 12 records for 6 sessions, the declared restart 214f0a0e scored
-		// COLD. The first fix deferred HERE to the stub - on a regex over settings.json, never
-		// checking the stub recorded, and handing this repo's instrument to the INSTALLED copy,
-		// one install behind the code (in a fresh clone, with no `.comm/bin`, nothing recorded and
-		// the row was green). Inverted: this hook runs `bin/` HEAD and re-reads its own write, so
-		// it records; the STUB stands aside when ITS OWN directory's hooks wire `bin/boot.mjs --hook`
-		// - here, only the root's; an expert's session never runs this hook (#11c T1). If that
-		// test ever misses, the cost is a twin, which the ledger collapses - never a lost start.
-		// The session id comes from the transcript path, not from a payload field: `Stop`
-		// is documented to carry `session_id` and SessionStart was only ever OBSERVED to
-		// carry `transcript_path` and `source`. Deriving it from the path uses what was
-		// measured instead of what would be convenient.
-		const tp = typeof payload.transcript_path === "string" ? payload.transcript_path : ""
-		const sid = tp ? basename(tp).replace(/\.jsonl$/, "") : null
-		// THE RESTART SIGNAL, CLAIMED HERE TOO. Review #6 F2: the claim lived only in the
-		// generated hook stub, and THIS repo has no stub - its SessionStart hook is
-		// `boot.mjs --hook`, so boot is the only recorder here. The signal was therefore
-		// inert in the project that owns it: a note could be armed, the row would PRINT it,
-		// and the same row would file the start as cold in the same sentence. STATUS.md's
-		// own ▶ NEXT told the next session to arm one and restart, which could not have
-		// worked. Reporting half shipped where the acting half did not exist.
-		let sig = []
-		let rsMod = null, taken = null
-		try {
-			const rs = join(ROOT, "bin", "restart-signal.mjs")
-			if (existsSync(rs)) {
-				const m = await import(pathToFileURL(rs).href)
-				rsMod = m
-				// Only a fresh context takes the note (review #11 R2/R7) - one list, the module's.
-				const c = typeof m.mayClaim !== "function" || m.mayClaim(payload.source)
-					? m.claim({ root: ROOT, agent: sessionAgent }) : { ok: true, signal: null }
-				if (c.ok && c.signal) taken = c.signal
-				// 🔴 THE ONLY TWO LINES THIS FILE WROTE TO STDERR WERE THE TWO IT MUTED. Both live
-				// under `--hook`, and `--hook` is invoked by this repo's own SessionStart as
-				// `... --hook 2>/dev/null || true` (review #7 F9). So: a note consumed - renamed,
-				// gone - then not read, the start filed in the WRONG ARM of the experiment the
-				// ledger exists to answer, the row green, and the one sentence that would have
-				// said so discarded by configuration. The ledger row already knows how to carry a
-				// reason; it carries this one now, and stderr keeps its copy for a direct run.
-				if (!c.ok) {
-					signalTrouble = `⚠ A RESTART SIGNAL FOR ${sessionAgent} COULD NOT BE CLAIMED (${c.why}) - this start is recorded as COLD and the note may be consumed`
-					process.stderr.write(`claude-comm: a restart signal for ${sessionAgent} could not be claimed (${c.why}); this start is being recorded as COLD.\n`)
-				}
-				else if (c.signal) {
-					if (c.signal.prev_session) sig.push("--prev-session", String(c.signal.prev_session))
-					sig.push("--signal-src", String(c.signal.by || "unknown"))
-					if (Number.isFinite(c.age_s)) sig.push("--signal-age", String(c.age_s))
-					if (Number.isFinite(c.signal.ttl_s)) sig.push("--signal-ttl", String(c.signal.ttl_s))
-					// The armer, measured at this claim (`FINDINGS.md#armer`): the ledger stores it
-					// and `classify()` decides. Absent from an older restart-signal.mjs, and omitted.
-					if (c.armer && typeof c.armer.state === "string") sig.push("--signal-armer", c.armer.state)
-					if (c.armer && Number.isFinite(c.armer.quiet_s)) sig.push("--signal-quiet", String(c.armer.quiet_s))
-				}
-			}
-		} catch (e) {
-			signalTrouble = `⚠ THE RESTART SIGNAL COULD NOT BE LOADED (${(e && e.message) || e}) - this start is recorded as COLD`
-			process.stderr.write(`claude-comm: the restart signal could not be loaded (${(e && e.message) || e}); this start is being recorded as COLD.\n`)
-		}
-		// --pending-auto: the covariate, counted by the ledger itself (one implementation,
-		// not one here and one in the stub). See install.mjs's copy of this call.
-		const r = node(["record", "start", "--agent", sessionAgent, "--source", payload.source,
-			...(sid ? ["--session", sid] : []), "--quiet", "--pending-auto", ...sig])
-		wrote = { ok: !!r && r.status === 0, sid, why: r ? (r.stderr || "").trim().split("\n")[0] : "spawn failed" }
-		// A start that could not be recorded must not also have eaten the note (review #11 R3).
-		if (!wrote.ok && taken && rsMod && typeof rsMod.restore === "function") {
-			const back = rsMod.restore({ root: ROOT, agent: sessionAgent, record: taken })
-			signalTrouble = `⚠ A RESTART SIGNAL WAS CLAIMED AND NOT RECORDED - ${back.ok ? "the note was PUT BACK for the next start" : `it is LOST (${back.why})`}`
-		}
-	}
-	const q = node(["--json"])
-	let a = null
-	try { a = JSON.parse((q && q.stdout) || "") } catch {}
-	if (!a) row("ledger", UNKNOWN, "bin/ledger.mjs did not answer - the reboot instrument is NOT reporting")
-	else {
-		// R3(b): this block's contract said the write "is VERIFIED by re-reading through the
-		// same tool", and it was not - `wrote.ok` was the child's exit code and the query
-		// was a separate call nobody compared it against. With the handoff directory
-		// writable but not readable, boot printed "0 cold + 0 reboot start(s)" and "this
-		// start recorded" in ONE SENTENCE, green. The re-read now actually happens: the
-		// ledger reports the last start it can see, and it must be the one just written.
-		const seen = a.lastStart && wrote && wrote.sid
-			? (a.lastStart.session === wrote.sid ? "confirmed" : `the ledger's newest start is ${a.lastStart.session}, not the one just written`)
-			: (a.lastStart ? "confirmed" : "the ledger reports no start at all")
-		const bits = [`${a.starts.cold} cold + ${a.starts.reboot} reboot start(s)`,
-			`${a.trials.cold}+${a.trials.reboot} completed trial(s)`,
-			`${a.defects.total} defect(s)`, `verdict ${a.verdict}`]
-		// R6: `mislabelled` and `exposureSkew` were computed, exported, rendered by the
-		// ledger's own report - and dropped by the one rendering anybody reads at session
-		// start. A counter written because "a mismatch is either tampering or a writer bug
-		// and both need to be visible" was visible only in the tool nobody runs daily.
-		if (signalTrouble) bits.push(signalTrouble)
-		if (a.unreadable) bits.push(`⚠ ${a.unreadable} unreadable line(s)`)
-		if (a.unreadableFiles && a.unreadableFiles.length) bits.push(`⚠ ${a.unreadableFiles.length} UNREADABLE LOG FILE(S)`)
-		if (a.dirUnreadable) bits.push(`⚠ the ledger directory could not be read`)
-		if (a.mislabelled) bits.push(`⚠ ${a.mislabelled} line(s) naming another agent`)
-		if (a.exposureSkew) bits.push(`⚠ the arms' exposure is skewed`)
-		// R6 AGAIN, review #6 F5: `caveats` was added to the ledger, printed under every
-		// verdict by the ledger's own report - and dropped HERE, in the same commit, hours
-		// after the comment above was written about `mislabelled`. A verdict quoted without
-		// its caveat is the sub-population error the caveat exists to prevent: this arm
-		// holds DECLARED restarts only, and a reader who never sees that will read UNKNOWN
-		// or BETTER as a statement about restarts in general.
-		//
-		// It carries the ledger's POINTER, never a re-worded copy of the ledger's sentence -
-		// a second wording here would drift from the one the tool prints, which is how the
-		// two renderings disagreed in the first place. A caveat with no pointer falls back
-		// to its own opening words, so an unpointed caveat cannot vanish silently.
-		//
-		// It does NOT redden the row. A caveat is a qualification of the verdict, not a
-		// fault, and a row that warns at every boot for a permanent condition is the
-		// warning-nobody-reads this file argues against 480 lines below.
-		for (const c of a.caveats || []) {
-			const ptr = [...String(c).matchAll(/((?:FINDINGS|README|STATUS)\.md#[A-Za-z0-9-]+)/g)].map((m) => m[1])
-			bits.push(ptr.length ? `◈ verdict caveat: ${ptr.join(" ")}` : `◈ verdict caveat: ${String(c).slice(0, 60)}…`)
-		}
-		// A note is a restart somebody DECLARED and has not yet performed, and it is the
-		// only state here that expires. Surfaced at boot because the mechanism's first real
-		// use showed nothing anywhere would say so: the ~/Dev/mira leader armed one at the
-		// start of its close with a 15-minute promise, and a close does not fit in fifteen
-		// minutes. It was visible only because I happened to be watching his screen.
-		// In THIS tree the fix is mine, so a lapsed note keeps its instruction.
-		for (const n of (a.armed && a.armed.notes) || [])
-			bits.push(n.fresh ? noteWords(n) : `${noteWords(n)}; re-arm it as the LAST act before the restart`)
-		if (a.armed && a.armed.unreadable) bits.push(`⚠ ${a.armed.unreadable} restart note(s) the ledger could not read`)
-		const lapsed = ((a.armed && a.armed.notes) || []).some((n) => !n.fresh) || (a.armed && a.armed.unreadable)
-		const bad = a.unreadable || (a.unreadableFiles && a.unreadableFiles.length) || a.dirUnreadable
-			|| a.mislabelled || a.exposureSkew || lapsed || signalTrouble
-		const why = [
-			(a.unreadable || (a.unreadableFiles && a.unreadableFiles.length) || a.dirUnreadable) && "log-unreadable",
-			a.mislabelled && "mislabelled", a.exposureSkew && "exposure-skew",
-			((a.armed && a.armed.notes) || []).some((n) => !n.fresh) && `note-lapsed:${((a.armed && a.armed.notes) || []).filter((n) => !n.fresh).map((n) => n.agent).sort().join(",")}`,
-			(a.armed && a.armed.unreadable) && "note-unreadable", signalTrouble && "signal-trouble",
-		].filter(Boolean)
-		if (wrote && !wrote.ok) row("ledger", WARN, `THIS START WAS NOT RECORDED (${wrote.why || "no reason given"}) - ${bits.join(" - ")}`, ["not-recorded", ...why])
-		else if (wrote && seen !== "confirmed") row("ledger", WARN, `THE WRITE WAS NOT SEEN BY THE RE-READ (${seen}) - ${bits.join(" - ")}`, ["write-unseen", ...why])
-		else row("ledger", bad ? WARN : OK, bits.join(" - ") + (wrote ? " - this start recorded and re-read" : ""), why)
-	}
-}
-
 /**
  * The agent name as the BUS resolves it - never a second implementation of the rule.
- * Silent on every failure: a name is a nicety here, and the ledger records `unnamed`
- * rather than nothing when it cannot get one.
+ * Silent on every failure: a name is a nicety here, and the session is `unnamed`
+ * when it cannot get one.
  */
 function askBus(sessionPidForCwd) {
 	try {
@@ -1069,7 +863,7 @@ function askBus(sessionPidForCwd) {
  * live session's transcript, so it is the only thing entitled to write this down.
  * Recording it is therefore a hook-path job, and every other caller only reads.
  *
- * Two rules this row inherits from the ledger row directly above it, both paid for:
+ * Two rules this row is held to, both paid for:
  *
  *   · A HOOK MUST NOT BREAK A SESSION - `record` returns reasons, never throws.
  *   · THE WRITE IS VERIFIED BY RE-READING IT (R3(b)). A write whose success is the
@@ -1182,7 +976,7 @@ const nestedSaid = (away) => `nested: ${away.map((x) => `${x.folder} ${x.kind ==
 // A CONSTANT (CHECK-fix3 S2): `CLAUDE_COMM_BOOT_CHECK_MS` could shorten it and only the arm set it (2 s). That was three times the slowest check measured on a loaded
 // machine (662 ms), so a slow check could redden the arm for the installer; and no leg tested the default. The arm now waits the real 5 s (leg `setFifo` asks for
 // "did not answer in 5 s"), nothing else read the variable, and it is gone. Of the children boot waits for, the others have a limit of their own
-// (comm/claim/ledger 5 s, leak-check 30 s and 5 s, the gate's watchdog its backstop) and `git` (`git()` above: 5 s, since `status` blocks on a FIFO `.git/info/exclude`).
+// (comm/claim 5 s, leak-check 30 s and 5 s, the gate's watchdog its backstop) and `git` (`git()` above: 5 s, since `status` blocks on a FIFO `.git/info/exclude`).
 const CHECK_MS = 5000
 const timedOut = (r) => !!(r && r.error && r.error.code === "ETIMEDOUT")
 
@@ -1692,12 +1486,12 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 			: `bus current (${installed.length} files)`
 		const busCauses = [busStale === true && `bus-stale:${installed.length ? about(staleFiles) : "empty"}`, busStale === null && "bus-uncompared"].filter(Boolean)
 		// A project whose `.comm/config.json` is there but is not a regular file is NOT ASKED. `install --check` and `who` read it, and on a FIFO they wait (CHECK-fix2 S1:
-		// 20 s for one project, the SessionStart hook's whole allowance); `claim.mjs` only tests that it exists and `ledger.mjs` never names it, and nothing waits on a
+		// 20 s for one project, the SessionStart hook's whole allowance); `claim.mjs` only tests that it exists, and nothing waits on a
 		// directory (CHECK-fix3 N1, measured there) - so the row says "would wait" of those two and of a FIFO only. It names the file and what it is, its own cause.
 		// THE LEVEL (CHECK-fix4 S2): only a FIFO made main wait, and that row is new: WARN (DISPOSITION-check-fix2). Anything else (a directory, a link to /dev/null) the
 		// installer refuses at once and main's row was RED ("install --check refused"): RED here too - a guard that was red does not become a warning. And RED with the
 		// bus's own words and cause when the installed bus is stale, empty or uncompared (N2: RED before this check existed, then WARN with no word of it).
-		// NOT restored (named): what main's row also said of such a project without needing its config - letters pending, claims, restart notes.
+		// NOT restored (named): what main's row also said of such a project without needing its config - letters pending, claims.
 		// boot-greens S2: a config that cannot be STAT'ed is said too, with a cause of its own (`config-unreachable`): a link to nothing (`cfgKind`), or any other refusal (`cfgReach`,
 		// its code: a `.comm` at mode 000). WARN, as the FIFO is: new rows, main printed none. RED only with a stale bus (as every row here) - and when `.comm` itself cannot be
 		// searched the bus was not compared at all, and the row says so rather than "NOTHING INSTALLED".
@@ -1803,45 +1597,13 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 			const lines = readDoc(join(p, ".comm", "log.jsonl"), "utf8").trim().split("\n")
 			last = JSON.parse(lines[lines.length - 1]).delivered || null
 		} catch {}
-		// THE FIELD IS WHERE THE RESTARTS ARE. A note armed here and left to lapse costs the
-		// experiment its scarcest event, and I learned that by watching a peer's terminal
-		// rather than by reading my own boot. Cheap first, always: a readdir, and the ledger
-		// is spawned only when there is actually something to ask about - the same shape the
-		// hook stub uses for the doorbell, so the common boot pays one directory listing.
-		let notes = [], noteDirBad = false
-		let noteFiles = []
-		try { noteFiles = readdirSync(join(p, ".comm", "restart")).filter((f) => f.endsWith(".json")) }
-		catch (e) {
-			// ABSENCE IS NOT INACCESSIBILITY, and the first version of this block conflated
-			// them in one bare catch: a project that has simply never armed a note (no
-			// directory at all) rendered as "a restart note is armed here and could not be
-			// read". A false alarm in a row that is read at every session start is worse than
-			// no row - it is the same defect as a silent miss, wearing the opposite face.
-			// Caught on the first run, by the project that had nothing to report.
-			if (e && e.code !== "ENOENT") noteDirBad = true
-		}
-		// WHAT FAILED IS PART OF THE REPORT. Review #6 F11: a failure of this spawn set
-		// `noteDirBad`, and the row then said "this project's restart notes could not be read
-		// at all" - naming the directory when what had actually failed was asking the ledger.
-		// The two send an operator to different places: one is a permission or a corrupt file
-		// in `.comm/restart/`, the other is a missing or broken `bin/ledger.mjs` in THIS repo,
-		// and only the second is a defect on the machine reading the row.
-		let ledgerUnreachable = false
-		if (noteFiles.length) {
-			try {
-				const led = spawnSync("node", [join(ROOT, "bin", "ledger.mjs"), "--root", p, "--json"],
-					{ encoding: "utf8", timeout: 5000 })
-				notes = JSON.parse(led.stdout).armed.notes || []
-			} catch { ledgerUnreachable = true }
-		}
 		// WHAT THIS PROJECT'S AGENTS ARE HOLDING. The port collision (`FINDINGS.md#claim-file`)
 		// happened between two agents in ONE tree, and the peer's own written port registry
 		// carries the defect he named himself: *"it only catches the agents that read it."* A
 		// tool somebody has to remember to type is that same registry with a JSON extension.
 		// So boot asks, at the one moment every agent is guaranteed to be looking.
 		//
-		// SPAWNED ONLY WHEN THERE IS SOMETHING TO ASK ABOUT - the identical shape as the
-		// restart notes above, and for the identical reason: a project that has never claimed
+		// SPAWNED ONLY WHEN THERE IS SOMETHING TO ASK ABOUT: a project that has never claimed
 		// anything must pay one directory listing and print nothing. A row that appears in
 		// every project every session is a row nobody reads.
 		// TWO SESSIONS ON ONE INBOX IS MAIL LOSS, and the bus already computes it. Measured
@@ -1906,8 +1668,6 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 				claims = JSON.parse(cl.stdout).claims || []
 			} catch { claimDirBad = true }
 		}
-		if (noteDirBad) notes = [{ agent: "?", age_s: null, ttl_s: null, fresh: false, unread: "dir" }]
-		else if (ledgerUnreachable) notes = [{ agent: "?", age_s: null, ttl_s: null, fresh: false, unread: "ledger" }]
 		// 🔴 AMENDED 2026-09-18, on the acknowledgement count and not on an opinion
 		// (`FINDINGS.md#peer-state`). This row gated on three states of the PEER's own
 		// operations and every acknowledgement said the same thing: only their leader can act.
@@ -1917,10 +1677,9 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// A row that demands an acknowledgement for what the reader cannot act on is LESSONS
 		// form K. So they are PRINTED, never dropped, and no longer gate. What stays gated is
 		// what THE BUS is responsible for: drift, a stale bus, mail nothing can deliver (no
-		// roster entry, or a bus that would not answer), two sessions on one inbox, claims or
-		// notes that could not be read. This loop never includes ROOT, so this repo's own state
+		// roster entry, or a bus that would not answer), two sessions on one inbox, claims
+		// that could not be read. This loop never includes ROOT, so this repo's own state
 		// is untouched by the amendment.
-		const notesBad = notes.some((n) => n.unread)
 		// 🔴 CORRECTED the same day by review #11 R4: gone-holder claims were demoted too, on the
 		// ack "only that leader can release them" - FALSE: `claim release` refuses a LIVE holder,
 		// never a gone one, and one of work's two claims was debris from THIS repo's measurement.
@@ -2003,9 +1762,6 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 			...(dormantBad ? [`⚠ FIELDS.json could not be read (${dormantBad.slice(0, 80)}) - no field is treated as dormant`] : []),
 			...(claims.some((c) => c.state === "held")
 				? [`${claims.filter((c) => c.state === "held").length} resource(s) claimed: ${claims.filter((c) => c.state === "held").map((c) => c.resource).join(", ")}`] : []),
-			...notes.map((n) => n.unread === "dir" ? `⚠ ${noteFiles.length} restart note(s) are here and ${join(p, ".comm", "restart")} could not be read`
-				: n.unread === "ledger" ? `⚠ ${noteFiles.length} restart note(s) are here and bin/ledger.mjs could not be asked about them`
-				: noteWords(n).replace(/^⚠/, "◦")),
 		]
 		// `pending` no longer reddens on its own (2026-09-05), nor mail for a stopped agent
 		// (2026-09-18): what reddens is mail NOTHING can deliver, or a bus that could not be
@@ -2019,8 +1775,8 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 			unannouncedStranded.length > 0 && `stranded-untold:${about(newUntold)}`,
 			shared.length > 0 && `shared-inbox:${about(shared)}`,
 			claimsBad && `claim:${claimDirBad ? "unreadable" : about(claims.filter((c) => c.state !== "held" && !namedClaim(c)).map((c) => `${c.resource}=${c.state}`))}`,
-			notesBad && "note-unreadable", dormantBad && "fields-unreadable", awake && "dormant-awake", teamsWrong.length > 0 && "teams-ignored", configWrong.length > 0 && "config-fault"].filter(Boolean)
-		row(`field:${name}`, drift || busStale !== false ? RED : unanswered || mailStuck || whoSilent || inboxBad.length > 0 || claimsBad || shared.length > 0 || notesBad || dormantBad || awake || teamsWrong.length || configWrong.length ? WARN : OK,
+			dormantBad && "fields-unreadable", awake && "dormant-awake", teamsWrong.length > 0 && "teams-ignored", configWrong.length > 0 && "config-fault"].filter(Boolean)
+		row(`field:${name}`, drift || busStale !== false ? RED : unanswered || mailStuck || whoSilent || inboxBad.length > 0 || claimsBad || shared.length > 0 || dormantBad || awake || teamsWrong.length || configWrong.length ? WARN : OK,
 			bits.join(" - "), causes, { letters: busAnswered && !asleep ? [...untoldLetters, ...claims.filter((c) => c.state === "gone").map(claimId)] : null })
 	}
 }
@@ -2389,8 +2145,8 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	//
 	// Widened 2026-09-04, and the hole was three tools wide before anyone looked: the list
 	// read `bin/comm.mjs, install.mjs, test/attack.mjs`, while A29 has been executing
-	// bin/ledger.mjs and bin/session-registry.mjs through the generated stub since the day
-	// it was written, A32 imports bin/wake.mjs, and A34 now runs the ledger's own 34 arms.
+	// bin/session-registry.mjs through the generated stub since the day it was written,
+	// and A32 imports bin/wake.mjs.
 	// Any of those could be relaxed and every --fast boot would go on printing "last green
 	// on these bytes" - review #3 R1's finding, re-earned by accretion rather than by a bad
 	// commit. So the set is now ENUMERATED FROM THE DIRECTORY and the exceptions are named:
@@ -2399,11 +2155,14 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	// broken here twice (see test/attack.mjs's POINTER_SOURCES for the same lesson).
 	//
 	// The two exclusions are the two files CLAUDE.md already declares are not the bus: they
-	// spawn, the gate does not run them, and each carries its own --prove-red. Counting them
+	// spawn, and each carries its own --prove-red (the suite does start boot in fixtures: A39, A73, A142, A152). Counting them
 	// would redden this row every time the boot is edited - a warning that fires for a
 	// reason foreign to what it measures, which is how a row gets ignored.
 	const NOT_GATE_INPUTS = new Set(["boot.mjs", "context.mjs"])
-	let gateCode = []
+	// test/ THE SAME WAY since 2026-12-25: claim-red.mjs, then edge-legs.mjs (A128's 47 legs) and edge-screens.mjs (A130) were each found
+	// outside a list written by hand. Named here: what a person runs and no arm of the gate executes, imports or reads.
+	const NOT_GATE_TESTS = new Set(["box-real.mjs", "kitty-resolve.mjs", "latency.mjs", "mutate.mjs", "teams-real.mjs", "turn-corpus.mjs", "window-owners.mjs"])
+	let gateCode = [], gateTests = ["test/attack.mjs"]
 	// WHAT COULD NOT BE READ IS PART OF THE FINGERPRINT, and part of the row. Review #6 F8
 	// and F9, both raised as "what I did not check" and both real:
 	//
@@ -2425,9 +2184,12 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		gateCode = readdirSync(join(ROOT, "bin")).filter((f) => f.endsWith(".mjs") && !NOT_GATE_INPUTS.has(f))
 			.sort().map((f) => `bin/${f}`)
 	} catch (e) { fpBlind.push(`bin/ could not be listed (${(e && e.code) || "unreadable"})`) }
+	try {
+		gateTests = [...new Set([...gateTests, ...readdirSync(join(ROOT, "test")).filter((f) => f.endsWith(".mjs") && !NOT_GATE_TESTS.has(f)).map((f) => `test/${f}`)])].sort()
+	} catch (e) { if (!e || e.code !== "ENOENT") fpBlind.push(`test/ could not be listed (${(e && e.code) || "unreadable"})`) }   // no test/ at all: attack.mjs, hashed as missing, says it
 	const fp = createHash("sha256")
 	if (fpBlind.length) fp.update(Buffer.from(`\0BLIND:${fpBlind.join("|")}\0`))
-	for (const rel of [...gateCode, "install.mjs", "test/attack.mjs", ".claude/settings.json", ...gateDocs]) {   // the settings: A180 fires the hook they wire
+	for (const rel of [...gateCode, "install.mjs", ...gateTests, ".claude/settings.json", ...gateDocs]) {   // the settings: A180 fires the hook they wire
 		try { fp.update(readDoc(join(ROOT, rel))) }
 		catch (e) {
 			const code = (e && e.code) || "ERR"
@@ -2936,8 +2698,8 @@ function proveRed() {
 	process.on("exit", () => { try { rmSync(tmp, { recursive: true, force: true }) } catch {} })
 	const pkg = join(tmp, "pkg"), proj = join(tmp, "proj")
 	// EVERY child inherits this, and it must be set before the first one is spawned.
-	// Found by reading a real boot report minutes after the registry shipped: the ledger
-	// arms run the real boot with --hook, that child's ancestor walk reaches the REAL
+	// Found by reading a real boot report minutes after the registry shipped: arms
+	// run the real boot with --hook, that child's ancestor walk reaches the REAL
 	// session running the control, and so the control wrote its own fixture transcript
 	// into the machine's live registry under the operator's own pid. The next boot then
 	// reported `pid <me> -> 44444444-....jsonl` with a green tick. A control that writes
@@ -3265,13 +3027,13 @@ function proveRed() {
 		const wrow = (a) => rowOf(a.res, "watch"), has = (a, label) => a.res.rows.some((x) => x.label === label)
 		const noWatchCause = (r) => !(r.causes || []).some((c) => /^watch/.test(c))
 		const day = (y) => `${y}-01-01 09:00`
-		// What the group may not leave in the fixture every later arm uses: the one session start of `clearSaysTheSame` is written into its OWN runtime, and the ledger it adds and the state file are taken back.
-		const hdir = join(pkg, ".comm", "handoff"), spath = join(pkg, ".boot-state.json"), rtOwn = join(tmp, "runtime-watch")
+		// What the group may not leave in the fixture every later arm uses: the one session start of `clearSaysTheSame` is written into its OWN runtime, and the state file is taken back.
+		const spath = join(pkg, ".boot-state.json"), rtOwn = join(tmp, "runtime-watch")
 		const textOf = (f) => { try { return readFileSync(f, "utf8") } catch { return null } }
 		const dirOf = (d) => { try { return readdirSync(d).sort().map((f) => [f, textOf(join(d, f))]) } catch { return null } }
-		const world = () => { const r = bootAt(pkg).res; return JSON.stringify({ rows: ["registry", "ledger"].map((l) => `${l} ${LV[rowOf(r, l).level]} ${rowOf(r, l).text}`), state: textOf(spath), handoff: dirOf(hdir), runtime: dirOf(join(process.env.CLAUDE_COMM_RUNTIME, "claude-comm", "sessions")) }) }
+		const world = () => { const r = bootAt(pkg).res; return JSON.stringify({ rows: ["registry"].map((l) => `${l} ${LV[rowOf(r, l).level]} ${rowOf(r, l).text}`), state: textOf(spath), runtime: dirOf(join(process.env.CLAUDE_COMM_RUNTIME, "claude-comm", "sessions")) }) }
 		let before = null, after = null
-		const hdirBefore = dirOf(hdir), stateBefore = textOf(spath)
+		const stateBefore = textOf(spath)
 		try {
 			before = world()
 			// THIS TREE. The control: a "watch", no lock, no task -> OK, and the line to type.
@@ -3371,9 +3133,8 @@ function proveRed() {
 			writeFileSync(pcfgP, pcfg0); writeFileSync(fcfgP, fcfg0)
 			for (const f of [ptasks, ftasks, plock, flock]) rmSync(f, { force: true })
 			rmSync(pwd, { recursive: true, force: true }); rmSync(fwd, { recursive: true, force: true })
-			// what the one session start left: its runtime, the ledger it wrote, the state file (absent stays absent)
-			rmSync(rtOwn, { recursive: true, force: true }); rmSync(hdir, { recursive: true, force: true })
-			if (hdirBefore) { mkdirSync(hdir, { recursive: true }); for (const [f, t] of hdirBefore) writeFileSync(join(hdir, f), t) }
+			// what the one session start left: its runtime, the state file (absent stays absent)
+			rmSync(rtOwn, { recursive: true, force: true })
 			if (stateBefore === null) rmSync(spath, { force: true }); else writeFileSync(spath, stateBefore)
 		}
 		after = world(); if (!sessionPid()) said.push("leavesNothing: its registry half is NOT ARMED (no claude session above this run)"); want("leavesNothing", before !== null && after === before, `the group left the fixture changed: before ${before} / after ${after}`)
@@ -4076,63 +3837,6 @@ function proveRed() {
 			`(if this is not ok, chmod did nothing and the arm measured an ordinary read)`)
 	}
 
-	// A note that LAPSES costs the experiment its scarcest event - a real restart - and it
-	// does so silently: the record that follows looks like an ordinary cold start. The row
-	// is armed on the state that actually goes wrong, not on the presence of a note, so a
-	// fresh one must leave the row green and only an expired one may redden it.
-	const noteDir = join(pkg, ".comm", "restart")
-	const notePath = join(noteDir, "leader.json")
-	arm("ledger: a restart note left to lapse", "ledger", WARN,
-		() => {
-			mkdirSync(noteDir, { recursive: true })
-			writeFileSync(notePath, JSON.stringify({ v: 1, at: new Date(Date.now() - 3600_000).toISOString(),
-				agent: "leader", prev_session: "p", ttl_s: 900, by: "prove-red", by_pid: 1 }) + "\n")
-		},
-		() => rmSync(notePath, { force: true }))
-	// The positive control for the arm above: the SAME note, inside its promise, must not
-	// redden anything. Without this the row would pass by reddening on any note at all.
-	{
-		mkdirSync(noteDir, { recursive: true })
-		writeFileSync(notePath, JSON.stringify({ v: 1, at: new Date().toISOString(),
-			agent: "leader", prev_session: "p", ttl_s: 900, by: "prove-red", by_pid: 1 }) + "\n")
-		const lv = level(run(true), "ledger")
-		rmSync(notePath, { force: true })
-		assert("ledger: a note inside its promise does NOT redden the row", lv === OK,
-			`a note 0s old of a 900s promise -> ${LV[lv]} (must stay ok)`)
-	}
-
-	// THE 2026-09-13 ACKNOWLEDGEMENTS, armed in both rows that render a note (`FINDINGS.md#armer`).
-	// A note an hour past its 15-minute clock whose ARMER IS STILL RUNNING has not lapsed: the
-	// restart it declared has not happened. The live armer is this process, named by (pid,
-	// start, boot). One variable per pair: the start tick, moved by one - a recycled pid, i.e.
-	// an armer that is GONE with no transcript to measure, which falls back to the spent clock
-	// and must redden. That half is the positive control: without it a row that had stopped
-	// reading notes at all would pass the first half.
-	{
-		const liveNote = (start) => JSON.stringify({ v: 1, at: new Date(Date.now() - 3600_000).toISOString(),
-			agent: "leader", prev_session: "p", ttl_s: 900, by: "prove-red",
-			by_pid: process.pid, by_start: start, by_boot: bootId() }) + "\n"
-		const st0 = startTimeOf(process.pid)
-		const fieldNote = join(proj, ".comm", "restart", "leader.json")
-		const pair = (label, path) => {
-			mkdirSync(dirname(path), { recursive: true })
-			writeFileSync(path, liveNote(st0)); const running = rowOf(run(true), label)
-			writeFileSync(path, liveNote(st0 + 1)); const gone = rowOf(run(true), label)
-			rmSync(path, { force: true })
-			return { running, gone }
-		}
-		const own = pair("ledger", notePath), peer = pair("field:proj", fieldNote)
-		assert("ledger: a note whose armer still RUNS has not lapsed; armer gone, it has",
-			own.running.level === OK && /still running/.test(own.running.text) && own.gone.level === WARN && /LAPSED/.test(own.gone.text),
-			`armer alive -> ${LV[own.running.level]}; start tick moved -> ${LV[own.gone.level]} (must be ok, then warn)`)
-		// In a PEER's row a lapsed note is shown and does not gate (`FINDINGS.md#peer-state`), so
-		// the variable there is the wording, and both levels are asserted ok.
-		assert("field: a peer's note whose armer still RUNS has not lapsed; armer gone, it has",
-			peer.running.level === OK && /still running/.test(peer.running.text) && !/LAPSED/.test(peer.running.text) &&
-			peer.gone.level === OK && /LAPSED/.test(peer.gone.text),
-			`armer alive -> ${LV[peer.running.level]} "still running"=${/still running/.test(peer.running.text)}; ` +
-			`start tick moved -> ${LV[peer.gone.level]} "LAPSED"=${/LAPSED/.test(peer.gone.text)}`)
-	}
 	// THIS TREE'S OWN CLAIMS (review #11 R4: the prose said they gated and no row read them).
 	// One variable: whether the holder (pid, start, boot) is alive. This process holds the live one.
 	{
@@ -5130,21 +4834,29 @@ function proveRed() {
 
 	// R11, 2026-09-04. R1 above proves a gate's DOCUMENT is covered. Its CODE was not: the
 	// print was taken over the bus, the installer and the gate file only, while the suite
-	// has been executing bin/ledger.mjs and bin/session-registry.mjs through the generated
-	// stub since A29 was written, and now runs the ledger's own 34 arms in A34. A relaxed
-	// classification rule in the instrument the reboot experiment is SCORED FROM would have
-	// left this print byte-identical, and every --fast boot - which is ~100 % of boots -
+	// has been executing bin/session-registry.mjs through the generated stub since A29 was
+	// written. A relaxed rule in a tool the suite runs would have left this print
+	// byte-identical, and every --fast boot - which is ~100 % of boots -
 	// would have gone on saying "last green on these bytes". One variable: one byte in a
 	// tool the gate runs and never reads as a document.
 	{
 		run(false)   // re-record a green on the restored tree
 		const quiet = level(run(true), "gate")
-		const [breakTool, fixTool] = swap(join(pkg, "bin", "ledger.mjs"), (t) => `${t}\n// one byte the gate runs\n`)
+		const [breakTool, fixTool] = swap(join(pkg, "bin", "claim.mjs"), (t) => `${t}\n// one byte the gate runs\n`)
 		breakTool()
 		const moved = level(run(true), "gate")
 		fixTool()
-		assert("R11 a TOOL the gate runs is a gate input", quiet === UNKNOWN && moved === WARN,
-			`same bytes -> ${LV[quiet]} ("on these bytes"); one byte in bin/ledger.mjs -> ${LV[moved]} ("DIFFERENT bytes")`)
+		// ...and the arms kept OUTSIDE bin/: one byte in a file of test/ (A38 runs claim-red, A128 imports edge-legs), and a file nobody has listed yet,
+		// the same answer; a file named as no input of the gate, none.
+		const movedTests = {}
+		for (const f of ["claim-red.mjs", "edge-legs.mjs", "latency.mjs"]) {
+			const [breakArms, fixArms] = swap(join(pkg, "test", f), (t) => `${t}\n// one byte the gate runs\n`)
+			breakArms(); movedTests[f] = level(run(true), "gate"); fixArms()
+		}
+		const tomorrow = join(pkg, "test", "written-tomorrow.mjs")
+		writeFileSync(tomorrow, "// nobody has listed this one\n"); movedTests["a new file"] = level(run(true), "gate"); rmSync(tomorrow)
+		assert("R11 a TOOL the gate runs is a gate input", quiet === UNKNOWN && moved === WARN && Object.entries(movedTests).every(([f, l]) => l === (f === "latency.mjs" ? UNKNOWN : WARN)),
+			`same bytes -> ${LV[quiet]} ("on these bytes"); one byte in bin/claim.mjs -> ${LV[moved]} ("DIFFERENT bytes"); in test/: ${Object.entries(movedTests).map(([f, l]) => `${f} -> ${LV[l]}`).join(", ")} (want latency.mjs alone unmoved)`)
 	}
 
 	// R2: a full boot used to overwrite the hook's source record wholesale.
@@ -5195,226 +4907,23 @@ function proveRed() {
 	arm("R9 this repo's own bus unreadable", "field:proj", RED,
 		...swap(join(pkg, "bin", "comm.mjs"), () => ""))
 
-	// ---- the ledger row: an instrument that cannot be seen to fail is not one ----
-	// The reboot ledger's whole value is that "no reboots recorded" must never be
-	// producible by a broken tool, because it is indistinguishable from "no reboots
-	// happened" - the shape `prove-the-probe` is named after.
+	// A SUB-AGENT'S COMPACTION IS NOT A START (FINDINGS.md#subagent-start), in THIS repo's `--hook`. ONE VARIABLE over three fires of
+	// one compaction, all with an `agent_type`: no `agent_id` (a main session under --agent) and an empty one are this session's - a
+	// report, a source counted - and a real one is a sub-agent's: neither.
 	{
-		const led = join(pkg, "bin", "ledger.mjs")
-		arm("ledger: the instrument goes silent", "ledger", UNKNOWN,
-			...swap(led, () => "syntax error ((( \n"))
-
-		const log = join(pkg, ".comm", "handoff", "leader.log")
-		arm("ledger: a line it cannot read", "ledger", WARN,
-			() => { mkdirSync(dirname(log), { recursive: true }); writeFileSync(log, "{torn\n") },
-			() => rmSync(log, { force: true }))
-
-		// And the write half, which no `arm` can reach: only a --hook run records.
-		const payloadIn = JSON.stringify({ source: "startup", transcript_path: "/x/11111111-2222-3333-4444-555555555555.jsonl" })
-		const hookRun = spawnSync(process.execPath, [SELFFILE, "--json", "--fast", "--hook", "--root", pkg, "--field", tmp],
-			{ encoding: "utf8", input: payloadIn })
-		// THE LOG IS FOUND, NOT NAMED. This read `unnamed.log`, which was only ever right while
-		// THIS repo had no roster: the ledger files a start under the agent the operator's own
-		// session resolves to, and on 2026-09-10 the bus was installed here, so every start
-		// became `leader.log` and both these arms went red with no defect in the code. A
-		// control that hard-codes an incidental name measures the operator's identity as well
-		// as the property in its title. There is exactly one log because one start was fired;
-		// MORE than one would mean this arm is reading somebody else's, so that is a failure
-		// too, not a "pick the first" situation.
-		const handoffLogs = (() => {
-			try { return readdirSync(join(pkg, ".comm", "handoff")).filter((f) => f.endsWith(".log")) } catch { return [] }
-		})()
-		let recorded = ""
-		if (handoffLogs.length === 1) { try { recorded = readFileSync(join(pkg, ".comm", "handoff", handoffLogs[0]), "utf8") } catch {} }
-		assert("ledger: a session start is recorded", handoffLogs.length === 1 && /"event":"start"/.test(recorded) && /555555555555/.test(recorded),
-			`one --hook boot -> ${handoffLogs.length} log(s) ${JSON.stringify(handoffLogs)}, ` +
-			`${recorded.split("\n").filter(Boolean).length} record(s), session id carried=${/555555555555/.test(recorded)}`)
-		// The row must SAY it recorded, so a silent writer cannot hide behind a green row.
-		let hookRows = []
-		try { hookRows = JSON.parse(hookRun.stdout).rows } catch {}
-		const lr = hookRows.find((r) => r.label === "ledger")
-		assert("ledger: the row states the write happened", !!lr && /this start recorded/.test(lr.text),
-			`row: ${lr ? lr.text.slice(0, 60) : "absent"}`)
-
-		// F2 — THE SIGNAL HAS TO CROSS **HERE**, not only through the generated stub.
-		//
-		// Review #6: `bin/boot.mjs --hook` is this repository's ONLY recorder - it has no
-		// stub, because it is not a field project - and it did not claim. So the mechanism
-		// was inert in the project that owns it: a note could be armed, the ledger row would
-		// print `◷ a restart note is armed`, and the SAME row would file the start as COLD
-		// in the same sentence. STATUS.md's own ▶ NEXT instructed the next session to arm one
-		// here and restart, which could never have worked.
-		//
-		// The two asserts above cannot notice, and that is the point worth keeping: they fire
-		// the hook with NOTHING ARMED, so they are the control for this arm rather than a
-		// test of it. A33 covers the same crossing through the stub, in a field fixture; this
-		// covers the path this repo actually runs, and the two failed independently once.
-		// THE AGENT IS DISCOVERED, NOT NAMED - for the reason the log above is. This armed a
-		// note for "unnamed", which is what the hook resolved to only while THIS repo had no
-		// roster; once the bus was installed here the same hook resolved "leader", looked for
-		// leader.json, and left an unnamed.json standing. The arm then reported the crossing
-		// broken with nothing broken. The name comes from the log the two control asserts
-		// above just produced, which IS the identity the recorder used.
-		// RE-CHECKED, not inherited. The arm two screens up asserts `handoffLogs.length === 1`
-		// and says why: more than one means it is reading somebody else's log. This arm used
-		// the same array WITHOUT that test, and `readdirSync` order is not sorted - so on the
-		// day a second log appears the first arm goes red correctly and this one silently
-		// measures an arbitrary agent, red or green for a reason unrelated to its title.
-		// Review #9 A3. A guard consumed without being re-checked is not a guard here.
-		if (handoffLogs.length !== 1) {
-			assert("F2 a note armed in THIS repo crosses into THIS repo's ledger", false,
-				`SKIPPED-AS-FAILURE: ${handoffLogs.length} handoff log(s) ${JSON.stringify(handoffLogs)} - ` +
-				`this arm cannot tell which agent it would be arming for, so it measured nothing`)
-		} else {
-		const hookAgent = handoffLogs[0].replace(/\.log$/, "")
-		const rsHere = join(pkg, "bin", "restart-signal.mjs")
-		const noteHere = join(pkg, ".comm", "restart", `${hookAgent}.json`)
-		spawnSync(process.execPath, [rsHere, "arm", "--agent", hookAgent, "--root", pkg, "--quiet",
-			"--prev-session", "PREV-BOOT-HOOK", "--ttl", "900", "--by", "prove-red"], { encoding: "utf8" })
-		const armedHere = existsSync(noteHere)
-		spawnSync(process.execPath, [SELFFILE, "--json", "--fast", "--hook", "--root", pkg, "--field", tmp],
-			{ encoding: "utf8", input: JSON.stringify({ source: "startup", transcript_path: "/x/77777777-7777-7777-7777-777777777777.jsonl" }) })
-		let crossedHere = null
-		try {
-			const ls = readFileSync(join(pkg, ".comm", "handoff", handoffLogs[0] || "unnamed.log"), "utf8").trim().split("\n")
-			crossedHere = JSON.parse(ls[ls.length - 1])
-		} catch {}
-		const consumedHere = !existsSync(noteHere)
-		assert("F2 a note armed in THIS repo crosses into THIS repo's ledger",
-			armedHere && consumedHere && crossedHere && crossedHere.prev_session === "PREV-BOOT-HOOK" &&
-			crossedHere.signal && crossedHere.signal.src === "prove-red" && typeof crossedHere.signal.armer === "string",
-			`note armed=${armedHere}; boot --hook -> prev_session=${crossedHere && crossedHere.prev_session}, ` +
-			`signal=${crossedHere && JSON.stringify(crossedHere.signal)}; note consumed=${consumedHere} ` +
-			`(the two asserts above fire the same hook with nothing armed: that is this arm's control)`)
+		const stateOf = () => { try { return readFileSync(join(pkg, ".boot-state.json"), "utf8") } catch { return null } }
+		const compacted = (id) => {
+			const state = stateOf(), r = spawnSync(process.execPath, [SELFFILE, "--json", "--fast", "--hook", "--root", pkg, "--field", tmp],
+				{ encoding: "utf8", input: JSON.stringify({ source: "compact", transcript_path: "/x/88888888-8888-8888-8888-888888888888.jsonl", agent_type: "general-purpose", ...id }) })
+			let report = false
+			try { report = JSON.parse(r.stdout).rows.length > 0 } catch {}
+			return { exit: r.status, bytes: r.stdout.length, report, counted: stateOf() !== state }
 		}
-
-		// ── review #11 R2/R7 and R1, on THIS repo's recorder ───────────────────────────────
-		// (1) A compaction takes no note: the same hook, the same note, ONE VARIABLE - the source.
-		//     F2 above is the control: `startup` takes it.
-		// (2) ONE RECORDER PER ROOT, and here it is `--hook` (review #11b S1/S2 inverted #11 R1):
-		//     with the bus's stub ALSO wired in this root's settings, `--hook` still records and
-		//     takes the note - the stub is the one that stands aside (A73). The first fix made
-		//     `--hook` defer, and in a fresh clone nothing recorded while the row said it had.
-		if (handoffLogs.length === 1) {
-			const hookAgent = handoffLogs[0].replace(/\.log$/, "")
-			const rsHere = join(pkg, "bin", "restart-signal.mjs")
-			const noteHere = join(pkg, ".comm", "restart", `${hookAgent}.json`)
-			const logPath = join(pkg, ".comm", "handoff", handoffLogs[0])
-			const lines = () => { try { return readFileSync(logPath, "utf8").trim().split("\n").length } catch { return 0 } }
-			const fire = (source, sid, more = {}) => spawnSync(process.execPath, [SELFFILE, "--json", "--fast", "--hook", "--root", pkg, "--field", tmp],
-				{ encoding: "utf8", input: JSON.stringify({ source, transcript_path: `/x/${sid}.jsonl`, ...more }) })
-			spawnSync(process.execPath, [rsHere, "arm", "--agent", hookAgent, "--root", pkg, "--quiet", "--prev-session", "PREV-R2", "--by", "prove-red"], { encoding: "utf8" })
-			fire("compact", "88888888-8888-8888-8888-888888888888")
-			const keptOnCompact = existsSync(noteHere)
-			// A SUB-AGENT'S COMPACTION IS NOT A START (FINDINGS.md#subagent-start). ONE VARIABLE over three fires of one compaction, all with an
-			// `agent_type`: no `agent_id` (a main session under --agent) and an empty one are this session's - a report, a row, a source
-			// counted - and a real one is a sub-agent's: none of the three.
-			const stateOf = () => { try { return readFileSync(join(pkg, ".boot-state.json"), "utf8") } catch { return null } }
-			const compacted = (id) => {
-				const rows = lines(), state = stateOf(), r = fire("compact", "88888888-8888-8888-8888-888888888888", { agent_type: "general-purpose", ...id })
-				let report = false
-				try { report = JSON.parse(r.stdout).rows.length > 0 } catch {}
-				return { exit: r.status, bytes: r.stdout.length, report, rows: lines() - rows, counted: stateOf() !== state }
-			}
-			const byMain = compacted({}), byEmpty = compacted({ agent_id: "" }), bySub = compacted({ agent_id: "a2f9a105e9586186f" })
-			const isStart = (x) => x.report && x.rows === 1 && x.counted
-			assert("a sub-agent's compaction is not this session's start: no report, no row, no count",
-				isStart(byMain) && isStart(byEmpty) && bySub.exit === 0 && bySub.bytes === 0 && bySub.rows === 0 && !bySub.counted,
-				`no agent_id -> ${JSON.stringify(byMain)}; an empty one -> ${JSON.stringify(byEmpty)} (both want a report, 1 row, counted); a sub-agent's -> ${JSON.stringify(bySub)} (wants exit 0 and nothing)`)
-			const settingsDir = join(pkg, ".claude"), settings = join(settingsDir, "settings.json")
-			mkdirSync(settingsDir, { recursive: true })
-			writeFileSync(settings, JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: "command",
-				command: `node "$CLAUDE_PROJECT_DIR/.claude/comm-hook.mjs" session-start` }] }] } }))
-			const before = lines()
-			const deferred = fire("startup", "99999999-9999-9999-9999-999999999999")
-			const after = lines(), keptOnDefer = existsSync(noteHere)
-			let lr = null
-			try { lr = JSON.parse(deferred.stdout).rows.find((r) => r.label === "ledger") } catch {}
-			rmSync(settingsDir, { recursive: true, force: true }); rmSync(noteHere, { force: true })
-			assert("R2 a compaction takes no restart note (F2's startup, which does, is the control)", keptOnCompact,
-				`note armed, --hook with source "compact" -> note still there=${keptOnCompact}`)
-			assert("R1 one recorder per root: at this root --hook records even with the stub wired",
-				after === before + 1 && !keptOnDefer && !!lr && /this start recorded and re-read/.test(lr.text),
-				`settings wire comm-hook.mjs session-start too -> ${after - before} record(s) by --hook (want 1), note taken by it=${!keptOnDefer}, ` +
-				`the row re-read its own write=${!!lr && /recorded and re-read/.test(lr.text)}`)
-		}
-
-		// ---- review #4 R3: the FAILING direction of this row, which was never armed ----
-		const hookLevel = (input) => {
-			const r = spawnSync(process.execPath, [SELFFILE, "--json", "--fast", "--hook", "--root", pkg, "--field", tmp],
-				{ encoding: "utf8", input })
-			try {
-				const rows = JSON.parse(r.stdout).rows
-				const x = rows.find((y) => y.label === "ledger")
-				return { level: x ? x.level : -1, text: x ? x.text : "" }
-			} catch { return { level: -1, text: "" } }
-		}
-		// R3(a). A payload with no `source` recorded nothing and rendered a plain tick; the
-		// only difference a reader got was a missing suffix. Measured as three identical ✓
-		// over 1 record and 0 records.
-		const noSource = hookLevel(JSON.stringify({ transcript_path: "/x/22222222-2222-2222-2222-222222222222.jsonl" }))
-		const unparseable = hookLevel("not json at all")
-		assert("R3a a --hook boot that records nothing WARNS",
-			noSource.level === WARN && unparseable.level === WARN,
-			`no source -> ${LV[noSource.level]}; unparseable -> ${LV[unparseable.level]}`)
-
-		// R3(b). The block's contract claimed the write "is VERIFIED by re-reading through
-		// the same tool". It was not: with the handoff directory writable but not readable,
-		// the append succeeded, the query returned nothing, and the row printed "0 starts"
-		// and "this start recorded" in one sentence, green.
-		const hd = join(pkg, ".comm", "handoff")
-		mkdirSync(hd, { recursive: true })
-		spawnSync("chmod", ["300", hd])
-		const blind = hookLevel(JSON.stringify({ source: "startup", transcript_path: "/x/33333333-3333-3333-3333-333333333333.jsonl" }))
-		spawnSync("chmod", ["755", hd])
-		assert("R3b a write the re-read cannot see WARNS", blind.level === WARN && !/ - this start recorded/.test(blind.text),
-			`dir writable-not-readable -> ${LV[blind.level]}: ${blind.text.slice(0, 52)}`)
-
-		// R6. `mislabelled` and `exposureSkew` were computed, exported, rendered by the
-		// ledger and dropped by the row everyone actually reads at session start.
-		//
-		// RENAMED, review #6 F5: this assert was titled "the row carries the ledger's own
-		// caveats" and measured `mislabelled` - it could go red, and it went red for a
-		// different variable than the one in its title, which is the exact failure CLAUDE.md
-		// was amended about on 2026-09-04. `caveats` shipped hours later, was dropped by
-		// this row, and this arm was structurally incapable of noticing. The title now names
-		// the counter it moves, and the caveat half is armed separately below it.
-		writeFileSync(join(hd, "leader.log"), Array.from({ length: 12 }, (_, k) =>
-			JSON.stringify({ v: 1, at: new Date(Date.UTC(2026, 0, k + 1)).toISOString(), event: "start",
-				agent: "SOMEONE-ELSE", session: `s${k}`, source: "startup" })).join("\n") + "\n")
-		const tampered = hookLevel(JSON.stringify({ source: "startup", transcript_path: "/x/44444444-4444-4444-4444-444444444444.jsonl" }))
-		assert("R6a the row carries the ledger's mislabelled counter",
-			tampered.level === WARN && /naming another agent/.test(tampered.text),
-			`12 rows naming another agent -> ${LV[tampered.level]}: ${/naming another agent/.test(tampered.text) ? "reported" : "DROPPED"}`)
-		try { rmSync(join(pkg, ".comm", "handoff"), { recursive: true, force: true }) } catch {}
-
-		// R6b — the half that was never armed: the VERDICT CAVEAT. Review #6 F5.
-		//
-		// ONE VARIABLE, and it is the variable the caveat is about: the payload's `source`.
-		// `clear` puts the start in the reboot arm, which is the only condition under which
-		// the ledger emits its sub-population caveat; `startup` leaves that arm empty and the
-		// ledger emits none. The detector is byte-identical across both runs.
-		//
-		// The second half of this assert is the POSITIVE CONTROL, and it is the half that
-		// makes the first half mean anything: it proves the marker is absent when the ledger
-		// has no caveat to report, so a `bits.push("◈ verdict caveat")` hard-wired into the
-		// row - the shape that would pass a presence-only check while carrying nothing -
-		// fails here.
-		const freshHandoff = () => {
-			try { rmSync(hd, { recursive: true, force: true }) } catch {}
-			mkdirSync(hd, { recursive: true })
-		}
-		freshHandoff()
-		const noCaveat = hookLevel(JSON.stringify({ source: "startup", transcript_path: "/x/55555555-5555-5555-5555-555555555555.jsonl" }))
-		freshHandoff()
-		const withCaveat = hookLevel(JSON.stringify({ source: "clear", transcript_path: "/x/66666666-6666-6666-6666-666666666666.jsonl" }))
-		const carried = /◈ verdict caveat: FINDINGS\.md#reboot-signal/.test(withCaveat.text)
-		const quiet = !/verdict caveat/.test(noCaveat.text)
-		assert("R6b the row carries the ledger's verdict caveats",
-			carried && quiet,
-			`a clear start -> caveat ${carried ? "carried with its pointer" : "DROPPED"}; ` +
-			`a startup-only ledger -> ${quiet ? "no caveat printed (control armed)" : "CAVEAT PRINTED WITH NONE TO REPORT"}`)
-		try { rmSync(join(pkg, ".comm", "handoff"), { recursive: true, force: true }) } catch {}
+		const byMain = compacted({}), byEmpty = compacted({ agent_id: "" }), bySub = compacted({ agent_id: "a2f9a105e9586186f" })
+		const isStart = (x) => x.report && x.counted
+		assert("a sub-agent's compaction is not this session's start: no report, no count",
+			isStart(byMain) && isStart(byEmpty) && bySub.exit === 0 && bySub.bytes === 0 && !bySub.counted,
+			`no agent_id -> ${JSON.stringify(byMain)}; an empty one -> ${JSON.stringify(byEmpty)} (both want a report, counted); a sub-agent's -> ${JSON.stringify(bySub)} (wants exit 0 and nothing)`)
 	}
 
 	// -- the session registry: the row, and the direction it must fail in -------
@@ -5436,11 +4945,11 @@ function proveRed() {
 		// the healthy control, and the unhealthy one is armed below it.
 		const tp = join(tmp, "66666666-6666-6666-6666-666666666666.jsonl")
 		writeFileSync(tp, JSON.stringify({ type: "assistant", message: { usage: { input_tokens: 10 } } }) + "\n")
-		const asSession = (runtime) => {
+		const asSession = (runtime, input = JSON.stringify({ source: "startup", transcript_path: tp })) => {
 			spawnSync(fake, ["-c",
 				`CLAUDE_COMM_RUNTIME=${runtime} ${process.execPath} ${SELFFILE} --json --fast --hook ` +
 				`--root ${pkg} --field ${tmp} > ${out} 2>&1; echo done`],
-				{ encoding: "utf8", input: JSON.stringify({ source: "startup", transcript_path: tp }) })
+				{ encoding: "utf8", input })
 			try {
 				const x = JSON.parse(readFileSync(out, "utf8")).rows.find((y) => y.label === "registry")
 				return { level: x ? x.level : -1, text: x ? x.text : "" }
@@ -5458,6 +4967,12 @@ function proveRed() {
 		assert("registry: a --hook boot records this session",
 			good.level === OK && /written and re-read/.test(good.text) && stored.includes(tp),
 			`row=${LV[good.level]}, on disk: ${stored.length ? stored.map((x) => basename(x)).join(",") : "NOTHING"}`)
+
+		// ONE VARIABLE against it too: the payload does not parse. Boot still reports, and the row says the session was not
+		// recorded - a lost `payload &&` would crash boot at that start, and `|| true` in the settings would hide the crash.
+		const junk = asSession(join(tmp, "registry-junk"), "not json at all")
+		assert("registry: a payload that does not parse still reports, and WARNS",
+			junk.level === WARN && /NOT RECORDED/.test(junk.text), `"not json at all" -> ${LV[junk.level] || "NO ROW"}: ${junk.text.slice(0, 46)}`)
 
 		// ONE VARIABLE: the same run against a runtime directory it cannot write. The row
 		// must say so, because a registry that silently did not write reads later as a
@@ -6179,12 +5694,11 @@ function proveRed() {
 				`dormant + a start after the decision -> ${LV[woke.level]} (want warn, AWAKE)`)
 		}
 
-		// ── F13: --hook writes two instruments and --root governs one ────────────────────
+		// ── F13: --hook writes the machine's session registry, which --root does not govern ──
 		//
-		// The ledger damage is confined to the root you name; the registry write is not - it
-		// lands on the machine, on the LIVE session, and bin/context.mjs is keyed on it. A
-		// probe rooted at a throwaway checkout replaced the reviewer's own entry with a
-		// scratchpad transcript path while review #7 was being written.
+		// The registry write lands on the machine, on the LIVE session, and bin/context.mjs is keyed on it. A probe
+		// rooted at a throwaway checkout replaced the reviewer's own entry with a scratchpad transcript path while
+		// review #7 was being written.
 		//
 		// THE ARM MUST NOT BE THE DEFECT: CLAUDE_COMM_RUNTIME is what the refusal keys on, so
 		// it is unset for the child - and XDG_RUNTIME_DIR is pointed at a throwaway, so if the
@@ -6193,32 +5707,29 @@ function proveRed() {
 			const other = join(tmp, "other-tree")
 			mkdirSync(join(other, "bin"), { recursive: true })
 			cpSync(join(pkg, "bin"), join(other, "bin"), { recursive: true })
-			const ledgerOf = (root) => {
-				const r = spawnSync(process.execPath, [join(pkg, "bin", "ledger.mjs"), "--json", "--root", root], { encoding: "utf8" })
-				try { return JSON.parse(r.stdout).starts.cold } catch { return -1 }
-			}
 			const env = { ...process.env, XDG_RUNTIME_DIR: join(tmp, "f13-runtime") }
 			delete env.CLAUDE_COMM_RUNTIME
-			const before13 = ledgerOf(other)
-			const refused = spawnSync(process.execPath, [SELFFILE, "--fast", "--hook", "--json", "--root", other, "--field", tmp],
-				{ encoding: "utf8", env, input: JSON.stringify({ source: "startup", transcript_path: join(tmp, "x.jsonl") }) })
-			const after13 = ledgerOf(other)
+			// under a fake `claude`, so there IS a session to file an entry for, whatever launched the control
+			const fake13 = join(tmp, "claude")
+			try { symlinkSync("/bin/sh", fake13) } catch {}
+			const hookAt = (e) => spawnSync(fake13, ["-c", `${process.execPath} ${SELFFILE} --fast --hook --json --root ${other} --field ${tmp}; exit $?`],
+				{ encoding: "utf8", env: e, input: JSON.stringify({ source: "startup", transcript_path: join(tmp, "x.jsonl") }) })
+			const entriesIn = (d) => { try { return readdirSync(join(d, "claude-comm", "sessions")).length } catch { return 0 } }
+			const rowsOf = (r) => { try { return JSON.parse(r.stdout).rows.map((x) => x.label) } catch { return [] } }
+			const refused = hookAt(env)
 			// POSITIVE CONTROL: the same command with the registry redirected, which is what
 			// the arms and any honest experiment already do. It must NOT be refused.
-			const allowed = spawnSync(process.execPath, [SELFFILE, "--fast", "--hook", "--json", "--root", other, "--field", tmp],
-				{ encoding: "utf8", env: { ...env, CLAUDE_COMM_RUNTIME: join(tmp, "f13-runtime2") },
-				  input: JSON.stringify({ source: "startup", transcript_path: join(tmp, "x.jsonl") }) })
+			const allowed = hookAt({ ...env, CLAUDE_COMM_RUNTIME: join(tmp, "f13-runtime2") })
 			assert("hook: --root elsewhere without a redirected registry is refused",
 				// NOT `status === 0`: a boot's exit code reports its ROWS, and a bare checkout in a
 				// temp directory has red ones. The property is that the call was not REFUSED and
-				// the start landed - measured, the first version of this arm demanded exit 0 and
-				// failed on a healthy refusal-free run, which is an arm asserting a different
-				// variable than the one in its title.
-				refused.status === 2 && /governs one/.test(refused.stdout) && after13 === before13 &&
-				allowed.status !== 2 && ledgerOf(other) === before13 + 1,
-				`--hook --root <other> with CLAUDE_COMM_RUNTIME unset -> exit ${refused.status} (want 2), ` +
-				`that tree's ledger ${before13} -> ${after13} (must not move); ` +
-				`positive control, the same call with the registry redirected -> exit ${allowed.status} (any but 2), ledger -> ${ledgerOf(other)} (want ${before13 + 1})`)
+				// the hook reached its registry row - an arm that demanded exit 0 failed on a
+				// healthy refusal-free run, which is a different variable than the one in its title.
+				refused.status === 2 && /session registry/.test(refused.stdout) && rowsOf(refused).length === 0 && entriesIn(env.XDG_RUNTIME_DIR) === 0 &&
+				allowed.status !== 2 && rowsOf(allowed).includes("registry") && entriesIn(join(tmp, "f13-runtime2")) === 1,
+				`--hook --root <other> with CLAUDE_COMM_RUNTIME unset -> exit ${refused.status} (want 2), ${rowsOf(refused).length} row(s) (want none), ` +
+				`${entriesIn(env.XDG_RUNTIME_DIR)} entr(y/ies) in the throwaway runtime folder (want 0); positive control, the same call with the registry redirected -> exit ${allowed.status} (any but 2), ` +
+				`its registry row ${rowsOf(allowed).includes("registry") ? "there" : "ABSENT"}, ${entriesIn(join(tmp, "f13-runtime2"))} entr(y/ies) (want 1)`)
 		}
 	}
 
