@@ -5517,7 +5517,8 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 			: { say: say(k), guard: "test -f HANDOFF.md" }])) }))
 	for (const f of ["who.mjs", "relay.mjs", "wake.mjs", "session-registry.mjs", "relay-guard.mjs", "config.mjs"]) cpSync(join(PKG, "bin", f), join(r95, ".comm", "bin", f))
 	// THE BUS IS IMPORTED HERE AND ANSWERS NOBODY: relay.mjs and wake.mjs read the config through it (cut 2), but with a `who` that answers, the ring
-	// of a refused relay's agent (A195's) types its doorbell into these windows, and "nothing was typed" is no longer the relay's own (12-25, four arms red)
+	// of a refused relay's agent (A195's) types its doorbell into these windows, and "nothing was typed" is no longer the relay's own (12-25: A95 A101 A113a red)
+	// Not quite the missing file: wake.mjs --until-rung looks for ~2 s, then adds "le bus ne répond plus" to told.txt, one line for each refused agent it wakes
 	cpSync(join(PKG, "bin", "comm.mjs"), join(r95, ".comm", "bin", "comm-lib.mjs"))
 	writeFileSync(join(r95, ".comm", "bin", "comm.mjs"), `export * from "./comm-lib.mjs"\nimport { realpathSync } from "node:fs"\nimport { fileURLToPath } from "node:url"\n` +
 		`try { if (realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) process.exit(1) } catch {}\n`)
