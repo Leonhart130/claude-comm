@@ -7095,3 +7095,11 @@ is now refused the split (it could split beside its parent before; with `teams` 
 Not covered: a session started by another through something that leaves no `claude` between them (a daemon, `setsid`): it has no window to reach either way. Named, not built: the test is argv[0] named `claude`, as in `sessionPid`, so a nested
 session of the form `node …/claude`, which `who` also accepts, still climbs.
 
+
+## `#cut-1` — four tools left: the ledger, the restart signal, restart and handoff (2026-12-25)
+
+The ledger's question, "did a restart cost us a defect?", had no answer: 5 657 field starts recorded, 0 declared
+restart, 0 field defect. `restart.mjs` and `handoff.mjs` are covered by the relay with a `"handoff"` declared. What
+stayed: the hook stub appends the start row the watch reads, and is its one writer. `install.mjs` RETIRED deletes an
+installed copy only when its bytes are a version of this history; a copy installed from an uncommitted tree is not one:
+it is left and named. Older entries that name the four tools are history.

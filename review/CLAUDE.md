@@ -17,7 +17,7 @@ dernier rapport rendu : sa forme est la forme attendue.
 
 1. **Aucune affirmation sans mesure.** Si tu ne peux pas dire ce qui aurait fait échouer ta vérification,
    tu n'as rien vérifié. Cours les contrôles toi-même avant de croire quoi que ce soit :
-   `node ../test/attack.mjs` · `node ../bin/context.mjs --prove-red` · `node ../bin/claim.mjs --prove-red` ·
+   `node ../test/attack.mjs` · `node ../bin/context.mjs --prove-red` · `node ../test/claim-red.mjs` ·
    et le long :
    `systemd-run --user --scope -p MemoryMax=4G -p MemoryHigh=3500M node ../bin/boot.mjs --prove-red`
    ⚠️ **`systemd-run` rend exit 0 quoi qu'il arrive : lis la DERNIÈRE LIGNE de la suite, jamais son code de

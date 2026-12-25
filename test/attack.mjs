@@ -3191,7 +3191,10 @@ const POINTER_SOURCES = (() => {
 // (`633f3cd`) pointed at the file added today.
 {
 	const t0 = Date.now()
-	const g = spawnSync("node", [join(PKG, "bin", "claim.mjs"), "--prove-red"], { encoding: "utf8" })
+	const g = spawnSync("node", [join(PKG, "test", "claim-red.mjs")], { encoding: "utf8" })
+	// and the shipped tool carries no test of itself: the old flag is refused like any unknown one
+	const oldFlag = spawnSync("node", [join(PKG, "bin", "claim.mjs"), "--prove-red"], { encoding: "utf8" })
+	const oldRefused = oldFlag.status === 2 && /unknown flag --prove-red/.test(oldFlag.stderr)
 	const out = `${g.stdout || ""}${g.stderr || ""}`
 	const passed = (out.match(/^[^\S\n]+✓/gm) || []).length
 
@@ -3211,8 +3214,8 @@ const POINTER_SOURCES = (() => {
 		"take", "port:4173", "--purpose", "gate", "--root", rootC, "--quiet"], { encoding: "utf8" })
 
 	check("A38 the claim tool's arms run in the gate, and the field gets a working copy",
-		g.status === 0 && passed >= 8 && installed && fromField.status === 0,
-		`bin/claim.mjs --prove-red -> exit ${g.status}, ${passed} arm(s) demonstrated (want >=8) in ${((Date.now() - t0) / 1000).toFixed(1)}s; ` +
+		g.status === 0 && passed >= 8 && oldRefused && installed && fromField.status === 0,
+		`test/claim-red.mjs -> exit ${g.status}, ${passed} arm(s) demonstrated (want >=8) in ${((Date.now() - t0) / 1000).toFixed(1)}s; theToolRefusesTheOldFlag=${oldRefused}; ` +
 		`installed into a field project=${installed}; a take THROUGH the installed copy -> exit ${fromField.status}` +
 		(g.status === 0 ? "" : `\n      ${out.split("\n").filter((l) => /✗/.test(l)).join("\n      ")}`))
 }
@@ -13955,7 +13958,7 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 // and a scrub added after the spawns -- and would not catch a scrub that runs but is undone
 // later. The positive control is the same source with the line removed.
 {
-	const SUITES = ["attack.mjs", "selftest.mjs"]
+	const SUITES = ["attack.mjs", "selftest.mjs", "claim-red.mjs"]
 	// 🔴 ANCHORED TO THE START OF A LINE, and that is not fussiness. The first version of this
 	// arm used an unanchored regex and stayed GREEN when the scrub was COMMENTED OUT -- it
 	// matched `// delete process.env.CLAUDE_COMM_AGENT` exactly as happily as the real line.
