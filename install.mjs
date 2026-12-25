@@ -18,9 +18,9 @@
  * the STUB's own location (import.meta.url), so nothing breaks if the project is
  * moved, cloned, or a hook is invoked from a subdirectory.
  */
-import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, renameSync, unlinkSync, readdirSync, readlinkSync, realpathSync, lstatSync, statSync } from "node:fs"
+import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, renameSync, unlinkSync, readdirSync, readlinkSync, realpathSync, lstatSync, statSync, chmodSync } from "node:fs"
 import { join, dirname, resolve, sep, relative, basename } from "node:path"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { randomBytes, createHash } from "node:crypto"
 // Only for the git question below: this file already spawns nothing else, and it is the
 // installer rather than the bus, so A21's no-child_process rule does not reach it.
@@ -1493,6 +1493,37 @@ if (ADD.length) {
 	}
 }
 
+// ── the program in front of the tool-call hook (hook/, `comm-hook`) ──────────
+// It answers "nothing to do" for the Node code it was read against, and no other: USABLE when it runs here, its --print is the
+// source's, and the pin (hook/src/node.pin) is the hash of the Node files this run installs. Take the one built in hook/target;
+// else keep the one already there; else REMOVE that one. No program anywhere is a fact: nothing said, no drift. A copy of this
+// installer without hook/ has none to take and can judge none. A203.
+const PROGRAM = join(commDir, "bin", "comm-hook")
+const hookKit = existsSync(join(HERE, "hook", "build.mjs")) ? await import(pathToFileURL(join(HERE, "hook", "build.mjs")).href) : null
+const programPrint = (p) => {
+	try {
+		if (!hookKit || !lstatSync(p).isFile() || hookKit.pinFault(HERE)) return null
+		const want = hookKit.printOf(), r = spawnSync(p, ["--print"], { encoding: "utf8", timeout: 5000 })
+		return r.status === 0 && r.stdout.trim() === want ? want : null
+	} catch { return null }
+}
+const builtAt = hookKit ? hookKit.binaryIn() : null
+const builtPrint = builtAt ? programPrint(builtAt) : null
+let programThere = false
+try { lstatSync(PROGRAM); programThere = true } catch {}
+const keptPrint = programThere ? programPrint(PROGRAM) : null
+if (programThere && !keptPrint) {
+	// BEFORE any Node file is written: an old program in front of new Node code is the silent fault, and an install can stop half way
+	if (CHECK) { if (!builtPrint) results.drift.push(PROGRAM) }   // with one built, the write below says it
+	else {
+		try { unlinkSync(PROGRAM) } catch (e) {
+			console.error(`✗ Claude Toolbox: ${PROGRAM} does not answer for the code to install and cannot be removed (${e.code || e.message}): no file of the bus was written. Remove it, then re-run.`)
+			process.exit(1)
+		}
+		if (!builtPrint) console.log("  removed: .comm/bin/comm-hook - it does not answer for the code installed here; the tool-call hook goes on without it")
+	}
+}
+
 if (!CHECK) mkdirSync(join(commDir, "bin"), { recursive: true })
 // comm.mjs IMPORTS a sibling (who.mjs since 09-11): written before it, an interrupted install leaves a bus that
 // cannot load. The walk below writes every file after its imports; comm.mjs goes in it when a sibling imports it
@@ -1933,6 +1964,23 @@ if (!/^\.comm\/?$/m.test(gi)) {
 	}
 } else results.ok.push(giPath)
 
+// THE PROGRAM AFTER EVERY STUB: written as every file is, beside and then renamed, mode 755. One kept is left as it is.
+function writeProgram(bytes) {
+	let same = false
+	try { same = readFileSync(PROGRAM).equals(bytes) && (statSync(PROGRAM).mode & 0o777) === 0o755 } catch {}
+	if (same) { results.ok.push(PROGRAM); return }
+	if (CHECK) { results.drift.push(PROGRAM); return }
+	if (process.env.CLAUDE_COMM_INSTALL_TRACE) process.stderr.write(`claude-comm-write: ${PROGRAM}\n`)
+	const tmp = `${PROGRAM}.tmp-${randomBytes(4).toString("hex")}`
+	try { writeFileSync(tmp, bytes); chmodSync(tmp, 0o755); renameSync(tmp, PROGRAM) } catch (e) {
+		try { unlinkSync(tmp) } catch {}
+		throw e
+	}
+	results.wrote.push(PROGRAM)
+}
+if (builtPrint) writeProgram(readFileSync(builtAt))
+else if (keptPrint) results.ok.push(PROGRAM)
+
 // REMOVAL COMES AFTER EVERY STUB, SKILL AND SETTINGS FILE (RETIRED, above): an install that stops half way leaves agents on their old
 // stubs, which still call these files. What was removed or left is said HERE, whatever the report below ends on. A196.
 const retiredKept = [], retiredGone = [], retiredStuck = []   // stuck: could not be read or removed - its own reason, never "not our bytes", and exit 1 below
@@ -2055,7 +2103,7 @@ if (CHECK) {
 	const current = matched || rs[0] || null
 	const label = current ? (matched ? current.label : `${current.label}+unreleased`) : null
 	if (current) write(join(commDir, "INSTALLED.json"),
-		JSON.stringify({ label, print, at: new Date().toISOString(), from: HERE }, null, 2) + "\n", results)
+		JSON.stringify({ label, print, ...(builtPrint || keptPrint ? { program: builtPrint || keptPrint } : {}), at: new Date().toISOString(), from: HERE }, null, 2) + "\n", results)
 
 	console.log(`✓ Claude Toolbox installed at ${ROOT}`)
 	console.log(`  agents:  ${Object.keys(cfg.agents).join(", ")}`)
