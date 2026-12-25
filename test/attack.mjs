@@ -18815,6 +18815,9 @@ console.log(JSON.stringify(out))
 	mkdirSync(join(K, ".comm"), { recursive: true })
 	for (const f of ["install.mjs", "CHANGELOG.md"]) cpSync(join(PKG, f), join(K, f))
 	cpSync(join(PKG, "bin"), join(K, "bin"), { recursive: true }); copyHook(K)
+	// the project was installed from PKG: with a program built there it has it, and the kit it is compared with needs the same one, or the row says "UNCOMPARED"
+	const { binaryIn: built198 } = await import(pathToFileURL(join(PKG, "hook", "build.mjs")).href), from198 = built198(join(PKG, "hook"))
+	if (existsSync(from198)) { const to = join(K, relative(PKG, from198)); mkdirSync(dirname(to), { recursive: true }); cpSync(from198, to) }
 	const row198 = (more) => { set(more); let rows = []; try { rows = JSON.parse(run198([join(K, "bin", "boot.mjs"), "--json", "--fast", "--root", K, "--field", r198], K).stdout).rows } catch {} return String((rows.find((x) => x.label === "field:p") || { text: "NO ROW" }).text) }
 	const rowBoth = row198({ box: { retryms: 1 }, cap: {}, watch: { unreadMin: "10" } }), rowNone = row198({ box: { retryMs: 1 } })
 	rmSync(join(K, "bin", "config.mjs"))
@@ -19076,7 +19079,7 @@ const lineKit = (name) => {
 // ── A203: what the installer does with the program - usable, none, an old print, an old pin ──
 // On a COPY of the installer, so its source can move: one variable a case (the built one there or not, one line of hook/src, one byte of usage.mjs).
 // Then what stands at the program's place on an upgrade: an old program before new Node files, one that goes while it is asked (a second install at
-// the same moment), a FIFO, one that never answers. Every --check of the arm is held to write nothing, over the whole project tree.
+// the same moment), a merge that ends while the install runs, a FIFO, one that never answers. Every --check of the arm is held to write nothing, over the whole project tree.
 {
 	const lines203 = []
 	let ok203 = {}
@@ -19100,10 +19103,12 @@ const lineKit = (name) => {
 			const traced = (r) => /^claude-comm-write: .*comm-hook$/m.test(r.stderr), saidRemoved = (r) => /removed: \.comm\/bin\/comm-hook/.test(r.stdout)
 			const listed = (r) => { try { return JSON.parse((/^claude-comm-drift: (.*)$/m.exec(r.stdout) || [])[1]).includes(".comm/bin/comm-hook") } catch { return false } }
 			const want = (leg, ok, detail) => { ok203[leg] = !!ok; if (!ok) lines203.push(`${leg}: ${detail}`) }
-			const tree = (root) => readdirSync(root, { recursive: true }).sort().map((f) => { const s = lstatSync(join(root, f)); return `${f} ${s.ino} ${s.size} ${s.mode} ${s.mtimeMs} ${s.ctimeMs}` })
+			// the root folder's own line too: a file made and removed in it moves that one alone
+			const tree = (root) => ["", ...readdirSync(root, { recursive: true }).sort()].map((f) => { const s = lstatSync(join(root, f)); return `${f || "the root"} ${s.ino} ${s.size} ${s.mode} ${s.mtimeMs} ${s.ctimeMs}` })
+			const between = (a, b) => [...b.filter((l) => !a.includes(l)), ...a.filter((l) => !b.includes(l))]
 			let checks = 0
 			const check203 = (root, ms = 60_000) => {
-				const was = tree(root), t0 = Date.now(), r = k.installIn(ms, kit, root, "--check"), took = Date.now() - t0, moved = tree(root).filter((l) => !was.includes(l))
+				const was = tree(root), t0 = Date.now(), r = k.installIn(ms, kit, root, "--check"), took = Date.now() - t0, moved = between(was, tree(root))
 				checks++; ok203.checkWritesNothing = ok203.checkWritesNothing !== false && !moved.length
 				if (moved.length) lines203.push(`--check wrote: ${moved.slice(0, 3).join(", ")}`)
 				return Object.assign(r, { took })
@@ -19133,8 +19138,11 @@ const lineKit = (name) => {
 				writeFileSync(join(kit, file), was + more)
 				// the built one is now of the old source too: it must not be taken either
 				const c = check203(p), untouched = state() === before && settings() === set
-				const treeWas = tree(p).join("\n"), i = k.install(kit, p), gone = state()
-				ok203.theTreeSeesAWrite = ok203.theTreeSeesAWrite !== false && tree(p).join("\n") !== treeWas
+				const treeWas = tree(p), i = k.install(kit, p), gone = state()
+				ok203.theTreeSeesAWrite = ok203.theTreeSeesAWrite !== false && between(treeWas, tree(p)).length > 0
+				// none there and the built one refused: said, for nothing else would
+				const b = k.install(kit, bare), without = !existsSync(join(bare, ".comm", "bin", "comm-hook"))
+				ok203.aRefusedBuildIsSaid = ok203.aRefusedBuildIsSaid !== false && b.status === 0 && without && /not taken: the comm-hook built in hook\/target/.test(b.stdout)
 				withBuilt(false)
 				writeFileSync(join(kit, file), was)
 				want(leg, before !== "none" && c.status === 1 && listed(c) && untouched && i.status === 0 && gone === "none" && saidRemoved(i),
@@ -19154,14 +19162,25 @@ const lineKit = (name) => {
 			const raced = k.install(kit, p)
 			want("oneGoneMeanwhileIsNoRefusal", raced.status === 0 && !/cannot be removed/.test(raced.stderr) && !/^claude-comm-remove: /m.test(raced.stderr) && state() !== "none" && readFileSync(at).equals(readFileSync(bin203)),
 				`exit ${raced.status}, ${raced.stderr.replace(/\s+/g, " ").slice(-200)}`)
+			// a merge that ends while the install runs: the program there, when asked, puts the next usage.mjs and ITS pin in the kit. The one judged
+			// before it is not put in front of the Node code written after it. The next install, on a kit that stands still, puts it back
+			const kitUsage = join(kit, "bin", "usage.mjs"), kitPin = join(kit, "hook", "src", "node.pin"), usageWas = readFileSync(kitUsage, "utf8"), pinWas = readFileSync(kitPin, "utf8")
+			const next = join(k.T, "next-usage"), nextPin = join(k.T, "next-pin")
+			writeFileSync(next, usageWas + "// merged\n"); writeFileSync(kitUsage, usageWas + "// merged\n"); writeFileSync(nextPin, hook.pinOf(kit) + "\n"); writeFileSync(kitUsage, usageWas)
+			put(`#!/bin/sh\ncp '${next}' '${kitUsage}'\ncp '${nextPin}' '${kitPin}'\necho 0123456789abcdef\n`)
+			const merged = k.install(kit, p), pinStands = !hook.pinFault(kit), newNode = readFileSync(node203[0], "utf8") === usageWas + "// merged\n", then = state()
+			writeFileSync(kitUsage, usageWas); writeFileSync(kitPin, pinWas)
+			const back = k.install(kit, p)
+			want("aMergeMeanwhileLeavesNoOldProgram", merged.status === 1 && /changed while this install ran; \S+ is left out/.test(merged.stderr) && pinStands && newNode && then === "none" && back.status === 0 && state() !== "none",
+				`exit ${merged.status}, its pin stands ${pinStands}, new usage.mjs installed ${newNode}, then ${then.slice(0, 20)}, back ${back.status}: ${merged.stderr.replace(/\s+/g, " ").slice(-200)}`)
 			// a FIFO, and one that never answers and ignores TERM: --check names each and ends. The limit is 15 s, the sleeper's own end 40
 			const calm = check203(p)
-			rmSync(at); const fifo = spawnSync("mkfifo", ["-m", "755", at]).status === 0, onFifo = check203(p, 15_000)
+			rmSync(at, { force: true }); const fifo = spawnSync("mkfifo", ["-m", "755", at]).status === 0, onFifo = check203(p, 15_000)
 			want("aFifoIsNamedNotRead", fifo && onFifo.status === 1 && listed(onFifo), `mkfifo ${fifo}, exit ${onFifo.status} ${onFifo.signal || ""} in ${onFifo.took} ms, listed ${listed(onFifo)}`)
 			put("#!/bin/sh\ntrap '' TERM\nn=0; while [ $n -lt 40 ]; do sleep 1; n=$((n+1)); done\n")
 			const hung = check203(p, 15_000)
 			want("oneThatHangsIsNotWaitedFor", calm.status === 0 && hung.status === 1 && listed(hung) && hung.took - calm.took < 3500, `calm ${calm.status} in ${calm.took} ms, hung ${hung.status} ${hung.signal || ""} in ${hung.took} ms, listed ${listed(hung)}`)
-			want("everyCheckWasWatched", checks === 8, `${checks} --check watched`)
+			want("eightChecksWereWatched", checks === 8, `${checks} --check watched`)
 		}
 	} catch (e) { ok203.ran = false; lines203.push(String(e && e.message || e).split("\n")[0]) }
 	check("A203 the installer takes or keeps a program that answers for this code, removes one that does not, and --check writes nothing",

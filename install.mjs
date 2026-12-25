@@ -1515,10 +1515,12 @@ if (ADD.length) {
 // else keep the one already there; else REMOVE that one. No program anywhere is a fact: nothing said, no drift. A copy of this
 // installer without hook/ has none to take and can judge none. A203.
 const PROGRAM = join(commDir, "bin", "comm-hook")
+const late = new Set(), whyNot = (p) => late.has(p) ? "gave no answer in 2 s" : "does not answer for the code installed here"
 const programPrint = (p) => {
 	try {
 		if (!hookKit || !lstatSync(p).isFile() || hookKit.pinFault(HERE)) return null
 		const want = hookKit.printOf(), r = spawnSync(p, ["--print"], { encoding: "utf8", timeout: 2000, killSignal: "SIGKILL" })   // milliseconds; boot gives a whole --check 5 s
+		if (r.error && r.error.code === "ETIMEDOUT") late.add(p)
 		return r.status === 0 && r.stdout.trim() === want ? want : null
 	} catch { return null }
 }
@@ -1539,13 +1541,14 @@ if (programThere && !keptPrint) {
 		} catch (e) {
 			mine = false
 			if (e.code !== "ENOENT") {   // gone meanwhile: a second install at the same moment took it first
-				console.error(`✗ Claude Toolbox: ${PROGRAM} does not answer for the code to install and cannot be removed (${e.code || e.message}): no file of the bus was written. Remove it, then re-run.`)
+				console.error(`✗ Claude Toolbox: ${PROGRAM} ${whyNot(PROGRAM)} and cannot be removed (${e.code || e.message}): no file of the bus was written. Remove it, then re-run.`)
 				process.exit(1)
 			}
 		}
-		if (mine && !builtPrint) console.log("  removed: .comm/bin/comm-hook - it does not answer for the code installed here; the tool-call hook goes on without it")
+		if (mine && !builtPrint) console.log(`  removed: .comm/bin/comm-hook - it ${whyNot(PROGRAM)}; the tool-call hook goes on without it`)
 	}
 }
+if (!CHECK && !builtPrint && !keptPrint && builtAt && existsSync(builtAt)) console.log(`  ⚠ not taken: the comm-hook built in hook/target - it ${whyNot(builtAt)}. Build it again (node hook/build.mjs), then re-run; the tool-call hook goes on without it`)
 
 if (!CHECK) mkdirSync(join(commDir, "bin"), { recursive: true })
 // comm.mjs IMPORTS a sibling (who.mjs since 09-11): written before it, an interrupted install leaves a bus that
@@ -2003,6 +2006,15 @@ function writeProgram(bytes) {
 		throw e
 	}
 	results.wrote.push(PROGRAM)
+}
+// ASKED AGAIN, now that every Node file is written: they are read one by one, so a merge can end while this run goes on, and the program
+// judged at the start would stand in front of Node code nobody read it against.
+const movedMeanwhile = () => { try { return !!hookKit.pinFault(HERE) || hookKit.printOf() !== (builtPrint || keptPrint) } catch { return true } }
+if (!CHECK && (builtPrint || keptPrint) && movedMeanwhile()) {
+	let left = "is left out"
+	try { unlinkSync(PROGRAM) } catch (e) { if (e.code !== "ENOENT") left = `is STILL THERE (${e.code || e.message}): remove it` }
+	console.error(`✗ Claude Toolbox: the code to install changed while this install ran; .comm/bin/comm-hook ${left}. Re-run.`)
+	process.exit(1)
 }
 if (builtPrint) writeProgram(builtBytes)
 else if (keptPrint) results.ok.push(PROGRAM)
