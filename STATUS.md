@@ -19,6 +19,7 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
    Work's agent added by hand (288, 291): look at its three files at the install.
 (7c) **For the release AFTER `.3`: a closed agent's mail that waits in silence**, all in `exchange/refused-md/`: BUILT and checked three times (last: `CHECK-3.md`, merge YES), one branch, `wip/who-unreadable` 867fb40 (from c0-fix). OWED: its 39 night cases, queued BEHIND bench-owed-c0 (`queue-night.log` there; verdict `runs-12-20/bench-refused-md.out`, wanted 39 of 39; work knows, my 292). 🔴 Queue bench-owed-c0 again = restart `queue-night.sh` with its new pid. The night's runs: `BORNE_VERROU` = work's second queue. Merge it only after `.3` is out; text: `CHANGELOG-draft.md`.
 (7d) **C1, Rust** (`exchange/rust/PLAN-C.md`): `wip/c1`, from 867fb40; first half being built (`rust/c1/BRIEF-build-1.md` -> `BUILD-1.md`), then my reading, an Opus xhigh check, the thousands of states at night; in the fields only after `.3`. Never `rustup`: shared.
+(7e) 🔴 **Codex** (the owner, 12-25): in January 2027 he moves to ChatGPT; ALL the tools must work under Codex too. Facts, differences, order: `exchange/codex/PLAN.md`. Before any second Rust piece; C1's second half fixes ONE hook command line for both (Codex approves it by its text). During work's trial: written only.
 (8) A letter from work: the watch says it (`"watch"` in this repo's config since 12-25; `node .comm/bin/watch.mjs` as a background command when there is nothing to do).
    Named, not built: `exchange/ouvert/NAMED-12-25.md`.
 Worktrees: never remove form-d-guard (dirty) nor voice-*. If work asks for the slot: `systemctl --user stop <my borne-*.scope>` (never the `borne` pid alone), tell it, requeue once ITS command holds the lock.
@@ -32,13 +33,7 @@ f. **The neutral names are published** (current version only, never the history;
 resume (3 times); one finished in the same session does. Own scratch sub-folder each; "a command needing a prompt is skipped and named"
 in every brief. A sub-agent's background command was SIGKILLed at 848 and 882 s twice (mine ran 24 min):
 heavy runs of theirs go `setsid -f` (never a gate or a `--prove-red`). Ids: `exchange/agent-ids.tsv`.
-**Named, not built:** does a Stop hook run after a dialog's "No"?; flag-root's `--help` exits 2 and CN6 (the stub's unquoted `update:` line: a release); leak-stream's binary-blob term
-(~40x the blob in `textOf`; boot's row runs it uncapped); root-spelling's N2 (`folderIds` lexical, `x=../real/x`), N4; `--add-agent`'s code
-outside busPrint; boot `--fast`'s memory per row; unknown-flags CHECK N1 (claim/restart-signal/exchange-bell refuse with 2, usage code 64),
-N3 (fullwidth hyphens), review N3 (`--kept`/`--after-turn` skip the filter); status-unreadable N5 (lock dir as a field WARN), **N6 + review-1
-N1 (FIFO) + N3 (leak-check skips an unreadable file) + CHECK-fix4 N1-N3 (labels): one change "boot's reads say why", its own arm.** gate-in-session review N1 (A162's `world=` comes from the code under test:
-print an independent witness beside it), N3 (an in-session mutant no catalogue carries), N6 (an A130 cut needs ~2 000 tasks and >900 s);
-boot's DRIFT rows print the same file list twice (form D, the budget).
+**Named, not built** (moved VERBATIM 12-25): `exchange/ouvert/NAMED-12-25.md`, last part.
 3. **Carried:** **mutate-pwd N7: boot spawns the gate with no env and no cwd (`bin/boot.mjs:2125-2126`): under boot, a suite's exposed spawns carry PWD = the LIVE repo (its own change, its own arm); N8 `CLAUDE_PROJECT_DIR` allow-listed with its value (inert today).** the 7 arms' session legs into the bench (REVIEW S2: A46's `--print`); A132's S3 legs NOT done (`exchange/ram-5/`); pin-settle's
    not-verified (the 1 s settle under saturation, N4 N5; `stopKitty` without its 2 s wait); mutate's (CHECK-fix3); `causeSig` (`#peer-state`); A113's
    1-in-11 of batch 1 unexplained (0 in 15 since). **New:** run the `--fast` field checks in parallel (3.8 s); `mktree.mjs` copies FINDINGS.md (r11 N6).
