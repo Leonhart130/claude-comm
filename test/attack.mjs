@@ -18576,7 +18576,8 @@ console.log(JSON.stringify(out))
 	rmSync(join(K, "bin", "config.mjs"))
 	const rowBlind = row198({})
 	ok198.bootSaysIt = /⚠ "box" has "retryms": only [^·]*\(and 1 more: /.test(rowBoth)
-	ok198.bootIsQuietOnARepairedOne = rowNone !== "NO ROW" && !rowNone.includes("⚠")
+	// (a waiting letter has its own warning in this row: a config's fault begins with the key it names)
+	ok198.bootIsQuietOnARepairedOne = rowNone.includes("bus current") && !/⚠ (?:"|its settings)/.test(rowNone)
 	ok198.bootSaysItJudgedNothing = rowBlind.includes("its settings were NOT judged")
 	check("A198 what a key of .comm/config.json may hold is ONE table: a bad value in any of them is said with what comes of it, what refused still refuses, what is only said does not",
 		Object.values(ok198).every(Boolean),
