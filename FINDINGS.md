@@ -7214,7 +7214,9 @@ NEW message, and a shut folder is not one.
 
 **Not covered.** A message in a folder that can be read and not written (a `sudo` leaves it root's, mode 755: likelier than
 mode 000): the drain's rename fails in silence, so the same mail is delivered again: 4 times a turn end
-(`STOP_CHAIN`, measured at mode 555), then silence until the next. A folder
+(`STOP_CHAIN`, measured at mode 555), then silence until the next, and once more at each start; `launch.mjs` opens onto it, and onto mode 600, without a word.
+A folder repaired, its agent started by hand, then shut again the same day: told the next day only (an opening by `reopen.mjs` clears the key, a start by
+hand does not); `send` to it fails aloud and `who` marks it. With `.comm/reopen` unable to take its lock as well, the tell is held 68 min, not a day. A folder
 that can be listed and not entered (mode 600) still counts 0: each message fails its read, and the quarantine's rename
 fails in silence. `.comm/inbox` itself shut counts 0 for all (`existsSync` answers false). A running
 agent with a shut inbox is told to nobody: its own Stop hook exits 0 in silence. `comm inbox`, `sent` and `dismiss` exit 1
