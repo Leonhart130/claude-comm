@@ -18624,6 +18624,7 @@ console.log(JSON.stringify(out))
 	const started = () => { try { return readFileSync(calls, "utf8").length } catch { return 0 } }
 	// [the stub's folder, CLAUDE_COMM_AGENT, the name wanted, a process wanted, the cwd of the hook if it is not the stub's folder]
 	// The judge is asked FROM the stub's folder: the hook's cwd may be anywhere, and it must change nothing
+	// Named, not held here: a roster that is a LIST (the bus refuses the whole file; declared `0` is named), an undeclared agent whose folder is itself a project (older than C0)
 	const CASES = {
 		undeclared: ["app", undefined, "app", 0],
 		blank: ["app", "  ", "app", 0],
@@ -18650,7 +18651,7 @@ console.log(JSON.stringify(out))
 	}
 	const wrong = (key) => Object.entries(seen).filter(([, v]) => !v[key]).map(([k, v]) => `${k}: said ${v.got}, the bus ${v.bus}, ${v.n} start(s)`)
 	const names = wrong("name"), starts = wrong("starts")
-	check("A199 the tool-call hook names a declared agent of its own project without starting a process, and says from any cwd what the bus says from the hook's own folder",
+	check("A199 the tool-call hook names a declared agent of its own project without starting a process, whatever the cwd, and asks the bus for the others",
 		names.length === 0 && starts.length === 0,
 		`${Object.keys(CASES).length} cases; not the bus's name: ${names.join(" | ") || "none"}; starts not as wanted: ${starts.join(" | ") || "none"}`)
 }

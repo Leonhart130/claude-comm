@@ -100,7 +100,7 @@ export function armedFor(record, transcript, now = Date.now()) {
  * cwd outside any project it answered nobody, and the two relay readings were silent there.
  * Run after every tool of an agent with an "at", and by every declared agent's hook while a message is unrecorded, so a spawn is avoided where it can be:
  * launch.mjs declares every expert it starts, and each of their tool calls started a second Node (12-25: 211 ms of CPU a call, 94 now).
- * null: nobody, or no answer in 5 s - the limit the bus's own `who` is given, 30 times the slowest call measured: a hook must not wait on it. On null the two
+ * null: nobody, a process that could not start, or no answer in 5 s - the limit the bus's own `who` is given, 30 times the slowest call measured: a hook must not wait on it. On null the two
  * relay readings say nothing for that call, and the ring reading rings and records nothing.
  */
 export function agentOf({ root, cfg, agentRoot, bus }) {

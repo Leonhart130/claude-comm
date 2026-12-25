@@ -4378,9 +4378,9 @@ agent that read the advice and ended its turn unarmed; a hold DOES silence the n
 tool** - work's own guard listens with `matcher: "*"`, and a turn of Read/Edit has no Bash - so the installer widens the
 agent's PostToolUse (and PostToolUseFailure) matcher from `Bash` to `*` **only in a folder whose agent has an "at"**: one
 short process per tool call is a cost nobody else pays; an "at" added or removed needs one re-run of the installer, which
-puts the matcher back with no second entry. And since it runs per tool, identity takes the cheap path where it is the
-bus's own rule for one agent: the single agent whose folder is the stub's, when no session declares itself - else
-`comm whoami` as before (`agentOf`). **A104**, the real stub's post-tool path, one variable per leg: the matcher per
+puts the matcher back with no second entry. And since it runs per tool, identity takes a cheap path twice (`agentOf`):
+the single agent whose folder is the stub's, when no session declares itself; and, since C0 (2026-12-25), a declared name
+of the roster when the first `.comm/config.json` at or above the stub is this project's. Else `comm whoami`, from the stub's folder. **A104**, the real stub's post-tool path, one variable per leg: the matcher per
 folder and taken back; under; over; the same step; the hold still comes at a step the notice told; the notice silent at
 a step the hold told; the next step; armed; no "at"; a declared session honoured over the folder. **Mutants 8/8, each on
 its own row** (the installer never widens / widens for every agent - which also reddens A90 -; a notice silences the
@@ -7089,8 +7089,9 @@ tool only in a folder whose agent has a relay `at`.
   be kept, only a message written in the last 5 s rings, as before.
 - Every hook that looks before the first of them has kept its try runs its own `wake` (parallel Bash calls, several agents): N for N, and `wake`'s own rules
   refuse the later rings.
-- **Accepted price**, since C0 (2026-12-25) only for two agents of one folder, none declared, and a declared name that is off the roster or in a project inside this
-  one (a declared agent is known without a process: 211 ms of CPU a call before, 94 after, `exchange/rust/c0/CHECK.md`). Until then every declared agent paid it:
+- **Accepted price**, at each call wherever `agentOf` still asks the bus and the message stays unrecorded: two undeclared agents of one folder, an undeclared one
+  whose stub is not in its roster folder (a linked `.claude`), a rostered name declared in a project inside this one. Until C0 (2026-12-25) every declared agent
+  paid it; it is known without a process now (with an `"at"`, no mail, load 25: 211 ms of CPU a call before, 94 after, `exchange/rust/c0/CHECK.md`). As measured then:
   while its own message was not yet recorded, its hook started `comm.mjs whoami` at each call it heard: 151 ms a call against 49
   with no mail at load 8 to 11, 90 against 40 on a quieter machine; for an agent with a relay `at`, that is every tool. It is recorded as soon as a hook of another
   agent looks, so it lasts only where none runs (a letter sent from a person's shell or by a detached tool, or every `wake` failing), and ends at the latest at the
