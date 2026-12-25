@@ -3585,7 +3585,8 @@ anchor of their own, quoted:
   *"(`./review`, review #19 §7) [...] work, 10-25: `../da/SPEC.md` resolved, `SPEC.md` is what anyone would type"*; above
   the drain: *"a lost round report the log calls delivered"* (`#A10`); above `dismiss`: *"`rm` on an inbox is how a real
   round report was almost lost during development"*; in `who`: *"A22 went red and A21 forbade the only remedy A22 names.
-  The seam is liveness, chosen by open item 5."* (`#bus-split`)
+  The seam is liveness, chosen by open item 5."* (`#bus-split`); above `renderNudge`'s two sentences: *"inviting it to
+  believe it missed something"*
 - **Cut 2026-11-30 for 88's review 1 (F2, F3)**, verbatim from `git show 8bd2934:bin/who.mjs`, its head now "bare as Claude
   Code reads it": *"`--bare`, or the CLAUDE_CODE_SIMPLE it sets (measured): no hook, no mail - no agent, nor an inherited
   declaration."* (`#bare`)
@@ -7131,14 +7132,17 @@ one comma too many it printed 0 B at both, exit 0, for every agent of the projec
 must never break a session) swallowed it. `comm who`, `inbox`, `launch`, `close --agent`, `relay-due` and `reopen` died on
 Node's bare stack, which names no file. `relay-due` walked PAST a config it could not read and answered for the project around it.
 
-**Now** `comm.mjs`'s `loadConfig` is the one read: one sentence, the file and why (not JSON, not readable, no `"agents"`, an
-agent whose folder is no string). The hook says it at every start, and at a stop once per agent folder and version of the
+**Now** `comm.mjs`'s `loadConfig` is the one read of the bus and its tools, but for `usage.mjs`, the hook stub, the installer and
+boot: one sentence, the file and why (not JSON, not readable, no `"agents"`, the agent whose folder is no string: `null` too,
+which fell back to the root before). The hook says it at every start, and at a stop once per agent folder and version of the
 file. Three things the first writing had wrong or unheld, found by its adversarial check:
 - **The agent that repaired the file in the turn it was held for got no mail when that turn ended**: a continuation
   delivers only on its session's own count, and the saying wrote none. Now the mark is spent there: that end counts as a
   first stop, once. A record left by an OLDER session must not hide it, so the mark is looked at before the record.
+  With a drain that fails, that makes 5 blocks in a row at most where the count alone allows 4, once per mark.
 - `"agents": {"app": {"dir": "app"}}` passed the read and the hook was silent again.
 - The file's own bytes reach an agent's context through JSON's error text: flattened to one line, now with a leg.
 
 **Its price, accepted:** one held stop per agent folder and version (six folders, six); a file caught half-written holds one
-stop. **Not covered:** a config that is a dangling link or a FIFO; a second session in one folder is told at its start only.
+stop. **Not covered:** a config that is a dangling link or a FIFO; a second session in one folder is told at
+its next start only; a mark that cannot be kept: starts say it, no stop does.

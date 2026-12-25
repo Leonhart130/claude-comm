@@ -18299,7 +18299,7 @@ console.log(JSON.stringify(out))
 		["noAgents", () => { chmodSync(W.c, 0o644); writeFileSync(W.c, '{"leader":"leader"}') }, '"agents"'],
 		["agentsAList", () => writeFileSync(W.c, '{"leader":"leader","agents":["leader","app"]}'), '"agents"'],
 		["agentsAWord", () => writeFileSync(W.c, '{"leader":"leader","agents":"leader app"}'), '"agents"'],
-		["aFolderThatIsNoName", () => writeFileSync(W.c, '{"leader":"leader","agents":{"leader":".","app":{"dir":"app"}}}'), '"agents"']]
+		["aFolderThatIsNoName", () => writeFileSync(W.c, '{"leader":"leader","agents":{"leader":".","app":{"dir":"app"}}}'), "the folder of 'app'"]]
 	for (const [k, breakIt, why] of BROKEN) {
 		breakIt()
 		const start = hook197(W, "session-start"), active = hook197(W, "stop", { active: true }), first = hook197(W, "stop"), second = hook197(W, "stop"), again = hook197(W, "session-start")
@@ -18363,9 +18363,11 @@ console.log(JSON.stringify(out))
 		ok197[`${tool.replace("-", "")}NamesTheFile`] = Number.isInteger(r.status) && r.status !== 0 && said.includes(T.c) && !/^ {4}at /m.test(said)
 		seen197[tool] = `${r.status} ${said.slice(0, 120)}`
 	}
-	writeFileSync(T.c, '{"leader":"leader","agents":{"leader":".","app":3}}')
-	const w197 = spawnSync(process.execPath, [join(PKG, "bin", "comm.mjs"), "who"], { cwd: T.P, env: env197, encoding: "utf8", timeout: 20000 })
-	ok197.whoNamesTheFileForAFolderThatIsNoName = w197.status === 1 && w197.stderr.includes(T.c) && !/^ {4}at /m.test(w197.stderr)
+	ok197.whoNamesTheAgentWhoseFolderIsNoName = [3, null].every((v) => {
+		writeFileSync(T.c, JSON.stringify({ leader: "leader", agents: { leader: ".", app: v } }))
+		const r = spawnSync(process.execPath, [join(PKG, "bin", "comm.mjs"), "who"], { cwd: T.P, env: env197, encoding: "utf8", timeout: 20000 })
+		return r.status === 1 && r.stderr.includes(T.c) && r.stderr.includes("the folder of 'app'") && !/^ {4}at /m.test(r.stderr)
+	})
 	// relay-due's command walked PAST a config it could not read, and answered for the project around it
 	const O = project197("outer"), inner = join(O.P, "inner")
 	mkdirSync(join(inner, ".comm"), { recursive: true })

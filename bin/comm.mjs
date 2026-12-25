@@ -69,8 +69,10 @@ export function loadConfig(root) {
 	const f = join(root, ".comm", "config.json")
 	try {
 		const c = JSON.parse(readFileSync(f, "utf8")), a = c?.agents
-		if (a && typeof a === "object" && !Array.isArray(a) && Object.values(a).every((d) => typeof d === "string")) return c
-		throw new Error('it has no "agents" object of "name": "folder"')
+		if (!a || typeof a !== "object" || Array.isArray(a)) throw new Error('it has no "agents" object')
+		const bad = Object.keys(a).find((k) => typeof a[k] !== "string")
+		if (bad === undefined) return c
+		throw new Error(`in "agents", the folder of '${bad}' is not a string`)
 	} catch (e) { throw Object.assign(new Error(`${f} cannot be used: ${sanitizeNote(e.message)}`), { code: e.code || (e.name === "SyntaxError" ? "EPARSE" : "ESHAPE") }) }
 }
 
@@ -391,7 +393,7 @@ function renderNudge(root, cfg, msgs, me, quarantined = 0, event = "stop") {
 	const hidden = msgs.length - shown.length
 	const lines = [
 		// Two situations, two sentences: SessionStart once told a session that had just launched its
-		// mail came "while you were working", inviting it to believe it missed something.
+		// mail came "while you were working".
 		event === "session-start"
 			? `[claude-comm] ${msgs.length} message${msgs.length > 1 ? "s" : ""} arrived for '${me}' while this session was not running.`
 			: `[claude-comm] ${msgs.length} message${msgs.length > 1 ? "s" : ""} arrived for '${me}' while you were working.`,
@@ -643,8 +645,7 @@ function dispatch(root, cfg, me, cmd, rest) {
 		case "send": {
 			let to = firstPositional(rest)
 			if (!to) throw new Error("usage: comm send <to|@asker> --ref <file> [--note <text>] [--kind nudge|done|blocked|fyi]")
-			// Sender identity comes from cwd, not from a flag: `--from` was free
-			// text, so any expert could have signed a message as any other agent.
+			// Sender identity comes from cwd, not from a flag: by a free `--from` any expert could sign as another.
 			// Only the leader may override it (to relay, or to drive a test).
 			const claimed = arg(rest, "from")
 			if (claimed && claimed !== me && me !== cfg.leader) {
