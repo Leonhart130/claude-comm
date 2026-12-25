@@ -491,7 +491,7 @@ if (isEntry) {
 			.map((l) => l.replace(/^ \*\s+/, "").replace(/^node (\.comm\/)?bin\//, "node .comm/bin/")).join("\n"))
 		process.exit(0)
 	}
-	// An unknown flag REFUSES and does nothing (A162), before any read of a session, a window or a file. (The same refusal as handoff.mjs's, copied: tools do not import each other's CLI.)
+	// An unknown flag REFUSES and does nothing (A162), before any read of a session, a window or a file. (A copy of the refusal the other tools carry: tools do not import each other's CLI.)
 	const refusal = (tool, argv, { known, valued, words = 0, allowed = null, eaten = false }) => {
 		const why = [], lookalike = (a) => /^[\u2010-\u2015\u2212]/.test(a)
 		let bare = 0

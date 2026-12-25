@@ -2618,6 +2618,61 @@ const POINTER_SOURCES = (() => {
 		`twice or more: ${dup.length ? dup.join(", ") : "none"}`)
 }
 
+// A196 — THE INSTALLER REMOVES WHAT IT NO LONGER SHIPS ONLY WHEN THE BYTES ARE ITS OWN (cut 1, 2026-12-25).
+//
+// ledger, restart-signal, restart and handoff left. A copy of one in .comm/bin/ is deleted only if its bytes are a version
+// this repository's history holds (install.mjs RETIRED: INSTALLED.json keeps no hash per file). Two of the four are planted
+// as shipped (gone), one with one byte more and one as a LINK to a shipped copy (both left, and named), beside a tool of
+// the project's own and an old restart note (never touched). `--check` names the two it would remove and removes nothing.
+// The list itself is compared with git: every version of every one of the four, or an old install keeps its file.
+{
+	const r196 = mkdtempSync(join(tmpdir(), "comm-attack-retired-"))
+	atExit(() => { try { rmSync(r196, { recursive: true, force: true }) } catch {} })
+	for (const d of ["app", ".comm/bin", ".comm/restart"]) mkdirSync(join(r196, d), { recursive: true })
+	writeFileSync(join(r196, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" } }))
+	const BASE = "2cc184e", git196 = (a) => execFileSync("git", ["-C", PKG, ...a], { encoding: "utf8", maxBuffer: 16 << 20 })
+	const NAMES = ["ledger.mjs", "restart-signal.mjs", "restart.mjs", "handoff.mjs"]
+	const shipped = Object.fromEntries(NAMES.map((f) => [f, git196(["show", `${BASE}:bin/${f}`])]))
+	const bin = (f) => join(r196, ".comm", "bin", f)
+	writeFileSync(bin("ledger.mjs"), shipped["ledger.mjs"]); writeFileSync(bin("restart.mjs"), shipped["restart.mjs"])
+	writeFileSync(bin("restart-signal.mjs"), shipped["restart-signal.mjs"] + "\n")
+	writeFileSync(join(r196, "elsewhere.mjs"), shipped["handoff.mjs"]); symlinkSync(join(r196, "elsewhere.mjs"), bin("handoff.mjs"))
+	writeFileSync(bin("mine.mjs"), "// the project's own\n"); writeFileSync(join(r196, ".comm", "restart", "app.json"), "{}\n")
+	const run = (...a) => spawnSync(process.execPath, [join(PKG, "install.mjs"), r196, ...a], { encoding: "utf8" })
+	const there = () => NAMES.map((f) => existsSync(bin(f)) ? f : "-").join(" ")
+	const text = (p) => { try { return readFileSync(p, "utf8") } catch { return null } }   // a file gone is a red leg, never a crash
+	const theirs = () => text(bin("restart-signal.mjs")) === shipped["restart-signal.mjs"] + "\n" && existsSync(bin("handoff.mjs")) && lstatSync(bin("handoff.mjs")).isSymbolicLink() &&
+		text(join(r196, "elsewhere.mjs")) === shipped["handoff.mjs"] && text(bin("mine.mjs")) === "// the project's own\n" && text(join(r196, ".comm", "restart", "app.json")) === "{}\n"
+	const kept = (r) => (/LEFT: not bytes this installer wrote: (.*)$/m.exec(r.stderr) || [])[1]
+	const KEPT = ".comm/bin/restart-signal.mjs, .comm/bin/handoff.mjs"
+	const inst0 = run(); writeFileSync(bin("ledger.mjs"), shipped["ledger.mjs"]); writeFileSync(bin("restart.mjs"), shipped["restart.mjs"])
+	const chk = run("--check"), afterChk = there()
+	let drift = null
+	try { drift = JSON.parse((/^claude-comm-drift: (.*)$/m.exec(chk.stdout) || [])[1]) } catch {}
+	const inst = run(), afterInst = there(), safe = theirs(), chk2 = run("--check")
+	const unlisted = [], src196 = readFileSync(join(PKG, "install.mjs"), "utf8")
+	let versions = 0
+	for (const f of NAMES) {
+		const list = ((new RegExp(`^\\t"${f.replace(".", "\\.")}": "([0-9a-f ]+)",$`, "m")).exec(src196) || [])[1]?.split(" ") || []
+		for (const c of git196(["log", "--format=%H", BASE, "--", `bin/${f}`]).split("\n").filter(Boolean)) {
+			let body = null
+			try { body = git196(["show", `${c}:bin/${f}`]) } catch { continue }
+			versions++
+			if (!list.includes(createHash("sha256").update(body).digest("hex").slice(0, 16))) unlisted.push(`${f}@${c.slice(0, 7)}`)
+		}
+	}
+	const facts = {
+		checkNamesThemAndRemovesNothing: chk.status === 1 && !!drift && drift.join() === ".comm/bin/ledger.mjs,.comm/bin/restart.mjs" && kept(chk) === KEPT && afterChk === NAMES.join(" "),
+		ourBytesAreGone: inst.status === 0 && afterInst === "- restart-signal.mjs - handoff.mjs" && /removed: \.comm\/bin\/ledger\.mjs, \.comm\/bin\/restart\.mjs - no longer shipped/.test(inst.stdout),
+		otherBytesAreLeftAndNamed: safe && kept(inst) === KEPT,
+		aLeftFileIsNoDrift: chk2.status === 0 && kept(chk2) === KEPT,
+		everyShippedVersionIsListed: versions >= 40 && unlisted.length === 0,
+	}
+	check("A196 the installer removes a tool it no longer ships only when the bytes are its own", inst0.status === 0 && Object.values(facts).every(Boolean),
+		`${Object.entries(facts).map(([k, v]) => `${k}=${v}`).join("; ")}; --check exit ${chk.status}, drift ${JSON.stringify(drift)}; after it ${afterChk}; after the install ${afterInst}; ` +
+		`${versions} versions in git, not listed: ${unlisted.join(" ") || "none"}`)
+}
+
 // A73 — ONE WRITER OF THE START ROW, AT THE ROOT AS IN AN EXPERT'S FOLDER: ONE START, ONE ROW (cut 1, 2026-12-25).
 //
 // Until the ledger left, two recorders shared the job: `boot --hook` at this repo's root (the stub stood aside there) and the
@@ -11037,13 +11092,13 @@ else fs.appendFileSync(told,line+"\\n")
 // a wrapper makes A92 name systemctl's own flags as the tool's (a misattribution, fail-closed: red, never green).
 {
 	// kitty's own (launch, close, wake); wake's, which close passes on; close's own detached closer and probe; comm
-	// whoami's (claim); restart-signal's (restart); git's (handoff); comm send's (usage, a crossing's message; pair's bells);
+	// whoami's (claim); comm send's (usage, a crossing's message; pair's bells);
 	// claude's own permission flags, which launch names only to REFUSE them in a "launch" entry (A106); claude's own `--bare`, which
 	// team names only in its refusal of a bare session (work's 88); systemctl's own `--all --plain --no-legend`, which reopen's
 	// unit listing passes (gather round 11) - NOT declared here (round 11, REVIEW-notice-cut-10 N6): a name list per tool hid reopen's OWN
 	// `--all`; systemctl's flags are those inside the argv of a call to systemctl, and sysctl92 below takes that argv out of the scan
 	const FOREIGN = { launch: ["--keep-focus", "--match", "--next-to", "--to", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--permission-mode"], close: ["--match", "--to", "--root", "--json", "--after-turn", "--verify"],
-		wake: ["--match", "--to", "--ansi", "--add-cursor", "--add-wrap-markers"], claim: ["--agent-root"], restart: ["--by"], handoff: ["--porcelain", "--short", "--stdin"], usage: ["--ref", "--kind", "--note"],
+		wake: ["--match", "--to", "--ansi", "--add-cursor", "--add-wrap-markers"], claim: ["--agent-root"], usage: ["--ref", "--kind", "--note"],
 		pair: ["--kind", "--note"], watch: ["--json"], "relay-due": ["--agent-root"], team: ["--json", "--bare"], reopen: ["--to", "--match", "--kind", "--ref", "--note", "--from", "--agent", "--model", "--effort", "--prompt", "--os-window", "--minimized", "--reopen", "--print", "--user", "--collect", "--quiet"] }
 	// the flags standing AS ELEMENTS of the argv of a call to systemctl (a literal after `[` or `,`, before `,` or the end) are taken out of the scan: they
 	// are systemctl's by where they stand, and a tool's own flag of the same spelling stays named (round 11, N6). It fails CLOSED (fix rounds 1-3): an argv is
@@ -16088,14 +16143,14 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 // Reported by work's leader: `relay.mjs --status --agent x` (neither flag exists) ARMED its caller's relay - `has()`/`opt()`/`all()` read only the flags
 // they name, so the rest was ignored and the default action ran. comm and pair refused since 09-13 (A61); the others never did.
 //
-// Eleven tools that act (the watch among them, since 2026-12-20), and leak-check's install: each gets one UNKNOWN flag and one ONE-LETTER TYPO of a flag it has, and (fix 1, review 1: S1 S3 S4) the rest of
+// Ten tools that act (the watch among them, since 2026-12-20), and leak-check's install: each gets one UNKNOWN flag and one ONE-LETTER TYPO of a flag it has, and (fix 1, review 1: S1 S3 S4) the rest of
 // what the parse does not consume: a BARE WORD past its grammar (`relay.mjs status`, `close.mjs app`), a LOOKALIKE of "--" (an en dash, an em dash: `close.mjs –dry-run`),
 // a flag of ANOTHER MODE (`relay.mjs --by x` outside --reap, `boot.mjs --ack x=y` outside --close), a valued flag with NO VALUE (`wake.mjs --agent`, last). Each leg is facts:
 // every bad call exits with the tool's usage code (2) and its message names THAT token ("unknown flag X", "unexpected argument X", "X starts with an
 // en dash, not --", "X needs a value"); the fixture is byte-identical after all of them (every file of the project, the git folder, the exchange, the registry, the boot
 // fixture root and its stub's marker, and what a recording `kitten` was asked); and 🔴 A POSITIVE CONTROL - the same command WITHOUT the bad token, run LAST in the same
 // fixture, reaches the outcome its own text names (`ControlReached`: asserted, never only "different") and, where the tool can act from a script, ACTS
-// (`ControlActed`: claim, handoff, hooks; wake asks the recorder `ls` of the fixture's OWN planted socket; boot runs a STUB suite that
+// (`ControlActed`: claim, hooks; wake asks the recorder `ls` of the fixture's OWN planted socket; boot runs a STUB suite that
 // writes a marker, WITHOUT --fast). Outside a session the tools that need one (relay, close, launch, team) refuse anyway: for them `NothingDone=n/a: the fixture stops at
 // <x>` says the leg cannot see "before any act" (form D); the refusal there is measured by what the message names. The bad calls keep a harmless flag (--dry-run, --print,
 // --fast) wherever a mutant that lets them through would otherwise ring, open or close.
@@ -16106,7 +16161,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	const BR = join(r162, "bootroot"), NOFIELD = join(r162, "nofield"), MARK = join(r162, "boot-stub.mark")
 	for (const d of [join(P, ".comm", "inbox", "leader"), join(P, ".comm", "inbox", "app"), join(P, "app"), G, join(EX, "peer162", "out"), REC, HOME162, RT, join(BR, "test"), NOFIELD]) mkdirSync(d, { recursive: true })
 	writeFileSync(join(P, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" } }))
-	writeFileSync(join(P, "OBL.md"), "- finish A162\n"); writeFileSync(join(P, "app", "READ.md"), "read\n"); writeFileSync(join(EX, "peer162", "out", "X.md"), "x\n")
+	writeFileSync(join(EX, "peer162", "out", "X.md"), "x\n")
 	writeFileSync(join(EX, "peer162", "peer.json"), JSON.stringify({ project: P, agent: "app" }))
 	writeFileSync(KLOG, "")
 	// boot's fixture root: a STUB suite that writes a marker. A non-fast boot RUNS it (boot.mjs: the gate row), so the marker says whether a call got past the refusal.
@@ -16164,9 +16219,6 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 			cls: { Bare: [[["app", "--model", "sonnet", "--effort", "low", "--print", "--prompt", "go", "extra"], "unexpected argument extra"]], Dash: [[["app", "--model", "sonnet", "--effort", "low", "--print", "--prompt", "go", "—minimized"], "—minimized starts with an em dash"]] } },
 		{ k: "reopen", t: "reopen", ctl: ["app", "--root", P, "--dry-run"], add: ["--status"], typo: ["app", "--rot", P, "--dry-run"], bad: "--rot", ctlRe: /not declared in "reopen": nothing to do/, stops: "nothing declared in reopen",
 			cls: { Bare: [[["app", "--root", P, "--dry-run", "extra"], "unexpected argument extra"]], Dash: [[["app", "--root", P, "--dry-run", "—now"], "—now starts with an em dash"]] } },
-		{ k: "handoff", t: "handoff", ctl: ["write", "--obligations", join(P, "OBL.md"), "--read", join(P, "app", "READ.md"), "--agent", "app", "--root", P], add: ["--status"], typo: ["write", "--obligations", join(P, "OBL.md"), "--read", join(P, "app", "READ.md"), "--agnt", "app", "--root", P], bad: "--agnt", acts: true, ctlRe: /^✓ handoff for 'app'/m,
-			cls: { Bare: [[["write", "--obligations", join(P, "OBL.md"), "--agent", "app", "--root", P, "extra"], "unexpected argument extra"]], Dash: [[["write", "--obligations", join(P, "OBL.md"), "--agent", "app", "--root", P, "—read", "x"], "—read starts with an em dash"]],
-				Eaten: [[["write", "--obligations", join(P, "OBL.md"), "--agent", "app", "--root", P, "--read"], "--read needs a value"]] } },
 		{ k: "bell", t: "exchange-bell", ctl: ["--peer", "peer162", "--ref", join(EX, "peer162", "out", "X.md"), "--exchange", EX, "--print-text"], add: ["--status"], typo: ["--peer", "peer162", "--ref", join(EX, "peer162", "out", "X.md"), "--exchange", EX, "--print-txt"], bad: "--print-txt", ctlRe: /cross-project doorbell/, stops: "--print-text prints the sentence before any ring",
 			cls: { Bare: [[["--peer", "peer162", "--ref", join(EX, "peer162", "out", "X.md"), "--exchange", EX, "--print-text", "status"], "unexpected argument status"]], Dash: [[["--peer", "peer162", "--ref", join(EX, "peer162", "out", "X.md"), "--exchange", EX, "--print-text", "—force"], "—force starts with an em dash"]] } },
 		{ k: "claim", t: "claim", ctl: ["take", "port:162", "--purpose", "a162", "--agent", "app", "--pid", String(process.pid), "--root", P], bctl: ["take", "port:1621", "--purpose", "a162", "--agent", "app", "--pid", String(process.pid), "--root", P], add: ["--status"], typo: ["take", "port:1621", "--purpse", "a162", "--agent", "app", "--pid", String(process.pid), "--root", P], bad: "--purpse", acts: true, cwd: join(P, "app"), ctlRe: /^claimed port:162/,
@@ -17466,7 +17518,7 @@ console.log(JSON.stringify(out))
 		const [ghost, nr, nrYoung, nrNoSeed, nrNoReq, nr1h, nr3h, nrOther, reopenedRed, reopenedCtl, reopenedIdle] = await Promise.all([norun("askerGhost", { asker: "ghost", cfgx: { cfg: web.cfg } }),
 			norun("norun"), norun("norunYoung", { since: 1 }), norun("norunNoSeed", { since: -1 }), norun("norunNoReq", { req: false }), norun("norunSaid1h", { said: 60 }), norun("norunSaid3h", { said: 180 }), norun("norunOtherRequest", { other: true }), reopened("reopenedAndKilledAgain", true), reopened("killedAgainWithNoWorkBetween", false), reopened("reopenedIdleAndKilledAgain", "idle")])
 		// time between two watches is MOVED, never waited: every dated thing (the state's, the start rows') goes `m` minutes back. Each watch here lives KEEP s: under the 3 min, as one of 2 min is
-		const logP = (w) => join(w.P, ".comm", "handoff", "app.log"), dateRows = (w, f) => existsSync(logP(w)) && writeFileSync(logP(w), readFileSync(logP(w), "utf8").replace(/"at":"([^"]+)"/g, (_, at) => `"at":"${iso(f(Date.parse(at)))}"`))
+		const logP = (w) => join(w.P, ".comm", "handoff", "app.log"), logText = (w) => existsSync(logP(w)) ? readFileSync(logP(w), "utf8") : "", dateRows = (w, f) => existsSync(logP(w)) && writeFileSync(logP(w), logText(w).replace(/"at":"([^"]+)"/g, (_, at) => `"at":"${iso(f(Date.parse(at)))}"`))
 		// THE ROW IS THE STUB'S, not one the fixture types: the stub an install writes, put in this world's `app`, fired as a session start
 		const inst183 = mkdtempSync(join(tmpdir(), "comm-attack-watch-stub-")); DIRS.push(inst183)
 		for (const d of [".comm", "app"]) mkdirSync(join(inst183, d), { recursive: true }); writeFileSync(join(inst183, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" } }))
@@ -17501,9 +17553,9 @@ console.log(JSON.stringify(out))
 		// the LAST start, of a log longer than the 16 KB read: old rows, then it is opened again, works and dies (a start row), and another tool writes a row after it. Then a row alone, no new start
 		// a row that is no start, as an old log holds (the ledger wrote them until cut 1, 2026-12-25): typed by the fixture
 		const defectRow = (w) => writeFileSync(logP(w), JSON.stringify({ v: 1, at: new Date().toISOString(), event: "defect", agent: "app", ref: "R.md" }) + "\n", { flag: "a" })
-		const longLog = async () => { const { w, r1 } = await sayOnce("norunLongLog", (x) => { startRow(x); dateRows(x, () => agoMs(3 * 24 * 60)); const row = readFileSync(logP(x), "utf8"); writeFileSync(logP(x), row.repeat(Math.ceil(20_000 / row.length))) })
-			const bytes = statSync(logP(w)).size; shift(w, 10); startRow(w); defectRow(w); shift(w, 4); seenOff(w); const r2 = await w.run(EVERY)
-			shift(w, 10); defectRow(w); shift(w, 4); seenOff(w); return { w, r1, r2, r3: await w.run(EVERY), bytes, rows: readFileSync(logP(w), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).event) } }
+		const longLog = async () => { const { w, r1 } = await sayOnce("norunLongLog", (x) => { startRow(x); dateRows(x, () => agoMs(3 * 24 * 60)); const row = logText(x); writeFileSync(logP(x), row.repeat(Math.ceil(20_000 / row.length))) })
+			const bytes = Buffer.byteLength(logText(w)); shift(w, 10); startRow(w); defectRow(w); shift(w, 4); seenOff(w); const r2 = await w.run(EVERY)
+			shift(w, 10); defectRow(w); shift(w, 4); seenOff(w); return { w, r1, r2, r3: await w.run(EVERY), bytes, rows: logText(w).split("\n").filter(Boolean).map((l) => JSON.parse(l).event) } }
 		const [long, rowAhead] = await Promise.all([longLog(), startedSinceSeen("norunStartRowAhead", -60)])
 		const [swOpen, swClosed, dUnseen, dOldStart, u13, u11, ranSince, ranBefore] = await Promise.all([shortWatches("norunShortWatches", false), shortWatches("norunShortWatchesClosed", true), unseenDeath("norunUnseenDeath", true), unseenDeath("norunStartBefore", false),
 			unrecorded("norunNoRow13h", 13), unrecorded("norunNoRow11h", 11), startedSinceSeen("norunStartedSinceSeen", 2), startedSinceSeen("norunStartedBeforeSeen", 20)])

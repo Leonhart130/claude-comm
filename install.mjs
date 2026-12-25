@@ -920,7 +920,7 @@ const GITIGNORE_BLOCK = "# claude-comm live state (regenerate with install.mjs)\
 // drifted - wake.mjs documented none of its user flags, `who --all` and `comm log` were nowhere. So this section is
 // BUILT, at every install, from each tool's own usage lines (what its --help prints) and from `comm help`, read from
 // the very files written beside it: it cannot describe a version other than the one installed. A92 gates both ends.
-const CLI_TOOLS = ["launch", "close", "reopen", "relay", "relay-due", "relay-guard", "wake", "claim", "pair", "team", "restart", "handoff", "usage", "watch"]
+const CLI_TOOLS = ["launch", "close", "reopen", "relay", "relay-due", "relay-guard", "wake", "claim", "pair", "team", "usage", "watch"]
 const usageLines = (src) => src.split("\n").filter((l) => /^ \*\s{2,}node \S*bin\/[\w-]+\.mjs/.test(l))
 	.map((l) => l.replace(/^ \*\s+/, "").replace(/^node (\.comm\/)?bin\//, "node .comm/bin/"))
 // A SETTING IS DOCUMENTED WHERE IT IS READ (work 10-31: a project could learn that thresholds exist only from a CHANGELOG
@@ -994,24 +994,15 @@ const NOTICE = (here, root) => [
 	"",
 	"A long session degrades: measured across 168 real sessions on this machine, the share of file-opens that",
 	"RE-OPEN a file already read that session rises from ~52 % to **85 %** as the context fills. Restarting is",
-	"the obvious answer and it has an obvious cost — a fresh session knows nothing — so **the handoff carries",
-	"a proof, never a summary**:",
+	"the answer, and a fresh session knows nothing: so write your handoff to a file, then relay.",
 	"",
 	"```",
-	"node .comm/bin/restart.mjs prepare --obligations <your-notes.md> \\",
-	"      --read <a file you read> --guard \"<a check; it is RUN and its output recorded>\"",
-	"node .comm/bin/handoff.mjs verify      # the FIRST thing your next session runs",
+	"node .comm/bin/relay.mjs        # after THIS turn: /clear, then your first prompt",
 	"```",
 	"",
-	"`verify` re-hashes every file the handoff pinned. **UNCHANGED means the previous session's read stands as",
-	"a verified fact about the disk; CHANGED names the one file to read again in full.** Nothing is trusted.",
-	"",
-	"It REFUSES without your obligations, and refuses an obligations file that exists but is blank: the one",
-	"section no tool can derive is exactly what a restart destroys. It arms the note that makes your next start",
-	"score as a REBOOT rather than a cold one — **and it refuses to arm that note behind a handoff that failed",
-	"or that no longer matches the disk**, because a note with nothing behind it is a trial that reads as",
-	"measured and arrives empty. It does NOT relaunch you: the launcher refuses an agent that is already alive,",
-	"and you are it. Exit first, then `node .comm/bin/launch.mjs <you> --model <model> --effort <level> --prompt \"<first turn>\"`.",
+	"Declare what a written handoff is (`\"handoff\"`, under your agent in the `\"relay\"` key of `.comm/config.json`;",
+	"`relay-guard.mjs`'s header says what can be checked). The relay is refused until it passes, and checks it again",
+	"before the `/clear`. Name in that file what your next session must read again.",
 	"",
 	"## Launching a SECOND session in the same folder — a reviewer, a helper",
 	"",
@@ -1311,10 +1302,7 @@ function write(path, content, results) {
  * bus whose print no longer matches its top note is REPORTED as exactly that: changed, with
  * nothing said about it. `--release "<label>"` stamps a new entry with the current print.
  */
-// handoff.mjs and restart.mjs joined 2026-09-10, and it is a DELIVERY change: gated by
-// test/selftest.mjs green in BOTH directions before it was made. They ship because the
-// restarts happen HERE - 53 cold starts in one field tree against 5 declared reboots.
-const BUS_FILES = ["comm.mjs", "session-registry.mjs", "wake.mjs", "claim.mjs", "launch.mjs", "close.mjs", "handoff.mjs", "restart.mjs", "who.mjs", "usage.mjs", "relay.mjs", "pair.mjs", "relay-due.mjs", "relay-guard.mjs", "team.mjs", "reopen.mjs", "watch.mjs"]
+const BUS_FILES = ["comm.mjs", "session-registry.mjs", "wake.mjs", "claim.mjs", "launch.mjs", "close.mjs", "who.mjs", "usage.mjs", "relay.mjs", "pair.mjs", "relay-due.mjs", "relay-guard.mjs", "team.mjs", "reopen.mjs", "watch.mjs"]
 const CHANGELOG = join(HERE, "CHANGELOG.md")
 function busPrint() {
 	const h = createHash("sha256")
@@ -1549,6 +1537,27 @@ for (const f of writeOrder) {
 // Last, as above, only when no sibling imports it.
 if (!writeOrder.includes("comm.mjs")) write(join(commDir, "bin", "comm.mjs"), readFileSync(join(HERE, "bin", "comm.mjs"), "utf8"), results)
 
+// RETIRED: tools this installer shipped once. A copy still in .comm/bin/ is removed ONLY if its bytes are ones this
+// installer wrote. INSTALLED.json keeps no hash per file, so these are the first 16 hex of the sha256 of every version of
+// each file in this repository's history, read from git when the four left (2026-12-25). Anything else is left and named.
+const RETIRED = {
+	"ledger.mjs": "67acaef0923399ad 6b757dedf61383b2 6c218399dcf3e321 7a15e2e8d37f80a5 80069c0f9b174658 8c5b89da3531e3e0 8dbec85f7f7e880b a7292ea8d6ea5bc6 bdabee87ea997769 c67246e2dd5bbf83 ddad36962a1a60b7 e41921adddffed8b eba42e7ef66f8832 ebd703d66a6e8b6f ffcd98984e4c9135",
+	"restart-signal.mjs": "1406b3b0c349cf4f 439ef27963c3142a 4c6f831ef7c49464 58e4653ec0226589 5902f9dbe1411117 62c730b729ec5ec8 6caa841cd4a81907 b64b2b5fc4e517ab b709f9a65569c7b9 c12e72b0cf8df04e",
+	"restart.mjs": "369d342a6593aa25 41abc28305d9be12 4af0a88e97dd072d 6043d9ad17ee11d7 6353a35c3061bb80 738dec0f2f8116de 8c0d9dea8a3fc0a7 a84d06bea6721164 f4635cc0f0e34580 fc2a487ce2b12e68",
+	"handoff.mjs": "04e2959b22cef871 1e9e60e55d346afe 2b80ef04d0eb1a98 5bff840e5506be5b 68ca6963db45b270 6d23d4222aa6bef9 951616d54b82cf49 b296ebc290b34cff c1e860121f38f3ea ff5e5f1a5d125e8d",
+}
+const retiredKept = [], retiredGone = []
+for (const [f, ours] of Object.entries(RETIRED)) {
+	const p = join(commDir, "bin", f)
+	let known = false
+	try { known = lstatSync(p).isFile() && ours.split(" ").includes(createHash("sha256").update(readFileSync(p)).digest("hex").slice(0, 16)) }
+	catch (e) { if (e.code === "ENOENT") continue }
+	if (!known) retiredKept.push(p)
+	else if (CHECK) results.drift.push(p)
+	else { unlinkSync(p); retiredGone.push(p) }
+}
+const sayKept = () => { if (retiredKept.length) console.error(`  ⚠ no longer shipped, and LEFT: not bytes this installer wrote: ${retiredKept.map((p) => p.replace(ROOT + "/", "")).join(", ")}`) }
+
 // The notice, and the channel it points at. A feedback path an agent cannot find is a
 // feedback path that does not exist, so the directory is CREATED here rather than
 // documented and hoped for - a notice naming a directory nobody made is a dangling
@@ -1696,9 +1705,7 @@ function SKILL(ids, agentRoot) {
 		"no other), and your turn's end is held until you arm the relay (*RELAY DUE*); both are silent while a relay is armed",
 		"for your session. `relay-due.mjs <agent> <transcript>` says what each would do now. Setting an `\"at\"` needs one",
 		"re-run of the installer: the hook then hears every tool, not only Bash.", "",
-		`To carry what you READ across it: \`node ${B}/restart.mjs prepare --obligations <notes.md> --read <a file you read>...\``,
-		`first, then relay with \`--guard "node ${B}/handoff.mjs verify"\`. The next session runs \`node ${B}/handoff.mjs verify\``,
-		"FIRST: UNCHANGED files stand as read, CHANGED ones are read again.", "",
+		"What you READ is not carried: name in your handoff the files your next session must read again.", "",
 		"## Closing your own window", "",
 		`After the report is written and the bell rung: \`node ${B}/close.mjs\`. It refuses a window nobody launched, and one with`,
 		"mail waiting or a claim held (`--force` overrides and records it). Otherwise it answers `close: armed`: your window",
@@ -1994,6 +2001,7 @@ try {
 if (CHECK) {
 	sayNested()
 	marks()
+	sayKept()
 	if (results.drift.length) {
 		// A MACHINE-READABLE LIST, on its own marked line (`marks()` above), because a reader that scrapes the
 		// human prose is a reader that reports whatever else happens to be shaped like it.
@@ -2042,6 +2050,8 @@ if (CHECK) {
 	console.log(`  agents:  ${Object.keys(cfg.agents).join(", ")}`)
 	console.log(`  wrote:   ${results.wrote.length} file(s)${results.ok.length ? `  (${results.ok.length} already current)` : ""}`)
 	if (current) console.log(`  version: ${label}  (print ${print})`)
+	if (retiredGone.length) console.log(`  removed: ${retiredGone.map((p) => p.replace(ROOT + "/", "")).join(", ")} - no longer shipped`)
+	sayKept()
 	// A DECLARED HANDOFF THAT CANNOT BE CHECKED is said NOW, not at 150 k when its relay refuses on it (relay-guard.mjs).
 	for (const [a, c] of Object.entries(cfg.relay || {})) {
 		const d = c && typeof c === "object" && !Array.isArray(c) ? c.handoff : undefined
