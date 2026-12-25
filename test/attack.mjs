@@ -1255,7 +1255,7 @@ const POINTER_SOURCES = (() => {
 	} catch {}
 	if (existsSync(join(PKG, "install.mjs"))) out.push("install.mjs")
 	// A negative control moved out of a tool of bin/ keeps the pointers it carried there.
-	for (const f of ["test/context-red.mjs"]) if (existsSync(join(PKG, f))) out.push(f)
+	for (const f of ["test/boot-red.mjs", "test/context-red.mjs"]) if (existsSync(join(PKG, f))) out.push(f)
 	return out
 })()
 
