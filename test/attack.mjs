@@ -18914,14 +18914,24 @@ console.log(JSON.stringify(out))
 		const h = await import("./hook-agree.mjs")
 		const bin201 = process.env.CLAUDE_COMM_HOOK_BIN || join(PKG, "hook", "target", "x86_64-unknown-linux-gnu", "release", "comm-hook")
 		const no201 = h.unbuilt(bin201), src201 = h.sourceFaults(h.crate())
+		// THE PIN: the Node code the program answers for is the one somebody read it against. Its control: one byte of usage.mjs moved, in a copy
+		const { pinFault, pinOf } = await import("../hook/build.mjs")
+		const pin201 = pinFault(PKG), moved201 = mkdtempSync(join(tmpdir(), "comm-attack-pin-"))
+		atExit(() => { try { rmSync(moved201, { recursive: true, force: true }) } catch {} })
+		mkdirSync(join(moved201, "bin"))
+		cpSync(join(PKG, "install.mjs"), join(moved201, "install.mjs"))
+		for (const f of readdirSync(join(PKG, "bin"))) if (f.endsWith(".mjs")) cpSync(join(PKG, "bin", f), join(moved201, "bin", f))
+		const same201 = pinOf(moved201) === pinOf(PKG)
+		writeFileSync(join(moved201, "bin", "usage.mjs"), readFileSync(join(PKG, "bin", "usage.mjs"), "utf8") + " ")
 		// the source's gates, and their control: one fault of each planted
 		const planted201 = h.sourceFaults({ "Cargo.lock": "[[package]]\n[[package]]\n", "src/x.rs": `unsafe { } extern "C" {}${" ".repeat(58_001)}` })
 		// the build's environment is its own: each family planted, none passes; what is not cargo's stays
 		const planted1 = ["CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_TARGET", "CARGO_PROFILE_RELEASE_LTO", "CARGO_TARGET_DIR"]
 		const env201 = (await import("../hook/build.mjs")).buildEnv(join(PKG, "hook"), { ...Object.fromEntries(planted1.map((k) => [k, "planted"])), KEPT: "1" })
 		ok201 = { builtFromThisSource: !no201, onePackageNoUnsafeNoExternOneRead: src201.length === 0, thoseGatesCanRedden: planted201.length === 4,
-			theBuildsEnvironmentIsItsOwn: env201.KEPT === "1" && planted1.every((k) => env201[k] !== "planted") }
-		lines201.push(...(no201 ? [no201] : []), ...src201)
+			theBuildsEnvironmentIsItsOwn: env201.KEPT === "1" && planted1.every((k) => env201[k] !== "planted"),
+			theNodeCodeIsTheOnePinned: !pin201, oneByteMovesThePin: same201 && pinOf(moved201) !== pinOf(PKG) }
+		lines201.push(...(pin201 ? [pin201] : []), ...(no201 ? [no201] : []), ...src201)
 		if (!no201) {
 			const { armed, whole, rows, control } = h.playTable(bin201, { controls: true })
 			const bad = rows.filter((r) => r.faults.length)
