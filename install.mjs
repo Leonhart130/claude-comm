@@ -27,9 +27,8 @@ import { randomBytes, createHash } from "node:crypto"
 import { spawnSync } from "node:child_process"
 import { oursStatus, thresholdsFor, feeds } from "./bin/usage.mjs"
 import { thresholdOf } from "./bin/relay-due.mjs"
-import { faults as handoffFaults } from "./bin/relay-guard.mjs"
+import { configFaults, handoffFaults } from "./bin/config.mjs"
 import { teamFaults, findRoot } from "./bin/comm.mjs"
-import { configFaults } from "./bin/team.mjs"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 // THE ARGUMENTS (review root-spelling-1 N10; review flag-root-1 B1, S1-S3; CHECK-fix1 CS1, CS3, CN4). The root USED to be argv[2] whatever
@@ -1304,7 +1303,7 @@ function write(path, content, results) {
  * bus whose print no longer matches its top note is REPORTED as exactly that: changed, with
  * nothing said about it. `--release "<label>"` stamps a new entry with the current print.
  */
-const BUS_FILES = ["comm.mjs", "session-registry.mjs", "wake.mjs", "claim.mjs", "launch.mjs", "close.mjs", "who.mjs", "usage.mjs", "relay.mjs", "relay-due.mjs", "relay-guard.mjs", "team.mjs", "reopen.mjs", "watch.mjs"]
+const BUS_FILES = ["comm.mjs", "session-registry.mjs", "wake.mjs", "claim.mjs", "launch.mjs", "close.mjs", "who.mjs", "usage.mjs", "relay.mjs", "relay-due.mjs", "relay-guard.mjs", "config.mjs", "team.mjs", "reopen.mjs", "watch.mjs"]
 const CHANGELOG = join(HERE, "CHANGELOG.md")
 function busPrint() {
 	const h = createHash("sha256")

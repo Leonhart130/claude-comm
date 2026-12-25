@@ -55,11 +55,10 @@ import { startTimeOf, bootId, processState } from "./session-registry.mjs"
 import { thresholdsFor, usagePath, MAX_AGE_MS } from "./usage.mjs"
 import { ASKED, teams, findRoot, loadConfig } from "./comm.mjs"
 import { availableMb, callerOf } from "./team.mjs"
+import { watchFaults } from "./config.mjs"
 
 const HERE = fileURLToPath(import.meta.url)
 const COMM = join(dirname(HERE), "comm.mjs")
-const KEYS = ["tasks", "stuckMin", "leave", "memoryMb", "unreadMin", "letters", "repeatMin", "keepAliveS", "note"]
-const NUMS = ["stuckMin", "memoryMb", "unreadMin", "repeatMin", "keepAliveS"]
 const DEFAULT_REPEAT_MIN = 30
 const LOG_LINES = 500
 const UNSEEN_MS = 3 * 60_000          // an agent seen unreadable / not running this long, with a request open, is a cause
@@ -87,31 +86,6 @@ const minutes = (ms) => Math.max(0, Math.round(ms / 60000))
 const folderOf = (root, f) => (isAbsolute(f) ? f : resolve(root, f))
 
 // ── the settings ───────────────────────────────────────────────────────────────────────────────────────────────────
-/** The faults of cfg.watch, each one sentence; [] when it can be run. An agent named in "leave" must be on cfg.agents. */
-export function faults(cfg) {
-	const w = cfg && cfg.watch
-	if (w === undefined) return ['.comm/config.json has no "watch"']
-	if (!isObj(w)) return ['"watch" is not an object']
-	const out = Object.keys(w).filter((k) => !KEYS.includes(k)).map((k) => `"watch" has ${JSON.stringify(k)}: only ${KEYS.join(", ")} are read, and a misspelt one would watch without it`)
-	for (const k of NUMS) if (own(w, k) && !(typeof w[k] === "number" && Number.isFinite(w[k]) && w[k] > 0)) out.push(`"watch" "${k}" must be a number above 0, it is ${JSON.stringify(w[k])}`)
-	if (own(w, "tasks") && !(typeof w.tasks === "string" && w.tasks.trim())) out.push(`"watch" "tasks" must be a path, it is ${JSON.stringify(w.tasks)}`)
-	if (own(w, "note") && typeof w.note !== "string") out.push(`"watch" "note" must be text, it is ${JSON.stringify(w.note)}`)
-	// a request is recorded only in a project with "teams" (comm.mjs `send`), and a faulty "teams" is no teams: stuckMin would be accepted and its requests never seen (as "reopen" needs "caps")
-	if (own(w, "stuckMin") && !teams(cfg)) out.push(`"watch" "stuckMin" needs a valid "teams": an open request is recorded only in a project with teams, and a faulty "teams" is no teams, so a request could never be seen`)
-	if (own(w, "letters")) {
-		if (!Array.isArray(w.letters) || !w.letters.length || !w.letters.every((f) => typeof f === "string" && f.trim())) out.push(`"watch" "letters" must be a list of folders (from the project root, or absolute), it is ${JSON.stringify(w.letters)}`)
-		else if (!own(w, "unreadMin")) out.push('"watch" "letters" needs "unreadMin": a letter is said once it is older than that')
-	}
-	if (own(w, "leave")) {
-		if (!isObj(w.leave)) out.push('"watch" "leave" must be an object {"<agent>": "YYYY-MM-DD"}')
-		else for (const [a, d] of Object.entries(w.leave)) {
-			if (!own(cfg.agents, a)) out.push(`"watch" "leave" names '${a}', who is not on the roster (${Object.keys(cfg.agents || {}).join(", ")})`)
-			const m = typeof d === "string" && /^(\d{4})-(\d{2})-(\d{2})$/.exec(d), t = m && new Date(+m[1], +m[2] - 1, +m[3])
-			if (!m || t.getFullYear() !== +m[1] || t.getMonth() !== +m[2] - 1 || t.getDate() !== +m[3]) out.push(`"watch" "leave" '${a}': ${JSON.stringify(d)} is not a day YYYY-MM-DD`)
-		}
-	}
-	return out
-}
 /** Which sources are on for `me`; none = the process would never end. */
 const sourcesOn = (cfg, me) => [own(cfg.watch, "tasks") && me === cfg.leader && "tasks", own(cfg.watch, "letters") && me === cfg.leader && "letters", own(cfg.watch, "stuckMin") && "agents", own(cfg.watch, "unreadMin") && "mail", own(cfg.watch, "memoryMb") && "memory",
 	own(cfg.watch, "keepAliveS") && "keep-alive", Object.keys(thresholdsFor(cfg.usage, me)).length && "usage"].filter(Boolean)
@@ -419,7 +393,7 @@ export function readWatch(root, agent) {
  *  what `tasksCauses` itself answers (the function the watch calls: due tasks AND bad rows; never a second reading of the file) or { code } when it cannot. A tasks path that is not a file is never read (a FIFO would be waited on). */
 export function watchLook(root, cfg, withTasks = false) {
 	if (!isObj(cfg) || !own(cfg, "watch")) return null
-	const out = { agent: cfg.leader, faults: faults(cfg), lock: null }
+	const out = { agent: cfg.leader, faults: watchFaults(cfg), lock: null }
 	if (!isObj(cfg.agents)) { out.faults.unshift('the config has no "agents"'); return out }   // `readCfg` refuses it too
 	try { named(cfg.leader) } catch (e) { out.faults.unshift(`"leader": ${e.message}`); return out }
 	if (!own(cfg.agents, cfg.leader)) { out.faults.unshift(`"leader": '${cfg.leader}' is not on the roster (${Object.keys(cfg.agents).join(", ")})`); return out }   // its lock is not the one a watch started here would take
@@ -518,7 +492,7 @@ if (isEntry) {
 	let cfg
 	try { cfg = readCfg() } catch (e) { die(`${e.message} - nothing was done`) }
 	if (cfg.watch === undefined) die(`.comm/config.json has no "watch", so nothing is watched. Write one, for instance:\n  ${WRITE_THIS}\nnothing was done`)
-	const f0 = faults(cfg)
+	const f0 = watchFaults(cfg)
 	if (f0.length) die(`.comm/config.json: ${f0.join("; ")} - nothing was done`)
 
 	// WHO IT IS comes from the session above it (team.mjs's callerOf: a session a session started is refused), never from an argument.
@@ -623,7 +597,7 @@ if (isEntry) {
 		let nc = null
 		try { nc = readCfg(); fails.config = 0; read.add("config") } catch (e) { fails.config = (fails.config || 0) + 1; if (fails.config >= 2) causes.push(fault("config", e)) }
 		if (nc) {
-			const bad = faults(nc)
+			const bad = watchFaults(nc)
 			if (bad.length) return finish(4, [{ kind: "BAD SETTING", thing: bad.join("; "), since: null }], { extra: { source: "config", error: "setting" } })
 			if (!sourcesOn(nc, me).length) return finish(4, [{ kind: "BAD SETTING", thing: "every source is off now: the watch would never end", since: null }], { extra: { source: "config", error: "setting" } })
 			c = nc

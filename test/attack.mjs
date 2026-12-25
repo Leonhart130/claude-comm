@@ -1925,10 +1925,11 @@ const POINTER_SOURCES = (() => {
 	writeFileSync(join(bare107, "R.md"), "## Done\n")
 	const bareIsGit = spawnSync("git", ["-C", bare107, "rev-parse", "--git-dir"], { encoding: "utf8" }).status === 0
 	const RG = await import(pathToFileURL(join(PKG, "bin", "relay-guard.mjs")).href)
+	const CF = await import(pathToFileURL(join(PKG, "bin", "config.mjs")).href)
 	const RD = await import(pathToFileURL(join(PKG, "bin", "relay-due.mjs")).href)
 	const run = (d, dir = r107) => { const r = RG.checks(d, dir); return { all: r.every((x) => x.ok), bad: r.filter((x) => !x.ok).map((x) => x.check), r } }
 	const only = (x, name, re = /./) => !x.all && x.bad.length === 1 && x.bad[0] === name && re.test(x.r.find((y) => y.check === name).says)
-	const F = (d) => RG.faults(d).join(" | ")
+	const F = (d) => CF.handoffFaults(d).join(" | ")
 	const cli = (agent, cwd = r107) => spawnSync(process.execPath, [join(r107, ".comm", "bin", "relay-guard.mjs"), ...(agent ? ["--agent", agent] : [])],
 		{ cwd, encoding: "utf8", env: { ...process.env, CLAUDE_COMM_AGENT: "" } })
 	const cG = cli("leader"), cEx = cli("ex"), cBad = cli("bad"), cNone = cli("none"), cSelf = cli(null, join(r107, "ex"))
@@ -4423,7 +4424,7 @@ const POINTER_SOURCES = (() => {
 	// `--print` resolves the caller's kitty window since review #10 A2, so it now needs
 	// wake.mjs and session-registry.mjs beside it. That is a REAL new dependency of the
 	// checking mode, and this arm going red is how it announced itself.
-	for (const f of ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "wake.mjs", "session-registry.mjs"])
+	for (const f of ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "config.mjs", "wake.mjs", "session-registry.mjs"])
 		cpSync(join(PKG, "bin", f), join(r46, ".comm", "bin", f))
 	const L = join(r46, ".comm", "bin", "launch.mjs")
 	// Every call carries a tier: since 2026-09-13 a launch without one REFUSES (A57), and without the
@@ -4891,7 +4892,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	mkdirSync(join(r50, "db"), { recursive: true })
 	writeFileSync(join(r50, ".comm", "config.json"),
 		JSON.stringify({ leader: "leader", agents: { leader: ".", db: "db" } }))
-	for (const f of ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
+	for (const f of ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "config.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
 		cpSync(join(PKG, "bin", f), join(r50, ".comm", "bin", f))
 	const L50 = join(r50, ".comm", "bin", "launch.mjs")
 	// the tier every launch must now carry (A57) — without it each case below refuses for the missing tier
@@ -5040,7 +5041,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	mkdirSync(join(r51, "db"), { recursive: true })
 	writeFileSync(join(r51, ".comm", "config.json"),
 		JSON.stringify({ leader: "leader", agents: { leader: ".", db: "db" } }))
-	for (const f of ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
+	for (const f of ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "config.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
 		cpSync(join(PKG, "bin", f), join(r51, ".comm", "bin", f))
 	const C51 = join(r51, ".comm", "bin", "close.mjs")
 
@@ -5214,7 +5215,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	mkdirSync(join(r87, ".comm", "bin"), { recursive: true })
 	mkdirSync(join(r87, "db"), { recursive: true })
 	writeFileSync(join(r87, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", db: "db" } }))
-	for (const f of ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
+	for (const f of ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "config.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
 		cpSync(join(PKG, "bin", f), join(r87, ".comm", "bin", f))
 	const C87 = join(r87, ".comm", "bin", "close.mjs"), B87 = join(r87, ".comm", "bin", "comm.mjs")
 	writeFileSync(join(r87, "db", "DONE.md"), "done\n")
@@ -5376,7 +5377,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	mkdirSync(join(r89, ".comm", "bin"), { recursive: true })
 	for (const k of SC) mkdirSync(join(r89, k), { recursive: true })
 	writeFileSync(join(r89, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", ...Object.fromEntries(SC.map((k) => [k, k])) } }))
-	for (const f of ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
+	for (const f of ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "config.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
 		cpSync(join(PKG, "bin", f), join(r89, ".comm", "bin", f))
 	const C89 = join(r89, ".comm", "bin", "close.mjs"), rt89 = join(r89, "runtime")
 	const fake89 = join(r89, "claude")
@@ -5512,7 +5513,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 			: k === "declared" ? { say: say(k), handoff: { file: "HANDOFF.md", has: "^written$" } }
 			: k === "declaredStale" ? { say: say(k), handoff: { file: "HANDOFF.md", has: "^OÙ J'EN SUIS$" } }
 			: { say: say(k), guard: "test -f HANDOFF.md" }])) }))
-	for (const f of ["comm.mjs", "who.mjs", "relay.mjs", "wake.mjs", "session-registry.mjs", "relay-guard.mjs"]) cpSync(join(PKG, "bin", f), join(r95, ".comm", "bin", f))
+	for (const f of ["comm.mjs", "who.mjs", "relay.mjs", "wake.mjs", "session-registry.mjs", "relay-guard.mjs", "config.mjs"]) cpSync(join(PKG, "bin", f), join(r95, ".comm", "bin", f))
 	// `mail`: one message waits in its inbox at the arming - the only thing it has that `nominal` has not
 	mkdirSync(join(r95, ".comm", "inbox", "mail"), { recursive: true })
 	writeFileSync(join(r95, ".comm", "inbox", "mail", "a95-mail.json"), JSON.stringify({ id: "a95-mail", from: "leader", to: "mail", ref: "HANDOFF.md", kind: "fyi" }))
@@ -8971,7 +8972,7 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 		const backdate = (a, ms) => { const d = join(P2.r, ".comm", "inbox", a); for (const f of readdirSync(d).filter((n) => n.endsWith(".json"))) { const m = JSON.parse(readFileSync(join(d, f), "utf8")); writeFileSync(join(d, f), JSON.stringify({ ...m, ts: new Date(Date.parse(m.ts) - ms).toISOString() })) } }
 		const writeRec = (o) => { mkdirSync(join(P2.r, ".comm", "reopen"), { recursive: true }); writeFileSync(join(P2.r, ".comm", "reopen", "chiefA.json"), JSON.stringify({ agent: "chiefA", ...o })) }
 		const hm = (t) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` }
-		const tm132 = await import(pathToFileURL(P2.bin("team.mjs")).href)
+		const cf132 = await import(pathToFileURL(P2.bin("config.mjs")).href)
 		const tag132 = createHash("sha1").update(P2.r).digest("hex").slice(0, 4)
 
 		// young: the hook opens nothing, arms ONE timer, exactly, and the sender is told it waits - from the next hook
@@ -9134,7 +9135,7 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 		// a bad entry drops itself, the good ones hold - and the sender is told what the gather does (both reviews)
 		const nf = G({ now: ["nudge", "fyi"] })
 		reset132(nf); const sentNf = send2("boss", "chiefA"); fireG("e1"); drain()
-		ok132.nowKeepsItsGoodEntries = JSON.stringify(tm132.gatherOf(nf, "chiefA").now) === '["nudge"]' && tm132.configFaults(nf).some((f) => /"now" holds "fyi", which is not .*: dropped, the rest holds/.test(f))
+		ok132.nowKeepsItsGoodEntries = JSON.stringify(cf132.gatherOf(nf, "chiefA").now) === '["nudge"]' && cf132.configFaults(nf).some((f) => /"now" holds "fyi", which is not .*: dropped, the rest holds/.test(f))
 			&& fkLaunches().length === 1 && sdCalls().length === 0 && /"reopen" opens it at this project's next hook/.test(sentNf.stdout)
 
 		// no timer to be had: it opens at once, and the record says why
@@ -9142,41 +9143,41 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 		ok132.noTimerOpensAtOnce = sdCalls().length === 1 && fkLaunches().length === 1 && /systemd-run exit 1: Failed to connect to bus/.test(rec2("chiefA").gather_skipped || "")
 
 		// a typo is said and refuses nobody, its default holding; an unknown key still refuses (the list grew by two names, it did not open)
-		const bad = G({ gatherMs: "20m", now: "blocked" }), fl = tm132.configFaults(bad)
+		const bad = G({ gatherMs: "20m", now: "blocked" }), fl = cf132.configFaults(bad)
 		ok132.aTypoIsSaidAndRefusesNobody = fl.some((f) => /"gatherMs" must be a whole number of ms up to 3600000 \(1 h\), it is "20m": it opens at once/.test(f)) && fl.some((f) => /"now" must be a list of .*, it is "blocked": \["blocked"\] holds/.test(f))
-			&& !tm132.reopenFaults(bad, "chiefA").length && tm132.gatherOf(bad, "chiefA").ms === 0 && JSON.stringify(tm132.gatherOf(bad, "chiefA").now) === '["blocked"]'
+			&& !cf132.reopenFaults(bad, "chiefA").length && cf132.gatherOf(bad, "chiefA").ms === 0 && JSON.stringify(cf132.gatherOf(bad, "chiefA").now) === '["blocked"]'
 		reset132(bad); send2("boss", "chiefA"); fireG("e1"); drain()
 		ok132.andItOpensAtOnce = fkLaunches().length === 1 && sdCalls().length === 0
-		ok132.anUnknownKeyStillRefuses = tm132.reopenFaults(G({ gatherMS: 5 }), "chiefA").some((f) => /has "gatherMS"/.test(f)) && tm132.reopenFaults(G({ now: ["fyi"] }), "chiefA").length === 0
+		ok132.anUnknownKeyStillRefuses = cf132.reopenFaults(G({ gatherMS: 5 }), "chiefA").some((f) => /has "gatherMS"/.test(f)) && cf132.reopenFaults(G({ now: ["fyi"] }), "chiefA").length === 0
 		// an hour at most, whole ms; 0 is no gather and no typo (MU7, both reviews' F8/F9)
-		const gm = (v) => tm132.gatherOf(G({ gatherMs: v }), "chiefA")
+		const gm = (v) => cf132.gatherOf(G({ gatherMs: v }), "chiefA")
 		ok132.anHourAtMostWholeMs = gm(3600000).ms === 3600000 && !gm(3600000).said.length && gm(3600001).ms === 0 && gm(3600001).said.length === 1 && gm(600000.5).ms === 0 && gm(8.64e15).ms === 0
 			&& gm(0).ms === 0 && !gm(0).said.length
 		// comm send's line and the gather decide alike: the same configs through both (comm.mjs copies the two tests, A22 having no room for one)
 		const agree = [["600000", "nudge"], [3600001, "nudge"], [3600000, "nudge"], [600000.5, "nudge"], [90000, "nudge"], [600000, "done"], [600000, "blocked"], [0, "nudge"]].map(([v, kind]) => {
-			const c = G({ gatherMs: v }); reset132(c); const s = send2("boss", "chiefA", kind).stdout, g = tm132.gatherOf(c, "chiefA"), within = g.ms > 0 && !g.now.includes(kind)
+			const c = G({ gatherMs: v }); reset132(c); const s = send2("boss", "chiefA", kind).stdout, g = cf132.gatherOf(c, "chiefA"), within = g.ms > 0 && !g.now.includes(kind)
 			return within ? s.includes(`"reopen" opens it within ${Math.ceil(g.ms / 60000)} min of this project's next hook`) : /"reopen" opens it at this project's next hook/.test(s)
 		})
 		ok132.theSenderLineAgreesWithTheGather = agree.every(Boolean)
 		// WHERE THEY MAY DIFFER (a typo in "now", a threshold: comm.mjs holds neither rule, A22), comm's line is still a BOUND: "at" only when it opens
 		// at once, "within N" never short of the gather (round 2 F6: "within 30" for a gather of 20 at most - true, not the same rule)
 		const bound = [[G({ now: ["Blocked"] }), "blocked"], [G({ now: ["Blocked"] }), "nudge"], [{ ...G({ gatherMs: 1800000 }), usage: { session: 90, statusLine: true } }, "nudge"], [{ ...G({ gatherMs: 1800000 }), usage: { agents: { chiefA: { week: 90 } }, statusLine: true } }, "nudge"]].map(([c, kind]) => {
-			reset132(c); const s = send2("boss", "chiefA", kind).stdout, g = tm132.gatherOf(c, "chiefA"), within = g.ms > 0 && !g.now.includes(kind), n = Number((s.match(/opens it within (\d+) min of this project's next hook/) || [])[1])
+			reset132(c); const s = send2("boss", "chiefA", kind).stdout, g = cf132.gatherOf(c, "chiefA"), within = g.ms > 0 && !g.now.includes(kind), n = Number((s.match(/opens it within (\d+) min of this project's next hook/) || [])[1])
 			return /"reopen" opens it at this project's next hook/.test(s) ? !within : n > 0 && n * 60000 >= g.ms
 		})
 		ok132.theSenderLineIsABoundWhereTheyDiffer = bound.every(Boolean)
 		// a typo that EMPTIES "now" leaves the default, not none (round 2 F4, its L4: a blocked gathered); [] stays [] - nothing opens at once
-		const nb = G({ now: ["Blocked"] }), gNb = tm132.gatherOf(nb, "chiefA")
+		const nb = G({ now: ["Blocked"] }), gNb = cf132.gatherOf(nb, "chiefA")
 		reset132(nb); send2("boss", "chiefA", "blocked"); fireG("e1"); drain()
 		ok132.aTypoEmptyingNowKeepsTheDefault = JSON.stringify(gNb.now) === '["blocked"]' && gNb.said.some((x) => /with none left \["blocked"\] holds/.test(x)) && fkLaunches().length === 1 && sdCalls().length === 0
-			&& JSON.stringify(tm132.gatherOf(G({ now: [] }), "chiefA").now) === "[]"
+			&& JSON.stringify(cf132.gatherOf(G({ now: [] }), "chiefA").now) === "[]"
 
 		// under a usage threshold, its own or the project's, week or session: 20 min at most, said; another agent's threshold is not this one's (MU12)
 		const U = (usage) => ({ ...G({ gatherMs: 1800000 }), usage })
-		ok132.underAThresholdTwentyMinAtMost = tm132.gatherOf(U({ week: 95, statusLine: true }), "chiefA").ms === 1200000 && tm132.gatherOf(U({ agents: { chiefA: { week: 90 } }, statusLine: true }), "chiefA").ms === 1200000
-			&& tm132.gatherOf(U({ session: 90, statusLine: true }), "chiefA").ms === 1200000 && tm132.gatherOf(U({ agents: { chiefA: { session: 90 } }, statusLine: true }), "chiefA").ms === 1200000
-			&& tm132.configFaults(U({ week: 95, statusLine: true })).some((f) => /"gatherMs" is 30 min and 'chiefA' has a usage threshold.*gathers 20 min at most/.test(f))
-			&& tm132.gatherOf(U({ agents: { x1: { week: 90 } }, statusLine: true }), "chiefA").ms === 1800000 && tm132.gatherOf(U(undefined), "chiefA").ms === 1800000
+		ok132.underAThresholdTwentyMinAtMost = cf132.gatherOf(U({ week: 95, statusLine: true }), "chiefA").ms === 1200000 && cf132.gatherOf(U({ agents: { chiefA: { week: 90 } }, statusLine: true }), "chiefA").ms === 1200000
+			&& cf132.gatherOf(U({ session: 90, statusLine: true }), "chiefA").ms === 1200000 && cf132.gatherOf(U({ agents: { chiefA: { session: 90 } }, statusLine: true }), "chiefA").ms === 1200000
+			&& cf132.configFaults(U({ week: 95, statusLine: true })).some((f) => /"gatherMs" is 30 min and 'chiefA' has a usage threshold.*gathers 20 min at most/.test(f))
+			&& cf132.gatherOf(U({ agents: { x1: { week: 90 } }, statusLine: true }), "chiefA").ms === 1800000 && cf132.gatherOf(U(undefined), "chiefA").ms === 1800000
 		reset132(U({ week: 95, statusLine: true })); reading(0); send2("boss", "chiefA"); fireG("e1"); drain()
 		const act10 = parseInt(flag(sdCalls()[0], "--on-active="), 10)
 		ok132.andTheTimerIsTwentyMin = sdCalls().length === 1 && act10 > 1190000 && act10 <= 1200000 && fkLaunches().length === 0
@@ -13726,7 +13727,7 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	mkdirSync(join(r53, "db"), { recursive: true })
 	writeFileSync(join(r53, ".comm", "config.json"),
 		JSON.stringify({ leader: "leader", agents: { leader: ".", db: "db" } }))
-	for (const f of ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
+	for (const f of ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "config.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
 		cpSync(join(PKG, "bin", f), join(r53, ".comm", "bin", f))
 	const L53 = join(r53, ".comm", "bin", "launch.mjs")
 	// the tier every launch must now carry (A57) — without it each case below refuses for the missing tier
@@ -13836,7 +13837,7 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	mkdirSync(join(r57, "db"), { recursive: true })
 	writeFileSync(join(r57, ".comm", "config.json"),
 		JSON.stringify({ leader: "leader", agents: { leader: ".", db: "db" } }))
-	for (const f of ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
+	for (const f of ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "config.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
 		cpSync(join(PKG, "bin", f), join(r57, ".comm", "bin", f))
 	const L57 = join(r57, ".comm", "bin", "launch.mjs")
 	const bin57 = join(r57, "fakebin")
@@ -13916,7 +13917,7 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	const GOOD106 = { args: ["--channels", "plugin:t@x"], env: { T_STATE_DIR: "/a b/c" } }
 	const cfg106 = (db) => writeFileSync(join(r106, ".comm", "config.json"),
 		JSON.stringify({ leader: "leader", agents: { leader: ".", db: "db", app: "app" }, launch: { db } }))
-	for (const f of ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
+	for (const f of ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "config.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
 		cpSync(join(PKG, "bin", f), join(r106, ".comm", "bin", f))
 	const L106 = join(r106, ".comm", "bin", "launch.mjs"), bin106 = join(r106, "fakebin"), argv106 = join(r106, "argv.txt"), envf106 = join(r106, "env.txt")
 	mkdirSync(bin106, { recursive: true })
@@ -16880,7 +16881,7 @@ console.log(JSON.stringify(out))
 	const tickOf = (pid) => { const s = readFileSync(`/proc/${pid}/stat`, "utf8"); return s.slice(s.lastIndexOf(") ") + 2).split(" ")[19] }
 	const BASE_ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(KITTY_|CLAUDE|COMM_)/.test(k)))
 	const MIN = 60_000
-	const WATCH_FILES = ["comm", "who", "team", "usage", "session-registry", "watch"]
+	const WATCH_FILES = ["comm", "who", "team", "usage", "session-registry", "watch", "config"]
 
 	/** A throwaway project: leader at the root, `app` and `exp`; the watch's own config (null: no "watch" at all); a copy of the bus; a fake home and runtime. */
 	const world = (label, watch, extra = {}) => {

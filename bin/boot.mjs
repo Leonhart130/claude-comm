@@ -49,7 +49,7 @@ import { record as registryRecord, lookup as registryLookup, registryDir, sessio
 let teamFaults = () => []
 try { ({ teamFaults } = await import(new URL("comm.mjs", import.meta.url).href)) } catch {}
 let configFaults = () => []
-try { ({ configFaults } = await import(new URL("team.mjs", import.meta.url).href)) } catch {}
+try { ({ configFaults } = await import(new URL("config.mjs", import.meta.url).href)) } catch {}
 
 const ARGV = process.argv.slice(2)
 const has = (f) => ARGV.includes(f)

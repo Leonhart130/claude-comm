@@ -30,26 +30,7 @@ import { join, dirname, resolve } from "node:path"
 import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { findRoot, loadConfig } from "./comm.mjs"
-
-const KEYS = ["file", "has", "first", "written", "committed", "clean", "how"]
-
-/** The faults of a declaration, [] when it can be checked. */
-export function faults(d) {
-	if (!d || typeof d !== "object" || Array.isArray(d)) return [`"handoff" must be an object such as {"file": "notes/BOARD.md"}`]
-	const f = [], rx = (k, v) => { if (typeof v !== "string" || !v) return f.push(`"${k}" must be a non-empty regex string`); try { new RegExp(v, "m") } catch (e) { f.push(`"${k}" is not a regex: ${e.message}`) } }
-	for (const k of Object.keys(d)) if (!KEYS.includes(k)) f.push(`unknown key "${k}" (known: ${KEYS.join(", ")})`)
-	if (typeof d.file !== "string" || !d.file.trim()) f.push(`"file" is required: the handoff's path, from the agent's folder`)
-	if ("has" in d) rx("has", d.has)
-	if ("first" in d) {
-		if (!d.first || typeof d.first !== "object" || Array.isArray(d.first)) f.push(`"first" must be {"of": "<regex>", "is": "<regex>"}`)
-		else { for (const k of Object.keys(d.first)) if (k !== "of" && k !== "is") f.push(`unknown key "first.${k}" (known: of, is)`); rx("first.of", d.first.of); rx("first.is", d.first.is) }
-	}
-	for (const k of ["written", "committed"]) if (k in d && !(Number.isFinite(d[k]) && d[k] > 0)) f.push(`"${k}" must be a number of minutes above 0`)
-	if ("clean" in d && !(Array.isArray(d.clean) && d.clean.length && d.clean.every((p) => typeof p === "string" && p.trim())))
-		f.push(`"clean" must be a list of git paths, such as ["notes", "CLAUDE.md"]`)
-	if ("how" in d && (typeof d.how !== "string" || !d.how.trim() || /[\r\n]/.test(d.how) || d.how.length > 200)) f.push(`"how" must be one line of at most 200 characters`)
-	return f
-}
+import { handoffFaults } from "./config.mjs"
 
 /** The declaration for `agent`, or undefined. */
 export const declared = (cfg, agent) => { const c = cfg && cfg.relay && cfg.relay[agent]; return c && typeof c === "object" && !Array.isArray(c) ? c.handoff : undefined }
@@ -126,7 +107,7 @@ if (isEntry) {
 	const d = declared(cfg, agent)
 	if (d === undefined) die(`no "handoff" for '${agent}' in .comm/config.json "relay" - declare one, such as\n` +
 		`    "relay": {"${agent}": {"handoff": {"file": "notes/BOARD.md", "committed": 30}}}`)
-	const f = faults(d)
+	const f = handoffFaults(d)
 	if (f.length) die(`the "handoff" of '${agent}' cannot be checked:\n  · ${f.join("\n  · ")}`)
 	const res = checks(d, resolve(root, cfg.agents[agent] || "."))
 	const bad = res.filter((r) => !r.ok)
