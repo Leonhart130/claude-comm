@@ -45,11 +45,9 @@ import { fileURLToPath } from "node:url"
 import { execFileSync, spawnSync, spawn } from "node:child_process"
 import { createHash, randomBytes } from "node:crypto"
 import { record as registryRecord, lookup as registryLookup, registryDir, sessionPid, startTimeOf, bootId, processState } from "./session-registry.mjs"
-// NOT AT LINK TIME: boot is what diagnoses this file. A static import of a broken comm.mjs killed boot before its first row, and the session hook hides that.
-let teamFaults = () => []
-try { ({ teamFaults } = await import(new URL("comm.mjs", import.meta.url).href)) } catch {}
-let allFaults = () => []
-try { ({ allFaults } = await import(new URL("config.mjs", import.meta.url).href)) } catch {}
+// NOT AT LINK TIME: boot is what diagnoses these files. A static import of a broken comm.mjs killed boot before its first row, and the session hook hides that.
+let loadConfig = null, allFaults = null
+try { ({ loadConfig } = await import(new URL("comm.mjs", import.meta.url).href)); ({ allFaults } = await import(new URL("config.mjs", import.meta.url).href)) } catch {}
 
 const ARGV = process.argv.slice(2)
 const has = (f) => ARGV.includes(f)
@@ -1516,11 +1514,14 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		const chk = spawnSync("node", [join(ROOT, "install.mjs"), p, "--check"], { encoding: "utf8", timeout: CHECK_MS, killSignal: "SIGKILL" })
 		const unanswered = timedOut(chk)   // CHECK-fix1 B1: no answer is not drift, and not "in sync": its own words and cause below
 		const drift = chk.status !== 0 && !unanswered, awayF = nestedOf(chk.stdout)   // roster folders that are not its agent (section 1b)
-		// One fault in "teams" is no team (comm.mjs): a project that believes it has them must not read green.
-		const teamsWrong = (() => { try { return teamFaults(JSON.parse(readDoc(join(p, ".comm", "config.json"), "utf8"))) } catch { return [] } })()
-		// A misspelt "caps" refuses every launch there, a misspelt "reopen" is a Monday lost: said here too, before the night finds it.
-		// "teams" and the watch's refusals have their own words in this row, so each is said once
-		const configWrong = (() => { try { return allFaults(JSON.parse(readDoc(join(p, ".comm", "config.json"), "utf8"))).filter((f) => f.key !== "teams" && f.refuses !== "watch").map((f) => f.says) } catch { return [] } })()
+		// ITS SETTINGS, by config.mjs's table: one fault in "teams" is no team, a misspelt "caps" refuses every launch there, a misspelt "reopen" is a
+		// Monday lost. A file that cannot be read is `comm who`'s to say, below, and the watch's refusals have their own words in this row (A198).
+		const configWrong = (() => {
+			if (!allFaults) return ["its settings were NOT judged: bin/config.mjs of this repo did not load"]
+			let c
+			try { c = loadConfig(p) } catch { return [] }
+			return allFaults(c).filter((f) => f.refuses !== "watch").map((f) => f.says)
+		})()
 		// NAME WHAT DRIFTED. This row printed "HOOK DRIFT" for any non-zero exit, and on
 		// 2026-09-04 it said exactly that when what had actually changed was the field
 		// project's `.gitignore` - its owner had just put the repo under git and dropped the
@@ -1729,8 +1730,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 			unanswered ? `\`install --check\` did not answer in ${CHECK_MS / 1000} s - hook drift NOT known (a file it reads may not be a regular file)`
 				: drift ? ([drifted.length && `DRIFT: ${drifted.join(", ")}`, awayF.length && nestedSaid(awayF)].filter(Boolean).join(" - ") || `install --check refused (exit ${chk.status})`)
 				: "hooks in sync",
-			...(teamsWrong.length ? [`⚠ "teams" IGNORED, so a star: ${teamsWrong[0]}`] : []),
-			...(configWrong.length ? [`⚠ ${configWrong[0]}`] : []),
+			...(configWrong.length ? [`⚠ ${configWrong[0]}${configWrong.length > 1 ? ` (and ${configWrong.length - 1} more: \`node .comm/bin/config.mjs\` there)` : ""}`] : []),
 			...(watchRow ? [watchRow.text.startsWith("◦") ? watchRow.text : `◦ watch: ${watchRow.text}`] : []),
 			busSaid,
 			!pending ? "0 pending"
@@ -1776,8 +1776,8 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 			unannouncedStranded.length > 0 && `stranded-untold:${about(newUntold)}`,
 			shared.length > 0 && `shared-inbox:${about(shared)}`,
 			claimsBad && `claim:${claimDirBad ? "unreadable" : about(claims.filter((c) => c.state !== "held" && !namedClaim(c)).map((c) => `${c.resource}=${c.state}`))}`,
-			dormantBad && "fields-unreadable", awake && "dormant-awake", teamsWrong.length > 0 && "teams-ignored", configWrong.length > 0 && "config-fault"].filter(Boolean)
-		row(`field:${name}`, drift || busStale !== false ? RED : unanswered || mailStuck || whoSilent || inboxBad.length > 0 || claimsBad || shared.length > 0 || dormantBad || awake || teamsWrong.length || configWrong.length ? WARN : OK,
+			dormantBad && "fields-unreadable", awake && "dormant-awake", configWrong.length > 0 && "config-fault"].filter(Boolean)
+		row(`field:${name}`, drift || busStale !== false ? RED : unanswered || mailStuck || whoSilent || inboxBad.length > 0 || claimsBad || shared.length > 0 || dormantBad || awake || configWrong.length ? WARN : OK,
 			bits.join(" - "), causes, { letters: busAnswered && !asleep ? [...untoldLetters, ...claims.filter((c) => c.state === "gone").map(claimId)] : null })
 	}
 }

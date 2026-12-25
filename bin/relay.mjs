@@ -80,6 +80,7 @@ import { spawnSync, spawn } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import { fileURLToPath } from "node:url"
 import { findRoot, loadConfig } from "./comm.mjs"
+import { sayFault } from "./config.mjs"
 
 // --help: this header's usage lines and NOTHING else - no window, no mail, no write (A92). The field's .comm/README.md is
 // generated from the same lines, so the two cannot disagree (the owner, 2026-10-24: docs every user can trust are current).
@@ -889,12 +890,8 @@ const guards = [...all("--guard"), ...confGuards, ...declGuard]
 const cfgFile = join(root, ".comm", "config.json")
 if (!say || !say.trim()) die(`no first prompt for '${agent}': pass --say "<what the fresh session is told first>", or add it once to ${cfgFile}:\n` +
 	`    "relay": {"${agent}": "${agent === (cfg.leader || "leader") ? "hey leader expert" : "<the sentence that resumes this agent's work>"}"}`)
-if (/[\r\n]/.test(say)) die(`the first prompt must be ONE line: a newline typed into the prompt submits it half-way`)
-// Claude Code shows a text over 800 characters typed at once as `[Pasted text #1]` (2.1.325's own code, `S9=800`): the relay could
-// never see its prompt, and refuses one it cannot see (the eleventh review of #hidden-head). Point at a file instead.
-// kitten's send-text reads its text for backslash escapes ("\n" would be typed as a newline and submit it half-way)
-if (say.includes("\\")) die(`the first prompt holds a backslash: kitten's send-text reads it as an escape, so the prompt typed would not be the prompt written - write it without one`)
-if (say.length > 800) die(`the first prompt is ${say.length} characters: over 800, Claude Code collapses it into "[Pasted text]" and the relay cannot see it to press its Enter - write the details in a file and name the file in a short prompt`)
+const sayBad = sayFault(say)
+if (sayBad) die(sayBad)
 if (!guards.length) die(`no guard: pass --guard "<a command that exits 0 only when your handoff is written>" (repeatable), or add\n` +
 	`    "relay": {"${agent}": {"say": ${JSON.stringify(say)}, "guard": "<cmd>"}}  to ${cfgFile}\n` +
 	`  - or declare the handoff itself there, and the bus checks it: "handoff": {"file": "<it>", "written": 30} (relay-guard.mjs --help).\n` +

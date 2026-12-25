@@ -4035,7 +4035,7 @@ a refusal at the timer's run is today's path (`refused.md`, then a later hook).
 | Can a fired unit re-arm a timer of its own name? | **no**: `Unit … .timer was already loaded or has a fragment file` while its service runs; another name works. A refused duplicate costs 10 ms |
 | A `/clear`'s statusLine input (the probe, same day) | `rate_limits` from the first bar, `prompt_cache` absent three bars: `#usage-stale` |
 
-**Shipped (`bin/reopen.mjs`, `bin/team.mjs` `gatherOf`).** Mail that asks, none of a kind in `"now"`, its oldest asking mail
+**Shipped (`bin/reopen.mjs`, `bin/config.mjs` `gatherOf`).** Mail that asks, none of a kind in `"now"`, its oldest asking mail
 ANEW (newer than a forced close and than the last opening's `tried`) younger than `gatherMs`: nothing opens; a timer
 `comm-reopen-<project>-<4 hex of its path>-<agent>-<6 chars of that mail's id>` is armed for the rest of the wait, `--collect`
 (a failed run leaves nothing loaded), `--expand-environment=no`, carrying `PATH` (node's folder, then kitten's folder - the
@@ -4050,10 +4050,11 @@ run with nothing to do. **A hook during the gather** of the same mail asks syste
 whose recorded end is LATER than the config now gives stops that timer and arms another. **No timer to be had** (no systemd,
 no user bus, a systemd older than 254 refusing `--expand-environment`): it opens at once, and the record says why
 (`gather_skipped`) - a gather nobody ends would hold the mail until a hook. **Under a usage threshold** (its own or the
-project's, week or session: re-derived in team.mjs `thresholded` - imported from usage.mjs it broke every bus copied file by
-file, and A132 holds the two to the same cases) 20 min at most, said at every start (`configFaults`), and over 2 min before the
+project's, week or session: re-derived in config.mjs `thresholded` - imported from usage.mjs it broke every bus copied file by
+file, and A132 holds the two to the same cases) 20 min at most, said at every start (`allFaults`), and over 2 min before the
 reading is 30 min old: no reading, or one too old already, no gather - the refusal comes now, while hooks still come. A typo
-in `gatherMs` (a whole number of ms, 1 h at most) or `now` is said and refuses nobody, its default holding; a bad entry of
+in `gatherMs` (a whole number of ms, 1 h at most: 12000000, a zero too many, held mail 3 h 20 in silence; 8.64e15 crashed the
+run after it had armed; 1e300 cost every reopening a refused systemd-run) or `now` is said and refuses nobody, its default holding; a bad entry of
 `now` drops itself, the rest holds; an unknown key still refuses. A socket is live when a kitty answers on it (`kitten @ --to
 <it> ls`): a killed kitty's leftover file is not carried, a `tcp:` or abstract one is, on every path. `comm send` says
 `within N min of this project's next hook` - its two tests copied from `gatherOf` (A22 has no room for a shared one), A132
@@ -5412,7 +5413,7 @@ against 1 to its chief; a chief's day was 0 messages to its experts and 12 from 
 team. No pair, no end date, no bell at the start. An expert may be in several teams; a level 4 is a member who also leads. **No `"teams"` is exactly the star**: no record written, the same refusal.
 
 **What stays of the star's reason, nothing coordinating off the board.** A link exists only where the config declares it, an agent's name comes from the config and never from a
-message, all of it is in `comm log`. **One fault in the declaration is no team at all**, and is said at the installer, in boot's row (cause `teams-ignored`), at every agent's start and in
+message, all of it is in `comm log`. **One fault in the declaration is no team at all**, and is said at the installer, in boot's row (cause `config-fault`), at every agent's start and in
 the refusal itself. Work's first draft against its own roster today would have been exactly that: six names not yet on it.
 
 **`send @asker` (`@demandeur`).** A `nudge` from **its leader or a chief of it** opens a request, one per asker; the expert's `done` to that one closes it; `blocked` and a colleague's question move nothing. `@asker` is the ONE who
@@ -5470,7 +5471,7 @@ the opener's minute, the leader's pair, two chiefs at once, delivery to a chief 
 **Work's review of its skills (letter 51), `2026-11-08.4`.** An expert of three chiefs was told at each start `send @asker`, against its project's rule and into the wrong chief whenever the one it answers had opened no request. A chief's generated skill called it an expert, and told it to close when its task was done. Between chiefs `@asker` falls to the leader. The start sentence now names by what the agent is, and the skill stays generic, its wording true for either (a roster in a generated file drifts at every hand edit). A chief-to-chief request was the other way offered: not built, a chief names a chief.
 
 **Named, not fixed:**
-- **`close.mjs --agent`: the probe saying "still there" or "could not look"**, and a hung `kitten @ launch` (its 15 s): read, not armed, each costs 8-15 s of suite. **Boot's `config-fault`** is read, not run: `boot --prove-red` is 1-1.6 h, as for the `teams` row.
+- **`close.mjs --agent`: the probe saying "still there" or "could not look"**, and a hung `kitten @ launch` (its 15 s): read, not armed, each costs 8-15 s of suite. **Boot's `config-fault`** was read, not run, until A198 (2026-12-25).
 - **The suite is 349 s with these arms, 114 s of it theirs** (the owner at work on the machine): `GATE_CEILING_MS` went from 300 to 480 s, which is a hang detector and no budget. STATUS item C stands, and is now dearer.
 - **A timer's send has no hook** (`comm send` is short-lived and may not spawn, A21): its mail waits for the next hook of anybody's, or its script runs `wake.mjs --root <root>`.
 - **At night, a refusal with nothing left running stays refused** until a close frees room, or a person: nothing else looks, and both have been told. Room freed in ANOTHER project (`availableMb`) is not seen.
@@ -7124,6 +7125,26 @@ installed copy only when its bytes are a version of this history; a copy install
 it is left and named. Older entries that name the four tools are history.
 
 `pair.mjs` left the same day (typed by nobody in 30 days; the project that asked for it agreed): the refusal of a send between two experts no team links stays, and says to relay or to declare `"teams"`.
+
+## `#config-table` — what a key of `.comm/config.json` may hold is one table, and its sentences reach every agent (2026-12-25)
+
+**Before**: nine validators in five files, each knowing its key; nobody said `"relay" "at": "250k"` (no threshold, in silence), a
+bad `"launch"` before the launch, a bad `"notify"`, `"box"` or `"freshRestart"`, nor a misspelt key. The 14 live configs were clean:
+latent. **Now** `bin/config.mjs`: a row per key, who refuses on it or nobody, the sentences; the start line, the installer, boot and
+the command `config.mjs` say that list. Moved with no refusal, order or word changed (44 098 random configs, 187 143 `"launch"` entries).
+
+**What its first writing had wrong**, found by its adversarial check (`exchange/sorting/CHECK-cut-2b.md`), all of it in the NEW rows:
+- 🔴 **It printed what an entry holds.** `"launch": {"<agent that left>": {"env": {"<X>_TOKEN": "..."}}}` put the token in each agent's
+  context at each start; so did a misspelt `"lanch"`. A sentence made for the one who edits the file had gained every agent as a reader.
+  Now an entry nobody reads is named, never shown, and a value is shown only for a key that has no room for a token.
+- **"no fault" on a config that stops all mail**: a `"leader"` misspelt, missing or no text. It has a row.
+- `"relay" "*"` holds a threshold and nothing else: a bad handoff there was said to refuse a relay that never reads it.
+- A newline in a name of the file was a line of its own in an agent's context: flattened once, in `allFaults`.
+- A row that throws read as no fault, and boot's `catch` too: each is said now.
+
+**Not held:** the bus, `relay-due.mjs` and `wake.mjs` read `"teams"`, `"at"`, `"box"`, `"freshRestart"` and `"notify"` for themselves (the hook
+path loads no table); A198 compares three of them with their rows. A validator written back elsewhere is found by its name only.
+`--file` on a FIFO waits. Old sentences (`"caps"`, `"usage"`, `"reopen"`) still show the value they refuse.
 
 ## `#config-unread` — one stray comma in `.comm/config.json` stopped a project's mail, and nobody was told (2026-12-25)
 

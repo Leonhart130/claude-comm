@@ -28,7 +28,7 @@ import { spawnSync } from "node:child_process"
 import { oursStatus, thresholdsFor, feeds } from "./bin/usage.mjs"
 import { thresholdOf } from "./bin/relay-due.mjs"
 import { allFaults } from "./bin/config.mjs"
-import { teamFaults, findRoot } from "./bin/comm.mjs"
+import { findRoot } from "./bin/comm.mjs"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 // THE ARGUMENTS (review root-spelling-1 N10; review flag-root-1 B1, S1-S3; CHECK-fix1 CS1, CS3, CN4). The root USED to be argv[2] whatever
@@ -945,7 +945,8 @@ function REFERENCE(here) {
 		"One JSON file at the project root. Two keys make the project, and the installer writes them: `\"leader\"`, the",
 		"leader's name, and `\"agents\"`, each agent's name to its folder from the root (`install.mjs <root> --add-agent",
 		"<name>=<dir>` adds one). Every other key is read by ONE tool, which documents it in its own header - listed here",
-		"from that code. A key no tool reads is ignored. Each is read when it is used, so most take effect without an install;",
+		"from that code. A key no tool reads does nothing, and is said at each start; one that begins with `//` or `_` is a comment, and",
+		"is not. Each is read when it is used, so most take effect without an install;",
 		"the ones that change `.claude/settings.json` say \"re-run install.mjs\".", "",
 		...CLI_TOOLS.flatMap((t) => { const ls = settingLines(readFileSync(join(here, "bin", `${t}.mjs`), "utf8")); return ls.length ? [`**${t}**`, "", "```", ...ls, "```", ""] : [] })].join("\n")
 }
@@ -2058,13 +2059,7 @@ if (CHECK) {
 	console.log(`  wrote:   ${results.wrote.length} file(s)${results.ok.length ? `  (${results.ok.length} already current)` : ""}`)
 	if (current) console.log(`  version: ${label}  (print ${print})`)
 	// WHAT config.mjs's TABLE SAYS. A declared handoff that cannot be checked is said NOW, not at 150 k when its relay refuses on it.
-	const all = allFaults(cfg), handoff = (f) => f.refuses === "relay"
-	for (const f of all.filter(handoff)) console.log(`  ⚠ ${f.says}`)
-	// ONE FAULT IN "teams" IS NO TEAM: said now, not when a chief's send is refused.
-	const tf = teamFaults(cfg)
-	if (tf.length) console.log(`  ⚠ "teams" is IGNORED until it is fixed, so this project stays a star: ${tf.join("; ")}`)
-	const cf = all.filter((f) => f.key !== "teams" && !handoff(f)).map((f) => f.says)
-	if (cf.length) console.log(`  ⚠ .comm/config.json: ${cf.join("; ")}`)
+	for (const f of allFaults(cfg)) console.log(`  ⚠ .comm/config.json: ${f.says}`)
 
 	// THE PATCH NOTES: every entry newer than what this project had, and nothing else. A
 	// changelog dumped in full at every install is a changelog nobody reads.
