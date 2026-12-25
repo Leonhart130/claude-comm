@@ -2162,7 +2162,8 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	const NOT_GATE_INPUTS = new Set(["boot.mjs", "context.mjs"])
 	// test/ THE SAME WAY since 2026-12-25: claim-red.mjs, then edge-legs.mjs (A128's 47 legs) and edge-screens.mjs (A130) were each found
 	// outside a list written by hand. Named here: what a person runs and no arm of the gate executes, imports or reads.
-	const NOT_GATE_TESTS = new Set(["box-real.mjs", "kitty-resolve.mjs", "latency.mjs", "mutate.mjs", "teams-real.mjs", "turn-corpus.mjs", "window-owners.mjs"])
+	// context-red.mjs is the negative control of context.mjs, out of the gate for the reason the tool is (NOT_GATE_INPUTS).
+	const NOT_GATE_TESTS = new Set(["context-red.mjs", "box-real.mjs", "kitty-resolve.mjs", "latency.mjs", "mutate.mjs", "teams-real.mjs", "turn-corpus.mjs", "window-owners.mjs"])
 	let gateCode = [], gateTests = ["test/attack.mjs"]
 	// WHAT COULD NOT BE READ IS PART OF THE FINGERPRINT, and part of the row. Review #6 F8
 	// and F9, both raised as "what I did not check" and both real:

@@ -1254,6 +1254,8 @@ const POINTER_SOURCES = (() => {
 		out = readdirSync(join(PKG, "bin")).filter((f) => f.endsWith(".mjs")).sort().map((f) => `bin/${f}`)
 	} catch {}
 	if (existsSync(join(PKG, "install.mjs"))) out.push("install.mjs")
+	// A negative control moved out of a tool of bin/ keeps the pointers it carried there.
+	for (const f of ["test/context-red.mjs"]) if (existsSync(join(PKG, f))) out.push(f)
 	return out
 })()
 
