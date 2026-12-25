@@ -399,10 +399,8 @@ if (isEntry) {
 		console.log(board(root, cfg, !c.session ? "a person at a shell" : c.nested ? "a sub-session" : c.agent || "a session off the roster"))
 		process.exit(0)
 	}
-	const f = teamFaults(cfg)
-	if (f.length) console.log(`"teams" is IGNORED, so this project is a star: ${f.join("; ")}`)
 	const line = roleOf(cfg, whoami())
 	if (line) console.log(line)
-	const bad = allFaults(cfg).filter((x) => x.key !== "teams").map((x) => x.says)   // "teams" has its own line, above
+	const bad = allFaults(cfg).map((x) => x.says)
 	if (bad.length) console.log(`⚠ .comm/config.json: ${bad.join("; ")}`)
 }

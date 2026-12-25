@@ -84,7 +84,7 @@ import { join, dirname, delimiter, relative } from "node:path"
 import { spawnSync } from "node:child_process"
 import { homedir } from "node:os"
 import { findRoot, loadConfig } from "./comm.mjs"
-import { EFFORTS, MODEL_RE, allFaults } from "./config.mjs"
+import { EFFORTS, MODEL_RE, allFaults, usageRefuses } from "./config.mjs"
 
 // --help: this header's usage lines and NOTHING else - no window, no mail, no write (A92). The field's .comm/README.md is
 // generated from the same lines, so the two cannot disagree (the owner, 2026-10-24: docs every user can trust are current).
@@ -253,7 +253,7 @@ const stops = (who, pick) => table.filter((f) => f.refuses === who && pick(f.key
 // ── THE AGENT'S OWN LAUNCH: more arguments and environment, from config.json alone ──
 // The arguments go BEFORE --model: an option that takes several values would otherwise swallow the first prompt.
 const launchBad = stops("launch", (k) => k === "launch")
-if (launchBad.length) die(launchBad[0])
+if (launchBad.length) die(`.comm/config.json ${launchBad[0]}`)
 const extra = (cfg.launch && typeof cfg.launch === "object" ? cfg.launch[agent] : undefined) ?? null
 const extraArgs = extra?.args ?? [], extraEnv = Object.entries(extra?.env ?? {}).map(([k, v]) => `--env=${k}=${v}`)
 
@@ -261,7 +261,7 @@ const extraArgs = extra?.args ?? [], extraEnv = Object.entries(extra?.env ?? {})
 // A sender's hook runs this, and the sender may be anybody who can write to the agent: writing to it already asks for it.
 // So it opens exactly what the project declared, for mail that asks, and nothing a flag could add: this is no way round "teams". A122
 if (reopening) {
-	const faults = stops("reopen", () => true), d = cfg.reopen && Object.prototype.hasOwnProperty.call(cfg.reopen, agent) ? cfg.reopen[agent] : null
+	const faults = stops("reopen", (k) => k === "reopen"), d = cfg.reopen && Object.prototype.hasOwnProperty.call(cfg.reopen, agent) ? cfg.reopen[agent] : null
 	if (!d) die(`REFUSING --reopen: '${agent}' is not declared in "reopen" of .comm/config.json.`)
 	if (faults.length) die(`REFUSING --reopen: ${faults.join("; ")}`)
 	if (model !== d.model || effort !== d.effort || prompt !== d.say || !osWindow || !minimized)
@@ -319,8 +319,8 @@ if (cfg.caps) {
 // THE THRESHOLD: a reopening always, an ordinary launch where the project says so. Asked of a project, not assumed of one with a threshold: two fields hold one
 // as advice, and a reading gone stale would have started refusing their launches. No flag: a person changes the threshold (work's R759, 11-09).
 let usageLine = ""
-if (reopening || (cfg.usage && cfg.usage.refuse !== undefined && cfg.usage.refuse !== false)) {
-	const faults = stops("launch", (k) => k === "usage")
+if (reopening || usageRefuses(cfg)) {
+	const faults = table.filter((f) => f.key === "usage").map((f) => f.says)
 	if (faults.length) die(`REFUSING to launch '${agent}': ${faults.join("; ")}.\n  Fix .comm/config.json: a threshold that cannot be read is no threshold, and silence would open the window.`)
 	const u = (await import(new URL("usage.mjs", import.meta.url))).gate(cfg, agent)
 	if (!u.ok) die(`REFUSING to launch '${agent}': ${u.why}.\n  Nothing was opened. ${u.next}`)
