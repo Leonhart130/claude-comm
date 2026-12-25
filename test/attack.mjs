@@ -24,6 +24,8 @@ import { loadavg, tmpdir } from "node:os"
 import { MAX_NOTE, MAX_RENDER, MAX_REF, STOP_CHAIN } from "../bin/comm.mjs"
 
 const PKG = new URL("..", import.meta.url).pathname
+// A kit that compares its bus print with this checkout's needs hook/ (the print takes in its sources), without the build's output.
+function copyHook(kit) { cpSync(join(PKG, "hook"), join(kit, "hook"), { recursive: true, filter: (s) => !/[\\/]hook[\\/]target$/.test(s) }) }
 
 // ONE exit listener for the whole suite. Every arm registers its cleanup here, never on `process`
 // directly: 32 direct registrations made Node print "MaxListenersExceededWarning: Possible
@@ -4086,6 +4088,7 @@ const POINTER_SOURCES = (() => {
 	cpSync(join(PKG, "install.mjs"), join(kit42, "install.mjs"))
 	cpSync(join(PKG, "bin"), join(kit42, "bin"), { recursive: true })
 	cpSync(join(PKG, "CHANGELOG.md"), join(kit42, "CHANGELOG.md"))
+	copyHook(kit42)
 	const proj42 = join(root, "proj42")
 	mkdirSync(join(proj42, ".comm"), { recursive: true })
 	mkdirSync(join(proj42, "dev"), { recursive: true })
@@ -12551,7 +12554,7 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 	const rel3 = ["kplain", "k it's é", "k $(touch RPWNED) é", "k it's $(touch RPWNED) é"].map((n, k) => {
 		const KR = join(mkdtempSync(join(r142, "rl-")), n); mkdirSync(KR)
 		for (const f of ["install.mjs", "CHANGELOG.md", "LICENSE"]) if (existsSync(join(PKG, f))) cpSync(join(PKG, f), join(KR, f))
-		cpSync(join(PKG, "bin"), join(KR, "bin"), { recursive: true })
+		cpSync(join(PKG, "bin"), join(KR, "bin"), { recursive: true }); copyHook(KR)
 		appendFileSync(join(KR, "bin", "comm.mjs"), "\n// a142 (3): this bus now differs from its last note\n")
 		const Rr = mkdtempSync(join(r142, "rlp-")); mkdirSync(join(Rr, ".git")); project142(Rr, { leader: "leader", agents: { leader: "." } })
 		const o = run142([join(KR, "install.mjs"), Rr]), hint = (/Write it:\s+(node .*--release <label>)\s*$/m.exec(o.out) || [])[1] || null
@@ -12712,7 +12715,7 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 	// ── (5) boot's rows: one kit (this tree) is the root and installs the field, as boot reads it
 	const K = join(r142, "kit"); mkdirSync(K)
 	for (const f of ["install.mjs", "CHANGELOG.md", "LICENSE"]) if (existsSync(join(PKG, f))) cpSync(join(PKG, f), join(K, f))
-	cpSync(join(PKG, "bin"), join(K, "bin"), { recursive: true })
+	cpSync(join(PKG, "bin"), join(K, "bin"), { recursive: true }); copyHook(K)
 	project142(K, { leader: "leader", agents: { leader: ".", review: "review" } })
 	const ki = run142([join(K, "install.mjs"), K])
 	const fakeBus142 = (d, who) => { mkdirSync(join(d, ".comm", "bin"), { recursive: true }); writeFileSync(join(d, ".comm", "bin", "comm.mjs"), `// ${who}'s own bus\n`) }
@@ -14474,14 +14477,22 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	const readme81 = () => { const r = join(kit81, "it's root"); mkdirSync(join(r, ".comm"), { recursive: true }); writeFileSync(join(r, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: "." } }))
 		spawnSync("node", [join(kit81, "install.mjs"), r], { encoding: "utf8" }); try { return readFileSync(join(r, ".comm", "README.md"), "utf8") } catch { return "" } }
 	setup(); const shq0 = readme81(); const shqHit = edit("replace(/'/g, `'\\\\''`)}'`", "replace(/'/g, `'\"'\"'`)}'`"), shq1 = readme81(), shqRel = rel("shq.2")
+	// hook/ too (the program's source): what a build writes under target/ moves nothing, one byte of main.rs does.
+	setup(); copyHook(kit81); const rustBase = rel("rust.1")
+	mkdirSync(join(kit81, "hook", "target", "release"), { recursive: true }); writeFileSync(join(kit81, "hook", "target", "release", "comm-hook"), "a build's output")
+	const built81 = rel("built.2")
+	appendFileSync(join(kit81, "hook", "src", "main.rs"), "\n")
+	const rust81 = rel("rust.2")
 	rmSync(kit81, { recursive: true, force: true })
 	check("A81 a change to anything the installer generates can be released",
 		base === 0 && untouched.status !== 0 && /has not changed/.test(untouched.stderr) && skillHit === 1 && skill.status === 0 && mergeHit === 1 && merge.status === 0 &&
-		cmdHit === 1 && cmd.status === 0 && noticeHit === 1 && notice.status === 0 && shqHit === 1 && shq0 !== "" && shq1 !== shq0 && shqRel.status === 0,
+		cmdHit === 1 && cmd.status === 0 && noticeHit === 1 && notice.status === 0 && shqHit === 1 && shq0 !== "" && shq1 !== shq0 && shqRel.status === 0 &&
+		rustBase.status === 0 && built81.status !== 0 && /has not changed/.test(built81.stderr) && rust81.status === 0,
 		`control, untouched kit -> refused "has not changed"=${untouched.status !== 0 && /has not changed/.test(untouched.stderr)}; ` +
 		`one SKILL sentence edited (found ${skillHit}x) -> released=${skill.status === 0}; one withHooks line edited (found ${mergeHit}x) -> released=${merge.status === 0}; ` +
 		`hookCommand (found ${cmdHit}x) -> released=${cmd.status === 0}; the NOTICE (found ${noticeHit}x) -> released=${notice.status === 0}; ` +
-		`shq's escape, the NOTICE's callee (found ${shqHit}x), the README of a root holding a quote changed by it=${shq0 !== "" && shq1 !== shq0} -> released=${shqRel.status === 0}`)
+		`shq's escape, the NOTICE's callee (found ${shqHit}x), the README of a root holding a quote changed by it=${shq0 !== "" && shq1 !== shq0} -> released=${shqRel.status === 0}; ` +
+		`with hook/ in the kit (released=${rustBase.status === 0}): a file under hook/target -> refused=${built81.status !== 0}, one byte of main.rs -> released=${rust81.status === 0}`)
 }
 
 // A82 — THE RING NEVER SKIPS THE LEADER FOR A CALLER THAT IS NOT THE LEADER (review #15 §1, `FINDINGS.md#review15`).
@@ -15822,7 +15833,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	const F = join(r152, "field"), K = join(F, "kit")
 	mkdirSync(K, { recursive: true })
 	for (const f of ["install.mjs", "CHANGELOG.md", "LICENSE"]) if (existsSync(join(PKG, f))) cpSync(join(PKG, f), join(K, f))
-	cpSync(join(PKG, "bin"), join(K, "bin"), { recursive: true })
+	cpSync(join(PKG, "bin"), join(K, "bin"), { recursive: true }); copyHook(K)
 	project152(K, lone152)
 	const inst152 = (root, ...a) => run152([join(K, "install.mjs"), root, ...a])
 	const ki = inst152(K)
@@ -15942,7 +15953,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	const F5 = join(r152, "field5"), K5 = join(F5, "h", "kit5"), p5 = join(F5, "p5")
 	mkdirSync(K5, { recursive: true })
 	for (const f of ["install.mjs", "CHANGELOG.md", "LICENSE"]) if (existsSync(join(PKG, f))) cpSync(join(PKG, f), join(K5, f))
-	cpSync(join(PKG, "bin"), join(K5, "bin"), { recursive: true })
+	cpSync(join(PKG, "bin"), join(K5, "bin"), { recursive: true }); copyHook(K5)
 	project152(K5, lone152); project152(p5, lone152)
 	const k5i = run152([join(K5, "install.mjs"), K5]), p5i = run152([join(K5, "install.mjs"), p5])
 	const b5 = boot152(F5, K5), strays5 = b5.rows.filter((x) => x.label.startsWith("field")).map((x) => x.label).filter((l) => l !== "field:p5")
@@ -18802,7 +18813,7 @@ console.log(JSON.stringify(out))
 	const K = join(r198, "kit")
 	mkdirSync(join(K, ".comm"), { recursive: true })
 	for (const f of ["install.mjs", "CHANGELOG.md"]) cpSync(join(PKG, f), join(K, f))
-	cpSync(join(PKG, "bin"), join(K, "bin"), { recursive: true })
+	cpSync(join(PKG, "bin"), join(K, "bin"), { recursive: true }); copyHook(K)
 	const row198 = (more) => { set(more); let rows = []; try { rows = JSON.parse(run198([join(K, "bin", "boot.mjs"), "--json", "--fast", "--root", K, "--field", r198], K).stdout).rows } catch {} return String((rows.find((x) => x.label === "field:p") || { text: "NO ROW" }).text) }
 	const rowBoth = row198({ box: { retryms: 1 }, cap: {}, watch: { unreadMin: "10" } }), rowNone = row198({ box: { retryMs: 1 } })
 	rmSync(join(K, "bin", "config.mjs"))
@@ -19073,7 +19084,7 @@ const lineKit = (name) => {
 			const k = lineKit("comm-attack-program-"), kit = join(k.T, "kit"), p = join(k.T, "p"), bare = join(k.T, "bare")
 			mkdirSync(kit)
 			for (const f of ["install.mjs", "CHANGELOG.md", "LICENSE"]) if (existsSync(join(PKG, f))) cpSync(join(PKG, f), join(kit, f))
-			cpSync(join(PKG, "bin"), join(kit, "bin"), { recursive: true })
+			cpSync(join(PKG, "bin"), join(kit, "bin"), { recursive: true }); copyHook(kit)
 			cpSync(join(PKG, "hook"), join(kit, "hook"), { recursive: true, filter: (f) => f !== join(PKG, "hook", "target") })
 			const built = hook.binaryIn(join(kit, "hook"))
 			const withBuilt = (there) => { rmSync(built, { force: true }); if (there) { mkdirSync(dirname(built), { recursive: true }); cpSync(bin203, built); chmodSync(built, 0o755) } }

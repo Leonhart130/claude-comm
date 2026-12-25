@@ -35,7 +35,8 @@ export function printOf(dir = HERE) {
  * What a `post-tool` call runs in Node: the stub from its first line to its `// STOP.` (the post-tool branch and what stands
  * before it: who it is, where the bus is), the two files that branch imports, and every file of bin/ they import, read from
  * their `import ... from "./x.mjs"` lines. An `await import()` inside one (comm.mjs, in relay-due's command line) is not on
- * that path, and neither is what runs as a process of its own (wake.mjs, `comm.mjs send` and `whoami`).
+ * that path, and neither is what runs as a process of its own (wake.mjs, `comm.mjs send` and `whoami`). So comm.mjs stays out:
+ * where the program answers for what `whoami` says (a config.json nearer than the project's), test/hook-agree.mjs plays the real one.
  */
 export function nodeSideOf(pkg = dirname(HERE)) {
 	const install = readFileSync(join(pkg, "install.mjs"), "utf8")

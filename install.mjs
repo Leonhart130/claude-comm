@@ -1320,6 +1320,8 @@ function write(path, content, results) {
  */
 const BUS_FILES = ["comm.mjs", "session-registry.mjs", "wake.mjs", "claim.mjs", "launch.mjs", "close.mjs", "who.mjs", "usage.mjs", "relay.mjs", "relay-due.mjs", "relay-guard.mjs", "config.mjs", "team.mjs", "reopen.mjs", "watch.mjs"]
 const CHANGELOG = join(HERE, "CHANGELOG.md")
+// hook/'s own code (the print, the pin, the built program), when this copy of the installer has it. Here, before `--release`.
+const hookKit = existsSync(join(HERE, "hook", "build.mjs")) ? await import(pathToFileURL(join(HERE, "hook", "build.mjs")).href) : null
 function busPrint() {
 	const h = createHash("sha256")
 	for (const f of BUS_FILES) h.update(readFileSync(join(HERE, "bin", f)))
@@ -1337,6 +1339,9 @@ function busPrint() {
 	// (measured by review root-spelling-1: print unchanged). A155-style limits are named, not closed: A156 is what reddens on it.
 	for (const fn of [SKILL, withHooks, hookCommand, NOTICE, shq, canonRoot]) h.update(String(fn))
 	h.update(PRETTIER_IGNORED.join("\n")); h.update(GITIGNORE_BLOCK)
+	// The program's source (hook/: Cargo files and src/, never target/, so a build moves nothing): a change of the Rust alone can
+	// be released. Nothing without hook/, so a kit that compares a print with this checkout's copies it.
+	if (hookKit) h.update(hookKit.printOf())
 	return h.digest("hex").slice(0, 12)
 }
 /**
@@ -1355,7 +1360,7 @@ function releases() {
 	let text = ""
 	// A CHANGELOG.md that is not a regular file (a FIFO would make `readFileSync` wait for a writer, and `--check` with it, boot's field row) answers at once:
 	// no entry, which `changelogUnreadable()` says as "exists but no entry could be parsed" (boot-reads-why fix 2). Not part of `busPrint`: it hashes BUS_FILES,
-	// STUB, SKILL, withHooks, hookCommand, NOTICE, shq, canonRoot and two strings, never `releases`.
+	// STUB, SKILL, withHooks, hookCommand, NOTICE, shq, canonRoot, two strings and hook/'s source print, never `releases`.
 	try { if (!statSync(CHANGELOG).isFile()) return []; text = readFileSync(CHANGELOG, "utf8") } catch { return [] }
 	const out = []
 	// On release headings only (round 2, F5): a "## " subheading inside an entry is part of that entry, as the stub reads it.
@@ -1510,7 +1515,6 @@ if (ADD.length) {
 // else keep the one already there; else REMOVE that one. No program anywhere is a fact: nothing said, no drift. A copy of this
 // installer without hook/ has none to take and can judge none. A203.
 const PROGRAM = join(commDir, "bin", "comm-hook")
-const hookKit = existsSync(join(HERE, "hook", "build.mjs")) ? await import(pathToFileURL(join(HERE, "hook", "build.mjs")).href) : null
 const programPrint = (p) => {
 	try {
 		if (!hookKit || !lstatSync(p).isFile() || hookKit.pinFault(HERE)) return null
