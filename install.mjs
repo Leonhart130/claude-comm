@@ -1934,19 +1934,20 @@ if (!/^\.comm\/?$/m.test(gi)) {
 	}
 } else results.ok.push(giPath)
 
-// REMOVAL IS THE LAST THING AN INSTALL DOES (RETIRED, above): an install that stops half way leaves agents on their old
+// REMOVAL COMES AFTER EVERY STUB, SKILL AND SETTINGS FILE (RETIRED, above): an install that stops half way leaves agents on their old
 // stubs, which still call these files. What was removed or left is said HERE, whatever the report below ends on. A196.
-const retiredKept = [], retiredGone = []
+const retiredKept = [], retiredGone = [], retiredStuck = []   // stuck: could not be read or removed - its own reason, never "not our bytes", and exit 1 below
 for (const [f, ours] of Object.entries(RETIRED)) {
 	const p = join(commDir, "bin", f)
 	try {
 		if (!lstatSync(p).isFile() || !ours.split(" ").includes(createHash("sha256").update(readFileSync(p)).digest("hex").slice(0, 16))) retiredKept.push(p)
 		else if (CHECK) results.drift.push(p)
 		else { unlinkSync(p); retiredGone.push(p) }   // inside the try: a second install at the same moment took it first
-	} catch (e) { if (e.code !== "ENOENT") retiredKept.push(p) }
+	} catch (e) { if (e.code !== "ENOENT") retiredStuck.push(`${p.replace(ROOT + "/", "")} (${e.code || e.message})`) }
 }
 if (retiredGone.length) console.log(`  removed: ${retiredGone.map((p) => p.replace(ROOT + "/", "")).join(", ")} - no longer shipped`)
 if (retiredKept.length) console.error(`  ⚠ no longer shipped, and LEFT: not bytes this installer wrote: ${retiredKept.map((p) => p.replace(ROOT + "/", "")).join(", ")}`)
+if (retiredStuck.length) console.error(`  ⚠ no longer shipped, and STILL THERE: could not be read or removed: ${retiredStuck.join(", ")}`)
 
 // ── report ──────────────────────────────────────────────────────────────────
 // A partial install must not exit 0. The whole point of the readJson fix is
@@ -1963,6 +1964,13 @@ if (results.failed.length) {
 	console.error(`\n✗ Claude Toolbox: ${results.failed.length} agent(s) SKIPPED — their settings.json could not be parsed and were left untouched:`)
 	for (const p of results.failed) console.error(`    ${p.replace(ROOT + "/", "")}`)
 	console.error(`  Every other agent was installed. Fix the JSON above and re-run.`)
+	sayNested()
+	marks()
+	process.exit(1)
+}
+if (retiredStuck.length) {
+	console.error(`\n✗ Claude Toolbox: ${retiredStuck.length} file(s) it no longer ships could not be read or removed (named above); everything else is ${CHECK ? "checked" : "written"}.`)
+	console.error(`  Give this user the right to write in .comm/bin/ and to read what is in it, and re-run.`)
 	sayNested()
 	marks()
 	process.exit(1)

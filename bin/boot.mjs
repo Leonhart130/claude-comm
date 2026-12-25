@@ -2155,11 +2155,14 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	// broken here twice (see test/attack.mjs's POINTER_SOURCES for the same lesson).
 	//
 	// The two exclusions are the two files CLAUDE.md already declares are not the bus: they
-	// spawn, the gate does not run them, and each carries its own --prove-red. Counting them
+	// spawn, and each carries its own --prove-red (the suite does start boot in fixtures: A39, A73, A142, A152). Counting them
 	// would redden this row every time the boot is edited - a warning that fires for a
 	// reason foreign to what it measures, which is how a row gets ignored.
 	const NOT_GATE_INPUTS = new Set(["boot.mjs", "context.mjs"])
-	let gateCode = []
+	// test/ THE SAME WAY since 2026-12-25: claim-red.mjs, then edge-legs.mjs (A128's 47 legs) and edge-screens.mjs (A130) were each found
+	// outside a list written by hand. Named here: what a person runs and no arm of the gate executes, imports or reads.
+	const NOT_GATE_TESTS = new Set(["box-real.mjs", "kitty-resolve.mjs", "latency.mjs", "mutate.mjs", "teams-real.mjs", "turn-corpus.mjs", "window-owners.mjs"])
+	let gateCode = [], gateTests = ["test/attack.mjs"]
 	// WHAT COULD NOT BE READ IS PART OF THE FINGERPRINT, and part of the row. Review #6 F8
 	// and F9, both raised as "what I did not check" and both real:
 	//
@@ -2181,9 +2184,12 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		gateCode = readdirSync(join(ROOT, "bin")).filter((f) => f.endsWith(".mjs") && !NOT_GATE_INPUTS.has(f))
 			.sort().map((f) => `bin/${f}`)
 	} catch (e) { fpBlind.push(`bin/ could not be listed (${(e && e.code) || "unreadable"})`) }
+	try {
+		gateTests = [...new Set([...gateTests, ...readdirSync(join(ROOT, "test")).filter((f) => f.endsWith(".mjs") && !NOT_GATE_TESTS.has(f)).map((f) => `test/${f}`)])].sort()
+	} catch (e) { if (!e || e.code !== "ENOENT") fpBlind.push(`test/ could not be listed (${(e && e.code) || "unreadable"})`) }   // no test/ at all: attack.mjs, hashed as missing, says it
 	const fp = createHash("sha256")
 	if (fpBlind.length) fp.update(Buffer.from(`\0BLIND:${fpBlind.join("|")}\0`))
-	for (const rel of [...gateCode, "install.mjs", "test/attack.mjs", "test/claim-red.mjs", ".claude/settings.json", ...gateDocs]) {   // claim-red: A38 runs it; the settings: A180 fires the hook they wire
+	for (const rel of [...gateCode, "install.mjs", ...gateTests, ".claude/settings.json", ...gateDocs]) {   // the settings: A180 fires the hook they wire
 		try { fp.update(readDoc(join(ROOT, rel))) }
 		catch (e) {
 			const code = (e && e.code) || "ERR"
@@ -4840,13 +4846,17 @@ function proveRed() {
 		breakTool()
 		const moved = level(run(true), "gate")
 		fixTool()
-		// ...and a tool's arms kept OUTSIDE bin/ (test/claim-red.mjs, run by A38): one byte there, the same answer
-		const [breakArms, fixArms] = swap(join(pkg, "test", "claim-red.mjs"), (t) => `${t}\n// one byte the gate runs\n`)
-		breakArms()
-		const movedArms = level(run(true), "gate")
-		fixArms()
-		assert("R11 a TOOL the gate runs is a gate input", quiet === UNKNOWN && moved === WARN && movedArms === WARN,
-			`same bytes -> ${LV[quiet]} ("on these bytes"); one byte in bin/claim.mjs -> ${LV[moved]} ("DIFFERENT bytes"); one byte in test/claim-red.mjs -> ${LV[movedArms]}`)
+		// ...and the arms kept OUTSIDE bin/: one byte in a file of test/ (A38 runs claim-red, A128 imports edge-legs), and a file nobody has listed yet,
+		// the same answer; a file named as no input of the gate, none.
+		const movedTests = {}
+		for (const f of ["claim-red.mjs", "edge-legs.mjs", "latency.mjs"]) {
+			const [breakArms, fixArms] = swap(join(pkg, "test", f), (t) => `${t}\n// one byte the gate runs\n`)
+			breakArms(); movedTests[f] = level(run(true), "gate"); fixArms()
+		}
+		const tomorrow = join(pkg, "test", "written-tomorrow.mjs")
+		writeFileSync(tomorrow, "// nobody has listed this one\n"); movedTests["a new file"] = level(run(true), "gate"); rmSync(tomorrow)
+		assert("R11 a TOOL the gate runs is a gate input", quiet === UNKNOWN && moved === WARN && Object.entries(movedTests).every(([f, l]) => l === (f === "latency.mjs" ? UNKNOWN : WARN)),
+			`same bytes -> ${LV[quiet]} ("on these bytes"); one byte in bin/claim.mjs -> ${LV[moved]} ("DIFFERENT bytes"); in test/: ${Object.entries(movedTests).map(([f, l]) => `${f} -> ${LV[l]}`).join(", ")} (want latency.mjs alone unmoved)`)
 	}
 
 	// R2: a full boot used to overwrite the hook's source record wholesale.

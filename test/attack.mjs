@@ -2625,8 +2625,9 @@ const POINTER_SOURCES = (() => {
 // as shipped (gone), one with one byte more and one as a LINK to a shipped copy (both left, and named), beside a tool of
 // the project's own and an old restart note (never touched). `--check` names the two it would remove and removes nothing.
 // The list itself is compared with git: every version of every one of the four, or an old install keeps its file.
-// Removal is the LAST thing an install does: one that stops half way (a folder it cannot write) removes nothing, and one
-// that fails after writing says what it removed. Where the history cannot be read (a shallow clone, no .git), NOT ARMED.
+// Removal comes after every stub: an install that stops half way (a folder it cannot write) removes nothing, and one
+// that fails after writing says what it removed. A removal that FAILS (`.comm/bin/` not writable, a file not readable) exits 1 with
+// its reason and is never said to be somebody else's bytes. Where the history cannot be read (a shallow clone, no .git), NOT ARMED.
 {
 	const r196 = mkdtempSync(join(tmpdir(), "comm-attack-retired-"))
 	atExit(() => { try { rmSync(r196, { recursive: true, force: true }) } catch {} })
@@ -2639,7 +2640,7 @@ const POINTER_SOURCES = (() => {
 		shipped = Object.fromEntries(NAMES.map((f) => [f, git196(["show", `${BASE}:bin/${f}`])]))
 		history = NAMES.map((f) => [f, git196(["log", "--format=%H", BASE, "--", `bin/${f}`]).split("\n").filter(Boolean)])
 	} catch (e) { shipped = null; blind = String(e.message || e).split("\n")[0] }
-	if (!shipped) check("A196 the installer removes a tool it no longer ships only when the bytes are its own", false, `NOT ARMED: the history of ${BASE} cannot be read (${blind})`)
+	if (!shipped) check("A196 the installer removes a tool it no longer ships only when the bytes are its own", false, `NOT ARMED: the history of ${BASE} cannot be read (${blind}); in a shallow clone: git fetch --unshallow`)
 	else {
 	const bin = (f) => join(r196, ".comm", "bin", f)
 	writeFileSync(bin("ledger.mjs"), shipped["ledger.mjs"]); writeFileSync(bin("restart.mjs"), shipped["restart.mjs"])
@@ -2682,7 +2683,20 @@ const POINTER_SOURCES = (() => {
 	const half = runH(), afterHalf = thereH()
 	chmodSync(app196, 0o755)
 	const whole = runH(), afterWhole = thereH()
+	// a removal that fails, on the project whose install has just been green: one file of ours back, and only the modes move
+	atExit(() => { try { chmodSync(join(r196, ".comm", "bin"), 0o755); rmSync(r196, { recursive: true, force: true }) } catch {} })
+	const stuck = (r) => (/STILL THERE: could not be read or removed: (.*)$/m.exec(r.stderr) || [])[1]
+	writeFileSync(bin("ledger.mjs"), shipped["ledger.mjs"])
+	chmodSync(join(r196, ".comm", "bin"), 0o500)
+	const shut = run(), afterShut = there()
+	chmodSync(join(r196, ".comm", "bin"), 0o755); chmodSync(bin("ledger.mjs"), 0o000)
+	const unread = run("--check")
+	chmodSync(bin("ledger.mjs"), 0o644)
+	const opened = run(), afterOpened = there()
 	const facts = {
+		aRemovalThatFailsExits1WithItsReason: shut.status === 1 && stuck(shut) === ".comm/bin/ledger.mjs (EACCES)" && kept(shut) === KEPT && !/✓ Claude Toolbox installed/.test(shut.stdout) && /^ledger\.mjs /.test(afterShut),
+		aFileItCannotReadIsNotCalledSomebodyElses: unread.status === 1 && stuck(unread) === ".comm/bin/ledger.mjs (EACCES)" && kept(unread) === KEPT,
+		withTheModesBackItIsRemoved: opened.status === 0 && stuck(opened) === undefined && afterOpened === "- restart-signal.mjs - handoff.mjs",
 		anInstallThatStopsHalfWayRemovesNothing: half.status !== 0 && /EACCES/.test(half.stderr) && afterHalf === 4,
 		aFailedInstallSaysWhatItRemoved: whole.status === 1 && afterWhole === 0 && /removed: \.comm\/bin\/ledger\.mjs, \.comm\/bin\/restart-signal\.mjs, \.comm\/bin\/restart\.mjs, \.comm\/bin\/handoff\.mjs - no longer shipped/.test(whole.stdout),
 		checkNamesThemAndRemovesNothing: chk.status === 1 && !!drift && drift.join() === ".comm/bin/ledger.mjs,.comm/bin/restart.mjs" && kept(chk) === KEPT && afterChk === NAMES.join(" "),
@@ -2693,7 +2707,7 @@ const POINTER_SOURCES = (() => {
 	}
 	check("A196 the installer removes a tool it no longer ships only when the bytes are its own", inst0.status === 0 && Object.values(facts).every(Boolean),
 		`${Object.entries(facts).map(([k, v]) => `${k}=${v}`).join("; ")}; --check exit ${chk.status}, drift ${JSON.stringify(drift)}; after it ${afterChk}; after the install ${afterInst}; ` +
-		`${versions} versions in git, not listed: ${unlisted.join(" ") || "none"}; half an install -> exit ${half.status}, ${afterHalf} of 4 still there; with the folder writable -> exit ${whole.status}, ${afterWhole} left`)
+		`${versions} versions in git (want 40 or more), not listed: ${unlisted.join(" ") || "none"}; a folder shut -> exit ${shut.status}, ${JSON.stringify(stuck(shut) || null)}, a file shut -> exit ${unread.status}, both open -> exit ${opened.status}; half an install -> exit ${half.status}, ${afterHalf} of 4 still there; with the folder writable -> exit ${whole.status}, ${afterWhole} left`)
 	}
 }
 
@@ -6984,7 +6998,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	const mid = N.slice(90, 260), midR = { ok: false, typed: true, text: mid, rows: 3 }
 	const ours = (t, s) => !!wkB.busText(t, { hidden: wkB.mayHide(s) })
 	// FIXED FOLDERS for the two legs that erase a whole exchange bell: its text holds its channel folder twice, where an erase stops depends on
-	// that length (#hidden-head), and `crossText`'s folder is under TMPDIR. `busText` knows the sentence's form, not that very file.
+	// that length (#hidden-head: at 51 characters and more it also stops higher up, which these two lengths do not show), and `crossText`'s folder is under TMPDIR. `busText` knows the sentence's form, not that very file.
 	const onFolder = (dir) => crossText.replaceAll(join(exPrint, "peer"), dir), onFixed = (t) => !t.includes(exPrint) && t.split("/someone/").length === 3
 	const cross40 = onFolder("/home/someone/Dev/project/exchange/peer1"), cross48 = onFolder("/home/someone/Dev/a-field-project/exchange/peer1")
 	const hh = {}
@@ -16879,8 +16893,8 @@ console.log(JSON.stringify(out))
 // and ends at the keep-alive (exit 3, "KEEP-ALIVE"): a control that merely printed nothing would pass a watch that never ran, so it must REACH its own outcome.
 {
 	const KIDS = [], DIRS = [], GROUPS = []
-	// each list EMPTIED as it is used: it runs twice (here and at the exit), and a group's number may be somebody else's by then
-	const clean171 = () => { for (const c of KIDS.splice(0)) try { c.kill("SIGKILL") } catch {} ; for (const g of GROUPS.splice(0)) try { process.kill(-g, "SIGKILL") } catch {} ; for (const d of DIRS.splice(0)) try { rmSync(d, { recursive: true, force: true }) } catch {} }
+	// `g > 1`: a pid file read while it is still empty gives 0, and -0 is the suite's OWN group. Each list EMPTIED as it is used: it runs twice (here and at the exit), and a group's number may be somebody else's by then
+	const clean171 = () => { for (const c of KIDS.splice(0)) try { c.kill("SIGKILL") } catch {} ; for (const g of GROUPS.splice(0)) if (g > 1) try { process.kill(-g, "SIGKILL") } catch {} ; for (const d of DIRS.splice(0)) try { rmSync(d, { recursive: true, force: true }) } catch {} }
 	atExit(clean171)
 	// the helper that starts a fake session and exits: the session is then no child of the suite (nor of the real session above it), so no `claude` stands above it
 	const ORPHAN = `const { spawn } = require("node:child_process"), fs = require("node:fs"); const [d, cwd, ...cmd] = process.argv.slice(1)
@@ -18108,7 +18122,8 @@ console.log(JSON.stringify(out))
 		if (closed) for (const subtype of ["stop_hook_summary", "turn_duration"]) row195(s.tx, { type: "system", subtype })
 	}
 	// IN WAVES of seven, not twenty relays at one moment: each world holds its session, a watcher and its keeper, and for an instant its guard, a bell and this fake kitten. The suite met its
-	// own 2 GB cap as this arm armed them all (12-25 02h31), on what earlier arms had left running. What is read after the waves is a file at rest, or an age that only grows.
+	// own 2 GB cap as this arm armed them all (12-25 02h31), on what earlier arms had left running. What is read after the waves is a file at rest, or an age that only grows -
+	// but for three worlds asked again LIVE (`noWindow`, `redCold`, `coldPlain`): they stay in the LAST wave.
 	for (let i = 0; i < Object.keys(SC195).length; i += 7) {
 		const wave = Object.entries(SC195).slice(i, i + 7)
 		const worlds = () => wave.map(([k]) => W[k]).filter(Boolean)
