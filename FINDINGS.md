@@ -4262,6 +4262,8 @@ reading the box.
 
 ## `#pairs` — two experts may write to each other, inside a pair the leader opened, until it ends (2026-11-02)
 
+**Removed 2026-12-25:** typed by nobody in 30 days in any project, and the one that asked for it says its declared `"teams"` do the work. `bin/pair.mjs` is gone and a `pairs.json` on disk is ignored; what follows is history.
+
 **Asked by the owner through work's leader** (11-01 01h20, `exchange/work-leader/in/…-12-canal-entre-deux-experts.md`):
 the owner told it they thought it would be good for claude-comm to have this capacity, and asked what it thought; the
 need is rare there, they added, but it can happen.
@@ -5410,6 +5412,8 @@ Never rerouted: `send leader` goes to the leader, with a warning naming who stil
 
 **A chief's `SPEC.md` is its expert's** (`subjectOf`): a chief is its team's leader for refs. **A chief opens a pair** for one of its own experts, the other perhaps another chief's. Its bell is an `fyi`:
 a pair is not work. It may ring the two of them for a minute (`opened_at`), never later. What the leader opened, a chief neither closes nor replaces. Many writers now, so `pairs.json` takes a lock.
+
+**Removed 2026-12-25:** the pair left (typed by nobody in 30 days; `#pairs`), so the paragraph above is history: a declared team is the only link between two experts.
 
 **The bus's size is why `team.mjs` exists:** the role sentences pushed the bus over A22 (59 084 B of 58 000). Only a start message needs them, so they left it. It sits right under the cap now, and step C goes in `team.mjs` too.
 
@@ -7109,3 +7113,5 @@ restart, 0 field defect. `restart.mjs` and `handoff.mjs` are covered by the rela
 stayed: the hook stub appends the start row the watch reads, and is its one writer. `install.mjs` RETIRED deletes an
 installed copy only when its bytes are a version of this history; a copy installed from an uncommitted tree is not one:
 it is left and named. Older entries that name the four tools are history.
+
+`pair.mjs` left the same day (typed by nobody in 30 days; the project that asked for it agreed): the refusal of a send between two experts no team links stays, and says to relay or to declare `"teams"`.

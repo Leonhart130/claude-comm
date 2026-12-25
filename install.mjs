@@ -492,8 +492,8 @@ try {
 		}
 		const role = whoIs === lead
 			? "the LEADER of this project's message bus - " + (others.length ? "experts: " + names : "no expert on the roster yet") +
-				(inTeam ? ". You are the one who answers the owner." : ". Experts write only to you - or to each other inside a pair you open (.comm/bin/pair.mjs) - you are the bridge between them, and the one who answers the owner.")
-			: "an EXPERT on this project's message bus. Your leader is '" + lead + "'" + (inTeam ? "." : ": you write to it, never to another expert unless your leader opened a pair between you (its bell says so).")
+				(inTeam ? ". You are the one who answers the owner." : ". Experts write only to you - you are the bridge between them, and the one who answers the owner.")
+			: "an EXPERT on this project's message bus. Your leader is '" + lead + "'" + (inTeam ? "." : ": you write to it, never to another expert.")
 		notices.push([
 			"[claude-comm] You are '" + whoIs + "', " + role,
 			...(teamLine ? [teamLine] : []),
@@ -922,7 +922,7 @@ const GITIGNORE_BLOCK = "# claude-comm live state (regenerate with install.mjs)\
 // drifted - wake.mjs documented none of its user flags, `who --all` and `comm log` were nowhere. So this section is
 // BUILT, at every install, from each tool's own usage lines (what its --help prints) and from `comm help`, read from
 // the very files written beside it: it cannot describe a version other than the one installed. A92 gates both ends.
-const CLI_TOOLS = ["launch", "close", "reopen", "relay", "relay-due", "relay-guard", "wake", "claim", "pair", "team", "usage", "watch"]
+const CLI_TOOLS = ["launch", "close", "reopen", "relay", "relay-due", "relay-guard", "wake", "claim", "team", "usage", "watch"]
 const usageLines = (src) => src.split("\n").filter((l) => /^ \*\s{2,}node \S*bin\/[\w-]+\.mjs/.test(l))
 	.map((l) => l.replace(/^ \*\s+/, "").replace(/^node (\.comm\/)?bin\//, "node .comm/bin/"))
 // A SETTING IS DOCUMENTED WHERE IT IS READ (work 10-31: a project could learn that thresholds exist only from a CHANGELOG
@@ -1304,7 +1304,7 @@ function write(path, content, results) {
  * bus whose print no longer matches its top note is REPORTED as exactly that: changed, with
  * nothing said about it. `--release "<label>"` stamps a new entry with the current print.
  */
-const BUS_FILES = ["comm.mjs", "session-registry.mjs", "wake.mjs", "claim.mjs", "launch.mjs", "close.mjs", "who.mjs", "usage.mjs", "relay.mjs", "pair.mjs", "relay-due.mjs", "relay-guard.mjs", "team.mjs", "reopen.mjs", "watch.mjs"]
+const BUS_FILES = ["comm.mjs", "session-registry.mjs", "wake.mjs", "claim.mjs", "launch.mjs", "close.mjs", "who.mjs", "usage.mjs", "relay.mjs", "relay-due.mjs", "relay-guard.mjs", "team.mjs", "reopen.mjs", "watch.mjs"]
 const CHANGELOG = join(HERE, "CHANGELOG.md")
 function busPrint() {
 	const h = createHash("sha256")
@@ -1494,7 +1494,7 @@ if (ADD.length) {
 if (!CHECK) mkdirSync(join(commDir, "bin"), { recursive: true })
 // comm.mjs IMPORTS a sibling (who.mjs since 09-11): written before it, an interrupted install leaves a bus that
 // cannot load. The walk below writes every file after its imports; comm.mjs goes in it when a sibling imports it
-// (team.mjs, pair.mjs since 11-08), else LAST, after the loop. The bytes written are read by that one write (review 12-01, F1).
+// (team.mjs since 11-08), else LAST, after the loop. The bytes written are read by that one write (review 12-01, F1).
 // The two instruments travel WITH the bus rather than being reached by an absolute
 // path into this checkout. An absolute path breaks every field hook the day the
 // checkout moves, and breaks it silently — hooks exit 0 by design. A copy can go
@@ -1531,7 +1531,7 @@ for (const f of writeOrder) {
 // reverse order (old comm.mjs beside the new who.mjs) delivers normally and exits 0. The
 // window is milliseconds and the stub no longer breaks the turn either way — this makes the
 // bad state unreachable through an ordinary update rather than merely survivable.
-// 🔴 ONCE. Since 11-08 `team.mjs` and `pair.mjs` IMPORT comm.mjs, so the walk above already wrote it - after its own
+// 🔴 ONCE. Since 11-08 `team.mjs` IMPORTS comm.mjs, so the walk above already wrote it - after its own
 // imports, before its importers, which is the rule. Its write called here a second time, `--check` listed it twice whenever
 // comm.mjs itself had drifted (a `field:` DRIFT row, this repo's `bus` row), and boot's `--prove-red` arm on the bus
 // row's cause was red from 11-08 to 12-01, unseen because no run of that control was recorded in between (LESSONS
@@ -1541,12 +1541,13 @@ if (!writeOrder.includes("comm.mjs")) write(join(commDir, "bin", "comm.mjs"), re
 
 // RETIRED: tools this installer shipped once. A copy still in .comm/bin/ is removed ONLY if its bytes are ones this
 // installer wrote. INSTALLED.json keeps no hash per file, so these are the first 16 hex of the sha256 of every version of
-// each file in this repository's history, read from git when the four left (2026-12-25). Anything else is left and named.
+// each file in this repository's history, read from git when each left (2026-12-25). Anything else is left and named.
 const RETIRED = {
 	"ledger.mjs": "67acaef0923399ad 6b757dedf61383b2 6c218399dcf3e321 7a15e2e8d37f80a5 80069c0f9b174658 8c5b89da3531e3e0 8dbec85f7f7e880b a7292ea8d6ea5bc6 bdabee87ea997769 c67246e2dd5bbf83 ddad36962a1a60b7 e41921adddffed8b eba42e7ef66f8832 ebd703d66a6e8b6f ffcd98984e4c9135",
 	"restart-signal.mjs": "1406b3b0c349cf4f 439ef27963c3142a 4c6f831ef7c49464 58e4653ec0226589 5902f9dbe1411117 62c730b729ec5ec8 6caa841cd4a81907 b64b2b5fc4e517ab b709f9a65569c7b9 c12e72b0cf8df04e",
 	"restart.mjs": "369d342a6593aa25 41abc28305d9be12 4af0a88e97dd072d 6043d9ad17ee11d7 6353a35c3061bb80 738dec0f2f8116de 8c0d9dea8a3fc0a7 a84d06bea6721164 f4635cc0f0e34580 fc2a487ce2b12e68",
 	"handoff.mjs": "04e2959b22cef871 1e9e60e55d346afe 2b80ef04d0eb1a98 5bff840e5506be5b 68ca6963db45b270 6d23d4222aa6bef9 951616d54b82cf49 b296ebc290b34cff c1e860121f38f3ea ff5e5f1a5d125e8d",
+	"pair.mjs": "34e8bcf244c6939c 82b5f6554c841fac 96a2a7467fc8dc28 ee0e7e7330828598",
 }
 
 // The notice, and the channel it points at. A feedback path an agent cannot find is a
@@ -1621,13 +1622,11 @@ function SKILL(ids, agentRoot) {
 		"answer it, and no ring is offered (it would type into the dialog).", "",
 		"## Who talks to whom: a star, unless your project declares teams", "",
 		"- **With `\"teams\": {\"<chief>\": [\"<expert>\", ...]}` in `.comm/config.json`** a chief and its experts, the chiefs among themselves and the",
-		`  experts of one team write to each other with no pair and no end date. \`node ${B}/team.mjs\` says what is yours. Report with`,
+		`  experts of one team write to each other directly, with no end date. \`node ${B}/team.mjs\` says what is yours. Report with`,
 		"  `send @asker`: it reaches the one who waits on your work, else your chief, else the leader; if several wait it refuses and names them, and you name one. A `done` closes that request, so a question is `--kind blocked`. A send to the leader still goes to the leader. Experts of",
-		"  two teams go through their chiefs, or a pair that a chief of one of them opens. Everything is in `comm log`. Without `teams`:",
-		"- An expert writes to its leader only. Expert-to-expert is refused by the bus - unless the leader has opened a **pair**",
-		"  between those two (`pair.mjs <a> <b> --for 2h --ref <file>`): until it ends they may send to each other directly,",
-		"  each was rung pointing at the file saying why, and every message is in the leader's `comm log`. A pair coordinates",
-		"  work; a decision, a change to the spec or a question for the owner still goes to the leader.",
+		"  two teams go through their chiefs. Everything is in `comm log`. Without `teams`:",
+		"- An expert writes to its leader only. Expert-to-expert is refused by the bus. For two that must write to each other often, the leader declares",
+		"  `\"teams\": {\"<chief>\": [\"<expert>\", ...]}` in `.comm/config.json`.",
 		"- The leader is the bridge: a question that crosses two experts goes through it, and it answers with a measurement, not a relay.",
 		"- An expert does not ask the owner: it asks its leader, by the bus. The owner decides what commits his account, money,",
 		"  name or time, and hears it from the leader.", "",
@@ -1653,7 +1652,7 @@ function SKILL(ids, agentRoot) {
 		"  Opus for review, law, arbitration, and anything only checked by re-reading. `--effort high` by default, `xhigh` for",
 		"  adversarial review.",
 		"- The expert reports with `--kind done` and a file. Read the file, decide, answer with a file.",
-		`- **Teams**: \`"teams": {"<chief>": ["<expert>", ...]}\` in \`.comm/config.json\` links a chief, its experts and the other chiefs with no pair and no bell at the start; a project without it stays a star. One fault in it and it is ignored: the installer and boot say so.`,
+		`- **Teams**: \`"teams": {"<chief>": ["<expert>", ...]}\` in \`.comm/config.json\` links a chief and its experts, the chiefs, and the experts of one team, with no bell at the start; a project without it stays a star. One fault in it and it is ignored: the installer and boot say so.`,
 		`  With it, only you or a chief of an expert may launch it, and a \`--prompt\` opens a request. \`node ${B}/team.mjs --board\`: by chief, each member's state, its open requests, its \`done\` and \`blocked\` since your last look.`,
 		`  A request you opened (a first turn, a nudge) and no longer wait on: \`node ${B}/team.mjs --withdraw <agent>\` - yours only; while it is open, a close of that agent by anyone else is refused without \`--force\`.`,
 		`- **Close an expert's window** (at rest, one \`launch.mjs\` opened; you, or a chief of it): \`node ${B}/close.mjs --agent <x>\`. Mail, a claim or another's open request refuse, \`--force\` lifts them and is noted; a turn under way or somebody's words on its box refuse for good.`,
@@ -1661,9 +1660,6 @@ function SKILL(ids, agentRoot) {
 		`- **A closed agent reopened by its mail:** \`"reopen": {"<agent>": {"model": "...", "effort": "...", "say": "<first prompt>"}}\`: mail that asks (not an \`fyi\`) opens it from the sender's hook, once, minimized, inside the caps; a refusal tells the owner and you. \`"gatherMs": 1200000\` in its entry waits until the oldest such mail is that old, so what comes meanwhile is one opening (a systemd timer ends it, \`systemctl --user list-timers\`), and a kind in \`"now"\` (default \`["blocked"]\`) opens at once; 20 min at most under a usage threshold. \`node ${B}/reopen.mjs <agent> --dry-run\` says what it would do, and when.`,
 		`- **Usage:** at the agent's threshold in \`"usage"\`, or with no reading under 30 min old (its age is its last answer's, so 30 min with no session answering counts), a reopening is refused: you get one \`fyi\` per window of usage. \`"usage": {"refuse": true}\` holds an ordinary launch to the same: no flag passes it, change the threshold.`,
 		`- **Nothing to do but wait:** \`node ${B}/watch.mjs\`, as a BACKGROUND command of your session, ends when something needs you, and its end wakes you: unread mail, a letter, a dated task, an agent stopped on a dialog or not running with a request open, usage, memory. Off until \`"watch"\` is in \`.comm/config.json\`: without it, it prints the line to write. It also ends after \`keepAliveS\` seconds with nothing to say. Start it again after each wake. It does not judge an idle agent.`,
-		`- **Two experts in a tight loop** (one writes a script, the other runs it on its cases): \`node ${B}/pair.mjs <a> <b> --for 2h --ref <file>\``,
-		"  lets them send to each other until then (24 h at most), so each round no longer costs you a turn. The file says why",
-		"  and on what; each is rung pointing at it. `comm log` shows every message, marked `(pair)`; `--close` ends it early.",
 		"- **A hook of your own** in your `.claude/settings.local.json` also runs in your experts' sessions, in their folders",
 		"  (measured with your folder at the root of the git repo). One that must stay yours goes in your",
 		"  `.claude/settings.json`: the installer replaces only its own command there.", "")

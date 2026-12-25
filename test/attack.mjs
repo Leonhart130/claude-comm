@@ -1404,62 +1404,68 @@ const POINTER_SOURCES = (() => {
 		`${process.env.CLAUDE_COMM_AGENT === undefined}`)
 }
 
-// A102 — TWO EXPERTS WRITE TO EACH OTHER ONLY INSIDE A PAIR THE LEADER OPENED, AND ONLY UNTIL IT ENDS. work's leader for
-// the owner, 11-01 (`exchange/work-leader/in/…-12-canal-entre-deux-experts.md`): every "your script misses on this
-// site" between two experts cost a leader turn. The star's reason stays, so: closed by default, opened by the leader
-// alone with a file, ended by itself, every message logged. One scratch project, three experts. Before any pair a->b
-// is refused - THE STAR ITSELF, which until now only selftest's real sessions held, never this suite - and the refusal
-// names the way. An expert cannot open one; over 24 h, no --for, the leader as a member, an expert with itself, a
-// missing ref: each refused, nothing written, nobody rung. Opened: both rung pointing at the SAME file; a->b and b->a
-// land, marked, a's ref shown to b from b's folder; a->c still refused. Then one variable at a time on the record: its
-// end in the past (refused, saying when; put back, it lands again - the leg's positive control), closed by the
-// leader, unreadable (it fails CLOSED). And `comm log` marks a pair's message. FINDINGS.md#pairs
+// A102 — AN EXPERT'S SEND TO ANOTHER EXPERT IS REFUSED, AND NOTHING ON DISK OPENS IT. The star itself, which until now only
+// selftest's real sessions held, never this suite. The pair (two experts, opened by the leader until a time) left on
+// 2026-12-25 and a `.comm/pairs.json` it wrote stays on disk: the variable a leftover reader would obey. One scratch project,
+// three experts. In a star a->b and b->a are refused, nothing written in any inbox, and the refusal says what to do: send to
+// the leader and ask it to relay, and, for two that write often, that the leader declares `"teams"`. POSITIVE CONTROL: the same
+// two in one team and both sends land; the team taken away, refused again. Then, one variable at a time: a pairs.json saying
+// OPEN for them now (both ways); and, under a team that does not link them, one saying a chief opened it this minute (the old
+// "opener" clause let that chief ring both). A faulty `"teams"` is a star and the refusal says so with its first fault.
+// FINDINGS.md#pairs
 {
-	const r102 = mkdtempSync(join(tmpdir(), "comm-attack-pair-"))
+	const r102 = mkdtempSync(join(tmpdir(), "comm-attack-nopair-"))
 	atExit(() => { try { rmSync(r102, { recursive: true, force: true }) } catch {} })
 	mkdirSync(join(r102, ".comm", "bin"), { recursive: true })
 	for (const a of ["leader", "a", "b", "c"]) { mkdirSync(join(r102, ".comm", "inbox", a), { recursive: true }); if (a !== "leader") mkdirSync(join(r102, a), { recursive: true }) }
-	writeFileSync(join(r102, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", a: "a", b: "b", c: "c" } }))
-	for (const f of ["comm.mjs", "who.mjs", "pair.mjs"]) cpSync(join(PKG, "bin", f), join(r102, ".comm", "bin", f))
-	writeFileSync(join(r102, "a", "PAIR.md"), "why, and on what\n"); writeFileSync(join(r102, "a", "FIX.md"), "your script misses on site 3\n")
-	const run = (who, tool, args) => spawnSync(process.execPath, [join(r102, ".comm", "bin", tool), ...args], { cwd: who === "leader" ? r102 : join(r102, who), encoding: "utf8" })
-	const comm = (who, ...args) => run(who, "comm.mjs", args), pair = (who, ...args) => run(who, "pair.mjs", args)
-	const box = (a) => readdirSync(join(r102, ".comm", "inbox", a)).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(readFileSync(join(r102, ".comm", "inbox", a, f), "utf8")))
-	const PJ = join(r102, ".comm", "pairs.json"), pairs = () => { try { return JSON.parse(readFileSync(PJ, "utf8")) } catch { return null } }
-	const said = (r) => `${r.stdout}${r.stderr}`, refused = (r) => r.status !== 0 && /hub-enforced/.test(said(r))
-	const star = comm("a", "send", "b", "--ref", "FIX.md")
-	const byExpert = pair("a", "a", "b", "--for", "1h", "--ref", "PAIR.md")
-	const bad = [["a", "b", "--for", "25h", "--ref", "PAIR.md"], ["a", "b", "--ref", "PAIR.md"], ["a", "leader", "--for", "1h", "--ref", "PAIR.md"],
-		["a", "a", "--for", "1h", "--ref", "PAIR.md"], ["a", "b", "--for", "1h", "--ref", "NOPE.md"]].map((args) => pair("leader", ...args))
-	const untouched = pairs() === null && box("a").length === 0 && box("b").length === 0
-	const open = pair("leader", "a", "b", "--for", "1h", "--ref", "PAIR.md"), p = pairs() || {}
-	const told = [...box("a"), ...box("b")].filter((m) => m.from === "leader")
-	const ab = comm("a", "send", "b", "--ref", "FIX.md"), ba = comm("b", "send", "a", "--ref", "../a/FIX.md"), ac = comm("a", "send", "c", "--ref", "FIX.md")
-	const toB = box("b").find((m) => m.from === "a"), shownToB = comm("b", "inbox")
-	writeFileSync(PJ, JSON.stringify({ "a+b": { ...p["a+b"], until: new Date(Date.now() - 60_000).toISOString() } }))
-	const expired = comm("a", "send", "b", "--ref", "FIX.md")
-	writeFileSync(PJ, JSON.stringify(p)); const putBack = comm("a", "send", "b", "--ref", "FIX.md")
-	const close = pair("leader", "a", "b", "--close"), afterClose = comm("a", "send", "b", "--ref", "FIX.md")
-	writeFileSync(PJ, "{ not json"); const corrupt = comm("a", "send", "b", "--ref", "FIX.md")
-	comm("b", "dismiss", "b"); const log = comm("leader", "log")
+	const agents = { leader: ".", a: "a", b: "b", c: "c" }
+	const setCfg = (teams) => writeFileSync(join(r102, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents, ...(teams ? { teams } : {}) }))
+	for (const f of ["comm.mjs", "who.mjs"]) cpSync(join(PKG, "bin", f), join(r102, ".comm", "bin", f))
+	for (const a of ["a", "b", "c"]) writeFileSync(join(r102, a, "FIX.md"), "your script misses on site 3\n")
+	const comm = (who, ...args) => spawnSync(process.execPath, [join(r102, ".comm", "bin", "comm.mjs"), ...args], { cwd: join(r102, who), encoding: "utf8", env: { ...process.env, CLAUDE_COMM_AGENT: "" } })
+	const box = (a) => readdirSync(join(r102, ".comm", "inbox", a)).filter((f) => f.endsWith(".json"))
+	const clear = () => { for (const a of Object.keys(agents)) for (const f of box(a)) rmSync(join(r102, ".comm", "inbox", a, f)) }
+	const said = (r) => `${r.stdout}${r.stderr}`
+	// refused, and NOTHING written in any inbox
+	const refused = (from, to) => { clear(); const r = comm(from, "send", to, "--ref", "FIX.md"); return r.status !== 0 && /hub-enforced/.test(said(r)) && Object.keys(agents).every((a) => box(a).length === 0) }
+	const lands = (from, to) => { clear(); return comm(from, "send", to, "--ref", "FIX.md").status === 0 && box(to).length === 1 }
+
+	setCfg()
+	const star = refused("a", "b") && refused("b", "a")
+	const text = said(comm("a", "send", "b", "--ref", "FIX.md"))
+	setCfg({ c: ["a", "b"] })
+	const inOneTeam = lands("a", "b") && lands("b", "a")
+	setCfg()
+	const teamGone = refused("a", "b")
+
+	const PJ = join(r102, ".comm", "pairs.json")
+	const record = (by) => JSON.stringify({ "a+b": { a: "a", b: "b", until: new Date(Date.now() + 3600_000).toISOString(), opened_at: new Date().toISOString(), opened_by: by, ref: "a/FIX.md" } })
+	writeFileSync(PJ, record("leader"))
+	const openOnDisk = refused("a", "b") && refused("b", "a")
+	setCfg({ c: ["a"] })                                      // c leads a; b is in no team: c->b is no link
+	writeFileSync(PJ, record("c"))
+	const openerRecord = refused("c", "b")
+	const noLinkUnderTeams = said(comm("a", "send", "b", "--ref", "FIX.md"))
+	const kept = readFileSync(PJ, "utf8").includes('"opened_by":"c"')
+	rmSync(PJ)
+	setCfg({ c: ["nobody"] })
+	const faulty = said(comm("a", "send", "b", "--ref", "FIX.md"))
+
+	const way = (s, via) => s.includes(`Send to '${via}' and ask them to relay`) && /'leader' can declare it in \.comm\/config\.json: "teams": \{"<chief>": \["<expert>", \.\.\.\]\}/.test(s) && !/\bpairs?\b/i.test(s)
 	const ok = {
-		starHolds: refused(star) && /pair\.mjs a b --for/.test(said(star)) && box("b").length === 0,
-		expertCannotOpen: byExpert.status !== 0 && /only 'leader'/.test(said(byExpert)),
-		badRefused: bad.every((r) => r.status !== 0) && untouched,
-		opened: open.status === 0 && !!p["a+b"] && Date.parse(p["a+b"].until) - Date.now() > 55 * 60_000 && Date.parse(p["a+b"].until) - Date.now() <= 3600_000,
-		bothRungOneFile: told.length === 2 && told.every((m) => m.refPath === "a/PAIR.md" && /pair with/.test(m.note)) && new Set(told.map((m) => m.to)).size === 2,
-		pairLands: ab.status === 0 && ba.status === 0 && !!toB && toB.pair === "a+b" && toB.kind === "nudge",
-		refFromB: /ref: \.\.\/a\/FIX\.md/.test(shownToB.stdout),
-		otherRefused: refused(ac),
-		expiredRefused: refused(expired) && /closed at/.test(said(expired)) && putBack.status === 0,
-		closedRefused: close.status === 0 && refused(afterClose) && /closed at/.test(said(afterClose)),
-		corruptClosed: refused(corrupt),
-		logMarked: /a → b \(pair\)/.test(log.stdout),
+		starRefusesBothWays: star,
+		refusalSaysWhatToDo: way(text, "leader") && /Every message has 'leader' at one end\./.test(text) && !/IGNORED/.test(text),
+		inOneTeamItLands: inOneTeam,
+		teamTakenAwayRefuses: teamGone,
+		openPairsJsonOpensNothing: openOnDisk,
+		openerRecordOpensNothing: openerRecord,
+		underTeamsSaysWhatToDo: /No team links you two\./.test(noLinkUnderTeams) && way(noLinkUnderTeams, "c"),
+		oldFileKept: kept,
+		faultyTeamsSaidIgnored: /"teams" is IGNORED: 'nobody' cannot be in the team of 'c'\./.test(faulty) && way(faulty, "leader"),
 	}
-	check("A102 two experts write to each other only inside a pair the leader opened, and only until it ends",
+	check("A102 an expert's send to another expert is refused, whatever an old pairs.json says on disk, and lands inside one team",
 		Object.values(ok).every(Boolean),
-		Object.entries(ok).map(([k, v]) => `${k}=${v}`).join("; ") + `; star: "${said(star).split("\n")[0].slice(0, 70)}"; ` +
-		`bad exits ${bad.map((r) => r.status).join(",")}; open: "${said(open).split("\n")[0].slice(0, 70)}"`)
+		Object.entries(ok).map(([k, v]) => `${k}=${v}`).join("; ") + `; star: ${JSON.stringify(text.trim().slice(0, 260))}`)
 }
 
 // A116 - A118: TEAMS. The owner, 11-08, through work's leader: that leader must supervise the whole project, not every message one
@@ -1481,9 +1487,8 @@ const POINTER_SOURCES = (() => {
 	const dirOf = (w) => (w === "boss" ? r116 : join(r116, w))
 	const bin = (tool) => join(r116, ".comm", "bin", tool)
 	const comm = (who, ...args) => spawnSync(process.execPath, [bin("comm.mjs"), ...args], { cwd: dirOf(who), encoding: "utf8", env: { ...process.env, CLAUDE_COMM_AGENT: "" } })
-	const pair = (who, ...args) => spawnSync(process.execPath, [bin("pair.mjs"), ...args], { cwd: dirOf(who), encoding: "utf8", env: { ...process.env, CLAUDE_COMM_AGENT: "" } })
 	const box = (a) => { try { return readdirSync(join(r116, ".comm", "inbox", a)).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(readFileSync(join(r116, ".comm", "inbox", a, f), "utf8"))) } catch { return [] } }
-	const clear = () => { for (const a of NAMES) rmSync(join(r116, ".comm", "inbox", a), { recursive: true, force: true }); rmSync(join(r116, ".comm", "asked"), { recursive: true, force: true }); rmSync(join(r116, ".comm", "pairs.json"), { force: true }) }
+	const clear = () => { for (const a of NAMES) rmSync(join(r116, ".comm", "inbox", a), { recursive: true, force: true }); rmSync(join(r116, ".comm", "asked"), { recursive: true, force: true }) }
 	const said = (r) => `${r.stdout}${r.stderr}`
 	const can = (a, b) => { const r = comm(a, "send", b, "--ref", "R.md"); return r.status === 0 && box(b).some((m) => m.from === a) }
 	const hub = (a, b) => { const n = box(b).length, r = comm(a, "send", b, "--ref", "R.md"); return r.status !== 0 && /hub-enforced/.test(said(r)) && box(b).length === n }
@@ -1561,17 +1566,12 @@ const POINTER_SOURCES = (() => {
 	comm("chiefA", "send", "shared", "--ref", "SPEC.md"); comm("shared", "send", "chiefB", "--kind", "nudge", "--ref", "R.md")
 	const upwardKeeps = askedBy().join() === "chiefA" && !existsSync(join(r116, ".comm", "asked", "chiefB"))
 	clear()
-	// WORK IS WHAT A LEADER OR A CHIEF OF IT GIVES: a colleague's question, another chief's, a pair's bell move nothing
+	// WORK IS WHAT A LEADER OR A CHIEF OF IT GIVES: a colleague's question, another chief's move nothing
 	comm("chiefA", "send", "shared", "--ref", "SPEC.md"); comm("e1", "send", "shared", "--ref", "R.md")
 	const teammate = reportTo("shared")
 	clear()
 	comm("boss", "send", "chiefB", "--ref", "SPEC.md"); comm("chiefA", "send", "chiefB", "--ref", "R.md")
 	const otherChief = reportTo("chiefB")
-	clear()
-	comm("chiefB", "send", "e2", "--ref", "SPEC.md")
-	writeFileSync(join(r116, "e1", "WHY0.md"), "why\n")
-	const pairOpened117 = pair("chiefA", "e1", "e2", "--for", "1h", "--ref", "WHY0.md").status === 0
-	const pairBell = reportTo("e2")
 	clear()
 	// a chief no longer over it: the record is not obeyed, and @asker is never an agent the send would refuse
 	comm("chiefA", "send", "e1", "--ref", "SPEC.md")
@@ -1613,7 +1613,6 @@ const POINTER_SOURCES = (() => {
 		fyiDoesNotAsk, upwardKeeps,
 		colleagueDoesNotAsk: teammate.r.status === 0 && teammate.m && teammate.m.to === "chiefA",
 		anotherChiefDoesNotAsk: otherChief.r.status === 0 && otherChief.m && otherChief.m.to === "boss",
-		aPairsBellDoesNotAsk: pairOpened117 && pairBell.r.status === 0 && pairBell.m && pairBell.m.to === "chiefB",
 		aChiefMovedAway: moved.r.status === 0 && moved.m && moved.m.to === "chiefB",
 		offRosterFallsBack: offRoster.m && offRoster.m.to === "chiefA",
 		corruptFallsBack: corrupt.m && corrupt.m.to === "chiefA",
@@ -1628,48 +1627,9 @@ const POINTER_SOURCES = (() => {
 	check("A117 `send @asker` reaches the one who waits, else the only chief, else the leader, and refuses when several wait; a send is never rerouted, and a chief's SPEC.md is its expert's",
 		Object.values(ok117).every(Boolean), Object.entries(ok117).map(([k, v]) => `${k}=${!!v}`).join("; ") + `; e1 alone -> ${sentNoAsk.m && sentNoAsk.m.to}, shared alone -> ${sharedNoAsk.m && sharedNoAsk.m.to}; two waiting -> ${JSON.stringify(said(a2.r).split("\n")[0].slice(0, 90))}`)
 
-	// A118 — A CHIEF OPENS A PAIR FOR ITS OWN EXPERT, THE OTHER MAY BE ANOTHER CHIEF'S, AND EACH AGENT IS TOLD WHAT IS ITS OWN. The real stub, fired.
-	clear()
-	const expertTries = pair("e1", "e1", "e2", "--for", "1h", "--ref", "R.md")
-	const notItsExperts = pair("chiefB", "e1", "sub", "--for", "1h", "--ref", "R.md")
-	writeFileSync(join(r116, "e1", "WHY.md"), "why this pair\n")
-	const opened = pair("chiefA", "e1", "e2", "--for", "1h", "--ref", "WHY.md")
-	const toldE1 = box("e1").find((m) => m.from === "chiefA"), toldE2 = box("e2").find((m) => m.from === "chiefA")
-	const canNow = can("e1", "e2") && can("e2", "e1")
-	// while the pair is a minute old its opener reaches both, one of them another chief's; never a third, and never later
-	const openerPositive = comm("chiefA", "send", "e2", "--kind", "fyi", "--ref", "R.md").status === 0 && box("e2").some((m) => m.from === "chiefA" && m.ref === "R.md")
-	const openerNotAThird = hub("chiefA", "sub")
-	const pjNow = JSON.parse(readFileSync(join(r116, ".comm", "pairs.json"), "utf8"))
-	writeFileSync(join(r116, ".comm", "pairs.json"), JSON.stringify({ ...pjNow, "e1+e2": { ...pjNow["e1+e2"], opened_at: new Date(Date.now() - 61_000).toISOString() } }))
-	const openerEnds = hub("chiefA", "e2") && can("e1", "e2")
-	writeFileSync(join(r116, ".comm", "pairs.json"), JSON.stringify(pjNow))
-	setCfg({ ...cfg116, teams: { chiefA: ["nobody"] } })
-	const openerNeedsTeams = hub("chiefA", "e2")
-	setCfg(cfg116)
-	const notOpener = hub("chiefB", "e1")
-	const closeByOther = pair("chiefB", "e1", "e2", "--close")      // chiefB leads e2: its own expert's pair
-	const shutAgain = hub("e1", "e2")
-	const pj = (() => { try { return JSON.parse(readFileSync(join(r116, ".comm", "pairs.json"), "utf8"))["e1+e2"] } catch { return null } })()
-	clear()
-	const badRefRollsBack = pair("chiefA", "e1", "e2", "--for", "1h", "--ref", "NOPE.md")
-	const rolled = !existsSync(join(r116, ".comm", "pairs.json")) && hub("e1", "e2")
-	const leaderStillOpens = pair("boss", "e1", "e2", "--for", "1h", "--ref", "WHY.md").status === 0
-	// what the leader opened, a chief of either expert neither closes nor replaces
-	const pairOf = () => { try { return JSON.parse(readFileSync(join(r116, ".comm", "pairs.json"), "utf8"))["e1+e2"] } catch { return null } }
-	const chiefCloses = pair("chiefB", "e1", "e2", "--close"), chiefReopens = pair("chiefA", "e1", "e2", "--for", "1m", "--ref", "WHY.md")
-	const leadersStands = chiefCloses.status !== 0 && chiefReopens.status !== 0 && /only 'boss'/.test(said(chiefCloses)) && pairOf().opened_by === "boss" && Date.parse(pairOf().until) - Date.now() > 50 * 60_000
-	clear()
-	// TWO CHIEFS AT ONCE, each round: both told open, both open afterwards, no file left locked
-	let raced = 0
-	writeFileSync(join(r116, "shared", "WHY.md"), "why\n")
-	for (let i = 0; i < 4; i++) {
-		rmSync(join(r116, ".comm", "pairs.json"), { force: true })
-		const run = (who, ...args) => new Promise((res) => { const c = spawn(process.execPath, [bin("pair.mjs"), ...args], { cwd: dirOf(who), stdio: "ignore", env: { ...process.env, CLAUDE_COMM_AGENT: "" } }); c.on("exit", res) })
-		const codes = await Promise.all([run("chiefA", "e1", "e2", "--for", "1h", "--ref", "WHY.md"), run("chiefB", "shared", "e2", "--for", "1h", "--ref", "WHY.md")])
-		let f = {}
-		try { f = JSON.parse(readFileSync(join(r116, ".comm", "pairs.json"), "utf8")) } catch {}
-		if (codes.every((c) => c === 0) && f["e1+e2"] && f["e2+shared"] && !existsSync(join(r116, ".comm", "pairs.json.lock"))) raced++
-	}
+	// A118 — EACH AGENT IS TOLD AT ITS START WHAT IS ITS OWN, AND MAIL REACHES A CHIEF AND COMES FROM ONE. The real stubs, fired.
+	// The pair left on 2026-12-25: no start text, here or in a star, says "pair". Judged on an agent's LATER start: the first
+	// one also hands it the release note, which may name the tool that left.
 	clear()
 	// DELIVERY TO A CHIEF, and from one: the real Stop stub, and a path the reader can open
 	comm("e1", "send", "chiefA", "--ref", "R.md")
@@ -1688,21 +1648,14 @@ const POINTER_SOURCES = (() => {
 	const line = spawnSync(process.execPath, [bin("team.mjs")], { cwd: dirOf("e1"), encoding: "utf8" })
 	setCfg({ ...cfg116, teams: { chiefA: ["nobody"] } })
 	const faultLine = spawnSync(process.execPath, [bin("team.mjs")], { cwd: dirOf("e1"), encoding: "utf8" }), faultStart = start("e1")
+	setCfg({ leader: "boss", agents: cfg116.agents })
+	const starBoss = start("boss"), starExpert = start("e1")
 	setCfg(cfg116)
+	const later = ["e1", "chiefA", "shared", "boss", "loner", "lead4"].map(start)
+	const starts = [...later, line.stdout, faultLine.stdout, faultStart, starBoss, starExpert]
+	// the word in what is SAID: the project's and the checkout's own paths are taken out first (a folder may be named so)
+	const PAIR = /\bpairs?\b/i, saysPair = (s) => PAIR.test([realpathSync(r116), r116, PKG].reduce((t, p) => t.split(p).join(""), s))
 	const ok118 = {
-		expertCannotOpen: expertTries.status !== 0 && /only 'boss', or a chief/.test(said(expertTries)),
-		notItsExpertsCannot: notItsExperts.status !== 0,
-		chiefOpens: opened.status === 0 && !!toldE1 && !!toldE2 && toldE1.refPath === "e1/WHY.md" && toldE2.refPath === "e1/WHY.md",
-		pairWorks: canNow,
-		openerReachesBoth: openerPositive && openerNotAThird,
-		openerClauseEnds: openerEnds,
-		openerClauseIsNotForAStar: openerNeedsTeams,
-		anotherChiefNot: notOpener === true,
-		itsOtherChiefCloses: closeByOther.status === 0 && shutAgain && !!pj && pj.closed_by === "chiefB",
-		badRefOpensNothing: badRefRollsBack.status !== 0 && rolled,
-		leaderStillOpens,
-		leadersPairStands: leadersStands,
-		twoChiefsAtOnce: raced === 4,
 		deliveredToAChief: delivered,
 		startExpert: /You work for 'chiefA'/.test(sE1) && /shared/.test(sE1) && /send @asker/.test(sE1) && !/never to another expert/.test(sE1),
 		startChief: /You LEAD a team: e1, shared, lead4/.test(sChief) && /other chiefs \(chiefB, lead4\)/.test(sChief),
@@ -1718,9 +1671,12 @@ const POINTER_SOURCES = (() => {
 		toolSaysIt: /You work for 'chiefA'/.test(line.stdout),
 		faultSaid: /"teams" is IGNORED/.test(faultLine.stdout) && /never to another expert/.test(faultStart) && /"teams\\?" is IGNORED/.test(faultStart),
 		startSaysAsker: /send @asker/.test(sE1) && !/send boss/.test(sE1) && /send boss/.test(sLoner),
+		starStartsAsBefore: /Experts write only to you - you are the bridge/.test(starBoss) && /never to another expert\./.test(starExpert),
+		// positive control: the detector reads the sentence the start carried until the pair left
+		noStartSaysPair: later.every((s) => /\[claude-comm\] You are/.test(s)) && starts.every((s) => !saysPair(s)) && saysPair("inside a pair you open"),
 	}
-	check("A118 a chief opens a pair for its own expert and rings both, and each agent is told at its start exactly what is its own",
-		Object.values(ok118).every(Boolean), Object.entries(ok118).map(([k, v]) => `${k}=${!!v}`).join("; ") + `; raced ${raced}/4; to a chief: ${JSON.stringify(toChief.slice(0, 160))}; opened: "${said(opened).split("\n")[0].slice(0, 80)}"; e1 starts: ${JSON.stringify(sE1.slice(0, 200))}`)
+	check("A118 each agent is told at its start exactly what is its own, and mail reaches a chief and comes from one",
+		Object.values(ok118).every(Boolean), Object.entries(ok118).map(([k, v]) => `${k}=${!!v}`).join("; ") + `; to a chief: ${JSON.stringify(toChief.slice(0, 160))}; starts saying pair: ${starts.filter(saysPair).length}; e1 starts: ${JSON.stringify(sE1.slice(0, 200))}`)
 }
 
 // A103 — PAST ITS "at", AN AGENT'S TURN END IS HELD ONCE PER 25 k UNTIL IT ARMS ITS RELAY - NEVER OVER MAIL, NEVER TWICE IN
@@ -2620,11 +2576,11 @@ const POINTER_SOURCES = (() => {
 
 // A196 — THE INSTALLER REMOVES WHAT IT NO LONGER SHIPS ONLY WHEN THE BYTES ARE ITS OWN (cut 1, 2026-12-25).
 //
-// ledger, restart-signal, restart and handoff left. A copy of one in .comm/bin/ is deleted only if its bytes are a version
-// this repository's history holds (install.mjs RETIRED: INSTALLED.json keeps no hash per file). Two of the four are planted
+// ledger, restart-signal, restart, handoff and pair left. A copy of one in .comm/bin/ is deleted only if its bytes are a version
+// this repository's history holds (install.mjs RETIRED: INSTALLED.json keeps no hash per file). Three of the five are planted
 // as shipped (gone), one with one byte more and one as a LINK to a shipped copy (both left, and named), beside a tool of
-// the project's own and an old restart note (never touched). `--check` names the two it would remove and removes nothing.
-// The list itself is compared with git: every version of every one of the four, or an old install keeps its file.
+// the project's own, an old restart note and an old pairs.json (never touched). `--check` names the three it would remove and
+// removes nothing. The list itself is compared with git: every version of every one of the five, or an old install keeps its file.
 // Removal comes after every stub: an install that stops half way (a folder it cannot write) removes nothing, and one
 // that fails after writing says what it removed. A removal that FAILS (`.comm/bin/` not writable, a file not readable) exits 1 with
 // its reason and is never said to be somebody else's bytes. Where the history cannot be read (a shallow clone, no .git), NOT ARMED.
@@ -2634,7 +2590,7 @@ const POINTER_SOURCES = (() => {
 	for (const d of ["app", ".comm/bin", ".comm/restart"]) mkdirSync(join(r196, d), { recursive: true })
 	writeFileSync(join(r196, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" } }))
 	const BASE = "2cc184e", git196 = (a) => execFileSync("git", ["-C", PKG, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 16 << 20 })
-	const NAMES = ["ledger.mjs", "restart-signal.mjs", "restart.mjs", "handoff.mjs"]
+	const NAMES = ["ledger.mjs", "restart-signal.mjs", "restart.mjs", "handoff.mjs", "pair.mjs"]
 	let shipped = null, history = [], blind = ""
 	try {
 		shipped = Object.fromEntries(NAMES.map((f) => [f, git196(["show", `${BASE}:bin/${f}`])]))
@@ -2643,18 +2599,18 @@ const POINTER_SOURCES = (() => {
 	if (!shipped) check("A196 the installer removes a tool it no longer ships only when the bytes are its own", false, `NOT ARMED: the history of ${BASE} cannot be read (${blind}); in a shallow clone: git fetch --unshallow`)
 	else {
 	const bin = (f) => join(r196, ".comm", "bin", f)
-	writeFileSync(bin("ledger.mjs"), shipped["ledger.mjs"]); writeFileSync(bin("restart.mjs"), shipped["restart.mjs"])
+	writeFileSync(bin("ledger.mjs"), shipped["ledger.mjs"]); writeFileSync(bin("restart.mjs"), shipped["restart.mjs"]); writeFileSync(bin("pair.mjs"), shipped["pair.mjs"])
 	writeFileSync(bin("restart-signal.mjs"), shipped["restart-signal.mjs"] + "\n")
 	writeFileSync(join(r196, "elsewhere.mjs"), shipped["handoff.mjs"]); symlinkSync(join(r196, "elsewhere.mjs"), bin("handoff.mjs"))
-	writeFileSync(bin("mine.mjs"), "// the project's own\n"); writeFileSync(join(r196, ".comm", "restart", "app.json"), "{}\n")
+	writeFileSync(bin("mine.mjs"), "// the project's own\n"); writeFileSync(join(r196, ".comm", "restart", "app.json"), "{}\n"); writeFileSync(join(r196, ".comm", "pairs.json"), "{}\n")
 	const run = (...a) => spawnSync(process.execPath, [join(PKG, "install.mjs"), r196, ...a], { encoding: "utf8" })
 	const there = () => NAMES.map((f) => existsSync(bin(f)) ? f : "-").join(" ")
 	const text = (p) => { try { return readFileSync(p, "utf8") } catch { return null } }   // a file gone is a red leg, never a crash
 	const theirs = () => text(bin("restart-signal.mjs")) === shipped["restart-signal.mjs"] + "\n" && existsSync(bin("handoff.mjs")) && lstatSync(bin("handoff.mjs")).isSymbolicLink() &&
-		text(join(r196, "elsewhere.mjs")) === shipped["handoff.mjs"] && text(bin("mine.mjs")) === "// the project's own\n" && text(join(r196, ".comm", "restart", "app.json")) === "{}\n"
+		text(join(r196, "elsewhere.mjs")) === shipped["handoff.mjs"] && text(bin("mine.mjs")) === "// the project's own\n" && text(join(r196, ".comm", "restart", "app.json")) === "{}\n" && text(join(r196, ".comm", "pairs.json")) === "{}\n"
 	const kept = (r) => (/LEFT: not bytes this installer wrote: (.*)$/m.exec(r.stderr) || [])[1]
 	const KEPT = ".comm/bin/restart-signal.mjs, .comm/bin/handoff.mjs"
-	const inst0 = run(); writeFileSync(bin("ledger.mjs"), shipped["ledger.mjs"]); writeFileSync(bin("restart.mjs"), shipped["restart.mjs"])
+	const inst0 = run(); writeFileSync(bin("ledger.mjs"), shipped["ledger.mjs"]); writeFileSync(bin("restart.mjs"), shipped["restart.mjs"]); writeFileSync(bin("pair.mjs"), shipped["pair.mjs"])
 	const chk = run("--check"), afterChk = there()
 	let drift = null
 	try { drift = JSON.parse((/^claude-comm-drift: (.*)$/m.exec(chk.stdout) || [])[1]) } catch {}
@@ -2696,18 +2652,18 @@ const POINTER_SOURCES = (() => {
 	const facts = {
 		aRemovalThatFailsExits1WithItsReason: shut.status === 1 && stuck(shut) === ".comm/bin/ledger.mjs (EACCES)" && kept(shut) === KEPT && !/✓ Claude Toolbox installed/.test(shut.stdout) && /^ledger\.mjs /.test(afterShut),
 		aFileItCannotReadIsNotCalledSomebodyElses: unread.status === 1 && stuck(unread) === ".comm/bin/ledger.mjs (EACCES)" && kept(unread) === KEPT,
-		withTheModesBackItIsRemoved: opened.status === 0 && stuck(opened) === undefined && afterOpened === "- restart-signal.mjs - handoff.mjs",
-		anInstallThatStopsHalfWayRemovesNothing: half.status !== 0 && /EACCES/.test(half.stderr) && afterHalf === 4,
-		aFailedInstallSaysWhatItRemoved: whole.status === 1 && afterWhole === 0 && /removed: \.comm\/bin\/ledger\.mjs, \.comm\/bin\/restart-signal\.mjs, \.comm\/bin\/restart\.mjs, \.comm\/bin\/handoff\.mjs - no longer shipped/.test(whole.stdout),
-		checkNamesThemAndRemovesNothing: chk.status === 1 && !!drift && drift.join() === ".comm/bin/ledger.mjs,.comm/bin/restart.mjs" && kept(chk) === KEPT && afterChk === NAMES.join(" "),
-		ourBytesAreGone: inst.status === 0 && afterInst === "- restart-signal.mjs - handoff.mjs" && /removed: \.comm\/bin\/ledger\.mjs, \.comm\/bin\/restart\.mjs - no longer shipped/.test(inst.stdout),
+		withTheModesBackItIsRemoved: opened.status === 0 && stuck(opened) === undefined && afterOpened === "- restart-signal.mjs - handoff.mjs -",
+		anInstallThatStopsHalfWayRemovesNothing: half.status !== 0 && /EACCES/.test(half.stderr) && afterHalf === NAMES.length,
+		aFailedInstallSaysWhatItRemoved: whole.status === 1 && afterWhole === 0 && /removed: \.comm\/bin\/ledger\.mjs, \.comm\/bin\/restart-signal\.mjs, \.comm\/bin\/restart\.mjs, \.comm\/bin\/handoff\.mjs, \.comm\/bin\/pair\.mjs - no longer shipped/.test(whole.stdout),
+		checkNamesThemAndRemovesNothing: chk.status === 1 && !!drift && drift.join() === ".comm/bin/ledger.mjs,.comm/bin/restart.mjs,.comm/bin/pair.mjs" && kept(chk) === KEPT && afterChk === NAMES.join(" "),
+		ourBytesAreGone: inst.status === 0 && afterInst === "- restart-signal.mjs - handoff.mjs -" && /removed: \.comm\/bin\/ledger\.mjs, \.comm\/bin\/restart\.mjs, \.comm\/bin\/pair\.mjs - no longer shipped/.test(inst.stdout),
 		otherBytesAreLeftAndNamed: safe && kept(inst) === KEPT,
 		aLeftFileIsNoDrift: chk2.status === 0 && kept(chk2) === KEPT,
 		everyShippedVersionIsListed: versions >= 40 && unlisted.length === 0,
 	}
 	check("A196 the installer removes a tool it no longer ships only when the bytes are its own", inst0.status === 0 && Object.values(facts).every(Boolean),
 		`${Object.entries(facts).map(([k, v]) => `${k}=${v}`).join("; ")}; --check exit ${chk.status}, drift ${JSON.stringify(drift)}; after it ${afterChk}; after the install ${afterInst}; ` +
-		`${versions} versions in git (want 40 or more), not listed: ${unlisted.join(" ") || "none"}; a folder shut -> exit ${shut.status}, ${JSON.stringify(stuck(shut) || null)}, a file shut -> exit ${unread.status}, both open -> exit ${opened.status}; half an install -> exit ${half.status}, ${afterHalf} of 4 still there; with the folder writable -> exit ${whole.status}, ${afterWhole} left`)
+		`${versions} versions in git (want 40 or more), not listed: ${unlisted.join(" ") || "none"}; a folder shut -> exit ${shut.status}, ${JSON.stringify(stuck(shut) || null)}, a file shut -> exit ${unread.status}, both open -> exit ${opened.status}; half an install -> exit ${half.status}, ${afterHalf} of ${NAMES.length} still there; with the folder writable -> exit ${whole.status}, ${afterWhole} left`)
 	}
 }
 
@@ -11147,14 +11103,14 @@ else fs.appendFileSync(told,line+"\\n")
 // a wrapper makes A92 name systemctl's own flags as the tool's (a misattribution, fail-closed: red, never green).
 {
 	// kitty's own (launch, close, wake); wake's, which close passes on; close's own detached closer and probe; comm
-	// whoami's (claim); comm send's (usage, a crossing's message; pair's bells);
+	// whoami's (claim); comm send's (usage, a crossing's message);
 	// claude's own permission flags, which launch names only to REFUSE them in a "launch" entry (A106); claude's own `--bare`, which
 	// team names only in its refusal of a bare session (work's 88); systemctl's own `--all --plain --no-legend`, which reopen's
 	// unit listing passes (gather round 11) - NOT declared here (round 11, REVIEW-notice-cut-10 N6): a name list per tool hid reopen's OWN
 	// `--all`; systemctl's flags are those inside the argv of a call to systemctl, and sysctl92 below takes that argv out of the scan
 	const FOREIGN = { launch: ["--keep-focus", "--match", "--next-to", "--to", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--permission-mode"], close: ["--match", "--to", "--root", "--json", "--after-turn", "--verify"],
 		wake: ["--match", "--to", "--ansi", "--add-cursor", "--add-wrap-markers"], claim: ["--agent-root"], usage: ["--ref", "--kind", "--note"],
-		pair: ["--kind", "--note"], watch: ["--json"], "relay-due": ["--agent-root"], team: ["--json", "--bare"], reopen: ["--to", "--match", "--kind", "--ref", "--note", "--from", "--agent", "--model", "--effort", "--prompt", "--os-window", "--minimized", "--reopen", "--print", "--user", "--collect", "--quiet"] }
+		watch: ["--json"], "relay-due": ["--agent-root"], team: ["--json", "--bare"], reopen: ["--to", "--match", "--kind", "--ref", "--note", "--from", "--agent", "--model", "--effort", "--prompt", "--os-window", "--minimized", "--reopen", "--print", "--user", "--collect", "--quiet"] }
 	// the flags standing AS ELEMENTS of the argv of a call to systemctl (a literal after `[` or `,`, before `,` or the end) are taken out of the scan: they
 	// are systemctl's by where they stand, and a tool's own flag of the same spelling stays named (round 11, N6). It fails CLOSED (fix rounds 1-3): an argv is
 	// READABLE only if it closes on its own LINE (the first `]` outside any string or template literal), holds no `[`, `(` or `{` outside them, and no flag literal
@@ -11885,6 +11841,9 @@ else fs.appendFileSync(told,line+"\\n")
 		atExit(() => { try { rmSync(r140, { recursive: true, force: true }) } catch {} })
 		const lead = "L".repeat(64), agents = { [lead]: "." }, names = []
 		for (let i = 0; i < MAX_RENDER + 1; i++) { const n = `e${i}`.padEnd(64, "x"); names.push(n); agents[n] = `e${i}` }
+		// the introduction at its maximum too, the twelve names it lists: with fewer it was deferred by 63 characters only, and fitted
+		// once the leader's sentence lost the pair (2026-12-25), so the floor was not measured
+		for (let i = MAX_RENDER + 1; i < 12; i++) agents[`e${i}`.padEnd(64, "x")] = `e${i}`
 		for (const d of Object.values(agents)) mkdirSync(join(r140, d), { recursive: true })
 		mkdirSync(join(r140, ".comm"), { recursive: true }); mkdirSync(join(r140, ".git"), { recursive: true })
 		writeFileSync(join(r140, ".comm", "config.json"), JSON.stringify({ leader: lead, agents }))

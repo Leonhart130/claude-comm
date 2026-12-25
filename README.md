@@ -207,7 +207,7 @@ unreadable source. Its exit resumes the session's turn, so it also cancels a rel
 
 ## Topology is enforced, not documented
 
-Every message must have the leader at one end. A peer-to-peer send is **refused with an error**, not
+Every message must have the leader at one end, or join two agents a declared team links (below). Any other peer-to-peer send is **refused with an error**, not
 silently rerouted — a silent reroute would let two experts coordinate off-board, which is the divergence a
 hub exists to prevent.
 
@@ -216,15 +216,9 @@ $ comm send sable-carrier --from sable-seller --ref docs/REVIEW.md
 Error: hub-enforced: 'sable-seller' may not message 'sable-carrier' directly.
 ```
 
-**The one way round it is the leader's own: a pair** (since `2026-11-02.2`, `FINDINGS.md#pairs`). For a tight loop
-between two experts - one writes a script, the other runs it on its cases - the leader runs
-`pair.mjs <a> <b> --for 2h --ref <file saying why>`: both are rung at that file, they may send to each other until
-then (24 h at most), and every message is logged and marked `(pair)` in `comm log`. It ends by itself; an unreadable
-pairs file is no pair. A pair coordinates work: a decision still goes to the leader.
-
 **A project can declare teams** (since `2026-11-08.2`, `FINDINGS.md#teams`): `"teams": {"<chief>": ["<expert>", ...]}` in
-`.comm/config.json`. A chief and its experts, the chiefs among themselves and the experts of one team then write to each other with
-no pair and no end date; a chief opens a pair for one of its experts. It is a declaration, so it still cannot be a side channel: an
+`.comm/config.json`. A chief and its experts, the chiefs among themselves and the experts of one team then write to each other
+directly, with no end date. It is a declaration, so it still cannot be a side channel: an
 agent's name comes from the config, all of it is in `comm log`, and one fault in it makes it no team at all. A leader's or a chief's `nudge` opens
 a request, the expert's `done` to it closes it: `send @asker` is the one who waits, else its only chief, else the leader, and it refuses when several
 wait rather than guess. A send to the leader still goes to the leader, with a warning: never rerouted.

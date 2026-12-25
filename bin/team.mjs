@@ -2,12 +2,12 @@
 /**
  * Claude Toolbox TEAM — what "teams" in .comm/config.json means: for one agent, for who may act on whom, and on one page.
  *
- *   node .comm/bin/team.mjs                      what is yours: who you lead, who you work for, who you write to with no pair
+ *   node .comm/bin/team.mjs                      what is yours: who you lead, who you work for, who you write to directly
  *   node .comm/bin/team.mjs --agent-root <dir>   the same for the agent whose stub is there (what the start message prints)
  *   node .comm/bin/team.mjs --board              by chief: each member's state, its open requests, its `done` and `blocked` since your last look; pointers only
  *   node .comm/bin/team.mjs --withdraw <agent>   the request YOU opened on <agent> (a first turn, a nudge) is withdrawn: yours only, your session decides who you are; recorded in .comm/withdrawn.jsonl
  *
- *   .comm/config.json  "teams": {"<chief>": ["<expert>", ...]}   a chief and its experts, the chiefs, the experts of one team write with no pair
+ *   .comm/config.json  "teams": {"<chief>": ["<expert>", ...]}   a chief and its experts, the chiefs, the experts of one team write directly
  *   .comm/config.json  "caps": {"working": 5, "availableMb": 2500, "windows": 12}   launch.mjs refuses past any of them, and the refusal gives the numbers
  *
  * A start line is nothing when the agent is in no team and leads none, or the project declares none: it writes nothing and rings nobody.
@@ -36,7 +36,7 @@ export function roleOf(cfg, a) {
 	if (!t) return ""
 	if (a === cfg.leader) return `This project has teams: ${Object.keys(t).map((h) => `${h} (${t[h].join(", ")})`).join("; ")}. A chief writes to its experts and to the other chiefs without you: carry an order to its chief, and read their reports.`
 	const hs = headsOf(cfg, a), lead = own(t, a), bits = []
-	if (lead) bits.push(`You LEAD a team: ${t[a].join(", ")}. Write to them, and to the other chiefs (${Object.keys(t).filter((h) => h !== a).join(", ") || "none"}), with no pair; you may open a pair for one of your experts, launch your experts and close their windows (close.mjs --agent <x>).`)
+	if (lead) bits.push(`You LEAD a team: ${t[a].join(", ")}. Write to them, and to the other chiefs (${Object.keys(t).filter((h) => h !== a).join(", ") || "none"}), directly; you may launch your experts and close their windows (close.mjs --agent <x>).`)
 	if (hs.length) bits.push(`You work for ${hs.map((h) => `'${h}'`).join(" and ")}: write directly to them and to your team (${[...new Set(hs.flatMap((h) => t[h]))].filter((x) => x !== a).join(", ") || "nobody else"}).`)
 	// Work's review of its skills, letter 51: `@asker` follows requests, and a chief that gave work some other way has none open, so an expert of several chiefs names the one it answers. And it does not reach another chief at all.
 	if (lead) bits.push("To another chief, name it: `send <chief>`.")
