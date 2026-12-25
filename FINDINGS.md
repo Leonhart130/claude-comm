@@ -7091,7 +7091,9 @@ tool only in a folder whose agent has a relay `at`.
   refuse the later rings.
 - **Accepted price**, at each call wherever `agentOf` still asks the bus and the message stays unrecorded: two undeclared agents of one folder, an undeclared one
   whose stub is not in its roster folder (a linked `.claude`), a rostered name declared in a project inside this one. Until C0 (2026-12-25) every declared agent
-  paid it; it is known without a process now (with an `"at"`, no mail, load 25: 211 ms of CPU a call before, 94 after, `exchange/rust/c0/CHECK.md`). As measured then:
+  paid it; it is known without a process now (with an `"at"`, no mail, load 25: 211 ms of CPU a call before, 94 after, `exchange/rust/c0/CHECK.md`).
+  For it `agentOf` holds a copy of the bus's `findRoot`, the one A197 allows: a `node` that imports `relay-due.mjs` alone, then with `comm.mjs`, nine pairs in turn,
+  90 against 112 ms of CPU (load 26, 12-25). A199 asks both the same eighteen cases, a config that cannot be used among them. As measured before C0:
   while its own message was not yet recorded, its hook started `comm.mjs whoami` at each call it heard: 151 ms a call against 49
   with no mail at load 8 to 11, 90 against 40 on a quieter machine; for an agent with a relay `at`, that is every tool. It is recorded as soon as a hook of another
   agent looks, so it lasts only where none runs (a letter sent from a person's shell or by a detached tool, or every `wake` failing), and ends at the latest at the
@@ -7134,7 +7136,7 @@ it is left and named. Older entries that name the four tools are history.
 **Before**: nine validators in five files, each knowing its key; nobody said `"relay" "at": "250k"` (no threshold, in silence), a
 bad `"launch"` before the launch, a bad `"notify"`, `"box"` or `"freshRestart"`, nor a misspelt key. The 14 live configs were clean:
 latent. **Now** `bin/config.mjs`: a row per key, who refuses on it or nobody, the sentences; the start line, the installer, boot and
-the command `config.mjs` say that list. The rules moved with no refusal, order or word changed but the values quoted (44 098 random configs, 187 143 `"launch"` entries; what `launch.mjs` does with them had: below).
+the command `config.mjs` say that list. The rules moved with no refusal and no order changed, and no word but some of what they quoted (44 098 random configs, 187 143 `"launch"` entries). What `launch.mjs` did with them had changed: the last point below.
 
 **What its first writing had wrong**, found by its adversarial check (`exchange/sorting/CHECK-cut-2b.md`), all of it in the NEW rows:
 - 🔴 **It printed what an entry holds.** `"launch": {"<agent that left>": {"env": {"<X>_TOKEN": "..."}}}` put the token in each agent's

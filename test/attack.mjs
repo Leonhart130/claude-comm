@@ -18393,7 +18393,7 @@ console.log(JSON.stringify(out))
 	chmodSync(join(inner, ".comm", "config.json"), 0o644)
 	ok197.theInnerProjectAnswersWhenReadable = readable.status === 0 && readable.stdout.includes("at the turn's end")
 	ok197.relayDueStopsAtTheUnreadableOne = unreadable.status !== 0 && unreadable.stdout === "" && unreadable.stderr.includes(join(inner, ".comm", "config.json"))
-	// ONE WALK: a line naming config.json with a climb beside it is a walk by hand. Only the bus has one (boot.mjs ships nowhere).
+	// ONE WALK: a line naming config.json with a climb beside it is a walk by hand. Only the bus has one, and one copy of it, below (boot.mjs ships nowhere).
 	const walks197 = (src) => { const L = src.split("\n"); return L.flatMap((l, i) => l.includes('"config.json"') && L.slice(Math.max(0, i - 2), i + 3).some((x) => /\bup = dirname\(\w+\)|\b(\w+) = dirname\(\1\)/.test(x)) ? [i + 1] : []) }
 	const files197 = [...readdirSync(join(PKG, "bin")).filter((f) => f.endsWith(".mjs") && f !== "comm.mjs" && f !== "boot.mjs").map((f) => join("bin", f)), "install.mjs"]
 	const found197 = files197.flatMap((f) => walks197(readFileSync(join(PKG, f), "utf8")).map((n) => `${f}:${n}`))
@@ -18402,7 +18402,7 @@ console.log(JSON.stringify(out))
 		&& walks197(readFileSync(join(PKG, "bin", "comm.mjs"), "utf8")).length === 1
 	// ONE COPY IS ALLOWED, in the tool-call hook's agentOf: importing the bus there costs 25 ms of CPU a call, and A199 asks both the same cases
 	const due197L = readFileSync(join(PKG, "bin", "relay-due.mjs"), "utf8").split("\n"), from197 = due197L.findIndex((l) => l.startsWith("export function agentOf(")), to197 = due197L.indexOf("}", from197)
-	const copy197 = found197.filter((w) => { const [f, n] = w.split(":"); return f === join("bin", "relay-due.mjs") && from197 >= 0 && n - 1 > from197 && n - 1 < to197 })
+	const copy197 = found197.filter((w) => { const [f, n] = w.split(":"); return f === join("bin", "relay-due.mjs") && from197 >= 0 && n - 1 > from197 && n - 1 < to197 && due197L[n - 1].trim() === 'while (!existsSync(join(d, ".comm", "config.json")) && dirname(d) !== d) d = dirname(d)' })
 	ok197.noHandWalkLeftButTheHooksOne = files197.length > 10 && found197.length === 1 && copy197.length === 1
 	check("A197 a config the bus cannot read is SAID - at every start, at a stop once per folder and version of the file - its mail waits, each tool names the file, and one walk finds it, copied once for the tool-call hook",
 		Object.values(ok197).every(Boolean),
@@ -18632,10 +18632,13 @@ console.log(JSON.stringify(out))
 	const P = join(r199, "p"), COMM199 = join(PKG, "bin", "comm.mjs"), calls = join(r199, "calls"), fake = join(r199, "bus.mjs")
 	const env199 = { ...process.env, CLAUDE_COMM_RUNTIME: join(r199, "rt") }; delete env199.CLAUDE_COMM_AGENT
 	const cfg = { leader: "leader", agents: { leader: ".", app: "app", two: "both", deux: "both" } }
-	for (const d of [".comm", "app", "both", "nest/.comm", "nest/deep"]) mkdirSync(join(P, d), { recursive: true })
+	for (const d of [".comm", "app", "both", "nest/.comm", "nest/deep", "shut/.comm", "fold/.comm/config.json", "bad/.comm", "a/b/c"]) mkdirSync(join(P, d), { recursive: true })
 	writeFileSync(join(P, ".comm", "config.json"), JSON.stringify(cfg))
 	// a project inside the project, whose roster has `leader` and no `app`
 	writeFileSync(join(P, "nest", ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: "." } }))
+	// and three whose config cannot be used: the walk must stop there too, never answer for the project around them
+	writeFileSync(join(P, "shut", ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: "." } }), { mode: 0o000 })
+	writeFileSync(join(P, "bad", ".comm", "config.json"), '{"leader":"leader",}')
 	writeFileSync(fake, `import { appendFileSync } from "node:fs"\nimport { spawnSync } from "node:child_process"\nappendFileSync(${JSON.stringify(calls)}, "x")\n` +
 		`const w = spawnSync(process.execPath, [${JSON.stringify(COMM199)}, ...process.argv.slice(2)], { encoding: "utf8" })\nprocess.stdout.write(w.stdout)\nprocess.exit(w.status ?? 1)\n`)
 	const started = () => { try { return readFileSync(calls, "utf8").length } catch { return 0 } }
@@ -18655,6 +18658,10 @@ console.log(JSON.stringify(out))
 		insideAnother: ["nest", "app", null, 1],
 		deepInsideAnother: ["nest/deep", "app", null, 1],
 		insideAnotherFromApp: ["nest", "app", null, 1, join(P, "app")],
+		unreadableInside: ["shut", "app", null, 1],
+		aFolderInside: ["fold", "app", null, 1],
+		badJsonInside: ["bad", "app", null, 1],
+		threeBelow: ["a/b/c", "app", "app", 0],
 		declaredFromOutside: ["app", "app", "app", 0, r199],
 		undeclaredOfTwoFromOutside: ["both", undefined, "two", 1, r199],
 	}
