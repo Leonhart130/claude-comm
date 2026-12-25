@@ -18916,7 +18916,11 @@ console.log(JSON.stringify(out))
 		const no201 = h.unbuilt(bin201), src201 = h.sourceFaults(h.crate())
 		// the source's gates, and their control: one fault of each planted
 		const planted201 = h.sourceFaults({ "Cargo.lock": "[[package]]\n[[package]]\n", "src/x.rs": `unsafe { } extern "C" {}${" ".repeat(58_001)}` })
-		ok201 = { builtFromThisSource: !no201, onePackageNoUnsafeNoExternOneRead: src201.length === 0, thoseGatesCanRedden: planted201.length === 4 }
+		// the build's environment is its own: each family planted, none passes; what is not cargo's stays
+		const planted1 = ["CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_TARGET", "CARGO_PROFILE_RELEASE_LTO", "CARGO_TARGET_DIR"]
+		const env201 = (await import("../hook/build.mjs")).buildEnv(join(PKG, "hook"), { ...Object.fromEntries(planted1.map((k) => [k, "planted"])), KEPT: "1" })
+		ok201 = { builtFromThisSource: !no201, onePackageNoUnsafeNoExternOneRead: src201.length === 0, thoseGatesCanRedden: planted201.length === 4,
+			theBuildsEnvironmentIsItsOwn: env201.KEPT === "1" && planted1.every((k) => env201[k] !== "planted") }
 		lines201.push(...(no201 ? [no201] : []), ...src201)
 		if (!no201) {
 			const { armed, whole, rows, control } = h.playTable(bin201, { controls: true })
