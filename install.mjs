@@ -1969,7 +1969,7 @@ if (results.failed.length) {
 	process.exit(1)
 }
 if (retiredStuck.length) {
-	console.error(`\n✗ Claude Toolbox: ${retiredStuck.length} file(s) it no longer ships could not be read or removed (named above); everything else is ${CHECK ? "checked" : "written"}.`)
+	console.error(`\n✗ Claude Toolbox: ${retiredStuck.length} file(s) it no longer ships could not be read or removed (named above); everything else is ${CHECK ? "checked" : "written, but .comm/INSTALLED.json, which still names the version before"}.`)
 	console.error(`  Give this user the right to write in .comm/bin/ and to read what is in it, and re-run.`)
 	sayNested()
 	marks()

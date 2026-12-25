@@ -6998,7 +6998,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	const mid = N.slice(90, 260), midR = { ok: false, typed: true, text: mid, rows: 3 }
 	const ours = (t, s) => !!wkB.busText(t, { hidden: wkB.mayHide(s) })
 	// FIXED FOLDERS for the two legs that erase a whole exchange bell: its text holds its channel folder twice, where an erase stops depends on
-	// that length (#hidden-head: at 51 characters and more it also stops higher up, which these two lengths do not show), and `crossText`'s folder is under TMPDIR. `busText` knows the sentence's form, not that very file.
+	// that length (#hidden-head: at 49 characters and more it also stops higher up, which these two lengths do not show), and `crossText`'s folder is under TMPDIR. `busText` knows the sentence's form, not that very file.
 	const onFolder = (dir) => crossText.replaceAll(join(exPrint, "peer"), dir), onFixed = (t) => !t.includes(exPrint) && t.split("/someone/").length === 3
 	const cross40 = onFolder("/home/someone/Dev/project/exchange/peer1"), cross48 = onFolder("/home/someone/Dev/a-field-project/exchange/peer1")
 	const hh = {}
