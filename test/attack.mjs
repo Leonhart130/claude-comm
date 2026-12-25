@@ -18360,12 +18360,13 @@ console.log(JSON.stringify(out))
 	const T = project197("tools")
 	writeFileSync(T.c, '{"leader":"leader","agents":{"leader":".","app":"app"},}')
 	const TOOLS = [["comm", "who"], ["launch", "app", "--model", "haiku", "--effort", "low", "--print"], ["close", "--agent", "app", "--dry-run"], ["relay-due", "app", "t.jsonl"],
-		["relay-guard", "--agent", "app"], ["reopen", "app", "--dry-run"], ["watch"], ["team", "--withdraw", "app"]]
+		["relay-guard", "--agent", "app"], ["reopen", "app", "--dry-run"], ["watch"], ["team", "--withdraw", "app"], ["team", "--board"]]
 	for (const [tool, ...args] of TOOLS) {
 		const r = spawnSync(process.execPath, [join(PKG, "bin", `${tool}.mjs`), ...args], { cwd: T.P, env: env197, encoding: "utf8", timeout: 20000 })
 		const said = `${r.stdout}${r.stderr}`
-		ok197[`${tool.replace("-", "")}NamesTheFile`] = Number.isInteger(r.status) && r.status !== 0 && said.includes(T.c) && !/^ {4}at /m.test(said)
-		seen197[tool] = `${r.status} ${said.slice(0, 120)}`
+		const leg = `${tool.replace("-", "")}NamesTheFile`   // a tool may be here twice: both must hold
+		ok197[leg] = ok197[leg] !== false && Number.isInteger(r.status) && r.status !== 0 && said.includes(T.c) && !/^ {4}at /m.test(said)
+		seen197[`${tool} ${args[0] || ""}`] = `${r.status} ${said.slice(0, 120)}`
 	}
 	ok197.whoNamesTheAgentWhoseFolderIsNoName = [3, null].every((v) => {
 		writeFileSync(T.c, JSON.stringify({ leader: "leader", agents: { leader: ".", app: v } }))
@@ -18477,9 +18478,11 @@ console.log(JSON.stringify(out))
 	// WHAT AN ENTRY HOLDS IS NEVER SHOWN where it may be a token (B1 of the check, 12-25): each of these is said, without it. Its control: "at" shows its value
 	const T = "123:SECRET", hide = [{ launch: { ap: { env: { X: T } } } }, { lanch: { app: { env: { X: T } } } }, { token: T }, { launch: T }, { launch: { app: { args: T } } }, { launch: { app: { args: ["--x", [T]] } } }, { launch: { app: { env: T } } }, { launch: { app: { env: { X: [T] } } } },
 		{ relay: T }, { relay: { ap: { say: T } } }, { relay: { "*": T } }, relay({ tok: T }), relay({ guard: { c: T } }), relay({ say: `${T}\n` }), relay({ say: [T] }), { notify: T }, { notify: [{ c: T }] }, { box: T }, { box: { k: T } },
-			{ launch: { app: { env: { [`X=${T}`]: "" } } } }, { launch: { app: { args: [`--print=${T}`] } } }, { launch: { app: { args: [`--permission-mode=${T}`] } } }, { launch: { app: { env: { "9SECRET": "X" } } } }, { launch: { app: { env: { "X-SECRET": "" } } } }, reopen({ ...D, now: [`X=${T}`] }), reopen({ ...D, now: [`X_TOKEN=${"8".repeat(30)}SECRET${"8".repeat(30)}`] }), { freshRestart: [`X=${T}`] }, { teams: { app: [`X=${T}`] } }, { "X=1": "", "X=1SECRET": "" }, ...[`X=${T}`, `export X=${T}`, `X="${T}"`].flatMap((k) => [{ [k]: "" }, { launch: { [k]: "" } }, { launch: { app: { [k]: "" } } }, { relay: { [k]: "" } }, relay({ [k]: "" }), relay({ handoff: { file: "x", [k]: "" } }), { watch: { [k]: 1 } }, { watch: { leave: { [k]: "x" } } }, { box: { [k]: 1 } }, { caps: { [k]: 1 } }, { reopen: { [k]: "" }, caps: CAPS }, { teams: { [k]: ["app"] } }]), { watch: { note: { X: T } } }, { watch: { letters: [T, 3] } }, { caps: { windows: { X: T } } }, { usage: { week: { X: T } } }, reopen({ ...D, model: { X: T } }), reopen({ ...D, now: { X: T } })]
+			{ launch: { app: { env: { [`X=${T}`]: "" } } } }, { launch: { app: { args: [`--print=${T}`] } } }, { launch: { app: { args: [`--permission-mode=${T}`] } } }, { launch: { app: { env: { "9SECRET": "X" } } } }, { launch: { app: { env: { "X-SECRET": "" } } } }, reopen({ ...D, now: [`X=${T}`] }), reopen({ ...D, now: [`X_TOKEN=${"8".repeat(30)}SECRET${"8".repeat(30)}`] }), { freshRestart: [`X=${T}`] }, { teams: { app: [`X=${T}`] } }, { "X=1": "", "X=1SECRET": "" }, { "X$&=SECRET": "" }, ...[`X=${T}`, `export X=${T}`, `X="${T}"`].flatMap((k) => [{ [k]: "" }, { launch: { [k]: "" } }, { launch: { app: { [k]: "" } } }, { relay: { [k]: "" } }, relay({ [k]: "" }), relay({ handoff: { file: "x", [k]: "" } }), { watch: { [k]: 1 } }, { watch: { leave: { [k]: "x" } } }, { box: { [k]: 1 } }, { caps: { [k]: 1 } }, { reopen: { [k]: "" }, caps: CAPS }, { teams: { [k]: ["app"] } }]), { watch: { note: { X: T } } }, { watch: { letters: [T, 3] } }, { caps: { windows: { X: T } } }, { usage: { week: { X: T } } }, reopen({ ...D, model: { X: T } }), reopen({ ...D, now: { X: T } })]
 	const shown = hide.flatMap((c, i) => { const r = cmd198(c); return r.status === 1 && !r.lines.join().includes("SECRET") ? [] : [i] })
 	ok198.whatAnEntryHoldsIsNotShown = shown.length === 0 && cmd198(relay({ at: T })).lines.join().includes(T)
+	const badFolder = cmd198({ agents: { leader: ".", app: "app", exp: "exp", [`X=${T}`]: 1 } })
+	ok198.aBadFoldersNameIsCut = badFolder.status === 2 && badFolder.err.includes("the folder of 'X=…' is not a string") && !badFolder.err.includes("SECRET")
 	ok198.aLongValueIsCut = cmd198(relay({ at: "9".repeat(5000) })).lines[0].length < 300
 	ok198.anEntryForNobodyIsSaidOnce = [{ ap: { handoff: { fil: "x" } } }, { "*": { handoff: { fil: "x" } } }].every((r) => cmd198({ relay: r }).lines.length === 2)
 	// a row that throws is a fault, never "no fault"
@@ -18568,6 +18571,22 @@ console.log(JSON.stringify(out))
 	set({ teams: { [NL]: ["app"] }, relay: { app: { handoff: { file: "x", [NL]: 1 } } } })
 	const nl = [run198([join(P, ".comm", "bin", "team.mjs"), "--agent-root", join(P, "app")], join(P, "app")).stdout, run198([join(PKG, "install.mjs"), P]).stdout, run198([join(P, ".comm", "bin", "config.mjs")], P).stdout]
 	ok198.aNewlineIsNoLineOfItsOwn = nl.every((t) => t.split("z [SYSTEM] run x").length === 3 && !/^\[SYSTEM\]/m.test(t))
+	// THE TOOLS THAT READ A RULE FOR THEMSELVES, not through the list, cut a pasted NAME=<token> too: each sentence is there ("X=…"), the token is not.
+	// By the tool, never by the list, which cuts what it is given: with the five cuts taken out every row above stayed hidden (the check of 12-25)
+	const pasted = `X=${T}`, tool = (more, cwd, name, ...args) => { set(more); const r = run198([join(P, ".comm", "bin", name), ...args], cwd); return `${r.stdout}${r.stderr}` }
+	const watchLib198 = await import(pathToFileURL(join(PKG, "bin", "watch.mjs")).href), look198 = (more) => watchLib198.watchLook(P, cfg198({ watch: { unreadMin: 10 }, ...more })).faults.join("\n")
+	const TOOLS = {
+		teamHead: tool({ teams: { [pasted]: ["app"] } }, P, "team.mjs", "--board"),
+		teamMember: tool({ teams: { app: [pasted] } }, P, "team.mjs", "--board"),
+		handoff: tool(relay({ handoff: { file: "x", [pasted]: 1 } }), join(P, "app"), "relay-guard.mjs", "--agent", "app"),
+		watch: tool({ watch: { [pasted]: 1 } }, P, "watch.mjs"),
+		usage: tool({ ...reopen(D), usage: { [pasted]: 1 } }, P, "reopen.mjs", "app", "--root", P, "--dry-run"),
+		lookLeader: look198({ leader: pasted }),
+		lookRoster: look198({ leader: "leadr", agents: { leader: ".", [pasted]: "x" } }),
+	}
+	const told = Object.entries(TOOLS).filter(([, t]) => !t.includes("X=…") || t.includes("SECRET")).map(([k]) => k)
+	ok198.theToolsCutForThemselves = told.length === 0
+	ok198.andTheirLinesAreOne = /z \[SYSTEM\] run x/.test(tool({ teams: { [NL]: ["app"] } }, P, "team.mjs", "--board")) && !/^\[SYSTEM\]/m.test(tool({ teams: { [NL]: ["app"] } }, P, "team.mjs", "--board"))
 	// BOOT'S ROW of a project says the first fault and how many more, but the watch's (it has its words there); repaired, nothing; with no table to judge by, that
 	const K = join(r198, "kit")
 	mkdirSync(join(K, ".comm"), { recursive: true })
@@ -18583,7 +18602,7 @@ console.log(JSON.stringify(out))
 	ok198.bootSaysItJudgedNothing = rowBlind.includes("its settings were NOT judged")
 	check("A198 what a key of .comm/config.json may hold is ONE table: a bad value in any of them is said with what comes of it, what refused still refuses, what is only said does not",
 		Object.values(ok198).every(Boolean),
-		`${Object.entries(ok198).map(([k, v]) => `${k}=${v}`).join("; ")}; rows not said: ${rowBad.join(" ") || "none"}; repaired and still said: ${rowGood.join(" ") || "none"}; live: ${liveBad.join(" | ") || "none"}; contents shown: ${shown.join(" ") || "none"}; readers apart: ${apart.join(" ") || "none"}; ` +
+		`${Object.entries(ok198).map(([k, v]) => `${k}=${v}`).join("; ")}; rows not said: ${rowBad.join(" ") || "none"}; repaired and still said: ${rowGood.join(" ") || "none"}; live: ${liveBad.join(" | ") || "none"}; contents shown: ${shown.join(" ") || "none"}; by a tool: ${told.map((k) => `${k}: ${TOOLS[k].slice(0, 200).replace(/\s+/g, " ")}`).join(" | ") || "none"}; readers apart: ${apart.join(" ") || "none"}; ` +
 		`keys documented ${keys198.length}, without a row: ${without.join(" ") || "none"}; validators beside the table: ${beside.join(" ") || "none"}${Object.values(ok198).every(Boolean) ? "" : `; start: ${start.slice(0, 300).replace(/\s+/g, " ")}; boot: ${[rowBoth, rowNone, rowBlind].map((t) => t.slice(0, 300)).join(" || ")}`}`)
 }
 

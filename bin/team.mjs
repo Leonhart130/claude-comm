@@ -377,9 +377,9 @@ if (isEntry) {
 	const refused = refusal("team", process.argv.slice(2), { known: KNOWN, valued: VALUED })
 	if (refused) { process.stderr.write(refused); process.exit(2) }
 	const i = process.argv.indexOf("--agent-root"), at = resolve(i > 0 && process.argv[i + 1] ? process.argv[i + 1] : process.cwd())
-	// --withdraw is asked for by a caller who waits for its answer: no project, or a config unread, is said, never a silent exit 0 (form E)
+	// --withdraw and --board are asked for by a caller who waits for an answer: no project, or a config unread, is said, never a silent exit 0 (form E)
 	const W = process.argv.indexOf("--withdraw")
-	const quiet = (why) => { if (W < 0) process.exit(0); console.error(`team: nothing withdrawn - ${why}`); process.exit(2) }
+	const quiet = (why) => { const b = process.argv.includes("--board"); if (W < 0 && !b) process.exit(0); console.error(`team: ${b ? "no board" : "nothing withdrawn"} - ${why}`); process.exit(2) }
 	const root = findRoot(at)
 	if (!root) quiet(`no .comm/config.json in ${at} or above it`)
 	let cfg

@@ -25,10 +25,11 @@ const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v)
 const kind = (v) => Array.isArray(v) ? "a list" : isObj(v) ? "an object" : typeof v === "string" ? "text" : String(v)
 const held = (v) => typeof v !== "string" ? kind(v) : JSON.stringify(v.replace(/=[^]+/, "=…").replace(/^([^]{59})[^]{2,}/, "$1…"))
 
-/** The sentences `said`, with nothing in them that `src` may hold in secret or that is not one line: every exported rule returns through it.
+/** The sentences `said`, with nothing in them that `src` may hold in secret or that is not one line: every rule exported here returns through it,
+ *  and so does allFaults for the others.
  *  A NAME of the file may be a token's line pasted as a key ({"X_TOKEN=<token>": ""}, at any level) or as an item of a list: each one that holds an "="
  *  is cut there wherever a sentence quotes it, as it is or as JSON writes it, the longest first. And a name or a regex of the file may hold a newline. */
-function cutNames(src, said) {
+export function cutNames(src, said) {
 	const names = new Set(), todo = said.length ? [src] : []
 	while (todo.length) { const v = todo.pop(); if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) { for (const n of [k, Array.isArray(v) ? x : ""]) if (typeof n === "string" && /=./s.test(n)) names.add(n); todo.push(x) } }
 	const cuts = [...names].sort((x, y) => y.length - x.length).flatMap((n) => [n, JSON.stringify(n).slice(1, -1)].map((t) => [t, `${n.slice(0, n.indexOf("="))}=…`]))
@@ -41,7 +42,7 @@ export const MODEL_RE = /^(opus|sonnet|haiku|fable|claude-[a-z0-9][a-z0-9.-]*)(\
 
 // ── "caps" ──
 const CAP_KEYS = ["working", "availableMb", "windows"]
-export function capFaults(cfg) {
+function capFaults(cfg) {
 	const c = cfg && cfg.caps
 	if (c === undefined) return []
 	if (!isObj(c)) return ['"caps" is not an object']
@@ -53,14 +54,15 @@ export function capFaults(cfg) {
 // ── "reopen", "reopenTiming" ──
 const REOPEN_TIMES = ["startMs", "settleMs", "retryMs", "tellMs", "lockMs"]
 /** A typo in the timing changes a delay, not who opens: its default holds, so it is said and refuses nobody. */
-export function timingFaults(cfg) {
+function timingFaults(cfg) {
 	const tm = cfg && cfg.reopenTiming
 	if (tm === undefined) return []
 	if (!isObj(tm)) return ['"reopenTiming" is not an object']
 	return Object.entries(tm).filter(([k, v]) => !REOPEN_TIMES.includes(k) || !(Number.isFinite(v) && v >= 0)).map(([k]) => `"reopenTiming" "${k}": only ${REOPEN_TIMES.join(", ")} are read, each a number of ms`)
 }
 /** Why this declaration cannot open `agent`, or nothing. A misspelt one found at night is a Monday lost, so it is also said at every start. */
-export function reopenFaults(cfg, only = null) {
+export const reopenFaults = (cfg, only = null) => cutNames(cfg, reopenRules(cfg, only))
+function reopenRules(cfg, only) {
 	const r = cfg && cfg.reopen
 	if (r === undefined) return []
 	if (!isObj(r)) return ['"reopen" is not an object']
@@ -178,7 +180,7 @@ function handoffRules(d) {
 const OWN_ARGS = ["--model", "--effort", "-p", "--print"]
 const WIDENS = ["--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--permission-mode"]
 /** Why `agent`'s "launch" entry cannot be used, in launch.mjs's order (it says the first), or nothing. */
-export function launchFaults(cfg, agent) {
+function launchFaults(cfg, agent) {
 	const extra = (cfg.launch && typeof cfg.launch === "object" ? cfg.launch[agent] : undefined) ?? null
 	if (extra === null) return []
 	const where = `"launch" "${agent}"`
@@ -346,7 +348,8 @@ export function allFaults(cfg, only = null) {
 	const read = ["agents", ...new Set(ROWS.map((r) => r[0]))]
 	// a key nobody knows is SAID, never refused: an older bus must live with a newer config. "//", "_" or "$" first: a comment, on purpose
 	for (const k of Object.keys(cfg)) if (!read.includes(k) && !/^(\/\/|_|\$)/.test(k)) out.push({ key: k, says: `${JSON.stringify(k)}: no tool reads this key, so nothing comes of it (read: ${read.join(", ")})`, refuses: null })
-	return out.map((f) => ({ ...f, says: cutNames(cfg, [f.says])[0] }))
+	const cut = cutNames(cfg, out.map((f) => f.says))
+	return out.map((f, i) => ({ ...f, says: cut[i] }))
 }
 
 // ── the command ──

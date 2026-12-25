@@ -50,6 +50,7 @@ function sanitizeNote(s) {
 		.trim()
 	return flat.length > MAX_NOTE ? flat.slice(0, MAX_NOTE) + " […truncated]" : flat
 }
+const nameSaid = (x) => sanitizeNote(String(x).replace(/=[^]+/, "=…"))   // a config's NAME, said: maybe a pasted NAME=<token>
 
 // ── locating the bus ──────────
 // Walk UP from cwd to find `.comm/`. No absolute paths baked anywhere, no
@@ -71,7 +72,7 @@ export function loadConfig(root, f = join(root, ".comm", "config.json")) {
 		if (!a || typeof a !== "object" || Array.isArray(a)) throw new Error('it has no "agents" object')
 		const bad = Object.keys(a).find((k) => typeof a[k] !== "string")
 		if (bad === undefined) return c
-		throw new Error(`in "agents", the folder of '${bad}' is not a string`)
+		throw new Error(`in "agents", the folder of '${nameSaid(bad)}' is not a string`)
 	} catch (e) { throw Object.assign(new Error(`${f} cannot be used: ${sanitizeNote(e.message)}`), { code: e.code || (e.name === "SyntaxError" ? "EPARSE" : "ESHAPE") }) }
 }
 
@@ -224,7 +225,7 @@ function refForRecipient(root, cfg, msg) {
 // ── teams, declared in the config: a link only where declared; one fault and it is NO team, a star, and said. FINDINGS.md#teams ──
 const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k)
 export function teamFaults(cfg) {
-	const t = cfg && cfg.teams, out = [], n = (x) => String(x).replace(/=[^]+/, "=…")   // a pasted NAME=<token>
+	const t = cfg && cfg.teams, out = [], n = nameSaid
 	if (t === undefined) return out
 	if (!t || typeof t !== "object" || Array.isArray(t)) return ['"teams" is not an object']
 	for (const [h, m] of Object.entries(t)) {
