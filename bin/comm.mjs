@@ -171,16 +171,14 @@ function whereItActuallyIs(root, cfg, from, to, ref) {
 	const base = refBase(cfg, from, to)
 	const seen = new Set()
 	const hits = []
-	// The ref AS TYPED, then its bare name, from the root and the sender's own directory (work, 10-24: a typed
-	// subpath that existed from the root was suggested nowhere).
+	// The ref AS TYPED, then its bare name, from the root and the sender's own directory.
 	const mine = cfg.agents[from] ?? "."
 	for (const [label, typed] of [["the project root", String(ref)], [`your own directory ('${from}')`, `${mine}/${ref}`],
 		["the project root", bare], [`your own directory ('${from}')`, `${mine}/${bare}`]]) {
 		const rel = normalize(typed)
 		if (seen.has(rel) || rel.startsWith("..") || isAbsolute(rel) || !existsSync(join(root, rel))) continue
 		seen.add(rel)
-		// FROM THE BASE, the string the sender types (`./review`, review #19 §7), and the shortest: a file inside the
-		// spoke is named from it (work, 10-25: `../da/SPEC.md` resolved, `SPEC.md` is what anyone would type).
+		// FROM THE BASE, the string the sender types, and the shortest: a file inside the spoke is named from it.
 		hits.push(`  found at ${label}: pass  --ref ${relative(resolve(root, base.dir), join(root, rel))}\n`)
 	}
 	return hits.join("")
@@ -463,11 +461,9 @@ function stubNotices(argv) {
 	return out
 }
 
-// A RELAY THAT ENDED WITHOUT RELAYING IS SAID, ONCE, at a Stop of the session that armed it. The watcher can only write
-// its record, and a field expert at 300 k then told its leader "the relay follows its course" and sat idle (10-30
-// 22h04: another Stop hook blocked, the turn resumed, the relay cancelled). Matched on the transcript, so a /clear or
-// another session is never told; marked before it is said, and said only if the mark reads back, so it cannot loop.
-// The session the /clear made (`new_transcript`) hears relay.mjs's own `fresh_note`, if the record has one; it wakes nobody.
+// A RELAY THAT ENDED WITHOUT RELAYING IS SAID, ONCE, at a Stop of the session that armed it: matched on the transcript,
+// so no other session is told; said only if its mark reads back, so it cannot loop. The session the /clear made
+// (`new_transcript`) hears relay.mjs's `fresh_note`, if any. FINDINGS.md#bus-notes
 function untoldRelay(root, me, transcript) {
 	const f = join(root, ".comm", "relay", `${me}.json`)
 	let r
@@ -487,6 +483,19 @@ function untoldRelay(root, me, transcript) {
 	}
 }
 
+// SILENT, a config the bus cannot read stops a project's mail. Said at every start; at a stop once per folder and version
+// of the file, the mark written first: none kept, nothing said at a stop, never a loop.
+function sayUnread(root, anchor, event, p, why) {
+	const text = `[claude-comm] FROM THE BUS: ${why}. No mail is delivered to anyone in this project until that file is repaired; the messages wait on disk, none is lost.`
+	if (event !== "stop") return process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: text } }))
+	if (p.stop_hook_active) return
+	const s = statSync(join(root, ".comm", "config.json")), v = `${s.mtimeMs} ${s.size}`
+	const mark = join(root, ".comm", "unread-" + encodeURIComponent(relative(root, resolve(anchor))))
+	try { if (readFileSync(mark, "utf8") === v) return } catch {}
+	writeFileSync(mark, v)
+	process.stdout.write(JSON.stringify({ decision: "block", reason: text }))
+}
+
 function hookDeliver(event) {
 	let p = {}
 	try { p = JSON.parse(readStdin()) } catch {}
@@ -498,7 +507,8 @@ function hookDeliver(event) {
 	const anchor = agentRoot || p.cwd || process.cwd()
 	const root = findRoot(anchor)
 	if (!root) process.exit(0)
-	const cfg = loadConfig(root)
+	let cfg
+	try { cfg = loadConfig(root) } catch (e) { return sayUnread(root, anchor, event, p, e.message) }
 	const me = whoami(root, cfg, anchor)
 	if (!me) process.exit(0)
 	// Where the name came from, not merely what it is — see drain(). Test the
@@ -531,8 +541,7 @@ function hookDeliver(event) {
 	// a render exception destroys the message while the hook still exits 0 — a
 	// lost round report the log calls delivered. FINDINGS.md#A10
 	const reason = renderNudge(root, cfg, msgs, me, quarantined, event)
-	// ONLY WHAT WAS SHOWN. Draining all of them acknowledged 92 of 100 messages nobody saw, and sent
-	// the reader to an inbox it had just emptied (load test, 2026-09-13). FINDINGS.md#overflow-drained-unseen
+	// ONLY WHAT WAS SHOWN, or unseen mail is acknowledged. FINDINGS.md#overflow-drained-unseen
 	drain(root, me, msgs.slice(0, MAX_RENDER), "hook", idSrc)
 
 	if (event === "stop") {
@@ -591,9 +600,8 @@ function main() {
 	try { cfg = loadConfig(root) } catch (e) { console.error(`✗ ${e.message}`); process.exit(1) }
 	const me = whoami(root, cfg)
 
-	// AN UNKNOWN FLAG REFUSES; --help ACTS ON NOTHING. `dismiss --help` cleared a whole inbox, and so did
-	// `dismiss --idd x`, a typo of --id: firstPositional skipped the flag, found no agent, and the command
-	// acted on everything (atlas field, 2026-09-13). FINDINGS.md#unknown-flag-acts-on-all
+	// AN UNKNOWN FLAG REFUSES; --help ACTS ON NOTHING: `dismiss --idd x`, a typo of --id, cleared a whole
+	// inbox. FINDINGS.md#unknown-flag-acts-on-all
 	const FLAGS = { send: ["--ref", "--note", "--kind", "--from", "--force"], dismiss: ["--id", "--force"], inbox: [],
 		sent: ["--n"], log: ["--n"], who: ["--json", "--all"], whoami: ["--agent-root"] }
 	const VALUED = new Set(["--ref", "--note", "--kind", "--from", "--id", "--n", "--agent-root"])

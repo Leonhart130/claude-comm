@@ -18258,4 +18258,105 @@ console.log(JSON.stringify(out))
 	process.env.PATH = path0_195
 }
 
+// ── cut 2a (2026-12-25): ONE walk, ONE read, and a config the bus cannot read is SAID ──
+// A comma in .comm/config.json stopped a project's mail with nothing printed: the hook's catch swallowed it. The hook is run
+// as the stub runs it; each tool is run on the broken file; and no file but the bus walks up for the config by hand.
+{
+	const r197 = mkdtempSync(join(tmpdir(), "a197-"))
+	atExit(() => { try { chmodSync(join(r197, "p", ".comm"), 0o755) } catch {} try { rmSync(r197, { recursive: true, force: true }) } catch {} })
+	const env197 = { ...process.env, PATH: `${join(r197, "fakebin")}:${process.env.PATH}`, CLAUDE_COMM_RUNTIME: join(r197, "rt") }
+	for (const k of ["CLAUDE_COMM_AGENT", "KITTY_LISTEN_ON", "KITTY_WINDOW_ID", "KITTY_PID"]) delete env197[k]
+	mkdirSync(join(r197, "fakebin"), { recursive: true })
+	writeFileSync(join(r197, "fakebin", "kitten"), "#!/bin/sh\nexit 1\n", { mode: 0o755 })
+	const GOOD = JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" } })
+	const project197 = (name) => {
+		const P = join(r197, name), c = join(P, ".comm", "config.json")
+		for (const d of [join(".comm", "bin"), join(".comm", "inbox", "app"), join(".comm", "inbox", "leader"), "app"]) mkdirSync(join(P, d), { recursive: true })
+		for (const f of ["comm.mjs", "who.mjs"]) cpSync(join(PKG, "bin", f), join(P, ".comm", "bin", f))
+		writeFileSync(c, GOOD)
+		writeFileSync(join(P, "BRIEF.md"), "x\n")
+		writeFileSync(join(P, ".comm", "inbox", "app", "m197.json"), JSON.stringify({ id: "m197", from: "leader", to: "app", kind: "nudge", ref: "BRIEF.md", refPath: "BRIEF.md", ts: new Date().toISOString() }))
+		return { P, c, mail: () => existsSync(join(P, ".comm", "inbox", "app", "m197.json")) }
+	}
+	// one hook run: what it said, to whom, and its exit
+	const hook197 = (W, event, { agent = "app", active = false } = {}) => {
+		const dir = agent === "app" ? join(W.P, "app") : W.P
+		const r = spawnSync(process.execPath, [join(W.P, ".comm", "bin", "comm.mjs"), "hook", event, "--agent-root", dir], { cwd: dir, env: env197, encoding: "utf8", timeout: 10000,
+			input: JSON.stringify({ hook_event_name: event === "stop" ? "Stop" : "SessionStart", stop_hook_active: active, transcript_path: join(r197, "t.jsonl") }) })
+		let j = null
+		try { j = JSON.parse(r.stdout) } catch {}
+		return { status: r.status, out: r.stdout, held: j?.decision === "block" ? j.reason : "", told: j?.hookSpecificOutput?.additionalContext || "" }
+	}
+	const ok197 = {}, seen197 = {}
+	const says = (t, W) => t.includes(W.c) && t.includes("No mail is delivered to anyone in this project until that file is repaired") && t.includes("none is lost")
+	const silent = (x) => x.status === 0 && x.out === ""
+	// THE POSITIVE CONTROL: the good config, the same message - delivered, and not a word about the config
+	const C = project197("control"), c1 = hook197(C, "stop")
+	ok197.theControlDelivers = c1.status === 0 && c1.held.includes("BRIEF.md") && !c1.held.includes("config.json") && !c1.held.includes("cannot be used") && !C.mail()
+	const W = project197("p")
+	const BROKEN = [["aComma", () => writeFileSync(W.c, '{"leader":"leader","agents":{"leader":".","app":"app"},}'), "JSON"],
+		["modeNone", () => { writeFileSync(W.c, GOOD); chmodSync(W.c, 0o000) }, "EACCES"],
+		["noAgents", () => { chmodSync(W.c, 0o644); writeFileSync(W.c, '{"leader":"leader"}') }, '"agents"']]
+	for (const [k, breakIt, why] of BROKEN) {
+		breakIt()
+		const start = hook197(W, "session-start"), active = hook197(W, "stop", { active: true }), first = hook197(W, "stop"), second = hook197(W, "stop"), again = hook197(W, "session-start")
+		seen197[k] = first.held.slice(-200)
+		ok197[`${k}StartSaysIt`] = start.status === 0 && says(start.told, W) && start.told.includes(why) && says(again.told, W)
+		ok197[`${k}AnActiveStopSaysNothing`] = silent(active)
+		ok197[`${k}TheFirstStopSaysItAndNamesTheFile`] = first.status === 0 && says(first.held, W) && first.held.includes(why)
+		ok197[`${k}TheSecondStopSaysNothing`] = silent(second)
+		ok197[`${k}TheMessageStaysOnDisk`] = W.mail()
+		if (k === "aComma") {
+			const lead = hook197(W, "stop", { agent: "leader" })
+			ok197.anotherFoldersStopSaysItToo = lead.status === 0 && says(lead.held, W) && silent(hook197(W, "stop", { agent: "leader" }))
+		}
+	}
+	// A MARK THAT CANNOT BE KEPT: starts say it, no stop ever does (a stop that held each time would be a loop)
+	writeFileSync(W.c, '{"leader":"leader",')
+	for (const f of readdirSync(join(W.P, ".comm"))) if (f.startsWith("unread-")) rmSync(join(W.P, ".comm", f))   // a mark already there can be rewritten in a shut folder
+	chmodSync(join(W.P, ".comm"), 0o555)
+	let shut = false
+	try { writeFileSync(join(W.P, ".comm", "probe197"), "x") } catch { shut = true }
+	const u1 = hook197(W, "stop"), u2 = hook197(W, "stop"), u3 = hook197(W, "session-start")
+	chmodSync(join(W.P, ".comm"), 0o755)
+	ok197.aMarkThatCannotBeKeptHoldsNoStop = shut && silent(u1) && silent(u2) && says(u3.told, W)
+	// REPAIRED: the waiting message is delivered at the next stop, and nothing more is said
+	writeFileSync(W.c, GOOD)
+	const back = hook197(W, "stop"), after = hook197(W, "stop")
+	ok197.repairedTheStopDeliversIt = back.status === 0 && back.held.includes("BRIEF.md") && !back.held.includes("cannot be used") && !W.mail() && silent(after)
+	// THE TOOLS: the file named, exit not 0, no stack
+	const T = project197("tools")
+	writeFileSync(T.c, '{"leader":"leader","agents":{"leader":".","app":"app"},}')
+	const TOOLS = [["comm", "who"], ["launch", "app", "--model", "haiku", "--effort", "low", "--print"], ["close", "--agent", "app", "--dry-run"], ["relay-due", "app", "t.jsonl"],
+		["relay-guard", "--agent", "app"], ["reopen", "app", "--dry-run"], ["watch"], ["team", "--withdraw", "app"]]
+	for (const [tool, ...args] of TOOLS) {
+		const r = spawnSync(process.execPath, [join(PKG, "bin", `${tool}.mjs`), ...args], { cwd: T.P, env: env197, encoding: "utf8", timeout: 20000 })
+		const said = `${r.stdout}${r.stderr}`
+		ok197[`${tool.replace("-", "")}NamesTheFile`] = Number.isInteger(r.status) && r.status !== 0 && said.includes(T.c) && !/^ {4}at /m.test(said)
+		seen197[tool] = `${r.status} ${said.slice(0, 120)}`
+	}
+	// relay-due's command walked PAST a config it could not read, and answered for the project around it
+	const O = project197("outer"), inner = join(O.P, "inner")
+	mkdirSync(join(inner, ".comm"), { recursive: true })
+	writeFileSync(join(inner, ".comm", "config.json"), GOOD)
+	const due197 = () => spawnSync(process.execPath, [join(PKG, "bin", "relay-due.mjs"), "app", join(r197, "t.jsonl")], { cwd: inner, env: env197, encoding: "utf8", timeout: 20000 })
+	const readable = due197()
+	chmodSync(join(inner, ".comm", "config.json"), 0o000)
+	const unreadable = due197()
+	chmodSync(join(inner, ".comm", "config.json"), 0o644)
+	ok197.theInnerProjectAnswersWhenReadable = readable.status === 0 && readable.stdout.includes("at the turn's end")
+	ok197.relayDueStopsAtTheUnreadableOne = unreadable.status !== 0 && unreadable.stdout === "" && unreadable.stderr.includes(join(inner, ".comm", "config.json"))
+	// ONE WALK: a line naming config.json with a climb beside it is a walk by hand. Only the bus has one (boot.mjs ships nowhere).
+	const walks197 = (src) => { const L = src.split("\n"); return L.flatMap((l, i) => l.includes('"config.json"') && L.slice(Math.max(0, i - 2), i + 3).some((x) => /\bup = dirname\(\w+\)|\b(\w+) = dirname\(\1\)/.test(x)) ? [i + 1] : []) }
+	const files197 = [...readdirSync(join(PKG, "bin")).filter((f) => f.endsWith(".mjs") && f !== "comm.mjs" && f !== "boot.mjs").map((f) => join("bin", f)), "install.mjs"]
+	const found197 = files197.flatMap((f) => walks197(readFileSync(join(PKG, f), "utf8")).map((n) => `${f}:${n}`))
+	const claim197 = readFileSync(join(PKG, "bin", "claim.mjs"), "utf8")
+	ok197.theDetectorFindsAWalkPutBack = walks197(`${claim197}\nwhile (!existsSync(join(root, ".comm", "config.json"))) { const up = dirname(root); if (up === root) break; root = up }\n`).length === walks197(claim197).length + 1
+		&& walks197(readFileSync(join(PKG, "bin", "comm.mjs"), "utf8")).length === 1
+	ok197.noHandWalkLeft = files197.length > 10 && found197.length === 0
+	check("A197 a config the bus cannot read is SAID - at every start, at a stop once per folder and version of the file - its mail waits, each tool names the file, and one walk finds it",
+		Object.values(ok197).every(Boolean),
+		`${Object.entries(ok197).map(([k, v]) => `${k}=${v}`).join("; ")}; walks: ${found197.join(" ") || "none"}; ${Object.values(ok197).every(Boolean) ? "" : Object.entries(seen197).map(([k, v]) => `${k}: ${v.replace(/\s+/g, " ")}`).join(" | ")}`)
+}
+
 finish(null)

@@ -3578,6 +3578,9 @@ anchor of their own, quoted:
   inbox (measured 09-05, FINDINGS.md#bus-notes); the env var is for two sessions sharing one directory."*; and of
   `started`: *"Local, via clock(): this decides armed-vs-not against the hook file's mtime. In UTC a stale session reads
   as freshly started."* (`#A26`)
+- **Cut 2026-12-25 for the saying of an unreadable config** (cut 2a), verbatim from `git show 939cd71:bin/comm.mjs`, above
+  `untoldRelay`: *"The watcher can only write its record, and a field expert at 300 k then told its leader "the relay follows
+  its course" and sat idle (10-30 22h04: another Stop hook blocked, the turn resumed, the relay cancelled)."*
 - **Cut 2026-11-30 for 88's review 1 (F2, F3)**, verbatim from `git show 8bd2934:bin/who.mjs`, its head now "bare as Claude
   Code reads it": *"`--bare`, or the CLAUDE_CODE_SIMPLE it sets (measured): no hook, no mail - no agent, nor an inherited
   declaration."* (`#bare`)
