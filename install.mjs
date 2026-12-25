@@ -1207,7 +1207,7 @@ function readJson(p, fallback) {
  * AFTER A TOOL CALL, THE PROGRAM FIRST (hook/, `comm-hook`): one line, the same with or without it, so settings.json does not
  * move when the program comes or goes, and it is silent when absent. Its only "done" is exit 97, which the program alone says
  * (hook/src/main.rs `DONE`): after anything else - none there, a 0 from a file that is not it, a failure - Node runs, with what
- * is left on stdin. The line ends 0. `up` leads from the agent's folder to the project root ("" for the root's own, ".." per level
+ * is left on stdin. The line ends 0, or as Node ends. `up` leads from the agent's folder to the project root ("" for the root's own, ".." per level
  * down); null, a folder that is not under the root: today's line. A202.
  */
 const hookCommand = (verb, up = null) => {
@@ -1518,12 +1518,13 @@ const PROGRAM = join(commDir, "bin", "comm-hook")
 const programPrint = (p) => {
 	try {
 		if (!hookKit || !lstatSync(p).isFile() || hookKit.pinFault(HERE)) return null
-		const want = hookKit.printOf(), r = spawnSync(p, ["--print"], { encoding: "utf8", timeout: 5000 })
+		const want = hookKit.printOf(), r = spawnSync(p, ["--print"], { encoding: "utf8", timeout: 2000, killSignal: "SIGKILL" })   // milliseconds; boot gives a whole --check 5 s
 		return r.status === 0 && r.stdout.trim() === want ? want : null
 	} catch { return null }
 }
 const builtAt = hookKit ? hookKit.binaryIn() : null
 const builtPrint = builtAt ? programPrint(builtAt) : null
+const builtBytes = builtPrint ? readFileSync(builtAt) : null   // read beside its answer: a build can end while this run goes on
 let programThere = false
 try { lstatSync(PROGRAM); programThere = true } catch {}
 const keptPrint = programThere ? programPrint(PROGRAM) : null
@@ -1531,11 +1532,18 @@ if (programThere && !keptPrint) {
 	// BEFORE any Node file is written: an old program in front of new Node code is the silent fault, and an install can stop half way
 	if (CHECK) { if (!builtPrint) results.drift.push(PROGRAM) }   // with one built, the write below says it
 	else {
-		try { unlinkSync(PROGRAM) } catch (e) {
-			console.error(`✗ Claude Toolbox: ${PROGRAM} does not answer for the code to install and cannot be removed (${e.code || e.message}): no file of the bus was written. Remove it, then re-run.`)
-			process.exit(1)
+		let mine = true
+		try {
+			unlinkSync(PROGRAM)
+			if (process.env.CLAUDE_COMM_INSTALL_TRACE) process.stderr.write(`claude-comm-remove: ${PROGRAM}\n`)
+		} catch (e) {
+			mine = false
+			if (e.code !== "ENOENT") {   // gone meanwhile: a second install at the same moment took it first
+				console.error(`✗ Claude Toolbox: ${PROGRAM} does not answer for the code to install and cannot be removed (${e.code || e.message}): no file of the bus was written. Remove it, then re-run.`)
+				process.exit(1)
+			}
 		}
-		if (!builtPrint) console.log("  removed: .comm/bin/comm-hook - it does not answer for the code installed here; the tool-call hook goes on without it")
+		if (mine && !builtPrint) console.log("  removed: .comm/bin/comm-hook - it does not answer for the code installed here; the tool-call hook goes on without it")
 	}
 }
 
@@ -1984,7 +1992,8 @@ if (!/^\.comm\/?$/m.test(gi)) {
 // THE PROGRAM AFTER EVERY STUB: written as every file is, beside and then renamed, mode 755. One kept is left as it is.
 function writeProgram(bytes) {
 	let same = false
-	try { same = readFileSync(PROGRAM).equals(bytes) && (statSync(PROGRAM).mode & 0o777) === 0o755 } catch {}
+	// a plain file first: a FIFO there is never read (it would wait for ever), and a link is not what this writes
+	try { const s = lstatSync(PROGRAM); same = s.isFile() && (s.mode & 0o777) === 0o755 && readFileSync(PROGRAM).equals(bytes) } catch {}
 	if (same) { results.ok.push(PROGRAM); return }
 	if (CHECK) { results.drift.push(PROGRAM); return }
 	if (process.env.CLAUDE_COMM_INSTALL_TRACE) process.stderr.write(`claude-comm-write: ${PROGRAM}\n`)
@@ -1995,7 +2004,7 @@ function writeProgram(bytes) {
 	}
 	results.wrote.push(PROGRAM)
 }
-if (builtPrint) writeProgram(readFileSync(builtAt))
+if (builtPrint) writeProgram(builtBytes)
 else if (keptPrint) results.ok.push(PROGRAM)
 
 // REMOVAL COMES AFTER EVERY STUB, SKILL AND SETTINGS FILE (RETIRED, above): an install that stops half way leaves agents on their old
