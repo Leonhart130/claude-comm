@@ -17343,7 +17343,9 @@ console.log(JSON.stringify(out))
 // and ends at the keep-alive (exit 3, "KEEP-ALIVE"): a control that merely printed nothing would pass a watch that never ran, so it must REACH its own outcome.
 {
 	const KIDS = [], DIRS = [], GROUPS = []
-	atExit(() => { for (const c of KIDS) try { c.kill("SIGKILL") } catch {} ; for (const g of GROUPS) try { process.kill(-g, "SIGKILL") } catch {} ; for (const d of DIRS) try { rmSync(d, { recursive: true, force: true }) } catch {} })
+	// each list EMPTIED as it is used: it runs twice (here and at the exit), and a group's number may be somebody else's by then
+	const clean171 = () => { for (const c of KIDS.splice(0)) try { c.kill("SIGKILL") } catch {} ; for (const g of GROUPS.splice(0)) try { process.kill(-g, "SIGKILL") } catch {} ; for (const d of DIRS.splice(0)) try { rmSync(d, { recursive: true, force: true }) } catch {} }
+	atExit(clean171)
 	// the helper that starts a fake session and exits: the session is then no child of the suite (nor of the real session above it), so no `claude` stands above it
 	const ORPHAN = `const { spawn } = require("node:child_process"), fs = require("node:fs"); const [d, cwd, ...cmd] = process.argv.slice(1)
 		const c = spawn("/bin/sh", ["-c", '/bin/sh "$0" "$@"; exit $?', d + "/runner.sh", d, ...cmd], { argv0: "claude", cwd, env: process.env, stdio: "ignore", detached: true }); fs.writeFileSync(d + "/pid", String(c.pid)); c.unref()`
@@ -18273,6 +18275,7 @@ console.log(JSON.stringify(out))
 			Object.values(ok).every(Boolean), `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; gone ${brief(g.r1)} / ${brief(g.r2)}; old ${brief(o.r2)}; 9h ${brief(o9.r2)}; recycled ${brief(rc.r2)}; same ${brief(sm.r1)} / ${brief(sm.r2)}; alive ${brief(al.r2)}; slow ${brief(sl.r1)} / ${brief(sl.r2)}; mail ${brief(mg.r2)}; usage ${brief(ug.r2)}; zombie ${brief(zh.r2)}; live ${brief(zl.r2)}; cleared ${brief(cl.r1)} / ${brief(cl.r2)}; same context ${brief(clSame.r2)}; cleared letter ${brief(clLetter.r2)}; crossing ${[cf.r1, cf.r2].map(brief).join(" / ")}; said then crossing ${[cs.r1, cs.r2, cs.r3].map(brief).join(" / ")}; torn ${[tn.r1, tn.r2, tn.r3].map(brief).join(" / ")}; other live ${[ol.r1, ol.r2].map(brief).join(" / ")}`)
 	}
 
+	clean171()   // now, not at the exit: its stand-in sessions live 120 s, and some 90 Node processes of earlier arms stood under A195 when the suite met its 2 GB (12-25)
 }
 
 // A187 — A ROW CLAUDE CODE SHOWS AND OPENS NO TURN FOR DECIDES NOTHING (`FINDINGS.md#notice-no-turn`). Work, 2026-12-24: the last row of an expert's transcript was the
@@ -18431,7 +18434,8 @@ console.log(JSON.stringify(out))
 	const fake = join(d, "claude")
 	symlinkSync(process.execPath, fake)
 	const tops = []
-	atExit(() => { for (const k of tops) try { process.kill(-k.pid, "SIGKILL") } catch {} try { rmSync(d, { recursive: true, force: true }) } catch {} })
+	const clean189 = () => { for (const k of tops.splice(0)) try { process.kill(-k.pid, "SIGKILL") } catch {} try { rmSync(d, { recursive: true, force: true }) } catch {} }
+	atExit(clean189)
 	const tree = (tag, mid, above) => {
 		const at = (f) => join(d, `${tag}.${f}`)
 		writeFileSync(at("cjs"), `const fs = require("node:fs")\nfs.writeFileSync(${JSON.stringify(at("shell"))}, String(process.ppid))\n` +
@@ -18465,6 +18469,7 @@ console.log(JSON.stringify(out))
 	}
 	check("A189 a session started by another session is in no window of its own: a second claude below the window's shell refuses, and says so",
 		Object.values(ok).every(Boolean), Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ") + (up ? `; ${r.nested.why || "resolved"}` : ""))
+	clean189()
 }
 
 // A195 — A REFUSED RELAY WAKES ITS OWN AGENT, AND A RED GUARD IS READ ONCE MORE (work's letter 260). Measured in a field: the guard red for a colleague's line not yet committed, 8 s
@@ -18551,9 +18556,10 @@ console.log(JSON.stringify(out))
 		row195(s.tx, { type: "assistant", message: { role: "assistant", model: "claude-opus-5", stop_reason: closed ? "end_turn" : "tool_use", content: [closed ? { type: "text", text: "ok" } : { type: "tool_use", id: "t2", name: "Bash", input: {} }] } })
 		if (closed) for (const subtype of ["stop_hook_summary", "turn_duration"]) row195(s.tx, { type: "system", subtype })
 	}
-	// THREE WAVES of seven, not twenty relays at one moment: a relay is up to six processes here (its session, watcher, keeper, guard, bell and this fake kitten, all Node), 126 at once
-	// with the suite's other files met the gate's 2 GB (12-25 02h31, killed one arm before its end). The worlds asked again later (cold, noWindow) are in the last.
-	for (const wave of [0, 7, 14].map((i) => Object.entries(SC195).slice(i, i + 7))) {
+	// IN WAVES of seven, not twenty relays at one moment: each world holds its session, a watcher and its keeper, and for an instant its guard, a bell and this fake kitten. The suite met its
+	// own 2 GB cap as this arm armed them all (12-25 02h31), on what earlier arms had left running. What is read after the waves is a file at rest, or an age that only grows.
+	for (let i = 0; i < Object.keys(SC195).length; i += 7) {
+		const wave = Object.entries(SC195).slice(i, i + 7)
 		const worlds = () => wave.map(([k]) => W[k]).filter(Boolean)
 		for (const [k, agent] of wave) {
 			if (!ksock) break

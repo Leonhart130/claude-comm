@@ -166,7 +166,8 @@ const MARK = ["✓", "?", "⚠", "✗"]
 // hang this exists for - a loop waiting for an inbox a render exception left full - prints nothing, ever. So: SILENCE past
 // GATE_SILENCE_MS (3.2x the longest gap) is a hang; the backstop only bounds a suite that prints and never ends. Its speed is
 // still STATUS's item C: a detector that cannot be tripped by slowness says nothing about slowness, and the row prints the seconds.
-const GATE_SILENCE_MS = 300_000, GATE_BACKSTOP_MS = 1_800_000
+// 2026-12-25: 1 800 s was at the edge of an honest run (1 841 s on 12-20, 1 728 s one arm before its end tonight), so 2 700.
+const GATE_SILENCE_MS = 300_000, GATE_BACKSTOP_MS = 2_700_000
 // The watchdog between boot and the suite: the suite's two streams passed through as they come, the clock reset by each chunk;
 // SIGTERM past the silence (as spawnSync's timeout sent), SIGKILL 5 s later, then a marker line boot reads, and exit 124.
 // DECIDED ON THE SUITE'S EXIT, not on its pipes closing (the review of #gate-silence, F6): a grandchild holding stdout made a

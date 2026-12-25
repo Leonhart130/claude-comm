@@ -6526,7 +6526,7 @@ after, green in 568 s) and called it HUNG: a row naming something other than wha
 every line stamped (517 s, 125 arms): the longest silence between two lines is 93 s (A122), then 81 (A125), 46 (A95). The hang
 the ceiling exists for - a loop waiting on an inbox a render exception left full - prints nothing, ever. So boot runs the suite
 under a watchdog: its streams passed through, the clock reset by each chunk; **silent past 300 s** (3.2x the longest gap) it
-is killed and called HUNG with how long it was silent; a 1 800 s backstop bounds one that prints and never ends. **The
+is killed and called HUNG with how long it was silent; a 2 700 s backstop (1 800 until 12-25: an honest run took 1 841) bounds one that prints and never ends. **The
 review's F6** (reproduced on stand-ins): it decided on the pipes closing, so a grandchild holding stdout made a suite that had
 passed read as HUNG, and one killed for silence wait for the backstop; and the backstop killed the watchdog alone, the suite
 running on. Now decided on the suite's EXIT, 3 s for the pipes to drain and no more, never "silent" after the exit, and the
