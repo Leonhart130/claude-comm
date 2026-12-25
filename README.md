@@ -258,6 +258,9 @@ node test/attack.mjs                # 19 adversarial checks; aborts on regressio
 node test/latency.mjs <log.jsonl>   # re-derive the delivery-latency table from a log
 ```
 
+**The suite needs Rust for the arms on the program in front of the tool-call hook** (`hook/`): run `node hook/build.mjs` first
+(cargo, no dependency, offline). Without the program those arms are red by name, never skipped.
+
 **Every one of the 19 has been demonstrated to go RED** by restoring the defect it guards in the bus with
 the gate left byte-identical. That is not decoration: A10 spent a session asserting
 `after === 0 || after === before`, which is true for every reachable value — *a gate that cannot fail is
