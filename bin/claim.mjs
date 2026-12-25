@@ -136,8 +136,8 @@ export function claimPath(root, resource) {
  * on an old file; guessing "gone" would hand somebody else a live port.
  */
 export function holderState(rec) {
-	// The rule lives in session-registry.mjs since 2026-09-18 — a restart note judges its
-	// armer by it too, and this file cannot be imported (it parses --root at load).
+	// The rule lives in session-registry.mjs since 2026-09-18 — other tools judge by it
+	// too, and this file cannot be imported (it parses --root at load).
 	const s = processState({ pid: rec && rec.pid, start: rec && rec.start, boot: rec && rec.boot })
 	return s === "alive" ? "held" : s
 }

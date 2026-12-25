@@ -716,7 +716,7 @@ if (has("--hook")) {
 	}
 	try { payload = JSON.parse(readFileSync(0, "utf8")) } catch { payload = null }
 	// A SUB-AGENT'S COMPACTION IS NOT THIS SESSION'S START (FINDINGS.md#subagent-start): the runtime fires this hook there too, with
-	// the session's transcript_path and, since Claude Code 2.1.323, an `agent_id`. It took a start row, the source count and this whole
+	// the session's transcript_path and, since Claude Code 2.1.323, an `agent_id`. It was counted as a start and got this whole
 	// report (6.9 KB, 4 to 10 s) into the sub-agent's context, four times on 2026-12-20. Nothing is written, nothing said: the bus's stub,
 	// fired beside this one, leaves the line that tells it happened.
 	if (payload && typeof payload.agent_id === "string" && payload.agent_id !== "") process.exit(0)
@@ -1490,7 +1490,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// THE LEVEL (CHECK-fix4 S2): only a FIFO made main wait, and that row is new: WARN (DISPOSITION-check-fix2). Anything else (a directory, a link to /dev/null) the
 		// installer refuses at once and main's row was RED ("install --check refused"): RED here too - a guard that was red does not become a warning. And RED with the
 		// bus's own words and cause when the installed bus is stale, empty or uncompared (N2: RED before this check existed, then WARN with no word of it).
-		// NOT restored (named): what main's row also said of such a project without needing its config - letters pending, claims, restart notes.
+		// NOT restored (named): what main's row also said of such a project without needing its config - letters pending, claims.
 		// boot-greens S2: a config that cannot be STAT'ed is said too, with a cause of its own (`config-unreachable`): a link to nothing (`cfgKind`), or any other refusal (`cfgReach`,
 		// its code: a `.comm` at mode 000). WARN, as the FIFO is: new rows, main printed none. RED only with a stale bus (as every row here) - and when `.comm` itself cannot be
 		// searched the bus was not compared at all, and the row says so rather than "NOTHING INSTALLED".

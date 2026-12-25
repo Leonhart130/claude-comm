@@ -855,10 +855,12 @@ try {
 		process.stderr.write(\`claude-comm: the session registry could not be loaded (\${(e && e.message) || e}), so this session could not be recorded AND ANY PREVIOUS ENTRY FOR THIS PID STILL STANDS - a context reading by pid may answer for a session that has ended.\\n\`)
 	}
 
-	// THE START ROW: one line per real session start, appended to .comm/handoff/<agent>.log. bin/watch.mjs (\`lastStart\`)
-	// reads its \`event\` and \`at\`, to tell a second death from the first. This stub is its one writer, and only for a
-	// start the runtime's own session file witnesses (\`ownStart\`), with a source and a transcript_path.
-	// 🔴 A NEW ROW IS ONE LINE OF ITS OWN: appended, never rewritten; the older rows of an existing log stay as they are.
+	// THE START ROW: one line per real session start, appended to .comm/handoff/<agent>.log. Two readers: bin/watch.mjs
+	// (\`lastStart\`: \`event\` and \`at\`, to tell a second death from the first) and bin/boot.mjs (a dormant field that woke:
+	// those and \`agent\`). This stub is its one writer, and only for a start the runtime's own session file witnesses
+	// (\`ownStart\`), with a source and a transcript_path.
+	// Appended, never rewritten: older rows of an existing log stay as they are. After a torn last line (a full disk) the
+	// new row is glued to it, and neither is read.
 	let logged = false
 	if (ownStart) {
 		if (!p.source) startWhy = "the payload carried no source"
@@ -1000,7 +1002,7 @@ const NOTICE = (here, root) => [
 	"node .comm/bin/relay.mjs        # after THIS turn: /clear, then your first prompt",
 	"```",
 	"",
-	"Declare what a written handoff is (`\"handoff\"`, under your agent in the `\"relay\"` key of `.comm/config.json`;",
+	"Declare your first prompt (`\"say\"`) and what a written handoff is (`\"handoff\"`, under your agent in the `\"relay\"` key of `.comm/config.json`;",
 	"`relay-guard.mjs`'s header says what can be checked). The relay is refused until it passes, and checks it again",
 	"before the `/clear`. Name in that file what your next session must read again.",
 	"",

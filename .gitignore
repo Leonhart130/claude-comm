@@ -6,9 +6,7 @@ node_modules/
 .comm/corrupt/
 # Each agent's start rows and the handoffs beside them: live state, per agent, never a commit.
 .comm/handoff/
-# The note a restarting party leaves for the session that replaces it. One file, consumed
-# by the next SessionStart. Live state by definition: a committed one would be a restart
-# claimed by every clone of this repo.
+# Restart notes of before 2026-12-25: nothing writes or reads one now; one left on disk stays out of git.
 .comm/restart/
 # The watch (bin/watch.mjs): its lock per agent, what it said, its log. Live state, per machine.
 .comm/watch/
