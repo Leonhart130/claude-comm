@@ -132,7 +132,8 @@ export const TABLE = [
 	["6", "usage written twice, the last low", A, H, (s) => { s.config = raw({ ...s.config, z: 1 }, ['"z":1', '"usage":{"week":1}']) }],
 	["6", "usage written twice, the last high", _, _, (s) => { s.config.usage.week = 1; s.config = raw({ ...s.config, z: 1 }, ['"z":1', '"usage":{"week":93}']) }],
 	["6", "no statusLine: not fed", A, H, (s) => { s.settings = {} }],
-	["6", "not fed, told today", _, H, (s, D, t0) => { s.settings = {}; told(`.told-app-unfed-${new Date(t0).toISOString().slice(0, 10)}`)(s, D) }],
+	// both days around t0: Node reads its own clock later, and midnight can fall between
+	["6", "not fed, told today", _, H, (s, D, t0) => { s.settings = {}; for (const t of [t0, t0 + 86_400_000]) told(`.told-app-unfed-${new Date(t).toISOString().slice(0, 10)}`)(s, D) }],
 	["6", "settings.local.json without a statusLine", _, _, (s) => { s.local = {} }],
 	["6", "settings.local.json with a person's statusLine", A, H, (s) => { s.local = { statusLine: { type: "command", command: "x" } } }],
 	["6", "a statusLine that only looks like the bus's", A, H, (s) => { s.settings = { statusLine: { command: 'node "x/.claude/comm-hook.mjs" statuslineX' } } }],
