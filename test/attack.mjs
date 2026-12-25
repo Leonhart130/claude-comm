@@ -218,6 +218,14 @@ const check = (name, pass, detail) => {
 	if (!pass) failed++
 }
 
+// A LEG THAT SHUTS A FOLDER OPENS IT AGAIN, WHATEVER IT THROWS (check N4, 12-25: rm of a folder left shut throws EACCES, so one throw would take every later
+// reset with it). `run(shut)`: shut is true when none of them can be listed (root lists them all the same; a mode that only forbids writing leaves it false).
+const whileModed = (dirs, mode, run) => {
+	const was = dirs.map((d) => statSync(d).mode & 0o7777)
+	try { for (const d of dirs) chmodSync(d, mode); return run(dirs.every((d) => { try { readdirSync(d); return false } catch { return true } })) }
+	finally { dirs.forEach((d, i) => { try { chmodSync(d, was[i]) } catch {} }) }
+}
+
 // 🔴 THE SUITE MUST PROVE IT RAN, not merely that nothing it ran was red.
 //
 // Measured 2026-09-11 while red-proving the A21 amendment: an injected import broke ONE
@@ -6811,12 +6819,11 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		r114.keysBefore = H.keys("held")
 		for (const f of readdirSync(join(rc, ".comm", "inbox", "taken"))) rmSync(join(rc, ".comm", "inbox", "taken", f), { force: true })
 		const shut114 = join(rc, ".comm", "inbox", "shut")
-		atExit(() => { try { chmodSync(shut114, 0o755) } catch {} })
 		for (const until = Date.now() + 5000; Date.now() < until && !H.rings("shut").some((x) => x.blocked === true); nap(50)) {}
-		chmodSync(shut114, 0o000)
-		spawnSync("kitten", ["@", "--to", `unix:${bB.sock}`, "send-text", "--match", `id:${H.P.held.id}`, "\x15"], { timeout: 5000 })
-		for (const until = Date.now() + 10000; Date.now() < until && !(H.rows("held").length && H.rings("held").some((x) => x.ended) && H.rings("taken").some((x) => x.ended) && H.rings("shut").some((x) => x.ended) && H.rows("keyboard").length); nap(100)) {}
-		chmodSync(shut114, 0o755)
+		whileModed([shut114], 0o000, () => {
+			spawnSync("kitten", ["@", "--to", `unix:${bB.sock}`, "send-text", "--match", `id:${H.P.held.id}`, "\x15"], { timeout: 5000 })
+			for (const until = Date.now() + 10000; Date.now() < until && !(H.rows("held").length && H.rings("held").some((x) => x.ended) && H.rings("taken").some((x) => x.ended) && H.rings("shut").some((x) => x.ended) && H.rows("keyboard").length); nap(100)) {}
+		})
 	}
 	if (M.up) {
 		r114.limit = M.ring("limit")
@@ -8675,7 +8682,7 @@ process.exit(0)
 	// `drain` reads the fact: a hook's wake has returned by then, so any reopening it spawned is already in /proc until it ends. No sleep to guess at.
 	const reopensAlive = () => { let n = 0; for (const p of readdirSync("/proc").filter((x) => /^\d+$/.test(x))) { try { if (readFileSync(`/proc/${p}/cmdline`, "utf8").includes(`${P2.r}/.comm/bin/reopen.mjs`)) n++ } catch {} } return n }
 	const drain = () => { nap(30); for (const u = Date.now() + 20000; Date.now() < u && reopensAlive(); nap(30)) {} }
-	const fire = (who, ev = "stop") => { const d = P2.dirOf(who); return spawnSync(process.execPath, [join(d, ".claude", "comm-hook.mjs"), ev], { cwd: d, encoding: "utf8", env: { ...envK, CLAUDE_PROJECT_DIR: d },
+	const fire = (who, ev = "stop", more = {}) => { const d = P2.dirOf(who); return spawnSync(process.execPath, [join(d, ".claude", "comm-hook.mjs"), ev], { cwd: d, encoding: "utf8", env: { ...envK, CLAUDE_PROJECT_DIR: d, ...more },
 		input: JSON.stringify({ cwd: d, hook_event_name: ev === "stop" ? "Stop" : "PostToolUse", session_id: `a122-${who}`, transcript_path: join(P2.r, `${who}.jsonl`), tool_name: "Bash", tool_input: { command: "x" } }) }) }
 	const send2 = (from, to, kind = "nudge") => { const r = spawnSync(process.execPath, [P2.bin("comm.mjs"), "send", to, "--ref", "R.md", "--kind", kind, "--note", "a122"], { cwd: P2.dirOf(from), encoding: "utf8", env: baseEnv }); nap(5); return r }
 	const box2 = (a) => { try { return readdirSync(join(P2.r, ".comm", "inbox", a)).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(readFileSync(join(P2.r, ".comm", "inbox", a, f), "utf8"))) } catch { return [] } }
@@ -8777,10 +8784,8 @@ process.exit(0)
 	// the leader's bell failed: the owner has heard, and is not alarmed again; the leader is, at the next try
 	reset2({ ...cfg122, caps: { windows: 1 } }); send2("boss", "chiefA")
 	const bossBox = join(P2.r, ".comm", "inbox", "boss")
-	mkdirSync(bossBox, { recursive: true }); chmodSync(bossBox, 0o500)
-	fire("e1"); drain()
-	const noBell = told().length === 1 && rec2("chiefA").leader_told === false && !rec2("chiefA").told_for
-	chmodSync(bossBox, 0o755)
+	mkdirSync(bossBox, { recursive: true })
+	const noBell = whileModed([bossBox], 0o500, () => { fire("e1"); drain(); return told().length === 1 && rec2("chiefA").leader_told === false && !rec2("chiefA").told_for })
 	fire("e1"); drain()
 	ok122.aFailedBellIsRetriedAlone = noBell && told().length === 1 && box2("boss").filter((m) => m.from === "chiefA").length === 1 && rec2("chiefA").leader_told === true
 	// a refusal while the teller is sending, slowly: it is not lost, and no process is left holding it
@@ -8867,6 +8872,7 @@ process.exit(0)
 	const alone122 = (a, env = {}) => spawnSync(process.execPath, [P2.bin("reopen.mjs"), a, "--root", P2.r], { cwd: P2.r, encoding: "utf8", env: { ...envK, ...env }, timeout: 8000 })
 	const bells122 = () => box2("boss").filter((m) => m.kind === "blocked").length
 	const sec122 = (md, a) => md.split(/^(?=## )/m).find((s) => s.startsWith(`## ${a}\n`)) || ""
+	const md122 = () => { try { return readFileSync(join(P2.r, ".comm", "reopen", "refused.md"), "utf8") } catch { return "" } }
 	const x1Box122 = join(P2.r, ".comm", "inbox", "x1"), takeX1122 = () => rmSync(x1Box122, { recursive: true, force: true })
 	const twoAlarms122 = (name, between = () => {}, second = () => alone122("x2"), want = 2) => {
 		reset2({ ...cfg122, caps: { windows: 1 } }); send2("boss", "x1"); alone122("x1")
@@ -8876,7 +8882,7 @@ process.exit(0)
 		const md = (() => { try { return readFileSync(join(P2.r, ".comm", "reopen", "refused.md"), "utf8") } catch { return "" } })(), s1 = sec122(md, "x1"), s2 = sec122(md, "x2")
 		const armed = out && did && bells122() === want && !!s2
 		if (!armed) console.log(`     A122 ${name} NOT ARMED: first alarm out ${out}, the step between ${did}, ${bells122()} bell(s); second run: ${said(r).trim().slice(-200)}; x1 ${JSON.stringify(was).slice(0, 200)}`)
-		return { armed, md, s2, named: !!s1, kept: !!s1 && md.indexOf(s2) < md.indexOf(s1) && s1.includes(`at ${was.told_at}, and still standing: ${was.told}\n`) && s1.includes("Record: .comm/reopen/x1.json") }
+		return { armed, md, s1, s2, named: !!s1, kept: !!s1 && md.indexOf(s2) < md.indexOf(s1) && s1.includes(`Told earlier, at ${was.told_at}; `) && s1.includes(`Told then: ${was.told}\n`) && s1.includes("Record: .comm/reopen/x1.json") }
 	}
 	const still122 = twoAlarms122("two alarms"), taken122 = twoAlarms122("its mail taken", takeX1122)
 	ok122.aSecondAlarmKeepsTheFirstInRefusedMd = still122.armed && still122.kept
@@ -8886,10 +8892,8 @@ process.exit(0)
 		return rec2("x1").started === true && rec2("x1").opened_at > was.told_at && box2("x1").length === 1 })
 	ok122.andDropsItOnceAnOpeningCameBetween = opened122.armed && !opened122.named
 	// x1's inbox unreadable between the two: x2 is refused all the same (the cap), and x1 is kept though nobody can say its mail still waits
-	const mode122 = (d, m) => { try { chmodSync(d, m) } catch {} }, shut122 = () => { mode122(x1Box122, 0); try { readdirSync(x1Box122); return false } catch { return true } }
-	const blind122 = twoAlarms122("an inbox unreadable", shut122)
-	mode122(x1Box122, 0o755)
-	ok122.anInboxThatCannotBeReadKeepsIt = blind122.armed && blind122.kept
+	const blind122 = twoAlarms122("an inbox unreadable", undefined, () => whileModed([x1Box122], 0, (shut) => shut ? alone122("x2") : {}))
+	ok122.anInboxThatCannotBeReadKeepsIt = blind122.armed && blind122.kept && blind122.s1.includes("its inbox cannot be read now, so nobody can say whether its mail waits")
 	// alarmUnrecorded writes the same file: x2's lock a directory, its run a timer's, and no systemd (both its tools fail here: nothing listed, nothing armed)
 	const NOSD122 = join(FK, "nosd"); mkdirSync(NOSD122, { recursive: true }); for (const t of ["systemctl", "systemd-run"]) writeFileSync(join(NOSD122, t), "#!/bin/sh\nexit 1\n", { mode: 0o755 })
 	const unrec122 = () => { const l = join(P2.r, ".comm", "reopen", "x2.lock"), old = new Date(Date.now() - 6000); mkdirSync(l, { recursive: true }); utimesSync(l, old, old)
@@ -8935,12 +8939,13 @@ process.exit(0)
 		for (let again = 0; ; again++) {
 			const hour = Math.floor(Date.now() / 3600_000)
 			reset2(); send2("boss", "x1"); send2("boss", "x2")
-			const armed = shut ? shut122() : true
-			fire("e1"); drain(); fire("e2"); drain()
-			const opened = (a) => fkLaunches().filter((l) => l.includes(`--env=CLAUDE_COMM_AGENT=${a}`)).length
-			const r = { armed, x1: opened("x1"), x2: opened("x2"), told: told().length, ofTheBox: told().filter((l) => /n'a pas pu être lue/.test(l)).length, bells: box2("boss").filter((m) => m.from === "x1").length,
-				file: (() => { try { return readFileSync(join(P2.r, ".comm", "reopen", "refused.md"), "utf8").includes("## x1\n") } catch { return false } })() }
-			mode122(x1Box122, 0o755)
+			const hooks = (armed) => {
+				fire("e1"); drain(); fire("e2"); drain()
+				const opened = (a) => fkLaunches().filter((l) => l.includes(`--env=CLAUDE_COMM_AGENT=${a}`)).length
+				return { armed, x1: opened("x1"), x2: opened("x2"), told: told().length, ofTheBox: told().filter((l) => /n'a pas pu être lue/.test(l)).length, bells: box2("boss").filter((m) => m.from === "x1").length,
+					file: md122().includes("## x1\n") }
+			}
+			const r = shut ? whileModed([x1Box122], 0, hooks) : hooks(true)
 			if (Math.floor(Date.now() / 3600_000) === hour || again) return r
 		}
 	}
@@ -8952,14 +8957,75 @@ process.exit(0)
 	reset2(); const e2On122 = session(P2.dirOf("e2")); send2("boss", "e1"); send2("boss", "e2")
 	const boxes122 = ["e1", "e2"].map((a) => join(P2.r, ".comm", "inbox", a))
 	const lines122 = () => { try { return JSON.parse(spawnSync(process.execPath, [P2.bin("wake.mjs"), "--root", P2.r, "--dry-run", "--json"], { cwd: P2.r, encoding: "utf8", env: envK }).stdout).results.filter((r) => r.agent === "e1" || r.agent === "e2") } catch { return [] } }
-	for (const d of boxes122) mode122(d, 0)
-	const both2Shut122 = boxes122.every((d) => { try { readdirSync(d); return false } catch { return true } }), unread122 = lines122()
-	for (const d of boxes122) mode122(d, 0o755)
+	const [both2Shut122, unread122] = whileModed(boxes122, 0, (shut) => [shut, lines122()])
 	const read122 = lines122(); e2On122.stop()
 	ok122.aShutInboxIsNotRungAndItsLineSaysWhy = both2Shut122 && unread122.length === 2 && unread122.every((r) => !r.sent && !r.dryRun && r.why === "its inbox cannot be read (EACCES): not rung")
 	ok122.andReadableNeitherLineSaysIt = read122.length === 2 && !read122.some((r) => /cannot be read/.test(r.why || ""))
 	if (!ok122.aShutInboxStopsNobodyElse || !ok122.andItsOwnAgentIsToldOnceOverTwoHooks || !ok122.withNothingShutBothOpen || !ok122.aShutInboxIsNotRungAndItsLineSaysWhy || !ok122.andReadableNeitherLineSaysIt)
 		console.log(`     A122 shut inbox: ${JSON.stringify({ shut: gone122, open: both122, unread: unread122, read: read122 })}`.slice(0, 1500))
+	// WHAT refused.md SAYS OF AN EARLIER REFUSAL (the check of 0d62de5, S1 to S4; `still122` above is the control of S2 and S3).
+	ok122.theFileSaysWhenEachTakesItsMail = still122.md.includes("A closed agent takes its waiting mail at its next start, one that is up at the end of its turn.") && !still122.md.includes("lands at that agent's next start")
+	// S2: kept only for an agent still declared, in "reopen" and in "agents"
+	const without122 = (o, a) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== a))
+	const undeclared122 = twoAlarms122("x1 out of reopen", () => { P2.set({ ...cfg122, caps: { windows: 1 }, reopen: without122(reopenAll, "x1") }) })
+	const offRoster122 = twoAlarms122("x1 off the roster", () => { P2.set({ ...cfg122, caps: { windows: 1 }, agents: without122(P2.cfg.agents, "x1") }) })
+	ok122.anAgentNoLongerDeclaredIsNotKept = undeclared122.armed && !undeclared122.named
+	ok122.norOneOffTheRoster = offRoster122.armed && !offRoster122.named
+	// S3: told for one reason, refused since for another (no "caps"): each under its own words
+	const again122 = twoAlarms122("refused since for another reason", () => { P2.set({ ...cfg122, caps: undefined }); alone122("x1"); P2.set({ ...cfg122, caps: { windows: 1 } })
+		return rec2("x1").refused_at > rec2("x1").told_at && /needs "caps"/.test(rec2("x1").refused || "") })
+	ok122.aLaterRefusalIsSaidBesideTheOneTold = again122.armed && again122.kept && /Told then: [^\n]*windows are live[^\n]*\nRefused again since, at [^\n]*needs "caps"/.test(again122.s1)
+	ok122.andWithNoneSinceOnlyTheOneTold = still122.armed && still122.s1.includes("; its mail still waits. Told then: ") && !still122.s1.includes("Refused again")
+	// S4: the leader's box takes no file at x1's alarm, then is well: x2's file names x1 as never told. Control: x1 opened in between, and it does not
+	const unbelled122 = (between = () => {}) => {
+		reset2({ ...cfg122, caps: { windows: 1 } }); send2("boss", "x1"); mkdirSync(bossBox, { recursive: true })
+		whileModed([bossBox], 0o500, () => alone122("x1"))
+		const was = rec2("x1"), out = bells122() === 0 && was.leader_told === false && !was.told_for && !!was.owner_for
+		const did = between() !== false
+		send2("boss", "x2"); alone122("x2")
+		const md = md122()
+		return { armed: out && did && bells122() === 1 && !!sec122(md, "x2"), s1: sec122(md, "x1"), was }
+	}
+	const never122 = unbelled122(), since122 = unbelled122(() => { writeFileSync(join(FK, "mode-x1"), "keep"); P2.set({ ...cfg122, caps: { windows: 5 } }); alone122("x1"); P2.set({ ...cfg122, caps: { windows: 1 } })
+		return rec2("x1").started === true && box2("x1").length === 1 })
+	ok122.aRefusalWhoseBellFailedIsKept = never122.armed && never122.s1.includes(`The leader was never told of this one, its bell of ${never122.was.told_at} failed; its mail still waits. Said then: ${never122.was.told}\n`)
+	ok122.andNotOnceItsAgentWasOpened = since122.armed && !since122.s1
+	// N2: a warning printed before the refusal is not the reason told. A faulty "teams" is the one variable
+	const warned122 = (teams) => { reset2({ ...cfg122, teams, caps: { windows: 1 } }); send2("boss", "x1"); alone122("x1")
+		return { refused: String(rec2("x1").refused || ""), line: told()[0] || "", note: (box2("boss").find((m) => m.kind === "blocked") || {}).note || "" } }
+	const faulty122 = warned122({ nobody: ["e1"] }), sound122 = warned122(P2.cfg.teams)
+	ok122.aWarningIsNotTheReasonTold = /^⚠ "teams" is IGNORED/.test(faulty122.refused) && /REFUSING to launch 'x1'/.test(faulty122.line) && /REFUSING to launch 'x1'/.test(faulty122.note) && faulty122.line === sound122.line && faulty122.note === sound122.note
+	// N5: while `comm who` fails, one mail is told once over two runs. Control: another mail between them, told again
+	const whoTwice122 = (between = () => {}) => { reset2(); send2("boss", "x2"); const a = rigged122("all"); between(); const b = rigged122("all"); return { armed: a.asked >= 1 && b.asked >= 1, bells: bells122(), told: told().length } }
+	const same122 = whoTwice122(), other122 = whoTwice122(() => { rmSync(join(P2.r, ".comm", "inbox", "x2"), { recursive: true, force: true }); nap(5); send2("boss", "x2") })
+	ok122.whileWhoFailsOneMailIsToldOnce = same122.armed && same122.bells === 1 && same122.told === 1
+	ok122.andAnotherMailIsToldAgain = other122.armed && other122.bells === 2 && other122.told === 2
+	// THE HOOK'S OWN LOOK (install.mjs's stub, at a Stop): the shut box holds the ONLY mail, two real hooks, the leader told once. Control: the same box
+	// readable and empty - nobody told, and wake.mjs not started (a preload writes each script node starts).
+	const SEEN122 = join(FK, "seen122.mjs"), seenLog122 = join(FK, "seen122.log")
+	writeFileSync(SEEN122, 'import { appendFileSync } from "node:fs"\nif (process.argv[1]) try { appendFileSync(process.env.A122_SEEN, process.argv[1] + "\\n") } catch {}\n')
+	const onlyShut122 = (shut) => {
+		for (let again = 0; ; again++) {
+			const hour = Math.floor(Date.now() / 3600_000)
+			reset2(); rmSync(seenLog122, { force: true })
+			if (shut) send2("boss", "x1"); else mkdirSync(x1Box122, { recursive: true })
+			const hooks = (armed) => {
+				const env = { NODE_OPTIONS: `--import=${pathToFileURL(SEEN122).href}`, A122_SEEN: seenLog122 }
+				fire("e1", "stop", env); drain(); fire("e2", "stop", env); drain()
+				const ran = (() => { try { return readFileSync(seenLog122, "utf8").split("\n") } catch { return [] } })()
+				return { armed, stubs: ran.filter((l) => l.endsWith("comm-hook.mjs")).length, woke: ran.filter((l) => l.endsWith("wake.mjs")).length, told: told().length, bells: box2("boss").filter((m) => m.from === "x1").length }
+			}
+			const r = shut ? whileModed([x1Box122], 0, hooks) : hooks(true)
+			if (Math.floor(Date.now() / 3600_000) === hour || again) return r
+		}
+	}
+	const only122 = onlyShut122(true), empty122 = onlyShut122(false)
+	ok122.aStopHookLooksIntoAShutBox = only122.armed && only122.woke >= 1 && only122.told === 1 && only122.bells === 1
+	ok122.andAnEmptyOneStartsNothing = empty122.stubs === 2 && empty122.woke === 0 && empty122.told === 0 && empty122.bells === 0
+	const build4_122 = ["theFileSaysWhenEachTakesItsMail", "itsFileNamesTheFolderAndTheCode", "anAgentNoLongerDeclaredIsNotKept", "norOneOffTheRoster", "aLaterRefusalIsSaidBesideTheOneTold", "andWithNoneSinceOnlyTheOneTold",
+		"aRefusalWhoseBellFailedIsKept", "andNotOnceItsAgentWasOpened", "aWarningIsNotTheReasonTold", "whileWhoFailsOneMailIsToldOnce", "andAnotherMailIsToldAgain", "aStopHookLooksIntoAShutBox", "andAnEmptyOneStartsNothing"]
+	if (build4_122.some((k) => !ok122[k]))
+		console.log(`     A122 refused.md and the hook's look: ${JSON.stringify({ again: again122.s1, never: never122.s1, faulty: faulty122, same: same122, other: other122, only: only122, empty: empty122 })}`.slice(0, 2000))
 	// --reopen has one authority, the declaration: anybody may ask for exactly it, for mail that asks, and for nothing else
 	reset2(); send2("boss", "chiefA")
 	const asE1 = session(P2.dirOf("e1"))
@@ -8992,11 +9058,10 @@ process.exit(0)
 	// an inbox that cannot be read: not knowing is not mail, and it is said (a real run, and the launch's own refusal)
 	reset2(); send2("boss", "chiefA")
 	const boxDir = join(P2.r, ".comm", "inbox", "chiefA")
-	chmodSync(boxDir, 0)
-	const blind = spawnSync(process.execPath, [P2.bin("reopen.mjs"), "chiefA", "--root", P2.r], { cwd: P2.r, encoding: "utf8", env: envK })
-	const blindLaunch = refused(benchFree(S2.boss, [process.execPath, P2.bin("launch.mjs"), "chiefA", "--reopen", ...decl]), /could not be read/)
-	chmodSync(boxDir, 0o755)
+	const [blind, blindLaunch] = whileModed([boxDir], 0, () => [spawnSync(process.execPath, [P2.bin("reopen.mjs"), "chiefA", "--root", P2.r], { cwd: P2.r, encoding: "utf8", env: envK }),
+		refused(benchFree(S2.boss, [process.execPath, P2.bin("launch.mjs"), "chiefA", "--reopen", ...decl]), /could not be read/)])
 	ok122.anUnreadableInboxIsSaid = /could not be read/.test(blind.stdout) && blindLaunch && fkLaunches().length === 0 && told().length === 1 && /n'a pas pu être lue/.test(told()[0])
+	ok122.itsFileNamesTheFolderAndTheCode = md122().includes("Its inbox .comm/inbox/chiefA could not be read (EACCES), so nobody can say whether mail waits. Nothing is delivered from it until it can be read again.")
 	// a fault in "caps" says so at a start without moving the star's sentence: the stub tells a role from a warning
 	reset2({ leader: "boss", agents: P2.cfg.agents, caps: { windos: 1 } })
 	const startStar = spawnSync(process.execPath, [join(P2.dirOf("e1"), ".claude", "comm-hook.mjs"), "session-start"], { cwd: P2.dirOf("e1"), encoding: "utf8", env: { ...baseEnv, CLAUDE_PROJECT_DIR: P2.dirOf("e1") },
@@ -18803,7 +18868,7 @@ console.log(JSON.stringify(out))
 // folder shut; the control is the same project with that folder readable, and everything but that agent's own words must be the same bytes.
 {
 	const r200 = mkdtempSync(join(tmpdir(), "comm-attack-whoshut-")), b200 = join(r200, ".comm", "inbox", "b")
-	atExit(() => { try { chmodSync(b200, 0o755) } catch {} try { rmSync(r200, { recursive: true, force: true }) } catch {} })
+	atExit(() => { try { rmSync(r200, { recursive: true, force: true }) } catch {} })
 	mkdirSync(join(r200, ".comm", "bin"), { recursive: true })
 	for (const f of ["comm.mjs", "who.mjs"]) cpSync(join(PKG, "bin", f), join(r200, ".comm", "bin", f))
 	writeFileSync(join(r200, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", a: "a", b: "b" } }))
@@ -18813,10 +18878,7 @@ console.log(JSON.stringify(out))
 	}
 	const who200 = (...f) => spawnSync(process.execPath, [join(r200, ".comm", "bin", "comm.mjs"), "who", ...f], { cwd: r200, encoding: "utf8", env: { ...process.env, CLAUDE_COMM_AGENT: "" } })
 	const text0 = who200(), json0 = who200("--json")
-	chmodSync(b200, 0o000)
-	const armed200 = (() => { try { readdirSync(b200); return false } catch { return true } })()
-	const text1 = who200(), json1 = who200("--json")
-	chmodSync(b200, 0o755)
+	const [armed200, text1, json1] = whileModed([b200], 0o000, (shut) => [shut, who200(), who200("--json")])
 	// the control's own words for `b`: found once each, or the replacements below compare nothing
 	const was200 = '"b":{"pids":[],"pending":1,"turns":[]}', now200 = '"b":{"pids":[],"pending":null,"pendingError":"EACCES","turns":[]}'
 	const ok200 = {

@@ -7203,9 +7203,16 @@ a closed agent declared in `"reopen"` still goes to `reopen.mjs`, which reads th
 leader, keyed on the clock hour (`no-mail-<hour>`): once per hour for as long as the folder stays shut and a hook fires.
 The watcher that keeps looking ends and says the inbox cannot be read, never "the mail was taken".
 
-**Not covered.** The installed stub's own look before `wake.mjs` (`install.mjs`, both hooks) skips a folder it cannot list
-(`catch {}`): while the shut box holds the only mail, no hook runs `wake.mjs`, and nobody is told until another box holds
-some (measured with a real Stop stub: 0 told lines, then 1). A folder that can be listed and not entered (mode 600) still counts 0: each message fails its read, and the
-quarantine's rename fails in silence. `.comm/inbox` itself shut counts 0 for all (`existsSync` answers false). A running
+**The hooks' own looks** (build 4). The installed stub lists the inboxes itself before it starts `wake.mjs`, and skipped a
+folder it could not list: with the only mail in the shut box, nobody was told (measured with a real Stop stub: 0 told lines,
+then 1 once another box had mail). At a Stop such a folder now counts as waiting, unless it is gone (ENOENT) or a file
+(ENOTDIR): `wake.mjs` starts at every turn end while it stays shut. The look after a tool call is unchanged: it looks for a
+NEW message, and a shut folder is not one.
+
+**Not covered.** A message in a folder that can be read and not written (a `sudo` leaves it root's, mode 755: likelier than
+mode 000): the drain's rename fails in silence, so the same mail is delivered again at each stop and each start. A folder
+that can be listed and not entered (mode 600) still counts 0: each message fails its read, and the quarantine's rename
+fails in silence. `.comm/inbox` itself shut counts 0 for all (`existsSync` answers false). A running
 agent with a shut inbox is told to nobody: its own Stop hook exits 0 in silence. `comm inbox`, `sent` and `dismiss` exit 1
-on the folder. Arms: A200; legs in A114 and A122.
+on the folder. Arms: A200; legs in A114 and A122. In `refused.md` (build 4) an earlier refusal is kept only for a declared
+agent, with the reason of then and of any later refusal, also when the leader's bell failed.
