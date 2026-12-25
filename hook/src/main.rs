@@ -2,8 +2,10 @@
 //! the Node hook (install.mjs STUB, its post-tool branch) would print nothing, change nothing under .comm/ and start no wake, it
 //! hands the call to that hook, payload and all. Every `Doubt(..)` is one such place; `Ok` out of `silent` is the only silence.
 //! A change in STUB's post-tool, usage.mjs or relay-due.mjs is a change to make here: test/hook-agree.mjs plays both.
-//! The reads keep the Node hook's order (usage, relay, then the inbox before the mark), each file once: a silence comes from a
-//! set of reads the Node hook could have made itself. No clock is read: neither `check` nor `notice` judges by one when silent.
+//! The reads keep the Node hook's order: config.json, the usage reading, the two settings files, the transcript, the inbox
+//! before the mark, then config.json again, since the stub reads it again after the reading: other bytes by then are a doubt. So a
+//! silence comes from a set of reads the Node hook could have made itself. No clock is read: neither `check` nor `notice` judges
+//! by one when silent.
 
 #![forbid(unsafe_code)]
 
@@ -87,14 +89,21 @@ fn silent(stub: &OsStr, raw: &[u8]) -> Sure<()> {
     let sub = payload.get("agent_id").and_then(Value::str).is_some_and(|s| !s.is_empty());
 
     // line 2 (usage.mjs `check`, relay-due.mjs `agentOf`)
-    let cfg = object(&format!("{root}/.comm/config.json"))?.ok_or(Doubt("2 no config"))?;
+    let conf = format!("{root}/.comm/config.json");
+    let bytes = fs::read(&conf).ok().ok_or(Doubt("2 no config"))?;
+    let cfg = json::parse(&bytes).ok_or(Doubt("2 config"))?;
     let me = agent(&cfg, root, agent_root)?;
 
     if !sub {
         usage(&cfg, root, agent_root, me)?;
         relay(&cfg, &payload, me)?;
     }
-    mail(root)
+    mail(root)?;
+    // the stub reads config.json again for the relay, after the usage reading: an "at" may have come meanwhile
+    if fs::read(&conf).ok().as_ref() != Some(&bytes) {
+        return Err(Doubt("2 config changed"));
+    }
+    Ok(())
 }
 
 /// Line 5: one agent only has this folder, and no other name is declared (`check` goes by the folder, `agentOf` by the name).
@@ -136,24 +145,16 @@ fn usage(cfg: &Value, root: &str, agent_root: &str, me: &str) -> Sure<()> {
         return Ok(());
     }
 
-    // `feeds`: unfed, `check` says so once a day
-    if let Some(local) = object(&format!("{agent_root}/.claude/settings.local.json"))? {
-        if !matches!(local, Value::Obj(_)) || local.get("statusLine").is_some() {
-            return Err(Doubt("6 settings.local"));
-        }
-    }
-    let settings = object(&format!("{agent_root}/.claude/settings.json"))?.ok_or(Doubt("6 not fed"))?;
-    let command = settings.get("statusLine").and_then(|s| s.get("command")).and_then(Value::str);
-    if !command.is_some_and(ours_status) {
-        return Err(Doubt("6 not fed"));
-    }
-
     // `usagePath`: without either variable Node looks for /run/user/<uid>, left to it
     let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty());
     let base = var("CLAUDE_COMM_RUNTIME").or_else(|| var("XDG_RUNTIME_DIR")).ok_or(Doubt("6 runtime"))?;
     let base = base.to_str().filter(|b| b.starts_with('/') && !b.split('/').any(|c| c == "..")).ok_or(Doubt("6 runtime"))?;
+    let file = format!("{base}/claude-comm/usage.json");
+    // the reading BEFORE the settings, as `check` reads them: the other order can pair an old setting with a newer reading
+    let reading = object(&file)?;
+    fed(agent_root)?;
     // `read`: no file, or one that is no reading, is silence
-    let Some(r) = object(&format!("{base}/claude-comm/usage.json"))? else { return Ok(()) };
+    let Some(r) = reading else { return Ok(()) };
     if !matches!(r, Value::Obj(_)) {
         return Err(Doubt("6 reading"));
     }
@@ -180,6 +181,22 @@ fn usage(cfg: &Value, root: &str, agent_root: &str, me: &str) -> Sure<()> {
         }
     }
     Ok(())
+}
+
+/// `feeds`: the session writes a reading of its own. Unfed, `check` says so once a day.
+fn fed(agent_root: &str) -> Sure<()> {
+    if let Some(local) = object(&format!("{agent_root}/.claude/settings.local.json"))? {
+        if !matches!(local, Value::Obj(_)) || local.get("statusLine").is_some() {
+            return Err(Doubt("6 settings.local"));
+        }
+    }
+    let settings = object(&format!("{agent_root}/.claude/settings.json"))?.ok_or(Doubt("6 not fed"))?;
+    let command = settings.get("statusLine").and_then(|s| s.get("command")).and_then(Value::str);
+    if command.is_some_and(ours_status) {
+        Ok(())
+    } else {
+        Err(Doubt("6 not fed"))
+    }
 }
 
 fn plain_integer(n: &str) -> bool {

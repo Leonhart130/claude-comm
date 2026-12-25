@@ -15,7 +15,7 @@
  */
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, cpSync, lstatSync, linkSync, copyFileSync, readlinkSync, symlinkSync, chmodSync, utimesSync, renameSync, realpathSync } from "node:fs"
 import { join, dirname, basename, delimiter } from "node:path"
-import { execFileSync, spawnSync } from "node:child_process"
+import { execFileSync, spawnSync, spawn } from "node:child_process"
 import { createHash } from "node:crypto"
 import { tmpdir } from "node:os"
 import { fileURLToPath } from "node:url"
@@ -38,6 +38,7 @@ const plain = (D, t0) => ({
 	env: { CLAUDE_COMM_RUNTIME: join(D, "run") },
 	stub: join(D, "app", ".claude", "comm-hook.mjs"),
 	more: [],
+	swap: undefined,                             // { to: a file of the state, with: its new content, reading }: the reading is a FIFO with a writer
 	node: undefined,                             // the binary's `node`: undefined a `#!/bin/sh` script; "bare" one without `#!`; "broken" one whose interpreter is missing
 })
 const text = (v) => typeof v === "string" || Buffer.isBuffer(v) ? v : JSON.stringify(v)
@@ -144,6 +145,10 @@ export const TABLE = [
 	["6", "XDG_RUNTIME_DIR alone, the other empty, past", A, H, (s) => { s.env = { CLAUDE_COMM_RUNTIME: "", XDG_RUNTIME_DIR: s.env.CLAUDE_COMM_RUNTIME }; week(s, 99) }],
 	["6", "a runtime folder with .. after a link, past", A, H, (s, D) => { week(s, 99); s.env = { CLAUDE_COMM_RUNTIME: `${D}/x/..` }; const r = s.reading; s.reading = null; s.more.push(() => { symlinkSync(join(D, "app", ".claude"), join(D, "x")); put(join(D, "claude-comm", "usage.json"), text(r)) }) }],
 
+	// two writers, between the Node hook's reads: one other file changes, and then the reading falls under
+	["6", "the statusLine goes, then the reading falls under", A, H, (s, D) => { s.swap = { to: join(D, "app", ".claude", "settings.json"), with: "{}" } }],
+	["7", "an at already passed comes, then the reading falls under", A, H, (s, D) => { delete s.config.relay; s.swap = { to: join(D, ".comm", "config.json"), with: JSON.stringify({ ...s.config, relay: { app: { at: 500 } } }) } }],
+
 	["7", "no relay key, a long context", _, _, (s) => { delete s.config.relay; s.transcript = [call(900000)] }],
 	["7", "its own at 0, over the *'s", _, _, (s) => { app(s, { at: 0 }); star(s, 500) }],
 	["7", "at written as text", _, _, (s) => app(s, { at: "500" })],
@@ -170,6 +175,13 @@ export const TABLE = [
 ]
 
 // ── the two sides ─────────────────────────────────────────────────────────────────────────────────────────────────
+/**
+ * The writer of a `swap`, started before the side that reads: opening a FIFO to write waits until it is opened to read, so the
+ * other file changes exactly while that reader stands at the reading, and the reading arrives after it. No sleep. `timeout` ends a
+ * writer nobody came to.
+ */
+const WRITER = 'exec 3>"$1"; mv "$2" "$3"; printf %s "$4" >&3'
+const writer = (fifo, next, to, reading) => { spawn("timeout", ["10", "sh", "-c", WRITER, "sh", fifo, next, to, reading], { stdio: "ignore" }).on("error", () => {}).unref() }
 const script = (p, body) => { writeFileSync(p, `#!/bin/sh\n${body}\n`, { mode: 0o755 }) }
 const NOTES_ITS_CALL = 'printf \'%s\\n\' "$@" > "$HOOK_AGREE_NOTES/args"\ncat > "$HOOK_AGREE_NOTES/stdin"\necho PASS\nexit 3'
 
@@ -219,20 +231,25 @@ function kit() {
 			put(p, JSON.stringify({ id: name, from: "leader", kind: "nudge", ref: "R.md" })); utimesSync(p, at, at)
 		}
 		if (s.mark !== null) put(join(D, ".comm", "wake", "looked"), text(s.mark ?? Object.keys(s.mail)))
-		if (s.reading !== null) put(join(D, "run", "claude-comm", "usage.json"), text(s.reading))
+		const fifo = join(D, "run", "claude-comm", "usage.json")
+		if (s.swap) { mkdirSync(dirname(fifo), { recursive: true }); execFileSync("mkfifo", [fifo]) }
+		else if (s.reading !== null) put(fifo, text(s.reading))
 		if (s.settings !== undefined) put(join(D, "app", ".claude", "settings.json"), text(s.settings))
 		if (s.local !== null) put(join(D, "app", ".claude", "settings.local.json"), text(s.local))
 		put(join(D, "t.jsonl"), Array.isArray(s.transcript) ? s.transcript.join("\n") + "\n" : s.transcript)
 		for (const f of s.more) f()
 		let armed = true
 		if (s.shut) { shut = s.shut; chmodSync(shut, 0o000); try { readdirSync(shut); armed = false } catch {} }
-		return { stub: s.stub, input: Buffer.from(text(s.payload)), env: { ...base, ...s.env }, armed, node: s.node }
+		let swap = null
+		if (s.swap) { swap = { ...s.swap, fifo, next: join(D, "next"), reading: text(s.reading) }; writeFileSync(swap.next, swap.with) }
+		return { stub: s.stub, input: Buffer.from(text(s.payload)), env: { ...base, ...s.env }, armed, node: s.node, swap }
 	}
 	// everything under .comm/: a rewrite of the same bytes is a change too. Names as bytes: one case's is no UTF-8
-	const snap = () => {
+	const snap = (swapped) => {
 		const out = []
 		const walk = (p) => {
-			const st = lstatSync(p), line = [p.toString("latin1"), st.ino, st.mtimeMs, st.mode]
+			if (swapped && p.toString() === swapped) return
+			const st = lstatSync(p), line = [p.toString("latin1"), st.ino, swapped && p.toString() === dirname(swapped) ? "" : st.mtimeMs, st.mode]
 			if (st.isDirectory()) {
 				let names
 				try { names = readdirSync(p, { encoding: "buffer" }).sort(Buffer.compare) } catch { return void out.push([...line, "shut"].join()) }
@@ -245,26 +262,33 @@ function kit() {
 		walk(Buffer.from(join(D, ".comm")))
 		return out.join("\n")
 	}
-	const run = (cmd, args, { input, env }, more) => spawnSync(cmd, args, { cwd: join(D, "app"), env: { ...env, ...more }, input, timeout: 15_000, maxBuffer: 64 << 20 })
+	const run = (cmd, args, { input, env, swap }, more) => {
+		if (swap) writer(swap.fifo, swap.next, swap.to, swap.reading)
+		return spawnSync(cmd, args, { cwd: join(D, "app"), env: { ...env, ...more }, input, timeout: 15_000, maxBuffer: 64 << 20 })
+	}
+	// the writer's move is what arms such a case: without it the two sides read a state that never changed
+	const moved = (swap) => !swap || !existsSync(swap.next)
 
 	/** Does the real stub act on this state? */
 	const nodeSide = (st) => {
-		const before = snap(), r = run(process.execPath, [st.stub, "post-tool"], st, { PATH: path() })
-		const did = [r.stdout?.length && "stdout", snap() !== before && ".comm changed", existsSync(join(D, "wake-calls")) && "wake"].filter(Boolean)
-		return { acts: did.length > 0, did, broke: r.status === 0 ? null : `node ${r.status ?? r.signal}: ${String(r.stderr).trim().split("\n")[0]}` }
+		const before = snap(st.swap?.to), r = run(process.execPath, [st.stub, "post-tool"], st, { PATH: path() })
+		const did = [r.stdout?.length && "stdout", snap(st.swap?.to) !== before && ".comm changed", existsSync(join(D, "wake-calls")) && "wake"].filter(Boolean)
+		const broke = r.status !== 0 ? `node ${r.status ?? r.signal}: ${String(r.stderr).trim().split("\n")[0]}` : moved(st.swap) ? null : "NOT ARMED: Node never came to the reading, nothing was swapped"
+		return { acts: did.length > 0, did, broke }
 	}
 	/** Does `bin` hand it over, and is the handover (or the silence) whole? */
 	const binSide = (bin, st) => {
 		rmSync(notes, { recursive: true, force: true }); mkdirSync(notes)
 		// a node that cannot be run must be the ONLY one on PATH: the shell goes on to the next one past a missing interpreter
 		const PATH = st.node === "broken" ? [broken, block].join(delimiter) : path(st.node === "bare" ? bare : fake)
-		const before = snap(), r = run(bin, [st.stub, "post-tool"], st, { PATH, HOOK_AGREE_NOTES: notes })
+		const before = snap(st.swap?.to), r = run(bin, [st.stub, "post-tool"], st, { PATH, HOOK_AGREE_NOTES: notes })
 		const hands = existsSync(join(notes, "args")), wrong = []
 		const gaveUp = r.status === 1
 		if (r.status !== 0 && !gaveUp) wrong.push(`exit ${r.status ?? r.signal ?? r.error?.code}: ${String(r.stderr).trim().split("\n")[0]}`)
 		if (gaveUp && st.node !== "broken") wrong.push("exit 1 with a node that can run")
 		if (String(r.stdout) !== (hands ? "PASS\n" : "")) wrong.push("its stdout is not node's, or not empty")
-		if (snap() !== before) wrong.push("it changed .comm")
+		if (snap(st.swap?.to) !== before) wrong.push("it changed .comm")
+		if (!moved(st.swap)) wrong.push("NOT ARMED: the binary never came to the reading, nothing was swapped")
 		if (hands) {
 			if (readFileSync(join(notes, "args"), "utf8") !== `${st.stub}\npost-tool\n`) wrong.push("other arguments to node")
 			if (!readFileSync(join(notes, "stdin")).equals(st.input)) wrong.push("OTHER BYTES on node's stdin")
