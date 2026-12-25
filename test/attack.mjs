@@ -18903,4 +18903,38 @@ console.log(JSON.stringify(out))
 		(armed200 ? "" : "NOT ARMED: the shut folder can still be read (running as root?); ") + Object.entries(ok200).map(([k, v]) => `${k}=${v}`).join("; ") + `; shut: exit ${text1.status}/${json1.status} ${(text1.stderr || json1.stderr || "").trim().slice(0, 100)}`)
 }
 
+// ── A201 (2026-12-25): the tool-call hook's first answer, in Rust (hook/), is never silent where the Node stub would act ──
+// test/hook-agree.mjs plays each state of its table on the REAL stub and on the binary: a byte on stdout, a change under .comm/ or a wake
+// started is Node acting, and the binary must then hand it over, same bytes. A state marked silent that hands over is red too, or a binary
+// that always hands over would pass. No window: wake.mjs is a stand-in. No binary, or one of another source, is red by name, never skipped.
+{
+	const lines201 = []
+	let ok201 = {}
+	try {
+		const h = await import("./hook-agree.mjs")
+		const bin201 = process.env.CLAUDE_COMM_HOOK_BIN || join(PKG, "hook", "target", "x86_64-unknown-linux-gnu", "release", "comm-hook")
+		const no201 = h.unbuilt(bin201), src201 = h.sourceFaults(h.crate())
+		// the source's gates, and their control: one fault of each planted
+		const planted201 = h.sourceFaults({ "Cargo.lock": "[[package]]\n[[package]]\n", "src/x.rs": `unsafe { } extern "C" {}${" ".repeat(58_001)}` })
+		ok201 = { builtFromThisSource: !no201, onePackageNoUnsafeNoExternOneRead: src201.length === 0, thoseGatesCanRedden: planted201.length === 4 }
+		lines201.push(...(no201 ? [no201] : []), ...src201)
+		if (!no201) {
+			const { armed, whole, rows, control } = h.playTable(bin201, { controls: true })
+			const bad = rows.filter((r) => r.faults.length)
+			Object.assign(ok201, {
+				theStandInWakeSpoke: armed,
+				aHandoverReachesTheRealStub: whole,
+				nodeAndBinaryAgree: rows.length > 0 && bad.length === 0,
+				aBinaryThatSaysNothingIsRed: control.nothing.of > 0 && control.nothing.red === control.nothing.of,
+				oneThatAlwaysHandsOverIsRed: control.always.of > 0 && control.always.red === control.always.of,
+			})
+			lines201.push(`${rows.length} states, Node acts in ${rows.filter((r) => r.acts).length}, ${bad.length} faulty`,
+				...bad.slice(0, 4).map((r) => `[${r.line} ${r.name}] ${r.faults.join(", ")}`))
+		}
+	} catch (e) { ok201.ran = false; lines201.push(String(e && e.message || e).split("\n")[0]) }
+	check("A201 comm-hook is silent only where the Node tool-call hook would be: the same states on both, a handover keeps the bytes, and it does not hand over everything",
+		Object.values(ok201).length > 0 && Object.values(ok201).every(Boolean),
+		`${Object.entries(ok201).map(([k, v]) => `${k}=${v}`).join("; ")}; ${lines201.join(" · ")}`)
+}
+
 finish(null)
