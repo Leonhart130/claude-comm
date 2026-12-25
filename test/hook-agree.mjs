@@ -51,6 +51,12 @@ const raw = (s, ...pairs) => { let t = JSON.stringify(s); for (const [a, b] of p
 const app = (s, entry) => { s.config.relay.app = entry }
 const star = (s, at) => { s.config.relay["*"] = { at } }
 const rename = (s, name) => { s.config.agents = { leader: ".", [name]: "app" }; s.config.relay = { "*": { at: 150000 } } }
+// a second agent whose .claude is a link to app's: by the real path the stub is app's (under), by the path as written it is this one's (past)
+const linked = (s, D) => {
+	s.config.agents.two = "two"; s.config.relay.two = { at: 500 }
+	s.more.push(() => { mkdirSync(join(D, "two")); symlinkSync(join(D, "app", ".claude"), join(D, "two", ".claude")) })
+	s.stub = join(D, "two", ".claude", "comm-hook.mjs")
+}
 const deep = (n) => "[".repeat(n) + "]".repeat(n)
 const bulk = (mb) => JSON.stringify({ type: "user", message: { role: "user", content: "x".repeat(mb << 20) } })
 
@@ -112,6 +118,10 @@ export const TABLE = [
 	["5", "a link then .. in the stub's path", _, _, (s, D) => { s.more.push(() => symlinkSync(join(D, "app", ".claude"), join(D, "x"))); s.stub = `${D}/x/../app/.claude/comm-hook.mjs` }],
 	["5", "the agent's folder is a link to another", _, H, (s, D) => { s.more.push(() => { renameSync(join(D, "app"), join(D, "real")); symlinkSync(join(D, "real"), join(D, "app")) }) }],
 	["5", "an agent named toString, past the *'s at", A, H, (s) => { rename(s, "toString"); star(s, 500) }],
+
+	["5", "a .claude that is a link, past the at of the folder it is in", _, _, (s, D) => linked(s, D)],
+	["5", "the same, NODE_OPTIONS keeps links", A, H, (s, D) => { linked(s, D); s.env.NODE_OPTIONS = "--preserve-symlinks-main" }],
+	["5", "the same, NODE_PRESERVE_SYMLINKS_MAIN", A, H, (s, D) => { linked(s, D); s.env.NODE_PRESERVE_SYMLINKS_MAIN = "1" }],
 
 	["6", "no usage key, week at 99", _, _, (s) => { delete s.config.usage; week(s, 99) }],
 	["6", "no window has a finite threshold", _, _, (s) => { s.config.usage = { week: "90", session: null }; s.settings = {}; week(s, 99) }],

@@ -72,6 +72,11 @@ fn silent(stub: &OsStr, raw: &[u8]) -> Sure<()> {
     // WHO: the stub's own location, never the cwd (STUB `agentRoot`, `projectRoot`)
     let stub = stub.to_str().ok_or(Doubt("id: stub path"))?;
     let cwd = std::env::current_dir().ok().and_then(|d| d.into_os_string().into_string().ok()).ok_or(Doubt("id: cwd"))?;
+    // Told to keep links, Node does not take the real path, and the stub is somebody else's: neither spelling is followed here
+    let options = std::env::var_os("NODE_OPTIONS").unwrap_or_default().to_string_lossy().replace('_', "-");
+    if options.contains("preserve-symlinks") || std::env::var_os("NODE_PRESERVE_SYMLINKS_MAIN").is_some() {
+        return Err(Doubt("id: links kept"));
+    }
     // as Node takes its main module: path.resolve first (lexical), then the real path
     let real = fs::canonicalize(resolve(&cwd, stub)).ok().and_then(|p| p.into_os_string().into_string().ok()).ok_or(Doubt("id: no stub"))?;
     let claude_dir = parent(&real);
