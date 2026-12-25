@@ -8834,14 +8834,19 @@ process.exit(0)
 	ok122.oneWaiterPerAgent = oneWaits
 	ok122.threeRacesOpenOne = fkLaunches().length === 1
 	const burst = ["x1", "x2", "x3", "x4"]
-	reset2({ ...cfg122, caps: { windows: 3 }, reopenTiming: { ...cfg122.reopenTiming, tellMs: 500 } })
+	reset2({ ...cfg122, caps: { windows: 3 }, reopenTiming: { ...cfg122.reopenTiming, tellMs: 3000 } })
 	for (const a of burst) send2("boss", a)
 	fire("e1"); drain()
 	const opened4 = burst.filter((a) => rec2(a).started === true), refused4 = burst.filter((a) => /windows are live/.test(rec2(a).refused || ""))
 	const liveAfter = Object.values(whoP2()).flatMap((a) => a.pids).length
 	ok122.aBurstFillsTheCapsAndNoMore = opened4.length === 2 && refused4.length === 2 && liveAfter === 3 && fkLaunches().length === 2
 	// ONE ALARM for a burst, naming them all; one bell at one file (it was 6 critical notifications and 6 bells in 6 s)
-	ok122.aBurstIsOneAlarm = told().length === 1 && refused4.every((a) => told()[0].includes(a)) && box2("boss").filter((m) => m.kind === "blocked").length === 1 && refused4.every((a) => readFileSync(join(P2.r, ".comm", "reopen", "refused.md"), "utf8").includes(`## ${a}`))
+	// RED FIVE TIMES on 12-25 with tellMs 500 (the shipped default is 5000), each beside other runs, and nothing said which of its four parts was false: they are named now,
+	// with the time between the refusals (over tellMs, two alarms are right). Not reproduced alone: four plain refusals came 7-264 ms apart at load 15-22, one alarm each time (12-25)
+	const at4 = refused4.map((a) => Date.parse(rec2(a).refused_at || "")).sort((x, y) => x - y), md4 = (() => { try { return readFileSync(join(P2.r, ".comm", "reopen", "refused.md"), "utf8") } catch { return "" } })()
+	const burst4 = { alarms: told().length, namesAll: refused4.every((a) => (told()[0] || "").includes(a)), bells: box2("boss").filter((m) => m.kind === "blocked").length, fileHoldsAll: refused4.every((a) => md4.includes(`## ${a}`)) }
+	console.log(`     A122 burst: ${JSON.stringify(burst4)}; refusals ${at4.length > 1 ? at4[at4.length - 1] - at4[0] : "?"} ms apart, tellMs 3000`)
+	ok122.aBurstIsOneAlarm = burst4.alarms === 1 && burst4.namesAll && burst4.bells === 1 && burst4.fileHoldsAll
 	// THE LOCK IS HELD PAST THE LAUNCH: sessions that go busy only after half a second, under `working`. Each read before the last one's share is taken would pass, and all four would open.
 	reset2({ ...cfg122, caps: { availableMb: 1, working: 2 }, reopenTiming: { ...cfg122.reopenTiming, settleMs: 2000, tellMs: 500 } })
 	for (const a of burst) writeFileSync(join(FK, `mode-${a}`), "slowbusy")
