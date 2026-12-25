@@ -1975,7 +1975,7 @@ const POINTER_SOURCES = (() => {
 		malformedSaysNothing: holdMalformed.hold === true && !/Your handoff/.test(holdMalformed.reason),
 		deepTail: RD.lastContext(tx107("deep", 150000, big)) === 150000,
 		noCallIsNull: RD.lastContext(noCall) === null,
-		installWarns: inst.status === 0 && /⚠ "relay" "bad" "handoff" cannot be checked/.test(inst.stdout) && !/"relay" "(leader|ex)" "handoff" cannot/.test(inst.stdout),
+		installWarns: inst.status === 0 && /⚠ \.comm\/config\.json: "relay" "bad" "handoff" cannot be checked/.test(inst.stdout) && !/"relay" "(leader|ex)" "handoff" cannot/.test(inst.stdout),
 	}
 	check("A107 a declared handoff is checked by the bus, each check red on its own variable, and both relay hooks name it",
 		Object.values(ok).every(Boolean),
@@ -5515,7 +5515,12 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 			: k === "declared" ? { say: say(k), handoff: { file: "HANDOFF.md", has: "^written$" } }
 			: k === "declaredStale" ? { say: say(k), handoff: { file: "HANDOFF.md", has: "^OÙ J'EN SUIS$" } }
 			: { say: say(k), guard: "test -f HANDOFF.md" }])) }))
-	for (const f of ["comm.mjs", "who.mjs", "relay.mjs", "wake.mjs", "session-registry.mjs", "relay-guard.mjs", "config.mjs"]) cpSync(join(PKG, "bin", f), join(r95, ".comm", "bin", f))
+	for (const f of ["who.mjs", "relay.mjs", "wake.mjs", "session-registry.mjs", "relay-guard.mjs", "config.mjs"]) cpSync(join(PKG, "bin", f), join(r95, ".comm", "bin", f))
+	// THE BUS IS IMPORTED HERE AND ANSWERS NOBODY: relay.mjs and wake.mjs read the config through it (cut 2), but with a `who` that answers, the ring
+	// of a refused relay's agent (A195's) types its doorbell into these windows, and "nothing was typed" is no longer the relay's own (12-25, four arms red)
+	cpSync(join(PKG, "bin", "comm.mjs"), join(r95, ".comm", "bin", "comm-lib.mjs"))
+	writeFileSync(join(r95, ".comm", "bin", "comm.mjs"), `export * from "./comm-lib.mjs"\nimport { realpathSync } from "node:fs"\nimport { fileURLToPath } from "node:url"\n` +
+		`try { if (realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) process.exit(1) } catch {}\n`)
 	// `mail`: one message waits in its inbox at the arming - the only thing it has that `nominal` has not
 	mkdirSync(join(r95, ".comm", "inbox", "mail"), { recursive: true })
 	writeFileSync(join(r95, ".comm", "inbox", "mail", "a95-mail.json"), JSON.stringify({ id: "a95-mail", from: "leader", to: "mail", ref: "HANDOFF.md", kind: "fyi" }))
