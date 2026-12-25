@@ -1,11 +1,11 @@
-# STATUS — Claude Toolbox, 2026-12-25 (sessions 4–40)
+# STATUS — Claude Toolbox, 2026-12-25 (sessions 4–41)
 
 Design and gates are in `README.md`; **this file is only what is OPEN.** Keep it short — when it grows,
 fold the settled parts into the README, the carried ones into `FINDINGS.md#carried`.
 
 ## ▶ NEXT
 
-**▶ 2026-12-25 17h24 (typed `17h26`, corrected; relay). The owner's YES of 12-24 to a plan, IN THIS ORDER: (A) work's fixes: DONE, `2026-12-25.1` is out; (B) every rule of the code kept, merged or removed on evidence: cut 1 is out (7), cut 2 = item (7b) (`exchange/sorting/PLAN-cut-2.md`); (C) Rust, the hook path first, beside Node, same tests; installing Rust is part of the yes, at (C), not before. Its draft: `exchange/rust/PLAN-C.md`. Models as usual (build Sonnet high, review Opus xhigh). Details: the end of `exchange/release-12-20/HANDOFF.md`.**
+**▶ 2026-12-25 17h47 (relay). The owner's YES of 12-24 to a plan, IN THIS ORDER: (A) work's fixes: DONE, `2026-12-25.1` is out; (B) every rule of the code kept, merged or removed on evidence: cut 1 is out (7), cut 2 = item (7b) (`exchange/sorting/PLAN-cut-2.md`); (C) Rust, the hook path first, beside Node, same tests; installing Rust is part of the yes, at (C), not before. Its draft: `exchange/rust/PLAN-C.md`. Models as usual (build Sonnet high, review Opus xhigh). Details: the end of `exchange/release-12-20/HANDOFF.md`.**
 
 **Work's lock (letter 227): only `flock -x` is a timed measure - then reading and `node --check` only, no file over 20 MB; `flock -s` does not stop us. Test: `flock -s -n <lock> true` (0 = go), never kept.**
 **Every heavy run** goes through `sh exchange/runs-12-20/when-free.sh <name> <s> <script> [max wait s]`, ATTACHED, in the background, <script> by its ABSOLUTE path (work finds my heavy runs by it, 268); one at a time, work's first. 🔴 Never `/clear` nor relay while a gate or a `--prove-red` runs (the registry entry changes under it); no tracked edit in main during a `--prove-red`. Memory left to the owner (278): 5 000 MB until the end of 12-26, then 5 000 with somebody at the PC, else 3 500 (`runs-12-20/floor.sh`).
@@ -13,10 +13,11 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 **NEXT, in order:**
 (7) **Cut 1 = `2026-12-25.2` is OUT (12-25)**: `--prove-red` 100 of 100 on 562214a, pushed, installed here and in 12 fields. 🔴 **Work's tree: NOTHING before its letter "essai fini", and a letter first** (272, 275; `one.sh` refuses it until `runs-12-20/essai-fini` exists; never `node install.mjs` there by hand). Then `sh exchange/release-12-25-2/installs/all.sh`, and the word that its chiefs' skill (two lines) and three files still name `pair.mjs`.
 (7b) **Cut 2 and C0 (C's first step, in Node) go out together**: note `2026-12-25.3` (print e80ad579bc2c), code read whole: merge YES. Nothing merged, nothing pushed. Two branches: `wip/c0` 3c1947f (worktree c0), what gate-c0b judges; **`wip/c0-fix` 734e1a3, what is MERGED**: the same shipped bytes, A122 A132 and LESSONS cured, checked (`exchange/rust/c0/CHECK-3c1947f.md`, three times).
-   gate-c0b ENDED 17h22 on 3c1947f, whole: 195 green, 2 red, A122 (`aBurstIsOneAlarm`) and A132 (`aTimersRunRefusedTriesAgainByTimer`), both the tests' windows, both cured on c0-fix, not replayed yet.
-   THE OWED, 8 cases (A132 A122 A124, good and mutants, on c0-fix's tip): queued 17h24 for tonight, orphaned, starts by itself; verdict `runs-12-20/bench-owed-c0.out`, wanted 8 of 8, with A132's CPU and wall time (never `NAPPED` alone): work awaits that figure (my 291); then A132 is cut, `exchange/a132-cut/PLAN.md`. Not started: `bench-owed-c0-guard.log`, the command at the end of the HANDOFF.
+   gate-c0b on 3c1947f, whole: 195 green, 2 red (A122, A132), both the tests' windows, cured on c0-fix, not replayed yet.
+   THE OWED, 8 cases (A132 A122 A124, good and mutants, on c0-fix's tip): queued for tonight, starts by itself; verdict `runs-12-20/bench-owed-c0.out`, wanted 8 of 8, with A132's CPU and wall time (never `NAPPED` alone): work awaits that figure (my 291); then A132 is cut, `exchange/a132-cut/PLAN.md`. Not started: see `bench-owed-c0-guard.log`, then the HANDOFF.
    8 OF 8 (no second whole suite: only tests differ): merge `wip/c0-fix` in main, `node install.mjs .`, commit the stubs; after the trial ONE `--prove-red` for both cuts, push, fields (`release-12-25-3/installs/all.sh`), a letter to work. Then C1: `exchange/rust/c1/BRIEF-build.md`.
    Work has one agent more, added by hand (its 288): look at its three files at the install.
+(7c) **For the release AFTER `.3`: a closed agent's mail that waits in silence, 3 fixes**, all in `exchange/refused-md/`. `wip/refused-md` 0d62de5 (2 commits, read by me): its check RUNS (`CHECK.md`). `wip/who-unreadable`, the root (one unreadable inbox fails `comm who` whole): build 3 RUNS (`BUILD-3.md`); read it, then the same reviewer. A122 + mutants at night, after the batch. Both go on across the relay (`agent-ids.tsv`): look at their files, launch no second.
 (8) A letter from work: the watch says it (`"watch"` in this repo's config since 12-25; `node .comm/bin/watch.mjs` as a background command when there is nothing to do).
    Named, not built: `exchange/ouvert/NAMED-12-25.md`.
 Worktrees: never remove form-d-guard (dirty) nor voice-*. If work asks for the slot: `systemctl --user stop <my borne-*.scope>` (never the `borne` pid alone), tell it, requeue once ITS command holds the lock.
@@ -43,7 +44,7 @@ boot's DRIFT rows print the same file list twice (form D, the budget).
 4. 🔴 **selftest's ARM A is blind to the turn boundary** (since 08-05; `exchange/release-3/REVIEW-selftest-arm-a.md` S3): its mail is pending at launch, SessionStart delivers it, Stop never runs. Measure first whether `claude -p` continues on a Stop `block`; its FINDINGS entry then (a gate input: gate rerun). N5 there: user-level hooks reach its sessions (1b, `#carried`).
 5. **Voice**: STOPPED 12-20 00h39, the owner does not use it now; start it only when he asks (`systemctl --user start claude-toolbox-voice.service`, the headset's output checked first). Round 2 is what it starts, from `.claude/worktrees/voice-pause-2` (`wip/voice-pause-2` 89339a7: 🔴 KEEP that worktree; go back with `exchange/voice-pause-2/unit-before.service`); debug mode OFF. NOT verified: no real phrase, dictation or switch went through it yet: read `exchange/pollux/in/`. Next: C3 C4 of `exchange/voice-pause-2/REVIEW.md` before a second voice agent; never `DICT_POST_MS` under 1 s; its merge into main, with r5's conflicts.
    `wip/voice-bench-kitty` (r5e + main): M1-M8 GREEN 12-12 (`exchange/voice-bench-kitty/MEASURED.md`). After the reset: review 9's measured half `rv9/run1.sh`; merge r5 -> main + docs + a word to work.
-- 12-19's scratchpads: `~/.cache/claude-toolbox-scratch/2026-12-19/` (/tmp is RAM). `CHANGELOG.md` is the SHIPPED surface only.
+- `CHANGELOG.md` is the SHIPPED surface only.
 - Boot rows to NAME at a close: `channel:work-leader` (receipts), `budget`, `gate` while the bytes after its green differ only by a release note. The user manager reads `degraded` from 2 FIELD services: not mine.
 
 🔴 **Standing rules:** WORK IS THE MAIN FIELD; usage up to 100 %; docs/settings/skills current + a letter to work after EVERY delivery; tests never wide while the owner works; adversarial review after EVERY fix; heavy/unmeasured ONLY under `borne` (`BORNE_MAX=2G BORNE_MO=5500 BORNE_TACHES=2000`, windowed or not since 12-08: the windows are inside the scope), one at a time, announce >10 min or >2 GB, work's agents first; `borne` EXPANDS `${...}`: pass code through a FILE; once the duration cap lands, every heavy run of mine sets `BORNE_DUREE` itself (`--prove-red` ran 12 h 45 on 12-01; the default will be 3 h).
@@ -51,13 +52,12 @@ boot's DRIFT rows print the same file list twice (form D, the budget).
 0000000. **Still open from `.3`'s queue** (the paragraph moved 12-03 VERBATIM to `FINDINGS.md#carried`): notice-cut's found-not-fixed (a hand-written message's `ts`/`from` unbounded in the nudge, ~25 B); (d) the cheap `--prove-red` round 4 (`exchange/REVIEW-cheap-prove-red-3.md` F1 + notes, the gate row's `NaNd ago`): NOT started. 🔴 A script gating `--prove-red` on "✓ gate" never runs it (gate on `attack N/N`); never `boot.mjs --prove-red` outside `borne` (LESSONS §17); wait on a PID, never `pgrep -f`.
 00000, 0000v, 0000b, 00, 0a, 0000a-6. **Moved VERBATIM to `FINDINGS.md#carried`, each as open as it was:** RAM (work's 97) + the voice tool (12-06); §12's control, then work's 90 / 82 / 81 in their order (12-02; read it before the voice tool's Work step); `2026-11-09.1`'s usage gate (work's `"refuse"`, no real reopening yet) + the inventory's order after `.2` (③-⑥, the PreToolUse hook, work's 32) (12-03); `2026-11-08.1`'s mutants not run, letters for altair/deneb/atlas's leaders, selftest's plugins, Ctrl+Z, A31's own-`/clear` blame, `who`'s two states, rigel's ideas (11-29, 12-01).
 0. 🔴 **RESUME `2026-11-05.2`: built, reviewed, NEVER RUN, on the LOCAL branch `wip/2026-11-05.2`** (next-bell, heavy,
-   the CLI's caller from its session, the xvfb bench). **The procedure: `exchange/WIP-next-bell-RESUME.md`.** 🔴 Main is 26
-   commits past the branch (11 bin files, +2004 lines): its `git restore --source=` would take them back - MERGE.
+   the CLI's caller from its session, the xvfb bench). **The procedure: `exchange/WIP-next-bell-RESUME.md`.** 🔴 Main is far
+   past the branch: its `git restore --source=` would take that back - MERGE.
 
 **Carried, each still open:** `FINDINGS.md#carried` - B (the registry half of #13 §1), C (tests faster), F (each
 review's named points), the older carried list. Read it before claiming any is done. 🔴 **A33 red TWICE on unchanged bytes**, green on the next run (the 11-24 03h5x close 128/129, its rerun 129/129).
-Likely, unconfirmed: its control `naive.won > 1` needs a race to HAPPEN.
-Triage before the next close: print its detail, run its block alone. **Done:** every release in `CHANGELOG.md`.
+Likely: its control `naive.won > 1` needs a race to HAPPEN. Before the next close: print its detail, run its block alone. **Done:** every release in `CHANGELOG.md`.
 
 🔴 **THE OWNER'S RULE (09-27): no name of his personal projects in this PUBLIC repo** - every field has a codename here,
 the mapping in no repo. The boot report prints REAL directory names: **never copy a `field:` row into a tracked file.** A
