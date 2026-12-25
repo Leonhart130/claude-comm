@@ -53,7 +53,7 @@ export function proveRed(tool) {
 	if (gone.length) { console.error(`✗ --prove-red: bin/boot.mjs did not pass ${gone.join(", ")} to test/boot-red.mjs`); process.exit(2) }
 	;({ opt, SELF, SELFFILE, PROVE_RED_FILE, PROVE_RED_REAL_ARMS, PROVE_RED_WORLD, armWanted, proveRedLaunch, realSuiteWorld, refusalText,
 		hashOf, detectorPrint, pendingStart, newestRelease, age, sha, OK, UNKNOWN, WARN, RED, GATE_BACKSTOP_MS } = tool)
-	[NOTE_CAP, R1_INPUT] = PROVE_RED_REAL_ARMS
+	;[NOTE_CAP, R1_INPUT] = PROVE_RED_REAL_ARMS   // the `;` is needed: without it this line is an index into the one above, and both names stay undefined
 	// ONE RUN AT A TIME IN A TREE (round 3, review 2's N5). Two runs share one record: the second's start erased the first's
 	// `started`, the first to end erased the second's, and the one killed left no trace (measured). borne's lock already
 	// forbids two heavy commands at once; nothing in the code did. The second is refused before it writes anything, the first
