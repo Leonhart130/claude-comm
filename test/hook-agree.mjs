@@ -282,6 +282,8 @@ function kit() {
 		return out.join("\n")
 	}
 	const run = (cmd, args, { input, env, swap }, more) => {
+		// a swap plays ONCE: a second run on the same state would read the file already changed, and its case could not redden
+		if (swap && !existsSync(swap.next)) throw new Error("this state's swap is spent: build it again for each side")
 		if (swap) writer(swap.fifo, swap.next, swap.to, swap.reading)
 		return spawnSync(cmd, args, { cwd: join(D, "app"), env: { ...env, ...more }, input, timeout: 15_000, maxBuffer: 64 << 20 })
 	}
@@ -348,8 +350,9 @@ export function playTable(bin, { controls = false, table = TABLE } = {}) {
 			if (!st.armed) faults.push("NOT ARMED: the shut folder can still be listed (root?)")
 			rows.push({ line, name, acts: node.acts, hands: got.hands, expectActs: !!acts, expectHands: !!hands, faults })
 			if (!controls) continue
-			if (acts) { const c = control.nothing; c.of++; if (judge(node, k.binSide(join(k.T, "says-nothing"), st), acts, hands).some((f) => f.startsWith("SILENT WHERE"))) c.red++ }
-			if (!hands) { const c = control.always; c.of++; if (judge(node, k.binSide(join(k.T, "hands-always"), st), acts, hands).includes("handed over, none expected")) c.red++ }
+			const fresh = () => st.swap ? k.build(change, t0) : st
+			if (acts) { const c = control.nothing; c.of++; if (judge(node, k.binSide(join(k.T, "says-nothing"), fresh()), acts, hands).some((f) => f.startsWith("SILENT WHERE"))) c.red++ }
+			if (!hands) { const c = control.always; c.of++; if (judge(node, k.binSide(join(k.T, "hands-always"), fresh()), acts, hands).includes("handed over, none expected")) c.red++ }
 		}
 		return { armed, whole, rows, control }
 	} finally { k.close() }
@@ -414,7 +417,7 @@ export function playMutants(mutants) {
 		})
 		for (const [, name, acts, hands, change] of TABLE) {
 			const t0 = Date.now(), node = k.nodeSide(k.build(change, t0)), st = k.build(change, t0)
-			for (const m of made) if (m.bin) { const faults = judge(node, k.binSide(m.bin, st), acts, hands); if (faults.length) m.red.push({ name, faults }) }
+			for (const m of made) if (m.bin) { const faults = judge(node, k.binSide(m.bin, st.swap ? k.build(change, t0) : st), acts, hands); if (faults.length) m.red.push({ name, faults }) }
 		}
 		return made
 	} finally { k.close() }
