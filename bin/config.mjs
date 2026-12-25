@@ -23,7 +23,17 @@ const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v)
 // THESE SENTENCES REACH EVERY AGENT'S CONTEXT, and a config holds tokens (an "env", a command, a prompt): `held` shows the value of a
 // key that has no room for one, `kind` says only what it is, and an entry nobody reads is named, its content never (FINDINGS.md#config-table)
 const kind = (v) => Array.isArray(v) ? "a list" : isObj(v) ? "an object" : typeof v === "string" ? "text" : String(v)
-const held = (v) => typeof v !== "string" ? kind(v) : JSON.stringify(v.length > 60 ? `${v.slice(0, 59)}…` : v)
+const held = (v) => typeof v !== "string" ? kind(v) : JSON.stringify(v.replace(/=[^]+/, "=…").replace(/^([^]{59})[^]{2,}/, "$1…"))
+
+/** The sentences `said`, with nothing in them that `src` may hold in secret or that is not one line: every exported rule returns through it.
+ *  A NAME of the file may be a token's line pasted as a key ({"X_TOKEN=<token>": ""}, at any level) or as an item of a list: each one that holds an "="
+ *  is cut there wherever a sentence quotes it, as it is or as JSON writes it, the longest first. And a name or a regex of the file may hold a newline. */
+function cutNames(src, said) {
+	const names = new Set(), todo = said.length ? [src] : []
+	while (todo.length) { const v = todo.pop(); if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) { for (const n of [k, Array.isArray(v) ? x : ""]) if (typeof n === "string" && /=./s.test(n)) names.add(n); todo.push(x) } }
+	const cuts = [...names].sort((x, y) => y.length - x.length).flatMap((n) => [n, JSON.stringify(n).slice(1, -1)].map((t) => [t, `${n.slice(0, n.indexOf("="))}=…`]))
+	return said.map((f) => cuts.reduce((t, [n, cut]) => t.replaceAll(n, () => cut), f).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " "))
+}
 
 // THE TIER's two rules: launch.mjs's flags and a "reopen" entry are judged by the same ones. A57.
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"]   // `claude --help`, 2026-09-13
@@ -100,7 +110,7 @@ export function gatherOf(cfg, agent) {
 		said.push(`${at} "gatherMs" is ${Math.round(ms / 60_000)} min and '${agent}' has a usage threshold: a reopening needs a reading under 30 min old, so it gathers ${GATHER_MAX_UNDER_USAGE / 60_000} min at most, and ends before the reading is that old`)
 		ms = GATHER_MAX_UNDER_USAGE
 	}
-	return { ms, now, said, usage }
+	return { ms, now, said: cutNames(cfg, said), usage }
 }
 export const gatherFaults = (cfg, only = null) => cfg && isObj(cfg.reopen) ? Object.keys(cfg.reopen).filter((a) => only === null || a === only).flatMap((a) => gatherOf(cfg, a).said) : []
 
@@ -112,7 +122,8 @@ export const gatherFaults = (cfg, only = null) => cfg && isObj(cfg.reopen) ? Obj
 /** Whether a plain launch of this project reads its thresholds; a reopening always does (FINDINGS.md: a project may only want them said). */
 export const usageRefuses = (cfg) => !!cfg.usage && cfg.usage.refuse !== undefined && cfg.usage.refuse !== false
 const USAGE_KEYS = ["week", "session", "agents", "statusLine", "refuse"], USAGE_WINDOWS = ["week", "session"]
-export function usageFaults(cfg, only = null) {
+export const usageFaults = (cfg, only = null) => cutNames(cfg, usageRules(cfg, only))
+function usageRules(cfg, only) {
 	const u = cfg && cfg.usage
 	if (u === undefined) return []
 	if (!isObj(u)) return ['"usage" is not an object']
@@ -143,7 +154,8 @@ const usageNames = (cfg) => Object.keys(isObj(cfg.usage) && isObj(cfg.usage.agen
 // ── "relay" "<agent>" "handoff" (relay-guard.mjs, its header) ──
 const HANDOFF_KEYS = ["file", "has", "first", "written", "committed", "clean", "how"]
 /** The faults of a declaration, [] when it can be checked. */
-export function handoffFaults(d) {
+export const handoffFaults = (d) => cutNames(d, handoffRules(d))
+function handoffRules(d) {
 	if (!isObj(d)) return [`"handoff" must be an object such as {"file": "notes/BOARD.md"}`]
 	const f = [], rx = (k, v) => { if (typeof v !== "string" || !v) return f.push(`"${k}" must be a non-empty regex string`); try { new RegExp(v, "m") } catch (e) { f.push(`"${k}" is not a regex: ${e.message}`) } }
 	for (const k of Object.keys(d)) if (!HANDOFF_KEYS.includes(k)) f.push(`unknown key "${k}" (known: ${HANDOFF_KEYS.join(", ")})`)
@@ -195,7 +207,8 @@ export function launchFaults(cfg, agent) {
 const WATCH_KEYS = ["tasks", "stuckMin", "leave", "memoryMb", "unreadMin", "letters", "repeatMin", "keepAliveS", "note"]
 const WATCH_NUMS = ["stuckMin", "memoryMb", "unreadMin", "repeatMin", "keepAliveS"]
 /** The faults of cfg.watch, each one sentence; [] when it can be run. An agent named in "leave" must be on cfg.agents. */
-export function watchFaults(cfg) {
+export const watchFaults = (cfg) => cutNames(cfg, watchRules(cfg))
+function watchRules(cfg) {
 	const w = cfg && cfg.watch
 	if (w === undefined) return ['.comm/config.json has no "watch"']
 	if (!isObj(w)) return ['"watch" is not an object']
@@ -333,13 +346,7 @@ export function allFaults(cfg, only = null) {
 	const read = ["agents", ...new Set(ROWS.map((r) => r[0]))]
 	// a key nobody knows is SAID, never refused: an older bus must live with a newer config. "//", "_" or "$" first: a comment, on purpose
 	for (const k of Object.keys(cfg)) if (!read.includes(k) && !/^(\/\/|_|\$)/.test(k)) out.push({ key: k, says: `${JSON.stringify(k)}: no tool reads this key, so nothing comes of it (read: ${read.join(", ")})`, refuses: null })
-	// A NAME of the file may be a token's line pasted as a key ({"X_TOKEN=<token>": ""}, at any level) or as an item of a list: each one that holds an "="
-	// is cut there wherever a sentence quotes it, as it is or as JSON writes it, the longest first. And a name or a regex of the file may hold a newline:
-	// it would be a line of its own in an agent's context.
-	const names = new Set(), todo = out.length ? [cfg] : []
-	while (todo.length) { const v = todo.pop(); if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) { for (const n of [k, Array.isArray(v) ? x : ""]) if (typeof n === "string" && /=./s.test(n)) names.add(n); todo.push(x) } }
-	const cuts = [...names].sort((x, y) => y.length - x.length).flatMap((n) => [n, JSON.stringify(n).slice(1, -1)].map((t) => [t, `${n.slice(0, n.indexOf("="))}=…`]))
-	return out.map((f) => ({ ...f, says: cuts.reduce((t, [n, cut]) => t.replaceAll(n, () => cut), f.says).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ") }))
+	return out.map((f) => ({ ...f, says: cutNames(cfg, [f.says])[0] }))
 }
 
 // ── the command ──

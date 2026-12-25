@@ -224,13 +224,13 @@ function refForRecipient(root, cfg, msg) {
 // ── teams, declared in the config: a link only where declared; one fault and it is NO team, a star, and said. FINDINGS.md#teams ──
 const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k)
 export function teamFaults(cfg) {
-	const t = cfg && cfg.teams, out = []
+	const t = cfg && cfg.teams, out = [], n = (x) => String(x).replace(/=[^]+/, "=…")   // a pasted NAME=<token>
 	if (t === undefined) return out
 	if (!t || typeof t !== "object" || Array.isArray(t)) return ['"teams" is not an object']
 	for (const [h, m] of Object.entries(t)) {
-		if (!own(cfg.agents, h) || h === cfg.leader) out.push(`'${h}' cannot lead a team: ${h === cfg.leader ? "the leader already writes to everyone" : "not on the roster"}`)
-		if (!Array.isArray(m) || !m.length) { out.push(`the team of '${h}' is not a list of agents`); continue }
-		for (const a of m) if (typeof a !== "string" || !own(cfg.agents, a) || a === cfg.leader || a === h) out.push(`'${a}' cannot be in the team of '${h}'`)
+		if (!own(cfg.agents, h) || h === cfg.leader) out.push(`'${n(h)}' cannot lead a team: ${h === cfg.leader ? "the leader already writes to everyone" : "not on the roster"}`)
+		if (!Array.isArray(m) || !m.length) { out.push(`the team of '${n(h)}' is not a list of agents`); continue }
+		for (const a of m) if (typeof a !== "string" || !own(cfg.agents, a) || a === cfg.leader || a === h) out.push(`'${n(a)}' cannot be in the team of '${n(h)}'`)
 	}
 	return out
 }

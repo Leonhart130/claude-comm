@@ -49,8 +49,8 @@ export function proveRed(tool) {
 	// A name the tool stopped passing would be `undefined` here and turn a control red, or green, for no reason of its own.
 	const gone = ("opt SELF SELFFILE PROVE_RED_FILE PROVE_RED_REAL_ARMS PROVE_RED_WORLD armWanted proveRedLaunch realSuiteWorld refusalText " +
 		"hashOf detectorPrint pendingStart newestRelease age sha OK UNKNOWN WARN RED GATE_BACKSTOP_MS").split(" ").filter((n) => tool[n] === undefined)
-	const [NOTE_CAP, R1_INPUT] = tool.PROVE_RED_REAL_ARMS || []   // two names, each an arm's
-	if (!R1_INPUT) gone.push("the two names of PROVE_RED_REAL_ARMS")
+	const real = tool.PROVE_RED_REAL_ARMS || [], [NOTE_CAP, R1_INPUT] = real   // two names, each an arm's
+	if (real.length !== 2 || !real.every(Boolean)) gone.push("the two names of PROVE_RED_REAL_ARMS")
 	if (gone.length) { console.error(`✗ --prove-red: bin/boot.mjs did not pass ${gone.join(", ")} to test/boot-red.mjs`); process.exit(2) }
 	;({ opt, SELF, SELFFILE, PROVE_RED_FILE, PROVE_RED_REAL_ARMS, PROVE_RED_WORLD, armWanted, proveRedLaunch, realSuiteWorld, refusalText,
 		hashOf, detectorPrint, pendingStart, newestRelease, age, sha, OK, UNKNOWN, WARN, RED, GATE_BACKSTOP_MS } = tool)
