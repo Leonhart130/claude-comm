@@ -79,7 +79,7 @@
  * user variable is attached to the window and inherited by nothing.** The trap is closed
  * by construction rather than by a cross-check that has to be remembered.
  */
-import { existsSync, accessSync, constants, readFileSync } from "node:fs"
+import { existsSync, accessSync, constants, readFileSync, readdirSync } from "node:fs"
 import { join, dirname, delimiter, relative } from "node:path"
 import { spawnSync } from "node:child_process"
 import { homedir } from "node:os"
@@ -304,6 +304,11 @@ if (who.status !== 0 || typeof who.stdout !== "string") {
 }
 if (new RegExp(`^\\s*●\\s+${agent}\\s`, "m").test(who.stdout)) {
 	die(`'${agent}' is already running — refusing to give one identity two sessions (A17).`)
+}
+// ITS OWN INBOX CANNOT BE READ: the session would start deaf - no mail, not a word of what a start says - and look normal; and once it is up, nobody is
+// told of the folder again (reopen.mjs looks at closed agents). FINDINGS.md#who-unreadable
+try { readdirSync(join(root, ".comm", "inbox", agent)) } catch (e) {
+	if (e.code !== "ENOENT") die(`REFUSING to launch '${agent}': its inbox .comm/inbox/${agent} cannot be read (${e.code}), so it would start without its mail and look normal.\n  Nothing was opened. Make it a folder of yours that can be read again (ls -ld ${join(root, ".comm", "inbox", agent)}), then launch.`)
 }
 
 // ── THE CAPS (work's point 3, letter 48: an idle window keeps its memory, 258 to 591 MB measured there) ──

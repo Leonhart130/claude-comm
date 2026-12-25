@@ -1640,7 +1640,7 @@ async function main() {
 		if (only && agent !== only) continue
 		if (a.pending === 0) continue
 		const declared = !!cfg && !!cfg.reopen && Object.prototype.hasOwnProperty.call(cfg.reopen, agent)
-		// null is NOT 0: an inbox that cannot be read is not rung. A closed, declared agent goes on below: reopen.mjs tells of it, once per clock hour. FINDINGS.md#who-unreadable
+		// null is NOT 0: an inbox that cannot be read is not rung. A closed, declared agent goes on below: reopen.mjs tells of it, once a day. FINDINGS.md#who-unreadable
 		if (a.pending === null && (a.pids.length || !declared)) { results.push({ agent, sent: false, why: `its inbox cannot be read (${a.pendingError}): not rung` }); continue }
 		if (!a.pids.length) {
 			// A CLOSED AGENT ITS PROJECT DECLARED: opened from the sender's hook, detached, because a hook is killed at 10 s and a

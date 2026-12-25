@@ -192,7 +192,7 @@ function standing(said) {
 		if (!k || r.pending_tell || said.includes(r.agent) || !own(cfg.agents, r.agent) || !own(cfg.reopen, r.agent)) return []
 		const a = team.asksFor(root, r.agent)
 		if (a && !a.some((m) => (m.id || m.ts) === k)) return []
-		const then = r.told_for ? `Told earlier, at ${r.told_at}` : `The leader was never told of this one, its bell of ${r.told_at} failed`
+		const then = r.told_for ? `Told earlier, at ${r.told_at}` : `The leader's own bell for this one failed, at ${r.told_at}`
 		const mail = a ? "its mail still waits" : "its inbox cannot be read now, so nobody can say whether its mail waits"
 		const since = r.refused && r.refused_at > r.told_at ? `\nRefused again since, at ${r.refused_at}: ${reason(r.refused)}` : ""
 		return [`## ${r.agent}\n\n${then}; ${mail}. ${r.told_for ? "Told" : "Said"} then: ${r.told}${since}\n\nRecord: .comm/reopen/${r.agent}.json`]
@@ -394,10 +394,10 @@ function tell(line, detail, covered = null) {
 	// this process has done what it came for: the close that frees room while this gathers must find the agent free (it found "under way", and nothing looked again)
 	if (agentLock.release) agentLock.release()
 	const first = oldestAnew(team.asksFor(root, agent) || [])
-	// the burst's oldest mail; an inbox that cannot be read has none, so an hour's key: once for that episode, and a later one is told too.
+	// the burst's oldest mail; an inbox that cannot be read has none, so the day's key (UTC): each tell rings the leader, and by the hour one folder left shut could wake it ten times in a night.
 	// AFTER AN OPENING, the mail it was for: `tried` is written by then, and the burst's oldest is mail that came during the start wait - keyed on it, a
 	// later refusal for that mail was told to nobody (round 3 F2)
-	const key = covered || (first ? (first.id || first.ts) : `no-mail-${Math.floor(Date.now() / 3600_000)}`)
+	const key = covered || (first ? (first.id || first.ts) : `no-mail-${Math.floor(Date.now() / 86_400_000)}`)
 	if (readRec().told_for === key) return
 	note({ pending_tell: { line, detail, for: key, at: new Date().toISOString() } })
 	for (;;) {

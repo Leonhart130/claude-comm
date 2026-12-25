@@ -384,7 +384,7 @@ if (process.argv[2] !== "session-start") {
 		const wake = join(dirname(bus), "wake.mjs")
 		const ibx = join(projectRoot, ".comm", "inbox")
 		let waiting = false
-		// A folder that cannot be listed counts as waiting: wake.mjs then starts, and reopen.mjs tells of it (FINDINGS.md#who-unreadable). Gone, or a file: no folder.
+		// A folder that cannot be listed counts as waiting: wake.mjs then starts, and reopen.mjs tells of it if its agent is closed and declared (FINDINGS.md#who-unreadable). Gone, or a file: no folder.
 		for (const a of readdirSync(ibx)) {
 			try { if (readdirSync(join(ibx, a)).some((f) => f.endsWith(".json"))) { waiting = true; break } } catch (e) { if (e.code !== "ENOENT" && e.code !== "ENOTDIR") { waiting = true; break } }
 		}
