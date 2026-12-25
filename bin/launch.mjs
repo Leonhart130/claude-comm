@@ -320,7 +320,8 @@ if (cfg.caps) {
 // as advice, and a reading gone stale would have started refusing their launches. No flag: a person changes the threshold (work's R759, 11-09).
 let usageLine = ""
 if (reopening || usageRefuses(cfg)) {
-	const faults = table.filter((f) => f.key === "usage").map((f) => f.says)
+	// `f.refuses`: the row of a retired name in "agents" is only SAID; by the key alone it stopped every launch of the project (A124)
+	const faults = table.filter((f) => f.key === "usage" && f.refuses).map((f) => f.says)
 	if (faults.length) die(`REFUSING to launch '${agent}': ${faults.join("; ")}.\n  Fix .comm/config.json: a threshold that cannot be read is no threshold, and silence would open the window.`)
 	const u = (await import(new URL("usage.mjs", import.meta.url))).gate(cfg, agent)
 	if (!u.ok) die(`REFUSING to launch '${agent}': ${u.why}.\n  Nothing was opened. ${u.next}`)

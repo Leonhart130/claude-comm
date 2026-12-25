@@ -10828,6 +10828,9 @@ else fs.appendFileSync(told,line+"\\n")
 		const mail = (a = "chiefA", by = "e1") => { send2("boss", a); fire(by); drain() }
 		reset2(cfg124({ week: 98 })); reading(97); mail()
 		ok124.underItOpens = fkLaunches().length === 1 && rec2("chiefA").started === true && !bells().length
+		// a retired name among the thresholds costs nobody: the reopening's launch reads the same table (cut 2 refused it, 12-25)
+		reset2(cfg124({ week: 98, agents: { ghost: { week: 1 } } })); reading(5); mail()
+		ok124.aRetiredNameStopsNoReopening = fkLaunches().length === 1 && rec2("chiefA").started === true
 		reset2(cfg124({ week: 98 })); reading(98); mail()
 		ok124.atItNothingOpens = fkLaunches().length === 0 && /the week is at 98 %/.test(rec2("chiefA").refused || "") && box2("chiefA").length === 1
 		ok124.theLeaderHasOneFyiAtAFile = bells().length === 1 && bells()[0].from === "chiefA" && /chiefA.*the week is at 98 %/.test(usageMd())
@@ -11957,7 +11960,7 @@ else fs.appendFileSync(told,line+"\\n")
 		(vArmed ? `the version notice quoted whole-paired=${W4.line.includes(vQuote)}` : "NOT ARMED: the version notice is not quoted in the line") + `, a broken pair=${broken140(W4.ctx)}; ` +
 		`control, w.19 named whole twice=${JSON.stringify(namings(W.line))}; detector (a lone half, U+FFFD, a written \\ud83d)=${detector140}`)
 
-	// ROUND 4, F1: a deferred notice quoted whole by the kept introduction (team.mjs's echo of a config value)
+	// ROUND 4, F1: a deferred notice quoted whole by the kept introduction (team.mjs's echo of a config KEY: since cut 2 a value is said in 60 characters at most, a key nobody reads whole)
 	const p2 = (quote) => {
 		const r = mkdtempSync(join(tmpdir(), "comm-attack-keptquote-"))
 		atExit(() => { try { rmSync(r, { recursive: true, force: true }) } catch {} })
@@ -11972,7 +11975,7 @@ else fs.appendFileSync(told,line+"\\n")
 		const gone = join(r, "gone-" + "g".repeat(Math.max(10, 540 - r.length)))
 		writeFileSync(join(r, ".comm", "INSTALLED.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(r, ".comm", "INSTALLED.json"), "utf8")), label: "q.1", from: gone }))
 		const vm = `Claude Toolbox: this bus is q.1, and I could NOT check whether it is current — ${join(gone, "CHANGELOG.md")} is unreadable or gone. That is not the same as being up to date.`
-		writeFileSync(join(r, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents, usage: { week: quote ? vm : "y".repeat(vm.length) } }))
+		writeFileSync(join(r, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents, usage: { [quote ? vm : "y".repeat(vm.length)]: 1 } }))
 		const bus = join(r, ".comm", "bin", "comm.mjs")
 		// six mails to the leader, refs of 397 from each expert's folder, notes at MAX_NOTE: one notice deferred, the introduction kept
 		for (let i = 0; i < 6; i++) {
@@ -11998,7 +12001,7 @@ else fs.appendFileSync(told,line+"\\n")
 	const p2OK = (x) => x.armed && x.u1 === null && x.said2 && x.u2 === x.want
 	check("A140 a mark is a position: a notice deferred and named, quoted whole by a kept one, writes no mark and is said at the next start",
 		p2OK(pq) && p2OK(pc),
-		[pq, pc].map((x) => `${x.quote ? "config usage.week = the version-missing notice's text" : `control, as many "y"`} -> ` +
+		[pq, pc].map((x) => `${x.quote ? "a key of config usage = the version-missing notice's text" : `control, as many "y"`} -> ` +
 			(x.armed ? "" : `NOT ARMED (deferred ${x.n}, the introduction kept=${!!x.intro}, holding the text=${x.intro.includes("I could NOT check")}, handed ${x.ctx.length}): `) +
 			`handed ${x.ctx.length}, one notice deferred and named, .update-seen ${JSON.stringify(x.u1)} (want none); the next start says it=${x.said2}, then marks it=${x.u2 === x.want}`).join("; "))
 
@@ -12028,7 +12031,7 @@ else fs.appendFileSync(told,line+"\\n")
 // expert), a cut mid-name all stayed green. Now the pointer is RUN, from the leader's folder AND from an expert two folders down
 // (a member of every team, so its line is long), and must print exactly what `team.mjs --agent-root <its folder>` prints; the
 // part kept is that line's prefix, K and N its counts, and it ends where a name ends (a separator follows it).
-// (c) a team line with no space between 400 and 800 is cut at 400 - a config value team.mjs echoes, 400 emoji: the cut falls
+// (c) a team line with no space between 400 and 800 is cut at 400 - a config key team.mjs echoes, 400 emoji: the cut falls
 // inside a surrogate pair, which crossed argv as U+FFFD and sent the capture's count to 0. Whole pairs, the kept part a prefix;
 // control, one character more in front: the cut falls between two pairs. Positive control of the broken-pair detector.
 {
@@ -12067,7 +12070,7 @@ else fs.appendFileSync(told,line+"\\n")
 	const big = intro141(64, 64, 8, true), mid = intro141(24, 24, 4), ex = big.expert
 	const bigOK = big.mailLast && big.teamCut && !big.netSaid && big.t.length <= OTHER, midOK = mid.mailLast && !mid.teamCut && !/… \(cut:/.test(mid.t)
 	const ranOK = big.exact && big.atSep && ex.cut && ex.exact && ex.atSep && ex.mailLast && !ex.netSaid && ex.t.length <= OTHER
-	// (c) the cut at 400 across a surrogate pair: "usage" "week" of 400 emoji, which team.mjs echoes in the leader's line
+	// (c) the cut at 400 across a surrogate pair: a key of "usage" of 400 emoji, which team.mjs echoes in the leader's line (a value is said in 60 characters)
 	// broken: a lone half, a U+FFFD argv left, or a lone half JSON.stringify wrote as six characters (round 4, F5)
 	const broken141 = (s) => /\uFFFD|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]|\\u[dD][89a-fA-F][0-9a-fA-F]{2}/.test(s)
 	const detector141 = broken141("a\uD83Db") && broken141("a\uFFFDb") && broken141("a\\ud83db") && !broken141("a\u{1F600}b")
@@ -12077,10 +12080,10 @@ else fs.appendFileSync(told,line+"\\n")
 		mkdirSync(join(r, ".comm"), { recursive: true })
 		writeFileSync(join(r, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: "." } }))
 		execFileSync("node", [join(PKG, "install.mjs"), r], { stdio: "pipe" })
-		writeFileSync(join(r, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: "." }, usage: { week: "x".repeat(pad) + "\u{1F600}".repeat(400) } }))
+		writeFileSync(join(r, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: "." }, usage: { ["x".repeat(pad) + "\u{1F600}".repeat(400)]: 1 } }))
 		return startOf141(r, "leader", r)
 	}
-	const p0 = pairs141(0), p1 = pairs141(1)
+	const p0 = pairs141(1), p1 = pairs141(2)   // the pads that put unit 399 on the first half, then on the second: `across` says so
 	const across = p0.whole.length > 2 * 400 && p0.whole.charCodeAt(399) >= 0xd800 && p0.whole.charCodeAt(399) <= 0xdbff && p1.whole.charCodeAt(399) >= 0xdc00
 	const pairsOK = across && [p0, p1].every((p) => p.cut && !broken141(p.t) && !broken141(p.ctx) && p.whole.startsWith(p.kept) && p.K === p.kept.length && p.K >= 399 && p.K <= 400) && detector141
 	// (b) the net that cuts a notice says so

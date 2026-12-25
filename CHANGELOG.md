@@ -70,7 +70,7 @@ already have.
 
 
 
-## 2026-12-25.3 — bus print `2ce3d93c9370` — 2026-12-25
+## 2026-12-25.3 — bus print `e298ad739966` — 2026-12-25
 
 - **A `.comm/config.json` that cannot be read is said.** One comma too many stopped all the mail of a project, and nothing was printed. Now each session start names the file and why, and each agent's end of turn is held once for each version of the broken file. Repair the file: the mail comes at the end of that same turn.
 - **After any edit of `.comm/config.json`, run `node .comm/bin/config.mjs`** (new): every fault, one a line, or "no fault". A line that ends in `[launch refuses]` (or relay, reopen, watch) stops that tool until it is repaired: for the agent the line names if it names one, the watch for everybody. Any other is only said. `--file <path>` judges another file. Exit 0, 1 (faults), 2 (the file cannot be read).

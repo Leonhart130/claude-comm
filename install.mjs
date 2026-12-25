@@ -485,7 +485,7 @@ try {
 		if (teamLine.length > ${TEAM_LINE_MAX}) {
 			const tm = relative(agentRoot, join(projectRoot, ".comm", "bin", "team.mjs"))
 			const k = Math.max(teamLine.lastIndexOf(", ", ${TEAM_LINE_MAX}), teamLine.lastIndexOf(" ", ${TEAM_LINE_MAX}), ${TEAM_LINE_MAX} / 2)
-			// no space between half the bound and the bound (a value team.mjs echoes): the cut falls at the half, maybe inside a pair
+			// no space between half the bound and the bound (a key team.mjs echoes): the cut falls at the half, maybe inside a pair
 			const kept = pairCut(teamLine, k)
 			teamLine = kept + \` … (cut: \${kept.length} of \${teamLine.length} characters - all of it: node \${tm} --agent-root .)\`
 		}
@@ -775,7 +775,7 @@ try {
 		shownCtx = out
 		// WHAT WAS SHOWN IS A POSITION (round 4, F1). The search above keeps a prefix of sent and the loop pops its end, so the
 		// notices kept are always sent's first keep.length: notice i was shown exactly when i < keep.length. Round 3 searched their
-		// TEXT, and a kept notice can carry a deferred one's - team.mjs echoes a config value in the introduction, kept last (A140).
+		// TEXT, and a kept notice can carry a deferred one's - team.mjs echoes a config key in the introduction, kept last (A140).
 		// Round 2 searched the whole string, mail included (A139 (i)).
 		shown = keep.length
 		if (out !== ctx) handed = JSON.stringify({ ...j, hookSpecificOutput: { ...hs, additionalContext: out } })

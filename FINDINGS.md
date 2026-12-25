@@ -7151,6 +7151,9 @@ the command `config.mjs` say that list. Moved with no refusal, order or word cha
 - `"relay" "*"` holds a threshold and nothing else: a bad handoff there was said to refuse a relay that never reads it.
 - A newline in a name of the file was a line of its own in an agent's context: flattened once, in `allFaults`.
 - A row that throws read as no fault, and boot's `catch` too: each is said now.
+- 🔴 **A row that is only SAID refused every launch** (found by the whole suite, 5c2b1ea, A124). `launch.mjs` took the `"usage"` rows by their key and
+  did not read who refuses: a retired name left in `"usage" "agents"` stopped each launch of a project with `"refuse": true`, and each reopening of any
+  project that has thresholds. A198 judges the table, A124 what the launcher does with it; the reopening has its own leg now.
 
 **Not held:** the bus, `relay-due.mjs` and `wake.mjs` read `"teams"`, `"at"`, `"box"`, `"freshRestart"` and `"notify"` for themselves (the hook
 path loads no table); A198 compares three of them with their rows. A validator written back elsewhere is found by its name only.
