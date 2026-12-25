@@ -220,8 +220,10 @@ const check = (name, pass, detail) => {
 
 // A LEG THAT SHUTS A FOLDER OPENS IT AGAIN, WHATEVER IT THROWS (check N4, 12-25: rm of a folder left shut throws EACCES, so one throw would take every later
 // reset with it). `run(shut)`: shut is true when none of them can be listed (root lists them all the same; a mode that only forbids writing leaves it false).
+// A folder that is not there changes nothing and runs with false: its leg is red by its name, never an exception that stops the suite (LESSONS §31.8).
 const whileModed = (dirs, mode, run) => {
-	const was = dirs.map((d) => statSync(d).mode & 0o7777)
+	const was = dirs.map((d) => { try { return statSync(d).mode & 0o7777 } catch { return null } })
+	if (was.includes(null)) return run(false)
 	try { for (const d of dirs) chmodSync(d, mode); return run(dirs.every((d) => { try { readdirSync(d); return false } catch { return true } })) }
 	finally { dirs.forEach((d, i) => { try { chmodSync(d, was[i]) } catch {} }) }
 }
