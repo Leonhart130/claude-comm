@@ -47,13 +47,13 @@
  * function or as `comm who --json` (data, with `turns`), and a source that fails twice in a row is a CAUSE, never a silence (LESSONS form E).
  * It tells; it decides nothing in the leader's place.
  */
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, lstatSync, appendFileSync, renameSync, rmSync, rmdirSync, existsSync, realpathSync, openSync, readSync, closeSync, fstatSync } from "node:fs"
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, lstatSync, appendFileSync, renameSync, rmSync, rmdirSync, realpathSync, openSync, readSync, closeSync, fstatSync } from "node:fs"
 import { join, dirname, resolve, isAbsolute, basename } from "node:path"
 import { fileURLToPath } from "node:url"
 import { spawnSync } from "node:child_process"
 import { startTimeOf, bootId, processState } from "./session-registry.mjs"
 import { thresholdsFor, usagePath, MAX_AGE_MS } from "./usage.mjs"
-import { ASKED, teams } from "./comm.mjs"
+import { ASKED, teams, findRoot, loadConfig } from "./comm.mjs"
 import { availableMb, callerOf } from "./team.mjs"
 
 const HERE = fileURLToPath(import.meta.url)
@@ -512,11 +512,11 @@ if (isEntry) {
 	const ei = ARGV.indexOf("--every")
 	if (ei >= 0) { everyS = Number(ARGV[ei + 1]); if (!(Number.isFinite(everyS) && everyS > 0)) die(`--every needs a number of seconds above 0, it is ${JSON.stringify(ARGV[ei + 1])} - nothing was done`) }
 
-	let root = process.cwd()
-	while (!existsSync(join(root, ".comm", "config.json"))) { const up = dirname(root); if (up === root) die(`no .comm/config.json in ${process.cwd()} or above it - nothing was done`); root = up }
-	const readCfg = () => { const c = JSON.parse(readFileSync(join(root, ".comm", "config.json"), "utf8")); if (!isObj(c) || !isObj(c.agents)) throw coded("ESHAPE", ".comm/config.json has no agents"); return c }
+	const root = findRoot()
+	if (!root) die(`no .comm/config.json in ${process.cwd()} or above it - nothing was done`)
+	const readCfg = () => loadConfig(root)
 	let cfg
-	try { cfg = readCfg() } catch (e) { die(`${join(root, ".comm", "config.json")} could not be read (${e.code || e.message}) - nothing was done`) }
+	try { cfg = readCfg() } catch (e) { die(`${e.message} - nothing was done`) }
 	if (cfg.watch === undefined) die(`.comm/config.json has no "watch", so nothing is watched. Write one, for instance:\n  ${WRITE_THIS}\nnothing was done`)
 	const f0 = faults(cfg)
 	if (f0.length) die(`.comm/config.json: ${f0.join("; ")} - nothing was done`)

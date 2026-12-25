@@ -47,6 +47,7 @@ import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { homedir } from "node:os"
 import { createHash } from "node:crypto"
+import { findRoot, loadConfig } from "./comm.mjs"
 
 if (process.argv.includes("--help")) {
 	console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").filter((l) => /^ \*\s{2,}node \S*bin\/[\w-]+\.mjs/.test(l))
@@ -88,14 +89,16 @@ if (!agent || agent.startsWith("--")) { console.error("usage: reopen.mjs <agent>
 let root = resolve(opt("--root") || process.cwd())
 // A UNIT'S ROOT IS EXACT: armed with its project's physical path. That project gone, the walk up below acted on an ancestor's .comm (round 4, by reading).
 if (UNIT && !existsSync(join(root, ".comm", "config.json"))) { console.log(`reopen ${agent}: its project at ${root} is gone: nothing to do`); process.exit(0) }
-while (!existsSync(join(root, ".comm", "config.json"))) { const up = dirname(root); if (up === root) { console.error("reopen: no .comm/ found"); process.exit(2) } root = up }
+root = findRoot(root)
+if (!root) { console.error("reopen: no .comm/ found"); process.exit(2) }
 const say = (what) => { console.log(`reopen ${agent}: ${what}`) }
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const team = await import(new URL("team.mjs", import.meta.url))
 const wake = await import(new URL("wake.mjs", import.meta.url))
 const { lookup } = await import(new URL("session-registry.mjs", import.meta.url))
-const cfg = JSON.parse(readFileSync(join(root, ".comm", "config.json"), "utf8"))
+let cfg
+try { cfg = loadConfig(root) } catch (e) { console.error(`reopen: ${e.message}`); process.exit(2) }
 const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k)
 if (!own(cfg.agents, agent) || !own(cfg.reopen, agent)) { say(`not declared in "reopen": nothing to do`); process.exit(0) }
 

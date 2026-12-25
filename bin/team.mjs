@@ -18,7 +18,7 @@ import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, rea
 import { spawnSync } from "node:child_process"
 import { join, dirname, resolve, relative } from "node:path"
 import { fileURLToPath } from "node:url"
-import { teams, headsOf, teamFaults, leads, askersOf, askerOf, ASKED } from "./comm.mjs"
+import { teams, headsOf, teamFaults, leads, askersOf, askerOf, ASKED, findRoot, loadConfig } from "./comm.mjs"
 import { turnOf } from "./who.mjs"
 import { sessionPid, processState, startTimeOf, bootId } from "./session-registry.mjs"
 
@@ -497,12 +497,11 @@ if (isEntry) {
 	// --withdraw is asked for by a caller who waits for its answer: no project, or a config unread, is said, never a silent exit 0 (form E)
 	const W = process.argv.indexOf("--withdraw")
 	const quiet = (why) => { if (W < 0) process.exit(0); console.error(`team: nothing withdrawn - ${why}`); process.exit(2) }
-	let root = at
-	while (!existsSync(join(root, ".comm", "config.json"))) { const up = dirname(root); if (up === root) quiet(`no .comm/config.json in ${at} or above it`); root = up }
+	const root = findRoot(at)
+	if (!root) quiet(`no .comm/config.json in ${at} or above it`)
 	let cfg
-	try { cfg = JSON.parse(readFileSync(join(root, ".comm", "config.json"), "utf8")) } catch (e) { quiet(`${join(root, ".comm", "config.json")} could not be read (${e.code || e.message})`) }
+	try { cfg = loadConfig(root) } catch (e) { quiet(e.message) }
 	if (W > 0) {
-		if (!cfg || typeof cfg !== "object" || !cfg.agents || typeof cfg.agents !== "object") quiet(`${join(root, ".comm", "config.json")} has no "agents"`)
 		const agent = process.argv[W + 1]
 		if (!agent || agent.startsWith("--")) { console.error("usage: node .comm/bin/team.mjs --withdraw <agent>   the request you opened on <agent>, yours only"); process.exit(2) }
 		const r = withdraw(root, cfg, callerOf(liveState(root)), agent)

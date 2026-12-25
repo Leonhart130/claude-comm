@@ -28,7 +28,7 @@ import { spawnSync } from "node:child_process"
 import { oursStatus, thresholdsFor, feeds } from "./bin/usage.mjs"
 import { thresholdOf } from "./bin/relay-due.mjs"
 import { faults as handoffFaults } from "./bin/relay-guard.mjs"
-import { teamFaults } from "./bin/comm.mjs"
+import { teamFaults, findRoot } from "./bin/comm.mjs"
 import { configFaults } from "./bin/team.mjs"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -1416,8 +1416,7 @@ if (!existsSync(cfgPath)) {
 	// Both spellings are walked (CHECK-fix2 CS2-2): a root given through a LINK to an agent's folder has no project above its lexical
 	// path, and its init line, followed, made `.comm` in the real folder - a nested bus - so the real path's ancestors are walked too,
 	// lexical-or-canonical as --add-agent's containment. A root that does not exist says so (CN-1), before the project it would be in.
-	const ownerAbove = (start) => { for (let up = dirname(start); ; up = dirname(up)) { if (existsSync(join(up, ".comm", "config.json"))) return up; if (dirname(up) === up) return null } }
-	const owner = ownerAbove(ROOT) || (FILE_ROOT !== ROOT ? ownerAbove(FILE_ROOT) : null)
+	const owner = findRoot(dirname(ROOT)) || (FILE_ROOT !== ROOT ? findRoot(dirname(FILE_ROOT)) : null)
 	if (owner) {
 		const gone = !existsSync(ROOT)
 		console.error(`✗ no .comm/config.json at ${ROOT}: ${gone ? `it does not exist, and would be inside the project at ${owner}` : `it is inside the project at ${owner}`}, and install works on a project's root\n` +

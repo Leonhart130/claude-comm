@@ -83,6 +83,7 @@ import { existsSync, accessSync, constants, readFileSync } from "node:fs"
 import { join, dirname, delimiter, relative } from "node:path"
 import { spawnSync } from "node:child_process"
 import { homedir } from "node:os"
+import { findRoot, loadConfig } from "./comm.mjs"
 
 // --help: this header's usage lines and NOTHING else - no window, no mail, no write (A92). The field's .comm/README.md is
 // generated from the same lines, so the two cannot disagree (the owner, 2026-10-24: docs every user can trust are current).
@@ -178,13 +179,10 @@ if (!agent || agent.startsWith("--")) die(`usage: launch.mjs <agent> --model <mo
 	`  and does nothing, while 'comm who' reports it as running.`)
 
 // ── the roster is the only source of a launchable name ───────────────────────
-let root = process.cwd()
-while (!existsSync(join(root, ".comm", "config.json"))) {
-	const up = dirname(root)
-	if (up === root) die(`no .comm/ found above cwd — this is not a bus project`)
-	root = up
-}
-const cfg = JSON.parse(readFileSync(join(root, ".comm", "config.json"), "utf8"))
+const root = findRoot()
+if (!root) die(`no .comm/ found above cwd — this is not a bus project`)
+let cfg
+try { cfg = loadConfig(root) } catch (e) { die(e.message) }
 if (!cfg.agents[agent]) {
 	die(`unknown agent '${agent}'. Known: ${Object.keys(cfg.agents).join(", ")}\n` +
 	    `  A launchable name comes from .comm/config.json, never from message text.`)

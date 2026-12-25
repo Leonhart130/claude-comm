@@ -71,6 +71,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync, statSync, rmSync, r
 import { join, dirname } from "node:path"
 import { spawnSync, spawn } from "node:child_process"
 import { fileURLToPath } from "node:url"
+import { findRoot, loadConfig } from "./comm.mjs"
 
 // --help: this header's usage lines and NOTHING else - no window, no mail, no write (A92). The field's .comm/README.md is
 // generated from the same lines, so the two cannot disagree (the owner, 2026-10-24: docs every user can trust are current).
@@ -157,7 +158,7 @@ if (ARGV[0] === "--verify") {
 	// ROOM WAS JUST FREED: nothing else would look. At the cap an expert's `done` to a closed chief is refused, the expert closes, the leader is idle, and no hook
 	// fires until a person comes (a reviewer's fixture). The session goes a moment after its window, and it counts until then. A project with no "reopen" reads one file.
 	if (gone === true) try {
-		const root = dirname(dirname(dirname(statePath))), cfg = JSON.parse(readFileSync(join(root, ".comm", "config.json"), "utf8"))
+		const root = dirname(dirname(dirname(statePath))), cfg = loadConfig(root)
 		if (cfg.reopen && typeof cfg.reopen === "object") {
 			for (const u = Date.now() + 5000; prev && prev.session && Date.now() < u && existsSync(`/proc/${prev.session}`); spawnSync(process.execPath, ["-e", "setTimeout(()=>{},150)"])) {}
 			for (const a of Object.keys(cfg.reopen)) {
@@ -264,9 +265,10 @@ if (has("--agent")) {
 	const x = ARGV[ARGV.indexOf("--agent") + 1]
 	if (!x || x.startsWith("--")) die(`--agent needs the agent's name: close.mjs --agent <x> [--dry-run] [--force]`)
 	if (has("--now") || has("--cancel")) die(`--now and --cancel are about YOUR window; --agent closes at once, an agent already at rest.`)
-	let root = process.cwd()
-	while (!existsSync(join(root, ".comm", "config.json"))) { const up = dirname(root); if (up === root) die(`no .comm/ found above this folder`); root = up }
-	const cfg = JSON.parse(readFileSync(join(root, ".comm", "config.json"), "utf8"))
+	const root = findRoot()
+	if (!root) die(`no .comm/ found above this folder`)
+	let cfg
+	try { cfg = loadConfig(root) } catch (e) { die(e.message) }
 	if (!Object.prototype.hasOwnProperty.call(cfg.agents || {}, x))
 		die(`unknown agent '${x}'. Known: ${Object.keys(cfg.agents || {}).join(", ")}. A name comes from .comm/config.json, never from message text.`)
 	const team = await import(new URL("team.mjs", import.meta.url))
@@ -401,12 +403,7 @@ if (process.env.CLAUDE_COMM_AGENT && process.env.CLAUDE_COMM_AGENT !== launchedF
 // These are the ones --force may override. The identity refusals above are not, and there
 // is no flag for them: a bypass for "am I allowed to close this at all" is a bypass for
 // the whole file.
-let root = process.cwd()
-while (!existsSync(join(root, ".comm", "config.json"))) {
-	const up = dirname(root)
-	if (up === root) { root = null; break }
-	root = up
-}
+const root = findRoot()
 // The closer this record names, if one is ALIVE and is ours: a close.mjs --after-turn on this very record, by its cmdline.
 const recordPath = root ? join(root, ".comm", "close", `${launchedFor}.json`) : null
 const armedCloser = () => {

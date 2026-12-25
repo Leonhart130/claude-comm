@@ -54,7 +54,7 @@ function sanitizeNote(s) {
 // ── locating the bus ──────────
 // Walk UP from cwd to find `.comm/`. No absolute paths baked anywhere, no
 // dependency on env vars: the project can be moved or cloned and still work.
-function findRoot(start = process.cwd()) {
+export function findRoot(start = process.cwd()) {
 	let dir = resolve(start)
 	for (;;) {
 		if (existsSync(join(dir, ".comm", "config.json"))) return dir
@@ -64,8 +64,14 @@ function findRoot(start = process.cwd()) {
 	}
 }
 
-function loadConfig(root) {
-	return JSON.parse(readFileSync(join(root, ".comm", "config.json"), "utf8"))
+// Throws ONE sentence naming the file and why; watch.mjs records its `code`.
+export function loadConfig(root) {
+	const f = join(root, ".comm", "config.json")
+	try {
+		const c = JSON.parse(readFileSync(f, "utf8"))
+		if (c?.agents && typeof c.agents === "object" && !Array.isArray(c.agents)) return c
+		throw new Error('it has no "agents" object')
+	} catch (e) { throw Object.assign(new Error(`${f} cannot be used: ${sanitizeNote(e.message)}`), { code: e.code || (e.name === "SyntaxError" ? "EPARSE" : "ESHAPE") }) }
 }
 
 /**
@@ -581,7 +587,8 @@ function main() {
 		console.error("no .comm/ found above cwd. Run `comm init` at your project root.")
 		process.exit(1)
 	}
-	const cfg = loadConfig(root)
+	let cfg
+	try { cfg = loadConfig(root) } catch (e) { console.error(`✗ ${e.message}`); process.exit(1) }
 	const me = whoami(root, cfg)
 
 	// AN UNKNOWN FLAG REFUSES; --help ACTS ON NOTHING. `dismiss --help` cleared a whole inbox, and so did

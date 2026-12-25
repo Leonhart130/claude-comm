@@ -5512,7 +5512,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 			: k === "declared" ? { say: say(k), handoff: { file: "HANDOFF.md", has: "^written$" } }
 			: k === "declaredStale" ? { say: say(k), handoff: { file: "HANDOFF.md", has: "^OÙ J'EN SUIS$" } }
 			: { say: say(k), guard: "test -f HANDOFF.md" }])) }))
-	for (const f of ["relay.mjs", "wake.mjs", "session-registry.mjs", "relay-guard.mjs"]) cpSync(join(PKG, "bin", f), join(r95, ".comm", "bin", f))
+	for (const f of ["comm.mjs", "who.mjs", "relay.mjs", "wake.mjs", "session-registry.mjs", "relay-guard.mjs"]) cpSync(join(PKG, "bin", f), join(r95, ".comm", "bin", f))
 	// `mail`: one message waits in its inbox at the arming - the only thing it has that `nominal` has not
 	mkdirSync(join(r95, ".comm", "inbox", "mail"), { recursive: true })
 	writeFileSync(join(r95, ".comm", "inbox", "mail", "a95-mail.json"), JSON.stringify({ id: "a95-mail", from: "leader", to: "mail", ref: "HANDOFF.md", kind: "fyi" }))
@@ -7792,7 +7792,10 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	// THE LATE MERGE (round 1's F7a, unarmed in round 2): a new arming written while the reaper tells - here by a `comm.mjs` that
 	// writes one when it is asked to send - keeps its record clean of the old death
 	const comm129 = join(r129, ".comm", "bin", "comm.mjs"), realComm = readFileSync(comm129)
-	writeFileSync(comm129, `import { writeFileSync } from "node:fs"\nif (process.argv[2] === "send") writeFileSync(${JSON.stringify(rec129("merge"))}, JSON.stringify({ agent: "merge", armed_at: "2099-01-01T00:00:00.000Z", relay_pid: null, relayed: null }))\n`)
+	// relay.mjs imports the bus's two readers: a stand-in bus hands them on from a copy of the real one
+	writeFileSync(join(r129, ".comm", "bin", "comm-real.mjs"), realComm)
+	const readers129 = 'export { findRoot, loadConfig } from "./comm-real.mjs"\n'
+	writeFileSync(comm129, `${readers129}import { writeFileSync } from "node:fs"\nif (process.argv[2] === "send") writeFileSync(${JSON.stringify(rec129("merge"))}, JSON.stringify({ agent: "merge", armed_at: "2099-01-01T00:00:00.000Z", relay_pid: null, relayed: null }))\n`)
 	orphanRec("merge")
 	reap()
 	writeFileSync(comm129, realComm)
@@ -7801,7 +7804,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	// A LOCK BROKEN AND RETAKEN WHILE ITS HOLDER WORKED IS THE NEW HOLDER'S (the third review, F5): a reaper slowed in its telling (a
 	// `comm.mjs` that takes 2 s), its lock overwritten meanwhile as a successor that broke it would - the reaper must not remove it.
 	// The positive control: the lock held the reaper's own pid when it was taken over
-	writeFileSync(comm129, `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000)\n`)
+	writeFileSync(comm129, `${readers129}if (process.argv[1].endsWith("comm.mjs")) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000)\n`)
 	orphanRec("droplock", { window: 26 })
 	const lkD = `${rec129("droplock")}.reap`
 	const rp = spawn(process.execPath, [R129, "--reap", r129], { stdio: "ignore", env: env129 })
@@ -16394,7 +16397,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	const wakeSrc165 = readFileSync(join(PKG, "bin", "wake.mjs"), "utf8"), exportCount165 = wakeSrc165.split("export function runtimeWaiting(").length - 1
 	mkdirSync(join(r165, "old", "bin"), { recursive: true })
 	writeFileSync(join(r165, "old", "bin", "wake.mjs"), wakeSrc165.replace("export function runtimeWaiting(", "export function runtimeWaitingRenamed("))
-	cpSync(join(PKG, "bin", "exchange-bell.mjs"), join(r165, "old", "bin", "exchange-bell.mjs"))
+	for (const f of ["comm.mjs", "who.mjs", "exchange-bell.mjs"]) cpSync(join(PKG, "bin", f), join(r165, "old", "bin", f))
 	let ebOld165 = null, oldWhy165 = ""
 	try { ebOld165 = await import(pathToFileURL(join(r165, "old", "bin", "exchange-bell.mjs")).href) } catch (e) { oldWhy165 = String(e && e.message || e).slice(0, 120) }
 	const cfg165 = join(r165, "cfg"), sess165 = join(cfg165, "sessions")

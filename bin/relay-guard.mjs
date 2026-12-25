@@ -25,10 +25,11 @@
  * Exit 0: every check passes. 1: one failed - the first stderr line names it (what relay.mjs reports). 2: no
  * declaration for that agent, or one that cannot be read - each fault named. It writes nothing.
  */
-import { readFileSync, statSync, existsSync, realpathSync } from "node:fs"
+import { readFileSync, statSync, realpathSync } from "node:fs"
 import { join, dirname, resolve } from "node:path"
 import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
+import { findRoot, loadConfig } from "./comm.mjs"
 
 const KEYS = ["file", "has", "first", "written", "committed", "clean", "how"]
 
@@ -111,18 +112,17 @@ if (isEntry) {
 	for (const a of argv) if (a.startsWith("--") && a !== "--agent") die(`unknown option ${a} (known: --agent <name>, --help)`)
 	const i = argv.indexOf("--agent")
 	if (i >= 0 && (!argv[i + 1] || argv[i + 1].startsWith("--"))) die("--agent needs a name")
-	let root = process.cwd()
-	while (root && !existsSync(join(root, ".comm", "config.json"))) { const up = dirname(root); root = up === root ? null : up }
+	const root = findRoot()
 	if (!root) die(`no .comm/config.json above ${process.cwd()}`)
 	let cfg
-	try { cfg = JSON.parse(readFileSync(join(root, ".comm", "config.json"), "utf8")) } catch (e) { die(`.comm/config.json does not parse: ${e.message}`) }
+	try { cfg = loadConfig(root) } catch (e) { die(e.message) }
 	let agent = i >= 0 ? argv[i + 1] : null
 	if (!agent) {
 		const w = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), "comm.mjs"), "whoami"], { encoding: "utf8" })
 		agent = w.status === 0 ? String(w.stdout).trim() : ""
 		if (!agent) die("this session is no agent of the bus here - name one: --agent <name>")
 	}
-	if (!cfg.agents || !Object.prototype.hasOwnProperty.call(cfg.agents, agent)) die(`'${agent}' is not on the roster in ${join(root, ".comm", "config.json")}`)
+	if (!Object.prototype.hasOwnProperty.call(cfg.agents, agent)) die(`'${agent}' is not on the roster in ${join(root, ".comm", "config.json")}`)
 	const d = declared(cfg, agent)
 	if (d === undefined) die(`no "handoff" for '${agent}' in .comm/config.json "relay" - declare one, such as\n` +
 		`    "relay": {"${agent}": {"handoff": {"file": "notes/BOARD.md", "committed": 30}}}`)

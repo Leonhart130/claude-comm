@@ -62,6 +62,7 @@ import { join, dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { spawnSync } from "node:child_process"
 import { startTimeOf, bootId, sessionPid, processState } from "./session-registry.mjs"
+import { findRoot } from "./comm.mjs"
 
 // --help: this header's usage lines and NOTHING else - no window, no mail, no write (A92). The field's .comm/README.md is
 // generated from the same lines, so the two cannot disagree (the owner, 2026-10-24: docs every user can trust are current).
@@ -204,8 +205,8 @@ function allClaims(root) {
  * not choose that file from the caller's cwd.
  *
  * The bus has walked UP for `.comm/config.json` since its first commit (`comm.mjs`'s
- * findRoot) and answers correctly from the very directory that split this. So this walks up
- * too — from `--root` when given, from cwd otherwise.
+ * findRoot) and answers correctly from the very directory that split this. So this asks it,
+ * from `--root` when given, from cwd otherwise.
  *
  * `--root` remains a starting point rather than a licence: `bin/boot.mjs` passes a project
  * root (found immediately) and the arms below pass a scratch directory that is not a project
@@ -213,15 +214,6 @@ function allClaims(root) {
  * with no project above it — creating a claims directory there is how the registry splits
  * silently, and silence is the whole failure.
  */
-function findRoot(start) {
-	let dir = resolve(start)
-	for (;;) {
-		if (existsSync(join(dir, ".comm", "config.json"))) return dir
-		const up = dirname(dir)
-		if (up === dir) return null
-		dir = up
-	}
-}
 const ROOT_FLAG = opt("--root", null)
 const ROOT = findRoot(ROOT_FLAG || process.cwd()) || (ROOT_FLAG ? resolve(ROOT_FLAG) : null)
 const requireRoot = () => {

@@ -184,9 +184,13 @@ if (isEntry) {
 	}
 	const [agent, transcript] = process.argv.slice(2)
 	if (!agent || !transcript) { process.stderr.write("relay-due: usage: relay-due.mjs <agent> <transcript.jsonl>\n"); process.exit(2) }
-	let root = process.cwd()
-	for (;;) { try { readFileSync(join(root, ".comm", "config.json")); break } catch {} const up = dirname(root); if (up === root) { process.stderr.write("relay-due: no .comm/config.json at or above this folder\n"); process.exit(2) } root = up }
-	const cfg = JSON.parse(readFileSync(join(root, ".comm", "config.json"), "utf8"))
+	// the bus is imported HERE, never at the top: every hook stub imports this file at its tool calls
+	const { findRoot, loadConfig } = await import(new URL("comm.mjs", import.meta.url))
+	const die = (m) => { process.stderr.write(`relay-due: ${m}\n`); process.exit(2) }
+	const root = findRoot()
+	if (!root) die("no .comm/config.json at or above this folder")
+	let cfg
+	try { cfg = loadConfig(root) } catch (e) { die(e.message) }
 	const r = due({ root, cfg, agent, payload: { transcript_path: transcript }, relayBin: join(dirname(fileURLToPath(import.meta.url)), "relay.mjs"), mark: false })
 	const n = notice({ root, cfg, agent, payload: { transcript_path: transcript }, relayBin: join(dirname(fileURLToPath(import.meta.url)), "relay.mjs"), mark: false })
 	console.log(`at the turn's end: ${r.hold ? `would HOLD it:\n  ${r.reason}` : `would not hold: ${r.why}`}\n` +
