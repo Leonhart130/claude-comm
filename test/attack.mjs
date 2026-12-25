@@ -20,7 +20,7 @@ import { join, delimiter, resolve, dirname, basename, relative, isAbsolute } fro
 import { execFileSync, spawnSync, spawn } from "node:child_process"
 import { createHash, randomUUID } from "node:crypto"
 import { pathToFileURL } from "node:url"
-import { tmpdir } from "node:os"
+import { loadavg, tmpdir } from "node:os"
 import { MAX_NOTE, MAX_RENDER, MAX_REF, STOP_CHAIN } from "../bin/comm.mjs"
 
 const PKG = new URL("..", import.meta.url).pathname
@@ -8974,7 +8974,12 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 		// AND ITS NAME FREED ONCE IT HAS RUN, as --collect frees it (round 8, measured on 259: taken while its service runs, `not-found` after, armed
 		// again at once). The fake held it for ever, and a leg of "one chain" measured that: exchange/round8/m/. WHILE IT RUNS, listed as running
 		// (round 11, measured on 259: timer and service `active running`), so the run's own unit is in its own listing, as on the real one.
-		const runOf = (call, extra = {}) => { const u = flag(call, "--unit=")
+		// THE WINDOW OF THE LEGS THAT FIRE A REAL HOOK AND RUN ITS TIMER. The hook arms only while the mail is younger than "gatherMs"; older, it opens the agent itself.
+		// 1.5 s was too short on a loaded machine (the mail's age at the arm: 0.5 s at load 6-10, 1.4 s at load 16) and the missing timer, read bare, threw:
+		// SUITE ABORTED, 77 arms silent (12-25 16h37; exchange/rust/c0/CHECK-3c1947f.md). A leg whose timer is not there is RED by its name, says why, and the suite goes on.
+		const GW = 4000
+		const unarmed = () => { const n = fkLaunches().length; console.log(`     A132 NOT ARMED: no timer to run; ${n ? `${n} launch(es): the hook opened it itself, the mail was older than the window` : "0 launch: no reopening ran, or it was refused"}; load ${loadavg()[0].toFixed(1)}; ${JSON.stringify(rec2("chiefA")).slice(0, 300)}`) }
+		const runOf = (call, extra = {}) => { if (!call || !call.length) { unarmed(); return { status: -2, stdout: "(none armed)", stderr: "" } } const u = flag(call, "--unit=")
 			try { if (u) { mkdirSync(join(FK, "sd-run"), { recursive: true }); writeFileSync(join(FK, "sd-run", u), "") } return noSession(call.slice(call.findIndex((x) => !x.startsWith("--"))), { cwd: "/", env: { ...unitEnvOf(call), ...extra } }) }
 			finally { if (u) { rmSync(join(FK, "sd-held", u), { force: true }); rmSync(join(FK, "sd-run", u), { force: true }) } } }
 		const backdate = (a, ms) => { const d = join(P2.r, ".comm", "inbox", a); for (const f of readdirSync(d).filter((n) => n.endsWith(".json"))) { const m = JSON.parse(readFileSync(join(d, f), "utf8")); writeFileSync(join(d, f), JSON.stringify({ ...m, ts: new Date(Date.parse(m.ts) - ms).toISOString() })) } }
@@ -9014,9 +9019,9 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 
 		// the timer's own run, once the oldest is old enough: it opens, for everything that came - in a UNIT's environment, handed a socket
 		// whose kitty is gone, which it must replace (MU2: kept, the launch failed on it)
-		reset132(G({ gatherMs: 1500 })); send2("boss", "chiefA"); fireG("e1"); drain(); send2("boss", "chiefA")
+		reset132(G({ gatherMs: GW })); send2("boss", "chiefA"); fireG("e1"); drain(); send2("boss", "chiefA")
 		const armed4 = fkLaunches().length === 0 && sdCalls().length === 1
-		nap(1600)
+		nap(GW + 100)
 		const c4 = sdCalls()[0] || [], dead4 = `unix:${join(rB, "a132-dead.sock")}`
 		const ran4 = runOf(c4, { KITTY_LISTEN_ON: dead4 })
 		ok132.theTimersRunOpensItForAll = armed4 && fkLaunches().length === 1 && rec2("chiefA").started === true && !rec2("chiefA").gathering && /opened in window \d+, for 2 message\(s\)/.test(ran4.stdout) && !box2("chiefA").length
@@ -9062,18 +9067,18 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 			const path132 = process.env.PATH
 			try { process.env.PATH = envK.PATH; return [...new Set(wk132.windows().map((w) => w.sock))] } finally { process.env.PATH = path132 }
 		}
-		const legS3 = (allow, key, ctlKey, expectLaunch, unarmed = "") => {
-			reset132(G({ gatherMs: 1500 })); send2("boss", "chiefA"); fireG("e1"); drain(); send2("boss", "chiefA")
-			nap(1600)
-			const c = sdCalls()[0] || [], dead = `unix:${join(rB, `a132-dead-${key}.sock`)}`
+		const legS3 = (allow, key, ctlKey, expectLaunch, noWorld = "") => {
+			reset132(G({ gatherMs: GW })); send2("boss", "chiefA"); fireG("e1"); drain(); send2("boss", "chiefA")
+			nap(GW + 100)
+			const timer = sdCalls().length === 1, c = sdCalls()[0] || [], dead = `unix:${join(rB, `a132-dead-${key}.sock`)}`
 			writeFileSync(join(FK, "tree.json"), JSON.stringify([{ id: 9001, pid: process.pid, vars: {} }]))
 			const listed = listedWith132(allow)
 			const ran = runOf(c, { KITTY_LISTEN_ON: dead })
 			// the set gates (the switch file worked, the world is the leg's own) and the leg's world must hold what its name says; the ORDER is not gated (above)
-			ok132[ctlKey] = !unarmed && !!bench132 && listed.length === allow.length && allow.every((s) => listed.includes(s))
-			ok132[key] = !unarmed && !!bench132 && fkLaunches().length === 1 && launchSocks().length === 1 && launchSocks()[0] === expectLaunch(listed)
+			ok132[ctlKey] = !noWorld && timer && !!bench132 && listed.length === allow.length && allow.every((s) => listed.includes(s))
+			ok132[key] = !noWorld && timer && !!bench132 && fkLaunches().length === 1 && launchSocks().length === 1 && launchSocks()[0] === expectLaunch(listed)
 			if (!ok132[ctlKey] || !ok132[key])
-				console.log(`     A132 S3 ${key}${unarmed ? ` NOT ARMED (${unarmed})` : !bench132 ? " NOT ARMED (no bench: bench() gave none)" : ""}: ${JSON.stringify({ bench: bench132 && bench132.sock, other: other132, allow, listed, launched: launchSocks(), launches: fkLaunches().length, ran: (ran.stdout || "").slice(-200), err: (ran.stderr || "").slice(-200) })}`.slice(0, 900))
+				console.log(`     A132 S3 ${key}${noWorld ? ` NOT ARMED (${noWorld})` : !timer ? " NOT ARMED (no timer)" : !bench132 ? " NOT ARMED (no bench: bench() gave none)" : ""}: ${JSON.stringify({ bench: bench132 && bench132.sock, other: other132, allow, listed, launched: launchSocks(), launches: fkLaunches().length, ran: (ran.stdout || "").slice(-200), err: (ran.stderr || "").slice(-200) })}`.slice(0, 900))
 			return listed
 		}
 		// the owner's kitty gone: the bench alone answers
@@ -9241,8 +9246,8 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 		// unit, retryMs then doubled, recorded; the owner told once; the retry's run opens once room is back, and the record forgets the retry.
 		// Controls: a HOOK's refusal arms none (hooks are coming); six spent, none more, said.
 		const capsFull = (o = {}) => ({ ...G({ gatherMs: 1500, ...o }), caps: { availableMb: 9_999_999 }, reopenTiming: { ...cfg122.reopenTiming, retryMs: 60000 } })
-		reset132(capsFull()); send2("boss", "chiefA"); fireG("e1"); drain()
-		const t1 = sdCalls()[0] || [], t1u = flag(t1, "--unit="); nap(1600)
+		reset132(capsFull({ gatherMs: GW })); send2("boss", "chiefA"); fireG("e1"); drain()
+		const t1 = sdCalls()[0] || [], t1u = flag(t1, "--unit="); nap(GW + 100)
 		const t1run = runOf(t1); drain()
 		const t2 = sdCalls()[1] || [], rt1 = rec2("chiefA").retry || {}
 		const firstRetry = /refused/.test(t1run.stdout) && /A timer tries again at/.test(t1run.stdout) && flag(t2, "--unit=").startsWith(`${t1u}-`) && parseInt(flag(t2, "--on-active="), 10) === 60000 && rt1.n === 0 && rt1.unit === flag(t2, "--unit=") && fkLaunches().length === 0
@@ -9259,11 +9264,11 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 
 		// THE TELL'S KEY IS THE BURST'S (round 2 F3, its L9): behind leftover mail an opening was spent on and told for, a refusal for NEW mail is told.
 		// With retryMs 0 here: its retry timer is a minute all the same (room is not freed in seconds)
-		reset132({ ...capsFull(), reopenTiming: cfg122.reopenTiming }); send2("boss", "chiefA"); backdate("chiefA", 2 * 3600_000)
+		reset132({ ...capsFull({ gatherMs: GW }), reopenTiming: cfg122.reopenTiming }); send2("boss", "chiefA"); backdate("chiefA", 2 * 3600_000)
 		const m9 = box2("chiefA")[0]
 		writeRec({ tried: m9.ts, opened_at: new Date(Date.now() - 2 * 3600_000).toISOString(), started: false, told_for: m9.id, owner_for: m9.id, leader_for: m9.id, told: "earlier" })
 		send2("boss", "chiefA"); fireG("e1"); drain()
-		const t9 = sdCalls()[0]; nap(1600); const t9run = t9 ? runOf(t9) : { stdout: "" }; drain()
+		const t9 = sdCalls()[0]; nap(GW + 100); const t9run = runOf(t9); drain()
 		ok132.aRefusalForNewMailBehindAToldLeftoverIsTold = !!t9 && /refused/.test(t9run.stdout) && told().length === 1 && box2("boss").filter((m) => m.kind === "blocked").length >= 1
 		ok132.aRetryIsAMinuteAtLeast = cfg122.reopenTiming.retryMs === 0 && parseInt(flag(sdCalls()[1] || [], "--on-active="), 10) === 60000
 
@@ -9279,8 +9284,8 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 		// systemd-run (slow: 2 s) meets the fired unit's still-loaded name - "already armed". The fired run waits, reads again, arms the new end.
 		const SLOW = join(rB, "slowbin"); mkdirSync(SLOW, { recursive: true })
 		writeFileSync(join(SLOW, "systemd-run"), `#!/bin/sh\nsleep 2\nexec ${join(SDBIN, "systemd-run")} "$@"\n`, { mode: 0o755 })
-		reset132(G({ gatherMs: 1500 })); send2("boss", "chiefA"); fireG("e1"); drain()
-		const t7 = sdCalls()[0], t7u = flag(t7, "--unit="); nap(1600)
+		reset132(G({ gatherMs: GW })); send2("boss", "chiefA"); fireG("e1"); drain()
+		const t7 = sdCalls()[0], t7u = flag(t7, "--unit="); nap(GW + 100)
 		P2.set(G({ gatherMs: 600000 }))
 		const lock7 = join(P2.r, ".comm", "reopen", "chiefA.lock"), d7 = mkdtempSync(join(rB, "h7-")), c7 = join(d7, "c")
 		spawnSync("sh", ["-c", `( "$@" >/dev/null 2>&1; echo $? >${c7} ) &`, "sh", process.execPath, P2.bin("reopen.mjs"), "chiefA", "--root", P2.r], { cwd: "/", env: { ...envG, PATH: `${SLOW}${delimiter}${envG.PATH}` }, stdio: "ignore" })
@@ -9330,16 +9335,14 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 			// project's launch lock (another agent opening), and is then refused at the caps: a hook's refusal arms nothing, so on bb868d9 nobody looked
 			// again. Control, one variable (no hook's run): the unit is refused itself and arms a retry.
 			const l1 = (withHook) => {
-				// ARMED, OR SAID: the hook arms a timer only while the mail is younger than "gatherMs"; on a loaded machine 1.5 s were over before it looked (likely:
-				// load 20, not measured in the act), and the missing call, read bare, threw: SUITE ABORTED, 77 arms silent (12-25 16h37). A longer window then, the property the same
-				let u = null, g = 0
-				for (g of [1500, 4000, 8000]) { reset3(capsOkC({ gatherMs: g })); send2("boss", "chiefA"); fireG("e1"); drain(); u = sdCalls()[0]; if (u) break }
-				if (!u) { console.log("     A132 round 3 L1 NOT ARMED: no timer in windows of 1.5, 4 and 8 s"); return { held: false, hookHeld: false, unitRun: "", hookRun: "", arms: 0, retry: null, try1: "" } }
-				nap(g + 100)
+				reset3(capsOkC({ gatherMs: GW })); send2("boss", "chiefA"); fireG("e1"); drain()
+				const u = sdCalls()[0]
+				if (!u) { unarmed(); return { held: false, hookHeld: false, unitRun: "", hookRun: "", arms: 0, retry: null, try1: "" } }
+				nap(GW + 100)
 				const lh = holdLock(LLOCK, 40000); const held = waitFor(LLOCK)
 				let H = null, hookHeld = null
 				if (withHook) { H = bg([process.execPath, P2.bin("reopen.mjs"), "chiefA", "--root", P2.r], envG); hookHeld = waitFor(ALOCK); nap(3000) }
-				P2.set(capsFullC({ gatherMs: g }))   // the room taken meanwhile, as by the opening that holds the launch lock
+				P2.set(capsFullC({ gatherMs: GW }))   // the room taken meanwhile, as by the opening that holds the launch lock
 				const U = bg(unitArgv(u), unitEnvOf(u)).wait(45000), Hr = H ? H.wait(30000) : null
 				dropLock(lh, LLOCK)
 				return { held, hookHeld, unitRun: first(U.stdout), hookRun: Hr ? first(Hr.stdout) : "", arms: sdCalls().length, retry: rec2("chiefA").retry || null, try1: flag(sdCalls()[1], "--setenv=COMM_REOPEN_TRY=") }
@@ -9372,7 +9375,7 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 
 			// F4 and O6 (L3): THE WHOLE CHAIN - the gather's run and six retries, doubling, told once, and that one tell names the LAST try: 1+2+...+32
 			// min after the first refusal (on bb868d9 "(1 of 6)" for good, and the spent chain said only to the journal).
-			reset3(capsFullC()); send2("boss", "chiefA"); fireG("e1"); drain(); nap(1600)
+			reset3(capsFullC({ gatherMs: GW })); send2("boss", "chiefA"); fireG("e1"); drain(); nap(GW + 100); if (!sdCalls().length) unarmed()
 			const runs3 = [], t3 = Date.now()
 			for (let i = 0; i < 8; i++) { const c = sdCalls()[i]; if (!c) break; runs3.push(first(runOf(c).stdout)); drain() }
 			const md3 = refusedMd().match(/A timer tries again[^\n]*|No timer[^\n]*/g) || [], acts3 = sdCalls().slice(1).map(act)
@@ -9410,10 +9413,10 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 			// O1, O2 (L6): A NEW BURST behind a spent chain (an opening spent on M0, its six tries recorded for M0) starts again at one.
 			// Control, one variable (the record's retry is for the new burst): spent.
 			const l6 = (sameBurst) => {
-				reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 2 * 3600_000); const m0 = box2("chiefA")[0]
+				reset3(capsFullC({ gatherMs: GW })); send2("boss", "chiefA"); backdate("chiefA", 2 * 3600_000); const m0 = box2("chiefA")[0]
 				send2("boss", "chiefA"); const m1 = box2("chiefA").find((m) => m.id !== m0.id)
 				writeRec({ tried: m0.ts, opened_at: new Date(Date.now() - 2 * 3600_000).toISOString(), started: false, told_for: m0.id, owner_for: m0.id, leader_for: m0.id, retry: { for: sameBurst ? m1.id : m0.id, n: 5, unit: "x", at: new Date().toISOString() } })
-				fireG("e1"); drain(); const c = sdCalls()[0]; nap(1600); const r = c ? runOf(c) : { stdout: "no arm" }; drain()
+				fireG("e1"); drain(); const c = sdCalls()[0]; nap(GW + 100); const r = runOf(c); drain()
 				return { armed: !!c, run: first(r.stdout), retryAct: act(sdCalls()[1]), retry: rec2("chiefA").retry, m1: m1.id }
 			}
 			const r6 = l6(false), r6c = l6(true)
@@ -9422,20 +9425,20 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 
 			// O4, O5 (L7): the other refusals inside a unit: usage (the reading gone by the end), and the launch lock held. Controls, one variable each
 			// (the reading kept; no holder): it opens.
-			const UU = { ...capsOkC(), usage: { week: 95, statusLine: true } }
-			const l7u = (keep) => { reset3(UU); readingX({}); send2("boss", "chiefA"); fireG("e1"); drain(); const c = sdCalls()[0]; if (!keep) rmSync(usageFile, { force: true }); nap(1600)
-				const r = c ? runOf(c) : { stdout: "no arm" }; drain(); let md = ""; try { md = readFileSync(join(P2.r, ".comm", "reopen", "usage.md"), "utf8") } catch {}
-				return { usageRefused: rec2("chiefA").usage_refused, retryAct: act(sdCalls()[1]), mdSays: /A timer tries again/.test(md), launches: fkLaunches().length } }
+			const UU = { ...capsOkC({ gatherMs: GW }), usage: { week: 95, statusLine: true } }
+			const l7u = (keep) => { reset3(UU); readingX({}); send2("boss", "chiefA"); fireG("e1"); drain(); const c = sdCalls()[0]; if (!keep) rmSync(usageFile, { force: true }); nap(GW + 100)
+				const r = runOf(c); drain(); let md = ""; try { md = readFileSync(join(P2.r, ".comm", "reopen", "usage.md"), "utf8") } catch {}
+				return { armed: !!c, usageRefused: rec2("chiefA").usage_refused, retryAct: act(sdCalls()[1]), mdSays: /A timer tries again/.test(md), launches: fkLaunches().length } }
 			const r7u = l7u(false), r7uc = l7u(true)
 			ok132.aUsageRefusalInAUnitRetries = r7u.usageRefused === true && r7u.retryAct === 60000 && r7u.mdSays
-			ok132.theReadingKeptOpens = r7uc.launches === 1
-			const l7l = (hold) => { reset3(capsOkC({}, { lockMs: 1000 })); send2("boss", "chiefA"); fireG("e1"); drain(); const c = sdCalls()[0]; nap(1600)
+			ok132.theReadingKeptOpens = r7uc.armed && r7uc.launches === 1
+			const l7l = (hold) => { reset3(capsOkC({ gatherMs: GW }, { lockMs: 1000 })); send2("boss", "chiefA"); fireG("e1"); drain(); const c = sdCalls()[0]; nap(GW + 100)
 				const lh = hold ? holdLock(LLOCK, 6000) : null; if (hold) waitFor(LLOCK)
-				const r = c ? runOf(c) : { stdout: "no arm" }; if (lh) dropLock(lh, LLOCK); drain()
-				return { run: first(r.stdout), retryAct: act(sdCalls()[1]), retry: rec2("chiefA").retry, launches: fkLaunches().length } }
+				const r = runOf(c); if (lh) dropLock(lh, LLOCK); drain()
+				return { armed: !!c, run: first(r.stdout), retryAct: act(sdCalls()[1]), retry: rec2("chiefA").retry, launches: fkLaunches().length } }
 			const r7l = l7l(true), r7lc = l7l(false)
 			ok132.theLaunchLockHeldInAUnitRetries = /launch lock stayed held/.test(r7l.run) && r7l.retryAct === 60000 && (r7l.retry || {}).n === 0
-			ok132.noHolderOpens = r7lc.launches === 1
+			ok132.noHolderOpens = r7lc.armed && r7lc.launches === 1
 
 			// O7, O8 (L8): only a window WITH a threshold bounds the end; a resets_at absent is no bound (gate() reads it as no reset).
 			// Control: the same reset on the threshold's own window bounds it (8 min).
