@@ -53,12 +53,14 @@ arrives while an agent answers a notice is delivered in the same turn end, and a
 session.
 
 **An idle agent is rung, never delivered to.** When mail waits for someone else, a `Stop` hook spawns
-`bin/wake.mjs`, which types a doorbell into that agent's window so it takes a turn — never into a running
+`bin/wake.mjs`, and so does the hook after a Bash call (any tool where a relay `at` is set) when it finds another agent's message no hook has looked at (`.comm/wake/looked`,
+`FINDINGS.md#looked-mark`). `wake` types a doorbell into that agent's window so it takes a turn — never into a running
 turn (A62), never onto anybody's words (A98), one typist at a window, and it proves the text left the box (A111-A113). A ring
 refused, or killed with its hook, leaves one `--until-rung` looking again; if the refusal lasts, the owner is told (A114). **Opt-in fresh restart** (A63): with `"freshRestart": ["scribe", "web"]` in `.comm/config.json`, `wake`
 first types `/clear` into an agent that is idle, whose last API call is over 60 min old (the cache has expired) and
-whose context is at least 300 000 tokens — never a leader, and a clear counts only when the session registry names a
-new transcript. Every ring, whoever caused it, is appended to `.comm/wake/rings.jsonl`. `FINDINGS.md#fresh-restart`.
+whose context is at least 300 000 tokens — never a leader, never while a letter from `relay.mjs` waits in its inbox (its
+relay did not happen, so its handoff is not proved) or that inbox cannot be read, and a clear counts only when the session
+registry names a new transcript. Every ring, whoever caused it, is appended to `.comm/wake/rings.jsonl`. `FINDINGS.md#fresh-restart`.
 
 ⭐ **An agent's identity comes from its hook stub's location, never from the session's cwd.** The stub is
 installed one per agent at `<agentRoot>/.claude/comm-hook.mjs` and passes that path to the bus. This was a
@@ -166,19 +168,22 @@ dead expert is never mistaken for a delivered one.
 its first cause, and its exit, with ONE line, is what wakes the session. **Start it again after each wake.** One wake says everything true and not
 yet said, up to ten causes: the first in full, then ` (+N more: <kind> <name>, ...)` (more than ten: `K more at the next start`; only what the line
 names is marked as said), then the note; `.comm/watch/log.jsonl` holds each cause with its key. Each cause has a **pace**: said again after
-`repeatMin` (mail, a task, memory, a whole source that cannot be read), after 2 h (a dialog, an agent not running, one item of a source that cannot be read), or never
-while the same thing stays true (a letter, a usage threshold, a window reset). What stopped being true is forgotten 10 minutes later, at every pass, so its next time is said
+`repeatMin` (mail, a task, memory, a whole source that cannot be read), after 2 h (a dialog, one item of a source that cannot be read), or never
+while the same thing stays true (a letter, a usage threshold, a window reset, and an agent not running: once for each open request and each death). What stopped being true is forgotten 10 minutes later, at every pass, so its next time is said
 (not for the pace of `repeatMin`, which ends by itself; an agent seen running again loses its NOT RUNNING at once, so **an agent that is opened and dies again and again wakes the leader at each death**).
+A death no watch saw alive is a new death too: a NOT RUNNING is said again when the agent has started since it was said (its `start` row in `.comm/handoff/<agent>.log`, which the SessionStart hook writes); **an agent with no `start` row the watch can read is said again after 12 h**.
+While it is off with its request open the record stays, however short the watches and long the time with none.
 The 10 minutes count only while every item of the record's source is read: one folder that stays broken for hours holds the records of the others, for up to 2 h. What was said, in the last 12 hours, to a session that is gone
 since is said again by the next session's watch, whatever its pace - except a usage window reset, which is not. A relay types `/clear` in the same process: nothing is said again
-to the fresh context. **The watch does not judge an idle agent**: an agent that has been idle or in `shell` for hours, with a request open, is nothing to say; it judges only
+to the fresh context, except the NOT RUNNING of the last 12 hours: the watch already running reads the session at every pass and tells the fresh context, once.
+Watches that each live under 3 minutes, more than 5 minutes apart, never say that an agent is not running. **The watch does not judge an idle agent**: an agent that has been idle or in `shell` for hours, with a request open, is nothing to say; it judges only
 a dialog nobody answered, an agent that is not running and an agent whose turn cannot be read. **Two sessions of one agent are read as one:** a dialog is said from the hour of the OLDEST session that waits, and while one of them is `busy` a dialog in the other is not said, and after a turn of more than 10 minutes it is said again.
 It reads `comm who --json` (each agent's `turns`: the runtime's own `status` and since when) and its other sources as data, and **a source, or one
 item of it (a letters folder, a dead link, one agent's requests or turn), that cannot be read on two passes in a row is a cause of its own** (exit 4; the
 rest goes on, and a line then ends with `[not read: <source> (<code>)]`), never a silence; an item is said again after 2 h, a whole source after `repeatMin`.
 Exit 0 a cause, 1 an internal error, 3 the keep-alive, 4 an unreadable source or a setting gone bad during the watch, **5 the session above it is
 gone** (nothing is marked as said, and a new session's watch may take its file), 2 a bad call or setting at the start, 128+n a signal. One watch per
-agent (the second of the same session is told its exit will wake it); a session started by another session is refused. Settings in
+agent (the second of the same session is told its exit will wake it); a session started by another session is refused. **Boot** (not shipped: this repo's leader reads it) says, for a tree whose config has a `"watch"`, whether the leader's watch lives (`watch` row: a due dated task, a row of the tasks file that cannot be read, a lock, a tasks file or a config it cannot read, or a `"watch"` that cannot start WARN; a `field:` row only mentions it, never warns). Settings in
 `.comm/config.json` `"watch"`, read again at every pass; a key absent is that source off, and a project with none gets this example from the tool:
 
 ```json
@@ -188,7 +193,7 @@ agent (the second of the same session is told its exit will wake it); a session 
 | key | what it ends the watch for |
 | --- | --- |
 | `unreadMin` | minutes: your mail unread that long, one cause per mail |
-| `letters` | folders (from the project root, or absolute; needs `unreadMin`; **the leader's watch only**): each file of them, not a dot file, older than `unreadMin`, said once (key: path + mtime); a folder inside one is not read, and what was over 24 h old when a folder was first seen is taken as known. The watch cannot tell a letter read from one unread: one already read can cost one wake, and one more to each new session (what was said in the last 12 hours is said again, and that counts anew each time). **Move a letter out of the folder once it is dealt with** |
+| `letters` | folders (from the project root, or absolute; needs `unreadMin`; **the leader's watch only**): each file of them, not a dot file, older than `unreadMin`, said once (key: path + mtime); a folder inside one is not read, and what was over 24 h old when a folder was first seen is taken as known. A letter already answered is not said: in a folder named `in` or `out`, one whose exact file name stands in an `Answers:` header (front matter at the first byte) of a newer file of the folder `out` or `in` beside it. Otherwise the watch cannot tell a letter read from one unread: one read and not answered can cost one wake, and one more to each new session (what was said in the last 12 hours is said again, and that counts anew each time). **Move a letter out of the folder once it is dealt with** |
 | `tasks` | a path from the project root (**the leader's watch only**) to rows `YYYY-MM-DD HH:MM<tab>task<tab>source` whose hour has come; a row of another form is named by its line |
 | `stuckMin` | minutes; it turns the agents' source on: an agent stopped on a dialog that long (DIALOG, with a request open or not), an agent whose turn cannot be read for 3 minutes with a request open, an agent not running for 3 minutes with a request open (NOT RUNNING: it says since when it was seen not running, and since when the request is open). **Needs a valid `"teams"`.** An agent that is idle or in `shell` is not judged, whatever it has been for. `"leave": {"<agent>": "YYYY-MM-DD"}` spares one until the midnight that begins that day |
 | `memoryMb` | MB: available memory under it (every watch) |

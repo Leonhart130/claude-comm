@@ -66,6 +66,24 @@ already have.
 
 
 
+
+
+## 2026-12-25.1 — bus print `ea02c966b407` — 2026-12-25
+
+- **A refused relay wakes its agent, the leader included.** The agent gets a `blocked` message that points at `.comm/relay/<agent>.refused.md` (why, and what to do), and its window is rung. Three times within an hour at most with no relay in between; then only the owner is told, and the agent's next turn end says it. Dismiss the message before you arm again: an arming refuses while mail waits.
+- **A red relay guard is read once more, 10 s later**, before the relay is refused: a file being written when the first look fell no longer costs the relay. A turn you start meanwhile cancels it, as before.
+- **A message sent inside a long command rings at the next tool call.** Before, only a message under 5 s old did: a `send` in a command that went on longer rang nobody, and opened no agent declared in `"reopen"`, until the sender's turn ended.
+- **A notice that opens no turn no longer makes an agent look busy** (a sub-agent "waiting on its own background work"): the bell, a relay and a close go through.
+- `watch.mjs`: NOT RUNNING is said once per request and per death, no longer every 2 h, and once more to the context a `/clear` makes, by the watch already running; a letter that a newer reply names in its `Answers:` line is not said. Restart a running watch: it keeps the old code until its next end.
+- A session started from inside another session's command has no window of its own: nothing rings, relays or closes the outer one through it.
+- **You may remove**: a guard that waits a few seconds before it answers, a script that looks for a refused relay, a line typed by hand into a window that `wake` called mid-turn.
+
+## 2026-12-21.1 — bus print `645d8bcf87cb` — 2026-12-20
+
+- **Nothing changes in what your project runs.** The watch (`node .comm/bin/watch.mjs`) wakes for the same things, on the same settings, and still lets one watch per agent run.
+- `watch.mjs` only gained functions that READ: the maintainer's boot report uses them to say, in the toolbox's own repository, whether the leader's watch is alive and which dated task is due. Of your project it says only whether a watch runs there, and it never warns about it. Nothing tells YOU that no watch runs: start it again after each wake.
+- Nothing to do.
+
 ## 2026-12-20.3 — bus print `633686d51446` — 2026-12-20
 
 - **New, and off until you ask for it: the watch.** A leader with nothing to do had to wake on a timer, or slept through what happened. `node .comm/bin/watch.mjs`, run as a BACKGROUND command of your session, ends when something needs you; its end wakes you, with one line that names what is new, ten things at most, the rest at the next start. Start it again after each wake. With `"keepAliveS"` it also ends after that many seconds with nothing to say (`KEEP-ALIVE`): that is not a fault.

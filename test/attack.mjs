@@ -5497,6 +5497,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 // same window's shell, so neither an env var nor an ancestor walk separates the two. What
 // does: kitty's `foreground_processes`, matched against `sessionPid()` -- which from a
 // `claude -p` returns THAT CHILD, and a child is in no window's foreground list.
+// (Since 2026-12-24 `resolveWindow` turns that child away first, A189; leg ④ holds close.mjs's depth guard for a session under a shell.)
 //
 // 🔴 And the effect is gated on the WINDOW BEING GONE, never on an exit code. The closer
 // cannot do this for itself -- closing the window destroys the pty it prints to -- which
@@ -5611,8 +5612,8 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 				}
 			}
 			// ① read back: the nested `claude` ran against THIS window, which is marked and
-			// which the session itself closed moments later — so the only thing that refused
-			// it is the depth guard.
+			// which the session itself closed moments later. `resolveWindow` turns it away, as a
+			// session behind another one (A189): close.mjs's depth guard is leg ④'s to hold.
 			try {
 				const j = JSON.parse(readFileSync(trapFile, "utf8"))
 				trapRefused = j.s !== 0 && !/would_close/.test(j.o || "")
@@ -5624,17 +5625,50 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		}
 	}
 
+	// ④ THE DEPTH GUARD ALONE: one `claude` under a shell that is the window's process, in a window marked like ③'s. resolveWindow
+	// lets it through (one session, in the foreground list), so only `me !== shellPid` stands between it and a close.
+	let underShellRan = false, refusesUnderShell = false, underShellSaid = null
+	if (caller51) {
+		const df = join(r51, "under-shell.json"), ds = join(r51, "under-shell.cjs"), go = join(r51, "under-shell.go")
+		writeFileSync(ds,
+			`const{spawnSync}=require("node:child_process"),fs=require("node:fs");` +
+			`const t=setInterval(()=>{if(!fs.existsSync(${JSON.stringify(go)}))return;clearInterval(t);` +
+			`const r=spawnSync(process.execPath,[${JSON.stringify(C51)},"--dry-run"],{encoding:"utf8",cwd:${JSON.stringify(r51)}});` +
+			`fs.writeFileSync(${JSON.stringify(df)},JSON.stringify({s:r.status,e:r.stderr,o:r.stdout}));` +
+			`setTimeout(()=>{},20000)},100)`)
+		// `; :` keeps the shell from exec'ing its last command: it stays the window's process, the `claude` its child
+		const did = Number(spawnSync("kitten", ["@", "--to", `unix:${caller51.sock}`, "launch", "--type=window",
+			"--keep-focus", ...besideMe(caller51), `--cwd=${r51}`, "/bin/sh", "-c", '"$0" "$1"; :', fake51, ds], { encoding: "utf8", timeout: 10000 }).stdout)
+		if (Number.isInteger(did) && did > 0) {
+			opened51.push([caller51.sock, did])
+			spawnSync("kitten", ["@", "--to", `unix:${caller51.sock}`, "set-user-vars", "--match", `id:${did}`,
+				"CLAUDE_COMM_LAUNCHED=db"], { timeout: 5000 })
+			writeFileSync(go, "")
+			const until = Date.now() + 10000
+			while (Date.now() < until) {
+				try { underShellSaid = JSON.parse(readFileSync(df, "utf8")); break } catch {}
+				spawnSync(process.execPath, ["-e", "setTimeout(()=>{},200)"])
+			}
+			if (underShellSaid) {
+				underShellRan = true
+				refusesUnderShell = underShellSaid.s !== 0 && /not the window's own\s+process/.test(underShellSaid.e || "") && !/would_close/.test(underShellSaid.o || "")
+			}
+		}
+	}
+
 	check("A51 an agent closes its OWN window, and a subprocess of it cannot",
 		trapRefused && trapNamedTheWindow && unmarkedRan && refusesUnmarked && !!caller51 && existedFirst &&
-		closedItself && probeSaid === true && selfCouldNotReport,
+		closedItself && probeSaid === true && selfCouldNotReport && underShellRan && refusesUnderShell,
 		`a nested 'claude' INSIDE the marked window (where a close would otherwise succeed) -> REFUSED=${trapRefused}, ` +
-		`and refused for DEPTH, naming the window it was in=${trapNamedTheWindow} ` +
+		`as a session inside another, naming the window it was in=${trapNamedTheWindow} ` +
 		`(run from an unmarked window instead, this reddens for the mark guard and proves nothing about its own title); ` +
 		`an UNMARKED window whose process IS the session (a person's window) -> ran=${unmarkedRan}, REFUSED for the MARK=${refusesUnmarked}; ` +
 		`positive control: a marked window whose foreground IS the session -> existed first=${existedFirst}, ` +
 		`window GONE from kitten @ ls=${closedItself} (the effect, not the exit code), detached probe recorded gone=${probeSaid}; ` +
 		`and the closer could NOT report its own success=${selfCouldNotReport} — the pty died with the window, ` +
-		`which is why the probe is detached${caller51 ? "" : " — THE ARM COULD NOT RUN: no kitty window for this suite"}`)
+		`which is why the probe is detached; one 'claude' under a shell that is the window's process, marked -> ran=${underShellRan}, ` +
+		`REFUSED for DEPTH=${refusesUnderShell} (it said ${JSON.stringify(underShellSaid && (underShellSaid.e || underShellSaid.o || "").slice(0, 160))})` +
+		`${caller51 ? "" : " — THE ARM COULD NOT RUN: no kitty window for this suite"}`)
 }
 
 // A87 — AN AGENT THAT CLOSES ITSELF RINGS FIRST WHAT ITS OWN TURN END WOULD HAVE RUNG. Work's leader, 2026-10-24,
@@ -6673,12 +6707,13 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 
 // A90 — A `send` RINGS AN IDLE RECIPIENT AT ONCE, NOT AT THE SENDER'S TURN END. Work's leader, 2026-10-24: a bell to
 // a resting expert sat until it rang by hand, because the doorbell rode only the sender's Stop hook - a leader that
-// sends and works on wakes nobody. The installed stub now rings after a Bash call that was a `comm.mjs send`. In a
-// fixture installed by the REAL installer, a fake started expert idle in the bench records every byte typed into it;
-// the leader's own stub is handed a PostToolUse payload. A matched pair, ONE variable since review #19 §3-4 - the age of
-// the newest message: the same mail made a minute old, after a `comm.mjs inbox` that names the bus and sends nothing
-// (nothing typed, nothing rung), then a fresh send typed in the form the first version's regex missed (`node $C send`)
-// - the bell must arrive. Registered on Bash for PostToolUse AND PostToolUseFailure (a failing Bash fires only the second).
+// sends and works on wakes nobody. The installed stub now rings after a tool call that finds another agent's message no
+// hook has looked at (A188, since 2026-12-24). In a fixture installed by the REAL installer, a fake started expert idle in
+// the bench records every byte typed into it; the leader's own stub is handed a PostToolUse payload. The quiet leg is a
+// project's FIRST look (no mark yet), where only what was written in the last 5 s rings: the mail made a minute old, after
+// a `comm.mjs inbox` that names the bus and sends nothing (nothing typed, nothing rung). Then a fresh send typed in the
+// form the first version's regex missed (`node $C send`) - the bell must arrive. Registered on Bash for PostToolUse AND
+// PostToolUseFailure (a failing Bash fires only the second).
 {
 	const r90 = mkdtempSync(join(tmpdir(), "comm-attack-postsend-"))
 	const opened90 = []
@@ -8021,7 +8056,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	for (const a of AG) mkdirSync(join(r129, a), { recursive: true })
 	mkdirSync(join(r129, ".comm"), { recursive: true })
 	writeFileSync(join(r129, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", ...Object.fromEntries(AG.map((a) => [a, a])) },
-		notify: ["sh", "-c", 'printf "%s\n" "$1" >> "$0"', told129] }))
+		box: { retryMs: 200 }, notify: ["sh", "-c", 'printf "%s\n" "$1" >> "$0"', told129] }))
 	execFileSync("node", [join(PKG, "install.mjs"), r129], { stdio: "pipe" })
 	const rel129 = join(r129, ".comm", "relay"); mkdirSync(rel129, { recursive: true })
 	const rec129 = (a) => join(rel129, `${a}.json`), read129 = (a) => { try { return JSON.parse(readFileSync(rec129(a), "utf8")) } catch { return {} } }
@@ -8050,8 +8085,8 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	// exchange-bell. Nothing here reads its cwd: `sessionLives` is the pid and its argv0 (`relay.mjs:169`), and outside r129 it is what it was.
 	const cwd129 = mkdtempSync(join(tmpdir(), "comm-attack-sess-"))
 	atExit(() => { try { rmSync(cwd129, { recursive: true, force: true }) } catch {} })
-	const sess = spawn(fakeClaude, ["-e", "setTimeout(()=>{},120000)"], { stdio: "ignore", cwd: cwd129 }); kids129.push(sess)
-	const watcherOf = (path) => { const k = spawn(process.execPath, ["-e", "setTimeout(()=>{},120000)", "--", "--after-turn", path], { stdio: "ignore" }); kids129.push(k); return k }
+	const sess = spawn(fakeClaude, ["-e", "setTimeout(()=>{},240000)"], { stdio: "ignore", cwd: cwd129 }); kids129.push(sess)
+	const watcherOf = (path) => { const k = spawn(process.execPath, ["-e", "setTimeout(()=>{},240000)", "--", "--after-turn", path], { stdio: "ignore" }); kids129.push(k); return k }
 	const armedLive = (k) => { try { return readFileSync(`/proc/${k.pid}/cmdline`, "utf8").includes("--after-turn") } catch { return false } }
 	const reap = () => spawnSync(process.execPath, [R129, "--reap", r129], { encoding: "utf8", env: env129, timeout: 30000 })
 	const orphanRec = (a, more = {}) => writeFileSync(rec129(a), JSON.stringify({ agent: a, session: sess.pid, window: 20, armed_at: ago(60_000), relay_pid: deadPid, relayed: null, ...more }))
@@ -8066,7 +8101,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		writeFileSync(rec129(a), JSON.stringify({ agent: a, session: sess.pid, cwd: join(r129, a), window: 9, sock: "/nonexistent", transcript: tx,
 			armed_offset: 0, say: "resume", guards, armed_at: at, relay_pid: null, relayed: null }))
 		const efd = openSync(join(rel129, `${a}.err`), "w")
-		const w = spawnSync(process.execPath, [R129, "--after-turn", rec129(a)], { stdio: ["ignore", "ignore", efd], env: env129, timeout: 20000 })
+		const w = spawnSync(process.execPath, [R129, "--after-turn", rec129(a)], { stdio: ["ignore", "ignore", efd], env: env129, timeout: 40000 })
 		closeSync(efd)
 		w.armedAt = at
 		return w
@@ -8136,6 +8171,10 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	legs.letter = L.length === 3 && L.every((m) => m.kind === "blocked") && ["app", "other", "typed"].every((x) => L.some((m) => m.from === x))
 		&& L.some((m) => m.from === "app" && m.refPath === ".comm/relay/app.died.md") && /The relay of app died without a word/.test((() => { try { return readFileSync(join(rel129, "app.died.md"), "utf8") } catch { return "" } })())
 	legs.told = told().length - toldBefore === 3 && told().some((l) => / app : son relais est mort sans un mot \(rien n'a été tapé\) - fenêtre 20/.test(l))
+	// AND EACH DEAD RELAY'S OWN AGENT HAS ITS OWN LETTER (work's letter 260), signed by the program, its record told so; the controls have none
+	const own129 = (x) => { try { const d = join(r129, ".comm", "inbox", x); return readdirSync(d).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(readFileSync(join(d, f), "utf8"))) } catch { return [] } }
+	legs.agentsOwnLetter = ["app", "other", "typed"].every((x) => { const l = own129(x); return l.length === 1 && l[0].from === "relay.mjs" && l[0].refPath === `.comm/relay/${x}.refused.md` && !!read129(x).told_at && existsSync(join(rel129, `${x}.refused.md`)) })
+		&& ["young", "live", "done", "gone"].every((x) => own129(x).length === 0)
 	legs.young = read129("young").relayed === null && !read129("young").ended_at
 	legs.live = read129("live").relayed === null && !read129("live").ended_at
 	legs.recycled = read129("other").relayed === false
@@ -8158,6 +8197,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	reap()
 	const own = read129("leader")
 	legs.leaderOwn = own.relayed === false && !("leader" in ((own.died || {}).told || {})) && !letters().some((m) => m.from === "leader") && told().some((l) => / leader : son relais est mort/.test(l))
+	legs.leaderWoken = letters().filter((m) => m.from === "relay.mjs" && m.refPath === ".comm/relay/leader.refused.md").length === 1 && !!own.told_at && (own.died || {}).told?.agent === "sent"
 	// THE LOCK, both ways (two reapers rarely meet inside a millisecond, so their race alone cannot redden it): one held a moment
 	// ago keeps this reaper off the record; one left two minutes ago by a reaper killed mid-way is nobody's
 	for (const [k, age] of [["held", 0], ["stale", 120_000]]) {
@@ -8261,11 +8301,20 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	for (const u = Date.now() + 15000; Date.now() < u && read129("stubother").relayed !== false; nap(50)) {}
 	legs.stubRecycled = read129("stubother").relayed === false
 	legs.stubLive = read129("stublive").relayed === null && armedLive(stubLiveK)
+	// NOTHING THIS ARM STARTED OUTLIVES IT: a reaper still ringing, or a ring left looking (`--until-rung`), lost its stand-in kitten with the arm's
+	// folder and called the next one on PATH, the owner's real kitty (CHECK-2 F9). Each is waited for, by pid, 40 s at most; the config's retryMs
+	// of 200 ms is why a ring left looking ends here ("the session is gone" at its first look).
+	const roots129 = [r129, realpathSync(r129)]
+	const left129 = () => readdirSync("/proc").filter((d) => /^\d+$/.test(d) && Number(d) !== process.pid).map((d) => { try { return readFileSync(`/proc/${d}/cmdline`, "utf8").split("\0").join(" ") } catch { return "" } })
+		.filter((c) => /(relay|wake)\.mjs/.test(c) && roots129.some((x) => c.includes(x)))
+	for (const u = Date.now() + 40000; Date.now() < u && left129().length; nap(100)) {}
+	const outlived = left129()
+	legs.nothingOutlivesIt = outlived.length === 0
 	// the stand-in was the kitten asked, whenever a socket was there to ask about (none on a machine with no kitty)
 	legs.hermetic = (() => { let socks = []; try { socks = readdirSync("/tmp").filter((f) => /^kitty-\d+$/.test(f)) } catch {} try { return !socks.length || readFileSync(kittenLog129, "utf8").includes(" ls") } catch { return false } })()
 	check("A129 a relay's watcher that dies says so - a throw ends its record as a refusal, its stack kept, the owner told - and one gone without a word is reaped from any Stop: the record, the owner, the leader's letter, once",
 		Object.values(legs).every(Boolean),
-		Object.entries(legs).map(([k, v]) => `${k}=${v}`).join("; ") + `; watcher exit ${w.status}`)
+		Object.entries(legs).map(([k, v]) => `${k}=${v}`).join("; ") + `; watcher exit ${w.status}${outlived.length ? `; still alive after 40 s: ${outlived.join(" | ").slice(0, 300)}` : ""}`)
 	// its fake watchers carry `--after-turn` in /proc: gone before any later arm looks
 	for (const k of kids129) try { k.kill("SIGKILL") } catch {}
 	process.env.PATH = path0_129
@@ -8410,6 +8459,8 @@ setInterval(()=>{},1000)\n`)
 			aftclear: [{ ...boxed(), phase: "waiting for its box after the /clear" }, null, "refused"],
 			heldkb: [boxed(), "self", "replaced"],
 			heldother: [boxed(), "other", "replaced"],
+			// waiting to read a red guard again (work's letter 260): nothing typed, nothing held - replaced, as a wait for the box is
+			guardagain: [{ ...ended130, phase: "waiting to read its guard again" }, null, "replaced"],
 			guardphase: [{ ...ended130, phase: "checking its guards and its window" }, null, "armed"],
 			// every phase past its box is "typing", an unknown one too (the eighth review, F3)
 			prompting: [{ ...boxed(), phase: "typing the first prompt" }, null, "refused"],
@@ -8527,7 +8578,7 @@ setInterval(()=>{},1000)\n`)
 	}
 	reset130()
 	check("A130 the arming's replace and its lock, headless: what the old watcher wrote between the arming's read under the lock and its kill is said, or stands, logged once; a watcher past its box is refused, never killed, one waiting for it replaced, one that ended armed anew, any other 'already armed' - on both reads; a predecessor dead without a word logged; a --cancel never writes over an end",
-		ready130 && Object.keys(legs130).length === 31 && Object.values(legs130).every(Boolean),
+		ready130 && Object.keys(legs130).length === 32 && Object.values(legs130).every(Boolean),
 		!ready130 ? `not run: ${!hasStrace ? "strace is missing (apt install strace) - " : ""}${!ksock ? "no /tmp/kitty-N socket name to borrow - " : ""}${!spid130 ? "the fake session never started" : ""}`
 			: Object.entries(legs130).map(([k, v]) => `${k}=${v} (${said130[k]})`).join("; "))
 	sweep130(true)
@@ -13234,6 +13285,7 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 		`the leader's folder, ${leadShapes.length} shapes (each followed as printed, and read by a reader who trusts "it is a link" and runs rm -rf at the path) -> ` + leadShapes.map((x) => `[${x.name}] kind ${x.what}: install ${x.status} (want ${x.st}), its line as wanted=${x.said}, claims a link=${x.claims}, the named path a link=${x.isLink}, a real folder made / the edit made=${x.made}, the printed install line exit ${x.run}, --check ${x.check}, written outside=${x.outside}, the folder it names untouched=${x.watched}, the trusting reader ${x.what === "link" ? "RAN (rm -rf at the link the line names)" : "was offered no link to replace"}=${x.readerOK} and left the leader's CLAUDE.md=${x.survived}${x.inPl !== null ? `, the in-place reader on [${x.name}] (rm -rf and mkdir -p at the folder the line names first, unless the line says to leave it) armed=${x.inPlArmed}, was told to leave it and did=${x.inPl === "left"}` : ""}, says "the folder of" an agent=${x.saysOwner}${x.apiNamed !== null ? `, after the edit api is named boss's alias on its own line=${x.apiNamed}` : ""}${x.runAgain !== null ? `, the .claude line it is then told, followed: install ${x.runAgain}=${x.againOK}` : ""}${x.what === "own" ? `, the leader followed as printed (made=${x.made}): whoami api=${x.whoApi} boss=${x.whoBoss}, two ids on one folder=${x.twoOnOne}, the control on [${x.name}] (the leader named ONTO api's folder, followed to its end): --check ${x.ctlChk}, two ids on one folder=${x.ctlTwo}, green with two ids on one folder=${x.ctlHarm}; followed up to 4 installs, --check 0 with two ids on one folder=${x.harm}` : ""}=${x.ok}`).join("; ") + "; " +
 		`the project ROOT passed through a link, the leader at "." (each followed as printed, up to 3 rounds) -> ` +
 		rootShapes.map((x) => `[${x.name}] green=${x.green}, lines followed ${JSON.stringify(x.seen)}, said "it is a link"=${x.claims.some(Boolean)}, the root still a link and its config there=${x.rootKept}=${x.ok}`).join("; "))
+	try { rmSync(r142, { recursive: true, force: true }) } catch {}   // now, not at the end: 123 MB, and /tmp is memory here
 }
 // A93 — THE USAGE READING (FINDINGS.md#usage-statusline): the statusLine writes it ON CHANGE and the bar shows it; an agent
 // at its project's threshold is told ONCE per window, its leader by a bus message pointing at the record. Every case runs
@@ -17000,7 +17052,8 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 // A168 — THE EXCHANGE BELL NEVER RINGS THE SESSION THAT RUNS IT. It types into the window of whatever pid the named project's bus gives, and
 // with `--project <this repo>` (or a peer.json that says so) that pid is the caller's: the bell would type its own sentence, and an Enter,
 // into the turn that rang it. Seen 2026-12-19 on a --dry-run ("would ring leader", my own pid). wake's rule: my own pid is skipped, another
-// session on the same inbox is rung in ITS window; and no pid at all is rung in MY window (a `claude -p` I started climbs to it).
+// session on the same inbox is rung in ITS window; and no pid at all is rung in MY window (a child of mine that is no session climbs to it;
+// a `claude -p` I started no longer does, `resolveWindow` refuses it as a session behind another, A189 - the arm's child is a plain node).
 // THE FIELD SHAPE: the bell is a node CHILD of a process named `claude` (review S1: a probe that WAS the session passed `self = process.pid`).
 // ONE VARIABLE: the pid the peer's bus names, mine or another; then, for one same child of mine, the window it is in, mine or its own.
 // POSITIVE CONTROLS: the other session, and that child in a window of its own, are rung: typed twice THERE and recorded.
@@ -17290,7 +17343,9 @@ console.log(JSON.stringify(out))
 // and ends at the keep-alive (exit 3, "KEEP-ALIVE"): a control that merely printed nothing would pass a watch that never ran, so it must REACH its own outcome.
 {
 	const KIDS = [], DIRS = [], GROUPS = []
-	atExit(() => { for (const c of KIDS) try { c.kill("SIGKILL") } catch {} ; for (const g of GROUPS) try { process.kill(-g, "SIGKILL") } catch {} ; for (const d of DIRS) try { rmSync(d, { recursive: true, force: true }) } catch {} })
+	// `g > 1`: a pid file read while it is still empty gives 0, and -0 is the suite's OWN group. Each list EMPTIED as it is used: it runs twice (here and at the exit), and a group's number may be somebody else's by then
+	const clean171 = () => { for (const c of KIDS.splice(0)) try { c.kill("SIGKILL") } catch {} ; for (const g of GROUPS.splice(0)) if (g > 1) try { process.kill(-g, "SIGKILL") } catch {} ; for (const d of DIRS.splice(0)) try { rmSync(d, { recursive: true, force: true }) } catch {} }
+	atExit(clean171)
 	// the helper that starts a fake session and exits: the session is then no child of the suite (nor of the real session above it), so no `claude` stands above it
 	const ORPHAN = `const { spawn } = require("node:child_process"), fs = require("node:fs"); const [d, cwd, ...cmd] = process.argv.slice(1)
 		const c = spawn("/bin/sh", ["-c", '/bin/sh "$0" "$@"; exit $?', d + "/runner.sh", d, ...cmd], { argv0: "claude", cwd, env: process.env, stdio: "ignore", detached: true }); fs.writeFileSync(d + "/pid", String(c.pid)); c.unref()`
@@ -17434,6 +17489,20 @@ console.log(JSON.stringify(out))
 		const o1 = await once.run(EVERY), o2 = await once.run(EVERY); const t3 = new Date(Date.now() - 20 * MIN); utimesSync(f1, t3, t3); const o3 = await once.run(EVERY)
 		// a mail that arrives AFTER one was said is said at once, alone (a different thing); the first is not said again
 		const nm = world("newMail", mcfg); nm.mail(30 * MIN, "app"); const n1 = await nm.run(EVERY); nm.mail(20 * MIN, "exp"); const n2 = await nm.run(EVERY)
+		// A LETTER ALREADY ANSWERED (work's letter 259): the sibling folder of an "in" or an "out" holds the replies. `ans` is the one world; each other leg moves ONE thing of it
+		const answer = (w, rel, ageMs, text = "---\nAnswers: L171.md\n---\nread\n") => { const f = put(w, rel, ageMs); writeFileSync(f, text); const t = new Date(Date.now() - ageMs); utimesSync(f, t, t); return f }
+		const pcfg = { ...wcfg, letters: ["PEER/in"] }, one = (reply) => (w) => { put(w, "PEER/in/L171.md", 30 * MIN); reply(w) }
+		const A = Object.fromEntries(await pairs([
+			["ans", pcfg, one((w) => answer(w, "PEER/out/R.md", 20 * MIN))],
+			["ansOtherName", pcfg, one((w) => answer(w, "PEER/out/R.md", 20 * MIN, "---\nAnswers: L171-b.md\n---\nread\n"))],
+			["ansList", pcfg, one((w) => answer(w, "PEER/out/R.md", 20 * MIN, "---\nfrom: me\n**Answers:** `other.md`, `L171.md`\n---\nread\n"))],
+			["ansOlder", pcfg, one((w) => answer(w, "PEER/out/R.md", 40 * MIN))],
+			["ansInBody", pcfg, one((w) => answer(w, "PEER/out/R.md", 20 * MIN, "read\n---\nAnswers: L171.md\n---\n"))],
+			["ansOut", { ...wcfg, letters: ["PEER/out"] }, (w) => { put(w, "PEER/out/L171.md", 30 * MIN); answer(w, "PEER/in/R.md", 20 * MIN) }],
+			["ansNoDirection", { ...wcfg, letters: ["PEER/mail"] }, (w) => { put(w, "PEER/mail/L171.md", 30 * MIN); answer(w, "PEER/out/R.md", 20 * MIN) }],
+			["ansSiblingIsAFile", pcfg, one((w) => put(w, "PEER/out", 20 * MIN))],
+			["ansReplyUnreadable", pcfg, one((w) => chmodSync(answer(w, "PEER/out/R.md", 20 * MIN), 0o000))],
+		]))
 		const row = R.mailRed.w.log()[0] || {}, row2 = R.twoMails.w.log()[0] || {}, st1 = (() => { try { return JSON.parse(readFileSync(join(once.P, ".comm", "watch", "leader.state.json"), "utf8")) } catch { return {} } })()
 		const ok = { mailSaid: said(R.mailRed.r, "MAIL", "mail from app unread 30 min"), mailYoungIsNoCause: kept(R.mailCtl.r),
 			aNewMailIsSaidAtOnceAlone: said(n1, "MAIL", "from app") && said(n2, "MAIL", "mail from exp unread 20 min") && !(lines(n2)[0] || "").includes("from app"), twoMailsOneWakeOldestInFull: said(R.twoMails.r, "MAIL", "mail from app unread 40 min") && (lines(R.twoMails.r)[0] || "").includes(" (+1 more: MAIL from exp)") && (row2.causes || []).length === 2 && (row2.causes || []).every((x) => /^mail\|/.test(x.key || "")),
@@ -17441,9 +17510,12 @@ console.log(JSON.stringify(out))
 			aFolderInsideAFolderIsNoLetter: kept(R.folderInside.r), letterThatIsALinkCounts: said(R.letterIsALink.r, "LETTER", "letter L171.md unread 30 min"), twoLettersOldestInFull: said(R.twoLetters.r, "LETTER", "letter older.md") && (lines(R.twoLetters.r)[0] || "").includes(" (+1 more: LETTER newer.md)"), absoluteFolderIsRead: said(R.absolute.r, "LETTER", "L171.md"),
 			letterSaidOnce: said(o1, "LETTER") && kept(o2), letterChangedIsSaidAgain: said(o3, "LETTER") && Object.keys(st1.floors || {}).length === 1,
 			keyAbsentIsSourceOff: kept(R.off.r), chiefReadsNoLetters: kept(rChief),
+			aLetterNamedByANewerReplysHeaderIsNotSaid: kept(A.ans.r) && kept(A.ansList.r), theSameWithAnotherNameIsSaid: said(A.ansOtherName.r, "LETTER", "letter L171.md"), aFileOlderThanTheLetterAnswersNothing: said(A.ansOlder.r, "LETTER", "letter L171.md"),
+			onlyTheHeaderAnswers: said(A.ansInBody.r, "LETTER", "letter L171.md"), theOtherDirectionToo: kept(A.ansOut.r), aFolderThatIsNoDirectionHasNoSibling: said(A.ansNoDirection.r, "LETTER", "letter L171.md"),
+			anUnreadableSiblingChangesNothing: [A.ansSiblingIsAFile.r, A.ansReplyUnreadable.r].every((r) => said(r, "LETTER", "letter L171.md") && !r.out.includes("UNREADABLE")),
 			logRowIsTheLine: R.mailRed.w.log().length === 1 && row.cause === "MAIL" && row.exit === 0 && row.agent === "leader" && (lines(R.mailRed.r)[0] || "").includes(row.thing) && (row.causes || []).length === 1 && /^mail\|/.test((row.causes || [])[0].key) }
 		check("A171 mail of mine unread for unreadMin (one cause per mail) and a file of a \"letters\" folder older than it (said once) end the watch with one line naming them; a young one, a dot file, a known old one, an absent key, a chief's watch do not - each control reaches its keep-alive",
-			Object.values(ok).every(Boolean), `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; ${Object.entries(R).map(([k, x]) => `${k}: ${brief(x.r)}`).join(" | ")}; chief ${brief(rChief)}; once ${[o1, o2, o3].map(brief).join(" / ")}; newMail ${brief(n1)} / ${brief(n2)}`)
+			Object.values(ok).every(Boolean), `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; ${Object.entries({ ...R, ...A }).map(([k, x]) => `${k}: ${brief(x.r)}`).join(" | ")}; chief ${brief(rChief)}; once ${[o1, o2, o3].map(brief).join(" / ")}; newMail ${brief(n1)} / ${brief(n2)}`)
 	}
 
 	// A172 — A DATED TASK WHOSE HOUR HAS COME; A BAD ROW IS NAMED, AND IS A CAUSE ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -17915,8 +17987,11 @@ console.log(JSON.stringify(out))
 
 	// A183 — WHOSE REQUEST COUNTS (S11), AND AN AGENT THAT IS NOT RUNNING (S6) ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 	// A request counts only if its asker is on the roster (a file from a name off it is nobody's); a watch that is not the leader's keeps only the requests its own agent opened (an idle expert that owes
-	// the leader is not a chief's business). An agent with an open request and NO session, seen so for 3 minutes (the arm writes the first sighting), is NOT RUNNING: said (exit 0) at the slow pace, 2 h, not again
-	// while the same request stands, at once for a NEW one (the key is the agent and the request's time), and again when the agent was seen running and died a second time.
+	// the leader is not a chief's business). An agent with an open request and NO session, seen so for 3 minutes (the arm writes the first sighting), is NOT RUNNING: said (exit 0) ONCE for each open
+	// request and each death - not again 2 h later (work's watch said it twice for one request) nor when one of two requests is closed; at once for a NEW one (a key is the agent and a request's time), and
+	// again when the agent was seen running and died a second time. SHORT WATCHES AND LONG GAPS ARE NORMAL LIFE (CHECK-2 F2, F3): a record stays while the agent is off with its request open, and a
+	// death no watch saw alive is a new one - its `start` row (.comm/handoff/<agent>.log, written here by the real ledger.mjs) is newer than what was said; with no row at all, said again after 12 h.
+	// THE LAST start row, of the log's last 16 KB, and none dated ahead of the clock (a clock set back would keep the agent silent until the clock passed it).
 	{
 		const stateP = (w) => join(w.P, ".comm", "watch", "leader.state.json"), setState = (w, o) => { mkdirSync(join(w.P, ".comm", "watch"), { recursive: true }); writeFileSync(stateP(w), JSON.stringify({ said: {}, over: {}, floors: {}, unseen: {}, pass: Date.now() - 20_000, ...o })) }
 		const agoMs = (m) => Date.now() - m * MIN, wcfg = { stuckMin: 5, keepAliveS: KEEP }, web = { cfg: { agents: { leader: ".", app: "app", exp: "exp", web: "web" }, teams: { app: ["exp"] } } }
@@ -17924,9 +17999,9 @@ console.log(JSON.stringify(out))
 		const reqAt = (w, who = "app", asker = "leader") => Date.parse(readFileSync(join(w.P, ".comm", "asked", who, asker), "utf8").trim())
 		// `said`: [age in min of a record seeded for THIS request]; `other`: a record for ANOTHER request's key, 30 min old
 		const norun = async (label, { since = 4, req = true, said = null, other = false, asker = "leader", cfgx = {}, cfg2 = wcfg } = {}) => { const w = world(label, cfg2, cfgx); if (req) w.asked("app", asker, 60 * MIN)
-			const sd = {}; if (said !== null) sd[`norun|app|${reqAt(w)}`] = { at: Date.now() - said * MIN, pace: "slow" }; if (other) sd[`norun|app|${reqAt(w) - 5000}`] = { at: Date.now() - 30 * MIN, pace: "slow" }
+			const sd = {}; if (said !== null) sd[`norun|app|${reqAt(w)}`] = { at: Date.now() - said * MIN, pace: "never" }; if (other) sd[`norun|app|${reqAt(w) - 5000}`] = { at: Date.now() - 30 * MIN, pace: "never" }
 			const seed = agoMs(since); setState(w, { said: sd, unseen: { app: { what: "norun", since: seed } } }); return { w, r: await w.run(EVERY), seed } }
-		// the slow pace of a record a REAL run wrote (aged 1 h and 3 h), and a NEW request after one that was said: said at once, whatever the record of the old one
+		// the record a REAL run wrote, aged 1 h and 3 h: quiet both times - and a NEW request after one that was said: said at once, whatever the record of the old one
 		const reseed = (w, mut) => { const s1 = getState(w); s1.unseen = { app: { what: "norun", since: agoMs(4) } }; s1.pass = Date.now() - 20_000; mut(s1); writeFileSync(stateP(w), JSON.stringify(s1)) }
 		const norunTwice = async (label, mutState, newRequest = false) => { const w = world(label, wcfg); w.asked("app", "leader", 60 * MIN); setState(w, { unseen: { app: { what: "norun", since: agoMs(4) } } }); const r1 = await w.run(EVERY)
 			reseed(w, mutState); if (newRequest) w.asked("app", "leader", 30 * MIN); return { w, r1, r2: await w.run(EVERY) } }
@@ -17942,22 +18017,62 @@ console.log(JSON.stringify(out))
 		const chiefNorun = async (label, asker) => { const w = world(label, wcfg, web); w.asked("exp", asker, 60 * MIN); mkdirSync(join(w.P, ".comm", "watch"), { recursive: true }); writeFileSync(join(w.P, ".comm", "watch", "app.state.json"), JSON.stringify({ said: {}, over: {}, floors: {}, unseen: { exp: { what: "norun", since: agoMs(4) } }, pass: Date.now() - 20_000 })); return { w, r: await w.run(EVERY, { cwd: join(w.P, "app") }) } }
 		const [chiefNorunOthers, chiefNorunOwn] = await Promise.all([chiefNorun("chiefNorunLeader", "leader"), chiefNorun("chiefNorunOwn", "app")])
 		const [nrAged1h, nrAged3h, nrNewRequest] = await Promise.all([norunTwice("norunAged1h", (s1) => { for (const e of Object.values(s1.said)) e.at -= 60 * MIN }), norunTwice("norunAged3h", (s1) => { for (const e of Object.values(s1.said)) e.at -= 180 * MIN }), norunTwice("norunNewRequest", () => {}, true)])
+		// two requests said, then the OLDEST closed: what stays was said with it; then a second asker on a said one: a new request
+		const [closedOne, secondAsker] = await Promise.all([(async () => { const w = world("norunClosedOne", wcfg); w.asked("app", "leader", 60 * MIN); w.asked("app", "exp", 10 * MIN); setState(w, { unseen: { app: { what: "norun", since: agoMs(4) } } })
+			const r1 = await w.run(EVERY); rmSync(join(w.P, ".comm", "asked", "app", "leader")); reseed(w, () => {}); return { w, r1, r2: await w.run(EVERY) } })(),
+			(async () => { const w = world("norunSecondAsker", wcfg); w.asked("app", "leader", 60 * MIN); setState(w, { unseen: { app: { what: "norun", since: agoMs(4) } } }); const r1 = await w.run(EVERY); w.asked("app", "exp", 1 * MIN); reseed(w, () => {}); return { w, r1, r2: await w.run(EVERY) } })()])
 		const [leaveFuture, leavePast] = await Promise.all([norun("leaveFuture", { cfg2: { ...wcfg, leave: { app: "2999-01-01" } } }), norun("leavePast", { cfg2: { ...wcfg, leave: { app: "2000-01-01" } } })])
 		const twoReq = await (async () => { const w = world("norunTwoRequests", wcfg); w.asked("app", "leader", 60 * MIN); w.asked("app", "exp", 10 * MIN); setState(w, { unseen: { app: { what: "norun", since: agoMs(4) } } }); return { w, r: await w.run(EVERY) } })()
 		const [ghost, nr, nrYoung, nrNoSeed, nrNoReq, nr1h, nr3h, nrOther, reopenedRed, reopenedCtl, reopenedIdle] = await Promise.all([norun("askerGhost", { asker: "ghost", cfgx: { cfg: web.cfg } }),
 			norun("norun"), norun("norunYoung", { since: 1 }), norun("norunNoSeed", { since: -1 }), norun("norunNoReq", { req: false }), norun("norunSaid1h", { said: 60 }), norun("norunSaid3h", { said: 180 }), norun("norunOtherRequest", { other: true }), reopened("reopenedAndKilledAgain", true), reopened("killedAgainWithNoWorkBetween", false), reopened("reopenedIdleAndKilledAgain", "idle")])
+		// time between two watches is MOVED, never waited: every dated thing (the state's, the start rows') goes `m` minutes back. Each watch here lives KEEP s: under the 3 min, as one of 2 min is
+		const logP = (w) => join(w.P, ".comm", "handoff", "app.log"), dateRows = (w, f) => writeFileSync(logP(w), readFileSync(logP(w), "utf8").replace(/"at":"([^"]+)"/g, (_, at) => `"at":"${iso(f(Date.parse(at)))}"`))
+		const startRow = (w) => spawnSync(process.execPath, [join(PKG, "bin", "ledger.mjs"), "record", "start", "--agent", "app", "--source", "startup", "--root", w.P, "--quiet"], { env: w.env, timeout: 10_000 })
+		const shift = (w, m) => { const s = getState(w), d = m * MIN; for (const e of Object.values(s.said)) { e.at -= d; if (e.goneSince) e.goneSince -= d } for (const u of Object.values(s.unseen)) u.since -= d; s.pass -= d; writeFileSync(stateP(w), JSON.stringify(s)); if (existsSync(logP(w))) dateRows(w, (t) => t - d) }
+		// the watches since have lived: seen off 3 min 30 by now, the last pass just done
+		const seenOff = (w) => { const s = getState(w); s.unseen = { app: { what: "norun", since: agoMs(3.5) } }; s.pass = Date.now() - 20_000; writeFileSync(stateP(w), JSON.stringify(s)) }
+		const records = (w) => Object.entries((getState(w) || {}).said || {}).filter(([k]) => k.startsWith("norun|app|")).map(([, e]) => e)
+		const sayOnce = async (label, before = null) => { const w = world(label, wcfg); w.asked("app", "leader", 60 * MIN); if (before) before(w); setState(w, { unseen: { app: { what: "norun", since: agoMs(4) } } }); return { w, r1: await w.run(EVERY) } }
+		// F2, the reviewer's minutes: said; 20 min later a watch that ends within 3 min; 15 min after that another; 4 min on. Control: the request closed instead - its record is still forgotten
+		const shortWatches = async (label, closeIt) => { const { w, r1 } = await sayOnce(label); if (closeIt) rmSync(join(w.P, ".comm", "asked", "app", "leader"))
+			shift(w, 20); const r2 = await w.run(EVERY), after20 = records(w); shift(w, 15); const r3 = await w.run(EVERY), after35 = records(w)
+			shift(w, 4); const s = getState(w); s.pass = Date.now() - 20_000; writeFileSync(stateP(w), JSON.stringify(s)); return { w, r1, r2, r3, r4: await w.run(EVERY), after20, after35 } }
+		// F3, the reviewer's minutes: said; the agent is opened, works and dies while NO watch runs; watches 4, 180 and 600 min later. Control: its only start is from BEFORE what was said
+		const unseenDeath = async (label, again) => { const { w, r1 } = await sayOnce(label, again ? null : (x) => { startRow(x); dateRows(x, () => agoMs(10)) })
+			if (again) { const pid = await w.agent("app", "busy", Date.now()); startRow(w); process.kill(pid, "SIGKILL"); for (let i = 0; i < 200 && existsSync(`/proc/${pid}`); i++) await sleep(10); rmSync(join(w.SESS, `${pid}.json`)) }
+			const rs = []; for (const m of [4, 180, 600]) { shift(w, m); seenOff(w); rs.push(await w.run(EVERY)) } return { w, r1, rs } }
+		// no start row at all: nothing on disk tells a new death from the old one
+		const unrecorded = async (label, hours) => { const { w, r1 } = await sayOnce(label); shift(w, hours * 60); seenOff(w); return { w, r1, r2: await w.run(EVERY) } }
+		// a start AFTER the first sighting: it ran in between, "not running since" begins again
+		const startedSinceSeen = async (label, rowAgo) => { const w = world(label, wcfg); w.asked("app", "leader", 60 * MIN); startRow(w); dateRows(w, () => agoMs(rowAgo)); setState(w, { unseen: { app: { what: "norun", since: agoMs(10) } } }); return { w, r: await w.run(EVERY), row: agoMs(rowAgo) } }
+		// the LAST start, of a log longer than the 16 KB read: old rows, then it is opened again, works and dies (a start row), and another tool writes a row after it. Then a row alone, no new start
+		const defectRow = (w) => spawnSync(process.execPath, [join(PKG, "bin", "ledger.mjs"), "record", "defect", "--agent", "app", "--ref", "R.md", "--authored-unknown", "--root", w.P, "--quiet"], { env: w.env, timeout: 10_000 })
+		const longLog = async () => { const { w, r1 } = await sayOnce("norunLongLog", (x) => { startRow(x); dateRows(x, () => agoMs(3 * 24 * 60)); const row = readFileSync(logP(x), "utf8"); writeFileSync(logP(x), row.repeat(Math.ceil(20_000 / row.length))) })
+			const bytes = statSync(logP(w)).size; shift(w, 10); startRow(w); defectRow(w); shift(w, 4); seenOff(w); const r2 = await w.run(EVERY)
+			shift(w, 10); defectRow(w); shift(w, 4); seenOff(w); return { w, r1, r2, r3: await w.run(EVERY), bytes, rows: readFileSync(logP(w), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).event) } }
+		const [long, rowAhead] = await Promise.all([longLog(), startedSinceSeen("norunStartRowAhead", -60)])
+		const [swOpen, swClosed, dUnseen, dOldStart, u13, u11, ranSince, ranBefore] = await Promise.all([shortWatches("norunShortWatches", false), shortWatches("norunShortWatchesClosed", true), unseenDeath("norunUnseenDeath", true), unseenDeath("norunStartBefore", false),
+			unrecorded("norunNoRow13h", 13), unrecorded("norunNoRow11h", 11), startedSinceSeen("norunStartedSinceSeen", 2), startedSinceSeen("norunStartedBeforeSeen", 20)])
 		const line = (x) => lines(x.r)[0] || ""
-		const ok = { aRequestFromANameOffTheRosterIsNobodys: kept(ghost.r), aRequestFromTheLeaderCounts: said(nr.r, "NOT RUNNING", "'app' has been seen not running since"), anAgentOnLeaveUntilAFutureDayIsNotJudgedEvenClosed: kept(leaveFuture.r), aLeaveInThePastIsNoLeave: said(leavePast.r, "NOT RUNNING"), theOldestRequestCounts: line(twoReq).includes(`a request from exp, leader has been open since ${hhmm(reqAt(twoReq.w))}`) && hhmm(reqAt(twoReq.w)) !== hhmm(reqAt(twoReq.w, "app", "exp")),
+		const ok = { aShortWatch20MinLaterDoesNotBeginToForgetIt: said(swOpen.r1, "NOT RUNNING") && kept(swOpen.r2) && swOpen.after20.length === 1 && !swOpen.after20[0].goneSince,
+			oneDeathSaidOnceThroughShortWatchesAndGaps: kept(swOpen.r3) && swOpen.after35.length === 1 && kept(swOpen.r4), aClosedRequestsRecordIsStillForgotten: said(swClosed.r1, "NOT RUNNING") && swClosed.after20.length === 1 && !!swClosed.after20[0].goneSince && swClosed.after35.length === 0,
+			aDeathNoWatchSawIsSaidOnce: said(dUnseen.r1, "NOT RUNNING") && said(dUnseen.rs[0], "NOT RUNNING") && kept(dUnseen.rs[1]) && kept(dUnseen.rs[2]), aStartBeforeWhatWasSaidIsNoNewDeath: said(dOldStart.r1, "NOT RUNNING") && dOldStart.rs.every(kept),
+			withNoStartRowItIsSaidAgainAfter12h: said(u13.r1, "NOT RUNNING") && said(u13.r2, "NOT RUNNING"), andNotBefore: said(u11.r1, "NOT RUNNING") && kept(u11.r2),
+			aStartSinceItWasSeenOffBeginsTheCountAgain: kept(ranSince.r) && (getState(ranSince.w).unseen.app || {}).since > ranSince.row, aStartBeforeItWasSeenOffDoesNot: said(ranBefore.r, "NOT RUNNING"),
+			theLogOfTheLongLegIsOver16KbAndEndsOnOtherRows: long.bytes > 16_384 && long.rows.slice(-3).join(" ") === "start defect defect", theLastStartOfALongLogIsTheOneRead: said(long.r1, "NOT RUNNING") && said(long.r2, "NOT RUNNING"), aRowThatIsNoStartIsNone: kept(long.r3),
+			aStartRowDatedAheadDoesNotHoldItBack: said(rowAhead.r, "NOT RUNNING"),
+			aRequestFromANameOffTheRosterIsNobodys: kept(ghost.r), aRequestFromTheLeaderCounts: said(nr.r, "NOT RUNNING", "'app' has been seen not running since"), anAgentOnLeaveUntilAFutureDayIsNotJudgedEvenClosed: kept(leaveFuture.r), aLeaveInThePastIsNoLeave: said(leavePast.r, "NOT RUNNING"), theOldestRequestCounts: line(twoReq).includes(`a request from exp, leader has been open since ${hhmm(reqAt(twoReq.w))}`) && hhmm(reqAt(twoReq.w)) !== hhmm(reqAt(twoReq.w, "app", "exp")),
 			notRunningSaysSinceWhenItWasSeenNotRunningAndTheRequestsHourAsTheRequests: line(nr).includes(`'app' has been seen not running since ${hhmm(nr.seed)}, and a request from leader has been open since ${hhmm(reqAt(nr.w))}`) && hhmm(nr.seed) !== hhmm(reqAt(nr.w)), notRunningSeen1MinuteIsNoCause: kept(nrYoung.r), notRunningFirstSightingIsNoCause: kept(nrNoSeed.r), notRunningWithNoRequestIsNothing: kept(nrNoReq.r),
 			aChiefsNotRunningKeepsOnlyItsOwnRequests: kept(chiefNorunOthers.r) && said(chiefNorunOwn.r, "NOT RUNNING", "'exp' has been seen not running since") && line(chiefNorunOwn).includes("a request from app has been open since"),
-			aNotRunningSaidByARunAndAged1hIsQuiet: said(nrAged1h.r1, "NOT RUNNING") && kept(nrAged1h.r2), aNotRunningSaidByARunAndAged3hIsSaidAgain: said(nrAged3h.r1, "NOT RUNNING") && said(nrAged3h.r2, "NOT RUNNING"),
+			aNotRunningSaidByARunAndAged1hIsQuiet: said(nrAged1h.r1, "NOT RUNNING") && kept(nrAged1h.r2), aNotRunningSaidByARunAndAged3hIsQuietToo: said(nrAged3h.r1, "NOT RUNNING") && kept(nrAged3h.r2),
+			aRequestClosedLeavesTheOtherSaid: said(closedOne.r1, "NOT RUNNING") && kept(closedOne.r2), aSecondAskerIsANewRequest: said(secondAsker.r1, "NOT RUNNING") && said(secondAsker.r2, "NOT RUNNING"),
 			aNewRequestAfterASaidOneIsSaidAtOnce: said(nrNewRequest.r1, "NOT RUNNING") && said(nrNewRequest.r2, "NOT RUNNING", "since"),
-			notRunningSaid1hAgoIsNotSaidAgain: kept(nr1h.r), notRunningSaid3hAgoIsSaidAgain: said(nr3h.r, "NOT RUNNING"), aNewRequestIsSaidAtOnce: said(nrOther.r, "NOT RUNNING"),
+			notRunningSaid1hAgoIsNotSaidAgain: kept(nr1h.r), notRunningSaid3hAgoIsNotSaidAgain: kept(nr3h.r), aNewRequestIsSaidAtOnce: said(nrOther.r, "NOT RUNNING"),
 			killedOpenedAndKilledAgainWithTheSameRequestIsSaidAgain: said(reopenedRed.r1, "NOT RUNNING") && said(reopenedRed.r3, "NOT RUNNING") && kept(reopenedRed.w.between), theSameWithNoWorkInBetweenIsNotSaidTwice: said(reopenedCtl.r1, "NOT RUNNING") && kept(reopenedCtl.r3),
 			anAgentSeenIdleBetweenTwoDeathsIsSeenRunningToo: reopenedIdle.w.had === true && reopenedIdle.w.goneAtOnce === true && said(reopenedIdle.r3, "NOT RUNNING") && kept(reopenedIdle.w.between),
 			aNotRunningRecordGoesAtOnceWhenTheAgentIsSeenRunning: reopenedRed.w.had === true && reopenedRed.w.goneAtOnce === true && reopenedCtl.w.had === true }
-		check("A183 a request counts only when its asker is on the roster, and a chief's watch keeps only the requests its own agent opened; an agent with a request open and no session for 3 minutes is NOT RUNNING, said at the slow pace, at once for a new request, and again when it died a second time after working",
-			Object.values(ok).every(Boolean), `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; ghost ${brief(ghost.r)}; notRunning ${brief(nr.r)} | ${brief(nrYoung.r)} | ${brief(nrNoSeed.r)} | ${brief(nrNoReq.r)}; chiefNorun ${brief(chiefNorunOthers.r)} / ${brief(chiefNorunOwn.r)}; slow ${[nr1h.r, nr3h.r, nrOther.r].map(brief).join(" / ")}; reopened ${[reopenedRed.r1, reopenedRed.w.between, reopenedRed.r3].map((x) => (x ? brief(x) : "-")).join(" / ")}; noWork ${[reopenedCtl.r1, reopenedCtl.r3].map(brief).join(" / ")}`)
+		check("A183 a request counts only when its asker is on the roster, and a chief's watch keeps only the requests its own agent opened; an agent with a request open and no session for 3 minutes is NOT RUNNING, said once for each open request, at once for a new request, and again when it died a second time after working - seen or not (the LAST start of its ledger, never a row dated ahead): never twice through short watches and gaps",
+			Object.values(ok).every(Boolean), `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; ghost ${brief(ghost.r)}; notRunning ${brief(nr.r)} | ${brief(nrYoung.r)} | ${brief(nrNoSeed.r)} | ${brief(nrNoReq.r)}; chiefNorun ${brief(chiefNorunOthers.r)} / ${brief(chiefNorunOwn.r)}; slow ${[nr1h.r, nr3h.r, nrOther.r].map(brief).join(" / ")}; reopened ${[reopenedRed.r1, reopenedRed.w.between, reopenedRed.r3].map((x) => (x ? brief(x) : "-")).join(" / ")}; noWork ${[reopenedCtl.r1, reopenedCtl.r3].map(brief).join(" / ")}; shortWatches (20, 15, 4 min apart) ${[swOpen.r1, swOpen.r2, swOpen.r3, swOpen.r4].map(brief).join(" / ")}; unseenDeath (4, 180, 600 min) ${[dUnseen.r1, ...dUnseen.rs].map(brief).join(" / ")}; startBefore ${dOldStart.rs.map(brief).join(" / ")}; noRow ${[u13.r2, u11.r2].map(brief).join(" / ")}; startedSince ${[ranSince.r, ranBefore.r].map(brief).join(" / ")}; longLog (${long.bytes} B) ${[long.r1, long.r2, long.r3].map(brief).join(" / ")}; rowAhead ${brief(rowAhead.r)}`)
 	}
 
 	// A184 — THE WATCH AND ITS SESSION: A WATCH WHOSE SESSION IS GONE WAKES NOBODY, AND SAYS SO (exit 5, NOTHING MARKED AS SAID); ITS FILE IS A DEAD ONE'S; A SESSION'S OWN SECOND WATCH IS TOLD; A SUB-SESSION IS REFUSED ──────
@@ -18100,7 +18215,9 @@ console.log(JSON.stringify(out))
 
 	// A186 — WHAT WAS SAID TO A SESSION THAT IS GONE IS SAID AGAIN, WHATEVER ITS PACE; TO THE SAME SESSION, OR ONE STILL ALIVE, IT IS NOT ──────────────────────────────────────────────────────────────────────────
 	// The state keeps the session (pid, start, boot) that heard the last wake. A watch of ANOTHER session, that one gone (or a zombie), drops EVERY record said in the last 12 hours, whatever its pace (a letter, a usage threshold, a not-running agent, a mail; a window
-	// RESET is the one exception, said in the README): they are said again, in one wake. ONE VARIABLE each: the session (the same one, another that lives, another that is gone, a zombie), the record's age (2 h). A relay types /clear in the SAME process: nothing is said again to the fresh context. (
+	// RESET is the one exception, said in the README): they are said again, in one wake. ONE VARIABLE each: the session (the same one, another that lives, another that is gone, a zombie), the record's age (2 h). A relay types /clear in the SAME process: nothing is said again to the fresh context,
+	// except who is NOT RUNNING - the runtime's record of the process then names a new session (CHECK-2 F3: the fresh leader had not been told), read at every pass: a watch running across the /clear
+	// tells the fresh context itself, once (CHECK-fix-3b B1); an id that cannot be read erases none (N1).
 	// The world's `run` is a new fake session each time (and says "the same" by forgetting `heard` unless `keepHeard`); `hosted` is one session that runs
 	// two commands in turn.
 	{
@@ -18119,15 +18236,484 @@ console.log(JSON.stringify(out))
 		// the session that heard is a ZOMBIE (killed, not yet reaped): gone as well; the control: a session that lives
 		const heardBy = async (label, zombie, recycled = false) => { const w = letterWorld(label), r1 = await w.run(EVERY, keep), st = getState(w), pid = zombie ? await zombiePid() : await w.agent("leader", "idle")
 			st.heard = { pid, start: Number(tickOf(pid)) + (recycled ? 1 : 0), boot: readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim() }; writeFileSync(stateP(w), JSON.stringify(st)); return { w, r1, r2: await w.run(EVERY, keep) } }
+		// one process whose watches run in turn; between two of them, or UNDER one, the runtime's record names another session (a /clear) or the same one
+		const context = async (w) => { const h = await hosted(w).ready(), pid = Number(readFileSync(join(h.d, "pid"), "utf8"))
+			// `sessionId` null: the record torn, as the runtime's own rewrite in place can leave it
+			const record = (sessionId) => { const t = JSON.stringify({ pid, procStart: tickOf(pid), status: "idle", statusUpdatedAt: Date.now(), sessionId: sessionId ?? "torn" }); writeFileSync(join(w.SESS, `${pid}.json`), sessionId === null ? t.slice(0, -8) : t) }
+			const seed = (more = {}) => { mkdirSync(join(w.P, ".comm", "watch"), { recursive: true }); writeFileSync(stateP(w), JSON.stringify({ said: {}, over: {}, floors: {}, ...getState(w), unseen: { app: { what: "norun", since: Date.now() - 4 * MIN } }, pass: Date.now() - 20_000, ...more })) }
+			const turn = async (k, sessionId, more = {}) => { record(sessionId); seed(more); const t = Date.now(); h.go(k, WATCH(w)); const r = await h.done(k); return { ...r, ms: Date.now() - t } }
+			// the /clear happens UNDER the watch: held at the end of its first pass, the record changes (and `move`: what else changes meanwhile), then it goes on
+			const crossed = async (k, before, after, move = () => {}) => { const nv = [], passes = () => { try { return readFileSync(join(w.P, "passes.log"), "utf8").split("\n").length - 1 } catch { return 0 } }, n = passes()
+				record(before); seed(); writeFileSync(join(w.P, "hold-on"), "x"); const t = Date.now(); h.go(k, WATCH(w))
+				await wait(nv, "its first pass", () => passes() > n); const running = !existsSync(join(h.d, `c${k}`)); record(after); move(); rmSync(join(w.P, "hold-on"), { force: true })
+				const r = await h.done(k); return { ...r, ms: Date.now() - t, held: running && !nv.length } }
+			return { h, pid, turn, crossed } }
+		const relayed = async (label, next, letter = false) => { const w = letter ? letterWorld(label) : world(label, { stuckMin: 5, keepAliveS: KEEP }); if (!letter) w.asked("app", "leader", 60 * MIN)
+			const c = await context(w); return { w, r1: await c.turn(1, "one"), r2: await c.turn(2, next) } }
+		const crossWorld = (label, cfg) => { const w = world(label, cfg); w.counting(); w.asked("app", "leader", 60 * MIN); return w }
+		const quietCfg = { memoryMb: 1, keepAliveS: HELD }, onCfg = { stuckMin: 5, ...quietCfg }, endCfg = { stuckMin: 5, memoryMb: 1, keepAliveS: KEEP }
+		// the reviewer's order (Q4): context one starts the watch, /clear, the watch says NOT RUNNING (its first pass does not judge the agents: "stuckMin" comes on under it), context two starts its own
+		const crossFirst = async () => { const w = crossWorld("heardCrossFirst", quietCfg), c = await context(w), r1 = await c.crossed(1, "one", "two", () => w.cfg(onCfg)); w.cfg(endCfg); return { w, r1, r2: await c.turn(2, "two") } }
+		// said to context one BEFORE the /clear: the watch that crosses it says it once more, to context two, whose own watch is quiet
+		const crossSaid = async () => { const w = crossWorld("heardCrossSaid", endCfg), c = await context(w), r1 = await c.turn(1, "one"); w.cfg(onCfg); const r2 = await c.crossed(2, "one", "two"); w.cfg(endCfg); return { w, r1, r2, r3: await c.turn(3, "two") } }
+		// a record torn for one watch (its start and its pass), then readable with a new id: the id it was heard under is still there
+		const torn = async () => { const w = world("heardTorn", { stuckMin: 5, keepAliveS: KEEP }); w.asked("app", "leader", 60 * MIN); const c = await context(w); return { w, r1: await c.turn(1, "one"), r2: await c.turn(2, null), r3: await c.turn(3, "two") } }
+		// `heard` names ANOTHER process, alive, under another id (two sessions of one agent): nothing is said again
+		const otherLive = async () => { const w = world("heardOtherContext", { stuckMin: 5, keepAliveS: KEEP }); w.asked("app", "leader", 60 * MIN); const c = await context(w), r1 = await c.turn(1, "two"), pid = await w.agent("leader", "idle")
+			return { w, r1, r2: await c.turn(2, "two", { heard: { pid, start: Number(tickOf(pid)), boot: readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim(), id: "one" } }) } }
+		const [cl, clSame, clLetter] = await Promise.all([relayed("heardCleared", "two"), relayed("heardNotCleared", "one"), relayed("heardClearedLetter", "two", true)])
+		const [cf, cs, tn, ol] = await Promise.all([crossFirst(), crossSaid(), torn(), otherLive()])
 		const [g, o, o9, sm, al, sl, mg, ug, zh, zl, rc] = await Promise.all([gone(), aged(13)(), aged(9)(), same(), alive(), slow(), mailGone(), usageGone(), heardBy("heardZombie", true), heardBy("heardLiveOther", false), heardBy("heardRecycledPid", false, true)])
 		const ok = { aLetterSaidToASessionThatIsGoneIsSaidAgain: said(g.r1, "LETTER", "L.md") && said(g.r2, "LETTER", "L.md"), theStateKeepsTheSessionThatHeard: !!g.s1.heard && !!getState(g.w).heard && g.s1.heard.pid !== getState(g.w).heard.pid && Number.isFinite(g.s1.heard.start) && typeof g.s1.heard.boot === "string",
 			aRecordOver12hOldIsNotSaidAgain: said(o.r1, "LETTER") && kept(o.r2), aRecordSaid9hAgoToASessionThatIsGoneIsSaidAgain: said(o9.r1, "LETTER") && said(o9.r2, "LETTER"), aSessionWhoseNumberAnotherProcessTookIsGone: said(rc.r1, "LETTER") && said(rc.r2, "LETTER"), toTheSameSessionItIsNotSaidAgain: said(sm.r1, "LETTER") && kept(sm.r2), toAnotherSessionThatLivesItIsNotSaidAgain: said(al.r1, "LETTER") && kept(al.r2),
-			aSlowRecordIsSaidAgainToo: said(sl.r1, "NOT RUNNING") && said(sl.r2, "NOT RUNNING"), aRecordOfTheRepeatPaceIsSaidAgainToo: said(mg.r1, "MAIL") && said(mg.r2, "MAIL"),
-				aUsageThresholdIsSaidAgainToo: said(ug.r1, "USAGE") && said(ug.r2, "USAGE"), aSessionThatHeardAndIsAZombieIsGone: said(zh.r1, "LETTER") && said(zh.r2, "LETTER"), theSameWithAnotherSessionThatLivesIsNot: said(zl.r1, "LETTER") && kept(zl.r2) }
-		check("A186 what was said to a session that is gone (or a zombie), at whatever pace, is said again by the next session's watch; to the same session, to one that lives, or a record over 12 hours old, it is not",
-			Object.values(ok).every(Boolean), `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; gone ${brief(g.r1)} / ${brief(g.r2)}; old ${brief(o.r2)}; 9h ${brief(o9.r2)}; recycled ${brief(rc.r2)}; same ${brief(sm.r1)} / ${brief(sm.r2)}; alive ${brief(al.r2)}; slow ${brief(sl.r1)} / ${brief(sl.r2)}; mail ${brief(mg.r2)}; usage ${brief(ug.r2)}; zombie ${brief(zh.r2)}; live ${brief(zl.r2)}`)
+			aNotRunningRecordIsSaidAgainToo: said(sl.r1, "NOT RUNNING") && said(sl.r2, "NOT RUNNING"), aRecordOfTheRepeatPaceIsSaidAgainToo: said(mg.r1, "MAIL") && said(mg.r2, "MAIL"),
+				aUsageThresholdIsSaidAgainToo: said(ug.r1, "USAGE") && said(ug.r2, "USAGE"), aSessionThatHeardAndIsAZombieIsGone: said(zh.r1, "LETTER") && said(zh.r2, "LETTER"), theSameWithAnotherSessionThatLivesIsNot: said(zl.r1, "LETTER") && kept(zl.r2),
+				whoIsNotRunningIsSaidToTheContextAClearMade: said(cl.r1, "NOT RUNNING") && said(cl.r2, "NOT RUNNING"), toTheSameContextItIsNotSaidAgain: said(clSame.r1, "NOT RUNNING") && kept(clSame.r2), aLetterIsNotSaidAgainAfterAClear: said(clLetter.r1, "LETTER") && kept(clLetter.r2),
+				aClearUnderARunningWatchIsSaidOnceInAll: cf.r1.held && said(cf.r1, "NOT RUNNING") && kept(cf.r2), saidBeforeTheClearTheCrossingWatchSaysItOnceMore: said(cs.r1, "NOT RUNNING") && cs.r2.held && said(cs.r2, "NOT RUNNING") && kept(cs.r3),
+				anIdThatCannotBeReadErasesNothing: said(tn.r1, "NOT RUNNING") && kept(tn.r2) && said(tn.r3, "NOT RUNNING"), anotherLiveProcessUnderAnotherIdIsNoClear: said(ol.r1, "NOT RUNNING") && kept(ol.r2) }
+		check("A186 what was said to a session that is gone (or a zombie), at whatever pace, is said again by the next session's watch; to the same session, to one that lives, or a record over 12 hours old, it is not; after a /clear, between two watches or under a running one, who is not running is said once to the new context and only that - an id that cannot be read, and another live process, drop nothing",
+			Object.values(ok).every(Boolean), `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; gone ${brief(g.r1)} / ${brief(g.r2)}; old ${brief(o.r2)}; 9h ${brief(o9.r2)}; recycled ${brief(rc.r2)}; same ${brief(sm.r1)} / ${brief(sm.r2)}; alive ${brief(al.r2)}; slow ${brief(sl.r1)} / ${brief(sl.r2)}; mail ${brief(mg.r2)}; usage ${brief(ug.r2)}; zombie ${brief(zh.r2)}; live ${brief(zl.r2)}; cleared ${brief(cl.r1)} / ${brief(cl.r2)}; same context ${brief(clSame.r2)}; cleared letter ${brief(clLetter.r2)}; crossing ${[cf.r1, cf.r2].map(brief).join(" / ")}; said then crossing ${[cs.r1, cs.r2, cs.r3].map(brief).join(" / ")}; torn ${[tn.r1, tn.r2, tn.r3].map(brief).join(" / ")}; other live ${[ol.r1, ol.r2].map(brief).join(" / ")}`)
 	}
 
+	clean171()   // now, not at the exit: its stand-in sessions live 120 s, and some 90 Node processes of earlier arms stood under A195 when the suite met its 2 GB (12-25)
+}
+
+// A187 — A ROW CLAUDE CODE SHOWS AND OPENS NO TURN FOR DECIDES NOTHING (`FINDINGS.md#notice-no-turn`). Work, 2026-12-24: the last row of an expert's transcript was the
+// notice of an agent "waiting on its own background work"; it read busy and nothing rang that expert, 35 min and then 29 min. The runtime marks such a row
+// `queueTranscriptOnly`. ONE VARIABLE each, on the same notice: the mark (shown), the turn's origin instead of it (opened: still busy), neither (a version that
+// writes no mark: busy, as before). And the two readers of the same rows: the ring's (readTurn, which must not call it "a prompt") and the armed relay's or close's.
+{
+	const wake = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href)
+	const at = new Date(Date.now() - 5000).toISOString()
+	const NOTICE = '<task-notification>\n<summary>Agent "x" is waiting on its own background work</summary>\n</task-notification>'
+	const note = (extra) => ({ type: "user", timestamp: at, message: { role: "user", content: NOTICE }, promptSource: "system", rowSource: "recorded", ...extra })
+	const shown = note({ queueTranscriptOnly: true }), opened = note({ turnOrigin: "task_notification" }), unmarked = note({})
+	const U = (text) => ({ type: "user", timestamp: at, message: { role: "user", content: text } })
+	const TR = () => ({ type: "user", timestamp: at, message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] } })
+	const A = (stop) => ({ type: "assistant", timestamp: at, message: { role: "assistant", model: "claude-opus-5", stop_reason: stop, content: [{ type: stop === "tool_use" ? "tool_use" : "text", text: "x" }] } })
+	const S = (subtype) => ({ type: "system", subtype, timestamp: at })
+	const closed = [U("do it"), A("tool_use"), TR(), A("end_turn"), S("stop_hook_summary"), S("turn_duration")]
+	const state = (rows) => wake.turnState(rows).state
+	const dirN = mkdtempSync(join(tmpdir(), "comm-attack-notice-"))
+	atExit(() => { try { rmSync(dirN, { recursive: true, force: true }) } catch {} })
+	writeFileSync(join(dirN, "t.jsonl"), [...closed, shown].map((r) => JSON.stringify(r)).join("\n") + "\n")
+	const read = wake.readTurn(1, () => ({ ok: true, transcript: join(dirN, "t.jsonl") }))
+	const armed = (rows) => wake.sinceArming(rows)
+	const ok = {
+		shownAtRestIsIdle: state([...closed, shown]) === "idle" && state([...closed, shown, shown]) === "idle",
+		openedATurnIsBusy: state([...closed, opened]) === "busy",
+		unmarkedIsBusyAsBefore: state([...closed, unmarked]) === "busy",
+		midTurnTheRowBeforeDecides: state([U("do it"), A("tool_use"), TR(), shown]) === "busy",
+		theRingReadsTheTurnClosed: read.state === "idle" && /the turn closed/.test(read.why) && !/a prompt/.test(read.why),
+		anArmedActionIsNotCancelledByIt: armed([TR(), A("end_turn"), S("turn_duration"), shown]).ended === true && armed([TR(), shown, A("end_turn"), S("turn_duration")]).ended === true,
+		aNoticeThatOpensATurnStillCancels: /a new turn/.test(armed([TR(), A("end_turn"), S("turn_duration"), opened]).cancel || ""),
+	}
+	check("A187 a row Claude Code shows and opens no turn for decides nothing: the row before it does, for the ring and for an armed relay or close",
+		Object.values(ok).every(Boolean), Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ") + `; read ${read.state}: ${read.why}`)
+}
+
+// A188 — THE HOOK AFTER A TOOL CALL RINGS FOR A MESSAGE NOBODY HAS LOOKED AT, HOWEVER OLD (`FINDINGS.md#looked-mark`). Work, 2026-12-24: two messages sent by a
+// command that went on 20 s were over the 5 s the hook looked back, and nothing rang until the sender's own Stop. A RECORDER stands in for the installed
+// wake.mjs, so this measures what the hook decided (no window, nothing typed): it exits as told, or kills the hook that ran it. ONE VARIABLE per leg. Each leg counts
+// from the look before it, but a defect that changes the mark or the kept try changes the later looks too: the FIRST false leg names it.
+{
+	const r = mkdtempSync(join(tmpdir(), "comm-attack-looked-"))
+	atExit(() => { try { rmSync(r, { recursive: true, force: true }) } catch {} })
+	mkdirSync(join(r, ".comm"), { recursive: true })
+	mkdirSync(join(r, "db"), { recursive: true })
+	writeFileSync(join(r, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", db: "db" } }))
+	execFileSync("node", [join(PKG, "install.mjs"), r], { stdio: "pipe" })
+	writeFileSync(join(r, "db", "BRIEF.md"), "go\n")
+	const calls = join(r, "calls"), mode = join(r, "mode"), mark = join(r, ".comm", "wake", "looked"), inbox = join(r, ".comm", "inbox", "db")
+	writeFileSync(join(r, ".comm", "bin", "wake.mjs"), `import { appendFileSync, readFileSync, writeFileSync } from "node:fs"\nappendFileSync(${JSON.stringify(calls)}, "x")\n` +
+		`let m = ""\ntry { m = readFileSync(${JSON.stringify(mode)}, "utf8") } catch {}\nif (m === "kill") process.kill(process.ppid, "SIGKILL")\nif (m === "drop") writeFileSync(${JSON.stringify(join(inbox, "zz-landed.json"))}, "{}")\nprocess.exit(m === "fail" ? 2 : 0)\n`)
+	const rung = () => { try { return readFileSync(calls, "utf8").length } catch { return 0 } }
+	const env = { ...process.env }; delete env.CLAUDE_COMM_AGENT
+	const marked = () => { try { return JSON.parse(readFileSync(mark, "utf8")) } catch { return [] } }
+	// the leader's hook, or `who`'s: db's own stub, as its sessions and their sub-agents run it
+	const hook = (who = "", extra = {}) => { const x = spawnSync(process.execPath, [join(r, who, ".claude", "comm-hook.mjs"), "post-tool"], { cwd: join(r, who), encoding: "utf8", timeout: 20_000,
+		env: { ...env, ...extra }, input: JSON.stringify({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "x" } }) }); return { status: x.status, signal: x.signal, n: rung() } }
+	// a send, then the command goes on: the file is `ago` seconds old when the hook first looks
+	const send = (ago) => {
+		const before = new Set(existsSync(inbox) ? readdirSync(inbox) : [])
+		const x = spawnSync(process.execPath, [join(r, ".comm", "bin", "comm.mjs"), "send", "db", "--ref", "BRIEF.md", "--note", "a188"], { cwd: r, encoding: "utf8", env })
+		const added = (existsSync(inbox) ? readdirSync(inbox) : []).filter((f) => f.endsWith(".json") && !before.has(f))
+		if (ago) for (const f of added) { const t = new Date(Date.now() - ago * 1000); utimesSync(join(inbox, f), t, t) }
+		return x.status === 0 && added.length === 1
+	}
+	const tried = join(r, ".comm", "wake", "tried"), wakeDir = join(r, ".comm", "wake")
+	// the kept failure, `ms` old (negative: a time in the future)
+	const aged = (ms) => { try { const t = JSON.parse(readFileSync(tried, "utf8")); for (const k of Object.keys(t)) if (typeof t[k] === "number") t[k] = Date.now() - ms; writeFileSync(tried, JSON.stringify(t)) } catch {} }
+	// `agentOf`, where only `whoami` can say (two agents of one folder), asked of a stand-in bus: it answers, or never does
+	const named = (body) => {
+		const fake = join(r, "whoami-stand-in.mjs")
+		writeFileSync(fake, body + "\n")
+		const ask = `const m = await import(${JSON.stringify(pathToFileURL(join(PKG, "bin", "relay-due.mjs")).href)}); console.log(JSON.stringify(m.agentOf(${JSON.stringify({ root: r, cfg: { agents: { a: "db", b: "db" } }, agentRoot: join(r, "db"), bus: fake })})))`
+		return spawnSync(process.execPath, ["--input-type=module", "-e", ask], { encoding: "utf8", env, timeout: 12000 }).stdout.trim()
+	}
+	const first = hook(), madeMark = existsSync(mark)
+	const sent1 = send(7), late = hook(), again = hook()
+	// a wake that fails (F2)
+	writeFileSync(mode, "fail")
+	const sent2 = send(7), failed = hook(), held = hook(), held2 = hook()
+	const sent2b = send(7), newName = hook(), newHeld = hook()
+	aged(61_000); const expired = hook()
+	aged(-3_600_000); const future = hook()
+	writeFileSync(mode, "")
+	aged(61_000); const healed = hook(), healedQuiet = hook()
+	// a hook killed while its wake runs
+	writeFileSync(mode, "kill")
+	const sent6 = send(7), killed = hook()
+	writeFileSync(mode, "")
+	const afterKill = hook()
+	aged(61_000); const later = hook(), quiet = hook()
+	mkdirSync(wakeDir, { recursive: true })   // a hook that records no look must redden its own leg, not throw here
+	writeFileSync(mark, "{")
+	const garbled = hook(), mended = hook()
+	// nothing can be kept: .comm/wake not writable
+	chmodSync(wakeDir, 0o500)
+	const sent7 = send(7), roOld = hook(), sent8 = send(0), roNew = hook()
+	chmodSync(wakeDir, 0o755)
+	const rwAgain = hook(), rwQuiet = hook()
+	// a message that lands while the wake runs was not rung for: the next call rings (F3)
+	writeFileSync(mode, "drop")
+	const sent9 = send(7), dropping = hook()
+	writeFileSync(mode, "")
+	const afterDrop = hook(), dropQuiet = hook()
+	rmSync(mark, { force: true })
+	for (const f of readdirSync(inbox)) { const t = new Date(Date.now() - 60_000); utimesSync(join(inbox, f), t, t) }
+	const noMarkOld = hook(), baseline = existsSync(mark)
+	rmSync(mark, { force: true })
+	const sent3 = send(0), noMarkNew = hook()
+	// F1: the recipient's own session looks first (its sub-agent calls a tool before the sender's hook); declared or not
+	const sent4 = send(7), name4 = () => marked().filter((n) => n.startsWith("db/")).length, had = name4()
+	const ownLook = hook("db"), ownDeclared = hook("db", { CLAUDE_COMM_AGENT: "db" }), ownRecorded = name4() - had, theirs = hook(), theirRecorded = name4() - had
+	// a session that declares itself off the bus is nobody: it rings for every inbox, this folder's too
+	const sent5 = send(7), offBus = hook("db", { CLAUDE_COMM_AGENT: "none" })
+	// F5: mail waits in BOTH inboxes and wake fails; db's hook and the leader's in turn, twice. Each tries the other's inbox once. db's goes first: a kept try that
+	// held its OWN inbox too would then hold the leader's ring for db's message.
+	writeFileSync(mode, "fail")
+	const sent10 = send(7)
+	const back = spawnSync(process.execPath, [join(r, ".comm", "bin", "comm.mjs"), "send", "leader", "--ref", "BRIEF.md", "--note", "a188 back"], { cwd: join(r, "db"), encoding: "utf8", env }).status === 0
+	const dbTries = hook("db"), leaderTries = hook(), dbAgain = hook("db"), leaderAgain = hook()
+	const rang = (x, since) => x.n - since.n
+	const ok = {
+		sends: sent1 && sent2 && sent2b && sent6 && sent7 && sent8 && sent9 && sent3 && sent4 && sent5 && sent10 && back,
+		aLookWithNothingWaitingRingsNothingAndIsRecorded: first.status === 0 && first.n === 0 && madeMark,
+		aMessage7sOldAtTheFirstLookRings: rang(late, first) === 1,
+		whatALookSawIsNotRungAgain: rang(again, late) === 0,
+		threeCallsAfterAFailedWakeCostOne: rang(failed, again) === 1 && rang(held2, failed) === 0 && rang(held, failed) === 0,
+		aNewNameRingsInsideTheMinute: rang(newName, held2) === 1 && rang(newHeld, newName) === 0,
+		afterTheMinuteItRingsAgain: rang(expired, newHeld) === 1,
+		aTimeInTheFutureIsExpired: rang(future, expired) === 1,
+		aWakeThatFailedIsNoLook: rang(healed, future) === 1 && rang(healedQuiet, healed) === 0,
+		aHookKilledDuringItsWakeIsNoLookAndCountsAsAFailure: killed.signal === "SIGKILL" && rang(killed, healedQuiet) === 1 && rang(afterKill, killed) === 0 && rang(later, afterKill) === 1 && rang(quiet, later) === 0,
+		anUnreadableMarkRingsAndIsMended: rang(garbled, quiet) === 1 && rang(mended, garbled) === 0,
+		whereNothingIsKeptOnlyAFreshMessageRings: rang(roOld, mended) === 0 && rang(roNew, roOld) === 1 && rang(rwAgain, roNew) === 1 && rang(rwQuiet, rwAgain) === 0,
+		aMessageThatLandsDuringTheWakeRingsNext: rang(dropping, rwQuiet) === 1 && rang(afterDrop, dropping) === 1 && rang(dropQuiet, afterDrop) === 0,
+		withNoMarkAnOldMessageIsNotRung: rang(noMarkOld, dropQuiet) === 0 && baseline,
+		withNoMarkAFreshOneIs: rang(noMarkNew, noMarkOld) === 1,
+		theRecipientsOwnLookRingsAndRecordsNothing: rang(ownLook, noMarkNew) === 0 && rang(ownDeclared, ownLook) === 0 && ownRecorded === 0,
+		andTheSendersHookStillRings: rang(theirs, ownDeclared) === 1 && theirRecorded === 1,
+		aSessionOffTheBusIsNobody: rang(offBus, theirs) === 1,
+		whoamiAnswersTwoAgentsOfOneFolder: named("process.stdout.write('a')") === "\"a\"",
+		whoamiThatNeverAnswersIsGivenUpAsNobody: named("setTimeout(() => {}, 30000)") === "null",
+		whereMailWaitsForTwoEachIsTriedOnce: rang(dbTries, offBus) === 1 && rang(leaderTries, dbTries) === 1 && rang(dbAgain, leaderTries) === 0 && rang(leaderAgain, dbAgain) === 0,
+	}
+	check("A188 the hook after a tool call rings for a message no hook has looked at, however long the send's command ran, and a look that did not finish is none",
+		Object.values(ok).every(Boolean), Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ") +
+		`; rings ${[first, late, again, failed, held, held2, newName, newHeld, expired, future, healed, healedQuiet, killed, afterKill, later, quiet, garbled, mended, roOld, roNew, rwAgain, rwQuiet, dropping, afterDrop, dropQuiet, noMarkOld, noMarkNew, ownLook, ownDeclared, theirs, offBus, dbTries, leaderTries, dbAgain, leaderAgain].map((x) => x.n).join(" ")}`)
+}
+
+// A189 — A SESSION A SESSION STARTED HAS NO WINDOW OF ITS OWN (`FINDINGS.md#nested-window`). `resolveWindow` walked up through another `claude`, so a `claude -p` started
+// from an agent's Bash call resolved to that agent's window and its bell was typed there (the review of 2026-12-24). Real processes, a made-up window list: a shell, then a
+// `claude` or a node that is not one (the ONE VARIABLE), then the session asked about. A `claude` ABOVE the window's shell is not between, and must not refuse.
+{
+	const wake = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href)
+	const d = mkdtempSync(join(tmpdir(), "comm-attack-nested-"))
+	const fake = join(d, "claude")
+	symlinkSync(process.execPath, fake)
+	const tops = []
+	const clean189 = () => { for (const k of tops.splice(0)) try { process.kill(-k.pid, "SIGKILL") } catch {} try { rmSync(d, { recursive: true, force: true }) } catch {} }
+	atExit(clean189)
+	const tree = (tag, mid, above) => {
+		const at = (f) => join(d, `${tag}.${f}`)
+		writeFileSync(at("cjs"), `const fs = require("node:fs")\nfs.writeFileSync(${JSON.stringify(at("shell"))}, String(process.ppid))\n` +
+			`require("node:child_process").spawnSync(${JSON.stringify(fake)}, ["-e", ${JSON.stringify(`require("node:fs").writeFileSync(${JSON.stringify(at("inner"))}, process.pid + " " + process.ppid); setTimeout(() => {}, 30000)`)}])\n`)
+		const sh = ["/bin/sh", ["-c", '"$0" "$1"; :', mid, at("cjs")]]
+		const [file, args] = above ? [fake, ["-e", `require("node:child_process").spawnSync(...${JSON.stringify(sh)})`]] : sh
+		tops.push(spawn(file, args, { detached: true, stdio: "ignore" }))
+		for (const until = Date.now() + 10_000; Date.now() < until; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)) {
+			try {
+				const [inner, parent] = readFileSync(at("inner"), "utf8").split(" ").map(Number), shell = Number(readFileSync(at("shell"), "utf8"))
+				if (inner && parent && shell) return { inner, mid: parent, shell }
+			} catch {}
+		}
+		return null
+	}
+	const two = tree("two", fake, false), one = tree("one", process.execPath, false), over = tree("over", process.execPath, true)
+	const ask = (t, pid, fg = []) => wake.resolveWindow(pid, [{ sock: "/tmp/kitty-attack", id: 7, shellPid: t.shell, fg }])
+	const up = !!(two && one && over)
+	const r = up ? { nested: ask(two, two.inner), listed: ask(two, two.inner, [two.inner]), outer: ask(two, two.mid), alone: ask(one, one.inner), aloneListed: ask(one, one.inner, [one.inner]), above: ask(over, over.inner),
+		// the window's own process IS a `claude`, as launch.mjs opens one: the same tree, `mid` as the window's process
+		underIt: ask({ ...two, shell: two.mid }, two.inner), itself: ask({ ...two, shell: two.mid }, two.mid) } : {}
+	const ok = {
+		theTreesStarted: up,
+		behindAnotherSessionItIsRefused: up && !r.nested.ok && r.nested.behind === two.mid && /is running INSIDE window 7 behind another claude session/.test(r.nested.why),
+		evenListedInTheForeground: up && !r.listed.ok && r.listed.behind === two.mid,
+		theOneThatStartedItResolves: up && r.outer.ok && r.outer.how === "ancestor of the window's shell",
+		theSameTreeWithoutTheOtherResolves: up && r.alone.ok && r.aloneListed.ok && r.aloneListed.how === "foreground process",
+		aClaudeAboveTheShellIsNotBetween: up && r.above.ok,
+		underAWindowWhoseProcessIsAClaudeItIsRefused: up && !r.underIt.ok && r.underIt.behind === two.mid,
+		andThatWindowsOwnSessionResolves: up && r.itself.ok,
+	}
+	check("A189 a session started by another session is in no window of its own: a second claude below the window's shell refuses, and says so",
+		Object.values(ok).every(Boolean), Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ") + (up ? `; ${r.nested.why || "resolved"}` : ""))
+	clean189()
+}
+
+// A195 — A REFUSED RELAY WAKES ITS OWN AGENT, AND A RED GUARD IS READ ONCE MORE (work's letter 260). Measured in a field: the guard red for a colleague's line not yet committed, 8 s
+// later green; refused, nothing typed, the owner told, and the session idle until somebody looked. No window: a kitten that draws the input box and takes what is typed into it, a
+// fake session (an orphan named claude, its registry entry) per scenario, each in a project of its own, the bus installed. ONE VARIABLE from a control each: `green` the guard's
+// file is back 3 s after the first red read (relayed), `red` never (refused once, its letter and its ring), both for the leader AND an expert; `turn` a turn taken during the wait
+// (cancelled, nobody woken); `woke3` three wakes within the hour in the record before (not woken), `wokeOld` one of them two hours old and `wokeRelayed` a relay since (woken);
+// `busy` mid-turn at its refusal (its Stop says it, no letter); `typed` somebody's words in the box (the letter never carries them). A second Stop after the letter says nothing.
+// Its correction (CHECK-2): `redCold` a cold, big agent in "freshRestart" is rung with the ordinary doorbell, by the relay and by a colleague's send, never cleared - `coldPlain`, the same
+// agent with an ordinary letter, is; `noWindow` kitty answers nothing at the ring (one ring is left looking, it rings later); `waitGreen` a guard red after a wait for the box, green 3 s
+// later; `noClear` a refusal while the relay holds the keyboard; `gone` the session exits at the /clear (no letter); `turnClosed` a turn taken and ENDED during the wait (letter and ring),
+// `turn` one still running (its Stop says it); `rearmed` another arming's record stands there once the ring lands; `stopFirst` its Stop told it while the owner was being told; `woke2` the third letter says it is the last; its printed `dismiss` runs from the expert's folder and takes that letter alone.
+// NO REAL WINDOW: this arm RINGS. Each world's kitten stands first on its PATH and answers that world alone; behind it, for the whole block, window tools that log and fail - whatever
+// loses its world's PATH reaches those, never the owner's, and their log stays empty (the control: one call made here is in it).
+{
+	const r195 = mkdtempSync(join(tmpdir(), "comm-attack-refused-")), nap195 = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+	const mine195 = () => readdirSync("/proc").filter((d) => /^\d+$/.test(d)).map(Number).filter((p) => { try { return p !== process.pid && readFileSync(`/proc/${p}/cmdline`, "utf8").includes(r195) } catch { return false } })
+	atExit(() => { for (const p of mine195()) try { process.kill(p, "SIGKILL") } catch {} try { rmSync(r195, { recursive: true, force: true }) } catch {} })
+	let ksock = null
+	try { ksock = readdirSync("/tmp").filter((f) => /^kitty-\d+$/.test(f)).map((f) => `/tmp/${f}`)[0] || null } catch {}
+	const reg195 = await import(pathToFileURL(join(PKG, "bin", "session-registry.mjs")).href)
+	const wk195 = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href)
+	const block195 = join(r195, "blocked"), blockLog = join(r195, "blocked.log"), path0_195 = process.env.PATH
+	mkdirSync(block195)
+	for (const t of ["kitten", "kitty", "notify-send", "systemd-run"]) writeFileSync(join(block195, t), `#!/bin/sh\nprintf '%s %s\\n' ${t} "$*" >> '${blockLog}'\nexit 1\n`, { mode: 0o755 })
+	process.env.PATH = `${block195}${delimiter}${path0_195}`
+	atExit(() => { process.env.PATH = path0_195 })
+	spawnSync("kitten", ["control-195"])
+	const fake195 = join(r195, "claude")
+	symlinkSync(process.execPath, fake195)
+	// the fake kitten: `ls` lists this world's one window, `get-text` draws its box, `send-text` types into it; Enter submits - /clear moves the registry to a new transcript (`stuck`:
+	// it does not, and a turn starts), anything else is a user row in the transcript the registry names. Any other socket: exit 1.
+	function kitten195() {
+		const fs = require("fs"), a = process.argv.slice(2), D = process.argv[1].replace(/\/fakebin\/kitten$/, ""), w = JSON.parse(fs.readFileSync(D + "/win.json", "utf8"))
+		if (a[2] !== "unix:" + w.sock) process.exit(1)
+		if (a[3] === "ls") { if (fs.existsSync(D + "/deaf")) process.exit(1); process.stdout.write(fs.readFileSync(D + "/ls.json", "utf8")); process.exit(0) }
+		const rule = "\x1b[38:2:136:136:136m" + "─".repeat(60) + "\x1b[39m"
+		if (a[3] === "get-text") { process.stdout.write("\r\n\r\n" + rule + "\r\n\x1b[m❯ " + (w.line || "\x1b[22;2mTry \"fake\"\x1b[22m") + "\r\n" + rule + "\r\n  ⏵⏵ fake session\r\n"); process.exit(0) }
+		if (a[3] !== "send-text") process.exit(1)
+		const t = a[a.length - 1]
+		fs.appendFileSync(D + "/keys", t)
+		if (t !== "\r") w.line = t === "\x15" ? "" : w.line + t
+		else {
+			const entry = JSON.parse(fs.readFileSync(w.reg, "utf8")), row = (content) => JSON.stringify({ type: "user", timestamp: new Date().toISOString(), message: { role: "user", content } }) + "\n"
+			if (w.line === "/clear" && w.die) process.kill(entry.pid, "SIGKILL")
+			else if (w.line === "/clear" && w.swallow) {}
+			else if (w.line === "/clear" && !w.stuck) fs.writeFileSync(w.reg, JSON.stringify({ ...entry, transcript: w.tx2, source: "clear" }))
+			else {
+				fs.appendFileSync(entry.transcript, row(w.line))
+				if (w.rearm) fs.writeFileSync(w.rearm, JSON.stringify({ ...JSON.parse(fs.readFileSync(w.rearm, "utf8")), armed_at: "another arming" }))
+			}
+			w.line = ""
+		}
+		fs.writeFileSync(D + "/win.json", JSON.stringify(w))
+	}
+	function session195() {
+		const fs = require("fs"), { spawnSync } = require("child_process"), D = process.argv[2]
+		fs.writeFileSync(D + "/ready", String(process.pid))
+		setInterval(() => {
+			if (!fs.existsSync(D + "/job")) return
+			const j = JSON.parse(fs.readFileSync(D + "/job", "utf8"))
+			fs.unlinkSync(D + "/job")
+			const r = spawnSync(j.argv[0], j.argv.slice(1), { cwd: j.cwd, env: j.env, encoding: "utf8", timeout: 60000 })
+			fs.writeFileSync(D + "/out.tmp", JSON.stringify({ s: r.status, o: r.stdout, e: r.stderr }))
+			fs.renameSync(D + "/out.tmp", D + "/out")
+		}, 50)
+		setTimeout(() => process.exit(0), 300000)
+	}
+	writeFileSync(join(r195, "session.cjs"), `(${session195.toString()})()\n`)
+	const SECRET = "words-of-somebody-195", SAY = "read HANDOFF.md, then go on 195"
+	const stamp = (ms) => new Date(Date.now() - ms).toISOString()
+	const readJ = (p) => { try { return JSON.parse(readFileSync(p, "utf8")) } catch { return {} } }
+	const txt = (p) => { try { return readFileSync(p, "utf8") } catch { return "" } }
+	const row195 = (p, r) => appendFileSync(p, JSON.stringify({ timestamp: new Date().toISOString(), ...r }) + "\n")
+	const SC195 = { greenLeader: "leader", greenApp: "app", redLeader: "leader", redApp: "app", turn: "app", woke3: "app", wokeOld: "app", wokeRelayed: "app", busy: "app", typed: "app",
+		turnClosed: "app", woke2: "app", waitGreen: "app", noClear: "app", gone: "app", redCold: "app", coldPlain: "app", noWindow: "app", rearmed: "app", stopFirst: "app" }
+	const COLD = /^(redCold|coldPlain)$/, LONG = /^(waitGreen|noWindow)$/
+	const W = {}
+	// ended: its record says so AND its watcher and keeper are gone, so what they do after the record (the letter, the ring) is done
+	const done = (s) => { const r = readJ(s.rec); return (r.relayed === true || (r.relayed === false && !!r.ended_at && r.relay_pid === null)) && !mine195().some((p) => txt(`/proc/${p}/cmdline`).includes(`${s.rec}`)) }
+	const setLine = (s, line) => writeFileSync(join(s.D, "win.json"), JSON.stringify({ ...readJ(join(s.D, "win.json")), line }))
+	const turnRows = (s, closed) => {
+		row195(s.tx, { type: "user", message: { role: "user", content: "a person answers here" } })
+		row195(s.tx, { type: "assistant", message: { role: "assistant", model: "claude-opus-5", stop_reason: closed ? "end_turn" : "tool_use", content: [closed ? { type: "text", text: "ok" } : { type: "tool_use", id: "t2", name: "Bash", input: {} }] } })
+		if (closed) for (const subtype of ["stop_hook_summary", "turn_duration"]) row195(s.tx, { type: "system", subtype })
+	}
+	// IN WAVES of seven, not twenty relays at one moment: each world holds its session, a watcher and its keeper, and for an instant its guard, a bell and this fake kitten. The suite met its
+	// own 2 GB cap as this arm armed them all (12-25 02h31), on what earlier arms had left running. What is read after the waves is a file at rest, or an age that only grows.
+	for (let i = 0; i < Object.keys(SC195).length; i += 7) {
+		const wave = Object.entries(SC195).slice(i, i + 7)
+		const worlds = () => wave.map(([k]) => W[k]).filter(Boolean)
+		for (const [k, agent] of wave) {
+			if (!ksock) break
+			const D = join(r195, k), P = join(D, "p"), dir = agent === "leader" ? P : join(P, "app")
+			for (const x of [join(P, "app"), join(P, ".comm", "relay"), join(D, "fakebin"), join(D, "rt", "claude-comm", "sessions")]) mkdirSync(x, { recursive: true })
+			writeFileSync(join(P, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" }, box: { retryMs: 200, notifyAfterMs: 600000, maxMs: LONG.test(k) ? 120000 : 1500 },
+				...(COLD.test(k) ? { freshRestart: ["app"] } : {}), ...(/^(wokeRelayed|coldPlain)$/.test(k) ? { reopen: { app: { say: SAY } } } : {}),
+				notify: k === "stopFirst" ? [process.execPath, "-e", `const fs=require("fs"),p=${JSON.stringify(join(P, ".comm", "relay", "app.json"))};fs.writeFileSync(p,JSON.stringify({...JSON.parse(fs.readFileSync(p,"utf8")),told_at:"by its Stop"}))`]
+					: ["sh", "-c", 'printf "%s\n" "$1" >> "$0"', join(D, "told.txt")], relay: { [agent]: { say: SAY, guard: "echo x >> runs; test -f HANDOFF.md" } } }))
+			execFileSync("node", [join(PKG, "install.mjs"), P], { stdio: "pipe" })
+			writeFileSync(join(dir, "HANDOFF.md"), "written\n")
+			writeFileSync(join(D, "fakebin", "kitten"), `#!${process.execPath}\n(${kitten195.toString()})()\n`, { mode: 0o755 })
+			const env = { ...Object.fromEntries(Object.entries(process.env).filter(([n]) => !/^(KITTY_|CLAUDE_COMM_)/.test(n))), PATH: `${join(D, "fakebin")}${delimiter}${process.env.PATH}`, CLAUDE_COMM_RUNTIME: join(D, "rt") }
+			spawnSync("sh", ["-c", '"$0" "$@" >/dev/null 2>&1 &', fake195, join(r195, "session.cjs"), D], { cwd: dir, env, stdio: "ignore" })
+			W[k] = { k, agent, D, P, dir, env, tx: join(D, "a.jsonl"), tx2: join(D, "b.jsonl"), rec: join(P, ".comm", "relay", `${agent}.json`), inbox: join(P, ".comm", "inbox", agent) }
+		}
+		for (const s of worlds()) {
+			for (const u = Date.now() + 10000; Date.now() < u && !s.pid; nap195(20)) s.pid = Number(txt(join(s.D, "ready"))) || 0
+			s.reg = join(s.D, "rt", "claude-comm", "sessions", `${s.pid}.json`)
+			writeFileSync(s.reg, JSON.stringify({ v: 1, pid: s.pid, start: reg195.startTimeOf(s.pid), boot: reg195.bootId(), transcript: s.tx, agent: s.agent, source: "startup", at: stamp(0) }))
+			writeFileSync(join(s.D, "win.json"), JSON.stringify({ sock: ksock, reg: s.reg, tx2: s.tx2, line: /^(typed|waitGreen)$/.test(s.k) ? SECRET : "", stuck: s.k === "busy", swallow: s.k === "noClear", die: s.k === "gone", rearm: s.k === "rearmed" ? s.rec : null }))
+			writeFileSync(join(s.D, "ls.json"), JSON.stringify([{ id: 1, tabs: [{ id: 1, windows: [{ id: 7, pid: 1, in_alternate_screen: true, foreground_processes: [{ pid: s.pid }], user_vars: {} }] }] }]))
+			// a COLD, BIG last call, 70 min old: what rule 7 restarts fresh
+			if (COLD.test(s.k)) row195(s.tx, { type: "assistant", timestamp: stamp(4200000), message: { role: "assistant", model: "claude-opus-5", stop_reason: "end_turn", usage: { cache_read_input_tokens: 350000 }, content: [{ type: "text", text: "earlier" }] } })
+			row195(s.tx, { type: "user", message: { role: "user", content: "hand over" } })
+			row195(s.tx, { type: "assistant", message: { role: "assistant", model: "claude-opus-5", stop_reason: "tool_use", content: [{ type: "tool_use", id: "t1", name: "Bash", input: {} }] } })
+			// the record of the relay before: what a new arming carries over of its wakes
+			const recent = [stamp(600000), stamp(1200000), stamp(1800000)]
+			if (/^woke/.test(s.k)) writeFileSync(s.rec, JSON.stringify({ agent: s.agent, armed_at: stamp(3000000), ended_at: stamp(600000), relayed: s.k === "wokeRelayed", woken: s.k === "wokeOld" ? [recent[0], recent[1], stamp(7200000)] : s.k === "woke2" ? recent.slice(0, 2) : recent }))
+			if (s.k !== "coldPlain") writeFileSync(join(s.D, "job"), JSON.stringify({ argv: [process.execPath, join(s.P, ".comm", "bin", "relay.mjs")], cwd: s.dir, env: s.env }))
+		}
+		const armed = () => worlds().filter((s) => s.k !== "coldPlain")
+		for (const s of armed()) {
+			for (const u = Date.now() + 30000; Date.now() < u && !existsSync(join(s.D, "out")); nap195(20)) {}
+			s.armed = readJ(join(s.D, "out"))
+			if (["busy", "typed", "waitGreen", "noClear", "gone"].includes(s.k)) continue
+			rmSync(join(s.dir, "HANDOFF.md"), { force: true })   // the arming passed: only the read at the relay's moment sees it gone
+		}
+		for (const s of worlds()) {
+			row195(s.tx, { type: "assistant", message: { role: "assistant", model: "claude-opus-5", stop_reason: "end_turn", content: [{ type: "text", text: "handed over" }] } })
+			row195(s.tx, { type: "system", subtype: "stop_hook_summary" })
+			row195(s.tx, { type: "system", subtype: "turn_duration" })
+		}
+		for (const u = Date.now() + 45000; Date.now() < u && armed().some((s) => s.pid && !done(s)); nap195(100)) {
+			for (const s of armed()) {
+				// somebody's words are wiped from the box by their author, and the guard's file goes at the same moment: red at the read after the wait
+				if (s.k === "waitGreen" && !s.freed && readJ(s.rec).box_wait_since) { s.freed = true; rmSync(join(s.dir, "HANDOFF.md"), { force: true }); setLine(s, "") }
+				if (s.acted || !readJ(s.rec).guard_read_again) continue
+				if (/^(green|waitGreen)/.test(s.k)) { s.acted = true; s.backAt = Date.now() + 3000 }
+				if (s.k === "turn" || s.k === "turnClosed") { s.acted = true; turnRows(s, s.k === "turnClosed") }
+				if (s.k === "noWindow") { s.acted = true; writeFileSync(join(s.D, "deaf"), "") }
+			}
+			for (const s of worlds()) if (s.backAt && Date.now() >= s.backAt) { writeFileSync(join(s.dir, "HANDOFF.md"), "written\n"); s.backAt = 0 }
+		}
+	}
+	const rec = (k) => readJ(W[k] ? W[k].rec : "")
+	const mail = (k) => { try { return readdirSync(W[k].inbox).filter((f) => f.endsWith(".json")).map((f) => readJ(join(W[k].inbox, f))) } catch { return [] } }
+	const keys = (k) => (W[k] ? txt(join(W[k].D, "keys")) : "")
+	const letter = (k) => (W[k] ? txt(W[k].rec.replace(/\.json$/, ".refused.md")) : "")
+	const told = (k) => (W[k] ? txt(join(W[k].D, "told.txt")).split("\n").filter(Boolean) : [])
+	const runs = (k) => (W[k] ? txt(join(W[k].dir, "runs")).split("\n").filter(Boolean).length : 0)
+	const woken = (k) => { const l = mail(k); return l.length === 1 && l[0].from === "relay.mjs" && l[0].to === W[k].agent && l[0].kind === "fyi" && l[0].refPath === `.comm/relay/${W[k].agent}.refused.md` &&
+		letter(k).includes(rec(k).armed_at) && !!rec(k).told_at && rec(k).woke_agent === "sent" }
+	const rung = (k) => keys(k) === `${wk195.NUDGE}\r`
+	const stop = (k) => spawnSync(process.execPath, [join(W[k].P, ".comm", "bin", "comm.mjs"), "hook", "stop", "--agent-root", W[k].dir], { cwd: W[k].dir, env: W[k].env, encoding: "utf8", timeout: 10000,
+		input: JSON.stringify({ hook_event_name: "Stop", stop_hook_active: false, transcript_path: W[k].tx }) }).stdout || ""
+	const ready195 = Object.keys(W).length === Object.keys(SC195).length && Object.values(W).every((s) => s.pid && (s.k === "coldPlain" || (s.armed.s === 0 && /relay: armed/.test(s.armed.o || ""))))
+	const run195 = (k, tool, ...args) => spawnSync(process.execPath, [join(W[k].P, ".comm", "bin", `${tool}.mjs`), ...args], { cwd: W[k].P, env: W[k].env, encoding: "utf8", timeout: 20000 })
+	const sendApp = (k) => { writeFileSync(join(W[k].P, "app", "brief.md"), "b\n"); return run195(k, "comm", "send", "app", "--ref", "brief.md") }
+	const wakeApp = (k, ...more) => { try { return JSON.parse(run195(k, "wake", "--root", W[k].P, "--agent", "app", "--json", ...more).stdout) } catch { return {} } }
+	const ok = {}
+	if (ready195) {
+		for (const [k, n] of [["greenLeader", "Leader"], ["greenApp", "Expert"]]) ok[`aGuardGreenAgain3sLaterRelaysThe${n}`] = rec(k).relayed === true && runs(k) === 3 && keys(k) === `/clear\r${SAY}\r` && mail(k).length === 0 && !rec(k).woke_agent
+		for (const [k, n] of [["redLeader", "Leader"], ["redApp", "Expert"]]) {
+			ok[`aGuardStillRedRefusesOnce${n}`] = rec(k).relayed === false && /a guard failed at the moment of the relay/.test(rec(k).refused || "") && runs(k) === 3 && !!rec(k).guard_read_again && told(k).filter((l) => /n'a pas eu lieu/.test(l)).length === 1
+			ok[`the${n}HasItsLetter`] = woken(k) && (rec(k).woken || []).length === 1
+			ok[`the${n}IsRung`] = rung(k)
+			const s1 = stop(k), s2 = stop(k)
+			ok[`the${n}IsToldOnce`] = s1.includes(".refused.md") && !/RELAY DID NOT HAPPEN/.test(s1 + s2) && s2.trim() === ""
+		}
+		ok.aTurnStillRunningIsLeftToItsStop = rec("turn").relayed === false && /took a turn while the relay waited to read its guard again/.test(rec("turn").cancelled || "") && mail("turn").length === 0 && keys("turn") === "" && /mid-turn/.test(rec("turn").woke_agent || "") && !rec("turn").told_at
+		ok.andThatTurnsStopSaysIt = stop("turn").includes("YOUR RELAY DID NOT HAPPEN")
+		ok.aTurnAlreadyEndedGetsTheLetterAndTheRing = woken("turnClosed") && rung("turnClosed") && /took a turn/.test(rec("turnClosed").cancelled || "") && letter("turnClosed").startsWith("# Your relay was cancelled")
+		ok.threeWakesWithinTheHourAreTheBound = rec("woke3").relayed === false && mail("woke3").length === 0 && keys("woke3") === "" && /3 times within the hour/.test(rec("woke3").woke_agent || "") && told("woke3").length === 1
+		ok.aWakeOverAnHourOldDoesNotCount = woken("wokeOld") && rung("wokeOld") && (rec("wokeOld").woken || []).length === 3
+		ok.aRelaySinceStartsTheCountAgain = woken("wokeRelayed") && rung("wokeRelayed") && (rec("wokeRelayed").woken || []).length === 1
+		ok.aSessionMidTurnIsLeftToItsStop = rec("busy").relayed === false && /clear not confirmed/.test(rec("busy").refused || "") && /mid-turn/.test(rec("busy").woke_agent || "") && mail("busy").length === 0 && !rec("busy").told_at && keys("busy") === "/clear\r"
+		for (const k of ["redLeader", "wokeOld"]) ok[`aRingThatLandedIsSaidRung_${k}`] = rec(k).ring === "rung"
+		// THE AGENT ARMS AGAIN while its ring is still being written down: the new arming's record keeps nothing of the old one
+		ok.anArmingMadeDuringTheRingKeepsItsRecord = rec("rearmed").armed_at === "another arming" && rung("rearmed") && mail("rearmed").length === 1 && !("ring" in rec("rearmed")) && !("woke_agent" in rec("rearmed"))
+		// ITS STOP TOLD IT while the owner was being told: no letter, no ring
+		ok.whatItsStopHasSaidIsNotMailed = rec("stopFirst").relayed === false && rec("stopFirst").told_at === "by its Stop" && /its Stop has said it/.test(rec("stopFirst").woke_agent || "") && mail("stopFirst").length === 0 && keys("stopFirst") === ""
+		ok.aRingAlreadyLookedForStartsNoSecond = woken("typed") && rec("typed").ring === "looked for: its ring left one looking"
+		// NOBODY TO RING NOW: the letter once, one ring left looking - and it rings once kitty answers again
+		const deaf = W.noWindow ? join(W.noWindow.D, "deaf") : ""
+		ok.aRingThatFailedIsLookedFor = woken("noWindow") && /^looked for: not rung \(.*no kitty window.*one started here$/.test(rec("noWindow").ring || "") && (rec("noWindow").woken || []).length === 1 && keys("noWindow") === "" && existsSync(deaf)
+		rmSync(deaf, { force: true })
+		for (const u = Date.now() + 15000; Date.now() < u && !rung("noWindow"); nap195(100)) {}
+		ok.andItRingsOnceKittyAnswers = rung("noWindow") && mail("noWindow").length === 1
+		ok.theThirdLetterSaysItIsTheLast = woken("woke2") && /last such letter within the hour/.test(letter("woke2")) && !/last such letter/.test(letter("redApp"))
+		ok.aGuardRedAfterTheBoxWaitIsReadAgain = rec("waitGreen").relayed === true && !!rec("waitGreen").box_wait_since && runs("waitGreen") === 4 && keys("waitGreen") === `/clear\r${SAY}\r`
+		ok.theRingIsNotHeldOffByItsOwnRelay = rec("noClear").relayed === false && /clear not confirmed/.test(rec("noClear").refused || "") && rec("noClear").ring === "rung" && keys("noClear") === `/clear\r${wk195.NUDGE}\r`
+		ok.aSessionGoneGetsNoLetter = rec("gone").relayed === false && /clear not confirmed/.test(rec("gone").refused || "") && keys("gone") === "/clear\r" && mail("gone").length === 0 && letter("gone") === "" && !rec("gone").woke_agent
+		// THE PRINTED COMMAND, as printed, from the expert's folder, with a brief that landed since
+		const cmd = /(node [^()]*?dismiss[^()]*?)\)/.exec(letter("wokeOld"))
+		const sent = sendApp("wokeOld"), two = mail("wokeOld").length
+		const ran = cmd ? spawnSync("sh", ["-c", cmd[1]], { cwd: W.wokeOld.dir, env: W.wokeOld.env, encoding: "utf8", timeout: 10000 }) : null
+		ok.itsDismissRunsFromItsFolderAndTakesOursAlone = sent.status === 0 && two === 2 && ran?.status === 0 && mail("wokeOld").length === 1 && mail("wokeOld")[0].from === "leader"
+		// F1: the letter waits, so no ring clears - the relay's own (above its keys), then a colleague's send; the reason is where rule 7 says its others
+		ok.aColdAgentsRefusedRelayIsRungNeverCleared = woken("redCold") && rung("redCold")
+		row195(W.redCold.tx, { type: "system", subtype: "turn_duration" })
+		rmSync(join(W.redCold.P, ".comm", "wake", "app.json"), { force: true })
+		const colleague = sendApp("redCold"), dry = wakeApp("redCold", "--dry-run")
+		ok.theReasonIsSaidByADryRun = (dry.fresh || []).length === 1 && dry.fresh[0].clear === false && /a letter from relay\.mjs waits in its inbox/.test(dry.fresh[0].why)
+		wakeApp("redCold")
+		ok.aColleaguesRingDoesNotClearItEither = colleague.status === 0 && keys("redCold") === `${wk195.NUDGE}\r`.repeat(2)
+		// THE CONTROL: the same cold agent, an ordinary letter - cleared, then rung
+		const plain = sendApp("coldPlain"), dry2 = wakeApp("coldPlain", "--dry-run"), opens = () => run195("coldPlain", "reopen", "app", "--dry-run").stdout || ""
+		const asked = opens()
+		wakeApp("coldPlain")
+		ok.theSameColdAgentWithAnOrdinaryLetterIsCleared = plain.status === 0 && dry2.fresh?.[0]?.clear === true && keys("coldPlain") === `/clear\r${wk195.FRESH_NUDGE}\r`
+		// F5: the letter asks no opening; the control, an ordinary letter does
+		ok.theLetterOpensNobody = mail("wokeRelayed").length === 1 && /asks anything \(an fyi asks nothing\)/.test(run195("wokeRelayed", "reopen", "app", "--dry-run").stdout || "") && !!asked && !/asks anything/.test(asked)
+		// an inbox nobody can read: no /clear (the control: the same call over no inbox at all)
+		const cold = { state: "idle", call: { at: Date.now() - 4200000, context: 350000 } }, opted = { freshRestart: ["app"] }, U = join(r195, "unreadable")
+		mkdirSync(join(U, ".comm", "inbox"), { recursive: true })
+		const before = wk195.freshDecision("app", opted, cold, { root: U })
+		writeFileSync(join(U, ".comm", "inbox", "app"), "not a folder")
+		const shut = wk195.freshDecision("app", opted, cold, { root: U })
+		// one message of it nobody can read: the same
+		const V = join(r195, "torn")
+		mkdirSync(join(V, ".comm", "inbox", "app"), { recursive: true })
+		writeFileSync(join(V, ".comm", "inbox", "app", "l.json"), "{\"from\":")
+		const torn = wk195.freshDecision("app", opted, cold, { root: V })
+		ok.aMessageNobodyCanReadMeansNoClear = torn.clear === false && /a message of its inbox cannot be read/.test(torn.why)
+		ok.anInboxNobodyCanReadMeansNoClear = before.clear === true && shut.clear === false && /cannot be read/.test(shut.why)
+		// a relay's letter that lands while the screen is read: asked again before the /clear (stand-ins, no process)
+		const H = join(r195, "late"), typed = []
+		let line = "", looks = 0
+		mkdirSync(join(H, ".comm", "inbox", "app"), { recursive: true })
+		wk195.wakeAgent(H, "app", 999999999, { cfg: opted, turn: cold, wins: [{ sock: join(H, "sock"), id: 7, shellPid: 999999998, alt: true, fg: [999999999] }], lookup: () => ({ ok: true, transcript: join(H, "t") }),
+			confirmMs: 100, sendText: (w, t) => { typed.push(t); line = t === "\r" ? "" : line + t; return { status: 0 } },
+			screen: () => { if (!looks++) writeFileSync(join(H, ".comm", "inbox", "app", "l.json"), JSON.stringify({ from: "relay.mjs" })); return line ? { ok: false, typed: true, text: line, rows: 1 } : { ok: true } } })
+		ok.aLetterLandedDuringTheLookIsSeen = typed.join("") === `${wk195.NUDGE}\r`
+		ok.noWindowToolPastItsStandIn = txt(blockLog) === "kitten control-195\n"
+		ok.theLetterNeverCarriesWhatIsInTheBox = woken("typed") && letter("typed").includes("du texte est sur sa ligne de saisie") && !letter("typed").includes(SECRET) && !JSON.stringify(mail("typed")).includes(SECRET) && (rec("typed").refused || "").includes(SECRET) && keys("typed") === ""
+	}
+	check("A195 a relay refused wakes its own agent - leader or expert - with a letter and a ring, once, bounded, never restarted fresh, looked for when the ring fails; a red guard is read once more before the refusal",
+		ready195 && Object.values(ok).every(Boolean),
+		!ready195 ? `NOT ARMED: ${ksock ? "" : "no /tmp/kitty-* socket name to borrow; "}${Object.values(W).map((s) => `${s.k}: ${s.pid ? "" : "no session "}${s.armed?.s} ${String(s.armed?.e || "").slice(0, 120)}`).join(" | ")}`
+		: `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join("; ")}; ${Object.keys(W).filter((k) => k !== "greenLeader" && !Object.values(ok).every(Boolean)).map((k) => `${k}: ${rec(k).relayed} ${String(rec(k).refused || rec(k).cancelled || "").slice(0, 60)} [${rec(k).woke_agent || "-"}] ${rec(k).ring || "-"} keys ${JSON.stringify(keys(k).slice(0, 12))}`).join(" | ")}`)
+	// nothing outlives it (a ring left looking would lose its stand-in with the folder): killed, then waited for
+	for (const u = Date.now() + 10000; Date.now() < u && mine195().length; nap195(100)) for (const p of mine195()) try { process.kill(p, "SIGKILL") } catch {}
+	process.env.PATH = path0_195
 }
 
 finish(null)

@@ -62,6 +62,8 @@
  *    NEVER A LEADER.** Resuming a 600 k context after its 1 h cache expired re-writes all of it;
  *    a `/clear` keeps the process, its model, its effort and its window, and the agent rebuilds
  *    from its files. It counts only when the registry names a NEW transcript for the pid.
+ *    NEVER WHILE A LETTER FROM `relay.mjs` WAITS in its inbox, or while that inbox cannot be read, whoever rings: its relay was
+ *    refused or cancelled, so its handoff is not proved. It is rung with the ordinary doorbell.
  *
  * 8. **NEVER TYPE INTO SOMEBODY'S WORDS.** Rule 6 asks whether the AGENT works; in a window a person
  *    talks in, an idle agent is exactly when they type to it. Only the screen knows: the input box must
@@ -137,17 +139,23 @@ export function windows() {
  * `window.pid` is the SHELL, not the agent — the agent is in `foreground_processes` —
  * so the direct match is against that list. The ancestor walk is the fallback for a
  * session started through wrappers, where the shell is several hops up.
+ * NEITHER ANSWERS FOR A SESSION A SESSION STARTED (`claude -p` from a Bash call): a second `claude` between the pid and the
+ * window's shell refuses, or its bell, relay or close would reach the session above it. FINDINGS.md#nested-window
  */
+// a `claude` by argv[0], the one test `sessionPid()` (session-registry.mjs) uses
+const isClaude = (pid) => { try { return basename(readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0")[0] || "") === "claude" } catch { return false } }
 export function resolveWindow(pid, wins = windows()) {
 	if (!pid) return { ok: false, why: "no pid to resolve" }
-	const direct = wins.find((w) => w.fg.includes(pid))
-	if (direct) return { ok: true, win: direct, how: "foreground process" }
 	const chain = []
 	let p = pid
 	for (let i = 0; i < 32 && p > 1; i++) { chain.push(p); p = ppidOf(p) }
-	const byAncestor = wins.find((w) => chain.includes(w.shellPid))
-	if (byAncestor) return { ok: true, win: byAncestor, how: "ancestor of the window's shell" }
-	return { ok: false, why: `pid ${pid} is in no kitty window on any of ${wins.length} window(s) this user can see` }
+	const direct = wins.find((w) => w.fg.includes(pid))
+	const win = direct || wins.find((w) => chain.includes(w.shellPid))
+	if (!win) return { ok: false, why: `pid ${pid} is in no kitty window on any of ${wins.length} window(s) this user can see` }
+	// from the pid up to the window's shell, both included; a shell not found above the pid leaves nothing to judge
+	const sessions = chain.slice(0, chain.indexOf(win.shellPid) + 1).filter(isClaude)
+	if (sessions.length > 1) return { ok: false, behind: sessions[1], why: `pid ${pid} is running INSIDE window ${win.id} behind another claude session (pid ${sessions[1]}): a session a session started has no window of its own, and what is typed there reaches that other one` }
+	return { ok: true, win, how: direct ? "foreground process" : "ancestor of the window's shell" }
 }
 
 const quietPath = (root, agent) => join(root, ".comm", "wake", `${agent}.json`)
@@ -275,7 +283,12 @@ export function rowVerdict(r) {
 	// 35 on this machine (2026-10-24) were "Compacted while idle" and each read busy here, so no bell rang them for
 	// hours (work 10-11 and 10-24, deneb 10-11). It decides nothing; the row before it does - the closed turn,
 	// or the turn the compaction cut into. FINDINGS.md#compacted-at-rest
-	if (r.isCompactSummary) return null
+	// A ROW CLAUDE CODE SHOWS AND OPENS NO TURN FOR decides nothing either: the row before it does (work, 2026-12-24: the notice of an agent "waiting on its own
+	// background work" was the last row, it read busy, and nothing rang that agent). The runtime marks such a row `queueTranscriptOnly`: on 2 304 transcripts
+	// (2.1.331 to 2.1.358) it was on all 624 notices without `turnOrigin` and on none with it, and no such row was followed by a reply before another row. (The
+	// reminders that carry it are `isMeta` and decided nothing already.) A version that writes no mark reads busy, as before. No age test: that notice came back
+	// every minute. FINDINGS.md#notice-no-turn
+	if (r.isCompactSummary || r.queueTranscriptOnly === true) return null
 	const c = r.message?.content, t = textOf(c)
 	if (isInterruption(c, t)) return "idle"
 	// Meta rows are written at rest (a permission granted, a rename) EXCEPT these, each followed by
@@ -421,8 +434,22 @@ export const FRESH_NUDGE = "[claude-comm] doorbell. This line is from the BUS, n
 	"its cache lifetime, and mail is waiting for you. It may have been handed over as this session started; " +
 	"`comm inbox` tells you whether any is still waiting and consumes nothing."
 
-/** Rule 7's decision, pure: { clear, opted, why }. `turn` is readTurn's answer, `call` included. */
-export function freshDecision(agent, cfg, turn, { now = Date.now(), ageMs = FRESH_AGE_MS, minContext = FRESH_MIN_CONTEXT } = {}) {
+/** Why no `/clear` while the inbox says so, or null: a letter from relay.mjs says this agent's relay did NOT happen (its wakeRefused), so
+ *  nothing proves its handoff, and a clear here would do what the guard has just refused to. An inbox or a letter that cannot be read says no too. */
+function relayHolds(root, agent) {
+	const dir = join(root, ".comm", "inbox", agent)
+	let names
+	try { names = readdirSync(dir) } catch (e) { return e.code === "ENOENT" ? null : `its inbox cannot be read (${e.code}), so a letter from relay.mjs may wait there` }
+	for (const f of names) {
+		if (!f.endsWith(".json")) continue
+		try { if (JSON.parse(readFileSync(join(dir, f), "utf8")).from === "relay.mjs") return "a letter from relay.mjs waits in its inbox: its relay did not happen, so its handoff is not proved" }
+		catch (e) { if (e.code !== "ENOENT") return `a message of its inbox cannot be read (${e.code || e.name}), so it may be a letter from relay.mjs` }
+	}
+	return null
+}
+
+/** Rule 7's decision: { clear, opted, why }. `turn` is readTurn's answer, `call` included. `root`: whose inbox is asked, last. */
+export function freshDecision(agent, cfg, turn, { now = Date.now(), ageMs = FRESH_AGE_MS, minContext = FRESH_MIN_CONTEXT, root = null } = {}) {
 	const list = cfg ? cfg.freshRestart : undefined
 	if (list === undefined) return { clear: false, opted: false, why: "not opted in" }
 	if (!Array.isArray(list) || !list.every((x) => typeof x === "string"))
@@ -438,6 +465,8 @@ export function freshDecision(agent, cfg, turn, { now = Date.now(), ageMs = FRES
 	const min = Math.floor((now - c.at) / 60_000), n = (x) => x.toLocaleString("en-US")
 	if (now - c.at <= ageMs) return no(`last call ${min} min ago, its cache is still warm`)
 	if (c.context < minContext) return no(`context ${n(c.context)}, under the ${n(minContext)} a fresh start pays back`)
+	const held = root ? relayHolds(root, agent) : null
+	if (held) return no(held)
 	return { clear: true, opted: true, why: `context ${n(c.context)}, last call ${min} min ago` }
 }
 
@@ -1371,7 +1400,7 @@ export function wakeAgent(root, agent, pid, { dryRun = false, wins, turn = null,
 	if (quiet && !watcher) return quiet
 	const seen = turn ? { turn: turn.state, turnWhy: turn.why } : {}
 	// Rule 7, decided on the same read rule 6 used.
-	const decision = freshDecision(agent, cfg, turn, fresh)
+	let decision = freshDecision(agent, cfg, turn, { ...fresh, root })
 	const said = decision.opted ? { freshWhy: decision.why } : {}
 	const r = resolveWindow(pid, wins)
 	// Rule 1. A refusal, never a hopeful --match.
@@ -1461,6 +1490,8 @@ export function wakeAgent(root, agent, pid, { dryRun = false, wins, turn = null,
 		if (decision.clear && !allowClear) { done(false, { erasedOwn: true, presses: wiped.presses }, false); return { agent, pid, sent: false, deferred: true, erasedOwn: true, why: `its box was cleared of the bus's own text; a fresh restart is due (${decision.why}) and this run already typed one - left for the next turn boundary`, ...seen, ...said } }
 	}
 	let text = NUDGE, clearTyped = false
+	// ASKED AGAIN, last thing before the /clear: a relay's letter may have landed since, while the screen was read or a box erased
+	if (decision.clear) { decision = freshDecision(agent, cfg, turn, { ...fresh, root }); said.freshWhy = decision.why }
 	if (decision.clear) {
 		const c = clearFresh(pid, lookup, send, confirmMs)
 		clearTyped = c.typed
@@ -1619,16 +1650,16 @@ async function main() {
 			if (pid === self) continue          // never ring your own session
 			// Nobody else looks again if everyone is asleep. It claims per agent, so a second one ends at once.
 			const keepLooking = () => { try { spawn(process.execPath, [fileURLToPath(import.meta.url), "--root", root, "--agent", agent, "--until-rung"], { detached: true, stdio: "ignore" }).unref() } catch {} }
-			if (!has("--dry-run") && Date.now() > budgetEnds) { keepLooking(); results.push({ agent, pid, sent: false, why: "left for the ring that keeps looking: this run's time went on an earlier ring" }); continue }
+			if (!has("--dry-run") && Date.now() > budgetEnds) { keepLooking(); results.push({ agent, pid, sent: false, looking: true, why: "left for the ring that keeps looking: this run's time went on an earlier ring" }); continue }
 			let looking = false
 			const r = wakeAgent(root, agent, pid, { dryRun: has("--dry-run"), wins, turn: readTurn(pid, lookup), cfg, lookup, allowClear: clearsLeft > 0, onTyping: () => { looking = true; keepLooking() } })
 			if (r.clearTyped) clearsLeft--
-			results.push(r)
-			if ((r.notAtRest || r.ringing) && !looking && !has("--dry-run")) keepLooking()
+			if ((r.notAtRest || r.ringing) && !looking && !has("--dry-run")) { looking = true; keepLooking() }
+			results.push(looking ? { ...r, looking } : r)   // `looking`: one was left to look again (relay.mjs reads it, not to start a second)
 		}
 	}
 	// A dry run reports rule 7 for every listed agent, mail or not (freshReport, A66). A real run does not: it rings.
-	const report = has("--dry-run") ? freshReport(cfg, state.agents, (pid) => readTurn(pid, lookup)) : []
+	const report = has("--dry-run") ? freshReport(cfg, state.agents, (pid) => readTurn(pid, lookup), { root }) : []
 	if (has("--json")) console.log(JSON.stringify({ root, results, ...(has("--dry-run") ? { fresh: report } : {}) }))
 	else {
 		if (!results.length) console.log("wake: nothing is waiting for anyone else")

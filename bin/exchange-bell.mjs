@@ -214,8 +214,9 @@ export async function bell(argv, { wins = null, lookup, send = null, who = null,
 
 		// NEVER MYSELF: with `--project <this repo>` the pid that bus names is the session running this bell, and the sentence would be typed into
 		// the turn that rang it (12-19, seen on a --dry-run). wake's rule: my own pid is skipped, another session on that inbox is rung. And never
-		// a pid that climbs to MY window (a `claude -p` I started) - mine only if I am its foreground process: that `claude -p` climbs to it too,
-		// and may ring the session that started it. No registry, or no `claude` above this process: self is 0 and it rings as before. A168
+		// a pid that climbs to MY window - mine only if I am its foreground process. A `claude -p` I started no longer climbs there: `resolveWindow`
+		// refuses a session behind another one (#nested-window), so it is unresolved; and a bell run INSIDE one has no window of its own, so nothing
+		// is "mine" and the session that started it may be rung. No registry, or no `claude` above this process: self is 0 and it rings as before. A168
 		let self = 0
 		try { self = (await import(pathToFileURL(join(ROOT, "bin", "session-registry.mjs")).href)).sessionPid() } catch {}
 		const others = pids.filter((p) => p !== self)
