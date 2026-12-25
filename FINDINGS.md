@@ -5628,7 +5628,9 @@ Round 5 swept every width (30-200 columns, cut by characters and by words) and f
 
 Round 7 also found that the exchange bell's liveness had no arm. It now has one: five letter names (no extension, accents,
 long, `.txt`, `.md`), every 7 columns from 51 to 160, cut by characters and by words, with the blank cursor line. Every one
-is erased. The measured edge: clean from 51 columns; at 44-50 some still stop.
+is erased. The measured edge: clean from 51 columns; at 44-50 some still stop. That edge is for a channel folder of 40
+characters: the bell holds its path twice, and where an erase stops depends on its length. Measured 2026-12-25 02h00: with
+a folder of 48 characters - the real one of our letters to a field leader - it stops at 51, 52 and 53 columns, clean from 54.
 
 **Round 8 (on `.2`; fixed in `.3`)** found that the relay's dialog branch, new in `.2`, pressed Enter on an "unseen" start.
 A dialog that ate a key could make that true on the measured version, and words typed in front of the prompt would go with
@@ -5637,7 +5639,8 @@ the refusal says so. The 20 s wait now reads past blank frames. Two legs were pi
 160 (the step of 7 missed both reverts), and the 40-character threshold with a 39-character quote.
 
 What stays named from that sweep:
-- **the exchange bell erased in a box 50 columns wide or less** still stops at some widths (measured: clean from 51);
+- **the exchange bell erased in a box 50 columns wide or less** still stops at some widths (measured: clean from 51 for a
+  channel folder of 40 characters; from 54 for one of 48, 2026-12-25);
 - **a person's head equal to the bell's own closing words** ("tells you and consumes nothing.") is partly erased under a box model
   where every press leaves a blank cursor line. That model is the reviewer's own; one blank after the FIRST press is what was measured.
 

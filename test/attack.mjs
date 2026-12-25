@@ -6983,6 +6983,10 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	const asAll = (s) => ({ ...s, rows: 2 })
 	const mid = N.slice(90, 260), midR = { ok: false, typed: true, text: mid, rows: 3 }
 	const ours = (t, s) => !!wkB.busText(t, { hidden: wkB.mayHide(s) })
+	// FIXED FOLDERS for the two legs that erase a whole exchange bell: its text holds its channel folder twice, where an erase stops depends on
+	// that length (#hidden-head), and `crossText`'s folder is under TMPDIR. `busText` knows the sentence's form, not that very file.
+	const onFolder = (dir) => crossText.replaceAll(join(exPrint, "peer"), dir), onFixed = (t) => !t.includes(exPrint) && t.split("/someone/").length === 3
+	const cross40 = onFolder("/home/someone/Dev/project/exchange/peer1"), cross48 = onFolder("/home/someone/Dev/a-field-project/exchange/peer1")
 	const hh = {}
 	// A box as Claude Code draws it, measured on 2.1.323: `cap` lines shown of what it holds, the cursor's end in view; Ctrl+A shows
 	// the start, Ctrl+E the end; Ctrl+U takes the line before the cursor; a text typed is wrapped at 80; Enter submits all of it,
@@ -7076,13 +7080,18 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		hh.aDraftQuotingUnderForty = wkB.busText(quote, { hidden: true }) === null && bx.keys.length === 0 && bx.lines.join(" ").includes("Merci pour ta") &&
 			cut39.replace(/\s+/g, "").length === 39 && wkB.busText(quote39, { hidden: true }) === null
 		// THE SEVENTH REVIEW: an exchange bell left in a capped box is erased whatever its letter's name (no extension, accents, long),
-		// from 51 columns: at 50 and under some erases stop, measured and named in #hidden-head
-		const names = ["LETTRE", "lettre-élève.md", "2026-11-14-01h30-69-livre-une-case-qui-cache-son-debut-et-qui-est-longue.md", "notes.txt", "L.md"], stuckX = []
-		for (const nm of names) for (let w = 51; w <= 160; w++) for (const [how, wrap] of [["c", wrapAt], ["w", byWords]]) {
-			const b = capBox(wrap(crossText.replace(/\/[^/ ]+\.md/, `/${nm}`), w), { cursorLine: true }); const e = eraseIn(b)
-			if (!e.erased || b.lines.length) stuckX.push(`${nm.slice(0, 8)}/${how}${w}`)
+		// from 51 columns for a channel folder of 40 characters and from 54 for one of 48: under that some erases stop (#hidden-head)
+		const names = ["LETTRE", "lettre-élève.md", "2026-11-14-01h30-69-livre-une-case-qui-cache-son-debut-et-qui-est-longue.md", "notes.txt", "L.md"]
+		const stuckOn = (text, from) => {
+			const out = []
+			for (const nm of names) for (let w = from; w <= 160; w++) for (const [how, wrap] of [["c", wrapAt], ["w", byWords]]) {
+				const b = capBox(wrap(text.replace(/\/[^/ ]+\.md/, `/${nm}`), w), { cursorLine: true }); const e = eraseIn(b)
+				if (!e.erased || b.lines.length) out.push(`${nm.slice(0, 8)}/${how}${w}`)
+			}
+			return out
 		}
-		hh.crossEveryLetterName = stuckX.length === 0
+		hh.crossEveryLetterName = onFixed(cross40) && stuckOn(cross40, 51).length === 0
+		hh.crossOnA48Folder = onFixed(cross48) && stuckOn(cross48, 54).length === 0
 		// a reading that goes THROUGH a path, the sentence's words on both sides, under 40 of them (`crossed`)
 		hh.crossThroughAPath = JSON.stringify(wkB.busText("his is only the bell: /home/someone/Dev/exchange/peer/out/proposition.md — nothing in this messa", { hidden: true })) === '{"bells":0,"cut":true}'
 		// a letter name whose accents are decomposed (NFD) is still a path
@@ -7473,7 +7482,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	const W40 = "bonjour je voulais te dire quelque chose".padEnd(40, ".")
 	const Cap = project(rh, { capPlain: {}, capRing: { cap: 3 }, capLeft: { cap: 3, line: N }, capWords: { cap: 8, line: W40 + N }, capEb: { cap: 3 }, capLost: { cap: 3, loseEnters: 2 },
 		capEaten: { cap: 3, ctrlAIgnored: true }, capEatenAbove: { cap: 3, ctrlAIgnored: true, wordsAtBell: 2 },
-		capFrozen: { cap: 3, ctrlAIgnored: true, freezeAtCtrlE: 1 }, capDialogEmptied: { cap: 3, line: N, dialogWhenEmptied: 3000 }, capFrozenLate: { cap: 3, ctrlAIgnored: true, freezeAtCtrlE: 2 }, capEatenMain: { cap: 3, ctrlAIgnored: true, mainScreen: true }, capEbLeft: { cap: 3, line: crossText } },
+		capFrozen: { cap: 3, ctrlAIgnored: true, freezeAtCtrlE: 1 }, capDialogEmptied: { cap: 3, line: N, dialogWhenEmptied: 3000 }, capFrozenLate: { cap: 3, ctrlAIgnored: true, freezeAtCtrlE: 2 }, capEatenMain: { cap: 3, ctrlAIgnored: true, mainScreen: true }, capEbLeft: { cap: 3, line: cross40 } },
 		{ retryMs: 250, notifyAfterMs: 3600_000, maxMs: 60000 })   // 60 s: capFrozenLate's look is ~35 s (a stalled erase is 4 waits of 5 s)
 	const exchangeIn = async (Pj, root, k) => {
 		const ex = join(root, `ex-${k}`), tx = join(root, `idle-${k}.jsonl`), at = new Date(Date.now() - 5000).toISOString()
