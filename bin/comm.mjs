@@ -291,11 +291,13 @@ function send(root, cfg, { from, to, kind, ref, note, force = false, toState = n
 	// every message. A peer send is refused, never rerouted - a reroute lets two experts coordinate off-board.
 	// The one way round it is a link the config declares (teams, above).
 	if (from !== cfg.leader && to !== cfg.leader && !linked(cfg, from, to)) {
-		const via = headsOf(cfg, from).join("' or '") || cfg.leader
+		// a chief is one direct send away from the other team's chief; the example is for a project with NO "teams": pasted beside one, JSON keeps the last and drops the rest
+		const t = teams(cfg), via = headsOf(cfg, t && own(t, from) ? to : from).join("' or '") || cfg.leader
 		throw new Error(
 			`hub-enforced: '${from}' may not message '${to}' directly.\n` +
-			`${teams(cfg) ? "No team links you two." : `Every message has '${cfg.leader}' at one end.${cfg.teams ? ` "teams" is IGNORED: ${teamFaults(cfg)[0]}.` : ""}`} Send to '${via}' and ask them to relay.\n` +
-			`If you two must write to each other often, '${cfg.leader}' can declare it in .comm/config.json: "teams": {"<chief>": ["<expert>", ...]}`)
+			`${t ? "No team links you two." : `Every message has '${cfg.leader}' at one end.${cfg.teams ? ` "teams" is IGNORED: ${teamFaults(cfg)[0]}.` : ""}`} Send to '${via}' and ask them to relay.\n` +
+			`If you two must write to each other often, '${cfg.leader}' can ` + (!cfg.teams ? `declare it in .comm/config.json: "teams": {"<chief>": ["<expert>", ...]}`
+				: `${t ? "link you in" : "correct"} the "teams" already in .comm/config.json: both of you in one chief's list, or one in the other's`))
 	}
 	if (from === to) throw new Error(`'${from}' cannot message itself`)
 

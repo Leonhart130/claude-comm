@@ -1407,21 +1407,23 @@ const POINTER_SOURCES = (() => {
 // A102 — AN EXPERT'S SEND TO ANOTHER EXPERT IS REFUSED, AND NOTHING ON DISK OPENS IT. The star itself, which until now only
 // selftest's real sessions held, never this suite. The pair (two experts, opened by the leader until a time) left on
 // 2026-12-25 and a `.comm/pairs.json` it wrote stays on disk: the variable a leftover reader would obey. One scratch project,
-// three experts. In a star a->b and b->a are refused, nothing written in any inbox, and the refusal says what to do: send to
+// four experts. In a star a->b and b->a are refused, nothing written in any inbox, and the refusal says what to do: send to
 // the leader and ask it to relay, and, for two that write often, that the leader declares `"teams"`. POSITIVE CONTROL: the same
 // two in one team and both sends land; the team taken away, refused again. Then, one variable at a time: a pairs.json saying
 // OPEN for them now (both ways); and, under a team that does not link them, one saying a chief opened it this minute (the old
 // "opener" clause let that chief ring both). A faulty `"teams"` is a star and the refusal says so with its first fault.
+// WHAT THE REFUSAL ADVISES FOLLOWS THE CONFIG: the example only where there is no `"teams"` (pasted beside one, it drops every other
+// team without a word); a chief is sent to the other team's chief. And inside a team: a `nudge` by default, and `comm log` names both.
 // FINDINGS.md#pairs
 {
 	const r102 = mkdtempSync(join(tmpdir(), "comm-attack-nopair-"))
 	atExit(() => { try { rmSync(r102, { recursive: true, force: true }) } catch {} })
 	mkdirSync(join(r102, ".comm", "bin"), { recursive: true })
-	for (const a of ["leader", "a", "b", "c"]) { mkdirSync(join(r102, ".comm", "inbox", a), { recursive: true }); if (a !== "leader") mkdirSync(join(r102, a), { recursive: true }) }
-	const agents = { leader: ".", a: "a", b: "b", c: "c" }
+	for (const a of ["leader", "a", "b", "c", "d"]) { mkdirSync(join(r102, ".comm", "inbox", a), { recursive: true }); if (a !== "leader") mkdirSync(join(r102, a), { recursive: true }) }
+	const agents = { leader: ".", a: "a", b: "b", c: "c", d: "d" }
 	const setCfg = (teams) => writeFileSync(join(r102, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents, ...(teams ? { teams } : {}) }))
 	for (const f of ["comm.mjs", "who.mjs"]) cpSync(join(PKG, "bin", f), join(r102, ".comm", "bin", f))
-	for (const a of ["a", "b", "c"]) writeFileSync(join(r102, a, "FIX.md"), "your script misses on site 3\n")
+	for (const a of ["a", "b", "c", "d"]) writeFileSync(join(r102, a, "FIX.md"), "your script misses on site 3\n")
 	const comm = (who, ...args) => spawnSync(process.execPath, [join(r102, ".comm", "bin", "comm.mjs"), ...args], { cwd: join(r102, who), encoding: "utf8", env: { ...process.env, CLAUDE_COMM_AGENT: "" } })
 	const box = (a) => readdirSync(join(r102, ".comm", "inbox", a)).filter((f) => f.endsWith(".json"))
 	const clear = () => { for (const a of Object.keys(agents)) for (const f of box(a)) rmSync(join(r102, ".comm", "inbox", a, f)) }
@@ -1435,6 +1437,10 @@ const POINTER_SOURCES = (() => {
 	const text = said(comm("a", "send", "b", "--ref", "FIX.md"))
 	setCfg({ c: ["a", "b"] })
 	const inOneTeam = lands("a", "b") && lands("b", "a")
+	// what the star's reason rests on once a team links two: b reads a's send, a `nudge` by default, its ref from b's folder; and the log a third reads names both
+	clear(); comm("a", "send", "b", "--ref", "FIX.md")
+	const shownToB = said(comm("b", "inbox")); comm("b", "dismiss", "b")
+	const logged = said(comm("c", "log"))
 	setCfg()
 	const teamGone = refused("a", "b")
 
@@ -1448,20 +1454,27 @@ const POINTER_SOURCES = (() => {
 	const noLinkUnderTeams = said(comm("a", "send", "b", "--ref", "FIX.md"))
 	const kept = readFileSync(PJ, "utf8").includes('"opened_by":"c"')
 	rmSync(PJ)
+	setCfg({ a: ["b"], c: ["d"] })                            // two chiefs: c->b goes through a, whom c may write to
+	const chiefToOther = said(comm("c", "send", "b", "--ref", "FIX.md")), chiefToChief = lands("c", "a")
 	setCfg({ c: ["nobody"] })
 	const faulty = said(comm("a", "send", "b", "--ref", "FIX.md"))
 
-	const way = (s, via) => s.includes(`Send to '${via}' and ask them to relay`) && /'leader' can declare it in \.comm\/config\.json: "teams": \{"<chief>": \["<expert>", \.\.\.\]\}/.test(s) && !/\bpairs?\b/i.test(s)
+	// the example only where there is no "teams": pasted beside one, it would drop every other team without a word
+	const way = (s, via, how = "declare it in") => s.includes(`Send to '${via}' and ask them to relay`) && !/\bpairs?\b/i.test(s) && s.includes(`'leader' can ${how} `)
+		&& (how === "declare it in" ? s.includes('.comm/config.json: "teams": {"<chief>": ["<expert>", ...]}') : s.includes(`"teams" already in .comm/config.json: both of you in one chief's list, or one in the other's`) && !s.includes("<chief>"))
 	const ok = {
 		starRefusesBothWays: star,
 		refusalSaysWhatToDo: way(text, "leader") && /Every message has 'leader' at one end\./.test(text) && !/IGNORED/.test(text),
 		inOneTeamItLands: inOneTeam,
+		aNudgeWithItsRefFromB: /from a  \[nudge\]  ref: \.\.\/a\/FIX\.md/.test(shownToB),
+		theLogNamesBoth: /a → b  \[nudge\]/.test(logged),
 		teamTakenAwayRefuses: teamGone,
 		openPairsJsonOpensNothing: openOnDisk,
 		openerRecordOpensNothing: openerRecord,
-		underTeamsSaysWhatToDo: /No team links you two\./.test(noLinkUnderTeams) && way(noLinkUnderTeams, "c"),
+		underTeamsSaysWhatToDo: /No team links you two\./.test(noLinkUnderTeams) && way(noLinkUnderTeams, "c", "link you in"),
+		aChiefGoesThroughTheOther: way(chiefToOther, "a", "link you in") && chiefToChief,
 		oldFileKept: kept,
-		faultyTeamsSaidIgnored: /"teams" is IGNORED: 'nobody' cannot be in the team of 'c'\./.test(faulty) && way(faulty, "leader"),
+		faultyTeamsSaidIgnored: /"teams" is IGNORED: 'nobody' cannot be in the team of 'c'\./.test(faulty) && way(faulty, "leader", "correct"),
 	}
 	check("A102 an expert's send to another expert is refused, whatever an old pairs.json says on disk, and lands inside one team",
 		Object.values(ok).every(Boolean),
