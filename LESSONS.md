@@ -934,3 +934,5 @@ l'appelait et recevait un échec ; et un bras dont le montage change se joue seu
 cette colonne : un nom retiré, laissé dans `"usage" "agents"`, aurait arrêté tous les lancements du projet, et la réouverture d'un chef la nuit. La note de version promettait le contraire. Les relecteurs et A198 l'avaient sous les yeux : A198 juge la
 table, pas ce que chaque outil en fait. Les deux autres (A140, A141) plantaient leur long texte dans une valeur, que la coupe 2 abrège : le bras n'était plus armé, et il l'a dit. **La règle** : quand une donnée gagne une colonne qui décide, chercher chaque
 lecteur de la donnée et ce qu'il fait de la colonne ; et qui change ce qu'un texte montre cherche les bras qui y plantent quelque chose. **Le contrôle** : A124, `aRetiredNameStopsNobodyAndIsSaid` et `aRetiredNameStopsNoReopening`.
+Le quatrième rouge, A197 : C0, bâti sur la coupe 2 le même jour par le même auteur, réécrit la marche que la coupe venait d'ôter de onze fichiers ; deux relectures l'ont comparée à celle du bus sans dire qu'elle n'avait plus le droit d'exister (forme A).
+**La règle** : une branche bâtie sur une autre joue aussi les bras de celle-ci avant d'être relue.

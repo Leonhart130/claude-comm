@@ -108,6 +108,7 @@ export function agentOf({ root, cfg, agentRoot, bus }) {
 	const said = String(process.env.CLAUDE_COMM_AGENT ?? "").trim()
 	if (!said && here.length === 1) return here[0]
 	if (said && Object.prototype.hasOwnProperty.call((cfg && cfg.agents) || {}, said)) {
+		// the bus's findRoot, written a second time: importing the bus here costs 25 ms of CPU a tool call (12-25). A197 allows this copy alone, A199 holds the two alike
 		let d = resolve(agentRoot)
 		while (!existsSync(join(d, ".comm", "config.json")) && dirname(d) !== d) d = dirname(d)
 		if (d === resolve(root)) return said

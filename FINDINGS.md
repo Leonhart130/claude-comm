@@ -7134,7 +7134,7 @@ it is left and named. Older entries that name the four tools are history.
 **Before**: nine validators in five files, each knowing its key; nobody said `"relay" "at": "250k"` (no threshold, in silence), a
 bad `"launch"` before the launch, a bad `"notify"`, `"box"` or `"freshRestart"`, nor a misspelt key. The 14 live configs were clean:
 latent. **Now** `bin/config.mjs`: a row per key, who refuses on it or nobody, the sentences; the start line, the installer, boot and
-the command `config.mjs` say that list. Moved with no refusal, order or word changed (44 098 random configs, 187 143 `"launch"` entries).
+the command `config.mjs` say that list. The rules moved with no refusal, order or word changed but the values quoted (44 098 random configs, 187 143 `"launch"` entries; what `launch.mjs` does with them had: below).
 
 **What its first writing had wrong**, found by its adversarial check (`exchange/sorting/CHECK-cut-2b.md`), all of it in the NEW rows:
 - 🔴 **It printed what an entry holds.** `"launch": {"<agent that left>": {"env": {"<X>_TOKEN": "..."}}}` put the token in each agent's

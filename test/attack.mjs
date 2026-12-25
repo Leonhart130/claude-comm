@@ -11853,9 +11853,9 @@ else fs.appendFileSync(told,line+"\\n")
 //   notice's first line (38 units before the label) puts it across unit 60: the line quotes that notice by its first 60 units,
 //   and a plain cut wrote the lone half as the six characters \ud83d - the detectors now see that escape too.
 //   A THIRD LINE, A MARK IS A POSITION: a notice deferred and named, quoted WHOLE by a kept one, is not marked, and the next start
-//   says it. The road: team.mjs echoes a config value with JSON.stringify in the introduction (kept last), and the one-line
+//   says it. The road: team.mjs echoes a config key with JSON.stringify in the introduction (kept last), and the one-line
 //   version-missing notice holds nothing it escapes - the reviewer's P2, with the real stub, bus and team.mjs. One variable, the
-//   value: the notice's text, or as many "y" (the control). NOT ARMED unless exactly one notice is deferred and the
+//   key: the notice's text, or as many "y" (the control). NOT ARMED unless exactly one notice is deferred and the
 //   introduction kept, holding the text or not as the variable says.
 // ROUND 5 (REVIEW-notice-cut-4.md F2, DISPOSITION-notice-cut-4.md item 2): A FOURTH LINE, a floor past the margin. The checkout
 //   ~1 550 deep puts the mail and its one line in 9 501-10 000 - over CONTEXT_MAX, under what Claude Code previews - and that is
@@ -18400,8 +18400,11 @@ console.log(JSON.stringify(out))
 	const claim197 = readFileSync(join(PKG, "bin", "claim.mjs"), "utf8")
 	ok197.theDetectorFindsAWalkPutBack = walks197(`${claim197}\nwhile (!existsSync(join(root, ".comm", "config.json"))) { const up = dirname(root); if (up === root) break; root = up }\n`).length === walks197(claim197).length + 1
 		&& walks197(readFileSync(join(PKG, "bin", "comm.mjs"), "utf8")).length === 1
-	ok197.noHandWalkLeft = files197.length > 10 && found197.length === 0
-	check("A197 a config the bus cannot read is SAID - at every start, at a stop once per folder and version of the file - its mail waits, each tool names the file, and one walk finds it",
+	// ONE COPY IS ALLOWED, in the tool-call hook's agentOf: importing the bus there costs 25 ms of CPU a call, and A199 asks both the same cases
+	const due197L = readFileSync(join(PKG, "bin", "relay-due.mjs"), "utf8").split("\n"), from197 = due197L.findIndex((l) => l.startsWith("export function agentOf(")), to197 = due197L.indexOf("}", from197)
+	const copy197 = found197.filter((w) => { const [f, n] = w.split(":"); return f === join("bin", "relay-due.mjs") && from197 >= 0 && n - 1 > from197 && n - 1 < to197 })
+	ok197.noHandWalkLeftButTheHooksOne = files197.length > 10 && found197.length === 1 && copy197.length === 1
+	check("A197 a config the bus cannot read is SAID - at every start, at a stop once per folder and version of the file - its mail waits, each tool names the file, and one walk finds it, copied once for the tool-call hook",
 		Object.values(ok197).every(Boolean),
 		`${Object.entries(ok197).map(([k, v]) => `${k}=${v}`).join("; ")}; walks: ${found197.join(" ") || "none"}; ${Object.values(ok197).every(Boolean) ? "" : Object.entries(seen197).map(([k, v]) => `${k}: ${v.replace(/\s+/g, " ")}`).join(" | ")}`)
 }
