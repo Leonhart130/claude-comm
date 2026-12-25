@@ -8854,6 +8854,48 @@ process.exit(0)
 	fire("e1"); drain()
 	ok122.theNextReadsTheRoomAfterTheShare = burst.filter((a) => rec2(a).started === true).length === 2 && fkLaunches().length === 2
 	ok122.theLocksAreGone = !existsSync(join(P2.r, ".comm", "launch.lock")) && !readdirSync(join(P2.r, ".comm", "reopen")).some((f) => f.endsWith(".lock"))
+	// TWO ALARMS, ONE FILE (12-25, exchange/rust/c0/CHECK-3c1947f.md S3): both bells point at refused.md, so the second alarm keeps who was told before it and still
+	// waits. Each run is synchronous: when the first returns, its alarm is OUT - its bell read in the leader's box, no wait on a clock. `between` is the one variable.
+	const alone122 = (a, env = {}) => spawnSync(process.execPath, [P2.bin("reopen.mjs"), a, "--root", P2.r], { cwd: P2.r, encoding: "utf8", env: { ...envK, ...env }, timeout: 8000 })
+	const bells122 = () => box2("boss").filter((m) => m.kind === "blocked").length
+	const sec122 = (md, a) => md.split(/^(?=## )/m).find((s) => s.startsWith(`## ${a}\n`)) || ""
+	const x1Box122 = join(P2.r, ".comm", "inbox", "x1"), takeX1122 = () => rmSync(x1Box122, { recursive: true, force: true })
+	const twoAlarms122 = (name, between = () => {}, second = () => alone122("x2"), want = 2) => {
+		reset2({ ...cfg122, caps: { windows: 1 } }); send2("boss", "x1"); alone122("x1")
+		const was = rec2("x1"), out = bells122() === 1 && !!was.told_for
+		const did = between(was) !== false
+		send2("boss", "x2"); const r = second()
+		const md = (() => { try { return readFileSync(join(P2.r, ".comm", "reopen", "refused.md"), "utf8") } catch { return "" } })(), s1 = sec122(md, "x1"), s2 = sec122(md, "x2")
+		const armed = out && did && bells122() === want && !!s2
+		if (!armed) console.log(`     A122 ${name} NOT ARMED: first alarm out ${out}, the step between ${did}, ${bells122()} bell(s); second run: ${said(r).trim().slice(-200)}; x1 ${JSON.stringify(was).slice(0, 200)}`)
+		return { armed, md, s2, named: !!s1, kept: !!s1 && md.indexOf(s2) < md.indexOf(s1) && s1.includes(`at ${was.told_at}, and still standing: ${was.told}\n`) && s1.includes("Record: .comm/reopen/x1.json") }
+	}
+	const still122 = twoAlarms122("two alarms"), taken122 = twoAlarms122("its mail taken", takeX1122)
+	ok122.aSecondAlarmKeepsTheFirstInRefusedMd = still122.armed && still122.kept
+	ok122.andDropsItOnceItsMailIsTaken = taken122.armed && !taken122.named
+	// an opening since the tell: room for one, x1 opened and its mail NOT taken (mode "keep"), then full again
+	const opened122 = twoAlarms122("an opening between", (was) => { writeFileSync(join(FK, "mode-x1"), "keep"); P2.set({ ...cfg122, caps: { windows: 5 } }); alone122("x1"); P2.set({ ...cfg122, caps: { windows: 1 } })
+		return rec2("x1").started === true && rec2("x1").opened_at > was.told_at && box2("x1").length === 1 })
+	ok122.andDropsItOnceAnOpeningCameBetween = opened122.armed && !opened122.named
+	// x1's inbox unreadable. x2's too at its own run: with any inbox unreadable `comm who` fails, and launch.mjs's refusal then reads as "already running" (measured
+	// 12-25, nobody told: older than this, not cured here). "Its inbox could not be read" is told before that look, so x2 still has a refusal to alarm.
+	const x2Box122 = join(P2.r, ".comm", "inbox", "x2"), mode122 = (d, m) => { try { chmodSync(d, m) } catch {} }
+	const blind122 = twoAlarms122("an inbox unreadable", () => { mode122(x1Box122, 0); try { readdirSync(x1Box122); return false } catch { return true } },
+		() => { mode122(x2Box122, 0); const r = alone122("x2"); mode122(x2Box122, 0o755); return r })
+	mode122(x1Box122, 0o755)
+	ok122.anInboxThatCannotBeReadKeepsIt = blind122.armed && blind122.kept
+	// alarmUnrecorded writes the same file: x2's lock a directory, its run a timer's, and no systemd (both its tools fail here: nothing listed, nothing armed)
+	const NOSD122 = join(FK, "nosd"); mkdirSync(NOSD122, { recursive: true }); for (const t of ["systemctl", "systemd-run"]) writeFileSync(join(NOSD122, t), "#!/bin/sh\nexit 1\n", { mode: 0o755 })
+	const unrec122 = () => { const l = join(P2.r, ".comm", "reopen", "x2.lock"), old = new Date(Date.now() - 6000); mkdirSync(l, { recursive: true }); utimesSync(l, old, old)
+		return alone122("x2", { PATH: `${NOSD122}${delimiter}${envK.PATH}`, XDG_RUNTIME_DIR: join(rB, "no-runtime"), DBUS_SESSION_BUS_ADDRESS: `unix:path=${join(rB, "no-bus")}`, COMM_REOPEN_UNIT: "comm-reopen-a122-x2" }) }
+	const bare122 = twoAlarms122("unrecorded", undefined, unrec122), bareTaken122 = twoAlarms122("unrecorded, its mail taken", takeX1122, unrec122)
+	ok122.theUnrecordedAlarmKeepsItToo = bare122.armed && bare122.kept && /Nothing could be recorded/.test(bare122.s2)
+	ok122.andItDropsItTooOnceItsMailIsTaken = bareTaken122.armed && !bareTaken122.named && /Nothing could be recorded/.test(bareTaken122.s2)
+	// its own agent told before and still waiting is said once; one whose tell is pending (a teller's to say) is left to it
+	const twice122 = twoAlarms122("unrecorded, told before", () => { send2("boss", "x2"); alone122("x2"); return !!rec2("x2").told_for }, unrec122, 3)
+	ok122.theUnrecordedAlarmSaysItsOwnAgentOnce = twice122.armed && twice122.named && twice122.md.split("\n## x2\n").length === 2
+	const pend122 = twoAlarms122("unrecorded, one pending", (was) => { writeFileSync(join(P2.r, ".comm", "reopen", "x1.json"), JSON.stringify({ ...was, pending_tell: { line: "a122", detail: "a122", for: was.told_for, at: new Date().toISOString() } })) }, unrec122)
+	ok122.aPendingTellIsLeftToItsTeller = pend122.armed && !pend122.named
 	// --reopen has one authority, the declaration: anybody may ask for exactly it, for mail that asks, and for nothing else
 	reset2(); send2("boss", "chiefA")
 	const asE1 = session(P2.dirOf("e1"))

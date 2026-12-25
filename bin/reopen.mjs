@@ -13,6 +13,7 @@
  *                      OS window, inside "caps", which must then bound it ("windows" or "availableMb"). A refusal tells the owner and the leader
  *                      once per mail waiting. .comm/reopen/<agent>.json says what happened. At its "usage" threshold, or with no reading under
  *                      30 min old, it is refused too: the leader alone is told, an fyi at .comm/reopen/usage.md, once per window of usage.
+ *                      The leader's bell points at .comm/reopen/refused.md: this alarm's agents, then each one told earlier whose mail of that tell still waits.
  *   .comm/config.json  "reopen": {"<agent>": {..., "gatherMs": 1200000, "now": ["blocked"]}}   from the next hook, wait until the OLDEST mail that asks
  *                      anew is that old (1 h at most), so what comes meanwhile falls in the same opening; a kind in "now" (default ["blocked"]) opens at once.
  *                      A systemd --user timer opens it at the end, comm-reopen-<project>-<4 hex of its path>-<agent>-<mail> in `systemctl --user list-timers`;
@@ -176,6 +177,18 @@ if (dryRun) {
 	if (r && Number.isInteger(r.n) && r.n >= 0 && r.n < RETRIES && o0 && r.for === (o0.id || o0.ts) && Number.isFinite(Date.parse(r.at))) say(`the record's last retry: try ${r.n + 1} of ${RETRIES}, ${r.unit ? String(r.unit) : "its unit unrecorded"}, ${Date.parse(r.at) < Date.now() ? "was due" : "due"} ${hhmm(Date.parse(r.at))}; a chain under way writes no file - systemctl --user list-timers 'comm-reopen-*' shows it`)
 	if (TRY) say(`this run is try ${TRY.n + 1} of ${RETRIES} of a chain (COMM_REOPEN_TRY)`)
 }
+// REFUSALS THAT STILL STAND (12-25: two alarms, both bells pointing at refused.md, the first agent gone from it): told earlier, none pending, and the
+// mail of `told_for` still waits. "Opened since" needs no test of its own: an opening writes `told_for: null`. An inbox that cannot be read KEEPS its
+// refusal: a line too many, not one lost. `own`: this alarm's agents, already said. alarmUnrecorded writes no record: a later alarm drops an agent only it told.
+function standing(own) {
+	let names = []
+	try { names = readdirSync(dir).filter((f) => f.endsWith(".json")) } catch {}
+	return names.map((f) => readRec(f.slice(0, -5))).filter((r) => {
+		if (!r.told_for || r.pending_tell || own.includes(r.agent)) return false
+		const a = team.asksFor(root, r.agent)
+		return !a || a.some((m) => (m.id || m.ts) === r.told_for)
+	}).map((r) => `## ${r.agent}\n\nTold earlier, at ${r.told_at}, and still standing: ${r.told}\n\nRecord: .comm/reopen/${r.agent}.json`)
+}
 /**
  * 🔴 TOLD WITH NOTHING WRITTEN (round 6 F3, measured: an agent lock its folder cannot take ran a chain of 6 tries, owner told 0, leader 0, while the
  * launch lock's told once). A tell is noted in the record, and the record is where the lock could not be: so it tells the owner and rings the leader
@@ -227,7 +240,7 @@ function alarmUnrecorded(line, detail, o) {
 	if (agent === cfg.leader) return
 	const bell = `reopen of ${agent}: ${line}`.slice(0, 200)
 	let ref = join(dir, "refused.md")
-	try { writeWhole(ref, `# Not reopened (${new Date().toISOString()})\n\n## ${agent}\n\n${detail}\n\nNothing could be recorded: this is said at a chain's first try, once per ${Math.round(spanMs() / 60_000)} min for this mail (.comm/wake/notified.jsonl), and at its spent try; one chain of tries for this mail at a time.\n`) } catch { ref = [recOf(agent), join(root, ".comm", "config.json")].find((f) => existsSync(f)) }
+	try { writeWhole(ref, `# Not reopened (${new Date().toISOString()})\n\n## ${agent}\n\n${detail}\n\nNothing could be recorded: this is said at a chain's first try, once per ${Math.round(spanMs() / 60_000)} min for this mail (.comm/wake/notified.jsonl), and at its spent try; one chain of tries for this mail at a time.\n${standing([agent]).map((s) => `\n${s}\n`).join("")}`) } catch { ref = [recOf(agent), join(root, ".comm", "config.json")].find((f) => existsSync(f)) }
 	const s = spawnSync(process.execPath, [join(HERE, "comm.mjs"), "send", cfg.leader, "--from", agent, "--kind", "blocked", "--ref", relative(join(root, cfg.agents[agent] ?? "."), ref), "--note", bell],
 		{ cwd: root, encoding: "utf8", timeout: 5000, env: { ...process.env, CLAUDE_COMM_AGENT: cfg.leader } })
 	if (s.status === 0) spawnSync(process.execPath, [join(HERE, "wake.mjs"), "--root", root, "--agent", cfg.leader], { cwd: root, stdio: "ignore", timeout: 10_000 })
@@ -354,7 +367,7 @@ function sendPending() {
 	const file = join(dir, "refused.md"), from = names.find((a) => a !== cfg.leader)
 	let leaderTold = !from
 	try {
-		writeWhole(file, `# Not reopened (${new Date().toISOString()})\n\n${recs.map((r) => `## ${r.agent}\n\n${r.pending_tell.detail}\n\nRecord: .comm/reopen/${r.agent}.json`).join("\n\n")}\n\nThe mail waits in each inbox and lands at that agent's next start. Later hooks try again unless the record says it was opened once already for this mail.\n`)
+		writeWhole(file, `# Not reopened (${new Date().toISOString()})\n\n${[...recs.map((r) => `## ${r.agent}\n\n${r.pending_tell.detail}\n\nRecord: .comm/reopen/${r.agent}.json`), ...standing(names)].join("\n\n")}\n\nThe mail waits in each inbox and lands at that agent's next start. Later hooks try again unless the record says it was opened once already for this mail.\n`)
 		if (from) {
 			// from the root, signed: an agent whose folder is gone is one of the reasons this is sent (a cwd that does not exist ran nothing, and only the owner heard)
 			const s = spawnSync(process.execPath, [join(HERE, "comm.mjs"), "send", cfg.leader, "--from", from, "--kind", "blocked", "--ref", relative(join(root, cfg.agents[from] ?? "."), file), "--note", `reopen of ${names.join(", ")}: ${head}`.slice(0, 200)],
