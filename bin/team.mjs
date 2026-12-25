@@ -19,7 +19,7 @@ import { spawnSync } from "node:child_process"
 import { join, dirname, resolve, relative } from "node:path"
 import { fileURLToPath } from "node:url"
 import { teams, headsOf, teamFaults, leads, askersOf, askerOf, ASKED, findRoot, loadConfig } from "./comm.mjs"
-import { configFaults } from "./config.mjs"
+import { allFaults } from "./config.mjs"
 import { turnOf } from "./who.mjs"
 import { sessionPid, processState, startTimeOf, bootId } from "./session-registry.mjs"
 
@@ -403,6 +403,6 @@ if (isEntry) {
 	if (f.length) console.log(`"teams" is IGNORED, so this project is a star: ${f.join("; ")}`)
 	const line = roleOf(cfg, whoami())
 	if (line) console.log(line)
-	const bad = configFaults(cfg)
+	const bad = allFaults(cfg).filter((x) => x.key !== "teams").map((x) => x.says)   // "teams" has its own line, above
 	if (bad.length) console.log(`⚠ .comm/config.json: ${bad.join("; ")}`)
 }

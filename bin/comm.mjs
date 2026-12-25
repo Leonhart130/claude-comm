@@ -65,8 +65,7 @@ export function findRoot(start = process.cwd()) {
 }
 
 // Throws ONE sentence naming the file and why; watch.mjs records its `code`.
-export function loadConfig(root) {
-	const f = join(root, ".comm", "config.json")
+export function loadConfig(root, f = join(root, ".comm", "config.json")) {
 	try {
 		const c = JSON.parse(readFileSync(f, "utf8")), a = c?.agents
 		if (!a || typeof a !== "object" || Array.isArray(a)) throw new Error('it has no "agents" object')

@@ -55,7 +55,7 @@ import { startTimeOf, bootId, processState } from "./session-registry.mjs"
 import { thresholdsFor, usagePath, MAX_AGE_MS } from "./usage.mjs"
 import { ASKED, teams, findRoot, loadConfig } from "./comm.mjs"
 import { availableMb, callerOf } from "./team.mjs"
-import { watchFaults } from "./config.mjs"
+import { watchFaults, sourcesOn } from "./config.mjs"
 
 const HERE = fileURLToPath(import.meta.url)
 const COMM = join(dirname(HERE), "comm.mjs")
@@ -86,9 +86,6 @@ const minutes = (ms) => Math.max(0, Math.round(ms / 60000))
 const folderOf = (root, f) => (isAbsolute(f) ? f : resolve(root, f))
 
 // ── the settings ───────────────────────────────────────────────────────────────────────────────────────────────────
-/** Which sources are on for `me`; none = the process would never end. */
-const sourcesOn = (cfg, me) => [own(cfg.watch, "tasks") && me === cfg.leader && "tasks", own(cfg.watch, "letters") && me === cfg.leader && "letters", own(cfg.watch, "stuckMin") && "agents", own(cfg.watch, "unreadMin") && "mail", own(cfg.watch, "memoryMb") && "memory",
-	own(cfg.watch, "keepAliveS") && "keep-alive", Object.keys(thresholdsFor(cfg.usage, me)).length && "usage"].filter(Boolean)
 const WRITE_THIS = '{"watch": {"stuckMin": 20, "unreadMin": 10, "memoryMb": 2500, "keepAliveS": 3300}}   (a key you leave out is that source off; "stuckMin" needs "teams"; after "keepAliveS" seconds with nothing to say it ends too)'
 
 // ── the sources, each a function that returns its causes or THROWS with a code ─────────────────────────────────────

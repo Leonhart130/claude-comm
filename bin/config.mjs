@@ -1,16 +1,24 @@
 #!/usr/bin/env node
 /**
  * Claude Toolbox CONFIG — what a key of .comm/config.json may hold, written in ONE place: each tool's refusals, and what is
- * said at the start, by the installer and by boot, come from here.
+ * said at the start, by the installer and by boot, come from here. After a hand edit of the file, run it.
+ *
+ *   node .comm/bin/config.mjs                   every fault of this project's config, one a line, then their number
+ *   node .comm/bin/config.mjs --file <path>     the same for that file
+ *
+ * Exit 0: no fault. 1: faults. 2: the file cannot be read, or a bad call. It changes nothing.
  *
  * NOT imported by the bus, which has no room (A22): what comm.mjs needs at each send, `teamFaults` and loadConfig's own
  * refusal, stays there. Nor by anything the hook stub loads at a tool call.
  */
-import { join } from "node:path"
-import { teams } from "./comm.mjs"
+import { readFileSync, realpathSync } from "node:fs"
+import { join, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+import { teams, teamFaults, findRoot, loadConfig } from "./comm.mjs"
 
 const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k)
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v)
+const held = (v) => { const s = JSON.stringify(v); return s.length > 60 ? `${s.slice(0, 59)}…` : s }   // the value, as a sentence shows it
 
 // THE TIER's two rules: launch.mjs's flags and a "reopen" entry are judged by the same ones. A57.
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"]   // `claude --help`, 2026-09-13
@@ -89,7 +97,7 @@ export function gatherOf(cfg, agent) {
 	}
 	return { ms, now, said, usage }
 }
-export const gatherFaults = (cfg) => cfg && cfg.reopen && typeof cfg.reopen === "object" && !Array.isArray(cfg.reopen) ? Object.keys(cfg.reopen).flatMap((a) => gatherOf(cfg, a).said) : []
+export const gatherFaults = (cfg, only = null) => cfg && isObj(cfg.reopen) ? Object.keys(cfg.reopen).filter((a) => only === null || a === only).flatMap((a) => gatherOf(cfg, a).said) : []
 
 // ── "usage" ──
 /**
@@ -122,9 +130,6 @@ export function usageFaults(cfg, only = null) {
 	if (any && u.statusLine !== true && (u.refuse === true || cfg.reopen)) out.push(`"usage" has thresholds that refuse and no "statusLine": true: no session here writes a reading, so they refuse for want of one`)
 	return out
 }
-
-/** What is wrong with this project's "caps", "reopen" and "usage", for the start message, the installer and boot. */
-export const configFaults = (cfg) => [...capFaults(cfg), ...reopenFaults(cfg), ...timingFaults(cfg), ...gatherFaults(cfg), ...usageFaults(cfg)]
 
 // ── "relay" "<agent>" "handoff" (relay-guard.mjs, its header) ──
 const HANDOFF_KEYS = ["file", "has", "first", "written", "committed", "clean", "how"]
@@ -204,4 +209,131 @@ export function watchFaults(cfg) {
 		}
 	}
 	return out
+}
+/** Which sources of the watch are on for `me`; none = the process would never end. */
+export const sourcesOn = (cfg, me) => [own(cfg.watch, "tasks") && me === cfg.leader && "tasks", own(cfg.watch, "letters") && me === cfg.leader && "letters", own(cfg.watch, "stuckMin") && "agents", own(cfg.watch, "unreadMin") && "mail", own(cfg.watch, "memoryMb") && "memory",
+	own(cfg.watch, "keepAliveS") && "keep-alive", thresholded(cfg.usage, me) && "usage"].filter(Boolean)
+/** What watch.mjs would refuse for the leader, its two tests; a project with no "watch" is no fault. */
+function watchRefusals(cfg) {
+	if (cfg.watch === undefined) return []
+	const out = watchFaults(cfg)
+	if (!out.length && !sourcesOn(cfg, cfg.leader).length) out.push('"watch": every source is off, so it would never end: add "tasks", "unreadMin", "stuckMin", "memoryMb" or "keepAliveS"')
+	return out
+}
+
+// ── the rows that are only said: each names the key, what it holds, and what happens because of it ──
+// loadConfig (comm.mjs) refuses these two itself, and the hook says it: repeated for who takes the file without it (boot, the installer)
+function agentsFaults({ agents: a }) {
+	if (!isObj(a)) return ['it has no "agents" object']
+	const bad = Object.keys(a).find((k) => typeof a[k] !== "string")
+	return bad === undefined ? [] : [`in "agents", the folder of '${bad}' is not a string`]
+}
+// a declared handoff that cannot be checked: its relay refuses (relay-guard.mjs)
+const handoffRefusals = (cfg) => Object.entries(isObj(cfg.relay) ? cfg.relay : {}).flatMap(([a, c]) => {
+	const f = isObj(c) && c.handoff !== undefined ? handoffFaults(c.handoff) : []
+	return f.length ? [`"relay" "${a}" "handoff" cannot be checked, so that agent's relay will refuse: ${f.join("; ")}`] : []
+})
+// as relay-due.mjs reads "at" (thresholdOf) and relay.mjs "say" and "guard"
+const RELAY_KEYS = ["at", "say", "guard", "handoff"]
+function relayFaults(cfg) {
+	const r = cfg.relay
+	if (r === undefined) return []
+	if (!isObj(r)) return [`"relay" is ${held(r)}, not an object: no agent gets a threshold, a first prompt or a guard from it`]
+	const out = []
+	const say = (at, v) => { if (typeof v !== "string" || !v.trim() || /[\r\n\\]/.test(v) || v.length > 800) out.push(`${at} is ${held(v)}, not one line of 1 to 800 characters without a backslash: relay.mjs refuses to arm on it (unless --say gives another)`) }
+	for (const [a, c] of Object.entries(r)) {
+		const at = `"relay" ${JSON.stringify(a)}`
+		if (a !== "*" && !own(cfg.agents, a)) out.push(`${at} is ${held(c)}: not on the roster, so nothing reads it (an agent's name, or "*")`)
+		else if (a === "*" && !isObj(c)) out.push(`${at} is ${held(c)}, not {"at": <tokens>}: no agent gets a default threshold from it`)
+		else if (typeof c === "string") say(at, c)
+		else if (!isObj(c)) out.push(`${at} is ${held(c)}, neither a first prompt nor an object: relay.mjs takes no prompt and no guard from it`)
+		else {
+			for (const k of Object.keys(c)) if (!RELAY_KEYS.includes(k)) out.push(`${at} has ${JSON.stringify(k)}, holding ${held(c[k])}: only "at", "say", "guard" and "handoff" are read, so nothing comes of it`)
+			if (own(c, "at") && !(Number.isFinite(c.at) && c.at >= 0)) out.push(`${at} "at" is ${held(c.at)}, not a number of tokens: ${a === "*" ? `an agent with no "at" of its own has no threshold` : `'${a}' has no threshold`}, so no turn is held for a relay (0 says none on purpose)`)
+			if (a !== "*" && own(c, "say")) say(`${at} "say"`, c.say)
+			if (a !== "*" && own(c, "guard") && ![].concat(c.guard).every((g) => typeof g === "string" && !!g.trim())) out.push(`${at} "guard" is ${held(c.guard)}, not a command or a list of commands: what is no command there is not checked by a relay`)
+		}
+	}
+	return out
+}
+// launch.mjs reads its agent's entry alone: each of the roster's is judged, `only` one of them
+const launchRefusals = (cfg, only = null) => (only !== null ? [only] : Object.keys(isObj(cfg.agents) ? cfg.agents : {}).filter((a) => typeof cfg.agents[a] === "string")).flatMap((a) => launchFaults(cfg, a))
+function launchUnread(cfg) {
+	const l = cfg.launch
+	if (l === undefined) return []
+	if (!isObj(l)) return [`"launch" is ${held(l)}, not {"<agent>": {"args": [...], "env": {...}}}: every agent is launched with no argument and no variable of its own`]
+	return Object.entries(l).filter(([a]) => !own(cfg.agents, a)).map(([a, v]) => `"launch" ${JSON.stringify(a)} is ${held(v)}: not on the roster, so nothing reads it`)
+}
+// wake.mjs: freshDecision, notifyOwner, boxRules
+function freshFaults(cfg) {
+	const l = cfg.freshRestart
+	if (l === undefined) return []
+	if (!Array.isArray(l) || !l.every((x) => typeof x === "string")) return [`"freshRestart" is ${held(l)}, not a list of agent names: nobody is restarted fresh`]
+	return l.filter((a) => !own(cfg.agents, a)).map((a) => `"freshRestart" names ${JSON.stringify(a)}, who is not on the roster: nobody is restarted fresh under that name`)
+}
+function notifyFaults(cfg) {
+	const n = cfg.notify
+	if (n === undefined) return []
+	if (!Array.isArray(n)) return [`"notify" is ${held(n)}, not a list such as ["<cmd>", "<arg>"]: it is not run, the owner is told by notify-send`]
+	const bad = n.filter((x) => typeof x !== "string")
+	return bad.length ? [`"notify" holds ${held(bad[0])}, which is not text: the command is run with it turned into text`] : []
+}
+const BOX_KEYS = ["retryMs", "notifyAfterMs", "maxMs"]
+function boxFaults(cfg) {
+	const b = cfg.box
+	if (b === undefined) return []
+	if (!isObj(b)) return [`"box" is ${held(b)}, not an object: the three defaults hold`]
+	return Object.entries(b).flatMap(([k, v]) => !BOX_KEYS.includes(k) ? [`"box" has ${JSON.stringify(k)}, holding ${held(v)}: only "retryMs", "notifyAfterMs" and "maxMs" are read, so the default holds for what it meant`]
+		: Number.isFinite(v) && v >= 0 ? [] : [`"box" "${k}" is ${held(v)}, not a number of ms from 0: its default holds`])
+}
+
+// ── THE TABLE: a row is [key, who refuses on it (null: only SAID), its sentences]. A key in no row, and not "leader", no tool reads. ──
+const ROWS = [
+	["agents", "launch", agentsFaults],
+	["teams", null, (cfg) => teamFaults(cfg).map((f) => `"teams" is IGNORED, so this project is a star: ${f}`)],
+	["caps", "launch", capFaults],
+	["reopen", "reopen", reopenFaults],
+	["reopenTiming", null, timingFaults],
+	["reopen", null, gatherFaults],
+	["usage", "launch", usageFaults],
+	["relay", "relay", handoffRefusals],
+	["relay", null, relayFaults],
+	["launch", "launch", launchRefusals],
+	["launch", null, launchUnread],
+	["watch", "watch", watchRefusals],
+	["freshRestart", null, freshFaults],
+	["notify", null, notifyFaults],
+	["box", null, boxFaults],
+]
+/** Every fault of a parsed config, [{ key, says, refuses }]. `only`: a typo in another agent's entry is not this one's (reopen, usage, launch). */
+export function allFaults(cfg, only = null) {
+	if (!isObj(cfg)) return [{ key: "agents", says: 'it has no "agents" object', refuses: "launch" }]
+	const out = ROWS.flatMap(([key, refuses, says]) => says(cfg, only).map((s) => ({ key, says: s, refuses })))
+	const read = ["leader", ...new Set(ROWS.map((r) => r[0]))]
+	// a key nobody knows is SAID, never refused: an older bus must live with a newer config
+	for (const [k, v] of Object.entries(cfg)) if (!read.includes(k)) out.push({ key: k, says: `${JSON.stringify(k)} is ${held(v)}: no tool reads this key, so nothing comes of it (read: ${read.join(", ")})`, refuses: null })
+	return out
+}
+
+// ── the command ──
+// REALPATHS, as relay-guard.mjs (FINDINGS.md#link-main): through a symlink `argv[1]` is not the URL Node realpathed.
+let isEntry = false
+if (process.argv[1]) try { isEntry = realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)) } catch { isEntry = resolve(process.argv[1]) === fileURLToPath(import.meta.url) }
+if (isEntry) {
+	const argv = process.argv.slice(2)
+	if (argv.includes("--help")) {
+		console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").filter((l) => /^ \*\s{2,}node \S*bin\/[\w-]+\.mjs/.test(l))
+			.map((l) => l.replace(/^ \*\s+/, "").replace(/^node (\.comm\/)?bin\//, "node .comm/bin/")).join("\n"))
+		process.exit(0)
+	}
+	const die = (m) => { process.stderr.write(`config: ${m}\n`); process.exit(2) }
+	if (argv.length && !(argv.length === 2 && argv[0] === "--file")) die("usage: node .comm/bin/config.mjs [--file <path>]")
+	const root = argv.length ? null : findRoot()
+	if (!argv.length && !root) die(`no .comm/config.json at or above ${process.cwd()}`)
+	let cfg
+	try { cfg = argv.length ? loadConfig(null, resolve(argv[1])) : loadConfig(root) } catch (e) { die(e.message) }
+	const faults = allFaults(cfg)
+	for (const f of faults) console.log(f.says.replace(/[\u0000-\u001f\u007f]+/g, " "))
+	console.log(faults.length ? `${faults.length} fault(s)` : "config.json: no fault")
+	process.exitCode = faults.length ? 1 : 0
 }

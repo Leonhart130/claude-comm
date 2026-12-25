@@ -84,7 +84,7 @@ import { join, dirname, delimiter, relative } from "node:path"
 import { spawnSync } from "node:child_process"
 import { homedir } from "node:os"
 import { findRoot, loadConfig } from "./comm.mjs"
-import { EFFORTS, MODEL_RE, launchFaults, capFaults, reopenFaults, usageFaults } from "./config.mjs"
+import { EFFORTS, MODEL_RE, allFaults } from "./config.mjs"
 
 // --help: this header's usage lines and NOTHING else - no window, no mail, no write (A92). The field's .comm/README.md is
 // generated from the same lines, so the two cannot disagree (the owner, 2026-10-24: docs every user can trust are current).
@@ -246,9 +246,13 @@ if (!MODEL_RE.test(model))
 if (!EFFORTS.includes(effort))
 	die(`--effort ${JSON.stringify(effort)} is not an effort level — REFUSING.${flagShaped(effort)}\n` + TIER_HELP)
 
-// ── THE AGENT'S OWN LAUNCH: more arguments and environment, from config.json alone (config.mjs launchFaults) ──
+// ── WHAT THE CONFIG'S TABLE REFUSES A LAUNCH ON (config.mjs). `agent`: a typo in another's entry costs that agent alone ──
+const table = allFaults(cfg, agent)
+const stops = (who, pick) => table.filter((f) => f.refuses === who && pick(f.key)).map((f) => f.says)
+
+// ── THE AGENT'S OWN LAUNCH: more arguments and environment, from config.json alone ──
 // The arguments go BEFORE --model: an option that takes several values would otherwise swallow the first prompt.
-const launchBad = launchFaults(cfg, agent)
+const launchBad = stops("launch", (k) => k === "launch")
 if (launchBad.length) die(launchBad[0])
 const extra = (cfg.launch && typeof cfg.launch === "object" ? cfg.launch[agent] : undefined) ?? null
 const extraArgs = extra?.args ?? [], extraEnv = Object.entries(extra?.env ?? {}).map(([k, v]) => `--env=${k}=${v}`)
@@ -257,7 +261,7 @@ const extraArgs = extra?.args ?? [], extraEnv = Object.entries(extra?.env ?? {})
 // A sender's hook runs this, and the sender may be anybody who can write to the agent: writing to it already asks for it.
 // So it opens exactly what the project declared, for mail that asks, and nothing a flag could add: this is no way round "teams". A122
 if (reopening) {
-	const faults = reopenFaults(cfg, agent), d = cfg.reopen && Object.prototype.hasOwnProperty.call(cfg.reopen, agent) ? cfg.reopen[agent] : null
+	const faults = stops("reopen", () => true), d = cfg.reopen && Object.prototype.hasOwnProperty.call(cfg.reopen, agent) ? cfg.reopen[agent] : null
 	if (!d) die(`REFUSING --reopen: '${agent}' is not declared in "reopen" of .comm/config.json.`)
 	if (faults.length) die(`REFUSING --reopen: ${faults.join("; ")}`)
 	if (model !== d.model || effort !== d.effort || prompt !== d.say || !osWindow || !minimized)
@@ -271,7 +275,8 @@ if (reopening) {
 // Measured reasoning, not a measurement: a Monday's mail reaches several closed chiefs in ONE hook, and each read of the
 // same free room would pass. reopen.mjs holds this lock past the launch and lends it here, so the next one reads the room
 // after this session has taken its share. Only a project with "caps" pays for it. FINDINGS.md#teams-b
-const capBad = capFaults(cfg)
+// "caps", and whatever else the table refuses a launch on but its entry (above) and its threshold (below)
+const capBad = stops("launch", (k) => k !== "launch" && k !== "usage")
 if (capBad.length) die(`REFUSING to launch '${agent}': ${capBad.join("; ")}.\n  Fix .comm/config.json: a cap that cannot be read is no cap, and silence would open the window.`)
 // A project that declares "reopen" pays for it too, caps or not: a plain launch racing a reopening is two sessions of one agent (a reviewer's fixture, 6 of 6).
 if ((cfg.caps || cfg.reopen) && !printOnly) {
@@ -315,7 +320,7 @@ if (cfg.caps) {
 // as advice, and a reading gone stale would have started refusing their launches. No flag: a person changes the threshold (work's R759, 11-09).
 let usageLine = ""
 if (reopening || (cfg.usage && cfg.usage.refuse !== undefined && cfg.usage.refuse !== false)) {
-	const faults = usageFaults(cfg, agent)
+	const faults = stops("launch", (k) => k === "usage")
 	if (faults.length) die(`REFUSING to launch '${agent}': ${faults.join("; ")}.\n  Fix .comm/config.json: a threshold that cannot be read is no threshold, and silence would open the window.`)
 	const u = (await import(new URL("usage.mjs", import.meta.url))).gate(cfg, agent)
 	if (!u.ok) die(`REFUSING to launch '${agent}': ${u.why}.\n  Nothing was opened. ${u.next}`)

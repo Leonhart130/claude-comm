@@ -48,8 +48,8 @@ import { record as registryRecord, lookup as registryLookup, registryDir, sessio
 // NOT AT LINK TIME: boot is what diagnoses this file. A static import of a broken comm.mjs killed boot before its first row, and the session hook hides that.
 let teamFaults = () => []
 try { ({ teamFaults } = await import(new URL("comm.mjs", import.meta.url).href)) } catch {}
-let configFaults = () => []
-try { ({ configFaults } = await import(new URL("config.mjs", import.meta.url).href)) } catch {}
+let allFaults = () => []
+try { ({ allFaults } = await import(new URL("config.mjs", import.meta.url).href)) } catch {}
 
 const ARGV = process.argv.slice(2)
 const has = (f) => ARGV.includes(f)
@@ -1519,7 +1519,8 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// One fault in "teams" is no team (comm.mjs): a project that believes it has them must not read green.
 		const teamsWrong = (() => { try { return teamFaults(JSON.parse(readDoc(join(p, ".comm", "config.json"), "utf8"))) } catch { return [] } })()
 		// A misspelt "caps" refuses every launch there, a misspelt "reopen" is a Monday lost: said here too, before the night finds it.
-		const configWrong = (() => { try { return configFaults(JSON.parse(readDoc(join(p, ".comm", "config.json"), "utf8"))) } catch { return [] } })()
+		// "teams" and the watch's refusals have their own words in this row, so each is said once
+		const configWrong = (() => { try { return allFaults(JSON.parse(readDoc(join(p, ".comm", "config.json"), "utf8"))).filter((f) => f.key !== "teams" && f.refuses !== "watch").map((f) => f.says) } catch { return [] } })()
 		// NAME WHAT DRIFTED. This row printed "HOOK DRIFT" for any non-zero exit, and on
 		// 2026-09-04 it said exactly that when what had actually changed was the field
 		// project's `.gitignore` - its owner had just put the repo under git and dropped the

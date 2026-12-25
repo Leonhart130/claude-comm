@@ -27,7 +27,7 @@ import { randomBytes, createHash } from "node:crypto"
 import { spawnSync } from "node:child_process"
 import { oursStatus, thresholdsFor, feeds } from "./bin/usage.mjs"
 import { thresholdOf } from "./bin/relay-due.mjs"
-import { configFaults, handoffFaults } from "./bin/config.mjs"
+import { allFaults } from "./bin/config.mjs"
 import { teamFaults, findRoot } from "./bin/comm.mjs"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -921,7 +921,7 @@ const GITIGNORE_BLOCK = "# claude-comm live state (regenerate with install.mjs)\
 // drifted - wake.mjs documented none of its user flags, `who --all` and `comm log` were nowhere. So this section is
 // BUILT, at every install, from each tool's own usage lines (what its --help prints) and from `comm help`, read from
 // the very files written beside it: it cannot describe a version other than the one installed. A92 gates both ends.
-const CLI_TOOLS = ["launch", "close", "reopen", "relay", "relay-due", "relay-guard", "wake", "claim", "team", "usage", "watch"]
+const CLI_TOOLS = ["launch", "close", "reopen", "relay", "relay-due", "relay-guard", "wake", "claim", "team", "usage", "watch", "config"]
 const usageLines = (src) => src.split("\n").filter((l) => /^ \*\s{2,}node \S*bin\/[\w-]+\.mjs/.test(l))
 	.map((l) => l.replace(/^ \*\s+/, "").replace(/^node (\.comm\/)?bin\//, "node .comm/bin/"))
 // A SETTING IS DOCUMENTED WHERE IT IS READ (work 10-31: a project could learn that thresholds exist only from a CHANGELOG
@@ -1637,6 +1637,7 @@ function SKILL(ids, agentRoot) {
 		`| \`${C} who\` | the roster, who is running, who has mail waiting |`,
 		`| \`${C} inbox\` | what waits for you (a peek) |`,
 		`| \`${C} sent\` | what you sent, and whether it landed |`,
+		`| \`node ${B}/config.mjs\` | after a hand edit of \`.comm/config.json\`: every fault in it, one a line |`,
 		`| \`${C} dismiss ${id} --id <id>\` | acknowledge one message |`,
 		`| \`node ${B}/claim.mjs take port:5173 --purpose "vite dev server" [--pid <pid>]\` · \`list\` · \`release <resource>\` | before using a port or any shared machine resource: two agents in one tree otherwise take the same one, and each reads the clash as a broken test |`,
 		"")
@@ -2056,16 +2057,13 @@ if (CHECK) {
 	console.log(`  agents:  ${Object.keys(cfg.agents).join(", ")}`)
 	console.log(`  wrote:   ${results.wrote.length} file(s)${results.ok.length ? `  (${results.ok.length} already current)` : ""}`)
 	if (current) console.log(`  version: ${label}  (print ${print})`)
-	// A DECLARED HANDOFF THAT CANNOT BE CHECKED is said NOW, not at 150 k when its relay refuses on it (relay-guard.mjs).
-	for (const [a, c] of Object.entries(cfg.relay || {})) {
-		const d = c && typeof c === "object" && !Array.isArray(c) ? c.handoff : undefined
-		const f = d === undefined ? [] : handoffFaults(d)
-		if (f.length) console.log(`  ⚠ "relay" "${a}" "handoff" cannot be checked, so that agent's relay will refuse: ${f.join("; ")}`)
-	}
+	// WHAT config.mjs's TABLE SAYS. A declared handoff that cannot be checked is said NOW, not at 150 k when its relay refuses on it.
+	const all = allFaults(cfg), handoff = (f) => f.refuses === "relay"
+	for (const f of all.filter(handoff)) console.log(`  ⚠ ${f.says}`)
 	// ONE FAULT IN "teams" IS NO TEAM: said now, not when a chief's send is refused.
 	const tf = teamFaults(cfg)
 	if (tf.length) console.log(`  ⚠ "teams" is IGNORED until it is fixed, so this project stays a star: ${tf.join("; ")}`)
-	const cf = configFaults(cfg)
+	const cf = all.filter((f) => f.key !== "teams" && !handoff(f)).map((f) => f.says)
 	if (cf.length) console.log(`  ⚠ .comm/config.json: ${cf.join("; ")}`)
 
 	// THE PATCH NOTES: every entry newer than what this project had, and nothing else. A

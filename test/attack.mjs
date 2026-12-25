@@ -8973,6 +8973,7 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 		const writeRec = (o) => { mkdirSync(join(P2.r, ".comm", "reopen"), { recursive: true }); writeFileSync(join(P2.r, ".comm", "reopen", "chiefA.json"), JSON.stringify({ agent: "chiefA", ...o })) }
 		const hm = (t) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` }
 		const cf132 = await import(pathToFileURL(P2.bin("config.mjs")).href)
+		const faults132 = (c) => cf132.allFaults(c).map((f) => f.says)
 		const tag132 = createHash("sha1").update(P2.r).digest("hex").slice(0, 4)
 
 		// young: the hook opens nothing, arms ONE timer, exactly, and the sender is told it waits - from the next hook
@@ -9135,7 +9136,7 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 		// a bad entry drops itself, the good ones hold - and the sender is told what the gather does (both reviews)
 		const nf = G({ now: ["nudge", "fyi"] })
 		reset132(nf); const sentNf = send2("boss", "chiefA"); fireG("e1"); drain()
-		ok132.nowKeepsItsGoodEntries = JSON.stringify(cf132.gatherOf(nf, "chiefA").now) === '["nudge"]' && cf132.configFaults(nf).some((f) => /"now" holds "fyi", which is not .*: dropped, the rest holds/.test(f))
+		ok132.nowKeepsItsGoodEntries = JSON.stringify(cf132.gatherOf(nf, "chiefA").now) === '["nudge"]' && faults132(nf).some((f) => /"now" holds "fyi", which is not .*: dropped, the rest holds/.test(f))
 			&& fkLaunches().length === 1 && sdCalls().length === 0 && /"reopen" opens it at this project's next hook/.test(sentNf.stdout)
 
 		// no timer to be had: it opens at once, and the record says why
@@ -9143,7 +9144,7 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 		ok132.noTimerOpensAtOnce = sdCalls().length === 1 && fkLaunches().length === 1 && /systemd-run exit 1: Failed to connect to bus/.test(rec2("chiefA").gather_skipped || "")
 
 		// a typo is said and refuses nobody, its default holding; an unknown key still refuses (the list grew by two names, it did not open)
-		const bad = G({ gatherMs: "20m", now: "blocked" }), fl = cf132.configFaults(bad)
+		const bad = G({ gatherMs: "20m", now: "blocked" }), fl = faults132(bad)
 		ok132.aTypoIsSaidAndRefusesNobody = fl.some((f) => /"gatherMs" must be a whole number of ms up to 3600000 \(1 h\), it is "20m": it opens at once/.test(f)) && fl.some((f) => /"now" must be a list of .*, it is "blocked": \["blocked"\] holds/.test(f))
 			&& !cf132.reopenFaults(bad, "chiefA").length && cf132.gatherOf(bad, "chiefA").ms === 0 && JSON.stringify(cf132.gatherOf(bad, "chiefA").now) === '["blocked"]'
 		reset132(bad); send2("boss", "chiefA"); fireG("e1"); drain()
@@ -9176,7 +9177,7 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 		const U = (usage) => ({ ...G({ gatherMs: 1800000 }), usage })
 		ok132.underAThresholdTwentyMinAtMost = cf132.gatherOf(U({ week: 95, statusLine: true }), "chiefA").ms === 1200000 && cf132.gatherOf(U({ agents: { chiefA: { week: 90 } }, statusLine: true }), "chiefA").ms === 1200000
 			&& cf132.gatherOf(U({ session: 90, statusLine: true }), "chiefA").ms === 1200000 && cf132.gatherOf(U({ agents: { chiefA: { session: 90 } }, statusLine: true }), "chiefA").ms === 1200000
-			&& cf132.configFaults(U({ week: 95, statusLine: true })).some((f) => /"gatherMs" is 30 min and 'chiefA' has a usage threshold.*gathers 20 min at most/.test(f))
+			&& faults132(U({ week: 95, statusLine: true })).some((f) => /"gatherMs" is 30 min and 'chiefA' has a usage threshold.*gathers 20 min at most/.test(f))
 			&& cf132.gatherOf(U({ agents: { x1: { week: 90 } }, statusLine: true }), "chiefA").ms === 1800000 && cf132.gatherOf(U(undefined), "chiefA").ms === 1800000
 		reset132(U({ week: 95, statusLine: true })); reading(0); send2("boss", "chiefA"); fireG("e1"); drain()
 		const act10 = parseInt(flag(sdCalls()[0], "--on-active="), 10)
@@ -11121,14 +11122,14 @@ else fs.appendFileSync(told,line+"\\n")
 // a wrapper makes A92 name systemctl's own flags as the tool's (a misattribution, fail-closed: red, never green).
 {
 	// kitty's own (launch, close, wake); wake's, which close passes on; close's own detached closer and probe; comm
-	// whoami's (claim); comm send's (usage, a crossing's message);
-	// claude's own permission flags, which launch names only to REFUSE them in a "launch" entry (A106); claude's own `--bare`, which
+	// whoami's (claim); comm send's (usage, a crossing's message); what config names only to REFUSE it in a "launch" entry's "args" (A106);
+	// claude's own permission flags, which launch names (A106); claude's own `--bare`, which
 	// team names only in its refusal of a bare session (work's 88); systemctl's own `--all --plain --no-legend`, which reopen's
 	// unit listing passes (gather round 11) - NOT declared here (round 11, REVIEW-notice-cut-10 N6): a name list per tool hid reopen's OWN
 	// `--all`; systemctl's flags are those inside the argv of a call to systemctl, and sysctl92 below takes that argv out of the scan
 	const FOREIGN = { launch: ["--keep-focus", "--match", "--next-to", "--to", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--permission-mode"], close: ["--match", "--to", "--root", "--json", "--after-turn", "--verify"],
 		wake: ["--match", "--to", "--ansi", "--add-cursor", "--add-wrap-markers"], claim: ["--agent-root"], usage: ["--ref", "--kind", "--note"],
-		watch: ["--json"], "relay-due": ["--agent-root"], team: ["--json", "--bare"], reopen: ["--to", "--match", "--kind", "--ref", "--note", "--from", "--agent", "--model", "--effort", "--prompt", "--os-window", "--minimized", "--reopen", "--print", "--user", "--collect", "--quiet"] }
+		watch: ["--json"], "relay-due": ["--agent-root"], team: ["--json", "--bare"], config: ["--model", "--effort", "--print", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--permission-mode"], reopen: ["--to", "--match", "--kind", "--ref", "--note", "--from", "--agent", "--model", "--effort", "--prompt", "--os-window", "--minimized", "--reopen", "--print", "--user", "--collect", "--quiet"] }
 	// the flags standing AS ELEMENTS of the argv of a call to systemctl (a literal after `[` or `,`, before `,` or the end) are taken out of the scan: they
 	// are systemctl's by where they stand, and a tool's own flag of the same spelling stays named (round 11, N6). It fails CLOSED (fix rounds 1-3): an argv is
 	// READABLE only if it closes on its own LINE (the first `]` outside any string or template literal), holds no `[`, `(` or `{` outside them, and no flag literal
@@ -15768,9 +15769,9 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 // project, so they are reached through that second link), and a second project in a REAL directory named `sp ace%41` (the old `file://` string compare
 // of a tool removed since broke there, review 1 N2). Each tool is run twice with the same arguments, by the real path (the POSITIVE CONTROL: it must act)
 // and by the link. The effect is the recipient's inbox for `send` (also under `--preserve-symlinks-main`, as a flag and as NODE_OPTIONS: N1) and the answer
-// for `whoami`; for the other nine, the exit code and the whole output (the link's spelling put back) equal to the real path's AND the real run carries THAT
+// for `whoami`; for the other ten, the exit code and the whole output (the link's spelling put back) equal to the real path's AND the real run carries THAT
 // mode's own MARK (the first words it prints, with its exit code): a crash at load prints a stack trace, never a mark, so "the real run printed something"
-// is no longer the control (N5). exit 0 with no output IS the defect, so the exit code alone is never the test. Last, per ALL TEN modules, the NEGATIVE
+// is no longer the control (N5). exit 0 with no output IS the defect, so the exit code alone is never the test. Last, per ALL ELEVEN modules, the NEGATIVE
 // controls (the fix must not turn into "always run main"): the module IMPORTED by a script, and imported under `node -e` with an argv[1] that is no file
 // (the realpath call itself fails: the lexical fallback decides, and it says no) stay silent (N6); and their POSITIVE control, the same `-e` import with
 // argv[1] = the module's own real path and the tool's harmless arguments, runs that tool's main (its mark). CLAUDE_COMM_RUNTIME is S155's, so
@@ -15824,7 +15825,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	const TOOLS155 = [
 		{ f: "team.mjs", args: ["--help"], shipped: true, ...HELP155("team.mjs") }, { f: "relay-guard.mjs", args: ["--help"], shipped: true, ...HELP155("relay-guard.mjs") },
 		{ f: "relay-due.mjs", args: ["--help"], shipped: true, ...HELP155("relay-due.mjs") }, { f: "usage.mjs", args: ["--help"], shipped: true, ...HELP155("usage.mjs") },
-		{ f: "wake.mjs", args: ["--help"], shipped: true, ...HELP155("wake.mjs") }, { f: "watch.mjs", args: ["--help"], shipped: true, ...HELP155("watch.mjs") },
+		{ f: "wake.mjs", args: ["--help"], shipped: true, ...HELP155("wake.mjs") }, { f: "watch.mjs", args: ["--help"], shipped: true, ...HELP155("watch.mjs") }, { f: "config.mjs", args: ["--help"], shipped: true, ...HELP155("config.mjs") },
 		{ f: "session-registry.mjs", args: [], shipped: true, code: 0, mark: `session registry: ${join(RT155, "claude-comm", "sessions")}` },
 		{ f: "exchange-bell.mjs", args: ["--print-text"], shipped: false, code: 64, mark: "exchange-bell: needs --peer" },
 		{ f: "leak-check.mjs", args: [], shipped: false, code: 2, mark: "✗ leak-check: no mode given" },
@@ -15837,13 +15838,13 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	})
 	// (2b) N2: a REAL directory whose name holds a space and `%41`: comm `send`, the plain real path (above) as control
 	const spSend = sendVia(join(P155, ".comm", "bin", "comm.mjs"), P155, P155)
-	// the other nine, each in its harmless mode with its mark (exchange-bell and leak-check are not shipped: from a copy of bin/ in the same directory)
+	// the other ten, each in its harmless mode with its mark (exchange-bell and leak-check are not shipped: from a copy of bin/ in the same directory)
 	const SPK155 = join(SP155, "kit"); cpSync(join(PKG, "bin"), join(SPK155, "bin"), { recursive: true })
 	const spRows155 = TOOLS155.map((t) => {
 		const r = run155([t.shipped ? join(P155, ".comm", "bin", t.f) : join(SPK155, "bin", t.f), ...t.args], P155), real = rows155.find((x) => x.f === t.f)
 		return { f: t.f, r, armed: real.armed, carry: carries155(r, t), same: r.out === real.real.out, acts: carries155(r, t) && r.out === real.real.out }
 	})
-	// (3) the negative controls, for ALL TEN modules: imported, never run as the entry point (with no argument `main()` would print the help or refuse). The positive
+	// (3) the negative controls, for ALL ELEVEN modules: imported, never run as the entry point (with no argument `main()` would print the help or refuse). The positive
 	// control, in the same block: the same `-e` import with argv[1] = the module's own real path and the tool's harmless arguments runs that tool's main.
 	const probe155 = join(S155, "probe.mjs")
 	writeFileSync(probe155, `await import(process.argv[2]); console.log("imported-and-silent")\n`)
@@ -18391,6 +18392,145 @@ console.log(JSON.stringify(out))
 	check("A197 a config the bus cannot read is SAID - at every start, at a stop once per folder and version of the file - its mail waits, each tool names the file, and one walk finds it",
 		Object.values(ok197).every(Boolean),
 		`${Object.entries(ok197).map(([k, v]) => `${k}=${v}`).join("; ")}; walks: ${found197.join(" ") || "none"}; ${Object.values(ok197).every(Boolean) ? "" : Object.entries(seen197).map(([k, v]) => `${k}: ${v.replace(/\s+/g, " ")}`).join(" | ")}`)
+}
+
+// ── cut 2b (2026-12-25): what a key may hold is ONE table, and a typo in any key is said ──
+// The rows are judged through the COMMAND only (a file in, the lines and the exit code out): the same arm is to judge a port of
+// the tool. What refuses and what is only said is seen at launch.mjs; the start line and the installer say the same list.
+{
+	const r198 = realpathSync(mkdtempSync(join(tmpdir(), "a198-")))
+	atExit(() => { try { rmSync(r198, { recursive: true, force: true }) } catch {} })
+	const env198 = { ...process.env, PATH: `${join(r198, "fakebin")}:${process.env.PATH}`, CLAUDE_COMM_RUNTIME: join(r198, "rt") }
+	for (const k of ["CLAUDE_COMM_AGENT", "KITTY_LISTEN_ON", "KITTY_WINDOW_ID", "KITTY_PID"]) delete env198[k]
+	mkdirSync(join(r198, "fakebin"), { recursive: true })
+	for (const [n, code] of [["kitten", 1], ["notify-send", 1], ["claude", 0]]) writeFileSync(join(r198, "fakebin", n), `#!/bin/sh\nexit ${code}\n`, { mode: 0o755 })
+	const cfg198 = (more) => ({ leader: "leader", agents: { leader: ".", app: "app", exp: "exp" }, ...more })
+	const run198 = (args, cwd = r198) => spawnSync(process.execPath, args, { cwd, env: env198, encoding: "utf8", timeout: 20000 })
+	const cmd198 = (more, bin = join(PKG, "bin")) => {
+		writeFileSync(join(r198, "c.json"), typeof more === "string" ? more : JSON.stringify(cfg198(more)))
+		const r = run198([join(bin, "config.mjs"), "--file", join(r198, "c.json")])
+		return { status: r.status, lines: String(r.stdout).split("\n").filter(Boolean), err: String(r.stderr) }
+	}
+	const clean = (r) => r.status === 0 && r.lines.length === 1 && r.lines[0] === "config.json: no fault"
+	const says = (r, re) => r.status === 1 && r.lines.slice(0, -1).some((l) => re.test(l)) && r.lines.at(-1) === `${r.lines.length - 1} fault(s)`
+	const D = { model: "haiku", effort: "low", say: "go" }, CAPS = { windows: 50 }
+	const relay = (app) => ({ relay: { app } }), reopen = (app) => ({ reopen: { app }, caps: CAPS })
+	// EACH ROW: one bad value -> its line, exit 1; the same config with that value repaired -> no fault, exit 0
+	const ROWS198 = {
+		teams: [{ teams: { ghost: ["app"] } }, { teams: { app: ["exp"] } }, /^"teams" is IGNORED, .*'ghost' cannot lead a team: not on the roster/],
+		caps: [{ caps: { windows: "12" } }, { caps: { windows: 12 } }, /^"caps" "windows" must be a number above 0, it is "12"$/],
+		reopen: [reopen({ ...D, model: "gpt" }), reopen(D), /^"reopen" "app" "model" is not a model name: "gpt"$/],
+		reopenTiming: [{ reopenTiming: { startMs: "1" } }, { reopenTiming: { startMs: 1 } }, /^"reopenTiming" "startMs": only /],
+		gather: [reopen({ ...D, gatherMs: "20m" }), reopen({ ...D, gatherMs: 600000 }), /"gatherMs" must be .*, it is "20m": it opens at once$/],
+		usage: [{ usage: { week: "90" } }, { usage: { week: 90 } }, /^"usage" "week" must be a number, it is "90"$/],
+		usageName: [{ usage: { agents: { ghost: { week: 1 } } } }, { usage: { agents: { app: { week: 1 } } } }, /names 'ghost', who is not on this project's roster$/],
+		handoff: [relay({ handoff: { fil: "x" } }), relay({ handoff: { file: "x" } }), /^"relay" "app" "handoff" cannot be checked, so that agent's relay will refuse: unknown key "fil"/],
+		relayShape: [{ relay: 7 }, { relay: {} }, /^"relay" is 7, not an object: no agent gets/],
+		relayNobody: [{ relay: { ap: { at: 1 } } }, { relay: { app: { at: 1 } } }, /^"relay" "ap" is \{"at":1\}: not on the roster, so nothing reads it/],
+		relayAt: [relay({ at: "250k" }), relay({ at: 250000 }), /^"relay" "app" "at" is "250k", not a number of tokens: 'app' has no threshold/],
+		relayAtAll: [{ relay: { "*": { at: "x" } } }, { relay: { "*": { at: 0 } } }, /^"relay" "\*" "at" is "x", not a number of tokens: an agent with no "at" of its own has no threshold/],
+		relayAll: [{ relay: { "*": 7 } }, { relay: { "*": { at: 1 } } }, /^"relay" "\*" is 7, not \{"at": <tokens>\}/],
+		relayKey: [relay({ sya: "s" }), relay({ say: "s" }), /^"relay" "app" has "sya", holding "s": only /],
+		relayEntry: [relay(7), relay("s"), /^"relay" "app" is 7, neither a first prompt nor an object/],
+		relaySay: [relay({ say: 3 }), relay({ say: "s" }), /^"relay" "app" "say" is 3, not one line .*relay\.mjs refuses to arm/],
+		relayString: [relay("a\nb"), relay("a b"), /^"relay" "app" is "a\\nb", not one line /],
+		relayGuard: [relay({ guard: { cmd: "x" } }), relay({ guard: ["true"] }), /^"relay" "app" "guard" is \{"cmd":"x"\}, not a command or a list of commands/],
+		launch: [{ launch: { app: { arg: [] } } }, { launch: { app: { args: [] } } }, /"launch" "app" has "arg" — REFUSING/],
+		launchShape: [{ launch: 7 }, { launch: {} }, /^"launch" is 7, not .*launched with no argument/],
+		launchNobody: [{ launch: { ap: {} } }, { launch: { app: {} } }, /^"launch" "ap" is \{\}: not on the roster/],
+		watch: [{ watch: { unreadMin: "10" } }, { watch: { unreadMin: 10 } }, /^"watch" "unreadMin" must be a number above 0, it is "10"$/],
+		watchOff: [{ watch: { note: "x" } }, { watch: { note: "x", unreadMin: 10 } }, /^"watch": every source is off/],
+		fresh: [{ freshRestart: "app" }, { freshRestart: ["app"] }, /^"freshRestart" is "app", not a list of agent names: nobody is restarted fresh$/],
+		freshName: [{ freshRestart: ["ap"] }, { freshRestart: ["app"] }, /^"freshRestart" names "ap", who is not on the roster/],
+		notify: [{ notify: "x" }, { notify: ["x"] }, /^"notify" is "x", not a list .*told by notify-send$/],
+		notifyItem: [{ notify: ["x", 3] }, { notify: ["x", "3"] }, /^"notify" holds 3, which is not text/],
+		boxShape: [{ box: 7 }, { box: {} }, /^"box" is 7, not an object: the three defaults hold$/],
+		boxKey: [{ box: { retryms: 1 } }, { box: { retryMs: 1 } }, /^"box" has "retryms", holding 1: only /],
+		boxValue: [{ box: { maxMs: -1 } }, { box: { maxMs: 1 } }, /^"box" "maxMs" is -1, not a number of ms from 0: its default holds$/],
+		unknownKey: [{ cap: {} }, {}, /^"cap" is \{\}: no tool reads this key, so nothing comes of it \(read: leader, agents, teams, /],
+	}
+	const rowBad = [], rowGood = []
+	for (const [name, [bad, good, re]] of Object.entries(ROWS198)) {
+		if (!says(cmd198(bad), re)) rowBad.push(name)
+		if (!clean(cmd198(good))) rowGood.push(name)
+	}
+	const ok198 = {}
+	ok198.eachBadValueIsSaid = rowBad.length === 0
+	ok198.andItsRepairedTwinIsClean = rowGood.length === 0
+	// THE SHAPES OF LIVE CONFIGS (names invented): 0 fault each
+	const s = "resume", at = 140000, W = { week: 93, statusLine: true }
+	const LIVE198 = [{}, relay({ say: s }), relay({ say: s, at }), relay({ say: s, at, handoff: { file: "notes/B.md", committed: 30, clean: ["notes"] } }), relay({ say: s, at, handoff: { file: "notes/B.md" }, guard: "true" }), { relay: { "*": { at: 150000 } } },
+		{ usage: W }, { usage: { ...W, session: 85 } }, { usage: { ...W, agents: { app: { week: 98 } } } }, { usage: { ...W, refuse: true } },
+		{ teams: { app: ["exp"] }, caps: { windows: 12, availableMb: 2500 }, reopen: { app: { model: "sonnet", effort: "high", say: s } } },
+		{ teams: { app: ["exp"] }, watch: { tasks: "T.tsv", stuckMin: 20, unreadMin: 10, memoryMb: 2500, keepAliveS: 3300, repeatMin: 30, letters: ["exchange/peer/out"] } },
+		{ notify: ["notify-send", "x"] }, { launch: { app: { args: ["--channels", "plugin:x@y"], env: { X_STATE_DIR: "/x" } } } }, { freshRestart: ["app", "exp"] }]
+	const liveBad = LIVE198.flatMap((c, i) => { const r = cmd198(c); return clean(r) ? [] : [`${i}: ${r.lines[0] || r.err.slice(0, 80)}`] })
+	ok198.theLiveShapesHaveNoFault = liveBad.length === 0
+	// what cannot be read is exit 2 and loadConfig's sentence, the "agents" row's two refusals among it
+	ok198.whatCannotBeReadIsExit2 = ["{,", JSON.stringify({ leader: "leader" }), JSON.stringify({ leader: "leader", agents: { leader: ".", app: 3 } })]
+		.every((t) => { const r = cmd198(t); return r.status === 2 && r.lines.length === 0 && r.err.includes(`${join(r198, "c.json")} cannot be used: `) })
+	// a real install: its "Every setting" lines name the keys the code reads, and each has a row
+	const P = join(r198, "p"), pc = join(P, ".comm", "config.json"), set = (more) => writeFileSync(pc, JSON.stringify(cfg198(more)))
+	for (const d of [".comm", "app", "exp"]) mkdirSync(join(P, d), { recursive: true })
+	set({})
+	const inst = run198([join(PKG, "install.mjs"), P])
+	const readme = readFileSync(join(P, ".comm", "README.md"), "utf8")
+	const keys198 = [...new Set([...readme.slice(readme.indexOf("## Every setting")).matchAll(/^\.comm\/config\.json\s+"(\w+)"/gm)].map((m) => m[1]))]
+	const noRow = (keys, bin) => keys.filter((k) => { const r = cmd198({ [k]: 7 }, bin); return !(r.status === 1 && r.lines.some((l) => l.includes(`"${k}"`))) || r.lines.some((l) => l.startsWith(`"${k}" is 7: no tool reads`)) })
+	const without = noRow(keys198)
+	ok198.everyDocumentedKeyHasARow = inst.status === 0 && keys198.length >= 11 && without.length === 0
+	// its control: a copy of the command with one row taken out is found out
+	const cut198 = join(r198, "cut")
+	mkdirSync(cut198)
+	for (const f of ["comm.mjs", "who.mjs", "config.mjs"]) cpSync(join(PKG, "bin", f), join(cut198, f))
+	const table = readFileSync(join(cut198, "config.mjs"), "utf8"), boxRow = '\t["box", null, boxFaults],\n'
+	writeFileSync(join(cut198, "config.mjs"), table.replace(boxRow, ""))
+	ok198.aRowTakenOutIsFound = table.includes(boxRow) && noRow(["box"], cut198).join() === "box"
+	// by the walk up, from a folder inside the project
+	const walked = run198([join(P, ".comm", "bin", "config.mjs")], join(P, "app"))
+	ok198.theInstalledCommandWalksUp = walked.status === 0 && walked.stdout === "config.json: no fault\n"
+	// NO VALIDATOR BESIDE THE TABLE: a function of bin/ named ...faults is config.mjs's, but the bus's teamFaults (it needs it at each send)
+	const made198 = (src) => [...src.matchAll(/^[ \t]*(?:export[ \t]+)?(?:(?:async[ \t]+)?function[ \t]+(\w*[Ff]aults)[ \t]*\(|(?:const|let)[ \t]+(\w*[Ff]aults)[ \t]*=[ \t]*(?:async[ \t]*)?(?:\([ \t]*[\w{[][^)]*\)|\w+)[ \t]*=>)/gm)].map((m) => m[1] || m[2])
+	const srcOf = (f) => readFileSync(join(PKG, f), "utf8")
+	const beside = [...readdirSync(join(PKG, "bin")).filter((f) => f.endsWith(".mjs") && f !== "config.mjs").map((f) => `bin/${f}`), "install.mjs"]
+		.flatMap((f) => made198(srcOf(f)).filter((n) => !(f === "bin/comm.mjs" && n === "teamFaults")).map((n) => `${f}:${n}`))
+	ok198.noValidatorBesideTheTable = beside.length === 0
+	ok198.theDetectorFindsOnePutBack = made198(`${srcOf("bin/watch.mjs")}\nexport function faults(cfg) { return [] }\n`).join() === "faults" && made198("const boxFaults = (cfg) => []\n").join() === "boxFaults"
+		&& made198(srcOf("bin/comm.mjs")).join() === "teamFaults" && made198(srcOf("bin/config.mjs")).length >= 10
+	// WHAT REFUSES TODAY STILL REFUSES, WHAT IS ONLY SAID DOES NOT: launch.mjs, stopped at --print (no window)
+	mkdirSync(join(P, ".comm", "inbox", "app"), { recursive: true })
+	writeFileSync(join(P, ".comm", "inbox", "app", "m198.json"), JSON.stringify({ id: "m198", from: "leader", to: "app", kind: "nudge", ref: "B.md", ts: new Date().toISOString() }))
+	const launch = (more, ...extra) => { set(more); return run198([join(PKG, "bin", "launch.mjs"), "app", "--model", "haiku", "--effort", "low", "--os-window", "--print", ...extra], P) }
+	const reopened = (more) => launch(more, "--minimized", "--reopen", "--prompt", "go")
+	const goes = (r) => r.status === 0 && /"agent": "app"/.test(r.stdout)
+	const stopped = (r, re) => r.status === 1 && r.stdout === "" && re.test(r.stderr)
+	const usage = (who) => ({ usage: { refuse: true, statusLine: true, agents: { [who]: { week: "x" }, leader: { week: 90 } } } })
+	const L = {
+		aGoodConfigGoesOn: goes(launch({})),
+		badCapsRefuse: stopped(launch({ caps: { windows: "12" } }), /REFUSING to launch 'app': "caps" "windows" must be a number above 0/),
+		itsOwnEntryRefuses: stopped(launch({ launch: { app: { arg: [] } } }), /"launch" "app" has "arg" — REFUSING/),
+		anothersEntryDoesNot: goes(launch({ launch: { exp: { arg: [] } } })),
+		itsOwnThresholdRefuses: stopped(launch(usage("app")), /REFUSING to launch 'app': "usage" "agents" "app" "week" must be a number/),
+		anothersThresholdDoesNot: goes(launch(usage("exp"))),
+		anUnknownKeyGoesOn: goes(launch({ cap: { windows: 1 } })),
+		whatIsOnlySaidGoesOn: goes(launch({ launch: 7, box: { retryMs: "x" } })),
+		aGoodReopenGoesOn: goes(reopened(reopen(D))),
+		itsOwnReopenRefuses: stopped(reopened(reopen({ ...D, sya: 1 })), /REFUSING --reopen: "reopen" "app" has "sya"/),
+		anothersReopenDoesNot: goes(reopened({ reopen: { app: D, exp: { model: "gpt" } }, caps: CAPS })),
+		aBadGatherDoesNot: goes(reopened(reopen({ ...D, gatherMs: "20m" }))),
+	}
+	Object.assign(ok198, L)
+	// the start line and the installer say the list, the rows that are only said too, each fault once
+	set({ teams: { ghost: ["app"] }, box: { retryms: 1 }, relay: { app: { handoff: { fil: "x" } } } })
+	const start = run198([join(P, ".comm", "bin", "team.mjs"), "--agent-root", join(P, "app")], join(P, "app")).stdout
+	const again = run198([join(PKG, "install.mjs"), P]).stdout
+	const once = (t, x) => t.split(x).length === 2
+	ok198.theStartLineSaysTheList = /⚠ \.comm\/config\.json: .*"box" has "retryms"/.test(start) && once(start, "cannot lead a team") && once(start, `"relay" "app" "handoff" cannot be checked`)
+	ok198.theInstallerSaysTheList = /⚠ \.comm\/config\.json: .*"box" has "retryms"/.test(again) && once(again, "cannot lead a team") && once(again, `"relay" "app" "handoff" cannot be checked`)
+	check("A198 what a key of .comm/config.json may hold is ONE table: a bad value in any of them is said with what comes of it, what refused still refuses, what is only said does not",
+		Object.values(ok198).every(Boolean),
+		`${Object.entries(ok198).map(([k, v]) => `${k}=${v}`).join("; ")}; rows not said: ${rowBad.join(" ") || "none"}; repaired and still said: ${rowGood.join(" ") || "none"}; live: ${liveBad.join(" | ") || "none"}; ` +
+		`keys documented ${keys198.length}, without a row: ${without.join(" ") || "none"}; validators beside the table: ${beside.join(" ") || "none"}${Object.values(ok198).every(Boolean) ? "" : `; start: ${start.slice(0, 300).replace(/\s+/g, " ")}`}`)
 }
 
 finish(null)
