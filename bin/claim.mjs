@@ -46,8 +46,7 @@
  *    What it buys is that a collision becomes DIAGNOSABLE in one command instead of looking
  *    like a broken test.
  *
- * 3. BYTES IT CANNOT READ ARE SET ASIDE, NEVER DROPPED. Identical to
- *    `bin/restart-signal.mjs` property 3 and for the identical reason: an unreadable claim
+ * 3. BYTES IT CANNOT READ ARE SET ASIDE, NEVER DROPPED: an unreadable claim
  *    means something wrote here that should not have, and deleting it destroys the only
  *    evidence of the writer. Review #6 F6 was this rule applied to one branch and not its
  *    neighbour, so it is stated once here and applied to every refusal.
@@ -82,7 +81,7 @@ const opt = (flag, dflt = null) => {
 	if (i === -1) return dflt
 	const v = ARGV[i + 1]
 	// A flag whose value was eaten by the next flag is refused, never defaulted — the rule
-	// bin/ledger.mjs learned the hard way and every tool here now shares.
+	// every tool here shares.
 	if (v === undefined || v.startsWith("--")) die(`${flag} needs a value`)
 	return v
 }
@@ -110,7 +109,7 @@ if (refused) { process.stderr.write(refused); process.exit(2) }
 
 /**
  * A RESOURCE NAME BECOMES A FILENAME, so it is contained structurally rather than trusted —
- * the same boundary rule as agent names in `bin/ledger.mjs` and `bin/restart-signal.mjs`,
+ * the same boundary rule as the agent name of the hook stub's start row,
  * duplicated rather than imported because each file guards its own filesystem edge.
  *
  * `:` is allowed where those two forbid it, because the names people actually want are
@@ -155,7 +154,7 @@ function setAside(p, why) {
 /**
  * Read one claim. `{ state, rec, path, setAside? }` — `state` is derived here and NEVER
  * stored, so the rule that decides "gone" can be corrected later and every file ever
- * written is re-read under it (`bin/ledger.mjs` property 1, same reason).
+ * written is re-read under it.
  */
 export function read(root, resource, { mayMove = true } = {}) {
 	const p = claimPath(root, resource)

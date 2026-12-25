@@ -100,8 +100,7 @@ export async function bell(argv, { wins = null, lookup, send = null, who = null,
 		const i = argv.indexOf(flag)
 		if (i === -1) return dflt
 		const v = argv[i + 1]
-		// A flag whose value was eaten by the next flag is refused, never defaulted — the same
-		// rule bin/ledger.mjs learned the hard way.
+		// A flag whose value was eaten by the next flag is refused, never defaulted.
 		if (v === undefined || v.startsWith("--")) die(`${flag} needs a value`)
 		return v
 	}

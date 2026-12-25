@@ -20,7 +20,6 @@ reboot obeys it too, since what survives a restart is what was written down.
 node bin/boot.mjs          # ~7 min · state + the adversarial gate (attack alone 401 s, 11-09) (it prints the count; do not restate it here)
 node bin/boot.mjs --fast   # ~3.8 s (12-08: 13 field checks in series, ~0.3 s each) · state only, when you are not touching the bus
 node bin/context.mjs       # how full this session is, resolved from /proc - exact, not guessed
-node bin/ledger.mjs        # did a restart cost us a defect? UNKNOWN until 10 starts per arm
 ```
 
 **"hey leader expert" here means THIS boot.** The user-level `leader-expert` skill (a sibling repo, 2026-09-19) is
@@ -58,7 +57,7 @@ sessions. Boot deliberately does not run them.
 - **No claim without a measurement.** If you cannot state what would have made a check fail, you have not
   checked anything.
 - **Every gate proves it can go red** — one variable moved, the detector byte-identical:
-  `bin/boot.mjs --prove-red` · `bin/context.mjs --prove-red` · `bin/ledger.mjs --prove-red` · `test/attack.mjs` ·
+  `bin/boot.mjs --prove-red` · `bin/context.mjs --prove-red` · `test/attack.mjs` ·
   `test/selftest.mjs --prove-red`.
 - 🔴 **And that a gate CAN redden is not yet proof it reddens for the property in its own title.** Amended
   2026-09-04 on evidence: five of seven findings in one review pass were about the arms, not the code — an

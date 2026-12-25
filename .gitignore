@@ -4,8 +4,7 @@ node_modules/
 .comm/inbox/
 .comm/delivered/
 .comm/corrupt/
-# The lifecycle ledger and the handoffs beside it: what a session measured about its own
-# restart is live state, per agent, and never a commit.
+# Each agent's start rows and the handoffs beside them: live state, per agent, never a commit.
 .comm/handoff/
 # The note a restarting party leaves for the session that replaces it. One file, consumed
 # by the next SessionStart. Live state by definition: a committed one would be a restart

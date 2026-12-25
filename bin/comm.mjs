@@ -620,7 +620,7 @@ function main() {
 
 function dispatch(root, cfg, me, cmd, rest) {
 	switch (cmd) {
-		// The one place identity is resolved, made askable: the stub records starts by it, so the ledger
+		// The one place identity is resolved, made askable: the stub writes its start row by it, so the log
 		// agrees with the bus. `--agent-root` names a stub; without it, the cwd. No agent: exit 1, print
 		// nothing - "off the bus" must not look like a name.
 		case "whoami": {

@@ -375,9 +375,8 @@ function resolveTranscript() {
 	// unparseable pid fell through to the OWN-SESSION path and answered - a different
 	// session's transcript, exit 0, `guessed:false`. Reached the way it will actually
 	// happen: `--pid $PID` with PID unset makes the shell drop the word, so the next flag
-	// becomes the value. This exact class is already refused for `--budget` here and
-	// gated in bin/ledger.mjs; --pid was the third tool of three and the one the reboot
-	// decision reads. A flag that was WRITTEN must be honoured or refused, never ignored.
+	// becomes the value. This exact class is already refused for `--budget` here;
+	// --pid was the one the reboot decision reads. A flag that was WRITTEN must be honoured or refused, never ignored.
 	// G1 (review #5, second pass). That first fix used `opt()`, which returns its DEFAULT
 	// when the next argv slot is falsy - so `--pid` last on the line and `--pid ""` (the
 	// QUOTED spelling, the one shellcheck asks for) both produced null, skipped the guard

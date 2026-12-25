@@ -34,7 +34,7 @@ const exitHooks = []
 const atExit = (f) => { exitHooks.push(f) }
 process.once("exit", () => { for (const f of exitHooks) { try { f() } catch {} } })
 
-// A REAL START HAS A WITNESS (review #13 §1, FINDINGS.md#review13). The ledger counts a start only when the runtime's
+// A REAL START HAS A WITNESS (review #13 §1, FINDINGS.md#review13). The stub writes its start row only when the runtime's
 // own session file - $HOME/.claude/sessions/<pid>.json, on disk before SessionStart fires - carries the payload's
 // session_id for the `claude` process above the fire. So an arm whose control is "a real session starts" gives its fake
 // claude that file; a fire without one is the hand-fired probe, and that is a phantom. The fake claude plants it
@@ -1270,7 +1270,7 @@ const POINTER_SOURCES = (() => {
 // The reverse direction is deliberately NOT checked: a finding with no pointer is
 // fine (several are general), so requiring one would only invite dead references.
 {
-	// Review #4 R7: A28 was widened to `bin/ledger.mjs` and A27 was not, so that file's
+	// Review #4 R7: A28 was widened to a tool of bin/ and A27 was not, so that file's
 	// FINDINGS anchors were checked by nothing - and it cited `FINDINGS.md#A1` four times as
 	// fixture data, an anchor this repo does not have. The trap is real: widening the scan
 	// without fixing the fixtures would have reddened the gate on synthetic refs. The
@@ -2198,28 +2198,21 @@ const POINTER_SOURCES = (() => {
 		`if this is red, cut, or move narrative to FINDINGS.md; raising the budget without re-measuring is not a fix`)
 }
 
-// A29 — the field hook records the session start in BOTH instruments, and delivery is
-// untouched.
+// A29 — the field hook writes the start row AND the registry entry, and delivery is untouched.
 //
-// Until 2026-09-04 the generated stub forwarded with `stdio: "inherit"`, so the payload
-// on stdin was consumed once, by the bus, and neither instrument could ever see it. The
-// consequence was not a missing feature: `bin/ledger.mjs` answers "did the fifteen
-// minutes after a restart cost us a defect", and the restarts happen in the FIELD, so
-// the arm that mattered was structurally empty while the tool reported a verdict of
-// UNKNOWN that looked like patience rather than blindness.
+// Until 2026-09-04 the generated stub forwarded with `stdio: "inherit"`, so the payload on stdin was consumed once, by the
+// bus, and nothing else could ever see it: what records a start in a field project recorded nothing.
 //
 // Three properties, and the third is the one that could quietly rot:
 //
-//   · the mail still drains — an instrument that costs a delivery is not worth having;
-//   · both instruments record, under the name the BUS resolves, not one this stub
-//     guessed for itself;
-//   · the STOP path never touches the LEDGER, and refreshes the registry ONLY when the
-//     transcript changed. Amended 2026-09-04 with evidence, not opinion: the original
-//     property was "stop records nothing", and review #5's G2 measured four paths on which
-//     a SessionStart never reaches record() and the previous entry then answers forever
-//     for a session that has ended. `Stop` is the only thing handed the live transcript at
-//     every turn boundary, so it is the only witness that can heal them. What must stay
-//     true is the COST: a lookup and a compare, never a write per turn.
+//   · the mail still drains — a record that costs a delivery is not worth having;
+//   · a session start writes exactly ONE row (.comm/handoff/<agent>.log, cut 1 2026-12-25) and the registry entry, under
+//     the name the BUS resolves, not one this stub guessed for itself;
+//   · the STOP path never touches the START LOG, and refreshes the registry ONLY when the transcript changed. Amended
+//     2026-09-04 with evidence, not opinion: the original property was "stop records nothing", and review #5's G2 measured
+//     four paths on which a SessionStart never reaches record() and the previous entry then answers forever for a session
+//     that has ended. `Stop` is the only thing handed the live transcript at every turn boundary, so it is the only witness
+//     that can heal them. What must stay true is the COST: a lookup and a compare, never a write per turn.
 {
 	const rootA = mkdtempSync(join(tmpdir(), "comm-attack-instruments-"))
 	atExit(() => { try { rmSync(rootA, { recursive: true, force: true }) } catch {} })
@@ -2278,16 +2271,16 @@ const POINTER_SOURCES = (() => {
 		env: { ...process.env, HOME: kitA.home, CLAUDE_COMM_RUNTIME: rt },
 	})
 	const mail = () => readdirSync(join(rootA, ".comm", "inbox", "app")).filter((f) => f.endsWith(".json")).length
-	const ledgerLog = () => { try { return readFileSync(join(rootA, ".comm", "handoff", "app.log"), "utf8") } catch { return "" } }
+	const startLog = () => { try { return readFileSync(join(rootA, ".comm", "handoff", "app.log"), "utf8") } catch { return "" } }
 	const registered = () => { try { return readdirSync(join(rt, "claude-comm", "sessions")).length } catch { return 0 } }
 
-	// ARM 1: stop. It must deliver, never touch the ledger, and refresh the registry.
+	// ARM 1: stop. It must deliver, never touch the start log, and refresh the registry.
 	execFileSync("node", [join(rootA, ".comm", "bin", "comm.mjs"), "send", "app", "--ref", "docs/REVIEW.md"],
 		{ cwd: rootA, stdio: "pipe" })
 	const beforeStop = mail()
 	fire("stop")
 	const stopDrained = beforeStop === 1 && mail() === 0
-	const stopTouchedLedger = ledgerLog().length > 0
+	const stopWroteARow = startLog().length > 0
 	const stopRegistered = registered() > 0
 	// The bounded-cost property: a second identical stop must not rewrite anything.
 	const stamp = () => { try { const d = join(rt, "claude-comm", "sessions")
@@ -2330,8 +2323,10 @@ const POINTER_SOURCES = (() => {
 	try { ctx29 = JSON.parse(h.stdout).hookSpecificOutput.additionalContext || "" } catch {}
 	const saidSomething = /You are 'app'/.test(ctx29) && /docs\/REVIEW\.md/.test(ctx29)
 	const streamsSeparate = saidSomething && schemaOK
-	const led = ledgerLog()
-	const ledgerOK = /"event":"start"/.test(led) && /"agent":"app"/.test(led) && /eeeeeeeeeeee/.test(led)
+	const led = startLog().split("\n").filter(Boolean)
+	let row29 = null
+	try { row29 = JSON.parse(led[0]) } catch {}
+	const rowOK = led.length === 1 && !!row29 && row29.event === "start" && row29.agent === "app" && row29.source === "startup" && /eeeeeeeeeeee$/.test(row29.session)
 	let regOK = false
 	try {
 		const d = join(rt, "claude-comm", "sessions")
@@ -2340,12 +2335,12 @@ const POINTER_SOURCES = (() => {
 		regOK = readdirSync(d).some((f) => { const e = JSON.parse(readFileSync(join(d, f), "utf8")); return e.transcript === tp && e.source === "startup" })
 	} catch {}
 
-	check("A29 the field hook records a start in both instruments, and still delivers - its mail and introduction in one JSON",
-		stopDrained && !stopTouchedLedger && stopRegistered && stopIdempotent &&
-		foreignRecordedNothing && startDrained && schemaOK && ledgerOK && regOK && streamsSeparate,
-		`stop: drained=${stopDrained} ledger-untouched=${!stopTouchedLedger} registry-refreshed=${stopRegistered} ` +
+	check("A29 the field hook writes one start row and the registry entry, and still delivers - its mail and introduction in one JSON",
+		stopDrained && !stopWroteARow && stopRegistered && stopIdempotent &&
+		foreignRecordedNothing && startDrained && schemaOK && rowOK && regOK && streamsSeparate,
+		`stop: drained=${stopDrained} start-log-untouched=${!stopWroteARow} registry-refreshed=${stopRegistered} ` +
 		`no-rewrite-when-unchanged=${stopIdempotent} fired-from-outside-records-nothing=${foreignRecordedNothing}; ` +
-		`session-start: drained=${startDrained} schema=${schemaOK} ledger=${ledgerOK} registry=${regOK}; ` +
+		`session-start: drained=${startDrained} schema=${schemaOK} one-row=${rowOK} (${led.length}) registry=${regOK}; ` +
 		`the introduction and the mail are in the model's context=${saidSomething}, stdout one parseable JSON=${streamsSeparate}`)
 }
 
@@ -2425,453 +2420,6 @@ const POINTER_SOURCES = (() => {
 		`resolve: ancestor=${hit.ok} foreground=${byFg.ok} unresolvable=${miss.ok ? "ANSWERED" : "refused"}; ` +
 		`sender's own mail ${mineBefore}->${mineAfter}, the other agent's still ${theirs} (undelivered, correctly), ` +
 		`hook exit=${stop.status}`)
-}
-
-// A33 — THE SIGNAL THAT CROSSES THE RESTART, through the real generated stub.
-//
-// At `SessionStart` a relaunch and a cold start are the same event: `source` is "startup"
-// for both, and `prev_session` is null because nothing survived the restart to carry it.
-// Measured 2026-09-04 on the `~/Dev/mira` leader, who WAS the reboot — his owner restarted
-// him deliberately and the ledger filed it as cold. The reboot arm of the experiment this
-// project exists to run was not under-filled, it was UNREACHABLE. FINDINGS.md#reboot-signal
-//
-// The mechanism is a note the restarting party leaves on disk. Everything that can go
-// wrong with it is a way to get a CONFIDENT WRONG COUNT in the arm being measured, so each
-// arm below stages the failure it forbids rather than the nearest failure that is easy to
-// produce, and carries the control that proves it was armed at all.
-{
-	const rootS = mkdtempSync(join(tmpdir(), "comm-attack-restart-"))
-	atExit(() => { try { rmSync(rootS, { recursive: true, force: true }) } catch {} })
-	mkdirSync(join(rootS, "app", "docs"), { recursive: true })
-	mkdirSync(join(rootS, ".comm"), { recursive: true })
-	writeFileSync(join(rootS, "app", "docs", "REVIEW.md"), "# review\n")
-	writeFileSync(join(rootS, ".comm", "config.json"),
-		JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" } }))
-	execFileSync("node", [join(PKG, "install.mjs"), rootS], { stdio: "pipe" })
-
-	// The INSTALLED copy, not this checkout's: a tool the installer forgot to carry is a
-	// hook that silently records every restart as a cold start, and the field would look
-	// exactly like it does today. Same reason session-registry.mjs travels beside the bus.
-	const rsBin = join(rootS, ".comm", "bin", "restart-signal.mjs")
-	const travelled = existsSync(rsBin)
-
-	// Same fixture shape as A29, and for the same reason: the stub records only for a
-	// session running INSIDE its own project, so the hook needs a `claude` ancestor whose
-	// cwd is in this project, and its own runtime directory so the suite cannot overwrite
-	// the operator's live registry entry (FINDINGS.md#measurement-traps).
-	const rt = join(rootS, "runtime")
-	const tp = join(rootS, "11111111-2222-3333-4444-555555555555.jsonl")
-	writeFileSync(tp, "\n")
-	const payload = join(rootS, "payload.json")
-	writeFileSync(payload, JSON.stringify({ cwd: join(rootS, "app"), source: "startup", transcript_path: tp }))
-	const fakeClaude = join(rootS, "claude")
-	try { symlinkSync("/bin/sh", fakeClaude) } catch {}
-	const kitS = witnessKit()
-	// EACH START IS ITS OWN SESSION, as every real relaunch is. One transcript for all four made
-	// them one session id started four times within a second - the exact shape of a duplicated
-	// recorder, which the ledger collapses since review #11 R1 (`FINDINGS.md#armer`).
-	let startN = 0
-	const start = () => {
-		const sidN = `11111111-2222-3333-4444-${String(++startN).padStart(12, "0")}`, tpN = join(rootS, `${sidN}.jsonl`)
-		writeFileSync(tpN, "\n")
-		writeFileSync(payload, JSON.stringify({ cwd: join(rootS, "app"), source: "startup", transcript_path: tpN, session_id: sidN }))
-		return spawnSync(fakeClaude, ["-c",
-			`cd ${join(rootS, "app")} && ${kitS.plant(sidN, join(rootS, "app"))}${process.execPath} ${join(rootS, "app", ".claude", "comm-hook.mjs")} session-start ` +
-			`< ${payload} > /dev/null 2>&1; echo done`],
-			{ encoding: "utf8", env: { ...process.env, HOME: kitS.home, CLAUDE_COMM_RUNTIME: rt } })
-	}
-	const lastRecord = () => {
-		try {
-			const lines = readFileSync(join(rootS, ".comm", "handoff", "app.log"), "utf8").trim().split("\n")
-			return JSON.parse(lines[lines.length - 1])
-		} catch { return null }
-	}
-	const armSignal = (extra) => spawnSync("node", [rsBin, "arm", "--agent", "app", "--root", rootS, "--quiet", ...extra],
-		{ encoding: "utf8" })
-
-	// ARM 1's CONTROL: an ordinary launch, nothing on disk. This is the state the field has
-	// been in for every start it has ever recorded, and it must stay reachable — a
-	// mechanism that turns every start into a reboot destroys the denominator instead.
-	start()
-	const cold = lastRecord()
-	const coldOK = cold && cold.prev_session === null && cold.signal === null
-
-	// ARM 1: the same hook, the same payload, ONE VARIABLE — a note on disk. The relaunch
-	// must arrive in the ledger as a relaunch.
-	armSignal(["--prev-session", "PREV-SESSION-ID", "--ttl", "900", "--by", "attack"])
-	start()
-	const hot = lastRecord()
-	const crossed = hot && hot.prev_session === "PREV-SESSION-ID" && hot.signal && hot.signal.src === "attack" &&
-		Number.isFinite(hot.signal.age_s) && hot.signal.ttl_s === 900
-
-	// ARM 2: ONE-SHOT. The note is taken, not read. A second start that reuses it inflates
-	// the very arm this mechanism exists to fill, and it would do so invisibly — the log
-	// would show two honest-looking reboots where one restart happened.
-	start()
-	const reused = lastRecord()
-	const oneShot = reused && reused.prev_session === null && reused.signal === null
-
-	// ARM 3: THE MECHANISM'S OWN WEAKNESS, staged. A signal armed for a restart that never
-	// came waits on disk. Written by hand at an age no `arm` call could produce quickly,
-	// which is exactly the state an abandoned restart leaves behind.
-	writeFileSync(join(rootS, ".comm", "restart", "app.json"), JSON.stringify({
-		v: 1, at: new Date(Date.now() - 3600_000).toISOString(), agent: "app",
-		prev_session: "STALE-SESSION-ID", ttl_s: 900, by: "attack-stale", by_pid: process.pid }) + "\n")
-	start()
-	const staleRec = lastRecord()
-	// It is CLAIMED and RECORDED - the measurement is kept - and it is not counted.
-	const staleStored = staleRec && staleRec.prev_session === "STALE-SESSION-ID" && staleRec.signal &&
-		staleRec.signal.age_s > 900
-
-	// Four starts: one control, one real restart, one attempted reuse, one abandoned
-	// signal. Exactly ONE of them may reach the reboot arm.
-	let arms = null
-	try {
-		arms = JSON.parse(spawnSync("node", [join(PKG, "bin", "ledger.mjs"), "--root", rootS, "--json"],
-			{ encoding: "utf8" }).stdout).starts
-	} catch {}
-	const counted = arms && arms.reboot === 1 && arms.cold === 3
-
-	// ARM 4: eight sessions starting AT THE SAME INSTANT, released by a barrier.
-	//
-	// REBUILT, review #6 F1, because the first version measured nothing. It launched eight
-	// `node` processes with `&` and counted winners — and the reviewer showed that eight
-	// process startups simply do not overlap at the critical read: he replaced `renameSync`
-	// with a GENUINE read-then-unlink and the arm stayed green at one winner. Its whole
-	// discriminating power was "does claim() consume the file at all", which ARM 2 above
-	// already covers. My own mutation ("swap the rename for a copy") left the file in place
-	// and was strictly weaker still.
-	//
-	// So the claimants now synchronise AFTER startup: each imports the module, announces
-	// itself, and spins on a barrier file. The parent releases them only once all eight are
-	// loaded and waiting, which is the only way the critical sections actually overlap.
-	//
-	// AND IT CARRIES THE POSITIVE CONTROL THE OLD ONE LACKED — the reviewer's own table. The
-	// same barrier, the same file, the same counter, driven through a read-then-unlink
-	// reference implemented HERE with a real window between the read and the unlink. It must
-	// produce MORE THAN ONE winner. Without that half, "1 winner" is a number with nothing
-	// to compare it to, which is exactly how this arm passed while proving nothing.
-	//
-	// WHAT THIS STILL DOES NOT PROVE, stated because its absence would be a defect in the
-	// report: with no artificial window, a read-then-unlink also yields one winner — the
-	// critical section is microseconds wide. The control is therefore calibrated on a window
-	// wide enough to make the failure observable. What this forbids is the shipped code
-	// taking a non-atomic path AT ALL; it does not measure how often the narrow version
-	// would lose in the field, and no test on one machine can.
-	const RACERS = 8, BARRIER_MS = 15_000
-	const racer = join(rootS, "racer.mjs")
-	writeFileSync(racer, `
-import { existsSync, writeFileSync, readFileSync, unlinkSync, renameSync } from "node:fs"
-const [, , mode, rsUrl, root, agent, ready, go, out] = process.argv
-const { claim } = await import(rsUrl)
-writeFileSync(ready, "1")
-const t0 = Date.now()
-while (!existsSync(go)) { if (Date.now() - t0 > ${BARRIER_MS}) break }
-let res
-if (mode === "rename") {
-	res = claim({ root, agent })
-} else {
-	// The mutant, as a reference rather than as an edit to the shipped file: read, hold the
-	// window open, then unlink. This is what property 1 says must never be used here.
-	//
-	// THE READ IS THE MEASUREMENT, and it is separated from the unlink on purpose. The first
-	// cut of this wrapped both in one try, so a claimant whose read SUCCEEDED but whose
-	// unlink lost the race was recorded as having got nothing — and the control reported 1
-	// winner instead of 8, which is the exact failure this whole case exists to catch,
-	// committed in the detector rather than in the code. Measured: 1 of 8 before, 8 of 8
-	// after, same barrier, same window. A naive implementation hands its caller the signal
-	// it read whatever happens to the unlink afterwards; that is what makes it dangerous.
-	const p = root + "/.comm/restart/" + agent + ".json"
-	let txt = null
-	try { txt = readFileSync(p, "utf8") } catch {}
-	if (txt !== null) {
-		const w = Date.now(); while (Date.now() - w < 150) { /* the window */ }
-		try { unlinkSync(p) } catch {}
-	}
-	let parsed = null
-	try { parsed = txt === null ? null : JSON.parse(txt) } catch {}
-	res = { ok: true, signal: parsed }
-}
-// The result appears WHOLE or not at all (2026-11-30). The parent counts the out.N files as "done", reads them at once and
-// kills every racer: a file CREATED but not yet WRITTEN read as no signal (the winner, doing the most work, likeliest last: read,
-// not measured). exchange/a33/probe2.out, racer 0 (not the winner) stalled 300 ms inside its write: 10 empties of 10 before and
-// the control's 8 winners read as 7, 0 of 10 now and 8 of 8; at rest before, 0 of 50 (round 7's probe). A33 reddened twice on
-// unchanged bytes, under load, "0 winners - want 1", never reproduced: this removes a race that can produce it, and whether it
-// was those reds' cause is unconfirmed - a red on these bytes says it was not. A late racer now reads barrierOK=false.
-writeFileSync(out + ".part", JSON.stringify(res && res.signal ? res.signal : null))
-renameSync(out + ".part", out)
-`)
-	const rsUrl = pathToFileURL(rsBin).href
-	/** Release `RACERS` claimants together and count how many came away with the signal. */
-	const barrierRace = (mode) => {
-		const dirR = join(rootS, `race-${mode}`)
-		mkdirSync(dirR, { recursive: true })
-		const go = join(dirR, "GO")
-		const kids = []
-		for (let i = 0; i < RACERS; i++) {
-			kids.push(spawn(process.execPath, [racer, mode, rsUrl, rootS, "app",
-				join(dirR, `ready.${i}`), go, join(dirR, `out.${i}`)], { stdio: "ignore" }))
-		}
-		const waitFor = (fn) => { const t = Date.now(); while (!fn() && Date.now() - t < BARRIER_MS) {} return fn() }
-		const allReady = waitFor(() => readdirSync(dirR).filter((f) => f.startsWith("ready.")).length === RACERS)
-		writeFileSync(go, "1")
-		const allDone = waitFor(() => readdirSync(dirR).filter((f) => /^out\.\d+$/.test(f)).length === RACERS)
-		for (const k of kids) { try { k.kill() } catch {} }
-		let won = 0
-		for (let i = 0; i < RACERS; i++) {
-			try { if (/RACE-SESSION-ID/.test(readFileSync(join(dirR, `out.${i}`), "utf8"))) won++ } catch {}
-		}
-		return { won, allReady, allDone }
-	}
-
-	armSignal(["--prev-session", "RACE-SESSION-ID", "--ttl", "900", "--by", "race"])
-	const shipped = barrierRace("rename")
-	armSignal(["--prev-session", "RACE-SESSION-ID", "--ttl", "900", "--by", "race"])
-	const naive = barrierRace("readthenunlink")
-	// The barrier has to have WORKED, or both numbers are noise. Asserted, not assumed.
-	const barrierOK = shipped.allReady && shipped.allDone && naive.allReady && naive.allDone
-	const winners = shipped.won
-
-	// AND WHAT THE BARRIER STILL CANNOT SEE, measured 2026-09-05 rather than assumed: with
-	// `renameSync` replaced by a WINDOWLESS read-then-unlink in the shipped module, eight
-	// barrier-released claimants still produced ONE winner and the pair above stayed green.
-	// The critical section of a narrow read-then-unlink is too small for eight processes to
-	// land inside, even released together. So the behavioural halves discriminate a WIDE
-	// non-atomic path and not a narrow one, and saying otherwise would be the same overclaim
-	// review #6 F1 caught the first time.
-	//
-	// WHAT CLOSES THAT GAP, and the first version of it was measuring the wrong thing.
-	//
-	// It read the SOURCE and asserted that nothing touched `p` BEFORE the literal
-	// `renameSync(p, mine)` in the text. Review #7 F5 broke it in both directions with one
-	// fixture each:
-	//
-	//   · FALSE NEGATIVE — a resilience refactor that catches EXDEV (`.comm/` on another
-	//     filesystem is not exotic) and falls back to read-then-unlink inside the CATCH sits
-	//     AFTER the rename in text order and BEFORE it in execution order. The suite printed
-	//     `consumes by rename before any read of that path=true` over a genuinely racy module.
-	//   · FALSE POSITIVE — renaming the local `mine` to `taken`, byte-for-byte equivalent,
-	//     turned the whole suite red.
-	//
-	// "Before any read" is a claim about TEXT order and the property is about EXECUTION
-	// order, and those two separate in the one place a refactor is most likely to touch. So
-	// this now MEASURES execution order: `node:fs` is instrumented in a child, the module is
-	// imported after the patch (`syncBuiltinESMExports` makes the patch reach an ESM named
-	// import of a builtin), and every operation that touches the note's own path is recorded
-	// in the order it happened. A variable rename is invisible to it; the catch-branch
-	// fallback is not.
-	//
-	// THREE RUNS, because two of them are the controls:
-	//   A. the shipped module, nothing faulted — the note must be consumed by exactly ONE
-	//      operation on that path, and it must be the rename. (This is also the proof that
-	//      the instrumentation is live: zero recorded operations would mean the patch never
-	//      reached the module, and the arm would go red rather than quietly pass.)
-	//   B. the shipped module with `renameSync` throwing EXDEV — when the atomic consume
-	//      cannot be performed, NOTHING else may consume the note: no read, no unlink, no
-	//      copy, and the bytes stay on disk.
-	//   C. THE POSITIVE CONTROL: the same probe against a copy of the module carrying exactly
-	//      the fallback F5 described. It must be SEEN as non-atomic. Without C, "no read
-	//      observed" is a number with nothing to compare it against — which is how the text
-	//      check passed while proving nothing.
-	const probe = join(rootS, "consume-probe.mjs")
-	writeFileSync(probe, `
-import { createRequire, syncBuiltinESMExports } from "node:module"
-const [, , rsUrl, root, agent, mode, ] = process.argv
-const require = createRequire(import.meta.url)
-const fs = require("fs")
-const ops = []
-for (const name of ["renameSync", "readFileSync", "unlinkSync", "copyFileSync", "writeFileSync"]) {
-	const real = fs[name]
-	fs[name] = (...a) => {
-		ops.push({ op: name, args: a.filter((x) => typeof x === "string") })
-		if (name === "renameSync" && mode === "exdev") { const e = new Error("EXDEV: cross-device link not permitted"); e.code = "EXDEV"; throw e }
-		return real.apply(fs, a)
-	}
-}
-syncBuiltinESMExports()
-const m = await import(rsUrl)
-let res = null
-try { res = m.claim({ root, agent }) } catch (e) { res = { threw: String((e && e.message) || e) } }
-process.stdout.write(JSON.stringify({ ops, res }))
-`)
-	const notePath = join(rootS, ".comm", "restart", "atomic.json")
-	const armNote = () => writeFileSync(notePath, JSON.stringify({ v: 1, agent: "atomic", prev_session: "P",
-		at: new Date().toISOString(), ttl_s: 900, by: "attack", by_pid: process.pid }) + "\n")
-	const probeRun = (url, mode) => {
-		armNote()
-		const r = spawnSync("node", [probe, url, rootS, "atomic", mode], { encoding: "utf8" })
-		let out = null
-		try { out = JSON.parse(r.stdout) } catch {}
-		const touched = out ? out.ops.filter((o) => o.args.includes(notePath)).map((o) => o.op) : null
-		return { touched, res: out && out.res, survived: existsSync(notePath) }
-	}
-	const shippedUrl = pathToFileURL(join(PKG, "bin", "restart-signal.mjs")).href
-	// The defective copy is DERIVED from the shipped source, so it cannot silently stop being
-	// a variant of it: if the catch block is no longer where this expects, `patched` is false
-	// and the control fails loudly instead of vanishing.
-	const shippedSrc = readFileSync(join(PKG, "bin", "restart-signal.mjs"), "utf8")
-	const defectiveSrc = shippedSrc.replace(
-		/if \(e && e\.code === "ENOENT"\) return \{ ok: true, signal: null \}\n\t\treturn \{ ok: false, why: \(e && e\.message\) \|\| String\(e\) \}/,
-		'if (e && e.code === "ENOENT") return { ok: true, signal: null }\n\t\ttry { const t = readFileSync(p, "utf8"); unlinkSync(p); writeFileSync(mine, t) }\n\t\tcatch { return { ok: false, why: (e && e.message) || String(e) } }')
-	const patched = defectiveSrc !== shippedSrc
-	// The copy lives in a scratch directory, so its one relative import (the armer's identity
-	// rule, 2026-09-18) is pointed at the shipped file. Applied AFTER `patched` is measured:
-	// `patched` must say whether the CATCH was substituted and nothing else, or a moved catch
-	// would read as patched because the import line changed.
-	const registryUrl = pathToFileURL(join(PKG, "bin", "session-registry.mjs")).href
-	const resolvedSrc = defectiveSrc.replace(`from "./session-registry.mjs"`, `from ${JSON.stringify(registryUrl)}`)
-	const defectivePath = join(rootS, "defective-restart-signal.mjs")
-	writeFileSync(defectivePath, resolvedSrc)
-
-	const runA = probeRun(shippedUrl, "plain")
-	const runB = probeRun(shippedUrl, "exdev")
-	const runC = probeRun(pathToFileURL(defectivePath).href, "exdev")
-	const nonAtomic = (t) => !!t && (t.includes("readFileSync") || t.includes("unlinkSync") || t.includes("copyFileSync"))
-	const consumesByRename =
-		JSON.stringify(runA.touched) === JSON.stringify(["renameSync"]) &&
-		JSON.stringify(runB.touched) === JSON.stringify(["renameSync"]) && runB.survived &&
-		runB.res && runB.res.ok === false &&
-		patched && nonAtomic(runC.touched)
-
-	check("A33 a restart crosses into the ledger exactly once, and a stale one not at all",
-		travelled && coldOK && crossed && oneShot && staleStored && counted &&
-		barrierOK && winners === 1 && naive.won > 1 && consumesByRename,
-		`installed=${travelled}; unarmed start -> prev_session=${cold && cold.prev_session}; ` +
-		`armed -> prev_session=${hot && hot.prev_session} signal=${hot && JSON.stringify(hot.signal)}; ` +
-		`reused -> ${reused && reused.prev_session}; abandoned signal stored-but-stale=${staleStored}; ` +
-		`arms=${JSON.stringify(arms)} (want reboot 1, cold 3); ` +
-		`${RACERS} barrier-released claimers through rename -> ${winners} winner(s) (want 1); ` +
-		`the same barrier through a windowed read-then-unlink -> ${naive.won} (want >1: this is the control that ` +
-		`makes "1" mean something); barrier reached and drained=${barrierOK}; ` +
-		`claim() consumes the note by ONE atomic operation, measured by instrumenting node:fs: ` +
-		`plain -> ${JSON.stringify(runA.touched)} (want ["renameSync"], and an empty list would mean the probe never reached the module); ` +
-		`rename faulted EXDEV -> ${JSON.stringify(runB.touched)} ok=${runB.res && runB.res.ok} note survived=${runB.survived}; ` +
-		`POSITIVE CONTROL, the read-then-unlink fallback in the catch -> ${JSON.stringify(runC.touched)} ` +
-		`(derived from the shipped source, substitution applied=${patched}); verdict=${consumesByRename} ` +
-		`[the race halves cannot separate a WINDOWLESS read-then-unlink - measured, still 1 winner - which is why the line above exists]`)
-}
-
-// A37 — a refusal keeps the evidence, and a failure is never reported as "nothing waiting".
-//
-// Review #6 F6. `claim()` declares four properties and had arms for two. The two without
-// arms were the two that matter when something has gone WRONG, which is the only time
-// anybody reads them: the note that names another agent, and the note the parser cannot
-// read. The first of them was DELETING the note — `unlinkSync` ran before the agent check,
-// so the one branch meaning "somebody wrote here who should not have" destroyed `by`,
-// `by_pid` and the whole file, while the weaker branch beside it carefully set the same
-// bytes aside. The reviewer demonstrated it: exit 65, and `.comm/restart/` empty.
-//
-// ARM 4 is the one that is easy to get wrong in the comfortable direction: a rename that
-// fails for any reason OTHER than ENOENT must not return `{ok:true, signal:null}`. That
-// return means "no restart was signalled" and it is what the ledger files as a COLD start —
-// so a permission failure over a note that is really sitting there becomes a reboot counted
-// in the wrong arm, silently, which is the exact class this whole module exists to remove.
-{
-	const rootR = mkdtempSync(join(tmpdir(), "comm-attack-claim-"))
-	const rs = join(PKG, "bin", "restart-signal.mjs")
-	const dir = join(rootR, ".comm", "restart")
-	mkdirSync(dir, { recursive: true })
-	const claim = (agent) => spawnSync("node", [rs, "claim", "--agent", agent, "--root", rootR], { encoding: "utf8" })
-	const aside = (suffix) => readdirSync(dir).filter((f) => f.includes(suffix))
-
-	// ARM 1 — THE CONTROL, and it is the common case: nothing on disk. Every start this
-	// project has ever recorded took this path, and a module that refuses here would turn
-	// every cold start into an error. It must be silent, successful, and leave no litter.
-	// Exit 3, not 0: the CLI distinguishes "no restart was signalled" from "a restart was
-	// signalled" without anyone parsing JSON, and ARM 4 below turns on exactly that number.
-	const empty = claim("app")
-	const emptyOK = empty.status === 3 && readdirSync(dir).length === 0
-
-	// ARM 2 — the note names ANOTHER AGENT. Refuse, and keep the bytes: the writer's
-	// identity is the only thing that can say who did this, and it lives inside the note.
-	const tamper = '{"v":1,"at":"2026-09-05T09:00:00.000Z","agent":"someone-else","by":"the-writer",' +
-		'"by_pid":4242,"prev_session":"PREV-XYZ","ttl_s":900}'
-	writeFileSync(join(dir, "app.json"), tamper + "\n")
-	const mism = claim("app")
-	const mismFiles = aside(".mismatch.")
-	let mismBytes = ""
-	try { mismBytes = readFileSync(join(dir, mismFiles[0]), "utf8") } catch {}
-	const mismOK = mism.status === 65 && mismFiles.length === 1 &&
-		/someone-else/.test(mismBytes) && /the-writer/.test(mismBytes) && /4242/.test(mismBytes) &&
-		!existsSync(join(dir, "app.json"))
-	for (const f of readdirSync(dir)) rmSync(join(dir, f), { force: true })
-
-	// ARM 3 — bytes the parser cannot read. Already correct when this case was written;
-	// kept as the POSITIVE CONTROL for ARM 2. Both branches mean "something wrote here that
-	// should not have", so if ARM 2 ever regresses to deleting while this one still sets
-	// aside, the pair says so in one line instead of looking like a general failure.
-	writeFileSync(join(dir, "app.json"), "not json at all\n")
-	const corrupt = claim("app")
-	const corruptFiles = aside(".corrupt.")
-	let corruptBytes = ""
-	try { corruptBytes = readFileSync(join(dir, corruptFiles[0]), "utf8") } catch {}
-	const corruptOK = corrupt.status === 65 && corruptFiles.length === 1 && /not json at all/.test(corruptBytes)
-	for (const f of readdirSync(dir)) rmSync(join(dir, f), { force: true })
-
-	// ARM 4 — a claim that FAILS is not a claim that found nothing. One variable: the
-	// directory is made unwritable, so `rename` fails with EACCES over a note that is
-	// genuinely there. `{ok:true, signal:null}` here is the comfortable lie — it is
-	// indistinguishable from ARM 1 downstream, and the ledger would file a real restart as
-	// cold. Root ignores mode bits, so the setup is VERIFIED rather than assumed: if the
-	// note still claims successfully AND is consumed, the fixture never armed and this
-	// reports that instead of passing.
-	writeFileSync(join(dir, "app.json"), '{"v":1,"at":"2026-09-05T09:00:00.000Z","agent":"app","ttl_s":900}\n')
-	spawnSync("chmod", ["500", dir])
-	const denied = claim("app")
-	spawnSync("chmod", ["755", dir])
-	const noteSurvived = existsSync(join(dir, "app.json"))
-	// `!== 0` would NOT discriminate here: exit 3 is non-zero and is precisely the answer
-	// this arm forbids. The refusal is 65, and the JSON body of a "none waiting" answer must
-	// not appear at all.
-	const deniedOK = denied.status === 65 && !/"signal":null/.test(String(denied.stdout)) && noteSurvived
-	const fixtureArmed = noteSurvived   // if the rename had succeeded the note would be gone
-	rmSync(rootR, { recursive: true, force: true })
-
-	check("A37 a refused restart signal keeps its bytes, and a failure never reads as 'none waiting'",
-		emptyOK && mismOK && corruptOK && deniedOK && fixtureArmed,
-		`no note -> exit ${empty.status}, litter=${emptyOK ? "none" : "LEFT BEHIND"}; ` +
-		`note naming another agent -> exit ${mism.status}, set aside=${mismFiles.length}, writer identity ` +
-		`${/the-writer/.test(mismBytes) ? "survived" : "DESTROYED"}; ` +
-		`unparseable -> exit ${corrupt.status}, set aside=${corruptFiles.length} (positive control for the pair); ` +
-		`unwritable dir -> exit ${denied.status} (65=refused, 3=THE LIE "none waiting", 0=claimed), ` +
-		`note still there=${noteSurvived} ` +
-		`${fixtureArmed ? "(fixture armed)" : "(FIXTURE NEVER ARMED - running as root?)"}`)
-}
-
-// A67 — a restart note names the SESSION that armed it, not the command that wrote it.
-//
-// `by_pid` was `process.pid` inside `arm()`: the pid of the CLI, dead the instant the note
-// was on disk. Measured on the note armed for the 2026-09-13 reboot (CLI 1033917, session
-// 663779). So no reader could ask whether the session that declared a restart had ended,
-// and a note under a leader still working read "LAPSED" three times (`FINDINGS.md#armer`).
-//
-// The stand-in session is a process whose argv[0] is `claude` — the exact thing
-// `sessionPid()` walks for — and it arms as its CHILD, the shape of `restart.mjs prepare`
-// run from a Bash tool call. One variable separates the two readings: the CLI's pid, which
-// is what the old code wrote. Then the claim must see that session GONE, because it exited.
-{
-	const rootN = mkdtempSync(join(tmpdir(), "comm-attack-armer-"))
-	const rs = join(PKG, "bin", "restart-signal.mjs")
-	const script = `const {spawnSync}=require("child_process");` +
-		`const r=spawnSync(process.execPath,[${JSON.stringify(rs)},"arm","--agent","leader","--root",${JSON.stringify(rootN)},"--quiet","--by","attack"],{encoding:"utf8"});` +
-		`process.stdout.write(JSON.stringify({me:process.pid,cli:r.pid,status:r.status}))`
-	const fake = spawnSync(process.execPath, ["-e", script], { argv0: "claude", encoding: "utf8" })
-	let ids = {}
-	try { ids = JSON.parse(fake.stdout) } catch {}
-	let note = {}
-	try { note = JSON.parse(readFileSync(join(rootN, ".comm", "restart", "leader.json"), "utf8")) } catch {}
-	const namesSession = ids.status === 0 && note.by_pid === ids.me && note.by_pid !== ids.cli &&
-		Number.isInteger(note.by_start) && typeof note.by_boot === "string"
-	const c = spawnSync("node", [rs, "claim", "--agent", "leader", "--root", rootN], { encoding: "utf8" })
-	let claimed = {}
-	try { claimed = JSON.parse(c.stdout) } catch {}
-	const judgedGone = c.status === 0 && !!claimed.armer && claimed.armer.state === "gone"
-	rmSync(rootN, { recursive: true, force: true })
-	check("A67 a restart note names the session that armed it, and its claim sees that session gone",
-		namesSession && judgedGone,
-		`stand-in session pid ${ids.me}, arming CLI pid ${ids.cli} -> note by_pid ${note.by_pid} ` +
-		`(${note.by_pid === ids.cli ? "THE CLI - dead at birth" : note.by_pid === ids.me ? "the session" : "neither"}), ` +
-		`start=${note.by_start} boot=${note.by_boot ? "set" : "MISSING"}; claim after it exited -> armer ${claimed.armer && claimed.armer.state}`)
 }
 
 // A68 — `inbox` prints each message's id as the command that acknowledges exactly that one.
@@ -2963,8 +2511,8 @@ process.stdout.write(JSON.stringify({ ops, res }))
 
 // A70 — the installer writes every bus file AFTER the siblings it imports: measured by LINKING, not by a spelling.
 //
-// Review #11 R3: BUS_FILES wrote the new ledger.mjs before the restart-signal.mjs it now imports, so a stub could
-// claim a note with the old module and spawn a ledger that could not load. Review #11b S4: the first A70 found the
+// Review #11 R3: BUS_FILES wrote a new file before the sibling it imports, so the stub ran a tool that could not
+// load. Review #11b S4: the first A70 found the
 // dependencies with the installer's OWN regex, so it was blind to what the installer was blind to (the top-level
 // `await import(new URL(...))` of close.mjs and launch.mjs). Now, for each file in the installer's REAL write order
 // (its trace), the file is LINKED - never evaluated: close.mjs closes windows - against a directory holding only
@@ -3070,49 +2618,49 @@ process.stdout.write(JSON.stringify({ ops, res }))
 		`twice or more: ${dup.length ? dup.join(", ") : "none"}`)
 }
 
-// A73 — at claude-comm's own root the STUB stands aside; everywhere else it records.
+// A73 — ONE WRITER OF THE START ROW, AT THE ROOT AS IN AN EXPERT'S FOLDER: ONE START, ONE ROW (cut 1, 2026-12-25).
 //
-// Review #11b S1/S2: the first R1 fix made `boot --hook` defer to the stub, which in this repo is the installed
-// copy, one install behind, and absent from a fresh clone: nothing recorded while the row said it had. Inverted:
-// the root's `bin/boot.mjs --hook` records, and the stub skips its ledger block when THAT is wired. One variable:
-// the `bin/boot.mjs --hook` group in the fixture's settings. The control, the same fixture without it, records.
-// Review #11c T1: the stub read the ROOT's settings, so an EXPERT's stub - whose session loads only its own
-// directory's hooks, never boot's - stood aside too and nothing recorded it. The third case fires the expert's
-// stub with the root wired: it must record. The root case (0 with boot wired) is what proves the switch is armed.
+// Until the ledger left, two recorders shared the job: `boot --hook` at this repo's root (the stub stood aside there) and the
+// stub everywhere else. Now the stub alone writes. The fixture is this checkout's shape: its own bin/boot.mjs, wired beside
+// the stub in the root's settings, and an expert's folder. Both hooks are run as Claude Code runs them, on one payload: the
+// root must have exactly ONE row (none: the stub stands aside again; two: boot records again), the expert exactly one.
+// Positive control: boot --hook really ran, its `registry` row is in its report.
 {
 	const r73 = mkdtempSync(join(tmpdir(), "comm-attack-onerecorder-"))
 	atExit(() => { try { rmSync(r73, { recursive: true, force: true }) } catch {} })
 	mkdirSync(join(r73, ".comm"), { recursive: true })
-	mkdirSync(join(r73, "bin"), { recursive: true })
-	writeFileSync(join(r73, "bin", "boot.mjs"), "// stand-in: only its presence and its wiring are read\n")
 	mkdirSync(join(r73, "review"), { recursive: true })
+	cpSync(join(PKG, "bin"), join(r73, "bin"), { recursive: true })
 	writeFileSync(join(r73, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", review: "review" } }))
 	execFileSync("node", [join(PKG, "install.mjs"), r73], { stdio: "pipe" })
 	const settingsP = join(r73, ".claude", "settings.json")
-	const installed = JSON.parse(readFileSync(settingsP, "utf8"))
-	const withBoot = JSON.parse(JSON.stringify(installed))
-	withBoot.hooks.SessionStart.unshift({ hooks: [{ type: "command", command: `node "$CLAUDE_PROJECT_DIR/bin/boot.mjs" --fast --hook 2>/dev/null || true` }] })
+	const wired = JSON.parse(readFileSync(settingsP, "utf8"))
+	wired.hooks.SessionStart.unshift({ hooks: [{ type: "command", command: `node "$CLAUDE_PROJECT_DIR/bin/boot.mjs" --fast --hook 2>/dev/null || true` }] })
+	writeFileSync(settingsP, JSON.stringify(wired))
 	const fake73 = join(r73, "claude")
 	try { symlinkSync("/bin/sh", fake73) } catch {}
 	const kit73 = witnessKit()
-	const lines73 = (agent = "leader") => { try { return readFileSync(join(r73, ".comm", "handoff", `${agent}.log`), "utf8").trim().split("\n").length } catch { return 0 } }
-	const fire73 = (sid, dir = r73) => {
+	const env73 = { ...process.env, HOME: kit73.home, CLAUDE_COMM_RUNTIME: join(r73, "runtime") }
+	delete env73.CLAUDE_COMM_AGENT
+	const lines73 = (agent) => { try { return readFileSync(join(r73, ".comm", "handoff", `${agent}.log`), "utf8").trim().split("\n").length } catch { return 0 } }
+	const fire73 = (sid, dir, withBoot) => {
 		const tp = join(r73, `${sid}.jsonl`); writeFileSync(tp, "\n")
 		const pl = join(r73, "payload.json"); writeFileSync(pl, JSON.stringify({ cwd: dir, source: "startup", transcript_path: tp, session_id: sid }))
-		spawnSync(fake73, ["-c", `cd ${dir} && ${kit73.plant(sid, dir)}${process.execPath} ${join(dir, ".claude", "comm-hook.mjs")} session-start < ${pl} > /dev/null 2>&1; echo done`],
-			{ encoding: "utf8", env: { ...process.env, HOME: kit73.home, CLAUDE_COMM_RUNTIME: join(r73, "runtime") } })
+		const out = join(r73, `${sid}.boot`)
+		const boot = withBoot ? `${process.execPath} ${join(r73, "bin", "boot.mjs")} --fast --hook --json --field ${join(r73, "nofield")} < ${pl} > ${out} 2> /dev/null; ` : ""
+		spawnSync(fake73, ["-c", `cd ${dir} && ${kit73.plant(sid, dir)}{ ${boot}${process.execPath} ${join(dir, ".claude", "comm-hook.mjs")} session-start < ${pl} > /dev/null 2>&1; }; echo done`],
+			{ encoding: "utf8", env: env73, timeout: 60_000 })
+		try { return JSON.parse(readFileSync(out, "utf8")).rows.map((x) => x.label) } catch { return [] }
 	}
-	const expertStub = existsSync(join(r73, "review", ".claude", "comm-hook.mjs"))
-	writeFileSync(settingsP, JSON.stringify(withBoot)); const b0 = lines73(); fire73("73737373-0000-0000-0000-000000000001"); const aside = lines73() - b0
-	const e0 = lines73("review"); fire73("73737373-0000-0000-0000-000000000003", join(r73, "review")); const expert = lines73("review") - e0
-	writeFileSync(settingsP, JSON.stringify(installed)); const b1 = lines73(); fire73("73737373-0000-0000-0000-000000000002"); const recorded = lines73() - b1
-	check("A73 at claude-comm's own root the stub stands aside for boot --hook; elsewhere it records",
-		aside === 0 && recorded === 1 && expertStub && expert === 1,
-		`bin/boot.mjs --hook wired beside the stub -> the stub wrote ${aside} start(s) (want 0); control, not wired -> ${recorded} (want 1); ` +
-		`an EXPERT's stub (installed=${expertStub}) with the root wired -> ${expert} (want 1: its session never runs boot --hook)`)
+	const b0 = lines73("leader"), booted = fire73("73737373-0000-0000-0000-000000000001", r73, true), atRoot = lines73("leader") - b0
+	const e0 = lines73("review"); fire73("73737373-0000-0000-0000-000000000003", join(r73, "review"), false); const expert = lines73("review") - e0
+	check("A73 one start writes exactly one start row: at the root with boot --hook wired beside the stub, and in an expert's folder",
+		atRoot === 1 && expert === 1 && booted.includes("registry") && lines73("leader") === 1,
+		`boot --hook and the stub on one root start -> ${atRoot} row(s) (want 1); an expert's stub -> ${expert} (want 1), the root's log untouched by it=${lines73("leader") === 1}; ` +
+		`positive control, boot --hook ran and reported its registry row=${booted.includes("registry")}`)
 }
 
-// A74/A75/A76 — WHAT A NEW AGENT IS TOLD, AND WHETHER IT IS TRUE FROM WHERE IT STANDS (2026-09-19).
+// A74/A75 — WHAT A NEW AGENT IS TOLD, AND WHETHER IT IS TRUE FROM WHERE IT STANDS (2026-09-19).
 //
 // FINDINGS.md#unseen-introduction. The bus's only introduction went to a SessionStart's stderr, which Claude Code
 // never puts in a model's context: 2 of ~180 field transcripts carry it, both with an empty content. So:
@@ -3121,9 +2669,6 @@ process.stdout.write(JSON.stringify({ ops, res }))
 //         (the control: the root-relative spelling the bus used to print does NOT exist there).
 //   A75 - the installer writes the claude-comm skill for EVERY agent, every `node <path>` in it resolves from
 //         that agent's folder, roles differ where they must, and --check sees an edited skill as drift.
-//   A76 - restart/handoff run from an EXPERT's folder land at the project root under the expert's name: they
-//         took cwd as the root, so an expert's handoff went to <expert>/.comm/ and its identity was asked at
-//         the root, where the answer is the leader. Control: the leader's own prepare, from the root.
 {
 	const r74 = mkdtempSync(join(tmpdir(), "comm-attack-intro-"))
 	atExit(() => { try { rmSync(r74, { recursive: true, force: true }) } catch {} })
@@ -3190,57 +2735,10 @@ process.stdout.write(JSON.stringify({ ops, res }))
 		`only the leader's names exchange/, the expert's sends it to its leader, pointer first=${star}; ` +
 		`a folder shared by two agents -> one role-free skill, --check exit ${sharedChk.status}=${sharedOK}; no control byte in the generated stub or skill=${noCtrl}`)
 
-	writeFileSync(join(webDir, "notes.md"), "- finish the parser\n")
-	writeFileSync(join(webDir, "src.txt"), "read me\n")
-	const prep = spawnSync(process.execPath, [join("..", "..", ".comm", "bin", "restart.mjs"), "prepare", "--obligations", "notes.md",
-		"--read", "src.txt", "--guard", "pwd"], { cwd: webDir, encoding: "utf8", env: env74 })
-	let hWeb = ""
-	try { hWeb = readFileSync(join(r74, ".comm", "handoff", "web.md"), "utf8") } catch {}
-	const landed = prep.status === 0 && !!hWeb && existsSync(join(r74, ".comm", "restart", "web.json")) && !existsSync(join(webDir, ".comm"))
-	const inPlace = /apps\/web\/src\.txt/.test(hWeb) && hWeb.includes(webDir + "\n") && /node \.\.\/\.\.\/\.comm\/bin\/handoff\.mjs verify/.test(hWeb)
-	const verify = spawnSync(process.execPath, [join("..", "..", ".comm", "bin", "handoff.mjs"), "verify"], { cwd: webDir, encoding: "utf8", env: env74 })
-	writeFileSync(join(r74, "lnotes.md"), "- leader obligation\n")
-	const lprep = spawnSync(process.execPath, [join(".comm", "bin", "restart.mjs"), "prepare", "--obligations", "lnotes.md", "--read", "lnotes.md"],
-		{ cwd: r74, encoding: "utf8", env: env74 })
-	const control = lprep.status === 0 && existsSync(join(r74, ".comm", "handoff", "leader.md"))
-	// Review #12 D1: with --root, identity was asked AT THE ROOT - the expert overwrote the leader's handoff and armed
-	// the leader's reboot. The leader's handoff above is the thing that must not move.
-	const shaOf = (f) => { try { return createHash("sha256").update(readFileSync(f)).digest("hex") } catch { return null } }
-	const leadSha = shaOf(join(r74, ".comm", "handoff", "leader.md"))
-	writeFileSync(join(webDir, "notes2.md"), "- second pass\n")
-	const rooted = spawnSync(process.execPath, [join("..", "..", ".comm", "bin", "restart.mjs"), "prepare", "--root", join("..", ".."),
-		"--obligations", "notes2.md", "--read", "src.txt"], { cwd: webDir, encoding: "utf8", env: env74 })
-	const leaderKept = !!leadSha && shaOf(join(r74, ".comm", "handoff", "leader.md")) === leadSha &&
-		/second pass/.test((() => { try { return readFileSync(join(r74, ".comm", "handoff", "web.md"), "utf8") } catch { return "" } })())
-	// D2: no project above the caller and no --root wrote a stray .comm/ there, and printed "armed".
-	const nowhere = mkdtempSync(join(tmpdir(), "comm-attack-noproject-"))
-	atExit(() => { try { rmSync(nowhere, { recursive: true, force: true }) } catch {} })
-	writeFileSync(join(nowhere, "o.md"), "- o\n")
-	const lost = spawnSync(process.execPath, [join(r74, ".comm", "bin", "restart.mjs"), "prepare", "--agent", "web", "--obligations", "o.md", "--read", "o.md"],
-		{ cwd: nowhere, encoding: "utf8", env: env74 })
-	const refusedOutside = lost.status !== 0 && !existsSync(join(nowhere, ".comm"))
-	// 🔴 Review #12b §4: the fire above passes NO --root, and the PROJECT test it proved asked whether the FLAG had
-	// been PASSED rather than whether a project was there - so this refusal was one DOCUMENTED flag away from an
-	// exit 0 that wrote .comm/handoff and .comm/restart into an empty directory (measured: "✓ armed", 2 files).
-	// The refusal text advertised it. Same fire, one variable: the flag.
-	const nowhereR = mkdtempSync(join(tmpdir(), "comm-attack-noproject-rooted-"))
-	atExit(() => { try { rmSync(nowhereR, { recursive: true, force: true }) } catch {} })
-	writeFileSync(join(nowhereR, "o.md"), "- o\n")
-	const lostR = spawnSync(process.execPath, [join(r74, ".comm", "bin", "restart.mjs"), "prepare", "--root", nowhereR,
-		"--agent", "web", "--obligations", "o.md", "--read", "o.md"], { cwd: nowhereR, encoding: "utf8", env: env74 })
-	const refusedRooted = lostR.status !== 0 && !existsSync(join(nowhereR, ".comm"))
-	check("A76 restart and handoff from an expert's folder land at the project root, under the expert's name",
-		landed && inPlace && verify.status === 0 && control && rooted.status === 0 && leaderKept && refusedOutside && refusedRooted,
-		`prepare from apps/web -> exit ${prep.status}, handoff and note at the root as 'web', no apps/web/.comm=${landed}; ` +
-		`--read and the guard resolved in apps/web, verify spelled from there=${inPlace}; verify from apps/web -> exit ${verify.status}; ` +
-		`control, the leader from the root -> exit ${lprep.status}, leader.md=${control}; ` +
-		`the expert again WITH --root -> exit ${rooted.status}, the leader's handoff untouched and its own rewritten=${leaderKept}; ` +
-		`from a folder under no project -> exit ${lost.status}, no stray .comm/=${refusedOutside}; ` +
-		`the same with --root AT that non-project -> exit ${lostR.status}, no stray .comm/=${refusedRooted} ` +
-		`(the documented escape: this was exit 0 and "✓ armed" until review #12b)`)
 }
 
-// A77 — THE LEDGER COUNTS A START ONLY FROM A SESSION IN THIS PROJECT, and a start nothing witnesses is a PHANTOM.
+// A77 — A START ROW IS WRITTEN ONLY FOR A SESSION IN THIS PROJECT, and a start nothing witnesses is a PHANTOM.
+// (The log was the ledger's until cut 1, 2026-12-25; the history below says so in its words. The rows are the stub's now.)
 //
 // This arm has now been wrong in both directions, so the history is the specification. A probe of orion's new
 // stub, fired from the claude-comm leader's session, wrote a phantom cold start into its ledger (2026-09-19): the
@@ -3275,11 +2773,11 @@ process.stdout.write(JSON.stringify({ ops, res }))
 // registry, so `ownsSession() -> true` left the whole suite green), and the stub's stderr (§2 - it said "IS counted"
 // for a start the ledger did not count, and nothing when a stale registry dropped every start).
 {
-	const r77 = mkdtempSync(join(tmpdir(), "comm-attack-ledger-own-"))
-	const out77 = mkdtempSync(join(tmpdir(), "comm-attack-ledger-out-"))
+	const r77 = mkdtempSync(join(tmpdir(), "comm-attack-witness-own-"))
+	const out77 = mkdtempSync(join(tmpdir(), "comm-attack-witness-out-"))
 	// HOME is the seam: witnessStart() reads $HOME/.claude/sessions, so a control left pointing at the machine's real
 	// session registry would be inheriting the world it measures (FINDINGS.md#measurement-traps).
-	const home77 = mkdtempSync(join(tmpdir(), "comm-attack-ledger-home-"))
+	const home77 = mkdtempSync(join(tmpdir(), "comm-attack-witness-home77-"))
 	atExit(() => { for (const d of [r77, out77, home77]) { try { rmSync(d, { recursive: true, force: true }) } catch {} } })
 	mkdirSync(join(r77, ".comm"), { recursive: true })
 	const sess77 = join(home77, ".claude", "sessions")
@@ -3301,7 +2799,7 @@ process.stdout.write(JSON.stringify({ ops, res }))
 		writeFileSync(join(sess77, name), JSON.stringify({ pid, procStart, sessionId: SID77, cwd, kind: "interactive" }))
 	const witness77 = (pid, cwd, procStart) => { clear77(); file77(pid, cwd, procStart) }
 	// Every fire carries a transcript_path unless a row says otherwise: the FIRST mutation run of this property was
-	// green with the guard removed, because its payload had none and the ledger call is gated on one.
+	// green with the guard removed, because its payload had none and the row is gated on one.
 	const payload77 = (tpToo = true) => {
 		const tp = join(r77, `${randomUUID()}.jsonl`); writeFileSync(tp, "\n")
 		const pl = join(out77, `payload-${randomUUID()}.json`)
@@ -3361,7 +2859,7 @@ process.stdout.write(JSON.stringify({ ops, res }))
 		try { d = JSON.parse(readFileSync(done, "utf8")) } catch {}
 		return { added: n77() - before, chain: d.chain || null, err: d.err || "", ran: existsSync(done) }
 	}
-	const COUNTED = "IS counted by the ledger", DROPPED = "is NOT counted by the ledger"
+	const COUNTED = "IS in the start log", DROPPED = "is NOT in the start log"
 	const dead77 = spawnSync("true").pid
 	clear77()
 	// The foreign fires carry their OWN live session file (review #14 §1): without one, the no-file rule refused them
@@ -3422,7 +2920,7 @@ process.stdout.write(JSON.stringify({ ops, res }))
 	// The replay row asserts its REASON too: with the file's procStart present, a witness that dropped the pid rule
 	// would still refuse - as "recycled" - and the rule would be a mutation masked by its sibling (#review12b).
 	const replayNamed = ownReplay.err.includes("a replay of another session's payload")
-	const ledgerRows = foreign.added === 0 && ownBare.added === 0 && ownPlanted.added === 1 && ownReplay.added === 0 && replayNamed &&
+	const rowFacts = foreign.added === 0 && ownBare.added === 0 && ownPlanted.added === 1 && ownReplay.added === 0 && replayNamed &&
 		phantom.added === 0 && witnessedIn.added === 1 && witnessedDead.added === 0 && recycled.added === 0 && witnessedOut.added === 0 &&
 		leftover.added === 1 && leftoverListedFirst &&
 		sibling.added === 0 && ownOldTick.added === 0 && ownTorn.added === 0 &&
@@ -3432,8 +2930,8 @@ process.stdout.write(JSON.stringify({ ops, res }))
 	const registryRows = foreign.registered === false && ownPlanted.registered === true
 	const saidRows = witnessedIn.err.includes(COUNTED) && noTranscript.added === 0 && noTranscript.err.includes(DROPPED) && !noTranscript.err.includes(COUNTED) &&
 		!ownPlanted.err.includes(DROPPED) && stale.added === 0 && stale.err.includes(DROPPED)
-	check("A77 the ledger counts a start only when the runtime's own session file witnesses it in this project, and the stub says what the ledger did",
-		ledgerRows && reasonRows && registryRows && saidRows && noAncestor,
+	check("A77 a start row is written only when the runtime's own session file witnesses the start in this project, and the stub says what it did",
+		rowFacts && reasonRows && registryRows && saidRows && noAncestor,
 		`a claude ancestor OUTSIDE the project -> ${foreign.added} record(s) (want 0), registry entry for it=${foreign.registered} (want false); ` +
 		`refused BY THE VETO (named "not inside")=${foreign.err.includes("not inside")}; ` +
 		`a session in <root>-sibling with its own live file -> ${sibling.added} (want 0), named "not inside"=${sibling.err.includes("not inside")}; ` +
@@ -3449,7 +2947,7 @@ process.stdout.write(JSON.stringify({ ops, res }))
 		`two LIVE files, the one elsewhere listed first=${otherListedFirst} -> ${twoLive.added} (want 1); ` +
 		`a live file with no procStart -> ${noTick.added} (want 1: the portable half); ` +
 		`pid 1, which this user cannot signal (EPERM=${eperm77}) -> ${otherUser.added} (want 0), named ANOTHER user=${otherUser.err.includes("ANOTHER user")}; ` +
-		`stderr says "${COUNTED}" when it was=${witnessedIn.err.includes(COUNTED)}, and without a transcript_path -> ${noTranscript.added} record(s), ` +
+		`stderr says "${COUNTED}" when the row was written and the registry was not=${witnessedIn.err.includes(COUNTED)}, and without a transcript_path -> ${noTranscript.added} record(s), ` +
 		`says "${DROPPED}"=${noTranscript.err.includes(DROPPED)} and never "${COUNTED}"=${!noTranscript.err.includes(COUNTED)}; ` +
 		`the common path is silent=${!ownPlanted.err.includes(DROPPED)}; a stale installed registry -> ${stale.added} (want 0) and says so=${stale.err.includes(DROPPED)}; ` +
 		`positive control, every detached fire really had no session above it=${noAncestor} ${JSON.stringify(fires77.map((f) => (f.chain || []).join("<")))}`)
@@ -3487,96 +2985,54 @@ process.stdout.write(JSON.stringify({ ops, res }))
 		`140 kB of it -> exit ${huge.exit}, delivered=${huge.delivered}`)
 }
 
-// A71/A72 — which starts may TAKE a restart note, and a start that cannot be recorded gives it back.
+// A72 — A START WHOSE ROW CANNOT BE WRITTEN SAYS SO IN ONE LINE, EXITS 0 AND STILL DELIVERS (cut 1, 2026-12-25).
 //
-// Review #11 R2/R7: the stub claimed on every `source`, so an autocompaction during the long close (the
-// case the armer rule was written for) or a `--resume` of the armer's session consumed the note, and the
-// real relaunch afterwards found nothing and scored COLD. R6: nothing asserted the stub forwards the
-// armer. R3: a ledger that cannot load, after the claim, left the note gone and no start recorded.
-// Same fixture shape as A33 (a `claude` ancestor, its own runtime directory).
+// The start row is the stub's own write since the ledger left. A write that fails must be said on stderr, once, and must cost
+// neither the hook's exit nor the mail. ONE VARIABLE: `.comm/handoff/app.log` is a folder. Control: the same fire before it,
+// which writes one row and says nothing of the log. Second leg, one variable: a roster name the row's own name check refuses
+// ("a..b", which the bus accepts) writes no file at all and says why.
 {
-	const r71 = mkdtempSync(join(tmpdir(), "comm-attack-sources-"))
-	atExit(() => { try { rmSync(r71, { recursive: true, force: true }) } catch {} })
-	mkdirSync(join(r71, "app"), { recursive: true })
-	mkdirSync(join(r71, ".comm"), { recursive: true })
-	writeFileSync(join(r71, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" } }))
-	execFileSync("node", [join(PKG, "install.mjs"), r71], { stdio: "pipe" })
-	const rs71 = join(r71, ".comm", "bin", "restart-signal.mjs")
-	const note71 = join(r71, ".comm", "restart", "app.json")
-	const tp71 = join(r71, "71717171-7171-7171-7171-717171717171.jsonl")
-	writeFileSync(tp71, "\n")
-	const fake71 = join(r71, "claude")
-	try { symlinkSync("/bin/sh", fake71) } catch {}
-	const kit71 = witnessKit(), sid71 = "71717171-7171-7171-7171-717171717171"
-	const start71 = (source) => {
-		const pl = join(r71, `payload-${source}.json`)
-		writeFileSync(pl, JSON.stringify({ cwd: join(r71, "app"), source, transcript_path: tp71, session_id: sid71 }))
-		return spawnSync(fake71, ["-c", `cd ${join(r71, "app")} && ${kit71.plant(sid71, join(r71, "app"))}${process.execPath} ${join(r71, "app", ".claude", "comm-hook.mjs")} session-start < ${pl} > /dev/null 2>${pl}.err; echo done`],
-			{ encoding: "utf8", env: { ...process.env, HOME: kit71.home, CLAUDE_COMM_RUNTIME: join(r71, "runtime") } })
+	const r72 = mkdtempSync(join(tmpdir(), "comm-attack-startrow-"))
+	atExit(() => { try { rmSync(r72, { recursive: true, force: true }) } catch {} })
+	for (const d of ["app", "odd", ".comm"]) mkdirSync(join(r72, d), { recursive: true })
+	writeFileSync(join(r72, "app", "M.md"), "# m\n")
+	writeFileSync(join(r72, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app", "a..b": "odd" } }))
+	execFileSync("node", [join(PKG, "install.mjs"), r72], { stdio: "pipe" })
+	const fake72 = join(r72, "claude")
+	try { symlinkSync("/bin/sh", fake72) } catch {}
+	const kit72 = witnessKit(), env72 = { ...process.env, HOME: kit72.home, CLAUDE_COMM_RUNTIME: join(r72, "runtime") }
+	delete env72.CLAUDE_COMM_AGENT
+	const fire72 = (dir, sid) => {
+		const tp = join(r72, `${sid}.jsonl`), pl = join(r72, `${sid}.payload`), out = join(r72, `${sid}.out`), err = join(r72, `${sid}.err`), code = join(r72, `${sid}.code`)
+		writeFileSync(tp, "\n")
+		writeFileSync(pl, JSON.stringify({ cwd: dir, source: "startup", transcript_path: tp, session_id: sid }))
+		spawnSync(fake72, ["-c", `cd ${dir} && ${kit72.plant(sid, dir)}${process.execPath} ${join(dir, ".claude", "comm-hook.mjs")} session-start < ${pl} > ${out} 2> ${err}; echo $? > ${code}`],
+			{ encoding: "utf8", env: env72 })
+		const rd = (f) => { try { return readFileSync(f, "utf8") } catch { return "" } }
+		return { code: rd(code).trim(), out: rd(out), said: rd(err).split("\n").filter((l) => /start log/.test(l)) }
 	}
-	const last71 = () => { try { const l = readFileSync(join(r71, ".comm", "handoff", "app.log"), "utf8").trim().split("\n"); return JSON.parse(l[l.length - 1]) } catch { return null } }
-	const arm71 = () => spawnSync("node", [rs71, "arm", "--agent", "app", "--root", r71, "--quiet", "--prev-session", "PREV-71", "--by", "attack"], { encoding: "utf8" })
-
-	arm71()
-	start71("compact"); const afterCompact = { note: existsSync(note71), rec: last71() }
-	start71("resume"); const afterResume = { note: existsSync(note71), rec: last71() }
-	start71("startup"); const afterStartup = { note: existsSync(note71), rec: last71() }
-	const kept = afterCompact.note && afterResume.note && afterCompact.rec && afterCompact.rec.signal === null &&
-		afterResume.rec && afterResume.rec.signal === null
-	const taken = !afterStartup.note && afterStartup.rec && afterStartup.rec.prev_session === "PREV-71" &&
-		afterStartup.rec.signal && typeof afterStartup.rec.signal.armer === "string"
-	check("A71 a compaction or a resume leaves the restart note; a startup takes it and forwards the armer",
-		kept && taken,
-		`compact -> note kept=${afterCompact.note}, signal=${afterCompact.rec && JSON.stringify(afterCompact.rec.signal)}; ` +
-		`resume -> kept=${afterResume.note}; startup (the control) -> note taken=${!afterStartup.note}, prev=${afterStartup.rec && afterStartup.rec.prev_session}, ` +
-		`armer forwarded=${afterStartup.rec && afterStartup.rec.signal && afterStartup.rec.signal.armer}`)
-
-	// A72 — ONE VARIABLE against A71's startup: a ledger that cannot record. The note must come back.
-	const led71 = join(r71, ".comm", "bin", "ledger.mjs")
-	const ledSrc = readFileSync(led71, "utf8")
-	writeFileSync(led71, "process.exit(1)\n")
-	arm71()
-	start71("startup")
-	const backAfterFail = existsSync(note71)
-	let said = ""
-	try { said = readFileSync(join(r71, "payload-startup.json.err"), "utf8") } catch {}
-	writeFileSync(led71, ledSrc)
-	// ...and says the start was NOT counted, from the ledger's own exit: review #14 §2 set `counted = true` in the stub
-	// and the whole suite stayed green, because no other fire reaches a ledger that runs and fails.
-	const saidDropped = /is NOT counted by the ledger - the ledger did not record it \(exit 1\)/.test(said)
-	check("A72 a start the ledger cannot record gives the restart note back, and says it was not counted",
-		backAfterFail && /PUT BACK/.test(said) && saidDropped,
-		`ledger replaced by exit(1), note armed, startup -> note still there=${backAfterFail}; stderr says so=${/PUT BACK/.test(said)}, ` +
-		`and says the start is NOT counted, from the ledger's exit=${saidDropped} ` +
-		`(A71's startup, same fixture with a working ledger, is the control: it takes the note)`)
-}
-
-// A34 — the instrument the experiment is SCORED FROM runs its own arms inside the gate.
-//
-// `bin/ledger.mjs` decides which arm every session start lands in, and until this case it
-// had 34 arms that only ever ran when somebody remembered to type them. Boot's gate runs
-// `test/attack.mjs` and nothing else, so the classification rule could be relaxed - by a
-// refactor, by a simplification, by a fix for something else - and every boot would stay
-// green. The same is true of `bin/restart-signal.mjs`, which A33 exercises end to end but
-// only along the paths a passing restart takes.
-//
-// Three and a bit seconds, once per full boot. The alternative is a gate that covers the
-// bus and leaves the instrument that answers the project's actual question uncovered.
-{
-	const t0 = Date.now()
-	const g = spawnSync("node", [join(PKG, "bin", "ledger.mjs"), "--prove-red"], { encoding: "utf8" })
-	const out = `${g.stdout || ""}${g.stderr || ""}`
-	// The same counter idiom as boot's gate row, and the same trap avoided: `\s` matches a
-	// newline, so `^\s+✓` under /m swallows the blank line before the summary banner and
-	// counts it as a passing arm (review #5 F5).
-	const passed = (out.match(/^[^\S\n]+✓/gm) || []).length
-	// A FLOOR, not just an exit code. A suite that fell over before it ran anything exits
-	// 0 in several plausible ways, and "0 of 0 arms green" is the void-probe shape this
-	// project keeps finding.
-	check("A34 the ledger's own arms run in the gate",
-		g.status === 0 && passed >= 30,
-		`bin/ledger.mjs --prove-red -> exit ${g.status}, ${passed} arm(s) demonstrated (want >=30) in ${((Date.now() - t0) / 1000).toFixed(1)}s` +
-		(g.status === 0 ? "" : `\n      ${out.split("\n").filter((l) => /✗/.test(l)).join("\n      ")}`))
+	const send = () => execFileSync("node", [join(r72, ".comm", "bin", "comm.mjs"), "send", "app", "--ref", "M.md"], { cwd: r72, stdio: "pipe", env: env72 })
+	const waiting = () => { try { return readdirSync(join(r72, ".comm", "inbox", "app")).filter((f) => f.endsWith(".json")).length } catch { return -1 } }
+	const log = join(r72, ".comm", "handoff", "app.log")
+	const rows = () => { try { return readFileSync(log, "utf8").split("\n").filter(Boolean) } catch { return [] } }
+	send(); const good = fire72(join(r72, "app"), "72727272-0000-0000-0000-000000000001")
+	let row = null
+	try { row = JSON.parse(rows()[0]) } catch {}
+	const goodOK = good.code === "0" && waiting() === 0 && rows().length === 1 && good.said.length === 0 && !!row &&
+		Object.keys(row).join() === "v,at,event,agent,session,source" && row.v === 1 && row.event === "start" && row.agent === "app" &&
+		row.session === "72727272-0000-0000-0000-000000000001" && row.source === "startup" && Number.isFinite(Date.parse(row.at))
+	rmSync(log, { force: true }); mkdirSync(log)
+	send(); const bad = fire72(join(r72, "app"), "72727272-0000-0000-0000-000000000002")
+	const badOK = bad.code === "0" && waiting() === 0 && /M\.md/.test(bad.out) && bad.said.length === 1 && /is NOT in the start log - its row could not be written \(EISDIR\)/.test(bad.said[0])
+	const before = readdirSync(join(r72, ".comm", "handoff")).sort().join()
+	const odd = fire72(join(r72, "odd"), "72727272-0000-0000-0000-000000000003")
+	const oddOK = odd.code === "0" && /You are 'a\.\.b'/.test(odd.out) && odd.said.length === 1 && /its agent name cannot be a file name/.test(odd.said[0]) &&
+		readdirSync(join(r72, ".comm", "handoff")).sort().join() === before
+	check("A72 a start whose row cannot be written says so in one line, exits 0 and still delivers",
+		goodOK && badOK && oddOK,
+		`control, a writable log -> exit ${good.code}, ${row ? JSON.stringify(row) : "NO ROW"}, ${good.said.length} line(s) about it; ` +
+		`the log made a folder -> exit ${bad.code}, mail left ${waiting()}, ${JSON.stringify(bad.said)}; ` +
+		`a roster name the row refuses -> exit ${odd.code}, ${JSON.stringify(odd.said)}, no new file=${oddOK}`)
 }
 
 // A39 — the boot row says who the BUS resolved, not whether a variable was typed.
@@ -3589,7 +3045,7 @@ process.stdout.write(JSON.stringify({ ops, res }))
 // 🔴 But `bin/boot.mjs`'s FIRST row said otherwise. It resolved the identity through the bus
 // three lines earlier and then threw that answer away, printing "no CLAUDE_COMM_AGENT - off
 // the bus" whenever the variable was absent. An agent on the bus, receiving mail, recording
-// under its own name in both instruments, was told by the most-read line of the most-read
+// under its own name in the registry, was told by the most-read line of the most-read
 // report that it was off the bus — and that is a plausible reason a person types the variable
 // at every launch: the tool told them to.
 //
@@ -3611,15 +3067,14 @@ process.stdout.write(JSON.stringify({ ops, res }))
 	const fakeB = join(rootB, "claude")
 	try { symlinkSync("/bin/sh", fakeB) } catch {}
 	// `--root` is a CHECKOUT (boot needs its own bin/), and it is a THROWAWAY COPY of one,
-	// never this repository. `boot --hook` RECORDS A SESSION START into its root's ledger, so
-	// pointing it at PKG made this arm write real starts into the very experiment it is part
-	// of — measured: the ledger went from 6 cold starts to 15, seven of them fabricated by
-	// this case, in the denominator of the question this project exists to answer. That is
-	// `FINDINGS.md#measurement-traps` — *a control that writes into the world it measures is
+	// never this repository. `boot --hook` recorded a session start into its root (until cut 1,
+	// 2026-12-25), so pointing it at PKG made this arm write real starts into the very experiment
+	// it was part of — measured: 6 cold starts became 15, seven of them fabricated by this
+	// case. It still writes `.boot-state.json` there. That is `FINDINGS.md#measurement-traps` — *a control that writes into the world it measures is
 	// not a control* — committed by the arm added to fix a different row.
 	//
 	// The identity still comes from the SESSION's cwd, which is what `askBus` reads. Getting
-	// THAT backwards was the first attempt here and reported "ledger did not answer".
+	// THAT backwards was the first attempt here.
 	const checkout = join(rootB, "checkout")
 	mkdirSync(checkout, { recursive: true })
 	cpSync(join(PKG, "bin"), join(checkout, "bin"), { recursive: true })
@@ -3750,7 +3205,7 @@ process.stdout.write(JSON.stringify({ ops, res }))
 	// is recorded elsewhere" while the substance is nowhere — A27/A28's rule, on the one
 	// path where the reader is another agent who will go looking.
 	// 64 is the usage-error exit code, spelled out because this suite has no constant for
-	// it: borrowing one from bin/ledger.mjs would be a second list to keep in step, and
+	// it: borrowing one from another tool would be a second list to keep in step, and
 	// referencing a name that does not exist here ABORTED THE WHOLE RUN the first time this
 	// case was written — every arm after it silently never ran. CLAUDE.md names that shape.
 	const USAGE = 64
@@ -4319,7 +3774,7 @@ process.stdout.write(JSON.stringify({ ops, res }))
 	try { schemaOK = JSON.parse(tracked.stdout)?.hookSpecificOutput?.hookEventName === "SessionStart" } catch {}
 	const stillDelivers = before === 1 && waiting() === 0 && schemaOK
 
-	// THE NOTICE. An agent in a field project has hooks, a bus and a ledger, and the design
+	// THE NOTICE. An agent in a field project has hooks and a bus, and the design
 	// lives in a repository it has no reason to open. The notice is the only thing in its
 	// own tree that explains any of it — and the feedback path it names must EXIST, or it
 	// is a dangling pointer, which this project holds to be worse than none (A27/A28).
@@ -4879,7 +4334,7 @@ process.stdout.write(JSON.stringify({ ops, res }))
 // FINDINGS.md#hookless-launch. `kitten @ launch` starts the child from the KITTY
 // process, which here was started from a .desktop file with no nvm on PATH: the
 // session comes up, returns a window id, looks entirely normal, and every hook in it
-// is dead -- no bus, no ledger, no registry entry, no mail at any turn boundary.
+// is dead -- no bus, no registry entry, no mail at any turn boundary.
 //
 // 🔴 The property is NOT "it refuses when claude is missing". It is that a launch which
 // SUCCEEDS produces an environment where a hook can find node -- so this arm runs node
@@ -11588,7 +11043,7 @@ else fs.appendFileSync(told,line+"\\n")
 	// unit listing passes (gather round 11) - NOT declared here (round 11, REVIEW-notice-cut-10 N6): a name list per tool hid reopen's OWN
 	// `--all`; systemctl's flags are those inside the argv of a call to systemctl, and sysctl92 below takes that argv out of the scan
 	const FOREIGN = { launch: ["--keep-focus", "--match", "--next-to", "--to", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--permission-mode"], close: ["--match", "--to", "--root", "--json", "--after-turn", "--verify"],
-		wake: ["--match", "--to", "--ansi", "--add-cursor", "--add-wrap-markers"], claim: ["--agent-root"], restart: ["--by"], handoff: ["--porcelain", "--short", "--stdin"], ledger: [], usage: ["--ref", "--kind", "--note"],
+		wake: ["--match", "--to", "--ansi", "--add-cursor", "--add-wrap-markers"], claim: ["--agent-root"], restart: ["--by"], handoff: ["--porcelain", "--short", "--stdin"], usage: ["--ref", "--kind", "--note"],
 		pair: ["--kind", "--note"], watch: ["--json"], "relay-due": ["--agent-root"], team: ["--json", "--bare"], reopen: ["--to", "--match", "--kind", "--ref", "--note", "--from", "--agent", "--model", "--effort", "--prompt", "--os-window", "--minimized", "--reopen", "--print", "--user", "--collect", "--quiet"] }
 	// the flags standing AS ELEMENTS of the argv of a call to systemctl (a literal after `[` or `,`, before `,` or the end) are taken out of the scan: they
 	// are systemctl's by where they stand, and a tool's own flag of the same spelling stays named (round 11, N6). It fails CLOSED (fix rounds 1-3): an argv is
@@ -16223,7 +15678,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 // module's URL, which Node realpaths and `argv[1]` is not: `node <link>/.comm/bin/comm.mjs send api --ref x` exited 0, printed nothing, delivered nothing
 // (reviewer r11 B1/S1). The fixture: a project REAL, a LINK to it, a LINK to this checkout (exchange-bell and leak-check are not shipped into a
 // project, so they are reached through that second link), and a second project in a REAL directory named `sp ace%41` (the old `file://` string compare
-// of restart-signal broke there, review 1 N2). Each tool is run twice with the same arguments, by the real path (the POSITIVE CONTROL: it must act)
+// of a tool removed since broke there, review 1 N2). Each tool is run twice with the same arguments, by the real path (the POSITIVE CONTROL: it must act)
 // and by the link. The effect is the recipient's inbox for `send` (also under `--preserve-symlinks-main`, as a flag and as NODE_OPTIONS: N1) and the answer
 // for `whoami`; for the other nine, the exit code and the whole output (the link's spelling put back) equal to the real path's AND the real run carries THAT
 // mode's own MARK (the first words it prints, with its exit code): a crash at load prints a stack trace, never a mark, so "the real run printed something"
@@ -16283,7 +15738,6 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		{ f: "relay-due.mjs", args: ["--help"], shipped: true, ...HELP155("relay-due.mjs") }, { f: "usage.mjs", args: ["--help"], shipped: true, ...HELP155("usage.mjs") },
 		{ f: "wake.mjs", args: ["--help"], shipped: true, ...HELP155("wake.mjs") }, { f: "watch.mjs", args: ["--help"], shipped: true, ...HELP155("watch.mjs") },
 		{ f: "session-registry.mjs", args: [], shipped: true, code: 0, mark: `session registry: ${join(RT155, "claude-comm", "sessions")}` },
-		{ f: "restart-signal.mjs", args: [], shipped: true, code: 64, mark: "usage: restart-signal.mjs arm|peek|claim" },
 		{ f: "exchange-bell.mjs", args: ["--print-text"], shipped: false, code: 64, mark: "exchange-bell: needs --peer" },
 		{ f: "leak-check.mjs", args: [], shipped: false, code: 2, mark: "✗ leak-check: no mode given" },
 	]
@@ -16293,14 +15747,11 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		const armed = carries155(real, t), same = link.status === real.status && norm155(link.out) === norm155(real.out)
 		return { f: t.f, armed, carry: carries155(link, t), same, real, link, acts: armed && same && carries155(link, t) }
 	})
-	// (2b) N2: a REAL directory whose name holds a space and `%41`: comm `send` and restart-signal's harmless mode, the plain real path (above) as control
-	const rsT155 = TOOLS155.find((t) => t.f === "restart-signal.mjs"), rsRow155 = rows155.find((r) => r.f === "restart-signal.mjs")
+	// (2b) N2: a REAL directory whose name holds a space and `%41`: comm `send`, the plain real path (above) as control
 	const spSend = sendVia(join(P155, ".comm", "bin", "comm.mjs"), P155, P155)
-	const spRs = run155([join(P155, ".comm", "bin", "restart-signal.mjs")], P155)
-	const spRsActs = carries155(spRs, rsT155) && spRs.out === rsRow155.real.out
-	// the other eight, each in its harmless mode with its mark (exchange-bell and leak-check are not shipped: from a copy of bin/ in the same directory)
+	// the other nine, each in its harmless mode with its mark (exchange-bell and leak-check are not shipped: from a copy of bin/ in the same directory)
 	const SPK155 = join(SP155, "kit"); cpSync(join(PKG, "bin"), join(SPK155, "bin"), { recursive: true })
-	const spRows155 = TOOLS155.filter((t) => t.f !== "restart-signal.mjs").map((t) => {
+	const spRows155 = TOOLS155.map((t) => {
 		const r = run155([t.shipped ? join(P155, ".comm", "bin", t.f) : join(SPK155, "bin", t.f), ...t.args], P155), real = rows155.find((x) => x.f === t.f)
 		return { f: t.f, r, armed: real.armed, carry: carries155(r, t), same: r.out === real.real.out, acts: carries155(r, t) && r.out === real.real.out }
 	})
@@ -16318,7 +15769,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	const flagLive155 = uPlain === URL_REAL155 && uFlag === URL_LINK155 && uEnv === URL_LINK155
 	const armed155 = inst155.status === 0 && instSp155.status === 0 && deliv155(sReal) && deliv155(fReal) && deliv155(nReal) && wReal.exit === 0 && wReal.said === "api" &&
 		flagLive155 && rows155.every((r) => r.armed) && imps155.every((r) => r.runs)
-	const acts155 = deliv155(sLink) && wLink.exit === 0 && wLink.said === "api" && deliv155(fLink) && deliv155(nLink) && deliv155(spSend) && spRsActs && spRows155.every((r) => r.acts) && rows155.every((r) => r.acts)
+	const acts155 = deliv155(sLink) && wLink.exit === 0 && wLink.said === "api" && deliv155(fLink) && deliv155(nLink) && deliv155(spSend) && spRows155.every((r) => r.acts) && rows155.every((r) => r.acts)
 	const say155 = (r) => `${r.f}: real exit ${r.real.status}, carrying its mark=${r.armed}; link exit ${r.link.status}, carrying its mark=${r.carry}; same=${r.same} (real ${r.real.out.length} B, link ${r.link.out.length} B)`
 	check("A155 a bus tool run by a path through a symlink acts, never exits 0 having done nothing",
 		armed155 && acts155 && imps155.every((r) => r.byScript && r.noFile),
@@ -16330,7 +15781,6 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		`comm.mjs send under the flag ${PSM155}: by the real path ${dsay155(fReal)}; through the link ${dsay155(fLink)}; ` +
 		`comm.mjs send under NODE_OPTIONS=${PSM155}: by the real path ${dsay155(nReal)}; through the link ${dsay155(nLink)}; ` +
 		`from a real directory named "sp ace%41": comm.mjs send, the plain real path ${dsay155(sReal)}, from there ${dsay155(spSend)}; ` +
-		`restart-signal.mjs, the plain real path carrying its mark=${rsRow155.armed}, from there exit ${spRs.status} / ${spRs.out.length} B, carrying its mark=${carries155(spRs, rsT155)}, same output as the plain real path=${spRs.out === rsRow155.real.out}; ` +
 		`the other tools from there: ${spRows155.map((r) => `${r.f}, the plain real path carrying its mark=${r.armed}, from there exit ${r.r.status} / ${r.r.out.length} B, carrying its mark=${r.carry}, same output as the plain real path=${r.same}`).join("; ")}; ` +
 		`the other tools (control: the real run carries the mode's own mark; the link's run has the same exit, the same output, and the mark too): ${rows155.map((r) => `${say155(r)}${r.acts ? "" : " NO EFFECT"}`).join("; ")}; ` +
 		`negative controls, per module (imported by a script / under -e with an argv[1] that is no file stay silent; positive control: under -e as itself it runs its main): ${imps155.map((r) => `${r.f}: by a script silent=${r.byScript}, under -e with no file silent=${r.noFile}, under -e as itself runs its main=${r.runs}`).join("; ")}`)
@@ -16638,14 +16088,14 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 // Reported by work's leader: `relay.mjs --status --agent x` (neither flag exists) ARMED its caller's relay - `has()`/`opt()`/`all()` read only the flags
 // they name, so the rest was ignored and the default action ran. comm and pair refused since 09-13 (A61); the others never did.
 //
-// Fourteen tools that act (the watch among them, since 2026-12-20), and leak-check's install: each gets one UNKNOWN flag and one ONE-LETTER TYPO of a flag it has, and (fix 1, review 1: S1 S3 S4) the rest of
+// Eleven tools that act (the watch among them, since 2026-12-20), and leak-check's install: each gets one UNKNOWN flag and one ONE-LETTER TYPO of a flag it has, and (fix 1, review 1: S1 S3 S4) the rest of
 // what the parse does not consume: a BARE WORD past its grammar (`relay.mjs status`, `close.mjs app`), a LOOKALIKE of "--" (an en dash, an em dash: `close.mjs –dry-run`),
 // a flag of ANOTHER MODE (`relay.mjs --by x` outside --reap, `boot.mjs --ack x=y` outside --close), a valued flag with NO VALUE (`wake.mjs --agent`, last). Each leg is facts:
-// every bad call exits with the tool's usage code (2; ledger's own 64, R8) and its message names THAT token ("unknown flag X", "unexpected argument X", "X starts with an
+// every bad call exits with the tool's usage code (2) and its message names THAT token ("unknown flag X", "unexpected argument X", "X starts with an
 // en dash, not --", "X needs a value"); the fixture is byte-identical after all of them (every file of the project, the git folder, the exchange, the registry, the boot
 // fixture root and its stub's marker, and what a recording `kitten` was asked); and 🔴 A POSITIVE CONTROL - the same command WITHOUT the bad token, run LAST in the same
 // fixture, reaches the outcome its own text names (`ControlReached`: asserted, never only "different") and, where the tool can act from a script, ACTS
-// (`ControlActed`: claim, ledger, restart-signal, handoff, restart, hooks; wake asks the recorder `ls` of the fixture's OWN planted socket; boot runs a STUB suite that
+// (`ControlActed`: claim, handoff, hooks; wake asks the recorder `ls` of the fixture's OWN planted socket; boot runs a STUB suite that
 // writes a marker, WITHOUT --fast). Outside a session the tools that need one (relay, close, launch, team) refuse anyway: for them `NothingDone=n/a: the fixture stops at
 // <x>` says the leg cannot see "before any act" (form D); the refusal there is measured by what the message names. The bad calls keep a harmless flag (--dry-run, --print,
 // --fast) wherever a mutant that lets them through would otherwise ring, open or close.
@@ -16714,9 +16164,6 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 			cls: { Bare: [[["app", "--model", "sonnet", "--effort", "low", "--print", "--prompt", "go", "extra"], "unexpected argument extra"]], Dash: [[["app", "--model", "sonnet", "--effort", "low", "--print", "--prompt", "go", "—minimized"], "—minimized starts with an em dash"]] } },
 		{ k: "reopen", t: "reopen", ctl: ["app", "--root", P, "--dry-run"], add: ["--status"], typo: ["app", "--rot", P, "--dry-run"], bad: "--rot", ctlRe: /not declared in "reopen": nothing to do/, stops: "nothing declared in reopen",
 			cls: { Bare: [[["app", "--root", P, "--dry-run", "extra"], "unexpected argument extra"]], Dash: [[["app", "--root", P, "--dry-run", "—now"], "—now starts with an em dash"]] } },
-		{ k: "restart", t: "restart", ctl: ["prepare", "--obligations", join(P, "OBL.md"), "--read", join(P, "app", "READ.md"), "--agent", "app", "--root", P], add: ["--status"], typo: ["prepare", "--obligations", join(P, "OBL.md"), "--read", join(P, "app", "READ.md"), "--agent", "app", "--root", P, "--ttll", "60"], bad: "--ttll", acts: true, ctlRe: /^✓ handoff for 'app'/m,
-			cls: { Bare: [[["prepare", "--obligations", join(P, "OBL.md"), "--agent", "app", "--root", P, "extra"], "unexpected argument extra"]], Dash: [[["prepare", "--obligations", join(P, "OBL.md"), "--agent", "app", "--root", P, "—ttl", "60"], "—ttl starts with an em dash"]],
-				Eaten: [[["prepare", "--obligations", join(P, "OBL.md"), "--agent", "app", "--root", P, "--ttl"], "--ttl needs a value"]] } },
 		{ k: "handoff", t: "handoff", ctl: ["write", "--obligations", join(P, "OBL.md"), "--read", join(P, "app", "READ.md"), "--agent", "app", "--root", P], add: ["--status"], typo: ["write", "--obligations", join(P, "OBL.md"), "--read", join(P, "app", "READ.md"), "--agnt", "app", "--root", P], bad: "--agnt", acts: true, ctlRe: /^✓ handoff for 'app'/m,
 			cls: { Bare: [[["write", "--obligations", join(P, "OBL.md"), "--agent", "app", "--root", P, "extra"], "unexpected argument extra"]], Dash: [[["write", "--obligations", join(P, "OBL.md"), "--agent", "app", "--root", P, "—read", "x"], "—read starts with an em dash"]],
 				Eaten: [[["write", "--obligations", join(P, "OBL.md"), "--agent", "app", "--root", P, "--read"], "--read needs a value"]] } },
@@ -16729,10 +16176,6 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 		// watch: no "watch" in the fixture's config, so the control stops at its own refusal (the line to write) in any world - session or none - before any file is written
 		{ k: "watch", t: "watch", ctl: ["--every", "1"], add: ["--status"], typo: ["--evry", "1"], bad: "--evry", ctlRe: /has no "watch", so nothing is watched/, stops: 'no "watch" in the config: nothing is watched',
 			cls: { Bare: [[["--every", "1", "now"], "unexpected argument now"]], Dash: [[["\u2014every", "1"], "\u2014every starts with an em dash"]], Eaten: [[["--every"], "--every needs a value"]] } },
-		{ k: "ledger", t: "ledger", ctl: ["record", "start", "--agent", "app", "--root", P, "--quiet"], add: ["--status"], typo: ["record", "start", "--agnt", "app", "--root", P, "--quiet"], bad: "--agnt", acts: true, code: 64, ctlRe: /^$/,
-			cls: { Bare: [[["recrod", "start", "--agent", "app", "--root", P, "--quiet"], "unexpected argument recrod"], [["record", "start", "extra", "--agent", "app", "--root", P, "--quiet"], "unexpected argument extra"]], Dash: [[["record", "start", "--agent", "app", "--root", P, "--quiet", "—json"], "—json starts with an em dash"]] } },
-		{ k: "signal", t: "restart-signal", ctl: ["arm", "--agent", "app", "--root", P, "--prev-session", "s162", "--quiet"], add: ["--status"], typo: ["arm", "--agent", "app", "--root", P, "--prev-sesion", "s162", "--quiet"], bad: "--prev-sesion", acts: true, ctlRe: /^$/,
-			cls: { Bare: [[["arm", "--agent", "app", "--root", P, "--prev-session", "s162", "--quiet", "extra"], "unexpected argument extra"]], Dash: [[["arm", "--agent", "app", "--root", P, "--prev-session", "s162", "—quiet"], "—quiet starts with an em dash"]] } },
 		// boot: WITHOUT --fast, against the fixture root whose suite is the stub: a call that gets past the refusal runs the gate, and the marker says so (review 1, S2: the old leg rode --fast --json, a path that neither refuses nor acts)
 		{ k: "boot", t: "boot", ctl: ctlB, add: ["--status"], typo: ["--root", BR, "--field", NOFIELD, "--jsonn"], bad: "--jsonn", acts: true, ctlRe: /^\{/,
 			cls: { Bare: [[[...ctlB, "fast"], "unexpected argument fast"]], Dash: [[["—fast", ...ctlB], "—fast starts with an em dash"]],
@@ -17254,7 +16697,7 @@ console.log(JSON.stringify(out))
 // on stderr, which the runtime files in the transcript. Every fire carries an `agent_type` (a main session under --agent has one too) and stands
 // beside a sub-agent's transcript written just now: that is the world of the defect, and neither may stand in for the field.
 // POSITIVE CONTROLS, the agent's OWN compaction there - no `agent_id`, an empty one, a null one: the letter and both notes handed, all written.
-// boot's half of it (`bin/boot.mjs --hook`, this repo's own recorder) is in its --prove-red, beside R2.
+// boot's half of it (`bin/boot.mjs --hook`) is in its --prove-red, "a sub-agent's compaction is not this session's start".
 {
 	const r170 = mkdtempSync(join(tmpdir(), "comm-attack-subagent-start-")), out170 = mkdtempSync(join(tmpdir(), "comm-attack-subagent-start-out-"))
 	atExit(() => { for (const d of [r170, out170]) try { rmSync(d, { recursive: true, force: true }) } catch {} })
@@ -17987,7 +17430,7 @@ console.log(JSON.stringify(out))
 	// the leader is not a chief's business). An agent with an open request and NO session, seen so for 3 minutes (the arm writes the first sighting), is NOT RUNNING: said (exit 0) ONCE for each open
 	// request and each death - not again 2 h later (work's watch said it twice for one request) nor when one of two requests is closed; at once for a NEW one (a key is the agent and a request's time), and
 	// again when the agent was seen running and died a second time. SHORT WATCHES AND LONG GAPS ARE NORMAL LIFE (CHECK-2 F2, F3): a record stays while the agent is off with its request open, and a
-	// death no watch saw alive is a new one - its `start` row (.comm/handoff/<agent>.log, written here by the real ledger.mjs) is newer than what was said; with no row at all, said again after 12 h.
+	// death no watch saw alive is a new one - its `start` row (.comm/handoff/<agent>.log, written here by the hook stub the installer writes, run under a fake session) is newer than what was said; with no row at all, said again after 12 h.
 	// THE LAST start row, of the log's last 16 KB, and none dated ahead of the clock (a clock set back would keep the agent silent until the clock passed it).
 	{
 		const stateP = (w) => join(w.P, ".comm", "watch", "leader.state.json"), setState = (w, o) => { mkdirSync(join(w.P, ".comm", "watch"), { recursive: true }); writeFileSync(stateP(w), JSON.stringify({ said: {}, over: {}, floors: {}, unseen: {}, pass: Date.now() - 20_000, ...o })) }
@@ -18023,8 +17466,21 @@ console.log(JSON.stringify(out))
 		const [ghost, nr, nrYoung, nrNoSeed, nrNoReq, nr1h, nr3h, nrOther, reopenedRed, reopenedCtl, reopenedIdle] = await Promise.all([norun("askerGhost", { asker: "ghost", cfgx: { cfg: web.cfg } }),
 			norun("norun"), norun("norunYoung", { since: 1 }), norun("norunNoSeed", { since: -1 }), norun("norunNoReq", { req: false }), norun("norunSaid1h", { said: 60 }), norun("norunSaid3h", { said: 180 }), norun("norunOtherRequest", { other: true }), reopened("reopenedAndKilledAgain", true), reopened("killedAgainWithNoWorkBetween", false), reopened("reopenedIdleAndKilledAgain", "idle")])
 		// time between two watches is MOVED, never waited: every dated thing (the state's, the start rows') goes `m` minutes back. Each watch here lives KEEP s: under the 3 min, as one of 2 min is
-		const logP = (w) => join(w.P, ".comm", "handoff", "app.log"), dateRows = (w, f) => writeFileSync(logP(w), readFileSync(logP(w), "utf8").replace(/"at":"([^"]+)"/g, (_, at) => `"at":"${iso(f(Date.parse(at)))}"`))
-		const startRow = (w) => spawnSync(process.execPath, [join(PKG, "bin", "ledger.mjs"), "record", "start", "--agent", "app", "--source", "startup", "--root", w.P, "--quiet"], { env: w.env, timeout: 10_000 })
+		const logP = (w) => join(w.P, ".comm", "handoff", "app.log"), dateRows = (w, f) => existsSync(logP(w)) && writeFileSync(logP(w), readFileSync(logP(w), "utf8").replace(/"at":"([^"]+)"/g, (_, at) => `"at":"${iso(f(Date.parse(at)))}"`))
+		// THE ROW IS THE STUB'S, not one the fixture types: the stub an install writes, put in this world's `app`, fired as a session start
+		const inst183 = mkdtempSync(join(tmpdir(), "comm-attack-watch-stub-")); DIRS.push(inst183)
+		for (const d of [".comm", "app"]) mkdirSync(join(inst183, d), { recursive: true }); writeFileSync(join(inst183, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" } }))
+		execFileSync("node", [join(PKG, "install.mjs"), inst183], { stdio: "pipe" })
+		const STUB183 = readFileSync(join(inst183, "app", ".claude", "comm-hook.mjs"), "utf8"), fake183 = join(inst183, "claude"), kit183 = witnessKit()
+		symlinkSync("/bin/sh", fake183)
+		let n183 = 0
+		const startRow = (w) => {
+			const dir = join(w.P, "app"), stub = join(dir, ".claude", "comm-hook.mjs"), sid = `18318318-0000-0000-0000-${String(++n183).padStart(12, "0")}`, pl = join(w.d, `start-${n183}.json`)
+			mkdirSync(dirname(stub), { recursive: true }); writeFileSync(stub, STUB183)
+			writeFileSync(pl, JSON.stringify({ cwd: dir, source: "startup", transcript_path: join(w.d, `${sid}.jsonl`), session_id: sid }))
+			spawnSync(fake183, ["-c", `cd ${dir} && ${kit183.plant(sid, dir)}${process.execPath} ${stub} session-start < ${pl} > /dev/null 2>&1; echo done`],
+				{ env: { ...w.env, HOME: kit183.home, CLAUDE_COMM_RUNTIME: join(w.d, "rt-start") }, timeout: 30_000 })
+		}
 		const shift = (w, m) => { const s = getState(w), d = m * MIN; for (const e of Object.values(s.said)) { e.at -= d; if (e.goneSince) e.goneSince -= d } for (const u of Object.values(s.unseen)) u.since -= d; s.pass -= d; writeFileSync(stateP(w), JSON.stringify(s)); if (existsSync(logP(w))) dateRows(w, (t) => t - d) }
 		// the watches since have lived: seen off 3 min 30 by now, the last pass just done
 		const seenOff = (w) => { const s = getState(w); s.unseen = { app: { what: "norun", since: agoMs(3.5) } }; s.pass = Date.now() - 20_000; writeFileSync(stateP(w), JSON.stringify(s)) }
@@ -18043,7 +17499,8 @@ console.log(JSON.stringify(out))
 		// a start AFTER the first sighting: it ran in between, "not running since" begins again
 		const startedSinceSeen = async (label, rowAgo) => { const w = world(label, wcfg); w.asked("app", "leader", 60 * MIN); startRow(w); dateRows(w, () => agoMs(rowAgo)); setState(w, { unseen: { app: { what: "norun", since: agoMs(10) } } }); return { w, r: await w.run(EVERY), row: agoMs(rowAgo) } }
 		// the LAST start, of a log longer than the 16 KB read: old rows, then it is opened again, works and dies (a start row), and another tool writes a row after it. Then a row alone, no new start
-		const defectRow = (w) => spawnSync(process.execPath, [join(PKG, "bin", "ledger.mjs"), "record", "defect", "--agent", "app", "--ref", "R.md", "--authored-unknown", "--root", w.P, "--quiet"], { env: w.env, timeout: 10_000 })
+		// a row that is no start, as an old log holds (the ledger wrote them until cut 1, 2026-12-25): typed by the fixture
+		const defectRow = (w) => writeFileSync(logP(w), JSON.stringify({ v: 1, at: new Date().toISOString(), event: "defect", agent: "app", ref: "R.md" }) + "\n", { flag: "a" })
 		const longLog = async () => { const { w, r1 } = await sayOnce("norunLongLog", (x) => { startRow(x); dateRows(x, () => agoMs(3 * 24 * 60)); const row = readFileSync(logP(x), "utf8"); writeFileSync(logP(x), row.repeat(Math.ceil(20_000 / row.length))) })
 			const bytes = statSync(logP(w)).size; shift(w, 10); startRow(w); defectRow(w); shift(w, 4); seenOff(w); const r2 = await w.run(EVERY)
 			shift(w, 10); defectRow(w); shift(w, 4); seenOff(w); return { w, r1, r2, r3: await w.run(EVERY), bytes, rows: readFileSync(logP(w), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).event) } }
@@ -18053,6 +17510,7 @@ console.log(JSON.stringify(out))
 		const line = (x) => lines(x.r)[0] || ""
 		const ok = { aShortWatch20MinLaterDoesNotBeginToForgetIt: said(swOpen.r1, "NOT RUNNING") && kept(swOpen.r2) && swOpen.after20.length === 1 && !swOpen.after20[0].goneSince,
 			oneDeathSaidOnceThroughShortWatchesAndGaps: kept(swOpen.r3) && swOpen.after35.length === 1 && kept(swOpen.r4), aClosedRequestsRecordIsStillForgotten: said(swClosed.r1, "NOT RUNNING") && swClosed.after20.length === 1 && !!swClosed.after20[0].goneSince && swClosed.after35.length === 0,
+			theRowsAreTheStubs: (() => { try { const rows = readFileSync(logP(dUnseen.w), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)); return rows.length === 1 && Object.keys(rows[0]).join() === "v,at,event,agent,session,source" && rows[0].session.startsWith("18318318-") } catch { return false } })(),
 			aDeathNoWatchSawIsSaidOnce: said(dUnseen.r1, "NOT RUNNING") && said(dUnseen.rs[0], "NOT RUNNING") && kept(dUnseen.rs[1]) && kept(dUnseen.rs[2]), aStartBeforeWhatWasSaidIsNoNewDeath: said(dOldStart.r1, "NOT RUNNING") && dOldStart.rs.every(kept),
 			withNoStartRowItIsSaidAgainAfter12h: said(u13.r1, "NOT RUNNING") && said(u13.r2, "NOT RUNNING"), andNotBefore: said(u11.r1, "NOT RUNNING") && kept(u11.r2),
 			aStartSinceItWasSeenOffBeginsTheCountAgain: kept(ranSince.r) && (getState(ranSince.w).unseen.app || {}).since > ranSince.row, aStartBeforeItWasSeenOffDoesNot: said(ranBefore.r, "NOT RUNNING"),

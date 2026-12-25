@@ -21,7 +21,7 @@
  * KITTY process, so the child inherits kitty's environment — and kitty here was
  * started from a .desktop file, where nvm has never been on PATH. The session comes
  * up, returns a window id, looks completely normal, and every hook in it is dead: no
- * bus, no ledger, no registry entry, no mail at any turn boundary. That is the exact
+ * bus, no registry entry, no mail at any turn boundary. That is the exact
  * silent no-op this project keeps paying for, raised to the level of a whole agent.
  * FINDINGS.md#hookless-launch.
  *
@@ -357,7 +357,7 @@ const claudeBin = resolveClaude()
 if (!claudeBin) {
 	die(`cannot resolve 'claude' to an absolute path — REFUSING to launch.\n` +
 	    `  A launcher that cannot find the runtime must not return a window id: the session\n` +
-	    `  would start, look normal, and have no bus, no ledger and no registry entry.\n` +
+	    `  would start, look normal, and have no bus and no registry entry.\n` +
 	    `  FINDINGS.md#hookless-launch`)
 }
 

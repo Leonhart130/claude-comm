@@ -269,7 +269,7 @@ function classify(s) {
 	if (waiting.length) { const times = waiting.map((t) => t.since).filter(Number.isFinite); return { cls: "dialog", since: times.length ? Math.min(...times) : null } }
 	return { cls: "quiet" }
 }
-/** When `a` last STARTED a session: the `at` of the last `start` row of .comm/handoff/<a>.log (ledger.mjs's, written by the SessionStart hook; it is still there after the death, where the session
+/** When `a` last STARTED a session: the `at` of the last `start` row of .comm/handoff/<a>.log (written by the SessionStart hook's stub; it is still there after the death, where the session
  *  registry's entry and the runtime's record are removed). Its last 16 KB only; a row dated later than `now` (a clock set back) is skipped. null: no such row, or a log that cannot be read. */
 function lastStart(root, a, now) {
 	let fd = null

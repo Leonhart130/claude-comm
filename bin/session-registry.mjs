@@ -17,7 +17,7 @@
  * working.
  *
  * MEASURED, not assumed: the SessionStart hook is handed the LIVE session's
- * `transcript_path`. This repo's own ledger carries the proof - at 10:41:04 on
+ * `transcript_path`. This repo's own start log carried the proof - at 10:41:04 on
  * 2026-09-04 a `clear` start was recorded as session `57ede2e1` while that same
  * process's scratch directory still named `803208db`. The hook sees the live session.
  * Nothing else on this machine does, which is why this file exists at all.
@@ -174,12 +174,11 @@ export function sessionPid(from = process.pid) {
  *   review #12 E1   read 0 as FOREIGN  -> dropped real starts
  *   its disposition read 0 as CANNOT TELL and RECORDED
  *                   -> review #12b measured the cost: a stub fired with no `claude`
- *                      ancestor writes a PHANTOM cold start into the ledger of any tree,
+ *                      ancestor writes a PHANTOM cold start into the start log of any tree,
  *                      byte-shaped like a real one, with nothing marking it unwitnessed.
  *
- * The ledger is THE reboot instrument and its verdict stays UNKNOWN until ten starts per
- * arm, so a phantom is not noise - it is a fabricated data point in the only experiment
- * this repo runs. Guessing harder is not the fix; asking a second witness is.
+ * The watch reads that log to tell a second death from the first, so a phantom is not noise:
+ * it is a start that never happened. Guessing harder is not the fix; asking a second witness is.
  *
  * The runtime keeps one: `~/.claude/sessions/<pid>.json`, one file per live session,
  * carrying its `pid`, `procStart`, `sessionId` and `cwd`. MEASURED 2026-09-20 against a real
