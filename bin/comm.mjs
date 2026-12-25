@@ -50,7 +50,7 @@ function sanitizeNote(s) {
 		.trim()
 	return flat.length > MAX_NOTE ? flat.slice(0, MAX_NOTE) + " […truncated]" : flat
 }
-const nameSaid = (x) => sanitizeNote(String(x).replace(/=[^]+/, "=…"))   // a config's NAME, said: maybe a pasted NAME=<token>
+const nameSaid = (x) => String(x).replace(/=[^]+/, "=…").replace(/[\0-\x1f\x7f-\x9f\u2028\u2029]+/g, " ")   // a config's NAME, said: maybe a pasted NAME=<token>
 
 // ── locating the bus ──────────
 // Walk UP from cwd to find `.comm/`. No absolute paths baked anywhere, no

@@ -919,7 +919,8 @@ qu'elles n'ont pas été jouées.)*
 
 **4. Forme B, le même après-midi : cinq coupes ajoutées, et le bras les juge à travers une sixième.** `f1f74b5` fait couper un jeton par chaque règle que lit un outil ; A198 passe par la liste, qui coupe encore. Les cinq retirées ensemble :
 71 lignes sur 71 restent vertes. Trouvé par un relecteur neuf, lancé sur 55 lignes seulement. **La règle** : une protection posée à DEUX endroits se teste à chaque endroit, l'autre hors du chemin. **Le contrôle** : `theToolsCutForThemselves`, sept phrases
-prises aux outils eux-mêmes, chacune présente (`X=…`) et sans le jeton ; chaque coupe retirée rougit par sa jambe.
+prises aux outils eux-mêmes, chacune présente (`X=…`) et sans le jeton ; chaque coupe retirée rougit par sa jambe, sauf celle du
+regroupement (`gatherOf`), que rien n'imprime. *(Et la cure de cette cure : `nameSaid` ôtait les blancs, donc `"exp "` était dit `'exp'`, qui est au tableau. Une phrase d'erreur qui nettoie la valeur fautive efface la faute.)*
 
 **5. Et la boucle qui devait jouer tout cela n'avait jamais tourné** : `> "r.$((++i))"` sur une tâche de fond compte dans le sous-shell, les 22 verdicts allaient dans un seul fichier (forme P) ; et le compte des rouges prenait la ligne de résumé pour un
 contrôle. **La règle** : un script qui prendra la machine se joue d'abord sur des tâches vides.

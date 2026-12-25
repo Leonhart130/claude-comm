@@ -7143,7 +7143,7 @@ the command `config.mjs` say that list. Moved with no refusal, order or word cha
   keys that hold a number, a name or a path. A NAME of the file that holds an `=` (a `X=<token>` line pasted
   as a key, at any level, or in a list) is cut there in every sentence of the list, in one place, whatever the row; an `"env"` name is cut at its first
   character no variable may have, and one that begins with a digit is not shown (name and value swapped). The rules another tool
-  reads directly (`watch`, the handoff, `usage`, the gather; in the bus `teamFaults` and a folder that is no text) cut for themselves, and
+  reads directly (`watch`, the handoff, `usage`; in the bus `teamFaults` and a folder that is no text) cut for themselves (the gather too, held by no leg: no tool prints it), and
   A198 asks the TOOLS: through the list, which cuts again, five cuts taken out stayed green (`CHECK-cut-2c-last.md`). Still shown: a token that
   is a key by itself, or pasted as `NAME: <token>`; a line pasted under `"agents"` with a folder beside it, which IS an agent, in every roster
   that is printed; a name that ends in `=` looks cut and is whole.

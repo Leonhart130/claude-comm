@@ -333,7 +333,7 @@ function memoryCauses(w, now) {
 // ── what survives an exit: the lock, the state, the log ───────────────────────────────────────────────────────────
 // A path is never built from a name that can be empty: `watchDir("")` would be a RELATIVE ".comm/watch" under whatever the cwd is (the coordinator's rule, 12-20, after a `cd $empty` reached a home folder).
 const watchDir = (root) => { if (typeof root !== "string" || !root.trim() || !isAbsolute(root)) throw coded("EROOT", `no absolute project root (${JSON.stringify(root)})`); return join(root, ".comm", "watch") }
-const named = (agent) => { if (typeof agent !== "string" || !/^[\w.-]+$/.test(agent)) throw coded("EAGENT", `no usable agent name (${JSON.stringify(agent)})`); return agent }
+const named = (agent) => { if (typeof agent !== "string" || !/^[\w.-]+$/.test(agent)) throw coded("EAGENT", `no usable agent name (${agent && typeof agent === "object" ? "an object or a list" : JSON.stringify(agent)})`); return agent }
 /** One watch per agent. { ok } | { held: the record of the live one } | { error }. The file is taken under a mutex directory, replaced by a rename: no gap, no two winners.
  *  The record also names the SESSION above the watch: a watch whose session is gone is a dead one, whatever its own pid says (it ends by itself at its next pass). */
 export function takeLock(root, agent, session = null) {
