@@ -38,6 +38,7 @@ const plain = (D, t0) => ({
 	env: { CLAUDE_COMM_RUNTIME: join(D, "run") },
 	stub: join(D, "app", ".claude", "comm-hook.mjs"),
 	more: [],
+	node: undefined,                             // the binary's `node`: undefined a `#!/bin/sh` script; "bare" one without `#!`; "broken" one whose interpreter is missing
 })
 const text = (v) => typeof v === "string" || Buffer.isBuffer(v) ? v : JSON.stringify(v)
 const put = (p, v) => { mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, v) }
@@ -53,8 +54,8 @@ const deep = (n) => "[".repeat(n) + "]".repeat(n)
 const bulk = (mb) => JSON.stringify({ type: "user", message: { role: "user", content: "x".repeat(mb << 20) } })
 
 // ── the table ─────────────────────────────────────────────────────────────────────────────────────────────────────
-// [the design's line, name, what Node does: 1 acts, what the binary does: 1 hands over, the change]
-const A = 1, H = 1, _ = 0
+// [the design's line, name, what Node does: 1 acts, what the binary does: 1 hands over, 2 says it could not (exit 1), the change]
+const A = 1, H = 1, _ = 0, GIVES_UP = 2
 export const TABLE = [
 	["0", "the plain state", _, _, () => {}],
 
@@ -62,6 +63,9 @@ export const TABLE = [
 	["1", "stdin with a BOM naming a sub-agent, week past", A, H, (s) => { s.payload = "\uFEFF" + JSON.stringify({ ...s.payload, agent_id: "x" }); week(s, 99) }],
 	["1", "stdin with a byte that is no UTF-8, mail unseen", A, H, (s) => { s.payload = Buffer.concat([Buffer.from('{"a":"'), Buffer.from([0xff, 0]), Buffer.from('"}')]); unseen(s) }],
 	["1", "terminal escapes and a surrogate pair in a tool's output", _, _, (s) => { s.payload = raw(s.payload, ['"stdout":""', '"stdout":"\\u001b[0m\\ud83d\\ude00\\b\\f\\/"']) }],
+
+	["1", "a node that is a script without #!, week past", A, H, (s) => { s.node = "bare"; week(s, 99) }],
+	["1", "a node that cannot be run, week past", A, GIVES_UP, (s) => { s.node = "broken"; week(s, 99) }],
 
 	["2", "config does not parse, mail unseen", A, H, (s) => { s.config = "{"; unseen(s) }],
 	["2", "a number among the agents, after this one, week past", A, H, (s) => { s.config.agents.x = 5; week(s, 99) }],
@@ -167,14 +171,19 @@ export const TABLE = [
 
 // ── the two sides ─────────────────────────────────────────────────────────────────────────────────────────────────
 const script = (p, body) => { writeFileSync(p, `#!/bin/sh\n${body}\n`, { mode: 0o755 }) }
+const NOTES_ITS_CALL = 'printf \'%s\\n\' "$@" > "$HOOK_AGREE_NOTES/args"\ncat > "$HOOK_AGREE_NOTES/stdin"\necho PASS\nexit 3'
+
 
 /** One throwaway folder: an installed project to copy, the binary side's fake node, and the two control binaries. */
 function kit() {
 	const T = realpathSync(mkdtempSync(join(tmpdir(), "comm-hook-agree-")))
 	const tpl = join(T, "tpl"), D = join(T, "p"), fake = join(T, "fake"), block = join(T, "block"), notes = join(T, "notes")
-	for (const d of [join(tpl, "app"), join(tpl, ".comm"), fake, block, notes, join(T, "home")]) mkdirSync(d, { recursive: true })
+	const bare = join(T, "fake-bare"), broken = join(T, "fake-broken")
+	for (const d of [join(tpl, "app"), join(tpl, ".comm"), fake, bare, broken, block, notes, join(T, "home")]) mkdirSync(d, { recursive: true })
 	for (const b of ["kitten", "kitty", "notify-send", "systemd-run"]) script(join(block, b), "exit 1")
-	script(join(fake, "node"), 'printf \'%s\\n\' "$@" > "$HOOK_AGREE_NOTES/args"\ncat > "$HOOK_AGREE_NOTES/stdin"\necho PASS\nexit 3')
+	script(join(fake, "node"), NOTES_ITS_CALL)
+	writeFileSync(join(bare, "node"), NOTES_ITS_CALL + "\n", { mode: 0o755 })
+	writeFileSync(join(broken, "node"), "#!/nonexistent/sh\n", { mode: 0o755 })
 	script(join(T, "says-nothing"), "cat > /dev/null")
 	script(join(T, "hands-always"), 'exec node "$1" "$2"')
 	const base = { HOME: join(T, "home"), TZ: "UTC" }
@@ -217,7 +226,7 @@ function kit() {
 		for (const f of s.more) f()
 		let armed = true
 		if (s.shut) { shut = s.shut; chmodSync(shut, 0o000); try { readdirSync(shut); armed = false } catch {} }
-		return { stub: s.stub, input: Buffer.from(text(s.payload)), env: { ...base, ...s.env }, armed }
+		return { stub: s.stub, input: Buffer.from(text(s.payload)), env: { ...base, ...s.env }, armed, node: s.node }
 	}
 	// everything under .comm/: a rewrite of the same bytes is a change too. Names as bytes: one case's is no UTF-8
 	const snap = () => {
@@ -247,16 +256,20 @@ function kit() {
 	/** Does `bin` hand it over, and is the handover (or the silence) whole? */
 	const binSide = (bin, st) => {
 		rmSync(notes, { recursive: true, force: true }); mkdirSync(notes)
-		const before = snap(), r = run(bin, [st.stub, "post-tool"], st, { PATH: path(fake), HOOK_AGREE_NOTES: notes })
+		// a node that cannot be run must be the ONLY one on PATH: the shell goes on to the next one past a missing interpreter
+		const PATH = st.node === "broken" ? [broken, block].join(delimiter) : path(st.node === "bare" ? bare : fake)
+		const before = snap(), r = run(bin, [st.stub, "post-tool"], st, { PATH, HOOK_AGREE_NOTES: notes })
 		const hands = existsSync(join(notes, "args")), wrong = []
-		if (r.status !== 0) wrong.push(`exit ${r.status ?? r.signal ?? r.error?.code}: ${String(r.stderr).trim().split("\n")[0]}`)
+		const gaveUp = r.status === 1
+		if (r.status !== 0 && !gaveUp) wrong.push(`exit ${r.status ?? r.signal ?? r.error?.code}: ${String(r.stderr).trim().split("\n")[0]}`)
+		if (gaveUp && st.node !== "broken") wrong.push("exit 1 with a node that can run")
 		if (String(r.stdout) !== (hands ? "PASS\n" : "")) wrong.push("its stdout is not node's, or not empty")
 		if (snap() !== before) wrong.push("it changed .comm")
 		if (hands) {
 			if (readFileSync(join(notes, "args"), "utf8") !== `${st.stub}\npost-tool\n`) wrong.push("other arguments to node")
 			if (!readFileSync(join(notes, "stdin")).equals(st.input)) wrong.push("OTHER BYTES on node's stdin")
 		}
-		return { hands, wrong }
+		return { hands, gaveUp, wrong }
 	}
 	/** A handover end to end, `node` being the real one: what the stub says through the binary. */
 	const through = (bin, st) => String(run(bin, [st.stub, "post-tool"], st, { PATH: path() }).stdout)
@@ -268,9 +281,10 @@ function kit() {
 /** The faults of one case: what was expected of both sides, against what both did. */
 const judge = (node, bin, acts, hands) => [
 	node.broke,
-	node.acts && !bin.hands && `SILENT WHERE NODE ACTS (${node.did.join(", ")})`,
+	node.acts && !bin.hands && !bin.gaveUp && `SILENT WHERE NODE ACTS (${node.did.join(", ")})`,
 	node.acts !== !!acts && `Node ${node.acts ? `acts (${node.did.join(", ")})` : "is silent"}, the case says otherwise`,
-	bin.hands !== !!hands && (bin.hands ? "handed over, silence expected" : node.acts ? "" : "silent, a handover expected"),
+	bin.hands !== (hands === 1) && (bin.hands ? "handed over, none expected" : node.acts ? "" : "silent, a handover expected"),
+	bin.gaveUp !== (hands === GIVES_UP) && (bin.gaveUp ? "exit 1, 0 expected" : "exit 0 where it could not hand over: nobody goes on"),
 	...bin.wrong,
 ].filter(Boolean)
 
@@ -292,7 +306,7 @@ export function playTable(bin, { controls = false, table = TABLE } = {}) {
 			rows.push({ line, name, acts: node.acts, hands: got.hands, expectActs: !!acts, expectHands: !!hands, faults })
 			if (!controls) continue
 			if (acts) { const c = control.nothing; c.of++; if (judge(node, k.binSide(join(k.T, "says-nothing"), st), acts, hands).some((f) => f.startsWith("SILENT WHERE"))) c.red++ }
-			if (!hands) { const c = control.always; c.of++; if (judge(node, k.binSide(join(k.T, "hands-always"), st), acts, hands).includes("handed over, silence expected")) c.red++ }
+			if (!hands) { const c = control.always; c.of++; if (judge(node, k.binSide(join(k.T, "hands-always"), st), acts, hands).includes("handed over, none expected")) c.red++ }
 		}
 		return { armed, whole, rows, control }
 	} finally { k.close() }

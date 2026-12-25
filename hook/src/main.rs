@@ -50,13 +50,20 @@ fn say(line: &str) {
     let _ = writeln!(std::io::stdout(), "{line}");
 }
 
-/// The one way out of a doubt: today's hook, the same bytes on its stdin, its answer passed through. Exit 0 whatever it says.
+/// What the shell is asked: `node` found and run as today's hook line has it, a script without `#!` included.
+const HANDOVER: [&str; 3] = ["-c", "exec node \"$1\" post-tool", "sh"];
+
+/// The one way out of a doubt: today's hook, through the shell, the same bytes on its stdin, its answer passed through. There is
+/// no second way. Exit 1 when the shell could not start, or says it could not run `node` (126, 127): whoever called can still go
+/// on. Anything else is exit 0, whatever Node answers.
 fn hand_over(stub: &OsStr, raw: &[u8]) {
-    let Ok(mut node) = Command::new("node").arg(stub).arg("post-tool").stdin(Stdio::piped()).spawn() else { return };
+    let Ok(mut node) = Command::new("/bin/sh").args(HANDOVER).arg(stub).stdin(Stdio::piped()).spawn() else { std::process::exit(1) };
     if let Some(mut pipe) = node.stdin.take() {
         let _ = pipe.write_all(raw); // a node that ends without reading closes the pipe: not our fault to report
     }
-    let _ = node.wait();
+    if matches!(node.wait().ok().and_then(|s| s.code()), Some(126 | 127)) {
+        std::process::exit(1)
+    }
 }
 
 fn silent(stub: &OsStr, raw: &[u8]) -> Sure<()> {
