@@ -2625,14 +2625,22 @@ const POINTER_SOURCES = (() => {
 // as shipped (gone), one with one byte more and one as a LINK to a shipped copy (both left, and named), beside a tool of
 // the project's own and an old restart note (never touched). `--check` names the two it would remove and removes nothing.
 // The list itself is compared with git: every version of every one of the four, or an old install keeps its file.
+// Removal is the LAST thing an install does: one that stops half way (a folder it cannot write) removes nothing, and one
+// that fails after writing says what it removed. Where the history cannot be read (a shallow clone, no .git), NOT ARMED.
 {
 	const r196 = mkdtempSync(join(tmpdir(), "comm-attack-retired-"))
 	atExit(() => { try { rmSync(r196, { recursive: true, force: true }) } catch {} })
 	for (const d of ["app", ".comm/bin", ".comm/restart"]) mkdirSync(join(r196, d), { recursive: true })
 	writeFileSync(join(r196, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" } }))
-	const BASE = "2cc184e", git196 = (a) => execFileSync("git", ["-C", PKG, ...a], { encoding: "utf8", maxBuffer: 16 << 20 })
+	const BASE = "2cc184e", git196 = (a) => execFileSync("git", ["-C", PKG, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 16 << 20 })
 	const NAMES = ["ledger.mjs", "restart-signal.mjs", "restart.mjs", "handoff.mjs"]
-	const shipped = Object.fromEntries(NAMES.map((f) => [f, git196(["show", `${BASE}:bin/${f}`])]))
+	let shipped = null, history = [], blind = ""
+	try {
+		shipped = Object.fromEntries(NAMES.map((f) => [f, git196(["show", `${BASE}:bin/${f}`])]))
+		history = NAMES.map((f) => [f, git196(["log", "--format=%H", BASE, "--", `bin/${f}`]).split("\n").filter(Boolean)])
+	} catch (e) { shipped = null; blind = String(e.message || e).split("\n")[0] }
+	if (!shipped) check("A196 the installer removes a tool it no longer ships only when the bytes are its own", false, `NOT ARMED: the history of ${BASE} cannot be read (${blind})`)
+	else {
 	const bin = (f) => join(r196, ".comm", "bin", f)
 	writeFileSync(bin("ledger.mjs"), shipped["ledger.mjs"]); writeFileSync(bin("restart.mjs"), shipped["restart.mjs"])
 	writeFileSync(bin("restart-signal.mjs"), shipped["restart-signal.mjs"] + "\n")
@@ -2652,16 +2660,31 @@ const POINTER_SOURCES = (() => {
 	const inst = run(), afterInst = there(), safe = theirs(), chk2 = run("--check")
 	const unlisted = [], src196 = readFileSync(join(PKG, "install.mjs"), "utf8")
 	let versions = 0
-	for (const f of NAMES) {
+	for (const [f, commits] of history) {
 		const list = ((new RegExp(`^\\t"${f.replace(".", "\\.")}": "([0-9a-f ]+)",$`, "m")).exec(src196) || [])[1]?.split(" ") || []
-		for (const c of git196(["log", "--format=%H", BASE, "--", `bin/${f}`]).split("\n").filter(Boolean)) {
+		for (const c of commits) {
 			let body = null
 			try { body = git196(["show", `${c}:bin/${f}`]) } catch { continue }
 			versions++
 			if (!list.includes(createHash("sha256").update(body).digest("hex").slice(0, 16))) unlisted.push(`${f}@${c.slice(0, 7)}`)
 		}
 	}
+	// an install that stops half way: `app` cannot be written. `gone` has no folder: once `app` can be, the install still
+	// fails, after writing - so the one variable between the two runs is that folder's mode
+	const h196 = mkdtempSync(join(tmpdir(), "comm-attack-retired-half-")), app196 = join(h196, "app")
+	atExit(() => { try { chmodSync(app196, 0o755); rmSync(h196, { recursive: true, force: true }) } catch {} })
+	for (const d of ["app", ".comm/bin"]) mkdirSync(join(h196, d), { recursive: true })
+	writeFileSync(join(h196, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app", gone: "gone" } }))
+	for (const f of NAMES) writeFileSync(join(h196, ".comm", "bin", f), shipped[f])
+	const runH = () => spawnSync(process.execPath, [join(PKG, "install.mjs"), h196], { encoding: "utf8" })
+	const thereH = () => NAMES.filter((f) => existsSync(join(h196, ".comm", "bin", f))).length
+	chmodSync(app196, 0o500)
+	const half = runH(), afterHalf = thereH()
+	chmodSync(app196, 0o755)
+	const whole = runH(), afterWhole = thereH()
 	const facts = {
+		anInstallThatStopsHalfWayRemovesNothing: half.status !== 0 && /EACCES/.test(half.stderr) && afterHalf === 4,
+		aFailedInstallSaysWhatItRemoved: whole.status === 1 && afterWhole === 0 && /removed: \.comm\/bin\/ledger\.mjs, \.comm\/bin\/restart-signal\.mjs, \.comm\/bin\/restart\.mjs, \.comm\/bin\/handoff\.mjs - no longer shipped/.test(whole.stdout),
 		checkNamesThemAndRemovesNothing: chk.status === 1 && !!drift && drift.join() === ".comm/bin/ledger.mjs,.comm/bin/restart.mjs" && kept(chk) === KEPT && afterChk === NAMES.join(" "),
 		ourBytesAreGone: inst.status === 0 && afterInst === "- restart-signal.mjs - handoff.mjs" && /removed: \.comm\/bin\/ledger\.mjs, \.comm\/bin\/restart\.mjs - no longer shipped/.test(inst.stdout),
 		otherBytesAreLeftAndNamed: safe && kept(inst) === KEPT,
@@ -2670,7 +2693,8 @@ const POINTER_SOURCES = (() => {
 	}
 	check("A196 the installer removes a tool it no longer ships only when the bytes are its own", inst0.status === 0 && Object.values(facts).every(Boolean),
 		`${Object.entries(facts).map(([k, v]) => `${k}=${v}`).join("; ")}; --check exit ${chk.status}, drift ${JSON.stringify(drift)}; after it ${afterChk}; after the install ${afterInst}; ` +
-		`${versions} versions in git, not listed: ${unlisted.join(" ") || "none"}`)
+		`${versions} versions in git, not listed: ${unlisted.join(" ") || "none"}; half an install -> exit ${half.status}, ${afterHalf} of 4 still there; with the folder writable -> exit ${whole.status}, ${afterWhole} left`)
+	}
 }
 
 // A73 — ONE WRITER OF THE START ROW, AT THE ROOT AS IN AN EXPERT'S FOLDER: ONE START, ONE ROW (cut 1, 2026-12-25).
@@ -3043,8 +3067,8 @@ const POINTER_SOURCES = (() => {
 // A72 — A START WHOSE ROW CANNOT BE WRITTEN SAYS SO IN ONE LINE, EXITS 0 AND STILL DELIVERS (cut 1, 2026-12-25).
 //
 // The start row is the stub's own write since the ledger left. A write that fails must be said on stderr, once, and must cost
-// neither the hook's exit nor the mail. ONE VARIABLE: `.comm/handoff/app.log` is a folder. Control: the same fire before it,
-// which writes one row and says nothing of the log. Second leg, one variable: a roster name the row's own name check refuses
+// neither the hook's exit nor the mail. ONE VARIABLE: `.comm/handoff/app.log` is a folder. Control: the fires before it, one
+// per source of a start (`clear` is every relay's), which write one row each, its source in it, and say nothing of the log. Second leg, one variable: a roster name the row's own name check refuses
 // ("a..b", which the bus accepts) writes no file at all and says why.
 {
 	const r72 = mkdtempSync(join(tmpdir(), "comm-attack-startrow-"))
@@ -3057,10 +3081,10 @@ const POINTER_SOURCES = (() => {
 	try { symlinkSync("/bin/sh", fake72) } catch {}
 	const kit72 = witnessKit(), env72 = { ...process.env, HOME: kit72.home, CLAUDE_COMM_RUNTIME: join(r72, "runtime") }
 	delete env72.CLAUDE_COMM_AGENT
-	const fire72 = (dir, sid) => {
+	const fire72 = (dir, sid, source = "startup") => {
 		const tp = join(r72, `${sid}.jsonl`), pl = join(r72, `${sid}.payload`), out = join(r72, `${sid}.out`), err = join(r72, `${sid}.err`), code = join(r72, `${sid}.code`)
 		writeFileSync(tp, "\n")
-		writeFileSync(pl, JSON.stringify({ cwd: dir, source: "startup", transcript_path: tp, session_id: sid }))
+		writeFileSync(pl, JSON.stringify({ cwd: dir, source, transcript_path: tp, session_id: sid }))
 		spawnSync(fake72, ["-c", `cd ${dir} && ${kit72.plant(sid, dir)}${process.execPath} ${join(dir, ".claude", "comm-hook.mjs")} session-start < ${pl} > ${out} 2> ${err}; echo $? > ${code}`],
 			{ encoding: "utf8", env: env72 })
 		const rd = (f) => { try { return readFileSync(f, "utf8") } catch { return "" } }
@@ -3070,12 +3094,17 @@ const POINTER_SOURCES = (() => {
 	const waiting = () => { try { return readdirSync(join(r72, ".comm", "inbox", "app")).filter((f) => f.endsWith(".json")).length } catch { return -1 } }
 	const log = join(r72, ".comm", "handoff", "app.log")
 	const rows = () => { try { return readFileSync(log, "utf8").split("\n").filter(Boolean) } catch { return [] } }
-	send(); const good = fire72(join(r72, "app"), "72727272-0000-0000-0000-000000000001")
-	let row = null
-	try { row = JSON.parse(rows()[0]) } catch {}
-	const goodOK = good.code === "0" && waiting() === 0 && rows().length === 1 && good.said.length === 0 && !!row &&
-		Object.keys(row).join() === "v,at,event,agent,session,source" && row.v === 1 && row.event === "start" && row.agent === "app" &&
-		row.session === "72727272-0000-0000-0000-000000000001" && row.source === "startup" && Number.isFinite(Date.parse(row.at))
+	send()
+	const goods = ["startup", "resume", "clear", "compact"].map((source, i) => {
+		const sid = `72727272-0000-0000-0000-00000000001${i}`, was = rows().length, got = fire72(join(r72, "app"), sid, source)
+		let row = null
+		try { row = JSON.parse(rows()[was]) } catch {}
+		const ok = got.code === "0" && waiting() === 0 && rows().length === was + 1 && got.said.length === 0 && !!row &&
+			Object.keys(row).join() === "v,at,event,agent,session,source" && row.v === 1 && row.event === "start" && row.agent === "app" &&
+			row.session === sid && row.source === source && Number.isFinite(Date.parse(row.at))
+		return { source, ok, said: `exit ${got.code}, ${row ? row.source + " row" : "NO ROW"}, ${got.said.length} line(s) about it` }
+	})
+	const goodOK = goods.every((g) => g.ok)
 	rmSync(log, { force: true }); mkdirSync(log)
 	send(); const bad = fire72(join(r72, "app"), "72727272-0000-0000-0000-000000000002")
 	const badOK = bad.code === "0" && waiting() === 0 && /M\.md/.test(bad.out) && bad.said.length === 1 && /is NOT in the start log - its row could not be written \(EISDIR\)/.test(bad.said[0])
@@ -3085,7 +3114,7 @@ const POINTER_SOURCES = (() => {
 		readdirSync(join(r72, ".comm", "handoff")).sort().join() === before
 	check("A72 a start whose row cannot be written says so in one line, exits 0 and still delivers",
 		goodOK && badOK && oddOK,
-		`control, a writable log -> exit ${good.code}, ${row ? JSON.stringify(row) : "NO ROW"}, ${good.said.length} line(s) about it; ` +
+		`controls, a writable log -> ${goods.map((g) => `${g.source}: ${g.ok ? "one row" : `WRONG (${g.said})`}`).join(", ")}; ` +
 		`the log made a folder -> exit ${bad.code}, mail left ${waiting()}, ${JSON.stringify(bad.said)}; ` +
 		`a roster name the row refuses -> exit ${odd.code}, ${JSON.stringify(odd.said)}, no new file=${oddOK}`)
 }
@@ -3214,8 +3243,8 @@ const POINTER_SOURCES = (() => {
 		"take", "port:4173", "--purpose", "gate", "--root", rootC, "--quiet"], { encoding: "utf8" })
 
 	check("A38 the claim tool's arms run in the gate, and the field gets a working copy",
-		g.status === 0 && passed >= 8 && oldRefused && installed && fromField.status === 0,
-		`test/claim-red.mjs -> exit ${g.status}, ${passed} arm(s) demonstrated (want >=8) in ${((Date.now() - t0) / 1000).toFixed(1)}s; theToolRefusesTheOldFlag=${oldRefused}; ` +
+		g.status === 0 && passed === 17 && oldRefused && installed && fromField.status === 0,
+		`test/claim-red.mjs -> exit ${g.status}, ${passed} arm(s) demonstrated (want 17) in ${((Date.now() - t0) / 1000).toFixed(1)}s; theToolRefusesTheOldFlag=${oldRefused}; ` +
 		`installed into a field project=${installed}; a take THROUGH the installed copy -> exit ${fromField.status}` +
 		(g.status === 0 ? "" : `\n      ${out.split("\n").filter((l) => /✗/.test(l)).join("\n      ")}`))
 }

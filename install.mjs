@@ -1546,17 +1546,6 @@ const RETIRED = {
 	"restart.mjs": "369d342a6593aa25 41abc28305d9be12 4af0a88e97dd072d 6043d9ad17ee11d7 6353a35c3061bb80 738dec0f2f8116de 8c0d9dea8a3fc0a7 a84d06bea6721164 f4635cc0f0e34580 fc2a487ce2b12e68",
 	"handoff.mjs": "04e2959b22cef871 1e9e60e55d346afe 2b80ef04d0eb1a98 5bff840e5506be5b 68ca6963db45b270 6d23d4222aa6bef9 951616d54b82cf49 b296ebc290b34cff c1e860121f38f3ea ff5e5f1a5d125e8d",
 }
-const retiredKept = [], retiredGone = []
-for (const [f, ours] of Object.entries(RETIRED)) {
-	const p = join(commDir, "bin", f)
-	let known = false
-	try { known = lstatSync(p).isFile() && ours.split(" ").includes(createHash("sha256").update(readFileSync(p)).digest("hex").slice(0, 16)) }
-	catch (e) { if (e.code === "ENOENT") continue }
-	if (!known) retiredKept.push(p)
-	else if (CHECK) results.drift.push(p)
-	else { unlinkSync(p); retiredGone.push(p) }
-}
-const sayKept = () => { if (retiredKept.length) console.error(`  ⚠ no longer shipped, and LEFT: not bytes this installer wrote: ${retiredKept.map((p) => p.replace(ROOT + "/", "")).join(", ")}`) }
 
 // The notice, and the channel it points at. A feedback path an agent cannot find is a
 // feedback path that does not exist, so the directory is CREATED here rather than
@@ -1943,6 +1932,20 @@ if (!/^\.comm\/?$/m.test(gi)) {
 	}
 } else results.ok.push(giPath)
 
+// REMOVAL IS THE LAST THING AN INSTALL DOES (RETIRED, above): an install that stops half way leaves agents on their old
+// stubs, which still call these files. What was removed or left is said HERE, whatever the report below ends on. A196.
+const retiredKept = [], retiredGone = []
+for (const [f, ours] of Object.entries(RETIRED)) {
+	const p = join(commDir, "bin", f)
+	try {
+		if (!lstatSync(p).isFile() || !ours.split(" ").includes(createHash("sha256").update(readFileSync(p)).digest("hex").slice(0, 16))) retiredKept.push(p)
+		else if (CHECK) results.drift.push(p)
+		else { unlinkSync(p); retiredGone.push(p) }   // inside the try: a second install at the same moment took it first
+	} catch (e) { if (e.code !== "ENOENT") retiredKept.push(p) }
+}
+if (retiredGone.length) console.log(`  removed: ${retiredGone.map((p) => p.replace(ROOT + "/", "")).join(", ")} - no longer shipped`)
+if (retiredKept.length) console.error(`  ⚠ no longer shipped, and LEFT: not bytes this installer wrote: ${retiredKept.map((p) => p.replace(ROOT + "/", "")).join(", ")}`)
+
 // ── report ──────────────────────────────────────────────────────────────────
 // A partial install must not exit 0. The whole point of the readJson fix is
 // that the operator learns a file was skipped; a green summary would bury it.
@@ -2001,7 +2004,6 @@ try {
 if (CHECK) {
 	sayNested()
 	marks()
-	sayKept()
 	if (results.drift.length) {
 		// A MACHINE-READABLE LIST, on its own marked line (`marks()` above), because a reader that scrapes the
 		// human prose is a reader that reports whatever else happens to be shaped like it.
@@ -2050,8 +2052,6 @@ if (CHECK) {
 	console.log(`  agents:  ${Object.keys(cfg.agents).join(", ")}`)
 	console.log(`  wrote:   ${results.wrote.length} file(s)${results.ok.length ? `  (${results.ok.length} already current)` : ""}`)
 	if (current) console.log(`  version: ${label}  (print ${print})`)
-	if (retiredGone.length) console.log(`  removed: ${retiredGone.map((p) => p.replace(ROOT + "/", "")).join(", ")} - no longer shipped`)
-	sayKept()
 	// A DECLARED HANDOFF THAT CANNOT BE CHECKED is said NOW, not at 150 k when its relay refuses on it (relay-guard.mjs).
 	for (const [a, c] of Object.entries(cfg.relay || {})) {
 		const d = c && typeof c === "object" && !Array.isArray(c) ? c.handoff : undefined

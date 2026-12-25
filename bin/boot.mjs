@@ -2182,7 +2182,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	} catch (e) { fpBlind.push(`bin/ could not be listed (${(e && e.code) || "unreadable"})`) }
 	const fp = createHash("sha256")
 	if (fpBlind.length) fp.update(Buffer.from(`\0BLIND:${fpBlind.join("|")}\0`))
-	for (const rel of [...gateCode, "install.mjs", "test/attack.mjs", ".claude/settings.json", ...gateDocs]) {   // the settings: A180 fires the hook they wire
+	for (const rel of [...gateCode, "install.mjs", "test/attack.mjs", "test/claim-red.mjs", ".claude/settings.json", ...gateDocs]) {   // claim-red: A38 runs it; the settings: A180 fires the hook they wire
 		try { fp.update(readDoc(join(ROOT, rel))) }
 		catch (e) {
 			const code = (e && e.code) || "ERR"
@@ -4839,8 +4839,13 @@ function proveRed() {
 		breakTool()
 		const moved = level(run(true), "gate")
 		fixTool()
-		assert("R11 a TOOL the gate runs is a gate input", quiet === UNKNOWN && moved === WARN,
-			`same bytes -> ${LV[quiet]} ("on these bytes"); one byte in bin/claim.mjs -> ${LV[moved]} ("DIFFERENT bytes")`)
+		// ...and a tool's arms kept OUTSIDE bin/ (test/claim-red.mjs, run by A38): one byte there, the same answer
+		const [breakArms, fixArms] = swap(join(pkg, "test", "claim-red.mjs"), (t) => `${t}\n// one byte the gate runs\n`)
+		breakArms()
+		const movedArms = level(run(true), "gate")
+		fixArms()
+		assert("R11 a TOOL the gate runs is a gate input", quiet === UNKNOWN && moved === WARN && movedArms === WARN,
+			`same bytes -> ${LV[quiet]} ("on these bytes"); one byte in bin/claim.mjs -> ${LV[moved]} ("DIFFERENT bytes"); one byte in test/claim-red.mjs -> ${LV[movedArms]}`)
 	}
 
 	// R2: a full boot used to overwrite the hook's source record wholesale.
@@ -4929,11 +4934,11 @@ function proveRed() {
 		// the healthy control, and the unhealthy one is armed below it.
 		const tp = join(tmp, "66666666-6666-6666-6666-666666666666.jsonl")
 		writeFileSync(tp, JSON.stringify({ type: "assistant", message: { usage: { input_tokens: 10 } } }) + "\n")
-		const asSession = (runtime) => {
+		const asSession = (runtime, input = JSON.stringify({ source: "startup", transcript_path: tp })) => {
 			spawnSync(fake, ["-c",
 				`CLAUDE_COMM_RUNTIME=${runtime} ${process.execPath} ${SELFFILE} --json --fast --hook ` +
 				`--root ${pkg} --field ${tmp} > ${out} 2>&1; echo done`],
-				{ encoding: "utf8", input: JSON.stringify({ source: "startup", transcript_path: tp }) })
+				{ encoding: "utf8", input })
 			try {
 				const x = JSON.parse(readFileSync(out, "utf8")).rows.find((y) => y.label === "registry")
 				return { level: x ? x.level : -1, text: x ? x.text : "" }
@@ -4951,6 +4956,12 @@ function proveRed() {
 		assert("registry: a --hook boot records this session",
 			good.level === OK && /written and re-read/.test(good.text) && stored.includes(tp),
 			`row=${LV[good.level]}, on disk: ${stored.length ? stored.map((x) => basename(x)).join(",") : "NOTHING"}`)
+
+		// ONE VARIABLE against it too: the payload does not parse. Boot still reports, and the row says the session was not
+		// recorded - a lost `payload &&` would crash boot at that start, and `|| true` in the settings would hide the crash.
+		const junk = asSession(join(tmp, "registry-junk"), "not json at all")
+		assert("registry: a payload that does not parse still reports, and WARNS",
+			junk.level === WARN && /NOT RECORDED/.test(junk.text), `"not json at all" -> ${LV[junk.level] || "NO ROW"}: ${junk.text.slice(0, 46)}`)
 
 		// ONE VARIABLE: the same run against a runtime directory it cannot write. The row
 		// must say so, because a registry that silently did not write reads later as a
@@ -5687,8 +5698,12 @@ function proveRed() {
 			cpSync(join(pkg, "bin"), join(other, "bin"), { recursive: true })
 			const env = { ...process.env, XDG_RUNTIME_DIR: join(tmp, "f13-runtime") }
 			delete env.CLAUDE_COMM_RUNTIME
-			const hookAt = (e) => spawnSync(process.execPath, [SELFFILE, "--fast", "--hook", "--json", "--root", other, "--field", tmp],
+			// under a fake `claude`, so there IS a session to file an entry for, whatever launched the control
+			const fake13 = join(tmp, "claude")
+			try { symlinkSync("/bin/sh", fake13) } catch {}
+			const hookAt = (e) => spawnSync(fake13, ["-c", `${process.execPath} ${SELFFILE} --fast --hook --json --root ${other} --field ${tmp}; exit $?`],
 				{ encoding: "utf8", env: e, input: JSON.stringify({ source: "startup", transcript_path: join(tmp, "x.jsonl") }) })
+			const entriesIn = (d) => { try { return readdirSync(join(d, "claude-comm", "sessions")).length } catch { return 0 } }
 			const rowsOf = (r) => { try { return JSON.parse(r.stdout).rows.map((x) => x.label) } catch { return [] } }
 			const refused = hookAt(env)
 			// POSITIVE CONTROL: the same command with the registry redirected, which is what
@@ -5699,10 +5714,11 @@ function proveRed() {
 				// temp directory has red ones. The property is that the call was not REFUSED and
 				// the hook reached its registry row - an arm that demanded exit 0 failed on a
 				// healthy refusal-free run, which is a different variable than the one in its title.
-				refused.status === 2 && /session registry/.test(refused.stdout) && rowsOf(refused).length === 0 &&
-				allowed.status !== 2 && rowsOf(allowed).includes("registry"),
-				`--hook --root <other> with CLAUDE_COMM_RUNTIME unset -> exit ${refused.status} (want 2), ${rowsOf(refused).length} row(s) (want none); ` +
-				`positive control, the same call with the registry redirected -> exit ${allowed.status} (any but 2), its registry row ${rowsOf(allowed).includes("registry") ? "there" : "ABSENT"}`)
+				refused.status === 2 && /session registry/.test(refused.stdout) && rowsOf(refused).length === 0 && entriesIn(env.XDG_RUNTIME_DIR) === 0 &&
+				allowed.status !== 2 && rowsOf(allowed).includes("registry") && entriesIn(join(tmp, "f13-runtime2")) === 1,
+				`--hook --root <other> with CLAUDE_COMM_RUNTIME unset -> exit ${refused.status} (want 2), ${rowsOf(refused).length} row(s) (want none), ` +
+				`${entriesIn(env.XDG_RUNTIME_DIR)} entr(y/ies) in the throwaway runtime folder (want 0); positive control, the same call with the registry redirected -> exit ${allowed.status} (any but 2), ` +
+				`its registry row ${rowsOf(allowed).includes("registry") ? "there" : "ABSENT"}, ${entriesIn(join(tmp, "f13-runtime2"))} entr(y/ies) (want 1)`)
 		}
 	}
 
