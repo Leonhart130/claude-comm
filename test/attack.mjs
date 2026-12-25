@@ -9001,7 +9001,7 @@ process.exit(0)
 	ok122.whileWhoFailsOneMailIsToldOnce = same122.armed && same122.bells === 1 && same122.told === 1
 	ok122.andAnotherMailIsToldAgain = other122.armed && other122.bells === 2 && other122.told === 2
 	// THE HOOK'S OWN LOOK (install.mjs's stub, at a Stop): the shut box holds the ONLY mail, two real hooks, the leader told once. Control: the same box
-	// readable and empty - nobody told, and wake.mjs not started (a preload writes each script node starts).
+	// readable and empty - nobody told, and wake.mjs not started (a preload writes each script node starts). Both hold a stray FILE in .comm/inbox: no folder.
 	const SEEN122 = join(FK, "seen122.mjs"), seenLog122 = join(FK, "seen122.log")
 	writeFileSync(SEEN122, 'import { appendFileSync } from "node:fs"\nif (process.argv[1]) try { appendFileSync(process.env.A122_SEEN, process.argv[1] + "\\n") } catch {}\n')
 	const onlyShut122 = (shut) => {
@@ -9009,6 +9009,7 @@ process.exit(0)
 			const hour = Math.floor(Date.now() / 3600_000)
 			reset2(); rmSync(seenLog122, { force: true })
 			if (shut) send2("boss", "x1"); else mkdirSync(x1Box122, { recursive: true })
+			writeFileSync(join(P2.r, ".comm", "inbox", "stray"), "")
 			const hooks = (armed) => {
 				const env = { NODE_OPTIONS: `--import=${pathToFileURL(SEEN122).href}`, A122_SEEN: seenLog122 }
 				fire("e1", "stop", env); drain(); fire("e2", "stop", env); drain()
