@@ -19085,7 +19085,6 @@ const lineKit = (name) => {
 			mkdirSync(kit)
 			for (const f of ["install.mjs", "CHANGELOG.md", "LICENSE"]) if (existsSync(join(PKG, f))) cpSync(join(PKG, f), join(kit, f))
 			cpSync(join(PKG, "bin"), join(kit, "bin"), { recursive: true }); copyHook(kit)
-			cpSync(join(PKG, "hook"), join(kit, "hook"), { recursive: true, filter: (f) => f !== join(PKG, "hook", "target") })
 			const built = hook.binaryIn(join(kit, "hook"))
 			const withBuilt = (there) => { rmSync(built, { force: true }); if (there) { mkdirSync(dirname(built), { recursive: true }); cpSync(bin203, built); chmodSync(built, 0o755) } }
 			const config = { leader: "leader", agents: { leader: ".", deep: "a/b" } }
