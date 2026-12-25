@@ -35,7 +35,7 @@
  * that turn is answered first, and no two hooks can loop on each other through this one. Every path is silent on an
  * internal error: a broken guard must never break a turn end.
  */
-import { readFileSync, writeFileSync, mkdirSync, openSync, readSync, fstatSync, closeSync, realpathSync } from "node:fs"
+import { readFileSync, writeFileSync, mkdirSync, openSync, readSync, fstatSync, closeSync, realpathSync, existsSync } from "node:fs"
 import { join, dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { spawnSync } from "node:child_process"
@@ -94,15 +94,23 @@ export function armedFor(record, transcript, now = Date.now()) {
 }
 
 /**
- * Who this stub speaks for, cheaply: the one agent whose folder IS the stub's, when no session declares itself; else the
- * bus's own `comm.mjs whoami` (one implementation of identity; the cheap path is its directory rule, for one agent).
- * Run after every tool of an agent with an "at", and by every declared agent's hook while a message is unrecorded, so a spawn is avoided where it can be.
+ * Who this stub speaks for, cheaply: the one agent whose folder IS the stub's, when no session declares itself; a declared
+ * name on the roster, when the first .comm/config.json at or above the stub is this project's; else the bus's own
+ * `comm.mjs whoami` (one implementation of identity: the two cheap paths are its rules where they say a NAME; a "nobody" is always the bus's word).
+ * Run after every tool of an agent with an "at", and by every declared agent's hook while a message is unrecorded, so a spawn is avoided where it can be:
+ * launch.mjs declares every expert it starts, and each of their tool calls started a second Node (12-25: 174 ms of CPU against 89).
  * null: nobody, or no answer in 5 s - the limit the bus's own `who` is given, 30 times the slowest call measured: a hook must not wait on it. On null the two
  * relay readings say nothing for that call, and the ring reading rings and records nothing.
  */
 export function agentOf({ root, cfg, agentRoot, bus }) {
 	const here = Object.keys((cfg && cfg.agents) || {}).filter((a) => resolve(root, cfg.agents[a]) === agentRoot)
-	if (!String(process.env.CLAUDE_COMM_AGENT ?? "").trim() && here.length === 1) return here[0]
+	const said = String(process.env.CLAUDE_COMM_AGENT ?? "").trim()
+	if (!said && here.length === 1) return here[0]
+	if (said && Object.prototype.hasOwnProperty.call((cfg && cfg.agents) || {}, said)) {
+		let d = resolve(agentRoot)
+		while (!existsSync(join(d, ".comm", "config.json")) && dirname(d) !== d) d = dirname(d)
+		if (d === resolve(root)) return said
+	}
 	const w = spawnSync(process.execPath, [bus, "whoami", "--agent-root", agentRoot], { encoding: "utf8", timeout: 5000 })
 	return w.status === 0 ? String(w.stdout).trim() || null : null
 }
