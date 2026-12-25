@@ -28,11 +28,11 @@ export function printOf(dir = HERE) {
 	return h.digest("hex").slice(0, 16)
 }
 
-export function build(dir = HERE) {
+export function build(dir = HERE, stdio = "inherit") {
 	const own = join(homedir(), ".cargo", "bin", "cargo")
 	const cargo = process.env.CARGO || (existsSync(own) ? own : "cargo")
 	return spawnSync(cargo, ["build", "--release", "--offline", "--locked", "--target", TARGET, "--manifest-path", join(dir, "Cargo.toml")], {
-		cwd: dir, stdio: "inherit",
+		cwd: dir, stdio, encoding: "utf8",
 		env: { ...process.env, RUSTFLAGS: "-C target-feature=+crt-static", CARGO_TARGET_DIR: join(dir, "target"), COMM_HOOK_PRINT: printOf(dir) },
 	})
 }

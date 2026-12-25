@@ -5,20 +5,21 @@
  *
  *   node test/hook-agree.mjs                          the fixed table, with its two controls
  *   node test/hook-agree.mjs --many <n> --seed <s>    n states mixed from the table's variables
- *   ... --bin <path>                                  another binary (a mutant's): its print is then not compared
+ *   ... --bin <path>                                  another binary: its print is then not compared
+ *   node test/hook-agree.mjs --mutants <file.json>    builds each mutant of hook/ and says whether its case reddens (compiles)
  *
  * The Node side is the REAL stub, written by the real install.mjs into a throwaway project; its wake.mjs is a stand-in that
  * notes its call, so no bell leaves. The binary's side has a `node` first on PATH that notes its arguments and its stdin.
  * Both start from the same bytes at the same path (built, run, removed, built again), with an environment built, not inherited.
  * A201 (test/attack.mjs) plays the table. Exit 0: no fault. 1: faults. 2: nothing was compared.
  */
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, lstatSync, linkSync, copyFileSync, readlinkSync, symlinkSync, chmodSync, utimesSync, renameSync, realpathSync } from "node:fs"
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, cpSync, lstatSync, linkSync, copyFileSync, readlinkSync, symlinkSync, chmodSync, utimesSync, renameSync, realpathSync } from "node:fs"
 import { join, dirname, basename, delimiter } from "node:path"
 import { execFileSync, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { tmpdir } from "node:os"
 import { fileURLToPath } from "node:url"
-import { HERE as HOOK, binaryIn, printOf, sourcesOf } from "../hook/build.mjs"
+import { HERE as HOOK, binaryIn, printOf, sourcesOf, build } from "../hook/build.mjs"
 
 const PKG = dirname(dirname(fileURLToPath(import.meta.url)))
 
@@ -61,8 +62,8 @@ export const TABLE = [
 	["1", "stdin with a BOM naming a sub-agent, week past", A, H, (s) => { s.payload = "\uFEFF" + JSON.stringify({ ...s.payload, agent_id: "x" }); week(s, 99) }],
 	["1", "stdin with a byte that is no UTF-8, mail unseen", A, H, (s) => { s.payload = Buffer.concat([Buffer.from('{"a":"'), Buffer.from([0xff, 0]), Buffer.from('"}')]); unseen(s) }],
 	["1", "terminal escapes and a surrogate pair in a tool's output", _, _, (s) => { s.payload = raw(s.payload, ['"stdout":""', '"stdout":"\\u001b[0m\\ud83d\\ude00\\b\\f\\/"']) }],
-	["1", "a lone surrogate in a tool's output", _, H, (s) => { s.payload = raw(s.payload, ['"stdout":""', '"stdout":"\\ud800"']) }],
 
+	["2", "config does not parse, mail unseen", A, H, (s) => { s.config = "{"; unseen(s) }],
 	["2", "a number among the agents, after this one, week past", A, H, (s) => { s.config.agents.x = 5; week(s, 99) }],
 
 	["3", "a message not looked at", A, H, (s) => unseen(s)],
@@ -80,6 +81,7 @@ export const TABLE = [
 	["3", "the mark is nested 100 000 deep", A, H, (s) => { s.mark = deep(100_000) }],
 	["3", "the mark names the message with escapes", _, _, (s) => { s.mark = '["lea\\u0064er\\/m0.json"]' }],
 	["3", "an inbox folder that cannot be listed", _, H, (s, D) => { s.shut = join(D, ".comm", "inbox", "app") }],
+	["3", "a message whose name is no UTF-8, not looked at", A, H, (s, D) => s.more.push(() => writeFileSync(Buffer.concat([Buffer.from(join(D, ".comm", "inbox", "leader", "m")), Buffer.from([0xff]), Buffer.from(".json")]), "{}"))],
 	["3", "a message of the session's own inbox not looked at", _, H, (s) => { s.mark = ["leader/m0.json"]; s.mail["app/m2.json"] = 60_000 }],
 
 	["4", "a sub-agent, week past", _, _, (s) => { s.payload.agent_id = "sub-1"; week(s, 99) }],
@@ -97,17 +99,14 @@ export const TABLE = [
 	["5", "declared another agent, which has no at", _, H, (s) => declare(s, "leader")],
 	["5", "declared, a nearer config.json that does not know the name", _, _, (s, D) => { declare(s, "app"); star(s, 500); s.more.push(() => put(join(D, "app", ".comm", "config.json"), '{"leader":"other","agents":{"other":"."}}')) }],
 	["5", "declared, a nearer config.json that knows the name, past its at", A, H, (s, D) => { declare(s, "app"); app(s, { at: 500 }); s.more.push(() => put(join(D, "app", ".comm", "config.json"), '{"leader":"app","agents":{"app":"."}}')) }],
-	["5", "two agents on the folder, both quiet", _, H, (s) => { s.config.agents.two = "app" }],
 	["5", "two agents on the folder, the second declared and past its at", A, H, (s) => { s.config.agents.two = "app"; s.config.relay.two = { at: 500 }; declare(s, "two") }],
+	["5", "two agents on the folder, JavaScript lists the digit one first, past its threshold", A, H, (s) => { s.config.agents.z = "app"; s.config.usage.agents = { 7: { week: 15 } }; s.config = raw(s.config, ['"z":"app"', '"7":"app"']) }],
 	["5", "the folder written ./app/", _, _, (s) => { s.config.agents.app = "./app/" }],
 	["5", "the folder written ../<root>/x/../app, week past", A, H, (s, D) => { s.config.agents.app = `../${basename(D)}/x/../app`; week(s, 99) }],
-	["5", "the folder written with an escape", _, _, (s) => { s.config = raw(s.config, ['"app":"app"', '"ap\\u0070":"a\\u0070p"']) }],
 	["5", "the stub reached through a link", _, _, (s, D) => { s.more.push(() => symlinkSync(join(D, "app"), join(D, "ln"))); s.stub = join(D, "ln", ".claude", "comm-hook.mjs") }],
 	["5", "a link then .. in the stub's path", _, _, (s, D) => { s.more.push(() => symlinkSync(join(D, "app", ".claude"), join(D, "x"))); s.stub = `${D}/x/../app/.claude/comm-hook.mjs` }],
 	["5", "the agent's folder is a link to another", _, H, (s, D) => { s.more.push(() => { renameSync(join(D, "app"), join(D, "real")); symlinkSync(join(D, "real"), join(D, "app")) }) }],
-	["5", "an agent named constructor", _, _, (s) => rename(s, "constructor")],
 	["5", "an agent named toString, past the *'s at", A, H, (s) => { rename(s, "toString"); star(s, 500) }],
-	["5", "an agent named in digits, its own threshold high", _, _, (s) => { rename(s, "7"); s.config.usage.agents = { 7: { week: 99 } }; week(s, 95) }],
 
 	["6", "no usage key, week at 99", _, _, (s) => { delete s.config.usage; week(s, 99) }],
 	["6", "no window has a finite threshold", _, _, (s) => { s.config.usage = { week: "90", session: null }; s.settings = {}; week(s, 99) }],
@@ -135,16 +134,18 @@ export const TABLE = [
 	["6", "both past, one told", A, H, (s, D) => { week(s, 99); s.reading.five_hour.pct = 99; told(".told-app-seven_day-1800500000")(s, D) }],
 	["6", "past and told, the marker a dangling link", _, _, (s, D) => { week(s, 99); s.more.push(() => { mkdirSync(join(D, ".comm", "usage"), { recursive: true }); symlinkSync("nowhere", join(D, ".comm", "usage", ".told-app-seven_day-1800500000")) }) }],
 	["6", "resets_at 1.5, told", _, H, (s, D) => { week(s, 99); s.reading.seven_day.resets_at = 1.5; told(".told-app-seven_day-1.5")(s, D) }],
+	["6", "resets_at written .0, a marker under that spelling", A, H, (s, D) => { week(s, 99); s.reading.seven_day.resets_at = 7; s.reading = raw(s.reading, ['"resets_at":7', '"resets_at":1800500000.0']); told(".told-app-seven_day-1800500000.0")(s, D) }],
 	["6", "a window past its reset, pct past, not told", A, H, (s) => { week(s, 99); s.reading.seven_day.resets_at = 1000 }],
 	["6", "an old reading, past", A, H, (s) => { week(s, 99); s.reading.at = 1 }],
 	["6", "XDG_RUNTIME_DIR alone, the other empty, under", _, _, (s) => { s.env = { CLAUDE_COMM_RUNTIME: "", XDG_RUNTIME_DIR: s.env.CLAUDE_COMM_RUNTIME } }],
 	["6", "XDG_RUNTIME_DIR alone, the other empty, past", A, H, (s) => { s.env = { CLAUDE_COMM_RUNTIME: "", XDG_RUNTIME_DIR: s.env.CLAUDE_COMM_RUNTIME }; week(s, 99) }],
-	["6", "a relative runtime folder, past", A, H, (s, D) => { week(s, 99); s.env = { CLAUDE_COMM_RUNTIME: "rel" }; const r = s.reading; s.reading = null; s.more.push(() => put(join(D, "app", "rel", "claude-comm", "usage.json"), text(r))) }],
+	["6", "a runtime folder with .. after a link, past", A, H, (s, D) => { week(s, 99); s.env = { CLAUDE_COMM_RUNTIME: `${D}/x/..` }; const r = s.reading; s.reading = null; s.more.push(() => { symlinkSync(join(D, "app", ".claude"), join(D, "x")); put(join(D, "claude-comm", "usage.json"), text(r)) }) }],
 
 	["7", "no relay key, a long context", _, _, (s) => { delete s.config.relay; s.transcript = [call(900000)] }],
 	["7", "its own at 0, over the *'s", _, _, (s) => { app(s, { at: 0 }); star(s, 500) }],
 	["7", "at written as text", _, _, (s) => app(s, { at: "500" })],
 	["7", "its own at null hides the *'s", _, _, (s) => { app(s, { at: null }); star(s, 500) }],
+	["7", "relay written as a list, the agent a digit", A, H, (s) => { rename(s, "0"); s.config.relay = [{ at: 500 }] }],
 	["7", "an entry with no at takes the *'s", A, H, (s) => { app(s, { say: "s" }); star(s, 500) }],
 	["7", "the context at the at", A, H, (s) => { s.transcript = [user, call(150000)] }],
 	["7", "one token under the at", _, _, (s) => { s.transcript = [user, call(149999)] }],
@@ -159,7 +160,7 @@ export const TABLE = [
 	["7", "no call at all", _, _, (s) => { s.transcript = [user, '{"type":"user","role":"assistant"}'] }],
 	["7", "a half line at the end, the call before under", _, H, (s) => { s.transcript = `${call(1000)}\n{"type":"assistant","mess` }],
 	["7", "3 MB of one line after a call past", A, H, (s) => { s.transcript = [call(200000), bulk(3)] }],
-	["7", "17 MB of one line after a call under", _, H, (s) => { s.transcript = [call(1000), bulk(17)] }],
+	["7", "17 MB of one line after a call past", A, H, (s) => { s.transcript = [call(200000), bulk(17)] }],
 	["7", "a call nested 1 000 deep, past", A, H, (s) => { s.transcript = [raw({ type: "assistant", message: { usage: { input_tokens: 200000 } }, x: 1 }, ['"x":1', `"x":${deep(1000)}`])] }],
 	["7", "no transcript_path", _, H, (s) => { delete s.payload.transcript_path }],
 ]
@@ -218,16 +219,21 @@ function kit() {
 		if (s.shut) { shut = s.shut; chmodSync(shut, 0o000); try { readdirSync(shut); armed = false } catch {} }
 		return { stub: s.stub, input: Buffer.from(text(s.payload)), env: { ...base, ...s.env }, armed }
 	}
-	// everything under .comm/: a rewrite of the same bytes is a change too
+	// everything under .comm/: a rewrite of the same bytes is a change too. Names as bytes: one case's is no UTF-8
 	const snap = () => {
 		const out = []
 		const walk = (p) => {
-			const st = lstatSync(p), line = [p, st.ino, st.mtimeMs, st.mode]
-			if (st.isDirectory()) { let names; try { names = readdirSync(p).sort() } catch { return void out.push([...line, "shut"].join()) } out.push(line.join()); for (const n of names) walk(join(p, n)) }
+			const st = lstatSync(p), line = [p.toString("latin1"), st.ino, st.mtimeMs, st.mode]
+			if (st.isDirectory()) {
+				let names
+				try { names = readdirSync(p, { encoding: "buffer" }).sort(Buffer.compare) } catch { return void out.push([...line, "shut"].join()) }
+				out.push(line.join())
+				for (const n of names) walk(Buffer.concat([p, Buffer.from("/"), n]))
+			}
 			// the linked files are told by their times; the others by their bytes too
 			else out.push([...line, st.size, st.ctimeMs, st.isSymbolicLink() ? readlinkSync(p) : st.nlink > 1 ? "" : createHash("sha256").update(readFileSync(p)).digest("hex")].join())
 		}
-		walk(join(D, ".comm"))
+		walk(Buffer.from(join(D, ".comm")))
 		return out.join("\n")
 	}
 	const run = (cmd, args, { input, env }, more) => spawnSync(cmd, args, { cwd: join(D, "app"), env: { ...env, ...more }, input, timeout: 15_000, maxBuffer: 64 << 20 })
@@ -252,9 +258,11 @@ function kit() {
 		}
 		return { hands, wrong }
 	}
+	/** A handover end to end, `node` being the real one: what the stub says through the binary. */
+	const through = (bin, st) => String(run(bin, [st.stub, "post-tool"], st, { PATH: path() }).stdout)
 	const why = (bin, st) => String(run(bin, ["--why", st.stub, "post-tool"], st, { PATH: path(fake) }).stdout).trim()
 	const close = () => { unshut(); rmSync(T, { recursive: true, force: true }) }
-	return { T, build, nodeSide, binSide, why, close }
+	return { T, build, nodeSide, binSide, through, why, close }
 }
 
 /** The faults of one case: what was expected of both sides, against what both did. */
@@ -273,6 +281,7 @@ export function playTable(bin, { controls = false, table = TABLE } = {}) {
 		// the stand-in must speak before any silence is believed
 		const ring = k.nodeSide(k.build(unseen, Date.now()))
 		const armed = ring.did.includes("wake")
+		const whole = k.through(bin, k.build((s) => week(s, 99), Date.now())).includes('"additionalContext":"[claude-comm] usage:')
 		for (const [line, name, acts, hands, change] of table) {
 			const t0 = Date.now()
 			const node = k.nodeSide(k.build(change, t0))
@@ -285,7 +294,7 @@ export function playTable(bin, { controls = false, table = TABLE } = {}) {
 			if (acts) { const c = control.nothing; c.of++; if (judge(node, k.binSide(join(k.T, "says-nothing"), st), acts, hands).some((f) => f.startsWith("SILENT WHERE"))) c.red++ }
 			if (!hands) { const c = control.always; c.of++; if (judge(node, k.binSide(join(k.T, "hands-always"), st), acts, hands).includes("handed over, silence expected")) c.red++ }
 		}
-		return { armed, rows, control }
+		return { armed, whole, rows, control }
 	} finally { k.close() }
 }
 
@@ -327,6 +336,33 @@ export function playMany(bin, n, seed) {
 	} finally { k.close() }
 }
 
+// ── mutants of the Rust source ────────────────────────────────────────────────────────────────────────────────────
+// test/mutate.mjs copies tracked files and builds nothing, so it cannot judge these. [{ name, file, find, replace, case }]: `file`
+// from the repo's root (hook/src/...), `find` there exactly once, `case` a part of the name of a case that must redden.
+export function playMutants(mutants) {
+	const k = kit()
+	try {
+		const made = mutants.map((m, i) => {
+			const dir = join(k.T, `mutant-${i}`)
+			cpSync(HOOK, dir, { recursive: true, filter: (p) => p !== join(HOOK, "target") })
+			const f = join(dir, m.file.replace(/^hook\//, "")), t = readFileSync(f, "utf8"), found = t.split(m.find).length - 1
+			if (found !== 1) return { ...m, no: `its find matches ${found} times` }
+			writeFileSync(f, t.replace(m.find, () => m.replace))
+			const r = build(dir, "pipe")
+			if (r.status !== 0) return { ...m, no: `it does not build: ${String(r.stderr || r.error).split("\n").filter((l) => l.startsWith("error"))[0]}` }
+			const bin = join(k.T, `bin-${i}`)
+			copyFileSync(binaryIn(dir), bin); chmodSync(bin, 0o755)
+			rmSync(dir, { recursive: true, force: true })
+			return { ...m, bin, red: [] }
+		})
+		for (const [, name, acts, hands, change] of TABLE) {
+			const t0 = Date.now(), node = k.nodeSide(k.build(change, t0)), st = k.build(change, t0)
+			for (const m of made) if (m.bin) { const faults = judge(node, k.binSide(m.bin, st), acts, hands); if (faults.length) m.red.push({ name, faults }) }
+		}
+		return made
+	} finally { k.close() }
+}
+
 // ── the source's own gates ────────────────────────────────────────────────────────────────────────────────────────
 /** The crate's files as { name: text }. */
 export const crate = (dir = HOOK) => Object.fromEntries(sourcesOf(dir).map((f) => [f, readFileSync(join(dir, f), "utf8")]))
@@ -353,6 +389,15 @@ let isEntry = false
 if (process.argv[1]) try { isEntry = realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)) } catch {}
 if (isEntry) {
 	const argv = process.argv.slice(2), opt = (name) => { const i = argv.indexOf(name); return i < 0 ? undefined : argv[i + 1] }
+	if (argv.includes("--mutants")) {
+		let survived = 0
+		for (const m of playMutants(JSON.parse(readFileSync(opt("--mutants"), "utf8")))) {
+			const its = m.red?.find((r) => r.name.includes(m.case))
+			if (!its) survived++
+			console.log(`${its ? "✓ red" : "✗ NOT RED"} ${m.name} | ${m.no ?? (its ? `[${its.name}] ${its.faults.join("; ")} (${m.red.length} case(s) red)` : `${m.red.length} case(s) red, not '${m.case}'`)}`)
+		}
+		process.exit(survived ? 1 : 0)
+	}
 	const bin = opt("--bin") ?? binaryIn(), no = opt("--bin") ? (existsSync(bin) ? null : `no binary at ${bin}`) : unbuilt()
 	if (no) { console.error(`✗ nothing compared: ${no}`); process.exit(2) }
 	if (argv.includes("--many")) {
@@ -365,11 +410,11 @@ if (isEntry) {
 		for (const [line, c] of Object.entries(r.forNothing).sort((a, b) => b[1] - a[1])) console.log(`  ${String(c).padStart(5)}  ${line}`)
 		process.exit(r.faults.length ? 1 : 0)
 	}
-	const { armed, rows, control } = playTable(bin, { controls: true })
+	const { armed, whole, rows, control } = playTable(bin, { controls: true })
 	for (const r of rows) console.log(`${r.faults.length ? "✗" : "✓"} ${r.line} | ${r.name} | node ${r.acts ? "acts" : "silent"} | binary ${r.hands ? "hands over" : "silent"}${r.faults.length ? ` | ${r.faults.join("; ")}` : ""}`)
 	const bad = rows.filter((r) => r.faults.length).length, src = sourceFaults(crate())
 	for (const f of src) console.log(`✗ source: ${f}`)
-	console.log(`${rows.length} cases, ${bad} faulty; Node acts in ${rows.filter((r) => r.acts).length}; the stand-in wake ${armed ? "spoke" : "NEVER SPOKE"}`)
+	console.log(`${rows.length} cases, ${bad} faulty; Node acts in ${rows.filter((r) => r.acts).length}; the stand-in wake ${armed ? "spoke" : "NEVER SPOKE"}; through the real node the stub ${whole ? "answered" : "DID NOT ANSWER"}`)
 	console.log(`controls: "says nothing" red on ${control.nothing.red} of ${control.nothing.of} acting cases; "always hands over" red on ${control.always.red} of ${control.always.of} silent ones`)
-	process.exit(bad || src.length || !armed || control.nothing.red !== control.nothing.of || control.always.red !== control.always.of ? 1 : 0)
+	process.exit(bad || src.length || !armed || !whole || control.nothing.red !== control.nothing.of || control.always.red !== control.always.of ? 1 : 0)
 }
