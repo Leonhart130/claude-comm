@@ -8841,8 +8841,8 @@ process.exit(0)
 	const liveAfter = Object.values(whoP2()).flatMap((a) => a.pids).length
 	ok122.aBurstFillsTheCapsAndNoMore = opened4.length === 2 && refused4.length === 2 && liveAfter === 3 && fkLaunches().length === 2
 	// ONE ALARM for a burst, naming them all; one bell at one file (it was 6 critical notifications and 6 bells in 6 s)
-	// RED FIVE TIMES on 12-25 with tellMs 500 (the shipped default is 5000), each beside other runs, and nothing said which of its four parts was false: they are named now,
-	// with the time between the refusals (over tellMs, two alarms are right). Not reproduced alone: four plain refusals came 7-264 ms apart at load 15-22, one alarm each time (12-25)
+	// ITS TWO REFUSALS ARE SERIAL, behind the launch lock: 257-537 ms apart at load 8-10 (12-25); at 537 with tellMs 500, two alarms, two bells, one agent in the file, and the arm red
+	// (five times that day). The shipped default is 5000. The four parts are named, with the time between the refusals: over tellMs, two alarms are right (exchange/rust/c0/CHECK-3c1947f.md)
 	const at4 = refused4.map((a) => Date.parse(rec2(a).refused_at || "")).sort((x, y) => x - y), md4 = (() => { try { return readFileSync(join(P2.r, ".comm", "reopen", "refused.md"), "utf8") } catch { return "" } })()
 	const burst4 = { alarms: told().length, namesAll: refused4.every((a) => (told()[0] || "").includes(a)), bells: box2("boss").filter((m) => m.kind === "blocked").length, fileHoldsAll: refused4.every((a) => md4.includes(`## ${a}`)) }
 	console.log(`     A122 burst: ${JSON.stringify(burst4)}; refusals ${at4.length > 1 ? at4[at4.length - 1] - at4[0] : "?"} ms apart, tellMs 3000`)
