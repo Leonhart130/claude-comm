@@ -207,8 +207,10 @@ fn relay(cfg: &Value, payload: &Value, me: &str) -> Sure<()> {
     let Some(at) = at.and_then(Value::num).filter(|a| a.is_finite() && *a > 0.0) else { return Ok(()) };
     let t = payload.get("transcript_path").and_then(Value::str).filter(|t| !t.is_empty()).ok_or(Doubt("7 no transcript"))?;
     match last_context(t)? {
-        Some(context) if context >= at => Err(Doubt("7 past at")),
-        _ => Ok(()),
+        None => Ok(()),
+        // JavaScript's `ctx < at`, not `ctx >= at`: tokens that sum to no number are not under it
+        Some(context) if context < at => Ok(()),
+        Some(_) => Err(Doubt("7 past at")),
     }
 }
 
