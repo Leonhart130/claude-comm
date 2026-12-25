@@ -7089,7 +7089,9 @@ tool only in a folder whose agent has a relay `at`.
   be kept, only a message written in the last 5 s rings, as before.
 - Every hook that looks before the first of them has kept its try runs its own `wake` (parallel Bash calls, several agents): N for N, and `wake`'s own rules
   refuse the later rings.
-- **Accepted price**: while its own message is not yet recorded, a declared agent's hook starts `comm.mjs whoami` at each call it hears: 151 ms a call against 49
+- **Accepted price**, since C0 (2026-12-25) only for two agents of one folder, none declared, and a declared name that is off the roster or in a project inside this
+  one (a declared agent is known without a process: 211 ms of CPU a call before, 94 after, `exchange/rust/c0/CHECK.md`). Until then every declared agent paid it:
+  while its own message was not yet recorded, its hook started `comm.mjs whoami` at each call it heard: 151 ms a call against 49
   with no mail at load 8 to 11, 90 against 40 on a quieter machine; for an agent with a relay `at`, that is every tool. It is recorded as soon as a hook of another
   agent looks, so it lasts only where none runs (a letter sent from a person's shell or by a detached tool, or every `wake` failing), and ends at the latest at the
   recipient's own turn end. `whoami` has 5 s to answer; past that the hook rings and records nothing.

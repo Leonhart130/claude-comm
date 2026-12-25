@@ -96,9 +96,10 @@ export function armedFor(record, transcript, now = Date.now()) {
 /**
  * Who this stub speaks for, cheaply: the one agent whose folder IS the stub's, when no session declares itself; a declared
  * name on the roster, when the first .comm/config.json at or above the stub is this project's; else the bus's own
- * `comm.mjs whoami` (one implementation of identity: the two cheap paths are its rules where they say a NAME; a "nobody" is always the bus's word).
+ * `comm.mjs whoami` (one implementation of identity: a "nobody" is always the bus's word), asked FROM the stub's folder: from a
+ * cwd outside any project it answered nobody, and the two relay readings were silent there.
  * Run after every tool of an agent with an "at", and by every declared agent's hook while a message is unrecorded, so a spawn is avoided where it can be:
- * launch.mjs declares every expert it starts, and each of their tool calls started a second Node (12-25: 174 ms of CPU against 89).
+ * launch.mjs declares every expert it starts, and each of their tool calls started a second Node (12-25: 211 ms of CPU a call, 94 now).
  * null: nobody, or no answer in 5 s - the limit the bus's own `who` is given, 30 times the slowest call measured: a hook must not wait on it. On null the two
  * relay readings say nothing for that call, and the ring reading rings and records nothing.
  */
@@ -111,7 +112,7 @@ export function agentOf({ root, cfg, agentRoot, bus }) {
 		while (!existsSync(join(d, ".comm", "config.json")) && dirname(d) !== d) d = dirname(d)
 		if (d === resolve(root)) return said
 	}
-	const w = spawnSync(process.execPath, [bus, "whoami", "--agent-root", agentRoot], { encoding: "utf8", timeout: 5000 })
+	const w = spawnSync(process.execPath, [bus, "whoami", "--agent-root", agentRoot], { cwd: agentRoot, encoding: "utf8", timeout: 5000 })
 	return w.status === 0 ? String(w.stdout).trim() || null : null
 }
 

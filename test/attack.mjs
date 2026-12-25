@@ -18615,14 +18615,15 @@ console.log(JSON.stringify(out))
 	const P = join(r199, "p"), COMM199 = join(PKG, "bin", "comm.mjs"), calls = join(r199, "calls"), fake = join(r199, "bus.mjs")
 	const env199 = { ...process.env, CLAUDE_COMM_RUNTIME: join(r199, "rt") }; delete env199.CLAUDE_COMM_AGENT
 	const cfg = { leader: "leader", agents: { leader: ".", app: "app", two: "both", deux: "both" } }
-	for (const d of [".comm", "app", "both", "nest/.comm"]) mkdirSync(join(P, d), { recursive: true })
+	for (const d of [".comm", "app", "both", "nest/.comm", "nest/deep"]) mkdirSync(join(P, d), { recursive: true })
 	writeFileSync(join(P, ".comm", "config.json"), JSON.stringify(cfg))
 	// a project inside the project, whose roster has `leader` and no `app`
 	writeFileSync(join(P, "nest", ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: "." } }))
 	writeFileSync(fake, `import { appendFileSync } from "node:fs"\nimport { spawnSync } from "node:child_process"\nappendFileSync(${JSON.stringify(calls)}, "x")\n` +
 		`const w = spawnSync(process.execPath, [${JSON.stringify(COMM199)}, ...process.argv.slice(2)], { encoding: "utf8" })\nprocess.stdout.write(w.stdout)\nprocess.exit(w.status ?? 1)\n`)
 	const started = () => { try { return readFileSync(calls, "utf8").length } catch { return 0 } }
-	// [the stub's folder, CLAUDE_COMM_AGENT, the name wanted, a process wanted]
+	// [the stub's folder, CLAUDE_COMM_AGENT, the name wanted, a process wanted, the cwd of the hook if it is not the stub's folder]
+	// The judge is asked FROM the stub's folder: the hook's cwd may be anywhere, and it must change nothing
 	const CASES = {
 		undeclared: ["app", undefined, "app", 0],
 		blank: ["app", "  ", "app", 0],
@@ -18634,18 +18635,22 @@ console.log(JSON.stringify(out))
 		offTheRoster: ["app", "ghost", null, 1],
 		aWordOfTheLanguage: ["app", "constructor", null, 1],
 		insideAnother: ["nest", "app", null, 1],
+		deepInsideAnother: ["nest/deep", "app", null, 1],
+		insideAnotherFromApp: ["nest", "app", null, 1, join(P, "app")],
+		declaredFromOutside: ["app", "app", "app", 0, r199],
+		undeclaredOfTwoFromOutside: ["both", undefined, "two", 1, r199],
 	}
 	const seen = {}
-	for (const [k, [dir, said, name, starts]] of Object.entries(CASES)) {
+	for (const [k, [dir, said, name, starts, cwd]] of Object.entries(CASES)) {
 		const at = join(P, dir), env = said === undefined ? env199 : { ...env199, CLAUDE_COMM_AGENT: said }, before = started()
 		const ask = `const m = await import(${JSON.stringify(pathToFileURL(join(PKG, "bin", "relay-due.mjs")).href)}); console.log(JSON.stringify(m.agentOf(${JSON.stringify({ root: P, cfg, agentRoot: at, bus: fake })})))`
-		const got = spawnSync(process.execPath, ["--input-type=module", "-e", ask], { cwd: at, env, encoding: "utf8", timeout: 20000 }).stdout.trim(), n = started() - before
+		const got = spawnSync(process.execPath, ["--input-type=module", "-e", ask], { cwd: cwd || at, env, encoding: "utf8", timeout: 20000 }).stdout.trim(), n = started() - before
 		const w = spawnSync(process.execPath, [COMM199, "whoami", "--agent-root", at], { cwd: at, env, encoding: "utf8", timeout: 20000 }), bus = w.status === 0 ? JSON.stringify(w.stdout.trim()) : "null"
 		seen[k] = { got, bus, n, name: got === bus && bus === JSON.stringify(name), starts: n === starts }
 	}
 	const wrong = (key) => Object.entries(seen).filter(([, v]) => !v[key]).map(([k, v]) => `${k}: said ${v.got}, the bus ${v.bus}, ${v.n} start(s)`)
 	const names = wrong("name"), starts = wrong("starts")
-	check("A199 the tool-call hook names a declared agent of its own project without starting a process, and never a name the bus does not give",
+	check("A199 the tool-call hook names a declared agent of its own project without starting a process, and says from any cwd what the bus says from the hook's own folder",
 		names.length === 0 && starts.length === 0,
 		`${Object.keys(CASES).length} cases; not the bus's name: ${names.join(" | ") || "none"}; starts not as wanted: ${starts.join(" | ") || "none"}`)
 }
