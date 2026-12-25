@@ -8877,11 +8877,9 @@ process.exit(0)
 	const opened122 = twoAlarms122("an opening between", (was) => { writeFileSync(join(FK, "mode-x1"), "keep"); P2.set({ ...cfg122, caps: { windows: 5 } }); alone122("x1"); P2.set({ ...cfg122, caps: { windows: 1 } })
 		return rec2("x1").started === true && rec2("x1").opened_at > was.told_at && box2("x1").length === 1 })
 	ok122.andDropsItOnceAnOpeningCameBetween = opened122.armed && !opened122.named
-	// x1's inbox unreadable. x2's too at its own run: with any inbox unreadable `comm who` fails, and launch.mjs's refusal then reads as "already running" (measured
-	// 12-25, nobody told: older than this, not cured here). "Its inbox could not be read" is told before that look, so x2 still has a refusal to alarm.
-	const x2Box122 = join(P2.r, ".comm", "inbox", "x2"), mode122 = (d, m) => { try { chmodSync(d, m) } catch {} }
-	const blind122 = twoAlarms122("an inbox unreadable", () => { mode122(x1Box122, 0); try { readdirSync(x1Box122); return false } catch { return true } },
-		() => { mode122(x2Box122, 0); const r = alone122("x2"); mode122(x2Box122, 0o755); return r })
+	// x1's inbox unreadable between the two: x2 is refused all the same (`comm who` fails: below), and x1 is kept though nobody can say its mail still waits
+	const mode122 = (d, m) => { try { chmodSync(d, m) } catch {} }, shut122 = () => { mode122(x1Box122, 0); try { readdirSync(x1Box122); return false } catch { return true } }
+	const blind122 = twoAlarms122("an inbox unreadable", shut122)
 	mode122(x1Box122, 0o755)
 	ok122.anInboxThatCannotBeReadKeepsIt = blind122.armed && blind122.kept
 	// alarmUnrecorded writes the same file: x2's lock a directory, its run a timer's, and no systemd (both its tools fail here: nothing listed, nothing armed)
@@ -8896,6 +8894,29 @@ process.exit(0)
 	ok122.theUnrecordedAlarmSaysItsOwnAgentOnce = twice122.armed && twice122.named && twice122.md.split("\n## x2\n").length === 2
 	const pend122 = twoAlarms122("unrecorded, one pending", (was) => { writeFileSync(join(P2.r, ".comm", "reopen", "x1.json"), JSON.stringify({ ...was, pending_tell: { line: "a122", detail: "a122", for: was.told_for, at: new Date().toISOString() } })) }, unrec122)
 	ok122.aPendingTellIsLeftToItsTeller = pend122.armed && !pend122.named
+	// A LAUNCH THAT CANNOT TELL IS NOT "ALREADY RUNNING" (12-25): with any inbox unreadable `comm who` fails, launch.mjs refuses "cannot ask 'comm who' whether
+	// 'x2' is already running", and those last words ended the reopening in silence. Room is free here. Control, one variable: x1's inbox readable.
+	const refusedAsk122 = () => bells122() === 1 && String(rec2("x2").refused || "").startsWith("cannot ask") && told().length === 1 && told()[0].includes("cannot ask") && fkLaunches().length === 0
+	const whoFails122 = (shut) => { reset2(); send2("boss", "x1"); send2("boss", "x2"); const armed = shut ? shut122() : true; const run = said(alone122("x2")); drain(); mode122(x1Box122, 0o755); return { armed, run } }
+	const lost122 = whoFails122(true)
+	ok122.aWhoThatFailsIsARefusalNotAlreadyRunning = lost122.armed && /refused: cannot ask/.test(lost122.run) && refusedAsk122()
+	const found122 = whoFails122(false)
+	ok122.andWithThatInboxReadableItOpens = found122.armed && fkLaunches().length === 1 && rec2("x2").started === true && !rec2("x2").refused && !bells122()
+	// the two other ways in, by a preload on `comm who`. "json": the look of reopen.mjs's own (`who --json`) answers nothing, so an agent that IS up is met by
+	// launch.mjs's own sentence. "second": the second plain `who`, the real launch's, fails after the check passed
+	const WHO122 = join(FK, "who122.mjs"), whoLog122 = join(FK, "who122.log")
+	writeFileSync(WHO122, 'import { appendFileSync, readFileSync } from "node:fs"\nconst [, script = "", verb, opt] = process.argv\nif (/comm\\.mjs$/.test(script) && verb === "who") { const kind = opt === "--json" ? "json" : "plain", log = process.env.A122_WHO_LOG\n\tlet n = 1; try { n += readFileSync(log, "utf8").split("\\n").filter((l) => l === kind).length } catch {}\n\tappendFileSync(log, kind + "\\n")\n\tif (process.env.A122_WHO === "json" ? kind === "json" : kind === "plain" && n === 2) process.exit(1) }\n')
+	const rigged122 = (how) => { rmSync(whoLog122, { force: true }); const run = said(alone122("x2", { NODE_OPTIONS: `--import=${pathToFileURL(WHO122).href}`, A122_WHO: how, A122_WHO_LOG: whoLog122 })); drain()
+		const asked = (() => { try { return readFileSync(whoLog122, "utf8").split("\n").filter((l) => l === "plain").length } catch { return 0 } })(); return { run, asked } }
+	reset2(); send2("boss", "x2"); const isThere122 = session(P2.dirOf("x2"))
+	const up122 = rigged122("json")
+	ok122.anAgentThatIsUpStillEndsInSilence = up122.asked === 1 && /x2: already running/.test(up122.run) && !bells122() && !told().length && !rec2("x2").refused && fkLaunches().length === 0
+	isThere122.stop()
+	reset2(); send2("boss", "x2")
+	const late122 = rigged122("second")
+	ok122.aWhoThatFailsAtTheLaunchItselfIsToldToo = late122.asked === 2 && /refused: cannot ask/.test(late122.run) && refusedAsk122()
+	if (!ok122.aWhoThatFailsIsARefusalNotAlreadyRunning || !ok122.andWithThatInboxReadableItOpens || !ok122.anAgentThatIsUpStillEndsInSilence || !ok122.aWhoThatFailsAtTheLaunchItselfIsToldToo)
+		console.log(`     A122 who fails: ${JSON.stringify({ lost: lost122, found: found122.run.slice(-200), up: up122, late: late122 })}`.slice(0, 1200))
 	// --reopen has one authority, the declaration: anybody may ask for exactly it, for mail that asks, and for nothing else
 	reset2(); send2("boss", "chiefA")
 	const asE1 = session(P2.dirOf("e1"))

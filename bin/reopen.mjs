@@ -667,6 +667,9 @@ const refuse = (why) => {
 	process.exit(1)
 }
 const clean = (r) => String(r.stderr || "").replace(/^✗ /, "").trim() || (r.error ? r.error.code : `launch.mjs exit ${r.status}`)
+// IT IS UP: launch.mjs's A17 sentence and no other. "cannot ask 'comm who' whether 'x' is already running" holds the same words, and read as that one,
+// a reopening whose `comm who` failed ended in silence: its mail waiting, nobody told (12-25).
+const isUp = (why) => why.split("\n").some((l) => l.replace(/^✗ /, "").startsWith(`'${agent}' is already running`))
 if (!dryRun) { const u = usageNow(); if (!u.ok) refuseUsage(u) }
 // launch.mjs's own refusals, every one of them, before queueing: --print refuses exactly as the launch does (A53). A17 is the mechanism working: whoever opened it first has it.
 const checked = spawnSync(process.execPath, [...argv, "--print"], { cwd: root, encoding: "utf8", timeout: 30_000, env })
@@ -675,7 +678,7 @@ const checked = spawnSync(process.execPath, [...argv, "--print"], { cwd: root, e
 const launchFault = dryRun && checked.status === 0 ? team.lockFault(join(root, ".comm", "launch.lock")) : null
 if (dryRun) { say(checked.status !== 0 ? `would be refused: ${clean(checked)}` : launchFault ? `would be refused: the project's launch lock cannot be taken (${launchFault}): a later hook looks again` : `would open it now, for ${asks.length} message(s), the newest ${newest}`); process.exit(0) }
 if (checked.status !== 0) {
-	if (/already running/.test(clean(checked))) { say("already running"); process.exit(0) }
+	if (isUp(clean(checked))) { say("already running"); process.exit(0) }
 	refuse(clean(checked))
 }
 
@@ -710,7 +713,7 @@ const why = clean(r)
 // A kitty that answered past launch.mjs's 15 s may have opened it all the same: the same, and the look below finds out.
 const wentOut = /no such window is there|returned no window id|ETIMEDOUT/.test(why)
 if (r.status !== 0 && !wentOut) {
-	if (/already running/.test(why)) { say("already running"); process.exit(0) }
+	if (isUp(why)) { say("already running"); process.exit(0) }
 	refuse(why)
 }
 const window = Number((`${r.stdout}${r.stderr}`.match(/window:? (\d+)/) || [])[1]) || null
