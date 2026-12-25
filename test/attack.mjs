@@ -18951,4 +18951,206 @@ console.log(JSON.stringify(out))
 		`${Object.entries(ok201).map(([k, v]) => `${k}=${v}`).join("; ")}; ${lines201.join(" · ")}`)
 }
 
+// ── A202 to A204 (2026-12-25): the tool-call hook's LINE, the program's install, and a payload that says nothing of whose call it is ──
+// Shared by the three: a throwaway folder with blocked kitty tools first on PATH, and a project whose wake.mjs is a stand-in that
+// notes its call, so no bell leaves. Agents at two depths: the root and a/b.
+const lineKit = (name) => {
+	const T = realpathSync(mkdtempSync(join(tmpdir(), name)))
+	atExit(() => { try { rmSync(T, { recursive: true, force: true }) } catch {} })
+	const block = join(T, "block"), run = join(T, "run")
+	for (const d of [block, join(T, "home"), join(run, "claude-comm")]) mkdirSync(d, { recursive: true })
+	for (const b of ["kitten", "kitty", "notify-send", "systemd-run"]) writeFileSync(join(block, b), "#!/bin/sh\nexit 1\n", { mode: 0o755 })
+	const env = { HOME: join(T, "home"), TZ: "UTC", CLAUDE_COMM_RUNTIME: run, PATH: [block, dirname(process.execPath), "/usr/bin", "/bin"].join(delimiter) }
+	const install = (kit, root, ...a) => spawnSync(process.execPath, [join(kit, "install.mjs"), root, ...a], { env: { ...env, CLAUDE_COMM_INSTALL_TRACE: "1" }, encoding: "utf8", timeout: 60_000 })
+	const project = (root, config) => {
+		mkdirSync(join(root, ".comm"), { recursive: true }); mkdirSync(join(root, "a", "b"), { recursive: true })
+		writeFileSync(join(root, ".comm", "config.json"), JSON.stringify(config))
+	}
+	const standIn = (root) => writeFileSync(join(root, ".comm", "bin", "wake.mjs"),
+		'import { appendFileSync } from "node:fs"\nappendFileSync(new URL("../../wake-calls", import.meta.url), "wake\\n")\n')
+	const message = (root, to, id) => { mkdirSync(join(root, ".comm", "inbox", to), { recursive: true }); writeFileSync(join(root, ".comm", "inbox", to, `${id}.json`), JSON.stringify({ id, from: "leader", kind: "nudge", ref: "R.md" })) }
+	const reading = (root, week) => writeFileSync(join(run, "claude-comm", "usage.json"),
+		JSON.stringify({ v: 1, at: Date.now() - 1000, five_hour: { pct: 10, resets_at: 1800000000 }, seven_day: { pct: week, resets_at: 1800500000 }, session: "s", project: root }))
+	const linesOf = (file) => { try { return readFileSync(file, "utf8").split("\n").filter(Boolean).length } catch { return 0 } }
+	const toldIn = (root) => { try { return readdirSync(join(root, ".comm", "usage")).filter((f) => f.startsWith(".told-")).sort() } catch { return [] } }
+	return { T, env, install, project, standIn, message, reading, linesOf, toldIn }
+}
+
+// ── A202: the line itself, read from the settings.json the real installer wrote, run by `sh -c` as Claude Code runs it ──
+// Five states of the program: there, absent, a file for another machine, one that dies after reading, and no `node` on PATH.
+// The control is the line of the release before, on the same states.
+{
+	const lines202 = []
+	let ok202 = {}
+	try {
+		const h = await import("./hook-agree.mjs"), { binaryIn } = await import("../hook/build.mjs")
+		const bin202 = process.env.CLAUDE_COMM_HOOK_BIN || binaryIn(), no202 = h.unbuilt(bin202)
+		ok202 = { builtFromThisSource: !no202 }
+		if (no202) lines202.push(no202)
+		else {
+			const k = lineKit("comm-attack-line-"), tpl = join(k.T, "tpl"), D = join(k.T, "p"), counted = join(k.T, "counted"), starts = join(k.T, "starts")
+			k.project(tpl, { leader: "leader", agents: { leader: ".", deep: "a/b" }, usage: { statusLine: true, week: 93 } })
+			const inst = k.install(PKG, tpl)
+			k.standIn(tpl)
+			mkdirSync(counted)
+			writeFileSync(join(counted, "node"), `#!/bin/sh\necho 1 >> ${JSON.stringify(starts)}\nexec ${JSON.stringify(process.execPath)} "$@"\n`, { mode: 0o755 })
+			const AGENTS = { leader: ".", deep: "a/b" }
+			const linesIn = (agent) => { const s = JSON.parse(readFileSync(join(tpl, AGENTS[agent], ".claude", "settings.json"), "utf8"))
+				return ["PostToolUse", "PostToolUseFailure"].flatMap((e) => s.hooks[e].flatMap((g) => g.hooks.map((x) => x.command).filter((c) => c.includes("comm-hook.mjs")))) }
+			const installed = { leader: linesIn("leader"), deep: linesIn("deep") }
+			const BEFORE = 'if command -v node >/dev/null 2>&1; then node "$CLAUDE_PROJECT_DIR/.claude/comm-hook.mjs" post-tool; fi'
+			const PROGRAMS = {
+				there: (p) => { cpSync(bin202, p); chmodSync(p, 0o755) },
+				absent: () => {},
+				// an ELF header for another machine (aarch64), then zeros
+				foreign: (p) => writeFileSync(p, Buffer.concat([Buffer.from("7f454c46020101000000000000000000" + "0200b700", "hex"), Buffer.alloc(200)]), { mode: 0o755 }),
+				dies: (p) => writeFileSync(p, "#!/bin/sh\ncat > /dev/null\nkill -9 $$\n", { mode: 0o755 }),
+			}
+			// idle: the one message looked at. mail: another agent's message nobody looked at. past: the same, and the week past its threshold
+			const play = (line, agent, program, state, { nodeless = false } = {}) => {
+				rmSync(D, { recursive: true, force: true }); rmSync(starts, { force: true })
+				cpSync(tpl, D, { recursive: true })
+				const other = agent === "leader" ? "deep" : "leader"
+				k.message(D, other, "m0")
+				mkdirSync(join(D, ".comm", "wake"), { recursive: true })
+				writeFileSync(join(D, ".comm", "wake", "looked"), JSON.stringify([`${other}/m0.json`]))
+				if (state !== "idle") k.message(D, other, "m1")
+				k.reading(D, state === "past" ? 99 : 20)
+				const at = join(D, ".comm", "bin", "comm-hook")
+				rmSync(at, { force: true }); PROGRAMS[program](at)
+				const cwd = join(D, AGENTS[agent])
+				const r = spawnSync("/bin/sh", ["-c", line], { cwd, encoding: "utf8", timeout: 20_000, env: { ...k.env, CLAUDE_PROJECT_DIR: cwd,
+					PATH: nodeless ? join(k.T, "block") : [counted, k.env.PATH].join(delimiter) },
+					input: JSON.stringify({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "true" }, transcript_path: join(D, "t.jsonl") }) })
+				return { status: r.status, out: String(r.stdout).replace(/\d+/g, "#"), wakes: k.linesOf(join(D, "wake-calls")), told: k.toldIn(D).join(" "), starts: k.linesOf(starts) }
+			}
+			const said = (x) => `exit ${x.status}, ${x.starts} node, ${x.wakes} wake, told [${x.told}], stdout ${x.out ? "yes" : "none"}`
+			const same = (a, b) => a.status === 0 && b.status === 0 && a.out === b.out && a.wakes === b.wakes && a.told === b.told
+			const want = (leg, x, ok) => { if (!ok) { ok202[leg] = false; lines202.push(`${leg}: ${said(x)}`) } else ok202[leg] ??= true }
+			ok202.installedOneLineForBothEvents = inst.status === 0 && Object.values(installed).every((l) => l.length === 2 && l[0] === l[1])
+			for (const agent of Object.keys(AGENTS)) {
+				const line = installed[agent][0]
+				const idle = play(line, agent, "there", "idle"), ring = play(line, agent, "there", "mail"), today = play(BEFORE, agent, "absent", "idle")
+				want("nothingToDoStartsNoNode", idle, idle.status === 0 && idle.starts === 0 && idle.wakes === 0 && !idle.out)
+				want("theCounterSpeaksOnTheLineBefore", today, today.status === 0 && today.starts === 1)
+				want("aMessageRingsOnceThroughTheProgram", ring, ring.status === 0 && ring.starts === 1 && ring.wakes === 1)
+			}
+			const deep = installed.deep[0]
+			for (const state of ["idle", "mail", "past"]) {
+				const before = play(BEFORE, "deep", "absent", state)
+				if (state === "past") want("theStatesAreNotAllSilence", before, !!before.out && !!before.told && before.wakes === 1)
+				for (const program of ["absent", "foreign"]) { const x = play(deep, "deep", program, state); want("noUsableProgramIsTheLineBefore", x, same(x, before)) }
+			}
+			const died = play(deep, "deep", "dies", "past")
+			want("oneThatDiesAfterReadingSpendsNothingAndTheRingIsMade", died, died.status === 0 && !died.out && !died.told && died.wakes === 1 && died.starts === 1)
+			for (const program of ["absent", "there"]) {
+				const x = play(deep, "deep", program, "mail", { nodeless: true })
+				want("noNodeOnPathEndsZeroAndSaysNothing", x, x.status === 0 && !x.out && x.wakes === 0)
+			}
+		}
+	} catch (e) { ok202.ran = false; lines202.push(String(e && e.message || e).split("\n")[0]) }
+	check("A202 the installed tool-call line: the program alone answers 'nothing to do', and without a usable one it is the line before it",
+		Object.values(ok202).length > 0 && Object.values(ok202).every(Boolean),
+		`${Object.entries(ok202).map(([k, v]) => `${k}=${v}`).join("; ")}; ${lines202.join(" · ")}`)
+}
+
+// ── A203: what the installer does with the program - usable, none, an old print, an old pin ──
+// On a COPY of the installer, so its source can move: one variable a case (the built one there or not, one line of hook/src, one byte of usage.mjs).
+{
+	const lines203 = []
+	let ok203 = {}
+	try {
+		const h = await import("./hook-agree.mjs"), hook = await import("../hook/build.mjs")
+		const bin203 = process.env.CLAUDE_COMM_HOOK_BIN || hook.binaryIn(), no203 = h.unbuilt(bin203)
+		ok203 = { builtFromThisSource: !no203 }
+		if (no203) lines203.push(no203)
+		else {
+			const k = lineKit("comm-attack-program-"), kit = join(k.T, "kit"), p = join(k.T, "p"), bare = join(k.T, "bare")
+			mkdirSync(kit)
+			for (const f of ["install.mjs", "CHANGELOG.md", "LICENSE"]) if (existsSync(join(PKG, f))) cpSync(join(PKG, f), join(kit, f))
+			cpSync(join(PKG, "bin"), join(kit, "bin"), { recursive: true })
+			cpSync(join(PKG, "hook"), join(kit, "hook"), { recursive: true, filter: (f) => f !== join(PKG, "hook", "target") })
+			const built = hook.binaryIn(join(kit, "hook"))
+			const withBuilt = (there) => { rmSync(built, { force: true }); if (there) { mkdirSync(dirname(built), { recursive: true }); cpSync(bin203, built); chmodSync(built, 0o755) } }
+			const config = { leader: "leader", agents: { leader: ".", deep: "a/b" } }
+			k.project(p, config); k.project(bare, config)
+			const at = join(p, ".comm", "bin", "comm-hook")
+			const state = () => { try { const s = statSync(at); return `${s.ino} ${s.mtimeMs} ${s.mode & 0o777} ${createHash("sha256").update(readFileSync(at)).digest("hex")}` } catch { return "none" } }
+			const settings = () => { const s = statSync(join(p, ".claude", "settings.json")); return `${s.ino} ${s.mtimeMs}` }
+			const traced = (r) => /^claude-comm-write: .*comm-hook$/m.test(r.stderr), saidRemoved = (r) => /removed: \.comm\/bin\/comm-hook/.test(r.stdout)
+			const listed = (r) => { try { return JSON.parse((/^claude-comm-drift: (.*)$/m.exec(r.stdout) || [])[1]).includes(".comm/bin/comm-hook") } catch { return false } }
+			const want = (leg, ok, detail) => { ok203[leg] = !!ok; if (!ok) lines203.push(`${leg}: ${detail}`) }
+			// usable: taken, mode 755, its print recorded; a second install writes no program; --check is content
+			withBuilt(true)
+			const first = k.install(kit, p), one = state()
+			let recorded = null
+			try { recorded = JSON.parse(readFileSync(join(p, ".comm", "INSTALLED.json"), "utf8")).program } catch {}
+			want("aUsableOneIsInstalled", first.status === 0 && one.split(" ")[2] === String(0o755) && readFileSync(at).equals(readFileSync(bin203)) && traced(first) && recorded === hook.printOf(join(kit, "hook")),
+				`exit ${first.status}, state ${one.slice(0, 40)}, recorded ${recorded}`)
+			const again = k.install(kit, p), chk = k.install(kit, p, "--check")
+			want("aSecondInstallWritesNoProgram", again.status === 0 && state() === one && !traced(again) && chk.status === 0, `exit ${again.status}/${chk.status}, traced ${traced(again)}`)
+			// none built, one installed that answers for this code: kept
+			withBuilt(false)
+			const kept = k.install(kit, p), keptChk = k.install(kit, p, "--check")
+			want("aUsableOneIsKeptWhenNoneIsBuilt", kept.status === 0 && state() === one && !saidRemoved(kept) && keptChk.status === 0, `exit ${kept.status}/${keptChk.status}, same ${state() === one}`)
+			// none anywhere: a fact, nothing said
+			const none = k.install(kit, bare), noneChk = k.install(kit, bare, "--check")
+			want("noneAnywhereIsNeitherDriftNorWarning", none.status === 0 && noneChk.status === 0 && !existsSync(join(bare, ".comm", "bin", "comm-hook")) && !/\.comm\/bin\/comm-hook/.test(none.stdout + noneChk.stdout + noneChk.stderr),
+				`exit ${none.status}/${noneChk.status}: ${(none.stdout + noneChk.stdout).replace(/\s+/g, " ").slice(0, 200)}`)
+			// an old print, then an old pin: --check names it and writes nothing; the install removes it and says so
+			for (const [leg, file, more] of [["anOldPrintIsRemoved", join("hook", "src", "main.rs"), "// moved\n"], ["anOldPinIsRemoved", join("bin", "usage.mjs"), " "]]) {
+				const was = readFileSync(join(kit, file), "utf8")
+				withBuilt(true); k.install(kit, p)
+				const before = state(), set = settings()
+				writeFileSync(join(kit, file), was + more)
+				// the built one is now of the old source too: it must not be taken either
+				const c = k.install(kit, p, "--check"), untouched = state() === before && settings() === set
+				const i = k.install(kit, p), gone = state()
+				withBuilt(false)
+				writeFileSync(join(kit, file), was)
+				want(leg, before !== "none" && c.status === 1 && listed(c) && untouched && i.status === 0 && gone === "none" && saidRemoved(i),
+					`before ${before.slice(0, 20)}; --check exit ${c.status}, listed ${listed(c)}, untouched ${untouched}; install exit ${i.status}, then ${gone.slice(0, 20)}, said ${saidRemoved(i)}`)
+			}
+		}
+	} catch (e) { ok203.ran = false; lines203.push(String(e && e.message || e).split("\n")[0]) }
+	check("A203 the installer takes or keeps a program that answers for this code, removes one that does not, and --check writes nothing",
+		Object.values(ok203).length > 0 && Object.values(ok203).every(Boolean),
+		`${Object.entries(ok203).map(([k, v]) => `${k}=${v}`).join("; ")}; ${lines203.join(" · ")}`)
+}
+
+// ── A204: a payload that is not one JSON object spends nobody's step (the stub; no Rust needed) ──
+// Empty, cut in its middle with the agent_id in the lost half, a list, null: the week past its threshold AND the context past its "at", and
+// neither note is read. The control is the same project and state with the whole payload of a main thread, run last: both are said then.
+{
+	const lines204 = []
+	let ok204 = {}
+	try {
+		const k = lineKit("comm-attack-payload-"), p = join(k.T, "p")
+		k.project(p, { leader: "leader", agents: { leader: ".", app: "a/b" }, usage: { statusLine: true, week: 93 }, relay: { app: { at: 500 } } })
+		const inst = k.install(PKG, p)
+		k.standIn(p); k.reading(p, 99)
+		writeFileSync(join(p, "t.jsonl"), JSON.stringify({ type: "assistant", message: { role: "assistant", usage: { input_tokens: 1000 } } }) + "\n")
+		const fire = (input) => spawnSync(process.execPath, [join(p, "a", "b", ".claude", "comm-hook.mjs"), "post-tool"], { cwd: join(p, "a", "b"), env: k.env, encoding: "utf8", input, timeout: 30_000 })
+		const call = { hook_event_name: "PostToolUse", tool_name: "Bash", transcript_path: join(p, "t.jsonl"), tool_response: { stdout: "x".repeat(400) } }
+		const whole = JSON.stringify({ ...call, agent_id: "sub-1" }), cut = whole.slice(0, whole.length >> 1)
+		const spent = () => k.toldIn(p).length > 0 || existsSync(join(p, ".comm", "relay", "app.due.json"))
+		ok204 = { installed: inst.status === 0, theCutHalfHoldsNoAgentId: !cut.includes("agent_id") }
+		// an empty mark: the message rings whatever its age
+		mkdirSync(join(p, ".comm", "wake"), { recursive: true }); writeFileSync(join(p, ".comm", "wake", "looked"), "[]")
+		k.message(p, "leader", "m1")
+		for (const [leg, input] of [["emptySaysAndSpendsNothing", ""], ["cutSaysAndSpendsNothing", cut], ["aListSaysAndSpendsNothing", "[]"], ["nullSaysAndSpendsNothing", "null"]]) {
+			const r = fire(input)
+			ok204[leg] = r.status === 0 && r.stdout === "" && !spent()
+			if (!ok204[leg]) lines204.push(`${leg}: exit ${r.status}, spent ${spent()}, stdout ${r.stdout.slice(0, 80)}`)
+		}
+		ok204.theRingStillRuns = k.linesOf(join(p, "wake-calls")) === 1
+		const r = fire(JSON.stringify(call))
+		ok204.theWholePayloadSaysBoth = r.status === 0 && /usage:/.test(r.stdout) && /RELAY SOON/.test(r.stdout) && spent()
+		if (!ok204.theWholePayloadSaysBoth) lines204.push(`control: exit ${r.status}, stdout ${r.stdout.slice(0, 200)}`)
+	} catch (e) { ok204.ran = false; lines204.push(String(e && e.message || e).split("\n")[0]) }
+	check("A204 a tool-call payload that is not one JSON object spends no step: neither the usage nor the relay note is read, and the ring still runs",
+		Object.values(ok204).length > 0 && Object.values(ok204).every(Boolean),
+		`${Object.entries(ok204).map(([k, v]) => `${k}=${v}`).join("; ")}; ${lines204.join(" · ")}`)
+}
+
 finish(null)
