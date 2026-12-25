@@ -66,8 +66,14 @@ const A = 1, H = 1, _ = 0, GIVES_UP = 2
 export const TABLE = [
 	["0", "the plain state", _, _, () => {}],
 
-	["1", "stdin empty, week past", A, H, (s) => { s.payload = ""; week(s, 99) }],
-	["1", "stdin with a BOM naming a sub-agent, week past", A, H, (s) => { s.payload = "\uFEFF" + JSON.stringify({ ...s.payload, agent_id: "x" }); week(s, 99) }],
+	// not one JSON object: the stub cannot know whose call it is, and says neither note (the ring still runs)
+	["1", "stdin empty, week past", _, H, (s) => { s.payload = ""; week(s, 99) }],
+	["1", "stdin cut in its middle, an agent_id in the lost half, week past and past its at", _, H, (s) => { const whole = JSON.stringify({ ...s.payload, agent_id: "x" }); s.payload = whole.slice(0, whole.length >> 1); week(s, 99); s.transcript = [call(200000)] }],
+	["1", "the same call whole, a main thread's", A, H, (s) => { week(s, 99); s.transcript = [call(200000)] }],
+	["1", "stdin a list, week past", _, H, (s) => { s.payload = "[]"; week(s, 99) }],
+	["1", "stdin null, week past", _, H, (s) => { s.payload = "null"; week(s, 99) }],
+	["1", "stdin empty, mail unseen", A, H, (s) => { s.payload = ""; unseen(s) }],
+	["1", "stdin with a BOM naming a sub-agent, week past", _, H, (s) => { s.payload = "\uFEFF" + JSON.stringify({ ...s.payload, agent_id: "x" }); week(s, 99) }],
 	["1", "stdin with a byte that is no UTF-8, mail unseen", A, H, (s) => { s.payload = Buffer.concat([Buffer.from('{"a":"'), Buffer.from([0xff, 0]), Buffer.from('"}')]); unseen(s) }],
 	["1", "terminal escapes and a surrogate pair in a tool's output", _, _, (s) => { s.payload = raw(s.payload, ['"stdout":""', '"stdout":"\\u001b[0m\\ud83d\\ude00\\b\\f\\/"']) }],
 
