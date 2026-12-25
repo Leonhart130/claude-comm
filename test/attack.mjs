@@ -12836,6 +12836,7 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 		`the leader's folder, ${leadShapes.length} shapes (each followed as printed, and read by a reader who trusts "it is a link" and runs rm -rf at the path) -> ` + leadShapes.map((x) => `[${x.name}] kind ${x.what}: install ${x.status} (want ${x.st}), its line as wanted=${x.said}, claims a link=${x.claims}, the named path a link=${x.isLink}, a real folder made / the edit made=${x.made}, the printed install line exit ${x.run}, --check ${x.check}, written outside=${x.outside}, the folder it names untouched=${x.watched}, the trusting reader ${x.what === "link" ? "RAN (rm -rf at the link the line names)" : "was offered no link to replace"}=${x.readerOK} and left the leader's CLAUDE.md=${x.survived}${x.inPl !== null ? `, the in-place reader on [${x.name}] (rm -rf and mkdir -p at the folder the line names first, unless the line says to leave it) armed=${x.inPlArmed}, was told to leave it and did=${x.inPl === "left"}` : ""}, says "the folder of" an agent=${x.saysOwner}${x.apiNamed !== null ? `, after the edit api is named boss's alias on its own line=${x.apiNamed}` : ""}${x.runAgain !== null ? `, the .claude line it is then told, followed: install ${x.runAgain}=${x.againOK}` : ""}${x.what === "own" ? `, the leader followed as printed (made=${x.made}): whoami api=${x.whoApi} boss=${x.whoBoss}, two ids on one folder=${x.twoOnOne}, the control on [${x.name}] (the leader named ONTO api's folder, followed to its end): --check ${x.ctlChk}, two ids on one folder=${x.ctlTwo}, green with two ids on one folder=${x.ctlHarm}; followed up to 4 installs, --check 0 with two ids on one folder=${x.harm}` : ""}=${x.ok}`).join("; ") + "; " +
 		`the project ROOT passed through a link, the leader at "." (each followed as printed, up to 3 rounds) -> ` +
 		rootShapes.map((x) => `[${x.name}] green=${x.green}, lines followed ${JSON.stringify(x.seen)}, said "it is a link"=${x.claims.some(Boolean)}, the root still a link and its config there=${x.rootKept}=${x.ok}`).join("; "))
+	try { rmSync(r142, { recursive: true, force: true }) } catch {}   // now, not at the end: 123 MB, and /tmp is memory here
 }
 // A93 — THE USAGE READING (FINDINGS.md#usage-statusline): the statusLine writes it ON CHANGE and the bar shows it; an agent
 // at its project's threshold is told ONCE per window, its leader by a bus message pointing at the record. Every case runs
@@ -16878,7 +16879,9 @@ console.log(JSON.stringify(out))
 // and ends at the keep-alive (exit 3, "KEEP-ALIVE"): a control that merely printed nothing would pass a watch that never ran, so it must REACH its own outcome.
 {
 	const KIDS = [], DIRS = [], GROUPS = []
-	atExit(() => { for (const c of KIDS) try { c.kill("SIGKILL") } catch {} ; for (const g of GROUPS) try { process.kill(-g, "SIGKILL") } catch {} ; for (const d of DIRS) try { rmSync(d, { recursive: true, force: true }) } catch {} })
+	// each list EMPTIED as it is used: it runs twice (here and at the exit), and a group's number may be somebody else's by then
+	const clean171 = () => { for (const c of KIDS.splice(0)) try { c.kill("SIGKILL") } catch {} ; for (const g of GROUPS.splice(0)) try { process.kill(-g, "SIGKILL") } catch {} ; for (const d of DIRS.splice(0)) try { rmSync(d, { recursive: true, force: true }) } catch {} }
+	atExit(clean171)
 	// the helper that starts a fake session and exits: the session is then no child of the suite (nor of the real session above it), so no `claude` stands above it
 	const ORPHAN = `const { spawn } = require("node:child_process"), fs = require("node:fs"); const [d, cwd, ...cmd] = process.argv.slice(1)
 		const c = spawn("/bin/sh", ["-c", '/bin/sh "$0" "$@"; exit $?', d + "/runner.sh", d, ...cmd], { argv0: "claude", cwd, env: process.env, stdio: "ignore", detached: true }); fs.writeFileSync(d + "/pid", String(c.pid)); c.unref()`
@@ -17823,6 +17826,7 @@ console.log(JSON.stringify(out))
 			Object.values(ok).every(Boolean), `${Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ")}; gone ${brief(g.r1)} / ${brief(g.r2)}; old ${brief(o.r2)}; 9h ${brief(o9.r2)}; recycled ${brief(rc.r2)}; same ${brief(sm.r1)} / ${brief(sm.r2)}; alive ${brief(al.r2)}; slow ${brief(sl.r1)} / ${brief(sl.r2)}; mail ${brief(mg.r2)}; usage ${brief(ug.r2)}; zombie ${brief(zh.r2)}; live ${brief(zl.r2)}; cleared ${brief(cl.r1)} / ${brief(cl.r2)}; same context ${brief(clSame.r2)}; cleared letter ${brief(clLetter.r2)}; crossing ${[cf.r1, cf.r2].map(brief).join(" / ")}; said then crossing ${[cs.r1, cs.r2, cs.r3].map(brief).join(" / ")}; torn ${[tn.r1, tn.r2, tn.r3].map(brief).join(" / ")}; other live ${[ol.r1, ol.r2].map(brief).join(" / ")}`)
 	}
 
+	clean171()   // now, not at the exit: its stand-in sessions live 120 s, and some 90 Node processes of earlier arms stood under A195 when the suite met its 2 GB (12-25)
 }
 
 // A187 — A ROW CLAUDE CODE SHOWS AND OPENS NO TURN FOR DECIDES NOTHING (`FINDINGS.md#notice-no-turn`). Work, 2026-12-24: the last row of an expert's transcript was the
@@ -17981,7 +17985,8 @@ console.log(JSON.stringify(out))
 	const fake = join(d, "claude")
 	symlinkSync(process.execPath, fake)
 	const tops = []
-	atExit(() => { for (const k of tops) try { process.kill(-k.pid, "SIGKILL") } catch {} try { rmSync(d, { recursive: true, force: true }) } catch {} })
+	const clean189 = () => { for (const k of tops.splice(0)) try { process.kill(-k.pid, "SIGKILL") } catch {} try { rmSync(d, { recursive: true, force: true }) } catch {} }
+	atExit(clean189)
 	const tree = (tag, mid, above) => {
 		const at = (f) => join(d, `${tag}.${f}`)
 		writeFileSync(at("cjs"), `const fs = require("node:fs")\nfs.writeFileSync(${JSON.stringify(at("shell"))}, String(process.ppid))\n` +
@@ -18015,6 +18020,7 @@ console.log(JSON.stringify(out))
 	}
 	check("A189 a session started by another session is in no window of its own: a second claude below the window's shell refuses, and says so",
 		Object.values(ok).every(Boolean), Object.entries(ok).map(([k, v]) => `${k}=${v}`).join(", ") + (up ? `; ${r.nested.why || "resolved"}` : ""))
+	clean189()
 }
 
 // A195 — A REFUSED RELAY WAKES ITS OWN AGENT, AND A RED GUARD IS READ ONCE MORE (work's letter 260). Measured in a field: the guard red for a colleague's line not yet committed, 8 s
@@ -18081,7 +18087,7 @@ console.log(JSON.stringify(out))
 			fs.writeFileSync(D + "/out.tmp", JSON.stringify({ s: r.status, o: r.stdout, e: r.stderr }))
 			fs.renameSync(D + "/out.tmp", D + "/out")
 		}, 50)
-		setTimeout(() => process.exit(0), 120000)
+		setTimeout(() => process.exit(0), 300000)
 	}
 	writeFileSync(join(r195, "session.cjs"), `(${session195.toString()})()\n`)
 	const SECRET = "words-of-somebody-195", SAY = "read HANDOFF.md, then go on 195"
@@ -18093,48 +18099,6 @@ console.log(JSON.stringify(out))
 		turnClosed: "app", woke2: "app", waitGreen: "app", noClear: "app", gone: "app", redCold: "app", coldPlain: "app", noWindow: "app", rearmed: "app", stopFirst: "app" }
 	const COLD = /^(redCold|coldPlain)$/, LONG = /^(waitGreen|noWindow)$/
 	const W = {}
-	for (const [k, agent] of Object.entries(SC195)) {
-		if (!ksock) break
-		const D = join(r195, k), P = join(D, "p"), dir = agent === "leader" ? P : join(P, "app")
-		for (const x of [join(P, "app"), join(P, ".comm", "relay"), join(D, "fakebin"), join(D, "rt", "claude-comm", "sessions")]) mkdirSync(x, { recursive: true })
-		writeFileSync(join(P, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" }, box: { retryMs: 200, notifyAfterMs: 600000, maxMs: LONG.test(k) ? 120000 : 1500 },
-			...(COLD.test(k) ? { freshRestart: ["app"] } : {}), ...(/^(wokeRelayed|coldPlain)$/.test(k) ? { reopen: { app: { say: SAY } } } : {}),
-			notify: k === "stopFirst" ? [process.execPath, "-e", `const fs=require("fs"),p=${JSON.stringify(join(P, ".comm", "relay", "app.json"))};fs.writeFileSync(p,JSON.stringify({...JSON.parse(fs.readFileSync(p,"utf8")),told_at:"by its Stop"}))`]
-				: ["sh", "-c", 'printf "%s\n" "$1" >> "$0"', join(D, "told.txt")], relay: { [agent]: { say: SAY, guard: "echo x >> runs; test -f HANDOFF.md" } } }))
-		execFileSync("node", [join(PKG, "install.mjs"), P], { stdio: "pipe" })
-		writeFileSync(join(dir, "HANDOFF.md"), "written\n")
-		writeFileSync(join(D, "fakebin", "kitten"), `#!${process.execPath}\n(${kitten195.toString()})()\n`, { mode: 0o755 })
-		const env = { ...Object.fromEntries(Object.entries(process.env).filter(([n]) => !/^(KITTY_|CLAUDE_COMM_)/.test(n))), PATH: `${join(D, "fakebin")}${delimiter}${process.env.PATH}`, CLAUDE_COMM_RUNTIME: join(D, "rt") }
-		spawnSync("sh", ["-c", '"$0" "$@" >/dev/null 2>&1 &', fake195, join(r195, "session.cjs"), D], { cwd: dir, env, stdio: "ignore" })
-		W[k] = { k, agent, D, P, dir, env, tx: join(D, "a.jsonl"), tx2: join(D, "b.jsonl"), rec: join(P, ".comm", "relay", `${agent}.json`), inbox: join(P, ".comm", "inbox", agent) }
-	}
-	for (const s of Object.values(W)) {
-		for (const u = Date.now() + 10000; Date.now() < u && !s.pid; nap195(20)) s.pid = Number(txt(join(s.D, "ready"))) || 0
-		s.reg = join(s.D, "rt", "claude-comm", "sessions", `${s.pid}.json`)
-		writeFileSync(s.reg, JSON.stringify({ v: 1, pid: s.pid, start: reg195.startTimeOf(s.pid), boot: reg195.bootId(), transcript: s.tx, agent: s.agent, source: "startup", at: stamp(0) }))
-		writeFileSync(join(s.D, "win.json"), JSON.stringify({ sock: ksock, reg: s.reg, tx2: s.tx2, line: /^(typed|waitGreen)$/.test(s.k) ? SECRET : "", stuck: s.k === "busy", swallow: s.k === "noClear", die: s.k === "gone", rearm: s.k === "rearmed" ? s.rec : null }))
-		writeFileSync(join(s.D, "ls.json"), JSON.stringify([{ id: 1, tabs: [{ id: 1, windows: [{ id: 7, pid: 1, in_alternate_screen: true, foreground_processes: [{ pid: s.pid }], user_vars: {} }] }] }]))
-		// a COLD, BIG last call, 70 min old: what rule 7 restarts fresh
-		if (COLD.test(s.k)) row195(s.tx, { type: "assistant", timestamp: stamp(4200000), message: { role: "assistant", model: "claude-opus-5", stop_reason: "end_turn", usage: { cache_read_input_tokens: 350000 }, content: [{ type: "text", text: "earlier" }] } })
-		row195(s.tx, { type: "user", message: { role: "user", content: "hand over" } })
-		row195(s.tx, { type: "assistant", message: { role: "assistant", model: "claude-opus-5", stop_reason: "tool_use", content: [{ type: "tool_use", id: "t1", name: "Bash", input: {} }] } })
-		// the record of the relay before: what a new arming carries over of its wakes
-		const recent = [stamp(600000), stamp(1200000), stamp(1800000)]
-		if (/^woke/.test(s.k)) writeFileSync(s.rec, JSON.stringify({ agent: s.agent, armed_at: stamp(3000000), ended_at: stamp(600000), relayed: s.k === "wokeRelayed", woken: s.k === "wokeOld" ? [recent[0], recent[1], stamp(7200000)] : s.k === "woke2" ? recent.slice(0, 2) : recent }))
-		if (s.k !== "coldPlain") writeFileSync(join(s.D, "job"), JSON.stringify({ argv: [process.execPath, join(s.P, ".comm", "bin", "relay.mjs")], cwd: s.dir, env: s.env }))
-	}
-	const armed = () => Object.values(W).filter((s) => s.k !== "coldPlain")
-	for (const s of armed()) {
-		for (const u = Date.now() + 30000; Date.now() < u && !existsSync(join(s.D, "out")); nap195(20)) {}
-		s.armed = readJ(join(s.D, "out"))
-		if (["busy", "typed", "waitGreen", "noClear", "gone"].includes(s.k)) continue
-		rmSync(join(s.dir, "HANDOFF.md"), { force: true })   // the arming passed: only the read at the relay's moment sees it gone
-	}
-	for (const s of Object.values(W)) {
-		row195(s.tx, { type: "assistant", message: { role: "assistant", model: "claude-opus-5", stop_reason: "end_turn", content: [{ type: "text", text: "handed over" }] } })
-		row195(s.tx, { type: "system", subtype: "stop_hook_summary" })
-		row195(s.tx, { type: "system", subtype: "turn_duration" })
-	}
 	// ended: its record says so AND its watcher and keeper are gone, so what they do after the record (the letter, the ring) is done
 	const done = (s) => { const r = readJ(s.rec); return (r.relayed === true || (r.relayed === false && !!r.ended_at && r.relay_pid === null)) && !mine195().some((p) => txt(`/proc/${p}/cmdline`).includes(`${s.rec}`)) }
 	const setLine = (s, line) => writeFileSync(join(s.D, "win.json"), JSON.stringify({ ...readJ(join(s.D, "win.json")), line }))
@@ -18143,16 +18107,64 @@ console.log(JSON.stringify(out))
 		row195(s.tx, { type: "assistant", message: { role: "assistant", model: "claude-opus-5", stop_reason: closed ? "end_turn" : "tool_use", content: [closed ? { type: "text", text: "ok" } : { type: "tool_use", id: "t2", name: "Bash", input: {} }] } })
 		if (closed) for (const subtype of ["stop_hook_summary", "turn_duration"]) row195(s.tx, { type: "system", subtype })
 	}
-	for (const u = Date.now() + 45000; Date.now() < u && armed().some((s) => s.pid && !done(s)); nap195(100)) {
-		for (const s of armed()) {
-			// somebody's words are wiped from the box by their author, and the guard's file goes at the same moment: red at the read after the wait
-			if (s.k === "waitGreen" && !s.freed && readJ(s.rec).box_wait_since) { s.freed = true; rmSync(join(s.dir, "HANDOFF.md"), { force: true }); setLine(s, "") }
-			if (s.acted || !readJ(s.rec).guard_read_again) continue
-			if (/^(green|waitGreen)/.test(s.k)) { s.acted = true; s.backAt = Date.now() + 3000 }
-			if (s.k === "turn" || s.k === "turnClosed") { s.acted = true; turnRows(s, s.k === "turnClosed") }
-			if (s.k === "noWindow") { s.acted = true; writeFileSync(join(s.D, "deaf"), "") }
+	// IN WAVES of seven, not twenty relays at one moment: each world holds its session, a watcher and its keeper, and for an instant its guard, a bell and this fake kitten. The suite met its
+	// own 2 GB cap as this arm armed them all (12-25 02h31), on what earlier arms had left running. What is read after the waves is a file at rest, or an age that only grows.
+	for (let i = 0; i < Object.keys(SC195).length; i += 7) {
+		const wave = Object.entries(SC195).slice(i, i + 7)
+		const worlds = () => wave.map(([k]) => W[k]).filter(Boolean)
+		for (const [k, agent] of wave) {
+			if (!ksock) break
+			const D = join(r195, k), P = join(D, "p"), dir = agent === "leader" ? P : join(P, "app")
+			for (const x of [join(P, "app"), join(P, ".comm", "relay"), join(D, "fakebin"), join(D, "rt", "claude-comm", "sessions")]) mkdirSync(x, { recursive: true })
+			writeFileSync(join(P, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" }, box: { retryMs: 200, notifyAfterMs: 600000, maxMs: LONG.test(k) ? 120000 : 1500 },
+				...(COLD.test(k) ? { freshRestart: ["app"] } : {}), ...(/^(wokeRelayed|coldPlain)$/.test(k) ? { reopen: { app: { say: SAY } } } : {}),
+				notify: k === "stopFirst" ? [process.execPath, "-e", `const fs=require("fs"),p=${JSON.stringify(join(P, ".comm", "relay", "app.json"))};fs.writeFileSync(p,JSON.stringify({...JSON.parse(fs.readFileSync(p,"utf8")),told_at:"by its Stop"}))`]
+					: ["sh", "-c", 'printf "%s\n" "$1" >> "$0"', join(D, "told.txt")], relay: { [agent]: { say: SAY, guard: "echo x >> runs; test -f HANDOFF.md" } } }))
+			execFileSync("node", [join(PKG, "install.mjs"), P], { stdio: "pipe" })
+			writeFileSync(join(dir, "HANDOFF.md"), "written\n")
+			writeFileSync(join(D, "fakebin", "kitten"), `#!${process.execPath}\n(${kitten195.toString()})()\n`, { mode: 0o755 })
+			const env = { ...Object.fromEntries(Object.entries(process.env).filter(([n]) => !/^(KITTY_|CLAUDE_COMM_)/.test(n))), PATH: `${join(D, "fakebin")}${delimiter}${process.env.PATH}`, CLAUDE_COMM_RUNTIME: join(D, "rt") }
+			spawnSync("sh", ["-c", '"$0" "$@" >/dev/null 2>&1 &', fake195, join(r195, "session.cjs"), D], { cwd: dir, env, stdio: "ignore" })
+			W[k] = { k, agent, D, P, dir, env, tx: join(D, "a.jsonl"), tx2: join(D, "b.jsonl"), rec: join(P, ".comm", "relay", `${agent}.json`), inbox: join(P, ".comm", "inbox", agent) }
 		}
-		for (const s of Object.values(W)) if (s.backAt && Date.now() >= s.backAt) { writeFileSync(join(s.dir, "HANDOFF.md"), "written\n"); s.backAt = 0 }
+		for (const s of worlds()) {
+			for (const u = Date.now() + 10000; Date.now() < u && !s.pid; nap195(20)) s.pid = Number(txt(join(s.D, "ready"))) || 0
+			s.reg = join(s.D, "rt", "claude-comm", "sessions", `${s.pid}.json`)
+			writeFileSync(s.reg, JSON.stringify({ v: 1, pid: s.pid, start: reg195.startTimeOf(s.pid), boot: reg195.bootId(), transcript: s.tx, agent: s.agent, source: "startup", at: stamp(0) }))
+			writeFileSync(join(s.D, "win.json"), JSON.stringify({ sock: ksock, reg: s.reg, tx2: s.tx2, line: /^(typed|waitGreen)$/.test(s.k) ? SECRET : "", stuck: s.k === "busy", swallow: s.k === "noClear", die: s.k === "gone", rearm: s.k === "rearmed" ? s.rec : null }))
+			writeFileSync(join(s.D, "ls.json"), JSON.stringify([{ id: 1, tabs: [{ id: 1, windows: [{ id: 7, pid: 1, in_alternate_screen: true, foreground_processes: [{ pid: s.pid }], user_vars: {} }] }] }]))
+			// a COLD, BIG last call, 70 min old: what rule 7 restarts fresh
+			if (COLD.test(s.k)) row195(s.tx, { type: "assistant", timestamp: stamp(4200000), message: { role: "assistant", model: "claude-opus-5", stop_reason: "end_turn", usage: { cache_read_input_tokens: 350000 }, content: [{ type: "text", text: "earlier" }] } })
+			row195(s.tx, { type: "user", message: { role: "user", content: "hand over" } })
+			row195(s.tx, { type: "assistant", message: { role: "assistant", model: "claude-opus-5", stop_reason: "tool_use", content: [{ type: "tool_use", id: "t1", name: "Bash", input: {} }] } })
+			// the record of the relay before: what a new arming carries over of its wakes
+			const recent = [stamp(600000), stamp(1200000), stamp(1800000)]
+			if (/^woke/.test(s.k)) writeFileSync(s.rec, JSON.stringify({ agent: s.agent, armed_at: stamp(3000000), ended_at: stamp(600000), relayed: s.k === "wokeRelayed", woken: s.k === "wokeOld" ? [recent[0], recent[1], stamp(7200000)] : s.k === "woke2" ? recent.slice(0, 2) : recent }))
+			if (s.k !== "coldPlain") writeFileSync(join(s.D, "job"), JSON.stringify({ argv: [process.execPath, join(s.P, ".comm", "bin", "relay.mjs")], cwd: s.dir, env: s.env }))
+		}
+		const armed = () => worlds().filter((s) => s.k !== "coldPlain")
+		for (const s of armed()) {
+			for (const u = Date.now() + 30000; Date.now() < u && !existsSync(join(s.D, "out")); nap195(20)) {}
+			s.armed = readJ(join(s.D, "out"))
+			if (["busy", "typed", "waitGreen", "noClear", "gone"].includes(s.k)) continue
+			rmSync(join(s.dir, "HANDOFF.md"), { force: true })   // the arming passed: only the read at the relay's moment sees it gone
+		}
+		for (const s of worlds()) {
+			row195(s.tx, { type: "assistant", message: { role: "assistant", model: "claude-opus-5", stop_reason: "end_turn", content: [{ type: "text", text: "handed over" }] } })
+			row195(s.tx, { type: "system", subtype: "stop_hook_summary" })
+			row195(s.tx, { type: "system", subtype: "turn_duration" })
+		}
+		for (const u = Date.now() + 45000; Date.now() < u && armed().some((s) => s.pid && !done(s)); nap195(100)) {
+			for (const s of armed()) {
+				// somebody's words are wiped from the box by their author, and the guard's file goes at the same moment: red at the read after the wait
+				if (s.k === "waitGreen" && !s.freed && readJ(s.rec).box_wait_since) { s.freed = true; rmSync(join(s.dir, "HANDOFF.md"), { force: true }); setLine(s, "") }
+				if (s.acted || !readJ(s.rec).guard_read_again) continue
+				if (/^(green|waitGreen)/.test(s.k)) { s.acted = true; s.backAt = Date.now() + 3000 }
+				if (s.k === "turn" || s.k === "turnClosed") { s.acted = true; turnRows(s, s.k === "turnClosed") }
+				if (s.k === "noWindow") { s.acted = true; writeFileSync(join(s.D, "deaf"), "") }
+			}
+			for (const s of worlds()) if (s.backAt && Date.now() >= s.backAt) { writeFileSync(join(s.dir, "HANDOFF.md"), "written\n"); s.backAt = 0 }
+		}
 	}
 	const rec = (k) => readJ(W[k] ? W[k].rec : "")
 	const mail = (k) => { try { return readdirSync(W[k].inbox).filter((f) => f.endsWith(".json")).map((f) => readJ(join(W[k].inbox, f))) } catch { return [] } }
