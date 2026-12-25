@@ -17343,8 +17343,8 @@ console.log(JSON.stringify(out))
 // and ends at the keep-alive (exit 3, "KEEP-ALIVE"): a control that merely printed nothing would pass a watch that never ran, so it must REACH its own outcome.
 {
 	const KIDS = [], DIRS = [], GROUPS = []
-	// each list EMPTIED as it is used: it runs twice (here and at the exit), and a group's number may be somebody else's by then
-	const clean171 = () => { for (const c of KIDS.splice(0)) try { c.kill("SIGKILL") } catch {} ; for (const g of GROUPS.splice(0)) try { process.kill(-g, "SIGKILL") } catch {} ; for (const d of DIRS.splice(0)) try { rmSync(d, { recursive: true, force: true }) } catch {} }
+	// `g > 1`: a pid file read while it is still empty gives 0, and -0 is the suite's OWN group. Each list EMPTIED as it is used: it runs twice (here and at the exit), and a group's number may be somebody else's by then
+	const clean171 = () => { for (const c of KIDS.splice(0)) try { c.kill("SIGKILL") } catch {} ; for (const g of GROUPS.splice(0)) if (g > 1) try { process.kill(-g, "SIGKILL") } catch {} ; for (const d of DIRS.splice(0)) try { rmSync(d, { recursive: true, force: true }) } catch {} }
 	atExit(clean171)
 	// the helper that starts a fake session and exits: the session is then no child of the suite (nor of the real session above it), so no `claude` stands above it
 	const ORPHAN = `const { spawn } = require("node:child_process"), fs = require("node:fs"); const [d, cwd, ...cmd] = process.argv.slice(1)
