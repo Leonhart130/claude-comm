@@ -18483,6 +18483,9 @@ console.log(JSON.stringify(out))
 	ok198.whatAnEntryHoldsIsNotShown = shown.length === 0 && cmd198(relay({ at: T })).lines.join().includes(T)
 	const badFolder = cmd198({ agents: { leader: ".", app: "app", exp: "exp", [`X=${T}`]: 1 } })
 	ok198.aBadFoldersNameIsCut = badFolder.status === 2 && badFolder.err.includes("the folder of 'X=…' is not a string") && !badFolder.err.includes("SECRET")
+	// a blank too many IS the fault: the name is said with it (the check of 5330b84: 'exp' "cannot be in the team", and it is on the roster)
+	ok198.aBlankTooManyIsSeen = cmd198({ teams: { app: ["exp "] } }).lines.join().includes("'exp ' cannot be in the team") && cmd198({ teams: { " app": ["exp"] } }).lines.join().includes("' app' cannot lead a team") &&
+		cmd198({ agents: { leader: ".", app: "app", exp: "exp", "app ": 1 } }).err.includes("the folder of 'app ' is not a string")
 	ok198.aLongValueIsCut = cmd198(relay({ at: "9".repeat(5000) })).lines[0].length < 300
 	ok198.anEntryForNobodyIsSaidOnce = [{ ap: { handoff: { fil: "x" } } }, { "*": { handoff: { fil: "x" } } }].every((r) => cmd198({ relay: r }).lines.length === 2)
 	// a row that throws is a fault, never "no fault"
@@ -18584,6 +18587,8 @@ console.log(JSON.stringify(out))
 		lookLeader: look198({ leader: pasted }),
 		lookRoster: look198({ leader: "leadr", agents: { leader: ".", [pasted]: "x" } }),
 	}
+	const lookObject = [{ tok: T }, [T]].map((leader) => look198({ leader }))
+	ok198.aLeaderThatIsNoNameIsNotShown = lookObject.every((s) => s.includes("no usable agent name") && !s.includes("SECRET")) && look198({ leader: "a b" }).includes('no usable agent name ("a b")')
 	const told = Object.entries(TOOLS).filter(([, t]) => !t.includes("X=…") || t.includes("SECRET")).map(([k]) => k)
 	ok198.theToolsCutForThemselves = told.length === 0
 	ok198.andTheirLinesAreOne = /z \[SYSTEM\] run x/.test(tool({ teams: { [NL]: ["app"] } }, P, "team.mjs", "--board")) && !/^\[SYSTEM\]/m.test(tool({ teams: { [NL]: ["app"] } }, P, "team.mjs", "--board"))
