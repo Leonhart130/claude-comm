@@ -19128,7 +19128,7 @@ const lineKit = (name) => {
 			want("aUsableOneIsKeptWhenNoneIsBuilt", kept.status === 0 && state() === one && !saidRemoved(kept) && keptChk.status === 0, `exit ${kept.status}/${keptChk.status}, same ${state() === one}`)
 			// none anywhere: a fact, nothing said
 			const none = k.install(kit, bare), noneChk = check203(bare)
-			want("noneAnywhereIsNeitherDriftNorWarning", none.status === 0 && noneChk.status === 0 && !existsSync(join(bare, ".comm", "bin", "comm-hook")) && !/\.comm\/bin\/comm-hook/.test(none.stdout + noneChk.stdout + noneChk.stderr),
+			want("noneAnywhereIsNeitherDriftNorWarning", none.status === 0 && noneChk.status === 0 && !existsSync(join(bare, ".comm", "bin", "comm-hook")) && !/\.comm\/bin\/comm-hook|not taken/.test(none.stdout + noneChk.stdout + noneChk.stderr),
 				`exit ${none.status}/${noneChk.status}: ${(none.stdout + noneChk.stdout).replace(/\s+/g, " ").slice(0, 200)}`)
 			// an old print, then an old pin: --check names it and writes nothing; the install removes it and says so
 			for (const [leg, file, more] of [["anOldPrintIsRemoved", join("hook", "src", "main.rs"), "// moved\n"], ["anOldPinIsRemoved", join("bin", "usage.mjs"), " "]]) {
@@ -19162,17 +19162,22 @@ const lineKit = (name) => {
 			const raced = k.install(kit, p)
 			want("oneGoneMeanwhileIsNoRefusal", raced.status === 0 && !/cannot be removed/.test(raced.stderr) && !/^claude-comm-remove: /m.test(raced.stderr) && state() !== "none" && readFileSync(at).equals(readFileSync(bin203)),
 				`exit ${raced.status}, ${raced.stderr.replace(/\s+/g, " ").slice(-200)}`)
-			// a merge that ends while the install runs: the program there, when asked, puts the next usage.mjs and ITS pin in the kit. The one judged
-			// before it is not put in front of the Node code written after it. The next install, on a kit that stands still, puts it back
+			// a merge that ends while the install runs: the program there, when asked, puts the next usage.mjs in the kit. Three forms: with ITS pin, a new one
+			// built (the one judged before it must not be put in place); with its pin, none built and the one there KEPT (it must be removed at the end); usage.mjs
+			// alone, its pin not there yet. Never an old program in front of the Node code written after it; the next install, on a kit that stands still, repairs it
 			const kitUsage = join(kit, "bin", "usage.mjs"), kitPin = join(kit, "hook", "src", "node.pin"), usageWas = readFileSync(kitUsage, "utf8"), pinWas = readFileSync(kitPin, "utf8")
-			const next = join(k.T, "next-usage"), nextPin = join(k.T, "next-pin")
+			const next = join(k.T, "next-usage"), nextPin = join(k.T, "next-pin"), print203 = hook.printOf(join(kit, "hook")), mergeBad = []
 			writeFileSync(next, usageWas + "// merged\n"); writeFileSync(kitUsage, usageWas + "// merged\n"); writeFileSync(nextPin, hook.pinOf(kit) + "\n"); writeFileSync(kitUsage, usageWas)
-			put(`#!/bin/sh\ncp '${next}' '${kitUsage}'\ncp '${nextPin}' '${kitPin}'\necho 0123456789abcdef\n`)
-			const merged = k.install(kit, p), pinStands = !hook.pinFault(kit), newNode = readFileSync(node203[0], "utf8") === usageWas + "// merged\n", then = state()
-			writeFileSync(kitUsage, usageWas); writeFileSync(kitPin, pinWas)
-			const back = k.install(kit, p)
-			want("aMergeMeanwhileLeavesNoOldProgram", merged.status === 1 && /changed while this install ran; \S+ is left out/.test(merged.stderr) && pinStands && newNode && then === "none" && back.status === 0 && state() !== "none",
-				`exit ${merged.status}, its pin stands ${pinStands}, new usage.mjs installed ${newNode}, then ${then.slice(0, 20)}, back ${back.status}: ${merged.stderr.replace(/\s+/g, " ").slice(-200)}`)
+			for (const [form, isBuilt, withPin, answer] of [["built", true, true, "0123456789abcdef"], ["kept", false, true, print203], ["half way", true, false, "0123456789abcdef"]]) {
+				withBuilt(isBuilt)
+				put(`#!/bin/sh\ncp '${next}' '${kitUsage}'\n${withPin ? `cp '${nextPin}' '${kitPin}'\n` : ""}echo ${answer}\n`)
+				const merged = k.install(kit, p), pinStands = !hook.pinFault(kit), newNode = readFileSync(node203[0], "utf8") === usageWas + "// merged\n", then = state()
+				writeFileSync(kitUsage, usageWas); writeFileSync(kitPin, pinWas); withBuilt(true)
+				const back = k.install(kit, p)
+				if (!(merged.status === 1 && /changed while this install ran; \S+ is left out/.test(merged.stderr) && pinStands === withPin && newNode && then === "none" && back.status === 0 && state() !== "none"))
+					mergeBad.push(`${form}: exit ${merged.status}, its pin stands ${pinStands}, new usage.mjs installed ${newNode}, then ${then.slice(0, 20)}, back ${back.status}: ${merged.stderr.replace(/\s+/g, " ").slice(-200)}`)
+			}
+			want("aMergeMeanwhileLeavesNoOldProgram", !mergeBad.length, mergeBad.join(" / "))
 			// a FIFO, and one that never answers and ignores TERM: --check names each and ends. The limit is 15 s, the sleeper's own end 40
 			const calm = check203(p)
 			rmSync(at, { force: true }); const fifo = spawnSync("mkfifo", ["-m", "755", at]).status === 0, onFifo = check203(p, 15_000)
