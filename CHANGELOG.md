@@ -70,6 +70,15 @@ already have.
 
 
 
+## 2026-12-25.3 — bus print `9779db124289` — 2026-12-25
+
+- **A `.comm/config.json` that cannot be read is said.** One comma too many stopped all the mail of a project, and nothing was printed. Now each session start names the file and why, and each agent's end of turn is held once for each version of the broken file. Repair the file: the mail comes at the end of that same turn.
+- **After any edit of `.comm/config.json`, run `node .comm/bin/config.mjs`** (new): every fault, one a line, or "no fault". A line that ends in `[launch refuses]` (or relay, reopen, watch) stops that tool until it is repaired; any other is only said. `--file <path>` judges another file. Exit 0, 1 (faults), 2 (the file cannot be read).
+- **A typo in any key is said now, with what comes of it**: a key no tool reads, `"relay"` `"at": "250k"` (no threshold at all), an agent who is not on the roster, a `"leader"` that names nobody. The start line, an update and that command say the same list. To keep a comment, begin a key at the top of the file with `//`, `_` or `$`.
+- **What refused still refuses, with its words; nothing that was only said refuses now.**
+- **What an entry holds is not shown**, for these lines reach every agent and a config may hold a token: the entry is named. A token written as a key's own NAME, with no `=`, would still be shown: a token's place is a value under `"env"`.
+- A tool run in a project whose config cannot be read says so in one sentence that names the file, where it died on Node's own error.
+
 ## 2026-12-25.2 — bus print `1b369cbcdc14` — 2026-12-25
 
 - **Five tools are gone: `ledger.mjs`, `restart-signal.mjs`, `restart.mjs`, `handoff.mjs`, `pair.mjs`.** No agent of a project had typed one in 30 days. The update removes them from `.comm/bin/`; a copy whose bytes this installer did not write is left there and named.
