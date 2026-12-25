@@ -253,7 +253,7 @@ const stops = (who, pick) => table.filter((f) => f.refuses === who && pick(f.key
 // ── THE AGENT'S OWN LAUNCH: more arguments and environment, from config.json alone ──
 // The arguments go BEFORE --model: an option that takes several values would otherwise swallow the first prompt.
 const launchBad = stops("launch", (k) => k === "launch")
-if (launchBad.length) die(launchBad[0])
+if (launchBad.length) die(`.comm/config.json ${launchBad[0]}`)
 const extra = (cfg.launch && typeof cfg.launch === "object" ? cfg.launch[agent] : undefined) ?? null
 const extraArgs = extra?.args ?? [], extraEnv = Object.entries(extra?.env ?? {}).map(([k, v]) => `--env=${k}=${v}`)
 

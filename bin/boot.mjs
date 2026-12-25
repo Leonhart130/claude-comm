@@ -1517,7 +1517,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// ITS SETTINGS, by config.mjs's table: one fault in "teams" is no team, a misspelt "caps" refuses every launch there, a misspelt "reopen" is a
 		// Monday lost. A file that cannot be read is `comm who`'s to say, below, and the watch's refusals have their own words in this row (A198).
 		const configWrong = (() => {
-			if (!allFaults) return ["its settings were NOT judged: bin/config.mjs of this repo did not load"]
+			if (!allFaults) return ["its settings were NOT judged: bin/comm.mjs or bin/config.mjs of this repo did not load"]
 			let c
 			try { c = loadConfig(p) } catch { return [] }
 			return allFaults(c).filter((f) => f.refuses !== "watch").map((f) => f.says)

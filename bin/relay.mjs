@@ -80,7 +80,6 @@ import { spawnSync, spawn } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import { fileURLToPath } from "node:url"
 import { findRoot, loadConfig } from "./comm.mjs"
-import { sayFault } from "./config.mjs"
 
 // --help: this header's usage lines and NOTHING else - no window, no mail, no write (A92). The field's .comm/README.md is
 // generated from the same lines, so the two cannot disagree (the owner, 2026-10-24: docs every user can trust are current).
@@ -890,7 +889,8 @@ const guards = [...all("--guard"), ...confGuards, ...declGuard]
 const cfgFile = join(root, ".comm", "config.json")
 if (!say || !say.trim()) die(`no first prompt for '${agent}': pass --say "<what the fresh session is told first>", or add it once to ${cfgFile}:\n` +
 	`    "relay": {"${agent}": "${agent === (cfg.leader || "leader") ? "hey leader expert" : "<the sentence that resumes this agent's work>"}"}`)
-const sayBad = sayFault(say)
+// loaded here, at the arming alone: the reaper and the keeper start with nobody reading them, and need nothing of it
+const sayBad = (await import("./config.mjs")).sayFault(say)
 if (sayBad) die(sayBad)
 if (!guards.length) die(`no guard: pass --guard "<a command that exits 0 only when your handoff is written>" (repeatable), or add\n` +
 	`    "relay": {"${agent}": {"say": ${JSON.stringify(say)}, "guard": "<cmd>"}}  to ${cfgFile}\n` +

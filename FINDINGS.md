@@ -7136,7 +7136,8 @@ the command `config.mjs` say that list. Moved with no refusal, order or word cha
 **What its first writing had wrong**, found by its adversarial check (`exchange/sorting/CHECK-cut-2b.md`), all of it in the NEW rows:
 - 🔴 **It printed what an entry holds.** `"launch": {"<agent that left>": {"env": {"<X>_TOKEN": "..."}}}` put the token in each agent's
   context at each start; so did a misspelt `"lanch"`. A sentence made for the one who edits the file had gained every agent as a reader.
-  Now an entry nobody reads is named, never shown, and a value is shown only for a key that has no room for a token.
+  Now an entry nobody reads is named, never shown; so is what a list or an object holds, wherever it stands; a short text is shown for the
+  keys that hold a number, a name or a path. A name in `"env"` written `X=<token>` and `--print=<token>` in `"args"` are cut at their `=`.
 - **"no fault" on a config that stops all mail**: a `"leader"` misspelt, missing or no text. It has a row.
 - `"relay" "*"` holds a threshold and nothing else: a bad handoff there was said to refuse a relay that never reads it.
 - A newline in a name of the file was a line of its own in an agent's context: flattened once, in `allFaults`.
@@ -7144,7 +7145,8 @@ the command `config.mjs` say that list. Moved with no refusal, order or word cha
 
 **Not held:** the bus, `relay-due.mjs` and `wake.mjs` read `"teams"`, `"at"`, `"box"`, `"freshRestart"` and `"notify"` for themselves (the hook
 path loads no table); A198 compares three of them with their rows. A validator written back elsewhere is found by its name only.
-`--file` on a FIFO waits. Old sentences (`"caps"`, `"usage"`, `"reopen"`) still show the value they refuse.
+`--file` on a FIFO waits. Two texts of Node's own pass a few characters of the file: JSON's error (about ten, a quote forgotten in front of a
+value) and a bad regex of a `"handoff"`, quoted whole.
 
 ## `#config-unread` — one stray comma in `.comm/config.json` stopped a project's mail, and nobody was told (2026-12-25)
 

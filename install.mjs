@@ -945,8 +945,8 @@ function REFERENCE(here) {
 		"One JSON file at the project root. Two keys make the project, and the installer writes them: `\"leader\"`, the",
 		"leader's name, and `\"agents\"`, each agent's name to its folder from the root (`install.mjs <root> --add-agent",
 		"<name>=<dir>` adds one). Every other key is read by ONE tool, which documents it in its own header - listed here",
-		"from that code. A key no tool reads does nothing, and is said at each start; one that begins with `//` or `_` is a comment, and",
-		"is not. Each is read when it is used, so most take effect without an install;",
+		"from that code. A key no tool reads does nothing, and is said at each start; at the top, one that begins with `//` or `_`",
+		"is a comment, and is not. Each is read when it is used, so most take effect without an install;",
 		"the ones that change `.claude/settings.json` say \"re-run install.mjs\".", "",
 		...CLI_TOOLS.flatMap((t) => { const ls = settingLines(readFileSync(join(here, "bin", `${t}.mjs`), "utf8")); return ls.length ? [`**${t}**`, "", "```", ...ls, "```", ""] : [] })].join("\n")
 }

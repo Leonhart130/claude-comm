@@ -18428,9 +18428,10 @@ console.log(JSON.stringify(out))
 		reopen: [reopen({ ...D, model: "gpt" }), reopen(D), /^"reopen" "app" "model" is not a model name: "gpt"$/, "reopen"],
 		reopenTiming: [{ reopenTiming: { startMs: "1" } }, { reopenTiming: { startMs: 1 } }, /^"reopenTiming" "startMs": only /],
 		gather: [reopen({ ...D, gatherMs: "20m" }), reopen({ ...D, gatherMs: 600000 }), /"gatherMs" must be .*, it is "20m": it opens at once$/],
-		usage: [{ usage: { week: "90" } }, { usage: { week: 90 } }, /^"usage" "week" must be a number, it is "90"$/, "reopen"],
+		usage: [{ usage: { week: "90" } }, { usage: { week: 90 } }, /^"usage" "week" must be a number, it is "90"$/],
 		usageRefusing: [{ usage: { ...TH, refuse: true, week: "90" } }, { usage: { ...TH, refuse: true, week: 90 } }, /^"usage" "week" must be a number, it is "90"$/, "launch"],
-		usageName: [{ usage: { agents: { ghost: { week: 1 } } } }, { usage: { agents: { app: { week: 1 } } } }, /names 'ghost', who is not on this project's roster$/, "reopen"],
+		usageName: [{ usage: { agents: { ghost: { week: 1 } } } }, { usage: { agents: { app: { week: 1 } } } }, /names 'ghost', who is not on this project's roster$/],
+		usageForReopen: [{ ...reopen(D), usage: { ...TH, week: "90" } }, { ...reopen(D), usage: { ...TH, week: 90 } }, /^"usage" "week" must be a number, it is "90"$/, "reopen"],
 		handoff: [relay({ handoff: { fil: "x" } }), relay({ handoff: { file: "x" } }), /^"relay" "app" "handoff" cannot be checked, so that agent's relay will refuse: unknown key "fil"/, "relay"],
 		relayShape: [{ relay: 7 }, { relay: {} }, /^"relay" is 7, not an object: no agent gets/],
 		relayNobody: [{ relay: { ap: { at: 1 } } }, { relay: { app: { at: 1 } } }, /^"relay" "ap": not on the roster, so nothing reads it/],
@@ -18456,7 +18457,7 @@ console.log(JSON.stringify(out))
 		freshName: [{ freshRestart: ["ap"] }, { freshRestart: ["app"] }, /^"freshRestart" names "ap", who is not on the roster/],
 		freshLeader: [{ freshRestart: ["leader"] }, { freshRestart: ["app"] }, /^"freshRestart" names "leader", a leader, who is never restarted fresh$/],
 		notify: [{ notify: "x" }, { notify: ["x"] }, /^"notify" is text, not a list .*told by notify-send$/],
-		notifyEmpty: [{ notify: [] }, { notify: ["x"] }, /^"notify" is an empty list .*told by notify-send$/],
+		notifyEmpty: [{ notify: [] }, { notify: ["x"] }, /^"notify" is an empty list, .*told by notify-send$/],
 		notifyItem: [{ notify: ["x", 3] }, { notify: ["x", "3"] }, /^"notify" holds 3, which is not text/],
 		boxShape: [{ box: 7 }, { box: {} }, /^"box" is 7, not an object: the three defaults hold$/],
 		boxKey: [{ box: { retryms: 1 } }, { box: { retryMs: 1 } }, /^"box" has "retryms": only /],
@@ -18473,7 +18474,8 @@ console.log(JSON.stringify(out))
 	ok198.andItsRepairedTwinIsClean = rowGood.length === 0
 	// WHAT AN ENTRY HOLDS IS NEVER SHOWN where it may be a token (B1 of the check, 12-25): each of these is said, without it. Its control: "at" shows its value
 	const T = "123:SECRET", hide = [{ launch: { ap: { env: { X: T } } } }, { lanch: { app: { env: { X: T } } } }, { token: T }, { launch: T }, { launch: { app: { args: T } } }, { launch: { app: { args: ["--x", [T]] } } }, { launch: { app: { env: T } } }, { launch: { app: { env: { X: [T] } } } },
-		{ relay: T }, { relay: { ap: { say: T } } }, { relay: { "*": T } }, relay({ tok: T }), relay({ guard: { c: T } }), relay({ say: `${T}\n` }), relay({ say: [T] }), { notify: T }, { notify: [{ c: T }] }, { box: T }, { box: { k: T } }]
+		{ relay: T }, { relay: { ap: { say: T } } }, { relay: { "*": T } }, relay({ tok: T }), relay({ guard: { c: T } }), relay({ say: `${T}\n` }), relay({ say: [T] }), { notify: T }, { notify: [{ c: T }] }, { box: T }, { box: { k: T } },
+			{ launch: { app: { env: { [`X=${T}`]: "" } } } }, { launch: { app: { args: [`--print=${T}`] } } }, { launch: { app: { args: [`--permission-mode=${T}`] } } }, { watch: { note: { X: T } } }, { watch: { letters: [T, 3] } }, { caps: { windows: { X: T } } }, { usage: { week: { X: T } } }, reopen({ ...D, model: { X: T } }), reopen({ ...D, now: { X: T } })]
 	const shown = hide.flatMap((c, i) => { const r = cmd198(c); return r.status === 1 && !r.lines.join().includes("SECRET") ? [] : [i] })
 	ok198.whatAnEntryHoldsIsNotShown = shown.length === 0 && cmd198(relay({ at: T })).lines.join().includes(T)
 	ok198.aLongValueIsCut = cmd198(relay({ at: "9".repeat(5000) })).lines[0].length < 300
@@ -18482,7 +18484,7 @@ console.log(JSON.stringify(out))
 	ok198.aRowThatThrowsIsSaid = says(cmd198({ teams: { app: [{ toString: 1, valueOf: 1 }] } }), /^"teams" could not be judged \(/)
 	// the tools that read a key for themselves (config.mjs's header) agree with its row on what is a bad value
 	const due198 = await import(pathToFileURL(join(PKG, "bin", "relay-due.mjs")).href), wake198 = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href)
-	const readers = [["at", ["250k", -1, 0, 1, null, [5], 1e9], (v) => relay({ at: v }), (c, v) => v === 0 || due198.thresholdOf(c, "app") === v],
+	const readers = [["at", ["250k", -1, 0, 1, null, [5], 1e9], (v) => relay({ at: v }), (c, v) => v === 0 || v !== null && due198.thresholdOf(c, "app") === v],
 		["box", ["1", -1, 0, 1, null], (v) => ({ box: { maxMs: v } }), (c, v) => wake198.boxRules(c).maxMs === v],
 		["freshRestart", [["app"], ["ap"], "app", [7], ["leader"]], (v) => ({ freshRestart: v }), (c, v) => [].concat(v).every((a) => wake198.freshDecision(a, c, { state: "idle" }).opted && !/a leader/.test(wake198.freshDecision(a, c, { state: "idle" }).why) && !!cfg198({}).agents[a])]]
 	const apart = readers.flatMap(([k, values, make, taken]) => values.filter((v) => clean(cmd198(make(v))) !== taken(cfg198(make(v)), v)).map((v) => `${k}=${JSON.stringify(v)}`))
