@@ -1413,7 +1413,7 @@ const POINTER_SOURCES = (() => {
 // OPEN for them now (both ways); and, under a team that does not link them, one saying a chief opened it this minute (the old
 // "opener" clause let that chief ring both). A faulty `"teams"` is a star and the refusal says so with its first fault.
 // WHAT THE REFUSAL ADVISES FOLLOWS THE CONFIG: the example only where there is no `"teams"` (pasted beside one, it drops every other
-// team without a word); a chief is sent to the other team's chief. And inside a team: a `nudge` by default, and `comm log` names both.
+// team without a word); a chief is sent to the RECIPIENT's chief (three chiefs, so "any other" is red), to the leader when it has none. And inside a team: a `nudge` by default, and `comm log` names both.
 // FINDINGS.md#pairs
 {
 	const r102 = mkdtempSync(join(tmpdir(), "comm-attack-nopair-"))
@@ -1452,9 +1452,10 @@ const POINTER_SOURCES = (() => {
 	writeFileSync(PJ, record("c"))
 	const openerRecord = refused("c", "b")
 	const noLinkUnderTeams = said(comm("a", "send", "b", "--ref", "FIX.md"))
+	const chiefToNobodys = said(comm("c", "send", "b", "--ref", "FIX.md"))   // b is in no team: the leader
 	const kept = readFileSync(PJ, "utf8").includes('"opened_by":"c"')
 	rmSync(PJ)
-	setCfg({ a: ["b"], c: ["d"] })                            // two chiefs: c->b goes through a, whom c may write to
+	setCfg({ d: ["c"], a: ["b"], c: ["d"] })                            // c->b goes through a, b's chief, whom c may write to; d is a chief too, and no way to b
 	const chiefToOther = said(comm("c", "send", "b", "--ref", "FIX.md")), chiefToChief = lands("c", "a")
 	setCfg({ c: ["nobody"] })
 	const faulty = said(comm("a", "send", "b", "--ref", "FIX.md"))
@@ -1472,7 +1473,7 @@ const POINTER_SOURCES = (() => {
 		openPairsJsonOpensNothing: openOnDisk,
 		openerRecordOpensNothing: openerRecord,
 		underTeamsSaysWhatToDo: /No team links you two\./.test(noLinkUnderTeams) && way(noLinkUnderTeams, "c", "link you in"),
-		aChiefGoesThroughTheOther: way(chiefToOther, "a", "link you in") && chiefToChief,
+		aChiefGoesThroughTheOther: way(chiefToOther, "a", "link you in") && chiefToChief && way(chiefToNobodys, "leader", "link you in"),
 		oldFileKept: kept,
 		faultyTeamsSaidIgnored: /"teams" is IGNORED: 'nobody' cannot be in the team of 'c'\./.test(faulty) && way(faulty, "leader", "correct"),
 	}
