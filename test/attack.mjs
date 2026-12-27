@@ -20345,7 +20345,7 @@ log("start")
 // the first checks wait for each other (2 s at most), then a moment more: three lanes are seen together, and a fourth would be
 if (kind === "check" && process.env.STAND_MEET) { for (let i = 0; i < 200 && (readFileSync(LOG, "utf8").match(/^start \\S+ check$/gm) || []).length < 3; i++) nap(10); nap(250) }
 else if (process.env.STAND_MEET) nap(150)   // no child is over before a second one of its project could be seen beside it
-if (how === "hang") nap(6_500)   // past the 5 s limit; left alone it answers: a longer limit would show in the row
+if (how === "hang") { process.on("SIGTERM", () => {}); nap(6_500) }   // past the 5 s limit and deaf to its signal: it answers in the end, and its row must still say "did not answer"
 {
 	if (how === "move") renameSync(join(dir, ".comm", "inbox", "e1", "m.json"), join(dir, "moved.json"))
 	log("end")
@@ -20395,6 +20395,7 @@ if (how === "hang") nap(6_500)   // past the 5 s limit; left alone it answers: a
 	for (let i = 0; i < N; i++) writeFileSync(join(G, `p${i}`, "stand.json"), JSON.stringify(BAD[i] || {}))
 	const lt = join(G, "p6", ".comm", "inbox", "e1", "m.json"), th = new Date(Date.now() - 3 * 86400_000); writeFileSync(lt, JSON.stringify({ to_state: null })); utimesSync(lt, th, th)
 	const twin = new Promise((ok) => { let o = ""; const c = spawn(process.execPath, [join(K, "bin", "boot-serial.mjs"), "--json", "--fast", "--root", K, "--field", G], { stdio: ["ignore", "pipe", "ignore"], timeout: 90_000, killSignal: "SIGKILL" })
+		c.on("error", () => ok({ rows: [], said: "", lines: [] }))   // refused: the arm says BLIND, the suite goes on
 		c.stdout.on("data", (d) => { o += d }); c.on("close", () => { let rows = []; try { rows = JSON.parse(o).rows.filter((w) => w.label.startsWith("field")) } catch {} ok({ rows, said: JSON.stringify(rows), lines: [] }) }) })
 	const both = (how, env) => { state(how); const a = boot("boot.mjs", { ...env, STAND_MEET: "1" }); state(how); const s = boot("boot-serial.mjs", env); return { a, s } }
 	const text = (run, i) => String(run.rows.find((w) => w.label === `field:p${i}`)?.text ?? "NO ROW")
