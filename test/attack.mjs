@@ -19580,7 +19580,9 @@ const lineKit = (name) => {
 		w.put("n.json", mail({ from: `x${LINE} from` })); w.put("o.json", mail({ from: "Mon Projet", kind: "done", id: "2026-01-01T00-00-00-000Z-def456" }))
 		writeFileSync(join(w.r, ".comm", "log.jsonl"), "null\n" + JSON.stringify(mail({ from: "app", kind: "blocked", ts: `9999${LINE} ts` })) + "\n")
 		const node = (...a) => spawnSync(process.execPath, a, { cwd: w.r, encoding: "utf8", timeout: 20_000 })
-		const board = node(join(bin, "team.mjs"), "--board"), asks = node("--input-type=module", "-e", `const { asksFor } = await import(${JSON.stringify(pathToFileURL(join(bin, "team.mjs")).href)}); console.log(asksFor(${JSON.stringify(w.r)}, "app").map((m) => m.from).sort().join("|"))`)
+		const board = node(join(bin, "team.mjs"), "--board")
+		spawnSync("mkfifo", [join(w.r, ".comm", "inbox", "app", "z.json")])   // the first one is gone: the board asked `who`, which moves it
+		const asks = node("--input-type=module", "-e", `const { asksFor } = await import(${JSON.stringify(pathToFileURL(join(bin, "team.mjs")).href)}); console.log(asksFor(${JSON.stringify(w.r)}, "app").map((m) => m.from).sort().join("|"))`)
 		want("teamBoard", board.status === 0 && !forged(board.stdout) && /done \S+ \S+ → \(bad name\): R\.md FORGED: ref/.test(board.stdout) && /\nMon Projet · [^\n]*\n +done /.test(board.stdout), `${board.status} ${board.stdout} ${board.stderr}`)
 		want("teamAsksFor", asks.status === 0 && asks.stdout === "(bad name)|Mon Projet|app\n", `${asks.status} ${asks.stdout} ${asks.stderr}`)
 	}
