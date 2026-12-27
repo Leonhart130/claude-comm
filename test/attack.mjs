@@ -19425,15 +19425,25 @@ const lineKit = (name) => {
 		const lines = () => text(told).split("\n").filter(Boolean)
 		fresh({ app: "codx" }, { notify: NOTIFY })
 		const dry = ringNow("app", wk, { dryRun: true }), after = lines().length, first = ringNow(), second = ringNow(), once = lines().length
-		configure(BY.claude, { notify: NOTIFY }); ringNow(); configure({ app: "codx" }, { notify: NOTIFY }); ringNow()
+		configure({ app: "codz" }, { notify: NOTIFY }); ringNow(); ringNow(); const another = lines().length
+		configure(BY.claude, { notify: NOTIFY }); ringNow(); configure({ app: "codz" }, { notify: NOTIFY }); ringNow()
 		leg("wakeTypesNothingForWhatCannotBeRead", !first.sent && !second.sent && first.keys + second.keys + dry.keys === 0 && first.why === `not rung: 'app' has a "program" in .comm/config.json that cannot be read, so nothing was typed into its window`, [first, second, dry])
-		leg("theOwnerIsToldOncePerValue", after === 0 && once === 1 && lines().length === 2 && /p \/ app : son "program" .* est illisible/.test(lines()[0] || ""), [after, once, lines()])
+		leg("theOwnerIsToldOncePerValue", after === 0 && once === 1 && another === 2 && lines().length === 3 && /p \/ app : son "program" .* est illisible/.test(lines()[0] || ""), [after, once, another, lines()])
 		// the same ring from a bus that has no registry: claude only with no key at all
 		const bare = join(k.T, "noreg")
 		cpSync(join(PKG, "bin"), bare, { recursive: true }); rmSync(join(bare, "session-registry.mjs"))
 		const wk0 = await import(pathToFileURL(join(bare, "wake.mjs")).href)
 		fresh(undefined); const old = ringNow("app", wk0); fresh(BY.claude, { notify: NOTIFY }); const keyed = ringNow("app", wk0)
 		leg("aBusWithoutTheRegistryRingsOnlyWithNoKey", old.sent && old.keys === 2 && !keyed.sent && keyed.keys === 0, [old, keyed])
+		// and from a bus whose registry is older than the key: it loads, and has no programFor
+		const older = join(k.T, "oldreg")
+		cpSync(join(PKG, "bin"), older, { recursive: true })
+		const now208 = readFileSync(tool("session-registry.mjs"), "utf8"), then208 = now208.replace("export function programFor(", "function programFor0(")
+		writeFileSync(join(older, "session-registry.mjs"), then208)
+		const wk1 = await import(pathToFileURL(join(older, "wake.mjs")).href)
+		const ringOld = () => { try { return ringNow("app", wk1) } catch (e) { return { threw: String(e && e.message) } } }
+		fresh(undefined); const o3 = ringOld(); fresh(BY.claude, { notify: NOTIFY }); const k3 = ringOld()
+		leg("aBusWithAnOlderRegistryRingsOnlyWithNoKey", then208 !== now208 && o3.sent && o3.keys === 2 && k3.sent === false && k3.keys === 0, [o3, k3])
 
 		// wake.mjs as a program, and the ring it leaves looking: a project with its bus, a live claude stand-in in the agent's folder
 		const withBus = (program, more) => { fresh(program, more); cpSync(join(PKG, "bin"), join(P, ".comm", "bin"), { recursive: true }); return sleeper("app") }
@@ -19534,6 +19544,9 @@ const lineKit = (name) => {
 		const b1 = await belled(BY.codex), b2 = await belled(BY.claude), b3 = await belled({ app: "codx" }), b4 = await belled(BY.codex, "exp")
 		leg("thePeerBellDoesNotRingCodex", b1.code === 3 && b1.said.includes("it runs on codex") && b1.said.includes("The file is written and waits") && [b2, b4].every((b) => b.code === 3 && b.said.includes("is not running")), [b1, b2, b4])
 		leg("norWhatCannotBeRead", b3.code === 3 && b3.said.includes(`its "program" in ${P}'s .comm/config.json cannot be read`), b3)
+		fresh(BY.claude); writeFileSync(join(P, ".comm", "config.json"), "{")
+		const b5 = await bell(["--peer", "peer", "--exchange", X, "--ref", join(X, "peer", "out", "a.md"), "--project", P, "--agent", "app"], { who: () => ({ agents: { app: { pids: [] } } }) })
+		leg("aPeersConfigNobodyCanReadChangesNothing", b5.code === 3 && b5.out.includes("is not running"), b5)
 
 		// install.mjs: no statusLine is asked for a codex agent
 		const unfed = (program) => { fresh(program, { usage: { week: 93 } }, false); const r = k.install(PKG, P); return (r.stdout.match(/no session of their own feeds: (.*) - /) || [])[1] || r.stderr }
@@ -19590,6 +19603,8 @@ const lineKit = (name) => {
 		const late = relayLate(BY.codex), lateControl = relayLate(null)
 		leg("aKeyWrittenWhileARelayWaitsStopsItsClear", !!ksock && late.armed && late.relayed === false && late.typed === "" && late.refused === `"program" in .comm/config.json no longer says 'app' runs on claude - nothing was typed`, [ksock, late])
 		leg("thatRelayWorldDoesRelay", !!ksock && lateControl.relayed === true && lateControl.typed === "/clear\rgo 208\r", [ksock, lateControl])
+		const lateU = relayLate({ app: "codx" })
+		leg("aValueNobodyCanReadWrittenWhileARelayWaitsStopsItsClear", !!ksock && lateU.armed && lateU.relayed === false && lateU.typed === "" && /no longer says 'app' runs on claude/.test(lateU.refused), [ksock, lateU])
 
 		// THE REPAIR (REVIEW-29 S2): every session idle, the ring refused for a value nobody can read, the key repaired - nothing else runs, and the
 		// window is rung. wake.mjs as a sender's hook runs it, the watcher it leaves, the window of the stand-in above. Codex: no watcher, no ring
@@ -19615,6 +19630,27 @@ const lineKit = (name) => {
 		leg("aRefusedRingOfWhatCannotBeReadRingsOnceRepaired", !!ksock && rep.left && rep.before === "" && /^\[claude-comm\][^\r]*\r$/.test(rep.typed) && rep.told === 1, [ksock, rep])
 		leg("aRefusedRingForCodexLeavesNobodyLooking", !!ksock && !repC.left && repC.typed === "", [ksock, repC])
 
+		// the config unreadable at ONE of the watcher's looks (half written) is no unreadable "program": nothing said of it, the ring goes.
+		// The bus here is this check's: its first answer leaves the file broken for the look that follows, its next one mends it
+		{
+			const box = { retryMs: 100, notifyAfterMs: 600_000, maxMs: 4000 }, cfgFile = join(P, ".comm", "config.json"), seen = join(k.T, "asked-once")
+			fresh(BY.claude, { box, notify: NOTIFY }); mkdirSync(join(P, ".comm", "bin"), { recursive: true }); rmSync(seen, { force: true })
+			const good = readFileSync(cfgFile, "utf8"), tx = join(k.T, "tx-n4.jsonl")
+			writeFileSync(tx, "")
+			const { session: pid } = inSession("app", ["true"], { tx, stay: true })
+			writeFileSync(join(P, ".comm", "bin", "comm.mjs"), `import { existsSync, writeFileSync } from "node:fs"\n` +
+				`const first = !existsSync(${JSON.stringify(seen)}); writeFileSync(${JSON.stringify(seen)}, "")\n` +
+				`writeFileSync(${JSON.stringify(cfgFile)}, first ? "{" : ${JSON.stringify(good)})\n` +
+				`process.stdout.write(JSON.stringify({ agents: { app: { pending: 1, pids: [${pid}] } } }))\n`)
+			const keys = join(k.T, "keys")
+			writeFileSync(join(k.T, "win.json"), JSON.stringify({ sock: ksock, pid, reg: join(k.env.CLAUDE_COMM_RUNTIME, "claude-comm", "sessions", `${pid}.json`), line: "" }))
+			rmSync(keys, { force: true })
+			const r = spawnSync(process.execPath, [tool("wake.mjs"), "--root", P, "--agent", "app", "--until-rung"], { cwd: P, env: { ...k.env, PATH: `${join(k.T, "fakebin")}${delimiter}${k.env.PATH}` }, encoding: "utf8", timeout: 20_000 })
+			const got = { code: r.status, asked: existsSync(seen), typed: text(keys), told: lines() }
+			try { process.kill(pid, "SIGKILL") } catch {}
+			leg("aConfigUnreadableAtOneLookIsNoUnreadableProgram", !!ksock && got.asked && got.typed.includes("\r") && got.told.every((l) => !l.includes("est illisible")), got)
+		}
+
 		// THE TYPO: it stops what could open the wrong program, and is only said elsewhere
 		const typo = (program) => { fresh(program, REOPEN); const l = run([...LAUNCH("app"), "--print"]), o = run([tool("reopen.mjs"), "app", "--root", P, "--dry-run"]), c = run([tool("config.mjs")]); return { l, o, c } }
 		for (const [name, program, re] of [["typoInAName", { ap: "codex" }, /"program" "ap": not on the roster, so an agent with no entry of its own/], ["typoInAValue", { app: "codx" }, /"program" "app" is "codx", not "claude" or "codex"/],
@@ -19639,7 +19675,7 @@ const lineKit = (name) => {
 		})
 		leg("aNameOffTheRosterStopsOnlyWhatItCouldStandFor", offGot.every((x) => x.ok), offGot.filter((x) => !x.ok))
 		const typed = ring({ app: "codx" }), judged = judge({ app: "codx" })
-		leg("aTypoStopsWakesTypingAndUsageStillJudges", !typed.sent && typed.keys === 0 && !judged.ok, [typed, judged])
+		leg("aTypoStopsWakesTypingAndUsageStillJudges", !typed.sent && typed.keys === 0 && !judged.ok && /\[claude-comm\] usage: /.test(judged.check), [typed, judged])
 
 		// the one function, its default and its "*"
 		const TABLE = [[undefined, "claude"], [{}, "claude"], [{ "*": "codex" }, "codex"], [{ "*": "codex", app: "claude" }, "claude"], [{ app: "codex" }, "codex"], [{ exp: "codex" }, "claude"],
