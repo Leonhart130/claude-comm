@@ -20295,12 +20295,12 @@ for (let i = 0; i < Number(turns); i++) {
 	// a plain name typed as printed is that folder; an odd one is on one line, and typed it is never the folder BESIDE it that its `?` or `*` would match, and runs nothing
 	{
 		const shown = (name) => {
-			const w = made(); w.put(join(w.sc, name, "g"), 2.25); mkdirSync(join(w.sc, "a b"))
+			const w = made(); w.put(join(w.sc, name, "g"), 2.25); for (const d of ["a", "a b"]) mkdirSync(join(w.sc, d), { recursive: true })
 			const x = w.said({ limit: 1 }), most = x?.text.match(/ - most: (.+) \(\d+ MB\)$/)?.[1] ?? ""
 			return { x, most, typed: typedAs(most, w.r) }
 		}
-		const plain = shown("a-b_1.x+y"), odd = [shown("a\nb"), shown("a*"), shown("a'b"), shown("a$(echo RAN >&2)")]
-		want("pathNamesNoOther", plain.x?.level === 2 && plain.typed === "DIR\n" && odd.every((o) => o.x?.level === 2 && !o.x.text.includes("\n") && o.most !== "" && o.typed === ""), JSON.stringify([plain, ...odd].map((o) => [o.most, o.typed])))
+		const plain = shown("a-b_1.x+y"), odd = [shown("a\nb"), shown("a*"), shown("a'b"), shown("a$(echo RAN >&2)"), shown("a b"), shown("a;b"), shown("a{b,c}"), shown("n".repeat(200))]
+		want("pathNamesNoOther", plain.x?.level === 2 && plain.typed === "DIR\n" && odd.every((o) => o.x?.level === 2 && !o.x.text.includes("\n") && /^'[^']{1,73}'$/.test(o.most) && o.typed === ""), JSON.stringify([plain, ...odd].map((o) => [o.most, o.typed])))
 	}
 	// the call boot makes: the two places, the row's name, nothing of the limit changed, and no row when there is none
 	{
