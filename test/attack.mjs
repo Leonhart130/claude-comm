@@ -8928,8 +8928,8 @@ process.exit(0)
 	// with a run stamped line by line: A122 at 435.8 s, then still spawning reopen.mjs in this fixture at 90 and 180 s of silence). Each
 	// leg landing now prints one neutral line - no ✓ or ✗, which boot counts - so the ceiling measures a leg, not the arm; a leg that
 	// hangs is still silent. A `set` trap only: every read (the check's values and entries, their order, a leg's own) is the object's.
-	// Every part's legs print under `· A132`: that exact text, once, is what the stamping of exchange/bench-12-24/run-par.sh finds.
-	const legs132 = () => new Proxy({}, { set(t, k, v) { t[k] = v; console.log(`    · A132 ${String(k)}`); return true } })
+	// A leg prints under ITS part's name; that text, once, is what the stamping of exchange/bench-12-24/run-par.sh finds.
+	const legs132 = (part) => new Proxy({}, { set(t, k, v) { t[k] = v; console.log(`    · ${part} ${String(k)}`); return true } })
 	const setup132 = async (part) => {
 		// in a folder of their own: a hook PATH without the fake kitten must still reach them
 		const SDBIN = join(FK, "sdbin"); mkdirSync(SDBIN, { recursive: true })
@@ -9087,7 +9087,7 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 
 	// PART 1 of 4, rounds 1-2 (its number is the one bin/reopen.mjs and bin/config.mjs name: "only the bench" and the two copied tests are here)
 	{
-		const ok132 = legs132()
+		const ok132 = legs132("A132")
 		const info132 = {} // readings printed after A132's detail and never in its verdict (the S3 order, 12-08: Node's readdirSync sorts by bytes, so it is the pid strings')
 		let end132 = () => {}, threw132 = null
 		try {
@@ -9411,7 +9411,7 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 
 	// PART 2 of 4, rounds 3-4
 	{
-		const ok132 = legs132()
+		const ok132 = legs132("A205")
 		let end132 = () => {}, threw132 = null
 		try {
 			const { endGuards132, plantedLock132, reset3, capsOkC, GW, fireG, sdCalls, unarmed, holdLock, LLOCK, waitFor, bg, envG, ALOCK, capsFullC, unitArgv, unitEnvOf, dropLock, first, flag, reopenOf, bells, runOf, refusedMd, act, hm, G, readingX, tag132, backdate, writeRec, usageFile, RDIR, UENV, sdCtl } = await setup132("A205")
@@ -9656,7 +9656,7 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 
 	// PART 3 of 4, round 4's last finding (F12) and rounds 5-9
 	{
-		const ok132 = legs132()
+		const ok132 = legs132("A206")
 		let end132 = () => {}, threw132 = null
 		try {
 			const { endGuards132, plantedLock132, reset3, backdate, writeRec, holdLock, LLOCK, waitFor, bg, envG, ALOCK, dropLock, first, capsOkC, RDIR, reopenOf, UENV, sdCalls, flag, bells, runOf, act, sdCtl, SDBIN, capsFullC, sdArmed, isTry8, un8, fireG, firstTries, sent8, roWake, IB, hk8, lines, refusedMd, killRuns9, run9, try9, quiet9, h12, tail12, WK, promises9, why9 } = await setup132("A206")
@@ -10178,7 +10178,7 @@ syncBuiltinESMExports()
 
 	// PART 4 of 4, rounds 10-15
 	{
-		const ok132 = legs132()
+		const ok132 = legs132("A207")
 		let end132 = () => {}, threw132 = null
 		try {
 			const { endGuards132, plantedLock132, sdArmed, try9, act, reopenOf, first, runOf, reset3, capsFullC, backdate, RDIR, UENV, sent8, firstTries, killRuns9, quiet9, WK, fireG, sdCtl, envG, ALOCK, promises9, writeRec, run9, h12, tag132, SDBIN, flag, IB, un8, unitEnvOf, lines, sdCalls, tail12 } = await setup132("A207")
