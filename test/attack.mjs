@@ -19523,7 +19523,7 @@ for (let i = 0; i < Number(turns); i++) {
 			if (late) { until(() => existsSync(join(P, ".comm", "wake", "trying", "app.json")), 10_000); configure(program, { box, notify: NOTIFY }) }
 			const code = await ended
 			clearTimeout(stop); c.kill("SIGKILL")
-			return { code, gaveUp: lines().filter((l) => l.includes("s'arrête")).length, asked: lines().filter((l) => l.includes("est illisible")).length, keys: calls(/send-text|send-key/) }
+			return { code, gaveUp: lines().filter((l) => l.includes("s'arrête")).length, asked: lines().filter((l) => l.includes("aucune cloche")).length, last: lines().find((l) => l.includes("s'arrête")), keys: calls(/send-text|send-key/) }
 		}
 		for (const [name, late] of [["aRingLeftLooking", false], ["aKeyWrittenWhileItLooks", true]]) {
 			const a = await untilRung(BY.codex, late), b = await untilRung(BY.claude, late)
@@ -19532,6 +19532,8 @@ for (let i = 0; i < Number(turns); i++) {
 		// a value nobody can read does not end it: it looks until its own end, types nothing, and the owner hears of the value once
 		const u = await untilRung({ app: "codx" })
 		leg("aRingLeftLookingStaysForWhatCannotBeRead", u.code === 0 && u.gaveUp === 1 && u.asked === 1 && u.keys === 0, u)
+		// and that last notice is the owner's language to its end, as for every refusal it quotes
+		leg("theLastNoticeOfWhatCannotBeReadIsFrenchToItsEnd", /^p \/ app : la surveillance de sa sonnette s'arrête après \d+ min, le courrier attend toujours : son "program" dans \.comm\/config\.json est illisible \(node \.comm\/bin\/config\.mjs dit pourquoi\)$/.test(u.last || ""), u.last)
 
 		// usage.mjs: the week past its threshold - the gate that refuses, and the check after a tool call
 		const R208 = Math.round(Date.now() / 1000) + 86_400

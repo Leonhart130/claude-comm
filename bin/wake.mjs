@@ -104,11 +104,12 @@ try { programFor = (await import(new URL("session-registry.mjs", import.meta.url
  * whose exclusive create makes it tells. The marks of an agent go when its program is read well again (forgetProgram).
  */
 const markOf = (root, agent) => join(root, ".comm", "wake", "program", agent)
+const UNREAD_OWNER = `son "program" dans .comm/config.json est illisible (node .comm/bin/config.mjs dit pourquoi)`
 function tellProgram(root, cfg, agent, watcher) {
 	const mark = `${markOf(root, agent)}.${createHash("sha1").update(JSON.stringify(cfg.program)).digest("hex").slice(0, 8)}`
 	// no mark can be made here: a hook's ring tells all the same, a watcher would tell at every one of its looks
 	try { mkdirSync(dirname(mark), { recursive: true }); closeSync(openSync(mark, "wx")) } catch { if (existsSync(mark) || watcher) return }
-	notifyOwner(root, cfg, agent, `son "program" dans .comm/config.json est illisible (node .comm/bin/config.mjs dit pourquoi) : aucune cloche n'est tapée dans sa fenêtre, son courrier attend`)
+	notifyOwner(root, cfg, agent, `${UNREAD_OWNER} : aucune cloche n'est tapée dans sa fenêtre, son courrier attend`)
 }
 function forgetProgram(root, agent) {
 	const of = markOf(root, agent), mine = `${basename(of)}.`
@@ -1396,7 +1397,7 @@ export function wakeAgent(root, agent, pid, { dryRun = false, wins, turn = null,
 	if (program !== null && !dryRun) forgetProgram(root, agent)
 	if (program !== "claude") {
 		if (program === null && !dryRun) tellProgram(root, cfg, agent, watcher)
-		return { agent, pid, sent: false, program: program || "unreadable", why: program
+		return { agent, pid, sent: false, program: program || "unreadable", ...(program ? {} : { ownerWhy: UNREAD_OWNER }), why: program
 			? `not rung: '${agent}' runs on codex ("program" in .comm/config.json), which is not supported yet, so nothing was typed into its window`
 			: `not rung: '${agent}' has a "program" in .comm/config.json that cannot be read (node .comm/bin/config.mjs says why), so nothing was typed into its window` }
 	}
