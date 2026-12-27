@@ -664,9 +664,9 @@ function dispatch(root, cfg, me, cmd, rest) {
 				console.log(`     — pointing at content they have already read? The substance belongs in the file, not the note.`)
 			}
 			if (m.note !== sanitizeNote(arg(rest, "note"))) console.log(`  note was flattened/truncated to ${MAX_NOTE} chars — the substance belongs in ${m.ref}`)
-			const ring = `node "${join(dirname(fileURLToPath(import.meta.url)), "wake.mjs")}" --root "${root}" --agent ${to}`, run = `'${to}' is running (pid ${live?.map((l) => l.pid).join(", ")})`
+			const done = join(root, ".comm", "delivered"), ring = `node "${join(dirname(fileURLToPath(import.meta.url)), "wake.mjs")}" --root "${root}" --agent ${to}`, run = `'${to}' is running (pid ${live?.map((l) => l.pid).join(", ")})`
 			const at = Math.max(0, ...t.map((x) => x.at || 0)), ago = at ? `${Math.round((Date.now() - at) / 60000)} min ago` : "when unknown"
-			console.log(!live?.length ? `  '${to}' is NOT running — held in inbox, ${own(cfg.reopen, to) && m.kind !== "fyi" ? `"reopen" opens it ${((g) => Number.isInteger(g.gatherMs) && g.gatherMs > 0 && g.gatherMs <= 36e5 && !(Array.isArray(g.now) ? g.now : ["blocked"]).includes(m.kind) ? `within ${Math.ceil(g.gatherMs / 6e4)} min of` : "at")(cfg.reopen[to] || {})} this project's next hook` : "delivered when you next launch it"}.`
+			console.log(isLink(done) ? `  ⚠ ${linkSaid(done)} Mail waits.` : !live?.length ? `  '${to}' is NOT running — held in inbox, ${own(cfg.reopen, to) && m.kind !== "fyi" ? `"reopen" opens it ${((g) => Number.isInteger(g.gatherMs) && g.gatherMs > 0 && g.gatherMs <= 36e5 && !(Array.isArray(g.now) ? g.now : ["blocked"]).includes(m.kind) ? `within ${Math.ceil(g.gatherMs / 6e4)} min of` : "at")(cfg.reopen[to] || {})} this project's next hook` : "delivered when you next launch it"}.`
 				: turn === "busy" ? `  ${run} and BUSY — delivered when its current turn ends.`
 				: turn === "idle" ? `  ${run} but IDLE (its runtime's status, set ${ago}) — no turn is in progress, so none ends.\n` +
 					`  The doorbell tries after this Bash call and at each turn END here, only in a kitty window it can find: an answer never comes INSIDE your turn.\n` +
@@ -769,7 +769,7 @@ function dispatch(root, cfg, me, cmd, rest) {
 		}
 		case "who": {
 			// delivered/ a link: no count, so no ring for mail a Stop will not take. The body: bin/who.mjs.
-			renderWho(root, cfg, me, rest, { liveAgents, pending: (r, a) => (refuseLink(join(r, ".comm", "delivered")), pending(r, a)) })
+			renderWho(root, cfg, me, rest, { liveAgents, pending: (r, a) => { if (isLink(join(r, ".comm", "delivered"))) throw { code: "ELINK delivered/" }; return pending(r, a) } })
 			break
 		}
 		case "log": {

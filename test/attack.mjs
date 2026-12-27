@@ -19445,7 +19445,12 @@ const lineKit = (name) => {
 		if (linked) symlinkSync(join(w.r, "elsewhere"), at); else mkdirSync(at)
 		w.put("m.json", file)
 		const stop = w.hook("stop"), start = w.hook("session-start"), gone = dir === "delivered" ? w.comm("dismiss", "app", "--force") : null
-		if (linked && dir === "delivered") want("deliveredLinkedIsNotRung", /app .*unreadable \(ELINK\)/.test(w.comm("who").stdout), w.comm("who").stdout)
+		if (linked && dir === "delivered") {
+			const who = w.comm("who").stdout, send = w.comm("send", "app", "--ref", "R.md").stdout
+			want("whoNamesDelivered", /app .*unreadable \(ELINK delivered\/\)/.test(who), who)
+			want("sendNamesDelivered", send.includes(`⚠ ${JSON.stringify(at)} is a link`) && send.includes("Mail waits.") && !send.includes("delivered when you next launch"), send)
+			rmSync(join(w.r, ".comm", "inbox", "app", readdirSync(join(w.r, ".comm", "inbox", "app")).find((f) => f !== "m.json")))
+		}
 		if (linked) want(`${dir}Linked`, stop.status === 0 && stop.said === "" && start.said.includes(`FROM THE BUS: ${JSON.stringify(at)} is a link`) && !/message arrived/.test(start.said.replace(/\b0 message arrived/, ""))
 			&& w.ls("elsewhere") === "" && w.ls(".comm", "inbox", "app") === "m.json" && !w.rows().length && (!gone || gone.status === 1 && /is a link/.test(gone.stderr)), `exit ${stop.status}, ${stop.said} | ${start.said} | ${w.ls("elsewhere")} | ${gone?.stderr}`)
 		else want(`${dir}RealTakesIt`, stop.status === 0 && !/is a link/.test(stop.said) && w.ls(".comm", "inbox", "app") === "" && w.ls(".comm", dir) !== "", `${stop.said} | ${w.ls(".comm", dir)}`)
