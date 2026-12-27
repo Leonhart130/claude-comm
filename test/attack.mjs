@@ -19394,7 +19394,7 @@ const lineKit = (name) => {
 		const gathered = (program) => { fresh(program, GATHER); mailed("app", new Date().toISOString()); return run([tool("reopen.mjs"), "app", "--root", P, "--dry-run"]).stdout }
 		const g1 = gathered(BY.codex), g2 = gathered(BY.claude), g3 = gathered({ app: "codx" })
 		leg("reopenNoGatherForIt", g1 === `reopen app: would be refused: ${reopenS}\n` && /would open it at /.test(g2), [g1, g2])
-		const reopenU = `'app' was not reopened: its ${UNREAD}, and its mail waits in its inbox.`, unread = reopened({ app: "codx" }, "app")
+		const reopenU = `'app' was not reopened: its ${UNREAD} (node .comm/bin/config.mjs says why), and its mail waits in its inbox.`, unread = reopened({ app: "codx" }, "app")
 		leg("reopenNeitherGathersNorOpensWhatCannotBeRead", g3 === `reopen app: would be refused: ${reopenU}\n` && unread.refused === reopenU && unread.opened === 0, [g3, unread])
 
 		// relay.mjs, run inside a claude stand-in
@@ -19408,7 +19408,7 @@ const lineKit = (name) => {
 		const cancelled = [BY.codex, BY.claude].map((program) => relayOf(program, "app", ["--cancel"]).said)
 		leg("cancelIsAsForClaude", cancelled[0] === cancelled[1] && !/REFUSING/.test(cancelled[0]), cancelled)
 		const relayU = relayOf({ app: "codx" })
-		leg("relayRefusesWhatCannotBeRead", relayU.said === `2\n\nrelay: REFUSING to relay 'app': its ${UNREAD}, so nothing was armed or typed. Fix that line first.\n` && !relayU.record, relayU)
+		leg("relayRefusesWhatCannotBeRead", relayU.said === `2\n\nrelay: REFUSING to relay 'app': its ${UNREAD}, so nothing was armed or typed. Fix that line first: node .comm/bin/config.mjs names it.\n` && !relayU.record, relayU)
 
 		// wake.mjs where it types: the ring itself, its screen and its keys the arm's own
 		const wk = await lib("wake.mjs")
@@ -19427,7 +19427,7 @@ const lineKit = (name) => {
 		const dry = ringNow("app", wk, { dryRun: true }), after = lines().length, first = ringNow(), second = ringNow(), once = lines().length
 		configure({ app: "codz" }, { notify: NOTIFY }); ringNow(); ringNow(); const another = lines().length
 		configure(BY.claude, { notify: NOTIFY }); ringNow(); configure({ app: "codz" }, { notify: NOTIFY }); ringNow()
-		leg("wakeTypesNothingForWhatCannotBeRead", !first.sent && !second.sent && first.keys + second.keys + dry.keys === 0 && first.why === `not rung: 'app' has a "program" in .comm/config.json that cannot be read, so nothing was typed into its window`, [first, second, dry])
+		leg("wakeTypesNothingForWhatCannotBeRead", !first.sent && !second.sent && first.keys + second.keys + dry.keys === 0 && first.why === `not rung: 'app' has a "program" in .comm/config.json that cannot be read (node .comm/bin/config.mjs says why), so nothing was typed into its window`, [first, second, dry])
 		leg("theOwnerIsToldOncePerValue", after === 0 && once === 1 && another === 2 && lines().length === 3 && /p \/ app : son "program" .* est illisible/.test(lines()[0] || ""), [after, once, another, lines()])
 		// wakes at one instant: each reads no mark, one makes it. A link to nowhere stands for that one's - read as none, and there to a create
 		const mark = join(P, ".comm", "wake", "program", "app")

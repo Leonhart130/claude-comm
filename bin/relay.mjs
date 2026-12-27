@@ -553,7 +553,7 @@ if (ARGV[0] === "--after-turn") {
 	// ITS PROGRAM, ONCE MORE: the key may have been written while this waited, and /clear is Claude Code's alone
 	let last = cfgNow
 	try { last = loadConfig(rootOf) } catch {}
-	if (programFor(last, st.agent) !== "claude") stop({ refused: `"program" in .comm/config.json no longer says '${st.agent}' runs on claude - nothing was typed` })
+	if (programFor(last, st.agent) !== "claude") stop({ refused: `"program" in .comm/config.json no longer says '${st.agent}' runs on claude - nothing was typed${programFor(last, st.agent) === null ? " (node .comm/bin/config.mjs says why)" : ""}` })
 	// 5. /clear, proved by the registry
 	phase("typing the /clear")
 	const c = wake.clearFresh(me, lookup, send, CLEAR_CONFIRM_MS)
@@ -839,7 +839,7 @@ if (has("--cancel")) {
 // a relay types Claude Code's /clear into the window: not into another program's. --cancel, above, stays
 const program = programFor(cfg, agent)
 if (program === "codex") die(`REFUSING to relay '${agent}': it runs on codex ("program" in .comm/config.json), which is not supported yet, so nothing was armed or typed.`)
-if (program !== "claude") die(`REFUSING to relay '${agent}': its "program" in .comm/config.json cannot be read, so nothing was armed or typed. Fix that line first.`)
+if (program !== "claude") die(`REFUSING to relay '${agent}': its "program" in .comm/config.json cannot be read, so nothing was armed or typed. Fix that line first: node .comm/bin/config.mjs names it.`)
 /** What a LIVE watcher of this record is doing, to an arming, BY ITS PHASE: "waiting" for its box (it is replaced: "already armed"
  *  would be the lie the agent ends its turn on, and it cancels at its next look); "typing" - any phase after its box: the /clear,
  *  the prompt, its proof, or one this code does not know (refused, exit 4, never killed); else "armed" - its turn not ended, or its

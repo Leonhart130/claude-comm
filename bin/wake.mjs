@@ -112,7 +112,7 @@ function tellProgram(root, cfg, agent, watcher) {
 		try { if (e.code === "EEXIST" && e.syscall === "open" && !lstatSync(mark).isDirectory()) return } catch {}
 		if (watcher) return   // no mark can be made here: a watcher would tell at every one of its looks
 	}
-	notifyOwner(root, cfg, agent, `son "program" dans .comm/config.json est illisible : aucune cloche n'est tapée dans sa fenêtre, son courrier attend`)
+	notifyOwner(root, cfg, agent, `son "program" dans .comm/config.json est illisible (node .comm/bin/config.mjs dit pourquoi) : aucune cloche n'est tapée dans sa fenêtre, son courrier attend`)
 }
 
 const ARGV = process.argv.slice(2)
@@ -1396,7 +1396,7 @@ export function wakeAgent(root, agent, pid, { dryRun = false, wins, turn = null,
 		if (program === null && !dryRun) tellProgram(root, cfg, agent, watcher)
 		return { agent, pid, sent: false, program: program || "unreadable", why: program
 			? `not rung: '${agent}' runs on codex ("program" in .comm/config.json), which is not supported yet, so nothing was typed into its window`
-			: `not rung: '${agent}' has a "program" in .comm/config.json that cannot be read, so nothing was typed into its window` }
+			: `not rung: '${agent}' has a "program" in .comm/config.json that cannot be read (node .comm/bin/config.mjs says why), so nothing was typed into its window` }
 	}
 	// read well again: the same fault written later is told again
 	try { unlinkSync(join(root, ".comm", "wake", "program", agent)) } catch {}

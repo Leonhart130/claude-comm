@@ -693,7 +693,7 @@ const isUp = (why) => why.split("\n").some((l) => l.replace(/^✗ /, "").startsW
 if (program !== "claude") {
 	const why = program
 		? `'${agent}' was not reopened: it runs on codex ("program" in .comm/config.json), which is not supported yet, and its mail waits in its inbox.`
-		: `'${agent}' was not reopened: its "program" in .comm/config.json cannot be read, and its mail waits in its inbox.`
+		: `'${agent}' was not reopened: its "program" in .comm/config.json cannot be read (node .comm/bin/config.mjs says why), and its mail waits in its inbox.`
 	if (dryRun) { say(`would be refused: ${why}`); process.exit(0) }
 	refuse(why)
 }
