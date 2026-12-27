@@ -833,7 +833,9 @@ if (has("--cancel")) {
 	process.exit(0)
 }
 // a relay types Claude Code's /clear into the window: not into another program's. --cancel, above, stays
-if (programFor(cfg, agent) === "codex") die(`REFUSING to relay '${agent}': it runs on codex ("program" in .comm/config.json), which is not supported yet, so nothing was armed or typed.`)
+const program = programFor(cfg, agent)
+if (program === "codex") die(`REFUSING to relay '${agent}': it runs on codex ("program" in .comm/config.json), which is not supported yet, so nothing was armed or typed.`)
+if (program !== "claude") die(`REFUSING to relay '${agent}': its "program" in .comm/config.json cannot be read, so nothing was armed or typed. Fix that line first.`)
 /** What a LIVE watcher of this record is doing, to an arming, BY ITS PHASE: "waiting" for its box (it is replaced: "already armed"
  *  would be the lie the agent ends its turn on, and it cancels at its next look); "typing" - any phase after its box: the /clear,
  *  the prompt, its proof, or one this code does not know (refused, exit 4, never killed); else "armed" - its turn not ended, or its

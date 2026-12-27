@@ -93,6 +93,18 @@ import { fileURLToPath } from "node:url"
 import { spawnSync, spawn } from "node:child_process"
 import { loadConfig } from "./comm.mjs"
 
+// a bus whose registry is missing or older than the key: claude only where the config names no program at all
+let programFor = (cfg) => cfg && cfg.program !== undefined ? null : "claude"
+try { programFor = (await import(new URL("session-registry.mjs", import.meta.url).href)).programFor || programFor } catch {}
+
+/** A "program" nobody can read: the owner is told once for what is written there, as a hook throws wake's words away. */
+function tellProgram(root, cfg, agent) {
+	const mark = join(root, ".comm", "wake", "program", agent), written = JSON.stringify(cfg.program)
+	try { if (readFileSync(mark, "utf8") === written) return } catch {}
+	try { mkdirSync(dirname(mark), { recursive: true }); writeFileSync(mark, written) } catch {}
+	notifyOwner(root, cfg, agent, `son "program" dans .comm/config.json est illisible : aucune cloche n'est tapée dans sa fenêtre, son courrier attend`)
+}
+
 const ARGV = process.argv.slice(2)
 const has = (f) => ARGV.includes(f)
 const opt = (f, d = null) => { const i = ARGV.indexOf(f); return i >= 0 && ARGV[i + 1] !== undefined ? ARGV[i + 1] : d }
@@ -1365,13 +1377,19 @@ export function runtimeWaiting(pid) {
 }
 
 // asked of the registry's module, loaded as main() loads it: a bus without it still rings as before
-let programFor = () => "claude"
-try { programFor = (await import(new URL("session-registry.mjs", import.meta.url).href)).programFor || programFor } catch {}
 
 export function wakeAgent(root, agent, pid, { dryRun = false, wins, turn = null, cfg = null, lookup = null, sendText = null,
 	allowClear = true, confirmMs = FRESH_CONFIRM_MS, fresh = {}, started = runtimeRecord, waiting = runtimeWaiting, screen = screenAtRest, watcher = false, onTyping = null } = {}) {
 	// ITS PROGRAM: what is typed from here is for Claude Code's box, so another program's window gets no key. Delivery at a turn's end is not this.
-	if (programFor(cfg, agent) === "codex") return { agent, pid, sent: false, why: `not rung: '${agent}' runs on codex ("program" in .comm/config.json), which is not supported yet, so nothing was typed into its window` }
+	const program = programFor(cfg, agent)
+	if (program !== "claude") {
+		if (program === null && !dryRun) tellProgram(root, cfg, agent)
+		return { agent, pid, sent: false, program: true, why: program
+			? `not rung: '${agent}' runs on codex ("program" in .comm/config.json), which is not supported yet, so nothing was typed into its window`
+			: `not rung: '${agent}' has a "program" in .comm/config.json that cannot be read, so nothing was typed into its window` }
+	}
+	// read well again: the same fault written later is told again
+	try { unlinkSync(join(root, ".comm", "wake", "program", agent)) } catch {}
 	const prev = lastWake(root, agent)
 	// THE QUIET PERIOD GUARDS A RING THAT HAS NOT WORKED YET - not every ring. A recipient that took a turn AFTER the
 	// last ring and is idle again has consumed it: a second message within 120 s was swallowed and nothing ever retried
