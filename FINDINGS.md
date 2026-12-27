@@ -7236,15 +7236,16 @@ linked `corrupt/` or `delivered/` took the inbox's files into its target. Two fi
 hook silent: `"to": "constructor"`, and a field that is an object with a `toString` of its own.
 
 **The door** is at the read, `pending()` and the readers of `log.jsonl`, not at each print: `ts` and `delivered` are a
-date and a time of bounded length (`T` or a space between, the zone optional: a time written by hand is printed as it
-was) or `(bad time)` (unbounded, a long one cut the hook's JSON and the mail beside it was
+date and a time of bounded length (`T` or a space between, the zone optional, its colon too: a time written by hand is
+printed as it was) or `(bad time)` (unbounded, a long one cut the hook's JSON and the mail beside it was
 acknowledged unshown); `from`, `to`, `to_agent` are the installer's shape (ASCII letters, digits, `. _ -`, 64 at most)
 or a name on the roster with no control character nor line separator, else `(bad name)`; `kind` is one of ours or
 `unknown kind`; `ref`, `refPath`, `note` are a string or empty. A field that is absent stays absent, and the message is
 delivered. **A link** as `.comm/inbox`, an inbox, a message file, `delivered/` or `corrupt/` is not followed. **A link
 alone never holds a turn**: at a Stop with no mail to show nothing is said or written, for a Stop block cancels a close,
-a relay or a fresh restart, and it would have at every turn for as long as the link stands. It is said at a start, by
-`inbox` (never `empty`) and by `who`. `inbox` exits 1 for an inbox it could not read, a link as `.comm/inbox` or as
+a relay or a fresh restart, and it would have at every turn for as long as the link stands. A linked inbox or message file
+is said at a start, by `inbox` (never `empty`) and by `who`; a linked `delivered/` by `who`, and at a start when mail waits;
+a linked `corrupt/` nowhere until a message cannot be read. `inbox` exits 1 for an inbox it could not read, a link as `.comm/inbox` or as
 the inbox among them, and for a name off the roster; a linked message file is not one. `close.mjs` knows three answers,
 `N pending`, `empty`, or nothing but lines naming a linked `*.json`: any other, or a non-zero exit, refuses the close and
 says what came back, so a linked message file alone does not stop a close. (Fix 1 took every answer it did not know for
@@ -7254,13 +7255,16 @@ Beside mail at a Stop, one line: the first link and how many more. With
 `relay.mjs` counts a message file only, so a link does not refuse every relay.
 
 A message file that is not a regular file (a FIFO, a folder) is never opened: it goes to `corrupt/` like any
-unreadable one, and is said. One that cannot be moved there (`corrupt/` a file) is said as `unreadable: <path>`, the path
+unreadable one. The hook or `inbox` that moves it says so, and `who` counts what is there; but `who --json`, which every
+ring asks, moves it and says nothing (as before), so the agent itself may never hear. One that cannot be moved there (`corrupt/` a file) is said as `unreadable: <path>`, the path
 cleaned, so `inbox` does not say `empty` over it and a close refuses; a file already gone (another hook's) is not said.
 `relayHolds` (`wake.mjs`) reads regular files only, as `relay.mjs` does: a link or a folder stops no fresh restart. A
 delivered stray's pointer is read from the inbox it is in, not from its `to`.
 
 **The readers outside the bus.** `team.mjs` (`asksFor`, the board) reads mail and log rows through the bus's door and
-opens regular files only. `boot.mjs`'s `mail` row puts each field on one line and cuts it, and takes a file holding
+opens regular files only. It sorts and compares `ts`, and `(bad time)` is older than every date: a closed agent was not
+opened for such mail, and a `done` was on no board (CHECK-end-29 S2). The file's own time stands in, or a log row's
+`delivered`; a report read in the inbox and again in the log may so be shown at two looks. `boot.mjs`'s `mail` row puts each field on one line and cuts it, and takes a file holding
 `null` as unreadable. `close.mjs` reads the answer from a line's end: a note saying "empty" read as nothing waiting.
 
 **Not built.** `.comm` itself a link is followed. A ref may name a file outside the project through a link: its size is
@@ -7268,4 +7272,6 @@ read. A name of honest shape and off the roster passes. `log.jsonl`, `stop/`, `a
 followed; `team.mjs` follows a linked inbox folder and prints an `asked/` file that holds no date as it is; boot's `mail`
 row prints a file's NAME as it is. With `delivered/` a link, `reopen` opens a closed agent for mail its Stop will not
 show and `dismiss` refuses. `boot.mjs`'s mail row reads a linked message file and asks to dismiss it, and `dismiss`
-answers "nothing to dismiss". `relayHolds` reads the regular files of a linked inbox folder. Arm: A209.
+answers "nothing to dismiss". `relayHolds` reads the regular files of a linked inbox folder. A close still goes over mail where the bus itself says
+`empty`: `.comm/inbox` without its rights, a file name that is not UTF-8, an agent's or a file's name made to end a line on
+`': empty`. A letter from a name outside the installer's shape, once off the roster, reads `(bad name)` in `log`. Arm: A209.

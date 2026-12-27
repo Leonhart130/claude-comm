@@ -19479,6 +19479,13 @@ for (let i = 0; i < Number(turns); i++) {
 			`wk.wakeAgent(${JSON.stringify(P)}, "app", 999999999, { cfg: JSON.parse(readFileSync(${JSON.stringify(join(P, ".comm", "config.json"))}, "utf8")), watcher: true })`], { cwd: P, env: k.env, encoding: "utf8", timeout: 20_000 })
 		const byWatcher = counted(); ringNow(); ringNow()
 		leg("aValueMetOnAFullDiskIsToldOnce", full.stdout === "EFBIG" && full.status === 0 && counted() === 1, [full.status, full.stdout, full.stderr, byWatcher, counted()])
+		// a good reading of ONE agent takes its own marks and nobody else's: not another agent's, nor those of a name that begins with its own and goes on like a mark
+		const marksKept = (sick, well) => {
+			fresh({ [sick]: "codx", [well]: "claude" }, { agents: { ...ROSTER.agents, "app.deadbeef": "exp" }, notify: NOTIFY }); ringNow(sick); ringNow(well); ringNow(sick)
+			return lines().length
+		}
+		const ot = [marksKept("app", "exp"), marksKept("app.deadbeef", "app")]
+		leg("aGoodReadingLeavesTheMarksOfOthers", ot.join() === "1,1", ot)
 		// where no mark can be made (a file stands where their folder would): a hook's ring tells, as before; a watcher, which looks again and again, never
 		fresh({ app: "codx" }, { notify: NOTIFY }); mkdirSync(join(P, ".comm", "wake"), { recursive: true }); writeFileSync(dirname(mark), ""); ringNow()
 		const byHook = lines().length
@@ -19986,6 +19993,21 @@ for (let i = 0; i < Number(turns); i++) {
 		if (blocked) want("stuckSaid", box.status === 0 && box.stdout === `⚠ unreadable: ${at}\n` && /^could not read the inbox/.test(held) && existsSync(at), `${box.status} ${box.stdout} | ${held}`)
 		else want("stuckMoved", box.stdout.includes("inbox 'app': empty") && held === null && w.ls(".comm", "corrupt") === "app-empty.json", `${box.stdout} | ${held}`)
 	}
+	// A link BESIDE a message that is stuck: the link's line is a known answer, the other is not, and the close is refused. Control: closeAndALink's link alone
+	{
+		const w = made(), box = join(w.r, ".comm", "inbox", "app")
+		writeFileSync(join(w.r, ".comm", "corrupt"), ""); symlinkSync(join(w.r, "elsewhere", "none.json"), join(box, "a.json")); w.put("b.json", "{")
+		const said = w.comm("inbox", "app").stdout, held = waits(w)(w.r, "app")
+		want("closeLinkAndStuck", /^⚠ "[^\n]*a\.json" is a link: [^\n]*\n⚠ unreadable: [^\n]*b\.json\n$/.test(said) && /^could not read the inbox/.test(held), `${said} | ${held}`)
+	}
+	// AN INBOX WHOSE FILES CANNOT BE LOOKED AT (no x bit: listed, and no more) is not `empty`, and stops a close. Control: the same box with its rights back
+	{
+		const w = made(), box = join(w.r, ".comm", "inbox", "app")
+		w.put("m.json", mail()); chmodSync(box, 0o600)
+		const said = w.comm("inbox", "app").stdout, held = waits(w)(w.r, "app")
+		chmodSync(box, 0o700); const back = waits(w)(w.r, "app")
+		want("shutBoxSaid", said === `⚠ unreadable: ${join(box, "m.json")}\n` && /^could not read the inbox/.test(held) && /^mail is waiting: /.test(back), `${said} | ${held} | ${back}`)
+	}
 	// The path said is cleaned: a file's NAME may hold a line. And a file already gone when it is read (another hook's) is not "unreadable"
 	{
 		const w = made()
@@ -20011,7 +20033,7 @@ for (let i = 0; i < Number(turns); i++) {
 		want("relayHoldsUnreadable", /^a message of its inbox cannot be read \(SyntaxError\)/.test(torn), torn)
 	}
 	// A TIME WRITTEN BY HAND, with a space or with no zone, is printed as written
-	for (const ts of ["2026-12-26 10:00", "2026-12-26T10:00", "2026-12-26 10:00:00+01:00"]) {
+	for (const ts of ["2026-12-26 10:00", "2026-12-26T10:00", "2026-12-26 10:00:00+01:00", "2026-12-26T10:00:00+0100"]) {
 		const w = made()
 		w.put("m.json", mail({ ts }))
 		const box = w.comm("inbox", "app").stdout, at = w.hook("stop").said, row = w.rows()[0] || ""
@@ -20034,6 +20056,12 @@ for (let i = 0; i < Number(turns); i++) {
 		const sent = w.comm("sent", "leader").stdout, gone = w.comm("dismiss", "app", "--force").stdout
 		want("linkSaidBySent", sent.includes(said), sent)
 		want("linkSaidByDismiss", gone.includes(said), gone)
+	}
+	// With delivered/ a link and NO mail, a start does not say that mail waits. Control: mailWaitsFirst, below
+	{
+		const w = made(); symlinkSync(join(w.r, "elsewhere"), join(w.r, ".comm", "delivered"))
+		const said = w.hook("session-start").said
+		want("noMailNoneWaits", !/Mail waits|is a link/.test(said), said)
 	}
 	// Beside another link, the line that says the mail waits comes first: one line is printed
 	{
@@ -20068,6 +20096,19 @@ for (let i = 0; i < Number(turns); i++) {
 		const asks = node("--input-type=module", "-e", `const { asksFor } = await import(${JSON.stringify(pathToFileURL(join(bin, "team.mjs")).href)}); console.log(asksFor(${JSON.stringify(w.r)}, "app").map((m) => m.from).sort().join("|"))`)
 		want("teamBoard", board.status === 0 && !forged(board.stdout) && /done \S+ \S+ → \(bad name\): R\.md FORGED: ref/.test(board.stdout) && /\nMon Projet · [^\n]*\n +done /.test(board.stdout), `${board.status} ${board.stdout} ${board.stderr}`)
 		want("teamAsksFor", asks.status === 0 && asks.stdout === "(bad name)|Mon Projet|app\n", `${asks.status} ${asks.stdout} ${asks.stderr}`)
+	}
+	// A TIME NOBODY CAN READ is sorted and compared by team.mjs: the file's own time stands in, or the log row's `delivered` - as "(bad time)" it was older than
+	// every date, so a closed agent was never opened for it and its `done` was on no board. Control: a row with neither is on none
+	{
+		const w = made(), bin = join(w.r, ".comm", "bin"), at = new Date(Date.now() - 3_600_000)
+		for (const f of ["team.mjs", "config.mjs", "session-registry.mjs"]) writeFileSync(join(bin, f), readFileSync(join(PKG, "bin", f)))
+		w.put("m.json", mail({ ts: "2026-12-27", from: "app", to: "leader", kind: "done", ref: "IN.md", refPath: undefined })); utimesSync(join(w.r, ".comm", "inbox", "app", "m.json"), at, at)
+		const row = (n, over) => JSON.stringify(mail({ id: `2026-01-01T00-00-00-000Z-00000${n}`, from: "app", to: "leader", kind: "done", ts: 5, ref: `L${n}.md`, refPath: undefined, ...over }))
+		writeFileSync(join(w.r, ".comm", "log.jsonl"), `${row(1, { delivered: NOW })}\n${row(2)}\n${row(3, { delivered: "when you like" })}\n`)
+		const r = spawnSync(process.execPath, ["--input-type=module", "-e", `const { asksFor, board } = await import(${JSON.stringify(pathToFileURL(join(bin, "team.mjs")).href)}), root = ${JSON.stringify(w.r)}; console.log(asksFor(root, "app").map((m) => m.ts).join()); console.log(board(root, JSON.parse(${JSON.stringify(readFileSync(join(w.r, ".comm", "config.json"), "utf8"))}), "leader"))`], { cwd: w.r, encoding: "utf8", timeout: 20_000 })
+		const [asked, ...shown] = r.stdout.split("\n")
+		want("badTimeAsked", asked === at.toISOString(), `${asked} ${r.stderr}`)
+		want("badTimeOnTheBoard", (shown.join("\n").match(/→ leader: \S+/g) || []).join() === "→ leader: IN.md,→ leader: L1.md", `${shown.join("\n")} ${r.stderr}`)
 	}
 	// boot.mjs's `mail` row, its block as written: each field on one line and cut, and a file holding `null` is said unreadable, no throw
 	{
@@ -20105,7 +20146,7 @@ for (let i = 0; i < Number(turns); i++) {
 		want("quarantineStillSaid", stop.status === 0 && /moved to \.comm\/corrupt/.test(stop.said) && !w.rows().length && w.ls("elsewhere") === "", `exit ${stop.status}, ${stop.said}`)
 	}
 	check("A209 a message file written by hand puts no line of its own before a reader and is still delivered; a linked inbox, message file, delivered/ or corrupt/ is not followed; an honest message is unchanged",
-		Object.keys(ok209).length === 71 && Object.values(ok209).every(Boolean),
+		Object.keys(ok209).length === 76 && Object.values(ok209).every(Boolean),
 		`${Object.keys(ok209).length} legs; ${Object.entries(ok209).map(([k, v]) => `${k}=${v}`).join("; ")}; ${seen209.join(" · ")}`)
 }
 

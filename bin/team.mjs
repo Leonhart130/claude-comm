@@ -275,9 +275,12 @@ export function takeLock(path, { waitMs = 30_000 } = {}) {
 
 // A MESSAGE FILE OR A LOG ROW IS HAND-WRITABLE: read through the bus's door, and only a regular file is opened. FINDINGS.md#forged-mail
 function mailOf(path, roster) {
-	if (!lstatSync(path).isFile()) throw new Error("not a file")
-	return door(JSON.parse(readFileSync(path, "utf8")), roster)
+	const st = lstatSync(path)
+	if (!st.isFile()) throw new Error("not a file")
+	return timed(door(JSON.parse(readFileSync(path, "utf8")), roster), st.mtime.toISOString())
 }
+// `ts` is sorted and compared here: "(bad time)" is older than every date, so its mail was never opened for nor on the board. The bus's own time stands in
+const timed = (m, at) => { if (m?.ts === "(bad time)" && at) m.ts = at; return m }
 
 /** Every message waiting for `agent` that asks something, oldest first: an `fyi` asks nothing, and a boot is the price of a reopening. Null when the box cannot be read. */
 export function asksFor(root, agent) {
@@ -306,7 +309,7 @@ function stateWord(state, a) {
 function reports(root, since, roster) {
 	const out = [], faults = []
 	try {
-		for (const l of readFileSync(join(root, ".comm", "log.jsonl"), "utf8").split("\n")) { if (l) try { out.push(door(JSON.parse(l), roster)) } catch {} }
+		for (const l of readFileSync(join(root, ".comm", "log.jsonl"), "utf8").split("\n")) { if (l) try { const m = door(JSON.parse(l), roster); out.push(timed(m, m?.delivered)) } catch {} }
 	} catch (e) { if (e.code !== "ENOENT") faults.push(`.comm/log.jsonl could not be read (${e.code})`) }
 	const ibx = join(root, ".comm", "inbox")
 	try {
