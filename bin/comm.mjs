@@ -110,7 +110,7 @@ const is = (p, kind) => { try { return lstatSync(p)[kind]() } catch { return fal
 const isLink = (p) => is(p, "isSymbolicLink"), isFile = (p) => is(p, "isFile")   // no FIFO is opened
 const linkSaid = (p) => `${JSON.stringify(safeRef(p))} is a link: not followed, nothing moved. Remove it, or put a real one there.`
 const refuseLink = (...ps) => { const p = ps.find(isLink); if (p) throw Object.assign(new Error(linkSaid(p)), { code: "ELINK" }) }
-// THE DOOR: a hand-written field passes as below, else as our word. FINDINGS.md#forged-mail
+// THE DOOR: a hand-written field passes as below, else as our word.
 const isTime = (v) => /^\d{4}-\d\d-\d\d[T ][\d:.]{5,18}(Z|[+-]\d\d:?\d\d)?$/.test(v) && !isNaN(Date.parse(v))
 const CTL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g
 const DOOR = [[isTime, "(bad time)", "ts", "delivered"], [(v, on) => /^[\w.-]{1,64}$/.test(v) || own(on, v) && v.search(CTL) < 0, "(bad name)", "from", "to", "to_agent"],
@@ -348,7 +348,7 @@ function pending(root, agent, roster) {
 			if (isLink(q)) { held.add(linkSaid(q)); continue }
 			try {
 				mkdirSync(q, { recursive: true })
-				renameSync(path, join(q, `${agent}-${f}`))
+				renameSync(path, join(q, `${agent.replaceAll("/", "-")}-${f}`))
 				quarantined++
 			} catch (e) { e.code !== "ENOENT" && held.add("unreadable: " + safeRef(path)) }
 		}

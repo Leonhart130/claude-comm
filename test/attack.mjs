@@ -19993,6 +19993,13 @@ for (let i = 0; i < Number(turns); i++) {
 		if (blocked) want("stuckSaid", box.status === 0 && box.stdout === `⚠ unreadable: ${at}\n` && /^could not read the inbox/.test(held) && existsSync(at), `${box.status} ${box.stdout} | ${held}`)
 		else want("stuckMoved", box.stdout.includes("inbox 'app': empty") && held === null && w.ls(".comm", "corrupt") === "app-empty.json", `${box.stdout} | ${held}`)
 	}
+	// An agent whose name holds a `/`: its unreadable message is moved and said as anyone's. It stayed, its move failing as for a file already gone
+	{
+		const w = made({ "team/app": "team/app" }), box = join(w.r, ".comm", "inbox", "team", "app")
+		mkdirSync(box, { recursive: true }); writeFileSync(join(box, "m.json"), "{")
+		const said = w.comm("inbox", "team/app").stdout
+		want("slashNameMoved", /⚠ 1 unreadable file\(s\) moved/.test(said) && !readdirSync(box).length && w.ls(".comm", "corrupt") === "team-app-m.json", `${said} | ${readdirSync(box)} | ${w.ls(".comm", "corrupt")}`)
+	}
 	// A link BESIDE a message that is stuck: the link's line is a known answer, the other is not, and the close is refused. Control: closeAndALink's link alone
 	{
 		const w = made(), box = join(w.r, ".comm", "inbox", "app")
@@ -20103,11 +20110,17 @@ for (let i = 0; i < Number(turns); i++) {
 		const w = made(), bin = join(w.r, ".comm", "bin"), at = new Date(Date.now() - 3_600_000)
 		for (const f of ["team.mjs", "config.mjs", "session-registry.mjs"]) writeFileSync(join(bin, f), readFileSync(join(PKG, "bin", f)))
 		w.put("m.json", mail({ ts: "2026-12-27", from: "app", to: "leader", kind: "done", ref: "IN.md", refPath: undefined })); utimesSync(join(w.r, ".comm", "inbox", "app", "m.json"), at, at)
+		// a file dated in a year (its ctime is now), and a message with a GOOD time whose file bears a date no Date holds
+		const year = new Date(Date.now() + 365 * 86_400_000), box = join(w.r, ".comm", "inbox", "app")
+		w.put("f.json", mail({ ts: "soon" })); utimesSync(join(box, "f.json"), year, year)
+		w.put("g.json", mail({ ts: "2026-12-26T10:00:00.000Z" })); spawnSync("touch", ["-d", "@9999999999999", join(box, "g.json")])
 		const row = (n, over) => JSON.stringify(mail({ id: `2026-01-01T00-00-00-000Z-00000${n}`, from: "app", to: "leader", kind: "done", ts: 5, ref: `L${n}.md`, refPath: undefined, ...over }))
 		writeFileSync(join(w.r, ".comm", "log.jsonl"), `${row(1, { delivered: NOW })}\n${row(2)}\n${row(3, { delivered: "when you like" })}\n`)
 		const r = spawnSync(process.execPath, ["--input-type=module", "-e", `const { asksFor, board } = await import(${JSON.stringify(pathToFileURL(join(bin, "team.mjs")).href)}), root = ${JSON.stringify(w.r)}; console.log(asksFor(root, "app").map((m) => m.ts).join()); console.log(board(root, JSON.parse(${JSON.stringify(readFileSync(join(w.r, ".comm", "config.json"), "utf8"))}), "leader"))`], { cwd: w.r, encoding: "utf8", timeout: 20_000 })
 		const [asked, ...shown] = r.stdout.split("\n")
-		want("badTimeAsked", asked === at.toISOString(), `${asked} ${r.stderr}`)
+		const [good, own209, future, ...more] = asked.split(",")
+		want("badTimeAsked", own209 === at.toISOString() && !more.length, `${asked} ${r.stderr}`)
+		want("fileDateNeverAhead", good === "2026-12-26T10:00:00.000Z" && future >= NOW && future <= new Date().toISOString(), `${asked} ${r.stderr}`)
 		want("badTimeOnTheBoard", (shown.join("\n").match(/→ leader: \S+/g) || []).join() === "→ leader: IN.md,→ leader: L1.md", `${shown.join("\n")} ${r.stderr}`)
 	}
 	// boot.mjs's `mail` row, its block as written: each field on one line and cut, and a file holding `null` is said unreadable, no throw
@@ -20146,7 +20159,7 @@ for (let i = 0; i < Number(turns); i++) {
 		want("quarantineStillSaid", stop.status === 0 && /moved to \.comm\/corrupt/.test(stop.said) && !w.rows().length && w.ls("elsewhere") === "", `exit ${stop.status}, ${stop.said}`)
 	}
 	check("A209 a message file written by hand puts no line of its own before a reader and is still delivered; a linked inbox, message file, delivered/ or corrupt/ is not followed; an honest message is unchanged",
-		Object.keys(ok209).length === 76 && Object.values(ok209).every(Boolean),
+		Object.keys(ok209).length === 78 && Object.values(ok209).every(Boolean),
 		`${Object.keys(ok209).length} legs; ${Object.entries(ok209).map(([k, v]) => `${k}=${v}`).join("; ")}; ${seen209.join(" · ")}`)
 }
 

@@ -73,12 +73,12 @@ already have.
 
 
 
-## 2026-12-27.3 — bus print `aa929697e677` — 2026-12-27
+## 2026-12-27.3 — bus print `3193b0c97f0f` — 2026-12-27
 
 - **`"program"` in `.comm/config.json` says which program each agent runs**: `{"*": "codex", "<agent>": "claude"}`. With no key every agent is Claude, and nothing changes. **Codex is not supported yet**: for an agent marked `codex`, `launch.mjs`, `reopen.mjs` and `relay.mjs` refuse, nothing is typed into its window, and no usage or relay threshold judges it. Its mail waits in its inbox.
 - **A `"program"` that cannot be read stops the same tools for the agents it concerns, until it is repaired.** The owner is told once for each agent and value; `node .comm/bin/config.mjs` names the line.
 - **A message file written by hand can no longer put lines of its own before you.** A time, a name or a kind of the wrong shape reads `(bad time)`, `(bad name)` or `unknown kind`, and the message is still delivered. What `node .comm/bin/comm.mjs send` writes reads as before.
-- **A link in the place of `.comm/inbox`, an inbox, a message file, `.comm/delivered` or `.comm/corrupt` is not followed**, and nothing is moved through it. `node .comm/bin/comm.mjs who` marks the agents it holds back (`ELINK`, or the link's path); a linked `.comm/corrupt` shows only once a message cannot be read. Remove the link, or put a real folder or file there: the mail it held back comes then.
+- **A link in the place of `.comm/inbox`, an inbox, a message file, `.comm/delivered` or `.comm/corrupt` is not followed**, and nothing is moved through it. `node .comm/bin/comm.mjs who` marks the agents it holds back (`ELINK`, or the link's path); a linked `.comm/corrupt` is named only once a message cannot be read. Put a real folder or file in its place. The mail behind a linked inbox or message file is in the link's target: move it in. The mail a linked `.comm/delivered` held back comes by itself.
 - **A folder or a FIFO under a message's name goes to `.comm/corrupt/`, unopened.** A FIFO used to hang the hook. `node .comm/bin/comm.mjs who` counts what is in that folder; the agent it was for may not be told. An unreadable message that cannot be moved there stays, and `who` says `unreadable: <path>`.
 - **`close.mjs` refuses on any answer of the inbox it does not know, and says what came back.** A note that said "empty" let a window close over waiting mail.
 

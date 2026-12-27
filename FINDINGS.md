@@ -7245,7 +7245,7 @@ delivered. **A link** as `.comm/inbox`, an inbox, a message file, `delivered/` o
 alone never holds a turn**: at a Stop with no mail to show nothing is said or written, for a Stop block cancels a close,
 a relay or a fresh restart, and it would have at every turn for as long as the link stands. A linked inbox or message file
 is said at a start, by `inbox` (never `empty`) and by `who`; a linked `delivered/` by `who`, and at a start when mail waits;
-a linked `corrupt/` nowhere until a message cannot be read. `inbox` exits 1 for an inbox it could not read, a link as `.comm/inbox` or as
+a linked `corrupt/` is named nowhere until a message cannot be read (`who` counts what its target holds). `inbox` exits 1 for an inbox it could not read, a link as `.comm/inbox` or as
 the inbox among them, and for a name off the roster; a linked message file is not one. `close.mjs` knows three answers,
 `N pending`, `empty`, or nothing but lines naming a linked `*.json`: any other, or a non-zero exit, refuses the close and
 says what came back, so a linked message file alone does not stop a close. (Fix 1 took every answer it did not know for
@@ -7257,14 +7257,15 @@ Beside mail at a Stop, one line: the first link and how many more. With
 A message file that is not a regular file (a FIFO, a folder) is never opened: it goes to `corrupt/` like any
 unreadable one. The hook or `inbox` that moves it says so, and `who` counts what is there; but `who --json`, which every
 ring asks, moves it and says nothing (as before), so the agent itself may never hear. One that cannot be moved there (`corrupt/` a file) is said as `unreadable: <path>`, the path
-cleaned, so `inbox` does not say `empty` over it and a close refuses; a file already gone (another hook's) is not said.
+cleaned, so `inbox` does not say `empty` over it and a close refuses (`who` then ends on `ENOTDIR`, exit 1, as before). An agent
+named `team/app` has its own moved as `team-app-<file>`: its folder was not there, and the message stayed, unsaid. A file already gone (another hook's) is not said.
 `relayHolds` (`wake.mjs`) reads regular files only, as `relay.mjs` does: a link or a folder stops no fresh restart. A
 delivered stray's pointer is read from the inbox it is in, not from its `to`.
 
 **The readers outside the bus.** `team.mjs` (`asksFor`, the board) reads mail and log rows through the bus's door and
 opens regular files only. It sorts and compares `ts`, and `(bad time)` is older than every date: a closed agent was not
-opened for such mail, and a `done` was on no board (CHECK-end-29 S2). The file's own time stands in, or a log row's
-`delivered`; a report read in the inbox and again in the log may so be shown at two looks. `boot.mjs`'s `mail` row puts each field on one line and cuts it, and takes a file holding
+opened for such mail, and a `done` was on no board (CHECK-end-29 S2). The file's own time stands in (the older of
+mtime and ctime), or a log row's `delivered`; touched or copied, such a file opens its agent once more; a report read in the inbox and again in the log may so be shown at two looks. `boot.mjs`'s `mail` row puts each field on one line and cuts it, and takes a file holding
 `null` as unreadable. `close.mjs` reads the answer from a line's end: a note saying "empty" read as nothing waiting.
 
 **Not built.** `.comm` itself a link is followed. A ref may name a file outside the project through a link: its size is
