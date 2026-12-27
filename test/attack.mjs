@@ -19429,17 +19429,64 @@ const lineKit = (name) => {
 		configure(BY.claude, { notify: NOTIFY }); ringNow(); configure({ app: "codz" }, { notify: NOTIFY }); ringNow()
 		leg("wakeTypesNothingForWhatCannotBeRead", !first.sent && !second.sent && first.keys + second.keys + dry.keys === 0 && first.why === `not rung: 'app' has a "program" in .comm/config.json that cannot be read (node .comm/bin/config.mjs says why), so nothing was typed into its window`, [first, second, dry])
 		leg("theOwnerIsToldOncePerValue", after === 0 && once === 1 && another === 2 && lines().length === 3 && /p \/ app : son "program" .* est illisible/.test(lines()[0] || ""), [after, once, another, lines()])
-		// wakes at one instant: each reads no mark, one makes it. A link to nowhere stands for that one's - read as none, and there to a create
-		const mark = join(P, ".comm", "wake", "program", "app")
-		fresh({ app: "codx" }, { notify: NOTIFY }); mkdirSync(dirname(mark), { recursive: true }); symlinkSync(join(k.T, "made-by-another"), mark); ringNow()
-		const lost = lines().length
-		fresh({ app: "codx" }, { notify: NOTIFY }); ringNow()
-		leg("aMarkAnotherWakeJustMadeIsNotToldAgain", lost === 0 && lines().length === 1, [lost, lines()])
-		// where no mark can be made (a folder stands there): a hook's ring tells, as before; a watcher, which looks again and again, never
-		fresh({ app: "codx" }, { notify: NOTIFY }); mkdirSync(join(mark, "x"), { recursive: true })
-		ringNow(); const byHook = lines().length
+		// the mark of a told value (CHECK-29-fix1, S1). Processes that hold wake.mjs, let go on one reading of the monotonic clock they share, ring at
+		// each value in turn, the older one's mark there from the second on: one told an agent, each time. A round's answer is a digit an agent
+		const herd = join(k.T, "herd.mjs")
+		writeFileSync(herd, `import { existsSync, readFileSync, writeFileSync } from "node:fs"
+const [url, root, dir, me, agent, watcher, turns] = process.argv.slice(2), wk = await import(url)
+writeFileSync(dir + "/ready-" + me, "")
+for (let i = 0; i < Number(turns); i++) {
+	while (!existsSync(dir + "/go-" + i)) { if (!existsSync(dir)) process.exit(0); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1) }
+	const at = BigInt(readFileSync(dir + "/go-" + i, "utf8")), cfg = JSON.parse(readFileSync(root + "/.comm/config.json", "utf8"))
+	while (process.hrtime.bigint() < at) {}
+	wk.wakeAgent(root, agent, 999999999, { cfg, watcher: watcher === "watcher" })
+	writeFileSync(dir + "/done-" + i + "-" + me, "")
+}
+`)
+		const herdOf = (name, who, programs) => {
+			const gate = join(k.T, name), agents = [...new Set(who.map(([a]) => a))], rounds = []
+			fresh(programs[0], { notify: NOTIFY }); mkdirSync(gate)
+			const gated = (start) => readdirSync(gate).filter((f) => f.startsWith(start)).length
+			who.forEach(([a, w], n) => spawn(process.execPath, [herd, pathToFileURL(tool("wake.mjs")).href, P, gate, String(n), a, w || "", String(programs.length)], { env: k.env, stdio: "ignore" }))
+			const ready = until(() => gated("ready-") === who.length, 10_000)
+			for (let i = 0; ready && i < programs.length; i++) {
+				configure(programs[i], { notify: NOTIFY }); const had = lines().length
+				writeFileSync(join(gate, "at"), String(process.hrtime.bigint() + 30_000_000n)); renameSync(join(gate, "at"), join(gate, `go-${i}`))
+				until(() => gated(`done-${i}-`) === who.length, 10_000)
+				rounds.push(agents.map((a) => lines().slice(had).filter((l) => l.startsWith(`p / ${a} :`)).length).join(""))
+			}
+			return rounds
+		}
+		const five = herdOf("five", Array(5).fill(["app"]), Array.from({ length: 20 }, (_, i) => ({ app: `cod${i}` })))
+		leg("fiveAtOnceWithNoMarkTellOnce", five[0] === "1", five)
+		leg("fiveAtOnceOverAnOlderMarkTellOnce", five.length === 20 && five.slice(1).every((x) => x === "1"), five)
+		// three agents, three wakes each, one of the three a watcher, under a "*" nobody can read that changes to another
+		const nine = herdOf("nine", ["leader", "app", "exp"].flatMap((a) => [[a], [a], [a, "watcher"]]), Array.from({ length: 20 }, (_, i) => ({ "*": `codz${i}` })))
+		leg("nineWakesOfThreeAgentsTellEachOnce", nine.length === 20 && nine.every((x) => x === "111"), nine)
+		// an EMPTY mark under the agent's own name, two days old - what a write that failed left once - silences no value
+		const mark = join(P, ".comm", "wake", "program", "app"), old208 = new Date(Date.now() - 2 * 86_400_000)
+		fresh({ app: "codx" }, { notify: NOTIFY }); mkdirSync(dirname(mark), { recursive: true }); writeFileSync(mark, ""); utimesSync(mark, old208, old208)
+		ringNow(); const left1 = lines().length; configure({ app: "codz" }, { notify: NOTIFY }); ringNow()
+		leg("anEmptyMarkLeftSilencesNothing", left1 === 1 && lines().length === 2, [left1, lines()])
+		// no byte can be written (a file size limit of 0 stands for the full disk) when a watcher meets the value first, then hooks: told once, in all.
+		// Its notifier makes an empty file a notice; the probe's own write says the limit held
+		const told0 = join(k.T, "told0"), probe0 = join(k.T, "probe0"), NOBYTE = ["sh", "-c", ': > "$0.$$"', told0]
+		const counted = () => readdirSync(k.T).filter((f) => f.startsWith("told0.")).length
+		fresh({ app: "codx" }, { notify: NOBYTE })
+		const full = spawnSync("/bin/sh", ["-c", 'ulimit -S -f 0; exec "$@"', "sh", process.execPath, "--input-type=module", "-e",
+			`import { readFileSync, writeFileSync } from "node:fs"\nconst wk = await import(${JSON.stringify(pathToFileURL(tool("wake.mjs")).href)})\n` +
+			`try { writeFileSync(${JSON.stringify(probe0)}, "x") } catch (e) { process.stdout.write(e.code) }\n` +
+			`wk.wakeAgent(${JSON.stringify(P)}, "app", 999999999, { cfg: JSON.parse(readFileSync(${JSON.stringify(join(P, ".comm", "config.json"))}, "utf8")), watcher: true })`], { cwd: P, env: k.env, encoding: "utf8", timeout: 20_000 })
+		const byWatcher = counted(); ringNow(); ringNow()
+		leg("aValueMetOnAFullDiskIsToldOnce", full.stdout === "EFBIG" && full.status === 0 && counted() === 1, [full.status, full.stdout, full.stderr, byWatcher, counted()])
+		// where no mark can be made (a file stands where their folder would): a hook's ring tells, as before; a watcher, which looks again and again, never
+		fresh({ app: "codx" }, { notify: NOTIFY }); mkdirSync(join(P, ".comm", "wake"), { recursive: true }); writeFileSync(dirname(mark), ""); ringNow()
+		const byHook = lines().length
 		ringNow("app", wk, { watcher: true }); ringNow("app", wk, { watcher: true })
 		leg("aWatcherTellsNothingWhereNoMarkCanBeMade", byHook === 1 && lines().length === 1, [byHook, lines()])
+		// a reading as codex is a good one too: the same fault written after it is told again
+		fresh({ app: "codx" }, { notify: NOTIFY }); ringNow(); configure(BY.codex, { notify: NOTIFY }); ringNow(); configure({ app: "codx" }, { notify: NOTIFY }); ringNow()
+		leg("aCodexReadingAlsoEndsTheMark", lines().length === 2, lines())
 
 		// the same ring from a bus that has no registry: claude only with no key at all
 		const bare = join(k.T, "noreg")

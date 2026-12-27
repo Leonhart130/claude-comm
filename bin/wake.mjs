@@ -86,9 +86,10 @@
  *    taken or a turn runs (the usual case: one look, 15 s later), and past `notifyAfterMs` of refusals it tells the owner,
  *    once. `FINDINGS.md#left-in-the-box`, A114.
  */
-import { readFileSync, writeFileSync, appendFileSync, renameSync, readdirSync, mkdirSync, existsSync, statSync, openSync, readSync, closeSync, readlinkSync, linkSync, unlinkSync, realpathSync, rmSync, lstatSync } from "node:fs"
+import { readFileSync, writeFileSync, appendFileSync, renameSync, readdirSync, mkdirSync, existsSync, statSync, openSync, readSync, closeSync, readlinkSync, linkSync, unlinkSync, realpathSync } from "node:fs"
 import { join, dirname, basename } from "node:path"
 import { tmpdir } from "node:os"
+import { createHash } from "node:crypto"
 import { fileURLToPath } from "node:url"
 import { spawnSync, spawn } from "node:child_process"
 import { loadConfig } from "./comm.mjs"
@@ -97,22 +98,21 @@ import { loadConfig } from "./comm.mjs"
 let programFor = (cfg) => cfg && cfg.program !== undefined ? null : "claude"
 try { programFor = (await import(new URL("session-registry.mjs", import.meta.url).href)).programFor || programFor } catch {}
 
-/** A "program" nobody can read: the owner is told once for what is written there, as a hook throws wake's words away. */
+/**
+ * A "program" nobody can read: the owner is told once for each value written there, as a hook throws wake's words away. A mark is an
+ * EMPTY file named by the value, so it asks no byte of a full disk, and no wake takes away the one another has just made: the wake
+ * whose exclusive create makes it tells. The marks of an agent go when its program is read well again (forgetProgram).
+ */
+const markOf = (root, agent) => join(root, ".comm", "wake", "program", agent)
 function tellProgram(root, cfg, agent, watcher) {
-	const mark = join(root, ".comm", "wake", "program", agent), written = JSON.stringify(cfg.program)
-	let had = null
-	try { had = readFileSync(mark, "utf8") } catch {}
-	if (had === written || had === "") return   // "": another wake is writing it at this instant
-	// made by an exclusive create: of wakes released at one instant, the one that makes it tells
-	try {
-		mkdirSync(dirname(mark), { recursive: true })
-		if (had !== null) rmSync(mark, { force: true })
-		writeFileSync(mark, written, { flag: "wx" })
-	} catch (e) {
-		try { if (e.code === "EEXIST" && e.syscall === "open" && !lstatSync(mark).isDirectory()) return } catch {}
-		if (watcher) return   // no mark can be made here: a watcher would tell at every one of its looks
-	}
+	const mark = `${markOf(root, agent)}.${createHash("sha1").update(JSON.stringify(cfg.program)).digest("hex").slice(0, 8)}`
+	// no mark can be made here: a hook's ring tells all the same, a watcher would tell at every one of its looks
+	try { mkdirSync(dirname(mark), { recursive: true }); closeSync(openSync(mark, "wx")) } catch { if (existsSync(mark) || watcher) return }
 	notifyOwner(root, cfg, agent, `son "program" dans .comm/config.json est illisible (node .comm/bin/config.mjs dit pourquoi) : aucune cloche n'est tapée dans sa fenêtre, son courrier attend`)
+}
+function forgetProgram(root, agent) {
+	const of = markOf(root, agent), mine = `${basename(of)}.`
+	try { for (const f of readdirSync(dirname(of))) if (f.startsWith(mine) && /^[0-9a-f]{8}$/.test(f.slice(mine.length))) unlinkSync(join(dirname(of), f)) } catch {}
 }
 
 const ARGV = process.argv.slice(2)
@@ -1392,14 +1392,14 @@ export function wakeAgent(root, agent, pid, { dryRun = false, wins, turn = null,
 	allowClear = true, confirmMs = FRESH_CONFIRM_MS, fresh = {}, started = runtimeRecord, waiting = runtimeWaiting, screen = screenAtRest, watcher = false, onTyping = null } = {}) {
 	// ITS PROGRAM: what is typed from here is for Claude Code's box, so another program's window gets no key. Delivery at a turn's end is not this.
 	const program = programFor(cfg, agent)
+	// read well again, claude or codex: the same fault written later is told again. A dry run leaves every file as it was
+	if (program !== null && !dryRun) forgetProgram(root, agent)
 	if (program !== "claude") {
 		if (program === null && !dryRun) tellProgram(root, cfg, agent, watcher)
 		return { agent, pid, sent: false, program: program || "unreadable", why: program
 			? `not rung: '${agent}' runs on codex ("program" in .comm/config.json), which is not supported yet, so nothing was typed into its window`
 			: `not rung: '${agent}' has a "program" in .comm/config.json that cannot be read (node .comm/bin/config.mjs says why), so nothing was typed into its window` }
 	}
-	// read well again: the same fault written later is told again
-	try { unlinkSync(join(root, ".comm", "wake", "program", agent)) } catch {}
 	const prev = lastWake(root, agent)
 	// THE QUIET PERIOD GUARDS A RING THAT HAS NOT WORKED YET - not every ring. A recipient that took a turn AFTER the
 	// last ring and is idle again has consumed it: a second message within 120 s was swallowed and nothing ever retried
