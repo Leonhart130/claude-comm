@@ -2121,13 +2121,10 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 // -- 5b'''. what the leader's own files take on the disk (row `disk`) -------------------------------------------------------
 // 2026-12-27: the owner had to ask for the disk back (13 GB of old test clones in the scratch, 5 GB of `.git` in 82 review copies
 // under exchange/) and no row had said it. BLOCKS, not apparent size; a hard-linked file once, across both places. It removes nothing.
-// A WALK IN THIS PROCESS, not `du`: measured 12-27 on the two real places (253 740 entries), this function takes 0.96-1.02 s, this machine's
-// `du` (uutils) 0.87-1.07 s and `gnudu` 0.73-0.77 s - which would add a binary, a locale and a parse, and say "gone" and "refused" in one exit 1.
-// PARTIAL READS: a folder removed while it is read (agents do that during a boot) is ENOENT/ENOTDIR - it takes no room any more, so
-// the figure stands and nothing is said. Any other failure, or the time limit, is WARN "NOT measured" with what was seen: never OK
-// (form E). A place that does not exist is 0; neither place, no row. The limit is asked between two entries: one call that never
-// returns is not interrupted. Paths are printed to be typed: odd characters escaped, a control one as `?`, a long one cut with `*`.
-function diskSaid(places, { home = "", limit = 4000, ms = 5000, now = Date.now } = {}) {
+// A folder removed while it is read (agents do that during a boot) takes no room and is not said; any other failure, a name that is not
+// UTF-8 (listed, then never found), or the time limit is WARN "NOT measured", never OK (form E). A place that does not exist is 0; neither, no row.
+// A printed path is exact, or in single quotes with its odd characters as `?`: a shell makes no other folder of it, and runs nothing.
+function diskSaid(places, { home = "", limit = 4000, ms = 5000, now = () => performance.now() } = {}) {
 	const MB = 1048576, started = now(), linked = new Set(), folders = []
 	let unread = null, late = false, present = false
 	const gone = (e) => e.code === "ENOENT" || e.code === "ENOTDIR"
@@ -2142,7 +2139,8 @@ function diskSaid(places, { home = "", limit = 4000, ms = 5000, now = Date.now }
 		present = true
 		let total = room(top)
 		const todo = top.isDirectory() ? [[path, null]] : []
-		while (todo.length && !late) {
+		while (todo.length) {
+			if (now() - started > ms) { late = true; break }
 			const [dir, first] = todo.pop()
 			let names = []
 			try { names = readdirSync(dir) } catch (e) { if (!gone(e)) failed(e, dir) }
@@ -2150,7 +2148,7 @@ function diskSaid(places, { home = "", limit = 4000, ms = 5000, now = Date.now }
 				if (now() - started > ms) { late = true; break }
 				const p = `${dir}/${name}`   // not join(): 1.3 s with it, 1.0 s without, measured
 				let s
-				try { s = lstatSync(p) } catch (e) { if (!gone(e)) failed(e, p); continue }
+				try { s = lstatSync(p) } catch (e) { if (!gone(e) || p.includes("\uFFFD")) failed(e, p); continue }
 				const bytes = room(s)
 				let folder = first
 				if (s.isDirectory()) { if (!folder) folders.push(folder = { path: p, bytes: 0 }); todo.push([p, folder]) }
@@ -2162,13 +2160,11 @@ function diskSaid(places, { home = "", limit = 4000, ms = 5000, now = Date.now }
 	})
 	if (!present) return null
 	const typed = (path) => {
-		const under = home && path.startsWith(`${home}/`)
-		const out = (under ? path.slice(home.length) : path).replace(/[\p{C}\p{Zl}\p{Zp}]|[\s!"#$&'()*;<>?[\]\\^`{|}~]/gu, (c) => /[\p{C}\p{Zl}\p{Zp}]/u.test(c) ? "?" : `\\${c}`)
-		const whole = (under ? "~" : "") + out
-		if (Buffer.byteLength(whole) <= 75) return whole
-		const c = [...whole]
-		while (Buffer.byteLength(c.join("")) > 74) c.pop()
-		return `${c.join("").replace(/(?<!\\)((\\\\)*)\\$/, "$1")}*`
+		const p = home && path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path
+		if (/^[\w~./+@%:,=-]{1,75}$/.test(p)) return p
+		const c = [...p.replace(/[^\p{L}\p{N}~./+@%:,=_ -]/gu, "?")], n = c.length
+		while (Buffer.byteLength(c.join("")) > 70) c.pop()
+		return `'${c.join("")}${c.length < n ? "…" : ""}'`
 	}
 	const mb = (bytes) => Math.ceil(bytes / MB)
 	const all = sizes.reduce((a, b) => a + b, 0), over = all > limit * MB
@@ -2180,11 +2176,11 @@ function diskSaid(places, { home = "", limit = 4000, ms = 5000, now = Date.now }
 	return { level: WARN, text: `${head}: ${parts}` + (over && most ? ` - most: ${typed(most.path)} (${mb(most.bytes)} MB)` : ""),
 		causes: [...(bad ? ["disk:unmeasured"] : []), ...(over ? ["disk:over"] : [])] }
 }
-{
+try {
 	const home = homedir()
-	const said = diskSaid([{ name: "exchange", path: join(ROOT, "exchange") }, { name: "scratch", path: join(home, ".cache", "claude-toolbox-scratch") }], { home })
+	const said = diskSaid([{ name: "exchange", path: join(ROOT, "exchange") }, ...(has("--root") ? [] : [{ name: "scratch", path: join(home, ".cache", "claude-toolbox-scratch") }])], { home })
 	if (said) row("disk", said.level, said.text, said.causes)
-}
+} catch (e) { row("disk", WARN, `NOT measured (${String(e.message).slice(0, 80)})`, ["disk:unmeasured"]) }   // a boot is never lost for this row
 
 // -- 5c. did the previous session close? ------------------------------------
 /**

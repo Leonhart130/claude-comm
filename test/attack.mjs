@@ -20171,7 +20171,7 @@ for (let i = 0; i < Number(turns); i++) {
 	const want = (k, v, why) => { ok210[k] = (ok210[k] ?? true) && !!v; if (!v) seen210.push(`${k}: ${String(why).replace(/\n/g, "⏎").slice(0, 300)}`) }
 	const src = readFileSync(join(PKG, "bin", "boot.mjs"), "utf8")
 	const fn = /^function diskSaid\([\s\S]*?^\}$/m.exec(src)?.[0] ?? "function diskSaid() { throw new Error('diskSaid NOT FOUND in bin/boot.mjs') }"
-	const call = /^\{\n\tconst home = homedir\(\)\n\tconst said = diskSaid\([\s\S]*?^\}$/m.exec(src)?.[0] ?? "throw new Error('the call of diskSaid NOT FOUND in bin/boot.mjs')"
+	const call = /^try \{\n\tconst home = homedir\(\)\n\tconst said = diskSaid\([\s\S]*?^\} catch .*$/m.exec(src)?.[0] ?? "throw new Error('the call of diskSaid NOT FOUND in bin/boot.mjs')"
 	const MB = 1048576
 	const made = () => {
 		const r = mkdtempSync(join(tmpdir(), "comm-attack-disk-"))
@@ -20229,6 +20229,29 @@ for (let i = 0; i < Number(turns); i++) {
 		want("absentPlaceIsZero", x?.level === 0 && x.text.startsWith("2 MB of 5"), say(x))
 		want("noPlaceNoRow", y === null, say(y))
 	}
+	// a file that is listed and cannot be looked at: not measured. A place that is a link is read through
+	{
+		const w = made(), f = join(w.ex, "a", "f"), elsewhere = join(w.r, "moved")
+		w.put(f, 0.25)
+		const x = w.said({ limit: 5 }, { lstatSync: (p) => { if (p === f) throw Object.assign(new Error("refused"), { code: "EACCES" }); return lstatSync(p) } })
+		want("shutFileNotMeasured", w.said({ limit: 5 })?.level === 0 && x?.level === 2 && x.causes.join() === "disk:unmeasured", say(x))
+		const raw = Buffer.concat([Buffer.from(join(w.ex, "caf")), Buffer.from([0xe9])])   // a name that is not UTF-8 is listed and never found again
+		mkdirSync(raw); const z = w.said({ limit: 5 }); rmSync(raw, { recursive: true })
+		want("oddNameNotMeasured", z?.level === 2 && z.causes.join() === "disk:unmeasured", say(z))
+		renameSync(w.sc, elsewhere); symlinkSync(elsewhere, w.sc); w.put(join(elsewhere, "b", "g"), 2.25)
+		const y = w.said({ limit: 1 })
+		want("linkedPlaceIsRead", y?.level === 2 && y.text.includes("scratch 3"), say(y))
+	}
+	// boot's own time limit (none passed) ends the walk: one second a call, 20 folders with nothing in them
+	{
+		const w = made(); let t = 0, calls = 0
+		for (let i = 0; i < 20; i++) mkdirSync(join(w.ex, `d${i}`))
+		const slow = (real) => (p) => { t += 1000; calls++; return real(p) }
+		const x = w.said({ now: () => t }, { readdirSync: slow(readdirSync) }), folders = calls
+		t = 0; calls = 0; const v = w.said({ now: () => t }, { lstatSync: slow(lstatSync) })
+		const entries = calls; t = 0; calls = 0; const y = w.said({ now: () => t, ms: 1e9 }, { readdirSync: slow(readdirSync) })
+		want("theLimitEndsTheWalk", x?.level === 2 && x.text.startsWith("NOT measured (time limit 5 s met)") && folders <= 7 && v?.level === 2 && entries <= 7 && y?.level === 0 && calls === 22, `${folders} calls ${say(x)} | ${entries} calls ${say(v)} | ${calls} calls ${say(y)}`)
+	}
 	// blocks, not apparent size: a file of 100 MB with nothing written takes nothing
 	{
 		const w = made(), f = join(w.ex, "a", "sparse")
@@ -20266,29 +20289,35 @@ for (let i = 0; i < Number(turns); i++) {
 		const w = made(), heavy = "é".repeat(100), locked = "n".repeat(200)
 		w.put(join(w.sc, heavy, "g"), 2.25); mkdirSync(join(w.sc, heavy, locked))
 		const [shut, x] = whileModed([join(w.sc, heavy, locked)], 0o000, (s) => [s, w.said({ limit: 1 })])
-		const most = x?.text.match(/ - most: (\S+) \(/)?.[1] ?? ""
-		want("warnLineShort", shut && x.level === 2 && Buffer.byteLength(x.text) <= 261 && most.startsWith(`${SC}/é`) && most.endsWith("*") && typedAs(most, w.r) === "DIR\n", `shut ${shut}; ${Buffer.byteLength(x?.text ?? "")} B: ${say(x)}`)
+		const most = x?.text.match(/ - most: (\S+) \(/)?.[1] ?? ""   // cut: quoted, its cut said, and typed it is no folder at all
+		want("warnLineShort", shut && x.level === 2 && Buffer.byteLength(x.text) <= 261 && most.startsWith(`'${SC}/é`) && most.endsWith("…'") && typedAs(most, w.r) === "", `shut ${shut}; ${Buffer.byteLength(x?.text ?? "")} B: ${say(x)}`)
 	}
-	// a name with a space, a quote and a newline: one line, and typed as printed it is that folder
+	// a plain name typed as printed is that folder; an odd one is on one line, and typed it is never the folder BESIDE it that its `?` or `*` would match, and runs nothing
 	{
-		const w = made()
-		w.put(join(w.sc, "a b'c\nFORGED: $(d)", "g"), 2.25)
-		const x = w.said({ limit: 1 }), most = x?.text.match(/ - most: (.+) \(\d+ MB\)$/)?.[1] ?? ""
-		want("pathCanBeTyped", x?.level === 2 && !x.text.includes("\n") && typedAs(most, w.r) === "DIR\n", `${say(x)}; typed: ${JSON.stringify(typedAs(most, w.r))}`)
+		const shown = (name) => {
+			const w = made(); w.put(join(w.sc, name, "g"), 2.25); mkdirSync(join(w.sc, "a b")); mkdirSync(join(w.sc, "a-c"))
+			const x = w.said({ limit: 1 }), most = x?.text.match(/ - most: (.+) \(\d+ MB\)$/)?.[1] ?? ""
+			return { x, most, typed: typedAs(most, w.r) }
+		}
+		const plain = shown("a-b_1.x+y"), odd = [shown("a\nb"), shown("a*"), shown("a'b"), shown("a$(echo -c)")]
+		want("pathNamesNoOther", plain.x?.level === 2 && plain.typed === "DIR\n" && odd.every((o) => o.x?.level === 2 && !o.x.text.includes("\n") && o.most !== "" && o.typed === ""), JSON.stringify([plain, ...odd].map((o) => [o.most, o.typed])))
 	}
 	// the call boot makes: the two places, the row's name, nothing of the limit changed, and no row when there is none
 	{
-		const run = (answer) => {
+		const run = (answer, other = false) => {
 			const got = [], rows = []
-			try { new Function("diskSaid", "homedir", "join", "ROOT", "row", call)((...a) => { got.push(a); return answer }, () => "/H", join, "/R", (...a) => rows.push(a)) } catch (e) { rows.push([`threw ${e.message}`]) }
+			try { new Function("diskSaid", "homedir", "join", "ROOT", "row", "has", "WARN", call)((...a) => { got.push(a); return answer }, () => "/H", join, "/R", (...a) => rows.push(a), (f) => f === "--root" && other, 2) } catch (e) { rows.push([`threw ${e.message}`]) }
 			return JSON.stringify([got, rows])
 		}
 		const with1 = run({ level: 2, text: "t", causes: ["c"] }), without = run(null)
 		const asked = [[{ name: "exchange", path: "/R/exchange" }, { name: "scratch", path: "/H/.cache/claude-toolbox-scratch" }], { home: "/H" }]
+		const elsewhere = run(null, true), thrown = run({ get level() { throw new Error("no home") } })
+		want("aThrowIsARow", thrown.endsWith(`,[["disk",2,"NOT measured (no home)",["disk:unmeasured"]]]]`), thrown)
+		want("anotherTreeWithoutTheScratch", elsewhere === JSON.stringify([[[[asked[0][0]], { home: "/H" }]], []]), elsewhere)
 		want("bootAsksTheTwoPlaces", with1 === JSON.stringify([[asked], [["disk", 2, "t", ["c"]]]]) && without === JSON.stringify([[asked], []]), `${with1} | ${without}`)
 	}
-	check("A210 boot's disk row warns past its limit and names the heaviest folder; what it could not measure is said, never OK; blocks, a linked file once; its lines are short and their paths can be typed",
-		Object.keys(ok210).length === 15 && Object.values(ok210).every(Boolean),
+	check("A210 boot's disk row warns past its limit and names the heaviest folder; what it could not measure is said, never OK; blocks, a linked file once; its lines are short and a printed path never names another folder",
+		Object.keys(ok210).length === 21 && Object.values(ok210).every(Boolean),
 		`${Object.keys(ok210).length} legs; ${Object.entries(ok210).map(([k, v]) => `${k}=${v}`).join("; ")}; ${seen210.join(" · ")}`)
 }
 
