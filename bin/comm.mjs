@@ -109,12 +109,13 @@ const inboxDir = (root, agent) => join(root, ".comm", "inbox", agent)
 const isLink = (p) => { try { return lstatSync(p).isSymbolicLink() } catch { return false } }
 const linkSaid = (p) => `${JSON.stringify(safeRef(p))} is a link: not followed, nothing moved. Remove it, or put a real one there.`
 const refuseLink = (...ps) => { const p = ps.find(isLink); if (p) throw Object.assign(new Error(linkSaid(p)), { code: "ELINK" }) }
-// THE DOOR: a message file or log row is hand-writable; a field passes as below, else as our word. FINDINGS.md#forged-mail
+// THE DOOR: a hand-written field passes as below, else as our word. FINDINGS.md#forged-mail
 const isTime = (v) => /^\d{4}-\d\d-\d\dT[\d:.]{5,18}(Z|[+-]\d\d:\d\d)$/.test(v) && !isNaN(Date.parse(v))
-const DOOR = [[isTime, "(bad time)", "ts", "delivered"], [(v) => /^[\p{L}\p{M}\p{N}._-]{1,64}$/u.test(v), "(bad name)", "from", "to", "to_agent"],
+const CTL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g
+const DOOR = [[isTime, "(bad time)", "ts", "delivered"], [(v, on) => /^[\w.-]{1,64}$/.test(v) || own(on, v) && v.search(CTL) < 0, "(bad name)", "from", "to", "to_agent"],
 	[(v) => own(KINDS, v), "unknown kind", "kind"], [() => true, "", "ref", "refPath", "note"]]
-function door(m) {
-	for (const [ok, word, ...keys] of DOOR) for (const k of keys) if (m?.[k] !== undefined && !(typeof m[k] === "string" && ok(m[k]))) m[k] = word
+export function door(m, roster) {
+	for (const [ok, word, ...keys] of DOOR) for (const k of keys) if (m?.[k] !== undefined && !(typeof m[k] === "string" && ok(m[k], roster))) m[k] = word
 	return m
 }
 // An id is READ FROM A FILE: as a filename or a command to paste, only `send`'s own shape (review #11 R8).
@@ -141,9 +142,8 @@ const clock = (v, secs) => {
 	return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")} ${hm}`
 }
 
-// Flatten a ref for DISPLAY. Defence in depth: resolveRef refuses control chars,
-// but a message file can be hand-written or predate that rule. FINDINGS.md#A15
-const safeRef = (s) => String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").slice(0, MAX_REF)
+// Defence in depth: a message file can be hand-written. FINDINGS.md#A15
+export const safeRef = (s) => String(s ?? "").replace(CTL, " ").slice(0, MAX_REF)
 
 // The SUBJECT is whichever end is not the leader. A ref is relative to the SUBJECT's repo, as both sides mean it.
 // A chief is its team's leader here: `SPEC.md` from a chief means its expert's.
@@ -160,11 +160,8 @@ function refBase(cfg, from, to) {
 const baseNote = (b) => b.dir === "." ? "" :
 	`  base: ${b.dir}/ — a ref resolves against the '${b.subject}' spoke, whoever sends\n`
 
-/**
- * WHEN THE REF MISSES, SAY WHERE THE FILE ACTUALLY IS. Looks for the basename at the root and at
- * the sender's spoke and prints the ref that WOULD resolve. Suggests, never rewrites: a bus that
- * guessed would deliver a pointer nobody chose. FINDINGS.md#ref-base
- */
+/** A ref that misses: say where the file IS. Never rewritten: a bus that guessed would deliver a pointer
+ *  nobody chose. FINDINGS.md#ref-base */
 function whereItActuallyIs(root, cfg, from, to, ref) {
 	const bare = basename(String(ref))
 	if (!bare || bare === "." || bare === "..") return ""
@@ -206,12 +203,12 @@ function resolveRef(root, cfg, from, to, ref) {
 // the wrong one. FINDINGS.md#A9
 function refForRecipient(root, cfg, msg) {
 	if (!msg.refPath) return msg.ref // messages queued before this rule existed
-	const recvDir = own(cfg.agents, msg.to) ? cfg.agents[msg.to] : "."   // `to` is a file's word
+	const recvDir = own(cfg.agents, msg.to) ? cfg.agents[msg.to] : "."
 	const rel = relative(resolve(root, recvDir), resolve(root, msg.refPath))
 	return rel || msg.refPath
 }
 
-// ── teams, declared in the config: a link only where declared; one fault and it is NO team, a star, and said. FINDINGS.md#teams ──
+// ── teams, declared in the config: a link only where declared; one fault and it is NO team, a star, and said. FINDINGS.md#teams
 const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k)
 export function teamFaults(cfg) {
 	const t = cfg && cfg.teams, out = [], n = nameSaid
@@ -249,15 +246,15 @@ export function askerOf(root, cfg, a) {
 // pending for an agent not running would make every second message look like a first.
 function lastSentTs(root, from, to) {
 	let last = null
-	const bump = (ts) => { if (ts && (!last || ts > last)) last = ts }
+	const bump = (ts) => { if (isTime(ts) && (!last || ts > last)) last = ts }
 	const dir = inboxDir(root, to)
 	if (existsSync(dir)) for (const f of readdirSync(dir).filter((f) => f.endsWith(".json") && !isLink(join(dir, f)))) {
-		try { const m = door(JSON.parse(readFileSync(join(dir, f), "utf8"))); if (m.from === from) bump(m.ts) } catch {}
+		try { const m = JSON.parse(readFileSync(join(dir, f), "utf8")); if (m.from === from) bump(m.ts) } catch {}
 	}
 	const log = join(root, ".comm", "log.jsonl")
 	if (existsSync(log)) for (const line of readFileSync(log, "utf8").split("\n")) {
 		if (!line) continue
-		try { const m = door(JSON.parse(line)); if (m.from === from && m.to === to) bump(m.ts) } catch {}
+		try { const m = JSON.parse(line); if (m.from === from && m.to === to) bump(m.ts) } catch {}
 	}
 	return last
 }
@@ -333,7 +330,7 @@ function send(root, cfg, { from, to, kind, ref, note, force = false, toState = n
 
 // Read an inbox. Unparseable files are QUARANTINED, never skipped: a skipped one stays forever, invisible
 // to every command, and "nothing pending" is how an item evaporates.
-function pending(root, agent) {
+function pending(root, agent, roster) {
 	const dir = inboxDir(root, agent)
 	refuseLink(join(root, ".comm", "inbox"), dir)
 	if (!existsSync(dir)) return { msgs: [], quarantined: 0, held: [] }
@@ -343,7 +340,7 @@ function pending(root, agent) {
 		const path = join(dir, f)
 		if (isLink(path)) { held.add(linkSaid(path)); continue }
 		try {
-			msgs.push({ ...door(JSON.parse(readFileSync(path, "utf8"))), _file: path })
+			msgs.push({ ...door(JSON.parse(readFileSync(path, "utf8")), roster), _file: path })
 		} catch {
 			const q = join(root, ".comm", "corrupt")
 			if (isLink(q)) { held.add(linkSaid(q)); continue }
@@ -502,7 +499,7 @@ function hookDeliver(event) {
 	const idSrc = declaredAgent() ? "declared" : agentRoot ? "stub" : "cwd"
 
 	let mail
-	try { mail = pending(root, me) } catch (e) { if (e.code !== "ELINK") throw e; mail = { msgs: [], quarantined: 0, held: [e.message] } }
+	try { mail = pending(root, me, cfg.agents) } catch (e) { if (e.code !== "ELINK") throw e; mail = { msgs: [], quarantined: 0, held: [e.message] } }
 	const { msgs, quarantined, held } = mail, done = join(root, ".comm", "delivered")
 	// no delivered/: it waits unshown, rather than come back at every stop
 	if (msgs.length && isLink(done)) { held.unshift(`${linkSaid(done)} Mail waits: node .comm/bin/comm.mjs inbox`); msgs.length = 0 }
@@ -679,7 +676,7 @@ function dispatch(root, cfg, me, cmd, rest) {
 		}
 		case "inbox": {
 			const who = rosterAgent(cfg, firstPositional(rest) || me, root)
-			const { msgs, quarantined, held } = pending(root, who)
+			const { msgs, quarantined, held } = pending(root, who, cfg.agents)
 			for (const h of held) console.log(`⚠ ${h}`)
 			if (quarantined) console.log(`⚠ ${quarantined} unreadable file(s) moved to .comm/corrupt/`)
 			if (!msgs.length) { if (held.length) process.exitCode = 1; else console.log(`inbox '${who}': empty`); break }
@@ -708,7 +705,7 @@ function dispatch(root, cfg, me, cmd, rest) {
 			const rows = []
 			try {
 				for (const line of readFileSync(join(root, ".comm", "log.jsonl"), "utf8").trim().split("\n")) {
-					try { const m = door(JSON.parse(line)); if (m.from === who) rows.push(m) } catch {}
+					try { const m = door(JSON.parse(line), cfg.agents); if (m.from === who) rows.push(m) } catch {}
 				}
 			} catch {}
 			// `pending()` QUARANTINES as a side effect, so this query command moves
@@ -718,7 +715,7 @@ function dispatch(root, cfg, me, cmd, rest) {
 			const held = new Set()
 			for (const agent of Object.keys(cfg.agents || {})) {
 				let r
-				try { r = pending(root, agent) } catch (e) { if (e.code !== "ELINK") throw e; held.add(e.message); continue }
+				try { r = pending(root, agent, cfg.agents) } catch (e) { if (e.code !== "ELINK") throw e; held.add(e.message); continue }
 				for (const h of r.held) held.add(h)
 				quarantined += r.quarantined
 				for (const m of r.msgs) if (m.from === who) rows.push(m)
@@ -764,7 +761,7 @@ function dispatch(root, cfg, me, cmd, rest) {
 					`  If you really mean to, pass --force.`
 				)
 			}
-			const { msgs: all, held } = pending(root, who)
+			const { msgs: all, held } = pending(root, who, cfg.agents)
 			for (const h of held) console.log(`⚠ ${h}`)
 			const msgs = id ? all.filter((m) => m.id === id) : all
 			if (!msgs.length) { console.log(`nothing to dismiss for '${who}'${id ? ` with id ${id}` : ""}`); break }
@@ -782,7 +779,7 @@ function dispatch(root, cfg, me, cmd, rest) {
 			if (!existsSync(f)) { console.log("(no deliveries yet)"); break }
 			const n = Number(arg(rest, "n", "20"))
 			for (const r of readFileSync(f, "utf8").trim().split("\n").filter(Boolean).slice(-n)) {
-				try { const m = door(JSON.parse(r)); console.log(`${m.delivered}  ${m.from} → ${m.to_agent}  [${m.kind}]  ${safeRef(m.ref)}`) } catch {}
+				try { const m = door(JSON.parse(r), cfg.agents); console.log(`${m.delivered}  ${m.from} → ${m.to_agent}  [${m.kind}]  ${safeRef(m.ref)}`) } catch {}
 			}
 			break
 		}

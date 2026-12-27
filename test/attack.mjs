@@ -19309,17 +19309,17 @@ const lineKit = (name) => {
 {
 	const ok209 = {}, seen209 = []
 	const want = (k, v, why) => { ok209[k] = (ok209[k] ?? true) && !!v; if (!v) seen209.push(`${k}: ${String(why).replace(/\n/g, "⏎").slice(0, 300)}`) }
-	const made = () => {
+	const made = (more = {}) => {
 		const r = mkdtempSync(join(tmpdir(), "comm-attack-forged-"))
 		atExit(() => { try { rmSync(r, { recursive: true, force: true }) } catch {} })
 		for (const d of [".comm/bin", ".comm/inbox/app", ".comm/inbox/leader", "app", "elsewhere"]) mkdirSync(join(r, d), { recursive: true })
 		for (const f of ["comm.mjs", "who.mjs"]) writeFileSync(join(r, ".comm", "bin", f), readFileSync(join(PKG, "bin", f)))
-		writeFileSync(join(r, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" } }))
+		writeFileSync(join(r, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app", ...more } }))
 		writeFileSync(join(r, "app", "R.md"), "# r\n")
 		const comm = (...a) => spawnSync(process.execPath, [join(r, ".comm", "bin", "comm.mjs"), ...a], { cwd: r, encoding: "utf8", timeout: 20_000 })
-		const hook = (event, active = false) => {
-			const h = spawnSync(process.execPath, [join(r, ".comm", "bin", "comm.mjs"), "hook", event, "--agent-root", join(r, "app")],
-				{ cwd: join(r, "app"), encoding: "utf8", timeout: 20_000, input: JSON.stringify({ stop_hook_active: active, transcript_path: join(r, "t") }) })
+		const hook = (event, active = false, at = "app") => {
+			const h = spawnSync(process.execPath, [join(r, ".comm", "bin", "comm.mjs"), "hook", event, "--agent-root", join(r, at)],
+				{ cwd: join(r, at), encoding: "utf8", timeout: 20_000, input: JSON.stringify({ stop_hook_active: active, transcript_path: join(r, "t") }) })
 			let said = h.stdout
 			try { const j = JSON.parse(said); said = j.reason ?? j.hookSpecificOutput.additionalContext } catch {}
 			return { status: h.status, said }
@@ -19349,7 +19349,7 @@ const lineKit = (name) => {
 		want("honestSent", sent.includes(`  ${hm(m.ts)}  app          [${m.kind}]  R.md   ✓ delivered ${hm(d)}\n`), sent)
 	}
 	// FORGED, one field at a time: a line of the writer's in none of the four places, and the message delivered
-	for (const [leg, over, shows] of [["ts", { ts: `x${LINE} ts` }, "(bad time)"], ["tsNoTime", { ts: "when you like" }, "(bad time)"], ["tsThenLine", { ts: `2026-12-26T10:00:00Z (${LINE} ts)` }, "(bad time)"], ["tsLong", { ts: `2026-12-26T10:00:00.${"1".repeat(40)}Z` }, "(bad time)"], ["from", { from: `x${LINE} from` }, "(bad name)"],
+	for (const [leg, over, shows] of [["ts", { ts: `x${LINE} ts` }, "(bad time)"], ["tsNoTime", { ts: "when you like" }, "(bad time)"], ["tsThenLine", { ts: `2026-12-26T10:00:00Z (${LINE} ts)` }, "(bad time)"], ["tsLong", { ts: `2026-12-26T10:00:00.${"1".repeat(40)}Z` }, "(bad time)"], ["from", { from: `x${LINE} from` }, "(bad name)"], ["fromLong", { from: "x".repeat(65) }, "(bad name)"], ["fromOffRoster", { from: "Not Here" }, "(bad name)"],
 		["kind", { kind: `x${LINE} kind` }, "unknown kind"], ["kindOfTheObject", { kind: "constructor" }, "unknown kind"]]) {
 		const w = made()
 		w.put("m.json", mail(over))
@@ -19357,6 +19357,20 @@ const lineKit = (name) => {
 		// (`log` prints no `ts`: the row it wrote is read)
 		want(leg, box.includes(shows) && at.said.includes(shows) && !forged(box) && !forged(at.said) && !forged(log) && !forged(sent)
 			&& w.ls(".comm", "inbox", "app") === "" && w.rows().length === 1 && w.rows()[0].includes(`"${shows}"`), [box, at.said, log, sent, w.rows()].join(" | "))
+	}
+	// A ROSTER NAME OUTSIDE THE INSTALLER'S SHAPE (`comm init` names an agent after its folder): as written, both ways. One with a line in it is not
+	{
+		const w = made({ "Mon Projet": "Mon Projet", [`x${LINE} r`]: "app" })
+		mkdirSync(join(w.r, "Mon Projet"), { recursive: true }); writeFileSync(join(w.r, "Mon Projet", "R.md"), "# r\n")
+		w.comm("send", "Mon Projet", "--ref", "R.md")
+		const to = w.hook("stop", false, "Mon Projet").said, out = w.comm("sent", "leader").stdout
+		w.comm("send", "leader", "--ref", "R.md", "--from", "Mon Projet")
+		const back = w.hook("stop", false, ".").said, mine = w.comm("sent", "Mon Projet").stdout, log = w.comm("log").stdout
+		want("rosterNameTo", to.includes("• from 'leader' (nudge ") && to.includes("\n    read: R.md ") && /\d\d:\d\d  Mon Projet   \[nudge\]  R\.md   ✓ delivered/.test(out), `${to} | ${out}`)
+		want("rosterNameFrom", back.includes("• from 'Mon Projet' (done ") && back.includes("\n    read: Mon Projet/R.md ") && mine.includes("sent by 'Mon Projet' — 1 of 1") && /\d\d:\d\d  leader       \[done\]  R\.md   ✓ delivered/.test(mine) && log.includes("  Mon Projet → leader  [done]"), `${back} | ${mine} | ${log}`)
+		w.put("m.json", mail({ from: `x${LINE} r` }))
+		const at = w.hook("stop").said
+		want("rosterNameWithALine", at.includes("from '(bad name)'") && !forged(at), at)
 	}
 	// the same fields in a log row written by hand (or by an older bus), which no inbox read ever cleaned
 	{
