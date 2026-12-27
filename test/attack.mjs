@@ -19464,6 +19464,31 @@ const lineKit = (name) => {
 		writeFileSync(join(w.r, "elsewhere", "m.json"), "{}"); rmSync(join(w.r, ".comm", "inbox", "app"), { recursive: true }); symlinkSync(join(w.r, "elsewhere"), join(w.r, ".comm", "inbox", "app"))
 		want("relayCounts", none === 0 && one === 1 && count() === 0, `${none} ${one} ${count()}`)
 	}
+	// THE READERS OUTSIDE THE BUS. team.mjs, as it runs: the board and `asksFor` read through the bus's door, and open no FIFO
+	{
+		const w = made({ "Mon Projet": "Mon Projet" }), bin = join(w.r, ".comm", "bin")
+		for (const f of ["team.mjs", "config.mjs", "session-registry.mjs"]) writeFileSync(join(bin, f), readFileSync(join(PKG, "bin", f)))
+		spawnSync("mkfifo", [join(w.r, ".comm", "inbox", "app", "a.json")])
+		w.put("b.json", "null"); w.put("m.json", mail({ from: "app", to: `x${LINE} to`, kind: "done", ref: `R.md${LINE} ref`, refPath: undefined }))
+		w.put("n.json", mail({ from: `x${LINE} from` })); w.put("o.json", mail({ from: "Mon Projet" }))
+		writeFileSync(join(w.r, ".comm", "log.jsonl"), "null\n" + JSON.stringify(mail({ from: "app", kind: "blocked", ts: `9999${LINE} ts` })) + "\n")
+		const node = (...a) => spawnSync(process.execPath, a, { cwd: w.r, encoding: "utf8", timeout: 20_000 })
+		const board = node(join(bin, "team.mjs"), "--board"), asks = node("--input-type=module", "-e", `const { asksFor } = await import(${JSON.stringify(pathToFileURL(join(bin, "team.mjs")).href)}); console.log(asksFor(${JSON.stringify(w.r)}, "app").map((m) => m.from).sort().join("|"))`)
+		want("teamBoard", board.status === 0 && !forged(board.stdout) && /done \S+ \S+ → \(bad name\): R\.md FORGED: ref/.test(board.stdout), `${board.status} ${board.stdout} ${board.stderr}`)
+		want("teamAsksFor", asks.status === 0 && asks.stdout === "(bad name)|Mon Projet|app\n", `${asks.status} ${asks.stdout} ${asks.stderr}`)
+	}
+	// boot.mjs's `mail` row, its block as written: each field on one line and cut, and a file holding `null` is said unreadable, no throw
+	{
+		const block = readFileSync(join(PKG, "bin", "boot.mjs"), "utf8").match(/^\{\n\tconst ibx = join\(ROOT, "\.comm", "inbox"\)[\s\S]*?\n\}$/m)[0]
+		const said = (put) => { const w = made(), out = []; put(join(w.r, ".comm", "inbox", "leader"))
+			try { new Function("ROOT", "readDoc", "readdirSync", "join", "row", "spawnSync", "OK", "WARN", block)(w.r, readFileSync, readdirSync, join, (l, level, text) => out.push(text), spawnSync, 0, 2) } catch (e) { out.push(`threw ${e.message}`) }
+			return out.join("\n") }
+		const bad = said((d) => writeFileSync(join(d, "m.json"), JSON.stringify(mail({ from: `x${LINE} from`, kind: `x${LINE} kind`, ts: `x${LINE} ts`, ref: `x${LINE} ref`, refPath: undefined }))))
+		const long = said((d) => writeFileSync(join(d, "m.json"), JSON.stringify(mail({ from: "f".repeat(500), refPath: "r".repeat(900), ts: { toString: 1 } }))))
+		const nil = said((d) => writeFileSync(join(d, "m.json"), "null")), honest = said((d) => writeFileSync(join(d, "m.json"), JSON.stringify(mail())))
+		want("bootMail", !forged(bad) && /1 for leader, UNREAD: x FORGED: from \[x FORGED: kind\] /.test(bad) && long.length < 800 && !/^threw/.test(long) && /leader\/m\.json could not be read/.test(nil)
+			&& honest.startsWith(`⚠ 1 for leader, UNREAD: leader [nudge] ${NOW.slice(0, 16)} ref: app/R.md - read before closing`), [bad, long, nil, honest].join(" | "))
+	}
 	// delivered/ and corrupt/ as links: nothing goes into the other folder, the mail waits, a start says it. Control: the real folder takes it
 	for (const [dir, file] of [["delivered", mail()], ["corrupt", "{"]]) for (const linked of [true, false]) {
 		const w = made(), at = join(w.r, ".comm", dir)
