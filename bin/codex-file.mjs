@@ -10,17 +10,20 @@
  * turn    idle | busy | failed | unknown. A line or a file it cannot read is `unknown`, never idle.
  * why     failed: "usage limit" | "error" | "interrupted" | "budget limit". busy: null, "review starting". unknown:
  *         what stopped it. idle: null, "no turn yet", "turn older than the process", "replaced, nothing followed",
- *         "before this process: <a failed reason>".
+ *         "review announced, nothing followed", "before this process: <a failed reason>".
  * tokens  context used, window: context size. Absent is null, never 0; tokensWhy says why tokens is null.
  * usage   null, or { limit (which bucket: look), primary, secondary, at }; a window: null or { percent, reset,
  *         minutes }, percent null once reset is past.
  * at      ms of the line that settled the turn, else null.
  * unknown kinds not recognised among the lines read; one after the last turn line makes `unknown`.
  *
- * A review announced with no end of its turn_id after it is starting, even before an older turn's end. An
- * announcement without a turn_id (optional in the old event, protocol/src/protocol.rs:2331) does not get this.
+ * A review announced with no end of its turn_id after it is starting, even before an older turn's end, for 60 s from
+ * the newest of those ends, else from the announcement: a review can be dropped with no end (core/src/tasks/mod.rs:318).
+ * The cost: a review whose session takes over 60 s to build reads idle until its start is written. An announcement
+ * without a turn_id (optional in the old event, protocol/src/protocol.rs:2331) does not hold against an older end.
  * Not built: an end matches by root alone, so a sub-agent's start under an aborted turn's root reads `failed:
  * interrupted` until that turn ends: whoever reads `failed` looks twice before it tells anyone.
+ * A caller looks at fileOf's `why` before it calls readSession, which says "no file yet" for any null path.
  */
 import { closeSync, fstatSync, openSync, readSync, readdirSync, statSync } from "node:fs"
 import { homedir } from "node:os"
@@ -158,7 +161,7 @@ function usageOf([snapshot, at], now) {
 }
 
 // What the lines of one chunk say, read from the last one back. `torn`: the file ends in a cut line. `whole`: no start
-// above an end will be looked for further, once `room` bytes of lines stand above it; `short`: they do not.
+// above an end will be looked for further, once `room` bytes of lines stand above the oldest one waiting; `short`: not.
 // `more`: the chunk cannot tell.
 function scan(lines, { now, startedAt, torn, mtime, start, whole, room }) {
 	const out = { turn: null, why: null, at: null, tokens: null, window: null, usage: null, unknown: [], more: false, short: false }
@@ -216,8 +219,13 @@ function scan(lines, { now, startedAt, torn, mtime, start, whole, room }) {
 			const stale = startedAt != null && at < startedAt
 			// An older turn that is finishing can write its end AFTER the announcement (tasks/mod.rs:776). The review's
 			// own end repeats the announcement's turn_id (core/src/session/mod.rs:3567, tasks/mod.rs:1033, 1322).
-			if (!ends.length || (!stale && p.turn_id != null && !ends.some((e) => closes(e.p, { turn_id: p.turn_id })))) {
-				settle(stale ? ["idle", "turn older than the process"] : ["busy", "review starting"], at)
+			// A turn that takes the slot meanwhile drops the review: no end, ever (tasks/mod.rs:318).
+			const quiet = now - (ends[0]?.at ?? at) >= 60_000
+			if (!ends.length) {
+				settle(stale ? ["idle", "turn older than the process"]
+					: quiet ? ["idle", "review announced, nothing followed"] : ["busy", "review starting"], at)
+			} else if (!stale && !quiet && p.turn_id != null && !ends.some((e) => closes(e.p, { turn_id: p.turn_id }))) {
+				settle(["busy", "review starting"], at)
 			}
 		}
 		if (out.turn === null && TURN.has(p.type)) {
@@ -249,7 +257,7 @@ function scan(lines, { now, startedAt, torn, mtime, start, whole, room }) {
 	if (out.usage === null && (other || empty)) out.usage = usageOf(other || empty, now)
 	if (out.turn === null && ends.length) {
 		if (!whole) out.more = true
-		else if (roomAbove(ends[0].i)) believe()
+		else if (roomAbove(ends.at(-1).i)) believe()
 		else out.short = true
 	}
 	return out
@@ -259,8 +267,9 @@ const nothing = (why, tokensWhy = "not read") => ({ turn: "unknown", why, tokens
 
 // The reads are bounded: `tailBytes` first, eight times more while something is missing. No turn line: up to
 // `maxBytes`. No start above an end: up to `startBytes`, then the end is believed if `aboveBytes` of lines stand above
-// it (the start of a newer turn can stand just above the end of the one before); if not, `aboveBytes` more are read,
-// once, past either bound, then it is believed. No token count: up to `figureBytes`.
+// it (the start of a newer turn can stand just above the end of the one before); if not, one read more, past either
+// bound, then it is believed: `figureBytes` (a line the chunk cuts can be far longer than `aboveBytes`), or `aboveBytes`
+// more than the last read if that is larger. No token count: up to `figureBytes`.
 export function readSession(path, { now = Date.now(), startedAt = null, tailBytes = 128 * 1024, startBytes = 1024 * 1024,
 	aboveBytes = 256 * 1024, figureBytes = 8 * 1024 * 1024, maxBytes = 16 * 1024 * 1024 } = {}) {
 	if (!path) return nothing("no file yet", "none written")
@@ -274,7 +283,7 @@ export function readSession(path, { now = Date.now(), startedAt = null, tailByte
 		const { size, mtimeMs: mtime } = fstatSync(fd)
 		if (size === 0) return nothing("empty file", "none written")
 		let kept = null // the turn's verdict, once settled: a longer read for the figures does not change it
-		let further = false // the one read past the bounds, for the room above an end, was made
+		let further = false // the one read more, for the room above an end, was made
 		for (let want = Math.max(1, Math.min(tailBytes, maxBytes)); ; ) {
 			// One byte more than asked: it tells whether the chunk begins on a line.
 			const from = Math.max(0, size - want - 1)
@@ -296,7 +305,7 @@ export function readSession(path, { now = Date.now(), startedAt = null, tailByte
 			if (kept) Object.assign(out, kept)
 			const grow = (limit) => { want = Math.min(want * 8, limit, maxBytes) }
 			if (out.turn === null) {
-				if (short) { further = true; want += aboveBytes; continue }
+				if (short) { further = true; want = Math.max(want + aboveBytes, figureBytes); continue }
 				if (!last) { grow(more && want < startBytes ? startBytes : maxBytes); continue }
 				if (from !== 0 || more) Object.assign(out, { turn: "unknown", why: `no turn line in the last ${want} bytes` })
 				else {
