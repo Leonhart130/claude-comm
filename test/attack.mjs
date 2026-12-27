@@ -19375,9 +19375,10 @@ const lineKit = (name) => {
 	// the same fields in a log row written by hand (or by an older bus), which no inbox read ever cleaned
 	{
 		const w = made(), row = { ...mail(), delivered: NOW, via: "hook", to_agent: "app" }
-		writeFileSync(join(w.r, ".comm", "log.jsonl"), ["ts", "delivered", "from", "to", "to_agent", "kind"].map((k) => JSON.stringify({ ...row, [k]: `x${LINE} ${k}` })).join("\n") + "\n")
+		writeFileSync(join(w.r, ".comm", "log.jsonl"), ["ts", "delivered", "from", "to", "to_agent", "kind"].map((k) => JSON.stringify({ ...row, [k]: `x${LINE} ${k}` })).join("\n") + "\n" +
+			JSON.stringify({ ...row, to_agent: undefined, to: `x${LINE} to alone` }) + "\n")   // a row with no `to_agent`: `sent` prints its `to`
 		const log = w.comm("log").stdout, sent = w.comm("sent", "leader").stdout
-		want("logRows", !forged(log) && !forged(sent) && log.trim().split("\n").length === 6 && /\(bad time\)/.test(log) && /\(bad name\)/.test(log) && /unknown kind/.test(log), log + sent)
+		want("logRows", !forged(log) && !forged(sent) && log.trim().split("\n").length === 7 && /\(bad time\)/.test(log) && /\(bad name\)/.test(log) && /unknown kind/.test(log), log + sent)
 	}
 	// `send` prints the last message's time: from a log row, not as written. Control: an honest time after the ref's gets the warning said
 	{
@@ -19386,11 +19387,27 @@ const lineKit = (name) => {
 		want("staleSince", !forged(bad) && good.includes("has not changed since your last message to 'app' (2999-01-01T00:00:00.000Z)"), bad + good)
 	}
 	// two files that stayed in their inbox for ever, the hook silent: delivered now
-	for (const [leg, over] of [["toOfTheObject", { to: "constructor" }], ["aFieldThatCannotBeText", { note: { toString: 1 } }]]) {
+	// (a stray's pointer is read from the inbox it is in: R.md there is the agent's own, whatever `to` says)
+	for (const [leg, over] of [["toOfTheObject", { to: "constructor" }], ["toOfAnother", { to: "leader" }], ["aFieldThatCannotBeText", { note: { toString: 1 } }]]) {
 		const w = made()
 		w.put("m.json", mail(over))
 		const at = w.hook("stop")
-		want(leg, at.status === 0 && /1 message arrived/.test(at.said) && w.ls(".comm", "inbox", "app") === "", `exit ${at.status}, ${at.said}`)
+		want(leg, at.status === 0 && /1 message arrived/.test(at.said) && /\n    read: R\.md   \(relative to you\) — 2 lines/.test(at.said) && w.ls(".comm", "inbox", "app") === "", `exit ${at.status}, ${at.said}`)
+	}
+	// A FIFO or a folder under a message's name is passed over, never opened: the mail beside it is delivered, and `send` does not wait on it
+	{
+		const w = made()
+		spawnSync("mkfifo", [join(w.r, ".comm", "inbox", "app", "a.json")]); mkdirSync(join(w.r, ".comm", "inbox", "app", "b.json")); w.put("m.json", mail())
+		const at = w.hook("stop"), send = w.comm("send", "app", "--ref", "R.md")
+		want("notAFile", at.status === 0 && /1 message arrived/.test(at.said) && send.status === 0 && /^2[^,]+\.json,a\.json,b\.json$/.test(w.ls(".comm", "inbox", "app")) && w.ls(".comm", "corrupt") === "", `${at.status} ${at.said} | ${send.status} | ${w.ls(".comm", "inbox", "app")} | ${w.ls(".comm", "corrupt")}`)
+	}
+	// `send` reads the last time from a message FILE, not through a link. Control: the same message as a real file says it
+	{
+		const say = (linked) => { const w = made(), t = join(w.r, "elsewhere", "f.json"), at = join(w.r, ".comm", "inbox", "app", "f.json")
+			writeFileSync(t, JSON.stringify(mail({ ts: "2999-01-01T00:00:00.000Z" }))); if (linked) symlinkSync(t, at); else renameSync(t, at)
+			return w.comm("send", "app", "--ref", "R.md").stdout }
+		const linked = say(true), real = say(false)
+		want("staleNotThroughALink", !/has not changed/.test(linked) && /has not changed since your last message to 'app' \(2999/.test(real), linked + real)
 	}
 	// A LINKED INBOX (and .comm/inbox itself): the other folder's files stay, one line names the path. Control: the same files in a real inbox are moved
 	const others = (dir) => { writeFileSync(join(dir, "package.json"), "{}"); writeFileSync(join(dir, "bad.json"), "{"); writeFileSync(join(dir, "m.json"), JSON.stringify(mail())) }

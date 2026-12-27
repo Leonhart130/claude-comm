@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * claude-comm — a message bus for a hub-and-spoke team of Claude Code agents.
+ * claude-comm - a message bus for a hub-and-spoke team of Claude Code agents.
  *
  * The FILE is the artifact, the message is only a doorbell: a message carrying CONTENT is refused as a prompt
  * injection, one carrying a POINTER is acted on. So this bus only sends pointers (`renderNudge`). The Stop hook
@@ -37,7 +37,7 @@ export const MAX_REF = 400    // characters allowed in a --ref; a path is never 
 
 // THE security boundary: `note` is the only free text reaching another agent's
 // context. Remove this and a note forges "[SYSTEM] …" framing inside the nudge.
-// Applied on send AND render — a message file can be hand-written.
+// Applied on send AND render - a message file can be hand-written.
 // FINDINGS.md#A8
 function sanitizeNote(s) {
 	const flat = String(s ?? "")
@@ -48,7 +48,7 @@ function sanitizeNote(s) {
 }
 const nameSaid = (x) => String(x).replace(/=[^]+/, "=…").replace(/[\0-\x1f\x7f-\x9f\u2028\u2029]+/g, " ")   // a config's NAME, said: maybe a pasted NAME=<token>
 
-// ── locating the bus
+// locating the bus
 // Walk UP from cwd to find `.comm/`: no absolute path, no env var, so a project can be moved or cloned.
 export function findRoot(start = process.cwd()) {
 	let dir = resolve(start)
@@ -106,7 +106,8 @@ function whoami(root, cfg, cwd = process.cwd(), declared = declaredAgent()) {
 
 const inboxDir = (root, agent) => join(root, ".comm", "inbox", agent)
 // A LINK as .comm/inbox, an inbox, a message file, delivered/ or corrupt/ is NOT FOLLOWED. FINDINGS.md#forged-mail
-const isLink = (p) => { try { return lstatSync(p).isSymbolicLink() } catch { return false } }
+const is = (p, kind) => { try { return lstatSync(p)[kind]() } catch { return false } }
+const isLink = (p) => is(p, "isSymbolicLink"), isFile = (p) => is(p, "isFile")   // a FIFO is never opened
 const linkSaid = (p) => `${JSON.stringify(safeRef(p))} is a link: not followed, nothing moved. Remove it, or put a real one there.`
 const refuseLink = (...ps) => { const p = ps.find(isLink); if (p) throw Object.assign(new Error(linkSaid(p)), { code: "ELINK" }) }
 // THE DOOR: a hand-written field passes as below, else as our word. FINDINGS.md#forged-mail
@@ -208,7 +209,7 @@ function refForRecipient(root, cfg, msg) {
 	return rel || msg.refPath
 }
 
-// ── teams, declared in the config: a link only where declared; one fault and it is NO team, a star, and said. FINDINGS.md#teams
+// teams, declared in the config: a link only where declared; one fault and it is NO team, a star, and said. FINDINGS.md#teams
 const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k)
 export function teamFaults(cfg) {
 	const t = cfg && cfg.teams, out = [], n = nameSaid
@@ -248,7 +249,7 @@ function lastSentTs(root, from, to) {
 	let last = null
 	const bump = (ts) => { if (isTime(ts) && (!last || ts > last)) last = ts }
 	const dir = inboxDir(root, to)
-	if (existsSync(dir)) for (const f of readdirSync(dir).filter((f) => f.endsWith(".json") && !isLink(join(dir, f)))) {
+	if (existsSync(dir)) for (const f of readdirSync(dir).filter((f) => f.endsWith(".json") && isFile(join(dir, f)))) {
 		try { const m = JSON.parse(readFileSync(join(dir, f), "utf8")); if (m.from === from) bump(m.ts) } catch {}
 	}
 	const log = join(root, ".comm", "log.jsonl")
@@ -271,7 +272,7 @@ function staleRef(root, from, to, refPath) {
 	return mtime <= last ? { file: refPath, since: last } : null
 }
 
-// ── sending
+// sending
 function send(root, cfg, { from, to, kind, ref, note, force = false, toState = null }) {
 	if (!Object.prototype.hasOwnProperty.call(cfg.agents || {}, to)) {   // `constructor` is not an agent
 		throw new Error(`unknown recipient '${to}'. Known: ${Object.keys(cfg.agents).join(", ")}`)
@@ -339,8 +340,9 @@ function pending(root, agent, roster) {
 	for (const f of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) {
 		const path = join(dir, f)
 		if (isLink(path)) { held.add(linkSaid(path)); continue }
+		if (!isFile(path)) continue
 		try {
-			msgs.push({ ...door(JSON.parse(readFileSync(path, "utf8")), roster), _file: path })
+			msgs.push({ ...door(JSON.parse(readFileSync(path, "utf8")), roster), to: agent, _file: path })
 		} catch {
 			const q = join(root, ".comm", "corrupt")
 			if (isLink(q)) { held.add(linkSaid(q)); continue }
@@ -360,7 +362,7 @@ function pending(root, agent, roster) {
  *  REPORTED, because "nothing said" reads as "nothing there". */
 function refSize(root, cfg, m) {
 	try {
-		const p = join(root, cfg.agents[m.to_agent || m.to] ?? ".", refForRecipient(root, cfg, m))
+		const p = join(root, cfg.agents[m.to] ?? ".", refForRecipient(root, cfg, m))
 		const st = statSync(p)
 		const mins = Math.round((Date.now() - st.mtimeMs) / 60000)
 		const age = mins < 1 ? "just now" : mins < 90 ? `${mins} min ago` : `${Math.round(mins / 60)} h ago`
@@ -427,12 +429,12 @@ function drain(root, agent, msgs, via = "hook", idSrc = "cli") {
 	} catch {}
 }
 
-// ── liveness: bin/who.mjs
+// liveness: bin/who.mjs
 // /proc says what is ALIVE, a registry what was LAUNCHED (FINDINGS.md#liveness). The identity helpers
 // are passed in: one implementation of "which process is which agent" (review #5 F7, G7).
 const liveAgents = (root, cfg) => liveAgentsImpl(root, cfg, { whoami, findRoot, clock })
 
-// ── hook handlers
+// hook handlers
 const readStdin = () => { try { return readFileSync(0, "utf8") } catch { return "" } }
 
 // The stub's --notice goes in this JSON: a SessionStart's stderr never reaches the model. FINDINGS.md#unseen-introduction
@@ -494,7 +496,7 @@ function hookDeliver(event) {
 	try { cfg = loadConfig(root) } catch (e) { return sayUnread(root, anchor, event, p, e.message) }
 	const me = whoami(root, cfg, anchor)
 	if (!me) process.exit(0)
-	// Where the name came from, not merely what it is — see drain(). Test the
+	// Where the name came from, not merely what it is - see drain(). Test the
 	// declaration FIRST: it wins inside whoami, so checking agentRoot first would
 	// stamp `stub` on every impostor row and re-create the field this fixes.
 	const idSrc = declaredAgent() ? "declared" : agentRoot ? "stub" : "cwd"
@@ -545,7 +547,7 @@ function hookDeliver(event) {
 	process.exit(0)
 }
 
-// ── cli
+// cli
 // The first NON-flag token, skipping each flag WITH its value but VALUELESS_FLAGS: forget one and
 // `dismiss --force leader` clears the operator's own inbox. Keep it in step with the flags. FINDINGS.md#A14
 const VALUELESS_FLAGS = new Set(["--force", "--all"])

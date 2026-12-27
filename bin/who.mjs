@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * claude-comm WHO — which sessions are alive, and what state each one is really in.
+ * claude-comm WHO - which sessions are alive, and what state each one is really in.
  *
  * Split out of comm.mjs 2026-09-11 (A22 and A21 contradicted each other at the cap; A21 checks this file
  * transitively): liveness reads the MACHINE, not the mailbox. `FINDINGS.md#bus-split`.
@@ -63,8 +63,8 @@ export function liveAgents(root, cfg, { whoami, findRoot, clock }) {
 	return finish()
 }
 
-// A live session's TURN — "running" says nothing about it, and mail lands at a turn END (`FINDINGS.md#idle-send`).
-// The runtime keeps it, <config>/sessions/<pid>.json `status` (#native-path) — believed only when
+// A live session's TURN - "running" says nothing about it, and mail lands at a turn END (`FINDINGS.md#idle-send`).
+// The runtime keeps it, <config>/sessions/<pid>.json `status` (#native-path) - believed only when
 // its `procStart` is THIS process's start tick, or a reused pid reads a dead session. Every miss
 // says why, never a guess (LESSONS form E).
 export function turnOf(pid, env) {
