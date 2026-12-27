@@ -340,8 +340,8 @@ function pending(root, agent, roster) {
 	for (const f of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) {
 		const path = join(dir, f)
 		if (isLink(path)) { held.add(linkSaid(path)); continue }
-		if (!isFile(path)) continue
 		try {
+			if (!isFile(path)) throw 0
 			msgs.push({ ...door(JSON.parse(readFileSync(path, "utf8")), roster), to: agent, _file: path })
 		} catch {
 			const q = join(root, ".comm", "corrupt")
