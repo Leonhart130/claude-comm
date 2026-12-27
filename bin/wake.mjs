@@ -86,7 +86,7 @@
  *    taken or a turn runs (the usual case: one look, 15 s later), and past `notifyAfterMs` of refusals it tells the owner,
  *    once. `FINDINGS.md#left-in-the-box`, A114.
  */
-import { readFileSync, writeFileSync, appendFileSync, renameSync, readdirSync, mkdirSync, existsSync, statSync, openSync, readSync, closeSync, readlinkSync, linkSync, unlinkSync, realpathSync } from "node:fs"
+import { readFileSync, writeFileSync, appendFileSync, renameSync, readdirSync, mkdirSync, existsSync, statSync, openSync, readSync, closeSync, readlinkSync, linkSync, unlinkSync, realpathSync, lstatSync } from "node:fs"
 import { join, dirname, basename } from "node:path"
 import { tmpdir } from "node:os"
 import { createHash } from "node:crypto"
@@ -466,7 +466,8 @@ function relayHolds(root, agent) {
 	try { names = readdirSync(dir) } catch (e) { return e.code === "ENOENT" ? null : `its inbox cannot be read (${e.code}), so a letter from relay.mjs may wait there` }
 	for (const f of names) {
 		if (!f.endsWith(".json")) continue
-		try { if (JSON.parse(readFileSync(join(dir, f), "utf8")).from === "relay.mjs") return "a letter from relay.mjs waits in its inbox: its relay did not happen, so its handoff is not proved" }
+		const p = join(dir, f)   // a regular file only, as in relay.mjs: a link or a folder is not a letter
+		try { if (lstatSync(p).isFile() && JSON.parse(readFileSync(p, "utf8")).from === "relay.mjs") return "a letter from relay.mjs waits in its inbox: its relay did not happen, so its handoff is not proved" }
 		catch (e) { if (e.code !== "ENOENT") return `a message of its inbox cannot be read (${e.code || e.name}), so it may be a letter from relay.mjs` }
 	}
 	return null

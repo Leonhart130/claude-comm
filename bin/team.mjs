@@ -18,7 +18,7 @@ import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, rea
 import { spawnSync } from "node:child_process"
 import { join, dirname, resolve, relative } from "node:path"
 import { fileURLToPath } from "node:url"
-import { teams, headsOf, teamFaults, leads, askersOf, askerOf, ASKED, findRoot, loadConfig } from "./comm.mjs"
+import { teams, headsOf, teamFaults, leads, askersOf, askerOf, ASKED, findRoot, loadConfig, door, safeRef } from "./comm.mjs"
 import { allFaults } from "./config.mjs"
 import { turnOf } from "./who.mjs"
 import { sessionPid, processState, startTimeOf, bootId } from "./session-registry.mjs"
@@ -273,14 +273,21 @@ export function takeLock(path, { waitMs = 30_000 } = {}) {
 	}
 }
 
+// A MESSAGE FILE OR A LOG ROW IS HAND-WRITABLE: read through the bus's door, and only a regular file is opened. FINDINGS.md#forged-mail
+function mailOf(path, roster) {
+	if (!lstatSync(path).isFile()) throw new Error("not a file")
+	return door(JSON.parse(readFileSync(path, "utf8")), roster)
+}
+
 /** Every message waiting for `agent` that asks something, oldest first: an `fyi` asks nothing, and a boot is the price of a reopening. Null when the box cannot be read. */
 export function asksFor(root, agent) {
 	const dir = join(root, ".comm", "inbox", agent)
-	let names
+	let names, roster
 	try { names = readdirSync(dir) } catch (e) { return e.code === "ENOENT" ? [] : null }
+	try { roster = loadConfig(root).agents } catch {}
 	const out = []
 	for (const f of names.filter((n) => n.endsWith(".json"))) {
-		try { const m = JSON.parse(readFileSync(join(dir, f), "utf8")); if (m.kind !== "fyi" && m.ts) out.push(m) } catch {}
+		try { const m = mailOf(join(dir, f), roster); if (m.kind !== "fyi" && m.ts) out.push(m) } catch {}
 	}
 	return out.sort((a, b) => (a.ts < b.ts ? -1 : 1))
 }
@@ -296,26 +303,26 @@ function stateWord(state, a) {
 		: t.waiting ? "WAITING on a dialog" : t.status ? `${t.status} (its runtime's word)` : "turn ?"
 }
 /** Every `done` and `blocked` newer than `since`, from the log (written at delivery) and the inboxes (not delivered yet). Form E: a failed read is said, never an empty board. */
-function reports(root, since) {
+function reports(root, since, roster) {
 	const out = [], faults = []
 	try {
-		for (const l of readFileSync(join(root, ".comm", "log.jsonl"), "utf8").split("\n")) { if (l) try { out.push(JSON.parse(l)) } catch {} }
+		for (const l of readFileSync(join(root, ".comm", "log.jsonl"), "utf8").split("\n")) { if (l) try { out.push(door(JSON.parse(l), roster)) } catch {} }
 	} catch (e) { if (e.code !== "ENOENT") faults.push(`.comm/log.jsonl could not be read (${e.code})`) }
 	const ibx = join(root, ".comm", "inbox")
 	try {
 		for (const a of readdirSync(ibx)) for (const f of readdirSync(join(ibx, a)).filter((n) => n.endsWith(".json"))) {
-			try { out.push(JSON.parse(readFileSync(join(ibx, a, f), "utf8"))) } catch {}
+			try { out.push(mailOf(join(ibx, a, f), roster)) } catch {}
 		}
 	} catch (e) { if (e.code !== "ENOENT") faults.push(`.comm/inbox could not be read (${e.code})`) }
 	const seen = new Set()
-	return { faults, rows: out.filter((m) => (m.kind === "done" || m.kind === "blocked") && m.ts > since && !seen.has(m.id) && seen.add(m.id)).sort((a, b) => (a.ts < b.ts ? -1 : 1)) }
+	return { faults, rows: out.filter((m) => (m?.kind === "done" || m?.kind === "blocked") && m.ts > since && !seen.has(m.id) && seen.add(m.id)).sort((a, b) => (a.ts < b.ts ? -1 : 1)) }
 }
 export function board(root, cfg, reader, { now = Date.now() } = {}) {
 	const t = teams(cfg), mark = join(root, ".comm", "board", String(reader).replace(/[^\w.-]/g, "_"))
 	let since = null
 	try { since = readFileSync(mark, "utf8").trim() || null } catch {}
 	const from = since || new Date(now - 24 * 3600_000).toISOString()
-	const state = liveState(root), { rows, faults } = reports(root, from)
+	const state = liveState(root), { rows, faults } = reports(root, from, cfg.agents)
 	const readAll = !faults.length
 	const lines = [`board for '${reader}' - ${since ? `since your last look, ${when(since)}` : "your first look: the last 24 h"}`]
 	if (!state) lines.push("⚠ `comm who` did not answer: the states below cannot be read")
@@ -328,7 +335,7 @@ export function board(root, cfg, reader, { now = Date.now() } = {}) {
 			try { at = when(readFileSync(join(ASKED(root, a), asker), "utf8").trim()) } catch {}
 			lines.push(`${indent}   asked by ${asker}${at ? ` since ${at}` : ""}`)
 		}
-		for (const m of rows.filter((r) => r.from === a)) lines.push(`${indent}   ${m.kind} ${when(m.ts)} → ${m.to}: ${m.refPath || m.ref}`)
+		for (const m of rows.filter((r) => r.from === a)) lines.push(`${indent}   ${m.kind} ${when(m.ts)} → ${m.to}: ${safeRef(m.refPath || m.ref)}`)
 	}
 	const chiefs = t ? Object.keys(t) : []
 	const mine = t && own(t, reader) ? [reader] : chiefs

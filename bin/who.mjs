@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * claude-comm WHO — which sessions are alive, and what state each one is really in.
+ * claude-comm WHO - which sessions are alive, and what state each one is really in.
  *
  * Split out of comm.mjs 2026-09-11 (A22 and A21 contradicted each other at the cap; A21 checks this file
  * transitively): liveness reads the MACHINE, not the mailbox. `FINDINGS.md#bus-split`.
@@ -10,7 +10,7 @@
 import { readdirSync, readFileSync, readlinkSync, statSync, existsSync } from "node:fs"
 import { join, resolve } from "node:path"
 
-// ── liveness: which experts are actually running right now? ─────────────────
+// ── liveness: which experts are actually running right now?
 // Reads /proc, never a registry: a registry says what was LAUNCHED, /proc says
 // what is ALIVE, and those differ exactly when it matters. FINDINGS.md#liveness
 export function liveAgents(root, cfg, { whoami, findRoot, clock }) {
@@ -63,8 +63,8 @@ export function liveAgents(root, cfg, { whoami, findRoot, clock }) {
 	return finish()
 }
 
-// A live session's TURN — "running" says nothing about it, and mail lands at a turn END (`FINDINGS.md#idle-send`).
-// The runtime keeps it, <config>/sessions/<pid>.json `status` (#native-path) — believed only when
+// A live session's TURN - "running" says nothing about it, and mail lands at a turn END (`FINDINGS.md#idle-send`).
+// The runtime keeps it, <config>/sessions/<pid>.json `status` (#native-path) - believed only when
 // its `procStart` is THIS process's start tick, or a reused pid reads a dead session. Every miss
 // says why, never a guess (LESSONS form E).
 export function turnOf(pid, env) {
@@ -88,7 +88,7 @@ export function turnOf(pid, env) {
 export function renderWho(root, cfg, me, rest, { liveAgents: live_, pending }) {
 	const live = live_(root, cfg)
 	// One unreadable inbox is ITS agent's fact: null and the code - never 0, never everybody's exit 1. FINDINGS.md#who-unreadable
-	const count = (id) => { try { return { pending: pending(root, id).msgs.length } } catch (e) { return { pending: null, pendingError: e.code } } }
+	const count = (id) => { try { const r = pending(root, id); return { pending: r.msgs.length, link: r.held[0] } } catch (e) { return { pending: null, pendingError: e.code } } }
 	// `--json` so the WAKE asks this one implementation instead of scanning /proc again (review #5 F7, G7).
 	if (rest.includes("--json")) {
 		const out = { root, leader: cfg.leader, you: me || null, agents: {} }
@@ -102,7 +102,7 @@ export function renderWho(root, cfg, me, rest, { liveAgents: live_, pending }) {
 	console.log(`project: ${root}\nleader:  ${cfg.leader}\nyou:     ${me || "(not inside a known agent directory)"}\n`)
 	for (const id of Object.keys(cfg.agents)) {
 		const l = live[id]
-		const { pending: n, pendingError } = count(id)
+		const { pending: n, pendingError, link } = count(id)
 		// `since` answers "old enough to predate the hooks, i.e. deaf?". Local, dated when not today.
 		const started = l?.[0]?.since ? ` since ${l[0].since}` : ""
 		// THE TURN, not just "running" (FINDINGS.md#bus-notes): turnOf's verdict for ONE session only - several share an inbox, warned below.
@@ -116,7 +116,7 @@ export function renderWho(root, cfg, me, rest, { liveAgents: live_, pending }) {
 		const names = off ? [...new Set(off.map((s) => s.declared))] : []
 		const many = l && l.length > 1 ? `  ⚠ ${l.length} SESSIONS SHARE THIS INBOX`
 			: !l && off ? `  ⚠ ${off.length} session(s) here declared OFF-BUS (CLAUDE_COMM_AGENT=${names.length === 1 ? names[0] : names.join(", ")})` : ""
-		console.log(`  ${l ? "●" : "○"} ${id.padEnd(18)} ${(l ? `running (pid ${l.map((x) => x.pid).join(",")})${started}${turn}` : "not running").padEnd(39)} ${n ? `${n} pending` : n === null ? `⚠ inbox unreadable (${pendingError})` : ""}${many}`)
+		console.log(`  ${l ? "●" : "○"} ${id.padEnd(18)} ${(l ? `running (pid ${l.map((x) => x.pid).join(",")})${started}${turn}` : "not running").padEnd(39)} ${n ? `${n} pending` : n === null ? `⚠ inbox unreadable (${pendingError})` : ""}${link ? `  ⚠ ${link}` : ""}${many}`)
 	}
 	// WHO RECEIVES MAIL is not WHO HOLDS THIS DIRECTORY: a `none` reviewer is invisible to the first and
 	// holds the write lock. Walk live.tree, NOT the off-bus map, keyed by agent directory. FINDINGS.md#A23

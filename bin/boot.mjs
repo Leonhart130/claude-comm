@@ -1018,9 +1018,11 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		let files = []
 		try { files = readdirSync(join(ibx, a)).filter((f) => f.endsWith(".json")).sort() } catch (e) { if (!e || e.code !== "ENOTDIR") bad.push(a); continue }
 		for (const f of files) {
-			try { const m = JSON.parse(readDoc(join(ibx, a, f), "utf8")); (box.get(a) || box.set(a, []).get(a)).push(m) } catch { bad.push(`${a}/${f}`) }
+			try { const m = JSON.parse(readDoc(join(ibx, a, f), "utf8")); if (!m) throw 0; (box.get(a) || box.set(a, []).get(a)).push(m) } catch { bad.push(`${a}/${f}`) }
 		}
 	}
+	// a message file is hand-writable: each field on one line and cut, so that none puts a line of its own in this report
+	const said = (v, n) => (typeof v === "string" ? v : "?").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").slice(0, n)
 	const mine = box.get(leader) || [], others = [...box.entries()].filter(([a]) => a !== leader)
 	if (dirs === null || bad.length) row("mail", WARN, `${dirs === null ? ibx : bad.join(", ")} could not be read - mail for this tree may be there`, ["unreadable"])
 	else if (mine.length || others.length) {
@@ -1032,7 +1034,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		const untold = live ? others.filter(([a, ms]) => (!roster || Object.prototype.hasOwnProperty.call(roster, a)) && !running(a) && ms.some((m) => m.to_state !== "not-running")).map(([a]) => a) : []
 		const parts = [], causes = []
 		if (mine.length) {
-			parts.push(`⚠ ${mine.length} for ${leader}, UNREAD: ${mine.slice(0, 2).map((m) => `${m.from} [${m.kind}] ${String(m.ts).slice(0, 16)} ref: ${m.refPath || m.ref}`).join("; ")}${mine.length > 2 ? "; …" : ""}` +
+			parts.push(`⚠ ${mine.length} for ${leader}, UNREAD: ${mine.slice(0, 2).map((m) => `${said(m.from, 64)} [${said(m.kind, 16)}] ${said(m.ts, 16)} ref: ${said(m.refPath || m.ref, 400)}`).join("; ")}${mine.length > 2 ? "; …" : ""}` +
 				` - read before closing: node .comm/bin/comm.mjs inbox, then comm dismiss ${leader} --id <id> for each one acted on`)
 			causes.push("own-unread")
 		}
