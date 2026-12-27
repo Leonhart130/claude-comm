@@ -20189,8 +20189,8 @@ for (let i = 0; i < Number(turns); i++) {
 	}
 	const say = (x) => x ? `${x.level} "${x.text}" ${JSON.stringify(x.causes)}` : "no row"
 	const SC = "~/.cache/claude-toolbox-scratch"
-	// what a shell makes of a printed path: the one folder it names, or nothing
-	const typedAs = (shown, home) => spawnSync("sh", ["-c", `for f in ${shown}; do [ -d "$f" ] && printf 'DIR\\n'; done`], { env: { ...process.env, HOME: home }, encoding: "utf8", timeout: 10_000 }).stdout
+	// what a shell makes of a printed path: the one folder it names, or nothing; and what it complains of, or a command in it says (stderr)
+	const typedAs = (shown, home) => { const r = spawnSync("sh", ["-c", `for f in ${shown}; do [ -d "$f" ] && printf 'DIR\\n'; done`], { env: { ...process.env, HOME: home }, encoding: "utf8", timeout: 10_000 }); return r.stdout + r.stderr }
 
 	// UNDER and OVER: the same folders, the limit alone moved. The heaviest folder is in the second place, its bytes two levels down
 	{
@@ -20295,11 +20295,11 @@ for (let i = 0; i < Number(turns); i++) {
 	// a plain name typed as printed is that folder; an odd one is on one line, and typed it is never the folder BESIDE it that its `?` or `*` would match, and runs nothing
 	{
 		const shown = (name) => {
-			const w = made(); w.put(join(w.sc, name, "g"), 2.25); mkdirSync(join(w.sc, "a b")); mkdirSync(join(w.sc, "a-c"))
+			const w = made(); w.put(join(w.sc, name, "g"), 2.25); mkdirSync(join(w.sc, "a b"))
 			const x = w.said({ limit: 1 }), most = x?.text.match(/ - most: (.+) \(\d+ MB\)$/)?.[1] ?? ""
 			return { x, most, typed: typedAs(most, w.r) }
 		}
-		const plain = shown("a-b_1.x+y"), odd = [shown("a\nb"), shown("a*"), shown("a'b"), shown("a$(echo -c)")]
+		const plain = shown("a-b_1.x+y"), odd = [shown("a\nb"), shown("a*"), shown("a'b"), shown("a$(echo RAN >&2)")]
 		want("pathNamesNoOther", plain.x?.level === 2 && plain.typed === "DIR\n" && odd.every((o) => o.x?.level === 2 && !o.x.text.includes("\n") && o.most !== "" && o.typed === ""), JSON.stringify([plain, ...odd].map((o) => [o.most, o.typed])))
 	}
 	// the call boot makes: the two places, the row's name, nothing of the limit changed, and no row when there is none
