@@ -1936,7 +1936,9 @@ for (const [id, relPath] of Object.entries(cfg.agents)) {
 	try {
 		// from the folder as it really is to the root as it really is: the shell's `..` is the filesystem's, past any link
 		const toRoot = relative(realpathSync(agentRoot), FILE_ROOT)
-		const merged = withStatusLine(withHooks(readJson(sPath, {}), folderIds.some((a) => !!thresholdOf(cfg, a)), /^(\.\.(\/\.\.)*)?$/.test(toRoot) ? toRoot : null), !!(cfg.usage && cfg.usage.statusLine === true), USER_STATUSLINE)
+		// a "program" nobody can read narrows nothing: installed while the typo stands, "Bash" alone would leave RELAY SOON unsaid after the repair
+		const everyTool = folderIds.some((a) => !!thresholdOf(programFor(cfg, a) === null ? { ...cfg, program: undefined } : cfg, a))
+		const merged = withStatusLine(withHooks(readJson(sPath, {}), everyTool, /^(\.\.(\/\.\.)*)?$/.test(toRoot) ? toRoot : null), !!(cfg.usage && cfg.usage.statusLine === true), USER_STATUSLINE)
 		write(sPath, JSON.stringify(merged, null, 2) + "\n", results)
 	} catch (e) {
 		console.error(`  ✗ ${id}: ${e.message}`)

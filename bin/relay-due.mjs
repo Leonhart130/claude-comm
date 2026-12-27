@@ -124,7 +124,13 @@ export function agentOf({ root, cfg, agentRoot, bus }) {
 function reading({ root, cfg, agent, payload, now }) {
 	const t = (payload || {}).transcript_path
 	const at = thresholdOf(cfg, agent)
-	if (!at) return { why: `no "at" for '${agent}' (nor "*") in .comm/config.json "relay"` }
+	if (!at) {
+		// the program is the reason only where there is an "at" it sets aside
+		const program = thresholdOf({ relay: (cfg || {}).relay }, agent) ? programFor(cfg, agent) : "claude"
+		if (program === "claude") return { why: `no "at" for '${agent}' (nor "*") in .comm/config.json "relay"` }
+		return { why: program ? `'${agent}' runs on codex ("program" in .comm/config.json), which is not supported yet, so its relay "at" is not read`
+			: `'${agent}' has a "program" in .comm/config.json that cannot be read, so its relay "at" is not read (node .comm/bin/config.mjs says why)` }
+	}
 	if (typeof t !== "string" || !t) return { why: "the hook gave no transcript" }
 	const ctx = lastContext(t)
 	if (ctx === null) return { why: "no call of the model with usage in the transcript's tail" }

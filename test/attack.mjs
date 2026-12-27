@@ -19485,6 +19485,19 @@ const lineKit = (name) => {
 		three("relayThreshold", (program, a) => rd.thresholdOf({ ...ROSTER, relay: { "*": { at: 150000 } }, program }, a), (g) => g === null, (g) => g === 150000)
 		const heldFor = (program) => rd.thresholdOf({ ...ROSTER, relay: { app: { at: 150000 } }, program }, "app")
 		leg("noRelayThresholdForWhatCannotBeRead", heldFor({ app: "codx" }) === null && heldFor({ app: "claude" }) === 150000, [heldFor({ app: "codx" }), heldFor({ app: "claude" })])
+		// what the reading says (relay-due.mjs <agent> <transcript> prints it): the program where it is the reason, no "at" where there is none
+		const said = (program, relay = { app: { at: 150000 } }) => rd.due({ root: P, cfg: { ...ROSTER, relay, program }, agent: "app", payload: {}, relayBin: "x", mark: false }).why
+		const NO_AT = `no "at" for 'app' (nor "*") in .comm/config.json "relay"`
+		const why = [said({ app: "codex" }), said({ app: "codx" }), said(BY.claude), said({ app: "codex" }, {}), said({ app: "codx" }, {})]
+		leg("theReadingNamesTheProgramThatSetsItsAtAside", JSON.stringify(why) === JSON.stringify([`'app' runs on codex ${WHY}, so its relay "at" is not read`,
+			`'app' has a "program" in .comm/config.json that cannot be read, so its relay "at" is not read (node .comm/bin/config.mjs says why)`, "the hook gave no transcript", NO_AT, NO_AT]), why)
+		// the installer: the tool hook of an agent with an "at" hears every tool, unless its program is one the threshold is not for
+		const hooked = (program) => {
+			fresh(program, { relay: { app: { at: 150000 } } }, false); const r = k.install(PKG, P)
+			try { return JSON.parse(readFileSync(join(P, "app", ".claude", "settings.json"), "utf8")).hooks.PostToolUse.map((h) => h.matcher).join() } catch { return r.stderr }
+		}
+		const h = [hooked({ app: "codx" }), hooked(BY.claude), hooked(BY.codex)]
+		leg("installKeepsEveryToolWhereTheProgramCannotBeRead", h.join(" ") === "* * Bash", h)
 		const freshOf = (program, a) => wk.freshDecision(a, { ...ROSTER, freshRestart: ["app", "exp"], program }, { state: "idle", call: { at: 0, context: 10_000_000 } })
 		three("freshRestart", (program, a) => { const f = freshOf(program, a); return { clear: f.clear, why: f.why.replace(/\d+ min/, "<m> min") } }, (g) => !g.clear && g.why === "it runs on codex, and a fresh restart is a /clear typed into Claude Code", (g) => g.clear)
 		leg("noFreshRestartForWhatCannotBeRead", !freshOf({ app: "codx" }, "app").clear && freshOf({ app: "codx" }, "app").why === `its ${UNREAD}`, freshOf({ app: "codx" }, "app"))
