@@ -191,6 +191,8 @@ export const TABLE = [
 	["7", "17 MB of one line after a call past", A, H, (s) => { s.transcript = [call(200000), bulk(17)] }],
 	["7", "a call nested 1 000 deep, past", A, H, (s) => { s.transcript = [raw({ type: "assistant", message: { usage: { input_tokens: 200000 } }, x: 1 }, ['"x":1', `"x":${deep(1000)}`])] }],
 	["7", "no transcript_path", _, H, (s) => { delete s.payload.transcript_path }],
+	["7", "the agent on codex, past its at: the program hands over, node says nothing", _, H, (s) => { s.config.program = { app: "codex" }; s.transcript = [call(200000)] }],
+	["7", "a program nobody can read, past its at: handed over, node says nothing", _, H, (s) => { s.config.program = { app: "codx" }; s.transcript = [call(200000)] }],
 ]
 
 // ── the two sides ─────────────────────────────────────────────────────────────────────────────────────────────────
