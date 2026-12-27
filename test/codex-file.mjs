@@ -112,6 +112,17 @@ const crossed = (gap, back) => {
 	return [meta(), started(), start, ...pad(gap - bytes([start])), end, ...pad(back - bytes([end]))]
 }
 const KiB = 1024
+// One line of about `size` bytes, a pasted image's kind.
+const big = (size) => line("response_item", { type: "message", content: "x".repeat(size) })
+// Three turns crossed: the live third one starts just above the first late end, the second's end comes 300 KB later.
+const twoLate = () => {
+	const first = done(undefined, 3)
+	const second = done(undefined, 4, ids("t2"))
+	return [meta(), started(), started(1, ids("t2")), started(2, ids("t3")), ...pad(20 * KiB), first, ...pad(300 * KiB), second,
+		...pad(724 * KiB - bytes([first, second]))]
+}
+// Small bounds, the end alone in the last 512 bytes and the live start above one long line.
+const small = (size) => [meta(), started(), started(2, ids("t2")), big(size), done(undefined, 3)]
 const usage = (percent, s = 0, limit = "codex") => ({ limit, primary: { percent, reset: at(3600), minutes: 300 }, secondary: null, at: at(s) })
 
 // [name, source, lines, expected, options, raw text]
@@ -195,7 +206,16 @@ const CASES = [
 	["and no further than 1 MiB", S, [...before, ...fill(500), done(undefined, 1, ids("t9"))], { turn: "idle" }],
 	["the default looks 700 KB back for a start", S, [...before, ...fill(230), done(undefined, 1, ids("t9"))], { turn: "busy" }],
 	["256 KiB between the start and the late end, that end at the bound: found", "core/src/tasks/mod.rs:776", crossed(256 * KiB, 1024 * KiB), { turn: "busy", at: at(2) }],
-	["one byte more between them: the end is believed", "core/src/tasks/mod.rs:776", crossed(256 * KiB + 1, 1024 * KiB), { turn: "idle", at: at(3) }],
+	["one byte more between them: the bigger read finds it", "core/src/tasks/mod.rs:776", crossed(256 * KiB + 1, 1024 * KiB), { turn: "busy", at: at(2) }],
+	["256 KiB of room above the end: it is believed", "core/src/tasks/mod.rs:776", crossed(270 * KiB, 768 * KiB - 2000), { turn: "idle", at: at(3) }],
+	["1 000 bytes less: read further", "core/src/tasks/mod.rs:776", crossed(256 * KiB, 768 * KiB + 1000), { turn: "busy", at: at(2) }],
+	["a 600 KB line between the live start and the late end", "core/src/tasks/mod.rs:776",
+		[meta(), started(), started(2, ids("t2")), big(600 * KiB), done(undefined, 3), ...pad(900 * KiB)], { turn: "busy", at: at(2) }],
+	["at the last bound too, the end with no room is read past", "core/src/tasks/mod.rs:776", small(3000), { turn: "busy", at: at(2) },
+		{ tailBytes: 512, maxBytes: 512, figureBytes: 512, aboveBytes: 8000 }],
+	["that read is made once", "core/src/tasks/mod.rs:776", small(30000), { turn: "idle", at: at(3) },
+		{ tailBytes: 512, startBytes: 1000, aboveBytes: 20000, figureBytes: 4000 }],
+	["two late ends: the room is asked above the older", "core/src/tasks/mod.rs:776", twoLate(), { turn: "busy", at: at(2) }],
 	["an end with a turn_id and no root that matches nothing", "app-server/src/request_processors/daemon_continuation.rs:106", [...before, aborted("interrupted", undefined, 1, { turn_id: "p1", root_turn_id: null })], { turn: "busy" }],
 
 	["a torn last line of a dead process", "rollout/src/recorder.rs:2299", [], { turn: "idle", why: "turn older than the process" }, { startedAt: at(5), mtime: at(3) }, torn(before)],
@@ -230,6 +250,13 @@ const CASES = [
 	["the same, the old event with its turn_id", "protocol/src/legacy_events.rs:159", [...before, ev("entered_review_mode", { turn_id: "p1" }, 2), done(undefined, 3)], { turn: "busy", why: "review starting" }],
 	["an announcement with no turn_id is read as before", "protocol/src/protocol.rs:2331", [...before, ev("entered_review_mode", {}, 2), done(undefined, 3)], { turn: "idle", at: at(3) }],
 	["that review's own end after them: idle", "core/src/tasks/mod.rs:1033", [...before, turnItem("EnteredReviewMode"), done(undefined, 3), done(undefined, 4, ids("p1"))], { turn: "idle", at: at(4) }],
+	["a review announced 59 s ago: still starting", "core/src/session/review.rs:168", [...before, done(), turnItem("EnteredReviewMode")], { turn: "busy", why: "review starting" }, { now: at(61) }],
+	["60 s ago and nothing since: idle", "core/src/tasks/mod.rs:318", [...before, done(), turnItem("EnteredReviewMode")], { turn: "idle", why: "review announced, nothing followed", at: at(2) }, { now: at(62) }],
+	["59 s after the newest waiting end: still starting", "core/src/session/review.rs:168", [...before, turnItem("EnteredReviewMode"), done(undefined, 5, ids("t9")), done(undefined, 30)], { turn: "busy", why: "review starting" }, { now: at(89) }],
+	["60 s after it: the end is judged", "core/src/tasks/mod.rs:318", [...before, turnItem("EnteredReviewMode"), done(undefined, 5, ids("t9")), done(undefined, 30)], { turn: "idle", why: null, at: at(30) }, { now: at(90) }],
+	["a usage limit behind a dropped review is said", "core/src/tasks/mod.rs:318", [...before, turnItem("EnteredReviewMode"), done(err("usage_limit_exceeded"), 3)], { turn: "failed", why: "usage limit" }, { now: at(63) }],
+	["the review's end before the older turn's", "core/src/tasks/mod.rs:1033", [...before, turnItem("EnteredReviewMode"), done(undefined, 3, ids("p1")), done(undefined, 4)], { turn: "idle", at: at(4) }],
+	["an end with no id under an announcement ends it", "core/src/thread_rollout_truncation.rs:148", [...before, turnItem("EnteredReviewMode"), aborted("interrupted", undefined, 3, { turn_id: null, root_turn_id: null })], { turn: "failed", why: "interrupted" }],
 	["an announcement of before the process hides no later end", A, [meta(), turnItem("EnteredReviewMode", 0), aborted("interrupted", undefined, 6, ids("p2"))], { turn: "failed", why: "interrupted" }, { startedAt: at(5) }],
 
 	["an empty bucket is passed over", "codex-api/src/rate_limits.rs:57", [...before, tokens(null, limits(win(97)), 2), tokens(null, limits(null), 3)], { usage: usage(97, 2) }],
@@ -442,7 +469,7 @@ const MUTANTS = [
 	["if (!whole) out.more = true", "if (false) out.more = true", "the start past the tail is looked for"],
 	["whole: from === 0 || want >= Math.min(startBytes, maxBytes)", "whole: from === 0", "no start in startBytes: the end is believed"],
 	["if (kept) Object.assign(out, kept)", "", "no start in startBytes: the end is believed"],
-	["startBytes = 1024 * 1024", "startBytes = 128 * 1024", "the default looks 700 KB back for a start"],
+	["startBytes = 1024 * 1024", "startBytes = 128 * 1024", "an idle agent, its end last, reads nothing more"],
 	["startBytes = 1024 * 1024", "startBytes = 16 * 1024 * 1024", "and no further than 1 MiB"],
 	// 3
 	["startedAt != null && mtime < startedAt ?", "startedAt != null ?", "the same, the file written since the start"],
@@ -491,19 +518,32 @@ const MUTANTS = [
 	["now >= reset", "now > reset", "a window past at its very reset"],
 	["|| !isObject(line.payload)", "", "a payload that is no object"],
 	// room above a late end
-	["else if (roomAbove(ends[0].i)) believe()", "else if (true) believe()", "the late end of the turn before, 900 to 1100 KB back: busy at every size"],
-	["else if (roomAbove(ends[0].i)) believe()", "else if (room === 0) believe()", "an idle agent, its end last, reads nothing more"],
-	["want += aboveBytes; continue", "want += 1; continue", "256 KiB between the start and the late end, that end at the bound: found"],
-	["aboveBytes = 256 * 1024", "aboveBytes = 128 * 1024", "256 KiB between the start and the late end, that end at the bound: found"],
-	["aboveBytes = 256 * 1024", "aboveBytes = 512 * 1024", "one byte more between them: the end is believed"],
-	["further = true; want", "want", "one byte more between them: the end is believed"],
+	["else if (roomAbove(ends.at(-1).i)) believe()", "else if (true) believe()", "the late end of the turn before, 900 to 1100 KB back: busy at every size"],
+	["else if (roomAbove(ends.at(-1).i)) believe()", "else if (room === 0) believe()", "an idle agent, its end last, reads nothing more"],
+	["want = Math.max(want + aboveBytes, figureBytes)", "want = want + aboveBytes", "a 600 KB line between the live start and the late end"],
+	["want = Math.max(want + aboveBytes, figureBytes)", "want = figureBytes", "at the last bound too, the end with no room is read past"],
+	["if (short) {", "if (short && !last) {", "at the last bound too, the end with no room is read past"],
+	["from === 0 || further ?", "from === 0 || further || want >= maxBytes ?", "at the last bound too, the end with no room is read past"],
+	["aboveBytes = 256 * 1024", "aboveBytes = 128 * 1024", "1 000 bytes less: read further"],
+	["aboveBytes = 256 * 1024", "aboveBytes = 512 * 1024", "256 KiB of room above the end: it is believed"],
+	["further = true; want", "want", "that read is made once"],
+	["roomAbove(ends.at(-1).i)", "roomAbove(ends[0].i)", "two late ends: the room is asked above the older"],
 	["room: from === 0 || further", "room: further", "an end with no start in a file read whole: read once"],
 	// a review announced before an older turn's end
-	["if (!ends.length || (!stale && ", "if (!ends.length || (false && ", "a review typed while a turn finishes: that end comes after"],
-	["(!stale && p.turn_id", "(p.turn_id", "an announcement of before the process hides no later end"],
+	["else if (!stale && ", "else if (false && ", "a review typed while a turn finishes: that end comes after"],
+	["!stale && !quiet", "!quiet", "an announcement of before the process hides no later end"],
 	["p.turn_id != null && !ends", "!ends", "an announcement with no turn_id is read as before"],
 	["!ends.some((e) => closes(e.p, { turn_id: p.turn_id }))", "true", "that review's own end after them: idle"],
-	["if (!ends.length || (", "if ((", "the same, in the old history mode"],
+	["if (!ends.length) {", "if (false) {", "the same, in the old history mode"],
+	// a dropped review, and the ends around it
+	['quiet ? ["idle"', 'false ? ["idle"', "60 s ago and nothing since: idle"],
+	["(ends[0]?.at ?? at) >= 60_000", "(ends[0]?.at ?? at) > 60_000", "60 s ago and nothing since: idle"],
+	["(ends[0]?.at ?? at) >= 60_000", "(ends[0]?.at ?? at) >= 59_000", "a review announced 59 s ago: still starting"],
+	["(ends[0]?.at ?? at)", "at", "59 s after the newest waiting end: still starting"],
+	["(ends[0]?.at ?? at)", "(ends.at(-1)?.at ?? at)", "59 s after the newest waiting end: still starting"],
+	["!stale && !quiet", "!stale", "60 s after it: the end is judged"],
+	["!ends.some((e) => closes(e.p, { turn_id: p.turn_id }))", "!closes(ends[0].p, { turn_id: p.turn_id })", "the review's end before the older turn's"],
+	["!ends.some((e) => closes(e.p, { turn_id: p.turn_id }))", "!ends.some((e) => e.p.turn_id === p.turn_id)", "an end with no id under an announcement ends it"],
 	// fileOf says which
 	['e.code === "ENOENT" && e.path === root ?', "false ?", "fileOf: none is null, never another session's"],
 	['e.code === "ENOENT" && e.path === root ?', 'e.code === "ENOENT" ?', "fileOf: a link that leads nowhere is said"],
