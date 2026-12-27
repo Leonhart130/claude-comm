@@ -10,7 +10,7 @@
 import { readdirSync, readFileSync, readlinkSync, statSync, existsSync } from "node:fs"
 import { join, resolve } from "node:path"
 
-// ── liveness: which experts are actually running right now? ─────────────────
+// ── liveness: which experts are actually running right now?
 // Reads /proc, never a registry: a registry says what was LAUNCHED, /proc says
 // what is ALIVE, and those differ exactly when it matters. FINDINGS.md#liveness
 export function liveAgents(root, cfg, { whoami, findRoot, clock }) {

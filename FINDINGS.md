@@ -3597,6 +3597,8 @@ anchor of their own, quoted:
   below."* (`#who-shows-the-turn`); above the shared-inbox warning: *"The condition that used to be silent, and the one that
   loses mail: whichever session ends a turn first drains the inbox, the rest never see it, and the sender is told ✓
   delivered. FINDINGS.md#A17"*
+- **Cut 2026-12-27 for `#forged-mail`**: comments shortened in `comm.mjs` and `who.mjs` to make room for the door and the
+  links, no rule dropped. Every original is verbatim in `git show 32f3f5f:bin/comm.mjs` and `…:bin/who.mjs`.
 
 ## `#stranded-named` — a stranded letter warns until a close names it, then only a new one gates (2026-10-25)
 
@@ -7233,12 +7235,16 @@ linked `corrupt/` or `delivered/` took the inbox's files into its target. Two fi
 hook silent: `"to": "constructor"`, and a field that is an object with a `toString` of its own.
 
 **The door** is at the read, `pending()` and the readers of `log.jsonl`, not at each print: `ts` and `delivered` are an
-ISO time or `(bad time)`; `from`, `to`, `to_agent` are letters, digits, `. _ -`, 64 at most, or `(bad name)`; `kind` is
-one of ours or `unknown kind`; `ref`, `refPath`, `note` are a string or empty. A field that is absent stays absent, and
-the message is delivered. **A link** as `.comm/inbox`, an inbox, a message file, `delivered/` or `corrupt/` is not
-followed: one line names it. With `delivered/` a link the mail waits, unshown, and `who` gives no count, so that no
-ring starts a turn that cannot take it. A Stop with nothing else to say says the
-line once a turn (never on a continuation), a start says it each time.
+ISO time of bounded length or `(bad time)` (unbounded, a long one cut the hook's JSON and the mail beside it was
+acknowledged unshown); `from`, `to`, `to_agent` are the installer's shape (ASCII letters, digits, `. _ -`, 64 at most)
+or a name on the roster with no control character nor line separator, else `(bad name)`; `kind` is one of ours or
+`unknown kind`; `ref`, `refPath`, `note` are a string or empty. A field that is absent stays absent, and the message is
+delivered. **A link** as `.comm/inbox`, an inbox, a message file, `delivered/` or `corrupt/` is not followed. **A link
+alone never holds a turn**: at a Stop with no mail to show nothing is said or written, for a Stop block cancels a close,
+a relay or a fresh restart, and it would have at every turn for as long as the link stands. It is said at a start, by
+`inbox` (exit 1, never `empty`) and by `who`; beside mail at a Stop, one line: the first link and how many more. With
+`delivered/` a link the mail waits, unshown, and `who` gives no count, so that no ring starts a turn that cannot take it.
+`relay.mjs` counts a message file only, so a link does not refuse every relay.
 
 **Not covered.** `boot.mjs`, `team.mjs`, `reopen.mjs`, `wake.mjs` and `watch.mjs` read message files themselves: boot's
 `mail` row prints `from`, `kind` and the ref as written, the team board `to` and the ref. `log.jsonl`, `stop/`, `asked/`

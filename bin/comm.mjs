@@ -8,8 +8,8 @@
  * lands at its relaunch. Every hook path exits 0 on internal error.
  *
  * READ BEFORE SIMPLIFYING: nearly every guard replaced a MEASURED defect, in FINDINGS.md under the `#anchor` at
- * its site; a story cut from here for A22's cap is in FINDINGS.md#bus-notes. The recurring failure is not a
- * crash: several surfaces agreeing on a plausible wrong answer (FINDINGS.md#A12).
+ * its site; a story cut from here for A22's cap is in FINDINGS.md#bus-notes. A rule with no visible
+ * cost gets simplified away. The recurring failure is not a crash: several surfaces agreeing on a plausible wrong answer (FINDINGS.md#A12).
  */
 import {
 	readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync,
@@ -32,7 +32,7 @@ const KINDS = {
 // Budget guards, EXPORTED: the gate's own copy made A2 unfalsifiable. FINDINGS.md#A2
 export const MAX_NOTE = 240   // characters kept from a --note
 export const MAX_RENDER = 6   // messages rendered into one nudge; the rest are counted
-export const STOP_CHAIN = 3   // blocks a Stop CONTINUATION may add
+export const STOP_CHAIN = 3   // blocks a Stop CONTINUATION may add; 252 of 258 chains need <= 3
 export const MAX_REF = 400    // characters allowed in a --ref; a path is never longer
 
 // THE security boundary: `note` is the only free text reaching another agent's
@@ -313,7 +313,7 @@ function send(root, cfg, { from, to, kind, ref, note, force = false, toState = n
 
 	const dir = inboxDir(root, to)
 	mkdirSync(dir, { recursive: true })
-	// atomic: write beside, then rename in, so a reader never sees a partial file
+	// atomic: a reader never sees a partial file
 	const tmp = join(dir, `.${id}.tmp`)
 	writeFileSync(tmp, JSON.stringify(msg, null, 2))
 	renameSync(tmp, join(dir, `${id}.json`))
@@ -376,6 +376,7 @@ function renderNudge(root, cfg, msgs, me, quarantined = 0, event = "stop") {
 	const shown = msgs.slice(0, MAX_RENDER)
 	const hidden = msgs.length - shown.length
 	const lines = [
+		// Two sentences: a fresh launch once read "while you were working"
 		event === "session-start"
 			? `[claude-comm] ${msgs.length} message${msgs.length > 1 ? "s" : ""} arrived for '${me}' while this session was not running.`
 			: `[claude-comm] ${msgs.length} message${msgs.length > 1 ? "s" : ""} arrived for '${me}' while you were working.`,
@@ -696,8 +697,7 @@ function dispatch(root, cfg, me, cmd, rest) {
 				`    acknowledges EVERY pending message, including any that arrived while you worked.`)
 			break
 		}
-		// What LANDED, not only what was sent: "not answered yet" means wait, "never received" means
-		// wake them - opposite actions. FINDINGS.md#sent
+		// What LANDED: "not answered yet" means wait, "never received" means wake them. FINDINGS.md#sent
 		case "sent": {
 			const who = firstPositional(rest) || me
 			const n = Number(arg(rest, "n", 20))
@@ -708,9 +708,7 @@ function dispatch(root, cfg, me, cmd, rest) {
 					try { const m = door(JSON.parse(line), cfg.agents); if (m.from === who) rows.push(m) } catch {}
 				}
 			} catch {}
-			// `pending()` QUARANTINES as a side effect, so this query command moves
-			// files. Report the count or a message is quarantined by the sender's own
-			// status check and surfaces nowhere. FINDINGS.md#sent
+			// `pending()` QUARANTINES, so this query moves files: report the count or it surfaces nowhere. FINDINGS.md#sent
 			let quarantined = 0
 			const held = new Set()
 			for (const agent of Object.keys(cfg.agents || {})) {
@@ -813,7 +811,7 @@ function cmdInit() {
 	console.log(`✓ .comm/ created at ${root}\n  agents: ${Object.keys(agents).join(", ")}\n\nEdit .comm/config.json to adjust the roster, then run the installer to add hooks.`)
 }
 
-// Entry point only: the gate imports this for its constants. REALPATHS (FINDINGS.md#link-main): else `argv[1]`
+// Entry point only: the gate imports this for its constants; unguarded, that import runs the CLI. REALPATHS (FINDINGS.md#link-main): else `argv[1]`
 // through a symlink exits 0 having sent nothing. A failed realpath falls back to the lexical compare.
 let entry = false
 if (process.argv[1]) try { entry = realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)) } catch { entry = resolve(process.argv[1]) === fileURLToPath(import.meta.url) }
