@@ -7,7 +7,8 @@
  *
  * Writes only under a temp folder of its own. CODEX_HOME points there before any call: ~/.codex is never a default.
  */
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs"
+import fs, { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs"
+import { syncBuiltinESMExports } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -92,6 +93,25 @@ const fill = (k) => Array.from({ length: k }, filler)
 // A line a crash tore: the start of one, no end.
 const TORN = "{\"timestamp\":\"2026-12-27T10:00:0"
 const torn = (lines, after = []) => text(lines) + TORN + (after.length ? "\n" + text(after) : "")
+// Lines of exactly `size` bytes in all, newlines counted, each about 1 000.
+const pad = (size) => {
+	const out = []
+	for (let left = size; left > 0; ) {
+		const n = left < 2000 ? left : 1000
+		const l = line("response_item", { type: "message", content: "" })
+		if (n <= l.length) throw new Error(`pad: ${n} bytes are less than one line`)
+		out.push(l.replace('"content":""', () => `"content":"${"x".repeat(n - l.length - 1)}"`))
+		left -= n
+	}
+	return out
+}
+// t2 starts, `gap` bytes later the finishing t1 writes its end, `back` bytes from the tail (that end line counted).
+const crossed = (gap, back) => {
+	const start = started(2, ids("t2"))
+	const end = done(undefined, 3)
+	return [meta(), started(), start, ...pad(gap - bytes([start])), end, ...pad(back - bytes([end]))]
+}
+const KiB = 1024
 const usage = (percent, s = 0, limit = "codex") => ({ limit, primary: { percent, reset: at(3600), minutes: 300 }, secondary: null, at: at(s) })
 
 // [name, source, lines, expected, options, raw text]
@@ -169,10 +189,14 @@ const CASES = [
 	["an end with no id is believed", "core/src/thread_rollout_truncation.rs:148", [...before, aborted("interrupted", undefined, 1, { turn_id: null, root_turn_id: null })], { turn: "failed", why: "interrupted" }],
 	["an end with no start of its own, the one above closed", "core/src/tasks/worker.rs:49", [...before, done(), aborted("interrupted", undefined, 3, ids("p1"))], { turn: "failed", why: "interrupted", at: at(3) }],
 	["the same with the one above open: busy", "core/src/tasks/worker.rs:49", [...before, aborted("interrupted", undefined, 3, ids("p1"))], { turn: "busy" }],
-	["the start past the tail is looked for", S, [...before, ...fill(3), done(undefined, 1, ids("t9"))], { turn: "busy" }, { tailBytes: 512 }],
-	["no start in startBytes: the end is believed", S, [...before, ...fill(3), done(undefined, 1, ids("t9"))], { turn: "idle", at: at(1) }, { tailBytes: 512, startBytes: 1000 }],
+	["the start past the tail is looked for", S, [...before, ...fill(3), done(undefined, 1, ids("t9"))], { turn: "busy" }, { tailBytes: 512, aboveBytes: 0 }],
+	["no start in startBytes: the end is believed", S, [...before, ...fill(3), done(undefined, 1, ids("t9"))], { turn: "idle", at: at(1) }, { tailBytes: 512, startBytes: 1000, aboveBytes: 0 }],
 	["the default looks 300 KB back for a start", S, [...before, ...fill(100), done(undefined, 1, ids("t9"))], { turn: "busy" }],
 	["and no further than 1 MiB", S, [...before, ...fill(500), done(undefined, 1, ids("t9"))], { turn: "idle" }],
+	["the default looks 700 KB back for a start", S, [...before, ...fill(230), done(undefined, 1, ids("t9"))], { turn: "busy" }],
+	["256 KiB between the start and the late end, that end at the bound: found", "core/src/tasks/mod.rs:776", crossed(256 * KiB, 1024 * KiB), { turn: "busy", at: at(2) }],
+	["one byte more between them: the end is believed", "core/src/tasks/mod.rs:776", crossed(256 * KiB + 1, 1024 * KiB), { turn: "idle", at: at(3) }],
+	["an end with a turn_id and no root that matches nothing", "app-server/src/request_processors/daemon_continuation.rs:106", [...before, aborted("interrupted", undefined, 1, { turn_id: "p1", root_turn_id: null })], { turn: "busy" }],
 
 	["a torn last line of a dead process", "rollout/src/recorder.rs:2299", [], { turn: "idle", why: "turn older than the process" }, { startedAt: at(5), mtime: at(3) }, torn(before)],
 	["the same, the file written since the start", "rollout/src/recorder.rs:2354", [], { turn: "unknown", why: "last line cut" }, { startedAt: at(5), mtime: at(6) }, torn(before)],
@@ -191,6 +215,7 @@ const CASES = [
 	["a count past the tail is looked for", "core/src/codex_delegate.rs:384", [meta(), tokens(info(240000)), filler(), filler(), started(2)], { turn: "busy", tokens: 240000, window: 272000, tokensWhy: null }, { tailBytes: 512 }],
 	["not past figureBytes, and said", "core/src/codex_delegate.rs:384", [meta(), tokens(info(240000)), filler(), filler(), started(2)], { tokens: null, window: null, tokensWhy: "not in the last 4000 bytes" }, { tailBytes: 512, figureBytes: 4000 }],
 	["the default finds a count 2 MB back", "core/src/codex_delegate.rs:384", [meta(), tokens(info(240000)), ...fill(700), started(2)], { tokens: 240000 }],
+	["the default finds a count 5 MB back", "core/src/codex_delegate.rs:384", [meta(), tokens(info(240000)), ...fill(1700), started(2)], { tokens: 240000 }],
 	["compacted and not counted yet", `${P}:55`, [meta(), tokens(info(200000)), filler(), compacted(), started(2)], { tokens: null, tokensWhy: "compacted, not counted yet" }, { tailBytes: 512 }],
 	["no count in the whole file: none written", C, [...before, done()], { tokens: null, tokensWhy: "none written" }],
 	["a zero count after a compaction is none written", C, [...before, compacted(), tokens(info(0))], { tokens: null, tokensWhy: "none written" }],
@@ -201,8 +226,16 @@ const CASES = [
 	["a review announced before the process: idle", "core/src/session/review.rs:168", [...before, done(), turnItem("EnteredReviewMode")], { turn: "idle", why: "turn older than the process" }, { startedAt: at(5) }],
 	["a review that could not be built writes its end", "core/src/tasks/review.rs:260", [...before, done(), turnItem("EnteredReviewMode"), turnItem("ExitedReviewMode"), done(undefined, 3, ids("p1"))], { turn: "idle", at: at(3) }],
 
+	["a review typed while a turn finishes: that end comes after", "core/src/tasks/mod.rs:776", [...before, turnItem("EnteredReviewMode"), done(undefined, 3)], { turn: "busy", why: "review starting", at: at(2) }],
+	["the same, the old event with its turn_id", "protocol/src/legacy_events.rs:159", [...before, ev("entered_review_mode", { turn_id: "p1" }, 2), done(undefined, 3)], { turn: "busy", why: "review starting" }],
+	["an announcement with no turn_id is read as before", "protocol/src/protocol.rs:2331", [...before, ev("entered_review_mode", {}, 2), done(undefined, 3)], { turn: "idle", at: at(3) }],
+	["that review's own end after them: idle", "core/src/tasks/mod.rs:1033", [...before, turnItem("EnteredReviewMode"), done(undefined, 3), done(undefined, 4, ids("p1"))], { turn: "idle", at: at(4) }],
+	["an announcement of before the process hides no later end", A, [meta(), turnItem("EnteredReviewMode", 0), aborted("interrupted", undefined, 6, ids("p2"))], { turn: "failed", why: "interrupted" }, { startedAt: at(5) }],
+
 	["an empty bucket is passed over", "codex-api/src/rate_limits.rs:57", [...before, tokens(null, limits(win(97)), 2), tokens(null, limits(null), 3)], { usage: usage(97, 2) }],
 	["a bucket with a figure is not", "codex-api/src/rate_limits.rs:57", [...before, tokens(null, limits(win(97)), 2), tokens(null, limits(win(3)), 3)], { usage: usage(3, 3) }],
+	["nor one with a figure in secondary only", "codex-api/src/rate_limits.rs:57", [...before, tokens(null, limits(win(97)), 2), tokens(null, limits(null, win(3)), 3)],
+		{ usage: { limit: "codex", primary: null, secondary: { percent: 3, reset: at(3600), minutes: 300 }, at: at(3) } }],
 	["only empty ones: given as it is", "codex-api/src/rate_limits.rs:57", [...before, tokens(null, limits(null), 3)], { usage: { limit: "codex", primary: null, secondary: null, at: at(3) } }],
 	["another bucket's figures over an empty one", "codex-api/src/rate_limits.rs:28", [...before, tokens(null, limits(win(4), null, "codex_other"), 2), tokens(null, limits(null), 3)], { usage: usage(4, 2, "codex_other") }],
 
@@ -251,10 +284,26 @@ function linked(name, folder, files) {
 }
 const REVERT = "thread-store/src/local/revert_thread.rs:135"
 const roll = (day, time, ids, z = "") => `2026/12/${day}/rollout-2026-12-${day}T${time}-${ids}.jsonl${z}`
-const looks = (mod, h, want) => {
+const looks = (mod, h, want, why = want ? null : "no file yet") => {
 	const got = mod.fileOf(SID, h)
-	const full = want && join(h, "sessions", want)
-	return got === full ? "" : `${got}, wanted ${full}`
+	const full = { path: want && join(h, "sessions", want), why }
+	return same(got, full) ? "" : `${JSON.stringify(got)}, wanted ${JSON.stringify(full)}`
+}
+// What the reader asks the disk for during `run`.
+function bytesRead(run) {
+	const real = fs.readSync
+	let n = 0
+	fs.readSync = (...a) => { const got = real(...a); n += got; return got }
+	syncBuiltinESMExports()
+	try { run() } finally { fs.readSync = real; syncBuiltinESMExports() }
+	return n
+}
+// One read of `path`: the verdict and the bytes it took.
+const reads = (m, lines, turn, wanted) => {
+	const p = file(`r${n++}`, text(lines))
+	let got
+	const took = bytesRead(() => { got = m.readSession(p, { now: at(10) }) })
+	return got.turn === turn && took === wanted ? "" : `${got.turn}, ${took} bytes, wanted ${turn}, ${wanted}`
 }
 const FILES = [
 	["fileOf: the reverted file of an edited prompt", "rollout/src/rollout_file_name.rs:62", (m) => {
@@ -275,17 +324,23 @@ const FILES = [
 	}],
 	["fileOf: none is null, never another session's", "rollout/src/recorder.rs:1864", (m) => looks(m, home("none", [roll("27", "09-00-00", OTHER)]), null)
 		|| looks(m, join(TMP, "no-such-home"), null)],
-	["fileOf: a folder it cannot list is null", "rollout/src/recorder.rs:1864", (m) => {
+	["fileOf: a folder it cannot list is said", "rollout/src/recorder.rs:1864", (m) => {
 		const h = home("locked", [roll("26", "09-00-00", SID), roll("27", "09-00-00", `${SID}_${R}`)])
 		const d = join(h, "sessions", "2026/12/27")
 		chmodSync(d, 0)
-		try { return looks(m, h, null) } finally { chmodSync(d, 0o755) }
+		try { return looks(m, h, null, "folder not readable: EACCES") } finally { chmodSync(d, 0o755) }
+	}],
+	["fileOf: a `sessions` that is no folder is said", "rollout/src/recorder.rs:1864", (m) => {
+		const h = join(TMP, `home-${n++}-flat`)
+		mkdirSync(h)
+		writeFileSync(join(h, "sessions"), "")
+		return looks(m, h, null, "folder not readable: ENOTDIR")
 	}],
 	["fileOf: the default home is CODEX_HOME", "utils/home-dir/src/lib.rs:6", (m) => {
 		const f = join(process.env.CODEX_HOME, "sessions", roll("27", "09-00-00", SID))
 		mkdirSync(dirname(f), { recursive: true })
 		writeFileSync(f, "")
-		return m.fileOf(SID) === f ? "" : `${m.fileOf(SID)}, wanted ${f}`
+		return m.fileOf(SID).path === f ? "" : `${m.fileOf(SID).path}, wanted ${f}`
 	}],
 	["fileOf: a failed revert, the old file written since", REVERT, (m) => {
 		const old = roll("26", "10-00-00", SID)
@@ -303,10 +358,21 @@ const FILES = [
 		const want = roll("27", "09-00-00", SID)
 		return looks(m, linked("year", "2026", [want]), want)
 	}],
-	["fileOf: a link that leads nowhere is null", "rollout/src/recorder.rs:1903", (m) => {
+	["fileOf: a link that leads nowhere is said", "rollout/src/recorder.rs:1903", (m) => {
 		const h = home("dangling", [roll("26", "09-00-00", SID)])
 		symlinkSync(join(TMP, "nowhere"), join(h, "sessions", "2026/12/27"))
-		return looks(m, h, null)
+		return looks(m, h, null, "folder not readable: ENOENT")
+	}],
+	["the late end of the turn before, 900 to 1100 KB back: busy at every size", "core/src/tasks/mod.rs:776", (m) => {
+		const bad = [900, 1000, 1005, 1010, 1020, 1023, 1025, 1100]
+			.map((kb) => [kb, read(m, crossed(20 * KiB, kb * KiB)).turn]).filter(([, turn]) => turn !== "busy")
+		return bad.map(([kb, turn]) => `${kb} KB: ${turn}`).join(", ")
+	}],
+	// 128 KiB, then 1 MiB, each with the byte that tells whether it begins on a line.
+	["an idle agent, its end last, reads nothing more", S, (m) => reads(m, [meta(), started(), ...pad(1100 * KiB), tokens(info(1)), done()], "idle", 1152 * KiB + 2)],
+	["an end with no start in a file read whole: read once", "core/src/thread_rollout_truncation.rs:148", (m) => {
+		const lines = [meta(), done()]
+		return reads(m, lines, "idle", bytes(lines))
 	}],
 	["no path: no file yet", "rollout/src/recorder.rs:2073", (m) => {
 		const g = m.readSession(null)
@@ -358,7 +424,7 @@ const MUTANTS = [
 	["found.push({ id: m[2] || m[1],", "found.push({ id: e.name,", "fileOf: by rollout id, not the name's local time"],
 	["b.plain - a.plain", "a.plain - b.plain", "fileOf: the plain file over its compressed sibling"],
 	["if (m && m[1] === sessionId) found.push", "if (m) found.push", "fileOf: none is null, never another session's"],
-	['return best.path\n\t} catch { return null }', 'return best.path\n\t} catch { return found[0]?.path ?? null }', "fileOf: a folder it cannot list is null"],
+	['return none(e.code ===', 'if (found.length) return { path: found[0].path, why: null }\n\t\treturn none(e.code ===', "fileOf: a folder it cannot list is said"],
 	['home = process.env.CODEX_HOME || join(homedir(), ".codex")', 'home = join("/nonexistent", ".codex")', "fileOf: the default home is CODEX_HOME"],
 	// the ruling on old ends, and the fork's closing line
 	['return before ? ["idle", `before this process: ${why}`] : ["failed", why]', 'return ["failed", why]', "a failed end before the process: idle"],
@@ -373,10 +439,10 @@ const MUTANTS = [
 	["|| (end.turn_id != null && end.turn_id === start.turn_id)", "", "an end with no root, matched by its turn"],
 	["const closes = (end, start) => anonymous(end) ||", "const closes = (end, start) =>", "an end with no id is believed"],
 	["if (ends.some((e) => closes(e.p, p))) believe()", "if (ends.length && closes(ends[0].p, p)) believe()", "an end with no start of its own, the one above closed"],
-	["if (whole) believe()", "if (true) believe()", "the start past the tail is looked for"],
+	["if (!whole) out.more = true", "if (false) out.more = true", "the start past the tail is looked for"],
 	["whole: from === 0 || want >= Math.min(startBytes, maxBytes)", "whole: from === 0", "no start in startBytes: the end is believed"],
 	["if (kept) Object.assign(out, kept)", "", "no start in startBytes: the end is believed"],
-	["startBytes = 1024 * 1024", "startBytes = 128 * 1024", "the default looks 300 KB back for a start"],
+	["startBytes = 1024 * 1024", "startBytes = 128 * 1024", "the default looks 700 KB back for a start"],
 	["startBytes = 1024 * 1024", "startBytes = 16 * 1024 * 1024", "and no further than 1 MiB"],
 	// 3
 	["startedAt != null && mtime < startedAt ?", "startedAt != null ?", "the same, the file written since the start"],
@@ -396,16 +462,16 @@ const MUTANTS = [
 	[': counted || from === 0 ? "none written"', ': counted ? "none written"', "no count in the whole file: none written"],
 	['if (line.type === "compacted" && !out.counted)', 'if (line.type === "compacted")', "a zero count after a compaction is none written"],
 	// 6
-	['if (open() && (p.type === "entered_review_mode"', 'if (false && (p.type === "entered_review_mode"', "a review announced: busy"],
+	['if (out.turn === null && (p.type === "entered_review_mode"', 'if (false && (p.type === "entered_review_mode"', "a review announced: busy"],
 	['p.type === "entered_review_mode" || (', 'false || (', "the same, in the old history mode"],
 	['p.item?.type === "EnteredReviewMode"', 'p.item', "a review left is not one starting"],
-	['settle(startedAt != null && at < startedAt ?', 'settle(false ?', "a review announced before the process: idle"],
+	['settle(stale ?', 'settle(false ?', "a review announced before the process: idle"],
 	// 8
 	["if (t > when) [best, when] = [f, t]", "", "fileOf: a failed revert, the old file written since"],
 	["if (t > when)", "if (t >= when)", "fileOf: the reverted file of an edited prompt"],
 	["if (!f.plain || f.id === found[0].id) continue", "if (f.id === found[0].id) continue", "fileOf: a compressed sibling written since does not count"],
 	["(e.isSymbolicLink() && statSync(path).isDirectory())", "false", "fileOf: a linked day folder is followed"],
-	["(e.isSymbolicLink() && statSync(path).isDirectory())", "(e.isSymbolicLink() && !!statSync(path, { throwIfNoEntry: false })?.isDirectory())", "fileOf: a link that leads nowhere is null"],
+	["(e.isSymbolicLink() && statSync(path).isDirectory())", "(e.isSymbolicLink() && !!statSync(path, { throwIfNoEntry: false })?.isDirectory())", "fileOf: a link that leads nowhere is said"],
 	// 9
 	["if (main && figures) out.usage", "if (main) out.usage", "an empty bucket is passed over"],
 	["usageOf(other || empty, now)", "usageOf(empty || other, now)", "another bucket's figures over an empty one"],
@@ -424,6 +490,30 @@ const MUTANTS = [
 	["now = Date.now()", "now = 0", "now is the clock: a window of 1970 is past"],
 	["now >= reset", "now > reset", "a window past at its very reset"],
 	["|| !isObject(line.payload)", "", "a payload that is no object"],
+	// room above a late end
+	["else if (roomAbove(ends[0].i)) believe()", "else if (true) believe()", "the late end of the turn before, 900 to 1100 KB back: busy at every size"],
+	["else if (roomAbove(ends[0].i)) believe()", "else if (room === 0) believe()", "an idle agent, its end last, reads nothing more"],
+	["want += aboveBytes; continue", "want += 1; continue", "256 KiB between the start and the late end, that end at the bound: found"],
+	["aboveBytes = 256 * 1024", "aboveBytes = 128 * 1024", "256 KiB between the start and the late end, that end at the bound: found"],
+	["aboveBytes = 256 * 1024", "aboveBytes = 512 * 1024", "one byte more between them: the end is believed"],
+	["further = true; want", "want", "one byte more between them: the end is believed"],
+	["room: from === 0 || further", "room: further", "an end with no start in a file read whole: read once"],
+	// a review announced before an older turn's end
+	["if (!ends.length || (!stale && ", "if (!ends.length || (false && ", "a review typed while a turn finishes: that end comes after"],
+	["(!stale && p.turn_id", "(p.turn_id", "an announcement of before the process hides no later end"],
+	["p.turn_id != null && !ends", "!ends", "an announcement with no turn_id is read as before"],
+	["!ends.some((e) => closes(e.p, { turn_id: p.turn_id }))", "true", "that review's own end after them: idle"],
+	["if (!ends.length || (", "if ((", "the same, in the old history mode"],
+	// fileOf says which
+	['e.code === "ENOENT" && e.path === root ?', "false ?", "fileOf: none is null, never another session's"],
+	['e.code === "ENOENT" && e.path === root ?', 'e.code === "ENOENT" ?', "fileOf: a link that leads nowhere is said"],
+	['e.code === "ENOENT" && e.path === root ?', "e.path === root ?", "fileOf: a `sessions` that is no folder is said"],
+	['if (!found.length) return none("no file yet")', 'if (!found.length) return none("folder not readable: none")', "fileOf: none is null, never another session's"],
+	// the check's survivors
+	["const anonymous = (end) => end.turn_id == null && ", "const anonymous = (end) => ", "an end with a turn_id and no root that matches nothing"],
+	[" || isObject(limits.secondary)", "", "nor one with a figure in secondary only"],
+	["figureBytes = 8 * 1024 * 1024", "figureBytes = 3 * 1024 * 1024", "the default finds a count 5 MB back"],
+	["startBytes = 1024 * 1024", "startBytes = 512 * 1024", "the default looks 700 KB back for a start"],
 ]
 
 async function main() {
