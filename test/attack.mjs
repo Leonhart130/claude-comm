@@ -19349,7 +19349,7 @@ const lineKit = (name) => {
 		want("honestSent", sent.includes(`  ${hm(m.ts)}  app          [${m.kind}]  R.md   ✓ delivered ${hm(d)}\n`), sent)
 	}
 	// FORGED, one field at a time: a line of the writer's in none of the four places, and the message delivered
-	for (const [leg, over, shows] of [["ts", { ts: `x${LINE} ts` }, "(bad time)"], ["tsNoTime", { ts: "when you like" }, "(bad time)"], ["tsThenLine", { ts: `2026-12-26T10:00:00Z (${LINE} ts)` }, "(bad time)"], ["tsLong", { ts: `2026-12-26T10:00:00.${"1".repeat(40)}Z` }, "(bad time)"], ["from", { from: `x${LINE} from` }, "(bad name)"], ["fromLong", { from: "x".repeat(65) }, "(bad name)"], ["fromOffRoster", { from: "Not Here" }, "(bad name)"],
+	for (const [leg, over, shows] of [["ts", { ts: `x${LINE} ts` }, "(bad time)"], ["tsNoTime", { ts: "when you like" }, "(bad time)"], ["tsThenLine", { ts: `2026-12-26T10:00:00Z\u0000${LINE} ts` }, "(bad time)"], ["tsLong", { ts: `2026-12-26T10:00:00.${"1".repeat(40)}Z` }, "(bad time)"], ["from", { from: `x${LINE} from` }, "(bad name)"], ["fromLong", { from: "x".repeat(65) }, "(bad name)"], ["fromOffRoster", { from: "Not Here" }, "(bad name)"],
 		["kind", { kind: `x${LINE} kind` }, "unknown kind"], ["kindOfTheObject", { kind: "constructor" }, "unknown kind"]]) {
 		const w = made()
 		w.put("m.json", mail(over))
