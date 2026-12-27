@@ -1378,8 +1378,6 @@ export function runtimeWaiting(pid) {
 	return !!r && !!r.rec && !!r.tick && String(r.rec.procStart) === r.tick && r.rec.status === "waiting"
 }
 
-// asked of the registry's module, loaded as main() loads it: a bus without it still rings as before
-
 export function wakeAgent(root, agent, pid, { dryRun = false, wins, turn = null, cfg = null, lookup = null, sendText = null,
 	allowClear = true, confirmMs = FRESH_CONFIRM_MS, fresh = {}, started = runtimeRecord, waiting = runtimeWaiting, screen = screenAtRest, watcher = false, onTyping = null } = {}) {
 	// ITS PROGRAM: what is typed from here is for Claude Code's box, so another program's window gets no key. Delivery at a turn's end is not this.

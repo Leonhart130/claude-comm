@@ -19305,24 +19305,31 @@ const lineKit = (name) => {
 }
 
 // ── A208 (2026-12-27): "program" - an agent of a program the tools do not know is refused where they would act on it as on Claude ──
-// Before anything of Codex exists: mail to a closed Codex agent must not open a claude window under its name. One project, its "program"
-// codex, claude written, then absent: the last two the same but for clocks and pids. No window: kitten is a stand-in that records its calls.
+// Before anything of Codex exists: mail to a closed Codex agent must not open a claude window under its name. One project, ONE of its agents
+// codex ({"app": "codex"}, so a tool that asks another name goes on and is red), then claude written, then no key: the last two the same but
+// for clocks and pids; "exp", a claude agent beside it, goes on. No window: every kitten is a stand-in of this check's.
 {
 	const lines208 = []
-	let ok208 = {}
+	let ok208 = {}, T208 = null
+	const kill208 = () => { if (T208) for (const p of readdirSync("/proc").filter((d) => /^\d+$/.test(d)).map(Number)) try { if (p !== process.pid && readFileSync(`/proc/${p}/cmdline`, "utf8").includes(T208)) process.kill(p, "SIGKILL") } catch {} }
+	atExit(kill208)
 	try {
 		const k = lineKit("comm-attack-program-"), P = join(k.T, "p"), block = join(k.T, "block"), klog = join(k.T, "kitten.log"), told = join(k.T, "told")
+		T208 = k.T
 		writeFileSync(join(block, "kitten"), `#!/bin/sh\necho "$*" >> ${JSON.stringify(klog)}\nexit 1\n`, { mode: 0o755 })
 		writeFileSync(join(block, "claude"), "#!/bin/sh\nexit 0\n", { mode: 0o755 })
-		const tool = (f) => join(PKG, "bin", f), url = (f) => JSON.stringify(pathToFileURL(tool(f)).href)
-		const WHY = `("program" in .comm/config.json), which is not supported yet`
-		const BY = { codex: { "*": "codex" }, claude: { "*": "claude" }, none: undefined }
+		const tool = (f) => join(PKG, "bin", f), lib = (f) => import(pathToFileURL(tool(f)).href)
+		const WHY = `("program" in .comm/config.json), which is not supported yet`, UNREAD = `"program" in .comm/config.json cannot be read`
+		const BY = { codex: { app: "codex" }, claude: { app: "claude" }, none: undefined }
 		const ROSTER = { leader: "leader", agents: { leader: ".", app: "app", exp: "exp" } }
+		const NOTIFY = ["sh", "-c", 'printf "%s\\n" "$1" >> "$0"', told]
+		const configure = (program, more = {}) => writeFileSync(join(P, ".comm", "config.json"), JSON.stringify({ ...ROSTER, ...more, ...(program === undefined ? {} : { program }) }))
+		const mailed = (a, ts = "2026-01-01T00:00:00.000Z") => writeFileSync(join(P, ".comm", "inbox", a, "m208.json"), JSON.stringify({ id: "m208", from: "leader", to: a, kind: "nudge", ref: "R.md", ts }))
 		const fresh = (program, more = {}, mail = true) => {
 			rmSync(P, { recursive: true, force: true }); rmSync(klog, { force: true }); rmSync(told, { force: true })
-			for (const d of [".comm/inbox/app", ".comm/inbox/leader", "app", "exp"]) mkdirSync(join(P, d), { recursive: true })
-			writeFileSync(join(P, ".comm", "config.json"), JSON.stringify({ ...ROSTER, ...more, ...(program === undefined ? {} : { program }) }))
-			if (mail) writeFileSync(join(P, ".comm", "inbox", "app", "m208.json"), JSON.stringify({ id: "m208", from: "leader", to: "app", kind: "nudge", ref: "R.md", ts: "2026-01-01T00:00:00.000Z" }))
+			for (const d of [".comm/inbox/app", ".comm/inbox/exp", ".comm/inbox/leader", "app", "exp"]) mkdirSync(join(P, d), { recursive: true })
+			configure(program, more)
+			if (mail) { mailed("app"); mailed("exp") }
 		}
 		const run = (args) => spawnSync(process.execPath, args, { cwd: P, env: k.env, encoding: "utf8", timeout: 30_000 })
 		// what a clock or a pid changes, and nothing else
@@ -19330,101 +19337,276 @@ const lineKit = (name) => {
 		const out = (r) => still(`${r.status}\n${r.stdout}\n${r.stderr}`)
 		const calls = (re) => { try { return readFileSync(klog, "utf8").split("\n").filter((l) => re.test(l)).length } catch { return 0 } }
 		const inbox = (a) => readdirSync(join(P, ".comm", "inbox", a)).filter((f) => f.endsWith(".json")).length
-		const leg = (name, ok, seen) => { ok208[name] = !!ok; if (!ok) lines208.push(`${name}: ${String(seen).replace(/\s+/g, " ").slice(0, 300)}`) }
+		const text = (f) => { try { return readFileSync(f, "utf8") } catch { return "" } }
+		const leg = (name, ok, seen) => { ok208[name] = !!ok; if (!ok) lines208.push(`${name}: ${String(JSON.stringify(seen)).replace(/\s+/g, " ").slice(0, 300)}`) }
 		const three = (name, play, refused, control) => {
-			const got = Object.fromEntries(Object.entries(BY).map(([key, program]) => [key, play(program)]))
-			leg(`${name}Refused`, refused(got.codex), JSON.stringify(got.codex))
-			leg(`${name}ControlGoesOn`, control(got.claude), JSON.stringify(got.claude))
-			leg(`${name}NoKeyIsClaude`, JSON.stringify(got.claude) === JSON.stringify(got.none), `${JSON.stringify(got.claude)} / ${JSON.stringify(got.none)}`)
+			const got = Object.fromEntries(Object.entries(BY).map(([key, program]) => [key, play(program, "app")])), beside = play(BY.codex, "exp")
+			leg(`${name}Refused`, refused(got.codex), got.codex)
+			leg(`${name}ControlGoesOn`, control(got.claude, "app"), got.claude)
+			leg(`${name}ClaudeBesideItGoesOn`, control(beside, "exp"), beside)
+			leg(`${name}NoKeyIsClaude`, JSON.stringify(got.claude) === JSON.stringify(got.none), [got.claude, got.none])
+		}
+		const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+		const until = (f, ms = 20_000) => { for (const end = Date.now() + ms; Date.now() < end; nap(40)) if (f()) return true; return f() }
+		// a claude stand-in: a process of that name in an agent's folder, or (inSession) one with no session above it that runs a command
+		const fake = join(k.T, "claude"), script = join(k.T, "session.cjs")
+		symlinkSync(process.execPath, fake)
+		const sleeper = (agent) => { const c = spawn(fake, ["-e", "setTimeout(() => {}, 60000)"], { cwd: join(P, agent), env: { ...k.env, CLAUDE_COMM_AGENT: agent }, stdio: "ignore" }); until(() => text(`/proc/${c.pid}/cmdline`).includes("claude\0"), 5000); return c }
+		writeFileSync(script, `const fs = require("fs"), { spawnSync } = require("child_process"), j = JSON.parse(fs.readFileSync(process.argv[2], "utf8"))\nsetTimeout(async () => {\n` +
+			`if (j.tx) (await import(${JSON.stringify(pathToFileURL(tool("session-registry.mjs")).href)})).record({ pid: process.pid, transcript: j.tx, agent: j.agent, source: "startup" })\n` +
+			`fs.writeFileSync(j.out + ".pid", String(process.pid))\n` +
+			`const r = spawnSync(j.argv[0], j.argv.slice(1), { cwd: process.cwd(), encoding: "utf8", timeout: 20000 })\n` +
+			`fs.writeFileSync(j.out + ".tmp", JSON.stringify({ status: r.status, stderr: r.stderr, stdout: r.stdout })); fs.renameSync(j.out + ".tmp", j.out)\n` +
+			`if (j.stay) setTimeout(() => {}, 60000) }, 200)\n`)
+		let jobs = 0
+		const inSession = (agent, argv, { tx = null, stay = false, env = k.env } = {}) => {
+			const answer = join(k.T, `answer-${++jobs}`), job = `${answer}.job`
+			writeFileSync(job, JSON.stringify({ agent, argv, tx, stay, out: answer }))
+			spawnSync("/bin/sh", ["-c", '"$@" >/dev/null 2>&1 &', "sh", fake, script, job], { cwd: join(P, agent === "leader" ? "." : agent), env: { ...env, CLAUDE_COMM_AGENT: agent }, timeout: 10_000 })
+			until(() => existsSync(answer), 25_000)
+			return { ...JSON.parse(readFileSync(answer, "utf8")), session: Number(text(`${answer}.pid`)) }
 		}
 
 		// launch.mjs: as --print refuses it, and as a launch would
-		const LAUNCH = [tool("launch.mjs"), "app", "--model", "haiku", "--effort", "low", "--os-window"]
+		const LAUNCH = (a) => [tool("launch.mjs"), a, "--model", "haiku", "--effort", "low", "--os-window"]
 		const launchS = `✗ REFUSING to launch 'app': it runs on codex ${WHY}, so no window was opened.\n`
-		three("launch", (program) => {
+		three("launch", (program, a) => {
 			fresh(program)
-			const print = run([...LAUNCH, "--print"]), real = run(LAUNCH)
-			return { print: out(print), real: real.stderr === launchS ? launchS : "other", opened: calls(/(^| )launch /) }
-		}, (g) => g.print === `1\n\n${launchS}` && g.real === launchS && g.opened === 0, (g) => g.print.startsWith("0\n") && g.print.includes('"agent": "app"') && g.opened === 1)
+			const print = run([...LAUNCH(a), "--print"]), real = run(LAUNCH(a))
+			return { print: out(print), real: still(real.stderr), opened: calls(/(^| )launch /) }
+		}, (g) => g.print === `1\n\n${launchS}` && g.real === launchS && g.opened === 0, (g, a) => g.print.startsWith("0\n") && g.print.includes(`"agent": "${a}"`) && g.opened === 1)
 
 		// reopen.mjs: the dry run, then a real one - refused is told as any refusal (the record, the owner, the leader's box)
-		const REOPEN = { caps: { windows: 20 }, reopen: { app: { model: "haiku", effort: "low", say: "go" } }, reopenTiming: { tellMs: 0, settleMs: 0, startMs: 100 }, notify: ["sh", "-c", 'printf "%s\\n" "$1" >> "$0"', told] }
+		const entry = { model: "haiku", effort: "low", say: "go" }
+		const REOPEN = { caps: { windows: 20 }, reopen: { app: entry, exp: entry }, reopenTiming: { tellMs: 0, settleMs: 0, startMs: 100 }, notify: NOTIFY }
 		const reopenS = `'app' was not reopened: it runs on codex ${WHY}, and its mail waits in its inbox.`
-		three("reopen", (program) => {
+		const reopened = (program, a) => {
 			fresh(program, REOPEN)
-			const dry = run([tool("reopen.mjs"), "app", "--root", P, "--dry-run"]), real = run([tool("reopen.mjs"), "app", "--root", P])
-			const rec = JSON.parse(readFileSync(join(P, ".comm", "reopen", "app.json"), "utf8"))
-			return { dry: still(dry.stdout), status: real.status, said: still(real.stdout), refused: still(rec.refused), owner: existsSync(told) && readFileSync(told, "utf8").includes(rec.refused.slice(0, 60)), leader: inbox("leader"), opened: calls(/(^| )launch /) }
-		}, (g) => g.dry === `reopen app: would be refused: ${reopenS}\n` && g.status === 1 && g.refused === reopenS && g.owner && g.leader === 1 && g.opened === 0,
-			(g) => /^reopen app: would open it now, /.test(g.dry) && g.opened === 1 && !g.refused.includes("codex"))
+			const dry = run([tool("reopen.mjs"), a, "--root", P, "--dry-run"]), real = run([tool("reopen.mjs"), a, "--root", P])
+			let rec = {}
+			try { rec = JSON.parse(readFileSync(join(P, ".comm", "reopen", `${a}.json`), "utf8")) } catch {}
+			return { dry: still(dry.stdout), status: real.status, said: still(real.stdout), refused: still(rec.refused), owner: text(told).includes(String(rec.refused).slice(0, 60)), leader: inbox("leader"), opened: calls(/(^| )launch /) }
+		}
+		three("reopen", reopened, (g) => g.dry === `reopen app: would be refused: ${reopenS}\n` && g.status === 1 && g.refused === reopenS && g.owner && g.leader === 1 && g.opened === 0,
+			(g, a) => g.dry.startsWith(`reopen ${a}: would open it now, `) && g.opened === 1 && !g.refused.includes("codex"))
 		// nothing is gathered for a window that will not open
-		const GATHER = { ...REOPEN, reopen: { app: { ...REOPEN.reopen.app, gatherMs: 600_000 } } }
-		const gathered = ["codex", "claude"].map((key) => { fresh(BY[key], GATHER); writeFileSync(join(P, ".comm", "inbox", "app", "m208.json"), JSON.stringify({ id: "m208", from: "leader", to: "app", kind: "nudge", ref: "R.md", ts: new Date().toISOString() }))
-			return run([tool("reopen.mjs"), "app", "--root", P, "--dry-run"]).stdout })
-		leg("reopenNoGatherForIt", gathered[0] === `reopen app: would be refused: ${reopenS}\n` && /would open it at /.test(gathered[1]), gathered.join(" / "))
+		const GATHER = { ...REOPEN, reopen: { app: { ...entry, gatherMs: 600_000 } } }
+		const gathered = (program) => { fresh(program, GATHER); mailed("app", new Date().toISOString()); return run([tool("reopen.mjs"), "app", "--root", P, "--dry-run"]).stdout }
+		const g1 = gathered(BY.codex), g2 = gathered(BY.claude), g3 = gathered({ app: "codx" })
+		leg("reopenNoGatherForIt", g1 === `reopen app: would be refused: ${reopenS}\n` && /would open it at /.test(g2), [g1, g2])
+		const reopenU = `'app' was not reopened: its ${UNREAD}, and its mail waits in its inbox.`, unread = reopened({ app: "codx" }, "app")
+		leg("reopenNeitherGathersNorOpensWhatCannotBeRead", g3 === `reopen app: would be refused: ${reopenU}\n` && unread.refused === reopenU && unread.opened === 0, [g3, unread])
 
-		// relay.mjs: inside a claude stand-in with no session above it (an orphan), its registry entry written by itself
-		const fake = join(k.T, "claude"), script = join(k.T, "session.cjs"), answer = join(k.T, "relay.out")
-		symlinkSync(process.execPath, fake)
-		writeFileSync(script, `const fs = require("fs"), { spawnSync } = require("child_process")\nsetTimeout(async () => {\n` +
-			`const reg = await import(${url("session-registry.mjs")}); fs.writeFileSync(${JSON.stringify(join(k.T, "tx.jsonl"))}, "")\n` +
-			`reg.record({ pid: process.pid, transcript: ${JSON.stringify(join(k.T, "tx.jsonl"))}, agent: "app", source: "startup" })\n` +
-			`const r = spawnSync(${JSON.stringify(process.execPath)}, [${JSON.stringify(tool("relay.mjs"))}, "--say", "go", "--guard", "true"], { cwd: ${JSON.stringify(join(P, "app"))}, encoding: "utf8", timeout: 15000 })\n` +
-			`fs.writeFileSync(${JSON.stringify(`${answer}.tmp`)}, JSON.stringify({ status: r.status, stderr: r.stderr, stdout: r.stdout })); fs.renameSync(${JSON.stringify(`${answer}.tmp`)}, ${JSON.stringify(answer)}) }, 200)\n`)
+		// relay.mjs, run inside a claude stand-in
 		const relayS = `relay: REFUSING to relay 'app': it runs on codex ${WHY}, so nothing was armed or typed.\n`
-		three("relay", (program) => {
-			fresh(program, {}, false); rmSync(answer, { force: true })
-			spawnSync("/bin/sh", ["-c", '"$@" >/dev/null 2>&1 &', "sh", fake, script], { cwd: join(P, "app"), env: k.env, timeout: 10_000 })
-			for (const until = Date.now() + 20_000; Date.now() < until && !existsSync(answer);) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40)
-			const r = JSON.parse(readFileSync(answer, "utf8"))
-			return { said: out(r), record: existsSync(join(P, ".comm", "relay", "app.json")) }
-		}, (g) => g.said === `2\n\n${relayS}` && !g.record, (g) => /in no kitty window/.test(g.said))
+		const relayOf = (program, a = "app", args = ["--say", "go", "--guard", "true"]) => {
+			fresh(program, {}, false); writeFileSync(join(k.T, "tx.jsonl"), "")
+			const r = inSession(a, [process.execPath, tool("relay.mjs"), ...args], { tx: join(k.T, "tx.jsonl") })
+			return { said: out(r), record: existsSync(join(P, ".comm", "relay", `${a}.json`)) }
+		}
+		three("relay", relayOf, (g) => g.said === `2\n\n${relayS}` && !g.record, (g) => /in no kitty window/.test(g.said))
+		const cancelled = [BY.codex, BY.claude].map((program) => relayOf(program, "app", ["--cancel"]).said)
+		leg("cancelIsAsForClaude", cancelled[0] === cancelled[1] && !/REFUSING/.test(cancelled[0]), cancelled)
+		const relayU = relayOf({ app: "codx" })
+		leg("relayRefusesWhatCannotBeRead", relayU.said === `2\n\nrelay: REFUSING to relay 'app': its ${UNREAD}, so nothing was armed or typed. Fix that line first.\n` && !relayU.record, relayU)
 
 		// wake.mjs where it types: the ring itself, its screen and its keys the arm's own
-		const wk = await import(pathToFileURL(tool("wake.mjs")).href)
-		const ring = (program) => {
-			fresh(program)
+		const wk = await lib("wake.mjs")
+		const ringNow = (a = "app", w = wk, more = {}) => {
 			let box = ""
-			const keys = [], r = wk.wakeAgent(P, "app", 999999999, { cfg: JSON.parse(readFileSync(join(P, ".comm", "config.json"), "utf8")), turn: { state: "idle", why: "a208" },
+			const keys = [], r = w.wakeAgent(P, a, 999999999, { cfg: JSON.parse(readFileSync(join(P, ".comm", "config.json"), "utf8")), turn: { state: "idle", why: "a208" },
 				wins: [{ sock: "/tmp/kitty-a208", id: 7, shellPid: 1, fg: [999999999] }], screen: () => box ? { ok: false, typed: true, text: box, rows: 1 } : { ok: true },
-				sendText: (_w, t) => { keys.push(t); box = t === "\r" ? "" : box + t; return { status: 0, stderr: "" } } })
+				sendText: (_w, t) => { keys.push(t); box = t === "\r" ? "" : box + t; return { status: 0, stderr: "" } }, ...more })
 			return { sent: r.sent, why: r.why || "", keys: keys.length }
 		}
+		const ring = (program, a) => { fresh(program); return ringNow(a) }
 		three("wake", ring, (g) => !g.sent && g.keys === 0 && g.why === `not rung: 'app' runs on codex ${WHY}, so nothing was typed into its window`, (g) => g.sent && g.keys === 2)
+		// nobody can read it: no key typed, the owner told once for what is written there, and again if it is written again after a good one
+		const lines = () => text(told).split("\n").filter(Boolean)
+		fresh({ app: "codx" }, { notify: NOTIFY })
+		const dry = ringNow("app", wk, { dryRun: true }), after = lines().length, first = ringNow(), second = ringNow(), once = lines().length
+		configure(BY.claude, { notify: NOTIFY }); ringNow(); configure({ app: "codx" }, { notify: NOTIFY }); ringNow()
+		leg("wakeTypesNothingForWhatCannotBeRead", !first.sent && !second.sent && first.keys + second.keys + dry.keys === 0 && first.why === `not rung: 'app' has a "program" in .comm/config.json that cannot be read, so nothing was typed into its window`, [first, second, dry])
+		leg("theOwnerIsToldOncePerValue", after === 0 && once === 1 && lines().length === 2 && /p \/ app : son "program" .* est illisible/.test(lines()[0] || ""), [after, once, lines()])
+		// the same ring from a bus that has no registry: claude only with no key at all
+		const bare = join(k.T, "noreg")
+		cpSync(join(PKG, "bin"), bare, { recursive: true }); rmSync(join(bare, "session-registry.mjs"))
+		const wk0 = await import(pathToFileURL(join(bare, "wake.mjs")).href)
+		fresh(undefined); const old = ringNow("app", wk0); fresh(BY.claude, { notify: NOTIFY }); const keyed = ringNow("app", wk0)
+		leg("aBusWithoutTheRegistryRingsOnlyWithNoKey", old.sent && old.keys === 2 && !keyed.sent && keyed.keys === 0, [old, keyed])
+
+		// wake.mjs as a program, and the ring it leaves looking: a project with its bus, a live claude stand-in in the agent's folder
+		const withBus = (program, more) => { fresh(program, more); cpSync(join(PKG, "bin"), join(P, ".comm", "bin"), { recursive: true }); return sleeper("app") }
+		const realWake = (program) => {
+			const c = withBus(program)
+			const r = run([tool("wake.mjs"), "--root", P, "--agent", "app", "--json"])
+			c.kill("SIGKILL")
+			try { return JSON.parse(r.stdout).results.map((x) => x.why) } catch { return [r.stdout, r.stderr] }
+		}
+		const w1 = realWake(BY.codex), w2 = realWake(BY.claude)
+		leg("theProgramWakeRefuses", w1.length === 1 && w1[0].includes("runs on codex") && w2.length === 1 && !/codex|"program"/.test(w2[0]), [w1, w2])
+		// `late`: written once the looking has started. Claude's goes on looking and tells the owner when it gives up; codex's ends without a word
+		const untilRung = async (program, late = false) => {
+			const box = { retryMs: late ? 900 : 100, notifyAfterMs: 600_000, maxMs: late ? 2700 : 1500 }
+			const c = withBus(late ? undefined : program, { box, notify: NOTIFY })
+			const looking = spawn(process.execPath, [tool("wake.mjs"), "--root", P, "--agent", "app", "--until-rung"], { cwd: P, env: k.env, stdio: "ignore" })
+			const ended = new Promise((res) => looking.on("exit", res)), stop = setTimeout(() => looking.kill("SIGKILL"), 20_000)
+			if (late) { until(() => existsSync(join(P, ".comm", "wake", "trying", "app.json")), 10_000); configure(program, { box, notify: NOTIFY }) }
+			const code = await ended
+			clearTimeout(stop); c.kill("SIGKILL")
+			return { code, gaveUp: lines().filter((l) => l.includes("s'arrête")).length, keys: calls(/send-text|send-key/) }
+		}
+		for (const [name, late] of [["aRingLeftLooking", false], ["aKeyWrittenWhileItLooks", true]]) {
+			const a = await untilRung(BY.codex, late), b = await untilRung(BY.claude, late)
+			leg(`${name}EndsForCodex`, a.code === 0 && a.gaveUp === 0 && a.keys === 0 && b.code === 0 && b.gaveUp === 1, [a, b])
+		}
 
 		// usage.mjs: the week past its threshold - the gate that refuses, and the check after a tool call
+		const R208 = Math.round(Date.now() / 1000) + 86_400
+		const reading = (ago = 1000) => writeFileSync(join(k.env.CLAUDE_COMM_RUNTIME, "claude-comm", "usage.json"),
+			JSON.stringify({ v: 1, at: Date.now() - ago, five_hour: { pct: 10, resets_at: R208 }, seven_day: { pct: 99, resets_at: R208 }, session: "s", project: P }))
 		const USAGE = { usage: { statusLine: true, week: 93, refuse: true } }
-		const judge = (program) => {
-			fresh(program, USAGE, false); k.reading(P, 99)
-			const r = run(["--input-type=module", "-e", `const u = await import(${url("usage.mjs")}); const cfg = JSON.parse((await import("node:fs")).readFileSync(".comm/config.json", "utf8"))\n` +
-				`console.log(JSON.stringify({ gate: u.gate(cfg, "app"), check: u.check({ projectRoot: ${JSON.stringify(P)}, agentRoot: ${JSON.stringify(join(P, "app"))}, bus: ${JSON.stringify(tool("comm.mjs"))} }) }))`])
-			const g = JSON.parse(r.stdout)
+		const judge = (program, a = "app") => {
+			fresh(program, USAGE, false); reading()
+			const r = run(["--input-type=module", "-e", `const u = await import(${JSON.stringify(pathToFileURL(tool("usage.mjs")).href)}); const cfg = JSON.parse((await import("node:fs")).readFileSync(".comm/config.json", "utf8"))\n` +
+				`console.log(JSON.stringify({ gate: u.gate(cfg, ${JSON.stringify(a)}), check: u.check({ projectRoot: ${JSON.stringify(P)}, agentRoot: ${JSON.stringify(join(P, a))}, bus: ${JSON.stringify(tool("comm.mjs"))} }) }))`])
+			let g = { gate: {}, check: r.stderr }
+			try { g = JSON.parse(r.stdout) } catch {}
 			return { ok: g.gate.ok, gate: still(g.gate.why || g.gate.line), check: still(g.check), leader: inbox("leader") }
 		}
 		three("usage", judge, (g) => g.ok && g.gate === `'app' runs on codex ${WHY}, so it was not judged on Claude's usage figures: neither refused nor warned` && g.check === "" && g.leader === 0,
 			(g) => !g.ok && /the week is at 99 %/.test(g.gate) && /\[claude-comm\] usage: /.test(g.check) && g.leader === 1)
 
-		// THE TYPO: it stops what could open the wrong program, and is only said elsewhere
-		const typo = (program) => { fresh(program, REOPEN); const l = run([...LAUNCH, "--print"]), o = run([tool("reopen.mjs"), "app", "--root", P, "--dry-run"]), c = run([tool("config.mjs")]); return { l, o, c } }
-		for (const [name, program, re] of [["typoInAName", { ap: "codex" }, /"program" "ap": not on the roster, so the agent meant would be taken for claude/], ["typoInAValue", { app: "codx" }, /"program" "app" is "codx", not "claude" or "codex"/],
-			["textForTheObject", "codex", /"program" is "codex", not /], ["aListForTheObject", ["codex"], /"program" is a list, not /]]) {
-			const t = typo(program)
-			leg(`${name}StopsLaunchAndReopen`, t.l.status === 1 && t.l.stdout === "" && re.test(t.l.stderr) && /would be refused: REFUSING to launch 'app': "program"/.test(t.o.stdout) && t.c.status === 1 && re.test(t.c.stdout) && /\[launch refuses\]/.test(t.c.stdout),
-				`${t.l.status} ${t.l.stderr} | ${t.o.stdout} | ${t.c.stdout}`)
+		// the settings that follow the judgement: no relay threshold, no fresh restart, no shorter gather and no "usage" source for its watch
+		const rd = await lib("relay-due.mjs"), cf = await lib("config.mjs"), { programFor } = await lib("session-registry.mjs")
+		three("relayThreshold", (program, a) => rd.thresholdOf({ ...ROSTER, relay: { "*": { at: 150000 } }, program }, a), (g) => g === null, (g) => g === 150000)
+		const freshOf = (program, a) => wk.freshDecision(a, { ...ROSTER, freshRestart: ["app", "exp"], program }, { state: "idle", call: { at: 0, context: 10_000_000 } })
+		three("freshRestart", (program, a) => { const f = freshOf(program, a); return { clear: f.clear, why: f.why.replace(/\d+ min/, "<m> min") } }, (g) => !g.clear && g.why === "it runs on codex, and a fresh restart is a /clear typed into Claude Code", (g) => g.clear)
+		leg("noFreshRestartForWhatCannotBeRead", !freshOf({ app: "codx" }, "app").clear && freshOf({ app: "codx" }, "app").why === `its ${UNREAD}`, freshOf({ app: "codx" }, "app"))
+		const settings = (program, a) => { const cfg = { ...ROSTER, program, usage: { week: 93 }, reopen: { [a]: { gatherMs: 1_800_000 } }, watch: { keepAliveS: 1 } }; return { ms: cf.gatherOf(cfg, a).ms, sources: cf.sourcesOn(cfg, a).join() } }
+		three("usageSettings", settings, (g) => g.ms === 1_800_000 && g.sources === "keep-alive", (g) => g.ms === 1_200_000 && g.sources === "keep-alive,usage")
+
+		// watch.mjs, run by a claude stand-in: a codex agent's own threshold is no cause, and a codex agent at work makes no stale reading a fault
+		const WATCH = { usage: { statusLine: true, week: 93 }, watch: { keepAliveS: 2 } }, watching = [process.execPath, tool("watch.mjs"), "--every", "0.2"]
+		const own = (program) => { fresh(program, WATCH, false); reading(); return inSession("app", watching).stdout }
+		const o1 = own(BY.codex), o2 = own(BY.claude)
+		leg("itsWatchSaysNoUsage", o1.includes(" KEEP-ALIVE - ") && o2.includes(" USAGE - "), [o1, o2])
+		const { startTimeOf } = await lib("session-registry.mjs")
+		const stale = (program) => {
+			fresh(program, WATCH, false); reading(3 * 3_600_000)
+			const c = sleeper("exp"), sessions = join(k.env.HOME, ".claude", "sessions")
+			mkdirSync(sessions, { recursive: true })
+			writeFileSync(join(sessions, `${c.pid}.json`), JSON.stringify({ pid: c.pid, procStart: startTimeOf(c.pid), status: "busy", statusUpdatedAt: Date.now() }))
+			const r = inSession("leader", watching)
+			c.kill("SIGKILL"); rmSync(join(sessions, `${c.pid}.json`), { force: true })
+			return r.stdout
 		}
-		const others = typo({ exp: "codx" })
-		leg("aTypoInAnothersValueCostsThatOneAlone", others.l.status === 0 && /would open it now/.test(others.o.stdout) && others.c.status === 1, `${others.l.status} ${others.l.stderr} | ${others.o.stdout}`)
+		const s1 = stale({ exp: "codex" }), s2 = stale({ exp: "claude" })
+		leg("itsWorkMakesNoStaleReading", s1.includes(" KEEP-ALIVE - ") && /UNREADABLE - usage: .*'exp'/.test(s2), [s1, s2])
+
+		// exchange-bell.mjs: the PEER's config says what runs there
+		const { bell } = await lib("exchange-bell.mjs"), X = join(k.T, "exchange")
+		for (const d of ["out", "in"]) mkdirSync(join(X, "peer", d), { recursive: true })
+		writeFileSync(join(X, "peer", "out", "a.md"), "a\n")
+		const belled = async (program, a = "app") => {
+			fresh(program)
+			const r = await bell(["--peer", "peer", "--exchange", X, "--ref", join(X, "peer", "out", "a.md"), "--project", P, "--agent", a], { who: () => ({ agents: { [a]: { pids: [] } } }) })
+			return { code: r.code, said: r.out + r.err }
+		}
+		const b1 = await belled(BY.codex), b2 = await belled(BY.claude), b3 = await belled({ app: "codx" }), b4 = await belled(BY.codex, "exp")
+		leg("thePeerBellDoesNotRingCodex", b1.code === 3 && b1.said.includes("it runs on codex") && b1.said.includes("The file is written and waits") && [b2, b4].every((b) => b.code === 3 && b.said.includes("is not running")), [b1, b2, b4])
+		leg("norWhatCannotBeRead", b3.code === 3 && b3.said.includes(`its "program" in ${P}'s .comm/config.json cannot be read`), b3)
+
+		// install.mjs: no statusLine is asked for a codex agent
+		const unfed = (program) => { fresh(program, { usage: { week: 93 } }, false); const r = k.install(PKG, P); return (r.stdout.match(/no session of their own feeds: (.*) - /) || [])[1] || r.stderr }
+		const i1 = unfed(BY.codex), i2 = unfed(BY.claude)
+		leg("installAsksNoStatusLineForIt", i1 === "'leader', 'exp'" && i2 === "'leader', 'app', 'exp'", [i1, i2])
+
+		// relay.mjs's watcher, the key written once the turn has ended (the guard writes it): nothing typed. The same world with no key relays.
+		let ksock = null
+		try { ksock = readdirSync("/tmp").filter((f) => /^kitty-\d+$/.test(f)).map((f) => `/tmp/${f}`)[0] || null } catch {}
+		function kitten208() {
+			const fs = require("fs"), a = process.argv.slice(2), D = process.argv[1].replace(/\/fakebin\/kitten$/, ""), w = JSON.parse(fs.readFileSync(D + "/win.json", "utf8"))
+			if (a[2] !== "unix:" + w.sock) process.exit(1)
+			if (a[3] === "ls") { process.stdout.write(JSON.stringify([{ id: 1, tabs: [{ id: 1, windows: [{ id: 7, pid: 1, in_alternate_screen: true, foreground_processes: [{ pid: w.pid }], user_vars: {} }] }] }])); process.exit(0) }
+			const rule = "\x1b[38:2:136:136:136m" + "─".repeat(60) + "\x1b[39m"
+			if (a[3] === "get-text") { process.stdout.write("\r\n\r\n" + rule + "\r\n\x1b[m❯ " + (w.line || "\x1b[22;2mTry \"fake\"\x1b[22m") + "\r\n" + rule + "\r\n  ⏵⏵ fake session\r\n"); process.exit(0) }
+			if (a[3] !== "send-text") process.exit(1)
+			const t = a[a.length - 1]
+			fs.appendFileSync(D + "/keys", t)
+			if (t !== "\r") w.line = t === "\x15" ? "" : w.line + t
+			else {
+				const entry = JSON.parse(fs.readFileSync(w.reg, "utf8"))
+				if (w.line === "/clear") fs.writeFileSync(w.reg, JSON.stringify({ ...entry, transcript: D + "/tx2.jsonl", source: "clear" }))
+				else fs.appendFileSync(entry.transcript, JSON.stringify({ type: "user", timestamp: new Date().toISOString(), message: { role: "user", content: w.line } }) + "\n")
+				w.line = ""
+			}
+			fs.writeFileSync(D + "/win.json", JSON.stringify(w))
+		}
+		mkdirSync(join(k.T, "fakebin"))
+		writeFileSync(join(k.T, "fakebin", "kitten"), `#!${process.execPath}\n(${kitten208.toString()})()\n`, { mode: 0o755 })
+		const relayLate = (flip) => {
+			const tx = join(k.T, "tx208.jsonl"), keys = join(k.T, "keys"), more = { box: { retryMs: 200, notifyAfterMs: 600_000, maxMs: 2000 }, notify: NOTIFY,
+				relay: { app: { say: "go 208", guard: "grep -q turn_duration ../../tx208.jsonl && cp ../../flip.json ../.comm/config.json; true" } } }
+			fresh(undefined, more, false); cpSync(join(PKG, "bin"), join(P, ".comm", "bin"), { recursive: true })
+			writeFileSync(join(k.T, "flip.json"), JSON.stringify({ ...ROSTER, ...more, ...(flip ? { program: flip } : {}) }))
+			rmSync(keys, { force: true }); rmSync(join(k.T, "tx2.jsonl"), { force: true })
+			const row = (r) => appendFileSync(tx, JSON.stringify({ timestamp: new Date().toISOString(), ...r }) + "\n")
+			writeFileSync(tx, "")
+			row({ type: "user", message: { role: "user", content: "hand over" } })
+			row({ type: "assistant", message: { role: "assistant", model: "claude-opus-5", stop_reason: "tool_use", content: [{ type: "tool_use", id: "t1", name: "Bash", input: {} }] } })
+			// the window lists the session's pid, known only once it runs: a shell writes it, then becomes the relay
+			const win = join(k.T, "win.json")
+			writeFileSync(join(k.T, "arm.cjs"), `const fs = require("fs"), { spawnSync } = require("child_process")\n` +
+				`fs.writeFileSync(${JSON.stringify(win)}, JSON.stringify({ sock: ${JSON.stringify(ksock)}, pid: process.ppid, reg: ${JSON.stringify(join(k.env.CLAUDE_COMM_RUNTIME, "claude-comm", "sessions"))} + "/" + process.ppid + ".json", line: "" }))\n` +
+				`const r = spawnSync(process.execPath, [${JSON.stringify(join(P, ".comm", "bin", "relay.mjs"))}], { encoding: "utf8", timeout: 15000 }); process.stdout.write(r.stdout + r.stderr)\n`)
+			const armed = inSession("app", [process.execPath, join(k.T, "arm.cjs")], { tx, stay: true, env: { ...k.env, PATH: `${join(k.T, "fakebin")}${delimiter}${k.env.PATH}` } })
+			row({ type: "assistant", message: { role: "assistant", model: "claude-opus-5", stop_reason: "end_turn", content: [{ type: "text", text: "handed over" }] } })
+			row({ type: "system", subtype: "stop_hook_summary" }); row({ type: "system", subtype: "turn_duration" })
+			const rec = () => { try { return JSON.parse(readFileSync(join(P, ".comm", "relay", "app.json"), "utf8")) } catch { return {} } }
+			until(() => rec().relayed === true || (rec().relayed === false && !!rec().ended_at && rec().relay_pid === null), 30_000)
+			const r = rec(), typed = text(keys)
+			try { process.kill(armed.session, "SIGKILL") } catch {}
+			return { armed: /relay: armed/.test(armed.stdout), relayed: r.relayed, refused: r.refused || "", typed }
+		}
+		const late = relayLate(BY.codex), lateControl = relayLate(null)
+		leg("aKeyWrittenWhileARelayWaitsStopsItsClear", !!ksock && late.armed && late.relayed === false && late.typed === "" && late.refused === `"program" in .comm/config.json no longer says 'app' runs on claude - nothing was typed`, [ksock, late])
+		leg("thatRelayWorldDoesRelay", !!ksock && lateControl.relayed === true && lateControl.typed === "/clear\rgo 208\r", [ksock, lateControl])
+
+		// THE TYPO: it stops what could open the wrong program, and is only said elsewhere
+		const typo = (program) => { fresh(program, REOPEN); const l = run([...LAUNCH("app"), "--print"]), o = run([tool("reopen.mjs"), "app", "--root", P, "--dry-run"]), c = run([tool("config.mjs")]); return { l, o, c } }
+		for (const [name, program, re] of [["typoInAName", { ap: "codex" }, /"program" "ap": not on the roster, so an agent with no entry of its own/], ["typoInAValue", { app: "codx" }, /"program" "app" is "codx", not "claude" or "codex"/],
+			["typoInTheStar", { "*": "codx" }, /"program" "\*" is "codx", not /], ["textForTheObject", "codex", /"program" is "codex", not /], ["aListForTheObject", ["codex"], /"program" is a list, not /]]) {
+			const t = typo(program), refusal = programFor({ program }, "app") === null ? `would be refused: ${reopenU}` : `would be refused: REFUSING to launch 'app': "program"`
+			leg(`${name}StopsLaunchAndReopen`, t.l.status === 1 && t.l.stdout === "" && re.test(t.l.stderr) && t.o.stdout.includes(refusal) && t.c.status === 1 && re.test(t.c.stdout) && /\[launch refuses\]/.test(t.c.stdout),
+				[t.l.status, t.l.stderr, t.o.stdout, t.c.stdout])
+		}
+		const others = typo({ exp: "codx" }), star = (program) => { fresh(program); return [run([...LAUNCH("app"), "--print"]).status, run([...LAUNCH("exp"), "--print"]).status] }
+		leg("aTypoInAnothersValueCostsThatOneAlone", others.l.status === 0 && /would open it now/.test(others.o.stdout) && others.c.status === 1, [others.l.status, others.l.stderr, others.o.stdout])
+		const spared = star({ "*": "codx", app: "claude" })
+		leg("aBadStarSparesAnAgentWithItsOwnEntry", spared.join() === "0,1", spared)
+		// a name off the roster: [the config, launch app, launch exp, does it stop?]
+		const off = [[{ old: "claude" }, 0, 0, false], [{ old: "codex", exp: "claude" }, 1, 0, true], [{ "*": "codex", old: "claude", exp: "claude" }, 1, 0, false], [{ "*": "codex", old: "codex" }, 1, 1, false],
+			[{ old: "codex" }, 1, 1, true], [{ old: "codex", leader: "claude", app: "claude", exp: "claude" }, 0, 0, false]]
+		const offGot = off.map(([program, app, exp, stops]) => {
+			fresh(program)
+			const got = [run([...LAUNCH("app"), "--print"]).status, run([...LAUNCH("exp"), "--print"]).status], c = run([tool("config.mjs")]).stdout.split("\n").filter((l) => l.startsWith('"program" "old"'))
+			const want = stops ? `"program" "old": not on the roster, so an agent with no entry of its own, if it is the one meant, would be taken for claude (an agent's name, or "*"; if that agent has left, remove this line) [launch refuses]`
+				: `"program" "old": not on the roster, so nothing reads it (if that agent has left, remove this line)`
+			return { program, ok: got.join() === `${app},${exp}` && c.join("\n") === want, got, c }
+		})
+		leg("aNameOffTheRosterStopsOnlyWhatItCouldStandFor", offGot.every((x) => x.ok), offGot.filter((x) => !x.ok))
 		const typed = ring({ app: "codx" }), judged = judge({ app: "codx" })
-		leg("aTypoIsOnlySaidByWakeAndUsage", typed.sent && !judged.ok, JSON.stringify({ typed, judged }))
+		leg("aTypoStopsWakesTypingAndUsageStillJudges", !typed.sent && typed.keys === 0 && !judged.ok, [typed, judged])
 
 		// the one function, its default and its "*"
-		const { programFor } = await import(pathToFileURL(tool("session-registry.mjs")).href)
 		const TABLE = [[undefined, "claude"], [{}, "claude"], [{ "*": "codex" }, "codex"], [{ "*": "codex", app: "claude" }, "claude"], [{ app: "codex" }, "codex"], [{ exp: "codex" }, "claude"],
 			[{ "*": "codx", app: "claude" }, "claude"], [{ "*": "codx" }, null], [{ app: "codx" }, null], ["codex", null], [["codex"], null], [null, null]]
 		const wrong = TABLE.filter(([program, want]) => programFor(program === undefined ? {} : { program }, "app") !== want)
-		leg("theFunctionAnswersAsWritten", !wrong.length, JSON.stringify(wrong))
+		leg("theFunctionAnswersAsWritten", !wrong.length, wrong)
 	} catch (e) { ok208.ran = false; lines208.push(String(e && e.stack || e).split("\n").slice(0, 3).join(" ")) }
-	check("A208 an agent \"program\" says runs codex is refused by launch, reopen, relay, wake's typing and usage's judgement, each by name; claude written and no key give the same; a typo in the key stops launch and reopen",
+	kill208()
+	check("A208 an agent \"program\" says runs codex is not opened, rung, relayed, cleared or judged on Claude's figures, a claude one beside it is, and no key is claude; what nobody can read stops launch, reopen, relay and wake's typing; a name off the roster stops only what it could stand for",
 		Object.values(ok208).length > 0 && Object.values(ok208).every(Boolean),
 		`${Object.entries(ok208).map(([k, v]) => `${k}=${v}`).join("; ")}; ${lines208.join(" · ")}`)
 }

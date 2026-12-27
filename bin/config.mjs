@@ -11,7 +11,8 @@
  *
  *   .comm/config.json  "program": {"*": "codex", "<agent>": "claude"}   which program each agent runs; no key = "claude".
  *                      "codex" is not supported yet: for such an agent launch.mjs, reopen.mjs and relay.mjs refuse, wake.mjs types
- *                      nothing into its window, and no usage threshold judges it. A value nobody can read stops launch and reopen
+ *                      nothing into its window, and no usage or relay threshold judges it. A value nobody can read stops launch,
+ *                      reopen, relay and wake's typing.
  *
  * NOT imported by the bus, which has no room (A22), nor by anything the hook stub loads at a tool call. So what those need stays
  * with them: comm.mjs's `teamFaults` and loadConfig's own refusal ("agents"), and how relay-due.mjs reads "at", wake.mjs "box",
