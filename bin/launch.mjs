@@ -250,6 +250,10 @@ if (!EFFORTS.includes(effort))
 const table = allFaults(cfg, agent)
 const stops = (who, pick) => table.filter((f) => f.refuses === who && pick(f.key)).map((f) => f.says)
 
+// read as claude, a "program" nobody can read could open the wrong one under this agent's name
+const programBad = stops("launch", (k) => k === "program")
+if (programBad.length) die(`REFUSING to launch '${agent}': ${programBad.join("; ")}.\n  Fix "program" in .comm/config.json.`)
+
 // ── THE AGENT'S OWN LAUNCH: more arguments and environment, from config.json alone ──
 // The arguments go BEFORE --model: an option that takes several values would otherwise swallow the first prompt.
 const launchBad = stops("launch", (k) => k === "launch")
@@ -276,7 +280,7 @@ if (reopening) {
 // same free room would pass. reopen.mjs holds this lock past the launch and lends it here, so the next one reads the room
 // after this session has taken its share. Only a project with "caps" pays for it. FINDINGS.md#teams-b
 // "caps", and whatever else the table refuses a launch on but its entry (above) and its threshold (below)
-const capBad = stops("launch", (k) => k !== "launch" && k !== "usage")
+const capBad = stops("launch", (k) => k !== "launch" && k !== "usage" && k !== "program")
 if (capBad.length) die(`REFUSING to launch '${agent}': ${capBad.join("; ")}.\n  Fix .comm/config.json: a cap that cannot be read is no cap, and silence would open the window.`)
 // A project that declares "reopen" pays for it too, caps or not: a plain launch racing a reopening is two sessions of one agent (a reviewer's fixture, 6 of 6).
 if ((cfg.caps || cfg.reopen) && !printOnly) {

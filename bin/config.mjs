@@ -9,6 +9,10 @@
  * A line that ends in [launch refuses] (or relay, reopen, watch) stops that tool until it is repaired; any other is only said.
  * Exit 0: no fault. 1: faults. 2: the file cannot be read, or a bad call. It changes nothing.
  *
+ *   .comm/config.json  "program": {"*": "codex", "<agent>": "claude"}   which program each agent runs; no key = "claude".
+ *                      "codex" is not supported yet: for such an agent launch.mjs, reopen.mjs and relay.mjs refuse, wake.mjs types
+ *                      nothing into its window, and no usage threshold judges it. A value nobody can read stops launch and reopen
+ *
  * NOT imported by the bus, which has no room (A22), nor by anything the hook stub loads at a tool call. So what those need stays
  * with them: comm.mjs's `teamFaults` and loadConfig's own refusal ("agents"), and how relay-due.mjs reads "at", wake.mjs "box",
  * "notify" and "freshRestart". The rows below say what these do with a bad value: whoever changes one changes the other.
@@ -17,6 +21,7 @@ import { readFileSync, realpathSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { teams, teamFaults, findRoot, loadConfig } from "./comm.mjs"
+import { PROGRAMS } from "./session-registry.mjs"
 
 const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k)
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v)
@@ -39,6 +44,23 @@ export function cutNames(src, said) {
 // THE TIER's two rules: launch.mjs's flags and a "reopen" entry are judged by the same ones. A57.
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"]   // `claude --help`, 2026-09-13
 export const MODEL_RE = /^(opus|sonnet|haiku|fable|claude-[a-z0-9][a-z0-9.-]*)(\[1m\])?$/
+
+// ── "program" (session-registry.mjs programFor: what every tool that acts asks) ──
+/**
+ * `only`: a bad value costs the agents it is read for. A NAME off the roster costs them all, unlike a retired name elsewhere: the agent
+ * meant by the typo would be opened as claude, and nothing says which one that is.
+ */
+function programRules(cfg, only) {
+	const p = cfg && cfg.program
+	if (p === undefined) return []
+	if (!isObj(p)) return [`"program" is ${held(p)}, not {"*": "codex", "<agent>": "claude"}: nobody's program can be told`]
+	return Object.entries(p).flatMap(([a, v]) => {
+		const at = `"program" ${JSON.stringify(a)}`
+		if (a !== "*" && !own(cfg.agents, a)) return [`${at}: not on the roster, so the agent meant would be taken for claude (an agent's name, or "*")`]
+		const read = only === null || (a === "*" ? !own(p, only) : a === only)
+		return PROGRAMS.includes(v) || !read ? [] : [`${at} is ${held(v)}, not "claude" or "codex"`]
+	})
+}
 
 // ── "caps" ──
 const CAP_KEYS = ["working", "availableMb", "windows"]
@@ -322,6 +344,7 @@ function boxFaults(cfg) {
 const ROWS = [
 	["leader", null, leaderFaults],
 	["teams", null, (cfg) => { const f = teamFaults(cfg); return f.length ? [`"teams" is IGNORED, so this project is a star: ${f.join("; ")}`] : [] }],
+	["program", "launch", programRules],
 	["caps", "launch", capFaults],
 	["reopen", "reopen", reopenFaults],
 	["reopenTiming", null, timingFaults],

@@ -123,6 +123,19 @@ export function startTimeOf(pid) {
 	} catch { return null }
 }
 
+// WHICH PROGRAM AN AGENT RUNS, .comm/config.json "program" (the shape of "relay": "*" for all, an agent's own over it). Here and not
+// in config.mjs: every tool that asks has this file beside it, usage.mjs among them, which the hook stub loads; the bus has no room (A22).
+export const PROGRAMS = ["claude", "codex"]
+/** "claude" (no key, or nothing said of `agent`), "codex", or null: a value nobody can read (config.mjs says which). */
+export function programFor(cfg, agent) {
+	const p = cfg ? cfg.program : undefined
+	if (p === undefined) return "claude"
+	if (!p || typeof p !== "object" || Array.isArray(p)) return null
+	const own = (k) => Object.prototype.hasOwnProperty.call(p, k)
+	const v = own(agent) ? p[agent] : own("*") ? p["*"] : "claude"
+	return PROGRAMS.includes(v) ? v : null
+}
+
 /**
  * The nearest ancestor that IS the session, by argv[0]. Walk up, do not match the whole
  * chain: on this box the session's argv is exactly `claude`, its parent is the shell and

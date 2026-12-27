@@ -18817,7 +18817,7 @@ console.log(JSON.stringify(out))
 	// its control: a copy of the command with one row taken out is found out
 	const cut198 = join(r198, "cut")
 	mkdirSync(cut198)
-	for (const f of ["comm.mjs", "who.mjs", "config.mjs"]) cpSync(join(PKG, "bin", f), join(cut198, f))
+	for (const f of ["comm.mjs", "who.mjs", "config.mjs", "session-registry.mjs"]) cpSync(join(PKG, "bin", f), join(cut198, f))
 	const table = readFileSync(join(cut198, "config.mjs"), "utf8"), boxRow = '\t["box", null, boxFaults],\n'
 	writeFileSync(join(cut198, "config.mjs"), table.replace(boxRow, ""))
 	ok198.aRowTakenOutIsFound = table.includes(boxRow) && noRow(["box"], cut198).join() === "box"
