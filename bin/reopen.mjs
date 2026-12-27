@@ -104,11 +104,13 @@ try { cfg = loadConfig(root) } catch (e) { console.error(`reopen: ${e.message}`)
 const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k)
 if (!own(cfg.agents, agent) || !own(cfg.reopen, agent)) { say(`not declared in "reopen": nothing to do`); process.exit(0) }
 
-const usage = cfg.usage ? await import(new URL("usage.mjs", import.meta.url)) : null
+// Claude's figures, and their faults, are asked for a claude agent alone: the refusal of a "program" comes before them, dry run and real alike
+const claude = programFor(cfg, agent) === "claude"
+const usage = cfg.usage && claude ? await import(new URL("usage.mjs", import.meta.url)) : null
 const usageNow = () => usage ? usage.gate(cfg, agent) : { ok: true, line: "" }
 // Said whatever else is true, mail or no mail, running or not: a project lowers a threshold, looks, and has its witness (work's letter 57).
 if (dryRun) {
-	const faults = usageFaults(cfg, agent), u = usageNow()
+	const faults = claude ? usageFaults(cfg, agent) : [], u = usageNow()
 	if (faults.length || !u.ok) { say(`would be refused: ${faults.length ? faults.join("; ") : u.why}`); process.exit(0) }
 	if (u.line) say(`usage: ${u.line}`)
 }

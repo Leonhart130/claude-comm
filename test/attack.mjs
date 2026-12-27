@@ -19380,8 +19380,8 @@ const lineKit = (name) => {
 		const entry = { model: "haiku", effort: "low", say: "go" }
 		const REOPEN = { caps: { windows: 20 }, reopen: { app: entry, exp: entry }, reopenTiming: { tellMs: 0, settleMs: 0, startMs: 100 }, notify: NOTIFY }
 		const reopenS = `'app' was not reopened: it runs on codex ${WHY}, and its mail waits in its inbox.`
-		const reopened = (program, a) => {
-			fresh(program, REOPEN)
+		const reopened = (program, a, more = REOPEN) => {
+			fresh(program, more)
 			const dry = run([tool("reopen.mjs"), a, "--root", P, "--dry-run"]), real = run([tool("reopen.mjs"), a, "--root", P])
 			let rec = {}
 			try { rec = JSON.parse(readFileSync(join(P, ".comm", "reopen", `${a}.json`), "utf8")) } catch {}
@@ -19501,6 +19501,12 @@ const lineKit = (name) => {
 		}
 		three("usage", judge, (g) => g.ok && g.gate === `'app' runs on codex ${WHY}, so it was not judged on Claude's usage figures: neither refused nor warned` && g.check === "" && g.leader === 0,
 			(g) => !g.ok && /the week is at 99 %/.test(g.gate) && /\[claude-comm\] usage: /.test(g.check) && g.leader === 1)
+
+		// a "usage" that refuses, its statusLine not written: the dry run and the run name the program; a claude agent's names usage
+		const refusing = { ...REOPEN, usage: { week: 93, refuse: true } }
+		const n1 = reopened(BY.codex, "app", refusing), n2 = reopened({ app: "codx" }, "app", refusing), n3 = reopened(BY.claude, "app", refusing)
+		leg("dryAndRealReopenNameTheProgramBeforeUsage", n1.dry === `reopen app: would be refused: ${reopenS}\n` && n1.refused === reopenS && n2.dry === `reopen app: would be refused: ${reopenU}\n` && n2.refused === reopenU
+			&& n3.dry.startsWith("reopen app: would be refused: ") && /usage/.test(n3.dry) && !n3.dry.includes("not reopened") && /week is at 99 %/.test(n3.refused), [n1, n2, n3])
 
 		// the settings that follow the judgement: no relay threshold, no fresh restart, no shorter gather and no "usage" source for its watch
 		const rd = await lib("relay-due.mjs"), cf = await lib("config.mjs"), { programFor } = await lib("session-registry.mjs")
