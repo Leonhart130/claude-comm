@@ -19304,4 +19304,129 @@ const lineKit = (name) => {
 		`${Object.entries(ok204).map(([k, v]) => `${k}=${v}`).join("; ")}; ${lines204.join(" · ")}`)
 }
 
+// ── A208 (2026-12-27): "program" - an agent of a program the tools do not know is refused where they would act on it as on Claude ──
+// Before anything of Codex exists: mail to a closed Codex agent must not open a claude window under its name. One project, its "program"
+// codex, claude written, then absent: the last two the same but for clocks and pids. No window: kitten is a stand-in that records its calls.
+{
+	const lines208 = []
+	let ok208 = {}
+	try {
+		const k = lineKit("comm-attack-program-"), P = join(k.T, "p"), block = join(k.T, "block"), klog = join(k.T, "kitten.log"), told = join(k.T, "told")
+		writeFileSync(join(block, "kitten"), `#!/bin/sh\necho "$*" >> ${JSON.stringify(klog)}\nexit 1\n`, { mode: 0o755 })
+		writeFileSync(join(block, "claude"), "#!/bin/sh\nexit 0\n", { mode: 0o755 })
+		const tool = (f) => join(PKG, "bin", f), url = (f) => JSON.stringify(pathToFileURL(tool(f)).href)
+		const WHY = `("program" in .comm/config.json), which is not supported yet`
+		const BY = { codex: { "*": "codex" }, claude: { "*": "claude" }, none: undefined }
+		const ROSTER = { leader: "leader", agents: { leader: ".", app: "app", exp: "exp" } }
+		const fresh = (program, more = {}, mail = true) => {
+			rmSync(P, { recursive: true, force: true }); rmSync(klog, { force: true }); rmSync(told, { force: true })
+			for (const d of [".comm/inbox/app", ".comm/inbox/leader", "app", "exp"]) mkdirSync(join(P, d), { recursive: true })
+			writeFileSync(join(P, ".comm", "config.json"), JSON.stringify({ ...ROSTER, ...more, ...(program === undefined ? {} : { program }) }))
+			if (mail) writeFileSync(join(P, ".comm", "inbox", "app", "m208.json"), JSON.stringify({ id: "m208", from: "leader", to: "app", kind: "nudge", ref: "R.md", ts: "2026-01-01T00:00:00.000Z" }))
+		}
+		const run = (args) => spawnSync(process.execPath, args, { cwd: P, env: k.env, encoding: "utf8", timeout: 30_000 })
+		// what a clock or a pid changes, and nothing else
+		const still = (s) => String(s).replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<at>").replace(/\b\d\d:\d\d(:\d\d)?\b/g, "<hm>").replace(/\b(pid|session) \d+/g, "$1 <n>").replace(/\b\d+ s\b/g, "<s>")
+		const out = (r) => still(`${r.status}\n${r.stdout}\n${r.stderr}`)
+		const calls = (re) => { try { return readFileSync(klog, "utf8").split("\n").filter((l) => re.test(l)).length } catch { return 0 } }
+		const inbox = (a) => readdirSync(join(P, ".comm", "inbox", a)).filter((f) => f.endsWith(".json")).length
+		const leg = (name, ok, seen) => { ok208[name] = !!ok; if (!ok) lines208.push(`${name}: ${String(seen).replace(/\s+/g, " ").slice(0, 300)}`) }
+		const three = (name, play, refused, control) => {
+			const got = Object.fromEntries(Object.entries(BY).map(([key, program]) => [key, play(program)]))
+			leg(`${name}Refused`, refused(got.codex), JSON.stringify(got.codex))
+			leg(`${name}ControlGoesOn`, control(got.claude), JSON.stringify(got.claude))
+			leg(`${name}NoKeyIsClaude`, JSON.stringify(got.claude) === JSON.stringify(got.none), `${JSON.stringify(got.claude)} / ${JSON.stringify(got.none)}`)
+		}
+
+		// launch.mjs: as --print refuses it, and as a launch would
+		const LAUNCH = [tool("launch.mjs"), "app", "--model", "haiku", "--effort", "low", "--os-window"]
+		const launchS = `✗ REFUSING to launch 'app': it runs on codex ${WHY}, so no window was opened.\n`
+		three("launch", (program) => {
+			fresh(program)
+			const print = run([...LAUNCH, "--print"]), real = run(LAUNCH)
+			return { print: out(print), real: real.stderr === launchS ? launchS : "other", opened: calls(/(^| )launch /) }
+		}, (g) => g.print === `1\n\n${launchS}` && g.real === launchS && g.opened === 0, (g) => g.print.startsWith("0\n") && g.print.includes('"agent": "app"') && g.opened === 1)
+
+		// reopen.mjs: the dry run, then a real one - refused is told as any refusal (the record, the owner, the leader's box)
+		const REOPEN = { caps: { windows: 20 }, reopen: { app: { model: "haiku", effort: "low", say: "go" } }, reopenTiming: { tellMs: 0, settleMs: 0, startMs: 100 }, notify: ["sh", "-c", 'printf "%s\\n" "$1" >> "$0"', told] }
+		const reopenS = `'app' was not reopened: it runs on codex ${WHY}, and its mail waits in its inbox.`
+		three("reopen", (program) => {
+			fresh(program, REOPEN)
+			const dry = run([tool("reopen.mjs"), "app", "--root", P, "--dry-run"]), real = run([tool("reopen.mjs"), "app", "--root", P])
+			const rec = JSON.parse(readFileSync(join(P, ".comm", "reopen", "app.json"), "utf8"))
+			return { dry: still(dry.stdout), status: real.status, said: still(real.stdout), refused: still(rec.refused), owner: existsSync(told) && readFileSync(told, "utf8").includes(rec.refused.slice(0, 60)), leader: inbox("leader"), opened: calls(/(^| )launch /) }
+		}, (g) => g.dry === `reopen app: would be refused: ${reopenS}\n` && g.status === 1 && g.refused === reopenS && g.owner && g.leader === 1 && g.opened === 0,
+			(g) => /^reopen app: would open it now, /.test(g.dry) && g.opened === 1 && !g.refused.includes("codex"))
+		// nothing is gathered for a window that will not open
+		const GATHER = { ...REOPEN, reopen: { app: { ...REOPEN.reopen.app, gatherMs: 600_000 } } }
+		const gathered = ["codex", "claude"].map((key) => { fresh(BY[key], GATHER); writeFileSync(join(P, ".comm", "inbox", "app", "m208.json"), JSON.stringify({ id: "m208", from: "leader", to: "app", kind: "nudge", ref: "R.md", ts: new Date().toISOString() }))
+			return run([tool("reopen.mjs"), "app", "--root", P, "--dry-run"]).stdout })
+		leg("reopenNoGatherForIt", gathered[0] === `reopen app: would be refused: ${reopenS}\n` && /would open it at /.test(gathered[1]), gathered.join(" / "))
+
+		// relay.mjs: inside a claude stand-in with no session above it (an orphan), its registry entry written by itself
+		const fake = join(k.T, "claude"), script = join(k.T, "session.cjs"), answer = join(k.T, "relay.out")
+		symlinkSync(process.execPath, fake)
+		writeFileSync(script, `const fs = require("fs"), { spawnSync } = require("child_process")\nsetTimeout(async () => {\n` +
+			`const reg = await import(${url("session-registry.mjs")}); fs.writeFileSync(${JSON.stringify(join(k.T, "tx.jsonl"))}, "")\n` +
+			`reg.record({ pid: process.pid, transcript: ${JSON.stringify(join(k.T, "tx.jsonl"))}, agent: "app", source: "startup" })\n` +
+			`const r = spawnSync(${JSON.stringify(process.execPath)}, [${JSON.stringify(tool("relay.mjs"))}, "--say", "go", "--guard", "true"], { cwd: ${JSON.stringify(join(P, "app"))}, encoding: "utf8", timeout: 15000 })\n` +
+			`fs.writeFileSync(${JSON.stringify(`${answer}.tmp`)}, JSON.stringify({ status: r.status, stderr: r.stderr, stdout: r.stdout })); fs.renameSync(${JSON.stringify(`${answer}.tmp`)}, ${JSON.stringify(answer)}) }, 200)\n`)
+		const relayS = `relay: REFUSING to relay 'app': it runs on codex ${WHY}, so nothing was armed or typed.\n`
+		three("relay", (program) => {
+			fresh(program, {}, false); rmSync(answer, { force: true })
+			spawnSync("/bin/sh", ["-c", '"$@" >/dev/null 2>&1 &', "sh", fake, script], { cwd: join(P, "app"), env: k.env, timeout: 10_000 })
+			for (const until = Date.now() + 20_000; Date.now() < until && !existsSync(answer);) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40)
+			const r = JSON.parse(readFileSync(answer, "utf8"))
+			return { said: out(r), record: existsSync(join(P, ".comm", "relay", "app.json")) }
+		}, (g) => g.said === `2\n\n${relayS}` && !g.record, (g) => /in no kitty window/.test(g.said))
+
+		// wake.mjs where it types: the ring itself, its screen and its keys the arm's own
+		const wk = await import(pathToFileURL(tool("wake.mjs")).href)
+		const ring = (program) => {
+			fresh(program)
+			let box = ""
+			const keys = [], r = wk.wakeAgent(P, "app", 999999999, { cfg: JSON.parse(readFileSync(join(P, ".comm", "config.json"), "utf8")), turn: { state: "idle", why: "a208" },
+				wins: [{ sock: "/tmp/kitty-a208", id: 7, shellPid: 1, fg: [999999999] }], screen: () => box ? { ok: false, typed: true, text: box, rows: 1 } : { ok: true },
+				sendText: (_w, t) => { keys.push(t); box = t === "\r" ? "" : box + t; return { status: 0, stderr: "" } } })
+			return { sent: r.sent, why: r.why || "", keys: keys.length }
+		}
+		three("wake", ring, (g) => !g.sent && g.keys === 0 && g.why === `not rung: 'app' runs on codex ${WHY}, so nothing was typed into its window`, (g) => g.sent && g.keys === 2)
+
+		// usage.mjs: the week past its threshold - the gate that refuses, and the check after a tool call
+		const USAGE = { usage: { statusLine: true, week: 93, refuse: true } }
+		const judge = (program) => {
+			fresh(program, USAGE, false); k.reading(P, 99)
+			const r = run(["--input-type=module", "-e", `const u = await import(${url("usage.mjs")}); const cfg = JSON.parse((await import("node:fs")).readFileSync(".comm/config.json", "utf8"))\n` +
+				`console.log(JSON.stringify({ gate: u.gate(cfg, "app"), check: u.check({ projectRoot: ${JSON.stringify(P)}, agentRoot: ${JSON.stringify(join(P, "app"))}, bus: ${JSON.stringify(tool("comm.mjs"))} }) }))`])
+			const g = JSON.parse(r.stdout)
+			return { ok: g.gate.ok, gate: still(g.gate.why || g.gate.line), check: still(g.check), leader: inbox("leader") }
+		}
+		three("usage", judge, (g) => g.ok && g.gate === `'app' runs on codex ${WHY}, so it was not judged on Claude's usage figures: neither refused nor warned` && g.check === "" && g.leader === 0,
+			(g) => !g.ok && /the week is at 99 %/.test(g.gate) && /\[claude-comm\] usage: /.test(g.check) && g.leader === 1)
+
+		// THE TYPO: it stops what could open the wrong program, and is only said elsewhere
+		const typo = (program) => { fresh(program, REOPEN); const l = run([...LAUNCH, "--print"]), o = run([tool("reopen.mjs"), "app", "--root", P, "--dry-run"]), c = run([tool("config.mjs")]); return { l, o, c } }
+		for (const [name, program, re] of [["typoInAName", { ap: "codex" }, /"program" "ap": not on the roster, so the agent meant would be taken for claude/], ["typoInAValue", { app: "codx" }, /"program" "app" is "codx", not "claude" or "codex"/],
+			["textForTheObject", "codex", /"program" is "codex", not /], ["aListForTheObject", ["codex"], /"program" is a list, not /]]) {
+			const t = typo(program)
+			leg(`${name}StopsLaunchAndReopen`, t.l.status === 1 && t.l.stdout === "" && re.test(t.l.stderr) && /would be refused: REFUSING to launch 'app': "program"/.test(t.o.stdout) && t.c.status === 1 && re.test(t.c.stdout) && /\[launch refuses\]/.test(t.c.stdout),
+				`${t.l.status} ${t.l.stderr} | ${t.o.stdout} | ${t.c.stdout}`)
+		}
+		const others = typo({ exp: "codx" })
+		leg("aTypoInAnothersValueCostsThatOneAlone", others.l.status === 0 && /would open it now/.test(others.o.stdout) && others.c.status === 1, `${others.l.status} ${others.l.stderr} | ${others.o.stdout}`)
+		const typed = ring({ app: "codx" }), judged = judge({ app: "codx" })
+		leg("aTypoIsOnlySaidByWakeAndUsage", typed.sent && !judged.ok, JSON.stringify({ typed, judged }))
+
+		// the one function, its default and its "*"
+		const { programFor } = await import(pathToFileURL(tool("session-registry.mjs")).href)
+		const TABLE = [[undefined, "claude"], [{}, "claude"], [{ "*": "codex" }, "codex"], [{ "*": "codex", app: "claude" }, "claude"], [{ app: "codex" }, "codex"], [{ exp: "codex" }, "claude"],
+			[{ "*": "codx", app: "claude" }, "claude"], [{ "*": "codx" }, null], [{ app: "codx" }, null], ["codex", null], [["codex"], null], [null, null]]
+		const wrong = TABLE.filter(([program, want]) => programFor(program === undefined ? {} : { program }, "app") !== want)
+		leg("theFunctionAnswersAsWritten", !wrong.length, JSON.stringify(wrong))
+	} catch (e) { ok208.ran = false; lines208.push(String(e && e.stack || e).split("\n").slice(0, 3).join(" ")) }
+	check("A208 an agent \"program\" says runs codex is refused by launch, reopen, relay, wake's typing and usage's judgement, each by name; claude written and no key give the same; a typo in the key stops launch and reopen",
+		Object.values(ok208).length > 0 && Object.values(ok208).every(Boolean),
+		`${Object.entries(ok208).map(([k, v]) => `${k}=${v}`).join("; ")}; ${lines208.join(" · ")}`)
+}
+
 finish(null)
