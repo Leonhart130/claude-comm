@@ -20345,9 +20345,9 @@ log("start")
 // the first checks wait for each other (2 s at most), then a moment more: three lanes are seen together, and a fourth would be
 if (kind === "check" && process.env.STAND_MEET) { for (let i = 0; i < 200 && (readFileSync(LOG, "utf8").match(/^start \\S+ check$/gm) || []).length < 3; i++) nap(10); nap(250) }
 else if (process.env.STAND_MEET) nap(150)   // no child is over before a second one of its project could be seen beside it
-// past the 5 s limit and deaf to its signal: it answers in the end, and its row must still say "did not answer". STAND_LAST: a hanging check ends only
-// after the 18 children of the other projects (20 s more at most), so a slow machine cannot make it look as if it had held them
-if (how === "hang") { process.on("SIGTERM", () => {}); nap(6_500); if (process.env.STAND_LAST && kind === "check") for (let i = 0; i < 2000 && (readFileSync(LOG, "utf8").match(/^end p[1-8] /gm) || []).length < 18; i++) nap(10) }
+// past the 5 s limit. The check is ended by SIGKILL; the \`who\` by SIGTERM, to which it is deaf: it answers in the end, and its row must still say "did not answer".
+// STAND_LAST: that \`who\` ends only after the 18 children of the other projects (20 s more at most), so a slow machine cannot make it look as if it had held them
+if (how === "hang") { process.on("SIGTERM", () => {}); nap(6_500); if (process.env.STAND_LAST && kind === "who") for (let i = 0; i < 2000 && (readFileSync(LOG, "utf8").match(/^end p[1-8] /gm) || []).length < 18; i++) nap(10) }
 {
 	if (how === "move") renameSync(join(dir, ".comm", "inbox", "e1", "m.json"), join(dir, "moved.json"))
 	log("end")
@@ -20413,8 +20413,8 @@ if (how === "hang") { process.on("SIGTERM", () => {}); nap(6_500); if (process.e
 	writeFileSync(join(K, "bin", "boot-throws.mjs"), thrown); state({}); const threw = boot("boot-throws.mjs"); state({}); const plain = boot("boot.mjs")
 	const order = (run, i) => run.lines.filter((l) => l[1] === `p${i}`).map((l) => `${l[0]} ${l[2]}`).join()
 	const inOrder = (i) => order(good.a, i) === ["check", "who", ...(i === 4 || i === 5 ? ["claim"] : [])].flatMap((k) => [`start ${k}`, `end ${k}`]).join()
-	// while p0's check hangs (its `who` starts only once it is killed), every other project's children end
-	const lines = bad.a.lines.map((l) => l.join(" ")), freed = lines.indexOf("start p0 who")
+	// while p0's check hangs (its `who` starts only once it is killed) another project gets as far as its own `who`; before p0's `who` ends, every other project's children have
+	const lines = bad.a.lines.map((l) => l.join(" ")), killed = lines.indexOf("start p0 who"), freed = lines.indexOf("end p0 who")
 	const others = lines.filter((l) => /^end p[1-8] /.test(l))
 	const armed = twinned !== src && thrown !== src && RED211 > 0 && [good, bad, noNode].every((x) => x.a.rows.length === N && x.s.rows.length === N)
 		&& text(bad.s, 0).includes("`install --check` did not answer in 5 s") && text(bad.s, 0).includes("`comm who` did not answer in 5 s") && text(bad.s, 2).includes("DRIFT: .claude/comm-hook.mjs")
@@ -20429,7 +20429,7 @@ if (how === "hang") { process.on("SIGTERM", () => {}); nap(6_500); if (process.e
 		oneChildOfAProjectAtOnce: atOnce(good.a.lines).children === 1,
 		childrenInOrder: [...Array(N).keys()].every(inOrder),
 		letterCountedBeforeWhoMovesIt: text(good.a, 6).includes("1 pending") && existsSync(join(P(6), "moved.json")),
-		hangHoldsItsOwnOnly: freed >= 0 && others.length >= 18 && others.every((l) => lines.indexOf(l) < freed),
+		hangHoldsItsOwnOnly: killed >= 0 && lines.slice(0, killed).some((l) => /^end p[1-8] who$/.test(l)) && others.length >= 18 && others.every((l) => lines.indexOf(l) < freed),
 		fullBootSameRoad: full.said === good.s.said && atOnce(full.lines).projects === 3,
 		aThrowIsOneRow: threw.rows.length === N && threw.rows[3].level === RED211 && text(threw, 3) === "this project could not be judged: lost here" && threw.rows.every((w, i) => i === 3 || JSON.stringify(w) === JSON.stringify(plain.rows[i])),
 	}
