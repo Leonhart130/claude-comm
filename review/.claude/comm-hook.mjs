@@ -113,7 +113,7 @@ if (process.argv[2] === "post-tool") {
 		let fresh = waiting.filter((n) => first ? young(n) : !seen || !seen.has(n))
 		// NEVER THE SESSION'S OWN INBOX, neither rung for nor recorded: wake skips the session that runs it, so its own look
 		// rings nobody and would use the message up (a sub-agent of an idle agent, calling a tool before the sender's hook).
-		// Accepted price (#looked-mark): a declared agent starts `whoami` at each call while its own message is unrecorded, until another agent's hook or its turn end.
+		// Accepted price (#looked-mark): where agentOf must ask the bus (two undeclared agents of one folder, say), `whoami` starts at each call while a message is unrecorded, until another agent's hook or the turn end.
 		// Who it is: relay-due's agentOf. Off the bus: nobody, it rings and records all. Two agents of one folder: the one
 		// the session declares, else the bus's first, which its mail goes to as well. Not known: it rings and records nothing.
 		let own = null, known = true
@@ -329,7 +329,7 @@ try {
 		if (teamLine.length > 800) {
 			const tm = relative(agentRoot, join(projectRoot, ".comm", "bin", "team.mjs"))
 			const k = Math.max(teamLine.lastIndexOf(", ", 800), teamLine.lastIndexOf(" ", 800), 800 / 2)
-			// no space between half the bound and the bound (a value team.mjs echoes): the cut falls at the half, maybe inside a pair
+			// no space between half the bound and the bound (a key team.mjs echoes): the cut falls at the half, maybe inside a pair
 			const kept = pairCut(teamLine, k)
 			teamLine = kept + ` … (cut: ${kept.length} of ${teamLine.length} characters - all of it: node ${tm} --agent-root .)`
 		}
@@ -619,7 +619,7 @@ try {
 		shownCtx = out
 		// WHAT WAS SHOWN IS A POSITION (round 4, F1). The search above keeps a prefix of sent and the loop pops its end, so the
 		// notices kept are always sent's first keep.length: notice i was shown exactly when i < keep.length. Round 3 searched their
-		// TEXT, and a kept notice can carry a deferred one's - team.mjs echoes a config value in the introduction, kept last (A140).
+		// TEXT, and a kept notice can carry a deferred one's - team.mjs echoes a config key in the introduction, kept last (A140).
 		// Round 2 searched the whole string, mail included (A139 (i)).
 		shown = keep.length
 		if (out !== ctx) handed = JSON.stringify({ ...j, hookSpecificOutput: { ...hs, additionalContext: out } })
