@@ -85,6 +85,7 @@ import { spawnSync } from "node:child_process"
 import { homedir } from "node:os"
 import { findRoot, loadConfig } from "./comm.mjs"
 import { EFFORTS, MODEL_RE, allFaults, usageRefuses } from "./config.mjs"
+import { programFor } from "./session-registry.mjs"
 
 // --help: this header's usage lines and NOTHING else - no window, no mail, no write (A92). The field's .comm/README.md is
 // generated from the same lines, so the two cannot disagree (the owner, 2026-10-24: docs every user can trust are current).
@@ -188,6 +189,9 @@ if (!cfg.agents[agent]) {
 	die(`unknown agent '${agent}'. Known: ${Object.keys(cfg.agents).join(", ")}\n` +
 	    `  A launchable name comes from .comm/config.json, never from message text.`)
 }
+
+// ── ITS PROGRAM: this launcher opens claude. An agent that runs another gets no window, never a claude one under its name ──
+if (programFor(cfg, agent) === "codex") die(`REFUSING to launch '${agent}': it runs on codex ("program" in .comm/config.json), which is not supported yet, so no window was opened.`)
 
 // ── WHO MAY LAUNCH: with "teams", the leader or a chief of this agent ─────────────────────────
 // Work's leader, 11-08: nothing checked the caller, only its instructions forbade it. An expert launching a colleague is

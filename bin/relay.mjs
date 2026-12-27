@@ -144,7 +144,7 @@ const BOX_BACK_MS = 20_000   // a dialog over the box after its Ctrl+A: how long
 const GUARD_AGAIN_MS = 10_000, GUARD_AGAIN_PHASE = "waiting to read its guard again"
 
 const wake = await import(new URL("wake.mjs", import.meta.url))
-const { sessionPid, lookup } = await import(new URL("session-registry.mjs", import.meta.url))
+const { sessionPid, lookup, programFor } = await import(new URL("session-registry.mjs", import.meta.url))
 
 // ── A RELAY THAT DID NOT HAPPEN LEAVES ITS RECORD, WHOEVER ENDS IT (work's letter 93, 2026-11-23) ─────────────────
 // A field expert armed at 04:57:50Z, its turn ended 12 s later, and nothing came: at 05:4x its record still said `relayed:
@@ -832,6 +832,8 @@ if (has("--cancel")) {
 	console.log(`relay: cancelled - the relay of '${agent}' (pid ${pid}) was stopped; ${t === NOTHING ? "nothing was typed" : t.en}`)
 	process.exit(0)
 }
+// a relay types Claude Code's /clear into the window: not into another program's. --cancel, above, stays
+if (programFor(cfg, agent) === "codex") die(`REFUSING to relay '${agent}': it runs on codex ("program" in .comm/config.json), which is not supported yet, so nothing was armed or typed.`)
 /** What a LIVE watcher of this record is doing, to an arming, BY ITS PHASE: "waiting" for its box (it is replaced: "already armed"
  *  would be the lie the agent ends its turn on, and it cancels at its next look); "typing" - any phase after its box: the /clear,
  *  the prompt, its proof, or one this code does not know (refused, exit 4, never killed); else "armed" - its turn not ended, or its

@@ -1364,8 +1364,14 @@ export function runtimeWaiting(pid) {
 	return !!r && !!r.rec && !!r.tick && String(r.rec.procStart) === r.tick && r.rec.status === "waiting"
 }
 
+// asked of the registry's module, loaded as main() loads it: a bus without it still rings as before
+let programFor = () => "claude"
+try { programFor = (await import(new URL("session-registry.mjs", import.meta.url).href)).programFor || programFor } catch {}
+
 export function wakeAgent(root, agent, pid, { dryRun = false, wins, turn = null, cfg = null, lookup = null, sendText = null,
 	allowClear = true, confirmMs = FRESH_CONFIRM_MS, fresh = {}, started = runtimeRecord, waiting = runtimeWaiting, screen = screenAtRest, watcher = false, onTyping = null } = {}) {
+	// ITS PROGRAM: what is typed from here is for Claude Code's box, so another program's window gets no key. Delivery at a turn's end is not this.
+	if (programFor(cfg, agent) === "codex") return { agent, pid, sent: false, why: `not rung: '${agent}' runs on codex ("program" in .comm/config.json), which is not supported yet, so nothing was typed into its window` }
 	const prev = lastWake(root, agent)
 	// THE QUIET PERIOD GUARDS A RING THAT HAS NOT WORKED YET - not every ring. A recipient that took a turn AFTER the
 	// last ring and is idle again has consumed it: a second message within 120 s was swallowed and nothing ever retried
