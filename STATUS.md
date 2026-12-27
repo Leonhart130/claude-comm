@@ -5,7 +5,7 @@ fold the settled parts into the README, the carried ones into `FINDINGS.md#carri
 
 ## ▶ NEXT
 
-**▶ 2026-12-27 05h58 (relay). FIRST: are `keep/eye.sh` and `keep/keep.sh` alive (`ps`; how: below), what says `keep/keep.log`; then (7b). The owner's YES of 12-24, IN THIS ORDER: (A) work's fixes: DONE; (B) every rule of the code kept, merged or removed on evidence: cut 1 is out (7), cut 2 = (7b) (`exchange/sorting/PLAN-cut-2.md`); (C) Rust, the hook path first, beside Node: STARTED (7d). Build Sonnet high, review Opus xhigh. Details: the end of `exchange/release-12-20/HANDOFF.md`.**
+**▶ 2026-12-27 05h57 (relay; corrected, it said `05h58`). FIRST: are `keep/eye.sh` and `keep/keep.sh` alive (`ps`), what says `keep/keep.log`; then (7b). The owner's YES of 12-24, IN THIS ORDER: (A) work's fixes: DONE; (B) every rule of the code kept, merged or removed on evidence: cut 1 is out (7), cut 2 = (7b) (`exchange/sorting/PLAN-cut-2.md`); (C) Rust, the hook path first, beside Node: STARTED (7d). Build Sonnet high, review Opus xhigh. Details: the end of `exchange/release-12-20/HANDOFF.md`.**
 
 **Work's lock (letter 227): only `flock -x` is a timed measure - then reading and `node --check` only, no file over 20 MB; `flock -s` does not stop us. Test: `flock -s -n <lock> true` (0 = go), never kept.**
 **Every heavy run** goes through `sh exchange/runs-12-20/when-free.sh <name> <s> <script> [max wait s]`, ATTACHED, in the background, <script> by its ABSOLUTE path (work finds my heavy runs by it, 268); one at a time, work's first. 🔴 Never `/clear` nor relay while a gate or a `--prove-red` runs (the registry entry changes under it); no tracked edit in main during a `--prove-red`. Memory left to the owner (278): 5 000 MB with him at the PC, else 3 500 (`floor.sh`).
