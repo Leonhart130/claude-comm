@@ -44,6 +44,7 @@ import { join, dirname, resolve, basename } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { homedir } from "node:os"
 import { execFileSync, spawnSync } from "node:child_process"
+import { Worker } from "node:worker_threads"
 import { createHash, randomBytes } from "node:crypto"
 import { record as registryRecord, lookup as registryLookup, registryDir, sessionPid, processState } from "./session-registry.mjs"
 // NOT AT LINK TIME: boot is what diagnoses these files. A static import of a broken comm.mjs killed boot before its first row, and the session hook hides that.
@@ -1457,7 +1458,8 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	let builtProgram = null
 	try { if (existsSync(join(ROOT, "hook", "build.mjs"))) builtProgram = (await import(pathToFileURL(join(ROOT, "hook", "build.mjs")).href)).binaryIn(join(ROOT, "hook")) } catch {}
 	const repoHash = (f) => sha(f === "comm-hook" ? builtProgram || join(ROOT, "hook", "target", f) : join(ROOT, "bin", f))
-	for (const { path: p, label: name } of fieldProjects) {
+	// ONE PROJECT'S ROW, top to bottom: its reads and its children keep their order (`who` may move a letter the inbox walk has just counted). `ran` asks a child.
+	const fieldRow = async ({ path: p, label: name }, ran) => {
 		// WHAT each cause is about, not only its kind (review #11 R5b): `drift` over relay's
 		// missing hooks and `drift` over a stale web hook are two problems, and one code for both
 		// would demand an amendment for a row that was right three times. A long list is
@@ -1504,17 +1506,15 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		}
 		if (cfgKind === "a link to nothing" || cfgReach || commGone) {
 			const blind = !!binErr
-			row(`field:${name}`, !blind && busStale !== false ? RED : WARN,
+			return [`field:${name}`, !blind && busStale !== false ? RED : WARN,
 				`${commGone ? "`.comm` is a link to nothing, not a folder" : `\`.comm/config.json\` ${cfgReach ? `cannot be reached (${cfgReach})` : "is a link to nothing, not a file"}`} - nothing in ${name} was asked (\`install --check\` and \`comm who\` read it): restore it - ${blind ? `the installed bus was not compared (${commGone ? "`.comm` leads nowhere" : `\`.comm/bin\` ${binErr}`})` : busSaid}`,
-				["config-unreachable", ...(blind ? [] : busCauses)])
-			continue
+				["config-unreachable", ...(blind ? [] : busCauses)]]
 		}
 		if (cfgKind) {
-			row(`field:${name}`, busStale !== false || cfgKind !== "a FIFO" ? RED : WARN, `\`.comm/config.json\` is ${cfgKind}, not a file - nothing in ${name} was asked (\`install --check\` and \`comm who\` read it${cfgKind === "a FIFO" ? " and would wait" : ""}): restore it - ${busSaid}`,
-				["config-not-file", ...busCauses])
-			continue
+			return [`field:${name}`, busStale !== false || cfgKind !== "a FIFO" ? RED : WARN, `\`.comm/config.json\` is ${cfgKind}, not a file - nothing in ${name} was asked (\`install --check\` and \`comm who\` read it${cfgKind === "a FIFO" ? " and would wait" : ""}): restore it - ${busSaid}`,
+				["config-not-file", ...busCauses]]
 		}
-		const chk = spawnSync("node", [join(ROOT, "install.mjs"), p, "--check"], { encoding: "utf8", timeout: CHECK_MS, killSignal: "SIGKILL" })
+		const chk = await ran("node", [join(ROOT, "install.mjs"), p, "--check"], { encoding: "utf8", timeout: CHECK_MS, killSignal: "SIGKILL" })
 		const unanswered = timedOut(chk)   // CHECK-fix1 B1: no answer is not drift, and not "in sync": its own words and cause below
 		const drift = chk.status !== 0 && !unanswered, awayF = nestedOf(chk.stdout)   // roster folders that are not its agent (section 1b)
 		// ITS SETTINGS, by config.mjs's table: one fault in "teams" is no team, a misspelt "caps" refuses every launch there, a misspelt "reopen" is a
@@ -1625,7 +1625,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// a success either way.
 		let shared = [], stranded = [], strandedNames = [], unaddressable = [], busAnswered = false, liveNames = [], whoRes = null
 		try {
-			const w = whoRes = spawnSync("node", [join(p, ".comm", "bin", "comm.mjs"), "who", "--json"],
+			const w = whoRes = await ran("node", [join(p, ".comm", "bin", "comm.mjs"), "who", "--json"],
 				{ cwd: p, encoding: "utf8", timeout: 5000 })
 			const ag = JSON.parse(w.stdout).agents || {}
 			busAnswered = true
@@ -1668,7 +1668,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		catch (e) { if (e && e.code !== "ENOENT") claimDirBad = true }
 		if (claimFiles.length) {
 			try {
-				const cl = spawnSync("node", [join(ROOT, "bin", "claim.mjs"), "list", "--json", "--root", p],
+				const cl = await ran("node", [join(ROOT, "bin", "claim.mjs"), "list", "--json", "--root", p],
 					{ encoding: "utf8", timeout: 5000 })
 				claims = JSON.parse(cl.stdout).claims || []
 			} catch { claimDirBad = true }
@@ -1780,9 +1780,22 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 			shared.length > 0 && `shared-inbox:${about(shared)}`,
 			claimsBad && `claim:${claimDirBad ? "unreadable" : about(claims.filter((c) => c.state !== "held" && !namedClaim(c)).map((c) => `${c.resource}=${c.state}`))}`,
 			dormantBad && "fields-unreadable", awake && "dormant-awake", configWrong.length > 0 && "config-fault"].filter(Boolean)
-		row(`field:${name}`, drift || busStale !== false ? RED : unanswered || mailStuck || whoSilent || inboxBad.length > 0 || claimsBad || shared.length > 0 || dormantBad || awake || configWrong.length ? WARN : OK,
-			bits.join(" - "), causes, { letters: busAnswered && !asleep ? [...untoldLetters, ...claims.filter((c) => c.state === "gone").map(claimId)] : null })
+		return [`field:${name}`, drift || busStale !== false ? RED : unanswered || mailStuck || whoSilent || inboxBad.length > 0 || claimsBad || shared.length > 0 || dormantBad || awake || configWrong.length ? WARN : OK,
+			bits.join(" - "), causes, { letters: busAnswered && !asleep ? [...untoldLetters, ...claims.filter((c) => c.state === "gone").map(claimId)] : null }]
 	}
+	// FOUR PROJECTS AT A TIME (measured 2026-12-27: these rows' 29 children, one after the other, took 2.6 of --fast's 3.6 s). Each lane has a thread
+	// that makes the very `spawnSync` call asked for, so a limit, a failure and its words are Node's. Rows are appended in the projects' order. A211
+	const CHILD = `const { parentPort } = require("worker_threads"), { spawnSync } = require("child_process")
+parentPort.on("message", (q) => { try { const { status, stdout, error } = spawnSync(...q); parentPort.postMessage({ status, stdout, error: error && { code: error.code } }) } catch (thrown) { parentPort.postMessage({ thrown }) } })`
+	const said = []
+	let next = 0
+	await Promise.all(fieldProjects.slice(0, 4).map(async () => {
+		const lane = new Worker(CHILD, { eval: true, execArgv: [] })   // a preload given to boot is not the lane's
+		const ran = (...q) => new Promise((ok, no) => { lane.once("message", (r) => (r.thrown ? no(r.thrown) : ok(r))); lane.postMessage(q) })
+		for (let i = next++; i < fieldProjects.length; i = next++) said[i] = await fieldRow(fieldProjects[i], ran)
+		await lane.terminate()
+	}))
+	for (const r of said) row(...r)
 }
 
 // -- 5b. cross-project channels: is a peer waiting on me? --------------------
