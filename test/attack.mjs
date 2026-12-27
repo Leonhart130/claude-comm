@@ -19446,13 +19446,13 @@ const lineKit = (name) => {
 			&& box.includes(`⚠ ${JSON.stringify(at)} is a link`) && w.ls(".comm", "inbox", "app") === "k.json,l.json" && existsSync(target) && w.rows().length === 1, `${stop.said} | ${box} | ${w.ls(".comm", "inbox", "app")}`)
 		else want("aRealFileIsDelivered", /2 messages arrived/.test(stop.said) && !/is a link/.test(stop.said) && w.ls(".comm", "inbox", "app") === "", stop.said)
 	}
-	// A LINK ALONE holds no turn and writes nothing: said at a start, by `inbox` (exit 1, never `empty`) and by `who`
+	// A LINK ALONE holds no turn and writes nothing: said at a start, by `inbox` (never `empty`; exit 0, for the inbox was read) and by `who`
 	{
 		const w = made(), at = join(w.r, ".comm", "inbox", "app", "l.json")
 		symlinkSync(join(w.r, "elsewhere", "none.json"), at)
 		const stop = w.hook("stop"), start = w.hook("session-start"), box = w.comm("inbox", "app"), who = w.comm("who"), said = `${JSON.stringify(at)} is a link`
 		want("linkAloneStop", stop.status === 0 && stop.said === "" && !w.ls(".comm", "stop") && !w.rows().length, `exit ${stop.status}, ${stop.said}`)
-		want("linkAloneSaid", start.said.includes(said) && box.status === 1 && box.stdout.includes(`⚠ ${said}`) && !/: empty$/m.test(box.stdout) && who.stdout.includes(`⚠ ${said}`), [start.said, box.status, box.stdout, who.stdout].join(" | "))
+		want("linkAloneSaid", start.said.includes(said) && box.status === 0 && box.stdout.includes(`⚠ ${said}`) && !/: empty$/m.test(box.stdout) && who.stdout.includes(`⚠ ${said}`), [start.said, box.status, box.stdout, who.stdout].join(" | "))
 	}
 	// close.mjs's `mailWaiting`, as written, on the real bus: the empty box is read from its own line, for a note may say "empty"
 	{
@@ -19461,6 +19461,12 @@ const lineKit = (name) => {
 		const none = fn(w.r, "app"); w.comm("send", "app", "--ref", "R.md", "--note", "the list is empty, or so it says")
 		const one = fn(w.r, "app")
 		want("closeSeesMail", none === null && /^mail is waiting: inbox 'app': 1 pending/.test(one), `${none} | ${one}`)
+		// a linked message file alone stops no close, whatever its name; a linked inbox does: what waits behind it is not known
+		const l = made(), at = join(l.r, ".comm", "inbox", "app"), ask = () => fn(l.r, "app")
+		symlinkSync(join(l.r, "elsewhere", "none.json"), join(at, "1 pending.json"))
+		const alone = ask(); l.put("m.json", mail()); const beside = ask()
+		rmSync(at, { recursive: true }); symlinkSync(join(l.r, "elsewhere"), at)
+		want("closeAndALink", alone === null && /^mail is waiting: inbox 'app': 1 pending/.test(beside) && /^could not read the inbox/.test(ask()), `${alone} | ${beside} | ${ask()}`)
 	}
 	// relay.mjs's own count of waiting mail, its line as written: a link is not mail (it would refuse every relay). Control: a real message counts
 	{
@@ -19520,7 +19526,7 @@ const lineKit = (name) => {
 		want("quarantineStillSaid", stop.status === 0 && /moved to \.comm\/corrupt/.test(stop.said) && !w.rows().length && w.ls("elsewhere") === "", `exit ${stop.status}, ${stop.said}`)
 	}
 	check("A209 a message file written by hand puts no line of its own before a reader and is still delivered; a linked inbox, message file, delivered/ or corrupt/ is not followed; an honest message is unchanged",
-		Object.keys(ok209).length === 52 && Object.values(ok209).every(Boolean),
+		Object.keys(ok209).length === 53 && Object.values(ok209).every(Boolean),
 		`${Object.keys(ok209).length} legs; ${Object.entries(ok209).map(([k, v]) => `${k}=${v}`).join("; ")}; ${seen209.join(" · ")}`)
 }
 

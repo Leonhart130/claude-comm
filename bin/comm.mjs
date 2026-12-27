@@ -682,7 +682,7 @@ function dispatch(root, cfg, me, cmd, rest) {
 			const { msgs, quarantined, held } = pending(root, who, cfg.agents)
 			for (const h of held) console.log(`⚠ ${h}`)
 			if (quarantined) console.log(`⚠ ${quarantined} unreadable file(s) moved to .comm/corrupt/`)
-			if (!msgs.length) { if (held.length) process.exitCode = 1; else console.log(`inbox '${who}': empty`); break }
+			if (!msgs.length) { if (!held.length) console.log(`inbox '${who}': empty`); break }
 			console.log(`inbox '${who}': ${msgs.length} pending`)
 			// Show the path THIS reader can open. `inbox` PEEKS: the hint names a command the identity guard
 			// allows (FINDINGS.md#inbox-hint), PER MESSAGE, BY ID: a bare `dismiss` takes mail landed meanwhile.

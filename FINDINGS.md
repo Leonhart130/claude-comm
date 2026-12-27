@@ -7242,7 +7242,8 @@ or a name on the roster with no control character nor line separator, else `(bad
 delivered. **A link** as `.comm/inbox`, an inbox, a message file, `delivered/` or `corrupt/` is not followed. **A link
 alone never holds a turn**: at a Stop with no mail to show nothing is said or written, for a Stop block cancels a close,
 a relay or a fresh restart, and it would have at every turn for as long as the link stands. It is said at a start, by
-`inbox` (exit 1, never `empty`) and by `who`; beside mail at a Stop, one line: the first link and how many more. With
+`inbox` (never `empty`) and by `who`; `inbox` exits 1 only when the inbox itself is a link: what waits behind it is not
+known, so `close.mjs` refuses, and a linked message file alone does not stop a close; beside mail at a Stop, one line: the first link and how many more. With
 `delivered/` a link the mail waits, unshown, and `who` gives no count, so that no ring starts a turn that cannot take it.
 `relay.mjs` counts a message file only, so a link does not refuse every relay.
 
