@@ -9036,15 +9036,16 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 		const promises9 = (d) => /a timer tries (once )?in \d+ min/.test(d), why9 = (r) => (r.split("and nothing would open: ")[1] || "\0").split(" | ")[0]
 		// ITS POSITIVE CONTROL: a lock no leg takes (a teller's), planted, is seen by its name - nothing else is there to be seen yet. And one of EACH
 		// place and kind it reads: the project's launch lock (round 3's real leftover) and a steal file - a guard that dropped `.comm` passed (round 5 F7)
-		// (in EVERY part: what was left before this one is cleared first - the part before names its own at its end - so the control measures the plant alone)
+		// In EVERY part, and nothing is cleared before the plant: a lock left by what ran before this part is red HERE, and named (wiped first, it was green: 12-27)
 		const plantedLock132 = (ok132) => {
-			reset3(P2.cfg); leftLocks.length = 0
 			mkdirSync(join(P2.r, ".comm", "reopen"), { recursive: true })
 			const planted = [join(".comm", "launch.lock"), join(".comm", "reopen", "tell.lock"), join(".comm", "reopen", "x.lock.steal")]
 			for (const f of planted) writeFileSync(join(P2.r, f), "{}")
-			reset3(P2.cfg); ok132.theLockGuardSeesAPlantedLock = JSON.stringify(leftLocks.splice(0).sort()) === JSON.stringify([...planted].sort())
+			reset3(P2.cfg); const seen = leftLocks.splice(0).sort(); ok132.theLockGuardSeesAPlantedLock = JSON.stringify(seen) === JSON.stringify([...planted].sort())
+			if (!ok132.theLockGuardSeesAPlantedLock) console.log(`     ${part}: locks seen after three were planted (${planted.join(", ")}): ${seen.join(", ") || "none"}`)
 		}
-		// THE THREE GUARDS THAT LOOK AT ALL LEGS, at the end of EVERY part: a lock left, an option after the command, a real timer armed
+		// THE THREE GUARDS, at the end of EVERY part: a lock left, an option after the command, a real timer armed. The lock's sees every leg that resets with
+		// `reset3`; A132's own legs use `reset132`, which empties .comm/reopen without a look: there it sees .comm, and what the last leg left (measured 12-27)
 		const endGuards132 = (ok132) => {
 			reset3(P2.cfg); ok132.noRound3LegLeavesALock = leftLocks.length === 0
 			if (leftLocks.length) console.log(`     ${part}: a lock left at a reset: ${leftLocks.join(", ")}`)
@@ -9080,6 +9081,7 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 			ok132.theGuardSeesAWaitingUnit = armedCtl.status === 0 && seenCtl
 			ok132.theDeadBusStopsARealArm = underDead.status !== 0 && !underDead.error && armedCtl.status === 0
 			ok132.noRealTimerWasArmed = real132.status === 0 && !real132.stdout.trim()
+			if (real132.stdout && real132.stdout.trim()) console.log(`     ${part}: a real unit is loaded, armed here or left by an earlier part: ${real132.stdout.trim().slice(0, 300)}`)
 			reset132(P2.cfg); rmSync(SDBIN, { recursive: true, force: true })
 		}
 		return { endGuards132, plantedLock132, reset132, G, fireG, sdCalls, flag, tag132, sdUnits, reopenOf, hm, backdate, GW, runOf, launchSocks, envG, writeRec, sdCtl, cf132, faults132, reading, SDBIN, reset3, capsOkC, unarmed, holdLock, LLOCK, waitFor, bg, ALOCK, capsFullC, unitArgv, unitEnvOf, dropLock, first, bells, refusedMd, act, readingX, usageFile, RDIR, UENV, sdArmed, isTry8, un8, firstTries, sent8, roWake, IB, hk8, lines, killRuns9, run9, try9, quiet9, h12, tail12, WK, promises9, why9 }
@@ -9403,6 +9405,7 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 			ok132.aFiredRunBehindAHooksArmArmsTheNewEnd = lockSeen7 && calls7.length === 3 && calls7[2].startsWith(`${t7u}-`) && /timer \S+ armed/.test(t7run.stdout) && fkLaunches().length === 0 && !!g7 && g7.unit === calls7[2]
 		} catch (e) { threw132 = e || "a falsy value was thrown" }
 		try { end132() } catch (e) { threw132 ??= e || "a falsy value was thrown" }
+		ok132.everyLegOfThisPartRan = Object.keys(ok132).length === 59 // 52 legs + 7 guards, itself not counted: a part that lost its legs was green
 		check("A132 a gathering reopening waits for its oldest asking mail to have \"gatherMs\", a systemd timer ending it, carrying the hook's PATH and live socket, never the bench's; \"now\" opens at once; no timer, it opens; a typo refuses nobody; 20 min under a threshold, ended while the reading holds; refused at its timer, a timer tries again, six at most; a copied tree arms its own",
 			!threw132 && Object.values(ok132).every(Boolean), Object.entries(ok132).map(([k, v]) => `${k}=${!!v}`).join("; ") +
 				(threw132 ? ` | THREW: ${String(threw132 && threw132.stack || threw132).split("\n").slice(0, 3).join(" / ")}` : "") +
@@ -9649,6 +9652,7 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 			ok132.aHooksRunThereWalksUpAsBefore = /opened in window/.test(h8) && fkLaunches().length === 1
 		} catch (e) { threw132 = e || "a falsy value was thrown" }
 		try { end132() } catch (e) { threw132 ??= e || "a falsy value was thrown" }
+		ok132.everyLegOfThisPartRan = Object.keys(ok132).length === 48 // 41 legs + 7 guards, itself not counted: a part that lost its legs was green
 		check("A205 a unit that waited in vain for its lock, or was refused inside, tries again by timer, six at most and an hour apart at most, the one tell naming the last; a threshold reached refuses at the hook; one timer name per physical root; a lock that cannot be written is said; a spent opening is told once, its burst keyed on its oldest",
 			!threw132 && Object.values(ok132).every(Boolean), Object.entries(ok132).map(([k, v]) => `${k}=${!!v}`).join("; ") +
 				(threw132 ? ` | THREW: ${String(threw132 && threw132.stack || threw132).split("\n").slice(0, 3).join(" / ")}` : ""))
@@ -10171,6 +10175,7 @@ syncBuiltinESMExports()
 			ok132.withNoCloseItTells = fcu9c.arms === 1 && fcu9c.owner === 1
 		} catch (e) { threw132 = e || "a falsy value was thrown" }
 		try { end132() } catch (e) { threw132 ??= e || "a falsy value was thrown" }
+		ok132.everyLegOfThisPartRan = Object.keys(ok132).length === 93 // 86 legs + 7 guards, itself not counted: a part that lost its legs was green
 		check("A206 at a lock it cannot take, a reopening says why and tells the owner and the leader through one chain of tries per burst, the dry run saying what the run does; nothing armed where nothing would open; a full disk keeps refused.md; a tell that cannot be recorded or unlocked is bounded; opened once under the launch lock",
 			!threw132 && Object.values(ok132).every(Boolean), Object.entries(ok132).map(([k, v]) => `${k}=${!!v}`).join("; ") +
 				(threw132 ? ` | THREW: ${String(threw132 && threw132.stack || threw132).split("\n").slice(0, 3).join(" / ")}` : ""))
@@ -10864,6 +10869,7 @@ else fs.appendFileSync(told,line+"\\n")
 			console.log(`     A207 round 14 V5 (F3): ${JSON.stringify({ v5r14 }, tail12)}`.slice(0, 1500))
 		} catch (e) { threw132 = e || "a falsy value was thrown" }
 		try { end132() } catch (e) { threw132 ??= e || "a falsy value was thrown" }
+		ok132.everyLegOfThisPartRan = Object.keys(ok132).length === 85 // 78 legs + 7 guards, itself not counted: a part that lost its legs was green
 		check("A207 one chain of tries per burst, listed from systemd: a run killed, a listing that fails or two first tries racing arm one chain at most and tell no more than they name; the owner's record says running then the outcome, and that line's bound holds; a notify command ignoring SIGTERM is cut at NOTIFY_MS",
 			!threw132 && Object.values(ok132).every(Boolean), Object.entries(ok132).map(([k, v]) => `${k}=${!!v}`).join("; ") +
 				(threw132 ? ` | THREW: ${String(threw132 && threw132.stack || threw132).split("\n").slice(0, 3).join(" / ")}` : ""))
