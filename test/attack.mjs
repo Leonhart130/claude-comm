@@ -19480,6 +19480,8 @@ const lineKit = (name) => {
 		// the settings that follow the judgement: no relay threshold, no fresh restart, no shorter gather and no "usage" source for its watch
 		const rd = await lib("relay-due.mjs"), cf = await lib("config.mjs"), { programFor } = await lib("session-registry.mjs")
 		three("relayThreshold", (program, a) => rd.thresholdOf({ ...ROSTER, relay: { "*": { at: 150000 } }, program }, a), (g) => g === null, (g) => g === 150000)
+		const heldFor = (program) => rd.thresholdOf({ ...ROSTER, relay: { app: { at: 150000 } }, program }, "app")
+		leg("noRelayThresholdForWhatCannotBeRead", heldFor({ app: "codx" }) === null && heldFor({ app: "claude" }) === 150000, [heldFor({ app: "codx" }), heldFor({ app: "claude" })])
 		const freshOf = (program, a) => wk.freshDecision(a, { ...ROSTER, freshRestart: ["app", "exp"], program }, { state: "idle", call: { at: 0, context: 10_000_000 } })
 		three("freshRestart", (program, a) => { const f = freshOf(program, a); return { clear: f.clear, why: f.why.replace(/\d+ min/, "<m> min") } }, (g) => !g.clear && g.why === "it runs on codex, and a fresh restart is a /clear typed into Claude Code", (g) => g.clear)
 		leg("noFreshRestartForWhatCannotBeRead", !freshOf({ app: "codx" }, "app").clear && freshOf({ app: "codx" }, "app").why === `its ${UNREAD}`, freshOf({ app: "codx" }, "app"))

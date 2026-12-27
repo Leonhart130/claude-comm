@@ -80,9 +80,9 @@ function handoffLine(cfg, agent, relayBin) {
 }
 
 /** This agent's threshold: its own "at", else the project's "*", else none. 0 or not a number: none.
- *  None for a codex agent ("program"): a relay restarts a Claude session, so neither hook holds or advises it. */
+ *  None for an agent on codex, or whose "program" nobody can read: relay.mjs refuses both, so neither hook holds its turn for one. */
 export function thresholdOf(cfg, agent) {
-	if (programFor(cfg, agent) === "codex") return null
+	if (programFor(cfg, agent) !== "claude") return null
 	const r = (cfg && cfg.relay) || {}, own = r[agent], all = r["*"]
 	const at = own && typeof own === "object" && "at" in own ? own.at : all && typeof all === "object" ? all.at : undefined
 	return Number.isFinite(at) && at > 0 ? at : null
