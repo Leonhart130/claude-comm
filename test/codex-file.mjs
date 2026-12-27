@@ -7,7 +7,7 @@
  *
  * Writes only under a temp folder of its own. CODEX_HOME points there before any call: ~/.codex is never a default.
  */
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -27,18 +27,23 @@ const ev = (type, fields, s) => line("event_msg", { type, ...fields }, s)
 const SID = "019b0000-0000-7000-8000-000000000001"
 const meta = (s = 0) => line("session_meta", { session_id: SID, id: SID, timestamp: new Date(at(s)).toISOString(), cwd: "/w", originator: "codex-tui",
 	cli_version: "0.180.0", source: "cli", model_provider: "openai", base_instructions: null, history_mode: "paginated" }, s)
-const started = (s = 0) => ev("task_started", { turn_id: "t1", root_turn_id: "t1", started_at: at(s) / 1000, model_context_window: 272000, collaboration_mode_kind: "default" }, s)
-const done = (error, s = 1) => ev("task_complete", { root_turn_id: "t1", turn_id: "t1", last_agent_message: "ok", ...(error && { error }), completed_at: at(s) / 1000 }, s)
-const aborted = (reason, error, s = 1) => ev("turn_aborted", { root_turn_id: "t1", turn_id: "t1", reason, ...(error && { error }) }, s)
+// `ids` overrides a turn's own fields: turn_id, root_turn_id, started_at (seconds).
+const ids = (id, root = id) => ({ turn_id: id, root_turn_id: root })
+const started = (s = 0, who) => ev("task_started", { ...ids("t1"), started_at: at(s) / 1000, model_context_window: 272000, collaboration_mode_kind: "default", ...who }, s)
+const done = (error, s = 1, who) => ev("task_complete", { ...ids("t1"), last_agent_message: "ok", ...(error && { error }), completed_at: at(s) / 1000, ...who }, s)
+const aborted = (reason, error, s = 1, who) => ev("turn_aborted", { ...ids("t1"), reason, ...(error && { error }), ...who }, s)
 const err = (info) => ({ message: "m", codex_error_info: info })
 
 const use = (total, input = total, output = 0) => ({ input_tokens: input, cached_input_tokens: 0, cache_write_input_tokens: 0, output_tokens: output, reasoning_output_tokens: 0, total_tokens: total })
-const info = (last, total = use(5000, 4000, 1000), window = 272000) => ({ total_token_usage: total, last_token_usage: use(last), model_context_window: window })
+const info = (last, total = use(5000, 4000, 1000), extra) => ({ total_token_usage: total, last_token_usage: use(last), model_context_window: 272000, ...extra })
 const win = (used_percent, resets_at = at(3600) / 1000) => ({ used_percent, window_minutes: 300, resets_at })
 const limits = (primary, secondary = null, limit_id = "codex") => ({ limit_id, limit_name: null, primary, secondary, credits: null, individual_limit: null, spend_control_reached: null, plan_type: "plus", rate_limit_reached_type: null })
 const tokens = (i, r = null, s = 0) => ev("token_count", { info: i, rate_limits: r }, s)
 const compacted = (s = 0) => line("compacted", { message: "", replacement_history: [] }, s)
 const item = (type) => line("response_item", { type })
+// A turn item (protocol/src/items.rs:62), and a review's announcement (core/src/session/review.rs:168).
+const turnItem = (type, s = 2) => ev("item_completed", { thread_id: SID, turn_id: "p1", item: { type, id: "i" }, completed_at_ms: at(s) }, s)
+const settings = (s) => ev("thread_settings_applied", { thread_settings: {} }, s)
 
 // ── every kind the writer keeps, and where the source says so ───────────────
 const P = "rollout/src/policy.rs"
@@ -61,14 +66,18 @@ const ITEMS = ["additional_tools", "message", "agent_message", "reasoning", "loc
 const inert = () => [
 	...Object.keys(KINDS).filter((k) => k !== "event_msg" && k !== "response_item").map((k) => line(k, {})),
 	...ITEMS.map(item),
-	...Object.keys(EVENTS).filter((k) => !/^(task_|turn_)/.test(k)).map((k) => ev(k, k === "token_count" ? { info: null, rate_limits: null } : {})),
+	...Object.keys(EVENTS).filter((k) => !/^(task_|turn_|entered_)/.test(k)).map((k) => ev(k, k === "token_count" ? { info: null, rate_limits: null } : {})),
 ]
 
 // ── the table ───────────────────────────────────────────────────────────────
 const file = (name, text) => { const p = join(TMP, `${name}.jsonl`); writeFileSync(p, text); return p }
 const text = (lines) => lines.map((l) => l + "\n").join("")
 let n = 0
-const read = (mod, lines, opts, raw) => mod.readSession(file(`c${n++}`, raw ?? text(lines)), { now: at(10), ...opts })
+const read = (mod, lines, opts, raw) => {
+	const p = file(`c${n++}`, raw ?? text(lines))
+	if (opts?.mtime !== undefined) utimesSync(p, opts.mtime / 1000, opts.mtime / 1000)
+	return mod.readSession(p, { now: at(10), ...opts })
+}
 
 const W = "core/src/tasks/mod.rs:1033"
 const A = "core/src/tasks/mod.rs:1322"
@@ -79,6 +88,11 @@ const before = [meta(), started()]
 // The tail alone: exactly the bytes of these lines.
 const bytes = (lines) => Buffer.byteLength(text(lines))
 const filler = () => line("response_item", { type: "message", content: "x".repeat(3000) })
+const fill = (k) => Array.from({ length: k }, filler)
+// A line a crash tore: the start of one, no end.
+const TORN = "{\"timestamp\":\"2026-12-27T10:00:0"
+const torn = (lines, after = []) => text(lines) + TORN + (after.length ? "\n" + text(after) : "")
+const usage = (percent, s = 0, limit = "codex") => ({ limit, primary: { percent, reset: at(3600), minutes: 300 }, secondary: null, at: at(s) })
 
 // [name, source, lines, expected, options, raw text]
 const CASES = [
@@ -86,21 +100,21 @@ const CASES = [
 	["a start after it: busy", S, [...before, done(), started(2)], { turn: "busy", at: at(2) }],
 	["a start older than the process: idle", S, before, { turn: "idle", why: "turn older than the process" }, { startedAt: at(5) }],
 	["a start newer than the process: busy", S, before, { turn: "busy" }, { startedAt: at(-5) }],
-	["the v2 names are read", "protocol/src/protocol.rs:1595", [meta(), done(), ev("turn_started", {}, 2)], { turn: "busy" }],
+	["the v2 name of a start is read", "accepted, no writer found (protocol/src/protocol.rs:1595)", [meta(), done(), ev("turn_started", {}, 2)], { turn: "busy" }],
 	["usage limit", `${W}, ${E}`, [...before, done(err("usage_limit_exceeded"))], { turn: "failed", why: "usage limit" }],
 	["a spend limit is a usage limit", "protocol/src/protocol.rs:2148", [...before, done(err("project_spend_limit_exceeded"))], { turn: "failed", why: "usage limit" }],
 	["another error", `${W}, ${E}`, [...before, done(err("server_overloaded"))], { turn: "failed", why: "error" }],
 	["an error with a payload", "protocol/src/codex_error_info.rs:19", [...before, done(err({ http_connection_failed: { http_status_code: 500 } }))], { turn: "failed", why: "error" }],
-	["an error with no class", "protocol/src/protocol.rs:2418", [...before, done({ message: "m", codex_error_info: null })], { turn: "failed", why: "error" }],
-	["an error that leaves the turn a success", "protocol/src/protocol.rs:2160", [...before, done(err("thread_rollback_failed"))], { turn: "idle" }],
-	["the same, with a payload", "protocol/src/protocol.rs:2160", [...before, done(err({ active_turn_not_steerable: { turn_kind: "review" } }))], { turn: "idle" }],
+	["an error with no class", "accepted, no writer found (protocol/src/protocol.rs:2418)", [...before, done({ message: "m", codex_error_info: null })], { turn: "failed", why: "error" }],
+	["an error that leaves the turn a success", "accepted, no writer found (protocol/src/protocol.rs:2160)", [...before, done(err("thread_rollback_failed"))], { turn: "idle" }],
+	["the same, with a payload", "accepted, no writer found (protocol/src/protocol.rs:2160)", [...before, done(err({ active_turn_not_steerable: { turn_kind: "review" } }))], { turn: "idle" }],
 	["interrupted", A, [...before, aborted("interrupted")], { turn: "failed", why: "interrupted" }],
 	["interrupted by a usage limit", "core/src/session/extension_interruption.rs:135", [...before, aborted("interrupted", err("usage_limit_exceeded"))], { turn: "failed", why: "usage limit" }],
-	["budget limited", "protocol/src/protocol.rs:4844", [...before, aborted("budget_limited")], { turn: "failed", why: "budget limit" }],
-	["review ended: idle", "protocol/src/protocol.rs:4844", [...before, aborted("review_ended")], { turn: "idle", why: null }],
+	["budget limited", "accepted, no writer found (protocol/src/protocol.rs:4844)", [...before, aborted("budget_limited")], { turn: "failed", why: "budget limit" }],
+	["review ended: idle", "accepted, no writer found (protocol/src/protocol.rs:4844)", [...before, aborted("review_ended")], { turn: "idle", why: null }],
 	["replaced: not idle", "core/src/tasks/mod.rs:239", [...before, aborted("replaced")], { turn: "unknown", why: "turn replaced, the next one not written yet" }],
 	["replaced before the process: idle", "core/src/tasks/mod.rs:239", [...before, aborted("replaced")], { turn: "idle" }, { startedAt: at(5) }],
-	["an abort reason not known", "protocol/src/protocol.rs:4844", [...before, aborted("melted")], { turn: "unknown" }],
+	["an abort reason not known", "no such reason in the source (protocol/src/protocol.rs:4844)", [...before, aborted("melted")], { turn: "unknown" }],
 	["no turn yet: idle", "thread-store/src/local/revert_thread.rs:40", [meta()], { turn: "idle", why: "no turn yet", tokens: null, window: null, usage: null, at: null }],
 	["no session_meta: unknown", "rollout/src/recorder.rs:2229", [ev("thread_goal_updated", {})], { turn: "unknown", why: "no session_meta at the start" }],
 	["every kind after the end stays idle", P, [...before, done(), ...inert()], { turn: "idle", unknown: [] }],
@@ -117,25 +131,90 @@ const CASES = [
 	["an empty file", "rollout/src/recorder.rs:1903", [], { turn: "unknown", why: "empty file", tokens: null }, {}, ""],
 
 	["tokens, window, usage", `${C}, protocol/src/protocol.rs:2761`, [...before, tokens(info(1234), limits(win(12.5), win(40))), done()],
-		{ tokens: 1234, window: 272000, usage: { limit: "codex", primary: { percent: 12.5, reset: at(3600), minutes: 300 }, secondary: { percent: 40, reset: at(3600), minutes: 300 } } }],
+		{ tokens: 1234, window: 272000, usage: { limit: "codex", primary: { percent: 12.5, reset: at(3600), minutes: 300 }, secondary: { percent: 40, reset: at(3600), minutes: 300 }, at: at(0) } }],
 	["no token_count: null", C, [...before, done()], { tokens: null, window: null, usage: null }],
 	["info null: from the line before", "protocol/src/protocol.rs:2761", [...before, tokens(info(1234)), tokens(null, limits(win(1)))], { tokens: 1234, window: 272000 }],
-	["rate_limits null: from the line before", "core/src/session/guardian_checkpoint.rs:63", [...before, tokens(info(1), limits(win(7))), tokens(info(2))],
-		{ tokens: 2, usage: { limit: "codex", primary: { percent: 7, reset: at(3600), minutes: 300 }, secondary: null } }],
+	["rate_limits null: from the line before", C, [...before, tokens(info(1), limits(win(7))), tokens(info(2))],
+		{ tokens: 2, usage: usage(7) }],
 	["a zero count is no count", C, [...before, tokens(info(900)), tokens(info(0))], { tokens: null, window: 272000 }],
 	["a filled window reads full", "protocol/src/protocol.rs:2732", [...before, tokens(info(0, use(272000, 0)))], { tokens: 272000 }],
 	["a total that only equals the window is not filled", "protocol/src/protocol.rs:2732", [...before, tokens(info(700, use(272000, 271000, 1000)))], { tokens: 700 }],
 	["compacted after the count: stale", `${P}:55`, [...before, tokens(info(200000)), compacted(), done()], { tokens: null, window: 272000 }],
 	["a count after compaction", "core/src/compact.rs:493", [...before, tokens(info(200000)), compacted(), tokens(info(3000))], { tokens: 3000 }],
 	["the main bucket, not the newest", "codex-api/src/rate_limits.rs:28", [...before, tokens(null, limits(win(11))), tokens(null, limits(win(99), null, "codex_other"))],
-		{ usage: { limit: "codex", primary: { percent: 11, reset: at(3600), minutes: 300 }, secondary: null } }],
+		{ usage: usage(11) }],
 	["only another bucket: named", "codex-api/src/rate_limits.rs:28", [...before, tokens(null, limits(win(99), null, "codex_other"))],
-		{ usage: { limit: "codex_other", primary: { percent: 99, reset: at(3600), minutes: 300 }, secondary: null } }],
+		{ usage: usage(99, 0, "codex_other") }],
 	["a window past its reset has no percent", "protocol/src/protocol.rs:2810", [...before, tokens(null, limits(win(90, at(5) / 1000)))],
-		{ usage: { limit: "codex", primary: { percent: null, reset: at(5), minutes: 300 }, secondary: null } }],
+		{ usage: { limit: "codex", primary: { percent: null, reset: at(5), minutes: 300 }, secondary: null, at: at(0) } }],
 
 	["the turn line past the tail: found by growing", S, [meta(), started(), filler(), filler()], { turn: "busy" }, { tailBytes: 256 }],
 	["the turn line past the bound: unknown", S, [meta(), started(), filler(), filler()], { turn: "unknown", why: "no turn line in the last 4000 bytes" }, { tailBytes: 256, maxBytes: 4000 }],
+	["a failed end before the process: idle", "core/src/tasks/mod.rs:1033", [...before, done(err("usage_limit_exceeded"))], { turn: "idle", why: "before this process: usage limit" }, { startedAt: at(5) }],
+	["a failed end of this process: failed", "core/src/tasks/mod.rs:1033", [...before, done(err("usage_limit_exceeded"))], { turn: "failed", why: "usage limit" }, { startedAt: at(1) }],
+	["an interrupted end before the process: idle", A, [...before, aborted("interrupted")], { turn: "idle", why: "before this process: interrupted" }, { startedAt: at(5) }],
+	["a fork's closing line: the turn started before the process", "core/src/thread_rollout_truncation.rs:103", [meta(), aborted("interrupted", undefined, 20, { started_at: at(9) / 1000 })],
+		{ turn: "idle", why: "before this process: interrupted" }, { startedAt: at(10) }],
+	["the same, started in the process's own second", "core/src/thread_rollout_truncation.rs:103", [meta(), aborted("interrupted", undefined, 20, { started_at: at(10) / 1000 })],
+		{ turn: "failed", why: "interrupted" }, { startedAt: at(10) }],
+
+	["a recount after an overflow is not full", "core/src/session/mod.rs:6718", [...before, tokens(info(0, use(272000, 0))), done(err("context_window_exceeded")), started(2), compacted(),
+		tokens(info(8000, use(272000, 0), { last_usage_includes_reasoning: true })), done(undefined, 3)], { turn: "idle", tokens: 8000, tokensWhy: null }],
+
+	["the end of the turn before does not end the new one", "core/src/tasks/mod.rs:776", [...before, started(2, ids("t2")), done(undefined, 3)], { turn: "busy", why: null, at: at(2) }],
+	["its own end does", "core/src/tasks/mod.rs:1033", [...before, started(2, ids("t2")), done(undefined, 3, ids("t2"))], { turn: "idle", at: at(3) }],
+	["a review's end closes its delegate's start, by the root", "core/src/codex_delegate.rs:273", [meta(), turnItem("EnteredReviewMode", 0), started(1, ids("d1", "p1")), done(undefined, 3, ids("p1"))], { turn: "idle", at: at(3) }],
+	["an end with another root does not", "core/src/codex_delegate.rs:273", [meta(), started(1, ids("d1", "p1")), done(undefined, 3, ids("q1"))], { turn: "busy" }],
+	["an end with no root, matched by its turn", "app-server/src/request_processors/daemon_continuation.rs:106", [...before, aborted("interrupted", undefined, 1, { turn_id: "t1", root_turn_id: null })], { turn: "failed", why: "interrupted" }],
+	["an end with no id is believed", "core/src/thread_rollout_truncation.rs:148", [...before, aborted("interrupted", undefined, 1, { turn_id: null, root_turn_id: null })], { turn: "failed", why: "interrupted" }],
+	["an end with no start of its own, the one above closed", "core/src/tasks/worker.rs:49", [...before, done(), aborted("interrupted", undefined, 3, ids("p1"))], { turn: "failed", why: "interrupted", at: at(3) }],
+	["the same with the one above open: busy", "core/src/tasks/worker.rs:49", [...before, aborted("interrupted", undefined, 3, ids("p1"))], { turn: "busy" }],
+	["the start past the tail is looked for", S, [...before, ...fill(3), done(undefined, 1, ids("t9"))], { turn: "busy" }, { tailBytes: 512 }],
+	["no start in startBytes: the end is believed", S, [...before, ...fill(3), done(undefined, 1, ids("t9"))], { turn: "idle", at: at(1) }, { tailBytes: 512, startBytes: 1000 }],
+	["the default looks 300 KB back for a start", S, [...before, ...fill(100), done(undefined, 1, ids("t9"))], { turn: "busy" }],
+	["and no further than 1 MiB", S, [...before, ...fill(500), done(undefined, 1, ids("t9"))], { turn: "idle" }],
+
+	["a torn last line of a dead process", "rollout/src/recorder.rs:2299", [], { turn: "idle", why: "turn older than the process" }, { startedAt: at(5), mtime: at(3) }, torn(before)],
+	["the same, the file written since the start", "rollout/src/recorder.rs:2354", [], { turn: "unknown", why: "last line cut" }, { startedAt: at(5), mtime: at(6) }, torn(before)],
+	["the same, the line above written since the start", "rollout/src/recorder.rs:2354", [], { turn: "unknown", why: "last line cut" }, { startedAt: at(-1), mtime: at(-2) }, torn(before)],
+	["a torn last line longer than the tail", "rollout/src/recorder.rs:2299", [], { turn: "idle" }, { startedAt: at(5), mtime: at(3), tailBytes: 8 }, torn(before)],
+	["a torn piece Codex closed with a newline", "rollout/src/recorder.rs:2299", [], { turn: "idle", why: "turn older than the process", unknown: [] }, { startedAt: at(5) }, torn(before, [settings(6)])],
+	["the same, after a line of this process", "rollout/src/recorder.rs:2299", [], { turn: "unknown", unknown: ["not JSON"] }, { startedAt: at(-1) }, torn(before, [settings(6)])],
+	["two torn pieces in a row", "rollout/src/recorder.rs:2299", [], { turn: "idle" }, { startedAt: at(5) }, torn(before) + "\n" + TORN + "\n" + text([settings(6)])],
+	["the line above a torn piece is past the tail", "rollout/src/recorder.rs:2299", [], { turn: "idle" }, { startedAt: at(5), tailBytes: bytes([TORN, settings(6)]) }, torn(before, [settings(6)])],
+	["a cut line keeps the figures, and gives no time", "rollout/src/recorder.rs:2354", [], { turn: "unknown", at: null, tokens: 1234, window: 272000, usage: usage(5) }, {},
+		text([...before, tokens(info(1234), limits(win(5))), done()]) + TORN],
+
+	["replaced a minute ago, nothing since: idle", "core/src/session/handlers.rs:415", [...before, aborted("replaced")], { turn: "idle", why: "replaced, nothing followed" }, { now: at(61) }],
+	["a millisecond less: unknown", "core/src/session/handlers.rs:415", [...before, aborted("replaced")], { turn: "unknown" }, { now: at(61) - 1 }],
+
+	["a count past the tail is looked for", "core/src/codex_delegate.rs:384", [meta(), tokens(info(240000)), filler(), filler(), started(2)], { turn: "busy", tokens: 240000, window: 272000, tokensWhy: null }, { tailBytes: 512 }],
+	["not past figureBytes, and said", "core/src/codex_delegate.rs:384", [meta(), tokens(info(240000)), filler(), filler(), started(2)], { tokens: null, window: null, tokensWhy: "not in the last 4000 bytes" }, { tailBytes: 512, figureBytes: 4000 }],
+	["the default finds a count 2 MB back", "core/src/codex_delegate.rs:384", [meta(), tokens(info(240000)), ...fill(700), started(2)], { tokens: 240000 }],
+	["compacted and not counted yet", `${P}:55`, [meta(), tokens(info(200000)), filler(), compacted(), started(2)], { tokens: null, tokensWhy: "compacted, not counted yet" }, { tailBytes: 512 }],
+	["no count in the whole file: none written", C, [...before, done()], { tokens: null, tokensWhy: "none written" }],
+	["a zero count after a compaction is none written", C, [...before, compacted(), tokens(info(0))], { tokens: null, tokensWhy: "none written" }],
+
+	["a review announced: busy", "core/src/session/review.rs:168", [...before, done(), turnItem("EnteredReviewMode")], { turn: "busy", why: "review starting", at: at(2) }],
+	["the same, in the old history mode", `${P}:177`, [...before, done(), ev("entered_review_mode", {}, 2)], { turn: "busy", why: "review starting" }],
+	["a review left is not one starting", "core/src/tasks/review.rs:260", [...before, done(), turnItem("ExitedReviewMode")], { turn: "idle" }],
+	["a review announced before the process: idle", "core/src/session/review.rs:168", [...before, done(), turnItem("EnteredReviewMode")], { turn: "idle", why: "turn older than the process" }, { startedAt: at(5) }],
+	["a review that could not be built writes its end", "core/src/tasks/review.rs:260", [...before, done(), turnItem("EnteredReviewMode"), turnItem("ExitedReviewMode"), done(undefined, 3, ids("p1"))], { turn: "idle", at: at(3) }],
+
+	["an empty bucket is passed over", "codex-api/src/rate_limits.rs:57", [...before, tokens(null, limits(win(97)), 2), tokens(null, limits(null), 3)], { usage: usage(97, 2) }],
+	["a bucket with a figure is not", "codex-api/src/rate_limits.rs:57", [...before, tokens(null, limits(win(97)), 2), tokens(null, limits(win(3)), 3)], { usage: usage(3, 3) }],
+	["only empty ones: given as it is", "codex-api/src/rate_limits.rs:57", [...before, tokens(null, limits(null), 3)], { usage: { limit: "codex", primary: null, secondary: null, at: at(3) } }],
+	["another bucket's figures over an empty one", "codex-api/src/rate_limits.rs:28", [...before, tokens(null, limits(win(4), null, "codex_other"), 2), tokens(null, limits(null), 3)], { usage: usage(4, 2, "codex_other") }],
+
+	["the v2 name of an end is read", "accepted, no writer found (protocol/src/protocol.rs:1604)", [...before, ev("turn_complete", ids("t1"), 1)], { turn: "idle", at: at(1) }],
+	["an API key's spend limit", "protocol/src/protocol.rs:2148", [...before, done(err("api_key_spend_limit_exceeded"))], { why: "usage limit" }],
+	["an organization's", "protocol/src/protocol.rs:2148", [...before, done(err("organization_spend_limit_exceeded"))], { why: "usage limit" }],
+	["a gateway's", "protocol/src/protocol.rs:2148", [...before, done(err("gateway_spend_limit_exceeded"))], { why: "usage limit" }],
+	["the default reads 300 KB back for a turn line", S, [...before, ...fill(100)], { turn: "busy" }],
+	["now is the clock: a window of 1970 is past", "protocol/src/protocol.rs:2810", [...before, tokens(null, limits(win(90, 1000)))], { usage: { limit: "codex", primary: { percent: null, reset: 1e6, minutes: 300 }, secondary: null, at: at(0) } }, { now: undefined }],
+	["a window past at its very reset", "protocol/src/protocol.rs:2810", [...before, tokens(null, limits(win(90, at(10) / 1000)))], { usage: { limit: "codex", primary: { percent: null, reset: at(10), minutes: 300 }, secondary: null, at: at(0) } }],
+	["a payload that is no object", "rollout/src/recorder.rs:2319", [...before, done(), line("world_state", "x")], { turn: "unknown", unknown: ["not a rollout line"] }],
+
 	["a chunk that begins on a line keeps it", S, [meta(), done(), started(2)], { turn: "busy" }, { tailBytes: bytes([started(2)]), maxBytes: bytes([started(2)]) }],
 	["one byte short of it: unknown", S, [meta(), done(), started(2)], { turn: "unknown" }, { tailBytes: bytes([started(2)]) - 1, maxBytes: bytes([started(2)]) - 1 }],
 ]
@@ -151,14 +230,26 @@ function runCase(mod, [, , lines, want, opts, raw]) {
 const R = "019b0000-0000-7000-8000-000000000002"
 const OTHER = "019b0000-0000-7000-8000-000000000003"
 const LATER = "019b0000-0000-7000-8000-000000000009"
+// A file is a path, or [path, mtime in seconds]: all written at the same instant unless said.
 function home(name, files) {
 	const h = join(TMP, `home-${n++}-${name}`)
 	for (const f of files) {
-		mkdirSync(dirname(join(h, "sessions", f)), { recursive: true })
-		writeFileSync(join(h, "sessions", f), "")
+		const [path, mtime = 1000] = [f].flat()
+		mkdirSync(dirname(join(h, "sessions", path)), { recursive: true })
+		writeFileSync(join(h, "sessions", path), "")
+		utimesSync(join(h, "sessions", path), mtime, mtime)
 	}
 	return h
 }
+// The same home with one of its folders behind a link.
+function linked(name, folder, files) {
+	const real = home(`${name}-real`, files)
+	const h = join(TMP, `home-${n++}-${name}`)
+	mkdirSync(dirname(join(h, "sessions", folder)), { recursive: true })
+	symlinkSync(join(real, "sessions", folder), join(h, "sessions", folder))
+	return h
+}
+const REVERT = "thread-store/src/local/revert_thread.rs:135"
 const roll = (day, time, ids, z = "") => `2026/12/${day}/rollout-2026-12-${day}T${time}-${ids}.jsonl${z}`
 const looks = (mod, h, want) => {
 	const got = mod.fileOf(SID, h)
@@ -196,6 +287,31 @@ const FILES = [
 		writeFileSync(f, "")
 		return m.fileOf(SID) === f ? "" : `${m.fileOf(SID)}, wanted ${f}`
 	}],
+	["fileOf: a failed revert, the old file written since", REVERT, (m) => {
+		const old = roll("26", "10-00-00", SID)
+		return looks(m, home("orphan", [[old, 2000], roll("27", "09-00-00", `${SID}_${R}`)]), old)
+	}],
+	["fileOf: a compressed sibling written since does not count", REVERT, (m) => {
+		const want = roll("27", "09-00-00", `${SID}_${R}`)
+		return looks(m, home("orphan-zst", [[roll("26", "10-00-00", SID, ".zst"), 2000], want]), want)
+	}],
+	["fileOf: a linked day folder is followed", "rollout/src/recorder.rs:1903", (m) => {
+		const want = roll("27", "09-00-00", SID)
+		return looks(m, linked("day", "2026/12/27", [want]), want)
+	}],
+	["fileOf: a linked year folder too", "rollout/src/recorder.rs:1903", (m) => {
+		const want = roll("27", "09-00-00", SID)
+		return looks(m, linked("year", "2026", [want]), want)
+	}],
+	["fileOf: a link that leads nowhere is null", "rollout/src/recorder.rs:1903", (m) => {
+		const h = home("dangling", [roll("26", "09-00-00", SID)])
+		symlinkSync(join(TMP, "nowhere"), join(h, "sessions", "2026/12/27"))
+		return looks(m, h, null)
+	}],
+	["no path: no file yet", "rollout/src/recorder.rs:2073", (m) => {
+		const g = m.readSession(null)
+		return g.turn === "unknown" && g.why === "no file yet" && g.tokensWhy === "none written" ? "" : JSON.stringify(g)
+	}],
 	["a missing file: unknown", "thread-store/src/local/revert_thread.rs:40", (m) => {
 		const g = m.readSession(join(TMP, "gone.jsonl"))
 		return g.turn === "unknown" && g.why === "unreadable: ENOENT" && g.tokens === null ? "" : JSON.stringify(g)
@@ -214,35 +330,100 @@ const ALL = [...CASES.map((c) => [c[0], c[1], (m) => runCase(m, c)]), ...FILES]
 
 // ── mutants: [find, replace, the case that must redden] ─────────────────────
 const MUTANTS = [
+	// what the first build guarded
 	["const old = startedAt != null && at < startedAt", "const old = false", "a start older than the process: idle"],
 	["const old = startedAt != null && at < startedAt", "const old = startedAt != null", "a start newer than the process: busy"],
-	['return why ? ["failed", why] : ["idle", null]', 'return ["idle", null]', "usage limit"],
+	["if (!why) return", "if (true) return", "usage limit"],
 	['return USAGE_LIMITS.has(name) ? "usage limit" : "error"', 'return "error"', "a spend limit is a usage limit"],
 	['return null\n\treturn USAGE_LIMITS', 'return "error"\n\treturn USAGE_LIMITS', "an error that leaves the turn a success"],
-	['return ["failed", (p.error && failure(p.error)) || "interrupted"]', 'return ["idle", null]', "interrupted"],
-	['return old ? ["idle", "turn older than the process"] : ["unknown", "turn replaced', 'return ["idle", "turn replaced', "replaced: not idle"],
+	['why = (p.error && failure(p.error)) || "interrupted"', "why = null", "interrupted"],
+	['return now - at >= 60_000 ?', "return true ?", "replaced: not idle"],
 	['return ["unknown", `turn_aborted for', 'return ["idle", `turn_aborted for', "an abort reason not known"],
-	['if (out.turn === null) Object.assign(out, { turn: "unknown"', 'if (false) Object.assign(out, { turn: "unknown"', "a kind the source does not have"],
+	['if (open()) Object.assign(out, { turn: "unknown"', 'if (false) Object.assign(out, { turn: "unknown"', "a kind the source does not have"],
 	['if (!EVENTS.has(p.type)) { strange(`event_msg/${p.type}`); continue }', "", "a transient event is never written: unknown"],
 	['!ITEMS.has(p.type)) strange', 'false) strange', "a response item it does not know"],
-	['try { line = JSON.parse(lines[i]) } catch { strange("not JSON"); continue }', "try { line = JSON.parse(lines[i]) } catch { continue }", "a line that is not JSON after the end"],
-	['if (cut) return', "if (false) return", "a whole line with no newline is cut too"],
-	['if (size === 0) return nothing("empty file")', 'if (size === 0) return { ...nothing("empty file"), turn: "idle" }', "an empty file"],
-	['return head === "session_meta" ?', "return true ?", "no session_meta: unknown"],
-	['if (line.type === "compacted") tokensKnown = true', "", "compacted after the count: stale"],
+	['else if (!dead) strange("not JSON")', "", "a line that is not JSON after the end"],
+	['else if (!dead) Object.assign(out, { turn: "unknown", why: "last line cut" })', "", "a whole line with no newline is cut too"],
+	['return nothing("empty file", "none written")', 'return { ...nothing("empty file", "none written"), turn: "idle" }', "an empty file"],
+	['head === "session_meta" ?', "true ?", "no session_meta: unknown"],
+	['if (line.type === "compacted" && !out.counted) out.compacted = true', "", "compacted after the count: stale"],
 	["positive(info.last_token_usage?.total_tokens)", "info.last_token_usage?.total_tokens", "a zero count is no count"],
 	["tokens: full ? window :", "tokens: false ? window :", "a filled window reads full"],
 	[" && total.input_tokens === 0 && total.output_tokens === 0", "", "a total that only equals the window is not filled"],
-	['if (p.rate_limits.limit_id == null || p.rate_limits.limit_id === "codex")', "if (true)", "the main bucket, not the newest"],
+	['const main = limits.limit_id == null || limits.limit_id === "codex"', "const main = true", "the main bucket, not the newest"],
 	["const over = reset !== null && now >= reset", "const over = false", "a window past its reset has no percent"],
-	["if (want >= maxBytes) return", "if (true) return", "the turn line past the tail: found by growing"],
-	["if (want >= maxBytes) return", 'if (want >= maxBytes) return { ...out, turn: "idle" }; if (0) return', "the turn line past the bound: unknown"],
+	["const last = from === 0 || want >= maxBytes", "const last = true", "the turn line past the tail: found by growing"],
+	['if (from !== 0 || more) Object.assign(out, { turn: "unknown"', 'if (from !== 0 || more) Object.assign(out, { turn: "idle"', "the turn line past the bound: unknown"],
 	["const from = Math.max(0, size - want - 1)", "const from = Math.max(0, size - want)", "a chunk that begins on a line keeps it"],
-	["const key = `${m[2] || m[1]}", "const key = `${e.name}", "fileOf: by rollout id, not the name's local time"],
-	['${m[3] ? "0" : "1"}', '${m[3] ? "1" : "0"}', "fileOf: the plain file over its compressed sibling"],
-	["if (!m || m[1] !== sessionId) continue", "if (!m) continue", "fileOf: none is null, never another session's"],
-	["try { walk(join(home, \"sessions\"), 0) } catch { return null }", "try { walk(join(home, \"sessions\"), 0) } catch {}", "fileOf: a folder it cannot list is null"],
-	["home = process.env.CODEX_HOME || join(homedir(), \".codex\")", "home = join(\"/nonexistent\", \".codex\")", "fileOf: the default home is CODEX_HOME"],
+	["found.push({ id: m[2] || m[1],", "found.push({ id: e.name,", "fileOf: by rollout id, not the name's local time"],
+	["b.plain - a.plain", "a.plain - b.plain", "fileOf: the plain file over its compressed sibling"],
+	["if (m && m[1] === sessionId) found.push", "if (m) found.push", "fileOf: none is null, never another session's"],
+	['return best.path\n\t} catch { return null }', 'return best.path\n\t} catch { return found[0]?.path ?? null }', "fileOf: a folder it cannot list is null"],
+	['home = process.env.CODEX_HOME || join(homedir(), ".codex")', 'home = join("/nonexistent", ".codex")', "fileOf: the default home is CODEX_HOME"],
+	// the ruling on old ends, and the fork's closing line
+	['return before ? ["idle", `before this process: ${why}`] : ["failed", why]', 'return ["failed", why]', "a failed end before the process: idle"],
+	["const before = old ||", "const before = false &&", "an interrupted end before the process: idle"],
+	["(p.started_at + 1) * 1000 <= startedAt", "false", "a fork's closing line: the turn started before the process"],
+	["(p.started_at + 1) * 1000 <= startedAt", "p.started_at * 1000 <= startedAt", "the same, started in the process's own second"],
+	// 1
+	["\n\t\t&& info.last_usage_includes_reasoning == null", "", "a recount after an overflow is not full"],
+	// 2
+	["const closes = (end, start) => anonymous(end) ||", "const closes = (end, start) => true ||", "the end of the turn before does not end the new one"],
+	["|| (end.root_turn_id != null && end.root_turn_id === start.root_turn_id)", "", "a review's end closes its delegate's start, by the root"],
+	["|| (end.turn_id != null && end.turn_id === start.turn_id)", "", "an end with no root, matched by its turn"],
+	["const closes = (end, start) => anonymous(end) ||", "const closes = (end, start) =>", "an end with no id is believed"],
+	["if (ends.some((e) => closes(e.p, p))) believe()", "if (ends.length && closes(ends[0].p, p)) believe()", "an end with no start of its own, the one above closed"],
+	["if (whole) believe()", "if (true) believe()", "the start past the tail is looked for"],
+	["whole: from === 0 || want >= Math.min(startBytes, maxBytes)", "whole: from === 0", "no start in startBytes: the end is believed"],
+	["if (kept) Object.assign(out, kept)", "", "no start in startBytes: the end is believed"],
+	["startBytes = 1024 * 1024", "startBytes = 128 * 1024", "the default looks 300 KB back for a start"],
+	["startBytes = 1024 * 1024", "startBytes = 16 * 1024 * 1024", "and no further than 1 MiB"],
+	// 3
+	["startedAt != null && mtime < startedAt ?", "startedAt != null ?", "the same, the file written since the start"],
+	["return at < startedAt } catch {}", "return true } catch {}", "the same, the line above written since the start"],
+	['if (dead === null && !start) out.more = true\n\t\telse if (!dead) Object', 'if (false) out.more = true\n\t\telse if (!dead) Object', "a torn last line longer than the tail"],
+	['if (dead === null && !start) out.more = true\n\t\t\telse if (!dead) strange', 'if (false) out.more = true\n\t\t\telse if (!dead) strange', "the line above a torn piece is past the tail"],
+	["const dead = startedAt != null ? olderAbove(i) : false", "const dead = false", "a torn piece Codex closed with a newline"],
+	["const dead = startedAt != null ? olderAbove(i) : false", "const dead = true", "the same, after a line of this process"],
+	['try { const at = Date.parse(JSON.parse(lines[j]).timestamp); if (!Number.isNaN(at)) return at < startedAt } catch {}', "return Date.parse(JSON.parse(lines[j]).timestamp) < startedAt", "two torn pieces in a row"],
+	// 4
+	["now - at >= 60_000", "now - at > 60_000", "replaced a minute ago, nothing since: idle"],
+	// 5
+	["if (!counted && !compacted && from !== 0", "if (false && from !== 0", "a count past the tail is looked for"],
+	["grow(figureBytes)", "grow(maxBytes)", "not past figureBytes, and said"],
+	["figureBytes = 8 * 1024 * 1024", "figureBytes = 1024 * 1024", "the default finds a count 2 MB back"],
+	['compacted ? "compacted, not counted yet"', 'compacted ? "none written"', "compacted and not counted yet"],
+	[': counted || from === 0 ? "none written"', ': counted ? "none written"', "no count in the whole file: none written"],
+	['if (line.type === "compacted" && !out.counted)', 'if (line.type === "compacted")', "a zero count after a compaction is none written"],
+	// 6
+	['if (open() && (p.type === "entered_review_mode"', 'if (false && (p.type === "entered_review_mode"', "a review announced: busy"],
+	['p.type === "entered_review_mode" || (', 'false || (', "the same, in the old history mode"],
+	['p.item?.type === "EnteredReviewMode"', 'p.item', "a review left is not one starting"],
+	['settle(startedAt != null && at < startedAt ?', 'settle(false ?', "a review announced before the process: idle"],
+	// 8
+	["if (t > when) [best, when] = [f, t]", "", "fileOf: a failed revert, the old file written since"],
+	["if (t > when)", "if (t >= when)", "fileOf: the reverted file of an edited prompt"],
+	["if (!f.plain || f.id === found[0].id) continue", "if (f.id === found[0].id) continue", "fileOf: a compressed sibling written since does not count"],
+	["(e.isSymbolicLink() && statSync(path).isDirectory())", "false", "fileOf: a linked day folder is followed"],
+	["(e.isSymbolicLink() && statSync(path).isDirectory())", "(e.isSymbolicLink() && !!statSync(path, { throwIfNoEntry: false })?.isDirectory())", "fileOf: a link that leads nowhere is null"],
+	// 9
+	["if (main && figures) out.usage", "if (main) out.usage", "an empty bucket is passed over"],
+	["usageOf(other || empty, now)", "usageOf(empty || other, now)", "another bucket's figures over an empty one"],
+	["secondary: one(snapshot.secondary), at }", "secondary: one(snapshot.secondary) }", "a bucket with a figure is not"],
+	// 11
+	['if (!path) return nothing("no file yet", "none written")', "", "no path: no file yet"],
+	// the review's survivors
+	['const TURN = new Set([...STARTS, "task_complete", "turn_complete",', 'const TURN = new Set([...STARTS, "task_complete",', "the v2 name of an end is read"],
+	['"turn_started", "turn_complete"])', '"turn_started"])', "the v2 name of an end is read"],
+	['"api_key_spend_limit_exceeded", ', "", "an API key's spend limit"],
+	['\n\t"organization_spend_limit_exceeded",', "\n\t", "an organization's"],
+	[', "gateway_spend_limit_exceeded"', "", "a gateway's"],
+	["i >= 0 && !out.more; i--", 'i >= 0 && !out.more && out.why !== "last line cut"; i--', "a cut line keeps the figures, and gives no time"],
+	['turn: "unknown", why: "last line cut" })', 'turn: "unknown", why: "last line cut", at: 0 })', "a cut line keeps the figures, and gives no time"],
+	["maxBytes = 16 * 1024 * 1024", "maxBytes = 128 * 1024", "the default reads 300 KB back for a turn line"],
+	["now = Date.now()", "now = 0", "now is the clock: a window of 1970 is past"],
+	["now >= reset", "now > reset", "a window past at its very reset"],
+	["|| !isObject(line.payload)", "", "a payload that is no object"],
 ]
 
 async function main() {
@@ -254,7 +435,7 @@ async function main() {
 			if (why) red.push(`✗ ${name} (${src}): ${why}`)
 		}
 		// Every kind the writer keeps is in some case's lines: a list above that no fixture uses proves nothing.
-		const seen = new Set(inert().concat(started(), done(), aborted("interrupted")).map((l) => JSON.parse(l)).flatMap((l) => [l.type, l.payload.type]))
+		const seen = new Set(inert().concat(started(), done(), aborted("interrupted"), ev("entered_review_mode", {})).map((l) => JSON.parse(l)).flatMap((l) => [l.type, l.payload.type]))
 		for (const k of [...Object.keys(KINDS), ...Object.keys(EVENTS), ...ITEMS]) if (!seen.has(k)) red.push(`✗ no fixture has the kind ${k}`)
 		console.log(red.join("\n") || `codex-file: ${ALL.length} cases green, ${Object.keys(KINDS).length} line kinds, ${Object.keys(EVENTS).length} events, ${ITEMS.length} response items`)
 		return red.length ? 1 : 0
