@@ -73,7 +73,7 @@
  *   grown fat is relaunched (launch.mjs), which is the rare path.
  * - **No other session.** It acts on the window its caller is the foreground process of, and on nothing else.
  */
-import { readFileSync, writeFileSync, mkdirSync, statSync, readlinkSync, readdirSync, renameSync, appendFileSync, openSync, closeSync, unlinkSync, realpathSync } from "node:fs"
+import { readFileSync, writeFileSync, mkdirSync, statSync, lstatSync, readlinkSync, readdirSync, renameSync, appendFileSync, openSync, closeSync, unlinkSync, realpathSync } from "node:fs"
 import { join, dirname, resolve, basename, relative } from "node:path"
 import { constants as osConstants } from "node:os"
 import { spawnSync, spawn } from "node:child_process"
@@ -900,7 +900,7 @@ if (!guards.length) die(`no guard: pass --guard "<a command that exits 0 only wh
 // cancels the relay (step 2). A field's leader lost one so on 10-26, armed early in a busy turn; the record said
 // "cancelled" and nobody else knew. Refused here, while the agent can still act on it - a dry run included.
 let waiting = 0
-try { waiting = readdirSync(join(root, ".comm", "inbox", agent)).filter((f) => f.endsWith(".json")).length } catch {}
+try { const d = join(root, ".comm", "inbox", agent); if (![d, dirname(d)].some((p) => lstatSync(p).isSymbolicLink())) waiting = readdirSync(d, { withFileTypes: true }).filter((e) => e.name.endsWith(".json") && e.isFile()).length } catch {}   // a link is not mail: it would refuse every relay
 if (waiting) die(`${waiting} message(s) wait for '${agent}' - this turn's Stop hook would hand them over, the turn would resume, and that ` +
 	`cancels a relay: nothing armed.\n  Read them (node .comm/bin/comm.mjs inbox names each file), dismiss them once read ` +
 	`(node .comm/bin/comm.mjs dismiss), then arm again as this turn's last act.`, 5)

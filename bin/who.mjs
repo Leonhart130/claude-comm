@@ -88,7 +88,7 @@ export function turnOf(pid, env) {
 export function renderWho(root, cfg, me, rest, { liveAgents: live_, pending }) {
 	const live = live_(root, cfg)
 	// One unreadable inbox is ITS agent's fact: null and the code - never 0, never everybody's exit 1. FINDINGS.md#who-unreadable
-	const count = (id) => { try { return { pending: pending(root, id).msgs.length } } catch (e) { return { pending: null, pendingError: e.code } } }
+	const count = (id) => { try { const r = pending(root, id); return { pending: r.msgs.length, link: r.held[0] } } catch (e) { return { pending: null, pendingError: e.code } } }
 	// `--json` so the WAKE asks this one implementation instead of scanning /proc again (review #5 F7, G7).
 	if (rest.includes("--json")) {
 		const out = { root, leader: cfg.leader, you: me || null, agents: {} }
@@ -102,7 +102,7 @@ export function renderWho(root, cfg, me, rest, { liveAgents: live_, pending }) {
 	console.log(`project: ${root}\nleader:  ${cfg.leader}\nyou:     ${me || "(not inside a known agent directory)"}\n`)
 	for (const id of Object.keys(cfg.agents)) {
 		const l = live[id]
-		const { pending: n, pendingError } = count(id)
+		const { pending: n, pendingError, link } = count(id)
 		// `since` answers "old enough to predate the hooks, i.e. deaf?". Local, dated when not today.
 		const started = l?.[0]?.since ? ` since ${l[0].since}` : ""
 		// THE TURN, not just "running" (FINDINGS.md#bus-notes): turnOf's verdict for ONE session only - several share an inbox, warned below.
@@ -116,7 +116,7 @@ export function renderWho(root, cfg, me, rest, { liveAgents: live_, pending }) {
 		const names = off ? [...new Set(off.map((s) => s.declared))] : []
 		const many = l && l.length > 1 ? `  ⚠ ${l.length} SESSIONS SHARE THIS INBOX`
 			: !l && off ? `  ⚠ ${off.length} session(s) here declared OFF-BUS (CLAUDE_COMM_AGENT=${names.length === 1 ? names[0] : names.join(", ")})` : ""
-		console.log(`  ${l ? "●" : "○"} ${id.padEnd(18)} ${(l ? `running (pid ${l.map((x) => x.pid).join(",")})${started}${turn}` : "not running").padEnd(39)} ${n ? `${n} pending` : n === null ? `⚠ inbox unreadable (${pendingError})` : ""}${many}`)
+		console.log(`  ${l ? "●" : "○"} ${id.padEnd(18)} ${(l ? `running (pid ${l.map((x) => x.pid).join(",")})${started}${turn}` : "not running").padEnd(39)} ${n ? `${n} pending` : n === null ? `⚠ inbox unreadable (${pendingError})` : ""}${link ? `  ⚠ ${link}` : ""}${many}`)
 	}
 	// WHO RECEIVES MAIL is not WHO HOLDS THIS DIRECTORY: a `none` reviewer is invisible to the first and
 	// holds the write lock. Walk live.tree, NOT the off-bus map, keyed by agent directory. FINDINGS.md#A23

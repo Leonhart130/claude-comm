@@ -19391,8 +19391,8 @@ const lineKit = (name) => {
 		}
 		const again = w.hook("stop", true), start = w.hook("session-start"), box = w.comm("inbox", "app"), gone = w.comm("dismiss", "app", "--force")
 		const send = w.comm("send", "app", "--ref", "R.md"), sent = w.comm("sent", "leader"), who = w.comm("who"), line = `${JSON.stringify(link)} is a link: not followed, nothing moved. Remove it, or put a real one there.`
-		want(`${leg}Stop`, stop.status === 0 && stop.said === `[claude-comm] FROM THE BUS: ${line}`, `exit ${stop.status}, ${stop.said}`)
-		want(`${leg}SaidOnceAStop`, again.status === 0 && again.said === "" && start.said.includes(line), `${again.said} | ${start.said}`)
+		want(`${leg}Stop`, stop.status === 0 && stop.said === "" && again.said === "" && !w.ls(".comm", "stop") && !w.rows().length, `exit ${stop.status}, ${stop.said} | ${again.said}`)
+		want(`${leg}SaidAtStart`, start.said === `[claude-comm] FROM THE BUS: ${line}`, start.said)
 		want(`${leg}Commands`, box.status === 1 && box.stderr.includes(line) && gone.status === 1 && send.status === 1 && send.stderr.includes(line) && sent.status === 0 && sent.stdout.includes(`⚠ ${line}`) && /unreadable \(ELINK\)/.test(who.stdout), [box.stderr, gone.stderr, send.stderr, sent.stdout, who.stdout].join(" | "))
 		want(`${leg}NothingMoved`, readdirSync(dir).sort().join() === "bad.json,m.json,package.json" && w.ls(".comm", "delivered") === "" && w.ls(".comm", "corrupt") === "" && !w.rows().length, `${readdirSync(dir)} | ${w.ls(".comm", "delivered")} | ${w.ls(".comm", "corrupt")}`)
 	}
@@ -19400,22 +19400,40 @@ const lineKit = (name) => {
 	for (const linked of [true, false]) {
 		const w = made(), target = join(w.r, "elsewhere", "keep.json"), at = join(w.r, ".comm", "inbox", "app", "l.json")
 		writeFileSync(target, JSON.stringify(mail({ id: "2026-01-01T00-00-00-000Z-11nked", note: "the linked one" })))
-		if (linked) symlinkSync(target, at); else writeFileSync(at, readFileSync(target))
+		const first = join(w.r, ".comm", "inbox", "app", "k.json")
+		if (linked) { symlinkSync(target, first); symlinkSync(target, at) } else writeFileSync(at, readFileSync(target))
 		w.put("m.json", mail())
 		const stop = w.hook("stop"), next = w.hook("stop", true), box = w.comm("inbox", "app").stdout
-		if (linked) want("linkedFile", stop.status === 0 && next.status === 0 && /1 message arrived/.test(stop.said) && !stop.said.includes("the linked one") && stop.said.includes(`FROM THE BUS: ${JSON.stringify(at)} is a link`)
-			&& box.includes(`⚠ ${JSON.stringify(at)} is a link`) && w.ls(".comm", "inbox", "app") === "l.json" && existsSync(target) && w.rows().length === 1, `${stop.said} | ${box} | ${w.ls(".comm", "inbox", "app")}`)
+		if (linked) want("linkedFile", stop.status === 0 && next.status === 0 && /1 message arrived/.test(stop.said) && !stop.said.includes("the linked one") && stop.said.includes(`FROM THE BUS: ${JSON.stringify(first)} is a link`) && stop.said.includes("put a real one there. (and 1 more)") && !stop.said.includes(JSON.stringify(at))
+			&& box.includes(`⚠ ${JSON.stringify(at)} is a link`) && w.ls(".comm", "inbox", "app") === "k.json,l.json" && existsSync(target) && w.rows().length === 1, `${stop.said} | ${box} | ${w.ls(".comm", "inbox", "app")}`)
 		else want("aRealFileIsDelivered", /2 messages arrived/.test(stop.said) && !/is a link/.test(stop.said) && w.ls(".comm", "inbox", "app") === "", stop.said)
 	}
-	// delivered/ and corrupt/ as links: nothing goes into the other folder, the mail waits, the line says it. Control: the real folder takes it
+	// A LINK ALONE holds no turn and writes nothing: said at a start, by `inbox` (exit 1, never `empty`) and by `who`
+	{
+		const w = made(), at = join(w.r, ".comm", "inbox", "app", "l.json")
+		symlinkSync(join(w.r, "elsewhere", "none.json"), at)
+		const stop = w.hook("stop"), start = w.hook("session-start"), box = w.comm("inbox", "app"), who = w.comm("who"), said = `${JSON.stringify(at)} is a link`
+		want("linkAloneStop", stop.status === 0 && stop.said === "" && !w.ls(".comm", "stop") && !w.rows().length, `exit ${stop.status}, ${stop.said}`)
+		want("linkAloneSaid", start.said.includes(said) && box.status === 1 && box.stdout.includes(`⚠ ${said}`) && !/: empty$/m.test(box.stdout) && who.stdout.includes(`⚠ ${said}`), [start.said, box.status, box.stdout, who.stdout].join(" | "))
+	}
+	// relay.mjs's own count of waiting mail, its line as written: a link is not mail (it would refuse every relay). Control: a real message counts
+	{
+		const src = readFileSync(join(PKG, "bin", "relay.mjs"), "utf8").split("\n"), w = made()
+		const count = () => new Function("readdirSync", "lstatSync", "join", "dirname", "root", "agent", `let waiting = 0\n${src[src.indexOf("let waiting = 0") + 1]}\nreturn waiting`)(readdirSync, lstatSync, join, dirname, w.r, "app")
+		symlinkSync(join(w.r, "elsewhere", "none.json"), join(w.r, ".comm", "inbox", "app", "l.json")); mkdirSync(join(w.r, ".comm", "inbox", "app", "d.json"))
+		const none = count(); w.put("m.json", mail()); const one = count()
+		writeFileSync(join(w.r, "elsewhere", "m.json"), "{}"); rmSync(join(w.r, ".comm", "inbox", "app"), { recursive: true }); symlinkSync(join(w.r, "elsewhere"), join(w.r, ".comm", "inbox", "app"))
+		want("relayCounts", none === 0 && one === 1 && count() === 0, `${none} ${one} ${count()}`)
+	}
+	// delivered/ and corrupt/ as links: nothing goes into the other folder, the mail waits, a start says it. Control: the real folder takes it
 	for (const [dir, file] of [["delivered", mail()], ["corrupt", "{"]]) for (const linked of [true, false]) {
 		const w = made(), at = join(w.r, ".comm", dir)
 		if (linked) symlinkSync(join(w.r, "elsewhere"), at); else mkdirSync(at)
 		w.put("m.json", file)
-		const stop = w.hook("stop"), gone = dir === "delivered" ? w.comm("dismiss", "app", "--force") : null
+		const stop = w.hook("stop"), start = w.hook("session-start"), gone = dir === "delivered" ? w.comm("dismiss", "app", "--force") : null
 		if (linked && dir === "delivered") want("deliveredLinkedIsNotRung", /app .*unreadable \(ELINK\)/.test(w.comm("who").stdout), w.comm("who").stdout)
-		if (linked) want(`${dir}Linked`, stop.status === 0 && stop.said.includes(`FROM THE BUS: ${JSON.stringify(at)} is a link`) && !/message arrived/.test(stop.said.replace(/\b0 message arrived/, ""))
-			&& w.ls("elsewhere") === "" && w.ls(".comm", "inbox", "app") === "m.json" && !w.rows().length && (!gone || gone.status === 1 && /is a link/.test(gone.stderr)), `exit ${stop.status}, ${stop.said} | ${w.ls("elsewhere")} | ${gone?.stderr}`)
+		if (linked) want(`${dir}Linked`, stop.status === 0 && stop.said === "" && start.said.includes(`FROM THE BUS: ${JSON.stringify(at)} is a link`) && !/message arrived/.test(start.said.replace(/\b0 message arrived/, ""))
+			&& w.ls("elsewhere") === "" && w.ls(".comm", "inbox", "app") === "m.json" && !w.rows().length && (!gone || gone.status === 1 && /is a link/.test(gone.stderr)), `exit ${stop.status}, ${stop.said} | ${start.said} | ${w.ls("elsewhere")} | ${gone?.stderr}`)
 		else want(`${dir}RealTakesIt`, stop.status === 0 && !/is a link/.test(stop.said) && w.ls(".comm", "inbox", "app") === "" && w.ls(".comm", dir) !== "", `${stop.said} | ${w.ls(".comm", dir)}`)
 	}
 	// delivered/ linked and only an unreadable file: its quarantine is still said, and nothing is logged

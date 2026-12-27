@@ -48,7 +48,7 @@ function sanitizeNote(s) {
 }
 const nameSaid = (x) => String(x).replace(/=[^]+/, "=…").replace(/[\0-\x1f\x7f-\x9f\u2028\u2029]+/g, " ")   // a config's NAME, said: maybe a pasted NAME=<token>
 
-// ── locating the bus ──────────
+// ── locating the bus
 // Walk UP from cwd to find `.comm/`: no absolute path, no env var, so a project can be moved or cloned.
 export function findRoot(start = process.cwd()) {
 	let dir = resolve(start)
@@ -274,7 +274,7 @@ function staleRef(root, from, to, refPath) {
 	return mtime <= last ? { file: refPath, since: last } : null
 }
 
-// ── sending ──────────
+// ── sending
 function send(root, cfg, { from, to, kind, ref, note, force = false, toState = null }) {
 	if (!Object.prototype.hasOwnProperty.call(cfg.agents || {}, to)) {   // `constructor` is not an agent
 		throw new Error(`unknown recipient '${to}'. Known: ${Object.keys(cfg.agents).join(", ")}`)
@@ -429,12 +429,12 @@ function drain(root, agent, msgs, via = "hook", idSrc = "cli") {
 	} catch {}
 }
 
-// ── liveness: bin/who.mjs ──────────
+// ── liveness: bin/who.mjs
 // /proc says what is ALIVE, a registry what was LAUNCHED (FINDINGS.md#liveness). The identity helpers
 // are passed in: one implementation of "which process is which agent" (review #5 F7, G7).
 const liveAgents = (root, cfg) => liveAgentsImpl(root, cfg, { whoami, findRoot, clock })
 
-// ── hook handlers ──────────
+// ── hook handlers
 const readStdin = () => { try { return readFileSync(0, "utf8") } catch { return "" } }
 
 // The stub's --notice goes in this JSON: a SessionStart's stderr never reaches the model. FINDINGS.md#unseen-introduction
@@ -505,14 +505,14 @@ function hookDeliver(event) {
 	try { mail = pending(root, me) } catch (e) { if (e.code !== "ELINK") throw e; mail = { msgs: [], quarantined: 0, held: [e.message] } }
 	const { msgs, quarantined, held } = mail, done = join(root, ".comm", "delivered")
 	// no delivered/: it waits unshown, rather than come back at every stop
-	if (msgs.length && isLink(done)) { held.push(`${linkSaid(done)} Mail waits: node .comm/bin/comm.mjs inbox`); msgs.length = 0 }
-	const warn = held.map((h) => `[claude-comm] FROM THE BUS: ${h}`)
+	if (msgs.length && isLink(done)) { held.unshift(`${linkSaid(done)} Mail waits: node .comm/bin/comm.mjs inbox`); msgs.length = 0 }
+	// ONE line. A link ALONE never holds a turn: that Stop block cancelled a close or a relay
+	const warn = held.length ? [`[claude-comm] FROM THE BUS: ${held[0]}${held.length > 1 ? ` (and ${held.length - 1} more)` : ""}`] : []
 	const orient = event === "session-start" ? [...warn, ...stubNotices(process.argv.slice(2))].join("\n\n") : ""
 	if (!msgs.length && !quarantined) {
 		// Mail first: its block resumes the turn anyway, and the relay is said at the Stop after it.
 		const relay = event === "stop" ? untoldRelay(root, me, p.transcript_path) : null
 		if (relay && relay.mark()) { process.stdout.write(JSON.stringify({ decision: "block", reason: relay.note })); process.exit(0) }
-		if (event === "stop" && warn.length && !p.stop_hook_active) process.stdout.write(JSON.stringify({ decision: "block", reason: warn.join("\n") }))
 		if (orient) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: orient } }))
 		process.exit(0)
 	}
@@ -547,7 +547,7 @@ function hookDeliver(event) {
 	process.exit(0)
 }
 
-// ── cli ──────────
+// ── cli
 // The first NON-flag token, skipping each flag WITH its value but VALUELESS_FLAGS: forget one and
 // `dismiss --force leader` clears the operator's own inbox. Keep it in step with the flags. FINDINGS.md#A14
 const VALUELESS_FLAGS = new Set(["--force", "--all"])
@@ -682,7 +682,7 @@ function dispatch(root, cfg, me, cmd, rest) {
 			const { msgs, quarantined, held } = pending(root, who)
 			for (const h of held) console.log(`⚠ ${h}`)
 			if (quarantined) console.log(`⚠ ${quarantined} unreadable file(s) moved to .comm/corrupt/`)
-			if (!msgs.length) { console.log(`inbox '${who}': empty`); break }
+			if (!msgs.length) { if (held.length) process.exitCode = 1; else console.log(`inbox '${who}': empty`); break }
 			console.log(`inbox '${who}': ${msgs.length} pending`)
 			// Show the path THIS reader can open. `inbox` PEEKS: the hint names a command the identity guard
 			// allows (FINDINGS.md#inbox-hint), PER MESSAGE, BY ID: a bare `dismiss` takes mail landed meanwhile.
