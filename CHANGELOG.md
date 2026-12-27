@@ -72,6 +72,16 @@ already have.
 
 
 
+
+## 2026-12-27.3 — bus print `1a1d9328925f` — 2026-12-27
+
+- **`"program"` in `.comm/config.json` says which program each agent runs**: `{"*": "codex", "<agent>": "claude"}`. With no key every agent is Claude, and nothing changes. **Codex is not supported yet**: for an agent marked `codex`, `launch.mjs`, `reopen.mjs` and `relay.mjs` refuse, nothing is typed into its window, and no usage or relay threshold judges it. Its mail waits in its inbox.
+- **A `"program"` that cannot be read stops the same tools for the agents it concerns, until it is repaired.** The owner is told once for each value; `node .comm/bin/config.mjs` names the line.
+- **A message file written by hand can no longer put lines of its own before you.** A time, a name or a kind of the wrong shape reads `(bad time)`, `(bad name)` or `unknown kind`, and the message is still delivered. What `node .comm/bin/comm.mjs send` writes reads as before.
+- **A link in the place of `.comm/inbox`, an inbox, a message file, `.comm/delivered` or `.comm/corrupt` is not followed**, and nothing is moved through it: `node .comm/bin/comm.mjs inbox` and the next session start name it. Remove it, or put a real folder or file there: until then the mail behind it is not delivered.
+- **A folder or a FIFO under a message's name goes to `.comm/corrupt/`, unopened, and it is said.** A FIFO used to hang the hook. An unreadable message that cannot be moved there is said too, as `unreadable: <path>`.
+- **`close.mjs` refuses on any answer of the inbox it does not know, and says what came back.** A note that said "empty" let a window close over waiting mail.
+
 ## 2026-12-27.2 — bus print `b0d7ea03a778` — 2026-12-27
 
 - **The hook that runs after each tool call starts a small program first, `.comm/bin/comm-hook`, and Node only when there may be something to do.** Nearly every call has nothing to say; the program proves it and ends. A new message, a threshold reached, a file it cannot read, any doubt: it hands the call to the same Node hook as before. What you read and when does not change.
