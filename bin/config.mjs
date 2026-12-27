@@ -9,6 +9,11 @@
  * A line that ends in [launch refuses] (or relay, reopen, watch) stops that tool until it is repaired; any other is only said.
  * Exit 0: no fault. 1: faults. 2: the file cannot be read, or a bad call. It changes nothing.
  *
+ *   .comm/config.json  "program": {"*": "codex", "<agent>": "claude"}   which program each agent runs; no key = "claude".
+ *                      "codex" is not supported yet: for such an agent launch.mjs, reopen.mjs and relay.mjs refuse, wake.mjs types
+ *                      nothing into its window, and no usage or relay threshold judges it. A value nobody can read stops launch,
+ *                      reopen, relay and wake's typing.
+ *
  * NOT imported by the bus, which has no room (A22), nor by anything the hook stub loads at a tool call. So what those need stays
  * with them: comm.mjs's `teamFaults` and loadConfig's own refusal ("agents"), and how relay-due.mjs reads "at", wake.mjs "box",
  * "notify" and "freshRestart". The rows below say what these do with a bad value: whoever changes one changes the other.
@@ -17,6 +22,7 @@ import { readFileSync, realpathSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { teams, teamFaults, findRoot, loadConfig } from "./comm.mjs"
+import { PROGRAMS, programFor } from "./session-registry.mjs"
 
 const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k)
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v)
@@ -39,6 +45,33 @@ export function cutNames(src, said) {
 // THE TIER's two rules: launch.mjs's flags and a "reopen" entry are judged by the same ones. A57.
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"]   // `claude --help`, 2026-09-13
 export const MODEL_RE = /^(opus|sonnet|haiku|fable|claude-[a-z0-9][a-z0-9.-]*)(\[1m\])?$/
+
+// ── "program" (session-registry.mjs programFor: what every tool that acts asks) ──
+// A name off the roster may be a typo of an agent with no entry of its own, which is then taken for "*"'s program or claude. It stops
+// only such an agent, and only where claude could be opened for another's program (the stray value is not "claude", "*" is not "codex").
+const strayStops = (cfg, p, a, v, only) => a !== "*" && !own(cfg.agents, a) && v !== "claude" && p["*"] !== "codex" && (only === null ? Object.keys(cfg.agents) : [only]).some((x) => !own(p, x))
+/**
+ * `only`: a bad value costs the agents it is read for. A NAME off the roster costs them all, unlike a retired name elsewhere: the agent
+ * meant by the typo would be opened as claude, and nothing says which one that is.
+ */
+function programRules(cfg, only) {
+	const p = cfg && cfg.program
+	if (p === undefined) return []
+	if (!isObj(p)) return [`"program" is ${held(p)}, not {"*": "codex", "<agent>": "claude"}: nobody's program can be told`]
+	return Object.entries(p).flatMap(([a, v]) => {
+		const at = `"program" ${JSON.stringify(a)}`
+		if (a !== "*" && !own(cfg.agents, a)) return strayStops(cfg, p, a, v, only) ? [`${at}: not on the roster, so an agent with no entry of its own, if it is the one meant, would be taken for claude (an agent's name, or "*"; if that agent has left, remove this line)`] : []
+		const read = only === null || (a === "*" ? !own(p, only) : a === only)
+		return PROGRAMS.includes(v) || !read ? [] : [`${at} is ${held(v)}, not "claude" or "codex"`]
+	})
+}
+
+// the other names off the roster: only said
+function programUnread(cfg, only) {
+	const p = cfg.program
+	if (!isObj(p)) return []
+	return Object.entries(p).filter(([a, v]) => a !== "*" && !own(cfg.agents, a) && !strayStops(cfg, p, a, v, only)).map(([a]) => `"program" ${JSON.stringify(a)}: not on the roster, so nothing reads it (if that agent has left, remove this line)`)
+}
 
 // ── "caps" ──
 const CAP_KEYS = ["working", "availableMb", "windows"]
@@ -89,7 +122,8 @@ function reopenRules(cfg, only) {
 // ms: a zero too many held mail 3 h in silence. comm.mjs's send line copies these two tests (A22 has no room to share one): A132.
 const ASKING = ["nudge", "done", "blocked"], GATHER_MAX_UNDER_USAGE = 20 * 60_000, GATHER_MAX = 60 * 60_000
 // usage.mjs's thresholdsFor, RE-DERIVED: imported, it broke launch.mjs in every bus copied file by file without usage.mjs. A132 holds them alike.
-const thresholded = (u, a) => !!u && typeof u === "object" && ["week", "session"].some((k) => Number.isFinite(((u.agents && typeof u.agents === "object" && u.agents[a]) || {})[k]) || Number.isFinite(u[k]))
+// A codex agent has none here: these are Claude's figures (usage.mjs does not judge it), so no shorter gather and no "usage" source of its watch.
+const thresholded = ({ usage: u, program }, a) => !!u && typeof u === "object" && programFor({ program }, a) !== "codex" && ["week", "session"].some((k) => Number.isFinite(((u.agents && typeof u.agents === "object" && u.agents[a]) || {})[k]) || Number.isFinite(u[k]))
 export function gatherOf(cfg, agent) {
 	const d = cfg && cfg.reopen && typeof cfg.reopen === "object" && own(cfg.reopen, agent) ? cfg.reopen[agent] : null
 	const at = `"reopen" "${agent}"`, said = []
@@ -107,7 +141,7 @@ export function gatherOf(cfg, agent) {
 		if (bad && !emptied) now = good
 		if (!bad) said.push(`${at} "now" must be a list of ${ASKING.map((k) => JSON.stringify(k)).join(", ")}, it is ${held(d.now)}: ["blocked"] holds`)
 	}
-	const usage = thresholded(cfg.usage, agent)
+	const usage = thresholded(cfg, agent)
 	if (ms > GATHER_MAX_UNDER_USAGE && usage) {
 		said.push(`${at} "gatherMs" is ${Math.round(ms / 60_000)} min and '${agent}' has a usage threshold: a reopening needs a reading under 30 min old, so it gathers ${GATHER_MAX_UNDER_USAGE / 60_000} min at most, and ends before the reading is that old`)
 		ms = GATHER_MAX_UNDER_USAGE
@@ -236,7 +270,7 @@ function watchRules(cfg) {
 }
 /** Which sources of the watch are on for `me`; none = the process would never end. */
 export const sourcesOn = (cfg, me) => [own(cfg.watch, "tasks") && me === cfg.leader && "tasks", own(cfg.watch, "letters") && me === cfg.leader && "letters", own(cfg.watch, "stuckMin") && "agents", own(cfg.watch, "unreadMin") && "mail", own(cfg.watch, "memoryMb") && "memory",
-	own(cfg.watch, "keepAliveS") && "keep-alive", thresholded(cfg.usage, me) && "usage"].filter(Boolean)
+	own(cfg.watch, "keepAliveS") && "keep-alive", thresholded(cfg, me) && "usage"].filter(Boolean)
 export const NO_SOURCE = 'every source is off, so it would never end: add "tasks", "unreadMin", "stuckMin", "memoryMb" or "keepAliveS"'
 /** What watch.mjs would refuse whoever starts it, its two tests; a project with no "watch" is no fault. */
 function watchRefusals(cfg) {
@@ -322,6 +356,8 @@ function boxFaults(cfg) {
 const ROWS = [
 	["leader", null, leaderFaults],
 	["teams", null, (cfg) => { const f = teamFaults(cfg); return f.length ? [`"teams" is IGNORED, so this project is a star: ${f.join("; ")}`] : [] }],
+	["program", "launch", programRules],
+	["program", null, programUnread],
 	["caps", "launch", capFaults],
 	["reopen", "reopen", reopenFaults],
 	["reopenTiming", null, timingFaults],

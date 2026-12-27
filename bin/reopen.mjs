@@ -98,7 +98,7 @@ const say = (what) => { console.log(`reopen ${agent}: ${what}`) }
 const HERE = dirname(fileURLToPath(import.meta.url))
 const team = await import(new URL("team.mjs", import.meta.url))
 const wake = await import(new URL("wake.mjs", import.meta.url))
-const { lookup } = await import(new URL("session-registry.mjs", import.meta.url))
+const { lookup, programFor } = await import(new URL("session-registry.mjs", import.meta.url))
 let cfg
 try { cfg = loadConfig(root) } catch (e) { console.error(`reopen: ${e.message}`); process.exit(2) }
 const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k)
@@ -567,7 +567,9 @@ const g = gatherOf(cfg, agent), urgent = asks.find((m) => g.now.includes(m.kind)
 const gateNow = g.ms > 0 && !urgent && g.usage ? usageNow() : { ok: true }
 if (!gateNow.ok) say(`no gather: ${gateNow.why}: it tries now`)
 if (g.ms > 0 && urgent) say(`no gather: a ${urgent.kind} from ${urgent.from} waits, and "now" opens it at once with the rest`)
-if (g.ms > 0 && !urgent && gateNow.ok) {
+// an agent of another program is refused below, at once: nothing to gather for a window that will not open
+const program = programFor(cfg, agent)
+if (g.ms > 0 && !urgent && gateNow.ok && program === "claude") {
 	// THE CLOCK is the oldest mail that asks ANEW: one a forced close stood over, or an opening was spent on, starts no burst
 	// (both reviews: behind a 2 h old one, a new mail opened at once, and the next one 3 min later opened it again)
 	const oldest = oldestAnew(asks), age = Date.now() - Date.parse(oldest.ts)
@@ -685,6 +687,14 @@ const clean = (r) => String(r.stderr || "").replace(/^✗ /, "").trim() || (r.er
 // IT IS UP: launch.mjs's A17 sentence and no other. "cannot ask 'comm who' whether 'x' is already running" holds the same words, and read as that one,
 // a reopening whose `comm who` failed ended in silence: its mail waiting, nobody told (12-25).
 const isUp = (why) => why.split("\n").some((l) => l.replace(/^✗ /, "").startsWith(`'${agent}' is already running`))
+// launch.mjs refuses it too: said here in this tool's words, and told as any refusal
+if (program !== "claude") {
+	const why = program
+		? `'${agent}' was not reopened: it runs on codex ("program" in .comm/config.json), which is not supported yet, and its mail waits in its inbox.`
+		: `'${agent}' was not reopened: its "program" in .comm/config.json cannot be read, and its mail waits in its inbox.`
+	if (dryRun) { say(`would be refused: ${why}`); process.exit(0) }
+	refuse(why)
+}
 if (!dryRun) { const u = usageNow(); if (!u.ok) refuseUsage(u) }
 // launch.mjs's own refusals, every one of them, before queueing: --print refuses exactly as the launch does (A53). A17 is the mechanism working: whoever opened it first has it.
 const checked = spawnSync(process.execPath, [...argv, "--print"], { cwd: root, encoding: "utf8", timeout: 30_000, env })

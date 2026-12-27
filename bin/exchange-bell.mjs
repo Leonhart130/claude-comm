@@ -192,6 +192,15 @@ export async function bell(argv, { wins = null, lookup, send = null, who = null,
 		// with a flag: the bell never reads a letter's meaning. Every check of the file above has run; the bus, the windows and the quiet period are not asked.
 		if (has("--no-ring")) return { code: 3, out: `○ ${agent} is not rung (--no-ring): nothing typed, nothing recorded. The file is written and waits: ${ref}\n`, err: "" }
 
+		// THE PEER'S PROGRAM, from the peer's own config: what is typed below is for Claude Code's box. A config that cannot be read changes nothing.
+		let program = "claude"
+		try {
+			const { loadConfig } = await import(pathToFileURL(join(ROOT, "bin", "comm.mjs")).href)
+			const { programFor } = await import(pathToFileURL(join(ROOT, "bin", "session-registry.mjs")).href)
+			program = programFor(loadConfig(project), agent)
+		} catch {}
+		if (program !== "claude") return { code: 3, out: `○ ${agent} is not rung: ${program ? `it runs on codex ("program" in ${project}'s .comm/config.json), which is not supported yet` : `its "program" in ${project}'s .comm/config.json cannot be read`}. Nothing typed, nothing recorded. The file is written and waits: ${ref}\n`, err: "" }
+
 		// The peer's pid comes from THEIR bus, asked rather than reimplemented. A second
 		// implementation of "which claude process is which agent" has already disagreed with the
 		// first twice in this project (wake.mjs, rule 2).

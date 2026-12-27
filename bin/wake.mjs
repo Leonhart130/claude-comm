@@ -93,6 +93,18 @@ import { fileURLToPath } from "node:url"
 import { spawnSync, spawn } from "node:child_process"
 import { loadConfig } from "./comm.mjs"
 
+// a bus whose registry is missing or older than the key: claude only where the config names no program at all
+let programFor = (cfg) => cfg && cfg.program !== undefined ? null : "claude"
+try { programFor = (await import(new URL("session-registry.mjs", import.meta.url).href)).programFor || programFor } catch {}
+
+/** A "program" nobody can read: the owner is told once for what is written there, as a hook throws wake's words away. */
+function tellProgram(root, cfg, agent) {
+	const mark = join(root, ".comm", "wake", "program", agent), written = JSON.stringify(cfg.program)
+	try { if (readFileSync(mark, "utf8") === written) return } catch {}
+	try { mkdirSync(dirname(mark), { recursive: true }); writeFileSync(mark, written) } catch {}
+	notifyOwner(root, cfg, agent, `son "program" dans .comm/config.json est illisible : aucune cloche n'est tapée dans sa fenêtre, son courrier attend`)
+}
+
 const ARGV = process.argv.slice(2)
 const has = (f) => ARGV.includes(f)
 const opt = (f, d = null) => { const i = ARGV.indexOf(f); return i >= 0 && ARGV[i + 1] !== undefined ? ARGV[i + 1] : d }
@@ -457,6 +469,8 @@ export function freshDecision(agent, cfg, turn, { now = Date.now(), ageMs = FRES
 		return { clear: false, opted: false, why: "freshRestart in .comm/config.json is not a list of agent names, so nobody is opted in" }
 	if (!list.includes(agent)) return { clear: false, opted: false, why: "not opted in" }
 	const no = (why) => ({ clear: false, opted: true, why })
+	const program = programFor(cfg, agent)
+	if (program !== "claude") return no(program ? `it runs on codex, and a fresh restart is a /clear typed into Claude Code` : `its "program" in .comm/config.json cannot be read`)
 	if (agent === (cfg.leader || "leader") || (cfg.agents && cfg.agents[agent] === "."))
 		return no("a leader is never restarted fresh, whatever freshRestart says")
 	if (!turn || turn.state !== "idle") return no(`its turn reads ${turn ? turn.state : "unread"}, and only an idle session is restarted`)
@@ -1366,6 +1380,16 @@ export function runtimeWaiting(pid) {
 
 export function wakeAgent(root, agent, pid, { dryRun = false, wins, turn = null, cfg = null, lookup = null, sendText = null,
 	allowClear = true, confirmMs = FRESH_CONFIRM_MS, fresh = {}, started = runtimeRecord, waiting = runtimeWaiting, screen = screenAtRest, watcher = false, onTyping = null } = {}) {
+	// ITS PROGRAM: what is typed from here is for Claude Code's box, so another program's window gets no key. Delivery at a turn's end is not this.
+	const program = programFor(cfg, agent)
+	if (program !== "claude") {
+		if (program === null && !dryRun) tellProgram(root, cfg, agent)
+		return { agent, pid, sent: false, program: true, why: program
+			? `not rung: '${agent}' runs on codex ("program" in .comm/config.json), which is not supported yet, so nothing was typed into its window`
+			: `not rung: '${agent}' has a "program" in .comm/config.json that cannot be read, so nothing was typed into its window` }
+	}
+	// read well again: the same fault written later is told again
+	try { unlinkSync(join(root, ".comm", "wake", "program", agent)) } catch {}
 	const prev = lastWake(root, agent)
 	// THE QUIET PERIOD GUARDS A RING THAT HAS NOT WORKED YET - not every ring. A recipient that took a turn AFTER the
 	// last ring and is idle again has consumed it: a second message within 120 s was swallowed and nothing ever retried
@@ -1565,6 +1589,8 @@ async function keepTrying(root, agent, lookup) {
 			return end("the bus did not answer, five times")
 		}
 		whoFailed = 0
+		// the key may have been written since this started: read again, that key alone. wakeAgent judges it, and this ends there
+		try { cfg = { ...cfg, program: loadConfig(root).program } } catch {}
 		const a = state.agents && state.agents[agent]
 		if (!a || !a.pending) return end(a && a.pending === null ? `its inbox cannot be read (${a.pendingError}): not rung` : "the mail was taken")   // null is not 0
 		if (!a.pids.length) return end("the session is gone: its mail waits for its next start")
@@ -1572,6 +1598,7 @@ async function keepTrying(root, agent, lookup) {
 		let blocked = false, stalled = false
 		for (const pid of a.pids) {
 			const r = wakeAgent(root, agent, pid, { wins, turn: readTurn(pid, lookup), cfg, lookup, watcher: true })
+			if (r.program) return end(r.why)
 			if (r.sent && !r.unproved) return end("rung")
 			if (r.busy) return end("it took a turn: its Stop delivers")
 			if (r.notAtRest) blocked = true

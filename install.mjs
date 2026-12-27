@@ -27,6 +27,7 @@ import { randomBytes, createHash } from "node:crypto"
 import { spawnSync } from "node:child_process"
 import { oursStatus, thresholdsFor, feeds } from "./bin/usage.mjs"
 import { thresholdOf } from "./bin/relay-due.mjs"
+import { programFor } from "./bin/session-registry.mjs"
 import { allFaults } from "./bin/config.mjs"
 import { findRoot } from "./bin/comm.mjs"
 
@@ -2208,7 +2209,7 @@ if (CHECK) {
 	// files just written, through the run-time test itself. The config is read live, so a threshold added WITHOUT an
 	// install is not seen here: the agent is told at run time too (usage.mjs `check`), once a day. A94.
 	const unfed = Object.entries(cfg.agents).filter(([id, rel]) => Object.keys(thresholdsFor(cfg.usage, id)).length &&
-		existsSync(resolve(ROOT, rel)) && !feeds(resolve(ROOT, rel))).map(([id]) => `'${id}'`)
+		programFor(cfg, id) !== "codex" && existsSync(resolve(ROOT, rel)) && !feeds(resolve(ROOT, rel))).map(([id]) => `'${id}'`)   // no statusLine feeds a codex agent
 	if (unfed.length) {
 		const optIn = !!(cfg.usage && cfg.usage.statusLine === true)
 		console.log(`\n  ⚠ usage thresholds that no session of their own feeds: ${unfed.join(", ")} - ` +

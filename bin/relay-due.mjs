@@ -39,6 +39,7 @@ import { readFileSync, writeFileSync, mkdirSync, openSync, readSync, fstatSync, 
 import { join, dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { spawnSync } from "node:child_process"
+import { programFor } from "./session-registry.mjs"
 
 export const STEP = 25_000
 const ARMED_FRESH_MS = 5 * 60_000
@@ -78,8 +79,10 @@ function handoffLine(cfg, agent, relayBin) {
 		`node ${join(dirname(relayBin), "relay-guard.mjs")} says what is still missing.`
 }
 
-/** This agent's threshold: its own "at", else the project's "*", else none. 0 or not a number: none. */
+/** This agent's threshold: its own "at", else the project's "*", else none. 0 or not a number: none.
+ *  None for a codex agent ("program"): a relay restarts a Claude session, so neither hook holds or advises it. */
 export function thresholdOf(cfg, agent) {
+	if (programFor(cfg, agent) === "codex") return null
 	const r = (cfg && cfg.relay) || {}, own = r[agent], all = r["*"]
 	const at = own && typeof own === "object" && "at" in own ? own.at : all && typeof all === "object" ? all.at : undefined
 	return Number.isFinite(at) && at > 0 ? at : null

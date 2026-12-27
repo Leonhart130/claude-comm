@@ -39,7 +39,7 @@ import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, rmSync,
 import { join, resolve, relative, basename } from "node:path"
 import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
-import { sessionPid, startTimeOf } from "./session-registry.mjs"
+import { sessionPid, startTimeOf, programFor } from "./session-registry.mjs"
 
 // The registry's formula (session-registry.mjs `registryDir`), so the test seam is the same: CLAUDE_COMM_RUNTIME.
 export function usagePath() {
@@ -90,12 +90,14 @@ export function read() {
  * NOT KNOWING REFUSES: no reading, one over 30 min old, one from before its window's reset, one without the week. A frozen reading has lied by 20 points, on the comfortable side (work, 10-31).
  * The 5-hour window alone may be absent, and then compares nothing: measured so on this account, 11-09, with sessions running. A week absent was never measured.
  * 30 min is a choice, not a measurement: work and I kept it, 11-09. Its price: at night with nothing running the agent waits for a person, and the first launch by hand after 30 idle minutes is refused until a session has answered - true only since 11-29: before, an idle session's bar kept `at` fresh (`FINDINGS.md#usage-stale`).
+ * An agent of another program ("program" codex) is not judged: these are Claude's figures. Neither refused here nor told by check().
  * `key` is what a refusal is told once per: a window of usage and the threshold reached (another agent's own threshold is news), or a local day of not knowing.
  */
 export const MAX_AGE_MS = 30 * 60_000
 export function gate(cfg, agent, now = Date.now(), r = read()) {
 	const Ts = thresholdsFor(cfg && cfg.usage, agent)
 	if (!Object.keys(Ts).length) return { ok: true, line: "" }
+	if (programFor(cfg, agent) === "codex") return { ok: true, line: `'${agent}' runs on codex ("program" in .comm/config.json), which is not supported yet, so it was not judged on Claude's usage figures: neither refused nor warned` }
 	const unknown = (why, u = undatedNote(now)) => ({ ok: false, why: u ? `${why} - ${u}` : why, key: `unknown-${ymd(new Date(now))}`,
 		next: `Not knowing is not room. A reading is as old as the last answer of a session with the bus's statusLine: let one answer once (if none is running, start one by hand in this project: claude), then try again. To look: node .comm/bin/usage.mjs` })
 	if (!r) return unknown("there is no usage reading on this machine")
@@ -215,7 +217,8 @@ export function check({ projectRoot, agentRoot, bus, now = Date.now() }) {
 	const me = Object.keys(cfg.agents || {}).find((a) => resolve(projectRoot, cfg.agents[a] || ".") === resolve(agentRoot))
 	if (!me) return ""
 	const Ts = thresholdsFor(u, me)
-	if (!Object.keys(Ts).length) return ""
+	// silent for codex: said here it would be said at every tool call
+	if (!Object.keys(Ts).length || programFor(cfg, me) === "codex") return ""
 	const r = read()
 	const dir = join(projectRoot, ".comm", "usage")
 	// NO READING OF ITS OWN: once a LOCAL day per agent, by the same exclusive create as below. Not sent to the leader:
