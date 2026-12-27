@@ -41,7 +41,7 @@
  */
 import { readFileSync, writeFileSync, renameSync, existsSync, readdirSync, statSync, lstatSync, rmSync, readlinkSync, accessSync, constants as fsConstants } from "node:fs"
 import { join, dirname, resolve, basename } from "node:path"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { execFileSync, spawnSync } from "node:child_process"
 import { createHash, randomBytes } from "node:crypto"
 import { record as registryRecord, lookup as registryLookup, registryDir, sessionPid, processState } from "./session-registry.mjs"
@@ -989,7 +989,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	const away = nestedOf(chk.stdout), awayL = away.map((x) => x.folder).sort().join(",")
 	// A check that did not answer is neither "in sync" nor "behind": it said nothing (status null). Said as that, never as drift (forms D, E).
 	if (timedOut(chk)) row("bus", WARN, `\`install.mjs --check\` did not answer in ${CHECK_MS / 1000} s - whether this repo's installed bus matches its own code is NOT known (it may be waiting on a file that is not a regular file)`, ["check-unanswered"])
-	else if (chk.status === 0) row("bus", OK, "this repo's installed bus and hook stubs match its own code")
+	else if (chk.status === 0) row("bus", OK, "this repo's installed bus and hook stubs match its own code" + (existsSync(join(ROOT, ".comm", "bin", "comm-hook")) ? "" : " - no program (hook/)"))
 	else if (away.length && !behind.length) row("bus", WARN, `this repo's roster has ${away.length} folder(s) that are not its agent: ${nestedSaid(away)} - ` +
 		`this project's mail to them is never handed over. \`node install.mjs . --check\` names the two choices`,
 		[`nested:${awayL.length > 60 ? `${away.length}#${causeSig(awayL)}` : awayL}`])
@@ -1450,7 +1450,10 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	// removed, by the person who had just removed it. Reading the directory also catches
 	// what a list never could: a module left behind by an older install that the repo no
 	// longer ships, still sitting on the path a hook executes.
-	const repoHash = (f) => sha(join(ROOT, "bin", f))
+	// THE PROGRAM (hook/, comm-hook) is compared as the other files are, with the one built here; a project with none is a fact, said in green
+	let builtProgram = null
+	try { if (existsSync(join(ROOT, "hook", "build.mjs"))) builtProgram = (await import(pathToFileURL(join(ROOT, "hook", "build.mjs")).href)).binaryIn(join(ROOT, "hook")) } catch {}
+	const repoHash = (f) => sha(f === "comm-hook" ? builtProgram || join(ROOT, "hook", "target", f) : join(ROOT, "bin", f))
 	for (const { path: p, label: name } of fieldProjects) {
 		// WHAT each cause is about, not only its kind (review #11 R5b): `drift` over relay's
 		// missing hooks and `drift` over a stale web hook are two problems, and one code for both
@@ -1464,21 +1467,22 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// reassuring "bus current" having compared nothing - a void probe standing behind
 		// a working one, since the installer happens to fail on the same condition.
 		let installed = [], binErr = null   // boot-greens S2: why `.comm/bin` could not be listed (a `.comm` that cannot be searched), else null
-		try { installed = readdirSync(join(p, ".comm", "bin")).filter((f) => f.endsWith(".mjs")).sort() } catch (e) { if (e && e.code !== "ENOENT") binErr = e.code || "?" }
+		try { installed = readdirSync(join(p, ".comm", "bin")).filter((f) => f.endsWith(".mjs") || f === "comm-hook").sort() } catch (e) { if (e && e.code !== "ENOENT") binErr = e.code || "?" }
 		const commGone = linkToNothing(join(p, ".comm"))   // fix 1 S3: `.comm` is a link to nothing - its bin is behind it, not absent: the bus was not compared
 		if (commGone) binErr = "ENOENT"
 		const uncomparable = installed.filter((f) => repoHash(f) === null)
 		const staleFiles = installed.filter((f) => repoHash(f) !== null && sha(join(p, ".comm", "bin", f)) !== repoHash(f))
 		// An empty directory must not read as "everything matches": the bus is the file
 		// every hook executes, so its absence is the loudest possible staleness.
-		const busStale = !installed.length ? true : uncomparable.length ? null : staleFiles.length > 0
+		const noBus = !installed.some((f) => f !== "comm-hook")   // a program alone is no bus
+		const busStale = noBus ? true : uncomparable.length ? null : staleFiles.length > 0
 		// ONE wording and ONE pair of causes for what that comparison found, read by both rows of this loop (CHECK-fix3 N2). The comparison asks no child, so it
 		// stands ABOVE the config check (it was below it, with `about`): a project that is not asked still says a stale, empty or uncompared bus, at the level it always had.
 		const busSaid = busStale === null ? `UNCOMPARED (this repo has no ${uncomparable.join(", ")} to compare against)`
-			: !installed.length ? "NOTHING INSTALLED in .comm/bin"
+			: noBus ? "NOTHING INSTALLED in .comm/bin"
 			: busStale ? `STALE vs repo: ${staleFiles.join(", ")}`
-			: `bus current (${installed.length} files)`
-		const busCauses = [busStale === true && `bus-stale:${installed.length ? about(staleFiles) : "empty"}`, busStale === null && "bus-uncompared"].filter(Boolean)
+			: `bus current (${installed.length} files)${installed.includes("comm-hook") ? "" : ", no program"}`
+		const busCauses = [busStale === true && `bus-stale:${noBus ? "empty" : about(staleFiles)}`, busStale === null && "bus-uncompared"].filter(Boolean)
 		// A project whose `.comm/config.json` is there but is not a regular file is NOT ASKED. `install --check` and `who` read it, and on a FIFO they wait (CHECK-fix2 S1:
 		// 20 s for one project, the SessionStart hook's whole allowance); `claim.mjs` only tests that it exists, and nothing waits on a
 		// directory (CHECK-fix3 N1, measured there) - so the row says "would wait" of those two and of a FIFO only. It names the file and what it is, its own cause.
@@ -2187,7 +2191,19 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	} catch (e) { if (!e || e.code !== "ENOENT") fpBlind.push(`test/ could not be listed (${(e && e.code) || "unreadable"})`) }   // no test/ at all: attack.mjs, hashed as missing, says it
 	const fp = createHash("sha256")
 	if (fpBlind.length) fp.update(Buffer.from(`\0BLIND:${fpBlind.join("|")}\0`))
-	for (const rel of [...gateCode, "install.mjs", ...gateTests, ".claude/settings.json", ...gateDocs]) {   // the settings: A180 fires the hook they wire
+	// hook/ too: its sources and build.mjs, never target/ - A201 judges a program built from them
+	const hookInputs = []
+	const walkHook = (dir) => {
+		for (const e of readdirSync(join(ROOT, dir), { withFileTypes: true })) {
+			const rel = `${dir}/${e.name}`
+			if (rel === "hook/target") continue
+			if (e.isDirectory()) walkHook(rel)
+			else hookInputs.push(rel)
+		}
+	}
+	try { walkHook("hook") } catch (e) { if (!e || e.code !== "ENOENT") fpBlind.push(`hook/ could not be listed (${(e && e.code) || "unreadable"})`) }
+	if (fpBlind.some((x) => x.startsWith("hook/"))) fp.update(Buffer.from("\0BLIND:hook\0"))
+	for (const rel of [...gateCode, "install.mjs", ...gateTests, ".claude/settings.json", ...gateDocs, ...hookInputs.sort()]) {   // the settings: A180 fires the hook they wire
 		try { fp.update(readDoc(join(ROOT, rel))) }
 		catch (e) {
 			const code = (e && e.code) || "ERR"

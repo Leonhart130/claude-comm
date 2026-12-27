@@ -54,3 +54,6 @@ exchange/*
 # generated per machine by install.mjs (it carries this checkout's absolute path) - never published
 .claude/skills/claude-comm/SKILL.md
 review/.claude/skills/claude-comm/SKILL.md
+
+# The built hook binary (hook/build.mjs).
+hook/target/
