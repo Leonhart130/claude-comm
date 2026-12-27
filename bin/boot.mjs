@@ -43,8 +43,7 @@ import { readFileSync, writeFileSync, renameSync, existsSync, readdirSync, statS
 import { join, dirname, resolve, basename } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { homedir } from "node:os"
-import { execFileSync, spawnSync } from "node:child_process"
-import { Worker } from "node:worker_threads"
+import { execFile, execFileSync, spawnSync } from "node:child_process"
 import { createHash, randomBytes } from "node:crypto"
 import { record as registryRecord, lookup as registryLookup, registryDir, sessionPid, processState } from "./session-registry.mjs"
 // NOT AT LINK TIME: boot is what diagnoses these files. A static import of a broken comm.mjs killed boot before its first row, and the session hook hides that.
@@ -967,7 +966,7 @@ const nestedSaid = (away) => `nested: ${away.map((x) => `${x.folder} ${x.kind ==
 // limit, measured), and when STATUS.md is newer than its commit that one file costs 3 s (the diff) + 5 s (the status) = 8 s: the exclude file alone ends at ~12 s, with ONE silent
 // project at ~17 s, with TWO at ~22 s - past the limit. So three reads that each wait their limit do NOT fit in 20 s when one of them is the exclude file; three 5 s waits fit only
 // when none of them is. Under load, where the check's brief puts a fast boot at 18 s, ONE wait - a silent project, or a `git status` that gives no answer - ends past the limit:
-// the session gets no report. That is still better than no limit (boot never returned). One deadline for the whole boot would close it; a smaller limit per child would not.
+// the session gets no report. (Since 2026-12-27 silent PROJECTS wait side by side, three at a time: the sums above are one after the other.) That is still better than no limit (boot never returned). One deadline for the whole boot would close it; a smaller limit per child would not.
 // A CONSTANT (CHECK-fix3 S2): `CLAUDE_COMM_BOOT_CHECK_MS` could shorten it and only the arm set it (2 s). That was three times the slowest check measured on a loaded
 // machine (662 ms), so a slow check could redden the arm for the installer; and no leg tested the default. The arm now waits the real 5 s (leg `setFifo` asks for
 // "did not answer in 5 s"), nothing else read the variable, and it is gone. Of the children boot waits for, the others have a limit of their own
@@ -1783,18 +1782,20 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		return [`field:${name}`, drift || busStale !== false ? RED : unanswered || mailStuck || whoSilent || inboxBad.length > 0 || claimsBad || shared.length > 0 || dormantBad || awake || configWrong.length ? WARN : OK,
 			bits.join(" - "), causes, { letters: busAnswered && !asleep ? [...untoldLetters, ...claims.filter((c) => c.state === "gone").map(claimId)] : null }]
 	}
-	// FOUR PROJECTS AT A TIME (measured 2026-12-27: these rows' 29 children, one after the other, took 2.6 of --fast's 3.6 s). Each lane has a thread
-	// that makes the very `spawnSync` call asked for, so a limit, a failure and its words are Node's. Rows are appended in the projects' order. A211
-	const CHILD = `const { parentPort } = require("worker_threads"), { spawnSync } = require("child_process")
-parentPort.on("message", (q) => { try { const { status, stdout, error } = spawnSync(...q); parentPort.postMessage({ status, stdout, error: error && { code: error.code } }) } catch (thrown) { parentPort.postMessage({ thrown }) } })`
+	// THREE PROJECTS AT A TIME. Measured 2026-12-27 on the real tree, best of 4, and the peak PSS of the whole: one 4 462 ms, 118 MB; two 3 212, 153;
+	// three 2 891, 175; four 2 745, 205. `ran` gives the answer of an `execFile` in `spawnSync`'s shape, the options going to it as written. NO THREAD: one that
+	// the machine refused took the whole report with it (review of the first version). For the same reason a project whose row throws has a RED row of its
+	// own, and the others stay. Rows are appended in the projects' order. One state where they differ from the serial way: two projects sharing
+	// ONE `.comm` by a link, an unreadable letter in it (`who` moves it once, both may have counted it). A211
+	const ran = (cmd, args, o) => new Promise((ok) => {
+		const say = (e, stdout) => ok({ status: !e ? 0 : Number.isInteger(e.code) ? e.code : null, stdout, error: c && c.killed && typeof e?.code !== "string" ? { code: "ETIMEDOUT" } : e })
+		let c
+		try { c = execFile(cmd, args, o, say); c.stdin?.on("error", () => {}).end() } catch (e) { say(e, null) }
+	})
+	const lost = (x) => (e) => [`field:${x.label}`, RED, `this project could not be judged: ${String(e?.message ?? e).replace(/\s+/g, " ").slice(0, 160)}`, ["row-threw"]]
 	const said = []
 	let next = 0
-	await Promise.all(fieldProjects.slice(0, 4).map(async () => {
-		const lane = new Worker(CHILD, { eval: true, execArgv: [] })   // a preload given to boot is not the lane's
-		const ran = (...q) => new Promise((ok, no) => { lane.once("message", (r) => (r.thrown ? no(r.thrown) : ok(r))); lane.postMessage(q) })
-		for (let i = next++; i < fieldProjects.length; i = next++) said[i] = await fieldRow(fieldProjects[i], ran)
-		await lane.terminate()
-	}))
+	await Promise.all([0, 1, 2].map(async () => { for (let i = next++; i < fieldProjects.length; i = next++) said[i] = await fieldRow(fieldProjects[i], ran).catch(lost(fieldProjects[i])) }))
 	for (const r of said) row(...r)
 }
 

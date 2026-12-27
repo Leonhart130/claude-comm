@@ -20321,8 +20321,8 @@ for (let i = 0; i < Number(turns); i++) {
 		`${Object.keys(ok210).length} legs; ${Object.entries(ok210).map(([k, v]) => `${k}=${v}`).join("; ")}; ${seen210.join(" · ")}`)
 }
 
-// ── A211 (2026-12-27): boot asks the field rows' children for four projects at a time, not one after the other ──
-// The serial twin is this same bin/boot.mjs with the lanes replaced by one `for` over `spawnSync` on the main thread: the same fixture, the same
+// ── A211 (2026-12-27): boot asks the field rows' children for three projects at a time, not one after the other ──
+// The serial twin is this same bin/boot.mjs with the lanes replaced by one `for` over `spawnSync`: the same fixture, the same
 // stand-in children, its `field` rows compared byte for byte. The stand-ins write their starts and ends to a file: that file is what is counted,
 // no clock is a pass condition. No real project is read. MUTANTS: each leg prints `armed/<leg>=false`.
 {
@@ -20332,20 +20332,21 @@ for (let i = 0; i < Number(turns); i++) {
 	mkdirSync(K); cpSync(join(PKG, "bin"), join(K, "bin"), { recursive: true }); mkdirSync(join(r, "nothing"))
 	// one stand-in for `install --check`, `comm who` and `claim list`; `stand.json` in a project says how each of its three behaves
 	const STAND = `import { appendFileSync, readFileSync, renameSync } from "node:fs"
-import { basename, join } from "node:path"
-const a = process.argv.slice(2), LOG = ${JSON.stringify(LOG)}, F = ${JSON.stringify(F)}
+import { basename, dirname, join } from "node:path"
+const a = process.argv.slice(2)
 const kind = a.includes("--check") ? "check" : a[0] === "who" ? "who" : "claim"
 const dir = kind === "check" ? a[0] : kind === "who" ? process.cwd() : a[a.indexOf("--root") + 1]
-if (!dir.startsWith(F)) process.exit(0)
+if (basename(dirname(dir)) !== "field") process.exit(0)
+const LOG = join(dir, "..", "..", "children.log")
 const log = (w) => appendFileSync(LOG, w + " " + basename(dir) + " " + kind + "\\n")
 const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 let how = ""; try { how = JSON.parse(readFileSync(join(dir, "stand.json"), "utf8"))[kind] || "" } catch {}
 log("start")
-// the first checks wait for each other (2 s at most), then a moment more: four lanes are seen together, and a fifth would be
-if (kind === "check" && process.env.STAND_MEET) { for (let i = 0; i < 200 && (readFileSync(LOG, "utf8").match(/^start \\S+ check$/gm) || []).length < 4; i++) nap(10); nap(250) }
+// the first checks wait for each other (2 s at most), then a moment more: three lanes are seen together, and a fourth would be
+if (kind === "check" && process.env.STAND_MEET) { for (let i = 0; i < 200 && (readFileSync(LOG, "utf8").match(/^start \\S+ check$/gm) || []).length < 3; i++) nap(10); nap(250) }
 else if (process.env.STAND_MEET) nap(150)   // no child is over before a second one of its project could be seen beside it
-if (how === "hang") setTimeout(() => {}, 30_000)
-else {
+if (how === "hang") nap(6_500)   // past the 5 s limit; left alone it answers: a longer limit would show in the row
+{
 	if (how === "move") renameSync(join(dir, ".comm", "inbox", "e1", "m.json"), join(dir, "moved.json"))
 	log("end")
 	if (how === "dead") process.kill(process.pid, "SIGKILL")
@@ -20365,6 +20366,7 @@ else {
 		writeFileSync(join(P(i), ".comm", "bin", "comm.mjs"), STAND)
 		if (i === 4 || i === 5) writeFileSync(join(P(i), ".comm", "claims", "port.json"), "{}")
 	}
+	const G = join(r, "twin", "field"); mkdirSync(join(r, "twin")); cpSync(F, G, { recursive: true }); writeFileSync(join(r, "twin", "children.log"), "")
 	const state = (how) => {
 		for (let i = 0; i < N; i++) writeFileSync(join(P(i), "stand.json"), JSON.stringify(how[i] || {}))
 		const letter = join(P(6), ".comm", "inbox", "e1", "m.json"), then = new Date(Date.now() - 3 * 86400_000)
@@ -20389,37 +20391,47 @@ else {
 		}
 		return { projects, children }
 	}
+	const BAD = { 0: { check: "hang", who: "hang" }, 2: { check: "drift", who: "dead" }, 3: { check: "dead7", who: "garbage" }, 4: { check: "big", claim: "dead" } }
+	for (let i = 0; i < N; i++) writeFileSync(join(G, `p${i}`, "stand.json"), JSON.stringify(BAD[i] || {}))
+	const lt = join(G, "p6", ".comm", "inbox", "e1", "m.json"), th = new Date(Date.now() - 3 * 86400_000); writeFileSync(lt, JSON.stringify({ to_state: null })); utimesSync(lt, th, th)
+	const twin = new Promise((ok) => { let o = ""; const c = spawn(process.execPath, [join(K, "bin", "boot-serial.mjs"), "--json", "--fast", "--root", K, "--field", G], { stdio: ["ignore", "pipe", "ignore"], timeout: 90_000, killSignal: "SIGKILL" })
+		c.stdout.on("data", (d) => { o += d }); c.on("close", () => { let rows = []; try { rows = JSON.parse(o).rows.filter((w) => w.label.startsWith("field")) } catch {} ok({ rows, said: JSON.stringify(rows), lines: [] }) }) })
 	const both = (how, env) => { state(how); const a = boot("boot.mjs", { ...env, STAND_MEET: "1" }); state(how); const s = boot("boot-serial.mjs", env); return { a, s } }
 	const text = (run, i) => String(run.rows.find((w) => w.label === `field:p${i}`)?.text ?? "NO ROW")
 	const good = both({ 6: { who: "move" } })
-	const bad = both({ 0: { check: "hang" }, 1: { who: "hang" }, 2: { check: "drift", who: "dead" }, 3: { check: "dead7", who: "garbage" }, 4: { check: "big", claim: "dead" } })
+	state(BAD); const bad = { a: boot("boot.mjs") }
 	const noNode = both({}, { PATH: join(r, "nothing") })
 	// the full boot: the same lines, no mode of its own. Its gate is given a stand-in suite
 	mkdirSync(join(K, "test")); writeFileSync(join(K, "test", "attack.mjs"), "console.log('✓ all adversarial checks passed')\n")
 	state({ 6: { who: "move" } }); const full = boot("boot.mjs", { STAND_MEET: "1" }, [])
+	bad.s = await twin
+	// a row that throws (the fault is put in: no state of the disk that throws is known): its own RED row, the others as they are without it
+	const AT = "\t\tconst about = (xs) =>", thrown = src.replace(AT, () => `\t\tif (name === "p3") throw new Error("lost\\nhere")\n${AT}`), RED211 = Number(/\bRED = (\d)/.exec(src)?.[1])
+	writeFileSync(join(K, "bin", "boot-throws.mjs"), thrown); state({}); const threw = boot("boot-throws.mjs"); state({}); const plain = boot("boot.mjs")
 	const order = (run, i) => run.lines.filter((l) => l[1] === `p${i}`).map((l) => `${l[0]} ${l[2]}`).join()
 	const inOrder = (i) => order(good.a, i) === ["check", "who", ...(i === 4 || i === 5 ? ["claim"] : [])].flatMap((k) => [`start ${k}`, `end ${k}`]).join()
 	// while p0's check hangs (its `who` starts only once it is killed), every other project's children end
 	const lines = bad.a.lines.map((l) => l.join(" ")), freed = lines.indexOf("start p0 who")
-	const others = lines.filter((l) => /^end p[2-8] /.test(l))
-	const armed = twinned !== src && [good, bad, noNode].every((x) => x.a.rows.length === N && x.s.rows.length === N)
-		&& text(bad.s, 0).includes("`install --check` did not answer in 5 s") && text(bad.s, 1).includes("`comm who` did not answer in 5 s") && text(bad.s, 2).includes("DRIFT: .claude/comm-hook.mjs")
+	const others = lines.filter((l) => /^end p[1-8] /.test(l))
+	const armed = twinned !== src && thrown !== src && RED211 > 0 && [good, bad, noNode].every((x) => x.a.rows.length === N && x.s.rows.length === N)
+		&& text(bad.s, 0).includes("`install --check` did not answer in 5 s") && text(bad.s, 0).includes("`comm who` did not answer in 5 s") && text(bad.s, 2).includes("DRIFT: .claude/comm-hook.mjs")
 		&& text(bad.s, 3).includes("`comm who` gave no answer (exit 0)") && text(bad.s, 4).includes("install --check refused (exit null)") && text(bad.s, 4).includes("could not be read") && text(good.s, 5).includes("1 resource(s) claimed: port:1")
 		&& text(noNode.s, 7).includes("install --check refused (exit null)") && text(noNode.s, 7).includes("`comm who` gave no answer (exit none)")
 	const legs = {
 		goodRowsAsSerial: good.a.said === good.s.said,
 		badRowsAsSerial: bad.a.said === bad.s.said,
 		noNodeRowsAsSerial: noNode.a.said === noNode.s.said,
-		fourSideBySide: atOnce(good.a.lines).projects >= 4 && atOnce(good.s.lines).projects === 1,
-		neverMoreThanFour: atOnce(good.a.lines).projects <= 4,
+		threeSideBySide: atOnce(good.a.lines).projects >= 3 && atOnce(good.s.lines).projects === 1,
+		neverMoreThanThree: atOnce(good.a.lines).projects <= 3,
 		oneChildOfAProjectAtOnce: atOnce(good.a.lines).children === 1,
 		childrenInOrder: [...Array(N).keys()].every(inOrder),
 		letterCountedBeforeWhoMovesIt: text(good.a, 6).includes("1 pending") && existsSync(join(P(6), "moved.json")),
-		hangHoldsItsOwnOnly: freed >= 0 && others.length >= 12 && others.every((l) => lines.indexOf(l) < freed),
-		fullBootSameRoad: full.said === good.s.said && atOnce(full.lines).projects === 4,
+		hangHoldsItsOwnOnly: freed >= 0 && others.length >= 18 && others.every((l) => lines.indexOf(l) < freed),
+		fullBootSameRoad: full.said === good.s.said && atOnce(full.lines).projects === 3,
+		aThrowIsOneRow: threw.rows.length === N && threw.rows[3].level === RED211 && text(threw, 3) === "this project could not be judged: lost here" && threw.rows.every((w, i) => i === 3 || JSON.stringify(w) === JSON.stringify(plain.rows[i])),
 	}
 	const off = [good.a, bad.a].map((x, i) => x.rows.find((w, j) => JSON.stringify(w) !== JSON.stringify([good.s, bad.s][i].rows[j]))).filter(Boolean)
-	check("A211 boot's field rows, their children asked for four projects at a time, are those of the serial way; never more than four projects, never two children of one; a hanging child holds its own project only",
+	check("A211 boot's field rows, their children asked for three projects at a time, are those of the serial way; never more than three projects, never two children of one; a hanging child holds its own project only, a row that throws its own row",
 		armed && Object.values(legs).every(Boolean),
 		`${Object.entries(legs).map(([k, v]) => `${armed ? "armed" : "BLIND"}/${k}=${v}`).join("; ")}; at once: ahead ${JSON.stringify(atOnce(good.a.lines))}, serial ${JSON.stringify(atOnce(good.s.lines))}` +
 		(armed && Object.values(legs).every(Boolean) ? "" : ` · first row apart: ${JSON.stringify(off[0] ?? "none").slice(0, 300)} · ${good.a.err} ${[good, bad, noNode].map((x) => `${x.a.rows.length}/${x.s.rows.length}`).join()} · ${text(bad.s, 3).slice(0, 200)} | ${text(bad.s, 4).slice(0, 200)}`.replace(/\n/g, "⏎")))
