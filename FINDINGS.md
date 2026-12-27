@@ -7246,6 +7246,14 @@ a relay or a fresh restart, and it would have at every turn for as long as the l
 `delivered/` a link the mail waits, unshown, and `who` gives no count, so that no ring starts a turn that cannot take it.
 `relay.mjs` counts a message file only, so a link does not refuse every relay.
 
-**Not covered.** `boot.mjs`, `team.mjs`, `reopen.mjs`, `wake.mjs` and `watch.mjs` read message files themselves: boot's
-`mail` row prints `from`, `kind` and the ref as written, the team board `to` and the ref. `log.jsonl`, `stop/`, `asked/`
-and `wake/` as links are still followed. A FIFO named `*.json` still blocks a hook. Arm: A209.
+A message file that is not a regular file (a FIFO, a folder) is passed over, never opened. A delivered stray's pointer
+is read from the inbox it is in, not from its `to`.
+
+**The readers outside the bus.** `team.mjs` (`asksFor`, the board) reads mail and log rows through the bus's door and
+opens regular files only. `boot.mjs`'s `mail` row puts each field on one line and cuts it, and takes a file holding
+`null` as unreadable. `close.mjs` reads the empty box from its own line: a note saying "empty" read as nothing waiting.
+
+**Not built.** `.comm` itself a link is followed. A ref may name a file outside the project through a link: its size is
+read. A name of honest shape and off the roster passes. `log.jsonl`, `stop/`, `asked/` and `wake/` as links are still
+followed; `team.mjs` follows a linked inbox folder and prints an `asked/` file that holds no date as it is; boot's `mail`
+row prints a file's NAME as it is. Arm: A209.
