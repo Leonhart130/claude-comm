@@ -1384,7 +1384,7 @@ export function wakeAgent(root, agent, pid, { dryRun = false, wins, turn = null,
 	const program = programFor(cfg, agent)
 	if (program !== "claude") {
 		if (program === null && !dryRun) tellProgram(root, cfg, agent)
-		return { agent, pid, sent: false, program: true, why: program
+		return { agent, pid, sent: false, program: program || "unreadable", why: program
 			? `not rung: '${agent}' runs on codex ("program" in .comm/config.json), which is not supported yet, so nothing was typed into its window`
 			: `not rung: '${agent}' has a "program" in .comm/config.json that cannot be read, so nothing was typed into its window` }
 	}
@@ -1589,7 +1589,7 @@ async function keepTrying(root, agent, lookup) {
 			return end("the bus did not answer, five times")
 		}
 		whoFailed = 0
-		// the key may have been written since this started: read again, that key alone. wakeAgent judges it, and this ends there
+		// the key may have been written since this started: read again, that key alone. wakeAgent judges it
 		try { cfg = { ...cfg, program: loadConfig(root).program } } catch {}
 		const a = state.agents && state.agents[agent]
 		if (!a || !a.pending) return end(a && a.pending === null ? `its inbox cannot be read (${a.pendingError}): not rung` : "the mail was taken")   // null is not 0
@@ -1598,7 +1598,8 @@ async function keepTrying(root, agent, lookup) {
 		let blocked = false, stalled = false
 		for (const pid of a.pids) {
 			const r = wakeAgent(root, agent, pid, { wins, turn: readTurn(pid, lookup), cfg, lookup, watcher: true })
-			if (r.program) return end(r.why)
+			// codex ends the looking. A value nobody can read does not: the key is repaired, and this is what rings then
+			if (r.program === "codex") return end(r.why)
 			if (r.sent && !r.unproved) return end("rung")
 			if (r.busy) return end("it took a turn: its Stop delivers")
 			if (r.notAtRest) blocked = true
@@ -1684,7 +1685,8 @@ async function main() {
 			let looking = false
 			const r = wakeAgent(root, agent, pid, { dryRun: has("--dry-run"), wins, turn: readTurn(pid, lookup), cfg, lookup, allowClear: clearsLeft > 0, onTyping: () => { looking = true; keepLooking() } })
 			if (r.clearTyped) clearsLeft--
-			if ((r.notAtRest || r.ringing) && !looking && !has("--dry-run")) { looking = true; keepLooking() }
+			// (a "program" nobody can read is refused until somebody repairs it, and a repair rings nobody by itself)
+			if ((r.notAtRest || r.ringing || r.program === "unreadable") && !looking && !has("--dry-run")) { looking = true; keepLooking() }
 			results.push(looking ? { ...r, looking } : r)   // `looking`: one was left to look again (relay.mjs reads it, not to start a second)
 		}
 	}

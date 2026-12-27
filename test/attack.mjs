@@ -19454,12 +19454,15 @@ const lineKit = (name) => {
 			if (late) { until(() => existsSync(join(P, ".comm", "wake", "trying", "app.json")), 10_000); configure(program, { box, notify: NOTIFY }) }
 			const code = await ended
 			clearTimeout(stop); c.kill("SIGKILL")
-			return { code, gaveUp: lines().filter((l) => l.includes("s'arrête")).length, keys: calls(/send-text|send-key/) }
+			return { code, gaveUp: lines().filter((l) => l.includes("s'arrête")).length, asked: lines().filter((l) => l.includes("est illisible")).length, keys: calls(/send-text|send-key/) }
 		}
 		for (const [name, late] of [["aRingLeftLooking", false], ["aKeyWrittenWhileItLooks", true]]) {
 			const a = await untilRung(BY.codex, late), b = await untilRung(BY.claude, late)
 			leg(`${name}EndsForCodex`, a.code === 0 && a.gaveUp === 0 && a.keys === 0 && b.code === 0 && b.gaveUp === 1, [a, b])
 		}
+		// a value nobody can read does not end it: it looks until its own end, types nothing, and the owner hears of the value once
+		const u = await untilRung({ app: "codx" })
+		leg("aRingLeftLookingStaysForWhatCannotBeRead", u.code === 0 && u.gaveUp === 1 && u.asked === 1 && u.keys === 0, u)
 
 		// usage.mjs: the week past its threshold - the gate that refuses, and the check after a tool call
 		const R208 = Math.round(Date.now() / 1000) + 86_400
@@ -19574,6 +19577,30 @@ const lineKit = (name) => {
 		const late = relayLate(BY.codex), lateControl = relayLate(null)
 		leg("aKeyWrittenWhileARelayWaitsStopsItsClear", !!ksock && late.armed && late.relayed === false && late.typed === "" && late.refused === `"program" in .comm/config.json no longer says 'app' runs on claude - nothing was typed`, [ksock, late])
 		leg("thatRelayWorldDoesRelay", !!ksock && lateControl.relayed === true && lateControl.typed === "/clear\rgo 208\r", [ksock, lateControl])
+
+		// THE REPAIR (REVIEW-29 S2): every session idle, the ring refused for a value nobody can read, the key repaired - nothing else runs, and the
+		// window is rung. wake.mjs as a sender's hook runs it, the watcher it leaves, the window of the stand-in above. Codex: no watcher, no ring
+		const repaired = (program) => {
+			const box = { retryMs: 300, notifyAfterMs: 600_000, maxMs: 15_000 }, keys = join(k.T, "keys"), tx = join(k.T, "tx-s2.jsonl")
+			fresh(program, { box, notify: NOTIFY }); cpSync(join(PKG, "bin"), join(P, ".comm", "bin"), { recursive: true })
+			writeFileSync(tx, "")
+			const { session } = inSession("app", ["true"], { tx, stay: true })   // a stand-in with its registry entry: a ring asks for one
+			writeFileSync(join(k.T, "win.json"), JSON.stringify({ sock: ksock, pid: session, reg: join(k.env.CLAUDE_COMM_RUNTIME, "claude-comm", "sessions", `${session}.json`), line: "" }))
+			rmSync(keys, { force: true })
+			spawnSync(process.execPath, [tool("wake.mjs"), "--root", P, "--agent", "app"], { cwd: P, env: { ...k.env, PATH: `${join(k.T, "fakebin")}${delimiter}${k.env.PATH}` }, encoding: "utf8", timeout: 30_000 })
+			const claim = join(P, ".comm", "wake", "trying", "app.json"), left = until(() => existsSync(claim), 3000)
+			nap(left ? 2500 : 0)   // several of its looks at the value as it stands
+			const before = text(keys)
+			configure(undefined, { box, notify: NOTIFY })
+			until(() => text(keys).includes("\r"), left ? 10_000 : 1500)
+			const got = { left, before, typed: text(keys), told: lines().length }
+			until(() => !existsSync(claim), 20_000)
+			try { process.kill(session, "SIGKILL") } catch {}
+			return got
+		}
+		const rep = repaired({ app: "codx" }), repC = repaired(BY.codex)
+		leg("aRefusedRingOfWhatCannotBeReadRingsOnceRepaired", !!ksock && rep.left && rep.before === "" && /^\[claude-comm\][^\r]*\r$/.test(rep.typed) && rep.told === 1, [ksock, rep])
+		leg("aRefusedRingForCodexLeavesNobodyLooking", !!ksock && !repC.left && repC.typed === "", [ksock, repC])
 
 		// THE TYPO: it stops what could open the wrong program, and is only said elsewhere
 		const typo = (program) => { fresh(program, REOPEN); const l = run([...LAUNCH("app"), "--print"]), o = run([tool("reopen.mjs"), "app", "--root", P, "--dry-run"]), c = run([tool("config.mjs")]); return { l, o, c } }
