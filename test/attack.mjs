@@ -19698,6 +19698,7 @@ for (let i = 0; i < Number(turns); i++) {
 		// THE REPAIR (REVIEW-29 S2): every session idle, the ring refused for a value nobody can read, the key repaired - nothing else runs, and the
 		// window is rung. wake.mjs as a sender's hook runs it, the watcher it leaves, the window of the stand-in above. Codex: no watcher, no ring
 		const repaired = (program) => {
+			kill208(); nap(300); kill208()   // a relay above still rings after its record ends: its watcher would be taken here for the one wake leaves
 			const box = { retryMs: 300, notifyAfterMs: 600_000, maxMs: 15_000 }, keys = join(k.T, "keys"), tx = join(k.T, "tx-s2.jsonl")
 			fresh(program, { box, notify: NOTIFY }); cpSync(join(PKG, "bin"), join(P, ".comm", "bin"), { recursive: true })
 			writeFileSync(tx, "")
