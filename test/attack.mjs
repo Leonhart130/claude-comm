@@ -19674,6 +19674,12 @@ const lineKit = (name) => {
 			return { program, ok: got.join() === `${app},${exp}` && c.join("\n") === want, got, c }
 		})
 		leg("aNameOffTheRosterStopsOnlyWhatItCouldStandFor", offGot.every((x) => x.ok), offGot.filter((x) => !x.ok))
+		// a "*" nobody can read is said as that: a name off the roster stops for it, and it stops nothing where every agent has its own entry
+		const listed = (program) => { fresh(program); const c = run([tool("config.mjs")]); return [c.status, c.stdout.split("\n").filter((l) => l.startsWith('"program"')).join("\n")] }
+		const under = listed({ "*": "codx", ap: "codex" }), idle = listed({ "*": "codx", leader: "claude", app: "claude", exp: "claude" })
+		leg("aNameOffTheRosterStopsUnderAStarNobodyCanRead", under[0] === 1 && under[1].split("\n").includes(`"program" "ap": not on the roster, so an agent with no entry of its own, if it is the one meant, would be read from "*", which is not "claude" or "codex" (an agent's name, or "*"; if that agent has left, remove this line) [launch refuses]`), under)
+		leg("aBadStarNobodyReadsStopsNothing", idle[0] === 1 && idle[1] === `"program" "*" is "codx", not "claude" or "codex": every agent on the roster has an entry of its own, so nothing reads it`, idle)
+
 		const typed = ring({ app: "codx" }), judged = judge({ app: "codx" })
 		leg("aTypoStopsWakesTypingAndUsageStillJudges", !typed.sent && typed.keys === 0 && !judged.ok && /\[claude-comm\] usage: /.test(judged.check), [typed, judged])
 

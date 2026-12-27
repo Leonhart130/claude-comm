@@ -51,8 +51,8 @@ export const MODEL_RE = /^(opus|sonnet|haiku|fable|claude-[a-z0-9][a-z0-9.-]*)(\
 // only such an agent, and only where claude could be opened for another's program (the stray value is not "claude", "*" is not "codex").
 const strayStops = (cfg, p, a, v, only) => a !== "*" && !own(cfg.agents, a) && v !== "claude" && p["*"] !== "codex" && (only === null ? Object.keys(cfg.agents) : [only]).some((x) => !own(p, x))
 /**
- * `only`: a bad value costs the agents it is read for. A NAME off the roster costs them all, unlike a retired name elsewhere: the agent
- * meant by the typo would be opened as claude, and nothing says which one that is.
+ * `only`: a bad value costs the agents it is read for, "*" those with no entry of their own. A NAME off the roster costs only an agent
+ * with no entry of its own, and only where claude could be opened for another's program (strayStops).
  */
 function programRules(cfg, only) {
 	const p = cfg && cfg.program
@@ -60,17 +60,19 @@ function programRules(cfg, only) {
 	if (!isObj(p)) return [`"program" is ${held(p)}, not {"*": "codex", "<agent>": "claude"}: nobody's program can be told`]
 	return Object.entries(p).flatMap(([a, v]) => {
 		const at = `"program" ${JSON.stringify(a)}`
-		if (a !== "*" && !own(cfg.agents, a)) return strayStops(cfg, p, a, v, only) ? [`${at}: not on the roster, so an agent with no entry of its own, if it is the one meant, would be taken for claude (an agent's name, or "*"; if that agent has left, remove this line)`] : []
-		const read = only === null || (a === "*" ? !own(p, only) : a === only)
+		const badStar = own(p, "*") && !PROGRAMS.includes(p["*"])
+		if (a !== "*" && !own(cfg.agents, a)) return strayStops(cfg, p, a, v, only) ? [`${at}: not on the roster, so an agent with no entry of its own, if it is the one meant, ${badStar ? `would be read from "*", which is not "claude" or "codex"` : "would be taken for claude"} (an agent's name, or "*"; if that agent has left, remove this line)`] : []
+		const read = a === "*" ? (only === null ? Object.keys(cfg.agents) : [only]).some((x) => !own(p, x)) : only === null || a === only
 		return PROGRAMS.includes(v) || !read ? [] : [`${at} is ${held(v)}, not "claude" or "codex"`]
 	})
 }
 
-// the other names off the roster: only said
+// the other names off the roster, and a "*" nobody can read that no agent is read from: only said
 function programUnread(cfg, only) {
 	const p = cfg.program
 	if (!isObj(p)) return []
-	return Object.entries(p).filter(([a, v]) => a !== "*" && !own(cfg.agents, a) && !strayStops(cfg, p, a, v, only)).map(([a]) => `"program" ${JSON.stringify(a)}: not on the roster, so nothing reads it (if that agent has left, remove this line)`)
+	const idle = own(p, "*") && !PROGRAMS.includes(p["*"]) && Object.keys(cfg.agents).every((x) => own(p, x))
+	return [...(idle ? [`"program" "*" is ${held(p["*"])}, not "claude" or "codex": every agent on the roster has an entry of its own, so nothing reads it`] : []), ...Object.entries(p).filter(([a, v]) => a !== "*" && !own(cfg.agents, a) && !strayStops(cfg, p, a, v, only)).map(([a]) => `"program" ${JSON.stringify(a)}: not on the roster, so nothing reads it (if that agent has left, remove this line)`)]
 }
 
 // ── "caps" ──
