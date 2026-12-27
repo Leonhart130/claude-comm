@@ -19429,6 +19429,18 @@ const lineKit = (name) => {
 		configure(BY.claude, { notify: NOTIFY }); ringNow(); configure({ app: "codz" }, { notify: NOTIFY }); ringNow()
 		leg("wakeTypesNothingForWhatCannotBeRead", !first.sent && !second.sent && first.keys + second.keys + dry.keys === 0 && first.why === `not rung: 'app' has a "program" in .comm/config.json that cannot be read, so nothing was typed into its window`, [first, second, dry])
 		leg("theOwnerIsToldOncePerValue", after === 0 && once === 1 && another === 2 && lines().length === 3 && /p \/ app : son "program" .* est illisible/.test(lines()[0] || ""), [after, once, another, lines()])
+		// wakes at one instant: each reads no mark, one makes it. A link to nowhere stands for that one's - read as none, and there to a create
+		const mark = join(P, ".comm", "wake", "program", "app")
+		fresh({ app: "codx" }, { notify: NOTIFY }); mkdirSync(dirname(mark), { recursive: true }); symlinkSync(join(k.T, "made-by-another"), mark); ringNow()
+		const lost = lines().length
+		fresh({ app: "codx" }, { notify: NOTIFY }); ringNow()
+		leg("aMarkAnotherWakeJustMadeIsNotToldAgain", lost === 0 && lines().length === 1, [lost, lines()])
+		// where no mark can be made (a folder stands there): a hook's ring tells, as before; a watcher, which looks again and again, never
+		fresh({ app: "codx" }, { notify: NOTIFY }); mkdirSync(join(mark, "x"), { recursive: true })
+		ringNow(); const byHook = lines().length
+		ringNow("app", wk, { watcher: true }); ringNow("app", wk, { watcher: true })
+		leg("aWatcherTellsNothingWhereNoMarkCanBeMade", byHook === 1 && lines().length === 1, [byHook, lines()])
+
 		// the same ring from a bus that has no registry: claude only with no key at all
 		const bare = join(k.T, "noreg")
 		cpSync(join(PKG, "bin"), bare, { recursive: true }); rmSync(join(bare, "session-registry.mjs"))

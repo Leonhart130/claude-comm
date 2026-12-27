@@ -86,7 +86,7 @@
  *    taken or a turn runs (the usual case: one look, 15 s later), and past `notifyAfterMs` of refusals it tells the owner,
  *    once. `FINDINGS.md#left-in-the-box`, A114.
  */
-import { readFileSync, writeFileSync, appendFileSync, renameSync, readdirSync, mkdirSync, existsSync, statSync, openSync, readSync, closeSync, readlinkSync, linkSync, unlinkSync, realpathSync } from "node:fs"
+import { readFileSync, writeFileSync, appendFileSync, renameSync, readdirSync, mkdirSync, existsSync, statSync, openSync, readSync, closeSync, readlinkSync, linkSync, unlinkSync, realpathSync, rmSync, lstatSync } from "node:fs"
 import { join, dirname, basename } from "node:path"
 import { tmpdir } from "node:os"
 import { fileURLToPath } from "node:url"
@@ -98,10 +98,20 @@ let programFor = (cfg) => cfg && cfg.program !== undefined ? null : "claude"
 try { programFor = (await import(new URL("session-registry.mjs", import.meta.url).href)).programFor || programFor } catch {}
 
 /** A "program" nobody can read: the owner is told once for what is written there, as a hook throws wake's words away. */
-function tellProgram(root, cfg, agent) {
+function tellProgram(root, cfg, agent, watcher) {
 	const mark = join(root, ".comm", "wake", "program", agent), written = JSON.stringify(cfg.program)
-	try { if (readFileSync(mark, "utf8") === written) return } catch {}
-	try { mkdirSync(dirname(mark), { recursive: true }); writeFileSync(mark, written) } catch {}
+	let had = null
+	try { had = readFileSync(mark, "utf8") } catch {}
+	if (had === written || had === "") return   // "": another wake is writing it at this instant
+	// made by an exclusive create: of wakes released at one instant, the one that makes it tells
+	try {
+		mkdirSync(dirname(mark), { recursive: true })
+		if (had !== null) rmSync(mark, { force: true })
+		writeFileSync(mark, written, { flag: "wx" })
+	} catch (e) {
+		try { if (e.code === "EEXIST" && e.syscall === "open" && !lstatSync(mark).isDirectory()) return } catch {}
+		if (watcher) return   // no mark can be made here: a watcher would tell at every one of its looks
+	}
 	notifyOwner(root, cfg, agent, `son "program" dans .comm/config.json est illisible : aucune cloche n'est tapée dans sa fenêtre, son courrier attend`)
 }
 
@@ -1383,7 +1393,7 @@ export function wakeAgent(root, agent, pid, { dryRun = false, wins, turn = null,
 	// ITS PROGRAM: what is typed from here is for Claude Code's box, so another program's window gets no key. Delivery at a turn's end is not this.
 	const program = programFor(cfg, agent)
 	if (program !== "claude") {
-		if (program === null && !dryRun) tellProgram(root, cfg, agent)
+		if (program === null && !dryRun) tellProgram(root, cfg, agent, watcher)
 		return { agent, pid, sent: false, program: program || "unreadable", why: program
 			? `not rung: '${agent}' runs on codex ("program" in .comm/config.json), which is not supported yet, so nothing was typed into its window`
 			: `not rung: '${agent}' has a "program" in .comm/config.json that cannot be read, so nothing was typed into its window` }
