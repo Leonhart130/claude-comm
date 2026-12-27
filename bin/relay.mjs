@@ -73,12 +73,13 @@
  *   grown fat is relaunched (launch.mjs), which is the rare path.
  * - **No other session.** It acts on the window its caller is the foreground process of, and on nothing else.
  */
-import { existsSync, readFileSync, writeFileSync, mkdirSync, statSync, readlinkSync, readdirSync, renameSync, appendFileSync, openSync, closeSync, unlinkSync, realpathSync } from "node:fs"
+import { readFileSync, writeFileSync, mkdirSync, statSync, readlinkSync, readdirSync, renameSync, appendFileSync, openSync, closeSync, unlinkSync, realpathSync } from "node:fs"
 import { join, dirname, resolve, basename, relative } from "node:path"
 import { constants as osConstants } from "node:os"
 import { spawnSync, spawn } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import { fileURLToPath } from "node:url"
+import { findRoot, loadConfig } from "./comm.mjs"
 
 // --help: this header's usage lines and NOTHING else - no window, no mail, no write (A92). The field's .comm/README.md is
 // generated from the same lines, so the two cannot disagree (the owner, 2026-10-24: docs every user can trust are current).
@@ -402,7 +403,7 @@ if (ARGV[0] === "--after-turn") {
 	}
 	let held = null, cfgNow = null, freshT = null   // freshT: the new transcript, once the /clear is proved (written to the record with `phase`)
 	const rootOf = dirname(dirname(dirname(statePath)))
-	try { cfgNow = JSON.parse(readFileSync(join(rootOf, ".comm", "config.json"), "utf8")) } catch {}
+	try { cfgNow = loadConfig(rootOf) } catch {}
 	// 🔴 A REFUSAL FROM AN IDLE SESSION REACHES NOBODY INSIDE IT: its turn is over, so no Stop hook will ever read this record.
 	// A field's leader slept nine hours on one (11-08, FINDINGS.md#left-in-the-box). So every refusal also leaves the window.
 	// `ending`: its end is being written. A throw from here on (the owner's line, say) is not a crash of the relay, and must not
@@ -731,7 +732,7 @@ if (ARGV[0] === "--kept") {
 	if (!rec || rec.relayed != null || rec.ended_at || rec.armed_at !== armedAt) process.exit(0)
 	const root = dirname(dirname(dirname(recordPath)))
 	let cfg = null
-	try { cfg = JSON.parse(readFileSync(join(root, ".comm", "config.json"), "utf8")) } catch {}
+	try { cfg = loadConfig(root) } catch {}
 	const agent = basename(recordPath, ".json")
 	const how = rc > 128 ? `was killed by signal ${rc - 128}${SIGNAMES[rc - 128] ? ` (${SIGNAMES[rc - 128]})` : ""}` : `exited ${Number.isFinite(rc) ? rc : "?"} without writing its end`
 	let r = null
@@ -743,7 +744,7 @@ if (ARGV[0] === "--reap") {
 	let root = ARGV[1] || ""
 	try { root = realpathSync(root) } catch { process.exit(0) }
 	let cfg = null
-	try { cfg = JSON.parse(readFileSync(join(root, ".comm", "config.json"), "utf8")) } catch { process.exit(0) }
+	try { cfg = loadConfig(root) } catch { process.exit(0) }
 	const dir = join(root, ".comm", "relay")
 	let names = []
 	try { names = readdirSync(dir).filter((f) => f.endsWith(".json") && !f.endsWith(".due.json")) } catch { process.exit(0) }
@@ -793,12 +794,11 @@ const agent = hit.agent
 if (!agent) die(`the registry entry for session ${me} names no agent - nothing armed`)
 let cwd = null
 try { cwd = readlinkSync(`/proc/${me}/cwd`) } catch {}
-let root = cwd
-while (root && !existsSync(join(root, ".comm", "config.json"))) { const up = dirname(root); root = up === root ? null : up }
+const root = cwd && findRoot(cwd)
 if (!root) die(`no project above this session's folder (${cwd}): no .comm/config.json - nothing armed`)
-let cfg = {}
-try { cfg = JSON.parse(readFileSync(join(root, ".comm", "config.json"), "utf8")) } catch (e) { die(`.comm/config.json does not parse (${e.message}) - nothing armed`) }
-if (!cfg.agents || !(agent in cfg.agents)) die(`'${agent}' is not on the roster in ${join(root, ".comm", "config.json")} - nothing armed`)
+let cfg
+try { cfg = loadConfig(root) } catch (e) { die(`${e.message} - nothing armed`) }
+if (!(agent in cfg.agents)) die(`'${agent}' is not on the roster in ${join(root, ".comm", "config.json")} - nothing armed`)
 const recordPath = join(root, ".comm", "relay", `${agent}.json`)
 const liveWatcher = () => {
 	let rec = null
@@ -889,12 +889,9 @@ const guards = [...all("--guard"), ...confGuards, ...declGuard]
 const cfgFile = join(root, ".comm", "config.json")
 if (!say || !say.trim()) die(`no first prompt for '${agent}': pass --say "<what the fresh session is told first>", or add it once to ${cfgFile}:\n` +
 	`    "relay": {"${agent}": "${agent === (cfg.leader || "leader") ? "hey leader expert" : "<the sentence that resumes this agent's work>"}"}`)
-if (/[\r\n]/.test(say)) die(`the first prompt must be ONE line: a newline typed into the prompt submits it half-way`)
-// Claude Code shows a text over 800 characters typed at once as `[Pasted text #1]` (2.1.325's own code, `S9=800`): the relay could
-// never see its prompt, and refuses one it cannot see (the eleventh review of #hidden-head). Point at a file instead.
-// kitten's send-text reads its text for backslash escapes ("\n" would be typed as a newline and submit it half-way)
-if (say.includes("\\")) die(`the first prompt holds a backslash: kitten's send-text reads it as an escape, so the prompt typed would not be the prompt written - write it without one`)
-if (say.length > 800) die(`the first prompt is ${say.length} characters: over 800, Claude Code collapses it into "[Pasted text]" and the relay cannot see it to press its Enter - write the details in a file and name the file in a short prompt`)
+// loaded here, at the arming alone: the reaper and the keeper start with nobody reading them, and need nothing of it
+const sayBad = (await import("./config.mjs")).sayFault(say)
+if (sayBad) die(sayBad)
 if (!guards.length) die(`no guard: pass --guard "<a command that exits 0 only when your handoff is written>" (repeatable), or add\n` +
 	`    "relay": {"${agent}": {"say": ${JSON.stringify(say)}, "guard": "<cmd>"}}  to ${cfgFile}\n` +
 	`  - or declare the handoff itself there, and the bus checks it: "handoff": {"file": "<it>", "written": 30} (relay-guard.mjs --help).\n` +

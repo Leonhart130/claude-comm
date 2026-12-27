@@ -336,3 +336,5 @@ leader), or move that `.comm/` aside (give it a real folder, and a `.claude`, of
 fails on it, on a `claude-comm-nested:` line boot's rows read (A142); a folder with no stub of its own fails the install
 too. `comm init` auto-discovers any subdirectory containing `.git`; edit
 `.comm/config.json` to trim or rename the roster, then re-run the installer.
+
+After a hand edit of `.comm/config.json`, run `node .comm/bin/config.mjs`: each fault on a line, exit 1 if there is one.

@@ -50,11 +50,12 @@ function sanitizeNote(s) {
 		.trim()
 	return flat.length > MAX_NOTE ? flat.slice(0, MAX_NOTE) + " […truncated]" : flat
 }
+const nameSaid = (x) => String(x).replace(/=[^]+/, "=…").replace(/[\0-\x1f\x7f-\x9f\u2028\u2029]+/g, " ")   // a config's NAME, said: maybe a pasted NAME=<token>
 
 // ── locating the bus ──────────
 // Walk UP from cwd to find `.comm/`. No absolute paths baked anywhere, no
 // dependency on env vars: the project can be moved or cloned and still work.
-function findRoot(start = process.cwd()) {
+export function findRoot(start = process.cwd()) {
 	let dir = resolve(start)
 	for (;;) {
 		if (existsSync(join(dir, ".comm", "config.json"))) return dir
@@ -64,8 +65,15 @@ function findRoot(start = process.cwd()) {
 	}
 }
 
-function loadConfig(root) {
-	return JSON.parse(readFileSync(join(root, ".comm", "config.json"), "utf8"))
+// Throws ONE sentence naming the file and why; watch.mjs records its `code`.
+export function loadConfig(root, f = join(root, ".comm", "config.json")) {
+	try {
+		const c = JSON.parse(readFileSync(f, "utf8")), a = c?.agents
+		if (!a || typeof a !== "object" || Array.isArray(a)) throw new Error('it has no "agents" object')
+		const bad = Object.keys(a).find((k) => typeof a[k] !== "string")
+		if (bad === undefined) return c
+		throw new Error(`in "agents", the folder of '${nameSaid(bad)}' is not a string`)
+	} catch (e) { throw Object.assign(new Error(`${f} cannot be used: ${sanitizeNote(e.message)}`), { code: e.code || (e.name === "SyntaxError" ? "EPARSE" : "ESHAPE") }) }
 }
 
 /**
@@ -165,16 +173,14 @@ function whereItActuallyIs(root, cfg, from, to, ref) {
 	const base = refBase(cfg, from, to)
 	const seen = new Set()
 	const hits = []
-	// The ref AS TYPED, then its bare name, from the root and the sender's own directory (work, 10-24: a typed
-	// subpath that existed from the root was suggested nowhere).
+	// The ref AS TYPED, then its bare name, from the root and the sender's own directory.
 	const mine = cfg.agents[from] ?? "."
 	for (const [label, typed] of [["the project root", String(ref)], [`your own directory ('${from}')`, `${mine}/${ref}`],
 		["the project root", bare], [`your own directory ('${from}')`, `${mine}/${bare}`]]) {
 		const rel = normalize(typed)
 		if (seen.has(rel) || rel.startsWith("..") || isAbsolute(rel) || !existsSync(join(root, rel))) continue
 		seen.add(rel)
-		// FROM THE BASE, the string the sender types (`./review`, review #19 §7), and the shortest: a file inside the
-		// spoke is named from it (work, 10-25: `../da/SPEC.md` resolved, `SPEC.md` is what anyone would type).
+		// FROM THE BASE, the string the sender types, and the shortest: a file inside the spoke is named from it.
 		hits.push(`  found at ${label}: pass  --ref ${relative(resolve(root, base.dir), join(root, rel))}\n`)
 	}
 	return hits.join("")
@@ -219,13 +225,13 @@ function refForRecipient(root, cfg, msg) {
 // ── teams, declared in the config: a link only where declared; one fault and it is NO team, a star, and said. FINDINGS.md#teams ──
 const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k)
 export function teamFaults(cfg) {
-	const t = cfg && cfg.teams, out = []
+	const t = cfg && cfg.teams, out = [], n = nameSaid
 	if (t === undefined) return out
 	if (!t || typeof t !== "object" || Array.isArray(t)) return ['"teams" is not an object']
 	for (const [h, m] of Object.entries(t)) {
-		if (!own(cfg.agents, h) || h === cfg.leader) out.push(`'${h}' cannot lead a team: ${h === cfg.leader ? "the leader already writes to everyone" : "not on the roster"}`)
-		if (!Array.isArray(m) || !m.length) { out.push(`the team of '${h}' is not a list of agents`); continue }
-		for (const a of m) if (typeof a !== "string" || !own(cfg.agents, a) || a === cfg.leader || a === h) out.push(`'${a}' cannot be in the team of '${h}'`)
+		if (!own(cfg.agents, h) || h === cfg.leader) out.push(`'${n(h)}' cannot lead a team: ${h === cfg.leader ? "the leader already writes to everyone" : "not on the roster"}`)
+		if (!Array.isArray(m) || !m.length) { out.push(`the team of '${n(h)}' is not a list of agents`); continue }
+		for (const a of m) if (typeof a !== "string" || !own(cfg.agents, a) || a === cfg.leader || a === h) out.push(`'${n(a)}' cannot be in the team of '${n(h)}'`)
 	}
 	return out
 }
@@ -387,7 +393,7 @@ function renderNudge(root, cfg, msgs, me, quarantined = 0, event = "stop") {
 	const hidden = msgs.length - shown.length
 	const lines = [
 		// Two situations, two sentences: SessionStart once told a session that had just launched its
-		// mail came "while you were working", inviting it to believe it missed something.
+		// mail came "while you were working".
 		event === "session-start"
 			? `[claude-comm] ${msgs.length} message${msgs.length > 1 ? "s" : ""} arrived for '${me}' while this session was not running.`
 			: `[claude-comm] ${msgs.length} message${msgs.length > 1 ? "s" : ""} arrived for '${me}' while you were working.`,
@@ -457,11 +463,9 @@ function stubNotices(argv) {
 	return out
 }
 
-// A RELAY THAT ENDED WITHOUT RELAYING IS SAID, ONCE, at a Stop of the session that armed it. The watcher can only write
-// its record, and a field expert at 300 k then told its leader "the relay follows its course" and sat idle (10-30
-// 22h04: another Stop hook blocked, the turn resumed, the relay cancelled). Matched on the transcript, so a /clear or
-// another session is never told; marked before it is said, and said only if the mark reads back, so it cannot loop.
-// The session the /clear made (`new_transcript`) hears relay.mjs's own `fresh_note`, if the record has one; it wakes nobody.
+// A RELAY THAT ENDED WITHOUT RELAYING IS SAID, ONCE, at a Stop of the session that armed it: matched on the transcript,
+// so no other session is told; said only if its mark reads back, so it cannot loop. The session the /clear made
+// (`new_transcript`) hears relay.mjs's `fresh_note`, if any. FINDINGS.md#bus-notes
 function untoldRelay(root, me, transcript) {
 	const f = join(root, ".comm", "relay", `${me}.json`)
 	let r
@@ -481,6 +485,20 @@ function untoldRelay(root, me, transcript) {
 	}
 }
 
+// SILENT, a config the bus cannot read stops a project's mail. Said at every start; at a stop once per folder and version
+// of the file, the mark written first: none kept, nothing said at a stop, never a loop. FINDINGS.md#config-unread
+const unreadMark = (root, anchor) => join(root, ".comm", "unread-" + encodeURIComponent(relative(root, resolve(anchor))))
+function sayUnread(root, anchor, event, p, why) {
+	const text = `[claude-comm] FROM THE BUS: ${why}. No mail is delivered to anyone in this project until the leader repairs that file; the messages wait on disk, none is lost.`
+	if (event !== "stop") return process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: text } }))
+	if (p.stop_hook_active) return
+	const s = statSync(join(root, ".comm", "config.json")), v = `${s.mtimeMs} ${s.size}`
+	const mark = unreadMark(root, anchor)
+	try { if (readFileSync(mark, "utf8") === v) return } catch {}
+	writeFileSync(mark, v)
+	process.stdout.write(JSON.stringify({ decision: "block", reason: text }))
+}
+
 function hookDeliver(event) {
 	let p = {}
 	try { p = JSON.parse(readStdin()) } catch {}
@@ -492,7 +510,8 @@ function hookDeliver(event) {
 	const anchor = agentRoot || p.cwd || process.cwd()
 	const root = findRoot(anchor)
 	if (!root) process.exit(0)
-	const cfg = loadConfig(root)
+	let cfg
+	try { cfg = loadConfig(root) } catch (e) { return sayUnread(root, anchor, event, p, e.message) }
 	const me = whoami(root, cfg, anchor)
 	if (!me) process.exit(0)
 	// Where the name came from, not merely what it is — see drain(). Test the
@@ -514,19 +533,17 @@ function hookDeliver(event) {
 	// count bounds it, and a count that cannot be read exits as before. FINDINGS.md#stop-continuation
 	const chainFile = join(root, ".comm", "stop", `${me}.json`)
 	let chain = 1
-	if (event === "stop" && p.stop_hook_active) {
+	// Held for a config repaired since (its mark goes): this end counts as a first stop.
+	if (event === "stop" && p.stop_hook_active) try { rmSync(unreadMark(root, anchor)) } catch {
 		let c = null
 		try { c = JSON.parse(readFileSync(chainFile, "utf8")) } catch {}
 		if (!c || !p.transcript_path || c.t !== p.transcript_path || !(c.n <= STOP_CHAIN)) process.exit(0)
 		chain = c.n + 1
 	}
 
-	// ORDER MATTERS: render FIRST, drain only once a nudge exists. Swap these and
-	// a render exception destroys the message while the hook still exits 0 — a
-	// lost round report the log calls delivered. FINDINGS.md#A10
+	// RENDER FIRST, then drain: swapped, a render exception destroys the message while the hook still exits 0. FINDINGS.md#A10
 	const reason = renderNudge(root, cfg, msgs, me, quarantined, event)
-	// ONLY WHAT WAS SHOWN. Draining all of them acknowledged 92 of 100 messages nobody saw, and sent
-	// the reader to an inbox it had just emptied (load test, 2026-09-13). FINDINGS.md#overflow-drained-unseen
+	// ONLY WHAT WAS SHOWN, or unseen mail is acknowledged. FINDINGS.md#overflow-drained-unseen
 	drain(root, me, msgs.slice(0, MAX_RENDER), "hook", idSrc)
 
 	if (event === "stop") {
@@ -581,12 +598,12 @@ function main() {
 		console.error("no .comm/ found above cwd. Run `comm init` at your project root.")
 		process.exit(1)
 	}
-	const cfg = loadConfig(root)
+	let cfg
+	try { cfg = loadConfig(root) } catch (e) { console.error(`✗ ${e.message}`); process.exit(1) }
 	const me = whoami(root, cfg)
 
-	// AN UNKNOWN FLAG REFUSES; --help ACTS ON NOTHING. `dismiss --help` cleared a whole inbox, and so did
-	// `dismiss --idd x`, a typo of --id: firstPositional skipped the flag, found no agent, and the command
-	// acted on everything (atlas field, 2026-09-13). FINDINGS.md#unknown-flag-acts-on-all
+	// AN UNKNOWN FLAG REFUSES; --help ACTS ON NOTHING: `dismiss --idd x`, a typo of --id, cleared a whole
+	// inbox. FINDINGS.md#unknown-flag-acts-on-all
 	const FLAGS = { send: ["--ref", "--note", "--kind", "--from", "--force"], dismiss: ["--id", "--force"], inbox: [],
 		sent: ["--n"], log: ["--n"], who: ["--json", "--all"], whoami: ["--agent-root"] }
 	const VALUED = new Set(["--ref", "--note", "--kind", "--from", "--id", "--n", "--agent-root"])
@@ -628,8 +645,7 @@ function dispatch(root, cfg, me, cmd, rest) {
 		case "send": {
 			let to = firstPositional(rest)
 			if (!to) throw new Error("usage: comm send <to|@asker> --ref <file> [--note <text>] [--kind nudge|done|blocked|fyi]")
-			// Sender identity comes from cwd, not from a flag: `--from` was free
-			// text, so any expert could have signed a message as any other agent.
+			// Sender identity comes from cwd, not from a flag: by a free `--from` any expert could sign as another.
 			// Only the leader may override it (to relay, or to drive a test).
 			const claimed = arg(rest, "from")
 			if (claimed && claimed !== me && me !== cfg.leader) {
@@ -745,10 +761,8 @@ function dispatch(root, cfg, me, cmd, rest) {
 			}
 			break
 		}
-		// Clearing mail must never DESTROY it. `rm` on an inbox is how a real
-		// round report was almost lost during development: the inbox listing is
-		// the only copy until delivery, so dismissal moves-and-logs like a real
-		// delivery instead of unlinking.
+		// Clearing mail must never DESTROY it: the inbox is the only copy until delivery, so a dismissal
+		// moves and logs, as a delivery does.
 		case "dismiss": {
 			const who = rosterAgent(cfg, firstPositional(rest) || me, root)
 			const id = arg(rest, "id")
@@ -769,8 +783,7 @@ function dispatch(root, cfg, me, cmd, rest) {
 			break
 		}
 		case "who": {
-			// The body lives in bin/who.mjs — see its header: A22 went red and A21 forbade
-			// the only remedy A22 names. The seam is liveness, chosen by open item 5.
+			// The body lives in bin/who.mjs: see its header.
 			renderWho(root, cfg, me, rest, { liveAgents, pending })
 			break
 		}

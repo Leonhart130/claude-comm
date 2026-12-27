@@ -35,7 +35,7 @@
  * that turn is answered first, and no two hooks can loop on each other through this one. Every path is silent on an
  * internal error: a broken guard must never break a turn end.
  */
-import { readFileSync, writeFileSync, mkdirSync, openSync, readSync, fstatSync, closeSync, realpathSync } from "node:fs"
+import { readFileSync, writeFileSync, mkdirSync, openSync, readSync, fstatSync, closeSync, realpathSync, existsSync } from "node:fs"
 import { join, dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { spawnSync } from "node:child_process"
@@ -94,16 +94,26 @@ export function armedFor(record, transcript, now = Date.now()) {
 }
 
 /**
- * Who this stub speaks for, cheaply: the one agent whose folder IS the stub's, when no session declares itself; else the
- * bus's own `comm.mjs whoami` (one implementation of identity; the cheap path is its directory rule, for one agent).
- * Run after every tool of an agent with an "at", and by every declared agent's hook while a message is unrecorded, so a spawn is avoided where it can be.
- * null: nobody, or no answer in 5 s - the limit the bus's own `who` is given, 30 times the slowest call measured: a hook must not wait on it. On null the two
+ * Who this stub speaks for, cheaply: the one agent whose folder IS the stub's, when no session declares itself; a declared
+ * name on the roster, when the first .comm/config.json at or above the stub is this project's; else the bus's own
+ * `comm.mjs whoami` (one implementation of identity: a "nobody" is always the bus's word), asked FROM the stub's folder: from a
+ * cwd outside any project it answered nobody, and the two relay readings were silent there.
+ * Run after every tool of an agent with an "at", and by every declared agent's hook while a message is unrecorded, so a spawn is avoided where it can be:
+ * launch.mjs declares every expert it starts, and each of their tool calls started a second Node (12-25: 211 ms of CPU a call, 94 now).
+ * null: nobody, a process that could not start, or no answer in 5 s - the limit the bus's own `who` is given, 30 times the slowest call measured: a hook must not wait on it. On null the two
  * relay readings say nothing for that call, and the ring reading rings and records nothing.
  */
 export function agentOf({ root, cfg, agentRoot, bus }) {
 	const here = Object.keys((cfg && cfg.agents) || {}).filter((a) => resolve(root, cfg.agents[a]) === agentRoot)
-	if (!String(process.env.CLAUDE_COMM_AGENT ?? "").trim() && here.length === 1) return here[0]
-	const w = spawnSync(process.execPath, [bus, "whoami", "--agent-root", agentRoot], { encoding: "utf8", timeout: 5000 })
+	const said = String(process.env.CLAUDE_COMM_AGENT ?? "").trim()
+	if (!said && here.length === 1) return here[0]
+	if (said && Object.prototype.hasOwnProperty.call((cfg && cfg.agents) || {}, said)) {
+		// the bus's findRoot, written a second time: importing the bus here costs 25 ms of CPU a tool call (12-25). A197 allows this copy alone, A199 holds the two alike
+		let d = resolve(agentRoot)
+		while (!existsSync(join(d, ".comm", "config.json")) && dirname(d) !== d) d = dirname(d)
+		if (d === resolve(root)) return said
+	}
+	const w = spawnSync(process.execPath, [bus, "whoami", "--agent-root", agentRoot], { cwd: agentRoot, encoding: "utf8", timeout: 5000 })
 	return w.status === 0 ? String(w.stdout).trim() || null : null
 }
 
@@ -184,9 +194,13 @@ if (isEntry) {
 	}
 	const [agent, transcript] = process.argv.slice(2)
 	if (!agent || !transcript) { process.stderr.write("relay-due: usage: relay-due.mjs <agent> <transcript.jsonl>\n"); process.exit(2) }
-	let root = process.cwd()
-	for (;;) { try { readFileSync(join(root, ".comm", "config.json")); break } catch {} const up = dirname(root); if (up === root) { process.stderr.write("relay-due: no .comm/config.json at or above this folder\n"); process.exit(2) } root = up }
-	const cfg = JSON.parse(readFileSync(join(root, ".comm", "config.json"), "utf8"))
+	// the bus is imported HERE, never at the top: every hook stub imports this file at its tool calls
+	const { findRoot, loadConfig } = await import(new URL("comm.mjs", import.meta.url))
+	const die = (m) => { process.stderr.write(`relay-due: ${m}\n`); process.exit(2) }
+	const root = findRoot()
+	if (!root) die("no .comm/config.json at or above this folder")
+	let cfg
+	try { cfg = loadConfig(root) } catch (e) { die(e.message) }
 	const r = due({ root, cfg, agent, payload: { transcript_path: transcript }, relayBin: join(dirname(fileURLToPath(import.meta.url)), "relay.mjs"), mark: false })
 	const n = notice({ root, cfg, agent, payload: { transcript_path: transcript }, relayBin: join(dirname(fileURLToPath(import.meta.url)), "relay.mjs"), mark: false })
 	console.log(`at the turn's end: ${r.hold ? `would HOLD it:\n  ${r.reason}` : `would not hold: ${r.why}`}\n` +

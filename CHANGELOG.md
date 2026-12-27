@@ -70,6 +70,16 @@ already have.
 
 
 
+## 2026-12-25.3 — bus print `e80ad579bc2c` — 2026-12-25
+
+- **A `.comm/config.json` that cannot be read is said.** One comma too many stopped all the mail of a project, and nothing was printed. Now each session start names the file and why, and each agent's end of turn is held once for each version of the broken file. Repair the file: the mail comes at the end of that same turn.
+- **After any edit of `.comm/config.json`, run `node .comm/bin/config.mjs`** (new): every fault, one a line, or "no fault". A line that ends in `[launch refuses]` (or relay, reopen, watch) stops that tool until it is repaired: for the agent the line names if it names one, the watch for everybody. Any other is only said. `--file <path>` judges another file. Exit 0, 1 (faults), 2 (the file cannot be read).
+- **A typo in any key is said now, with what comes of it**: a key no tool reads, `"relay"` `"at": "250k"` (no threshold at all), an agent who is not on the roster, a `"leader"` that names nobody. The start line, an update and that command say the same list. To keep a comment, begin a key of the outermost level with `//`, `_` or `$` (inside `"relay"`, `"launch"`... it is a fault).
+- **What refused still refuses, with its words less some of what they quoted; nothing that was only said refuses now.**
+- **What an entry holds is not shown, but for a short value where a number, a name, a path, a date or a yes-or-no goes, and, whole, a regex or a name in a list** (`"at" is "250k"`): these lines reach every agent, and a config may hold a token. A line `NAME=<token>` pasted as a key is cut at its `=`. A token that is a key's whole NAME would still be shown: its place is a value under `"env"`.
+- A tool run in a project whose config cannot be read says so in one sentence that names the file, where it died on Node's own error. Not all do yet: `wake.mjs` says only that the bus did not answer, `claim.mjs` says nothing and records its claim as `unnamed`, and the installer ends on Node's stack.
+- **An agent started by `launch.mjs` costs less at each tool call**: its hook started a second Node to learn its own name; it does not any more (211 ms of CPU a call before, 94 after, in a project with a relay `"at"`). RELAY SOON is now said too when the hook runs from a folder outside the project.
+
 ## 2026-12-25.2 — bus print `1b369cbcdc14` — 2026-12-25
 
 - **Five tools are gone: `ledger.mjs`, `restart-signal.mjs`, `restart.mjs`, `handoff.mjs`, `pair.mjs`.** No agent of a project had typed one in 30 days. The update removes them from `.comm/bin/`; a copy whose bytes this installer did not write is left there and named.

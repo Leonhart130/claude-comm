@@ -18,17 +18,14 @@ import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, rea
 import { spawnSync } from "node:child_process"
 import { join, dirname, resolve, relative } from "node:path"
 import { fileURLToPath } from "node:url"
-import { teams, headsOf, teamFaults, leads, askersOf, askerOf, ASKED } from "./comm.mjs"
+import { teams, headsOf, teamFaults, leads, askersOf, askerOf, ASKED, findRoot, loadConfig } from "./comm.mjs"
+import { allFaults } from "./config.mjs"
 import { turnOf } from "./who.mjs"
 import { sessionPid, processState, startTimeOf, bootId } from "./session-registry.mjs"
 
 const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k)
 const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 export { leads, teams, askersOf, teamFaults, headsOf }
-
-// THE TIER's two rules, here because launch.mjs cannot be imported (it runs) and a "reopen" entry is judged against the same ones. A57.
-export const EFFORTS = ["low", "medium", "high", "xhigh", "max"]   // `claude --help`, 2026-09-13
-export const MODEL_RE = /^(opus|sonnet|haiku|fable|claude-[a-z0-9][a-z0-9.-]*)(\[1m\])?$/
 
 /** The sentences for agent `a`: empty when none applies. */
 export function roleOf(cfg, a) {
@@ -128,16 +125,6 @@ export function withdraw(root, cfg, c, agent, { now = Date.now() } = {}) {
 const envOf = (pid) => { try { return readFileSync(`/proc/${pid}/environ`, "utf8").split("\0") } catch { return [] } }
 export const turnNow = (pid) => turnOf(pid, envOf(pid))
 
-// ── THE CAPS: refused with the numbers, in the file that opens windows ────────────────────────────────────────
-const CAP_KEYS = ["working", "availableMb", "windows"]
-export function capFaults(cfg) {
-	const c = cfg && cfg.caps
-	if (c === undefined) return []
-	if (!c || typeof c !== "object" || Array.isArray(c)) return ['"caps" is not an object']
-	const out = Object.keys(c).filter((k) => !CAP_KEYS.includes(k)).map((k) => `"caps" has ${JSON.stringify(k)}: only ${CAP_KEYS.join(", ")} are read, and a misspelt one would launch without it`)
-	for (const k of CAP_KEYS) if (own(c, k) && !(Number.isFinite(c[k]) && c[k] > 0)) out.push(`"caps" "${k}" must be a number above 0, it is ${JSON.stringify(c[k])}`)
-	return out
-}
 /** MemAvailable, the machine's: every window of every project is already in it. Null when it cannot be read. */
 export function availableMb() {
 	try { const m = readFileSync("/proc/meminfo", "utf8").match(/^MemAvailable:\s+(\d+) kB/m); return m ? Math.floor(Number(m[1]) / 1024) : null } catch { return null }
@@ -286,77 +273,6 @@ export function takeLock(path, { waitMs = 30_000 } = {}) {
 	}
 }
 
-// ── "reopen" ───────────────────────────────────────────────────────────────────────────────────────────────────
-const REOPEN_TIMES = ["startMs", "settleMs", "retryMs", "tellMs", "lockMs"]
-/** A typo in the timing changes a delay, not who opens: its default holds, so it is said and refuses nobody. */
-function timingFaults(cfg) {
-	const tm = cfg && cfg.reopenTiming
-	if (tm === undefined) return []
-	if (!tm || typeof tm !== "object" || Array.isArray(tm)) return ['"reopenTiming" is not an object']
-	return Object.entries(tm).filter(([k, v]) => !REOPEN_TIMES.includes(k) || !(Number.isFinite(v) && v >= 0)).map(([k]) => `"reopenTiming" "${k}": only ${REOPEN_TIMES.join(", ")} are read, each a number of ms`)
-}
-/** Why this declaration cannot open `agent`, or nothing. A misspelt one found at night is a Monday lost, so it is also said at every start. */
-export function reopenFaults(cfg, only = null) {
-	const r = cfg && cfg.reopen
-	if (r === undefined) return []
-	if (!r || typeof r !== "object" || Array.isArray(r)) return ['"reopen" is not an object']
-	const out = []
-	// 🔴 NO BOUND, NO REOPENING: 8 closed chiefs with mail in one hook opened 8 windows (a reviewer's fixture), the very night letter 49 promised against.
-	// `working` alone does not bound it: a chief that has read its mail and gone idle does not count as working, and holds its memory all the same.
-	const c = cfg.caps
-	if (!c || typeof c !== "object" || !(own(c, "windows") || own(c, "availableMb"))) out.push(`"reopen" needs "caps" with "windows" or "availableMb": without a bound, one night's mail could fill the machine`)
-	// `only`: a typo in one entry costs that agent, not the Monday of the others
-	for (const [a, d] of Object.entries(r).filter(([k]) => only === null || k === only)) {
-		const at = `"reopen" "${a}"`
-		if (!own(cfg.agents, a)) { out.push(`${at}: not on the roster`); continue }
-		if (!d || typeof d !== "object" || Array.isArray(d)) { out.push(`${at} is not {"model", "effort", "say"}`); continue }
-		const extra = Object.keys(d).filter((k) => !["model", "effort", "say", "gatherMs", "now"].includes(k))
-		if (extra.length) out.push(`${at} has ${extra.map((k) => JSON.stringify(k)).join(", ")}: only "model", "effort", "say", "gatherMs" and "now" are read`)
-		if (typeof d.model !== "string" || !MODEL_RE.test(d.model)) out.push(`${at} "model" is not a model name: ${JSON.stringify(d.model)}`)
-		if (!EFFORTS.includes(d.effort)) out.push(`${at} "effort" is not ${EFFORTS.join(" | ")}: ${JSON.stringify(d.effort)}`)
-		if (typeof d.say !== "string" || !d.say.trim() || d.say.startsWith("-") || /[\0-\x1f]/.test(d.say)) out.push(`${at} "say" must be one line of text not beginning with "-" (claude would read it as a flag)`)
-	}
-	return out
-}
-/**
- * THE GATHER (work's 115, 11-29): `"gatherMs"` holds a reopening until the OLDEST mail that asks has that age, so what comes meanwhile falls in
- * the same opening (one costs ~44 k tokens at work, 6 sessions); a mail of a kind in `"now"` (default `["blocked"]`: a blocking that waits is never
- * wanted) opens at once and takes the rest with it. Like the timing, a typo changes a delay, not who opens: its default holds, it is said, and it
- * refuses nobody. UNDER A USAGE THRESHOLD a reopening needs a reading under 30 min old, and the expert whose `done` started the gather has often
- * stopped right after it: a 30-min gather is then refused at its end, at night, by its own design. So 20 min at most there, said (work, its 121).
- */
-// AN HOUR AT MOST, a whole number of ms: a gather is a burst's, and a zero too many (12000000) held mail 3 h 20 in silence; 8.64e15 crashed the run
-// after it had armed, 1e300 cost every reopening a refused systemd-run (both reviews). comm.mjs's send line copies these two tests (A22 has no room
-// for a shared one, and the bus imports nothing of this file's): A132 runs both on the same configs.
-const ASKING = ["nudge", "done", "blocked"], GATHER_MAX_UNDER_USAGE = 20 * 60_000, GATHER_MAX = 60 * 60_000
-// usage.mjs's thresholdsFor, RE-DERIVED: imported, it broke launch.mjs in every bus copied file by file without usage.mjs (5 arms,
-// A46 A50 A53 A57 A106: ERR_MODULE_NOT_FOUND, measured 11-29). A132 holds this to its cases: the project's, its own, another's, none.
-const thresholded = (u, a) => !!u && typeof u === "object" && ["week", "session"].some((k) => Number.isFinite(((u.agents && typeof u.agents === "object" && u.agents[a]) || {})[k]) || Number.isFinite(u[k]))
-export function gatherOf(cfg, agent) {
-	const d = cfg && cfg.reopen && typeof cfg.reopen === "object" && own(cfg.reopen, agent) ? cfg.reopen[agent] : null
-	const at = `"reopen" "${agent}"`, said = []
-	let ms = 0, now = ["blocked"]
-	if (d && typeof d === "object" && own(d, "gatherMs")) {
-		if (Number.isInteger(d.gatherMs) && d.gatherMs >= 0 && d.gatherMs <= GATHER_MAX) ms = d.gatherMs
-		else said.push(`${at} "gatherMs" must be a whole number of ms up to ${GATHER_MAX} (1 h), it is ${JSON.stringify(d.gatherMs)}: it opens at once`)
-	}
-	// a bad entry drops itself, not the good ones beside it: ["nudge", "fyi"] gathered the nudge while comm send said it opened at once (both reviews)
-	if (d && typeof d === "object" && own(d, "now")) {
-		const bad = Array.isArray(d.now) ? d.now.filter((k) => !ASKING.includes(k)) : null
-		// ...and a list a typo EMPTIED is the default's, not none: ["Blocked"] gathered a blocked for the whole gather (round 2 F4). [] stays [].
-		const good = bad ? d.now.filter((k) => ASKING.includes(k)) : null, emptied = !!bad && bad.length > 0 && !good.length
-		if (bad && bad.length) said.push(`${at} "now" holds ${bad.map((k) => JSON.stringify(k)).join(", ")}, which ${bad.length > 1 ? "are" : "is"} not ${ASKING.map((k) => JSON.stringify(k)).join(", ")}: dropped, ${emptied ? 'and with none left ["blocked"] holds' : "the rest holds"}`)
-		if (bad && !emptied) now = good
-		if (!bad) said.push(`${at} "now" must be a list of ${ASKING.map((k) => JSON.stringify(k)).join(", ")}, it is ${JSON.stringify(d.now)}: ["blocked"] holds`)
-	}
-	const usage = thresholded(cfg.usage, agent)
-	if (ms > GATHER_MAX_UNDER_USAGE && usage) {
-		said.push(`${at} "gatherMs" is ${Math.round(ms / 60_000)} min and '${agent}' has a usage threshold: a reopening needs a reading under 30 min old, so it gathers ${GATHER_MAX_UNDER_USAGE / 60_000} min at most, and ends before the reading is that old`)
-		ms = GATHER_MAX_UNDER_USAGE
-	}
-	return { ms, now, said, usage }
-}
-const gatherFaults = (cfg) => cfg && cfg.reopen && typeof cfg.reopen === "object" && !Array.isArray(cfg.reopen) ? Object.keys(cfg.reopen).flatMap((a) => gatherOf(cfg, a).said) : []
 /** Every message waiting for `agent` that asks something, oldest first: an `fyi` asks nothing, and a boot is the price of a reopening. Null when the box cannot be read. */
 export function asksFor(root, agent) {
 	const dir = join(root, ".comm", "inbox", agent)
@@ -368,39 +284,6 @@ export function asksFor(root, agent) {
 	}
 	return out.sort((a, b) => (a.ts < b.ts ? -1 : 1))
 }
-/**
- * A threshold that refuses and cannot be read would open the window in silence, as a misspelt cap would. And one no session here feeds refuses for want of a reading: said, not discovered.
- * `only`: what stops THIS agent, as reopenFaults. A typo in another's entry costs that agent; a retired name on the list costs nobody, and is only said (review, 11-09).
- */
-const USAGE_KEYS = ["week", "session", "agents", "statusLine", "refuse"], USAGE_WINDOWS = ["week", "session"]
-export function usageFaults(cfg, only = null) {
-	const u = cfg && cfg.usage
-	if (u === undefined) return []
-	if (!u || typeof u !== "object" || Array.isArray(u)) return ['"usage" is not an object']
-	const out = Object.keys(u).filter((k) => !USAGE_KEYS.includes(k)).map((k) => `"usage" has ${JSON.stringify(k)}: only ${USAGE_KEYS.join(", ")} are read`)
-	let any = false
-	const windows = (where, o, mine = true) => { for (const k of USAGE_WINDOWS) if (own(o, k)) { if (Number.isFinite(o[k])) any = true; else if (mine) out.push(`${where} "${k}" must be a number, it is ${JSON.stringify(o[k])}`) } }
-	windows('"usage"', u)
-	if (own(u, "agents")) {
-		if (!u.agents || typeof u.agents !== "object" || Array.isArray(u.agents)) out.push('"usage" "agents" is not an object')
-		else for (const [a, o] of Object.entries(u.agents)) {
-			const mine = only === null || a === only
-			if (!own(cfg.agents, a)) { if (only === null) out.push(`"usage" "agents" names '${a}', who is not on this project's roster`) }
-			else if (!o || typeof o !== "object" || Array.isArray(o)) { if (mine) out.push(`"usage" "agents" "${a}" is not an object`) }
-			else {
-				if (mine) out.push(...Object.keys(o).filter((k) => !USAGE_WINDOWS.includes(k)).map((k) => `"usage" "agents" "${a}" has ${JSON.stringify(k)}: only ${USAGE_WINDOWS.join(", ")} are read`))
-				windows(`"usage" "agents" "${a}"`, o, mine)
-			}
-		}
-	}
-	if (own(u, "refuse") && typeof u.refuse !== "boolean") out.push(`"usage" "refuse" must be true or false, it is ${JSON.stringify(u.refuse)}`)
-	if (u.refuse === true && !any) out.push('"usage" "refuse" with no threshold refuses nothing')
-	if (any && u.statusLine !== true && (u.refuse === true || cfg.reopen)) out.push(`"usage" has thresholds that refuse and no "statusLine": true: no session here writes a reading, so they refuse for want of one`)
-	return out
-}
-/** What is wrong with this project's "caps", "reopen" and "usage", for the start message, the installer and boot. */
-export const configFaults = (cfg) => [...capFaults(cfg), ...reopenFaults(cfg), ...timingFaults(cfg), ...gatherFaults(cfg), ...usageFaults(cfg)]
-
 // ── THE BOARD ──────────────────────────────────────────────────────────────────────────────────────────────────
 const when = (iso) => { const d = new Date(iso); if (isNaN(d)) return String(iso); const p = (n) => String(n).padStart(2, "0"); return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}` }
 function stateWord(state, a) {
@@ -494,15 +377,14 @@ if (isEntry) {
 	const refused = refusal("team", process.argv.slice(2), { known: KNOWN, valued: VALUED })
 	if (refused) { process.stderr.write(refused); process.exit(2) }
 	const i = process.argv.indexOf("--agent-root"), at = resolve(i > 0 && process.argv[i + 1] ? process.argv[i + 1] : process.cwd())
-	// --withdraw is asked for by a caller who waits for its answer: no project, or a config unread, is said, never a silent exit 0 (form E)
+	// --withdraw and --board are asked for by a caller who waits for an answer: no project, or a config unread, is said, never a silent exit 0 (form E)
 	const W = process.argv.indexOf("--withdraw")
-	const quiet = (why) => { if (W < 0) process.exit(0); console.error(`team: nothing withdrawn - ${why}`); process.exit(2) }
-	let root = at
-	while (!existsSync(join(root, ".comm", "config.json"))) { const up = dirname(root); if (up === root) quiet(`no .comm/config.json in ${at} or above it`); root = up }
+	const quiet = (why) => { const b = process.argv.includes("--board"); if (W < 0 && !b) process.exit(0); console.error(`team: ${b ? "no board" : "nothing withdrawn"} - ${why}`); process.exit(2) }
+	const root = findRoot(at)
+	if (!root) quiet(`no .comm/config.json in ${at} or above it`)
 	let cfg
-	try { cfg = JSON.parse(readFileSync(join(root, ".comm", "config.json"), "utf8")) } catch (e) { quiet(`${join(root, ".comm", "config.json")} could not be read (${e.code || e.message})`) }
+	try { cfg = loadConfig(root) } catch (e) { quiet(e.message) }
 	if (W > 0) {
-		if (!cfg || typeof cfg !== "object" || !cfg.agents || typeof cfg.agents !== "object") quiet(`${join(root, ".comm", "config.json")} has no "agents"`)
 		const agent = process.argv[W + 1]
 		if (!agent || agent.startsWith("--")) { console.error("usage: node .comm/bin/team.mjs --withdraw <agent>   the request you opened on <agent>, yours only"); process.exit(2) }
 		const r = withdraw(root, cfg, callerOf(liveState(root)), agent)
@@ -517,10 +399,8 @@ if (isEntry) {
 		console.log(board(root, cfg, !c.session ? "a person at a shell" : c.nested ? "a sub-session" : c.agent || "a session off the roster"))
 		process.exit(0)
 	}
-	const f = teamFaults(cfg)
-	if (f.length) console.log(`"teams" is IGNORED, so this project is a star: ${f.join("; ")}`)
 	const line = roleOf(cfg, whoami())
 	if (line) console.log(line)
-	const bad = configFaults(cfg)
+	const bad = allFaults(cfg).map((x) => x.says)
 	if (bad.length) console.log(`⚠ .comm/config.json: ${bad.join("; ")}`)
 }

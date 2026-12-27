@@ -27,9 +27,8 @@ import { randomBytes, createHash } from "node:crypto"
 import { spawnSync } from "node:child_process"
 import { oursStatus, thresholdsFor, feeds } from "./bin/usage.mjs"
 import { thresholdOf } from "./bin/relay-due.mjs"
-import { faults as handoffFaults } from "./bin/relay-guard.mjs"
-import { teamFaults } from "./bin/comm.mjs"
-import { configFaults } from "./bin/team.mjs"
+import { allFaults } from "./bin/config.mjs"
+import { findRoot } from "./bin/comm.mjs"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 // THE ARGUMENTS (review root-spelling-1 N10; review flag-root-1 B1, S1-S3; CHECK-fix1 CS1, CS3, CN4). The root USED to be argv[2] whatever
@@ -270,7 +269,7 @@ if (process.argv[2] === "post-tool") {
 		let fresh = waiting.filter((n) => first ? young(n) : !seen || !seen.has(n))
 		// NEVER THE SESSION'S OWN INBOX, neither rung for nor recorded: wake skips the session that runs it, so its own look
 		// rings nobody and would use the message up (a sub-agent of an idle agent, calling a tool before the sender's hook).
-		// Accepted price (#looked-mark): a declared agent starts \`whoami\` at each call while its own message is unrecorded, until another agent's hook or its turn end.
+		// Accepted price (#looked-mark): where agentOf must ask the bus (two undeclared agents of one folder, say), \`whoami\` starts at each call while a message is unrecorded, until another agent's hook or the turn end.
 		// Who it is: relay-due's agentOf. Off the bus: nobody, it rings and records all. Two agents of one folder: the one
 		// the session declares, else the bus's first, which its mail goes to as well. Not known: it rings and records nothing.
 		let own = null, known = true
@@ -486,7 +485,7 @@ try {
 		if (teamLine.length > ${TEAM_LINE_MAX}) {
 			const tm = relative(agentRoot, join(projectRoot, ".comm", "bin", "team.mjs"))
 			const k = Math.max(teamLine.lastIndexOf(", ", ${TEAM_LINE_MAX}), teamLine.lastIndexOf(" ", ${TEAM_LINE_MAX}), ${TEAM_LINE_MAX} / 2)
-			// no space between half the bound and the bound (a value team.mjs echoes): the cut falls at the half, maybe inside a pair
+			// no space between half the bound and the bound (a key team.mjs echoes): the cut falls at the half, maybe inside a pair
 			const kept = pairCut(teamLine, k)
 			teamLine = kept + \` … (cut: \${kept.length} of \${teamLine.length} characters - all of it: node \${tm} --agent-root .)\`
 		}
@@ -776,7 +775,7 @@ try {
 		shownCtx = out
 		// WHAT WAS SHOWN IS A POSITION (round 4, F1). The search above keeps a prefix of sent and the loop pops its end, so the
 		// notices kept are always sent's first keep.length: notice i was shown exactly when i < keep.length. Round 3 searched their
-		// TEXT, and a kept notice can carry a deferred one's - team.mjs echoes a config value in the introduction, kept last (A140).
+		// TEXT, and a kept notice can carry a deferred one's - team.mjs echoes a config key in the introduction, kept last (A140).
 		// Round 2 searched the whole string, mail included (A139 (i)).
 		shown = keep.length
 		if (out !== ctx) handed = JSON.stringify({ ...j, hookSpecificOutput: { ...hs, additionalContext: out } })
@@ -922,7 +921,7 @@ const GITIGNORE_BLOCK = "# claude-comm live state (regenerate with install.mjs)\
 // drifted - wake.mjs documented none of its user flags, `who --all` and `comm log` were nowhere. So this section is
 // BUILT, at every install, from each tool's own usage lines (what its --help prints) and from `comm help`, read from
 // the very files written beside it: it cannot describe a version other than the one installed. A92 gates both ends.
-const CLI_TOOLS = ["launch", "close", "reopen", "relay", "relay-due", "relay-guard", "wake", "claim", "team", "usage", "watch"]
+const CLI_TOOLS = ["launch", "close", "reopen", "relay", "relay-due", "relay-guard", "wake", "claim", "team", "usage", "watch", "config"]
 const usageLines = (src) => src.split("\n").filter((l) => /^ \*\s{2,}node \S*bin\/[\w-]+\.mjs/.test(l))
 	.map((l) => l.replace(/^ \*\s+/, "").replace(/^node (\.comm\/)?bin\//, "node .comm/bin/"))
 // A SETTING IS DOCUMENTED WHERE IT IS READ (work 10-31: a project could learn that thresholds exist only from a CHANGELOG
@@ -946,7 +945,8 @@ function REFERENCE(here) {
 		"One JSON file at the project root. Two keys make the project, and the installer writes them: `\"leader\"`, the",
 		"leader's name, and `\"agents\"`, each agent's name to its folder from the root (`install.mjs <root> --add-agent",
 		"<name>=<dir>` adds one). Every other key is read by ONE tool, which documents it in its own header - listed here",
-		"from that code. A key no tool reads is ignored. Each is read when it is used, so most take effect without an install;",
+		"from that code. A key no tool reads does nothing, and is said at each start; at the top, one that begins with `//` or `_`",
+		"is a comment, and is not. Each is read when it is used, so most take effect without an install;",
 		"the ones that change `.claude/settings.json` say \"re-run install.mjs\".", "",
 		...CLI_TOOLS.flatMap((t) => { const ls = settingLines(readFileSync(join(here, "bin", `${t}.mjs`), "utf8")); return ls.length ? [`**${t}**`, "", "```", ...ls, "```", ""] : [] })].join("\n")
 }
@@ -1304,7 +1304,7 @@ function write(path, content, results) {
  * bus whose print no longer matches its top note is REPORTED as exactly that: changed, with
  * nothing said about it. `--release "<label>"` stamps a new entry with the current print.
  */
-const BUS_FILES = ["comm.mjs", "session-registry.mjs", "wake.mjs", "claim.mjs", "launch.mjs", "close.mjs", "who.mjs", "usage.mjs", "relay.mjs", "relay-due.mjs", "relay-guard.mjs", "team.mjs", "reopen.mjs", "watch.mjs"]
+const BUS_FILES = ["comm.mjs", "session-registry.mjs", "wake.mjs", "claim.mjs", "launch.mjs", "close.mjs", "who.mjs", "usage.mjs", "relay.mjs", "relay-due.mjs", "relay-guard.mjs", "config.mjs", "team.mjs", "reopen.mjs", "watch.mjs"]
 const CHANGELOG = join(HERE, "CHANGELOG.md")
 function busPrint() {
 	const h = createHash("sha256")
@@ -1416,8 +1416,7 @@ if (!existsSync(cfgPath)) {
 	// Both spellings are walked (CHECK-fix2 CS2-2): a root given through a LINK to an agent's folder has no project above its lexical
 	// path, and its init line, followed, made `.comm` in the real folder - a nested bus - so the real path's ancestors are walked too,
 	// lexical-or-canonical as --add-agent's containment. A root that does not exist says so (CN-1), before the project it would be in.
-	const ownerAbove = (start) => { for (let up = dirname(start); ; up = dirname(up)) { if (existsSync(join(up, ".comm", "config.json"))) return up; if (dirname(up) === up) return null } }
-	const owner = ownerAbove(ROOT) || (FILE_ROOT !== ROOT ? ownerAbove(FILE_ROOT) : null)
+	const owner = findRoot(dirname(ROOT)) || (FILE_ROOT !== ROOT ? findRoot(dirname(FILE_ROOT)) : null)
 	if (owner) {
 		const gone = !existsSync(ROOT)
 		console.error(`✗ no .comm/config.json at ${ROOT}: ${gone ? `it does not exist, and would be inside the project at ${owner}` : `it is inside the project at ${owner}`}, and install works on a project's root\n` +
@@ -1639,6 +1638,7 @@ function SKILL(ids, agentRoot) {
 		`| \`${C} who\` | the roster, who is running, who has mail waiting |`,
 		`| \`${C} inbox\` | what waits for you (a peek) |`,
 		`| \`${C} sent\` | what you sent, and whether it landed |`,
+		`| \`node ${B}/config.mjs\` | after a hand edit of \`.comm/config.json\`: every fault in it, one a line |`,
 		`| \`${C} dismiss ${id} --id <id>\` | acknowledge one message |`,
 		`| \`node ${B}/claim.mjs take port:5173 --purpose "vite dev server" [--pid <pid>]\` · \`list\` · \`release <resource>\` | before using a port or any shared machine resource: two agents in one tree otherwise take the same one, and each reads the clash as a broken test |`,
 		"")
@@ -2058,17 +2058,8 @@ if (CHECK) {
 	console.log(`  agents:  ${Object.keys(cfg.agents).join(", ")}`)
 	console.log(`  wrote:   ${results.wrote.length} file(s)${results.ok.length ? `  (${results.ok.length} already current)` : ""}`)
 	if (current) console.log(`  version: ${label}  (print ${print})`)
-	// A DECLARED HANDOFF THAT CANNOT BE CHECKED is said NOW, not at 150 k when its relay refuses on it (relay-guard.mjs).
-	for (const [a, c] of Object.entries(cfg.relay || {})) {
-		const d = c && typeof c === "object" && !Array.isArray(c) ? c.handoff : undefined
-		const f = d === undefined ? [] : handoffFaults(d)
-		if (f.length) console.log(`  ⚠ "relay" "${a}" "handoff" cannot be checked, so that agent's relay will refuse: ${f.join("; ")}`)
-	}
-	// ONE FAULT IN "teams" IS NO TEAM: said now, not when a chief's send is refused.
-	const tf = teamFaults(cfg)
-	if (tf.length) console.log(`  ⚠ "teams" is IGNORED until it is fixed, so this project stays a star: ${tf.join("; ")}`)
-	const cf = configFaults(cfg)
-	if (cf.length) console.log(`  ⚠ .comm/config.json: ${cf.join("; ")}`)
+	// WHAT config.mjs's TABLE SAYS. A declared handoff that cannot be checked is said NOW, not at 150 k when its relay refuses on it.
+	for (const f of allFaults(cfg)) console.log(`  ⚠ .comm/config.json: ${f.says}`)
 
 	// THE PATCH NOTES: every entry newer than what this project had, and nothing else. A
 	// changelog dumped in full at every install is a changelog nobody reads.

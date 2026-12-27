@@ -47,6 +47,8 @@ import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { homedir } from "node:os"
 import { createHash } from "node:crypto"
+import { findRoot, loadConfig } from "./comm.mjs"
+import { usageFaults, gatherOf } from "./config.mjs"
 
 if (process.argv.includes("--help")) {
 	console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").filter((l) => /^ \*\s{2,}node \S*bin\/[\w-]+\.mjs/.test(l))
@@ -88,14 +90,16 @@ if (!agent || agent.startsWith("--")) { console.error("usage: reopen.mjs <agent>
 let root = resolve(opt("--root") || process.cwd())
 // A UNIT'S ROOT IS EXACT: armed with its project's physical path. That project gone, the walk up below acted on an ancestor's .comm (round 4, by reading).
 if (UNIT && !existsSync(join(root, ".comm", "config.json"))) { console.log(`reopen ${agent}: its project at ${root} is gone: nothing to do`); process.exit(0) }
-while (!existsSync(join(root, ".comm", "config.json"))) { const up = dirname(root); if (up === root) { console.error("reopen: no .comm/ found"); process.exit(2) } root = up }
+root = findRoot(root)
+if (!root) { console.error("reopen: no .comm/ found"); process.exit(2) }
 const say = (what) => { console.log(`reopen ${agent}: ${what}`) }
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const team = await import(new URL("team.mjs", import.meta.url))
 const wake = await import(new URL("wake.mjs", import.meta.url))
 const { lookup } = await import(new URL("session-registry.mjs", import.meta.url))
-const cfg = JSON.parse(readFileSync(join(root, ".comm", "config.json"), "utf8"))
+let cfg
+try { cfg = loadConfig(root) } catch (e) { console.error(`reopen: ${e.message}`); process.exit(2) }
 const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k)
 if (!own(cfg.agents, agent) || !own(cfg.reopen, agent)) { say(`not declared in "reopen": nothing to do`); process.exit(0) }
 
@@ -103,7 +107,7 @@ const usage = cfg.usage ? await import(new URL("usage.mjs", import.meta.url)) : 
 const usageNow = () => usage ? usage.gate(cfg, agent) : { ok: true, line: "" }
 // Said whatever else is true, mail or no mail, running or not: a project lowers a threshold, looks, and has its witness (work's letter 57).
 if (dryRun) {
-	const faults = team.usageFaults(cfg, agent), u = usageNow()
+	const faults = usageFaults(cfg, agent), u = usageNow()
 	if (faults.length || !u.ok) { say(`would be refused: ${faults.length ? faults.join("; ") : u.why}`); process.exit(0) }
 	if (u.line) say(`usage: ${u.line}`)
 }
@@ -451,7 +455,7 @@ function anyKitty() {
 function hhmm(t) { const d = new Date(t); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` }
 
 /**
- * THE GATHER (work's 115; team.mjs gatherOf). Until the oldest mail that asks has `gatherMs`, nothing opens, and the end is a SYSTEMD --USER TIMER's:
+ * THE GATHER (work's 115; config.mjs gatherOf). Until the oldest mail that asks has `gatherMs`, nothing opens, and the end is a SYSTEMD --USER TIMER's:
  * at night nobody's hook comes. Measured 11-29 before building (`FINDINGS.md#reopen-gather`): it holds no process while it waits (a node waiter
  * is 53 MB); systemd batches timers to the minute, so AccuracySec=1s; and a unit has systemd's PATH, which has neither kitten nor claude - a real
  * timer refused `kitten @ launch failed (ENOENT)`, the same one given this hook's PATH opened a real window whose session started in 889 ms.
@@ -529,7 +533,7 @@ function arm(ms, oldest, again = false, tryTag = "") {
 		process.execPath, fileURLToPath(import.meta.url), agent, "--root", PHYS], { encoding: "utf8", timeout: SYSTEMD_MS })
 	return armed(r, unit, { kitten: !!kit })
 }
-const g = team.gatherOf(cfg, agent), urgent = asks.find((m) => g.now.includes(m.kind))
+const g = gatherOf(cfg, agent), urgent = asks.find((m) => g.now.includes(m.kind))
 // A THRESHOLD THAT REFUSES ALREADY: no gather, the refusal now, while hooks still come (round 3 F3: it gathered 20 min, was refused at its timer, and
 // retried six times before any reset). The same rule as no reading: a gather needs a reading that lets it open.
 const gateNow = g.ms > 0 && !urgent && g.usage ? usageNow() : { ok: true }

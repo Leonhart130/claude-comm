@@ -91,6 +91,7 @@ import { join, dirname, basename } from "node:path"
 import { tmpdir } from "node:os"
 import { fileURLToPath } from "node:url"
 import { spawnSync, spawn } from "node:child_process"
+import { loadConfig } from "./comm.mjs"
 
 const ARGV = process.argv.slice(2)
 const has = (f) => ARGV.includes(f)
@@ -1543,7 +1544,7 @@ export function wakeAgent(root, agent, pid, { dryRun = false, wins, turn = null,
 async function keepTrying(root, agent, lookup) {
 	const bus = join(root, ".comm", "bin", "comm.mjs")
 	let cfg = null
-	try { cfg = JSON.parse(readFileSync(join(root, ".comm", "config.json"), "utf8")) } catch { return }
+	try { cfg = loadConfig(root) } catch { return }
 	const rules = boxRules(cfg), t0 = Date.now()
 	try { mkdirSync(join(root, ".comm", "wake", "trying"), { recursive: true }) } catch {}
 	const c = claimFile(join(root, ".comm", "wake", "trying", `${agent}.json`), `until-rung ${agent}`, rules.maxMs + rules.retryMs + 60_000)
@@ -1623,7 +1624,7 @@ async function main() {
 	const only = opt("--agent", null)
 	// Rule 7 reads the roster itself: `who --json` carries no opt-in. Unreadable means nobody is opted in.
 	let cfg = null
-	try { cfg = JSON.parse(readFileSync(join(root, ".comm", "config.json"), "utf8")) } catch {}
+	try { cfg = loadConfig(root) } catch {}
 	// NEVER RING YOUR OWN SESSION - and "own" is the calling PROCESS's session, found by its ancestry (rule 2), never a
 	// name. This skipped `agent === state.you`, and `you` comes from `who --json` run with cwd = root: the LEADER, for
 	// every caller without CLAUDE_COMM_AGENT. So an expert a person started by hand, or the ring `send` prints, never
