@@ -110,7 +110,7 @@ const isLink = (p) => { try { return lstatSync(p).isSymbolicLink() } catch { ret
 const linkSaid = (p) => `${JSON.stringify(safeRef(p))} is a link: not followed, nothing moved. Remove it, or put a real one there.`
 const refuseLink = (...ps) => { const p = ps.find(isLink); if (p) throw Object.assign(new Error(linkSaid(p)), { code: "ELINK" }) }
 // THE DOOR: a message file or log row is hand-writable; a field passes as below, else as our word. FINDINGS.md#forged-mail
-const isTime = (v) => /^\d{4}-\d\d-\d\dT[\d:.]+(Z|[+-]\d\d:\d\d)$/.test(v) && !isNaN(Date.parse(v))
+const isTime = (v) => /^\d{4}-\d\d-\d\dT[\d:.]{5,18}(Z|[+-]\d\d:\d\d)$/.test(v) && !isNaN(Date.parse(v))
 const DOOR = [[isTime, "(bad time)", "ts", "delivered"], [(v) => /^[\p{L}\p{M}\p{N}._-]{1,64}$/u.test(v), "(bad name)", "from", "to", "to_agent"],
 	[(v) => own(KINDS, v), "unknown kind", "kind"], [() => true, "", "ref", "refPath", "note"]]
 function door(m) {
