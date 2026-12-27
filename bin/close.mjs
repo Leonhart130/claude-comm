@@ -187,7 +187,7 @@ function mailWaiting(root, agent) {
 	const box = spawnSync(process.execPath, [fileURLToPath(new URL("comm.mjs", import.meta.url)), "inbox", agent], { cwd: root, encoding: "utf8", timeout: 5000 })
 	// NOT KNOWING IS NOT "EMPTY". An inbox we could not read is a block of its own.
 	if (box.status !== 0) return `could not read the inbox for '${agent}' (exit ${box.status}) — not the same as empty`
-	if (!/\bempty\b/.test(box.stdout) && /\bpending\b/.test(box.stdout))
+	if (!/^inbox '.*': empty$/m.test(box.stdout) && /\bpending\b/.test(box.stdout))   // its own line: a note may say "empty"
 		return `mail is waiting: ${(box.stdout.match(/^inbox.*$/m) || [""])[0].trim()} — somebody expects this agent to act, and a window that closes on unread mail loses it until the agent is relaunched`
 	return null
 }

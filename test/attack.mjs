@@ -19430,6 +19430,14 @@ const lineKit = (name) => {
 		want("linkAloneStop", stop.status === 0 && stop.said === "" && !w.ls(".comm", "stop") && !w.rows().length, `exit ${stop.status}, ${stop.said}`)
 		want("linkAloneSaid", start.said.includes(said) && box.status === 1 && box.stdout.includes(`⚠ ${said}`) && !/: empty$/m.test(box.stdout) && who.stdout.includes(`⚠ ${said}`), [start.said, box.status, box.stdout, who.stdout].join(" | "))
 	}
+	// close.mjs's `mailWaiting`, as written, on the real bus: the empty box is read from its own line, for a note may say "empty"
+	{
+		const src = readFileSync(join(PKG, "bin", "close.mjs"), "utf8").match(/^function mailWaiting\([\s\S]*?\n\}$/m)[0], w = made()
+		const fn = new Function("spawnSync", `${src.replace('fileURLToPath(new URL("comm.mjs", import.meta.url))', JSON.stringify(join(w.r, ".comm", "bin", "comm.mjs")))}; return mailWaiting`)(spawnSync)
+		const none = fn(w.r, "app"); w.comm("send", "app", "--ref", "R.md", "--note", "the list is empty, or so it says")
+		const one = fn(w.r, "app")
+		want("closeSeesMail", none === null && /^mail is waiting: inbox 'app': 1 pending/.test(one), `${none} | ${one}`)
+	}
 	// relay.mjs's own count of waiting mail, its line as written: a link is not mail (it would refuse every relay). Control: a real message counts
 	{
 		const src = readFileSync(join(PKG, "bin", "relay.mjs"), "utf8").split("\n"), w = made()
