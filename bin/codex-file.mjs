@@ -10,7 +10,7 @@
  * turn    idle | busy | failed | unknown. A line or a file it cannot read is `unknown`, never idle.
  * why     failed: "usage limit" | "error" | "interrupted" | "budget limit". busy: null, "review starting". unknown:
  *         what stopped it. idle: null, "no turn yet", "turn older than the process", "replaced, nothing followed",
- *         "review announced, nothing followed", "before this process: <a failed reason>".
+ *         "before this process: <a failed reason>".
  * tokens  context used, window: context size. Absent is null, never 0; tokensWhy says why tokens is null.
  * usage   null, or { limit (which bucket: look), primary, secondary, at }; a window: null or { percent, reset,
  *         minutes }, percent null once reset is past.
@@ -18,9 +18,10 @@
  * unknown kinds not recognised among the lines read; one after the last turn line makes `unknown`.
  *
  * A review announced with no end of its turn_id after it is starting, even before an older turn's end, for 60 s from
- * the newest of those ends, else from the announcement: a review can be dropped with no end (core/src/tasks/mod.rs:318).
- * The cost: a review whose session takes over 60 s to build reads idle until its start is written. An announcement
- * without a turn_id (optional in the old event, protocol/src/protocol.rs:2331) does not hold against an older end.
+ * the newest of those ends, else from the announcement. Past that it settles nothing: a review can be dropped with no
+ * end (core/src/tasks/mod.rs:318), so what stands above says the turn, which may be one still running.
+ * The cost: a review whose session takes over 60 s to build reads as what stands above until its start is written. An
+ * announcement without a turn_id (optional in the old event, protocol/src/protocol.rs:2331) does not hold against an older end.
  * Not built: an end matches by root alone, so a sub-agent's start under an aborted turn's root reads `failed:
  * interrupted` until that turn ends: whoever reads `failed` looks twice before it tells anyone.
  * A caller looks at fileOf's `why` before it calls readSession, which says "no file yet" for any null path.
@@ -219,11 +220,11 @@ function scan(lines, { now, startedAt, torn, mtime, start, whole, room }) {
 			const stale = startedAt != null && at < startedAt
 			// An older turn that is finishing can write its end AFTER the announcement (tasks/mod.rs:776). The review's
 			// own end repeats the announcement's turn_id (core/src/session/mod.rs:3567, tasks/mod.rs:1033, 1322).
-			// A turn that takes the slot meanwhile drops the review: no end, ever (tasks/mod.rs:318).
+			// A turn that takes the slot meanwhile drops the review: no end, ever (tasks/mod.rs:318). So quiet settles nothing.
 			const quiet = now - (ends[0]?.at ?? at) >= 60_000
 			if (!ends.length) {
-				settle(stale ? ["idle", "turn older than the process"]
-					: quiet ? ["idle", "review announced, nothing followed"] : ["busy", "review starting"], at)
+				if (stale) settle(["idle", "turn older than the process"], at)
+				else if (!quiet) settle(["busy", "review starting"], at)
 			} else if (!stale && !quiet && p.turn_id != null && !ends.some((e) => closes(e.p, { turn_id: p.turn_id }))) {
 				settle(["busy", "review starting"], at)
 			}

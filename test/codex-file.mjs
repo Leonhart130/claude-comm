@@ -123,6 +123,9 @@ const twoLate = () => {
 }
 // Small bounds, the end alone in the last 512 bytes and the live start above one long line.
 const small = (size) => [meta(), started(), started(2, ids("t2")), big(size), done(undefined, 3)]
+// q starts, a review is announced under it and dropped: q goes on
+const output = (s) => line("response_item", { type: "function_call_output" }, s)
+const dropped = (...after) => [meta(), started(), done(), started(2, ids("q")), turnItem("EnteredReviewMode", 3), ...after]
 const usage = (percent, s = 0, limit = "codex") => ({ limit, primary: { percent, reset: at(3600), minutes: 300 }, secondary: null, at: at(s) })
 
 // [name, source, lines, expected, options, raw text]
@@ -251,7 +254,12 @@ const CASES = [
 	["an announcement with no turn_id is read as before", "protocol/src/protocol.rs:2331", [...before, ev("entered_review_mode", {}, 2), done(undefined, 3)], { turn: "idle", at: at(3) }],
 	["that review's own end after them: idle", "core/src/tasks/mod.rs:1033", [...before, turnItem("EnteredReviewMode"), done(undefined, 3), done(undefined, 4, ids("p1"))], { turn: "idle", at: at(4) }],
 	["a review announced 59 s ago: still starting", "core/src/session/review.rs:168", [...before, done(), turnItem("EnteredReviewMode")], { turn: "busy", why: "review starting" }, { now: at(61) }],
-	["60 s ago and nothing since: idle", "core/src/tasks/mod.rs:318", [...before, done(), turnItem("EnteredReviewMode")], { turn: "idle", why: "review announced, nothing followed", at: at(2) }, { now: at(62) }],
+	["60 s ago and nothing since: idle", "core/src/tasks/mod.rs:318", [...before, done(), turnItem("EnteredReviewMode")], { turn: "idle", why: null, at: at(1) }, { now: at(62) }],
+	// a review announced while q runs, and dropped: what stands above it says the turn (REVIEW-29 S1)
+	["under q, 59 s after a review's announcement: busy", "core/src/tasks/mod.rs:318", dropped(), { turn: "busy", why: "review starting", at: at(3) }, { now: at(62) }],
+	["at 61 s, still writing: busy", "core/src/tasks/mod.rs:318", dropped(output(63)), { turn: "busy", why: null, at: at(2) }, { now: at(64) }],
+	["at 10 min, q's last line 1 s old: busy", "core/src/tasks/mod.rs:318", dropped(output(602)), { turn: "busy", why: null, at: at(2) }, { now: at(603) }],
+	["and once q ends: idle", "core/src/tasks/mod.rs:318", dropped(output(602), done(undefined, 603, ids("q"))), { turn: "idle", why: null, at: at(603) }, { now: at(700) }],
 	["59 s after the newest waiting end: still starting", "core/src/session/review.rs:168", [...before, turnItem("EnteredReviewMode"), done(undefined, 5, ids("t9")), done(undefined, 30)], { turn: "busy", why: "review starting" }, { now: at(89) }],
 	["60 s after it: the end is judged", "core/src/tasks/mod.rs:318", [...before, turnItem("EnteredReviewMode"), done(undefined, 5, ids("t9")), done(undefined, 30)], { turn: "idle", why: null, at: at(30) }, { now: at(90) }],
 	["a usage limit behind a dropped review is said", "core/src/tasks/mod.rs:318", [...before, turnItem("EnteredReviewMode"), done(err("usage_limit_exceeded"), 3)], { turn: "failed", why: "usage limit" }, { now: at(63) }],
@@ -492,7 +500,7 @@ const MUTANTS = [
 	['if (out.turn === null && (p.type === "entered_review_mode"', 'if (false && (p.type === "entered_review_mode"', "a review announced: busy"],
 	['p.type === "entered_review_mode" || (', 'false || (', "the same, in the old history mode"],
 	['p.item?.type === "EnteredReviewMode"', 'p.item', "a review left is not one starting"],
-	['settle(stale ?', 'settle(false ?', "a review announced before the process: idle"],
+	["if (stale) settle(", "if (false) settle(", "a review announced before the process: idle"],
 	// 8
 	["if (t > when) [best, when] = [f, t]", "", "fileOf: a failed revert, the old file written since"],
 	["if (t > when)", "if (t >= when)", "fileOf: the reverted file of an edited prompt"],
@@ -536,7 +544,7 @@ const MUTANTS = [
 	["!ends.some((e) => closes(e.p, { turn_id: p.turn_id }))", "true", "that review's own end after them: idle"],
 	["if (!ends.length) {", "if (false) {", "the same, in the old history mode"],
 	// a dropped review, and the ends around it
-	['quiet ? ["idle"', 'false ? ["idle"', "60 s ago and nothing since: idle"],
+	['else if (!quiet) settle(["busy", "review starting"], at)', 'else settle(quiet ? ["idle", "review announced, nothing followed"] : ["busy", "review starting"], at)', "at 61 s, still writing: busy"],
 	["(ends[0]?.at ?? at) >= 60_000", "(ends[0]?.at ?? at) > 60_000", "60 s ago and nothing since: idle"],
 	["(ends[0]?.at ?? at) >= 60_000", "(ends[0]?.at ?? at) >= 59_000", "a review announced 59 s ago: still starting"],
 	["(ends[0]?.at ?? at)", "at", "59 s after the newest waiting end: still starting"],
