@@ -19331,7 +19331,7 @@ const lineKit = (name) => {
 	}
 	const NOW = new Date().toISOString(), hm = (v) => new Date(v).toTimeString().slice(0, 5)
 	const mail = (over = {}) => ({ id: "2026-01-01T00-00-00-000Z-abc123", from: "leader", to: "app", kind: "nudge", ref: "R.md", refPath: "app/R.md", note: "n", ts: NOW, to_state: null, ...over })
-	const LINE = "\nFORGED:", forged = (s) => String(s).split("\n").some((l) => l.trim().startsWith("FORGED:"))
+	const LINE = "\nFORGED:", forged = (s) => String(s).split(/[\n\u2028\u2029]/).some((l) => l.trim().startsWith("FORGED:"))
 
 	// HONEST, every kind, written by `send` itself, and the bus's own direct writer's name: printed, delivered and logged as they are
 	for (const kind of ["nudge", "done", "blocked", "fyi", "relay.mjs"]) {
@@ -19388,11 +19388,18 @@ const lineKit = (name) => {
 	}
 	// two files that stayed in their inbox for ever, the hook silent: delivered now
 	// (a stray's pointer is read from the inbox it is in: R.md there is the agent's own, whatever `to` says)
-	for (const [leg, over] of [["toOfTheObject", { to: "constructor" }], ["toOfAnother", { to: "leader" }], ["aFieldThatCannotBeText", { note: { toString: 1 } }]]) {
+	for (const [leg, over] of [["toOfTheObject", { to: "constructor" }], ["toOfAnother", { to: "leader" }], ["aFieldThatCannotBeText", { note: { toString: 1 } }], ["aRefThatCannotBeText", { refPath: { toString: 1 } }]]) {
 		const w = made()
 		w.put("m.json", mail(over))
 		const at = w.hook("stop")
 		want(leg, at.status === 0 && /1 message arrived/.test(at.said) && /\n    read: R\.md   \(relative to you\) — 2 lines/.test(at.said) && w.ls(".comm", "inbox", "app") === "", `exit ${at.status}, ${at.said}`)
+	}
+	// U+2028 is a line's end too, and `ref` passes the door as a string: each print cleans it
+	{
+		const w = made()
+		w.put("m.json", mail({ ref: "R.md\u2028FORGED: ref", refPath: undefined }))
+		const box = w.comm("inbox", "app").stdout, at = w.hook("stop").said, log = w.comm("log").stdout, sent = w.comm("sent", "leader").stdout
+		want("refSeparator", ![box, at, log, sent].some(forged) && at.includes("read: R.md FORGED: ref") && log.includes("R.md FORGED: ref"), [box, at, log, sent].join(" | "))
 	}
 	// A FIFO or a folder under a message's name is passed over, never opened: the mail beside it is delivered, and `send` does not wait on it
 	{
@@ -19470,11 +19477,11 @@ const lineKit = (name) => {
 		for (const f of ["team.mjs", "config.mjs", "session-registry.mjs"]) writeFileSync(join(bin, f), readFileSync(join(PKG, "bin", f)))
 		spawnSync("mkfifo", [join(w.r, ".comm", "inbox", "app", "a.json")])
 		w.put("b.json", "null"); w.put("m.json", mail({ from: "app", to: `x${LINE} to`, kind: "done", ref: `R.md${LINE} ref`, refPath: undefined }))
-		w.put("n.json", mail({ from: `x${LINE} from` })); w.put("o.json", mail({ from: "Mon Projet" }))
+		w.put("n.json", mail({ from: `x${LINE} from` })); w.put("o.json", mail({ from: "Mon Projet", kind: "done", id: "2026-01-01T00-00-00-000Z-def456" }))
 		writeFileSync(join(w.r, ".comm", "log.jsonl"), "null\n" + JSON.stringify(mail({ from: "app", kind: "blocked", ts: `9999${LINE} ts` })) + "\n")
 		const node = (...a) => spawnSync(process.execPath, a, { cwd: w.r, encoding: "utf8", timeout: 20_000 })
 		const board = node(join(bin, "team.mjs"), "--board"), asks = node("--input-type=module", "-e", `const { asksFor } = await import(${JSON.stringify(pathToFileURL(join(bin, "team.mjs")).href)}); console.log(asksFor(${JSON.stringify(w.r)}, "app").map((m) => m.from).sort().join("|"))`)
-		want("teamBoard", board.status === 0 && !forged(board.stdout) && /done \S+ \S+ → \(bad name\): R\.md FORGED: ref/.test(board.stdout), `${board.status} ${board.stdout} ${board.stderr}`)
+		want("teamBoard", board.status === 0 && !forged(board.stdout) && /done \S+ \S+ → \(bad name\): R\.md FORGED: ref/.test(board.stdout) && /\nMon Projet · [^\n]*\n +done /.test(board.stdout), `${board.status} ${board.stdout} ${board.stderr}`)
 		want("teamAsksFor", asks.status === 0 && asks.stdout === "(bad name)|Mon Projet|app\n", `${asks.status} ${asks.stdout} ${asks.stderr}`)
 	}
 	// boot.mjs's `mail` row, its block as written: each field on one line and cut, and a file holding `null` is said unreadable, no throw
@@ -19513,7 +19520,7 @@ const lineKit = (name) => {
 		want("quarantineStillSaid", stop.status === 0 && /moved to \.comm\/corrupt/.test(stop.said) && !w.rows().length && w.ls("elsewhere") === "", `exit ${stop.status}, ${stop.said}`)
 	}
 	check("A209 a message file written by hand puts no line of its own before a reader and is still delivered; a linked inbox, message file, delivered/ or corrupt/ is not followed; an honest message is unchanged",
-		Object.values(ok209).length >= 29 && Object.values(ok209).every(Boolean),
+		Object.keys(ok209).length === 52 && Object.values(ok209).every(Boolean),
 		`${Object.keys(ok209).length} legs; ${Object.entries(ok209).map(([k, v]) => `${k}=${v}`).join("; ")}; ${seen209.join(" · ")}`)
 }
 
