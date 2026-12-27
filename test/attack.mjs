@@ -8919,14 +8919,8 @@ process.exit(0)
 	// measured). The timer's run is the recorded command, run with no session above and a UNIT's environment: its --setenv and the fixture's two
 	// seams (HOME, the runtime), nothing of the suite's - so no PATH but the unit's can reach a kitten (1a F3, 1b F4). Each leg's positive control is
 	// one variable away. Round 1's reviews (exchange/DISPOSITION-reopen-gather-1.md): a leg per mutant that survived, named in the leg.
-	{
-		// 🔴 A132 IS ONE CHECK OF ~185 LEGS, 300-430 s, AND PRINTED NOTHING UNTIL ITS END: the gate's 300 s SILENCE ceiling killed the
-		// suite inside it, read as "attack HUNG" with its cause unknown - 11-30 08:23 and 12-01 05h4x, both after 100 arms (measured 12-01
-		// with a run stamped line by line: A122 at 435.8 s, then still spawning reopen.mjs in this fixture at 90 and 180 s of silence). Each
-		// leg landing now prints one neutral line - no ✓ or ✗, which boot counts - so the ceiling measures a leg, not the arm; a leg that
-		// hangs is still silent. A `set` trap only: every read (the check's values and entries, their order, a leg's own) is the object's.
-		const ok132 = new Proxy({}, { set(t, k, v) { t[k] = v; console.log(`    · A132 ${String(k)}`); return true } })
-		const info132 = {} // readings printed after A132's detail and never in its verdict (the S3 order, 12-08: Node's readdirSync sorts by bytes, so it is the pid strings')
+	// what A132's legs share: the fake systemd and its files, the reset, the hooks, and the helpers of the legs from round 3 on
+	const setup132 = async () => {
 		// in a folder of their own: a hook PATH without the fake kitten must still reach them
 		const SDBIN = join(FK, "sdbin"); mkdirSync(SDBIN, { recursive: true })
 		writeFileSync(join(SDBIN, "systemd-run"), `#!${process.execPath}
@@ -8993,6 +8987,55 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 		const cf132 = await import(pathToFileURL(P2.bin("config.mjs")).href)
 		const faults132 = (c) => cf132.allFaults(c).map((f) => f.says)
 		const tag132 = createHash("sha1").update(P2.r).digest("hex").slice(0, 4)
+		const bg = (argv, env) => { const d = mkdtempSync(join(rB, "bg-")), o = join(d, "o"), e = join(d, "e"), c = join(d, "c")
+			spawnSync("sh", ["-c", `( "$@" >${o} 2>${e}; echo $? >${c} ) &`, "sh", ...argv], { cwd: "/", env, stdio: "ignore" })
+			const rd = (f) => { try { return readFileSync(f, "utf8") } catch { return "" } }
+			return { wait(ms) { for (const u = Date.now() + ms; Date.now() < u && !existsSync(c); nap(50)) {} nap(30); return { done: existsSync(c), status: Number(rd(c).trim() || -1), stdout: rd(o), stderr: rd(e) } } } }
+		const unitArgv = (call) => call.slice(call.findIndex((x) => !x.startsWith("--")))
+		const teamUrl = JSON.stringify(pathToFileURL(P2.bin("team.mjs")).href)
+		const holdLock = (path, ms) => spawn(process.execPath, ["--input-type=module", "-e", `const m = await import(${teamUrl}); const l = m.takeLock(${JSON.stringify(path)}, { waitMs: 0 }); if (!l.ok) process.exit(3); setTimeout(() => { l.release(); process.exit(0) }, ${ms})`], { stdio: "ignore" })
+		const waitFor = (p, ms = 5000) => { for (const u = Date.now() + ms; Date.now() < u && !existsSync(p); nap(20)) {} return existsSync(p) }
+		const LLOCK = join(P2.r, ".comm", "launch.lock"), ALOCK = join(P2.r, ".comm", "reopen", "chiefA.lock")
+		// A HOLDER KILLED HOLDING IS A ZOMBIE: this process never turns its event loop, so it never reaps it, and processState reads a zombie's start
+		// time as alive - its lock held for good. The reviewer's own harness measured that, not its legs: every leg after L1's control that had to
+		// open waited on it (L2 and both L7 controls red on bb868d9, 20 min instead of 2.5). So the lock goes with its holder, and only if it is ITS.
+		const dropLock = (lh, p) => { try { lh.kill("SIGKILL") } catch {} ; try { if (JSON.parse(readFileSync(p, "utf8")).pid === lh.pid) rmSync(p, { force: true }) } catch {} }
+		// and a lock any leg leaves is RED, by its name, then removed so the next leg measures its own variable. EVERY lock and steal file, the
+		// project's and the reopenings' (a teller's left would silence every later tell), looked at AFTER the drain: a run still alive has its
+		// lock yet, and removing it under the run had the next leg measure beside it (round 4 F10)
+		const locksNow = () => [join(P2.r, ".comm"), join(P2.r, ".comm", "reopen")].flatMap((d) => { try { return readdirSync(d).filter((f) => /\.(lock|steal)$/.test(f)).map((f) => join(d, f)) } catch { return [] } })
+		const leftLocks = [], reset3 = (cfg) => { drain(); for (const p of locksNow()) { leftLocks.push(relative(P2.r, p)); rmSync(p, { force: true }) } reset132(cfg) }
+		const capsOkC = (o = {}, t = {}) => ({ ...G({ gatherMs: 1500, ...o }), caps: { availableMb: 1 }, reopenTiming: { ...cfg122.reopenTiming, retryMs: 60000, ...t } })
+		const capsFullC = (o = {}, t = {}) => ({ ...capsOkC(o, t), caps: { availableMb: 9_999_999 } })
+		const act = (c) => c ? parseInt(flag(c, "--on-active="), 10) : null
+		const bells = () => box2("boss").filter((m) => m.kind === "blocked").length
+		const readingX = (o) => { mkdirSync(dirname(usageFile), { recursive: true }); writeFileSync(usageFile, JSON.stringify({ v: 1, at: Date.now(), five_hour: null, seven_day: { pct: 40, resets_at: Math.floor(Date.now() / 1000) + 48 * 3600 }, session: "a132", ...o })) }
+		const first = (s) => String(s || "").trim().split("\n").map((l) => l.trim()).filter(Boolean).join(" | ").slice(-700)
+		const refusedMd = () => { try { return readFileSync(join(P2.r, ".comm", "reopen", "refused.md"), "utf8") } catch { return "" } }
+		const RDIR = join(P2.r, ".comm", "reopen"), UENV = (u) => ({ ...envG, COMM_REOPEN_UNIT: u })
+		const sent8 = () => { let d = 0; try { d = readFileSync(join(P2.r, ".comm", "log.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l) } catch { return {} } }).filter((m) => m.to_agent === "boss" && m.kind === "blocked" && m.from === "chiefA").length } catch {} return { delivered: d, unread: bells(), sent: d + bells() } }
+		const un8 = (c) => flag(c, "--unit="), isTry8 = (c) => !!flag(c, "--setenv=COMM_REOPEN_TRY="), firstTries = () => sdArmed().filter((c) => !isTry8(c))
+		const WK = join(P2.r, ".comm", "wake"), roWake = { pre: () => { mkdirSync(WK, { recursive: true }); chmodSync(WK, 0o555) }, post: () => chmodSync(WK, 0o755) }
+		const IB = join(P2.r, ".comm", "inbox", "chiefA"), hk8 = (k) => createHash("sha1").update(String(k)).digest("hex").slice(0, 12)
+		const killRuns9 = () => { const k = []; for (const p of readdirSync("/proc").filter((x) => /^\d+$/.test(x))) { try { if (readFileSync(`/proc/${p}/cmdline`, "utf8").includes(`${P2.r}/.comm/bin/reopen.mjs`)) { process.kill(Number(p), "SIGKILL"); k.push(p) } } catch {} } return k }
+		const try9 = (c) => flag(c, "--setenv=COMM_REOPEN_TRY="), h12 = (k) => createHash("sha1").update(String(k)).digest("hex").slice(0, 12)
+		const quiet9 = (runs) => runs.length > 0 && runs.every((x) => /a chain of tries for this mail is under way/.test(x))
+		// a unit's run, or "(none armed)": a fault that arms nothing must redden a leg, not abort A132 before its check (L13 did, on the first pass)
+		const run9 = (c) => c ? first(runOf(c).stdout) : "(none armed)"
+		const tail12 = (k, v) => (typeof v === "string" ? v.slice(-170) : v)
+		const promises9 = (d) => /a timer tries (once )?in \d+ min/.test(d), why9 = (r) => (r.split("and nothing would open: ")[1] || "\0").split(" | ")[0]
+		return { reset132, G, fireG, sdCalls, flag, tag132, sdUnits, reopenOf, hm, backdate, GW, runOf, launchSocks, envG, writeRec, sdCtl, cf132, faults132, reading, SDBIN, reset3, leftLocks, capsOkC, unarmed, holdLock, LLOCK, waitFor, bg, ALOCK, capsFullC, unitArgv, unitEnvOf, dropLock, first, bells, refusedMd, act, readingX, usageFile, RDIR, UENV, sdArmed, isTry8, un8, firstTries, sent8, roWake, IB, hk8, lines, killRuns9, run9, try9, quiet9, h12, tail12, WK, promises9, why9, DEADBUS }
+	}
+
+	{
+		// 🔴 A132 IS ONE CHECK OF ~185 LEGS, 300-430 s, AND PRINTED NOTHING UNTIL ITS END: the gate's 300 s SILENCE ceiling killed the
+		// suite inside it, read as "attack HUNG" with its cause unknown - 11-30 08:23 and 12-01 05h4x, both after 100 arms (measured 12-01
+		// with a run stamped line by line: A122 at 435.8 s, then still spawning reopen.mjs in this fixture at 90 and 180 s of silence). Each
+		// leg landing now prints one neutral line - no ✓ or ✗, which boot counts - so the ceiling measures a leg, not the arm; a leg that
+		// hangs is still silent. A `set` trap only: every read (the check's values and entries, their order, a leg's own) is the object's.
+		const ok132 = new Proxy({}, { set(t, k, v) { t[k] = v; console.log(`    · A132 ${String(k)}`); return true } })
+		const info132 = {} // readings printed after A132's detail and never in its verdict (the S3 order, 12-08: Node's readdirSync sorts by bytes, so it is the pid strings')
+		const { reset132, G, fireG, sdCalls, flag, tag132, sdUnits, reopenOf, hm, backdate, GW, runOf, launchSocks, envG, writeRec, sdCtl, cf132, faults132, reading, SDBIN, reset3, leftLocks, capsOkC, unarmed, holdLock, LLOCK, waitFor, bg, ALOCK, capsFullC, unitArgv, unitEnvOf, dropLock, first, bells, refusedMd, act, readingX, usageFile, RDIR, UENV, sdArmed, isTry8, un8, firstTries, sent8, roWake, IB, hk8, lines, killRuns9, run9, try9, quiet9, h12, tail12, WK, promises9, why9, DEADBUS } = await setup132()
 
 		// young: the hook opens nothing, arms ONE timer, exactly, and the sender is told it waits - from the next hook
 		reset132(G()); const sent132 = send2("boss", "chiefA"); const mail1 = box2("chiefA")[0] || {}; fireG("e1"); drain()
@@ -9304,37 +9347,12 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 		// ROUND 3 (exchange/REVIEW-reopen-gather-3.md; the reviewer's legs L1-L9, measured on bb868d9 first): each finding it MEASURED is a property
 		// here, each with its control one variable away; and a leg for each of its mutants O1-O8 that A132 alone could not see (its F5).
 		{
-			const bg = (argv, env) => { const d = mkdtempSync(join(rB, "bg-")), o = join(d, "o"), e = join(d, "e"), c = join(d, "c")
-				spawnSync("sh", ["-c", `( "$@" >${o} 2>${e}; echo $? >${c} ) &`, "sh", ...argv], { cwd: "/", env, stdio: "ignore" })
-				const rd = (f) => { try { return readFileSync(f, "utf8") } catch { return "" } }
-				return { wait(ms) { for (const u = Date.now() + ms; Date.now() < u && !existsSync(c); nap(50)) {} nap(30); return { done: existsSync(c), status: Number(rd(c).trim() || -1), stdout: rd(o), stderr: rd(e) } } } }
-			const unitArgv = (call) => call.slice(call.findIndex((x) => !x.startsWith("--")))
-			const teamUrl = JSON.stringify(pathToFileURL(P2.bin("team.mjs")).href)
-			const holdLock = (path, ms) => spawn(process.execPath, ["--input-type=module", "-e", `const m = await import(${teamUrl}); const l = m.takeLock(${JSON.stringify(path)}, { waitMs: 0 }); if (!l.ok) process.exit(3); setTimeout(() => { l.release(); process.exit(0) }, ${ms})`], { stdio: "ignore" })
-			const waitFor = (p, ms = 5000) => { for (const u = Date.now() + ms; Date.now() < u && !existsSync(p); nap(20)) {} return existsSync(p) }
-			const LLOCK = join(P2.r, ".comm", "launch.lock"), ALOCK = join(P2.r, ".comm", "reopen", "chiefA.lock")
-			// A HOLDER KILLED HOLDING IS A ZOMBIE: this process never turns its event loop, so it never reaps it, and processState reads a zombie's start
-			// time as alive - its lock held for good. The reviewer's own harness measured that, not its legs: every leg after L1's control that had to
-			// open waited on it (L2 and both L7 controls red on bb868d9, 20 min instead of 2.5). So the lock goes with its holder, and only if it is ITS.
-			const dropLock = (lh, p) => { try { lh.kill("SIGKILL") } catch {} ; try { if (JSON.parse(readFileSync(p, "utf8")).pid === lh.pid) rmSync(p, { force: true }) } catch {} }
-			// and a lock any leg leaves is RED, by its name, then removed so the next leg measures its own variable. EVERY lock and steal file, the
-			// project's and the reopenings' (a teller's left would silence every later tell), looked at AFTER the drain: a run still alive has its
-			// lock yet, and removing it under the run had the next leg measure beside it (round 4 F10)
-			const locksNow = () => [join(P2.r, ".comm"), join(P2.r, ".comm", "reopen")].flatMap((d) => { try { return readdirSync(d).filter((f) => /\.(lock|steal)$/.test(f)).map((f) => join(d, f)) } catch { return [] } })
-			const leftLocks = [], reset3 = (cfg) => { drain(); for (const p of locksNow()) { leftLocks.push(relative(P2.r, p)); rmSync(p, { force: true }) } reset132(cfg) }
 			// ITS POSITIVE CONTROL: a lock no leg takes (a teller's), planted, is seen by its name - nothing else is there to be seen yet. And one of EACH
 			// place and kind it reads: the project's launch lock (round 3's real leftover) and a steal file - a guard that dropped `.comm` passed (round 5 F7)
 			mkdirSync(join(P2.r, ".comm", "reopen"), { recursive: true })
 			const planted = [join(".comm", "launch.lock"), join(".comm", "reopen", "tell.lock"), join(".comm", "reopen", "x.lock.steal")]
 			for (const f of planted) writeFileSync(join(P2.r, f), "{}")
 			reset3(P2.cfg); ok132.theLockGuardSeesAPlantedLock = JSON.stringify(leftLocks.splice(0).sort()) === JSON.stringify([...planted].sort())
-			const capsOkC = (o = {}, t = {}) => ({ ...G({ gatherMs: 1500, ...o }), caps: { availableMb: 1 }, reopenTiming: { ...cfg122.reopenTiming, retryMs: 60000, ...t } })
-			const capsFullC = (o = {}, t = {}) => ({ ...capsOkC(o, t), caps: { availableMb: 9_999_999 } })
-			const act = (c) => c ? parseInt(flag(c, "--on-active="), 10) : null
-			const bells = () => box2("boss").filter((m) => m.kind === "blocked").length
-			const readingX = (o) => { mkdirSync(dirname(usageFile), { recursive: true }); writeFileSync(usageFile, JSON.stringify({ v: 1, at: Date.now(), five_hour: null, seven_day: { pct: 40, resets_at: Math.floor(Date.now() / 1000) + 48 * 3600 }, session: "a132", ...o })) }
-			const first = (s) => String(s || "").trim().split("\n").map((l) => l.trim()).filter(Boolean).join(" | ").slice(-700)
-			const refusedMd = () => { try { return readFileSync(join(P2.r, ".comm", "reopen", "refused.md"), "utf8") } catch { return "" } }
 
 			// F1 (L1): A UNIT THAT WAITED IN VAIN FOR THE AGENT LOCK ARMS THE NEXT TRY. A hook's run holds the lock past the unit's 28 s, waiting on the
 			// project's launch lock (another agent opening), and is then refused at the caps: a hook's refusal arms nothing, so on bb868d9 nobody looked
@@ -9466,7 +9484,6 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 
 			// ROUND 4 (exchange/REVIEW-reopen-gather-4.md, its legs V1-V4 measured on ae788b9; exchange/WIP-DISPOSITION-reopen-gather-4.md): each finding a
 			// property, each with its control one variable away.
-			const RDIR = join(P2.r, ".comm", "reopen"), UENV = (u) => ({ ...envG, COMM_REOPEN_UNIT: u })
 			// F1 (V1): A LOCK THAT CANNOT BE WRITTEN IS NO HOLDER: the unit says why (on ae788b9: "under way", a retry every minute, "1 of 6", for ever) - and
 			// since round 5 F2 tries again by the bounded chain, its count in the unit (the chain on such a lock stops at six: `anUnwritableLockChainStopsAtSix`).
 			// The EACCES in its line is the proof the chmod took. Control, one variable (the folder writable, the lock HELD by a live process): under way,
@@ -9704,8 +9721,6 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 			// deleted). Each leg runs every FIRST try armed as it comes (a unit's run with no COMM_REOPEN_TRY), as systemd would, and the fake then frees
 			// its name as --collect does (measured): the chain's retry it leaves pending, as a chain under way leaves it. Bells SENT are counted, delivered
 			// (log.jsonl) and unread, as round 8's P1.
-			const sent8 = () => { let d = 0; try { d = readFileSync(join(P2.r, ".comm", "log.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l) } catch { return {} } }).filter((m) => m.to_agent === "boss" && m.kind === "blocked" && m.from === "chiefA").length } catch {} return { delivered: d, unread: bells(), sent: d + bells() } }
-			const un8 = (c) => flag(c, "--unit="), isTry8 = (c) => !!flag(c, "--setenv=COMM_REOPEN_TRY="), firstTries = () => sdArmed().filter((c) => !isTry8(c))
 			const lists8 = () => sdCtl().filter((c) => c.includes("list-units")).length
 			const q8 = (who, n = 5, { endAt = -1, pre = () => {}, post = () => {} } = {}) => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); pre(); chmodSync(RDIR, 0o555)
 				const runs = []; let ran = 0
@@ -9729,7 +9744,6 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 			// ...and THE CHAIN'S PENDING RETRY is what bounds it: the chain over before the 4th Stop (one variable), a second chain - and its first try's
 			// tell DEDUPED (notified.jsonl, round 10 F1): one owner line, one bell still. Without the dedup (f1n, `.comm/wake` unwritable: no record),
 			// that second chain tells: its control.
-			const WK = join(P2.r, ".comm", "wake"), roWake = { pre: () => { mkdirSync(WK, { recursive: true }); chmodSync(WK, 0o555) }, post: () => chmodSync(WK, 0o755) }
 			const f1e = q8("boss", 5, { endAt: 3 }), f1n = q8("boss", 5, { endAt: 3, ...roWake })
 			ok132.aChainOverLetsOneMoreChainItsTellDeduped = f1e.tries.filter((t) => /:0$/.test(t)).length === 2 && f1e.runs.length === 5 && /told of this mail at \d\d:\d\d/.test(f1e.runs[3] || "") && f1e.sent === 1 && f1e.owner === 1
 			ok132.noRecordToReadThatChainTells = f1n.tries.filter((t) => /:0$/.test(t)).length === 2 && f1n.sent === 2 && f1n.owner === 2
@@ -9789,7 +9803,6 @@ process.stdout.write((ul||gr?r.f.map((x,j)=>(j?ul:gr+ul)+x+"\\x1b[0m").join(ul+"
 			// F11 (round 8): AN INBOX THAT CANNOT BE READ at a lock that cannot be taken: the first try keyed `inbox`, and it tells, saying both. On a417426
 			// the hook's `|| []` read it as no mail: silent. Since round 11 ITS CHAIN TOO: the retry keyed on `inbox` (retryLater given the burst; before, one
 			// try and no chain). Control, one variable (the inbox readable): f1c, keyed on the mail, the lock alone said.
-			const IB = join(P2.r, ".comm", "inbox", "chiefA"), hk8 = (k) => createHash("sha1").update(String(k)).digest("hex").slice(0, 12)
 			const f11 = (() => { reset3(capsFullC()); send2("boss", "chiefA"); backdate("chiefA", 3_600_000); mkdirSync(RDIR, { recursive: true }); chmodSync(RDIR, 0o555); chmodSync(IB, 0o000)
 				try { const run = first(reopenOf().stdout); drain(); const runs = firstTries().map((c) => first(runOf(c).stdout)); drain()
 					return { run, runs, armed: sdArmed().map(un8), tries: sdArmed().map((c) => flag(c, "--setenv=COMM_REOPEN_TRY=")), owner: told(), ...sent8() } } finally { chmodSync(IB, 0o755); chmodSync(RDIR, 0o755) } })()
@@ -9866,7 +9879,6 @@ syncBuiltinESMExports()
 			// ROUND 9 (exchange/round8/rv9-saved/REVIEW-reopen-gather-9.md, its legs R1-R10 measured on f7afbfa; exchange/WIP-DISPOSITION-reopen-gather-9.md):
 			// each finding the reviewer's own leg, ported, its control one variable away. A run of this fixture still alive after its leg is a red: killed
 			// by its pid, read from /proc by the fixture's own path (as reopensAlive reads it), never by a pattern.
-			const killRuns9 = () => { const k = []; for (const p of readdirSync("/proc").filter((x) => /^\d+$/.test(x))) { try { if (readFileSync(`/proc/${p}/cmdline`, "utf8").includes(`${P2.r}/.comm/bin/reopen.mjs`)) { process.kill(Number(p), "SIGKILL"); k.push(p) } } catch {} } return k }
 			// F1 (R1): `.comm/reopen` TURNING READ-ONLY MID-TELL (a sudo, a remount ro, inside sendPending's tellMs): told once, and the run ends (on f7afbfa
 			// the release could not unlink tell.lock, pending_tell stayed, and the loop took the lock again as F7's holder - itself: the owner told 1 592
 			// times in 8 s). Bounded at both ends: F7 is its own fill's EEXIST only (A120's aLockLeftByItsOwnEarlierTakeIsHeld), and the loop stops on its
@@ -9904,10 +9916,6 @@ syncBuiltinESMExports()
 			// F2 (re-expressed in round 11, the lease deleted): A FIRST TRY LISTS ITS BURST, whatever started the chain. A first try that lists a retry pending
 			// ends quietly ("under way"): where the reviewer's legs counted a hook's try as a chain (R2's control, R3, R6's control), they count the chain's
 			// retries and its tells instead, and the quiet try is asserted quiet.
-			const try9 = (c) => flag(c, "--setenv=COMM_REOPEN_TRY="), h12 = (k) => createHash("sha1").update(String(k)).digest("hex").slice(0, 12)
-			const quiet9 = (runs) => runs.length > 0 && runs.every((x) => /a chain of tries for this mail is under way/.test(x))
-			// a unit's run, or "(none armed)": a fault that arms nothing must redden a leg, not abort A132 before its check (L13 did, on the first pass)
-			const run9 = (c) => c ? first(runOf(c).stdout) : "(none armed)"
 			// F2a (R2): A GATHER'S END IS A CHAIN'S FIRST TRY. Armed while the lock was fine, `.comm/reopen` unwritable meanwhile, no hook (at night): its run
 			// lists, tells, arms the chain's retry and rings the leader, whose Stop is a hook - its first try lists that retry (on f7afbfa: a second chain,
 			// owner 2). Control, one variable: a hook came during the gather, refused by the gather's pending name. Positive control: the Stop did arm a try.
@@ -9978,7 +9986,6 @@ syncBuiltinESMExports()
 			ok132.notReadTheNextTryListsTheChain = rk9c.chainsForBurst === 1 && rk9c.owner0 === 1 && rk9c.retries.length === 2 && /:1$/.test(rk9c.retries[1]) && quiet9(rk9c.runs) && quiet9(rk9c.runs2) && rk9c.owner === 1
 			// round 12: each check reads the WHOLE line (`first`'s 700 chars); only this print cuts, each string to its last 170 (round 12's dev run: `hook`
 			// cut to 160 before the check dropped "a " from "a timer of this mail's is pending", and the leg was red on bytes that said it)
-			const tail12 = (k, v) => (typeof v === "string" ? v.slice(-170) : v)
 			console.log(`     A132 round 9 R6: ${JSON.stringify({ rk9r, rk9c }, tail12)}`.slice(0, 3000))
 			// F4 (R7): its rows were the lease's (armed too slowly, its stop failing, a retry not armed stopping it): the lease is deleted in round 11, and
 			// with it each state R7 measured. R7's `lf9s` asserted round 10 F1's first step as its property (a first try undeduped after a lease that could
@@ -10015,7 +10022,6 @@ syncBuiltinESMExports()
 					return { dry, run, arms: sdArmed().length - n0 } }
 				finally { rmSync(join(FK, "sd-mode"), { force: true }); chmodSync(IB, 0o755); chmodSync(RDIR, 0o755); if (lh) dropLock(lh, ALOCK); if (what === "dead") rmSync(ALOCK, { force: true }); rmSync(CD, { recursive: true, force: true }) } }
 			const st9 = Object.fromEntries(["forced", "spent", "fyi", "held", "nosd", "pending", "chain", "dead", "inbox", "told", "toldpending", "toldlapsing", "plain"].map((w) => [w, dryAt9(w)]))
-			const promises9 = (d) => /a timer tries (once )?in \d+ min/.test(d), why9 = (r) => (r.split("and nothing would open: ")[1] || "\0").split(" | ")[0]
 			const firstAndLast9 = (d) => /telling the owner and the leader at the first and the last, then a later hook/.test(d)
 			ok132.theDryRunPromisesNoTimerWhereTheRunArmsNone = ["forced", "spent", "fyi", "held", "nosd", "pending", "toldpending"].every((w) => st9[w].arms === 0 && !promises9(st9[w].dry))
 			ok132.andSaysWhatTheRunSays = ["forced", "spent", "fyi"].every((w) => st9[w].dry.includes(why9(st9[w].run)))
