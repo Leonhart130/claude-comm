@@ -70,6 +70,15 @@ already have.
 
 
 
+
+## 2026-12-27.1 — bus print `40730253ff55` — 2026-12-27
+
+- **One inbox that cannot be read no longer silences the project.** A folder of `.comm/inbox/` that could not be listed made `node .comm/bin/comm.mjs who` fail for everybody: nobody was rung, reopened or told. It now marks that agent alone (`⚠ inbox unreadable (EACCES)`) and answers for the others. With `--json`: `"pending": null` and a `"pendingError"`, which means unknown, never zero.
+- **If that agent is closed and declared in `"reopen"`, the owner and the leader are told** at the next turn end, once a day, with the folder and the error. Shut again the same day after a repair, it may wait until the next day to be said again.
+- **`launch.mjs` refuses to open an agent whose inbox cannot be read**: it would start without its mail, and nothing would show it. Repair the folder's rights, then launch again.
+- **`.comm/reopen/refused.md` says what still waits**: it kept only the last refusal. It now keeps the earlier ones whose mail still waits, one whose bell failed included, each with its reason then and any later one.
+- **A reopening that could not ask who is running is told as a refusal**; it passed for "already running". At a close, that can name an agent that is in fact up: the text says it could not ask.
+
 ## 2026-12-25.3 — bus print `e80ad579bc2c` — 2026-12-25
 
 - **A `.comm/config.json` that cannot be read is said.** One comma too many stopped all the mail of a project, and nothing was printed. Now each session start names the file and why, and each agent's end of turn is held once for each version of the broken file. Repair the file: the mail comes at the end of that same turn.

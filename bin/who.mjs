@@ -63,8 +63,7 @@ export function liveAgents(root, cfg, { whoami, findRoot, clock }) {
 	return finish()
 }
 
-// A live session's TURN — "running" says nothing about it, and mail lands at a turn END: `send`
-// promised one to an idle session and the mail sat 6 min until a hand wake (`FINDINGS.md#idle-send`).
+// A live session's TURN — "running" says nothing about it, and mail lands at a turn END (`FINDINGS.md#idle-send`).
 // The runtime keeps it, <config>/sessions/<pid>.json `status` (#native-path) — believed only when
 // its `procStart` is THIS process's start tick, or a reused pid reads a dead session. Every miss
 // says why, never a guess (LESSONS form E).
@@ -88,12 +87,14 @@ export function turnOf(pid, env) {
 /** The `who` command, exactly as it rendered inside the bus. */
 export function renderWho(root, cfg, me, rest, { liveAgents: live_, pending }) {
 	const live = live_(root, cfg)
+	// One unreadable inbox is ITS agent's fact: null and the code - never 0, never everybody's exit 1. FINDINGS.md#who-unreadable
+	const count = (id) => { try { return { pending: pending(root, id).msgs.length } } catch (e) { return { pending: null, pendingError: e.code } } }
 	// `--json` so the WAKE asks this one implementation instead of scanning /proc again (review #5 F7, G7).
 	if (rest.includes("--json")) {
 		const out = { root, leader: cfg.leader, you: me || null, agents: {} }
 		for (const id of Object.keys(cfg.agents)) {
 			// `turns`: turnOf's verdict per pid as DATA; the watch reads it. NO reader may parse `why`.
-			out.agents[id] = { pids: (live[id] || []).map((x) => x.pid), pending: pending(root, id).msgs.length, turns: (live[id] || []).map((x) => ({ pid: x.pid, ...x.turn })) }
+			out.agents[id] = { pids: (live[id] || []).map((x) => x.pid), ...count(id), turns: (live[id] || []).map((x) => ({ pid: x.pid, ...x.turn })) }
 		}
 		console.log(JSON.stringify(out))
 		return
@@ -101,11 +102,10 @@ export function renderWho(root, cfg, me, rest, { liveAgents: live_, pending }) {
 	console.log(`project: ${root}\nleader:  ${cfg.leader}\nyou:     ${me || "(not inside a known agent directory)"}\n`)
 	for (const id of Object.keys(cfg.agents)) {
 		const l = live[id]
-		const n = pending(root, id).msgs.length
+		const { pending: n, pendingError } = count(id)
 		// `since` answers "old enough to predate the hooks, i.e. deaf?". Local, dated when not today.
 		const started = l?.[0]?.since ? ` since ${l[0].since}` : ""
-		// THE TURN, not just "running" (atlas, 09-25: an expert waited 53 min for a bell nobody rang, shown `running`
-		// with an empty inbox). turnOf's verdict, rendered for ONE session only - several share an inbox, warned below.
+		// THE TURN, not just "running" (FINDINGS.md#bus-notes): turnOf's verdict for ONE session only - several share an inbox, warned below.
 		const t = l?.length === 1 ? l[0].turn : null
 		const turn = !t ? "" : t.state === "busy" ? " · working" : t.state === "idle" ? ` · IDLE${t.at ? ` ${Math.max(0, Math.round((Date.now() - t.at) / 60000))} min` : ""}`
 			: t.waiting ? " · WAITING on a dialog" : t.status ? ` · ${t.status} (its runtime's word)` : " · turn ?"
@@ -116,7 +116,7 @@ export function renderWho(root, cfg, me, rest, { liveAgents: live_, pending }) {
 		const names = off ? [...new Set(off.map((s) => s.declared))] : []
 		const many = l && l.length > 1 ? `  ⚠ ${l.length} SESSIONS SHARE THIS INBOX`
 			: !l && off ? `  ⚠ ${off.length} session(s) here declared OFF-BUS (CLAUDE_COMM_AGENT=${names.length === 1 ? names[0] : names.join(", ")})` : ""
-		console.log(`  ${l ? "●" : "○"} ${id.padEnd(18)} ${(l ? `running (pid ${l.map((x) => x.pid).join(",")})${started}${turn}` : "not running").padEnd(39)} ${n ? `${n} pending` : ""}${many}`)
+		console.log(`  ${l ? "●" : "○"} ${id.padEnd(18)} ${(l ? `running (pid ${l.map((x) => x.pid).join(",")})${started}${turn}` : "not running").padEnd(39)} ${n ? `${n} pending` : n === null ? `⚠ inbox unreadable (${pendingError})` : ""}${many}`)
 	}
 	// WHO RECEIVES MAIL is not WHO HOLDS THIS DIRECTORY: a `none` reviewer is invisible to the first and
 	// holds the write lock. Walk live.tree, NOT the off-bus map, keyed by agent directory. FINDINGS.md#A23
@@ -132,9 +132,7 @@ export function renderWho(root, cfg, me, rest, { liveAgents: live_, pending }) {
 			console.log(`    WRITING somewhere in it. Run 'who --all' to see where.`)
 		}
 	}
-	// The condition that used to be silent, and the one that loses mail:
-	// whichever session ends a turn first drains the inbox, the rest never see
-	// it, and the sender is told ✓ delivered. FINDINGS.md#A17
+	// The condition that loses mail in silence. FINDINGS.md#A17
 	const shared = Object.entries(live).filter(([, v]) => v.length > 1)
 	if (shared.length) {
 		console.log(`\n  ⚠ ${shared.map(([id, v]) => `'${id}' has ${v.length} live sessions`).join("; ")}.`)
