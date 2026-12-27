@@ -329,8 +329,8 @@ function send(root, cfg, { from, to, kind, ref, note, force = false, toState = n
 	return msg
 }
 
-// Read an inbox. Unparseable files are QUARANTINED, never skipped: a skipped one stays forever, invisible
-// to every command, and "nothing pending" is how an item evaporates.
+// Read an inbox. Unreadable files are QUARANTINED, never skipped: a skipped one stays, invisible,
+// and "nothing pending" is how an item evaporates.
 function pending(root, agent, roster) {
 	const dir = inboxDir(root, agent)
 	refuseLink(join(root, ".comm", "inbox"), dir)
@@ -350,7 +350,7 @@ function pending(root, agent, roster) {
 				mkdirSync(q, { recursive: true })
 				renameSync(path, join(q, `${agent}-${f}`))
 				quarantined++
-			} catch {}
+			} catch { existsSync(path) && held.add("unreadable: " + safeRef(path)) }
 		}
 	}
 	return { msgs, quarantined, held: [...held] }
