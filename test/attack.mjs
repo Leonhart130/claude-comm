@@ -19354,8 +19354,9 @@ const lineKit = (name) => {
 		const w = made()
 		w.put("m.json", mail(over))
 		const box = w.comm("inbox", "app").stdout, at = w.hook("stop"), log = w.comm("log").stdout, sent = w.comm("sent", "leader").stdout
-		want(leg, box.includes(shows) && at.said.includes(shows) && log.includes(shows) && !forged(box) && !forged(at.said) && !forged(log) && !forged(sent)
-			&& w.ls(".comm", "inbox", "app") === "" && w.rows().length === 1 && !w.rows()[0].includes("FORGED"), [box, at.said, log, sent, w.rows()].join(" | "))
+		// (`log` prints no `ts`: the row it wrote is read)
+		want(leg, box.includes(shows) && at.said.includes(shows) && !forged(box) && !forged(at.said) && !forged(log) && !forged(sent)
+			&& w.ls(".comm", "inbox", "app") === "" && w.rows().length === 1 && w.rows()[0].includes(`"${shows}"`), [box, at.said, log, sent, w.rows()].join(" | "))
 	}
 	// the same fields in a log row written by hand (or by an older bus), which no inbox read ever cleaned
 	{
@@ -19412,6 +19413,7 @@ const lineKit = (name) => {
 		if (linked) symlinkSync(join(w.r, "elsewhere"), at); else mkdirSync(at)
 		w.put("m.json", file)
 		const stop = w.hook("stop"), gone = dir === "delivered" ? w.comm("dismiss", "app", "--force") : null
+		if (linked && dir === "delivered") want("deliveredLinkedIsNotRung", /app .*unreadable \(ELINK\)/.test(w.comm("who").stdout), w.comm("who").stdout)
 		if (linked) want(`${dir}Linked`, stop.status === 0 && stop.said.includes(`FROM THE BUS: ${JSON.stringify(at)} is a link`) && !/message arrived/.test(stop.said.replace(/\b0 message arrived/, ""))
 			&& w.ls("elsewhere") === "" && w.ls(".comm", "inbox", "app") === "m.json" && !w.rows().length && (!gone || gone.status === 1 && /is a link/.test(gone.stderr)), `exit ${stop.status}, ${stop.said} | ${w.ls("elsewhere")} | ${gone?.stderr}`)
 		else want(`${dir}RealTakesIt`, stop.status === 0 && !/is a link/.test(stop.said) && w.ls(".comm", "inbox", "app") === "" && w.ls(".comm", dir) !== "", `${stop.said} | ${w.ls(".comm", dir)}`)

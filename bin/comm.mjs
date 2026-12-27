@@ -117,8 +117,7 @@ function door(m) {
 	for (const [ok, word, ...keys] of DOOR) for (const k of keys) if (m?.[k] !== undefined && !(typeof m[k] === "string" && ok(m[k]))) m[k] = word
 	return m
 }
-// The shape `send` writes an id in. An id is READ FROM A FILE, so wherever it becomes a
-// filename or a command to paste, anything else is refused (review #11 R8).
+// An id is READ FROM A FILE: as a filename or a command to paste, only `send`'s own shape (review #11 R8).
 const ID_OK = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/
 // AN INBOX IS NAMED BY THE ROSTER, NEVER BY A PATH (review #11 R8): `dismiss ../.. --force`
 // moved a project root's files into delivered/. FINDINGS.md#bus-notes
@@ -146,9 +145,7 @@ const clock = (v, secs) => {
 // but a message file can be hand-written or predate that rule. FINDINGS.md#A15
 const safeRef = (s) => String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").slice(0, MAX_REF)
 
-// The SUBJECT is whichever end is not the leader (hub enforcement guarantees
-// exactly one is). A ref is relative to the SUBJECT's repo, because that is what
-// both sides mean by `docs/REVIEW.md`.
+// The SUBJECT is whichever end is not the leader. A ref is relative to the SUBJECT's repo, as both sides mean it.
 // A chief is its team's leader here: `SPEC.md` from a chief means its expert's.
 const subjectOf = (cfg, from, to) => (from === cfg.leader || leads(cfg, from, to) ? to : from)
 
@@ -776,8 +773,8 @@ function dispatch(root, cfg, me, cmd, rest) {
 			break
 		}
 		case "who": {
-			// The body lives in bin/who.mjs: see its header.
-			renderWho(root, cfg, me, rest, { liveAgents, pending })
+			// delivered/ a link: no count, so no ring for mail a Stop will not take. The body: bin/who.mjs.
+			renderWho(root, cfg, me, rest, { liveAgents, pending: (r, a) => (refuseLink(join(r, ".comm", "delivered")), pending(r, a)) })
 			break
 		}
 		case "log": {

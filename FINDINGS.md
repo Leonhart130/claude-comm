@@ -7236,7 +7236,8 @@ hook silent: `"to": "constructor"`, and a field that is an object with a `toStri
 ISO time or `(bad time)`; `from`, `to`, `to_agent` are letters, digits, `. _ -`, 64 at most, or `(bad name)`; `kind` is
 one of ours or `unknown kind`; `ref`, `refPath`, `note` are a string or empty. A field that is absent stays absent, and
 the message is delivered. **A link** as `.comm/inbox`, an inbox, a message file, `delivered/` or `corrupt/` is not
-followed: one line names it. With `delivered/` a link the mail waits, unshown. A Stop with nothing else to say says the
+followed: one line names it. With `delivered/` a link the mail waits, unshown, and `who` gives no count, so that no
+ring starts a turn that cannot take it. A Stop with nothing else to say says the
 line once a turn (never on a continuation), a start says it each time.
 
 **Not covered.** `boot.mjs`, `team.mjs`, `reopen.mjs`, `wake.mjs` and `watch.mjs` read message files themselves: boot's
