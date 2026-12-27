@@ -20345,7 +20345,9 @@ log("start")
 // the first checks wait for each other (2 s at most), then a moment more: three lanes are seen together, and a fourth would be
 if (kind === "check" && process.env.STAND_MEET) { for (let i = 0; i < 200 && (readFileSync(LOG, "utf8").match(/^start \\S+ check$/gm) || []).length < 3; i++) nap(10); nap(250) }
 else if (process.env.STAND_MEET) nap(150)   // no child is over before a second one of its project could be seen beside it
-if (how === "hang") { process.on("SIGTERM", () => {}); nap(6_500) }   // past the 5 s limit and deaf to its signal: it answers in the end, and its row must still say "did not answer"
+// past the 5 s limit and deaf to its signal: it answers in the end, and its row must still say "did not answer". STAND_LAST: a hanging check ends only
+// after the 18 children of the other projects (20 s more at most), so a slow machine cannot make it look as if it had held them
+if (how === "hang") { process.on("SIGTERM", () => {}); nap(6_500); if (process.env.STAND_LAST && kind === "check") for (let i = 0; i < 2000 && (readFileSync(LOG, "utf8").match(/^end p[1-8] /gm) || []).length < 18; i++) nap(10) }
 {
 	if (how === "move") renameSync(join(dir, ".comm", "inbox", "e1", "m.json"), join(dir, "moved.json"))
 	log("end")
@@ -20400,7 +20402,7 @@ if (how === "hang") { process.on("SIGTERM", () => {}); nap(6_500) }   // past th
 	const both = (how, env) => { state(how); const a = boot("boot.mjs", { ...env, STAND_MEET: "1" }); state(how); const s = boot("boot-serial.mjs", env); return { a, s } }
 	const text = (run, i) => String(run.rows.find((w) => w.label === `field:p${i}`)?.text ?? "NO ROW")
 	const good = both({ 6: { who: "move" } })
-	state(BAD); const bad = { a: boot("boot.mjs") }
+	state(BAD); const bad = { a: boot("boot.mjs", { STAND_LAST: "1" }) }
 	const noNode = both({}, { PATH: join(r, "nothing") })
 	// the full boot: the same lines, no mode of its own. Its gate is given a stand-in suite
 	mkdirSync(join(K, "test")); writeFileSync(join(K, "test", "attack.mjs"), "console.log('✓ all adversarial checks passed')\n")
