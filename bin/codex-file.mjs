@@ -2,18 +2,19 @@
  * The reader of a Codex session's file ("rollout"), read-only, Node's own modules only, nothing of ours imported.
  * Written from Codex's source 0.180.0, not from a real file. `file:line` below are under its `codex-rs/`.
  *
- *   fileOf(sessionId, home)             -> the newest file of that session id, or null
- *   readSession(path, {now, startedAt}) -> { turn, why, tokens, window, usage, at, unknown }
- *     now, startedAt (when the session's process started): ms since 1970. No startedAt: a start with no end is busy.
+ *   fileOf(sessionId, home) -> the newest file of that session, or null
+ *   readSession(path, {now, startedAt}) -> { turn, why, tokens, tokensWhy, window, usage, at, unknown }
+ *     ms since 1970. startedAt: when the PROCESS started (never a hook's time); without it a start stays busy.
  *
  * turn    idle | busy | failed | unknown. A line or a file it cannot read is `unknown`, never idle.
- * why     failed: "usage limit" | "error" | "interrupted" | "budget limit"; unknown: what stopped it; idle: null,
- *         "no turn yet" or "turn older than the process".
- * tokens  context used, window: context size. Absent is null, never 0.
- * usage   null, or { limit, primary, secondary }, each window null or { percent, reset, minutes } (reset: ms).
- *         A window whose reset is past `now` has percent null: the figure is the old window's.
+ * why     failed: "usage limit" | "error" | "interrupted" | "budget limit". busy: null, "review starting". unknown:
+ *         what stopped it. idle: null, "no turn yet", "turn older than the process", "replaced, nothing followed",
+ *         "before this process: <a failed reason>".
+ * tokens  context used, window: context size. Absent is null, never 0; tokensWhy says why tokens is null.
+ * usage   null, or { limit (which bucket: look), primary, secondary, at }; a window: null or { percent, reset,
+ *         minutes }, percent null once reset is past.
  * at      ms of the line that settled the turn, else null.
- * unknown the unrecognised kinds among the lines read ([] when none). One AFTER the last turn line makes `unknown`.
+ * unknown kinds not recognised among the lines read; one after the last turn line makes `unknown`.
  */
 import { closeSync, fstatSync, openSync, readSync, readdirSync, statSync } from "node:fs"
 import { homedir } from "node:os"
@@ -24,25 +25,36 @@ const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 const NAME = new RegExp(`^rollout-\\d{4}-\\d\\d-\\d\\dT\\d\\d-\\d\\d-\\d\\d-(${UUID})(?:_(${UUID}))?\\.jsonl(\\.zst)?$`)
 
 export function fileOf(sessionId, home = process.env.CODEX_HOME || join(homedir(), ".codex")) {
-	if (typeof sessionId !== "string" || !new RegExp(`^${UUID}$`).test(sessionId)) return null
-	let best = null
-	// sessions/YYYY/MM/DD (rollout/src/recorder.rs:1864). A folder that cannot be listed could hold the newest: null.
+	const found = []
+	// sessions/YYYY/MM/DD (rollout/src/recorder.rs:1864). A linked folder is followed: Codex writes through it.
 	const walk = (dir, depth) => {
 		for (const e of readdirSync(dir, { withFileTypes: true })) {
+			const path = join(dir, e.name)
 			if (depth < 3) {
-				if (e.isDirectory() && /^\d+$/.test(e.name)) walk(join(dir, e.name), depth + 1)
+				if (/^\d+$/.test(e.name) && (e.isDirectory() || (e.isSymbolicLink() && statSync(path).isDirectory()))) walk(path, depth + 1)
 				continue
 			}
 			const m = NAME.exec(e.name)
-			if (!m || m[1] !== sessionId) continue
-			// The rollout id is a UUIDv7 (protocol/src/thread_id.rs:30), so it sorts by creation; the name's LOCAL time
-			// goes back an hour once a year. The plain file wins over its compressed sibling (rollout/src/compression.rs:1340).
-			const key = `${m[2] || m[1]}${m[3] ? "0" : "1"}`
-			if (!best || key > best.key) best = { key, path: join(dir, e.name) }
+			if (m && m[1] === sessionId) found.push({ id: m[2] || m[1], plain: !m[3], path })
 		}
 	}
-	try { walk(join(home, "sessions"), 0) } catch { return null }
-	return best ? best.path : null
+	// A folder that cannot be listed could hold the newest: null.
+	try {
+		walk(join(home, "sessions"), 0)
+		if (!found.length) return null
+		// The rollout id is a UUIDv7 (protocol/src/thread_id.rs:30), so it sorts by creation; the name's LOCAL time goes
+		// back an hour once a year. The plain file wins over its compressed sibling (rollout/src/compression.rs:1340).
+		found.sort((a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : b.plain - a.plain))
+		let best = found[0]
+		let when = statSync(best.path).mtimeMs
+		// A revert that fails can leave its new file, and the thread goes on in the old one (revert_thread.rs:135-148).
+		for (const f of found) {
+			if (!f.plain || f.id === found[0].id) continue
+			const t = statSync(f.path).mtimeMs
+			if (t > when) [best, when] = [f, t]
+		}
+		return best.path
+	} catch { return null }
 }
 
 // Every top-level kind (history/src/rollout_payload.rs:51); only `event_msg` says anything about the turn.
@@ -75,27 +87,41 @@ function failure(error) {
 	return USAGE_LIMITS.has(name) ? "usage limit" : "error"
 }
 
-// The verdict of a turn line, the last one in the file.
-function verdict(p, at, startedAt) {
+// The verdict of a turn line.
+function verdict(p, at, now, startedAt) {
 	const old = startedAt != null && at < startedAt
-	if (p.type === "task_started" || p.type === "turn_started") {
+	if (STARTS.has(p.type)) {
 		// Only the live process writes the end of a turn: after a crash the start stays last.
 		return old ? ["idle", "turn older than the process"] : ["busy", null]
 	}
-	if (p.type === "task_complete" || p.type === "turn_complete") {
-		const why = p.error ? failure(p.error) : null
-		return why ? ["failed", why] : ["idle", null]
-	}
-	// turn_aborted: the reasons are protocol/src/protocol.rs:4844.
-	if (p.reason === "interrupted") return ["failed", (p.error && failure(p.error)) || "interrupted"]
-	if (p.reason === "budget_limited") return ["failed", "budget limit"]
-	if (p.reason === "review_ended") return ["idle", null]
-	// `replaced`: the next task is about to write its start (core/src/tasks/mod.rs:239).
-	if (p.reason === "replaced") return old ? ["idle", "turn older than the process"] : ["unknown", "turn replaced, the next one not written yet"]
-	return ["unknown", `turn_aborted for a reason not known: ${p.reason}`]
+	let why
+	if (p.type !== "turn_aborted") why = p.error ? failure(p.error) : null
+	// The reasons of turn_aborted: protocol/src/protocol.rs:4844.
+	else if (p.reason === "interrupted") why = (p.error && failure(p.error)) || "interrupted"
+	else if (p.reason === "budget_limited") why = "budget limit"
+	else if (p.reason === "review_ended") why = null
+	else if (p.reason === "replaced") {
+		// The next task writes its start at once (core/src/tasks/mod.rs:239); /compact can fail to build it and
+		// return without a line (core/src/session/handlers.rs:415-425).
+		if (old) return ["idle", "turn older than the process"]
+		return now - at >= 60_000 ? ["idle", "replaced, nothing followed"] : ["unknown", "turn replaced, the next one not written yet"]
+	} else return ["unknown", `turn_aborted for a reason not known: ${p.reason}`]
+	if (!why) return ["idle", null]
+	// A fork closes its copy of a running turn with a fresh line that keeps the old start, in whole seconds
+	// (core/src/thread_rollout_truncation.rs:89-113).
+	const before = old || (startedAt != null && Number.isFinite(p.started_at) && (p.started_at + 1) * 1000 <= startedAt)
+	return before ? ["idle", `before this process: ${why}`] : ["failed", why]
 }
 
-const TURN = new Set(["task_started", "turn_started", "task_complete", "turn_complete", "turn_aborted"])
+// A finished turn gives up its slot before it writes its end, so another turn's start can come first
+// (core/src/tasks/mod.rs:776, 1049). A review's start is its delegate's: another turn_id, the review's root
+// (core/src/tasks/mod.rs:283, codex_delegate.rs:273). An end with no id (a fork of an old history) is believed.
+const anonymous = (end) => end.turn_id == null && end.root_turn_id == null
+const closes = (end, start) => anonymous(end) || (end.turn_id != null && end.turn_id === start.turn_id)
+	|| (end.root_turn_id != null && end.root_turn_id === start.root_turn_id)
+
+const STARTS = new Set(["task_started", "turn_started"])
+const TURN = new Set([...STARTS, "task_complete", "turn_complete", "turn_aborted"])
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v)
 const positive = (v) => (Number.isFinite(v) && v > 0 ? v : null)
 
@@ -103,69 +129,116 @@ function contextOf(info) {
 	const window = positive(info.model_context_window)
 	const total = info.total_token_usage
 	// "Context window exceeded" writes a total equal to the window and a `last` that is only what was missing to reach
-	// it, possibly 0, while the context is full (protocol/src/protocol.rs:2732).
+	// it, possibly 0, while the context is full (protocol/src/protocol.rs:2732). A recount after a compaction keeps that
+	// total but sets `last_usage_includes_reasoning` (core/src/session/mod.rs:6718), which the filling leaves absent.
 	const full = window !== null && total?.total_tokens === window && total.input_tokens === 0 && total.output_tokens === 0
+		&& info.last_usage_includes_reasoning == null
 	return { tokens: full ? window : positive(info.last_token_usage?.total_tokens), window }
 }
 
-function usageOf(snapshot, now) {
+function usageOf([snapshot, at], now) {
 	const one = (w) => {
 		if (!isObject(w)) return null
 		const reset = Number.isFinite(w.resets_at) ? w.resets_at * 1000 : null
 		const over = reset !== null && now >= reset
 		return { percent: !over && Number.isFinite(w.used_percent) ? w.used_percent : null, reset, minutes: w.window_minutes ?? null }
 	}
-	return { limit: snapshot.limit_id ?? null, primary: one(snapshot.primary), secondary: one(snapshot.secondary) }
+	return { limit: snapshot.limit_id ?? null, primary: one(snapshot.primary), secondary: one(snapshot.secondary), at }
 }
 
-// What the lines of one chunk say, read from the last one back.
-function scan(lines, now, startedAt) {
-	const out = { turn: null, why: null, at: null, tokens: null, window: null, usage: null, unknown: [] }
-	let tokensKnown = false // the newest figure was found, or a compaction made the older ones stale
+// What the lines of one chunk say, read from the last one back. `torn`: the file ends in a cut line. `whole`: no start
+// above an end will be looked for further. `more`: the chunk cannot tell.
+function scan(lines, { now, startedAt, torn, mtime, start, whole }) {
+	const out = { turn: null, why: null, at: null, tokens: null, window: null, usage: null, unknown: [], more: false }
+	const ends = [] // ends waiting for the start above them, newest first
+	out.counted = out.compacted = false // the newest figure was met, or a compaction that made the older ones stale
 	let windowKnown = false
-	let other = null // a rate limit of another bucket than the main one
+	let other = null // figures of another limit bucket than the main one
+	let empty = null // the main bucket with no figure
+	const open = () => out.turn === null && !ends.length
+	const settle = ([turn, why], at) => Object.assign(out, { turn, why, at })
+	const believe = () => settle(verdict(ends[0].p, ends[0].at, now, startedAt), ends[0].at)
 	const strange = (kind) => {
 		if (!out.unknown.includes(kind)) out.unknown.push(kind)
-		if (out.turn === null) Object.assign(out, { turn: "unknown", why: `a line it does not know: ${kind}` })
+		if (open()) Object.assign(out, { turn: "unknown", why: `a line it does not know: ${kind}` })
 	}
-	for (let i = lines.length - 1; i >= 0; i--) {
+	// Is the nearest readable line above `i` older than the process? null: none in this chunk. A piece torn by a dead
+	// process stays in the file, and Codex adds a newline after it when it reopens (rollout/src/recorder.rs:2299).
+	const olderAbove = (i) => {
+		for (let j = i - 1; j >= 0; j--) {
+			try { const at = Date.parse(JSON.parse(lines[j]).timestamp); if (!Number.isNaN(at)) return at < startedAt } catch {}
+		}
+		return null
+	}
+	if (torn) {
+		const dead = startedAt != null && mtime < startedAt ? olderAbove(lines.length) : false
+		if (dead === null && !start) out.more = true
+		else if (!dead) Object.assign(out, { turn: "unknown", why: "last line cut" })
+	}
+	for (let i = lines.length - 1; i >= 0 && !out.more; i--) {
 		if (out.turn !== null && windowKnown && out.usage !== null) break
 		if (lines[i].trim() === "") continue
 		let line
-		try { line = JSON.parse(lines[i]) } catch { strange("not JSON"); continue }
+		try { line = JSON.parse(lines[i]) } catch {
+			const dead = startedAt != null ? olderAbove(i) : false
+			if (dead === null && !start) out.more = true
+			else if (!dead) strange("not JSON")
+			continue
+		}
 		const at = isObject(line) ? Date.parse(line.timestamp) : NaN
 		if (Number.isNaN(at) || !isObject(line.payload)) { strange("not a rollout line"); continue }
 		const p = line.payload
 		if (!KINDS.has(line.type)) { strange(String(line.type)); continue }
-		if (line.type === "compacted") tokensKnown = true
+		if (line.type === "compacted" && !out.counted) out.compacted = true
 		if (line.type === "response_item" && !ITEMS.has(p.type)) strange(`response_item/${p.type}`)
 		if (line.type !== "event_msg") continue
 		if (!EVENTS.has(p.type)) { strange(`event_msg/${p.type}`); continue }
+		// A review is announced, then its session is built before any start is written (core/src/session/review.rs:168,
+		// tasks/worker.rs:49). One that cannot be built still writes an end (tasks/review.rs).
+		if (open() && (p.type === "entered_review_mode" || (p.type === "item_completed" && p.item?.type === "EnteredReviewMode"))) {
+			settle(startedAt != null && at < startedAt ? ["idle", "turn older than the process"] : ["busy", "review starting"], at)
+		}
 		if (out.turn === null && TURN.has(p.type)) {
-			const [turn, why] = verdict(p, at, startedAt)
-			Object.assign(out, { turn, why, at })
+			if (STARTS.has(p.type)) {
+				if (ends.some((e) => closes(e.p, p))) believe()
+				else settle(verdict(p, at, now, startedAt), at)
+			} else {
+				ends.push({ p, at })
+			}
 		}
 		if (p.type !== "token_count") continue
 		// Both halves are nullable (protocol/src/protocol.rs:2761): each comes from the newest line that has it.
 		if (isObject(p.info) && !windowKnown) {
 			const c = contextOf(p.info)
-			if (!tokensKnown) out.tokens = c.tokens
+			if (!out.compacted) { out.tokens = c.tokens; out.counted = true }
 			out.window = c.window
-			tokensKnown = windowKnown = true
+			windowKnown = true
 		}
-		if (isObject(p.rate_limits) && out.usage === null) {
-			if (p.rate_limits.limit_id == null || p.rate_limits.limit_id === "codex") out.usage = usageOf(p.rate_limits, now)
-			else other ??= p.rate_limits
+		const limits = p.rate_limits
+		if (isObject(limits) && out.usage === null) {
+			const main = limits.limit_id == null || limits.limit_id === "codex"
+			// An answer at a usage limit can carry no window at all (codex-api/src/rate_limits.rs:57-105).
+			const figures = isObject(limits.primary) || isObject(limits.secondary)
+			if (main && figures) out.usage = usageOf([limits, at], now)
+			else if (main) empty ??= [limits, at]
+			else if (figures) other ??= [limits, at]
 		}
 	}
-	if (out.usage === null && other) out.usage = usageOf(other, now)
+	if (out.usage === null && (other || empty)) out.usage = usageOf(other || empty, now)
+	if (out.turn === null && ends.length) {
+		if (whole) believe()
+		else out.more = true
+	}
 	return out
 }
 
-const nothing = (why) => ({ turn: "unknown", why, tokens: null, window: null, usage: null, at: null, unknown: [] })
+const nothing = (why, tokensWhy = "not read") => ({ turn: "unknown", why, tokens: null, tokensWhy, window: null, usage: null, at: null, unknown: [] })
 
-// `tailBytes` and `maxBytes` bound the read: the tail first, eight times more while no turn line shows, never past the bound.
-export function readSession(path, { now = Date.now(), startedAt = null, tailBytes = 128 * 1024, maxBytes = 16 * 1024 * 1024 } = {}) {
+// The reads are bounded: `tailBytes` first, eight times more while something is missing. No turn line: up to
+// `maxBytes`. No start above an end: up to `startBytes`, then the end is believed. No token count: up to `figureBytes`.
+export function readSession(path, { now = Date.now(), startedAt = null, tailBytes = 128 * 1024, startBytes = 1024 * 1024,
+	figureBytes = 8 * 1024 * 1024, maxBytes = 16 * 1024 * 1024 } = {}) {
+	if (!path) return nothing("no file yet", "none written")
 	// A compressed file is not being written (it is made plain again before an append); it is not read here.
 	if (String(path).endsWith(".zst")) return nothing("compressed file")
 	let fd = null
@@ -173,9 +246,10 @@ export function readSession(path, { now = Date.now(), startedAt = null, tailByte
 		// Before the open: opening a pipe to read would block.
 		if (!statSync(path).isFile()) return nothing("unreadable: not a file")
 		fd = openSync(path, "r")
-		const size = fstatSync(fd).size
-		if (size === 0) return nothing("empty file")
-		for (let want = Math.min(tailBytes, maxBytes); ; want = Math.min(want * 8, maxBytes)) {
+		const { size, mtimeMs: mtime } = fstatSync(fd)
+		if (size === 0) return nothing("empty file", "none written")
+		let kept = null // the turn's verdict, once settled: a longer read for the figures does not change it
+		for (let want = Math.max(1, Math.min(tailBytes, maxBytes)); ; ) {
 			// One byte more than asked: it tells whether the chunk begins on a line.
 			const from = Math.max(0, size - want - 1)
 			const buf = Buffer.alloc(size - from)
@@ -185,21 +259,35 @@ export function readSession(path, { now = Date.now(), startedAt = null, tailByte
 				if (n === 0) return nothing("unreadable: shorter than it was")
 				got += n
 			}
-			const cut = buf[buf.length - 1] !== 10
+			const torn = buf[buf.length - 1] !== 10
 			// The first piece of a chunk that does not start the file is the end of a line: dropped.
 			const first = from === 0 ? 0 : buf.indexOf(10) + 1 || buf.length
 			const lines = buf.toString("utf8", first).split("\n")
 			lines.pop() // empty after the last newline, or the cut line
-			const out = scan(lines, now, startedAt)
-			if (cut) return { ...out, turn: "unknown", why: "last line cut", at: null }
-			if (out.turn !== null) return out
-			if (from === 0) {
-				// No turn line in the whole file: a session with no turn yet, or the new file of an edited prompt.
-				let head = null
-				try { head = JSON.parse(lines[0]).type } catch {}
-				return head === "session_meta" ? { ...out, turn: "idle", why: "no turn yet" } : { ...out, turn: "unknown", why: "no session_meta at the start" }
+			const last = from === 0 || want >= maxBytes
+			const { more, counted, compacted, ...out } = scan(lines, { now, startedAt, torn, mtime, start: from === 0,
+				whole: from === 0 || want >= Math.min(startBytes, maxBytes) })
+			if (kept) Object.assign(out, kept)
+			const grow = (limit) => { want = Math.min(want * 8, limit, maxBytes) }
+			if (out.turn === null) {
+				if (!last) { grow(more && want < startBytes ? startBytes : maxBytes); continue }
+				if (from !== 0 || more) Object.assign(out, { turn: "unknown", why: `no turn line in the last ${want} bytes` })
+				else {
+					// No turn line in the whole file: a session with no turn yet, or the new file of an edited prompt.
+					let head = null
+					try { head = JSON.parse(lines[0]).type } catch {}
+					Object.assign(out, head === "session_meta" ? { turn: "idle", why: "no turn yet" } : { turn: "unknown", why: "no session_meta at the start" })
+				}
 			}
-			if (want >= maxBytes) return { ...out, turn: "unknown", why: `no turn line in the last ${maxBytes} bytes` }
+			// A review or two shell commands can push the last count far from the end of the file.
+			if (!counted && !compacted && from !== 0 && want < Math.min(figureBytes, maxBytes)) {
+				kept = { turn: out.turn, why: out.why, at: out.at }
+				grow(figureBytes)
+				continue
+			}
+			const tokensWhy = out.tokens !== null ? null : compacted ? "compacted, not counted yet"
+				: counted || from === 0 ? "none written" : `not in the last ${want} bytes`
+			return { ...out, tokensWhy }
 		}
 	} catch (e) {
 		return nothing(`unreadable: ${e.code || e.message}`)
