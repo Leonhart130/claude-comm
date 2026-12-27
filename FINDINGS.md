@@ -7222,3 +7222,23 @@ fails in silence. `.comm/inbox` itself shut counts 0 for all (`existsSync` answe
 agent with a shut inbox is told to nobody: its own Stop hook exits 0 in silence. `comm inbox`, `sent` and `dismiss` exit 1
 on the folder. Arms: A200; legs in A114 and A122. In `refused.md` (build 4) an earlier refusal is kept only for a declared
 agent, with the reason of then and of any later refusal, also when the leader's bell failed.
+
+## `#forged-mail` — a message file written by hand, and a link in place of an inbox (2026-12-27)
+
+**Text through a field.** The nudge printed `ts` raw and `from` cut at 40 and not cleaned; `inbox` printed `ts`, `from`
+and `kind` raw; `sent` and `log` read the same fields, copied raw into `log.jsonl`. A newline in one put whole lines of
+the writer's choice into what the receiver read. **A link was followed.** With `.comm/inbox/<name>` a link to another
+folder, the next Stop hook moved that folder's `*.json` to `delivered/` and `corrupt/` (measured on a `package.json`); a
+linked `corrupt/` or `delivered/` took the inbox's files into its target. Two files also held a message for ever, the
+hook silent: `"to": "constructor"`, and a field that is an object with a `toString` of its own.
+
+**The door** is at the read, `pending()` and the readers of `log.jsonl`, not at each print: `ts` and `delivered` are an
+ISO time or `(bad time)`; `from`, `to`, `to_agent` are letters, digits, `. _ -`, 64 at most, or `(bad name)`; `kind` is
+one of ours or `unknown kind`; `ref`, `refPath`, `note` are a string or empty. A field that is absent stays absent, and
+the message is delivered. **A link** as `.comm/inbox`, an inbox, a message file, `delivered/` or `corrupt/` is not
+followed: one line names it. With `delivered/` a link the mail waits, unshown. A Stop with nothing else to say says the
+line once a turn (never on a continuation), a start says it each time.
+
+**Not covered.** `boot.mjs`, `team.mjs`, `reopen.mjs`, `wake.mjs` and `watch.mjs` read message files themselves: boot's
+`mail` row prints `from`, `kind` and the ref as written, the team board `to` and the ref. `log.jsonl`, `stop/`, `asked/`
+and `wake/` as links are still followed. A FIFO named `*.json` still blocks a hook. Arm: A209.

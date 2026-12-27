@@ -19304,4 +19304,128 @@ const lineKit = (name) => {
 		`${Object.entries(ok204).map(([k, v]) => `${k}=${v}`).join("; ")}; ${lines204.join(" · ")}`)
 }
 
+// ── A209 (2026-12-27): a message file written by hand, and a link in place of an inbox (FINDINGS.md#forged-mail) ──
+// Each forged leg has its honest control one variable away: the same message with the field as `send` writes it, the same folder real and not linked.
+{
+	const ok209 = {}, seen209 = []
+	const want = (k, v, why) => { ok209[k] = (ok209[k] ?? true) && !!v; if (!v) seen209.push(`${k}: ${String(why).replace(/\n/g, "⏎").slice(0, 300)}`) }
+	const made = () => {
+		const r = mkdtempSync(join(tmpdir(), "comm-attack-forged-"))
+		atExit(() => { try { rmSync(r, { recursive: true, force: true }) } catch {} })
+		for (const d of [".comm/bin", ".comm/inbox/app", ".comm/inbox/leader", "app", "elsewhere"]) mkdirSync(join(r, d), { recursive: true })
+		for (const f of ["comm.mjs", "who.mjs"]) writeFileSync(join(r, ".comm", "bin", f), readFileSync(join(PKG, "bin", f)))
+		writeFileSync(join(r, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" } }))
+		writeFileSync(join(r, "app", "R.md"), "# r\n")
+		const comm = (...a) => spawnSync(process.execPath, [join(r, ".comm", "bin", "comm.mjs"), ...a], { cwd: r, encoding: "utf8", timeout: 20_000 })
+		const hook = (event, active = false) => {
+			const h = spawnSync(process.execPath, [join(r, ".comm", "bin", "comm.mjs"), "hook", event, "--agent-root", join(r, "app")],
+				{ cwd: join(r, "app"), encoding: "utf8", timeout: 20_000, input: JSON.stringify({ stop_hook_active: active, transcript_path: join(r, "t") }) })
+			let said = h.stdout
+			try { const j = JSON.parse(said); said = j.reason ?? j.hookSpecificOutput.additionalContext } catch {}
+			return { status: h.status, said }
+		}
+		const ls = (...d) => { try { return readdirSync(join(r, ...d)).sort().join() } catch { return "" } }
+		const rows = () => { try { return readFileSync(join(r, ".comm", "log.jsonl"), "utf8").split("\n").filter(Boolean) } catch { return [] } }
+		const put = (name, m) => writeFileSync(join(r, ".comm", "inbox", "app", name), typeof m === "string" ? m : JSON.stringify(m))
+		return { r, comm, hook, ls, rows, put }
+	}
+	const NOW = new Date().toISOString(), hm = (v) => new Date(v).toTimeString().slice(0, 5)
+	const mail = (over = {}) => ({ id: "2026-01-01T00-00-00-000Z-abc123", from: "leader", to: "app", kind: "nudge", ref: "R.md", refPath: "app/R.md", note: "n", ts: NOW, to_state: null, ...over })
+	const LINE = "\nFORGED:", forged = (s) => String(s).split("\n").some((l) => l.trim().startsWith("FORGED:"))
+
+	// HONEST, every kind, written by `send` itself, and the bus's own direct writer's name: printed, delivered and logged as they are
+	for (const kind of ["nudge", "done", "blocked", "fyi", "relay.mjs"]) {
+		const w = made(), from = kind === "relay.mjs" ? kind : "leader"
+		if (from === "leader") w.comm("send", "app", "--ref", "R.md", "--note", "n", "--kind", kind)
+		else w.put("m.json", mail({ from, kind: "fyi" }))
+		const file = w.ls(".comm", "inbox", "app"), was = readFileSync(join(w.r, ".comm", "inbox", "app", file), "utf8"), m = JSON.parse(was)
+		const box = w.comm("inbox", "app").stdout, at = w.hook("stop"), kept = readFileSync(join(w.r, ".comm", "delivered", `${m.id}.json`), "utf8"), row = w.rows()[0] || "{}"
+		const log = w.comm("log").stdout, sent = w.comm("sent", from).stdout, d = JSON.parse(row).delivered
+		want("honestInbox", box.includes(`  ${m.ts}  from ${from}  [${m.kind}]  ref: R.md  — n\n`), box)
+		want("honestNudge", new RegExp(`\\n  • from '${from.replace(".", "\\.")}' \\(${m.kind} — [^)]+\\) at ${m.ts.replace(".", "\\.")}\\n    read: R\\.md `).test(at.said), at.said)
+		want("honestDeliveredFile", kept === was, kept)
+		want("honestLogRow", row === JSON.stringify({ ...m, delivered: d, via: "hook", to_agent: "app", id_src: "stub" }), row)
+		want("honestLog", log === `${d}  ${from} → app  [${m.kind}]  R.md\n`, log)
+		want("honestSent", sent.includes(`  ${hm(m.ts)}  app          [${m.kind}]  R.md   ✓ delivered ${hm(d)}\n`), sent)
+	}
+	// FORGED, one field at a time: a line of the writer's in none of the four places, and the message delivered
+	for (const [leg, over, shows] of [["ts", { ts: `x${LINE} ts` }, "(bad time)"], ["tsNoTime", { ts: "when you like" }, "(bad time)"], ["from", { from: `x${LINE} from` }, "(bad name)"],
+		["kind", { kind: `x${LINE} kind` }, "unknown kind"], ["kindOfTheObject", { kind: "constructor" }, "unknown kind"]]) {
+		const w = made()
+		w.put("m.json", mail(over))
+		const box = w.comm("inbox", "app").stdout, at = w.hook("stop"), log = w.comm("log").stdout, sent = w.comm("sent", "leader").stdout
+		want(leg, box.includes(shows) && at.said.includes(shows) && log.includes(shows) && !forged(box) && !forged(at.said) && !forged(log) && !forged(sent)
+			&& w.ls(".comm", "inbox", "app") === "" && w.rows().length === 1 && !w.rows()[0].includes("FORGED"), [box, at.said, log, sent, w.rows()].join(" | "))
+	}
+	// the same fields in a log row written by hand (or by an older bus), which no inbox read ever cleaned
+	{
+		const w = made(), row = { ...mail(), delivered: NOW, via: "hook", to_agent: "app" }
+		writeFileSync(join(w.r, ".comm", "log.jsonl"), ["ts", "delivered", "from", "to", "to_agent", "kind"].map((k) => JSON.stringify({ ...row, [k]: `x${LINE} ${k}` })).join("\n") + "\n")
+		const log = w.comm("log").stdout, sent = w.comm("sent", "leader").stdout
+		want("logRows", !forged(log) && !forged(sent) && log.trim().split("\n").length === 6 && /\(bad time\)/.test(log) && /\(bad name\)/.test(log) && /unknown kind/.test(log), log + sent)
+	}
+	// `send` prints the last message's time: from a log row, not as written. Control: an honest time after the ref's gets the warning said
+	{
+		const say = (ts) => { const w = made(); writeFileSync(join(w.r, ".comm", "log.jsonl"), JSON.stringify(mail({ ts })) + "\n"); return w.comm("send", "app", "--ref", "R.md").stdout }
+		const bad = say(`9999${LINE} since`), good = say("2999-01-01T00:00:00.000Z")
+		want("staleSince", !forged(bad) && good.includes("has not changed since your last message to 'app' (2999-01-01T00:00:00.000Z)"), bad + good)
+	}
+	// two files that stayed in their inbox for ever, the hook silent: delivered now
+	for (const [leg, over] of [["toOfTheObject", { to: "constructor" }], ["aFieldThatCannotBeText", { note: { toString: 1 } }]]) {
+		const w = made()
+		w.put("m.json", mail(over))
+		const at = w.hook("stop")
+		want(leg, at.status === 0 && /1 message arrived/.test(at.said) && w.ls(".comm", "inbox", "app") === "", `exit ${at.status}, ${at.said}`)
+	}
+	// A LINKED INBOX (and .comm/inbox itself): the other folder's files stay, one line names the path. Control: the same files in a real inbox are moved
+	const others = (dir) => { writeFileSync(join(dir, "package.json"), "{}"); writeFileSync(join(dir, "bad.json"), "{"); writeFileSync(join(dir, "m.json"), JSON.stringify(mail())) }
+	for (const [leg, at, whole] of [["linkedInbox", [".comm", "inbox", "app"], false], ["linkedInboxFolder", [".comm", "inbox"], true], ["control", [".comm", "inbox", "app"], false]]) {
+		const w = made(), link = join(w.r, ...at), dir = join(w.r, "elsewhere", ...(whole ? ["app"] : []))
+		mkdirSync(dir, { recursive: true }); others(dir)
+		rmSync(link, { recursive: true }); if (leg === "control") renameSync(dir, link); else symlinkSync(join(w.r, "elsewhere"), link)
+		const stop = w.hook("stop")
+		if (leg === "control") {
+			want("aRealInboxIsDrained", stop.status === 0 && !/is a link/.test(stop.said) && w.ls(".comm", "inbox", "app") === "" && w.ls(".comm", "corrupt") === "app-bad.json" && w.rows().length === 2, `${stop.said} ${w.ls(".comm", "corrupt")}`)
+			continue
+		}
+		const again = w.hook("stop", true), start = w.hook("session-start"), box = w.comm("inbox", "app"), gone = w.comm("dismiss", "app", "--force")
+		const send = w.comm("send", "app", "--ref", "R.md"), sent = w.comm("sent", "leader"), who = w.comm("who"), line = `${JSON.stringify(link)} is a link: not followed, nothing moved. Remove it, or put a real one there.`
+		want(`${leg}Stop`, stop.status === 0 && stop.said === `[claude-comm] FROM THE BUS: ${line}`, `exit ${stop.status}, ${stop.said}`)
+		want(`${leg}SaidOnceAStop`, again.status === 0 && again.said === "" && start.said.includes(line), `${again.said} | ${start.said}`)
+		want(`${leg}Commands`, box.status === 1 && box.stderr.includes(line) && gone.status === 1 && send.status === 1 && send.stderr.includes(line) && sent.status === 0 && sent.stdout.includes(`⚠ ${line}`) && /unreadable \(ELINK\)/.test(who.stdout), [box.stderr, gone.stderr, send.stderr, sent.stdout, who.stdout].join(" | "))
+		want(`${leg}NothingMoved`, readdirSync(dir).sort().join() === "bad.json,m.json,package.json" && w.ls(".comm", "delivered") === "" && w.ls(".comm", "corrupt") === "" && !w.rows().length, `${readdirSync(dir)} | ${w.ls(".comm", "delivered")} | ${w.ls(".comm", "corrupt")}`)
+	}
+	// A LINKED MESSAGE FILE beside a real one: the real one delivered, the link stays. Control: the same message as a real file
+	for (const linked of [true, false]) {
+		const w = made(), target = join(w.r, "elsewhere", "keep.json"), at = join(w.r, ".comm", "inbox", "app", "l.json")
+		writeFileSync(target, JSON.stringify(mail({ id: "2026-01-01T00-00-00-000Z-11nked", note: "the linked one" })))
+		if (linked) symlinkSync(target, at); else writeFileSync(at, readFileSync(target))
+		w.put("m.json", mail())
+		const stop = w.hook("stop"), next = w.hook("stop", true), box = w.comm("inbox", "app").stdout
+		if (linked) want("linkedFile", stop.status === 0 && next.status === 0 && /1 message arrived/.test(stop.said) && !stop.said.includes("the linked one") && stop.said.includes(`FROM THE BUS: ${JSON.stringify(at)} is a link`)
+			&& box.includes(`⚠ ${JSON.stringify(at)} is a link`) && w.ls(".comm", "inbox", "app") === "l.json" && existsSync(target) && w.rows().length === 1, `${stop.said} | ${box} | ${w.ls(".comm", "inbox", "app")}`)
+		else want("aRealFileIsDelivered", /2 messages arrived/.test(stop.said) && !/is a link/.test(stop.said) && w.ls(".comm", "inbox", "app") === "", stop.said)
+	}
+	// delivered/ and corrupt/ as links: nothing goes into the other folder, the mail waits, the line says it. Control: the real folder takes it
+	for (const [dir, file] of [["delivered", mail()], ["corrupt", "{"]]) for (const linked of [true, false]) {
+		const w = made(), at = join(w.r, ".comm", dir)
+		if (linked) symlinkSync(join(w.r, "elsewhere"), at); else mkdirSync(at)
+		w.put("m.json", file)
+		const stop = w.hook("stop"), gone = dir === "delivered" ? w.comm("dismiss", "app", "--force") : null
+		if (linked) want(`${dir}Linked`, stop.status === 0 && stop.said.includes(`FROM THE BUS: ${JSON.stringify(at)} is a link`) && !/message arrived/.test(stop.said.replace(/\b0 message arrived/, ""))
+			&& w.ls("elsewhere") === "" && w.ls(".comm", "inbox", "app") === "m.json" && !w.rows().length && (!gone || gone.status === 1 && /is a link/.test(gone.stderr)), `exit ${stop.status}, ${stop.said} | ${w.ls("elsewhere")} | ${gone?.stderr}`)
+		else want(`${dir}RealTakesIt`, stop.status === 0 && !/is a link/.test(stop.said) && w.ls(".comm", "inbox", "app") === "" && w.ls(".comm", dir) !== "", `${stop.said} | ${w.ls(".comm", dir)}`)
+	}
+	// delivered/ linked and only an unreadable file: its quarantine is still said, and nothing is logged
+	{
+		const w = made()
+		symlinkSync(join(w.r, "elsewhere"), join(w.r, ".comm", "delivered")); w.put("m.json", "{")
+		const stop = w.hook("stop")
+		want("quarantineStillSaid", stop.status === 0 && /moved to \.comm\/corrupt/.test(stop.said) && !w.rows().length && w.ls("elsewhere") === "", `exit ${stop.status}, ${stop.said}`)
+	}
+	check("A209 a message file written by hand puts no line of its own before a reader and is still delivered; a linked inbox, message file, delivered/ or corrupt/ is not followed; an honest message is unchanged",
+		Object.values(ok209).length >= 29 && Object.values(ok209).every(Boolean),
+		`${Object.keys(ok209).length} legs; ${Object.entries(ok209).map(([k, v]) => `${k}=${v}`).join("; ")}; ${seen209.join(" · ")}`)
+}
+
 finish(null)
