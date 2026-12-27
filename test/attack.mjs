@@ -19488,6 +19488,21 @@ for (let i = 0; i < Number(turns); i++) {
 		fresh({ app: "codx" }, { notify: NOTIFY }); ringNow(); configure(BY.codex, { notify: NOTIFY }); ringNow(); configure({ app: "codx" }, { notify: NOTIFY }); ringNow()
 		leg("aCodexReadingAlsoEndsTheMark", lines().length === 2, lines())
 
+		// a dry run leaves every file as it was. A value nobody can read: no mark, nobody told, no watcher left behind - one would ring after the repair
+		const wakeFiles = () => { const d = join(P, ".comm", "wake"); try { return readdirSync(d, { recursive: true }).sort().map((f) => `${f} ${statSync(join(d, f)).isFile() ? readFileSync(join(d, f), "utf8") : ""}`).join() } catch (e) { return e.code === "ENOENT" ? "" : e.code } }
+		{
+			fresh({ app: "codx" }, { box: { retryMs: 100, notifyAfterMs: 600_000, maxMs: 1500 }, notify: NOTIFY }); cpSync(join(PKG, "bin"), join(P, ".comm", "bin"), { recursive: true })
+			const c = sleeper("app"), r = run([tool("wake.mjs"), "--root", P, "--agent", "app", "--dry-run", "--json"])
+			const left = until(() => existsSync(join(P, ".comm", "wake", "trying", "app.json")), 1500)
+			leg("aDryRunOfWhatCannotBeReadLeavesNoWatcherAndNoFile", /"program":"unreadable"/.test(r.stdout) && !left && wakeFiles() === "" && lines().length === 0, [r.stdout, left, wakeFiles(), lines()])
+			c.kill("SIGKILL")
+		}
+		// and at a good reading it takes no mark away: the value the owner was told of is not told again for a dry run in between
+		fresh({ app: "codx" }, { notify: NOTIFY }); ringNow()
+		const marked = wakeFiles(), kept = [BY.claude, BY.codex].map((program) => { configure(program, { notify: NOTIFY }); ringNow("app", wk, { dryRun: true }); return wakeFiles() })
+		configure({ app: "codx" }, { notify: NOTIFY }); ringNow()
+		leg("aDryRunTakesNoMarkAway", marked !== "" && kept.every((x) => x === marked) && lines().length === 1, [marked, kept, lines()])
+
 		// the same ring from a bus that has no registry: claude only with no key at all
 		const bare = join(k.T, "noreg")
 		cpSync(join(PKG, "bin"), bare, { recursive: true }); rmSync(join(bare, "session-registry.mjs"))
@@ -19575,6 +19590,13 @@ for (let i = 0; i < Number(turns); i++) {
 		}
 		const h = [hooked({ app: "codx" }), hooked(BY.claude), hooked(BY.codex)]
 		leg("installKeepsEveryToolWhereTheProgramCannotBeRead", h.join(" ") === "* * Bash", h)
+		// two agents in ONE folder, the first alone with an "at": each is read by its own program, whoever the folder is written for last
+		const twins = (program) => {
+			fresh(program, { agents: { ...ROSTER.agents, twin: "app" }, relay: { app: { at: 150000 } } }, false); const r = k.install(PKG, P)
+			try { return JSON.parse(readFileSync(join(P, "app", ".claude", "settings.json"), "utf8")).hooks.PostToolUse.map((x) => x.matcher).join() } catch { return r.stderr }
+		}
+		const tw = [twins({ app: "codx" }), twins(BY.claude), twins(BY.codex)]
+		leg("installReadsEachAgentOfAFolderByItsOwnProgram", tw.join(" ") === "* * Bash", tw)
 		const freshOf = (program, a) => wk.freshDecision(a, { ...ROSTER, freshRestart: ["app", "exp"], program }, { state: "idle", call: { at: 0, context: 10_000_000 } })
 		three("freshRestart", (program, a) => { const f = freshOf(program, a); return { clear: f.clear, why: f.why.replace(/\d+ min/, "<m> min") } }, (g) => !g.clear && g.why === "it runs on codex, and a fresh restart is a /clear typed into Claude Code", (g) => g.clear)
 		leg("noFreshRestartForWhatCannotBeRead", !freshOf({ app: "codx" }, "app").clear && freshOf({ app: "codx" }, "app").why === `its ${UNREAD}`, freshOf({ app: "codx" }, "app"))
@@ -19671,7 +19693,7 @@ for (let i = 0; i < Number(turns); i++) {
 		leg("aKeyWrittenWhileARelayWaitsStopsItsClear", !!ksock && late.armed && late.relayed === false && late.typed === "" && late.refused === `"program" in .comm/config.json no longer says 'app' runs on claude - nothing was typed`, [ksock, late])
 		leg("thatRelayWorldDoesRelay", !!ksock && lateControl.relayed === true && lateControl.typed === "/clear\rgo 208\r", [ksock, lateControl])
 		const lateU = relayLate({ app: "codx" })
-		leg("aValueNobodyCanReadWrittenWhileARelayWaitsStopsItsClear", !!ksock && lateU.armed && lateU.relayed === false && lateU.typed === "" && /no longer says 'app' runs on claude/.test(lateU.refused), [ksock, lateU])
+		leg("aValueNobodyCanReadWrittenWhileARelayWaitsStopsItsClear", !!ksock && lateU.armed && lateU.relayed === false && lateU.typed === "" && lateU.refused === `"program" in .comm/config.json no longer says 'app' runs on claude - nothing was typed (node .comm/bin/config.mjs says why)`, [ksock, lateU])
 
 		// THE REPAIR (REVIEW-29 S2): every session idle, the ring refused for a value nobody can read, the key repaired - nothing else runs, and the
 		// window is rung. wake.mjs as a sender's hook runs it, the watcher it leaves, the window of the stand-in above. Codex: no watcher, no ring
@@ -19746,6 +19768,8 @@ for (let i = 0; i < Number(turns); i++) {
 		const under = listed({ "*": "codx", ap: "codex" }), idle = listed({ "*": "codx", leader: "claude", app: "claude", exp: "claude" })
 		leg("aNameOffTheRosterStopsUnderAStarNobodyCanRead", under[0] === 1 && under[1].split("\n").includes(`"program" "ap": not on the roster, so an agent with no entry of its own, if it is the one meant, would be read from "*", which is not "claude" or "codex" (an agent's name, or "*"; if that agent has left, remove this line) [launch refuses]`), under)
 		leg("aBadStarNobodyReadsStopsNothing", idle[0] === 1 && idle[1] === `"program" "*" is "codx", not "claude" or "codex": every agent on the roster has an entry of its own, so nothing reads it`, idle)
+		const half = listed({ "*": "codx", app: "claude" })
+		leg("aBadStarSomeAgentIsReadFromIsNotSaidIdle", half[0] === 1 && half[1] === `"program" "*" is "codx", not "claude" or "codex" [launch refuses]`, half)
 
 		const typed = ring({ app: "codx" }), judged = judge({ app: "codx" })
 		leg("aTypoStopsWakesTypingAndUsageStillJudges", !typed.sent && typed.keys === 0 && !judged.ok && /\[claude-comm\] usage: /.test(judged.check), [typed, judged])
