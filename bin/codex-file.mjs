@@ -2,7 +2,8 @@
  * The reader of a Codex session's file ("rollout"), read-only, Node's own modules only, nothing of ours imported.
  * Written from Codex's source 0.180.0, not from a real file. `file:line` below are under its `codex-rs/`.
  *
- *   fileOf(sessionId, home) -> the newest file of that session, or null
+ *   fileOf(sessionId, home) -> { path, why }: the newest file of that session, why null; or path null and why
+ *     "no file yet" | "folder not readable: <code>"
  *   readSession(path, {now, startedAt}) -> { turn, why, tokens, tokensWhy, window, usage, at, unknown }
  *     ms since 1970. startedAt: when the PROCESS started (never a hook's time); without it a start stays busy.
  *
@@ -15,6 +16,11 @@
  *         minutes }, percent null once reset is past.
  * at      ms of the line that settled the turn, else null.
  * unknown kinds not recognised among the lines read; one after the last turn line makes `unknown`.
+ *
+ * A review announced with no end of its turn_id after it is starting, even before an older turn's end. An
+ * announcement without a turn_id (optional in the old event, protocol/src/protocol.rs:2331) does not get this.
+ * Not built: an end matches by root alone, so a sub-agent's start under an aborted turn's root reads `failed:
+ * interrupted` until that turn ends: whoever reads `failed` looks twice before it tells anyone.
  */
 import { closeSync, fstatSync, openSync, readSync, readdirSync, statSync } from "node:fs"
 import { homedir } from "node:os"
@@ -38,10 +44,12 @@ export function fileOf(sessionId, home = process.env.CODEX_HOME || join(homedir(
 			if (m && m[1] === sessionId) found.push({ id: m[2] || m[1], plain: !m[3], path })
 		}
 	}
-	// A folder that cannot be listed could hold the newest: null.
+	const none = (why) => ({ path: null, why })
+	const root = join(home, "sessions")
+	// A folder that cannot be listed could hold the newest: no path, and said.
 	try {
-		walk(join(home, "sessions"), 0)
-		if (!found.length) return null
+		walk(root, 0)
+		if (!found.length) return none("no file yet")
 		// The rollout id is a UUIDv7 (protocol/src/thread_id.rs:30), so it sorts by creation; the name's LOCAL time goes
 		// back an hour once a year. The plain file wins over its compressed sibling (rollout/src/compression.rs:1340).
 		found.sort((a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : b.plain - a.plain))
@@ -53,8 +61,11 @@ export function fileOf(sessionId, home = process.env.CODEX_HOME || join(homedir(
 			const t = statSync(f.path).mtimeMs
 			if (t > when) [best, when] = [f, t]
 		}
-		return best.path
-	} catch { return null }
+		return { path: best.path, why: null }
+	} catch (e) {
+		// Codex makes `sessions` with its first file.
+		return none(e.code === "ENOENT" && e.path === root ? "no file yet" : `folder not readable: ${e.code || e.message}`)
+	}
 }
 
 // Every top-level kind (history/src/rollout_payload.rs:51); only `event_msg` says anything about the turn.
@@ -147,9 +158,10 @@ function usageOf([snapshot, at], now) {
 }
 
 // What the lines of one chunk say, read from the last one back. `torn`: the file ends in a cut line. `whole`: no start
-// above an end will be looked for further. `more`: the chunk cannot tell.
-function scan(lines, { now, startedAt, torn, mtime, start, whole }) {
-	const out = { turn: null, why: null, at: null, tokens: null, window: null, usage: null, unknown: [], more: false }
+// above an end will be looked for further, once `room` bytes of lines stand above it; `short`: they do not.
+// `more`: the chunk cannot tell.
+function scan(lines, { now, startedAt, torn, mtime, start, whole, room }) {
+	const out = { turn: null, why: null, at: null, tokens: null, window: null, usage: null, unknown: [], more: false, short: false }
 	const ends = [] // ends waiting for the start above them, newest first
 	out.counted = out.compacted = false // the newest figure was met, or a compaction that made the older ones stale
 	let windowKnown = false
@@ -158,6 +170,11 @@ function scan(lines, { now, startedAt, torn, mtime, start, whole }) {
 	const open = () => out.turn === null && !ends.length
 	const settle = ([turn, why], at) => Object.assign(out, { turn, why, at })
 	const believe = () => settle(verdict(ends[0].p, ends[0].at, now, startedAt), ends[0].at)
+	const roomAbove = (i) => {
+		let n = 0
+		for (let j = 0; j < i && n < room; j++) n += Buffer.byteLength(lines[j]) + 1
+		return n >= room
+	}
 	const strange = (kind) => {
 		if (!out.unknown.includes(kind)) out.unknown.push(kind)
 		if (open()) Object.assign(out, { turn: "unknown", why: `a line it does not know: ${kind}` })
@@ -195,15 +212,20 @@ function scan(lines, { now, startedAt, torn, mtime, start, whole }) {
 		if (!EVENTS.has(p.type)) { strange(`event_msg/${p.type}`); continue }
 		// A review is announced, then its session is built before any start is written (core/src/session/review.rs:168,
 		// tasks/worker.rs:49). One that cannot be built still writes an end (tasks/review.rs).
-		if (open() && (p.type === "entered_review_mode" || (p.type === "item_completed" && p.item?.type === "EnteredReviewMode"))) {
-			settle(startedAt != null && at < startedAt ? ["idle", "turn older than the process"] : ["busy", "review starting"], at)
+		if (out.turn === null && (p.type === "entered_review_mode" || (p.type === "item_completed" && p.item?.type === "EnteredReviewMode"))) {
+			const stale = startedAt != null && at < startedAt
+			// An older turn that is finishing can write its end AFTER the announcement (tasks/mod.rs:776). The review's
+			// own end repeats the announcement's turn_id (core/src/session/mod.rs:3567, tasks/mod.rs:1033, 1322).
+			if (!ends.length || (!stale && p.turn_id != null && !ends.some((e) => closes(e.p, { turn_id: p.turn_id })))) {
+				settle(stale ? ["idle", "turn older than the process"] : ["busy", "review starting"], at)
+			}
 		}
 		if (out.turn === null && TURN.has(p.type)) {
 			if (STARTS.has(p.type)) {
 				if (ends.some((e) => closes(e.p, p))) believe()
 				else settle(verdict(p, at, now, startedAt), at)
 			} else {
-				ends.push({ p, at })
+				ends.push({ p, at, i })
 			}
 		}
 		if (p.type !== "token_count") continue
@@ -226,8 +248,9 @@ function scan(lines, { now, startedAt, torn, mtime, start, whole }) {
 	}
 	if (out.usage === null && (other || empty)) out.usage = usageOf(other || empty, now)
 	if (out.turn === null && ends.length) {
-		if (whole) believe()
-		else out.more = true
+		if (!whole) out.more = true
+		else if (roomAbove(ends[0].i)) believe()
+		else out.short = true
 	}
 	return out
 }
@@ -235,9 +258,11 @@ function scan(lines, { now, startedAt, torn, mtime, start, whole }) {
 const nothing = (why, tokensWhy = "not read") => ({ turn: "unknown", why, tokens: null, tokensWhy, window: null, usage: null, at: null, unknown: [] })
 
 // The reads are bounded: `tailBytes` first, eight times more while something is missing. No turn line: up to
-// `maxBytes`. No start above an end: up to `startBytes`, then the end is believed. No token count: up to `figureBytes`.
+// `maxBytes`. No start above an end: up to `startBytes`, then the end is believed if `aboveBytes` of lines stand above
+// it (the start of a newer turn can stand just above the end of the one before); if not, `aboveBytes` more are read,
+// once, past either bound, then it is believed. No token count: up to `figureBytes`.
 export function readSession(path, { now = Date.now(), startedAt = null, tailBytes = 128 * 1024, startBytes = 1024 * 1024,
-	figureBytes = 8 * 1024 * 1024, maxBytes = 16 * 1024 * 1024 } = {}) {
+	aboveBytes = 256 * 1024, figureBytes = 8 * 1024 * 1024, maxBytes = 16 * 1024 * 1024 } = {}) {
 	if (!path) return nothing("no file yet", "none written")
 	// A compressed file is not being written (it is made plain again before an append); it is not read here.
 	if (String(path).endsWith(".zst")) return nothing("compressed file")
@@ -249,6 +274,7 @@ export function readSession(path, { now = Date.now(), startedAt = null, tailByte
 		const { size, mtimeMs: mtime } = fstatSync(fd)
 		if (size === 0) return nothing("empty file", "none written")
 		let kept = null // the turn's verdict, once settled: a longer read for the figures does not change it
+		let further = false // the one read past the bounds, for the room above an end, was made
 		for (let want = Math.max(1, Math.min(tailBytes, maxBytes)); ; ) {
 			// One byte more than asked: it tells whether the chunk begins on a line.
 			const from = Math.max(0, size - want - 1)
@@ -265,11 +291,12 @@ export function readSession(path, { now = Date.now(), startedAt = null, tailByte
 			const lines = buf.toString("utf8", first).split("\n")
 			lines.pop() // empty after the last newline, or the cut line
 			const last = from === 0 || want >= maxBytes
-			const { more, counted, compacted, ...out } = scan(lines, { now, startedAt, torn, mtime, start: from === 0,
-				whole: from === 0 || want >= Math.min(startBytes, maxBytes) })
+			const { more, short, counted, compacted, ...out } = scan(lines, { now, startedAt, torn, mtime, start: from === 0,
+				whole: from === 0 || want >= Math.min(startBytes, maxBytes), room: from === 0 || further ? 0 : aboveBytes })
 			if (kept) Object.assign(out, kept)
 			const grow = (limit) => { want = Math.min(want * 8, limit, maxBytes) }
 			if (out.turn === null) {
+				if (short) { further = true; want += aboveBytes; continue }
 				if (!last) { grow(more && want < startBytes ? startBytes : maxBytes); continue }
 				if (from !== 0 || more) Object.assign(out, { turn: "unknown", why: `no turn line in the last ${want} bytes` })
 				else {
