@@ -20324,7 +20324,7 @@ for (let i = 0; i < Number(turns); i++) {
 // ── A211 (2026-12-27): boot asks the field rows' children for three projects at a time, not one after the other ──
 // The serial twin is this same bin/boot.mjs with the lanes replaced by one `for` over `spawnSync`: the same fixture, the same
 // stand-in children, its `field` rows compared byte for byte. The stand-ins write their starts and ends to a file: that file is what is counted,
-// no clock is a pass condition. No real project is read. MUTANTS: each leg prints `armed/<leg>=false`.
+// no clock is a pass condition but one: a next project's `who` ends within the 5 s of p0's check. No real project is read. MUTANTS: each leg prints `armed/<leg>=false`.
 {
 	const r = mkdtempSync(join(tmpdir(), "comm-attack-lanes-"))
 	atExit(() => { try { rmSync(r, { recursive: true, force: true }) } catch {} })
@@ -20398,7 +20398,7 @@ if (how === "hang") { process.on("SIGTERM", () => {}); nap(6_500); if (process.e
 	const lt = join(G, "p6", ".comm", "inbox", "e1", "m.json"), th = new Date(Date.now() - 3 * 86400_000); writeFileSync(lt, JSON.stringify({ to_state: null })); utimesSync(lt, th, th)
 	const twin = new Promise((ok) => { let o = ""; const c = spawn(process.execPath, [join(K, "bin", "boot-serial.mjs"), "--json", "--fast", "--root", K, "--field", G], { stdio: ["ignore", "pipe", "ignore"], timeout: 90_000, killSignal: "SIGKILL" })
 		c.on("error", () => ok({ rows: [], said: "", lines: [] }))   // refused: the arm says BLIND, the suite goes on
-		c.stdout.on("data", (d) => { o += d }); c.on("close", () => { let rows = []; try { rows = JSON.parse(o).rows.filter((w) => w.label.startsWith("field")) } catch {} ok({ rows, said: JSON.stringify(rows), lines: [] }) }) })
+		c.stdout?.on("data", (d) => { o += d }); c.on("close", () => { let rows = []; try { rows = JSON.parse(o).rows.filter((w) => w.label.startsWith("field")) } catch {} ok({ rows, said: JSON.stringify(rows), lines: [] }) }) })
 	const both = (how, env) => { state(how); const a = boot("boot.mjs", { ...env, STAND_MEET: "1" }); state(how); const s = boot("boot-serial.mjs", env); return { a, s } }
 	const text = (run, i) => String(run.rows.find((w) => w.label === `field:p${i}`)?.text ?? "NO ROW")
 	const good = both({ 6: { who: "move" } })
@@ -20413,7 +20413,7 @@ if (how === "hang") { process.on("SIGTERM", () => {}); nap(6_500); if (process.e
 	writeFileSync(join(K, "bin", "boot-throws.mjs"), thrown); state({}); const threw = boot("boot-throws.mjs"); state({}); const plain = boot("boot.mjs")
 	const order = (run, i) => run.lines.filter((l) => l[1] === `p${i}`).map((l) => `${l[0]} ${l[2]}`).join()
 	const inOrder = (i) => order(good.a, i) === ["check", "who", ...(i === 4 || i === 5 ? ["claim"] : [])].flatMap((k) => [`start ${k}`, `end ${k}`]).join()
-	// while p0's check hangs (its `who` starts only once it is killed) another project gets as far as its own `who`; before p0's `who` ends, every other project's children have
+	// while p0's check hangs (its `who` starts only once it is killed) a lane goes on to a next project (p3 or later) as far as its `who`; before p0's `who` ends, every other project's children have
 	const lines = bad.a.lines.map((l) => l.join(" ")), killed = lines.indexOf("start p0 who"), freed = lines.indexOf("end p0 who")
 	const others = lines.filter((l) => /^end p[1-8] /.test(l))
 	const armed = twinned !== src && thrown !== src && RED211 > 0 && [good, bad, noNode].every((x) => x.a.rows.length === N && x.s.rows.length === N)
@@ -20429,7 +20429,8 @@ if (how === "hang") { process.on("SIGTERM", () => {}); nap(6_500); if (process.e
 		oneChildOfAProjectAtOnce: atOnce(good.a.lines).children === 1,
 		childrenInOrder: [...Array(N).keys()].every(inOrder),
 		letterCountedBeforeWhoMovesIt: text(good.a, 6).includes("1 pending") && existsSync(join(P(6), "moved.json")),
-		hangHoldsItsOwnOnly: killed >= 0 && lines.slice(0, killed).some((l) => /^end p[1-8] who$/.test(l)) && others.length >= 18 && others.every((l) => lines.indexOf(l) < freed),
+		hangHoldsItsOwnOnly: killed >= 0 && lines.slice(0, killed).some((l) => /^end p[3-8] who$/.test(l)) && others.length >= 18 && others.every((l) => lines.indexOf(l) < freed),
+		checkEndedByItsSignal: !lines.includes("end p0 check"),   // its SIGKILL; `end p0 who` is there only because that one is ended by SIGTERM
 		fullBootSameRoad: full.said === good.s.said && atOnce(full.lines).projects === 3,
 		aThrowIsOneRow: threw.rows.length === N && threw.rows[3].level === RED211 && text(threw, 3) === "this project could not be judged: lost here" && threw.rows.every((w, i) => i === 3 || JSON.stringify(w) === JSON.stringify(plain.rows[i])),
 	}
