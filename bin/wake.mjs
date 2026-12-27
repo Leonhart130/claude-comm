@@ -469,6 +469,8 @@ export function freshDecision(agent, cfg, turn, { now = Date.now(), ageMs = FRES
 		return { clear: false, opted: false, why: "freshRestart in .comm/config.json is not a list of agent names, so nobody is opted in" }
 	if (!list.includes(agent)) return { clear: false, opted: false, why: "not opted in" }
 	const no = (why) => ({ clear: false, opted: true, why })
+	const program = programFor(cfg, agent)
+	if (program !== "claude") return no(program ? `it runs on codex, and a fresh restart is a /clear typed into Claude Code` : `its "program" in .comm/config.json cannot be read`)
 	if (agent === (cfg.leader || "leader") || (cfg.agents && cfg.agents[agent] === "."))
 		return no("a leader is never restarted fresh, whatever freshRestart says")
 	if (!turn || turn.state !== "idle") return no(`its turn reads ${turn ? turn.state : "unread"}, and only an idle session is restarted`)
@@ -1589,6 +1591,8 @@ async function keepTrying(root, agent, lookup) {
 			return end("the bus did not answer, five times")
 		}
 		whoFailed = 0
+		// the key may have been written since this started: read again, that key alone. wakeAgent judges it, and this ends there
+		try { cfg = { ...cfg, program: loadConfig(root).program } } catch {}
 		const a = state.agents && state.agents[agent]
 		if (!a || !a.pending) return end(a && a.pending === null ? `its inbox cannot be read (${a.pendingError}): not rung` : "the mail was taken")   // null is not 0
 		if (!a.pids.length) return end("the session is gone: its mail waits for its next start")
@@ -1596,6 +1600,7 @@ async function keepTrying(root, agent, lookup) {
 		let blocked = false, stalled = false
 		for (const pid of a.pids) {
 			const r = wakeAgent(root, agent, pid, { wins, turn: readTurn(pid, lookup), cfg, lookup, watcher: true })
+			if (r.program) return end(r.why)
 			if (r.sent && !r.unproved) return end("rung")
 			if (r.busy) return end("it took a turn: its Stop delivers")
 			if (r.notAtRest) blocked = true

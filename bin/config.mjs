@@ -21,7 +21,7 @@ import { readFileSync, realpathSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { teams, teamFaults, findRoot, loadConfig } from "./comm.mjs"
-import { PROGRAMS } from "./session-registry.mjs"
+import { PROGRAMS, programFor } from "./session-registry.mjs"
 
 const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k)
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v)
@@ -121,7 +121,8 @@ function reopenRules(cfg, only) {
 // ms: a zero too many held mail 3 h in silence. comm.mjs's send line copies these two tests (A22 has no room to share one): A132.
 const ASKING = ["nudge", "done", "blocked"], GATHER_MAX_UNDER_USAGE = 20 * 60_000, GATHER_MAX = 60 * 60_000
 // usage.mjs's thresholdsFor, RE-DERIVED: imported, it broke launch.mjs in every bus copied file by file without usage.mjs. A132 holds them alike.
-const thresholded = (u, a) => !!u && typeof u === "object" && ["week", "session"].some((k) => Number.isFinite(((u.agents && typeof u.agents === "object" && u.agents[a]) || {})[k]) || Number.isFinite(u[k]))
+// A codex agent has none here: these are Claude's figures (usage.mjs does not judge it), so no shorter gather and no "usage" source of its watch.
+const thresholded = ({ usage: u, program }, a) => !!u && typeof u === "object" && programFor({ program }, a) !== "codex" && ["week", "session"].some((k) => Number.isFinite(((u.agents && typeof u.agents === "object" && u.agents[a]) || {})[k]) || Number.isFinite(u[k]))
 export function gatherOf(cfg, agent) {
 	const d = cfg && cfg.reopen && typeof cfg.reopen === "object" && own(cfg.reopen, agent) ? cfg.reopen[agent] : null
 	const at = `"reopen" "${agent}"`, said = []
@@ -139,7 +140,7 @@ export function gatherOf(cfg, agent) {
 		if (bad && !emptied) now = good
 		if (!bad) said.push(`${at} "now" must be a list of ${ASKING.map((k) => JSON.stringify(k)).join(", ")}, it is ${held(d.now)}: ["blocked"] holds`)
 	}
-	const usage = thresholded(cfg.usage, agent)
+	const usage = thresholded(cfg, agent)
 	if (ms > GATHER_MAX_UNDER_USAGE && usage) {
 		said.push(`${at} "gatherMs" is ${Math.round(ms / 60_000)} min and '${agent}' has a usage threshold: a reopening needs a reading under 30 min old, so it gathers ${GATHER_MAX_UNDER_USAGE / 60_000} min at most, and ends before the reading is that old`)
 		ms = GATHER_MAX_UNDER_USAGE
@@ -268,7 +269,7 @@ function watchRules(cfg) {
 }
 /** Which sources of the watch are on for `me`; none = the process would never end. */
 export const sourcesOn = (cfg, me) => [own(cfg.watch, "tasks") && me === cfg.leader && "tasks", own(cfg.watch, "letters") && me === cfg.leader && "letters", own(cfg.watch, "stuckMin") && "agents", own(cfg.watch, "unreadMin") && "mail", own(cfg.watch, "memoryMb") && "memory",
-	own(cfg.watch, "keepAliveS") && "keep-alive", thresholded(cfg.usage, me) && "usage"].filter(Boolean)
+	own(cfg.watch, "keepAliveS") && "keep-alive", thresholded(cfg, me) && "usage"].filter(Boolean)
 export const NO_SOURCE = 'every source is off, so it would never end: add "tasks", "unreadMin", "stuckMin", "memoryMb" or "keepAliveS"'
 /** What watch.mjs would refuse whoever starts it, its two tests; a project with no "watch" is no fault. */
 function watchRefusals(cfg) {

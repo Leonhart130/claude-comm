@@ -51,7 +51,7 @@ import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, lstatSyn
 import { join, dirname, resolve, isAbsolute, basename } from "node:path"
 import { fileURLToPath } from "node:url"
 import { spawnSync } from "node:child_process"
-import { startTimeOf, bootId, processState } from "./session-registry.mjs"
+import { startTimeOf, bootId, processState, programFor } from "./session-registry.mjs"
 import { thresholdsFor, usagePath, MAX_AGE_MS } from "./usage.mjs"
 import { ASKED, teams, findRoot, loadConfig } from "./comm.mjs"
 import { availableMb, callerOf } from "./team.mjs"
@@ -606,8 +606,8 @@ if (isEntry) {
 		if (own(w, "unreadMin")) { src("inbox", () => mailCauses(root, me, w, now)); if (leader && own(w, "letters")) src("letters", () => letterCauses(root, w, st, now, item)) }
 		if (leader && own(w, "tasks")) src("tasks", () => tasksCauses(root, w, now))
 		if (own(w, "stuckMin")) src("who", () => agentCauses(root, c, w, getWho(), me, st, now, item, still))
-		if (Object.keys(thresholdsFor(c.usage, me)).length) {
-			src("usage", () => usageCauses(c, me, st, now, ctx, () => { try { return Object.entries(getWho().agents).filter(([, s]) => s.turns.some((t) => t.state === "busy")).map(([a]) => a) } catch { return [] } }))
+		if (Object.keys(thresholdsFor(c.usage, me)).length && programFor(c, me) !== "codex") {
+			src("usage", () => usageCauses(c, me, st, now, ctx, () => { try { return Object.entries(getWho().agents).filter(([a, s]) => programFor(c, a) !== "codex" && s.turns.some((t) => t.state === "busy")).map(([a]) => a) } catch { return [] } }))
 			if (ctx.usageOldMin !== null) read.delete("usage")   // an old reading judges no threshold: its records are kept
 		}
 		if (own(w, "memoryMb")) src("memory", () => memoryCauses(w, now))

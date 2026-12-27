@@ -550,6 +550,10 @@ if (ARGV[0] === "--after-turn") {
 	}
 	const turn = wake.readTurn(me, lookup)
 	if (turn.state !== "idle") stop({ refused: `the session reads ${turn.state} (${turn.why}) - nothing was typed` })
+	// ITS PROGRAM, ONCE MORE: the key may have been written while this waited, and /clear is Claude Code's alone
+	let last = cfgNow
+	try { last = loadConfig(rootOf) } catch {}
+	if (programFor(last, st.agent) !== "claude") stop({ refused: `"program" in .comm/config.json no longer says '${st.agent}' runs on claude - nothing was typed` })
 	// 5. /clear, proved by the registry
 	phase("typing the /clear")
 	const c = wake.clearFresh(me, lookup, send, CLEAR_CONFIRM_MS)
