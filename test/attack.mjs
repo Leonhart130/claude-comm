@@ -15,7 +15,7 @@
  * directives? Measuring the wrong thing produced a confident, plausible, wrong
  * result, which is this project's signature failure mode.
  */
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, statSync, lstatSync, symlinkSync, cpSync, utimesSync, lutimesSync, chmodSync, renameSync, appendFileSync, openSync, closeSync, realpathSync } from "node:fs"
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, statSync, lstatSync, symlinkSync, cpSync, utimesSync, lutimesSync, chmodSync, renameSync, appendFileSync, openSync, closeSync, realpathSync, truncateSync, linkSync } from "node:fs"
 import { join, delimiter, resolve, dirname, basename, relative, isAbsolute } from "node:path"
 import { execFileSync, spawnSync, spawn } from "node:child_process"
 import { createHash, randomUUID } from "node:crypto"
@@ -20161,6 +20161,135 @@ for (let i = 0; i < Number(turns); i++) {
 	check("A209 a message file written by hand puts no line of its own before a reader and is still delivered; a linked inbox, message file, delivered/ or corrupt/ is not followed; an honest message is unchanged",
 		Object.keys(ok209).length === 78 && Object.values(ok209).every(Boolean),
 		`${Object.keys(ok209).length} legs; ${Object.entries(ok209).map(([k, v]) => `${k}=${v}`).join("; ")}; ${seen209.join(" · ")}`)
+}
+
+// ── A210 (2026-12-27): boot says when the leader's own files pile up on the disk (row `disk`) ──
+// bin/boot.mjs's `diskSaid` and the block that calls it, cut out as written (an import is an execution), on fixture folders, with the
+// limit, the clock and the file calls passed in. No real folder is read, no gigabyte written. Each leg has its own mutant.
+{
+	const ok210 = {}, seen210 = []
+	const want = (k, v, why) => { ok210[k] = (ok210[k] ?? true) && !!v; if (!v) seen210.push(`${k}: ${String(why).replace(/\n/g, "⏎").slice(0, 300)}`) }
+	const src = readFileSync(join(PKG, "bin", "boot.mjs"), "utf8")
+	const fn = /^function diskSaid\([\s\S]*?^\}$/m.exec(src)?.[0] ?? "function diskSaid() { throw new Error('diskSaid NOT FOUND in bin/boot.mjs') }"
+	const call = /^\{\n\tconst home = homedir\(\)\n\tconst said = diskSaid\([\s\S]*?^\}$/m.exec(src)?.[0] ?? "throw new Error('the call of diskSaid NOT FOUND in bin/boot.mjs')"
+	const MB = 1048576
+	const made = () => {
+		const r = mkdtempSync(join(tmpdir(), "comm-attack-disk-"))
+		atExit(() => { try { rmSync(r, { recursive: true, force: true }) } catch {} })
+		const ex = join(r, "exchange"), sc = join(r, ".cache", "claude-toolbox-scratch")
+		mkdirSync(ex); mkdirSync(sc, { recursive: true })
+		const put = (path, mbs) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, Buffer.alloc(Math.round(mbs * MB), 1)) }
+		const said = (opts = {}, fs = {}) => {
+			try {
+				return new Function("readdirSync", "lstatSync", "statSync", "OK", "WARN", `${fn}\nreturn diskSaid`)(fs.readdirSync ?? readdirSync, fs.lstatSync ?? lstatSync, fs.statSync ?? statSync, 0, 2)(
+					[{ name: "exchange", path: ex }, { name: "scratch", path: sc }], { home: r, ...opts })
+			} catch (e) { return { level: -1, text: `threw ${e.message}`, causes: [] } }
+		}
+		return { r, ex, sc, put, said }
+	}
+	const say = (x) => x ? `${x.level} "${x.text}" ${JSON.stringify(x.causes)}` : "no row"
+	const SC = "~/.cache/claude-toolbox-scratch"
+	// what a shell makes of a printed path: the one folder it names, or nothing
+	const typedAs = (shown, home) => spawnSync("sh", ["-c", `for f in ${shown}; do [ -d "$f" ] && printf 'DIR\\n'; done`], { env: { ...process.env, HOME: home }, encoding: "utf8", timeout: 10_000 }).stdout
+
+	// UNDER and OVER: the same folders, the limit alone moved. The heaviest folder is in the second place, its bytes two levels down
+	{
+		const w = made()
+		w.put(join(w.ex, "a", "f"), 1.25); w.put(join(w.sc, "b", "deep", "er", "g"), 2.25); mkdirSync(join(w.ex, "a", "shut"))
+		const under = w.said({ limit: 5 }), over = w.said({ limit: 3 })
+		want("underOk", under?.level === 0 && under.text.startsWith("4 MB of 5 (exchange 2, scratch 3)"), say(under))
+		want("overNamesTheHeaviest", over?.level === 2 && over.text === `4 MB, over 3: exchange 2, scratch 3 - most: ${SC}/b (3 MB)` && over.causes.join() === "disk:over", say(over))
+		// a folder inside that cannot be listed: not measured. The control is `underOk` above, the same folder open
+		const deep = whileModed([join(w.ex, "a", "shut")], 0o000, (shut) => [shut, w.said({ limit: 5 })])
+		want("shutFolderNotMeasured", deep[0] && deep[1]?.level === 2 && deep[1].text.startsWith("NOT measured (EACCES on ~/exchange/a/shut): saw 4 MB, limit 5") && deep[1].causes.join() === "disk:unmeasured", `shut ${deep[0]}; ${say(deep[1])}`)
+		// a place that cannot even be looked at (its parent shut): not measured, never 0
+		const unseen = whileModed([join(w.r, ".cache")], 0o000, (shut) => [shut, w.said({ limit: 5 })])
+		want("shutPlaceNotMeasured", unseen[0] && unseen[1]?.level === 2 && unseen[1].text.startsWith(`NOT measured (EACCES on ${SC}): saw 2 MB`), `shut ${unseen[0]}; ${say(unseen[1])}`)
+		// the time limit: one clock, one second a question, the limit alone moved
+		const clock = () => { let t = 0; return () => (t += 1000) }
+		const late = w.said({ limit: 5, ms: 2000, now: clock() }), inTime = w.said({ limit: 5, ms: 1e9, now: clock() })
+		want("timeLimitNotMeasured", inTime?.level === 0 && late?.level === 2 && late.text.startsWith("NOT measured (time limit 2 s met)") && late.causes.includes("disk:unmeasured"), `${say(inTime)} | ${say(late)}`)
+	}
+	// a folder and a file removed between their listing and their reading (agents do that during a boot): no room taken, nothing said
+	{
+		const w = made(), sub = join(w.sc, "v", "sub"), file = join(w.sc, "v", "file")
+		w.put(join(sub, "x"), 0.25); w.put(file, 0.25); w.put(join(w.ex, "a", "f"), 0.25)
+		const x = w.said({ limit: 5 }, {
+			readdirSync: (p) => { if (p === sub) rmSync(sub, { recursive: true }); return readdirSync(p) },
+			lstatSync: (p) => { if (p === file) rmSync(file); return lstatSync(p) },
+		})
+		want("removedWhileReadIsNothing", !existsSync(sub) && !existsSync(file) && x?.level === 0, say(x))
+	}
+	// a place that does not exist is 0; with neither, no row
+	{
+		const w = made(), none = made()
+		for (const d of [w.sc, none.sc, none.ex]) rmSync(d, { recursive: true })
+		w.put(join(w.ex, "a", "f"), 1.25)
+		const x = w.said({ limit: 5 }), y = none.said({ limit: 5 })
+		want("absentPlaceIsZero", x?.level === 0 && x.text.startsWith("2 MB of 5"), say(x))
+		want("noPlaceNoRow", y === null, say(y))
+	}
+	// blocks, not apparent size: a file of 100 MB with nothing written takes nothing
+	{
+		const w = made(), f = join(w.ex, "a", "sparse")
+		w.put(f, 0); truncateSync(f, 100 * MB)
+		const x = w.said({ limit: 5 })
+		want("blocksNotSize", statSync(f).size === 100 * MB && x?.level === 0, say(x))
+	}
+	// a hard-linked file once, across both places. The control: the same three names, each its own copy
+	{
+		const two = (linked) => {
+			const w = made(), f = join(w.ex, "a", "f")
+			w.put(f, 2.25)
+			for (const to of [join(w.ex, "b", "f"), join(w.sc, "c", "f")]) if (linked) { mkdirSync(dirname(to), { recursive: true }); linkSync(f, to) } else w.put(to, 2.25)
+			return w.said({ limit: 4 })
+		}
+		const once = two(true), thrice = two(false)
+		want("hardLinkOnce", thrice?.level === 2 && once?.level === 0, `${say(once)} | ${say(thrice)}`)
+	}
+	// the limit boot itself has (none passed): 4 000 MB is under, 512 bytes more is over; and the OK row's length at four figures.
+	// The sizes are what the file calls answer: folders 0, each of the two files what the leg says
+	{
+		const w = made(), a = join(w.ex, "a", "f"), b = join(w.sc, "b", "g")
+		w.put(a, 0); w.put(b, 0)
+		const sized = (inA, inB) => {
+			const answer = (real) => (p) => { const s = real(p), bytes = p === a ? inA : p === b ? inB : 0; return Object.assign(s, { blocks: bytes / 512, size: bytes }) }
+			return w.said({}, { lstatSync: answer(lstatSync), statSync: answer(statSync) })
+		}
+		const at = sized(2000 * MB, 2000 * MB), past = sized(2000 * MB, 2000 * MB + 512), big = sized(2000 * MB, 1999 * MB)
+		want("atTheLimit", at?.level === 0 && past?.level === 2, `${say(at)} | ${say(past)}`)
+		// 90 bytes of the report: 2 + the mark (3) + 1 + a label column of 30 + 2 + the text + the newline
+		want("okLineShort", big?.level === 0 && /3999 MB of/.test(big.text) && Buffer.byteLength(big.text) <= 51, `${Buffer.byteLength(big?.text ?? "")} B: ${say(big)}`)
+	}
+	// the longest WARN: two long paths, the heaviest folder and one shut inside it, over the limit too. 300 bytes of the report, the label column taken off: 261
+	{
+		const w = made(), heavy = "é".repeat(100), locked = "n".repeat(200)
+		w.put(join(w.sc, heavy, "g"), 2.25); mkdirSync(join(w.sc, heavy, locked))
+		const [shut, x] = whileModed([join(w.sc, heavy, locked)], 0o000, (s) => [s, w.said({ limit: 1 })])
+		const most = x?.text.match(/ - most: (\S+) \(/)?.[1] ?? ""
+		want("warnLineShort", shut && x.level === 2 && Buffer.byteLength(x.text) <= 261 && most.startsWith(`${SC}/é`) && most.endsWith("*") && typedAs(most, w.r) === "DIR\n", `shut ${shut}; ${Buffer.byteLength(x?.text ?? "")} B: ${say(x)}`)
+	}
+	// a name with a space, a quote and a newline: one line, and typed as printed it is that folder
+	{
+		const w = made()
+		w.put(join(w.sc, "a b'c\nFORGED: $(d)", "g"), 2.25)
+		const x = w.said({ limit: 1 }), most = x?.text.match(/ - most: (.+) \(\d+ MB\)$/)?.[1] ?? ""
+		want("pathCanBeTyped", x?.level === 2 && !x.text.includes("\n") && typedAs(most, w.r) === "DIR\n", `${say(x)}; typed: ${JSON.stringify(typedAs(most, w.r))}`)
+	}
+	// the call boot makes: the two places, the row's name, nothing of the limit changed, and no row when there is none
+	{
+		const run = (answer) => {
+			const got = [], rows = []
+			try { new Function("diskSaid", "homedir", "join", "ROOT", "row", call)((...a) => { got.push(a); return answer }, () => "/H", join, "/R", (...a) => rows.push(a)) } catch (e) { rows.push([`threw ${e.message}`]) }
+			return JSON.stringify([got, rows])
+		}
+		const with1 = run({ level: 2, text: "t", causes: ["c"] }), without = run(null)
+		const asked = [[{ name: "exchange", path: "/R/exchange" }, { name: "scratch", path: "/H/.cache/claude-toolbox-scratch" }], { home: "/H" }]
+		want("bootAsksTheTwoPlaces", with1 === JSON.stringify([[asked], [["disk", 2, "t", ["c"]]]]) && without === JSON.stringify([[asked], []]), `${with1} | ${without}`)
+	}
+	check("A210 boot's disk row warns past its limit and names the heaviest folder; what it could not measure is said, never OK; blocks, a linked file once; its lines are short and their paths can be typed",
+		Object.keys(ok210).length === 15 && Object.values(ok210).every(Boolean),
+		`${Object.keys(ok210).length} legs; ${Object.entries(ok210).map(([k, v]) => `${k}=${v}`).join("; ")}; ${seen210.join(" · ")}`)
 }
 
 finish(null)

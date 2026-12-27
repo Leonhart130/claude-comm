@@ -42,6 +42,7 @@
 import { readFileSync, writeFileSync, renameSync, existsSync, readdirSync, statSync, lstatSync, rmSync, readlinkSync, accessSync, constants as fsConstants } from "node:fs"
 import { join, dirname, resolve, basename } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
+import { homedir } from "node:os"
 import { execFileSync, spawnSync } from "node:child_process"
 import { createHash, randomBytes } from "node:crypto"
 import { record as registryRecord, lookup as registryLookup, registryDir, sessionPid, processState } from "./session-registry.mjs"
@@ -2115,6 +2116,74 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	if (!text) text = `${r.noExchange ? "no exchange/ here - " : ""}${r.noStatus ? "no STATUS.md - " : ""}read ${r.files} file(s), ${r.stamps} stamp(s), none ${old ? "gating" : "ahead"}`
 	if (old) text += ` (${old} older than ${stampsSinceMD()} not gating)`
 	row("stamps", causes.length ? WARN : OK, text, causes)
+}
+
+// -- 5b'''. what the leader's own files take on the disk (row `disk`) -------------------------------------------------------
+// 2026-12-27: the owner had to ask for the disk back (13 GB of old test clones in the scratch, 5 GB of `.git` in 82 review copies
+// under exchange/) and no row had said it. BLOCKS, not apparent size; a hard-linked file once, across both places. It removes nothing.
+// A WALK IN THIS PROCESS, not `du`: measured 12-27 on the two real places (253 740 entries), this function takes 0.96-1.02 s, this machine's
+// `du` (uutils) 0.87-1.07 s and `gnudu` 0.73-0.77 s - which would add a binary, a locale and a parse, and say "gone" and "refused" in one exit 1.
+// PARTIAL READS: a folder removed while it is read (agents do that during a boot) is ENOENT/ENOTDIR - it takes no room any more, so
+// the figure stands and nothing is said. Any other failure, or the time limit, is WARN "NOT measured" with what was seen: never OK
+// (form E). A place that does not exist is 0; neither place, no row. The limit is asked between two entries: one call that never
+// returns is not interrupted. Paths are printed to be typed: odd characters escaped, a control one as `?`, a long one cut with `*`.
+function diskSaid(places, { home = "", limit = 4000, ms = 5000, now = Date.now } = {}) {
+	const MB = 1048576, started = now(), linked = new Set(), folders = []
+	let unread = null, late = false, present = false
+	const gone = (e) => e.code === "ENOENT" || e.code === "ENOTDIR"
+	const failed = (e, path) => { unread ||= { why: e.code || e.message, path } }
+	const room = (s) => {
+		if (s.nlink > 1 && !s.isDirectory()) { const key = `${s.dev}:${s.ino}`; if (linked.has(key)) return 0; linked.add(key) }
+		return s.blocks * 512
+	}
+	const sizes = places.map(({ path }) => {
+		let top
+		try { top = statSync(path) } catch (e) { if (!gone(e)) { present = true; failed(e, path) } return 0 }   // stat: a place that is a link is read through
+		present = true
+		let total = room(top)
+		const todo = top.isDirectory() ? [[path, null]] : []
+		while (todo.length && !late) {
+			const [dir, first] = todo.pop()
+			let names = []
+			try { names = readdirSync(dir) } catch (e) { if (!gone(e)) failed(e, dir) }
+			for (const name of names) {
+				if (now() - started > ms) { late = true; break }
+				const p = `${dir}/${name}`   // not join(): 1.3 s with it, 1.0 s without, measured
+				let s
+				try { s = lstatSync(p) } catch (e) { if (!gone(e)) failed(e, p); continue }
+				const bytes = room(s)
+				let folder = first
+				if (s.isDirectory()) { if (!folder) folders.push(folder = { path: p, bytes: 0 }); todo.push([p, folder]) }
+				total += bytes
+				if (folder) folder.bytes += bytes
+			}
+		}
+		return total
+	})
+	if (!present) return null
+	const typed = (path) => {
+		const under = home && path.startsWith(`${home}/`)
+		const out = (under ? path.slice(home.length) : path).replace(/[\p{C}\p{Zl}\p{Zp}]|[\s!"#$&'()*;<>?[\]\\^`{|}~]/gu, (c) => /[\p{C}\p{Zl}\p{Zp}]/u.test(c) ? "?" : `\\${c}`)
+		const whole = (under ? "~" : "") + out
+		if (Buffer.byteLength(whole) <= 75) return whole
+		const c = [...whole]
+		while (Buffer.byteLength(c.join("")) > 74) c.pop()
+		return `${c.join("").replace(/(?<!\\)((\\\\)*)\\$/, "$1")}*`
+	}
+	const mb = (bytes) => Math.ceil(bytes / MB)
+	const all = sizes.reduce((a, b) => a + b, 0), over = all > limit * MB
+	const parts = places.map((x, i) => `${x.name} ${mb(sizes[i])}`).join(", ")
+	const bad = late ? `time limit ${ms / 1000} s met` : unread ? `${unread.why} on ${typed(unread.path)}` : ""
+	if (!bad && !over) return { level: OK, text: `${mb(all)} MB of ${limit} (${parts})`, causes: null }
+	const most = folders.reduce((a, b) => (!a || b.bytes > a.bytes ? b : a), null)
+	const head = bad ? `NOT measured (${bad}): ${over ? "at least" : "saw"} ${mb(all)} MB, limit ${limit}` : `${mb(all)} MB, over ${limit}`
+	return { level: WARN, text: `${head}: ${parts}` + (over && most ? ` - most: ${typed(most.path)} (${mb(most.bytes)} MB)` : ""),
+		causes: [...(bad ? ["disk:unmeasured"] : []), ...(over ? ["disk:over"] : [])] }
+}
+{
+	const home = homedir()
+	const said = diskSaid([{ name: "exchange", path: join(ROOT, "exchange") }, { name: "scratch", path: join(home, ".cache", "claude-toolbox-scratch") }], { home })
+	if (said) row("disk", said.level, said.text, said.causes)
 }
 
 // -- 5c. did the previous session close? ------------------------------------
