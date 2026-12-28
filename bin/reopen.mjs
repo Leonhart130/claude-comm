@@ -13,6 +13,7 @@
  *                      OS window, inside "caps", which must then bound it ("windows" or "availableMb"). A refusal tells the owner and the leader
  *                      once per mail waiting. .comm/reopen/<agent>.json says what happened. At its "usage" threshold, or with no reading under
  *                      30 min old, it is refused too: the leader alone is told, an fyi at .comm/reopen/usage.md, once per window of usage.
+ *                      The leader's bell points at .comm/reopen/refused.md: this alarm's agents, then each declared one told earlier, or whose bell failed, whose mail of that tell still waits.
  *   .comm/config.json  "reopen": {"<agent>": {..., "gatherMs": 1200000, "now": ["blocked"]}}   from the next hook, wait until the OLDEST mail that asks
  *                      anew is that old (1 h at most), so what comes meanwhile falls in the same opening; a kind in "now" (default ["blocked"]) opens at once.
  *                      A systemd --user timer opens it at the end, comm-reopen-<project>-<4 hex of its path>-<agent>-<mail> in `systemctl --user list-timers`;
@@ -176,6 +177,27 @@ if (dryRun) {
 	if (r && Number.isInteger(r.n) && r.n >= 0 && r.n < RETRIES && o0 && r.for === (o0.id || o0.ts) && Number.isFinite(Date.parse(r.at))) say(`the record's last retry: try ${r.n + 1} of ${RETRIES}, ${r.unit ? String(r.unit) : "its unit unrecorded"}, ${Date.parse(r.at) < Date.now() ? "was due" : "due"} ${hhmm(Date.parse(r.at))}; a chain under way writes no file - systemctl --user list-timers 'comm-reopen-*' shows it`)
 	if (TRY) say(`this run is try ${TRY.n + 1} of ${RETRIES} of a chain (COMM_REOPEN_TRY)`)
 }
+// THE REFUSAL in launch.mjs's text, for a person: its "✗ " line, else the first. A warning printed before it was told as the reason (check N2). `clean` has
+// already taken the mark off a refusal that comes first. A function: the early paths reach it before this line.
+function reason(why) { const l = String(why).split("\n"); return (l.find((x) => x.startsWith("✗ ")) || l[0]).replace(/^✗ /, "") }
+// REFUSALS THAT STILL STAND (12-25: two alarms, both bells pointing at refused.md, the first agent gone from it): declared in "agents" and "reopen", no tell
+// pending, and the mail of the tell still waits - `told_for`, or `owner_for` where the leader's bell failed (`leader_told` false; an opening nulls both).
+// Only the mail was looked at: the reason is the one of THEN, and a later refusal is said beside it. An inbox that cannot be read KEEPS its refusal: a line
+// too many, not one lost. `said`: this alarm's agents. alarmUnrecorded writes no record: a later alarm drops an agent only it told.
+function standing(said) {
+	let names = []
+	try { names = readdirSync(dir).filter((f) => f.endsWith(".json")) } catch {}
+	return names.flatMap((f) => {
+		const r = readRec(f.slice(0, -5)), k = r.told_for || (r.leader_told === false && r.owner_for)
+		if (!k || r.pending_tell || said.includes(r.agent) || !own(cfg.agents, r.agent) || !own(cfg.reopen, r.agent)) return []
+		const a = team.asksFor(root, r.agent)
+		if (a && !a.some((m) => (m.id || m.ts) === k)) return []
+		const then = r.told_for ? `Told earlier, at ${r.told_at}` : `The leader's own bell for this one failed, at ${r.told_at}`
+		const mail = a ? "its mail still waits" : "its inbox cannot be read now, so nobody can say whether its mail waits"
+		const since = r.refused && r.refused_at > r.told_at ? `\nRefused again since, at ${r.refused_at}: ${reason(r.refused)}` : ""
+		return [`## ${r.agent}\n\n${then}; ${mail}. ${r.told_for ? "Told" : "Said"} then: ${r.told}${since}\n\nRecord: .comm/reopen/${r.agent}.json`]
+	})
+}
 /**
  * 🔴 TOLD WITH NOTHING WRITTEN (round 6 F3, measured: an agent lock its folder cannot take ran a chain of 6 tries, owner told 0, leader 0, while the
  * launch lock's told once). A tell is noted in the record, and the record is where the lock could not be: so it tells the owner and rings the leader
@@ -227,7 +249,7 @@ function alarmUnrecorded(line, detail, o) {
 	if (agent === cfg.leader) return
 	const bell = `reopen of ${agent}: ${line}`.slice(0, 200)
 	let ref = join(dir, "refused.md")
-	try { writeWhole(ref, `# Not reopened (${new Date().toISOString()})\n\n## ${agent}\n\n${detail}\n\nNothing could be recorded: this is said at a chain's first try, once per ${Math.round(spanMs() / 60_000)} min for this mail (.comm/wake/notified.jsonl), and at its spent try; one chain of tries for this mail at a time.\n`) } catch { ref = [recOf(agent), join(root, ".comm", "config.json")].find((f) => existsSync(f)) }
+	try { writeWhole(ref, `# Not reopened (${new Date().toISOString()})\n\n## ${agent}\n\n${detail}\n\nNothing could be recorded: this is said at a chain's first try, once per ${Math.round(spanMs() / 60_000)} min for this mail (.comm/wake/notified.jsonl), and at its spent try; one chain of tries for this mail at a time.\n${standing([agent]).map((s) => `\n${s}\n`).join("")}`) } catch { ref = [recOf(agent), join(root, ".comm", "config.json")].find((f) => existsSync(f)) }
 	const s = spawnSync(process.execPath, [join(HERE, "comm.mjs"), "send", cfg.leader, "--from", agent, "--kind", "blocked", "--ref", relative(join(root, cfg.agents[agent] ?? "."), ref), "--note", bell],
 		{ cwd: root, encoding: "utf8", timeout: 5000, env: { ...process.env, CLAUDE_COMM_AGENT: cfg.leader } })
 	if (s.status === 0) spawnSync(process.execPath, [join(HERE, "wake.mjs"), "--root", root, "--agent", cfg.leader], { cwd: root, stdio: "ignore", timeout: 10_000 })
@@ -354,7 +376,7 @@ function sendPending() {
 	const file = join(dir, "refused.md"), from = names.find((a) => a !== cfg.leader)
 	let leaderTold = !from
 	try {
-		writeWhole(file, `# Not reopened (${new Date().toISOString()})\n\n${recs.map((r) => `## ${r.agent}\n\n${r.pending_tell.detail}\n\nRecord: .comm/reopen/${r.agent}.json`).join("\n\n")}\n\nThe mail waits in each inbox and lands at that agent's next start. Later hooks try again unless the record says it was opened once already for this mail.\n`)
+		writeWhole(file, `# Not reopened (${new Date().toISOString()})\n\n${[...recs.map((r) => `## ${r.agent}\n\n${r.pending_tell.detail}\n\nRecord: .comm/reopen/${r.agent}.json`), ...standing(names)].join("\n\n")}\n\nA closed agent takes its waiting mail at its next start, one that is up at the end of its turn. Later hooks try again unless the record says it was opened once already for this mail.\n`)
 		if (from) {
 			// from the root, signed: an agent whose folder is gone is one of the reasons this is sent (a cwd that does not exist ran nothing, and only the owner heard)
 			const s = spawnSync(process.execPath, [join(HERE, "comm.mjs"), "send", cfg.leader, "--from", from, "--kind", "blocked", "--ref", relative(join(root, cfg.agents[from] ?? "."), file), "--note", `reopen of ${names.join(", ")}: ${head}`.slice(0, 200)],
@@ -372,10 +394,10 @@ function tell(line, detail, covered = null) {
 	// this process has done what it came for: the close that frees room while this gathers must find the agent free (it found "under way", and nothing looked again)
 	if (agentLock.release) agentLock.release()
 	const first = oldestAnew(team.asksFor(root, agent) || [])
-	// the burst's oldest mail; an inbox that cannot be read has none, so an hour's key: once for that episode, and a later one is told too.
+	// the burst's oldest mail; an inbox that cannot be read has none, so the day's key (UTC): each tell rings the leader, and by the hour one folder left shut could wake it ten times in a night.
 	// AFTER AN OPENING, the mail it was for: `tried` is written by then, and the burst's oldest is mail that came during the start wait - keyed on it, a
 	// later refusal for that mail was told to nobody (round 3 F2)
-	const key = covered || (first ? (first.id || first.ts) : `no-mail-${Math.floor(Date.now() / 3600_000)}`)
+	const key = covered || (first ? (first.id || first.ts) : `no-mail-${Math.floor(Date.now() / 86_400_000)}`)
 	if (readRec().told_for === key) return
 	note({ pending_tell: { line, detail, for: key, at: new Date().toISOString() } })
 	for (;;) {
@@ -397,7 +419,13 @@ function tell(line, detail, covered = null) {
 }
 
 const asks = team.asksFor(root, agent)
-if (asks === null) { tell("sa boîte de réception n'a pas pu être lue", `Its inbox could not be read, so nobody can say whether mail waits.`); say("its inbox could not be read"); process.exit(0) }
+if (asks === null) {
+	// `asksFor` answers null without the code: asked again for it, for the person who must fix the folder
+	let code = "it reads again now"
+	try { readdirSync(join(root, ".comm", "inbox", agent)) } catch (e) { code = e.code }
+	tell("sa boîte de réception n'a pas pu être lue", `Its inbox .comm/inbox/${agent} could not be read (${code}), so nobody can say whether mail waits. Nothing is delivered from it until it can be read again.`)
+	say("its inbox could not be read"); process.exit(0)
+}
 if (!asks.length) { say("nothing waiting for it asks anything (an fyi asks nothing)"); process.exit(0) }
 const newest = asks[asks.length - 1].ts
 
@@ -649,11 +677,14 @@ const refuse = (why) => {
 	letGo()
 	note({ refused: why, refused_at: new Date().toISOString(), usage_refused: false })
 	const more = retryLater()
-	tell(why.split("\n")[0].slice(0, 300), `${why}${more}`)
+	tell(reason(why).slice(0, 300), `${why}${more}`)
 	say(`refused: ${why}${more}`)
 	process.exit(1)
 }
 const clean = (r) => String(r.stderr || "").replace(/^✗ /, "").trim() || (r.error ? r.error.code : `launch.mjs exit ${r.status}`)
+// IT IS UP: launch.mjs's A17 sentence and no other. "cannot ask 'comm who' whether 'x' is already running" holds the same words, and read as that one,
+// a reopening whose `comm who` failed ended in silence: its mail waiting, nobody told (12-25).
+const isUp = (why) => why.split("\n").some((l) => l.replace(/^✗ /, "").startsWith(`'${agent}' is already running`))
 if (!dryRun) { const u = usageNow(); if (!u.ok) refuseUsage(u) }
 // launch.mjs's own refusals, every one of them, before queueing: --print refuses exactly as the launch does (A53). A17 is the mechanism working: whoever opened it first has it.
 const checked = spawnSync(process.execPath, [...argv, "--print"], { cwd: root, encoding: "utf8", timeout: 30_000, env })
@@ -662,7 +693,7 @@ const checked = spawnSync(process.execPath, [...argv, "--print"], { cwd: root, e
 const launchFault = dryRun && checked.status === 0 ? team.lockFault(join(root, ".comm", "launch.lock")) : null
 if (dryRun) { say(checked.status !== 0 ? `would be refused: ${clean(checked)}` : launchFault ? `would be refused: the project's launch lock cannot be taken (${launchFault}): a later hook looks again` : `would open it now, for ${asks.length} message(s), the newest ${newest}`); process.exit(0) }
 if (checked.status !== 0) {
-	if (/already running/.test(clean(checked))) { say("already running"); process.exit(0) }
+	if (isUp(clean(checked))) { say("already running"); process.exit(0) }
 	refuse(clean(checked))
 }
 
@@ -697,7 +728,7 @@ const why = clean(r)
 // A kitty that answered past launch.mjs's 15 s may have opened it all the same: the same, and the look below finds out.
 const wentOut = /no such window is there|returned no window id|ETIMEDOUT/.test(why)
 if (r.status !== 0 && !wentOut) {
-	if (/already running/.test(why)) { say("already running"); process.exit(0) }
+	if (isUp(why)) { say("already running"); process.exit(0) }
 	refuse(why)
 }
 const window = Number((`${r.stdout}${r.stderr}`.match(/window:? (\d+)/) || [])[1]) || null
