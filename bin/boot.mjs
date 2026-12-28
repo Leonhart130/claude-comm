@@ -40,7 +40,7 @@
  * reason the bus does: nothing here lives long enough to leak.
  */
 import { readFileSync, writeFileSync, renameSync, existsSync, readdirSync, statSync, lstatSync, rmSync, readlinkSync, accessSync, constants as fsConstants } from "node:fs"
-import { join, dirname, resolve, basename } from "node:path"
+import { join, dirname, resolve, relative, basename } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { homedir } from "node:os"
 import { execFile, execFileSync, spawnSync } from "node:child_process"
@@ -955,10 +955,17 @@ const nestedOf = (stdout) => {
 }
 // Each kind in install's words (section 1b): an alias names the agent its hook speaks for, a broken .claude what it is.
 // THREE NAMES, THEN A COUNT. A release that changes the hook's command line drifts every agent folder of every field at once: on 2026-12-28 the 14 `field:` rows were 6.3 KB of a 9.9 KB report, one row
-// 34 names long, and tier 0 went red for it in every session until the last field was installed. The remedy is the same for one file or thirty-four; `install.mjs <its folder> --check` prints them all.
-// The CAUSE is not cut (`about(drifted)`, below): a drift that moves past the third name is still another drift.
+// 34 names long, and tier 0 went red for it in every session until the last field was installed. The remedy is the same for one file or thirty-four, and the command printed after the count gives them all.
+// WHICH three (review of 12-28, S2): first what nothing else in the row says and is not an agent's file (`.gitignore` without its `.comm/` rule, a bus file MISSING there), then the agents' `.claude/` files, and last
+// the bus files that `STALE vs repo:` names in the same row. The installer lists the bus first: in its order the three names said that part twice and hid the rest.
+// THE COMMAND NAMES THE FOLDER (S1): `install.mjs --check` alone judges the folder it is typed in - typed here it said "in sync", exit 0, about this repo, for a field with 22 drifted files.
+// The CAUSE is not cut (`about(drifted)`, below; a signature over 60 characters): a drift that moves past the third name is still another drift.
 const DRIFT_NAMED = 3
-const driftSaid = (files) => `DRIFT: ${files.slice(0, DRIFT_NAMED).join(", ")}${files.length > DRIFT_NAMED ? ` +${files.length - DRIFT_NAMED} more (install.mjs --check)` : ""}`
+const driftSaid = (files, dir, staleSaid) => {
+	const rank = (f) => staleSaid.includes(f) ? 2 : /(^|\/)\.claude\//.test(f) ? 1 : 0
+	const named = [...files].sort((a, b) => rank(a) - rank(b)).slice(0, DRIFT_NAMED), at = relative(ROOT, dir) || "."
+	return `DRIFT: ${named.join(", ")}${files.length > DRIFT_NAMED ? ` +${files.length - DRIFT_NAMED} more (node install.mjs ${/^[\w./-]+$/.test(at) ? at : `'${at.replace(/'/g, "'\\''")}'`} --check)` : ""}`
+}
 const nestedSaid = (away) => `nested: ${away.map((x) => `${x.folder} ${x.kind === "alias" ? `speaks for ${typeof x.speaksFor === "string" ? x.speaksFor : "no agent"}`
 	: x.kind === "broken" ? "has a .claude linked to nothing" : `meets ${x.bus ? "another bus" : "no bus"}`}`).join(", ")}`
 
@@ -1735,7 +1742,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 			// An unparsed non-zero exit must not borrow the confident wording of a parsed one:
 			// it means the installer refused for a reason this row has not read.
 			unanswered ? `\`install --check\` did not answer in ${CHECK_MS / 1000} s - hook drift NOT known (a file it reads may not be a regular file)`
-				: drift ? ([drifted.length && driftSaid(drifted), awayF.length && nestedSaid(awayF)].filter(Boolean).join(" - ") || `install --check refused (exit ${chk.status})`)
+				: drift ? ([drifted.length && driftSaid(drifted, p, busStale && !noBus ? staleFiles.map((f) => `.comm/bin/${f}`) : []), awayF.length && nestedSaid(awayF)].filter(Boolean).join(" - ") || `install --check refused (exit ${chk.status})`)
 				: "hooks in sync",
 			...(configWrong.length ? [`⚠ ${configWrong[0]}${configWrong.length > 1 ? ` (and ${configWrong.length - 1} more: \`node .comm/bin/config.mjs\` there)` : ""}`] : []),
 			...(watchRow ? [watchRow.text.startsWith("◦") ? watchRow.text : `◦ watch: ${watchRow.text}`] : []),

@@ -392,30 +392,33 @@ export function proveRed(tool) {
 			`prose leaked=${noProse ? "no" : "YES"}; installer really printed the confusable warning=${proseIsThere ? "yes (control armed)" : "NO - THIS ARM PROVED NOTHING"}`)
 	}
 
-	// THE ROW NAMES THREE DRIFTED FILES AND COUNTS THE REST (2026-12-28: 34 names in one row, 6.3 KB of drift in one report). Judged against the INSTALLER'S list, read here from its marked line:
-	//   five drifted     the first three of that list, in its order, then `+2 more`; neither of the other two named;
-	//   three drifted    all three, and no count (the bound itself);
-	//   another fifth    the same three names, the same count, ANOTHER cause: what the row does not name still counts as a change. The installer lists the bus's files first, then each agent's: the three
-	//                    named are bus files, the two that follow are agents' hooks, or one hook and the skill - so the file that moves is never one of the three (a first cut moved a bus file: red on good code).
+	// THE ROW NAMES THREE DRIFTED FILES AND COUNTS THE REST (2026-12-28: 34 names in one row, 6.3 KB of drift in one report). Four files, a bus file MISSING, one STALE, two agents' hooks:
+	//   fourNamesThree          the missing one first (nothing else in the row says it), then the two hooks, then `+1 more`: the stale one, which `STALE vs repo:` names in the same row. The installer's own order is another;
+	//   thePrintedCommandLists  the command after the count, RUN as printed from this repo's folder: exit 1 and the installer's whole list (a first cut printed no folder: it judged this repo, green);
+	//   threeAreAllNamed        three drifted: all three, no count, no command (the bound itself; four and not five above, or a cut that says nothing of a fourth passes);
+	//   anotherFourth           another stale file in the place of the first: the same row but for STALE, ANOTHER cause: what is not named still counts as a change.
 	{
-		const files = [[".comm", "bin", "comm.mjs"], [".comm", "bin", "claim.mjs"], [".comm", "bin", "watch.mjs"], [".claude", "comm-hook.mjs"], ["app", ".claude", "comm-hook.mjs"], [".claude", "skills", "claude-comm", "SKILL.md"]].map((x) => join(proj, ...x))
-		const was = files.map((f) => { try { return readFileSync(f) } catch { return null } })
-		const armed = was.every(Boolean)
-		const look = (drift) => {
-			for (const f of drift) writeFileSync(f, Buffer.concat([was[files.indexOf(f)], Buffer.from("\n// drift\n")]))
-			const chk = spawnSync(process.execPath, [join(pkg, "install.mjs"), proj, "--check"], { encoding: "utf8" })
-			let list = []; try { list = JSON.parse(/^claude-comm-drift: (.*)$/m.exec(chk.stdout || "")[1]) } catch {}
-			const r = rowOf(run(true), "field:proj")
-			for (const f of drift) writeFileSync(f, was[files.indexOf(f)])
-			return { list, level: r.level, said: (/DRIFT: (.*?)(?: - |$)/.exec(r.text) || [])[1] || "", text: r.text, cause: (r.causes || []).find((c) => c.startsWith("drift:")) || "" }
+		const [comm, claim, watch, hook, appHook] = [".comm/bin/comm.mjs", ".comm/bin/claim.mjs", ".comm/bin/watch.mjs", ".claude/comm-hook.mjs", "app/.claude/comm-hook.mjs"]
+		const was = new Map([comm, claim, watch, hook, appHook].map((f) => [f, readFileSync(join(proj, f))]))
+		const listOf = (out) => { try { return JSON.parse(/^claude-comm-drift: (.*)$/m.exec(out || "")[1]) } catch { return [] } }
+		const look = (missing, ...changed) => {
+			if (missing) rmSync(join(proj, missing))
+			for (const f of changed) writeFileSync(join(proj, f), Buffer.concat([was.get(f), Buffer.from("\n// drift\n")]))
+			const list = listOf(spawnSync(process.execPath, [join(pkg, "install.mjs"), proj, "--check"], { encoding: "utf8" }).stdout)
+			const r = rowOf(run(true), "field:proj"), said = (/DRIFT: (.*?)(?: - |$)/.exec(r.text) || [])[1] || "", cmd = (/ \((node install\.mjs .*--check)\)$/.exec(said) || [])[1] || ""
+			const typed = cmd ? spawnSync("sh", ["-c", cmd], { cwd: pkg, encoding: "utf8" }) : { status: null, stdout: "" }
+			for (const f of [missing, ...changed].filter(Boolean)) writeFileSync(join(proj, f), was.get(f))
+			const armed = JSON.stringify([...list].sort()) === JSON.stringify([missing, ...changed].filter(Boolean).sort())
+			return { armed, list, red: r.level === RED, said, cmd, typedStatus: typed.status, typedAll: typed.status === 1 && listOf(typed.stdout).join() === list.join(), stale: (/STALE vs repo: (\S+)/.exec(r.text) || [])[1] || "", cause: (r.causes || []).find((c) => c.startsWith("drift:")) || "" }
 		}
-		const none = { list: [], level: -1, said: "", text: "", cause: "" }
-		const [five, three, other] = armed ? [look(files.slice(0, 5)), look(files.slice(0, 3)), look([...files.slice(0, 4), files[5]])] : [none, none, none]
-		const says = (x, n) => x.level === RED && x.list.length === n && x.said === x.list.slice(0, 3).join(", ") + (n > 3 ? ` +${n - 3} more (install.mjs --check)` : "") && x.list.slice(3).every((f) => !x.said.includes(f))
-		const legs = { theFixtureHasTheSix: armed, fiveNamesThreeAndCountsTwo: says(five, 5), threeAreAllNamed: says(three, 3),
-			anotherFifthIsAnotherCause: says(other, 5) && other.said === five.said && !!five.cause && !!other.cause && other.cause !== five.cause }
+		const four = look(claim, comm, hook, appHook), other = look(claim, watch, hook, appHook), three = look(null, comm, hook, appHook)
+		const names = [claim, hook, appHook].join(", ")
+		const legs = { theInstallerListsWhatIsStaged: four.armed && other.armed && three.armed && four.list.slice(0, 3).join(", ") !== names,
+			fourNamesThree: four.red && !!four.cmd && four.said === `${names} +1 more (${four.cmd})` && four.stale === "comm.mjs", thePrintedCommandLists: four.typedAll,
+			threeAreAllNamed: three.red && three.said === [hook, appHook, comm].join(", "),
+			anotherFourth: other.red && other.said === four.said && other.stale === "watch.mjs" && !!four.cause && !!other.cause && other.cause !== four.cause }
 		assert("field: DRIFT names three files and counts the rest", Object.values(legs).every(Boolean),
-			`${Object.entries(legs).map(([k, v]) => `${k}=${v}`).join(", ")}; five: "${five.said}" (${five.cause}); three: "${three.said}"; another fifth: "${other.said}" (${other.cause}); the installer's five: ${JSON.stringify(five.list)}`)
+			`${Object.entries(legs).map(([k, v]) => `${k}=${v}`).join(", ")}; four: "${four.said}" (${four.cause}; typed: exit ${four.typedStatus}); three: "${three.said}"; another fourth: "${other.said}" (${other.cause}); the installer's four: ${JSON.stringify(four.list)}`)
 	}
 
 	// TWO SESSIONS ON ONE INBOX. `comm who` has warned about this since A17; THIS row said
