@@ -395,15 +395,16 @@ export function proveRed(tool) {
 	// THE ROW NAMES THREE DRIFTED FILES AND COUNTS THE REST (2026-12-28: 34 names in one row, 6.3 KB of drift in one report). Four files, a bus file MISSING, one STALE, two agents' hooks:
 	//   fourNamesThree          the missing one first (nothing else in the row says it), then the two hooks, then `+1 more`: the stale one, which `STALE vs repo:` names in the same row. The installer's own order is another;
 	//   thePrintedCommandLists  the command after the count, RUN as printed from this repo's folder: exit 1 and the installer's whole list (a first cut printed no folder: it judged this repo, green);
-	//   threeAreAllNamed        three drifted: all three, no count, no command (the bound itself; four and not five above, or a cut that says nothing of a fourth passes);
+	//   threeAreAllNamed        three drifted: all three, no count, no command (the bound itself; four and not five above, or a cut that says nothing of a fourth passes). One of them is `.gitignore` without its rule, FIRST:
+	//                           the installer lists it after every agent's file, and it is the one that makes live mail committable;
 	//   anotherFourth           another stale file in the place of the first: the same row but for STALE, ANOTHER cause: what is not named still counts as a change.
 	{
-		const [comm, claim, watch, hook, appHook] = [".comm/bin/comm.mjs", ".comm/bin/claim.mjs", ".comm/bin/watch.mjs", ".claude/comm-hook.mjs", "app/.claude/comm-hook.mjs"]
-		const was = new Map([comm, claim, watch, hook, appHook].map((f) => [f, readFileSync(join(proj, f))]))
+		const [comm, claim, watch, hook, appHook, ignore] = [".comm/bin/comm.mjs", ".comm/bin/claim.mjs", ".comm/bin/watch.mjs", ".claude/comm-hook.mjs", "app/.claude/comm-hook.mjs", ".gitignore"]
+		const was = new Map([comm, claim, watch, hook, appHook, ignore].map((f) => [f, readFileSync(join(proj, f))]))
 		const listOf = (out) => { try { return JSON.parse(/^claude-comm-drift: (.*)$/m.exec(out || "")[1]) } catch { return [] } }
 		const look = (missing, ...changed) => {
 			if (missing) rmSync(join(proj, missing))
-			for (const f of changed) writeFileSync(join(proj, f), Buffer.concat([was.get(f), Buffer.from("\n// drift\n")]))
+			for (const f of changed) writeFileSync(join(proj, f), f === ignore ? "node_modules/\n" : Buffer.concat([was.get(f), Buffer.from("\n// drift\n")]))
 			const list = listOf(spawnSync(process.execPath, [join(pkg, "install.mjs"), proj, "--check"], { encoding: "utf8" }).stdout)
 			const r = rowOf(run(true), "field:proj"), said = (/DRIFT: (.*?)(?: - |$)/.exec(r.text) || [])[1] || "", cmd = (/ \((node install\.mjs .*--check)\)$/.exec(said) || [])[1] || ""
 			const typed = cmd ? spawnSync("sh", ["-c", cmd], { cwd: pkg, encoding: "utf8" }) : { status: null, stdout: "" }
@@ -411,11 +412,11 @@ export function proveRed(tool) {
 			const armed = JSON.stringify([...list].sort()) === JSON.stringify([missing, ...changed].filter(Boolean).sort())
 			return { armed, list, red: r.level === RED, said, cmd, typedStatus: typed.status, typedAll: typed.status === 1 && listOf(typed.stdout).join() === list.join(), stale: (/STALE vs repo: (\S+)/.exec(r.text) || [])[1] || "", cause: (r.causes || []).find((c) => c.startsWith("drift:")) || "" }
 		}
-		const four = look(claim, comm, hook, appHook), other = look(claim, watch, hook, appHook), three = look(null, comm, hook, appHook)
+		const four = look(claim, comm, hook, appHook), other = look(claim, watch, hook, appHook), three = look(null, comm, hook, ignore)
 		const names = [claim, hook, appHook].join(", ")
 		const legs = { theInstallerListsWhatIsStaged: four.armed && other.armed && three.armed && four.list.slice(0, 3).join(", ") !== names,
 			fourNamesThree: four.red && !!four.cmd && four.said === `${names} +1 more (${four.cmd})` && four.stale === "comm.mjs", thePrintedCommandLists: four.typedAll,
-			threeAreAllNamed: three.red && three.said === [hook, appHook, comm].join(", "),
+			threeAreAllNamed: three.red && three.said === [ignore, hook, comm].join(", ") && three.list.indexOf(ignore) > three.list.indexOf(hook),
 			anotherFourth: other.red && other.said === four.said && other.stale === "watch.mjs" && !!four.cause && !!other.cause && other.cause !== four.cause }
 		assert("field: DRIFT names three files and counts the rest", Object.values(legs).every(Boolean),
 			`${Object.entries(legs).map(([k, v]) => `${k}=${v}`).join(", ")}; four: "${four.said}" (${four.cause}; typed: exit ${four.typedStatus}); three: "${three.said}"; another fourth: "${other.said}" (${other.cause}); the installer's four: ${JSON.stringify(four.list)}`)
