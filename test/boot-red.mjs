@@ -392,6 +392,32 @@ export function proveRed(tool) {
 			`prose leaked=${noProse ? "no" : "YES"}; installer really printed the confusable warning=${proseIsThere ? "yes (control armed)" : "NO - THIS ARM PROVED NOTHING"}`)
 	}
 
+	// THE ROW NAMES THREE DRIFTED FILES AND COUNTS THE REST (2026-12-28: 34 names in one row, 6.3 KB of drift in one report). Judged against the INSTALLER'S list, read here from its marked line:
+	//   five drifted     the first three of that list, in its order, then `+2 more`; neither of the other two named;
+	//   three drifted    all three, and no count (the bound itself);
+	//   another fifth    the same three names, the same count, ANOTHER cause: what the row does not name still counts as a change. The installer lists the bus's files first, then each agent's: the three
+	//                    named are bus files, the two that follow are agents' hooks, or one hook and the skill - so the file that moves is never one of the three (a first cut moved a bus file: red on good code).
+	{
+		const files = [[".comm", "bin", "comm.mjs"], [".comm", "bin", "claim.mjs"], [".comm", "bin", "watch.mjs"], [".claude", "comm-hook.mjs"], ["app", ".claude", "comm-hook.mjs"], [".claude", "skills", "claude-comm", "SKILL.md"]].map((x) => join(proj, ...x))
+		const was = files.map((f) => { try { return readFileSync(f) } catch { return null } })
+		const armed = was.every(Boolean)
+		const look = (drift) => {
+			for (const f of drift) writeFileSync(f, Buffer.concat([was[files.indexOf(f)], Buffer.from("\n// drift\n")]))
+			const chk = spawnSync(process.execPath, [join(pkg, "install.mjs"), proj, "--check"], { encoding: "utf8" })
+			let list = []; try { list = JSON.parse(/^claude-comm-drift: (.*)$/m.exec(chk.stdout || "")[1]) } catch {}
+			const r = rowOf(run(true), "field:proj")
+			for (const f of drift) writeFileSync(f, was[files.indexOf(f)])
+			return { list, level: r.level, said: (/DRIFT: (.*?)(?: - |$)/.exec(r.text) || [])[1] || "", text: r.text, cause: (r.causes || []).find((c) => c.startsWith("drift:")) || "" }
+		}
+		const none = { list: [], level: -1, said: "", text: "", cause: "" }
+		const [five, three, other] = armed ? [look(files.slice(0, 5)), look(files.slice(0, 3)), look([...files.slice(0, 4), files[5]])] : [none, none, none]
+		const says = (x, n) => x.level === RED && x.list.length === n && x.said === x.list.slice(0, 3).join(", ") + (n > 3 ? ` +${n - 3} more (install.mjs --check)` : "") && x.list.slice(3).every((f) => !x.said.includes(f))
+		const legs = { theFixtureHasTheSix: armed, fiveNamesThreeAndCountsTwo: says(five, 5), threeAreAllNamed: says(three, 3),
+			anotherFifthIsAnotherCause: says(other, 5) && other.said === five.said && !!five.cause && !!other.cause && other.cause !== five.cause }
+		assert("field: DRIFT names three files and counts the rest", Object.values(legs).every(Boolean),
+			`${Object.entries(legs).map(([k, v]) => `${k}=${v}`).join(", ")}; five: "${five.said}" (${five.cause}); three: "${three.said}"; another fifth: "${other.said}" (${other.cause}); the installer's five: ${JSON.stringify(five.list)}`)
+	}
+
 	// TWO SESSIONS ON ONE INBOX. `comm who` has warned about this since A17; THIS row said
 	// "hooks in sync - 0 pending" about the identical state, so the one condition that loses
 	// mail was invisible in the report a leader reads about other people's projects.

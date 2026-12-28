@@ -954,6 +954,11 @@ const nestedOf = (stdout) => {
 	try { const v = m ? JSON.parse(m[1]) : []; return Array.isArray(v) ? v.filter((x) => x && typeof x.folder === "string") : [] } catch { return [] }
 }
 // Each kind in install's words (section 1b): an alias names the agent its hook speaks for, a broken .claude what it is.
+// THREE NAMES, THEN A COUNT. A release that changes the hook's command line drifts every agent folder of every field at once: on 2026-12-28 the 14 `field:` rows were 6.3 KB of a 9.9 KB report, one row
+// 34 names long, and tier 0 went red for it in every session until the last field was installed. The remedy is the same for one file or thirty-four; `install.mjs <its folder> --check` prints them all.
+// The CAUSE is not cut (`about(drifted)`, below): a drift that moves past the third name is still another drift.
+const DRIFT_NAMED = 3
+const driftSaid = (files) => `DRIFT: ${files.slice(0, DRIFT_NAMED).join(", ")}${files.length > DRIFT_NAMED ? ` +${files.length - DRIFT_NAMED} more (install.mjs --check)` : ""}`
 const nestedSaid = (away) => `nested: ${away.map((x) => `${x.folder} ${x.kind === "alias" ? `speaks for ${typeof x.speaksFor === "string" ? x.speaksFor : "no agent"}`
 	: x.kind === "broken" ? "has a .claude linked to nothing" : `meets ${x.bus ? "another bus" : "no bus"}`}`).join(", ")}`
 
@@ -1730,7 +1735,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 			// An unparsed non-zero exit must not borrow the confident wording of a parsed one:
 			// it means the installer refused for a reason this row has not read.
 			unanswered ? `\`install --check\` did not answer in ${CHECK_MS / 1000} s - hook drift NOT known (a file it reads may not be a regular file)`
-				: drift ? ([drifted.length && `DRIFT: ${drifted.join(", ")}`, awayF.length && nestedSaid(awayF)].filter(Boolean).join(" - ") || `install --check refused (exit ${chk.status})`)
+				: drift ? ([drifted.length && driftSaid(drifted), awayF.length && nestedSaid(awayF)].filter(Boolean).join(" - ") || `install --check refused (exit ${chk.status})`)
 				: "hooks in sync",
 			...(configWrong.length ? [`⚠ ${configWrong[0]}${configWrong.length > 1 ? ` (and ${configWrong.length - 1} more: \`node .comm/bin/config.mjs\` there)` : ""}`] : []),
 			...(watchRow ? [watchRow.text.startsWith("◦") ? watchRow.text : `◦ watch: ${watchRow.text}`] : []),
