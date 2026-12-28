@@ -35,7 +35,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if command -v node >/dev/null 2>&1; then node \"$CLAUDE_PROJECT_DIR/.claude/comm-hook.mjs\" post-tool; fi"
+            "command": "[ -x \"$CLAUDE_PROJECT_DIR/.comm/bin/comm-hook\" ] && \"$CLAUDE_PROJECT_DIR/.comm/bin/comm-hook\" \"$CLAUDE_PROJECT_DIR/.claude/comm-hook.mjs\" post-tool; if [ $? -ne 97 ] && command -v node >/dev/null 2>&1; then node \"$CLAUDE_PROJECT_DIR/.claude/comm-hook.mjs\" post-tool; fi"
           }
         ]
       }
@@ -46,7 +46,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if command -v node >/dev/null 2>&1; then node \"$CLAUDE_PROJECT_DIR/.claude/comm-hook.mjs\" post-tool; fi"
+            "command": "[ -x \"$CLAUDE_PROJECT_DIR/.comm/bin/comm-hook\" ] && \"$CLAUDE_PROJECT_DIR/.comm/bin/comm-hook\" \"$CLAUDE_PROJECT_DIR/.claude/comm-hook.mjs\" post-tool; if [ $? -ne 97 ] && command -v node >/dev/null 2>&1; then node \"$CLAUDE_PROJECT_DIR/.claude/comm-hook.mjs\" post-tool; fi"
           }
         ]
       }

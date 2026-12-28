@@ -71,14 +71,16 @@ if (process.argv[2] === "post-tool") {
 	// test). A note said there lands in the sub-agent's context and SPENDS the session's step or window: in the field a
 	// RELAY SOON for the main thread's 142 k went to a background designer, and its expert next heard one at 169 k. So
 	// neither note is read here: the main thread's next tool call reads both. The ring below runs: a send is a send.
-	let sub = false
-	try { const p = JSON.parse(raw || "{}"); sub = typeof p.agent_id === "string" && p.agent_id !== "" } catch {}
+	// AND A PAYLOAD THAT IS NOT ONE JSON OBJECT (empty, cut, a list, null) CANNOT SAY WHOSE CALL IT IS: taken for the main
+	// thread's it spent its step (hook/: a program that dies after reading leaves this hook an empty stdin). A204.
+	let main = false
+	try { const p = JSON.parse(raw); main = !!p && typeof p === "object" && !Array.isArray(p) && !(typeof p.agent_id === "string" && p.agent_id !== "") } catch {}
 	// USAGE FIRST: an agent at its project's threshold is told once per window, and its leader gets a message - which the
 	// ring below then rings. A project with no `usage` in its config pays one read of it. `FINDINGS.md#usage-statusline`
 	let usage = ""
 	try {
 		const um = join(dirname(bus), "usage.mjs")
-		if (!sub && existsSync(um) && readFileSync(join(projectRoot, ".comm", "config.json"), "utf8").includes('"usage"'))
+		if (main && existsSync(um) && readFileSync(join(projectRoot, ".comm", "config.json"), "utf8").includes('"usage"'))
 			usage = (await import(pathToFileURL(um).href)).check({ projectRoot, agentRoot, bus }) || ""
 	} catch { /* usage is advice: it must never break a tool call */ }
 	// RELAY SOON (`FINDINGS.md#relay-due`, work 11-02 23h02: its overflows come MID-turn, where a Stop never looks): past an
@@ -87,9 +89,9 @@ if (process.argv[2] === "post-tool") {
 	let soon = ""
 	try {
 		const rd = join(dirname(bus), "relay-due.mjs"), conf = readFileSync(join(projectRoot, ".comm", "config.json"), "utf8")
-		if (!sub && /"at"\s*:/.test(conf) && existsSync(rd)) {
+		if (main && /"at"\s*:/.test(conf) && existsSync(rd)) {
 			const m = await import(pathToFileURL(rd).href), cfg = JSON.parse(conf), agent = m.agentOf({ root: projectRoot, cfg, agentRoot, bus })
-			const r = agent ? m.notice({ root: projectRoot, cfg, agent, payload: JSON.parse(raw || "{}"), relayBin: join(dirname(bus), "relay.mjs") }) : null
+			const r = agent ? m.notice({ root: projectRoot, cfg, agent, payload: JSON.parse(raw), relayBin: join(dirname(bus), "relay.mjs") }) : null
 			if (r && r.say) soon = r.text
 		}
 	} catch { /* advice must never break a tool call */ }
@@ -228,8 +230,9 @@ if (process.argv[2] !== "session-start") {
 		const wake = join(dirname(bus), "wake.mjs")
 		const ibx = join(projectRoot, ".comm", "inbox")
 		let waiting = false
+		// A folder that cannot be listed counts as waiting: wake.mjs then starts, and reopen.mjs tells of it if its agent is closed and declared (FINDINGS.md#who-unreadable). Gone, or a file: no folder.
 		for (const a of readdirSync(ibx)) {
-			try { if (readdirSync(join(ibx, a)).some((f) => f.endsWith(".json"))) { waiting = true; break } } catch {}
+			try { if (readdirSync(join(ibx, a)).some((f) => f.endsWith(".json"))) { waiting = true; break } } catch (e) { if (e.code !== "ENOENT" && e.code !== "ENOTDIR") { waiting = true; break } }
 		}
 		if (waiting && existsSync(wake)) {
 			spawnSync(process.execPath, [wake, "--root", projectRoot], { timeout: 10000, stdio: "ignore" })
