@@ -256,6 +256,10 @@ if (mutants.length && owners.length) {
 }
 
 const tracked = git(REPO, "ls-files", "-z").split("\0").filter(Boolean)
+// The built program (hook/target, ignored by git) goes into each copy when there is one: A201 and A202 judge it, and would be red in
+// every copy without it. No machine without Rust is helped: there the two stay red by name, with the command to type.
+let builtProgram = null
+try { builtProgram = (await import("../hook/build.mjs")).binaryIn(join(REPO, "hook")) } catch {}
 const repoHead = git(REPO, "rev-parse", "HEAD").trim()
 const copyTree = (dest) => {
 	try {
@@ -273,6 +277,11 @@ const copyTree = (dest) => {
 		if (!existsSync(src) || !statSync(src).isFile()) continue
 		mkdirSync(dirname(join(dest, f)), { recursive: true })
 		copyFileSync(src, join(dest, f))
+	}
+	if (builtProgram && existsSync(builtProgram)) {
+		const to = join(dest, relative(REPO, builtProgram))
+		mkdirSync(dirname(to), { recursive: true })
+		copyFileSync(builtProgram, to)   // with its mode
 	}
 }
 // What a suite is spawned with (header: NO REAL KITTY_*, NO HANDLE ON THE LEADER'S SESSION). The three KITTY_* names `benchRun` rewrites stay, inert;

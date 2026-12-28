@@ -4067,7 +4067,7 @@ run after it had armed; 1e300 cost every reopening a refused systemd-run) or `no
 `within N min of this project's next hook` - its two tests copied from `gatherOf` (A22 has no room for a shared one), A132
 running both on the same configs.
 
-**Armed: A132** - 95 legs at `b1e2998` (40 at round 1's `624f7bc`, 76 at round 3's `ae788b9`), a FAKE `systemd-run` and `systemctl` first on the hooks' PATH (the first refuses a name it holds
+**Armed: A132, and since 12-27 A205 A206 A207 (A132 cut in four, 264 legs in all)** - 95 legs at `b1e2998` (40 at round 1's `624f7bc`, 76 at round 3's `ae788b9`), a FAKE `systemd-run` and `systemctl` first on the hooks' PATH (the first refuses a name it holds
 as the real one does), and children with a DEAD user bus: a real `systemd-run` reached all the same fails, and the gather
 opens at once where a leg sees it. The guard at the end lists the real systemd for a fixture unit; it can see only a timer
 still waiting - one that fired is collected (1b F4, measured) - so its positive control arms a `/bin/true` unit of the

@@ -21,7 +21,8 @@ const couldNotRunNoSession = (w, only, stamp) => ` - THE ARM COULD NOT RUN: ` + 
 	: `it could not be judged whether a session is above this control (${w ? w.why : "no verdict"}), and the orphan guard refuses its nested runs in that state. This is not about how it was launched: fix what could not be read or loaded.`)
 const noSessionHere = () => couldNotRunNoSession(PROVE_RED_WORLD, opt("--only", null), new Date().toISOString().replace(/[-:]/g, "").replace(/\..*/, ""))
 // What --prove-red copies from the proven tree into its fixture: the copy reads it, and so does the record's `dirty` (N2).
-const FIXTURE_ENTRIES = [".gitignore", "bin", "install.mjs", "test", "CLAUDE.md", "README.md", "FINDINGS.md", "STATUS.md", "HISTORY.md", "DESIGN-autonomy.md", "CHANGELOG.md", "LESSONS.md"]
+// hook/: test/hook-agree.mjs imports it (the suite's A201), and a built program under hook/target comes along with it
+const FIXTURE_ENTRIES = [".gitignore", "bin", "hook", "install.mjs", "test", "CLAUDE.md", "README.md", "FINDINGS.md", "STATUS.md", "HISTORY.md", "DESIGN-autonomy.md", "CHANGELOG.md", "LESSONS.md"]
 function writeProveRed(root, rec) {
 	const p = join(root, PROVE_RED_FILE), t = `${p}.tmp-${process.pid}`
 	// R6: a record that cannot land takes its temp file with it - left behind, it was an untracked file the `tree` row warned
@@ -323,6 +324,23 @@ export function proveRed(tool) {
 	// for the wrong session, which is the defect the registry was built to remove.
 	const fieldReg = join(proj, ".comm", "bin", "session-registry.mjs")
 	arm("field: an installed INSTRUMENT goes stale", "field:proj", RED, ...swap(fieldReg, (s) => `${s}\n// stale\n`))
+
+	// THE PROGRAM (hook/) is compared as the other files are. The LEVEL proves nothing here: `install --check` is red for the same
+	// byte, so the row's own words and cause are asked. It needs a program built in the tree under proof; without one it is red.
+	{
+		const NAME = "field: the installed program differs, and the row's own comparison says so"
+		{
+			const prog = join(proj, ".comm", "bin", "comm-hook")
+			const bytes = existsSync(prog) ? readFileSync(prog) : null
+			const control = rowOf(run(true), "field:proj")
+			if (bytes) writeFileSync(prog, Buffer.concat([bytes, Buffer.from([0])]))
+			const armed = rowOf(run(true), "field:proj")
+			if (bytes) writeFileSync(prog, bytes)
+			assert(NAME, !!bytes && /bus current \(\d+ files\)(?!, no program)/.test(control.text) && /STALE vs repo: comm-hook/.test(armed.text) && (armed.causes || []).includes("bus-stale:comm-hook"),
+				bytes ? `before -> ${/no program/.test(control.text) ? "no program" : "current"}; one byte added -> ${/STALE vs repo: comm-hook/.test(armed.text) ? "names comm-hook" : "SILENT"}`
+					: "NOT ARMED: no program was installed in the fixture (node hook/build.mjs, then prove-red again)")
+		}
+	}
 
 	// F3 — the DRIFT list must name what drifted, and NOTHING ELSE.
 	//
@@ -2255,6 +2273,20 @@ export function proveRed(tool) {
 		writeFileSync(tomorrow, "// nobody has listed this one\n"); movedTests["a new file"] = level(run(true), "gate"); rmSync(tomorrow)
 		assert("R11 a TOOL the gate runs is a gate input", quiet === UNKNOWN && moved === WARN && Object.entries(movedTests).every(([f, l]) => l === (f === "latency.mjs" ? UNKNOWN : WARN)),
 			`same bytes -> ${LV[quiet]} ("on these bytes"); one byte in bin/claim.mjs -> ${LV[moved]} ("DIFFERENT bytes"); in test/: ${Object.entries(movedTests).map(([f, l]) => `${f} -> ${LV[l]}`).join(", ")} (want latency.mjs alone unmoved)`)
+	}
+
+	// hook/'s sources are gate inputs too (A201 judges the program built from them), its target/ is not. One byte each.
+	{
+		run(false)
+		const quiet = level(run(true), "gate"), moved = {}
+		for (const f of [join("src", "main.rs"), join("target", "written-by-cargo")]) {
+			const p = join(pkg, "hook", f), was = existsSync(p) ? readFileSync(p) : null
+			mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, Buffer.concat([was || Buffer.alloc(0), Buffer.from("\n")]))
+			moved[f] = level(run(true), "gate")
+			if (was) writeFileSync(p, was); else rmSync(p)
+		}
+		assert("R11 hook/'s sources are in the gate's print, its target/ is not", quiet === UNKNOWN && moved[join("src", "main.rs")] === WARN && moved[join("target", "written-by-cargo")] === UNKNOWN,
+			`same bytes -> ${LV[quiet]}; one byte in hook/src/main.rs -> ${LV[moved[join("src", "main.rs")]]} (want ${LV[WARN]}); a file in hook/target -> ${LV[moved[join("target", "written-by-cargo")]]} (want ${LV[UNKNOWN]})`)
 	}
 
 	// R2: a full boot used to overwrite the hook's source record wholesale.

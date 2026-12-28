@@ -18,9 +18,9 @@
  * the STUB's own location (import.meta.url), so nothing breaks if the project is
  * moved, cloned, or a hook is invoked from a subdirectory.
  */
-import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, renameSync, unlinkSync, readdirSync, readlinkSync, realpathSync, lstatSync, statSync } from "node:fs"
+import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, renameSync, unlinkSync, readdirSync, readlinkSync, realpathSync, lstatSync, statSync, chmodSync } from "node:fs"
 import { join, dirname, resolve, sep, relative, basename } from "node:path"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { randomBytes, createHash } from "node:crypto"
 // Only for the git question below: this file already spawns nothing else, and it is the
 // installer rather than the bus, so A21's no-child_process rule does not reach it.
@@ -227,14 +227,16 @@ if (process.argv[2] === "post-tool") {
 	// test). A note said there lands in the sub-agent's context and SPENDS the session's step or window: in the field a
 	// RELAY SOON for the main thread's 142 k went to a background designer, and its expert next heard one at 169 k. So
 	// neither note is read here: the main thread's next tool call reads both. The ring below runs: a send is a send.
-	let sub = false
-	try { const p = JSON.parse(raw || "{}"); sub = typeof p.agent_id === "string" && p.agent_id !== "" } catch {}
+	// AND A PAYLOAD THAT IS NOT ONE JSON OBJECT (empty, cut, a list, null) CANNOT SAY WHOSE CALL IT IS: taken for the main
+	// thread's it spent its step (hook/: a program that dies after reading leaves this hook an empty stdin). A204.
+	let main = false
+	try { const p = JSON.parse(raw); main = !!p && typeof p === "object" && !Array.isArray(p) && !(typeof p.agent_id === "string" && p.agent_id !== "") } catch {}
 	// USAGE FIRST: an agent at its project's threshold is told once per window, and its leader gets a message - which the
 	// ring below then rings. A project with no \`usage\` in its config pays one read of it. \`FINDINGS.md#usage-statusline\`
 	let usage = ""
 	try {
 		const um = join(dirname(bus), "usage.mjs")
-		if (!sub && existsSync(um) && readFileSync(join(projectRoot, ".comm", "config.json"), "utf8").includes('"usage"'))
+		if (main && existsSync(um) && readFileSync(join(projectRoot, ".comm", "config.json"), "utf8").includes('"usage"'))
 			usage = (await import(pathToFileURL(um).href)).check({ projectRoot, agentRoot, bus }) || ""
 	} catch { /* usage is advice: it must never break a tool call */ }
 	// RELAY SOON (\`FINDINGS.md#relay-due\`, work 11-02 23h02: its overflows come MID-turn, where a Stop never looks): past an
@@ -243,9 +245,9 @@ if (process.argv[2] === "post-tool") {
 	let soon = ""
 	try {
 		const rd = join(dirname(bus), "relay-due.mjs"), conf = readFileSync(join(projectRoot, ".comm", "config.json"), "utf8")
-		if (!sub && /"at"\\s*:/.test(conf) && existsSync(rd)) {
+		if (main && /"at"\\s*:/.test(conf) && existsSync(rd)) {
 			const m = await import(pathToFileURL(rd).href), cfg = JSON.parse(conf), agent = m.agentOf({ root: projectRoot, cfg, agentRoot, bus })
-			const r = agent ? m.notice({ root: projectRoot, cfg, agent, payload: JSON.parse(raw || "{}"), relayBin: join(dirname(bus), "relay.mjs") }) : null
+			const r = agent ? m.notice({ root: projectRoot, cfg, agent, payload: JSON.parse(raw), relayBin: join(dirname(bus), "relay.mjs") }) : null
 			if (r && r.say) soon = r.text
 		}
 	} catch { /* advice must never break a tool call */ }
@@ -1201,9 +1203,19 @@ function readJson(p, fallback) {
  * session was given when it started.
  *
  * It still exits 0 on every path: a broken bus must never break a session.
+ *
+ * AFTER A TOOL CALL, THE PROGRAM FIRST (hook/, `comm-hook`): one line, the same with or without it, so settings.json does not
+ * move when the program comes or goes, and it is silent when absent. Its only "done" is exit 97, which the program alone says
+ * (hook/src/main.rs `DONE`): after anything else - none there, a 0 from a file that is not it, a failure - Node runs, with what
+ * is left on stdin. The line ends 0, or as Node ends. `up` leads from the agent's folder to the project root ("" for the root's own, ".." per level
+ * down); null, a folder that is not under the root: today's line. A202.
  */
-const hookCommand = (verb) => {
+const hookCommand = (verb, up = null) => {
 	const run = `node "$CLAUDE_PROJECT_DIR/.claude/comm-hook.mjs" ${verb}`
+	if (verb === "post-tool" && up !== null) {
+		const program = `"$CLAUDE_PROJECT_DIR/${up && `${up}/`}.comm/bin/comm-hook"`
+		return `[ -x ${program} ] && ${program} "$CLAUDE_PROJECT_DIR/.claude/comm-hook.mjs" ${verb}; if [ $? -ne 97 ] && command -v node >/dev/null 2>&1; then ${run}; fi`
+	}
 	if (verb !== "session-start") return `if command -v node >/dev/null 2>&1; then ${run}; fi`
 	return `if command -v node >/dev/null 2>&1; then ${run}; else ` +
 		`echo "claude-comm: node is NOT on this session PATH, so the bus hooks did not run. ` +
@@ -1214,8 +1226,9 @@ const hookCommand = (verb) => {
 }
 
 /** Merge our hooks into a settings object without disturbing anything else. `everyTool`: this folder's agent has a relay
- * "at", so its PostToolUse hears every tool, not only Bash - the middle of a long turn is where it overflows (#relay-due). */
-function withHooks(settings, everyTool = false) {
+ * "at", so its PostToolUse hears every tool, not only Bash - the middle of a long turn is where it overflows (#relay-due).
+ * `up`: `hookCommand`'s, for this folder. */
+function withHooks(settings, everyTool = false, up = null) {
 	const s = { ...settings }
 	s.hooks = { ...(s.hooks || {}) }
 	// PER HOOK, NOT PER GROUP (measured 2026-09-27): the filter dropped every GROUP holding our command, so a person's
@@ -1234,7 +1247,7 @@ function withHooks(settings, everyTool = false) {
 			.filter((g) => !(g && Array.isArray(g.hooks)) || g.hooks.length)
 		s.hooks[event] = [
 			...keep,
-			{ ...(matcher ? { matcher } : {}), hooks: [{ type: "command", command: hookCommand(verb) }] },
+			{ ...(matcher ? { matcher } : {}), hooks: [{ type: "command", command: hookCommand(verb, up) }] },
 		]
 	}
 	return s
@@ -1307,6 +1320,8 @@ function write(path, content, results) {
  */
 const BUS_FILES = ["comm.mjs", "session-registry.mjs", "wake.mjs", "claim.mjs", "launch.mjs", "close.mjs", "who.mjs", "usage.mjs", "relay.mjs", "relay-due.mjs", "relay-guard.mjs", "config.mjs", "team.mjs", "reopen.mjs", "watch.mjs"]
 const CHANGELOG = join(HERE, "CHANGELOG.md")
+// hook/'s own code (the print, the pin, the built program), when this copy of the installer has it. Here, before `--release`.
+const hookKit = existsSync(join(HERE, "hook", "build.mjs")) ? await import(pathToFileURL(join(HERE, "hook", "build.mjs")).href) : null
 function busPrint() {
 	const h = createHash("sha256")
 	for (const f of BUS_FILES) h.update(readFileSync(join(HERE, "bin", f)))
@@ -1324,6 +1339,9 @@ function busPrint() {
 	// (measured by review root-spelling-1: print unchanged). A155-style limits are named, not closed: A156 is what reddens on it.
 	for (const fn of [SKILL, withHooks, hookCommand, NOTICE, shq, canonRoot]) h.update(String(fn))
 	h.update(PRETTIER_IGNORED.join("\n")); h.update(GITIGNORE_BLOCK)
+	// The program's source (hook/: Cargo files and src/, never target/, so a build moves nothing): a change of the Rust alone can
+	// be released. Nothing without hook/, so a kit that compares a print with this checkout's copies it.
+	if (hookKit) h.update(hookKit.printOf())
 	return h.digest("hex").slice(0, 12)
 }
 /**
@@ -1342,7 +1360,7 @@ function releases() {
 	let text = ""
 	// A CHANGELOG.md that is not a regular file (a FIFO would make `readFileSync` wait for a writer, and `--check` with it, boot's field row) answers at once:
 	// no entry, which `changelogUnreadable()` says as "exists but no entry could be parsed" (boot-reads-why fix 2). Not part of `busPrint`: it hashes BUS_FILES,
-	// STUB, SKILL, withHooks, hookCommand, NOTICE, shq, canonRoot and two strings, never `releases`.
+	// STUB, SKILL, withHooks, hookCommand, NOTICE, shq, canonRoot, two strings and hook/'s source print, never `releases`.
 	try { if (!statSync(CHANGELOG).isFile()) return []; text = readFileSync(CHANGELOG, "utf8") } catch { return [] }
 	const out = []
 	// On release headings only (round 2, F5): a "## " subheading inside an entry is part of that entry, as the stub reads it.
@@ -1490,6 +1508,47 @@ if (ADD.length) {
 		for (const a of added) console.log(`  + ${a.id} → ${a.dir}`)
 	}
 }
+
+// ── the program in front of the tool-call hook (hook/, `comm-hook`) ──────────
+// It answers "nothing to do" for the Node code it was read against, and no other: USABLE when it runs here, its --print is the
+// source's, and the pin (hook/src/node.pin) is the hash of the Node files this run installs. Take the one built in hook/target;
+// else keep the one already there; else REMOVE that one. No program anywhere is a fact: nothing said, no drift. A copy of this
+// installer without hook/ has none to take and can judge none. A203.
+const PROGRAM = join(commDir, "bin", "comm-hook")
+const late = new Set(), whyNot = (p) => late.has(p) ? "gave no answer in 2 s" : "does not answer for the code installed here"
+const programPrint = (p) => {
+	try {
+		if (!hookKit || !lstatSync(p).isFile() || hookKit.pinFault(HERE)) return null
+		const want = hookKit.printOf(), r = spawnSync(p, ["--print"], { encoding: "utf8", timeout: 2000, killSignal: "SIGKILL" })   // milliseconds; boot gives a whole --check 5 s
+		if (r.error && r.error.code === "ETIMEDOUT") late.add(p)
+		return r.status === 0 && r.stdout.trim() === want ? want : null
+	} catch { return null }
+}
+const builtAt = hookKit ? hookKit.binaryIn() : null
+const builtPrint = builtAt ? programPrint(builtAt) : null
+const builtBytes = builtPrint ? readFileSync(builtAt) : null   // read beside its answer: a build can end while this run goes on
+let programThere = false
+try { lstatSync(PROGRAM); programThere = true } catch {}
+const keptPrint = programThere ? programPrint(PROGRAM) : null
+if (programThere && !keptPrint) {
+	// BEFORE any Node file is written: an old program in front of new Node code is the silent fault, and an install can stop half way
+	if (CHECK) { if (!builtPrint) results.drift.push(PROGRAM) }   // with one built, the write below says it
+	else {
+		let mine = true
+		try {
+			unlinkSync(PROGRAM)
+			if (process.env.CLAUDE_COMM_INSTALL_TRACE) process.stderr.write(`claude-comm-remove: ${PROGRAM}\n`)
+		} catch (e) {
+			mine = false
+			if (e.code !== "ENOENT") {   // gone meanwhile: a second install at the same moment took it first
+				console.error(`✗ Claude Toolbox: ${PROGRAM} ${whyNot(PROGRAM)} and cannot be removed (${e.code || e.message}): no file of the bus was written. Remove it, then re-run.`)
+				process.exit(1)
+			}
+		}
+		if (mine && !builtPrint) console.log(`  removed: .comm/bin/comm-hook - it ${whyNot(PROGRAM)}; the tool-call hook goes on without it`)
+	}
+}
+if (!CHECK && !builtPrint && !keptPrint && builtAt && existsSync(builtAt)) console.log(`  ⚠ not taken: the comm-hook built in hook/target - it ${whyNot(builtAt)}. Build it again (node hook/build.mjs), then re-run; the tool-call hook goes on without it`)
 
 if (!CHECK) mkdirSync(join(commDir, "bin"), { recursive: true })
 // comm.mjs IMPORTS a sibling (who.mjs since 09-11): written before it, an interrupted install leaves a bus that
@@ -1874,7 +1933,9 @@ for (const [id, relPath] of Object.entries(cfg.agents)) {
 	// reported as installed either.
 	const sPath = join(agentRoot, ".claude", "settings.json")
 	try {
-		const merged = withStatusLine(withHooks(readJson(sPath, {}), folderIds.some((a) => !!thresholdOf(cfg, a))), !!(cfg.usage && cfg.usage.statusLine === true), USER_STATUSLINE)
+		// from the folder as it really is to the root as it really is: the shell's `..` is the filesystem's, past any link
+		const toRoot = relative(realpathSync(agentRoot), FILE_ROOT)
+		const merged = withStatusLine(withHooks(readJson(sPath, {}), folderIds.some((a) => !!thresholdOf(cfg, a)), /^(\.\.(\/\.\.)*)?$/.test(toRoot) ? toRoot : null), !!(cfg.usage && cfg.usage.statusLine === true), USER_STATUSLINE)
 		write(sPath, JSON.stringify(merged, null, 2) + "\n", results)
 	} catch (e) {
 		console.error(`  ✗ ${id}: ${e.message}`)
@@ -1930,6 +1991,33 @@ if (!/^\.comm\/?$/m.test(gi)) {
 		results.wrote.push(giPath)
 	}
 } else results.ok.push(giPath)
+
+// THE PROGRAM AFTER EVERY STUB: written as every file is, beside and then renamed, mode 755. One kept is left as it is.
+function writeProgram(bytes) {
+	let same = false
+	// a plain file first: a FIFO there is never read (it would wait for ever), and a link is not what this writes
+	try { const s = lstatSync(PROGRAM); same = s.isFile() && (s.mode & 0o777) === 0o755 && readFileSync(PROGRAM).equals(bytes) } catch {}
+	if (same) { results.ok.push(PROGRAM); return }
+	if (CHECK) { results.drift.push(PROGRAM); return }
+	if (process.env.CLAUDE_COMM_INSTALL_TRACE) process.stderr.write(`claude-comm-write: ${PROGRAM}\n`)
+	const tmp = `${PROGRAM}.tmp-${randomBytes(4).toString("hex")}`
+	try { writeFileSync(tmp, bytes); chmodSync(tmp, 0o755); renameSync(tmp, PROGRAM) } catch (e) {
+		try { unlinkSync(tmp) } catch {}
+		throw e
+	}
+	results.wrote.push(PROGRAM)
+}
+// ASKED AGAIN, now that every Node file is written: they are read one by one, so a merge can end while this run goes on, and the program
+// judged at the start would stand in front of Node code nobody read it against.
+const movedMeanwhile = () => { try { return !!hookKit.pinFault(HERE) || hookKit.printOf() !== (builtPrint || keptPrint) } catch { return true } }
+if (!CHECK && (builtPrint || keptPrint) && movedMeanwhile()) {
+	let left = "is left out"
+	try { unlinkSync(PROGRAM) } catch (e) { if (e.code !== "ENOENT") left = `is STILL THERE (${e.code || e.message}): remove it` }
+	console.error(`✗ Claude Toolbox: the code to install changed while this install ran; .comm/bin/comm-hook ${left}. Re-run.`)
+	process.exit(1)
+}
+if (builtPrint) writeProgram(builtBytes)
+else if (keptPrint) results.ok.push(PROGRAM)
 
 // REMOVAL COMES AFTER EVERY STUB, SKILL AND SETTINGS FILE (RETIRED, above): an install that stops half way leaves agents on their old
 // stubs, which still call these files. What was removed or left is said HERE, whatever the report below ends on. A196.
@@ -2053,7 +2141,7 @@ if (CHECK) {
 	const current = matched || rs[0] || null
 	const label = current ? (matched ? current.label : `${current.label}+unreleased`) : null
 	if (current) write(join(commDir, "INSTALLED.json"),
-		JSON.stringify({ label, print, at: new Date().toISOString(), from: HERE }, null, 2) + "\n", results)
+		JSON.stringify({ label, print, ...(builtPrint || keptPrint ? { program: builtPrint || keptPrint } : {}), at: new Date().toISOString(), from: HERE }, null, 2) + "\n", results)
 
 	console.log(`✓ Claude Toolbox installed at ${ROOT}`)
 	console.log(`  agents:  ${Object.keys(cfg.agents).join(", ")}`)
