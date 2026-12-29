@@ -86,7 +86,7 @@ already have.
 
 - **The hook that runs after each tool call starts a small program first, `.comm/bin/comm-hook`, and Node only when there may be something to do.** Nearly every call has nothing to say; the program proves it and ends. A new message, a threshold reached, a file it cannot read, any doubt: it hands the call to the same Node hook as before. What you read and when does not change.
 - **It takes effect at an agent's next session**: the hook's command line in `.claude/settings.json` has changed. An agent already open goes on with Node, as before.
-- **Where the program is missing or does not run, Node does all of it, as before.** The program is copied only when it was built from the same code as the files it is installed with; `node <path-to-claude-comm>/install.mjs <your project> --check` names it when it differs.
+- **Where the program is missing or does not run, Node does all of it, as before.** The program is copied only when it was built from the same code as the files it is installed with; the installer's `--check` names it when it differs.
 
 ## 2026-12-27.1 — bus print `40730253ff55` — 2026-12-27
 
