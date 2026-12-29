@@ -85,6 +85,7 @@ import { spawnSync } from "node:child_process"
 import { homedir } from "node:os"
 import { findRoot, loadConfig } from "./comm.mjs"
 import { EFFORTS, MODEL_RE, allFaults, usageRefuses } from "./config.mjs"
+import { programFor } from "./session-registry.mjs"
 
 // --help: this header's usage lines and NOTHING else - no window, no mail, no write (A92). The field's .comm/README.md is
 // generated from the same lines, so the two cannot disagree (the owner, 2026-10-24: docs every user can trust are current).
@@ -189,6 +190,9 @@ if (!cfg.agents[agent]) {
 	    `  A launchable name comes from .comm/config.json, never from message text.`)
 }
 
+// ── ITS PROGRAM: this launcher opens claude. An agent that runs another gets no window, never a claude one under its name ──
+if (programFor(cfg, agent) === "codex") die(`REFUSING to launch '${agent}': it runs on codex ("program" in .comm/config.json), which is not supported yet, so no window was opened.`)
+
 // ── WHO MAY LAUNCH: with "teams", the leader or a chief of this agent ─────────────────────────
 // Work's leader, 11-08: nothing checked the caller, only its instructions forbade it. An expert launching a colleague is
 // a window, a boot and a place under the caps nobody chose. A plain shell has no session to ask (a person, a timer): as
@@ -250,6 +254,10 @@ if (!EFFORTS.includes(effort))
 const table = allFaults(cfg, agent)
 const stops = (who, pick) => table.filter((f) => f.refuses === who && pick(f.key)).map((f) => f.says)
 
+// read as claude, a "program" nobody can read could open the wrong one under this agent's name
+const programBad = stops("launch", (k) => k === "program")
+if (programBad.length) die(`REFUSING to launch '${agent}': ${programBad.join("; ")}.\n  Fix "program" in .comm/config.json.`)
+
 // ── THE AGENT'S OWN LAUNCH: more arguments and environment, from config.json alone ──
 // The arguments go BEFORE --model: an option that takes several values would otherwise swallow the first prompt.
 const launchBad = stops("launch", (k) => k === "launch")
@@ -276,7 +284,7 @@ if (reopening) {
 // same free room would pass. reopen.mjs holds this lock past the launch and lends it here, so the next one reads the room
 // after this session has taken its share. Only a project with "caps" pays for it. FINDINGS.md#teams-b
 // "caps", and whatever else the table refuses a launch on but its entry (above) and its threshold (below)
-const capBad = stops("launch", (k) => k !== "launch" && k !== "usage")
+const capBad = stops("launch", (k) => k !== "launch" && k !== "usage" && k !== "program")
 if (capBad.length) die(`REFUSING to launch '${agent}': ${capBad.join("; ")}.\n  Fix .comm/config.json: a cap that cannot be read is no cap, and silence would open the window.`)
 // A project that declares "reopen" pays for it too, caps or not: a plain launch racing a reopening is two sessions of one agent (a reviewer's fixture, 6 of 6).
 if ((cfg.caps || cfg.reopen) && !printOnly) {

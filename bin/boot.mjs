@@ -40,9 +40,10 @@
  * reason the bus does: nothing here lives long enough to leak.
  */
 import { readFileSync, writeFileSync, renameSync, existsSync, readdirSync, statSync, lstatSync, rmSync, readlinkSync, accessSync, constants as fsConstants } from "node:fs"
-import { join, dirname, resolve, basename } from "node:path"
+import { join, dirname, resolve, relative, basename } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
-import { execFileSync, spawnSync } from "node:child_process"
+import { homedir } from "node:os"
+import { execFile, execFileSync, spawnSync } from "node:child_process"
 import { createHash, randomBytes } from "node:crypto"
 import { record as registryRecord, lookup as registryLookup, registryDir, sessionPid, processState } from "./session-registry.mjs"
 // NOT AT LINK TIME: boot is what diagnoses these files. A static import of a broken comm.mjs killed boot before its first row, and the session hook hides that.
@@ -953,6 +954,18 @@ const nestedOf = (stdout) => {
 	try { const v = m ? JSON.parse(m[1]) : []; return Array.isArray(v) ? v.filter((x) => x && typeof x.folder === "string") : [] } catch { return [] }
 }
 // Each kind in install's words (section 1b): an alias names the agent its hook speaks for, a broken .claude what it is.
+// THREE NAMES, THEN A COUNT. A release that changes the hook's command line drifts every agent folder of every field at once: on 2026-12-28 the 14 `field:` rows were 6.3 KB of a 9.9 KB report, one row
+// 34 names long, and tier 0 went red for it in every session until the last field was installed. The remedy is the same for one file or thirty-four, and the command printed after the count gives them all.
+// WHICH three (review of 12-28, S2): first what nothing else in the row says and is not an agent's file (`.gitignore` without its `.comm/` rule, a bus file MISSING there), then the agents' `.claude/` files, and last
+// the bus files that `STALE vs repo:` names in the same row. The installer lists the bus first: in its order the three names said that part twice and hid the rest.
+// THE COMMAND NAMES THE FOLDER (S1): `install.mjs --check` alone judges the folder it is typed in - typed here it said "in sync", exit 0, about this repo, for a field with 22 drifted files.
+// The CAUSE is not cut (`about(drifted)`, below; a signature over 60 characters): a drift that moves past the third name is still another drift.
+const DRIFT_NAMED = 3
+const driftSaid = (files, dir, staleSaid) => {
+	const rank = (f) => staleSaid.includes(f) ? 2 : /(^|\/)\.claude\//.test(f) ? 1 : 0
+	const named = [...files].sort((a, b) => rank(a) - rank(b)).slice(0, DRIFT_NAMED), at = relative(ROOT, dir) || "."
+	return `DRIFT: ${named.join(", ")}${files.length > DRIFT_NAMED ? ` +${files.length - DRIFT_NAMED} more (node install.mjs ${/^[\w./-]+$/.test(at) ? at : `'${at.replace(/'/g, "'\\''")}'`} --check)` : ""}`
+}
 const nestedSaid = (away) => `nested: ${away.map((x) => `${x.folder} ${x.kind === "alias" ? `speaks for ${typeof x.speaksFor === "string" ? x.speaksFor : "no agent"}`
 	: x.kind === "broken" ? "has a .claude linked to nothing" : `meets ${x.bus ? "another bus" : "no bus"}`}`).join(", ")}`
 
@@ -965,7 +978,7 @@ const nestedSaid = (away) => `nested: ${away.map((x) => `${x.folder} ${x.kind ==
 // limit, measured), and when STATUS.md is newer than its commit that one file costs 3 s (the diff) + 5 s (the status) = 8 s: the exclude file alone ends at ~12 s, with ONE silent
 // project at ~17 s, with TWO at ~22 s - past the limit. So three reads that each wait their limit do NOT fit in 20 s when one of them is the exclude file; three 5 s waits fit only
 // when none of them is. Under load, where the check's brief puts a fast boot at 18 s, ONE wait - a silent project, or a `git status` that gives no answer - ends past the limit:
-// the session gets no report. That is still better than no limit (boot never returned). One deadline for the whole boot would close it; a smaller limit per child would not.
+// the session gets no report. (Since 2026-12-27 silent PROJECTS wait side by side, three at a time: the sums above are one after the other.) That is still better than no limit (boot never returned). One deadline for the whole boot would close it; a smaller limit per child would not.
 // A CONSTANT (CHECK-fix3 S2): `CLAUDE_COMM_BOOT_CHECK_MS` could shorten it and only the arm set it (2 s). That was three times the slowest check measured on a loaded
 // machine (662 ms), so a slow check could redden the arm for the installer; and no leg tested the default. The arm now waits the real 5 s (leg `setFifo` asks for
 // "did not answer in 5 s"), nothing else read the variable, and it is gone. Of the children boot waits for, the others have a limit of their own
@@ -1018,9 +1031,11 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		let files = []
 		try { files = readdirSync(join(ibx, a)).filter((f) => f.endsWith(".json")).sort() } catch (e) { if (!e || e.code !== "ENOTDIR") bad.push(a); continue }
 		for (const f of files) {
-			try { const m = JSON.parse(readDoc(join(ibx, a, f), "utf8")); (box.get(a) || box.set(a, []).get(a)).push(m) } catch { bad.push(`${a}/${f}`) }
+			try { const m = JSON.parse(readDoc(join(ibx, a, f), "utf8")); if (!m) throw 0; (box.get(a) || box.set(a, []).get(a)).push(m) } catch { bad.push(`${a}/${f}`) }
 		}
 	}
+	// a message file is hand-writable: each field on one line and cut, so that none puts a line of its own in this report
+	const said = (v, n) => (typeof v === "string" ? v : "?").replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").slice(0, n)
 	const mine = box.get(leader) || [], others = [...box.entries()].filter(([a]) => a !== leader)
 	if (dirs === null || bad.length) row("mail", WARN, `${dirs === null ? ibx : bad.join(", ")} could not be read - mail for this tree may be there`, ["unreadable"])
 	else if (mine.length || others.length) {
@@ -1032,7 +1047,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		const untold = live ? others.filter(([a, ms]) => (!roster || Object.prototype.hasOwnProperty.call(roster, a)) && !running(a) && ms.some((m) => m.to_state !== "not-running")).map(([a]) => a) : []
 		const parts = [], causes = []
 		if (mine.length) {
-			parts.push(`⚠ ${mine.length} for ${leader}, UNREAD: ${mine.slice(0, 2).map((m) => `${m.from} [${m.kind}] ${String(m.ts).slice(0, 16)} ref: ${m.refPath || m.ref}`).join("; ")}${mine.length > 2 ? "; …" : ""}` +
+			parts.push(`⚠ ${mine.length} for ${leader}, UNREAD: ${mine.slice(0, 2).map((m) => `${said(m.from, 64)} [${said(m.kind, 16)}] ${said(m.ts, 16)} ref: ${said(m.refPath || m.ref, 400)}`).join("; ")}${mine.length > 2 ? "; …" : ""}` +
 				` - read before closing: node .comm/bin/comm.mjs inbox, then comm dismiss ${leader} --id <id> for each one acted on`)
 			causes.push("own-unread")
 		}
@@ -1454,7 +1469,8 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	let builtProgram = null
 	try { if (existsSync(join(ROOT, "hook", "build.mjs"))) builtProgram = (await import(pathToFileURL(join(ROOT, "hook", "build.mjs")).href)).binaryIn(join(ROOT, "hook")) } catch {}
 	const repoHash = (f) => sha(f === "comm-hook" ? builtProgram || join(ROOT, "hook", "target", f) : join(ROOT, "bin", f))
-	for (const { path: p, label: name } of fieldProjects) {
+	// ONE PROJECT'S ROW, top to bottom: its reads and its children keep their order (`who` may move a letter the inbox walk has just counted). `ran` asks a child.
+	const fieldRow = async ({ path: p, label: name }, ran) => {
 		// WHAT each cause is about, not only its kind (review #11 R5b): `drift` over relay's
 		// missing hooks and `drift` over a stale web hook are two problems, and one code for both
 		// would demand an amendment for a row that was right three times. A long list is
@@ -1501,17 +1517,15 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		}
 		if (cfgKind === "a link to nothing" || cfgReach || commGone) {
 			const blind = !!binErr
-			row(`field:${name}`, !blind && busStale !== false ? RED : WARN,
+			return [`field:${name}`, !blind && busStale !== false ? RED : WARN,
 				`${commGone ? "`.comm` is a link to nothing, not a folder" : `\`.comm/config.json\` ${cfgReach ? `cannot be reached (${cfgReach})` : "is a link to nothing, not a file"}`} - nothing in ${name} was asked (\`install --check\` and \`comm who\` read it): restore it - ${blind ? `the installed bus was not compared (${commGone ? "`.comm` leads nowhere" : `\`.comm/bin\` ${binErr}`})` : busSaid}`,
-				["config-unreachable", ...(blind ? [] : busCauses)])
-			continue
+				["config-unreachable", ...(blind ? [] : busCauses)]]
 		}
 		if (cfgKind) {
-			row(`field:${name}`, busStale !== false || cfgKind !== "a FIFO" ? RED : WARN, `\`.comm/config.json\` is ${cfgKind}, not a file - nothing in ${name} was asked (\`install --check\` and \`comm who\` read it${cfgKind === "a FIFO" ? " and would wait" : ""}): restore it - ${busSaid}`,
-				["config-not-file", ...busCauses])
-			continue
+			return [`field:${name}`, busStale !== false || cfgKind !== "a FIFO" ? RED : WARN, `\`.comm/config.json\` is ${cfgKind}, not a file - nothing in ${name} was asked (\`install --check\` and \`comm who\` read it${cfgKind === "a FIFO" ? " and would wait" : ""}): restore it - ${busSaid}`,
+				["config-not-file", ...busCauses]]
 		}
-		const chk = spawnSync("node", [join(ROOT, "install.mjs"), p, "--check"], { encoding: "utf8", timeout: CHECK_MS, killSignal: "SIGKILL" })
+		const chk = await ran("node", [join(ROOT, "install.mjs"), p, "--check"], { encoding: "utf8", timeout: CHECK_MS, killSignal: "SIGKILL" })
 		const unanswered = timedOut(chk)   // CHECK-fix1 B1: no answer is not drift, and not "in sync": its own words and cause below
 		const drift = chk.status !== 0 && !unanswered, awayF = nestedOf(chk.stdout)   // roster folders that are not its agent (section 1b)
 		// ITS SETTINGS, by config.mjs's table: one fault in "teams" is no team, a misspelt "caps" refuses every launch there, a misspelt "reopen" is a
@@ -1622,7 +1636,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// a success either way.
 		let shared = [], stranded = [], strandedNames = [], unaddressable = [], busAnswered = false, liveNames = [], whoRes = null
 		try {
-			const w = whoRes = spawnSync("node", [join(p, ".comm", "bin", "comm.mjs"), "who", "--json"],
+			const w = whoRes = await ran("node", [join(p, ".comm", "bin", "comm.mjs"), "who", "--json"],
 				{ cwd: p, encoding: "utf8", timeout: 5000 })
 			const ag = JSON.parse(w.stdout).agents || {}
 			busAnswered = true
@@ -1665,7 +1679,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		catch (e) { if (e && e.code !== "ENOENT") claimDirBad = true }
 		if (claimFiles.length) {
 			try {
-				const cl = spawnSync("node", [join(ROOT, "bin", "claim.mjs"), "list", "--json", "--root", p],
+				const cl = await ran("node", [join(ROOT, "bin", "claim.mjs"), "list", "--json", "--root", p],
 					{ encoding: "utf8", timeout: 5000 })
 				claims = JSON.parse(cl.stdout).claims || []
 			} catch { claimDirBad = true }
@@ -1728,7 +1742,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 			// An unparsed non-zero exit must not borrow the confident wording of a parsed one:
 			// it means the installer refused for a reason this row has not read.
 			unanswered ? `\`install --check\` did not answer in ${CHECK_MS / 1000} s - hook drift NOT known (a file it reads may not be a regular file)`
-				: drift ? ([drifted.length && `DRIFT: ${drifted.join(", ")}`, awayF.length && nestedSaid(awayF)].filter(Boolean).join(" - ") || `install --check refused (exit ${chk.status})`)
+				: drift ? ([drifted.length && driftSaid(drifted, p, busStale && !noBus ? staleFiles.map((f) => `.comm/bin/${f}`) : []), awayF.length && nestedSaid(awayF)].filter(Boolean).join(" - ") || `install --check refused (exit ${chk.status})`)
 				: "hooks in sync",
 			...(configWrong.length ? [`⚠ ${configWrong[0]}${configWrong.length > 1 ? ` (and ${configWrong.length - 1} more: \`node .comm/bin/config.mjs\` there)` : ""}`] : []),
 			...(watchRow ? [watchRow.text.startsWith("◦") ? watchRow.text : `◦ watch: ${watchRow.text}`] : []),
@@ -1777,9 +1791,24 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 			shared.length > 0 && `shared-inbox:${about(shared)}`,
 			claimsBad && `claim:${claimDirBad ? "unreadable" : about(claims.filter((c) => c.state !== "held" && !namedClaim(c)).map((c) => `${c.resource}=${c.state}`))}`,
 			dormantBad && "fields-unreadable", awake && "dormant-awake", configWrong.length > 0 && "config-fault"].filter(Boolean)
-		row(`field:${name}`, drift || busStale !== false ? RED : unanswered || mailStuck || whoSilent || inboxBad.length > 0 || claimsBad || shared.length > 0 || dormantBad || awake || configWrong.length ? WARN : OK,
-			bits.join(" - "), causes, { letters: busAnswered && !asleep ? [...untoldLetters, ...claims.filter((c) => c.state === "gone").map(claimId)] : null })
+		return [`field:${name}`, drift || busStale !== false ? RED : unanswered || mailStuck || whoSilent || inboxBad.length > 0 || claimsBad || shared.length > 0 || dormantBad || awake || configWrong.length ? WARN : OK,
+			bits.join(" - "), causes, { letters: busAnswered && !asleep ? [...untoldLetters, ...claims.filter((c) => c.state === "gone").map(claimId)] : null }]
 	}
+	// THREE PROJECTS AT A TIME. Measured 2026-12-27 on the real tree, best of 4, and the peak PSS of the whole: one 4 462 ms, 118 MB; two 3 212, 153;
+	// three 2 891, 175; four 2 745, 205. `ran` gives the answer of an `execFile` in `spawnSync`'s shape, the options going to it as written. NO THREAD: one that
+	// the machine refused took the whole report with it (review of the first version). For the same reason a project whose row throws has a RED row of its
+	// own, and the others stay. Rows are appended in the projects' order. One state where they differ from the serial way: two projects sharing
+	// ONE `.comm` by a link, an unreadable letter in it (`who` moves it once, both may have counted it). A211
+	const ran = (cmd, args, o) => new Promise((ok) => {
+		const say = (e, stdout) => ok({ status: !e ? 0 : Number.isInteger(e.code) ? e.code : null, stdout, error: c && c.killed && typeof e?.code !== "string" ? { code: "ETIMEDOUT" } : e })
+		let c
+		try { c = execFile(cmd, args, o, say); c.stdin?.on("error", () => {}).end() } catch (e) { say(e, null) }
+	})
+	const lost = (x) => (e) => [`field:${x.label}`, RED, `this project could not be judged: ${String(e?.message ?? e).replace(/\s+/g, " ").slice(0, 160)}`, ["row-threw"]]
+	const said = []
+	let next = 0
+	await Promise.all([0, 1, 2].map(async () => { for (let i = next++; i < fieldProjects.length; i = next++) said[i] = await fieldRow(fieldProjects[i], ran).catch(lost(fieldProjects[i])) }))
+	for (const r of said) row(...r)
 }
 
 // -- 5b. cross-project channels: is a peer waiting on me? --------------------
@@ -2114,6 +2143,70 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 	if (old) text += ` (${old} older than ${stampsSinceMD()} not gating)`
 	row("stamps", causes.length ? WARN : OK, text, causes)
 }
+
+// -- 5b'''. what the leader's own files take on the disk (row `disk`) -------------------------------------------------------
+// 2026-12-27: the owner had to ask for the disk back (13 GB of old test clones in the scratch, 5 GB of `.git` in 82 review copies
+// under exchange/) and no row had said it. BLOCKS, not apparent size; a hard-linked file once, across both places. It removes nothing.
+// A folder removed while it is read (agents do that during a boot) takes no room and is not said; any other failure, a name that is not
+// UTF-8 (listed, then never found), or the time limit is WARN "NOT measured", never OK (form E). A place that does not exist is 0; neither, no row.
+// A printed path is exact, or in single quotes with its odd characters as `?`: a shell makes no other folder of it, and runs nothing.
+function diskSaid(places, { home = "", limit = 4000, ms = 5000, now = () => performance.now() } = {}) {
+	const MB = 1048576, started = now(), linked = new Set(), folders = []
+	let unread = null, late = false, present = false
+	const gone = (e) => e.code === "ENOENT" || e.code === "ENOTDIR"
+	const failed = (e, path) => { unread ||= { why: e.code || e.message, path } }
+	const room = (s) => {
+		if (s.nlink > 1 && !s.isDirectory()) { const key = `${s.dev}:${s.ino}`; if (linked.has(key)) return 0; linked.add(key) }
+		return s.blocks * 512
+	}
+	const sizes = places.map(({ path }) => {
+		let top
+		try { top = statSync(path) } catch (e) { if (!gone(e)) { present = true; failed(e, path) } return 0 }   // stat: a place that is a link is read through
+		present = true
+		let total = room(top)
+		const todo = top.isDirectory() ? [[path, null]] : []
+		while (todo.length) {
+			if (now() - started > ms) { late = true; break }
+			const [dir, first] = todo.pop()
+			let names = []
+			try { names = readdirSync(dir) } catch (e) { if (!gone(e)) failed(e, dir) }
+			for (const name of names) {
+				if (now() - started > ms) { late = true; break }
+				const p = `${dir}/${name}`   // not join(): 1.3 s with it, 1.0 s without, measured
+				let s
+				try { s = lstatSync(p) } catch (e) { if (!gone(e) || p.includes("\uFFFD")) failed(e, p); continue }
+				const bytes = room(s)
+				let folder = first
+				if (s.isDirectory()) { if (!folder) folders.push(folder = { path: p, bytes: 0 }); todo.push([p, folder]) }
+				total += bytes
+				if (folder) folder.bytes += bytes
+			}
+		}
+		return total
+	})
+	if (!present) return null
+	const typed = (path) => {
+		const p = home && path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path
+		if (/^[\w~./+@%:,=-]{1,75}$/.test(p)) return p
+		const c = [...p.replace(/[^\p{L}\p{N}~./+@%:,=_ -]/gu, "?")], n = c.length
+		while (Buffer.byteLength(c.join("")) > 70) c.pop()
+		return `'${c.join("")}${c.length < n ? "…" : ""}'`
+	}
+	const mb = (bytes) => Math.ceil(bytes / MB)
+	const all = sizes.reduce((a, b) => a + b, 0), over = all > limit * MB
+	const parts = places.map((x, i) => `${x.name} ${mb(sizes[i])}`).join(", ")
+	const bad = late ? `time limit ${ms / 1000} s met` : unread ? `${unread.why} on ${typed(unread.path)}` : ""
+	if (!bad && !over) return { level: OK, text: `${mb(all)} MB of ${limit} (${parts})`, causes: null }
+	const most = folders.reduce((a, b) => (!a || b.bytes > a.bytes ? b : a), null)
+	const head = bad ? `NOT measured (${bad}): ${over ? "at least" : "saw"} ${mb(all)} MB, limit ${limit}` : `${mb(all)} MB, over ${limit}`
+	return { level: WARN, text: `${head}: ${parts}` + (over && most ? ` - most: ${typed(most.path)} (${mb(most.bytes)} MB)` : ""),
+		causes: [...(bad ? ["disk:unmeasured"] : []), ...(over ? ["disk:over"] : [])] }
+}
+try {
+	const home = homedir()
+	const said = diskSaid([{ name: "exchange", path: join(ROOT, "exchange") }, ...(has("--root") ? [] : [{ name: "scratch", path: join(home, ".cache", "claude-toolbox-scratch") }])], { home })
+	if (said) row("disk", said.level, said.text, said.causes)
+} catch (e) { row("disk", WARN, `NOT measured (${String(e.message).slice(0, 80)})`, ["disk:unmeasured"]) }   // a boot is never lost for this row
 
 // -- 5c. did the previous session close? ------------------------------------
 /**

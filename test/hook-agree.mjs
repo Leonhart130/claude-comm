@@ -135,6 +135,7 @@ export const TABLE = [
 	["6", "a threshold of 1e400 is none", _, _, (s) => { s.config.usage = { week: 1 }; s.settings = {}; s.config = raw(s.config, ['"week":1', '"week":1e400']) }],
 	["6", "the agent's own threshold, over the project's, not reached", _, _, (s) => { s.config.usage.week = 10; s.config.usage.agents = { app: { week: 100 } } }],
 	["6", "the agent's own threshold reached", A, H, (s) => { s.config.usage.agents = { app: { week: 15 } } }],
+	["6", "the agent on codex, week past: the program hands over, node judges none of it", _, H, (s) => { s.config.program = { app: "codex" }; week(s, 99) }],
 	["6", "usage.agents a list, the agent a digit", A, H, (s) => { rename(s, "0"); s.config.usage = { statusLine: true, week: 99, agents: [{ week: 1 }] } }],
 	["6", "usage written twice, the last low", A, H, (s) => { s.config = raw({ ...s.config, z: 1 }, ['"z":1', '"usage":{"week":1}']) }],
 	["6", "usage written twice, the last high", _, _, (s) => { s.config.usage.week = 1; s.config = raw({ ...s.config, z: 1 }, ['"z":1', '"usage":{"week":93}']) }],
@@ -190,6 +191,8 @@ export const TABLE = [
 	["7", "17 MB of one line after a call past", A, H, (s) => { s.transcript = [call(200000), bulk(17)] }],
 	["7", "a call nested 1 000 deep, past", A, H, (s) => { s.transcript = [raw({ type: "assistant", message: { usage: { input_tokens: 200000 } }, x: 1 }, ['"x":1', `"x":${deep(1000)}`])] }],
 	["7", "no transcript_path", _, H, (s) => { delete s.payload.transcript_path }],
+	["7", "the agent on codex, past its at: the program hands over, node says nothing", _, H, (s) => { s.config.program = { app: "codex" }; s.transcript = [call(200000)] }],
+	["7", "a program nobody can read, past its at: handed over, node says nothing", _, H, (s) => { s.config.program = { app: "codx" }; s.transcript = [call(200000)] }],
 ]
 
 // ── the two sides ─────────────────────────────────────────────────────────────────────────────────────────────────

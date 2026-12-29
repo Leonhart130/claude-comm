@@ -225,7 +225,7 @@ wait rather than guess. A send to the leader still goes to the leader, with a wa
 
 **What runs under a declaration** (since `2026-11-08.3`, `FINDINGS.md#teams-b`). With `teams`, only the leader or a chief of an agent launches it, proved from the
 session's own process, and a first turn opens a request. `close.mjs --agent <x>`: the same two close a window `launch.mjs` opened, at rest, verified gone, by name in its record. `"caps"` refuses
-a launch past `working`, `windows` or `availableMb`, with the numbers. `"reopen"` opens a closed agent when mail that asks reaches it, from the sender's hook, once, minimized, inside the caps, and a refusal
+a launch past `working`, `windows` or `availableMb`, with the numbers. An agent whose `"program"` is `"codex"` is not opened, rung or relayed yet: a `send` to it may still print that `"reopen"` opens it, `reopen.mjs` then refuses, and its mail waits. `"reopen"` opens a closed agent when mail that asks reaches it, from the sender's hook, once, minimized, inside the caps, and a refusal
 tells the owner and the leader; its `"gatherMs"` waits until the oldest such mail has that age, so a burst is one opening, a systemd `--user` timer
 ending it, and a kind in `"now"` (default `["blocked"]`) opens at once (since `2026-11-29.2`, work's 115, `FINDINGS.md#reopen-gather`). With no live socket
 carried, it opens in the kitty that STARTED first and is not a test bench (a kitty whose own environment holds `CLAUDE_COMM_BENCH=1`), never the first

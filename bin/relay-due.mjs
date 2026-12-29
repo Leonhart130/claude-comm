@@ -39,6 +39,7 @@ import { readFileSync, writeFileSync, mkdirSync, openSync, readSync, fstatSync, 
 import { join, dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { spawnSync } from "node:child_process"
+import { programFor } from "./session-registry.mjs"
 
 export const STEP = 25_000
 const ARMED_FRESH_MS = 5 * 60_000
@@ -78,8 +79,10 @@ function handoffLine(cfg, agent, relayBin) {
 		`node ${join(dirname(relayBin), "relay-guard.mjs")} says what is still missing.`
 }
 
-/** This agent's threshold: its own "at", else the project's "*", else none. 0 or not a number: none. */
+/** This agent's threshold: its own "at", else the project's "*", else none. 0 or not a number: none.
+ *  None for an agent on codex, or whose "program" nobody can read: relay.mjs refuses both, so neither hook holds its turn for one. */
 export function thresholdOf(cfg, agent) {
+	if (programFor(cfg, agent) !== "claude") return null
 	const r = (cfg && cfg.relay) || {}, own = r[agent], all = r["*"]
 	const at = own && typeof own === "object" && "at" in own ? own.at : all && typeof all === "object" ? all.at : undefined
 	return Number.isFinite(at) && at > 0 ? at : null
@@ -121,7 +124,13 @@ export function agentOf({ root, cfg, agentRoot, bus }) {
 function reading({ root, cfg, agent, payload, now }) {
 	const t = (payload || {}).transcript_path
 	const at = thresholdOf(cfg, agent)
-	if (!at) return { why: `no "at" for '${agent}' (nor "*") in .comm/config.json "relay"` }
+	if (!at) {
+		// the program is the reason only where there is an "at" it sets aside
+		const program = thresholdOf({ relay: (cfg || {}).relay }, agent) ? programFor(cfg, agent) : "claude"
+		if (program === "claude") return { why: `no "at" for '${agent}' (nor "*") in .comm/config.json "relay"` }
+		return { why: program ? `'${agent}' runs on codex ("program" in .comm/config.json), which is not supported yet, so its relay "at" is not read`
+			: `'${agent}' has a "program" in .comm/config.json that cannot be read, so its relay "at" is not read (node .comm/bin/config.mjs says why)` }
+	}
 	if (typeof t !== "string" || !t) return { why: "the hook gave no transcript" }
 	const ctx = lastContext(t)
 	if (ctx === null) return { why: "no call of the model with usage in the transcript's tail" }

@@ -15,7 +15,7 @@
  * directives? Measuring the wrong thing produced a confident, plausible, wrong
  * result, which is this project's signature failure mode.
  */
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, statSync, lstatSync, symlinkSync, cpSync, utimesSync, lutimesSync, chmodSync, renameSync, appendFileSync, openSync, closeSync, realpathSync } from "node:fs"
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, statSync, lstatSync, symlinkSync, cpSync, utimesSync, lutimesSync, chmodSync, renameSync, appendFileSync, openSync, closeSync, realpathSync, truncateSync, linkSync } from "node:fs"
 import { join, delimiter, resolve, dirname, basename, relative, isAbsolute } from "node:path"
 import { execFileSync, spawnSync, spawn } from "node:child_process"
 import { createHash, randomUUID } from "node:crypto"
@@ -18817,7 +18817,7 @@ console.log(JSON.stringify(out))
 	// its control: a copy of the command with one row taken out is found out
 	const cut198 = join(r198, "cut")
 	mkdirSync(cut198)
-	for (const f of ["comm.mjs", "who.mjs", "config.mjs"]) cpSync(join(PKG, "bin", f), join(cut198, f))
+	for (const f of ["comm.mjs", "who.mjs", "config.mjs", "session-registry.mjs"]) cpSync(join(PKG, "bin", f), join(cut198, f))
 	const table = readFileSync(join(cut198, "config.mjs"), "utf8"), boxRow = '\t["box", null, boxFaults],\n'
 	writeFileSync(join(cut198, "config.mjs"), table.replace(boxRow, ""))
 	ok198.aRowTakenOutIsFound = table.includes(boxRow) && noRow(["box"], cut198).join() === "box"
@@ -19302,6 +19302,1143 @@ const lineKit = (name) => {
 	check("A204 a tool-call payload that is not one JSON object spends no step: neither the usage nor the relay note is read, and the ring still runs",
 		Object.values(ok204).length > 0 && Object.values(ok204).every(Boolean),
 		`${Object.entries(ok204).map(([k, v]) => `${k}=${v}`).join("; ")}; ${lines204.join(" · ")}`)
+}
+
+// ── A208 (2026-12-27): "program" - an agent of a program the tools do not know is refused where they would act on it as on Claude ──
+// Before anything of Codex exists: mail to a closed Codex agent must not open a claude window under its name. One project, ONE of its agents
+// codex ({"app": "codex"}, so a tool that asks another name goes on and is red), then claude written, then no key: the last two the same but
+// for clocks and pids; "exp", a claude agent beside it, goes on. No window: every kitten is a stand-in of this check's.
+{
+	const lines208 = []
+	let ok208 = {}, T208 = null
+	const kill208 = () => { if (T208) for (const p of readdirSync("/proc").filter((d) => /^\d+$/.test(d)).map(Number)) try { if (p !== process.pid && readFileSync(`/proc/${p}/cmdline`, "utf8").includes(T208)) process.kill(p, "SIGKILL") } catch {} }
+	atExit(kill208)
+	try {
+		const k = lineKit("comm-attack-program-"), P = join(k.T, "p"), block = join(k.T, "block"), klog = join(k.T, "kitten.log"), told = join(k.T, "told")
+		T208 = k.T
+		writeFileSync(join(block, "kitten"), `#!/bin/sh\necho "$*" >> ${JSON.stringify(klog)}\nexit 1\n`, { mode: 0o755 })
+		writeFileSync(join(block, "claude"), "#!/bin/sh\nexit 0\n", { mode: 0o755 })
+		const tool = (f) => join(PKG, "bin", f), lib = (f) => import(pathToFileURL(tool(f)).href)
+		const WHY = `("program" in .comm/config.json), which is not supported yet`, UNREAD = `"program" in .comm/config.json cannot be read`
+		const BY = { codex: { app: "codex" }, claude: { app: "claude" }, none: undefined }
+		const ROSTER = { leader: "leader", agents: { leader: ".", app: "app", exp: "exp" } }
+		const NOTIFY = ["sh", "-c", 'printf "%s\\n" "$1" >> "$0"', told]
+		const configure = (program, more = {}) => writeFileSync(join(P, ".comm", "config.json"), JSON.stringify({ ...ROSTER, ...more, ...(program === undefined ? {} : { program }) }))
+		const mailed = (a, ts = "2026-01-01T00:00:00.000Z") => writeFileSync(join(P, ".comm", "inbox", a, "m208.json"), JSON.stringify({ id: "m208", from: "leader", to: a, kind: "nudge", ref: "R.md", ts }))
+		const fresh = (program, more = {}, mail = true) => {
+			rmSync(P, { recursive: true, force: true }); rmSync(klog, { force: true }); rmSync(told, { force: true })
+			for (const d of [".comm/inbox/app", ".comm/inbox/exp", ".comm/inbox/leader", "app", "exp"]) mkdirSync(join(P, d), { recursive: true })
+			configure(program, more)
+			if (mail) { mailed("app"); mailed("exp") }
+		}
+		const run = (args) => spawnSync(process.execPath, args, { cwd: P, env: k.env, encoding: "utf8", timeout: 30_000 })
+		// what a clock or a pid changes, and nothing else
+		const still = (s) => String(s).replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<at>").replace(/\b\d\d:\d\d(:\d\d)?\b/g, "<hm>").replace(/\b(pid|session) \d+/g, "$1 <n>").replace(/\b\d+ s\b/g, "<s>")
+		const out = (r) => still(`${r.status}\n${r.stdout}\n${r.stderr}`)
+		const calls = (re) => { try { return readFileSync(klog, "utf8").split("\n").filter((l) => re.test(l)).length } catch { return 0 } }
+		const inbox = (a) => readdirSync(join(P, ".comm", "inbox", a)).filter((f) => f.endsWith(".json")).length
+		const text = (f) => { try { return readFileSync(f, "utf8") } catch { return "" } }
+		const leg = (name, ok, seen) => { ok208[name] = !!ok; if (!ok) lines208.push(`${name}: ${String(JSON.stringify(seen)).replace(/\s+/g, " ").slice(0, 300)}`) }
+		const three = (name, play, refused, control) => {
+			const got = Object.fromEntries(Object.entries(BY).map(([key, program]) => [key, play(program, "app")])), beside = play(BY.codex, "exp")
+			leg(`${name}Refused`, refused(got.codex), got.codex)
+			leg(`${name}ControlGoesOn`, control(got.claude, "app"), got.claude)
+			leg(`${name}ClaudeBesideItGoesOn`, control(beside, "exp"), beside)
+			leg(`${name}NoKeyIsClaude`, JSON.stringify(got.claude) === JSON.stringify(got.none), [got.claude, got.none])
+		}
+		const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+		const until = (f, ms = 20_000) => { for (const end = Date.now() + ms; Date.now() < end; nap(40)) if (f()) return true; return f() }
+		// a claude stand-in: a process of that name in an agent's folder, or (inSession) one with no session above it that runs a command
+		const fake = join(k.T, "claude"), script = join(k.T, "session.cjs")
+		symlinkSync(process.execPath, fake)
+		const sleeper = (agent) => { const c = spawn(fake, ["-e", "setTimeout(() => {}, 60000)"], { cwd: join(P, agent), env: { ...k.env, CLAUDE_COMM_AGENT: agent }, stdio: "ignore" }); until(() => text(`/proc/${c.pid}/cmdline`).includes("claude\0"), 5000); return c }
+		writeFileSync(script, `const fs = require("fs"), { spawnSync } = require("child_process"), j = JSON.parse(fs.readFileSync(process.argv[2], "utf8"))\nsetTimeout(async () => {\n` +
+			`if (j.tx) (await import(${JSON.stringify(pathToFileURL(tool("session-registry.mjs")).href)})).record({ pid: process.pid, transcript: j.tx, agent: j.agent, source: "startup" })\n` +
+			`fs.writeFileSync(j.out + ".pid", String(process.pid))\n` +
+			`const r = spawnSync(j.argv[0], j.argv.slice(1), { cwd: process.cwd(), encoding: "utf8", timeout: 20000 })\n` +
+			`fs.writeFileSync(j.out + ".tmp", JSON.stringify({ status: r.status, stderr: r.stderr, stdout: r.stdout })); fs.renameSync(j.out + ".tmp", j.out)\n` +
+			`if (j.stay) setTimeout(() => {}, 60000) }, 200)\n`)
+		let jobs = 0
+		const inSession = (agent, argv, { tx = null, stay = false, env = k.env } = {}) => {
+			const answer = join(k.T, `answer-${++jobs}`), job = `${answer}.job`
+			writeFileSync(job, JSON.stringify({ agent, argv, tx, stay, out: answer }))
+			spawnSync("/bin/sh", ["-c", '"$@" >/dev/null 2>&1 &', "sh", fake, script, job], { cwd: join(P, agent === "leader" ? "." : agent), env: { ...env, CLAUDE_COMM_AGENT: agent }, timeout: 10_000 })
+			until(() => existsSync(answer), 25_000)
+			return { ...JSON.parse(readFileSync(answer, "utf8")), session: Number(text(`${answer}.pid`)) }
+		}
+
+		// launch.mjs: as --print refuses it, and as a launch would
+		const LAUNCH = (a) => [tool("launch.mjs"), a, "--model", "haiku", "--effort", "low", "--os-window"]
+		const launchS = `✗ REFUSING to launch 'app': it runs on codex ${WHY}, so no window was opened.\n`
+		three("launch", (program, a) => {
+			fresh(program)
+			const print = run([...LAUNCH(a), "--print"]), real = run(LAUNCH(a))
+			return { print: out(print), real: still(real.stderr), opened: calls(/(^| )launch /) }
+		}, (g) => g.print === `1\n\n${launchS}` && g.real === launchS && g.opened === 0, (g, a) => g.print.startsWith("0\n") && g.print.includes(`"agent": "${a}"`) && g.opened === 1)
+
+		// reopen.mjs: the dry run, then a real one - refused is told as any refusal (the record, the owner, the leader's box)
+		const entry = { model: "haiku", effort: "low", say: "go" }
+		const REOPEN = { caps: { windows: 20 }, reopen: { app: entry, exp: entry }, reopenTiming: { tellMs: 0, settleMs: 0, startMs: 100 }, notify: NOTIFY }
+		const reopenS = `'app' was not reopened: it runs on codex ${WHY}, and its mail waits in its inbox.`
+		const reopened = (program, a, more = REOPEN) => {
+			fresh(program, more)
+			const dry = run([tool("reopen.mjs"), a, "--root", P, "--dry-run"]), real = run([tool("reopen.mjs"), a, "--root", P])
+			let rec = {}
+			try { rec = JSON.parse(readFileSync(join(P, ".comm", "reopen", `${a}.json`), "utf8")) } catch {}
+			return { dry: still(dry.stdout), status: real.status, said: still(real.stdout), refused: still(rec.refused), owner: text(told).includes(String(rec.refused).slice(0, 60)), leader: inbox("leader"), opened: calls(/(^| )launch /) }
+		}
+		three("reopen", reopened, (g) => g.dry === `reopen app: would be refused: ${reopenS}\n` && g.status === 1 && g.refused === reopenS && g.owner && g.leader === 1 && g.opened === 0,
+			(g, a) => g.dry.startsWith(`reopen ${a}: would open it now, `) && g.opened === 1 && !g.refused.includes("codex"))
+		// nothing is gathered for a window that will not open
+		const GATHER = { ...REOPEN, reopen: { app: { ...entry, gatherMs: 600_000 } } }
+		const gathered = (program) => { fresh(program, GATHER); mailed("app", new Date().toISOString()); return run([tool("reopen.mjs"), "app", "--root", P, "--dry-run"]).stdout }
+		const g1 = gathered(BY.codex), g2 = gathered(BY.claude), g3 = gathered({ app: "codx" })
+		leg("reopenNoGatherForIt", g1 === `reopen app: would be refused: ${reopenS}\n` && /would open it at /.test(g2), [g1, g2])
+		const reopenU = `'app' was not reopened: its ${UNREAD} (node .comm/bin/config.mjs says why), and its mail waits in its inbox.`, unread = reopened({ app: "codx" }, "app")
+		leg("reopenNeitherGathersNorOpensWhatCannotBeRead", g3 === `reopen app: would be refused: ${reopenU}\n` && unread.refused === reopenU && unread.opened === 0, [g3, unread])
+
+		// relay.mjs, run inside a claude stand-in
+		const relayS = `relay: REFUSING to relay 'app': it runs on codex ${WHY}, so nothing was armed or typed.\n`
+		const relayOf = (program, a = "app", args = ["--say", "go", "--guard", "true"]) => {
+			fresh(program, {}, false); writeFileSync(join(k.T, "tx.jsonl"), "")
+			const r = inSession(a, [process.execPath, tool("relay.mjs"), ...args], { tx: join(k.T, "tx.jsonl") })
+			return { said: out(r), record: existsSync(join(P, ".comm", "relay", `${a}.json`)) }
+		}
+		three("relay", relayOf, (g) => g.said === `2\n\n${relayS}` && !g.record, (g) => /in no kitty window/.test(g.said))
+		const cancelled = [BY.codex, BY.claude].map((program) => relayOf(program, "app", ["--cancel"]).said)
+		leg("cancelIsAsForClaude", cancelled[0] === cancelled[1] && !/REFUSING/.test(cancelled[0]), cancelled)
+		const relayU = relayOf({ app: "codx" })
+		leg("relayRefusesWhatCannotBeRead", relayU.said === `2\n\nrelay: REFUSING to relay 'app': its ${UNREAD}, so nothing was armed or typed. Fix that line first: node .comm/bin/config.mjs names it.\n` && !relayU.record, relayU)
+
+		// wake.mjs where it types: the ring itself, its screen and its keys the arm's own
+		const wk = await lib("wake.mjs")
+		const ringNow = (a = "app", w = wk, more = {}) => {
+			let box = ""
+			const keys = [], r = w.wakeAgent(P, a, 999999999, { cfg: JSON.parse(readFileSync(join(P, ".comm", "config.json"), "utf8")), turn: { state: "idle", why: "a208" },
+				wins: [{ sock: "/tmp/kitty-a208", id: 7, shellPid: 1, fg: [999999999] }], screen: () => box ? { ok: false, typed: true, text: box, rows: 1 } : { ok: true },
+				sendText: (_w, t) => { keys.push(t); box = t === "\r" ? "" : box + t; return { status: 0, stderr: "" } }, ...more })
+			return { sent: r.sent, why: r.why || "", keys: keys.length }
+		}
+		const ring = (program, a) => { fresh(program); return ringNow(a) }
+		three("wake", ring, (g) => !g.sent && g.keys === 0 && g.why === `not rung: 'app' runs on codex ${WHY}, so nothing was typed into its window`, (g) => g.sent && g.keys === 2)
+		// nobody can read it: no key typed, the owner told once for what is written there, and again if it is written again after a good one
+		const lines = () => text(told).split("\n").filter(Boolean)
+		fresh({ app: "codx" }, { notify: NOTIFY })
+		const dry = ringNow("app", wk, { dryRun: true }), after = lines().length, first = ringNow(), second = ringNow(), once = lines().length
+		configure({ app: "codz" }, { notify: NOTIFY }); ringNow(); ringNow(); const another = lines().length
+		configure(BY.claude, { notify: NOTIFY }); ringNow(); configure({ app: "codz" }, { notify: NOTIFY }); ringNow()
+		leg("wakeTypesNothingForWhatCannotBeRead", !first.sent && !second.sent && first.keys + second.keys + dry.keys === 0 && first.why === `not rung: 'app' has a "program" in .comm/config.json that cannot be read (node .comm/bin/config.mjs says why), so nothing was typed into its window`, [first, second, dry])
+		leg("theOwnerIsToldOncePerValue", after === 0 && once === 1 && another === 2 && lines().length === 3 && /p \/ app : son "program" .* est illisible/.test(lines()[0] || ""), [after, once, another, lines()])
+		// the mark of a told value (CHECK-29-fix1, S1). Processes that hold wake.mjs, let go on one reading of the monotonic clock they share, ring at
+		// each value in turn, the older one's mark there from the second on: one told an agent, each time. A round's answer is a digit an agent
+		const herd = join(k.T, "herd.mjs")
+		writeFileSync(herd, `import { existsSync, readFileSync, writeFileSync } from "node:fs"
+const [url, root, dir, me, agent, watcher, turns] = process.argv.slice(2), wk = await import(url)
+writeFileSync(dir + "/ready-" + me, "")
+for (let i = 0; i < Number(turns); i++) {
+	while (!existsSync(dir + "/go-" + i)) { if (!existsSync(dir)) process.exit(0); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1) }
+	const at = BigInt(readFileSync(dir + "/go-" + i, "utf8")), cfg = JSON.parse(readFileSync(root + "/.comm/config.json", "utf8"))
+	while (process.hrtime.bigint() < at) {}
+	wk.wakeAgent(root, agent, 999999999, { cfg, watcher: watcher === "watcher" })
+	writeFileSync(dir + "/done-" + i + "-" + me, "")
+}
+`)
+		const herdOf = (name, who, programs) => {
+			const gate = join(k.T, name), agents = [...new Set(who.map(([a]) => a))], rounds = []
+			fresh(programs[0], { notify: NOTIFY }); mkdirSync(gate)
+			const gated = (start) => readdirSync(gate).filter((f) => f.startsWith(start)).length
+			who.forEach(([a, w], n) => spawn(process.execPath, [herd, pathToFileURL(tool("wake.mjs")).href, P, gate, String(n), a, w || "", String(programs.length)], { env: k.env, stdio: "ignore" }))
+			const ready = until(() => gated("ready-") === who.length, 10_000)
+			for (let i = 0; ready && i < programs.length; i++) {
+				configure(programs[i], { notify: NOTIFY }); const had = lines().length
+				writeFileSync(join(gate, "at"), String(process.hrtime.bigint() + 30_000_000n)); renameSync(join(gate, "at"), join(gate, `go-${i}`))
+				until(() => gated(`done-${i}-`) === who.length, 10_000)
+				rounds.push(agents.map((a) => lines().slice(had).filter((l) => l.startsWith(`p / ${a} :`)).length).join(""))
+			}
+			return rounds
+		}
+		const five = herdOf("five", Array(5).fill(["app"]), Array.from({ length: 20 }, (_, i) => ({ app: `cod${i}` })))
+		leg("fiveAtOnceWithNoMarkTellOnce", five[0] === "1", five)
+		leg("fiveAtOnceOverAnOlderMarkTellOnce", five.length === 20 && five.slice(1).every((x) => x === "1"), five)
+		// three agents, three wakes each, one of the three a watcher, under a "*" nobody can read that changes to another
+		const nine = herdOf("nine", ["leader", "app", "exp"].flatMap((a) => [[a], [a], [a, "watcher"]]), Array.from({ length: 20 }, (_, i) => ({ "*": `codz${i}` })))
+		leg("nineWakesOfThreeAgentsTellEachOnce", nine.length === 20 && nine.every((x) => x === "111"), nine)
+		// an EMPTY mark under the agent's own name, two days old - what a write that failed left once - silences no value
+		const mark = join(P, ".comm", "wake", "program", "app"), old208 = new Date(Date.now() - 2 * 86_400_000)
+		fresh({ app: "codx" }, { notify: NOTIFY }); mkdirSync(dirname(mark), { recursive: true }); writeFileSync(mark, ""); utimesSync(mark, old208, old208)
+		ringNow(); const left1 = lines().length; configure({ app: "codz" }, { notify: NOTIFY }); ringNow()
+		leg("anEmptyMarkLeftSilencesNothing", left1 === 1 && lines().length === 2, [left1, lines()])
+		// no byte can be written (a file size limit of 0 stands for the full disk) when a watcher meets the value first, then hooks: told once, in all.
+		// Its notifier makes an empty file a notice; the probe's own write says the limit held
+		const told0 = join(k.T, "told0"), probe0 = join(k.T, "probe0"), NOBYTE = ["sh", "-c", ': > "$0.$$"', told0]
+		const counted = () => readdirSync(k.T).filter((f) => f.startsWith("told0.")).length
+		fresh({ app: "codx" }, { notify: NOBYTE })
+		const full = spawnSync("/bin/sh", ["-c", 'ulimit -S -f 0; exec "$@"', "sh", process.execPath, "--input-type=module", "-e",
+			`import { readFileSync, writeFileSync } from "node:fs"\nconst wk = await import(${JSON.stringify(pathToFileURL(tool("wake.mjs")).href)})\n` +
+			`try { writeFileSync(${JSON.stringify(probe0)}, "x") } catch (e) { process.stdout.write(e.code) }\n` +
+			`wk.wakeAgent(${JSON.stringify(P)}, "app", 999999999, { cfg: JSON.parse(readFileSync(${JSON.stringify(join(P, ".comm", "config.json"))}, "utf8")), watcher: true })`], { cwd: P, env: k.env, encoding: "utf8", timeout: 20_000 })
+		const byWatcher = counted(); ringNow(); ringNow()
+		leg("aValueMetOnAFullDiskIsToldOnce", full.stdout === "EFBIG" && full.status === 0 && counted() === 1, [full.status, full.stdout, full.stderr, byWatcher, counted()])
+		// a good reading of ONE agent takes its own marks and nobody else's: not another agent's, nor those of a name that begins with its own and goes on like a mark
+		const marksKept = (sick, well) => {
+			fresh({ [sick]: "codx", [well]: "claude" }, { agents: { ...ROSTER.agents, "app.deadbeef": "exp" }, notify: NOTIFY }); ringNow(sick); ringNow(well); ringNow(sick)
+			return lines().length
+		}
+		const ot = [marksKept("app", "exp"), marksKept("app.deadbeef", "app")]
+		leg("aGoodReadingLeavesTheMarksOfOthers", ot.join() === "1,1", ot)
+		// where no mark can be made (a file stands where their folder would): a hook's ring tells, as before; a watcher, which looks again and again, never
+		fresh({ app: "codx" }, { notify: NOTIFY }); mkdirSync(join(P, ".comm", "wake"), { recursive: true }); writeFileSync(dirname(mark), ""); ringNow()
+		const byHook = lines().length
+		ringNow("app", wk, { watcher: true }); ringNow("app", wk, { watcher: true })
+		leg("aWatcherTellsNothingWhereNoMarkCanBeMade", byHook === 1 && lines().length === 1, [byHook, lines()])
+		// a reading as codex is a good one too: the same fault written after it is told again
+		fresh({ app: "codx" }, { notify: NOTIFY }); ringNow(); configure(BY.codex, { notify: NOTIFY }); ringNow(); configure({ app: "codx" }, { notify: NOTIFY }); ringNow()
+		leg("aCodexReadingAlsoEndsTheMark", lines().length === 2, lines())
+
+		// a dry run leaves every file as it was. A value nobody can read: no mark, nobody told, no watcher left behind - one would ring after the repair
+		const wakeFiles = () => { const d = join(P, ".comm", "wake"); try { return readdirSync(d, { recursive: true }).sort().map((f) => `${f} ${statSync(join(d, f)).isFile() ? readFileSync(join(d, f), "utf8") : ""}`).join() } catch (e) { return e.code === "ENOENT" ? "" : e.code } }
+		{
+			fresh({ app: "codx" }, { box: { retryMs: 100, notifyAfterMs: 600_000, maxMs: 1500 }, notify: NOTIFY }); cpSync(join(PKG, "bin"), join(P, ".comm", "bin"), { recursive: true })
+			const c = sleeper("app"), r = run([tool("wake.mjs"), "--root", P, "--agent", "app", "--dry-run", "--json"])
+			const left = until(() => existsSync(join(P, ".comm", "wake", "trying", "app.json")), 1500)
+			leg("aDryRunOfWhatCannotBeReadLeavesNoWatcherAndNoFile", /"program":"unreadable"/.test(r.stdout) && !left && wakeFiles() === "" && lines().length === 0, [r.stdout, left, wakeFiles(), lines()])
+			c.kill("SIGKILL")
+		}
+		// and at a good reading it takes no mark away: the value the owner was told of is not told again for a dry run in between
+		fresh({ app: "codx" }, { notify: NOTIFY }); ringNow()
+		const marked = wakeFiles(), kept = [BY.claude, BY.codex].map((program) => { configure(program, { notify: NOTIFY }); ringNow("app", wk, { dryRun: true }); return wakeFiles() })
+		configure({ app: "codx" }, { notify: NOTIFY }); ringNow()
+		leg("aDryRunTakesNoMarkAway", marked !== "" && kept.every((x) => x === marked) && lines().length === 1, [marked, kept, lines()])
+
+		// the same ring from a bus that has no registry: claude only with no key at all
+		const bare = join(k.T, "noreg")
+		cpSync(join(PKG, "bin"), bare, { recursive: true }); rmSync(join(bare, "session-registry.mjs"))
+		const wk0 = await import(pathToFileURL(join(bare, "wake.mjs")).href)
+		fresh(undefined); const old = ringNow("app", wk0); fresh(BY.claude, { notify: NOTIFY }); const keyed = ringNow("app", wk0)
+		leg("aBusWithoutTheRegistryRingsOnlyWithNoKey", old.sent && old.keys === 2 && !keyed.sent && keyed.keys === 0, [old, keyed])
+		// and from a bus whose registry is older than the key: it loads, and has no programFor
+		const older = join(k.T, "oldreg")
+		cpSync(join(PKG, "bin"), older, { recursive: true })
+		const now208 = readFileSync(tool("session-registry.mjs"), "utf8"), then208 = now208.replace("export function programFor(", "function programFor0(")
+		writeFileSync(join(older, "session-registry.mjs"), then208)
+		const wk1 = await import(pathToFileURL(join(older, "wake.mjs")).href)
+		const ringOld = () => { try { return ringNow("app", wk1) } catch (e) { return { threw: String(e && e.message) } } }
+		fresh(undefined); const o3 = ringOld(); fresh(BY.claude, { notify: NOTIFY }); const k3 = ringOld()
+		leg("aBusWithAnOlderRegistryRingsOnlyWithNoKey", then208 !== now208 && o3.sent && o3.keys === 2 && k3.sent === false && k3.keys === 0, [o3, k3])
+
+		// wake.mjs as a program, and the ring it leaves looking: a project with its bus, a live claude stand-in in the agent's folder
+		const withBus = (program, more) => { fresh(program, more); cpSync(join(PKG, "bin"), join(P, ".comm", "bin"), { recursive: true }); return sleeper("app") }
+		const realWake = (program) => {
+			const c = withBus(program)
+			const r = run([tool("wake.mjs"), "--root", P, "--agent", "app", "--json"])
+			c.kill("SIGKILL")
+			try { return JSON.parse(r.stdout).results.map((x) => x.why) } catch { return [r.stdout, r.stderr] }
+		}
+		const w1 = realWake(BY.codex), w2 = realWake(BY.claude)
+		leg("theProgramWakeRefuses", w1.length === 1 && w1[0].includes("runs on codex") && w2.length === 1 && !/codex|"program"/.test(w2[0]), [w1, w2])
+		// `late`: written once the looking has started. Claude's goes on looking and tells the owner when it gives up; codex's ends without a word
+		const untilRung = async (program, late = false) => {
+			const box = { retryMs: late ? 900 : 100, notifyAfterMs: 600_000, maxMs: late ? 2700 : 1500 }
+			const c = withBus(late ? undefined : program, { box, notify: NOTIFY })
+			const looking = spawn(process.execPath, [tool("wake.mjs"), "--root", P, "--agent", "app", "--until-rung"], { cwd: P, env: k.env, stdio: "ignore" })
+			const ended = new Promise((res) => looking.on("exit", res)), stop = setTimeout(() => looking.kill("SIGKILL"), 20_000)
+			if (late) { until(() => existsSync(join(P, ".comm", "wake", "trying", "app.json")), 10_000); configure(program, { box, notify: NOTIFY }) }
+			const code = await ended
+			clearTimeout(stop); c.kill("SIGKILL")
+			return { code, gaveUp: lines().filter((l) => l.includes("s'arrête")).length, asked: lines().filter((l) => l.includes("aucune cloche")).length, last: lines().find((l) => l.includes("s'arrête")), keys: calls(/send-text|send-key/) }
+		}
+		for (const [name, late] of [["aRingLeftLooking", false], ["aKeyWrittenWhileItLooks", true]]) {
+			const a = await untilRung(BY.codex, late), b = await untilRung(BY.claude, late)
+			leg(`${name}EndsForCodex`, a.code === 0 && a.gaveUp === 0 && a.keys === 0 && b.code === 0 && b.gaveUp === 1, [a, b])
+		}
+		// a value nobody can read does not end it: it looks until its own end, types nothing, and the owner hears of the value once
+		const u = await untilRung({ app: "codx" })
+		leg("aRingLeftLookingStaysForWhatCannotBeRead", u.code === 0 && u.gaveUp === 1 && u.asked === 1 && u.keys === 0, u)
+		// and that last notice is the owner's language to its end, as for every refusal it quotes
+		leg("theLastNoticeOfWhatCannotBeReadIsFrenchToItsEnd", /^p \/ app : la surveillance de sa sonnette s'arrête après \d+ min, le courrier attend toujours : son "program" dans \.comm\/config\.json est illisible \(node \.comm\/bin\/config\.mjs dit pourquoi\)$/.test(u.last || ""), u.last)
+
+		// usage.mjs: the week past its threshold - the gate that refuses, and the check after a tool call
+		const R208 = Math.round(Date.now() / 1000) + 86_400
+		const reading = (ago = 1000) => writeFileSync(join(k.env.CLAUDE_COMM_RUNTIME, "claude-comm", "usage.json"),
+			JSON.stringify({ v: 1, at: Date.now() - ago, five_hour: { pct: 10, resets_at: R208 }, seven_day: { pct: 99, resets_at: R208 }, session: "s", project: P }))
+		const USAGE = { usage: { statusLine: true, week: 93, refuse: true } }
+		const judge = (program, a = "app") => {
+			fresh(program, USAGE, false); reading()
+			const r = run(["--input-type=module", "-e", `const u = await import(${JSON.stringify(pathToFileURL(tool("usage.mjs")).href)}); const cfg = JSON.parse((await import("node:fs")).readFileSync(".comm/config.json", "utf8"))\n` +
+				`console.log(JSON.stringify({ gate: u.gate(cfg, ${JSON.stringify(a)}), check: u.check({ projectRoot: ${JSON.stringify(P)}, agentRoot: ${JSON.stringify(join(P, a))}, bus: ${JSON.stringify(tool("comm.mjs"))} }) }))`])
+			let g = { gate: {}, check: r.stderr }
+			try { g = JSON.parse(r.stdout) } catch {}
+			return { ok: g.gate.ok, gate: still(g.gate.why || g.gate.line), check: still(g.check), leader: inbox("leader") }
+		}
+		three("usage", judge, (g) => g.ok && g.gate === `'app' runs on codex ${WHY}, so it was not judged on Claude's usage figures: neither refused nor warned` && g.check === "" && g.leader === 0,
+			(g) => !g.ok && /the week is at 99 %/.test(g.gate) && /\[claude-comm\] usage: /.test(g.check) && g.leader === 1)
+
+		// a "usage" that refuses, its statusLine not written: the dry run and the run name the program; a claude agent's names usage
+		const refusing = { ...REOPEN, usage: { week: 93, refuse: true } }
+		const n1 = reopened(BY.codex, "app", refusing), n2 = reopened({ app: "codx" }, "app", refusing), n3 = reopened(BY.claude, "app", refusing)
+		leg("dryAndRealReopenNameTheProgramBeforeUsage", n1.dry === `reopen app: would be refused: ${reopenS}\n` && n1.refused === reopenS && n2.dry === `reopen app: would be refused: ${reopenU}\n` && n2.refused === reopenU
+			&& n3.dry.startsWith("reopen app: would be refused: ") && /usage/.test(n3.dry) && !n3.dry.includes("not reopened") && /week is at 99 %/.test(n3.refused), [n1, n2, n3])
+
+		// the settings that follow the judgement: no relay threshold, no fresh restart, no shorter gather and no "usage" source for its watch
+		const rd = await lib("relay-due.mjs"), cf = await lib("config.mjs"), { programFor } = await lib("session-registry.mjs")
+		three("relayThreshold", (program, a) => rd.thresholdOf({ ...ROSTER, relay: { "*": { at: 150000 } }, program }, a), (g) => g === null, (g) => g === 150000)
+		const heldFor = (program) => rd.thresholdOf({ ...ROSTER, relay: { app: { at: 150000 } }, program }, "app")
+		leg("noRelayThresholdForWhatCannotBeRead", heldFor({ app: "codx" }) === null && heldFor({ app: "claude" }) === 150000, [heldFor({ app: "codx" }), heldFor({ app: "claude" })])
+		// what the reading says (relay-due.mjs <agent> <transcript> prints it): the program where it is the reason, no "at" where there is none
+		const said = (program, relay = { app: { at: 150000 } }) => rd.due({ root: P, cfg: { ...ROSTER, relay, program }, agent: "app", payload: {}, relayBin: "x", mark: false }).why
+		const NO_AT = `no "at" for 'app' (nor "*") in .comm/config.json "relay"`
+		const why = [said({ app: "codex" }), said({ app: "codx" }), said(BY.claude), said({ app: "codex" }, {}), said({ app: "codx" }, {})]
+		leg("theReadingNamesTheProgramThatSetsItsAtAside", JSON.stringify(why) === JSON.stringify([`'app' runs on codex ${WHY}, so its relay "at" is not read`,
+			`'app' has a "program" in .comm/config.json that cannot be read, so its relay "at" is not read (node .comm/bin/config.mjs says why)`, "the hook gave no transcript", NO_AT, NO_AT]), why)
+		// the installer: the tool hook of an agent with an "at" hears every tool, unless its program is one the threshold is not for
+		const hooked = (program) => {
+			fresh(program, { relay: { app: { at: 150000 } } }, false); const r = k.install(PKG, P)
+			try { return JSON.parse(readFileSync(join(P, "app", ".claude", "settings.json"), "utf8")).hooks.PostToolUse.map((h) => h.matcher).join() } catch { return r.stderr }
+		}
+		const h = [hooked({ app: "codx" }), hooked(BY.claude), hooked(BY.codex)]
+		leg("installKeepsEveryToolWhereTheProgramCannotBeRead", h.join(" ") === "* * Bash", h)
+		// two agents in ONE folder, the first alone with an "at": each is read by its own program, whoever the folder is written for last
+		const twins = (program) => {
+			fresh(program, { agents: { ...ROSTER.agents, twin: "app" }, relay: { app: { at: 150000 } } }, false); const r = k.install(PKG, P)
+			try { return JSON.parse(readFileSync(join(P, "app", ".claude", "settings.json"), "utf8")).hooks.PostToolUse.map((x) => x.matcher).join() } catch { return r.stderr }
+		}
+		const tw = [twins({ app: "codx" }), twins(BY.claude), twins(BY.codex)]
+		leg("installReadsEachAgentOfAFolderByItsOwnProgram", tw.join(" ") === "* * Bash", tw)
+		const freshOf = (program, a) => wk.freshDecision(a, { ...ROSTER, freshRestart: ["app", "exp"], program }, { state: "idle", call: { at: 0, context: 10_000_000 } })
+		three("freshRestart", (program, a) => { const f = freshOf(program, a); return { clear: f.clear, why: f.why.replace(/\d+ min/, "<m> min") } }, (g) => !g.clear && g.why === "it runs on codex, and a fresh restart is a /clear typed into Claude Code", (g) => g.clear)
+		leg("noFreshRestartForWhatCannotBeRead", !freshOf({ app: "codx" }, "app").clear && freshOf({ app: "codx" }, "app").why === `its ${UNREAD}`, freshOf({ app: "codx" }, "app"))
+		const settings = (program, a) => { const cfg = { ...ROSTER, program, usage: { week: 93 }, reopen: { [a]: { gatherMs: 1_800_000 } }, watch: { keepAliveS: 1 } }; return { ms: cf.gatherOf(cfg, a).ms, sources: cf.sourcesOn(cfg, a).join() } }
+		three("usageSettings", settings, (g) => g.ms === 1_800_000 && g.sources === "keep-alive", (g) => g.ms === 1_200_000 && g.sources === "keep-alive,usage")
+
+		// watch.mjs, run by a claude stand-in: a codex agent's own threshold is no cause, and a codex agent at work makes no stale reading a fault
+		const WATCH = { usage: { statusLine: true, week: 93 }, watch: { keepAliveS: 2 } }, watching = [process.execPath, tool("watch.mjs"), "--every", "0.2"]
+		const own = (program) => { fresh(program, WATCH, false); reading(); return inSession("app", watching).stdout }
+		const o1 = own(BY.codex), o2 = own(BY.claude)
+		leg("itsWatchSaysNoUsage", o1.includes(" KEEP-ALIVE - ") && o2.includes(" USAGE - "), [o1, o2])
+		const { startTimeOf } = await lib("session-registry.mjs")
+		const stale = (program) => {
+			fresh(program, WATCH, false); reading(3 * 3_600_000)
+			const c = sleeper("exp"), sessions = join(k.env.HOME, ".claude", "sessions")
+			mkdirSync(sessions, { recursive: true })
+			writeFileSync(join(sessions, `${c.pid}.json`), JSON.stringify({ pid: c.pid, procStart: startTimeOf(c.pid), status: "busy", statusUpdatedAt: Date.now() }))
+			const r = inSession("leader", watching)
+			c.kill("SIGKILL"); rmSync(join(sessions, `${c.pid}.json`), { force: true })
+			return r.stdout
+		}
+		const s1 = stale({ exp: "codex" }), s2 = stale({ exp: "claude" })
+		leg("itsWorkMakesNoStaleReading", s1.includes(" KEEP-ALIVE - ") && /UNREADABLE - usage: .*'exp'/.test(s2), [s1, s2])
+
+		// exchange-bell.mjs: the PEER's config says what runs there
+		const { bell } = await lib("exchange-bell.mjs"), X = join(k.T, "exchange")
+		for (const d of ["out", "in"]) mkdirSync(join(X, "peer", d), { recursive: true })
+		writeFileSync(join(X, "peer", "out", "a.md"), "a\n")
+		const belled = async (program, a = "app") => {
+			fresh(program)
+			const r = await bell(["--peer", "peer", "--exchange", X, "--ref", join(X, "peer", "out", "a.md"), "--project", P, "--agent", a], { who: () => ({ agents: { [a]: { pids: [] } } }) })
+			return { code: r.code, said: r.out + r.err }
+		}
+		const b1 = await belled(BY.codex), b2 = await belled(BY.claude), b3 = await belled({ app: "codx" }), b4 = await belled(BY.codex, "exp")
+		leg("thePeerBellDoesNotRingCodex", b1.code === 3 && b1.said.includes("it runs on codex") && b1.said.includes("The file is written and waits") && [b2, b4].every((b) => b.code === 3 && b.said.includes("is not running")), [b1, b2, b4])
+		leg("norWhatCannotBeRead", b3.code === 3 && b3.said.includes(`its "program" in ${P}'s .comm/config.json cannot be read`), b3)
+		fresh(BY.claude); writeFileSync(join(P, ".comm", "config.json"), "{")
+		const b5 = await bell(["--peer", "peer", "--exchange", X, "--ref", join(X, "peer", "out", "a.md"), "--project", P, "--agent", "app"], { who: () => ({ agents: { app: { pids: [] } } }) })
+		leg("aPeersConfigNobodyCanReadChangesNothing", b5.code === 3 && b5.out.includes("is not running"), b5)
+
+		// install.mjs: no statusLine is asked for a codex agent
+		const unfed = (program) => { fresh(program, { usage: { week: 93 } }, false); const r = k.install(PKG, P); return (r.stdout.match(/no session of their own feeds: (.*) - /) || [])[1] || r.stderr }
+		const i1 = unfed(BY.codex), i2 = unfed(BY.claude)
+		leg("installAsksNoStatusLineForIt", i1 === "'leader', 'exp'" && i2 === "'leader', 'app', 'exp'", [i1, i2])
+
+		// relay.mjs's watcher, the key written once the turn has ended (the guard writes it): nothing typed. The same world with no key relays.
+		let ksock = null
+		try { ksock = readdirSync("/tmp").filter((f) => /^kitty-\d+$/.test(f)).map((f) => `/tmp/${f}`)[0] || null } catch {}
+		function kitten208() {
+			const fs = require("fs"), a = process.argv.slice(2), D = process.argv[1].replace(/\/fakebin\/kitten$/, ""), w = JSON.parse(fs.readFileSync(D + "/win.json", "utf8"))
+			if (a[2] !== "unix:" + w.sock) process.exit(1)
+			if (a[3] === "ls") { process.stdout.write(JSON.stringify([{ id: 1, tabs: [{ id: 1, windows: [{ id: 7, pid: 1, in_alternate_screen: true, foreground_processes: [{ pid: w.pid }], user_vars: {} }] }] }])); process.exit(0) }
+			const rule = "\x1b[38:2:136:136:136m" + "─".repeat(60) + "\x1b[39m"
+			if (a[3] === "get-text") { process.stdout.write("\r\n\r\n" + rule + "\r\n\x1b[m❯ " + (w.line || "\x1b[22;2mTry \"fake\"\x1b[22m") + "\r\n" + rule + "\r\n  ⏵⏵ fake session\r\n"); process.exit(0) }
+			if (a[3] !== "send-text") process.exit(1)
+			const t = a[a.length - 1]
+			fs.appendFileSync(D + "/keys", t)
+			if (t !== "\r") w.line = t === "\x15" ? "" : w.line + t
+			else {
+				const entry = JSON.parse(fs.readFileSync(w.reg, "utf8"))
+				if (w.line === "/clear") fs.writeFileSync(w.reg, JSON.stringify({ ...entry, transcript: D + "/tx2.jsonl", source: "clear" }))
+				else fs.appendFileSync(entry.transcript, JSON.stringify({ type: "user", timestamp: new Date().toISOString(), message: { role: "user", content: w.line } }) + "\n")
+				w.line = ""
+			}
+			fs.writeFileSync(D + "/win.json", JSON.stringify(w))
+		}
+		mkdirSync(join(k.T, "fakebin"))
+		writeFileSync(join(k.T, "fakebin", "kitten"), `#!${process.execPath}\n(${kitten208.toString()})()\n`, { mode: 0o755 })
+		const relayLate = (flip) => {
+			const tx = join(k.T, "tx208.jsonl"), keys = join(k.T, "keys"), more = { box: { retryMs: 200, notifyAfterMs: 600_000, maxMs: 2000 }, notify: NOTIFY,
+				relay: { app: { say: "go 208", guard: "grep -q turn_duration ../../tx208.jsonl && cp ../../flip.json ../.comm/config.json; true" } } }
+			fresh(undefined, more, false); cpSync(join(PKG, "bin"), join(P, ".comm", "bin"), { recursive: true })
+			writeFileSync(join(k.T, "flip.json"), JSON.stringify({ ...ROSTER, ...more, ...(flip ? { program: flip } : {}) }))
+			rmSync(keys, { force: true }); rmSync(join(k.T, "tx2.jsonl"), { force: true })
+			const row = (r) => appendFileSync(tx, JSON.stringify({ timestamp: new Date().toISOString(), ...r }) + "\n")
+			writeFileSync(tx, "")
+			row({ type: "user", message: { role: "user", content: "hand over" } })
+			row({ type: "assistant", message: { role: "assistant", model: "claude-opus-5", stop_reason: "tool_use", content: [{ type: "tool_use", id: "t1", name: "Bash", input: {} }] } })
+			// the window lists the session's pid, known only once it runs: a shell writes it, then becomes the relay
+			const win = join(k.T, "win.json")
+			writeFileSync(join(k.T, "arm.cjs"), `const fs = require("fs"), { spawnSync } = require("child_process")\n` +
+				`fs.writeFileSync(${JSON.stringify(win)}, JSON.stringify({ sock: ${JSON.stringify(ksock)}, pid: process.ppid, reg: ${JSON.stringify(join(k.env.CLAUDE_COMM_RUNTIME, "claude-comm", "sessions"))} + "/" + process.ppid + ".json", line: "" }))\n` +
+				`const r = spawnSync(process.execPath, [${JSON.stringify(join(P, ".comm", "bin", "relay.mjs"))}], { encoding: "utf8", timeout: 15000 }); process.stdout.write(r.stdout + r.stderr)\n`)
+			const armed = inSession("app", [process.execPath, join(k.T, "arm.cjs")], { tx, stay: true, env: { ...k.env, PATH: `${join(k.T, "fakebin")}${delimiter}${k.env.PATH}` } })
+			row({ type: "assistant", message: { role: "assistant", model: "claude-opus-5", stop_reason: "end_turn", content: [{ type: "text", text: "handed over" }] } })
+			row({ type: "system", subtype: "stop_hook_summary" }); row({ type: "system", subtype: "turn_duration" })
+			const rec = () => { try { return JSON.parse(readFileSync(join(P, ".comm", "relay", "app.json"), "utf8")) } catch { return {} } }
+			until(() => rec().relayed === true || (rec().relayed === false && !!rec().ended_at && rec().relay_pid === null), 30_000)
+			const r = rec(), typed = text(keys)
+			try { process.kill(armed.session, "SIGKILL") } catch {}
+			return { armed: /relay: armed/.test(armed.stdout), relayed: r.relayed, refused: r.refused || "", typed }
+		}
+		const late = relayLate(BY.codex), lateControl = relayLate(null)
+		leg("aKeyWrittenWhileARelayWaitsStopsItsClear", !!ksock && late.armed && late.relayed === false && late.typed === "" && late.refused === `"program" in .comm/config.json no longer says 'app' runs on claude - nothing was typed`, [ksock, late])
+		leg("thatRelayWorldDoesRelay", !!ksock && lateControl.relayed === true && lateControl.typed === "/clear\rgo 208\r", [ksock, lateControl])
+		const lateU = relayLate({ app: "codx" })
+		leg("aValueNobodyCanReadWrittenWhileARelayWaitsStopsItsClear", !!ksock && lateU.armed && lateU.relayed === false && lateU.typed === "" && lateU.refused === `"program" in .comm/config.json no longer says 'app' runs on claude - nothing was typed (node .comm/bin/config.mjs says why)`, [ksock, lateU])
+
+		// THE REPAIR (REVIEW-29 S2): every session idle, the ring refused for a value nobody can read, the key repaired - nothing else runs, and the
+		// window is rung. wake.mjs as a sender's hook runs it, the watcher it leaves, the window of the stand-in above. Codex: no watcher, no ring
+		const repaired = (program) => {
+			kill208(); nap(300); kill208()   // a relay above still rings after its record ends: its watcher would be taken here for the one wake leaves
+			const box = { retryMs: 300, notifyAfterMs: 600_000, maxMs: 15_000 }, keys = join(k.T, "keys"), tx = join(k.T, "tx-s2.jsonl")
+			fresh(program, { box, notify: NOTIFY }); cpSync(join(PKG, "bin"), join(P, ".comm", "bin"), { recursive: true })
+			writeFileSync(tx, "")
+			const { session } = inSession("app", ["true"], { tx, stay: true })   // a stand-in with its registry entry: a ring asks for one
+			writeFileSync(join(k.T, "win.json"), JSON.stringify({ sock: ksock, pid: session, reg: join(k.env.CLAUDE_COMM_RUNTIME, "claude-comm", "sessions", `${session}.json`), line: "" }))
+			rmSync(keys, { force: true })
+			spawnSync(process.execPath, [tool("wake.mjs"), "--root", P, "--agent", "app"], { cwd: P, env: { ...k.env, PATH: `${join(k.T, "fakebin")}${delimiter}${k.env.PATH}` }, encoding: "utf8", timeout: 30_000 })
+			const claim = join(P, ".comm", "wake", "trying", "app.json"), left = until(() => existsSync(claim), 3000)
+			nap(left ? 2500 : 0)   // several of its looks at the value as it stands
+			const before = text(keys)
+			configure(undefined, { box, notify: NOTIFY })
+			until(() => text(keys).includes("\r"), left ? 10_000 : 1500)
+			const got = { left, before, typed: text(keys), told: lines().length }
+			until(() => !existsSync(claim), 20_000)
+			try { process.kill(session, "SIGKILL") } catch {}
+			return got
+		}
+		const rep = repaired({ app: "codx" }), repC = repaired(BY.codex)
+		leg("aRefusedRingOfWhatCannotBeReadRingsOnceRepaired", !!ksock && rep.left && rep.before === "" && /^\[claude-comm\][^\r]*\r$/.test(rep.typed) && rep.told === 1, [ksock, rep])
+		leg("aRefusedRingForCodexLeavesNobodyLooking", !!ksock && !repC.left && repC.typed === "", [ksock, repC])
+
+		// the config unreadable at ONE of the watcher's looks (half written) is no unreadable "program": nothing said of it, the ring goes.
+		// The bus here is this check's: its first answer leaves the file broken for the look that follows, its next one mends it
+		{
+			const box = { retryMs: 100, notifyAfterMs: 600_000, maxMs: 4000 }, cfgFile = join(P, ".comm", "config.json"), seen = join(k.T, "asked-once")
+			fresh(BY.claude, { box, notify: NOTIFY }); mkdirSync(join(P, ".comm", "bin"), { recursive: true }); rmSync(seen, { force: true })
+			const good = readFileSync(cfgFile, "utf8"), tx = join(k.T, "tx-n4.jsonl")
+			writeFileSync(tx, "")
+			const { session: pid } = inSession("app", ["true"], { tx, stay: true })
+			writeFileSync(join(P, ".comm", "bin", "comm.mjs"), `import { existsSync, writeFileSync } from "node:fs"\n` +
+				`const first = !existsSync(${JSON.stringify(seen)}); writeFileSync(${JSON.stringify(seen)}, "")\n` +
+				`writeFileSync(${JSON.stringify(cfgFile)}, first ? "{" : ${JSON.stringify(good)})\n` +
+				`process.stdout.write(JSON.stringify({ agents: { app: { pending: 1, pids: [${pid}] } } }))\n`)
+			const keys = join(k.T, "keys")
+			writeFileSync(join(k.T, "win.json"), JSON.stringify({ sock: ksock, pid, reg: join(k.env.CLAUDE_COMM_RUNTIME, "claude-comm", "sessions", `${pid}.json`), line: "" }))
+			rmSync(keys, { force: true })
+			const r = spawnSync(process.execPath, [tool("wake.mjs"), "--root", P, "--agent", "app", "--until-rung"], { cwd: P, env: { ...k.env, PATH: `${join(k.T, "fakebin")}${delimiter}${k.env.PATH}` }, encoding: "utf8", timeout: 20_000 })
+			const got = { code: r.status, asked: existsSync(seen), typed: text(keys), told: lines() }
+			try { process.kill(pid, "SIGKILL") } catch {}
+			leg("aConfigUnreadableAtOneLookIsNoUnreadableProgram", !!ksock && got.asked && got.typed.includes("\r") && got.told.every((l) => !l.includes("est illisible")), got)
+		}
+
+		// THE TYPO: it stops what could open the wrong program, and is only said elsewhere
+		const typo = (program) => { fresh(program, REOPEN); const l = run([...LAUNCH("app"), "--print"]), o = run([tool("reopen.mjs"), "app", "--root", P, "--dry-run"]), c = run([tool("config.mjs")]); return { l, o, c } }
+		for (const [name, program, re] of [["typoInAName", { ap: "codex" }, /"program" "ap": not on the roster, so an agent with no entry of its own/], ["typoInAValue", { app: "codx" }, /"program" "app" is "codx", not "claude" or "codex"/],
+			["typoInTheStar", { "*": "codx" }, /"program" "\*" is "codx", not /], ["textForTheObject", "codex", /"program" is "codex", not /], ["aListForTheObject", ["codex"], /"program" is a list, not /]]) {
+			const t = typo(program), refusal = programFor({ program }, "app") === null ? `would be refused: ${reopenU}` : `would be refused: REFUSING to launch 'app': "program"`
+			leg(`${name}StopsLaunchAndReopen`, t.l.status === 1 && t.l.stdout === "" && re.test(t.l.stderr) && t.o.stdout.includes(refusal) && t.c.status === 1 && re.test(t.c.stdout) && /\[launch refuses\]/.test(t.c.stdout),
+				[t.l.status, t.l.stderr, t.o.stdout, t.c.stdout])
+		}
+		const others = typo({ exp: "codx" }), star = (program) => { fresh(program); return [run([...LAUNCH("app"), "--print"]).status, run([...LAUNCH("exp"), "--print"]).status] }
+		leg("aTypoInAnothersValueCostsThatOneAlone", others.l.status === 0 && /would open it now/.test(others.o.stdout) && others.c.status === 1, [others.l.status, others.l.stderr, others.o.stdout])
+		const spared = star({ "*": "codx", app: "claude" })
+		leg("aBadStarSparesAnAgentWithItsOwnEntry", spared.join() === "0,1", spared)
+		// a name off the roster: [the config, launch app, launch exp, does it stop?]
+		const off = [[{ old: "claude" }, 0, 0, false], [{ old: "codex", exp: "claude" }, 1, 0, true], [{ "*": "codex", old: "claude", exp: "claude" }, 1, 0, false], [{ "*": "codex", old: "codex" }, 1, 1, false],
+			[{ old: "codex" }, 1, 1, true], [{ old: "codex", leader: "claude", app: "claude", exp: "claude" }, 0, 0, false]]
+		const offGot = off.map(([program, app, exp, stops]) => {
+			fresh(program)
+			const got = [run([...LAUNCH("app"), "--print"]).status, run([...LAUNCH("exp"), "--print"]).status], c = run([tool("config.mjs")]).stdout.split("\n").filter((l) => l.startsWith('"program" "old"'))
+			const want = stops ? `"program" "old": not on the roster, so an agent with no entry of its own, if it is the one meant, would be taken for claude (an agent's name, or "*"; if that agent has left, remove this line) [launch refuses]`
+				: `"program" "old": not on the roster, so nothing reads it (if that agent has left, remove this line)`
+			return { program, ok: got.join() === `${app},${exp}` && c.join("\n") === want, got, c }
+		})
+		leg("aNameOffTheRosterStopsOnlyWhatItCouldStandFor", offGot.every((x) => x.ok), offGot.filter((x) => !x.ok))
+		// a "*" nobody can read is said as that: a name off the roster stops for it, and it stops nothing where every agent has its own entry
+		const listed = (program) => { fresh(program); const c = run([tool("config.mjs")]); return [c.status, c.stdout.split("\n").filter((l) => l.startsWith('"program"')).join("\n")] }
+		const under = listed({ "*": "codx", ap: "codex" }), idle = listed({ "*": "codx", leader: "claude", app: "claude", exp: "claude" })
+		leg("aNameOffTheRosterStopsUnderAStarNobodyCanRead", under[0] === 1 && under[1].split("\n").includes(`"program" "ap": not on the roster, so an agent with no entry of its own, if it is the one meant, would be read from "*", which is not "claude" or "codex" (an agent's name, or "*"; if that agent has left, remove this line) [launch refuses]`), under)
+		leg("aBadStarNobodyReadsStopsNothing", idle[0] === 1 && idle[1] === `"program" "*" is "codx", not "claude" or "codex": every agent on the roster has an entry of its own, so nothing reads it`, idle)
+		const half = listed({ "*": "codx", app: "claude" })
+		leg("aBadStarSomeAgentIsReadFromIsNotSaidIdle", half[0] === 1 && half[1] === `"program" "*" is "codx", not "claude" or "codex" [launch refuses]`, half)
+
+		const typed = ring({ app: "codx" }), judged = judge({ app: "codx" })
+		leg("aTypoStopsWakesTypingAndUsageStillJudges", !typed.sent && typed.keys === 0 && !judged.ok && /\[claude-comm\] usage: /.test(judged.check), [typed, judged])
+
+		// the one function, its default and its "*"
+		const TABLE = [[undefined, "claude"], [{}, "claude"], [{ "*": "codex" }, "codex"], [{ "*": "codex", app: "claude" }, "claude"], [{ app: "codex" }, "codex"], [{ exp: "codex" }, "claude"],
+			[{ "*": "codx", app: "claude" }, "claude"], [{ "*": "codx" }, null], [{ app: "codx" }, null], ["codex", null], [["codex"], null], [null, null]]
+		const wrong = TABLE.filter(([program, want]) => programFor(program === undefined ? {} : { program }, "app") !== want)
+		leg("theFunctionAnswersAsWritten", !wrong.length, wrong)
+	} catch (e) { ok208.ran = false; lines208.push(String(e && e.stack || e).split("\n").slice(0, 3).join(" ")) }
+	kill208()
+	check("A208 an agent \"program\" says runs codex is not opened, rung, relayed, cleared or judged on Claude's figures, a claude one beside it is, and no key is claude; what nobody can read stops launch, reopen, relay and wake's typing; a name off the roster stops only what it could stand for",
+		Object.values(ok208).length > 0 && Object.values(ok208).every(Boolean),
+		`${Object.entries(ok208).map(([k, v]) => `${k}=${v}`).join("; ")}; ${lines208.join(" · ")}`)
+}
+
+// ── A209 (2026-12-27): a message file written by hand, and a link in place of an inbox (FINDINGS.md#forged-mail) ──
+// Each forged leg has its honest control one variable away: the same message with the field as `send` writes it, the same folder real and not linked.
+{
+	const ok209 = {}, seen209 = []
+	const want = (k, v, why) => { ok209[k] = (ok209[k] ?? true) && !!v; if (!v) seen209.push(`${k}: ${String(why).replace(/\n/g, "⏎").slice(0, 300)}`) }
+	const made = (more = {}) => {
+		const r = mkdtempSync(join(tmpdir(), "comm-attack-forged-"))
+		atExit(() => { try { rmSync(r, { recursive: true, force: true }) } catch {} })
+		for (const d of [".comm/bin", ".comm/inbox/app", ".comm/inbox/leader", "app", "elsewhere"]) mkdirSync(join(r, d), { recursive: true })
+		for (const f of ["comm.mjs", "who.mjs"]) writeFileSync(join(r, ".comm", "bin", f), readFileSync(join(PKG, "bin", f)))
+		writeFileSync(join(r, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app", ...more } }))
+		writeFileSync(join(r, "app", "R.md"), "# r\n")
+		const comm = (...a) => spawnSync(process.execPath, [join(r, ".comm", "bin", "comm.mjs"), ...a], { cwd: r, encoding: "utf8", timeout: 20_000 })
+		const hook = (event, active = false, at = "app") => {
+			const h = spawnSync(process.execPath, [join(r, ".comm", "bin", "comm.mjs"), "hook", event, "--agent-root", join(r, at)],
+				{ cwd: join(r, at), encoding: "utf8", timeout: 20_000, input: JSON.stringify({ stop_hook_active: active, transcript_path: join(r, "t") }) })
+			let said = h.stdout
+			try { const j = JSON.parse(said); said = j.reason ?? j.hookSpecificOutput.additionalContext } catch {}
+			return { status: h.status, said }
+		}
+		const ls = (...d) => { try { return readdirSync(join(r, ...d)).sort().join() } catch { return "" } }
+		const rows = () => { try { return readFileSync(join(r, ".comm", "log.jsonl"), "utf8").split("\n").filter(Boolean) } catch { return [] } }
+		const put = (name, m) => writeFileSync(join(r, ".comm", "inbox", "app", name), typeof m === "string" ? m : JSON.stringify(m))
+		return { r, comm, hook, ls, rows, put }
+	}
+	const NOW = new Date().toISOString(), hm = (v) => new Date(v).toTimeString().slice(0, 5)
+	const mail = (over = {}) => ({ id: "2026-01-01T00-00-00-000Z-abc123", from: "leader", to: "app", kind: "nudge", ref: "R.md", refPath: "app/R.md", note: "n", ts: NOW, to_state: null, ...over })
+	const LINE = "\nFORGED:", forged = (s) => String(s).split(/[\n\u2028\u2029]/).some((l) => l.trim().startsWith("FORGED:"))
+
+	// HONEST, every kind, written by `send` itself, and the bus's own direct writer's name: printed, delivered and logged as they are
+	for (const kind of ["nudge", "done", "blocked", "fyi", "relay.mjs"]) {
+		const w = made(), from = kind === "relay.mjs" ? kind : "leader"
+		if (from === "leader") w.comm("send", "app", "--ref", "R.md", "--note", "n", "--kind", kind)
+		else w.put("m.json", mail({ from, kind: "fyi" }))
+		const file = w.ls(".comm", "inbox", "app"), was = readFileSync(join(w.r, ".comm", "inbox", "app", file), "utf8"), m = JSON.parse(was)
+		const box = w.comm("inbox", "app").stdout, at = w.hook("stop"), kept = readFileSync(join(w.r, ".comm", "delivered", `${m.id}.json`), "utf8"), row = w.rows()[0] || "{}"
+		const log = w.comm("log").stdout, sent = w.comm("sent", from).stdout, d = JSON.parse(row).delivered
+		want("honestInbox", box.includes(`  ${m.ts}  from ${from}  [${m.kind}]  ref: R.md  — n\n`), box)
+		want("honestNudge", new RegExp(`\\n  • from '${from.replace(".", "\\.")}' \\(${m.kind} — [^)]+\\) at ${m.ts.replace(".", "\\.")}\\n    read: R\\.md `).test(at.said), at.said)
+		want("honestDeliveredFile", kept === was, kept)
+		want("honestLogRow", row === JSON.stringify({ ...m, delivered: d, via: "hook", to_agent: "app", id_src: "stub" }), row)
+		want("honestLog", log === `${d}  ${from} → app  [${m.kind}]  R.md\n`, log)
+		want("honestSent", sent.includes(`  ${hm(m.ts)}  app          [${m.kind}]  R.md   ✓ delivered ${hm(d)}\n`), sent)
+	}
+	// FORGED, one field at a time: a line of the writer's in none of the four places, and the message delivered
+	for (const [leg, over, shows] of [["ts", { ts: `x${LINE} ts` }, "(bad time)"], ["tsNoTime", { ts: "when you like" }, "(bad time)"], ["tsThenLine", { ts: `2026-12-26T10:00:00Z\u0000${LINE} ts` }, "(bad time)"], ["tsLong", { ts: `2026-12-26T10:00:00.${"1".repeat(40)}Z` }, "(bad time)"], ["from", { from: `x${LINE} from` }, "(bad name)"], ["fromLong", { from: "x".repeat(65) }, "(bad name)"], ["fromOffRoster", { from: "Not Here" }, "(bad name)"],
+		["kind", { kind: `x${LINE} kind` }, "unknown kind"], ["kindOfTheObject", { kind: "constructor" }, "unknown kind"]]) {
+		const w = made()
+		w.put("m.json", mail(over))
+		const box = w.comm("inbox", "app").stdout, at = w.hook("stop"), log = w.comm("log").stdout, sent = w.comm("sent", "leader").stdout
+		// (`log` prints no `ts`: the row it wrote is read)
+		want(leg, box.includes(shows) && at.said.includes(shows) && !forged(box) && !forged(at.said) && !forged(log) && !forged(sent)
+			&& w.ls(".comm", "inbox", "app") === "" && w.rows().length === 1 && w.rows()[0].includes(`"${shows}"`), [box, at.said, log, sent, w.rows()].join(" | "))
+	}
+	// A ROSTER NAME OUTSIDE THE INSTALLER'S SHAPE (`comm init` names an agent after its folder): as written, both ways. One with a line in it is not
+	{
+		const w = made({ "Mon Projet": "Mon Projet", [`x${LINE} r`]: "app" })
+		mkdirSync(join(w.r, "Mon Projet"), { recursive: true }); writeFileSync(join(w.r, "Mon Projet", "R.md"), "# r\n")
+		w.comm("send", "Mon Projet", "--ref", "R.md")
+		const to = w.hook("stop", false, "Mon Projet").said, out = w.comm("sent", "leader").stdout
+		w.comm("send", "leader", "--ref", "R.md", "--from", "Mon Projet")
+		const back = w.hook("stop", false, ".").said, mine = w.comm("sent", "Mon Projet").stdout, log = w.comm("log").stdout
+		want("rosterNameTo", to.includes("• from 'leader' (nudge ") && to.includes("\n    read: R.md ") && /\d\d:\d\d  Mon Projet   \[nudge\]  R\.md   ✓ delivered/.test(out), `${to} | ${out}`)
+		want("rosterNameFrom", back.includes("• from 'Mon Projet' (done ") && back.includes("\n    read: Mon Projet/R.md ") && mine.includes("sent by 'Mon Projet' — 1 of 1") && /\d\d:\d\d  leader       \[done\]  R\.md   ✓ delivered/.test(mine) && log.includes("  Mon Projet → leader  [done]"), `${back} | ${mine} | ${log}`)
+		w.put("m.json", mail({ from: `x${LINE} r` }))
+		const at = w.hook("stop").said
+		want("rosterNameWithALine", at.includes("from '(bad name)'") && !forged(at), at)
+	}
+	// the same fields in a log row written by hand (or by an older bus), which no inbox read ever cleaned
+	{
+		const w = made(), row = { ...mail(), delivered: NOW, via: "hook", to_agent: "app" }
+		writeFileSync(join(w.r, ".comm", "log.jsonl"), ["ts", "delivered", "from", "to", "to_agent", "kind"].map((k) => JSON.stringify({ ...row, [k]: `x${LINE} ${k}` })).join("\n") + "\n" +
+			JSON.stringify({ ...row, to_agent: undefined, to: `x${LINE} to alone` }) + "\n")   // a row with no `to_agent`: `sent` prints its `to`
+		const log = w.comm("log").stdout, sent = w.comm("sent", "leader").stdout
+		want("logRows", !forged(log) && !forged(sent) && log.trim().split("\n").length === 7 && /\(bad time\)/.test(log) && /\(bad name\)/.test(log) && /unknown kind/.test(log), log + sent)
+	}
+	// `send` prints the last message's time: from a log row, not as written. Control: an honest time after the ref's gets the warning said
+	{
+		const say = (ts) => { const w = made(); writeFileSync(join(w.r, ".comm", "log.jsonl"), JSON.stringify(mail({ ts })) + "\n"); return w.comm("send", "app", "--ref", "R.md").stdout }
+		const bad = say(`9999${LINE} since`), good = say("2999-01-01T00:00:00.000Z")
+		want("staleSince", !forged(bad) && good.includes("has not changed since your last message to 'app' (2999-01-01T00:00:00.000Z)"), bad + good)
+	}
+	// two files that stayed in their inbox for ever, the hook silent: delivered now
+	// (a stray's pointer is read from the inbox it is in: R.md there is the agent's own, whatever `to` says)
+	for (const [leg, over] of [["toOfTheObject", { to: "constructor" }], ["toOfAnother", { to: "leader" }], ["aFieldThatCannotBeText", { note: { toString: 1 } }], ["aRefThatCannotBeText", { refPath: { toString: 1 } }]]) {
+		const w = made()
+		w.put("m.json", mail(over))
+		const at = w.hook("stop")
+		want(leg, at.status === 0 && /1 message arrived/.test(at.said) && /\n    read: R\.md   \(relative to you\) — 2 lines/.test(at.said) && w.ls(".comm", "inbox", "app") === "", `exit ${at.status}, ${at.said}`)
+	}
+	// U+2028 is a line's end too, and `ref` passes the door as a string: each print cleans it
+	{
+		const w = made()
+		w.put("m.json", mail({ ref: "R.md\u2028FORGED: ref", refPath: undefined }))
+		const box = w.comm("inbox", "app").stdout, at = w.hook("stop").said, log = w.comm("log").stdout, sent = w.comm("sent", "leader").stdout
+		want("refSeparator", ![box, at, log, sent].some(forged) && at.includes("read: R.md FORGED: ref") && log.includes("R.md FORGED: ref"), [box, at, log, sent].join(" | "))
+	}
+	// A FIFO or a folder under a message's name is never opened: it goes to corrupt/ and is said, the mail beside it is delivered, and `send` does not wait on one
+	{
+		const w = made(), fifo = (n) => spawnSync("mkfifo", [join(w.r, ".comm", "inbox", "app", n)])
+		fifo("a.json"); mkdirSync(join(w.r, ".comm", "inbox", "app", "b.json")); w.put("m.json", mail())
+		const at = w.hook("stop"), moved = `${w.ls(".comm", "inbox", "app")}|${w.ls(".comm", "corrupt")}`
+		fifo("c.json")
+		const send = w.comm("send", "app", "--ref", "R.md")
+		want("notAFile", at.status === 0 && /1 message arrived/.test(at.said) && /2 unreadable message file\(s\) were moved/.test(at.said) && moved === "|app-a.json,app-b.json" && send.status === 0, `${at.status} ${at.said} | ${moved} | ${send.status}`)
+	}
+	// `send` reads the last time from a message FILE, not through a link. Control: the same message as a real file says it
+	{
+		const say = (linked) => { const w = made(), t = join(w.r, "elsewhere", "f.json"), at = join(w.r, ".comm", "inbox", "app", "f.json")
+			writeFileSync(t, JSON.stringify(mail({ ts: "2999-01-01T00:00:00.000Z" }))); if (linked) symlinkSync(t, at); else renameSync(t, at)
+			return w.comm("send", "app", "--ref", "R.md").stdout }
+		const linked = say(true), real = say(false)
+		want("staleNotThroughALink", !/has not changed/.test(linked) && /has not changed since your last message to 'app' \(2999/.test(real), linked + real)
+	}
+	// A LINKED INBOX (and .comm/inbox itself): the other folder's files stay, one line names the path. Control: the same files in a real inbox are moved
+	const others = (dir) => { writeFileSync(join(dir, "package.json"), "{}"); writeFileSync(join(dir, "bad.json"), "{"); writeFileSync(join(dir, "m.json"), JSON.stringify(mail())) }
+	for (const [leg, at, whole] of [["linkedInbox", [".comm", "inbox", "app"], false], ["linkedInboxFolder", [".comm", "inbox"], true], ["control", [".comm", "inbox", "app"], false]]) {
+		const w = made(), link = join(w.r, ...at), dir = join(w.r, "elsewhere", ...(whole ? ["app"] : []))
+		mkdirSync(dir, { recursive: true }); others(dir)
+		rmSync(link, { recursive: true }); if (leg === "control") renameSync(dir, link); else symlinkSync(join(w.r, "elsewhere"), link)
+		const stop = w.hook("stop")
+		if (leg === "control") {
+			want("aRealInboxIsDrained", stop.status === 0 && !/is a link/.test(stop.said) && w.ls(".comm", "inbox", "app") === "" && w.ls(".comm", "corrupt") === "app-bad.json" && w.rows().length === 2, `${stop.said} ${w.ls(".comm", "corrupt")}`)
+			continue
+		}
+		const again = w.hook("stop", true), start = w.hook("session-start"), box = w.comm("inbox", "app"), gone = w.comm("dismiss", "app", "--force")
+		const send = w.comm("send", "app", "--ref", "R.md"), sent = w.comm("sent", "leader"), who = w.comm("who"), line = `${JSON.stringify(link)} is a link: not followed, nothing moved. Remove it, or put a real one there.`
+		want(`${leg}Stop`, stop.status === 0 && stop.said === "" && again.said === "" && !w.ls(".comm", "stop") && !w.rows().length, `exit ${stop.status}, ${stop.said} | ${again.said}`)
+		want(`${leg}SaidAtStart`, start.said === `[claude-comm] FROM THE BUS: ${line}`, start.said)
+		want(`${leg}Commands`, box.status === 1 && box.stderr.includes(line) && gone.status === 1 && send.status === 1 && send.stderr.includes(line) && sent.status === 0 && sent.stdout.includes(`⚠ ${line}`) && /unreadable \(ELINK\)/.test(who.stdout), [box.stderr, gone.stderr, send.stderr, sent.stdout, who.stdout].join(" | "))
+		want(`${leg}NothingMoved`, readdirSync(dir).sort().join() === "bad.json,m.json,package.json" && w.ls(".comm", "delivered") === "" && w.ls(".comm", "corrupt") === "" && !w.rows().length, `${readdirSync(dir)} | ${w.ls(".comm", "delivered")} | ${w.ls(".comm", "corrupt")}`)
+	}
+	// A LINKED MESSAGE FILE beside a real one: the real one delivered, the link stays. Control: the same message as a real file
+	for (const linked of [true, false]) {
+		const w = made(), target = join(w.r, "elsewhere", "keep.json"), at = join(w.r, ".comm", "inbox", "app", "l.json")
+		writeFileSync(target, JSON.stringify(mail({ id: "2026-01-01T00-00-00-000Z-11nked", note: "the linked one" })))
+		const first = join(w.r, ".comm", "inbox", "app", "k.json")
+		if (linked) { symlinkSync(target, first); symlinkSync(target, at) } else writeFileSync(at, readFileSync(target))
+		w.put("m.json", mail())
+		const stop = w.hook("stop"), next = w.hook("stop", true), box = w.comm("inbox", "app").stdout
+		if (linked) want("linkedFile", stop.status === 0 && next.status === 0 && /1 message arrived/.test(stop.said) && !stop.said.includes("the linked one") && stop.said.includes(`FROM THE BUS: ${JSON.stringify(first)} is a link`) && stop.said.includes("put a real one there. (and 1 more)") && !stop.said.includes(JSON.stringify(at))
+			&& box.includes(`⚠ ${JSON.stringify(at)} is a link`) && w.ls(".comm", "inbox", "app") === "k.json,l.json" && existsSync(target) && w.rows().length === 1, `${stop.said} | ${box} | ${w.ls(".comm", "inbox", "app")}`)
+		else want("aRealFileIsDelivered", /2 messages arrived/.test(stop.said) && !/is a link/.test(stop.said) && w.ls(".comm", "inbox", "app") === "", stop.said)
+	}
+	// A LINK ALONE holds no turn and writes nothing: said at a start, by `inbox` (never `empty`; exit 0, for the inbox was read) and by `who`
+	{
+		const w = made(), at = join(w.r, ".comm", "inbox", "app", "l.json")
+		symlinkSync(join(w.r, "elsewhere", "none.json"), at)
+		const stop = w.hook("stop"), start = w.hook("session-start"), box = w.comm("inbox", "app"), who = w.comm("who"), said = `${JSON.stringify(at)} is a link`
+		want("linkAloneStop", stop.status === 0 && stop.said === "" && !w.ls(".comm", "stop") && !w.rows().length, `exit ${stop.status}, ${stop.said}`)
+		want("linkAloneSaid", start.said.includes(said) && box.status === 0 && box.stdout.includes(`⚠ ${said}`) && !/: empty$/m.test(box.stdout) && who.stdout.includes(`⚠ ${said}`), [start.said, box.status, box.stdout, who.stdout].join(" | "))
+	}
+	// close.mjs's `mailWaiting`, as written, on the real bus: the empty box is read from its own line, for a note may say "empty"
+	const waits = (w, bus = join(w.r, ".comm", "bin", "comm.mjs")) => {
+		const src = readFileSync(join(PKG, "bin", "close.mjs"), "utf8").match(/^function mailWaiting\([\s\S]*?\n\}$/m)[0]
+		return new Function("spawnSync", `${src.replace('fileURLToPath(new URL("comm.mjs", import.meta.url))', JSON.stringify(bus))}; return mailWaiting`)(spawnSync)
+	}
+	{
+		const w = made(), fn = waits(w)
+		const none = fn(w.r, "app"); w.comm("send", "app", "--ref", "R.md", "--note", "the list is empty, or so it says")
+		const one = fn(w.r, "app")
+		want("closeSeesMail", none === null && /^mail is waiting: inbox 'app': 1 pending/.test(one), `${none} | ${one}`)
+		// a linked message file alone stops no close, whatever its name; a linked inbox does: what waits behind it is not known
+		const l = made(), at = join(l.r, ".comm", "inbox", "app"), ask = () => fn(l.r, "app")
+		symlinkSync(join(l.r, "elsewhere", "none.json"), join(at, "1 pending.json"))
+		const alone = ask(); l.put("m.json", mail()); const beside = ask()
+		rmSync(at, { recursive: true }); symlinkSync(join(l.r, "elsewhere"), at)
+		want("closeAndALink", alone === null && /^mail is waiting: inbox 'app': 1 pending/.test(beside) && /^could not read the inbox/.test(ask()), `${alone} | ${beside} | ${ask()}`)
+	}
+	// ANY OTHER ANSWER IS NOT "EMPTY": each refuses, on one line and cut. Controls: closeSeesMail's empty box, closeAndALink's link alone
+	{
+		const refused = (x) => /^could not read the inbox for '[^']*', which answered: /.test(x) && !/[\n\r\u2028]/.test(x) && x.length < 300
+		const two = made(); two.put("a.json", mail()); two.put("b.json", mail({ id: "2026-01-01T00-00-00-000Z-def456" }))
+		const both = waits(two)(two.r, "app")
+		want("closeTwoMessages", /^mail is waiting: inbox 'app': 2 pending/.test(both), both)
+		const c = made(); symlinkSync(join(c.r, "elsewhere"), join(c.r, ".comm", "corrupt")); c.put("m.json", "{")
+		const kept = waits(c)(c.r, "app")
+		want("closeCorruptLink", refused(kept) && /corrupt\\?" is a link/.test(kept.slice(0, 300)) && c.ls(".comm", "inbox", "app") === "m.json", kept)
+		for (const name of ["a\nb", "a\rb", "a\u2028b", "-h"]) {
+			const w = made({ [name]: "app" })
+			mkdirSync(join(w.r, ".comm", "inbox", name)); writeFileSync(join(w.r, ".comm", "inbox", name, "m.json"), JSON.stringify(mail({ to: name })))
+			const said = waits(w)(w.r, name)
+			// (`-h` is the help, whatever the box holds)
+			if (name === "-h") want("closeNameDashH", refused(said), said)
+			else want("closeNameWithALine", /^mail is waiting: /.test(said), `${JSON.stringify(name)} ${said}`)
+		}
+		const m = made(), mute = join(m.r, "mute.mjs"); writeFileSync(mute, "")
+		const silent = waits(m, mute)(m.r, "app")
+		want("closeNoAnswer", refused(silent) && silent.includes("which answered: nothing"), silent)
+	}
+	// AN UNREADABLE MESSAGE THAT CANNOT BE MOVED (corrupt/ a file) is said, never `empty`, and stops a close. Control: with no such file it is moved
+	for (const blocked of [true, false]) {
+		const w = made(), at = join(w.r, ".comm", "inbox", "app", "empty.json")
+		if (blocked) writeFileSync(join(w.r, ".comm", "corrupt"), "")
+		w.put("empty.json", "{")
+		const box = w.comm("inbox", "app"), held = waits(w)(w.r, "app")
+		if (blocked) want("stuckSaid", box.status === 0 && box.stdout === `⚠ unreadable: ${at}\n` && /^could not read the inbox/.test(held) && existsSync(at), `${box.status} ${box.stdout} | ${held}`)
+		else want("stuckMoved", box.stdout.includes("inbox 'app': empty") && held === null && w.ls(".comm", "corrupt") === "app-empty.json", `${box.stdout} | ${held}`)
+	}
+	// An agent whose name holds a `/`: its unreadable message is moved and said as anyone's. It stayed, its move failing as for a file already gone
+	{
+		const w = made({ "team/app": "team/app" }), box = join(w.r, ".comm", "inbox", "team", "app")
+		mkdirSync(box, { recursive: true }); writeFileSync(join(box, "m.json"), "{")
+		const said = w.comm("inbox", "team/app").stdout
+		want("slashNameMoved", /⚠ 1 unreadable file\(s\) moved/.test(said) && !readdirSync(box).length && w.ls(".comm", "corrupt") === "team-app-m.json", `${said} | ${readdirSync(box)} | ${w.ls(".comm", "corrupt")}`)
+	}
+	// A link BESIDE a message that is stuck: the link's line is a known answer, the other is not, and the close is refused. Control: closeAndALink's link alone
+	{
+		const w = made(), box = join(w.r, ".comm", "inbox", "app")
+		writeFileSync(join(w.r, ".comm", "corrupt"), ""); symlinkSync(join(w.r, "elsewhere", "none.json"), join(box, "a.json")); w.put("b.json", "{")
+		const said = w.comm("inbox", "app").stdout, held = waits(w)(w.r, "app")
+		want("closeLinkAndStuck", /^⚠ "[^\n]*a\.json" is a link: [^\n]*\n⚠ unreadable: [^\n]*b\.json\n$/.test(said) && /^could not read the inbox/.test(held), `${said} | ${held}`)
+	}
+	// AN INBOX WHOSE FILES CANNOT BE LOOKED AT (no x bit: listed, and no more) is not `empty`, and stops a close. Control: the same box with its rights back
+	{
+		const w = made(), box = join(w.r, ".comm", "inbox", "app")
+		w.put("m.json", mail()); chmodSync(box, 0o600)
+		const said = w.comm("inbox", "app").stdout, held = waits(w)(w.r, "app")
+		chmodSync(box, 0o700); const back = waits(w)(w.r, "app")
+		want("shutBoxSaid", said === `⚠ unreadable: ${join(box, "m.json")}\n` && /^could not read the inbox/.test(held) && /^mail is waiting: /.test(back), `${said} | ${held} | ${back}`)
+	}
+	// The path said is cleaned: a file's NAME may hold a line. And a file already gone when it is read (another hook's) is not "unreadable"
+	{
+		const w = made()
+		writeFileSync(join(w.r, ".comm", "corrupt"), ""); w.put(`x${LINE} name.json`, "{")
+		const box = w.comm("inbox", "app").stdout
+		want("stuckNameCleaned", !forged(box) && /^⚠ unreadable: [^\n]*x FORGED: name\.json\n$/.test(box), box)
+		const g = made(), ghost = join(g.r, "ghost.cjs")
+		writeFileSync(ghost, `const fs = require("fs"), real = fs.readdirSync\nfs.readdirSync = (d, ...a) => String(d).endsWith("app") ? [...real(d, ...a), "gone.json"] : real(d, ...a)\nrequire("module").syncBuiltinESMExports()\n`)
+		const got = spawnSync(process.execPath, ["-r", ghost, join(g.r, ".comm", "bin", "comm.mjs"), "inbox", "app"], { cwd: g.r, encoding: "utf8", timeout: 20_000 })
+		want("goneNotSaid", got.status === 0 && got.stdout === "inbox 'app': empty\n", `${got.status} ${got.stdout} ${got.stderr}`)
+	}
+	// wake.mjs's `relayHolds`, as written: regular files only, so a link and a folder hold nothing; a letter from relay.mjs and an unreadable file still do
+	{
+		const src = readFileSync(join(PKG, "bin", "wake.mjs"), "utf8").match(/^function relayHolds\([\s\S]*?\n\}$/m)[0]
+		const holds = new Function("readdirSync", "readFileSync", "lstatSync", "join", `${src}; return relayHolds`)(readdirSync, readFileSync, lstatSync, join)
+		const w = made(), box = join(w.r, ".comm", "inbox", "app")
+		writeFileSync(join(w.r, "elsewhere", "t.txt"), "text"); symlinkSync(join(w.r, "elsewhere", "t.txt"), join(box, "l.json")); mkdirSync(join(box, "d.json"))
+		const none = holds(w.r, "app")
+		w.put("r.json", mail({ from: "relay.mjs" })); const letter = holds(w.r, "app")
+		w.put("r.json", "{"); const torn = holds(w.r, "app")
+		want("relayHoldsNoLinkNoFolder", none === null, none)
+		want("relayHoldsALetter", /^a letter from relay\.mjs waits/.test(letter), letter)
+		want("relayHoldsUnreadable", /^a message of its inbox cannot be read \(SyntaxError\)/.test(torn), torn)
+	}
+	// A TIME WRITTEN BY HAND, with a space or with no zone, is printed as written
+	for (const ts of ["2026-12-26 10:00", "2026-12-26T10:00", "2026-12-26 10:00:00+01:00", "2026-12-26T10:00:00+0100"]) {
+		const w = made()
+		w.put("m.json", mail({ ts }))
+		const box = w.comm("inbox", "app").stdout, at = w.hook("stop").said, row = w.rows()[0] || ""
+		want("tsByHand", box.includes(`\n  ${ts}  from leader`) && at.includes(` at ${ts}\n`) && row.includes(`"ts":"${ts}"`), [box, at, row].join(" | "))
+	}
+	// `Mon Projet`'s mail, read by `sent`, `inbox` and `dismiss` BEFORE any Stop: each reads it with the roster
+	{
+		const w = made({ "Mon Projet": "Mon Projet" })
+		mkdirSync(join(w.r, "Mon Projet"), { recursive: true }); writeFileSync(join(w.r, "Mon Projet", "R.md"), "# r\n")
+		w.comm("send", "leader", "--ref", "R.md", "--from", "Mon Projet")
+		const sent = w.comm("sent", "Mon Projet").stdout, box = w.comm("inbox", "leader").stdout
+		w.comm("dismiss", "leader")
+		const row = w.rows()[0] || ""
+		want("rosterNamePending", sent.includes("sent by 'Mon Projet' — 1 of 1") && box.includes("  from Mon Projet  [done]") && row.includes('"from":"Mon Projet"'), [sent, box, row].join(" | "))
+	}
+	// `sent` and `dismiss` say the link they met too
+	{
+		const w = made(), at = join(w.r, ".comm", "inbox", "app", "l.json"), said = `⚠ ${JSON.stringify(at)} is a link`
+		symlinkSync(join(w.r, "elsewhere", "none.json"), at)
+		const sent = w.comm("sent", "leader").stdout, gone = w.comm("dismiss", "app", "--force").stdout
+		want("linkSaidBySent", sent.includes(said), sent)
+		want("linkSaidByDismiss", gone.includes(said), gone)
+	}
+	// With delivered/ a link and NO mail, a start does not say that mail waits. Control: mailWaitsFirst, below
+	{
+		const w = made(); symlinkSync(join(w.r, "elsewhere"), join(w.r, ".comm", "delivered"))
+		const said = w.hook("session-start").said
+		want("noMailNoneWaits", !/Mail waits|is a link/.test(said), said)
+	}
+	// Beside another link, the line that says the mail waits comes first: one line is printed
+	{
+		const w = made(), done = join(w.r, ".comm", "delivered")
+		symlinkSync(join(w.r, "elsewhere"), done); symlinkSync(join(w.r, "elsewhere", "none.json"), join(w.r, ".comm", "inbox", "app", "l.json")); w.put("m.json", mail())
+		const said = w.hook("session-start").said
+		want("mailWaitsFirst", said.startsWith(`[claude-comm] FROM THE BUS: ${JSON.stringify(done)} is a link`) && said.includes("Mail waits:") && said.includes("(and 1 more)"), said)
+	}
+	// relay.mjs's own count of waiting mail, its line as written: a link is not mail (it would refuse every relay). Control: a real message counts
+	{
+		const src = readFileSync(join(PKG, "bin", "relay.mjs"), "utf8").split("\n"), w = made()
+		const count = () => new Function("readdirSync", "lstatSync", "join", "dirname", "root", "agent", `let waiting = 0\n${src[src.indexOf("let waiting = 0") + 1]}\nreturn waiting`)(readdirSync, lstatSync, join, dirname, w.r, "app")
+		symlinkSync(join(w.r, "elsewhere", "none.json"), join(w.r, ".comm", "inbox", "app", "l.json")); mkdirSync(join(w.r, ".comm", "inbox", "app", "d.json"))
+		const none = count(); w.put("m.json", mail()); const one = count()
+		writeFileSync(join(w.r, "elsewhere", "m.json"), "{}"); rmSync(join(w.r, ".comm", "inbox", "app"), { recursive: true }); symlinkSync(join(w.r, "elsewhere"), join(w.r, ".comm", "inbox", "app"))
+		want("relayCounts", none === 0 && one === 1 && count() === 0, `${none} ${one} ${count()}`)
+		// .comm/inbox itself a link: what is behind it is not counted either
+		rmSync(join(w.r, ".comm", "inbox"), { recursive: true }); mkdirSync(join(w.r, "elsewhere", "box", "app"), { recursive: true }); writeFileSync(join(w.r, "elsewhere", "box", "app", "m.json"), "{}"); symlinkSync(join(w.r, "elsewhere", "box"), join(w.r, ".comm", "inbox"))
+		want("relayLinkedInboxFolder", count() === 0, count())
+	}
+	// THE READERS OUTSIDE THE BUS. team.mjs, as it runs: the board and `asksFor` read through the bus's door, and open no FIFO
+	{
+		const w = made({ "Mon Projet": "Mon Projet" }), bin = join(w.r, ".comm", "bin")
+		for (const f of ["team.mjs", "config.mjs", "session-registry.mjs"]) writeFileSync(join(bin, f), readFileSync(join(PKG, "bin", f)))
+		spawnSync("mkfifo", [join(w.r, ".comm", "inbox", "app", "a.json")])
+		w.put("b.json", "null"); w.put("m.json", mail({ from: "app", to: `x${LINE} to`, kind: "done", ref: `R.md${LINE} ref`, refPath: undefined }))
+		w.put("n.json", mail({ from: `x${LINE} from` })); w.put("o.json", mail({ from: "Mon Projet", kind: "done", id: "2026-01-01T00-00-00-000Z-def456" }))
+		writeFileSync(join(w.r, ".comm", "log.jsonl"), "null\n" + JSON.stringify(mail({ from: "app", kind: "blocked", ts: `9999${LINE} ts` })) + "\n")
+		const node = (...a) => spawnSync(process.execPath, a, { cwd: w.r, encoding: "utf8", timeout: 20_000 })
+		const board = node(join(bin, "team.mjs"), "--board")
+		spawnSync("mkfifo", [join(w.r, ".comm", "inbox", "app", "z.json")])   // the first one is gone: the board asked `who`, which moves it
+		const asks = node("--input-type=module", "-e", `const { asksFor } = await import(${JSON.stringify(pathToFileURL(join(bin, "team.mjs")).href)}); console.log(asksFor(${JSON.stringify(w.r)}, "app").map((m) => m.from).sort().join("|"))`)
+		want("teamBoard", board.status === 0 && !forged(board.stdout) && /done \S+ \S+ → \(bad name\): R\.md FORGED: ref/.test(board.stdout) && /\nMon Projet · [^\n]*\n +done /.test(board.stdout), `${board.status} ${board.stdout} ${board.stderr}`)
+		want("teamAsksFor", asks.status === 0 && asks.stdout === "(bad name)|Mon Projet|app\n", `${asks.status} ${asks.stdout} ${asks.stderr}`)
+	}
+	// A TIME NOBODY CAN READ is sorted and compared by team.mjs: the file's own time stands in, or the log row's `delivered` - as "(bad time)" it was older than
+	// every date, so a closed agent was never opened for it and its `done` was on no board. Control: a row with neither is on none
+	{
+		const w = made(), bin = join(w.r, ".comm", "bin"), at = new Date(Date.now() - 3_600_000)
+		for (const f of ["team.mjs", "config.mjs", "session-registry.mjs"]) writeFileSync(join(bin, f), readFileSync(join(PKG, "bin", f)))
+		w.put("m.json", mail({ ts: "2026-12-27", from: "app", to: "leader", kind: "done", ref: "IN.md", refPath: undefined })); utimesSync(join(w.r, ".comm", "inbox", "app", "m.json"), at, at)
+		// a file dated in a year (its ctime is now), and a message with a GOOD time whose file bears a date no Date holds
+		const year = new Date(Date.now() + 365 * 86_400_000), box = join(w.r, ".comm", "inbox", "app")
+		w.put("f.json", mail({ ts: "soon" })); utimesSync(join(box, "f.json"), year, year)
+		w.put("g.json", mail({ ts: "2026-12-26T10:00:00.000Z" })); spawnSync("touch", ["-d", "@9999999999999", join(box, "g.json")])
+		const row = (n, over) => JSON.stringify(mail({ id: `2026-01-01T00-00-00-000Z-00000${n}`, from: "app", to: "leader", kind: "done", ts: 5, ref: `L${n}.md`, refPath: undefined, ...over }))
+		writeFileSync(join(w.r, ".comm", "log.jsonl"), `${row(1, { delivered: NOW })}\n${row(2)}\n${row(3, { delivered: "when you like" })}\n`)
+		const r = spawnSync(process.execPath, ["--input-type=module", "-e", `const { asksFor, board } = await import(${JSON.stringify(pathToFileURL(join(bin, "team.mjs")).href)}), root = ${JSON.stringify(w.r)}; console.log(asksFor(root, "app").map((m) => m.ts).join()); console.log(board(root, JSON.parse(${JSON.stringify(readFileSync(join(w.r, ".comm", "config.json"), "utf8"))}), "leader"))`], { cwd: w.r, encoding: "utf8", timeout: 20_000 })
+		const [asked, ...shown] = r.stdout.split("\n")
+		const [good, own209, future, ...more] = asked.split(",")
+		want("badTimeAsked", own209 === at.toISOString() && !more.length, `${asked} ${r.stderr}`)
+		want("fileDateNeverAhead", good === "2026-12-26T10:00:00.000Z" && future >= NOW && future <= new Date().toISOString(), `${asked} ${r.stderr}`)
+		want("badTimeOnTheBoard", (shown.join("\n").match(/→ leader: \S+/g) || []).join() === "→ leader: IN.md,→ leader: L1.md", `${shown.join("\n")} ${r.stderr}`)
+	}
+	// boot.mjs's `mail` row, its block as written: each field on one line and cut, and a file holding `null` is said unreadable, no throw
+	{
+		const block = readFileSync(join(PKG, "bin", "boot.mjs"), "utf8").match(/^\{\n\tconst ibx = join\(ROOT, "\.comm", "inbox"\)[\s\S]*?\n\}$/m)[0]
+		const said = (put) => { const w = made(), out = []; put(join(w.r, ".comm", "inbox", "leader"))
+			try { new Function("ROOT", "readDoc", "readdirSync", "join", "row", "spawnSync", "OK", "WARN", block)(w.r, readFileSync, readdirSync, join, (l, level, text) => out.push(text), spawnSync, 0, 2) } catch (e) { out.push(`threw ${e.message}`) }
+			return out.join("\n") }
+		const bad = said((d) => writeFileSync(join(d, "m.json"), JSON.stringify(mail({ from: `x${LINE} from`, kind: `x${LINE} kind`, ts: `x${LINE} ts`, ref: `x${LINE} ref`, refPath: undefined }))))
+		const long = said((d) => writeFileSync(join(d, "m.json"), JSON.stringify(mail({ from: "f".repeat(500), refPath: "r".repeat(900), ts: { toString: 1 } }))))
+		const nil = said((d) => writeFileSync(join(d, "m.json"), "null")), honest = said((d) => writeFileSync(join(d, "m.json"), JSON.stringify(mail())))
+		want("bootMail", !forged(bad) && /1 for leader, UNREAD: x FORGED: from \[x FORGED: kind\] /.test(bad) && long.length < 800 && !/^threw/.test(long) && /leader\/m\.json could not be read/.test(nil)
+			&& honest.startsWith(`⚠ 1 for leader, UNREAD: leader [nudge] ${NOW.slice(0, 16)} ref: app/R.md - read before closing`), [bad, long, nil, honest].join(" | "))
+	}
+	// delivered/ and corrupt/ as links: nothing goes into the other folder, the mail waits, a start says it. Control: the real folder takes it
+	for (const [dir, file] of [["delivered", mail()], ["corrupt", "{"]]) for (const linked of [true, false]) {
+		const w = made(), at = join(w.r, ".comm", dir)
+		if (linked) symlinkSync(join(w.r, "elsewhere"), at); else mkdirSync(at)
+		w.put("m.json", file)
+		const stop = w.hook("stop"), start = w.hook("session-start"), gone = dir === "delivered" ? w.comm("dismiss", "app", "--force") : null
+		if (linked && dir === "delivered") {
+			const who = w.comm("who").stdout, send = w.comm("send", "app", "--ref", "R.md").stdout
+			want("whoNamesDelivered", /app .*unreadable \(ELINK delivered\/\)/.test(who), who)
+			want("sendNamesDelivered", send.includes(`⚠ ${JSON.stringify(at)} is a link`) && send.includes("Mail waits.") && !send.includes("delivered when you next launch"), send)
+			rmSync(join(w.r, ".comm", "inbox", "app", readdirSync(join(w.r, ".comm", "inbox", "app")).find((f) => f !== "m.json")))
+		}
+		if (linked) want(`${dir}Linked`, stop.status === 0 && stop.said === "" && start.said.includes(`FROM THE BUS: ${JSON.stringify(at)} is a link`) && !/message arrived/.test(start.said.replace(/\b0 message arrived/, ""))
+			&& w.ls("elsewhere") === "" && w.ls(".comm", "inbox", "app") === "m.json" && !w.rows().length && (!gone || gone.status === 1 && /is a link/.test(gone.stderr)), `exit ${stop.status}, ${stop.said} | ${start.said} | ${w.ls("elsewhere")} | ${gone?.stderr}`)
+		else want(`${dir}RealTakesIt`, stop.status === 0 && !/is a link/.test(stop.said) && w.ls(".comm", "inbox", "app") === "" && w.ls(".comm", dir) !== "", `${stop.said} | ${w.ls(".comm", dir)}`)
+	}
+	// delivered/ linked and only an unreadable file: its quarantine is still said, and nothing is logged
+	{
+		const w = made()
+		symlinkSync(join(w.r, "elsewhere"), join(w.r, ".comm", "delivered")); w.put("m.json", "{")
+		const stop = w.hook("stop")
+		want("quarantineStillSaid", stop.status === 0 && /moved to \.comm\/corrupt/.test(stop.said) && !w.rows().length && w.ls("elsewhere") === "", `exit ${stop.status}, ${stop.said}`)
+	}
+	check("A209 a message file written by hand puts no line of its own before a reader and is still delivered; a linked inbox, message file, delivered/ or corrupt/ is not followed; an honest message is unchanged",
+		Object.keys(ok209).length === 78 && Object.values(ok209).every(Boolean),
+		`${Object.keys(ok209).length} legs; ${Object.entries(ok209).map(([k, v]) => `${k}=${v}`).join("; ")}; ${seen209.join(" · ")}`)
+}
+
+// ── A210 (2026-12-27): boot says when the leader's own files pile up on the disk (row `disk`) ──
+// bin/boot.mjs's `diskSaid` and the block that calls it, cut out as written (an import is an execution), on fixture folders, with the
+// limit, the clock and the file calls passed in. No real folder is read, no gigabyte written. Each leg has its own mutant.
+{
+	const ok210 = {}, seen210 = []
+	const want = (k, v, why) => { ok210[k] = (ok210[k] ?? true) && !!v; if (!v) seen210.push(`${k}: ${String(why).replace(/\n/g, "⏎").slice(0, 300)}`) }
+	const src = readFileSync(join(PKG, "bin", "boot.mjs"), "utf8")
+	const fn = /^function diskSaid\([\s\S]*?^\}$/m.exec(src)?.[0] ?? "function diskSaid() { throw new Error('diskSaid NOT FOUND in bin/boot.mjs') }"
+	const call = /^try \{\n\tconst home = homedir\(\)\n\tconst said = diskSaid\([\s\S]*?^\} catch .*$/m.exec(src)?.[0] ?? "throw new Error('the call of diskSaid NOT FOUND in bin/boot.mjs')"
+	const MB = 1048576
+	const made = () => {
+		const r = mkdtempSync(join(tmpdir(), "comm-attack-disk-"))
+		atExit(() => { try { rmSync(r, { recursive: true, force: true }) } catch {} })
+		const ex = join(r, "exchange"), sc = join(r, ".cache", "claude-toolbox-scratch")
+		mkdirSync(ex); mkdirSync(sc, { recursive: true })
+		const put = (path, mbs) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, Buffer.alloc(Math.round(mbs * MB), 1)) }
+		const said = (opts = {}, fs = {}) => {
+			try {
+				return new Function("readdirSync", "lstatSync", "statSync", "OK", "WARN", `${fn}\nreturn diskSaid`)(fs.readdirSync ?? readdirSync, fs.lstatSync ?? lstatSync, fs.statSync ?? statSync, 0, 2)(
+					[{ name: "exchange", path: ex }, { name: "scratch", path: sc }], { home: r, ...opts })
+			} catch (e) { return { level: -1, text: `threw ${e.message}`, causes: [] } }
+		}
+		return { r, ex, sc, put, said }
+	}
+	const say = (x) => x ? `${x.level} "${x.text}" ${JSON.stringify(x.causes)}` : "no row"
+	const SC = "~/.cache/claude-toolbox-scratch"
+	// what a shell makes of a printed path: the one folder it names, or nothing; and what it complains of, or a command in it says (stderr)
+	const typedAs = (shown, home) => { const r = spawnSync("sh", ["-c", `for f in ${shown}; do [ -d "$f" ] && printf 'DIR\\n'; done`], { env: { ...process.env, HOME: home }, encoding: "utf8", timeout: 10_000 }); return r.stdout + r.stderr }
+
+	// UNDER and OVER: the same folders, the limit alone moved. The heaviest folder is in the second place, its bytes two levels down
+	{
+		const w = made()
+		w.put(join(w.ex, "a", "f"), 1.25); w.put(join(w.sc, "b", "deep", "er", "g"), 2.25); mkdirSync(join(w.ex, "a", "shut"))
+		const under = w.said({ limit: 5 }), over = w.said({ limit: 3 })
+		want("underOk", under?.level === 0 && under.text.startsWith("4 MB of 5 (exchange 2, scratch 3)"), say(under))
+		want("overNamesTheHeaviest", over?.level === 2 && over.text === `4 MB, over 3: exchange 2, scratch 3 - most: ${SC}/b (3 MB)` && over.causes.join() === "disk:over", say(over))
+		// a folder inside that cannot be listed: not measured. The control is `underOk` above, the same folder open
+		const deep = whileModed([join(w.ex, "a", "shut")], 0o000, (shut) => [shut, w.said({ limit: 5 })])
+		want("shutFolderNotMeasured", deep[0] && deep[1]?.level === 2 && deep[1].text.startsWith("NOT measured (EACCES on ~/exchange/a/shut): saw 4 MB, limit 5") && deep[1].causes.join() === "disk:unmeasured", `shut ${deep[0]}; ${say(deep[1])}`)
+		// a place that cannot even be looked at (its parent shut): not measured, never 0
+		const unseen = whileModed([join(w.r, ".cache")], 0o000, (shut) => [shut, w.said({ limit: 5 })])
+		want("shutPlaceNotMeasured", unseen[0] && unseen[1]?.level === 2 && unseen[1].text.startsWith(`NOT measured (EACCES on ${SC}): saw 2 MB`), `shut ${unseen[0]}; ${say(unseen[1])}`)
+		// the time limit: one clock, one second a question, the limit alone moved
+		const clock = () => { let t = 0; return () => (t += 1000) }
+		const late = w.said({ limit: 5, ms: 2000, now: clock() }), inTime = w.said({ limit: 5, ms: 1e9, now: clock() })
+		want("timeLimitNotMeasured", inTime?.level === 0 && late?.level === 2 && late.text.startsWith("NOT measured (time limit 2 s met)") && late.causes.includes("disk:unmeasured"), `${say(inTime)} | ${say(late)}`)
+	}
+	// a folder and a file removed between their listing and their reading (agents do that during a boot): no room taken, nothing said
+	{
+		const w = made(), sub = join(w.sc, "v", "sub"), file = join(w.sc, "v", "file")
+		w.put(join(sub, "x"), 0.25); w.put(file, 0.25); w.put(join(w.ex, "a", "f"), 0.25)
+		const x = w.said({ limit: 5 }, {
+			readdirSync: (p) => { if (p === sub) rmSync(sub, { recursive: true }); return readdirSync(p) },
+			lstatSync: (p) => { if (p === file) rmSync(file); return lstatSync(p) },
+		})
+		want("removedWhileReadIsNothing", !existsSync(sub) && !existsSync(file) && x?.level === 0, say(x))
+	}
+	// a place that does not exist is 0; with neither, no row
+	{
+		const w = made(), none = made()
+		for (const d of [w.sc, none.sc, none.ex]) rmSync(d, { recursive: true })
+		w.put(join(w.ex, "a", "f"), 1.25)
+		const x = w.said({ limit: 5 }), y = none.said({ limit: 5 })
+		want("absentPlaceIsZero", x?.level === 0 && x.text.startsWith("2 MB of 5"), say(x))
+		want("noPlaceNoRow", y === null, say(y))
+	}
+	// a file that is listed and cannot be looked at: not measured. A place that is a link is read through
+	{
+		const w = made(), f = join(w.ex, "a", "f"), elsewhere = join(w.r, "moved")
+		w.put(f, 0.25)
+		const x = w.said({ limit: 5 }, { lstatSync: (p) => { if (p === f) throw Object.assign(new Error("refused"), { code: "EACCES" }); return lstatSync(p) } })
+		want("shutFileNotMeasured", w.said({ limit: 5 })?.level === 0 && x?.level === 2 && x.causes.join() === "disk:unmeasured", say(x))
+		const raw = Buffer.concat([Buffer.from(join(w.ex, "caf")), Buffer.from([0xe9])])   // a name that is not UTF-8 is listed and never found again
+		mkdirSync(raw); const z = w.said({ limit: 5 }); rmSync(raw, { recursive: true })
+		want("oddNameNotMeasured", z?.level === 2 && z.causes.join() === "disk:unmeasured", say(z))
+		renameSync(w.sc, elsewhere); symlinkSync(elsewhere, w.sc); w.put(join(elsewhere, "b", "g"), 2.25)
+		const y = w.said({ limit: 1 })
+		want("linkedPlaceIsRead", y?.level === 2 && y.text.includes("scratch 3"), say(y))
+	}
+	// boot's own time limit (none passed) ends the walk: one second a call, 20 folders with nothing in them
+	{
+		const w = made(); let t = 0, calls = 0
+		for (let i = 0; i < 20; i++) mkdirSync(join(w.ex, `d${i}`))
+		const slow = (real) => (p) => { t += 1000; calls++; return real(p) }
+		const x = w.said({ now: () => t }, { readdirSync: slow(readdirSync) }), folders = calls
+		t = 0; calls = 0; const v = w.said({ now: () => t }, { lstatSync: slow(lstatSync) })
+		const entries = calls; t = 0; calls = 0; const y = w.said({ now: () => t, ms: 1e9 }, { readdirSync: slow(readdirSync) })
+		want("theLimitEndsTheWalk", x?.level === 2 && x.text.startsWith("NOT measured (time limit 5 s met)") && folders <= 7 && v?.level === 2 && entries <= 7 && y?.level === 0 && calls === 22, `${folders} calls ${say(x)} | ${entries} calls ${say(v)} | ${calls} calls ${say(y)}`)
+	}
+	// blocks, not apparent size: a file of 100 MB with nothing written takes nothing
+	{
+		const w = made(), f = join(w.ex, "a", "sparse")
+		w.put(f, 0); truncateSync(f, 100 * MB)
+		const x = w.said({ limit: 5 })
+		want("blocksNotSize", statSync(f).size === 100 * MB && x?.level === 0, say(x))
+	}
+	// a hard-linked file once, across both places. The control: the same three names, each its own copy
+	{
+		const two = (linked) => {
+			const w = made(), f = join(w.ex, "a", "f")
+			w.put(f, 2.25)
+			for (const to of [join(w.ex, "b", "f"), join(w.sc, "c", "f")]) if (linked) { mkdirSync(dirname(to), { recursive: true }); linkSync(f, to) } else w.put(to, 2.25)
+			return w.said({ limit: 4 })
+		}
+		const once = two(true), thrice = two(false)
+		want("hardLinkOnce", thrice?.level === 2 && once?.level === 0, `${say(once)} | ${say(thrice)}`)
+	}
+	// the limit boot itself has (none passed): 4 000 MB is under, 512 bytes more is over; and the OK row's length at four figures.
+	// The sizes are what the file calls answer: folders 0, each of the two files what the leg says
+	{
+		const w = made(), a = join(w.ex, "a", "f"), b = join(w.sc, "b", "g")
+		w.put(a, 0); w.put(b, 0)
+		const sized = (inA, inB) => {
+			const answer = (real) => (p) => { const s = real(p), bytes = p === a ? inA : p === b ? inB : 0; return Object.assign(s, { blocks: bytes / 512, size: bytes }) }
+			return w.said({}, { lstatSync: answer(lstatSync), statSync: answer(statSync) })
+		}
+		const at = sized(2000 * MB, 2000 * MB), past = sized(2000 * MB, 2000 * MB + 512), big = sized(2000 * MB, 1999 * MB)
+		want("atTheLimit", at?.level === 0 && past?.level === 2, `${say(at)} | ${say(past)}`)
+		// 90 bytes of the report: 2 + the mark (3) + 1 + a label column of 30 + 2 + the text + the newline
+		want("okLineShort", big?.level === 0 && /3999 MB of/.test(big.text) && Buffer.byteLength(big.text) <= 51, `${Buffer.byteLength(big?.text ?? "")} B: ${say(big)}`)
+	}
+	// the longest WARN: two long paths, the heaviest folder and one shut inside it, over the limit too. 300 bytes of the report, the label column taken off: 261
+	{
+		const w = made(), heavy = "é".repeat(100), locked = "n".repeat(200)
+		w.put(join(w.sc, heavy, "g"), 2.25); mkdirSync(join(w.sc, heavy, locked))
+		const [shut, x] = whileModed([join(w.sc, heavy, locked)], 0o000, (s) => [s, w.said({ limit: 1 })])
+		const most = x?.text.match(/ - most: (\S+) \(/)?.[1] ?? ""   // cut: quoted, its cut said, and typed it is no folder at all
+		want("warnLineShort", shut && x.level === 2 && Buffer.byteLength(x.text) <= 261 && most.startsWith(`'${SC}/é`) && most.endsWith("…'") && typedAs(most, w.r) === "", `shut ${shut}; ${Buffer.byteLength(x?.text ?? "")} B: ${say(x)}`)
+	}
+	// a plain name typed as printed is that folder; an odd one is on one line, and typed it is never the folder BESIDE it that its `?` or `*` would match, and runs nothing
+	{
+		const shown = (name) => {
+			const w = made(); w.put(join(w.sc, name, "g"), 2.25); for (const d of ["a", "a b"]) mkdirSync(join(w.sc, d), { recursive: true })
+			const x = w.said({ limit: 1 }), most = x?.text.match(/ - most: (.+) \(\d+ MB\)$/)?.[1] ?? ""
+			return { x, most, typed: typedAs(most, w.r) }
+		}
+		const plain = shown("a-b_1.x+y"), odd = [shown("a\nb"), shown("a*"), shown("a'b"), shown("a$(echo RAN >&2)"), shown("a b"), shown("a;b"), shown("a{b,c}"), shown("n".repeat(200))]
+		want("pathNamesNoOther", plain.x?.level === 2 && plain.typed === "DIR\n" && odd.every((o) => o.x?.level === 2 && !o.x.text.includes("\n") && /^'[^']{1,73}'$/.test(o.most) && o.typed === ""), JSON.stringify([plain, ...odd].map((o) => [o.most, o.typed])))
+	}
+	// the call boot makes: the two places, the row's name, nothing of the limit changed, and no row when there is none
+	{
+		const run = (answer, other = false) => {
+			const got = [], rows = []
+			try { new Function("diskSaid", "homedir", "join", "ROOT", "row", "has", "WARN", call)((...a) => { got.push(a); return answer }, () => "/H", join, "/R", (...a) => rows.push(a), (f) => f === "--root" && other, 2) } catch (e) { rows.push([`threw ${e.message}`]) }
+			return JSON.stringify([got, rows])
+		}
+		const with1 = run({ level: 2, text: "t", causes: ["c"] }), without = run(null)
+		const asked = [[{ name: "exchange", path: "/R/exchange" }, { name: "scratch", path: "/H/.cache/claude-toolbox-scratch" }], { home: "/H" }]
+		const elsewhere = run(null, true), thrown = run({ get level() { throw new Error("no home") } })
+		want("aThrowIsARow", thrown.endsWith(`,[["disk",2,"NOT measured (no home)",["disk:unmeasured"]]]]`), thrown)
+		want("anotherTreeWithoutTheScratch", elsewhere === JSON.stringify([[[[asked[0][0]], { home: "/H" }]], []]), elsewhere)
+		want("bootAsksTheTwoPlaces", with1 === JSON.stringify([[asked], [["disk", 2, "t", ["c"]]]]) && without === JSON.stringify([[asked], []]), `${with1} | ${without}`)
+	}
+	check("A210 boot's disk row warns past its limit and names the heaviest folder; what it could not measure is said, never OK; blocks, a linked file once; its lines are short and a printed path never names another folder",
+		Object.keys(ok210).length === 21 && Object.values(ok210).every(Boolean),
+		`${Object.keys(ok210).length} legs; ${Object.entries(ok210).map(([k, v]) => `${k}=${v}`).join("; ")}; ${seen210.join(" · ")}`)
+}
+
+// ── A211 (2026-12-27): boot asks the field rows' children for three projects at a time, not one after the other ──
+// The serial twin is this same bin/boot.mjs with the lanes replaced by one `for` over `spawnSync`: the same fixture, the same
+// stand-in children, its `field` rows compared byte for byte. The stand-ins write their starts and ends to a file: that file is what is counted,
+// no clock is a pass condition but one: a next project's `who` ends within the 5 s of p0's check. No real project is read. MUTANTS: each leg prints `armed/<leg>=false`.
+{
+	const r = mkdtempSync(join(tmpdir(), "comm-attack-lanes-"))
+	atExit(() => { try { rmSync(r, { recursive: true, force: true }) } catch {} })
+	const K = join(r, "kit"), F = join(r, "field"), LOG = join(r, "children.log"), N = 9
+	mkdirSync(K); cpSync(join(PKG, "bin"), join(K, "bin"), { recursive: true }); mkdirSync(join(r, "nothing"))
+	// one stand-in for `install --check`, `comm who` and `claim list`; `stand.json` in a project says how each of its three behaves
+	const STAND = `import { appendFileSync, readFileSync, renameSync } from "node:fs"
+import { basename, dirname, join } from "node:path"
+const a = process.argv.slice(2)
+const kind = a.includes("--check") ? "check" : a[0] === "who" ? "who" : "claim"
+const dir = kind === "check" ? a[0] : kind === "who" ? process.cwd() : a[a.indexOf("--root") + 1]
+if (basename(dirname(dir)) !== "field") process.exit(0)
+const LOG = join(dir, "..", "..", "children.log")
+const log = (w) => appendFileSync(LOG, w + " " + basename(dir) + " " + kind + "\\n")
+const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+let how = ""; try { how = JSON.parse(readFileSync(join(dir, "stand.json"), "utf8"))[kind] || "" } catch {}
+log("start")
+// the first checks wait for each other (2 s at most), then a moment more: three lanes are seen together, and a fourth would be
+if (kind === "check" && process.env.STAND_MEET) { for (let i = 0; i < 200 && (readFileSync(LOG, "utf8").match(/^start \\S+ check$/gm) || []).length < 3; i++) nap(10); nap(250) }
+else if (process.env.STAND_MEET) nap(150)   // no child is over before a second one of its project could be seen beside it
+// past the 5 s limit. The check is ended by SIGKILL; the \`who\` by SIGTERM, to which it is deaf: it answers in the end, and its row must still say "did not answer".
+// STAND_LAST: that \`who\` ends only after the 18 children of the other projects (20 s more at most), so a slow machine cannot make it look as if it had held them
+if (how === "hang") { process.on("SIGTERM", () => {}); nap(6_500); if (process.env.STAND_LAST && kind === "who") for (let i = 0; i < 2000 && (readFileSync(LOG, "utf8").match(/^end p[1-8] /gm) || []).length < 18; i++) nap(10) }
+{
+	if (how === "move") renameSync(join(dir, ".comm", "inbox", "e1", "m.json"), join(dir, "moved.json"))
+	log("end")
+	if (how === "dead") process.kill(process.pid, "SIGKILL")
+	if (how === "dead7") process.exit(7)
+	if (how === "garbage") console.log("{not json")
+	else if (how === "big") process.stdout.write("x".repeat(2 * 1048576))
+	else if (how === "drift") { console.log('claude-comm-drift: [".claude/comm-hook.mjs"]'); process.exitCode = 1 }
+	else if (kind === "who") console.log(JSON.stringify({ agents: { e1: { pids: [], pending: 0 } } }))
+	else if (kind === "claim") console.log(JSON.stringify({ claims: [{ resource: "port:1", state: "held" }] }))
+}
+`
+	writeFileSync(join(K, "install.mjs"), STAND); writeFileSync(join(K, "bin", "claim.mjs"), STAND)
+	const P = (i) => join(F, `p${i}`)
+	for (let i = 0; i < N; i++) {
+		for (const d of [".comm/bin", ".comm/inbox/e1", ".comm/claims"]) mkdirSync(join(P(i), d), { recursive: true })
+		writeFileSync(join(P(i), ".comm", "config.json"), JSON.stringify({ leader: "boss", agents: { boss: ".", e1: "e1" } }))
+		writeFileSync(join(P(i), ".comm", "bin", "comm.mjs"), STAND)
+		if (i === 4 || i === 5) writeFileSync(join(P(i), ".comm", "claims", "port.json"), "{}")
+	}
+	const G = join(r, "twin", "field"); mkdirSync(join(r, "twin")); cpSync(F, G, { recursive: true }); writeFileSync(join(r, "twin", "children.log"), "")
+	const state = (how) => {
+		for (let i = 0; i < N; i++) writeFileSync(join(P(i), "stand.json"), JSON.stringify(how[i] || {}))
+		const letter = join(P(6), ".comm", "inbox", "e1", "m.json"), then = new Date(Date.now() - 3 * 86400_000)
+		writeFileSync(letter, JSON.stringify({ to_state: null })); utimesSync(letter, then, then)
+	}
+	const src = readFileSync(join(K, "bin", "boot.mjs"), "utf8")
+	const LANES = /^\tawait Promise\.all\([\s\S]*?^\tfor \(const r of said\) row\(\.\.\.r\)$/m
+	const twinned = src.replace(LANES, () => "\tfor (const [i, x] of fieldProjects.entries()) said[i] = await fieldRow(x, async (...q) => spawnSync(...q))\n\tfor (const r of said) row(...r)")
+	writeFileSync(join(K, "bin", "boot-serial.mjs"), twinned)
+	const boot = (file, env = {}, fast = ["--fast"]) => {
+		rmSync(LOG, { force: true }); writeFileSync(LOG, "")
+		const x = spawnSync(process.execPath, [join(K, "bin", file), "--json", ...fast, "--root", K, "--field", F], { encoding: "utf8", timeout: 90_000, killSignal: "SIGKILL", env: { ...process.env, ...env } })
+		let rows = []; try { rows = JSON.parse(x.stdout).rows.filter((w) => w.label.startsWith("field")) } catch {}
+		return { rows, said: JSON.stringify(rows), lines: readFileSync(LOG, "utf8").split("\n").filter(Boolean).map((l) => l.split(" ")), err: String(x.stderr || "").slice(-200) }
+	}
+	// the most projects with a child running at once, and the most children of one project
+	const atOnce = (lines) => {
+		const open = {}; let projects = 0, children = 0
+		for (const [w, p] of lines) {
+			open[p] = (open[p] || 0) + (w === "start" ? 1 : -1)
+			projects = Math.max(projects, Object.values(open).filter((n) => n > 0).length); children = Math.max(children, open[p])
+		}
+		return { projects, children }
+	}
+	const BAD = { 0: { check: "hang", who: "hang" }, 2: { check: "drift", who: "dead" }, 3: { check: "dead7", who: "garbage" }, 4: { check: "big", claim: "dead" } }
+	for (let i = 0; i < N; i++) writeFileSync(join(G, `p${i}`, "stand.json"), JSON.stringify(BAD[i] || {}))
+	const lt = join(G, "p6", ".comm", "inbox", "e1", "m.json"), th = new Date(Date.now() - 3 * 86400_000); writeFileSync(lt, JSON.stringify({ to_state: null })); utimesSync(lt, th, th)
+	const twin = new Promise((ok) => { let o = ""; const c = spawn(process.execPath, [join(K, "bin", "boot-serial.mjs"), "--json", "--fast", "--root", K, "--field", G], { stdio: ["ignore", "pipe", "ignore"], timeout: 90_000, killSignal: "SIGKILL" })
+		c.on("error", () => ok({ rows: [], said: "", lines: [] }))   // refused: the arm says BLIND, the suite goes on
+		c.stdout?.on("data", (d) => { o += d }); c.on("close", () => { let rows = []; try { rows = JSON.parse(o).rows.filter((w) => w.label.startsWith("field")) } catch {} ok({ rows, said: JSON.stringify(rows), lines: [] }) }) })
+	const both = (how, env) => { state(how); const a = boot("boot.mjs", { ...env, STAND_MEET: "1" }); state(how); const s = boot("boot-serial.mjs", env); return { a, s } }
+	const text = (run, i) => String(run.rows.find((w) => w.label === `field:p${i}`)?.text ?? "NO ROW")
+	const good = both({ 6: { who: "move" } })
+	state(BAD); const bad = { a: boot("boot.mjs", { STAND_LAST: "1" }) }
+	const noNode = both({}, { PATH: join(r, "nothing") })
+	// the full boot: the same lines, no mode of its own. Its gate is given a stand-in suite
+	mkdirSync(join(K, "test")); writeFileSync(join(K, "test", "attack.mjs"), "console.log('✓ all adversarial checks passed')\n")
+	state({ 6: { who: "move" } }); const full = boot("boot.mjs", { STAND_MEET: "1" }, [])
+	bad.s = await twin
+	// a row that throws (the fault is put in: no state of the disk that throws is known): its own RED row, the others as they are without it
+	const AT = "\t\tconst about = (xs) =>", thrown = src.replace(AT, () => `\t\tif (name === "p3") throw new Error("lost\\nhere")\n${AT}`), RED211 = Number(/\bRED = (\d)/.exec(src)?.[1])
+	writeFileSync(join(K, "bin", "boot-throws.mjs"), thrown); state({}); const threw = boot("boot-throws.mjs"); state({}); const plain = boot("boot.mjs")
+	const order = (run, i) => run.lines.filter((l) => l[1] === `p${i}`).map((l) => `${l[0]} ${l[2]}`).join()
+	const inOrder = (i) => order(good.a, i) === ["check", "who", ...(i === 4 || i === 5 ? ["claim"] : [])].flatMap((k) => [`start ${k}`, `end ${k}`]).join()
+	// while p0's check hangs (its `who` starts only once it is killed) a lane goes on to a next project (p3 or later) as far as its `who`; before p0's `who` ends, every other project's children have
+	const lines = bad.a.lines.map((l) => l.join(" ")), killed = lines.indexOf("start p0 who"), freed = lines.indexOf("end p0 who")
+	const others = lines.filter((l) => /^end p[1-8] /.test(l))
+	const armed = twinned !== src && thrown !== src && RED211 > 0 && [good, bad, noNode].every((x) => x.a.rows.length === N && x.s.rows.length === N)
+		&& text(bad.s, 0).includes("`install --check` did not answer in 5 s") && text(bad.s, 0).includes("`comm who` did not answer in 5 s") && text(bad.s, 2).includes("DRIFT: .claude/comm-hook.mjs")
+		&& text(bad.s, 3).includes("`comm who` gave no answer (exit 0)") && text(bad.s, 4).includes("install --check refused (exit null)") && text(bad.s, 4).includes("could not be read") && text(good.s, 5).includes("1 resource(s) claimed: port:1")
+		&& text(noNode.s, 7).includes("install --check refused (exit null)") && text(noNode.s, 7).includes("`comm who` gave no answer (exit none)")
+	const legs = {
+		goodRowsAsSerial: good.a.said === good.s.said,
+		badRowsAsSerial: bad.a.said === bad.s.said,
+		noNodeRowsAsSerial: noNode.a.said === noNode.s.said,
+		threeSideBySide: atOnce(good.a.lines).projects >= 3 && atOnce(good.s.lines).projects === 1,
+		neverMoreThanThree: atOnce(good.a.lines).projects <= 3,
+		oneChildOfAProjectAtOnce: atOnce(good.a.lines).children === 1,
+		childrenInOrder: [...Array(N).keys()].every(inOrder),
+		letterCountedBeforeWhoMovesIt: text(good.a, 6).includes("1 pending") && existsSync(join(P(6), "moved.json")),
+		hangHoldsItsOwnOnly: killed >= 0 && lines.slice(0, killed).some((l) => /^end p[3-8] who$/.test(l)) && others.length >= 18 && others.every((l) => lines.indexOf(l) < freed),
+		checkEndedByItsSignal: !lines.includes("end p0 check"),   // its SIGKILL; `end p0 who` is there only because that one is ended by SIGTERM
+		fullBootSameRoad: full.said === good.s.said && atOnce(full.lines).projects === 3,
+		aThrowIsOneRow: threw.rows.length === N && threw.rows[3].level === RED211 && text(threw, 3) === "this project could not be judged: lost here" && threw.rows.every((w, i) => i === 3 || JSON.stringify(w) === JSON.stringify(plain.rows[i])),
+	}
+	const off = [good.a, bad.a].map((x, i) => x.rows.find((w, j) => JSON.stringify(w) !== JSON.stringify([good.s, bad.s][i].rows[j]))).filter(Boolean)
+	check("A211 boot's field rows, their children asked for three projects at a time, are those of the serial way; never more than three projects, never two children of one; a hanging child holds its own project only, a row that throws its own row",
+		armed && Object.values(legs).every(Boolean),
+		`${Object.entries(legs).map(([k, v]) => `${armed ? "armed" : "BLIND"}/${k}=${v}`).join("; ")}; at once: ahead ${JSON.stringify(atOnce(good.a.lines))}, serial ${JSON.stringify(atOnce(good.s.lines))}` +
+		(armed && Object.values(legs).every(Boolean) ? "" : ` · first row apart: ${JSON.stringify(off[0] ?? "none").slice(0, 300)} · ${good.a.err} ${[good, bad, noNode].map((x) => `${x.a.rows.length}/${x.s.rows.length}`).join()} · ${text(bad.s, 3).slice(0, 200)} | ${text(bad.s, 4).slice(0, 200)}`.replace(/\n/g, "⏎")))
 }
 
 finish(null)

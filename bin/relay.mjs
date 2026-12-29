@@ -73,7 +73,7 @@
  *   grown fat is relaunched (launch.mjs), which is the rare path.
  * - **No other session.** It acts on the window its caller is the foreground process of, and on nothing else.
  */
-import { readFileSync, writeFileSync, mkdirSync, statSync, readlinkSync, readdirSync, renameSync, appendFileSync, openSync, closeSync, unlinkSync, realpathSync } from "node:fs"
+import { readFileSync, writeFileSync, mkdirSync, statSync, lstatSync, readlinkSync, readdirSync, renameSync, appendFileSync, openSync, closeSync, unlinkSync, realpathSync } from "node:fs"
 import { join, dirname, resolve, basename, relative } from "node:path"
 import { constants as osConstants } from "node:os"
 import { spawnSync, spawn } from "node:child_process"
@@ -144,7 +144,7 @@ const BOX_BACK_MS = 20_000   // a dialog over the box after its Ctrl+A: how long
 const GUARD_AGAIN_MS = 10_000, GUARD_AGAIN_PHASE = "waiting to read its guard again"
 
 const wake = await import(new URL("wake.mjs", import.meta.url))
-const { sessionPid, lookup } = await import(new URL("session-registry.mjs", import.meta.url))
+const { sessionPid, lookup, programFor } = await import(new URL("session-registry.mjs", import.meta.url))
 
 // ── A RELAY THAT DID NOT HAPPEN LEAVES ITS RECORD, WHOEVER ENDS IT (work's letter 93, 2026-11-23) ─────────────────
 // A field expert armed at 04:57:50Z, its turn ended 12 s later, and nothing came: at 05:4x its record still said `relayed:
@@ -550,6 +550,10 @@ if (ARGV[0] === "--after-turn") {
 	}
 	const turn = wake.readTurn(me, lookup)
 	if (turn.state !== "idle") stop({ refused: `the session reads ${turn.state} (${turn.why}) - nothing was typed` })
+	// ITS PROGRAM, ONCE MORE: the key may have been written while this waited, and /clear is Claude Code's alone
+	let last = cfgNow
+	try { last = loadConfig(rootOf) } catch {}
+	if (programFor(last, st.agent) !== "claude") stop({ refused: `"program" in .comm/config.json no longer says '${st.agent}' runs on claude - nothing was typed${programFor(last, st.agent) === null ? " (node .comm/bin/config.mjs says why)" : ""}` })
 	// 5. /clear, proved by the registry
 	phase("typing the /clear")
 	const c = wake.clearFresh(me, lookup, send, CLEAR_CONFIRM_MS)
@@ -832,6 +836,10 @@ if (has("--cancel")) {
 	console.log(`relay: cancelled - the relay of '${agent}' (pid ${pid}) was stopped; ${t === NOTHING ? "nothing was typed" : t.en}`)
 	process.exit(0)
 }
+// a relay types Claude Code's /clear into the window: not into another program's. --cancel, above, stays
+const program = programFor(cfg, agent)
+if (program === "codex") die(`REFUSING to relay '${agent}': it runs on codex ("program" in .comm/config.json), which is not supported yet, so nothing was armed or typed.`)
+if (program !== "claude") die(`REFUSING to relay '${agent}': its "program" in .comm/config.json cannot be read, so nothing was armed or typed. Fix that line first: node .comm/bin/config.mjs names it.`)
 /** What a LIVE watcher of this record is doing, to an arming, BY ITS PHASE: "waiting" for its box (it is replaced: "already armed"
  *  would be the lie the agent ends its turn on, and it cancels at its next look); "typing" - any phase after its box: the /clear,
  *  the prompt, its proof, or one this code does not know (refused, exit 4, never killed); else "armed" - its turn not ended, or its
@@ -900,7 +908,7 @@ if (!guards.length) die(`no guard: pass --guard "<a command that exits 0 only wh
 // cancels the relay (step 2). A field's leader lost one so on 10-26, armed early in a busy turn; the record said
 // "cancelled" and nobody else knew. Refused here, while the agent can still act on it - a dry run included.
 let waiting = 0
-try { waiting = readdirSync(join(root, ".comm", "inbox", agent)).filter((f) => f.endsWith(".json")).length } catch {}
+try { const d = join(root, ".comm", "inbox", agent); if (![d, dirname(d)].some((p) => lstatSync(p).isSymbolicLink())) waiting = readdirSync(d, { withFileTypes: true }).filter((e) => e.name.endsWith(".json") && e.isFile()).length } catch {}   // a link is not mail: it would refuse every relay
 if (waiting) die(`${waiting} message(s) wait for '${agent}' - this turn's Stop hook would hand them over, the turn would resume, and that ` +
 	`cancels a relay: nothing armed.\n  Read them (node .comm/bin/comm.mjs inbox names each file), dismiss them once read ` +
 	`(node .comm/bin/comm.mjs dismiss), then arm again as this turn's last act.`, 5)

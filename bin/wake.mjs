@@ -86,12 +86,35 @@
  *    taken or a turn runs (the usual case: one look, 15 s later), and past `notifyAfterMs` of refusals it tells the owner,
  *    once. `FINDINGS.md#left-in-the-box`, A114.
  */
-import { readFileSync, writeFileSync, appendFileSync, renameSync, readdirSync, mkdirSync, existsSync, statSync, openSync, readSync, closeSync, readlinkSync, linkSync, unlinkSync, realpathSync } from "node:fs"
+import { readFileSync, writeFileSync, appendFileSync, renameSync, readdirSync, mkdirSync, existsSync, statSync, openSync, readSync, closeSync, readlinkSync, linkSync, unlinkSync, realpathSync, lstatSync } from "node:fs"
 import { join, dirname, basename } from "node:path"
 import { tmpdir } from "node:os"
+import { createHash } from "node:crypto"
 import { fileURLToPath } from "node:url"
 import { spawnSync, spawn } from "node:child_process"
 import { loadConfig } from "./comm.mjs"
+
+// a bus whose registry is missing or older than the key: claude only where the config names no program at all
+let programFor = (cfg) => cfg && cfg.program !== undefined ? null : "claude"
+try { programFor = (await import(new URL("session-registry.mjs", import.meta.url).href)).programFor || programFor } catch {}
+
+/**
+ * A "program" nobody can read: the owner is told once for each value written there, as a hook throws wake's words away. A mark is an
+ * EMPTY file named by the value, so it asks no byte of a full disk, and no wake takes away the one another has just made: the wake
+ * whose exclusive create makes it tells. The marks of an agent go when its program is read well again (forgetProgram).
+ */
+const markOf = (root, agent) => join(root, ".comm", "wake", "program", agent)
+const UNREAD_OWNER = `son "program" dans .comm/config.json est illisible (node .comm/bin/config.mjs dit pourquoi)`
+function tellProgram(root, cfg, agent, watcher) {
+	const mark = `${markOf(root, agent)}.${createHash("sha1").update(JSON.stringify(cfg.program)).digest("hex").slice(0, 8)}`
+	// no mark can be made here: a hook's ring tells all the same, a watcher would tell at every one of its looks
+	try { mkdirSync(dirname(mark), { recursive: true }); closeSync(openSync(mark, "wx")) } catch { if (existsSync(mark) || watcher) return }
+	notifyOwner(root, cfg, agent, `${UNREAD_OWNER} : aucune cloche n'est tapée dans sa fenêtre, son courrier attend`)
+}
+function forgetProgram(root, agent) {
+	const of = markOf(root, agent), mine = `${basename(of)}.`
+	try { for (const f of readdirSync(dirname(of))) if (f.startsWith(mine) && /^[0-9a-f]{8}$/.test(f.slice(mine.length))) unlinkSync(join(dirname(of), f)) } catch {}
+}
 
 const ARGV = process.argv.slice(2)
 const has = (f) => ARGV.includes(f)
@@ -443,7 +466,8 @@ function relayHolds(root, agent) {
 	try { names = readdirSync(dir) } catch (e) { return e.code === "ENOENT" ? null : `its inbox cannot be read (${e.code}), so a letter from relay.mjs may wait there` }
 	for (const f of names) {
 		if (!f.endsWith(".json")) continue
-		try { if (JSON.parse(readFileSync(join(dir, f), "utf8")).from === "relay.mjs") return "a letter from relay.mjs waits in its inbox: its relay did not happen, so its handoff is not proved" }
+		const p = join(dir, f)   // a regular file only, as in relay.mjs: a link or a folder is not a letter
+		try { if (lstatSync(p).isFile() && JSON.parse(readFileSync(p, "utf8")).from === "relay.mjs") return "a letter from relay.mjs waits in its inbox: its relay did not happen, so its handoff is not proved" }
 		catch (e) { if (e.code !== "ENOENT") return `a message of its inbox cannot be read (${e.code || e.name}), so it may be a letter from relay.mjs` }
 	}
 	return null
@@ -457,6 +481,8 @@ export function freshDecision(agent, cfg, turn, { now = Date.now(), ageMs = FRES
 		return { clear: false, opted: false, why: "freshRestart in .comm/config.json is not a list of agent names, so nobody is opted in" }
 	if (!list.includes(agent)) return { clear: false, opted: false, why: "not opted in" }
 	const no = (why) => ({ clear: false, opted: true, why })
+	const program = programFor(cfg, agent)
+	if (program !== "claude") return no(program ? `it runs on codex, and a fresh restart is a /clear typed into Claude Code` : `its "program" in .comm/config.json cannot be read`)
 	if (agent === (cfg.leader || "leader") || (cfg.agents && cfg.agents[agent] === "."))
 		return no("a leader is never restarted fresh, whatever freshRestart says")
 	if (!turn || turn.state !== "idle") return no(`its turn reads ${turn ? turn.state : "unread"}, and only an idle session is restarted`)
@@ -1366,6 +1392,16 @@ export function runtimeWaiting(pid) {
 
 export function wakeAgent(root, agent, pid, { dryRun = false, wins, turn = null, cfg = null, lookup = null, sendText = null,
 	allowClear = true, confirmMs = FRESH_CONFIRM_MS, fresh = {}, started = runtimeRecord, waiting = runtimeWaiting, screen = screenAtRest, watcher = false, onTyping = null } = {}) {
+	// ITS PROGRAM: what is typed from here is for Claude Code's box, so another program's window gets no key. Delivery at a turn's end is not this.
+	const program = programFor(cfg, agent)
+	// read well again, claude or codex: the same fault written later is told again. A dry run leaves every file as it was
+	if (program !== null && !dryRun) forgetProgram(root, agent)
+	if (program !== "claude") {
+		if (program === null && !dryRun) tellProgram(root, cfg, agent, watcher)
+		return { agent, pid, sent: false, program: program || "unreadable", ...(program ? {} : { ownerWhy: UNREAD_OWNER }), why: program
+			? `not rung: '${agent}' runs on codex ("program" in .comm/config.json), which is not supported yet, so nothing was typed into its window`
+			: `not rung: '${agent}' has a "program" in .comm/config.json that cannot be read (node .comm/bin/config.mjs says why), so nothing was typed into its window` }
+	}
 	const prev = lastWake(root, agent)
 	// THE QUIET PERIOD GUARDS A RING THAT HAS NOT WORKED YET - not every ring. A recipient that took a turn AFTER the
 	// last ring and is idle again has consumed it: a second message within 120 s was swallowed and nothing ever retried
@@ -1565,6 +1601,8 @@ async function keepTrying(root, agent, lookup) {
 			return end("the bus did not answer, five times")
 		}
 		whoFailed = 0
+		// the key may have been written since this started: read again, that key alone. wakeAgent judges it
+		try { cfg = { ...cfg, program: loadConfig(root).program } } catch {}
 		const a = state.agents && state.agents[agent]
 		if (!a || !a.pending) return end(a && a.pending === null ? `its inbox cannot be read (${a.pendingError}): not rung` : "the mail was taken")   // null is not 0
 		if (!a.pids.length) return end("the session is gone: its mail waits for its next start")
@@ -1572,6 +1610,8 @@ async function keepTrying(root, agent, lookup) {
 		let blocked = false, stalled = false
 		for (const pid of a.pids) {
 			const r = wakeAgent(root, agent, pid, { wins, turn: readTurn(pid, lookup), cfg, lookup, watcher: true })
+			// codex ends the looking. A value nobody can read does not: the key is repaired, and this is what rings then
+			if (r.program === "codex") return end(r.why)
 			if (r.sent && !r.unproved) return end("rung")
 			if (r.busy) return end("it took a turn: its Stop delivers")
 			if (r.notAtRest) blocked = true
@@ -1657,7 +1697,8 @@ async function main() {
 			let looking = false
 			const r = wakeAgent(root, agent, pid, { dryRun: has("--dry-run"), wins, turn: readTurn(pid, lookup), cfg, lookup, allowClear: clearsLeft > 0, onTyping: () => { looking = true; keepLooking() } })
 			if (r.clearTyped) clearsLeft--
-			if ((r.notAtRest || r.ringing) && !looking && !has("--dry-run")) { looking = true; keepLooking() }
+			// (a "program" nobody can read is refused until somebody repairs it, and a repair rings nobody by itself)
+			if ((r.notAtRest || r.ringing || r.program === "unreadable") && !looking && !has("--dry-run")) { looking = true; keepLooking() }
 			results.push(looking ? { ...r, looking } : r)   // `looking`: one was left to look again (relay.mjs reads it, not to start a second)
 		}
 	}
