@@ -44,8 +44,8 @@ heavy runs of theirs go `setsid -f` (never a gate or a `--prove-red`). Ids: `exc
    past the branch: its `git restore --source=` would take that back - MERGE.
 
 **Carried, each still open:** `FINDINGS.md#carried` - B (the registry half of #13 §1), C (tests faster), F (each
-review's named points), the older carried list. Read it before claiming any is done. 🔴 **A33 red TWICE on unchanged bytes**, green on the next run (the 11-24 03h5x close 128/129, its rerun 129/129).
-Its cause: `exchange/ouvert/MOVED-12-27.md`. **Done:** every release in `CHANGELOG.md`.
+review's named points), the older carried list. Read it before claiming any is done.
+**Done:** every release in `CHANGELOG.md`.
 
 🔴 **THE OWNER'S RULE (09-27): no name of his personal projects in this PUBLIC repo** - every field has a codename here,
 the mapping in no repo. The boot report prints REAL directory names: **never copy a `field:` row into a tracked file.** A
