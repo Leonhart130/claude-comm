@@ -109,4 +109,7 @@ impl Host for Standin {
     fn words(&self) -> &'static Words {
         &WORDS
     }
+    fn is_session(&self, name: &[u16]) -> bool {
+        text::eq(name, NAME)
+    }
 }

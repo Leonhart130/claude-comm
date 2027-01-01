@@ -15,10 +15,16 @@ pub mod live;
 pub mod mail;
 pub mod paths;
 pub mod procs;
+pub mod registry;
+pub mod v8sort;
 pub mod time;
 
 pub mod comm;
 pub mod who;
+
+/// The judge's way into what no command line reaches. Never in a released build.
+#[cfg(feature = "standin-host")]
+pub mod probe;
 
 #[cfg(test)]
 mod tests;

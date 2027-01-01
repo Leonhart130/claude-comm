@@ -101,6 +101,11 @@ fn string(s: &str) -> Value {
     Value::Str(text::j(s))
 }
 
+/// `<home>/.claude/sessions`
+pub fn record_dir(home: &[u16]) -> Js {
+    paths::join(&[home, &text::j(".claude"), &text::j("sessions")])
+}
+
 const WORDS: Words = Words { command: "claude", product: "Claude Code", shell: "Bash", fresh: "/clear" };
 
 impl Host for Claude {
@@ -135,5 +140,8 @@ impl Host for Claude {
     }
     fn words(&self) -> &'static Words {
         &WORDS
+    }
+    fn is_session(&self, name: &[u16]) -> bool {
+        text::eq(name, WORDS.command)
     }
 }

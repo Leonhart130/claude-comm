@@ -7,6 +7,7 @@ use std::ffi::OsStr;
 use std::fs::{self, Metadata, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;
 
 const ENOTDIR: i32 = 20;
@@ -114,6 +115,11 @@ pub fn write(p: &[u16], data: &[u16]) -> Result<(), Fail> {
     put(p, data, OpenOptions::new().write(true).create(true).truncate(true))
 }
 
+/// `writeFileSync(p, text, { mode })`: the mode is a new file's, under the umask.
+pub fn write_mode(p: &[u16], data: &[u16], mode: u32) -> Result<(), Fail> {
+    put(p, data, OpenOptions::new().write(true).create(true).truncate(true).mode(mode))
+}
+
 /// `appendFileSync(p, text)`
 pub fn append(p: &[u16], data: &[u16]) -> Result<(), Fail> {
     put(p, data, OpenOptions::new().append(true).create(true))
@@ -130,11 +136,16 @@ pub fn remove(p: &[u16]) -> Result<(), Fail> {
 
 /// `mkdirSync(p, { recursive: true })`: every error names the whole path.
 pub fn mkdirs(p: &[u16]) -> Result<(), Fail> {
+    mkdirs_mode(p, 0o777)
+}
+
+/// The same with `mode`, which every folder it makes gets, under the umask.
+pub fn mkdirs_mode(p: &[u16], mode: u32) -> Result<(), Fail> {
     let whole = os(p);
     let fail = |e: io::Error| failed(&e, "mkdir", Some(p), None);
     let mut todo: Vec<PathBuf> = vec![whole];
     while let Some(next) = todo.pop() {
-        match fs::create_dir(&next) {
+        match fs::DirBuilder::new().mode(mode).create(&next) {
             Ok(()) => {}
             Err(e) if matches!(e.raw_os_error(), Some(1 | 13 | 20 | 28)) || e.raw_os_error().is_none() => return Err(fail(e)),
             Err(e) if e.kind() == io::ErrorKind::NotFound => match next.parent().filter(|d| !d.as_os_str().is_empty()) {

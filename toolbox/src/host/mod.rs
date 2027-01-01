@@ -94,6 +94,8 @@ pub trait Host: Sync {
     /// F11. What the session-start hook writes to be read.
     fn tell(&self, said: &[u16]) -> Option<Js>;
     fn words(&self) -> &'static Words;
+    /// whether a process is one of its sessions, by the base name of its `argv[0]`
+    fn is_session(&self, name: &[u16]) -> bool;
 }
 
 /// Every host of this program. A released build holds one: the stand-in is not even compiled into it
@@ -105,6 +107,21 @@ pub fn all() -> &'static [&'static dyn Host] {
     #[cfg(feature = "standin-host")]
     const ALL: &[&dyn Host] = &[&claude::Claude, &standin::Standin];
     ALL
+}
+
+/// The walk to the session above asks this: a session of any host.
+pub fn is_session(name: &[u16]) -> bool {
+    all().iter().any(|h| h.is_session(name))
+}
+
+/// The programs a config may name for an agent. A name is not a host: only the first has one behind it.
+pub const PROGRAMS: [&str; 2] = ["claude", "codex"];
+/// An agent's program when the config says none.
+pub const DEFAULT_PROGRAM: &str = "claude";
+
+/// Where the first host keeps its own record of each live session, under a home folder.
+pub fn record_dir(home: &[u16]) -> Js {
+    claude::record_dir(home)
 }
 
 /// The host a hook is called by, told by what it received.
