@@ -20441,7 +20441,7 @@ if (how === "hang") { process.on("SIGTERM", () => {}); nap(6_500); if (process.e
 		(armed && Object.values(legs).every(Boolean) ? "" : ` · first row apart: ${JSON.stringify(off[0] ?? "none").slice(0, 300)} · ${good.a.err} ${[good, bad, noNode].map((x) => `${x.a.rows.length}/${x.s.rows.length}`).join()} · ${text(bad.s, 3).slice(0, 200)} | ${text(bad.s, 4).slice(0, 200)}`.replace(/\n/g, "⏎")))
 }
 
-// ── A214, A215 (2027-01-01): the long checks accept a Codex above them ──
+// ── A214, A215, A216 (2027-01-01): the long checks accept a Codex above them ──
 // A214 - `agentPid()` is what launch.mjs places a pane beside, what claim.mjs records as the holder and what --prove-red's guard asks: the claude or codex WINDOW
 // above. Two ways to be wrong are silent: a claim held by `codex app-server` (a service up for days) never ends, and a Claude whose answer moved would split
 // another window. Read on a TABLE of processes (one thing moves between two rows), then on REAL ones through /proc, each stand-in orphaned by `setsid -f` so
@@ -20522,6 +20522,47 @@ if (how === "hang") { process.on("SIGTERM", () => {}); nap(6_500); if (process.e
 		got.every((r) => r.ok),
 		`${got.filter((r) => r.ok).length}/${ROWS.length} rows as wanted (3 witnesses, app-server, the helper; kodex and a .codex folder are nobody; claude and kitty unchanged)` +
 		(got.every((r) => r.ok) ? "" : `, wrong: ${got.filter((r) => !r.ok).map((r) => `${r.name} -> ${JSON.stringify(r.said)}${r.fault ? ` fault ${r.fault}` : ""}`).join("; ")}`))
+}
+
+// A216 - the two tools that ask agentPid(), run as they are under a stand-in Codex orphaned by `setsid -f`: no claude stands above them, whatever runs the suite,
+// so a tool gone back to sessionPid() reddens here under a Claude too (the seven arms that need a session would see it only under a Codex). No window is opened:
+// launch.mjs runs --print against a fake kitten that shows the stand-in in window 77. ONE variable between the two runs: the stand-in's name.
+{
+	const r216 = mkdtempSync(join(tmpdir(), "comm-attack-codexuse-"))
+	atExit(() => { try { rmSync(r216, { recursive: true, force: true }) } catch {} })
+	mkdirSync(join(r216, ".comm", "bin"), { recursive: true }); mkdirSync(join(r216, "db")); mkdirSync(join(r216, "fakebin"))
+	writeFileSync(join(r216, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", db: "db" } }))
+	for (const f of ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "config.mjs", "wake.mjs", "session-registry.mjs", "claim.mjs"])
+		cpSync(join(PKG, "bin", f), join(r216, ".comm", "bin", f))
+	writeFileSync(join(r216, "fakebin", "claude"), "#!/bin/sh\nexit 0\n", { mode: 0o755 })
+	writeFileSync(join(r216, "fakebin", "kitten"), `#!${process.execPath}\nif(process.argv.includes("ls"))process.stdout.write(require("node:fs").readFileSync(${JSON.stringify(join(r216, "tree.json"))},"utf8"))\n`, { mode: 0o755 })
+	const runner = join(r216, "runner.mjs")
+	writeFileSync(runner, `import { spawnSync } from "node:child_process"\nimport { writeFileSync, renameSync, readFileSync } from "node:fs"\n` +
+		`const R = ${JSON.stringify(r216)}, o = process.argv[2], me = process.pid\n` +
+		`const env = { ...process.env, PATH: R + "/fakebin" + ${JSON.stringify(delimiter)} + process.env.PATH }\ndelete env.CLAUDE_COMM_AGENT\n` +
+		`const run = (tool, args) => { const r = spawnSync(process.execPath, [R + "/.comm/bin/" + tool, ...args], { cwd: R, env, argv0: "node", encoding: "utf8", timeout: 20000 }); return { code: r.status, out: r.stdout || "", err: r.stderr || "" } }\n` +
+		`writeFileSync(R + "/tree.json", JSON.stringify([{ id: 1, tabs: [{ id: 7, windows: [{ id: 77, pid: me, foreground_processes: [{ pid: me }], user_vars: {} }] }] }]))\n` +
+		`const port = "port:" + process.argv[3], take = () => run("claim.mjs", ["take", port, "--purpose", "arm", "--root", R])\n` +
+		`const first = take(), again = take()\nlet rec = null\ntry { rec = JSON.parse(run("claim.mjs", ["list", "--json", "--root", R]).out).claims.find((c) => c.resource === port).rec } catch {}\n` +
+		`const print = run("launch.mjs", ["db", "--print", "--model", "sonnet", "--effort", "low", "--prompt", "x"])\n` +
+		`writeFileSync(o + ".tmp", JSON.stringify({ stand: me, first, again, rec, print }))\nrenameSync(o + ".tmp", o)\n`)
+	const under = (name, port) => {
+		const link = join(r216, name), out = join(r216, `${name}.json`)
+		symlinkSync(process.execPath, link)
+		spawnSync("setsid", ["-f", link, runner, out, port], { stdio: "ignore", timeout: 10000 })
+		for (const until = Date.now() + 40000; Date.now() < until && !existsSync(out); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50));
+		try { return JSON.parse(readFileSync(out, "utf8")) } catch { return null }
+	}
+	const cx = under("codex", "4181"), kx = under("kodex", "4182")
+	const held = !!cx && cx.first.code === 0 && cx.rec?.holder === "session" && cx.rec?.pid === cx.stand
+	const mine = !!cx && cx.again.code === 0 && !/HELD by/.test(cx.again.out)
+	const beside = !!cx && cx.print.code === 0 && /"--match",\s*"window_id:77",\s*"--next-to",\s*"id:77"/.test(cx.print.out)
+	const nobody = !!kx && kx.rec?.holder === "self" && kx.rec?.pid !== kx.stand && kx.print.code !== 0 && /REFUSING to split/.test(kx.print.err)
+	check("A216 under a codex with no claude above, launch.mjs splits beside its window and claim.mjs records it as the holder",
+		held && mine && beside && nobody,
+		`claim take -> holder ${cx?.rec?.holder}, the stand-in's own pid=${cx?.rec?.pid === cx?.stand}; a second take by another of its commands is its own=${mine}; launch --print puts the pane beside window 77=${beside}; ` +
+		`control, the same named kodex -> holder ${kx?.rec?.holder}, split refused=${!!kx && /REFUSING to split/.test(kx.print.err)}` +
+		(held && mine && beside && nobody ? "" : ` ${JSON.stringify({ cx, kx }).slice(0, 600)}`))
 }
 
 finish(null)
