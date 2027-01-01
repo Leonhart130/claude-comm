@@ -7,8 +7,9 @@
  *   node rules.mjs --install               installs the programs only, and says where
  * A project is a name under ~/Dev or a path. The list REPLACES the last one: give them all.
  * A rule is a program AND its verb. The bus and the claims only through bus.sh, which walls them in: comm.mjs and claim.mjs themselves
- * follow whatever a window wrote, and outside the sandbox that replaced any file of the owner's. Never git (a commit runs hooks a window can write), never a script under a project (its
- * leader's window can rewrite it), and not config.mjs, which no agent needs outside: they go to Codex's reviewer.
+ * follow whatever a window wrote, and outside the sandbox that replaced any file of the owner's. Never git (a commit runs hooks a
+ * window can write), never a script under a project (its leader's window can rewrite it), and not config.mjs, which no agent needs
+ * outside: they go to Codex's reviewer.
  */
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { spawnSync } from "node:child_process"
