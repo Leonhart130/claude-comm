@@ -48,7 +48,8 @@ file, delete it: it is made again.
 
 Limits of `open.sh`: six agent windows on the machine (the leaders' not counted), 1 500 MB free, never the leader's.
 `close.sh` cannot see what is being typed in a window: a draft is lost. It refuses a window you opened by hand (`/quit` there),
-one that moved to another conversation (`/new`, `/clear`, `/resume`), and whatever it cannot prove.
+one that moved to another conversation (`/new`, `/clear`, `/resume`), one that still runs something started since its opening
+(a build, a long test: it is named; `/stop` there ends it), and whatever it cannot prove.
 
 ## When a letter does not arrive
 
