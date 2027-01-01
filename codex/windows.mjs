@@ -195,21 +195,29 @@ function noCodexBelow(root, dir) {
 		if (realFolder(c) && readdirSync(c).length) no(`✗ ${c} n'est pas vide : Codex y prendrait des réglages à l'ouverture. Je n'ouvre rien : videz-le.`)
 	}
 }
-/** Codex mounts what exists, and leaves empty files behind what does not when a command is cut short. Never a .git: Codex and git would stop at it. */
+const stands = (p) => { try { return !!lstatSync(p) } catch { return false } }
+/**
+ * Made for good before a window opens, in its folder and its temporary one: what Codex protects and does not find, it puts there for the
+ * time of a command, and leaves behind when the command is cut short. Only where nothing stands. Never a .git: Codex and git would stop at it.
+ */
 function prepare(root, dir) {
 	noCodexBelow(root, dir)
-	let excluded = false
-	for (const n of [".agents", ".codex", ".aws", ".tmp"]) {
-		const p = join(dir, n)
-		if (!realFolder(p)) { mkdirSync(p); excluded ||= n === ".tmp" }
+	// These two are refused when they are not real folders: one is where the window may write, the other where it takes settings.
+	for (const n of [".tmp", ".codex"]) realFolder(join(dir, n))
+	const added = []
+	for (const at of [dir, join(dir, ".tmp")]) {
+		if (!stands(at)) mkdirSync(at)
+		for (const n of [".comm", ".claude", ".codex", ".agents", ".aws"]) if (!stands(join(at, n))) mkdirSync(join(at, n))
+		if (!stands(join(at, ".mcp.json"))) { writeFileSync(join(at, ".mcp.json"), '{"mcpServers":{}}\n'); if (at === dir) added.push(".mcp.json") }
 	}
 	const f = git(dir, "--git-path", "info/exclude")
 	if (!f) return
 	const x = resolve(dir, f)
 	let had = ""
 	try { had = readFileSync(x, "utf8") } catch {}
-	if (had.split("\n").includes(".tmp/")) return
-	try { mkdirSync(dirname(x), { recursive: true }); appendFileSync(x, `${had && !had.endsWith("\n") ? "\n" : ""}.tmp/\n`) } catch {}
+	const lines = [".tmp/", ...added].filter((l) => !had.split("\n").includes(l))
+	if (!lines.length) return
+	try { mkdirSync(dirname(x), { recursive: true }); appendFileSync(x, `${had && !had.endsWith("\n") ? "\n" : ""}${lines.join("\n")}\n`) } catch {}
 }
 function modelArgs(cfg, agent) {
 	const c = cfg.codex || {}, e = { ...c["*"], ...(own(c, agent) ? c[agent] : {}) }, out = []
@@ -290,6 +298,7 @@ async function open(project, agent, words) {
 	const cut = budget(root, dir, conf)
 	const bin = codexBin()
 	if (!env.KITTY_LISTEN_ON || !onPath("kitten")) no("✗ Je ne peux pas ouvrir de fenêtre : le leader doit être lancé dans un terminal kitty.")
+	prepare(root, root)
 	prepare(root, dir)
 
 	let first = clean(words || "Lis AGENTS.md, puis HANDOFF.md s'il existe, puis attends le courrier.").slice(0, 1000)
