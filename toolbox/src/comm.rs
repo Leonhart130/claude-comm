@@ -302,7 +302,7 @@ fn send(root: &[u16], cfg: &Config, m: &Send) -> Result<Sent, Fail> {
     msg.put_str("kind", &m.kind);
     msg.put_str("ref", &typed);
     msg.put_str("refPath", &ref_path);
-    msg.put_str("note", &mail::sanitize(m.note.map_or(&[][..], Vec::as_slice)));
+    msg.put_str("note", &mail::sanitize(m.note.map(Vec::as_slice).unwrap_or_default()));
     msg.put_str("ts", &ts);
     msg.put_str("to_state", &text::j(m.to_state));
 
@@ -831,7 +831,7 @@ impl Here<'_> {
         let sent = send(root, cfg, &m)?;
         let (from, to) = (&m.from, &m.to);
         let mut msg = Obj::new();
-        msg.put_str("ref", m.typed.map_or(&[][..], Vec::as_slice));
+        msg.put_str("ref", m.typed.map(Vec::as_slice).unwrap_or_default());
         msg.put_str("refPath", &sent.ref_path);
         msg.put_str("to", to);
         let shown = mail::ref_for_recipient(root, cfg, &msg).unwrap_or_default();
@@ -1137,7 +1137,7 @@ pub fn run(args: &[Js], out: &mut Out) -> i32 {
 
     // AN UNKNOWN FLAG REFUSES; --help ACTS ON NOTHING
     let flags = flags_of(&cmd);
-    if flags.is_some() || config::inherited(args.first().map_or(&[][..], Vec::as_slice)).is_some() {
+    if flags.is_some() || config::inherited(args.first().map(Vec::as_slice).unwrap_or_default()).is_some() {
         if has(rest, "--help") || has(rest, "-h") {
             help(out);
             return 0;

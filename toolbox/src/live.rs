@@ -66,7 +66,7 @@ pub struct Live {
 /// An agent named like what every JavaScript object answers to: the Node bus pushes into that answer and fails.
 fn takes(agent: &[u16], map: &str) -> Result<(), Fail> {
     if config::inherited(agent).is_some() {
-        return Err(Fail::new(text::j(&format!("({map} ||= []).push is not a function"))));
+        return Err(Fail::new(text::j(&format!("{map}.push is not a function"))));
     }
     Ok(())
 }

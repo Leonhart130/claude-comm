@@ -304,7 +304,15 @@ impl Zone {
             return Zone::fixed(None);
         }
         let path = if name.starts_with('/') { name.to_string() } else { format!("/usr/share/zoneinfo/{name}") };
-        read(&path).unwrap_or_else(|| Zone::fixed(rule(name)))
+        // names ICU knows and a system may ship no file for
+        let also = match name {
+            "EST5EDT" => "America/New_York",
+            "CST6CDT" => "America/Chicago",
+            "MST7MDT" => "America/Denver",
+            "PST8PDT" => "America/Los_Angeles",
+            other => other,
+        };
+        read(&path).or_else(|| read(&format!("/usr/share/zoneinfo/{also}"))).unwrap_or_else(|| Zone::fixed(rule(name)))
     }
 
     pub fn here() -> &'static Zone {
@@ -531,7 +539,11 @@ fn es5(s: &mut Scan, c: &mut Composed) -> Option<Option<Token>> {
             c.sign = Some(sign);
             if let Some(hhmm) = s.fixed(4) {
                 s.next();
-                (c.hour, c.minute) = (Some(hhmm / 100), Some(hhmm % 100));
+                let (h, m) = (hhmm / 100, hhmm % 100);
+                if !(0..24).contains(&h) || !(0..60).contains(&m) {
+                    return None;
+                }
+                (c.hour, c.minute) = (Some(h), Some(m));
             } else {
                 c.hour = Some(s.fixed(2).filter(|h| (0..24).contains(h))?);
                 s.next();
