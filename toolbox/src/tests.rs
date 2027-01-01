@@ -191,3 +191,44 @@ fn the_output_cap_counts_both_streams() {
     assert_eq!(shell(script, &["524289", "524288"], 5000).0.error, Some("ENOBUFS"));
     assert_eq!(shell(script, &["524288", "524288"], 5000).0.error, None);
 }
+
+/// An install replaces the program by rename while it runs: `own` then starts what is at the path. Without a replacement
+/// (the control) it starts the program itself. The child is a copy of this test program, and replaces are symlinks to sh.
+#[test]
+fn own_finds_the_program_after_it_is_replaced() {
+    use std::{fs, path::PathBuf};
+    if let Some(dir) = std::env::var_os("TOOLBOX_ARM_OWN") {
+        let dir = PathBuf::from(dir);
+        for _ in 0..500 {
+            if dir.join("go").exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let said = crate::ours::own("zzznone").current_dir(&dir).output();
+        println!("OWN:{}", said.map_or_else(|e| e.to_string(), |o| String::from_utf8_lossy(&o.stdout).replace('\n', " ")));
+        return;
+    }
+    let me = std::env::current_exe().unwrap_or_default();
+    let dir = me.with_file_name(format!("arm-own-{}", std::process::id()));
+    let run = |replaced: bool| {
+        let _ = fs::remove_dir_all(&dir);
+        assert!(fs::create_dir_all(&dir).is_ok() && fs::write(dir.join("zzznone"), "echo new\n").is_ok());
+        let program = dir.join("prog");
+        assert!(fs::hard_link(&me, &program).or_else(|_| fs::copy(&me, &program).map(|_| ())).is_ok());
+        let mut c = std::process::Command::new(&program);
+        c.args(["--exact", "tests::own_finds_the_program_after_it_is_replaced", "--nocapture"]).env("TOOLBOX_ARM_OWN", &dir);
+        let child = c.stdout(std::process::Stdio::piped()).spawn();
+        if replaced {
+            assert!(std::os::unix::fs::symlink("/bin/sh", dir.join("new")).is_ok() && fs::rename(dir.join("new"), &program).is_ok());
+        }
+        assert!(fs::write(dir.join("go"), "").is_ok());
+        let out = child.and_then(|c| c.wait_with_output()).map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+        out.unwrap_or_default()
+    };
+    let after = run(true);
+    assert!(after.contains("OWN:new"), "{after}");
+    let control = run(false);
+    assert!(control.contains("OWN:") && control.contains("running 0 tests"), "{control}");
+    let _ = fs::remove_dir_all(&dir);
+}
