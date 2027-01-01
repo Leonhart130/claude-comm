@@ -51,7 +51,12 @@ if (!-e "$F/no-file") {
 	}
 }
 if ($ENV{FAKE_EXIT}) { select(undef, undef, undef, 0.6); exit 0 }
-sleep 600;
+# its children: a helper it has from its opening, and jobs it starts later, on demand; they end with it
+my @kids;
+sub job { my $p = fork(); if (!$p) { exec 'sleep', $_[0] } push @kids, $p }
+$SIG{TERM} = sub { kill 'TERM', @kids; exit 0 };
+job(612) if -e "$F/helper";
+for (1 .. 6000) { if (-e "$F/spawn") { unlink "$F/spawn"; job(613) } select(undef, undef, undef, 0.1) }
 E
 cat > "$T/bin/kitten" <<'E'
 #!/usr/bin/perl
@@ -335,6 +340,17 @@ section_close() {
 	has "  then it is not open" "$(run $CLOSE "$P" expert)" "expert n'est pas ouvert"
 	as chief "$P" $OPEN "$P" expert >/dev/null
 	has "the leader closes what a chief opened" "$(as leader "$P" $CLOSE "$P" expert)" "✓ expert est fermé"
+	forget; : > "$T/fake/helper"
+	as chief "$P" $OPEN "$P" expert >/dev/null; e=$(pid_of expert)
+	: > "$T/fake/spawn"; i=0; while [ -e "$T/fake/spawn" ] && [ $i -lt 30 ]; do sleep 0.1; i=$((i+1)); done; sleep 0.2
+	r=$(as chief "$P" $CLOSE "$P" expert)
+	has "a job started since the opening: it stays" "$r" "fait encore tourner"
+	has "  and names it" "$r" "« sleep 613 »"
+	hasnt "  not the helper it had at its opening" "$r" "sleep 612"
+	[ -n "$e" ] && kill -0 "$e" 2>/dev/null && pass || fail "  the window lives"
+	pkill -P "$e" -f '^sleep 613$'; sleep 0.2
+	has "  the job done: closed, the helper does not hold it" "$(as chief "$P" $CLOSE "$P" expert)" "✓ expert est fermé"
+	forget
 	by_hand "$P/chief/expert"
 	has "a window opened by hand: never closed" "$(as leader "$P" $CLOSE "$P" expert)" "a été ouverte à la main"
 	for p in $HANDS; do kill "$p" 2>/dev/null; done; forget

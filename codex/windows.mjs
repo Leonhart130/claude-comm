@@ -44,6 +44,20 @@ const stat = (pid) => { try { const s = readFileSync(`/proc/${pid}/stat`, "utf8"
 const startOf = (pid) => stat(pid)?.[19] ?? null
 const alive = (pid, start) => { const s = stat(pid); return !!s && s[19] === String(start) && s[0] !== "Z" }
 const bootMs = () => Number(/^btime (\d+)/m.exec(readFileSync("/proc/stat", "utf8"))?.[1] ?? 0) * 1000
+/** The processes `pid` has started and that still run. */
+function children(pid) {
+	const ids = []
+	try { for (const t of readdirSync(`/proc/${pid}/task`)) ids.push(...readFileSync(`/proc/${pid}/task/${t}/children`, "utf8").split(" ").filter(Boolean)) } catch {}
+	return ids.flatMap((c) => { const s = stat(c); return s && s[0] !== "Z" ? [{ pid: Number(c), start: s[19] }] : [] })
+}
+/** What a process is there for: the commands at the end of its own chain (a job stands behind its sandbox). */
+function running(pid) {
+	const kids = children(pid)
+	if (kids.length) return kids.flatMap((c) => running(c.pid))
+	let cmd = ""
+	try { cmd = clean(readFileSync(`/proc/${pid}/cmdline`, "utf8").replaceAll("\0", " ")) } catch {}
+	return [`« ${cmd.slice(0, 120) || "?"} » (processus ${pid})`]
+}
 /** Every Codex that holds a terminal, so a window: never a service, never a `codex queue` of a bridge. */
 function codexWindows() {
 	const out = []
@@ -387,6 +401,9 @@ async function open(project, agent, words) {
 		}
 		if (e.thread) writeJson(entryFile(dir), e)
 	}
+	// What the window runs of its own once it stands (its helpers): anything else found at the closing is a job left running.
+	e.children = children(pid)
+	writeJson(entryFile(dir), e)
 	say(`✓ ${agent} est ouvert dans une fenêtre réduite (numéro ${window}, ${dir}).`)
 	if (cut.length) say(`  ⚠ Consigne coupée, Codex lit ${conf.max} octets en tout : ${cut.join(", ")}.`)
 	if (!e.thread) say("  ⚠ Sa conversation n'est pas encore visible (la fenêtre attend peut-être une réponse : regardez-la). Réglages non vérifiés, et close.sh ne la fermera pas.")
@@ -432,6 +449,10 @@ async function close(project, agent) {
 		if (turn === "busy") no(`✗ ${agent} travaille encore (son tour n'est pas fini) : il reste ouvert.`)
 		if (turn !== "rest") no(`✗ Rien dans le fichier de la conversation de ${agent} ne dit que son tour est fini : je ne ferme pas.`)
 	}
+	// A job outlives the turn that started it (a build, a long test), and ends with the window.
+	if (!Array.isArray(e.children)) no(`✗ Je ne sais pas ce que la fenêtre de ${agent} faisait tourner à son ouverture : je ne ferme pas. Fermez-la vous-même (/quit).`)
+	const jobs = children(e.pid).filter((c) => !e.children.some((k) => k.pid === c.pid && k.start === c.start))
+	if (jobs.length) no(`✗ ${agent} fait encore tourner, lancé depuis son ouverture : ${jobs.flatMap((c) => running(c.pid)).join(", ")}. Il reste ouvert (dans sa fenêtre, /stop arrête ces tâches).`)
 	if (mail()) no(`✗ Une lettre vient d'arriver pour ${agent} : il reste ouvert.`)
 	if (alive(e.pid, e.start)) process.kill(e.pid, "SIGTERM")
 	for (let i = 0; i < 100 && alive(e.pid, e.start); i++) await sleep(100)
