@@ -221,8 +221,9 @@ const BROKEN = ["", " \n", "{", "{ not json", '{"a":}', '{"a":1,}', "[1,]", "01"
 	'{"agents":{"a":"."},"token":"sk-SECRET" oops}', `{"agents":{},\n"k":"${"s".repeat(60)}" q}`, "x".repeat(40), '{"a":1}\u000b', '"\\', '"\\u1']
 SCENARIOS.push(
 	S("config does not parse: where, in every way V8 words it", { config: null, shows: [/at line 5 column 3\b/, /at line 3 column 1\b/], steps: BROKEN.flatMap((text) => [{ do: (D) => writeFileSync(join(D, ".comm", "config.json"), text) }, ["whoami"]]) }),
-	S("config does not parse: at a hook, and for another folder", { config: '{"agents":{"a":"."},\n"token":"sk-SECRET" oops}', files: { "app/.comm/config.json": '{\n\n  "agents": ]' }, shows: [/at line 2 column 21\b/, /at line 3 column 13\b/],
-		steps: [hook("session-start", {}, { in: "web" }), hook("stop", {}, { in: "web" }), ["whoami", "--agent-root", "app"], ["who"]] }),
+	S("config does not parse: at a hook", { config: '{"agents":{"a":"."},\n"token":"sk-SECRET" oops}', shows: [/FROM THE BUS: [^\n]*at line 2 column 21\. No mail/],
+		steps: [hook("session-start", {}, { in: "web" }), hook("stop", {}, { in: "web" }), ["who"]] }),
+	S("config does not parse: another folder's, asked for", { files: { "app/.comm/config.json": '{\n\n  "agents": ]' }, shows: [/app\/\.comm\/config\.json cannot be used: it is not valid JSON at line 3 column 13\b/], steps: [["whoami", "--agent-root", "app"]] }),
 	S("the ring with no TOOLBOX_BIN names the installed wake.mjs", { sessions: [{ in: "app", record: idle }], steps: [send("app")], port: { env: { TOOLBOX_BIN: null } },
 		theirs: (t, D) => t.split(join(PKG, "bin", "wake.mjs")).join(join(D, ".comm", "bin", "wake.mjs")), shows: [/ring now: node "[^"]*\/p\/\.comm\/bin\/wake\.mjs" --root /] }),
 	S("a folder that is gone: every verb that needs it says so", { files: noted(1), shows: [/(?:process\.cwd failed[^]*?){12}/],
@@ -332,10 +333,10 @@ function brokenConfigs(seed, n) {
 }
 const positions = {
 	name: "1500 broken configs: the line and the column the program says are V8's",
-	play(bin, { D }) {
+	play(bin, { D }, seed = 20270101, n = 1500) {
 		mkdirSync(join(D, ".comm"), { recursive: true })
 		const file = join(D, ".comm", "config.json"), faults = []
-		for (const [i, bytes] of brokenConfigs(20270101, 1500).entries()) {
+		for (const [i, bytes] of brokenConfigs(seed, n).entries()) {
 			writeFileSync(file, bytes)
 			const text = bytes.toString("utf8"), fault = jsonFault(text), said = spawnSync(bin, ["comm", "whoami"], { cwd: D, env: { PATH: "/usr/bin:/bin" }, timeout: 15_000 })
 			// the judge's own rule for a line and a column, wherever V8 says them itself
