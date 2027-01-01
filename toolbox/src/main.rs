@@ -35,6 +35,7 @@ fn main() {
             2
         }
     };
-    out.flush();
-    std::process::exit(code);
+    // an answer cut short is no success; a hook has said its own and exits 0 whatever happens
+    let cut = !out.flush() && code == 0 && word(1) != "hook";
+    std::process::exit(if cut { 1 } else { code });
 }

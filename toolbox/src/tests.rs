@@ -84,3 +84,37 @@ fn a_repeated_hour_is_the_earlier_and_a_skipped_one_is_passed() {
     // 2027-03-14 02:30 does not happen: read at the offset before the change
     assert_eq!(zone.utc_of(1_804_991_400), 1_804_991_400 + 5 * 3600);
 }
+
+/// A stream that takes three bytes, says "not now" twice, then goes on; `never` takes nothing at all.
+struct Slow {
+    got: Vec<u8>,
+    turn: usize,
+    never: bool,
+}
+impl std::io::Write for Slow {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.turn += 1;
+        if self.never || self.turn % 3 != 0 {
+            return Err(std::io::ErrorKind::WouldBlock.into());
+        }
+        let n = b.len().min(3);
+        self.got.extend_from_slice(&b[..n]);
+        Ok(n)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_reader_that_says_not_now_is_waited_for_and_only_so_long() {
+    let far = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut slow = Slow { got: Vec::new(), turn: 0, never: false };
+    assert_eq!(crate::say(&mut slow, b"all of these bytes", far), Ok(()));
+    assert_eq!(slow.got, b"all of these bytes");
+    let patience = std::time::Duration::from_millis(60);
+    let mut never = Slow { got: Vec::new(), turn: 0, never: true };
+    let from = std::time::Instant::now();
+    assert_eq!(crate::say(&mut never, b"none", from + patience), Err(0));
+    assert!(from.elapsed() >= patience);
+}
