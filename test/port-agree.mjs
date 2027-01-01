@@ -7,6 +7,7 @@
  *   node test/port-agree.mjs                          every tool: its scenarios, its controls, then the source's gates
  *   node test/port-agree.mjs --tool <name>            that tool alone (comm, ...: one file each in test/port/)
  *   node test/port-agree.mjs --only <text>            the scenarios whose name holds <text>
+ *   node test/port-agree.mjs ... --say                with each, the first line Node answered at each step
  *   node test/port-agree.mjs --coverage               each block of the tool's Node source that no scenario ran (Node alone)
  *   node test/port-agree.mjs --many <n> --seed <s>    n projects and command lists mixed from the same pieces (--tool: comm)
  *   node test/port-agree.mjs --mutants <file.json>    builds each mutant of toolbox/ and says whether its case reddens (compiles)
@@ -20,7 +21,7 @@
 import { readFileSync, readdirSync, existsSync, realpathSync } from "node:fs"
 import { join } from "node:path"
 import { pathToFileURL, fileURLToPath } from "node:url"
-import { PKG, CRATE, binaryIn, printOf, build, playScenarios, playCoverage, playControls, playStandin, playMany, playMutants, sourceFaults, sourceControls, crate, unbuilt } from "./port/core.mjs"
+import { PKG, CRATE, binaryIn, printOf, build, playScenarios, playCoverage, playControls, playStandin, playMany, playMutants, sourceFaults, sourceControls, crate, unbuilt, probes } from "./port/core.mjs"
 
 /** Every file of test/port/ that exports `tool`, in the order of their names. */
 async function toolsOf() {
@@ -63,6 +64,13 @@ if (isEntry) {
 	const bin = opt("--bin") ?? binaryIn()
 	const why = opt("--bin") ? (existsSync(bin) ? null : `no binary at ${bin}`) : unbuilt(bin)
 	if (why) { console.log(why); process.exit(2) }
+	// the build with the stand-in host and the probe verb: probe steps and the stand-in scenarios play it
+	const standin = opt("--standin") ?? binaryIn(CRATE, "target/standin")
+	const stale = opt("--standin") ? null : unbuilt(standin, `${printOf()}+standin`)
+	if (stale && tools.some((t) => t.standin || probes(t.scenarios) || t.mixed)) {
+		const r = build(CRATE, "pipe", { target: "target/standin", features: ["standin-host"] })
+		if (r.status !== 0) { console.log(`✗ the test build does not build:\n${r.stderr}`); process.exit(1) }
+	}
 	if (argv.includes("--many")) {
 		const tool = all.find((t) => t.word === (named ?? "comm"))
 		if (!tool.mixed) { console.log(`'${tool.word}' has no random mix`); process.exit(2) }
@@ -77,7 +85,13 @@ if (isEntry) {
 		const list = only ? tool.scenarios.filter((s) => s.name.includes(only)) : tool.scenarios
 		if (!list.length) continue
 		let said = ""
-		const rows = playScenarios(bin, tool, list, (sc, node) => { said += node.out.filter((p) => p.kind !== "exit").map((p) => Buffer.from(p.body, "latin1").toString("utf8")).join("\n") })
+		const rows = playScenarios(bin, tool, list, (sc, node) => {
+			const words = (p) => Buffer.from(p.body, "latin1").toString("utf8")
+			said += node.out.filter((p) => p.kind !== "exit").map(words).join("\n")
+			if (!argv.includes("--say")) return
+			console.log(`· ${sc.name}`)
+			for (let i = 0; i < node.out.length; i += 3) console.log(`    ${node.out[i].name.replace(/ exit$/, "")} → ${node.out[i].body}: ${(words(node.out[i + 1]) || words(node.out[i + 2])).split("\n")[0].slice(0, 170)}`)
+		}, standin)
 		played += rows.length
 		let differ = 0
 		for (const r of rows.filter((r) => r.faults.length)) { differ++; console.log(`✗ ${r.name}\n    ${r.faults.slice(0, 5).join("\n    ")}${r.faults.length > 5 ? `\n    … ${r.faults.length - 5} more` : ""}`) }
@@ -97,12 +111,6 @@ if (isEntry) {
 		for (const f of src) console.log(`✗ source: ${f}`)
 		faults += src.length
 		for (const c of sourceControls()) { if (!c.ok) faults++; console.log(`${c.ok ? "✓" : "✗"} control: ${c.name} planted in the source is red`) }
-		const standin = opt("--standin") ?? binaryIn(CRATE, "target/standin")
-		const no = opt("--standin") ? null : unbuilt(standin, `${printOf()}+standin`)
-		if (no && tools.some((t) => t.standin)) {
-			const r = build(CRATE, "pipe", { target: "target/standin", features: ["standin-host"] })
-			if (r.status !== 0) { console.log(`✗ the stand-in host does not build:\n${r.stderr}`); faults++ }
-		}
 		if (existsSync(standin)) for (const tool of tools) for (const r of playStandin(standin, tool)) { if (r.faults.length) faults++; console.log(`${r.faults.length ? "✗" : "✓"} stand-in host: ${r.name}${r.faults.length ? `\n    ${r.faults.join("\n    ")}` : ""}`) }
 	}
 	process.exit(faults ? 1 : played ? 0 : 2)
