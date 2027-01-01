@@ -15,7 +15,8 @@
  * WHICH CONVERSATION (after a /clear a bell to the OLD one runs a turn no window shows): the one writer's lock a window's PROCESS
  *   holds, sub-agents' apart. Two or more: it is moving (/clear, /cd, /new, /resume), nothing is given until one is left. One with no file
  *   yet: no turn yet, the mail waits; after 10 min somebody is told. Windows of the agent's folder first, else (a leader that is a Claude
- *   only) of the leader's, the last written. A window open and no conversation of ours held at all: after 10 min, told once a day.
+ *   only) of the leader's, the last written. In a team on codex, a window that DECLARES the agent (CLAUDE_COMM_AGENT, as ours are opened)
+ *   goes first, and two that stand equal are not chosen between: the letter is held, and it is told. A window open and no conversation of ours held at all: after 10 min, told once a day.
  *   WHOSE FOLDER is the bus's own rule (`whoami`): the deepest agent folder that holds it; the project's root holds the root ITSELF alone,
  *   so a window in a sub-folder that belongs to nobody is nobody's. Leader on codex, a window is the agent's only if its process stands in a
  *   folder of the agent, the nearest bus from there is this project's and it declares no other agent (CLAUDE_COMM_AGENT).
@@ -181,6 +182,7 @@ const send = (file, note, to = LEADER) => run(process.execPath, [COMM, "send", t
 /** What the owner reads when the LEADER is stuck, by the reason (the first part of a notice's key). */
 const OWNED = {
 	closed: "La fenêtre Codex du responsable est fermée et un message l'attend depuis plus de 10 minutes. Rouvrez-la : le message y arrivera tout seul, rien n'est perdu.",
+	two: "Deux fenêtres Codex au moins sont ouvertes pour le responsable : le programme ne sait pas laquelle est la sienne et n'y met rien. Fermez celle qui est de trop ; le message suivra tout seul.",
 	noturn: "La fenêtre Codex du responsable est ouverte mais n'a encore rien fait, et un message l'attend. Écrivez-lui une phrase (par exemple « bonjour ») : le message suivra.",
 	none: "Une fenêtre Codex du responsable est ouverte mais le programme n'y trouve aucune conversation, et un message l'attend. Écrivez-lui une phrase (par exemple « bonjour ») : le message suivra.",
 	moving: "La fenêtre Codex du responsable tient plusieurs conversations à la fois : le programme ne sait pas laquelle est à l'écran et n'y met rien. Fermez-la puis rouvrez-la.",
@@ -375,9 +377,17 @@ function look() {
 		windows.set(pid, w)
 	}
 	const mine = [...files.values()].map((l) => l[0]).filter((c) => headOf(c.f)?.rank)
-	const top = Math.max(0, ...[...windows.values()].map((w) => w.rank)), best = [...windows.values()].filter((w) => top && w.rank === top)
+	const top = Math.max(0, ...[...windows.values()].map((w) => w.rank))
+	let best = [...windows.values()].filter((w) => top && w.rank === top), twins = null
+	// B3: in a team, the window that declares the agent goes first; two that stand equal are nobody's pick (never "the last written": the
+	// owner's own question at the root is the last written)
+	if (PROGRAM === "codex") {
+		const declared = best.filter((w) => !served(w.pid) && declaredOf(w.pid) === AGENT)
+		if (declared.length) best = declared
+		if (best.length > 1) { twins = best; best = [] }
+	}
 	const there = best.filter((w) => w.ids.length === 1 && w.conv).map((w) => w.conv).sort((a, b) => b.m - a.m)
-	return { held, files, windows, mine, there, moving: best.find((w) => w.ids.length > 1), fresh: best.find((w) => w.ids.length === 1 && !w.conv) }
+	return { held, files, windows, mine, there, twins, moving: best.find((w) => w.ids.length > 1), fresh: best.find((w) => w.ids.length === 1 && !w.conv) }
 }
 
 const turnsOf = new Map(), chunk = Buffer.alloc(1 << 22)
@@ -588,6 +598,12 @@ const waitingSince = (mail, open) => [...mail.map((n) => { try { return statSync
 /** No conversation to give to: why, and after 10 min of waiting somebody is told. */
 function waiting(T, mail, open) {
 	const since = waitingSince(mail, open.filter((o) => !o.queuedAt))
+	if (T.twins) {
+		ended("none")
+		say(`⏸ mail for ${AGENT} waits: ${T.twins.length} windows stand equal for it (processes ${T.twins.map((w) => w.pid).join(", ")})`)
+		return long("two", since) && notice(`two:${T.twins.map((w) => w.pid).sort().join("+")}`, `Deux fenêtres Codex au moins sont ouvertes pour ${AGENT} et ton message attend depuis plus de 10 minutes : rien ne dit laquelle est la sienne, je ne donne rien. Fermer celle qui est de trop.`)
+	}
+	ended("two")
 	const w = T.moving || T.fresh
 	if (!w) { say(`⏸ mail for ${AGENT} waits: no open conversation of this project`); return long("none", since) && notice(`none:${stamp().slice(0, 10)}`, `Une fenêtre Codex est ouverte, mais aucune conversation de ${AGENT} n'a encore eu de tour : ton message attend depuis plus de 10 minutes.`) }
 	ended("none")
@@ -630,7 +646,7 @@ function toCodex() {
 	arrived(T)
 	failures(T.mine)
 	let open = st.out.filter((o) => !o.seenAt)
-	if (!mail.length && !open.length) return ended("none", "closed")
+	if (!mail.length && !open.length) return ended("none", "closed", "two")
 	paused(T, open)
 	const last = (o) => T.files.get(o.gave?.at(-1)?.id)?.[0]   // the conversation that was given it last, if one still holds it
 	const gone = (o) => { const c = last(o); return c && !flying(o, c) }
@@ -653,7 +669,7 @@ function toCodex() {
 	ended("closed")
 	const t = T.there[0]
 	if (!t) return waiting(T, mail, open)
-	ended("none")
+	ended("none", "two")
 	if (held()) return say(`⏸ mail for ${AGENT} waits: its last turn ended in an error`)
 	for (const o of open) {   // never queued; or the conversation that had it is closed, and it was not seen there; or the window had left it
 		const had = (o.gave || []).map((g) => g.id)

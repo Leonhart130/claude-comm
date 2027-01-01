@@ -57,7 +57,7 @@ serve() { SRV=app-server; hold "$@"; SRV=; }
 # messages in the leader's inbox that hold these words; `sent <name>`: those that point at that file of the outbox
 inl() { cat "$PJ"/.comm/inbox/leader/*.json 2>/dev/null | grep -c -- "$1"; }
 sent() { inl "\"ref\": \"vers-claude/$1"; }
-waited() { for wf in "$PJ"/.comm/inbox/*/*.json; do [ -e "$wf" ] && touch -d '11 minutes ago' "$wf"; done; node -e 'const fs=require("fs"),dir=process.argv[1];for(const n of fs.readdirSync(dir))if(n.endsWith(".json")&&n!=="owner.json"){const f=dir+"/"+n,s=JSON.parse(fs.readFileSync(f));for(const k of["none","closed"])if(s[k])s[k]-=660000;fs.writeFileSync(f,JSON.stringify(s))}' "$PJ/.comm/bridge" 2> /dev/null; true; }
+waited() { for wf in "$PJ"/.comm/inbox/*/*.json; do [ -e "$wf" ] && touch -d '11 minutes ago' "$wf"; done; node -e 'const fs=require("fs"),dir=process.argv[1];for(const n of fs.readdirSync(dir))if(n.endsWith(".json")&&n!=="owner.json"){const f=dir+"/"+n,s=JSON.parse(fs.readFileSync(f));for(const k of["none","closed","two"])if(s[k])s[k]-=660000;fs.writeFileSync(f,JSON.stringify(s))}' "$PJ/.comm/bridge" 2> /dev/null; true; }
 nq() { if [ -e "$d/q/$1" ]; then grep -c pont- "$d/q/$1"; else echo 0; fi; }
 age() { node -e 'const f=process.argv[1],fs=require("fs"),s=JSON.parse(fs.readFileSync(f));for(const o of s.out){if(o.triedAt)o.triedAt-=+process.argv[2];if(o.queuedAt)o.queuedAt-=+process.argv[2];o.at=new Date(Date.parse(o.at)-process.argv[2]).toISOString()}fs.writeFileSync(f,JSON.stringify(s))' "$PJ/.comm/bridge/${AG:-gpt}.json" "${1:-31000}"; }   # AG: another agent's state
 box() { ls "$PJ/.comm/inbox/$1" 2>/dev/null | grep -c json; }
@@ -866,9 +866,22 @@ ev $L0 turn_aborted 3700; br leader; [ "$(told "attend depuis plus d'une heure")
 ev $L0 task_started 120; ev $L0 task_complete 100; br leader; [ "$(told "jamais arrivé dans")" = 1 ] && grep -q "n'est jamais arrivée" "q/$L0"; ok $? "B1: lost the same day: its own reason, told and said"
 }
 
+twin() {
+newteam "B3: a second window at the root, opened by hand"; windows; conv $X "$PJ"; touch -d '5 minutes ago' "$(S $L0)"; at side "$PJ" $X
+post chief leader RAPPORT; br leader; [ "$(nq $L0)" = 0 ] && [ "$(nq $X)" = 0 ] && [ "$(box leader)" = 1 ]; ok $? "B3: two windows that declare nothing: held, though one wrote last"
+[ "$(told .)" = 0 ]; ok $? "not told at once"; waited; br leader; br leader; [ "$(told 'Deux fenêtres')" = 1 ] && [ "$(nq $L0)$(nq $X)" = 00 ]; ok $? "B3: ten minutes: the owner is told"
+shut wl; export CLAUDE_COMM_AGENT=leader; at wl "$PJ" $L0; unset CLAUDE_COMM_AGENT; br leader; [ "$(nq $L0)" = 1 ] && [ "$(nq $X)" = 0 ]; ok $? "B3: the one that declares the leader goes first, though the other wrote last"
+}
+twin2() {
+newteam "B3: two windows of one chief, both declaring it"; windows; conv $X "$PJ/chief"; shut wc; export CLAUDE_COMM_AGENT=chief; at wc "$PJ/chief" $CH; at side "$PJ/chief" $X; unset CLAUDE_COMM_AGENT
+post . chief ORDRE; br chief; [ "$(nq $CH)$(nq $X)" = 00 ] && [ "$(box chief)" = 1 ]; ok $? "B3: two that declare it stand equal: held"
+waited; br chief; br chief; [ "$(inl 'Deux fenêtres')" = 1 ]; ok $? "B3: ten minutes: the leader is told"
+shut side; br chief; [ "$(nq $CH)" = 1 ]; ok $? "control: one closed: given"
+}
+
 if [ -n "$1" ]; then "$1"; exit $f; fi
 export BRIDGE START V3 V4 V42 BRIDGE_T="$T"; me=$H/$(basename -- "$0")
-all='s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 k1 k4 k4b k5 k6 k8 k9 k10 k12 k13 k13b k15 k18 k19 k20 k21 g1 g1b g2 g2b g3 g3b g3c e1 e2 r1 i1 i2 i3 i4 i5 v3 kin kring kwin kstate kcount kpiece kslow kpause s14b q1 q2 q4 q5 d1 d2 d3 d4 kname krec g3d onewin ownproc again resend noturn noturn2 nobox quote quote2 aA aB aC aD aG twoours sub sub2 link names unread t1 t2 t3 t4 t4b t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 opening opening2 twoforeign ownerfold ourlock box000 v4 v42 pause pause2 said_paths many found lost longturn'
+all='s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 k1 k4 k4b k5 k6 k8 k9 k10 k12 k13 k13b k15 k18 k19 k20 k21 g1 g1b g2 g2b g3 g3b g3c e1 e2 r1 i1 i2 i3 i4 i5 v3 kin kring kwin kstate kcount kpiece kslow kpause s14b q1 q2 q4 q5 d1 d2 d3 d4 kname krec g3d onewin ownproc again resend noturn noturn2 nobox quote quote2 aA aB aC aD aG twoours sub sub2 link names unread t1 t2 t3 t4 t4b t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 opening opening2 twoforeign ownerfold ourlock box000 v4 v42 pause pause2 said_paths many found lost longturn twin twin2'
 printf '%s\n' $all | xargs -P 4 -I@ sh -c 'sh "$1" @ > "$2/@.out" 2>&1; echo $? > "$2/@.exit"' sh "$me" "$T"
 for s in $all; do cat "$T/$s.out"; [ "$(cat "$T/$s.exit")" = 0 ] || f=1; done
 k=$(cat "$T"/*.out | grep -c '^  SKIP'); echo; [ $f = 0 ] && echo "ALL OK$([ "$k" = 0 ] || echo " ($k SKIPPED)")" || echo "SOME FAILED"; exit $f
