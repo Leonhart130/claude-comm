@@ -218,7 +218,7 @@ section_open() {
 	is "  no window" "$(launches)" 0
 	printf '{"projects":["%s"]}\n' "$P" > "$share/projects.json"
 	has "  (control) listed: opened" "$(as chief "$P" sh "$c/open.sh" "$P" expert)" "✓ expert est ouvert"
-	rm -rf "$share"
+	rm -rf "${T:?}/home/.local"
 }
 
 section_profile() {
@@ -634,7 +634,7 @@ section_bus() {
 	rm "$P/chief/expert/.git"; git -C "$P/chief/expert" init -q
 	has "  (control) a real one: opened, and written" "$(as chief "$P" $OPEN "$P" expert)" "✓ expert est ouvert"
 	has "    the list holds .tmp/" "$(cat "$P/chief/expert/.git/info/exclude")" ".tmp/"
-	rm -rf "${share:?}"
+	rm -rf "${T:?}/home/.local"
 }
 
 section_rules() {
