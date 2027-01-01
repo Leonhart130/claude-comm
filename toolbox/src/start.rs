@@ -9,11 +9,10 @@ use crate::js;
 use crate::registry::{self, object, said, Entry};
 use crate::relay_due;
 use crate::text::{self, Js};
-use crate::{config, files, ours, paths, time, Fail};
+use crate::{config, files, ours, paths, team, time, Fail};
 use std::time::Duration;
 
 /// What `whoami`'s neighbour, `team`, is waited for.
-const TEAM_LIMIT: Duration = Duration::from_secs(5);
 const GIT_LIMIT: Duration = Duration::from_secs(5);
 // ONE BOUND FOR WHAT A RELEASE NOTE HANDS AN AGENT, and one for every other notice (install.mjs). The one string the model
 // is handed has its host's own.
@@ -96,14 +95,15 @@ fn under(root: &[u16], parts: &[&str]) -> Js {
 
 // ── the introduction ────────────────────────────────────────────────────────────────────────────────────────────────
 
-/// What `team` says of the teams, this agent's place in them and the config's faults.
-///
-/// P3: THIS BECOMES A FUNCTION CALL (`team` of P3's library, not there yet at this commit): until then `team.mjs` is started,
-/// as the stub starts it.
+/// What the stub read of `team.mjs --agent-root`, as a call of the library: nothing where it reads nothing, no `team.mjs`
+/// beside the bus among that.
 fn team_line(here: &Here) -> Js {
-    let args = [units("--agent-root"), here.agent_root.clone()];
-    let args: Vec<&[u16]> = args.iter().map(Vec::as_slice).collect();
-    ours::answer(&here.tool("team.mjs"), &args, &here.agent_root, TEAM_LIMIT).map_or_else(Js::new, |said| text::trim(&said))
+    if !files::stat(&here.tool("team.mjs")).is_ok_and(|m| m.is_file()) {
+        return Js::new();
+    }
+    // as it crossed a pipe: a half pair is U+FFFD
+    let said = text::join(&team::yours_at(&here.agent_root), "\n");
+    text::trim(&text::j(&text::lossy(&said)))
 }
 
 /// THE BUS INTRODUCES ITSELF at every start. None where the stub's block throws: no introduction.

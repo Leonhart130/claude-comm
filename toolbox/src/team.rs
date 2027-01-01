@@ -659,13 +659,34 @@ fn command(args: &[Js], out: &mut Out) -> Result<i32, Fail> {
     let folder = files::stat(&at).is_ok_and(|m| m.is_dir());
     let me = folder.then(|| config::whoami(&root, &cfg, &at, config::declared_agent().as_deref())).flatten();
     let me = me.map_or_else(Js::new, |n| text::trim(&text::j(&text::lossy(&n))));
-    let line = role_of(&cfg, &me)?;
-    if !line.is_empty() {
+    for line in yours(&cfg, &me)? {
         out.line(&line);
     }
-    let bad: Vec<Js> = rules::all_faults(&cfg, None).into_iter().map(|f| f.says).collect();
-    if !bad.is_empty() {
-        out.line(&cat!["⚠ .comm/config.json: ", text::join(&bad, "; ")]);
-    }
     Ok(0)
+}
+
+/// The lines of `team` with no flag, for the agent `me`: its role, and what is wrong with the config.
+fn yours(cfg: &Config, me: &[u16]) -> Result<Vec<Js>, Fail> {
+    let mut lines = Vec::new();
+    let line = role_of(cfg, me)?;
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    let bad: Vec<Js> = rules::all_faults(cfg, None).into_iter().map(|f| f.says).collect();
+    if !bad.is_empty() {
+        lines.push(cat!["⚠ .comm/config.json: ", text::join(&bad, "; ")]);
+    }
+    Ok(lines)
+}
+
+/// What `team --agent-root <dir>` prints when it ends well: no line where there is no project, no config it can load, or
+/// where it would end badly.
+pub fn yours_at(dir: &[u16]) -> Vec<Js> {
+    let at = config::resolve(&[dir]);
+    let Some(root) = config::find_root(&at) else { return Vec::new() };
+    let Ok(cfg) = config::load(&root) else { return Vec::new() };
+    let folder = files::stat(&at).is_ok_and(|m| m.is_dir());
+    let me = folder.then(|| config::whoami(&root, &cfg, &at, config::declared_agent().as_deref())).flatten();
+    let me = me.map_or_else(Js::new, |n| text::trim(&text::j(&text::lossy(&n))));
+    yours(&cfg, &me).unwrap_or_default()
 }

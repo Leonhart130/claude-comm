@@ -148,4 +148,4 @@ const received = (t) => t.replace(/(must be of type string)\. Received [^"\\]*(?
 // ── what only this tool smooths: a writer's own number in the name of its file written beside ────────────────────────
 const smooth = (t) => received(t.replace(/(\.json\.)\d+(\.tmp)/g, "$1<N>$2"))
 
-export const tool = { word: "usage", script: "usage.mjs", smooth, coverControl: "check: past, told once a window", scenarios: SCENARIOS, controls: CONTROLS, mixed }
+export const tool = { word: "usage", script: "usage.mjs", fewIds: true, smooth, coverControl: "check: past, told once a window", scenarios: SCENARIOS, controls: CONTROLS, mixed }

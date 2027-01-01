@@ -1,8 +1,7 @@
 //! The programs the hooks start: a tool of ours that is still in Node, and `git`. And a function call that keeps the time
 //! limit the process it replaces had.
 
-use crate::text::Js;
-use crate::files;
+use crate::{files, procs};
 use std::io::{ErrorKind, Read};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
@@ -17,38 +16,44 @@ fn tool(script: &[u16], args: &[&[u16]]) -> Command {
     c
 }
 
-/// Wait for a child until `until`; past it, kill it. None: it was killed, or cannot be waited for.
-fn wait_until(child: &mut Child, until: Instant) -> Option<std::process::ExitStatus> {
+/// Wait for a child until `until`; past it, TERM and wait for it to end, as `spawnSync` does with its `timeout`. Its
+/// status, when it could be had, and whether the limit passed.
+fn wait_until(child: &mut Child, until: Instant) -> (Option<std::process::ExitStatus>, bool) {
     let mut step = Duration::from_micros(200);
     loop {
         match child.try_wait() {
-            Ok(Some(status)) => return Some(status),
+            Ok(Some(status)) => return (Some(status), false),
             Ok(None) if Instant::now() < until => {
                 std::thread::sleep(step);
                 step = (step * 2).min(Duration::from_millis(5));
             }
             _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
+                procs::terminate(child.id());
+                return (child.wait().ok(), true);
             }
         }
     }
 }
 
-/// `spawnSync(node, [script, ...args], { timeout, stdio: "ignore" }).status === 0`
+/// `spawnSync(node, [script, ...args], { timeout, stdio: "ignore" }).status === 0`: a tool that ends well when asked to
+/// ended well, limit or not.
 pub fn quiet(script: &[u16], args: &[&[u16]], limit: Duration) -> bool {
     let mut c = tool(script, args);
     c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     let Ok(mut child) = c.spawn() else { return false };
-    wait_until(&mut child, Instant::now() + limit).is_some_and(|s| s.success())
+    wait_until(&mut child, Instant::now() + limit).0.is_some_and(|s| s.success())
 }
 
-/// `spawn(node, [script, ...args], { detached: true, stdio: "ignore" }).unref()`: it outlives the hook, in its own process group.
+/// `spawn(node, [script, ...args], { detached: true, stdio: "ignore" }).unref()`: it outlives the hook, in a session of
+/// its own, through `setsid` (the pid is the same). Where that is not there: its own process group.
 pub fn detached(script: &[u16], args: &[&[u16]]) {
-    let mut c = tool(script, args);
-    c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
-    let _ = c.spawn();
+    let node = tool(script, args);
+    let mut apart = Command::new("setsid");
+    apart.arg(node.get_program()).args(node.get_args()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    if apart.spawn().is_err() {
+        let mut grouped = tool(script, args);
+        let _ = grouped.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0).spawn();
+    }
 }
 
 /// What a command that was waited for gave: `spawnSync`'s `status`, `error` and `stdout`.
@@ -109,10 +114,10 @@ fn run(mut c: Command, program: &str, cwd: &[u16], limit: Duration) -> Ran {
         }
     }
     if error.is_some() {
-        let _ = child.kill();
+        procs::terminate(child.id());
     }
-    let status = wait_until(&mut child, until);
-    if status.is_none() && error.is_none() {
+    let (status, late) = wait_until(&mut child, until);
+    if late && error.is_none() {
         error = failed("ETIMEDOUT");
     }
     Ran { status: status.and_then(|s| s.code()).filter(|_| error.is_none()), error, stdout }
@@ -123,13 +128,6 @@ pub fn git(args: &[&str], cwd: &[u16], limit: Duration) -> Ran {
     let mut c = Command::new("git");
     c.args(args);
     run(c, "git", cwd, limit)
-}
-
-/// A tool of ours whose answer is read: `spawnSync(node, [script, ...args], { cwd, encoding, timeout })`, its stdout when it
-/// ended well.
-pub fn answer(script: &[u16], args: &[&[u16]], cwd: &[u16], limit: Duration) -> Option<Js> {
-    let r = run(tool(script, args), "node", cwd, limit);
-    (r.status == Some(0)).then(|| crate::text::from_bytes(&r.stdout))
 }
 
 /// A call that was a process with a time limit: on its own thread, waited for that long. None: no answer in time, and the

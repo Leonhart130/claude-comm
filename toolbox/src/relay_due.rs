@@ -276,7 +276,7 @@ pub fn run(args: &[Js], out: &mut Out) -> i32 {
         Ok(both) => both,
         // Node dies with its stack
         Err(e) => {
-            out.error(&e.msg);
+            out.error(&js::uncaught(&e.msg));
             return 1;
         }
     };

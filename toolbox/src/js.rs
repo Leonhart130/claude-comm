@@ -73,6 +73,16 @@ pub fn includes(s: &[u16], what: &[u16]) -> bool {
     what.is_empty() || s.windows(what.len()).any(|w| w == what) // no panic: an empty one is answered before
 }
 
+/// What Node prints of an error nobody catches: the error's own line, with the kind JavaScript gives these two.
+pub fn uncaught(msg: &[u16]) -> Js {
+    let kind = match text::lossy(msg).as_str() {
+        "Maximum call stack size exceeded" => "RangeError: ",
+        "Cannot convert object to primitive value" => "TypeError: ",
+        _ => "",
+    };
+    cat![kind, msg]
+}
+
 /// `JSON.stringify(v)`, or what JavaScript throws.
 pub fn stringify(v: &Value, indent: usize) -> Result<Js, Fail> {
     json::stringify(v, indent).ok_or_else(|| Fail::said("Maximum call stack size exceeded"))

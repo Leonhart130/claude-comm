@@ -108,8 +108,9 @@ if (isEntry) {
 			c.faults.length ? fail(`✗ ${c.name}\n    ${c.faults.slice(0, 5).join("\n    ")}${c.faults.length > 5 ? `\n    … ${c.faults.length - 5} more` : ""}`) : console.log(`✓ ${c.name}`)
 			c.armed ? console.log(`✓ control: the same check finds a program that is wrong`) : fail(`✗ control of '${c.name}': it finds nothing in a wrong program`)
 		}
-		const odd = rows.ids.length ? notRandom(rows.ids) : null
-		odd ? fail(`✗ ids: ${odd}`) : console.log(`✓ ids: ${rows.ids.length} ids of both sides end as random ones do`)
+		// `fewIds`: a tool that sends a letter now and then; its ids are only held apart within a run
+		const odd = rows.ids.length && !tool.fewIds ? notRandom(rows.ids) : null
+		if (!tool.fewIds) odd ? fail(`✗ ids: ${odd}`) : console.log(`✓ ids: ${rows.ids.length} ids of both sides end as random ones do`)
 		const t = refusals(tool, cover)
 		cover.close()
 		if (t.total) {

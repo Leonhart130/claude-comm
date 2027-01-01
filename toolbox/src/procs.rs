@@ -6,6 +6,14 @@ use crate::text::{self, Js};
 use crate::time;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
+use std::process::{Command, Stdio};
+
+/// `process.kill(pid, "SIGTERM")`: std sends SIGKILL alone, so a shell's own `kill` is asked (`-s`: dash takes `--` only
+/// after it).
+pub fn terminate(pid: u32) {
+    let quiet = (Stdio::null(), Stdio::null(), Stdio::null());
+    let _ = Command::new("/bin/sh").args(["-c", "kill -s TERM -- \"$1\"", "sh", &pid.to_string()]).stdin(quiet.0).stdout(quiet.1).stderr(quiet.2).status();
+}
 
 /// What a host reads of a process it takes for a session of its own.
 #[derive(Debug)]

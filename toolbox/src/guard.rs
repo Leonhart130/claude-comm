@@ -5,7 +5,7 @@ use crate::config::{self, Config};
 use crate::json::Value;
 use crate::regex::{Regex, TooLong};
 use crate::text::{self, Js};
-use crate::{files, paths, rules, time, Fail, Out};
+use crate::{files, paths, procs, rules, time, Fail, Out};
 use std::io::Read;
 use std::os::unix::fs::MetadataExt;
 use std::process::{Child, Command, Stdio};
@@ -62,8 +62,7 @@ fn ended(child: &mut Child, by: Instant) -> Option<std::process::ExitStatus> {
 
 /// Past its limit: asked to end (git then removes its lock files), killed if it does not, and waited for either way.
 fn stop(child: &mut Child) {
-    let ask = format!("kill -TERM {}", child.id());
-    let _ = Command::new("/bin/sh").args(["-c", &ask]).stdin(Stdio::null()).stderr(Stdio::null()).status();
+    procs::terminate(child.id());
     if ended(child, Instant::now() + Duration::from_secs(2)).is_none() {
         let _ = child.kill();
         let _ = child.wait();

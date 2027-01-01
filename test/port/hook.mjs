@@ -45,17 +45,19 @@ export function installed() {
 	return made
 }
 
-/** `wake` or `relay`: what it was asked, and what it saw. `then`: what it does after. */
-const standIn = (tool, flag, then = "") => `import { appendFileSync, readdirSync, existsSync, rmSync } from "node:fs"
+/** `wake` or `relay`: what it was asked, what it saw, and whether it leads a session of its own. `then`: what it does after. */
+const standIn = (tool, flag, then = "") => `import { appendFileSync, readdirSync, existsSync, rmSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 const argv = process.argv.slice(2), D = argv[argv.indexOf("${flag}") + 1]
 const ls = (rel) => { try { return readdirSync(join(D, rel), { recursive: true }).filter((n) => !String(n).startsWith("bin")).sort() } catch (e) { return [e.code] } }
-appendFileSync(join(D, "calls.log"), JSON.stringify({ tool: "${tool}", argv, cwd: process.cwd(), comm: ls(".comm"), registry: ls(".run/claude-comm/sessions") }) + "\\n")
+const stat = readFileSync("/proc/self/stat", "utf8"), own = Number(stat.slice(stat.lastIndexOf(") ") + 2).split(" ")[3]) === process.pid
+appendFileSync(join(D, "calls.log"), JSON.stringify({ tool: "${tool}", argv, cwd: process.cwd(), own, comm: ls(".comm"), registry: ls(".run/claude-comm/sessions") }) + "\\n")
 ${then}
 `
 const SLEEP = "const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)\n"
 export const WAKE_FAILS = "process.exit(1)"
-export const WAKE_HANGS = `${SLEEP}sleep(12_000)`
+// asked to end, it says so and ends well: only a TERM can be answered, and the caller then reads a success
+export const WAKE_HANGS = `process.on("SIGTERM", () => { appendFileSync(join(D, "calls.log"), "wake: asked to end\\n"); process.exit(0) })\nsetTimeout(() => {}, 12_000)`
 /** The first call that finds `hold` takes it and waits for `release`: another hook runs meanwhile. */
 const WAKE_HELD = `${SLEEP}if (existsSync(join(D, "hold"))) { rmSync(join(D, "hold")); for (let i = 0; i < 400 && !existsSync(join(D, "release")); i++) sleep(20) }`
 
@@ -475,7 +477,8 @@ const mixed = (rnd) => {
 		() => bar({ session_id: "s", rate_limits: limits(any(rnd, [5, 90]), any(rnd, [5, 99])), ...(some(0.7) ? { prompt_cache: asked } : {}) }, who()),
 	])()
 	const steps = Array.from({ length: 2 + Math.floor(rnd() * 5) }, one)
-	return H("mixed", { config: conf, files, after, wake: some(0.2) ? WAKE_FAILS : undefined, steps: [...steps, settled] })
+	// a reaper starts on its own and lists the project when it runs: each step waits for it, or it sees what came after
+	return H("mixed", { config: conf, files, after, wake: some(0.2) ? WAKE_FAILS : undefined, steps: steps.flatMap((step) => [step, settled]) })
 }
 
 // ── the stand-in host: expected answers written by hand ──────────────────────────────────────────────────────────────
@@ -515,7 +518,7 @@ const copies = (D) => {
 }
 
 export const tool = {
-	word: "hook", bare: true, sources: [], covered: "the stub, usage.mjs and relay-due.mjs", copies, smooth, scenarios: SCENARIOS, controls: CONTROLS, standin: STANDIN, mixed,
+	word: "hook", bare: true, fewIds: true, sources: [], covered: "the stub, usage.mjs and relay-due.mjs", copies, smooth, scenarios: SCENARIOS, controls: CONTROLS, standin: STANDIN, mixed,
 	coverControl: "start: .comm committed",
 	nodeLine: ([event, stub, ...more]) => [process.execPath, stub, event, ...more],
 	portLine: (bin) => (args) => [bin, "hook", ...args],
