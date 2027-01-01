@@ -524,9 +524,9 @@ IN=$d/autre; win; IN=; B; [ "$(nq $A)" = 1 ]; ok $? "control: a window there tha
 }
 again() {
 new "S1: held twice for the same pair of conversations"
-mkdir "$d/autre"; file $A; foreign $C "$d/autre"; serve srv $A $C; win; mail un; waited; B; [ "$(inl 'plusieurs conversations')" = 1 ]; ok $? "control: told"
+mkdir "$d/autre"; file $A; foreign $C "$d/autre"; serve srv $A $C; win; mail un; B; waited; B; [ "$(inl 'plusieurs conversations')" = 1 ]; ok $? "control: told"
 IN=$d/autre; win; there=$!; IN=; B; arrive $A; B; [ "$(box gpt)" = 0 ]; ok $? "control: a window stands there: it went"
-kill $there; sleep 0.2; mail deux; waited; B; B; [ "$(box gpt)" = 1 ] && [ "$(inl 'plusieurs conversations')" = 2 ]; ok $? "S1: held again 11 min: TOLD again"
+kill $there; sleep 0.2; mail deux; B; waited; B; B; [ "$(box gpt)" = 1 ] && [ "$(inl 'plusieurs conversations')" = 2 ]; ok $? "S1: held again 11 min: TOLD again"
 }
 resend() {
 new "S2: what the notice of a letter that did not arrive asks for"
@@ -543,7 +543,7 @@ file $A; B; [ "$(nq $A)" = 1 ]; ok $? "control: its first turn: given"
 }
 noturn2() {
 new "S3: a window of its own with no turn yet"
-hold w1 $A; mail un; waited; B; B; [ "$(inl "pas encore eu de tour")" = 1 ] && [ "$(inl 'aucune conversation de gpt')" = 0 ] && [ "$(box leader)" = 1 ]; ok $? "control: its present notice, once, not two"
+hold w1 $A; mail un; B; waited; B; B; [ "$(inl "pas encore eu de tour")" = 1 ] && [ "$(inl 'aucune conversation de gpt')" = 0 ] && [ "$(box leader)" = 1 ]; ok $? "control: its present notice, once, not two"
 }
 until10() { i=0; until eval "$1" || [ $i -ge 100 ]; do i=$((i+1)); sleep 0.1; done; }   # waits 10 s at most for it
 nobox() {
@@ -777,7 +777,7 @@ printf '#!/bin/sh\necho "$*" >> "%s/ctl"\ncase "$*" in *is-active*) grep -qx sto
 U=$HOME/.config/systemd/user; sh "$START" "$PJ" --all > out 2>&1; r=$?; [ $r = 0 ] && [ "$(ls $U/codex-bridge-proj-*.service | grep -vc dead)" = 5 ] && [ -f $U/codex-bridge-proj-leader.service ]; ok $? "--all: one service for each agent on codex, the leader's too (exit $r)"
 copy=$(sed -n 's/^copy: //p' out); grep -qx "ExecStart=/usr/bin/flock -n $PJ/.comm/bridge/leader.lock $(command -v node) $copy/bridge.mjs --root $PJ --agent leader --bus $copy/bus --codex $d/bin/codex" $U/codex-bridge-proj-leader.service; ok $? "the service runs the copy, with the copy's bus"
 case "$copy" in "$HOME"/.local/share/claude-toolbox/codex/????????????) true;; *) false;; esac && [ -z "$(ls -d "$HOME"/.local/share/claude-toolbox/codex/.new-* 2> /dev/null)" ]; ok $? "under ~/.local/share/claude-toolbox/codex/<12>, nothing half made left"
-grep -qx 'OnFailure=codex-bridge-proj-leader-dead.service' $U/codex-bridge-proj-leader.service && grep -q "^ExecStart=.*$copy/bridge.mjs --dead --root $PJ --agent leader\$" $U/codex-bridge-proj-leader-dead.service; ok $? "OnFailure: the unit that tells the owner"
+grep -qx 'OnFailure=codex-bridge-proj-leader-dead.service' $U/codex-bridge-proj-leader.service && grep -q "^ExecStart=/bin/sh -c .*bridge.mjs.* --dead .* sh $(command -v node) $copy $PJ leader proj %t\$" $U/codex-bridge-proj-leader-dead.service; ok $? "OnFailure: the unit that tells the owner"
 grep -qx 'SuccessExitStatus=75' $U/codex-bridge-proj-leader.service && grep -qx 'RestartForceExitStatus=75' $U/codex-bridge-proj-leader.service; ok $? "a roster change starts it again without an alarm"
 : > ctl; sh "$START" "$PJ" --all > out2 2>&1; [ "$(grep -c 'already runs' out2)" = 5 ] && ! grep -q restart ctl; ok $? "played again: nothing is restarted"
 sh "$START" "$PJ" leader > out2b 2>&1; r=$?; [ $r = 0 ] && grep -q 'proj-leader.service: already runs' out2b; ok $? "the leader on codex, started by its name: accepted"
