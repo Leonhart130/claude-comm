@@ -43,7 +43,7 @@ import { fileURLToPath } from "node:url"
 import { spawnSync } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import { tmpdir, homedir } from "node:os"
-import { MAX_RENDER } from "../bin/comm.mjs"
+import { MAX_RENDER } from "./numbers.mjs"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG = resolve(HERE, "..")

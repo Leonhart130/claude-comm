@@ -21,11 +21,13 @@ import { execFileSync, spawnSync, spawn } from "node:child_process"
 import { createHash, randomUUID } from "node:crypto"
 import { pathToFileURL } from "node:url"
 import { loadavg, tmpdir } from "node:os"
-import { MAX_NOTE, MAX_RENDER, MAX_REF, STOP_CHAIN } from "../bin/comm.mjs"
+import { MAX_NOTE, MAX_RENDER, MAX_REF, STOP_CHAIN } from "./numbers.mjs"
+import { fixtureBin, fixtureKit } from "./fixture.mjs"
 
 const PKG = new URL("..", import.meta.url).pathname
 // A kit that compares its bus print with this checkout's needs hook/ (the print takes in its sources), without the build's output.
-function copyHook(kit) { cpSync(join(PKG, "hook"), join(kit, "hook"), { recursive: true, filter: (s) => !/[\\/]hook[\\/]target$/.test(s) }) }
+// False when there is no hook/ here: an arm that plays on it says so (nothingToPlay).
+function copyHook(kit) { if (!existsSync(join(PKG, "hook"))) return false; cpSync(join(PKG, "hook"), join(kit, "hook"), { recursive: true, filter: (s) => !/[\\/]hook[\\/]target$/.test(s) }); return true }
 
 // ONE exit listener for the whole suite. Every arm registers its cleanup here, never on `process`
 // directly: 32 direct registrations made Node print "MaxListenersExceededWarning: Possible
@@ -220,6 +222,18 @@ const check = (name, pass, detail) => {
 	if (!pass) failed++
 }
 
+// AN ARM, OR A LEG OF ONE, WHOSE SUBJECT IS NOT IN THE TREE says so: printed here, counted again at the end, never a ✓.
+const notPlayed = []
+const nothingToPlay = (name, why) => {
+	const id = (String(name).match(/^A\d+/) || [])[0]
+	if (id) reportedArms.add(id)
+	notPlayed.push(id || name)
+	console.log(`  – ${name.padEnd(34)} nothing to play: ${why}`)
+}
+
+// an arm that plays on hook/ and its build
+const hooked = (name) => existsSync(join(PKG, "hook")) || (nothingToPlay(name, "no hook/"), false)
+
 // A LEG THAT SHUTS A FOLDER OPENS IT AGAIN, WHATEVER IT THROWS (check N4, 12-25: rm of a folder left shut throws EACCES, so one throw would take every later
 // reset with it). `run(shut)`: shut is true when none of them can be listed (root lists them all the same; a mode that only forbids writing leaves it false).
 // A folder that is not there changes nothing and runs with false: its leg is red by its name, never an exception that stops the suite (LESSONS §31.8).
@@ -272,6 +286,7 @@ const finish = (abort) => {
 	if (scanBroken)
 		console.log(`\n  ✗ THE SELF-SCAN IS BROKEN: ${DECLARED_ARMS.size ? `${undeclared.join(", ")} reported, and the scan of this file did not find them` : "it found no arms at all"} — the line above cannot be trusted.`)
 	const bad = failed || silent.length || scanBroken || !!abort
+	if (notPlayed.length) console.log(`\n  – ${notPlayed.length} arm(s) or leg(s) had nothing to play: ${notPlayed.join(", ")} — they measured nothing.`)
 	if (!bad) console.log(`\n  ${reportedArms.size} of ${DECLARED_ARMS.size} declared arms reported`)
 	console.log(`\n${bad ? `✗ ${failed} adversarial check(s) FAILED${silent.length ? ` and ${silent.length} never ran` : ""}` : "✓ all adversarial checks passed"}`)
 	try { rmSync(root, { recursive: true, force: true }) } catch {}
@@ -295,17 +310,54 @@ const drainInbox = (agent, fire, cap = 200) => {
 
 console.log("adversarial gate — each case found a real defect on first run\n")
 
-// The documented maxima, IMPORTED FROM THE BUS rather than re-declared here.
-// Re-declaring them meant A2's corpus and budget were both built from this file's
-// copies, so the bus's real values were invisible: raising MAX_REF in bin/comm.mjs
-// moved nothing and no gate noticed. A gate that grades against its own copy of
-// the thing it is checking is grading its own homework twice over.
+// The documented maxima, from test/numbers.mjs and HELD TO THE BUS by A212, below. A copy nothing checks made A2's corpus and
+// budget both this suite's own: raising MAX_REF in bin/comm.mjs moved nothing and no gate noticed. A gate that grades against
+// its own copy of the thing it is checking is grading its own homework twice over.
 const NOTE_AT_MAX = "N".repeat(MAX_NOTE)
 // A ref at its documented maximum, still confined to the subject repo. --force
 // lets it name a file that does not exist: the point here is the size of what
 // gets RENDERED, and both fields must be at their maxima for the budget below
 // to mean anything.
 const REF_AT_MAX = "docs/" + "r".repeat(MAX_REF - 12) + ".md"
+
+// A212 — THE NUMBERS THE SUITE COUNTS WITH ARE THE BUS'S. Read by behaviour, which any bus in bin/ answers (a shim of the program
+// exports nothing): a note of MAX_NOTE passes and one more is cut, a ref of MAX_REF is filed and one more refused, MAX_RENDER + 1
+// letters show MAX_RENDER, a continuation is blocked STOP_CHAIN times and no more. An export, where the file has one, agrees too.
+{
+	const r212 = mkdtempSync(join(tmpdir(), "comm-attack-numbers-"))
+	atExit(() => { try { rmSync(r212, { recursive: true, force: true }) } catch {} })
+	const agents212 = { leader: ".", note: "note", ref: "ref", render: "render", chain: "chain" }
+	for (const a of Object.keys(agents212)) mkdirSync(join(r212, a), { recursive: true })
+	mkdirSync(join(r212, ".comm"), { recursive: true })
+	writeFileSync(join(r212, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: agents212 }))
+	const bus212 = join(PKG, "bin", "comm.mjs")
+	const run212 = (args, input) => spawnSync(process.execPath, [bus212, ...args], { cwd: r212, encoding: "utf8", input, timeout: 20_000 })
+	const send212 = (to, ref, ...more) => run212(["send", to, "--from", "leader", "--ref", ref, "--force", ...more])
+	const box212 = (a) => { try { return readdirSync(join(r212, ".comm", "inbox", a)).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(readFileSync(join(r212, ".comm", "inbox", a, f), "utf8"))) } catch { return [] } }
+	const stop212 = (a, active) => {
+		try { return JSON.parse(run212(["hook", "stop", "--agent-root", join(r212, a)], JSON.stringify({ hook_event_name: "Stop", stop_hook_active: active, transcript_path: join(r212, "t212") })).stdout) } catch { return {} }
+	}
+	const note212 = "N".repeat(MAX_NOTE)
+	send212("note", "R.md", "--note", note212); send212("note", "R.md", "--note", `${note212}N`)
+	const notes212 = box212("note").map((m) => m.note)
+	const atRef = send212("ref", "r".repeat(MAX_REF)), overRef = send212("ref", "r".repeat(MAX_REF + 1))
+	for (let i = 0; i <= MAX_RENDER; i++) send212("render", "R.md")
+	const shown212 = (String(stop212("render", false).reason).match(/ {2}• from '/g) || []).length
+	const blocks212 = []
+	for (let i = 0; i <= STOP_CHAIN + 1; i++) { send212("chain", "R.md"); blocks212.push(stop212("chain", i > 0).decision === "block") }
+	const did212 = {
+		MAX_NOTE: notes212.length === 2 && notes212.includes(note212) && notes212.includes(`${note212} […truncated]`),
+		MAX_REF: atRef.status === 0 && overRef.status !== 0 && box212("ref").length === 1,
+		MAX_RENDER: shown212 === MAX_RENDER && box212("render").length === 1,
+		STOP_CHAIN: blocks212.join() === [...Array(STOP_CHAIN + 1).fill(true), false].join(),
+	}
+	const spelled = { MAX_NOTE, MAX_RENDER, MAX_REF, STOP_CHAIN }
+	const said212 = await import(pathToFileURL(bus212).href)
+	const exported = Object.keys(spelled).filter((k) => k in said212), apart = exported.filter((k) => said212[k] !== spelled[k])
+	check("A212 the numbers the suite counts with are the bus's", Object.values(did212).every(Boolean) && !apart.length,
+		`${Object.entries(spelled).map(([k, v]) => `${k}=${v} held=${did212[k]}`).join("; ")} (notes of ${notes212.map((n) => String(n).length).join()} chars, ` +
+		`ref exit ${atRef.status}/${overRef.status}, shown ${shown212}, blocks ${blocks212.map(Number).join("")}); exports read: ${exported.length}, apart: ${apart.join() || "none"}`)
+}
 
 // A0 — THE GENERATED STUB PARSES. First, because everything after it assumes so.
 //
@@ -522,8 +574,7 @@ const REF_AT_MAX = "docs/" + "r".repeat(MAX_REF - 12) + ".md"
 		JSON.stringify({ leader: "leader", agents: { leader: ".", webapp: "app" } }))
 	// comm.mjs imports ./who.mjs since the 2026-09-11 split, so a fixture that copies
 	// the bus alone no longer runs. Both files, or this arm tests a module error.
-	for (const f of ["comm.mjs", "who.mjs"])
-		writeFileSync(join(root2, ".comm", "bin", f), readFileSync(join(PKG, "bin", f)))
+	fixtureBin(join(root2, ".comm", "bin"), ["comm.mjs", "who.mjs"])
 	const bus2 = join(root2, ".comm", "bin", "comm.mjs")
 	execFileSync("node", [bus2, "send", "webapp", "--ref", "docs/REVIEW.md", "--note", "x"], { cwd: root2, stdio: "pipe" })
 	const pendingBefore = readdirSync(join(root2, ".comm", "inbox", "webapp")).length
@@ -569,7 +620,7 @@ const REF_AT_MAX = "docs/" + "r".repeat(MAX_REF - 12) + ".md"
 		check("A10 render failure keeps mail", false, "FIXTURE BROKEN: renderNudge signature changed — this gate is not testing anything")
 	} else {
 		const busR = join(root3, ".comm", "bin", "comm.mjs")
-		writeFileSync(join(root3, ".comm", "bin", "who.mjs"), readFileSync(join(PKG, "bin", "who.mjs")))
+		fixtureBin(join(root3, ".comm", "bin"), ["who.mjs"])
 		writeFileSync(busR, src.replace(marker, marker + '\n\tthrow new Error("A10 injected render failure")'))
 		execFileSync("node", [busR, "send", "app", "--ref", "docs/REVIEW.md", "--note", "round report"],
 			{ cwd: root3, stdio: "pipe" })
@@ -1436,7 +1487,7 @@ const POINTER_SOURCES = (() => {
 	for (const a of ["leader", "a", "b", "c", "d"]) { mkdirSync(join(r102, ".comm", "inbox", a), { recursive: true }); if (a !== "leader") mkdirSync(join(r102, a), { recursive: true }) }
 	const agents = { leader: ".", a: "a", b: "b", c: "c", d: "d" }
 	const setCfg = (teams) => writeFileSync(join(r102, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents, ...(teams ? { teams } : {}) }))
-	for (const f of ["comm.mjs", "who.mjs"]) cpSync(join(PKG, "bin", f), join(r102, ".comm", "bin", f))
+	fixtureBin(join(r102, ".comm", "bin"), ["comm.mjs", "who.mjs"])
 	for (const a of ["a", "b", "c", "d"]) writeFileSync(join(r102, a, "FIX.md"), "your script misses on site 3\n")
 	const comm = (who, ...args) => spawnSync(process.execPath, [join(r102, ".comm", "bin", "comm.mjs"), ...args], { cwd: join(r102, who), encoding: "utf8", env: { ...process.env, CLAUDE_COMM_AGENT: "" } })
 	const box = (a) => readdirSync(join(r102, ".comm", "inbox", a)).filter((f) => f.endsWith(".json"))
@@ -2422,7 +2473,7 @@ const POINTER_SOURCES = (() => {
 	for (const a of ["leader", "app"]) mkdirSync(join(r68, ".comm", "inbox", a), { recursive: true })
 	mkdirSync(join(r68, "app"), { recursive: true })
 	writeFileSync(join(r68, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" } }))
-	for (const f of ["comm.mjs", "who.mjs"]) cpSync(join(PKG, "bin", f), join(r68, ".comm", "bin", f))
+	fixtureBin(join(r68, ".comm", "bin"), ["comm.mjs", "who.mjs"])
 	const bus68 = (cwd, args) => spawnSync(process.execPath, [join(r68, ".comm", "bin", "comm.mjs"), ...args], { cwd, encoding: "utf8" })
 	const box68 = () => readdirSync(join(r68, ".comm", "inbox", "leader")).filter((f) => f.endsWith(".json")).sort()
 	for (let k = 0; k < 2; k++) {
@@ -2460,7 +2511,7 @@ const POINTER_SOURCES = (() => {
 	for (const a of ["leader", "app"]) mkdirSync(join(r69, ".comm", "inbox", a), { recursive: true })
 	mkdirSync(join(r69, "app"), { recursive: true })
 	writeFileSync(join(r69, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" } }))
-	for (const f of ["comm.mjs", "who.mjs"]) cpSync(join(PKG, "bin", f), join(r69, ".comm", "bin", f))
+	fixtureBin(join(r69, ".comm", "bin"), ["comm.mjs", "who.mjs"])
 	writeFileSync(join(r69, "package.json"), '{"name":"do-not-move-me"}\n')
 	const bus69 = (args) => spawnSync(process.execPath, [join(r69, ".comm", "bin", "comm.mjs"), ...args], { cwd: r69, encoding: "utf8" })
 	const up = bus69(["dismiss", "../..", "--force"])
@@ -2709,7 +2760,7 @@ const POINTER_SOURCES = (() => {
 	atExit(() => { try { rmSync(r73, { recursive: true, force: true }) } catch {} })
 	mkdirSync(join(r73, ".comm"), { recursive: true })
 	mkdirSync(join(r73, "review"), { recursive: true })
-	cpSync(join(PKG, "bin"), join(r73, "bin"), { recursive: true })
+	fixtureKit(join(r73, "bin"))
 	writeFileSync(join(r73, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", review: "review" } }))
 	execFileSync("node", [join(PKG, "install.mjs"), r73], { stdio: "pipe" })
 	const settingsP = join(r73, ".claude", "settings.json")
@@ -3161,7 +3212,7 @@ const POINTER_SOURCES = (() => {
 	// THAT backwards was the first attempt here.
 	const checkout = join(rootB, "checkout")
 	mkdirSync(checkout, { recursive: true })
-	cpSync(join(PKG, "bin"), join(checkout, "bin"), { recursive: true })
+	fixtureKit(join(checkout, "bin"))
 	const sessionRow = (env, cwd) => {
 		const r = spawnSync(fakeB, ["-c",
 			`cd ${cwd} && ${process.execPath} ${join(checkout, "bin", "boot.mjs")} --fast --hook --json ` +
@@ -3748,7 +3799,7 @@ const POINTER_SOURCES = (() => {
 	for (const a of ["leader", "db"]) mkdirSync(join(r65, ".comm", "inbox", a), { recursive: true })
 	mkdirSync(join(r65, "db"), { recursive: true })
 	writeFileSync(join(r65, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", db: "db" } }))
-	for (const f of ["comm.mjs", "who.mjs"]) cpSync(join(PKG, "bin", f), join(r65, ".comm", "bin", f))
+	fixtureBin(join(r65, ".comm", "bin"), ["comm.mjs", "who.mjs"])
 	const B65 = join(r65, ".comm", "bin", "comm.mjs")
 	const env65 = { ...process.env }
 	delete env65.CLAUDE_COMM_AGENT
@@ -3964,7 +4015,7 @@ const POINTER_SOURCES = (() => {
 	const kit = join(root, "kit")
 	mkdirSync(kit, { recursive: true })
 	cpSync(join(PKG, "install.mjs"), join(kit, "install.mjs"))
-	cpSync(join(PKG, "bin"), join(kit, "bin"), { recursive: true })
+	fixtureKit(join(kit, "bin"))
 	const clog = join(kit, "CHANGELOG.md")
 	// An entry whose print CANNOT match the shipped bytes: this is what "you are behind" is.
 	writeFileSync(clog, "# notes\n\n## old.1 — bus print `000000000000` — 2026-01-01\n\n- the old one\n")
@@ -4087,7 +4138,7 @@ const POINTER_SOURCES = (() => {
 	const kit42 = join(root, "kit42")
 	mkdirSync(kit42, { recursive: true })
 	cpSync(join(PKG, "install.mjs"), join(kit42, "install.mjs"))
-	cpSync(join(PKG, "bin"), join(kit42, "bin"), { recursive: true })
+	fixtureKit(join(kit42, "bin"))
 	cpSync(join(PKG, "CHANGELOG.md"), join(kit42, "CHANGELOG.md"))
 	copyHook(kit42)
 	const proj42 = join(root, "proj42")
@@ -4440,8 +4491,7 @@ const POINTER_SOURCES = (() => {
 	// `--print` resolves the caller's kitty window since review #10 A2, so it now needs
 	// wake.mjs and session-registry.mjs beside it. That is a REAL new dependency of the
 	// checking mode, and this arm going red is how it announced itself.
-	for (const f of ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "config.mjs", "wake.mjs", "session-registry.mjs"])
-		cpSync(join(PKG, "bin", f), join(r46, ".comm", "bin", f))
+	fixtureBin(join(r46, ".comm", "bin"), ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "config.mjs", "wake.mjs", "session-registry.mjs"])
 	const L = join(r46, ".comm", "bin", "launch.mjs")
 	// Every call carries a tier: since 2026-09-13 a launch without one REFUSES (A57), and without the
 	// flags each refusal below would be a refusal for the missing tier, not for the property it names.
@@ -4908,8 +4958,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	mkdirSync(join(r50, "db"), { recursive: true })
 	writeFileSync(join(r50, ".comm", "config.json"),
 		JSON.stringify({ leader: "leader", agents: { leader: ".", db: "db" } }))
-	for (const f of ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "config.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
-		cpSync(join(PKG, "bin", f), join(r50, ".comm", "bin", f))
+	fixtureBin(join(r50, ".comm", "bin"), ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "config.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
 	const L50 = join(r50, ".comm", "bin", "launch.mjs")
 	// the tier every launch must now carry (A57) — without it each case below refuses for the missing tier
 	const T50 = ["--model", "sonnet", "--effort", "low"]
@@ -5057,8 +5106,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	mkdirSync(join(r51, "db"), { recursive: true })
 	writeFileSync(join(r51, ".comm", "config.json"),
 		JSON.stringify({ leader: "leader", agents: { leader: ".", db: "db" } }))
-	for (const f of ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "config.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
-		cpSync(join(PKG, "bin", f), join(r51, ".comm", "bin", f))
+	fixtureBin(join(r51, ".comm", "bin"), ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "config.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
 	const C51 = join(r51, ".comm", "bin", "close.mjs")
 
 	// a stand-in for `claude`: sessionPid() keys on argv[0], so a node named `claude` has
@@ -5231,8 +5279,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	mkdirSync(join(r87, ".comm", "bin"), { recursive: true })
 	mkdirSync(join(r87, "db"), { recursive: true })
 	writeFileSync(join(r87, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", db: "db" } }))
-	for (const f of ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "config.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
-		cpSync(join(PKG, "bin", f), join(r87, ".comm", "bin", f))
+	fixtureBin(join(r87, ".comm", "bin"), ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "config.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
 	const C87 = join(r87, ".comm", "bin", "close.mjs"), B87 = join(r87, ".comm", "bin", "comm.mjs")
 	writeFileSync(join(r87, "db", "DONE.md"), "done\n")
 	const fake87 = join(r87, "claude")
@@ -5319,7 +5366,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	mkdirSync(join(r88, "db"), { recursive: true })
 	mkdirSync(join(r88, "cfg", "sessions"), { recursive: true })
 	writeFileSync(join(r88, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", db: "db" } }))
-	for (const f of ["comm.mjs", "who.mjs", "wake.mjs", "session-registry.mjs"]) cpSync(join(PKG, "bin", f), join(r88, ".comm", "bin", f))
+	fixtureBin(join(r88, ".comm", "bin"), ["comm.mjs", "who.mjs", "wake.mjs", "session-registry.mjs"])
 	writeFileSync(join(r88, "db", "BRIEF.md"), "go\n")   // a ref resolves against the expert's spoke, whoever sends
 	const fake88 = join(r88, "claude")
 	try { symlinkSync(process.execPath, fake88) } catch {}
@@ -5393,8 +5440,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	mkdirSync(join(r89, ".comm", "bin"), { recursive: true })
 	for (const k of SC) mkdirSync(join(r89, k), { recursive: true })
 	writeFileSync(join(r89, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", ...Object.fromEntries(SC.map((k) => [k, k])) } }))
-	for (const f of ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "config.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
-		cpSync(join(PKG, "bin", f), join(r89, ".comm", "bin", f))
+	fixtureBin(join(r89, ".comm", "bin"), ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "config.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
 	const C89 = join(r89, ".comm", "bin", "close.mjs"), rt89 = join(r89, "runtime")
 	const fake89 = join(r89, "claude")
 	try { symlinkSync(process.execPath, fake89) } catch {}
@@ -5529,7 +5575,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 			: k === "declared" ? { say: say(k), handoff: { file: "HANDOFF.md", has: "^written$" } }
 			: k === "declaredStale" ? { say: say(k), handoff: { file: "HANDOFF.md", has: "^OÙ J'EN SUIS$" } }
 			: { say: say(k), guard: "test -f HANDOFF.md" }])) }))
-	for (const f of ["who.mjs", "relay.mjs", "wake.mjs", "session-registry.mjs", "relay-guard.mjs", "config.mjs"]) cpSync(join(PKG, "bin", f), join(r95, ".comm", "bin", f))
+	fixtureBin(join(r95, ".comm", "bin"), ["who.mjs", "relay.mjs", "wake.mjs", "session-registry.mjs", "relay-guard.mjs", "config.mjs"])
 	// THE BUS IS IMPORTED HERE AND ANSWERS NOBODY: relay.mjs and wake.mjs read the config through it (cut 2), but with a `who` that answers, the ring
 	// of a refused relay's agent (A195's) types its doorbell into these windows, and "nothing was typed" is no longer the relay's own (12-25: A95 A101 A113a red)
 	// Not quite the missing file: wake.mjs --until-rung looks for ~2 s, then adds "le bus ne répond plus" to told.txt, one line for each refused agent it wakes
@@ -6149,7 +6195,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	mkdirSync(join(r99, ".comm", "relay"), { recursive: true })
 	mkdirSync(join(r99, "db"), { recursive: true })
 	writeFileSync(join(r99, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", db: "db" } }))
-	for (const f of ["comm.mjs", "who.mjs"]) cpSync(join(PKG, "bin", f), join(r99, ".comm", "bin", f))
+	fixtureBin(join(r99, ".comm", "bin"), ["comm.mjs", "who.mjs"])
 	const B99 = join(r99, ".comm", "bin", "comm.mjs"), REC = join(r99, ".comm", "relay", "leader.json"), T99 = join(r99, "session.jsonl")
 	const env99 = { ...process.env }
 	delete env99.CLAUDE_COMM_AGENT
@@ -6344,7 +6390,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	mkdirSync(join(r98, "cfg", "sessions"), { recursive: true })
 	for (const k of Object.keys(PANES)) { mkdirSync(join(r98, k), { recursive: true }); writeFileSync(join(r98, k, "BRIEF.md"), "go\n") }
 	writeFileSync(join(r98, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", ...Object.fromEntries(Object.keys(PANES).map((k) => [k, k])) } }))
-	for (const f of ["comm.mjs", "who.mjs", "wake.mjs", "session-registry.mjs"]) cpSync(join(PKG, "bin", f), join(r98, ".comm", "bin", f))
+	fixtureBin(join(r98, ".comm", "bin"), ["comm.mjs", "who.mjs", "wake.mjs", "session-registry.mjs"])
 	const fake98 = join(r98, "claude")
 	try { symlinkSync(process.execPath, fake98) } catch {}
 	function boxFake() {
@@ -6531,7 +6577,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 		const told = join(root, "told.txt")
 		writeFileSync(join(root, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", postman: "postman", ...Object.fromEntries(Object.keys(panes).filter((k) => k !== "leader").map((k) => [k, k])) },
 			box, notify: ["sh", "-c", 'printf "%s\\n" "$1" >> "$0"', told] }))
-		for (const f of ["comm.mjs", "who.mjs", "wake.mjs", "session-registry.mjs"]) cpSync(join(PKG, "bin", f), join(root, ".comm", "bin", f))
+		fixtureBin(join(root, ".comm", "bin"), ["comm.mjs", "who.mjs", "wake.mjs", "session-registry.mjs"])
 		const fake = join(root, "claude")
 		try { symlinkSync(process.execPath, fake) } catch {}
 		writeFileSync(join(root, "fake.cjs"), `(${boxSession.toString()})()\n`)
@@ -11660,7 +11706,7 @@ else fs.appendFileSync(told,line+"\\n")
 	// (5) --release says the spelling and the bound, from a copy of this checkout (A40's kit)
 	const rk136 = join(r136, "relkit")
 	mkdirSync(rk136, { recursive: true })
-	cpSync(join(PKG, "install.mjs"), join(rk136, "install.mjs")); cpSync(join(PKG, "bin"), join(rk136, "bin"), { recursive: true })
+	cpSync(join(PKG, "install.mjs"), join(rk136, "install.mjs")); fixtureKit(join(rk136, "bin"))
 	writeFileSync(join(rk136, "CHANGELOG.md"), "# notes\n\n## old.1 — bus print `000000000000` — 2026-01-01\n\n- the old one\n")
 	const rel136 = spawnSync("node", [join(rk136, "install.mjs"), "--release", "new.1"], { encoding: "utf8" })
 	const relOut = String(rel136.stdout || "")
@@ -12631,7 +12677,7 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 	const rel3 = ["kplain", "k it's é", "k $(touch RPWNED) é", "k it's $(touch RPWNED) é"].map((n, k) => {
 		const KR = join(mkdtempSync(join(r142, "rl-")), n); mkdirSync(KR)
 		for (const f of ["install.mjs", "CHANGELOG.md", "LICENSE"]) if (existsSync(join(PKG, f))) cpSync(join(PKG, f), join(KR, f))
-		cpSync(join(PKG, "bin"), join(KR, "bin"), { recursive: true }); copyHook(KR)
+		fixtureKit(join(KR, "bin")); copyHook(KR)
 		appendFileSync(join(KR, "bin", "comm.mjs"), "\n// a142 (3): this bus now differs from its last note\n")
 		const Rr = mkdtempSync(join(r142, "rlp-")); mkdirSync(join(Rr, ".git")); project142(Rr, { leader: "leader", agents: { leader: "." } })
 		const o = run142([join(KR, "install.mjs"), Rr]), hint = (/Write it:\s+(node .*--release <label>)\s*$/m.exec(o.out) || [])[1] || null
@@ -12792,7 +12838,7 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 	// ── (5) boot's rows: one kit (this tree) is the root and installs the field, as boot reads it
 	const K = join(r142, "kit"); mkdirSync(K)
 	for (const f of ["install.mjs", "CHANGELOG.md", "LICENSE"]) if (existsSync(join(PKG, f))) cpSync(join(PKG, f), join(K, f))
-	cpSync(join(PKG, "bin"), join(K, "bin"), { recursive: true }); copyHook(K)
+	fixtureKit(join(K, "bin")); copyHook(K)
 	project142(K, { leader: "leader", agents: { leader: ".", review: "review" } })
 	const ki = run142([join(K, "install.mjs"), K])
 	const fakeBus142 = (d, who) => { mkdirSync(join(d, ".comm", "bin"), { recursive: true }); writeFileSync(join(d, ".comm", "bin", "comm.mjs"), `// ${who}'s own bus\n`) }
@@ -13414,8 +13460,7 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	mkdirSync(join(r58, "db"), { recursive: true })
 	writeFileSync(join(r58, ".comm", "config.json"),
 		JSON.stringify({ leader: "leader", agents: { leader: ".", db: "db" } }))
-	for (const f of ["comm.mjs", "who.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
-		cpSync(join(PKG, "bin", f), join(r58, ".comm", "bin", f))
+	fixtureBin(join(r58, ".comm", "bin"), ["comm.mjs", "who.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
 	const C58 = join(r58, ".comm", "bin", "close.mjs")
 	const K58 = join(r58, ".comm", "bin", "claim.mjs")
 	const fake58 = join(r58, "claude")
@@ -13556,7 +13601,7 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	for (const a of ["leader", "db"]) mkdirSync(join(r60, ".comm", "inbox", a), { recursive: true })
 	mkdirSync(join(r60, "db"), { recursive: true })
 	writeFileSync(join(r60, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", db: "db" } }))
-	for (const f of ["comm.mjs", "who.mjs"]) cpSync(join(PKG, "bin", f), join(r60, ".comm", "bin", f))
+	fixtureBin(join(r60, ".comm", "bin"), ["comm.mjs", "who.mjs"])
 	const B60 = join(r60, ".comm", "bin", "comm.mjs")
 	const env60 = { ...process.env }
 	delete env60.CLAUDE_COMM_AGENT
@@ -13624,7 +13669,7 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	for (const a of ["leader", "app"]) mkdirSync(join(r61, ".comm", "inbox", a), { recursive: true })
 	mkdirSync(join(r61, "app"), { recursive: true })
 	writeFileSync(join(r61, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" } }))
-	for (const f of ["comm.mjs", "who.mjs"]) cpSync(join(PKG, "bin", f), join(r61, ".comm", "bin", f))
+	fixtureBin(join(r61, ".comm", "bin"), ["comm.mjs", "who.mjs"])
 	const B61 = join(r61, ".comm", "bin", "comm.mjs")
 	const bus61 = (cwd, args) => spawnSync(process.execPath, [B61, ...args], { cwd, encoding: "utf8" })
 	const box61 = (a) => readdirSync(join(r61, ".comm", "inbox", a)).filter((f) => f.endsWith(".json"))
@@ -13919,7 +13964,7 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	for (const a of ["leader", "db"]) mkdirSync(join(r66, ".comm", "inbox", a), { recursive: true })
 	mkdirSync(join(r66, "db"), { recursive: true })
 	writeFileSync(join(r66, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", db: "db" }, freshRestart: ["db"] }))
-	for (const f of ["comm.mjs", "who.mjs", "wake.mjs", "session-registry.mjs"]) cpSync(join(PKG, "bin", f), join(r66, ".comm", "bin", f))
+	fixtureBin(join(r66, ".comm", "bin"), ["comm.mjs", "who.mjs", "wake.mjs", "session-registry.mjs"])
 	const env66 = { ...process.env }
 	delete env66.CLAUDE_COMM_AGENT
 	const cli = (...args) => spawnSync(process.execPath, [join(r66, ".comm", "bin", "wake.mjs"), "--root", r66, ...args], { cwd: r66, env: env66, encoding: "utf8" })
@@ -14013,8 +14058,7 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	mkdirSync(join(r53, "db"), { recursive: true })
 	writeFileSync(join(r53, ".comm", "config.json"),
 		JSON.stringify({ leader: "leader", agents: { leader: ".", db: "db" } }))
-	for (const f of ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "config.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
-		cpSync(join(PKG, "bin", f), join(r53, ".comm", "bin", f))
+	fixtureBin(join(r53, ".comm", "bin"), ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "config.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
 	const L53 = join(r53, ".comm", "bin", "launch.mjs")
 	// the tier every launch must now carry (A57) — without it each case below refuses for the missing tier
 	const T53 = ["--model", "sonnet", "--effort", "low"]
@@ -14123,8 +14167,7 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	mkdirSync(join(r57, "db"), { recursive: true })
 	writeFileSync(join(r57, ".comm", "config.json"),
 		JSON.stringify({ leader: "leader", agents: { leader: ".", db: "db" } }))
-	for (const f of ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "config.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
-		cpSync(join(PKG, "bin", f), join(r57, ".comm", "bin", f))
+	fixtureBin(join(r57, ".comm", "bin"), ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "config.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
 	const L57 = join(r57, ".comm", "bin", "launch.mjs")
 	const bin57 = join(r57, "fakebin")
 	mkdirSync(bin57, { recursive: true })
@@ -14203,8 +14246,7 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	const GOOD106 = { args: ["--channels", "plugin:t@x"], env: { T_STATE_DIR: "/a b/c" } }
 	const cfg106 = (db) => writeFileSync(join(r106, ".comm", "config.json"),
 		JSON.stringify({ leader: "leader", agents: { leader: ".", db: "db", app: "app" }, launch: { db } }))
-	for (const f of ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "config.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
-		cpSync(join(PKG, "bin", f), join(r106, ".comm", "bin", f))
+	fixtureBin(join(r106, ".comm", "bin"), ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "config.mjs", "wake.mjs", "session-registry.mjs", "close.mjs", "claim.mjs"])
 	const L106 = join(r106, ".comm", "bin", "launch.mjs"), bin106 = join(r106, "fakebin"), argv106 = join(r106, "argv.txt"), envf106 = join(r106, "env.txt")
 	mkdirSync(bin106, { recursive: true })
 	writeFileSync(join(bin106, "claude"), `#!/bin/sh\nprintf '%s\\n' "$@" > ${JSON.stringify(argv106)}\n` +
@@ -14536,7 +14578,7 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	const kit81 = mkdtempSync(join(tmpdir(), "comm-attack-print-"))
 	const setup = () => {
 		rmSync(kit81, { recursive: true, force: true }); mkdirSync(kit81, { recursive: true })
-		cpSync(join(PKG, "install.mjs"), join(kit81, "install.mjs")); cpSync(join(PKG, "bin"), join(kit81, "bin"), { recursive: true })
+		cpSync(join(PKG, "install.mjs"), join(kit81, "install.mjs")); fixtureKit(join(kit81, "bin"))
 		writeFileSync(join(kit81, "CHANGELOG.md"), "# notes\n")
 		return spawnSync("node", [join(kit81, "install.mjs"), "--release", "base.1"], { encoding: "utf8" }).status
 	}
@@ -14555,21 +14597,26 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 		spawnSync("node", [join(kit81, "install.mjs"), r], { encoding: "utf8" }); try { return readFileSync(join(r, ".comm", "README.md"), "utf8") } catch { return "" } }
 	setup(); const shq0 = readme81(); const shqHit = edit("replace(/'/g, `'\\\\''`)}'`", "replace(/'/g, `'\"'\"'`)}'`"), shq1 = readme81(), shqRel = rel("shq.2")
 	// hook/ too (the program's source): what a build writes under target/ moves nothing, one byte of main.rs does.
-	setup(); copyHook(kit81); const rustBase = rel("rust.1")
-	mkdirSync(join(kit81, "hook", "target", "release"), { recursive: true }); writeFileSync(join(kit81, "hook", "target", "release", "comm-hook"), "a build's output")
-	const built81 = rel("built.2")
-	appendFileSync(join(kit81, "hook", "src", "main.rs"), "\n")
-	const rust81 = rel("rust.2")
+	setup()
+	let rustBase = null, built81 = null, rust81 = null
+	const hook81 = copyHook(kit81)
+	if (hook81) {
+		rustBase = rel("rust.1")
+		mkdirSync(join(kit81, "hook", "target", "release"), { recursive: true }); writeFileSync(join(kit81, "hook", "target", "release", "comm-hook"), "a build's output")
+		built81 = rel("built.2")
+		appendFileSync(join(kit81, "hook", "src", "main.rs"), "\n")
+		rust81 = rel("rust.2")
+	} else nothingToPlay("A81, its hook/ leg", "no hook/")
 	rmSync(kit81, { recursive: true, force: true })
 	check("A81 a change to anything the installer generates can be released",
 		base === 0 && untouched.status !== 0 && /has not changed/.test(untouched.stderr) && skillHit === 1 && skill.status === 0 && mergeHit === 1 && merge.status === 0 &&
 		cmdHit === 1 && cmd.status === 0 && noticeHit === 1 && notice.status === 0 && shqHit === 1 && shq0 !== "" && shq1 !== shq0 && shqRel.status === 0 &&
-		rustBase.status === 0 && built81.status !== 0 && /has not changed/.test(built81.stderr) && rust81.status === 0,
+		(!hook81 || (rustBase.status === 0 && built81.status !== 0 && /has not changed/.test(built81.stderr) && rust81.status === 0)),
 		`control, untouched kit -> refused "has not changed"=${untouched.status !== 0 && /has not changed/.test(untouched.stderr)}; ` +
 		`one SKILL sentence edited (found ${skillHit}x) -> released=${skill.status === 0}; one withHooks line edited (found ${mergeHit}x) -> released=${merge.status === 0}; ` +
 		`hookCommand (found ${cmdHit}x) -> released=${cmd.status === 0}; the NOTICE (found ${noticeHit}x) -> released=${notice.status === 0}; ` +
 		`shq's escape, the NOTICE's callee (found ${shqHit}x), the README of a root holding a quote changed by it=${shq0 !== "" && shq1 !== shq0} -> released=${shqRel.status === 0}; ` +
-		`with hook/ in the kit (released=${rustBase.status === 0}): a file under hook/target -> refused=${built81.status !== 0}, one byte of main.rs -> released=${rust81.status === 0}`)
+		(hook81 ? `with hook/ in the kit (released=${rustBase.status === 0}): a file under hook/target -> refused=${built81.status !== 0}, one byte of main.rs -> released=${rust81.status === 0}` : `no hook/: that leg not played`))
 }
 
 // A82 — THE RING NEVER SKIPS THE LEADER FOR A CALLER THAT IS NOT THE LEADER (review #15 §1, `FINDINGS.md#review15`).
@@ -15910,7 +15957,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	const F = join(r152, "field"), K = join(F, "kit")
 	mkdirSync(K, { recursive: true })
 	for (const f of ["install.mjs", "CHANGELOG.md", "LICENSE"]) if (existsSync(join(PKG, f))) cpSync(join(PKG, f), join(K, f))
-	cpSync(join(PKG, "bin"), join(K, "bin"), { recursive: true }); copyHook(K)
+	fixtureKit(join(K, "bin")); copyHook(K)
 	project152(K, lone152)
 	const inst152 = (root, ...a) => run152([join(K, "install.mjs"), root, ...a])
 	const ki = inst152(K)
@@ -16030,7 +16077,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	const F5 = join(r152, "field5"), K5 = join(F5, "h", "kit5"), p5 = join(F5, "p5")
 	mkdirSync(K5, { recursive: true })
 	for (const f of ["install.mjs", "CHANGELOG.md", "LICENSE"]) if (existsSync(join(PKG, f))) cpSync(join(PKG, f), join(K5, f))
-	cpSync(join(PKG, "bin"), join(K5, "bin"), { recursive: true }); copyHook(K5)
+	fixtureKit(join(K5, "bin")); copyHook(K5)
 	project152(K5, lone152); project152(p5, lone152)
 	const k5i = run152([join(K5, "install.mjs"), K5]), p5i = run152([join(K5, "install.mjs"), p5])
 	const b5 = boot152(F5, K5), strays5 = b5.rows.filter((x) => x.label.startsWith("field")).map((x) => x.label).filter((l) => l !== "field:p5")
@@ -16132,7 +16179,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	// (2b) N2: a REAL directory whose name holds a space and `%41`: comm `send`, the plain real path (above) as control
 	const spSend = sendVia(join(P155, ".comm", "bin", "comm.mjs"), P155, P155)
 	// the other ten, each in its harmless mode with its mark (exchange-bell and leak-check are not shipped: from a copy of bin/ in the same directory)
-	const SPK155 = join(SP155, "kit"); cpSync(join(PKG, "bin"), join(SPK155, "bin"), { recursive: true })
+	const SPK155 = join(SP155, "kit"); fixtureKit(join(SPK155, "bin"))
 	const spRows155 = TOOLS155.map((t) => {
 		const r = run155([t.shipped ? join(P155, ".comm", "bin", t.f) : join(SPK155, "bin", t.f), ...t.args], P155), real = rows155.find((x) => x.f === t.f)
 		return { f: t.f, r, armed: real.armed, carry: carries155(r, t), same: r.out === real.real.out, acts: carries155(r, t) && r.out === real.real.out }
@@ -16362,7 +16409,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	// so a mutant applied to PKG's install.mjs is in each copy.
 	const kit158 = (n) => {
 		const K = join(S158, n)
-		mkdirSync(K); cpSync(join(PKG, "install.mjs"), join(K, "install.mjs")); cpSync(join(PKG, "bin"), join(K, "bin"), { recursive: true })
+		mkdirSync(K); cpSync(join(PKG, "install.mjs"), join(K, "install.mjs")); fixtureKit(join(K, "bin"))
 		writeFileSync(join(K, "CHANGELOG.md"), "# notes\n\n## old.1 — bus print `000000000000` — 2026-01-01\n\n- the old one\n")
 		return K
 	}
@@ -16494,7 +16541,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	// boot's fixture root: a STUB suite that writes a marker. A non-fast boot RUNS it (boot.mjs: the gate row), so the marker says whether a call got past the refusal.
 	writeFileSync(join(BR, "test", "attack.mjs"), `import { appendFileSync } from "node:fs"\nappendFileSync(${JSON.stringify(MARK)}, "ran\\n")\nconsole.log("  ✓ A1 the stub")\nconsole.log("\\n✓ all adversarial checks passed")\n`)
 	mkdirSync(join(P, ".comm", "bin"), { recursive: true })
-	for (const f of ["comm.mjs", "who.mjs"]) cpSync(join(PKG, "bin", f), join(P, ".comm", "bin", f))
+	fixtureBin(join(P, ".comm", "bin"), ["comm.mjs", "who.mjs"])
 	writeFileSync(join(REC, "kitten"), `#!${process.execPath}\nrequire("fs").appendFileSync(${JSON.stringify(KLOG)},process.argv.slice(2).join(" ")+"\\n")\n`, { mode: 0o755 })
 	// wake lists kitty windows from /tmp/kitty-<digits> (wake.mjs windows(): a fixed directory) and asks `kitten @ --to unix:<it> ls`: its control acts only if one exists. The
 	// owner's kitty has one; a CI box has none, and the leg was then red with no code change (CHECK of review 1, N2). So the fixture plants its OWN (a file; the recorder is the
@@ -16692,7 +16739,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	const wakeSrc165 = readFileSync(join(PKG, "bin", "wake.mjs"), "utf8"), exportCount165 = wakeSrc165.split("export function runtimeWaiting(").length - 1
 	mkdirSync(join(r165, "old", "bin"), { recursive: true })
 	writeFileSync(join(r165, "old", "bin", "wake.mjs"), wakeSrc165.replace("export function runtimeWaiting(", "export function runtimeWaitingRenamed("))
-	for (const f of ["comm.mjs", "who.mjs", "exchange-bell.mjs"]) cpSync(join(PKG, "bin", f), join(r165, "old", "bin", f))
+	fixtureBin(join(r165, "old", "bin"), ["comm.mjs", "who.mjs", "exchange-bell.mjs"])
 	let ebOld165 = null, oldWhy165 = ""
 	try { ebOld165 = await import(pathToFileURL(join(r165, "old", "bin", "exchange-bell.mjs")).href) } catch (e) { oldWhy165 = String(e && e.message || e).slice(0, 120) }
 	const cfg165 = join(r165, "cfg"), sess165 = join(cfg165, "sessions")
@@ -16778,7 +16825,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	mkdirSync(join(r166, "db"), { recursive: true })
 	const told166 = join(r166, "told.txt")
 	writeFileSync(join(r166, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", db: "db" }, notify: ["sh", "-c", 'printf "%s\\n" "$1" >> "$0"', told166] }))
-	for (const f of ["comm.mjs", "who.mjs"]) cpSync(join(PKG, "bin", f), join(r166, ".comm", "bin", f))
+	fixtureBin(join(r166, ".comm", "bin"), ["comm.mjs", "who.mjs"])
 	// hermetic, as A129: a kitten that logs and fails stands in for the owner's windows
 	const bin166 = join(r166, "fakebin")
 	mkdirSync(bin166, { recursive: true })
@@ -17183,7 +17230,7 @@ console.log(JSON.stringify(out))
 		const P = join(d, "p"), HOME = join(d, "home"), RT = join(d, "rt"), BIN = join(P, ".comm", "bin"), SESS = join(HOME, ".claude", "sessions")
 		for (const x of [join(P, "app"), join(P, "exp"), join(P, ".comm", "inbox", "leader"), BIN, SESS, RT]) mkdirSync(x, { recursive: true })
 		for (const a of Object.values((extra.cfg || {}).agents || {})) if (a !== ".") mkdirSync(join(P, a), { recursive: true })   // an agent of a roster of its own
-		for (const f of WATCH_FILES) cpSync(join(PKG, "bin", `${f}.mjs`), join(BIN, `${f}.mjs`))
+		fixtureBin(BIN, WATCH_FILES.map((f) => `${f}.mjs`))
 		const cfgPath = join(P, ".comm", "config.json")
 		const w = { d, P, HOME, RT, BIN, SESS, cfgPath, kids: [],
 			env: { ...BASE_ENV, HOME, XDG_RUNTIME_DIR: RT, CLAUDE_COMM_RUNTIME: RT },
@@ -18567,7 +18614,7 @@ console.log(JSON.stringify(out))
 	const project197 = (name) => {
 		const P = join(r197, name), c = join(P, ".comm", "config.json")
 		for (const d of [join(".comm", "bin"), join(".comm", "inbox", "app"), join(".comm", "inbox", "leader"), "app"]) mkdirSync(join(P, d), { recursive: true })
-		for (const f of ["comm.mjs", "who.mjs"]) cpSync(join(PKG, "bin", f), join(P, ".comm", "bin", f))
+		fixtureBin(join(P, ".comm", "bin"), ["comm.mjs", "who.mjs"])
 		writeFileSync(c, GOOD)
 		writeFileSync(join(P, "BRIEF.md"), "x\n")
 		writeFileSync(join(P, ".comm", "inbox", "app", "m197.json"), JSON.stringify({ id: "m197", from: "leader", to: "app", kind: "nudge", ref: "BRIEF.md", refPath: "BRIEF.md", ts: new Date().toISOString() }))
@@ -18817,7 +18864,7 @@ console.log(JSON.stringify(out))
 	// its control: a copy of the command with one row taken out is found out
 	const cut198 = join(r198, "cut")
 	mkdirSync(cut198)
-	for (const f of ["comm.mjs", "who.mjs", "config.mjs", "session-registry.mjs"]) cpSync(join(PKG, "bin", f), join(cut198, f))
+	fixtureBin(cut198, ["comm.mjs", "who.mjs", "config.mjs", "session-registry.mjs"])
 	const table = readFileSync(join(cut198, "config.mjs"), "utf8"), boxRow = '\t["box", null, boxFaults],\n'
 	writeFileSync(join(cut198, "config.mjs"), table.replace(boxRow, ""))
 	ok198.aRowTakenOutIsFound = table.includes(boxRow) && noRow(["box"], cut198).join() === "box"
@@ -18890,10 +18937,12 @@ console.log(JSON.stringify(out))
 	const K = join(r198, "kit")
 	mkdirSync(join(K, ".comm"), { recursive: true })
 	for (const f of ["install.mjs", "CHANGELOG.md"]) cpSync(join(PKG, f), join(K, f))
-	cpSync(join(PKG, "bin"), join(K, "bin"), { recursive: true }); copyHook(K)
+	fixtureKit(join(K, "bin")); copyHook(K)
 	// the project was installed from PKG: with a program built there it has it, and the kit it is compared with needs the same one, or the row says "UNCOMPARED"
-	const { binaryIn: built198 } = await import(pathToFileURL(join(PKG, "hook", "build.mjs")).href), from198 = built198(join(PKG, "hook"))
-	if (existsSync(from198)) { const to = join(K, relative(PKG, from198)); mkdirSync(dirname(to), { recursive: true }); cpSync(from198, to) }
+	if (existsSync(join(PKG, "hook"))) {
+		const { binaryIn: built198 } = await import(pathToFileURL(join(PKG, "hook", "build.mjs")).href), from198 = built198(join(PKG, "hook"))
+		if (existsSync(from198)) { const to = join(K, relative(PKG, from198)); mkdirSync(dirname(to), { recursive: true }); cpSync(from198, to) }
+	}
 	const row198 = (more) => { set(more); let rows = []; try { rows = JSON.parse(run198([join(K, "bin", "boot.mjs"), "--json", "--fast", "--root", K, "--field", r198], K).stdout).rows } catch {} return String((rows.find((x) => x.label === "field:p") || { text: "NO ROW" }).text) }
 	const rowBoth = row198({ box: { retryms: 1 }, cap: {}, watch: { unreadMin: "10" } }), rowNone = row198({ box: { retryMs: 1 } })
 	rmSync(join(K, "bin", "config.mjs"))
@@ -18972,7 +19021,7 @@ console.log(JSON.stringify(out))
 	const r200 = mkdtempSync(join(tmpdir(), "comm-attack-whoshut-")), b200 = join(r200, ".comm", "inbox", "b")
 	atExit(() => { try { rmSync(r200, { recursive: true, force: true }) } catch {} })
 	mkdirSync(join(r200, ".comm", "bin"), { recursive: true })
-	for (const f of ["comm.mjs", "who.mjs"]) cpSync(join(PKG, "bin", f), join(r200, ".comm", "bin", f))
+	fixtureBin(join(r200, ".comm", "bin"), ["comm.mjs", "who.mjs"])
 	writeFileSync(join(r200, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", a: "a", b: "b" } }))
 	for (const [a, n] of [["a", 2], ["b", 1]]) {
 		mkdirSync(join(r200, ".comm", "inbox", a), { recursive: true }); mkdirSync(join(r200, a))
@@ -18998,7 +19047,7 @@ console.log(JSON.stringify(out))
 // test/hook-agree.mjs plays each state of its table on the REAL stub and on the binary: a byte on stdout, a change under .comm/ or a wake
 // started is Node acting, and the binary must then hand it over, same bytes. A state marked silent that hands over is red too, or a binary
 // that always hands over would pass. No window: wake.mjs is a stand-in. No binary, or one of another source, is red by name, never skipped.
-{
+if (hooked("A201 comm-hook is silent only where the Node stub would be")) {
 	const lines201 = []
 	let ok201 = {}
 	try {
@@ -19011,7 +19060,7 @@ console.log(JSON.stringify(out))
 		atExit(() => { try { rmSync(moved201, { recursive: true, force: true }) } catch {} })
 		mkdirSync(join(moved201, "bin"))
 		cpSync(join(PKG, "install.mjs"), join(moved201, "install.mjs"))
-		for (const f of readdirSync(join(PKG, "bin"))) if (f.endsWith(".mjs")) cpSync(join(PKG, "bin", f), join(moved201, "bin", f))
+		fixtureBin(join(moved201, "bin"), readdirSync(join(PKG, "bin")).filter((f) => f.endsWith(".mjs")))
 		const same201 = pinOf(moved201) === pinOf(PKG)
 		writeFileSync(join(moved201, "bin", "usage.mjs"), readFileSync(join(PKG, "bin", "usage.mjs"), "utf8") + " ")
 		// the source's gates, and their control: one fault of each planted
@@ -19071,7 +19120,7 @@ const lineKit = (name) => {
 // ── A202: the line itself, read from the settings.json the real installer wrote, run by `sh -c` as Claude Code runs it ──
 // The program there, absent, a file for another machine, an EMPTY file with the executable bit, one that dies after reading, a script
 // that ends 0 after reading, and no `node` on PATH. The line believes exit 97 alone. The control is the line of the release before.
-{
+if (hooked("A202 the installed tool-call line")) {
 	const lines202 = []
 	let ok202 = {}
 	try {
@@ -19156,7 +19205,7 @@ const lineKit = (name) => {
 // On a COPY of the installer, so its source can move: one variable a case (the built one there or not, one line of hook/src, one byte of usage.mjs).
 // Then what stands at the program's place on an upgrade: an old program before new Node files, one that goes while it is asked (a second install at
 // the same moment), a merge that ends while the install runs, a FIFO, one that never answers. Every --check of the arm is held to write nothing, over the whole project tree.
-{
+if (hooked("A203 the installer's program")) {
 	const lines203 = []
 	let ok203 = {}
 	try {
@@ -19168,7 +19217,7 @@ const lineKit = (name) => {
 			const k = lineKit("comm-attack-program-"), kit = join(k.T, "kit"), p = join(k.T, "p"), bare = join(k.T, "bare")
 			mkdirSync(kit)
 			for (const f of ["install.mjs", "CHANGELOG.md", "LICENSE"]) if (existsSync(join(PKG, f))) cpSync(join(PKG, f), join(kit, f))
-			cpSync(join(PKG, "bin"), join(kit, "bin"), { recursive: true }); copyHook(kit)
+			fixtureKit(join(kit, "bin")); copyHook(kit)
 			const built = hook.binaryIn(join(kit, "hook"))
 			const withBuilt = (there) => { rmSync(built, { force: true }); if (there) { mkdirSync(dirname(built), { recursive: true }); cpSync(bin203, built); chmodSync(built, 0o755) } }
 			const config = { leader: "leader", agents: { leader: ".", deep: "a/b" } }
@@ -19498,7 +19547,7 @@ for (let i = 0; i < Number(turns); i++) {
 		// a dry run leaves every file as it was. A value nobody can read: no mark, nobody told, no watcher left behind - one would ring after the repair
 		const wakeFiles = () => { const d = join(P, ".comm", "wake"); try { return readdirSync(d, { recursive: true }).sort().map((f) => `${f} ${statSync(join(d, f)).isFile() ? readFileSync(join(d, f), "utf8") : ""}`).join() } catch (e) { return e.code === "ENOENT" ? "" : e.code } }
 		{
-			fresh({ app: "codx" }, { box: { retryMs: 100, notifyAfterMs: 600_000, maxMs: 1500 }, notify: NOTIFY }); cpSync(join(PKG, "bin"), join(P, ".comm", "bin"), { recursive: true })
+			fresh({ app: "codx" }, { box: { retryMs: 100, notifyAfterMs: 600_000, maxMs: 1500 }, notify: NOTIFY }); fixtureKit(join(P, ".comm", "bin"))
 			const c = sleeper("app"), r = run([tool("wake.mjs"), "--root", P, "--agent", "app", "--dry-run", "--json"])
 			const left = until(() => existsSync(join(P, ".comm", "wake", "trying", "app.json")), 1500)
 			leg("aDryRunOfWhatCannotBeReadLeavesNoWatcherAndNoFile", /"program":"unreadable"/.test(r.stdout) && !left && wakeFiles() === "" && lines().length === 0, [r.stdout, left, wakeFiles(), lines()])
@@ -19512,13 +19561,13 @@ for (let i = 0; i < Number(turns); i++) {
 
 		// the same ring from a bus that has no registry: claude only with no key at all
 		const bare = join(k.T, "noreg")
-		cpSync(join(PKG, "bin"), bare, { recursive: true }); rmSync(join(bare, "session-registry.mjs"))
+		fixtureKit(bare); rmSync(join(bare, "session-registry.mjs"))
 		const wk0 = await import(pathToFileURL(join(bare, "wake.mjs")).href)
 		fresh(undefined); const old = ringNow("app", wk0); fresh(BY.claude, { notify: NOTIFY }); const keyed = ringNow("app", wk0)
 		leg("aBusWithoutTheRegistryRingsOnlyWithNoKey", old.sent && old.keys === 2 && !keyed.sent && keyed.keys === 0, [old, keyed])
 		// and from a bus whose registry is older than the key: it loads, and has no programFor
 		const older = join(k.T, "oldreg")
-		cpSync(join(PKG, "bin"), older, { recursive: true })
+		fixtureKit(older)
 		const now208 = readFileSync(tool("session-registry.mjs"), "utf8"), then208 = now208.replace("export function programFor(", "function programFor0(")
 		writeFileSync(join(older, "session-registry.mjs"), then208)
 		const wk1 = await import(pathToFileURL(join(older, "wake.mjs")).href)
@@ -19527,7 +19576,7 @@ for (let i = 0; i < Number(turns); i++) {
 		leg("aBusWithAnOlderRegistryRingsOnlyWithNoKey", then208 !== now208 && o3.sent && o3.keys === 2 && k3.sent === false && k3.keys === 0, [o3, k3])
 
 		// wake.mjs as a program, and the ring it leaves looking: a project with its bus, a live claude stand-in in the agent's folder
-		const withBus = (program, more) => { fresh(program, more); cpSync(join(PKG, "bin"), join(P, ".comm", "bin"), { recursive: true }); return sleeper("app") }
+		const withBus = (program, more) => { fresh(program, more); fixtureKit(join(P, ".comm", "bin")); return sleeper("app") }
 		const realWake = (program) => {
 			const c = withBus(program)
 			const r = run([tool("wake.mjs"), "--root", P, "--agent", "app", "--json"])
@@ -19675,7 +19724,7 @@ for (let i = 0; i < Number(turns); i++) {
 		const relayLate = (flip) => {
 			const tx = join(k.T, "tx208.jsonl"), keys = join(k.T, "keys"), more = { box: { retryMs: 200, notifyAfterMs: 600_000, maxMs: 2000 }, notify: NOTIFY,
 				relay: { app: { say: "go 208", guard: "grep -q turn_duration ../../tx208.jsonl && cp ../../flip.json ../.comm/config.json; true" } } }
-			fresh(undefined, more, false); cpSync(join(PKG, "bin"), join(P, ".comm", "bin"), { recursive: true })
+			fresh(undefined, more, false); fixtureKit(join(P, ".comm", "bin"))
 			writeFileSync(join(k.T, "flip.json"), JSON.stringify({ ...ROSTER, ...more, ...(flip ? { program: flip } : {}) }))
 			rmSync(keys, { force: true }); rmSync(join(k.T, "tx2.jsonl"), { force: true })
 			const row = (r) => appendFileSync(tx, JSON.stringify({ timestamp: new Date().toISOString(), ...r }) + "\n")
@@ -19707,7 +19756,7 @@ for (let i = 0; i < Number(turns); i++) {
 		const repaired = (program) => {
 			kill208(); nap(300); kill208()   // a relay above still rings after its record ends: its watcher would be taken here for the one wake leaves
 			const box = { retryMs: 300, notifyAfterMs: 600_000, maxMs: 15_000 }, keys = join(k.T, "keys"), tx = join(k.T, "tx-s2.jsonl")
-			fresh(program, { box, notify: NOTIFY }); cpSync(join(PKG, "bin"), join(P, ".comm", "bin"), { recursive: true })
+			fresh(program, { box, notify: NOTIFY }); fixtureKit(join(P, ".comm", "bin"))
 			writeFileSync(tx, "")
 			const { session } = inSession("app", ["true"], { tx, stay: true })   // a stand-in with its registry entry: a ring asks for one
 			writeFileSync(join(k.T, "win.json"), JSON.stringify({ sock: ksock, pid: session, reg: join(k.env.CLAUDE_COMM_RUNTIME, "claude-comm", "sessions", `${session}.json`), line: "" }))
@@ -19803,7 +19852,7 @@ for (let i = 0; i < Number(turns); i++) {
 		const r = mkdtempSync(join(tmpdir(), "comm-attack-forged-"))
 		atExit(() => { try { rmSync(r, { recursive: true, force: true }) } catch {} })
 		for (const d of [".comm/bin", ".comm/inbox/app", ".comm/inbox/leader", "app", "elsewhere"]) mkdirSync(join(r, d), { recursive: true })
-		for (const f of ["comm.mjs", "who.mjs"]) writeFileSync(join(r, ".comm", "bin", f), readFileSync(join(PKG, "bin", f)))
+		fixtureBin(join(r, ".comm", "bin"), ["comm.mjs", "who.mjs"])
 		writeFileSync(join(r, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app", ...more } }))
 		writeFileSync(join(r, "app", "R.md"), "# r\n")
 		const comm = (...a) => spawnSync(process.execPath, [join(r, ".comm", "bin", "comm.mjs"), ...a], { cwd: r, encoding: "utf8", timeout: 20_000 })
@@ -20092,7 +20141,7 @@ for (let i = 0; i < Number(turns); i++) {
 	// THE READERS OUTSIDE THE BUS. team.mjs, as it runs: the board and `asksFor` read through the bus's door, and open no FIFO
 	{
 		const w = made({ "Mon Projet": "Mon Projet" }), bin = join(w.r, ".comm", "bin")
-		for (const f of ["team.mjs", "config.mjs", "session-registry.mjs"]) writeFileSync(join(bin, f), readFileSync(join(PKG, "bin", f)))
+		fixtureBin(bin, ["team.mjs", "config.mjs", "session-registry.mjs"])
 		spawnSync("mkfifo", [join(w.r, ".comm", "inbox", "app", "a.json")])
 		w.put("b.json", "null"); w.put("m.json", mail({ from: "app", to: `x${LINE} to`, kind: "done", ref: `R.md${LINE} ref`, refPath: undefined }))
 		w.put("n.json", mail({ from: `x${LINE} from` })); w.put("o.json", mail({ from: "Mon Projet", kind: "done", id: "2026-01-01T00-00-00-000Z-def456" }))
@@ -20108,7 +20157,7 @@ for (let i = 0; i < Number(turns); i++) {
 	// every date, so a closed agent was never opened for it and its `done` was on no board. Control: a row with neither is on none
 	{
 		const w = made(), bin = join(w.r, ".comm", "bin"), at = new Date(Date.now() - 3_600_000)
-		for (const f of ["team.mjs", "config.mjs", "session-registry.mjs"]) writeFileSync(join(bin, f), readFileSync(join(PKG, "bin", f)))
+		fixtureBin(bin, ["team.mjs", "config.mjs", "session-registry.mjs"])
 		w.put("m.json", mail({ ts: "2026-12-27", from: "app", to: "leader", kind: "done", ref: "IN.md", refPath: undefined })); utimesSync(join(w.r, ".comm", "inbox", "app", "m.json"), at, at)
 		// a file dated in a year (its ctime is now), and a message with a GOOD time whose file bears a date no Date holds
 		const year = new Date(Date.now() + 365 * 86_400_000), box = join(w.r, ".comm", "inbox", "app")
@@ -20329,7 +20378,7 @@ for (let i = 0; i < Number(turns); i++) {
 	const r = mkdtempSync(join(tmpdir(), "comm-attack-lanes-"))
 	atExit(() => { try { rmSync(r, { recursive: true, force: true }) } catch {} })
 	const K = join(r, "kit"), F = join(r, "field"), LOG = join(r, "children.log"), N = 9
-	mkdirSync(K); cpSync(join(PKG, "bin"), join(K, "bin"), { recursive: true }); mkdirSync(join(r, "nothing"))
+	mkdirSync(K); fixtureKit(join(K, "bin")); mkdirSync(join(r, "nothing"))
 	// one stand-in for `install --check`, `comm who` and `claim list`; `stand.json` in a project says how each of its three behaves
 	const STAND = `import { appendFileSync, readFileSync, renameSync } from "node:fs"
 import { basename, dirname, join } from "node:path"
