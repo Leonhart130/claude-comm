@@ -64,7 +64,7 @@ if [ "$WHAT" = --all ]; then
 else
 	list=$WHAT
 	case " ${R#* } " in *" $WHAT:"*) ;; *) echo "✗ '$WHAT' is not on the roster of $P"; exit 2;; esac
-	case " $R " in " $WHAT "*" $WHAT:codex "*) ;; " $WHAT "*) echo "✗ '$WHAT' leads and does not run on codex: its mail is its own session's"; exit 2;; esac
+	case "$WHAT $R " in "$LEADER "*" $WHAT:codex "*) ;; "$LEADER "*) echo "✗ '$WHAT' leads and does not run on codex: its mail is its own session's"; exit 2;; esac
 fi
 N=$(command -v node) && C=$(command -v codex) || { echo "✗ node or codex is not on PATH"; exit 2; }
 W=$(dirname "$N"):$(dirname "$C"):$HOME/.local/bin:$HOME/.local/kitty.app/bin:/usr/local/bin:/usr/bin:/bin   # not this session's own PATH
