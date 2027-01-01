@@ -82,6 +82,14 @@ const held = (actions, want = [], mode = "reaped") => step((D, { line, env }) =>
 })
 const LONG = `"$@" --every 30`
 
+// a temporary file is named by its writer's pid: numbered by age, so that two of them stay two
+const numbered = (dir = ".comm/watch") => step((D) => {
+	const at = join(D, dir)
+	const left = existsSync(at) ? readdirSync(at).filter((n) => /\.tmp-\d{3,}$/.test(n)) : []
+	left.sort((a, b) => statSync(join(at, a)).mtimeMs - statSync(join(at, b)).mtimeMs)
+	left.forEach((n, i) => renameSync(join(at, n), join(at, n.replace(/\.tmp-\d+$/, `.tmp-n${Date.now()}-${i}`))))
+})
+
 // ── a usage reading ──────────────────────────────────────────────────────────────────────────────────────────────────
 const USAGE = ".run/claude-comm/usage.json"
 const SOON = () => Math.floor(Date.now() / 1000) + 3600
@@ -274,14 +282,6 @@ const CONTROLS = [
 	{ name: "leaves a file undone", body: '"$REAL" "$@"; code=$?; rm -f .comm/watch/leader.state.json; exit $code', scenario: "mail unread", red: /only Node/ },
 	{ name: "answers one probe wrong", body: '"$REAL" "$@" | sed "s/live/Live/"', scenario: "who has a watch, by probe", red: /stdout/ },
 ]
-
-// a temporary file is named by its writer's pid: numbered by age, so that two of them stay two
-const numbered = (dir = ".comm/watch") => step((D) => {
-	const at = join(D, dir)
-	const left = existsSync(at) ? readdirSync(at).filter((n) => /\.tmp-\d{3,}$/.test(n)) : []
-	left.sort((a, b) => statSync(join(at, a)).mtimeMs - statSync(join(at, b)).mtimeMs)
-	left.forEach((n, i) => renameSync(join(at, n), join(at, n.replace(/\.tmp-\d+$/, `.tmp-n${Date.now()}-${i}`))))
-})
 
 // ── what differs from run to run ─────────────────────────────────────────────────────────────────────────────────────
 const WEEKS = 20 * 24 * HOUR
