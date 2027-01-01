@@ -4,6 +4,7 @@
 import { mkdirSync, writeFileSync, readFileSync, chmodSync, utimesSync } from "node:fs"
 import { join } from "node:path"
 import { PKG, PAST, AGENTS, CONFIG, put, msg, mail, logLine, link, DIR, FIFO, mode, aged, record, busy, idle, waiting, at, S, random, any } from "./core.mjs"
+import { reviewed } from "./comm-review.mjs"
 
 const hook = (event, stdin = {}, more = {}) => ({ args: ["hook", event, ...(more.args ?? [])], in: more.in ?? "app", env: more.env, stdin })
 const send = (to, ...rest) => ["send", to, "--ref", "R.md", ...rest]
@@ -198,6 +199,8 @@ const SCENARIOS = [
 	// ── modes ──
 	S("modes under another umask", { umask: 0o077, steps: [send("app", "--kind", "done"), hook("stop", { transcript_path: "/t" }), send("app"), at("app", "dismiss")] }),
 ]
+
+SCENARIOS.push(...reviewed({ hook, send, noted, teams }))
 
 // ── time ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 /** Strings of the bus's shape of a time, and near it: `log` prints whether each passes, `sent` prints its local time. */

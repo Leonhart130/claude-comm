@@ -231,8 +231,11 @@ export function playScenarios(bin, tool, list = tool.scenarios, keep) {
 	const k = kit(), rows = []
 	try {
 		for (const sc of list) {
-			const node = play(k, sc, nodeSide(tool)), port = play(k, sc, portSide(tool, bin))
-			rows.push({ name: sc.name, faults: compare(node, port), commands: node.out.length / 3 })
+			const both = () => { const node = play(k, sc, nodeSide(tool)), port = play(k, sc, portSide(tool, bin)); return { node, port, faults: compare(node, port) } }
+			let { node, port, faults } = both()
+			// "N min ago" of a fixed stamp moves with the clock's minute: such a pair is played once more, never smoothed
+			if (faults.length && Math.floor(node.t0 / 60_000) !== Math.floor(port.t1 / 60_000)) ({ node, port, faults } = both())
+			rows.push({ name: sc.name, faults, commands: node.out.length / 3 })
 			keep?.(sc, node)
 		}
 		return rows
