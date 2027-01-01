@@ -1,0 +1,740 @@
+/**
+ * Claude Toolbox PORT JUDGE, the part every tool shares: a throwaway project, stand-in sessions, one scenario played with Node
+ * then with the program, times and ids replaced, what differs said by name; the controls, the source's gates, the mutants.
+ * A tool's scenarios live in test/port/<tool>.mjs, which exports `tool`; test/port-agree.mjs is the command line.
+ */
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, cpSync, lstatSync, copyFileSync, readlinkSync, symlinkSync, chmodSync, utimesSync, realpathSync } from "node:fs"
+import { join, dirname } from "node:path"
+import { spawnSync, spawn, execFileSync } from "node:child_process"
+import { tmpdir } from "node:os"
+import { fileURLToPath, pathToFileURL } from "node:url"
+import { HERE as CRATE, binaryIn, printOf, sourcesOf, build } from "../../toolbox/build.mjs"
+
+export { CRATE, binaryIn, printOf, build }
+export const PKG = dirname(dirname(dirname(fileURLToPath(import.meta.url))))
+
+// ── what differs on purpose ──────────────────────────────────────────────────────────────────────────────────────────
+// Applied to BOTH sides' bytes. Each entry is one thing and its reason; nothing else is smoothed. None today: where the
+// program says a sentence of its own, the judge writes the whole expected text over Node's (below), and compares whole.
+export const NAMED = []
+/** A failure nobody catches (init, `comm <a name every object answers to> -x`, a folder that is gone): Node prints its
+ *  stack, the program one line: the error's own, without its `Error: `. */
+export const STACK = /\n {4}at /
+export const thrown = (stderr) => `${stderr.slice(0, stderr.search(STACK)).split("\n\n").pop().replace(/^Error: /, "")}\n`
+/** `sanitizeNote` of bin/comm.mjs: what it does to the words of a config it cannot use. */
+const sanitized = (s) => { const flat = s.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").replace(/\s+/g, " ").trim(); return flat.length > 240 ? `${flat.slice(0, 240)} […truncated]` : flat }
+const bytesOf = (s) => Buffer.from(s, "utf8").toString("latin1")
+const refusal = (t) => { try { JSON.parse(t); return null } catch (e) { return e.message } }
+/** A line ends at \n, \r or the pair; a column counts UTF-16 units (measured on V8, Node 24). */
+export const lineColumn = (t, at) => { const lines = t.slice(0, at).split(/\r\n|\r|\n/); return { line: lines.length, column: lines.at(-1).length + 1 } }
+/** Where V8 stops in a text `JSON.parse` refuses. V8's own line and column where it says them. Where it does not: the end
+ *  for "Unexpected end of JSON input", else the unit it names, found as the first cut of the text that no more text saves. */
+export function jsonFault(t) {
+	const said = refusal(t)
+	if (said === null) return null
+	const at = said.match(/at position (\d+) \(line (\d+) column (\d+)\)/)
+	if (at) return { said, position: Number(at[1]), line: Number(at[2]), column: Number(at[3]) }
+	let position = t.length
+	if (said !== "Unexpected end of JSON input") for (let n = 1; n <= t.length; n++) {
+		const cut = refusal(t.slice(0, n))
+		if (cut === null || cut === "Unexpected end of JSON input" || Number(cut.match(/at position (\d+)/)?.[1]) >= n) continue
+		position = n - 1
+		break
+	}
+	return { said, position, ...lineColumn(t, position) }
+}
+/** The program's whole sentence for a config that does not parse: ours, and no byte of the file. */
+export const notJson = (f) => `it is not valid JSON at line ${f.line} column ${f.column}`
+/** Node's output with each such sentence written as the program must write it, in plain text and inside a hook's JSON. */
+export function ownWords(out) {
+	let t = out
+	for (const path of new Set([...out.matchAll(/(\/[^\n"]*?) cannot be used: /g)].map((m) => m[1]))) {
+		let fault
+		try { fault = jsonFault(readFileSync(Buffer.from(path, "latin1").toString("utf8"), "utf8")) } catch { continue }
+		if (!fault) continue
+		const why = sanitized(fault.said), ours = notJson(fault), inJson = (s) => JSON.stringify(s).slice(1, -1)
+		for (const [a, b] of [[why, ours], [inJson(why), inJson(ours)]]) t = t.split(`cannot be used: ${bytesOf(a)}`).join(`cannot be used: ${bytesOf(b)}`)
+	}
+	return t
+}
+
+// ── a project ────────────────────────────────────────────────────────────────────────────────────────────────────────
+export const AGENTS = { leader: ".", app: "app", web: "web" }
+export const CONFIG = { leader: "leader", agents: AGENTS }
+export const PAST = 1_780_000_000                       // a fixed time for files, in seconds: 2026-05-28
+export const text = (v) => typeof v === "string" || Buffer.isBuffer(v) ? v : JSON.stringify(v, null, 2)
+export const put = (D, rel, v) => { const p = join(D, rel); mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, text(v)) }
+export const msg = (more = {}) => ({ id: "2026-05-28T10-00-00-000Z-abc123", from: "leader", to: "app", kind: "nudge", ref: "R.md", refPath: "R.md", note: "read it", ts: "2026-05-28T10:00:00.000Z", to_state: "idle", ...more })
+export const mail = (agent, name, m) => [`.comm/inbox/${agent}/${name}`, m]
+export const logLine = (more = {}) => JSON.stringify(msg({ delivered: "2026-05-28T10:05:00.000Z", via: "hook", to_agent: "app", id_src: "stub", ...more }))
+export const link = (to) => ({ link: to })
+export const DIR = { dir: true }
+export const FIFO = { fifo: true }
+export const mode = (m, content = "x\n") => ({ mode: m, content })
+export const aged = (minutes, content = "one\ntwo\n") => ({ age: minutes, content })
+
+/** The state written at D: `files` as {path: text | object | link | DIR | FIFO | mode | aged}. */
+export function makeProject(D, sc) {
+	mkdirSync(D, { recursive: true })
+	for (const a of ["app", "web"]) mkdirSync(join(D, a))
+	mkdirSync(join(D, ".comm"))
+	if (sc.config !== null) writeFileSync(join(D, ".comm", "config.json"), text(sc.config ?? CONFIG))
+	put(D, "R.md", "root\n")
+	put(D, "app/R.md", "one\ntwo\nthree\n")
+	put(D, "app/only.md", "app's\n")
+	// web sends and is sent to: without this file both sides refused the ref, and agreed on a refusal that is not the subject
+	put(D, "web/R.md", "web's\n")
+	for (const [rel, v] of [...Object.entries(sc.files ?? {})]) {
+		const p = join(D, rel)
+		mkdirSync(dirname(p), { recursive: true })
+		rmSync(p, { recursive: true, force: true })
+		// a text has a `.link` method of its own: only an object says what to make
+		const o = typeof v === "object" && v !== null && !Buffer.isBuffer(v) ? v : {}
+		if (o.link !== undefined) symlinkSync(o.link, p)
+		else if (o.dir === true) mkdirSync(p)
+		else if (o.fifo === true) execFileSync("mkfifo", [p])
+		else if (o.mode !== undefined && o.content !== undefined) { writeFileSync(p, o.content); chmodSync(p, o.mode) }
+		else if (o.age !== undefined) { writeFileSync(p, o.content); const at = (Date.now() - o.age * 60_000) / 1000; utimesSync(p, at, at) }
+		else writeFileSync(p, text(v))
+	}
+	// one time for the files a scenario reads a time from: the same bytes come of it on both sides
+	if (sc.config !== null && !sc.liveTimes) for (const f of [".comm/config.json", "R.md"]) { try { utimesSync(join(D, f), PAST + 0.1234567, PAST + 0.1234567) } catch {} }
+}
+
+// ── stand-in sessions ────────────────────────────────────────────────────────────────────────────────────────────────
+export const tickOf = (pid) => { const s = readFileSync(`/proc/${pid}/stat`, "utf8"); return s.slice(s.lastIndexOf(") ") + 2).split(" ")[19] }
+export const record = (more) => (H, pid, tick) => put(H, `.claude/sessions/${pid}.json`, { pid, sessionId: "s", procStart: tick, status: "idle", statusUpdatedAt: Date.now() - 300_000, ...more })
+export const busy = record({ status: "busy" }), idle = record({}), waiting = record({ status: "waiting", waitingFor: "permission prompt" })
+/** `loose`: a stand-in with no session above it at all - the judge itself may run under a real one. Its shell ends first,
+ *  so the system adopts it; it ends by itself after a minute if the judge is cut. */
+function looseSession(D, cwd, env, nested) {
+	const shell = join(dirname(D), "claude")
+	if (!existsSync(shell)) symlinkSync("/bin/sh", shell)
+	const one = '"$0" -c "sleep 60; :" claude </dev/null >/dev/null 2>&1 &'
+	// `nested`: a stand-in that starts another and waits for it; the second is the session asked about
+	const script = nested ? `"$0" -c '${one} echo $! $$; exec >/dev/null 2>&1; wait' "$0" </dev/null 2>/dev/null &` : `${one} echo $!`
+	const [pid, ...above] = String(spawnSync("/bin/sh", ["-c", script, shell], { cwd, env, encoding: "utf8" }).stdout).trim().split(" ").map(Number)
+	if (!pid) throw new Error("a stand-in session did not start")
+	for (let i = 0; i < 2000 && !readFileSync(`/proc/${pid}/cmdline`, "utf8").startsWith(shell); i++) spawnSync("/bin/sleep", ["0.005"])
+	return { pid, stdin: { destroy() {} }, kill: () => { for (const p of [pid, ...above]) try { process.kill(p, "SIGKILL") } catch {} } }
+}
+/** `{ in: folder, argv, argv0, env, record, loose, nested }`: a dash that waits on its stdin, so nothing to kill but itself. */
+export function startSessions(D, H, list = [], env) {
+	return list.map((s) => {
+		const e = { ...env, ...(s.env ?? {}) }
+		for (const [k, v] of Object.entries(e)) if (v === null) delete e[k]; else e[k] = v.replaceAll("$H", H).replaceAll("$D", D)
+		if (s.loose) {
+			const child = looseSession(D, join(D, s.in ?? "."), e, s.nested)
+			s.record?.(H, child.pid, tickOf(child.pid))
+			return child
+		}
+		const child = spawn("/bin/sh", ["-c", "read x", ...(s.argv ?? [])], { argv0: s.argv0 ?? "claude", cwd: join(D, s.in ?? "."), env: e, stdio: ["pipe", "ignore", "ignore"] })
+		if (!child.pid) throw new Error("a stand-in session did not start")
+		child.on("error", () => {})
+		s.record?.(H, child.pid, tickOf(child.pid))
+		return child
+	})
+}
+export const stop = (children) => { for (const c of children) { c.stdin.destroy(); c.kill("SIGKILL") } }
+
+// ── the scenarios ────────────────────────────────────────────────────────────────────────────────────────────────────
+/** A step: [args] from the root, or { args, in, env, stdin, pipe, do }. Also:
+ *    probe: "<function>", lines: [[argument, ...], ...]   one call a line of the tool's export, Node's and the program's
+ *    of: "<word>"              of a probe: the tool whose export it is, when not the scenario's own (bin/<word>.mjs)
+ *    under: n, record: {...}   run under n stand-in sessions, each with this record (without `record`, none)
+ *    then: [[args], ...]       more commands of the tool that the same session runs after this one; a text is a shell line
+ *    gone: true                the command runs in a folder that was removed under it
+ *    person: true              run with no session above it at all (its parent is gone before it starts); with `under`,
+ *                              none above the stand-ins
+ *  In args, stdin, lines and env: $D the project, $H the home, $P0 $T0 a stand-in session's pid and start tick, $BOOT. */
+export const at = (dir, ...args) => ({ args, in: dir })
+export const S = (name, sc) => ({ name, ...sc })
+export const random = (seed) => () => { let t = (seed = (seed + 0x6d2b79f5) | 0); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
+export const any = (rnd, list) => list[Math.floor(rnd() * list.length)]
+
+// ── steps under a session, or under none ─────────────────────────────────────────────────────────────────────────────
+// `$1` where the pids are written, `$2` the rest of a session record ("" for none); then the command.
+const UNDER = `pids=$1 rest=$2; shift 2
+tick=$(awk '{sub(/.*\\) /, ""); print $20}' /proc/$$/stat)
+echo "$$ $tick" >> "$pids"
+if [ -n "$rest" ]; then mkdir -p "$HOME/.claude/sessions"; printf '{"pid":%s,"procStart":"%s",%s' $$ "$tick" "$rest" > "$HOME/.claude/sessions/$$.json"; fi
+"$@"
+exit $?`
+// `$0` where the exit status goes. The walk is the tools' own: a session still above would answer for "nobody".
+const PERSON = `exec 3<&0
+( sleep 0.05
+  read -r p x < /proc/self/stat
+  while [ "$p" -gt 1 ]; do
+    a=$(tr '\\0' '\\n' < /proc/$p/cmdline | head -n 1)
+    [ "\${a##*/}" = claude ] && { echo 97 > "$0"; exit; }
+    p=$(awk '{sub(/.*\\) /, ""); print $2}' /proc/$p/stat)
+  done
+  "$@" <&3
+  echo $? > "$0" ) &`
+/** [program, args] of a step: the command itself, or it under stand-in sessions, or under none. */
+function wrapped(k, s, command) {
+	// `then`: more commands the same session runs after the first, each exit said between them
+	const quoted = (v) => `'${v.replaceAll("'", `'\\''`)}'`
+	// `gone`: a folder is made, entered and removed, then the command takes the shell's place in it
+	const typed = s.gone ? ["/bin/sh", "-c", 'mkdir "$PWD/gone" && cd "$PWD/gone" && rmdir "$PWD" && exec "$@"', "gone", ...command] : command
+	const argv = s.then ? ["/bin/sh", "-c", [typed, ...s.then].map((a) => typeof a === "string" ? a : a.map(quoted).join(" ")).join('\necho "exit $?"\n')] : typed
+	const outer = (all) => s.person ? ["/bin/sh", ["-c", PERSON, join(k.T, "status"), ...all]] : [all[0], all.slice(1)]
+	if (!s.under) return outer(argv)
+	const shell = join(k.T, "claude")
+	if (!existsSync(shell)) symlinkSync("/bin/sh", shell)
+	const rest = s.record ? JSON.stringify({ sessionId: "s", status: "idle", statusUpdatedAt: Date.now() - 300_000, ...s.record }).slice(1) : ""
+	let all = argv
+	for (let i = 0; i < Number(s.under); i++) all = [shell, "-c", UNDER, "claude", join(k.T, "under"), rest, ...all]
+	return outer(all)
+}
+
+// ── one side ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+export function snapshot(D) {
+	const parts = []
+	const walk = (p, rel) => {
+		const st = lstatSync(p)
+		const name = rel.toString("latin1"), perm = (st.mode & 0o7777).toString(8)
+		if (st.isSymbolicLink()) parts.push({ name, kind: "link", body: readlinkSync(p, "latin1") })
+		else if (st.isDirectory()) {
+			if (name) parts.push({ name, kind: "folder", body: perm })
+			let names
+			try { names = readdirSync(p, { encoding: "buffer" }).sort(Buffer.compare) } catch { return void parts.push({ name: `${name}/?`, kind: "shut", body: "" }) }
+			for (const n of names) walk(Buffer.concat([p, Buffer.from("/"), n]), name ? Buffer.concat([rel, Buffer.from("/"), n]) : n)
+		} else if (st.isFile()) {
+			let body
+			try { body = readFileSync(p, "latin1") } catch { body = "(shut)" }
+			parts.push({ name, kind: "file", body: `${perm}\n${body}` })
+		} else parts.push({ name, kind: "other", body: perm })
+	}
+	walk(Buffer.from(D), Buffer.from(""))
+	return parts
+}
+export const removeAll = (T) => {
+	if (!existsSync(T)) return
+	const open = (p) => { try { const st = lstatSync(p); if (!st.isDirectory()) return; chmodSync(p, 0o755); for (const n of readdirSync(p)) open(join(p, n)) } catch {} }
+	open(T)
+	rmSync(T, { recursive: true, force: true })
+}
+
+/** The verbs that only read: both programs run one after the other on the SAME project, nothing replaced. */
+const READS = new Set(["who", "sent", "log", "inbox", "whoami"])
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+const minuteNow = () => Math.floor(Date.now() / 60_000)
+/** The ages a text prints ("IDLE 12 min", "3 h ago"): counted from a stamp, so they turn at that stamp's own second. */
+const ages = (t) => String(t.match(/IDLE \d+ min|\d+ (?:min|h) ago/g))
+/** Which commands only read, where a tool says nothing of its own (`reads`): the verbs of the bus. */
+const readsOnly = (args) => READS.has(args[0])
+
+/** Run a scenario on one side. `side`: { cmd: [program, ...first arguments], probe, env, line?, node?, port?, twin?, reads? }.
+ *  `line(args)`, when a tool's two command lines differ by more than what comes first, gives the whole of one.
+ *  `twin`: the other side, which runs each read-only step after this one, on this project. A step may name `wrap`, a shell
+ *  text that runs the command as "$@" and may leave its exit in "$0". */
+export function play(k, sc, side) {
+	const { D, H } = k
+	removeAll(D); removeAll(H)
+	mkdirSync(H, { recursive: true })
+	const umask = process.umask(sc.umask ?? 0o002)
+	let children = []
+	try {
+		// the session registry is a throwaway one too, inside the project so that what is written there is compared
+		const env = { HOME: H, TZ: "UTC", PATH: "/usr/bin:/bin", CLAUDE_COMM_RUNTIME: "$D/.run", ...(sc.env ?? {}) }
+		for (const [key, v] of Object.entries(env)) if (v === null) delete env[key]; else env[key] = v.replaceAll("$D", D).replaceAll("$H", H)
+		makeProject(D, sc)
+		sc.home?.(H, D)
+		const t0 = Date.now()
+		children = startSessions(D, H, sc.sessions, env)
+		// `ordered`: the pids' order as text must be the order they were started in - a folder lists `<pid>.json` as text,
+		// and the count passes a power of ten now and then: started again past it
+		for (let again = 0; sc.ordered && again < 3 && children.some((c, i) => i && String(children[i - 1].pid) > String(c.pid)); again++) {
+			stop(children)
+			children = startSessions(D, H, sc.sessions, env)
+		}
+		const pids = children.map((c) => c.pid), ticks = children.map((c) => tickOf(c.pid))
+		const boot = readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim()
+		const started = Date.now()
+		const here = (v) => v.replaceAll("$D", D).replaceAll("$H", H).replaceAll("$BOOT", boot).replace(/\$([PT])(\d)/g, (all, kind, i) => (kind === "P" ? pids : ticks)[Number(i)] ?? all)
+		// a value that is exactly "$P0" or "$T0" is that number
+		const number = (line) => here(line.replace(/"\$([PT])(\d)"/g, (all, kind, i) => (kind === "P" ? pids : ticks)[Number(i)] ?? all))
+		/** One step by one side. `under`: the sessions it was run under, as [pid, start tick]. */
+		const run = (by, s) => {
+			const line = (args) => by.line ? by.line(args) : [...by.cmd, ...args]
+			const args = s.probe ? [s.probe] : s.args.map(here), cwd = join(D, s.in ?? ".")
+			mkdirSync(cwd, { recursive: true })
+			const input = s.probe ? s.lines.map((l) => `${number(JSON.stringify(l))}\n`).join("") : s.stdin === undefined ? "" : typeof s.stdin === "string" ? here(s.stdin) : here(JSON.stringify(s.stdin))
+			const more = Object.fromEntries(Object.entries(s.env ?? {}).map(([key, v]) => [key, v === null ? null : here(v)]))
+			const merged = { ...env, ...more, ...by.env, ...(by.port ? sc.port?.env : {}) }
+			for (const [key, v] of Object.entries(merged)) if (v === null) delete merged[key]
+			const opts = { cwd, env: merged, input, timeout: 15_000, maxBuffer: 64 << 20 }
+			const probed = s.of ? (by.port ? [by.probe[0], s.of, "probe"] : [...by.probe.slice(0, -1), `${s.of}.mjs`]) : by.probe
+			const [program, ...rest] = s.probe ? [...probed, ...args] : line(args)
+			let r, status, under = []
+			if (s.bytes) {
+				// a folder whose name is not UTF-8 cannot be a `cwd` string: a shell goes into it
+				r = spawnSync("/bin/sh", ["-c", 'd=$(printf "$0"); mkdir -p "$d" && cd "$d" && exec "$@"', s.bytes, program, ...rest], opts)
+			} else if (s.pipe || s.wrap) {
+				const file = join(k.T, "status")
+				rmSync(file, { force: true })
+				r = spawnSync("/bin/sh", ["-c", s.wrap ?? '{ "$@"; echo $? > "$0"; } | head -c 1', file, program, ...rest], opts)
+				if (existsSync(file)) status = readFileSync(file, "utf8").trim()
+			} else {
+				const whole = s.then && { ...s, then: s.then.map((more) => typeof more === "string" ? here(more) : line(more.map(here))) }
+				const [wrapper, words] = wrapped(k, whole || s, [program, ...rest])
+				rmSync(join(k.T, "status"), { force: true })
+				r = spawnSync(wrapper, words, opts)
+				if (s.person) status = readFileSync(join(k.T, "status"), "utf8").trim()
+				if (s.person && status === "97") throw new Error("a step for a person ran under a session")
+				if (existsSync(join(k.T, "under"))) {
+					under = readFileSync(join(k.T, "under"), "utf8").trim().split("\n").map((line) => line.split(" "))
+					rmSync(join(k.T, "under"))
+				}
+			}
+			status ??= String(r.status ?? r.signal ?? r.error?.code)
+			let stdout = (r.stdout ?? Buffer.from("")).toString("latin1"), stderr = (r.stderr ?? Buffer.from("")).toString("latin1")
+			if (by.node) [stdout, stderr] = [stdout, stderr].map((v) => { const said = ownWords(v); return sc.theirs ? sc.theirs(said, D) : said })
+			return { args, status, stdout, stderr, under }
+		}
+		const out = [], twin = []
+		for (const [i, step] of (sc.steps ?? []).entries()) {
+			const s = Array.isArray(step) ? { args: step } : step
+			if (s.do) { s.do(D, { H, pids, ticks, boot, here, line: (args) => side.line ? side.line(args) : [...side.cmd, ...args], env: { ...env, ...side.env } }); continue }
+			const r = run(side, s)
+			for (const [pid, tick] of r.under) { pids.push(Number(pid)); ticks.push(tick) }
+			// the label is the step as written: a pid put in by `here` is another on each side
+			const label = `step ${i + 1} (${s.probe ? `probe ${s.probe}` : s.args.join(" ").slice(0, 60)})`
+			out.push({ name: `${label} exit`, kind: "exit", body: r.status })
+			out.push({ name: `${label} stdout`, kind: "stdout", body: r.stdout })
+			out.push({ name: `${label} stderr`, kind: "stderr", body: r.stderr })
+			if (!side.twin || s.probe || s.pipe || s.wrap || s.bytes || !(side.reads ?? readsOnly)(r.args)) continue
+			// `who` prints a session's start to the second: a program that says "now" must be a second away from it
+			if (children.length && r.args[0] === "who") pause(Math.max(0, started + 1100 - Date.now()))
+			const pair = () => {
+				const before = JSON.stringify(snapshot(D)), minute = minuteNow()
+				const a = run(side, s), between = JSON.stringify(snapshot(D))
+				const b = run(side.twin, s), after = JSON.stringify(snapshot(D))
+				// the sessions each was run under are its own: their pids are not compared
+				const own = (x, text) => x.under.reduce((t, [pid], n) => t.replace(new RegExp(`(?<![0-9])${pid}(?![0-9])`, "g"), `<U${n}>`), text)
+				const faults = []
+				if (between !== before) faults.push(`${label}, on the same project: Node's second run changed it`)
+				if (after !== between) faults.push(`${label}, on the same project: the program's run changed it`)
+				if (a.status !== b.status) faults.push(`${label}, on the same project: exit ${a.status} / ${b.status}`)
+				if (own(a, a.stdout) !== own(b, b.stdout)) faults.push(`${label} stdout, on the same project: ${differ(own(a, a.stdout), own(b, b.stdout))}`)
+				const err = STACK.test(a.stderr) ? thrown(a.stderr) : own(a, a.stderr)
+				if (err !== own(b, b.stderr)) faults.push(`${label} stderr, on the same project: ${differ(err, own(b, b.stderr))}`)
+				return { faults, turned: minute !== minuteNow() || ages(a.stdout) !== ages(b.stdout) }
+			}
+			let p = pair()
+			if (p.faults.length && p.turned) p = pair()   // played once more, never smoothed
+			twin.push(...p.faults)
+		}
+		return { out, twin, files: snapshot(D), pids, ticks, t0, t1: Date.now(), tz: env.TZ }
+	} finally { stop(children); process.umask(umask) }
+}
+
+/** The ids `send` made during a run: its stamp to the random end. */
+export function idsOf(run) {
+	const ids = new Map()
+	for (const p of [...run.out, ...run.files]) for (const [id, y, mo, d, h, mi, s, ms, end] of `${p.name}\n${p.body}`.matchAll(/(\d{4})-(\d\d)-(\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z-([0-9a-f]{6})/g)) {
+		const at = Date.parse(`${y}-${mo}-${d}T${h}:${mi}:${s}.${ms}Z`)
+		if (at >= run.t0 - 5000 && at <= run.t1 + 5000) ids.set(id, end)
+	}
+	return ids
+}
+/** All the ends of one run differ: two messages of one millisecond would else share a file name, and one be lost. */
+const alike = (run, who) => { const ids = idsOf(run), ends = new Set(ids.values()); return ends.size === ids.size ? [] : [`ids: ${ids.size} ids of ${who}, ${ends.size} distinct end(s) (${[...ends].slice(0, 3).join(", ")})`] }
+/** Over a whole run, do the ends look random? null, or what does not. Said from 60 ids up. */
+export function notRandom(ends) {
+	if (ends.length < 60) return `only ${ends.length} ids, 60 wanted to judge them`
+	if (new Set(ends).size < ends.length * 0.99) return `${ends.length} ids, ${new Set(ends).size} distinct ends`
+	for (let i = 0; i < 6; i++) { const seen = new Set(ends.map((e) => e[i])); if (seen.size < 10) return `digit ${i + 1} takes ${seen.size} value(s) in ${ends.length} ids` }
+	return null
+}
+
+/** Times and random ids out: ids by rank of appearance, so that two messages swapped still show. A stamp or a start tick
+ *  has no rank: two of them are equal or not by a millisecond's chance. */
+export function normalized(run, own = (t) => t) {
+	const ranks = { ID: new Map() }
+	const rank = (kind, v) => { if (!ranks[kind].has(v)) ranks[kind].set(v, ranks[kind].size + 1); return `<${kind}${ranks[kind].get(v)}>` }
+	const near = (ms) => ms >= run.t0 - 5000 && ms <= run.t1 + 5000
+	// the times of day the run went through, in its zone
+	let zone = run.tz ? run.tz.replace(/^:/, "") : run.tz === "" ? "UTC" : undefined
+	try { new Intl.DateTimeFormat("en-GB", { timeZone: zone }) } catch { zone = zone === "JST-9" ? "Asia/Tokyo" : "UTC" }
+	const clock = new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+	const minutes = new Set()
+	for (let t = run.t0 - 60_000; t <= run.t1 + 60_000; t += 20_000) minutes.add(clock.format(t))
+	const smooth = (text) => {
+		// `own`: what one tool smooths of its own (test/port/<tool>.mjs `smooth`)
+		let t = own(text)
+		for (const n of NAMED) t = n.apply(t)
+		t = t.replace(/\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-[0-9a-f]{6}/g, (v) => {
+			const ms = Date.parse(v.slice(0, 24).replace(/T(\d\d)-(\d\d)-(\d\d)-/, "T$1:$2:$3."))
+			return near(ms) ? rank("ID", v) : v
+		})
+		t = t.replace(/("delivered":\\?"|"told_at": ?\\?")(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)/g, (all, key, v) => near(Date.parse(v)) ? `${key}<NOW>` : all)
+		t = t.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/g, (v) => near(Date.parse(v)) ? "<T>" : v)
+		t = t.replace(/(?<![\dT:-]|\d\d-\d\d )\d\d:\d\d(:\d\d)?(?![\d:])/g, (v) => minutes.has(v.slice(0, 5)) ? "<HM>" : v)
+		// a stand-in's record says it was written five minutes before it started; its start tick is its own
+		t = t.replace(/("at":)(\d{13})\b/g, (all, key, v) => near(Number(v) + 300_000) ? `${key}<AT>` : all)
+		for (const tick of run.ticks) t = t.replace(new RegExp(`(?<![0-9])${tick}(?![0-9])`, "g"), "<TICK>")
+		for (const [i, pid] of run.pids.entries()) t = t.replace(new RegExp(`(?<![0-9])(0*)${pid}(?![0-9])`, "g"), `$1<P${i}>`)
+		return t
+	}
+	return [...run.out, ...run.files].map((p) => ({ ...p, name: p.kind === "exit" || p.kind === "stdout" || p.kind === "stderr" ? p.name : smooth(p.name), body: smooth(p.body) }))
+}
+
+export const clip = (s) => JSON.stringify(s.length > 400 ? `${s.slice(0, 400)}…` : s)
+/** Where two texts first differ, with what comes before. */
+const differ = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; const from = Math.max(0, i - 80); return `from char ${i}: node ${clip(a.slice(from, i + 200))} · toolbox ${clip(b.slice(from, i + 200))}` }
+
+/** The faults of one scenario: what differs, by name. */
+export function compare(node, port, own) {
+	const a = normalized(node, own), b = normalized(port, own), faults = []
+	const key = (p) => p.kind === "exit" || p.kind === "stdout" || p.kind === "stderr" ? p.name : `file ${p.name}`
+	const theirs = new Map(b.map((p) => [key(p), p]))
+	for (const p of a) {
+		const q = theirs.get(key(p))
+		theirs.delete(key(p))
+		if (!q) { faults.push(`${key(p)}: only Node leaves it (${clip(p.body)})`); continue }
+		const wanted = p.kind === "stderr" && STACK.test(p.body) ? thrown(p.body) : p.body
+		if (p.kind !== q.kind || wanted !== q.body) faults.push(`${key(p)}: ${p.kind !== q.kind ? `${p.kind} / ${q.kind}` : differ(wanted, q.body)}`)
+	}
+	for (const [name, q] of theirs) faults.push(`${name}: only the program leaves it (${clip(q.body)})`)
+	return [...faults, ...(node.twin ?? []), ...alike(node, "Node"), ...alike(port, "the program")]
+}
+
+function kit() {
+	const T = realpathSync(mkdtempSync(join(tmpdir(), "comm-port-agree-")))
+	return { T, D: join(T, "p"), H: join(T, "home"), close: () => removeAll(T) }
+}
+const nodeSide = (tool) => ({ cmd: [process.execPath, join(PKG, "bin", tool.script ?? "")], probe: [process.execPath, join(PKG, "test", "port", "probe.mjs"), tool.script], env: {}, node: true, line: tool.nodeLine })
+// `bare`: a tool whose program finds its bus by itself is never told where it is
+const portSide = (tool, bin, testbin = testBuild()) => ({ cmd: [bin, tool.word], probe: [testbin, tool.word, "probe"], env: tool.bare ? {} : { TOOLBOX_BIN: join(PKG, "bin") }, port: true, line: tool.portLine?.(bin) })
+let standinSaid
+/** `--standin <path>`: the build every probe step and stand-in scenario plays. */
+export const useStandin = (path) => { standinSaid = path }
+export const testBuild = () => standinSaid ?? binaryIn(CRATE, "target/standin")
+export const probes = (list) => list.some((sc) => (sc.steps ?? []).some((s) => s.probe))
+/** What a scenario is named for, read in what Node printed: two programs that agree on another refusal prove nothing. */
+function unshown(sc, node) {
+	const said = node.out.filter((p) => p.kind !== "exit").map((p) => Buffer.from(p.body, "latin1").toString("utf8")).join("\n")
+	return (sc.shows ?? []).filter((re) => !re.test(said)).map((re) => `it does not show what it is named for: ${re} is not in what Node printed`)
+}
+
+/** `tool`: what test/port/<tool>.mjs exports. `cover`: Node's side writes its coverage there. The rows carry `ids`. */
+export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin = testBuild()) {
+	const k = kit(), rows = []
+	rows.ids = []
+	try {
+		for (const sc of list) {
+			const both = () => {
+				const port = portSide(tool, bin, testbin), side = nodeSide(tool)
+				const node = play(k, sc, { ...side, env: { ...side.env, ...cover?.env }, twin: port, reads: tool.reads })
+				cover?.take(sc.name)
+				const theirs = play(k, sc, port)
+				return { node, port: theirs, faults: [...compare(node, theirs, tool.smooth), ...unshown(sc, node)] }
+			}
+			let { node, port, faults } = both()
+			// an age moves with the clock: such a pair is played once more, never smoothed
+			const said = (r) => ages(r.out.map((p) => p.body).join("\n"))
+			if (faults.length && (Math.floor(node.t0 / 60_000) !== Math.floor(port.t1 / 60_000) || said(node) !== said(port))) ({ node, port, faults } = both())
+			rows.push({ name: sc.name, faults, commands: node.out.length / 3, out: node.out })
+			rows.ids.push(...idsOf(node).values(), ...idsOf(port).values())
+		}
+		return rows
+	} finally { k.close() }
+}
+
+// ── coverage: the blocks of the tool's own Node source that no scenario ran ──────────────────────────────────────────
+/** `sources`: names under bin/. Node writes one file a process in `dir` (NODE_V8_COVERAGE); each is painted (the innermost
+ *  range wins), joined, and removed: /tmp is memory. Offsets are UTF-16 units, a JavaScript string's own. */
+function covering(sources, copies = []) {
+	const dir = realpathSync(mkdtempSync(join(tmpdir(), "port-cover-")))
+	// `copies`: [{ file, path, text }], what a scenario runs from elsewhere; several places may hold one file
+	const all = [...sources.map((f) => ({ file: f, path: join(PKG, "bin", f), text: readFileSync(join(PKG, "bin", f), "utf8") })), ...copies]
+	const urls = new Map(all.map((c) => [pathToFileURL(c.path).href, c.file]))
+	const texts = new Map(all.map((c) => [c.file, c.text]))
+	const ran = new Map()   // scenario -> file -> Uint8Array
+	const union = (file, without) => {
+		const all = new Uint8Array(texts.get(file).length)
+		for (const [name, mine] of ran) if (name !== without) { const m = mine.get(file); for (let i = 0; i < all.length; i++) all[i] |= m[i] }
+		return all
+	}
+	return {
+		env: { NODE_V8_COVERAGE: dir },
+		take(name) {
+			const mine = ran.get(name) ?? new Map([...texts].map(([f, t]) => [f, new Uint8Array(t.length)]))
+			ran.set(name, mine)
+			for (const f of readdirSync(dir)) {
+				for (const script of JSON.parse(readFileSync(join(dir, f), "utf8")).result) {
+					const file = urls.get(script.url)
+					if (!file) continue
+					const paint = new Uint8Array(texts.get(file).length)
+					const ranges = script.functions.flatMap((fn) => fn.ranges).sort((a, b) => a.startOffset - b.startOffset || b.endOffset - a.endOffset)
+					for (const r of ranges) paint.fill(r.count > 0 ? 1 : 0, r.startOffset, r.endOffset)
+					const into = mine.get(file)
+					for (let i = 0; i < paint.length; i++) into[i] |= paint[i]
+				}
+				rmSync(join(dir, f))
+			}
+		},
+		/** Each `throw` of an Error, and whether its block ran, `without` one scenario: [{ at: "file:line", ran }]. */
+		throws(without) {
+			return [...texts].flatMap(([file, text]) => {
+				const all = union(file, without)
+				return [...text.matchAll(/\bthrow (?:new Error\b|Object\.assign\(new Error\b)/g)].map((m) => ({ at: `${file}:${text.slice(0, m.index).split("\n").length}`, ran: !!all[m.index] }))
+			})
+		},
+		/** Each block never run, `without` one scenario: [{ at: "file:line", text }]. */
+		missed(without) {
+			return [...texts].flatMap(([file, text]) => {
+				const all = union(file, without)
+				const out = []
+				for (let i = 0; i < text.length; i++) {
+					if (all[i]) continue
+					let end = i
+					while (end < text.length && !all[end]) end++
+					const span = text.slice(i, end)
+					// a span of braces, commas and comments alone is no block anybody can reach
+					if (span.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "").replace(/\belse\b|[\s{}()\[\];,]/g, "")) {
+						const first = i + span.length - span.trimStart().length
+						out.push({ at: `${file}:${text.slice(0, first).split("\n").length}`, text: span.trim().replace(/\s+/g, " ").slice(0, 80) })
+					}
+					i = end
+				}
+				return out
+			})
+		},
+		close: () => rmSync(dir, { recursive: true, force: true }),
+	}
+}
+
+/** The refusals of a tool, by the blocks that ran: how many, those never run, and the control - without the scenario
+ *  `tool.throwControl` at least one of them has run in none. */
+export function refusals(tool, cover) {
+	const sites = cover.throws(), missed = sites.filter((s) => !s.ran).map((s) => s.at)
+	const appeared = tool.throwControl ? cover.throws(tool.throwControl).filter((s) => !s.ran && !missed.includes(s.at)).map((s) => s.at) : []
+	return { total: sites.length, reached: sites.length - missed.length, missed, control: { name: tool.throwControl, appeared } }
+}
+export const coverOf = (tool) => covering(tool.sources ?? [tool.script])
+
+/** The scenarios of `tool` played with Node alone: the blocks of its source none ran, and the control - without the scenario
+ *  `tool.coverControl` at least one more block is missed. */
+export function playCoverage(tool, list = tool.scenarios) {
+	const k = kit(), cover = covering(tool.sources ?? [tool.script], tool.copies?.(k.D))
+	try {
+		for (const sc of list) {
+			const side = nodeSide(tool)
+			play(k, sc, { ...side, env: { ...side.env, ...cover.env } })
+			cover.take(sc.name)
+		}
+		const missed = cover.missed(), less = tool.coverControl ? cover.missed(tool.coverControl) : missed
+		for (const sc of list) { const h = cover.missed(sc.name).filter((b) => !missed.some((m) => m.at === b.at && m.text === b.text)); if (h.length) console.log("  only", JSON.stringify(sc.name), h.length, h.slice(0, 3).map((b) => b.at + " " + b.text.slice(0, 60)).join(" | ")) }
+		const appeared = less.filter((b) => !missed.some((a) => a.at === b.at && a.text === b.text))
+		return { missed, control: { name: tool.coverControl, appeared }, throws: refusals(tool, cover) }
+	} finally { cover.close(); k.close() }
+}
+
+// ── the controls: a program that swaps a word, one that leaves a file undone, one that exits 1: each red, by what differs ──
+export function playControls(bin, tool) {
+	const k = kit()
+	try {
+		return (tool.controls ?? []).map((c) => {
+			// both binaries are stood in for: the command line's, and the test build's, which answers a probe
+			const over = (name, real) => { const p = join(k.T, name); writeFileSync(p, `#!/bin/sh\nREAL='${real}'\n${c.body}\n`, { mode: 0o755 }); return p }
+			// `shows`: one more thing the scenario is said to be named for, to arm that assertion
+			const list = tool.scenarios.filter((s) => s.name === c.scenario).map((s) => c.shows ? { ...s, shows: [...(s.shows ?? []), c.shows] } : s)
+			const [row] = playScenarios(over("control", bin), tool, list, undefined, over("control-test", testBuild()))
+			return { ...c, ok: !!row?.faults.some((f) => c.red.test(f)), faults: row?.faults ?? [] }
+		})
+	} finally { k.close() }
+}
+
+// ── a tool's own checks, each with its control: the same check on a program that does one thing wrong must find it ──
+export function playCheck(bin, check) {
+	const k = kit()
+	try { return check.play(bin, k) } finally { k.close() }
+}
+export function playChecks(bin, tool) {
+	return (tool.checks ?? []).map((check) => {
+		const k = kit()
+		try {
+			// `probe`: the check plays the test build, which alone has the verb
+			const real = check.probe ? testBuild() : bin
+			const faults = playCheck(real, check), p = join(k.T, "control")
+			// one control or several: each must be found
+			const armed = [check.control].flat().every((body) => {
+				writeFileSync(p, `#!/bin/sh\nREAL='${real}'\n${body}\n`, { mode: 0o755 })
+				return playCheck(p, check).length > 0
+			})
+			return { name: check.name, faults, armed }
+		} finally { k.close() }
+	})
+}
+
+// ── a panic planted in a hook: exit 0, nothing said, the mail where it was ──────────────────────────────────────────
+/** `tool.panic`: { plant: { file, find, replace }, shield: { file, find } }. The crate at `dir` is copied, the panic planted,
+ *  built without optimisation (seconds, and `panic = "abort"` as released), and `hook stop` and `hook session-start` played
+ *  on one pending message. `bare`: with the shield taken out too, which must abort: [] then says the control did not. */
+export function playPanic(tool, dir = CRATE, bare = false) {
+	const k = kit()
+	try {
+		const copy = join(k.T, "planted")
+		cpSync(dir, copy, { recursive: true, filter: (p) => !p.startsWith(join(dir, "target")) })
+		const edit = (file, find, replace) => {
+			const f = join(copy, file), text = readFileSync(f, "utf8")
+			if (text.split(find).length !== 2) return `the plant's find matches ${text.split(find).length - 1} times in ${file}: ${find}`
+			writeFileSync(f, text.replace(find, () => replace))
+			return null
+		}
+		const { plant, shield } = tool.panic
+		const no = edit(plant.file, plant.find, plant.replace) ?? (bare ? edit(shield.file, shield.find, "") : null)
+		if (no) return [no]
+		const manifest = join(copy, "Cargo.toml")
+		writeFileSync(manifest, readFileSync(manifest, "utf8").replace(/^opt-level = .*$/m, "opt-level = 0").replace(/^lto = .*\n/m, "").replace(/^codegen-units = .*\n/m, ""))
+		const r = build(copy, "pipe")
+		if (r.status !== 0) return [`the planted crate does not build: ${String(r.stderr || r.error).split("\n").filter((l) => l.startsWith("error"))[0]}`]
+		const faults = [], { D, H } = k
+		for (const event of ["stop", "session-start"]) {
+			removeAll(D)
+			makeProject(D, { files: Object.fromEntries([mail("app", "m.json", msg())]) })
+			const said = spawnSync(binaryIn(copy), [tool.word, "hook", event], { cwd: join(D, "app"), input: "{}", env: { PATH: "/usr/bin:/bin", HOME: H, TZ: "UTC" }, timeout: 15_000 })
+			const waits = existsSync(join(D, ".comm", "inbox", "app", "m.json"))
+			if (said.status !== 0 || said.stdout.length || said.stderr.length || !waits)
+				faults.push(`hook ${event} with a panic in it: exit ${said.status ?? said.signal}, ${said.stdout.length} B on stdout, ${clip(String(said.stderr))} on stderr, the mail ${waits ? "waits" : "is gone"}`)
+		}
+		return faults
+	} finally { k.close() }
+}
+
+// ── the stand-in host: expected answers written by hand ──────────────────────────────────────────────────────────────
+export function playStandin(bin, tool) {
+	const k = kit()
+	try {
+		return (tool.standin ?? []).map((sc) => {
+			const run = play(k, sc, { cmd: [bin, tool.word], probe: [bin, tool.word, "probe"], env: { GIZMO_HOME: join(k.H, "g"), ...(tool.bare ? {} : { TOOLBOX_BIN: join(PKG, "bin") }) }, line: tool.portLine?.(bin) })
+			const outs = normalized(run).filter((p) => p.kind === "stdout").map((p) => Buffer.from(p.body, "latin1").toString("utf8"))
+			const faults = sc.says.flatMap((wanted, i) => (wanted ?? []).filter((re) => !re.test(outs[i] ?? "")).map((re) => `step ${i + 1}: ${re} not in ${clip(outs[i] ?? "")}`))
+			return { name: sc.name, faults }
+		})
+	} finally { k.close() }
+}
+
+// ── the source's own gates ───────────────────────────────────────────────────────────────────────────────────────────
+const VENDOR = /claude|anthropic|codex|openai|gemini|\bopus\b|\bsonnet\b|\bhaiku\b|\bfable\b/i
+/** The crate's files as { name: text }. */
+export const crate = (dir = CRATE) => Object.fromEntries(sourcesOf(dir).map((f) => [f, readFileSync(join(dir, f), "utf8")]))
+/** The code alone: comments out, what a string or a char holds out, the lines kept. Read in ONE pass, so a `//` inside a
+ *  string opens no comment and a quote inside a comment no string. */
+const code = (t) => t.replace(/\bb?r(#*)"[\s\S]*?"\1|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[^\n][^'\n]*|[^'\\\n])'|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
+	(m) => (m.startsWith("/") ? "" : m.startsWith("'") ? "' '" : '""') + "\n".repeat(m.split("\n").length - 1))
+const PANICS = /\.unwrap\(\)|\.expect\(|panic!|unreachable!|todo!|assert!\(|assert_eq!|[A-Za-z0-9_)\]?]\[|\.split_at\(|\.split_off\(/
+/** What can fail or end the program besides: a line that holds one says why it cannot, `// no panic: <why>`. A division is
+ *  let stand by a number written there and not zero; a clamp, a chunk or a step by numbers that cannot be wrong. */
+const ALSO = [
+	/unimplemented!|assert_ne!/, /\.swap_remove\(|\.copy_from_slice\(|\.clone_from_slice\(|\.rotate_(left|right)\(|process::abort|\babort\(\)/,
+	/\.remove\((?!\s*(""|&))/, /\.insert\((?!\s*0\s*,)/, /\.drain\((?!\s*\.\.\s*\))/,
+	/[/%]=?(?!\s*=?\s*[1-9][0-9_]*(\.[0-9]+)?(e[0-9]+)?(_?[iuf](8|16|32|64|128|size))?(?![\w.]))/,
+	/\.(chunks|chunks_exact|chunks_mut|rchunks|windows|step_by)\((?!\s*[1-9][0-9_]*\s*\))/,
+]
+/** `thread::spawn` panics where no thread can be made; `Builder::spawn` says so. Not looked for in the files another piece
+ *  owns and changes itself: P4's procs.rs, P2's ours.rs until the join. */
+const SPAWNS = /thread::spawn\b/, OWNED_ELSEWHERE = new Set(["src/procs.rs", "src/ours.rs"])
+const badClamp = (line) => [...line.matchAll(/\.clamp\(([^()]*(?:\([^()]*\))?[^()]*)\)/g)].some(([, args]) => { const n = args.split(",").map((a) => Number(a.trim().replaceAll("_", ""))); return n.length !== 2 || !(n[0] <= n[1]) })
+export function sourceFaults(files) {
+	const rs = Object.entries(files).filter(([f]) => f.endsWith(".rs"))
+	const packages = (String(files["Cargo.lock"]).match(/^\[\[package\]\]/gm) || []).length
+	return [
+		packages !== 1 && `${packages} packages in Cargo.lock, one wanted`,
+		// no vendor's word outside the folder that knows vendors, and our own names in their one file
+		...rs.filter(([f]) => !f.startsWith("src/host/") && f !== "src/names.rs").flatMap(([f, t]) => t.split("\n").flatMap((l, i) => VENDOR.test(l) ? [`a vendor's word in ${f}:${i + 1}: ${l.trim().slice(0, 80)}`] : [])),
+		// `panic = "abort"` cannot be caught: nothing that can fail outside tests
+		...rs.filter(([f]) => f !== "src/tests.rs").flatMap(([f, t]) => { const raw = t.split("\n"); return code(t).split("\n").flatMap((l, i) => {
+			const line = l.replace(/debug_assert(_eq|_ne)?!/g, ""), excused = /\/\/ no panic: \S/.test(raw[i])
+			return PANICS.test(line) || (!excused && (ALSO.some((re) => re.test(line)) || badClamp(line) || (!OWNED_ELSEWHERE.has(f) && SPAWNS.test(line)))) ? [`what can panic in ${f}:${i + 1}: ${l.trim().slice(0, 80)}`] : []
+		}) }),
+		...rs.flatMap(([f, t]) => ["unsafe", "extern"].filter((w) => new RegExp(`\\b${w}\\b`).test(code(t).replace(/forbid\(unsafe_code\)/g, ""))).map((w) => `${f} holds "${w}"`)),
+		...rs.filter(([, t]) => Buffer.byteLength(t) > 58_000).map(([f, t]) => `${f} is ${Buffer.byteLength(t)} B, over one Read (58 000 B)`),
+		!rs.length && "no .rs file",
+	].filter(Boolean)
+}
+/** Each gate must redden on a copy with its own fault planted. */
+export function sourceControls(files = crate()) {
+	const plant = (f, line) => sourceFaults({ ...files, [f]: `${files[f]}\n${line}\n` })
+	return [
+		["a vendor's word", plant("src/comm.rs", "// as Claude Code has it"), /a vendor's word in src\/comm\.rs/],
+		["a vendor's folder", plant("src/mail.rs", 'const D: &str = ".claude";'), /a vendor's word in src\/mail\.rs/],
+		["an unwrap", plant("src/comm.rs", "fn f(v: Option<u8>) -> u8 { v.unwrap() }"), /what can panic in src\/comm\.rs/],
+		["an index", plant("src/paths.rs", "fn g(v: &[u8]) -> u8 { v[0] }"), /what can panic in src\/paths\.rs/],
+		...[["unimplemented!", "fn f() { unimplemented!() }"], ["assert_ne!", "fn f(a: u8) { assert_ne!(a, 0); }"], ["a removal by place", "fn f(v: &mut Vec<u8>, i: usize) { v.remove(i); }"],
+			["an insertion by place", "fn f(v: &mut Vec<u8>, i: usize) { v.insert(i, 0); }"], ["a drained range", "fn f(v: &mut Vec<u8>, i: usize) { v.drain(i..); }"],
+			["a swap_remove", "fn f(v: &mut Vec<u8>, i: usize) { v.swap_remove(i); }"], ["a copy_from_slice", "fn f(a: &mut [u8], b: &[u8]) { a.copy_from_slice(b); }"],
+			["a division by a value", "fn f(a: u8, b: u8) -> u8 { a / b }"], ["a remainder by zero", "fn f(a: u8) -> u8 { a % 0 }"], ["a clamp the wrong way round", "fn f(a: u8) -> u8 { a.clamp(5, 1) }"],
+			["chunks of none", "fn f(a: &[u8]) { for _ in a.chunks(0) {} }"], ["a step of none", "fn f() { for _ in (0..9).step_by(0) {} }"], ["an abort", "fn f() { std::process::abort() }"],
+			["a panic behind a string that holds //", 'fn f(v: Option<u8>) -> u8 { let _ = "a//b"; v.unwrap() }'],
+			["a thread that cannot be refused", "fn f() { std::thread::spawn(|| {}); }"],
+		].map(([what, line]) => [what, plant("src/paths.rs", line), /what can panic in src\/paths\.rs/]),
+		["a second package", sourceFaults({ ...files, "Cargo.lock": `${files["Cargo.lock"]}\n[[package]]\n` }), /2 packages/],
+	].map(([name, faults, red]) => ({ name, ok: faults.some((f) => red.test(f)) }))
+}
+
+
+// ── the random mix: a tool's `mixed(rnd)` gives a project and its commands ───────────────────────────────────────────
+export function playMany(bin, tool, n, seed) {
+	const k = kit(), rnd = random(seed), faults = [], outcomes = new Set()
+	let commands = 0
+	try {
+		for (let i = 0; i < n; i++) {
+			const sc = tool.mixed(rnd), theirs = portSide(tool, bin), node = play(k, sc, { ...nodeSide(tool), twin: theirs, reads: tool.reads }), port = play(k, sc, theirs), f = compare(node, port, tool.smooth)
+			if (f.length) faults.push({ project: i, faults: f.slice(0, 4) })
+			for (let j = 0; j < node.out.length; j += 3) {
+				commands++
+				const verb = node.out[j].name.replace(/^step \d+ \(/, "").split(/[ )]/).slice(0, 1)[0]
+				const first = (node.out[j + 1].body || node.out[j + 2].body).split("\n")[0].replace(/\d+/g, "N").replace(/'[^']*'/g, "'x'").replace(/\/tmp\/\S+/g, "P").slice(0, 90)
+				outcomes.add(`${verb} ${node.out[j].body} ${first}`)
+			}
+		}
+		return { seed, n, commands, outcomes: outcomes.size, faults }
+	} finally { k.close() }
+}
+
+// ── mutants of the Rust source ───────────────────────────────────────────────────────────────────────────────────────
+// [{ name, tool, file, find, replace, case }]: `tool` "comm" when none; `file` from the repo's root (toolbox/src/...), `find`
+// there exactly once, `case` a part of the name of a scenario that must redden (or "standin: <part>", "check: <part>" for one
+// of the tool's checks, "panic" for the planted panic, "source" for the source's gates).
+export function playMutants(mutants, tools) {
+	const k = kit()
+	try {
+		return mutants.map((m, i) => {
+			const dir = join(k.T, `mutant-${i}`)
+			cpSync(CRATE, dir, { recursive: true, filter: (p) => !p.startsWith(join(CRATE, "target")) })
+			const f = join(dir, m.file.replace(/^toolbox\//, "")), t = readFileSync(f, "utf8"), found = t.split(m.find).length - 1
+			if (found !== 1) return { ...m, no: `its find matches ${found} times` }
+			writeFileSync(f, t.replace(m.find, () => m.replace))
+			if (m.case === "source") return { ...m, red: sourceFaults(crate(dir)) }
+			const tool = tools.find((t) => t.word === (m.tool ?? "comm"))
+			if (!tool) return { ...m, no: `no tool '${m.tool}'` }
+			if (m.case === "panic") return { ...m, red: playPanic(tool, dir) }
+			const standin = m.case.startsWith("standin: ")
+			const probing = !standin && (probes(tool.scenarios.filter((s) => s.name.includes(m.case))) || (tool.checks ?? []).some((c) => c.probe && m.case === `check: ${c.name}`.slice(0, m.case.length)))
+			const r = build(dir, "pipe", standin || probing ? { features: ["standin-host"] } : {})
+			if (r.status !== 0) return { ...m, no: `it does not build: ${String(r.stderr || r.error).split("\n").filter((l) => l.startsWith("error"))[0]}` }
+			const bin = join(k.T, `bin-${i}`)
+			copyFileSync(binaryIn(dir), bin); chmodSync(bin, 0o755)
+			rmSync(dir, { recursive: true, force: true })
+			const rows = standin ? playStandin(bin, tool).filter((s) => s.name.includes(m.case.slice(9)))
+				: m.case.startsWith("check: ") ? (tool.checks ?? []).filter((c) => c.name.includes(m.case.slice(7))).map((c) => ({ name: c.name, faults: playCheck(bin, c) }))
+				: playScenarios(bin, tool, tool.scenarios.filter((s) => s.name.includes(m.case)), undefined, probing ? bin : testBuild())
+			rmSync(bin, { force: true })   // /tmp is memory
+			if (!rows.length) return { ...m, no: `no scenario of '${m.case}'` }
+			return { ...m, red: rows.filter((row) => row.faults.length).map((row) => `[${row.name}] ${row.faults[0]}`) }
+		})
+	} finally { k.close() }
+}
+
+
+export function unbuilt(bin, print = printOf()) {
+	const how = "build it: node toolbox/build.mjs"
+	if (!existsSync(bin)) return `no binary at ${bin} - ${how}`
+	const said = String(spawnSync(bin, ["--print"], { encoding: "utf8", timeout: 5000 }).stdout).trim()
+	return said === print ? null : `the binary's print is '${said}', the source's '${print}' - ${how}`
+}
+
