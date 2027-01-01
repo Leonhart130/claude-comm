@@ -17,7 +17,8 @@ print_of() { (cd "$1" && find . -type f | LC_ALL=C sort | xargs sha256sum | sha2
 # the bus's files: those of the copy we stand in, else those the installer names in this repository
 install_copy() {
 	# N3: from a copy that lost a file, no new and smaller one
-	case "$H" in "$BASE"/????????????) [ "$(print_of "$H")" = "${H##*/}" ] || { echo "✗ this copy lost or changed a file ($H): install from the repository" >&2; return 1; };; esac
+	# by the real folder: rules.mjs makes `current` a link to a copy
+	h=$(cd "$H" && pwd -P); case "$h" in "$(cd "$BASE" 2> /dev/null && pwd -P)"/????????????) [ "$(print_of "$h")" = "${h##*/}" ] || { echo "✗ this copy lost or changed a file ($h): install from the repository" >&2; return 1; };; esac
 	if [ -f "$H/bus/comm.mjs" ]; then bus=$H/bus; names=$(cd "$bus" && ls)
 	else bus=$H/../bin; names=$(sed -n 's/^const BUS_FILES = \[\(.*\)\]$/\1/p' "$H/../install.mjs" | tr -d '",'); fi
 	[ -n "$names" ] || { echo "✗ the list of the bus's files cannot be read" >&2; return 1; }

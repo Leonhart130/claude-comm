@@ -24,8 +24,8 @@
  *   beside one of the agent's) is left out there only when live windows stand in its folder, one for each such conversation the server holds
  *   (ONE WINDOW EXPLAINS ONE CONVERSATION, and a window that holds a lock of its own explains none) AND one still stands in ours; else it may
  *   be ours gone there: nothing is given. One with no file yet counts. Open windows with --no-daemon.
- *   A turn that ended in an error is told; nothing is rung until a turn goes well, or one try 30 min later (at the usage limit's reset
- *   when its file says one). An Esc is no error.
+ *   A turn that ended in an error, in a window a letter would go to, is told; nothing is rung until a turn goes well, or one try 30 min later
+ *   (at the usage limit's reset when its file says one). An Esc is no error.
  * NEVER TWICE to the same conversation. Given again only when the one that had it closed before the message was seen there, and once
  *   more, elsewhere, when the window had left it by the time it was seen.
  *   One exception: killed after `codex queue` answered, before the state is written: a second copy, which its text says to ignore.
@@ -34,7 +34,10 @@
  *   the next mail waits one hour, and one conversation never has two in Codex's queue (after an Esc it keeps them until the next turn's end):
  *   a turn gone by frees it, or an hour with its last turn ended before the letter (an idle Codex serves its queue at once).
  * A kill at any point: what was taken from the inbox is written down first (`taking`), and given from the bus's own record at the next start.
- * A queued letter waits for the END of the turn: behind the `sleep` tool's pause the log says until when; a pause over 10 minutes is told.
+ * A queued letter waits for the END of the turn: behind the `sleep` tool's pause the log says until when; a pause with more than 10 minutes left
+ *   is told. Nothing is told that ends by itself sooner: a window is told of after 10 minutes of the letter AND of the state.
+ * A leader on codex whose bridge does not run: another agent's bridge, with mail for it, tells the owner. An agent taken off the roster: its
+ *   bridge ends clean.
  * A letter to a LEADER that its conversation never had (`gone`) is put in words there, once: who wrote, which file. One still in the queue is
  *   `unseen`; of either the owner hears nothing while a turn runs.
  * What stays stuck is TOLD (notice): an agent's bridge tells the leader, by the bus; the leader's own tells the OWNER, by a desktop notice in

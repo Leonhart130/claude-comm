@@ -248,7 +248,8 @@ MS=[('K8 ten starts and no more', 'StartLimitIntervalSec=0', 'StartLimitInterval
  ('S5 another project is stopped', '|| { echo "✗ $U serves another project whose folder has the same name, and is left', '|| true || { echo "✗ $U serves another project whose folder has the same name, and is left', 'units', "leaves the first's"),
  ('N2 no lock', 'flock -w 120 9', 'true', 'own', 'waits behind'),
  ('N3 a broken copy is taken', '[ "$(print_of "$BASE/$print")" != "$print" ]', 'false', 'own', 'put aside'),
- ('N3 a new copy from a broken one', '[ "$(print_of "$H")" = "${H##*/}" ] ||', 'true ||', 'own', 'no new one'),
+ ('N3 a new copy from a broken one', '[ "$(print_of "$h")" = "${h##*/}" ] ||', 'true ||', 'own', 'no new one'),
+ ('N3 not seen through a link', 'h=$(cd "$H" && pwd -P); case', 'h=$H; case', 'own', 'nor through a link'),
  ('N5 start.sh takes the names', 'owner|*-dead) echo', 'zz-none) echo', 'own', 'by start.sh and by the bridge'),
 ]
 MS=[(n,[(a,b)],scen,words) for n,a,b,scen,words in MS]
