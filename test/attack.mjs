@@ -20501,7 +20501,7 @@ if (how === "hang") { process.on("SIGTERM", () => {}); nap(6_500); if (process.e
 	const r = mkdtempSync(join(tmpdir(), "comm-attack-helpers-")), one = join(r, "one"), two = join(r, "two"), bin = join(PKG, "bin"), tree = join(bin, "toolbox")
 	atExit(() => { try { rmSync(r, { recursive: true, force: true }) } catch {} })
 	const names = (d) => { try { return readdirSync(d).sort().join() } catch (e) { return e.code } }
-	const file = (f) => { try { const s = statSync(f); return `${s.dev}:${s.ino}` } catch (e) { return e.code } }
+	const file = (f) => { try { const s = statSync(f); return `${s.dev}:${s.ino}` } catch { return null } }
 	const oneLine = (e) => e.code || String(e.message).split("\n")[0]
 	const program = !!(PROGRAM_AT_LOAD || programSaid())
 	// each made twice over: a kit over a kit, a kit over a few files
@@ -20526,18 +20526,27 @@ if (how === "hang") { process.on("SIGTERM", () => {}); nap(6_500); if (process.e
 		try { helper.fixtureBin(join(t, "out"), ["comm.mjs"]); said.push("copied") } catch (e) { said.push(oneLine(e)) }
 	}
 	legs.aShimWithNoProgramRefused = said[0].startsWith("bin/comm.mjs is a shim and bin/toolbox is not there") && said[0].includes("node toolbox/build.mjs") && said[1] === "copied" && said[2] === "copied"
-	let links = true   // refused where the fixtures are: each holds a copy of its own then
+	let links = true, refused = ""   // refused where the fixtures are: each holds a copy of its own then
 	if (program) {
 		const a = join(one, "toolbox"), b = join(two, "toolbox"), now = programSaid()
-		try { linkSync(a, join(r, "link")) } catch { links = false }
-		legs.oneCopyForTheRun = !links || file(a) === file(b)
-		legs.notTheTrees = file(a) !== file(tree) && file(b) !== file(tree)
+		// ONLY a disk's own refusal makes "no links here": any other throw (a name this file does not have) would leave two legs green over nothing
+		try { linkSync(a, join(r, "link")) } catch (e) { links = false; refused = e.code || e.message }
+		legs.linksAskedOfTheDisk = links || ["EXDEV", "EPERM", "EMLINK", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"].includes(refused)
+		legs.oneCopyForTheRun = !!file(a) && !!file(b) && (!links || file(a) === file(b))
+		legs.notTheTrees = !!file(a) && !!file(b) && file(a) !== file(tree) && file(b) !== file(tree)
+		// a kit over a folder whose `toolbox` is a link to another file: cpSync would write INTO that file, so the program is left out of it
+		if (links) {
+			const held = join(r, "held"), three = join(r, "three")
+			writeFileSync(held, "not the program"); mkdirSync(three); linkSync(held, join(three, "toolbox"))
+			try { fixtureKit(three) } catch {}
+			legs.whatStoodThereNotWrittenInto = readFileSync(held, "utf8") === "not the program" && file(join(three, "toolbox")) === file(a)
+		}
 		try { legs.theProgramsBytesAndMode = createHash("sha256").update(readFileSync(a)).digest("hex") === now.sha && (statSync(a).mode & 0o7777) === now.mode } catch { legs.theProgramsBytesAndMode = false }
 		legs.theTreesAsAtTheStart = JSON.stringify(programSaid()) === JSON.stringify(PROGRAM_AT_LOAD)
 	} else nothingToPlay("A213, its program legs", "no bin/toolbox")
 	check("A213 a fixture holds what it was asked, never the tree's program", Object.values(legs).every(Boolean),
 		`${Object.entries(legs).map(([k, v]) => `${k}=${v}`).join("; ")}; a few files -> ${few}; made again: ${threw ?? "no error"}; ` +
-		`a shim / the port's / Node's: ${said.join(" | ")}; ` + (program ? `links taken where the fixtures are=${links}` : "no bin/toolbox: the program's legs not played"))
+		`a shim / the port's / Node's: ${said.join(" | ")}; ` + (program ? `links taken where the fixtures are=${links}${refused && ` (${refused})`}` : "no bin/toolbox: the program's legs not played"))
 }
 
 finish(null)
