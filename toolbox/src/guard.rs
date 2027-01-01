@@ -36,16 +36,18 @@ struct Ran {
     error: Option<Js>,
 }
 
-fn reading(from: Option<impl Read + Send + 'static>) -> mpsc::Receiver<Vec<u8>> {
+/// None: no thread could be made to read it (`std::thread::spawn` panics there, and a panic ends a hook without a word).
+fn reading(from: Option<impl Read + Send + 'static>) -> Option<mpsc::Receiver<Vec<u8>>> {
     let (to, done) = mpsc::channel();
-    std::thread::spawn(move || {
+    let read = move || {
         let mut all = Vec::new();
         if let Some(from) = from {
             let _ = from.take(OUTPUT_LIMIT as u64 + 1).read_to_end(&mut all);
         }
         let _ = to.send(all);
-    });
-    done
+    };
+    std::thread::Builder::new().spawn(read).ok()?;
+    Some(done)
 }
 
 fn ended(child: &mut Child, by: Instant) -> Option<std::process::ExitStatus> {
@@ -89,7 +91,11 @@ fn git(cwd: &[u16], args: &[&[u16]]) -> Result<Ran, Fail> {
         }
     };
     let by = Instant::now() + LIMIT;
-    let (out, err) = (reading(child.stdout.take()), reading(child.stderr.take()));
+    let (Some(out), Some(err)) = (reading(child.stdout.take()), reading(child.stderr.take())) else {
+        // what Node says when it cannot read
+        stop(&mut child);
+        return Ok(Ran { status: None, out: Js::new(), err: Js::new(), error: Some(failed("EAGAIN")) });
+    };
     let (mut status, mut error) = (None, None);
     match ended(&mut child, by) {
         Some(s) => status = s.code(),

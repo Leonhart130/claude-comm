@@ -114,4 +114,4 @@ const mixed = (rnd) => {
 	] })
 }
 
-export const tool = { word: "relay-due", script: "relay-due.mjs", smooth: received, coverControl: "due and notice: armed", scenarios: SCENARIOS, controls: CONTROLS, mixed }
+export const tool = { word: "relay-due", script: "relay-due.mjs", smooth: received, coverControl: "due and notice: why not", scenarios: SCENARIOS, controls: CONTROLS, mixed }

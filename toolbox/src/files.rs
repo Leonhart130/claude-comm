@@ -32,6 +32,7 @@ fn words(errno: i32) -> (&'static str, &'static str) {
         12 => ("ENOMEM", "not enough memory"),
         13 => ("EACCES", "permission denied"),
         16 => ("EBUSY", "resource busy or locked"),
+        7 => ("E2BIG", "argument list too long"),
         17 => ("EEXIST", "file already exists"),
         18 => ("EXDEV", "cross-device link not permitted"),
         19 => ("ENODEV", "no such device"),

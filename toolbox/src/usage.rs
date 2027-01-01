@@ -6,7 +6,7 @@ use crate::json::{self, Value};
 use crate::js::{self, number};
 use crate::registry::{self, num, object, said, yes};
 use crate::text::{self, Js};
-use crate::{comm, config, files, ours, paths, time, Fail, Out};
+use crate::{config, files, ours, paths, procs, time, Fail, Out};
 use std::time::Duration;
 
 /// The two windows: our name for each, and its key in the reading.
@@ -374,22 +374,16 @@ fn once(dir: &[u16], name: &[u16]) -> bool {
     files::mkdirs(dir).is_ok() && std::fs::OpenOptions::new().write(true).create_new(true).open(files::os(&paths::join(&[dir, name]))).is_ok()
 }
 
-/// `comm send` as `check` runs it: in the agent's folder, within its time, its words thrown away. True when it went.
+/// `comm send` as `check` runs it: this program as `comm`, started in the agent's folder, its words thrown away, ended past
+/// its time as `spawnSync` ends what it started: nothing goes after the hook has said it failed. True when it went.
 fn send(agent_root: &[u16], args: Vec<Js>) -> Result<bool, Fail> {
     if args.iter().any(|a| a.contains(&0)) {
         return Err(Fail::said("The argument 'args' must be a string without null bytes"));
     }
-    // as argv carries them: a half pair becomes U+FFFD
-    let args: Vec<Js> = args.iter().map(|a| text::j(&text::lossy(a))).collect();
-    let back = config::cwd();
-    if std::env::set_current_dir(files::os(agent_root)).is_err() {
-        return Ok(false);
-    }
-    let sent = ours::limited(SEND_LIMIT, move || comm::run(&args, &mut Out::default()) == 0);
-    if let Some(back) = back {
-        let _ = std::env::set_current_dir(files::os(&back));
-    }
-    Ok(sent == Some(true))
+    let mut comm = ours::own("comm");
+    // `files::os` gives them as argv carries them: a half pair becomes U+FFFD
+    comm.args(args.iter().map(|a| files::os(a))).current_dir(files::os(agent_root));
+    Ok(procs::spawn_sync(comm, procs::Limits::ignored(SEND_LIMIT)).status == Some(0))
 }
 
 struct Hit<'a> {
@@ -399,8 +393,10 @@ struct Hit<'a> {
 }
 
 /// After a tool call: what an agent at its project's threshold is told, once a window, its leader getting a message.
-pub fn check(host: &dyn Host, project_root: &[u16], agent_root: &[u16], bus: Option<&[u16]>, now: f64) -> Result<Js, Fail> {
-    let Some(cfg) = registry::read_json(&config::comm_path(project_root, &["config.json"])) else { return Ok(Js::new()) };
+/// `conf`: the project's config as the caller has just read it; None reads it here.
+pub fn check(host: &dyn Host, project_root: &[u16], agent_root: &[u16], conf: Option<&[u8]>, bus: Option<&[u16]>, now: f64) -> Result<Js, Fail> {
+    let read_here = || registry::read_json(&config::comm_path(project_root, &["config.json"]));
+    let Some(cfg) = conf.map_or_else(read_here, registry::parsed) else { return Ok(Js::new()) };
     let Some(u) = cfg.at("usage").filter(|u| matches!(u, Value::Obj(_) | Value::Arr(_))) else { return Ok(Js::new()) };
     let mut me = None;
     for a in js::entries(cfg.at("agents")) {

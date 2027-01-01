@@ -403,8 +403,14 @@ export const testBuild = () => binaryIn(CRATE, "target/standin")
 export const probes = (list) => list.some((sc) => (sc.steps ?? []).some((s) => s.probe))
 /** What a scenario is named for, read in what Node printed: two programs that agree on another refusal prove nothing. */
 function unshown(sc, node) {
-	const said = node.out.filter((p) => p.kind !== "exit").map((p) => Buffer.from(p.body, "latin1").toString("utf8")).join("\n")
-	return (sc.shows ?? []).filter((re) => !re.test(said)).map((re) => `it does not show what it is named for: ${re} is not in what Node printed`)
+	const words = (body) => Buffer.from(body, "latin1").toString("utf8")
+	const said = node.out.filter((p) => p.kind !== "exit").map((p) => words(p.body)).join("\n")
+	// `holds`: what a file Node left must say, for what no step's output can (a hook started by the scenario itself)
+	const held = Object.entries(sc.holds ?? {}).filter(([file, re]) => !re.test(words(node.files.find((p) => p.name === file)?.body ?? "")))
+	return [
+		...(sc.shows ?? []).filter((re) => !re.test(said)).map((re) => `it does not show what it is named for: ${re} is not in what Node printed`),
+		...held.map(([file, re]) => `it does not show what it is named for: ${re} is not in the file ${file} Node left`),
+	]
 }
 
 /** `tool`: what test/port/<tool>.mjs exports. `cover`: Node's side writes its coverage there. The rows carry `ids`. */
@@ -609,7 +615,7 @@ export const crate = (dir = CRATE) => Object.fromEntries(sourcesOf(dir).map((f) 
  *  string opens no comment and a quote inside a comment no string. */
 const code = (t) => t.replace(/\bb?r(#*)"[\s\S]*?"\1|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[^\n][^'\n]*|[^'\\\n])'|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
 	(m) => (m.startsWith("/") ? "" : m.startsWith("'") ? "' '" : '""') + "\n".repeat(m.split("\n").length - 1))
-const PANICS = /\.unwrap\(\)|\.expect\(|panic!|unreachable!|todo!|assert!\(|assert_eq!|[A-Za-z0-9_)\]?]\[|\.split_at\(|\.split_off\(/
+const PANICS = /\.unwrap\(\)|\.expect\(|panic!|unreachable!|todo!|assert!\(|assert_eq!|[A-Za-z0-9_)\]?]\[|\.split_at\(|\.split_off\(|thread::spawn\(/
 /** What can fail or end the program besides: a line that holds one says why it cannot, `// no panic: <why>`. A division is
  *  let stand by a number written there and not zero; a clamp, a chunk or a step by numbers that cannot be wrong. */
 const ALSO = [
@@ -651,8 +657,11 @@ export function sourceControls(files = crate()) {
 			["chunks of none", "fn f(a: &[u8]) { for _ in a.chunks(0) {} }"], ["a step of none", "fn f() { for _ in (0..9).step_by(0) {} }"], ["an abort", "fn f() { std::process::abort() }"],
 			["a panic behind a string that holds //", 'fn f(v: Option<u8>) -> u8 { let _ = "a//b"; v.unwrap() }'],
 		].map(([what, line]) => [what, plant("src/paths.rs", line), /what can panic in src\/paths\.rs/]),
+		["a thread made with no way to fail", plant("src/paths.rs", "fn f() { std::thread::spawn(|| {}); }"), /what can panic in src\/paths\.rs/],
 		["a second package", sourceFaults({ ...files, "Cargo.lock": `${files["Cargo.lock"]}\n[[package]]\n` }), /2 packages/],
 	].map(([name, faults, red]) => ({ name, ok: faults.some((f) => red.test(f)) }))
+		// and what must stay green beside its red twin: a thread whose making can fail
+		.concat({ name: "a thread whose making can fail", green: true, ok: !plant("src/paths.rs", "fn f() { let _ = std::thread::Builder::new().spawn(|| {}); }").some((f) => /what can panic in src\/paths\.rs/.test(f)) })
 }
 
 
@@ -682,7 +691,7 @@ export function playMany(bin, tool, n, seed) {
 export function playMutants(mutants, tools) {
 	const k = kit()
 	try {
-		return mutants.map((m, i) => {
+		return mutants.map((m, i) => { try {
 			const dir = join(k.T, `mutant-${i}`)
 			cpSync(CRATE, dir, { recursive: true, filter: (p) => !p.startsWith(join(CRATE, "target")) })
 			const f = join(dir, m.file.replace(/^toolbox\//, "")), t = readFileSync(f, "utf8"), found = t.split(m.find).length - 1
@@ -693,6 +702,7 @@ export function playMutants(mutants, tools) {
 			if (!tool) return { ...m, no: `no tool '${m.tool}'` }
 			if (m.case === "panic") return { ...m, red: playPanic(tool, dir) }
 			const standin = m.case.startsWith("standin: ")
+			const own = m.case.startsWith("check: ") ? (tool.checks ?? []).filter((c) => c.name.includes(m.case.slice(7))) : []
 			const probing = !standin && probes(tool.scenarios.filter((s) => s.name.includes(m.case)))
 			const r = build(dir, "pipe", standin || probing ? { features: ["standin-host"] } : {})
 			if (r.status !== 0) return { ...m, no: `it does not build: ${String(r.stderr || r.error).split("\n").filter((l) => l.startsWith("error"))[0]}` }
@@ -700,12 +710,14 @@ export function playMutants(mutants, tools) {
 			copyFileSync(binaryIn(dir), bin); chmodSync(bin, 0o755)
 			rmSync(dir, { recursive: true, force: true })
 			const rows = standin ? playStandin(bin, tool).filter((s) => s.name.includes(m.case.slice(9)))
-				: m.case.startsWith("check: ") ? (tool.checks ?? []).filter((c) => c.name.includes(m.case.slice(7))).map((c) => ({ name: c.name, faults: playCheck(bin, c) }))
+				// `check: ` opens a tool's own check, and a scenario's name too (usage): the checks first, else the scenarios
+				: own.length ? own.map((c) => ({ name: c.name, faults: playCheck(bin, c) }))
 				: playScenarios(bin, tool, tool.scenarios.filter((s) => s.name.includes(m.case)), undefined, probing ? bin : testBuild())
 			rmSync(bin, { force: true })   // /tmp is memory
 			if (!rows.length) return { ...m, no: `no scenario of '${m.case}'` }
 			return { ...m, red: rows.filter((row) => row.faults.length).map((row) => `[${row.name}] ${row.faults[0]}`) }
-		})
+			// a step that gives up is not a red: it is said, and the next mutant is played
+		} catch (e) { return { ...m, no: `the judge stopped: ${e.message}` } } })
 	} finally { k.close() }
 }
 

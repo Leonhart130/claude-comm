@@ -128,7 +128,7 @@ if (isEntry) {
 		const src = sourceFaults(crate())
 		for (const f of src) console.log(`✗ source: ${f}`)
 		faults += src.length
-		for (const c of sourceControls()) { if (!c.ok) faults++; console.log(`${c.ok ? "✓" : "✗"} control: ${c.name} planted in the source is red`) }
+		for (const c of sourceControls()) { if (!c.ok) faults++; console.log(`${c.ok ? "✓" : "✗"} control: ${c.name} planted in the source is ${c.green ? "not " : ""}red`) }
 		if (existsSync(standin)) for (const tool of tools) for (const r of playStandin(standin, tool)) { if (r.faults.length) faults++; console.log(`${r.faults.length ? "✗" : "✓"} stand-in host: ${r.name}${r.faults.length ? `\n    ${r.faults.join("\n    ")}` : ""}`) }
 	}
 	process.exit(faults ? 1 : played ? 0 : 2)

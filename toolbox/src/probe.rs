@@ -96,7 +96,7 @@ fn usage_call(f: &str, mut args: Vec<Value>) -> Option<Result<Value, Fail>> {
         "check" => {
             let o = first?;
             let bus = o.at("bus").and_then(Value::str);
-            return Some(usage::check(host::first(), &s_of(o.at("projectRoot")), &s_of(o.at("agentRoot")), bus.map(Vec::as_slice), now_of(o.at("now"))).map(string));
+            return Some(usage::check(host::first(), &s_of(o.at("projectRoot")), &s_of(o.at("agentRoot")), None, bus.map(Vec::as_slice), now_of(o.at("now"))).map(string));
         }
         "statusline" => {
             let raw = text::lossy(&s_of(first));
