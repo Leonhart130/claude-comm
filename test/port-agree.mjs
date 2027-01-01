@@ -54,7 +54,7 @@ if (isEntry) {
 		for (const tool of tools) {
 			const r = playCoverage(tool)
 			for (const b of r.missed) console.log(`  never run  ${b.at}  ${b.text}`)
-			console.log(`'${tool.word}': ${r.missed.length} block(s) of ${(tool.sources ?? [tool.script]).join(", ")} that no scenario ran`)
+			console.log(`'${tool.word}': ${r.missed.length} block(s) of ${tool.covered ?? (tool.sources ?? [tool.script]).join(", ")} that no scenario ran`)
 			if (r.control.name === undefined) continue
 			if (!r.control.appeared.length) bad++
 			console.log(r.control.appeared.length ? `✓ control: without '${r.control.name}', ${r.control.appeared.length} more (${r.control.appeared[0].at})` : `✗ control: without '${r.control.name}' no block appears`)

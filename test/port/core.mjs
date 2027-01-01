@@ -154,7 +154,8 @@ export const removeAll = (T) => {
 	rmSync(T, { recursive: true, force: true })
 }
 
-/** Run a scenario on one side. `side`: { cmd: [program, ...first arguments], env }. */
+/** Run a scenario on one side. `side`: { cmd: [program, ...first arguments], env, line }: `line(args)`, when a tool's two
+ *  command lines differ by more than what comes first, gives the whole of one. */
 export function play(k, sc, side) {
 	const { D, H } = k
 	removeAll(D); removeAll(H)
@@ -181,7 +182,8 @@ export function play(k, sc, side) {
 		const out = []
 		for (const [i, step] of (sc.steps ?? []).entries()) {
 			const s = Array.isArray(step) ? { args: step } : step
-			if (s.do) { s.do(D, { H, pids, ticks, boot }); continue }
+			const line = (args) => side.line ? side.line(args) : [...side.cmd, ...args]
+			if (s.do) { s.do(D, { H, pids, ticks, boot, line, here, env: { ...env, ...side.env } }); continue }
 			const args = s.probe ? [s.probe] : s.args.map(here), cwd = join(D, s.in ?? ".")
 			mkdirSync(cwd, { recursive: true })
 			// a value that is exactly "$P0" or "$T0" is that number
@@ -189,20 +191,21 @@ export function play(k, sc, side) {
 			const input = s.probe ? s.lines.map((l) => `${number(JSON.stringify(l))}\n`).join("") : s.stdin === undefined ? "" : typeof s.stdin === "string" ? here(s.stdin) : here(JSON.stringify(s.stdin))
 			const more = Object.fromEntries(Object.entries(s.env ?? {}).map(([key, v]) => [key, v === null ? undefined : here(v)]))
 			const opts = { cwd, env: { ...env, ...more, ...side.env }, input, timeout: 15_000, maxBuffer: 64 << 20 }
-			const [program, ...first] = s.probe ? side.probe : side.cmd
+			const [program, ...first] = s.probe ? side.probe : line(args)
+			const rest = s.probe ? args : []
 			let r, status
 			if (s.bytes) {
 				// a folder whose name is not UTF-8 cannot be a `cwd` string: a shell goes into it
-				r = spawnSync("/bin/sh", ["-c", 'd=$(printf "$0"); mkdir -p "$d" && cd "$d" && exec "$@"', s.bytes, program, ...first, ...args], opts)
+				r = spawnSync("/bin/sh", ["-c", 'd=$(printf "$0"); mkdir -p "$d" && cd "$d" && exec "$@"', s.bytes, program, ...first, ...rest], opts)
 				status = String(r.status ?? r.signal ?? r.error?.code)
 			} else if (s.pipe) {
 				const file = join(k.T, "status")
-				r = spawnSync("/bin/sh", ["-c", '{ "$@"; echo $? > "$0"; } | head -c 1', file, program, ...first, ...args], opts)
+				r = spawnSync("/bin/sh", ["-c", '{ "$@"; echo $? > "$0"; } | head -c 1', file, program, ...first, ...rest], opts)
 				status = readFileSync(file, "utf8").trim()
 			} else {
-				const [run, rest] = wrapped(k, s, [program, ...first, ...args])
+				const [run, more] = wrapped(k, s, [program, ...first, ...rest])
 				rmSync(join(k.T, "status"), { force: true })
-				r = spawnSync(run, rest, opts)
+				r = spawnSync(run, more, opts)
 				status = s.person ? readFileSync(join(k.T, "status"), "utf8").trim() : String(r.status ?? r.signal ?? r.error?.code)
 				if (s.person && status === "97") throw new Error("a step for a person ran under a session")
 				if (existsSync(join(k.T, "under"))) {
@@ -275,8 +278,9 @@ function kit() {
 	const T = realpathSync(mkdtempSync(join(tmpdir(), "comm-port-agree-")))
 	return { T, D: join(T, "p"), H: join(T, "home"), close: () => removeAll(T) }
 }
-const nodeSide = (tool) => ({ cmd: [process.execPath, join(PKG, "bin", tool.script)], probe: [process.execPath, join(PKG, "test", "port", "probe.mjs"), tool.script], env: {} })
-const portSide = (tool, bin, testbin = testBuild()) => ({ cmd: [bin, tool.word], probe: [testbin, tool.word, "probe"], env: { TOOLBOX_BIN: join(PKG, "bin") } })
+const nodeSide = (tool) => ({ cmd: [process.execPath, join(PKG, "bin", tool.script ?? "")], probe: [process.execPath, join(PKG, "test", "port", "probe.mjs"), tool.script], env: {}, line: tool.nodeLine })
+// `bare`: a tool whose program finds its bus by itself is never told where it is
+const portSide = (tool, bin, testbin = testBuild()) => ({ cmd: [bin, tool.word], probe: [testbin, tool.word, "probe"], env: tool.bare ? {} : { TOOLBOX_BIN: join(PKG, "bin") }, line: tool.portLine?.(bin) })
 export const testBuild = () => binaryIn(CRATE, "target/standin")
 export const probes = (list) => list.some((sc) => (sc.steps ?? []).some((s) => s.probe))
 
@@ -296,23 +300,26 @@ export function playScenarios(bin, tool, list = tool.scenarios, keep, testbin = 
 // ── coverage: the blocks of the tool's own Node source that no scenario ran ──────────────────────────────────────────
 /** `sources`: names under bin/. Node writes one file a process in `dir` (NODE_V8_COVERAGE); each is painted (the innermost
  *  range wins), joined, and removed: /tmp is memory. Offsets are UTF-16 units, a JavaScript string's own. */
-function covering(sources) {
+function covering(sources, copies = []) {
 	const dir = realpathSync(mkdtempSync(join(tmpdir(), "port-cover-")))
-	const texts = new Map(sources.map((f) => [pathToFileURL(join(PKG, "bin", f)).href, { file: f, text: readFileSync(join(PKG, "bin", f), "utf8") }]))
-	const ran = new Map()   // scenario -> url -> Uint8Array
+	// `copies`: [{ file, path, text }], what a scenario runs from elsewhere; several places may hold one file
+	const all = [...sources.map((f) => ({ file: f, path: join(PKG, "bin", f), text: readFileSync(join(PKG, "bin", f), "utf8") })), ...copies]
+	const urls = new Map(all.map((c) => [pathToFileURL(c.path).href, c.file]))
+	const texts = new Map(all.map((c) => [c.file, c.text]))
+	const ran = new Map()   // scenario -> file -> Uint8Array
 	return {
 		env: { NODE_V8_COVERAGE: dir },
 		take(name) {
-			const mine = ran.get(name) ?? new Map([...texts].map(([u, t]) => [u, new Uint8Array(t.text.length)]))
+			const mine = ran.get(name) ?? new Map([...texts].map(([f, t]) => [f, new Uint8Array(t.length)]))
 			ran.set(name, mine)
 			for (const f of readdirSync(dir)) {
 				for (const script of JSON.parse(readFileSync(join(dir, f), "utf8")).result) {
-					const t = texts.get(script.url)
-					if (!t) continue
-					const paint = new Uint8Array(t.text.length)
+					const file = urls.get(script.url)
+					if (!file) continue
+					const paint = new Uint8Array(texts.get(file).length)
 					const ranges = script.functions.flatMap((fn) => fn.ranges).sort((a, b) => a.startOffset - b.startOffset || b.endOffset - a.endOffset)
 					for (const r of ranges) paint.fill(r.count > 0 ? 1 : 0, r.startOffset, r.endOffset)
-					const into = mine.get(script.url)
+					const into = mine.get(file)
 					for (let i = 0; i < paint.length; i++) into[i] |= paint[i]
 				}
 				rmSync(join(dir, f))
@@ -320,9 +327,9 @@ function covering(sources) {
 		},
 		/** Each block never run, `without` one scenario: [{ at: "file:line", text }]. */
 		missed(without) {
-			return [...texts].flatMap(([url, { file, text }]) => {
+			return [...texts].flatMap(([file, text]) => {
 				const all = new Uint8Array(text.length)
-				for (const [name, mine] of ran) if (name !== without) { const m = mine.get(url); for (let i = 0; i < all.length; i++) all[i] |= m[i] }
+				for (const [name, mine] of ran) if (name !== without) { const m = mine.get(file); for (let i = 0; i < all.length; i++) all[i] |= m[i] }
 				const out = []
 				for (let i = 0; i < text.length; i++) {
 					if (all[i]) continue
@@ -346,7 +353,7 @@ function covering(sources) {
 /** The scenarios of `tool` played with Node alone: the blocks of its source none ran, and the control - without the scenario
  *  `tool.coverControl` at least one more block is missed. */
 export function playCoverage(tool, list = tool.scenarios) {
-	const k = kit(), cover = covering(tool.sources ?? [tool.script])
+	const k = kit(), cover = covering(tool.sources ?? [tool.script], tool.copies?.(k.D))
 	try {
 		for (const sc of list) {
 			const side = nodeSide(tool)
@@ -378,7 +385,7 @@ export function playStandin(bin, tool) {
 	const k = kit()
 	try {
 		return (tool.standin ?? []).map((sc) => {
-			const run = play(k, sc, { cmd: [bin, tool.word], env: { GIZMO_HOME: join(k.H, "g"), TOOLBOX_BIN: join(PKG, "bin") } })
+			const run = play(k, sc, { cmd: [bin, tool.word], env: { GIZMO_HOME: join(k.H, "g"), ...(tool.bare ? {} : { TOOLBOX_BIN: join(PKG, "bin") }) }, line: tool.portLine?.(bin) })
 			const outs = normalized(run).filter((p) => p.kind === "stdout").map((p) => Buffer.from(p.body, "latin1").toString("utf8"))
 			const faults = sc.says.flatMap((wanted, i) => (wanted ?? []).filter((re) => !re.test(outs[i] ?? "")).map((re) => `step ${i + 1}: ${re} not in ${clip(outs[i] ?? "")}`))
 			return { name: sc.name, faults }
