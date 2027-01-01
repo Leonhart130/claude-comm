@@ -1,0 +1,118 @@
+#!/bin/sh
+# Installs the programs where no sandbox writes, then one user service for each Codex agent: back after a reboot, restarted if it falls.
+#   sh start.sh <project> <agent>                  that agent's bridge (the leader too, when it runs on codex)
+#   sh start.sh <project> --all                    every agent of the roster whose "program" is codex
+#   sh start.sh <project> <agent>|--all --stop     stops and takes the service away (its state and log stay in <project>/.comm/bridge)
+#   sh start.sh <project> --list                   which bridges run, since when, from which copy
+#   sh start.sh --install                          only installs the copy, and prints its folder
+# THE COPY: ~/.local/share/claude-toolbox/codex/<12 first of its print>/, these programs and the bus's files in bus/. Written beside, then
+# renamed; an older copy is left. NOT in agents.slice. The lock: one bridge an agent, whoever starts it.
+H=$(cd "$(dirname -- "$0")" && pwd); BASE=$HOME/.local/share/claude-toolbox/codex; D=$HOME/.config/systemd/user
+
+# the bus's files: those of the copy we stand in, else those the installer names in this repository
+install_copy() {
+	if [ -f "$H/bus/comm.mjs" ]; then bus=$H/bus; names=$(cd "$bus" && ls)
+	else bus=$H/../bin; names=$(sed -n 's/^const BUS_FILES = \[\(.*\)\]$/\1/p' "$H/../install.mjs" | tr -d '",'); fi
+	[ -n "$names" ] || { echo "✗ the list of the bus's files cannot be read" >&2; return 1; }
+	mkdir -p "$BASE" && t=$(mktemp -d "$BASE/.new-XXXXXX") && [ -n "$t" ] && mkdir "$t/bus" || return 1
+	for f in "$H"/*.mjs "$H"/*.sh; do case "${f##*/}" in test-*|mutate-*|'*'.*) continue;; esac; cp "$f" "$t/" || return 1; done
+	for f in $names; do cp "$bus/$f" "$t/bus/" || return 1; done
+	print=$(cd "$t" && find . -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-12) && [ -n "$print" ] || return 1
+	[ -d "$BASE/$print" ] || mv -T "$t" "$BASE/$print" 2> /dev/null
+	[ ! -d "$t" ] || rm -rf "${t:?}"
+	[ -f "$BASE/$print/bridge.mjs" ] || return 1
+	COPY=$BASE/$print
+}
+if [ "$1" = --install ]; then install_copy && echo "$COPY"; exit; fi
+
+P=$(readlink -f "${1:?}") && WHAT=${2:?} || exit 2
+PN=$(basename "$P" | tr -c 'A-Za-z0-9\n' -)
+unit() { U=codex-bridge-$PN-$1.service; DEAD=codex-bridge-$PN-$1-dead.service; }
+ours() { for f in "$D/codex-bridge-$PN"-*.service; do [ -f "$f" ] && grep -qxF "WorkingDirectory=$P" "$f" || continue; f=${f##*/codex-bridge-$PN-}; echo "${f%.service}"; done; }
+# the roster, by the bus's own reading of "program": first word the leader, then "name:program" for each agent
+roster() {
+	b=$H/bus; [ -f "$b/session-registry.mjs" ] || b=$H/../bin
+	# the registry is the SECOND argument: as the first, it takes itself for the program run and prints its sessions
+	node --input-type=module -e 'import { readFileSync } from "node:fs"; import { pathToFileURL } from "node:url"
+const { programFor } = await import(pathToFileURL(process.argv[2])); const c = JSON.parse(readFileSync(process.argv[1], "utf8"))
+console.log([c.leader, ...Object.keys(c.agents).map((a) => `${a}:${programFor(c, a)}`)].join(" "))' "$P/.comm/config.json" "$b/session-registry.mjs"
+}
+
+if [ "$WHAT" = --list ]; then
+	have=$(ours)
+	for A in $have; do unit "$A"
+		echo "$A: $(systemctl --user show -p ActiveState --value "$U") since $(systemctl --user show -p ActiveEnterTimestamp --value "$U"), copy $(sed -n "s|^ExecStart=.* $BASE/\([0-9a-f]*\)/bridge.mjs .*|\1|p" "$D/$U")"; done
+	R=$(roster) || exit 1
+	for x in ${R#* }; do A=${x%:*}; [ "${x##*:}" = codex ] || continue; echo "$have" | grep -qxF "$A" || echo "$A: NO bridge: its mail waits"; done
+	exit 0
+fi
+
+if [ "$3" = --stop ]; then
+	if [ "$WHAT" = --all ]; then list=$(ours); else list=$WHAT; fi
+	for A in $list; do
+		case "$A" in *[!A-Za-z0-9_-]*) echo "✗ not a plain name: $A"; exit 2;; esac
+		unit "$A"; systemctl --user disable --now "$U"; rm -f "${D:?}/$U" "${D:?}/$DEAD"; echo "$U: stopped"
+	done
+	systemctl --user daemon-reload; exit
+fi
+
+R=$(roster) || { echo "✗ the roster of $P cannot be read"; exit 2; }
+LEADER=${R%% *}
+if [ "$WHAT" = --all ]; then
+	list=; for x in ${R#* }; do [ "${x##*:}" = codex ] && list="$list ${x%:*}"; done
+	[ -n "$list" ] || { echo "no agent of $P runs on codex: nothing to start"; exit 0; }
+else
+	list=$WHAT
+	case " ${R#* } " in *" $WHAT:"*) ;; *) echo "✗ '$WHAT' is not on the roster of $P"; exit 2;; esac
+	case " $R " in " $WHAT "*" $WHAT:codex "*) ;; " $WHAT "*) echo "✗ '$WHAT' leads and does not run on codex: its mail is its own session's"; exit 2;; esac
+fi
+N=$(command -v node) && C=$(command -v codex) || { echo "✗ node or codex is not on PATH"; exit 2; }
+W=$(dirname "$N"):$(dirname "$C"):$HOME/.local/bin:$HOME/.local/kitty.app/bin:/usr/local/bin:/usr/bin:/bin   # not this session's own PATH
+install_copy || { echo "✗ the copy could not be installed under $BASE"; exit 1; }
+case "$P$COPY$N$C$W" in *[\ \"%\$\\]*) echo "✗ a path holds a character a unit file would read otherwise"; exit 2;; esac
+mkdir -p "$P/.comm/bridge" "$D" || exit 1
+
+bad=0; started=; new=
+for A in $list; do
+	case "$A" in *[!A-Za-z0-9_-]*) echo "✗ not a plain name: $A"; bad=1; continue;; esac
+	unit "$A"
+	if [ -f "$D/$U" ] && ! grep -qxF "WorkingDirectory=$P" "$D/$U"; then echo "✗ $U serves another project whose folder has the same name: $(sed -n 's/^WorkingDirectory=//p' "$D/$U")"; bad=1; continue; fi
+	cat > "$D/$DEAD.tmp" <<X && mv "$D/$DEAD.tmp" "$D/$DEAD" || exit 1
+# Written by start.sh: what $U starts when it fails.
+[Unit]
+Description=Claude Toolbox: tells the owner that a bridge stopped ($A, $(basename "$P"))
+[Service]
+Type=oneshot
+Environment=PATH=$W
+ExecStart=$N $COPY/bridge.mjs --dead --root $P --agent $A
+X
+	cat > "$D/$U.tmp" <<X || exit 1
+# Written by start.sh. To take it away: sh $COPY/start.sh $P $A --stop
+[Unit]
+Description=Claude Toolbox: carries mail between the bus and Codex ($A, $(basename "$P"))
+ConditionPathExists=$P/.comm/config.json
+StartLimitIntervalSec=0
+OnFailure=$DEAD
+[Service]
+WorkingDirectory=$P
+Environment=PATH=$W
+ExecStart=/usr/bin/flock -n $P/.comm/bridge/$A.lock $N $COPY/bridge.mjs --root $P --agent $A --bus $COPY/bus --codex $C
+Restart=on-failure
+RestartSec=30
+SuccessExitStatus=75
+RestartForceExitStatus=75
+MemoryMax=800M
+Nice=10
+[Install]
+WantedBy=default.target
+X
+	if cmp -s "$D/$U.tmp" "$D/$U" && systemctl --user is-active --quiet "$U"; then rm -f "${D:?}/$U.tmp"; echo "$U: already runs"; continue; fi
+	mv "$D/$U.tmp" "$D/$U" || exit 1
+	new="$new $U"
+done
+systemctl --user daemon-reload || exit 1
+for U in $new; do systemctl --user enable --quiet "$U" && systemctl --user restart "$U" && started="$started $U" || { echo "✗ $U not started"; bad=1; }; done
+[ -z "$started" ] || sleep 1.5
+for U in $started; do printf '%s: ' "$U"; systemctl --user is-active "$U" || bad=1; done
+echo "copy: $COPY"
+exit $bad
