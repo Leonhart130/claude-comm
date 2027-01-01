@@ -7,6 +7,8 @@ mod nested;
 mod report;
 
 use crate::json::{self, Obj, Value};
+use crate::config::Config;
+use crate::rules::{all_faults, Fault};
 use crate::names::{INSTALL_TRACE_VAR, UNREAD_SETTINGS, WRITE_LINE};
 use crate::text::{self, Js, Piece};
 use crate::{config, files, paths, Fail, Out};
@@ -187,6 +189,12 @@ fn received(v: &Value) -> Js {
     }
 }
 
+/// What `faults` sets aside while the rules read the config.
+enum Held {
+    Agents(Option<Value>),
+    List(json::Arr),
+}
+
 /// A folder of the roster, as the config holds it.
 pub struct Folder {
     pub text: Option<Js>,
@@ -214,6 +222,8 @@ pub struct Cfg {
     listed: Option<Value>,
     /// the names set on a list of agents
     extra: Obj,
+    /// the places of a list of agents that a name set further on left empty: no entry, and `null` when written
+    holes: Vec<usize>,
 }
 
 fn type_error(said: Js) -> Fail {
@@ -222,7 +232,7 @@ fn type_error(said: Js) -> Fail {
 
 impl Cfg {
     fn new(value: Value) -> Cfg {
-        Cfg { value, listed: None, extra: Obj::new() }
+        Cfg { value, listed: None, extra: Obj::new(), holes: Vec::new() }
     }
 
     fn object(&self) -> Result<&Value, Fail> {
@@ -244,7 +254,7 @@ impl Cfg {
             None | Some(Value::Null) => return Err(type_error(text::j("Cannot convert undefined or null to object"))),
             Some(Value::Obj(o)) => o.iter().map(|(k, v)| (k.clone(), Folder::of(v))).collect(),
             Some(Value::Arr(a)) => {
-                let listed = a.0.iter().enumerate().map(|(i, v)| (places(i), Folder::of(v)));
+                let listed = a.0.iter().enumerate().filter(|(i, _)| !self.holes.contains(i)).map(|(i, v)| (places(i), Folder::of(v)));
                 listed.chain(self.extra.iter().map(|(k, v)| (k.clone(), Folder::of(v)))).collect()
             }
             Some(Value::Str(s)) => s.iter().enumerate().map(|(i, &c)| (places(i), Folder::of(&Value::Str(vec![c])))).collect(),
@@ -293,7 +303,7 @@ impl Cfg {
                 if text::eq(id, "length") {
                     Some(Ok(Value::Num(a.0.len() as f64)))
                 } else {
-                    place(a.0.len()).and_then(|i| a.0.get(i)).or_else(|| self.extra.get(id)).map(|v| Ok(own(v))).or_else(inherited)
+                    place(a.0.len()).filter(|i| !self.holes.contains(i)).and_then(|i| a.0.get(i)).or_else(|| self.extra.get(id)).map(|v| Ok(own(v))).or_else(inherited)
                 }
             }
             Some(Value::Str(s)) => {
@@ -320,9 +330,14 @@ impl Cfg {
                 let n = text::to_number(id);
                 if n >= 0.0 && n < 100_000.0 && text::eq(id, &text::number(n)) {
                     let n = n as usize;
-                    while a.0.len() <= n {
+                    while a.0.len() < n {
+                        self.holes.push(a.0.len());
                         a.0.push(Value::Null);
                     }
+                    if a.0.len() == n {
+                        a.0.push(Value::Null);
+                    }
+                    self.holes.retain(|&i| i != n);
                     if let Some(slot) = a.0.get_mut(n) {
                         *slot = Value::Str(dir);
                     }
@@ -336,6 +351,53 @@ impl Cfg {
             _ => {}
         }
         Ok(())
+    }
+
+    /// `allFaults(cfg)`. It reads a roster by its keys (`Object.keys`, `Object.hasOwn`), which a text and a list have too:
+    /// they are handed over as an object of them, and the config is put back as it was.
+    pub fn faults(&mut self) -> Result<Vec<Fault>, Fail> {
+        let roster = match self.agents()? {
+            Some(Value::Str(_) | Value::Arr(_)) => {
+                let mut o = Obj::new();
+                for (id, folder) in self.entries()? {
+                    o.set(id, folder.text.map_or(Value::Null, Value::Str));
+                }
+                Some(Value::Obj(o))
+            }
+            _ => None,
+        };
+        let (mut seen, held) = match std::mem::replace(&mut self.value, Value::Null) {
+            Value::Obj(mut o) => {
+                let held = roster.and_then(|r| o.get_mut(&text::j("agents")).map(|a| std::mem::replace(a, r)));
+                (Value::Obj(o), Held::Agents(held))
+            }
+            // a list's only name is the `agents` set on it
+            Value::Arr(list) => {
+                let mut o = Obj::new();
+                if let Some(agents) = roster {
+                    o.put("agents", agents);
+                } else if let Some(agents) = self.listed.take() {
+                    o.put("agents", agents);
+                }
+                (Value::Obj(o), Held::List(list))
+            }
+            other => (other, Held::Agents(None)),
+        };
+        let config = Config::held(std::mem::replace(&mut seen, Value::Null));
+        let faults = all_faults(&config, None);
+        let mut value = config.into_value();
+        self.value = match held {
+            Held::List(list) => Value::Arr(list),
+            Held::Agents(agents) => {
+                if let (Value::Obj(o), Some(agents)) = (&mut value, agents) {
+                    if let Some(slot) = o.get_mut(&text::j("agents")) {
+                        *slot = agents;
+                    }
+                }
+                value
+            }
+        };
+        Ok(faults)
     }
 
     /// `JSON.stringify(cfg, null, 2)`

@@ -3,11 +3,10 @@
 
 use super::nested;
 use super::{join, kit, random_hex, read_json, real, shq, trace, trace_set, Cfg, Ended, Kit, Run, Say};
-use crate::config::{self, Config};
+use crate::config;
 use crate::host::{self, Setup, SkillAt, Wanted};
 use crate::json::{self, Obj, Value};
 use crate::names::{REMOVE_LINE, WRITE_LINE};
-use crate::rules::all_faults;
 use crate::text::{self, Js};
 use crate::{files, ours, paths, registry, relay_due, time, usage, Fail};
 use std::os::unix::fs::PermissionsExt;
@@ -701,11 +700,9 @@ pub fn install(kit: &Kit, run: &mut Run, cfg: &mut Cfg, comm_dir: &[u16], cfg_pa
     if let Some(label) = &label {
         run.say.log(&cat!["  version: ", label, "  (print ", print, ")"]);
     }
-    let config = Config::held(std::mem::replace(&mut cfg.value, Value::Null));
-    for f in all_faults(&config, None) {
+    for f in cfg.faults()? {
         run.say.log(&cat!["  \u{26a0} .comm/config.json: ", f.says]);
     }
-    cfg.value = config.into_value();
 
     // THE PATCH NOTES: every entry newer than what this project had
     if let Some((_, current)) = current {

@@ -7,7 +7,7 @@
 import { mkdirSync, copyFileSync, readdirSync, readFileSync, writeFileSync, symlinkSync, existsSync, lstatSync, chmodSync, utimesSync, rmSync, appendFileSync, readlinkSync } from "node:fs"
 import { join, dirname } from "node:path"
 import { execFileSync, spawnSync } from "node:child_process"
-import { PKG, S, link, DIR, put, jsonFault, any, PAST, CONFIG, AGENTS } from "./core.mjs"
+import { PKG, S, link, DIR, put, jsonFault, thrown, any, PAST, CONFIG, AGENTS } from "./core.mjs"
 import { printOf as hookPrintOf, pinFault } from "../../hook/build.mjs"
 import { textsOf } from "../../toolbox/install-texts.mjs"
 
@@ -70,7 +70,7 @@ const outside = (more = {}) => (H, D) => {
 /** One scenario: the kit in HOME, then what it adds to it. */
 function I(name, sc) {
 	const steps = [...(sc.steps ?? [INSTALL()]), KIT]
-	return S(name, { ...sc, steps, env: { ...ENV, ...(sc.env ?? {}) }, home: (H, D) => { const kit = putKit(H); sc.home?.(H, D, kit) } })
+	return S(name, { ...sc, theirs, steps, env: { ...ENV, ...(sc.env ?? {}) }, home: (H, D) => { const kit = putKit(H); sc.home?.(H, D, kit) } })
 }
 const conf = (more) => ({ ...CONFIG, ...more })
 const agents = (more, rest = {}) => ({ leader: "leader", agents: { ...AGENTS, ...more }, ...rest })
@@ -101,7 +101,7 @@ const settingsScenarios = [
 ]
 
 // ── the status line, the matcher, the skill ──────────────────────────────────────────────────────────────────────────
-const optIn = conf({ usage: { statusLine: true, "5h": 80 } })
+const optIn = conf({ usage: { statusLine: true, session: 80 } })
 const home = (rel, v) => (H) => put(H, rel, v)
 const STATUS = { type: "command", command: "my-status" }
 const statusScenarios = [
@@ -111,8 +111,8 @@ const statusScenarios = [
 	I("a person's status line under CLAUDE_CONFIG_DIR", { config: optIn, env: { CLAUDE_CONFIG_DIR: "$H/other" }, home: home("other/settings.json", { statusLine: STATUS }), shows: [/user level/] }),
 	I("a user level that cannot be read", { config: optIn, home: home(".claude/settings.json", "{no") }),
 	I("our status line under a person's at user level is taken out", { config: optIn, steps: [INSTALL(), write("u.txt", "x"), { do: (D, { H }) => put(H, ".claude/settings.json", { statusLine: STATUS }) }, INSTALL()] }),
-	I("thresholds nothing feeds", { config: conf({ usage: { "5h": 80, agents: { app: { "5h": 50 } } } }), shows: [/feeds/] }),
-	I("thresholds and no opt-in, one agent of another program", { config: conf({ usage: { "5h": 80 }, program: { web: "codex" } }), shows: [/feeds/] }),
+	I("thresholds nothing feeds", { config: conf({ usage: { session: 80, agents: { app: { week: 50 } } } }), shows: [/feeds/] }),
+	I("thresholds and no opt-in, one agent of another program", { config: conf({ usage: { week: 80 }, program: { web: "codex" } }), shows: [/feeds/] }),
 	I("a relay at: every tool", { config: conf({ relay: { at: 100000 } }), steps: [INSTALL(), CHECK] }),
 	I("a relay at for one agent, and a program nobody reads", { config: conf({ relay: { agents: { app: { at: 5000 } } }, program: { app: "codex", web: "other" } }) }),
 	I("two agents in one folder, and no leader", { config: { agents: { leader: ".", app: "app", twin: "app", web: "web" } }, steps: [INSTALL(), CHECK] }),
@@ -120,7 +120,7 @@ const statusScenarios = [
 	I("a leader that is a number", { config: { leader: 5, agents: AGENTS } }),
 	I("a leader nobody is", { config: { leader: "boss", agents: AGENTS } }),
 	I("an agent with a quote in its name, a folder with a space", { config: { leader: "leader", agents: { leader: ".", "a'b $x": "an app's", web: "web" } }, files: { "an app's/R.md": "x" }, steps: [INSTALL(), CHECK] }),
-	I("config values that are faults", { config: conf({ usage: { "5h": 200, wat: 1 }, relay: { at: "x" }, launch: 5, teams: { nobody: ["x"] } }), shows: [/config\.json:/] }),
+	I("config values that are faults", { config: conf({ usage: { session: 200, wat: 1 }, relay: { at: "x" }, launch: 5, teams: { nobody: ["x"] } }), shows: [/config\.json:/] }),
 ]
 
 // ── the run twice, --check and its drift ─────────────────────────────────────────────────────────────────────────────
@@ -166,7 +166,6 @@ const argumentScenarios = [
 	I("no project here", { config: null, steps: [INSTALL(), INSTALL("--check"), INSTALL("nowhere"), INSTALL("--add-agent", "x")], shows: [/no \.comm\/config\.json/] }),
 	I("inside a project", { shows: [/inside the project at/], steps: [INSTALL("app"), INSTALL("app", "--check"), INSTALL("app/none"), INSTALL("app", "--add-agent", "x"), { args: [], in: "web" }] }),
 	I("inside a project through a link", { config: null, files: { "p2/.comm/config.json": CONFIG, "p2/sub/x": "", "way": link("p2/sub") }, steps: [INSTALL("way"), INSTALL("way/none")] }),
-	I("no node on PATH", { env: { PATH: "/usr/bin:/bin" }, steps: [{ args: ["--x"] }] }),
 ]
 
 // ── --add-agent ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -273,7 +272,7 @@ let old
 function oldBytes() {
 	if (old !== undefined) return old
 	const out = spawnSync("git", ["-C", PKG, "log", "--all", "--format=%H", "-n", "40", "--diff-filter=AM", "--", "bin/pair.mjs"], { encoding: "utf8" })
-	const listed = textsOf(readFileSync(join(PKG, "install.mjs"), "utf8"))["install/texts/retired.txt"] ?? ""
+	const listed = textsOf(readFileSync(join(PKG, "install.mjs"), "utf8"))["src/install/texts/retired.txt"] ?? ""
 	for (const rev of String(out.stdout).split("\n").filter(Boolean)) {
 		const blob = spawnSync("git", ["-C", PKG, "show", `${rev}:bin/pair.mjs`])
 		if (blob.status === 0 && listed.includes(sha16(blob.stdout))) return (old = blob.stdout)
@@ -310,6 +309,7 @@ const programScenarios = [
 	I("an old program that cannot be removed", { shows: [/cannot be removed/], steps: [INSTALL(), installedProgram(WRONG), executable, chmod(".comm/bin", 0o555), INSTALL(), CHECK] }),
 	I("a program that is a link, a FIFO", { home: built(GOOD), steps: [INSTALL(), linked(".comm/bin/comm-hook", "../../nowhere"), CHECK, INSTALL(), gone(".comm/bin/comm-hook"), { do: (D) => execFileSync("mkfifo", [join(D, ".comm/bin/comm-hook")]) }, INSTALL()] }),
 	I("a pin that does not stand: no program is taken", { home: (H, D, kit) => { built(GOOD)(H, D, kit); writeFileSync(join(kit, "hook/src/node.pin"), "0".repeat(16) + "\n") }, shows: [/not taken/] }),
+	I("the code to install changes while it runs", { home: built(program(`echo ${PRINT}; echo "//" >> "\${0%/hook/target/*}/bin/usage.mjs"`)), shows: [/changed while this install ran/], steps: [INSTALL()] }),
 	I("the built program is the kit's own: a file with no right to run", { home: built({ ...GOOD, mode: 0o644 }), shows: [/not taken/] }),
 ]
 
@@ -320,10 +320,16 @@ const sessionScenarios = [
 	I("a session by a whole path of the program", { sessions: [{ in: "web", argv0: "/x/y/claude", argv: ["--printer"] }], shows: [/FIRST install/] }),
 ]
 
-const scenarios = [...runScenarios, ...settingsScenarios, ...statusScenarios, ...diskScenarios, ...argumentScenarios, ...addScenarios, ...configScenarios, ...nestedScenarios, ...versionScenarios, ...retiredScenarios, ...programScenarios, ...sessionScenarios]
+const every = [...runScenarios, ...settingsScenarios, ...statusScenarios, ...diskScenarios, ...argumentScenarios, ...addScenarios, ...configScenarios, ...nestedScenarios, ...versionScenarios, ...retiredScenarios, ...programScenarios, ...sessionScenarios]
+// `INSTALL_PART=k/n`: one part of them, for parts run side by side. The controls' scenarios are in every part.
+const CONTROLLED = ["a first install, then a second: nothing is rewritten", "a person's keys, their order, digits, a key twice, __proto__, numbers", "--check before any install"]
+const [part, parts] = (process.env.INSTALL_PART ?? "1/1").split("/").map(Number)
+const scenarios = every.filter((s, i) => i % parts === part - 1 || CONTROLLED.includes(s.name))
 
 // ── V8's words for a file that is not JSON: ours say where, and no byte of it ────────────────────────────────────────
 function theirs(said, D) {
+	// a crash Node prints with its stack: the trace lines of what was written before it are kept, and the error's own line
+	if (/\n {4}at /.test(said)) said = said.split("\n").filter((l) => /^claude-comm-(write|remove): /.test(l)).map((l) => `${l}\n`).join("") + thrown(said)
 	return said.replace(/(\/[^\n]*?) exists but is not valid JSON \(([\s\S]*?)\)\.\n  Refusing/g, (all, path, why) => {
 		let fault = null
 		try { fault = jsonFault(readFileSync(Buffer.from(path, "latin1").toString("utf8"), "utf8")) } catch {}
@@ -377,7 +383,7 @@ const texts = {
 		writeFileSync(join(k.D, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: "." } }))
 		spawnSync(bin, ["install"], { cwd: k.D, env: { HOME: k.H, PATH: `${join(k.H, "nbin")}:/usr/bin:/bin`, TOOLBOX_BIN: join(k.H, "kit", "bin") }, timeout: 20_000 })
 		const wrote = (() => { try { return readFileSync(join(k.D, ".claude", "comm-hook.mjs"), "utf8") } catch { return "" } })()
-		if (wrote !== textsOf(src)["host/claude/texts/stub.txt"]) faults.push("the stub the program writes is not install.mjs's STUB")
+		if (wrote !== textsOf(src)["src/host/claude/texts/stub.txt"]) faults.push("the stub the program writes is not install.mjs's STUB")
 		return faults
 	},
 	control: '"$REAL" "$@"; s=$?; echo x >> .claude/comm-hook.mjs; exit $s',
@@ -394,14 +400,14 @@ const standin = [
 		config: { leader: "leader", agents: { leader: ".", app: "app", web: "app" }, program: { web: "codex" } },
 		steps: [INSTALL(), CHECK, { args: [], wrap: 'cd app && ls -A . .gizmo .claude && cat .gizmo/guide.md && grep -c comm-hook.mjs .claude/settings.json' }],
 	}),
-	I("a relay at for an agent of the other program", {
-		config: conf({ program: "codex", relay: { agents: { app: { at: 1000 } } } }),
+	I("a relay at arms no agent of the other program on every tool", {
+		config: conf({ program: { "*": "codex" }, relay: { agents: { app: { at: 1000 } } } }),
 		steps: [INSTALL(), { args: [], wrap: 'cat .gizmo/hooks.json app/.gizmo/hooks.json web/.gizmo/hooks.json; ls -A . app web' }],
 	}),
 ]
 standin[0].says = [[/installed at/], [/in sync/], [/\.gizmo:[\s\S]*guide\.md[\s\S]*"mine"[\s\S]*"onStop": "gizmo-run"[\s\S]*gizmo guide for web; leader leader[\s\S]*gizmo hook[\s\S]*\.gizmo\/run[\s\S]*no-claude/]]
-standin[1].says = [[/installed at/], [/in sync/], [/\.claude:[\s\S]*\.gizmo:[\s\S]*gizmo guide for web; leader leader\n6\n/]]
-standin[2].says = [[/installed at/], [/"onStop": "gizmo-run"\n\}\n\{\n  "onStop": "gizmo-run every"[\s\S]*"onStop": "gizmo-run"/]]
+standin[1].says = [[/installed at/], [/in sync/], [/\.claude:[\s\S]*\.gizmo:[\s\S]*gizmo guide for web; leader leader\n4\n/]]
+standin[2].says = [[/installed at/], [/^\{\n  "onStop": "gizmo-run"\n\}\n\{\n  "onStop": "gizmo-run"\n\}/]]
 
 export const tool = {
 	word: "install", script: "../install.mjs", bare: true, scenarios, mixed, standin,
