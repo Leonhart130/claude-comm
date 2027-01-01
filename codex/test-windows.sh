@@ -53,10 +53,12 @@ if (!-e "$F/no-file") {
 if ($ENV{FAKE_EXIT}) { select(undef, undef, undef, 0.6); exit 0 }
 # its children: a helper it has from its opening, and jobs it starts later, on demand; they end with it
 my @kids;
-sub job { my $p = fork(); if (!$p) { exec 'sleep', $_[0] } push @kids, $p }
+# a command of a turn carries the conversation's id, as the real one gives it; a server of the window does not
+sub job { my $p = fork(); if (!$p) { $ENV{CODEX_THREAD_ID} = $_[1] if $_[1]; exec 'sleep', $_[0] } push @kids, $p }
 $SIG{TERM} = sub { kill 'TERM', @kids; exit 0 };
 job(612) if -e "$F/helper";
-for (1 .. 6000) { if (-e "$F/spawn") { unlink "$F/spawn"; job(613) } select(undef, undef, undef, 0.1) }
+job(614, $id) if -e "$F/early-job";
+for (1 .. 6000) { if (-e "$F/spawn") { unlink "$F/spawn"; job(613, $id) } select(undef, undef, undef, 0.1) }
 E
 cat > "$T/bin/kitten" <<'E'
 #!/usr/bin/perl
@@ -396,6 +398,12 @@ section_close() {
 	[ -n "$e" ] && kill -0 "$e" 2>/dev/null && pass || fail "  the window lives"
 	pkill -P "$e" -f '^sleep 613$'; sleep 0.2
 	has "  the job done: closed, the helper does not hold it" "$(as chief "$P" $CLOSE "$P" expert)" "✓ expert est fermé"
+	forget; : > "$T/fake/early-job"
+	as chief "$P" $OPEN "$P" expert >/dev/null; e=$(pid_of expert)
+	r=$(as chief "$P" $CLOSE "$P" expert)
+	has "a job the first turn started before the opening was over: it stays" "$r" "« sleep 614 »"
+	pkill -P "$e" -f '^sleep 614$'; sleep 0.2
+	has "  done: closed" "$(as chief "$P" $CLOSE "$P" expert)" "✓ expert est fermé"
 	forget
 	by_hand "$P/chief/expert"
 	has "a window opened by hand: never closed" "$(as leader "$P" $CLOSE "$P" expert)" "a été ouverte à la main"
@@ -783,21 +791,26 @@ section_bench() {
 	pidw() { cat "$T"/run/claude-toolbox/codex-windows/*.json 2>/dev/null | sed -n 's/^ *"pid": \([0-9]*\),.*/\1/p' | head -1; }
 	ended() { i=0; while [ $i -lt 100 ]; do grep -qs '"type":"task_complete"' $(find "$H/sessions" -name '*.jsonl' -newer "$MT/mark") /dev/null && return; sleep 0.2; i=$((i+1)); done; return 1; }
 	kids() { for c in $(cat /proc/$1/task/*/children 2>/dev/null); do cat /proc/$c/comm; done | tr '\n' ' '; }
-	: > "$MT/mark"; r=$(win $OPEN "$P" expert "Run exactly: echo hi with the shortest wait")
+	: > "$MT/mark"; r=$(win $OPEN "$P" expert "Slow 3: Run exactly: echo hi with the shortest wait")
 	has "a real window opened" "$r" "✓ expert est ouvert"
 	ended && pass || fail "  (armed) its turn ended" "$(tail -c 600 "$T"/fake/out.*)"
 	sleep 0.5; p=$(pidw); k=$(kids $p); [ -z "$BENCH_SAY" ] || printf '  %s\n  children after the turn: %s\n' "$r" "$k"
 	case $k in *codex-code-mode*) pass ;; *) fail "  (armed) Codex's code-mode host is there after the turn" "$k" ;; esac
 	has "close after a turn with a command: closed" "$(win $CLOSE "$P" expert)" "✓ expert est fermé"
-	sleep 0.5; : > "$MT/mark"; r=$(win $OPEN "$P" expert "Start exactly: sleep 3111 with the shortest wait")
-	has "opened again, a job to leave behind" "$r" "✓ expert est ouvert"
-	ended && pass || fail "  (armed) its turn ended"
-	sleep 0.5; r=$(win $CLOSE "$P" expert)
-	has "a job that outlives its turn: close refuses" "$r" "fait encore tourner"
-	has "  and names it" "$r" "sleep 3111"
-	[ -z "$BENCH_SAY" ] || printf '  -> %s\n' "$r"
-	pkill -f '^sleep 3111$'; sleep 1
-	has "  the job gone: closed" "$(win $CLOSE "$P" expert)" "✓ expert est fermé"
+	# the job started after the opening was over, then within it
+	for late in "Slow 3: " ""; do
+		sleep 0.5; : > "$MT/mark"; r=$(win $OPEN "$P" expert "${late}Start exactly: sleep 3111 with the shortest wait")
+		has "opened again, a job to leave behind (${late:-at once})" "$r" "✓ expert est ouvert"
+		ended && pass || fail "  (armed) its turn ended (${late:-at once})"
+		sleep 0.5; pgrep -f '^sleep 3111$' >/dev/null && pass || fail "  (armed) the job outlived its turn (${late:-at once})"
+		r=$(win $CLOSE "$P" expert)
+		has "a job that outlives its turn: close refuses (${late:-at once})" "$r" "fait encore tourner"
+		has "  and names it (${late:-at once})" "$r" "sleep 3111"
+		[ -z "$BENCH_SAY" ] || printf '  -> %s\n' "$r"
+		pkill -f '^sleep 3111$'; sleep 1
+		has "  the job gone: closed (${late:-at once})" "$(win $CLOSE "$P" expert)" "✓ expert est fermé"
+		forget
+	done
 	rm -f "$T/fake/pty"; forget; cp "$B/config.keep" "$H/config.toml"
 	# what a window received, read in its own session file
 	got() {

@@ -52,6 +52,11 @@ function children(pid) {
 }
 const exeOf = (pid) => { try { return readlinkSync(`/proc/${pid}/exe`) } catch { return "" } }
 /**
+ * A command Codex runs as a tool carries the conversation's id; its servers and helpers do not (seen on 0.180.0). Unread = a command.
+ * The first turn may have started one before the opening is over: it was not there at the opening all the same.
+ */
+const isCommand = (pid) => { try { return readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").some((v) => v.startsWith("CODEX_THREAD_ID=")) } catch { return true } }
+/**
  * Codex's own code-mode host, beside the window's program: started at the first tool call, it lives as long as the window (seen on
  * 0.180.0) and runs no job itself (a command stands under its sandbox, a child of Codex). Found at a closing, it is no job.
  */
@@ -430,7 +435,7 @@ async function open(project, agent, words) {
 	}
 	await elsewhere()
 	// What the window runs of its own once it stands (its helpers): anything else found at the closing is a job left running.
-	e.children = children(pid)
+	e.children = children(pid).filter((c) => !isCommand(c.pid))
 	writeJson(entryFile(dir), e)
 	say(`✓ ${agent} est ouvert dans une fenêtre réduite (numéro ${window}, ${dir}).`)
 	if (cut.length) say(`  ⚠ Consigne coupée, Codex lit ${conf.max} octets en tout : ${cut.join(", ")}.`)
