@@ -20,6 +20,7 @@ pub mod registry;
 pub mod v8sort;
 pub mod time;
 
+pub mod cd_guard;
 pub mod comm;
 pub mod who;
 

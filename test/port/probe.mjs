@@ -24,13 +24,21 @@ function units() {
 }
 const OWN = { regex, units }
 
+// a script that cannot be imported (it reads stdin when loaded): its text from the first mark to the second, evaluated
+const CUT = { "cd-guard.mjs": ["const noHeredocs", "\ntry {", "bareCd"] }
+function cut(file, [from, to, names]) {
+	const t = readFileSync(file, "utf8"), a = t.indexOf(from), b = t.indexOf(to, a)
+	if (a < 0 || b < 0) throw new Error(`the marks of ${file} are not there`)
+	return new Function(`${t.slice(a, b)}\nreturn { ${names} }`)()
+}
+
 let isEntry = false
 if (process.argv[1]) try { isEntry = realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)) } catch {}
 if (isEntry) {
 	const [script, fn] = process.argv.slice(2)
 	const bin = join(dirname(dirname(dirname(fileURLToPath(import.meta.url)))), "bin")
 	// "-": no tool of bin/ behind it, V8 itself is the reference (the functions below)
-	const m = script === "-" ? OWN : await import(pathToFileURL(join(bin, script)).href)
+	const m = script === "-" ? OWN : CUT[script] ? cut(join(bin, script), CUT[script]) : await import(pathToFileURL(join(bin, script)).href)
 	for (const line of readFileSync(0, "utf8").split("\n")) {
 		if (!line) continue
 		let said

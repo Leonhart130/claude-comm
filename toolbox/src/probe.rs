@@ -129,6 +129,7 @@ pub fn run(tool: &str, f: &str) -> i32 {
         let answer = match tool {
             "registry" => registry_call(f, args),
             "regex" => regex_call(f, &args),
+            "cd-guard" => (f == "bareCd").then(|| Ok(crate::cd_guard::probed(args.first().and_then(Value::str).map(Vec::as_slice).unwrap_or_default()))),
             _ => None,
         };
         let Some(answer) = answer else {

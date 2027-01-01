@@ -3,10 +3,10 @@
 //! folder and assumes nothing. Compiled only with `--features standin-host`; test/port-agree.mjs writes its expected
 //! answers by hand.
 
-use super::{Field, Found, Host, Turn, Words};
+use super::{Field, Found, Host, Line, Turn, Words};
 use crate::json::Value;
 use crate::text::{self, Js};
-use crate::{files, paths, procs};
+use crate::{files, paths, procs, Fail};
 
 pub struct Standin;
 
@@ -108,6 +108,22 @@ impl Host for Standin {
     }
     fn words(&self) -> &'static Words {
         &WORDS
+    }
+    /// Lines of words: `ask` starts a turn, `spent <n>` is a call.
+    fn transcript_line(&self, line: &[u8]) -> Option<Line> {
+        let line = String::from_utf8_lossy(line);
+        if line == "ask" {
+            return Some(Line { prompt: true, tokens: None });
+        }
+        let spent = line.strip_prefix("spent ")?;
+        Some(Line { prompt: false, tokens: Some(Value::Num(text::to_number(&text::j(spent)))) })
+    }
+    fn shell_call<'a>(&self, payload: &'a Value) -> Result<Option<&'a Js>, Fail> {
+        let shell = payload.at("call").is_some_and(|c| c.is("shell"));
+        Ok(payload.at("line").filter(|_| shell).and_then(Value::str))
+    }
+    fn refuse(&self, reason: &[u16]) -> Option<Js> {
+        Some(cat!["DENY\n", reason, "\n"])
     }
     fn is_session(&self, name: &[u16]) -> bool {
         text::eq(name, NAME)
