@@ -23,3 +23,12 @@ macro_rules! toolbox_name {
         "Claude Toolbox"
     };
 }
+
+// ── boot (P7c) ──
+/// The installer's marked lines, read by name and never scraped (P7b names them the same).
+pub const DRIFT_LINE: &str = concat!(bus_name!(), "-drift: ");
+pub const NESTED_LINE: &str = concat!(bus_name!(), "-nested: ");
+/// Where the toolbox keeps its throwaway copies, under the home folder.
+pub const SCRATCH: &str = "claude-toolbox-scratch";
+/// What boot's header calls the project.
+pub const PROJECT: &str = toolbox_name!();

@@ -23,6 +23,9 @@ pub mod rules;
 pub mod team;
 pub mod v8sort;
 pub mod time;
+pub mod grammar;
+pub mod sha1;
+pub mod terminal;
 
 pub mod comm;
 pub mod who;
@@ -31,6 +34,9 @@ pub mod hook;
 mod start;
 pub mod relay_due;
 pub mod usage;
+pub mod boot;
+mod hash;
+pub mod exchange_bell;
 
 /// The judge's way into what no command line reaches. Never in a released build.
 #[cfg(feature = "standin-host")]

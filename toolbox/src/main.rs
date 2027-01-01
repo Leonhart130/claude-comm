@@ -46,8 +46,12 @@ fn main() {
         "registry" => toolbox::registry::run(&mut out),
         "relay-guard" => toolbox::guard::run(args.get(1..).unwrap_or_default(), &mut out),
         "team" => toolbox::team::run(args.get(1..).unwrap_or_default(), &mut out),
+        "boot" => toolbox::boot::run(args.get(1..).unwrap_or_default(), &mut out),
+        "exchange-bell" => toolbox::exchange_bell::run(args.get(1..).unwrap_or_default(), &mut out),
+        // the gate's watchdog, which boot starts: it says what it says as it goes
+        "boot-watchdog" => std::process::exit(toolbox::boot::watchdog::run(args.get(1..).unwrap_or_default())),
         _ => {
-            out.error(&text::j("usage: toolbox comm <verb> [arguments] | toolbox hook <event> <stub> | toolbox usage [--json] | toolbox relay-due <agent> <transcript> | toolbox config [--file <path>] | toolbox registry | toolbox relay-guard [--agent <name>] | toolbox team [--board | --withdraw <agent>] | toolbox --print"));
+            out.error(&text::j("usage: toolbox comm <verb> [arguments] | toolbox hook <event> <stub> | toolbox usage [--json] | toolbox relay-due <agent> <transcript> | toolbox config [--file <path>] | toolbox registry | toolbox relay-guard [--agent <name>] | toolbox team [--board | --withdraw <agent>] | toolbox boot [--fast|--json|--stamps|--hook|--close] | toolbox exchange-bell --peer <name> --ref <file> | toolbox --print"));
             2
         }
     };

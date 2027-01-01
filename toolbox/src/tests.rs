@@ -153,3 +153,82 @@ fn a_text_that_is_no_json_is_placed_as_v8_places_it() {
         assert_eq!(json::parse_or_where(text.as_bytes()).err(), Some(json::Place { line, column }), "{text:?}");
     }
 }
+
+/// The published vectors (FIPS 180), and a length that needs a second block for its padding.
+#[test]
+fn sha1_vectors() {
+    use crate::sha1::sha1_hex;
+    assert_eq!(sha1_hex(b""), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
+    assert_eq!(sha1_hex(b"abc"), "a9993e364706816aba3e25717850c26c9cd0d89d");
+    assert_eq!(sha1_hex(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"), "84983e441c3bd26ebaae4aa1f95129e5e54670f1");
+    assert_eq!(sha1_hex(&[b'a'; 1000]), "291e9a6c66994949b57ba5e650361e98fc36b1ba");
+}
+
+fn shell(script: &str, words: &[&str], limit_ms: u64) -> (crate::procs::Done, std::time::Duration) {
+    let mut c = std::process::Command::new("/bin/sh");
+    c.args(["-c", script, "sh"]).args(words);
+    let from = std::time::Instant::now();
+    let done = crate::procs::spawn_sync(c, crate::procs::Limits::read(std::time::Duration::from_millis(limit_ms)));
+    (done, from.elapsed())
+}
+
+/// Past the limit a program ends on TERM; one that ignores TERM is killed after the grace.
+#[test]
+fn a_program_past_its_limit_is_ended() {
+    let (done, took) = shell("exec sleep 6", &[], 100);
+    assert_eq!((done.signal, done.error), (Some("SIGTERM"), Some("ETIMEDOUT")));
+    assert!(took.as_millis() < 1500, "{took:?}");
+    let (done, took) = shell("trap '' TERM; exec sleep 6", &[], 100);
+    assert_eq!((done.signal, done.error), (Some("SIGKILL"), Some("ETIMEDOUT")));
+    assert!((2000..4000).contains(&took.as_millis()), "{took:?}");
+    assert!(!crate::procs::terminate(0_u32) && !crate::procs::terminate(-1_i64));
+}
+
+/// `maxBuffer` is of both streams together: one byte over it, and one byte less.
+#[test]
+fn the_output_cap_counts_both_streams() {
+    let script = "head -c $1 /dev/zero; head -c $2 /dev/zero >&2";
+    assert_eq!(shell(script, &["524289", "524288"], 5000).0.error, Some("ENOBUFS"));
+    assert_eq!(shell(script, &["524288", "524288"], 5000).0.error, None);
+}
+
+/// An install replaces the program by rename while it runs: `own` then starts what is at the path. Without a replacement
+/// (the control) it starts the program itself. The child is a copy of this test program, and replaces are symlinks to sh.
+#[test]
+fn own_finds_the_program_after_it_is_replaced() {
+    use std::{fs, path::PathBuf};
+    if let Some(dir) = std::env::var_os("TOOLBOX_ARM_OWN") {
+        let dir = PathBuf::from(dir);
+        for _ in 0..500 {
+            if dir.join("go").exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let said = crate::ours::own("zzznone").current_dir(&dir).output();
+        println!("OWN:{}", said.map_or_else(|e| e.to_string(), |o| String::from_utf8_lossy(&o.stdout).replace('\n', " ")));
+        return;
+    }
+    let me = std::env::current_exe().unwrap_or_default();
+    let dir = me.with_file_name(format!("arm-own-{}", std::process::id()));
+    let run = |replaced: bool| {
+        let _ = fs::remove_dir_all(&dir);
+        assert!(fs::create_dir_all(&dir).is_ok() && fs::write(dir.join("zzznone"), "echo new\n").is_ok());
+        let program = dir.join("prog");
+        assert!(fs::hard_link(&me, &program).or_else(|_| fs::copy(&me, &program).map(|_| ())).is_ok());
+        let mut c = std::process::Command::new(&program);
+        c.args(["--exact", "tests::own_finds_the_program_after_it_is_replaced", "--nocapture"]).env("TOOLBOX_ARM_OWN", &dir);
+        let child = c.stdout(std::process::Stdio::piped()).spawn();
+        if replaced {
+            assert!(std::os::unix::fs::symlink("/bin/sh", dir.join("new")).is_ok() && fs::rename(dir.join("new"), &program).is_ok());
+        }
+        assert!(fs::write(dir.join("go"), "").is_ok());
+        let out = child.and_then(|c| c.wait_with_output()).map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+        out.unwrap_or_default()
+    };
+    let after = run(true);
+    assert!(after.contains("OWN:new"), "{after}");
+    let control = run(false);
+    assert!(control.contains("OWN:") && control.contains("running 0 tests"), "{control}");
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -360,6 +360,7 @@ pub fn run(tool: &str, f: &str) -> i32 {
             "team" => team_call(f, args, &mut held),
             "usage" => usage_call(f, args),
             "relay-due" => relay_due_call(f, args),
+            "exchange-bell" => bell_call(f, &args),
             _ => None,
         };
         let Some(answer) = answer else {
@@ -379,4 +380,25 @@ pub fn run(tool: &str, f: &str) -> i32 {
     }
     out.flush();
     code
+}
+
+// ── exchange-bell (P7c) ──
+
+fn bell_call(f: &str, args: &[Value]) -> Option<Result<Value, Fail>> {
+    use crate::exchange_bell::stamps;
+    let text_of = |i: usize| args.get(i).and_then(Value::str).cloned();
+    match f {
+        "lateStamps" => {
+            let mtime = args.get(1).and_then(Value::number).unwrap_or(f64::NAN);
+            let head = text_of(2);
+            Some(stamps::late_stamps(&text_of(0).unwrap_or_default(), mtime, head.as_deref()).map(|late| {
+                let one = |x: stamps::Late| {
+                    let more = if x.place == "the file name" { ("fixed", text_or_null(x.fixed)) } else { ("fmt", text_or_null(x.fmt)) };
+                    object(vec![("where", word(x.place)), ("said", Value::Str(x.said)), more])
+                };
+                Value::Arr(json::Arr(late.into_iter().map(one).collect()))
+            }))
+        }
+        _ => None,
+    }
 }

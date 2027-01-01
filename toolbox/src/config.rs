@@ -58,8 +58,7 @@ impl Config {
     pub fn value(&self) -> &Value {
         &self.value
     }
-    /// A config given as a value, for the judge's probe: no file, no check.
-    #[cfg(feature = "standin-host")]
+    /// A config given as a value, for the judge's probe and for `boot`, which looks at a watch's file as it is: no check.
     pub fn of(value: Value) -> Config {
         Config { value, none: Obj::new() }
     }

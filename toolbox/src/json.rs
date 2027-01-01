@@ -590,3 +590,43 @@ pub fn stringify(v: &Value, indent: usize) -> Option<Js> {
     }
     Some(out)
 }
+
+/// A copy, made without recursion as everything here is.
+impl Clone for Value {
+    fn clone(&self) -> Value {
+        enum Todo<'a> {
+            Copy(&'a Value),
+            Arr(usize),
+            Obj(Vec<Js>),
+        }
+        let mut todo = vec![Todo::Copy(self)];
+        let mut made: Vec<Value> = Vec::new();
+        while let Some(t) = todo.pop() {
+            match t {
+                Todo::Copy(Value::Null) => made.push(Value::Null),
+                Todo::Copy(Value::Bool(b)) => made.push(Value::Bool(*b)),
+                Todo::Copy(Value::Num(n)) => made.push(Value::Num(*n)),
+                Todo::Copy(Value::Str(s)) => made.push(Value::Str(s.clone())),
+                Todo::Copy(Value::Arr(a)) => {
+                    todo.push(Todo::Arr(a.0.len()));
+                    todo.extend(a.0.iter().rev().map(Todo::Copy));
+                }
+                Todo::Copy(Value::Obj(o)) => {
+                    todo.push(Todo::Obj(o.0.iter().map(|(k, _)| k.clone()).collect()));
+                    todo.extend(o.0.iter().rev().map(|(_, v)| Todo::Copy(v)));
+                }
+                Todo::Arr(n) => {
+                    let mut items: Vec<Value> = std::iter::from_fn(|| made.pop()).take(n).collect();
+                    items.reverse();
+                    made.push(Value::Arr(Arr(items)));
+                }
+                Todo::Obj(keys) => {
+                    let mut values: Vec<Value> = std::iter::from_fn(|| made.pop()).take(keys.len()).collect();
+                    values.reverse();
+                    made.push(Value::Obj(Obj(keys.into_iter().zip(values).collect())));
+                }
+            }
+        }
+        made.pop().unwrap_or(Value::Null)
+    }
+}
