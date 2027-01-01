@@ -388,10 +388,25 @@ async function open(project, agent, words) {
 	const e = { root, agent, dir, pid, start, window, opener: who?.me || "", openerRoot: who?.root || "", since: Date.now(), thread: "" }
 	writeJson(entryFile(dir), e)
 
+	// A folder swapped for a link between the check and the launch opens the window elsewhere, where it may write: such a one is ended.
+	const elsewhere = async () => {
+		let cwd = null
+		try { if (readFileSync(`/proc/${pid}/comm`, "utf8") === "codex\n") cwd = readlinkSync(`/proc/${pid}/cwd`) } catch {}
+		if (cwd === null || cwd === dir) return
+		for (const [signal, ms] of [["SIGTERM", 5000], ["SIGKILL", 2000]]) {
+			if (alive(pid, start)) process.kill(pid, signal)
+			for (let i = 0; i < ms / 100 && alive(pid, start); i++) await sleep(100)
+		}
+		const gone = !alive(pid, start)
+		if (gone) rmSync(entryFile(dir), { force: true })
+		no(`✗ La fenêtre de ${agent} s'est ouverte dans ${cwd} au lieu de ${dir} : le dossier a été remplacé entre la vérification et l'ouverture. ${gone ? "Je l'ai fermée" : `Elle ne s'arrête pas (processus ${pid}) : fermez-la vous-même`}. Regardez ${dir}.`)
+	}
+
 	// The conversation that was opened, and the settings really in force: both from Codex's own files. A window of 0.180.0 holds a
 	// second lock from its start, which never has a file: only a conversation with a file is one.
 	let context = null
 	for (const end = Date.now() + Number(env.TOOLBOX_SEEN_MS || SEEN_MS); Date.now() < end && !context; await sleep(250)) {
+		await elsewhere()
 		if (!alive(pid, start)) { rmSync(entryFile(dir), { force: true }); no(`✗ Codex s'est arrêté juste après l'ouverture de ${agent}.`) }
 		for (const id of held(pid)) {
 			const f = rollout(id)
@@ -401,6 +416,7 @@ async function open(project, agent, words) {
 		}
 		if (e.thread) writeJson(entryFile(dir), e)
 	}
+	await elsewhere()
 	// What the window runs of its own once it stands (its helpers): anything else found at the closing is a job left running.
 	e.children = children(pid)
 	writeJson(entryFile(dir), e)

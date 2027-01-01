@@ -72,6 +72,8 @@ shift @a;
 open my $log, '>>', "$F/launch.log"; print $log join("\x1f", @a), "\n"; close $log;
 my ($cwd, %env);
 while (@a && $a[0] =~ /^--/) { my $o = shift @a; $cwd = $1 if $o =~ /^--cwd=(.*)/s; $env{$1} = $2 if $o =~ /^--env=([^=]+)=(.*)/s }
+# the folder swapped between the check and the launch
+if (open my $s, '<', "$F/elsewhere") { chomp($cwd = <$s>) }
 my $n = 1; $n++ while -e "$F/win.$n";
 open my $f, '>', "$F/win.$n"; close $f;
 my $pid = fork();
@@ -178,6 +180,15 @@ section_open() {
 	has "a sandbox open elsewhere: said" "$(run $OPEN "$P" expert)" "le bac à sable laisse écrire ailleurs"
 	forget; : > "$T/fake/slash-tmp"
 	has "a team's window with /tmp writable: said" "$(run $OPEN "$P" expert)" "le bac à sable laisse écrire ailleurs"
+	forget
+	echo "$P/other" > "$T/fake/elsewhere"
+	r=$(as chief "$P" $OPEN "$P" expert)
+	has "a window that stands elsewhere: said" "$r" "s'est ouverte dans $P/other au lieu de $P/chief/expert"
+	has "  and ended" "$r" "Je l'ai fermée"
+	hasnt "  not called open" "$r" "✓ expert est ouvert"
+	p=$(ls "$T"/fake/run.* | head -1); p=${p##*.}
+	[ -n "$p" ] && [ ! -e "/proc/$p/cwd" ] && pass || { fail "  its process is gone" "pid $p"; kill "$p" 2>/dev/null; }
+	is "  and it is in no list" "$(ls "$T/run/claude-toolbox/codex-windows" 2>/dev/null | wc -l)" 0
 	forget
 	# an installed copy serves the projects the rules name, and no other
 	share=$T/home/.local/share/claude-toolbox/codex; rm -rf "$share"; real_start
