@@ -205,6 +205,19 @@ export const removeAll = (T) => {
 	rmSync(T, { recursive: true, force: true })
 }
 
+/** What a scenario's `picture` names beside the project (folders of the throwaway root): only what the steps changed in
+ *  them, made or took away, bytes and modes, named `~<folder>/...`. */
+function changed(as, before, after) {
+	const was = new Map(before.map((p) => [p.name, p])), out = []
+	for (const p of after) {
+		const q = was.get(p.name)
+		was.delete(p.name)
+		if (!q || q.kind !== p.kind || q.body !== p.body) out.push({ ...p, name: `${as}/${p.name}` })
+	}
+	for (const p of was.values()) out.push({ name: `${as}/${p.name}`, kind: "gone", body: "" })
+	return out
+}
+
 /** The verbs that only read: both programs run one after the other on the SAME project, nothing replaced. */
 const READS = new Set(["who", "sent", "log", "inbox", "whoami"])
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
@@ -219,8 +232,9 @@ const readsOnly = (args) => READS.has(args[0])
  *  `twin`: the other side, which runs each read-only step after this one, on this project. A step may name `wrap`, a shell
  *  text that runs the command as "$@" and may leave its exit in "$0". */
 export function play(k, sc, side) {
-	const { D, H } = k
+	const { D, H } = k, beside = (sc.picture ?? []).map((rel) => ({ rel, at: join(k.T, rel) }))
 	removeAll(D); removeAll(H)
+	for (const b of beside) removeAll(b.at)
 	mkdirSync(H, { recursive: true })
 	const umask = process.umask(sc.umask ?? 0o002)
 	let children = []
@@ -280,6 +294,9 @@ export function play(k, sc, side) {
 			if (by.node) [stdout, stderr] = [stdout, stderr].map((v) => { const said = ownWords(v); return sc.theirs ? sc.theirs(said, D) : said })
 			return { args, status, stdout, stderr, under }
 		}
+		// how the folders beside the project stand before the first step: both sides are given the same
+		const picture = (b) => existsSync(b.at) ? snapshot(b.at) : []
+		const given = beside.map(picture)
 		const out = [], twin = []
 		for (const [i, step] of (sc.steps ?? []).entries()) {
 			const s = Array.isArray(step) ? { args: step } : step
@@ -312,7 +329,8 @@ export function play(k, sc, side) {
 			if (p.faults.length && p.turned) p = pair()   // played once more, never smoothed
 			twin.push(...p.faults)
 		}
-		return { out, twin, files: snapshot(D), pids, ticks, t0, t1: Date.now(), tz: env.TZ }
+		const files = [...snapshot(D), ...beside.flatMap((b, i) => changed(`~${b.rel}`, given[i], picture(b)))]
+		return { out, twin, files, pids, ticks, t0, t1: Date.now(), tz: env.TZ }
 	} finally { stop(children); process.umask(umask) }
 }
 
@@ -387,8 +405,8 @@ export function compare(node, port, own) {
 	return [...faults, ...(node.twin ?? []), ...alike(node, "Node"), ...alike(port, "the program")]
 }
 
-function kit() {
-	const T = realpathSync(mkdtempSync(join(tmpdir(), "comm-port-agree-")))
+function kit(base = tmpdir()) {
+	const T = realpathSync(mkdtempSync(join(base, "comm-port-agree-")))
 	return { T, D: join(T, "p"), H: join(T, "home"), close: () => removeAll(T) }
 }
 const nodeSide = (tool) => ({ cmd: [process.execPath, join(PKG, "bin", tool.script ?? "")], probe: [process.execPath, join(PKG, "test", "port", "probe.mjs"), tool.script], env: {}, node: true, line: tool.nodeLine })
@@ -402,10 +420,42 @@ function unshown(sc, node) {
 	return (sc.shows ?? []).filter((re) => !re.test(said)).map((re) => `it does not show what it is named for: ${re} is not in what Node printed`)
 }
 
-/** `tool`: what test/port/<tool>.mjs exports. `cover`: Node's side writes its coverage there. The rows carry `ids`. */
-export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin = testBuild()) {
-	const k = kit(), rows = []
+// ── a `.git` above the throwaway root ──────────────────────────────────────────────────────────────────────────────
+/** The first `.git` standing in a folder above `T`, up to `/`; null. It is the world's, not the scenario's: git, and a tool
+ *  that walks up looking for one, then answer for it - and another run of this machine makes and removes one in /tmp. */
+export function gitAbove(T) {
+	for (let d = dirname(T); ; d = dirname(d)) {
+		try { lstatSync(join(d, ".git")); return join(d, ".git") } catch {}
+		if (d === dirname(d)) return null
+	}
+}
+const AGAIN_MAX = 3
+/** What was played again for it, and what was seen. `between`: for the controls, what happens before a replay. */
+export const newWorld = (between = () => {}) => ({ pairs: 0, replays: 0, gits: new Set(), between })
+/** One pair, judged only with no `.git` above the root, looked at before it and after it; else not judged, played again, at
+ *  most AGAIN_MAX times. Still there: a fault in those words, never green. With none there, what differs is red. */
+export function judged(T, pair, world) {
+	for (let n = 0; ; n++) {
+		const before = gitAbove(T)
+		const r = pair()
+		const found = before ?? gitAbove(T)
+		if (!found) return r
+		world.gits.add(found)
+		if (n === AGAIN_MAX) return { ...r, world: true, faults: [`the world has a .git above the root: ${found}`] }
+		if (n === 0) world.pairs++
+		world.replays++
+		world.between(found)
+		pause(1500)
+	}
+}
+export const saidWorld = (w) => `${w.pairs} pair(s) played again for a .git above the root (${w.replays} replay(s)${w.gits.size ? `; seen: ${[...w.gits].join(", ")}` : ""})`
+
+/** `tool`: what test/port/<tool>.mjs exports. `cover`: Node's side writes its coverage there. The rows carry `ids` and
+ *  `world`. `at`: { base, between } for the controls of the rule above. */
+export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin = testBuild(), at = {}) {
+	const k = kit(at.base), rows = []
 	rows.ids = []
+	rows.world = newWorld(at.between)
 	try {
 		for (const sc of list) {
 			const both = () => {
@@ -415,11 +465,15 @@ export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin =
 				const theirs = play(k, sc, port)
 				return { node, port: theirs, faults: [...compare(node, theirs, tool.smooth), ...unshown(sc, node)] }
 			}
-			let { node, port, faults } = both()
-			// an age moves with the clock: such a pair is played once more, never smoothed
-			const said = (r) => ages(r.out.map((p) => p.body).join("\n"))
-			if (faults.length && (Math.floor(node.t0 / 60_000) !== Math.floor(port.t1 / 60_000) || said(node) !== said(port))) ({ node, port, faults } = both())
-			rows.push({ name: sc.name, faults, commands: node.out.length / 3, out: node.out })
+			const pair = () => {
+				let r = both()
+				// an age moves with the clock: such a pair is played once more, never smoothed
+				const said = (x) => ages(x.out.map((p) => p.body).join("\n"))
+				if (r.faults.length && (Math.floor(r.node.t0 / 60_000) !== Math.floor(r.port.t1 / 60_000) || said(r.node) !== said(r.port))) r = both()
+				return r
+			}
+			const { node, port, faults, world } = judged(k.T, pair, rows.world)
+			rows.push({ name: sc.name, faults, world, commands: node.out.length / 3, out: node.out })
 			rows.ids.push(...idsOf(node).values(), ...idsOf(port).values())
 		}
 		return rows
@@ -528,6 +582,34 @@ export function playControls(bin, tool) {
 			return { ...c, ok: !!row?.faults.some((f) => c.red.test(f)), faults: row?.faults ?? [] }
 		})
 	} finally { k.close() }
+}
+
+// ── the controls of the `.git` above rule, on the scenario `tool.world` ──────────────────────────────────────────────
+/** In a base of their own: nothing is made in the machine's temporary folder itself. */
+export function playWorld(bin, tool) {
+	const sc = tool.scenarios.find((s) => s.name === tool.world)
+	if (!sc) return []
+	const base = realpathSync(mkdtempSync(join(tmpdir(), "comm-port-above-"))), git = join(base, ".git")
+	const drop = () => rmSync(git, { recursive: true, force: true })
+	const run = (program, scenario, between) => { const rows = playScenarios(program, tool, [scenario], undefined, testBuild(), { base, between }); return { row: rows[0], world: rows.world } }
+	const control = (name, r, ok) => ({ name, ok, said: `faults ${JSON.stringify(r.row.faults.slice(0, 2))}, ${saidWorld(r.world)}` })
+	try {
+		let laid = false
+		const once = { do: () => { if (!laid) { laid = true; mkdirSync(git) } } }
+		const passing = run(bin, { ...sc, steps: [once, ...sc.steps] }, drop)
+		drop()
+		mkdirSync(git)
+		const left = run(bin, sc)
+		drop()
+		const liar = join(base, "says-it")
+		writeFileSync(liar, `#!/bin/sh\n'${bin}' "$@"; s=$?; echo "git could not be asked" >&2; exit $s\n`, { mode: 0o755 })
+		const words = run(liar, sc)
+		return [
+			control("a .git made above the root during one pair: played again, then green, and counted", passing, !passing.row.faults.length && passing.world.pairs === 1 && passing.world.gits.has(git)),
+			control("a .git left above the root: red, in those words", left, !!left.row.world && /the world has a \.git above the root/.test(left.row.faults[0] ?? "") && left.world.replays === AGAIN_MAX),
+			control("a difference that says git could not be asked, with no .git above: red", words, !!words.row.faults.length && !words.row.world),
+		]
+	} finally { removeAll(base) }
 }
 
 // ── a tool's own checks, each with its control: the same check on a program that does one thing wrong must find it ──
@@ -651,11 +733,16 @@ export function sourceControls(files = crate()) {
 
 // ── the random mix: a tool's `mixed(rnd)` gives a project and its commands ───────────────────────────────────────────
 export function playMany(bin, tool, n, seed) {
-	const k = kit(), rnd = random(seed), faults = [], outcomes = new Set()
+	const k = kit(), rnd = random(seed), faults = [], outcomes = new Set(), world = newWorld()
 	let commands = 0
 	try {
 		for (let i = 0; i < n; i++) {
-			const sc = tool.mixed(rnd), theirs = portSide(tool, bin), node = play(k, sc, { ...nodeSide(tool), twin: theirs, reads: tool.reads }), port = play(k, sc, theirs), f = compare(node, port, tool.smooth)
+			const sc = tool.mixed(rnd), theirs = portSide(tool, bin)
+			const pair = () => {
+				const node = play(k, sc, { ...nodeSide(tool), twin: theirs, reads: tool.reads }), port = play(k, sc, theirs)
+				return { node, faults: compare(node, port, tool.smooth) }
+			}
+			const { node, faults: f } = judged(k.T, pair, world)
 			if (f.length) faults.push({ project: i, faults: f.slice(0, 4) })
 			for (let j = 0; j < node.out.length; j += 3) {
 				commands++
@@ -664,7 +751,7 @@ export function playMany(bin, tool, n, seed) {
 				outcomes.add(`${verb} ${node.out[j].body} ${first}`)
 			}
 		}
-		return { seed, n, commands, outcomes: outcomes.size, faults }
+		return { seed, n, commands, outcomes: outcomes.size, faults, world }
 	} finally { k.close() }
 }
 
@@ -697,7 +784,9 @@ export function playMutants(mutants, tools) {
 				: playScenarios(bin, tool, tool.scenarios.filter((s) => s.name.includes(m.case)), undefined, probing ? bin : testBuild())
 			rmSync(bin, { force: true })   // /tmp is memory
 			if (!rows.length) return { ...m, no: `no scenario of '${m.case}'` }
-			return { ...m, red: rows.filter((row) => row.faults.length).map((row) => `[${row.name}] ${row.faults[0]}`) }
+			const red = rows.filter((row) => row.faults.length && !row.world).map((row) => `[${row.name}] ${row.faults[0]}`)
+			if (!red.length && rows.some((row) => row.world)) return { ...m, no: "the world has a .git above the root: not judged" }
+			return { ...m, red, world: rows.world }
 		})
 	} finally { k.close() }
 }

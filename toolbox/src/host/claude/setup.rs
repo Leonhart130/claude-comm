@@ -86,6 +86,31 @@ fn kept(list: Value) -> Result<Vec<Value>, Fail> {
     Ok(out)
 }
 
+/// Our hooks out of one event's list; a group that empties leaves with them. Whether any was there.
+fn take_ours(list: &mut Vec<Value>) -> Result<bool, Fail> {
+    let mut took = false;
+    let mut out = Vec::new();
+    for mut group in std::mem::take(list) {
+        let Some(theirs) = without_ours(&group)? else {
+            out.push(group);
+            continue;
+        };
+        took = true;
+        if theirs.is_empty() {
+            continue;
+        }
+        if let Value::Obj(g) = &mut group {
+            if let Some(Value::Arr(hooks)) = g.get_mut(&text::j("hooks")) {
+                let all = std::mem::take(&mut hooks.0);
+                hooks.0 = all.into_iter().enumerate().filter(|(i, _)| theirs.contains(i)).map(|(_, hook)| hook).collect();
+            }
+        }
+        out.push(group);
+    }
+    *list = out;
+    Ok(took)
+}
+
 /// `hookCommand(verb, up)`: after a tool, the program first when the folder is under the project.
 fn hook_command(verb: &str, up: Option<&[u16]>) -> Js {
     match (verb, up) {
@@ -216,6 +241,36 @@ impl Setup for Claude {
             s.remove("statusLine");
         }
         Ok(Value::Obj(s))
+    }
+    fn disarmed(&self, found: Value) -> Result<Option<Value>, Fail> {
+        let Value::Obj(mut s) = found else { return Ok(None) };
+        let mut took = false;
+        if let Some(line) = s.get(&text::j("statusLine")).filter(|v| v.truthy()) {
+            if self.ours_status(Some(line))? {
+                s.remove("statusLine");
+                took = true;
+            }
+        }
+        // only what OUR removal empties goes: an event, then "hooks" itself
+        let mut no_hook_left = false;
+        if let Some(Value::Obj(hooks)) = s.get_mut(&text::j("hooks")) {
+            let events: Vec<Js> = hooks.keys().cloned().collect();
+            for event in events {
+                let Some(Value::Arr(list)) = hooks.get_mut(&event) else { continue };
+                if !take_ours(&mut list.0)? {
+                    continue;
+                }
+                took = true;
+                if list.0.is_empty() {
+                    hooks.remove(&text::lossy(&event));
+                    no_hook_left = hooks.is_empty();
+                }
+            }
+        }
+        if no_hook_left {
+            s.remove("hooks");
+        }
+        Ok(took.then_some(Value::Obj(s)))
     }
     fn user_status(&self) -> bool {
         let Some(u) = registry::read_json(&user_settings()) else { return false };

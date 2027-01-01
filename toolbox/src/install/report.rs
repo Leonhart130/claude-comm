@@ -1,7 +1,7 @@
 //! The run itself: the program in front of the hook, the bus, the README, each agent's files, git's rule, and what is said
 //! at the end. Every write in install.mjs's order: a run that stops half way leaves what Node's would.
 
-use super::nested;
+use super::{moved, nested};
 use super::{join, kit, random_hex, read_json, real, shq, trace, trace_set, Cfg, Ended, Kit, Run, Say};
 use crate::config;
 use crate::host::{self, Setup, SkillAt, Wanted};
@@ -509,6 +509,7 @@ pub fn install(kit: &Kit, run: &mut Run, cfg: &mut Cfg, comm_dir: &[u16], cfg_pa
     // section 2: per-agent stub, skill and settings
     let entries: Vec<(Js, Js)> = cfg.entries()?.into_iter().map(|(id, f)| f.path().cloned().map(|t| (id, t))).collect::<Result<_, _>>()?;
     let mut first_here: Vec<(Js, Js, &'static dyn Setup)> = Vec::new();
+    let mut left: Vec<Js> = Vec::new();
     let user_has_own = host::setup_of(None).user_status();
     for (id, rel) in &entries {
         let agent_root = config::resolve(&[&run.root, rel]);
@@ -553,6 +554,8 @@ pub fn install(kit: &Kit, run: &mut Run, cfg: &mut Cfg, comm_dir: &[u16], cfg_pa
             continue;
         }
         prettier(run, setup, &agent_root)?;
+        // only once the new program's files stand: a move that failed half way leaves the old arming
+        moved::leave(run, cfg, &entries, id, &agent_root, &mut left);
         if !run.check {
             files::mkdirs(&join(comm_dir, &["inbox", &text::lossy(id)]))?;
         }

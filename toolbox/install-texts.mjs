@@ -13,6 +13,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, realpathSync } from "node:fs"
 import { join, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
+import { createHash } from "node:crypto"
 
 const CRATE = dirname(fileURLToPath(import.meta.url))
 const HOST = join("src", "host", "claude", "texts"), BUS = join("src", "install", "texts")
@@ -106,6 +107,8 @@ export function textsOf(src) {
 		[join(BUS, "note-body-max.txt")]: String(limits.NOTE_BODY_MAX),
 		[join(BUS, "reference-head.txt")]: REFERENCE.slice(0, at),
 		[join(BUS, "reference-settings.txt")]: REFERENCE.slice(at + 1),
+		// WHICH install.mjs all of these are: the program compares it with its kit's before it touches anything
+		[join(BUS, "install-sha256.txt")]: createHash("sha256").update(src).digest("hex"),
 	}
 	return out
 }

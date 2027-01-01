@@ -246,6 +246,8 @@ pub trait Setup: Sync {
     fn skill(&self, at: &SkillAt) -> Js;
     /// the settings found, merged with ours: every key of a person's stays. Err where JavaScript throws.
     fn settings(&self, found: Value, wanted: &Wanted) -> Result<Value, Fail>;
+    /// the settings found without what is ours in them, every other key where it was. None: nothing of ours there.
+    fn disarmed(&self, found: Value) -> Result<Option<Value>, Fail>;
     /// whether the person has a status line of their own at user level
     fn user_status(&self) -> bool;
     /// the lines a formatter must not touch
@@ -281,4 +283,13 @@ pub fn setup_of(program: Option<&str>) -> &'static dyn Setup {
     }
     let _ = program;
     &claude::Claude
+}
+
+/// Every host this build holds: what an agent that moved to another is taken out of.
+pub fn setups() -> Vec<&'static dyn Setup> {
+    #[allow(unused_mut)] // the test build adds its own
+    let mut all: Vec<&'static dyn Setup> = vec![&claude::Claude];
+    #[cfg(feature = "standin-host")]
+    all.push(&standin::Standin);
+    all
 }

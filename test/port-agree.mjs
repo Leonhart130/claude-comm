@@ -17,6 +17,7 @@
  * Then each tool's own checks with their controls, the refusals of its Node source counted by the blocks that ran, and a
  * build with a panic planted in a hook (compiled without optimisation: some seconds), with and without the line of main.rs.
  *
+ * A pair is not judged with a `.git` in a folder above its throwaway root: played again, at most 3 times, then red.
  * Each scenario is built, run with Node, removed, built again at the same path and run with the program. The environment is
  * built, never inherited. The sessions `who` must see are stand-ins the judge starts (argv[0] `claude`, cwd in the throwaway
  * project, a record under a throwaway HOME): the machine's own sessions have no folder there, so they stay out of both.
@@ -25,7 +26,7 @@
 import { readFileSync, readdirSync, existsSync, realpathSync } from "node:fs"
 import { join } from "node:path"
 import { pathToFileURL, fileURLToPath } from "node:url"
-import { PKG, CRATE, binaryIn, printOf, build, playScenarios, playCoverage, playControls, playChecks, playPanic, coverOf, refusals, notRandom, playStandin, playMany, playMutants, sourceFaults, sourceControls, crate, unbuilt, probes } from "./port/core.mjs"
+import { PKG, CRATE, binaryIn, printOf, build, playScenarios, playCoverage, playControls, playWorld, saidWorld, playChecks, playPanic, coverOf, refusals, notRandom, playStandin, playMany, playMutants, sourceFaults, sourceControls, crate, unbuilt, probes } from "./port/core.mjs"
 
 /** Every file of test/port/ that exports `tool`, in the order of their names. */
 async function toolsOf() {
@@ -50,6 +51,7 @@ if (isEntry) {
 		for (const m of playMutants(JSON.parse(readFileSync(opt("--mutants"), "utf8")), all)) {
 			if (!m.red?.length) survived++
 			console.log(`${m.red?.length ? "✓ red" : "✗ NOT RED"} ${m.name} | ${m.no ?? m.red?.[0] ?? `no scenario of '${m.case}' reddens`}`)
+			if (m.world?.pairs) console.log(`    ${saidWorld(m.world)}`)
 		}
 		process.exit(survived ? 1 : 0)
 	}
@@ -82,6 +84,7 @@ if (isEntry) {
 		const r = playMany(bin, tool, Number(opt("--many")), Number(opt("--seed") ?? 1))
 		for (const f of r.faults.slice(0, 20)) console.log(`✗ project ${f.project}\n    ${f.faults.join("\n    ")}`)
 		console.log(`seed ${r.seed}: ${r.n} projects, ${r.commands} commands, ${r.outcomes} distinct outcomes, ${r.faults.length} project(s) that differ`)
+		console.log(saidWorld(r.world))
 		process.exit(r.faults.length ? 1 : r.commands ? 0 : 2)
 	}
 	const only = opt("--only")
@@ -102,8 +105,10 @@ if (isEntry) {
 		for (const r of rows.filter((r) => r.faults.length)) { differ++; console.log(`✗ ${r.name}\n    ${r.faults.slice(0, 5).join("\n    ")}${r.faults.length > 5 ? `\n    … ${r.faults.length - 5} more` : ""}`) }
 		faults += differ
 		console.log(`${rows.length - differ}/${rows.length} scenarios agree, ${rows.reduce((n, r) => n + r.commands, 0)} commands on each side`)
+		console.log(saidWorld(rows.world))
 		if (only) continue
 		for (const c of playControls(bin, tool)) { const line = `control: a program that ${c.name} is red`; c.ok ? console.log(`✓ ${line}`) : fail(`✗ ${line} - it was not (${c.faults.slice(0, 2).join("; ")})`) }
+		for (const c of playWorld(bin, tool)) c.ok ? console.log(`✓ control: ${c.name}`) : fail(`✗ control: ${c.name} - it was not (${c.said})`)
 		for (const c of playChecks(bin, tool)) {
 			c.faults.length ? fail(`✗ ${c.name}\n    ${c.faults.slice(0, 5).join("\n    ")}${c.faults.length > 5 ? `\n    … ${c.faults.length - 5} more` : ""}`) : console.log(`✓ ${c.name}`)
 			c.armed ? console.log(`✓ control: the same check finds a program that is wrong`) : fail(`✗ control of '${c.name}': it finds nothing in a wrong program`)

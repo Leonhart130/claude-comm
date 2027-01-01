@@ -1,13 +1,20 @@
 //! The kit: the folder the installer stands in (the one holding `bin/`). What is read of it: the bus's files, the release
 //! notes, the program in front of the tool-call hook (hook/), and the two prints. The long texts are in the program itself
-//! (src/host/, toolbox/install-texts.mjs), so the print hashes what this binary writes.
+//! (src/host/, toolbox/install-texts.mjs), so the print hashes what this binary writes. BEFORE anything is touched or
+//! judged, the folder is held to be a kit, and its install.mjs to be the one those texts were cut from.
 
 use crate::hash::sha256_hex;
 use crate::text::{self, Js};
+use super::{real, shq};
 use crate::{config, files, host, paths, Fail};
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+
+/// The sha256 of the install.mjs the long texts were cut from (toolbox/install-texts.mjs writes it, and the judge holds it).
+const BUILT_FROM: &str = include_str!("texts/install-sha256.txt");
+/// A kit whose install.mjs is a shim says on such a line which install.mjs it stands for.
+const STANDS_FOR: &[u8] = b"// toolbox-stands-for: ";
 
 pub const BUS_FILES: &str = include_str!("texts/bus-files.txt");
 pub const CLI_TOOLS: &str = include_str!("texts/cli-tools.txt");
@@ -201,23 +208,66 @@ fn asked_print(p: &[u16], limit: Duration) -> Asked {
 }
 
 impl Kit {
-    /// The folder holding `bin/`: where `TOOLBOX_BIN` says the Node tools are, else the one this program was built in.
-    pub fn find() -> Option<Kit> {
+    /// The kit: the folder holding `bin/` where `TOOLBOX_BIN` says the Node tools are, else the one this program was built
+    /// in. Err: the refusal, in words.
+    pub fn find() -> Result<Kit, Js> {
         if let Some(bin) = std::env::var_os("TOOLBOX_BIN").filter(|v| !v.is_empty()) {
-            return Some(Kit { here: paths::dirname(&config::resolve(&[&files::name(&bin)])) });
+            let bin = files::name(&bin);
+            return Kit::at(&paths::dirname(&config::resolve(&[&bin])), &cat!["the folder above TOOLBOX_BIN=", bin]);
         }
-        let exe = std::env::current_exe().ok()?;
+        let none = || text::j(concat!("\u{2717} ", toolbox_name!(), ": no folder holding bin/ and install.mjs beside this program, and TOOLBOX_BIN is not set"));
+        let exe = std::env::current_exe().map_err(|_| none())?;
         let mut dir = files::name(exe.as_os_str());
         loop {
             let up = paths::dirname(&dir);
             if up == dir {
-                return None;
+                return Err(none());
             }
             dir = up;
             if files::exists(&paths::join(&[&dir, &text::j("bin"), &text::j("comm.mjs")])) && files::exists(&paths::join(&[&dir, &text::j("install.mjs")])) {
-                return Some(Kit { here: dir });
+                return Kit::at(&dir, &text::j("found above this program"));
             }
         }
+    }
+
+    /// A kit holds install.mjs and bin/comm.mjs, both plain files. It is taken by its REAL path, as Node's `HERE` is: the
+    /// folder of install.mjs as it really is.
+    fn at(named: &[u16], from: &[u16]) -> Result<Kit, Js> {
+        let script = real(&paths::join(&[named, &text::j("install.mjs")])).ok().filter(|p| files::is_plain_file(p));
+        let here = script.as_ref().map(|p| paths::dirname(p)).or_else(|| real(named).ok()).unwrap_or_else(|| named.to_vec());
+        let mut missing: Vec<Js> = Vec::new();
+        if script.is_none() {
+            missing.push(text::j("install.mjs"));
+        }
+        if !files::is_plain_file(&paths::join(&[&here, &text::j("bin"), &text::j("comm.mjs")])) {
+            missing.push(text::j("bin/comm.mjs"));
+        }
+        if missing.is_empty() {
+            return Ok(Kit { here });
+        }
+        Err(cat!["\u{2717} ", toolbox_name!(), ": no kit at ", named, " (", from, "). Missing there as a plain file: ", text::join(&missing, " and "), ". Nothing was written."])
+    }
+
+    /// The program's texts are those of ONE install.mjs. Some: this kit's is another, and the refusal says what to do.
+    pub fn other_source(&self) -> Option<Js> {
+        let script = self.path(&["install.mjs"]);
+        let bytes = match files::read(&script) {
+            Ok(bytes) => bytes,
+            Err(e) => return Some(cat!["\u{2717} ", toolbox_name!(), ": ", e.msg, ". Nothing was written."]),
+        };
+        let line = bytes.split(|&b| b == b'\n').find_map(|l| l.strip_prefix(STANDS_FOR));
+        let has = match line {
+            Some(said) => String::from_utf8_lossy(said).trim().to_string(),
+            None => sha256_hex(&[&bytes]),
+        };
+        if has == BUILT_FROM.trim() {
+            return None;
+        }
+        let tool = |file: &str| shq(&self.path(&["toolbox", file]));
+        Some(cat![
+            "\u{2717} ", toolbox_name!(), ": this program was built from another install.mjs than ", script, ", so what it would write and judge is not that kit's. Nothing was written.\n  Build it again:  node ",
+            tool("install-texts.mjs"), " && node ", tool("build.mjs")
+        ])
     }
 
     pub fn path(&self, parts: &[&str]) -> Js {

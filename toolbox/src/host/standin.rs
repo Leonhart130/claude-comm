@@ -198,6 +198,14 @@ impl super::Setup for Standin {
         s.set(text::j("onStop"), Value::Str(text::j(if wanted.every_tool { "gizmo-run every" } else { "gizmo-run" })));
         Ok(Value::Obj(s))
     }
+    fn disarmed(&self, found: Value) -> Result<Option<Value>, Fail> {
+        let Value::Obj(mut s) = found else { return Ok(None) };
+        if !s.at("onStop").and_then(Value::str).is_some_and(|v| text::starts_with(v, "gizmo-run")) {
+            return Ok(None);
+        }
+        s.remove("onStop");
+        Ok(Some(Value::Obj(s)))
+    }
     fn user_status(&self) -> bool {
         false
     }

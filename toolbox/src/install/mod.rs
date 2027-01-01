@@ -3,6 +3,7 @@
 //! install.mjs hold the reason of each rule; here only what differs from a plain translation.
 
 mod kit;
+mod moved;
 mod nested;
 mod report;
 
@@ -533,10 +534,18 @@ fn whole(args: &[Js], out: &mut Out) -> Ended {
             return Ok(2);
         }
     };
-    let Some(kit) = Kit::find() else {
-        say.err(&text::j(concat!("\u{2717} ", toolbox_name!(), ": no folder holding bin/ and install.mjs beside this program, and TOOLBOX_BIN is not set")));
-        return Ok(1);
+    // which kit, and is it the one this program was built from: before any project is looked at
+    let kit = match Kit::find() {
+        Ok(kit) => kit,
+        Err(why) => {
+            say.err(&why);
+            return Ok(1);
+        }
     };
+    if let Some(why) = kit.other_source() {
+        say.err(&why);
+        return Ok(1);
+    }
     let here = config::cwd().unwrap_or_else(|| text::j("/"));
     let root = paths::resolve(&here, &[&got.root.clone().unwrap_or_else(|| here.clone())]);
     let file_root = real(&root).unwrap_or_else(|_| root.clone());

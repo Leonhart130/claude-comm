@@ -2,12 +2,13 @@
  * `toolbox install` against `node install.mjs`. The installer runs from a KIT: a throwaway copy of the repo's install.mjs,
  * bin/, hook/ (no build) and a CHANGELOG written here, in the scenario's HOME - the program finds it by TOOLBOX_BIN. So
  * `--release` and the `exchange/field` folders are written into the copy, and a last step lists them into the project, where
- * they are compared. Every root is the throwaway project of the judge; nothing here installs into a real one.
+ * they are compared. The picture of a scenario takes the home (the kit in it) and the folder outside the project too.
+ * Every root is the throwaway project of the judge; nothing here installs into a real one.
  */
 import { mkdirSync, copyFileSync, readdirSync, readFileSync, writeFileSync, symlinkSync, existsSync, lstatSync, chmodSync, utimesSync, rmSync, appendFileSync, readlinkSync } from "node:fs"
 import { join, dirname } from "node:path"
 import { execFileSync, spawnSync } from "node:child_process"
-import { PKG, S, link, DIR, put, jsonFault, thrown, any, PAST, CONFIG, AGENTS } from "./core.mjs"
+import { PKG, S, link, DIR, put, jsonFault, thrown, any, PAST, CONFIG, AGENTS, snapshot, clip } from "./core.mjs"
 import { printOf as hookPrintOf, pinFault } from "../../hook/build.mjs"
 import { textsOf } from "../../toolbox/install-texts.mjs"
 
@@ -32,6 +33,9 @@ const ENV = { PATH: "$H/nbin:/usr/bin:/bin", TOOLBOX_BIN: "$H/kit/bin", CLAUDE_C
 const NODE = ["/bin/sh", "-c", 'exec node "${TOOLBOX_BIN%/bin}/install.mjs" "$@"', "node-install"]
 const INSTALL = (...args) => ({ args })
 const CHECK = INSTALL("--check")
+/** A step that only prints, on both sides: what a scenario is named for is then in what Node printed. */
+const SH = (wrap) => ({ args: [], wrap })
+const SHOW = (...files) => SH(`cat ${files.join(" ")}`)
 
 // ── what a step does between two runs ────────────────────────────────────────────────────────────────────────────────
 const edit = (rel, f) => ({ do: (D) => { const p = join(D, rel); writeFileSync(p, f(readFileSync(p, "utf8"))) } })
@@ -70,7 +74,8 @@ const outside = (more = {}) => (H, D) => {
 /** One scenario: the kit in HOME, then what it adds to it. */
 function I(name, sc) {
 	const steps = [...(sc.steps ?? [INSTALL()]), KIT]
-	return S(name, { ...sc, theirs, steps, env: { ...ENV, ...(sc.env ?? {}) }, home: (H, D) => { const kit = putKit(H); sc.home?.(H, D, kit) } })
+	// the picture takes the home (the kit is in it) and the folder outside the project too
+	return S(name, { ...sc, theirs, steps, picture: ["home", "outside"], env: { ...ENV, ...(sc.env ?? {}) }, home: (H, D) => { const kit = putKit(H); sc.home?.(H, D, kit) } })
 }
 const conf = (more) => ({ ...CONFIG, ...more })
 const agents = (more, rest = {}) => ({ leader: "leader", agents: { ...AGENTS, ...more }, ...rest })
@@ -113,8 +118,10 @@ const statusScenarios = [
 	I("our status line under a person's at user level is taken out", { config: optIn, steps: [INSTALL(), write("u.txt", "x"), { do: (D, { H }) => put(H, ".claude/settings.json", { statusLine: STATUS }) }, INSTALL()] }),
 	I("thresholds nothing feeds", { config: conf({ usage: { session: 80, agents: { app: { week: 50 } } } }), shows: [/feeds/] }),
 	I("thresholds and no opt-in, one agent of another program", { config: conf({ usage: { week: 80 }, program: { web: "codex" } }), shows: [/feeds/] }),
-	I("a relay at: every tool", { config: conf({ relay: { at: 100000 } }), steps: [INSTALL(), CHECK] }),
-	I("a relay at for one agent, and a program nobody reads", { config: conf({ relay: { agents: { app: { at: 5000 } } }, program: { app: "codex", web: "other" } }) }),
+	I("a relay at: every tool", { config: conf({ relay: { "*": { at: 100000 } } }), shows: [/"matcher": "\*"/], steps: [INSTALL(), CHECK, SHOW("app/.claude/settings.json")] }),
+	// app: a program nobody reads, whose "at" still arms every tool; web: another program, which the relay does not know
+	I("a relay at for one agent, and a program nobody reads", { config: conf({ relay: { app: { at: 5000 }, web: { at: 5000 } }, program: { app: "nobody-knows", web: "codex" } }), shows: [/app:[\s\S]*"matcher": "\*"[\s\S]*web:(?![\s\S]*"matcher": "\*")[\s\S]*"matcher": "Bash"/],
+		steps: [INSTALL(), CHECK, SH("echo app:; cat app/.claude/settings.json; echo web:; cat web/.claude/settings.json")] }),
 	I("two agents in one folder, and no leader", { config: { agents: { leader: ".", app: "app", twin: "app", web: "web" } }, steps: [INSTALL(), CHECK] }),
 	I("a shared folder with the leader in it", { config: { leader: "app", agents: { leader: ".", app: "app", twin: "./app/", web: "web" } }, steps: [INSTALL(), CHECK] }),
 	I("a leader that is a number", { config: { leader: 5, agents: AGENTS } }),
@@ -147,7 +154,7 @@ const diskScenarios = [
 	I("an ignore file with some of our lines", { files: { "app/.prettierignore": "dist\n  .claude/settings.json  \n\n\n", ".prettierignore": ".claude/comm-hook.mjs\n.claude/settings.json\n.claude/skills/claude-comm/SKILL.md\n" }, steps: [CHECK, INSTALL(), CHECK] }),
 	I("live state committed to git", { shows: [/LIVE BUS STATE/], steps: [GIT_INIT, INSTALL(), write(".comm/log.jsonl", "x\n"), git(["add", "-f", ".comm/config.json", ".comm/log.jsonl", ".comm/bin", ".comm/README.md"]), INSTALL(), CHECK] }),
 	I("a git that cannot answer", { shows: [/could not be asked/], files: { "app/.git": "gitdir: nowhere\n", ".git": "gitdir: nowhere\n" } }),
-	I("no git on PATH", { env: { PATH: "$H/nbin" }, files: { ".git": DIR }, steps: [{ args: [], wrap: 'PATH="$PATH:/bin" "$@"' }] }),
+	I("no git on PATH", { env: { PATH: "$H/nbin" }, files: { ".git": DIR }, shows: [/spawnSync git ENOENT/] }),
 	...LINKS.map((rel) => I(`a link where ${rel} goes`, { files: { "kept.txt": "a person's file\n" }, steps: [linked(rel, join(...rel.split("/").slice(1).map(() => ".."), "kept.txt")), INSTALL(), CHECK] })),
 	I("a link to nothing where the settings go", { steps: [linked("app/.claude/settings.json", "../../nowhere.json"), INSTALL(), CHECK] }),
 	I("the inbox is a file", { files: { ".comm/inbox": "x" } }),
@@ -234,7 +241,7 @@ const nestedScenarios = [
 	I("the leader's .claude is another's", { config: { leader: "app", agents: AGENTS }, files: { "web/.claude/x": "", "app/.claude": link("../web/.claude") }, shows: [/not a link/] }),
 	I("the leader at the root, its .claude a link to nothing", { files: { ".claude": link("nowhere") }, shows: [/it is this project's leader/] }),
 	I("two nested, one bus outside said once", { config: agents({ api: "api" }), home: outside({ ".comm/bin/comm.mjs": "x", "a/R.md": "", "b/R.md": "" }), files: { "app": link("../outside/a"), "web": link("../outside/b"), "api/x": "", ...BUS("api") }, shows: [/those projects'/], steps: [INSTALL(), CHECK] }),
-	I("a name and a folder with U+2028", { config: agents({ "a b": "odd one" }), files: BUS("odd one"), steps: [INSTALL(), CHECK] }),
+	I("a name and a folder with U+2028", { config: agents({ "a\u2028b": "odd\u2028one" }), files: BUS("odd\u2028one"), shows: [/\\u2028/], steps: [INSTALL(), CHECK] }),
 	I("a team that is no object", { config: conf({ teams: ["app"] }), files: BUS("app") }),
 	I("nested and drift together under --check", { files: BUS("app"), steps: [INSTALL(), add(".comm/README.md", "x"), CHECK] }),
 ]
@@ -320,9 +327,34 @@ const sessionScenarios = [
 	I("a session by a whole path of the program", { sessions: [{ in: "web", argv0: "/x/y/claude", argv: ["--printer"] }], shows: [/FIRST install/] }),
 ]
 
-const every = [...runScenarios, ...settingsScenarios, ...statusScenarios, ...diskScenarios, ...argumentScenarios, ...addScenarios, ...configScenarios, ...nestedScenarios, ...versionScenarios, ...retiredScenarios, ...programScenarios, ...sessionScenarios]
+// ── branches of install.mjs the review found nothing played (a mutant of each survived) ─────────────────────────────
+const STUBS = "app/.claude/comm-hook.mjs", SETTINGS = "app/.claude/settings.json"
+const NAMED_LIKE = { type: "command", command: 'node "$CLAUDE_PROJECT_DIR/.claude/comm-hook.mjs" stopped' }
+const newer = { do: (D, { H }) => { const p = join(H, "kit", "CHANGELOG.md"); writeFileSync(p, readFileSync(p, "utf8").replace("## t.1", () => `${NOTE("t.2", "000000000000", "- later")}## t.1`)) } }
+/** The Nth rename of the run that follows fails: the temporary file is written, and does not take the file's place. */
+const FAILS_AT = (n) => SH(`strace -f -qq -o /dev/null -e trace=rename,renameat,renameat2 -e inject=rename,renameat,renameat2:error=EPERM:when=${n} "$@"`)
+const branchScenarios = [
+	I("a person's hooks beside ours under SessionStart and PostToolUseFailure", { files: settings({ hooks: { SessionStart: [{ hooks: [MINE] }], PostToolUseFailure: [{ matcher: "x", hooks: [MINE] }] } }), shows: [/echo mine/], steps: [INSTALL(), CHECK, SHOW(SETTINGS)] }),
+	I("a person's status line in the project is kept where the project asks for none", { files: settings({ statusLine: STATUS }), shows: [/my-status/], steps: [INSTALL(), CHECK, SHOW(SETTINGS)] }),
+	I("a name like ours: a command that only starts like ours", { files: settings({ hooks: { Stop: [{ hooks: [NAMED_LIKE] }] } }), shows: [/comm-hook\.mjs\\" stopped/], steps: [INSTALL(), CHECK, SHOW(SETTINGS)] }),
+	I("an agent added, then again: a config with other keys", { config: conf({ usage: { session: 80 }, mine: [1] }), shows: [/"usage"/, /"mine"/], steps: [ADD("api"), SHOW(".comm/config.json")] }),
+	I("a stub that cannot be read, under --check", { shows: [/EACCES/], steps: [INSTALL(), chmod(STUBS, 0o000), CHECK] }),
+	I("a settings file that cannot be read, under --check", { files: settings({ a: 1 }), shows: [/EACCES/], steps: [INSTALL(), chmod(SETTINGS, 0o000), CHECK] }),
+	I("a program that is a link to a good one", { home: built(GOOD), shows: [/out of date/], steps: [INSTALL(), linked(".comm/bin/comm-hook", `../../../home/kit/${TARGET}`), CHECK, INSTALL(), CHECK] }),
+	I("a kit whose print is an older note than the top one", { shows: [/version: t\.1/, /has CHANGED since/], steps: [REL("t.1"), newer, INSTALL(), CHECK] }),
+	I("drift of the settings, and a rename that fails once the temporary file is written", { shows: [/EPERM: operation not permitted, rename/], steps: [INSTALL(),
+		edit(SETTINGS, (t) => { const s = JSON.parse(t); delete s.hooks.Stop; s.mine = 1; return JSON.stringify(s) }), FAILS_AT(1), add(".comm/bin/comm.mjs", "//x\n"), FAILS_AT(1)] }),
+	// S1: Node's HERE is the real path, whatever the kit was named by
+	I("a kit named through a link", { home: (H) => symlinkSync("kit", join(H, "klink")), env: { TOOLBOX_BIN: "$H/klink/bin" }, shows: [/"from": "[^"]*\/home\/kit"/], steps: [INSTALL(), CHECK, REL("t.1"), INSTALL(), CHECK, SHOW(".comm/INSTALLED.json")] }),
+]
+
+// a program can be traced by one tracer only: under `strace` (the run that watches what the judge writes) the injection cannot be
+const TRACED = !/^TracerPid:\s*0$/m.test(readFileSync("/proc/self/status", "utf8"))
+if (TRACED) console.log("under a tracer: the scenario with a rename that fails is LEFT OUT")
+
+const every = [...branchScenarios.filter((s) => !(TRACED && /a rename that fails/.test(s.name))), ...runScenarios, ...settingsScenarios, ...statusScenarios, ...diskScenarios, ...argumentScenarios, ...addScenarios, ...configScenarios, ...nestedScenarios, ...versionScenarios, ...retiredScenarios, ...programScenarios, ...sessionScenarios]
 // `INSTALL_PART=k/n`: one part of them, for parts run side by side. The controls' scenarios are in every part.
-const CONTROLLED = ["a first install, then a second: nothing is rewritten", "a person's keys, their order, digits, a key twice, __proto__, numbers", "--check before any install"]
+const CONTROLLED = ["a first install, then a second: nothing is rewritten", "a person's keys, their order, digits, a key twice, __proto__, numbers", "--check before any install", "a person's status line at user level"]
 const [part, parts] = (process.env.INSTALL_PART ?? "1/1").split("/").map(Number)
 const scenarios = every.filter((s, i) => i % parts === part - 1 || CONTROLLED.includes(s.name))
 
@@ -360,7 +392,7 @@ function file(rnd) {
 function mixed(rnd) {
 	const more = {}
 	if (rnd() < 0.5) more.usage = { statusLine: rnd() < 0.7 }
-	if (rnd() < 0.3) more.relay = { at: 1000 }
+	if (rnd() < 0.3) more.relay = rnd() < 0.5 ? { "*": { at: 1000 } } : { app: { at: 1000 } }
 	const files = {}
 	for (const rel of [".claude/settings.json", "app/.claude/settings.json", "web/.claude/settings.json"]) if (rnd() < 0.8) files[rel] = file(rnd)
 	return I("mixed", { config: conf(more), files, steps: [INSTALL(), INSTALL(), CHECK] })
@@ -390,7 +422,109 @@ const texts = {
 }
 const removeProject = (k) => { rmSync(k.D, { recursive: true, force: true }); rmSync(k.H, { recursive: true, force: true }) }
 
+// ── which kit (B1, B2, S1): what the program refuses and Node does not, each on a throwaway project ──
+const sha = (file) => createHash("sha256").update(readFileSync(file)).digest("hex")
+/** A project of a leader and one agent, and a kit. */
+function fresh(k) {
+	removeProject(k)
+	mkdirSync(join(k.D, ".comm"), { recursive: true })
+	mkdirSync(join(k.D, "app"))
+	mkdirSync(k.H, { recursive: true })
+	putKit(k.H)
+	writeFileSync(join(k.D, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", app: "app" } }))
+}
+const runIn = (k, program, args, bin = join(k.H, "kit", "bin")) => spawnSync(program, args, { cwd: k.D, env: { HOME: k.H, PATH: `${join(k.H, "nbin")}:/usr/bin:/bin`, TOOLBOX_BIN: bin }, encoding: "utf8", timeout: 30_000 })
+const picture = (k) => JSON.stringify([snapshot(k.D), snapshot(k.H)])
+/** `args` must be refused with every one of `words`, and project and home stay as they were, byte for byte. */
+function refused(k, faults, what, program, args, words, bin) {
+	const before = picture(k), r = runIn(k, program, ["install", ...args], bin)
+	const label = `${what}, install ${args.join(" ")}`.trim()
+	if (r.status !== 1) faults.push(`${label}: exit ${r.status ?? r.signal}, 1 wanted (${clip(`${r.stdout}${r.stderr}`)})`)
+	for (const w of words) if (!w.test(r.stderr)) faults.push(`${label}: ${w} is not in ${clip(r.stderr)}`)
+	if (picture(k) !== before) faults.push(`${label}: the project or the home was changed`)
+}
+const accepted = (k, faults, what, program, args) => {
+	const r = runIn(k, program, ["install", ...args])
+	if (r.status !== 0) faults.push(`${what}, install ${args.join(" ")}: exit ${r.status ?? r.signal} (${clip(`${r.stdout}${r.stderr}`)})`)
+}
+/** One change of the kit's install.mjs: its find stands there once. */
+const MOVES = [
+	["one word of the stub", "// GENERATED by Claude Toolbox's install.mjs — do not edit.", "// GENERATED by Claude Toolbox's install.mjs — never edit."],
+	["our Stop command", 'if (verb !== "session-start") return `if command -v node >/dev/null 2>&1; then ${run}; fi`', 'if (verb !== "session-start") return `if command -v node >/dev/null 2>&1; then ${run}; fi # moved`'],
+	["a 16th bus file", '"reopen.mjs", "watch.mjs"]', '"reopen.mjs", "watch.mjs", "extra.mjs"]'],
+]
+function move(k, [, find, replace]) {
+	const p = join(k.H, "kit", "install.mjs"), src = readFileSync(p, "utf8")
+	if (src.split(find).length !== 2) throw new Error(`the judge's find is not once in install.mjs: ${find}`)
+	writeFileSync(p, src.replace(find, () => replace))
+	writeFileSync(join(k.H, "kit", "bin", "extra.mjs"), "// a 16th\n")
+}
+const otherSource = {
+	name: "a kit whose install.mjs is not the program's is refused before anything; a shim says which it stands for",
+	play(bin, k) {
+		const faults = [], words = [/built from another install\.mjs/, /toolbox\/install-texts\.mjs' && node '[^']*toolbox\/build\.mjs'/, /Nothing was written/]
+		// the control of the rule: the untouched kit
+		fresh(k); accepted(k, faults, "the untouched kit", bin, []); accepted(k, faults, "the untouched kit", bin, ["--check"])
+		for (const m of MOVES) {
+			fresh(k); move(k, m)
+			refused(k, faults, `${m[0]}, a first install`, bin, [], words)
+			refused(k, faults, `${m[0]}, no install yet`, bin, ["--check"], words)
+			fresh(k); accepted(k, faults, `before ${m[0]}`, bin, []); move(k, m)
+			for (const args of [["--check"], [], ["--release", "t.9"]]) refused(k, faults, `${m[0]}, installed`, bin, args, words)
+		}
+		const shim = (stands) => (k) => writeFileSync(join(k.H, "kit", "install.mjs"), `#!/usr/bin/env node\n// toolbox-stands-for: ${stands}\n// a shim\n`)
+		fresh(k); accepted(k, faults, "before the shim", bin, [])
+		shim(sha(join(PKG, "install.mjs")))(k)
+		accepted(k, faults, "a shim with the right line", bin, ["--check"]); accepted(k, faults, "a shim with the right line", bin, [])
+		shim("0".repeat(64))(k)
+		refused(k, faults, "a shim with a wrong line", bin, ["--check"], words)
+		refused(k, faults, "a shim with a wrong line", bin, [], words)
+		return faults
+	},
+	control: '"$REAL" "$@"; exit 0',
+}
+const noKit = {
+	name: "a folder that is no kit is refused before the project is touched, by its name and what it lacks",
+	play(bin, k) {
+		const faults = []
+		for (const [what, make, folder, lacks] of [
+			["a folder that is not there", () => "/nowhere/bin", /no kit at \/nowhere \(/, "install.mjs and bin/comm.mjs"],
+			["the parent of a kit", () => join(k.H, "kit"), /no kit at [^ ]*\/home \(/, "install.mjs and bin/comm.mjs"],
+			["an installed project's own .comm/bin", () => join(k.D, ".comm", "bin"), /no kit at [^ ]*\/p\/\.comm \(/, "install.mjs"],
+			["a kit without bin/comm.mjs", () => { rmSync(join(k.H, "kit", "bin", "comm.mjs")); return join(k.H, "kit", "bin") }, /no kit at [^ ]*\/home\/kit \(/, "bin/comm.mjs"],
+		]) {
+			fresh(k); accepted(k, faults, `before ${what}`, bin, [])
+			// what was lost: a program in front of the hook, removed before the run failed
+			writeFileSync(join(k.D, ".comm", "bin", "comm-hook"), "#!/bin/sh\n", { mode: 0o755 })
+			const at = make()
+			const words = [folder, new RegExp(`Missing there as a plain file: ${lacks.replace(/\./g, "\\.")}\\.`), /the folder above TOOLBOX_BIN=/]
+			for (const args of [[], ["--check"]]) refused(k, faults, what, bin, args, words, at)
+		}
+		return faults
+	},
+	control: '"$REAL" "$@"; s=$?; rm -f .comm/bin/comm-hook; exit $s',
+}
+const crossed = {
+	name: "a kit named through a link: one installs, the other checks, both ways",
+	play(bin, k) {
+		const faults = []
+		const node = (...a) => runIn(k, process.execPath, [join(k.H, "klink", "install.mjs"), ...a], join(k.H, "klink", "bin"))
+		const program = (...a) => runIn(k, bin, ["install", ...a], join(k.H, "klink", "bin"))
+		for (const [first, then, said] of [[program, node, "the program installs, Node checks"], [node, program, "Node installs, the program checks"]]) {
+			fresh(k); symlinkSync("kit", join(k.H, "klink"))
+			const a = first(), b = then("--check")
+			if (a.status !== 0) faults.push(`${said}: install exit ${a.status} ${clip(a.stderr)}`)
+			if (b.status !== 0) faults.push(`${said}: --check exit ${b.status} ${clip(b.stderr)}`)
+		}
+		return faults
+	},
+	control: '"$REAL" "$@"; s=$?; if [ -f .comm/README.md ]; then sed -i "s#/home/kit/#/home/klink/#g" .comm/README.md; fi; exit $s',
+}
+
 const STANDIN_CONFIG = conf({ program: { web: "codex" } })
+/** A person's settings with hooks of their own, and the same as install writes a file. */
+const THEIRS = { mine: 1, hooks: { Stop: [{ hooks: [MINE] }], PreToolUse: [{ matcher: "Edit", hooks: [MINE] }] } }
+const asWritten = (v) => `${JSON.stringify(v, null, 2)}\n`
 const standin = [
 	I("an agent of another program gets that host's files and none of the first's", {
 		config: STANDIN_CONFIG, files: { "web/.gizmo/hooks.json": { mine: [1], onStop: "x" }, "web/.prettierrc": "{}" },
@@ -401,25 +535,47 @@ const standin = [
 		steps: [INSTALL(), CHECK, { args: [], wrap: 'cd app && ls -A . .gizmo .claude && cat .gizmo/guide.md && grep -c comm-hook.mjs .claude/settings.json' }],
 	}),
 	I("a relay at arms no agent of the other program on every tool", {
-		config: conf({ program: { "*": "codex" }, relay: { agents: { app: { at: 1000 } } } }),
-		steps: [INSTALL(), { args: [], wrap: 'cat .gizmo/hooks.json app/.gizmo/hooks.json web/.gizmo/hooks.json; ls -A . app web' }],
+		config: conf({ program: { app: "codex", web: "codex" }, relay: { "*": { at: 1000 } } }),
+		steps: [INSTALL(), SH("grep matcher .claude/settings.json; cat app/.gizmo/hooks.json web/.gizmo/hooks.json")],
+	}),
+	// S2: an agent moved to another program leaves the first one unarmed, both ways; a person's own stays byte for byte
+	I("an agent moved to another program is taken out of the first one's files, and back", {
+		config: conf({ usage: { statusLine: true } }),
+		files: { "web/.claude/settings.json": THEIRS, "web/.gizmo/hooks.json": { mine: [1] }, "first.json": asWritten(THEIRS), "second.json": asWritten({ mine: [1] }) },
+		steps: [INSTALL(), write(".comm/config.json", conf({ usage: { statusLine: true }, program: { web: "codex" } })), CHECK, INSTALL(),
+			SH("cmp web/.claude/settings.json first.json && echo first-as-before; test ! -e web/.claude/skills/claude-comm && echo no-first-skill; ls web/.gizmo"), CHECK,
+			write(".comm/config.json", conf({ usage: { statusLine: true } })), CHECK, INSTALL(),
+			SH("cmp web/.gizmo/hooks.json second.json && echo second-as-before; test ! -e web/.gizmo/guide.md && echo no-second-guide; grep -c comm-hook.mjs web/.claude/settings.json"), CHECK],
+	}),
+	I("a moved agent whose old files are reached through a link: left as they are, and said", {
+		config: STANDIN_CONFIG, files: { "web/.claude/settings.json": link("../../app/.claude/settings.json") },
+		steps: [INSTALL(), SH("grep -c comm-hook.mjs app/.claude/settings.json; test -L web/.claude/settings.json && echo link-left"), CHECK],
 	}),
 ]
 standin[0].says = [[/installed at/], [/in sync/], [/\.gizmo:[\s\S]*guide\.md[\s\S]*"mine"[\s\S]*"onStop": "gizmo-run"[\s\S]*gizmo guide for web; leader leader[\s\S]*gizmo hook[\s\S]*\.gizmo\/run[\s\S]*no-claude/]]
 standin[1].says = [[/installed at/], [/in sync/], [/\.claude:[\s\S]*\.gizmo:[\s\S]*gizmo guide for web; leader leader\n4\n/]]
-standin[2].says = [[/installed at/], [/^\{\n  "onStop": "gizmo-run"\n\}\n\{\n  "onStop": "gizmo-run"\n\}/]]
+standin[2].says = [[/installed at/], [/"matcher": "\*"[\s\S]*\{\n  "onStop": "gizmo-run"\n\}\n\{\n  "onStop": "gizmo-run"\n\}/]]
+standin[3].says = [[/installed at/],
+	[/claude-comm-drift: \[[^\]]*"web\/\.claude\/settings\.json"/, /claude-comm-drift: \[[^\]]*"web\/\.claude\/skills\/claude-comm\/SKILL\.md"/],
+	[/taken out of web\/\.claude\/settings\.json, web\/\.claude\/skills\/claude-comm\/SKILL\.md:/], [/^first-as-before\nno-first-skill\nguide\.md\nhooks\.json\nrun/], [/in sync/],
+	[/claude-comm-drift: \[[^\]]*"web\/\.gizmo\/hooks\.json"/, /claude-comm-drift: \[[^\]]*"web\/\.gizmo\/guide\.md"/],
+	[/taken out of web\/\.gizmo\/hooks\.json, web\/\.gizmo\/guide\.md:/], [/^second-as-before\nno-second-guide\n5\n/], [/in sync/]]
+standin[4].says = [[/installed at/], [/^4\nlink-left/], [/claude-comm-drift: \["web\/\.claude\/settings\.json"\]/]]
 
 export const tool = {
 	word: "install", script: "../install.mjs", bare: true, scenarios, mixed, standin,
 	nodeLine: (args) => [...NODE, ...args],
 	sources: [], copies: (D) => [{ file: "install.mjs", path: join(dirname(D), "home", "kit", "install.mjs"), text: readFileSync(join(PKG, "install.mjs"), "utf8") }],
-	covered: "install.mjs", coverControl: "a session already runs there",
+	covered: "install.mjs", coverControl: "the code to install changes while it runs", world: part === 1 ? "--check before any install" : undefined,
 	smooth: (t) => t.replace(/\.tmp-[0-9a-f]{8}\b/g, ".tmp-<R>"),
-	checks: [texts],
+	// in the first part alone: parts run side by side
+	checks: part === 1 ? [texts, otherSource, noKit, crossed] : [],
 	controls: [
 		{ name: "says another word", scenario: "a first install, then a second: nothing is rewritten", body: 'out=$("$REAL" "$@"); s=$?; printf "%s\\n" "$out" | sed "s/installed at/installed in/"; exit $s', red: /stdout/ },
 		{ name: "leaves the README out", scenario: "a first install, then a second: nothing is rewritten", body: '"$REAL" "$@"; s=$?; rm -f .comm/README.md; exit $s', red: /\.comm\/README\.md/ },
 		{ name: "drops a person's key", scenario: "a person's keys, their order, digits, a key twice, __proto__, numbers", body: '"$REAL" "$@"; s=$?; sed -i "/\\"zeta\\"/d" app/.claude/settings.json; exit $s', red: /settings\.json/ },
 		{ name: "is green on drift", scenario: "--check before any install", body: '"$REAL" "$@"; exit 0', red: /exit/ },
+		{ name: "writes in the person's home", scenario: "a person's status line at user level", body: '"$REAL" "$@"; s=$?; echo x >> "$HOME/.claude/settings.json"; exit $s', red: /^file ~home\/\.claude\/settings\.json/ },
+		{ name: "writes in the kit", scenario: "a first install, then a second: nothing is rewritten", body: '"$REAL" "$@"; s=$?; echo "//" >> "$HOME/kit/bin/comm.mjs"; exit $s', red: /^file ~home\/kit\/bin\/comm\.mjs/ },
 	],
 }
