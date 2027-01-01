@@ -20512,8 +20512,8 @@ if (how === "hang") { process.on("SIGTERM", () => {}); nap(6_500); if (process.e
 		claude: !!rc && rc.stand > 1 && rc.agent === rc.stand && rc.session === rc.stand,
 	}
 	check("A214 agentPid() answers the nearest claude or codex WINDOW above - never `codex app-server`, a codex with no window or a name that only starts so",
-		got.every((r) => r.ok) && sameUnderClaude && Object.values(realLegs).every(Boolean),
-		`table: ${got.filter((r) => r.ok).length}/${ROWS.length} rows as wanted${got.every((r) => r.ok) ? "" : `, wrong: ${got.filter((r) => !r.ok).map((r) => `${r.name} (session ${r.s}, agent ${r.g})`).join("; ")}`}; ` +
+		got.every((r) => r.ok) && counted && sameUnderClaude && Object.values(realLegs).every(Boolean),
+		`the ${CODEX_NOT_A_WINDOW.size} words with no window, 28 counted=${counted}; table: ${got.filter((r) => r.ok).length}/${ROWS.length} rows as wanted${got.every((r) => r.ok) ? "" : `, wrong: ${got.filter((r) => !r.ok).map((r) => `${r.name} (session ${r.s}, agent ${r.g})`).join("; ")}`}; ` +
 		`agentPid() = sessionPid() on the ${claudeRows.length} rows with a claude and no codex window below it=${sameUnderClaude}; real processes through /proc, each orphaned: ` +
 		`${Object.entries(realLegs).map(([k, v]) => `${k}=${v}`).join(" ")}` + (Object.values(realLegs).every(Boolean) ? "" : ` ${JSON.stringify({ rx, rs, rk, rc })}`))
 }
