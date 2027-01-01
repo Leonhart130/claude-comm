@@ -35,9 +35,16 @@ fn main() {
             }
             toolbox::comm::run(args.get(1..).unwrap_or_default(), &mut out)
         }
+        "hook" => {
+            // as above; a hook says what it says as it goes, and ends here
+            std::panic::set_hook(Box::new(|_| std::process::exit(0)));
+            std::process::exit(toolbox::hook::run(args.get(1..).unwrap_or_default()));
+        }
+        "usage" => toolbox::usage::run(args.get(1..).unwrap_or_default(), &mut out),
+        "relay-due" => toolbox::relay_due::run(args.get(1..).unwrap_or_default(), &mut out),
         "registry" => toolbox::registry::run(&mut out),
         _ => {
-            out.error(&text::j("usage: toolbox comm <verb> [arguments] | toolbox registry | toolbox --print"));
+            out.error(&text::j("usage: toolbox comm <verb> [arguments] | toolbox hook <event> <stub> | toolbox usage [--json] | toolbox relay-due <agent> <transcript> | toolbox registry | toolbox --print"));
             2
         }
     };

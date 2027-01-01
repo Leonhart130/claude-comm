@@ -9,6 +9,7 @@ pub mod text;
 pub mod names;
 pub mod host;
 pub mod config;
+pub mod js;
 pub mod files;
 pub mod json;
 pub mod live;
@@ -21,6 +22,11 @@ pub mod time;
 
 pub mod comm;
 pub mod who;
+mod ours;
+pub mod hook;
+mod start;
+pub mod relay_due;
+pub mod usage;
 
 /// The judge's way into what no command line reaches. Never in a released build.
 #[cfg(feature = "standin-host")]
