@@ -435,7 +435,9 @@ export function playControls(bin, tool) {
 		return (tool.controls ?? []).map((c) => {
 			const p = join(k.T, "control")
 			writeFileSync(p, `#!/bin/sh\nREAL='${bin}'\n${c.body}\n`, { mode: 0o755 })
-			const [row] = playScenarios(p, tool, tool.scenarios.filter((s) => s.name === c.scenario))
+			// `shows`: one more thing the scenario is said to be named for, to arm that assertion
+			const list = tool.scenarios.filter((s) => s.name === c.scenario).map((s) => c.shows ? { ...s, shows: [...(s.shows ?? []), c.shows] } : s)
+			const [row] = playScenarios(p, tool, list)
 			return { ...c, ok: !!row?.faults.some((f) => c.red.test(f)), faults: row?.faults ?? [] }
 		})
 	} finally { k.close() }

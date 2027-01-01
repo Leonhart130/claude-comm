@@ -268,6 +268,7 @@ const CONTROLS = [
 	{ name: "exits 1 in place of 0", body: '"$REAL" "$@"; code=$?; [ $code = 0 ] && exit 1; exit $code', scenario: "help and unknown flags", red: /exit/ },
 	// the minute is replaced in the ordinary comparison: only the pair on one project sees this
 	{ name: "says a session started now", body: '"$REAL" "$@" > "$0.out"; code=$?; sed "s/since [0-9:]*/since $(date +%H:%M:%S)/" "$0.out"; exit $code', scenario: "who, several on one inbox", red: /on the same project/ },
+	{ name: "is right, where the scenario is named for what Node never prints,", body: 'exec "$REAL" "$@"', scenario: "stop: the chain of holds", shows: /never printed by anyone/, red: /does not show what it is named for/ },
 	{ name: "ends every id alike", body: '"$REAL" "$@"; code=$?; for r in . ..; do for f in $r/.comm/inbox/*/*Z-??????.json; do [ -f "$f" ] || continue; n=$(echo "$f" | sed -E "s/Z-[0-9a-f]{6}\\.json/Z-abc123.json/"); [ "$f" = "$n" ] || { sed -E "s/Z-[0-9a-f]{6}/Z-abc123/g" "$f" > "$n"; rm "$f"; }; done; done; exit $code', scenario: "send, every kind", red: /^ids: / },
 ]
 
