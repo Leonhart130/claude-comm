@@ -49,6 +49,8 @@ export function makeProject(D, sc) {
 	put(D, "R.md", "root\n")
 	put(D, "app/R.md", "one\ntwo\nthree\n")
 	put(D, "app/only.md", "app's\n")
+	// web sends and is sent to: without this file both sides refused the ref, and agreed on a refusal that is not the subject
+	put(D, "web/R.md", "web's\n")
 	for (const [rel, v] of [...Object.entries(sc.files ?? {})]) {
 		const p = join(D, rel)
 		mkdirSync(dirname(p), { recursive: true })
