@@ -121,20 +121,19 @@ const START_MAX: usize = 9500;
 
 // ── F5: the transcript ──────────────────────────────────────────────────────────────────────────────────────────────
 
-/// A value as `+` takes it: a text, or a number. None: a text too, that cannot be made (JavaScript throws).
+/// A value as `+` takes it: a list or an object becomes its text. None: it cannot be made (JavaScript throws).
 fn primitive(v: Value) -> Option<Value> {
     match v {
-        Value::Null | Value::Bool(_) | Value::Num(_) => Some(Value::Num(registry::number(Some(&v)))),
-        Value::Str(_) => Some(v),
         Value::Arr(_) | Value::Obj(_) => json::string_of(Some(&v)).map(Value::Str),
+        _ => Some(v),
     }
 }
 
 /// `a + b`
 fn plus(a: Value, b: Value) -> Option<Value> {
     Some(match (primitive(a)?, primitive(b)?) {
-        (Value::Num(x), Value::Num(y)) => Value::Num(x + y),
-        (x, y) => Value::Str(cat![json::string_of(Some(&x))?, json::string_of(Some(&y))?]),
+        (x @ Value::Str(_), y) | (x, y @ Value::Str(_)) => Value::Str(cat![json::string_of(Some(&x))?, json::string_of(Some(&y))?]),
+        (x, y) => Value::Num(registry::number(Some(&x)) + registry::number(Some(&y))),
     })
 }
 

@@ -203,7 +203,9 @@ pub fn gate(cfg: Option<&Value>, agent: &[u16], now: f64, reading: Option<Value>
             let why = cat!["the ", window, " is at ", pct(p), " and the threshold for '", agent, "' is ", pct(t)];
             let lead = if resets.is_some() { cat!["It resets at ", when(resets), ". "] } else { Js::new() };
             let next = cat![lead, "No flag passes this: a person changes the threshold in .comm/config.json \"usage\"."];
-            return Ok(refused(why, cat![w, "-", js::shown(x.at("resets_at"))?, "-", t], next));
+            // its keys in this order, which is not the other refusal's
+            let key = cat![w, "-", js::shown(x.at("resets_at"))?, "-", t];
+            return Ok(object(vec![("ok", yes(false)), ("key", said(key)), ("why", said(why)), ("next", said(next))]));
         }
         seen.push(cat![key, " ", pct(p), " (threshold ", pct(t), ")"]);
     }
@@ -450,6 +452,10 @@ pub fn check(host: &dyn Host, project_root: &[u16], agent_root: &[u16], bus: Opt
             continue;
         }
         // ONCE a window, by an exclusive create: two tool calls ending together must not both tell
+        // the folder first: a name that has no text leaves it there all the same
+        if files::mkdirs(&dir).is_err() {
+            continue;
+        }
         let Ok(resets) = js::shown(x.at("resets_at")) else { continue };
         if once(&dir, &cat![".told-", me, "-", w, "-", resets]) {
             hits.push(Hit { key, t, x });
