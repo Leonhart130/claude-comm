@@ -12,6 +12,10 @@
  *   node test/port-agree.mjs --mutants <file.json>    builds each mutant of toolbox/ and says whether its case reddens (compiles)
  *   ... --bin <path> [--standin <path>]               other binaries: their print is then not compared
  *
+ * The verbs that only read (who, sent, log, inbox, whoami) also run one after the other on ONE project, nothing replaced.
+ * Then each tool's own checks with their controls, the refusals of its Node source counted by the blocks that ran, and a
+ * build with a panic planted in a hook (compiled without optimisation: some seconds), with and without the line of main.rs.
+ *
  * Each scenario is built, run with Node, removed, built again at the same path and run with the program. The environment is
  * built, never inherited. The sessions `who` must see are stand-ins the judge starts (argv[0] `claude`, cwd in the throwaway
  * project, a record under a throwaway HOME): the machine's own sessions have no folder there, so they stay out of both.
@@ -20,7 +24,7 @@
 import { readFileSync, readdirSync, existsSync, realpathSync } from "node:fs"
 import { join } from "node:path"
 import { pathToFileURL, fileURLToPath } from "node:url"
-import { PKG, CRATE, binaryIn, printOf, build, playScenarios, playCoverage, playControls, playStandin, playMany, playMutants, sourceFaults, sourceControls, crate, unbuilt } from "./port/core.mjs"
+import { PKG, CRATE, binaryIn, printOf, build, playScenarios, playCoverage, playControls, playChecks, playPanic, coverOf, refusals, notRandom, playStandin, playMany, playMutants, sourceFaults, sourceControls, crate, unbuilt } from "./port/core.mjs"
 
 /** Every file of test/port/ that exports `tool`, in the order of their names. */
 async function toolsOf() {
@@ -53,6 +57,7 @@ if (isEntry) {
 		for (const tool of tools) {
 			const r = playCoverage(tool)
 			for (const b of r.missed) console.log(`  never run  ${b.at}  ${b.text}`)
+			if (r.throws.total) console.log(`'${tool.word}': ${r.throws.reached}/${r.throws.total} throw sites ran${r.throws.missed.length ? ` - not: ${r.throws.missed.join(", ")}` : ""}`)
 			console.log(`'${tool.word}': ${r.missed.length} block(s) of ${(tool.sources ?? [tool.script]).join(", ")} that no scenario ran`)
 			if (r.control.name === undefined) continue
 			if (!r.control.appeared.length) bad++
@@ -73,23 +78,36 @@ if (isEntry) {
 	}
 	const only = opt("--only")
 	let faults = 0, played = 0
+	const fail = (line) => { faults++; console.log(line) }
 	for (const tool of tools) {
 		const list = only ? tool.scenarios.filter((s) => s.name.includes(only)) : tool.scenarios
 		if (!list.length) continue
-		let said = ""
-		const rows = playScenarios(bin, tool, list, (sc, node) => { said += node.out.filter((p) => p.kind !== "exit").map((p) => Buffer.from(p.body, "latin1").toString("utf8")).join("\n") })
+		const cover = only ? undefined : coverOf(tool)
+		const rows = playScenarios(bin, tool, list, cover)
 		played += rows.length
 		let differ = 0
 		for (const r of rows.filter((r) => r.faults.length)) { differ++; console.log(`✗ ${r.name}\n    ${r.faults.slice(0, 5).join("\n    ")}${r.faults.length > 5 ? `\n    … ${r.faults.length - 5} more` : ""}`) }
 		faults += differ
 		console.log(`${rows.length - differ}/${rows.length} scenarios agree, ${rows.reduce((n, r) => n + r.commands, 0)} commands on each side`)
-		if (!only) {
-			for (const c of playControls(bin, tool)) { if (!c.ok) faults++; console.log(`${c.ok ? "✓" : "✗"} control: a program that ${c.name} is red${c.ok ? "" : ` - it was not (${c.faults.slice(0, 2).join("; ")})`}`) }
-			if (tool.throws) {
-				const t = tool.throws(said)
-				console.log(`throw sites of comm.mjs and who.mjs reached: ${t.reached}/${t.total}${t.missed.length ? ` - not: ${t.missed.join(", ")}` : ""}`)
-				if (t.missed.length) faults++
-			}
+		if (only) continue
+		for (const c of playControls(bin, tool)) { const line = `control: a program that ${c.name} is red`; c.ok ? console.log(`✓ ${line}`) : fail(`✗ ${line} - it was not (${c.faults.slice(0, 2).join("; ")})`) }
+		for (const c of playChecks(bin, tool)) {
+			c.faults.length ? fail(`✗ ${c.name}\n    ${c.faults.slice(0, 5).join("\n    ")}${c.faults.length > 5 ? `\n    … ${c.faults.length - 5} more` : ""}`) : console.log(`✓ ${c.name}`)
+			c.armed ? console.log(`✓ control: the same check finds a program that is wrong`) : fail(`✗ control of '${c.name}': it finds nothing in a wrong program`)
+		}
+		const odd = rows.ids.length ? notRandom(rows.ids) : null
+		odd ? fail(`✗ ids: ${odd}`) : console.log(`✓ ids: ${rows.ids.length} ids of both sides end as random ones do`)
+		const t = refusals(tool, cover)
+		cover.close()
+		if (t.total) {
+			const line = `throw sites of ${(tool.sources ?? [tool.script]).join(" and ")} whose block ran: ${t.reached}/${t.total}`
+			t.missed.length ? fail(`✗ ${line} - not: ${t.missed.join(", ")}`) : console.log(`✓ ${line}`)
+			t.control.appeared.length ? console.log(`✓ control: without '${t.control.name}', ${t.control.appeared.join(", ")} ran in none`) : fail(`✗ control: without '${t.control.name}' every throw site still ran`)
+		}
+		if (tool.panic) {
+			const held = playPanic(tool), bare = playPanic(tool, CRATE, true)
+			held.length ? fail(`✗ a panic planted in a hook\n    ${held.join("\n    ")}`) : console.log("✓ a panic planted in a hook: exit 0, nothing said, the mail waits")
+			bare.some((f) => /exit SIGABRT/.test(f)) ? console.log("✓ control: the same without the line of main.rs aborts") : fail(`✗ control: without the line of main.rs the planted panic does not abort (${bare.join("; ") || "nothing seen"})`)
 		}
 	}
 	if (!only) {
