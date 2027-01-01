@@ -709,6 +709,11 @@ fn shaped(s: &[u16]) -> bool {
     form && (5..=18).contains(&body) && offset
 }
 
+/// `Date.parse(s)` of whatever a file holds, by V8's two readers (words such as a month's name are passed over).
+pub fn date_parse(s: &[u16]) -> Option<f64> {
+    parse_date(s, Zone::here())
+}
+
 /// The instant of a time the bus accepts (`isTime`), in milliseconds.
 pub fn instant(s: &[u16]) -> Option<f64> {
     if shaped(s) {
