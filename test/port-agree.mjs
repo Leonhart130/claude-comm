@@ -14,7 +14,9 @@
  *   ... --bin <path> [--standin <path>]               other binaries: their print is then not compared
  *   ... --on-purpose                                  plays although the tree's Node tools differ from the judge's commit
  *
- * Node's side is a COMMIT (test/port/oracle.mjs), never the tree: where it cannot be that, nothing is played (exit 2).
+ * Node's side is a COMMIT (test/port/oracle.mjs), never the tree: where it cannot be that, nothing is played (exit 2). And
+ * what Node LOADS is read at each step (NODE_V8_COVERAGE; with --many, on one command line in fifty): one file of the
+ * tree's bin/, hook/ or install.mjs is a fault.
  *
  * The verbs that only read (who, sent, log, inbox, whoami) also run one after the other on ONE project, nothing replaced.
  * Then each tool's own checks with their controls, the refusals of its Node source counted by the blocks that ran, and a
@@ -23,12 +25,12 @@
  * Each scenario is built, run with Node, removed, built again at the same path and run with the program. The environment is
  * built, never inherited. The sessions `who` must see are stand-ins the judge starts (argv[0] `claude`, cwd in the throwaway
  * project, a record under a throwaway HOME): the machine's own sessions have no folder there, so they stay out of both.
- * Exit 0: no fault. 1: faults. 2: nothing was compared.
+ * Exit 0: no fault. 1: faults. 2: nothing was compared. 3: no fault, but --on-purpose: never to be taken for 0.
  */
 import { readFileSync, readdirSync, existsSync, realpathSync } from "node:fs"
 import { join } from "node:path"
 import { pathToFileURL, fileURLToPath } from "node:url"
-import { PKG, CRATE, binaryIn, printOf, build, playScenarios, playCoverage, playControls, playChecks, playPanic, coverOf, refusals, notRandom, playStandin, playMany, playMutants, sourceFaults, sourceControls, crate, unbuilt, probes } from "./port/core.mjs"
+import { PKG, CRATE, binaryIn, printOf, build, playScenarios, proofControls, playCoverage, playControls, playChecks, playPanic, coverOf, refusals, notRandom, playStandin, playMany, playMutants, sourceFaults, sourceControls, crate, unbuilt, probes } from "./port/core.mjs"
 import { held, Refused, oracleControls, gateFaults, judgeFiles } from "./port/oracle.mjs"
 
 /** Every file of test/port/ that exports `tool`, in the order of their names. */
@@ -47,7 +49,19 @@ if (process.argv[1]) try { isEntry = realpathSync(process.argv[1]) === realpathS
 if (isEntry) {
 	const argv = process.argv.slice(2), opt = (name) => { const i = argv.indexOf(name); return i < 0 ? undefined : argv[i + 1] }
 	// before a tool's judge is even read: Node's side is there and is Node's own, or nothing is played
-	try { for (const line of held().said) console.log(line) } catch (e) { if (!(e instanceof Refused)) throw e; console.log(e.message); process.exit(2) }
+	let node
+	try { node = held() } catch (e) { if (!(e instanceof Refused)) throw e; console.log(e.message); process.exit(2) }
+	for (const line of node.said) console.log(line)
+	// in every mode: the line gate, then at the very end the Node side's folder read again, and what must be said last
+	const lines = gateFaults(judgeFiles())
+	for (const f of lines) console.log(`✗ judge: ${f}`)
+	process.on("exit", (code) => {
+		const written = node.reread()
+		if (written.length) console.log(`✗ the Node side's folder was written during the run, what it compared is not the commit: ${written.join(", ")}`)
+		for (const line of node.again) console.log(line)
+		if ((written.length || lines.length) && code === 0) process.exitCode = 1
+		else if (node.purpose && code === 0) process.exitCode = 3
+	})
 	const all = await toolsOf()
 	const named = opt("--tool"), tools = named === undefined ? all : all.filter((t) => t.word === named)
 	if (!tools.length) { console.log(`no tool '${named}' (known: ${all.map((t) => t.word).join(", ")})`); process.exit(2) }
@@ -63,6 +77,7 @@ if (isEntry) {
 		let bad = 0
 		for (const tool of tools) {
 			const r = playCoverage(tool)
+			for (const f of r.tree) { bad++; console.log(`✗ ${f}`) }
 			for (const b of r.missed) console.log(`  never run  ${b.at}  ${b.text}`)
 			if (r.throws.total) console.log(`'${tool.word}': ${r.throws.reached}/${r.throws.total} throw sites ran${r.throws.missed.length ? ` - not: ${r.throws.missed.join(", ")}` : ""}`)
 			console.log(`'${tool.word}': ${r.missed.length} block(s) of ${tool.covered ?? (tool.sources ?? [tool.script]).join(", ")} that no scenario ran`)
@@ -88,6 +103,7 @@ if (isEntry) {
 		const r = playMany(bin, tool, Number(opt("--many")), Number(opt("--seed") ?? 1))
 		for (const f of r.faults.slice(0, 20)) console.log(`✗ project ${f.project}\n    ${f.faults.join("\n    ")}`)
 		console.log(`seed ${r.seed}: ${r.n} projects, ${r.commands} commands, ${r.outcomes} distinct outcomes, ${r.faults.length} project(s) that differ`)
+		console.log(`· what Node loaded was read on ${r.proven} of those ${r.commands} command lines (one in fifty)`)
 		process.exit(r.faults.length ? 1 : r.commands ? 0 : 2)
 	}
 	const only = opt("--only")
@@ -114,6 +130,12 @@ if (isEntry) {
 			c.faults.length ? fail(`✗ ${c.name}\n    ${c.faults.slice(0, 5).join("\n    ")}${c.faults.length > 5 ? `\n    … ${c.faults.length - 5} more` : ""}`) : console.log(`✓ ${c.name}`)
 			c.armed ? console.log(`✓ control: the same check finds a program that is wrong`) : fail(`✗ control of '${c.name}': it finds nothing in a wrong program`)
 		}
+		// the proof's own controls: the same scenario, Node's files taken from where they must not be
+		if (tool.script && tool.script !== "-") {
+			const proof = proofControls(bin, tool, list[0])
+			if (!proof.length) console.log(`· no bin/${tool.script} in the tree: the proof of what Node loads is not armed for '${tool.word}'`)
+			for (const c of proof) c.ok ? console.log(`✓ control: ${c.name}`) : fail(`✗ control: ${c.name} - not seen (${c.got})`)
+		}
 		const odd = rows.ids.length ? notRandom(rows.ids) : null
 		odd ? fail(`✗ ids: ${odd}`) : console.log(`✓ ids: ${rows.ids.length} ids of both sides end as random ones do`)
 		const t = refusals(tool, cover)
@@ -133,8 +155,8 @@ if (isEntry) {
 		const src = sourceFaults(crate())
 		for (const f of src) console.log(`✗ source: ${f}`)
 		faults += src.length
-		for (const f of gateFaults(judgeFiles())) fail(`✗ judge: ${f}`)
-		for (const c of oracleControls()) c.ok ? console.log(`✓ oracle: ${c.name}`) : fail(`✗ oracle: ${c.name} - not so: ${c.got}`)
+		faults += lines.length
+		for (const c of await oracleControls()) c.ok ? console.log(`✓ oracle: ${c.name}`) : fail(`✗ oracle: ${c.name} - not so: ${c.got}`)
 		for (const c of sourceControls()) { if (!c.ok) faults++; console.log(`${c.ok ? "✓" : "✗"} control: ${c.name} planted in the source is red`) }
 		if (existsSync(standin)) for (const tool of tools) for (const r of playStandin(standin, tool)) { if (r.faults.length) faults++; console.log(`${r.faults.length ? "✗" : "✓"} stand-in host: ${r.name}${r.faults.length ? `\n    ${r.faults.join("\n    ")}` : ""}`) }
 	}

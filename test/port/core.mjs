@@ -10,10 +10,22 @@ import { tmpdir } from "node:os"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { HERE as CRATE, binaryIn, printOf, sourcesOf, build } from "../../toolbox/build.mjs"
 // Node's side is a commit's, never the tree's
-import { held } from "./oracle.mjs"
+import { held, isShim } from "./oracle.mjs"
 
 export { CRATE, binaryIn, printOf, build }
 export const PKG = dirname(dirname(dirname(fileURLToPath(import.meta.url))))
+
+/** A file Node loaded that is the tree's, or a shim wherever it stands (a copy of a switched tree): the name to say, or
+ *  undefined. This is the proof that Node's side was Node: not how a judge spells its path, what ran. */
+const TREE = realpathSync(PKG)
+const OWNS = ["bin/", "hook/", "install.mjs"].flatMap((p) => [join(TREE, p), ...(existsSync(join(TREE, p)) ? [`${realpathSync(join(TREE, p))}${p.endsWith("/") ? "/" : ""}`] : [])])
+function ofTree(url) {
+	if (!url.startsWith("file:")) return
+	const path = fileURLToPath(url), own = OWNS.find((o) => o.endsWith("/") ? path.startsWith(o) : path === o)
+	if (own) return path.startsWith(`${TREE}/`) ? path.slice(TREE.length + 1) : path
+	if (isShim(path)) return path
+}
+const loadedWords = (f) => `the Node side loaded ${f}: the program would be compared with itself (the proof of what Node ran, test/port/core.mjs)`
 
 // ── what differs on purpose ──────────────────────────────────────────────────────────────────────────────────────────
 // Applied to BOTH sides' bytes. Each entry is one thing and its reason; nothing else is smoothed. None today: where the
@@ -216,7 +228,8 @@ const ages = (t) => String(t.match(/IDLE \d+ min|\d+ (?:min|h) ago/g))
 /** Which commands only read, where a tool says nothing of its own (`reads`): the verbs of the bus. */
 const readsOnly = (args) => READS.has(args[0])
 
-/** Run a scenario on one side. `side`: { cmd: [program, ...first arguments], probe, env, line?, node?, port?, twin?, reads? }.
+/** Run a scenario on one side. `side`: { cmd: [program, ...first arguments], probe, env, line?, node?, port?, twin?, reads?,
+ *  sample? } (`sample()`: more environment, asked before each command line).
  *  `line(args)`, when a tool's two command lines differ by more than what comes first, gives the whole of one.
  *  `twin`: the other side, which runs each read-only step after this one, on this project. A step may name `wrap`, a shell
  *  text that runs the command as "$@" and may leave its exit in "$0". */
@@ -253,7 +266,7 @@ export function play(k, sc, side) {
 			mkdirSync(cwd, { recursive: true })
 			const input = s.probe ? s.lines.map((l) => `${number(JSON.stringify(l))}\n`).join("") : s.stdin === undefined ? "" : typeof s.stdin === "string" ? here(s.stdin) : here(JSON.stringify(s.stdin))
 			const more = Object.fromEntries(Object.entries(s.env ?? {}).map(([key, v]) => [key, v === null ? null : here(v)]))
-			const merged = { ...env, ...more, ...by.env, ...(by.port ? sc.port?.env : {}) }
+			const merged = { ...env, ...more, ...by.env, ...by.sample?.(), ...(by.port ? sc.port?.env : {}) }
 			for (const [key, v] of Object.entries(merged)) if (v === null) delete merged[key]
 			const opts = { cwd, env: merged, input, timeout: 15_000, maxBuffer: 64 << 20 }
 			const [program, ...rest] = s.probe ? [...by.probe, ...args] : line(args)
@@ -396,6 +409,8 @@ function kit() {
 /** The path of a tool's Node file, for probe.mjs; "-" (and a tool with none) as it is. */
 const nodeScript = (script) => script && script !== "-" ? join(held().bin, script) : script
 const nodeSide = (tool) => ({ cmd: [process.execPath, join(held().bin, tool.script ?? "")], probe: [process.execPath, join(PKG, "test", "port", "probe.mjs"), nodeScript(tool.script)], env: {}, node: true, line: tool.nodeLine })
+/** The same, Node's files taken from `from`: for the control of the proof alone. */
+const sideFrom = (tool, from) => { const side = nodeSide(tool); return { ...side, cmd: [side.cmd[0], join(from, tool.script)], probe: [...side.probe.slice(0, 2), join(from, tool.script)] } }
 // `bare`: a tool whose program finds its bus by itself is never told where it is
 const portSide = (tool, bin, testbin = testBuild()) => ({ cmd: [bin, tool.word], probe: [testbin, tool.word, "probe"], env: tool.bare ? {} : { TOOLBOX_BIN: held().bin }, port: true, line: tool.portLine?.(bin) })
 export const testBuild = () => binaryIn(CRATE, "target/standin")
@@ -406,28 +421,45 @@ function unshown(sc, node) {
 	return (sc.shows ?? []).filter((re) => !re.test(said)).map((re) => `it does not show what it is named for: ${re} is not in what Node printed`)
 }
 
-/** `tool`: what test/port/<tool>.mjs exports. `cover`: Node's side writes its coverage there. The rows carry `ids`. */
-export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin = testBuild()) {
-	const k = kit(), rows = []
+/** `tool`: what test/port/<tool>.mjs exports. `cover`: Node's side writes its coverage there; with none, one of our own, for
+ *  what Node loaded. The rows carry `ids`, and each the files of the tree it loaded (`tree`). */
+export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin = testBuild(), side = () => nodeSide(tool)) {
+	const k = kit(), rows = [], seen = cover ?? covering([])
 	rows.ids = []
 	try {
 		for (const sc of list) {
 			const both = () => {
-				const port = portSide(tool, bin, testbin), side = nodeSide(tool)
-				const node = play(k, sc, { ...side, env: { ...side.env, ...cover?.env }, twin: port, reads: tool.reads })
-				cover?.take(sc.name)
+				const port = portSide(tool, bin, testbin), mine = side()
+				const node = play(k, sc, { ...mine, env: { ...mine.env, ...seen.env }, twin: port, reads: tool.reads })
+				const tree = seen.take(sc.name)
 				const theirs = play(k, sc, port)
-				return { node, port: theirs, faults: [...compare(node, theirs, tool.smooth), ...unshown(sc, node)] }
+				return { node, port: theirs, tree, faults: [...tree.map(loadedWords), ...compare(node, theirs, tool.smooth), ...unshown(sc, node)] }
 			}
-			let { node, port, faults } = both()
+			let { node, port, tree, faults } = both()
 			// an age moves with the clock: such a pair is played once more, never smoothed
 			const said = (r) => ages(r.out.map((p) => p.body).join("\n"))
-			if (faults.length && (Math.floor(node.t0 / 60_000) !== Math.floor(port.t1 / 60_000) || said(node) !== said(port))) ({ node, port, faults } = both())
-			rows.push({ name: sc.name, faults, commands: node.out.length / 3, out: node.out })
+			if (faults.length && (Math.floor(node.t0 / 60_000) !== Math.floor(port.t1 / 60_000) || said(node) !== said(port))) ({ node, port, tree, faults } = both())
+			rows.push({ name: sc.name, faults, tree, commands: node.out.length / 3, out: node.out })
 			rows.ids.push(...idsOf(node).values(), ...idsOf(port).values())
 		}
 		return rows
-	} finally { k.close() }
+	} finally { k.close(); if (!cover) seen.close() }
+}
+/** The controls of the proof, on one scenario, one thing moved: where Node's side is taken. From the tree's bin/; and from
+ *  a shim that stands elsewhere, as a copy of a switched tree would: it becomes another program (here Node on the commit's
+ *  file), and what it left in the coverage must name it. `[]`: the tree has no such file to take. */
+export function proofControls(bin, tool, sc) {
+	const name = `bin/${tool.script}`, via = realpathSync(mkdtempSync(join(tmpdir(), "port-shim-")))
+	// one step of it is enough, and the faults of its row are read: what the judge would say, not what it noted
+	const cut = { ...sc, shows: [], steps: sc.steps.slice(0, sc.steps.findIndex((s) => !s.do) + 1) }
+	const seen = (from) => playScenarios(bin, tool, [cut], undefined, testBuild(), () => sideFrom(tool, from))[0].faults
+	try {
+		if (!existsSync(join(PKG, name))) return []
+		const shim = join(via, tool.script)
+		writeFileSync(shim, `process.execve(process.execPath, [process.execPath, ${JSON.stringify(join(held().bin, tool.script))}, ...process.argv.slice(2)], process.env)\n`)
+		return [[`Node's side taken from the tree's ${name} is a fault`, seen(join(TREE, "bin")), name], [`Node's side taken from a shim of ${name} that stands elsewhere is a fault`, seen(via), shim]]
+			.map(([what, faults, wanted]) => ({ name: what, ok: faults.includes(loadedWords(wanted)), got: faults.join("; ").slice(0, 300) || "nothing seen" }))
+	} finally { rmSync(via, { recursive: true, force: true }) }
 }
 
 // ── coverage: the blocks of the tool's own Node source that no scenario ran ──────────────────────────────────────────
@@ -447,11 +479,15 @@ function covering(sources, copies = []) {
 	}
 	return {
 		env: { NODE_V8_COVERAGE: dir },
+		/** Also gives the files of the tree that Node loaded since the last call. */
 		take(name) {
+			const loaded = new Set()
 			const mine = ran.get(name) ?? new Map([...texts].map(([f, t]) => [f, new Uint8Array(t.length)]))
 			ran.set(name, mine)
 			for (const f of readdirSync(dir)) {
 				for (const script of JSON.parse(readFileSync(join(dir, f), "utf8")).result) {
+					const own = ofTree(script.url)
+					if (own) loaded.add(own)
 					const file = urls.get(script.url)
 					if (!file) continue
 					const paint = new Uint8Array(texts.get(file).length)
@@ -462,6 +498,7 @@ function covering(sources, copies = []) {
 				}
 				rmSync(join(dir, f))
 			}
+			return [...loaded].sort()
 		},
 		/** Each `throw` of an Error, and whether its block ran, `without` one scenario: [{ at: "file:line", ran }]. */
 		throws(without) {
@@ -506,16 +543,16 @@ export const coverOf = (tool) => covering(tool.sources ?? [tool.script])
 /** The scenarios of `tool` played with Node alone: the blocks of its source none ran, and the control - without the scenario
  *  `tool.coverControl` at least one more block is missed. */
 export function playCoverage(tool, list = tool.scenarios) {
-	const k = kit(), cover = covering(tool.sources ?? [tool.script], tool.copies?.(k.D))
+	const k = kit(), cover = covering(tool.sources ?? [tool.script], tool.copies?.(k.D)), tree = []
 	try {
 		for (const sc of list) {
 			const side = nodeSide(tool)
 			play(k, sc, { ...side, env: { ...side.env, ...cover.env } })
-			cover.take(sc.name)
+			tree.push(...cover.take(sc.name).map((f) => `[${sc.name}] ${loadedWords(f)}`))
 		}
 		const missed = cover.missed(), less = tool.coverControl ? cover.missed(tool.coverControl) : missed
 		const appeared = less.filter((b) => !missed.some((a) => a.at === b.at && a.text === b.text))
-		return { missed, control: { name: tool.coverControl, appeared }, throws: refusals(tool, cover) }
+		return { missed, control: { name: tool.coverControl, appeared }, throws: refusals(tool, cover), tree }
 	} finally { cover.close(); k.close() }
 }
 
@@ -655,11 +692,14 @@ export function sourceControls(files = crate()) {
 
 // ── the random mix: a tool's `mixed(rnd)` gives a project and its commands ───────────────────────────────────────────
 export function playMany(bin, tool, n, seed) {
-	const k = kit(), rnd = random(seed), faults = [], outcomes = new Set()
-	let commands = 0
+	const k = kit(), rnd = random(seed), faults = [], outcomes = new Set(), cover = covering([])
+	let commands = 0, lines = 0, proven = 0
+	// what Node loads is read on one command line in fifty, the first among them
+	const sample = () => (lines++ % 50 === 0 ? (proven++, cover.env) : {})
 	try {
 		for (let i = 0; i < n; i++) {
-			const sc = tool.mixed(rnd), theirs = portSide(tool, bin), node = play(k, sc, { ...nodeSide(tool), twin: theirs, reads: tool.reads }), port = play(k, sc, theirs), f = compare(node, port, tool.smooth)
+			const sc = tool.mixed(rnd), theirs = portSide(tool, bin), node = play(k, sc, { ...nodeSide(tool), sample, twin: theirs, reads: tool.reads })
+			const tree = cover.take(`project ${i}`), port = play(k, sc, theirs), f = [...tree.map(loadedWords), ...compare(node, port, tool.smooth)]
 			if (f.length) faults.push({ project: i, faults: f.slice(0, 4) })
 			for (let j = 0; j < node.out.length; j += 3) {
 				commands++
@@ -668,8 +708,8 @@ export function playMany(bin, tool, n, seed) {
 				outcomes.add(`${verb} ${node.out[j].body} ${first}`)
 			}
 		}
-		return { seed, n, commands, outcomes: outcomes.size, faults }
-	} finally { k.close() }
+		return { seed, n, commands, proven, outcomes: outcomes.size, faults }
+	} finally { cover.close(); k.close() }
 }
 
 // ── mutants of the Rust source ───────────────────────────────────────────────────────────────────────────────────────
@@ -700,6 +740,8 @@ export function playMutants(mutants, tools) {
 				: m.case.startsWith("check: ") ? (tool.checks ?? []).filter((c) => c.name.includes(m.case.slice(7))).map((c) => ({ name: c.name, faults: playCheck(bin, c) }))
 				: playScenarios(bin, tool, tool.scenarios.filter((s) => s.name.includes(m.case)), undefined, probing ? bin : testBuild())
 			rmSync(bin, { force: true })   // /tmp is memory
+			const own = rows.find((row) => row.tree?.length)
+			if (own) return { ...m, no: loadedWords(own.tree[0]) }   // every mutant would "redden" for that
 			if (!rows.length) return { ...m, no: `no scenario of '${m.case}'` }
 			return { ...m, red: rows.filter((row) => row.faults.length).map((row) => `[${row.name}] ${row.faults[0]}`) }
 		})
