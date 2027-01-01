@@ -790,6 +790,23 @@ roster "$PJ" claude; sh "$START" "$PJ" leader > out8 2>&1; r=$?; [ $r = 2 ] && g
 sh "$START" "$PJ" --all > out9 2>&1; [ "$(ls $U/codex-bridge-proj-*.service | grep -vc dead)" = 4 ] && [ ! -e $U/codex-bridge-proj-leader.service ]; ok $? "--all leaves it out"
 sh "$START" "$PJ" inconnu > out10 2>&1; r=$?; [ $r = 2 ]; ok $? "a name that is not on the roster is refused"
 }
+# the false systemctl of the unit scenarios; nothing of it reaches the user's own systemd
+false_systemd() { printf '#!/bin/sh\necho "$*" >> "%s/ctl"\ncase "$*" in *is-active*) echo active;; esac\nexit 0\n' "$d" > bin/systemctl; chmod +x bin/systemctl; [ "$(command -v systemctl)" = "$d/bin/systemctl" ] && [ "$HOME" = "$d/h" ] || { ok 1 "no stand-in systemctl"; exit 1; }; U=$HOME/.config/systemd/user; }
+# a unit's ExecStart, run with its arguments read as systemd reads them: quotes, \" , then $$, %% and %t
+as_systemd() { node -e 'const fs=require("fs"),l=fs.readFileSync(process.argv[1],"utf8").split("\n").find(l=>l.startsWith("ExecStart=")).slice(10),a=[];let cur=null,q=null;for(let i=0;i<l.length;i++){const c=l[i];if(c==="\\"){cur=(cur??"")+l[++i];continue}if(q){if(c===q)q=null;else cur+=c;continue}if(c==="\""){q=c;cur??="";continue}if(c===" "){if(cur!==null)a.push(cur);cur=null;continue}cur=(cur??"")+c}if(cur!==null)a.push(cur);const r=a.map(x=>x.replace(/%%|%t|\$\$/g,m=>m==="%%"?"%":m==="%t"?process.env.XDG_RUNTIME_DIR:"$"));require("child_process").spawnSync(r[0],r.slice(1),{stdio:"inherit"})' "$1"; }
+units() {
+newteam "S3 S4 S5: the units"; false_systemd
+sh "$START" "$PJ" --all > out 2>&1; copy=$(sed -n 's/^copy: //p' out)
+mkdir -p "$d/other/proj"; cp -a "$PJ/." "$d/other/proj/"; : > ctl; r=0; sh "$START" "$d/other/proj" chief --stop > out2 2>&1 || r=$?; [ $r != 0 ] && grep -q 'serves another project' out2 && [ -f "$U/codex-bridge-proj-chief.service" ] && ! grep -q disable ctl; ok $? "S5: --stop of a second project of the same folder name leaves the first's"
+as_systemd "$U/codex-bridge-proj-chief-dead.service" > dead.out 2>&1; [ "$(told 'vient de s.arrêter')" = 1 ] && [ "$(told 'ne peut plus')" = 0 ]; ok $? "control: node and the copy there: the program itself tells"
+sed 's|^\(ExecStart=.* sh \)[^ ]*node |\1'"$d"'/gone/node |' "$U/codex-bridge-proj-chief-dead.service" > moved.service; grep -q "$d/gone/node" moved.service; ok $? "armed: node moved"
+: > "$d/notified"; as_systemd moved.service > dead.out 2>&1; as_systemd moved.service >> dead.out 2>&1; [ "$(told 'ne peut plus se relancer')" = 1 ] && [ "$(told .)" = 1 ] && [ "$(told 'de « chief »')" = 1 ]; ok $? "S3: node gone: the owner is told by sh, once"
+: > "$d/notified"; rm -f "$XDG_RUNTIME_DIR"/claude-toolbox-dead-*; mv "$copy" "$copy.gone"; as_systemd "$U/codex-bridge-proj-chief-dead.service" > dead.out 2>&1; [ "$(told 'ne peut plus se relancer')" = 1 ]; ok $? "S3: the copy gone: the same"; mv "$copy.gone" "$copy"
+node -e 'const f=process.argv[1],fs=require("fs"),c=JSON.parse(fs.readFileSync(f));delete c.agents.expert2;delete c.teams.chief2;fs.writeFileSync(f,JSON.stringify(c))' "$PJ/.comm/config.json"
+sh "$START" "$PJ" --all > out3 2>&1; [ ! -e "$U/codex-bridge-proj-expert2.service" ] && [ ! -e "$U/codex-bridge-proj-expert2-dead.service" ] && [ -f "$U/codex-bridge-proj-chief.service" ] && grep -q 'left the roster' out3; ok $? "S4: --all takes away the services of who left"
+r=0; br expert2 > gone.out 2>&1 || r=$?; [ $r = 0 ] && grep -q "'expert2' is not on the roster" "$PJ/.comm/bridge/owner.log" && [ ! -e "$PJ/.comm/bridge/expert2.log" ]; ok $? "S4: its bridge ends clean, one line in the log"
+}
+
 # 4.2: CHECK42's S1, its three states that no arm held, and an outbox that cannot be read
 opening() {
 new "a letter that waits since long, a window that opens"
@@ -940,7 +957,7 @@ post chief leader UN; br leader; waited; br leader; br leader; [ "$(told 'autre 
 
 if [ -n "$1" ]; then "$1"; exit $f; fi
 export BRIDGE START V3 V4 V42 BRIDGE_T="$T"; me=$H/$(basename -- "$0")
-all='s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 k1 k4 k4b k5 k6 k8 k9 k10 k12 k13 k13b k15 k18 k19 k20 k21 g1 g1b g2 g2b g3 g3b g3c e1 e2 r1 i1 i2 i3 i4 i5 v3 kin kring kwin kstate kcount kpiece kslow kpause s14b q1 q2 q4 q5 d1 d2 d3 d4 kname krec g3d onewin ownproc again resend noturn noturn2 nobox quote quote2 aA aB aC aD aG twoours sub sub2 link names unread t1 t2 t3 t4 t4b t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 opening opening2 twoforeign ownerfold ourlock box000 v4 v42 pause pause2 said_paths many found lost longturn twin twin2 outside short morning visitor inner desktop nobridge named_in_it born'
+all='s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 k1 k4 k4b k5 k6 k8 k9 k10 k12 k13 k13b k15 k18 k19 k20 k21 g1 g1b g2 g2b g3 g3b g3c e1 e2 r1 i1 i2 i3 i4 i5 v3 kin kring kwin kstate kcount kpiece kslow kpause s14b q1 q2 q4 q5 d1 d2 d3 d4 kname krec g3d onewin ownproc again resend noturn noturn2 nobox quote quote2 aA aB aC aD aG twoours sub sub2 link names unread t1 t2 t3 t4 t4b t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 opening opening2 twoforeign ownerfold ourlock box000 v4 v42 pause pause2 said_paths many found lost longturn twin twin2 outside short morning visitor inner desktop nobridge named_in_it born units'
 printf '%s\n' $all | xargs -P 4 -I@ sh -c 'sh "$1" @ > "$2/@.out" 2>&1; echo $? > "$2/@.exit"' sh "$me" "$T"
 for s in $all; do cat "$T/$s.out"; [ "$(cat "$T/$s.exit")" = 0 ] || f=1; done
 k=$(cat "$T"/*.out | grep -c '^  SKIP'); echo; [ $f = 0 ] && echo "ALL OK$([ "$k" = 0 ] || echo " ($k SKIPPED)")" || echo "SOME FAILED"; exit $f

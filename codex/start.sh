@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs the programs where no sandbox writes, then one user service for each Codex agent: back after a reboot, restarted if it falls.
 #   sh start.sh <project> <agent>                  that agent's bridge (the leader too, when it runs on codex)
-#   sh start.sh <project> --all                    every agent of the roster whose "program" is codex
+#   sh start.sh <project> --all                    every agent of the roster whose "program" is codex; takes away the services of who left it
 #   sh start.sh <project> <agent>|--all --stop     stops and takes the service away (its state and log stay in <project>/.comm/bridge)
 #   sh start.sh <project> --list                   which bridges run, since when, from which copy
 #   sh start.sh --install                          only installs the copy, and prints its folder
@@ -29,6 +29,7 @@ P=$(readlink -f "${1:?}") && WHAT=${2:?} || exit 2
 PN=$(basename "$P" | tr -c 'A-Za-z0-9\n' -)
 unit() { U=codex-bridge-$PN-$1.service; DEAD=codex-bridge-$PN-$1-dead.service; }
 ours() { for f in "$D/codex-bridge-$PN"-*.service; do [ -f "$f" ] && grep -qxF "WorkingDirectory=$P" "$f" || continue; f=${f##*/codex-bridge-$PN-}; echo "${f%.service}"; done; }
+drop() { unit "$1"; systemctl --user disable --now "$U"; rm -f "${D:?}/$U" "${D:?}/$DEAD"; }
 # the roster, by the bus's own reading of "program": first word the leader, then "name:program" for each agent
 roster() {
 	b=$H/bus; [ -f "$b/session-registry.mjs" ] || b=$H/../bin
@@ -49,17 +50,21 @@ fi
 
 if [ "$3" = --stop ]; then
 	if [ "$WHAT" = --all ]; then list=$(ours); else list=$WHAT; fi
+	bad=0
 	for A in $list; do
 		case "$A" in *[!A-Za-z0-9_-]*) echo "✗ not a plain name: $A"; exit 2;; esac
-		unit "$A"; systemctl --user disable --now "$U"; rm -f "${D:?}/$U" "${D:?}/$DEAD"; echo "$U: stopped"
+		unit "$A"
+		[ ! -f "$D/$U" ] || grep -qxF "WorkingDirectory=$P" "$D/$U" || { echo "✗ $U serves another project whose folder has the same name, and is left: $(sed -n 's/^WorkingDirectory=//p' "$D/$U")"; bad=1; continue; }
+		drop "$A"; echo "$U: stopped"
 	done
-	systemctl --user daemon-reload; exit
+	systemctl --user daemon-reload || exit 1; exit $bad
 fi
 
 R=$(roster) || { echo "✗ the roster of $P cannot be read"; exit 2; }
 LEADER=${R%% *}
 if [ "$WHAT" = --all ]; then
 	list=; for x in ${R#* }; do [ "${x##*:}" = codex ] && list="$list ${x%:*}"; done
+	for A in $(ours); do case " ${R#* } " in *" $A:"*) ;; *) drop "$A"; systemctl --user daemon-reload; echo "$U: its agent left the roster, taken away";; esac; done
 	[ -n "$list" ] || { echo "no agent of $P runs on codex: nothing to start"; exit 0; }
 else
 	list=$WHAT
@@ -84,7 +89,7 @@ Description=Claude Toolbox: tells the owner that a bridge stopped ($A, $(basenam
 [Service]
 Type=oneshot
 Environment=PATH=$W
-ExecStart=$N $COPY/bridge.mjs --dead --root $P --agent $A
+ExecStart=/bin/sh -c "\"\$\$1\" \"\$\$2/bridge.mjs\" --dead --root \"\$\$3\" --agent \"\$\$4\" && exit 0; f=\"\$\$6/claude-toolbox-dead-\$\$5-\$\$4\"; [ \"\$\$(cat \"\$\$f\" 2>/dev/null)\" = \"\$\$(date +%%F)\" ] && exit 0; notify-send -u critical -a 'Claude Toolbox' -- \"Codex · \$\$5\" \"Le programme qui porte les messages de « \$\$4 » s'est arrêté et ne peut plus se relancer : ce qu'il lui faut n'est plus là. Demandez à Codex, dans une fenêtre du projet, de réinstaller le transport du courrier.\" && date +%%F > \"\$\$f\"" sh $N $COPY $P $A $PN %t
 X
 	cat > "$D/$U.tmp" <<X || exit 1
 # Written by start.sh. To take it away: sh $COPY/start.sh $P $A --stop
