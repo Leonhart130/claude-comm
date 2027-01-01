@@ -294,6 +294,11 @@ impl Zone {
         Zone { changes: Vec::new(), first: 0, after: r }
     }
 
+    /// The zone a POSIX rule describes, whatever `TZ` is.
+    pub fn of_rule(said: &str) -> Option<Zone> {
+        rule(said).map(|r| Zone::fixed(Some(r)))
+    }
+
     /// The zone of this process: `TZ`, else /etc/localtime. A `TZ` nobody knows is UTC.
     fn load() -> Zone {
         let read = |p: &str| std::fs::read(p).ok().and_then(|d| tzif(&d));
@@ -331,7 +336,8 @@ impl Zone {
     }
 
     /// A local instant as UTC. Twice on the clock: the earlier one; not on it at all: read with the offset before the change.
-    fn utc_of(&self, local: i64) -> i64 {
+    /// A local time in seconds to UTC: the earlier of a repeated hour, and past a skipped one.
+    pub fn utc_of(&self, local: i64) -> i64 {
         let before = self.offset_at(local - DAY);
         let after = self.offset_at(local + DAY);
         let holds = |o: i64| (self.offset_at(local - o) == o).then_some(local - o);

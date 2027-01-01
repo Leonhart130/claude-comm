@@ -74,3 +74,13 @@ fn the_shape_of_a_time() {
         assert!(!time::is_time(&j(no)), "{no:?}");
     }
 }
+
+#[test]
+fn a_repeated_hour_is_the_earlier_and_a_skipped_one_is_passed() {
+    // no line of the bus prints which of the two it took: the later tools read the instant
+    let zone = time::Zone::of_rule("EST5EDT,M3.2.0,M11.1.0").expect("a rule");
+    // 2027-11-07 01:30 happens twice, at UTC-4 then UTC-5
+    assert_eq!(zone.utc_of(1_825_551_000), 1_825_551_000 + 4 * 3600);
+    // 2027-03-14 02:30 does not happen: read at the offset before the change
+    assert_eq!(zone.utc_of(1_804_991_400), 1_804_991_400 + 5 * 3600);
+}

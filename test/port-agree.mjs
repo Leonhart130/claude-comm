@@ -655,6 +655,8 @@ export function playMutants(mutants) {
 			copyFileSync(binaryIn(dir), bin); chmodSync(bin, 0o755)
 			rmSync(dir, { recursive: true, force: true })
 			const rows = standin ? playStandin(bin).filter((s) => s.name.includes(m.case.slice(9))) : playScenarios(bin, SCENARIOS.filter((s) => s.name.includes(m.case)))
+			rmSync(bin, { force: true })   // /tmp is memory
+			if (!rows.length) return { ...m, no: `no scenario of '${m.case}'` }
 			return { ...m, red: rows.filter((row) => row.faults.length).map((row) => `[${row.name}] ${row.faults[0]}`) }
 		})
 	} finally { k.close() }
