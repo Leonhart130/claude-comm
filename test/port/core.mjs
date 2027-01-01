@@ -634,9 +634,8 @@ const ALSO = [
 	/[/%]=?(?!\s*=?\s*[1-9][0-9_]*(\.[0-9]+)?(e[0-9]+)?(_?[iuf](8|16|32|64|128|size))?(?![\w.]))/,
 	/\.(chunks|chunks_exact|chunks_mut|rchunks|windows|step_by)\((?!\s*[1-9][0-9_]*\s*\))/,
 ]
-/** `thread::spawn` panics where no thread can be made; `Builder::spawn` says so. Not looked for in the files another piece
- *  owns and changes itself: P4's procs.rs, P2's ours.rs until the join. */
-const SPAWNS = /thread::spawn\b/, OWNED_ELSEWHERE = new Set(["src/procs.rs", "src/ours.rs"])
+/** `thread::spawn` panics where no thread can be made; `Builder::spawn` says so. */
+const SPAWNS = /thread::spawn\b/
 const badClamp = (line) => [...line.matchAll(/\.clamp\(([^()]*(?:\([^()]*\))?[^()]*)\)/g)].some(([, args]) => { const n = args.split(",").map((a) => Number(a.trim().replaceAll("_", ""))); return n.length !== 2 || !(n[0] <= n[1]) })
 export function sourceFaults(files) {
 	const rs = Object.entries(files).filter(([f]) => f.endsWith(".rs"))
@@ -648,7 +647,7 @@ export function sourceFaults(files) {
 		// `panic = "abort"` cannot be caught: nothing that can fail outside tests
 		...rs.filter(([f]) => f !== "src/tests.rs").flatMap(([f, t]) => { const raw = t.split("\n"); return code(t).split("\n").flatMap((l, i) => {
 			const line = l.replace(/debug_assert(_eq|_ne)?!/g, ""), excused = /\/\/ no panic: \S/.test(raw[i])
-			return PANICS.test(line) || (!excused && (ALSO.some((re) => re.test(line)) || badClamp(line) || (!OWNED_ELSEWHERE.has(f) && SPAWNS.test(line)))) ? [`what can panic in ${f}:${i + 1}: ${l.trim().slice(0, 80)}`] : []
+			return PANICS.test(line) || (!excused && (ALSO.some((re) => re.test(line)) || badClamp(line) || SPAWNS.test(line))) ? [`what can panic in ${f}:${i + 1}: ${l.trim().slice(0, 80)}`] : []
 		}) }),
 		...rs.flatMap(([f, t]) => ["unsafe", "extern"].filter((w) => new RegExp(`\\b${w}\\b`).test(code(t).replace(/forbid\(unsafe_code\)/g, ""))).map((w) => `${f} holds "${w}"`)),
 		...rs.filter(([, t]) => Buffer.byteLength(t) > 58_000).map(([f, t]) => `${f} is ${Buffer.byteLength(t)} B, over one Read (58 000 B)`),
