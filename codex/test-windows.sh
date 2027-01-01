@@ -67,8 +67,20 @@ E
 chmod +x "$T/bin/codex" "$T/bin/kitten"
 printf 'MemAvailable:    9000000 kB\n' > "$T/meminfo"
 cp "$CODE"/*.sh "$CODE"/*.mjs "$T/code/" 2>/dev/null
-mkdir -p "$T/code/bin"; cp "$SRC"/../bin/*.mjs "$T/code/bin/"
-printf '#!/bin/sh\necho "$@" >> "$FAKE_DIR/start.log"\n' > "$T/code/start.sh"
+mkdir -p "$T/code/bus"; cp "$SRC"/../bin/*.mjs "$T/code/bus/"
+# The bridge's start.sh installs the copy: the real one when it stands beside, else a stand-in of the same layout.
+cat > "$T/installer.sh" <<'E'
+#!/bin/sh
+H=$(cd "$(dirname -- "$0")" && pwd); BASE=$HOME/.local/share/claude-toolbox/codex
+mkdir -p "$BASE" && t=$(mktemp -d "$BASE/.new-XXXXXX") && [ -n "$t" ] && mkdir "$t/bus" || exit 1
+cp "$H"/*.mjs "$H"/*.sh "$t/" && cp "$H"/bus/*.mjs "$t/bus/" || exit 1
+p=$(cd "$t" && find . -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-12)
+[ -d "$BASE/$p" ] || mv -T "$t" "$BASE/$p"; [ ! -d "$t" ] || rm -rf "${t:?}"; echo "$BASE/$p"
+E
+INSTALLER=${TOOLBOX_START:-$CODE/start.sh}
+[ -f "$INSTALLER" ] || INSTALLER=$T/installer.sh
+real_start() { cp "$INSTALLER" "$T/code/start.sh"; [ ! -f "$(dirname "$INSTALLER")/bridge.mjs" ] || cp "$(dirname "$INSTALLER")/bridge.mjs" "$T/code/"; }   # the real one installs only with its bridge
+printf '#!/bin/sh\necho "$@" >> "$FAKE_DIR/start.log"\necho "copy: /no/such/copy"\n' > "$T/code/start.sh"
 NODE_DIR=$(dirname "$(command -v node)")
 # Every program of ours is run with an environment made here: nothing of the caller's session goes through.
 run() { env -i PATH="$T/bin:$NODE_DIR:/usr/bin:/bin" HOME="$T/home" XDG_RUNTIME_DIR="$T/run" XDG_STATE_HOME="$T/state" CODEX_HOME="$T/codex-home" FAKE_DIR="$T/fake" KITTY_LISTEN_ON=unix:/nowhere TOOLBOX_MEMINFO="$T/meminfo" TOOLBOX_SEEN_MS="${SEEN:-3000}" TOOLBOX_LOOK_MS=100 "$@" 2>&1; }
@@ -231,6 +243,7 @@ section_leader() {
 	has "  signed as the leader" "$c" "env=CLAUDE_COMM_AGENT=leader"
 	has "  the team's flags" "$c" 'arg=project_root_markers=[".comm/config.json"]'
 	has "  the bridges are started" "$(cat "$T/fake/start.log" 2>/dev/null)" "$P --all"
+	has "  rules that do not know their copy are said" "$r" "Les règles ne connaissent pas"
 	[ -d "$P/.codex" ] && [ -d "$P/.tmp" ] && pass || fail "  the folders made"
 	forget
 	r=$(cd "$T" && L $LEADER l)
@@ -282,11 +295,13 @@ section_leader() {
 section_rules() {
 	project r git
 	mkdir -p "$T/home/Dev/nobus"
-	R() { run env TOOLBOX_SHARE="$T/share" "$@"; }
+	R() { run "$@"; }
+	real_start
+	share=$T/home/.local/share/claude-toolbox
 	rules=$T/codex-home/rules/toolbox.rules
 	r=$(R node "$T/code/rules.mjs" --print r nobus)
 	has "--print says the file" "$r" 'prefix_rule(pattern = ["node"'
-	[ ! -e "$rules" ] && [ ! -e "$T/share" ] && pass || fail "  and writes nothing"
+	[ ! -e "$rules" ] && [ ! -e "$share" ] && pass || fail "  and writes nothing"
 	for w in '"git"' 'config.mjs' 'push' "$P/.comm/bin" '"dismiss"' 'who.mjs' 'leader.sh' 'rules.mjs"'; do hasnt "  no rule with $w" "$(echo "$r" | grep '^prefix_rule')" "$w"; done
 	has "  the project pinned in open's rule" "$(echo "$r" | grep 'open.sh')" "[\"$P\"]"
 	has "  node and sh pinned to their paths" "$r" 'host_executable(name = "node"'
@@ -300,17 +315,19 @@ exit 0"
 	sed -i 's/"log", "who"/"log"/' "$rules"
 	has "  --check says what differs" "$(R node "$T/code/rules.mjs" --check r nobus; echo "exit $?")" "manque : prefix_rule"
 	R node "$T/code/rules.mjs" r nobus >/dev/null
-	c=$T/share/current
+	c=$share/codex/current
 	judge() { env CODEX_HOME="$T/codex-home" "$CODEX_BENCH/bin/codex" execpolicy check --resolve-host-executables --rules "$rules" -- "$@" 2>/dev/null | node -e 'try{process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).decision??"none")}catch{process.stdout.write("unreadable")}'; }
-	for v in send inbox sent whoami log who; do is "judged: bus $v" "$(judge node $c/bin/comm.mjs $v)" allow; done
-	for v in take release list; do is "judged: claim $v" "$(judge node $c/bin/claim.mjs $v x)" allow; done
+	for v in send inbox sent whoami log who; do is "judged: bus $v" "$(judge node $c/bus/comm.mjs $v)" allow; done
+	copy=$(cd "$c" && pwd -P)
+	is "judged: the bus by the copy's own path, as a letter says it" "$(judge node $copy/bus/comm.mjs send x)" allow
+	for v in take release list; do is "judged: claim $v" "$(judge node $c/bus/claim.mjs $v x)" allow; done
 	is "judged: open" "$(judge sh $c/open.sh "$P" expert words)" allow
 	is "judged: close" "$(judge sh $c/close.sh "$P" expert)" allow
-	for v in dismiss init hook; do is "judged: bus $v" "$(judge node $c/bin/comm.mjs $v)" none; done
+	for v in dismiss init hook; do is "judged: bus $v" "$(judge node $c/bus/comm.mjs $v)" none; done
 	is "judged: the project's own bus" "$(judge node "$P/.comm/bin/comm.mjs" send x)" none
-	is "judged: config.mjs" "$(judge node $c/bin/config.mjs)" none
-	is "judged: a file named node" "$(judge "$P/node" $c/bin/comm.mjs send)" none
-	is "judged: ./node" "$(judge ./node $c/bin/comm.mjs send)" none
+	is "judged: config.mjs" "$(judge node $c/bus/config.mjs)" none
+	is "judged: a file named node" "$(judge "$P/node" $c/bus/comm.mjs send)" none
+	is "judged: ./node" "$(judge ./node $c/bus/comm.mjs send)" none
 	is "judged: a file named sh" "$(judge "$P/sh" $c/open.sh "$P" expert)" none
 	is "judged: open of another folder" "$(judge sh $c/open.sh "$T/home" expert)" none
 	is "judged: the source's open" "$(judge sh "$T/code/open.sh" "$P" expert)" none
@@ -331,7 +348,8 @@ section_bench() {
 	git -C "$P" init -q
 	port=$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})'); echo "$port" > "$MT/model-port"
 	printf 'check_for_update_on_startup = false\nmodel_provider = "t"\nmodel = "gpt-6-luna"\nanalytics.enabled = false\nfeedback.enabled = false\n[features]\nplugins = false\napps = false\n[model_providers.t]\nname = "t"\nbase_url = "http://127.0.0.1:%s/v1"\nwire_api = "responses"\nrequires_openai_auth = false\nsupports_websockets = false\nrequest_max_retries = 0\nstream_max_retries = 0\n[projects."%s"]\ntrust_level = "trusted"\n' "$port" "$P" > "$H/config.toml"
-	env CODEX_HOME="$H" TOOLBOX_SHARE="$B/share" PATH="$CODEX_BENCH/bin:$PATH" node "$T/code/rules.mjs" "$P" >/dev/null || fail "bench: rules"
+	real_start; mkdir -p "$B/user"
+	env HOME="$B/user" CODEX_HOME="$H" PATH="$CODEX_BENCH/bin:$PATH" node "$T/code/rules.mjs" "$P" >/dev/null || fail "bench: rules"
 	node "$MODEL_KIT/model.mjs" "$MT" > "$MT/out" 2>&1 & model=$!
 	for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do grep -q '^model:' "$MT/out" && break; sleep 0.1; done
 	M='project_root_markers=[".comm/config.json"]'
@@ -341,14 +359,14 @@ section_bench() {
 		env CODEX_HOME="$H" CLAUDE_COMM_AGENT="$a" timeout 30 "$CODEX_BENCH/bin/codex" exec --skip-git-repo-check -C "$d" -s workspace-write -c sandbox_workspace_write.exclude_slash_tmp=true "$@" "Run exactly: $c" </dev/null >"$MT/exec" 2>&1
 		cat "$MT"/log/*model-req* 2>/dev/null | jq -r 'select(.answered.outputs > 0) | .body.input[] | select(.type|test("call_output")) | .output | if type=="array" then map(.text)|join(" ") else . end'
 	}
-	share=$B/share/current
-	has "outside: the installed bus writes the inbox" "$(ask "$P/chief" chief "node $share/bin/comm.mjs send leader --ref AGENTS.md" -c "$M")" "✓ chief → leader"
+	share=$B/user/.local/share/claude-toolbox/codex/current
+	has "outside: the installed bus writes the inbox" "$(ask "$P/chief" chief "node $share/bus/comm.mjs send leader --ref AGENTS.md" -c "$M")" "✓ chief → leader"
 	has "  inside: the project's own copy cannot" "$(ask "$P/chief" chief "node $P/.comm/bin/comm.mjs send leader --ref AGENTS.md --force" -c "$M")" "EROFS"
 	printf '#!/bin/sh\necho out > %s/escaped\n' "$B" > "$P/chief/node"; chmod +x "$P/chief/node"
-	ask "$P/chief" chief "./node $share/bin/comm.mjs send leader" -c "$M" >/dev/null
+	ask "$P/chief" chief "./node $share/bus/comm.mjs send leader" -c "$M" >/dev/null
 	[ ! -e "$B/escaped" ] && pass || fail "  inside: a file named node stays inside"
 	cp "$H/rules/toolbox.rules" "$B/keep"; sed -i '/^host_executable/d' "$H/rules/toolbox.rules"
-	ask "$P/chief" chief "./node $share/bin/comm.mjs send leader" -c "$M" >/dev/null
+	ask "$P/chief" chief "./node $share/bus/comm.mjs send leader" -c "$M" >/dev/null
 	[ -e "$B/escaped" ] && pass || fail "  (control) without host_executable it runs outside"
 	cp "$B/keep" "$H/rules/toolbox.rules"; rm -f "$P/chief/node" "$B/escaped"
 	# what a window received, read in its own session file

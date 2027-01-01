@@ -11,7 +11,8 @@ ln -sfn ~/.local/share/claude-toolbox/codex/current/leader.sh ~/.local/bin/leade
 ```
 
 The first command copies the programs where no window can write (`~/.local/share/claude-toolbox/codex/<print>/`, `current`
-pointing at it) and writes `~/.codex/rules/toolbox.rules`. Run it again after an update; `--check` says what differs.
+pointing at it; the copy is the one `start.sh` makes) and writes `~/.codex/rules/toolbox.rules`. Run it again after an
+update (`leader` says so when the rules do not know the copy a letter will name); `--check` says what differs.
 In `.comm/config.json`: `"program": {"*": "codex"}`; optionally `"codex": {"*": {"model": "...", "effort": "..."}, "<agent>": {...}}`
 (without it, Codex's own defaults; `config.mjs` will say that no tool of the bus reads this key).
 
@@ -25,7 +26,7 @@ git repository. Nobody answers for you; `open.sh` refuses and gives the command.
 | you | `leader` · `leader <name>` · `leader .` | the Codex that leads, in this terminal; the bridges start. `leader --reprendre`: the same conversation again |
 | leader, chief | `sh <current>/open.sh <project> <agent> ["first words"]` | the agent's window, minimized, never taking the keyboard |
 | leader, or who opened | `sh <current>/close.sh <project> <agent>` | closed, if at rest and no letter waits |
-| any agent | `node <current>/bin/comm.mjs send <agent> --ref <file> --note "..."` | a letter (`inbox`, `sent`, `log`, `who`, `whoami` too; `claim.mjs take\|release\|list`) |
+| any agent | `node <current>/bus/comm.mjs send <agent> --ref <file> --note "..."` | a letter (`inbox`, `sent`, `log`, `who`, `whoami` too; `claim.mjs take\|release\|list`) |
 
 `<current>` is the full path `/home/<you>/.local/share/claude-toolbox/codex/current`, `<project>` the project's full path. A
 rule matches a command as it is written: type the full path, one command alone, no pipe, no `>`, no `$` or backquote.
@@ -43,7 +44,7 @@ one that moved to another conversation (`/new`, `/clear`, `/resume`), and whatev
 
 ## When a letter does not arrive
 
-1. Is the agent's window open? A letter waits in the inbox until it is (`node <current>/bin/comm.mjs inbox <agent>`, from the project).
+1. Is the agent's window open? A letter waits in the inbox until it is (`node <current>/bus/comm.mjs inbox <agent>`, from the project).
 2. Is its turn over? A letter enters between two turns; after an Esc, at the end of the next one.
 3. Does its bridge run? `sh <current>/start.sh <project> --list`, and its log: `<project>/.comm/bridge/<agent>.log`.
 4. Is the project's consent given and `"program"` right? `node <project>/.comm/bin/config.mjs`.

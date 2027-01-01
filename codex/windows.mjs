@@ -15,7 +15,8 @@ import { basename, dirname, join, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const BUS = existsSync(join(HERE, "bin", "comm.mjs")) ? join(HERE, "bin") : join(HERE, "..", "bin")
+// In the installed copy the bus's files stand in bus/ (start.sh makes it); in the repository, in bin/.
+const BUS = existsSync(join(HERE, "bus", "comm.mjs")) ? join(HERE, "bus") : join(HERE, "..", "bin")
 const { findRoot, loadConfig, leads } = await import(join(BUS, "comm.mjs"))
 const { programFor } = await import(join(BUS, "session-registry.mjs"))
 
@@ -423,6 +424,11 @@ async function leader(args) {
 		else {
 			const r = spawnSync("sh", [start, root, "--all"], { encoding: "utf8", timeout: 120_000 })
 			if (r.status !== 0) say(`⚠ Le transport du courrier n'a pas démarré : ${clean(r.stdout + r.stderr).slice(0, 400)}`)
+			// A letter names the copy start.sh has just run from: rules that do not know it send each answer to the reviewer.
+			const copy = /^copy: (.+)$/m.exec(String(r.stdout))?.[1]
+			let rules = ""
+			try { rules = readFileSync(join(CODEX_HOME, "rules", "toolbox.rules"), "utf8") } catch {}
+			if (copy && (!rules.includes(join(copy, "bus", "comm.mjs")) || !rules.includes(JSON.stringify(root)))) say(`⚠ Les règles ne connaissent pas ce projet ou cette version : « node ${join(copy, "rules.mjs")} <tous les projets> » les refait. Sans cela, chaque réponse passe par le relecteur.`)
 		}
 		if (!env.KITTY_LISTEN_ON) say("⚠ Ce terminal n'est pas kitty : le leader ne pourra pas ouvrir de fenêtres d'experts.")
 	} else if (team) {
