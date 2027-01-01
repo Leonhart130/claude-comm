@@ -8,7 +8,7 @@ SRC=$(cd "$(dirname -- "$0")" && pwd)
 CODE=${TOOLBOX_CODEX:-$SRC}
 T=$(mktemp -d "${TMPDIR:-/tmp}/team-windows-XXXXXX") && [ -n "$T" ] && cd "$T" || exit 1
 T=$(pwd -P)
-ok=0 bad=0
+ok=0 bad=0 skipped=0
 trap 'for f in "$T"/fake/run.*; do [ -e "$f" ] || continue; p=${f##*.}; grep -qa "$T" "/proc/$p/cmdline" 2>/dev/null && kill "$p" 2>/dev/null; done; for p in $HANDS; do kill "$p" 2>/dev/null; done; cd /; rm -rf "$T"' EXIT
 HANDS=
 
@@ -17,6 +17,7 @@ fail() { bad=$((bad + 1)); printf '✗ %s\n' "$1"; [ -z "$2" ] || printf '    %s
 has() { case $2 in *"$3"*) pass ;; *) fail "$1" "wanted « $3 », got: $2" ;; esac; }
 hasnt() { case $2 in *"$3"*) fail "$1" "did not want « $3 »: $2" ;; *) pass ;; esac; }
 is() { if [ "$2" = "$3" ]; then pass; else fail "$1" "wanted « $3 », got « $2 »"; fi; }
+notplayed() { skipped=$((skipped + 1)); printf 'not played: %s\n' "$1"; }
 
 # ---- the false programs
 mkdir -p "$T/bin" "$T/fake" "$T/home/Dev" "$T/run" "$T/codex-home/thread-writer-locks" "$T/codex-home/sessions" "$T/code"
@@ -25,7 +26,11 @@ cat > "$T/bin/codex" <<'E'
 # a false Codex: says how it was called, holds a conversation's lock, writes its session file, stays
 use Fcntl qw(:flock); use Cwd;
 my ($F, $H) = ($ENV{FAKE_DIR}, $ENV{CODEX_HOME});
-if (@ARGV && $ARGV[0] eq 'login') { exit(-e "$F/logged-out" ? 1 : 0) }
+if (@ARGV && $ARGV[0] eq 'login') {
+	if (-e "$F/broken") { print STDERR "Error loading configuration: $H/config.toml:29:5: string values must be quoted\n"; exit 1 }
+	if (-e "$F/logged-out") { print STDERR "Not logged in\n"; exit 1 }
+	exit 0
+}
 open my $r, '>', "$F/run.$$"; print $r join("\n", "cwd=" . getcwd(), (map { "arg=$_" } @ARGV), (map { "env=$_=$ENV{$_}" } grep { /^(CLAUDE|TOOLBOX|TMP|CODEX_HOME)/ } sort keys %ENV)), "\n"; close $r;
 my $id = (@ARGV && $ARGV[0] eq 'resume') ? $ARGV[1] : "0000-$$";
 open my $l, '>', "$H/thread-writer-locks/$id.lock"; flock $l, LOCK_EX;
@@ -34,11 +39,16 @@ open my $l2, '>', "$H/thread-writer-locks/9999-$$.lock"; flock $l2, LOCK_EX;
 sub line { print $s "$_[0]\n" }
 if (!-e "$F/no-file") {
 	my $cwd = getcwd(); my $policy = -e "$F/never" ? "never" : "on-request";
+	# /tmp is writable unless the flag that takes it away is given, as the real one does
+	my $slash = (grep { $_ eq 'sandbox_workspace_write.exclude_slash_tmp=true' } @ARGV) && !-e "$F/slash-tmp" ? '' : ',{"path":{"type":"special","value":{"kind":"slash_tmp"}},"access":"write"}';
+	my $box = -e "$F/no-box" ? "disabled" : "managed"; my $more = -e "$F/wide" ? ',{"path":{"type":"path","path":"/srv"},"access":"write"}' : '';
 	open $s, '>>', "$H/sessions/rollout-x-$id.jsonl"; select((select($s), $| = 1)[0]);
 	line(qq({"type":"session_meta","payload":{"id":"$id","cwd":"$cwd","source":"cli","thread_source":"user"}}));
-	line(qq({"type":"turn_context","payload":{"approval_policy":"$policy","approvals_reviewer":"auto_review","permission_profile":{"type":"managed","network":"restricted","file_system":{"entries":[{"path":{"type":"path","path":"$cwd"},"access":"write"},{"path":{"type":"special","value":{"kind":"tmpdir"}},"access":"write"}]}}}}));
-	line(q({"type":"event_msg","payload":{"type":"task_started"}}));
-	line(q({"type":"event_msg","payload":{"type":"task_complete"}})) unless -e "$F/busy";
+	line(qq({"type":"turn_context","payload":{"approval_policy":"$policy","approvals_reviewer":"auto_review","permission_profile":{"type":"$box","network":"restricted","file_system":{"entries":[{"path":{"type":"path","path":"$cwd"},"access":"write"},{"path":{"type":"special","value":{"kind":"tmpdir"}},"access":"write"}$slash$more]}}}}));
+	unless (-e "$F/no-turn") {
+		line(q({"type":"event_msg","payload":{"type":"task_started"}}));
+		line(q({"type":"event_msg","payload":{"type":"task_complete"}})) unless -e "$F/busy";
+	}
 }
 if ($ENV{FAKE_EXIT}) { select(undef, undef, undef, 0.6); exit 0 }
 sleep 600;
@@ -64,7 +74,9 @@ if (!$pid) { setsid(); chdir $cwd; delete @ENV{grep { /^(CLAUDE|CODEX_THREAD|TOO
 open $f, '>', "$F/win.$n"; print $f "$pid\n"; close $f;
 print "$n\n";
 E
-chmod +x "$T/bin/codex" "$T/bin/kitten"
+# and a notice that goes nowhere near a screen
+printf '#!/bin/sh\necho "$@" >> "$FAKE_DIR/notify.log"\n' > "$T/bin/notify-send"
+chmod +x "$T/bin/codex" "$T/bin/kitten" "$T/bin/notify-send"
 printf 'MemAvailable:    9000000 kB\n' > "$T/meminfo"
 cp "$CODE"/*.sh "$CODE"/*.mjs "$T/code/" 2>/dev/null
 mkdir -p "$T/code/bus"; cp "${TOOLBOX_BIN:-$SRC/../bin}"/*.mjs "$T/code/bus/"
@@ -155,6 +167,23 @@ section_open() {
 	is "  none of those opened a window" "$(launches)" 0
 	: > "$T/fake/never"
 	has "settings that are not those asked are said" "$(run $OPEN "$P" expert)" "les demandes d'autorisation sont en « never »"
+	forget; : > "$T/fake/no-box"
+	has "no sandbox: said" "$(run $OPEN "$P" expert)" "il n'y a pas de bac à sable (« disabled »)"
+	forget; : > "$T/fake/wide"
+	has "a sandbox open elsewhere: said" "$(run $OPEN "$P" expert)" "le bac à sable laisse écrire ailleurs"
+	forget; : > "$T/fake/slash-tmp"
+	has "a team's window with /tmp writable: said" "$(run $OPEN "$P" expert)" "le bac à sable laisse écrire ailleurs"
+	forget
+	# an installed copy serves the projects the rules name, and no other
+	share=$T/home/.local/share/claude-toolbox/codex; rm -rf "$share"; real_start
+	c=$(run sh "$T/code/start.sh" --install | tail -1); cp "$T/start.fake" "$T/code/start.sh"
+	printf '{"projects":["/elsewhere"]}\n' > "$share/projects.json"
+	rm -f "$T/fake/launch.log"
+	has "a project the rules do not list: an agent opens nothing" "$(as chief "$P" sh "$c/open.sh" "$P" expert)" "n'est pas dans la liste des règles"
+	is "  no window" "$(launches)" 0
+	printf '{"projects":["%s"]}\n' "$P" > "$share/projects.json"
+	has "  (control) listed: opened" "$(as chief "$P" sh "$c/open.sh" "$P" expert)" "✓ expert est ouvert"
+	rm -rf "$share"
 }
 
 section_profile() {
@@ -248,6 +277,11 @@ section_guards() {
 	: > "$T/fake/logged-out"
 	has "not logged in" "$(run $OPEN "$P" expert)" "codex login"
 	rm "$T/fake/logged-out"
+	: > "$T/fake/broken"
+	r=$(run $OPEN "$P" expert)
+	has "a settings file Codex cannot read: what it says" "$r" "config.toml:29:5: string values must be quoted"
+	hasnt "  and not that you are not connected" "$r" "codex login"
+	rm "$T/fake/broken"
 	mkdir -p "$P/chief/.codex"; echo x > "$P/chief/.codex/config.toml"
 	has "a .codex/ that holds something below the root" "$(run $OPEN "$P" expert)" "chief/.codex n'est pas vide"
 	rm -r "$P/chief/.codex"
@@ -303,6 +337,29 @@ section_close() {
 	has "the leader closes what a chief opened" "$(as leader "$P" $CLOSE "$P" expert)" "✓ expert est fermé"
 	by_hand "$P/chief/expert"
 	has "a window opened by hand: never closed" "$(as leader "$P" $CLOSE "$P" expert)" "a été ouverte à la main"
+	for p in $HANDS; do kill "$p" 2>/dev/null; done; forget
+	rm -rf "$P/.comm/bridge" "$P/.comm/inbox/expert"
+	: > "$T/fake/no-turn"; as chief "$P" $OPEN "$P" expert >/dev/null
+	has "no row about a turn: not read as at rest" "$(as chief "$P" $CLOSE "$P" expert)" "ne dit que son tour est fini"
+	is "  it stays open" "$(ls "$T/run/claude-toolbox/codex-windows" | wc -l)" 1
+	forget
+	: > "$T/fake/no-file"; SEEN=600 as chief "$P" $OPEN "$P" expert >/dev/null
+	has "a conversation never seen: it stays" "$(as chief "$P" $CLOSE "$P" expert)" "Je n'ai pas vu la conversation"
+	forget
+	as chief "$P" $OPEN "$P" expert >/dev/null; e=$(pid_of expert)
+	second=$T/codex-home/sessions/rollout-x-9999-$e.jsonl
+	printf '{"type":"session_meta","payload":{"id":"9999-%s","thread_source":"user"}}\n{"type":"event_msg","payload":{"type":"task_complete"}}\n' "$e" > "$second"
+	has "another conversation with a file: it stays" "$(as chief "$P" $CLOSE "$P" expert)" "tient une autre conversation"
+	rm "$second"
+	s=$(ls "$T"/codex-home/sessions/*-0000-"$e".jsonl); mv "$s" "$T/session.keep"
+	has "the session file gone: it stays" "$(as chief "$P" $CLOSE "$P" expert)" "a disparu"
+	mv "$T/session.keep" "$s"
+	# a letter that lands while close is reading: the bridge's state is a pipe, so the letter comes after the first look, before the last
+	mkdir -p "$P/.comm/inbox/expert" "$P/.comm/bridge"; mkfifo "$P/.comm/bridge/expert.json"
+	(exec 3>"$P/.comm/bridge/expert.json"; echo '{}' > "$P/.comm/inbox/expert/2.json"; echo '{"out":[]}' >&3) & w=$!
+	has "mail that arrives meanwhile: it stays" "$(as chief "$P" timeout 20 $CLOSE "$P" expert)" "Une lettre vient d'arriver"
+	kill $w 2>/dev/null; wait $w 2>/dev/null; rm "$P/.comm/bridge/expert.json" "$P/.comm/inbox/expert/2.json"
+	has "  (control) without it: closed" "$(as chief "$P" $CLOSE "$P" expert)" "✓ expert est fermé"
 }
 
 section_leader() {
@@ -316,6 +373,7 @@ section_leader() {
 "
 	has "  signed as the leader" "$c" "env=CLAUDE_COMM_AGENT=leader"
 	has "  the team's flags" "$c" 'arg=project_root_markers=[".comm/config.json"]'
+	has "  no update question" "$(echo "$c" | tr '\n' ' ')" "arg=-c arg=check_for_update_on_startup=false"
 	has "  the bridges are started" "$(cat "$T/fake/start.log" 2>/dev/null)" "$P --all"
 	has "  rules that do not know their copy are said" "$r" "Les règles ne connaissent pas"
 	[ -d "$P/.codex" ] && [ -d "$P/.tmp" ] && pass || fail "  the folders made"
@@ -379,16 +437,31 @@ section_leader() {
 	kill "$p" 2>/dev/null; wait $one
 	forget
 	mkdir -p "$T/home/Dev/plain"
-	has "no bus: just the window" "$(L $LEADER plain)" "Leader Codex dans $T/home/Dev/plain"
+	rm -f "$T/fake/notify.log"
+	r=$(L $LEADER plain)
+	has "no bus: just the window" "$r" "Leader Codex dans $T/home/Dev/plain"
+	hasnt "  /tmp writable is what was asked of it: no alarm" "$r" "réglages demandés"
+	[ ! -e "$T/fake/notify.log" ] && pass || fail "  and no notice" "$(cat "$T/fake/notify.log")"
 	c=$(lastrun)
+	has "  no update question there either" "$(echo "$c" | tr '\n' ' ')" "arg=-c arg=check_for_update_on_startup=false"
 	hasnt "  no name on the bus" "$c" "CLAUDE_COMM_AGENT"
 	hasnt "  no marker" "$c" "project_root_markers"
 	is "  nothing made in the folder" "$(ls -A "$T/home/Dev/plain")" ""
 	is "  no bridge" "$(cat "$T/fake/start.log" 2>/dev/null)" ""
 	forget
 	sed -i 's/"\*":"codex"/"*":"claude"/' "$P/.comm/config.json"
-	has "a bus led by another program" "$(L $LEADER l)" "hors du bus"
+	r=$(L $LEADER l)
+	has "a bus led by another program" "$r" "hors du bus"
+	hasnt "  no false alarm" "$r" "réglages demandés"
 	has "  never signs as its leader" "$(lastrun)" "env=CLAUDE_COMM_AGENT=visiteur"
+	forget
+	sed -i 's/"\*":"claude"/"*":"x"/' "$P/.comm/config.json"
+	has "a program nobody can read: nothing opened" "$(L $LEADER l)" "est illisible : je ne sais pas qui dirige"
+	is "  no window" "$(lastrun)" ""
+	sed -i 's/"\*":"x"/"*":"codex"/' "$P/.comm/config.json"
+	printf '#!/bin/sh\necho "unit failed"\nexit 1\n' > "$T/code/start.sh"
+	has "a bridge that does not start: said" "$(L $LEADER l)" "Le transport du courrier n'a pas démarré : unit failed"
+	cp "$T/start.fake" "$T/code/start.sh"
 	unset FAKE_EXIT
 }
 
@@ -431,6 +504,8 @@ section_bus() {
 	refused "--root chosen by the window" "$(ask_in chief "$P" $BS claim take port --purpose p --root "$other"; echo "exit $?")" "--root n'est pas accepté"
 	refused "no name in the window" "$(run env TOOLBOX_ROOT="$P" $BS whoami; echo "exit $?")" "n'a pas de nom sur le bus"
 	refused "no project in the window" "$(run env CLAUDE_COMM_AGENT=chief $BS whoami; echo "exit $?")" "n'a pas de nom sur le bus"
+	refused "a plain codex in a chief's folder signs nothing" "$(cd "$P/chief" && run env CODEX_THREAD_ID=t $BS whoami; echo "exit $?")" "n'a pas de nom sur le bus"
+	is "  (control) the bus itself takes it for the chief" "$(cd "$P/chief" && run env CODEX_THREAD_ID=t $COMM whoami)" chief
 	refused "a name that is not on the roster" "$(ask_in nobody "$P" $BS whoami; echo "exit $?")" "n'est pas sur la liste du projet"
 	printf '{"projects":["%s"]}\n' "$other" > "$share/projects.json"
 	refused "a project the rules do not list" "$(ask_in chief "$P" $BS whoami; echo "exit $?")" "pas dans la liste des règles"
@@ -520,7 +595,17 @@ section_rules() {
 	has "  the bus and the claims by bus.sh" "$(echo "$r" | grep '^prefix_rule' | tr '\n' ' ')" '/bus.sh"'
 	has "  sh pinned to its paths" "$r" 'host_executable(name = "sh"'
 	has "--check before: something differs" "$(R node "$T/code/rules.mjs" --check r; echo "exit $?")" "exit 1"
-	[ -n "$CODEX_BENCH" ] || { rm -f "$T/bin/execpolicy"; return; }
+	# S1: the line of the page that takes the bridges away, run with the real start.sh and a false systemctl
+	if grep -q 'systemctl' "$INSTALLER"; then
+		H=$T/home; units=$H/.config/systemd/user; mkdir -p "$units"; printf '[Service]\nWorkingDirectory=%s\n' "$P" > "$units/codex-bridge-r-leader.service"
+		printf '#!/bin/sh\nexit 0\n' > "$T/bin/systemctl"; chmod +x "$T/bin/systemctl"
+		line=$(sed -n 's/^sh \(.*\)\/start\.sh <project> \(.*--stop\).*/\2/p' "$SRC/README.md")
+		has "the page has the line that stops the bridges" "$line" "--stop"
+		run sh "$T/code/start.sh" "$P" $line >/dev/null
+		[ ! -e "$units/codex-bridge-r-leader.service" ] && pass || fail "  the page's line takes the service away" "$line"
+		rm -f "$T/bin/systemctl"
+	else notplayed "the page's line that stops the bridges (no real start.sh here: TOOLBOX_START)"; fi
+	[ -n "$CODEX_BENCH" ] || { notplayed "the judged half of rules (CODEX_BENCH)"; return; }
 	rm "$T/bin/codex"; ln -s "$CODEX_BENCH/bin/codex" "$T/bin/codex"
 	has "written, and judged by the real Codex" "$(R node "$T/code/rules.mjs" r nobus)" "✓ Règles écrites et jugées par Codex"
 	has "  --check then: up to date" "$(R node "$T/code/rules.mjs" --check r nobus; echo "exit $?")" "à jour.
@@ -643,5 +728,5 @@ for s in $sections; do
 	: > "$T/codex-home/config.toml"; rm -rf "$T/home/Dev"/*
 	case $s in open | profile | guards | close | window | leader | bus | rules | bench) section_$s; forget ;; *) fail "no section $s" ;; esac
 done
-printf '%s ok, %s failed (%s)\n' "$ok" "$bad" "$sections"
+printf '%s ok, %s failed, %s not played (%s)\n' "$ok" "$bad" "$skipped" "$sections"
 [ "$bad" = 0 ]

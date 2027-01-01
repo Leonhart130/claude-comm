@@ -13,7 +13,9 @@ ln -sfn ~/.local/share/claude-toolbox/codex/current/leader.sh ~/.local/bin/leade
 
 The first command copies the programs where no window can write (`~/.local/share/claude-toolbox/codex/<print>/`, `current`
 pointing at it; the copy is the one `start.sh` makes) and writes `~/.codex/rules/toolbox.rules`. Run it again after an
-update (`leader` says so when the rules do not know the copy a letter will name); `--check` says what differs.
+update of these programs (`leader` says so when the rules do not know the copy a letter will name); `--check` says what differs.
+The windows never ask to update Codex. To update it on purpose: close them all, `codex update`, then `leader` again; all of this
+was checked on 0.180.0 only.
 In `.comm/config.json`: `"program": {"*": "codex"}`; optionally `"codex": {"*": {"model": "...", "effort": "..."}, "<agent>": {...}}`
 (without it, Codex's own defaults).
 
@@ -60,7 +62,7 @@ one that moved to another conversation (`/new`, `/clear`, `/resume`), and whatev
 
 ```sh
 rm ~/.codex/rules/toolbox.rules ~/.local/bin/leader ~/.codex/claude-comm-*review.config.toml
-sh ~/.local/share/claude-toolbox/codex/current/start.sh <project> --stop      # the bridges, for each project
+sh ~/.local/share/claude-toolbox/codex/current/start.sh <project> --all --stop  # the bridges, for each project; before the programs are removed
 rm -r ~/.local/share/claude-toolbox/codex ~/.local/state/claude-toolbox
 ```
 

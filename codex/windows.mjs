@@ -68,7 +68,12 @@ function codexBin() {
 	const bin = onPath("codex") || no("✗ Codex n'est pas installé (aucune commande « codex » trouvée).")
 	// From the home folder: Codex would read the settings of the folder it is called in, which a window can write.
 	const r = spawnSync(bin, ["login", "status"], { encoding: "utf8", timeout: 20_000, cwd: HOME })
-	if (r.status !== 0) no("✗ Codex n'est pas connecté à votre compte. Tapez : codex login")
+	if (r.status !== 0) {
+		const out = clean(`${r.stderr ?? ""} ${r.stdout ?? ""}`)
+		if (/Not logged in/.test(out)) no("✗ Codex n'est pas connecté à votre compte. Tapez : codex login")
+		// A settings file it cannot read, or no answer in 20 s: logging in repairs neither.
+		no(`✗ Codex n'a pas pu dire si vous êtes connecté. Il répond : ${out.slice(0, 400) || clean(r.error?.message ?? `rien (sortie ${r.status ?? r.signal})`)}. Rien n'est ouvert ; regardez ${join(CODEX_HOME, "config.toml")}.`)
+	}
 	return bin
 }
 /** The three things of config.toml that are read, and nothing else of it. */
@@ -158,7 +163,8 @@ function fromEnd(f, take) {
 	} finally { closeSync(fd) }
 }
 const TURN = { task_started: "busy", task_complete: "rest", turn_aborted: "rest" }
-const turnOf = (f) => fromEnd(f, (o) => o.type === "event_msg" && own(TURN, o.payload?.type) ? TURN[o.payload.type] : undefined) || "rest"
+/** "busy", "rest", or null when no row says: never read as at rest. */
+const turnOf = (f) => fromEnd(f, (o) => o.type === "event_msg" && own(TURN, o.payload?.type) ? TURN[o.payload.type] : undefined)
 const contextOf = (f) => fromEnd(f, (o) => o.type === "turn_context" ? o.payload : undefined)
 function meta(f) {
 	const fd = openSync(f, "r")
@@ -167,15 +173,15 @@ function meta(f) {
 		return JSON.parse(s.slice(0, s.indexOf("\n"))).payload || {}
 	} catch { return {} } finally { closeSync(fd) }
 }
-/** What is really in force against what was asked, in words; [] when all is as asked. */
-function differs(c, dir) {
+/** What is really in force against what was asked for that kind of window, in words; [] when all is as asked. A team's has no /tmp. */
+function differs(c, dir, team) {
 	if (!c) return ["je n'ai pas pu lire les réglages"]
 	const out = []
 	if (c.approval_policy !== "on-request") out.push(`les demandes d'autorisation sont en « ${c.approval_policy} » au lieu de « on-request »`)
 	if (c.approvals_reviewer !== "auto_review") out.push(`le relecteur est « ${c.approvals_reviewer ?? "vous"} » au lieu de « auto_review »`)
 	const p = c.permission_profile, w = (p?.file_system?.entries || []).filter((e) => e.access === "write")
 	if (p?.type !== "managed") out.push(`il n'y a pas de bac à sable (« ${p?.type ?? c.sandbox_policy?.type ?? "inconnu"} »)`)
-	else if (w.some((e) => e.path?.type === "path" ? e.path.path !== dir && !e.path.path.startsWith(dir + sep) : e.path?.value?.kind !== "tmpdir")) out.push("le bac à sable laisse écrire ailleurs que dans le dossier de l'agent")
+	else if (w.some((e) => e.path?.type === "path" ? e.path.path !== dir && !e.path.path.startsWith(dir + sep) : !(e.path?.value?.kind === "tmpdir" || (!team && e.path?.value?.kind === "slash_tmp")))) out.push("le bac à sable laisse écrire ailleurs que dans le dossier de l'agent")
 	if (p?.network && p.network !== "restricted") out.push("le réseau est ouvert dans le bac à sable")
 	return out
 }
@@ -384,7 +390,7 @@ async function open(project, agent, words) {
 	say(`✓ ${agent} est ouvert dans une fenêtre réduite (numéro ${window}, ${dir}).`)
 	if (cut.length) say(`  ⚠ Consigne coupée, Codex lit ${conf.max} octets en tout : ${cut.join(", ")}.`)
 	if (!e.thread) say("  ⚠ Sa conversation n'est pas encore visible (la fenêtre attend peut-être une réponse : regardez-la). Réglages non vérifiés, et close.sh ne la fermera pas.")
-	const d = e.thread ? differs(context, dir) : []
+	const d = e.thread ? differs(context, dir, true) : []
 	if (d.length) say(`  ⚠ Réglages différents de ceux demandés : ${d.join(" ; ")}.`)
 }
 
@@ -422,7 +428,9 @@ async function close(project, agent) {
 			continue
 		}
 		if (id !== e.thread && meta(f.f).thread_source !== "subagent") no(`✗ La fenêtre de ${agent} tient une autre conversation que celle qui a été ouverte : je ne ferme pas.`)
-		if (turnOf(f.f) === "busy") no(`✗ ${agent} travaille encore (son tour n'est pas fini) : il reste ouvert.`)
+		const turn = turnOf(f.f)
+		if (turn === "busy") no(`✗ ${agent} travaille encore (son tour n'est pas fini) : il reste ouvert.`)
+		if (turn !== "rest") no(`✗ Rien dans le fichier de la conversation de ${agent} ne dit que son tour est fini : je ne ferme pas.`)
 	}
 	if (mail()) no(`✗ Une lettre vient d'arriver pour ${agent} : il reste ouvert.`)
 	if (alive(e.pid, e.start)) process.kill(e.pid, "SIGTERM")
@@ -508,6 +516,8 @@ async function leader(args) {
 	}
 
 	flags ??= [...FLAGS, ...modelArgs(null)]
+	// No update question: Enter says yes to it, and what was checked was checked on this version.
+	flags.push("-c", "check_for_update_on_startup=false")
 	let first = []
 	if (resume) {
 		const id = readJson(kept(root))?.thread
@@ -530,7 +540,7 @@ async function leader(args) {
 			const c = !checked && contextOf(users[0].f)
 			if (!c) return
 			checked = true
-			const d = differs(c, root)
+			const d = differs(c, root, program === "codex")
 			if (!d.length) return
 			notice = `⚠ Le leader ne tourne pas avec les réglages demandés : ${d.join(" ; ")}.`
 			spawnSync("notify-send", ["Claude Toolbox", notice], { timeout: 5000 })
