@@ -107,21 +107,24 @@ export const record = (more) => (H, pid, tick) => put(H, `.claude/sessions/${pid
 export const busy = record({ status: "busy" }), idle = record({}), waiting = record({ status: "waiting", waitingFor: "permission prompt" })
 /** `loose`: a stand-in with no session above it at all - the judge itself may run under a real one. Its shell ends first,
  *  so the system adopts it; it ends by itself after a minute if the judge is cut. */
-function looseSession(D, cwd, env) {
+function looseSession(D, cwd, env, nested) {
 	const shell = join(dirname(D), "claude")
 	if (!existsSync(shell)) symlinkSync("/bin/sh", shell)
-	const pid = Number(spawnSync("/bin/sh", ["-c", '"$0" -c "sleep 60; :" claude </dev/null >/dev/null 2>&1 & echo $!', shell], { cwd, env, encoding: "utf8" }).stdout)
+	const one = '"$0" -c "sleep 60; :" claude </dev/null >/dev/null 2>&1 &'
+	// `nested`: a stand-in that starts another and waits for it; the second is the session asked about
+	const script = nested ? `"$0" -c '${one} echo $! $$; exec >/dev/null 2>&1; wait' "$0" </dev/null 2>/dev/null &` : `${one} echo $!`
+	const [pid, ...above] = String(spawnSync("/bin/sh", ["-c", script, shell], { cwd, env, encoding: "utf8" }).stdout).trim().split(" ").map(Number)
 	if (!pid) throw new Error("a stand-in session did not start")
 	for (let i = 0; i < 2000 && !readFileSync(`/proc/${pid}/cmdline`, "utf8").startsWith(shell); i++) spawnSync("/bin/sleep", ["0.005"])
-	return { pid, stdin: { destroy() {} }, kill: () => { try { process.kill(pid, "SIGKILL") } catch {} } }
+	return { pid, stdin: { destroy() {} }, kill: () => { for (const p of [pid, ...above]) try { process.kill(p, "SIGKILL") } catch {} } }
 }
-/** `{ in: folder, argv, argv0, env, record, loose }`: a dash that waits on its stdin, so nothing to kill but itself. */
+/** `{ in: folder, argv, argv0, env, record, loose, nested }`: a dash that waits on its stdin, so nothing to kill but itself. */
 export function startSessions(D, H, list = [], env) {
 	return list.map((s) => {
 		const e = { ...env, ...(s.env ?? {}) }
 		for (const [k, v] of Object.entries(e)) if (v === null) delete e[k]; else e[k] = v.replaceAll("$H", H).replaceAll("$D", D)
 		if (s.loose) {
-			const child = looseSession(D, join(D, s.in ?? "."), e)
+			const child = looseSession(D, join(D, s.in ?? "."), e, s.nested)
 			s.record?.(H, child.pid, tickOf(child.pid))
 			return child
 		}
@@ -138,7 +141,8 @@ export const stop = (children) => { for (const c of children) { c.stdin.destroy(
 /** A step: [args] from the root, or { args, in, env, stdin, pipe, do }. Also:
  *    probe: "<function>", lines: [[argument, ...], ...]   one call a line of the tool's export, Node's and the program's
  *    under: n, record: {...}   run under n stand-in sessions, each with this record (without `record`, none)
- *    then: [[args], ...]       more commands of the tool that the same session runs after this one
+ *    then: [[args], ...]       more commands of the tool that the same session runs after this one; a text is a shell line
+ *    gone: true                the command runs in a folder that was removed under it
  *    person: true              run with no session above it at all (its parent is gone before it starts); with `under`,
  *                              none above the stand-ins
  *  In args, stdin, lines and env: $D the project, $H the home, $P0 $T0 a stand-in session's pid and start tick, $BOOT. */
@@ -170,7 +174,9 @@ const PERSON = `exec 3<&0
 function wrapped(k, s, command) {
 	// `then`: more commands the same session runs after the first, each exit said between them
 	const quoted = (v) => `'${v.replaceAll("'", `'\\''`)}'`
-	const argv = s.then ? ["/bin/sh", "-c", [command, ...s.then].map((a) => a.map(quoted).join(" ")).join('\necho "exit $?"\n')] : command
+	// `gone`: a folder is made, entered and removed, then the command takes the shell's place in it
+	const typed = s.gone ? ["/bin/sh", "-c", 'mkdir "$PWD/gone" && cd "$PWD/gone" && rmdir "$PWD" && exec "$@"', "gone", ...command] : command
+	const argv = s.then ? ["/bin/sh", "-c", [typed, ...s.then].map((a) => typeof a === "string" ? a : a.map(quoted).join(" ")).join('\necho "exit $?"\n')] : typed
 	const outer = (all) => s.person ? ["/bin/sh", ["-c", PERSON, join(k.T, "status"), ...all]] : [all[0], all.slice(1)]
 	if (!s.under) return outer(argv)
 	const shell = join(k.T, "claude")
@@ -267,7 +273,7 @@ export function play(k, sc, side) {
 				r = spawnSync("/bin/sh", ["-c", s.wrap ?? '{ "$@"; echo $? > "$0"; } | head -c 1', file, program, ...first, ...args], opts)
 				if (existsSync(file)) status = readFileSync(file, "utf8").trim()
 			} else {
-				const whole = s.then && { ...s, then: s.then.map((more) => [program, ...first, ...more.map(here)]) }
+				const whole = s.then && { ...s, then: s.then.map((more) => typeof more === "string" ? here(more) : [program, ...first, ...more.map(here)]) }
 				const [wrapper, rest] = wrapped(k, whole || s, [program, ...first, ...args])
 				rmSync(join(k.T, "status"), { force: true })
 				r = spawnSync(wrapper, rest, opts)
@@ -397,7 +403,10 @@ function kit() {
 }
 const nodeSide = (tool) => ({ cmd: [process.execPath, join(PKG, "bin", tool.script)], probe: [process.execPath, join(PKG, "test", "port", "probe.mjs"), tool.script], env: {}, node: true })
 const portSide = (tool, bin, testbin = testBuild()) => ({ cmd: [bin, tool.word], probe: [testbin, tool.word, "probe"], env: { TOOLBOX_BIN: join(PKG, "bin") }, port: true })
-export const testBuild = () => binaryIn(CRATE, "target/standin")
+let standinSaid
+/** `--standin <path>`: the build every probe step and stand-in scenario plays. */
+export const useStandin = (path) => { standinSaid = path }
+export const testBuild = () => standinSaid ?? binaryIn(CRATE, "target/standin")
 export const probes = (list) => list.some((sc) => (sc.steps ?? []).some((s) => s.probe))
 /** What a scenario is named for, read in what Node printed: two programs that agree on another refusal prove nothing. */
 function unshown(sc, node) {
@@ -542,8 +551,12 @@ export function playChecks(bin, tool) {
 			// `probe`: the check plays the test build, which alone has the verb
 			const real = check.probe ? testBuild() : bin
 			const faults = playCheck(real, check), p = join(k.T, "control")
-			writeFileSync(p, `#!/bin/sh\nREAL='${real}'\n${check.control}\n`, { mode: 0o755 })
-			return { name: check.name, faults, armed: playCheck(p, check).length > 0 }
+			// one control or several: each must be found
+			const armed = [check.control].flat().every((body) => {
+				writeFileSync(p, `#!/bin/sh\nREAL='${real}'\n${body}\n`, { mode: 0o755 })
+				return playCheck(p, check).length > 0
+			})
+			return { name: check.name, faults, armed }
 		} finally { k.close() }
 	})
 }
@@ -613,6 +626,9 @@ const ALSO = [
 	/[/%]=?(?!\s*=?\s*[1-9][0-9_]*(\.[0-9]+)?(e[0-9]+)?(_?[iuf](8|16|32|64|128|size))?(?![\w.]))/,
 	/\.(chunks|chunks_exact|chunks_mut|rchunks|windows|step_by)\((?!\s*[1-9][0-9_]*\s*\))/,
 ]
+/** `thread::spawn` panics where no thread can be made; `Builder::spawn` says so. Not looked for in the files another piece
+ *  owns and changes itself: P4's procs.rs, P2's ours.rs until the join. */
+const SPAWNS = /thread::spawn\b/, OWNED_ELSEWHERE = new Set(["src/procs.rs", "src/ours.rs"])
 const badClamp = (line) => [...line.matchAll(/\.clamp\(([^()]*(?:\([^()]*\))?[^()]*)\)/g)].some(([, args]) => { const n = args.split(",").map((a) => Number(a.trim().replaceAll("_", ""))); return n.length !== 2 || !(n[0] <= n[1]) })
 export function sourceFaults(files) {
 	const rs = Object.entries(files).filter(([f]) => f.endsWith(".rs"))
@@ -624,7 +640,7 @@ export function sourceFaults(files) {
 		// `panic = "abort"` cannot be caught: nothing that can fail outside tests
 		...rs.filter(([f]) => f !== "src/tests.rs").flatMap(([f, t]) => { const raw = t.split("\n"); return code(t).split("\n").flatMap((l, i) => {
 			const line = l.replace(/debug_assert(_eq|_ne)?!/g, ""), excused = /\/\/ no panic: \S/.test(raw[i])
-			return PANICS.test(line) || (!excused && (ALSO.some((re) => re.test(line)) || badClamp(line))) ? [`what can panic in ${f}:${i + 1}: ${l.trim().slice(0, 80)}`] : []
+			return PANICS.test(line) || (!excused && (ALSO.some((re) => re.test(line)) || badClamp(line) || (!OWNED_ELSEWHERE.has(f) && SPAWNS.test(line)))) ? [`what can panic in ${f}:${i + 1}: ${l.trim().slice(0, 80)}`] : []
 		}) }),
 		...rs.flatMap(([f, t]) => ["unsafe", "extern"].filter((w) => new RegExp(`\\b${w}\\b`).test(code(t).replace(/forbid\(unsafe_code\)/g, ""))).map((w) => `${f} holds "${w}"`)),
 		...rs.filter(([, t]) => Buffer.byteLength(t) > 58_000).map(([f, t]) => `${f} is ${Buffer.byteLength(t)} B, over one Read (58 000 B)`),
@@ -645,6 +661,7 @@ export function sourceControls(files = crate()) {
 			["a division by a value", "fn f(a: u8, b: u8) -> u8 { a / b }"], ["a remainder by zero", "fn f(a: u8) -> u8 { a % 0 }"], ["a clamp the wrong way round", "fn f(a: u8) -> u8 { a.clamp(5, 1) }"],
 			["chunks of none", "fn f(a: &[u8]) { for _ in a.chunks(0) {} }"], ["a step of none", "fn f() { for _ in (0..9).step_by(0) {} }"], ["an abort", "fn f() { std::process::abort() }"],
 			["a panic behind a string that holds //", 'fn f(v: Option<u8>) -> u8 { let _ = "a//b"; v.unwrap() }'],
+			["a thread that cannot be refused", "fn f() { std::thread::spawn(|| {}); }"],
 		].map(([what, line]) => [what, plant("src/paths.rs", line), /what can panic in src\/paths\.rs/]),
 		["a second package", sourceFaults({ ...files, "Cargo.lock": `${files["Cargo.lock"]}\n[[package]]\n` }), /2 packages/],
 	].map(([name, faults, red]) => ({ name, ok: faults.some((f) => red.test(f)) }))

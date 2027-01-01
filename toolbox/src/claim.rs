@@ -24,7 +24,8 @@ fn plain(r: &[u16], also: &[u8]) -> bool {
 }
 
 pub fn claims_dir(root: &[u16]) -> Js {
-    paths::join(&[&config::resolve(&[root]), &text::j(".comm"), &text::j("claims")])
+    // `root` is resolved by whoever hands it over, so joining is resolving it
+    paths::join(&[root, &text::j(".comm"), &text::j("claims")])
 }
 
 pub fn claim_path(root: &[u16], resource: &[u16]) -> Option<Js> {
@@ -200,7 +201,7 @@ impl Call<'_> {
 }
 
 fn here() -> Result<Js, Die> {
-    config::cwd().ok_or_else(|| Die(text::j("ENOENT: uv_cwd"), 1))
+    config::cwd().ok_or_else(|| Die(text::j(config::GONE), 1))
 }
 
 fn command(argv: &[Js], out: &mut Out) -> Result<i32, Die> {
@@ -208,10 +209,10 @@ fn command(argv: &[Js], out: &mut Out) -> Result<i32, Die> {
     // the project is the one above `--root` or above this folder, never the folder itself
     let flag = call.opt("--root")?.filter(|v| !v.is_empty());
     let start = match flag {
-        Some(f) => config::resolve(&[f]),
+        Some(f) => config::resolve(&[f]).map_err(|e| Die(e.msg, 1))?,
         None => here()?,
     };
-    let root = config::find_root(&start).or_else(|| flag.map(|f| config::resolve(&[f])));
+    let root = config::find_root(&start).or_else(|| flag.map(|_| start.clone()));
     let verb = call.positional(0).cloned().unwrap_or_default();
     let required = || match &root {
         Some(r) => Ok(r.clone()),
@@ -232,19 +233,23 @@ fn own_pid() -> f64 {
     f64::from(std::process::id())
 }
 
-/// Is this claim held by this SESSION, not this command?
+/// Is this claim held by this SESSION, not this command? `===`: a pid written as a text or a list is nobody's.
 fn is_mine(c: &Claim) -> bool {
-    let Some(pid) = c.field("pid").and_then(Value::number) else { return false };
+    let Some(&Value::Num(pid)) = c.field("pid") else { return false };
     let session = registry::own_session();
     pid == own_pid() || (session != 0.0 && pid == session)
 }
 
-/// The name the bus gives this folder: `comm whoami`, asked once. None where it would not answer a name.
-fn bus_name() -> Option<Js> {
-    let at = config::cwd()?;
-    let root = config::find_root(&at)?;
+/// The name the bus gives this folder: `comm whoami`, asked once. None where it would not answer a name; where the folder
+/// is gone, the tool stops here, as Node does on `process.cwd()`.
+fn bus_name() -> Result<Option<Js>, Die> {
+    Ok(name_of(&here()?))
+}
+
+fn name_of(at: &[u16]) -> Option<Js> {
+    let root = config::find_root(at)?;
     let cfg = config::load(&root).ok()?;
-    let name = config::whoami(&root, &cfg, &at, config::declared_agent().as_deref())?;
+    let name = config::whoami(&root, &cfg, at, config::declared_agent().as_deref())?;
     let name = text::trim(&text::j(&text::lossy(&name)));
     plain(&name, b"._-").then_some(name)
 }
@@ -274,7 +279,7 @@ fn take(call: &Call, root: &[u16], out: &mut Out) -> Result<i32, Die> {
     let force = call.has("--force");
     if cur.state == "held" && !is_mine(&cur) && !force {
         // the refusal names who was refused, not only who holds it
-        let asker = bus_name().unwrap_or_else(|| text::j("unnamed"));
+        let asker = bus_name()?.unwrap_or_else(|| text::j("unnamed"));
         out.line(&cat!["HELD by ", describe(&cur)?, " - you are asking as \"", asker, "\"\n  nothing has been changed. This is advice, not a lock: --force takes it over and says so."]);
         return Ok(EX_HELD);
     }
@@ -314,7 +319,7 @@ fn take(call: &Call, root: &[u16], out: &mut Out) -> Result<i32, Die> {
     }
     let declared = call.opt("--agent")?.filter(|v| !v.is_empty()).cloned();
     let from_env = config::declared_agent();
-    let asked = bus_name();
+    let asked = bus_name()?;
     if let (Some(d), Some(a)) = (&declared, &asked) {
         if d != a {
             return Err(die(cat!["--agent ", json::quote(d), ", but the bus says this directory is ", json::quote(a), " — a claim's name is asked, never typed"]));

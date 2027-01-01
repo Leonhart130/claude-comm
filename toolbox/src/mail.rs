@@ -226,6 +226,6 @@ pub fn ref_for_recipient(root: &[u16], cfg: &Config, msg: &Obj) -> Option<Js> {
     let to = msg.at("to").and_then(Value::str);
     let dot = text::j(".");
     let recv = to.and_then(|to| cfg.dir_of(to)).unwrap_or(&dot);
-    let rel = paths::relative(&config::resolve(&[root, recv]), &config::resolve(&[root, ref_path]));
+    let rel = paths::relative(&paths::resolve(root, &[recv]), &paths::resolve(root, &[ref_path]));
     Some(if rel.is_empty() { ref_path.clone() } else { rel })
 }

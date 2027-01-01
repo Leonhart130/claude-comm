@@ -51,6 +51,7 @@ const SCENARIOS = [
 	S("a bad call", { steps: [["--nope"], ["--agent", "app", "--x"], ["--x", "--agent"], ["--agent"], ["--agent", ""], ["--agent", "--agent"], ["--agent", "--nope"], ["--"]] }),
 	S("no project above", { steps: [{ args: [], in: ".." }, { args: ask, in: ".." }] }),
 	S("the config is broken", { config: "{nope", steps: [[], ask] }),
+	S("in a folder that was removed", { config: relay({ file: "only.md" }), steps: [{ args: ask, gone: true }, { args: [], gone: true }, { args: ask, env: { CLAUDE_COMM_AGENT: "app" }, gone: true }, ask, { args: [], in: "app" }], shows: [/uv_cwd/, /only\.md is there/] }),
 	S("who the session is", { config: relay({ file: "only.md" }), steps: [
 		{ args: [], in: "app" }, { args: ["extra", "words"], in: "app" }, [], { args: [], in: "web" }, { args: [], in: "nobody/here" },
 		{ args: [], env: { CLAUDE_COMM_AGENT: "app" } }, { args: [], env: { CLAUDE_COMM_AGENT: "ghost" } }, { args: [], env: { CLAUDE_COMM_AGENT: "  " }, in: "app" },
@@ -86,6 +87,11 @@ const SCENARIOS = [
 		...fake("printf ' M a\\n M b\\n?? c\\n M d\\n'"), ...fake("printf '  -5  \\n'"), ...fake("printf '1e12\\n'")] }),
 	S("git that is not executable", { config: relay({ file: "n.md", committed: 30 }), files: { "app/n.md": NOTES, "bin/git": { mode: 0o644, content: "x" } }, steps: [{ args: ask, env: { PATH: "$D/bin" } }] }),
 	S("git that never ends", { config: relay({ file: "n.md", committed: 30 }), files: { "app/n.md": NOTES }, steps: fake("exec sleep 60") }),
+	// git ends by itself, and something it started holds its pipes past the 10 s limit: Node keeps what it read and judges
+	// the status. Each takes 10 s a side; the control holds them 3 s.
+	...[["clean", { clean: ["notes"] }, "echo ' M notes/x'", 0, /uncommitted: M notes\/x/], ["committed", { committed: 30 }, "date +%s", 0, /committed 0 min ago/],
+		["a complaint", { committed: 30 }, "echo why >&2", 3, /git log failed: why/]].flatMap(([name, more, says, code, shows]) => [13, 3].map((held) =>
+		S(`git whose child holds its pipes ${held} s, ${name}`, { config: relay({ file: "n.md", ...more }), files: { "app/n.md": NOTES }, steps: fake(`${says}; sleep ${held} & exit ${code}`), shows: [shows] }))),
 	S("the declaration, by probe", { steps: [probe("declared", [{}, { relay: 1 }, { relay: "x" }, { relay: [1, { handoff: 2 }] }, { relay: { app: { handoff: null } } }, { relay: { app: { handoff: [1] } } }, { relay: { app: [] } }, { relay: {} }]
 		.flatMap((more) => ["app", "0", "1", "constructor", "length"].map((a) => [{ agents: AGENTS, ...more }, a])))] }),
 	S("the checks, by probe", { files: { "app/n.md": NOTES }, steps: [{ do: (D) => utimesSync(join(D, "app", "n.md"), PAST, PAST) },

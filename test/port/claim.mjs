@@ -19,6 +19,8 @@ const person = (args, more = {}) => ({ args, person: true, ...more })
 const nested = (dir, args) => ({ args, in: dir, under: 2, person: true })
 
 const AT = "2026-05-28T10:00:00.000Z"
+/** A shell line of a session: the pids of the records written between quotes. */
+const UNQUOTE = `sed -i 's/"pid":\\([0-9]*\\)/"pid":"\\1"/' "$D"/.comm/claims/*.json`
 const rec = (more = {}) => ({ v: 1, at: AT, resource: "port:1", by: "web", by_source: "bus", pid: 999999999, start: 1, boot: "x", holder: "session", purpose: "the api", ...more })
 const claims = (name, v) => `.comm/claims/${name}.json`
 /** Records whose holder is a stand-in session of the scenario, or dead, or of no boot: written with this boot's id. */
@@ -33,6 +35,8 @@ const STATES = [
 	["port:1", { live: 0 }], ["port:2", { now: true }], ["port:3", { now: true, holder: "self" }], ["port:4", {}], ["port:5", { start: undefined }], ["port:6", { boot: undefined }], ["port:7", { pid: "x" }],
 	["port:8", { live: 0, by: "app", by_source: "env" }], ["port:9", { live: 0, by_source: "refused-by-bus", purpose: "a \"quote\" é\u2028", at: "" }], ["db.a", { live: 0, by: "", by_source: "", purpose: "", at: 0 }],
 	["db.b", { live: 0, by: 5, by_source: 7, purpose: [1], at: {} }], ["db.c", { live: 0, by: {}, pid: undefined }], ["db.d", { pid: 0 }], ["db.e", { pid: -3 }], ["db.f", { pid: null }],
+	// a live pid that is not the holder: used again (another start), or from another boot
+	["db.g", { live: 0, start: 1 }], ["db.h", { live: 0, boot: "x" }],
 ]
 const BAD = { "corrupt.a": "{", "corrupt.b": "null", "corrupt.c": "[]", "corrupt.d": "{\"v\":2}", "corrupt.e": "\"s\"", "corrupt.f": "{\"v\":\"1\"}", "corrupt.g": "" }
 const badFiles = Object.fromEntries(Object.entries(BAD).map(([n, t]) => [claims(n), t]))
@@ -47,6 +51,12 @@ const SCENARIOS = [
 	claim("a flag with no value", { steps: [["--root"], ["list", "--root", "--json"], ["take", "a", "--purpose"], ["take", "a", "--purpose", "--quiet"], ["take", "a", "--purpose", "x", "--pid"], ["take", "a", "--purpose", "x", "--agent", "--force"], ["take", "a", "--purpose", ""], ["take", "a", "--purpose", "x", "--pid", ""], ["--root", "", "list"]] }),
 	claim("no project above", { steps: [{ args: ["list"], in: ".." }, { args: take("a"), in: ".." }, { args: ["release", "a"], in: ".." }, { args: ["nothing"], in: ".." }, { args: ["list", "--root", ""], in: ".." }], shows: [/no project at or above/] }),
 	claim("another project, by --root", { steps: [{ args: ["list", "--root", "p"], in: ".." }, { args: ["list", "--root", "$D/app"], in: ".." }, person(["list", "--root", "$H/none"]), person(take("a", "--root", "$H/none")), person(["list", "--root", "$H/none"]), person(["list", "--json", "--root", "$H/none/../none"]), person(["release", "a", "--root", "$H/none"])], shows: [/claimed a ->/] }),
+	// K0: a relative --root looks nowhere; with an absolute one `take` stops where it asks the bus, and writes nothing
+	claim("in a folder that was removed, a relative root", { steps: [...[take("port:1", "--root", "app"), ["list", "--root", "app"], ["release", "port:1", "--root", "app"], ["list"], take("port:2")].map((a) => as(".", a, { gone: true })), as(".", take("port:3", "--root", "app")), person(["list", "--root", "app"])], shows: [/uv_cwd/, /claimed port:3/] }),
+	claim("in a folder that was removed, an absolute root", { files: { ".comm/claims/.k": "" }, sessions: ONE, steps: [holders([["port:2", { live: 0 }]]), ...[take("port:1", "--root", "$D"), take("port:2", "--root", "$D"), ["list", "--root", "$D"], ["release", "port:3", "--root", "$D"]].map((a) => as(".", a, { gone: true })), as(".", take("port:4", "--root", "$D")), person(["list"])], shows: [/uv_cwd/, /claimed port:4/] }),
+	// K1: a record whose pid is a text is another's, whoever the number is; the record left as it was is mine
+	claim("a pid written as a text", { steps: [as("app", take("port:1"), { then: [UNQUOTE, take("port:1")] }), as("app", take("port:2"), { then: [UNQUOTE, ["release", "port:2"]] }),
+		as("app", take("port:3"), { then: [take("port:3"), ["release", "port:3"]] })], shows: [/HELD by app/, /is held by app/, /released port:3/] }),
 	claim("no verb", { steps: [[], ["x"], ["--root", "app"], ["--force"], ["--root", "list", "take"], ["--root=x", "list"], ["--json", "list"]] }),
 	claim("take refused", { steps: [["take"], ["take", ""], ...["..", "a..b", "a/b", ":a", ".a", "-", "a b", "é", "n".repeat(65), "a\"b\\c\u0001"].map((r) => ["take", r, "--purpose", "x"]), ["take", "a"]], shows: [/a resource name must match/, /needs --purpose/] }),
 	claim("release refused", { steps: [["release"], ["release", ""], ["release", ".."], ["release", "a/b"], ["release", "n".repeat(65)], ["release", "free"]], shows: [/release needs a resource name/, /was not claimed/] }),
@@ -118,7 +128,8 @@ const MIXED = {
 		const node = `'${process.execPath}' '${join(PKG, "bin", "claim.mjs")}'`, port = `'${bin}' claim`
 		return [...both(k, node, port).map((f) => `Node first: ${f}`), ...both(k, port, node).map((f) => `the program first: ${f}`)]
 	},
-	control: '"$REAL" "$@" | sed "s/HELD by/HELD/"',
+	// the second forces: the program would take what Node holds, and only a check that looks at the refusal sees it
+	control: ['"$REAL" "$@" | sed "s/HELD by/HELD/"', 'exec "$REAL" "$@" --force'],
 }
 
 // ── the random mix ───────────────────────────────────────────────────────────────────────────────────────────────────

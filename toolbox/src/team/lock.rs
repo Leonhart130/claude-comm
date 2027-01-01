@@ -146,6 +146,7 @@ impl Me {
 
 /// A lock this process holds: released when it is dropped, if it is still this process's.
 #[derive(Debug)]
+#[must_use = "dropped at once, the lock is let go before the work"]
 pub struct Lock {
     path: Js,
     me: Me,
@@ -160,6 +161,7 @@ impl Drop for Lock {
 }
 
 #[derive(Debug)]
+#[must_use = "dropped at once, the lock is let go before the work"]
 pub enum Taken {
     Held(Lock),
     /// the parent holds it and lends it

@@ -1,6 +1,6 @@
 //! The bus (`bin/comm.mjs`): a message carries a pointer, never content. Every hook path exits 0 on internal error.
 
-use crate::config::{self, Config};
+use crate::config::{self, Config, GONE};
 use crate::host::{self, Field, Host, Words};
 use crate::json::{self, Obj, Value};
 use crate::mail::{self, Message, MAX_NOTE, MAX_REF, MAX_RENDER, STOP_CHAIN};
@@ -123,7 +123,7 @@ fn where_it_is(root: &[u16], cfg: &Config, from: &[u16], to: &[u16], typed: &[u1
         if seen.contains(&rel) || text::starts_with(&rel, "..") || paths::is_absolute(&rel) || !files::exists(&paths::join(&[root, &rel])) {
             continue;
         }
-        let from_base = paths::relative(&config::resolve(&[root, &base.dir]), &config::resolve(&[&paths::join(&[root, &rel])]));
+        let from_base = paths::relative(&config::resolve(&[root, &base.dir])?, &config::resolve(&[&paths::join(&[root, &rel])])?);
         "  found at ".put(&mut hits);
         cat![label, ": pass  --ref ", from_base, "\n"].put(&mut hits);
         seen.push(rel);
@@ -145,8 +145,8 @@ fn resolve_ref(root: &[u16], cfg: &Config, from: &[u16], to: &[u16], typed: Opti
         return Err(Fail::new(cat!["--ref must be relative to the subject repo, not absolute: ", typed]));
     }
     let dir = ref_base(cfg, from, to)?.dir;
-    let abs = config::resolve(&[root, &dir, typed]);
-    let base = config::resolve(&[root]);
+    let abs = config::resolve(&[root, &dir, typed])?;
+    let base = config::resolve(&[root])?;
     if abs != base && !abs.starts_with(&cat![base, "/"]) {
         return Err(Fail::new(cat!["--ref escapes the project root and was refused: ", typed, "\n", base_note(&ref_base(cfg, from, to)?)]));
     }
@@ -519,7 +519,7 @@ fn untold_relay(root: &[u16], me: &[u16], transcript: Option<&Value>, words: &Wo
 }
 
 fn unread_mark(root: &[u16], anchor: &[u16]) -> Option<Js> {
-    let rel = paths::relative(&config::resolve(&[root]), &config::resolve(&[anchor]));
+    let rel = paths::relative(&config::resolve(&[root]).ok()?, &config::resolve(&[anchor]).ok()?);
     let name = cat!["unread-", text::encode_uri_component(&rel)?];
     Some(paths::join(&[root, &text::j(".comm"), &name]))
 }
@@ -1087,10 +1087,6 @@ fn gather(g: &Value, kind: &[u16]) -> Js {
         _ => text::j("at"),
     }
 }
-
-/// What is true of every verb that needs the folder when it was removed under the session: Node's own words. Never "no bus
-/// here", which followed would make a second one.
-const GONE: &str = "ENOENT: process.cwd failed with error no such file or directory, the current working directory was likely removed without changing the working directory, uv_cwd";
 
 /// `toolbox comm <args>`: the exit code.
 pub fn run(args: &[Js], out: &mut Out) -> i32 {

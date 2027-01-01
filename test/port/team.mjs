@@ -108,6 +108,9 @@ const SCENARIOS = [
 	team("no teams", { config: { leader: "leader", agents: AGENTS }, steps: ROLES.slice(0, 4).concat([person("--board")]) }),
 	team("a leader that is no agent", { config: cfg({ leader: 5 }), steps: ROLES.slice(0, 2) }),
 	team("the config's faults are said", { config: cfg({ box: 1, "T=tok": 1 }), steps: [[], { args: [], in: "app" }, { args: [], in: "nobody" }] }),
+	// S1: nothing is looked for under "/"; an absolute --agent-root needs no folder, as in Node
+	team("in a folder that was removed", { files: asked("app"), steps: [...[[], ["--agent-root", "app"], ["--board"], W("web"), ["--agent-root", "app", "--board"], ["--agent-root", "$D/web"]].map((a) => ({ ...as(".", ...a), gone: true })), as(".", "--agent-root", "app"), as("app", "--board"), as("app", ...W("web"))],
+		shows: [/uv_cwd/, /You work for/, /withdrew its request/] }),
 	team("no project", { steps: [{ args: [], in: ".." }, { args: ["--board"], in: ".." }, { args: W("web"), in: ".." }, ["--agent-root", "/"], ["--board", "--agent-root", "/"], ["--withdraw", "web", "--agent-root", "/"]] }),
 	team("the config is broken", { config: "{no", steps: [[], ["--board"], W("web")] }),
 	team("a withdrawal, half said", { steps: [["--withdraw"], ["--withdraw", "--board"], ["--withdraw", ""], ["--board", "--withdraw"]] }),
@@ -129,14 +132,26 @@ const SCENARIOS = [
 	team("the board, its mark cannot be written", { files: { ".comm/board": "x" }, steps: [person("--board")] }),
 	team("a message that is no file", { files: { ".comm/inbox/db/link.json": { link: "../../log.jsonl" }, ".comm/inbox/db/dir.json": { dir: true }, ".comm/log.jsonl": LOG }, steps: [person("--board")] }),
 	team("a name that cannot be said, in a team", { config: cfg({ teams: { app: [{ toString: 1 }] } }), steps: [[], { args: [], in: "app" }, person("--board")] }),
-	team("the board, a torn box", { files: { ".comm/inbox/app/bad.json": "{" }, steps: [person("--board")] }),
+	// C2: a time JavaScript cannot read is replaced by the delivery's; one it can read is older than the mark, and is not shown
+	...[["a time with a colon too many", "005:", /done 03-01 10:00 → leader: r/], ["the same time without it", "", /since your last look/]].map(([name, more, shows]) =>
+		team(`the board, ${name}`, { config: { leader: "leader", agents: { leader: ".", web: "web" } }, files: { ".comm/board/a": "2026-02-01T00:00Z", ".comm/log.jsonl": row({ id: "a", to: "leader", ts: `2025-01-01 01:02:03:004:${more}`, delivered: "2026-03-01T10:00Z", refPath: undefined, ref: "r" }) }, steps: [probe("board", [["$D", { leader: "leader", agents: { leader: ".", web: "web" } }, "a", { now: Date.parse("2026-03-02T00:00Z") }]], { person: true })], shows: [shows] }))),
+	// N7: every shape a hand can write in a mark's or a request's file, read as Node's `new Date` reads it, in two zones
+	...["UTC", "Asia/Kolkata"].map((TZ) => team(`the board, times of every shape, in ${TZ}`, { env: { TZ }, files: {
+		".comm/board/a_person_at_a_shell": "2026/05/28",
+		...Object.fromEntries(["1", "0", "2026", "2026-05", "2026-05-28", "May 28 2026", "28 May 2026 10:00 UTC", "+002026-05-28T10:00:00Z", "2026/05/28", "Thu, 28 May 2026 10:00:00 GMT", "t2026-05-28t10:00:00z", "2099-01-01"]
+			.map((v, i) => [`.comm/asked/${["web", "doc", "db"][i % 3]}/${["leader", "app", "web", "db", "doc"].filter((a) => a !== ["web", "doc", "db"][i % 3])[Math.floor(i / 3)]}`, i === 10 ? "2026-05-28t10:00:00z" : v])),
+	}, steps: [person("--board")], shows: [/since your last look, 05-28/] })),
+	// a box of no agent: nothing sets the torn file aside before the board reads it, and a good report is behind it
+	team("the board, a torn box", { files: { ".comm/inbox/zz/bad.json": "{", ".comm/inbox/zz/ok.json": report({ id: "z" }) }, steps: [person("--board")], shows: [/done [0-9: -]+ → app: web\/R\.md/] }),
 	team("the role, by probe", { steps: [probe("roleOf", JUDGE_CONFIGS.concat(TEAM_SHAPES.map((t) => cfg({ teams: t })), [cfg({ teams: { app: [{ toString: 1 }] } })]).flatMap((c) => ["leader", "app", "web", "db", "doc", "ghost", "", "5"].map((a) => [c, a])))] }),
 	team("who may, by probe", { steps: [probe("judge", JUDGE_CONFIGS.flatMap((c) => callers.flatMap((k) => ["web", "doc", "leader", "ghost"].map((a) => [c, k, a])))), { ...probe("judge", [[CFG, { session: true, pid: 5, agent: "doc", nested: 0 }, "web"]]), in: "app" }, probe("withdrawCmd", [["web"], ["a b"]]), probe("callerOf", [[null], [{ agents: {} }], [{ agents: { app: { pids: [] } } }]], { person: true }), probe("callerOf", [[null], [{ agents: {} }]], { under: 1, person: true })] }),
 	team("a request opened, by probe", { files: { ".comm/asked/doc": "x" }, steps: [probe("openRequest", [["$D", CFG, "web", "app"], ["$D", CFG, "web", "leader"], ["$D", CFG, "app", "web"], ["$D", CFG, "doc", "db"], ["$D", cfg({ teams: undefined }), "web", "leader"], ["$D", CFG, "web", ""]])] }),
 	team("a withdrawal, by probe", { files: { ...asked("app"), ...asked("db") }, steps: [probe("withdraw", [...callers.map((k) => ["$D", CFG, k, "web", { now: 0 }]), ["$D", CFG, callers[3], "web", { now: 1_000_000_000_000 }], ["$D", CFG, callers[2], "ghost", { now: 0 }]])] }),
 	team("the turns, by probe", { sessions: [...CAP_SESSIONS, { in: "web", record: busy, env: { HOME: null } }, { in: "web", env: { HOME: "", CLAUDE_CONFIG_DIR: "$H/.claude" }, record: idle }, { in: "web", record: record({ procStart: "1" }) }, { in: "web", record: record({ status: "idle", statusUpdatedAt: 0 }) }, { in: "web", argv0: "sh", record: busy }], steps: [probe("turnNow", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => [`$P${i}`]).concat([[999999999], [1]]))] }),
 	team("the caps, by probe", { sessions: CAP_SESSIONS, steps: [probe("capsCheck", CAPS.map((caps) => [cfg({ caps }), PIDS]).concat([[cfg({ caps: { working: 1, windows: 1 } }), { agents: {} }]]))] }),
-	team("the caps, sessions another started", { sessions: [{ in: "app", record: busy }], steps: [probe("capsCheck", [[cfg({ caps: { windows: 1, working: 1 } }), { agents: { app: { pids: ["$P0"] } } }]])] }),
+	// the second is the control of the first: the same session with nobody above it counts
+	...[["sessions another started", true, /working 0\/1, windows 0\/1/], ["a session nobody started", false, /working 1\/1, windows 1\/1/]].map(([name, nested, shows]) =>
+		team(`the caps, ${name}`, { sessions: [{ in: "app", record: busy, loose: true, nested }], steps: [probe("capsCheck", [[cfg({ caps: { windows: 1, working: 1 } }), { agents: { app: { pids: ["$P0"] } } }]])], shows: [shows] })),
 	team("what asks of an agent, by probe", { files: { ...BOXES, ".comm/inbox/web/a.json": msg({ id: "1", ts: "2026-05-28T10:00:02.000Z" }), ".comm/inbox/web/b.json": msg({ id: "2", ts: "2026-05-28T10:00:01.000Z", kind: "blocked" }), ".comm/inbox/web/c.json": msg({ id: "3", kind: "fyi" }), ".comm/inbox/web/d.json": msg({ id: "4", ts: "" }), ".comm/inbox/web/e.json": "null", ".comm/inbox/web/f.json": "[]", ".comm/inbox/web/g.json": msg({ id: "5", ts: "2026-05-28T10:00:01.000Z", from: "x y", kind: "zz" }), ".comm/inbox/doc": "a file" }, steps: [{ do: (D) => { for (const f of ["a", "b", "g"]) utimesSync(join(D, `.comm/inbox/web/${f}.json`), PAST, PAST) } }, probe("asksFor", [["$D", "web"], ["$D", "app"], ["$D", "doc"], ["$D", "ghost"]])] }),
 	team("the page, by probe", { files: BOXES, sessions: SESSIONS, steps: [probe("board", [["$D", CFG, "app", { now: 1_700_000_000_000 }], ["$D", CFG, "é r/x", { now: 0 }], ["$D", cfg({ teams: undefined }), "leader", { now: 4_000_000_000_000 }]], { person: true })] }),
 	team("a lock taken", { sessions: [{ in: "." }], steps: lockSteps("takeLock", [[lock("a"), { waitMs: 60 }]]) }),
@@ -150,6 +165,7 @@ const CONTROLS = [
 	{ name: "swaps a word", body: '"$REAL" "$@" | sed "s/You LEAD/You lead/"', scenario: "the role, by folder", red: /stdout/ },
 	{ name: "leaves a file undone", body: '"$REAL" "$@"; code=$?; rm -f .comm/withdrawn.jsonl ../.comm/withdrawn.jsonl; exit $code', scenario: "a request withdrawn", red: /only Node/ },
 	{ name: "answers one probe wrong", body: '"$REAL" "$@" | sed "s/true/false/"', scenario: "a lock taken", red: /stdout/ },
+	...["pid", "start"].map((k) => ({ name: `names another ${k} for the holder`, body: `"$REAL" "$@" | sed '/"take":"t"/s/"${k}":[0-9]*/"${k}":1/'`, scenario: "a lock taken", red: /stdout/ })),
 ]
 
 // ── one launch lock, a Node tool and the program ─────────────────────────────────────────────────────────────────────
@@ -237,6 +253,7 @@ function mixed(rnd) {
 }
 
 /** What differs from run to run: a lock's nonce and its holder's own process, the machine's memory. */
-const smooth = (t) => t.replace(/"take":"[0-9a-z]{2,}"/g, '"take":"<take>"').replace(/"holder":\{"pid":\d+,"start":\d+,/g, '"holder":{"pid":<own>,"start":<own>,').replace(/available \d+ MB/g, "available N MB").replace(/\d+ MB are available/g, "N MB are available")
+// `<own>`: a holder a take of this run wrote, which is the probe's own process; any other holder is compared as it is
+const smooth = (t) => t.replace(/"take":"[0-9a-z]{2,}"/g, '"take":"<take>"').replace(/"holder":\{"pid":\d+,"start":\d+,(?="boot":"[^"]*","take":"<take>")/g, '"holder":{"pid":<own>,"start":<own>,').replace(/available \d+ MB/g, "available N MB").replace(/\d+ MB are available/g, "N MB are available")
 
 export const tool = { word: "team", script: "team.mjs", smooth, reads: (args) => !args.includes("--board") && !args.includes("--withdraw"), coverControl: "the board, its mark cannot be written", throwControl: "a message that is no file", checks: [MIXED_LOCK], scenarios: SCENARIOS, controls: CONTROLS, mixed }

@@ -4,13 +4,12 @@
 use crate::config::{self, Config};
 use crate::json::Value;
 use crate::regex::{Regex, TooLong};
+use crate::procs::{self, Limits};
 use crate::text::{self, Js};
 use crate::{files, paths, rules, time, Fail, Out};
-use std::io::Read;
 use std::os::unix::fs::MetadataExt;
-use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::process::Command;
+use std::time::Duration;
 
 /// The declaration for `agent`, when there is one.
 pub fn declared<'a>(cfg: &'a Config, agent: &[u16]) -> Option<&'a Value> {
@@ -25,7 +24,6 @@ pub fn declared<'a>(cfg: &'a Config, agent: &[u16]) -> Option<&'a Value> {
 // ── git ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const LIMIT: Duration = Duration::from_secs(10);
-const OUTPUT_LIMIT: usize = 1 << 20;
 
 struct Ran {
     /// the exit status, None for a signal or a failure to run
@@ -36,75 +34,17 @@ struct Ran {
     error: Option<Js>,
 }
 
-fn reading(from: Option<impl Read + Send + 'static>) -> mpsc::Receiver<Vec<u8>> {
-    let (to, done) = mpsc::channel();
-    std::thread::spawn(move || {
-        let mut all = Vec::new();
-        if let Some(from) = from {
-            let _ = from.take(OUTPUT_LIMIT as u64 + 1).read_to_end(&mut all);
-        }
-        let _ = to.send(all);
-    });
-    done
-}
-
-fn ended(child: &mut Child, by: Instant) -> Option<std::process::ExitStatus> {
-    let mut nap = Duration::from_micros(200);
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Some(status),
-            Ok(None) if Instant::now() < by => std::thread::sleep(nap),
-            _ => return None,
-        }
-        nap = (nap * 2).min(Duration::from_millis(10));
-    }
-}
-
-/// Past its limit: asked to end (git then removes its lock files), killed if it does not, and waited for either way.
-fn stop(child: &mut Child) {
-    let ask = format!("kill -TERM {}", child.id());
-    let _ = Command::new("/bin/sh").args(["-c", &ask]).stdin(Stdio::null()).stderr(Stdio::null()).status();
-    if ended(child, Instant::now() + Duration::from_secs(2)).is_none() {
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-}
-
-/// `git -C <cwd> <args>`. Err where Node throws before it runs (a NUL in an argument).
+/// `git -C <cwd> <args>`, as `spawnSync` runs it: a git that ended with a pipe still held keeps its status and what was read,
+/// with ETIMEDOUT. Err where Node throws before it runs (a NUL in an argument).
 fn git(cwd: &[u16], args: &[&[u16]]) -> Result<Ran, Fail> {
     if cwd.contains(&0) || args.iter().any(|a| a.contains(&0)) {
         return Err(Fail::said("an argument for git holds a NUL byte"));
     }
-    let failed = |code: &str| text::j(&format!("Error: spawnSync git {code}"));
     let mut command = Command::new("git");
-    command.arg("-C").arg(files::os(cwd)).args(args.iter().map(|a| files::os(a))).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = match command.spawn() {
-        Ok(child) => child,
-        Err(e) => {
-            let code = match e.kind() {
-                std::io::ErrorKind::NotFound => "ENOENT",
-                std::io::ErrorKind::PermissionDenied => "EACCES",
-                _ => "EAGAIN",
-            };
-            return Ok(Ran { status: None, out: Js::new(), err: Js::new(), error: Some(failed(code)) });
-        }
-    };
-    let by = Instant::now() + LIMIT;
-    let (out, err) = (reading(child.stdout.take()), reading(child.stderr.take()));
-    let (mut status, mut error) = (None, None);
-    match ended(&mut child, by) {
-        Some(s) => status = s.code(),
-        None => {
-            stop(&mut child);
-            error = Some(failed("ETIMEDOUT"));
-        }
-    }
-    let wait = |pipe: mpsc::Receiver<Vec<u8>>| pipe.recv_timeout(by.saturating_duration_since(Instant::now()).max(Duration::from_secs(1))).unwrap_or_default();
-    let (out, err) = (wait(out), wait(err));
-    if out.len() > OUTPUT_LIMIT || err.len() > OUTPUT_LIMIT {
-        (status, error) = (None, Some(failed("ENOBUFS")));
-    }
-    Ok(Ran { status, out: text::from_bytes(&out), err: text::from_bytes(&err), error })
+    command.arg("-C").arg(files::os(cwd)).args(args.iter().map(|a| files::os(a)));
+    let done = procs::spawn_sync(command, Limits::read(LIMIT));
+    let error = done.error.map(|code| text::j(&format!("Error: spawnSync git {code}")));
+    Ok(Ran { status: done.status, out: text::from_bytes(&done.stdout), err: text::from_bytes(&done.stderr), error })
 }
 
 // ── the checks ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -141,7 +81,7 @@ pub fn checks(d: &Value, dir: &[u16], now: f64) -> Result<Vec<Check>, Fail> {
     let mut out = Vec::new();
     let mut at = |check: &'static str, ok: bool, says: Js| out.push(Check { check, ok, says });
     let named = d.at("file").and_then(Value::str).cloned().unwrap_or_default();
-    let path = config::resolve(&[dir, &named]);
+    let path = config::resolve(&[dir, &named])?;
     let stat = files::stat(&path).ok().filter(std::fs::Metadata::is_file);
     let text = stat.as_ref().and_then(|_| files::read_text(&path).ok());
     let there = match &text {
@@ -271,7 +211,7 @@ fn guard(args: &[Js], out: &mut Out) -> Result<i32, Stop> {
             None => return die(text::j("--agent needs a name")),
         }
     }
-    let Some(here) = config::cwd() else { return Err(Stop::Threw(Fail::said("ENOENT: uv_cwd"))) };
+    let Some(here) = config::cwd() else { return Err(Stop::Threw(Fail::said(config::GONE))) };
     let Some(root) = config::find_root(&here) else { return die(cat!["no .comm/config.json above ", here]) };
     let cfg = match config::load(&root) {
         Ok(cfg) => cfg,
@@ -295,7 +235,8 @@ fn guard(args: &[Js], out: &mut Out) -> Result<i32, Stop> {
         return die(cat!["the \"handoff\" of '", agent, "' cannot be checked:\n  · ", text::join(&faults, "\n  · ")]);
     }
     let folder = cfg.dir_of(&agent).filter(|f| !f.is_empty()).cloned().unwrap_or_else(|| text::j("."));
-    let res = checks(d, &config::resolve(&[&root, &folder]), time::now_ms()).map_err(Stop::Threw)?;
+    let dir = config::resolve(&[&root, &folder]).map_err(Stop::Threw)?;
+    let res = checks(d, &dir, time::now_ms()).map_err(Stop::Threw)?;
     let bad: Vec<&Check> = res.iter().filter(|r| !r.ok).collect();
     if let Some(first) = bad.first() {
         let more = if bad.len() > 1 { cat![" (+", bad.len() - 1, " more)"] } else { Js::new() };

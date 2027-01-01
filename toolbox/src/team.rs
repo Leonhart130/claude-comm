@@ -131,7 +131,8 @@ pub fn caller_of(state: Option<&Value>) -> Caller {
 
 /// The folder of the scripts, as a sentence names them: a module's path is its real one.
 fn scripts(root: &[u16]) -> Js {
-    let dir = config::resolve(&[&comm::bin_dir(root)]);
+    // absolute, unless TOOLBOX_BIN was typed relative: then as typed where this folder is gone
+    let dir = config::resolve(&[&comm::bin_dir(root)]).unwrap_or_else(|_| comm::bin_dir(root));
     std::fs::canonicalize(files::os(&dir)).map_or(dir, |p| files::name(p.as_os_str()))
 }
 
@@ -165,7 +166,7 @@ pub fn judge(root: &[u16], cfg: &Config, c: &Caller, agent: &[u16]) -> Result<Ju
     }
     let mut may = vec![cat!["'", cfg.leader_text(), "'"]];
     may.extend(config::heads_of(cfg, agent).iter().map(|h| cat!["'", h, "'"]));
-    let here = config::cwd().ok_or_else(|| Fail::said("ENOENT: uv_cwd"))?;
+    let here = config::cwd().ok_or_else(|| Fail::said(config::GONE))?;
     let bus = paths::relative(&here, &paths::join(&[&scripts(root), &text::j("comm.mjs")]));
     no(cat!["'", me, "' is neither the leader nor a chief of '", agent, "': only ", text::join(&may, " or "), " may. Ask them: node ", bus, " send @asker --kind blocked --ref <a file saying why>"])
 }
@@ -575,8 +576,8 @@ fn command(args: &[Js], out: &mut Out) -> Result<i32, Fail> {
     let place = |flag: &str| args.iter().position(|a| text::eq(a, flag));
     let after = |i: usize| args.get(i + 1).filter(|a| !a.is_empty());
     let at = match place("--agent-root").and_then(after) {
-        Some(dir) => config::resolve(&[dir]),
-        None => config::cwd().ok_or_else(|| Fail::said("ENOENT: uv_cwd"))?,
+        Some(dir) => config::resolve(&[dir])?,
+        None => config::cwd().ok_or_else(|| Fail::said(config::GONE))?,
     };
     let withdrawing = place("--withdraw");
     let boarding = place("--board").is_some();

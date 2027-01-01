@@ -25,7 +25,7 @@
 import { readFileSync, readdirSync, existsSync, realpathSync } from "node:fs"
 import { join } from "node:path"
 import { pathToFileURL, fileURLToPath } from "node:url"
-import { PKG, CRATE, binaryIn, printOf, build, playScenarios, playCoverage, playControls, playChecks, playPanic, coverOf, refusals, notRandom, playStandin, playMany, playMutants, sourceFaults, sourceControls, crate, unbuilt, probes } from "./port/core.mjs"
+import { PKG, CRATE, binaryIn, printOf, build, playScenarios, playCoverage, playControls, playChecks, playPanic, coverOf, refusals, notRandom, playStandin, playMany, playMutants, sourceFaults, sourceControls, crate, unbuilt, probes, useStandin } from "./port/core.mjs"
 
 /** Every file of test/port/ that exports `tool`, in the order of their names. */
 async function toolsOf() {
@@ -71,6 +71,7 @@ if (isEntry) {
 	if (why) { console.log(why); process.exit(2) }
 	// the build with the stand-in host and the probe verb: probe steps and the stand-in scenarios play it
 	const standin = opt("--standin") ?? binaryIn(CRATE, "target/standin")
+	useStandin(standin)
 	const stale = opt("--standin") ? null : unbuilt(standin, `${printOf()}+standin`)
 	if (stale && tools.some((t) => t.standin || probes(t.scenarios) || t.mixed)) {
 		const r = build(CRATE, "pipe", { target: "target/standin", features: ["standin-host"] })

@@ -45,7 +45,8 @@ fn registry_call(f: &str, mut args: Vec<Value>) -> Option<Result<Value, Fail>> {
         "sessionPid" => Value::Num(a.map_or_else(registry::own_session, |p| registry::session_pid(number(Some(p))))),
         "record" => registry::record(entry(first?)),
         "refresh" => return Some(registry::refresh(entry(first?))),
-        "lookup" => return Some(registry::lookup(number(a))),
+        // the value as it was given, for the type is part of the question
+        "lookup" => return Some(registry::lookup_value(a.unwrap_or(&Value::Null))),
         "entries" => return Some(registry::entries().map(|l| Value::Arr(json::Arr(l)))),
         "witnessStart" => {
             let pid = a.and_then(|o| o.at("pid")).map_or_else(registry::own_session, |p| number(Some(p)));
