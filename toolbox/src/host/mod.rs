@@ -96,6 +96,8 @@ pub trait Host: Sync {
     fn words(&self) -> &'static Words;
     /// whether a process is one of its sessions, by the base name of its `argv[0]`
     fn is_session(&self, name: &[u16]) -> bool;
+    /// F3. What the session of this process is doing, by the record its environment points to.
+    fn turn(&self, pid: &str, env: &[Js]) -> Turn;
 }
 
 /// Every host of this program. A released build holds one: the stand-in is not even compiled into it
@@ -112,6 +114,15 @@ pub fn all() -> &'static [&'static dyn Host] {
 /// The walk to the session above asks this: a session of any host.
 pub fn is_session(name: &[u16]) -> bool {
     all().iter().any(|h| h.is_session(name))
+}
+
+/// What the session of one process is doing, asked of the host whose it is (the first when no name says).
+pub fn turn_of_pid(pid: &str) -> Turn {
+    let env = crate::procs::environ(pid).unwrap_or_default();
+    let line = crate::procs::cmdline(pid).unwrap_or_default();
+    let name = text::j(line.split('\0').next().unwrap_or("").rsplit('/').next().unwrap_or(""));
+    let host = all().iter().copied().find(|h| h.is_session(&name)).unwrap_or(&claude::Claude);
+    host.turn(pid, &env)
 }
 
 /// The programs a config may name for an agent. A name is not a host: only the first has one behind it.

@@ -183,6 +183,84 @@ fn guard_call(f: &str, args: Vec<Value>) -> Option<Result<Value, Fail>> {
     })
 }
 
+/// A caller as `callerOf` gives it.
+fn caller(v: &Value) -> crate::team::Caller {
+    let said = |k: &str| v.at(k).and_then(Value::str).cloned();
+    let num = |k: &str| v.at(k).and_then(Value::number).unwrap_or_default();
+    crate::team::Caller { session: v.at("session").is_some_and(Value::truthy), pid: num("pid"), unknown: said("unknown"), agent: said("agent"), nested: num("nested") }
+}
+
+fn caller_value(c: crate::team::Caller) -> Value {
+    if !c.session {
+        return object(vec![("session", Value::Bool(false))]);
+    }
+    let mut pairs = vec![("session", Value::Bool(true)), ("pid", Value::Num(c.pid))];
+    match c.unknown {
+        Some(why) => pairs.push(("unknown", Value::Str(why))),
+        None => pairs.extend([("agent", text_or_null(c.agent)), ("nested", Value::Num(c.nested))]),
+    }
+    object(pairs)
+}
+
+/// The library of `toolbox team`, called as Node's exports are. `held` keeps the locks taken until the probe ends, as
+/// Node releases them at its exit.
+fn team_call(f: &str, args: Vec<Value>, held: &mut Vec<crate::team::Lock>) -> Option<Result<Value, Fail>> {
+    use crate::team;
+    let mut args = args.into_iter();
+    let mut next = move || args.next().unwrap_or(Value::Null);
+    let first = next();
+    let text_of = |v: &Value| v.str().cloned().unwrap_or_default();
+    Some(Ok(match f {
+        "roleOf" => return Some(team::role_of(&Config::of(first), &text_of(&next())).map(Value::Str)),
+        "callerOf" => caller_value(team::caller_of(Some(&first).filter(|s| s.truthy()))),
+        "judge" => {
+            let (c, agent) = (caller(&next()), text_of(&next()));
+            let root = crate::config::cwd().and_then(|c| crate::config::find_root(&c)).unwrap_or_default();
+            return Some(team::judge(&root, &Config::of(first), &c, &agent).map(|j| object(vec![("ok", Value::Bool(j.ok)), (if j.ok { "by" } else { "why" }, Value::Str(j.said))])));
+        }
+        "openRequest" => {
+            let (cfg, agent, asker) = (Config::of(next()), text_of(&next()), text_of(&next()));
+            return Some(team::open_request(&text_of(&first), &cfg, &agent, &asker).map(Value::Bool));
+        }
+        "withdraw" => {
+            let (cfg, c, agent) = (Config::of(next()), caller(&next()), text_of(&next()));
+            let now = next().at("now").and_then(Value::number).unwrap_or_default();
+            let r = team::withdraw(&text_of(&first), &cfg, &c, &agent, now);
+            object(vec![("ok", Value::Bool(r.ok)), ("code", Value::Num(f64::from(r.code))), ("line", Value::Str(r.line))])
+        }
+        "withdrawCmd" => {
+            let root = crate::config::cwd().and_then(|c| crate::config::find_root(&c)).unwrap_or_default();
+            Value::Str(team::withdraw_cmd(&root, &text_of(&first)))
+        }
+        "turnNow" => {
+            let mut o = Obj::new();
+            team::turn_now(first.number().unwrap_or_default()).put(&mut o);
+            Value::Obj(o)
+        }
+        "capsCheck" => return Some(team::caps_check(&Config::of(first), &next()).map(|c| object(vec![("over", words(c.over)), ("line", Value::Str(c.line))]))),
+        "asksFor" => team::asks_for(&text_of(&first), &text_of(&next())).map_or(Value::Null, |l| Value::Arr(json::Arr(l))),
+        "board" => {
+            let (cfg, reader) = (Config::of(next()), text_of(&next()));
+            let now = next().at("now").and_then(Value::number).unwrap_or_default();
+            return Some(team::board(&text_of(&first), &cfg, &reader, now).map(Value::Str));
+        }
+        "takeLock" => {
+            let wait = next().at("waitMs").and_then(Value::number).unwrap_or(30_000.0);
+            let mut pairs = vec![("ok", Value::Bool(true))];
+            match team::take_lock(&text_of(&first), wait) {
+                team::Taken::Held(lock) => held.push(lock),
+                team::Taken::Lent => pairs.push(("lent", Value::Bool(true))),
+                team::Taken::Refused(holder) => pairs = vec![("ok", Value::Bool(false)), ("holder", holder)],
+                team::Taken::Cannot(why) => pairs = vec![("ok", Value::Bool(false)), ("why", Value::Str(why))],
+            }
+            object(pairs)
+        }
+        "lockFault" => text_or_null(team::lock_fault(&text_of(&first))),
+        "heldBy" => team::held_by(&text_of(&first)).unwrap_or(Value::Null),
+        _ => return None,
+    }))
+}
+
 pub fn run(tool: &str, f: &str) -> i32 {
     let mut input = Vec::new();
     if std::io::stdin().read_to_end(&mut input).is_err() {
@@ -190,6 +268,7 @@ pub fn run(tool: &str, f: &str) -> i32 {
     }
     let mut out = Out::default();
     let mut code = 0;
+    let mut held = Vec::new();
     for line in input.split(|&b| b == b'\n').filter(|l| !l.is_empty()) {
         let Some(Value::Arr(mut args)) = registry::parsed(line) else {
             out.error(&text::j("probe: a line is no JSON list"));
@@ -202,6 +281,7 @@ pub fn run(tool: &str, f: &str) -> i32 {
             "regex" => regex_call(f, &args),
             "config" => config_call(f, args),
             "relay-guard" => guard_call(f, args),
+            "team" => team_call(f, args, &mut held),
             _ => None,
         };
         let Some(answer) = answer else {

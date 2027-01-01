@@ -716,7 +716,7 @@ fn init(out: &mut Out) -> Result<(), Fail> {
 }
 
 /// The folder of the `bin/*.mjs` that would ring: the shim says it; the program alone means the installed bus.
-fn bin_dir(root: &[u16]) -> Js {
+pub(crate) fn bin_dir(root: &[u16]) -> Js {
     match std::env::var_os("TOOLBOX_BIN").filter(|v| !v.is_empty()) {
         Some(v) => files::name(&v),
         None => config::comm_path(root, &["bin"]),

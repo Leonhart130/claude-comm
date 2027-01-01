@@ -158,7 +158,7 @@ pub fn program_for(cfg: Option<&Value>, agent: &[u16]) -> Option<&'static str> {
     host::PROGRAMS.into_iter().find(|name| text::eq(v, name))
 }
 
-fn parent(pid: f64) -> f64 {
+pub(crate) fn parent(pid: f64) -> f64 {
     let Ok(stat) = files::read_text(&text::j(&format!("/proc/{}/stat", text::number(pid)))) else { return 0.0 };
     let after = stat.iter().rposition(|&c| c == u16::from(b')')).map_or(1, |i| i + 2);
     let rest = stat.get(after..).unwrap_or_default();

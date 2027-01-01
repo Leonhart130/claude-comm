@@ -172,4 +172,7 @@ impl Host for Claude {
     fn is_session(&self, name: &[u16]) -> bool {
         text::eq(name, WORDS.command)
     }
+    fn turn(&self, pid: &str, env: &[Js]) -> Turn {
+        turn_of(pid, env)
+    }
 }

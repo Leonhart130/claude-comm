@@ -70,11 +70,26 @@ export function makeProject(D, sc) {
 export const tickOf = (pid) => { const s = readFileSync(`/proc/${pid}/stat`, "utf8"); return s.slice(s.lastIndexOf(") ") + 2).split(" ")[19] }
 export const record = (more) => (H, pid, tick) => put(H, `.claude/sessions/${pid}.json`, { pid, sessionId: "s", procStart: tick, status: "idle", statusUpdatedAt: Date.now() - 300_000, ...more })
 export const busy = record({ status: "busy" }), idle = record({}), waiting = record({ status: "waiting", waitingFor: "permission prompt" })
-/** `{ in: folder, argv, argv0, env, record }`: a dash that waits on its stdin, so nothing to kill but itself. */
+/** `loose`: a stand-in with no session above it at all - the judge itself may run under a real one. Its shell ends first,
+ *  so the system adopts it; it ends by itself after a minute if the judge is cut. */
+function looseSession(D, cwd, env) {
+	const shell = join(dirname(D), "claude")
+	if (!existsSync(shell)) symlinkSync("/bin/sh", shell)
+	const pid = Number(spawnSync("/bin/sh", ["-c", '"$0" -c "sleep 60; :" claude </dev/null >/dev/null 2>&1 & echo $!', shell], { cwd, env, encoding: "utf8" }).stdout)
+	if (!pid) throw new Error("a stand-in session did not start")
+	for (let i = 0; i < 2000 && !readFileSync(`/proc/${pid}/cmdline`, "utf8").startsWith(shell); i++) spawnSync("/bin/sleep", ["0.005"])
+	return { pid, stdin: { destroy() {} }, kill: () => { try { process.kill(pid, "SIGKILL") } catch {} } }
+}
+/** `{ in: folder, argv, argv0, env, record, loose }`: a dash that waits on its stdin, so nothing to kill but itself. */
 export function startSessions(D, H, list = [], env) {
 	return list.map((s) => {
 		const e = { ...env, ...(s.env ?? {}) }
 		for (const [k, v] of Object.entries(e)) if (v === null) delete e[k]; else e[k] = v.replaceAll("$H", H).replaceAll("$D", D)
+		if (s.loose) {
+			const child = looseSession(D, join(D, s.in ?? "."), e)
+			s.record?.(H, child.pid, tickOf(child.pid))
+			return child
+		}
 		const child = spawn("/bin/sh", ["-c", "read x", ...(s.argv ?? [])], { argv0: s.argv0 ?? "claude", cwd: join(D, s.in ?? "."), env: e, stdio: ["pipe", "ignore", "ignore"] })
 		if (!child.pid) throw new Error("a stand-in session did not start")
 		child.on("error", () => {})
@@ -88,7 +103,8 @@ export const stop = (children) => { for (const c of children) { c.stdin.destroy(
 /** A step: [args] from the root, or { args, in, env, stdin, pipe, do }. Also:
  *    probe: "<function>", lines: [[argument, ...], ...]   one call a line of the tool's export, Node's and the program's
  *    under: n, record: {...}   run under n stand-in sessions, each with this record (without `record`, none)
- *    person: true              run with no session above it at all (its parent is gone before it starts)
+ *    person: true              run with no session above it at all (its parent is gone before it starts); with `under`,
+ *                              none above the stand-ins
  *  In args, stdin, lines and env: $D the project, $H the home, $P0 $T0 a stand-in session's pid and start tick, $BOOT. */
 export const at = (dir, ...args) => ({ args, in: dir })
 export const S = (name, sc) => ({ name, ...sc })
@@ -116,14 +132,14 @@ const PERSON = `exec 3<&0
   echo $? > "$0" ) &`
 /** [program, args] of a step: the command itself, or it under stand-in sessions, or under none. */
 function wrapped(k, s, argv) {
-	if (s.person) return ["/bin/sh", ["-c", PERSON, join(k.T, "status"), ...argv]]
-	if (!s.under) return [argv[0], argv.slice(1)]
+	const outer = (all) => s.person ? ["/bin/sh", ["-c", PERSON, join(k.T, "status"), ...all]] : [all[0], all.slice(1)]
+	if (!s.under) return outer(argv)
 	const shell = join(k.T, "claude")
 	if (!existsSync(shell)) symlinkSync("/bin/sh", shell)
 	const rest = s.record ? JSON.stringify({ sessionId: "s", status: "idle", statusUpdatedAt: Date.now() - 300_000, ...s.record }).slice(1) : ""
 	let all = argv
 	for (let i = 0; i < Number(s.under); i++) all = [shell, "-c", UNDER, "claude", join(k.T, "under"), rest, ...all]
-	return [all[0], all.slice(1)]
+	return outer(all)
 }
 
 // ── one side ─────────────────────────────────────────────────────────────────────────────────────────────────────────
