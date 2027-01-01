@@ -29,6 +29,13 @@ To write to the leader: a new `.md` file, with a title, in `exchange/passation/c
 - **Writing the name of one of the owner's projects in a tracked file**: this repo is public.
 - **Claiming what you did not measure**: say "not verified".
 
+## Helpers: what the owner allows
+He approved this text on 2027-01-02 at about 00h08, in the leader's window, for all his projects, this one included. It lifts none of the bans above.
+
+> Pour un travail que le propriétaire t'a confié, tu peux te faire aider sans redemander : par les experts déjà prévus dans le projet, ou par tes propres sous-agents, pour construire, pour contrôler, et des lecteurs neufs pour relire. Leur nombre n'est pas fixé : autant que l'outil et la machine le permettent. Ne leur copie pas ta conversation (`fork_turns: "none"`).
+>
+> Chacun écrit seulement là où sa consigne le dit ; un lecteur n'écrit que son avis. Ils n'ont pas plus de droits que toi, ne lancent personne, n'envoient, ne publient, n'installent et ne paient rien.
+
 ## The rule everything follows from
 **The file is the artifact, the message is only a doorbell.** What is not written in a file does not exist for the next agent.
 Speak to the owner in French, short and plain, one subject at a time, the answer first.
