@@ -156,14 +156,15 @@ export function sessionPid(from = process.pid, read = PROC_READ) { return ancest
  * tools that work under a Codex as under a Claude (launch, claim, the long checks' guard) and by nothing else: the
  * registry, context, relay, usage, team and close read Claude's own files and stay on `sessionPid()`.
  *
- * A `claude` above is the answer, always, exactly as `sessionPid()` gives it: what a Claude does does not change, even
- * through a `codex` it started itself. With no `claude` above: the nearest `codex`, argv0's basename EXACTLY (its helper
- * `codex-code-mode-host` is not it) and never `codex app-server`: the same program runs as a service with no window for
- * days, and a claim held by it would never end.
+ * A `claude` by the rule of `sessionPid()`, or a `codex` that opens a window: argv0's basename EXACTLY (its helper
+ * `codex-code-mode-host` is not it) and no sub-command that opens none. The NEAREST of the two wins, being the one that
+ * runs the command: so it answers what `sessionPid()` answers unless a codex window stands between the caller and the claude.
  */
-export function agentPid(from = process.pid, read = PROC_READ) { return sessionPid(from, read) || ancestorWith(from, isCodexWindow, read) }
+export function agentPid(from = process.pid, read = PROC_READ) { return ancestorWith(from, (argv) => isClaudeArgv(argv) || isCodexWindow(argv), read) }
+// The sub-commands of `codex` that open no window. `codex app-server` runs as a service for days: a claim held by it would never end.
+export const CODEX_NOT_A_WINDOW = new Set(["tcp-tunnel", "exec", "e", "review", "login", "logout", "mcp", "mcp-server", "plugin", "app-server", "exec-server", "remote-control", "app", "completion", "update", "doctor", "sandbox", "debug", "queue", "git-credential", "archive", "unarchive", "delete", "migrate-rollouts", "migrate-nfs-db", "features", "help"])
 const isClaudeArgv = (argv) => basename(argv[0] || "") === "claude"
-const isCodexWindow = (argv) => basename(argv[0] || "") === "codex" && !argv.slice(1).includes("app-server")
+const isCodexWindow = (argv) => basename(argv[0] || "") === "codex" && !argv.slice(1).some((w) => CODEX_NOT_A_WINDOW.has(w))
 
 // THE ONE WALK both use. The /proc reader is a parameter, so that an arm can hand it a table.
 const PROC_READ = {

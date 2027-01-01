@@ -588,7 +588,7 @@ export function proveRed(tool) {
 		const LEGS = ["none.quiet", "live", "deadLock", "taskDue.warns", "taskDue.liveWatchSilent", "badRow.warns", "tasksMissing", "tasksFifo", "lockJunk", "lockFifo", "watchInvalid", "noLeader", "noAgents", "configUnreadable", "clearSaysTheSame", "noKey.noRow", "importFails",
 			"noSource", "leaderNotOnRoster", "leaderOther", "lockDeadLink", "watchDirFile", "taskOrder", "lookFails", "leavesNothing", "field.configUnreadable",
 			"field.none.mention", "field.taskDue.notAWord", "field.live", "field.lockUnreadable.named", "field.invalid.noLevel", "field.noKey.notAWord"]
-		ran--; assert("watch: boot says whether the leader's watch lives, and what it could not read", LEGS.every((k) => L[k] === true), `${LEGS.map((k) => `${k}=${L[k]}`).join(" ")}${said.length ? `; ${said.join("; ")}` : ""}`)
+		ran--; assert("watch: boot says whether the leader's watch lives, and what it could not read", LEGS.every((k) => L[k] === true), `${sessionPid() ? "" : "HALF NOT ARMED (no claude above: the registry half of leavesNothing saw nothing) · "}${LEGS.map((k) => `${k}=${L[k]}`).join(" ")}${said.length ? `; ${said.join("; ")}` : ""}`)
 	}
 
 	// 🔴 AMENDED 2026-09-18 and CORRECTED by review #11 R4 (`FINDINGS.md#peer-state`). Mail for a

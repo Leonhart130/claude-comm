@@ -236,7 +236,7 @@ function realSuiteWorld(walk, session, loadFault = null) {
 	const found = walk && walk.hits && walk.hits.length ? walk.hits.map((h) => `${h.name} ${h.pid} (by ${h.by})`).join(", ") : walk ? "no claude, no codex and no kitty" : "unknown"
 	if (loadFault || !walk || walk.fault) return { ok: false, kind: "fault", found, why: loadFault ? `the ancestor walk could not run (${loadFault})` : `the ancestor walk could not finish: ${walk ? walk.fault : "no walk"}` }
 	const missing = []
-	if (!(session > 0)) missing.push("a `claude` or `codex` window ancestor (agentPid() found none; `codex app-server` is not one)")
+	if (!(session > 0)) missing.push("a `claude` or `codex` window ancestor (agentPid() found none; a `codex` sub-command that opens no window, `app-server` among them, is not one)")
 	if (!walk.hits.some((h) => h.name === "kitty")) missing.push("a `kitty` ancestor (the window that session stands in)")
 	return missing.length ? { ok: false, kind: "missing", found, why: `not above this process: ${missing.join(" and ")}` } : { ok: true, kind: "ok", found, why: "" }
 }
@@ -248,7 +248,7 @@ async function proveRedWorld() {
 	return { needsReal, ...realSuiteWorld(walk, walk ? agentPid() : 0, loadFault) }
 }
 // The launch to type: attached (a background Bash of a claude session in a kitty window, or a codex's shell outside its sandbox), under borne, the caller's own `--only` kept (review 1, N6).
-const proveRedLaunch = (only, stamp) => `cd ${SELF} && BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000 BORNE_DUREE=9000 borne node bin/boot.mjs --prove-red${only ? ` --only '${only.replace(/'/g, `'\\''`)}'` : ""} > /tmp/comm-prove-red-${stamp}.log 2>&1`
+const proveRedLaunch = (only, stamp) => `cd ${SELF} && BORNE_MAX=2G BORNE_MO=5500 BORNE_TACHES=2000 BORNE_DUREE=9000 borne node bin/boot.mjs --prove-red${only ? ` --only '${only.replace(/'/g, `'\\''`)}'` : ""} > /tmp/comm-prove-red-${stamp}.log 2>&1`
 // PURE (the arm calls it with a table): the refusal's text, by kind. `missing` -> the launch to type; `fault` -> what could not be read, NO launch line (the form is not the fault).
 function refusalText(w, only, stamp) {
 	const head = `✗ refused - this --prove-red would run the REAL suite (test/attack.mjs: the two arms "${PROVE_RED_REAL_ARMS.join('" and "')}")`

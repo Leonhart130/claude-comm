@@ -3242,10 +3242,18 @@ const POINTER_SOURCES = (() => {
 	const fromField = spawnSync("node", [join(rootC, ".comm", "bin", "claim.mjs"),
 		"take", "port:4173", "--purpose", "gate", "--root", rootC, "--quiet"], { encoding: "utf8" })
 
+	// ADDED 2027-01-01: exit 0 is not "a claim that holds". With no session found, `take --quiet` records ITS OWN pid, says nothing and exits 0, so this leg
+	// was green over nothing: the record is read, and its holder must be the session above this suite.
+	const { agentPid: ap38 } = await import(pathToFileURL(join(PKG, "bin", "session-registry.mjs")).href)
+	let rec38 = null
+	try { rec38 = JSON.parse(readFileSync(join(rootC, ".comm", "claims", "port:4173.json"), "utf8")) } catch {}
+	const me38 = ap38(), holds = me38 > 0 && rec38?.holder === "session" && rec38?.pid === me38
+
 	check("A38 the claim tool's arms run in the gate, and the field gets a working copy",
-		g.status === 0 && passed === 17 && oldRefused && installed && fromField.status === 0,
+		g.status === 0 && passed === 17 && oldRefused && installed && fromField.status === 0 && holds,
 		`test/claim-red.mjs -> exit ${g.status}, ${passed} arm(s) demonstrated (want 17) in ${((Date.now() - t0) / 1000).toFixed(1)}s; theToolRefusesTheOldFlag=${oldRefused}; ` +
-		`installed into a field project=${installed}; a take THROUGH the installed copy -> exit ${fromField.status}` +
+		`installed into a field project=${installed}; a take THROUGH the installed copy -> exit ${fromField.status}, ` +
+		`its record held by the session above=${holds} (holder ${rec38?.holder}, pid ${rec38?.pid}, session ${me38})` +
 		(g.status === 0 ? "" : `\n      ${out.split("\n").filter((l) => /✗/.test(l)).join("\n      ")}`))
 }
 
@@ -20452,26 +20460,31 @@ if (how === "hang") { process.on("SIGTERM", () => {}); nap(6_500); if (process.e
 	const table = (chain) => ({ stat: (pid) => `${pid} (x) S ${chain[pid - 9] ? pid + 1 : 1} 0`, cmdline: (pid) => chain[pid - 10].join("\0") + "\0" })
 	const ME = ["node", "x.mjs"], SH = ["bash"], K = ["kitty"], INIT = ["systemd"], CL = ["claude"], CW = ["/h/.codex/r/9/bin/codex", "--no-daemon"], SRV = ["codex", "app-server"]
 	// [name, chain, the place in the chain of the claude, the place of the answer] - -1 = nobody
+	const HELP = ["/h/bin/codex-code-mode-host"], NOWINDOW = ["exec", "e", "review", "queue", "mcp-server", "exec-server"]
 	const ROWS = [
 		["a claude window", [ME, SH, CL, K], 2, 2],
 		["claude -p under a claude", [ME, ["claude", "-p"], SH, CL, K], 1, 1],
 		["a codex exec a claude started", [ME, ["codex", "exec", "x"], SH, CL, K], 3, 3],
 		["a claude started under a codex window", [ME, SH, CL, SH, CW, K], 2, 2],
+		["a codex window under a claude: the nearer one", [ME, SH, CW, SH, CL, K], 4, 2],
 		["a codex window", [ME, SH, CW, K], -1, 2],
 		["argv0 with no path", [ME, ["codex"], K], -1, 1],
-		["its helper between", [ME, ["/h/bin/codex-code-mode-host"], CW, K], -1, 2],
-		["the helper alone", [ME, ["/h/bin/codex-code-mode-host"], K], -1, -1],
+		["a resumed codex is a window", [ME, SH, ["codex", "resume", "x"], K], -1, 2],
+		["its helper between", [ME, HELP, CW, K], -1, 2],
+		["the helper alone", [ME, HELP, K], -1, -1],
 		["app-server alone", [ME, SH, SRV, INIT], -1, -1],
 		["app-server after an option", [ME, SH, ["/h/bin/codex", "-c", "a=b", "app-server", "--listen", "x"], INIT], -1, -1],
 		["app-server under a codex window", [ME, SRV, SH, CW, K], -1, 3],
+		...NOWINDOW.map((w) => [`codex ${w} alone`, [ME, SH, ["codex", w], INIT], -1, -1]),
 		["the same chain named kodex", [ME, SH, ["/h/bin/kodex", "--no-daemon"], K], -1, -1],
 		["codex-nightly", [ME, SH, ["/h/bin/codex-nightly"], K], -1, -1],
 		["no agent", [ME, SH, K], -1, -1],
 	]
 	const pidAt = (i) => i < 0 ? 0 : 10 + i
 	const got = ROWS.map(([name, chain, c, a]) => { const s = sessionPid(10, table(chain)), g = agentPid(10, table(chain)); return { name, ok: s === pidAt(c) && g === pidAt(a), s, g } })
-	const claudeRows = ROWS.filter((r) => r[2] >= 0).length
-	const sameUnderClaude = claudeRows >= 4 && got.every((r, i) => ROWS[i][2] < 0 || r.g === r.s)
+	// under a claude with no codex WINDOW below it (the answer's place is the claude's), the two functions say the same pid
+	const claudeRows = got.filter((_, i) => ROWS[i][2] >= 0 && ROWS[i][2] === ROWS[i][3])
+	const sameUnderClaude = claudeRows.length >= 4 && claudeRows.every((r) => r.g === r.s)
 
 	const o214 = mkdtempSync(join(tmpdir(), "comm-attack-agentpid-"))
 	atExit(() => { try { rmSync(o214, { recursive: true, force: true }) } catch {} })
@@ -20494,10 +20507,10 @@ if (how === "hang") { process.on("SIGTERM", () => {}); nap(6_500); if (process.e
 		kodex: !!rk && rk.agent === 0 && rk.session === 0,
 		claude: !!rc && rc.stand > 1 && rc.agent === rc.stand && rc.session === rc.stand,
 	}
-	check("A214 agentPid() answers the claude or codex WINDOW above - never `codex app-server` or a name that only starts so - and under a claude what sessionPid() answers",
+	check("A214 agentPid() answers the nearest claude or codex WINDOW above - never `codex app-server`, a codex with no window or a name that only starts so",
 		got.every((r) => r.ok) && sameUnderClaude && Object.values(realLegs).every(Boolean),
 		`table: ${got.filter((r) => r.ok).length}/${ROWS.length} rows as wanted${got.every((r) => r.ok) ? "" : `, wrong: ${got.filter((r) => !r.ok).map((r) => `${r.name} (session ${r.s}, agent ${r.g})`).join("; ")}`}; ` +
-		`agentPid() = sessionPid() on the ${claudeRows} rows with a claude=${sameUnderClaude}; real processes through /proc, each orphaned: ` +
+		`agentPid() = sessionPid() on the ${claudeRows.length} rows with a claude and no codex window below it=${sameUnderClaude}; real processes through /proc, each orphaned: ` +
 		`${Object.entries(realLegs).map(([k, v]) => `${k}=${v}`).join(" ")}` + (Object.values(realLegs).every(Boolean) ? "" : ` ${JSON.stringify({ rx, rs, rk, rc })}`))
 }
 

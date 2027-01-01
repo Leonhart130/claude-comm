@@ -15,7 +15,8 @@ export const PROC = {
 export const WINDOW_OWNERS = ["claude", "codex", "kitty"]
 export const WALK_HOPS = 64
 // Three witnesses, any one is a hit. comm and argv0's basename by PREFIX (refusing more is the safe direction: `kitty-nightly`, `claude-code`,
-// `codex-code-mode-host`, and `codex app-server`, which agentPid() does not take for a session: a batch of mutants is refused under it all the same).
+// `codex-code-mode-host`, and the `codex` sub-commands with no window, `app-server` first, which agentPid() does not take for a session: a batch of
+// mutants is refused under them all the same).
 // The exe, measured on this machine: claude's is `~/.local/share/claude/versions/2.1.332` (its basename is the VERSION, so the path SEGMENT `claude`
 // is what names it), kitty's `~/.local/kitty.app/bin/kitty` and codex's `~/.codex/packages/standalone/releases/<v>/bin/codex` (basename; `.codex` is not the
 // segment). Never a substring of the cmdline: mutate itself runs from `~/Dev/claude-comm`.
