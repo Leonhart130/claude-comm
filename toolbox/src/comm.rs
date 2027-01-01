@@ -426,14 +426,22 @@ fn too_deep() -> Fail {
     Fail::said("Maximum call stack size exceeded")
 }
 
-fn block(out: &mut Out, host: &dyn Host, reason: &[u16]) -> Result<(), Fail> {
-    out.write(&host.hold(reason).ok_or_else(too_deep)?);
-    Ok(())
+/// What a hook of the bus answers: a hold of the turn's end, what a start is told, or nothing.
+pub enum Answer {
+    Nothing,
+    Hold(Js),
+    Tell(Js),
 }
 
-fn context(out: &mut Out, host: &dyn Host, said: &[u16]) -> Result<(), Fail> {
-    out.write(&host.tell(said).ok_or_else(too_deep)?);
-    Ok(())
+impl Answer {
+    /// The bytes the host reads; None: they cannot be written.
+    pub fn written(&self, host: &dyn Host) -> Option<Js> {
+        match self {
+            Answer::Nothing => Some(Js::new()),
+            Answer::Hold(reason) => host.hold(reason),
+            Answer::Tell(said) => host.tell(said),
+        }
+    }
 }
 
 /// What the runtime wrote on stdin; `JSON.parse` failing leaves `{}`, and `null` makes every `p.x` throw. And the host
@@ -441,10 +449,9 @@ fn context(out: &mut Out, host: &dyn Host, said: &[u16]) -> Result<(), Fail> {
 struct Payload(Value, &'static dyn Host);
 
 impl Payload {
-    fn read() -> Payload {
-        let mut raw = Vec::new();
-        let whole = std::io::stdin().read_to_end(&mut raw).is_ok();
-        let value = whole.then(|| json::parse(&raw)).flatten().unwrap_or_else(|| Value::Obj(Obj::new()));
+    /// `raw`: what stdin held, when it could be read.
+    fn of(raw: Option<&[u8]>) -> Payload {
+        let value = raw.and_then(json::parse).unwrap_or_else(|| Value::Obj(Obj::new()));
         let host = host::caller(&value);
         Payload(value, host)
     }
@@ -525,22 +532,22 @@ fn unread_mark(root: &[u16], anchor: &[u16]) -> Option<Js> {
 }
 
 /// A config the bus cannot read stops a project's mail: said at every start, at a stop once per version of the file.
-fn say_unread(out: &mut Out, root: &[u16], anchor: &[u16], session_start: bool, p: &Payload, why: &[u16]) -> Result<(), Fail> {
+fn say_unread(root: &[u16], anchor: &[u16], session_start: bool, p: &Payload, why: &[u16]) -> Result<Answer, Fail> {
     let said = cat![TAG, " FROM THE BUS: ", why, ". No mail is delivered to anyone in this project until the leader repairs that file; the messages wait on disk, none is lost."];
     if session_start {
-        return context(out, p.1, &said);
+        return Ok(Answer::Tell(said));
     }
     if p.continuing()? {
-        return Ok(());
+        return Ok(Answer::Nothing);
     }
     let s = files::stat(&config::comm_path(root, &["config.json"]))?;
     let version = cat![time::mtime_ms(s.mtime(), s.mtime_nsec()), " ", s.len()];
     let mark = unread_mark(root, anchor).ok_or_else(|| Fail::said("URI malformed"))?;
     if files::read_text(&mark).is_ok_and(|old| old == version) {
-        return Ok(());
+        return Ok(Answer::Nothing);
     }
     files::write(&mark, &version)?;
-    block(out, p.1, &said)
+    Ok(Answer::Hold(said))
 }
 
 /// `c.n + 1`, as JavaScript adds: a text or a list is joined.
@@ -551,8 +558,14 @@ fn one_more(n: &Value) -> Value {
     }
 }
 
-fn hook_deliver(out: &mut Out, argv: &[Js], session_start: bool) -> Result<(), Fail> {
-    let p = Payload::read();
+/// `comm hook stop` and `comm hook session-start`: what stdin held (None: it could not be read) and the arguments after
+/// `comm`. The answer, and the host that is to read it.
+pub fn hook_deliver(raw: Option<&[u8]>, argv: &[Js], session_start: bool) -> Result<(Answer, &'static dyn Host), Fail> {
+    let p = Payload::of(raw);
+    deliver(&p, argv, session_start).map(|a| (a, p.1))
+}
+
+fn deliver(p: &Payload, argv: &[Js], session_start: bool) -> Result<Answer, Fail> {
 
     // IDENTITY NEVER FROM THE SESSION'S FOLDER, which follows its shell: the stub's own location is the identity
     let agent_root = arg(argv, "agent-root");
@@ -564,13 +577,13 @@ fn hook_deliver(out: &mut Out, argv: &[Js], session_start: bool) -> Result<(), F
             None => config::cwd().ok_or_else(|| Fail::said("no cwd"))?,
         },
     };
-    let Some(root) = config::find_root(&anchor) else { return Ok(()) };
+    let Some(root) = config::find_root(&anchor) else { return Ok(Answer::Nothing) };
     let cfg = match config::load(&root) {
         Ok(cfg) => cfg,
-        Err(e) => return say_unread(out, &root, &anchor, session_start, &p, &e.msg),
+        Err(e) => return say_unread(&root, &anchor, session_start, p, &e.msg),
     };
     let declared = config::declared_agent();
-    let Some(me) = config::whoami(&root, &cfg, &anchor, declared.as_deref()).filter(|m| !m.is_empty()) else { return Ok(()) };
+    let Some(me) = config::whoami(&root, &cfg, &anchor, declared.as_deref()).filter(|m| !m.is_empty()) else { return Ok(Answer::Nothing) };
     let id_src = if declared.is_some() {
         "declared"
     } else if agent_root.is_some() {
@@ -610,10 +623,10 @@ fn hook_deliver(out: &mut Out, argv: &[Js], session_start: bool) -> Result<(), F
         // mail first: its hold resumes the turn anyway, and the relay is said at the end of turn after it
         if !session_start {
             if let Some(note) = untold_relay(&root, &me, p.transcript()?, p.1.words()).and_then(Relay::mark) {
-                return block(out, p.1, &note);
+                return Ok(Answer::Hold(note));
             }
         }
-        return if orient.is_empty() { Ok(()) } else { context(out, p.1, &orient) };
+        return Ok(if orient.is_empty() { Answer::Nothing } else { Answer::Tell(orient) });
     }
     // A CONTINUATION MAY HOLD AGAIN, STOP_CHAIN times; a count that cannot be read ends it
     let chain_file = paths::join(&[&root, &text::j(".comm"), &text::j("stop"), &cat![me, ".json"]]);
@@ -623,11 +636,11 @@ fn hook_deliver(out: &mut Out, argv: &[Js], session_start: bool) -> Result<(), F
         let first = unread_mark(&root, &anchor).is_some_and(|mark| files::remove(&mark).is_ok());
         if !first {
             let c = files::read(&chain_file).ok().and_then(|b| json::parse(&b)).filter(Value::truthy);
-            let Some((c, transcript)) = c.zip(p.transcript()?) else { return Ok(()) };
+            let Some((c, transcript)) = c.zip(p.transcript()?) else { return Ok(Answer::Nothing) };
             if !c.at("t").is_some_and(|t| t.same(transcript)) {
-                return Ok(());
+                return Ok(Answer::Nothing);
             }
-            let Some(n) = c.at("n").filter(|n| n.number().is_some_and(|x| x <= f64::from(STOP_CHAIN))) else { return Ok(()) };
+            let Some(n) = c.at("n").filter(|n| n.number().is_some_and(|x| x <= f64::from(STOP_CHAIN))) else { return Ok(Answer::Nothing) };
             chain = one_more(n);
         }
     }
@@ -644,7 +657,7 @@ fn hook_deliver(out: &mut Out, argv: &[Js], session_start: bool) -> Result<(), F
 
     if session_start {
         let all = if orient.is_empty() { reason } else { cat![reason, "\n\n", orient] };
-        return context(out, p.1, &all);
+        return Ok(Answer::Tell(all));
     }
     let t = match p.transcript()? {
         Some(t) => json::stringify(t, 0),
@@ -654,7 +667,7 @@ fn hook_deliver(out: &mut Out, argv: &[Js], session_start: bool) -> Result<(), F
         let folder = config::comm_path(&root, &["stop"]);
         let _ = files::mkdirs(&folder).and_then(|()| files::write(&chain_file, &cat!["{\"t\":", t, ",\"n\":", n, "}"]));
     }
-    block(out, p.1, &reason)
+    Ok(Answer::Hold(reason))
 }
 
 // ── the command line ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -1100,8 +1113,11 @@ pub fn run(args: &[Js], out: &mut Out) -> i32 {
             Some(r) if text::eq(r, "session-start") => true,
             _ => return 0,
         };
-        let mut said = Out::default();
-        if hook_deliver(&mut said, args, session_start).is_ok() {
+        let mut raw = Vec::new();
+        let whole = std::io::stdin().read_to_end(&mut raw).is_ok();
+        if let Some(written) = hook_deliver(whole.then_some(raw.as_slice()), args, session_start).ok().and_then(|(a, host)| a.written(host)) {
+            let mut said = Out::default();
+            said.write(&written);
             said.flush();
         }
         return 0;
