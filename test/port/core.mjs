@@ -378,7 +378,7 @@ export function playStandin(bin, tool) {
 	const k = kit()
 	try {
 		return (tool.standin ?? []).map((sc) => {
-			const run = play(k, sc, { cmd: [bin, tool.word], env: { GIZMO_HOME: join(k.H, "g"), TOOLBOX_BIN: join(PKG, "bin") } })
+			const run = play(k, sc, { cmd: [bin, tool.word], probe: [bin, tool.word, "probe"], env: { GIZMO_HOME: join(k.H, "g"), TOOLBOX_BIN: join(PKG, "bin") } })
 			const outs = normalized(run).filter((p) => p.kind === "stdout").map((p) => Buffer.from(p.body, "latin1").toString("utf8"))
 			const faults = sc.says.flatMap((wanted, i) => (wanted ?? []).filter((re) => !re.test(outs[i] ?? "")).map((re) => `step ${i + 1}: ${re} not in ${clip(outs[i] ?? "")}`))
 			return { name: sc.name, faults }
