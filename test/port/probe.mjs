@@ -3,10 +3,12 @@
  * JSON list a line, and says the JSON of what each call gave, `{"throws": ..}` for an error. The program's side is
  * `toolbox <tool> probe <function>` (toolbox/src/probe.rs), its test build alone.
  *
- *   node test/port/probe.mjs <script> <function>
+ *   node test/port/probe.mjs <the whole path of the script, or -> <function>
+ *
+ * The judge gives the path in its commit's folder (oracle.mjs): a bare name is refused, never looked for in the tree.
  */
 import { readFileSync, realpathSync } from "node:fs"
-import { join, dirname } from "node:path"
+import { isAbsolute } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
 /** What V8 says of a pattern and a text: its places and its named groups' places, its sentence for a pattern it refuses. */
@@ -28,9 +30,9 @@ let isEntry = false
 if (process.argv[1]) try { isEntry = realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)) } catch {}
 if (isEntry) {
 	const [script, fn] = process.argv.slice(2)
-	const bin = join(dirname(dirname(dirname(fileURLToPath(import.meta.url)))), "bin")
+	if (script !== "-" && !isAbsolute(script ?? "")) { console.error(`probe: '${script}' is no whole path - Node's side is the judge's commit (test/port/oracle.mjs)`); process.exit(2) }
 	// "-": no tool of bin/ behind it, V8 itself is the reference (the functions below)
-	const m = script === "-" ? OWN : await import(pathToFileURL(join(bin, script)).href)
+	const m = script === "-" ? OWN : await import(pathToFileURL(script).href)
 	for (const line of readFileSync(0, "utf8").split("\n")) {
 		if (!line) continue
 		let said

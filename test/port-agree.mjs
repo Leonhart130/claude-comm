@@ -12,6 +12,9 @@
  *   node test/port-agree.mjs --many <n> --seed <s>    n projects and command lists mixed from the same pieces (--tool: comm)
  *   node test/port-agree.mjs --mutants <file.json>    builds each mutant of toolbox/ and says whether its case reddens (compiles)
  *   ... --bin <path> [--standin <path>]               other binaries: their print is then not compared
+ *   ... --on-purpose                                  plays although the tree's Node tools differ from the judge's commit
+ *
+ * Node's side is a COMMIT (test/port/oracle.mjs), never the tree: where it cannot be that, nothing is played (exit 2).
  *
  * The verbs that only read (who, sent, log, inbox, whoami) also run one after the other on ONE project, nothing replaced.
  * Then each tool's own checks with their controls, the refusals of its Node source counted by the blocks that ran, and a
@@ -26,6 +29,7 @@ import { readFileSync, readdirSync, existsSync, realpathSync } from "node:fs"
 import { join } from "node:path"
 import { pathToFileURL, fileURLToPath } from "node:url"
 import { PKG, CRATE, binaryIn, printOf, build, playScenarios, playCoverage, playControls, playChecks, playPanic, coverOf, refusals, notRandom, playStandin, playMany, playMutants, sourceFaults, sourceControls, crate, unbuilt, probes } from "./port/core.mjs"
+import { held, Refused, oracleControls, gateFaults, judgeFiles } from "./port/oracle.mjs"
 
 /** Every file of test/port/ that exports `tool`, in the order of their names. */
 async function toolsOf() {
@@ -42,6 +46,8 @@ let isEntry = false
 if (process.argv[1]) try { isEntry = realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)) } catch {}
 if (isEntry) {
 	const argv = process.argv.slice(2), opt = (name) => { const i = argv.indexOf(name); return i < 0 ? undefined : argv[i + 1] }
+	// before a tool's judge is even read: Node's side is there and is Node's own, or nothing is played
+	try { for (const line of held().said) console.log(line) } catch (e) { if (!(e instanceof Refused)) throw e; console.log(e.message); process.exit(2) }
 	const all = await toolsOf()
 	const named = opt("--tool"), tools = named === undefined ? all : all.filter((t) => t.word === named)
 	if (!tools.length) { console.log(`no tool '${named}' (known: ${all.map((t) => t.word).join(", ")})`); process.exit(2) }
@@ -127,6 +133,8 @@ if (isEntry) {
 		const src = sourceFaults(crate())
 		for (const f of src) console.log(`✗ source: ${f}`)
 		faults += src.length
+		for (const f of gateFaults(judgeFiles())) fail(`✗ judge: ${f}`)
+		for (const c of oracleControls()) c.ok ? console.log(`✓ oracle: ${c.name}`) : fail(`✗ oracle: ${c.name} - not so: ${c.got}`)
 		for (const c of sourceControls()) { if (!c.ok) faults++; console.log(`${c.ok ? "✓" : "✗"} control: ${c.name} planted in the source is red`) }
 		if (existsSync(standin)) for (const tool of tools) for (const r of playStandin(standin, tool)) { if (r.faults.length) faults++; console.log(`${r.faults.length ? "✗" : "✓"} stand-in host: ${r.name}${r.faults.length ? `\n    ${r.faults.join("\n    ")}` : ""}`) }
 	}

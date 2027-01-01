@@ -4,8 +4,9 @@
 import { mkdirSync, writeFileSync, chmodSync, utimesSync } from "node:fs"
 import { join } from "node:path"
 import { spawnSync } from "node:child_process"
-import { PKG, PAST, AGENTS, CONFIG, put, msg, mail, logLine, link, DIR, FIFO, mode, aged, record, busy, idle, waiting, at, S, random, any, clip, jsonFault, lineColumn, notJson } from "./core.mjs"
+import { PAST, AGENTS, CONFIG, put, msg, mail, logLine, link, DIR, FIFO, mode, aged, record, busy, idle, waiting, at, S, random, any, clip, jsonFault, lineColumn, notJson } from "./core.mjs"
 import { reviewed } from "./comm-review.mjs"
+import { held } from "./oracle.mjs"
 
 const hook = (event, stdin = {}, more = {}) => ({ args: ["hook", event, ...(more.args ?? [])], in: more.in ?? "app", env: more.env, stdin })
 const send = (to, ...rest) => ["send", to, "--ref", "R.md", ...rest]
@@ -225,7 +226,7 @@ SCENARIOS.push(
 		steps: [hook("session-start", {}, { in: "web" }), hook("stop", {}, { in: "web" }), ["who"]] }),
 	S("config does not parse: another folder's, asked for", { files: { "app/.comm/config.json": '{\n\n  "agents": ]' }, shows: [/app\/\.comm\/config\.json cannot be used: it is not valid JSON at line 3 column 13\b/], steps: [["whoami", "--agent-root", "app"]] }),
 	S("the ring with no TOOLBOX_BIN names the installed wake.mjs", { sessions: [{ in: "app", record: idle }], steps: [send("app")], port: { env: { TOOLBOX_BIN: null } },
-		theirs: (t, D) => t.split(join(PKG, "bin", "wake.mjs")).join(join(D, ".comm", "bin", "wake.mjs")), shows: [/ring now: node "[^"]*\/p\/\.comm\/bin\/wake\.mjs" --root /] }),
+		theirs: (t, D) => t.split(join(held().bin, "wake.mjs")).join(join(D, ".comm", "bin", "wake.mjs")), shows: [/ring now: node "[^"]*\/p\/\.comm\/bin\/wake\.mjs" --root /] }),
 	S("a folder that is gone: every verb that needs it says so", { files: noted(1), shows: [/(?:process\.cwd failed[^]*?){12}/],
 		steps: [gone("whoami"), gone("whoami", "--agent-root", "$D/app"), gone("who"), gone("send", "app", "--ref", "R.md"), gone("inbox"), gone("sent"), gone("dismiss"), gone("log"), gone("init"), gone("nonsense"), gone("send", "--help"), gone("constructor"), gone("help"), gone()] }),
 	S("a folder that is gone: a hook says nothing of it", { files: noted(2), shows: [/decision/, /hookSpecificOutput/],

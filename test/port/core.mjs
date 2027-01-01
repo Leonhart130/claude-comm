@@ -9,6 +9,8 @@ import { spawnSync, spawn, execFileSync } from "node:child_process"
 import { tmpdir } from "node:os"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { HERE as CRATE, binaryIn, printOf, sourcesOf, build } from "../../toolbox/build.mjs"
+// Node's side is a commit's, never the tree's
+import { held } from "./oracle.mjs"
 
 export { CRATE, binaryIn, printOf, build }
 export const PKG = dirname(dirname(dirname(fileURLToPath(import.meta.url))))
@@ -391,9 +393,11 @@ function kit() {
 	const T = realpathSync(mkdtempSync(join(tmpdir(), "comm-port-agree-")))
 	return { T, D: join(T, "p"), H: join(T, "home"), close: () => removeAll(T) }
 }
-const nodeSide = (tool) => ({ cmd: [process.execPath, join(PKG, "bin", tool.script ?? "")], probe: [process.execPath, join(PKG, "test", "port", "probe.mjs"), tool.script], env: {}, node: true, line: tool.nodeLine })
+/** The path of a tool's Node file, for probe.mjs; "-" (and a tool with none) as it is. */
+const nodeScript = (script) => script && script !== "-" ? join(held().bin, script) : script
+const nodeSide = (tool) => ({ cmd: [process.execPath, join(held().bin, tool.script ?? "")], probe: [process.execPath, join(PKG, "test", "port", "probe.mjs"), nodeScript(tool.script)], env: {}, node: true, line: tool.nodeLine })
 // `bare`: a tool whose program finds its bus by itself is never told where it is
-const portSide = (tool, bin, testbin = testBuild()) => ({ cmd: [bin, tool.word], probe: [testbin, tool.word, "probe"], env: tool.bare ? {} : { TOOLBOX_BIN: join(PKG, "bin") }, port: true, line: tool.portLine?.(bin) })
+const portSide = (tool, bin, testbin = testBuild()) => ({ cmd: [bin, tool.word], probe: [testbin, tool.word, "probe"], env: tool.bare ? {} : { TOOLBOX_BIN: held().bin }, port: true, line: tool.portLine?.(bin) })
 export const testBuild = () => binaryIn(CRATE, "target/standin")
 export const probes = (list) => list.some((sc) => (sc.steps ?? []).some((s) => s.probe))
 /** What a scenario is named for, read in what Node printed: two programs that agree on another refusal prove nothing. */
@@ -427,12 +431,12 @@ export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin =
 }
 
 // ── coverage: the blocks of the tool's own Node source that no scenario ran ──────────────────────────────────────────
-/** `sources`: names under bin/. Node writes one file a process in `dir` (NODE_V8_COVERAGE); each is painted (the innermost
+/** `sources`: names under the Node side's bin/. Node writes one file a process in `dir` (NODE_V8_COVERAGE); each is painted (the innermost
  *  range wins), joined, and removed: /tmp is memory. Offsets are UTF-16 units, a JavaScript string's own. */
 function covering(sources, copies = []) {
 	const dir = realpathSync(mkdtempSync(join(tmpdir(), "port-cover-")))
 	// `copies`: [{ file, path, text }], what a scenario runs from elsewhere; several places may hold one file
-	const all = [...sources.map((f) => ({ file: f, path: join(PKG, "bin", f), text: readFileSync(join(PKG, "bin", f), "utf8") })), ...copies]
+	const all = [...sources.map((f) => ({ file: f, path: join(held().bin, f), text: readFileSync(join(held().bin, f), "utf8") })), ...copies]
 	const urls = new Map(all.map((c) => [pathToFileURL(c.path).href, c.file]))
 	const texts = new Map(all.map((c) => [c.file, c.text]))
 	const ran = new Map()   // scenario -> file -> Uint8Array
@@ -586,7 +590,7 @@ export function playStandin(bin, tool) {
 	const k = kit()
 	try {
 		return (tool.standin ?? []).map((sc) => {
-			const run = play(k, sc, { cmd: [bin, tool.word], probe: [bin, tool.word, "probe"], env: { GIZMO_HOME: join(k.H, "g"), ...(tool.bare ? {} : { TOOLBOX_BIN: join(PKG, "bin") }) }, line: tool.portLine?.(bin) })
+			const run = play(k, sc, { cmd: [bin, tool.word], probe: [bin, tool.word, "probe"], env: { GIZMO_HOME: join(k.H, "g"), ...(tool.bare ? {} : { TOOLBOX_BIN: held().bin }) }, line: tool.portLine?.(bin) })
 			const outs = normalized(run).filter((p) => p.kind === "stdout").map((p) => Buffer.from(p.body, "latin1").toString("utf8"))
 			const faults = sc.says.flatMap((wanted, i) => (wanted ?? []).filter((re) => !re.test(outs[i] ?? "")).map((re) => `step ${i + 1}: ${re} not in ${clip(outs[i] ?? "")}`))
 			return { name: sc.name, faults }
