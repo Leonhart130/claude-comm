@@ -1,0 +1,359 @@
+/**
+ * Claude Toolbox PORT JUDGE, the scenarios of `toolbox watch` against bin/watch.mjs. A watch runs under a stand-in session
+ * that has none above it, always: the one above the judge is a real one. `keepAliveS` ends the runs that have nothing to
+ * say. Times are written by a step, from now, on each side: every stamp of the last weeks is then said by its rank among
+ * the stamps of the same text, so that order and equality are compared and the instant is not.
+ */
+import { writeFileSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, existsSync, utimesSync, chmodSync, symlinkSync, rmSync } from "node:fs"
+import { join, dirname } from "node:path"
+import { spawnSync, execFileSync } from "node:child_process"
+import { S, any, msg, logLine, record, busy, idle, removeAll, PKG } from "./core.mjs"
+
+const AGENTS = { leader: ".", app: "app", web: "web", db: "db" }
+const DIRS = { "app/.k": "", "web/.k": "", "db/.k": "", "nobody/.k": "", ".h/.k": "" }
+const CFG = { leader: "leader", agents: AGENTS, teams: { app: ["web"] } }
+/** `keepAliveS` 0.3 unless said: two passes at --every 0.2. */
+const cfg = (watch = {}, more = {}) => ({ ...CFG, ...more, watch: { keepAliveS: 0.3, ...watch } })
+const watch = (name, w, sc = {}) => S(name, { config: cfg(w), ...sc, files: { ...DIRS, ...sc.files } })
+
+// ── times, written when the step is reached ──────────────────────────────────────────────────────────────────────────
+const MIN = 60_000, HOUR = 60 * MIN
+const ago = (ms) => Date.now() - ms
+const iso = (ms) => new Date(ms).toISOString()
+const write = (D, rel, v) => { const p = join(D, rel); mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, typeof v === "string" || Buffer.isBuffer(v) ? v : JSON.stringify(v)) }
+const step = (f) => ({ do: (D, k) => f(D, k) })
+const put = (rel, v) => step((D, k) => write(D, rel, typeof v === "function" ? v(D, k) : v))
+const aged = (D, rel, ms, content = "x\n") => { write(D, rel, content); const at = ago(ms) / 1000; utimesSync(join(D, rel), at, at) }
+const old = (rel, ms, content) => step((D) => aged(D, rel, ms, content))
+const mail = (name, ms, more = {}, who = "leader") => put(`.comm/inbox/${who}/${name}`, () => msg({ id: name, from: "web", to: who, ts: iso(ago(ms)), ...more }))
+const state = (v, who = "leader") => put(`.comm/watch/${who}.state.json`, (D, k) => typeof v === "function" ? v(D, k) : v)
+const said = (ms, pace = "repeat", more = {}) => ({ at: ago(ms), pace, ...more })
+
+// ── the watch, run ───────────────────────────────────────────────────────────────────────────────────────────────────
+const EVERY = ["--every", "0.2"]
+/** A run under one stand-in session in `dir`, with nothing above it. */
+const run = (dir = ".", args = EVERY, more = {}) => ({ args, in: dir, under: 1, person: true, record: {}, ...more })
+const person = (...args) => ({ args, person: true })
+
+// ── what is signalled, killed or run twice: a stand-in session that runs the watch behind itself ──────────────────────
+const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+const quote = (w) => `'${w.replaceAll("'", "'\\''")}'`
+// `W <command>` starts a run behind, numbered; `pid n`, `up` (the state written), `ended n` wait for what they name.
+// A run is started by a shell of another name: a fork of the stand-in would have its command line, and be a session.
+const RUN = `o=$1 n=$2; shift 2; /bin/sh -c 'echo $$ > "$0"; exec "$@"' "$o/pid$n" "$@" > "$o/out$n" 2> "$o/err$n"; echo $? > "$o/status$n"`
+const INNER = `O=$1 A=$2; shift 2
+tick=$(awk '{sub(/.*\\) /, ""); print $20}' /proc/$$/stat)
+mkdir -p "$HOME/.claude/sessions"
+rec() { printf '{"pid":%s,"procStart":"%s","sessionId":"%s","status":"idle","statusUpdatedAt":1}' $$ "$tick" "$1" > "$HOME/.claude/sessions/$$.json"; }
+rec s
+n=0
+W() { n=$((n+1)); /bin/sh -c "$RUN" run "$O" "$n" "$@" & }
+till() { i=0; until eval "$1"; do i=$((i+1)); [ $i -gt 300 ] && { echo "never: $1" >> "$O/never"; return; }; sleep 0.02; done; }
+pid() { till "[ -s $O/pid$1 ]"; cat "$O/pid$1"; }
+up() { till '[ -s .comm/watch/leader.state.json ]'; sleep 0.25; }
+ended() { till "[ -s $O/status$1 ]"; }
+eval "$A"
+wait
+: > "$O/done"`
+const OUTER = `S=$1 mode=$2; shift 2
+( sleep 0.05
+  read -r p x < /proc/self/stat
+  while [ "$p" -gt 1 ]; do
+    a=$(tr '\\0' '\\n' < /proc/$p/cmdline 2>/dev/null | head -n 1)
+    [ "\${a##*/}" = claude ] && { echo "under a session" > "$1/never"; : > "$1/done"; exit; }
+    p=$(awk '{sub(/.*\\) /, ""); print $2}' /proc/$p/stat)
+  done
+  if [ "$mode" = zombie ]; then "$S" -c "$INNER" claude "$@" & sleep 4; else "$S" -c "$INNER" claude "$@"; fi ) </dev/null >/dev/null 2>&1 &`
+const NODE = [process.execPath, join(PKG, "bin", "watch.mjs")]
+/** `actions`: shell text run by the stand-in session; `"$@"` is this side's watch, `$NODE` Node's. `want`: the status
+ *  files that must be there before the step ends (a session killed writes no `done`). */
+const held = (actions, want = [], mode = "reaped") => step((D, { line, env }) => {
+	const O = join(D, ".h"), shell = join(dirname(D), "claude")
+	removeAll(O)
+	mkdirSync(O, { recursive: true })
+	if (!existsSync(shell)) symlinkSync("/bin/sh", shell)
+	const r = spawnSync("/bin/sh", ["-c", OUTER, "sh", shell, mode, O, `NODE=${quote(NODE[0])}; NODEW=${quote(NODE[1])}\n${actions}`, ...line([])], { cwd: D, env: { ...env, INNER, RUN }, encoding: "utf8", timeout: 20_000 })
+	if (r.status !== 0) writeFileSync(join(O, "never"), `the harness: ${r.stderr}`)
+	const there = () => (want.length ? want.every((n) => existsSync(join(O, `status${n}`)) && readFileSync(join(O, `status${n}`), "utf8").endsWith("\n")) : existsSync(join(O, "done")))
+	for (let i = 0; i < 750 && !there(); i++) nap(20)
+	if (!there()) writeFileSync(join(O, "never"), "the step was not over after 15 s")
+	nap(50)
+	for (let i = 1; i < 9; i++) rmSync(join(O, `pid${i}`), { force: true })
+})
+const LONG = `"$@" --every 30`
+
+// ── a usage reading ──────────────────────────────────────────────────────────────────────────────────────────────────
+const USAGE = ".run/claude-comm/usage.json"
+const SOON = () => Math.floor(Date.now() / 1000) + 3600
+const reading = (more, ms = 0) => put(USAGE, () => ({ v: 1, at: ago(ms), ...(typeof more === "function" ? more() : more) }))
+const use = (name, sc) => watch(name, {}, { ...sc, config: cfg(sc.watch ?? {}, { usage: { session: 80, week: 90 }, ...sc.more }) })
+
+// ── turns ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+const dialog = (ms) => (H, pid, tick) => record({ status: "waiting", waitingFor: "permission prompt", statusUpdatedAt: ago(ms) })(H, pid, tick)
+const torn = record({ status: "thinking" })
+const ask = (agent, asker, ms) => put(`.comm/asked/${agent}/${asker}`, () => iso(ago(ms)))
+const stuck = (name, sc) => watch(name, { stuckMin: 10, ...sc.watch }, sc)
+const unseen = (a, what, ms) => ({ [a]: { what, since: ago(ms) } })
+const startRow = (a, ms) => put(`.comm/handoff/${a}.log`, () => `${JSON.stringify({ at: iso(ago(ms)), event: "start" })}\n`)
+
+// ── letters ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+const letters = (name, sc) => watch(name, { unreadMin: 10, letters: ["ex/in"], ...sc.watch }, sc)
+const reply = (name, header, ms = MIN) => old(`ex/out/${name}`, ms, `---\n${header}\n---\nbody\n`)
+
+const SCENARIOS = [
+	S("the help", { steps: [["--help"], ["x", "--help"], ["--every", "--help"], ["--help", "--nope"]] }),
+	watch("a call refused", {}, { steps: [["--nope"], ["x"], ["--every"], ["--every", "--x"], ["--every", "-1"], ["\u2013every", "1"], ["\u2014x"], ["\u2212y"], ["\u2010z"], ["\u2015"], ["-"], ["", "x y"], ["--every=1"], ["--every", "1", "more"]].map((a) => person(...a)) }),
+	watch("a pace that is none", {}, { steps: ["0", "abc", "Infinity", "1e999", "", " ", "NaN", "0x", "1_0", "\u00e9"].map((v) => person("--every", v)) }),
+	watch("the first pace is the one read", {}, { steps: [run(".", ["--every", "0.2", "--every", "zz"]), run(".", ["--every", "0x1", "--every"])] }),
+	watch("no session above", {}, { steps: [person(), person("--every", "1")] }),
+	watch("no project", {}, { steps: [{ args: [], in: "..", person: true, under: 1, record: {} }] }),
+	watch("no watch in the config", {}, { config: CFG, steps: [run()] }),
+	watch("a config that does not parse", {}, { config: "{no", steps: [run()] }),
+	watch("a config with no agents", {}, { config: { leader: "leader", watch: {} }, steps: [run()] }),
+	...[["a word", "x"], ["a list", []], ["null", null], ["a key nobody reads", { nope: 1, keepAliveS: 1 }], ["numbers that are none", { stuckMin: "1", memoryMb: 0, unreadMin: -1, repeatMin: null, keepAliveS: {} }], ["tasks and note", { tasks: " ", note: 3 }],
+		["letters with no pace", { letters: ["x"] }], ["letters that are none", { letters: [], unreadMin: 1 }], ["leave", { leave: { ghost: "2026-02-30", app: 5 }, keepAliveS: 1 }], ["leave a list", { leave: [], keepAliveS: 1 }]].map(([name, w], i) => watch(`a setting refused: ${name}`, {}, { config: { ...CFG, watch: w }, steps: [run()] })),
+	watch("stuck with no teams", {}, { config: { leader: "leader", agents: AGENTS, watch: { stuckMin: 1 } }, steps: [run()] }),
+	watch("a folder that is no agent's", {}, { steps: [run("nobody")] }),
+	watch("a session another started", {}, { steps: [run(".", EVERY, { under: 2 })] }),
+	watch("every source off", {}, { config: { ...CFG, watch: { tasks: "T" } }, steps: [run("app")] }),
+	watch("nothing to say", { note: "check the board" }, { steps: [run(), run(), run("app")] }),
+	watch("a note that is long and cut inside a sign", { note: `${"n".repeat(298)}\u{1F600}\u{1F600} \u0001 end` }, { steps: [run()] }),
+
+	// ── mail ──
+	watch("mail unread", { unreadMin: 10 }, { steps: [mail("a.json", 30 * MIN), run(), run(), run("app")] }),
+	watch("mail just under its age", { unreadMin: 10 }, { steps: [mail("a.json", 10 * MIN - 8000), run()] }),
+	watch("mail just over its age", { unreadMin: 10 }, { steps: [mail("a.json", 10 * MIN + 100), run()] }),
+	watch("mail said lately, and long ago", { unreadMin: 10 }, { steps: [mail("a.json", 60 * MIN), state(() => ({ said: { "mail|a.json": said(30 * MIN - 8000) } })), run(), state(() => ({ said: { "mail|a.json": said(30 * MIN + 100) } })), run()] }),
+	watch("mail at another pace", { unreadMin: 10, repeatMin: 5 }, { steps: [mail("a.json", 60 * MIN), state(() => ({ said: { "mail|a.json": said(5 * MIN + 100) } })), run()] }),
+	watch("a clock put back", { unreadMin: 10 }, { steps: [mail("a.json", 60 * MIN), state(() => ({ said: { "mail|a.json": { at: Date.now() + HOUR, pace: "never" } } })), run()] }),
+	watch("mail that says no time", { unreadMin: 10 }, { steps: [old(".comm/inbox/leader/torn.json", 20 * MIN, "{"), old(".comm/inbox/leader/nul.json", 21 * MIN, "null"), old(".comm/inbox/leader/zero.json", 22 * MIN, "0"), old(".comm/inbox/leader/ts.json", 23 * MIN, JSON.stringify({ ts: "not a time", from: 7 })), old(".comm/inbox/leader/list.json", 24 * MIN, "[]"), old(".comm/inbox/leader/note.txt", 99 * MIN), run()] }),
+	watch("mail whose names are odd", { unreadMin: 1 }, { steps: [mail("é sp \"q\" \u{1F600}.json", 5 * MIN, { from: "x y\u0001é\u{1F600}" }), mail(`${"l".repeat(200)}.json`, 4 * MIN, { from: "" }), step((D) => { const p = Buffer.concat([Buffer.from(join(D, ".comm/inbox/leader/")), Buffer.from([0xff, 0xfe]), Buffer.from(".json")]); writeFileSync(p, "{}"); utimesSync(p, 1_700_000_000, 1_700_000_000) }), run()] }),
+	watch("twelve mails, ten named", { unreadMin: 1 }, { steps: [step((D) => { const ts = iso(ago(5 * MIN)); for (let i = 0; i < 12; i++) write(D, `.comm/inbox/leader/m${String(11 - i).padStart(2, "0")}.json`, msg({ from: "web", ts: i < 6 ? ts : iso(ago((6 + i) * MIN)) })) }), run(), run(), run()] }),
+	watch("a mail that is a folder or a link", { unreadMin: 1 }, { files: { ".comm/inbox/leader/d.json": { dir: true }, ".comm/inbox/leader/l.json": { link: "gone" } }, steps: [run()] }),
+	watch("a box that cannot be read", { unreadMin: 10, memoryMb: 1e9 }, { files: { ".comm/inbox/leader": { dir: true } }, steps: [step((D) => chmodSync(join(D, ".comm/inbox/leader"), 0)), run(), run(), step((D) => chmodSync(join(D, ".comm/inbox/leader"), 0o755))] }),
+	watch("a box that is a link to nothing", { unreadMin: 10 }, { files: { ".comm/inbox/leader": { link: "gone/where" } }, steps: [run(), run()] }),
+	watch("a box that is a file", { unreadMin: 10 }, { files: { ".comm/inbox/leader": "x" }, steps: [run()] }),
+	watch("a box under a link to nothing", { unreadMin: 10 }, { files: { ".comm/inbox": { link: "gone" } }, steps: [run()] }),
+	watch("a fault said, and what else is true", { unreadMin: 10, memoryMb: 1e9 }, { files: { ".comm/inbox/leader": "x" }, steps: [state(() => ({ said: { "fault|inbox|ENOTDIR": said(MIN) } })), run()] }),
+	watch("a mail file that cannot be opened", { unreadMin: 1 }, { files: { ".comm/inbox/leader/m.json": { mode: 0, content: "{}" } }, steps: [step((D) => utimesSync(join(D, ".comm/inbox/leader/m.json"), 1_700_000_000, 1_700_000_000)), run()] }),
+
+	// ── letters ──
+	letters("a letter, said once", { steps: [old("ex/in/a.md", 30 * MIN), run(), run()] }),
+	letters("letters young, old and new to the watch", { steps: [old("ex/in/young.md", 10 * MIN - 8000), old("ex/in/ripe.md", 11 * MIN), old("ex/in/ancient.md", 25 * HOUR), old("ex/in/.dot", 30 * MIN), step((D) => mkdirSync(join(D, "ex/in/sub"), { recursive: true })), step((D) => execFileSync("mkfifo", [join(D, "ex/in/pipe")])), run(), run()] }),
+	letters("a floor in the future, and one kept", { steps: [old("ex/in/ancient.md", 25 * HOUR), state((D) => ({ floors: { [join(D, "ex/in")]: Date.now() + HOUR } })), run(), state((D) => ({ floors: { [join(D, "ex/in")]: ago(48 * HOUR), other: "x" } })), run()] }),
+	letters("letters answered, each way of saying it", { steps: [...["a", "b", "c", "d", "e", "f", "g", "h", "i"].map((n, i) => old(`ex/in/${n}.md`, (60 - i) * MIN)), reply("1.md", "Answers: a.md"), reply("2.md", "**Answers:** `b.md`, c.md"), reply("3.md", "Answers:d.md   "), reply("4.md", "title: x\r\nAnswers:\te.md\r"), old("ex/out/5.md", MIN, "x\n---\nAnswers: f.md\n---\n"), old("ex/out/6.md", MIN, "---\nAnswers: g.md\n"), reply("7.md", "Answers: h.md", 90 * MIN), reply(".8.md", "Answers: i.md"), run()] }),
+	letters("a header read by its odd forms", { steps: [...["a", "b", "c", "d", "e", "f"].map((n, i) => old(`ex/in/${n}.md`, (60 - i) * MIN)), old("ex/out/1.md", MIN, "---\r\nAnswers:\r\na.md\r\n---"), old("ex/out/2.md", MIN, "---\nanswers: b.md\n Answers: c.md\n**Answers: d.md\nAnswers:** e.md\n---\n"), old("ex/out/3.md", MIN, `---\n${"x".repeat(5000)}\nAnswers: f.md\n---\n`), run()] }),
+	letters("a folder whose other side cannot answer", { watch: { letters: ["ex/box", "ex/in"] }, steps: [old("ex/box/a.md", 30 * MIN), old("ex/in/b.md", 31 * MIN), put("ex/out", "a file"), run()] }),
+	letters("a folder from the root of the system, and the project's own", { watch: { letters: ["ex/out", "."] }, steps: [old("ex/out/a.md", 30 * MIN), step((D) => { for (const f of ["R.md"]) aged(D, f, 40 * MIN) }), run()] }),
+	letters("a folder that is not there", { watch: { letters: ["ex/gone", "ex/in"], repeatMin: 5 }, steps: [old("ex/in/a.md", 30 * MIN), run(), run(), state(() => ({ said: { [`fault|letters ex/gone|ENOENT`]: said(2 * HOUR - 8000, "slow") } })), run()] }),
+	letters("a folder that cannot be read, beside one that can", { watch: { letters: ["ex/shut", "ex/in"] }, steps: [old("ex/in/a.md", 30 * MIN), step((D) => { mkdirSync(join(D, "ex/shut"), { mode: 0 }) }), run(), run(), step((D) => chmodSync(join(D, "ex/shut"), 0o755))] }),
+	letters("a folder that is a link, and letters that are links", { watch: { letters: ["ex/l", "ex/broken"] }, steps: [old("ex/real/a.md", 30 * MIN), step((D) => { symlinkSync("real", join(D, "ex/l")); symlinkSync("gone", join(D, "ex/broken")); symlinkSync("gone", join(D, "ex/real/dead.md")); symlinkSync("a.md", join(D, "ex/real/twin.md")) }), run(), run()] }),
+	letters("a letter's names that are odd", { steps: [old("ex/in/é \"q\" \u{1F600} x|y.md", 30 * MIN), step((D) => { const p = Buffer.concat([Buffer.from(join(D, "ex/in/")), Buffer.from([0xff])]); writeFileSync(p, "x"); const at = ago(30 * MIN) / 1000; utimesSync(p, at, at) }), run()] }),
+	letters("a letter is the leader's", { steps: [old("ex/in/a.md", 30 * MIN), run("app")] }),
+
+	watch("a folder of letters named from the root of the system", { unreadMin: 10 }, { steps: [old("ex/in/a.md", 30 * MIN), step((D) => write(D, ".comm/config.json", cfg({ unreadMin: 10, letters: [join(D, "ex/in")] }))), run()] }),
+	letters("a reply that cannot be read, and one that leads nowhere", { steps: [old("ex/in/a.md", 30 * MIN), step((D) => { aged(D, "ex/out/shut.md", MIN, "---\nAnswers: a.md\n---\n"); chmodSync(join(D, "ex/out/shut.md"), 0); symlinkSync("gone", join(D, "ex/out/dead.md")) }), run()] }),
+	letters("a letter that is a link to itself", { steps: [old("ex/in/a.md", 30 * MIN), step((D) => symlinkSync("loop.md", join(D, "ex/in/loop.md"))), run(), run()] }),
+
+	// ── tasks ──
+	watch("tasks whose hour has come", { tasks: "T.tsv" }, { files: { "T.tsv": "# a comment\n\n2026-01-02 03:04\tfirst\tsrc\n2027-12-31 23:59\tlater\tsrc\n2026-01-02 03:04\tsame hour\t \n2025-06-07 08:09\t\u0001odd \u{1F600} task\tx\r\n" }, steps: [run(), run(), run("app")] }),
+	watch("tasks rows of another form", { tasks: "T.tsv" }, { files: { "T.tsv": "x\ty\tz\n2026-02-30 10:00\ta\tb\n2026-01-01 24:00\ta\tb\n2026-01-01 10:00\t \tb\n2026-01-01 10:00\tonly two\n2026-01-01 10:00\ta\tb\t2026-01-02 11:00\n2026-01-01 10:00\tnames 2026-01-02 11:00\tb\n2026-13-01 10:00\ta\tb\n  # indented\n0000-01-01 00:00\ta\tb\n" }, steps: [run(), run()] }),
+	watch("a task across a change of hour", { tasks: "T.tsv" }, { env: { TZ: "Europe/Paris" }, files: { "T.tsv": "2026-03-29 02:30\tthe hour that is not\ta\n2025-10-26 02:30\tthe hour said twice\ta\n2026-03-29 03:30\tafter\ta\n" }, steps: [run()] }),
+	watch("a task to the minute", { tasks: "T.tsv" }, { steps: [put("T.tsv", () => { const s = (ms) => iso(ms).slice(0, 16).replace("T", " "); return `${s(Date.now())}\tnow\ta\n${s(Date.now() + 2 * MIN)}\tsoon\ta\n` }), run()] }),
+	watch("a tasks file that is not there", { tasks: "no/T.tsv" }, { steps: [run(), run()] }),
+	watch("a tasks file that is a folder", { tasks: "app" }, { steps: [run()] }),
+	watch("more tasks than a line names", { tasks: "T.tsv" }, { files: { "T.tsv": Array.from({ length: 23 }, (_, i) => `2026-01-${String(i + 1).padStart(2, "0")} 00:00\ttask number ${i} ${"y".repeat(60)}\ta`).join("\n") }, steps: [run(), run(), run(), run()] }),
+
+	// ── the agents ──
+	stuck("an agent on a dialog", { sessions: [{ in: "web", record: dialog(30 * MIN) }, { in: "app", record: busy }], steps: [run(), run(), run("app")] }),
+	stuck("a dialog just under and just over", { sessions: [{ in: "web", record: dialog(10 * MIN - 8000) }, { in: "db", record: dialog(10 * MIN + 100) }], steps: [run()] }),
+	stuck("a dialog, and who has asked", { sessions: [{ in: "web", record: dialog(30 * MIN) }, { in: "db", record: dialog(20 * MIN) }], steps: [ask("web", "leader", 40 * MIN), ask("web", "app", 50 * MIN), ask("web", "ghost", 60 * MIN), ask("db", "web", 20 * MIN), run(), run("app")] }),
+	stuck("a dialog watched by who leads nobody", { sessions: [{ in: "app", record: dialog(30 * MIN) }], steps: [run("web"), ask("app", "web", 40 * MIN), run("web")] }),
+	stuck("a dialog with no time of its own", { sessions: [{ in: "web", record: record({ status: "waiting", waitingFor: "x", statusUpdatedAt: 0 }) }], steps: [run(), state(() => ({ pass: ago(MIN), unseen: unseen("web", "dialog", 11 * MIN) })), run()] }),
+	stuck("a turn that cannot be read", { sessions: [{ in: "web", record: torn }, { in: "db", record: torn }], steps: [ask("web", "leader", 40 * MIN), run(), state(() => ({ pass: ago(MIN), unseen: unseen("web", "turn", 3 * MIN - 8000) })), run(), state(() => ({ pass: ago(MIN), unseen: unseen("web", "turn", 3 * MIN + 100) })), run(), run()] }),
+	stuck("a pass too long ago forgets what was seen", { sessions: [{ in: "web", record: torn }], steps: [ask("web", "leader", 40 * MIN), state(() => ({ pass: ago(5 * MIN + 100), unseen: unseen("web", "turn", 30 * MIN) })), run(), state(() => ({ pass: ago(5 * MIN - 8000), unseen: unseen("web", "turn", 30 * MIN) })), run()] }),
+	stuck("seen as something else, or in the future", { sessions: [{ in: "web", record: torn }], steps: [ask("web", "leader", 40 * MIN), state(() => ({ pass: ago(MIN), unseen: unseen("web", "norun", 30 * MIN) })), run(), state(() => ({ pass: Date.now() + HOUR, unseen: unseen("web", "turn", 30 * MIN) })), run(), state(() => ({ pass: ago(MIN), unseen: { web: { what: "turn", since: Date.now() + HOUR } } })), run()] }),
+	stuck("an agent not running", { steps: [ask("web", "leader", 40 * MIN), ask("web", "app", 30 * MIN), run(), state(() => ({ pass: ago(MIN), unseen: unseen("web", "norun", 3 * MIN + 100) })), run(), run(), ask("web", "db", MIN), run(), run()] }),
+	stuck("not running, and a start since it was seen", { steps: [ask("web", "leader", 40 * MIN), startRow("web", 2 * MIN), state(() => ({ pass: ago(MIN), unseen: unseen("web", "norun", 4 * MIN) })), run(), startRow("web", 10 * MIN), state(() => ({ pass: ago(MIN), unseen: unseen("web", "norun", 4 * MIN) })), run()] }),
+	stuck("not running, said before a start", { steps: [ask("web", "leader", 400 * MIN), state((D) => ({ pass: ago(MIN), unseen: unseen("web", "norun", 4 * MIN), said: { [`norun|web|${Date.parse(readFileSync(join(D, ".comm/asked/web/leader"), "utf8"))}`]: said(20 * MIN, "never") } })), startRow("web", 30 * MIN), run(), startRow("web", 10 * MIN), run()] }),
+	stuck("not running, said with no start known", { steps: [ask("web", "leader", 40 * HOUR), ...[12 * HOUR - 8000, 12 * HOUR + 100].flatMap((age) => [state((D) => ({ pass: ago(MIN), unseen: unseen("web", "norun", 4 * MIN), said: { [`norun|web|${Date.parse(readFileSync(join(D, ".comm/asked/web/leader"), "utf8"))}`]: said(age, "never") } })), run()])] }),
+	stuck("start rows that cannot be used", { steps: [ask("web", "leader", 40 * MIN), put(".comm/handoff/web.log", () => [`{"at":"${iso(ago(MIN))}","event":"start"}`, "x".repeat(17_000), "not json", "null", `{"event":"start"}`, `{"at":"${iso(Date.now() + HOUR)}","event":"start"}`, `{"at":"${iso(ago(30 * MIN))}","event":"stop"}`].join("\n")), state(() => ({ pass: ago(MIN), unseen: unseen("web", "norun", 4 * MIN) })), run(), step((D) => { rmSync(join(D, ".comm/handoff/web.log")); mkdirSync(join(D, ".comm/handoff/web.log")) }), state(() => ({ pass: ago(MIN), unseen: unseen("web", "norun", 4 * MIN) })), run()] }),
+	stuck("seen running, what was said of its death goes", { sessions: [{ in: "web", record: idle }], steps: [state(() => ({ said: { "norun|web|5": said(MIN, "never"), "norun|web|": said(MIN, "never"), "norun|webx|5": said(MIN, "never") } })), run()] }),
+	stuck("on leave", { watch: { leave: { web: "2099-01-01", db: "2000-01-01" } }, sessions: [{ in: "web", record: dialog(30 * MIN) }, { in: "db", record: dialog(30 * MIN) }], steps: [run()] }),
+	stuck("requests of an agent that cannot be read", { files: { ".comm/asked/web": "a file", ".comm/asked/db/leader": { link: "gone" }, ".comm/asked/app/leader": { dir: true } }, steps: [run(), run()] }),
+	stuck("a request with no time in it", { steps: [old(".comm/asked/web/leader", 40 * MIN, "some day"), state(() => ({ pass: ago(MIN), unseen: unseen("web", "norun", 4 * MIN) })), run()] }),
+	stuck("a request file that cannot be opened", { steps: [old(".comm/asked/web/leader", 40 * MIN), step((D) => chmodSync(join(D, ".comm/asked/web/leader"), 0)), state(() => ({ pass: ago(MIN), unseen: unseen("web", "norun", 4 * MIN) })), run()] }),
+	stuck("since a time no date holds", { sessions: [{ in: "web", record: torn }], steps: [ask("web", "leader", 40 * MIN), state(() => ({ pass: ago(MIN), unseen: { web: { what: "turn", since: -1e17 } } })), run()] }),
+	stuck("a dialog since a time no date holds", { sessions: [{ in: "web", record: record({ status: "waiting", waitingFor: "x", statusUpdatedAt: -9e15 }) }, { in: "db", record: dialog(30 * MIN) }], steps: [run(), run()] }),
+	stuck("who fails while the watch runs", { watch: { keepAliveS: 60 }, steps: [ask("web", "leader", 40 * MIN), held(`W "$@" --every 0.1\nup\nprintf '{' > .comm/config.json\nended 1`)] }),
+	stuck("a reading too old when who cannot be read", { watch: { keepAliveS: 60 }, config: cfg({ stuckMin: 10, keepAliveS: 60 }, { usage: { session: 80 } }), steps: [held(`W "$@" --every 0.1\nup\nprintf '{' > .comm/config.json\nprintf '{"v":1,"at":%s}' $(( $(date +%s) - 10800 ))000 > .run/claude-comm/usage.json\nended 1`)], files: { ".run/claude-comm/.k": "" } }),
+	stuck("a team that cannot be said, while it runs", { watch: { keepAliveS: 60 }, steps: [held(`W "$@" --every 0.1\nup\nprintf '{"leader":"leader","agents":{"leader":".","app":"app"},"teams":{"app":[{"toString":1}]},"watch":{"stuckMin":10}}' > .comm/config.json\nended 1`)] }),
+	stuck("two turns of one agent", { sessions: [{ in: "web", record: dialog(30 * MIN) }, { in: "web", record: busy }, { in: "db", record: idle }, { in: "db", record: dialog(25 * MIN) }, { in: "app", record: record({ status: "shell" }) }], steps: [run()] }),
+
+	// ── the plan's use ──
+	use("the plan over its threshold", { steps: [reading(() => ({ five_hour: { pct: 85.5, resets_at: SOON() }, seven_day: { pct: 89.9, resets_at: SOON() } })), run(), run(), reading(() => ({ five_hour: { pct: 99, resets_at: SOON() + 7 }, seven_day: { pct: 90 } })), run(), run()] }),
+	use("a window reset", { steps: [state(() => ({ over: { session: { resets_at: Math.floor(Date.now() / 1000) - 5, pct: 91.4, T: 80 }, week: { resets_at: SOON(), pct: 95, T: "x" } } })), reading(() => ({ five_hour: { pct: 2, resets_at: SOON() + 18000 }, seven_day: { pct: 95, resets_at: SOON() + 400 } })), run(), run()] }),
+	use("a window that moved, by little and by much", { steps: [state(() => ({ over: { session: { resets_at: SOON(), pct: 91, T: 80 }, week: { resets_at: SOON(), pct: 91, T: 90 } } })), reading(() => ({ five_hour: { pct: 91, resets_at: SOON() + 290 }, seven_day: { pct: 91, resets_at: SOON() + 310 } })), run()] }),
+	use("windows with no reset", { steps: [reading({ five_hour: { pct: 95 }, seven_day: { pct: 95, resets_at: null } }), run(), run(), reading(() => ({ five_hour: { pct: 95, resets_at: "x" }, seven_day: { pct: 95, resets_at: 1 } })), state({}), run(), reading({ five_hour: { pct: 95, resets_at: "99999999999" }, seven_day: { pct: "95" } }), state({}), run(), reading({ five_hour: { pct: 95, resets_at: 1e300 }, seven_day: 5 }), state({}), run()] }),
+	use("a reading too old, nobody at work", { sessions: [{ in: "web", record: idle }], steps: [reading(() => ({ five_hour: { pct: 95, resets_at: SOON() } }), 31 * MIN), run(), reading({}, 3 * HOUR), run()] }),
+	use("a reading too old while one works", { sessions: [{ in: "web", record: busy }, { in: "app", record: busy }], steps: [reading({}, 3 * HOUR), run(), state({}), reading({}, 2 * HOUR - 8000), run()] }),
+	use("a reading too old beside a reset", { sessions: [{ in: "web", record: busy }], steps: [state(() => ({ over: { session: { resets_at: 5, pct: 91, T: 80 } }, said: { "usage|week|5|90": said(3 * HOUR, "never") } })), reading({}, 3 * HOUR), run()] }),
+	use("a reading too old, the others of another program", { more: { program: { web: "codex" } }, sessions: [{ in: "web", record: busy }], steps: [reading({}, 3 * HOUR), run()] }),
+	use("the watcher of another program", { watch: { memoryMb: 1e9 }, more: { program: { leader: "codex" } }, steps: [reading({ five_hour: { pct: 95 } }), run()] }),
+	use("a threshold of one agent", { more: { usage: { session: 99, agents: { leader: { session: 10, week: "x" } } } }, steps: [reading({ five_hour: { pct: 12 } }), run()] }),
+	...[["not there", null], ["not JSON", "{"], ["null", "null"], ["a list", "[]"], ["another version", `{"v":2,"at":1}`], ["no time", `{"v":1}`], ["in the future", () => JSON.stringify({ v: 1, at: Date.now() + 61_500 })], ["a minute ahead", () => JSON.stringify({ v: 1, at: Date.now() + 40_000 })]].map(([name, text]) =>
+		use(`a usage reading ${name}`, { steps: [...(text === null ? [] : [put(USAGE, () => (typeof text === "function" ? text() : text))]), run()] })),
+
+	// ── memory ──
+	watch("memory under its floor", { memoryMb: 1e9 }, { steps: [run(), run(), run("app")] }),
+	watch("memory over its floor", { memoryMb: 1 }, { steps: [run()] }),
+
+	// ── all at once ──
+	watch("every source true at once", { unreadMin: 5, tasks: "T.tsv", letters: ["ex/in"], stuckMin: 5, memoryMb: 1e9, note: "the board" }, { config: cfg({ unreadMin: 5, tasks: "T.tsv", letters: ["ex/in"], stuckMin: 5, memoryMb: 1e9, note: "the board" }, { usage: { session: 50 } }), files: { "T.tsv": "2026-01-02 03:04\ta task\tsrc\n" }, sessions: [{ in: "web", record: dialog(30 * MIN) }], steps: [mail("a.json", 30 * MIN), old("ex/in/a.md", 30 * MIN), reading({ five_hour: { pct: 75 } }), run(), run()] }),
+
+	// ── what was kept ──
+	...[["torn", "{"], ["a list", "[1]"], ["null", "null"], ["a number", "7"], ["nothing", ""], ["a BOM", "\ufeff{}"], ["too deep", `{"over":${"[".repeat(2000)}${"]".repeat(2000)}}`]].map(([name, text]) =>
+		watch(`a state file: ${name}`, { memoryMb: 1e9 }, { steps: [state(text), run(), run()] })),
+	watch("a state file with keys of every kind", { memoryMb: 1e9, unreadMin: 10 }, { steps: [state(() => `{"said":{"b":{"at":${ago(MIN)},"pace":"never"},"10":${ago(MIN)},"2":{"at":${ago(MIN)},"once":true},"__proto__":{"at":${ago(MIN)}},"a":{"at":${ago(MIN)},"pace":"zz","goneSince":"x"},"c":"x","d":{"at":"1"},"usage|session|1|2":{"at":${ago(MIN)},"pace":"slow","goneSince":${ago(2 * MIN)}}},"over":{"__proto__":{"x":1},"7":[1,"é"],"session":null},"floors":{"__proto__":1,"3":2,"x":"y"},"unseen":{"__proto__":{"what":"a","since":1},"web":{"what":1,"since":1}},"pass":"x","heard":{"pid":1}}`), run(), state(() => ({ over: [1], unseen: 5, floors: "x", said: [1] })), run()] }),
+	watch("records the ten minutes forget", { unreadMin: 10, letters: ["ex/in"], stuckMin: 10 }, { config: cfg({ unreadMin: 10, letters: ["ex/in"], stuckMin: 10 }, { usage: { session: 80 } }), files: { "ex/in/.k": "" }, steps: [reading({}), state(() => ({ said: { "letter|/x|1": said(HOUR, "never"), "letter|/y|2": said(HOUR, "never", { goneSince: ago(10 * MIN - 8000) }), "letter|/z|3": said(HOUR, "never", { goneSince: ago(10 * MIN + 100) }), "dialog|web|1": said(MIN, "slow"), "usage|session|1|2": said(HOUR, "never"), "fault|memory|X": said(HOUR, "never"), "fault|turn:web|X": said(HOUR, "slow"), "fault|letters x|X": said(HOUR, "slow"), "fault|inbox|X": said(HOUR, "slow"), "mail|x": said(HOUR, "never"), "nothing": said(HOUR, "slow"), "old": said(2 * HOUR + 100, "slow"), "kept": said(2 * HOUR - 8000, "slow") } })), run(), run()] }),
+	watch("a state file that cannot be read", { memoryMb: 1e9 }, { files: { ".comm/watch/leader.state.json": { mode: 0, content: "{}" } }, steps: [run()] }),
+	watch("a state file that is a folder", { memoryMb: 1e9 }, { files: { ".comm/watch/leader.state.json": { dir: true } }, steps: [run(), numbered(), run(), numbered()] }),
+	watch("a state that cannot be written, nothing to say", {}, { files: { ".comm/watch/leader.state.json": { dir: true } }, steps: [run(), numbered()] }),
+	watch("a log that cannot be written", { memoryMb: 1e9 }, { files: { ".comm/watch/log.jsonl": { dir: true } }, steps: [run()] }),
+	watch("a log of five hundred lines", { memoryMb: 1e9 }, { files: { ".comm/watch/log.jsonl": `${Array.from({ length: 503 }, (_, i) => `{"n":${i}}`).join("\n")}\n\n\n` }, steps: [run()] }),
+	watch("a folder of the watch that is a file", { memoryMb: 1e9 }, { files: { ".comm/watch": "x" }, steps: [run()] }),
+
+	// ── who would hear ──
+	watch("what was said to a session that is gone", { unreadMin: 10 }, { steps: [mail("a.json", 60 * MIN), mail("b.json", 61 * MIN), state(() => ({ said: { "mail|a.json": said(MIN, "never"), "mail|b.json": said(12 * HOUR + 100, "never") }, heard: { pid: 999999999, start: 1, boot: "x", id: "s" } })), run()] }),
+	watch("a conversation cleared under one process", { unreadMin: 10 }, { steps: [mail("a.json", 60 * MIN), held(`printf '{"said":{"norun|web|1":{"at":%s,"pace":"never"},"mail|a.json":{"at":%s,"pace":"never"}},"heard":{"pid":%s,"start":%s,"boot":"b","id":"other"}}' $(date +%s)000 $(date +%s)000 $$ "$tick" > .comm/watch/leader.state.json\nW "$@" --every 0.2`)], config: cfg({ unreadMin: 10 }) }),
+	stuck("a conversation cleared while the watch runs", { watch: { keepAliveS: 60 }, steps: [ask("web", "leader", 40 * MIN), state((D) => ({ pass: ago(MIN), unseen: unseen("web", "norun", 4 * MIN), said: { [`norun|web|${Date.parse(readFileSync(join(D, ".comm/asked/web/leader"), "utf8"))}`]: said(20 * MIN, "never") } })), held(`W "$@" --every 0.2\nup\nsleep 0.5\nrec t\nended 1`)] }),
+	watch("the same session, its id not read", {}, { steps: [held(`rec s\nW "$@" --every 0.2\nended 1\nprintf x > "$HOME/.claude/sessions/$$.json"\nW "$@" --every 0.2\nended 2`)] }),
+
+	watch("an agent whose name can hold no lock", {}, { config: { leader: "x y", agents: { "x y": "." }, watch: { keepAliveS: 0.3 } }, steps: [run()] }),
+	watch("a folder of the watch that cannot be written", {}, { files: { ".comm/watch": { dir: true } }, steps: [step((D) => chmodSync(join(D, ".comm/watch"), 0o555)), run(), step((D) => chmodSync(join(D, ".comm/watch"), 0o755))] }),
+	watch("its lock gone when it is stopped", { keepAliveS: 60 }, { steps: [held(`W ${LONG}\nup\nrm .comm/watch/leader.json\nkill -TERM $(pid 1)\nended 1`), held(`W ${LONG}\nup\nprintf '{"pid":1}' > .comm/watch/leader.json\nkill -TERM $(pid 1)\nended 1`)] }),
+	watch("an id that was never read", {}, { steps: [held(`printf x > "$HOME/.claude/sessions/$$.json"\nW "$@" --every 0.2\nended 1`)] }),
+
+	// ── signals, deaths, a second watch ──
+	watch("stopped while it sleeps", { keepAliveS: 60 }, { steps: [held(`W ${LONG}\nup\nkill -TERM $(pid 1)\nended 1`), held(`W ${LONG}\nup\nkill -INT $(pid 1)\nended 1`), held(`W ${LONG}\nup\nkill -HUP $(pid 1)\nended 1`)] }),
+	watch("two signals at once", { keepAliveS: 60 }, { steps: [held(`W ${LONG}\nup\nP=$(pid 1)\nkill -STOP $P\nkill -INT $P\nkill -TERM $P\nkill -CONT $P\nended 1`)] }),
+	watch("a second watch is refused, a killed one is taken over", { keepAliveS: 60 }, { steps: [held(`W ${LONG}\nup\nW ${LONG}\nended 2\nkill -9 $(pid 1)\nended 1\nW ${LONG}\nsleep 0.6\nkill -TERM $(pid 3)\nended 3`)] }),
+	watch("the session above dies", { keepAliveS: 60 }, { steps: [held(`W "$@" --every 0.1\nup\nkill -9 $$`, [1])] }),
+	watch("the session above is a zombie", { keepAliveS: 60 }, { steps: [held(`W "$@" --every 0.1\nup\nkill -9 $$`, [1], "zombie")] }),
+	watch("the session above dies with a cause to say", { keepAliveS: 60, unreadMin: 10 }, { steps: [held(`W "$@" --every 0.1\nup\nP=$(pid 1)\nkill -STOP $P\nmkdir -p .comm/inbox/leader\nprintf '{"from":"web","ts":"2026-01-01T00:00:00Z"}' > .comm/inbox/leader/a.json\n/bin/sh -c "sleep 0.3; kill -CONT $P" &\nkill -9 $$`, [1])] }),
+	watch("the config goes bad while it runs", { keepAliveS: 60 }, { steps: [held(`W "$@" --every 0.1\nup\nprintf '{"leader":"leader","agents":{"leader":"."},"watch":{"nope":1}}' > .comm/config.json\nended 1`)] }),
+	watch("every source goes off while it runs", { keepAliveS: 60 }, { steps: [held(`W "$@" --every 0.1\nup\nprintf '{"leader":"leader","agents":{"leader":"."},"watch":{}}' > .comm/config.json\nended 1`)] }),
+	watch("the watch key goes while it runs", { keepAliveS: 60 }, { steps: [held(`W "$@" --every 0.1\nup\nprintf '{"leader":"leader","agents":{"leader":"."}}' > .comm/config.json\nended 1`)] }),
+	watch("the config cannot be read while it runs", { keepAliveS: 60 }, { steps: [held(`W "$@" --every 0.1\nup\nprintf '{' > .comm/config.json\nended 1`)] }),
+
+	// ── one project, both programs ──
+	watch("each reads what the other kept", { unreadMin: 10, memoryMb: 1e9, tasks: "T.tsv", letters: ["ex/in"], stuckMin: 5 }, { files: { "T.tsv": "2026-01-02 03:04\ta task\tsrc\n", "ex/in/.k": "" }, steps: [old("ex/in/a.md", 30 * MIN), ask("web", "leader", 40 * MIN), state(() => ({ said: { memory: said(MIN) } })), held(`W "$@" --every 0.2\nended 1\nprintf '2026-01-03 03:04\\tanother\\tsrc\\n' >> T.tsv\nW "$NODE" "$NODEW" --every 0.2\nended 2\nmkdir -p .comm/inbox/leader\nprintf '{"from":"web","ts":"2026-01-01T00:00:00Z"}' > .comm/inbox/leader/a.json\nW "$@" --every 0.2\nended 3\nW "$NODE" "$NODEW" --every 0.2\nended 4`)] }),
+	watch("the first kept by Node, then read", { unreadMin: 10, memoryMb: 1e9 }, { steps: [mail("a.json", 30 * MIN), held(`W "$NODE" "$NODEW" --every 0.2\nended 1\nW "$@" --every 0.2\nended 2`)] }),
+
+	// ── the exports a boot reads, by probe ──
+	...(() => {
+		const me = { pid: "$P0", start: "$T0", boot: "$BOOT" }, gone = { pid: 999999999, start: 1, boot: "x" }
+		const locks = [["nothing", null], ["live", me], ["live, its session gone", { ...me, session: gone }], ["live, its session live", { ...me, session: me }], ["live, its session of no kind", { ...me, session: 5 }], ["gone", gone], ["another start", { ...me, start: 1 }], ["another boot", { ...me, boot: "x" }], ["no pid", {}], ["a number", 5], ["null", "null"], ["a list", "[]"], ["torn", "{"]]
+		const L = ".comm/watch/leader.json"
+		const set = (v) => (v === null ? step((D) => removeAll(join(D, L))) : put(L, (D, { here }) => (typeof v === "string" ? v : here(JSON.stringify(v).replace(/"\$([PT])0"/g, "$$$10")))))
+		const probe = (fn, lines) => ({ probe: fn, lines })
+		return [
+			S("who has a watch, by probe", { sessions: [{ in: "." }], files: DIRS, steps: [...locks.flatMap(([, v]) => [set(v), probe("readWatch", [["$D", "leader"]])]), probe("readWatch", [["$D", ""], ["$D", "a b"], ["$D", null], ["$D", {}], ["$D", []], ["$D", 5], ["", "leader"], ["rel", "leader"], [null, "leader"], [5, "x"]])] }),
+			S("a watch alive, by probe", { sessions: [{ in: "." }], steps: [probe("watchAlive", [[me], [{ ...me, session: me }], [{ ...me, session: gone }], [gone], [null], [0], [""], [{}], [[]], [{ ...me, pid: "$P0", session: null }], [{ pid: 1, start: 1, boot: "x" }]])] }),
+			S("a lock taken, by probe", { sessions: [{ in: "." }], files: DIRS, steps: [...locks.flatMap(([, v]) => [set(v), probe("takeLock", [["$D", "leader"]])]), set(null), probe("takeLock", [["$D", "leader", me], ["$D", "leader"], ["$D", ""], ["$D", "a/b"], ["$D", null], ["$D", 5], ["", "leader"], ["rel", "x"]])] }),
+			S("a lock that cannot be taken, by probe", { files: DIRS, steps: [step((D) => { mkdirSync(join(D, `${L}.taking`), { recursive: true }) }), probe("takeLock", [["$D", "leader"]]), step((D) => { rmSync(join(D, ".comm/watch"), { recursive: true }); writeFileSync(join(D, ".comm/watch"), "x") }), probe("takeLock", [["$D", "leader"]]), probe("readWatch", [["$D", "leader"]]), step((D) => { rmSync(join(D, ".comm/watch")); mkdirSync(join(D, L), { recursive: true }) }), probe("takeLock", [["$D", "leader"]]), numbered(), probe("readWatch", [["$D", "leader"]]), step((D) => { rmSync(join(D, L), { recursive: true }); symlinkSync("gone", join(D, L)) }), probe("readWatch", [["$D", "leader"]]), step((D) => { rmSync(join(D, L)); execFileSync("mkfifo", [join(D, L)]) }), probe("readWatch", [["$D", "leader"]])] }),
+			S("an old lock folder is cleared, by probe", { files: DIRS, steps: [step((D) => { const p = join(D, `${L}.taking`); mkdirSync(p, { recursive: true }); utimesSync(p, 1_700_000_000, 1_700_000_000) }), probe("takeLock", [["$D", "leader"]])] }),
+		]
+	})(),
+	S("what boot says of a watch, by probe", { files: { ...DIRS, "T.tsv": "2026-01-02 03:04\ta task\tsrc\nbad\n", "fifo": { fifo: true } }, steps: [{ probe: "watchLook", lines: [CFG, null, 5, [], { watch: 1 }, cfg(), { watch: {} }, { agents: {}, watch: {} }, { leader: "x y", agents: AGENTS, watch: {} }, { leader: 5, agents: AGENTS, watch: {} }, { leader: {}, agents: AGENTS, watch: {} }, { leader: "ghost", agents: AGENTS, watch: {} }, { ...CFG, watch: {} }, { ...CFG, watch: { nope: 1 } }, cfg({ tasks: "T.tsv" }), cfg({ tasks: "none" }), cfg({ tasks: "fifo" }), cfg({ tasks: "app" })].flatMap((c) => [["$D", c], ["$D", c, true]]) }] }),
+]
+
+// ── the controls ─────────────────────────────────────────────────────────────────────────────────────────────────────
+const CONTROLS = [
+	{ name: "swaps a word", body: '"$REAL" "$@" | sed "s/unread/Unread/"', scenario: "mail unread", red: /stdout/ },
+	{ name: "leaves a file undone", body: '"$REAL" "$@"; code=$?; rm -f .comm/watch/leader.state.json; exit $code', scenario: "mail unread", red: /only Node/ },
+	{ name: "answers one probe wrong", body: '"$REAL" "$@" | sed "s/live/Live/"', scenario: "who has a watch, by probe", red: /stdout/ },
+]
+
+// a temporary file is named by its writer's pid: numbered by age, so that two of them stay two
+const numbered = (dir = ".comm/watch") => step((D) => {
+	const at = join(D, dir)
+	const left = existsSync(at) ? readdirSync(at).filter((n) => /\.tmp-\d{3,}$/.test(n)) : []
+	left.sort((a, b) => statSync(join(at, a)).mtimeMs - statSync(join(at, b)).mtimeMs)
+	left.forEach((n, i) => renameSync(join(at, n), join(at, n.replace(/\.tmp-\d+$/, `.tmp-n${Date.now()}-${i}`))))
+})
+
+// ── what differs from run to run ─────────────────────────────────────────────────────────────────────────────────────
+const WEEKS = 20 * 24 * HOUR
+const STAMP = /(?<![\d.])1\d{12}(?!\d)|(?<![\d.])1[78]\d{8}(?!\d)|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{3})?Z/g
+function smooth(t) {
+	const ms = (v) => (v.length === 13 ? Number(v) : v.length === 10 ? Number(v) * 1000 : Date.parse(v))
+	const near = (v) => Math.abs(Date.now() - ms(v)) < WEEKS
+	const order = [...new Set((t.match(STAMP) ?? []).filter(near).map(ms))].sort((a, b) => a - b)
+	return t.replace(STAMP, (v) => (near(v) ? `<R${order.indexOf(ms(v)) + 1}>` : v))
+		.replace(/^(\d\d:\d\d:\d\d) /gm, "<NOW> ")
+		.replace(/(since|resets at) \d\d:\d\d/g, "$1 <HM>")
+		.replace(/"pid":\d+/g, '"pid":<pid>').replace(/\bpid \d+/g, "pid <pid>")
+		.replace(/"start":\d+/g, '"start":<tick>')
+		.replace(/available \d+ MB|\d+ MB available/g, "N MB available")
+		.replace(/("boot":")[0-9a-f-]{36}"/g, '$1<boot>"')
+		.replace(/\.tmp-(n\d+-)?\d+/g, (v) => (v.includes("n") ? `.tmp-<${v.split("-").pop()}>` : ".tmp-<pid>"))
+		// the named differences: a file that is not JSON is said with its place, not in V8's words; a lock's error is its code
+		.replace(/Expected property name or '\}' in JSON at position \d+ \(line (\d+) column (\d+)\)/g, "it is not valid JSON at line $1 column $2")
+		.replace(/Unexpected end of JSON input|Unexpected token '(?:[^'\n]{1,6})', "(?:[^"\n]{0,40})" is not valid JSON/g, "it is not valid JSON at line 1 column 1")
+		.replace(/"errno":-?\d+,("code":"\w+"),"syscall":"\w+","path":"[^"]*"(,"dest":"[^"]*")?/g, "$1")
+		// a stack, in a file a stand-in session wrote what Node said in
+		.replace(/(\n {4}at [^\n]*)+/g, "")
+}
+
+// ── the random mix ───────────────────────────────────────────────────────────────────────────────────────────────────
+function mixed(rnd) {
+	const maybe = (p) => rnd() < p
+	const names = Object.keys(AGENTS)
+	const w = { keepAliveS: maybe(0.85) ? 0.001 : 0.25 }
+	for (const [k, v, p] of [["unreadMin", 10, 0.7], ["tasks", "T.tsv", 0.5], ["stuckMin", 10, 0.6], ["memoryMb", any(rnd, [1, 1e9]), 0.4], ["repeatMin", any(rnd, [5, 30, 500]), 0.3], ["note", "a note", 0.3]]) if (maybe(p)) w[k] = v
+	if (w.unreadMin && maybe(0.6)) w.letters = any(rnd, [["ex/in"], ["ex/in", "ex/gone"], ["ex/out", "ex/in"]])
+	if (maybe(0.1)) w.leave = { [any(rnd, names)]: any(rnd, ["2099-01-01", "2000-01-01"]) }
+	const c = { ...CFG, teams: any(rnd, [{ app: ["web"] }, { app: ["web", "db"] }, { web: ["db"] }]), watch: w }
+	if (maybe(0.5)) c.usage = { session: 80, ...(maybe(0.5) ? { week: 90 } : {}) }
+	const who = maybe(0.7) ? "leader" : any(rnd, ["app", "web"])
+	const age = (limit) => any(rnd, [limit / 3, limit - 20_000, limit + 2000, limit * 4])
+	const recs = { busy: () => busy, idle: () => idle, dialog: () => dialog(age(10 * MIN)), torn: () => torn, shell: () => record({ status: "shell" }) }
+	const sessions = names.slice(1).flatMap((a) => (maybe(0.6) ? [{ in: a, record: recs[any(rnd, Object.keys(recs))]() }] : []))
+	const mails = Array.from({ length: maybe(0.15) ? 13 : Math.floor(rnd() * 3) }, (_, i) => [`m${i}.json`, age(10 * MIN), any(rnd, names)])
+	const lets = Array.from({ length: Math.floor(rnd() * 4) }, (_, i) => [`ex/${any(rnd, ["in", "out"])}/l${i}.md`, age(any(rnd, [10 * MIN, 24 * HOUR])), maybe(0.5) ? `---\nAnswers: l${Math.floor(rnd() * 4)}.md\n---\n` : "x"])
+	const asks = []
+	for (const a of names) for (const b of names) if (a !== b && maybe(0.15)) asks.push([a, b, any(rnd, [MIN, HOUR, 40 * HOUR])])
+	const starts = names.filter(() => maybe(0.15)).map((a) => [a, any(rnd, [MIN, 20 * MIN, 30 * HOUR])])
+	const tasks = Array.from({ length: Math.floor(rnd() * 4) }, () => any(rnd, ["2026-01-02 03:04\ta task\tsrc", "2025-01-02 03:04\tolder\t", "2099-01-01 00:00\tlater\tsrc", "no row", "2026-02-30 00:00\tx\ty"])).join("\n")
+	const over = maybe(0.3) ? { session: { resets: any(rnd, [-5, 3600, 3900]), pct: 91, T: 80 } } : {}
+	const usage = maybe(0.7) ? { ms: any(rnd, [0, 0, 31 * MIN, 3 * HOUR]), five: any(rnd, [10, 85, 99]), seven: any(rnd, [10, 95]), resets: any(rnd, [null, 3600, -10]) } : null
+	const kept = []
+	const keys = ["memory", "mail|m0.json", "mail|m1.json", "task|2026-01-02 03:04|a task", "fault|inbox|ENOTDIR", "fault|letters ex/gone|ENOENT", "fault|tasks|ENOENT", "fault|usage|ENOENT", "dialog|web|5", "usage|session|null|80", "letter|/x|1", "badrow|1|no row"]
+	for (const k of keys) if (maybe(0.15)) kept.push([k, any(rnd, [MIN, 31 * MIN, 3 * HOUR, 13 * HOUR]), any(rnd, ["repeat", "slow", "never"]), maybe(0.3) ? any(rnd, [MIN, 11 * MIN]) : null])
+	const norun = asks.filter(() => maybe(0.3)).map(([a, , ms]) => [a, ms, any(rnd, [MIN, 20 * MIN, 13 * HOUR])])
+	const seenFirst = names.filter(() => maybe(0.3)).map((a) => [a, any(rnd, ["turn", "norun", "dialog"]), any(rnd, [MIN, 4 * MIN, 30 * MIN])])
+	const pass = any(rnd, [null, MIN, MIN, 6 * MIN])
+	const heard = any(rnd, [null, null, { pid: 999999999, start: 1, boot: "x" }])
+	const box = maybe(0.05)
+	const setup = step((D) => {
+		for (const [name, ms, from] of mails) if (!box) write(D, `.comm/inbox/${who}/${name}`, msg({ from, ts: iso(ago(ms)) }))
+		if (box) write(D, `.comm/inbox/${who}`, "x")
+		mkdirSync(join(D, "ex/in"), { recursive: true })
+		for (const [rel, ms, text] of lets) aged(D, rel, ms, text)
+		const at = {}
+		for (const [a, b, ms] of asks) { at[a] ??= ago(ms); write(D, `.comm/asked/${a}/${b}`, iso(ago(ms))) }
+		for (const [a, ms] of starts) write(D, `.comm/handoff/${a}.log`, `${JSON.stringify({ at: iso(ago(ms)), event: "start" })}\n`)
+		if (tasks) write(D, "T.tsv", `${tasks}\n`)
+		if (usage) {
+			const resets = usage.resets === null ? null : Math.floor(Date.now() / 1000) + usage.resets
+			write(D, USAGE, { v: 1, at: ago(usage.ms), five_hour: { pct: usage.five, resets_at: resets }, seven_day: { pct: usage.seven, resets_at: resets } })
+		}
+		const said = Object.fromEntries(kept.map(([k, ms, pace, gone]) => [k, { at: ago(ms), pace, ...(gone === null ? {} : { goneSince: ago(gone) }) }]))
+		for (const [a, , ms] of norun) if (at[a]) said[`norun|${a}|${at[a]}`] = { at: ago(ms), pace: "never" }
+		write(D, `.comm/watch/${who}.state.json`, { said, over: Object.fromEntries(Object.entries(over).map(([k, o]) => [k, { resets_at: Math.floor(Date.now() / 1000) + o.resets, pct: o.pct, T: o.T }])), floors: {}, unseen: Object.fromEntries(seenFirst.map(([a, what, ms]) => [a, { what, since: ago(ms) }])), pass: pass === null ? null : ago(pass), heard })
+	})
+	return watch("mix", {}, { config: c, sessions, steps: [setup, run(who === "leader" ? "." : who), run(who === "leader" ? "." : who)] })
+}
+
+export const tool = { word: "watch", script: "watch.mjs", smooth, reads: () => false, coverControl: "a conversation cleared while the watch runs", throwControl: "a lock that cannot be taken, by probe", scenarios: SCENARIOS, controls: CONTROLS, mixed }

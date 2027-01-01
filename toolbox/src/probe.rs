@@ -337,6 +337,35 @@ fn team_call(f: &str, args: Vec<Value>, held: &mut Vec<crate::team::Lock>) -> Op
     }))
 }
 
+/// The exports of the watch a boot reads: `takeLock`, `watchAlive`, `readWatch`, `watchLook`.
+fn watch_call(f: &str, args: Vec<Value>) -> Option<Result<Value, Fail>> {
+    use crate::watch::lock;
+    let mut args = args.into_iter();
+    let first = args.next().unwrap_or(Value::Null);
+    let text_of = |v: &Value| v.str().cloned().unwrap_or_default();
+    Some(Ok(match f {
+        "takeLock" => {
+            let agent = args.next();
+            let session = args.next();
+            let said = |pairs| Ok(object(pairs));
+            return Some(match lock::take_lock(&text_of(&first), agent.as_ref(), session) {
+                Ok(lock::Take::Ok(path)) => said(vec![("ok", Value::Bool(true)), ("path", Value::Str(path))]),
+                Ok(lock::Take::Held(other)) => said(vec![("held", other)]),
+                Ok(lock::Take::Error(e)) => said(vec![("error", object(e.code.as_deref().map(|c| ("code", word(c))).into_iter().collect()))]),
+                Err(e) => Err(e),
+            });
+        }
+        "watchAlive" => Value::Bool(lock::watch_alive(&first)),
+        "readWatch" => lock::read_watch(&text_of(&first), args.next().as_ref()),
+        "watchLook" => {
+            let cfg = Config::of(args.next().unwrap_or(Value::Null));
+            let tasks = args.next().is_some_and(|v| v.truthy());
+            return Some(lock::watch_look(&text_of(&first), &cfg, tasks).map(|v| v.unwrap_or(Value::Null)).map_err(Fail::new));
+        }
+        _ => return None,
+    }))
+}
+
 pub fn run(tool: &str, f: &str) -> i32 {
     let mut input = Vec::new();
     if std::io::stdin().read_to_end(&mut input).is_err() {
@@ -358,6 +387,7 @@ pub fn run(tool: &str, f: &str) -> i32 {
             "config" => config_call(f, args),
             "relay-guard" => guard_call(f, args),
             "team" => team_call(f, args, &mut held),
+            "watch" => watch_call(f, args),
             "usage" => usage_call(f, args),
             "relay-due" => relay_due_call(f, args),
             _ => None,

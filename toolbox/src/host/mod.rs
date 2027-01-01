@@ -204,3 +204,18 @@ pub fn caller(payload: &Value) -> &'static dyn Host {
 pub fn words() -> &'static Words {
     claude::Claude.words()
 }
+
+// ── watch ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/// F3. The id of the conversation the process `pid`, started at `start`, holds now: by the record its host keeps of it,
+/// found with OUR environment. None when no record says, or one of another process.
+pub fn running_id(pid: f64, start: Option<f64>) -> Option<Js> {
+    let line = crate::procs::cmdline(&text::number(pid)).unwrap_or_default();
+    let name = text::j(line.split('\0').next().unwrap_or("").rsplit('/').next().unwrap_or(""));
+    #[cfg(feature = "standin-host")]
+    if standin::Standin.is_session(&name) {
+        return standin::running_id(pid, start);
+    }
+    let _ = name;
+    claude::running_id(pid, start)
+}

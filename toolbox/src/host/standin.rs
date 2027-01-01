@@ -171,3 +171,14 @@ impl Host for Standin {
         turn(pid, env)
     }
 }
+
+// ── watch ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/// The `thread` line of its turn file, when that file is of the process born then.
+pub(super) fn running_id(pid: f64, start: Option<f64>) -> Option<Js> {
+    let home = files::name(&std::env::var_os("GIZMO_HOME")?);
+    let record = files::read_text(&paths::join(&[&home, &text::j("turns"), &cat![pid]])).ok()?;
+    let born = start.map(|s| cat![s])?;
+    let id = value(&record, "thread").to_vec();
+    (value(&record, "born") == born && !id.is_empty()).then_some(id)
+}

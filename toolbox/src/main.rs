@@ -46,8 +46,13 @@ fn main() {
         "registry" => toolbox::registry::run(&mut out),
         "relay-guard" => toolbox::guard::run(args.get(1..).unwrap_or_default(), &mut out),
         "team" => toolbox::team::run(args.get(1..).unwrap_or_default(), &mut out),
+        "watch" => {
+            // what nobody caught: Node's watch would end with 1
+            std::panic::set_hook(Box::new(|_| std::process::exit(1)));
+            toolbox::watch::run(args.get(1..).unwrap_or_default(), &mut out)
+        }
         _ => {
-            out.error(&text::j("usage: toolbox comm <verb> [arguments] | toolbox hook <event> <stub> | toolbox usage [--json] | toolbox relay-due <agent> <transcript> | toolbox config [--file <path>] | toolbox registry | toolbox relay-guard [--agent <name>] | toolbox team [--board | --withdraw <agent>] | toolbox --print"));
+            out.error(&text::j("usage: toolbox comm <verb> [arguments] | toolbox hook <event> <stub> | toolbox usage [--json] | toolbox relay-due <agent> <transcript> | toolbox config [--file <path>] | toolbox registry | toolbox relay-guard [--agent <name>] | toolbox team [--board | --withdraw <agent>] | toolbox watch [--every <s>] | toolbox --print"));
             2
         }
     };
