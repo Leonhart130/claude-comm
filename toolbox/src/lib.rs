@@ -25,7 +25,7 @@ mod tests;
 
 use std::fs::File;
 use std::io::{ErrorKind, Write};
-use std::os::fd::{AsFd, BorrowedFd};
+use std::os::fd::AsFd;
 use std::time::{Duration, Instant};
 use text::Js;
 
@@ -73,20 +73,14 @@ impl Out {
     /// A reader that went away is not an error, as for `console`. One that says "not now" (a descriptor another program
     /// left non-blocking) is waited for, `PATIENCE` for all that is left to say: false when it ran out, said on stderr.
     pub fn flush(&mut self) -> bool {
-        // the descriptors themselves: std's stdout keeps what it could not write and says not how much
-        let own = |fd: BorrowedFd| fd.try_clone_to_owned().ok().map(File::from);
         let until = Instant::now() + PATIENCE;
         let mut whole = true;
-        if let Some(mut out) = own(std::io::stdout().as_fd()) {
-            if let Err(written) = say(&mut out, &self.said, until) {
-                whole = false;
-                let cut = format!("toolbox: this answer was not read within {} s: {written} of its {} bytes were written, the rest is lost", PATIENCE.as_secs(), self.said.len());
-                self.error(&text::j(&cut));
-            }
+        if let Err(written) = send_to(std::io::stdout(), &self.said, until) {
+            whole = false;
+            let cut = format!("toolbox: this answer was not read within {} s: {written} of its {} bytes were written, the rest is lost", PATIENCE.as_secs(), self.said.len());
+            self.error(&text::j(&cut));
         }
-        if let Some(mut err) = own(std::io::stderr().as_fd()) {
-            whole &= say(&mut err, &self.complained, until).is_ok();
-        }
+        whole &= send_to(std::io::stderr(), &self.complained, until).is_ok();
         self.said.clear();
         self.complained.clear();
         whole
@@ -95,6 +89,18 @@ impl Out {
 
 /// How long a reader that says "not now" is waited for: a hook must end, well before its host's own limit.
 pub const PATIENCE: Duration = Duration::from_secs(10);
+
+/// `say` on the descriptor itself: std's stdout keeps what it could not write and says not how much. Where it cannot be
+/// duplicated, as std writes.
+fn send_to(mut stream: impl Write + AsFd, bytes: &[u8], until: Instant) -> Result<(), usize> {
+    match stream.as_fd().try_clone_to_owned() {
+        Ok(own) => say(&mut File::from(own), bytes, until),
+        Err(_) => {
+            let _ = stream.write_all(bytes).and_then(|()| stream.flush());
+            Ok(())
+        }
+    }
+}
 
 /// All of `bytes`, a few ms at a time while the stream says "not now". Err: how many were written when `until` passed. Any
 /// other failure (a reader gone, a full disk) ends it in silence.
