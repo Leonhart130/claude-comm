@@ -76,7 +76,7 @@ impl Obj {
             match at.get(&k).and_then(|&i| kept.get_mut(i)) {
                 Some(slot) => slot.1 = v,
                 None => {
-                    at.insert(k.clone(), kept.len());
+                    at.insert(k.clone(), kept.len());  // no panic: a map's insert takes a key, not a place
                     kept.push((k, v));
                 }
             }
@@ -122,7 +122,7 @@ impl Obj {
             None => None,
         };
         match place {
-            Some(i) if i <= self.0.len() => self.0.insert(i, (k, v)),
+            Some(i) if i <= self.0.len() => self.0.insert(i, (k, v)),  // no panic: the guard on this line holds i <= len
             _ => self.0.push((k, v)),
         }
     }

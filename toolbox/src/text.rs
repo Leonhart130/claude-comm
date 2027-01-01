@@ -172,7 +172,7 @@ pub fn number(x: f64) -> String {
     let k = digits.len() as i32;
     let n = exp.parse::<i32>().unwrap_or(0) + 1;
     let zeros = |c: i32| "0".repeat(c.max(0) as usize);
-    let (before, after) = digits.split_at_checked(n.clamp(0, k) as usize).unwrap_or((digits.as_str(), ""));
+    let (before, after) = digits.split_at_checked(n.clamp(0, k) as usize).unwrap_or((digits.as_str(), ""));  // no panic: 0 <= k, a count of digits
     if k <= n && n <= 21 {
         format!("{digits}{}", zeros(n - k))
     } else if 0 < n && n <= 21 {

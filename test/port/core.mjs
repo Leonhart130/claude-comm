@@ -509,7 +509,20 @@ export function playStandin(bin, tool) {
 const VENDOR = /claude|anthropic|codex|openai|gemini|\bopus\b|\bsonnet\b|\bhaiku\b|\bfable\b/i
 /** The crate's files as { name: text }. */
 export const crate = (dir = CRATE) => Object.fromEntries(sourcesOf(dir).map((f) => [f, readFileSync(join(dir, f), "utf8")]))
-const code = (t) => t.replace(/\/\/[^\n]*/g, "").replace(/'(\\.|[^'\\])'/g, "' '").replace(/"(\\[\s\S]|[^"\\])*"/g, '""')
+/** The code alone: comments out, what a string or a char holds out, the lines kept. Read in ONE pass, so a `//` inside a
+ *  string opens no comment and a quote inside a comment no string. */
+const code = (t) => t.replace(/\bb?r(#*)"[\s\S]*?"\1|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[^\n][^'\n]*|[^'\\\n])'|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
+	(m) => (m.startsWith("/") ? "" : m.startsWith("'") ? "' '" : '""') + "\n".repeat(m.split("\n").length - 1))
+const PANICS = /\.unwrap\(\)|\.expect\(|panic!|unreachable!|todo!|assert!\(|assert_eq!|[A-Za-z0-9_)\]?]\[|\.split_at\(|\.split_off\(/
+/** What can fail or end the program besides: a line that holds one says why it cannot, `// no panic: <why>`. A division is
+ *  let stand by a number written there and not zero; a clamp, a chunk or a step by numbers that cannot be wrong. */
+const ALSO = [
+	/unimplemented!|assert_ne!/, /\.swap_remove\(|\.copy_from_slice\(|\.clone_from_slice\(|\.rotate_(left|right)\(|process::abort|\babort\(\)/,
+	/\.remove\((?!\s*(""|&))/, /\.insert\((?!\s*0\s*,)/, /\.drain\((?!\s*\.\.\s*\))/,
+	/[/%]=?(?!\s*=?\s*[1-9][0-9_]*(\.[0-9]+)?(e[0-9]+)?(_?[iuf](8|16|32|64|128|size))?(?![\w.]))/,
+	/\.(chunks|chunks_exact|chunks_mut|rchunks|windows|step_by)\((?!\s*[1-9][0-9_]*\s*\))/,
+]
+const badClamp = (line) => [...line.matchAll(/\.clamp\(([^()]*(?:\([^()]*\))?[^()]*)\)/g)].some(([, args]) => { const n = args.split(",").map((a) => Number(a.trim().replaceAll("_", ""))); return n.length !== 2 || !(n[0] <= n[1]) })
 export function sourceFaults(files) {
 	const rs = Object.entries(files).filter(([f]) => f.endsWith(".rs"))
 	const packages = (String(files["Cargo.lock"]).match(/^\[\[package\]\]/gm) || []).length
@@ -518,7 +531,10 @@ export function sourceFaults(files) {
 		// no vendor's word outside the folder that knows vendors, and our own names in their one file
 		...rs.filter(([f]) => !f.startsWith("src/host/") && f !== "src/names.rs").flatMap(([f, t]) => t.split("\n").flatMap((l, i) => VENDOR.test(l) ? [`a vendor's word in ${f}:${i + 1}: ${l.trim().slice(0, 80)}`] : [])),
 		// `panic = "abort"` cannot be caught: nothing that can fail outside tests
-		...rs.filter(([f]) => f !== "src/tests.rs").flatMap(([f, t]) => code(t).split("\n").flatMap((l, i) => /\.unwrap\(\)|\.expect\(|panic!|unreachable!|todo!|assert!\(|assert_eq!|[A-Za-z0-9_)\]?]\[|\.split_at\(|\.split_off\(/.test(l.replace(/debug_assert!/g, "")) ? [`what can panic in ${f}:${i + 1}: ${l.trim().slice(0, 80)}`] : [])),
+		...rs.filter(([f]) => f !== "src/tests.rs").flatMap(([f, t]) => { const raw = t.split("\n"); return code(t).split("\n").flatMap((l, i) => {
+			const line = l.replace(/debug_assert(_eq|_ne)?!/g, ""), excused = /\/\/ no panic: \S/.test(raw[i])
+			return PANICS.test(line) || (!excused && (ALSO.some((re) => re.test(line)) || badClamp(line))) ? [`what can panic in ${f}:${i + 1}: ${l.trim().slice(0, 80)}`] : []
+		}) }),
 		...rs.flatMap(([f, t]) => ["unsafe", "extern"].filter((w) => new RegExp(`\\b${w}\\b`).test(code(t).replace(/forbid\(unsafe_code\)/g, ""))).map((w) => `${f} holds "${w}"`)),
 		...rs.filter(([, t]) => Buffer.byteLength(t) > 58_000).map(([f, t]) => `${f} is ${Buffer.byteLength(t)} B, over one Read (58 000 B)`),
 		!rs.length && "no .rs file",
@@ -532,6 +548,13 @@ export function sourceControls(files = crate()) {
 		["a vendor's folder", plant("src/mail.rs", 'const D: &str = ".claude";'), /a vendor's word in src\/mail\.rs/],
 		["an unwrap", plant("src/comm.rs", "fn f(v: Option<u8>) -> u8 { v.unwrap() }"), /what can panic in src\/comm\.rs/],
 		["an index", plant("src/paths.rs", "fn g(v: &[u8]) -> u8 { v[0] }"), /what can panic in src\/paths\.rs/],
+		...[["unimplemented!", "fn f() { unimplemented!() }"], ["assert_ne!", "fn f(a: u8) { assert_ne!(a, 0); }"], ["a removal by place", "fn f(v: &mut Vec<u8>, i: usize) { v.remove(i); }"],
+			["an insertion by place", "fn f(v: &mut Vec<u8>, i: usize) { v.insert(i, 0); }"], ["a drained range", "fn f(v: &mut Vec<u8>, i: usize) { v.drain(i..); }"],
+			["a swap_remove", "fn f(v: &mut Vec<u8>, i: usize) { v.swap_remove(i); }"], ["a copy_from_slice", "fn f(a: &mut [u8], b: &[u8]) { a.copy_from_slice(b); }"],
+			["a division by a value", "fn f(a: u8, b: u8) -> u8 { a / b }"], ["a remainder by zero", "fn f(a: u8) -> u8 { a % 0 }"], ["a clamp the wrong way round", "fn f(a: u8) -> u8 { a.clamp(5, 1) }"],
+			["chunks of none", "fn f(a: &[u8]) { for _ in a.chunks(0) {} }"], ["a step of none", "fn f() { for _ in (0..9).step_by(0) {} }"], ["an abort", "fn f() { std::process::abort() }"],
+			["a panic behind a string that holds //", 'fn f(v: Option<u8>) -> u8 { let _ = "a//b"; v.unwrap() }'],
+		].map(([what, line]) => [what, plant("src/paths.rs", line), /what can panic in src\/paths\.rs/]),
 		["a second package", sourceFaults({ ...files, "Cargo.lock": `${files["Cargo.lock"]}\n[[package]]\n` }), /2 packages/],
 	].map(([name, faults, red]) => ({ name, ok: faults.some((f) => red.test(f)) }))
 }
