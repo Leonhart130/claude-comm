@@ -287,7 +287,8 @@ export function play(k, sc, side) {
 			if (s.do) { s.do(D, { H, pids, ticks, boot, here, line: (args) => side.line ? side.line(args) : [...side.cmd, ...args], env: { ...env, ...side.env } }); continue }
 			const r = run(side, s)
 			for (const [pid, tick] of r.under) { pids.push(Number(pid)); ticks.push(tick) }
-			const label = `step ${i + 1} (${s.probe ? `probe ${s.probe}` : r.args.join(" ").slice(0, 60)})`
+			// the words as the scenario writes them: a pid put in one is that side's own
+			const label = `step ${i + 1} (${s.probe ? `probe ${s.probe}` : s.args.join(" ").slice(0, 60)})`
 			out.push({ name: `${label} exit`, kind: "exit", body: r.status })
 			out.push({ name: `${label} stdout`, kind: "stdout", body: r.stdout })
 			out.push({ name: `${label} stderr`, kind: "stderr", body: r.stderr })

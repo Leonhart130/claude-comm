@@ -77,7 +77,7 @@ const project = (root, files) => ({ do: (D, { H }) => {
 	mkdirSync(dir, { recursive: true })
 	for (const [name, content, at] of files) {
 		if (content === null) { mkdirSync(join(dir, name)); continue }
-		if (content.link !== undefined) { symlinkSync(content.link, join(dir, name)); continue }
+		if (typeof content === "object") { symlinkSync(content.link, join(dir, name)); continue }
 		writeFileSync(join(dir, name), content)
 		utimesSync(join(dir, name), at ?? PAST, at ?? PAST)
 	}
@@ -159,7 +159,7 @@ const SCENARIOS = [
 	S("sessions of every kind", { ordered: true, sessions: sessions(6), files: { "t/0.jsonl": "x", "t/1.jsonl": "x", "t/2.jsonl": "x", "t/3.jsonl": "x" }, steps: [
 		entry(0), ago("t/0.jsonl", 44), entry(1, { agent: "a name longer than its column", at: "2026-05-28T10:00:01.000Z" }), ago("t/1.jsonl", 200),
 		entry(2, { agent: "", source: 0, at: "2026-05-28T10:00:02.000Z" }), mtime("t/2.jsonl", 4_000_000_000), entry(3, { agent: undefined, source: undefined, at: undefined }), ago("t/3.jsonl", 89),
-		entry(4, { agent: ["x", "y"], at: "2026-05-28T10:00:04.000Z" }), entry(5, { agent: {}, source: {}, at: 7 }), run("--sessions"), run("--sessions", "--json"), ago("t/0.jsonl", 91), ago("t/1.jsonl", 1.7), run("--sessions") ] }),
+		entry(4, { agent: ["x", "y"], at: "2026-05-28T10:00:04.000Z" }), entry(5, { agent: {}, source: {}, at: true }), run("--sessions"), run("--sessions", "--json"), ago("t/0.jsonl", 91), ago("t/1.jsonl", 1.7), run("--sessions") ] }),
 	S("a session whose transcript is no text", { sessions: sessions(1), steps: [entry(0, { transcript: 5 }), run("--sessions")] }),
 ]
 

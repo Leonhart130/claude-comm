@@ -36,9 +36,9 @@ impl Args<'_> {
     }
 }
 
-/// A failure nobody catches: Node prints its stack, the program one line.
+/// A failure nobody catches: Node prints its stack, the program the error's own line.
 fn dies(out: &mut Out, why: &[u16]) -> i32 {
-    out.error(&cat!["context: ", why]);
+    out.error(why);
     1
 }
 
@@ -216,8 +216,8 @@ fn usage(via: &'static str, scan: Scan, scope: &'static str) -> Usage {
 /// The last usage of a file, without reading all of it when its end says enough.
 fn last_usage(path: &[u16], reads: &dyn host::Host) -> Result<Usage, Fail> {
     let size = files::stat(path)?.len();
-    let said = |e: std::io::Error| Fail::new(cat![text::j(&e.to_string()), ", read"]);
-    let mut file = std::fs::File::open(files::os(path)).map_err(said)?;
+    let said = |e: std::io::Error| files::failed(&e, "read", None, None);
+    let mut file = std::fs::File::open(files::os(path)).map_err(|e| files::failed(&e, "open", Some(path), None))?;
     let mut why = "full";
     if size > TAIL {
         let mut bytes = Vec::new();
@@ -258,7 +258,7 @@ fn last_usage(path: &[u16], reads: &dyn host::Host) -> Result<Usage, Fail> {
 fn base(v: Option<&Value>) -> Result<Js, Fail> {
     match v {
         Some(Value::Str(s)) => Ok(paths::basename(s, "")),
-        _ => Err(Fail::said("The \"path\" argument must be of type string")),
+        v => Err(Fail::new(cat!["TypeError [ERR_INVALID_ARG_TYPE]: The \"path\" argument must be of type string. Received ", registry::received(v)?])),
     }
 }
 
