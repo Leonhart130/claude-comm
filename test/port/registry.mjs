@@ -28,6 +28,15 @@ const UNSAID = [["an object", { toString: 1 }], ["in a list", [{ toString: null 
 	S(`one entry, an at that cannot be compared, ${what}`, { sessions: sessions(1), steps: [entry(0, { at }), probe("entries", list)] }),
 ])
 
+// what relay-due holds a step told against (the same throw of JavaScript, by its two hooks): an object with no `toString`
+// of its own is a NaN and holds the turn, one that has it makes Node say nothing and leave the file
+const FILLED = JSON.stringify({ type: "assistant", message: { usage: { input_tokens: 200_000 } } }) + "\n"
+const ASK = { root: "$D", cfg: { agents: { app: "app" }, relay: { "*": { at: 100_000 } } }, agent: "app", relayBin: "/x/relay.mjs", payload: { transcript_path: "t.jsonl" }, now: 0 }
+const TOLD = [["a step with its own toString", { step: { toString: 0 } }], ["a step in a list", { step: [{ toString: 1 }] }], ["a notice with its own toString", { notice: { toString: 1 } }],
+	["a step that is an empty object", { step: {} }], ["a step with its own valueOf", { step: { valueOf: 0 }, notice: { valueOf: 0 } }]]
+const HELD = TOLD.flatMap(([what, told]) => ["due", "notice"].map((fn) =>
+	S(`a step told, ${fn}, ${what}`, { files: { "t.jsonl": FILLED, ".comm/relay/app.due.json": JSON.stringify({ transcript: "t.jsonl", ...told }) }, steps: [{ ...probe(fn, [[ASK]]), of: "relay-due" }] })))
+
 // ── programFor ───────────────────────────────────────────────────────────────────────────────────────────────────────
 const AGENT_NAMES = ["a", "b", "*", "constructor", "__proto__", "toString", "7", "length"]
 const PROGRAM_VALUES = ["claude", "codex", "Claude", "", "x", null, 0, 1, true, false, [], ["claude"], {}]
@@ -91,6 +100,7 @@ const other = { pid: "$P0", procStart: "$T0", sessionId: "s1", cwd: "$D" }
 
 const SCENARIOS = [
 	...UNSAID,
+	...HELD,
 	S("no registry folder", { steps: [[], ["--help"], ["anything", "x"], probe("entries", list), probe("registryDir", list), probe("bootId", list)] }),
 	S("a released build takes the word probe for any other", { steps: [{ args: ["probe", "programFor"], stdin: '[null,"a"]\n' }] }),
 	S("one live entry", { sessions: sessions(1), steps: [entry(0), [], probe("lookup", [["$P0"]]), probe("entries", list)] }),

@@ -140,6 +140,7 @@ export const stop = (children) => { for (const c of children) { c.stdin.destroy(
 // ── the scenarios ────────────────────────────────────────────────────────────────────────────────────────────────────
 /** A step: [args] from the root, or { args, in, env, stdin, pipe, do }. Also:
  *    probe: "<function>", lines: [[argument, ...], ...]   one call a line of the tool's export, Node's and the program's
+ *    of: "<word>"              of a probe: the tool whose export it is, when not the scenario's own (bin/<word>.mjs)
  *    under: n, record: {...}   run under n stand-in sessions, each with this record (without `record`, none)
  *    then: [[args], ...]       more commands of the tool that the same session runs after this one; a text is a shell line
  *    gone: true                the command runs in a folder that was removed under it
@@ -264,7 +265,8 @@ export function play(k, sc, side) {
 			const merged = { ...env, ...more, ...by.env, ...(by.port ? sc.port?.env : {}) }
 			for (const [key, v] of Object.entries(merged)) if (v === null) delete merged[key]
 			const opts = { cwd, env: merged, input, timeout: 15_000, maxBuffer: 64 << 20 }
-			const [program, ...rest] = s.probe ? [...by.probe, ...args] : line(args)
+			const probed = s.of ? (by.port ? [by.probe[0], s.of, "probe"] : [...by.probe.slice(0, -1), `${s.of}.mjs`]) : by.probe
+			const [program, ...rest] = s.probe ? [...probed, ...args] : line(args)
 			let r, status, under = []
 			if (s.bytes) {
 				// a folder whose name is not UTF-8 cannot be a `cwd` string: a shell goes into it

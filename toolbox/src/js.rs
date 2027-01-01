@@ -60,6 +60,15 @@ pub fn number(v: Option<&Value>) -> f64 {
     registry::number(v)
 }
 
+/// `Number(v)` where what JavaScript throws decides what is done: an object with a `toString` of its own, alone or in a
+/// list, gives no number at all.
+pub fn number_or_thrown(v: Option<&Value>) -> Result<f64, Fail> {
+    match v {
+        Some(Value::Arr(_) | Value::Obj(_)) => shown(v).map(|s| text::to_number(&s)),
+        _ => Ok(number(v)),
+    }
+}
+
 /// `Number.isFinite(v)`: the number itself, when it is one.
 pub fn finite(v: Option<&Value>) -> Option<f64> {
     match v {

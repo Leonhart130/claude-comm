@@ -200,7 +200,7 @@ pub fn due(ask: &Ask) -> Result<Value, Fail> {
     };
     if let Some(told) = &r.told {
         let step = told.at("step");
-        if number(step) >= r.step {
+        if js::number_or_thrown(step)? >= r.step {
             return Ok(held(cat!["already held at ", k(number(step)), " for this session; next at ", k(r.step + STEP)]));
         }
     }
@@ -224,8 +224,8 @@ pub fn notice(ask: &Ask) -> Result<Value, Fail> {
         Err(why) => return Ok(quiet(why)),
     };
     if let Some(told) = &r.told {
-        let or_0 = |key: &str| if json::truthy(told.at(key)) { number(told.at(key)) } else { 0.0 };
-        let (step, notice) = (or_0("step"), or_0("notice"));
+        let or_0 = |key: &str| if json::truthy(told.at(key)) { js::number_or_thrown(told.at(key)) } else { Ok(0.0) };
+        let (step, notice) = (or_0("step")?, or_0("notice")?);
         // `Math.max` of a NaN is NaN
         let most = if step.is_nan() || notice.is_nan() { f64::NAN } else { step.max(notice) };
         if most >= r.step {
