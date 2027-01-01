@@ -3,6 +3,7 @@
 //! error. test/port/probe.mjs says the same of Node's export.
 
 use crate::json::{self, Obj, Value};
+use crate::regex::Regex;
 use crate::registry::{self, number, object, Entry};
 use crate::text::{self, Js};
 use crate::{Fail, Out};
@@ -68,6 +69,49 @@ fn sorted(list: Option<Value>, mode: Option<Value>) -> Value {
     Value::Arr(json::Arr(sorted.into_iter().map(|(i, _)| Value::Num(i as f64)).collect()))
 }
 
+/// `new RegExp(p, flags).exec(text)`, its places and its named groups' places; `{error}` for a pattern it refuses.
+fn matched(pattern: &[u16], flags: &[u16], text: &[u16]) -> Value {
+    let re = match Regex::new(pattern, text::eq(flags, "m")) {
+        Ok(re) => re,
+        Err(why) => return object(vec![("error", Value::Str(why))]),
+    };
+    let span = |s: &Option<(usize, usize)>| s.map_or(Value::Null, |(a, b)| Value::Arr(json::Arr(vec![Value::Num(a as f64), Value::Num(b as f64)])));
+    let found = match re.exec(text) {
+        Ok(Some(found)) => found,
+        Ok(None) => return Value::Null,
+        Err(_) => return object(vec![("tooLong", Value::Bool(true))]),
+    };
+    let mut named = Obj::new();
+    for (name, groups) in &re.names {
+        // of several that took part, the last
+        if let Some(s) = groups.iter().rev().filter_map(|&g| found.get(g)).find(|s| s.is_some()) {
+            named.set(name.clone(), span(s));
+        }
+    }
+    object(vec![("spans", Value::Arr(json::Arr(found.iter().map(span).collect()))), ("named", Value::Obj(named))])
+}
+
+/// What a class and a case-blind match say of every unit.
+fn units() -> Value {
+    let list = |v: Vec<Value>| Value::Arr(json::Arr(v));
+    let mut out = vec![list((0..=0xffffu16).map(|c| Value::Num(f64::from(crate::regex::fold(c)))).collect())];
+    for class in ["\\s", "\\w", "\\d", ".", "(?i:[^a-z])", "(?i:\\W)", "(?i:[\\u0080-\\uffff])", "(?i:[^\\u0000-\\u007f])"] {
+        let re = Regex::new(&text::j(class), false).ok();
+        let members = (0..=0xffffu16).filter(|&c| re.as_ref().is_some_and(|re| re.test(&[c]) == Ok(true)));
+        out.push(list(members.map(|c| Value::Num(f64::from(c))).collect()));
+    }
+    list(out)
+}
+
+fn regex_call(f: &str, args: &[Value]) -> Option<Result<Value, Fail>> {
+    let text_of = |i: usize| args.get(i).and_then(Value::str).cloned().unwrap_or_default();
+    Some(Ok(match f {
+        "regex" => matched(&text_of(0), &text_of(1), &text_of(2)),
+        "units" => units(),
+        _ => return None,
+    }))
+}
+
 pub fn run(tool: &str, f: &str) -> i32 {
     let mut input = Vec::new();
     if std::io::stdin().read_to_end(&mut input).is_err() {
@@ -84,6 +128,7 @@ pub fn run(tool: &str, f: &str) -> i32 {
         let args = std::mem::take(&mut args.0);
         let answer = match tool {
             "registry" => registry_call(f, args),
+            "regex" => regex_call(f, &args),
             _ => None,
         };
         let Some(answer) = answer else {

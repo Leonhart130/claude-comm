@@ -5,7 +5,7 @@
  * random ids are replaced.
  *
  *   node test/port-agree.mjs                          every tool: its scenarios, its controls, then the source's gates
- *   node test/port-agree.mjs --tool <name>            that tool alone (comm, ...: one file each in test/port/)
+ *   node test/port-agree.mjs --tool <name>            that tool alone (comm, regex, ...: one file each in test/port/)
  *   node test/port-agree.mjs --only <text>            the scenarios whose name holds <text>
  *   node test/port-agree.mjs ... --say                with each, the first line Node answered at each step
  *   node test/port-agree.mjs --coverage               each block of the tool's Node source that no scenario ran (Node alone)
