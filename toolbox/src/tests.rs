@@ -141,3 +141,15 @@ fn a_number_half_way_between_two_spellings_takes_the_even_one() {
         assert_eq!(text::number(x), want, "{x:e}");
     }
 }
+
+#[test]
+fn a_text_that_is_no_json_is_placed_as_v8_places_it() {
+    // what Node 24 said for each: line and column
+    for (text, line, column) in [
+        ("", 1, 1), ("{", 1, 2), ("{ not json", 1, 3), ("01", 1, 2), ("1.", 1, 3), ("-x", 1, 2), ("1e+x", 1, 4), ("\"abc", 1, 5),
+        ("\"\\q\"", 1, 3), ("\"\\u12G4\"", 1, 6), ("\"\\u123", 1, 7), ("trux", 1, 4), ("[]x", 1, 3), ("{\"a\":}", 1, 6),
+        ("{\r\n\"a\":1,\r\n}", 3, 1), ("{\n\r\"a\" 1}", 3, 5), ("{\"\u{2028}\u{1F600}\":1 2}", 1, 10), ("\u{FEFF}{}", 1, 1),
+    ] {
+        assert_eq!(json::parse_or_where(text.as_bytes()).err(), Some(json::Place { line, column }), "{text:?}");
+    }
+}
