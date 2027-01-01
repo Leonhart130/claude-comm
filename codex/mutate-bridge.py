@@ -145,6 +145,14 @@ M=[
  ('42 S1 ten minutes of the letter alone', [(' && age(st[k]) > STUCK\n', '\n')], 'opening2', 'an old letter'),
  ('42 S1 the day used up', [('if (/^(moving|none):/.test(k))','if (k.startsWith("moving:"))')], 'opening', 'the same state again'),
  ('42 N5 an unreadable outbox throws', [('try { if (lstatSync(BOX).isDirectory()) files = readdirSync(BOX).sort() } catch {}','if (lstatSync(BOX, { throwIfNoEntry: false })?.isDirectory()) files = readdirSync(BOX).sort()')], 'box000', 'the leader is told'),
+ # ADDED 3: a pause of the turn a letter waits behind
+ ('P the pause is not read', [('if (ms > 0) t.sleep =','if (0) t.sleep =')], 'pause', 'the log says until when'),
+ ('P said at each look', [('if (o.slept === z.id) continue','')], 'pause', 'the log says until when'),
+ ('P every pause told', [('if (z.ms > STUCK) notice(`pause','if (z.ms > 0) notice(`pause')], 'pause', 'nobody is disturbed'),
+ ('P no pause told', [('if (z.ms > STUCK) notice(`pause','if (0) notice(`pause')], 'pause', 'the leader is told'),
+ ('P the owner reads the bridge\'s words to the leader', [('\tpause: "Le responsable Codex','\tpauses: "Le responsable Codex')], 't10', 'a long pause'),
+ ('P the output is not read', [('else if (p?.type === "function_call_output" && p.call_id === t.sleep?.id) t.sleep = null','')], 'pause2', 'the output is there'),
+ ('P the turn\'s end is not read', [('; t.sleep = null   // no pause lives past its turn','')], 'pause2', 'is over: nothing said'),
  # 5: never into another's conversation
  ('5 the team falls back on the root', [('a === LEADER && PROGRAM === "claude" ? 1 : 0','a === LEADER ? 1 : 0')], 't2', 'never in the leader'),
  ('5 a sub-folder of nobody is the leader\'s', [('(p === ROOT ? d === ROOT : d === p || String(d).startsWith(p + sep))','(d === p || String(d).startsWith(p + sep))')], 't4', 'a window there gets nothing'),

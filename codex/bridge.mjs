@@ -32,6 +32,7 @@
  *   the next mail waits one hour, and one conversation never has two in Codex's queue (after an Esc it keeps them until the next turn's end):
  *   a turn gone by frees it, or an hour with its last turn ended before the letter (an idle Codex serves its queue at once).
  * A kill at any point: what was taken from the inbox is written down first (`taking`), and given from the bus's own record at the next start.
+ * A queued letter waits for the END of the turn: behind the `sleep` tool's pause the log says until when; a pause over 10 minutes is told.
  * What stays stuck is TOLD (notice): an agent's bridge tells the leader, by the bus; the leader's own tells the OWNER, by a desktop notice in
  *   French (notify-send), once a day for each reason, five a day in all (.comm/bridge/owner.json). Every step: <project>/.comm/bridge/<agent>.log.
  * MAX_HOUR and MAX_DAY messages each way (two agents that answer each other would use up both plans): over it mail waits, told once a day.
@@ -180,6 +181,7 @@ const OWNED = {
 	unseen: "Un message pour le responsable Codex n'est pas arrivé dans sa conversation depuis plus d'une heure. Regardez sa fenêtre ; si elle est arrêtée, écrivez-lui « où en es-tu ? ».",
 	refused: "Codex refuse depuis plus de 10 minutes un message pour le responsable. Le programme essaie encore ; si cela dure, fermez puis rouvrez sa fenêtre.",
 	limit: "Trop de messages pour le responsable Codex en peu de temps : les suivants attendent, rien n'est perdu.",
+	pause: "Le responsable Codex s'est mis en pause pour plus de 10 minutes et un message attend la fin de cette pause. S'il presse : touche Échap dans sa fenêtre, puis écrivez-lui « où en es-tu ? ».",
 	state: "Le programme qui porte les messages a perdu le fil : un message récent a pu ne pas arriver au responsable. Demandez-lui de vérifier ses derniers messages.",
 }
 /** Something a person or the leader must know, told once for each `key`: a file, and the bus's bell on it. The leader's own bridge can
@@ -373,24 +375,31 @@ function look() {
 
 const turnsOf = new Map(), chunk = Buffer.alloc(1 << 22)
 const USAGE = new Set(["usage_limit_exceeded", "api_key_spend_limit_exceeded", "project_spend_limit_exceeded", "organization_spend_limit_exceeded", "gateway_spend_limit_exceeded"])
-/** A session file's last turn line (`last`) and last turn run to its end (`done`, with why it failed): what was read is not read again. */
+/** A session file's last turn line (`last`), last turn run to its end (`done`, with why it failed) and pause of the `sleep` tool that has
+ *  no output yet (`sleep`): what was read is not read again. */
 function turns(c) {
 	let t = turnsOf.get(c.f)
-	if (!t) turnsOf.set(c.f, t = { pos: 0, last: null, done: null, limits: null })
+	if (!t) turnsOf.set(c.f, t = { pos: 0, last: null, done: null, limits: null, sleep: null })
 	const fd = openSync(c.f, "r")
 	try {
 		for (;;) {
 			const n = readSync(fd, chunk, 0, chunk.length, t.pos), end = chunk.subarray(0, n).lastIndexOf(10) + 1
 			if (!end) { if (n < chunk.length) break; t.pos += n; continue }   // a line longer than the buffer is no turn line
 			const b = chunk.subarray(0, end)
-			if (b.includes('"task_') || b.includes('"turn_aborted"') || b.includes('"token_count"')) for (const line of b.toString("utf8").split("\n")) {
+			if (b.includes('"task_') || b.includes('"turn_aborted"') || b.includes('"token_count"') || b.includes('"sleep"') || (t.sleep && b.includes(t.sleep.id))) for (const line of b.toString("utf8").split("\n")) {
+				if (line.includes('"sleep"') || (t.sleep && line.includes(t.sleep.id))) try {
+					const o = JSON.parse(line), p = o.type === "response_item" && o.payload
+					const ms = p?.type === "function_call" && p.name === "sleep" ? Number(JSON.parse(p.arguments).duration_ms) : 0
+					if (ms > 0) t.sleep = { id: String(p.call_id), ms, until: (Date.parse(o.timestamp) || c.m) + ms }
+					else if (p?.type === "function_call_output" && p.call_id === t.sleep?.id) t.sleep = null
+				} catch {}
 				if (line.includes('"type":"token_count"')) { if (line.includes('"rate_limits":{')) t.limits = line; continue }   // read only when a usage limit stops a turn
 				if (!/"(task_started|task_complete|turn_aborted)"/.test(line)) continue
 				try {
 					const o = JSON.parse(line), type = o.type === "event_msg" && o.payload?.type
 					if (!["task_started", "task_complete", "turn_aborted"].includes(type)) continue
 					const at = Date.parse(o.timestamp) || c.m, e = o.payload.error
-					t.last = { type, at }
+					t.last = { type, at }; t.sleep = null   // no pause lives past its turn
 					if (type !== "task_complete") continue   // an Esc (turn_aborted) is no failure, and no success
 					const info = e?.codex_error_info, name = typeof info === "string" ? info : info && Object.keys(info)[0]
 					// two errors leave the turn a success (codex-rs protocol.rs)
@@ -557,6 +566,20 @@ function waiting(T, mail, open) {
 		? `La fenêtre de ${AGENT} tient plusieurs conversations à la fois et ton message attend depuis plus de 10 minutes : je ne sais pas laquelle elle montre, je ne donne rien. Le serveur partagé de Codex fait cela : ouvrir la fenêtre avec --no-daemon.`
 		: `La fenêtre de ${AGENT} est ouverte et n'a pas encore eu de tour ; la lettre viendra avec son premier.`)
 }
+/** A letter queued behind a turn that sleeps by its own tool waits for the pause to end: only input for the ACTIVE turn cuts it short.
+ *  Nothing is given again for it: the turn is running, the letter is in its queue. */
+function paused(T, open) {
+	for (const o of open) {
+		const g = o.queuedAt && o.gave?.at(-1), c = g && !g.moved && T.held.has(g.id) && T.files.get(g.id)?.[0]
+		const z = c && turns(c).sleep
+		if (!z || z.until <= now()) continue
+		const until = stamp(new Date(z.until))
+		if (z.ms > STUCK) notice(`pause:${z.id}`, `La fenêtre de ${AGENT} s'est mise en pause par son outil « sleep » jusqu'au ${until} : ton message (${o.mark}) attend la fin de cette pause. Rien n'est perdu, rien n'est donné deux fois.`)
+		if (o.slept === z.id) continue
+		say(`⏸ ${o.mark} waits: the turn it stands behind sleeps by its own tool until ${until}`)
+		o.slept = z.id; keep()
+	}
+}
 /** Leader on codex and no window of the agent's: the mail waits, never elsewhere; after 10 min somebody is told. */
 function closed(mail, open) {
 	ended("none")
@@ -578,6 +601,7 @@ function toCodex() {
 	failures(T.mine)
 	const open = st.out.filter((o) => !o.seenAt)
 	if (!mail.length && !open.length) return ended("none", "closed")
+	paused(T, open)
 	const gone = (o) => { const c = T.files.get(o.gave?.at(-1)?.id)?.[0]; return c && !flying(o, c) }
 	for (const o of open) if (o.queuedAt && now() - o.queuedAt > UNSEEN) notice(`unseen:${o.mark}`, o.again && o.gave.every((g) => g.moved)
 		? `Ton message ${o.mark} est parti dans une conversation que la fenêtre avait quittée, et depuis plus d'une heure je n'ai pas pu le redonner.`

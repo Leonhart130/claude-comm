@@ -262,6 +262,22 @@ k20() {
 new "a notice that cannot be sent"
 echo a > "$O/note.txt"; touch -d '1 hour ago' "$O/note.txt"; mv "$PJ/.comm/inbox/leader" "$PJ/.comm/inbox/l2"; ln -s "$PJ/.comm/inbox/l2" "$PJ/.comm/inbox/leader"; B; B; B; [ "$(ls "$PJ/.comm/bridge" | grep -c avis)" = 1 ]; ok $? "K20: three tries, one file"
 }
+# the sleep tool as codex writes it: the call (namespace clock), then a token row while it sleeps. <conv> <ms> <call id>
+sleeps() { n=$(date -u +%FT%T.%3NZ); printf '{"timestamp":"%s","type":"response_item","payload":{"type":"function_call","name":"sleep","namespace":"clock","arguments":"{\\"duration_ms\\":%s}","call_id":"%s"}}\n{"timestamp":"%s","type":"token_usage_record","payload":{}}\n' "$n" "$2" "$3" "$n" >> "$(S $1)"; }
+woke() { printf '{"timestamp":"%s","type":"response_item","payload":{"type":"function_call_output","call_id":"%s","output":"Sleep completed."}}\n' "$(date -u +%FT%T.%3NZ)" "$2" >> "$(S $1)"; }
+slept() { grep -c 'sleeps by its own tool until 20' "$L"; }
+pause() {
+new "a letter queued behind a turn that sleeps by its own tool"
+file $A; lock $A; win; ev $A task_started 20; sleeps $A 600000 call_un; mail un; B; [ "$(nq $A)" = 1 ]; ok $? "queued behind the turn"
+B; B; [ "$(slept)" = 1 ] && [ "$(nq $A)" = 1 ]; ok $? "the log says until when, once, and it is not given twice"
+[ "$(inl 'en pause')" = 0 ]; ok $? "10 minutes or less: nobody is disturbed"
+woke $A call_un; sleeps $A 660000 call_deux; B; B; [ "$(slept)" = 2 ] && [ "$(inl 'en pause')" = 1 ] && [ "$(nq $A)" = 1 ]; ok $? "longer: the leader is told, once"
+}
+pause2() {
+new "the same rows with the pause's output there, or their turn ended"
+file $A; lock $A; win; ev $A task_started 20; sleeps $A 660000 call_un; woke $A call_un; mail un; B; B; [ "$(nq $A)" = 1 ] && [ "$(slept)" = 0 ] && [ "$(inl 'en pause')" = 0 ]; ok $? "the output is there: nothing said"
+sleeps $A 660000 call_deux; ev $A turn_aborted 0; ev $A task_started 0; B; [ "$(slept)" = 0 ] && [ "$(inl 'en pause')" = 0 ]; ok $? "the turn that slept is over: nothing said"
+}
 k21() {
 new "a very big .md"
 echo '# gros titre' > "$O/g.md"; truncate -s 100M "$O/g.md"
@@ -711,6 +727,7 @@ t10() {
 newteam "team: the leader's bridge when its window is stuck"; windows; hold wl
 hold wl; at wl "$PJ" $L0 $C; post chief leader X; br leader; waited; br leader; br leader; [ "$(told 'plusieurs conversations')" = 1 ] && [ "$(box leader)" = 1 ] && [ "$(ls "$PJ/.comm/bridge" | grep -c '^leader-avis')" = 0 ]; ok $? "several conversations: the owner, no message by the bus to itself"
 hold wl; at wl "$PJ" $B4; br leader; waited; br leader; [ "$(told 'encore rien fait')" = 1 ]; ok $? "a window with no turn: the owner"
+hold wl; at wl "$PJ" $L0; ev $L0 task_started 5; sleeps $L0 660000 call_L; br leader; br leader; [ "$(nq $L0)" = 1 ] && [ "$(told 'en pause')" = 1 ]; ok $? "a long pause: the owner, once"
 ! ld | grep -q 'could not be told'; ok $? "no failed notice by the bus"
 }
 t11() {
@@ -812,7 +829,7 @@ v42() { new "a state written by version 4.2"; takeover "$V42" "version 4.2"; }
 
 if [ -n "$1" ]; then "$1"; exit $f; fi
 export BRIDGE START V3 V4 V42 BRIDGE_T="$T"; me=$H/$(basename -- "$0")
-all='s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 k1 k4 k4b k5 k6 k8 k9 k10 k12 k13 k13b k15 k18 k19 k20 k21 g1 g1b g2 g2b g3 g3b g3c e1 e2 r1 i1 i2 i3 i4 i5 v3 kin kring kwin kstate kcount kpiece kslow kpause s14b q1 q2 q4 q5 d1 d2 d3 d4 kname krec g3d onewin ownproc again resend noturn noturn2 nobox quote quote2 aA aB aC aD aG twoours sub sub2 link names unread t1 t2 t3 t4 t4b t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 opening opening2 twoforeign ownerfold ourlock box000 v4 v42'
+all='s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 k1 k4 k4b k5 k6 k8 k9 k10 k12 k13 k13b k15 k18 k19 k20 k21 g1 g1b g2 g2b g3 g3b g3c e1 e2 r1 i1 i2 i3 i4 i5 v3 kin kring kwin kstate kcount kpiece kslow kpause s14b q1 q2 q4 q5 d1 d2 d3 d4 kname krec g3d onewin ownproc again resend noturn noturn2 nobox quote quote2 aA aB aC aD aG twoours sub sub2 link names unread t1 t2 t3 t4 t4b t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 opening opening2 twoforeign ownerfold ourlock box000 v4 v42 pause pause2'
 printf '%s\n' $all | xargs -P 4 -I@ sh -c 'sh "$1" @ > "$2/@.out" 2>&1; echo $? > "$2/@.exit"' sh "$me" "$T"
 for s in $all; do cat "$T/$s.out"; [ "$(cat "$T/$s.exit")" = 0 ] || f=1; done
 k=$(cat "$T"/*.out | grep -c '^  SKIP'); echo; [ $f = 0 ] && echo "ALL OK$([ "$k" = 0 ] || echo " ($k SKIPPED)")" || echo "SOME FAILED"; exit $f
