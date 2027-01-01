@@ -17,7 +17,7 @@ reboot obeys it too, since what survives a restart is what was written down.
 | **L — before acting** | 🔴 **`LESSONS.md`'s FORM table** — my repeated errors, priced. Not the sections: the table | its forms are how the next one arrives |
 
 ```bash
-node bin/boot.mjs          # ~7 min · state + the adversarial gate (attack alone 401 s, 11-09) (it prints the count; do not restate it here)
+node bin/boot.mjs          # state + the adversarial gate: heavy, under `borne` (attack alone 957 s, 12-01) (it prints the count; do not restate it here)
 node bin/boot.mjs --fast   # ~2.9 s (12-27: 14 field checks, three projects at a time) · state only, when you are not touching the bus
 node bin/context.mjs       # how full this session is, resolved from /proc - exact, not guessed
 ```
@@ -70,8 +70,8 @@ sessions. Boot deliberately does not run them.
   session's patch. Two defects on 2026-09-04 were found by writing the adversarial brief, not by re-reading.
 - **A gate that reddens with no code change is reporting a change in the world** (`FINDINGS.md#A20`).
   Triage it as evidence before suspecting the test.
-- **Ask for an adversarial reviewer.** The owner will launch a second expert in any folder on request, and
-  says so explicitly. Asking is expected, not an imposition.
+- **Every change gets an adversarial reviewer who has not written it.** The leader launches it itself (the
+  owner's word, 2026-09-11): a fresh sub-agent, or an expert in its own folder.
 
 ## Shape, and what may not be simplified away
 

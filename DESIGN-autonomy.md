@@ -70,7 +70,7 @@ defects this project has already paid for:
   injection wearing the bus's clothes — the pointer-not-content rule applied to process control.
 - **Refuse to launch what is already alive.** `comm who` reads `/proc` and already answers this; A17 is the
   record of what happens when two sessions share one identity.
-- **An agent may close ITSELF, never a sibling.** Closing someone else's window destroys a context that
+- **An agent may close ITSELF, never a sibling** (since 2026-11-08 the leader, or the chief of a team, may close an expert AT REST: `close --agent`, `FINDINGS.md#teams-b`). Closing someone else's window destroys a context that
   cannot be recovered, and delivery is a turn boundary — there is no safe moment to judge from outside.
 
 ### ⚠️ Not verified, and load-bearing

@@ -19,9 +19,8 @@ dernier rapport rendu : sa forme est la forme attendue.
    tu n'as rien vérifié. Cours les contrôles toi-même avant de croire quoi que ce soit :
    `node ../test/attack.mjs` · `node ../bin/context.mjs --prove-red` · `node ../test/claim-red.mjs` ·
    et le long :
-   `systemd-run --user --scope -p MemoryMax=4G -p MemoryHigh=3500M node ../bin/boot.mjs --prove-red`
-   ⚠️ **`systemd-run` rend exit 0 quoi qu'il arrive : lis la DERNIÈRE LIGNE de la suite, jamais son code de
-   sortie.**
+   `node ../bin/boot.mjs --prove-red`, lancé par le leader, sous `borne` (2 Go), jamais par toi sans qu'il le demande.
+   ⚠️ **Lis la DERNIÈRE LIGNE de la suite, jamais le seul code de sortie de ce qui la porte.**
 2. **Qu'une garde PUISSE rougir ne prouve pas qu'elle rougit pour la propriété de son titre.** Mute le code
    et regarde si le bras tombe. Deux bras de ce dépôt ont déjà gelé le défaut qu'ils étaient censés
    interdire.

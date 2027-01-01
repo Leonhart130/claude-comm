@@ -254,7 +254,7 @@ never known. *A pointer that silently resolves to the wrong file is worse than o
 ```bash
 node test/selftest.mjs              # stands up a scratch project, installs real hooks, runs real sessions
 node test/selftest.mjs --prove-red  # removes ONLY the hook — the signal must vanish
-node test/attack.mjs                # 19 adversarial checks; aborts on regression
+node test/attack.mjs                # the adversarial arms (it prints their count); aborts on regression
 node test/latency.mjs <log.jsonl>   # re-derive the delivery-latency table from a log
 ```
 
