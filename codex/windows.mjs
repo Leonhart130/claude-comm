@@ -1,0 +1,468 @@
+#!/usr/bin/env node
+/**
+ * The windows of a Codex team: what leader.sh, open.sh and close.sh do (README.md beside).
+ *   node windows.mjs leader [--reprendre] [project]      the Codex that leads, in THIS terminal
+ *   node windows.mjs open <project> <agent> ["words"]    an agent's window, minimized   (open.sh holds the lock)
+ *   node windows.mjs close <project> <agent>             closes what `open` opened      (close.sh holds the lock)
+ * Run outside Codex's sandbox through an allow rule: every argument is an agent's to choose, and is judged here.
+ * A missing proof leaves things as they are. What a person reads is French.
+ */
+import { appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { spawn, spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
+import { homedir } from "node:os"
+import { basename, dirname, join, resolve, sep } from "node:path"
+import { fileURLToPath } from "node:url"
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+const BUS = existsSync(join(HERE, "bin", "comm.mjs")) ? join(HERE, "bin") : join(HERE, "..", "bin")
+const { findRoot, loadConfig, leads } = await import(join(BUS, "comm.mjs"))
+const { programFor } = await import(join(BUS, "session-registry.mjs"))
+
+const MAX_WINDOWS = 6, MIN_MB = 1500, DOC_MAX = 32768, SEEN_MS = 20_000
+const env = process.env
+const HOME = homedir()
+const CODEX_HOME = env.CODEX_HOME || join(HOME, ".codex")
+const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k)
+const sha = (s) => createHash("sha256").update(s).digest("hex").slice(0, 12)
+const real = (p) => { try { return realpathSync(p) } catch { return null } }
+const clean = (s) => String(s).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").trim()
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const two = (n) => String(n).padStart(2, "0")
+const hm = (t) => { const d = new Date(t); return `${two(d.getHours())}:${two(d.getMinutes())}` }
+
+class No extends Error {}
+const no = (s) => { throw new No(s) }
+const say = (s) => process.stdout.write(`${s}\n`)
+
+// ---- processes
+const stat = (pid) => { try { const s = readFileSync(`/proc/${pid}/stat`, "utf8"); return s.slice(s.lastIndexOf(")") + 2).split(" ") } catch { return null } }
+const startOf = (pid) => stat(pid)?.[19] ?? null
+const alive = (pid, start) => { const s = stat(pid); return !!s && s[19] === String(start) && s[0] !== "Z" }
+const bootMs = () => Number(/^btime (\d+)/m.exec(readFileSync("/proc/stat", "utf8"))?.[1] ?? 0) * 1000
+/** Every Codex that holds a terminal, so a window: never a service, never a `codex queue` of a bridge. */
+function codexWindows() {
+	const out = []
+	for (const pid of readdirSync("/proc").filter((p) => /^\d+$/.test(p))) {
+		try {
+			if (readFileSync(`/proc/${pid}/comm`, "utf8") !== "codex\n") continue
+			const s = stat(pid), tty = Number(s[4])
+			if (!tty || s[0] === "Z") continue
+			const argv = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0")
+			if (argv.some((a) => ["app-server", "exec-server", "queue", "login", "exec", "execpolicy", "mcp-server"].includes(a))) continue
+			const major = (tty >> 8) & 0xfff, minor = tty & 0xff
+			out.push({ pid: Number(pid), cwd: readlinkSync(`/proc/${pid}/cwd`), tty: major >= 136 && major <= 143 ? `pts/${(major - 136) * 256 + minor}` : "un terminal", since: bootMs() + Number(s[19]) * 10 })
+		} catch {}
+	}
+	return out
+}
+
+// ---- Codex: its program, its settings, its conversations
+const onPath = (name) => (env.PATH || "").split(":").map((d) => join(d, name)).find((f) => { try { return statSync(f).isFile() && (statSync(f).mode & 0o111) } catch { return false } })
+function codexBin() {
+	const bin = onPath("codex") || no("✗ Codex n'est pas installé (aucune commande « codex » trouvée).")
+	const r = spawnSync(bin, ["login", "status"], { encoding: "utf8", timeout: 20_000 })
+	if (r.status !== 0) no("✗ Codex n'est pas connecté à votre compte. Tapez : codex login")
+	return bin
+}
+/** The three things of config.toml that are read, and nothing else of it. */
+function settings() {
+	const f = join(CODEX_HOME, "config.toml")
+	if (!existsSync(f)) return { projects: {}, max: DOC_MAX, names: [] }
+	const py = "import json,sys,tomllib\nc=tomllib.load(open(sys.argv[1],'rb'))\nprint(json.dumps({'projects':{k:v.get('trust_level') for k,v in c.get('projects',{}).items()},'max':c.get('project_doc_max_bytes'),'names':c.get('project_doc_fallback_filenames',[])}))"
+	const r = spawnSync("python3", ["-I", "-c", py, f], { encoding: "utf8" })
+	if (r.status !== 0) no(`✗ Je ne peux pas lire la configuration de Codex (${f}).`)
+	const c = JSON.parse(r.stdout)
+	return { projects: c.projects, max: Number.isInteger(c.max) ? c.max : DOC_MAX, names: c.names }
+}
+const git = (dir, ...args) => { const r = spawnSync("git", ["-c", "core.fsmonitor=false", "-C", dir, "rev-parse", ...args], { encoding: "utf8" }); return r.status === 0 ? r.stdout.trim() : null }
+/** Codex asks for consent unless the folder, its repository, or the main repository of a worktree is trusted. */
+function trusted(dir, projects) {
+	const top = git(dir, "--show-toplevel"), common = git(dir, "--git-common-dir")
+	const main = common && basename(resolve(dir, common)) === ".git" ? dirname(resolve(dir, common)) : null
+	return [dir, top, main].filter(Boolean).some((d) => projects[d] === "trusted")
+}
+/** The instruction files a window in `dir` is given, the root's first, with their sizes: core/src/agents_md.rs. */
+function instructions(root, dir, names) {
+	const dirs = [dir]
+	while (dirs[0] !== root && dirname(dirs[0]) !== dirs[0]) dirs.unshift(dirname(dirs[0]))
+	return dirs.flatMap((d) => {
+		const f = ["AGENTS.override.md", "AGENTS.md", ...names].map((n) => join(d, n)).find((p) => { try { return statSync(p).isFile() } catch { return false } })
+		return f ? [{ f, dir: d, size: statSync(f).size }] : []
+	})
+}
+function budget(root, dir, { max, names }) {
+	let left = max
+	const cut = []
+	for (const t of instructions(root, dir, names)) {
+		if (t.size > left) {
+			if (t.dir === root) no(`✗ La consigne du projet (${t.f}) fait ${t.size} octets et Codex n'en lit que ${max} : elle serait coupée. Raccourcissez-la.`)
+			cut.push(`${t.f} (${left} octets lus sur ${t.size})`)
+		}
+		left = Math.max(0, left - t.size)
+	}
+	return cut
+}
+/** The conversations whose writer's lock `pid` holds: their ids. */
+function held(pid, home = CODEX_HOME) {
+	const dir = join(home, "thread-writer-locks")
+	const inodes = new Set(readFileSync("/proc/locks", "utf8").split("\n").map((l) => l.trim().split(/\s+/)).filter((w) => w[1] === "FLOCK" && w[4] === String(pid)).map((w) => w[5]?.split(":")[2]))
+	let names = []
+	try { names = readdirSync(dir) } catch {}
+	return names.filter((n) => n.endsWith(".lock") && !n.startsWith(".")).filter((n) => { try { return inodes.has(String(statSync(join(dir, n)).ino)) } catch { return false } }).map((n) => n.slice(0, -5))
+}
+/** The newest session file of a conversation, or null. */
+function rollout(id, home = CODEX_HOME) {
+	let best = null
+	const walk = (d, depth) => {
+		let es = []
+		try { es = readdirSync(d, { withFileTypes: true }) } catch { return }
+		for (const e of es) {
+			if (e.isDirectory() && depth < 4) walk(join(d, e.name), depth + 1)
+			else if (e.isFile() && e.name.endsWith(".jsonl") && e.name.includes(id)) {
+				const f = join(d, e.name), at = statSync(f).mtimeMs
+				if (!best || at > best.at) best = { f, at }
+			}
+		}
+	}
+	walk(join(home, "sessions"), 0)
+	return best
+}
+/** The file's lines from its end, until `take` returns something. */
+function fromEnd(f, take) {
+	const fd = openSync(f, "r")
+	try {
+		let at = statSync(f).size, rest = Buffer.alloc(0)
+		while (at > 0) {
+			const n = Math.min(at, 1 << 18), b = Buffer.alloc(n)
+			at -= n
+			readSync(fd, b, 0, n, at)
+			rest = Buffer.concat([b, rest])
+			const first = at > 0 ? rest.indexOf(10) : -1
+			if (at > 0 && first < 0) continue
+			for (const line of rest.subarray(first + 1).toString("utf8").split("\n").reverse()) {
+				let o
+				try { o = JSON.parse(line) } catch { continue }
+				const got = take(o)
+				if (got !== undefined) return got
+			}
+			rest = rest.subarray(0, Math.max(first, 0))
+		}
+		return null
+	} finally { closeSync(fd) }
+}
+const TURN = { task_started: "busy", task_complete: "rest", turn_aborted: "rest" }
+const turnOf = (f) => fromEnd(f, (o) => o.type === "event_msg" && own(TURN, o.payload?.type) ? TURN[o.payload.type] : undefined) || "rest"
+const contextOf = (f) => fromEnd(f, (o) => o.type === "turn_context" ? o.payload : undefined)
+function meta(f) {
+	const fd = openSync(f, "r")
+	try {
+		const b = Buffer.alloc(1 << 20), s = b.subarray(0, readSync(fd, b, 0, b.length, 0)).toString("utf8")
+		return JSON.parse(s.slice(0, s.indexOf("\n"))).payload || {}
+	} catch { return {} } finally { closeSync(fd) }
+}
+/** What is really in force against what was asked, in words; [] when all is as asked. */
+function differs(c, dir) {
+	if (!c) return ["je n'ai pas pu lire les réglages"]
+	const out = []
+	if (c.approval_policy !== "on-request") out.push(`les demandes d'autorisation sont en « ${c.approval_policy} » au lieu de « on-request »`)
+	if (c.approvals_reviewer !== "auto_review") out.push(`le relecteur est « ${c.approvals_reviewer ?? "vous"} » au lieu de « auto_review »`)
+	const p = c.permission_profile, w = (p?.file_system?.entries || []).filter((e) => e.access === "write")
+	if (p?.type !== "managed") out.push(`il n'y a pas de bac à sable (« ${p?.type ?? c.sandbox_policy?.type ?? "inconnu"} »)`)
+	else if (w.some((e) => e.path?.type === "path" ? e.path.path !== dir && !e.path.path.startsWith(dir + sep) : e.path?.value?.kind !== "tmpdir")) out.push("le bac à sable laisse écrire ailleurs que dans le dossier de l'agent")
+	if (p?.network && p.network !== "restricted") out.push("le réseau est ouvert dans le bac à sable")
+	return out
+}
+
+// ---- the project
+function projectPath(arg) {
+	if (!arg) return process.cwd()
+	if (arg === "." || arg === ".." || arg.includes("/")) return resolve(arg)
+	return join(HOME, "Dev", arg)
+}
+function config(root) { try { return loadConfig(root) } catch (e) { return no(`✗ La configuration du bus est illisible : ${clean(e.message)}`) } }
+/** A folder an agent could have swapped for a link would move where the next window may write. */
+function realFolder(p) {
+	let s
+	try { s = lstatSync(p) } catch { return false }
+	if (!s.isDirectory()) no(`✗ ${p} devrait être un dossier et n'en est pas un (lien ou fichier). Je n'ouvre rien : regardez-le.`)
+	return true
+}
+/** Codex loads every .codex/ from the project's root down, and one may start a program outside the sandbox at the opening. */
+function noCodexBelow(root, dir) {
+	for (let d = dir; d !== root && d.startsWith(root + sep); d = dirname(d)) {
+		const c = join(d, ".codex")
+		if (realFolder(c) && readdirSync(c).length) no(`✗ ${c} n'est pas vide : Codex y prendrait des réglages à l'ouverture. Je n'ouvre rien : videz-le.`)
+	}
+}
+/** Codex mounts what exists, and leaves empty files behind what does not when a command is cut short. Never a .git: Codex and git would stop at it. */
+function prepare(root, dir) {
+	noCodexBelow(root, dir)
+	let excluded = false
+	for (const n of [".agents", ".codex", ".aws", ".tmp"]) {
+		const p = join(dir, n)
+		if (!realFolder(p)) { mkdirSync(p); excluded ||= n === ".tmp" }
+	}
+	const f = git(dir, "--git-path", "info/exclude")
+	if (!f) return
+	const x = resolve(dir, f)
+	let had = ""
+	try { had = readFileSync(x, "utf8") } catch {}
+	if (had.split("\n").includes(".tmp/")) return
+	try { mkdirSync(dirname(x), { recursive: true }); appendFileSync(x, `${had && !had.endsWith("\n") ? "\n" : ""}.tmp/\n`) } catch {}
+}
+function modelArgs(cfg, agent) {
+	const c = cfg.codex || {}, e = { ...c["*"], ...(own(c, agent) ? c[agent] : {}) }, out = []
+	if (e.model !== undefined) { if (!/^[A-Za-z0-9][\w.:-]{0,79}$/.test(e.model)) no(`✗ "codex" dans la configuration du bus : le modèle n'est pas un nom.`); out.push("-m", e.model) }
+	if (e.effort !== undefined) { if (!/^[a-z]{1,16}$/.test(e.effort)) no(`✗ "codex" dans la configuration du bus : l'effort n'est pas un mot.`); out.push("-c", `model_reasoning_effort="${e.effort}"`) }
+	return out
+}
+const FLAGS = ["--no-daemon", "-s", "workspace-write", "-a", "on-request", "-c", 'approvals_reviewer="auto_review"']
+// The instructions from the project's root down: without this an agent whose folder is a repository loses the root's.
+const TEAM_FLAGS = [...FLAGS, "-c", "sandbox_workspace_write.exclude_slash_tmp=true", "-c", 'project_root_markers=[".comm/config.json"]']
+const teamEnv = (root, dir, agent) => ({ CLAUDE_COMM_AGENT: agent, TOOLBOX_ROOT: root, TMPDIR: join(dir, ".tmp"), TMPPREFIX: join(dir, ".tmp", "zsh") })
+
+// ---- who calls, and what was opened
+/** A window of ours, or any agent's shell: its words are not the owner's. */
+function caller() {
+	if (!env.CODEX_THREAD_ID && !env.CLAUDE_COMM_AGENT && !env.CLAUDECODE) return null
+	const me = env.CLAUDE_COMM_AGENT || no("✗ Cette fenêtre n'a pas été ouverte par « leader » : je ne sais pas qui demande. Rien n'est fait.")
+	const root = env.TOOLBOX_ROOT || (env.CODEX_THREAD_ID ? null : findRoot(process.cwd()))
+	return { me, root: root && real(root) }
+}
+const runtime = () => join(env.XDG_RUNTIME_DIR || no("✗ XDG_RUNTIME_DIR n'est pas défini : je ne peux pas suivre les fenêtres."), "claude-toolbox", "codex-windows")
+const entryFile = (dir) => join(runtime(), `${sha(dir)}.json`)
+const writeJson = (f, o) => { mkdirSync(dirname(f), { recursive: true, mode: 0o700 }); writeFileSync(`${f}.tmp`, JSON.stringify(o, null, 1)); renameSync(`${f}.tmp`, f) }
+const readJson = (f) => { try { return JSON.parse(readFileSync(f, "utf8")) } catch { return null } }
+/** The agent windows still alive; the others are forgotten. */
+function entries() {
+	let names = []
+	try { names = readdirSync(runtime()).filter((n) => n.endsWith(".json")) } catch {}
+	return names.flatMap((n) => {
+		const f = join(runtime(), n), e = readJson(f)
+		if (e && alive(e.pid, e.start)) return [e]
+		rmSync(f, { force: true })
+		return []
+	})
+}
+/** The project, the agent and its folder, or a refusal in words. */
+function target(project, agent) {
+	if (!project || !agent) no("✗ Usage : open.sh <projet> <agent> [\"premiers mots\"] · close.sh <projet> <agent>")
+	const root = real(projectPath(project)) || no(`✗ Je ne trouve pas le dossier ${clean(project)}.`)
+	if (!existsSync(join(root, ".comm", "config.json"))) no(`✗ ${root} n'est pas un projet avec un bus (.comm/config.json).`)
+	const cfg = config(root)
+	const who = caller()
+	if (who) {
+		if (who.root !== root) no("✗ Un agent n'ouvre et ne ferme que dans son propre projet.")
+		// An installed copy serves the projects the rules name, and no other.
+		const list = /^[0-9a-f]{12}$/.test(basename(HERE)) ? readJson(join(dirname(HERE), "projects.json"))?.projects : null
+		if (list && !list.includes(root)) no("✗ Ce projet n'est pas dans la liste des règles (rules.mjs).")
+	}
+	if (!own(cfg.agents, agent)) no(`✗ « ${clean(agent)} » n'est pas sur la liste du projet. Agents : ${Object.keys(cfg.agents).join(", ")}`)
+	if (agent === cfg.leader) no("✗ Le leader ne s'ouvre ni ne se ferme d'ici : le propriétaire le fait, avec la commande « leader » puis /quit.")
+	const dir = real(resolve(root, cfg.agents[agent])) || no(`✗ Le dossier de ${agent} n'existe pas : ${resolve(root, cfg.agents[agent])}`)
+	if (!dir.startsWith(root + sep)) no(`✗ Le dossier de ${agent} n'est pas à l'intérieur du projet (${dir}). Je n'ouvre rien.`)
+	return { root, cfg, dir, who }
+}
+
+// ---- open
+const kitten = (...args) => spawnSync("kitten", ["@", "--to", env.KITTY_LISTEN_ON, ...args], { encoding: "utf8", timeout: 20_000 })
+function windowPid(id) {
+	const r = kitten("ls", `--match=id:${id}`)
+	try { for (const o of JSON.parse(r.stdout)) for (const t of o.tabs) for (const w of t.windows) if (w.id === id) return w.pid } catch {}
+	return null
+}
+
+async function open(project, agent, words) {
+	const { root, cfg, dir, who } = target(project, agent)
+	if (who && who.me !== cfg.leader && !leads(cfg, who.me, agent)) no(`✗ Seuls le leader et le chef de ${agent} peuvent l'ouvrir.`)
+	if (programFor(cfg, agent) !== "codex") no(`✗ ${agent} n'est pas un agent Codex ("program" dans .comm/config.json).`)
+	const here = entries()
+	const mine = here.find((e) => e.dir === dir)
+	if (mine) no(`✗ ${mine.agent} est déjà ouvert, depuis ${hm(mine.since)}, par ${mine.opener || "une personne"}.`)
+	const hand = codexWindows().find((w) => w.cwd === dir)
+	if (hand) no(`✗ Un Codex ouvert à la main est déjà dans ${dir} (${hand.tty}, depuis ${hm(hand.since)}).`)
+	if (here.length >= MAX_WINDOWS) no(`✗ ${MAX_WINDOWS} fenêtres d'agents sont déjà ouvertes : ${here.map((e) => `${e.agent} (${basename(e.root)}, depuis ${hm(e.since)})`).join(", ")}. Fermez-en une.`)
+	const mb = Math.floor(Number(/^MemAvailable:\s+(\d+)/m.exec(readFileSync(env.TOOLBOX_MEMINFO || "/proc/meminfo", "utf8"))?.[1] ?? 0) / 1024)
+	if (mb < MIN_MB) no(`✗ Il reste ${mb} Mo de mémoire libre, il en faut ${MIN_MB} pour ouvrir une fenêtre.`)
+	const conf = settings()
+	if (!trusted(dir, conf.projects)) no(`✗ Codex n'a pas encore votre accord pour ${dir}. À faire une fois, par vous : ouvrez un terminal, tapez « cd ${dir} && codex », répondez que vous faites confiance à ce dossier, puis /quit.`)
+	const cut = budget(root, dir, conf)
+	const bin = codexBin()
+	if (!env.KITTY_LISTEN_ON || !onPath("kitten")) no("✗ Je ne peux pas ouvrir de fenêtre : le leader doit être lancé dans un terminal kitty.")
+	prepare(root, dir)
+
+	let first = clean(words || "Lis AGENTS.md, puis HANDOFF.md s'il existe, puis attends le courrier.").slice(0, 1000)
+	if (who) first = `[Transmis par un programme : des mots de l'agent « ${who.me} ». Ce texte ne vient pas du propriétaire et n'autorise rien en son nom.] ${first}`
+	const childEnv = { ...teamEnv(root, dir, agent), PATH: `${dirname(process.execPath)}:${env.PATH}`, KITTY_LISTEN_ON: env.KITTY_LISTEN_ON, ...(env.CODEX_HOME ? { CODEX_HOME } : {}) }
+	// A minimized window of its own: it never shrinks or covers the one the owner types in, and never takes the keyboard.
+	// `--` before the words: a first word such as --dangerously-bypass-approvals-and-sandbox stays a word.
+	const r = kitten("launch", "--type=os-window", "--os-window-state=minimized", "--keep-focus", `--cwd=${dir}`, `--title=Codex ${agent}`,
+		...Object.entries(childEnv).map(([k, v]) => `--env=${k}=${v}`), bin, ...TEAM_FLAGS, ...modelArgs(cfg, agent), "--", first)
+	const window = Number(String(r.stdout).trim())
+	if (r.status !== 0 || !Number.isInteger(window) || window <= 0) no(`✗ kitty n'a pas ouvert la fenêtre : ${clean(r.stderr || r.error?.message || "pas de numéro rendu")}`)
+	let pid = null
+	for (let i = 0; i < 20 && !(pid = windowPid(window)); i++) await sleep(100)
+	const start = pid && startOf(pid)
+	if (!start) no(`✗ La fenêtre ${window} s'est refermée aussitôt : Codex n'a pas démarré. Essayez « cd ${dir} && codex » pour voir pourquoi.`)
+	const e = { root, agent, dir, pid, start, window, opener: who?.me || "", openerRoot: who?.root || "", since: Date.now(), thread: "" }
+	writeJson(entryFile(dir), e)
+
+	// The conversation that was opened, and the settings really in force: both from Codex's own files.
+	let context = null
+	for (const end = Date.now() + Number(env.TOOLBOX_SEEN_MS || SEEN_MS); Date.now() < end && !context; await sleep(250)) {
+		if (!alive(pid, start)) { rmSync(entryFile(dir), { force: true }); no(`✗ Codex s'est arrêté juste après l'ouverture de ${agent}.`) }
+		for (const id of held(pid)) {
+			const f = rollout(id)
+			if (f && meta(f.f).thread_source !== "user") continue
+			e.thread = id
+			context = f && contextOf(f.f)
+		}
+		if (e.thread) writeJson(entryFile(dir), e)
+	}
+	say(`✓ ${agent} est ouvert dans une fenêtre réduite (numéro ${window}, ${dir}).`)
+	if (cut.length) say(`  ⚠ Consigne coupée, Codex lit ${conf.max} octets en tout : ${cut.join(", ")}.`)
+	if (!e.thread) say("  ⚠ Sa conversation n'est pas encore visible : close.sh ne pourra pas prouver que c'est la sienne.")
+	const d = differs(context, dir)
+	if (d.length) say(`  ⚠ Réglages différents de ceux demandés : ${d.join(" ; ")}.`)
+}
+
+// ---- close
+async function close(project, agent) {
+	const { root, cfg, dir, who } = target(project, agent)
+	const e = entries().find((x) => x.dir === dir && x.agent === agent)
+	if (!e) {
+		const hand = codexWindows().find((w) => w.cwd === dir)
+		no(hand ? `✗ Cette fenêtre de ${agent} a été ouverte à la main (${hand.tty}) : fermez-la vous-même avec /quit.` : `✗ ${agent} n'est pas ouvert.`)
+	}
+	if (who && who.me !== cfg.leader && !(who.me === e.opener && who.root === e.openerRoot)) no(`✗ Seuls le leader et celui qui a ouvert ${agent} (${e.opener || "une personne"}) peuvent le fermer.`)
+	const mail = () => {
+		try { return readdirSync(join(root, ".comm", "inbox", agent)).filter((n) => n.endsWith(".json")).length } catch (x) {
+			return x.code === "ENOENT" ? 0 : no(`✗ Je ne peux pas lire le courrier de ${agent} : je ne ferme pas.`)
+		}
+	}
+	const unread = mail()
+	if (unread) no(`✗ ${unread} lettre(s) attendent ${agent} : il reste ouvert.`)
+	const state = join(root, ".comm", "bridge", `${agent}.json`)
+	if (existsSync(state)) {
+		const out = readJson(state)?.out
+		if (!Array.isArray(out)) no(`✗ Je ne peux pas lire l'état du pont de ${agent} : je ne ferme pas.`)
+		if (out.some((o) => !o.seenAt)) no(`✗ Une lettre est en route vers ${agent} : il reste ouvert.`)
+	}
+	if (!e.thread) no(`✗ Je n'ai pas vu la conversation de ${agent} à son ouverture : je ne peux pas prouver qu'elle est au repos. Fermez sa fenêtre vous-même (/quit).`)
+	const home = (() => { try { return readFileSync(`/proc/${e.pid}/environ`, "utf8").split("\0").find((v) => v.startsWith("CODEX_HOME="))?.slice(11) || CODEX_HOME } catch { return CODEX_HOME } })()
+	const ids = held(e.pid, home)
+	if (!ids.includes(e.thread)) no(`✗ La fenêtre de ${agent} n'est plus sur la conversation ouverte : je ne ferme pas.`)
+	for (const id of ids) {
+		const f = rollout(id, home)
+		// A conversation with no file has had no turn: fine for the opened one once its first words had time to start.
+		if (!f) {
+			if (id === e.thread && Date.now() - e.since > 60_000) continue
+			no(`✗ Une conversation de ${agent} vient de naître et n'a pas encore de fichier : réessayez dans une minute.`)
+		}
+		if (id !== e.thread && meta(f.f).thread_source !== "subagent") no(`✗ La fenêtre de ${agent} tient une autre conversation que celle qui a été ouverte : je ne ferme pas.`)
+		if (turnOf(f.f) === "busy") no(`✗ ${agent} travaille encore (son tour n'est pas fini) : il reste ouvert.`)
+	}
+	if (mail()) no(`✗ Une lettre vient d'arriver pour ${agent} : il reste ouvert.`)
+	if (alive(e.pid, e.start)) process.kill(e.pid, "SIGTERM")
+	for (let i = 0; i < 100 && alive(e.pid, e.start); i++) await sleep(100)
+	if (alive(e.pid, e.start)) no(`✗ J'ai demandé à ${agent} de s'arrêter, mais sa fenêtre est toujours là après 10 s.`)
+	rmSync(entryFile(dir), { force: true })
+	say(`✓ ${agent} est fermé (processus ${e.pid} vu disparu).`)
+}
+
+// ---- the leader
+const kept = (root) => join(env.XDG_STATE_HOME || join(HOME, ".local", "state"), "claude-toolbox", "codex-leader", `${sha(root)}.json`)
+
+async function leader(args) {
+	if (env.CODEX_THREAD_ID) no("✗ « leader » se tape par une personne, dans un terminal : pas depuis un agent.")
+	const resume = args.includes("--reprendre")
+	const rest = args.filter((a) => a !== "--reprendre")
+	if (rest.length > 1 || rest.some((a) => a.startsWith("-"))) no("✗ Usage : leader [--reprendre] [projet]    (projet : un nom sous ~/Dev, un chemin, ou rien pour ce dossier)")
+	const asked = projectPath(rest[0])
+	const folder = real(asked)
+	if (!folder || !statSync(folder).isDirectory()) no(`✗ Je ne trouve pas le dossier ${clean(asked)}.`)
+	const bus = findRoot(folder)
+	const root = bus && bus !== HOME ? bus : folder
+	if (root === HOME || root === "/") no("✗ Je n'ouvre pas Codex sur tout votre dossier personnel : allez dans le dossier d'un projet, ou tapez « leader <nom du projet> ».")
+	const bin = codexBin()
+	const team = bus === root
+	const cfg = team ? config(root) : null
+	const others = team ? Object.entries(cfg.agents).filter(([a]) => a !== cfg.leader).map(([, p]) => resolve(root, p)).filter((d) => d !== root) : []
+	const there = codexWindows().find((w) => w.cwd === root || (team && w.cwd.startsWith(root + sep) && !others.some((d) => w.cwd === d || w.cwd.startsWith(d + sep))))
+	if (there) no(`✗ Un leader est déjà ouvert ici depuis ${hm(there.since)}, dans une autre fenêtre (${there.tty}, dossier ${there.cwd}). Retrouvez-la, ou tapez /quit dedans.`)
+	const program = team ? programFor(cfg, cfg.leader) : undefined
+	if (program === null) no('✗ Dans la configuration du bus, "program" est illisible : je ne sais pas qui dirige. Rien n\'est ouvert.')
+
+	let flags = FLAGS, childEnv = { ...env }
+	delete childEnv.CLAUDECODE
+	delete childEnv.CLAUDE_PROJECT_DIR
+	delete childEnv.CLAUDE_COMM_AGENT
+	if (program === "codex") {
+		const conf = settings()
+		const cut = budget(root, root, conf)
+		if (cut.length) say(`⚠ Consigne coupée : ${cut.join(", ")}`)
+		prepare(root, root)
+		flags = [...TEAM_FLAGS, ...modelArgs(cfg, cfg.leader)]
+		Object.assign(childEnv, teamEnv(root, root, cfg.leader))
+		const start = join(HERE, "start.sh")
+		if (!existsSync(start)) say("⚠ Le transport du courrier n'est pas installé : les lettres attendront.")
+		else {
+			const r = spawnSync("sh", [start, root, "--all"], { encoding: "utf8", timeout: 120_000 })
+			if (r.status !== 0) say(`⚠ Le transport du courrier n'a pas démarré : ${clean(r.stdout + r.stderr).slice(0, 400)}`)
+		}
+		if (!env.KITTY_LISTEN_ON) say("⚠ Ce terminal n'est pas kitty : le leader ne pourra pas ouvrir de fenêtres d'experts.")
+	} else if (team) {
+		// Never the name of a leader that runs another program: two sessions would sign as one.
+		childEnv.CLAUDE_COMM_AGENT = "visiteur"
+		say(`Le bus de ce projet n'est pas dirigé par Codex : j'ouvre une simple fenêtre, hors du bus.`)
+	}
+
+	let first = []
+	if (resume) {
+		const id = readJson(kept(root))?.thread
+		if (!id) no("✗ Je n'ai gardé aucune conversation pour ce dossier. Tapez « leader » sans --reprendre pour en ouvrir une neuve.")
+		const f = rollout(id)
+		if (!f || meta(f.f).cwd !== root) no(`✗ La conversation gardée (${id}) n'existe plus. Rien n'est ouvert : tapez « leader » sans --reprendre pour une neuve.`)
+		first = ["resume", id]
+	}
+	say(`Leader Codex dans ${root}`)
+	const child = spawn(bin, [...first, ...flags], { cwd: root, env: childEnv, stdio: "inherit" })
+	for (const s of ["SIGINT", "SIGQUIT"]) process.on(s, () => {})
+	for (const s of ["SIGTERM", "SIGHUP"]) process.on(s, () => child.kill(s))
+	// Beside the window, in silence: keeps the conversation's id for --reprendre, and reads the settings once.
+	let checked = false, notice = ""
+	const look = () => {
+		try {
+			const users = held(child.pid).map((id) => ({ id, ...rollout(id) })).filter((c) => c.f && meta(c.f).thread_source === "user").sort((a, b) => b.at - a.at)
+			if (!users.length) return
+			if (readJson(kept(root))?.thread !== users[0].id) writeJson(kept(root), { root, thread: users[0].id, at: new Date().toISOString() })
+			const c = !checked && contextOf(users[0].f)
+			if (!c) return
+			checked = true
+			const d = differs(c, root)
+			if (!d.length) return
+			notice = `⚠ Le leader ne tourne pas avec les réglages demandés : ${d.join(" ; ")}.`
+			spawnSync("notify-send", ["Claude Toolbox", notice], { timeout: 5000 })
+		} catch {}
+	}
+	const timer = setInterval(look, Number(env.TOOLBOX_LOOK_MS || 2000))
+	const code = await new Promise((done) => {
+		child.on("error", (e) => { say(`✗ Codex n'a pas démarré : ${clean(e.message)}`); done(1) })
+		child.on("exit", (c, s) => done(c ?? (s ? 1 : 0)))
+	})
+	clearInterval(timer)
+	if (notice) say(notice)
+	process.exitCode = code
+}
+
+const [verb, ...args] = process.argv.slice(2)
+try {
+	if (verb === "leader") await leader(args)
+	else if (verb === "open" && args.length <= 3) await open(...args)
+	else if (verb === "close" && args.length === 2) await close(...args)
+	else no("✗ Usage : leader [--reprendre] [projet] · open.sh <projet> <agent> [\"premiers mots\"] · close.sh <projet> <agent>")
+} catch (e) {
+	say(e instanceof No ? e.message : `✗ Erreur imprévue, rien de plus n'est fait : ${clean(e.stack || e.message).slice(0, 600)}`)
+	process.exitCode = 1
+}
