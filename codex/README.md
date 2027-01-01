@@ -35,7 +35,8 @@ rule matches a command as it is written: type the full path, one command alone, 
 **Every agent's page must say this line**: *termine ton tour ; ton courrier arrive entre deux tours : n'attends jamais dedans.*
 
 Only those commands run outside the sandbox without being judged. A commit, a push, an install and anything else go to Codex's
-reviewer, which reads what you allowed in the project's `AGENTS.md`.
+reviewer, which reads what you allowed in the project's `AGENTS.md`. The leader's window can write that file: known and
+accepted, every change of it is a commit that is seen.
 
 The reviewer and the effort reach a window by a profile, `~/.codex/claude-comm-[<effort>-]review.config.toml`, made when
 absent. A model or effort chosen with `/model` in such a window is saved there; if `leader` or `open.sh` then refuses the
