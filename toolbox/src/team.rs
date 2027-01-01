@@ -191,7 +191,7 @@ pub fn withdraw_cmd(root: &[u16], agent: &[u16]) -> Js {
 
 /// `MM-DD HH:MM` here, of a time in the bus's shape; anything else as it is.
 fn when(iso: &[u16]) -> Js {
-    let Some(ms) = time::instant(iso) else { return iso.to_vec() };
+    let Some(ms) = time::date_parse(iso) else { return iso.to_vec() };
     let f = time::Zone::here().fields_at(ms);
     text::j(&format!("{:02}-{:02} {:02}:{:02}", f.month, f.day, f.hour, f.minute))
 }
