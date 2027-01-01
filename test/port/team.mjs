@@ -4,7 +4,9 @@
  */
 import { writeFileSync, mkdirSync, chmodSync, symlinkSync, utimesSync } from "node:fs"
 import { join, dirname } from "node:path"
-import { S, any, msg, logLine, busy, idle, waiting, record, removeAll, PAST } from "./core.mjs"
+import { pathToFileURL } from "node:url"
+import { spawnSync } from "node:child_process"
+import { S, any, msg, logLine, busy, idle, waiting, record, removeAll, clip, makeProject, PKG, PAST } from "./core.mjs"
 
 const AGENTS = { leader: ".", app: "app", web: "web", db: "db", doc: "doc" }
 const TEAMS = { app: ["web"], db: ["web", "doc"] }
@@ -150,6 +152,70 @@ const CONTROLS = [
 	{ name: "answers one probe wrong", body: '"$REAL" "$@" | sed "s/true/false/"', scenario: "a lock taken", red: /stdout/ },
 ]
 
+// ── one launch lock, a Node tool and the program ─────────────────────────────────────────────────────────────────────
+const HOLD = `const [url, path] = process.argv.slice(2)
+const m = await import(url)
+const r = m.takeLock(path, { waitMs: 200 })
+process.stdout.write(JSON.stringify({ pid: process.pid, ok: r.ok, lent: r.lent ?? false, holder: r.holder?.pid ?? null, fault: m.lockFault(path), heldBy: m.heldBy(path)?.pid ?? null }) + "\\n")
+process.stdin.on("end", () => process.exit(0)); process.stdin.resume()
+`
+// Node holds, the program asks; Node lets go, the program takes. Then the other way round.
+const ORDER = `cd "$1" || exit 9
+node=$2 hold=$3 url=$4 bin=$5 L=$6
+ask() { printf '["%s",{"waitMs":200}]\\n' "$L" | "$bin" team probe "$1"; }
+wait_line() { i=0; while [ ! -s "$1" ] && [ $i -lt 500 ]; do sleep 0.01; i=$((i+1)); done; }
+mkfifo in1 in2
+"$node" "$hold" "$url" "$L" < in1 > o1 & h=$!
+exec 3> in1
+wait_line o1
+echo "node $(cat o1)"
+echo "take $(ask takeLock)"
+echo "held $(ask heldBy)"
+echo "fault $(ask lockFault)"
+exec 3>&-
+wait $h
+echo "then $(ask takeLock)"
+[ -e "$L" ] && echo "left"
+"$bin" team probe takeLock < in2 > o2 & h=$!
+exec 4> in2
+printf '["%s",{"waitMs":200}]\\n' "$L" >&4
+wait_line o2
+echo "port $h $(cat o2)"
+echo "nodes $("$node" "$hold" "$url" "$L" < /dev/null)"
+exec 4>&-
+wait $h
+echo "after $("$node" "$hold" "$url" "$L" < /dev/null)"
+[ -e "$L" ] && echo "left"
+exit 0
+`
+const MIXED_LOCK = {
+	name: "a launch lock held by one program is held for the other",
+	probe: true,
+	play(bin, k) {
+		const { T, D } = k
+		makeProject(D, {})
+		writeFileSync(join(T, "hold.mjs"), HOLD)
+		writeFileSync(join(T, "order.sh"), ORDER)
+		const lock = join(D, ".comm", "launch.lock")
+		const r = spawnSync("/bin/sh", [join(T, "order.sh"), T, process.execPath, join(T, "hold.mjs"), pathToFileURL(join(PKG, "bin", "team.mjs")).href, bin, lock], { env: { PATH: "/usr/bin:/bin", HOME: k.H, TZ: "UTC" }, encoding: "utf8", timeout: 30_000 })
+		const said = Object.fromEntries(String(r.stdout).split("\n").filter(Boolean).map((l) => [l.split(" ")[0], l.slice(l.indexOf(" ") + 1)]))
+		const read = (key) => { try { return JSON.parse(said[key].replace(/^\d+ /, "")) } catch { return {} } }
+		const faults = [], want = (what, ok) => { if (!ok) faults.push(`${what} (${clip(String(r.stdout) + String(r.stderr))})`) }
+		const node = read("node"), port = Number(said.port?.split(" ")[0])
+		want("Node took the free lock", node.ok === true)
+		want("the program is refused the lock Node holds, and names it", read("take").ok === false && read("take").holder?.pid === node.pid)
+		want("the program says who holds it", read("held")?.pid === node.pid)
+		want("the program finds the folder can take it", said.fault === "null")
+		want("the program takes it once Node let go", read("then").ok === true)
+		want("the program took it", read("port").ok === true)
+		want("Node is refused the lock the program holds, and names it", read("nodes").ok === false && read("nodes").holder === port && read("nodes").heldBy === port)
+		want("Node takes it once the program let go", read("after").ok === true)
+		want("no lock is left", said.left === undefined && !/^left$/m.test(String(r.stdout)))
+		return faults
+	},
+	control: '"$REAL" "$@" | sed "s/false/true/"',
+}
+
 // ── the random mix: teams, requests, reports ─────────────────────────────────────────────────────────────────────────
 function mixed(rnd) {
 	const names = Object.keys(AGENTS)
@@ -173,4 +239,4 @@ function mixed(rnd) {
 /** What differs from run to run: a lock's nonce and its holder's own process, the machine's memory. */
 const smooth = (t) => t.replace(/"take":"[0-9a-z]{2,}"/g, '"take":"<take>"').replace(/"holder":\{"pid":\d+,"start":\d+,/g, '"holder":{"pid":<own>,"start":<own>,').replace(/available \d+ MB/g, "available N MB").replace(/\d+ MB are available/g, "N MB are available")
 
-export const tool = { word: "team", script: "team.mjs", smooth, reads: (args) => !args.includes("--board") && !args.includes("--withdraw"), coverControl: "the board, its mark cannot be written", throwControl: "a message that is no file", scenarios: SCENARIOS, controls: CONTROLS, mixed }
+export const tool = { word: "team", script: "team.mjs", smooth, reads: (args) => !args.includes("--board") && !args.includes("--withdraw"), coverControl: "the board, its mark cannot be written", throwControl: "a message that is no file", checks: [MIXED_LOCK], scenarios: SCENARIOS, controls: CONTROLS, mixed }

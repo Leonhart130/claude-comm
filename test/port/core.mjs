@@ -138,6 +138,7 @@ export const stop = (children) => { for (const c of children) { c.stdin.destroy(
 /** A step: [args] from the root, or { args, in, env, stdin, pipe, do }. Also:
  *    probe: "<function>", lines: [[argument, ...], ...]   one call a line of the tool's export, Node's and the program's
  *    under: n, record: {...}   run under n stand-in sessions, each with this record (without `record`, none)
+ *    then: [[args], ...]       more commands of the tool that the same session runs after this one
  *    person: true              run with no session above it at all (its parent is gone before it starts); with `under`,
  *                              none above the stand-ins
  *  In args, stdin, lines and env: $D the project, $H the home, $P0 $T0 a stand-in session's pid and start tick, $BOOT. */
@@ -166,7 +167,10 @@ const PERSON = `exec 3<&0
   "$@" <&3
   echo $? > "$0" ) &`
 /** [program, args] of a step: the command itself, or it under stand-in sessions, or under none. */
-function wrapped(k, s, argv) {
+function wrapped(k, s, command) {
+	// `then`: more commands the same session runs after the first, each exit said between them
+	const quoted = (v) => `'${v.replaceAll("'", `'\\''`)}'`
+	const argv = s.then ? ["/bin/sh", "-c", [command, ...s.then].map((a) => a.map(quoted).join(" ")).join('\necho "exit $?"\n')] : command
 	const outer = (all) => s.person ? ["/bin/sh", ["-c", PERSON, join(k.T, "status"), ...all]] : [all[0], all.slice(1)]
 	if (!s.under) return outer(argv)
 	const shell = join(k.T, "claude")
@@ -263,7 +267,8 @@ export function play(k, sc, side) {
 				r = spawnSync("/bin/sh", ["-c", s.wrap ?? '{ "$@"; echo $? > "$0"; } | head -c 1', file, program, ...first, ...args], opts)
 				if (existsSync(file)) status = readFileSync(file, "utf8").trim()
 			} else {
-				const [wrapper, rest] = wrapped(k, s, [program, ...first, ...args])
+				const whole = s.then && { ...s, then: s.then.map((more) => [program, ...first, ...more.map(here)]) }
+				const [wrapper, rest] = wrapped(k, whole || s, [program, ...first, ...args])
 				rmSync(join(k.T, "status"), { force: true })
 				r = spawnSync(wrapper, rest, opts)
 				if (s.person) status = readFileSync(join(k.T, "status"), "utf8").trim()
@@ -284,7 +289,8 @@ export function play(k, sc, side) {
 			if (s.do) { s.do(D, { H, pids, ticks, boot }); continue }
 			const r = run(side, s)
 			for (const [pid, tick] of r.under) { pids.push(Number(pid)); ticks.push(tick) }
-			const label = `step ${i + 1} (${s.probe ? `probe ${s.probe}` : r.args.join(" ").slice(0, 60)})`
+			// the label is the step as written: a pid put in by `here` is another on each side
+			const label = `step ${i + 1} (${s.probe ? `probe ${s.probe}` : s.args.join(" ").slice(0, 60)})`
 			out.push({ name: `${label} exit`, kind: "exit", body: r.status })
 			out.push({ name: `${label} stdout`, kind: "stdout", body: r.stdout })
 			out.push({ name: `${label} stderr`, kind: "stderr", body: r.stderr })
@@ -533,8 +539,10 @@ export function playChecks(bin, tool) {
 	return (tool.checks ?? []).map((check) => {
 		const k = kit()
 		try {
-			const faults = playCheck(bin, check), p = join(k.T, "control")
-			writeFileSync(p, `#!/bin/sh\nREAL='${bin}'\n${check.control}\n`, { mode: 0o755 })
+			// `probe`: the check plays the test build, which alone has the verb
+			const real = check.probe ? testBuild() : bin
+			const faults = playCheck(real, check), p = join(k.T, "control")
+			writeFileSync(p, `#!/bin/sh\nREAL='${real}'\n${check.control}\n`, { mode: 0o755 })
 			return { name: check.name, faults, armed: playCheck(p, check).length > 0 }
 		} finally { k.close() }
 	})
@@ -680,7 +688,7 @@ export function playMutants(mutants, tools) {
 			if (!tool) return { ...m, no: `no tool '${m.tool}'` }
 			if (m.case === "panic") return { ...m, red: playPanic(tool, dir) }
 			const standin = m.case.startsWith("standin: ")
-			const probing = !standin && probes(tool.scenarios.filter((s) => s.name.includes(m.case)))
+			const probing = !standin && (probes(tool.scenarios.filter((s) => s.name.includes(m.case))) || (tool.checks ?? []).some((c) => c.probe && m.case === `check: ${c.name}`.slice(0, m.case.length)))
 			const r = build(dir, "pipe", standin || probing ? { features: ["standin-host"] } : {})
 			if (r.status !== 0) return { ...m, no: `it does not build: ${String(r.stderr || r.error).split("\n").filter((l) => l.startsWith("error"))[0]}` }
 			const bin = join(k.T, `bin-${i}`)

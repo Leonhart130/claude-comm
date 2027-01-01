@@ -8,7 +8,7 @@ use crate::regex::Regex;
 use crate::registry::{self, number, object, Entry};
 use crate::text::{self, Js};
 use crate::{rules, Fail, Out};
-use std::io::Read;
+use std::io::BufRead;
 
 /// A key taken out of an argument.
 fn take(v: &mut Value, k: &str) -> Option<Value> {
@@ -262,15 +262,16 @@ fn team_call(f: &str, args: Vec<Value>, held: &mut Vec<crate::team::Lock>) -> Op
 }
 
 pub fn run(tool: &str, f: &str) -> i32 {
-    let mut input = Vec::new();
-    if std::io::stdin().read_to_end(&mut input).is_err() {
-        return 2;
-    }
+    // a line is answered as it comes: a caller may hold what a call took while another asks
     let mut out = Out::default();
     let mut code = 0;
     let mut held = Vec::new();
-    for line in input.split(|&b| b == b'\n').filter(|l| !l.is_empty()) {
-        let Some(Value::Arr(mut args)) = registry::parsed(line) else {
+    for line in std::io::stdin().lock().split(b'\n') {
+        let Ok(line) = line else { return 2 };
+        if line.is_empty() {
+            continue;
+        }
+        let Some(Value::Arr(mut args)) = registry::parsed(&line) else {
             out.error(&text::j("probe: a line is no JSON list"));
             code = 2;
             break;
@@ -298,6 +299,7 @@ pub fn run(tool: &str, f: &str) -> i32 {
             Some(s) => out.line(&s),
             None => out.line(&json::stringify(&object(vec![("throws", word("Maximum call stack size exceeded"))]), 0).unwrap_or_default()),
         }
+        out.flush();
     }
     out.flush();
     code

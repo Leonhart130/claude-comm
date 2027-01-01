@@ -10,6 +10,8 @@ pub mod names;
 pub mod host;
 pub mod config;
 pub mod files;
+pub mod args;
+pub mod claim;
 pub mod guard;
 pub mod json;
 pub mod live;
@@ -55,6 +57,14 @@ impl Fail {
     }
     pub fn coded(msg: Js, code: &str) -> Fail {
         Fail { msg, code: Some(code.to_string()) }
+    }
+    /// The line said where Node dies on what nobody catches: a value no text can be made of is a TypeError there.
+    pub fn uncaught(self) -> Js {
+        if text::eq(&self.msg, "Cannot convert object to primitive value") {
+            cat!["TypeError: ", self.msg]
+        } else {
+            self.msg
+        }
     }
 }
 

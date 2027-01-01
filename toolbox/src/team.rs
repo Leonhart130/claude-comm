@@ -10,7 +10,7 @@ use crate::config::{self, Config};
 use crate::json::{self, Obj, Value};
 use crate::registry::{self, object};
 use crate::text::{self, Js};
-use crate::{comm, files, host, mail, paths, rules, time, who, Fail, Out};
+use crate::{args, comm, files, host, mail, paths, rules, time, who, Fail, Out};
 use std::os::unix::fs::MetadataExt;
 
 /// `teams(cfg)`: the teams when the config declares them without a fault. Err where Node throws on one.
@@ -551,55 +551,21 @@ pub fn board(root: &[u16], cfg: &Config, reader: &[u16], now: f64) -> Result<Js,
 
 const HELP: &str = "node .comm/bin/team.mjs                      what is yours: who you lead, who you work for, who you write to directly\nnode .comm/bin/team.mjs --agent-root <dir>   the same for the agent whose stub is there (what the start message prints)\nnode .comm/bin/team.mjs --board              by chief: each member's state, its open requests, its `done` and `blocked` since your last look; pointers only\nnode .comm/bin/team.mjs --withdraw <agent>   the request YOU opened on <agent> (a first turn, a nudge) is withdrawn: yours only, your session decides who you are; recorded in .comm/withdrawn.jsonl";
 
-const KNOWN: &str = "--board";
-const VALUED: [&str; 2] = ["--agent-root", "--withdraw"];
-
-/// An unknown flag, a lookalike of "--" or a bare word refuses the whole call: nothing is read nor done.
-fn refusal(args: &[Js]) -> Option<Js> {
-    let mut why: Vec<Js> = Vec::new();
-    let mut before: Option<&Js> = None;
-    for a in args {
-        let valued = before.is_some_and(|b| VALUED.iter().any(|v| text::eq(b, v)));
-        before = Some(a);
-        if valued {
-            continue;
-        }
-        match a.first() {
-            Some(&c @ (0x2010..=0x2015 | 0x2212)) => {
-                let what = match c {
-                    0x2013 => text::j("an en dash"),
-                    0x2014 => text::j("an em dash"),
-                    _ => text::j(&format!("U+{c:x}")),
-                };
-                why.push(cat![a, " starts with ", what, ", not \"--\""]);
-            }
-            Some(0x2d) => {
-                if !text::eq(a, KNOWN) && !VALUED.iter().any(|v| text::eq(a, v)) {
-                    why.push(cat!["unknown flag ", a]);
-                }
-            }
-            _ => why.push(cat!["unexpected argument ", a, " (this tool takes no bare words)"]),
-        }
-    }
-    (!why.is_empty()).then(|| cat!["team: ", text::join(&why, "; "), " - nothing was done. team.mjs --help"])
-}
-
 /// `toolbox team [--agent-root <dir>] [--board | --withdraw <agent>]`
 pub fn run(args: &[Js], out: &mut Out) -> i32 {
     if args.iter().any(|a| text::eq(a, "--help")) {
         out.line(&text::j(HELP));
         return 0;
     }
-    if let Some(refused) = refusal(args) {
+    if let Some(refused) = args::refusal("team", args, &["--board"], &["--agent-root", "--withdraw"], 0) {
         out.error(&refused);
         return 2;
     }
     match command(args, out) {
         Ok(code) => code,
-        // where Node dies on what nobody catches: the error's own line, and a name no text can be made of is a TypeError
+        // where Node dies on what nobody catches
         Err(e) => {
-            let kind = if text::eq(&e.msg, "Cannot convert object to primitive value") { "TypeError: " } else { "" };
-            out.error(&cat![kind, e.msg]);
+            out.error(&e.uncaught());
             1
         }
     }

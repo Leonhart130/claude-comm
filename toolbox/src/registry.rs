@@ -425,7 +425,7 @@ pub fn run(out: &mut Out) -> i32 {
     match listed {
         Ok(()) => 0,
         Err(x) => {
-            out.error(&x.msg);
+            out.error(&x.uncaught());
             1
         }
     }
