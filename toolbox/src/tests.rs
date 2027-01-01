@@ -118,3 +118,26 @@ fn a_reader_that_says_not_now_is_waited_for_and_only_so_long() {
     assert_eq!(crate::say(&mut never, b"none", from + patience), Err(0));
     assert!(from.elapsed() >= patience);
 }
+
+#[test]
+fn a_number_half_way_between_two_spellings_takes_the_even_one() {
+    // what Node 24 printed for each: every one is exactly half way, and Rust's own shortest form takes the upper digit
+    for (x, want) in [
+        (-1227499499910581.25, "-1227499499910581.2"),
+        (1442394314637312.25, "1442394314637312.2"),
+        (-632941928906752.25, "-632941928906752.2"),
+        (596794375405569.25, "596794375405569.2"),
+        (2226969334775808.25, "2226969334775808.2"),
+        (1780000060937.40625, "1780000060937.4062"),
+        (-268805963650479.625, "-268805963650479.62"),
+        (0.224292755126953125, "0.22429275512695312"),
+        (0.00143146514892578125, "0.0014314651489257812"),
+        (0.000061511993408203125, "0.00006151199340820312"),
+        (2.9802322387695312e-8, "2.9802322387695312e-8"),
+        // half way and already even, and not half way: as before
+        (1442394314637312.75, "1442394314637312.8"),
+        (0.1, "0.1"),
+    ] {
+        assert_eq!(text::number(x), want, "{x:e}");
+    }
+}

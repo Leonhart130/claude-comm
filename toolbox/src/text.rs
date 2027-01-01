@@ -165,7 +165,10 @@ pub fn number(x: f64) -> String {
     // the shortest digits that read back, and the power of ten, from Rust's exponent form
     let sci = format!("{x:e}");
     let (mantissa, exp) = sci.split_once('e').unwrap_or((sci.as_str(), "0"));
-    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+    let mut digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+    if let Some(even) = even_of_a_tie(x, &digits, exp) {
+        digits = even;
+    }
     let k = digits.len() as i32;
     let n = exp.parse::<i32>().unwrap_or(0) + 1;
     let zeros = |c: i32| "0".repeat(c.max(0) as usize);
@@ -182,6 +185,32 @@ pub fn number(x: f64) -> String {
         let sign = if n > 0 { "+" } else { "" };
         format!("{first}{point}{rest}e{sign}{}", n - 1)
     }
+}
+
+/// The even one of two shortest spellings, when `x` is exactly half way between them: V8 takes it, Rust the upper one.
+/// None: no tie, or `digits` is already it.
+fn even_of_a_tie(x: f64, digits: &str, exp: &str) -> Option<String> {
+    // 800 digits hold every double exactly (767 at most)
+    let exact = format!("{x:.800e}");
+    let (mantissa, exact_exp) = exact.split_once('e')?;
+    let all: Vec<u8> = mantissa.bytes().filter(u8::is_ascii_digit).collect();
+    let (lower, rest) = all.split_at_checked(digits.len())?;
+    let half = rest.first() == Some(&b'5') && rest.iter().skip(1).all(|&d| d == b'0');
+    if !half || exact_exp != exp {
+        return None;
+    }
+    let mut even = lower.to_vec();
+    if even.last().is_some_and(|d| d % 2 == 1) {
+        // the upper one: a 9 that carries would have made a shorter spelling, which is then `digits` itself
+        let last = even.last_mut()?;
+        if *last == b'9' {
+            return None;
+        }
+        *last += 1;
+    }
+    let even = String::from_utf8(even).ok()?;
+    let point = format!("{}e{}", even, exp.parse::<i32>().ok()? + 1 - even.len() as i32);
+    (even != digits && point.parse::<f64>() == Ok(x)).then_some(even)
 }
 
 /// `Number(s)` of a string: trimmed, "" is 0, 0x 0o 0b, Infinity, else a decimal literal or NaN.
