@@ -84,3 +84,72 @@ fn a_repeated_hour_is_the_earlier_and_a_skipped_one_is_passed() {
     // 2027-03-14 02:30 does not happen: read at the offset before the change
     assert_eq!(zone.utc_of(1_804_991_400), 1_804_991_400 + 5 * 3600);
 }
+
+/// A stream that takes three bytes, says "not now" twice, then goes on; `never` takes nothing at all.
+struct Slow {
+    got: Vec<u8>,
+    turn: usize,
+    never: bool,
+}
+impl std::io::Write for Slow {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.turn += 1;
+        if self.never || self.turn % 3 != 0 {
+            return Err(std::io::ErrorKind::WouldBlock.into());
+        }
+        let n = b.len().min(3);
+        self.got.extend_from_slice(&b[..n]);
+        Ok(n)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_reader_that_says_not_now_is_waited_for_and_only_so_long() {
+    let far = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut slow = Slow { got: Vec::new(), turn: 0, never: false };
+    assert_eq!(crate::say(&mut slow, b"all of these bytes", far), Ok(()));
+    assert_eq!(slow.got, b"all of these bytes");
+    let patience = std::time::Duration::from_millis(60);
+    let mut never = Slow { got: Vec::new(), turn: 0, never: true };
+    let from = std::time::Instant::now();
+    assert_eq!(crate::say(&mut never, b"none", from + patience), Err(0));
+    assert!(from.elapsed() >= patience);
+}
+
+#[test]
+fn a_number_half_way_between_two_spellings_takes_the_even_one() {
+    // what Node 24 printed for each: every one is exactly half way, and Rust's own shortest form takes the upper digit
+    for (x, want) in [
+        (-1227499499910581.25, "-1227499499910581.2"),
+        (1442394314637312.25, "1442394314637312.2"),
+        (-632941928906752.25, "-632941928906752.2"),
+        (596794375405569.25, "596794375405569.2"),
+        (2226969334775808.25, "2226969334775808.2"),
+        (1780000060937.40625, "1780000060937.4062"),
+        (-268805963650479.625, "-268805963650479.62"),
+        (0.224292755126953125, "0.22429275512695312"),
+        (0.00143146514892578125, "0.0014314651489257812"),
+        (0.000061511993408203125, "0.00006151199340820312"),
+        (2.9802322387695312e-8, "2.9802322387695312e-8"),
+        // half way and already even, and not half way: as before
+        (1442394314637312.75, "1442394314637312.8"),
+        (0.1, "0.1"),
+    ] {
+        assert_eq!(text::number(x), want, "{x:e}");
+    }
+}
+
+#[test]
+fn a_text_that_is_no_json_is_placed_as_v8_places_it() {
+    // what Node 24 said for each: line and column
+    for (text, line, column) in [
+        ("", 1, 1), ("{", 1, 2), ("{ not json", 1, 3), ("01", 1, 2), ("1.", 1, 3), ("-x", 1, 2), ("1e+x", 1, 4), ("\"abc", 1, 5),
+        ("\"\\q\"", 1, 3), ("\"\\u12G4\"", 1, 6), ("\"\\u123", 1, 7), ("trux", 1, 4), ("[]x", 1, 3), ("{\"a\":}", 1, 6),
+        ("{\r\n\"a\":1,\r\n}", 3, 1), ("{\n\r\"a\" 1}", 3, 5), ("{\"\u{2028}\u{1F600}\":1 2}", 1, 10), ("\u{FEFF}{}", 1, 1),
+    ] {
+        assert_eq!(json::parse_or_where(text.as_bytes()).err(), Some(json::Place { line, column }), "{text:?}");
+    }
+}

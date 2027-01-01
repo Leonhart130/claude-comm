@@ -107,6 +107,34 @@ pub fn record_dir(home: &[u16]) -> Js {
     paths::join(&[home, &text::j(".claude"), &text::j("sessions")])
 }
 
+// THE TIER a project names for a task (`claude --help`, 2026-09-13)
+pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
+/// `^(opus|sonnet|haiku|fable|claude-[a-z0-9][a-z0-9.-]*)(\[1m\])?$`
+pub fn is_model(name: &[u16]) -> bool {
+    let long = text::j("[1m]");
+    let name = name.strip_suffix(long.as_slice()).unwrap_or(name);
+    let plain = |c: &u16| matches!(*c, 0x61..=0x7a | 0x30..=0x39);
+    let named = || {
+        let rest = name.strip_prefix(text::j("claude-").as_slice())?;
+        let (first, rest) = rest.split_first()?;
+        Some(plain(first) && rest.iter().all(|c| plain(c) || *c == u16::from(b'.') || *c == u16::from(b'-')))
+    };
+    ["opus", "sonnet", "haiku", "fable"].iter().any(|m| text::eq(name, m)) || named() == Some(true)
+}
+
+/// What a project's own launch arguments may not hold: what the launcher sets itself, and what widens permissions.
+pub const OWN_ARGS: [&str; 4] = ["--model", "--effort", "-p", "--print"];
+pub const WIDENS: [&str; 3] = ["--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--permission-mode"];
+
+/// Where permissions are set for the sessions of a folder.
+pub fn settings_file(folder: &[u16]) -> Js {
+    paths::join(&[folder, &text::j(".claude"), &text::j("settings.json")])
+}
+
+/// The file of standing instructions a project keeps for its sessions.
+pub const PROJECT_FILE: &str = "CLAUDE.md";
+
 const WORDS: Words = Words {
     command: "claude",
     product: "Claude Code",
@@ -337,5 +365,8 @@ impl Host for Claude {
     }
     fn is_session(&self, name: &[u16]) -> bool {
         text::eq(name, WORDS.command)
+    }
+    fn turn(&self, pid: &str, env: &[Js]) -> Turn {
+        turn_of(pid, env)
     }
 }

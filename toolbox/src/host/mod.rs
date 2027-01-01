@@ -140,6 +140,8 @@ pub trait Host: Sync {
     fn unfed(&self, agent_root: &[u16]) -> Js;
     /// whether a process is one of its sessions, by the base name of its `argv[0]`
     fn is_session(&self, name: &[u16]) -> bool;
+    /// F3. What the session of this process is doing, by the record its environment points to.
+    fn turn(&self, pid: &str, env: &[Js]) -> Turn;
 }
 
 /// Every host of this program. A released build holds one: the stand-in is not even compiled into it
@@ -158,6 +160,15 @@ pub fn is_session(name: &[u16]) -> bool {
     all().iter().any(|h| h.is_session(name))
 }
 
+/// What the session of one process is doing, asked of the host whose it is (the first when no name says).
+pub fn turn_of_pid(pid: &str) -> Turn {
+    let env = crate::procs::environ(pid).unwrap_or_default();
+    let line = crate::procs::cmdline(pid).unwrap_or_default();
+    let name = text::j(line.split('\0').next().unwrap_or("").rsplit('/').next().unwrap_or(""));
+    let host = all().iter().copied().find(|h| h.is_session(&name)).unwrap_or(&claude::Claude);
+    host.turn(pid, &env)
+}
+
 /// The host the words of a sentence are, when no session and no hook says: the first.
 pub fn first() -> &'static dyn Host {
     &claude::Claude
@@ -169,6 +180,9 @@ pub const DEFAULT_PROGRAM: &str = "claude";
 pub const OTHER_PROGRAM: &str = "codex";
 /// The programs a config may name for an agent. A name is not a host: only the first has one behind it.
 pub const PROGRAMS: [&str; 2] = [DEFAULT_PROGRAM, OTHER_PROGRAM];
+
+/// The words of a launch, which only the first host has: nothing opens another's session yet.
+pub use claude::{is_model, settings_file, EFFORTS, OWN_ARGS, PROJECT_FILE, WIDENS};
 
 /// Where the first host keeps its own record of each live session, under a home folder.
 pub fn record_dir(home: &[u16]) -> Js {

@@ -35,6 +35,7 @@ fn main() {
             }
             toolbox::comm::run(args.get(1..).unwrap_or_default(), &mut out)
         }
+        "config" => toolbox::rules::run(args.get(1..).unwrap_or_default(), &mut out),
         "hook" => {
             // as above; a hook says what it says as it goes, and ends here
             std::panic::set_hook(Box::new(|_| std::process::exit(0)));
@@ -43,11 +44,14 @@ fn main() {
         "usage" => toolbox::usage::run(args.get(1..).unwrap_or_default(), &mut out),
         "relay-due" => toolbox::relay_due::run(args.get(1..).unwrap_or_default(), &mut out),
         "registry" => toolbox::registry::run(&mut out),
+        "relay-guard" => toolbox::guard::run(args.get(1..).unwrap_or_default(), &mut out),
+        "team" => toolbox::team::run(args.get(1..).unwrap_or_default(), &mut out),
         _ => {
-            out.error(&text::j("usage: toolbox comm <verb> [arguments] | toolbox hook <event> <stub> | toolbox usage [--json] | toolbox relay-due <agent> <transcript> | toolbox registry | toolbox --print"));
+            out.error(&text::j("usage: toolbox comm <verb> [arguments] | toolbox hook <event> <stub> | toolbox usage [--json] | toolbox relay-due <agent> <transcript> | toolbox config [--file <path>] | toolbox registry | toolbox relay-guard [--agent <name>] | toolbox team [--board | --withdraw <agent>] | toolbox --print"));
             2
         }
     };
-    out.flush();
-    std::process::exit(code);
+    // an answer cut short is no success; a hook has said its own and exits 0 whatever happens
+    let cut = !out.flush() && code == 0 && word(1) != "hook";
+    std::process::exit(if cut { 1 } else { code });
 }

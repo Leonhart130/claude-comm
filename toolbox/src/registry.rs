@@ -158,7 +158,7 @@ pub fn program_for(cfg: Option<&Value>, agent: &[u16]) -> Option<&'static str> {
     host::PROGRAMS.into_iter().find(|name| text::eq(v, name))
 }
 
-fn parent(pid: f64) -> f64 {
+pub(crate) fn parent(pid: f64) -> f64 {
     let Ok(stat) = files::read_text(&text::j(&format!("/proc/{}/stat", text::number(pid)))) else { return 0.0 };
     let after = stat.iter().rposition(|&c| c == u16::from(b')')).map_or(1, |i| i + 2);
     let rest = stat.get(after..).unwrap_or_default();
@@ -382,6 +382,18 @@ pub fn entries() -> Result<Vec<Value>, Fail> {
     Ok(v8sort::sort(out, |a, b| !below(a.at("at"), b.at("at"))))
 }
 
+/// How Node names a value it did not want.
+fn received(v: Option<&Value>) -> Result<Js, Fail> {
+    Ok(match v {
+        None => text::j("undefined"),
+        Some(Value::Null) => text::j("null"),
+        Some(v @ Value::Bool(_)) => cat!["type boolean (", string(Some(v))?, ")"],
+        Some(v @ (Value::Num(_) | Value::Str(_))) => cat!["type number (", string(Some(v))?, ")"],
+        Some(Value::Arr(_)) => text::j("an instance of Array"),
+        Some(Value::Obj(_)) => text::j("an instance of Object"),
+    })
+}
+
 /// `toolbox registry`: the list, whatever the arguments.
 pub fn run(out: &mut Out) -> i32 {
     let listed = entries().and_then(|live| {
@@ -391,7 +403,8 @@ pub fn run(out: &mut Out) -> i32 {
         }
         for e in &live {
             let Some(transcript) = e.at("transcript").and_then(Value::str) else {
-                return Err(Fail::said("The \"path\" argument must be of type string"));
+                // Node's own words for `basename` of what is no string, after the name of the error
+                    return Err(Fail::new(cat!["TypeError [ERR_INVALID_ARG_TYPE]: The \"path\" argument must be of type string. Received ", received(e.at("transcript"))?]));
             };
             let or_unknown = |v: Option<&Value>| if json::truthy(v) { string(v) } else { Ok(text::j("?")) };
             out.line(&cat![

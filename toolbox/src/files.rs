@@ -59,7 +59,7 @@ pub fn code_of(errno: i32) -> &'static str {
 }
 
 /// Node's words for a system error: `ENOENT: no such file or directory, open '/p'`.
-fn failed(e: &io::Error, call: &str, path: Option<&[u16]>, dest: Option<&[u16]>) -> Fail {
+pub(crate) fn failed(e: &io::Error, call: &str, path: Option<&[u16]>, dest: Option<&[u16]>) -> Fail {
     let Some(errno) = e.raw_os_error() else {
         // a NUL in the path: Node refuses before any system call
         return Fail::coded(text::j("The argument 'path' must be a string without null bytes"), "ERR_INVALID_ARG_VALUE");
@@ -113,6 +113,11 @@ pub fn read_text(p: &[u16]) -> Result<Js, Fail> {
 fn put(p: &[u16], data: &[u16], how: &mut OpenOptions) -> Result<(), Fail> {
     let mut f = how.open(os(p)).map_err(|e| failed(&e, "open", Some(p), None))?;
     f.write_all(text::lossy(data).as_bytes()).map_err(|e| failed(&e, "write", None, None))
+}
+
+/// `openSync(p, "wx")`: made by this call, or nothing is.
+pub fn create_new(p: &[u16]) -> Result<fs::File, Fail> {
+    OpenOptions::new().write(true).create_new(true).open(os(p)).map_err(|e| failed(&e, "open", Some(p), None))
 }
 
 /// `writeFileSync(p, text)`

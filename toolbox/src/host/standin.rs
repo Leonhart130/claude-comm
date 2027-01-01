@@ -167,4 +167,7 @@ impl Host for Standin {
     fn is_session(&self, name: &[u16]) -> bool {
         text::eq(name, NAME)
     }
+    fn turn(&self, pid: &str, env: &[Js]) -> Turn {
+        turn(pid, env)
+    }
 }
