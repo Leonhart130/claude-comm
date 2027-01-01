@@ -122,7 +122,10 @@ section_open() {
 	has "  the words as typed" "$(lastrun)" "arg=bonjour à toi"
 	hasnt "  with no mark" "$(lastrun)" "Transmis"
 	forget
-	has "default words" "$(run $OPEN "$P" expert >/dev/null; lastrun)" "arg=Lis AGENTS.md, puis HANDOFF.md s'il existe, puis attends le courrier."
+	end="puis termine ton tour. Ton courrier arrive entre deux tours : n'attends jamais dedans."
+	has "default words: never to wait inside a turn" "$(run $OPEN "$P" expert >/dev/null; lastrun)" "arg=Lis AGENTS.md, puis HANDOFF.md s'il existe, $end"
+	forget
+	has "the caller's words end the same way" "$(run $OPEN "$P" expert 'Fais le tri.' >/dev/null; lastrun)" "arg=Fais le tri, $end"
 	forget
 	has "a sibling may not open" "$(as two "$P" $OPEN "$P" expert)" "Seuls le leader et le chef de expert"
 	has "another chief may not open" "$(as other "$P" $OPEN "$P" expert)" "Seuls le leader et le chef"
