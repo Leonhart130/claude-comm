@@ -116,12 +116,13 @@ function instructions(root, dir, names) {
 		return f ? [{ f, dir: d, size: statSync(f).size }] : []
 	})
 }
-function budget(root, dir, { max, names }) {
+/** `lead`: the leader's window is the only one that could shorten the project's page, so it is warned and opened. */
+function budget(root, dir, { max, names }, lead = false) {
 	let left = max
 	const cut = []
 	for (const t of instructions(root, dir, names)) {
 		if (t.size > left) {
-			if (t.dir === root) no(`✗ La consigne du projet (${t.f}) fait ${t.size} octets et Codex n'en lit que ${max} : elle serait coupée. Raccourcissez-la.`)
+			if (t.dir === root && !lead) no(`✗ La consigne du projet (${t.f}) fait ${t.size} octets et Codex n'en lit que ${max} : elle serait coupée. Raccourcissez-la.`)
 			cut.push(`${t.f} (${left} octets lus sur ${t.size})`)
 		}
 		left = Math.max(0, left - t.size)
@@ -235,12 +236,15 @@ function prepare(root, dir) {
 	for (const at of [dir, join(dir, ".tmp")]) {
 		if (!stands(at)) mkdirSync(at)
 		for (const n of [".comm", ".claude", ".codex", ".agents", ".aws"]) if (!stands(join(at, n))) mkdirSync(join(at, n))
-		if (!stands(join(at, ".mcp.json"))) { writeFileSync(join(at, ".mcp.json"), '{"mcpServers":{}}\n'); if (at === dir) added.push(".mcp.json") }
+		if (!stands(join(at, ".mcp.json"))) { writeFileSync(join(at, ".mcp.json"), '{"mcpServers":{}}\n'); if (at === dir) added.push(join(dir, ".mcp.json")) }
 	}
 	if (!x) return
+	const top = git(dir, "--show-toplevel")
 	let had = ""
 	try { had = readFileSync(x, "utf8") } catch {}
-	const lines = [".tmp/", ...added].filter((l) => !had.split("\n").includes(l))
+	// A bare name would hide every .mcp.json of the repository: the path from its top, what git reads as a pattern escaped.
+	const exact = top ? added.map((p) => `/${relative(top, p).replace(/[\\*?[\]]/g, "\\$&")}`) : []
+	const lines = [".tmp/", ...exact].filter((l) => !had.split("\n").includes(l))
 	if (!lines.length) return
 	let fd = null
 	try {
@@ -356,6 +360,7 @@ async function open(project, agent, words) {
 	const { root, cfg, dir, who } = target(project, agent)
 	if (who && who.me !== cfg.leader && !leads(cfg, who.me, agent)) no(`✗ Seuls le leader et le chef de ${agent} peuvent l'ouvrir.`)
 	if (programFor(cfg, agent) !== "codex") no(`✗ ${agent} n'est pas un agent Codex ("program" dans .comm/config.json).`)
+	for (let d = dir; d !== root && d.startsWith(root + sep); d = dirname(d)) if (existsSync(join(d, ".comm", "config.json"))) no(`✗ ${d} a son propre bus (.comm/config.json) : Codex s'arrêterait là, sans la consigne du projet, et le bus ne reconnaîtrait pas ${agent}. Je n'ouvre rien : enlevez ce fichier.`)
 	const here = entries()
 	const mine = here.find((e) => e.dir === dir)
 	if (mine) no(`✗ ${mine.agent} est déjà ouvert, depuis ${hm(mine.since)}, par ${mine.opener || "une personne"}.`)
@@ -384,6 +389,7 @@ async function open(project, agent, words) {
 	let pid = null
 	for (let i = 0; i < 20 && !(pid = windowPid(window)); i++) await sleep(100)
 	const start = pid && startOf(pid)
+	if (!pid) no(`✗ kitty a ouvert la fenêtre ${window}, mais je n'ai pas pu la retrouver : elle s'est refermée aussitôt, ou kitty n'a pas répondu. Regardez : si elle est là, tapez /quit dedans (close.sh ne la connaît pas) ; sinon essayez « cd ${dir} && codex » pour voir pourquoi.`)
 	if (!start) no(`✗ La fenêtre ${window} s'est refermée aussitôt : Codex n'a pas démarré. Essayez « cd ${dir} && codex » pour voir pourquoi.`)
 	const e = { root, agent, dir, pid, start, window, opener: who?.me || "", openerRoot: who?.root || "", since: Date.now(), thread: "" }
 	writeJson(entryFile(dir), e)
@@ -478,6 +484,12 @@ async function close(project, agent) {
 }
 
 // ---- the leader
+/** The names `leader <name>` can take to a project with a bus, for a person who typed another. */
+function withBus() {
+	let names = []
+	try { names = readdirSync(join(HOME, "Dev")).filter((n) => existsSync(join(HOME, "Dev", n, ".comm", "config.json"))).sort() } catch {}
+	return names.length ? ` Les projets de ~/Dev qui ont un bus : ${names.join(", ")}.` : ""
+}
 const placeFile = (root) => join(dirname(runtime()), "codex-leader", `${sha(root)}.lock`)
 /**
  * The leader's place on a root, taken before anything slow and held as long as this leader lives: without it two `leader` typed at once
@@ -507,7 +519,7 @@ async function leader(args) {
 	if (rest.length > 1 || rest.some((a) => a.startsWith("-"))) no("✗ Usage : leader [--reprendre] [projet]    (projet : un nom sous ~/Dev, un chemin, ou rien pour ce dossier)")
 	const asked = projectPath(rest[0])
 	const folder = real(asked)
-	if (!folder || !statSync(folder).isDirectory()) no(`✗ Je ne trouve pas le dossier ${clean(asked)}.`)
+	if (!folder || !statSync(folder).isDirectory()) no(`✗ Je ne trouve pas le dossier ${clean(asked)}.${withBus()}`)
 	const bus = findRoot(folder)
 	const root = bus && bus !== HOME ? bus : folder
 	if (root === HOME || root === "/") no("✗ Je n'ouvre pas Codex sur tout votre dossier personnel : allez dans le dossier d'un projet, ou tapez « leader <nom du projet> ».")
@@ -529,8 +541,8 @@ async function leader(args) {
 	delete childEnv.CLAUDE_COMM_AGENT
 	if (program === "codex") {
 		const conf = settings()
-		const cut = budget(root, root, conf)
-		if (cut.length) say(`⚠ Consigne coupée : ${cut.join(", ")}`)
+		const cut = budget(root, root, conf, true)
+		if (cut.length) say(`⚠ Consigne du projet coupée, Codex lit ${conf.max} octets en tout : ${cut.join(", ")}. Raccourcissez-la.`)
 		prepare(root, root)
 		flags = [...TEAM_FLAGS, ...modelArgs(cfg, cfg.leader)]
 		Object.assign(childEnv, teamEnv(root, root, cfg.leader))
@@ -543,9 +555,15 @@ async function leader(args) {
 			const copy = /^copy: (.+)$/m.exec(String(r.stdout))?.[1]
 			let rules = ""
 			try { rules = readFileSync(join(CODEX_HOME, "rules", "toolbox.rules"), "utf8") } catch {}
-			if (copy && (!rules.includes(join(copy, "bus.sh")) || !rules.includes(JSON.stringify(root)))) say(`⚠ Les règles ne connaissent pas ce projet ou cette version : « node ${join(copy, "rules.mjs")} <tous les projets> » les refait. Sans cela, chaque réponse passe par le relecteur.`)
+			if (copy && (!rules.includes(join(copy, "bus.sh")) || !rules.includes(JSON.stringify(root)))) {
+				const listed = readJson(join(dirname(copy), "projects.json"))?.projects
+				const word = (w) => /^[\w./-]+$/.test(w) ? w : `'${w.replaceAll("'", "'\\''")}'`
+				say(`⚠ Les règles ne connaissent pas ce projet ou cette version. Sans elles, chaque réponse passe par le relecteur. Pour les refaire : node ${[join(copy, "rules.mjs"), ...new Set([...(Array.isArray(listed) ? listed : []), root])].map(word).join(" ")}`)
+			}
 		}
-		if (!env.KITTY_LISTEN_ON) say("⚠ Ce terminal n'est pas kitty : le leader ne pourra pas ouvrir de fenêtres d'experts.")
+		if (!env.KITTY_LISTEN_ON) say(env.KITTY_WINDOW_ID || env.KITTY_PID
+			? "⚠ Ce kitty n'a pas sa télécommande : le leader ne pourra pas ouvrir de fenêtres d'experts. Dans ~/.config/kitty/kitty.conf, mettez « allow_remote_control socket-only » et « listen_on unix:@kitty », fermez kitty, puis retapez « leader »."
+			: "⚠ Ce terminal n'est pas kitty : le leader ne pourra pas ouvrir de fenêtres d'experts. Ouvrez un terminal kitty et retapez « leader » dedans.")
 	} else if (team) {
 		// Never the name of a leader that runs another program: two sessions would sign as one.
 		childEnv.CLAUDE_COMM_AGENT = "visiteur"

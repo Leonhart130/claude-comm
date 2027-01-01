@@ -143,7 +143,10 @@ section_open() {
 	has "  a minimized window that keeps the focus" "$(cat "$T/fake/launch.log")" "--os-window-state=minimized$(printf '\037')--keep-focus"
 	for n in .comm .claude .agents .codex .aws .tmp .tmp/.codex; do [ -d "$P/chief/expert/$n" ] && pass || fail "  $n made"; done
 	is "  .mcp.json made, empty of servers" "$(cat "$P/chief/expert/.mcp.json")" '{"mcpServers":{}}'
-	is "  and ignored by git" "$(grep -c '^\.mcp\.json$' "$P/.git/info/exclude")" 1
+	is "  and ignored by git, by its exact path" "$(grep -c '^/chief/expert/\.mcp\.json$' "$P/.git/info/exclude")" 1
+	git -C "$P" check-ignore -q chief/expert/.mcp.json && pass || fail "  git does ignore it"
+	mkdir -p "$P/app"; echo '{}' > "$P/app/.mcp.json"
+	git -C "$P" check-ignore -q app/.mcp.json && fail "  another .mcp.json of the repository is not hidden" || pass
 	[ ! -e "$P/chief/expert/.git" ] && pass || fail "  no .git made in the agent's folder"
 	as chief "$P" $OPEN "$P" two >/dev/null
 	is "  git told once to ignore .tmp/" "$(grep -c '^\.tmp/$' "$P/.git/info/exclude")" 1
@@ -190,6 +193,22 @@ section_open() {
 	[ -n "$p" ] && [ ! -e "/proc/$p/cwd" ] && pass || { fail "  its process is gone" "pid $p"; kill "$p" 2>/dev/null; }
 	is "  and it is in no list" "$(ls "$T/run/claude-toolbox/codex-windows" 2>/dev/null | wc -l)" 0
 	forget
+	mkdir -p "$P/chief/expert/.comm"; echo '{"leader":"a","agents":{"a":"."}}' > "$P/chief/expert/.comm/config.json"
+	rm -f "$T/fake/launch.log"
+	has "an agent's folder with a bus of its own: refused, why" "$(run $OPEN "$P" expert)" "a son propre bus"
+	rm "$P/chief/expert/.comm/config.json"; echo '{"leader":"a","agents":{"a":"."}}' > "$P/chief/.comm/config.json" 2>/dev/null || { mkdir -p "$P/chief/.comm"; echo '{"leader":"a","agents":{"a":"."}}' > "$P/chief/.comm/config.json"; }
+	has "  one above it too" "$(run $OPEN "$P" expert)" "a son propre bus"
+	is "  no window" "$(launches)" 0
+	rm "$P/chief/.comm/config.json"
+	has "  (control) without it: opened" "$(run $OPEN "$P" expert)" "✓ expert est ouvert"
+	forget
+	# a window kitty does not give back
+	mv "$T/bin/kitten" "$T/kitten.keep"; printf '#!/bin/sh\ncase "$*" in *launch*) echo 7 ;; *) exit 1 ;; esac\n' > "$T/bin/kitten"; chmod +x "$T/bin/kitten"
+	r=$(run $OPEN "$P" expert)
+	has "kitty does not give the window back: said as it is" "$r" "je n'ai pas pu la retrouver"
+	hasnt "  never that it closed at once" "$r" "Codex n'a pas démarré"
+	rm "$T/bin/kitten"; has "no kitten: no window, said" "$(run $OPEN "$P" expert)" "dans un terminal kitty"
+	mv "$T/kitten.keep" "$T/bin/kitten"
 	# an installed copy serves the projects the rules name, and no other
 	share=$T/home/.local/share/claude-toolbox/codex; rm -rf "$share"; real_start
 	c=$(run sh "$T/code/start.sh" --install | tail -1); cp "$T/start.fake" "$T/code/start.sh"
@@ -403,6 +422,7 @@ section_leader() {
 	has "  no update question" "$(echo "$c" | tr '\n' ' ')" "arg=-c arg=check_for_update_on_startup=false"
 	has "  the bridges are started" "$(cat "$T/fake/start.log" 2>/dev/null)" "$P --all"
 	has "  rules that do not know their copy are said" "$r" "Les règles ne connaissent pas"
+	has "  with the whole command" "$r" "Pour les refaire : node /no/such/copy/rules.mjs $P"
 	[ -d "$P/.codex" ] && [ -d "$P/.tmp" ] && pass || fail "  the folders made"
 	forget
 	r=$(cd "$T" && L $LEADER l)
@@ -421,11 +441,21 @@ section_leader() {
 	has "nothing kept: said" "$(L $LEADER --reprendre l)" "Je n'ai gardé aucune conversation"
 	is "  and nothing opened" "$(lastrun)" ""
 	has "no such folder" "$(L $LEADER nothing)" "Je ne trouve pas le dossier $T/home/Dev/nothing"
+	has "  and the names that exist with a bus" "$(L $LEADER nothing)" "qui ont un bus : l."
 	has "never on the home folder" "$(cd "$T/home" && L $LEADER)" "tout votre dossier personnel"
 	: > "$T/fake/logged-out"
 	has "not logged in" "$(L $LEADER l)" "codex login"
 	rm "$T/fake/logged-out"
 	has "an agent may not type it" "$(as chief "$P" $LEADER "$P")" "se tape par une personne"
+	cp "$P/AGENTS.md" "$T/page.keep"; head -c 40000 /dev/zero | tr '\0' a > "$P/AGENTS.md"
+	r=$(L $LEADER l)
+	has "the project's page too long: the leader is warned" "$r" "Consigne du projet coupée"
+	has "  and opened" "$r" "Leader Codex dans $P"
+	has "  an agent's window is still refused" "$(run $OPEN "$P" expert)" "elle serait coupée"
+	cp "$T/page.keep" "$P/AGENTS.md"; forget
+	has "not kitty: what to do" "$(L env -u KITTY_LISTEN_ON $LEADER l)" "Ouvrez un terminal kitty"
+	has "a kitty without remote control: what to do" "$(L env -u KITTY_LISTEN_ON KITTY_WINDOW_ID=1 $LEADER l)" "allow_remote_control"
+	forget
 	by_hand "$P"
 	r=$(L $LEADER l)
 	has "a leader already open, and where" "$r" "Un leader est déjà ouvert ici depuis "

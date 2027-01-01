@@ -66,8 +66,9 @@ sh ~/.local/share/claude-toolbox/codex/current/start.sh <project> --all --stop  
 rm -r ~/.local/share/claude-toolbox/codex ~/.local/state/claude-toolbox
 ```
 
-In a project, the empty folders `.agents .aws .codex .claude .tmp` and `.mcp.json` made for the windows can be removed once
-every window is closed.
+In a project, once every window is closed, what was made for the windows can be removed: the empty folders `.agents .aws .codex
+.claude .tmp` and `.mcp.json`, at the root and in each agent's folder; in each agent's folder the empty `.comm` too (**never the
+root's**, which is the bus); and the lines added to `.git/info/exclude` (`.tmp/` and each `/…/.mcp.json`).
 
 ## What each rule lets its arguments do
 
