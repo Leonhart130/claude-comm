@@ -33,7 +33,7 @@ pub fn usage_path() -> Js {
 }
 
 fn beside(name: &str) -> Js {
-    config::resolve(&[&usage_path(), &text::j(".."), &text::j(name)])
+    config::placed(&[&usage_path(), &text::j(".."), &text::j(name)])
 }
 
 pub fn undated_path() -> Js {
@@ -101,7 +101,7 @@ pub fn thresholds_for(u: Option<&Value>, me: &[u16]) -> [Option<f64>; 2] {
 /// `resolve(a) === resolve(b)` of a value a file holds and a path; Err where `resolve` refuses what is no text.
 fn same_place(a: Option<&Value>, b: &[u16]) -> Result<bool, Fail> {
     match a {
-        Some(Value::Str(s)) => Ok(config::resolve(&[s]) == config::resolve(&[b])),
+        Some(Value::Str(s)) => Ok(config::resolve(&[s])? == config::resolve(&[b])?),
         _ => Err(Fail::said("The \"paths[0]\" argument must be of type string")),
     }
 }
@@ -356,7 +356,7 @@ pub fn statusline(raw: &[u8], now: f64, project: Option<&[u16]>) -> Result<Js, F
     }
     let p = usage_path();
     let tmp = cat![p, ".", std::process::id(), ".tmp"];
-    let written = files::mkdirs(&config::resolve(&[&p, &text::j("..")]))
+    let written = files::mkdirs(&config::placed(&[&p, &text::j("..")]))
         .and_then(|()| files::write(&tmp, &cat![js::stringify(&r, 0)?, "\n"]))
         .and_then(|()| files::rename(&tmp, &p));
     match written {
@@ -410,7 +410,7 @@ pub fn check(host: &dyn Host, project_root: &[u16], agent_root: &[u16], bus: Opt
             _ if !a.truthy => text::j("."),
             _ => return Err(Fail::said("The \"paths[1]\" argument must be of type string")),
         };
-        if config::resolve(&[project_root, &folder]) == config::resolve(&[agent_root]) {
+        if config::resolve(&[project_root, &folder])? == config::resolve(&[agent_root])? {
             me = Some(a.key);
             break;
         }
@@ -482,7 +482,7 @@ pub fn check(host: &dyn Host, project_root: &[u16], agent_root: &[u16], bus: Opt
         ],
     );
     let leads = matches!(cfg.at("leader"), Some(Value::Str(l)) if *l == me);
-    let relative = |p: &[u16]| paths::relative(&config::resolve(&[agent_root]), &config::resolve(&[p]));
+    let relative = |p: &[u16]| paths::relative(&config::placed(&[agent_root]), &config::placed(&[p]));
     let mut told = false;
     if let Some(bus) = bus {
         if !leads && files::exists(&rec) && !bus.is_empty() {

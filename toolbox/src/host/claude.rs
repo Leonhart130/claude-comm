@@ -350,7 +350,7 @@ impl Host for Claude {
         }
     }
     fn unfed(&self, agent_root: &[u16]) -> Js {
-        let file = paths::relative(&crate::config::resolve(&[agent_root]), &crate::config::resolve(&[&settings(agent_root, "settings.json")]));
+        let file = paths::relative(&crate::config::placed(&[agent_root]), &crate::config::placed(&[&settings(agent_root, "settings.json")]));
         cat!["no statusLine of the bus in ", file, " (or a person's own in settings.local.json hides it)"]
     }
     fn hold(&self, reason: &[u16]) -> Option<Js> {

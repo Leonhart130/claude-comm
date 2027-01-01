@@ -87,7 +87,7 @@ fn thousands(n: usize) -> Js {
 
 /// `x.join(a)`, `relative` as `path.relative` has it from this process's folder.
 fn relative(from: &[u16], to: &[u16]) -> Js {
-    paths::relative(&config::resolve(&[from]), &config::resolve(&[to]))
+    paths::relative(&config::placed(&[from]), &config::placed(&[to]))
 }
 
 fn under(root: &[u16], parts: &[&str]) -> Js {

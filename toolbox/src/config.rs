@@ -23,6 +23,12 @@ pub fn resolve(parts: &[&[u16]]) -> Result<Js, Fail> {
     Ok(paths::resolve(&here, parts))
 }
 
+/// `resolve` for a caller with nothing to answer in its place: one of its parts is absolute, so nothing is asked of the
+/// folder. Where none is and the folder is gone, the parts stay relative, and what opens them fails: never from "/".
+pub fn placed(parts: &[&[u16]]) -> Js {
+    resolve(parts).unwrap_or_else(|_| paths::join(parts))
+}
+
 pub fn comm_path(root: &[u16], parts: &[&str]) -> Js {
     let mut all = vec![root.to_vec(), text::j(".comm")];
     all.extend(parts.iter().map(|p| text::j(p)));

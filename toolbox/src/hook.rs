@@ -30,7 +30,7 @@ pub struct Here {
 impl Here {
     /// From the stub's path, as Node takes its main module: made absolute, then links followed. Err: there is no such file.
     fn of(stub: &[u16]) -> std::io::Result<Option<Here>> {
-        let real = std::fs::canonicalize(files::os(&config::resolve(&[stub])))?;
+        let real = std::fs::canonicalize(files::os(&config::placed(&[stub])))?;
         let dir = paths::dirname(&files::name(real.as_os_str()));
         let agent_root = paths::dirname(&dir);
         let mut at = dir;

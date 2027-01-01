@@ -58,7 +58,7 @@ pub fn agent_of(root: &[u16], cfg: Option<&Value>, agent_root: &[u16]) -> Result
     let mut here = Vec::new();
     for a in js::entries(agents) {
         let Some(folder) = a.text else { return Err(Fail::said("The \"paths[1]\" argument must be of type string")) };
-        if config::resolve(&[root, &folder]) == agent_root {
+        if config::resolve(&[root, &folder])? == agent_root {
             here.push(a.key);
         }
     }
@@ -68,11 +68,11 @@ pub fn agent_of(root: &[u16], cfg: Option<&Value>, agent_root: &[u16]) -> Result
         return Ok(here.pop());
     }
     if !declared.is_empty() && js::has_own(agents, &declared) {
-        let mut d = config::resolve(&[agent_root]);
+        let mut d = config::resolve(&[agent_root])?;
         while !files::exists(&config::comm_path(&d, &["config.json"])) && paths::dirname(&d) != d {
             d = paths::dirname(&d);
         }
-        if d == config::resolve(&[root]) {
+        if d == config::resolve(&[root])? {
             return Ok(Some(declared));
         }
     }
