@@ -4451,13 +4451,15 @@ const POINTER_SOURCES = (() => {
 	for (const f of ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "config.mjs", "wake.mjs", "session-registry.mjs"])
 		cpSync(join(PKG, "bin", f), join(r46, ".comm", "bin", f))
 	const L = join(r46, ".comm", "bin", "launch.mjs")
+	// a `claude` of the arm's own for the launches that must succeed (2027-01-01): where Claude is not installed, they were red for the world
+	writeFileSync(join(r46, "claude"), "#!/bin/sh\nexit 0\n", { mode: 0o755 }); const env46 = { ...process.env, PATH: `${r46}${delimiter}${process.env.PATH}` }
 	// Every call carries a tier: since 2026-09-13 a launch without one REFUSES (A57), and without the
 	// flags each refusal below would be a refusal for the missing tier, not for the property it names.
 	const run46 = (args, env) => spawnSync(process.execPath, [L, ...args, "--model", "sonnet", "--effort", "low"], { cwd: r46, encoding: "utf8", env })
 
 	// ① a name that is not on the roster is not launchable -- process control obeys the
 	// pointer-not-content rule: the name comes from config.json, never from message text
-	const unknown = run46(["db; rm -rf /", "--print"], process.env)
+	const unknown = run46(["db; rm -rf /", "--print"], env46)
 	const refusesName = unknown.status !== 0 && !/kitten/.test(unknown.stdout)
 
 	// ② THE REFUSAL: no claude resolvable anywhere. No window id, non-zero exit.
@@ -4465,7 +4467,7 @@ const POINTER_SOURCES = (() => {
 	const refusesRuntime = noClaude.status !== 0 && /REFUSING/.test(noClaude.stderr) && !/kitten/.test(noClaude.stdout)
 
 	// ③ the success case, and what it must be worth
-	const okRun = run46(["db", "--print"], process.env)
+	const okRun = run46(["db", "--print"], env46)
 	let built = null, absolute = false
 	try {
 		const j = JSON.parse(okRun.stdout)
@@ -16504,6 +16506,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	mkdirSync(join(P, ".comm", "bin"), { recursive: true })
 	for (const f of ["comm.mjs", "who.mjs"]) cpSync(join(PKG, "bin", f), join(P, ".comm", "bin", f))
 	writeFileSync(join(REC, "kitten"), `#!${process.execPath}\nrequire("fs").appendFileSync(${JSON.stringify(KLOG)},process.argv.slice(2).join(" ")+"\\n")\n`, { mode: 0o755 })
+	writeFileSync(join(REC, "claude"), "#!/bin/sh\nexit 0\n", { mode: 0o755 })   // launch's control resolves a `claude` file: where none is installed it was red for the world (2027-01-01)
 	// wake lists kitty windows from /tmp/kitty-<digits> (wake.mjs windows(): a fixed directory) and asks `kitten @ --to unix:<it> ls`: its control acts only if one exists. The
 	// owner's kitty has one; a CI box has none, and the leg was then red with no code change (CHECK of review 1, N2). So the fixture plants its OWN (a file; the recorder is the
 	// only `kitten` on the PATH it gets), and the leg says what it asked: not planted -> NOT ARMED, never a red for the world.
