@@ -274,8 +274,9 @@ const CONTROLS = [
 
 // ── a panic planted where a hook has read what it was called with; and the line of main.rs that holds it ──
 const PANIC = {
-	plant: { file: "src/comm.rs", find: "let p = Payload::read();", replace: 'let p = Payload::read();\n    if !argv.is_empty() { panic!("planted") }' },
-	shield: { file: "src/main.rs", find: "std::panic::set_hook(Box::new(|_| std::process::exit(0)));" },
+	plant: { file: "src/comm.rs", find: "let p = Payload::of(raw);", replace: 'let p = Payload::of(raw);\n    if !argv.is_empty() { panic!("planted") }' },
+	// the line of `comm hook`, told from the one of `toolbox hook` by what stands above it
+	shield: { file: "src/main.rs", find: "a broken bus never breaks a session\n                std::panic::set_hook(Box::new(|_| std::process::exit(0)));" },
 }
 
 const turnFile = (doing, since) => (H, pid, tick) => put(H, `g/turns/${pid}`, `born ${tick}\ndoing ${doing}\nsince ${since}\n`)
