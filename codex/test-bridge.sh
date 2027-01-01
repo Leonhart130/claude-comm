@@ -955,9 +955,20 @@ newteam "S10: the leader's window shows a conversation born elsewhere"; windows;
 post chief leader UN; br leader; waited; br leader; br leader; [ "$(told 'autre dossier')" = 1 ] && [ "$(told 'bonjour')" = 0 ] && [ "$(nq $X)" = 0 ]; ok $? "S10: the owner is not told to write to it"
 }
 
+# <agent> <how many> <ago, ms, of the first> <ms between two>: what the bridge counts as given
+counted() { node -e 'const f=process.argv[1],fs=require("fs"),s=JSON.parse(fs.readFileSync(f)),[n,a,e]=process.argv.slice(2).map(Number);s.hours.toCodex=Array.from({length:n},(_,i)=>Date.now()-a+i*e);fs.writeFileSync(f,JSON.stringify(s))' "$PJ/.comm/bridge/$1.json" $2 $3 $4; }
+bounds() {
+newteam "S8: a Codex leader's own bounds"; windows; br leader; br chief
+post chief leader UN; counted leader 80 14400000 60000; br leader; [ "$(nq $L0)" = 1 ]; ok $? "S8: 80 letters in four hours: the leader still hears"
+arrive $L0; br leader; post chief leader DEUX; counted leader 39 1800000 1000; br leader; [ "$(nq $L0)" = 1 ]; ok $? "40 an hour"
+arrive $L0; br leader; post chief leader TROIS; counted leader 240 72000000 280000; br leader; [ "$(nq $L0)" = 0 ] && [ "$(box leader)" = 1 ]; ok $? "240 a day, then it waits"
+h=$(node -e 'const s=JSON.parse(require("fs").readFileSync(process.argv[1])),d=new Date(Math.min(...s.hours.toCodex)+864e5),two=n=>String(n).padStart(2,"0");console.log(`${two(d.getHours())} h ${two(d.getMinutes())}`)' "$PJ/.comm/bridge/leader.json"); [ "$(told "reprend .*à $h")" = 1 ]; ok $? "S8: the owner reads at what hour it starts again ($h)"
+post . chief AUCHIEF; counted chief 20 1800000 1000; br chief; [ "$(nq $CH)" = 0 ] && [ "$(box chief)" = 1 ] && [ "$(inl 'Le courrier reprend')" = 1 ]; ok $? "control: a chief keeps 20 an hour, and the leader reads the hour"
+}
+
 if [ -n "$1" ]; then "$1"; exit $f; fi
 export BRIDGE START V3 V4 V42 BRIDGE_T="$T"; me=$H/$(basename -- "$0")
-all='s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 k1 k4 k4b k5 k6 k8 k9 k10 k12 k13 k13b k15 k18 k19 k20 k21 g1 g1b g2 g2b g3 g3b g3c e1 e2 r1 i1 i2 i3 i4 i5 v3 kin kring kwin kstate kcount kpiece kslow kpause s14b q1 q2 q4 q5 d1 d2 d3 d4 kname krec g3d onewin ownproc again resend noturn noturn2 nobox quote quote2 aA aB aC aD aG twoours sub sub2 link names unread t1 t2 t3 t4 t4b t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 opening opening2 twoforeign ownerfold ourlock box000 v4 v42 pause pause2 said_paths many found lost longturn twin twin2 outside short morning visitor inner desktop nobridge named_in_it born units'
+all='s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 k1 k4 k4b k5 k6 k8 k9 k10 k12 k13 k13b k15 k18 k19 k20 k21 g1 g1b g2 g2b g3 g3b g3c e1 e2 r1 i1 i2 i3 i4 i5 v3 kin kring kwin kstate kcount kpiece kslow kpause s14b q1 q2 q4 q5 d1 d2 d3 d4 kname krec g3d onewin ownproc again resend noturn noturn2 nobox quote quote2 aA aB aC aD aG twoours sub sub2 link names unread t1 t2 t3 t4 t4b t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 opening opening2 twoforeign ownerfold ourlock box000 v4 v42 pause pause2 said_paths many found lost longturn twin twin2 outside short morning visitor inner desktop nobridge named_in_it born units bounds'
 printf '%s\n' $all | xargs -P 4 -I@ sh -c 'sh "$1" @ > "$2/@.out" 2>&1; echo $? > "$2/@.exit"' sh "$me" "$T"
 for s in $all; do cat "$T/$s.out"; [ "$(cat "$T/$s.exit")" = 0 ] || f=1; done
 k=$(cat "$T"/*.out | grep -c '^  SKIP'); echo; [ $f = 0 ] && echo "ALL OK$([ "$k" = 0 ] || echo " ($k SKIPPED)")" || echo "SOME FAILED"; exit $f

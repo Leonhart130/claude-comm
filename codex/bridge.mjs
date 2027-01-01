@@ -41,7 +41,8 @@
  *   French (notify-send), once a day for each reason, five a day in all (.comm/bridge/owner.json); a failed turn, the leader's own bridge
  *   dead, a letter `gone` and a lost `state` stand outside the five, so that no harmless reason silences them. Every step:
  *   <project>/.comm/bridge/<agent>.log.
- * MAX_HOUR and MAX_DAY messages each way (two agents that answer each other would use up both plans): over it mail waits, told once a day.
+ * MAX_HOUR and MAX_DAY messages each way (two agents that answer each other would use up both plans): 20 and 80, a Codex LEADER's own bounds
+ *   40 and 240 (a whole team writes to it). Over them mail waits, told once a day with the hour it starts again (the owner: if past 10 min).
  * 🔴 NOTHING CODEX CAN WRITE IS EVER RUN, OR READ AS THE PROJECT: the bus comes from --bus (the installed copy, beside this file) and is
  *   called from the project's root, never from the agent's folder, where a .comm/config.json made by Codex would pass for the project's. The command
  *   a letter gives for an answer names that copy too, never the project's own, and no other word of a letter names the project's bus.
@@ -76,7 +77,7 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i < 0 ? d : process.argv[i + 1] }
 const ROOT = resolve(arg("root") || "."), AGENT = arg("agent"), HOME = resolve(arg("home", join(homedir(), ".codex"))), CODEX = arg("codex", "codex")
-const MAX_HOUR = Number(arg("max-hour", 20)), MAX_DAY = Number(arg("max-day", 80)), EVERY = Number(arg("every-ms", 2000)), SETTLE = Number(arg("settle-ms", 3000))
+const EVERY = Number(arg("every-ms", 2000)), SETTLE = Number(arg("settle-ms", 3000))
 const RETRY = Number(arg("retry-ms", 30_000)), STUCK = Number(arg("stuck-ms", 600_000)), UNSEEN = Number(arg("unseen-ms", 3600_000))
 const REWRITE = Number(arg("rewrite-ms", 10 * SETTLE)), HOLD = Number(arg("hold-ms", 1800_000)), WATCH = Number(arg("watch-ms", 30_000))
 const die = (s) => { console.error(`✗ bridge: ${s}`); process.exit(2) }
@@ -149,6 +150,8 @@ if (!Object.hasOwn(cfg.agents, AGENT)) {
 }
 const folderOf = (c, a) => resolve(ROOT, c.agents[a] || ".")
 const DIR = folderOf(cfg, AGENT), ME = AGENT === cfg.leader, OUTBOX = arg("outbox", "vers-claude")
+// S8: a Codex leader is written to by its whole team: 80 a day was a stop, not a limit
+const MAX_HOUR = Number(arg("max-hour", ME ? 40 : 20)), MAX_DAY = Number(arg("max-day", ME ? 240 : 80))
 if (!/^[\w-]+$/.test(OUTBOX)) die("--outbox is one plain folder name")
 // the bus beside this file (the installed copy), else the one of the repository this file is the source of
 const BUS = resolve(arg("bus", fileURLToPath(new URL(existsSync(new URL("bus/comm.mjs", import.meta.url)) ? "bus" : "../bin", import.meta.url)))), COMM = join(BUS, "comm.mjs"), WAKE = join(BUS, "wake.mjs"), REG = join(BUS, "session-registry.mjs")
@@ -198,7 +201,6 @@ const OWNED = {
 	unseen: "Un message pour le responsable Codex attend depuis plus d'une heure et sa fenêtre ne travaille pas : elle ne l'a pas pris. Regardez-la, et écrivez-lui « où en es-tu ? ».",
 	gone: "Un message pour le responsable Codex n'est jamais arrivé dans sa conversation. Le programme lui écrit de qui il était et quel fichier, pour qu'il le relise. Si sa fenêtre ne bouge pas, écrivez-lui « où en es-tu ? ».",
 	refused: "Codex refuse depuis plus de 10 minutes un message pour le responsable. Le programme essaie encore ; si cela dure, fermez puis rouvrez sa fenêtre.",
-	limit: "Trop de messages pour le responsable Codex en peu de temps : les suivants attendent, rien n'est perdu.",
 	pause: "Le responsable Codex s'est mis en pause pour plus de 10 minutes et un message attend la fin de cette pause. S'il presse : touche Échap dans sa fenêtre, puis écrivez-lui « où en es-tu ? ».",
 	"no-bridge": "Un message attend le responsable Codex depuis plus de 10 minutes et le programme qui le lui porte ne tourne pas. Fermez la fenêtre du responsable et rouvrez-la avec la commande « leader » : il démarre avec elle.",
 	state: "Le programme qui porte les messages a perdu le fil : un message récent a pu ne pas arriver au responsable. Demandez-lui de vérifier ses derniers messages.",
@@ -225,11 +227,14 @@ function notice(key, text, plainly) {
 }
 /** When the next message of way `k` may go: both bounds free. */
 const freeAt = (k) => { const t = [...st.hours[k]].sort((a, b) => a - b), h = t.filter((x) => age(x) < HOUR); return Math.max(t.length >= MAX_DAY ? (t[t.length - MAX_DAY] ?? now()) + DAY : 0, h.length >= MAX_HOUR ? (h[h.length - MAX_HOUR] ?? now()) + HOUR : 0) }
+const when = (t) => { const d = new Date(t), h = `${two(d.getHours())} h ${two(d.getMinutes())}`; return d.toDateString() === new Date().toDateString() ? `à ${h}` : `le ${two(d.getDate())}/${two(d.getMonth() + 1)} à ${h}` }
 /** Over the limit of one way: said in the log, and to the leader once a day (the owner only if it lasts more than STUCK). */
 function over(k, who) {
 	if (under(k)) return false
 	say(`⏸ ${MAX_HOUR} messages an hour, ${MAX_DAY} a day to ${who}: the others wait`)
-	if (!ME || freeAt(k) - now() > STUCK) notice(`limit:${k}:${stamp().slice(0, 10)}`, `La limite de ${MAX_HOUR} messages par heure et ${MAX_DAY} par jour vers « ${who} » est atteinte : les suivants attendent, rien n'est perdu.`)
+	const at = freeAt(k), full = st.hours[k].length >= MAX_DAY   // the day's bound is a reason of its own: the hour's does not use it up
+	if (!ME || at - now() > STUCK) notice(`${full ? "full" : "limit"}:${k}:${stamp().slice(0, 10)}`, `La limite de ${MAX_HOUR} messages par heure et ${MAX_DAY} par jour vers « ${who} » est atteinte : les suivants attendent, rien n'est perdu. Le courrier reprend ${when(at)}.`,
+		ME ? `Trop de messages pour le responsable Codex en peu de temps : les suivants attendent, rien n'est perdu. Le courrier reprend ${when(at)}.` : undefined)
 	return true
 }
 
