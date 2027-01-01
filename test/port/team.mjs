@@ -135,12 +135,13 @@ const SCENARIOS = [
 	// C2: a time JavaScript cannot read is replaced by the delivery's; one it can read is older than the mark, and is not shown
 	...[["a time with a colon too many", "005:", /done 03-01 10:00 → leader: r/], ["the same time without it", "", /since your last look/]].map(([name, more, shows]) =>
 		team(`the board, ${name}`, { config: { leader: "leader", agents: { leader: ".", web: "web" } }, files: { ".comm/board/a": "2026-02-01T00:00Z", ".comm/log.jsonl": row({ id: "a", to: "leader", ts: `2025-01-01 01:02:03:004:${more}`, delivered: "2026-03-01T10:00Z", refPath: undefined, ref: "r" }) }, steps: [probe("board", [["$D", { leader: "leader", agents: { leader: ".", web: "web" } }, "a", { now: Date.parse("2026-03-02T00:00Z") }]], { person: true })], shows: [shows] })),
-	// N7: every shape a hand can write in a mark's or a request's file, read as Node's `new Date` reads it, in two zones
-	...["UTC", "Asia/Kolkata"].map((TZ) => team(`the board, times of every shape, in ${TZ}`, { env: { TZ }, files: {
-		".comm/board/a_person_at_a_shell": "2026/05/28",
-		...Object.fromEntries(["1", "0", "2026", "2026-05", "2026-05-28", "May 28 2026", "28 May 2026 10:00 UTC", "+002026-05-28T10:00:00Z", "2026/05/28", "Thu, 28 May 2026 10:00:00 GMT", "t2026-05-28t10:00:00z", "2099-01-01"]
-			.map((v, i) => [`.comm/asked/${["web", "doc", "db"][i % 3]}/${["leader", "app", "web", "db", "doc"].filter((a) => a !== ["web", "doc", "db"][i % 3])[Math.floor(i / 3)]}`, i === 10 ? "2026-05-28t10:00:00z" : v])),
-	}, steps: [person("--board")], shows: [/since your last look, 05-28/] })),
+	// N7: every shape a hand can write in a mark's or a request's file, read as Node's `new Date` reads it, in two zones: the
+	// ones of digits, and the ones with a month's name, which `date_parse` of time.rs does not read yet (apart, to be seen)
+	...[["digits", ["1", "0", "2026", "2026-05", "2026-05-28", "+002026-05-28T10:00:00Z", "2026/05/28", "t2026-05-28t10:00:00z", "2099-01-01"]], ["words", ["May 28 2026", "28 May 2026 10:00 UTC", "Thu, 28 May 2026 10:00:00 GMT"]]]
+		.flatMap(([kind, shapes]) => ["UTC", "Asia/Kolkata"].map((TZ) => team(`the board, times of every shape in ${kind}, in ${TZ}`, { env: { TZ }, files: {
+			".comm/board/a_person_at_a_shell": "2026/05/28",
+			...Object.fromEntries(shapes.map((v, i) => [`.comm/asked/${["web", "doc", "db"][i % 3]}/${["leader", "app", "web", "db", "doc"].filter((a) => a !== ["web", "doc", "db"][i % 3])[Math.floor(i / 3)]}`, v])),
+		}, steps: [person("--board")], shows: [/since your last look, 05-28/] }))),
 	// a box of no agent: nothing sets the torn file aside before the board reads it, and a good report is behind it
 	team("the board, a torn box", { files: { ".comm/inbox/zz/bad.json": "{", ".comm/inbox/zz/ok.json": report({ id: "z" }) }, steps: [person("--board")], shows: [/done [0-9: -]+ → app: web\/R\.md/] }),
 	team("the role, by probe", { steps: [probe("roleOf", JUDGE_CONFIGS.concat(TEAM_SHAPES.map((t) => cfg({ teams: t })), [cfg({ teams: { app: [{ toString: 1 }] } })]).flatMap((c) => ["leader", "app", "web", "db", "doc", "ghost", "", "5"].map((a) => [c, a])))] }),

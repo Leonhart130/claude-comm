@@ -44,7 +44,10 @@ fn git(cwd: &[u16], args: &[&[u16]]) -> Result<Ran, Fail> {
     command.arg("-C").arg(files::os(cwd)).args(args.iter().map(|a| files::os(a)));
     let done = procs::spawn_sync(command, Limits::read(LIMIT));
     let error = done.error.map(|code| text::j(&format!("Error: spawnSync git {code}")));
-    Ok(Ran { status: done.status, out: text::from_bytes(&done.stdout), err: text::from_bytes(&done.stderr), error })
+    // past `maxBuffer` Node stops git while it still writes, and there is no status; `spawn_sync` stops it a moment later, when
+    // a git that had little left has already ended with 0
+    let status = done.status.filter(|_| done.error != Some("ENOBUFS"));
+    Ok(Ran { status, out: text::from_bytes(&done.stdout), err: text::from_bytes(&done.stderr), error })
 }
 
 // ── the checks ────────────────────────────────────────────────────────────────────────────────────────────────────────
