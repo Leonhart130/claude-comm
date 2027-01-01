@@ -196,7 +196,7 @@ section_open() {
 	mkdir -p "$P/chief/expert/.comm"; echo '{"leader":"a","agents":{"a":"."}}' > "$P/chief/expert/.comm/config.json"
 	rm -f "$T/fake/launch.log"
 	has "an agent's folder with a bus of its own: refused, why" "$(run $OPEN "$P" expert)" "a son propre bus"
-	rm "$P/chief/expert/.comm/config.json"; echo '{"leader":"a","agents":{"a":"."}}' > "$P/chief/.comm/config.json" 2>/dev/null || { mkdir -p "$P/chief/.comm"; echo '{"leader":"a","agents":{"a":"."}}' > "$P/chief/.comm/config.json"; }
+	rm "$P/chief/expert/.comm/config.json"; mkdir -p "$P/chief/.comm"; echo '{"leader":"a","agents":{"a":"."}}' > "$P/chief/.comm/config.json"
 	has "  one above it too" "$(run $OPEN "$P" expert)" "a son propre bus"
 	is "  no window" "$(launches)" 0
 	rm "$P/chief/.comm/config.json"
@@ -585,7 +585,7 @@ section_bus() {
 	# the two escapes, by the strongest window there is: the leader's, which may write all of .comm
 	mkdir -p "$T/owner" "$P/.comm/asked/chief"; echo keep > "$T/owner/shell"; echo '{"tokens":1}' > "$T/owner/auth.json"
 	ln -sf "$T/owner/shell" "$P/.comm/asked/chief/leader"; rm -rf "$P/.comm/claims"; ln -s "$T/owner" "$P/.comm/claims"
-	ask_in leader "$P" $BS send chief --ref AGENTS.md --kind nudge >/dev/null
+	has "escape 1: the letter goes" "$(ask_in leader "$P" $BS send chief --ref "$P/chief/note" --kind nudge)" "✓ leader → chief"
 	is "escape 1, a link in .comm, then send: the file is whole" "$(cat "$T/owner/shell")" keep
 	ask_in leader "$P" $BS claim release auth >/dev/null
 	is "escape 2, claims a link, then release: the file is not renamed" "$(ls "$T/owner" | tr '\n' ' ')" "auth.json shell "
@@ -599,7 +599,7 @@ section_bus() {
 	ask_in leader "$P" $CLAIM release auth >/dev/null
 	has "  (control) without the wall that view is writable" "$(ls "$T/owner" | tr '\n' ' ')" "auth.json.corrupt."
 	rm -f "$T/owner"/auth.json*; echo '{"tokens":1}' > "$T/owner/auth.json"; rm "$P/.comm/claims"; ln -s "$T/owner" "$P/.comm/claims"
-	ask_in leader "$P" $COMM send chief --ref AGENTS.md --kind nudge >/dev/null
+	ask_in leader "$P" $COMM send chief --ref note --kind nudge >/dev/null
 	has "  (control) without the wall escape 1 works" "$(cat "$T/owner/shell")" "T"
 	hasnt "    the file is gone over" "$(cat "$T/owner/shell")" keep
 	ask_in leader "$P" $CLAIM release auth >/dev/null
@@ -634,6 +634,7 @@ section_bus() {
 	rm "$P/chief/expert/.git"; git -C "$P/chief/expert" init -q
 	has "  (control) a real one: opened, and written" "$(as chief "$P" $OPEN "$P" expert)" "✓ expert est ouvert"
 	has "    the list holds .tmp/" "$(cat "$P/chief/expert/.git/info/exclude")" ".tmp/"
+	rm -rf "${share:?}"
 }
 
 section_rules() {
