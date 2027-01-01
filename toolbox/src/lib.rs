@@ -10,6 +10,7 @@ pub mod names;
 pub mod host;
 pub mod config;
 pub mod files;
+pub mod guard;
 pub mod json;
 pub mod live;
 pub mod mail;

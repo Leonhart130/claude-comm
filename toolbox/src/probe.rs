@@ -164,6 +164,25 @@ fn config_call(f: &str, args: Vec<Value>) -> Option<Result<Value, Fail>> {
     }))
 }
 
+fn guard_call(f: &str, args: Vec<Value>) -> Option<Result<Value, Fail>> {
+    let mut args = args.into_iter();
+    let first = args.next().unwrap_or(Value::Null);
+    let second = args.next().and_then(|v| v.str().cloned()).unwrap_or_default();
+    let now = args.next().and_then(|v| v.number()).unwrap_or_default();
+    Some(match f {
+        "declared" => {
+            let cfg = Config::of(first);
+            let d = crate::guard::declared(&cfg, &second).and_then(|d| json::stringify(d, 0)).and_then(|s| registry::parsed(text::lossy(&s).as_bytes()));
+            Ok(d.unwrap_or(Value::Null))
+        }
+        "checks" => crate::guard::checks(&first, &second, now).map(|list| {
+            let one = |c: crate::guard::Check| object(vec![("check", word(c.check)), ("ok", Value::Bool(c.ok)), ("says", Value::Str(c.says))]);
+            Value::Arr(json::Arr(list.into_iter().map(one).collect()))
+        }),
+        _ => return None,
+    })
+}
+
 pub fn run(tool: &str, f: &str) -> i32 {
     let mut input = Vec::new();
     if std::io::stdin().read_to_end(&mut input).is_err() {
@@ -182,6 +201,7 @@ pub fn run(tool: &str, f: &str) -> i32 {
             "registry" => registry_call(f, args),
             "regex" => regex_call(f, &args),
             "config" => config_call(f, args),
+            "relay-guard" => guard_call(f, args),
             _ => None,
         };
         let Some(answer) = answer else {
