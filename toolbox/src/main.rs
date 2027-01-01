@@ -35,9 +35,10 @@ fn main() {
             }
             toolbox::comm::run(args.get(1..).unwrap_or_default(), &mut out)
         }
+        "config" => toolbox::rules::run(args.get(1..).unwrap_or_default(), &mut out),
         "registry" => toolbox::registry::run(&mut out),
         _ => {
-            out.error(&text::j("usage: toolbox comm <verb> [arguments] | toolbox registry | toolbox --print"));
+            out.error(&text::j("usage: toolbox comm <verb> [arguments] | toolbox config [--file <path>] | toolbox registry | toolbox --print"));
             2
         }
     };

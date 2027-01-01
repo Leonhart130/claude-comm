@@ -54,6 +54,15 @@ pub struct Config {
 }
 
 impl Config {
+    /// The object itself.
+    pub fn value(&self) -> &Value {
+        &self.value
+    }
+    /// A config given as a value, for the judge's probe: no file, no check.
+    #[cfg(feature = "standin-host")]
+    pub fn of(value: Value) -> Config {
+        Config { value, none: Obj::new() }
+    }
     /// The whole file's object.
     pub fn at(&self, k: &str) -> Option<&Value> {
         self.value.at(k)

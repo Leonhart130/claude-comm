@@ -11,6 +11,8 @@ macro_rules! bus_name {
 pub const TAG: &str = concat!("[", bus_name!(), "]");
 /// How a session declares which agent it is.
 pub const AGENT_VAR: &str = "CLAUDE_COMM_AGENT";
+/// What the launcher's own variables start with.
+pub const VAR_PREFIX: &str = "CLAUDE_COMM_";
 /// Another folder for what lives with this boot (the session registry): the checks' own.
 pub const RUNTIME_VAR: &str = "CLAUDE_COMM_RUNTIME";
 /// The first line of the help, before the name of the agent program.

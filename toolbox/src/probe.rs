@@ -2,11 +2,12 @@
 //! JSON list of one call's arguments; each line said is the JSON of what came back, `{"throws": ..}` for a JavaScript
 //! error. test/port/probe.mjs says the same of Node's export.
 
+use crate::config::Config;
 use crate::json::{self, Obj, Value};
 use crate::regex::Regex;
 use crate::registry::{self, number, object, Entry};
 use crate::text::{self, Js};
-use crate::{Fail, Out};
+use crate::{rules, Fail, Out};
 use std::io::Read;
 
 /// A key taken out of an argument.
@@ -112,6 +113,57 @@ fn regex_call(f: &str, args: &[Value]) -> Option<Result<Value, Fail>> {
     }))
 }
 
+fn words(list: Vec<Js>) -> Value {
+    Value::Arr(json::Arr(list.into_iter().map(Value::Str).collect()))
+}
+
+fn thrown(list: Result<Vec<Js>, Js>) -> Result<Value, Fail> {
+    list.map(words).map_err(Fail::new)
+}
+
+/// The library of `toolbox config`, called as Node's exports are: the config first, then the agent.
+fn config_call(f: &str, args: Vec<Value>) -> Option<Result<Value, Fail>> {
+    let mut args = args.into_iter();
+    let first = args.next().unwrap_or(Value::Null);
+    let second = args.next();
+    let name = second.as_ref().and_then(Value::str).cloned();
+    let only = name.as_deref();
+    let agent = only.unwrap_or_default();
+    let yes = |b: bool| Value::Bool(b);
+    Some(Ok(match f {
+        "handoffFaults" => words(rules::handoff_faults(&first)),
+        "sayFault" => first.str().and_then(|s| rules::say_fault(s)).map_or(Value::Null, Value::Str),
+        "cutNames" => {
+            let said = match second {
+                Some(Value::Arr(mut a)) => std::mem::take(&mut a.0).into_iter().filter_map(|v| v.str().cloned()).collect(),
+                _ => Vec::new(),
+            };
+            words(rules::cut_names(&first, said))
+        }
+        "EFFORTS" => Value::Arr(json::Arr(crate::host::EFFORTS.into_iter().map(word).collect())),
+        "NO_SOURCE" => word(rules::NO_SOURCE),
+        _ => {
+            let cfg = Config::of(first);
+            match f {
+                "allFaults" => {
+                    let one = |x: rules::Fault| object(vec![("key", Value::Str(x.key)), ("says", Value::Str(x.says)), ("refuses", x.refuses.map_or(Value::Null, word))]);
+                    Value::Arr(json::Arr(rules::all_faults(&cfg, only).into_iter().map(one).collect()))
+                }
+                "gatherOf" => {
+                    let g = rules::gather_of(&cfg, agent);
+                    object(vec![("ms", Value::Num(g.ms)), ("now", words(g.now)), ("said", words(g.said)), ("usage", yes(g.usage))])
+                }
+                "sourcesOn" => Value::Arr(json::Arr(rules::sources_on(&cfg, agent).into_iter().map(word).collect())),
+                "reopenFaults" => words(rules::reopen_faults(&cfg, only)),
+                "usageFaults" => words(rules::usage_faults(&cfg, only)),
+                "usageRefuses" => yes(rules::usage_refuses(&cfg)),
+                "watchFaults" => return Some(thrown(rules::watch_faults(&cfg))),
+                _ => return None,
+            }
+        }
+    }))
+}
+
 pub fn run(tool: &str, f: &str) -> i32 {
     let mut input = Vec::new();
     if std::io::stdin().read_to_end(&mut input).is_err() {
@@ -129,6 +181,7 @@ pub fn run(tool: &str, f: &str) -> i32 {
         let answer = match tool {
             "registry" => registry_call(f, args),
             "regex" => regex_call(f, &args),
+            "config" => config_call(f, args),
             _ => None,
         };
         let Some(answer) = answer else {

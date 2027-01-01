@@ -119,6 +119,9 @@ pub const PROGRAMS: [&str; 2] = ["claude", "codex"];
 /// An agent's program when the config says none.
 pub const DEFAULT_PROGRAM: &str = "claude";
 
+/// The words of a launch, which only the first host has: nothing opens another's session yet.
+pub use claude::{is_model, settings_file, EFFORTS, OWN_ARGS, PROJECT_FILE, WIDENS};
+
 /// Where the first host keeps its own record of each live session, under a home folder.
 pub fn record_dir(home: &[u16]) -> Js {
     claude::record_dir(home)

@@ -17,6 +17,7 @@ pub mod paths;
 pub mod procs;
 pub mod regex;
 pub mod registry;
+pub mod rules;
 pub mod v8sort;
 pub mod time;
 
