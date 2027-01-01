@@ -13,6 +13,8 @@
  *                      "codex" is not supported yet: for such an agent launch.mjs, reopen.mjs and relay.mjs refuse, wake.mjs types
  *                      nothing into its window, and no usage or relay threshold judges it. A value nobody can read stops launch,
  *                      reopen, relay and wake's typing, and no RELAY SOON and no RELAY DUE is said while it cannot be read.
+ *   .comm/config.json  "codex": {"*": {"effort": "high"}, "<agent>": {"model": "..."}}   what a Codex window is opened with
+ *                      (codex/windows.mjs); no key = Codex's own settings.
  *
  * NOT imported by the bus, which has no room (A22), nor by anything the hook stub loads at a tool call. So what those need stays
  * with them: comm.mjs's `teamFaults` and loadConfig's own refusal ("agents"), and how relay-due.mjs reads "at", wake.mjs "box",
@@ -354,6 +356,22 @@ function boxFaults(cfg) {
 		: Number.isFinite(v) && v >= 0 ? [] : [`"box" "${k}" is ${held(v)}, not a number of ms from 0: its default holds`])
 }
 
+// ── "codex" (codex/windows.mjs, which imports the two shapes: a model or an effort it cannot pass opens no window) ──
+export const CODEX_SHAPES = { model: /^[A-Za-z0-9][\w.:-]{0,79}$/, effort: /^[a-z]{1,16}$/ }
+const codexEntries = (cfg, only) => Object.entries(isObj(cfg.codex) ? cfg.codex : {}).filter(([a]) => only === null || a === "*" || a === only)
+const codexRefusals = (cfg, only = null) => codexEntries(cfg, only).filter(([a, e]) => (a === "*" || own(cfg.agents, a)) && isObj(e))
+	.flatMap(([a, e]) => Object.entries(CODEX_SHAPES).filter(([k, re]) => e[k] !== undefined && !(typeof e[k] === "string" && re.test(e[k]))).map(([k]) => `"codex" ${JSON.stringify(a)} "${k}" is ${held(e[k])}, not ${k === "model" ? "a model's name" : "an effort, one word"}`))
+function codexUnread(cfg, only = null) {
+	if (cfg.codex === undefined) return []
+	if (!isObj(cfg.codex)) return [`"codex" is ${held(cfg.codex)}, not {"*": {"effort": "high"}}: every window is opened with Codex's own settings`]
+	return codexEntries(cfg, only).flatMap(([a, e]) => {
+		const at = `"codex" ${JSON.stringify(a)}`
+		if (a !== "*" && !own(cfg.agents, a)) return [`${at}: not on the roster, so nothing reads it`]
+		if (!isObj(e)) return [`${at} is ${held(e)}, not {"model": ..., "effort": ...}: nothing of it is read`]
+		return Object.keys(e).filter((k) => !own(CODEX_SHAPES, k)).map((k) => `${at} has ${JSON.stringify(k)}: only "model" and "effort" are read`)
+	})
+}
+
 // ── THE TABLE: a row is [key, who refuses on it (null: only SAID), its sentences]. A key in no row, and not "agents" (loadConfig's), no tool reads. ──
 const ROWS = [
 	["leader", null, leaderFaults],
@@ -374,6 +392,8 @@ const ROWS = [
 	["freshRestart", null, freshFaults],
 	["notify", null, notifyFaults],
 	["box", null, boxFaults],
+	["codex", "leader/open", codexRefusals],
+	["codex", null, codexUnread],
 ]
 /** Every fault of a config loadConfig took, [{ key, says, refuses }], each `says` ONE line. `only`: a typo in another agent's entry is not this one's (reopen, usage, launch). */
 export function allFaults(cfg, only = null) {

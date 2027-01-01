@@ -20,6 +20,7 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const BUS = existsSync(join(HERE, "bus", "comm.mjs")) ? join(HERE, "bus") : join(HERE, "..", "bin")
 const { findRoot, loadConfig, leads } = await import(join(BUS, "comm.mjs"))
 const { programFor } = await import(join(BUS, "session-registry.mjs"))
+const { CODEX_SHAPES } = await import(join(BUS, "config.mjs"))
 
 const MAX_WINDOWS = 6, MIN_MB = 1500, DOC_MAX = 32768, SEEN_MS = 20_000
 const env = process.env
@@ -247,8 +248,6 @@ function profile(effort) {
 	if (Object.entries(want).some(([k, v]) => has[k] !== v) || Object.keys(has).some((k) => !own(want, k) && !theirs.includes(k))) not()
 	return name
 }
-// The two shapes a model and an effort may have.
-const CODEX_SHAPES = { model: /^[A-Za-z0-9][\w.:-]{0,79}$/, effort: /^[a-z]{1,16}$/ }
 function modelArgs(cfg, agent) {
 	const c = cfg?.codex || {}, e = { ...c["*"], ...(own(c, agent) ? c[agent] : {}) }
 	for (const [k, re] of Object.entries(CODEX_SHAPES)) if (e[k] !== undefined && !(typeof e[k] === "string" && re.test(e[k]))) no(`✗ "codex" dans la configuration du bus : ${k === "model" ? "le modèle n'est pas un nom" : "l'effort n'est pas un mot"}.`)

@@ -14,7 +14,7 @@ The first command copies the programs where no window can write (`~/.local/share
 pointing at it; the copy is the one `start.sh` makes) and writes `~/.codex/rules/toolbox.rules`. Run it again after an
 update (`leader` says so when the rules do not know the copy a letter will name); `--check` says what differs.
 In `.comm/config.json`: `"program": {"*": "codex"}`; optionally `"codex": {"*": {"model": "...", "effort": "..."}, "<agent>": {...}}`
-(without it, Codex's own defaults; `config.mjs` will say that no tool of the bus reads this key).
+(without it, Codex's own defaults).
 
 Codex asks you once, in each folder, whether you trust it: the project's, and each agent's folder that is not inside a trusted
 git repository. Nobody answers for you; `open.sh` refuses and gives the command.

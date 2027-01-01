@@ -192,6 +192,17 @@ section_profile() {
 	has "  a link to nothing too" "$(run $OPEN "$P" expert)" "n'est pas le profil attendu"
 	[ ! -e "$ph/nowhere" ] && pass || fail "  and nothing written through it"
 	rm -f "$file"
+	say() { run node "$T/code/bus/config.mjs" --file "$T/c.json"; }
+	echo '{"leader":"l","agents":{"l":"."},"codex":{"*":{"effort":"high"},"l":{"model":"gpt-x.1"}}}' > "$T/c.json"
+	is "config: a good codex key, no fault" "$(say)" "config.json: no fault"
+	echo '{"leader":"l","agents":{"l":"."},"codex":{"*":{"effort":"Very High","speed":1},"l":{"model":"a b"},"gone":{}}}' > "$T/c.json"
+	r=$(say)
+	has "  a bad effort, and who refuses" "$r" '"codex" "*" "effort" is "Very High", not an effort, one word [leader/open refuses]'
+	has "  a bad model" "$r" '"codex" "l" "model" is "a b"'
+	has "  a key nobody reads" "$r" 'has "speed": only "model" and "effort" are read'
+	has "  an agent not on the roster" "$r" '"codex" "gone": not on the roster'
+	echo '{"leader":"l","agents":{"l":"."},"codex":"high"}' > "$T/c.json"
+	has "  not an object: said" "$(say)" '"codex" is "high", not'
 }
 
 section_window() {
