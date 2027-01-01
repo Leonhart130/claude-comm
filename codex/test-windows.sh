@@ -29,6 +29,8 @@ if (@ARGV && $ARGV[0] eq 'login') { exit(-e "$F/logged-out" ? 1 : 0) }
 open my $r, '>', "$F/run.$$"; print $r join("\n", "cwd=" . getcwd(), (map { "arg=$_" } @ARGV), (map { "env=$_=$ENV{$_}" } grep { /^(CLAUDE|TOOLBOX|TMP|CODEX_HOME)/ } sort keys %ENV)), "\n"; close $r;
 my $id = (@ARGV && $ARGV[0] eq 'resume') ? $ARGV[1] : "0000-$$";
 open my $l, '>', "$H/thread-writer-locks/$id.lock"; flock $l, LOCK_EX;
+# as 0.180.0 does: a second lock from the start, which never has a file
+open my $l2, '>', "$H/thread-writer-locks/9999-$$.lock"; flock $l2, LOCK_EX;
 sub line { print $s "$_[0]\n" }
 if (!-e "$F/no-file") {
 	my $cwd = getcwd(); my $policy = -e "$F/never" ? "never" : "on-request";
@@ -253,6 +255,9 @@ section_leader() {
 	r=$(L $LEADER l)
 	has "a leader already open, and where" "$r" "Un leader est déjà ouvert ici depuis "
 	has "  says the terminal" "$r" "(pts/"
+	for p in $HANDS; do kill "$p" 2>/dev/null; done; forget
+	by_hand "$P/chief"
+	has "a Codex in a sub-folder is not the leader" "$(L $LEADER l)" "Leader Codex dans $P"
 	for p in $HANDS; do kill "$p" 2>/dev/null; done; forget
 	: > "$T/fake/never"
 	has "settings that are not those asked are said" "$(L $LEADER l)" "ne tourne pas avec les réglages demandés"
