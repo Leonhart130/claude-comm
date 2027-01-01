@@ -92,17 +92,17 @@
  * values) and the same detector must flag every one. The control spawns through `spawnSuite`, the function `runOne` spawns every suite with.
  *
  * 🔴 MUTANTS ALWAYS RUN ORPHANED (fix round 1, review S1; it replaces a first build that demanded the opposite). A batch holding ANY
- * mutant is REFUSED, with no override, when a `claude` or a `kitty` process is among its ancestors (the /proc walk itself - three witnesses
- * per hop, in test/window-owners.mjs - not `sessionPid()`: a batch started from the owner's plain terminal has no `claude` and still has his
+ * mutant is REFUSED, with no override, when a `claude`, a `codex` or a `kitty` process is among its ancestors (the /proc walk itself - three witnesses
+ * per hop, in test/window-owners.mjs - not `agentPid()`: a batch started from the owner's plain terminal has no agent and still has his
  * window's shell above it). Why: the arms resolve a window by ancestry (`wake.resolveWindow`: the foreground process, else ANY
  * window whose shell is an ancestor - `FINDINGS.md#private-bench` S2), `plain-spawn` puts the bench kitty in the suite's own chain,
  * and a bench `ls` that fails in 5 s then finds the LEADER'S window, which three callers type into or split. Orphaned, no window is
  * above the suite. THE WALK FAILS CLOSED (fix round 2, CHECK N6): a hop other than pid 1 whose `/proc/<pid>/stat` or `comm` cannot be read, or
  * the hop cap reached, REFUSES (exit 2, naming the pid and the error) - a miss refuses; pid 1 ends the walk. ONLY `stat` and `comm` are mandatory:
  * `exe` is best-effort at EVERY hop, because `readlink /proc/<pid>/exe` fails for systemd --user (the reaper of every orphan here, measured on
- * pid 5040) as it does for pid 1, and requiring it would refuse every orphaned batch. Three witnesses, any one is a hit: `comm` and argv0's basename by PREFIX (`claude`, `kitty`: refusing more is the safe direction), and
+ * pid 5040) as it does for pid 1, and requiring it would refuse every orphaned batch. Three witnesses, any one is a hit: `comm` and argv0's basename by PREFIX (`claude`, `codex`, `kitty`: refusing more is the safe direction), and
  * `/proc/<pid>/exe` - a path SEGMENT `claude` (its exe here is `~/.local/share/claude/versions/2.1.332`, the basename is the version) or a
- * basename starting `kitty`; never a substring of the cmdline (mutate itself runs from `~/Dev/claude-comm`). The reader is a parameter, so both
+ * basename starting `codex` or `kitty`; never a substring of the cmdline (mutate itself runs from `~/Dev/claude-comm`). The reader is a parameter, so both
  * fail-closed paths are probed. The refusal prints the line to type (`setsid -f` around `borne`, `--jobs 1 --baselines 2 --timeout 3000`, the
  * caps `BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000`, a `BORNE_DUREE` of runs x timeout + 2500, the spec as an absolute path, a log named per
  * batch); `--check`'s line is `setsid -f` without borne: it runs no suite. `--baselines N` with no mutant may run under a session and says
@@ -218,7 +218,7 @@ const walk = windowOwnersAbove()
 if (walk.fault) { console.error(`✗ refused - the ancestor walk could not finish: ${walk.fault}.\n  A walk that cannot see every ancestor cannot say this batch is orphaned, so it refuses (a miss REFUSES). Nothing ran.`); process.exit(2) }
 const owners = walk.hits
 const ownersTxt = owners.map((o) => `${o.name} ${o.pid} (by ${o.by})`)
-const world = owners.length ? `UNDER a session (${ownersTxt.join(", ")})` : "orphaned (no claude and no kitty above)"
+const world = owners.length ? `UNDER a session (${ownersTxt.join(", ")})` : "orphaned (no claude, no codex and no kitty above)"
 
 // Wall time, measured: a suite is 1 320 s alone (exchange/ram-2/summary.json durationS) and 1 226-1 493 s a suite in the batch of ram-4
 // (exchange/ram-4/mutate-out.txt). The figure used is the larger, so the estimate is not low.

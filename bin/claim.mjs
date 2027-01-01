@@ -61,7 +61,7 @@ import { readFileSync, writeFileSync, mkdirSync, readdirSync, renameSync, unlink
 import { join, dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { spawnSync } from "node:child_process"
-import { startTimeOf, bootId, sessionPid, processState } from "./session-registry.mjs"
+import { startTimeOf, bootId, agentPid, processState } from "./session-registry.mjs"
 import { findRoot } from "./comm.mjs"
 
 // --help: this header's usage lines and NOTHING else - no window, no mail, no write (A92). The field's .comm/README.md is
@@ -254,7 +254,7 @@ const verb = positional(0) || ""
  */
 function isMine(rec) {
 	if (!rec) return false
-	const sp = sessionPid()
+	const sp = agentPid()
 	return rec.pid === process.pid || (sp && rec.pid === sp)
 }
 
@@ -274,8 +274,8 @@ export function verdict(c) {
 		// read "a crash, not a stale lock" for every holder but "self" - and review #8 C6
 		// measured a process named `claude` taking a claim and exiting CLEANLY: nothing
 		// crashed, and the row accused it anyway. `holder:"session"` is set whenever
-		// sessionPid() finds an ancestor named `claude` (below), INCLUDING an ephemeral
-		// `claude -p` child, so a clean exit without a release is an ordinary event.
+		// agentPid() finds a `claude` or a `codex` window above (below), INCLUDING an ephemeral
+		// `claude -p` or `codex exec` child, so a clean exit without a release is an ordinary event.
 		//
 		// A record cannot distinguish a crash from a forgotten release: both leave a live
 		// claim behind a dead pid, and nothing on disk says which. So the note names the
@@ -406,7 +406,7 @@ function take() {
 		if (startTimeOf(holderPid) === null) die(`--pid ${holderPid} is not running — a claim for a dead holder is the state this tool reports, not one it writes`)
 		holderKind = "explicit"
 	} else {
-		const sp = sessionPid()
+		const sp = agentPid()
 		if (sp && startTimeOf(sp) !== null) { holderPid = sp; holderKind = "session" }
 		else { holderPid = process.pid; holderKind = "self" }
 	}

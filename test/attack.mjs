@@ -4924,7 +4924,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	// ① THE ID GUARD, armed: a kitten that exits 0 and prints no id at all. It still answers `ls` with
 	// the session in a window: a kitten that showed NO window was refused by the placement guard (④)
 	// before any launch, and ① read that refusal as this one - red for the wrong guard, 2026-10-24.
-	const { sessionPid: sp50 } = await import(pathToFileURL(join(PKG, "bin", "session-registry.mjs")).href)
+	const { agentPid: sp50 } = await import(pathToFileURL(join(PKG, "bin", "session-registry.mjs")).href)
 	const mute = join(r50, "mutebin")
 	mkdirSync(mute, { recursive: true })
 	const muteTree = JSON.stringify([{ id: 1, tabs: [{ id: 7, windows: [{ id: 77, pid: 999999, foreground_processes: [{ pid: sp50() }], user_vars: {} }] }] }])
@@ -13493,7 +13493,7 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	const r59 = mkdtempSync(join(tmpdir(), "comm-attack-probe-"))
 	atExit(() => { try { rmSync(r59, { recursive: true, force: true }) } catch {} })
 	const wk59 = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href)
-	const { sessionPid: sp59 } = await import(pathToFileURL(join(PKG, "bin", "session-registry.mjs")).href)
+	const { agentPid: sp59 } = await import(pathToFileURL(join(PKG, "bin", "session-registry.mjs")).href)
 	const cr59 = wk59.resolveWindow(sp59(), wk59.windows())
 	const caller59 = cr59.ok && cr59.how === "foreground process" ? cr59.win : null
 	const C59 = join(PKG, "bin", "close.mjs")
@@ -20439,6 +20439,89 @@ if (how === "hang") { process.on("SIGTERM", () => {}); nap(6_500); if (process.e
 		armed && Object.values(legs).every(Boolean),
 		`${Object.entries(legs).map(([k, v]) => `${armed ? "armed" : "BLIND"}/${k}=${v}`).join("; ")}; at once: ahead ${JSON.stringify(atOnce(good.a.lines))}, serial ${JSON.stringify(atOnce(good.s.lines))}` +
 		(armed && Object.values(legs).every(Boolean) ? "" : ` · first row apart: ${JSON.stringify(off[0] ?? "none").slice(0, 300)} · ${good.a.err} ${[good, bad, noNode].map((x) => `${x.a.rows.length}/${x.s.rows.length}`).join()} · ${text(bad.s, 3).slice(0, 200)} | ${text(bad.s, 4).slice(0, 200)}`.replace(/\n/g, "⏎")))
+}
+
+// ── A214, A215 (2027-01-01): the long checks accept a Codex above them ──
+// A214 - `agentPid()` is what launch.mjs places a pane beside, what claim.mjs records as the holder and what --prove-red's guard asks: the claude or codex WINDOW
+// above. Two ways to be wrong are silent: a claim held by `codex app-server` (a service up for days) never ends, and a Claude whose answer moved would split
+// another window. Read on a TABLE of processes (one thing moves between two rows), then on REAL ones through /proc, each stand-in orphaned by `setsid -f` so
+// that no session of the suite's own stands above it (the `session=0` of the codex rows is that control).
+{
+	const { sessionPid, agentPid } = await import(pathToFileURL(join(PKG, "bin", "session-registry.mjs")).href)
+	// chain[0] is the asking process (pid 10), each next one its parent, the last one's parent is pid 1
+	const table = (chain) => ({ stat: (pid) => `${pid} (x) S ${chain[pid - 9] ? pid + 1 : 1} 0`, cmdline: (pid) => chain[pid - 10].join("\0") + "\0" })
+	const ME = ["node", "x.mjs"], SH = ["bash"], K = ["kitty"], INIT = ["systemd"], CL = ["claude"], CW = ["/h/.codex/r/9/bin/codex", "--no-daemon"], SRV = ["codex", "app-server"]
+	// [name, chain, the place in the chain of the claude, the place of the answer] - -1 = nobody
+	const ROWS = [
+		["a claude window", [ME, SH, CL, K], 2, 2],
+		["claude -p under a claude", [ME, ["claude", "-p"], SH, CL, K], 1, 1],
+		["a codex exec a claude started", [ME, ["codex", "exec", "x"], SH, CL, K], 3, 3],
+		["a claude started under a codex window", [ME, SH, CL, SH, CW, K], 2, 2],
+		["a codex window", [ME, SH, CW, K], -1, 2],
+		["argv0 with no path", [ME, ["codex"], K], -1, 1],
+		["its helper between", [ME, ["/h/bin/codex-code-mode-host"], CW, K], -1, 2],
+		["the helper alone", [ME, ["/h/bin/codex-code-mode-host"], K], -1, -1],
+		["app-server alone", [ME, SH, SRV, INIT], -1, -1],
+		["app-server after an option", [ME, SH, ["/h/bin/codex", "-c", "a=b", "app-server", "--listen", "x"], INIT], -1, -1],
+		["app-server under a codex window", [ME, SRV, SH, CW, K], -1, 3],
+		["the same chain named kodex", [ME, SH, ["/h/bin/kodex", "--no-daemon"], K], -1, -1],
+		["codex-nightly", [ME, SH, ["/h/bin/codex-nightly"], K], -1, -1],
+		["no agent", [ME, SH, K], -1, -1],
+	]
+	const pidAt = (i) => i < 0 ? 0 : 10 + i
+	const got = ROWS.map(([name, chain, c, a]) => { const s = sessionPid(10, table(chain)), g = agentPid(10, table(chain)); return { name, ok: s === pidAt(c) && g === pidAt(a), s, g } })
+	const claudeRows = ROWS.filter((r) => r[2] >= 0).length
+	const sameUnderClaude = claudeRows >= 4 && got.every((r, i) => ROWS[i][2] < 0 || r.g === r.s)
+
+	const o214 = mkdtempSync(join(tmpdir(), "comm-attack-agentpid-"))
+	atExit(() => { try { rmSync(o214, { recursive: true, force: true }) } catch {} })
+	const ask = join(o214, "ask.mjs"), runner = join(o214, "runner.mjs")
+	writeFileSync(ask, `const m = await import(${JSON.stringify(pathToFileURL(join(PKG, "bin", "session-registry.mjs")).href)})\nconsole.log(JSON.stringify({ agent: m.agentPid(), session: m.sessionPid() }))\n`)
+	writeFileSync(runner, `import { spawnSync } from "node:child_process"\nimport { writeFileSync, renameSync } from "node:fs"\n` +
+		`const r = spawnSync(process.execPath, [${JSON.stringify(ask)}], { argv0: "node", encoding: "utf8", timeout: 10000 })\n` +
+		`const o = process.argv[2]\nwriteFileSync(o + ".tmp", JSON.stringify({ stand: process.pid, ...JSON.parse(r.stdout) }))\nrenameSync(o + ".tmp", o)\n`)
+	const real = (name, ...args) => {
+		const link = join(o214, name), out = join(o214, `${name}${args.length}.json`)
+		try { symlinkSync(process.execPath, link) } catch {}
+		spawnSync("setsid", ["-f", link, runner, out, ...args], { stdio: "ignore", timeout: 10000 })
+		for (const until = Date.now() + 10000; Date.now() < until && !existsSync(out); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50));
+		try { return JSON.parse(readFileSync(out, "utf8")) } catch { return null }
+	}
+	const rx = real("codex"), rs = real("codex", "app-server"), rk = real("kodex"), rc = real("claude")
+	const realLegs = {
+		codexWindow: !!rx && rx.stand > 1 && rx.agent === rx.stand && rx.session === 0,
+		appServer: !!rs && rs.agent === 0 && rs.session === 0,
+		kodex: !!rk && rk.agent === 0 && rk.session === 0,
+		claude: !!rc && rc.stand > 1 && rc.agent === rc.stand && rc.session === rc.stand,
+	}
+	check("A214 agentPid() answers the claude or codex WINDOW above - never `codex app-server` or a name that only starts so - and under a claude what sessionPid() answers",
+		got.every((r) => r.ok) && sameUnderClaude && Object.values(realLegs).every(Boolean),
+		`table: ${got.filter((r) => r.ok).length}/${ROWS.length} rows as wanted${got.every((r) => r.ok) ? "" : `, wrong: ${got.filter((r) => !r.ok).map((r) => `${r.name} (session ${r.s}, agent ${r.g})`).join("; ")}`}; ` +
+		`agentPid() = sessionPid() on the ${claudeRows} rows with a claude=${sameUnderClaude}; real processes through /proc, each orphaned: ` +
+		`${Object.entries(realLegs).map(([k, v]) => `${k}=${v}`).join(" ")}` + (Object.values(realLegs).every(Boolean) ? "" : ` ${JSON.stringify({ rx, rs, rk, rc })}`))
+}
+
+// A215 - the walk `test/window-owners.mjs` gives to mutate.mjs: a batch with mutants is refused under whoever it names, so a Codex must be named there as a claude
+// is. By each of its three witnesses alone, and wider than agentPid() on purpose (`app-server` and the helper are named too: refusing more is the safe side).
+{
+	const { windowOwnersAbove } = await import(pathToFileURL(join(PKG, "test", "window-owners.mjs")).href)
+	// this process (10) under ONE other (11) under pid 1
+	const above = ({ comm = "node", argv = ["node"], exe = "/usr/bin/node" }) => windowOwnersAbove(10, {
+		stat: (pid) => `${pid} (x) S ${pid === 10 ? 11 : 1} 0`, comm: (pid) => pid === 11 ? comm : pid === 10 ? "node" : "systemd",
+		cmdline: (pid) => (pid === 11 ? argv : ["node"]).join("\0") + "\0", exe: (pid) => pid === 11 ? exe : "/usr/bin/node" })
+	const ROWS = [
+		["codex by comm", { comm: "codex" }, "codex comm"], ["codex by argv0", { argv: ["/x/bin/codex", "--no-daemon"] }, "codex argv0"],
+		["codex by its program file", { exe: "/h/.codex/packages/standalone/releases/9/bin/codex" }, "codex exe"],
+		["codex app-server", { argv: ["codex", "app-server"] }, "codex argv0"], ["its helper, comm cut at 15", { comm: "codex-code-mode" }, "codex comm"],
+		["the same named kodex", { comm: "kodex", argv: ["/x/bin/kodex"], exe: "/x/bin/kodex" }, ""],
+		["a program in a folder .codex", { exe: "/h/.codex/x/bin/node" }, ""],
+		["a claude, still", { argv: ["claude"] }, "claude argv0"], ["a kitty, still", { exe: "/h/kitty.app/bin/kitty" }, "kitty exe"],
+	]
+	const got = ROWS.map(([name, w, want]) => { const r = above(w), said = r.hits.map((h) => h.pid === 11 ? `${h.name} ${h.by}` : `${h.name}@${h.pid}`).join(","); return { name, ok: !r.fault && said === want, said, fault: r.fault } })
+	check("A215 a codex above is seen by the orphan walk, by each witness alone: a batch of mutants is refused under it as under a claude",
+		got.every((r) => r.ok),
+		`${got.filter((r) => r.ok).length}/${ROWS.length} rows as wanted (3 witnesses, app-server, the helper; kodex and a .codex folder are nobody; claude and kitty unchanged)` +
+		(got.every((r) => r.ok) ? "" : `, wrong: ${got.filter((r) => !r.ok).map((r) => `${r.name} -> ${JSON.stringify(r.said)}${r.fault ? ` fault ${r.fault}` : ""}`).join("; ")}`))
 }
 
 finish(null)

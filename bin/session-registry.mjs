@@ -149,15 +149,36 @@ export function programFor(cfg, agent) {
  * wrong one. The registry is this rule's natural home, because a registry keyed on a pid
  * is the thing that has to agree with everyone about which pid that is.
  */
-export function sessionPid(from = process.pid) {
+export function sessionPid(from = process.pid, read = PROC_READ) { return ancestorWith(from, isClaudeArgv, read) }
+
+/**
+ * The nearest ancestor that is an agent's WINDOW program: what stands in a kitty window and holds a claim. Asked by the
+ * tools that work under a Codex as under a Claude (launch, claim, the long checks' guard) and by nothing else: the
+ * registry, context, relay, usage, team and close read Claude's own files and stay on `sessionPid()`.
+ *
+ * A `claude` above is the answer, always, exactly as `sessionPid()` gives it: what a Claude does does not change, even
+ * through a `codex` it started itself. With no `claude` above: the nearest `codex`, argv0's basename EXACTLY (its helper
+ * `codex-code-mode-host` is not it) and never `codex app-server`: the same program runs as a service with no window for
+ * days, and a claim held by it would never end.
+ */
+export function agentPid(from = process.pid, read = PROC_READ) { return sessionPid(from, read) || ancestorWith(from, isCodexWindow, read) }
+const isClaudeArgv = (argv) => basename(argv[0] || "") === "claude"
+const isCodexWindow = (argv) => basename(argv[0] || "") === "codex" && !argv.slice(1).includes("app-server")
+
+// THE ONE WALK both use. The /proc reader is a parameter, so that an arm can hand it a table.
+const PROC_READ = {
+	stat: (pid) => readFileSync(`/proc/${pid}/stat`, "utf8"),
+	cmdline: (pid) => readFileSync(`/proc/${pid}/cmdline`, "utf8"),
+}
+function ancestorWith(from, isIt, read) {
 	const ppidOf = (pid) => {
 		try {
-			const st = readFileSync(`/proc/${pid}/stat`, "utf8")
+			const st = read.stat(pid)
 			return Number(st.slice(st.lastIndexOf(")") + 2).split(" ")[1]) || 0
 		} catch { return 0 }
 	}
-	const argv0 = (pid) => {
-		try { return basename(readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0")[0] || "") } catch { return "" }
+	const argvOf = (pid) => {
+		try { return read.cmdline(pid).split("\0") } catch { return [] }
 	}
 	// F8 (review #5): measured field depth is 3 (claude -> sh -> node) and no realistic
 	// chain exceeded 12, but exhausting the walk was indistinguishable from "not a session
@@ -167,7 +188,7 @@ export function sessionPid(from = process.pid) {
 	// cycle, and 32 is as cheap as 12.
 	let pid = from
 	for (let i = 0; i < 32 && pid > 1; i++) {
-		if (argv0(pid) === "claude") return pid
+		if (isIt(argvOf(pid))) return pid
 		pid = ppidOf(pid)
 	}
 	return 0
