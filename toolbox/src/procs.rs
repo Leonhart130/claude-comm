@@ -1,11 +1,18 @@
-//! /proc: what is alive. Processes come and go while it is read: every miss is just nothing.
+//! /proc: what is alive. Processes come and go while it is read: every miss is just nothing. And the programs we start,
+//! as node:child_process starts them: waited for with a limit (`spawn_sync`), or left to live on their own (`detach`).
 
 use crate::files;
 use crate::names::AGENT_VAR;
 use crate::text::{self, Js};
 use crate::time;
+use std::ffi::OsStr;
 use std::fs;
+use std::io::{ErrorKind, Read};
 use std::os::unix::fs::MetadataExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 /// What a host reads of a process it takes for a session of its own.
 #[derive(Debug)]
@@ -77,4 +84,176 @@ pub fn start_tick(pid: &str) -> Option<String> {
 pub fn var<'a>(env: &'a [Js], key: &str) -> &'a [u16] {
     let lead = text::j(&format!("{key}="));
     env.iter().find_map(|e| e.strip_prefix(lead.as_slice())).unwrap_or_default()
+}
+
+// ── the programs we start ───────────────────────────────────────────────────────────────────────────────────────────
+
+/// `maxBuffer` of `spawnSync` when none is given.
+const MAX_BUFFER: usize = 1 << 20;
+
+/// TERM to one process, the one way to send it without `unsafe`: `/bin/sh`'s own `kill`.
+pub fn terminate(pid: u32) {
+    let _ = Command::new("/bin/sh")
+        .args(["-c", "kill -TERM -- \"$1\"", "sh", &pid.to_string()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+/// What `spawnSync` gave: `status`, `signal`, `error.code` and both streams.
+#[derive(Debug, Default)]
+pub struct Done {
+    pub status: Option<i32>,
+    pub signal: Option<&'static str>,
+    pub error: Option<&'static str>,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    pub time: Duration,
+    /// `killSignal: "SIGKILL"`, else TERM
+    pub kill: bool,
+    /// its stdout and stderr are read; else `stdio: "ignore"`
+    pub read: bool,
+}
+
+impl Limits {
+    pub fn read(time: Duration) -> Limits {
+        Limits { time, kill: false, read: true }
+    }
+    pub fn ignored(time: Duration) -> Limits {
+        Limits { time, kill: false, read: false }
+    }
+}
+
+fn signal_name(n: i32) -> &'static str {
+    match n {
+        1 => "SIGHUP",
+        2 => "SIGINT",
+        3 => "SIGQUIT",
+        4 => "SIGILL",
+        6 => "SIGABRT",
+        7 => "SIGBUS",
+        8 => "SIGFPE",
+        9 => "SIGKILL",
+        10 => "SIGUSR1",
+        11 => "SIGSEGV",
+        12 => "SIGUSR2",
+        13 => "SIGPIPE",
+        14 => "SIGALRM",
+        15 => "SIGTERM",
+        _ => "SIGSYS",
+    }
+}
+
+/// The exit of a child, waited for until `until`. None: still running then.
+fn exit_by(child: &mut Child, until: Instant) -> Option<ExitStatus> {
+    let mut step = Duration::from_micros(200);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Some(status),
+            Ok(None) if Instant::now() < until => {
+                std::thread::sleep(step);
+                step = (step * 2).min(Duration::from_millis(5));
+            }
+            _ => return None,
+        }
+    }
+}
+
+fn reader(mut pipe: impl Read + Send + 'static, which: usize, to: mpsc::Sender<(usize, Vec<u8>)>) {
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 1 << 16];
+        loop {
+            match pipe.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if to.send((which, buf.get(..n).unwrap_or_default().to_vec())).is_err() {
+                        break;
+                    }
+                }
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
+        }
+    });
+}
+
+/// `spawnSync(program, args, { timeout, killSignal, stdio })`: the streams are read while it runs, a process it left behind
+/// that holds them is waited for until the limit, and it is never left behind itself: past the limit the signal, then the wait.
+pub fn spawn_sync(mut c: Command, limits: Limits) -> Done {
+    let failed = |code: &'static str| Done { error: Some(code), ..Done::default() };
+    c.stdin(Stdio::null());
+    if limits.read {
+        c.stdout(Stdio::piped()).stderr(Stdio::piped());
+    } else {
+        c.stdout(Stdio::null()).stderr(Stdio::null());
+    }
+    let mut child = match c.spawn() {
+        Ok(child) => child,
+        Err(e) => return failed(e.raw_os_error().map_or("UNKNOWN", files::code_of)),
+    };
+    let until = Instant::now() + limits.time;
+    let (to, from) = mpsc::channel();
+    if let Some(pipe) = child.stdout.take() {
+        reader(pipe, 0, to.clone());
+    }
+    if let Some(pipe) = child.stderr.take() {
+        reader(pipe, 1, to.clone());
+    }
+    drop(to);
+    let mut done = Done::default();
+    // until both pipes close: a process the command left behind can hold them
+    loop {
+        match from.recv_timeout(until.saturating_duration_since(Instant::now())) {
+            Ok((which, chunk)) => {
+                let into = if which == 0 { &mut done.stdout } else { &mut done.stderr };
+                into.extend(chunk);
+                if into.len() > MAX_BUFFER {
+                    done.error = Some("ENOBUFS");
+                    break;
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                done.error = Some("ETIMEDOUT");
+                break;
+            }
+        }
+    }
+    drop(from);
+    let mut status = if done.error == Some("ENOBUFS") { None } else { exit_by(&mut child, until) };
+    if status.is_none() {
+        done.error = done.error.or(Some("ETIMEDOUT"));
+        if limits.kill {
+            let _ = child.kill();
+        } else {
+            terminate(child.id());
+        }
+        status = child.wait().ok();
+    }
+    done.status = status.and_then(|s| s.code());
+    done.signal = status.and_then(|s| s.signal()).map(signal_name);
+    done
+}
+
+/// `spawn(program, args, { detached: true, stdio: "ignore" }).unref()`: in a session of its own, by `setsid` (the pid stays
+/// the same), which it outlives its caller with; where `setsid` is not, in a process group of its own. `env`: variables
+/// taken out of what it inherits.
+pub fn detach(program: &OsStr, args: &[&OsStr]) -> bool {
+    let quiet = |c: &mut Command| {
+        c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        c.spawn().is_ok()
+    };
+    let mut c = Command::new("setsid");
+    c.arg(program).args(args);
+    if quiet(&mut c) {
+        return true;
+    }
+    let mut c = Command::new(program);
+    c.args(args).process_group(0);
+    quiet(&mut c)
 }
