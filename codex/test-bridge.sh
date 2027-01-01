@@ -57,7 +57,7 @@ serve() { SRV=app-server; hold "$@"; SRV=; }
 # messages in the leader's inbox that hold these words; `sent <name>`: those that point at that file of the outbox
 inl() { cat "$PJ"/.comm/inbox/leader/*.json 2>/dev/null | grep -c -- "$1"; }
 sent() { inl "\"ref\": \"vers-claude/$1"; }
-waited() { for wf in "$PJ"/.comm/inbox/*/*.json; do [ -e "$wf" ] && touch -d '11 minutes ago' "$wf"; done; node -e 'const fs=require("fs"),dir=process.argv[1];for(const n of fs.readdirSync(dir))if(n.endsWith(".json")&&n!=="owner.json"){const f=dir+"/"+n,s=JSON.parse(fs.readFileSync(f));for(const k of["none","closed","two"])if(s[k])s[k]-=660000;fs.writeFileSync(f,JSON.stringify(s))}' "$PJ/.comm/bridge" 2> /dev/null; true; }
+waited() { for wf in "$PJ"/.comm/inbox/*/*.json; do [ -e "$wf" ] && touch -d '11 minutes ago' "$wf"; done; node -e 'const fs=require("fs"),dir=process.argv[1];for(const n of fs.readdirSync(dir))if(n.endsWith(".json")&&n!=="owner.json"){const f=dir+"/"+n,s=JSON.parse(fs.readFileSync(f));for(const k of["none","closed","two","noturn","moving","nobridge"])if(s[k])s[k]-=660000;fs.writeFileSync(f,JSON.stringify(s))}' "$PJ/.comm/bridge" 2> /dev/null; true; }
 nq() { if [ -e "$d/q/$1" ]; then grep -c pont- "$d/q/$1"; else echo 0; fi; }
 age() { node -e 'const f=process.argv[1],fs=require("fs"),s=JSON.parse(fs.readFileSync(f));for(const o of s.out){if(o.triedAt)o.triedAt-=+process.argv[2];if(o.queuedAt)o.queuedAt-=+process.argv[2];o.at=new Date(Date.parse(o.at)-process.argv[2]).toISOString()}fs.writeFileSync(f,JSON.stringify(s))' "$PJ/.comm/bridge/${AG:-gpt}.json" "${1:-31000}"; }   # AG: another agent's state
 box() { ls "$PJ/.comm/inbox/$1" 2>/dev/null | grep -c json; }
@@ -675,7 +675,7 @@ t4() {
 newteam "team: a sub-folder of the leader that is nobody's"; windows; shut wl; conv $X "$PJ/nobody"; at stray "$PJ/nobody" $X
 post chief leader POUR-LEADER; br leader; [ "$(nq $X)" = 0 ] && [ "$(got)" = 0000 ]; ok $? "a window there gets nothing"
 ld | grep -q 'folder of nobody'; ok $? "the log says it"
-waited; br leader; br leader; [ "$(told 'fermée')" = 1 ]; ok $? "and the owner is told the leader has no window"
+waited; br leader; br leader; [ "$(told 'pas là où il faut')" = 1 ] && [ "$(told 'fermée')" = 0 ]; ok $? "S10: and the owner is told that the window there is not at the leader's place, not that it is closed"
 at stray "$PJ/nobody" $L0; br leader; [ "$(got)" = 0000 ]; ok $? "a window there that shows the leader's conversation gets nothing either"
 hold stray; at wl "$PJ" $L0; br leader; [ "$(nq $L0)" = 1 ]; ok $? "control: a window at the root itself: given"
 }
@@ -722,7 +722,7 @@ done
 t9() {
 newteam "team: the owner's count"; windows
 br leader --dead; br leader --dead; [ "$(told .)" = 1 ] && [ "$(told 'vient de s.arrêter')" = 1 ]; ok $? "a dead bridge: the owner told once"
-br chief --dead; br chief2 --dead; [ "$(told .)" = 2 ]; ok $? "the others' death: one reason, once more"
+br chief --dead; br chief2 --dead; br chief --dead; [ "$(told .)" = 3 ]; ok $? "S4: the others' death: each agent its own reason, once"
 node -e 'require("fs").writeFileSync(process.argv[1],JSON.stringify(["a","b","c","d"].map(k=>({k,t:Date.now()}))))' "$PJ/.comm/bridge/owner.json"; : > "$d/notified"; hold wl; post chief leader X; waited; br leader; waited; br leader; [ "$(told .)" = 1 ]; ok $? "the fifth of the day is told"
 br chief --dead; [ "$(told .)" = 1 ]; ok $? "the sixth is not"
 echo '{ broken' > cfg.broken; cp "$PJ/.comm/config.json" good.json; cp cfg.broken "$PJ/.comm/config.json"; rm "$PJ/.comm/bridge/owner.json"; br leader --dead; [ "$(told .)" = 2 ]; ok $? "a config nobody can read does not silence it"
@@ -891,9 +891,56 @@ shut wl; post chief leader X; br leader; waited; br leader; [ "$(told 'fermée')
 five noturn moving pause limit failed dead-leader gone state; br leader; waited; br leader; [ "$(told 'fermée')" = 1 ]; ok $? "B4: those outside do not count in the five: a fifth harmless one is told"
 }
 
+# a sleep call written <4th> seconds ago. <conv> <ms> <call id> <ago>
+slept_since() { printf '{"timestamp":"%s","type":"response_item","payload":{"type":"function_call","name":"sleep","namespace":"clock","arguments":"{\\"duration_ms\\":%s}","call_id":"%s"}}\n' "$(date -u -d "$4 seconds ago" +%FT%T.%3NZ)" "$2" "$3" >> "$(S $1)"; }
+short() {
+newteam "S1: what ends in a moment is nobody's business"; windows
+ev $L0 task_started 700; slept_since $L0 660000 c1 640; post chief leader UN; br leader; br leader; [ "$(told .)" = 0 ] && [ "$(nq $L0)" = 1 ]; ok $? "S1: a pause of 11 min with 20 s left: the owner hears nothing"
+woke $L0 c1; slept_since $L0 1500000 c2 300; br leader; [ "$(told 'en pause')" = 1 ]; ok $? "control: 20 minutes left: told"
+turned $L0 0; arrive $L0; br leader; used() { node -e 'const f=process.argv[1],fs=require("fs"),s=JSON.parse(fs.readFileSync(f));s.hours.toCodex=[Date.now()-1000*process.argv[2]];fs.writeFileSync(f,JSON.stringify(s))' "$PJ/.comm/bridge/leader.json" "$1"; : > "$d/notified"; rm -f "$PJ/.comm/bridge/owner.json"; }
+post chief leader DEUX; used 3500; br leader --max-hour 1; [ "$(told .)" = 0 ] && [ "$(box leader)" = 1 ]; ok $? "S1: the hour's limit, free again in 100 s: held, the owner hears nothing"
+used 10; br leader --max-hour 1; [ "$(told 'Trop de messages')" = 1 ]; ok $? "control: free again in an hour: told"
+}
+morning() {
+newteam "S1: a letter of the night, the window just opened"; windows; hold wl; post chief leader NUIT; for n in "$PJ"/.comm/inbox/leader/*.json; do touch -d '11 minutes ago' "$n"; done
+at wl "$PJ" $B4; br leader; br leader; [ "$(told .)" = 0 ]; ok $? "S1: a lock and no turn yet, just seen: the owner hears nothing"
+waited; br leader; [ "$(told 'encore rien fait')" = 1 ]; ok $? "control: the same for ten minutes: told"
+rm -f "$PJ/.comm/bridge/owner.json"; : > "$d/notified"; hold wl $L0 $X; br leader; br leader; [ "$(told .)" = 0 ]; ok $? "S1: several conversations, just seen: nothing"
+waited; br leader; [ "$(told 'plusieurs conversations')" = 1 ]; ok $? "control: for ten minutes: told"
+}
+visitor() {
+newteam "S2: another window's turn is not the agent's"; windows
+export CLAUDE_COMM_AGENT=visiteur; conv $X "$PJ"; at vis "$PJ" $X; unset CLAUDE_COMM_AGENT; ev $X task_started 6; ev $X task_complete 5 ',"error":{"message":"no such model"}'
+post chief leader UN; br leader; [ "$(nq $L0)" = 1 ] && [ "$(told .)" = 0 ]; ok $? "S2: a visitor's failed turn: the leader's letter is given, the owner hears nothing"
+arrive $L0; ev $L0 task_started 61; ev $L0 task_complete 60 ',"error":{"message":"usage limit"}'; turned $X 2; post chief leader DEUX; br leader; [ "$(nq $L0)" = 0 ] && [ "$(told 'arrêté sur une erreur')" = 1 ]; ok $? "S2: the leader's own failed turn is not cleared by the visitor's good one"
+}
+inner() {
+newteam "S2: a project inside a chief's folder"; windows; I=$PJ/chief/inner; mkdir -p "$I/.comm"; printf '{"leader":"leader","agents":{"leader":"."},"program":{"*":"codex"}}' > "$I/.comm/config.json"
+meta $X cli codex-tui "$I"; turned $X 5 ',"error":{"message":"no such model"}'; at inner "$I" $X; post . chief UN; br chief; [ "$(nq $CH)" = 1 ] && [ "$(box leader)" = 0 ]; ok $? "S2: the inner leader's failed turn does not hold the chief's letter"
+}
+desktop() {
+newteam "S6: the state lost, no desktop yet"; windows; br leader; echo '{ broken' > "$PJ/.comm/bridge/leader.json"
+cp bin/notify-send good; printf '#!/bin/sh\nexit 1\n' > bin/notify-send; br leader; [ "$(told .)" = 0 ] && grep -q 'could not be told' "$PJ/.comm/bridge/leader.log"; ok $? "control: it could not be told"
+cp good bin/notify-send; br leader; br leader; [ "$(told 'perdu le fil')" = 1 ]; ok $? "S6: told by a later look, once"
+}
+nobridge() {
+newteam "S9: a leader with no bridge at all"; windows; post chief leader UN; post chief2 leader DEUX; br chief; br chief2; [ "$(told .)" = 0 ]; ok $? "not at once"
+for n in "$PJ"/.comm/inbox/leader/*.json; do touch -d '11 minutes ago' "$n"; done; br chief; br chief2; [ "$(told .)" = 0 ]; ok $? "nor before it is seen for ten minutes too"; waited; br chief; br chief2; [ "$(told 'ne tourne pas')" = 1 ] && [ "$(told .)" = 1 ]; ok $? "S9: the owner is told, once for the three"
+rm -f "$PJ/.comm/bridge/owner.json"; : > "$d/notified"; (flock -x 9; exec sleep 60) 9> "$PJ/.comm/bridge/leader.lock" & w="$w $!"; sleep 0.2; br chief; waited; br chief; [ "$(told .)" = 0 ]; ok $? "control: the leader's bridge holds its lock: nothing"
+}
+named_in_it() {
+newteam "S10: a notice names who wrote"; windows
+post chief expert ORDRE; br expert; : > "q/$EX"; AG=expert age 3700000; br expert; [ "$(inl 'Le message de « chief » pour expert')" = 1 ]; ok $? "S10: a chief's letter its expert never had: the leader reads whose"
+post . expert AUTRE; br expert; : > "q/$EX"; AG=expert age 3700000; br expert; [ "$(inl 'Ton message')" = 1 ]; ok $? "control: its own: 'your message'"
+}
+born() {
+newteam "S10: the leader's window shows a conversation born elsewhere"; windows; hold wl; conv $X "$d/elsewhere"; at wl "$PJ" $X
+post chief leader UN; br leader; waited; br leader; br leader; [ "$(told 'autre dossier')" = 1 ] && [ "$(told 'bonjour')" = 0 ] && [ "$(nq $X)" = 0 ]; ok $? "S10: the owner is not told to write to it"
+}
+
 if [ -n "$1" ]; then "$1"; exit $f; fi
 export BRIDGE START V3 V4 V42 BRIDGE_T="$T"; me=$H/$(basename -- "$0")
-all='s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 k1 k4 k4b k5 k6 k8 k9 k10 k12 k13 k13b k15 k18 k19 k20 k21 g1 g1b g2 g2b g3 g3b g3c e1 e2 r1 i1 i2 i3 i4 i5 v3 kin kring kwin kstate kcount kpiece kslow kpause s14b q1 q2 q4 q5 d1 d2 d3 d4 kname krec g3d onewin ownproc again resend noturn noturn2 nobox quote quote2 aA aB aC aD aG twoours sub sub2 link names unread t1 t2 t3 t4 t4b t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 opening opening2 twoforeign ownerfold ourlock box000 v4 v42 pause pause2 said_paths many found lost longturn twin twin2 outside'
+all='s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 k1 k4 k4b k5 k6 k8 k9 k10 k12 k13 k13b k15 k18 k19 k20 k21 g1 g1b g2 g2b g3 g3b g3c e1 e2 r1 i1 i2 i3 i4 i5 v3 kin kring kwin kstate kcount kpiece kslow kpause s14b q1 q2 q4 q5 d1 d2 d3 d4 kname krec g3d onewin ownproc again resend noturn noturn2 nobox quote quote2 aA aB aC aD aG twoours sub sub2 link names unread t1 t2 t3 t4 t4b t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 opening opening2 twoforeign ownerfold ourlock box000 v4 v42 pause pause2 said_paths many found lost longturn twin twin2 outside short morning visitor inner desktop nobridge named_in_it born'
 printf '%s\n' $all | xargs -P 4 -I@ sh -c 'sh "$1" @ > "$2/@.out" 2>&1; echo $? > "$2/@.exit"' sh "$me" "$T"
 for s in $all; do cat "$T/$s.out"; [ "$(cat "$T/$s.exit")" = 0 ] || f=1; done
 k=$(cat "$T"/*.out | grep -c '^  SKIP'); echo; [ $f = 0 ] && echo "ALL OK$([ "$k" = 0 ] || echo " ($k SKIPPED)")" || echo "SOME FAILED"; exit $f

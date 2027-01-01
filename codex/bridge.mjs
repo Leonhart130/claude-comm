@@ -129,7 +129,7 @@ if (process.argv.includes("--dead")) {
 	mkdirSync(KEEP, { recursive: true })
 	let lead = false
 	try { lead = readJson(CONFIG).leader === AGENT } catch {}
-	owner(lead ? "dead-leader" : "dead", `Le programme qui porte les messages de « ${plain(AGENT, 40)} » vient de s'arrêter ; il se relance tout seul, et si les messages n'arrivent plus, demandez au responsable de le relancer.`)
+	owner(lead ? "dead-leader" : `dead:${AGENT}`, `Le programme qui porte les messages de « ${plain(AGENT, 40)} » vient de s'arrêter ; il se relance tout seul, et si les messages n'arrivent plus, demandez au responsable de le relancer.`)
 	process.exit(0)
 }
 const list = (d) => { try { return readdirSync(d) } catch { return [] } }
@@ -141,7 +141,12 @@ function usable() {
 	return c
 }
 let cfg = (() => { try { return usable() } catch (e) { die(`no readable bus in ${ROOT}: ${e.message}`) } })()
-if (!AGENT || !Object.hasOwn(cfg.agents, AGENT)) die(`'${AGENT}' is not on the roster of ${ROOT}`)
+if (!AGENT) die("--agent is missing")
+// S4: taken off the roster while its service stands: a clean end, so that systemd leaves it ended. Not in its own log (a log with no state reads as lost)
+if (!Object.hasOwn(cfg.agents, AGENT)) {
+	mkdirSync(KEEP, { recursive: true }); appendFileSync(join(KEEP, "owner.log"), `${stamp()} '${plain(AGENT, 40)}' is not on the roster: its bridge ends\n`)
+	console.error(`bridge: '${plain(AGENT, 40)}' is not on the roster of ${ROOT}: nothing to carry`); process.exit(0)
+}
 const folderOf = (c, a) => resolve(ROOT, c.agents[a] || ".")
 const DIR = folderOf(cfg, AGENT), ME = AGENT === cfg.leader, OUTBOX = arg("outbox", "vers-claude")
 if (!/^[\w-]+$/.test(OUTBOX)) die("--outbox is one plain folder name")
@@ -195,8 +200,14 @@ const OWNED = {
 	refused: "Codex refuse depuis plus de 10 minutes un message pour le responsable. Le programme essaie encore ; si cela dure, fermez puis rouvrez sa fenêtre.",
 	limit: "Trop de messages pour le responsable Codex en peu de temps : les suivants attendent, rien n'est perdu.",
 	pause: "Le responsable Codex s'est mis en pause pour plus de 10 minutes et un message attend la fin de cette pause. S'il presse : touche Échap dans sa fenêtre, puis écrivez-lui « où en es-tu ? ».",
+	"no-bridge": "Un message attend le responsable Codex depuis plus de 10 minutes et le programme qui le lui porte ne tourne pas. Fermez la fenêtre du responsable et rouvrez-la avec la commande « leader » : il démarre avec elle.",
 	state: "Le programme qui porte les messages a perdu le fil : un message récent a pu ne pas arriver au responsable. Demandez-lui de vérifier ses derniers messages.",
 }
+/** S10: a notice names who wrote: the leader reads it about an expert's letter too. */
+const whose = (from) => { const f = [...new Set(from)].filter((a) => a && a !== LEADER); return f.length ? `le message de ${f.map((a) => `« ${plain(a, 40)} »`).join(", ")} pour ${AGENT}` : "ton message" }
+const Whose = (from) => { const s = whose(from); return s[0].toUpperCase() + s.slice(1) }
+const senders = (mail, open) => [...open.flatMap((o) => (o.about || []).map((a) => a.from)), ...mail.map((n) => { try { return String(readJson(join(INBOX, n)).from) } catch { return null } })]
+const theirs = (o) => (o.about || []).map((a) => a.from)
 /** Something a person or the leader must know, told once for each `key`: a file, and the bus's bell on it. The leader's own bridge can
  *  write to nobody by the bus: it tells the owner, `plainly`, once a day for each reason. */
 const noticeTried = new Map()
@@ -212,11 +223,13 @@ function notice(key, text, plainly) {
 	say(`! told ${LEADER}: ${plain(text, 200)}`)
 	return true
 }
-/** Over the limit of one way: said in the log, and to the leader once a day. */
+/** When the next message of way `k` may go: both bounds free. */
+const freeAt = (k) => { const t = [...st.hours[k]].sort((a, b) => a - b), h = t.filter((x) => age(x) < HOUR); return Math.max(t.length >= MAX_DAY ? (t[t.length - MAX_DAY] ?? now()) + DAY : 0, h.length >= MAX_HOUR ? (h[h.length - MAX_HOUR] ?? now()) + HOUR : 0) }
+/** Over the limit of one way: said in the log, and to the leader once a day (the owner only if it lasts more than STUCK). */
 function over(k, who) {
 	if (under(k)) return false
 	say(`⏸ ${MAX_HOUR} messages an hour, ${MAX_DAY} a day to ${who}: the others wait`)
-	notice(`limit:${k}:${stamp().slice(0, 10)}`, `La limite de ${MAX_HOUR} messages par heure et ${MAX_DAY} par jour vers « ${who} » est atteinte : les suivants attendent, rien n'est perdu.`)
+	if (!ME || freeAt(k) - now() > STUCK) notice(`limit:${k}:${stamp().slice(0, 10)}`, `La limite de ${MAX_HOUR} messages par heure et ${MAX_DAY} par jour vers « ${who} » est atteinte : les suivants attendent, rien n'est perdu.`)
 	return true
 }
 
@@ -277,7 +290,8 @@ function toClaude() {
 // its mail waits in the leader's box: ring, once a minute at most; wake.mjs itself refuses a busy window, whose own turn end delivers
 let rungAt = 0
 function ringLeader() {
-	if (ME || PROGRAM === "codex") return   // a leader that runs on codex has its own bridge: nothing is typed anywhere
+	if (ME) return
+	if (PROGRAM === "codex") return leaderless()   // a leader that runs on codex has its own bridge: nothing is typed anywhere
 	if (now() - rungAt < 60_000) return
 	const box = join(ROOT, ".comm", "inbox", LEADER)
 	let waits = false
@@ -286,6 +300,16 @@ function ringLeader() {
 	rungAt = now()
 	const r = run(process.execPath, [WAKE, "--root", ROOT, "--agent", LEADER])
 	say(`  ring ${LEADER}: ${plain((r.stdout || "") + (r.stderr || ""), 200) || `exit ${r.status}`}`)
+}
+
+/** S9: a leader on codex whose bridge never started (OnFailure covers only one that ran): its mail waits and nobody else says it. */
+function leaderless() {
+	const box = join(ROOT, ".comm", "inbox", LEADER)
+	const since = list(box).filter((n) => n.endsWith(".json")).flatMap((n) => { try { const f = join(box, n); return readJson(f).from === AGENT ? [statSync(f).mtimeMs] : [] } catch { return [] } })
+	let held = false
+	if (since.length) try { held = locksNow().has(lockKey(statSync(join(KEEP, `${LEADER}.lock`)))) } catch {}
+	if (!since.length || held) return ended("nobridge")
+	if (long("nobridge", since)) owner("no-bridge", OWNED["no-bridge"])
 }
 
 // ── Claude -> Codex
@@ -317,13 +341,15 @@ function stranger(p, d) {
 }
 const stands = (p) => { const d = windowAt(p); return d !== null && !stranger(p, d) }
 const ownOpen = () => readdirSync("/proc").some((p) => /^\d+$/.test(p) && stands(p))
+/** The write locks of the machine: a file's key, and who holds it. */
+const locksNow = () => new Map([...readFileSync("/proc/locks", "utf8").matchAll(/^\d+: FLOCK\s+\S+\s+WRITE\s+(\d+)\s+([0-9a-f]+):([0-9a-f]+):(\d+)\s/gm)].map((m) => [`${parseInt(m[2], 16)}:${parseInt(m[3], 16)}:${m[4]}`, Number(m[1])]))
+// a lock is a device AND an inode; the kernel packs major and minor into st.dev this way
+const lockKey = (s) => `${(s.dev >>> 8) & 0xfff}:${(s.dev & 0xff) | ((s.dev >>> 12) & 0xfff00)}:${s.ino}`
 /** Writer's locks held now, with the process that holds each. Codex locks `thread-writer-locks/<id>.lock` for each conversation it has loaded. */
 function heldLocks() {
-	const locked = new Map([...readFileSync("/proc/locks", "utf8").matchAll(/^\d+: FLOCK\s+\S+\s+WRITE\s+(\d+)\s+([0-9a-f]+):([0-9a-f]+):(\d+)\s/gm)].map((m) => [`${parseInt(m[2], 16)}:${parseInt(m[3], 16)}:${m[4]}`, Number(m[1])]))
-	// a lock is a device AND an inode; the kernel packs major and minor into st.dev this way
-	const key = (s) => `${(s.dev >>> 8) & 0xfff}:${(s.dev & 0xff) | ((s.dev >>> 12) & 0xfff00)}:${s.ino}`
+	const locked = locksNow()
 	const d = join(HOME, "thread-writer-locks"), held = []
-	for (const n of list(d)) if (/^[0-9a-f-]{36}\.lock$/.test(n)) try { const pid = locked.get(key(statSync(join(d, n)))); if (pid !== undefined) held.push({ id: n.slice(0, 36), pid }) } catch {}
+	for (const n of list(d)) if (/^[0-9a-f-]{36}\.lock$/.test(n)) try { const pid = locked.get(lockKey(statSync(join(d, n)))); if (pid !== undefined) held.push({ id: n.slice(0, 36), pid }) } catch {}
 	return held
 }
 function firstLine(f) {
@@ -380,7 +406,6 @@ function look() {
 		if (head?.rank && rank) w.conv = { ...file, pid }
 		windows.set(pid, w)
 	}
-	const mine = [...files.values()].map((l) => l[0]).filter((c) => headOf(c.f)?.rank)
 	const top = Math.max(0, ...[...windows.values()].map((w) => w.rank))
 	let best = [...windows.values()].filter((w) => top && w.rank === top), twins = null
 	// B3: in a team, the window that declares the agent goes first; two that stand equal are nobody's pick (never "the last written": the
@@ -390,8 +415,12 @@ function look() {
 		if (declared.length) best = declared
 		if (best.length > 1) { twins = best; best = [] }
 	}
+	// S2: a turn's end is judged on what the agent's own windows show, never on every conversation held in its folder
+	const mine = best.flatMap((w) => w.ids.map((id) => files.get(id)?.[0])).filter((c) => c && headOf(c.f)?.rank === top)
+	// S10: a window of ours that shows a conversation born elsewhere
+	const elsewhere = [...windows.values()].some((w) => !w.rank && !served(w.pid) && stands(w.pid))
 	const there = best.filter((w) => w.ids.length === 1 && w.conv).map((w) => w.conv).sort((a, b) => b.m - a.m)
-	return { held, files, windows, mine, there, twins, moving: best.find((w) => w.ids.length > 1), fresh: best.find((w) => w.ids.length === 1 && !w.conv) }
+	return { held, files, windows, mine, there, twins, elsewhere, moving: best.find((w) => w.ids.length > 1), fresh: best.find((w) => w.ids.length === 1 && !w.conv) }
 }
 
 const turnsOf = new Map(), chunk = Buffer.alloc(1 << 22)
@@ -500,7 +529,7 @@ function give(o, t) {
 		say(`← ${AGENT}: ${o.mark} ${slow ? "perhaps queued (no answer in 60 s)" : "queued"} in ${t.id.slice(0, 13)}${o.gave.length > 1 ? ", given again" : ""}`)
 	} else say(`✗ ${o.mark} not queued, exit ${r.status}: ${plain(r.stderr || r.stdout || r.error?.message, 300)}`)
 	keep()
-	if (!o.queuedAt && now() - Date.parse(o.at) > STUCK) notice(`refused:${o.mark}`, `Codex refuse ton message depuis ${Math.round((now() - Date.parse(o.at)) / 60_000)} minutes (${o.mark}). Le bus le dit livré, il ne l'est pas ; j'essaie encore.`)
+	if (!o.queuedAt && now() - Date.parse(o.at) > STUCK) notice(`refused:${o.mark}`, `Codex refuse ${whose(theirs(o))} depuis ${Math.round((now() - Date.parse(o.at)) / 60_000)} minutes (${o.mark}). Le bus le dit livré, il ne l'est pas ; j'essaie encore.`)
 }
 /** A command's argument, quoted only when it must be. */
 const quoted = (p) => (/^[\w@%+=:,./-]+$/.test(p) ? p : `"${p.replace(/["\\$`]/g, "\\$&")}"`)
@@ -597,23 +626,26 @@ function long(k, since) {
 	if (!st[k]) { st[k] = now(); keep() }
 	return since.length > 0 && age(Math.min(...since)) > STUCK && age(st[k]) > STUCK
 }
+const WAITS = ["none", "noturn", "moving", "two"]   // why no conversation is given to
 const ended = (...ks) => { if (ks.some((k) => st[k])) { for (const k of ks) delete st[k]; keep() } }   // the state is over
 const waitingSince = (mail, open) => [...mail.map((n) => { try { return statSync(join(INBOX, n)).mtimeMs } catch { return now() } }), ...open.map((o) => Date.parse(o.at))]
 /** No conversation to give to: why, and after 10 min of waiting somebody is told. */
 function waiting(T, mail, open) {
 	const since = waitingSince(mail, open.filter((o) => !o.queuedAt))
+	const k = T.twins ? "two" : T.moving ? "moving" : T.fresh ? "noturn" : "none"
+	ended(...WAITS.filter((x) => x !== k))
+	const who = whose(senders(mail, open.filter((o) => !o.queuedAt)))
 	if (T.twins) {
-		ended("none")
 		say(`⏸ mail for ${AGENT} waits: ${T.twins.length} windows stand equal for it (processes ${T.twins.map((w) => w.pid).join(", ")})`)
-		return long("two", since) && notice(`two:${T.twins.map((w) => w.pid).sort().join("+")}`, `Deux fenêtres Codex au moins sont ouvertes pour ${AGENT} et ton message attend depuis plus de 10 minutes : rien ne dit laquelle est la sienne, je ne donne rien. Fermer celle qui est de trop.`)
+		return long("two", since) && notice(`two:${T.twins.map((w) => w.pid).sort().join("+")}`, `Deux fenêtres Codex au moins sont ouvertes pour ${AGENT} et ${who} attend depuis plus de 10 minutes : rien ne dit laquelle est la sienne, je ne donne rien. Fermer celle qui est de trop.`)
 	}
-	ended("two")
 	const w = T.moving || T.fresh
-	if (!w) { say(`⏸ mail for ${AGENT} waits: no open conversation of this project`); return long("none", since) && notice(`none:${stamp().slice(0, 10)}`, `Une fenêtre Codex est ouverte, mais aucune conversation de ${AGENT} n'a encore eu de tour : ton message attend depuis plus de 10 minutes.`) }
-	ended("none")
+	if (!w && T.elsewhere) { say(`⏸ mail for ${AGENT} waits: its window shows a conversation born in another folder`); return long("none", since) && notice(`none:${stamp().slice(0, 10)}`, `La fenêtre de ${AGENT} montre une conversation commencée dans un autre dossier : rien n'y est mis, et ${who} attend depuis plus de 10 minutes. La fermer puis l'ouvrir de nouveau.`, ME ? "La fenêtre Codex du responsable montre une conversation commencée dans un autre dossier : le programme n'y met rien, et un message attend. Fermez-la, puis rouvrez-la avec la commande « leader »." : undefined) }
+	if (!w) { say(`⏸ mail for ${AGENT} waits: no open conversation of this project`); return long("none", since) && notice(`none:${stamp().slice(0, 10)}`, `Une fenêtre Codex est ouverte, mais aucune conversation de ${AGENT} n'a encore eu de tour : ${who} attend depuis plus de 10 minutes.`) }
 	say(T.moving ? `⏸ mail for ${AGENT} waits: its window holds several conversations, it moves from one to another` : `⏸ mail for ${AGENT} waits: its window has had no turn yet`)
-	if (since.length && age(Math.min(...since)) > STUCK) notice(`${T.moving ? "moving" : "noturn"}:${w.ids.join("+")}`, T.moving
-		? `La fenêtre de ${AGENT} tient plusieurs conversations à la fois et ton message attend depuis plus de 10 minutes : je ne sais pas laquelle elle montre, je ne donne rien. Le serveur partagé de Codex fait cela : ouvrir la fenêtre avec --no-daemon.`
+	// S1: ten minutes of the STATE too: a letter of the night and a window just opened are no fault
+	if (long(k, since)) notice(`${k}:${w.ids.join("+")}`, T.moving
+		? `La fenêtre de ${AGENT} tient plusieurs conversations à la fois et ${who} attend depuis plus de 10 minutes : je ne sais pas laquelle elle montre, je ne donne rien. Le serveur partagé de Codex fait cela : ouvrir la fenêtre avec --no-daemon.`
 		: `La fenêtre de ${AGENT} est ouverte et n'a pas encore eu de tour ; la lettre viendra avec son premier.`)
 }
 /** A letter queued behind a turn that sleeps by its own tool waits for the pause to end: only input for the ACTIVE turn cuts it short.
@@ -624,7 +656,7 @@ function paused(T, open) {
 		const z = c && turns(c).sleep
 		if (!z || z.until <= now()) continue
 		const until = stamp(new Date(z.until))
-		if (z.ms > STUCK) notice(`pause:${z.id}`, `La fenêtre de ${AGENT} s'est mise en pause par son outil « sleep » jusqu'au ${until} : ton message (${o.mark}) attend la fin de cette pause. Rien n'est perdu, rien n'est donné deux fois.`)
+		if (z.until - now() > STUCK) notice(`pause:${z.id}`, `La fenêtre de ${AGENT} s'est mise en pause par son outil « sleep » jusqu'au ${until} : ${whose(theirs(o))} (${o.mark}) attend la fin de cette pause. Rien n'est perdu, rien n'est donné deux fois.`)
 		if (o.slept === z.id) continue
 		say(`⏸ ${o.mark} waits: the turn it stands behind sleeps by its own tool until ${until}`)
 		o.slept = z.id; keep()
@@ -632,13 +664,18 @@ function paused(T, open) {
 }
 /** Leader on codex and no window of the agent's: the mail waits, never elsewhere; after 10 min somebody is told. */
 function closed(mail, open) {
-	ended("none")
+	ended(...WAITS)
+	let stray = null   // a window that stands where the agent's would, and is not it
 	for (const p of list("/proc")) {
 		const d = /^\d+$/.test(p) && windowAt(p), why = d && stranger(p, d)
-		if (why && (ownerOf(d) === AGENT || ownerOf(d) === undefined)) say(`  a window stands in ${d}, and gets nothing: ${why}`)
+		if (why && (ownerOf(d) === AGENT || ownerOf(d) === undefined)) { say(`  a window stands in ${d}, and gets nothing: ${why}`); if (d === DIR || d.startsWith(DIR + sep)) stray = d }
 	}
 	say(`⏸ mail for ${AGENT} waits: no window of its own is open`)
-	if (long("closed", waitingSince(mail, open))) notice(`closed:${stamp().slice(0, 10)}`, `La fenêtre de ${AGENT} est fermée et un message l'attend depuis plus de 10 minutes : il y sera donné à sa réouverture, rien n'est perdu.`)
+	const who = whose(senders(mail, open))
+	if (long("closed", waitingSince(mail, open))) notice(`closed:${stamp().slice(0, 10)}`, stray
+		? `Une fenêtre Codex est ouverte dans ${stray}, mais ce n'est pas celle de ${AGENT} : rien n'y est mis, et ${who} attend depuis plus de 10 minutes. Ouvrir celle de ${AGENT} à sa place.`
+		: `La fenêtre de ${AGENT} est fermée et ${who} l'attend depuis plus de 10 minutes : il y sera donné à sa réouverture, rien n'est perdu.`,
+		ME && stray ? `Une fenêtre Codex est ouverte dans le dossier « ${plain(basename(stray), 60)} », mais pas là où il faut pour le responsable : rien n'y est mis, et un message attend. Ouvrez le responsable avec la commande « leader », à la racine du projet.` : undefined)
 }
 let watched = 0
 function toCodex() {
@@ -650,7 +687,7 @@ function toCodex() {
 	arrived(T)
 	failures(T.mine)
 	let open = st.out.filter((o) => !o.seenAt)
-	if (!mail.length && !open.length) return ended("none", "closed", "two")
+	if (!mail.length && !open.length) return ended(...WAITS, "closed")
 	paused(T, open)
 	const last = (o) => T.files.get(o.gave?.at(-1)?.id)?.[0]   // the conversation that was given it last, if one still holds it
 	const gone = (o) => { const c = last(o); return c && !flying(o, c) }
@@ -662,18 +699,18 @@ function toCodex() {
 		// the owner hears nothing while a turn runs: a queued letter waits for its end
 		if (ME && (running(last(o)) || running(T.there[0]))) continue
 		notice(`${lost ? "gone" : "unseen"}:${o.mark}`, moved
-			? `Ton message ${o.mark} est parti dans une conversation que la fenêtre avait quittée, et depuis plus d'une heure je n'ai pas pu le redonner.`
-			: lost ? `Ton message ${o.mark} n'est pas arrivé : un tour a passé sans lui, ou Codex est resté plus d'une heure sans travailler et sans le servir. Il ne sera pas redonné à cette conversation ; les suivants passent. Si une autre conversation s'ouvre, il y sera donné : ne le renvoie que s'il presse.`
-			: `Ton message ${o.mark} attend dans la file de Codex depuis plus d'une heure : Codex la sert à la fin d'un tour (après une touche Échap, à la fin du tour suivant ; un long tour peut durer encore). Rien d'autre n'est mis dans cette conversation tant qu'il attend.`)
+			? `${Whose(theirs(o))} ${o.mark} est parti dans une conversation que la fenêtre avait quittée, et depuis plus d'une heure je n'ai pas pu le redonner.`
+			: lost ? `${Whose(theirs(o))} ${o.mark} n'est pas arrivé : un tour a passé sans lui, ou Codex est resté plus d'une heure sans travailler et sans le servir. Il ne sera pas redonné à cette conversation ; les suivants passent. Si une autre conversation s'ouvre, il y sera donné : ne le renvoie que s'il presse.`
+			: `${Whose(theirs(o))} ${o.mark} attend dans la file de Codex depuis plus d'une heure : Codex la sert à la fin d'un tour (après une touche Échap, à la fin du tour suivant ; un long tour peut durer encore). Rien d'autre n'est mis dans cette conversation tant qu'il attend.`)
 	}
 	open = st.out.filter((o) => !o.seenAt)   // with a word just made: it goes before what is still in the inbox
 	const team = PROGRAM === "codex"
-	if (!windowOpen()) return team ? closed(mail, open) : (ended("none"), say(`⏸ mail for ${AGENT} waits: no Codex window is open in ${ROOT}`))
+	if (!windowOpen()) return team ? closed(mail, open) : (ended(...WAITS), say(`⏸ mail for ${AGENT} waits: no Codex window is open in ${ROOT}`))
 	if (team && !ownOpen()) return closed(mail, open)
 	ended("closed")
 	const t = T.there[0]
 	if (!t) return waiting(T, mail, open)
-	ended("none", "two")
+	ended(...WAITS)
 	if (held()) return say(`⏸ mail for ${AGENT} waits: its last turn ended in an error`)
 	for (const o of open) {   // never queued; or the conversation that had it is closed, and it was not seen there; or the window had left it
 		const had = (o.gave || []).map((g) => g.id)
@@ -709,11 +746,15 @@ async function refresh() {
 	await learn()
 }
 say(`bridge ${process.pid} starts: ${AGENT} (${DIR}) <-> ${LEADER}, answers by ${answer()}`)
-if (lostState) { say(`✗ ${lostState}`); notice(`state:${now()}`, `J'ai perdu le fil de ce qui était déjà porté (${lostState}). Regarde dans ${BOX} si un message de ${AGENT} ne t'est pas arrivé ; les prochains passent normalement.`) }
+// S6: kept in the state until it is told: at a login there is no desktop yet
+if (lostState) { say(`✗ ${lostState}`); st.lost = { at: now(), why: lostState }; keep() }
+function tellLost() {
+	if (st.lost && notice(`state:${st.lost.at}`, `J'ai perdu le fil de ce qui était déjà porté (${st.lost.why}). Regarde dans ${BOX} si un message de ${AGENT} ne t'est pas arrivé ; les prochains passent normalement.`)) { delete st.lost; keep() }
+}
 try { recover() } catch (e) { say(`✗ recover: ${plain(e.message, 200)}`) }
 for (;;) {
 	try { await refresh() } catch (e) { say(`✗ refresh: ${plain(e.message, 200)}`) }
-	for (const step of [toClaude, ringLeader, toCodex]) try { step() } catch (e) { say(`✗ ${step.name}: ${plain(e.message, 200)}`) }
+	for (const step of [tellLost, toClaude, ringLeader, toCodex]) try { step() } catch (e) { say(`✗ ${step.name}: ${plain(e.message, 200)}`) }
 	if (process.argv.includes("--once")) break
 	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, EVERY)
 }
