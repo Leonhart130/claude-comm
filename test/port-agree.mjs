@@ -349,6 +349,7 @@ function play(k, sc, side) {
 		const env = { HOME: H, TZ: "UTC", PATH: "/usr/bin:/bin", ...(sc.env ?? {}) }
 		for (const [key, v] of Object.entries(env)) if (v === null) delete env[key]
 		makeProject(D, sc)
+		sc.home?.(H, D)
 		const t0 = Date.now()
 		children = startSessions(D, H, sc.sessions, env)
 		const ticks = children.map((c) => tickOf(c.pid))
@@ -380,9 +381,10 @@ function play(k, sc, side) {
 	} finally { stop(children); process.umask(umask) }
 }
 
-/** Times and random ids out: by rank of appearance, so that two messages swapped still show. */
+/** Times and random ids out: ids by rank of appearance, so that two messages swapped still show. A stamp or a start tick
+ *  has no rank: two of them are equal or not by a millisecond's chance. */
 function normalized(run) {
-	const ranks = { ID: new Map(), T: new Map(), AT: new Map() }
+	const ranks = { ID: new Map() }
 	const rank = (kind, v) => { if (!ranks[kind].has(v)) ranks[kind].set(v, ranks[kind].size + 1); return `<${kind}${ranks[kind].get(v)}>` }
 	const near = (ms) => ms >= run.t0 - 5000 && ms <= run.t1 + 5000
 	// the times of day the run went through, in its zone
@@ -399,11 +401,11 @@ function normalized(run) {
 			return near(ms) ? rank("ID", v) : v
 		})
 		t = t.replace(/("delivered":\\?"|"told_at": ?\\?")(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)/g, (all, key, v) => near(Date.parse(v)) ? `${key}<NOW>` : all)
-		t = t.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/g, (v) => near(Date.parse(v)) ? rank("T", v) : v)
+		t = t.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/g, (v) => near(Date.parse(v)) ? "<T>" : v)
 		t = t.replace(/(?<![\dT:-]|\d\d-\d\d )\d\d:\d\d(:\d\d)?(?![\d:])/g, (v) => minutes.has(v.slice(0, 5)) ? "<HM>" : v)
 		// a stand-in's record says it was written five minutes before it started; its start tick is its own
-		t = t.replace(/("at":)(\d{13})\b/g, (all, key, v) => near(Number(v) + 300_000) ? `${key}${rank("AT", v)}` : all)
-		for (const [i, tick] of run.ticks.entries()) t = t.replace(new RegExp(`(?<![0-9])${tick}(?![0-9])`, "g"), `<TICK${i}>`)
+		t = t.replace(/("at":)(\d{13})\b/g, (all, key, v) => near(Number(v) + 300_000) ? `${key}<AT>` : all)
+		for (const tick of run.ticks) t = t.replace(new RegExp(`(?<![0-9])${tick}(?![0-9])`, "g"), "<TICK>")
 		for (const [i, pid] of run.pids.entries()) t = t.replace(new RegExp(`(?<![0-9])${pid}(?![0-9])`, "g"), `<P${i}>`)
 		return t
 	}
@@ -489,25 +491,40 @@ function throwSites(said) {
 // ── the stand-in host: expected answers written by hand ──────────────────────────────────────────────────────────────
 const turnFile = (doing, since) => (H, pid, tick) => put(H, `g/turns/${pid}`, `born ${tick}\ndoing ${doing}\nsince ${since}\n`)
 const gizmo = (more) => ({ argv0: "gizmo-agent", env: { GIZMO_HOME: "$H/g" }, ...more })
+const mark = (more) => ({ gizmo: 1, ...more })
+const served = (id, lines) => (H, D) => put(H, `g/served/${id}`, lines.replaceAll("$D", D))
 const STANDIN = [
-	{ name: "who sees a gizmo, never the other program", sessions: [gizmo({ in: "app", record: turnFile("rest", 1) }), { argv0: "claude", in: "web" }, gizmo({ in: "web", argv: ["--mute"] })], steps: [["who"], ["who", "--json"]], says: [
+	{ name: "who sees a gizmo, never a look-alike", sessions: [gizmo({ in: "app", record: turnFile("rest", 1) }), { argv0: "gizmo-agents", in: "web" }, gizmo({ in: "web", argv: ["--mute"] })], steps: [["who"], ["who", "--json"]], says: [
 		[/● app {16}running \(pid <P0>\) since <HM> · IDLE \d+ min/, /○ web {16}not running/, /1 other live session\(s\)/],
 		[/"app":\{"pids":\[<P0>\],"pending":0,"turns":\[\{"pid":<P0>,"state":"idle","at":1\}\]\}/, /"web":\{"pids":\[\],"pending":0,"turns":\[\]\}/],
+	] },
+	// two hosts side by side in one project, each session in its own agent's folder
+	{ name: "a session of each host in one project", files: { "web/R.md": "w" }, sessions: [{ in: "app", record: idle }, gizmo({ in: "web", record: turnFile("work", 1) })], steps: [["who"], ["who", "--json"], send("app"), send("web")], says: [
+		[/● app {16}running \(pid <P0>\) since <HM> · IDLE \d+ min/, /● web {16}running \(pid <P1>\) since <HM> · working/],
+		[/"app":\{"pids":\[<P0>\],/, /"web":\{"pids":\[<P1>\],"pending":0,"turns":\[\{"pid":<P1>,"state":"busy","at":1\}\]\}/],
+		[/'app' is running \(pid <P0>\) but IDLE .*after this Bash call/s],
+		[/'web' is running \(pid <P1>\) and BUSY/],
 	] },
 	{ name: "send reads a gizmo's turn", files: { "web/R.md": "w" }, sessions: [gizmo({ in: "app", record: turnFile("work", 1) }), gizmo({ in: "web", record: turnFile("ask", 1) })], steps: [send("app"), send("web")], says: [
 		[/'app' is running \(pid <P0>\) and BUSY/], [/'web' is running \(pid <P1>\) — delivered at its next turn end\. Busy or idle: CANNOT SAY \(it asks a person\)\.\n$/],
 	] },
-	{ name: "hook stop answers as a gizmo reads", files: noted(1), steps: [hook("stop", { dir: "$D/app", thread: "t1" }), send("app"), hook("stop", { dir: "$D/app", thread: "t1", again: true }), hook("stop", { cwd: "$D/app", stop_hook_active: true }, { in: "web" })], says: [
-		[/^HOLD\n\[claude-comm\] 1 message arrived for 'app' while you were working\./, /\n$/], null, [/^HOLD\n\[claude-comm\] 1 message arrived for 'app'/], [/^$/],
+	// one process is not one session: a server's session has none
+	{ name: "a session with no process of its own", home: served("s-1", "in $D/web\ndoing rest\nsince 1\n"), files: { "web/R.md": "w" }, steps: [["who"], ["who", "--json"], send("web")], says: [
+		[/● web {16}running \(session s-1\) · IDLE \d+ min/],
+		[/"web":\{"pids":\[\],"pending":0,"turns":\[\{"pid":null,"id":"s-1","state":"idle","at":1\}\]\}/],
+		[/'web' is running \(session s-1\) but IDLE/],
 	] },
-	{ name: "hook session-start answers as a gizmo reads", files: noted(1), steps: [hook("session-start", { dir: "$D/app" }, { in: "web" })], says: [[/^TELL\n\[claude-comm\] 1 message arrived for 'app' while this session was not running\./]] },
-	{ name: "the help names the gizmo", steps: [["help"]], says: [[/^claude-comm — hub-and-spoke message bus for Gizmo agents\n/]] },
+	{ name: "a shared gizmo inbox names the gizmo's command", sessions: [gizmo({ in: "app" }), gizmo({ in: "app" })], steps: [["who"]], says: [[/CLAUDE_COMM_AGENT=leader gizmo {3}# the one/]] },
+	{ name: "hook stop answers each caller as it reads", files: noted(1), steps: [hook("stop", mark({ dir: "$D/app", thread: "t1" })), send("app"), hook("stop", mark({ dir: "$D/app", thread: "t1", again: true })), send("app"), hook("stop", { cwd: "$D/app" }, { in: "web" })], says: [
+		[/^HOLD\n\[claude-comm\] 1 message arrived for 'app' while you were working\./, /\n$/], null, [/^HOLD\n\[claude-comm\] 1 message arrived for 'app'/], null, [/^\{"decision":"block","reason":"\[claude-comm\] 1 message arrived for 'app'/],
+	] },
+	{ name: "hook session-start answers as a gizmo reads", files: noted(1), steps: [hook("session-start", mark({ dir: "$D/app" }), { in: "web" })], says: [[/^TELL\n\[claude-comm\] 1 message arrived for 'app' while this session was not running\./]] },
 ]
 export function playStandin(bin) {
 	const k = kit()
 	try {
 		return STANDIN.map((sc) => {
-			const run = play(k, sc, { cmd: [bin, "comm"], env: { TOOLBOX_HOST: "standin", TOOLBOX_BIN: join(PKG, "bin") } })
+			const run = play(k, sc, { cmd: [bin, "comm"], env: { GIZMO_HOME: join(k.H, "g"), TOOLBOX_BIN: join(PKG, "bin") } })
 			const outs = normalized(run).filter((p) => p.kind === "stdout").map((p) => Buffer.from(p.body, "latin1").toString("utf8"))
 			const faults = sc.says.flatMap((wanted, i) => (wanted ?? []).filter((re) => !re.test(outs[i] ?? "")).map((re) => `step ${i + 1}: ${re} not in ${clip(outs[i] ?? "")}`))
 			return { name: sc.name, faults }
@@ -586,6 +603,8 @@ function mixed(rnd) {
 		return { args, in: from, env: rnd() < 0.08 ? { CLAUDE_COMM_AGENT: any(rnd, ["leader", "web", "none"]) } : undefined }
 	}
 	const sessions = rnd() < 0.25 ? some([{ in: "app", record: idle }, { in: "app", record: busy }, { in: "web", record: waiting }, { in: ".", record: idle }, { in: "web", env: { CLAUDE_COMM_AGENT: "none" } }, { in: "app" }], 3) : []
+	// what is planted as a file or a link takes nothing under it
+	for (const k of Object.keys(files)) if (Object.keys(files).some((o) => k.startsWith(`${o}/`))) delete files[k]
 	return { config, files: { "web/R.md": "w", "ten/R.md": "t", ...files }, sessions, steps: Array.from({ length: 2 + Math.floor(rnd() * 8) }, command) }
 }
 export function playMany(bin, n, seed) {

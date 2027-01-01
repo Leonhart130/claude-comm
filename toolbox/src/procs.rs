@@ -1,8 +1,43 @@
 //! /proc: what is alive. Processes come and go while it is read: every miss is just nothing.
 
 use crate::files;
+use crate::names::AGENT_VAR;
 use crate::text::{self, Js};
+use crate::time;
 use std::fs;
+use std::os::unix::fs::MetadataExt;
+
+/// What a host reads of a process it takes for a session of its own.
+#[derive(Debug)]
+pub struct Proc {
+    pub pid: String,
+    pub line: String,
+    pub cwd: Js,
+    /// each process's OWN declaration; empty when it is not ours to read
+    pub env: Vec<Js>,
+}
+
+/// The walk every host of processes makes: those whose command line `named` takes and whose folder can be read.
+pub fn matching(named: impl Fn(&str) -> bool) -> Vec<Proc> {
+    let read = |pid: String| {
+        let line = cmdline(&pid).filter(|l| named(l))?;
+        let cwd = cwd(&pid)?;
+        let env = environ(&pid).unwrap_or_default();
+        Some(Proc { pid, line, cwd, env })
+    };
+    pids().into_iter().filter_map(read).collect()
+}
+
+/// The agent an environment declares, trimmed; None for none.
+pub fn declared(env: &[Js]) -> Option<Js> {
+    let key = text::j(&format!("{AGENT_VAR}="));
+    env.iter().find_map(|e| e.strip_prefix(key.as_slice())).map(|v| text::trim(v).to_vec()).filter(|d| !d.is_empty())
+}
+
+/// When a process started, in ms.
+pub fn started(pid: &str) -> Option<f64> {
+    fs::metadata(format!("/proc/{pid}")).ok().map(|m| time::date_of_mtime(time::mtime_ms(m.mtime(), m.mtime_nsec())))
+}
 
 /// Every pid, as `readdirSync("/proc")` lists them: as text, in byte order.
 pub fn pids() -> Vec<String> {

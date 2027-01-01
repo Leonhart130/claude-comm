@@ -1,7 +1,7 @@
 //! The bus (`bin/comm.mjs`): a message carries a pointer, never content. Every hook path exits 0 on internal error.
 
 use crate::config::{self, Config};
-use crate::host::{self, Field};
+use crate::host::{self, Field, Host, Words};
 use crate::json::{self, Obj, Value};
 use crate::mail::{self, Message, MAX_NOTE, MAX_REF, MAX_RENDER, STOP_CHAIN};
 use crate::names::{AGENT_VAR, TAG, TITLE};
@@ -426,29 +426,32 @@ fn too_deep() -> Fail {
     Fail::said("Maximum call stack size exceeded")
 }
 
-fn block(out: &mut Out, reason: &[u16]) -> Result<(), Fail> {
-    out.write(&host::current().hold(reason).ok_or_else(too_deep)?);
+fn block(out: &mut Out, host: &dyn Host, reason: &[u16]) -> Result<(), Fail> {
+    out.write(&host.hold(reason).ok_or_else(too_deep)?);
     Ok(())
 }
 
-fn context(out: &mut Out, said: &[u16]) -> Result<(), Fail> {
-    out.write(&host::current().tell(said).ok_or_else(too_deep)?);
+fn context(out: &mut Out, host: &dyn Host, said: &[u16]) -> Result<(), Fail> {
+    out.write(&host.tell(said).ok_or_else(too_deep)?);
     Ok(())
 }
 
-/// What the runtime wrote on stdin; `JSON.parse` failing leaves `{}`, and `null` makes every `p.x` throw.
-struct Payload(Value);
+/// What the runtime wrote on stdin; `JSON.parse` failing leaves `{}`, and `null` makes every `p.x` throw. And the host
+/// that wrote it.
+struct Payload(Value, &'static dyn Host);
 
 impl Payload {
     fn read() -> Payload {
         let mut raw = Vec::new();
         let whole = std::io::stdin().read_to_end(&mut raw).is_ok();
-        Payload(whole.then(|| json::parse(&raw)).flatten().unwrap_or_else(|| Value::Obj(Obj::new())))
+        let value = whole.then(|| json::parse(&raw)).flatten().unwrap_or_else(|| Value::Obj(Obj::new()));
+        let host = host::caller(&value);
+        Payload(value, host)
     }
     fn get(&self, field: Field) -> Result<Option<&Value>, Fail> {
         match &self.0 {
             Value::Null => Err(Fail::said("Cannot read properties of null")),
-            v => Ok(v.at(host::current().field(field))),
+            v => Ok(v.at(self.1.field(field))),
         }
     }
     fn continuing(&self) -> Result<bool, Fail> {
@@ -481,7 +484,7 @@ impl Relay {
 }
 
 /// A RELAY THAT ENDED WITHOUT RELAYING IS SAID, ONCE, to the session that armed it.
-fn untold_relay(root: &[u16], me: &[u16], transcript: Option<&Value>) -> Option<Relay> {
+fn untold_relay(root: &[u16], me: &[u16], transcript: Option<&Value>, words: &Words) -> Option<Relay> {
     let file = paths::join(&[root, &text::j(".comm"), &text::j("relay"), &cat![me, ".json"]]);
     let transcript = transcript?;
     if !files::stat(&file).ok()?.is_file() {
@@ -506,7 +509,7 @@ fn untold_relay(root: &[u16], me: &[u16], transcript: Option<&Value>) -> Option<
             cat![
                 TAG, " YOUR RELAY DID NOT HAPPEN. This is from the BUS, not your owner. The relay you armed at ",
                 undefined(r.at("armed_at")), " ended at ", undefined(r.at("ended_at")), " without the ",
-                host::current().words().fresh, ": ", why,
+                words.fresh, ": ", why,
                 ". This session and its context are the same. If your handoff still stands, arm it again as the LAST act of this turn; if you mean to stay, say so and end. Its record: .comm/relay/",
                 me, ".json",
             ]
@@ -525,7 +528,7 @@ fn unread_mark(root: &[u16], anchor: &[u16]) -> Option<Js> {
 fn say_unread(out: &mut Out, root: &[u16], anchor: &[u16], session_start: bool, p: &Payload, why: &[u16]) -> Result<(), Fail> {
     let said = cat![TAG, " FROM THE BUS: ", why, ". No mail is delivered to anyone in this project until the leader repairs that file; the messages wait on disk, none is lost."];
     if session_start {
-        return context(out, &said);
+        return context(out, p.1, &said);
     }
     if p.continuing()? {
         return Ok(());
@@ -537,7 +540,7 @@ fn say_unread(out: &mut Out, root: &[u16], anchor: &[u16], session_start: bool, 
         return Ok(());
     }
     files::write(&mark, &version)?;
-    block(out, &said)
+    block(out, p.1, &said)
 }
 
 /// `c.n + 1`, as JavaScript adds: a text or a list is joined.
@@ -606,11 +609,11 @@ fn hook_deliver(out: &mut Out, argv: &[Js], session_start: bool) -> Result<(), F
     if mail.msgs.is_empty() && mail.quarantined == 0 {
         // mail first: its hold resumes the turn anyway, and the relay is said at the end of turn after it
         if !session_start {
-            if let Some(note) = untold_relay(&root, &me, p.transcript()?).and_then(Relay::mark) {
-                return block(out, &note);
+            if let Some(note) = untold_relay(&root, &me, p.transcript()?, p.1.words()).and_then(Relay::mark) {
+                return block(out, p.1, &note);
             }
         }
-        return if orient.is_empty() { Ok(()) } else { context(out, &orient) };
+        return if orient.is_empty() { Ok(()) } else { context(out, p.1, &orient) };
     }
     // A CONTINUATION MAY HOLD AGAIN, STOP_CHAIN times; a count that cannot be read ends it
     let chain_file = paths::join(&[&root, &text::j(".comm"), &text::j("stop"), &cat![me, ".json"]]);
@@ -641,7 +644,7 @@ fn hook_deliver(out: &mut Out, argv: &[Js], session_start: bool) -> Result<(), F
 
     if session_start {
         let all = if orient.is_empty() { reason } else { cat![reason, "\n\n", orient] };
-        return context(out, &all);
+        return context(out, p.1, &all);
     }
     let t = match p.transcript()? {
         Some(t) => json::stringify(t, 0),
@@ -651,7 +654,7 @@ fn hook_deliver(out: &mut Out, argv: &[Js], session_start: bool) -> Result<(), F
         let folder = config::comm_path(&root, &["stop"]);
         let _ = files::mkdirs(&folder).and_then(|()| files::write(&chain_file, &cat!["{\"t\":", t, ",\"n\":", n, "}"]));
     }
-    block(out, &reason)
+    block(out, p.1, &reason)
 }
 
 // ── the command line ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -680,7 +683,7 @@ const HELP: &str = "  comm who [--all] [--json]         roster · who runs, and 
 A message may only ever point at a file. The file is the artifact; this is the doorbell.";
 
 fn help(out: &mut Out) {
-    let product = host::current().words().product;
+    let product = host::words().product;
     out.line(&cat![TITLE, product, " agents\n\n", HELP, "\nNotes are flattened to one line and capped at ", MAX_NOTE, " chars — put the substance in the file."]);
 }
 
@@ -855,8 +858,7 @@ impl Here<'_> {
         let done = config::comm_path(root, &["delivered"]);
         let wake = paths::join(&[&bin_dir(root), &text::j("wake.mjs")]);
         let ring = cat!["node \"", wake, "\" --root \"", root, "\" --agent ", to];
-        let pids: Vec<Js> = sessions.iter().map(|s| cat![s.pid]).collect();
-        let run = cat!["'", to, "' is running (pid ", text::join(&pids, ", "), ")"];
+        let run = cat!["'", to, "' is running (", live::named(sessions.iter().map(|s| (s.pid, &s.id)), ", "), ")"];
         let at = turns.iter().map(|t| t.at.flatten().unwrap_or(0.0)).fold(0.0, f64::max);
         let ago = if at != 0.0 { cat![text::round((time::now_ms() - at) / 60000.0), " min ago"] } else { text::j("when unknown") };
         if files::is_link(&done) {
@@ -870,7 +872,7 @@ impl Here<'_> {
         } else if turn == Some("busy") {
             out.line(&cat!["  ", run, " and BUSY — delivered when its current turn ends."]);
         } else if turn == Some("idle") {
-            let shell = host::current().words().shell;
+            let shell = host::words().shell;
             out.line(&cat![
                 "  ", run, " but IDLE (its runtime's status, set ", ago, ") — no turn is in progress, so none ends.\n",
                 "  The doorbell tries after this ", shell, " call and at each turn END here, only in a kitty window it can find: an answer never comes INSIDE your turn.\n",

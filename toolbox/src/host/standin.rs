@@ -1,8 +1,10 @@
-//! A host that is no vendor's, for the judge only: another process name, another record, another hook answer. It shares
-//! nothing with the real one, so that what passes on both asks this folder and assumes nothing.
-//! Compiled only with `--features standin-host`; test/port-agree.mjs writes its expected answers by hand.
+//! A host that is no vendor's, for the judge only: another process name, another record, another hook answer, and sessions
+//! that are no process, as a server's are. It shares nothing with the real one, so that what passes on both asks this
+//! folder and assumes nothing. Compiled only with `--features standin-host`; test/port-agree.mjs writes its expected
+//! answers by hand.
 
-use super::{Field, Host, Turn, Words};
+use super::{Field, Found, Host, Turn, Words};
+use crate::json::Value;
 use crate::text::{self, Js};
 use crate::{files, paths, procs};
 
@@ -11,37 +13,85 @@ pub struct Standin;
 const NAME: &str = "gizmo-agent";
 const WORDS: Words = Words { command: "gizmo", product: "Gizmo", shell: "Shell", fresh: "/reset" };
 
+/// Its hooks say who they are: a `gizmo` key in what they hand over.
+pub fn calls(payload: &Value) -> bool {
+    payload.at("gizmo").is_some()
+}
+
+/// Lines of `key value`.
+fn value<'a>(record: &'a [u16], key: &str) -> &'a [u16] {
+    let lead = cat![key, " "];
+    text::split(record, '\n').find_map(|l| l.strip_prefix(lead.as_slice())).unwrap_or_default()
+}
+
+fn since(record: &[u16]) -> Option<f64> {
+    Some(text::to_number(value(record, "since"))).filter(|&n| n != 0.0 && !n.is_nan())
+}
+
+/// `doing`: work, rest, ask; and `since`, in ms.
+fn doing(record: &[u16]) -> Turn {
+    let at = Some(since(record));
+    match text::lossy(value(record, "doing")).as_str() {
+        "work" => Turn { state: Some("busy"), at, ..Turn::default() },
+        "rest" => Turn { state: Some("idle"), at, ..Turn::default() },
+        "ask" => Turn { waiting: true, at, why: Some(text::j("it asks a person")), ..Turn::default() },
+        other => Turn::unknown(cat!["it does '", text::j(other), "'"]),
+    }
+}
+
+/// `$GIZMO_HOME/turns/<pid>` of a process: born (its start tick), then what it does.
+fn turn(pid: &str, env: &[Js]) -> Turn {
+    let home = procs::var(env, "GIZMO_HOME");
+    if home.is_empty() {
+        return Turn::unknown(text::j("no GIZMO_HOME in its environment"));
+    }
+    let file = paths::join(&[home, &text::j("turns"), &text::j(pid)]);
+    let Ok(record) = files::read_text(&file) else { return Turn::unknown(text::j("no turn file")) };
+    if procs::start_tick(pid).is_none_or(|t| !text::eq(value(&record, "born"), &t)) {
+        return Turn::unknown(text::j("the turn file is another process's"));
+    }
+    doing(&record)
+}
+
+/// The sessions of its server: `$GIZMO_HOME/served/<id>` of the one who asks, with `in <folder>`, `as <agent>` if it
+/// declared one, and what it does. No process of their own.
+fn served() -> Vec<Found> {
+    let Some(home) = std::env::var_os("GIZMO_HOME") else { return Vec::new() };
+    let folder = paths::join(&[&files::name(&home), &text::j("served")]);
+    let mut names = files::list(&folder).unwrap_or_default();
+    names.sort();
+    let read = |id: Js| {
+        let record = files::read_text(&paths::join(&[&folder, &id])).ok()?;
+        Some(Found {
+            pid: None,
+            folder: value(&record, "in").to_vec(),
+            declared: Some(value(&record, "as").to_vec()).filter(|d| !d.is_empty()),
+            mute: false,
+            started: None,
+            turn: doing(&record),
+            id,
+        })
+    };
+    names.into_iter().filter_map(read).collect()
+}
+
 impl Host for Standin {
-    /// argv[0] exactly; the line from it on.
-    fn session_line<'a>(&self, cmdline: &'a str) -> Option<&'a str> {
-        (cmdline.split('\0').next() == Some(NAME)).then_some(cmdline)
-    }
-    fn without_hooks(&self, line: &str, env: &[Js]) -> bool {
-        line.split('\0').any(|a| a == "--mute") || !procs::var(env, "GIZMO_MUTE").is_empty()
-    }
-    /// `$GIZMO_HOME/turns/<pid>`, lines of `key value`: born (the start tick), doing (work, rest, ask), since (ms).
-    fn turn(&self, pid: &str, env: &[Js]) -> Turn {
-        let home = procs::var(env, "GIZMO_HOME");
-        if home.is_empty() {
-            return Turn::unknown(text::j("no GIZMO_HOME in its environment"));
-        }
-        let file = paths::join(&[home, &text::j("turns"), &text::j(pid)]);
-        let Ok(record) = files::read_text(&file) else { return Turn::unknown(text::j("no turn file")) };
-        let value = |key: &str| {
-            let lead = cat![key, " "];
-            text::split(&record, '\n').find_map(|l| l.strip_prefix(lead.as_slice())).unwrap_or_default()
-        };
-        let born = value("born");
-        if procs::start_tick(pid).is_none_or(|t| !text::eq(born, &t)) {
-            return Turn::unknown(text::j("the turn file is another process's"));
-        }
-        let at = Some(text::to_number(value("since"))).filter(|&n| n != 0.0 && !n.is_nan());
-        match text::lossy(value("doing")).as_str() {
-            "work" => Turn { state: Some("busy"), at: Some(at), ..Turn::default() },
-            "rest" => Turn { state: Some("idle"), at: Some(at), ..Turn::default() },
-            "ask" => Turn { waiting: true, at: Some(at), why: Some(text::j("it asks a person")), ..Turn::default() },
-            other => Turn::unknown(cat!["it does '", text::j(other), "'"]),
-        }
+    /// Its processes (argv[0] exactly), then the sessions of its server.
+    fn sessions(&self) -> Vec<Found> {
+        let mut out: Vec<Found> = procs::matching(|line| line.split('\0').next() == Some(NAME))
+            .into_iter()
+            .map(|p| Found {
+                id: text::j(&p.pid),
+                pid: p.pid.parse().ok(),
+                declared: procs::declared(&p.env),
+                mute: p.line.split('\0').any(|a| a == "--mute") || !procs::var(&p.env, "GIZMO_MUTE").is_empty(),
+                started: procs::started(&p.pid),
+                turn: turn(&p.pid, &p.env),
+                folder: p.cwd,
+            })
+            .collect();
+        out.extend(served());
+        out
     }
     fn field(&self, field: Field) -> &'static str {
         match field {

@@ -1,6 +1,7 @@
-//! The agent program the agents run in: the ONLY folder that knows a vendor. Everything else asks it and never names one.
-//! Changing company is one file here. The questions are the ones of exchange/hosts/DESIGN.md: F1 the process, F3 the
-//! session's own record, F11 the hooks; and the words the sentences need.
+//! The agent programs the agents run in: the ONLY folder that knows a vendor. Everything else asks it and never names one.
+//! Changing company is one file here. The questions are the ones of exchange/hosts/DESIGN.md: F1 the sessions that are
+//! alive, F3 what each is doing, F11 the hooks; and the words the sentences need. Several hosts live side by side, in one
+//! project and on one machine: a scan asks every one, and a hook asks the one that calls.
 
 mod claude;
 #[cfg(feature = "standin-host")]
@@ -68,13 +69,24 @@ pub struct Words {
     pub fresh: &'static str,
 }
 
+/// A live session, as its host tells it. One process is not one session: it is named by an id of its host's.
+pub struct Found {
+    pub id: Js,
+    /// its process, when it has one of its own
+    pub pid: Option<u32>,
+    pub folder: Js,
+    /// the agent it declared itself to be
+    pub declared: Option<Js>,
+    /// started without hooks: no mail, no agent
+    pub mute: bool,
+    /// when it started, in ms
+    pub started: Option<f64>,
+    pub turn: Turn,
+}
+
 pub trait Host: Sync {
-    /// F1. A command line of this program, from its own name on; None for any other.
-    fn session_line<'a>(&self, cmdline: &'a str) -> Option<&'a str>;
-    /// F1. A session started without hooks: no mail, no agent.
-    fn without_hooks(&self, line: &str, env: &[Js]) -> bool;
-    /// F3. The state of the turn of the session in process `pid`.
-    fn turn(&self, pid: &str, env: &[Js]) -> Turn;
+    /// F1 and F3. Every live session of this program, on the whole machine.
+    fn sessions(&self) -> Vec<Found>;
     /// F11. The key of a field in what a hook receives (a JSON object on stdin).
     fn field(&self, field: Field) -> &'static str;
     /// F11. What the end-of-turn hook writes to hold the turn and be read. None: it cannot be written.
@@ -84,12 +96,29 @@ pub trait Host: Sync {
     fn words(&self) -> &'static Words;
 }
 
-/// The host of this program. A released build holds one, and no config, argument or variable picks another: the stand-in
-/// is not even compiled into it (`--features standin-host`, which test/port-agree.mjs builds and toolbox/build.mjs never).
-pub fn current() -> &'static dyn Host {
+/// Every host of this program. A released build holds one: the stand-in is not even compiled into it
+/// (`--features standin-host`, which test/port-agree.mjs builds and toolbox/build.mjs never), and no config, argument or
+/// variable adds it.
+pub fn all() -> &'static [&'static dyn Host] {
+    #[cfg(not(feature = "standin-host"))]
+    const ALL: &[&dyn Host] = &[&claude::Claude];
     #[cfg(feature = "standin-host")]
-    if std::env::var_os("TOOLBOX_HOST").is_some_and(|v| v == "standin") {
+    const ALL: &[&dyn Host] = &[&claude::Claude, &standin::Standin];
+    ALL
+}
+
+/// The host a hook is called by, told by what it received.
+pub fn caller(payload: &Value) -> &'static dyn Host {
+    #[cfg(feature = "standin-host")]
+    if standin::calls(payload) {
         return &standin::Standin;
     }
+    let _ = payload;
     &claude::Claude
+}
+
+/// The words of a sentence no session and no hook decides, until the config says which host an agent runs (F2): the first
+/// host's.
+pub fn words() -> &'static Words {
+    claude::Claude.words()
 }

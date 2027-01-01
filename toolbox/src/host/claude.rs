@@ -1,6 +1,6 @@
-//! Claude Code: how its process is recognised, its session record, how its hooks are read and answered.
+//! Claude Code: how its sessions are found (one process each), its session record, how its hooks are read and answered.
 
-use super::{Field, Host, Turn, Words};
+use super::{Field, Found, Host, Turn, Words};
 use crate::json::{self, Obj, Value};
 use crate::text::{self, Js};
 use crate::{files, paths, procs};
@@ -104,14 +104,20 @@ fn string(s: &str) -> Value {
 const WORDS: Words = Words { command: "claude", product: "Claude Code", shell: "Bash", fresh: "/clear" };
 
 impl Host for Claude {
-    fn session_line<'a>(&self, cmdline: &'a str) -> Option<&'a str> {
-        command_line(cmdline)
-    }
-    fn without_hooks(&self, line: &str, env: &[Js]) -> bool {
-        bare_flag(line) || simple_mode(env)
-    }
-    fn turn(&self, pid: &str, env: &[Js]) -> Turn {
-        turn_of(pid, env)
+    /// One process, one session: every process of /proc whose command line is this program's, in the order of the pids as text.
+    fn sessions(&self) -> Vec<Found> {
+        procs::matching(|line| command_line(line).is_some())
+            .into_iter()
+            .map(|p| Found {
+                id: text::j(&p.pid),
+                pid: p.pid.parse().ok(),
+                declared: procs::declared(&p.env),
+                mute: command_line(&p.line).is_some_and(bare_flag) || simple_mode(&p.env),
+                started: procs::started(&p.pid),
+                turn: turn_of(&p.pid, &p.env),
+                folder: p.cwd,
+            })
+            .collect()
     }
     fn field(&self, field: Field) -> &'static str {
         match field {

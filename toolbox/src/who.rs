@@ -42,7 +42,7 @@ fn as_json(out: &mut Out, root: &[u16], cfg: &Config, me: Option<&[u16]>, live: 
         let none = Vec::new();
         let l: &Vec<Session> = live.running.get(id).unwrap_or(&none);
         let mut a = Obj::new();
-        a.put("pids", Value::Arr(Arr(l.iter().map(|x| Value::Num(f64::from(x.pid))).collect())));
+        a.put("pids", Value::Arr(Arr(l.iter().filter_map(|x| x.pid).map(|p| Value::Num(f64::from(p))).collect())));
         let c = count(root, id);
         a.put("pending", c.pending.map_or(Value::Null, |n| Value::Num(n as f64)));
         if let Some(link) = c.link {
@@ -53,7 +53,10 @@ fn as_json(out: &mut Out, root: &[u16], cfg: &Config, me: Option<&[u16]>, live: 
         }
         let turns = l.iter().map(|x| {
             let mut t = Obj::new();
-            t.put("pid", Value::Num(f64::from(x.pid)));
+            t.put("pid", x.pid.map_or(Value::Null, |p| Value::Num(f64::from(p))));
+            if x.pid.is_none() {
+                t.put_str("id", &x.id);
+            }
             x.turn.put(&mut t);
             Value::Obj(t)
         });
@@ -101,7 +104,7 @@ pub fn render(out: &mut Out, root: &[u16], cfg: &Config, me: Option<&[u16]>, res
         let off = live.off_bus.get(id);
         let mut state = text::j("not running");
         if let Some(l) = l {
-            let pids: Vec<Js> = l.iter().map(|x| cat![x.pid]).collect();
+            let who = live::named(l.iter().map(|x| (x.pid, &x.id)), ",");
             let since = match l.first() {
                 Some(x) if !x.since.is_empty() => cat![" since ", x.since],
                 _ => Js::new(),
@@ -110,7 +113,7 @@ pub fn render(out: &mut Out, root: &[u16], cfg: &Config, me: Option<&[u16]>, res
                 (1, Some(x)) => turn_said(&x.turn),
                 _ => Js::new(),
             };
-            state = cat!["running (pid ", text::join(&pids, ","), ")", since, turn];
+            state = cat!["running (", who, ")", since, turn];
         }
         let mut names: Vec<&Js> = Vec::new();
         for s in off.into_iter().flatten() {
@@ -145,7 +148,7 @@ pub fn render(out: &mut Out, root: &[u16], cfg: &Config, me: Option<&[u16]>, res
                 } else {
                     s.declared.as_ref().map_or_else(|| text::j("off bus"), |d| cat!["off bus (", d, ")"])
                 };
-                let pid = cat!["running (pid ", s.pid, ")"];
+                let pid = cat!["running (", live::named(std::iter::once((s.pid, &s.id)), ","), ")"];
                 out.line(&cat!["  ○ ", text::pad_end(&tag, 18), " ", text::pad_end(&pid, 40), s.cwd]);
             }
         } else {
@@ -171,7 +174,8 @@ pub fn render(out: &mut Out, root: &[u16], cfg: &Config, me: Option<&[u16]>, res
         out.line(&text::j("      give the second session its OWN directory and add it to .comm/config.json,"));
         out.line(&cat!["      then start it there — it keeps its own inbox and can still write to '", leader, "'."]);
         out.line(&text::j("    Or declare identity per session, which is the only way when the directory is shared:"));
-        let command = host::current().words().command;
+        // the command of the program whose sessions share an inbox
+        let command = live.running.iter().find(|(_, v)| v.len() > 1).and_then(|(_, v)| v.first()).map_or(host::words().command, |s| s.command);
         out.line(&cat!["      ", AGENT_VAR, "=", text::pad_end(&leader, pad), " ", command, "   # the one that should get the mail"]);
         out.line(&cat!["      ", AGENT_VAR, "=", text::pad_end(&text::j("none"), pad), " ", command, "   # off the bus: receives nothing AND cannot send"]);
     }
