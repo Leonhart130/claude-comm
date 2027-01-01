@@ -960,8 +960,9 @@ counted() { node -e 'const f=process.argv[1],fs=require("fs"),s=JSON.parse(fs.re
 bounds() {
 newteam "S8: a Codex leader's own bounds"; windows; br leader; br chief
 post chief leader UN; counted leader 80 14400000 60000; br leader; [ "$(nq $L0)" = 1 ]; ok $? "S8: 80 letters in four hours: the leader still hears"
-arrive $L0; br leader; post chief leader DEUX; counted leader 39 1800000 1000; br leader; [ "$(nq $L0)" = 1 ]; ok $? "40 an hour"
-arrive $L0; br leader; post chief leader TROIS; counted leader 240 72000000 280000; br leader; [ "$(nq $L0)" = 0 ] && [ "$(box leader)" = 1 ]; ok $? "240 a day, then it waits"
+arrive $L0; br leader; post chief leader DEUX; counted leader 39 1800000 1000; br leader; [ "$(nq $L0)" = 1 ]; ok $? "the 40th of an hour goes"
+arrive $L0; br leader; post chief leader TROIS; counted leader 40 1800000 1000; br leader; [ "$(nq $L0)" = 0 ] && [ "$(box leader)" = 1 ]; ok $? "S8: 40 an hour, then it waits"
+counted leader 240 72000000 280000; br leader; [ "$(nq $L0)" = 0 ] && [ "$(box leader)" = 1 ]; ok $? "S8: 240 a day, then it waits"
 h=$(node -e 'const s=JSON.parse(require("fs").readFileSync(process.argv[1])),d=new Date(Math.min(...s.hours.toCodex)+864e5),two=n=>String(n).padStart(2,"0");console.log(`${two(d.getHours())} h ${two(d.getMinutes())}`)' "$PJ/.comm/bridge/leader.json"); [ "$(told "reprend .*à $h")" = 1 ]; ok $? "S8: the owner reads at what hour it starts again ($h)"
 post . chief AUCHIEF; counted chief 20 1800000 1000; br chief; [ "$(nq $CH)" = 0 ] && [ "$(box chief)" = 1 ] && [ "$(inl 'Le courrier reprend')" = 1 ]; ok $? "control: a chief keeps 20 an hour, and the leader reads the hour"
 }
