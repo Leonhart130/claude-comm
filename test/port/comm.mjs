@@ -323,4 +323,4 @@ function mixed(rnd) {
 }
 
 /** What the judge takes of this tool. */
-export const tool = { word: "comm", script: "comm.mjs", scenarios: SCENARIOS, controls: CONTROLS, standin: STANDIN, mixed, throws: throwSites }
+export const tool = { word: "comm", script: "comm.mjs", sources: ["comm.mjs", "who.mjs"], coverControl: "init", scenarios: SCENARIOS, controls: CONTROLS, standin: STANDIN, mixed, throws: throwSites }

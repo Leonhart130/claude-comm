@@ -7,7 +7,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, exist
 import { join, dirname } from "node:path"
 import { spawnSync, spawn, execFileSync } from "node:child_process"
 import { tmpdir } from "node:os"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { HERE as CRATE, binaryIn, printOf, sourcesOf, build } from "../../toolbox/build.mjs"
 
 export { CRATE, binaryIn, printOf, build }
@@ -235,6 +235,72 @@ export function playScenarios(bin, tool, list = tool.scenarios, keep) {
 		}
 		return rows
 	} finally { k.close() }
+}
+
+// ── coverage: the blocks of the tool's own Node source that no scenario ran ──────────────────────────────────────────
+/** `sources`: names under bin/. Node writes one file a process in `dir` (NODE_V8_COVERAGE); each is painted (the innermost
+ *  range wins), joined, and removed: /tmp is memory. Offsets are UTF-16 units, a JavaScript string's own. */
+function covering(sources) {
+	const dir = realpathSync(mkdtempSync(join(tmpdir(), "port-cover-")))
+	const texts = new Map(sources.map((f) => [pathToFileURL(join(PKG, "bin", f)).href, { file: f, text: readFileSync(join(PKG, "bin", f), "utf8") }]))
+	const ran = new Map()   // scenario -> url -> Uint8Array
+	return {
+		env: { NODE_V8_COVERAGE: dir },
+		take(name) {
+			const mine = ran.get(name) ?? new Map([...texts].map(([u, t]) => [u, new Uint8Array(t.text.length)]))
+			ran.set(name, mine)
+			for (const f of readdirSync(dir)) {
+				for (const script of JSON.parse(readFileSync(join(dir, f), "utf8")).result) {
+					const t = texts.get(script.url)
+					if (!t) continue
+					const paint = new Uint8Array(t.text.length)
+					const ranges = script.functions.flatMap((fn) => fn.ranges).sort((a, b) => a.startOffset - b.startOffset || b.endOffset - a.endOffset)
+					for (const r of ranges) paint.fill(r.count > 0 ? 1 : 0, r.startOffset, r.endOffset)
+					const into = mine.get(script.url)
+					for (let i = 0; i < paint.length; i++) into[i] |= paint[i]
+				}
+				rmSync(join(dir, f))
+			}
+		},
+		/** Each block never run, `without` one scenario: [{ at: "file:line", text }]. */
+		missed(without) {
+			return [...texts].flatMap(([url, { file, text }]) => {
+				const all = new Uint8Array(text.length)
+				for (const [name, mine] of ran) if (name !== without) { const m = mine.get(url); for (let i = 0; i < all.length; i++) all[i] |= m[i] }
+				const out = []
+				for (let i = 0; i < text.length; i++) {
+					if (all[i]) continue
+					let end = i
+					while (end < text.length && !all[end]) end++
+					const span = text.slice(i, end)
+					// a span of braces, commas and comments alone is no block anybody can reach
+					if (span.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "").replace(/\belse\b|[\s{}()\[\];,]/g, "")) {
+						const first = i + span.length - span.trimStart().length
+						out.push({ at: `${file}:${text.slice(0, first).split("\n").length}`, text: span.trim().replace(/\s+/g, " ").slice(0, 80) })
+					}
+					i = end
+				}
+				return out
+			})
+		},
+		close: () => rmSync(dir, { recursive: true, force: true }),
+	}
+}
+
+/** The scenarios of `tool` played with Node alone: the blocks of its source none ran, and the control - without the scenario
+ *  `tool.coverControl` at least one more block is missed. */
+export function playCoverage(tool, list = tool.scenarios) {
+	const k = kit(), cover = covering(tool.sources ?? [tool.script])
+	try {
+		for (const sc of list) {
+			const side = nodeSide(tool)
+			play(k, sc, { ...side, env: { ...side.env, ...cover.env } })
+			cover.take(sc.name)
+		}
+		const missed = cover.missed(), less = tool.coverControl ? cover.missed(tool.coverControl) : missed
+		const appeared = less.filter((b) => !missed.some((a) => a.at === b.at && a.text === b.text))
+		return { missed, control: { name: tool.coverControl, appeared } }
+	} finally { cover.close(); k.close() }
 }
 
 // ── the controls: a program that swaps a word, one that leaves a file undone, one that exits 1: each red, by what differs ──

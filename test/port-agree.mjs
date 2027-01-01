@@ -7,6 +7,7 @@
  *   node test/port-agree.mjs                          every tool: its scenarios, its controls, then the source's gates
  *   node test/port-agree.mjs --tool <name>            that tool alone (comm, ...: one file each in test/port/)
  *   node test/port-agree.mjs --only <text>            the scenarios whose name holds <text>
+ *   node test/port-agree.mjs --coverage               each block of the tool's Node source that no scenario ran (Node alone)
  *   node test/port-agree.mjs --many <n> --seed <s>    n projects and command lists mixed from the same pieces (--tool: comm)
  *   node test/port-agree.mjs --mutants <file.json>    builds each mutant of toolbox/ and says whether its case reddens (compiles)
  *   ... --bin <path> [--standin <path>]               other binaries: their print is then not compared
@@ -19,7 +20,7 @@
 import { readFileSync, readdirSync, existsSync, realpathSync } from "node:fs"
 import { join } from "node:path"
 import { pathToFileURL, fileURLToPath } from "node:url"
-import { PKG, CRATE, binaryIn, printOf, build, playScenarios, playControls, playStandin, playMany, playMutants, sourceFaults, sourceControls, crate, unbuilt } from "./port/core.mjs"
+import { PKG, CRATE, binaryIn, printOf, build, playScenarios, playCoverage, playControls, playStandin, playMany, playMutants, sourceFaults, sourceControls, crate, unbuilt } from "./port/core.mjs"
 
 /** Every file of test/port/ that exports `tool`, in the order of their names. */
 async function toolsOf() {
@@ -46,6 +47,18 @@ if (isEntry) {
 			console.log(`${m.red?.length ? "✓ red" : "✗ NOT RED"} ${m.name} | ${m.no ?? m.red?.[0] ?? `no scenario of '${m.case}' reddens`}`)
 		}
 		process.exit(survived ? 1 : 0)
+	}
+	if (argv.includes("--coverage")) {
+		let bad = 0
+		for (const tool of tools) {
+			const r = playCoverage(tool)
+			for (const b of r.missed) console.log(`  never run  ${b.at}  ${b.text}`)
+			console.log(`'${tool.word}': ${r.missed.length} block(s) of ${(tool.sources ?? [tool.script]).join(", ")} that no scenario ran`)
+			if (r.control.name === undefined) continue
+			if (!r.control.appeared.length) bad++
+			console.log(r.control.appeared.length ? `✓ control: without '${r.control.name}', ${r.control.appeared.length} more (${r.control.appeared[0].at})` : `✗ control: without '${r.control.name}' no block appears`)
+		}
+		process.exit(bad ? 1 : 0)
 	}
 	const bin = opt("--bin") ?? binaryIn()
 	const why = opt("--bin") ? (existsSync(bin) ? null : `no binary at ${bin}`) : unbuilt(bin)
