@@ -99,12 +99,14 @@ const held = (actions, want = [], mode = "reaped", long = 15_000) => step((D, { 
 })
 const LONG = `"$@" --every 30`
 
-// a temporary file is named by its writer's pid: numbered by age, so that two of them stay two
+// a temporary file is named by its writer's pid: numbered by age, so that two of them stay two. The number goes on from
+// those already numbered, and holds no stamp: a stamp would be ranked in each name alone, and two names would be one
 const numbered = (dir = ".comm/watch") => step((D) => {
 	const at = join(D, dir)
 	const left = existsSync(at) ? readdirSync(at).filter((n) => /\.tmp-\d{3,}$/.test(n)) : []
 	left.sort((a, b) => statSync(join(at, a)).mtimeMs - statSync(join(at, b)).mtimeMs)
-	left.forEach((n, i) => renameSync(join(at, n), join(at, n.replace(/\.tmp-\d+$/, `.tmp-n${Date.now()}-${i}`))))
+	const done = existsSync(at) ? readdirSync(at).filter((n) => /\.tmp-n\d+$/.test(n)).length : 0
+	left.forEach((n, i) => renameSync(join(at, n), join(at, n.replace(/\.tmp-\d+$/, `.tmp-n${done + i}`))))
 })
 
 // ── a usage reading ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -117,6 +119,7 @@ const use = (name, sc) => watch(name, {}, { ...sc, config: cfg(sc.watch ?? {}, {
 const dialog = (ms) => (H, pid, tick) => record({ status: "waiting", waitingFor: "permission prompt", statusUpdatedAt: ago(ms) })(H, pid, tick)
 const torn = record({ status: "thinking" })
 const ask = (agent, asker, ms) => put(`.comm/asked/${agent}/${asker}`, () => iso(ago(ms)))
+const WHO_DIES = JSON.stringify(cfg({ stuckMin: 10, keepAliveS: 60 }, { agents: { ...AGENTS, constructor: "c" }, usage: { session: 80 } }))
 const stuck = (name, sc) => watch(name, { stuckMin: 10, ...sc.watch }, sc)
 const unseen = (a, what, ms) => ({ [a]: { what, since: ago(ms) } })
 const startRow = (a, ms) => put(`.comm/handoff/${a}.log`, () => `${JSON.stringify({ at: iso(ago(ms)), event: "start" })}\n`)
@@ -215,8 +218,10 @@ const SCENARIOS = [
 	stuck("a request file that cannot be opened", { steps: [old(".comm/asked/web/leader", 40 * MIN), step((D) => chmodSync(join(D, ".comm/asked/web/leader"), 0)), state(() => ({ pass: ago(MIN), unseen: unseen("web", "norun", 4 * MIN) })), run()] }),
 	stuck("a first sighting dated before 1970 is not kept", { sessions: [{ in: "web", record: torn }], steps: [ask("web", "leader", 40 * MIN), state(() => ({ pass: ago(MIN), unseen: { web: { what: "turn", since: -1e17 } } })), run()] }),
 	stuck("a dialog since a time no date holds", { sessions: [{ in: "web", record: record({ status: "waiting", waitingFor: "x", statusUpdatedAt: -9e15 }) }, { in: "db", record: dialog(30 * MIN) }], steps: [run(), run()] }),
-	stuck("who fails while the watch runs", { watch: { keepAliveS: 60 }, steps: [ask("web", "leader", 40 * MIN), held(`W "$@" --every 0.1\nup\nprintf '{' > .comm/config.json\nended 1`)] }),
-	stuck("a reading too old when who cannot be read", { watch: { keepAliveS: 60 }, config: cfg({ stuckMin: 10, keepAliveS: 60 }, { usage: { session: 80 } }), steps: [held(`W "$@" --every 0.1\nup\nprintf '{' > .comm/config.json\nprintf '{"v":1,"at":%s}' $(( $(date +%s) - 10800 ))000 > .run/claude-comm/usage.json\nended 1`)], files: { ".run/claude-comm/.k": "" } }),
+	// who alone fails (an agent with the name of what every object answers to; the watch reads the same file and lives): a config no one can read would be read by the
+	// watch or by who first, by where in the pass it was written, and the two lines are not the same
+	stuck("who fails while the watch runs", { watch: { keepAliveS: 60 }, steps: [ask("web", "leader", 40 * MIN), held(`W "$@" --every 0.1\nup\nprintf '%s' '${WHO_DIES}' > .comm/config.json\nended 1`)] }),
+	stuck("a reading too old when who cannot be read", { watch: { keepAliveS: 60 }, config: cfg({ stuckMin: 10, keepAliveS: 60 }, { usage: { session: 80 } }), steps: [reading({}, 3 * HOUR), held(`W "$@" --every 0.1\nup\nprintf '%s' '${WHO_DIES}' > .comm/config.json\nended 1`)], files: { ".run/claude-comm/.k": "" } }),
 	stuck("a team that cannot be said, while it runs", { watch: { keepAliveS: 60 }, steps: [held(`W "$@" --every 0.1\nup\nprintf '{"leader":"leader","agents":{"leader":".","app":"app"},"teams":{"app":[{"toString":1}]},"watch":{"stuckMin":10}}' > .comm/config.json\nended 1`)] }),
 	stuck("two turns of one agent", { sessions: [{ in: "web", record: dialog(30 * MIN) }, { in: "web", record: busy }, { in: "db", record: idle }, { in: "db", record: dialog(25 * MIN) }, { in: "app", record: record({ status: "shell" }) }], steps: [run()] }),
 
@@ -348,26 +353,35 @@ const CONTROLS = [
 // ── what differs from run to run ─────────────────────────────────────────────────────────────────────────────────────
 const WEEKS = 20 * 24 * HOUR
 const STAMP = /(?<![\d.])1\d{12}(?!\d)|(?<![\d.])1[78]\d{8}(?!\d)|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{3})?Z/g
-function smooth(t) {
-	const ms = (v) => (v.length === 13 ? Number(v) : v.length === 10 ? Number(v) * 1000 : Date.parse(v))
-	const near = (v) => Math.abs(Date.now() - ms(v)) < WEEKS
-	const order = [...new Set((t.match(STAMP) ?? []).filter(near).map(ms))].sort((a, b) => a - b)
-	return t.replace(STAMP, (v) => (near(v) ? `<R${order.indexOf(ms(v)) + 1}>` : v))
-		.replace(/^(\d\d:\d\d:\d\d) /gm, "<NOW> ")
-		.replace(/(since|resets at) (\d\d:\d\d)/g, (all, word, hour) => (KNOWN_HOURS.has(hour) ? all : `${word} <HM>`))
-		.replace(/"pid":\d+/g, '"pid":<pid>').replace(/\bpid \d+/g, "pid <pid>")
-		.replace(/"start":\d+/g, '"start":<tick>')
-		.replace(/\b(\d+) MB available/g, (all, mb) => (Math.abs(Number(mb) - AVAILABLE) < AVAILABLE / 2 ? "N MB available" : all))
-		// Node says its own path where the program, which starts no `node` to ask `who`, says the word
-		.replace(/spawnSync [^ "]*\/node(?=[ "\\])/g, "spawnSync node")
-		.replace(/("boot":")[0-9a-f-]{36}"/g, '$1<boot>"')
-		.replace(/\.tmp-(n\d+-)?\d+/g, (v) => (v.includes("n") ? `.tmp-<${v.split("-").pop()}>` : ".tmp-<pid>"))
-		// the named differences: a file that is not JSON is said with its place, not in V8's words; a lock's error is its code
-		.replace(/Expected property name or '\}' in JSON at position \d+ \(line (\d+) column (\d+)\)/g, "it is not valid JSON at line $1 column $2")
-		.replace(/Unexpected end of JSON input|Unexpected token '(?:[^'\n]{1,6})', "(?:[^"\n]{0,40})" is not valid JSON/g, "it is not valid JSON at line 1 column 1")
-		.replace(/"errno":-?\d+,("code":"\w+"),"syscall":"\w+","path":"[^"]*"(,"dest":"[^"]*")?/g, "$1")
-		// a stack, in a file a stand-in session wrote what Node said in
-		.replace(/(\n {4}at [^\n]*)+/g, "")
+/** Each rule under its name, so that a control can take one out (`smooth(t, name)`) and see what it alone hides. The boot
+ *  id is the machine's, the same on both sides: compared. */
+export const SMOOTH = [
+	// a run-to-run value: Node differs from Node
+	["stamps, by rank", (t) => {
+		const ms = (v) => (v.length === 13 ? Number(v) : v.length === 10 ? Number(v) * 1000 : Date.parse(v))
+		const near = (v) => Math.abs(Date.now() - ms(v)) < WEEKS
+		const order = [...new Set((t.match(STAMP) ?? []).filter(near).map(ms))].sort((a, b) => a - b)
+		return t.replace(STAMP, (v) => (near(v) ? `<R${order.indexOf(ms(v)) + 1}>` : v))
+	}],
+	["the clock at the head of a line", (t) => t.replace(/^(\d\d:\d\d:\d\d) /gm, "<NOW> ")],
+	["an hour written from now", (t) => t.replace(/(since|resets at) (\d\d:\d\d)/g, (all, word, hour) => (KNOWN_HOURS.has(hour) ? all : `${word} <HM>`))],
+	["a pid", (t) => t.replace(/"pid":\d+/g, '"pid":<pid>').replace(/\bpid \d+/g, "pid <pid>")],
+	["a start tick", (t) => t.replace(/"start":\d+/g, '"start":<tick>')],
+	["the MB available", (t) => t.replace(/\b(\d+) MB available/g, (all, mb) => (Math.abs(Number(mb) - AVAILABLE) < AVAILABLE / 2 ? "N MB available" : all))],
+	["a temporary file's writer", (t) => t.replace(/\.tmp-\d+/g, ".tmp-<pid>")],
+	// the named differences (BUILD.md): Node says the same to Node, the program says its own
+	// Node says its own path where the program, which starts no `node` to ask `who`, says the word
+	["Node's path", (t) => t.replace(/spawnSync [^ "]*\/node(?=[ "\\])/g, "spawnSync node")],
+	// a file that is not JSON is said with its place, not in V8's words
+	["V8's place", (t) => t.replace(/Expected property name or '\}' in JSON at position \d+ \(line (\d+) column (\d+)\)/g, "it is not valid JSON at line $1 column $2")],
+	["V8's words with no place", (t) => t.replace(/Unexpected end of JSON input|Unexpected token '(?:[^'\n]{1,6})', "(?:[^"\n]{0,40})" is not valid JSON/g, "it is not valid JSON at line 1 column 1")],
+	// a lock's error is its code
+	["the fields of Node's error", (t) => t.replace(/"errno":-?\d+,("code":"\w+"),"syscall":"\w+","path":"[^"]*"(,"dest":"[^"]*")?/g, "$1")],
+	// a stack, in a file a stand-in session wrote what Node said in
+	["Node's stack", (t) => t.replace(/(\n {4}at [^\n]*)+/g, "")],
+]
+function smooth(t, without) {
+	return SMOOTH.reduce((text, [name, rule]) => (name === without ? text : rule(text)), t)
 }
 
 // ── the random mix ───────────────────────────────────────────────────────────────────────────────────────────────────
