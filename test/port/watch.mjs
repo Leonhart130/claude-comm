@@ -2,9 +2,13 @@
  * Claude Toolbox PORT JUDGE, the scenarios of `toolbox watch` against bin/watch.mjs. A watch runs under a stand-in session
  * that has none above it, always: the one above the judge is a real one. `keepAliveS` ends the runs that have nothing to
  * say. Times are written by a step, from now, on each side: every stamp of the last weeks is then said by its rank among
- * the stamps of the same text, so that order and equality are compared and the instant is not.
+ * the stamps of the same text, so that order and equality are compared and the instant is not. Where a value can be known
+ * it is compared: an hour of a stamp the scenario fixed (`WHEN`), the pid of a lock's holder, a memory floor of this
+ * machine's own. STAYS REPLACED: the clock at the head of the line, the other hours (written from now, on each side), the
+ * instant of a stamp (its rank stays), pids and start ticks of processes, the boot id, the MB available when within half
+ * of what the judge reads, a temporary file's writer, Node's path in "spawnSync <node> ...".
  */
-import { writeFileSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, existsSync, utimesSync, chmodSync, symlinkSync, rmSync } from "node:fs"
+import { writeFileSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, existsSync, utimesSync, chmodSync, symlinkSync, rmSync, copyFileSync } from "node:fs"
 import { join, dirname } from "node:path"
 import { spawnSync, execFileSync } from "node:child_process"
 import { S, any, msg, record, busy, idle, removeAll, play, PKG } from "./core.mjs"
@@ -19,6 +23,13 @@ const watch = (name, w, sc = {}) => S(name, { config: cfg(w), ...sc, files: { ..
 // ── times, written when the step is reached ──────────────────────────────────────────────────────────────────────────
 const MIN = 60_000, HOUR = 60 * MIN
 const ago = (ms) => Date.now() - ms
+/** One instant for both sides, three hours back, and two hours ahead of now: their hours are compared as they are said. */
+const WHEN = Math.floor(Date.now() / MIN) * MIN - 3 * HOUR, LATER = WHEN + 5 * HOUR
+const KNOWN_HOURS = new Set([WHEN, LATER].map((ms) => new Date(ms).toISOString().slice(11, 16)))
+/** What the machine has free, in MB, as the judge reads it: floors of the scenario's own stand far from it. */
+const AVAILABLE = Number(/MemAvailable:\s+(\d+)/.exec(readFileSync("/proc/meminfo", "utf8"))[1]) / 1024
+const ABOVE = Math.round(AVAILABLE * 8)
+const at = (rel, ms, content = "x\n") => step((D) => { write(D, rel, content); utimesSync(join(D, rel), ms / 1000, ms / 1000) })
 const iso = (ms) => new Date(ms).toISOString()
 const write = (D, rel, v) => { const p = join(D, rel); mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, typeof v === "string" || Buffer.isBuffer(v) ? v : JSON.stringify(v)) }
 const step = (f) => ({ do: (D, k) => f(D, k) })
@@ -31,8 +42,10 @@ const said = (ms, pace = "repeat", more = {}) => ({ at: ago(ms), pace, ...more }
 
 // ── the watch, run ───────────────────────────────────────────────────────────────────────────────────────────────────
 const EVERY = ["--every", "0.2"]
-/** A run under one stand-in session in `dir`, with nothing above it. */
-const run = (dir = ".", args = EVERY, more = {}) => ({ args, in: dir, under: 1, person: true, record: {}, ...more })
+/** A run under a stand-in session in `dir`, with nothing above it. The runs of one folder in one scenario are under ONE
+ *  session (`kept`), so that what one said is not said again because its hearer is gone; `{ kept: false }`: a session of
+ *  its own, dead when the next run starts. */
+const run = (dir = ".", args = EVERY, more = {}) => ({ args, in: dir, under: 1, person: true, record: {}, kept: true, ...more })
 const person = (...args) => ({ args, person: true })
 
 // ── what is signalled, killed or run twice: a stand-in session that runs the watch behind itself ──────────────────────
@@ -48,7 +61,7 @@ rec() { printf '{"pid":%s,"procStart":"%s","sessionId":"%s","status":"idle","sta
 rec s
 n=0
 W() { n=$((n+1)); /bin/sh -c "$RUN" run "$O" "$n" "$@" & }
-till() { i=0; until eval "$1"; do i=$((i+1)); [ $i -gt 300 ] && { echo "never: $1" >> "$O/never"; return; }; sleep 0.02; done; }
+till() { i=0; until eval "$1"; do i=$((i+1)); [ $i -gt \${TILL:-300} ] && { echo "never: $1" >> "$O/never"; return; }; sleep 0.02; done; }
 pid() { till "[ -s $O/pid$1 ]"; cat "$O/pid$1"; }
 up() { till '[ -s .comm/watch/leader.state.json ]'; sleep 0.25; }
 ended() { till "[ -s $O/status$1 ]"; }
@@ -65,20 +78,24 @@ const OUTER = `S=$1 mode=$2; shift 2
   done
   if [ "$mode" = zombie ]; then "$S" -c "$INNER" claude "$@" & sleep 4; else "$S" -c "$INNER" claude "$@"; fi ) </dev/null >/dev/null 2>&1 &`
 const NODE = [process.execPath, join(PKG, "bin", "watch.mjs")]
-/** `actions`: shell text run by the stand-in session; `"$@"` is this side's watch, `$NODE` Node's. `want`: the status
- *  files that must be there before the step ends (a session killed writes no `done`). */
-const held = (actions, want = [], mode = "reaped") => step((D, { line, env }) => {
+/** `actions`: shell text run by the stand-in session; `"$@"` is this side's watch, `$NODE` Node's, `$P0` and `$T0` the
+ *  pid and start of the scenario's first session. `want`: the status files that must be there before the step ends (a
+ *  session killed writes no `done`). `long`: the step may take that many ms (a `who` that is late takes 8 s, twice). */
+const held = (actions, want = [], mode = "reaped", long = 15_000) => step((D, { line, env, pids, ticks }) => {
 	const O = join(D, ".h"), shell = join(dirname(D), "claude")
+	// what an earlier step of this kind left is compared too: set aside, not removed
+	if (existsSync(join(O, "done")) || existsSync(join(O, "status1"))) renameSync(O, join(D, `.h-${readdirSync(D).filter((n) => /^\.h-\d+$/.test(n)).length + 1}`))
 	removeAll(O)
 	mkdirSync(O, { recursive: true })
 	if (!existsSync(shell)) symlinkSync("/bin/sh", shell)
-	const r = spawnSync("/bin/sh", ["-c", OUTER, "sh", shell, mode, O, `NODE=${quote(NODE[0])}; NODEW=${quote(NODE[1])}\n${actions}`, ...line([])], { cwd: D, env: { ...env, INNER, RUN }, encoding: "utf8", timeout: 20_000 })
+	const names = `NODE=${quote(NODE[0])}; NODEW=${quote(NODE[1])}; P0=${pids[0] ?? ""}; T0=${ticks[0] ?? ""}; TILL=${long / 20}`
+	const r = spawnSync("/bin/sh", ["-c", OUTER, "sh", shell, mode, O, `${names}\n${actions}`, ...line([])], { cwd: D, env: { ...env, INNER, RUN }, encoding: "utf8", timeout: long + 5000 })
 	if (r.status !== 0) writeFileSync(join(O, "never"), `the harness: ${r.stderr}`)
 	const there = () => (want.length ? want.every((n) => existsSync(join(O, `status${n}`)) && readFileSync(join(O, `status${n}`), "utf8").endsWith("\n")) : existsSync(join(O, "done")))
-	for (let i = 0; i < 750 && !there(); i++) nap(20)
-	if (!there()) writeFileSync(join(O, "never"), "the step was not over after 15 s")
+	for (let i = 0; i < long / 20 && !there(); i++) nap(20)
+	if (!there()) writeFileSync(join(O, "never"), `the step was not over after ${long / 1000} s`)
 	nap(50)
-	for (let i = 1; i < 9; i++) rmSync(join(O, `pid${i}`), { force: true })
+	for (const f of readdirSync(O)) if (/^pid\d+$/.test(f)) rmSync(join(O, f), { force: true })
 })
 const LONG = `"$@" --every 30`
 
@@ -128,7 +145,8 @@ const SCENARIOS = [
 	watch("a note that is long and cut inside a sign", { note: `${"n".repeat(298)}\u{1F600}\u{1F600} \u0001 end` }, { steps: [run()] }),
 
 	// ── mail ──
-	watch("mail unread", { unreadMin: 10 }, { steps: [mail("a.json", 30 * MIN), run(), run(), run("app")] }),
+	watch("mail unread", { unreadMin: 10 }, { shows: [/ MAIL - [\s\S]* KEEP-ALIVE - /], steps: [mail("a.json", 30 * MIN), run(), run(), run("app")] }),
+	watch("mail said, and said again to a second session once the first is gone: two sessions", { unreadMin: 10 }, { shows: [/ MAIL - [\s\S]* MAIL - /], steps: [mail("a.json", 30 * MIN), run(".", EVERY, { kept: false }), run(".", EVERY, { kept: false })] }),
 	watch("mail just under its age", { unreadMin: 10 }, { steps: [mail("a.json", 10 * MIN - 8000), run()] }),
 	watch("mail just over its age", { unreadMin: 10 }, { steps: [mail("a.json", 10 * MIN + 100), run()] }),
 	watch("mail said lately, and long ago", { unreadMin: 10 }, { steps: [mail("a.json", 60 * MIN), state(() => ({ said: { "mail|a.json": said(30 * MIN - 8000) } })), run(), state(() => ({ said: { "mail|a.json": said(30 * MIN + 100) } })), run()] }),
@@ -136,7 +154,7 @@ const SCENARIOS = [
 	watch("a clock put back", { unreadMin: 10 }, { steps: [mail("a.json", 60 * MIN), state(() => ({ said: { "mail|a.json": { at: Date.now() + HOUR, pace: "never" } } })), run()] }),
 	watch("mail that says no time", { unreadMin: 10 }, { steps: [old(".comm/inbox/leader/torn.json", 20 * MIN, "{"), old(".comm/inbox/leader/nul.json", 21 * MIN, "null"), old(".comm/inbox/leader/zero.json", 22 * MIN, "0"), old(".comm/inbox/leader/ts.json", 23 * MIN, JSON.stringify({ ts: "not a time", from: 7 })), old(".comm/inbox/leader/list.json", 24 * MIN, "[]"), old(".comm/inbox/leader/note.txt", 99 * MIN), run()] }),
 	watch("mail whose names are odd", { unreadMin: 1 }, { steps: [mail("é sp \"q\" \u{1F600}.json", 5 * MIN, { from: "x y\u0001é\u{1F600}" }), mail(`${"l".repeat(200)}.json`, 4 * MIN, { from: "" }), step((D) => { const p = Buffer.concat([Buffer.from(join(D, ".comm/inbox/leader/")), Buffer.from([0xff, 0xfe]), Buffer.from(".json")]); writeFileSync(p, "{}"); utimesSync(p, 1_700_000_000, 1_700_000_000) }), run()] }),
-	watch("twelve mails, ten named", { unreadMin: 1 }, { steps: [step((D) => { const ts = iso(ago(5 * MIN)); for (let i = 0; i < 12; i++) write(D, `.comm/inbox/leader/m${String(11 - i).padStart(2, "0")}.json`, msg({ from: "web", ts: i < 6 ? ts : iso(ago((6 + i) * MIN)) })) }), run(), run(), run()] }),
+	watch("twelve mails, ten named", { unreadMin: 1 }, { shows: [/\+9 more: [\s\S]* 2 more at the next start[\s\S]*\+1 more: [\s\S]* KEEP-ALIVE - /], steps: [step((D) => { const ts = iso(ago(5 * MIN)); for (let i = 0; i < 12; i++) write(D, `.comm/inbox/leader/m${String(11 - i).padStart(2, "0")}.json`, msg({ from: "web", ts: i < 6 ? ts : iso(ago((6 + i) * MIN)) })) }), run(), run(), run()] }),
 	watch("a mail that is a folder or a link", { unreadMin: 1 }, { files: { ".comm/inbox/leader/d.json": { dir: true }, ".comm/inbox/leader/l.json": { link: "gone" } }, steps: [run()] }),
 	watch("a box that cannot be read", { unreadMin: 10, memoryMb: 1e9 }, { files: { ".comm/inbox/leader": { dir: true } }, steps: [step((D) => chmodSync(join(D, ".comm/inbox/leader"), 0)), run(), run(), step((D) => chmodSync(join(D, ".comm/inbox/leader"), 0o755))] }),
 	watch("a box that is a link to nothing", { unreadMin: 10 }, { files: { ".comm/inbox/leader": { link: "gone/where" } }, steps: [run(), run()] }),
@@ -146,10 +164,12 @@ const SCENARIOS = [
 	watch("a mail file that cannot be opened", { unreadMin: 1 }, { files: { ".comm/inbox/leader/m.json": { mode: 0, content: "{}" } }, steps: [step((D) => utimesSync(join(D, ".comm/inbox/leader/m.json"), 1_700_000_000, 1_700_000_000)), run()] }),
 
 	// ── letters ──
-	letters("a letter, said once", { steps: [old("ex/in/a.md", 30 * MIN), run(), run()] }),
-	letters("letters young, old and new to the watch", { steps: [old("ex/in/young.md", 10 * MIN - 8000), old("ex/in/ripe.md", 11 * MIN), old("ex/in/ancient.md", 25 * HOUR), old("ex/in/.dot", 30 * MIN), step((D) => mkdirSync(join(D, "ex/in/sub"), { recursive: true })), step((D) => execFileSync("mkfifo", [join(D, "ex/in/pipe")])), run(), run()] }),
+	letters("a letter, said once", { shows: [/ LETTER - [\s\S]* KEEP-ALIVE - /], steps: [at("ex/in/a.md", WHEN), run(), run()] }),
+	use("a cause says since when, and until when, to the minute", { watch: { unreadMin: 10, letters: ["ex/in"] }, steps: [at("ex/in/a.md", WHEN), run(), reading({ five_hour: { pct: 95, resets_at: LATER / 1000 } }), run()] }),
+	letters("letters young, old and new to the watch", { steps: [old("ex/in/young.md", 10 * MIN - 8000), old("ex/in/ripe.md", 11 * MIN), old("ex/in/evening.md", 5 * HOUR), old("ex/in/ancient.md", 25 * HOUR), old("ex/in/.dot", 30 * MIN), step((D) => mkdirSync(join(D, "ex/in/sub"), { recursive: true })), step((D) => execFileSync("mkfifo", [join(D, "ex/in/pipe")])), run(), run()] }),
 	letters("a floor in the future, and one kept", { steps: [old("ex/in/ancient.md", 25 * HOUR), state((D) => ({ floors: { [join(D, "ex/in")]: Date.now() + HOUR } })), run(), state((D) => ({ floors: { [join(D, "ex/in")]: ago(48 * HOUR), other: "x" } })), run()] }),
 	letters("letters answered, each way of saying it", { steps: [...["a", "b", "c", "d", "e", "f", "g", "h", "i"].map((n, i) => old(`ex/in/${n}.md`, (60 - i) * MIN)), reply("1.md", "Answers: a.md"), reply("2.md", "**Answers:** `b.md`, c.md"), reply("3.md", "Answers:d.md   "), reply("4.md", "title: x\r\nAnswers:\te.md\r"), old("ex/out/5.md", MIN, "x\n---\nAnswers: f.md\n---\n"), old("ex/out/6.md", MIN, "---\nAnswers: g.md\n"), reply("7.md", "Answers: h.md", 90 * MIN), reply(".8.md", "Answers: i.md"), run()] }),
+	letters("letters answered, past two hundred replies", { shows: [/ LETTER - letter a\.md /], steps: [old("ex/in/a.md", 30 * MIN), old("ex/in/b.md", 29 * MIN), step((D) => { for (let i = 0; i < 205; i++) aged(D, `ex/out/r${i}.md`, 20 * MIN - i * 1000, i === 199 ? "---\nAnswers: b.md\n---\n" : i === 200 ? "---\nAnswers: a.md\n---\n" : "x\n") }), run()] }),
 	letters("a header read by its odd forms", { steps: [...["a", "b", "c", "d", "e", "f"].map((n, i) => old(`ex/in/${n}.md`, (60 - i) * MIN)), old("ex/out/1.md", MIN, "---\r\nAnswers:\r\na.md\r\n---"), old("ex/out/2.md", MIN, "---\nanswers: b.md\n Answers: c.md\n**Answers: d.md\nAnswers:** e.md\n---\n"), old("ex/out/3.md", MIN, `---\n${"x".repeat(5000)}\nAnswers: f.md\n---\n`), run()] }),
 	letters("a folder whose other side cannot answer", { watch: { letters: ["ex/box", "ex/in"] }, steps: [old("ex/box/a.md", 30 * MIN), old("ex/in/b.md", 31 * MIN), put("ex/out", "a file"), run()] }),
 	letters("a folder from the root of the system, and the project's own", { watch: { letters: ["ex/out", "."] }, steps: [old("ex/out/a.md", 30 * MIN), step((D) => { for (const f of ["R.md"]) aged(D, f, 40 * MIN) }), run()] }),
@@ -170,10 +190,10 @@ const SCENARIOS = [
 	watch("a task to the minute", { tasks: "T.tsv" }, { steps: [put("T.tsv", () => { const s = (ms) => iso(ms).slice(0, 16).replace("T", " "); return `${s(Date.now())}\tnow\ta\n${s(Date.now() + 2 * MIN)}\tsoon\ta\n` }), run()] }),
 	watch("a tasks file that is not there", { tasks: "no/T.tsv" }, { steps: [run(), run()] }),
 	watch("a tasks file that is a folder", { tasks: "app" }, { steps: [run()] }),
-	watch("more tasks than a line names", { tasks: "T.tsv" }, { files: { "T.tsv": Array.from({ length: 23 }, (_, i) => `2026-01-${String(i + 1).padStart(2, "0")} 00:00\ttask number ${i} ${"y".repeat(60)}\ta`).join("\n") }, steps: [run(), run(), run(), run()] }),
+	watch("more tasks than a line names", { tasks: "T.tsv" }, { shows: [/13 more at the next start[\s\S]* 3 more at the next start[\s\S]*\+2 more: [\s\S]* KEEP-ALIVE - /], files: { "T.tsv": Array.from({ length: 23 }, (_, i) => `2026-01-${String(i + 1).padStart(2, "0")} 00:00\ttask number ${i} ${"y".repeat(60)}\ta`).join("\n") }, steps: [run(), run(), run(), run()] }),
 
 	// ── the agents ──
-	stuck("an agent on a dialog", { sessions: [{ in: "web", record: dialog(30 * MIN) }, { in: "app", record: busy }], steps: [run(), run(), run("app")] }),
+	stuck("an agent on a dialog", { shows: [/ DIALOG - [\s\S]* KEEP-ALIVE - /], sessions: [{ in: "web", record: dialog(30 * MIN) }, { in: "app", record: busy }], steps: [run(), run(), run("app")] }),
 	stuck("a dialog just under and just over", { sessions: [{ in: "web", record: dialog(10 * MIN - 8000) }, { in: "db", record: dialog(10 * MIN + 100) }], steps: [run()] }),
 	stuck("a dialog, and who has asked", { sessions: [{ in: "web", record: dialog(30 * MIN) }, { in: "db", record: dialog(20 * MIN) }], steps: [ask("web", "leader", 40 * MIN), ask("web", "app", 50 * MIN), ask("web", "ghost", 60 * MIN), ask("db", "web", 20 * MIN), run(), run("app")] }),
 	stuck("a dialog watched by who leads nobody", { sessions: [{ in: "app", record: dialog(30 * MIN) }], steps: [run("web"), ask("app", "web", 40 * MIN), run("web")] }),
@@ -184,6 +204,8 @@ const SCENARIOS = [
 	stuck("an agent not running", { steps: [ask("web", "leader", 40 * MIN), ask("web", "app", 30 * MIN), run(), state(() => ({ pass: ago(MIN), unseen: unseen("web", "norun", 3 * MIN + 100) })), run(), run(), ask("web", "db", MIN), run(), run()] }),
 	stuck("not running, and a start since it was seen", { steps: [ask("web", "leader", 40 * MIN), startRow("web", 2 * MIN), state(() => ({ pass: ago(MIN), unseen: unseen("web", "norun", 4 * MIN) })), run(), startRow("web", 10 * MIN), state(() => ({ pass: ago(MIN), unseen: unseen("web", "norun", 4 * MIN) })), run()] }),
 	stuck("not running, said before a start", { steps: [ask("web", "leader", 400 * MIN), state((D) => ({ pass: ago(MIN), unseen: unseen("web", "norun", 4 * MIN), said: { [`norun|web|${Date.parse(readFileSync(join(D, ".comm/asked/web/leader"), "utf8"))}`]: said(20 * MIN, "never") } })), startRow("web", 30 * MIN), run(), startRow("web", 10 * MIN), run()] }),
+	// seen off a minute: no cause yet, and what was said of it is still true - no `goneSince` is put on it
+	stuck("not running, said before a start and seen a minute ago", { steps: [ask("web", "leader", 40 * MIN), state((D) => ({ pass: ago(MIN), unseen: unseen("web", "norun", MIN), said: { [`norun|web|${Date.parse(readFileSync(join(D, ".comm/asked/web/leader"), "utf8"))}`]: said(20 * MIN, "never") } })), run()] }),
 	stuck("not running, said with no start known", { steps: [ask("web", "leader", 40 * HOUR), ...[12 * HOUR - 8000, 12 * HOUR + 100].flatMap((age) => [state((D) => ({ pass: ago(MIN), unseen: unseen("web", "norun", 4 * MIN), said: { [`norun|web|${Date.parse(readFileSync(join(D, ".comm/asked/web/leader"), "utf8"))}`]: said(age, "never") } })), run()])] }),
 	stuck("start rows that cannot be used", { steps: [ask("web", "leader", 40 * MIN), put(".comm/handoff/web.log", () => [`{"at":"${iso(ago(MIN))}","event":"start"}`, "x".repeat(17_000), "not json", "null", `{"event":"start"}`, `{"at":"${iso(Date.now() + HOUR)}","event":"start"}`, `{"at":"${iso(ago(30 * MIN))}","event":"stop"}`].join("\n")), state(() => ({ pass: ago(MIN), unseen: unseen("web", "norun", 4 * MIN) })), run(), step((D) => { rmSync(join(D, ".comm/handoff/web.log")); mkdirSync(join(D, ".comm/handoff/web.log")) }), state(() => ({ pass: ago(MIN), unseen: unseen("web", "norun", 4 * MIN) })), run()] }),
 	stuck("seen running, what was said of its death goes", { sessions: [{ in: "web", record: idle }], steps: [state(() => ({ said: { "norun|web|5": said(MIN, "never"), "norun|web|": said(MIN, "never"), "norun|webx|5": said(MIN, "never") } })), run()] }),
@@ -199,7 +221,7 @@ const SCENARIOS = [
 	stuck("two turns of one agent", { sessions: [{ in: "web", record: dialog(30 * MIN) }, { in: "web", record: busy }, { in: "db", record: idle }, { in: "db", record: dialog(25 * MIN) }, { in: "app", record: record({ status: "shell" }) }], steps: [run()] }),
 
 	// ── the plan's use ──
-	use("the plan over its threshold", { steps: [reading(() => ({ five_hour: { pct: 85.5, resets_at: SOON() }, seven_day: { pct: 89.9, resets_at: SOON() } })), run(), run(), reading(() => ({ five_hour: { pct: 99, resets_at: SOON() + 7 }, seven_day: { pct: 90 } })), run(), run()] }),
+	use("the plan over its threshold", { shows: [/USAGE - the session [\s\S]* KEEP-ALIVE - [\s\S]*USAGE - the week [\s\S]* KEEP-ALIVE - /], steps: [reading(() => ({ five_hour: { pct: 85.5, resets_at: SOON() }, seven_day: { pct: 89.9, resets_at: SOON() } })), run(), run(), reading(() => ({ five_hour: { pct: 99, resets_at: SOON() + 7 }, seven_day: { pct: 90 } })), run(), run()] }),
 	use("a window reset", { steps: [state(() => ({ over: { session: { resets_at: Math.floor(Date.now() / 1000) - 5, pct: 91.4, T: 80 }, week: { resets_at: SOON(), pct: 95, T: "x" } } })), reading(() => ({ five_hour: { pct: 2, resets_at: SOON() + 18000 }, seven_day: { pct: 95, resets_at: SOON() + 400 } })), run(), run()] }),
 	use("a window that moved, by little and by much", { steps: [state(() => ({ over: { session: { resets_at: SOON(), pct: 91, T: 80 }, week: { resets_at: SOON(), pct: 91, T: 90 } } })), reading(() => ({ five_hour: { pct: 91, resets_at: SOON() + 290 }, seven_day: { pct: 91, resets_at: SOON() + 310 } })), run()] }),
 	use("windows with no reset", { steps: [reading({ five_hour: { pct: 95 }, seven_day: { pct: 95, resets_at: null } }), run(), run(), reading(() => ({ five_hour: { pct: 95, resets_at: "x" }, seven_day: { pct: 95, resets_at: 1 } })), state({}), run(), reading({ five_hour: { pct: 95, resets_at: "99999999999" }, seven_day: { pct: "95" } }), state({}), run(), reading({ five_hour: { pct: 95, resets_at: 1e300 }, seven_day: 5 }), state({}), run()] }),
@@ -213,7 +235,7 @@ const SCENARIOS = [
 		use(`a usage reading ${name}`, { steps: [...(text === null ? [] : [put(USAGE, () => (typeof text === "function" ? text() : text))]), run()] })),
 
 	// ── memory ──
-	watch("memory under its floor", { memoryMb: 1e9 }, { steps: [run(), run(), run("app")] }),
+	watch("memory under its floor", { memoryMb: ABOVE }, { shows: [/ MEMORY - \d+ MB available on this machine, the floor is [\s\S]* KEEP-ALIVE - /], steps: [run(), run(), run("app")] }),
 	watch("memory over its floor", { memoryMb: 1 }, { steps: [run()] }),
 
 	// ── all at once ──
@@ -245,7 +267,7 @@ const SCENARIOS = [
 	// ── signals, deaths, a second watch ──
 	watch("stopped while it sleeps", { keepAliveS: 60 }, { steps: [held(`W ${LONG}\nup\nkill -TERM $(pid 1)\nended 1`), held(`W ${LONG}\nup\nkill -INT $(pid 1)\nended 1`), held(`W ${LONG}\nup\nkill -HUP $(pid 1)\nended 1`)] }),
 	watch("two signals at once", { keepAliveS: 60 }, { steps: [held(`W ${LONG}\nup\nP=$(pid 1)\nkill -STOP $P\nkill -INT $P\nkill -TERM $P\nkill -CONT $P\nended 1`)] }),
-	watch("a second watch is refused, a killed one is taken over", { keepAliveS: 60 }, { steps: [held(`W ${LONG}\nup\nW ${LONG}\nended 2\nkill -9 $(pid 1)\nended 1\nW ${LONG}\nsleep 0.6\nkill -TERM $(pid 3)\nended 3`)] }),
+	watch("a second watch is refused, a killed one is taken over", { keepAliveS: 60 }, { steps: [held(`W ${LONG}\nup\nW ${LONG}\nended 2\ngrep -c "already has a watch: pid $(cat $O/pid1) " $O/err2 > $O/named\nkill -9 $(pid 1)\nended 1\nW ${LONG}\nsleep 0.6\nkill -TERM $(pid 3)\nended 3`)] }),
 	watch("the session above dies", { keepAliveS: 60 }, { steps: [held(`W "$@" --every 0.1\nup\nkill -9 $$`, [1])] }),
 	watch("the session above is a zombie", { keepAliveS: 60 }, { steps: [held(`W "$@" --every 0.1\nup\nkill -9 $$`, [1], "zombie")] }),
 	watch("the session above dies with a cause to say", { keepAliveS: 60, unreadMin: 10 }, { steps: [held(`W "$@" --every 0.1\nup\nP=$(pid 1)\nkill -STOP $P\nmkdir -p .comm/inbox/leader\nprintf '{"from":"web","ts":"2026-01-01T00:00:00Z"}' > .comm/inbox/leader/a.json\n/bin/sh -c "sleep 0.3; kill -CONT $P" &\nkill -9 $$`, [1])] }),
@@ -257,6 +279,46 @@ const SCENARIOS = [
 	// ── one project, both programs ──
 	watch("each reads what the other kept", { unreadMin: 10, memoryMb: 1e9, tasks: "T.tsv", letters: ["ex/in"], stuckMin: 5 }, { files: { "T.tsv": "2026-01-02 03:04\ta task\tsrc\n", "ex/in/.k": "" }, steps: [old("ex/in/a.md", 30 * MIN), ask("web", "leader", 40 * MIN), state(() => ({ said: { memory: said(MIN) } })), held(`W "$@" --every 0.2\nended 1\nprintf '2026-01-03 03:04\\tanother\\tsrc\\n' >> T.tsv\nW "$NODE" "$NODEW" --every 0.2\nended 2\nmkdir -p .comm/inbox/leader\nprintf '{"from":"web","ts":"2026-01-01T00:00:00Z"}' > .comm/inbox/leader/a.json\nW "$@" --every 0.2\nended 3\nW "$NODE" "$NODEW" --every 0.2\nended 4`)] }),
 	watch("the first kept by Node, then read", { unreadMin: 10, memoryMb: 1e9 }, { steps: [mail("a.json", 30 * MIN), held(`W "$NODE" "$NODEW" --every 0.2\nended 1\nW "$@" --every 0.2\nended 2`)] }),
+
+	// ── a `who` that is held, late or too long ──
+	stuck("who held by a record that is a FIFO, at the start", { shows: [/who is asking could not be read: .*ETIMEDOUT/], sessions: [{ in: "web", record: idle }], steps: [step((D, { H, pids }) => { const p = join(H, `.claude/sessions/${pids[0]}.json`); rmSync(p); execFileSync("mkfifo", [p]) }), run()] }),
+	stuck("who held by a record that is a FIFO, while the watch runs", { shows: [/UNREADABLE - who: [^\n]*ETIMEDOUT/], watch: { keepAliveS: 60 }, sessions: [{ in: "web", record: idle }], steps: [held(`W "$@" --every 0.1\nup\nR="$HOME/.claude/sessions/$P0.json"\nmkfifo .h/f; mv .h/f "$R"\nended 1\nrm "$R"`, [], "reaped", 30_000)] }),
+	// the first `who` is let go after its 8 s, with a record that says a dialog: what it answers then is nobody's
+	stuck("who answers late, and what it answers late is thrown away", { shows: [/KEEP-ALIVE - /], watch: { keepAliveS: 13 }, sessions: [{ in: "web", record: idle }], steps: [held(`W "$@" --every 3\nup\nR="$HOME/.claude/sessions/$P0.json"; cp "$R" .h/rec\nmkfifo .h/f; ln .h/f .h/late; mv .h/f "$R"\nsleep 12.5\ncp .h/rec "$R.new"; mv "$R.new" "$R"\nprintf '{"pid":%s,"procStart":"%s","sessionId":"s","status":"waiting","waitingFor":"x","statusUpdatedAt":1000000000000}' $P0 $T0 > .h/late & L=$!\nsleep 0.5; kill $L 2>/dev/null; rm .h/late\nended 1\nrm .h/rec`, [], "reaped", 30_000)] }),
+	stuck("who answers past its 1 MiB, at the start", { shows: [/who is asking could not be read: .*ENOBUFS/], sessions: [{ in: "web", record: record({ status: "x".repeat(1_100_000) }) }], steps: [run()] }),
+	stuck("who answers past its 1 MiB while the watch runs", { shows: [/UNREADABLE - who: [^\n]*ENOBUFS/], watch: { keepAliveS: 60 }, sessions: [{ in: "web", record: idle }], steps: [held(`W "$@" --every 0.1\nup\nR="$HOME/.claude/sessions/$P0.json"\n{ printf '{"pid":%s,"procStart":"%s","sessionId":"s","status":"' $P0 $T0; head -c 1100000 /dev/zero | tr '\\0' x; printf '"}'; } > .h/big; mv .h/big "$R"\nended 1\nrm "$R"`)] }),
+
+	// ── the branches of a watch that lasts ──
+	watch("a source that fails, is read, then fails again: one failure each time", { unreadMin: 10, keepAliveS: 3.5 }, { shows: [/KEEP-ALIVE - /], files: { ".comm/inbox/leader": "x" }, steps: [held(`B=.comm/inbox/leader\nW "$@" --every 1\nup\nrm $B; mkdir $B\nsleep 1\nrmdir $B; echo x > $B\nsleep 1\nrm $B; mkdir $B\nended 1`)] }),
+	watch("a fault held whose half hour ends while the watch lives", { unreadMin: 10, keepAliveS: 4 }, { shows: [/UNREADABLE - inbox: /], files: { ".comm/inbox/leader": "x" }, steps: [state(() => ({ said: { "fault|inbox|ENOTDIR": said(30 * MIN - 1500) } })), run(".", ["--every", "0.1"])] }),
+	watch("the time of the last pass is written again after a minute", { memoryMb: 1 }, { steps: [held(`mkdir -p .comm/watch\nP=$(( $(date +%s) - 61 ))000\nprintf '{"said":{},"over":{},"floors":{},"unseen":{},"pass":%s,"heard":{"pid":%s,"start":%s,"boot":"%s","id":"s"}}' $P $$ "$tick" "$(cat /proc/sys/kernel/random/boot_id)" > .comm/watch/leader.state.json\nW "$@" --every 0.2\nended 1\nN=$(grep -o '"pass":[0-9]*' .comm/watch/leader.state.json | cut -d: -f2)\nif [ $(( N - P )) -gt 30000 ]; then echo new; else echo old; fi > "$O/pass"`)] }),
+	watch("a pace of thirty seconds makes one pass in the first seconds", { unreadMin: 10, keepAliveS: 60 }, { shows: [/STOPPED - a signal, SIGTERM/], files: { ".comm/inbox/leader": "x" }, steps: [held(`W ${LONG}\nup\nsleep 1\nkill -TERM $(pid 1)\nended 1`)] }),
+	stuck("the session above dies while a pass is held, with a cause to say", { shows: [/SESSION GONE - /], watch: { keepAliveS: 60 }, config: cfg({ stuckMin: 10, keepAliveS: 60 }, { usage: { session: 80 } }), sessions: [{ in: "web", record: idle }], steps: [reading({ five_hour: { pct: 10 } }), held(`W "$@" --every 0.2\nup\nR="$HOME/.claude/sessions/$P0.json"; cp "$R" .h/rec\nmkfifo .h/f; mv .h/f "$R"\nsleep 0.7\nprintf '{"v":1,"at":%s,"five_hour":{"pct":95}}' $(date +%s)000 > .run/claude-comm/usage.json\n/bin/sh -c 'sleep 0.5; timeout 5 /bin/sh -c "cat .h/rec > $0"' "$R" &\nkill -9 $$`, [1])] }),
+
+	// ── stderr that cannot be written ──
+	watch("stderr that cannot be written loses no cause", { memoryMb: ABOVE }, { shows: [/ MEMORY - /], steps: [held(`mkdir -p .comm/watch\nprintf '{' > .comm/watch/leader.state.json\nW /bin/sh -c 'exec "$@" 2>/dev/full' sh "$@" --every 0.2\nended 1`), held(`rm .comm/watch/leader.state.json; mkdir .comm/watch/leader.state.json\nW /bin/sh -c 'exec "$@" 2>/dev/full' sh "$@" --every 0.2\nended 1`), numbered()] }),
+
+	// ── the properties of test/attack.mjs's arms that the scenarios above did not hold (p8/arms/P6.tsv) ──
+	// A162
+	watch("a call refused under a session does nothing", { unreadMin: 10 }, { shows: [/nothing was done[\s\S]* MAIL - /], steps: [mail("a.json", 30 * MIN), run(".", ["--nope"]), run(".", ["--every", "0"]), run()] }),
+	// A171
+	letters("a letter written again is said again, and answers are read both ways", { shows: [/ LETTER - [\s\S]* LETTER - [\s\S]*KEEP-ALIVE - /], watch: { letters: ["ex/in", "ex/out"] }, steps: [at("ex/in/a.md", WHEN), at("ex/out/b.md", WHEN + MIN), at("ex/out/q.md", WHEN - HOUR), at("ex/in/r.md", WHEN, "---\nAnswers: q.md\n---\n"), run(), at("ex/in/a.md", WHEN + 2 * MIN), run(), run()] }),
+	// A172
+	watch("tasks of the leader beside a memory floor: another agent hears the memory alone", { tasks: "T.tsv", memoryMb: ABOVE }, { shows: [/ TASK - [\s\S]*3 more at the next start[\s\S]* MEMORY - /], files: { "T.tsv": Array.from({ length: 12 }, (_, i) => `2026-01-${String(i + 1).padStart(2, "0")} 00:00\tdo ${i} before 2026-12-31 23:59\ta`).join("\n") }, steps: [run(), run("app")] }),
+	// A173
+	stuck("agents at rest say nothing, and then one of them is on a dialog", { shows: [/KEEP-ALIVE - [\s\S]*DIALOG - 'web'/], sessions: [{ in: "web", record: idle }, { in: "db", record: record({ status: "shell", statusUpdatedAt: 1_000_000_000_000 }) }], steps: [ask("web", "leader", 40 * MIN), ask("db", "leader", 40 * MIN), run(), step((D, { H, pids, ticks }) => dialog(30 * MIN)(H, pids[0], ticks[0])), run()] }),
+	// A175
+	watch("an item's fault and a source's, both said half an hour ago: the item's is still held", { unreadMin: 10, letters: ["ex/gone"] }, { shows: [/UNREADABLE - inbox: [\s\S]*\[not read: letters ex\/gone \(ENOENT\)\]/], files: { ".comm/inbox/leader": "x" }, steps: [state(() => ({ said: { "fault|inbox|ENOTDIR": said(31 * MIN), "fault|letters ex/gone|ENOENT": said(31 * MIN, "slow") } })), run()] }),
+	// A178
+	watch("a config made anew while it runs is read at the next pass", { keepAliveS: 60 }, { shows: [/ MEMORY - [^\n]* - the new note/], steps: [held(`W "$@" --every 0.1\nup\nprintf '{"leader":"leader","agents":{"leader":"."},"watch":{"memoryMb":${ABOVE},"note":"the new note"}}' > .comm/new; mv .comm/new .comm/config.json\nended 1`)] }),
+	// A181
+	watch("the state is written when it changes, not at each pass", { memoryMb: 1, keepAliveS: 1.5 }, { shows: [/KEEP-ALIVE - /], steps: [held(`W "$@" --every 0.1\nup\nA=$(stat -c %y .comm/watch/leader.state.json)\nsleep 0.6\nif [ "$A" = "$(stat -c %y .comm/watch/leader.state.json)" ]; then echo same; else echo written; fi > "$O/writes"\nended 1`)] }),
+	// A182
+	stuck("a turn that cannot be read beside mail: the fault first", { shows: [/UNREADABLE - turn of 'web'[\s\S]*MAIL from web/], watch: { unreadMin: 10 }, sessions: [{ in: "web", record: torn }], steps: [ask("web", "leader", 40 * MIN), mail("a.json", 30 * MIN), state(() => ({ pass: ago(MIN), unseen: unseen("web", "turn", 4 * MIN) })), run()] }),
+	// A185
+	use("a threshold moved within one window is said again", { shows: [/threshold is 80 [\s\S]*threshold is 84 [\s\S]*KEEP-ALIVE - /], steps: [reading({ five_hour: { pct: 85, resets_at: LATER / 1000 } }), run(), put(".comm/config.json", cfg({}, { usage: { session: 84 } })), run(), put(".comm/config.json", cfg({}, { usage: { session: 99 } })), run()] }),
+	// A186
+	watch("what was said to a session that still lives is not said again", { unreadMin: 10 }, { shows: [/KEEP-ALIVE - /], sessions: [{ in: "app", record: idle }], steps: [mail("a.json", 60 * MIN), state((D, { pids, ticks, boot }) => ({ said: { "mail|a.json": said(MIN, "never") }, heard: { pid: pids[0], start: Number(ticks[0]), boot, id: "s" } })), run()] }),
 
 	// ── the exports a boot reads, by probe ──
 	...(() => {
@@ -292,10 +354,12 @@ function smooth(t) {
 	const order = [...new Set((t.match(STAMP) ?? []).filter(near).map(ms))].sort((a, b) => a - b)
 	return t.replace(STAMP, (v) => (near(v) ? `<R${order.indexOf(ms(v)) + 1}>` : v))
 		.replace(/^(\d\d:\d\d:\d\d) /gm, "<NOW> ")
-		.replace(/(since|resets at) \d\d:\d\d/g, "$1 <HM>")
+		.replace(/(since|resets at) (\d\d:\d\d)/g, (all, word, hour) => (KNOWN_HOURS.has(hour) ? all : `${word} <HM>`))
 		.replace(/"pid":\d+/g, '"pid":<pid>').replace(/\bpid \d+/g, "pid <pid>")
 		.replace(/"start":\d+/g, '"start":<tick>')
-		.replace(/available \d+ MB|\d+ MB available/g, "N MB available")
+		.replace(/\b(\d+) MB available/g, (all, mb) => (Math.abs(Number(mb) - AVAILABLE) < AVAILABLE / 2 ? "N MB available" : all))
+		// Node says its own path where the program, which starts no `node` to ask `who`, says the word
+		.replace(/spawnSync [^ "]*\/node(?=[ "\\])/g, "spawnSync node")
 		.replace(/("boot":")[0-9a-f-]{36}"/g, '$1<boot>"')
 		.replace(/\.tmp-(n\d+-)?\d+/g, (v) => (v.includes("n") ? `.tmp-<${v.split("-").pop()}>` : ".tmp-<pid>"))
 		// the named differences: a file that is not JSON is said with its place, not in V8's words; a lock's error is its code
@@ -353,13 +417,89 @@ function mixed(rnd) {
 		for (const [a, , ms] of norun) if (at[a]) said[`norun|${a}|${at[a]}`] = { at: ago(ms), pace: "never" }
 		write(D, `.comm/watch/${who}.state.json`, { said, over: Object.fromEntries(Object.entries(over).map(([k, o]) => [k, { resets_at: Math.floor(Date.now() / 1000) + o.resets, pct: o.pct, T: o.T }])), floors: {}, unseen: Object.fromEntries(seenFirst.map(([a, what, ms]) => [a, { what, since: ago(ms) }])), pass: pass === null ? null : ago(pass), heard })
 	})
-	return watch("mix", {}, { config: c, sessions, steps: [setup, run(who === "leader" ? "." : who), run(who === "leader" ? "." : who)] })
+	// both runs under one session; a share under two, the first gone, as a relay by a new process is
+	const how = { kept: !maybe(0.15) }, dir = who === "leader" ? "." : who
+	return watch("mix", {}, { config: c, sessions, steps: [setup, run(dir, EVERY, how), run(dir, EVERY, how)] })
 }
 
 // ── a pass that is held ──────────────────────────────────────────────────────────────────────────────────────────────
 // The tasks file is a FIFO nobody writes: the pass never ends. Node's watch cannot be stopped there (its handlers wait
 // for the pass); the program ends all the same, says so and releases its lock. Played with the program alone.
+/** A check plays the program alone: `sc`'s steps, its files read back, and the said of each step. */
+const alone = (bin, k, sc, env = {}) => {
+	const r = play(k, sc, { cmd: [bin, "watch"], env: { TOOLBOX_BIN: join(PKG, "bin"), ...env } })
+	const said = (kind) => r.out.filter((p) => p.kind === kind).map((p) => Buffer.from(p.body, "latin1").toString("utf8"))
+	return { exit: said("exit"), stdout: said("stdout"), stderr: said("stderr"), left: new Map(r.files.map((f) => [f.name, f.body.slice(f.body.indexOf("\n") + 1)])) }
+}
+const CANNOT = /cannot block signals here/
+
 const CHECKS = [{
+	// Node has no `env` to ask: it hears a signal by itself. The stand-in ends the loop at its 20th start.
+	name: "an env that ends well and blocks nothing is tried once, said, and the watch goes on",
+	control: 'env x true; exec "$REAL" "$@"',
+	play: (bin, k) => {
+		const env = { mode: 0o755, content: '#!/bin/sh\necho x >> "${0%/*}/log"\n[ $(wc -l < "${0%/*}/log") -le 20 ] || exit 9\nshift\nexec "$@"\n' }
+		const r = alone(bin, k, watch("an env that blocks nothing", {}, { env: { PATH: "$D/.bin:/usr/bin:/bin" }, files: { ".bin/env": env }, steps: [run()] }))
+		const faults = [], starts = (r.left.get(".bin/log") ?? "").split("\n").length - 1
+		if (starts !== 1) faults.push(`${starts} starts of env, 1 wanted`)
+		if (r.exit[0] !== "3" || !/ KEEP-ALIVE - /.test(r.stdout[0] ?? "")) faults.push(`exit ${r.exit[0]}, ${JSON.stringify(r.stdout[0])}: the watch did not go on to its end`)
+		if (!CANNOT.test(r.stderr[0] ?? "")) faults.push(`nothing said of it: ${JSON.stringify(r.stderr[0])}`)
+		return faults
+	},
+}, {
+	// `env` would read the path as a variable and start the machine's own `watch`
+	name: "a program under a folder whose name holds = says it cannot block, and watches",
+	control: '"$REAL" "$@" >/dev/null; exit $?',
+	play: (bin, k) => {
+		const odd = join(k.T, "a=b"), copy = join(odd, "toolbox")
+		mkdirSync(odd, { recursive: true })
+		copyFileSync(bin, copy)
+		chmodSync(copy, 0o755)
+		const r = alone(copy, k, watch("a program under a = folder", {}, { steps: [run()] }))
+		const faults = []
+		if (r.exit[0] !== "3" || !/ KEEP-ALIVE - /.test(r.stdout[0] ?? "")) faults.push(`exit ${r.exit[0]}, ${JSON.stringify(r.stdout[0])}, ${JSON.stringify((r.stderr[0] ?? "").slice(0, 120))}`)
+		if (!CANNOT.test(r.stderr[0] ?? "")) faults.push(`nothing said of it: ${JSON.stringify(r.stderr[0])}`)
+		return faults
+	},
+}, {
+	// A177
+	name: "two watches started at once: one runs, the other is refused",
+	control: '"$REAL" "$@"; exit 0',
+	play: (bin, k) => {
+		const r = alone(bin, k, watch("two at once", { keepAliveS: 60 }, { steps: [held(`W ${LONG}\nW ${LONG}\nsleep 1\ncat "$O"/status* > "$O/early" 2>/dev/null\nfor n in 1 2; do [ -s "$O/status$n" ] || kill -TERM $(pid $n); done\nended 1\nended 2`)] }))
+		const faults = [], ends = [r.left.get(".h/status1"), r.left.get(".h/status2")].sort()
+		if (r.left.get(".h/early") !== "2\n") faults.push(`ended within a second: ${JSON.stringify(r.left.get(".h/early"))}, one refusal wanted`)
+		if (String(ends) !== "143\n,2\n") faults.push(`exits ${JSON.stringify(ends)}, 2 and 143 wanted`)
+		for (const name of [".comm/watch/leader.json", ".comm/watch/leader.json.taking"]) if (r.left.has(name)) faults.push(`${name} is left`)
+		return faults
+	},
+}, {
+	// A NAMED difference: Node's handler waits for the pass in hand, which then says its cause, marks it and exits 0. The
+	// mail is written after the TERM, so any pass that finds it began after the watch was told to stop. Twelve times: the
+	// signals are read every 200 ms and a pass comes every 50.
+	name: "a watch told to stop marks nothing",
+	control: '"$REAL" "$@"; exit 0',
+	play: (bin, k) => {
+		const times = 12, body = `for i in ${Array.from({ length: times }, (_, i) => i + 1).join(" ")}; do
+rm -f .comm/watch/leader.state.json .comm/inbox/leader/a.json
+W "$@" --every 0.05
+up
+kill -TERM $(pid $i)
+printf '{"from":"web","ts":"2026-01-01T00:00:00Z"}' > .comm/inbox/leader/.a; mv .comm/inbox/leader/.a .comm/inbox/leader/a.json
+ended $i
+grep -q 'mail|' .comm/watch/leader.state.json 2>/dev/null && echo $i >> "$O/marked"
+done`
+		const r = alone(bin, k, watch("told to stop", { unreadMin: 10, keepAliveS: 60 }, { files: { ".comm/inbox/leader/.k": "" }, steps: [held(body, [], "reaped", 40_000)] }))
+		const faults = []
+		for (let i = 1; i <= times; i++) {
+			const status = r.left.get(`.h/status${i}`), line = r.left.get(`.h/out${i}`) ?? ""
+			if (status !== "143\n" || !/ STOPPED - a signal, SIGTERM - /.test(line) || /MAIL/.test(line)) faults.push(`time ${i}: exit ${JSON.stringify(status)}, ${JSON.stringify(line.slice(0, 120))}`)
+		}
+		if (r.left.has(".h/marked")) faults.push(`mail marked as said in times ${JSON.stringify(r.left.get(".h/marked"))}`)
+		if (r.left.has(".h/never")) faults.push(r.left.get(".h/never"))
+		return faults
+	},
+}, {
 	name: "a stop ends a pass that is held",
 	control: '"$REAL" "$@" >/dev/null; exit $?',
 	play: (bin, k) => {

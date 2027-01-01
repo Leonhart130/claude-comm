@@ -177,8 +177,9 @@ fn exit_by(child: &mut Child, until: Instant) -> Option<ExitStatus> {
     }
 }
 
-fn reader(mut pipe: impl Read + Send + 'static, which: usize, to: mpsc::Sender<(usize, Vec<u8>)>) {
-    std::thread::spawn(move || {
+/// False: no thread could be made for it (`thread::spawn` panics then, and a hook would end in silence).
+fn reader(mut pipe: impl Read + Send + 'static, which: usize, to: mpsc::Sender<(usize, Vec<u8>)>) -> bool {
+    let read = move || {
         let mut buf = [0u8; 1 << 16];
         loop {
             match pipe.read(&mut buf) {
@@ -192,7 +193,8 @@ fn reader(mut pipe: impl Read + Send + 'static, which: usize, to: mpsc::Sender<(
                 Err(_) => break,
             }
         }
-    });
+    };
+    std::thread::Builder::new().spawn(read).is_ok()
 }
 
 /// `spawnSync(program, args, { timeout, killSignal, stdio })`: the streams are read while it runs, a process it left behind
@@ -212,13 +214,14 @@ pub fn spawn_sync(mut c: Command, limits: Limits) -> Done {
     };
     let until = Instant::now() + limits.time;
     let (to, from) = mpsc::channel();
-    if let Some(pipe) = child.stdout.take() {
-        reader(pipe, 0, to.clone());
-    }
-    if let Some(pipe) = child.stderr.take() {
-        reader(pipe, 1, to.clone());
-    }
+    let mut readable = child.stdout.take().is_none_or(|pipe| reader(pipe, 0, to.clone()));
+    readable &= child.stderr.take().is_none_or(|pipe| reader(pipe, 1, to.clone()));
     drop(to);
+    if !readable {
+        let _ = child.kill();
+        let _ = child.wait();
+        return failed("EAGAIN");
+    }
     let mut done = Done::default();
     // until both pipes close: a process the command left behind can hold them
     loop {

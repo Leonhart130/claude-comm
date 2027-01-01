@@ -3,7 +3,7 @@
  * then with the program, times and ids replaced, what differs said by name; the controls, the source's gates, the mutants.
  * A tool's scenarios live in test/port/<tool>.mjs, which exports `tool`; test/port-agree.mjs is the command line.
  */
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, cpSync, lstatSync, copyFileSync, readlinkSync, symlinkSync, chmodSync, utimesSync, realpathSync } from "node:fs"
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, cpSync, lstatSync, copyFileSync, readlinkSync, symlinkSync, chmodSync, utimesSync, realpathSync, renameSync } from "node:fs"
 import { join, dirname } from "node:path"
 import { spawnSync, spawn, execFileSync } from "node:child_process"
 import { tmpdir } from "node:os"
@@ -177,6 +177,59 @@ function wrapped(k, s, argv) {
 	return outer(all)
 }
 
+// ── a session that stays from one step to the next ───────────────────────────────────────────────────────────────────
+// `kept: true` on a step `under: 1`: the steps of a folder run under ONE stand-in, so what one of them told is not heard
+// again by a session that is gone. It is loose, as a `person`'s: nothing above it. `$1` its folder, `$2` the rest of its
+// record. It runs each command handed to it as a file, and ends when told, or alone after a minute with none.
+const KEPT = `d=$1 rest=$2
+p=$$
+while read -r p x < /proc/$p/stat; do
+  p=$(awk '{sub(/.*\\) /, ""); print $2}' /proc/$p/stat)
+  [ "$p" -gt 1 ] || break
+  a=$(tr '\\0' '\\n' < /proc/$p/cmdline | head -n 1)
+  [ "\${a##*/}" = claude ] && { echo "under a session" > "$d/session"; exit 1; }
+done
+tick=$(awk '{sub(/.*\\) /, ""); print $20}' /proc/$$/stat)
+if [ -n "$rest" ]; then mkdir -p "$HOME/.claude/sessions"; printf '{"pid":%s,"procStart":"%s",%s' $$ "$tick" "$rest" > "$HOME/.claude/sessions/$$.json"; fi
+echo "$$ $tick" > "$d/session.tmp"; mv "$d/session.tmp" "$d/session"
+i=0
+while [ ! -e "$d/stop" ] && [ $i -lt 6000 ]; do
+  if [ -e "$d/cmd" ]; then mv "$d/cmd" "$d/run"; . "$d/run"; echo $? > "$d/status.tmp"; mv "$d/status.tmp" "$d/status"; i=0
+  else sleep 0.01; i=$((i+1)); fi
+done`
+const quoted = (w) => `'${w.replaceAll("'", "'\\''")}'`
+const until = (there, ms) => { for (let i = 0; i < ms / 5 && !there(); i++) pause(5); return there() }
+/** The session of `folder`, started at its first step. `all`: the scenario's, by folder. */
+function keptSession(k, all, folder, cwd, env, record) {
+	const had = all.get(folder)
+	if (had) return { ...had, made: false }
+	const shell = join(k.T, "claude")
+	if (!existsSync(shell)) symlinkSync("/bin/sh", shell)
+	const dir = mkdtempSync(join(k.T, "kept-"))
+	const rest = record ? JSON.stringify({ sessionId: "s", status: "idle", statusUpdatedAt: Date.now() - 300_000, ...record }).slice(1) : ""
+	spawnSync("/bin/sh", ["-c", '"$0" -c "$1" claude "$2" "$3" </dev/null >/dev/null 2>&1 &', shell, KEPT, dir, rest], { cwd, env })
+	const file = join(dir, "session")
+	if (!until(() => existsSync(file), 10_000)) throw new Error("a kept stand-in session did not start")
+	const [pid, tick] = readFileSync(file, "utf8").trim().split(" ")
+	if (!Number(pid)) throw new Error("a kept stand-in session has a session above it")
+	const session = { dir, pid: Number(pid), tick }
+	all.set(folder, session)
+	return { ...session, made: true }
+}
+/** One command run by a kept session, as `spawnSync` answers it. */
+function keptRun(session, cwd, env, argv) {
+	const at = (f) => join(session.dir, f)
+	// the program goes by a shell after `env`: a path that holds `=` would be a variable to `env`
+	const words = ["/bin/sh", "-c", 'cd "$1" || exit 99; shift; exec "$@"', "sh", cwd, "/usr/bin/env", "-i", ...Object.entries(env).map(([key, v]) => `${key}=${v}`), "/bin/sh", "-c", 'exec "$@"', "sh", ...argv]
+	rmSync(at("status"), { force: true })
+	writeFileSync(at("cmd.tmp"), `${words.map(quoted).join(" ")} </dev/null >${quoted(at("out"))} 2>${quoted(at("err"))}\n`)
+	renameSync(at("cmd.tmp"), at("cmd"))
+	const over = until(() => existsSync(at("status")), 15_000)
+	const read = (f) => (existsSync(at(f)) ? readFileSync(at(f)) : Buffer.from(""))
+	return { status: over ? readFileSync(at("status"), "utf8").trim() : "TIMEOUT", stdout: read("out"), stderr: read("err") }
+}
+const endKept = (all) => { for (const s of all.values()) { writeFileSync(join(s.dir, "stop"), ""); try { process.kill(s.pid, "SIGKILL") } catch {} } all.clear() }
+
 // ── one side ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 export function snapshot(D) {
 	const parts = []
@@ -224,6 +277,7 @@ export function play(k, sc, side) {
 	mkdirSync(H, { recursive: true })
 	const umask = process.umask(sc.umask ?? 0o002)
 	let children = []
+	const kept = new Map()
 	try {
 		// the session registry is a throwaway one too, inside the project so that what is written there is compared
 		const env = { HOME: H, TZ: "UTC", PATH: "/usr/bin:/bin", CLAUDE_COMM_RUNTIME: "$D/.run", ...(sc.env ?? {}) }
@@ -264,6 +318,11 @@ export function play(k, sc, side) {
 				rmSync(file, { force: true })
 				r = spawnSync("/bin/sh", ["-c", s.wrap ?? '{ "$@"; echo $? > "$0"; } | head -c 1', file, program, ...rest], opts)
 				if (existsSync(file)) status = readFileSync(file, "utf8").trim()
+			} else if (s.kept && Number(s.under) === 1) {
+				const session = keptSession(k, kept, s.in ?? ".", cwd, merged, s.record)
+				r = keptRun(session, cwd, merged, [program, ...rest])
+				status = r.status
+				if (session.made) under = [[String(session.pid), session.tick]]
 			} else {
 				const [wrapper, words] = wrapped(k, s, [program, ...rest])
 				rmSync(join(k.T, "status"), { force: true })
@@ -313,7 +372,7 @@ export function play(k, sc, side) {
 			twin.push(...p.faults)
 		}
 		return { out, twin, files: snapshot(D), pids, ticks, t0, t1: Date.now(), tz: env.TZ }
-	} finally { stop(children); process.umask(umask) }
+	} finally { endKept(kept); stop(children); process.umask(umask) }
 }
 
 /** The ids `send` made during a run: its stamp to the random end. */
@@ -398,7 +457,9 @@ export const testBuild = () => binaryIn(CRATE, "target/standin")
 export const probes = (list) => list.some((sc) => (sc.steps ?? []).some((s) => s.probe))
 /** What a scenario is named for, read in what Node printed: two programs that agree on another refusal prove nothing. */
 function unshown(sc, node) {
-	const said = node.out.filter((p) => p.kind !== "exit").map((p) => Buffer.from(p.body, "latin1").toString("utf8")).join("\n")
+	// what a run started behind a stand-in session said stands in its files, under `.h`
+	const held = node.files.filter((f) => /^\.h(-\d+)?\/(out|err)\d+$/.test(f.name))
+	const said = [...node.out.filter((p) => p.kind !== "exit"), ...held].map((p) => Buffer.from(p.body, "latin1").toString("utf8")).join("\n")
 	return (sc.shows ?? []).filter((re) => !re.test(said)).map((re) => `it does not show what it is named for: ${re} is not in what Node printed`)
 }
 
@@ -602,7 +663,8 @@ export const crate = (dir = CRATE) => Object.fromEntries(sourcesOf(dir).map((f) 
  *  string opens no comment and a quote inside a comment no string. */
 const code = (t) => t.replace(/\bb?r(#*)"[\s\S]*?"\1|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[^\n][^'\n]*|[^'\\\n])'|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
 	(m) => (m.startsWith("/") ? "" : m.startsWith("'") ? "' '" : '""') + "\n".repeat(m.split("\n").length - 1))
-const PANICS = /\.unwrap\(\)|\.expect\(|panic!|unreachable!|todo!|assert!\(|assert_eq!|[A-Za-z0-9_)\]?]\[|\.split_at\(|\.split_off\(/
+// `print!` and the three like it panic when their stream cannot be written: a full disk, a reader gone
+const PANICS = /\.unwrap\(\)|\.expect\(|panic!|\be?print(ln)?!|unreachable!|todo!|assert!\(|assert_eq!|[A-Za-z0-9_)\]?]\[|\.split_at\(|\.split_off\(/
 /** What can fail or end the program besides: a line that holds one says why it cannot, `// no panic: <why>`. A division is
  *  let stand by a number written there and not zero; a clamp, a chunk or a step by numbers that cannot be wrong. */
 const ALSO = [
@@ -644,6 +706,7 @@ export function sourceControls(files = crate()) {
 			["chunks of none", "fn f(a: &[u8]) { for _ in a.chunks(0) {} }"], ["a step of none", "fn f() { for _ in (0..9).step_by(0) {} }"], ["an abort", "fn f() { std::process::abort() }"],
 			["a panic behind a string that holds //", 'fn f(v: Option<u8>) -> u8 { let _ = "a//b"; v.unwrap() }'],
 		].map(([what, line]) => [what, plant("src/paths.rs", line), /what can panic in src\/paths\.rs/]),
+		...["println!", "eprintln!", "print!", "eprint!"].map((w) => [`a line by ${w}`, plant("src/paths.rs", `fn f() { ${w}("x") }`), /what can panic in src\/paths\.rs/]),
 		["a second package", sourceFaults({ ...files, "Cargo.lock": `${files["Cargo.lock"]}\n[[package]]\n` }), /2 packages/],
 	].map(([name, faults, red]) => ({ name, ok: faults.some((f) => red.test(f)) }))
 }

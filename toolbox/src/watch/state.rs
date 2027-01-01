@@ -58,7 +58,7 @@ fn path(root_watch: &[u16], agent: &[u16]) -> Js {
 
 /// The words a state file that cannot be used is said with.
 fn unread(why: &str) {
-    eprintln!("watch: its state file could not be read ({why}): read as empty");
+    crate::complain(&format!("watch: its state file could not be read ({why}): read as empty"));
 }
 
 impl State {

@@ -3,6 +3,7 @@
 //! nothing after it: the watch, and no other.
 
 use crate::procs::{self, Limits};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
 use std::process::Command;
 use std::sync::mpsc::Sender;
@@ -47,10 +48,16 @@ pub fn block() -> bool {
         return true;
     }
     let Ok(me) = std::env::current_exe() else { return false };
+    // `env` would take such a path for a variable, and run the machine's own `watch`
+    if me.as_os_str().as_bytes().contains(&b'=') {
+        return false;
+    }
+    // the trial answers with its own mask: an `env` that ends well and blocks nothing would be asked again after the exec,
+    // and for ever
     let mut asked = Command::new("env");
-    asked.args([FLAG, "/bin/true"]);
-    let done = procs::spawn_sync(asked, Limits { time: Duration::from_secs(5), kill: true, read: false });
-    if done.status != Some(0) {
+    asked.args([FLAG, "cat", "/proc/self/status"]);
+    let done = procs::spawn_sync(asked, Limits { time: Duration::from_secs(5), kill: true, read: true });
+    if done.status != Some(0) || mask(&String::from_utf8_lossy(&done.stdout), "SigBlk:") & ALL != ALL {
         return false;
     }
     let _ = Command::new("env").arg(FLAG).arg(me).args(std::env::args_os().skip(1)).exec();

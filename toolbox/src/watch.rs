@@ -458,7 +458,7 @@ fn emit(me: &Me, b: &Built) -> i32 {
     let rec = json::stringify(&b.rec, 0).unwrap_or_default();
     if let Err(e) = append_log(&me.root, &rec) {
         let why = e.code.as_deref().map_or_else(|| e.msg.clone(), text::j);
-        eprintln!("watch: its log could not be written ({}): {}", text::lossy(&why), text::lossy(&rec));
+        crate::complain(&format!("watch: its log could not be written ({}): {}", text::lossy(&why), text::lossy(&rec)));
     }
     lock::release(&me.root, &me.agent);
     b.code
@@ -571,7 +571,7 @@ impl Watch {
                 if !self.warned {
                     self.warned = true;
                     let why = e.code.as_deref().map_or_else(|| e.msg.clone(), text::j);
-                    eprintln!("watch: its state could not be written ({}); this is said once", text::lossy(&why));
+                    crate::complain(&format!("watch: its state could not be written ({}); this is said once", text::lossy(&why)));
                 }
                 false
             }
@@ -661,7 +661,12 @@ impl Watch {
             if !self.session_alive() {
                 return Ok(Some(self.gone()));
             }
-            let _held = commit();
+            let held_line = commit();
+            // a watch told to stop marks nothing: a signal is read only every 200 ms, so it is asked for again here
+            if let Some(signal) = signals::waiting() {
+                drop(held_line);
+                return Ok(Some(self.stop(signal)));
+            }
             let mut b = self.say(None, &fresh, &tails, Vec::new());
             // only what the line names is marked
             for x in fresh.iter().take(b.named) {
@@ -792,7 +797,7 @@ pub fn run(args: &[Js], out: &mut Out) -> i32 {
         }
     }
     if !signals::block() {
-        eprintln!("watch: `env` cannot block signals here: a stop ends this watch with no line and leaves its lock to the next one");
+        crate::complain("watch: `env` cannot block signals here: a stop ends this watch with no line and leaves its lock to the next one");
     }
     let held: Arc<Mutex<Option<Held>>> = Arc::default();
     let (told, signals) = mpsc::channel();
@@ -908,7 +913,7 @@ pub fn run(args: &[Js], out: &mut Out) -> i32 {
             Err(why) => {
                 // as Node names what it threw: the only two the settings can make
                 let kind = if text::starts_with(&why, "Maximum") { "RangeError" } else { "TypeError" };
-                eprintln!("watch: internal error: {kind}: {}", text::lossy(&why));
+                crate::complain(&format!("watch: internal error: {kind}: {}", text::lossy(&why)));
                 let cause = Cause::alone("INTERNAL ERROR", flat(&why, 200), None);
                 return watch.finish(1, cause, &[], vec![("error", Value::Str(text::j("EINTERNAL")))]);
             }

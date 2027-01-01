@@ -140,3 +140,11 @@ fn say(to: &mut dyn Write, bytes: &[u8], until: Instant) -> Result<(), usize> {
     }
     Ok(())
 }
+
+// ── watch ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/// One line on stderr, at once. One that cannot be written (a full disk, a reader gone) is lost and nothing else:
+/// `eprintln!` panics there, and a panic ends the program with what it had to say unsaid.
+pub fn complain(line: &str) {
+    let _ = writeln!(std::io::stderr(), "{line}");
+}
