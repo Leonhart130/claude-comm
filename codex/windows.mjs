@@ -9,7 +9,7 @@
  * Run outside Codex's sandbox through an allow rule: every argument is an agent's to choose, and is judged here.
  * A missing proof leaves things as they are. What a person reads is French.
  */
-import { closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs"
+import { closeSync, constants, existsSync, ftruncateSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs"
 import { spawn, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { homedir } from "node:os"
@@ -433,6 +433,26 @@ async function close(project, agent) {
 }
 
 // ---- the leader
+const placeFile = (root) => join(dirname(runtime()), "codex-leader", `${sha(root)}.lock`)
+/**
+ * The leader's place on a root, taken before anything slow and held as long as this leader lives: without it two `leader` typed at once
+ * both look for a window, find none, and open two. A lock of the kernel's on the file: a dead holder is forgotten by itself, and node
+ * opens it close-on-exec, so Codex never holds it. The file says who has it: process, start time, since when.
+ */
+function takePlace(root) {
+	const f = placeFile(root)
+	mkdirSync(dirname(f), { recursive: true, mode: 0o700 })
+	const fd = openSync(f, "a+")
+	const r = spawnSync("flock", ["-n", "3"], { stdio: ["ignore", "ignore", "ignore", fd] })
+	if (r.status !== 0) {
+		const other = readJson(f)
+		no(r.status === 1
+			? `✗ Un leader est déjà en train de s'ouvrir ici${other ? ` (depuis ${hm(other.since)})` : ""} : attendez sa fenêtre, ou retrouvez-la. Rien de plus n'est ouvert.`
+			: "✗ Je ne peux pas réserver la place du leader (flock) : rien n'est ouvert.")
+	}
+	ftruncateSync(fd)
+	writeSync(fd, JSON.stringify({ pid: process.pid, start: startOf(process.pid), since: Date.now() }))
+}
 const kept = (root) => join(env.XDG_STATE_HOME || join(HOME, ".local", "state"), "claude-toolbox", "codex-leader", `${sha(root)}.json`)
 
 async function leader(args) {
@@ -446,12 +466,15 @@ async function leader(args) {
 	const bus = findRoot(folder)
 	const root = bus && bus !== HOME ? bus : folder
 	if (root === HOME || root === "/") no("✗ Je n'ouvre pas Codex sur tout votre dossier personnel : allez dans le dossier d'un projet, ou tapez « leader <nom du projet> ».")
-	const bin = codexBin()
-	const team = bus === root
-	const cfg = team ? config(root) : null
 	// A leader's window stands in the root ITSELF: one in a sub-folder is an agent's, or nobody's.
 	const there = codexWindows().find((w) => w.cwd === root)
 	if (there) no(`✗ Un leader est déjà ouvert ici depuis ${hm(there.since)}, dans une autre fenêtre (${there.tty}). Retrouvez-la, ou tapez /quit dedans.`)
+	takePlace(root)
+	// Said at once: a person who sees nothing types again.
+	say("Je prépare la fenêtre du leader, quelques secondes…")
+	const bin = codexBin()
+	const team = bus === root
+	const cfg = team ? config(root) : null
 	const program = team ? programFor(cfg, cfg.leader) : undefined
 	if (program === null) no('✗ Dans la configuration du bus, "program" est illisible : je ne sais pas qui dirige. Rien n\'est ouvert.')
 

@@ -352,6 +352,32 @@ section_leader() {
 	: > "$T/fake/never"
 	has "settings that are not those asked are said" "$(L $LEADER l)" "ne tourne pas avec les réglages demandés"
 	forget
+	# two typed at once, the second while the first is still preparing: one window
+	printf '#!/bin/sh\nsleep 2\necho "copy: /no/such/copy"\n' > "$T/code/start.sh"
+	L $LEADER l > "$T/first" & one=$!; sleep 0.7
+	has "a line at once, before the preparation ends" "$(cat "$T/first")" "Je prépare la fenêtre du leader"
+	hasnt "  (armed) the window is not open yet" "$(cat "$T/first")" "Leader Codex dans"
+	r=$(L $LEADER l); wait $one
+	has "  the second is refused" "$r" "déjà en train de s'ouvrir ici (depuis "
+	is "  one window" "$(ls "$T"/fake/run.* | wc -l)" 1
+	has "  the first opened it" "$(cat "$T/first")" "Leader Codex dans $P"
+	forget
+	has "  the place is free once it ended" "$(L $LEADER l)" "Leader Codex dans $P"
+	forget
+	# a holder that dies while preparing leaves nothing behind
+	run $LEADER l > "$T/first" & one=$!; sleep 0.7
+	has "a holder, preparing" "$(L $LEADER l)" "déjà en train de s'ouvrir"
+	pkill -9 -f "$T/code/windows.mjs leader"; wait $one
+	printf '#!/bin/sh\necho "$@" >> "$FAKE_DIR/start.log"\necho "copy: /no/such/copy"\n' > "$T/code/start.sh"
+	has "  killed: its place is free" "$(L $LEADER l)" "Leader Codex dans $P"
+	forget
+	# Codex does not inherit the place: it would keep it after `leader` is gone
+	run $LEADER l > "$T/first" & one=$!; i=0; while [ ! -e "$(echo "$T"/fake/run.*)" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+	p=$(ls "$T"/fake/run.* 2>/dev/null); p=${p##*.}
+	[ -n "$p" ] && [ -e "/proc/$p/fd" ] && pass || fail "  (armed) the window is there"
+	hasnt "  Codex does not hold the place" "$(ls -l "/proc/$p/fd" 2>/dev/null)" "codex-leader/"
+	kill "$p" 2>/dev/null; wait $one
+	forget
 	mkdir -p "$T/home/Dev/plain"
 	has "no bus: just the window" "$(L $LEADER plain)" "Leader Codex dans $T/home/Dev/plain"
 	c=$(lastrun)
