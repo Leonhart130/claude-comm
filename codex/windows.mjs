@@ -61,7 +61,8 @@ function codexWindows() {
 const onPath = (name) => (env.PATH || "").split(":").map((d) => join(d, name)).find((f) => { try { return statSync(f).isFile() && (statSync(f).mode & 0o111) } catch { return false } })
 function codexBin() {
 	const bin = onPath("codex") || no("✗ Codex n'est pas installé (aucune commande « codex » trouvée).")
-	const r = spawnSync(bin, ["login", "status"], { encoding: "utf8", timeout: 20_000 })
+	// From the home folder: Codex would read the settings of the folder it is called in, which a window can write.
+	const r = spawnSync(bin, ["login", "status"], { encoding: "utf8", timeout: 20_000, cwd: HOME })
 	if (r.status !== 0) no("✗ Codex n'est pas connecté à votre compte. Tapez : codex login")
 	return bin
 }
