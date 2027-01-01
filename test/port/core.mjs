@@ -213,8 +213,8 @@ export function play(k, sc, side) {
 			out.push({ name: `${label} stdout`, kind: "stdout", body: r.stdout })
 			out.push({ name: `${label} stderr`, kind: "stderr", body: r.stderr })
 			if (!side.twin || s.pipe || s.wrap || s.bytes || !READS.has(r.args[0])) continue
-			// a session's start is printed to the second: a program that says "now" must be a second away from it
-			if (children.length) pause(Math.max(0, started + 1100 - Date.now()))
+			// `who` prints a session's start to the second: a program that says "now" must be a second away from it
+			if (children.length && r.args[0] === "who") pause(Math.max(0, started + 1100 - Date.now()))
 			const pair = () => {
 				const before = JSON.stringify(snapshot(D)), minute = minuteNow()
 				const a = run(side, s), between = JSON.stringify(snapshot(D))
