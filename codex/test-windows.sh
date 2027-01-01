@@ -77,13 +77,29 @@ if (open my $s, '<', "$F/elsewhere") { chomp($cwd = <$s>) }
 my $n = 1; $n++ while -e "$F/win.$n";
 open my $f, '>', "$F/win.$n"; close $f;
 my $pid = fork();
-if (!$pid) { setsid(); chdir $cwd; delete @ENV{grep { /^(CLAUDE|CODEX_THREAD|TOOLBOX_ROOT)/ } keys %ENV}; $ENV{$_} = $env{$_} for keys %env; open STDIN, '<', '/dev/null'; open STDOUT, '>', "$F/out.$n"; open STDERR, '>&STDOUT'; exec @a; exit 127 }
-open $f, '>', "$F/win.$n"; print $f "$pid\n"; close $f;
+if (!$pid) { setsid(); chdir $cwd; delete @ENV{grep { /^(CLAUDE|CODEX_THREAD|TOOLBOX_ROOT)/ } keys %ENV}; $ENV{$_} = $env{$_} for keys %env; open STDIN, '<', '/dev/null'; open STDOUT, '>', "$F/out.$n"; open STDERR, '>&STDOUT';
+	# the real Codex needs a terminal: what holds it writes the process's number itself
+	exec 'python3', '-I', "$F/../pty.py", "$F/win.$n", @a if -e "$F/pty"; exec @a; exit 127 }
+if (-e "$F/pty") { for (1 .. 100) { last if -s "$F/win.$n"; select(undef, undef, undef, 0.05) } } else { open $f, '>', "$F/win.$n"; print $f "$pid\n"; close $f }
 print "$n\n";
 E
 # and a notice that goes nowhere near a screen
 printf '#!/bin/sh\necho "$@" >> "$FAKE_DIR/notify.log"\n' > "$T/bin/notify-send"
 chmod +x "$T/bin/codex" "$T/bin/kitten" "$T/bin/notify-send"
+cat > "$T/pty.py" <<'E'
+# holds a pseudo-terminal for one program and answers what a terminal is asked; no window
+import os, pty, sys, struct, fcntl, termios
+pid, fd = pty.fork()
+if pid == 0: os.execv(sys.argv[2], sys.argv[2:])
+fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
+open(sys.argv[1], "w").write(f"{pid}\n")
+while True:
+    try: got = os.read(fd, 65536)
+    except OSError: break
+    for q, a in ((b"\x1b[6n", b"\x1b[1;1R"), (b"\x1b[c", b"\x1b[?62c"), (b"\x1b]10;?", b"\x1b]10;rgb:ffff/ffff/ffff\x1b\\"), (b"\x1b]11;?", b"\x1b]11;rgb:0000/0000/0000\x1b\\")):
+        if q in got: os.write(fd, a)
+os.waitpid(pid, 0)
+E
 printf 'MemAvailable:    9000000 kB\n' > "$T/meminfo"
 cp "$CODE"/*.sh "$CODE"/*.mjs "$T/code/" 2>/dev/null
 mkdir -p "$T/code/bus"; cp "${TOOLBOX_BIN:-$SRC/../bin}"/*.mjs "$T/code/bus/"
@@ -758,6 +774,31 @@ section_bench() {
 	ask "$P" leader "node $share/bus/claim.mjs release auth" -c "$M" >/dev/null
 	has "  (control) without the wall escape 2 works" "$(ls "$B/owner" | tr '\n' ' ')" "auth.json.corrupt."
 	cp "$B/keep" "$H/rules/toolbox.rules"; rm -rf "$P/.comm/claims" "$P/.comm/asked"
+	# close, on a real window: Codex's own helpers are no job, a job left running is one. The stand-in server is started at the opening.
+	cp "$H/config.toml" "$B/config.keep"; cp "$MODEL_KIT/say-server.mjs" "$MT/say-server.mjs"
+	printf '[mcp_servers.say]\ncommand = "node"\nargs = ["%s"]\n' "$MT/say-server.mjs" >> "$H/config.toml"
+	mkdir -p "$B/bin"; printf '#!/bin/sh\n[ "$1" = login ] && exit 0\nexec "%s" "$@"\n' "$CODEX_BENCH/bin/codex" > "$B/bin/codex"; chmod +x "$B/bin/codex"
+	: > "$T/fake/pty"
+	win() { run env PATH="$B/bin:$T/bin:$NODE_DIR:/usr/bin:/bin" CODEX_HOME="$H" TOOLBOX_SEEN_MS=20000 "$@"; }
+	pidw() { cat "$T"/run/claude-toolbox/codex-windows/*.json 2>/dev/null | sed -n 's/^ *"pid": \([0-9]*\),.*/\1/p' | head -1; }
+	ended() { i=0; while [ $i -lt 100 ]; do grep -qs '"type":"task_complete"' $(find "$H/sessions" -name '*.jsonl' -newer "$MT/mark") /dev/null && return; sleep 0.2; i=$((i+1)); done; return 1; }
+	kids() { for c in $(cat /proc/$1/task/*/children 2>/dev/null); do cat /proc/$c/comm; done | tr '\n' ' '; }
+	: > "$MT/mark"; r=$(win $OPEN "$P" expert "Run exactly: echo hi with the shortest wait")
+	has "a real window opened" "$r" "✓ expert est ouvert"
+	ended && pass || fail "  (armed) its turn ended" "$(tail -c 600 "$T"/fake/out.*)"
+	sleep 0.5; p=$(pidw); k=$(kids $p); [ -z "$BENCH_SAY" ] || printf '  %s\n  children after the turn: %s\n' "$r" "$k"
+	case $k in *codex-code-mode*) pass ;; *) fail "  (armed) Codex's code-mode host is there after the turn" "$k" ;; esac
+	has "close after a turn with a command: closed" "$(win $CLOSE "$P" expert)" "✓ expert est fermé"
+	sleep 0.5; : > "$MT/mark"; r=$(win $OPEN "$P" expert "Start exactly: sleep 3111 with the shortest wait")
+	has "opened again, a job to leave behind" "$r" "✓ expert est ouvert"
+	ended && pass || fail "  (armed) its turn ended"
+	sleep 0.5; r=$(win $CLOSE "$P" expert)
+	has "a job that outlives its turn: close refuses" "$r" "fait encore tourner"
+	has "  and names it" "$r" "sleep 3111"
+	[ -z "$BENCH_SAY" ] || printf '  -> %s\n' "$r"
+	pkill -f '^sleep 3111$'; sleep 1
+	has "  the job gone: closed" "$(win $CLOSE "$P" expert)" "✓ expert est fermé"
+	rm -f "$T/fake/pty"; forget; cp "$B/config.keep" "$H/config.toml"
 	# what a window received, read in its own session file
 	got() {
 		touch "$MT/mark"; sleep 0.05; ask "$1" x true $2 "$3" >/dev/null

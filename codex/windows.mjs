@@ -50,6 +50,12 @@ function children(pid) {
 	try { for (const t of readdirSync(`/proc/${pid}/task`)) ids.push(...readFileSync(`/proc/${pid}/task/${t}/children`, "utf8").split(" ").filter(Boolean)) } catch {}
 	return ids.flatMap((c) => { const s = stat(c); return s && s[0] !== "Z" ? [{ pid: Number(c), start: s[19] }] : [] })
 }
+const exeOf = (pid) => { try { return readlinkSync(`/proc/${pid}/exe`) } catch { return "" } }
+/**
+ * Codex's own code-mode host, beside the window's program: started at the first tool call, it lives as long as the window (seen on
+ * 0.180.0) and runs no job itself (a command stands under its sandbox, a child of Codex). Found at a closing, it is no job.
+ */
+const ownHost = (pid, codex) => exeOf(pid) === join(dirname(exeOf(codex)), "codex-code-mode-host") && !children(pid).length
 /** What a process is there for: the commands at the end of its own chain (a job stands behind its sandbox). */
 function running(pid) {
 	const kids = children(pid)
@@ -473,7 +479,7 @@ async function close(project, agent) {
 	}
 	// A job outlives the turn that started it (a build, a long test), and ends with the window.
 	if (!Array.isArray(e.children)) no(`✗ Je ne sais pas ce que la fenêtre de ${agent} faisait tourner à son ouverture : je ne ferme pas. Fermez-la vous-même (/quit).`)
-	const jobs = children(e.pid).filter((c) => !e.children.some((k) => k.pid === c.pid && k.start === c.start))
+	const jobs = children(e.pid).filter((c) => !e.children.some((k) => k.pid === c.pid && k.start === c.start) && !ownHost(c.pid, e.pid))
 	if (jobs.length) no(`✗ ${agent} fait encore tourner, lancé depuis son ouverture : ${jobs.flatMap((c) => running(c.pid)).join(", ")}. Il reste ouvert (dans sa fenêtre, /stop arrête ces tâches).`)
 	if (mail()) no(`✗ Une lettre vient d'arriver pour ${agent} : il reste ouvert.`)
 	if (alive(e.pid, e.start)) process.kill(e.pid, "SIGTERM")
