@@ -15,3 +15,9 @@ pub const AGENT_VAR: &str = "CLAUDE_COMM_AGENT";
 pub const RUNTIME_VAR: &str = "CLAUDE_COMM_RUNTIME";
 /// The first line of the help, before the name of the agent program.
 pub const TITLE: &str = concat!(bus_name!(), " — hub-and-spoke message bus for ");
+/// The toolbox's own name, in the sentences that say which version runs.
+macro_rules! toolbox_name {
+    () => {
+        "Claude Toolbox"
+    };
+}

@@ -1,9 +1,10 @@
 //! Claude Code: how its sessions are found (one process each), its session record, how its hooks are read and answered.
 
-use super::{Field, Found, Host, Turn, Words};
+use super::{Field, Found, Host, Plan, Turn, Window, Words};
 use crate::json::{self, Obj, Value};
 use crate::text::{self, Js};
-use crate::{files, paths, procs};
+use crate::{files, paths, procs, registry, Fail};
+use std::io::{Read, Seek, SeekFrom};
 
 pub struct Claude;
 
@@ -106,7 +107,155 @@ pub fn record_dir(home: &[u16]) -> Js {
     paths::join(&[home, &text::j(".claude"), &text::j("sessions")])
 }
 
-const WORDS: Words = Words { command: "claude", product: "Claude Code", shell: "Bash", fresh: "/clear" };
+const WORDS: Words = Words {
+    command: "claude",
+    product: "Claude Code",
+    shell: "Bash",
+    fresh: "/clear",
+    plan: "Claude",
+    overflow: "Claude Code hands a start's context over 10 000 characters to the model as a preview",
+};
+
+/// Measured (install.mjs, CONTEXT_MAX): 9 500 units are handed over whole, 10 500 are not.
+const START_MAX: usize = 9500;
+
+// ── F5: the transcript ──────────────────────────────────────────────────────────────────────────────────────────────
+
+/// A value as `+` takes it: a text, or a number. None: a text too, that cannot be made (JavaScript throws).
+fn primitive(v: Value) -> Option<Value> {
+    match v {
+        Value::Null | Value::Bool(_) | Value::Num(_) => Some(Value::Num(registry::number(Some(&v)))),
+        Value::Str(_) => Some(v),
+        Value::Arr(_) | Value::Obj(_) => json::string_of(Some(&v)).map(Value::Str),
+    }
+}
+
+/// `a + b`
+fn plus(a: Value, b: Value) -> Option<Value> {
+    Some(match (primitive(a)?, primitive(b)?) {
+        (Value::Num(x), Value::Num(y)) => Value::Num(x + y),
+        (x, y) => Value::Str(cat![json::string_of(Some(&x))?, json::string_of(Some(&y))?]),
+    })
+}
+
+/// `u.k || 0`
+fn part(u: &mut Value, k: &str) -> Value {
+    let found = match u {
+        Value::Obj(o) => o.get_mut(&text::j(k)).map(|slot| std::mem::replace(slot, Value::Null)),
+        _ => None,
+    };
+    found.filter(Value::truthy).unwrap_or(Value::Num(0.0))
+}
+
+/// The usage of one line, when it is a call of the model's own: never a sub-agent's (`isSidechain`).
+fn call_of(line: &str) -> Option<Value> {
+    if !line.contains("\"assistant\"") {
+        return None;
+    }
+    let mut r = json::parse(line.as_bytes())?;
+    if !r.at("type").is_some_and(|t| t.is("assistant")) || json::truthy(r.at("isSidechain")) {
+        return None;
+    }
+    let Value::Obj(r) = &mut r else { return None };
+    let Value::Obj(message) = r.get_mut(&text::j("message"))? else { return None };
+    let usage = std::mem::replace(message.get_mut(&text::j("usage"))?, Value::Null);
+    usage.truthy().then_some(usage)
+}
+
+/// `lastContext` of bin/relay-due.mjs: a tail with no call in it is read again twice as far back, up to the whole file.
+fn last_context(transcript: &[u16], tail: f64) -> Option<Value> {
+    let mut f = std::fs::File::open(files::os(transcript)).ok()?;
+    let size = f.metadata().ok()?.len();
+    let mut want = tail;
+    loop {
+        // `Buffer.alloc` takes a count: a tail that is no number of bytes ends in nothing
+        let asked = if want.is_nan() { f64::NAN } else { want.min(size as f64) };
+        if !(asked >= 0.0) {
+            return None;
+        }
+        let n = asked as u64;
+        let mut bytes = Vec::new();
+        f.seek(SeekFrom::Start(size - n)).ok()?;
+        (&mut f).take(n).read_to_end(&mut bytes).ok()?;
+        let text = String::from_utf8_lossy(&bytes);
+        // the first line of a cut tail is partial
+        let body = if n < size { text.split_once('\n').map_or("", |(_, rest)| rest) } else { &*text };
+        for line in body.rsplit('\n') {
+            if let Some(mut u) = call_of(line) {
+                let sum = plus(part(&mut u, "input_tokens"), part(&mut u, "cache_read_input_tokens"))?;
+                return plus(sum, part(&mut u, "cache_creation_input_tokens"));
+            }
+        }
+        // a tail of nothing would double to nothing, for ever
+        if n >= size || want <= 0.0 {
+            return None;
+        }
+        want *= 2.0;
+    }
+}
+
+// ── F6: what a status bar receives ──────────────────────────────────────────────────────────────────────────────────
+
+fn window(x: Option<&Value>) -> Option<Window> {
+    let x = x.filter(|x| x.truthy())?;
+    let Some(Value::Num(pct)) = x.at("used_percentage") else { return None };
+    let resets = registry::number(x.at("resets_at"));
+    pct.is_finite().then(|| Window { pct: *pct, resets_at: Some(resets).filter(|&r| r != 0.0 && !r.is_nan()) })
+}
+
+/// The seconds a cached request is kept for, by the name of its kind: `TTL_S[pc.ttl]`, which also answers to the names
+/// every object has, with no number in them (NaN).
+fn ttl_of(kind: Option<&Value>) -> Option<f64> {
+    let kind = json::string_of(kind)?;
+    match text::lossy(&kind).as_str() {
+        "5m" => Some(300.0),
+        "1h" => Some(3600.0),
+        _ => crate::config::inherited(&kind).map(|_| f64::NAN),
+    }
+}
+
+/// The main conversation's last request, from its cache's expiry: (at, why not).
+fn asked(cache: Option<&Value>) -> Option<(Option<f64>, Option<Js>)> {
+    let cache = cache.filter(|c| matches!(c, Value::Obj(_) | Value::Arr(_)));
+    let Some(cache) = cache else { return Some((None, Some(text::j("no prompt_cache in its input")))) };
+    let ttl = ttl_of(cache.at("ttl"));
+    if let (Some(ttl), Some(Value::Num(expires))) = (ttl, cache.at("expires_at")) {
+        if expires.is_finite() {
+            return Some((Some((expires - ttl) * 1000.0), None));
+        }
+    }
+    let why = match ttl {
+        // `JSON.stringify(undefined)` is no text: the template says `undefined`
+        None => {
+            let said = match cache.at("ttl") {
+                Some(v) => json::stringify(v, 0)?,
+                None => text::j("undefined"),
+            };
+            cat!["a prompt_cache TTL it does not know (", said, ")"]
+        }
+        Some(_) => text::j("prompt_cache.expires_at not a number"),
+    };
+    Some((None, Some(why)))
+}
+
+// ── F10: the settings a session of an agent reads ───────────────────────────────────────────────────────────────────
+
+const SETTINGS_DIR: &str = ".claude";
+
+fn settings(agent_root: &[u16], file: &str) -> Js {
+    paths::join(&[agent_root, &text::j(SETTINGS_DIR), &text::j(file)])
+}
+
+/// `/\.claude\/comm-hook\.mjs"? statusline\b/`: the bus's own status command, as the installer writes it.
+fn bus_status(command: &[u16]) -> bool {
+    let word = |c: u16| u8::try_from(c).is_ok_and(|b| b.is_ascii_alphanumeric() || b == b'_');
+    let lead = text::j(".claude/comm-hook.mjs");
+    command.windows(lead.len()).enumerate().filter(|(_, w)| *w == lead.as_slice()).any(|(i, _)| { // no panic: the words searched for are written here, not empty
+        let rest = command.get(i + lead.len()..).unwrap_or_default();
+        let rest = rest.strip_prefix(&[u16::from(b'"')]).unwrap_or(rest);
+        rest.strip_prefix(text::j(" statusline").as_slice()).is_some_and(|after| !after.first().is_some_and(|&c| word(c)))
+    })
+}
 
 impl Host for Claude {
     /// One process, one session: every process of /proc whose command line is this program's, in the order of the pids as text.
@@ -129,7 +278,53 @@ impl Host for Claude {
             Field::Folder => "cwd",
             Field::Continuing => "stop_hook_active",
             Field::Transcript => "transcript_path",
+            Field::SubAgent => "agent_id",
+            Field::SessionId => "session_id",
+            Field::Source => "source",
+            Field::EventName => "hook_event_name",
         }
+    }
+    fn advise(&self, event: Option<&Value>, said: &[u16]) -> Option<Js> {
+        let name = match event.filter(|e| e.truthy()) {
+            Some(e) => json::stringify(e, 0)?,
+            None => json::quote(&text::j("PostToolUse")),
+        };
+        Some(cat!["{\"hookSpecificOutput\":{\"hookEventName\":", name, ",\"additionalContext\":", json::quote(said), "}}"])
+    }
+    fn start_max(&self) -> usize {
+        START_MAX
+    }
+    fn context(&self, transcript: &[u16], tail: f64) -> Option<Value> {
+        last_context(transcript, tail)
+    }
+    fn plan<'a>(&self, input: &'a Value) -> Option<Plan<'a>> {
+        let rates = input.at("rate_limits").filter(|r| matches!(r, Value::Obj(_) | Value::Arr(_)))?;
+        let windows = [window(rates.at("five_hour")), window(rates.at("seven_day"))];
+        if windows.iter().all(Option::is_none) {
+            return None;
+        }
+        Some(Plan { windows, session: input.at("session_id"), asked: asked(input.at("prompt_cache"))? })
+    }
+    fn ours_status(&self, setting: Option<&Value>) -> Result<bool, Fail> {
+        let command = setting.filter(|s| s.truthy()).and_then(|s| s.at("command")).filter(|c| c.truthy());
+        let command = command.map_or_else(|| Ok(Js::new()), |c| registry::string(Some(c)))?;
+        Ok(bus_status(&command))
+    }
+    /// `settings.local.json` outranks the file the installer writes, so a status command of a person's own there hides ours.
+    fn feeds(&self, agent_root: &[u16]) -> Result<bool, Fail> {
+        let of = |file: &str| {
+            let mut v = registry::read_json(&settings(agent_root, file))?;
+            let Value::Obj(o) = &mut v else { return None };
+            o.get_mut(&text::j("statusLine")).map(|slot| std::mem::replace(slot, Value::Null))
+        };
+        match of("settings.local.json").filter(Value::truthy) {
+            Some(local) => self.ours_status(Some(&local)),
+            None => self.ours_status(of("settings.json").as_ref()),
+        }
+    }
+    fn unfed(&self, agent_root: &[u16]) -> Js {
+        let file = paths::relative(&crate::config::resolve(&[agent_root]), &crate::config::resolve(&[&settings(agent_root, "settings.json")]));
+        cat!["no statusLine of the bus in ", file, " (or a person's own in settings.local.json hides it)"]
     }
     fn hold(&self, reason: &[u16]) -> Option<Js> {
         json::stringify(&object(vec![("decision", string("block")), ("reason", Value::Str(reason.to_vec()))]), 0)

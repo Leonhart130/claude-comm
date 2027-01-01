@@ -53,6 +53,11 @@ fn words(errno: i32) -> (&'static str, &'static str) {
     }
 }
 
+/// The code Node gives a system error.
+pub fn code_of(errno: i32) -> &'static str {
+    words(errno).0
+}
+
 /// Node's words for a system error: `ENOENT: no such file or directory, open '/p'`.
 fn failed(e: &io::Error, call: &str, path: Option<&[u16]>, dest: Option<&[u16]>) -> Fail {
     let Some(errno) = e.raw_os_error() else {

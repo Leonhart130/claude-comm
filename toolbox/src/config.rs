@@ -54,6 +54,10 @@ pub struct Config {
 }
 
 impl Config {
+    /// What the file held, whole.
+    pub fn value(&self) -> &Value {
+        &self.value
+    }
     /// The whole file's object.
     pub fn at(&self, k: &str) -> Option<&Value> {
         self.value.at(k)
