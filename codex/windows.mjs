@@ -221,15 +221,40 @@ function prepare(root, dir) {
 	if (!lines.length) return
 	try { mkdirSync(dirname(x), { recursive: true }); appendFileSync(x, `${had && !had.endsWith("\n") ? "\n" : ""}${lines.join("\n")}\n`) } catch {}
 }
+/**
+ * The reviewer and the effort go by a profile: as -c, 0.180.0 warns the owner in the window, and `--approve-for-me` holds for the
+ * first conversation only (after /new a window fell back to the owner's own settings, seen on a real screen). One --profile a window.
+ * Codex saves what is chosen in such a window into this very file: a model, its screen's notes and a trust answer are the owner's.
+ */
+function profile(effort) {
+	const name = effort ? `claude-comm-${effort}-review` : "claude-comm-review"
+	const want = { approvals_reviewer: "auto_review", ...(effort ? { model_reasoning_effort: effort } : {}) }
+	const file = join(CODEX_HOME, `${name}.config.toml`)
+	const not = () => no(`✗ ${file} n'est pas le profil attendu (un lien, ou un réglage qui n'est pas le nôtre) : je n'y touche pas, et rien n'est ouvert. Supprimez ce fichier, il sera refait.`)
+	const umask = process.umask(0o077)
+	try { mkdirSync(CODEX_HOME, { recursive: true }); writeFileSync(file, Object.entries(want).map(([k, v]) => `${k} = "${v}"\n`).join(""), { flag: "wx" }) }
+	catch (e) { if (e.code !== "EEXIST") no(`✗ Je ne peux pas écrire ${file} : ${clean(e.message)}`) }
+	finally { process.umask(umask) }
+	let st = null
+	try { st = lstatSync(file) } catch {}
+	if (!st?.isFile()) not()
+	const r = spawnSync("python3", ["-I", "-c", "import json,sys,tomllib\nprint(json.dumps(tomllib.load(open(sys.argv[1],'rb')),default=str))", file], { encoding: "utf8" })
+	let has
+	try { has = JSON.parse(r.stdout) } catch { not() }
+	const theirs = ["tui", "notice", "projects", "model", ...(effort ? [] : ["model_reasoning_effort"])]
+	if (Object.entries(want).some(([k, v]) => has[k] !== v) || Object.keys(has).some((k) => !own(want, k) && !theirs.includes(k))) not()
+	return name
+}
+// The two shapes a model and an effort may have.
+const CODEX_SHAPES = { model: /^[A-Za-z0-9][\w.:-]{0,79}$/, effort: /^[a-z]{1,16}$/ }
 function modelArgs(cfg, agent) {
-	const c = cfg.codex || {}, e = { ...c["*"], ...(own(c, agent) ? c[agent] : {}) }, out = []
-	if (e.model !== undefined) { if (!/^[A-Za-z0-9][\w.:-]{0,79}$/.test(e.model)) no(`✗ "codex" dans la configuration du bus : le modèle n'est pas un nom.`); out.push("-m", e.model) }
-	if (e.effort !== undefined) { if (!/^[a-z]{1,16}$/.test(e.effort)) no(`✗ "codex" dans la configuration du bus : l'effort n'est pas un mot.`); out.push("-c", `model_reasoning_effort="${e.effort}"`) }
-	return out
+	const c = cfg?.codex || {}, e = { ...c["*"], ...(own(c, agent) ? c[agent] : {}) }
+	for (const [k, re] of Object.entries(CODEX_SHAPES)) if (e[k] !== undefined && !(typeof e[k] === "string" && re.test(e[k]))) no(`✗ "codex" dans la configuration du bus : ${k === "model" ? "le modèle n'est pas un nom" : "l'effort n'est pas un mot"}.`)
+	return [...(e.model === undefined ? [] : ["-m", e.model]), "--profile", profile(e.effort)]
 }
 // Mail enters between two turns only: an agent told to wait sleeps INSIDE its turn, and the letter stays behind. So every first words end so.
 const END = "puis termine ton tour. Ton courrier arrive entre deux tours : n'attends jamais dedans."
-const FLAGS = ["--no-daemon", "-s", "workspace-write", "-a", "on-request", "-c", 'approvals_reviewer="auto_review"']
+const FLAGS = ["--no-daemon", "-s", "workspace-write", "-a", "on-request"]   // the reviewer is in the profile (modelArgs)
 // The instructions from the project's root down: without this an agent whose folder is a repository loses the root's.
 const TEAM_FLAGS = [...FLAGS, "-c", "sandbox_workspace_write.exclude_slash_tmp=true", "-c", 'project_root_markers=[".comm/config.json"]']
 const teamEnv = (root, dir, agent) => ({ CLAUDE_COMM_AGENT: agent, TOOLBOX_ROOT: root, TMPDIR: join(dir, ".tmp"), TMPPREFIX: join(dir, ".tmp", "zsh") })
@@ -408,7 +433,7 @@ async function leader(args) {
 	const program = team ? programFor(cfg, cfg.leader) : undefined
 	if (program === null) no('✗ Dans la configuration du bus, "program" est illisible : je ne sais pas qui dirige. Rien n\'est ouvert.')
 
-	let flags = FLAGS, childEnv = { ...env }
+	let flags = null, childEnv = { ...env }
 	delete childEnv.CLAUDECODE
 	delete childEnv.CLAUDE_PROJECT_DIR
 	delete childEnv.CLAUDE_COMM_AGENT
@@ -437,6 +462,7 @@ async function leader(args) {
 		say(`Le bus de ce projet n'est pas dirigé par Codex : j'ouvre une simple fenêtre, hors du bus.`)
 	}
 
+	flags ??= [...FLAGS, ...modelArgs(null)]
 	let first = []
 	if (resume) {
 		const id = readJson(kept(root))?.thread

@@ -36,7 +36,9 @@ rule matches a command as it is written: type the full path, one command alone, 
 Only those commands run outside the sandbox without being judged. A commit, a push, an install and anything else go to Codex's
 reviewer, which reads what you allowed in the project's `AGENTS.md`.
 
-At its start a window shows `1 warning`: Codex 0.180.0 calls `-c approvals_reviewer` deprecated. It still applies it.
+The reviewer and the effort reach a window by a profile, `~/.codex/claude-comm-[<effort>-]review.config.toml`, made when
+absent. A model or effort chosen with `/model` in such a window is saved there; if `leader` or `open.sh` then refuses the
+file, delete it: it is made again.
 
 Limits of `open.sh`: six agent windows on the machine (the leaders' not counted), 1 500 MB free, never the leader's.
 `close.sh` cannot see what is being typed in a window: a draft is lost. It refuses a window you opened by hand (`/quit` there),
@@ -53,7 +55,7 @@ one that moved to another conversation (`/new`, `/clear`, `/resume`), and whatev
 ## Take it all away
 
 ```sh
-rm ~/.codex/rules/toolbox.rules ~/.local/bin/leader
+rm ~/.codex/rules/toolbox.rules ~/.local/bin/leader ~/.codex/claude-comm-*review.config.toml
 sh ~/.local/share/claude-toolbox/codex/current/start.sh <project> --stop      # the bridges, for each project
 rm -r ~/.local/share/claude-toolbox/codex ~/.local/state/claude-toolbox
 ```
