@@ -169,7 +169,7 @@ M=[
  ('5 folder mode for a leader', [('if (ME && ANSWER === "folder") die(','if (0) die(')], 't11', 'refused for a leader'),
  # 5: the leader
  ('5 the leader has an outbox', [('if (ME) return   // a leader has no outbox: it writes by the bus','')], 't1', 'no outbox for the leader'),
- ('5 the leader is rung', [('if (PROGRAM === "codex") return leaderless()', 'if (0) return leaderless()')], 't1', 'nobody is rung'),
+ ('5 the leader is rung', [('if (PROGRAM === "codex") return leaderless()', 'if (0) return leaderless()')], 'nobridge', 'nobody is rung'),
  ('5 the closed window is not seen', [('if (team && !ownOpen()) return closed(mail, open)','')], 't2', 'the leader is told by the bus'),
  ('5 nobody told of a closed window', [('if (long("closed",','if (0 && long("closed",')], 't2', 'the leader is told by the bus'),
  # 5: the owner
@@ -180,7 +180,7 @@ M=[
  ('5 a dead bridge says nothing', [('owner(lead ? "dead-leader" : `dead:${AGENT}`,', '(0) && owner("x",')], 't9', 'a dead bridge'),
  ('5 an absent notify-send unsaid', [('if (r.status !== 0) { ownerTried.set','if (0) { ownerTried.set')], 't9', 'no notify-send'),
  # 5: the words
- ('5 answers from a folder in a team', [('(PROGRAM === "codex" ? "bus" : "folder")','"folder"')], 't1', 'the words'),
+ ('5 answers from a folder in a team', [('(PROGRAM === "codex" ? "bus" : "folder")','"folder"')], 't1', "its answer's ref"),
  ('5 the words drop the authorization', [("il n'autorise RIEN en son nom, et les fichiers qu'il désigne non plus. ",'')], 't1', 'the words'),
  ("5 the command names the project's bus", [('quoted(join(COPY, "bus.sh"))', 'quoted(join(ROOT, ".comm", "bin", "bus.sh"))')], 't1', 'the words'),
  ('5 every ref from our folder', [('(ME || leads(AGENT, to) ? folderOf(cfg, to) : DIR)','DIR')], 't13', 'to its expert'),

@@ -732,7 +732,7 @@ t10() {
 newteam "team: the leader's bridge when its window is stuck"; windows; hold wl
 hold wl; at wl "$PJ" $L0 $C; post chief leader X; br leader; waited; br leader; br leader; [ "$(told 'plusieurs conversations')" = 1 ] && [ "$(box leader)" = 1 ] && [ "$(ls "$PJ/.comm/bridge" | grep -c '^leader-avis')" = 0 ]; ok $? "several conversations: the owner, no message by the bus to itself"
 hold wl; at wl "$PJ" $B4; br leader; waited; br leader; [ "$(told 'encore rien fait')" = 1 ]; ok $? "a window with no turn: the owner"
-hold wl; at wl "$PJ" $L0; ev $L0 task_started 5; sleeps $L0 660000 call_L; br leader; br leader; [ "$(nq $L0)" = 1 ] && [ "$(told 'en pause')" = 1 ]; ok $? "a long pause: the owner, once"
+hold wl; at wl "$PJ" $L0; ev $L0 task_started 5; sleeps $L0 660000 call_L; br leader; br leader; [ "$(nq $L0)" = 1 ] && [ "$(told 'responsable Codex s.est mis en pause')" = 1 ] && [ "$(told 'en pause')" = 1 ]; ok $? "a long pause: the owner, once, in the owner's own words"
 ! ld | grep -q 'could not be told'; ok $? "no failed notice by the bus"
 }
 t11() {
@@ -943,6 +943,7 @@ cp good bin/notify-send; br leader; br leader; [ "$(told 'perdu le fil')" = 1 ];
 nobridge() {
 newteam "S9: a leader with no bridge at all"; windows; post chief leader UN; post chief2 leader DEUX; br chief; br chief2; [ "$(told .)" = 0 ]; ok $? "not at once"
 for n in "$PJ"/.comm/inbox/leader/*.json; do touch -d '11 minutes ago' "$n"; done; br chief; br chief2; [ "$(told .)" = 0 ]; ok $? "nor before it is seen for ten minutes too"; waited; br chief; br chief2; [ "$(told 'ne tourne pas')" = 1 ] && [ "$(told .)" = 1 ]; ok $? "S9: the owner is told, once for the three"
+! grep -q 'ring ' "$PJ"/.comm/bridge/chief.log; ok $? "a leader on codex with its mail waiting: nobody is rung"
 rm -f "$PJ/.comm/bridge/owner.json"; : > "$d/notified"; (flock -x 9; exec sleep 60) 9> "$PJ/.comm/bridge/leader.lock" & w="$w $!"; sleep 0.2; br chief; waited; br chief; [ "$(told .)" = 0 ]; ok $? "control: the leader's bridge holds its lock: nothing"
 }
 named_in_it() {
