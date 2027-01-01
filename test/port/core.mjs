@@ -84,8 +84,13 @@ export function makeProject(D, sc) {
 	put(D, "app/only.md", "app's\n")
 	// web sends and is sent to: without this file both sides refused the ref, and agreed on a refusal that is not the subject
 	put(D, "web/R.md", "web's\n")
+	const made = []
 	for (const [rel, v] of [...Object.entries(sc.files ?? {})]) {
 		const p = join(D, rel)
+		// an entry is made on a bare place: one that takes away what an earlier one made leaves a state the title does not name
+		const gone = made.find((m) => m === p || m.startsWith(`${p}/`))
+		if (gone) throw new Error(`scenario '${sc.name}': the entry '${rel}' of its files removes '${gone.slice(D.length + 1)}', which an earlier entry made`)
+		made.push(p)
 		mkdirSync(dirname(p), { recursive: true })
 		rmSync(p, { recursive: true, force: true })
 		// a text has a `.link` method of its own: only an object says what to make
@@ -523,8 +528,10 @@ export function playControls(bin, tool) {
 			// both binaries are stood in for: the command line's, and the test build's, which answers a probe
 			const over = (name, real) => { const p = join(k.T, name); writeFileSync(p, `#!/bin/sh\nREAL='${real}'\n${c.body}\n`, { mode: 0o755 }); return p }
 			// `shows`: one more thing the scenario is said to be named for, to arm that assertion
-			const list = tool.scenarios.filter((s) => s.name === c.scenario).map((s) => c.shows ? { ...s, shows: [...(s.shows ?? []), c.shows] } : s)
-			const [row] = playScenarios(over("control", bin), tool, list, undefined, over("control-test", testBuild()))
+			// `files`: entries added after the scenario's own, to arm the gate makeProject holds on them
+			const list = tool.scenarios.filter((s) => s.name === c.scenario).map((s) => ({ ...s, ...(c.shows ? { shows: [...(s.shows ?? []), c.shows] } : {}), ...(c.files ? { files: { ...s.files, ...c.files } } : {}) }))
+			let row
+			try { [row] = playScenarios(over("control", bin), tool, list, undefined, over("control-test", testBuild())) } catch (e) { row = { faults: [e.message] } }
 			return { ...c, ok: !!row?.faults.some((f) => c.red.test(f)), faults: row?.faults ?? [] }
 		})
 	} finally { k.close() }

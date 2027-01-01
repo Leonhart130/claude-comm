@@ -64,7 +64,7 @@ const both = (name, files, lines, more = {}) => P(name, { files, ...more, steps:
 const HANDOFFS = [{ file: "a/H.md" }, { file: "  H\u00a0", how: " do it " }, { file: "" }, { file: "  " }, { file: 5 }, { how: "x" }, { file: "H", how: "a\nb" }, { file: "H", how: "a\r" }, { file: "H", how: "x".repeat(199) + "\u{1F600}y" }, { file: "H", how: "   " }, { file: "H", how: 7 }, "x", null, []]
 const EXPORTS = [
 	...Object.entries(LINES).map(([what, text]) => S(`lastContext: ${what}`, { files: { "t.jsonl": text }, steps: [probe("lastContext", [["$D/t.jsonl"], ...TAILS.map((n) => ["$D/t.jsonl", n])])] })),
-	S("lastContext: no file, a folder, a pipe with no writer", { files: { "d/x": "x" }, steps: [probe("lastContext", [["$D/nowhere"], ["$D/d"], [""]])] }),
+	S("lastContext: no file, a folder, no name", { files: { "d/x": "x" }, steps: [probe("lastContext", [["$D/nowhere"], ["$D/d"], [""]])] }),
 	S("thresholdOf", { steps: [probe("thresholdOf", thresholds)] }),
 	S("armedFor", { steps: [probe("armedFor", ARMED)] }),
 	P("agentOf", { steps: [probe("agentOf", ASKS)] }),

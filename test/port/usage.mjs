@@ -130,14 +130,16 @@ const CONTROLS = [
 
 // ── the random mix: readings, configs and clocks ─────────────────────────────────────────────────────────────────────
 const mixed = (rnd) => {
+	// the mix runs for minutes: its ages are from its own now, not from the module's (an age that turned between the two runs)
+	const now = Math.floor(Date.now() / 1000) * 1000
 	const pct = () => any(rnd, [0, 10.4, 84.999, 85, 85.5, 92.5, 93, 99.5, 100, "5", null])
-	const w = () => (rnd() < 0.15 ? null : { pct: pct(), resets_at: any(rnd, [1_900_000_000, NOW / 1000 - 1, NOW / 1000 + 3600, 0, null, "x"]) })
+	const w = () => (rnd() < 0.15 ? null : { pct: pct(), resets_at: any(rnd, [1_900_000_000, now / 1000 - 7200, now / 1000 + 3600, 0, null, "x"]) })
 	// no age in seconds: it turns between the two runs
-	const r = R({ at: NOW - any(rnd, [120_000, 600_000, 1_800_001, 5_400_000, -3_600_000]), five_hour: w(), seven_day: w(), ...(rnd() < 0.2 ? { unkeyed: true } : {}), project: any(rnd, ["/p/q", "", "$D", "é\u{1F600}"]) })
+	const r = R({ at: now - any(rnd, [120_000, 600_000, 1_800_001, 5_400_000, -3_600_000]), five_hour: w(), seven_day: w(), ...(rnd() < 0.2 ? { unkeyed: true } : {}), project: any(rnd, ["/p/q", "", "$D", "é\u{1F600}"]) })
 	const cfg = { ...CFG, usage: any(rnd, [CFG.usage, { week: 50 }, { session: 10, agents: { app: { week: 90 } } }, {}]) }
 	const step = () => input(any(rnd, [10, 11]), any(rnd, [20, 93]), rnd() < 0.5 ? cache(any(rnd, [0, 30_000, 600_000, -90_000])) : {})
 	const lines = Array.from({ length: 1 + Math.floor(rnd() * 5) }, (_, i) => [step(), NOW + i * any(rnd, [0, 14_999, 15_000, 61_000]), at])
-	return P("mixed", { config: cfg, after: [...(rnd() < 0.7 ? [file(r)] : []), ...(rnd() < 0.3 ? [undated()] : []), ...(rnd() < 0.6 ? [fed] : [])], steps: [
+	return P("mixed", { config: cfg, after: [...(rnd() < 0.7 ? [file(r)] : []), ...(rnd() < 0.3 ? [undated({ at: now - 120_000 })] : []), ...(rnd() < 0.6 ? [fed] : [])], steps: [
 		[], ["--json"], probe("gate", [[cfg, "app", NOW, rnd() < 0.5 ? r : null]]), probe("statusline", lines, { under: 1 }), probe("check", [checked(any(rnd, ["app", "leader"]))], { under: 1 }), probe("read", [[]]),
 	] })
 }

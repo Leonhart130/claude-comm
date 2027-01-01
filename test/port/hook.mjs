@@ -15,7 +15,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, exist
 import { join, dirname } from "node:path"
 import { spawnSync, execFileSync, spawn } from "node:child_process"
 import { tmpdir } from "node:os"
-import { PKG, S, put, msg, mail, mode, aged, random, any, DIR, FIFO, link, tickOf } from "./core.mjs"
+import { PKG, S, put, msg, mail, mode, aged, random, any, DIR, FIFO, link, tickOf, play } from "./core.mjs"
 
 const NODE_DIR = dirname(process.execPath)
 const NOKITTY = [join(PKG, "exchange", "arms-alone", "nokitty"), join(PKG, "..", "..", "..", "exchange", "arms-alone", "nokitty")].find((d) => existsSync(join(d, "kitten")))
@@ -338,13 +338,14 @@ const START = [
 	H("start: a name with a half pair", { config: '{"leader":"l\\ud800","agents":{"l\\ud800":".","app":"app"}}', files: plainStart, steps: [started()] }),
 
 	// the mail and the notices in one string
-	...[0, 1, 7].map((n) => H(`start: ${n} messages and a release note`, { files: { ...transcript(), ...inbox("app", n), ".comm/inbox/app": DIR }, after: news("- one thing changed: node .comm/bin/comm.mjs inbox\n- and another"), steps: [started(), started()] })),
+	// what two starts say: a start gives six letters, the next one the rest
+	...[[0, [/^(?![\s\S]*arrived for)/]], [1, [/1 message arrived for 'app'/, /^(?![\s\S]*arrived for[\s\S]*arrived for)/]], [7, [/7 messages arrived for 'app'[\s\S]*1 message arrived for 'app'/]]].map(([n, shows]) => H(`start: ${n} messages and a release note`, { shows, files: { ".comm/inbox/app": DIR, ...transcript(), ...inbox("app", n) }, after: news("- one thing changed: node .comm/bin/comm.mjs inbox\n- and another"), steps: [started(), started()] })),
 	H("start: everything fits", { files: { ...transcript(), ...big(5) }, after: news("word ".repeat(100)), steps: [started()] }),
 	H("start: a release note beside long mail, still fits", { files: { ...transcript(), ...big(7) }, after: news(WIDE), steps: [started(), started()] }),
 	H("start: fits only without the release note", { files: { ...transcript(), ...big(7, loud('"')) }, after: news(WIDE), steps: [started(), started()], shows: [/1 notice did not fit this start/] }),
 	H("start: no notice fits", { files: { ...transcript(), ...big(14, loud("\ud800")) }, after: news(WIDE), steps: [started()], shows: [/2 notices did not fit this start/] }),
 	H("start: the teams' line goes with the introduction", { config: cfg({ teams }), files: { ...transcript(), ...big(14, loud("\ud800")) }, after: news("short"), steps: [started()], shows: [/notices did not fit this start/] }),
-	H("start: mail that fills more than the bound alone", { files: { ...transcript(), ...big(30) }, after: news("short"), steps: [started()] }),
+	H("start: mail that fills more than the bound alone", { files: { ...transcript(), ...big(30, loud("\ud800")) }, after: news("short"), steps: [started()], shows: [/[\s\S]{13000}/, /did not fit this start/] }),
 
 	// the release note
 	H("start: a long release note, cut at a line", { files: plainStart, after: news("a line of the note, node .comm/bin/x.mjs here\n".repeat(100)), steps: [started(), started()] }),
@@ -394,7 +395,7 @@ const START = [
 	H("start: off the bus", { config: cfg({ agents: { leader: ".", app: "app" } }), files: plainStart, steps: [started({}, { agent: "web" })] }),
 	H("start: no config", { config: null, files: plainStart, steps: [started()] }),
 	H("start: a config that does not parse", { config: "{", files: { ...plainStart, ...inbox("app", 1) }, after: news("new"), steps: [started(), started()] }),
-	H("start: team.mjs is not installed", { files: plainStart, after: (D) => unlinkSync(join(D, ".comm", "bin", "team.mjs")), steps: [started()] }),
+	H("start: team.mjs is not installed", { config: cfg({ teams }), files: plainStart, after: (D) => unlinkSync(join(D, ".comm", "bin", "team.mjs")), steps: [started()] }),
 	H("start: the marks cannot be written", { files: { ...plainStart, ".comm/.seen-app": DIR }, after: news("new"), steps: [started()] }),
 ]
 
@@ -414,7 +415,7 @@ const TWICE = [
 	H("two at once: two agents after a tool", { wake: WAKE_HELD, files: both, steps: [held("post-tool", payload({ hook_event_name: "PostToolUse" })), post({}, { agent: "leader" }), released, post()] }),
 	H("two at once: one agent twice after a tool", { wake: WAKE_HELD, files: both, steps: [held("post-tool", payload({ hook_event_name: "PostToolUse" })), post(), released] }),
 	H("two at once: a turn's end while a tool's call rings", { wake: WAKE_HELD, files: { ...both, ...inbox("app", 1) }, steps: [held("post-tool", payload({ hook_event_name: "PostToolUse" })), stopped(), released] }),
-	H("two at once: one agent's turn ends twice", { wake: WAKE_HELD, files: both, steps: [held("stop", payload({ hook_event_name: "Stop" })), stopped(), released] }),
+	H("two at once: one agent's turn ends twice", { shows: [/1 message arrived for 'app'/], wake: WAKE_HELD, files: { ...both, ...inbox("app", 1) }, steps: [held("stop", payload({ hook_event_name: "Stop" })), stopped(), released] }),
 ]
 
 /** A stub in a folder that is on no roster. */
@@ -428,13 +429,19 @@ const gitSays = (script) => (D) => { mkdirSync(join(D, "gitbin"), { recursive: t
 const STATES = [
 	...["post-tool", "stop", "session-start", "statusline"].map((e) => H(`${e}: a stdin that cannot be read`, { files: { ...inbox("app", 1), ...transcript(call(200_000)) }, after: [fed, reading(99, 99)], steps: [deaf(e), settled] })),
 	H("stop: an empty stdin, a relay at set", { files: long, steps: [hook("stop", "")] }),
-	H("stop: from a session outside the project", { files: { ...inbox("leader", 1), ...long }, steps: [stopped({}, { in: ".." })] }),
+	H("stop: from a session outside the project", { files: { ...long, ...inbox("leader", 1) }, steps: [stopped({}, { in: ".." })] }),
 	H("stop: a config with no agents", { config: { leader: "leader", usage: { session: 85 }, relay: { app: { at: 1 } } }, files: long, after: record({}), steps: [stopped(), settled, post()] }),
 	H("start: a config with no agents", { config: { leader: "leader" }, files: plainStart, steps: [started()] }),
 	...["ghost", "web"].map((said) => H(`post-tool: a folder off the roster, ${said} declared`, { files: { ...inbox("leader", 1), ...inbox("web", 1), ...transcript(call(200_000)) }, env: { CLAUDE_COMM_AGENT: said }, after: strayStub, steps: [stray("post-tool", { hook_event_name: "PostToolUse" }), stray("stop")] })),
 	H("post-tool: the first look, a name that leads nowhere", { files: { ...transcript(), ".comm/inbox/leader/x.json": link("nowhere"), ".comm/inbox/web/new.json": msg({ to: "web" }) }, steps: [post(), post()] }),
 	H("start: git says more than a megabyte", { files: { ...plainStart, ".git": DIR }, after: gitSays("printf 'a\\nb\\nc\\n'; head -c 2000000 /dev/zero | tr '\\0' x"), env: { PATH: `$D/gitbin:${PATH}` }, steps: [started()], shows: [/ENOBUFS/, /4 file\(s\) of LIVE BUS STATE/] }),
 	H("start: git that ends badly and says files", { files: { ...plainStart, ".git": DIR }, after: gitSays("printf '.comm/a\\n'; exit 3"), env: { PATH: `$D/gitbin:${PATH}` }, steps: [started()], shows: [/git ls-files exited 3/, /1 file\(s\) of LIVE BUS STATE/] }),
+	H("start: git does not answer within its time", { files: { ...plainStart, ".git": DIR }, after: gitSays("exec sleep 7"), env: { PATH: `$D/gitbin:${PATH}` }, steps: [started()], shows: [/ETIMEDOUT/] }),
+	H("start: the registry's folder is a file", { files: { ...plainStart, ".run": "x" }, steps: [started()], shows: [/NOT in the session registry/] }),
+	H("start: the start log's folder is a file", { files: { ...plainStart, ".comm/handoff": "x" }, steps: [started()], shows: [/its row could not be written/] }),
+	H("stop: a payload that is no JSON", { files: { ...inbox("app", 1), ...transcript() }, steps: [hook("stop", "{not json")], shows: [/1 message arrived for 'app'/] }),
+	H("post-tool: a name nobody has is declared, a message waiting", { files: { ...unseen }, steps: [post({}, { env: { CLAUDE_COMM_AGENT: "stranger" } })] }),
+	H("post-tool: the mark of what was looked at cannot be made", { files: { ...inbox("leader", 1), ...transcript(call(1000)), ".comm/wake": "x" }, steps: [post(), post()] }),
 ]
 
 const SCENARIOS = [...POST, ...STOP, ...START, ...BAR, ...TWICE, ...STATES]
@@ -506,6 +513,7 @@ const CONTROLS = [
 	{ name: "swaps one word of one answer", body: '"$REAL" "$@" > "$0.out"; code=$?; sed "s/RELAY SOON/RELAY LATER/" "$0.out"; exit $code', scenario: "post-tool: a context of 175000", red: /stdout/ },
 	{ name: "leaves a file undone", body: '"$REAL" "$@"; code=$?; rm -f ../.comm/wake/looked; exit $code', scenario: "post-tool: a message nobody looked at rings once", red: /file \.comm\/wake\/looked: only Node/ },
 	{ name: "exits 1 in place of 0", body: '"$REAL" "$@"; code=$?; [ $code = 0 ] && exit 1; exit $code', scenario: "post-tool: nothing to say", red: /exit/ },
+	{ name: "is right, where a later file of the scenario takes away an earlier one", body: 'exec "$REAL" "$@"', scenario: "start: 1 messages and a release note", files: { ".comm/inbox": DIR }, red: /removes '\.comm\/inbox/ },
 ]
 
 // ── coverage: the copies the scenarios run, and the stubs ────────────────────────────────────────────────────────────
@@ -517,7 +525,27 @@ const copies = (D) => {
 	]
 }
 
+// ── where the program is meant to do better than Node ────────────────────────────────────────────────────────────────
+/** A module the bus imports is not beside it: Node's bus cannot start and the letter waits; the program's bus is inside it. */
+const withoutAModule = {
+	name: "a module the bus imports is absent: Node keeps the letter, the program delivers it",
+	play: (bin, k) => {
+		const sc = H("who.mjs absent", { files: { ...inbox("app", 1), ...transcript() }, after: (D) => unlinkSync(join(D, ".comm", "bin", "who.mjs")), steps: [stopped()] })
+		const text = (run, kind) => run.out.filter((p) => p.kind === kind).map((p) => Buffer.from(p.body, "latin1").toString("utf8")).join("")
+		const waits = (run) => run.files.some((p) => p.name === ".comm/inbox/app/m0.json")
+		const node = play(k, sc, { cmd: [process.execPath], env: {}, line: tool.nodeLine }), port = play(k, sc, { cmd: [bin, "hook"], env: {}, line: tool.portLine(bin) })
+		return [
+			!/the bus could not RUN/.test(text(node, "stderr")) && "Node's bus ran: the scenario is not what it says",
+			!waits(node) && "Node took the letter",
+			!/1 message arrived for 'app'/.test(text(port, "stdout")) && "the program did not deliver",
+			waits(port) && "the program left the letter",
+		].filter(Boolean)
+	},
+	control: "exit 0",
+}
+
 export const tool = {
+	checks: [withoutAModule],
 	word: "hook", bare: true, fewIds: true, sources: [], covered: "the stub, usage.mjs and relay-due.mjs", copies, smooth, scenarios: SCENARIOS, controls: CONTROLS, standin: STANDIN, mixed,
 	coverControl: "start: .comm committed",
 	nodeLine: ([event, stub, ...more]) => [process.execPath, stub, event, ...more],
