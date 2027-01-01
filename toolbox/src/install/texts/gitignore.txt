@@ -1,0 +1,2 @@
+# claude-comm live state (regenerate with install.mjs)
+.comm/

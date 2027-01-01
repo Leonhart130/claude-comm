@@ -244,3 +244,14 @@ pub fn asker_of(root: &[u16], cfg: &Config, a: &[u16]) -> Option<Js> {
     }
     cfg.leader().filter(|l| l.truthy()).map(|_| cfg.leader_text())
 }
+
+// ── install (P7b) ───────────────────────────────────────────────────────────────────────────────────────────────────
+impl Config {
+    /// The installer's: the value it read, no check. `into_value` gives it back.
+    pub fn held(value: Value) -> Config {
+        Config { value, none: Obj::new() }
+    }
+    pub fn into_value(self) -> Value {
+        self.value
+    }
+}

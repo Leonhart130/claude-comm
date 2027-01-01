@@ -204,3 +204,81 @@ pub fn caller(payload: &Value) -> &'static dyn Host {
 pub fn words() -> &'static Words {
     claude::Claude.words()
 }
+
+// ── install (P7b) ─────────────────────────────────────────────────────────────
+/// F10. What the skill's file of an agent's folder says is decided by who stands there.
+pub struct SkillAt<'a> {
+    /// the agents of the folder, in the roster's order
+    pub ids: &'a [Js],
+    /// `String(cfg.leader)`
+    pub leader: &'a [u16],
+    pub is_leader: bool,
+    pub has_leader: bool,
+    /// the folder and the project as they really are
+    pub home: &'a [u16],
+    pub root: &'a [u16],
+    /// the kit's folder
+    pub here: &'a [u16],
+}
+
+/// F10. What the installer wants of an agent's settings.
+pub struct Wanted<'a> {
+    /// a relay threshold here: the hook after a tool hears every tool, not only the shell
+    pub every_tool: bool,
+    /// from the agent's folder to the project, both as they really are
+    pub to_root: &'a [u16],
+    /// the project asked for a status line
+    pub status: bool,
+    /// the person has one of their own at user level, which a project's would hide
+    pub user_has_own: bool,
+}
+
+/// F10. What one agent program is given in an agent's folder, by the installer: which files, what they hold, and what of a
+/// person's it leaves.
+pub trait Setup: Sync {
+    /// the folder it keeps in an agent's folder
+    fn folder(&self) -> &'static str;
+    /// below `folder()`: what runs its hooks, how to work on the bus, its settings
+    fn stub_file(&self) -> &'static [&'static str];
+    fn skill_file(&self) -> &'static [&'static str];
+    fn settings_file(&self) -> &'static [&'static str];
+    fn stub(&self) -> &'static str;
+    fn skill(&self, at: &SkillAt) -> Js;
+    /// the settings found, merged with ours: every key of a person's stays. Err where JavaScript throws.
+    fn settings(&self, found: Value, wanted: &Wanted) -> Result<Value, Fail>;
+    /// whether the person has a status line of their own at user level
+    fn user_status(&self) -> bool;
+    /// the lines a formatter must not touch
+    fn ignored(&self) -> Vec<&'static str>;
+    /// the sessions of this program whose folder is `dir`, by pid, as `/proc` lists them
+    fn running_in(&self, dir: &[u16]) -> Vec<Js>;
+    /// how a person restarts one, in a sentence
+    fn restart_by_hand(&self, dir: &[u16]) -> Js;
+    /// where a person's own status line would stand
+    fn own_status_places(&self) -> &'static str;
+}
+
+/// What a project is told, whatever its agents run: the README's text with `{{..}}` to fill, what the print of a release
+/// hashes besides the bus's files, and the stub's part the program in front of the hook answers for.
+pub struct Project {
+    pub notice: &'static str,
+    pub print_stub: &'static str,
+    pub print_tail: &'static str,
+    pub pin_stub: &'static str,
+}
+
+/// The installer's answers of the first host: what every project is told.
+pub fn project() -> Project {
+    claude::project()
+}
+
+/// Who writes an agent's files, by its "program" in the config. A name with no host behind it gets the first one's (a
+/// released build holds one).
+pub fn setup_of(program: Option<&str>) -> &'static dyn Setup {
+    #[cfg(feature = "standin-host")]
+    if program == Some(OTHER_PROGRAM) {
+        return &standin::Standin;
+    }
+    let _ = program;
+    &claude::Claude
+}

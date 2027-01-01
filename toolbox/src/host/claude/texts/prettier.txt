@@ -1,0 +1,3 @@
+.claude/comm-hook.mjs
+.claude/settings.json
+.claude/skills/claude-comm/SKILL.md

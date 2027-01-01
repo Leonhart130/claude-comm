@@ -1,0 +1,9 @@
+## Every command — generated from the code installed here
+
+Rewritten by the installer at every update, from each tool's own usage lines: it describes exactly the version in
+`.comm/INSTALLED.json`. Any tool's `--help` prints its part. Paths are written from the project root: from an
+expert's folder they take one `../` per level - its skill and its session start spell them for it.
+
+```
+{{help}}
+```

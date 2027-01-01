@@ -286,3 +286,9 @@ pub fn run(args: &[Js], out: &mut Out) -> i32 {
     out.line(&cat!["at the turn's end: ", end, "\nafter a tool call: ", after]);
     0
 }
+
+// ── install (P7b) ───────────────────────────────────────────────────────────────────────────────────────────────────
+/// The "at" of an agent whose "program" nobody can read: a typo there narrows nothing of what the installer writes.
+pub fn at_only(relay: Option<&Value>, agent: &[u16]) -> Option<f64> {
+    at_of(relay, agent)
+}

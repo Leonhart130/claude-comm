@@ -35,6 +35,9 @@ fn main() {
             }
             toolbox::comm::run(args.get(1..).unwrap_or_default(), &mut out)
         }
+        "install" => {
+            std::process::exit(toolbox::install::run(args.get(1..).unwrap_or_default(), &mut out));
+        }
         "config" => toolbox::rules::run(args.get(1..).unwrap_or_default(), &mut out),
         "hook" => {
             // as above; a hook says what it says as it goes, and ends here
@@ -47,7 +50,7 @@ fn main() {
         "relay-guard" => toolbox::guard::run(args.get(1..).unwrap_or_default(), &mut out),
         "team" => toolbox::team::run(args.get(1..).unwrap_or_default(), &mut out),
         _ => {
-            out.error(&text::j("usage: toolbox comm <verb> [arguments] | toolbox hook <event> <stub> | toolbox usage [--json] | toolbox relay-due <agent> <transcript> | toolbox config [--file <path>] | toolbox registry | toolbox relay-guard [--agent <name>] | toolbox team [--board | --withdraw <agent>] | toolbox --print"));
+            out.error(&text::j("usage: toolbox comm <verb> [arguments] | toolbox hook <event> <stub> | toolbox usage [--json] | toolbox relay-due <agent> <transcript> | toolbox config [--file <path>] | toolbox registry | toolbox relay-guard [--agent <name>] | toolbox install [<root>] [--check | --add-agent <name>[=<dir>] | --release <label>] | toolbox team [--board | --withdraw <agent>] | toolbox --print"));
             2
         }
     };

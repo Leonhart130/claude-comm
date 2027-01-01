@@ -370,3 +370,7 @@ impl Host for Claude {
         turn_of(pid, env)
     }
 }
+
+// ── install (P7b) ─────────────────────────────────────────────────────────────
+mod setup;
+pub use setup::project;

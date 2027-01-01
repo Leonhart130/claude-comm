@@ -171,3 +171,46 @@ impl Host for Standin {
         turn(pid, env)
     }
 }
+
+// ── install (P7b) ─────────────────────────────────────────────────────────────
+// F10: its own files, in its own folder, and a merge that keeps every key of a person's.
+impl super::Setup for Standin {
+    fn folder(&self) -> &'static str {
+        ".gizmo"
+    }
+    fn stub_file(&self) -> &'static [&'static str] {
+        &["run"]
+    }
+    fn skill_file(&self) -> &'static [&'static str] {
+        &["guide.md"]
+    }
+    fn settings_file(&self) -> &'static [&'static str] {
+        &["hooks.json"]
+    }
+    fn stub(&self) -> &'static str {
+        "gizmo hook\n"
+    }
+    fn skill(&self, at: &super::SkillAt) -> Js {
+        cat!["gizmo guide for ", text::join(at.ids, ", "), "; leader ", at.leader, "\n"]
+    }
+    fn settings(&self, found: Value, wanted: &super::Wanted) -> Result<Value, Fail> {
+        let mut s = crate::json::spread(found);
+        s.set(text::j("onStop"), Value::Str(text::j(if wanted.every_tool { "gizmo-run every" } else { "gizmo-run" })));
+        Ok(Value::Obj(s))
+    }
+    fn user_status(&self) -> bool {
+        false
+    }
+    fn ignored(&self) -> Vec<&'static str> {
+        vec![".gizmo/run"]
+    }
+    fn running_in(&self, _: &[u16]) -> Vec<Js> {
+        Vec::new()
+    }
+    fn restart_by_hand(&self, dir: &[u16]) -> Js {
+        cat!["/reset, then gizmo in ", dir]
+    }
+    fn own_status_places(&self) -> &'static str {
+        "their .gizmo/bar"
+    }
+}

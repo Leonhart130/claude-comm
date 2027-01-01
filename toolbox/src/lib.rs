@@ -8,6 +8,8 @@ pub mod text;
 #[macro_use]
 pub mod names;
 pub mod host;
+mod hash;
+pub mod install;
 pub mod config;
 pub mod js;
 pub mod files;

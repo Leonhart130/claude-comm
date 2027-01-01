@@ -23,3 +23,14 @@ macro_rules! toolbox_name {
         "Claude Toolbox"
     };
 }
+
+// ── install (P7b) ─────────────────────────────────────────────────────────────
+/// The installer's: every path it writes is said on stderr when this is set.
+pub const INSTALL_TRACE_VAR: &str = "CLAUDE_COMM_INSTALL_TRACE";
+/// What the installer's marked lines open with (a reader finds them by these, never by the prose).
+pub const WRITE_LINE: &str = concat!(bus_name!(), "-write: ");
+pub const REMOVE_LINE: &str = concat!(bus_name!(), "-remove: ");
+pub const NESTED_LINE: &str = concat!(bus_name!(), "-nested: ");
+pub const DRIFT_LINE: &str = concat!(bus_name!(), "-drift: ");
+/// The installer's refusal to merge into a settings file it cannot read.
+pub const UNREAD_SETTINGS: &str = concat!("settings with only ", bus_name!(), "'s hooks. Fix the JSON, then re-run.");
