@@ -688,7 +688,7 @@ fn help(out: &mut Out) {
 }
 
 fn init(out: &mut Out) -> Result<(), Fail> {
-    let root = config::cwd().ok_or_else(|| Fail::said("ENOENT: uv_cwd"))?;
+    let root = config::cwd().ok_or_else(|| Fail::said(GONE))?;
     let config_file = config::comm_path(&root, &["config.json"]);
     if files::exists(&config_file) {
         out.line(&cat![".comm/ already exists at ", root]);
@@ -1088,6 +1088,10 @@ fn gather(g: &Value, kind: &[u16]) -> Js {
     }
 }
 
+/// What is true of every verb that needs the folder when it was removed under the session: Node's own words. Never "no bus
+/// here", which followed would make a second one.
+const GONE: &str = "ENOENT: process.cwd failed with error no such file or directory, the current working directory was likely removed without changing the working directory, uv_cwd";
+
 /// `toolbox comm <args>`: the exit code.
 pub fn run(args: &[Js], out: &mut Out) -> i32 {
     let cmd = args.first().map(|c| text::lossy(c)).unwrap_or_default();
@@ -1127,7 +1131,11 @@ pub fn run(args: &[Js], out: &mut Out) -> i32 {
         out.error(&cat!["✗ ", e.msg]);
         1
     };
-    let Some(root) = config::cwd().and_then(|c| config::find_root(&c)) else {
+    let Some(here) = config::cwd() else {
+        out.error(&text::j(GONE));
+        return 1;
+    };
+    let Some(root) = config::find_root(&here) else {
         out.error(&text::j("no .comm/ found above cwd. Run `comm init` at your project root."));
         return 1;
     };
@@ -1135,7 +1143,7 @@ pub fn run(args: &[Js], out: &mut Out) -> i32 {
         Ok(cfg) => cfg,
         Err(e) => return refused(out, &e),
     };
-    let me = config::cwd().and_then(|c| config::whoami(&root, &cfg, &c, config::declared_agent().as_deref()));
+    let me = config::whoami(&root, &cfg, &here, config::declared_agent().as_deref());
 
     // AN UNKNOWN FLAG REFUSES; --help ACTS ON NOTHING
     let flags = flags_of(&cmd);
