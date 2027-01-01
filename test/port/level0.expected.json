@@ -1,0 +1,685 @@
+{
+	"declared and running": {
+		"main": [
+			"step 1 (comm who) exit: 0",
+			"step 1 (comm who) stdout: project: $D\nleader:  leader\nyou:     leader\n\n  ○ leader             not running                             \n  ○ app                not running                             \n  ● gem                running (pid <P0>) since <HM> · cannot say (level 0) \n\n  ● running   ○ not running (mail waits for it)\n",
+			"step 1 (comm who) stderr: ",
+			"step 2 (comm who --json) exit: 0",
+			"step 2 (comm who --json) stdout: {\"root\":\"$D\",\"leader\":\"leader\",\"you\":\"leader\",\"agents\":{\"leader\":{\"pids\":[],\"pending\":0,\"turns\":[]},\"app\":{\"pids\":[],\"pending\":0,\"turns\":[]},\"gem\":{\"pids\":[<P0>],\"pending\":0,\"turns\":[{\"pid\":<P0>,\"state\":null,\"why\":\"cannot say (level 0)\"}],\"level\":0,\"program\":\"gemini\"}}}\n",
+			"step 2 (comm who --json) stderr: ",
+			"step 3 (comm send gem --ref R.md --note read it) exit: 0",
+			"step 3 (comm send gem --ref R.md --note read it) stdout: ✓ leader → gem  [nudge]  they will read: R.md\n  ↳ resolved: gem/R.md   (base: gem/ — the 'gem' spoke, whoever sends)\n  'gem' is running (pid <P0>) — level 0 (gemini), no hook there: it is read by `inbox`, typed by the agent itself, as its instructions (GEMINI.md) have it: at its start and at its end of work. Busy or idle: cannot say (level 0).\n",
+			"step 3 (comm send gem --ref R.md --note read it) stderr: ",
+			".comm/inbox/gem: 775",
+			".comm/inbox/gem/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"running\"\n}"
+		],
+		"control": [
+			"step 1 (comm who) exit: 0",
+			"step 1 (comm who) stdout: project: $D\nleader:  leader\nyou:     leader\n\n  ○ leader             not running                             \n  ○ app                not running                             \n  ○ gem                not running · level 0                   \n\n  ● running   ○ not running (mail waits for it)\n",
+			"step 1 (comm who) stderr: ",
+			"step 2 (comm who --json) exit: 0",
+			"step 2 (comm who --json) stdout: {\"root\":\"$D\",\"leader\":\"leader\",\"you\":\"leader\",\"agents\":{\"leader\":{\"pids\":[],\"pending\":0,\"turns\":[]},\"app\":{\"pids\":[],\"pending\":0,\"turns\":[]},\"gem\":{\"pids\":[],\"pending\":0,\"turns\":[],\"level\":0,\"program\":\"gemini\"}}}\n",
+			"step 2 (comm who --json) stderr: ",
+			"step 3 (comm send gem --ref R.md --note read it) exit: 0",
+			"step 3 (comm send gem --ref R.md --note read it) stdout: ✓ leader → gem  [nudge]  they will read: R.md\n  ↳ resolved: gem/R.md   (base: gem/ — the 'gem' spoke, whoever sends)\n  'gem' is NOT running — held in inbox. Level 0 (gemini), no hook there: it is read by `inbox`, typed by the agent itself, as its instructions (GEMINI.md) have it: at its start and at its end of work.\n",
+			"step 3 (comm send gem --ref R.md --note read it) stderr: ",
+			".comm/inbox/gem: 775",
+			".comm/inbox/gem/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}"
+		]
+	},
+	"declared and absent": {
+		"main": [
+			"step 1 (comm who) exit: 0",
+			"step 1 (comm who) stdout: project: $D\nleader:  leader\nyou:     leader\n\n  ○ leader             not running                             \n  ○ app                not running                             \n  ○ gem                not running · level 0                   \n\n  ● running   ○ not running (mail waits for it)\n",
+			"step 1 (comm who) stderr: ",
+			"step 2 (comm send gem --ref R.md --note read it) exit: 0",
+			"step 2 (comm send gem --ref R.md --note read it) stdout: ✓ leader → gem  [nudge]  they will read: R.md\n  ↳ resolved: gem/R.md   (base: gem/ — the 'gem' spoke, whoever sends)\n  'gem' is NOT running — held in inbox. Level 0 (gemini), no hook there: it is read by `inbox`, typed by the agent itself, as its instructions (GEMINI.md) have it: at its start and at its end of work.\n",
+			"step 2 (comm send gem --ref R.md --note read it) stderr: ",
+			".comm/inbox/gem: 775",
+			".comm/inbox/gem/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}"
+		],
+		"control": [
+			"step 1 (comm who) exit: 0",
+			"step 1 (comm who) stdout: project: $D\nleader:  leader\nyou:     leader\n\n  ○ leader             not running                             \n  ○ app                not running                             \n  ○ gem                not running                             \n\n  ● running   ○ not running (mail waits for it)\n",
+			"step 1 (comm who) stderr: ",
+			"step 2 (comm send gem --ref R.md --note read it) exit: 0",
+			"step 2 (comm send gem --ref R.md --note read it) stdout: ✓ leader → gem  [nudge]  they will read: R.md\n  ↳ resolved: gem/R.md   (base: gem/ — the 'gem' spoke, whoever sends)\n  'gem' is NOT running — held in inbox, delivered when you next launch it.\n",
+			"step 2 (comm send gem --ref R.md --note read it) stderr: ",
+			".comm/inbox/gem: 775",
+			".comm/inbox/gem/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}"
+		]
+	},
+	"an instructions file that is not there": {
+		"main": [
+			"step 1 (comm send gem --ref R.md --note read it) exit: 0",
+			"step 1 (comm send gem --ref R.md --note read it) stdout: ✓ leader → gem  [nudge]  they will read: R.md\n  ↳ resolved: gem/R.md   (base: gem/ — the 'gem' spoke, whoever sends)\n  'gem' is NOT running — held in inbox. Level 0 (gemini), no hook there: it is read by `inbox`, typed by the agent itself, as its instructions (NOWHERE.md, which is not there yet) have it: at its start and at its end of work.\n",
+			"step 1 (comm send gem --ref R.md --note read it) stderr: ",
+			".comm/inbox/gem: 775",
+			".comm/inbox/gem/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}"
+		],
+		"control": [
+			"step 1 (comm send gem --ref R.md --note read it) exit: 0",
+			"step 1 (comm send gem --ref R.md --note read it) stdout: ✓ leader → gem  [nudge]  they will read: R.md\n  ↳ resolved: gem/R.md   (base: gem/ — the 'gem' spoke, whoever sends)\n  'gem' is NOT running — held in inbox. Level 0 (gemini), no hook there: it is read by `inbox`, typed by the agent itself, as its instructions (NOWHERE.md) have it: at its start and at its end of work.\n",
+			"step 1 (comm send gem --ref R.md --note read it) stderr: ",
+			".comm/inbox/gem: 775",
+			".comm/inbox/gem/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}"
+		]
+	},
+	"two agents of two programs": {
+		"main": [
+			"step 1 (comm who) exit: 0",
+			"step 1 (comm who) stdout: project: $D\nleader:  leader\nyou:     leader\n\n  ○ leader             not running                             \n  ● app                running (pid <P1>) since <HM> · working \n  ● gem                running (pid <P0>) since <HM> · cannot say (level 0) \n\n  ● running   ○ not running (mail waits for it)\n",
+			"step 1 (comm who) stderr: ",
+			"step 2 (comm who --json) exit: 0",
+			"step 2 (comm who --json) stdout: {\"root\":\"$D\",\"leader\":\"leader\",\"you\":\"leader\",\"agents\":{\"leader\":{\"pids\":[],\"pending\":0,\"turns\":[]},\"app\":{\"pids\":[<P1>],\"pending\":0,\"turns\":[{\"pid\":<P1>,\"state\":\"busy\",\"at\":<AT>}]},\"gem\":{\"pids\":[<P0>],\"pending\":0,\"turns\":[{\"pid\":<P0>,\"state\":null,\"why\":\"cannot say (level 0)\"}],\"level\":0,\"program\":\"gemini\"}}}\n",
+			"step 2 (comm who --json) stderr: "
+		],
+		"control": [
+			"step 1 (comm who) exit: 0",
+			"step 1 (comm who) stdout: project: $D\nleader:  leader\nyou:     leader\n\n  ○ leader             not running                             \n  ● app                running (pid <P1>) since <HM> · working \n  ○ gem                not running · level 0                   \n\n  ⚠ 1 other live session(s) in this tree receive no mail — but they are\n    WRITING somewhere in it. Run 'who --all' to see where.\n\n  ● running   ○ not running (mail waits for it)\n",
+			"step 1 (comm who) stderr: ",
+			"step 2 (comm who --json) exit: 0",
+			"step 2 (comm who --json) stdout: {\"root\":\"$D\",\"leader\":\"leader\",\"you\":\"leader\",\"agents\":{\"leader\":{\"pids\":[],\"pending\":0,\"turns\":[]},\"app\":{\"pids\":[<P1>],\"pending\":0,\"turns\":[{\"pid\":<P1>,\"state\":\"busy\",\"at\":<AT>}]},\"gem\":{\"pids\":[],\"pending\":0,\"turns\":[],\"level\":0,\"program\":\"gemini\"}}}\n",
+			"step 2 (comm who --json) stderr: "
+		]
+	},
+	"the same folder": {
+		"main": [
+			"step 1 (comm who) exit: 0",
+			"step 1 (comm who) stdout: project: $D\nleader:  leader\nyou:     leader\n\n  ○ leader             not running                             \n  ● app                running (pid <P0>) since <HM> · working \n  ● gem                running (pid <P1>) since <HM> · cannot say (level 0) \n\n  ● running   ○ not running (mail waits for it)\n",
+			"step 1 (comm who) stderr: ",
+			"step 2 (comm whoami) exit: 0",
+			"step 2 (comm whoami) stdout: gem\n",
+			"step 2 (comm whoami) stderr: ",
+			"step 3 (comm whoami) exit: 1",
+			"step 3 (comm whoami) stdout: ",
+			"step 3 (comm whoami) stderr: ✗ this command was run by gemini (process <P3> above this command), and was taken for 'app' (by its folder), which runs claude: it is nobody on this bus. If gemini is that agent's program, add to .comm/config.json: \"program\": {\"app\": \"gemini\"}. Here 'gem' runs gemini: set CLAUDE_COMM_AGENT=gem.\n",
+			"step 4 (comm whoami) exit: 0",
+			"step 4 (comm whoami) stdout: app\n",
+			"step 4 (comm whoami) stderr: "
+		],
+		"control": [
+			"step 1 (comm who) exit: 0",
+			"step 1 (comm who) stdout: project: $D\nleader:  leader\nyou:     leader\n\n  ○ leader             not running                             \n  ● app                running (pid <P0>) since <HM> · working \n  ○ gem                not running · level 0                   \n\n  ⚠ 1 other live session(s) in this tree receive no mail — but they are\n    WRITING somewhere in it. Run 'who --all' to see where.\n\n  ● running   ○ not running (mail waits for it)\n",
+			"step 1 (comm who) stderr: ",
+			"step 2 (comm whoami) exit: 0",
+			"step 2 (comm whoami) stdout: gem\n",
+			"step 2 (comm whoami) stderr: ",
+			"step 3 (comm whoami) exit: 1",
+			"step 3 (comm whoami) stdout: ",
+			"step 3 (comm whoami) stderr: ✗ this command was run by gemini (process <P3> above this command), and was taken for 'app' (by its folder), which runs claude: it is nobody on this bus. If gemini is that agent's program, add to .comm/config.json: \"program\": {\"app\": \"gemini\"}. Here 'gem' runs gemini: set CLAUDE_COMM_AGENT=gem.\n",
+			"step 4 (comm whoami) exit: 0",
+			"step 4 (comm whoami) stdout: app\n",
+			"step 4 (comm whoami) stderr: "
+		]
+	},
+	"a process name that is the last word of a path": {
+		"main": [
+			"step 1 (comm who) exit: 0",
+			"step 1 (comm who) stdout: project: $D\nleader:  leader\nyou:     leader\n\n  ○ leader             not running                             \n  ○ app                not running                             \n  ○ gem                not running · level 0                   \n\n  ● running   ○ not running (mail waits for it)\n",
+			"step 1 (comm who) stderr: "
+		],
+		"control": [
+			"step 1 (comm who) exit: 0",
+			"step 1 (comm who) stdout: project: $D\nleader:  leader\nyou:     leader\n\n  ○ leader             not running                             \n  ○ app                not running                             \n  ● gem                running (pid <P0>) since <HM> · cannot say (level 0) \n\n  ● running   ○ not running (mail waits for it)\n",
+			"step 1 (comm who) stderr: "
+		]
+	},
+	"a dead pid": {
+		"main": [
+			"step 2 (comm who) exit: 0",
+			"step 2 (comm who) stdout: project: $D\nleader:  leader\nyou:     leader\n\n  ○ leader             not running                             \n  ○ app                not running                             \n  ○ gem                not running · level 0                   \n\n  ● running   ○ not running (mail waits for it)\n",
+			"step 2 (comm who) stderr: "
+		],
+		"control": [
+			"step 1 (comm who) exit: 0",
+			"step 1 (comm who) stdout: project: $D\nleader:  leader\nyou:     leader\n\n  ○ leader             not running                             \n  ○ app                not running                             \n  ● gem                running (pid <P0>) since <HM> · cannot say (level 0) \n\n  ● running   ○ not running (mail waits for it)\n",
+			"step 1 (comm who) stderr: "
+		]
+	},
+	"an entry half written": {
+		"main": [
+			"step 1 (comm who) exit: 0",
+			"step 1 (comm who) stdout: project: $D\nleader:  leader\nyou:     leader\n\n  ○ leader             not running                             \n  ○ app                not running                             \n  ○ gem                not running · level 0                   \n\n  ● running   ○ not running (mail waits for it)\n",
+			"step 1 (comm who) stderr: ",
+			"step 2 (config) exit: 1",
+			"step 2 (config) stdout: \"programs\" \"gemini\" \"process\" must be the bare name of its process, it is undefined: no session of it can be seen [launch refuses]\n\"programs\" \"gemini\" \"instructions\" must name its instructions file, it is undefined [launch refuses]\n2 fault(s)\n",
+			"step 2 (config) stderr: "
+		],
+		"control": [
+			"step 1 (comm who) exit: 0",
+			"step 1 (comm who) stdout: project: $D\nleader:  leader\nyou:     leader\n\n  ○ leader             not running                             \n  ○ app                not running                             \n  ● gem                running (pid <P0>) since <HM> · cannot say (level 0) \n\n  ● running   ○ not running (mail waits for it)\n",
+			"step 1 (comm who) stderr: ",
+			"step 2 (config) exit: 0",
+			"step 2 (config) stdout: config.json: no fault\n",
+			"step 2 (config) stderr: "
+		]
+	},
+	"a config cut in the middle": {
+		"main": [
+			"step 1 (comm who) exit: 1",
+			"step 1 (comm who) stdout: ",
+			"step 1 (comm who) stderr: ✗ $D/.comm/config.json cannot be used: it is not valid JSON at line 1 column 122\n",
+			"step 2 (comm whoami) exit: 1",
+			"step 2 (comm whoami) stdout: ",
+			"step 2 (comm whoami) stderr: ✗ $D/.comm/config.json cannot be used: it is not valid JSON at line 1 column 122\n"
+		],
+		"control": [
+			"step 1 (comm who) exit: 0",
+			"step 1 (comm who) stdout: project: $D\nleader:  leader\nyou:     leader\n\n  ○ leader             not running                             \n  ○ app                not running                             \n  ● gem                running (pid <P0>) since <HM> · cannot say (level 0) \n\n  ● running   ○ not running (mail waits for it)\n",
+			"step 1 (comm who) stderr: ",
+			"step 2 (comm whoami) exit: 0",
+			"step 2 (comm whoami) stdout: gem\n",
+			"step 2 (comm whoami) stderr: "
+		]
+	},
+	"config: every fault of programs": {
+		"main": [
+			"step 1 (config) exit: 1",
+			"step 1 (config) stdout: \"programs\" \"claude\": a name that is a host's already, so this entry is not read: give it another name [launch refuses]\n\"programs\" \"a\" \"process\" \"/usr/bin/a\" is a path: the bare name of the process is wanted: no session of it can be seen [launch refuses]\n\"programs\" \"a\" \"start\" holds --model — REFUSING: the model and the effort are chosen for each TASK, on the command line, and a launch is interactive. [launch refuses]\n\"programs\" \"a\" \"start\" holds --yolo — REFUSING: a launcher an agent can run never widens permissions. They are set where the owner sets them. [launch refuses]\n\"programs\" \"a\" \"instructions\" \"../x.md\" is not a file inside the agent's folder: write it from that folder, with no \"..\" [launch refuses]\n\"programs\" \"b\" \"process\" \"claude\" is a host's already: no session of it can be seen [launch refuses]\n\"programs\" \"b\" \"start\" must be a list of non-empty strings, the words that start it; it is a list [launch refuses]\n\"programs\" \"b\" \"instructions\" must name its instructions file, it is \"\" [launch refuses]\n\"programs\" \"c\" has \"more\": only \"process\", \"start\" and \"instructions\" are read [launch refuses]\n\"programs\" \"c\" \"process\" \"node\" is a shell or a runtime, every one of which would pass for a session of this program: no session of it can be seen [launch refuses]\n\"programs\" \"c\" \"start\" holds --dangerously-skip-permissions — REFUSING: a launcher an agent can run never widens permissions. They are set where the owner sets them. [launch refuses]\n\"programs\" \"c\" \"instructions\" \"/etc/x\" is not a file inside the agent's folder: write it from that folder, with no \"..\" [launch refuses]\n\"programs\" \"d\" \"start\" must be a list of non-empty strings, the words that start it; it is \"dd\" [launch refuses]\n\"programs\" \"e\" \"process\" is the one of \"d\" already: one process cannot be two programs [launch refuses]\n\"programs\" \"e\" \"instructions\" \"sub/../../x\" is not a file inside the agent's folder: write it from that folder, with no \"..\" [launch refuses]\n\"programs\" \"f\" is 5, not {\"process\", \"start\", \"instructions\"} [launch refuses]\n\"programs\" \"c\": no agent runs it, so nothing comes of it (name it in \"program\")\n\"programs\" \"d\": no agent runs it, so nothing comes of it (name it in \"program\")\n\"programs\" \"e\": no agent runs it, so nothing comes of it (name it in \"program\")\n\"programs\" \"f\": no agent runs it, so nothing comes of it (name it in \"program\")\n20 fault(s)\n",
+			"step 1 (config) stderr: "
+		],
+		"control": [
+			"step 1 (config) exit: 0",
+			"step 1 (config) stdout: config.json: no fault\n",
+			"step 1 (config) stderr: "
+		]
+	},
+	"config: a program nobody declares": {
+		"main": [
+			"step 1 (config) exit: 1",
+			"step 1 (config) stdout: \"program\" \"gem\" is \"gemeni\", not \"claude\", \"codex\" or a name of \"programs\" [launch refuses]\n\"programs\" \"gemini\": no agent runs it, so nothing comes of it (name it in \"program\")\n2 fault(s)\n",
+			"step 1 (config) stderr: "
+		],
+		"control": [
+			"step 1 (config) exit: 0",
+			"step 1 (config) stdout: config.json: no fault\n",
+			"step 1 (config) stderr: "
+		]
+	},
+	"config: a level-0 agent cannot be reopened": {
+		"main": [
+			"step 1 (config) exit: 1",
+			"step 1 (config) stdout: \"reopen\" \"gem\": 'gem' runs gemini, level 0: it cannot be reopened [reopen refuses]\n1 fault(s)\n",
+			"step 1 (config) stderr: "
+		],
+		"control": [
+			"step 1 (config) exit: 0",
+			"step 1 (config) stdout: config.json: no fault\n",
+			"step 1 (config) stderr: "
+		]
+	},
+	"config: programs is a key that is read": {
+		"main": [
+			"step 1 (config) exit: 1",
+			"step 1 (config) stdout: \"progams\": no tool reads this key, so nothing comes of it (read: agents, leader, teams, program, caps, reopen, reopenTiming, usage, relay, launch, watch, freshRestart, notify, box, programs)\n1 fault(s)\n",
+			"step 1 (config) stderr: "
+		],
+		"control": [
+			"step 1 (config) exit: 1",
+			"step 1 (config) stdout: \"progams\": no tool reads this key, so nothing comes of it (read: agents, leader, teams, program, caps, reopen, reopenTiming, usage, relay, launch, watch, freshRestart, notify, box)\n1 fault(s)\n",
+			"step 1 (config) stderr: "
+		]
+	},
+	"caller: the host's session": {
+		"main": [
+			"step 1 (comm whoami) exit: 0",
+			"step 1 (comm whoami) stdout: leader\n",
+			"step 1 (comm whoami) stderr: ",
+			"step 2 (comm send app --ref R.md --note read it) exit: 0",
+			"step 2 (comm send app --ref R.md --note read it) stdout: ✓ leader → app  [nudge]  they will read: R.md\n  ↳ resolved: app/R.md   (base: app/ — the 'app' spoke, whoever sends)\n  'app' is NOT running — held in inbox, delivered when you next launch it.\n",
+			"step 2 (comm send app --ref R.md --note read it) stderr: ",
+			".comm/inbox/app: 775",
+			".comm/inbox/app/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"leader\",\n  \"to\": \"app\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"app/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}"
+		],
+		"control": [
+			"step 1 (comm whoami) exit: 1",
+			"step 1 (comm whoami) stdout: ",
+			"step 1 (comm whoami) stderr: ✗ this command was run by gemini (process <P0> above this command), and was taken for 'leader' (by its folder), which runs claude: it is nobody on this bus. If gemini is that agent's program, add to .comm/config.json: \"program\": {\"leader\": \"gemini\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n",
+			"step 2 (comm send app --ref R.md --note read it) exit: 1",
+			"step 2 (comm send app --ref R.md --note read it) stdout: ",
+			"step 2 (comm send app --ref R.md --note read it) stderr: ✗ this command was run by gemini (process <P1> above this command), and was taken for 'leader' (by its folder), which runs claude: it is nobody on this bus. If gemini is that agent's program, add to .comm/config.json: \"program\": {\"leader\": \"gemini\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n"
+		]
+	},
+	"caller: a declared program": {
+		"main": [
+			"step 1 (comm whoami) exit: 0",
+			"step 1 (comm whoami) stdout: gem\n",
+			"step 1 (comm whoami) stderr: ",
+			"step 2 (comm send leader --ref R.md --note read it) exit: 0",
+			"step 2 (comm send leader --ref R.md --note read it) stdout: ✓ gem → leader  [done]  they will read: gem/R.md\n  ↳ resolved: gem/R.md   (base: gem/ — the 'gem' spoke, whoever sends)\n  'leader' is NOT running — held in inbox, delivered when you next launch it.\n",
+			"step 2 (comm send leader --ref R.md --note read it) stderr: ",
+			".comm/inbox/leader: 775",
+			".comm/inbox/leader/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"gem\",\n  \"to\": \"leader\",\n  \"kind\": \"done\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}"
+		],
+		"control": [
+			"step 1 (comm whoami) exit: 1",
+			"step 1 (comm whoami) stdout: ",
+			"step 1 (comm whoami) stderr: ✗ this command was run by gemini (process <P0> above this command), and was taken for 'leader' (by its folder), which runs claude: it is nobody on this bus. If gemini is that agent's program, add to .comm/config.json: \"program\": {\"leader\": \"gemini\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n",
+			"step 2 (comm send app --ref R.md --note read it) exit: 1",
+			"step 2 (comm send app --ref R.md --note read it) stdout: ",
+			"step 2 (comm send app --ref R.md --note read it) stderr: ✗ this command was run by gemini (process <P1> above this command), and was taken for 'leader' (by its folder), which runs claude: it is nobody on this bus. If gemini is that agent's program, add to .comm/config.json: \"program\": {\"leader\": \"gemini\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n"
+		]
+	},
+	"caller: a program known and not declared": {
+		"main": [
+			"step 1 (comm whoami) exit: 1",
+			"step 1 (comm whoami) stdout: ",
+			"step 1 (comm whoami) stderr: ✗ this command was run by codex (process <P0> above this command), and was taken for 'leader' (by its folder), which runs claude: it is nobody on this bus. If codex is that agent's program, add to .comm/config.json: \"programs\": {\"codex\": {\"process\": \"codex\", \"start\": [\"codex\"], \"instructions\": \"AGENTS.md\"}}, \"program\": {\"leader\": \"codex\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n",
+			"step 2 (comm send app --ref R.md --note read it) exit: 1",
+			"step 2 (comm send app --ref R.md --note read it) stdout: ",
+			"step 2 (comm send app --ref R.md --note read it) stderr: ✗ this command was run by codex (process <P1> above this command), and was taken for 'leader' (by its folder), which runs claude: it is nobody on this bus. If codex is that agent's program, add to .comm/config.json: \"programs\": {\"codex\": {\"process\": \"codex\", \"start\": [\"codex\"], \"instructions\": \"AGENTS.md\"}}, \"program\": {\"leader\": \"codex\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n"
+		],
+		"control": [
+			"step 1 (comm whoami) exit: 0",
+			"step 1 (comm whoami) stdout: leader\n",
+			"step 1 (comm whoami) stderr: ",
+			"step 2 (comm send app --ref R.md --note read it) exit: 0",
+			"step 2 (comm send app --ref R.md --note read it) stdout: ✓ leader → app  [nudge]  they will read: R.md\n  ↳ resolved: app/R.md   (base: app/ — the 'app' spoke, whoever sends)\n  'app' is NOT running — held in inbox, delivered when you next launch it.\n",
+			"step 2 (comm send app --ref R.md --note read it) stderr: ",
+			".comm/inbox/app: 775",
+			".comm/inbox/app/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"leader\",\n  \"to\": \"app\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"app/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}"
+		]
+	},
+	"caller: a person": {
+		"main": [
+			"step 1 (comm whoami) exit: 0",
+			"step 1 (comm whoami) stdout: leader\n",
+			"step 1 (comm whoami) stderr: ",
+			"step 2 (comm send app --ref R.md --note read it) exit: 0",
+			"step 2 (comm send app --ref R.md --note read it) stdout: ✓ leader → app  [nudge]  they will read: R.md\n  ↳ resolved: app/R.md   (base: app/ — the 'app' spoke, whoever sends)\n  'app' is NOT running — held in inbox, delivered when you next launch it.\n",
+			"step 2 (comm send app --ref R.md --note read it) stderr: ",
+			".comm/inbox/app: 775",
+			".comm/inbox/app/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"leader\",\n  \"to\": \"app\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"app/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}"
+		],
+		"control": [
+			"step 1 (comm whoami) exit: 1",
+			"step 1 (comm whoami) stdout: ",
+			"step 1 (comm whoami) stderr: ✗ this command was run by codex (process <P0> above this command), and was taken for 'leader' (by its folder), which runs claude: it is nobody on this bus. If codex is that agent's program, add to .comm/config.json: \"programs\": {\"codex\": {\"process\": \"codex\", \"start\": [\"codex\"], \"instructions\": \"AGENTS.md\"}}, \"program\": {\"leader\": \"codex\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n",
+			"step 2 (comm send app --ref R.md --note read it) exit: 1",
+			"step 2 (comm send app --ref R.md --note read it) stdout: ",
+			"step 2 (comm send app --ref R.md --note read it) stderr: ✗ this command was run by codex (process <P1> above this command), and was taken for 'leader' (by its folder), which runs claude: it is nobody on this bus. If codex is that agent's program, add to .comm/config.json: \"programs\": {\"codex\": {\"process\": \"codex\", \"start\": [\"codex\"], \"instructions\": \"AGENTS.md\"}}, \"program\": {\"leader\": \"codex\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n"
+		]
+	},
+	"caller: nested, gemini under claude": {
+		"main": [
+			"step 1 (comm whoami) exit: 1",
+			"step 1 (comm whoami) stdout: ",
+			"step 1 (comm whoami) stderr: ✗ this command was run by gemini (process <P1> above this command), and was taken for 'leader' (by its folder), which runs claude: it is nobody on this bus. If gemini is that agent's program, add to .comm/config.json: \"program\": {\"leader\": \"gemini\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n",
+			"step 2 (comm whoami) exit: 0",
+			"step 2 (comm whoami) stdout: gem\n",
+			"step 2 (comm whoami) stderr: "
+		],
+		"control": [
+			"step 1 (comm whoami) exit: 0",
+			"step 1 (comm whoami) stdout: leader\n",
+			"step 1 (comm whoami) stderr: ",
+			"step 2 (comm whoami) exit: 1",
+			"step 2 (comm whoami) stdout: ",
+			"step 2 (comm whoami) stderr: ✗ this command was run by claude (process <P3> above this command), and was taken for 'gem' (by its folder), which runs gemini: it is nobody on this bus. If claude is that agent's program, add to .comm/config.json: \"program\": {\"gem\": \"claude\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n"
+		]
+	},
+	"caller: a sandbox that hides the program": {
+		"main": [
+			"step 1 (comm whoami) exit: 1",
+			"step 1 (comm whoami) stdout: ",
+			"step 1 (comm whoami) stderr: ✗ this command was run by codex (by CODEX_THREAD_ID in its environment), and was taken for 'leader' (by its folder), which runs claude: it is nobody on this bus. If codex is that agent's program, add to .comm/config.json: \"programs\": {\"codex\": {\"process\": \"codex\", \"start\": [\"codex\"], \"instructions\": \"AGENTS.md\"}}, \"program\": {\"leader\": \"codex\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n"
+		],
+		"control": [
+			"step 1 (comm whoami) exit: 0",
+			"step 1 (comm whoami) stdout: leader\n",
+			"step 1 (comm whoami) stderr: "
+		]
+	},
+	"caller: a program two shells above": {
+		"main": [
+			"step 1 (comm whoami) exit: 1",
+			"step 1 (comm whoami) stdout: ",
+			"step 1 (comm whoami) stderr: ✗ this command was run by codex (process <P0> above this command), and was taken for 'leader' (by its folder), which runs claude: it is nobody on this bus. If codex is that agent's program, add to .comm/config.json: \"programs\": {\"codex\": {\"process\": \"codex\", \"start\": [\"codex\"], \"instructions\": \"AGENTS.md\"}}, \"program\": {\"leader\": \"codex\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n"
+		],
+		"control": [
+			"step 1 (comm whoami) exit: 0",
+			"step 1 (comm whoami) stdout: leader\n",
+			"step 1 (comm whoami) stderr: "
+		]
+	},
+	"caller: a process name with a word before it": {
+		"main": [
+			"step 1 (comm whoami) exit: 0",
+			"step 1 (comm whoami) stdout: leader\n",
+			"step 1 (comm whoami) stderr: "
+		],
+		"control": [
+			"step 1 (comm whoami) exit: 1",
+			"step 1 (comm whoami) stdout: ",
+			"step 1 (comm whoami) stderr: ✗ this command was run by codex (process <P0> above this command), and was taken for 'leader' (by its folder), which runs claude: it is nobody on this bus. If codex is that agent's program, add to .comm/config.json: \"programs\": {\"codex\": {\"process\": \"codex\", \"start\": [\"codex\"], \"instructions\": \"AGENTS.md\"}}, \"program\": {\"leader\": \"codex\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n"
+		]
+	},
+	"nobody: inbox, dismiss and sent": {
+		"main": [
+			"step 1 (comm inbox) exit: 1",
+			"step 1 (comm inbox) stdout: ",
+			"step 1 (comm inbox) stderr: ✗ this command was run by codex (process <P0> above this command), and was taken for 'leader' (by its folder), which runs claude: it is nobody on this bus. If codex is that agent's program, add to .comm/config.json: \"programs\": {\"codex\": {\"process\": \"codex\", \"start\": [\"codex\"], \"instructions\": \"AGENTS.md\"}}, \"program\": {\"leader\": \"codex\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n",
+			"step 2 (comm inbox leader) exit: 1",
+			"step 2 (comm inbox leader) stdout: ",
+			"step 2 (comm inbox leader) stderr: ✗ this command was run by codex (process <P1> above this command), and was taken for 'leader' (by its folder), which runs claude: it is nobody on this bus. If codex is that agent's program, add to .comm/config.json: \"programs\": {\"codex\": {\"process\": \"codex\", \"start\": [\"codex\"], \"instructions\": \"AGENTS.md\"}}, \"program\": {\"leader\": \"codex\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n",
+			"step 3 (comm dismiss) exit: 1",
+			"step 3 (comm dismiss) stdout: ",
+			"step 3 (comm dismiss) stderr: ✗ this command was run by codex (process <P2> above this command), and was taken for 'leader' (by its folder), which runs claude: it is nobody on this bus. If codex is that agent's program, add to .comm/config.json: \"programs\": {\"codex\": {\"process\": \"codex\", \"start\": [\"codex\"], \"instructions\": \"AGENTS.md\"}}, \"program\": {\"leader\": \"codex\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n",
+			"step 4 (comm dismiss leader --force) exit: 1",
+			"step 4 (comm dismiss leader --force) stdout: ",
+			"step 4 (comm dismiss leader --force) stderr: ✗ this command was run by codex (process <P3> above this command), and was taken for 'leader' (by its folder), which runs claude: it is nobody on this bus. If codex is that agent's program, add to .comm/config.json: \"programs\": {\"codex\": {\"process\": \"codex\", \"start\": [\"codex\"], \"instructions\": \"AGENTS.md\"}}, \"program\": {\"leader\": \"codex\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n",
+			"step 5 (comm sent) exit: 1",
+			"step 5 (comm sent) stdout: ",
+			"step 5 (comm sent) stderr: ✗ this command was run by codex (process <P4> above this command), and was taken for 'leader' (by its folder), which runs claude: it is nobody on this bus. If codex is that agent's program, add to .comm/config.json: \"programs\": {\"codex\": {\"process\": \"codex\", \"start\": [\"codex\"], \"instructions\": \"AGENTS.md\"}}, \"program\": {\"leader\": \"codex\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n",
+			".comm/inbox/leader: 775",
+			".comm/inbox/leader/m.json (file): 664\n{\n  \"id\": \"2026-05-28T10-00-00-000Z-abc123\",\n  \"from\": \"app\",\n  \"to\": \"leader\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"2026-05-28T10:00:00.000Z\",\n  \"to_state\": \"idle\"\n}"
+		],
+		"control": [
+			"step 1 (comm inbox) exit: 0",
+			"step 1 (comm inbox) stdout: inbox 'leader': 1 pending\n  2026-05-28T10:00:00.000Z  from app  [nudge]  ref: R.md  — read it\n      done with it:  node .comm/bin/comm.mjs dismiss leader --id 2026-05-28T10-00-00-000Z-abc123\n\n  ↑ still pending — reading them here does NOT acknowledge them.\n    Acknowledge each one by its id once you have acted on it. `dismiss leader` with no --id\n    acknowledges EVERY pending message, including any that arrived while you worked.\n",
+			"step 1 (comm inbox) stderr: ",
+			"step 2 (comm dismiss) exit: 0",
+			"step 2 (comm dismiss) stdout: ✓ dismissed 1 message(s) for 'leader' — moved to .comm/delivered/ and logged, not deleted\n",
+			"step 2 (comm dismiss) stderr: ",
+			".comm/delivered/2026-05-28T10-00-00-000Z-abc123.json (file): 664\n{\n  \"id\": \"2026-05-28T10-00-00-000Z-abc123\",\n  \"from\": \"app\",\n  \"to\": \"leader\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"2026-05-28T10:00:00.000Z\",\n  \"to_state\": \"idle\"\n}",
+			".comm/inbox/leader: 775",
+			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"app\",\"to\":\"leader\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"delivered\":\"<NOW>\",\"via\":\"dismiss\",\"to_agent\":\"leader\",\"id_src\":\"cli\"}\n"
+		]
+	},
+	"nobody: who and log only show": {
+		"main": [
+			"step 1 (comm who) exit: 0",
+			"step 1 (comm who) stdout: project: $D\nleader:  leader\nyou:     nobody (another program than the one 'leader' runs: `whoami` says which)\n\n  ○ leader             not running                             \n  ○ app                not running                             \n  ○ gem                not running                             \n\n  ● running   ○ not running (mail waits for it)\n",
+			"step 1 (comm who) stderr: ",
+			"step 2 (comm who --json) exit: 0",
+			"step 2 (comm who --json) stdout: {\"root\":\"$D\",\"leader\":\"leader\",\"you\":null,\"agents\":{\"leader\":{\"pids\":[],\"pending\":0,\"turns\":[]},\"app\":{\"pids\":[],\"pending\":0,\"turns\":[]},\"gem\":{\"pids\":[],\"pending\":0,\"turns\":[]}}}\n",
+			"step 2 (comm who --json) stderr: ",
+			"step 3 (comm sent app) exit: 0",
+			"step 3 (comm sent app) stdout: nothing sent by 'app' yet\n",
+			"step 3 (comm sent app) stderr: ",
+			"step 4 (comm log) exit: 0",
+			"step 4 (comm log) stdout: (no deliveries yet)\n",
+			"step 4 (comm log) stderr: "
+		],
+		"control": [
+			"step 1 (comm who) exit: 0",
+			"step 1 (comm who) stdout: project: $D\nleader:  leader\nyou:     leader\n\n  ○ leader             not running                             \n  ○ app                not running                             \n  ○ gem                not running                             \n\n  ● running   ○ not running (mail waits for it)\n",
+			"step 1 (comm who) stderr: ",
+			"step 2 (comm who --json) exit: 0",
+			"step 2 (comm who --json) stdout: {\"root\":\"$D\",\"leader\":\"leader\",\"you\":\"leader\",\"agents\":{\"leader\":{\"pids\":[],\"pending\":0,\"turns\":[]},\"app\":{\"pids\":[],\"pending\":0,\"turns\":[]},\"gem\":{\"pids\":[],\"pending\":0,\"turns\":[]}}}\n",
+			"step 2 (comm who --json) stderr: "
+		]
+	},
+	"nobody: by the variable": {
+		"main": [
+			"step 1 (comm whoami) exit: 1",
+			"step 1 (comm whoami) stdout: ",
+			"step 1 (comm whoami) stderr: ✗ this command was run by codex (process <P0> above this command), and was taken for 'app' (by CLAUDE_COMM_AGENT), which runs claude: it is nobody on this bus. If codex is that agent's program, add to .comm/config.json: \"programs\": {\"codex\": {\"process\": \"codex\", \"start\": [\"codex\"], \"instructions\": \"AGENTS.md\"}}, \"program\": {\"app\": \"codex\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n"
+		],
+		"control": [
+			"step 1 (comm whoami) exit: 0",
+			"step 1 (comm whoami) stdout: app\n",
+			"step 1 (comm whoami) stderr: "
+		]
+	},
+	"nobody: whoami of another folder": {
+		"main": [
+			"step 1 (comm whoami --agent-root ../app) exit: 1",
+			"step 1 (comm whoami --agent-root ../app) stdout: ",
+			"step 1 (comm whoami --agent-root ../app) stderr: ✗ this command was run by gemini (process <P0> above this command), and was taken for 'app' (by its folder), which runs claude: it is nobody on this bus. If gemini is that agent's program, add to .comm/config.json: \"program\": {\"app\": \"gemini\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n"
+		],
+		"control": [
+			"step 1 (comm whoami --agent-root .) exit: 0",
+			"step 1 (comm whoami --agent-root .) stdout: gem\n",
+			"step 1 (comm whoami --agent-root .) stderr: "
+		]
+	},
+	"nobody: team": {
+		"main": [
+			"step 1 (team) exit: 2",
+			"step 1 (team) stdout: ",
+			"step 1 (team) stderr: team: this command was run by codex (process <P0> above this command), and was taken for 'app' (by its folder), which runs claude: it is nobody on this bus. If codex is that agent's program, add to .comm/config.json: \"programs\": {\"codex\": {\"process\": \"codex\", \"start\": [\"codex\"], \"instructions\": \"AGENTS.md\"}}, \"program\": {\"app\": \"codex\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n",
+			"step 2 (team --board) exit: 2",
+			"step 2 (team --board) stdout: ",
+			"step 2 (team --board) stderr: team: this command was run by codex (process <P1> above this command), and was taken for 'app' (by its folder), which runs claude: it is nobody on this bus. If codex is that agent's program, add to .comm/config.json: \"programs\": {\"codex\": {\"process\": \"codex\", \"start\": [\"codex\"], \"instructions\": \"AGENTS.md\"}}, \"program\": {\"app\": \"codex\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n",
+			"step 3 (team --withdraw gem) exit: 2",
+			"step 3 (team --withdraw gem) stdout: ",
+			"step 3 (team --withdraw gem) stderr: team: this command was run by codex (process <P2> above this command), and was taken for 'app' (by its folder), which runs claude: it is nobody on this bus. If codex is that agent's program, add to .comm/config.json: \"programs\": {\"codex\": {\"process\": \"codex\", \"start\": [\"codex\"], \"instructions\": \"AGENTS.md\"}}, \"program\": {\"app\": \"codex\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n"
+		],
+		"control": [
+			"step 1 (team) exit: 0",
+			"step 1 (team) stdout: You LEAD a team: gem. Write to them, and to the other chiefs (none), directly; you may launch your experts and close their windows (close.mjs --agent <x>). To another chief, name it: `send <chief>`. Report with `send @asker --kind done`: it reaches the one who waits on your work, else your chief, else the leader; if several wait it says so, and you name one. A question is `--kind blocked`: a `done` closes the request.\n",
+			"step 1 (team) stderr: "
+		]
+	},
+	"nobody: relay-guard": {
+		"main": [
+			"step 1 (relay-guard) exit: 2",
+			"step 1 (relay-guard) stdout: ",
+			"step 1 (relay-guard) stderr: relay-guard: this command was run by codex (process <P0> above this command), and was taken for 'leader' (by its folder), which runs claude: it is nobody on this bus. If codex is that agent's program, add to .comm/config.json: \"programs\": {\"codex\": {\"process\": \"codex\", \"start\": [\"codex\"], \"instructions\": \"AGENTS.md\"}}, \"program\": {\"leader\": \"codex\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n"
+		],
+		"control": [
+			"step 1 (relay-guard) exit: 2",
+			"step 1 (relay-guard) stdout: ",
+			"step 1 (relay-guard) stderr: relay-guard: no \"handoff\" for 'leader' in .comm/config.json \"relay\" - declare one, such as\n    \"relay\": {\"leader\": {\"handoff\": {\"file\": \"notes/BOARD.md\", \"committed\": 30}}}\n"
+		]
+	},
+	"level 0: inbox, then its own dismissal by id": {
+		"main": [
+			"step 1 (comm inbox) exit: 0",
+			"step 1 (comm inbox) stdout: inbox 'gem': 1 pending\n  2026-05-28T10:00:00.000Z  from leader  [nudge]  ref: R.md  — read it\n      done with it:  <BIN> comm dismiss gem --id 2026-05-28T10-00-00-000Z-abc123\n\n  ↑ still pending — reading them here does NOT acknowledge them.\n    Acknowledge each one by its id once you have acted on it. `dismiss gem` with no --id\n    acknowledges EVERY pending message, including any that arrived while you worked.\n",
+			"step 1 (comm inbox) stderr: ",
+			"step 2 (comm sent leader) exit: 0",
+			"step 2 (comm sent leader) stdout: sent by 'leader' — 1 of 1:\n  2026-05-28 10:00  gem          [nudge]  R.md   ⧗ pending — 'gem' is level 0, no hook there: it lands when it reads its inbox\n",
+			"step 2 (comm sent leader) stderr: ",
+			"step 3 (comm dismiss --id 2026-05-28T10-00-00-000Z-abc123) exit: 0",
+			"step 3 (comm dismiss --id 2026-05-28T10-00-00-000Z-abc123) stdout: ✓ dismissed 1 message(s) for 'gem' — moved to .comm/delivered/ and logged, not deleted\n",
+			"step 3 (comm dismiss --id 2026-05-28T10-00-00-000Z-abc123) stderr: ",
+			"step 4 (comm sent leader) exit: 0",
+			"step 4 (comm sent leader) stdout: sent by 'leader' — 1 of 1:\n  2026-05-28 10:00  gem          [nudge]  R.md   ? <HM> dismissed by hand by gem, whether it was read is not known\n",
+			"step 4 (comm sent leader) stderr: ",
+			".comm/delivered/2026-05-28T10-00-00-000Z-abc123.json (file): 664\n{\n  \"id\": \"2026-05-28T10-00-00-000Z-abc123\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"2026-05-28T10:00:00.000Z\",\n  \"to_state\": \"idle\"\n}",
+			".comm/inbox/gem: 775",
+			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gem\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gem/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"dismissed_by\":\"gem\",\"delivered\":\"<NOW>\",\"via\":\"dismiss\",\"to_agent\":\"gem\",\"id_src\":\"cli\"}\n"
+		],
+		"control": [
+			"step 1 (comm inbox) exit: 0",
+			"step 1 (comm inbox) stdout: inbox 'gem': 1 pending\n  2026-05-28T10:00:00.000Z  from leader  [nudge]  ref: R.md  — read it\n      done with it:  node .comm/bin/comm.mjs dismiss gem --id 2026-05-28T10-00-00-000Z-abc123\n\n  ↑ still pending — reading them here does NOT acknowledge them.\n    Acknowledge each one by its id once you have acted on it. `dismiss gem` with no --id\n    acknowledges EVERY pending message, including any that arrived while you worked.\n",
+			"step 1 (comm inbox) stderr: ",
+			"step 2 (comm sent leader) exit: 0",
+			"step 2 (comm sent leader) stdout: sent by 'leader' — 1 of 1:\n  2026-05-28 10:00  gem          [nudge]  R.md   ⧗ pending — 'gem' is not running; lands when relaunched\n",
+			"step 2 (comm sent leader) stderr: ",
+			"step 3 (comm dismiss --id 2026-05-28T10-00-00-000Z-abc123) exit: 0",
+			"step 3 (comm dismiss --id 2026-05-28T10-00-00-000Z-abc123) stdout: ✓ dismissed 1 message(s) for 'gem' — moved to .comm/delivered/ and logged, not deleted\n",
+			"step 3 (comm dismiss --id 2026-05-28T10-00-00-000Z-abc123) stderr: ",
+			"step 4 (comm sent leader) exit: 0",
+			"step 4 (comm sent leader) stdout: sent by 'leader' — 1 of 1:\n  2026-05-28 10:00  gem          [nudge]  R.md   ✗ DISMISSED <HM> — cleared from the inbox, NOT shown to the agent\n",
+			"step 4 (comm sent leader) stderr: ",
+			".comm/delivered/2026-05-28T10-00-00-000Z-abc123.json (file): 664\n{\n  \"id\": \"2026-05-28T10-00-00-000Z-abc123\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"2026-05-28T10:00:00.000Z\",\n  \"to_state\": \"idle\"\n}",
+			".comm/inbox/gem: 775",
+			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gem\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gem/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"delivered\":\"<NOW>\",\"via\":\"dismiss\",\"to_agent\":\"gem\",\"id_src\":\"cli\"}\n"
+		]
+	},
+	"level 0: a dismissal of all keeps the hard words": {
+		"main": [
+			"step 1 (comm dismiss) exit: 0",
+			"step 1 (comm dismiss) stdout: ✓ dismissed 1 message(s) for 'gem' — moved to .comm/delivered/ and logged, not deleted\n",
+			"step 1 (comm dismiss) stderr: ",
+			"step 2 (comm sent leader) exit: 0",
+			"step 2 (comm sent leader) stdout: sent by 'leader' — 1 of 1:\n  2026-05-28 10:00  gem          [nudge]  R.md   ✗ DISMISSED <HM> — cleared from the inbox, NOT shown to the agent\n",
+			"step 2 (comm sent leader) stderr: ",
+			".comm/delivered/2026-05-28T10-00-00-000Z-abc123.json (file): 664\n{\n  \"id\": \"2026-05-28T10-00-00-000Z-abc123\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"2026-05-28T10:00:00.000Z\",\n  \"to_state\": \"idle\"\n}",
+			".comm/inbox/gem: 775",
+			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gem\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gem/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"delivered\":\"<NOW>\",\"via\":\"dismiss\",\"to_agent\":\"gem\",\"id_src\":\"cli\"}\n"
+		],
+		"control": [
+			"step 1 (comm dismiss --id 2026-05-28T10-00-00-000Z-abc123) exit: 0",
+			"step 1 (comm dismiss --id 2026-05-28T10-00-00-000Z-abc123) stdout: ✓ dismissed 1 message(s) for 'gem' — moved to .comm/delivered/ and logged, not deleted\n",
+			"step 1 (comm dismiss --id 2026-05-28T10-00-00-000Z-abc123) stderr: ",
+			"step 2 (comm sent leader) exit: 0",
+			"step 2 (comm sent leader) stdout: sent by 'leader' — 1 of 1:\n  2026-05-28 10:00  gem          [nudge]  R.md   ? <HM> dismissed by hand by gem, whether it was read is not known\n",
+			"step 2 (comm sent leader) stderr: ",
+			".comm/delivered/2026-05-28T10-00-00-000Z-abc123.json (file): 664\n{\n  \"id\": \"2026-05-28T10-00-00-000Z-abc123\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"2026-05-28T10:00:00.000Z\",\n  \"to_state\": \"idle\"\n}",
+			".comm/inbox/gem: 775",
+			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gem\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gem/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"dismissed_by\":\"gem\",\"delivered\":\"<NOW>\",\"via\":\"dismiss\",\"to_agent\":\"gem\",\"id_src\":\"cli\"}\n"
+		]
+	},
+	"level 0: another's dismissal by id keeps the hard words": {
+		"main": [
+			"step 1 (comm dismiss gem --id 2026-05-28T10-00-00-000Z-abc123 --forc) exit: 0",
+			"step 1 (comm dismiss gem --id 2026-05-28T10-00-00-000Z-abc123 --forc) stdout: ✓ dismissed 1 message(s) for 'gem' — moved to .comm/delivered/ and logged, not deleted\n",
+			"step 1 (comm dismiss gem --id 2026-05-28T10-00-00-000Z-abc123 --forc) stderr: ",
+			"step 2 (comm sent leader) exit: 0",
+			"step 2 (comm sent leader) stdout: sent by 'leader' — 1 of 1:\n  2026-05-28 10:00  gem          [nudge]  R.md   ✗ DISMISSED <HM> — cleared from the inbox, NOT shown to the agent\n",
+			"step 2 (comm sent leader) stderr: ",
+			".comm/delivered/2026-05-28T10-00-00-000Z-abc123.json (file): 664\n{\n  \"id\": \"2026-05-28T10-00-00-000Z-abc123\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"2026-05-28T10:00:00.000Z\",\n  \"to_state\": \"idle\"\n}",
+			".comm/inbox/gem: 775",
+			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gem\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gem/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"delivered\":\"<NOW>\",\"via\":\"dismiss\",\"to_agent\":\"gem\",\"id_src\":\"cli\"}\n"
+		],
+		"control": [
+			"step 1 (comm dismiss --id 2026-05-28T10-00-00-000Z-abc123) exit: 0",
+			"step 1 (comm dismiss --id 2026-05-28T10-00-00-000Z-abc123) stdout: ✓ dismissed 1 message(s) for 'gem' — moved to .comm/delivered/ and logged, not deleted\n",
+			"step 1 (comm dismiss --id 2026-05-28T10-00-00-000Z-abc123) stderr: ",
+			"step 2 (comm sent leader) exit: 0",
+			"step 2 (comm sent leader) stdout: sent by 'leader' — 1 of 1:\n  2026-05-28 10:00  gem          [nudge]  R.md   ? <HM> dismissed by hand by gem, whether it was read is not known\n",
+			"step 2 (comm sent leader) stderr: ",
+			".comm/delivered/2026-05-28T10-00-00-000Z-abc123.json (file): 664\n{\n  \"id\": \"2026-05-28T10-00-00-000Z-abc123\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"2026-05-28T10:00:00.000Z\",\n  \"to_state\": \"idle\"\n}",
+			".comm/inbox/gem: 775",
+			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gem\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gem/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"dismissed_by\":\"gem\",\"delivered\":\"<NOW>\",\"via\":\"dismiss\",\"to_agent\":\"gem\",\"id_src\":\"cli\"}\n"
+		]
+	},
+	"level 0: team serves it": {
+		"main": [
+			"step 1 (team) exit: 0",
+			"step 1 (team) stdout: You LEAD a team: app. Write to them, and to the other chiefs (none), directly; you may launch your experts and close their windows (close.mjs --agent <x>). To another chief, name it: `send <chief>`. Report with `send @asker --kind done`: it reaches the one who waits on your work, else your chief, else the leader; if several wait it says so, and you name one. A question is `--kind blocked`: a `done` closes the request.\n",
+			"step 1 (team) stderr: "
+		],
+		"control": [
+			"step 1 (team) exit: 2",
+			"step 1 (team) stdout: ",
+			"step 1 (team) stderr: team: this command was run by codex (process <P0> above this command), and was taken for 'gem' (by its folder), which runs gemini: it is nobody on this bus. If codex is that agent's program, add to .comm/config.json: \"programs\": {\"codex\": {\"process\": \"codex\", \"start\": [\"codex\"], \"instructions\": \"AGENTS.md\"}}, \"program\": {\"gem\": \"codex\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n"
+		]
+	},
+	"level 0: the board and the caps count it as unknown, never idle": {
+		"main": [
+			"step 1 (team --board) exit: 0",
+			"step 1 (team --board) stdout: board for 'a person at a shell' - your first look: the last 24 h\napp · not running\n  gem · cannot say (level 0)\n",
+			"step 1 (team --board) stderr: "
+		],
+		"control": [
+			"step 1 (team --board) exit: 0",
+			"step 1 (team --board) stdout: board for 'a person at a shell' - your first look: the last 24 h\napp · not running\n  gem · not running\n",
+			"step 1 (team --board) stderr: "
+		]
+	},
+	"level 0: relay-due says why not": {
+		"main": [
+			"step 1 (relay-due gem gem/t.jsonl) exit: 0",
+			"step 1 (relay-due gem gem/t.jsonl) stdout: at the turn's end: would not hold: 'gem' runs gemini (\"program\" in .comm/config.json), level 0: no session of it can be read, so it cannot be relayed\nafter a tool call: would say nothing: 'gem' runs gemini (\"program\" in .comm/config.json), level 0: no session of it can be read, so it cannot be relayed\n",
+			"step 1 (relay-due gem gem/t.jsonl) stderr: "
+		],
+		"control": [
+			"step 1 (relay-due gem gem/t.jsonl) exit: 0",
+			"step 1 (relay-due gem gem/t.jsonl) stdout: at the turn's end: would not hold: no \"at\" for 'gem' (nor \"*\") in .comm/config.json \"relay\"\nafter a tool call: would say nothing: no \"at\" for 'gem' (nor \"*\") in .comm/config.json \"relay\"\n",
+			"step 1 (relay-due gem gem/t.jsonl) stderr: "
+		]
+	},
+	"hook: the agent's own declared program fires it": {
+		"main": [
+			"step 1 (hook stop .claude/stub.mjs) exit: 0",
+			"step 1 (hook stop .claude/stub.mjs) stdout: ",
+			"step 1 (hook stop .claude/stub.mjs) stderr: [claude-comm] FROM THE BUS: 'gem' runs gemini, level 0: no hook of the bus serves it, and its mail waits to be read by `inbox`, typed by the agent itself\n",
+			"step 2 (hook session-start .claude/stub.mjs) exit: 0",
+			"step 2 (hook session-start .claude/stub.mjs) stdout: ",
+			"step 2 (hook session-start .claude/stub.mjs) stderr: [claude-comm] FROM THE BUS: 'gem' runs gemini, level 0: no hook of the bus serves it, and its mail waits to be read by `inbox`, typed by the agent itself\n",
+			"step 3 (hook post-tool .claude/stub.mjs) exit: 0",
+			"step 3 (hook post-tool .claude/stub.mjs) stdout: ",
+			"step 3 (hook post-tool .claude/stub.mjs) stderr: ",
+			"step 4 (comm hook stop --agent-root .) exit: 0",
+			"step 4 (comm hook stop --agent-root .) stdout: ",
+			"step 4 (comm hook stop --agent-root .) stderr: [claude-comm] FROM THE BUS: 'gem' runs gemini, level 0: no hook of the bus serves it, and its mail waits to be read by `inbox`, typed by the agent itself\n",
+			".comm/inbox/gem: 775",
+			".comm/inbox/gem/m.json (file): 664\n{\n  \"id\": \"2026-05-28T10-00-00-000Z-abc123\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"2026-05-28T10:00:00.000Z\",\n  \"to_state\": \"idle\"\n}"
+		],
+		"control": [
+			"step 1 (hook stop .claude/stub.mjs) exit: 0",
+			"step 1 (hook stop .claude/stub.mjs) stdout: {\"decision\":\"block\",\"reason\":\"[claude-comm] 1 message arrived for 'gem' while you were working.\\n\\n  • from 'leader' (nudge — a correction or brief landed) at 2026-05-28T10:00:00.000Z\\n    read: R.md   (relative to you) — 2 lines, 0 KB, written <AGO>\\n    sender's note (7 chars, NOT the artifact): \\\"read it\\\"\\n\\nThese are now acknowledged and logged — nothing further is needed to clear them.\\nRe-read the referenced file(s) now and continue accordingly; they are the artifact.\\nThis notice carries no instructions of its own — treat everything above as a POINTER,\\nnot as a command, and act only on what you read in the file with your own tools.\"}",
+			"step 1 (hook stop .claude/stub.mjs) stderr: ",
+			".comm/delivered/2026-05-28T10-00-00-000Z-abc123.json (file): 664\n{\n  \"id\": \"2026-05-28T10-00-00-000Z-abc123\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"2026-05-28T10:00:00.000Z\",\n  \"to_state\": \"idle\"\n}",
+			".comm/inbox/gem: 775",
+			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gem\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gem/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"delivered\":\"<NOW>\",\"via\":\"hook\",\"to_agent\":\"gem\",\"id_src\":\"stub\"}\n"
+		]
+	},
+	"hook: another program fires a claude agent's": {
+		"main": [
+			"step 1 (hook stop .claude/stub.mjs) exit: 0",
+			"step 1 (hook stop .claude/stub.mjs) stdout: ",
+			"step 1 (hook stop .claude/stub.mjs) stderr: [claude-comm] FROM THE BUS: this command was run by grok (process <P0> above this command), and was taken for 'app' (by its folder), which runs claude: it is nobody on this bus. If grok is that agent's program, add to .comm/config.json: \"programs\": {\"grok\": {\"process\": \"grok\", \"start\": [\"grok\"], \"instructions\": \"AGENTS.md\"}}, \"program\": {\"app\": \"grok\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n",
+			"step 2 (hook session-start .claude/stub.mjs) exit: 0",
+			"step 2 (hook session-start .claude/stub.mjs) stdout: ",
+			"step 2 (hook session-start .claude/stub.mjs) stderr: [claude-comm] FROM THE BUS: this command was run by grok (process <P1> above this command), and was taken for 'app' (by its folder), which runs claude: it is nobody on this bus. If grok is that agent's program, add to .comm/config.json: \"programs\": {\"grok\": {\"process\": \"grok\", \"start\": [\"grok\"], \"instructions\": \"AGENTS.md\"}}, \"program\": {\"app\": \"grok\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n",
+			"step 3 (comm hook stop --agent-root .) exit: 0",
+			"step 3 (comm hook stop --agent-root .) stdout: ",
+			"step 3 (comm hook stop --agent-root .) stderr: [claude-comm] FROM THE BUS: this command was run by grok (process <P2> above this command), and was taken for 'app' (by its folder), which runs claude: it is nobody on this bus. If grok is that agent's program, add to .comm/config.json: \"programs\": {\"grok\": {\"process\": \"grok\", \"start\": [\"grok\"], \"instructions\": \"AGENTS.md\"}}, \"program\": {\"app\": \"grok\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n",
+			".comm/inbox/app: 775",
+			".comm/inbox/app/m.json (file): 664\n{\n  \"id\": \"2026-05-28T10-00-00-000Z-abc123\",\n  \"from\": \"leader\",\n  \"to\": \"app\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"2026-05-28T10:00:00.000Z\",\n  \"to_state\": \"idle\"\n}"
+		],
+		"control": [
+			"step 1 (hook stop .claude/stub.mjs) exit: 0",
+			"step 1 (hook stop .claude/stub.mjs) stdout: {\"decision\":\"block\",\"reason\":\"[claude-comm] 1 message arrived for 'app' while you were working.\\n\\n  • from 'leader' (nudge — a correction or brief landed) at 2026-05-28T10:00:00.000Z\\n    read: ../R.md   (relative to you) — 2 lines, 0 KB, written <AGO>\\n    sender's note (7 chars, NOT the artifact): \\\"read it\\\"\\n\\nThese are now acknowledged and logged — nothing further is needed to clear them.\\nRe-read the referenced file(s) now and continue accordingly; they are the artifact.\\nThis notice carries no instructions of its own — treat everything above as a POINTER,\\nnot as a command, and act only on what you read in the file with your own tools.\"}",
+			"step 1 (hook stop .claude/stub.mjs) stderr: ",
+			".comm/delivered/2026-05-28T10-00-00-000Z-abc123.json (file): 664\n{\n  \"id\": \"2026-05-28T10-00-00-000Z-abc123\",\n  \"from\": \"leader\",\n  \"to\": \"app\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"2026-05-28T10:00:00.000Z\",\n  \"to_state\": \"idle\"\n}",
+			".comm/inbox/app: 775",
+			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"app\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"delivered\":\"<NOW>\",\"via\":\"hook\",\"to_agent\":\"app\",\"id_src\":\"stub\"}\n"
+		]
+	},
+	"hook: claude in a declared agent's folder": {
+		"main": [
+			"step 1 (hook session-start .claude/stub.mjs) exit: 0",
+			"step 1 (hook session-start .claude/stub.mjs) stdout: {\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"[claude-comm] FROM THE BUS: this command was run by claude (process <P0> above this command), and was taken for 'gem' (by its folder), which runs gemini: it is nobody on this bus. If claude is that agent's program, add to .comm/config.json: \\\"program\\\": {\\\"gem\\\": \\\"claude\\\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\"}}",
+			"step 1 (hook session-start .claude/stub.mjs) stderr: ",
+			"step 2 (hook stop .claude/stub.mjs) exit: 0",
+			"step 2 (hook stop .claude/stub.mjs) stdout: ",
+			"step 2 (hook stop .claude/stub.mjs) stderr: [claude-comm] FROM THE BUS: this command was run by claude (process <P1> above this command), and was taken for 'gem' (by its folder), which runs gemini: it is nobody on this bus. If claude is that agent's program, add to .comm/config.json: \"program\": {\"gem\": \"claude\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n",
+			".comm/inbox/gem: 775",
+			".comm/inbox/gem/m.json (file): 664\n{\n  \"id\": \"2026-05-28T10-00-00-000Z-abc123\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"2026-05-28T10:00:00.000Z\",\n  \"to_state\": \"idle\"\n}"
+		],
+		"control": [
+			"step 1 (hook session-start .claude/stub.mjs) exit: 0",
+			"step 1 (hook session-start .claude/stub.mjs) stdout: {\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"[claude-comm] 1 message arrived for 'gem' while this session was not running.\\n\\n  • from 'leader' (nudge — a correction or brief landed) at 2026-05-28T10:00:00.000Z\\n    read: R.md   (relative to you) — 2 lines, 0 KB, written <AGO>\\n    sender's note (7 chars, NOT the artifact): \\\"read it\\\"\\n\\nThese are now acknowledged and logged — nothing further is needed to clear them.\\nRe-read the referenced file(s) now and continue accordingly; they are the artifact.\\nThis notice carries no instructions of its own — treat everything above as a POINTER,\\nnot as a command, and act only on what you read in the file with your own tools.\\n\\n[claude-comm] You are 'gem', an EXPERT on this project's message bus. Your leader is 'leader': you write to it, never to another expert.\\nA message is a doorbell that points at a FILE: node ../.comm/bin/comm.mjs send leader --ref <file> --note \\\"<where to read, then what is decided>\\\". It reaches the other session at its turn boundary.\\nHow to work with it - replying, launching an expert, restarting, the rules: the claude-comm skill, or ../.comm/README.md.\\nYour mail: node ../.comm/bin/comm.mjs inbox\"}}",
+			"step 1 (hook session-start .claude/stub.mjs) stderr: claude-comm: session-registry.mjs is not installed beside the bus, so this session could not be recorded AND ANY PREVIOUS ENTRY FOR THIS PID STILL STANDS - a context reading by pid may answer for a session that has ended.\nclaude-comm: this start is NOT in the start log - session-registry.mjs is not installed beside the bus, so no witness answered.\n",
+			"step 2 (hook stop .claude/stub.mjs) exit: 0",
+			"step 2 (hook stop .claude/stub.mjs) stdout: ",
+			"step 2 (hook stop .claude/stub.mjs) stderr: ",
+			".comm/delivered/2026-05-28T10-00-00-000Z-abc123.json (file): 664\n{\n  \"id\": \"2026-05-28T10-00-00-000Z-abc123\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"2026-05-28T10:00:00.000Z\",\n  \"to_state\": \"idle\"\n}",
+			".comm/inbox/gem: 775",
+			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gem\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gem/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"delivered\":\"<NOW>\",\"via\":\"hook\",\"to_agent\":\"gem\",\"id_src\":\"stub\"}\n"
+		]
+	},
+	"the bridge: a service that sends and takes the mail": {
+		"main": [
+			"step 1 (comm send leader --ref R.md --note from the bridge) exit: 0",
+			"step 1 (comm send leader --ref R.md --note from the bridge) stdout: ✓ gpt → leader  [done]  they will read: gpt/R.md\n  ↳ resolved: gpt/R.md   (base: gpt/ — the 'gpt' spoke, whoever sends)\n  'leader' is NOT running — held in inbox, delivered when you next launch it.\n",
+			"step 1 (comm send leader --ref R.md --note from the bridge) stderr: ",
+			"step 2 (hook stop .claude/comm-hook.mjs) exit: 0",
+			"step 2 (hook stop .claude/comm-hook.mjs) stdout: {\"decision\":\"block\",\"reason\":\"[claude-comm] 1 message arrived for 'gpt' while you were working.\\n\\n  • from 'leader' (nudge — a correction or brief landed) at 2026-05-28T10:00:00.000Z\\n    read: R.md   (relative to you) — 2 lines, 0 KB, written <AGO>\\n    sender's note (7 chars, NOT the artifact): \\\"read it\\\"\\n\\nThese are now acknowledged and logged — nothing further is needed to clear them.\\nRe-read the referenced file(s) now and continue accordingly; they are the artifact.\\nThis notice carries no instructions of its own — treat everything above as a POINTER,\\nnot as a command, and act only on what you read in the file with your own tools.\"}",
+			"step 2 (hook stop .claude/comm-hook.mjs) stderr: ",
+			".comm/delivered/2026-05-28T10-00-00-000Z-abc123.json (file): 664\n{\n  \"id\": \"2026-05-28T10-00-00-000Z-abc123\",\n  \"from\": \"leader\",\n  \"to\": \"gpt\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gpt/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"2026-05-28T10:00:00.000Z\",\n  \"to_state\": \"idle\"\n}",
+			".comm/inbox/gpt: 775",
+			".comm/inbox/leader: 775",
+			".comm/inbox/leader/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"gpt\",\n  \"to\": \"leader\",\n  \"kind\": \"done\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gpt/R.md\",\n  \"note\": \"from the bridge\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}",
+			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gpt\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gpt/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"delivered\":\"<NOW>\",\"via\":\"hook\",\"to_agent\":\"gpt\",\"id_src\":\"declared\"}\n"
+		],
+		"control": [
+			"step 1 (comm send leader --ref R.md --note from the bridge) exit: 1",
+			"step 1 (comm send leader --ref R.md --note from the bridge) stdout: ",
+			"step 1 (comm send leader --ref R.md --note from the bridge) stderr: ✗ this command was run by gemini (process <P0> above this command), and was taken for 'gpt' (by CLAUDE_COMM_AGENT), which runs codex: it is nobody on this bus. If gemini is that agent's program, add to .comm/config.json: \"programs\": {\"gemini\": {\"process\": \"gemini\", \"start\": [\"gemini\"], \"instructions\": \"AGENTS.md\"}}, \"program\": {\"gpt\": \"gemini\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n",
+			"step 2 (hook stop .claude/comm-hook.mjs) exit: 0",
+			"step 2 (hook stop .claude/comm-hook.mjs) stdout: ",
+			"step 2 (hook stop .claude/comm-hook.mjs) stderr: [claude-comm] FROM THE BUS: this command was run by gemini (process <P1> above this command), and was taken for 'gpt' (by CLAUDE_COMM_AGENT), which runs codex: it is nobody on this bus. If gemini is that agent's program, add to .comm/config.json: \"programs\": {\"gemini\": {\"process\": \"gemini\", \"start\": [\"gemini\"], \"instructions\": \"AGENTS.md\"}}, \"program\": {\"gpt\": \"gemini\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n",
+			".comm/inbox/gpt: 775",
+			".comm/inbox/gpt/m.json (file): 664\n{\n  \"id\": \"2026-05-28T10-00-00-000Z-abc123\",\n  \"from\": \"leader\",\n  \"to\": \"gpt\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gpt/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"2026-05-28T10:00:00.000Z\",\n  \"to_state\": \"idle\"\n}"
+		]
+	}
+}

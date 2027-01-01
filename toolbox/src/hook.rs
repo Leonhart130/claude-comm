@@ -115,6 +115,10 @@ pub fn run(args: &[Js]) -> i32 {
             return 1;
         }
     };
+    if let Some((why, host_called)) = gate(&here) {
+        nobody(event, &why, host_called);
+        return 0;
+    }
     if text::eq(event, "statusline") {
         statusline(&here);
     } else if text::eq(event, "post-tool") {
@@ -125,6 +129,26 @@ pub fn run(args: &[Js]) -> i32 {
         stop(&here, &words, stdin(), text::eq(event, "stop"));
     }
     0
+}
+
+/// A hook another program ran is nobody's: why, and whether the host whose answers we write is the one that ran it.
+fn gate(here: &Here) -> Option<(Js, bool)> {
+    let cfg = config::load(&here.project_root).ok()?;
+    let me = config::whoami(&here.project_root, &cfg, &here.agent_root, config::declared_agent().as_deref())?;
+    crate::caller::hook_refusal(&cfg, &me)
+}
+
+/// Nothing is delivered, recorded or rung. Said where it costs no turn: to the model at a session's start, else on stderr;
+/// nothing at every tool call.
+fn nobody(event: &[u16], why: &[u16], host_called: bool) {
+    let said = cat![crate::names::TAG, " FROM THE BUS: ", why];
+    if text::eq(event, "session-start") && host_called {
+        let raw = stdin().unwrap_or_default();
+        let host = json::parse(&raw).as_ref().map_or_else(host::first, host::caller);
+        say(&Answer::Tell(said).written(host).unwrap_or_default());
+    } else if text::eq(event, "session-start") || text::eq(event, "stop") {
+        complain(&said);
+    }
 }
 
 fn statusline(here: &Here) {

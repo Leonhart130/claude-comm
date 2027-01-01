@@ -88,6 +88,9 @@ pub fn bus_says(agent_root: &[u16]) -> Option<Js> {
     let root = config::find_root(agent_root)?;
     let cfg = config::load(&root).ok()?;
     let name = config::whoami(&root, &cfg, agent_root, config::declared_agent().as_deref())?;
+    if crate::caller::refusal(&cfg, &name).is_some() {
+        return None;
+    }
     Some(text::trim(&text::j(&text::lossy(&name)))).filter(|n| !n.is_empty())
 }
 
@@ -138,6 +141,9 @@ impl Ask<'_> {
     /// The shared reading of both hooks: Ok(Err(why)) when there is nothing to say.
     fn reading(&self) -> Result<Result<Reading, Js>, Fail> {
         let (cfg, agent) = (self.cfg, self.agent);
+        if let Some(d) = cfg.and_then(|c| crate::caller::level0_in(c, agent)) {
+            return Ok(Err(cat!["'", agent, "' runs ", config::name_said(&d.name), " (\"program\" in .comm/config.json), level 0: no session of it can be read, so it cannot be relayed"]));
+        }
         let Some(at) = threshold_of(cfg, agent) else {
             // the program is the reason only where there is an "at" it sets aside
             let program = match at_of(cfg.and_then(|c| c.at("relay")), agent) {

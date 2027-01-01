@@ -168,6 +168,16 @@ const PERSON = `exec 3<&0
 /** [program, args] of a step: the command itself, or it under stand-in sessions, or under none. */
 function wrapped(k, s, argv) {
 	const outer = (all) => s.person ? ["/bin/sh", ["-c", PERSON, join(k.T, "status"), ...all]] : [all[0], all.slice(1)]
+	// `chain`: stand-ins named as agent programs, the outermost first
+	if (s.chain) {
+		let all = argv
+		for (const name of [...s.chain].reverse()) {
+			const shell = join(k.T, name)
+			if (!existsSync(shell)) symlinkSync("/bin/sh", shell)
+			all = [shell, "-c", UNDER, name, join(k.T, "under"), "", ...all]
+		}
+		return outer(all)
+	}
 	if (!s.under) return outer(argv)
 	const shell = join(k.T, "claude")
 	if (!existsSync(shell)) symlinkSync("/bin/sh", shell)
@@ -672,7 +682,7 @@ export function playMany(bin, tool, n, seed) {
 // [{ name, tool, file, find, replace, case }]: `tool` "comm" when none; `file` from the repo's root (toolbox/src/...), `find`
 // there exactly once, `case` a part of the name of a scenario that must redden (or "standin: <part>", "check: <part>" for one
 // of the tool's checks, "panic" for the planted panic, "source" for the source's gates).
-export function playMutants(mutants, tools) {
+export function playMutants(mutants, tools, owns = []) {
 	const k = kit()
 	try {
 		return mutants.map((m, i) => {
@@ -682,6 +692,19 @@ export function playMutants(mutants, tools) {
 			if (found !== 1) return { ...m, no: `its find matches ${found} times` }
 			writeFileSync(f, t.replace(m.find, () => m.replace))
 			if (m.case === "source") return { ...m, red: sourceFaults(crate(dir)) }
+			// "level0: <part>": a kind with expected outputs of its own, and no Node side
+			const kind = owns.find((o) => m.case.startsWith(`${o.word}: `))
+			if (kind) {
+				const r = build(dir, "pipe")
+				if (r.status !== 0) return { ...m, no: `it does not build: ${String(r.stderr || r.error).split("\n").filter((l) => l.startsWith("error"))[0]}` }
+				const bin = join(k.T, `bin-${i}`)
+				copyFileSync(binaryIn(dir), bin); chmodSync(bin, 0o755)
+				rmSync(dir, { recursive: true, force: true })
+				const rows = kind.play(bin, m.case.slice(kind.word.length + 2))
+				rmSync(bin, { force: true })
+				if (!rows.length) return { ...m, no: `no case of '${m.case}'` }
+				return { ...m, red: rows.filter((row) => row.faults.length).map((row) => `[${row.name}] ${row.faults[0]}`) }
+			}
 			const tool = tools.find((t) => t.word === (m.tool ?? "comm"))
 			if (!tool) return { ...m, no: `no tool '${m.tool}'` }
 			if (m.case === "panic") return { ...m, red: playPanic(tool, dir) }

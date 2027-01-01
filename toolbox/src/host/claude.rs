@@ -295,8 +295,8 @@ impl Host for Claude {
                 declared: procs::declared(&p.env),
                 mute: command_line(&p.line).is_some_and(bare_flag) || simple_mode(&p.env),
                 started: procs::started(&p.pid),
-                turn: turn_of(&p.pid, &p.env),
                 folder: p.cwd,
+                env: p.env,
             })
             .collect()
     }

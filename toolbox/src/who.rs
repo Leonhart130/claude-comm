@@ -1,5 +1,6 @@
 //! The `who` command (bin/who.mjs, `renderWho`).
 
+use crate::caller;
 use crate::config::{self, Config};
 use crate::json::{self, Arr, Obj, Value};
 use crate::host;
@@ -61,6 +62,10 @@ fn as_json(out: &mut Out, root: &[u16], cfg: &Config, me: Option<&[u16]>, live: 
             Value::Obj(t)
         });
         a.put("turns", Value::Arr(Arr(turns.collect())));
+        if let Some(d) = caller::level0(cfg, id) {
+            a.put("level", Value::Num(0.0));
+            a.put_str("program", &config::name_said(&d.name));
+        }
         agents.set(id.clone(), Value::Obj(a));
     }
     // the keys in the Node order: root, leader, you, agents
@@ -91,7 +96,15 @@ pub fn render(out: &mut Out, root: &[u16], cfg: &Config, me: Option<&[u16]>, res
         return as_json(out, root, cfg, me, &live);
     }
     let nobody = text::j("(not inside a known agent directory)");
-    let you = me.filter(|m| !m.is_empty()).unwrap_or(&nobody);
+    // somebody in an agent's folder who is not that agent is said so, not "outside"
+    let other = match me {
+        Some(_) => None,
+        None => config::cwd()
+            .and_then(|here| config::whoami(root, cfg, &here, config::declared_agent().as_deref()))
+            .filter(|name| caller::refusal(cfg, name).is_some())
+            .map(|name| cat!["nobody (another program than the one '", config::name_said(&name), "' runs: `whoami` says which)"]),
+    };
+    let you = me.filter(|m| !m.is_empty()).or(other.as_deref()).unwrap_or(&nobody);
     out.line(&cat!["project: ", root, "\nleader:  ", cfg.leader_text(), "\nyou:     ", you, "\n"]);
     for id in cfg.agent_names() {
         let proto = config::inherited(id);
@@ -102,7 +115,8 @@ pub fn render(out: &mut Out, root: &[u16], cfg: &Config, me: Option<&[u16]>, res
             return Err(fails(if len == Some(1) { "Cannot read properties of undefined (reading 'turn')" } else { "off.map is not a function" }));
         }
         let off = live.off_bus.get(id);
-        let mut state = text::j("not running");
+        let level0 = caller::level0(cfg, id).is_some();
+        let mut state = text::j(if level0 { "not running · level 0" } else { "not running" });
         if let Some(l) = l {
             let who = live::named(l.iter().map(|x| (x.pid, &x.id)), ",");
             let since = match l.first() {
@@ -110,7 +124,9 @@ pub fn render(out: &mut Out, root: &[u16], cfg: &Config, me: Option<&[u16]>, res
                 _ => Js::new(),
             };
             let turn = match (l.len(), l.first()) {
+                (1, Some(x)) if x.level0 => cat![" · ", host::declared::CANNOT_SAY],
                 (1, Some(x)) => turn_said(&x.turn),
+                _ if level0 => text::j(" · level 0"),
                 _ => Js::new(),
             };
             state = cat!["running (", who, ")", since, turn];
@@ -175,7 +191,7 @@ pub fn render(out: &mut Out, root: &[u16], cfg: &Config, me: Option<&[u16]>, res
         out.line(&cat!["      then start it there — it keeps its own inbox and can still write to '", leader, "'."]);
         out.line(&text::j("    Or declare identity per session, which is the only way when the directory is shared:"));
         // the command of the program whose sessions share an inbox
-        let command = live.running.iter().find(|(_, v)| v.len() > 1).and_then(|(_, v)| v.first()).map_or(host::words().command, |s| s.command);
+        let command = live.running.iter().find(|(_, v)| v.len() > 1).and_then(|(_, v)| v.first()).map_or_else(|| text::j(host::words().command), |s| s.command.clone());
         out.line(&cat!["      ", AGENT_VAR, "=", text::pad_end(&leader, pad), " ", command, "   # the one that should get the mail"]);
         out.line(&cat!["      ", AGENT_VAR, "=", text::pad_end(&text::j("none"), pad), " ", command, "   # off the bus: receives nothing AND cannot send"]);
     }

@@ -1,10 +1,10 @@
 /**
  * Claude Toolbox PORT JUDGE, the bus: `node bin/comm.mjs ...` against `toolbox comm ...` (test/port/core.mjs).
  */
-import { mkdirSync, writeFileSync, chmodSync, utimesSync } from "node:fs"
+import { mkdirSync, readFileSync, writeFileSync, chmodSync, utimesSync } from "node:fs"
 import { join } from "node:path"
 import { spawnSync } from "node:child_process"
-import { PKG, PAST, AGENTS, CONFIG, put, msg, mail, logLine, link, DIR, FIFO, mode, aged, record, busy, idle, waiting, at, S, random, any, clip, jsonFault, lineColumn, notJson } from "./core.mjs"
+import { PKG, PAST, AGENTS, CONFIG, put, msg, mail, logLine, link, DIR, FIFO, mode, aged, record, busy, idle, waiting, at, S, random, any, clip, jsonFault, lineColumn, notJson, makeProject, startSessions, stop } from "./core.mjs"
 import { reviewed } from "./comm-review.mjs"
 
 const hook = (event, stdin = {}, more = {}) => ({ args: ["hook", event, ...(more.args ?? [])], in: more.in ?? "app", env: more.env, stdin })
@@ -353,6 +353,38 @@ const positions = {
 	control: '"$REAL" "$@" 2> "$0.err"; code=$?; sed "s/at line 1 /at line 2 /" "$0.err" >&2; exit $code',
 }
 
+// ── whose runtime record is opened: a session of this project, and no other (2027-01-01: the program read them all) ──
+const records = {
+	name: "send and who open the record of a session of this project, and of no other",
+	play(bin, { T, D, H }) {
+		makeProject(D, {})
+		mkdirSync(join(T, "outside"), { recursive: true })
+		const env = { HOME: H, TZ: "UTC", PATH: "/usr/bin:/bin", CLAUDE_COMM_RUNTIME: join(D, ".run") }
+		const children = startSessions(D, H, [{ in: "app", record: busy }, { in: "../outside", record: busy }], env), faults = []
+		try {
+			const [inside, outside] = children.map((c) => c.pid), sides = []
+			for (const [who, cmd, more] of [["Node", [process.execPath, join(PKG, "bin", "comm.mjs")], {}], ["the program", [bin, "comm"], { TOOLBOX_BIN: join(PKG, "bin") }]]) {
+				const counts = []
+				for (const words of [["send", "app", "--ref", "R.md", "--note", "x"], ["who"]]) {
+					const trace = join(T, "trace")
+					const r = spawnSync("strace", ["-f", "-qq", "-e", "trace=open,openat", "-o", trace, ...cmd, ...words], { cwd: D, env: { ...env, ...more }, encoding: "utf8", timeout: 30_000 })
+					if (r.status !== 0) return [`${who}, ${words[0]}, under strace: exit ${r.status ?? r.signal ?? r.error?.code}: ${clip(String(r.stderr))}`]
+					// a runtime record, never an entry of the bus's own registry
+					const opened = [...readFileSync(trace, "utf8").matchAll(/open(?:at)?\([^"\n]*"([^"\n]*\/sessions\/(\d+)\.json)"/g)].filter((m) => !m[1].includes("/.run/")).map((m) => Number(m[2]))
+					const mine = opened.filter((pid) => pid === inside).length, foreign = opened.filter((pid) => pid !== inside)
+					if (!mine) faults.push(`${who}, ${words[0]}: the record of the project's session is not opened`)
+					if (foreign.length) faults.push(`${who}, ${words[0]}: ${foreign.length} record(s) of sessions that are not this project's opened (the one outside: ${foreign.filter((p) => p === outside).length})`)
+					counts.push(mine)
+				}
+				sides.push(counts.join("+"))
+			}
+			if (sides[0] !== sides[1]) faults.push(`the project's record is opened ${sides[0]} times by Node, ${sides[1]} by the program`)
+			return faults
+		} finally { stop(children) }
+	},
+	control: 'cat "$HOME"/.claude/sessions/*.json > /dev/null 2>&1; exec "$REAL" "$@"',
+}
+
 // ── the generator: the scenarios' pieces, mixed ──────────────────────────────────────────────────────────────────────
 function mixed(rnd) {
 	const some = (list, n) => Array.from({ length: Math.floor(rnd() * (n + 1)) }, () => any(rnd, list))
@@ -399,4 +431,4 @@ function mixed(rnd) {
 }
 
 /** What the judge takes of this tool. */
-export const tool = { word: "comm", script: "comm.mjs", sources: ["comm.mjs", "who.mjs"], coverControl: "init", scenarios: SCENARIOS, controls: CONTROLS, standin: STANDIN, mixed, checks: [positions], panic: PANIC, throwControl: "send, every refusal of a ref" }
+export const tool = { word: "comm", script: "comm.mjs", sources: ["comm.mjs", "who.mjs"], coverControl: "init", scenarios: SCENARIOS, controls: CONTROLS, standin: STANDIN, mixed, checks: [positions, records], panic: PANIC, throwControl: "send, every refusal of a ref" }

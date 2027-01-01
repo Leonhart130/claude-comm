@@ -8,6 +8,7 @@
  *   node test/port-agree.mjs --tool <name>            that tool alone (comm, regex, ...: one file each in test/port/)
  *   node test/port-agree.mjs --only <text>            the scenarios whose name holds <text>
  *   node test/port-agree.mjs ... --say                with each, the first line Node answered at each step
+ *   node test/port-agree.mjs --tool level0 [--pin]    the kind with no Node side (test/port/level0.mjs): expected outputs
  *   node test/port-agree.mjs --coverage               each block of the tool's Node source that no scenario ran (Node alone)
  *   node test/port-agree.mjs --many <n> --seed <s>    n projects and command lists mixed from the same pieces (--tool: comm)
  *   node test/port-agree.mjs --mutants <file.json>    builds each mutant of toolbox/ and says whether its case reddens (compiles)
@@ -27,13 +28,15 @@ import { join } from "node:path"
 import { pathToFileURL, fileURLToPath } from "node:url"
 import { PKG, CRATE, binaryIn, printOf, build, playScenarios, playCoverage, playControls, playChecks, playPanic, coverOf, refusals, notRandom, playStandin, playMany, playMutants, sourceFaults, sourceControls, crate, unbuilt, probes } from "./port/core.mjs"
 
-/** Every file of test/port/ that exports `tool`, in the order of their names. */
-async function toolsOf() {
+/** Every file of test/port/ that exports `tool`, in the order of their names; `owns`: those that export `own`, a kind of
+ *  their own (no Node side: expected outputs). */
+async function toolsOf(owns) {
 	const out = []
 	for (const f of readdirSync(join(PKG, "test", "port")).sort()) {
 		if (!f.endsWith(".mjs")) continue
 		const m = await import(pathToFileURL(join(PKG, "test", "port", f)).href)
 		if (m.tool) out.push(m.tool)
+		if (m.own) owns.push(m.own)
 	}
 	return out
 }
@@ -42,12 +45,13 @@ let isEntry = false
 if (process.argv[1]) try { isEntry = realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)) } catch {}
 if (isEntry) {
 	const argv = process.argv.slice(2), opt = (name) => { const i = argv.indexOf(name); return i < 0 ? undefined : argv[i + 1] }
-	const all = await toolsOf()
+	const owns = [], all = await toolsOf(owns)
 	const named = opt("--tool"), tools = named === undefined ? all : all.filter((t) => t.word === named)
-	if (!tools.length) { console.log(`no tool '${named}' (known: ${all.map((t) => t.word).join(", ")})`); process.exit(2) }
+	const kinds = named === undefined ? owns : owns.filter((o) => o.word === named)
+	if (!tools.length && !kinds.length) { console.log(`no tool '${named}' (known: ${[...all, ...owns].map((t) => t.word).join(", ")})`); process.exit(2) }
 	if (argv.includes("--mutants")) {
 		let survived = 0
-		for (const m of playMutants(JSON.parse(readFileSync(opt("--mutants"), "utf8")), all)) {
+		for (const m of playMutants(JSON.parse(readFileSync(opt("--mutants"), "utf8")), all, owns)) {
 			if (!m.red?.length) survived++
 			console.log(`${m.red?.length ? "✓ red" : "✗ NOT RED"} ${m.name} | ${m.no ?? m.red?.[0] ?? `no scenario of '${m.case}' reddens`}`)
 		}
@@ -122,6 +126,14 @@ if (isEntry) {
 			held.length ? fail(`✗ a panic planted in a hook\n    ${held.join("\n    ")}`) : console.log("✓ a panic planted in a hook: exit 0, nothing said, the mail waits")
 			bare.some((f) => /exit SIGABRT/.test(f)) ? console.log("✓ control: the same without the line of main.rs aborts") : fail(`✗ control: without the line of main.rs the planted panic does not abort (${bare.join("; ") || "nothing seen"})`)
 		}
+	}
+	for (const kind of kinds) {
+		const rows = kind.play(bin, only ?? "", argv.includes("--pin"))
+		if (!rows.length) continue
+		played += rows.length
+		if (argv.includes("--say")) for (const r of rows) console.log(`· ${r.name}\n${["main", "control"].map((s) => r.got[s].map((l) => `    ${s}  ${l.replace(/\n/g, "⏎").slice(0, 600)}`).join("\n")).join("\n")}`)
+		for (const r of rows.filter((r) => r.faults.length)) { faults++; console.log(`✗ ${r.name}\n    ${r.faults.slice(0, 6).join("\n    ")}`) }
+		console.log(`${rows.filter((r) => !r.faults.length).length}/${rows.length} ${kind.word} cases hold, each with its control${argv.includes("--pin") ? " (expected outputs WRITTEN)" : ""}`)
 	}
 	if (!only) {
 		const src = sourceFaults(crate())

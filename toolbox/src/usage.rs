@@ -167,6 +167,9 @@ pub fn gate(cfg: Option<&Value>, agent: &[u16], now: f64, reading: Option<Value>
     if ts.iter().all(Option::is_none) {
         return Ok(line(Js::new()));
     }
+    if let Some(d) = cfg.and_then(|c| crate::caller::level0_in(c, agent)) {
+        return Ok(line(cat!["'", agent, "' runs ", config::name_said(&d.name), " (\"program\" in .comm/config.json), level 0: its plan's use cannot be said, so it was neither refused nor warned"]));
+    }
     if unsupported(registry::program_for(cfg, agent)) {
         return Ok(line(cat!["'", agent, "' runs on ", host::OTHER_PROGRAM, " (\"program\" in .comm/config.json), which is not supported yet, so it was not judged on ", words.plan, "'s usage figures: neither refused nor warned"]));
     }
@@ -418,7 +421,7 @@ pub fn check(host: &dyn Host, project_root: &[u16], agent_root: &[u16], bus: Opt
     let Some(me) = me.filter(|m| !m.is_empty()) else { return Ok(Js::new()) };
     let ts = thresholds_for(Some(u), &me);
     // silent for the other program: said here it would be said at every tool call
-    if ts.iter().all(Option::is_none) || unsupported(registry::program_for(Some(&cfg), &me)) {
+    if ts.iter().all(Option::is_none) || unsupported(registry::program_for(Some(&cfg), &me)) || crate::caller::level0_in(&cfg, &me).is_some() {
         return Ok(Js::new());
     }
     let r = read();

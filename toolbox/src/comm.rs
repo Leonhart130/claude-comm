@@ -1,5 +1,8 @@
 //! The bus (`bin/comm.mjs`): a message carries a pointer, never content. Every hook path exits 0 on internal error.
 
+use crate::caller;
+
+mod level0;
 use crate::config::{self, Config};
 use crate::host::{self, Field, Host, Words};
 use crate::json::{self, Obj, Value};
@@ -584,6 +587,9 @@ fn deliver(p: &Payload, argv: &[Js], session_start: bool) -> Result<Answer, Fail
     };
     let declared = config::declared_agent();
     let Some(me) = config::whoami(&root, &cfg, &anchor, declared.as_deref()).filter(|m| !m.is_empty()) else { return Ok(Answer::Nothing) };
+    if let Some(answer) = level0::hook_of_nobody(&cfg, &me, session_start) {
+        return Ok(answer);
+    }
     let id_src = if declared.is_some() {
         "declared"
     } else if agent_root.is_some() {
@@ -763,6 +769,8 @@ struct Here<'a> {
     root: Js,
     cfg: Config,
     me: Option<Js>,
+    /// why whoever calls is not that agent: then `me` is None
+    nobody: Option<Js>,
     rest: &'a [Js],
 }
 
@@ -777,9 +785,12 @@ impl Here<'_> {
             Some(ar) => {
                 let Some(r2) = config::find_root(ar) else { return Ok(1) };
                 let cfg = config::load(&r2)?;
-                config::whoami(&r2, &cfg, ar, config::declared_agent().as_deref())
+                level0::unless_nobody(&cfg, config::whoami(&r2, &cfg, ar, config::declared_agent().as_deref()))?
             }
-            None => self.me.clone(),
+            None => match &self.nobody {
+                Some(why) => return Err(Fail::new(why.clone())),
+                None => self.me.clone(),
+            },
         };
         let Some(name) = name.filter(|n| !n.is_empty()) else { return Ok(1) };
         out.line(&name);
@@ -876,6 +887,8 @@ impl Here<'_> {
         let ago = if at != 0.0 { cat![text::round((time::now_ms() - at) / 60000.0), " min ago"] } else { text::j("when unknown") };
         if files::is_link(&done) {
             out.line(&cat!["  ⚠ ", mail::link_said(&done), " Mail waits."]);
+        } else if let Some(program) = caller::level0(cfg, to) {
+            level0::sent_to(out, root, cfg, to, &program, Some(&run).filter(|_| !sessions.is_empty()))
         } else if sessions.is_empty() {
             let how = match reopen_of(cfg, to).filter(|_| !text::eq(&m.kind, "fyi")) {
                 Some(g) => cat!["\"reopen\" opens it ", gather(g, &m.kind), " this project's next hook"],
@@ -919,6 +932,7 @@ impl Here<'_> {
         out.line(&cat!["inbox '", who, "': ", mail.msgs.len(), " pending"]);
         // `inbox` PEEKS: the hint names a command the identity guard allows, PER MESSAGE, BY ID
         let force = if self.me.as_ref() == Some(&who) { "" } else { " --force" };
+        let call = level0::call(root, cfg, &who);
         for m in &mail.msgs {
             let m = &m.fields;
             let shown = mail::safe_ref(&mail::ref_for_recipient(root, cfg, m).unwrap_or_default());
@@ -928,7 +942,7 @@ impl Here<'_> {
             };
             out.line(&cat!["  ", undefined(m.at("ts")), "  from ", undefined(m.at("from")), "  [", undefined(m.at("kind")), "]  ref: ", shown, note]);
             match field(m, "id").filter(|id| mail::id_ok(id)) {
-                Some(id) => out.line(&cat!["      done with it:  node .comm/bin/comm.mjs dismiss ", who, " --id ", id, force]),
+                Some(id) => out.line(&cat!["      done with it:  ", call, " dismiss ", who, " --id ", id, force]),
                 None => out.line(&text::j("      (its id is not in the bus's shape - not printed as a command)")),
             }
         }
@@ -999,6 +1013,7 @@ impl Here<'_> {
             let status = if json::truthy(m.at("delivered")) {
                 let when = time::clock(at("delivered"), false);
                 match m.at("via") {
+                    Some(via) if via.is("dismiss") && level0::dismissed_by_itself(cfg, &m, &to) => level0::dismissed(&when, &to),
                     Some(via) if via.is("dismiss") => cat!["✗ DISMISSED ", when, " — cleared from the inbox, NOT shown to the agent"],
                     Some(via) if via.truthy() => cat!["✓ delivered ", when],
                     _ => cat!["✓ delivered ", when, " (logged before delivery and dismissal were distinguished)"],
@@ -1010,7 +1025,9 @@ impl Here<'_> {
                 };
                 // "lands when relaunched" is FALSE while a session there is declared off the bus
                 let off = live.off_bus.get(&to).and_then(|o| o.first());
-                if length > 0 {
+                if let Some(said) = level0::pending(cfg, &to) {
+                    said
+                } else if length > 0 {
                     cat!["⧗ PENDING — '", to, "' is running but has not ended a turn since; it will not see this until it does"]
                 } else if let Some(off) = off {
                     cat!["⧗ STUCK — a session in '", to, "' declared ", AGENT_VAR, "=", off.declared, "; relaunching will NOT help until that changes"]
@@ -1052,6 +1069,9 @@ impl Here<'_> {
             return Ok(());
         }
         let n = msgs.len();
+        if id.is_some() && self.me.as_ref() == Some(&who) {
+            level0::mark(cfg, &who, &mut msgs);
+        }
         mail::drain(root, &who, msgs, "dismiss", "cli")?;
         out.line(&cat!["✓ dismissed ", n, " message(s) for '", who, "' — moved to .comm/delivered/ and logged, not deleted"]);
         Ok(())
@@ -1160,6 +1180,8 @@ pub fn run(args: &[Js], out: &mut Out) -> i32 {
         Err(e) => return refused(out, &e),
     };
     let me = config::whoami(&root, &cfg, &here, config::declared_agent().as_deref());
+    let nobody = me.as_deref().and_then(|name| caller::refusal(&cfg, name));
+    let me = me.filter(|_| nobody.is_none());
 
     // AN UNKNOWN FLAG REFUSES; --help ACTS ON NOTHING
     let flags = flags_of(&cmd);
@@ -1195,8 +1217,11 @@ pub fn run(args: &[Js], out: &mut Out) -> i32 {
         }
     }
 
-    let here = Here { root, cfg, me, rest };
+    let here = Here { root, cfg, me, nobody, rest };
+    // what acts for an agent, or reads its mail, refuses nobody; `who` and `log` only show
+    let acts = matches!(cmd.as_str(), "send" | "inbox" | "dismiss") || cmd == "sent" && first_positional(rest).is_none();
     let done = match cmd.as_str() {
+        _ if acts && here.nobody.is_some() => Err(Fail::new(here.nobody.clone().unwrap_or_default())),
         "whoami" => match here.whoami(out, args) {
             Ok(code) => return code,
             Err(e) => Err(e),

@@ -87,7 +87,7 @@ fn served() -> Vec<Found> {
             declared: Some(value(&record, "as").to_vec()).filter(|d| !d.is_empty()),
             mute: false,
             started: None,
-            turn: doing(&record),
+            env: Vec::new(),
             id,
         })
     };
@@ -105,8 +105,8 @@ impl Host for Standin {
                 declared: procs::declared(&p.env),
                 mute: p.line.split('\0').any(|a| a == "--mute") || !procs::var(&p.env, "GIZMO_MUTE").is_empty(),
                 started: procs::started(&p.pid),
-                turn: turn(&p.pid, &p.env),
                 folder: p.cwd,
+                env: p.env,
             })
             .collect();
         out.extend(served());
@@ -169,5 +169,14 @@ impl Host for Standin {
     }
     fn turn(&self, pid: &str, env: &[Js]) -> Turn {
         turn(pid, env)
+    }
+    /// A session of its server has no process: its own record says what it does.
+    fn turn_of(&self, found: &Found) -> Turn {
+        if let Some(pid) = found.pid {
+            return turn(&pid.to_string(), &found.env);
+        }
+        let home = std::env::var_os("GIZMO_HOME").unwrap_or_default();
+        let file = paths::join(&[&files::name(&home), &text::j("served"), &found.id]);
+        files::read_text(&file).map_or_else(|_| Turn::unknown(text::j("no record")), |record| doing(&record))
     }
 }

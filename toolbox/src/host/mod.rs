@@ -110,7 +110,8 @@ pub struct Found {
     pub mute: bool,
     /// when it started, in ms
     pub started: Option<f64>,
-    pub turn: Turn,
+    /// its environment, for `Host::turn_of`: a session's state is read once it is known to be an agent's, never before
+    pub env: Vec<Js>,
 }
 
 pub trait Host: Sync {
@@ -142,6 +143,11 @@ pub trait Host: Sync {
     fn is_session(&self, name: &[u16]) -> bool;
     /// F3. What the session of this process is doing, by the record its environment points to.
     fn turn(&self, pid: &str, env: &[Js]) -> Turn;
+    /// F3. The same of a session `sessions` found, asked only for one that is an agent's: the record of a session of
+    /// another project is never opened.
+    fn turn_of(&self, found: &Found) -> Turn {
+        self.turn(&found.pid.map(|p| p.to_string()).unwrap_or_default(), &found.env)
+    }
 }
 
 /// Every host of this program. A released build holds one: the stand-in is not even compiled into it
@@ -203,4 +209,14 @@ pub fn caller(payload: &Value) -> &'static dyn Host {
 /// host's.
 pub fn words() -> &'static Words {
     claude::Claude.words()
+}
+
+// ── level 0: a program declared in the config, with no code (host/declared.rs) ───────────────────────────────────────
+
+pub mod declared;
+
+/// The name a config gives the host whose session a process of this name is. The judge's stand-in has none: no config can
+/// name it, so it is no "agent program" to whoever asks who is calling.
+pub fn host_program(name: &[u16]) -> Option<&'static str> {
+    claude::Claude.is_session(name).then_some(DEFAULT_PROGRAM)
 }

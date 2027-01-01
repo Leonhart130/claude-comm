@@ -6,8 +6,11 @@ mod lock;
 
 pub use lock::{held_by, lock_fault, take_lock, Lock, Taken};
 
+use crate::caller;
 use crate::config::{self, Config};
 use crate::json::{self, Obj, Value};
+use crate::host::declared::Declared;
+use crate::host::Host;
 use crate::registry::{self, object};
 use crate::text::{self, Js};
 use crate::{comm, files, host, mail, paths, rules, time, who, Fail, Out};
@@ -120,13 +123,51 @@ pub struct Caller {
 }
 
 pub fn caller_of(state: Option<&Value>) -> Caller {
-    let pid = registry::own_session();
-    if pid == 0.0 {
-        return Caller::default();
+    caller_in(&[], state)
+}
+
+/// The agent program above `pid`, other than itself: a program that starts itself again is one session. 0 for none.
+fn program_above(pid: f64, mine: &[Js], declared: &[Declared]) -> f64 {
+    let mut at = pid;
+    for _ in 0..32 {
+        let parent = registry::parent(at);
+        let Some(above) = caller::program_from(parent, declared) else { break };
+        let Some(next) = above.pid.map(f64::from) else { break };
+        if above.names != mine {
+            return next;
+        }
+        at = next;
     }
+    0.0
+}
+
+/// `caller_of` in a project whose config declares programs.
+pub fn caller_in(declared: &[Declared], state: Option<&Value>) -> Caller {
+    let nearest = caller::program_from(f64::from(std::process::id()), declared);
+    let (pid, nested) = match &nearest {
+        // another program than the host is the nearest one: a session of its own when the config declares it, a sub-session
+        // under another's, and else as a person's shell, as it was before
+        Some(p) if !p.host => {
+            let pid = p.pid.map_or(0.0, f64::from);
+            let above = program_above(pid, &p.names, declared);
+            if above == 0.0 && !declared.iter().any(|d| p.names.contains(&d.name)) {
+                return Caller::default();
+            }
+            (pid, above)
+        }
+        _ => {
+            let pid = registry::own_session();
+            if pid == 0.0 {
+                return Caller::default();
+            }
+            let mine = nearest.map(|p| p.names).unwrap_or_default();
+            let above = program_above(pid, &mine, declared);
+            (pid, if above == 0.0 { session_above(pid) } else { above })
+        }
+    };
     let Some(state) = state else { return Caller { session: true, pid, unknown: Some(text::j("`comm who` did not answer")), ..Caller::default() } };
     let agent = agents_of(state).find(|(_, s)| pids(Some(s)).contains(&pid)).map(|(a, _)| a.clone()).filter(|a| !a.is_empty());
-    Caller { session: true, pid, unknown: None, agent, nested: session_above(pid) }
+    Caller { session: true, pid, unknown: None, agent, nested }
 }
 
 /// The folder of the scripts, as a sentence names them: a module's path is its real one.
@@ -275,6 +316,16 @@ pub fn turn_now(pid: f64) -> host::Turn {
     host::turn_of_pid(&text::number(pid))
 }
 
+/// `turn_now`, a declared program's session saying that it cannot say.
+pub fn turn_in(declared: &[Declared], pid: f64) -> host::Turn {
+    let line = crate::procs::cmdline(&text::number(pid)).unwrap_or_default();
+    let name = host::declared::argv0_name(&line);
+    if declared.iter().any(|d| d.is_session(&name)) {
+        return host::Turn::unknown(text::j(host::declared::CANNOT_SAY));
+    }
+    turn_now(pid)
+}
+
 /// MemAvailable, the machine's. None when it cannot be read.
 pub fn available_mb() -> Option<f64> {
     let info = files::read_text(&text::j("/proc/meminfo")).ok()?;
@@ -304,6 +355,7 @@ pub fn caps_check(cfg: &Config, state: &Value) -> Result<Caps, Fail> {
     // `n >= cap`, and the cap as a template prints it
     let read = |v: &Value| -> Result<(f64, Js), Fail> { Ok((v.number().ok_or_else(thrown)?, json::string_of(Some(v)).ok_or_else(thrown)?)) };
     let (mut over, mut line) = (Vec::new(), Vec::new());
+    let declared = caller::declared_in(cfg);
     let live: Vec<(&Js, f64)> = agents_of(state).flat_map(|(a, s)| pids(Some(s)).into_iter().map(move |pid| (a, pid))).filter(|&(_, pid)| session_above(pid) == 0.0).collect();
     let names = |list: &[(&Js, f64)]| text::join(&list.iter().map(|(a, _)| *a).collect::<Vec<_>>(), ", ");
     if let Some(v) = cap("working") {
@@ -312,8 +364,9 @@ pub fn caps_check(cfg: &Config, state: &Value) -> Result<Caps, Fail> {
             .iter()
             .copied()
             .filter(|&(_, pid)| {
-                let t = turn_now(pid);
-                let unrecorded = t.why.as_ref().is_some_and(|w| text::lossy(w).contains("keeps no record"));
+                let t = turn_in(&declared, pid);
+                // "cannot say" is never idle
+                let unrecorded = t.why.as_ref().is_some_and(|w| text::lossy(w).contains("keeps no record") || text::eq(w, host::declared::CANNOT_SAY));
                 t.state == Some("busy") || unrecorded
             })
             .collect();
@@ -453,14 +506,16 @@ fn reports(root: &[u16], since: &[u16], roster: &Obj) -> (Vec<Value>, Vec<Js>) {
 
 // ── the board ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-fn state_word(state: Option<&Value>, a: &[u16]) -> Js {
+fn state_word(state: Option<&Value>, a: &[u16], declared: &[Declared]) -> Js {
     let Some(state) = state else { return text::j("state ?") };
     let running = pids(state.at("agents").and_then(Value::obj).and_then(|o| o.get(a)));
     match running.as_slice() {
         [] => text::j("not running"),
         [pid] => {
-            let t = turn_now(*pid);
-            if t.state == Some("busy") {
+            let t = turn_in(declared, *pid);
+            if t.why.as_ref().is_some_and(|w| text::eq(w, host::declared::CANNOT_SAY)) {
+                text::j(host::declared::CANNOT_SAY)
+            } else if t.state == Some("busy") {
                 text::j("working")
             } else if t.state == Some("idle") {
                 let idle = t.at.flatten().filter(|&at| at != 0.0).map_or_else(Js::new, |at| cat![" ", text::round((time::now_ms() - at) / 60_000.0).max(0.0), " min"]);
@@ -502,7 +557,7 @@ pub fn board(root: &[u16], cfg: &Config, reader: &[u16], now: f64) -> Result<Js,
         lines.push(cat!["⚠ \"teams\" is IGNORED, so a star: ", first]);
     }
     let member = |lines: &mut Vec<Js>, a: &[u16], indent: &str| {
-        lines.push(cat![indent, a, " · ", state_word(state.as_ref(), a)]);
+        lines.push(cat![indent, a, " · ", state_word(state.as_ref(), a, &caller::declared_in(cfg))]);
         for asker in config::askers_of(root, cfg, a) {
             let at = files::read_text(&paths::join(&[&config::asked(root, a), &asker])).map_or_else(|_| Js::new(), |s| when(&text::trim(&s)));
             let at = if at.is_empty() { at } else { cat![" since ", at] };
@@ -627,12 +682,21 @@ fn command(args: &[Js], out: &mut Out) -> Result<i32, Fail> {
         Ok(cfg) => cfg,
         Err(e) => return quiet(out, e.msg),
     };
+    // what speaks for an agent refuses nobody: the one asked about, and the one standing here
+    for place in [Some(at.clone()), config::cwd()].into_iter().flatten() {
+        let named = config::whoami(&root, &cfg, &place, config::declared_agent().as_deref());
+        if let Some(why) = named.and_then(|n| caller::refusal(&cfg, &n)) {
+            out.error(&cat!["team: ", why]);
+            return Ok(2);
+        }
+    }
+    let declared = caller::declared_in(&cfg);
     if let Some(w) = withdrawing {
         let Some(agent) = after(w).filter(|a| !text::starts_with(a, "--")) else {
             out.error(&text::j("usage: node .comm/bin/team.mjs --withdraw <agent>   the request you opened on <agent>, yours only"));
             return Ok(2);
         };
-        let caller = caller_of(live_state(&root).as_ref());
+        let caller = caller_in(&declared, live_state(&root).as_ref());
         let r = withdraw(&root, &cfg, &caller, agent, time::now_ms());
         if r.ok {
             out.line(&r.line);
@@ -643,7 +707,7 @@ fn command(args: &[Js], out: &mut Out) -> Result<i32, Fail> {
     }
     if boarding {
         // the session's own name when there is one: this shell may have moved. No session is a person, whatever folder
-        let c = caller_of(live_state(&root).as_ref());
+        let c = caller_in(&declared, live_state(&root).as_ref());
         let reader = if !c.session {
             text::j("a person at a shell")
         } else if c.nested != 0.0 {

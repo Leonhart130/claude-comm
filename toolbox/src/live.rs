@@ -1,7 +1,8 @@
 //! Which sessions are alive, and what state each one is in. Every host tells its own (host/); here they are given to agents.
 
+use crate::caller;
 use crate::config::{self, Config};
-use crate::host::{self, Found};
+use crate::host::{self, Found, Host};
 use crate::text::{self, Js};
 use crate::{time, Fail};
 pub use crate::host::Turn;
@@ -15,7 +16,9 @@ pub struct Session {
     pub since: Js,
     pub turn: Turn,
     /// what is typed to start one like it
-    pub command: &'static str,
+    pub command: Js,
+    /// of a program the config declares
+    pub level0: bool,
 }
 
 /// A session in this project's tree, whatever it is on the bus.
@@ -95,25 +98,52 @@ fn takes(agent: &[u16], map: &str) -> Result<(), Fail> {
 pub fn live_agents(root: &[u16], cfg: &Config) -> Result<Live, Fail> {
     let mut out = Live { running: ByAgent(Vec::new()), off_bus: ByAgent(Vec::new()), tree: Vec::new() };
     let here = config::resolve(&[root]);
-    // every host is asked: they live side by side
+    // every host is asked: they live side by side. Each with the names a config may give its program (None: it has none, and
+    // its sessions are whoever their folder says), and with its entry when the config declares it
+    let programs = caller::declared_in(cfg);
+    let mut hosts: Vec<(&dyn Host, Option<Vec<Js>>, Option<&host::declared::Declared>)> = Vec::new();
     for host in host::all() {
-        for Found { id, pid, folder, declared, mute, started, turn } in host.sessions() {
-            let who = if mute { None } else { config::whoami(root, cfg, &folder, declared.as_deref()) };
-            if config::find_root(&folder).is_some_and(|home| config::resolve(&[&home]) == here) {
+        let name = host::host_program(&text::j(host.words().command));
+        hosts.push((*host, name.map(|n| vec![text::j(n)]), None));
+    }
+    let mut processes: Vec<&Js> = Vec::new();
+    for d in &programs {
+        // one look at a process name, however many entries give it
+        if let Some(p) = d.process.as_ref().filter(|p| !processes.contains(p)) {
+            processes.push(p);
+            hosts.push((d, Some(caller::names_of(p, &programs)), Some(d)));
+        }
+    }
+    for (host, names, entry) in hosts {
+        for found in host.sessions() {
+            let Found { id, pid, folder, declared, mute, started, env: _ } = &found;
+            let (pid, mute, started) = (*pid, *mute, *started);
+            let named = if mute { None } else { config::whoami(root, cfg, folder, declared.as_deref()) };
+            // a session of another program than the agent's is not that agent: it is nobody, here as on the command line
+            let other = named.as_ref().is_some_and(|w| names.as_ref().is_some_and(|n| !n.contains(&caller::runs(cfg, w))));
+            let who = if other { None } else { named };
+            if config::find_root(folder).is_some_and(|home| config::resolve(&[&home]) == here) {
                 out.tree.push(Present { id: id.clone(), pid, cwd: folder.clone(), declared: declared.clone(), agent: who.clone(), bare: mute });
             }
             let Some(who) = who.filter(|w| !w.is_empty()) else {
-                if let (Some(declared), false) = (declared, mute) {
-                    if let Some(in_dir) = config::whoami(root, cfg, &folder, None).filter(|w| !w.is_empty()) {
+                if let (Some(declared), false, false) = (declared, mute, other) {
+                    if let Some(in_dir) = config::whoami(root, cfg, folder, None).filter(|w| !w.is_empty()) {
                         takes(&in_dir, "offBus[inDir]")?;
-                        out.off_bus.push(in_dir, Off { declared });
+                        out.off_bus.push(in_dir, Off { declared: declared.clone() });
                     }
                 }
                 continue;
             };
             let since = started.map(|at| time::clock(Some(at), true)).unwrap_or_default();
             takes(&who, "out[who]")?;
-            out.running.push(who, Session { id, pid, since, turn, command: host.words().command });
+            let command = match entry {
+                Some(d) if !d.start.is_empty() => text::join(&d.start, " "),
+                Some(d) => d.process.clone().unwrap_or_default(),
+                None => text::j(host.words().command),
+            };
+            // last, as Node asks it: only for a session that has an agent
+            let turn = host.turn_of(&found);
+            out.running.push(who, Session { id: id.clone(), pid, since, turn, command, level0: entry.is_some() });
         }
     }
     out.running.order();

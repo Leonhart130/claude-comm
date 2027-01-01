@@ -279,7 +279,13 @@ fn guard(args: &[Js], out: &mut Out) -> Result<i32, Stop> {
     };
     let agent = match agent {
         Some(agent) => agent,
-        None => who_am_i(&root, &cfg),
+        None => {
+            let mine = who_am_i(&root, &cfg);
+            if let Some(why) = Some(&mine).filter(|m| !m.is_empty()).and_then(|m| crate::caller::refusal(&cfg, m)) {
+                return die(why);
+            }
+            mine
+        }
     };
     if agent.is_empty() {
         return die(text::j("this session is no agent of the bus here - name one: --agent <name>"));

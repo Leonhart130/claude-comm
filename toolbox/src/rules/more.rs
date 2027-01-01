@@ -469,11 +469,13 @@ pub struct Fault {
 /// Every fault of a config `load` took, each one line. `only`: a typo in another agent's entry is not this one's.
 pub fn all_faults(cfg: &Config, only: Option<&[u16]>) -> Vec<Fault> {
     let usage = if usage_refuses(cfg) { Some("launch") } else { Some("reopen").filter(|_| json::truthy(cfg.at("reopen"))) };
-    let rows: [Row; 18] = [
+    let rows: [Row; 20] = [
         ("leader", None, Ok(leader_faults(cfg))),
         ("teams", None, teams_row(cfg)),
         ("program", Some("launch"), Ok(program_rules(cfg, only))),
         ("program", None, Ok(program_unread(cfg, only))),
+        ("programs", Some("launch"), Ok(programs::faults(cfg, only))),
+        ("programs", None, Ok(programs::unread(cfg))),
         ("caps", Some("launch"), Ok(cap_faults(cfg))),
         ("reopen", Some("reopen"), Ok(reopen_faults(cfg, only))),
         ("reopenTiming", None, Ok(timing_faults(cfg))),
@@ -498,8 +500,9 @@ pub fn all_faults(cfg: &Config, only: Option<&[u16]>) -> Vec<Fault> {
     // a key nobody knows is said, never refused. "//", "_" or "$" first: a comment, on purpose
     if let Some(top) = cfg.value().obj() {
         for k in top.keys() {
-            if !has_word(&KEYS, k) && !text::eq(k, "agents") && !["//", "_", "$"].iter().any(|c| text::starts_with(k, c)) {
-                let says = cat![json::quote(k), ": no tool reads this key, so nothing comes of it (read: agents, ", list_of(&KEYS), ")"];
+            if !has_word(&KEYS, k) && !text::eq(k, "agents") && !text::eq(k, host::declared::CONFIG_KEY) && !["//", "_", "$"].iter().any(|c| text::starts_with(k, c)) {
+                let more = if cfg.at(host::declared::CONFIG_KEY).is_some() { ", programs" } else { "" };
+                let says = cat![json::quote(k), ": no tool reads this key, so nothing comes of it (read: agents, ", list_of(&KEYS), more, ")"];
                 out.push(Fault { key: k.clone(), says, refuses: None });
             }
         }

@@ -5,9 +5,11 @@
 //! for one, `kind` says only what it is, and an entry nobody reads is named, its content never (FINDINGS.md#config-table).
 
 mod more;
+mod programs;
 
 pub use more::{all_faults, handoff_faults, run, say_fault, sources_on, watch_faults, Fault, NO_SOURCE};
 
+use crate::caller;
 use crate::config::{self, Config};
 use crate::host::{self, DEFAULT_PROGRAM, PROGRAMS};
 use crate::json::{self, Obj, Value};
@@ -149,8 +151,13 @@ fn other() -> &'static str {
     other
 }
 
-fn known_program(v: Option<&Value>) -> bool {
-    v.and_then(Value::str).is_some_and(|v| has_word(&PROGRAMS, v))
+fn known_program(cfg: &Config, v: Option<&Value>) -> bool {
+    v.and_then(Value::str).is_some_and(|v| has_word(&PROGRAMS, v) || caller::declared_in(cfg).iter().any(|d| d.name == *v))
+}
+
+/// A program that is not the default one: the other name, or a declared one.
+fn not_default(cfg: &Config, v: &Value) -> bool {
+    !v.is(DEFAULT_PROGRAM) && known_program(cfg, Some(v))
 }
 
 /// A name off the roster may be a typo of an agent with no entry of its own, which is then taken for "*"'s program or the
@@ -160,7 +167,7 @@ fn stray_stops(cfg: &Config, p: &Obj, a: &[u16], v: &Value, only: Option<&[u16]>
         Some(x) => !p.has(x),
         None => cfg.agents().keys().any(|x| !p.has(x)),
     };
-    !text::eq(a, "*") && !cfg.has_agent(a) && !v.is(DEFAULT_PROGRAM) && !p.at("*").is_some_and(|s| s.is(other())) && bare
+    !text::eq(a, "*") && !cfg.has_agent(a) && !v.is(DEFAULT_PROGRAM) && !p.at("*").is_some_and(|s| not_default(cfg, s)) && bare
 }
 
 /// `only`: a bad value costs the agents it is read for, "*" those with no entry of their own.
@@ -169,14 +176,18 @@ fn program_rules(cfg: &Config, only: Option<&[u16]>) -> Vec<Js> {
     let Value::Obj(p) = p else {
         return vec![cat!["\"program\" is ", held(Some(p)), ", not {\"*\": \"", other(), "\", \"<agent>\": \"", DEFAULT_PROGRAM, "\"}: nobody's program can be told"]];
     };
-    let neither = cat!["\"", DEFAULT_PROGRAM, "\" or \"", other(), "\""];
+    let neither = if caller::declared_in(cfg).is_empty() {
+        cat!["\"", DEFAULT_PROGRAM, "\" or \"", other(), "\""]
+    } else {
+        cat!["\"", DEFAULT_PROGRAM, "\", \"", other(), "\" or a name of \"programs\""]
+    };
     let mut out = Vec::new();
     for (a, v) in p.iter() {
         let at = cat!["\"program\" ", json::quote(a)];
         let star = text::eq(a, "*");
         if !star && !cfg.has_agent(a) {
             if stray_stops(cfg, p, a, v, only) {
-                let bad_star = p.at("*").is_some() && !known_program(p.at("*"));
+                let bad_star = p.at("*").is_some() && !known_program(cfg, p.at("*"));
                 let would = if bad_star { cat!["would be read from \"*\", which is not ", neither] } else { cat!["would be taken for ", DEFAULT_PROGRAM] };
                 out.push(cat![at, ": not on the roster, so an agent with no entry of its own, if it is the one meant, ", would, " (an agent's name, or \"*\"; if that agent has left, remove this line)"]);
             }
@@ -187,7 +198,7 @@ fn program_rules(cfg: &Config, only: Option<&[u16]>) -> Vec<Js> {
             Some(x) => !p.has(x),
             None => cfg.agents().keys().any(|x| !p.has(x)),
         };
-        if !known_program(Some(v)) && read {
+        if !known_program(cfg, Some(v)) && read {
             out.push(cat![at, " is ", held(Some(v)), ", not ", neither]);
         }
     }
@@ -199,7 +210,7 @@ fn program_unread(cfg: &Config, only: Option<&[u16]>) -> Vec<Js> {
     let Some(p) = object(cfg.at("program")) else { return Vec::new() };
     let mut out = Vec::new();
     if let Some(star) = p.at("*") {
-        if !known_program(Some(star)) && cfg.agents().keys().all(|x| p.has(x)) {
+        if !known_program(cfg, Some(star)) && cfg.agents().keys().all(|x| p.has(x)) {
             out.push(cat!["\"program\" \"*\" is ", held(Some(star)), ", not \"", DEFAULT_PROGRAM, "\" or \"", other(), "\": every agent on the roster has an entry of its own, so nothing reads it"]);
         }
     }
@@ -266,6 +277,10 @@ fn reopen_rules(cfg: &Config, only: Option<&[u16]>) -> Vec<Js> {
             out.push(cat![at, ": not on the roster"]);
             continue;
         }
+        if let Some(program) = caller::level0(cfg, a) {
+            out.push(cat![at, ": '", config::name_said(a), "' runs ", config::name_said(&program.name), ", level 0: it cannot be reopened"]);
+            continue;
+        }
         let Value::Obj(d) = d else {
             out.push(cat![at, " is not {\"model\", \"effort\", \"say\"}"]);
             continue;
@@ -301,7 +316,7 @@ fn thresholded(cfg: &Config, a: &[u16]) -> bool {
         Some(u @ (Value::Obj(_) | Value::Arr(_))) => u,
         _ => return false,
     };
-    if program_for(Some(cfg.value()), a) == Some(other()) {
+    if program_for(Some(cfg.value()), a) == Some(other()) || caller::level0(cfg, a).is_some() {
         return false;
     }
     let mine = match u.at("agents") {
