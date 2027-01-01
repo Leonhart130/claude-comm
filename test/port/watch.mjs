@@ -7,7 +7,7 @@
 import { writeFileSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, existsSync, utimesSync, chmodSync, symlinkSync, rmSync } from "node:fs"
 import { join, dirname } from "node:path"
 import { spawnSync, execFileSync } from "node:child_process"
-import { S, any, msg, logLine, record, busy, idle, removeAll, PKG } from "./core.mjs"
+import { S, any, msg, record, busy, idle, removeAll, play, PKG } from "./core.mjs"
 
 const AGENTS = { leader: ".", app: "app", web: "web", db: "db" }
 const DIRS = { "app/.k": "", "web/.k": "", "db/.k": "", "nobody/.k": "", ".h/.k": "" }
@@ -356,4 +356,22 @@ function mixed(rnd) {
 	return watch("mix", {}, { config: c, sessions, steps: [setup, run(who === "leader" ? "." : who), run(who === "leader" ? "." : who)] })
 }
 
-export const tool = { word: "watch", script: "watch.mjs", smooth, reads: () => false, coverControl: "a conversation cleared while the watch runs", throwControl: "a lock that cannot be taken, by probe", scenarios: SCENARIOS, controls: CONTROLS, mixed }
+// ── a pass that is held ──────────────────────────────────────────────────────────────────────────────────────────────
+// The tasks file is a FIFO nobody writes: the pass never ends. Node's watch cannot be stopped there (its handlers wait
+// for the pass); the program ends all the same, says so and releases its lock. Played with the program alone.
+const CHECKS = [{
+	name: "a stop ends a pass that is held",
+	control: '"$REAL" "$@" >/dev/null; exit $?',
+	play: (bin, k) => {
+		const sc = watch("a pass that is held", { tasks: "T", keepAliveS: 60 }, { files: { T: { fifo: true } }, steps: [held(`W "$@" --every 30\ntill '[ -s .comm/watch/leader.json ]'\nsleep 0.5\nkill -TERM $(pid 1)\nsleep 1.2\n[ -s "$O/status1" ] && : > "$O/in-time"\n[ -s "$O/status1" ] || kill -9 $(pid 1)\nended 1`)] })
+		const left = new Map(play(k, sc, { cmd: [bin, "watch"], env: { TOOLBOX_BIN: join(PKG, "bin") } }).files.map((f) => [f.name, f.body.slice(f.body.indexOf("\n") + 1)]))
+		const faults = []
+		if (!left.has(".h/in-time")) faults.push("not over within 1.2 s of a TERM")
+		if (left.get(".h/status1") !== "143\n") faults.push(`exit ${JSON.stringify(left.get(".h/status1"))}, 143 wanted`)
+		if (!/STOPPED - a signal, SIGTERM - since/.test(left.get(".h/out1") ?? "")) faults.push(`no line of the stop: ${JSON.stringify(left.get(".h/out1"))}`)
+		if (left.has(".comm/watch/leader.json")) faults.push("its lock is left")
+		return faults
+	},
+}]
+
+export const tool = { word: "watch", script: "watch.mjs", smooth, reads: () => false, coverControl: "a conversation cleared while the watch runs", throwControl: "a lock that cannot be taken, by probe", scenarios: SCENARIOS, controls: CONTROLS, checks: CHECKS, mixed }
