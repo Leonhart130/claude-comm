@@ -67,6 +67,15 @@
  *   By reading: a process named `claude` that says it is the leader, started by Codex, can draw a second bell to Codex's own window.
  *   An outbox removed is made again; one that cannot be made or read is told. One bridge an agent: start it through `flock -n` (start.sh).
  *   An agent added to the roster has no bridge until start.sh is run again; its mail waits and nothing says so.
+ *   Two windows that stand equal: held. A window is taken at its word for the name it declares; on the shared server no name is seen.
+ *   A turn's end is judged on the windows a letter would go to: with two that stand equal, or none open, no new failure is seen.
+ *   A leader with no bridge is told by another agent's bridge, and only when that agent has mail for it: the leader alone, or a timer's
+ *   letter, waits in silence.
+ *   While a turn runs the owner hears nothing of a waiting letter: a turn that hangs for hours is silent (a `sleep` pause is told).
+ *   N1 Shared server: a conversation is placed by its folder alone: a project inside a chief's folder can get the chief's letter while the
+ *   chief's window is opening. --no-daemon avoids it.
+ *   N4 start.sh gives no --answer folder: in a team, a window opened with -a never is told a command it may not run.
+ *   N6 start.sh refuses a project whose path holds a space, a double quote, % $ or a backslash.
  */
 import { readdirSync, readFileSync, writeFileSync, renameSync, appendFileSync, mkdirSync, lstatSync, statSync, openSync, readSync, closeSync, fsyncSync, readlinkSync, existsSync, fstatSync, rmdirSync, constants as FS } from "node:fs"
 import { join, resolve, relative, sep, dirname, basename } from "node:path"
@@ -143,6 +152,8 @@ function usable() {
 }
 let cfg = (() => { try { return usable() } catch (e) { die(`no readable bus in ${ROOT}: ${e.message}`) } })()
 if (!AGENT) die("--agent is missing")
+// N5: owner.json is the owner's count, and <x>-dead the unit that tells of x
+if (AGENT === "owner" || AGENT.endsWith("-dead")) die(`'${AGENT}' can have no bridge: the bridge's own files use that name`)
 // S4: taken off the roster while its service stands: a clean end, so that systemd leaves it ended. Not in its own log (a log with no state reads as lost)
 if (!Object.hasOwn(cfg.agents, AGENT)) {
 	mkdirSync(KEEP, { recursive: true }); appendFileSync(join(KEEP, "owner.log"), `${stamp()} '${plain(AGENT, 40)}' is not on the roster: its bridge ends\n`)

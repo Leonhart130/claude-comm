@@ -6,18 +6,30 @@
 #   sh start.sh <project> --list                   which bridges run, since when, from which copy
 #   sh start.sh --install                          only installs the copy, and prints its folder
 # THE COPY: ~/.local/share/claude-toolbox/codex/<12 first of its print>/, these programs and the bus's files in bus/. Written beside, then
-# renamed; an older copy is left. NOT in agents.slice. The lock: one bridge an agent, whoever starts it.
+# renamed; an older copy is left; one whose print is no more its name (a file lost) is put aside. NOT in agents.slice. The locks: one start.sh at a
+# time; one bridge an agent, whoever starts it.
 H=$(cd "$(dirname -- "$0")" && pwd); BASE=$HOME/.local/share/claude-toolbox/codex; D=$HOME/.config/systemd/user
 
+# N2: one at a time: two at once wrote the same .tmp files
+[ "$2" = --list ] || { mkdir -p "$BASE" && exec 9> "$BASE/.lock" && flock -w 120 9 || { echo "✗ $BASE/.lock cannot be taken: another start.sh?" >&2; exit 1; }; }
+
+print_of() { (cd "$1" && find . -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-12); }
 # the bus's files: those of the copy we stand in, else those the installer names in this repository
 install_copy() {
+	# N3: from a copy that lost a file, no new and smaller one
+	case "$H" in "$BASE"/????????????) [ "$(print_of "$H")" = "${H##*/}" ] || { echo "✗ this copy lost or changed a file ($H): install from the repository" >&2; return 1; };; esac
 	if [ -f "$H/bus/comm.mjs" ]; then bus=$H/bus; names=$(cd "$bus" && ls)
 	else bus=$H/../bin; names=$(sed -n 's/^const BUS_FILES = \[\(.*\)\]$/\1/p' "$H/../install.mjs" | tr -d '",'); fi
 	[ -n "$names" ] || { echo "✗ the list of the bus's files cannot be read" >&2; return 1; }
 	mkdir -p "$BASE" && t=$(mktemp -d "$BASE/.new-XXXXXX") && [ -n "$t" ] && mkdir "$t/bus" || return 1
 	for f in "$H"/*.mjs "$H"/*.sh; do case "${f##*/}" in test-*|mutate-*|'*'.*) continue;; esac; cp "$f" "$t/" || return 1; done
 	for f in $names; do cp "$bus/$f" "$t/bus/" || return 1; done
-	print=$(cd "$t" && find . -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-12) && [ -n "$print" ] || return 1
+	print=$(print_of "$t") && [ -n "$print" ] || return 1
+	# N3: a copy already there is good only if its print is still its name
+	if [ -d "$BASE/$print" ] && [ "$(print_of "$BASE/$print")" != "$print" ]; then
+		aside=$(mktemp -d "$BASE/.bad-XXXXXX") && [ -n "$aside" ] && mv -T "$BASE/$print" "$aside/$print" || return 1
+		echo "copy $print had lost or changed a file: put aside in $aside" >&2
+	fi
 	[ -d "$BASE/$print" ] || mv -T "$t" "$BASE/$print" 2> /dev/null
 	[ ! -d "$t" ] || rm -rf "${t:?}"
 	[ -f "$BASE/$print/bridge.mjs" ] || return 1
@@ -79,7 +91,7 @@ mkdir -p "$P/.comm/bridge" "$D" || exit 1
 
 bad=0; started=; new=
 for A in $list; do
-	case "$A" in *[!A-Za-z0-9_-]*) echo "✗ not a plain name: $A"; bad=1; continue;; esac
+	case "$A" in *[!A-Za-z0-9_-]*) echo "✗ not a plain name: $A"; bad=1; continue;; owner|*-dead) echo "✗ '$A' can have no bridge: 'owner' and '*-dead' are names the bridge's own files use"; bad=1; continue;; esac
 	unit "$A"
 	if [ -f "$D/$U" ] && ! grep -qxF "WorkingDirectory=$P" "$D/$U"; then echo "✗ $U serves another project whose folder has the same name: $(sed -n 's/^WorkingDirectory=//p' "$D/$U")"; bad=1; continue; fi
 	cat > "$D/$DEAD.tmp" <<X && mv "$D/$DEAD.tmp" "$D/$DEAD" || exit 1

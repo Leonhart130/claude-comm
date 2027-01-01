@@ -967,9 +967,21 @@ h=$(node -e 'const s=JSON.parse(require("fs").readFileSync(process.argv[1])),d=n
 post . chief AUCHIEF; counted chief 20 1800000 1000; br chief; [ "$(nq $CH)" = 0 ] && [ "$(box chief)" = 1 ] && [ "$(inl 'Le courrier reprend')" = 1 ]; ok $? "control: a chief keeps 20 an hour, and the leader reads the hour"
 }
 
+own() {
+newteam "N2 N3 N5: start.sh"; false_systemd; B=$HOME/.local/share/claude-toolbox/codex
+bad=0; for i in 1 2 3 4 5 6; do rm -rf "${U:?}"; sh "$START" "$PJ" --all > o1 2>&1 & a=$!; sh "$START" "$PJ" --all > o2 2>&1 & b=$!; wait $a || bad=1; wait $b || bad=1; done; [ $bad = 0 ]; ok $? "N2: two --all at once, six times: both end well"
+(flock -x 9; : > "$d/held"; exec sleep 5) 9> "$B/.lock" & w="$w $!"; until10 '[ -e "$d/held" ]'; r=0; timeout 2 sh "$START" --install > o3 2>&1 || r=$?; [ $r = 124 ]; ok $? "N2: it waits behind another that holds the lock"
+copy=$(sh "$START" --install 2> /dev/null); [ -f "$copy/bus/comm.mjs" ] && [ -z "$(ls -d "$B"/.bad-* 2> /dev/null)" ]; ok $? "control: a whole copy is kept as it is"
+rm "${copy:?}/bus/comm.mjs"; r=0; sh "$copy/start.sh" --install > o4 2>&1 || r=$?; [ $r != 0 ] && grep -q 'lost or changed a file' o4 && [ "$(ls "$B" | wc -l)" = 1 ]; ok $? "N3: from the copy that lost a file, no new one"
+sh "$START" "$PJ" chief > o5 2>&1; [ -f "$copy/bus/comm.mjs" ] && grep -q 'put aside' o5 && [ -d "$(echo "$B"/.bad-*)" ]; ok $? "N3: seen by its print: put aside, laid again"
+node -e 'const f=process.argv[1],fs=require("fs"),c=JSON.parse(fs.readFileSync(f));c.agents.owner="own";c.agents["chief-dead"]="cd";c.teams.chief.push("owner","chief-dead");fs.writeFileSync(f,JSON.stringify(c))' "$PJ/.comm/config.json"
+for a in owner chief-dead; do r=0; sh "$START" "$PJ" $a > o6 2>&1 || r=$?; r2=0; br $a > o7 2>&1 || r2=$?; [ $r != 0 ] && grep -q 'can have no bridge' o6 && [ $r2 = 2 ] && grep -q 'can have no bridge' o7; ok $? "N5: '$a' is refused by start.sh and by the bridge"; done
+[ ! -e "$U/codex-bridge-proj-owner.service" ] && [ -f "$U/codex-bridge-proj-chief-dead.service" ] && grep -q -- '--dead ' "$U/codex-bridge-proj-chief-dead.service"; ok $? "N5: chief's own dead unit is left as it was"
+}
+
 if [ -n "$1" ]; then "$1"; exit $f; fi
 export BRIDGE START V3 V4 V42 BRIDGE_T="$T"; me=$H/$(basename -- "$0")
-all='s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 k1 k4 k4b k5 k6 k8 k9 k10 k12 k13 k13b k15 k18 k19 k20 k21 g1 g1b g2 g2b g3 g3b g3c e1 e2 r1 i1 i2 i3 i4 i5 v3 kin kring kwin kstate kcount kpiece kslow kpause s14b q1 q2 q4 q5 d1 d2 d3 d4 kname krec g3d onewin ownproc again resend noturn noturn2 nobox quote quote2 aA aB aC aD aG twoours sub sub2 link names unread t1 t2 t3 t4 t4b t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 opening opening2 twoforeign ownerfold ourlock box000 v4 v42 pause pause2 said_paths many found lost longturn twin twin2 outside short morning visitor inner desktop nobridge named_in_it born units bounds'
+all='s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 k1 k4 k4b k5 k6 k8 k9 k10 k12 k13 k13b k15 k18 k19 k20 k21 g1 g1b g2 g2b g3 g3b g3c e1 e2 r1 i1 i2 i3 i4 i5 v3 kin kring kwin kstate kcount kpiece kslow kpause s14b q1 q2 q4 q5 d1 d2 d3 d4 kname krec g3d onewin ownproc again resend noturn noturn2 nobox quote quote2 aA aB aC aD aG twoours sub sub2 link names unread t1 t2 t3 t4 t4b t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 opening opening2 twoforeign ownerfold ourlock box000 v4 v42 pause pause2 said_paths many found lost longturn twin twin2 outside short morning visitor inner desktop nobridge named_in_it born units bounds own'
 printf '%s\n' $all | xargs -P 4 -I@ sh -c 'sh "$1" @ > "$2/@.out" 2>&1; echo $? > "$2/@.exit"' sh "$me" "$T"
 for s in $all; do cat "$T/$s.out"; [ "$(cat "$T/$s.exit")" = 0 ] || f=1; done
 k=$(cat "$T"/*.out | grep -c '^  SKIP'); echo; [ $f = 0 ] && echo "ALL OK$([ "$k" = 0 ] || echo " ($k SKIPPED)")" || echo "SOME FAILED"; exit $f
