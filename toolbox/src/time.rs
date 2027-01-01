@@ -451,12 +451,16 @@ impl Composed {
         }
         room
     }
-    fn add_time(&mut self, n: i64) {
-        if self.time.len() < 4 {
+    /// false: the four places are taken.
+    fn add_time(&mut self, n: i64) -> bool {
+        let room = self.time.len() < 4;
+        if room {
             self.time.push(n);
         }
+        room
     }
     fn add_final(&mut self, n: i64) {
+        // V8 drops in silence the one part too many after a `.` (measured: 01:02:03:004.5 is a date)
         self.add_time(n);
         self.time.resize(4, 0);
     }
@@ -585,7 +589,10 @@ fn legacy(s: &mut Scan, c: &mut Composed, mut token: Token) -> Option<()> {
                         c.add_time(n);
                         c.add_time(0);
                     } else {
-                        c.add_time(n);
+                        // V8 refuses a fifth part written `n:`
+                        if !c.add_time(n) {
+                            return None;
+                        }
                         s.skip(b'.');
                     }
                 } else if s.peek() == Token::Symbol(b'.') && c.expects_time(n) {

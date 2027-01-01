@@ -845,6 +845,7 @@ impl Here<'_> {
         };
         let m = Send { from, to, kind, typed: arg(rest, "ref"), note: arg(rest, "note"), force: has(rest, "--force"), to_state };
         let sent = send(root, cfg, &m)?;
+        out.done("the message IS in the inbox, do not send it again");
         let (from, to) = (&m.from, &m.to);
         let mut msg = Obj::new();
         msg.put_str("ref", m.typed.map(Vec::as_slice).unwrap_or_default());
@@ -1042,6 +1043,7 @@ impl Here<'_> {
         for h in &mail.held {
             out.line(&cat!["⚠ ", h]);
         }
+        out.now();   // said before a file moves: a stop in the move loses no warning
         let mut msgs = mail.msgs;
         if let Some(id) = id {
             msgs.retain(|m| field(&m.fields, "id") == Some(id));
@@ -1053,6 +1055,7 @@ impl Here<'_> {
         }
         let n = msgs.len();
         mail::drain(root, &who, msgs, "dismiss", "cli")?;
+        out.done("the dismiss IS done, do not run it again");
         out.line(&cat!["✓ dismissed ", n, " message(s) for '", who, "' — moved to .comm/delivered/ and logged, not deleted"]);
         Ok(())
     }
@@ -1080,9 +1083,22 @@ impl Here<'_> {
     }
 }
 
-/// `own(cfg.reopen, to)` and its value.
+/// `own(cfg.reopen, to)` and its value: JavaScript's own keys, so the places of a list or a text count, and `length`.
 fn reopen_of<'a>(cfg: &'a Config, to: &[u16]) -> Option<&'a Value> {
-    cfg.at("reopen")?.obj()?.get(to)
+    let r = cfg.at("reopen")?;
+    let len = match r {
+        Value::Obj(o) => return o.get(to),
+        Value::Arr(a) => a.0.len(),
+        Value::Str(s) if !s.is_empty() => s.len(),
+        _ => return None,
+    };
+    let place = text::lossy(to).parse::<usize>().ok().filter(|&i| i < len && text::eq(to, &i.to_string()));
+    match (r, place) {
+        (Value::Arr(a), Some(i)) => a.0.get(i),
+        (_, None) if !text::eq(to, "length") => None,
+        // a letter of a text, or the length of either: nothing of it is read
+        _ => Some(&Value::Null),
+    }
 }
 
 /// When `reopen` opens it: at the next hook, or within the gathering time.
