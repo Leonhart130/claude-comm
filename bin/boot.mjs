@@ -259,7 +259,7 @@ function refusalText(w, only, stamp) {
 	return `${head}, and its arms need a session above it - ${w.why}. Found above: ${w.found}.\n` +
 		"  Seven of that suite's arms (A38 A46 A50 A53 A57 A59 A106) read the session above them (agentPid(): a claude or a codex window; and the kitty window it stands in). A run with neither\n" +
 		"  goes red for its LAUNCH, having held the machine's heavy-command lock for its whole length (LESSONS.md §26). Nothing was written, copied or started.\n" +
-		"  Type it from a shell of a claude or of a codex session that stands in a KITTY window (a launch with no kitty above it - `setsid -f`, cron, a unit, a shell outside the session's window - has none),\n" +
+		"  Type it from a shell of a claude or of a codex session that stands in a KITTY window, the codex one opened with `--no-daemon`: without it its commands run under Codex's shared server, and no window is above them (a launch with no kitty above it - `setsid -f`, cron, a unit, a shell outside the session's window - has none),\n" +
 		"  as a command the session keeps attached (a claude: a background Bash; a codex: outside its sandbox, which hides the processes above), under borne (exchange/prove-red-12-10b/run.sh is that form, with a guard that stops the scope on low memory):\n" +
 		`    ${proveRedLaunch(only, stamp)}\n` +
 		"  A filtered run that selects neither real-suite arm (--only <another arm>) needs no session and is not refused."

@@ -20458,12 +20458,13 @@ if (how === "hang") { process.on("SIGTERM", () => {}); nap(6_500); if (process.e
 // another window. Read on a TABLE of processes (one thing moves between two rows), then on REAL ones through /proc, each stand-in orphaned by `setsid -f` so
 // that no session of the suite's own stands above it (the `session=0` of the codex rows is that control).
 {
-	const { sessionPid, agentPid } = await import(pathToFileURL(join(PKG, "bin", "session-registry.mjs")).href)
+	const { sessionPid, agentPid, CODEX_NOT_A_WINDOW } = await import(pathToFileURL(join(PKG, "bin", "session-registry.mjs")).href)
 	// chain[0] is the asking process (pid 10), each next one its parent, the last one's parent is pid 1
 	const table = (chain) => ({ stat: (pid) => `${pid} (x) S ${chain[pid - 9] ? pid + 1 : 1} 0`, cmdline: (pid) => chain[pid - 10].join("\0") + "\0" })
 	const ME = ["node", "x.mjs"], SH = ["bash"], K = ["kitty"], INIT = ["systemd"], CL = ["claude"], CW = ["/h/.codex/r/9/bin/codex", "--no-daemon"], SRV = ["codex", "app-server"]
 	// [name, chain, the place in the chain of the claude, the place of the answer] - -1 = nobody
-	const HELP = ["/h/bin/codex-code-mode-host"], NOWINDOW = ["exec", "e", "review", "queue", "mcp-server", "exec-server"]
+	// every word of the exported set is a row, and the set is counted: a word taken off it would take its row with it
+	const HELP = ["/h/bin/codex-code-mode-host"], NOWINDOW = [...CODEX_NOT_A_WINDOW], counted = CODEX_NOT_A_WINDOW.size === 28
 	const ROWS = [
 		["a claude window", [ME, SH, CL, K], 2, 2],
 		["claude -p under a claude", [ME, ["claude", "-p"], SH, CL, K], 1, 1],
@@ -20534,7 +20535,7 @@ if (how === "hang") { process.on("SIGTERM", () => {}); nap(6_500); if (process.e
 		["a claude, still", { argv: ["claude"] }, "claude argv0"], ["a kitty, still", { exe: "/h/kitty.app/bin/kitty" }, "kitty exe"],
 	]
 	const got = ROWS.map(([name, w, want]) => { const r = above(w), said = r.hits.map((h) => h.pid === 11 ? `${h.name} ${h.by}` : `${h.name}@${h.pid}`).join(","); return { name, ok: !r.fault && said === want, said, fault: r.fault } })
-	check("A215 a codex above is seen by the orphan walk, by each witness alone: a batch of mutants is refused under it as under a claude",
+	check("A215 a codex above is named by the orphan walk, by each witness alone, as a claude is",
 		got.every((r) => r.ok),
 		`${got.filter((r) => r.ok).length}/${ROWS.length} rows as wanted (3 witnesses, app-server, the helper; kodex and a .codex folder are nobody; claude and kitty unchanged)` +
 		(got.every((r) => r.ok) ? "" : `, wrong: ${got.filter((r) => !r.ok).map((r) => `${r.name} -> ${JSON.stringify(r.said)}${r.fault ? ` fault ${r.fault}` : ""}`).join("; ")}`))
@@ -20569,14 +20570,20 @@ if (how === "hang") { process.on("SIGTERM", () => {}); nap(6_500); if (process.e
 		for (const until = Date.now() + 40000; Date.now() < until && !existsSync(out); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50));
 		try { return JSON.parse(readFileSync(out, "utf8")) } catch { return null }
 	}
+	// wake lists kitty windows from /tmp/kitty-<digits> (a fixed folder) and asks the fake kitten about each: this arm plants one of its own, as A162 does,
+	// so it is not red where no kitty of the machine's has one. Not planted -> the two split legs are NOT ARMED, never a red for the world.
+	const SOCK216 = `/tmp/kitty-${process.pid}0216`
+	let sock216 = false
+	try { writeFileSync(SOCK216, "", { flag: "wx" }); sock216 = true; atExit(() => { try { rmSync(SOCK216) } catch {} }) } catch {}
 	const cx = under("codex", "4181"), kx = under("kodex", "4182")
+	try { if (sock216) rmSync(SOCK216) } catch {}
 	const held = !!cx && cx.first.code === 0 && cx.rec?.holder === "session" && cx.rec?.pid === cx.stand
 	const mine = !!cx && cx.again.code === 0 && !/HELD by/.test(cx.again.out)
-	const beside = !!cx && cx.print.code === 0 && /"--match",\s*"window_id:77",\s*"--next-to",\s*"id:77"/.test(cx.print.out)
-	const nobody = !!kx && kx.rec?.holder === "self" && kx.rec?.pid !== kx.stand && kx.print.code !== 0 && /REFUSING to split/.test(kx.print.err)
+	const beside = !sock216 || !!cx && cx.print.code === 0 && /"--match",\s*"window_id:77",\s*"--next-to",\s*"id:77"/.test(cx.print.out)
+	const nobody = !!kx && kx.rec?.holder === "self" && kx.rec?.pid !== kx.stand && (!sock216 || kx.print.code !== 0 && /REFUSING to split/.test(kx.print.err))
 	check("A216 under a codex with no claude above, launch.mjs splits beside its window and claim.mjs records it as the holder",
 		held && mine && beside && nobody,
-		`claim take -> holder ${cx?.rec?.holder}, the stand-in's own pid=${cx?.rec?.pid === cx?.stand}; a second take by another of its commands is its own=${mine}; launch --print puts the pane beside window 77=${beside}; ` +
+		`${sock216 ? "" : "SPLIT LEGS NOT ARMED (no socket file could be planted) · "}claim take -> holder ${cx?.rec?.holder}, the stand-in's own pid=${cx?.rec?.pid === cx?.stand}; a second take by another of its commands is its own=${mine}; launch --print puts the pane beside window 77=${beside}; ` +
 		`control, the same named kodex -> holder ${kx?.rec?.holder}, split refused=${!!kx && /REFUSING to split/.test(kx.print.err)}` +
 		(held && mine && beside && nobody ? "" : ` ${JSON.stringify({ cx, kx }).slice(0, 600)}`))
 }

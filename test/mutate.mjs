@@ -104,7 +104,7 @@
  * `/proc/<pid>/exe` - a path SEGMENT `claude` (its exe here is `~/.local/share/claude/versions/2.1.332`, the basename is the version) or a
  * basename starting `codex` or `kitty`; never a substring of the cmdline (mutate itself runs from `~/Dev/claude-comm`). The reader is a parameter, so both
  * fail-closed paths are probed. The refusal prints the line to type (`setsid -f` around `borne`, `--jobs 1 --baselines 2 --timeout 3000`, the
- * caps `BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000`, a `BORNE_DUREE` of runs x timeout + 2500, the spec as an absolute path, a log named per
+ * caps `BORNE_MAX=2G BORNE_MO=5500 BORNE_TACHES=2000`, a `BORNE_DUREE` of runs x timeout + 2500, the spec as an absolute path, a log named per
  * batch); `--check`'s line is `setsid -f` without borne: it runs no suite. `--baselines N` with no mutant may run under a session and says
  * which world it ran in. `--suite <path>` exists ONLY for this tool's own probes: the path must be a tracked file inside this checkout (so
  * it exists in the copy), it is printed resolved on the start and the verdict lines, every row of a run with a suite other than the gate's is
@@ -235,7 +235,7 @@ const lineTimeout = Math.max(timeoutS, 3000)
 const lineBaselines = Math.max(baselines, 2)
 const lineRuns = lineBaselines + mutants.length
 const suiteFlag = suiteIsGate ? "" : ` --suite ${suiteRel}`
-const batchLine = `cd ${REPO} && setsid -f env BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000 BORNE_DUREE=${lineRuns * lineTimeout + 2500} borne node test/mutate.mjs ${specPath ? resolve(specPath) : "<spec>"} --jobs 1 --baselines ${lineBaselines} --timeout ${lineTimeout}${suiteFlag} < /dev/null > /tmp/comm-mutate-run-${stamp}-${process.pid}.log 2>&1`
+const batchLine = `cd ${REPO} && setsid -f env BORNE_MAX=2G BORNE_MO=5500 BORNE_TACHES=2000 BORNE_DUREE=${lineRuns * lineTimeout + 2500} borne node test/mutate.mjs ${specPath ? resolve(specPath) : "<spec>"} --jobs 1 --baselines ${lineBaselines} --timeout ${lineTimeout}${suiteFlag} < /dev/null > /tmp/comm-mutate-run-${stamp}-${process.pid}.log 2>&1`
 // --check runs no suite (the refusals, the spec, the arms' existence, the environment control: nothing that spawns a suite), so its line has no borne
 // - nothing in it needs the machine's heavy lock. Its cost was not measured; none is claimed.
 const checkLine = `cd ${REPO} && setsid -f node test/mutate.mjs ${specPath ? resolve(specPath) : "<spec>"} --check${suiteFlag} < /dev/null > /tmp/comm-mutate-check-${stamp}-${process.pid}.log 2>&1   # then read that log`

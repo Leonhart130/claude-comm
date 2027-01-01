@@ -162,7 +162,7 @@ export function sessionPid(from = process.pid, read = PROC_READ) { return ancest
  */
 export function agentPid(from = process.pid, read = PROC_READ) { return ancestorWith(from, (argv) => isClaudeArgv(argv) || isCodexWindow(argv), read) }
 // The sub-commands of `codex` that open no window. `codex app-server` runs as a service for days: a claim held by it would never end.
-export const CODEX_NOT_A_WINDOW = new Set(["tcp-tunnel", "exec", "e", "review", "login", "logout", "mcp", "mcp-server", "plugin", "app-server", "exec-server", "remote-control", "app", "completion", "update", "doctor", "sandbox", "debug", "queue", "git-credential", "archive", "unarchive", "delete", "migrate-rollouts", "migrate-nfs-db", "features", "help"])
+export const CODEX_NOT_A_WINDOW = new Set(["tcp-tunnel", "exec", "e", "review", "login", "logout", "mcp", "mcp-server", "plugin", "app-server", "exec-server", "remote-control", "app", "completion", "update", "doctor", "sandbox", "debug", "queue", "git-credential", "archive", "unarchive", "delete", "migrate-rollouts", "migrate-nfs-db", "features", "help", "execpolicy"])
 const isClaudeArgv = (argv) => basename(argv[0] || "") === "claude"
 const isCodexWindow = (argv) => basename(argv[0] || "") === "codex" && !argv.slice(1).some((w) => CODEX_NOT_A_WINDOW.has(w))
 

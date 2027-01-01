@@ -18,7 +18,7 @@ let hashOf, detectorPrint, pendingStart, newestRelease, age, sha, OK, UNKNOWN, W
 // What an arm whose nested runs are `--prove-red` with no `--only` prints when THIS control has no session above it (the guard would refuse those runs): ✗, never a pass.
 // PURE, by kind like refusalText (CHECK-fix1 S5): a walk that could not be judged is not a missing session, so it names its cause and gives no launch line.
 const couldNotRunNoSession = (w, only, stamp) => ` - THE ARM COULD NOT RUN: ` + (w && w.kind === "missing"
-	? `this control has no session above it (${w.why}), and its nested runs are \`--prove-red\` with no \`--only\`, which the orphan guard refuses there. Launch it from a shell of a claude or codex session in a kitty window (a codex: outside its sandbox): ${proveRedLaunch(only, stamp)}`
+	? `this control has no session above it (${w.why}), and its nested runs are \`--prove-red\` with no \`--only\`, which the orphan guard refuses there. Launch it from a shell of a claude or codex session in a kitty window (a codex: outside its sandbox, and opened with \`--no-daemon\`: without it its commands run under Codex's shared server, and no window is above them): ${proveRedLaunch(only, stamp)}`
 	: `it could not be judged whether a session is above this control (${w ? w.why : "no verdict"}), and the orphan guard refuses its nested runs in that state. This is not about how it was launched: fix what could not be read or loaded.`)
 const noSessionHere = () => couldNotRunNoSession(PROVE_RED_WORLD, opt("--only", null), new Date().toISOString().replace(/[-:]/g, "").replace(/\..*/, ""))
 // What --prove-red copies from the proven tree into its fixture: the copy reads it, and so does the record's `dirty` (N2).
@@ -2150,7 +2150,7 @@ export function proveRed(tool) {
 				!nk.ok && nk.session === 7 && /a `kitty` ancestor/.test(nk.why) && !/`codex` window ancestor/.test(nk.why)
 			const tm = refusalText({ ...p[3], needsReal: true }, "R1 a gate", "S"), tf = refusalText({ ...p[5], needsReal: true }, "R1 a gate", "S")
 			const cm = couldNotRunNoSession(p[3], "R1 a gate", "S"), cf = couldNotRunNoSession(p[5], "R1 a gate", "S")   // the two arms' own words, same rule
-			const ok6 = /kitty window/.test(cm) && cm.includes("--prove-red --only 'R1 a gate'") && !/kitty window|borne node/.test(cf) && cf.includes(p[5].why) && /KITTY window/.test(tm) && BOTH.test(tm) && tm.includes("borne node bin/boot.mjs --prove-red --only 'R1 a gate' > /tmp/comm-prove-red-S.log") &&
+			const ok6 = /--no-daemon/.test(cm) && /--no-daemon/.test(tm) && /kitty window/.test(cm) && cm.includes("--prove-red --only 'R1 a gate'") && !/kitty window|borne node/.test(cf) && cf.includes(p[5].why) && /KITTY window/.test(tm) && BOTH.test(tm) && tm.includes("borne node bin/boot.mjs --prove-red --only 'R1 a gate' > /tmp/comm-prove-red-S.log") &&
 				/ERR_MODULE_NOT_FOUND/.test(tf) && !/borne node/.test(tf) && !/Type it/.test(tf) && !/attached/i.test(tf)
 			L = { ok1, ok2, ok2b, a2b, ok3, ok4, ok5, ok6, ok7, codex: [cx, kx, sv, nk], unchanged, emptied, world, cheapSpared, a1, a2, a3, a4 }
 		} catch (e) { thrown = e } finally {
