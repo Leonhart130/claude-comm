@@ -282,6 +282,12 @@ const SCENARIOS = [
 	S("relay not done, waits for mail first", { files: { ...noted(1), ".comm/relay/app.json": { relayed: false, transcript: "/t/a" } }, steps: [hook("stop", { transcript_path: "/t/a" }), hook("stop", { transcript_path: "/t/a" })] }),
 	S("relay not done, the mark cannot be written", { files: { ".comm/relay/app.json": mode(0o444, JSON.stringify({ relayed: false, transcript: "/t/a" })) }, steps: [hook("stop", { transcript_path: "/t/a" })] }),
 
+	// ── bytes that are no text, and an answer nobody reads to its end ──
+	S("a folder whose name is not UTF-8", { config: Buffer.from('{"leader":"leader","agents":{"leader":".","app":"app","odd":"a\xffb"}}', "latin1"), steps: [
+		...[["whoami"], ["send", "leader", "--ref", "R.md"], ["send", "app", "--ref", "x"], ["who"], ["inbox"]].map((args) => ({ args, bytes: "a\\377b" })), { args: ["whoami"], bytes: "app/c\\351" }, { ...hook("stop"), bytes: "app/c\\351", in: "." }] }),
+	S("inbox, a long list and stdout closed early", { files: Object.fromEntries(Array.from({ length: 700 }, (_, i) => mail("app", `m${i}.json`, msg({ id: `m${i}`, note: "n".repeat(200) })))), steps: [{ args: ["inbox", "app"], pipe: true }, ["sent"]] }),
+	S("log, a long one and stdout closed early", { files: { ".comm/log.jsonl": Array.from({ length: 3000 }, () => logLine()).join("\n") }, steps: [{ args: ["log", "--n", "3000"], pipe: true }, { args: ["sent", "--n", "3000"], pipe: true }] }),
+
 	// ── modes ──
 	S("modes under another umask", { umask: 0o077, steps: [send("app", "--kind", "done"), hook("stop", { transcript_path: "/t" }), send("app"), at("app", "dismiss")] }),
 ]
@@ -364,7 +370,11 @@ function play(k, sc, side) {
 			const opts = { cwd, env: { ...env, ...(s.env ?? {}), ...side.env }, input, timeout: 15_000, maxBuffer: 64 << 20 }
 			const [program, ...first] = side.cmd
 			let r, status
-			if (s.pipe) {
+			if (s.bytes) {
+				// a folder whose name is not UTF-8 cannot be a `cwd` string: a shell goes into it
+				r = spawnSync("/bin/sh", ["-c", 'd=$(printf "$0"); mkdir -p "$d" && cd "$d" && exec "$@"', s.bytes, program, ...first, ...args], opts)
+				status = String(r.status ?? r.signal ?? r.error?.code)
+			} else if (s.pipe) {
 				const file = join(k.T, "status")
 				r = spawnSync("/bin/sh", ["-c", '{ "$@"; echo $? > "$0"; } | head -c 1', file, program, ...first, ...args], opts)
 				status = readFileSync(file, "utf8").trim()
