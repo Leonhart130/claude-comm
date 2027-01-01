@@ -103,7 +103,7 @@ if (isEntry) {
 		const r = playMany(bin, tool, Number(opt("--many")), Number(opt("--seed") ?? 1))
 		for (const f of r.faults.slice(0, 20)) console.log(`✗ project ${f.project}\n    ${f.faults.join("\n    ")}`)
 		console.log(`seed ${r.seed}: ${r.n} projects, ${r.commands} commands, ${r.outcomes} distinct outcomes, ${r.faults.length} project(s) that differ`)
-		console.log(`· what Node loaded was read on ${r.proven} of those ${r.commands} command lines (one in fifty)`)
+		console.log(`· what Node loaded was read on ${r.proven} of the ${r.lines} command lines Node was given (one in fifty)`)
 		process.exit(r.faults.length ? 1 : r.commands ? 0 : 2)
 	}
 	const only = opt("--only")

@@ -708,7 +708,7 @@ export function playMany(bin, tool, n, seed) {
 				outcomes.add(`${verb} ${node.out[j].body} ${first}`)
 			}
 		}
-		return { seed, n, commands, proven, outcomes: outcomes.size, faults }
+		return { seed, n, commands, proven, lines, outcomes: outcomes.size, faults }
 	} finally { cover.close(); k.close() }
 }
 

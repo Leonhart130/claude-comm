@@ -63,11 +63,15 @@ function differs(root, want, tops = PARTS, skip = () => false) {
 	return out
 }
 
+/** `mkdir -p`, one level at a time: Node's own recursive one turns for ever under a folder that answers "no such file" to a
+ *  new one (`/proc`), and says nothing. */
+const made = (p) => { if (!stat(p)) { made(dirname(p)); try { mkdirSync(p) } catch (e) { if (e.code !== "EEXIST") throw e } } }
+
 /** The folder that holds the commit's files, as the commit has them. Made whole beside and renamed into place, then each
  *  file that is not the commit's is written beside and renamed over: another judge never meets half a folder or a file. */
 function takenOut(repo, commit, base) {
 	const dir = join(base, commit), want = listed(repo, commit)
-	mkdirSync(base, { recursive: true })
+	made(base)
 	// what a judge killed mid-way left here, once it is older than a day: nobody's by then
 	for (const n of readdirSync(base)) if (/^[0-9a-f]{40}\.new-|^\.part-/.test(n) && stat(join(base, n))?.mtimeMs < Date.now() - 86_400_000) rmSync(join(base, n), { recursive: true, force: true })
 	if (!stat(dir)?.isDirectory()) {
@@ -389,10 +393,13 @@ export async function oracleControls() {
 		for (const p of ["test/port", "test/port-agree.mjs", "test/port-shim.mjs", "test/hook-agree.mjs", "toolbox/build.mjs"]) cpSync(join(PKG, p), join(copy, p), { recursive: true })
 		writeFileSync(list, "[]")
 		const xdg = join(T, "xdg")
-		const judged = (...args) => { const r = spawnSync(process.execPath, [join(copy, "test", "port-agree.mjs"), ...args], { env: { ...process.env, XDG_CACHE_HOME: xdg }, encoding: "utf8", timeout: 30_000 }); return { status: r.status, out: r.stdout.trimEnd(), last: r.stdout.trimEnd().split("\n").pop() } }
+		const judgedIn = (home, ...args) => { const r = spawnSync(process.execPath, [join(copy, "test", "port-agree.mjs"), ...args], { env: { ...process.env, XDG_CACHE_HOME: home }, encoding: "utf8", timeout: 20_000 }); return { status: r.status, out: r.stdout.trimEnd(), last: r.stdout.trimEnd().split("\n").pop() } }
+		const judged = (...args) => judgedIn(xdg, ...args)
 		const got = (r) => `exit ${r.status}: ${r.out.slice(-300)}`
 		const as = judged("--mutants", list)
 		row("the command line on the commit's own files plays and ends with 0", as.status === 0 && !/on purpose|✗/.test(as.out), got(as))
+		const never = judgedIn("/proc", "--mutants", list)
+		row("a cache under /proc is refused in words: it does not hang", never.status === 2 && /cannot be read or written/.test(never.out), got(never))
 		const tool = join(copy, "bin", "comm.mjs"), comm = readFileSync(tool)
 		writeFileSync(tool, Buffer.concat([comm, Buffer.from(" ")]))
 		const refused = judged("--mutants", list), meant = judged("--mutants", list, "--on-purpose")
