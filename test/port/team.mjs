@@ -42,7 +42,7 @@ const BOXES = {
 	".comm/inbox/app/m1.json": report({ id: "k", note: "n" }),
 	".comm/inbox/app/m2.json": report({ id: "l", kind: "blocked", ts: "not a time" }),
 	".comm/inbox/db/m3.json": report({ id: "m", from: "doc", to: "db", ts: "2099-01-01T00:00:00.000Z" }),
-	".comm/inbox/db/skip.txt": "x", ".comm/inbox/db/torn.json": "{", ".comm/inbox/db/link.json": { link: "../../log.jsonl" }, ".comm/inbox/db/dir.json": { dir: true },
+	".comm/inbox/db/skip.txt": "x", ".comm/inbox/db/torn.json": "{",
 	".comm/asked/web/app": AT, ".comm/asked/web/db": "2026-05-28 11:12:13+02:00", ".comm/asked/web/leader": "some day", ".comm/asked/web/doc": AT, ".comm/asked/doc/db": "", ".comm/asked/app/leader": AT,
 }
 const SESSIONS = [{ in: "app", record: busy }, { in: "web", record: idle }, { in: "db", record: waiting }, { in: "doc", record: record({ status: "thinking" }) }]
@@ -125,6 +125,8 @@ const SCENARIOS = [
 	team("the board, teams that are ignored", { config: cfg({ teams: { app: [], ghost: ["x"] } }), files: BOXES, steps: [person("--board"), as("app", "--board")] }),
 	team("the board, a log and a box unreadable", { files: { ".comm/log.jsonl": { mode: 0o000, content: "x" }, ".comm/inbox/app/m.json": report({ id: "k" }), ".comm/inbox/db": "a file, not a box", ".comm/inbox/web/m.json": report({ id: "z" }) }, steps: [person("--board")] }),
 	team("the board, its mark cannot be written", { files: { ".comm/board": "x" }, steps: [person("--board")] }),
+	team("a message that is no file", { files: { ".comm/inbox/db/link.json": { link: "../../log.jsonl" }, ".comm/inbox/db/dir.json": { dir: true }, ".comm/log.jsonl": LOG }, steps: [person("--board")] }),
+	team("a name that cannot be said, in a team", { config: cfg({ teams: { app: [{ toString: 1 }] } }), steps: [[], { args: [], in: "app" }, person("--board")] }),
 	team("the board, a torn box", { files: { ".comm/inbox/app/bad.json": "{" }, steps: [person("--board")] }),
 	team("the role, by probe", { steps: [probe("roleOf", JUDGE_CONFIGS.concat(TEAM_SHAPES.map((t) => cfg({ teams: t })), [cfg({ teams: { app: [{ toString: 1 }] } })]).flatMap((c) => ["leader", "app", "web", "db", "doc", "ghost", "", "5"].map((a) => [c, a])))] }),
 	team("who may, by probe", { steps: [probe("judge", JUDGE_CONFIGS.flatMap((c) => callers.flatMap((k) => ["web", "doc", "leader", "ghost"].map((a) => [c, k, a])))), { ...probe("judge", [[CFG, { session: true, pid: 5, agent: "doc", nested: 0 }, "web"]]), in: "app" }, probe("withdrawCmd", [["web"], ["a b"]]), probe("callerOf", [[null], [{ agents: {} }], [{ agents: { app: { pids: [] } } }]], { person: true }), probe("callerOf", [[null], [{ agents: {} }]], { under: 1, person: true })] }),
@@ -171,4 +173,4 @@ function mixed(rnd) {
 /** What differs from run to run: a lock's nonce and its holder's own process, the machine's memory. */
 const smooth = (t) => t.replace(/"take":"[0-9a-z]{2,}"/g, '"take":"<take>"').replace(/"holder":\{"pid":\d+,"start":\d+,/g, '"holder":{"pid":<own>,"start":<own>,').replace(/available \d+ MB/g, "available N MB").replace(/\d+ MB are available/g, "N MB are available")
 
-export const tool = { word: "team", script: "team.mjs", smooth, coverControl: "the board, its mark cannot be written", scenarios: SCENARIOS, controls: CONTROLS, mixed }
+export const tool = { word: "team", script: "team.mjs", smooth, reads: (args) => !args.includes("--board") && !args.includes("--withdraw"), coverControl: "the board, its mark cannot be written", throwControl: "a message that is no file", scenarios: SCENARIOS, controls: CONTROLS, mixed }

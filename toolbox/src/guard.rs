@@ -246,7 +246,7 @@ pub fn run(args: &[Js], out: &mut Out) -> i32 {
         }
         // where Node dies on what nobody catches
         Err(Stop::Threw(e)) => {
-            out.error(&cat!["relay-guard: ", e.msg]);
+            out.error(&e.msg);
             1
         }
     }

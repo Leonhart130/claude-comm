@@ -182,4 +182,4 @@ function mixed(rnd) {
 	return S("mix", { ...judged("mix", configs), name: "mix", steps: [...configs.map((_, i) => ["--file", `c/${i}.json`]), probe("allFaults", lines), probe("gatherOf", lines), probe("sourcesOn", lines)] })
 }
 
-export const tool = { word: "config", script: "config.mjs", coverControl: "who is restarted fresh", scenarios: SCENARIOS, controls: CONTROLS, mixed }
+export const tool = { word: "config", reads: () => true, script: "config.mjs", coverControl: "who is restarted fresh", scenarios: SCENARIOS, controls: CONTROLS, mixed }

@@ -117,4 +117,4 @@ function mixed(rnd) {
 	return { ...s, name: "mix" }
 }
 
-export const tool = { word: "relay-guard", script: "relay-guard.mjs", coverControl: "git that is not executable", scenarios: SCENARIOS, controls: CONTROLS, mixed }
+export const tool = { word: "relay-guard", reads: () => true, script: "relay-guard.mjs", coverControl: "git that is not executable", scenarios: SCENARIOS, controls: CONTROLS, mixed }

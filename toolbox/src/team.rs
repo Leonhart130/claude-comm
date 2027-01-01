@@ -596,9 +596,10 @@ pub fn run(args: &[Js], out: &mut Out) -> i32 {
     }
     match command(args, out) {
         Ok(code) => code,
-        // where Node dies on what nobody catches
+        // where Node dies on what nobody catches: the error's own line, and a name no text can be made of is a TypeError
         Err(e) => {
-            out.error(&cat!["team: ", e.msg]);
+            let kind = if text::eq(&e.msg, "Cannot convert object to primitive value") { "TypeError: " } else { "" };
+            out.error(&cat![kind, e.msg]);
             1
         }
     }

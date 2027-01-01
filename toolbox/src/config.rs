@@ -109,8 +109,8 @@ pub fn load_file(f: &[u16]) -> Result<Config, Fail> {
         Fail::coded(cat![f, " cannot be used: ", mail::sanitize(why)], code)
     };
     let bytes = files::read(f).map_err(|e| cannot(&e.msg, e.code.as_deref().unwrap_or("ESHAPE")))?;
-    // V8's own words differ, and are the one thing not copied
-    let value = json::parse(&bytes).ok_or_else(|| cannot(&text::j("it is not valid JSON"), "EPARSE"))?;
+    // V8's words quote a piece of the file, maybe a secret: ours say the place, and no byte of it
+    let value = json::parse_or_where(&bytes).map_err(|at| cannot(&cat!["it is not valid JSON at line ", at.line, " column ", at.column], "EPARSE"))?;
     let Some(agents) = value.at("agents").and_then(Value::obj) else { return Err(cannot(&text::j("it has no \"agents\" object"), "ESHAPE")) };
     if let Some((bad, _)) = agents.iter().find(|(_, v)| v.str().is_none()) {
         return Err(cannot(&cat!["in \"agents\", the folder of '", name_said(bad), "' is not a string"], "ESHAPE"));

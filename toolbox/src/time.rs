@@ -477,7 +477,7 @@ fn millis(n: i64, len: usize) -> i64 {
         1 => n * 100,
         2 => n * 10,
         3 => n,
-        _ => n / 10i64.pow(u32::try_from(len.min(9) - 3).unwrap_or(0)),
+        _ => n / 10i64.pow(u32::try_from(len.min(9) - 3).unwrap_or(0)),  // no panic: a power of ten is never zero
     }
 }
 

@@ -86,7 +86,7 @@ fn secret(s: &[u16]) -> bool {
 fn replace_all(s: &[u16], n: &[u16], cut: &[u16]) -> Js {
     let mut out = Js::with_capacity(s.len());
     let mut rest = s;
-    while let Some(i) = rest.windows(n.len().max(1)).position(|w| w == n) {
+    while let Some(i) = rest.windows(n.len().max(1)).position(|w| w == n) { // no panic: a window of one at least
         out.extend_from_slice(rest.get(..i).unwrap_or_default());
         out.extend_from_slice(cut);
         rest = rest.get(i + n.len()..).unwrap_or_default();
@@ -120,7 +120,7 @@ pub fn cut_names(src: &Value, said: Vec<Js>) -> Vec<Js> {
             }
             _ => {}
         }
-        names.extend(found.into_iter().filter(|n| secret(n) && seen.insert(n)));
+        names.extend(found.into_iter().filter(|n| secret(n) && seen.insert(n))); // no panic: a set's insert
     }
     names.sort_by_key(|n| std::cmp::Reverse(n.len()));
     let cuts: Vec<(Js, Js)> = names
