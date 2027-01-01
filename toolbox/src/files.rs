@@ -53,6 +53,11 @@ fn words(errno: i32) -> (&'static str, &'static str) {
     }
 }
 
+/// The `code` of a system error.
+pub fn code(e: &io::Error) -> &'static str {
+    e.raw_os_error().map_or("ERR_INVALID_ARG_VALUE", |n| words(n).0)
+}
+
 /// Node's words for a system error: `ENOENT: no such file or directory, open '/p'`.
 fn failed(e: &io::Error, call: &str, path: Option<&[u16]>, dest: Option<&[u16]>) -> Fail {
     let Some(errno) = e.raw_os_error() else {

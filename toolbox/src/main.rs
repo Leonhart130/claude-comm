@@ -37,6 +37,14 @@ fn main() {
         }
         "registry" => toolbox::registry::run(&mut out),
         "context" => toolbox::context::run(args.get(1..).unwrap_or_default(), &mut out),
+        "leak-check" => {
+            // a scan that stops says so and is no clean answer
+            std::panic::set_hook(Box::new(|_| {
+                let _ = writeln!(std::io::stderr(), "✗ leak-check FAILED: the program stopped - nothing was checked");
+                std::process::exit(2)
+            }));
+            toolbox::leak::run(args.get(1..).unwrap_or_default(), &mut out)
+        }
         "cd-guard" => {
             // a guard that breaks must not break a session
             std::panic::set_hook(Box::new(|_| std::process::exit(0)));

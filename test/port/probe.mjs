@@ -6,6 +6,7 @@
  *   node test/port/probe.mjs <script> <function>
  */
 import { readFileSync, realpathSync } from "node:fs"
+import { createHash } from "node:crypto"
 import { join, dirname } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
@@ -22,8 +23,14 @@ function units() {
 	const classes = ["\\s", "\\w", "\\d", ".", "(?i:[^a-z])", "(?i:\\W)", "(?i:[\\u0080-\\uffff])", "(?i:[^\\u0000-\\u007f])"].map((p) => { const re = new RegExp(p); return all.filter((c) => re.test(String.fromCharCode(c))) })
 	return [fold, ...classes]
 }
-const OWN = { regex, units }
-
+/** The scanner's way of `test`: the shortcuts may change nothing, so Node's side is `test` itself. */
+function found(pattern, flags, text) {
+	try { new RegExp(pattern, flags) } catch (e) { return { error: e.message } }
+	return { found: new RegExp(pattern, flags).test(text), held: true }
+}
+/** SHA-256 of the strings one after the other: V8's, for the program's own. */
+const sha256 = (...parts) => parts.reduce((h, p) => h.update(p), createHash("sha256")).digest("hex")
+const OWN = { regex, units, found, sha256 }
 // a script that cannot be imported (it reads stdin when loaded): its text from the first mark to the second, evaluated
 const CUT = { "cd-guard.mjs": ["const noHeredocs", "\ntry {", "bareCd"] }
 function cut(file, [from, to, names]) {
@@ -38,7 +45,7 @@ if (isEntry) {
 	const [script, fn] = process.argv.slice(2)
 	const bin = join(dirname(dirname(dirname(fileURLToPath(import.meta.url)))), "bin")
 	// "-": no tool of bin/ behind it, V8 itself is the reference (the functions below)
-	const m = script === "-" ? OWN : CUT[script] ? cut(join(bin, script), CUT[script]) : await import(pathToFileURL(join(bin, script)).href)
+	const m = script === "-" || Object.hasOwn(OWN, fn) ? OWN : CUT[script] ? cut(join(bin, script), CUT[script]) : await import(pathToFileURL(join(bin, script)).href)
 	for (const line of readFileSync(0, "utf8").split("\n")) {
 		if (!line) continue
 		let said
