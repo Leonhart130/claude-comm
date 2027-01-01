@@ -80,7 +80,12 @@ fn listed(sock: &[u16], tree: Value, out: &mut Vec<Window>) -> Result<(), Fail> 
                 let shell_pid = key(&w, "pid")?;
                 let alt = w.at("in_alternate_screen").is_some_and(|v| matches!(v, Value::Bool(true)));
                 let vars = w.at("user_vars").cloned().filter(Value::truthy).unwrap_or_else(|| Value::Obj(json::Obj::new()));
-                let fg = each(w.at("foreground_processes").cloned(), "w.foreground_processes")?;
+                // `(w.foreground_processes || []).map(..)`: only a list has a map
+                let fg = match w.at("foreground_processes").filter(|v| v.truthy()) {
+                    None => Vec::new(),
+                    Some(Value::Arr(a)) => a.0.clone(),
+                    Some(_) => return Err(Fail::new(text::j("(w.foreground_processes || []).map is not a function"))),
+                };
                 let fg = fg.iter().map(|p| key(p, "pid").map(|v| v.unwrap_or(Value::Null))).collect::<Result<Vec<_>, _>>()?;
                 out.push(Window { sock: sock.to_vec(), os_window, tab: tab_id, id, shell_pid, alt, vars, fg });
             }
@@ -108,13 +113,11 @@ fn matched(win: &Window) -> Js {
 }
 
 pub fn screen(win: &Window) -> Result<Js, Js> {
-    let words = ["@", "--to"].map(text::j);
-    let rest = ["get-text", "--ansi", "--add-cursor", "--add-wrap-markers", "--match"].map(text::j);
-    let address = to(&win.sock);
-    let id = matched(win);
-    let mut args: Vec<&[u16]> = vec![&words[0], &words[1], &address]; // no panic: two words written here
-    args.extend(rest.iter().map(Vec::as_slice));
-    args.push(&id);
+    let mut args = ["@", "--to"].map(text::j).to_vec();
+    args.push(to(&win.sock));
+    args.extend(["get-text", "--ansi", "--add-cursor", "--add-wrap-markers", "--match"].map(text::j));
+    args.push(matched(win));
+    let args: Vec<&[u16]> = args.iter().map(Vec::as_slice).collect();
     let r = procs::spawn_sync(kitten(&args), Limits::read(LIMIT));
     if r.status != Some(0) || r.error.is_some() {
         let how = match r.error {
@@ -130,7 +133,7 @@ pub fn send(win: &Window, text: &[u16]) -> Sent {
     let args = [text::j("@"), text::j("--to"), to(&win.sock), text::j("send-text"), text::j("--match"), matched(win), text.to_vec()];
     let args: Vec<&[u16]> = args.iter().map(Vec::as_slice).collect();
     let r = procs::spawn_sync(kitten(&args), Limits::read(LIMIT));
-    Sent { status: r.status, stderr: text::from_bytes(&r.stderr) }
+    Sent { status: r.status, error: r.error, stderr: text::from_bytes(&r.stderr) }
 }
 
 pub fn mark(win: &Window, name: &str, value: &[u16]) {

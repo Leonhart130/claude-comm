@@ -616,11 +616,13 @@ impl Clone for Value {
                     todo.extend(o.0.iter().rev().map(|(_, v)| Todo::Copy(v)));
                 }
                 Todo::Arr(n) => {
-                    let items = made.split_off(made.len().saturating_sub(n)); // no panic: never past the end
+                    let mut items: Vec<Value> = std::iter::from_fn(|| made.pop()).take(n).collect();
+                    items.reverse();
                     made.push(Value::Arr(Arr(items)));
                 }
                 Todo::Obj(keys) => {
-                    let values = made.split_off(made.len().saturating_sub(keys.len())); // no panic: never past the end
+                    let mut values: Vec<Value> = std::iter::from_fn(|| made.pop()).take(keys.len()).collect();
+                    values.reverse();
                     made.push(Value::Obj(Obj(keys.into_iter().zip(values).collect())));
                 }
             }

@@ -153,3 +153,41 @@ fn a_text_that_is_no_json_is_placed_as_v8_places_it() {
         assert_eq!(json::parse_or_where(text.as_bytes()).err(), Some(json::Place { line, column }), "{text:?}");
     }
 }
+
+/// The published vectors (FIPS 180), and a length that needs a second block for its padding.
+#[test]
+fn sha1_vectors() {
+    use crate::sha1::sha1_hex;
+    assert_eq!(sha1_hex(b""), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
+    assert_eq!(sha1_hex(b"abc"), "a9993e364706816aba3e25717850c26c9cd0d89d");
+    assert_eq!(sha1_hex(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"), "84983e441c3bd26ebaae4aa1f95129e5e54670f1");
+    assert_eq!(sha1_hex(&[b'a'; 1000]), "291e9a6c66994949b57ba5e650361e98fc36b1ba");
+}
+
+fn shell(script: &str, words: &[&str], limit_ms: u64) -> (crate::procs::Done, std::time::Duration) {
+    let mut c = std::process::Command::new("/bin/sh");
+    c.args(["-c", script, "sh"]).args(words);
+    let from = std::time::Instant::now();
+    let done = crate::procs::spawn_sync(c, crate::procs::Limits::read(std::time::Duration::from_millis(limit_ms)));
+    (done, from.elapsed())
+}
+
+/// Past the limit a program ends on TERM; one that ignores TERM is killed after the grace.
+#[test]
+fn a_program_past_its_limit_is_ended() {
+    let (done, took) = shell("exec sleep 6", &[], 100);
+    assert_eq!((done.signal, done.error), (Some("SIGTERM"), Some("ETIMEDOUT")));
+    assert!(took.as_millis() < 1500, "{took:?}");
+    let (done, took) = shell("trap '' TERM; exec sleep 6", &[], 100);
+    assert_eq!((done.signal, done.error), (Some("SIGKILL"), Some("ETIMEDOUT")));
+    assert!((2000..4000).contains(&took.as_millis()), "{took:?}");
+    assert!(!crate::procs::terminate(0_u32) && !crate::procs::terminate(-1_i64));
+}
+
+/// `maxBuffer` is of both streams together: one byte over it, and one byte less.
+#[test]
+fn the_output_cap_counts_both_streams() {
+    let script = "head -c $1 /dev/zero; head -c $2 /dev/zero >&2";
+    assert_eq!(shell(script, &["524289", "524288"], 5000).0.error, Some("ENOBUFS"));
+    assert_eq!(shell(script, &["524288", "524288"], 5000).0.error, None);
+}

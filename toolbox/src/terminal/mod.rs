@@ -49,10 +49,12 @@ impl Window {
     }
 }
 
-/// What a send gave: its exit, None when it was not started or did not end, and what it complained.
+/// What a send gave: its exit, None when it was not started or did not end; `error.code`, which can stand beside a status 0
+/// (`ETIMEDOUT`: a process it left holds its streams), and Node's send looks at the status alone; and what it complained.
 #[derive(Debug, Default)]
 pub struct Sent {
     pub status: Option<i32>,
+    pub error: Option<&'static str>,
     pub stderr: Js,
 }
 
