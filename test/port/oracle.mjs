@@ -138,7 +138,10 @@ const CALLS = [
 	[/TOOLBOX_|toolbox\/(target|build)|toolbox-(x86_64|aarch64)|[/"'`]toolbox(\\*["'`]|\s+(comm|hook)\b)/, "calls the program"],
 ]
 const programFaults = (dir, files) => files.filter((f) => f.endsWith(".mjs")).flatMap((f) => {
-	const text = uncommented(readFileSync(join(dir, f), "utf8")), hit = CALLS.find(([re]) => re.test(text))
+	const raw = readFileSync(join(dir, f), "utf8")
+	// most files hold none of the words, comments and all: those are not read through (it costs every run of the judge)
+	if (!CALLS.some(([re]) => re.test(raw))) return []
+	const text = uncommented(raw), hit = CALLS.find(([re]) => re.test(text))
 	return hit ? [`${f} ${hit[1]}`] : []
 })
 
@@ -284,9 +287,12 @@ export async function oracleControls() {
 		const through = ask()
 		row("a link to the tree's bin/ in the folder's place goes, and what stood behind it is taken out", !through.no && stat(kept)?.isDirectory(), through.no)
 
-		chmodSync(join(kept, "launch.mjs"), 0o644)
+		// a control that finds the folder broken says so: it does not die, or it would hide every one after it
+		if (stat(join(kept, "launch.mjs"))) chmodSync(join(kept, "launch.mjs"), 0o644)
 		const bit = ask()
 		row("a file that lost its x bit in the folder is taken out again", !bit.no && stat(join(kept, "launch.mjs"))?.mode & 0o100, bit.no || "the bit is not back")
+		// what comes next is not about repair: it starts from no folder at all
+		rmSync(cache, { recursive: true, force: true })
 
 		// a `tar` that says, once it has written everything, whether the folder is already at its place
 		const slow = join(T, "slow"), note = join(T, "note"), other = join(T, "other"), path = process.env.PATH
@@ -300,7 +306,7 @@ export async function oracleControls() {
 		row("while the folder is taken out it is not yet at its place: another judge never meets half of it", !fresh.no && where === "away", fresh.no || where)
 
 		const old = (Date.now() - 2 * 86_400_000) / 1000, left = [join(cache, `${good}.new-old000`), join(cache, ".part-1")], young = join(cache, `${good}.new-young0`)
-		for (const p of [left[0], young]) mkdirSync(p)
+		for (const p of [left[0], young]) mkdirSync(p, { recursive: true })
 		writeFileSync(left[1], "x")
 		for (const p of left) utimesSync(p, old, old)
 		ask()
@@ -392,6 +398,11 @@ export async function oracleControls() {
 		plain(copy)
 		for (const p of ["test/port", "test/port-agree.mjs", "test/port-shim.mjs", "test/hook-agree.mjs", "toolbox/build.mjs"]) cpSync(join(PKG, p), join(copy, p), { recursive: true })
 		writeFileSync(list, "[]")
+		// a run that says something after its first lines: one "mutant" of a tiny program, judged by the source's gates
+		const one = join(T, "one-mutant.json"), crate = join(copy, "toolbox")
+		mkdirSync(join(crate, "src"), { recursive: true })
+		for (const [f, t] of [["Cargo.toml", ""], ["Cargo.lock", "[[package]]\n[[package]]\n"], ["src/a.rs", "x\n"]]) writeFileSync(join(crate, f), t)
+		writeFileSync(one, JSON.stringify([{ name: "said after", file: "toolbox/src/a.rs", find: "x", replace: "x", case: "source" }]))
 		const xdg = join(T, "xdg")
 		const judgedIn = (home, ...args) => { const r = spawnSync(process.execPath, [join(copy, "test", "port-agree.mjs"), ...args], { env: { ...process.env, XDG_CACHE_HOME: home }, encoding: "utf8", timeout: 20_000 }); return { status: r.status, out: r.stdout.trimEnd(), last: r.stdout.trimEnd().split("\n").pop() } }
 		const judged = (...args) => judgedIn(xdg, ...args)
@@ -402,10 +413,10 @@ export async function oracleControls() {
 		row("a cache under /proc is refused in words: it does not hang", never.status === 2 && /cannot be read or written/.test(never.out), got(never))
 		const tool = join(copy, "bin", "comm.mjs"), comm = readFileSync(tool)
 		writeFileSync(tool, Buffer.concat([comm, Buffer.from(" ")]))
-		const refused = judged("--mutants", list), meant = judged("--mutants", list, "--on-purpose")
+		const refused = judged("--mutants", list), meant = judged("--mutants", one, "--on-purpose")
 		writeFileSync(tool, comm)
 		row("the command line on a changed tree, without --on-purpose, plays nothing: exit 2", refused.status === 2 && /does not play/.test(refused.out), got(refused))
-		row("said on purpose, it ends with 3, and its last line says it again", meant.status === 3 && /^· on purpose: .*bin\/comm\.mjs \(changed\)/.test(meant.last), got(meant))
+		row("said on purpose, it ends with 3, and its last line says it again", meant.status === 3 && /✓ red said after/.test(meant.out) && /^· on purpose: .*bin\/comm\.mjs \(changed\)/.test(meant.last), got(meant))
 		const judge = join(copy, "test", "port", "guard.mjs"), guard = readFileSync(judge)
 		writeFileSync(judge, `${guard}\nexport const planted = () => join(PKG, "bin", "x.mjs")\n`)
 		const lined = judged("--mutants", list)
