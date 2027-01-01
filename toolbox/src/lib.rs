@@ -22,6 +22,7 @@ pub mod time;
 
 pub mod cd_guard;
 pub mod comm;
+pub mod context;
 pub mod who;
 
 /// The judge's way into what no command line reaches. Never in a released build.

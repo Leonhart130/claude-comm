@@ -101,6 +101,7 @@ const UNDER = `pids=$1 rest=$2; shift 2
 tick=$(awk '{sub(/.*\\) /, ""); print $20}' /proc/$$/stat)
 echo "$$ $tick" >> "$pids"
 if [ -n "$rest" ]; then mkdir -p "$HOME/.claude/sessions"; printf '{"pid":%s,"procStart":"%s",%s' $$ "$tick" "$rest" > "$HOME/.claude/sessions/$$.json"; fi
+if [ -n "$ENTRY" ]; then mkdir -p "$CLAUDE_COMM_RUNTIME/claude-comm/sessions"; printf '%s' "$ENTRY" | sed "s/@PID@/$$/g; s/@TICK@/$tick/g" > "$CLAUDE_COMM_RUNTIME/claude-comm/sessions/$$.json"; fi
 "$@"
 exit $?`
 // `$0` where the exit status goes. The walk is the tools' own: a session still above would answer for "nobody".

@@ -36,6 +36,7 @@ fn main() {
             toolbox::comm::run(args.get(1..).unwrap_or_default(), &mut out)
         }
         "registry" => toolbox::registry::run(&mut out),
+        "context" => toolbox::context::run(args.get(1..).unwrap_or_default(), &mut out),
         "cd-guard" => {
             // a guard that breaks must not break a session
             std::panic::set_hook(Box::new(|_| std::process::exit(0)));
