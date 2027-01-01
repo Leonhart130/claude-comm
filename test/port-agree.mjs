@@ -59,7 +59,7 @@ if (isEntry) {
 			const r = playCoverage(tool)
 			for (const b of r.missed) console.log(`  never run  ${b.at}  ${b.text}`)
 			if (r.throws.total) console.log(`'${tool.word}': ${r.throws.reached}/${r.throws.total} throw sites ran${r.throws.missed.length ? ` - not: ${r.throws.missed.join(", ")}` : ""}`)
-			console.log(`'${tool.word}': ${r.missed.length} block(s) of ${(tool.sources ?? [tool.script]).join(", ")} that no scenario ran`)
+			console.log(`'${tool.word}': ${r.missed.length} block(s) of ${tool.covered ?? (tool.sources ?? [tool.script]).join(", ")} that no scenario ran`)
 			if (r.control.name === undefined) continue
 			if (!r.control.appeared.length) bad++
 			console.log(r.control.appeared.length ? `✓ control: without '${r.control.name}', ${r.control.appeared.length} more (${r.control.appeared[0].at})` : `✗ control: without '${r.control.name}' no block appears`)

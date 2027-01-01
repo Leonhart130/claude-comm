@@ -134,7 +134,7 @@ const SCENARIOS = [
 	team("a name that cannot be said, in a team", { config: cfg({ teams: { app: [{ toString: 1 }] } }), steps: [[], { args: [], in: "app" }, person("--board")] }),
 	// C2: a time JavaScript cannot read is replaced by the delivery's; one it can read is older than the mark, and is not shown
 	...[["a time with a colon too many", "005:", /done 03-01 10:00 → leader: r/], ["the same time without it", "", /since your last look/]].map(([name, more, shows]) =>
-		team(`the board, ${name}`, { config: { leader: "leader", agents: { leader: ".", web: "web" } }, files: { ".comm/board/a": "2026-02-01T00:00Z", ".comm/log.jsonl": row({ id: "a", to: "leader", ts: `2025-01-01 01:02:03:004:${more}`, delivered: "2026-03-01T10:00Z", refPath: undefined, ref: "r" }) }, steps: [probe("board", [["$D", { leader: "leader", agents: { leader: ".", web: "web" } }, "a", { now: Date.parse("2026-03-02T00:00Z") }]], { person: true })], shows: [shows] }))),
+		team(`the board, ${name}`, { config: { leader: "leader", agents: { leader: ".", web: "web" } }, files: { ".comm/board/a": "2026-02-01T00:00Z", ".comm/log.jsonl": row({ id: "a", to: "leader", ts: `2025-01-01 01:02:03:004:${more}`, delivered: "2026-03-01T10:00Z", refPath: undefined, ref: "r" }) }, steps: [probe("board", [["$D", { leader: "leader", agents: { leader: ".", web: "web" } }, "a", { now: Date.parse("2026-03-02T00:00Z") }]], { person: true })], shows: [shows] })),
 	// N7: every shape a hand can write in a mark's or a request's file, read as Node's `new Date` reads it, in two zones
 	...["UTC", "Asia/Kolkata"].map((TZ) => team(`the board, times of every shape, in ${TZ}`, { env: { TZ }, files: {
 		".comm/board/a_person_at_a_shell": "2026/05/28",
