@@ -8,6 +8,7 @@
 use crate::json::{self, Value};
 use crate::text::{self, Js};
 use crate::{host, Out};
+use std::collections::HashMap;
 use std::io::Read;
 
 fn at(c: &[u16], i: usize) -> u16 {
@@ -194,56 +195,100 @@ fn cd_at(c: &[u16], i: usize) -> Option<(Js, usize, usize)> {
     ends.then_some((name, cd, p))
 }
 
-/// `c[i..]` starts with `name`.
-fn named(c: &[u16], i: usize, name: &[u16]) -> bool {
-    c.get(i..).is_some_and(|rest| rest.starts_with(name))
+/// The maximal run of `\w` from `i`, when it starts as a name does.
+fn name_at(c: &[u16], i: usize) -> Option<&[u16]> {
+    c.get(i..name_end(c, i)?)
 }
 
-/// The last place in `before` that sets `name`, and whether it takes it from a substitution.
-/// `(?<=^|[\s;&|({])name=("?)(\$\((?!\()|`)?`
-fn last_set(before: &[u16], name: &[u16]) -> Option<(usize, bool)> {
-    let opens = |s: usize| s == 0 || before.get(s - 1).is_some_and(|&u| text::is_space(u) || one_of(u, b";&|({"));
-    (0..before.len()).rev().find(|&s| opens(s) && named(before, s, name) && is(before, s + name.len(), b'=')).map(|s| {
-        let mut p = s + name.len() + 1;
-        p += usize::from(is(before, p, b'"'));
-        let substitution = (starts(before, p, "$(") && !is(before, p + 2, b'(')) || is(before, p, b'`');
-        (s, substitution)
-    })
-}
-
-/// `[ \t]+(?:![ \t]+)?-[ndz][ \t]+"?\$\{?name\b` from `r`.
-fn tests_from(c: &[u16], r: usize, name: &[u16]) -> bool {
-    let Some(mut p) = blanks(c, r) else { return false };
+/// `[ \t]+(?:![ \t]+)?-[ndz][ \t]+"?\$\{?name\b` from `r`: (the name tested, where it ends).
+fn tests_from(c: &[u16], r: usize) -> Option<(&[u16], usize)> {
+    let mut p = blanks(c, r)?;
     if is(c, p, b'!') {
         if let Some(q) = blanks(c, p + 1) {
             p = q;
         }
     }
     if !is(c, p, b'-') || !c.get(p + 1).is_some_and(|&u| one_of(u, b"ndz")) {
-        return false;
+        return None;
     }
-    let Some(mut p) = blanks(c, p + 2) else { return false };
+    let mut p = blanks(c, p + 2)?;
     p += usize::from(is(c, p, b'"'));
     if !is(c, p, b'$') {
-        return false;
+        return None;
     }
     p += 1;
     p += usize::from(is(c, p, b'{'));
-    named(c, p, name) && !c.get(p + name.len()).is_some_and(|&u| word(u))
+    let name = name_at(c, p)?;
+    Some((name, p + name.len()))
 }
 
-/// `(?:\[\[?|\btest)<a test of name>|\$\{name:\?`
-fn tested(c: &[u16], name: &[u16]) -> bool {
-    (0..c.len()).any(|q| {
-        (is(c, q, b'[') && tests_from(c, q + 1, name))
-            || (starts(c, q, "test") && (q == 0 || !word(at(c, q - 1))) && tests_from(c, q + 4, name))
-            || (starts(c, q, "${") && named(c, q + 2, name) && starts(c, q + 2 + name.len(), ":?"))
-    })
+/// `(?:\[\[?|\btest)<a test of name>|\$\{name:\?` starting at `q`: (the name, where the test ends).
+fn test_at(c: &[u16], q: usize) -> Option<(&[u16], usize)> {
+    if is(c, q, b'[') {
+        return tests_from(c, q + 1);
+    }
+    if starts(c, q, "test") && (q == 0 || !word(at(c, q - 1))) {
+        return tests_from(c, q + 4);
+    }
+    if !starts(c, q, "${") {
+        return None;
+    }
+    let name = name_at(c, q + 2)?;
+    starts(c, q + 2 + name.len(), ":?").then_some((name, q + 4 + name.len()))
+}
+
+/// Where each name is set and where each is tested, listed once going forward: a command with many `cd $x` looks them up
+/// and reads none of itself again.
+struct Places<'a> {
+    /// `(?<=^|[\s;&|({])name=`: the places of each name, in order
+    sets: HashMap<&'a [u16], Vec<usize>>,
+    /// the tests of each name: (where one starts, where it ends), in order
+    tests: HashMap<&'a [u16], Vec<(usize, usize)>>,
+}
+
+impl<'a> Places<'a> {
+    fn of(c: &'a [u16]) -> Places<'a> {
+        let opens = |s: usize| s == 0 || c.get(s - 1).is_some_and(|&u| text::is_space(u) || one_of(u, b";&|({"));
+        let mut places = Places { sets: HashMap::new(), tests: HashMap::new() };
+        for s in 0..c.len() {
+            if opens(s) {
+                if let Some(name) = name_at(c, s).filter(|name| is(c, s + name.len(), b'=')) {
+                    places.sets.entry(name).or_default().push(s);
+                }
+            }
+            if let Some((name, end)) = test_at(c, s) {
+                places.tests.entry(name).or_default().push((s, end));
+            }
+        }
+        places
+    }
+
+    /// The last place before `i` that sets `name`, and whether it takes it from a substitution: `("?)(\$\((?!\()|`)?`
+    fn last_set(&self, c: &[u16], i: usize, name: &[u16]) -> Option<(usize, bool)> {
+        let all = self.sets.get(name)?;
+        // its `=` is before `i`
+        let n = all.partition_point(|&s| s + name.len() < i);
+        let s = *all.get(n.checked_sub(1)?)?;
+        let before = c.get(..i)?;
+        let mut p = s + name.len() + 1;
+        p += usize::from(is(before, p, b'"'));
+        let substitution = (starts(before, p, "$(") && !is(before, p + 2, b'(')) || is(before, p, b'`');
+        Some((s, substitution))
+    }
+
+    /// Some test of `name` starts at `s` or after it and ends before `i`.
+    fn tested(&self, name: &[u16], s: usize, i: usize) -> bool {
+        let Some(all) = self.tests.get(name) else { return false };
+        let from = all.partition_point(|&(q, _)| q < s);
+        all.get(from..).unwrap_or_default().iter().take_while(|&&(q, _)| q < i).any(|&(_, end)| end <= i)
+    }
 }
 
 /// The first `cd` refused in this command: (the name of its variable, what was typed).
 pub fn bare_cd(command: &[u16]) -> Option<(Js, Js)> {
     let c = no_heredocs(command);
+    // made at the first `cd` on a variable
+    let mut places = None;
     let mut i = 0;
     while i < c.len() {
         let found = command_starts(&c, i).then(|| cd_at(&c, i)).flatten();
@@ -251,10 +296,10 @@ pub fn bare_cd(command: &[u16]) -> Option<(Js, Js)> {
             i += 1;
             continue;
         };
-        let before = c.get(..i).unwrap_or_default();
+        let places = places.get_or_insert_with(|| Places::of(&c));
         // set elsewhere, or to something that is not a substitution: nothing to refuse
-        if let Some((s, true)) = last_set(before, &name) {
-            if !tested(before.get(s..).unwrap_or_default(), &name) {
+        if let Some((s, true)) = places.last_set(&c, i, &name) {
+            if !places.tested(&name, s, i) {
                 return Some((name, c.get(cd..end).unwrap_or_default().to_vec()));
             }
         }

@@ -5,9 +5,10 @@
 use super::{fold, Node, Set};
 use crate::text::Js;
 
-/// The longest run a repeat is unrolled to, and the most ways a need may have.
+/// The longest run a repeat is unrolled to, and the most ways a need may have: a rule that is a list of some hundreds of
+/// names keeps its words, and is tried only on the lines that hold one.
 const LONGEST: usize = 64;
-const MOST: usize = 24;
+const MOST: usize = 512;
 
 #[derive(Default)]
 struct Read {

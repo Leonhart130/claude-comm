@@ -5,8 +5,8 @@
  * so the two sides' processes are compared, in order; it can be told to die, or to answer wrong. A word and its absence:
  * each exit code has its scenario, and the control beside it where the word is taken out.
  */
-import { writeFileSync, mkdirSync, rmSync, chmodSync, symlinkSync, readFileSync, existsSync, unlinkSync } from "node:fs"
-import { join, dirname } from "node:path"
+import { writeFileSync, mkdirSync, rmSync, chmodSync, symlinkSync, readFileSync, existsSync, unlinkSync, copyFileSync, appendFileSync } from "node:fs"
+import { join, dirname, basename } from "node:path"
 import { spawnSync } from "node:child_process"
 import { S, any, random } from "./core.mjs"
 
@@ -52,7 +52,70 @@ const G = (name, steps, more = {}) => S(name, { env: ENV, ...more, steps: [repo(
 const clean = "nothing here\nat all\n"
 const said = `one\ntwo ${W} three\nQUUX42 and quux420\nFrobNiz\n`
 
+// ── the mark and the scanner's own bytes ────────────────────────────────────────────────────────────────────────────
+const again = (D, [program, ...args], env) => spawnSync(program, args, { cwd: D, env, stdio: "ignore", timeout: 15_000 })
+/** The other side's scanner on this repository: its mark is then the one there. */
+const theirs = { do: (D, { other }) => { if (!other) return; const o = other(["--all-cached"]); again(D, o.line, o.env) } }
+/** A copy of this side's scanner, one byte longer. */
+const longer = { do: (D, { line, env }) => {
+	const cmd = line(["--all-cached"]), at = cmd[0] === process.execPath ? 1 : 0, copy = join(dirname(D), "longer", basename(cmd[at]))
+	mkdirSync(dirname(copy), { recursive: true })
+	rmSync(copy, { force: true })
+	copyFileSync(cmd[at], copy)
+	appendFileSync(copy, "\n")
+	chmodSync(copy, 0o755)
+	cmd[at] = copy
+	again(D, cmd, env)
+} }
+/** The whole history was read `n` times so far, by the git calls. A side that did not says so in a file of its own name. */
+const histories = (n) => ({ do: (D, { line }) => {
+	const seen = (readFileSync(join(D, ".calls"), "latin1").match(/^git \[rev-list\] \[--objects\]/gm) ?? []).length
+	if (seen !== n) write(D, `.histories-${n}`, `${line([])[0]}: ${seen} reading(s), ${n} wanted\n`)
+} })
+
+// ── NAMED differences: both answers are held, and the day Node's changes the scenario reddens ────────────────────────
+/** Node finds nothing; the program's search passes the bound of steps, says the rule and the place, and is never clean. */
+const runaway = (place, ...args) => ({ args, apart: { node: [0, /nothing matched/], port: [2, new RegExp(`FAILED \\(${args[0]}\\): rule 2 passes the bound of steps at ${place} - nothing was checked`)] } })
+const RUNAWAY = "quux42\n.*zorb.*qqq\n", long = (n) => `zorb ${"a".repeat(n)}`
+// names that start as every letter does, so that a long line gives a rule without its words a start at almost each unit
+const ABC = "abcdefghijklmnopqrstuvwxyz"
+const names = (n) => Array.from({ length: n }, (_, i) => `${ABC[i % 26]}qz${i}x`)
+const prose = `${ABC} `.repeat(75_000)
+
 const SCENARIOS = [
+	G("NAMED: a class in a later alternative under (?-i: keeps the group's flags (V8 takes those outside)", [files({ m: "Bzorb\n" }), { args: ["--message", "m"], apart: { node: [1, /1 private word\(s\)[\s\S]*message:1 \(rule 1\)/], port: [0, /1 rule\(s\), nothing matched/] } }], { list: "(?-i:a|[bc])zorb\n" }),
+	G("its control: the class alone under (?-i: is read alike", [files({ m: "Borb\n", n: "borb\n", o: "Bzorb\n" }), run("--message", "m"), run("--message", "n"), run("--message", "o")], { list: "(?-i:[bc]orb)\n(?-i:[bc])zorb\n" }),
+	G("NAMED: the bound of steps says which rule and where, never the text", [
+		files({ m: `ok\n${long(5000)}\n`, u: `ok\n${long(500)}\n` }),
+		runaway("message:2", "--message", "m"),
+		run("--message", "u"),
+		runaway("a ref name", "--ref", long(5000)),
+		commit({ "big.txt": `a\nb\n${long(5000)}\n` }),
+		runaway("big\\.txt:3", "--tree"),
+		runaway("big\\.txt:3", "--commits"),
+		sh("git rm -q big.txt && git commit -q -m x"),
+		commit({ "big.bin": `\0${long(5000)}\0` }),
+		runaway("big\\.bin \\(binary, its printable runs\\)", "--tree"),
+	], { list: RUNAWAY }),
+	G("NAMED: a path that matches is masked where the bound is met in its file", [commit({ "d/quux42.txt": `${long(5000)}\n` }), { args: ["--tree"], apart: { node: [1, /<a path matching rule 1> - the PATH itself/], port: [2, /bound of steps at <a path matching rule 1>:1 - nothing was checked/] } }], { list: RUNAWAY }),
+	// no file of such a name can be on disk: the index alone holds it
+	G("NAMED: the bound met in a path itself does not print the path", [commit({ "a.txt": clean }), sh(`blob=$(git rev-parse HEAD:a.txt) && long=zorb && for i in $(seq 1 30); do long="$long/$(printf 'a%.0s' $(seq 1 200))"; done && git update-index --add --cacheinfo "100644,$blob,$long"`), runaway("a path, blob [0-9a-f]{7}", "--staged"),
+		// the program stops at the path, Node goes on to read the blobs: the git calls are not compared here
+		sh("rm .calls")], { list: RUNAWAY }),
+	G("NAMED: a lazy count met by two thousand starts", [files({ m: `${"zorb aaaaaaaaaaaaaaaaaaa ".repeat(2000)}\n` }), { args: ["--message", "m"], apart: { node: [0, /nothing matched/], port: [2, /rule 1 passes the bound of steps at message:1/] } }], { list: "zorb.*?qqq\n" }),
+	// a rule that is a list of names keeps the words a line must hold to be tried at all
+	G("a rule of 300 names, a line of 2 MB with none of them, and the last one on the next line", [files({ c: `${prose}\n`, m: `${prose}\nx ${names(300)[299]} y\n` }), run("--message", "c"), run("--message", "m")], { list: `${names(300).join("|")}\n` }),
+	// a line that holds a name is read by the rule from every start: 30 names on 2 MB of letters are past the bound too
+	G("NAMED: a list of names whose word is in a line of 2 MB is past the bound", [files({ m: `${prose} ${names(30)[29]}\n` }), { args: ["--message", "m"], apart: { node: [1, /message:1 \(rule 1\)/], port: [2, /rule 1 passes the bound of steps at message:1/] } }], { list: `${names(30).join("|")}\n` }),
+	G("a rule of 30 names, the last one in the text", [files({ m: `x ${names(30)[29]} y\n` }), run("--message", "m")], { list: `${names(30).join("|")}\n` }),
+	G("a rule of 600 names, more than its words are kept for, the last one in the text", [files({ m: `x ${names(600)[599]} y\n` }), run("--message", "m")], { list: `${names(600).join("|")}\n` }),
+	// ── branches nothing else plays ──
+	G("a SHA-256 repository", [sh("rm -rf .git && git init -q -b main --object-format=sha256"), commit({ "a.txt": "same\n", [`sub/${W}.txt`]: "same\n" }), run("--commits"), run("--tree", "HEAD"), run("--tree"), run("--all-cached"), add({ "b.txt": said }), run("--staged")]),
+	G("a run of exactly four characters in a binary", [commit({ "four.bin": "\0zorb\0", "three.bin": "\0zor\0" }), run("--tree")], { list: "zorb\n" }),
+	G("a word that spans a tab in a binary", [commit({ "t.bin": "\0zor\tlax\0" }), run("--tree")], { list: "zor\\tlax\n" }),
+	// ── the mark and the scanner's own bytes ──
+	G("the mark: the other scanner's is not believed, its own is", [commit({ "a.txt": clean }), run("--all-cached"), histories(1), theirs, histories(2), run("--all-cached"), histories(3), run("--all-cached"), histories(3)]),
+	G("the mark: a scanner one byte longer reads the whole history again", [commit({ "a.txt": clean }), run("--all-cached"), run("--all-cached"), histories(1), longer, histories(2), run("--all-cached"), histories(3)]),
 	// ── every mode, with the word and without it ──
 	G("ref: a name", [run("--ref", `refs/heads/${W}`), run("--ref", "refs/heads/Quux42-x"), run("--ref", "refs/heads/main"), run("--ref", ""), run("--ref"), run("--ref", `a\n\n${W}\nb frobnoz ${W}`)]),
 	G("message: a file, stdin, and what cannot be read", [files({ m: said, c: clean, e: "", n: `no end ${W}`, r: `a\r\n${W}\r\n` }), run("--message", "m"), run("--message", "c"), run("--message", "e"), run("--message", "n"), run("--message", "r"), run("--message", "none"), run("--message", ".git"), run("--message", ""), run("--message"), { args: ["--message", "-"], stdin: said }, { args: ["--message", "-"], stdin: clean }, { args: ["--ref", "-"], stdin: said }]),
@@ -64,6 +127,27 @@ const SCENARIOS = [
 	G("staged: before the first commit", [add({ "a.txt": said }), run("--staged")]),
 	G("commits: every object of a range", [commit({ "a.txt": said }, `first\n\n${W} in a message`), commit({ "a.txt": clean }), commit({ "b.txt": clean }, "third"), run("--commits"), run("--commits", "HEAD"), run("--commits", "HEAD~1..HEAD"), run("--commits", "HEAD~2..HEAD"), run("--commits", "HEAD ^HEAD~2"), run("--commits", "HEAD..HEAD"), run("--commits", "^HEAD HEAD"), run("--commits", "--all"), run("--commits", ""), run("--history"), run("--history", "HEAD~1..HEAD"), run("--commits", " HEAD"), run("--commits", "HEAD "), run("--commits", "bad"), run("--commits", "--max-count=0 HEAD")]),
 	G("commits: its control", [commit({ "a.txt": clean }), run("--commits")]),
+	// what a push can send besides commits
+	G("commits: a raw blob, a raw tree", [commit({ "d/a.txt": said }), run("--commits", "HEAD:d/a.txt"), run("--commits", "HEAD^{tree}"), run("--commits", "HEAD:d")], { shows: [/private word/] }),
+	G("staged: a file that became a link", [commit({ "a.txt": clean }), sh(`rm a.txt && ln -s /x/${W} a.txt && git add a.txt`), run("--staged")], { shows: [/private word/] }),
+	// one planted place of each kind: a message, a tag's, a name in a tree, a blob a later commit removed, the newest, a large one
+	G("commits: no place is lost at any chunk bound", [
+		commit({ "gone.txt": `${W}\n` }), sh("git rm -q gone.txt && git commit -q -m removed"),
+		commit({ "big.txt": `${"filler line of clean text\n".repeat(40)}${W}\n${"filler line of clean text\n".repeat(40)}` }, `a large one ${W}`),
+		commit({ "c0.txt": "0\n", "c1.txt": "11\n", "c2.txt": "222\n", [`d/${W}.md`]: "3333\n" }),
+		commit({ "newest.txt": `${W}\nclean\n` }),
+		sh(`git tag -a v1 -m 'notes ${W}'`),
+		...["1", "1000", "100000000", null].map((v) => ({ args: ["--commits", "HEAD v1"], env: { CLAUDE_COMM_LEAK_CHUNK_BYTES: v } })),
+	], { shows: [/gone\.txt:1/, /newest\.txt:1/, /big\.txt:41/, /commit object:\d/, /tag object:\d/, /the PATH itself/] }),
+	// 32 blobs of 1 MiB and one byte, above the default bound by 24 KB: two calls to `cat-file --batch`, seen in the git calls
+	G("commits: at the default bound, a history above 32 MiB is read in two chunks", [{ do: (D) => {
+		const size = 1024 * 1024 + 1, line = "a plain line of clean filler text here\n"
+		for (let i = 0; i < 32; i++) {
+			const tail = i === 0 ? `\n${W}\n` : `\n${i}\n`, head = line.repeat(Math.floor((size - tail.length) / line.length))
+			git(D, ["update-index", "--add", "--cacheinfo", `100644,${git(D, ["hash-object", "-w", "--stdin"], head + "x".repeat(size - tail.length - head.length) + tail)},f${String(i).padStart(2, "0")}.txt`])
+		}
+		git(D, ["commit", "-q", "--no-verify", "-m", "large"])
+	} }, run("--commits")], { shows: [/f00\.txt:\d+/] }),
 	G("commits: the author of a commit", [sh(`git commit -q --allow-empty -m x --author='${W} <a@example.invalid>'`), run("--commits")]),
 	G("commits: an annotated tag, and a tag of a blob", [commit({ "a.txt": clean }), sh(`git tag -a v1 -m 'release ${W}' && echo 'quux42' | git hash-object -w --stdin | xargs git tag blobtag && git tag -a v2 -m 'tag of a tag' v1`), run("--commits", "v1"), run("--commits", "v2"), run("--commits", "blobtag"), run("--commits", "HEAD")]),
 	G("commits: a second name of one content is in a tree alone", [commit({ "a.txt": "same\n", [`sub/${W}.txt`]: "same\n", "quux42/x": "other\n" }), run("--commits"), run("--tree", "HEAD")]),
@@ -91,7 +175,7 @@ const SCENARIOS = [
 	G("an invalid byte beside the word", [commit({ "a.txt": Buffer.concat([Buffer.from([0xc3]), Buffer.from(W), Buffer.from([0xff, 0xfe, 0x0a]), Buffer.from([0xe2, 0x82]), Buffer.from("quux42\n")]) }), run("--tree"), run("--commits")]),
 	G("the last line with no end, and an empty file", [commit({ "a.txt": `x\n${W}`, "e.txt": "", "nl.txt": "\n\n\n" }), run("--tree")]),
 	G("binary: the word across chunks of every size", [commit({ "big.bin": Buffer.concat([Buffer.alloc(70_000, 0), Buffer.from(W), Buffer.alloc(70_000, 1)]), "a.txt": `${"x".repeat(100_000)}${W}\n`, "b.txt": "quux42\n" }), ...["1", "100", "70000", "1000000", "999999999999999"].map((v) => ({ args: ["--commits"], env: { CLAUDE_COMM_LEAK_CHUNK_BYTES: v } })), { args: ["--staged"], env: { CLAUDE_COMM_LEAK_CHUNK_BYTES: "1" } }]),
-	S("the chunk variable that is no positive integer", { env: ENV, steps: [repo(), ...["", "0", "-1", "1.5", "32M", "01", " 5", "1234567890123456"].map((v) => ({ args: ["--tree"], env: { CLAUDE_COMM_LEAK_CHUNK_BYTES: v } })), { args: ["--nothing"], env: { CLAUDE_COMM_LEAK_CHUNK_BYTES: "x" } }, { args: ["--hooks-dir"], env: { CLAUDE_COMM_LEAK_CHUNK_BYTES: "x" } }, settle] }),
+	S("the chunk variable that is no positive integer", { env: ENV, steps: [repo(), ...["", "0", "-1", "1.5", "32M", "01", " 5", "1234567890123456", "abc", "1e3", "0x10"].map((v) => ({ args: ["--tree"], env: { CLAUDE_COMM_LEAK_CHUNK_BYTES: v } })), ...[["--staged"], ["--ref", "refs/heads/x"], ["--commits"]].map((args) => ({ args, env: { CLAUDE_COMM_LEAK_CHUNK_BYTES: "32M" } })), { args: ["--nothing"], env: { CLAUDE_COMM_LEAK_CHUNK_BYTES: "x" } }, { args: ["--hooks-dir"], env: { CLAUDE_COMM_LEAK_CHUNK_BYTES: "x" } }, settle] }),
 	// ── rules as JavaScript reads them, in `i` ──
 	G("rules as JavaScript reads them", [files({ m: ["ÉCLAIR", "éclair", "Straße STRASSE", "Kelvin k K", "ſ s", "foobar foobaz", "foo.bar fooXbar", "colour color", "ab12ab", "x aaab", "(par)", "a#b", "tab\there", "prefix-END", "END-prefix", "ssss", "Δelta δelta", "ǅ ǆ", "prix 100 €", "secretive secret", "@@", "under_score"].join("\n") }), run("--message", "m")], {
 		list: "éclair\nstrasse\n\\u212a\n^s$\nfooba[rz]\\b\nfoo\\.bar\ncolou?r\n(ab)\\d+\\1\n(?<!a)aab\n\\(par\\)\na#b\ntab\\there\n(?=prefix)prefix-end$\nend(?!ing)-\n(?:ss){2}\nδelta\nǆ\n\\d+ €\n\\bsecret(?!ive)\n@{2}\nunder_score|nothing\n   spaced out   \n# a comment\n[^\\s\\S]\n.{3000}\n(?i:ab)c\n(?-i:ZZTOP)\n[a-c]{3}x\nzz|yy|xx\n(?:one|two){2,}\n" }),
@@ -117,13 +201,14 @@ const SCENARIOS = [
 		'"cat-file --batch-check") /usr/bin/git "$@"; echo; exit 0;;',
 		'"cat-file --batch") /usr/bin/git "$@" | head -c 100; exit 0;;',
 		'"cat-file --batch") /usr/bin/git "$@"; echo; exit 0;;',
+		'"cat-file --batch") /usr/bin/git "$@" | sed "\\$ s/^$/X/"; exit 0;;',
 		'"cat-file --batch") sed "s/$/ blob 0/"; exit 0;;',
 		'"cat-file --batch") cat >/dev/null; exit 0;;',
 		'"diff --cached") printf ":100644 100644 a b\\000p\\000"; exit 0;;',
 		'"diff --cached") printf ":100644 100644 0000000000000000000000000000000000000000 0000000000000000000000000000000000000000 M\\000p\\000"; exit 0;;',
 		'"ls-files -s") printf "no tab here\\000100644 x 0\\tgone\\000"; exit 0;;',
-	].flatMap((f) => [fake(f), run("--commits"), run("--staged"), run("--tree")])]),
-	G("a tree object that is corrupt", [commit({ "a.txt": clean }), fake('"cat-file --batch") while read s; do case $s in $(/usr/bin/git rev-parse HEAD^{tree})) printf "%s tree 7\\n100644 \\n" "$s";; *) echo "$s" | /usr/bin/git "$@";; esac; done; exit 0;;'), fake('"cat-file --batch") while read s; do printf "%s blob 3\\nabc\\n" "$s"; done; exit 0;;'), run("--commits")]),
+	].flatMap((f) => [fake(f), run("--commits"), run("--staged"), run("--tree")])], { shows: [/could not size every object/, /answered for another object/, /changed or could not be read between sizing and reading/, /was cut short/, /sent more than was asked/, /could not find an object that rev-list listed/] }),
+	G("a tree object that is corrupt", [commit({ "a.txt": clean }), fake('"cat-file --batch") /usr/bin/git "$@" | tr "\\000" x; exit 0;;'), run("--commits")], { shows: [/a tree object is corrupt/] }),
 	// ── the mark ──
 	G("the mark: written, believed, and read on from", [commit({ "a.txt": clean }), run("--all-cached"), run("--all-cached"), commit({ "b.txt": said }), run("--all-cached"), commit({ "b.txt": clean }), run("--all-cached"), files({ ".words": "nothing-like-it\n" }), run("--all-cached"), run("--all-cached"), sh("git checkout -q --orphan other && git commit -q --allow-empty -m o"), run("--all-cached")]),
 	G("the mark: a new rule reads all history again", [commit({ "a.txt": "zebra\n" }), commit({ "a.txt": clean }), run("--all-cached"), files({ ".words": `${W}\nzebra\n` }), run("--all-cached")]),
@@ -172,4 +257,6 @@ function mixed(rnd) {
 	return G("mix", [safe(some()), safe(some()), { do: (D) => { for (const [rel, v] of Object.entries(some())) { try { add({ [rel]: v }).do(D) } catch {} } } }, one("--staged"), one("--tree"), one("--commits"), one("--tree", "HEAD"), one("--all-cached"), one("--all-cached")], { list })
 }
 
-export const tool = { word: "leak-check", script: "leak-check.mjs", sources: ["leak-check.mjs"], coverControl: "hooks: installed and checked", scenarios: SCENARIOS, controls: CONTROLS, mixed }
+export const tool = { word: "leak-check", script: "leak-check.mjs", sources: ["leak-check.mjs"], coverControl: "hooks: installed and checked", throwControl: "unread: no read bit, a FIFO, a folder",
+	// `main` refuses a mode it does not know before `check` is called
+	unreached: [/unknown mode/], scenarios: SCENARIOS, controls: CONTROLS, mixed }

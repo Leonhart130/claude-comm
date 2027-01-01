@@ -32,6 +32,9 @@ const SCENARIOS = [
 	decided("allowed: the name right after a quote is not seen", false, "echo 'd=$(x); cd $d'", "git commit -m \"d=$(x)\ncd $d\""),
 	decided("refused: the sentence keeps what was typed", true, "T_1=$(x); cd   --  \"${T_1}\"", "_=$(x); cd \"$_\"", "é=1; d=$(x); echo é 😀; cd $d"),
 	decided("refused: a long command with many heredocs", true, `${"cat <<A\nx\nA\n".repeat(3000)}${S1}\ncd $d`, `${"cat <<ZZ\n".repeat(2000)}${S1}\ncd $d`, `${"d=$(x); cd $d/x; ".repeat(4000)}cd $d`, `cat <<${"a".repeat(20000)}\n${"a".repeat(19999)}\n${S1}\ncd $d`),
+	// many `cd` on a variable, each looking back for where it was set and whether it was tested: 100 000 characters of them
+	decided("allowed: many `cd` on a variable never taken from $( ), and after two thousand `a=1;`", false, "cd $a;".repeat(17_000), `${"a=1;".repeat(2000)}${"cd $a;".repeat(15_000)}`, `a=$(x); ${"echo y;".repeat(3000)}[ -n $a ]; ${"cd $a;".repeat(12_000)}`),
+	decided("refused: the one candidate after a few thousand that pass", true, `${Array.from({ length: 3000 }, (_, i) => `v${i}=$(x); test -n $v${i}; cd $v${i}; `).join("")}z=$(y); cd $z`, `${"d=$(x); [ -n $d ]; cd $d; d=/tmp; cd $d; ".repeat(2000)}z=\`y\`; cd $z`, `a=$(x); [ -n $a ]; ${"cd $a;".repeat(12_000)}b=$(y); cd $b`),
 	S("calls that are not a shell command", { steps: [
 		{ args: [], stdin: { tool_name: "Read", tool_input: { command: "d=$(x); cd $d" } } },
 		{ args: [], stdin: { tool_name: "Bash" } },

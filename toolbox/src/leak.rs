@@ -29,10 +29,9 @@ enum Stop {
     Code(&'static str),
 }
 
-impl From<crate::regex::TooLong> for Stop {
-    fn from(_: crate::regex::TooLong) -> Stop {
-        Stop::Ours(text::j("a rule passes the bound of steps on a line - nothing was checked"))
-    }
+/// The bound of steps: which rule, and where as a hit says it - never the text.
+fn runaway(rule: usize, place: &[u16]) -> Stop {
+    Stop::Ours(cat!["rule ", rule.to_string(), " passes the bound of steps at ", place, " - nothing was checked"])
 }
 
 fn ours(why: &str) -> Stop {
@@ -40,6 +39,20 @@ fn ours(why: &str) -> Stop {
 }
 
 // ── git ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/// A git call of the hooks' modes, which Node does not catch: its error's own message, git's words in it.
+fn git_uncaught(args: &[&str]) -> Result<Js, Js> {
+    let said = Command::new("git").args(args).env("GIT_NO_REPLACE_OBJECTS", "1").stdin(Stdio::null()).output();
+    let said = said.map_err(|e| text::j(&format!("spawnSync git {}", files::code(&e))))?;
+    if said.status.success() {
+        return Ok(text::from_bytes(&said.stdout));
+    }
+    let mut why = text::j(&format!("Command failed: git {}", args.join(" ")));
+    if !said.stderr.is_empty() {
+        why = cat![why, "\n", text::from_bytes(&said.stderr)];
+    }
+    Err(why)
+}
 
 /// `execFileSync("git", args, { cwd, input })`: its output, its stderr held and never shown, its replace refs not followed.
 fn git_buf(args: &[&[u16]], cwd: Option<&[u16]>, input: Option<&[u8]>) -> Result<Vec<u8>, Stop> {
@@ -102,21 +115,22 @@ fn git_of(args: &[Js], cwd: Option<&[u16]>) -> Result<Js, Stop> {
 
 /// A path as it may be printed: itself, unless it matches a rule - then masked, with the blob that carries it.
 fn shown(path: &[u16], rules: &Rules, blob: &[u16]) -> Result<Js, Stop> {
-    let hits = rules.scan(path)?;
-    let Some(&(_, k)) = hits.first() else { return Ok(path.to_vec()) };
     let blob = if blob.is_empty() { Js::new() } else { cat![", blob ", text::head(blob, 7)] };
+    // a path the search gives up on may match: masked as one that does
+    let hits = rules.scan(path).map_err(|r| runaway(r.rule, &cat!["a path", &blob]))?;
+    let Some(&(_, k)) = hits.first() else { return Ok(path.to_vec()) };
     Ok(cat!["<a path matching rule ", k.to_string(), blob, ">"])
 }
 
 fn path_hits(path: &[u16], p: &[u16], rules: &Rules, out: &mut Vec<Js>) -> Result<(), Stop> {
-    for (_, k) in rules.scan(path)? {
+    for (_, k) in rules.scan(path).map_err(|r| runaway(r.rule, &cat![p, " - the PATH itself"]))? {
         out.push(cat![p, " - the PATH itself (rule ", k.to_string(), ")"]);
     }
     Ok(())
 }
 
 fn content_hits(buf: &[u8], p: &[u16], rules: &Rules, out: &mut Vec<Js>) -> Result<(), Stop> {
-    for (at, k) in rules.hits(buf)? {
+    for (at, k) in rules.hits(buf).map_err(|(at, k)| runaway(k, &cat![p, &at]))? {
         out.push(cat![p, at, " (rule ", k.to_string(), ")"]);
     }
     Ok(())
@@ -426,7 +440,8 @@ fn tree_names(sha: &[u16], buf: &[u8], rules: &Rules, out: &mut Vec<Js>) -> Resu
         let next = nul.map(|n| (n + 1) * 2 + sha.len());
         let (Some(space), Some(nul), Some(next)) = (space, nul, next.filter(|&n| n <= buf.len() * 2)) else { return Err(ours("a tree object is corrupt - nothing after it was read")) };
         let name = text::from_bytes(buf.get(space + 1..nul).unwrap_or_default());
-        for (_, k) in rules.scan(&name)? {
+        // a name the search gives up on may match: never said
+        for (_, k) in rules.scan(&name).map_err(|r| runaway(r.rule, &cat!["a name in tree ", text::head(sha, 7)]))? {
             let k = k.to_string();
             out.push(cat!["<a name matching rule ", &k, ", in tree ", text::head(sha, 7), "> - the PATH itself (rule ", &k, ")"]);
         }
@@ -532,13 +547,13 @@ fn check(mode: &str, arg: Option<&Js>, rules: &Rules, stdin: &Js, note: &mut Js)
             Some(a) => files::read_text(a).map_err(|e| Stop::Code(code_of(e.code.as_deref())))?,
             None => return Err(Stop::Code("ERR_INVALID_ARG_TYPE")),
         };
-        let found = rules.scan(&said)?;
+        let found = rules.scan(&said).map_err(|r| runaway(r.rule, &cat!["message:", r.line.to_string()]))?;
         return Ok(clean(found.into_iter().map(|(line, k)| cat!["message:", line.to_string(), " (rule ", k.to_string(), ")"]).collect()));
     }
     let arg = arg.filter(|a| !a.is_empty());
     match mode {
         "--ref" => {
-            let found = rules.scan(arg.map(Vec::as_slice).unwrap_or_default())?;
+            let found = rules.scan(arg.map(Vec::as_slice).unwrap_or_default()).map_err(|r| runaway(r.rule, &text::j("a ref name")))?;
             Ok(clean(found.into_iter().map(|(_, k)| cat!["a ref name (rule ", k.to_string(), ")"]).collect()))
         }
         "--staged" => staged(rules),
@@ -642,9 +657,9 @@ fn home_in(custom: &[u16], home: &[u16]) -> Js {
     out
 }
 
-fn hooks_dir() -> Result<Js, Stop> {
-    let cwd = here()?;
-    let top = text::trim(&git(&["rev-parse", "--show-toplevel"], None)?);
+fn hooks_dir() -> Result<Js, Js> {
+    let cwd = std::env::current_dir().map(|d| files::name(d.as_os_str())).map_err(|e| text::j(files::code(&e)))?;
+    let top = text::trim(&git_uncaught(&["rev-parse", "--show-toplevel"])?);
     let custom = git(&["config", "core.hooksPath"], None).map(|c| text::trim(&c)).unwrap_or_default();
     if !custom.is_empty() {
         let mut home = std::env::var_os("HOME").map(|v| files::name(&v)).unwrap_or_default();
@@ -653,7 +668,7 @@ fn hooks_dir() -> Result<Js, Stop> {
         }
         return Ok(paths::resolve(&cwd, &[&top, &home_in(&custom, &home)]));
     }
-    let common = text::trim(&git(&["rev-parse", "--git-common-dir"], None)?);
+    let common = text::trim(&git_uncaught(&["rev-parse", "--git-common-dir"])?);
     Ok(paths::resolve(&cwd, &[&top, &common, &text::j("hooks")]))
 }
 
@@ -700,32 +715,26 @@ fn runs(path: &[u16]) -> bool {
     mode & bit != 0
 }
 
-fn install(dir: &[u16], me: &[u16]) -> Result<(), Stop> {
-    let failed = |e: crate::Fail| Stop::Code(code_of(e.code.as_deref()));
-    files::mkdirs(dir).map_err(failed)?;
+fn install(dir: &[u16], me: &[u16]) -> Result<(), Js> {
+    files::mkdirs(dir).map_err(|e| e.msg)?;
     for (name, body) in hook_bodies(me) {
         let path = paths::join(&[dir, &text::j(name)]);
-        files::write(&path, &body).map_err(failed)?;
-        std::fs::set_permissions(files::os(&path), std::fs::Permissions::from_mode(0o755)).map_err(|e| Stop::Code(files::code(&e)))?;
+        files::write(&path, &body).map_err(|e| e.msg)?;
+        std::fs::set_permissions(files::os(&path), std::fs::Permissions::from_mode(0o755)).map_err(|e| files::failed(&e, "chmod", Some(&path), None).msg)?;
     }
     Ok(())
 }
 
-/// A failure nobody catches in Node, which prints its stack: one line, exit 1.
-fn dies(out: &mut Out, stop: Stop) -> i32 {
-    let why = match stop {
-        Stop::Ours(why) | Stop::Unread(why) => why,
-        Stop::Status(n) => text::j(&format!("git exited {n}")),
-        Stop::Code(c) => text::j(c),
-    };
-    out.error(&cat!["✗ leak-check: ", why]);
+/// A failure nobody catches: Node prints its stack, the program the error's own message.
+fn dies(out: &mut Out, why: &[u16]) -> i32 {
+    out.error(why);
     1
 }
 
 fn hooks(mode: &str, out: &mut Out) -> i32 {
     let dir = match hooks_dir() {
         Ok(dir) => dir,
-        Err(stop) => return dies(out, stop),
+        Err(why) => return dies(out, &why),
     };
     if mode == "--hooks-dir" {
         out.line(&dir);
@@ -741,7 +750,7 @@ fn hooks(mode: &str, out: &mut Out) -> i32 {
                 out.line(&cat!["✓ pre-commit, pre-merge-commit, commit-msg, pre-push written to ", dir]);
                 0
             }
-            Err(stop) => dies(out, stop),
+            Err(why) => dies(out, &why),
         };
     }
     let bad: Vec<Js> = hook_bodies(&me)

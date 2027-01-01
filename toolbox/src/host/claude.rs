@@ -256,10 +256,11 @@ fn taken(v: &mut Value, key: &str) -> Option<Value> {
 
 /// `usageOf` of bin/context.mjs: any record with a `message.usage`, a sub-agent's too, and only a sum above zero.
 /// relay-due's `lastContext` (above) takes the model's own calls alone, and any sum: each as its Node tool has it.
-fn charged(record: &mut Value) -> Option<Value> {
-    let mut usage = taken(record, "message").and_then(|mut m| taken(&mut m, "usage")).filter(Value::truthy)?;
+/// None: JavaScript throws on these figures, which is not the Some(None) of a line with no figure.
+fn charged(record: &mut Value) -> Option<Option<Value>> {
+    let Some(mut usage) = taken(record, "message").and_then(|mut m| taken(&mut m, "usage")).filter(Value::truthy) else { return Some(None) };
     let sum = plus(plus(part(&mut usage, "input_tokens"), part(&mut usage, "cache_read_input_tokens"))?, part(&mut usage, "cache_creation_input_tokens"))?;
-    (registry::number(Some(&sum)) > 0.0).then_some(sum)
+    Some(Some(sum).filter(|s| registry::number(Some(s)) > 0.0))
 }
 
 // ── F6: what a status bar receives ──────────────────────────────────────────────────────────────────────────────────
@@ -412,7 +413,8 @@ impl Host for Claude {
         // `typeof (d.message && d.message.content) === "string"`: an empty text as `message` is one too
         let said = record.at("message").and_then(|m| if m.truthy() { m.at("content") } else { Some(m) });
         let prompt = record.at("type").is_some_and(|t| t.is("user")) && matches!(said, Some(Value::Str(_)));
-        Some(Line { prompt, tokens: charged(&mut record) })
+        let charged = charged(&mut record);
+        Some(Line { prompt, throws: charged.is_none(), tokens: charged.flatten() })
     }
     fn shell_call<'a>(&self, payload: &'a Value) -> Result<Option<&'a Js>, Fail> {
         if matches!(payload, Value::Null) {

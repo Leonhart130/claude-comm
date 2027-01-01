@@ -168,10 +168,10 @@ impl Host for Standin {
     fn transcript_line(&self, line: &[u8]) -> Option<Line> {
         let line = String::from_utf8_lossy(line);
         if line == "ask" {
-            return Some(Line { prompt: true, tokens: None });
+            return Some(Line { prompt: true, tokens: None, throws: false });
         }
         let spent = line.strip_prefix("spent ")?;
-        Some(Line { prompt: false, tokens: Some(Value::Num(text::to_number(&text::j(spent)))) })
+        Some(Line { prompt: false, tokens: Some(Value::Num(text::to_number(&text::j(spent)))), throws: false })
     }
     fn shell_call<'a>(&self, payload: &'a Value) -> Result<Option<&'a Js>, Fail> {
         let shell = payload.at("call").is_some_and(|c| c.is("shell"));

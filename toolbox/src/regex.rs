@@ -1,6 +1,11 @@
 //! JavaScript's `RegExp` with no flag or with `m`, on UTF-16 units, for the patterns a project writes in its config. The
 //! specification's matcher with the old web rules (Annex B), the group modifiers and V8's sentence for each syntax error.
 //! Nothing recurses on the pattern or the text. V8 has no bound and hangs; here a search past `STEPS` or `DEPTH` fails.
+//!
+//! One NAMED difference, found by review: V8 13.6 reads a class in the second or a later alternative of a group with a
+//! modifier with the flags from OUTSIDE the group. `(?-i:a|[bc])zorb` with flag `i` matches `Bzorb` there, and
+//! `(?i:zo|[bc])orb` with no flag does not match `Corb`. Here the group's flags hold for all its alternatives, as the
+//! specification says. test/port/leak-check.mjs and regex.mjs hold both answers: the day V8's changes, they redden.
 
 mod literal;
 mod run;

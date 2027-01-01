@@ -89,6 +89,8 @@ pub struct Line {
     /// the context the call that wrote it was charged for, as its record gives it (JavaScript's `+` of what is there):
     /// None for a line with no call, or one that adds up to nothing
     pub tokens: Option<Value>,
+    /// that `+` throws on what is there: Node stops at this line, and gives no figure
+    pub throws: bool,
 }
 
 /// The words of this host in the bus's sentences.

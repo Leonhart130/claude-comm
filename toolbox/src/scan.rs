@@ -2,8 +2,14 @@
 //! blob as it is decoded, and the shortcuts that change no answer - one pass looks for the words each rule needs, and a
 //! rule's matcher runs only on the lines that hold one (test/port/leak-check.mjs plays both ways by probe).
 
-use crate::regex::{self, Regex, TooLong};
+use crate::regex::{self, Regex};
 use crate::text::{self, Js};
+
+/// A search that passed the bound of steps: the rule's number from 1, and the line of the text from 1.
+pub struct Runaway {
+    pub rule: usize,
+    pub line: usize,
+}
 
 pub struct Rule {
     re: Regex,
@@ -118,8 +124,9 @@ impl Rules {
         }
     }
 
-    /// The rules (numbers from 1) that match this line, of those `binary` lets apply, in their order.
-    fn line(&self, line: &[u16], binary: bool, held: &mut [bool], out: &mut Vec<usize>) -> Result<(), TooLong> {
+    /// The rules (numbers from 1) that match this line, of those `binary` lets apply, in their order. Err: the rule that
+    /// passed the bound of steps on it.
+    fn line(&self, line: &[u16], binary: bool, held: &mut [bool], out: &mut Vec<usize>) -> Result<(), usize> {
         held.fill(false);
         self.mark(line, held);
         for ((k, rule), &marked) in self.list.iter().enumerate().zip(held.iter()) {
@@ -127,7 +134,7 @@ impl Rules {
                 continue;
             }
             // one step a unit is what reading the line costs: the bound is for a pattern that runs away
-            if rule.re.found(line, 8 * line.len() as u64)? {
+            if rule.re.found(line, 8 * line.len() as u64).map_err(|_| k + 1)? {
                 out.push(k + 1);
             }
         }
@@ -135,18 +142,19 @@ impl Rules {
     }
 
     /// `scan(text, rules)`: (line from 1, rule from 1).
-    pub fn scan(&self, text: &[u16]) -> Result<Vec<(usize, usize)>, TooLong> {
+    pub fn scan(&self, text: &[u16]) -> Result<Vec<(usize, usize)>, Runaway> {
         let mut held = vec![false; self.list.len()];
         let (mut out, mut of_line) = (Vec::new(), Vec::new());
         for (i, line) in text::split(text, '\n').enumerate() {
-            self.line(line, false, &mut held, &mut of_line)?;
+            self.line(line, false, &mut held, &mut of_line).map_err(|rule| Runaway { rule, line: i + 1 })?;
             out.extend(of_line.drain(..).map(|k| (i + 1, k)));
         }
         Ok(out)
     }
 
-    /// `hitsOf(buf, rules)`: (where, rule). A binary's are one a rule, with no line.
-    pub fn hits(&self, buf: &[u8]) -> Result<Vec<(Js, usize)>, TooLong> {
+    /// `hitsOf(buf, rules)`: (where, rule). A binary's are one a rule, with no line. Err: the same of the rule that passed
+    /// the bound of steps.
+    pub fn hits(&self, buf: &[u8]) -> Result<Vec<(Js, usize)>, (Js, usize)> {
         let (le, be) = (buf.starts_with(&[0xff, 0xfe]), buf.starts_with(&[0xfe, 0xff]));
         let nul = buf.contains(&0);
         let rest = || buf.get(2..).unwrap_or_default();
@@ -159,17 +167,18 @@ impl Rules {
         } else {
             None
         };
+        let numbered = |line: usize| text::j(&format!(":{line}"));
         if !nul {
-            let found = self.scan(&whole.unwrap_or_default())?;
-            return Ok(found.into_iter().map(|(line, k)| (text::j(&format!(":{line}")), k)).collect());
+            let found = self.scan(&whole.unwrap_or_default()).map_err(|r| (numbered(r.line), r.rule))?;
+            return Ok(found.into_iter().map(|(line, k)| (numbered(line), k)).collect());
         }
+        let at = text::j(" (binary, its printable runs)");
         let mut seen = Seen { rules: self, binary: !(le || be), held: vec![false; self.list.len()], found: Vec::new(), of_line: Vec::new() };
         match whole {
             // UTF-16 by its mark: its own text, every rule
-            Some(t) => seen.lines(&t)?,
-            None => seen.runs(buf)?,
+            Some(t) => seen.lines(&t).map_err(|k| (at.clone(), k))?,
+            None => seen.runs(buf).map_err(|k| (at.clone(), k))?,
         }
-        let at = text::j(" (binary, its printable runs)");
         Ok(seen.found.into_iter().map(|k| (at.clone(), k)).collect())
     }
 }
@@ -194,7 +203,7 @@ struct Seen<'a> {
 }
 
 impl Seen<'_> {
-    fn lines(&mut self, t: &[u16]) -> Result<(), TooLong> {
+    fn lines(&mut self, t: &[u16]) -> Result<(), usize> {
         for line in text::split(t, '\n') {
             self.rules.line(line, self.binary, &mut self.held, &mut self.of_line)?;
             for k in self.of_line.drain(..) {
@@ -207,7 +216,7 @@ impl Seen<'_> {
     }
 
     /// A binary's printable runs of four or more, as it reads in six ways; one decoding is held at a time.
-    fn runs(&mut self, buf: &[u8]) -> Result<(), TooLong> {
+    fn runs(&mut self, buf: &[u8]) -> Result<(), usize> {
         let odd = buf.get(1..).unwrap_or_default();
         let mut any = false;
         for way in 0..6 {

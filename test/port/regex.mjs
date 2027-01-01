@@ -86,7 +86,11 @@ const foundLines = (rnd, n) => lines(rnd, n).map(([p, , t]) => {
 	return [plain, rnd() < 0.8 ? "i" : any(rnd, ["", "m", "im"]), textOf(rnd, plain) + held + textOf(rnd, plain)]
 })
 
+// V8 13.6 reads the class of a later alternative under a modifier with the flags from outside it (regex.rs, header)
+const NAMED_CLASS = { ...probe("regex", [["(?i:zo|[bc])orb", "", "Corb"]]), apart: { node: [0, /^null\n$/], port: [0, /^\{"spans":\[\[0,4\]\]/] } }
+
 const SCENARIOS = [
+	S("NAMED: a class in a later alternative under (?i: takes the group's flags (V8 takes those outside)", { steps: [NAMED_CLASS, probe("regex", [["(?i:zo|c)orb", "", "Corb"], ["(?i:[bc]orb)", "", "Corb"], ["(?-i:[bc]orb)", "i", "Borb"], ["(?-i:[bc]orb)", "i", "borb"]])] }),
 	S("with `i`: refused or accepted, and where it matches", { steps: [probe("regex", [...SYNTAX.filter((p) => p.length < 1000).map((p) => [p, "i", SOME_TEXTS[2]]), ...CASES.flatMap(([p, t]) => [[p, "i", t], [p, "im", t], [p, "i", t.toUpperCase()]])])] }),
 	S("the shortcuts of `found` change nothing", { steps: [probe("found", FOUND.flatMap(([p, t]) => [[p, "", t], [p, "i", t], [p, "i", t.toUpperCase()], [p, "im", `\n${t}\n`]]))] }),
 	...[1, 2, 3].map((k) => S(`the shortcuts on mixed patterns, seed ${k}`, { steps: [probe("found", foundLines(random(k), 3000))] })),

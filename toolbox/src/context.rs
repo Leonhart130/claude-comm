@@ -174,8 +174,12 @@ impl Scan {
         self.marks += 1;
     }
 
-    fn line(&mut self, reads: &dyn host::Host, line: &[u8]) {
-        let Some(l) = reads.transcript_line(line) else { return };
+    /// Err where Node's own reading of the line throws: no figure comes out of this file, an earlier one neither.
+    fn line(&mut self, reads: &dyn host::Host, line: &[u8]) -> Result<(), Fail> {
+        let Some(l) = reads.transcript_line(line) else { return Ok(()) };
+        if l.throws {
+            return Err(Fail::said("TypeError: Cannot convert object to primitive value"));
+        }
         if l.prompt {
             self.turns += 1;
             self.mark();
@@ -183,6 +187,7 @@ impl Scan {
         if l.tokens.is_some() {
             self.last = l.tokens;
         }
+        Ok(())
     }
 }
 
@@ -227,7 +232,7 @@ fn last_usage(path: &[u16], reads: &dyn host::Host) -> Result<Usage, Fail> {
         let from = bytes.iter().position(|&b| b == b'\n').map_or(0, |i| i + 1);
         let mut scan = Scan::default();
         for line in bytes.get(from..).unwrap_or_default().split(|&b| b == b'\n') {
-            scan.line(reads, line);
+            scan.line(reads, line)?;
         }
         scan.mark();
         let held = scan.last.is_some();
@@ -246,7 +251,7 @@ fn last_usage(path: &[u16], reads: &dyn host::Host) -> Result<Usage, Fail> {
         if lines.read_until(b'\n', &mut line).map_err(said)? == 0 {
             break;
         }
-        scan.line(reads, line.strip_suffix(b"\n").unwrap_or(&line));
+        scan.line(reads, line.strip_suffix(b"\n").unwrap_or(&line))?;
     }
     scan.mark();
     Ok(usage(why, scan, "session"))
@@ -549,7 +554,8 @@ fn sessions(a: &Args, out: &mut Out) -> Step<i32> {
             None => "no transcript yet - no turn since it registered".to_string(),
         };
         let agent = if r.agent.truthy() { registry::string(Some(&r.agent)) } else { Ok(text::j("?")) };
-        let agent = agent.map_err(|e| dies(out, &e.msg))?;
+        // `String(r.agent)` is the one that can throw: the pid is a number
+        let agent = agent.map_err(|e| dies(out, &cat!["TypeError: ", &e.msg]))?;
         let pid = registry::string(Some(&r.pid)).map_err(|e| dies(out, &e.msg))?;
         let note = if r.note.is_empty() { Js::new() } else { cat!["  ", &r.note] };
         out.line(&cat!["  ", text::pad_end(&agent, 18), " pid ", text::pad_end(&pid, 8), " ", what, note]);
