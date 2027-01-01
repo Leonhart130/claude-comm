@@ -90,15 +90,26 @@ pub fn var<'a>(env: &'a [Js], key: &str) -> &'a [u16] {
 
 /// `maxBuffer` of `spawnSync` when none is given.
 const MAX_BUFFER: usize = 1 << 20;
+/// What a program past its limit has after TERM, and the shell that sends it.
+const GRACE: Duration = Duration::from_secs(2);
 
-/// TERM to one process, the one way to send it without `unsafe`: `/bin/sh`'s own `kill`.
-pub fn terminate(pid: u32) {
-    let _ = Command::new("/bin/sh")
-        .args(["-c", "kill -TERM -- \"$1\"", "sh", &pid.to_string()])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+/// `process.kill(pid, "SIGTERM")`, `-pgid` for a group: std sends only KILL, and only to a child, so the shell's builtin does.
+/// `-s TERM`: this machine's `/bin/sh` refuses `kill -TERM -- pid` ("Illegal number"). True: it says the signal was sent.
+/// 0, 1 and -1 are refused: `kill -s TERM -- -1` is every program of the user's.
+pub fn terminate(pid: impl Into<i64>) -> bool {
+    let pid: i64 = pid.into();
+    if (-1..=1).contains(&pid) {
+        return false;
+    }
+    let mut c = Command::new("/bin/sh");
+    c.args(["-c", "kill -s TERM -- \"$1\"", "sh", &pid.to_string()]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    let Ok(mut shell) = c.spawn() else { return false };
+    let status = exit_by(&mut shell, Instant::now() + GRACE);
+    if status.is_none() {
+        let _ = shell.kill();
+        let _ = shell.wait();
+    }
+    status.is_some_and(|s| s.success())
 }
 
 /// What `spawnSync` gave: `status`, `signal`, `error.code` and both streams.
@@ -145,11 +156,13 @@ fn signal_name(n: i32) -> &'static str {
         13 => "SIGPIPE",
         14 => "SIGALRM",
         15 => "SIGTERM",
+        26 => "SIGVTALRM",
+        27 => "SIGPROF",
         _ => "SIGSYS",
     }
 }
 
-/// The exit of a child, waited for until `until`. None: still running then.
+/// The exit of a child, waited for until `until`. None: still running then. One seen up to 5 ms past it counts as in time.
 fn exit_by(child: &mut Child, until: Instant) -> Option<ExitStatus> {
     let mut step = Duration::from_micros(200);
     loop {
@@ -184,6 +197,7 @@ fn reader(mut pipe: impl Read + Send + 'static, which: usize, to: mpsc::Sender<(
 
 /// `spawnSync(program, args, { timeout, killSignal, stdio })`: the streams are read while it runs, a process it left behind
 /// that holds them is waited for until the limit, and it is never left behind itself: past the limit the signal, then the wait.
+/// NAMED difference: Node waits without a limit for a program that ignores TERM; here it has 2 s, then it is killed.
 pub fn spawn_sync(mut c: Command, limits: Limits) -> Done {
     let failed = |code: &'static str| Done { error: Some(code), ..Done::default() };
     c.stdin(Stdio::null());
@@ -212,7 +226,8 @@ pub fn spawn_sync(mut c: Command, limits: Limits) -> Done {
             Ok((which, chunk)) => {
                 let into = if which == 0 { &mut done.stdout } else { &mut done.stderr };
                 into.extend(chunk);
-                if into.len() > MAX_BUFFER {
+                // `maxBuffer` counts both streams together
+                if done.stdout.len() + done.stderr.len() > MAX_BUFFER {
                     done.error = Some("ENOBUFS");
                     break;
                 }
@@ -228,12 +243,13 @@ pub fn spawn_sync(mut c: Command, limits: Limits) -> Done {
     let mut status = if done.error == Some("ENOBUFS") { None } else { exit_by(&mut child, until) };
     if status.is_none() {
         done.error = done.error.or(Some("ETIMEDOUT"));
-        if limits.kill {
-            let _ = child.kill();
-        } else {
-            terminate(child.id());
+        if !limits.kill && terminate(child.id()) {
+            status = exit_by(&mut child, Instant::now() + GRACE);
         }
-        status = child.wait().ok();
+        if status.is_none() {
+            let _ = child.kill();
+            status = child.wait().ok();
+        }
     }
     done.status = status.and_then(|s| s.code());
     done.signal = status.and_then(|s| s.signal()).map(signal_name);
@@ -241,19 +257,18 @@ pub fn spawn_sync(mut c: Command, limits: Limits) -> Done {
 }
 
 /// `spawn(program, args, { detached: true, stdio: "ignore" }).unref()`: in a session of its own, by `setsid` (the pid stays
-/// the same), which it outlives its caller with; where `setsid` is not, in a process group of its own. `env`: variables
-/// taken out of what it inherits.
-pub fn detach(program: &OsStr, args: &[&OsStr]) -> bool {
+/// the same), which it outlives its caller with; where `setsid` is not, in a process group of its own. It says NOTHING of
+/// whether the program started: `setsid` starts and then exits 127 on one that is not there.
+pub fn detach(program: &OsStr, args: &[&OsStr]) {
     let quiet = |c: &mut Command| {
         c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         c.spawn().is_ok()
     };
     let mut c = Command::new("setsid");
     c.arg(program).args(args);
-    if quiet(&mut c) {
-        return true;
+    if !quiet(&mut c) {
+        let mut c = Command::new(program);
+        c.args(args).process_group(0);
+        quiet(&mut c);
     }
-    let mut c = Command::new(program);
-    c.args(args).process_group(0);
-    quiet(&mut c)
 }
