@@ -23,6 +23,9 @@ pub mod rules;
 pub mod team;
 pub mod v8sort;
 pub mod time;
+pub mod grammar;
+pub mod sha1;
+pub mod terminal;
 
 pub mod comm;
 pub mod who;
