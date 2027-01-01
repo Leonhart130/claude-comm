@@ -1,0 +1,76 @@
+//! The foundation against what Node 24 printed for the same inputs (measured, not remembered).
+
+use crate::json::{self, Value};
+use crate::text::{self, j, lossy};
+use crate::{paths, time};
+
+fn round_trip(s: &str, indent: usize) -> Option<String> {
+    json::parse(s.as_bytes()).and_then(|v| json::stringify(&v, indent)).map(|t| lossy(&t))
+}
+
+#[test]
+fn json_orders_and_keeps_keys_as_javascript() {
+    assert_eq!(round_trip(r#"{"b":1,"10":2,"2":3,"b":4,"__proto__":5,"01":6}"#, 0).as_deref(), Some(r#"{"2":3,"10":2,"b":4,"__proto__":5,"01":6}"#));
+    assert_eq!(round_trip(r#"{"a":[],"b":{},"c":[1,{"d":null}]}"#, 2).as_deref(), Some("{\n  \"a\": [],\n  \"b\": {},\n  \"c\": [\n    1,\n    {\n      \"d\": null\n    }\n  ]\n}"));
+    assert_eq!(round_trip("[1e21,1e-7,-0,85.0,1e400,0.000001,123.456,1.5e300]", 0).as_deref(), Some("[1e+21,1e-7,0,85,null,0.000001,123.456,1.5e+300]"));
+    assert_eq!(round_trip("\"\\ud83d\\ude00 \\ud83d \u{2028}\\u001b\\/\"", 0).as_deref(), Some("\"\u{1F600} \\ud83d \u{2028}\\u001b/\""));
+}
+
+#[test]
+fn json_refuses_what_json_parse_refuses() {
+    for bad in ["", "\u{FEFF}{}", "{,}", "[1,]", "01", "1.", "{\"a\" 1}", "\"\t\"", "[]x", "tru", "{\"a\":1,}", "+1", "'a'"] {
+        assert!(json::parse(bad.as_bytes()).is_none(), "{bad:?}");
+    }
+    assert!(json::parse(b" \r\n\t{\"a\":\"\xff\"} ").is_some());
+}
+
+#[test]
+fn a_file_nested_a_million_deep_costs_no_stack() {
+    let deep = format!("{}{}", "[".repeat(1_000_000), "]".repeat(1_000_000));
+    let v = json::parse(deep.as_bytes());
+    assert!(matches!(v, Some(Value::Arr(_))));
+    assert!(v.as_ref().is_some_and(|v| json::stringify(v, 0).is_none() && json::string_of(Some(v)).is_none()));
+    drop(v);
+}
+
+#[test]
+fn text_counts_utf16_units() {
+    let s = j("ab\u{1F600}cd");
+    assert_eq!(text::head(&s, 3).len(), 3);
+    assert_eq!(lossy(text::head(&s, 3)), "ab\u{FFFD}");
+    assert_eq!(lossy(&text::trim(&j("\u{a0}\u{feff}\u{2028} x \u{3000}"))), "x");
+    assert_eq!(lossy(&text::pad_end(&j("é"), 3)), "é  ");
+}
+
+#[test]
+fn numbers_read_as_number_does() {
+    for (s, want) in [(" 0x1F ", 31.0), ("\u{a0}5\u{feff}", 5.0), ("+.5e1", 5.0), ("010", 10.0), ("", 0.0), ("Infinity", f64::INFINITY), ("5.", 5.0)] {
+        assert_eq!(text::to_number(&j(s)), want, "{s:?}");
+    }
+    for s in ["1_0", "-0x1", "inf", "nan", "e5", ".", "1e", "0x", "--1"] {
+        assert!(text::to_number(&j(s)).is_nan(), "{s:?}");
+    }
+}
+
+#[test]
+fn paths_are_lexical_as_node_path() {
+    let p = |s: &str| lossy(&paths::normalize(&j(s)));
+    assert_eq!([p(""), p("a/b/../../.."), p("/a//b/./c/"), p("./"), p("/.."), p("a/")], [".", "..", "/a/b/c/", "./", "/", "a/"]);
+    let r = |a: &str, b: &str| lossy(&paths::relative(&j(a), &j(b)));
+    assert_eq!([r("/a/b", "/a/c/d"), r("/a", "/a"), r("/", "/x"), r("/a/b", "/")], ["../c/d", "", "x", "../.."]);
+    let d = |s: &str| lossy(&paths::dirname(&j(s)));
+    assert_eq!([d("/"), d("//a"), d("/a"), d("a"), d("/a/b/"), d("")], ["/", "//", "/", ".", "/a", "."]);
+    let b = |s: &str| lossy(&paths::basename(&j(s), ".json"));
+    assert_eq!([b("/x/.json"), b("/x/a.json"), b(".json"), b("x/.json/")], [".json", "a", "", ".json"]);
+    assert_eq!(lossy(&paths::resolve(&j("/c"), &[&j("/p"), &j("s"), &j("../r.md")])), "/p/r.md");
+}
+
+#[test]
+fn the_shape_of_a_time() {
+    for yes in ["2027-01-01T10:00:00.000Z", "2027-01-01 10:00", "2027-13-40T10:00Z", "2027-01-01T10:00+0100", "2027-01-01 24:00:00"] {
+        assert_eq!(time::is_time(&j(yes)), !yes.starts_with("2027-13"), "{yes:?}");
+    }
+    for no in ["2027-01-01", "2027-01-01T1:0", "2027-01-01T10:00:00.000z", "x2027-01-01T10:00Z", "2027-01-01T25:00"] {
+        assert!(!time::is_time(&j(no)), "{no:?}");
+    }
+}

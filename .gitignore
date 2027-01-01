@@ -57,3 +57,6 @@ review/.claude/skills/claude-comm/SKILL.md
 
 # The built hook binary (hook/build.mjs).
 hook/target/
+
+# The built toolbox (toolbox/build.mjs).
+toolbox/target/

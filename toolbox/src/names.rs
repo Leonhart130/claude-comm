@@ -1,0 +1,15 @@
+//! Our own names, every one of them, in this one file: every project's texts, settings and scripts use them, so they stay.
+//! The only place outside `host/` where one vendor's word is let stand (test/port-agree.mjs reads the source for it).
+
+/// The bus.
+macro_rules! bus_name {
+    () => {
+        "claude-comm"
+    };
+}
+/// The tag its messages open with.
+pub const TAG: &str = concat!("[", bus_name!(), "]");
+/// How a session declares which agent it is.
+pub const AGENT_VAR: &str = "CLAUDE_COMM_AGENT";
+/// The first line of the help, before the name of the agent program.
+pub const TITLE: &str = concat!(bus_name!(), " — hub-and-spoke message bus for ");
