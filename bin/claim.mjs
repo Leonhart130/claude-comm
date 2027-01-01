@@ -275,7 +275,7 @@ export function verdict(c) {
 		// measured a process named `claude` taking a claim and exiting CLEANLY: nothing
 		// crashed, and the row accused it anyway. `holder:"session"` is set whenever
 		// agentPid() finds a `claude` or a `codex` window above (below), INCLUDING an ephemeral
-		// `claude -p` or `codex exec` child, so a clean exit without a release is an ordinary event.
+		// `claude -p` child, so a clean exit without a release is an ordinary event.
 		//
 		// A record cannot distinguish a crash from a forgotten release: both leave a live
 		// claim behind a dead pid, and nothing on disk says which. So the note names the

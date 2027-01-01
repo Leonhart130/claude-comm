@@ -153,8 +153,8 @@ export function sessionPid(from = process.pid, read = PROC_READ) { return ancest
 
 /**
  * The nearest ancestor that is an agent's WINDOW program: what stands in a kitty window and holds a claim. Asked by the
- * tools that work under a Codex as under a Claude (launch, claim, the long checks' guard) and by nothing else: the
- * registry, context, relay, usage, team and close read Claude's own files and stay on `sessionPid()`.
+ * tools that work under a Codex as under a Claude (launch, claim, the long checks' guard) and by nothing else: every
+ * other caller stays on `sessionPid()`, which finds nobody under a Codex.
  *
  * A `claude` by the rule of `sessionPid()`, or a `codex` that opens a window: argv0's basename EXACTLY (its helper
  * `codex-code-mode-host` is not it) and no sub-command that opens none. The NEAREST of the two wins, being the one that
