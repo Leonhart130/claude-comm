@@ -22,12 +22,14 @@ import { createHash, randomUUID } from "node:crypto"
 import { pathToFileURL } from "node:url"
 import { loadavg, tmpdir } from "node:os"
 import { MAX_NOTE, MAX_RENDER, MAX_REF, STOP_CHAIN } from "./numbers.mjs"
-import { fixtureBin, fixtureKit } from "./fixture.mjs"
+import { fixtureBin, fixtureKit, programSaid, PROGRAM_AT_LOAD } from "./fixture.mjs"
 
 const PKG = new URL("..", import.meta.url).pathname
 // A kit that compares its bus print with this checkout's needs hook/ (the print takes in its sources), without the build's output.
-// False when there is no hook/ here: an arm that plays on it says so (nothingToPlay).
-function copyHook(kit) { if (!existsSync(join(PKG, "hook"))) return false; cpSync(join(PKG, "hook"), join(kit, "hook"), { recursive: true, filter: (s) => !/[\\/]hook[\\/]target$/.test(s) }); return true }
+// ONE look at the tree says whether there is a hook/ at all: "nothing to play: no hook/" is said from it, never from what copyHook
+// found. A copyHook that finds none while that look found it reddens the arm that asked (`arm`), and returns false.
+const HOOK_THERE = existsSync(join(PKG, "hook"))
+function copyHook(kit, arm) { if (!existsSync(join(PKG, "hook"))) { if (HOOK_THERE) check(`${arm}, hook/ in its kit`, false, "the tree has hook/ and copyHook did not find it"); return false } cpSync(join(PKG, "hook"), join(kit, "hook"), { recursive: true, filter: (s) => !/[\\/]hook[\\/]target$/.test(s) }); return true }
 
 // ONE exit listener for the whole suite. Every arm registers its cleanup here, never on `process`
 // directly: 32 direct registrations made Node print "MaxListenersExceededWarning: Possible
@@ -222,17 +224,18 @@ const check = (name, pass, detail) => {
 	if (!pass) failed++
 }
 
-// AN ARM, OR A LEG OF ONE, WHOSE SUBJECT IS NOT IN THE TREE says so: printed here, counted again at the end, never a ✓.
-const notPlayed = []
-const nothingToPlay = (name, why) => {
+// AN ARM, OR A LEG OF ONE, WHOSE SUBJECT IS NOT IN THE TREE says so: printed here, counted again at the end, never a ✓. Only a
+// WHOLE arm (`whole`) has thereby reported; a leg never speaks for its arm, whose own `check` still has to be reached.
+const notPlayed = [], emptyArms = new Set()
+const nothingToPlay = (name, why, whole) => {
 	const id = (String(name).match(/^A\d+/) || [])[0]
-	if (id) reportedArms.add(id)
-	notPlayed.push(id || name)
+	if (id && whole) { reportedArms.add(id); emptyArms.add(id) }
+	notPlayed.push(!id ? name : whole ? id : `${id} (a leg)`)
 	console.log(`  – ${name.padEnd(34)} nothing to play: ${why}`)
 }
 
 // an arm that plays on hook/ and its build
-const hooked = (name) => existsSync(join(PKG, "hook")) || (nothingToPlay(name, "no hook/"), false)
+const hooked = (name) => HOOK_THERE || (nothingToPlay(name, "no hook/", true), false)
 
 // A LEG THAT SHUTS A FOLDER OPENS IT AGAIN, WHATEVER IT THROWS (check N4, 12-25: rm of a folder left shut throws EACCES, so one throw would take every later
 // reset with it). `run(shut)`: shut is true when none of them can be listed (root lists them all the same; a mode that only forbids writing leaves it false).
@@ -287,7 +290,7 @@ const finish = (abort) => {
 		console.log(`\n  ✗ THE SELF-SCAN IS BROKEN: ${DECLARED_ARMS.size ? `${undeclared.join(", ")} reported, and the scan of this file did not find them` : "it found no arms at all"} — the line above cannot be trusted.`)
 	const bad = failed || silent.length || scanBroken || !!abort
 	if (notPlayed.length) console.log(`\n  – ${notPlayed.length} arm(s) or leg(s) had nothing to play: ${notPlayed.join(", ")} — they measured nothing.`)
-	if (!bad) console.log(`\n  ${reportedArms.size} of ${DECLARED_ARMS.size} declared arms reported`)
+	if (!bad) console.log(`\n  ${reportedArms.size} of ${DECLARED_ARMS.size} declared arms reported, ${emptyArms.size} of them measured nothing`)
 	console.log(`\n${bad ? `✗ ${failed} adversarial check(s) FAILED${silent.length ? ` and ${silent.length} never ran` : ""}` : "✓ all adversarial checks passed"}`)
 	try { rmSync(root, { recursive: true, force: true }) } catch {}
 	process.exit(bad ? 1 : 0)
@@ -321,8 +324,8 @@ const NOTE_AT_MAX = "N".repeat(MAX_NOTE)
 const REF_AT_MAX = "docs/" + "r".repeat(MAX_REF - 12) + ".md"
 
 // A212 — THE NUMBERS THE SUITE COUNTS WITH ARE THE BUS'S. Read by behaviour, which any bus in bin/ answers (a shim of the program
-// exports nothing): a note of MAX_NOTE passes and one more is cut, a ref of MAX_REF is filed and one more refused, MAX_RENDER + 1
-// letters show MAX_RENDER, a continuation is blocked STOP_CHAIN times and no more. An export, where the file has one, agrees too.
+// exports nothing): a note of MAX_NOTE passes and one more is cut, a ref of MAX_REF is filed, shown whole, and one more refused,
+// MAX_RENDER + 1 letters show MAX_RENDER, a continuation is blocked STOP_CHAIN times and no more. An export, where the file has one, agrees too.
 {
 	const r212 = mkdtempSync(join(tmpdir(), "comm-attack-numbers-"))
 	atExit(() => { try { rmSync(r212, { recursive: true, force: true }) } catch {} })
@@ -341,13 +344,14 @@ const REF_AT_MAX = "docs/" + "r".repeat(MAX_REF - 12) + ".md"
 	send212("note", "R.md", "--note", note212); send212("note", "R.md", "--note", `${note212}N`)
 	const notes212 = box212("note").map((m) => m.note)
 	const atRef = send212("ref", "r".repeat(MAX_REF)), overRef = send212("ref", "r".repeat(MAX_REF + 1))
+	const filed212 = box212("ref").length, whole212 = String(stop212("ref", false).reason).includes("r".repeat(MAX_REF))
 	for (let i = 0; i <= MAX_RENDER; i++) send212("render", "R.md")
 	const shown212 = (String(stop212("render", false).reason).match(/ {2}• from '/g) || []).length
 	const blocks212 = []
 	for (let i = 0; i <= STOP_CHAIN + 1; i++) { send212("chain", "R.md"); blocks212.push(stop212("chain", i > 0).decision === "block") }
 	const did212 = {
 		MAX_NOTE: notes212.length === 2 && notes212.includes(note212) && notes212.includes(`${note212} […truncated]`),
-		MAX_REF: atRef.status === 0 && overRef.status !== 0 && box212("ref").length === 1,
+		MAX_REF: atRef.status === 0 && overRef.status !== 0 && filed212 === 1 && whole212,
 		MAX_RENDER: shown212 === MAX_RENDER && box212("render").length === 1,
 		STOP_CHAIN: blocks212.join() === [...Array(STOP_CHAIN + 1).fill(true), false].join(),
 	}
@@ -356,7 +360,7 @@ const REF_AT_MAX = "docs/" + "r".repeat(MAX_REF - 12) + ".md"
 	const exported = Object.keys(spelled).filter((k) => k in said212), apart = exported.filter((k) => said212[k] !== spelled[k])
 	check("A212 the numbers the suite counts with are the bus's", Object.values(did212).every(Boolean) && !apart.length,
 		`${Object.entries(spelled).map(([k, v]) => `${k}=${v} held=${did212[k]}`).join("; ")} (notes of ${notes212.map((n) => String(n).length).join()} chars, ` +
-		`ref exit ${atRef.status}/${overRef.status}, shown ${shown212}, blocks ${blocks212.map(Number).join("")}); exports read: ${exported.length}, apart: ${apart.join() || "none"}`)
+		`ref exit ${atRef.status}/${overRef.status}, shown whole ${whole212}, shown ${shown212}, blocks ${blocks212.map(Number).join("")}); exports read: ${exported.length}, apart: ${apart.join() || "none"}`)
 }
 
 // A0 — THE GENERATED STUB PARSES. First, because everything after it assumes so.
@@ -4140,7 +4144,7 @@ const POINTER_SOURCES = (() => {
 	cpSync(join(PKG, "install.mjs"), join(kit42, "install.mjs"))
 	fixtureKit(join(kit42, "bin"))
 	cpSync(join(PKG, "CHANGELOG.md"), join(kit42, "CHANGELOG.md"))
-	copyHook(kit42)
+	copyHook(kit42, "A42")
 	const proj42 = join(root, "proj42")
 	mkdirSync(join(proj42, ".comm"), { recursive: true })
 	mkdirSync(join(proj42, "dev"), { recursive: true })
@@ -12677,7 +12681,7 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 	const rel3 = ["kplain", "k it's é", "k $(touch RPWNED) é", "k it's $(touch RPWNED) é"].map((n, k) => {
 		const KR = join(mkdtempSync(join(r142, "rl-")), n); mkdirSync(KR)
 		for (const f of ["install.mjs", "CHANGELOG.md", "LICENSE"]) if (existsSync(join(PKG, f))) cpSync(join(PKG, f), join(KR, f))
-		fixtureKit(join(KR, "bin")); copyHook(KR)
+		fixtureKit(join(KR, "bin")); copyHook(KR, "A142")
 		appendFileSync(join(KR, "bin", "comm.mjs"), "\n// a142 (3): this bus now differs from its last note\n")
 		const Rr = mkdtempSync(join(r142, "rlp-")); mkdirSync(join(Rr, ".git")); project142(Rr, { leader: "leader", agents: { leader: "." } })
 		const o = run142([join(KR, "install.mjs"), Rr]), hint = (/Write it:\s+(node .*--release <label>)\s*$/m.exec(o.out) || [])[1] || null
@@ -12838,7 +12842,7 @@ if (process.env.A142_TRACE && /[\\/]comm\.mjs$/.test(a)) { try { appendFileSync(
 	// ── (5) boot's rows: one kit (this tree) is the root and installs the field, as boot reads it
 	const K = join(r142, "kit"); mkdirSync(K)
 	for (const f of ["install.mjs", "CHANGELOG.md", "LICENSE"]) if (existsSync(join(PKG, f))) cpSync(join(PKG, f), join(K, f))
-	fixtureKit(join(K, "bin")); copyHook(K)
+	fixtureKit(join(K, "bin")); copyHook(K, "A142")
 	project142(K, { leader: "leader", agents: { leader: ".", review: "review" } })
 	const ki = run142([join(K, "install.mjs"), K])
 	const fakeBus142 = (d, who) => { mkdirSync(join(d, ".comm", "bin"), { recursive: true }); writeFileSync(join(d, ".comm", "bin", "comm.mjs"), `// ${who}'s own bus\n`) }
@@ -14599,24 +14603,24 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	// hook/ too (the program's source): what a build writes under target/ moves nothing, one byte of main.rs does.
 	setup()
 	let rustBase = null, built81 = null, rust81 = null
-	const hook81 = copyHook(kit81)
+	const hook81 = copyHook(kit81, "A81")
 	if (hook81) {
 		rustBase = rel("rust.1")
 		mkdirSync(join(kit81, "hook", "target", "release"), { recursive: true }); writeFileSync(join(kit81, "hook", "target", "release", "comm-hook"), "a build's output")
 		built81 = rel("built.2")
 		appendFileSync(join(kit81, "hook", "src", "main.rs"), "\n")
 		rust81 = rel("rust.2")
-	} else nothingToPlay("A81, its hook/ leg", "no hook/")
+	} else if (!HOOK_THERE) nothingToPlay("A81, its hook/ leg", "no hook/")
 	rmSync(kit81, { recursive: true, force: true })
 	check("A81 a change to anything the installer generates can be released",
 		base === 0 && untouched.status !== 0 && /has not changed/.test(untouched.stderr) && skillHit === 1 && skill.status === 0 && mergeHit === 1 && merge.status === 0 &&
 		cmdHit === 1 && cmd.status === 0 && noticeHit === 1 && notice.status === 0 && shqHit === 1 && shq0 !== "" && shq1 !== shq0 && shqRel.status === 0 &&
-		(!hook81 || (rustBase.status === 0 && built81.status !== 0 && /has not changed/.test(built81.stderr) && rust81.status === 0)),
+		(hook81 ? (rustBase.status === 0 && built81.status !== 0 && /has not changed/.test(built81.stderr) && rust81.status === 0) : !HOOK_THERE),
 		`control, untouched kit -> refused "has not changed"=${untouched.status !== 0 && /has not changed/.test(untouched.stderr)}; ` +
 		`one SKILL sentence edited (found ${skillHit}x) -> released=${skill.status === 0}; one withHooks line edited (found ${mergeHit}x) -> released=${merge.status === 0}; ` +
 		`hookCommand (found ${cmdHit}x) -> released=${cmd.status === 0}; the NOTICE (found ${noticeHit}x) -> released=${notice.status === 0}; ` +
 		`shq's escape, the NOTICE's callee (found ${shqHit}x), the README of a root holding a quote changed by it=${shq0 !== "" && shq1 !== shq0} -> released=${shqRel.status === 0}; ` +
-		(hook81 ? `with hook/ in the kit (released=${rustBase.status === 0}): a file under hook/target -> refused=${built81.status !== 0}, one byte of main.rs -> released=${rust81.status === 0}` : `no hook/: that leg not played`))
+		(hook81 ? `with hook/ in the kit (released=${rustBase.status === 0}): a file under hook/target -> refused=${built81.status !== 0}, one byte of main.rs -> released=${rust81.status === 0}` : `${HOOK_THERE ? "hook/ was not copied" : "no hook/"}: that leg not played`))
 }
 
 // A82 — THE RING NEVER SKIPS THE LEADER FOR A CALLER THAT IS NOT THE LEADER (review #15 §1, `FINDINGS.md#review15`).
@@ -15957,7 +15961,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	const F = join(r152, "field"), K = join(F, "kit")
 	mkdirSync(K, { recursive: true })
 	for (const f of ["install.mjs", "CHANGELOG.md", "LICENSE"]) if (existsSync(join(PKG, f))) cpSync(join(PKG, f), join(K, f))
-	fixtureKit(join(K, "bin")); copyHook(K)
+	fixtureKit(join(K, "bin")); copyHook(K, "A152")
 	project152(K, lone152)
 	const inst152 = (root, ...a) => run152([join(K, "install.mjs"), root, ...a])
 	const ki = inst152(K)
@@ -16077,7 +16081,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	const F5 = join(r152, "field5"), K5 = join(F5, "h", "kit5"), p5 = join(F5, "p5")
 	mkdirSync(K5, { recursive: true })
 	for (const f of ["install.mjs", "CHANGELOG.md", "LICENSE"]) if (existsSync(join(PKG, f))) cpSync(join(PKG, f), join(K5, f))
-	fixtureKit(join(K5, "bin")); copyHook(K5)
+	fixtureKit(join(K5, "bin")); copyHook(K5, "A152")
 	project152(K5, lone152); project152(p5, lone152)
 	const k5i = run152([join(K5, "install.mjs"), K5]), p5i = run152([join(K5, "install.mjs"), p5])
 	const b5 = boot152(F5, K5), strays5 = b5.rows.filter((x) => x.label.startsWith("field")).map((x) => x.label).filter((l) => l !== "field:p5")
@@ -18937,7 +18941,7 @@ console.log(JSON.stringify(out))
 	const K = join(r198, "kit")
 	mkdirSync(join(K, ".comm"), { recursive: true })
 	for (const f of ["install.mjs", "CHANGELOG.md"]) cpSync(join(PKG, f), join(K, f))
-	fixtureKit(join(K, "bin")); copyHook(K)
+	fixtureKit(join(K, "bin")); copyHook(K, "A198")
 	// the project was installed from PKG: with a program built there it has it, and the kit it is compared with needs the same one, or the row says "UNCOMPARED"
 	if (existsSync(join(PKG, "hook"))) {
 		const { binaryIn: built198 } = await import(pathToFileURL(join(PKG, "hook", "build.mjs")).href), from198 = built198(join(PKG, "hook"))
@@ -19217,7 +19221,7 @@ if (hooked("A203 the installer's program")) {
 			const k = lineKit("comm-attack-program-"), kit = join(k.T, "kit"), p = join(k.T, "p"), bare = join(k.T, "bare")
 			mkdirSync(kit)
 			for (const f of ["install.mjs", "CHANGELOG.md", "LICENSE"]) if (existsSync(join(PKG, f))) cpSync(join(PKG, f), join(kit, f))
-			fixtureKit(join(kit, "bin")); copyHook(kit)
+			fixtureKit(join(kit, "bin")); copyHook(kit, "A203")
 			const built = hook.binaryIn(join(kit, "hook"))
 			const withBuilt = (there) => { rmSync(built, { force: true }); if (there) { mkdirSync(dirname(built), { recursive: true }); cpSync(bin203, built); chmodSync(built, 0o755) } }
 			const config = { leader: "leader", agents: { leader: ".", deep: "a/b" } }
@@ -20488,6 +20492,52 @@ if (how === "hang") { process.on("SIGTERM", () => {}); nap(6_500); if (process.e
 		armed && Object.values(legs).every(Boolean),
 		`${Object.entries(legs).map(([k, v]) => `${armed ? "armed" : "BLIND"}/${k}=${v}`).join("; ")}; at once: ahead ${JSON.stringify(atOnce(good.a.lines))}, serial ${JSON.stringify(atOnce(good.s.lines))}` +
 		(armed && Object.values(legs).every(Boolean) ? "" : ` · first row apart: ${JSON.stringify(off[0] ?? "none").slice(0, 300)} · ${good.a.err} ${[good, bad, noNode].map((x) => `${x.a.rows.length}/${x.s.rows.length}`).join()} · ${text(bad.s, 3).slice(0, 200)} | ${text(bad.s, 4).slice(0, 200)}`.replace(/\n/g, "⏎")))
+}
+
+// A213 — THE FIXTURE HELPERS (test/fixture.mjs). They copy what they are asked and nothing else. A fixture's `toolbox` is a link to
+// the run's own copy of the program, so a write into it never reaches bin/toolbox, and bin/toolbox is at the end what it was when
+// the suite loaded. Shims with no program beside them are refused by name. LAST IN THIS FILE: what any arm above wrote is seen here.
+{
+	const r = mkdtempSync(join(tmpdir(), "comm-attack-helpers-")), one = join(r, "one"), two = join(r, "two"), bin = join(PKG, "bin"), tree = join(bin, "toolbox")
+	atExit(() => { try { rmSync(r, { recursive: true, force: true }) } catch {} })
+	const names = (d) => { try { return readdirSync(d).sort().join() } catch (e) { return e.code } }
+	const file = (f) => { try { const s = statSync(f); return `${s.dev}:${s.ino}` } catch (e) { return e.code } }
+	const oneLine = (e) => e.code || String(e.message).split("\n")[0]
+	const program = !!(PROGRAM_AT_LOAD || programSaid())
+	// each made twice over: a kit over a kit, a kit over a few files
+	let threw = null, few = ""
+	try {
+		fixtureKit(one); fixtureKit(one)
+		mkdirSync(two); fixtureBin(two, ["who.mjs"]); few = names(two); fixtureKit(two)
+	} catch (e) { threw = oneLine(e) }
+	const legs = {
+		whatWasAsked: few === [...(program ? ["toolbox"] : []), "who.mjs"].join() && names(one) === names(bin),
+		madeTwiceOver: threw === null,
+	}
+	// a tree of its own, whose comm.mjs is a shim and has no program beside it; its controls: the port's shim, a tool in Node
+	const said = []
+	for (const [kind, text] of [["shim", "#!/usr/bin/env node\nprocess.execve(file, [file])\n"],
+		["port", "#!/usr/bin/env node\n// the port's shim (test/port-shim.mjs) of `toolbox comm`\nprocess.execve(file, [file])\n"], ["node", "#!/usr/bin/env node\n"]]) {
+		const t = join(r, kind)
+		for (const d of ["bin", "test", "out"]) mkdirSync(join(t, d), { recursive: true })
+		writeFileSync(join(t, "bin", "comm.mjs"), text)
+		cpSync(join(PKG, "test", "fixture.mjs"), join(t, "test", "fixture.mjs"))
+		const helper = await import(pathToFileURL(join(t, "test", "fixture.mjs")).href)
+		try { helper.fixtureBin(join(t, "out"), ["comm.mjs"]); said.push("copied") } catch (e) { said.push(oneLine(e)) }
+	}
+	legs.aShimWithNoProgramRefused = said[0].startsWith("bin/comm.mjs is a shim and bin/toolbox is not there") && said[0].includes("node toolbox/build.mjs") && said[1] === "copied" && said[2] === "copied"
+	let links = true   // refused where the fixtures are: each holds a copy of its own then
+	if (program) {
+		const a = join(one, "toolbox"), b = join(two, "toolbox"), now = programSaid()
+		try { linkSync(a, join(r, "link")) } catch { links = false }
+		legs.oneCopyForTheRun = !links || file(a) === file(b)
+		legs.notTheTrees = file(a) !== file(tree) && file(b) !== file(tree)
+		try { legs.theProgramsBytesAndMode = createHash("sha256").update(readFileSync(a)).digest("hex") === now.sha && (statSync(a).mode & 0o7777) === now.mode } catch { legs.theProgramsBytesAndMode = false }
+		legs.theTreesAsAtTheStart = JSON.stringify(programSaid()) === JSON.stringify(PROGRAM_AT_LOAD)
+	} else nothingToPlay("A213, its program legs", "no bin/toolbox")
+	check("A213 a fixture holds what it was asked, never the tree's program", Object.values(legs).every(Boolean),
+		`${Object.entries(legs).map(([k, v]) => `${k}=${v}`).join("; ")}; a few files -> ${few}; made again: ${threw ?? "no error"}; ` +
+		`a shim / the port's / Node's: ${said.join(" | ")}; ` + (program ? `links taken where the fixtures are=${links}` : "no bin/toolbox: the program's legs not played"))
 }
 
 finish(null)
