@@ -59,7 +59,7 @@ inl() { cat "$PJ"/.comm/inbox/leader/*.json 2>/dev/null | grep -c -- "$1"; }
 sent() { inl "\"ref\": \"vers-claude/$1"; }
 waited() { for wf in "$PJ"/.comm/inbox/*/*.json; do [ -e "$wf" ] && touch -d '11 minutes ago' "$wf"; done; node -e 'const fs=require("fs"),dir=process.argv[1];for(const n of fs.readdirSync(dir))if(n.endsWith(".json")&&n!=="owner.json"){const f=dir+"/"+n,s=JSON.parse(fs.readFileSync(f));for(const k of["none","closed"])if(s[k])s[k]-=660000;fs.writeFileSync(f,JSON.stringify(s))}' "$PJ/.comm/bridge" 2> /dev/null; true; }
 nq() { if [ -e "$d/q/$1" ]; then grep -c pont- "$d/q/$1"; else echo 0; fi; }
-age() { node -e 'const f=process.argv[1],fs=require("fs"),s=JSON.parse(fs.readFileSync(f));for(const o of s.out){if(o.triedAt)o.triedAt-=+process.argv[2];if(o.queuedAt)o.queuedAt-=+process.argv[2];o.at=new Date(Date.parse(o.at)-process.argv[2]).toISOString()}fs.writeFileSync(f,JSON.stringify(s))' "$PJ/.comm/bridge/gpt.json" "${1:-31000}"; }
+age() { node -e 'const f=process.argv[1],fs=require("fs"),s=JSON.parse(fs.readFileSync(f));for(const o of s.out){if(o.triedAt)o.triedAt-=+process.argv[2];if(o.queuedAt)o.queuedAt-=+process.argv[2];o.at=new Date(Date.parse(o.at)-process.argv[2]).toISOString()}fs.writeFileSync(f,JSON.stringify(s))' "$PJ/.comm/bridge/${AG:-gpt}.json" "${1:-31000}"; }   # AG: another agent's state
 box() { ls "$PJ/.comm/inbox/$1" 2>/dev/null | grep -c json; }
 
 s1() {
@@ -852,9 +852,23 @@ node -e 'const f=process.argv[1],fs=require("fs"),s=JSON.parse(fs.readFileSync(f
 grep -qF 'read: "expert/brief.md"' "q/$CH" && grep -qF '"RETROUVE"' "q/$CH"; ok $? "found again: the path as the bus gives it, and the note in quotes"
 }
 
+lost() {
+newteam "B1: a letter to the leader that Codex dropped"; windows
+post chief leader PERDU; br leader; : > "q/$L0"; br leader; [ "$(nq $L0)" = 0 ] && [ "$(told .)" = 0 ]; ok $? "control: within the hour, nothing said"
+AG=leader age 3700000; br leader; br leader; grep -q "n'est jamais arrivée" "q/$L0" && grep -qF "de « chief », fichier \"$PJ/chief/brief.md\"" "q/$L0" && grep -q "n'autorise rien en son nom" "q/$L0" && [ "$(nq $L0)" = 1 ]; ok $? "B1: said in the leader's own conversation: who wrote, which file"
+[ "$(told .)" = 1 ] && [ "$(told "jamais arrivé dans")" = 1 ]; ok $? "B1: and the owner told, once, that it did not arrive"
+: > "q/$L0"; AG=leader age 3700000; br leader; br leader; [ "$(nq $L0)" = 0 ]; ok $? "B1: of that word lost in its turn, no word: no chain"
+}
+longturn() {
+newteam "B1: a letter behind a leader's turn of more than an hour"; windows
+ev $L0 task_started 3800; post chief leader UN; br leader; AG=leader age 3700000; br leader; br leader; [ "$(told .)" = 0 ] && [ "$(nq $L0)" = 1 ]; ok $? "B1: a turn runs: the owner hears nothing, nothing more in the conversation"
+ev $L0 turn_aborted 3700; br leader; [ "$(told "attend depuis plus d'une heure")" = 1 ] && [ "$(told "jamais arrivé")" = 0 ] && [ "$(nq $L0)" = 1 ]; ok $? "control: stopped by Esc, the letter still queued: told that it waits"
+ev $L0 task_started 120; ev $L0 task_complete 100; br leader; [ "$(told "jamais arrivé dans")" = 1 ] && grep -q "n'est jamais arrivée" "q/$L0"; ok $? "B1: lost the same day: its own reason, told and said"
+}
+
 if [ -n "$1" ]; then "$1"; exit $f; fi
 export BRIDGE START V3 V4 V42 BRIDGE_T="$T"; me=$H/$(basename -- "$0")
-all='s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 k1 k4 k4b k5 k6 k8 k9 k10 k12 k13 k13b k15 k18 k19 k20 k21 g1 g1b g2 g2b g3 g3b g3c e1 e2 r1 i1 i2 i3 i4 i5 v3 kin kring kwin kstate kcount kpiece kslow kpause s14b q1 q2 q4 q5 d1 d2 d3 d4 kname krec g3d onewin ownproc again resend noturn noturn2 nobox quote quote2 aA aB aC aD aG twoours sub sub2 link names unread t1 t2 t3 t4 t4b t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 opening opening2 twoforeign ownerfold ourlock box000 v4 v42 pause pause2 said_paths many found'
+all='s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 k1 k4 k4b k5 k6 k8 k9 k10 k12 k13 k13b k15 k18 k19 k20 k21 g1 g1b g2 g2b g3 g3b g3c e1 e2 r1 i1 i2 i3 i4 i5 v3 kin kring kwin kstate kcount kpiece kslow kpause s14b q1 q2 q4 q5 d1 d2 d3 d4 kname krec g3d onewin ownproc again resend noturn noturn2 nobox quote quote2 aA aB aC aD aG twoours sub sub2 link names unread t1 t2 t3 t4 t4b t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 opening opening2 twoforeign ownerfold ourlock box000 v4 v42 pause pause2 said_paths many found lost longturn'
 printf '%s\n' $all | xargs -P 4 -I@ sh -c 'sh "$1" @ > "$2/@.out" 2>&1; echo $? > "$2/@.exit"' sh "$me" "$T"
 for s in $all; do cat "$T/$s.out"; [ "$(cat "$T/$s.exit")" = 0 ] || f=1; done
 k=$(cat "$T"/*.out | grep -c '^  SKIP'); echo; [ $f = 0 ] && echo "ALL OK$([ "$k" = 0 ] || echo " ($k SKIPPED)")" || echo "SOME FAILED"; exit $f
