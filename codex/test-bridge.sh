@@ -724,7 +724,7 @@ newteam "team: the owner's count"; windows
 br leader --dead; br leader --dead; [ "$(told .)" = 1 ] && [ "$(told 'vient de s.arrêter')" = 1 ]; ok $? "a dead bridge: the owner told once"
 br chief --dead; br chief2 --dead; [ "$(told .)" = 2 ]; ok $? "the others' death: one reason, once more"
 node -e 'require("fs").writeFileSync(process.argv[1],JSON.stringify(["a","b","c","d"].map(k=>({k,t:Date.now()}))))' "$PJ/.comm/bridge/owner.json"; : > "$d/notified"; hold wl; post chief leader X; waited; br leader; waited; br leader; [ "$(told .)" = 1 ]; ok $? "the fifth of the day is told"
-br leader --dead; [ "$(told .)" = 1 ]; ok $? "the sixth is not, whatever its reason"
+br chief --dead; [ "$(told .)" = 1 ]; ok $? "the sixth is not"
 echo '{ broken' > cfg.broken; cp "$PJ/.comm/config.json" good.json; cp cfg.broken "$PJ/.comm/config.json"; rm "$PJ/.comm/bridge/owner.json"; br leader --dead; [ "$(told .)" = 2 ]; ok $? "a config nobody can read does not silence it"
 rm "$PJ/.comm/bridge/owner.json"; mkdir only; ln -s "$(command -v node)" only/node; r=0; env PATH="$d/only" node "$BRIDGE" --dead --root "$PJ" --agent leader || r=$?; [ $r = 0 ] && grep -q 'could not be told (notify-send: ENOENT)' "$PJ/.comm/bridge/owner.log"; ok $? "no notify-send: the log says it, nothing breaks"
 }
@@ -879,9 +879,21 @@ waited; br chief; br chief; [ "$(inl 'Deux fenêtres')" = 1 ]; ok $? "B3: ten mi
 shut side; br chief; [ "$(nq $CH)" = 1 ]; ok $? "control: one closed: given"
 }
 
+outside() {
+newteam "B4: five harmless reasons, then what stops the team"; windows
+five() { node -e 'require("fs").writeFileSync(process.argv[1],JSON.stringify(process.argv.slice(2).map(k=>({k,t:Date.now()}))))' "$PJ/.comm/bridge/owner.json" "$@"; : > "$d/notified"; }
+br leader; five noturn moving pause limit refused
+ev $L0 task_complete 200 ',"error":{"message":"usage limit reached"}'; br leader; br leader; [ "$(told 'arrêté sur une erreur')" = 1 ] && [ "$(told .)" = 1 ]; ok $? "B4: a failed turn is told though five are used, once"
+br leader --dead; br leader --dead; [ "$(told 'vient de s.arrêter')" = 1 ] && [ "$(told .)" = 2 ]; ok $? "B4: the leader's own bridge dead too, once"
+turned $L0 100; post chief leader PERDU; br leader; : > "q/$L0"; AG=leader age 3700000; br leader; br leader; [ "$(told 'jamais arrivé dans')" = 1 ] && [ "$(told .)" = 3 ]; ok $? "B4: a letter gone too, once"
+echo '{ broken' > "$PJ/.comm/bridge/leader.json"; br leader; br leader; [ "$(told 'perdu le fil')" = 1 ] && [ "$(told .)" = 4 ]; ok $? "B4: a lost state too"
+shut wl; post chief leader X; br leader; waited; br leader; [ "$(told 'fermée')" = 0 ] && [ "$(told .)" = 4 ]; ok $? "control: a sixth harmless one is not"
+five noturn moving pause limit failed dead-leader gone state; br leader; waited; br leader; [ "$(told 'fermée')" = 1 ]; ok $? "B4: those outside do not count in the five: a fifth harmless one is told"
+}
+
 if [ -n "$1" ]; then "$1"; exit $f; fi
 export BRIDGE START V3 V4 V42 BRIDGE_T="$T"; me=$H/$(basename -- "$0")
-all='s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 k1 k4 k4b k5 k6 k8 k9 k10 k12 k13 k13b k15 k18 k19 k20 k21 g1 g1b g2 g2b g3 g3b g3c e1 e2 r1 i1 i2 i3 i4 i5 v3 kin kring kwin kstate kcount kpiece kslow kpause s14b q1 q2 q4 q5 d1 d2 d3 d4 kname krec g3d onewin ownproc again resend noturn noturn2 nobox quote quote2 aA aB aC aD aG twoours sub sub2 link names unread t1 t2 t3 t4 t4b t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 opening opening2 twoforeign ownerfold ourlock box000 v4 v42 pause pause2 said_paths many found lost longturn twin twin2'
+all='s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 k1 k4 k4b k5 k6 k8 k9 k10 k12 k13 k13b k15 k18 k19 k20 k21 g1 g1b g2 g2b g3 g3b g3c e1 e2 r1 i1 i2 i3 i4 i5 v3 kin kring kwin kstate kcount kpiece kslow kpause s14b q1 q2 q4 q5 d1 d2 d3 d4 kname krec g3d onewin ownproc again resend noturn noturn2 nobox quote quote2 aA aB aC aD aG twoours sub sub2 link names unread t1 t2 t3 t4 t4b t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 opening opening2 twoforeign ownerfold ourlock box000 v4 v42 pause pause2 said_paths many found lost longturn twin twin2 outside'
 printf '%s\n' $all | xargs -P 4 -I@ sh -c 'sh "$1" @ > "$2/@.out" 2>&1; echo $? > "$2/@.exit"' sh "$me" "$T"
 for s in $all; do cat "$T/$s.out"; [ "$(cat "$T/$s.exit")" = 0 ] || f=1; done
 k=$(cat "$T"/*.out | grep -c '^  SKIP'); echo; [ $f = 0 ] && echo "ALL OK$([ "$k" = 0 ] || echo " ($k SKIPPED)")" || echo "SOME FAILED"; exit $f

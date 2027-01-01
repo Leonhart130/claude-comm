@@ -38,7 +38,9 @@
  * A letter to a LEADER that its conversation never had (`gone`) is put in words there, once: who wrote, which file. One still in the queue is
  *   `unseen`; of either the owner hears nothing while a turn runs.
  * What stays stuck is TOLD (notice): an agent's bridge tells the leader, by the bus; the leader's own tells the OWNER, by a desktop notice in
- *   French (notify-send), once a day for each reason, five a day in all (.comm/bridge/owner.json). Every step: <project>/.comm/bridge/<agent>.log.
+ *   French (notify-send), once a day for each reason, five a day in all (.comm/bridge/owner.json); a failed turn, the leader's own bridge
+ *   dead, a letter `gone` and a lost `state` stand outside the five, so that no harmless reason silences them. Every step:
+ *   <project>/.comm/bridge/<agent>.log.
  * MAX_HOUR and MAX_DAY messages each way (two agents that answer each other would use up both plans): over it mail waits, told once a day.
  * 🔴 NOTHING CODEX CAN WRITE IS EVER RUN, OR READ AS THE PROJECT: the bus comes from --bus (the installed copy, beside this file) and is
  *   called from the project's root, never from the agent's folder, where a .comm/config.json made by Codex would pass for the project's. The command
@@ -98,6 +100,8 @@ const print = (s) => `${s.mtimeMs}:${s.size}`
 
 // ── the owner: a desktop notice, in French, for somebody who is no programmer. Nobody else can read what the leader's bridge cannot say.
 const OWNER_DAY = 5, OWNER = join(KEEP, "owner.json"), ownerTried = new Map()
+// B4: what stops the team or loses a letter is outside the five a day, and still said once a day each
+const OUTSIDE = new Set(["failed", "dead-leader", "gone", "state"])
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 /** One at a time on the count: every bridge of a project can die at once. A lock older than 30 s was left by a kill. */
 function alone(f) {
@@ -107,13 +111,13 @@ function alone(f) {
 	}
 	try { return f() } finally { try { rmdirSync(l) } catch {} }
 }
-/** Told once a day for each `reason`, OWNER_DAY a day for all of them together. notify-send absent or failing: the log says it. */
+/** Told once a day for each `reason`, OWNER_DAY a day for all of them together (OUTSIDE apart). notify-send absent or failing: the log says it. */
 function owner(reason, text) {
 	if (now() - (ownerTried.get(reason) ?? -DAY) < STUCK) return
 	return alone(() => {
 		let told = []
 		try { told = readJson(OWNER).filter((o) => age(o.t) < DAY) } catch {}
-		if (told.some((o) => o.k === reason) || told.length >= OWNER_DAY) return ownerTried.set(reason, now()), say(`  (the owner has been told enough today, not again: ${reason})`)
+		if (told.some((o) => o.k === reason) || (!OUTSIDE.has(reason) && told.filter((o) => !OUTSIDE.has(o.k)).length >= OWNER_DAY)) return ownerTried.set(reason, now()), say(`  (the owner has been told enough today, not again: ${reason})`)
 		const r = spawnSync("notify-send", ["-u", "critical", "-a", "Claude Toolbox", "--", `Codex · ${plain(basename(ROOT), 60)}`, plain(text, 400).replace(/[<>&]/g, " ")], { encoding: "utf8", timeout: 10_000, env: { ...process.env, LC_ALL: "C.UTF-8" } })
 		if (r.status !== 0) { ownerTried.set(reason, now()); return say(`✗ the owner could not be told (notify-send: ${plain(r.error?.code || r.stderr || `exit ${r.status}`, 120)}): ${plain(text, 300)}`) }
 		writeFileSync(`${OWNER}.tmp`, JSON.stringify([...told, { k: reason, t: now() }])); renameSync(`${OWNER}.tmp`, OWNER)
