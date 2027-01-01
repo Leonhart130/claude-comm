@@ -346,7 +346,7 @@ require("module").syncBuiltinESMExports()
 P
 swapped() { echo '# a' > "$O/a.md"; SWAP="$O/.x" NODE_OPTIONS="--require $d/pre.cjs" timeout 5 node "$BRIDGE" --bus "$PJ/.comm/bin" --root "$PJ" --agent gpt --home "$d/ch" --codex "$d/bin/codex" --settle-ms 0 --once; }
 mkfifo "$O/.x"; swapped; r=$?; [ $r = 0 ]; ok $? "S1: a fifo: the bridge does not wait on it (exit $r)"
-[ "$(sent 'a.md"')" = 0 ] && [ "$(inl '« a.md »')" = 1 ]; ok $? "S1: a fifo is not carried, the leader is told"
+[ "$(sent 'a.md"')" = 0 ] && [ "$(inl '« a.md »')" = 1 ] && grep -q 'not carried: not a plain file' "$L"; ok $? "S1: a fifo is not carried, the leader is told"
 rm -f "${O:?}/a.md"; printf '# SECRET\n' > "$d/secret.md"; ln -s "$d/secret.md" "$O/.x"; swapped; [ "$(inl SECRET)" = 0 ] && [ "$(sent 'a.md"')" = 0 ]; ok $? "S1: a link: the file outside is not read"
 }
 q2() {
@@ -357,7 +357,7 @@ mail un; echo '{ broken' > "$PJ/.comm/config.json"; lock $A; win; sleep 1.5
 [ "$(nq $A)" = 0 ] && [ "$(box gpt)" = 1 ] && ! ls "$PJ/.comm" | grep -q '^unread'; ok $? "S2: nothing taken, the bus has not spent its warning"
 [ "$(grep -c 'config cannot be read' "$L")" = 1 ]; ok $? "S2: one line in the log"
 printf '{"hook_event_name":"Stop","session_id":"x","cwd":"%s"}' "$PJ" | node "$PJ/.comm/bin/comm.mjs" hook stop --agent-root "$PJ" | grep -q 'cannot be used'; ok $? "S2: the leader's own stop still says it"
-printf '{"leader":"leader","agents":{"leader":".","gpt":"gpt","x":5}}' > "$PJ/.comm/config.json"; sleep 1; [ "$(nq $A)" = 0 ] && [ "$(box gpt)" = 1 ]; ok $? "S2: a folder that is no string: nothing taken either"
+printf '{"leader":"leader","agents":{"leader":".","gpt":"gpt","x":5}}' > "$PJ/.comm/config.json"; sleep 1; [ "$(nq $A)" = 0 ] && [ "$(box gpt)" = 1 ] && grep -q 'config cannot be read: no usable "agents"' "$L"; ok $? "S2: a folder that is no string: nothing taken either"
 cp good.json "$PJ/.comm/config.json"; sleep 1; [ "$(nq $A)" = 1 ]; ok $? "control: mended, the letter goes"
 }
 q4() {
