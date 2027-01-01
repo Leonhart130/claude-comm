@@ -137,7 +137,7 @@ const SCENARIOS = [
 
 const CONTROLS = [
 	{ name: "swaps one word of the listing", body: '"$REAL" "$@" > "$0.out"; code=$?; sed "s/ startup / resume /" "$0.out"; exit $code', scenario: "one live entry", red: /stdout/ },
-	{ name: "leaves a file undone", body: '"$REAL" "$@"; code=$?; rm -f .run/claude-comm/sessions/*.json; exit $code', scenario: "one live entry", red: /only Node/ },
+	{ name: "leaves a file undone", body: '"$REAL" "$@"; code=$?; rm -f .run/claude-comm/sessions/*.json; exit $code', scenario: "one live entry", red: /only Node|the program's run changed it/ },
 	{ name: "answers one probe wrong", body: '"$REAL" "$@" | sed "s/alive/gone/"', scenario: "the state of a process", red: /stdout/ },
 ]
 
@@ -157,4 +157,4 @@ function mixed(rnd) {
 // an entry is written as `<pid>.json.tmp-<its writer's pid>`, and Node's writer and the program are two processes
 const smooth = (t) => t.replace(/(\.json\.tmp-)\d{4,}/g, "$1<writer>")
 
-export const tool = { word: "registry", script: "session-registry.mjs", smooth, coverControl: "witness, its own file torn", scenarios: SCENARIOS, controls: CONTROLS, mixed }
+export const tool = { word: "registry", script: "session-registry.mjs", reads: () => true, smooth, coverControl: "witness, its own file torn", scenarios: SCENARIOS, controls: CONTROLS, mixed }

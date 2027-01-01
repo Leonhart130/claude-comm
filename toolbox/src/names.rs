@@ -11,6 +11,8 @@ macro_rules! bus_name {
 pub const TAG: &str = concat!("[", bus_name!(), "]");
 /// How a session declares which agent it is.
 pub const AGENT_VAR: &str = "CLAUDE_COMM_AGENT";
+/// What the launcher's own variables start with.
+pub const VAR_PREFIX: &str = "CLAUDE_COMM_";
 /// Another folder for what lives with this boot (the session registry): the checks' own.
 pub const RUNTIME_VAR: &str = "CLAUDE_COMM_RUNTIME";
 /// Another folder of transcripts than the host's: the checks' own.
@@ -21,3 +23,9 @@ pub const CHUNK_VAR: &str = "CLAUDE_COMM_LEAK_CHUNK_BYTES";
 pub const WORDS_FILE: [&str; 3] = [".config", bus_name!(), "private-words"];
 /// The first line of the help, before the name of the agent program.
 pub const TITLE: &str = concat!(bus_name!(), " — hub-and-spoke message bus for ");
+/// The toolbox's own name, in the sentences that say which version runs.
+macro_rules! toolbox_name {
+    () => {
+        "Claude Toolbox"
+    };
+}

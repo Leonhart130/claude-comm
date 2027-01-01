@@ -35,6 +35,14 @@ fn main() {
             }
             toolbox::comm::run(args.get(1..).unwrap_or_default(), &mut out)
         }
+        "config" => toolbox::rules::run(args.get(1..).unwrap_or_default(), &mut out),
+        "hook" => {
+            // as above; a hook says what it says as it goes, and ends here
+            std::panic::set_hook(Box::new(|_| std::process::exit(0)));
+            std::process::exit(toolbox::hook::run(args.get(1..).unwrap_or_default()));
+        }
+        "usage" => toolbox::usage::run(args.get(1..).unwrap_or_default(), &mut out),
+        "relay-due" => toolbox::relay_due::run(args.get(1..).unwrap_or_default(), &mut out),
         "registry" => toolbox::registry::run(&mut out),
         "context" => toolbox::context::run(args.get(1..).unwrap_or_default(), &mut out),
         "leak-check" => {
@@ -50,11 +58,14 @@ fn main() {
             std::panic::set_hook(Box::new(|_| std::process::exit(0)));
             toolbox::cd_guard::run(&mut out)
         }
+        "relay-guard" => toolbox::guard::run(args.get(1..).unwrap_or_default(), &mut out),
+        "team" => toolbox::team::run(args.get(1..).unwrap_or_default(), &mut out),
         _ => {
-            out.error(&text::j("usage: toolbox comm <verb> [arguments] | toolbox registry | toolbox --print"));
+            out.error(&text::j("usage: toolbox comm <verb> [arguments] | toolbox hook <event> <stub> | toolbox usage [--json] | toolbox relay-due <agent> <transcript> | toolbox config [--file <path>] | toolbox registry | toolbox relay-guard [--agent <name>] | toolbox team [--board | --withdraw <agent>] | toolbox context [--sessions | --hook | --transcript <path> | --pid <pid>] | toolbox cd-guard | toolbox leak-check <mode> | toolbox --print"));
             2
         }
     };
-    out.flush();
-    std::process::exit(code);
+    // an answer cut short is no success; a hook has said its own and exits 0 whatever happens
+    let cut = !out.flush() && code == 0 && word(1) != "hook" && word(0) != "cd-guard";
+    std::process::exit(if cut { 1 } else { code });
 }

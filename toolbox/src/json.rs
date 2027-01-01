@@ -76,7 +76,7 @@ impl Obj {
             match at.get(&k).and_then(|&i| kept.get_mut(i)) {
                 Some(slot) => slot.1 = v,
                 None => {
-                    at.insert(k.clone(), kept.len());
+                    at.insert(k.clone(), kept.len());  // no panic: a map's insert takes a key, not a place
                     kept.push((k, v));
                 }
             }
@@ -122,7 +122,7 @@ impl Obj {
             None => None,
         };
         match place {
-            Some(i) if i <= self.0.len() => self.0.insert(i, (k, v)),
+            Some(i) if i <= self.0.len() => self.0.insert(i, (k, v)),  // no panic: the guard on this line holds i <= len
             _ => self.0.push((k, v)),
         }
     }
@@ -259,14 +259,44 @@ enum Open {
     Obj(Vec<(Js, Value)>, Js),
 }
 
+/// Where a text stops being JSON, counted as V8 counts: a line ends at \n, \r or the pair, a column in UTF-16 units.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Place {
+    pub line: usize,
+    pub column: usize,
+}
+
+fn place(before: &str) -> Place {
+    let (mut at, mut after_return) = (Place { line: 1, column: 1 }, false);
+    for c in before.chars() {
+        match c {
+            '\n' if after_return => {}
+            '\n' | '\r' => at = Place { line: at.line + 1, column: 1 },
+            _ => at.column += c.len_utf16(),
+        }
+        after_return = c == '\r';
+    }
+    at
+}
+
 /// `JSON.parse` of the text a file or a pipe gave (bytes that are no UTF-8 are already U+FFFD, as Node reads them).
 /// None: it throws.
 pub fn parse(bytes: &[u8]) -> Option<Value> {
+    parse_or_where(bytes).ok()
+}
+
+/// `parse`, and where it stopped: V8's position, the first byte no JSON can go on with, else the end.
+pub fn parse_or_where(bytes: &[u8]) -> Result<Value, Place> {
     let s = String::from_utf8_lossy(bytes);
     let mut p = Reader { s: s.as_bytes(), i: 0 };
-    let v = p.document()?;
-    p.space();
-    (p.i == p.s.len()).then_some(v)
+    let v = p.document();
+    if v.is_some() {
+        p.space();
+    }
+    match v {
+        Some(v) if p.i == p.s.len() => Ok(v),
+        _ => Err(place(s.get(..p.i).unwrap_or(&s))),
+    }
 }
 
 struct Reader<'a> {
@@ -368,12 +398,9 @@ impl Reader<'_> {
             }
         }
     }
+    /// `true`, `false`, `null`: it stops at the first unit that differs.
     fn word(&mut self, w: &[u8], v: Value) -> Option<Value> {
-        if !self.s.get(self.i..)?.starts_with(w) {
-            return None;
-        }
-        self.i += w.len();
-        Some(v)
+        w.iter().all(|&c| self.eat(c)).then_some(v)
     }
     fn digits(&mut self) -> usize {
         let from = self.i;
@@ -400,13 +427,15 @@ impl Reader<'_> {
         let t = std::str::from_utf8(self.s.get(from..self.i)?).ok()?;
         Some(Value::Num(t.parse().ok()?))
     }
+    /// The four digits of `\u`: it stops at the first that is none.
     fn hex4(&mut self) -> Option<u16> {
-        let h = self.s.get(self.i..self.i + 4)?;
-        if !h.iter().all(u8::is_ascii_hexdigit) {
-            return None;
+        let mut unit = 0u16;
+        for _ in 0..4 {
+            let digit = char::from(self.peek()?).to_digit(16)?;
+            unit = unit * 16 + u16::try_from(digit).ok()?;
+            self.i += 1;
         }
-        self.i += 4;
-        u16::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok()
+        Some(unit)
     }
     fn string(&mut self) -> Option<Js> {
         self.i += 1; // the quote
@@ -435,7 +464,11 @@ impl Reader<'_> {
                         b'r' => 13,
                         b't' => 9,
                         b'u' => self.hex4()?,
-                        _ => return None,
+                        _ => {
+                            // it stops at the unit that is no escape, not after it
+                            self.i -= 1;
+                            return None;
+                        }
                     });
                     from = self.i;
                 }

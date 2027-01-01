@@ -47,7 +47,24 @@ impl Turn {
     }
 }
 
-/// What the bus reads in what a hook receives.
+/// One window of the plan's use: how much, in percent, and when it empties (seconds), when that is said.
+#[derive(Debug, Clone, Copy)]
+pub struct Window {
+    pub pct: f64,
+    pub resets_at: Option<f64>,
+}
+
+/// F6. What a status bar's input says of the plan's use.
+pub struct Plan<'a> {
+    /// the short window, the long one
+    pub windows: [Option<Window>; 2],
+    /// the id of the session it is about, whatever the input holds there
+    pub session: Option<&'a Value>,
+    /// when the last request behind the figures was made, in ms, and when that is not known why
+    pub asked: (Option<f64>, Option<Js>),
+}
+
+/// What the hooks and the bus read in what a hook receives.
 #[derive(Debug, Clone, Copy)]
 pub enum Field {
     /// the session's folder
@@ -56,6 +73,13 @@ pub enum Field {
     Continuing,
     /// what tells one conversation from another
     Transcript,
+    /// set when the call is a sub-agent's, not the session's own
+    SubAgent,
+    SessionId,
+    /// why a session started
+    Source,
+    /// the event's own name, said back in an answer
+    EventName,
 }
 
 /// F5. What one line of a session's transcript says.
@@ -77,6 +101,10 @@ pub struct Words {
     pub shell: &'static str,
     /// its command that empties a conversation
     pub fresh: &'static str,
+    /// whose plan the usage figures are
+    pub plan: &'static str,
+    /// what it does with a start's answer that is too long
+    pub overflow: &'static str,
 }
 
 /// A live session, as its host tells it. One process is not one session: it is named by an id of its host's.
@@ -111,8 +139,25 @@ pub trait Host: Sync {
     fn shell_call<'a>(&self, payload: &'a Value) -> Result<Option<&'a Js>, Fail>;
     /// F11. What the before-a-tool hook writes to refuse the call. None: it cannot be written.
     fn refuse(&self, reason: &[u16]) -> Option<Js>;
+    /// F11. What the after-a-tool hook writes to be read: `event` is what the input called itself. None: it cannot be written.
+    fn advise(&self, event: Option<&Value>, said: &[u16]) -> Option<Js>;
+    /// F11. The longest answer a start may give, in UTF-16 units, before its host hands the model a piece of it.
+    fn start_max(&self) -> usize;
+    /// F5. How full the session of this transcript is: the figure of the model's last call, read from the tail of the file.
+    /// A value as its file gives it (JavaScript's `+` of what is there); None when no call says.
+    fn context(&self, transcript: &[u16], tail: f64) -> Option<Value>;
+    /// F6. The plan's use in a status bar's input; None when it says none.
+    fn plan<'a>(&self, input: &'a Value) -> Option<Plan<'a>>;
+    /// F10. Whether a status command, as the host's settings hold one, is ours. Err where JavaScript throws.
+    fn ours_status(&self, setting: Option<&Value>) -> Result<bool, Fail>;
+    /// F10. Whether the agent at this folder has a session that writes a reading of the plan.
+    fn feeds(&self, agent_root: &[u16]) -> Result<bool, Fail>;
+    /// F10. Why it has none, in words.
+    fn unfed(&self, agent_root: &[u16]) -> Js;
     /// whether a process is one of its sessions, by the base name of its `argv[0]`
     fn is_session(&self, name: &[u16]) -> bool;
+    /// F3. What the session of this process is doing, by the record its environment points to.
+    fn turn(&self, pid: &str, env: &[Js]) -> Turn;
 }
 
 /// Every host of this program. A released build holds one: the stand-in is not even compiled into it
@@ -131,19 +176,33 @@ pub fn is_session(name: &[u16]) -> bool {
     all().iter().any(|h| h.is_session(name))
 }
 
-/// The programs a config may name for an agent. A name is not a host: only the first has one behind it.
-pub const PROGRAMS: [&str; 2] = ["claude", "codex"];
+/// What the session of one process is doing, asked of the host whose it is (the first when no name says).
+pub fn turn_of_pid(pid: &str) -> Turn {
+    let env = crate::procs::environ(pid).unwrap_or_default();
+    let line = crate::procs::cmdline(pid).unwrap_or_default();
+    let name = text::j(line.split('\0').next().unwrap_or("").rsplit('/').next().unwrap_or(""));
+    let host = all().iter().copied().find(|h| h.is_session(&name)).unwrap_or(&claude::Claude);
+    host.turn(pid, &env)
+}
+
+/// The host the words of a sentence are, when no session and no hook says: the first.
+pub fn first() -> &'static dyn Host {
+    &claude::Claude
+}
+
 /// An agent's program when the config says none.
 pub const DEFAULT_PROGRAM: &str = "claude";
+/// The other one a config may name: no host is behind it yet.
+pub const OTHER_PROGRAM: &str = "codex";
+/// The programs a config may name for an agent. A name is not a host: only the first has one behind it.
+pub const PROGRAMS: [&str; 2] = [DEFAULT_PROGRAM, OTHER_PROGRAM];
+
+/// The words of a launch, which only the first host has: nothing opens another's session yet.
+pub use claude::{is_model, settings_file, EFFORTS, OWN_ARGS, PROJECT_FILE, WIDENS};
 
 /// Where the first host keeps its own record of each live session, under a home folder.
 pub fn record_dir(home: &[u16]) -> Js {
     claude::record_dir(home)
-}
-
-/// The host of what no session and no hook decides.
-pub fn first() -> &'static dyn Host {
-    &claude::Claude
 }
 
 /// The folder of the first host's transcripts of the sessions started in `cwd`; `named` stands for the host's own when it

@@ -72,7 +72,7 @@ impl Sort<'_> {
                 }
             }
             if let Some(run) = self.a.get_mut(left..at + 1) {
-                run.rotate_right(1);
+                run.rotate_right(1); // no panic: left <= at, so the slice holds one at least
             }
         }
     }
@@ -176,7 +176,7 @@ impl Sort<'_> {
             *run = (a, na + nb);
         }
         if i + 1 < self.runs.len() {
-            self.runs.remove(i + 1);
+            self.runs.remove(i + 1); // no panic: the line above
         }
         // what of the first run is already in place, and what of the second
         let k = self.gallop_right(&self.a, get(&self.a, b), a, na, 0);
@@ -459,7 +459,7 @@ pub fn order(n: usize, less: &dyn Fn(usize, usize) -> bool) -> Vec<usize> {
         let mut length = s.run_length(low, low + left);
         if length < min_run {
             let forced = min_run.min(left);
-            s.insert(low, low + length, low + forced);
+            s.insert(low, low + length, low + forced); // no panic: the sort's own insertion, which asks by `get`
             length = forced;
         }
         s.runs.push((low, length));

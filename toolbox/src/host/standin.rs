@@ -3,7 +3,7 @@
 //! folder and assumes nothing. Compiled only with `--features standin-host`; test/port-agree.mjs writes its expected
 //! answers by hand.
 
-use super::{Field, Found, Host, Line, Turn, Words};
+use super::{Field, Found, Host, Line, Plan, Turn, Window, Words};
 use crate::json::Value;
 use crate::text::{self, Js};
 use crate::{files, paths, procs, Fail};
@@ -11,7 +11,26 @@ use crate::{files, paths, procs, Fail};
 pub struct Standin;
 
 const NAME: &str = "gizmo-agent";
-const WORDS: Words = Words { command: "gizmo", product: "Gizmo", shell: "Shell", fresh: "/reset" };
+const WORDS: Words = Words {
+    command: "gizmo",
+    product: "Gizmo",
+    shell: "Shell",
+    fresh: "/reset",
+    plan: "Gizmo",
+    overflow: "Gizmo reads the first 3 000 characters of a start",
+};
+
+/// `<agent>/.gizmo/bar`: its status bar is ours.
+fn bar(agent_root: &[u16]) -> Js {
+    paths::join(&[agent_root, &text::j(".gizmo"), &text::j("bar")])
+}
+
+/// `{"spent":{"five":[pct, resets_at], "week":[pct, resets_at]}}`
+fn window(v: Option<&Value>) -> Option<Window> {
+    let Some(Value::Arr(a)) = v else { return None };
+    let number = |i: usize| a.0.get(i).and_then(Value::number);
+    Some(Window { pct: number(0)?, resets_at: number(1) })
+}
 
 /// Its hooks say who they are: a `gizmo` key in what they hand over.
 pub fn calls(payload: &Value) -> bool {
@@ -98,7 +117,43 @@ impl Host for Standin {
             Field::Folder => "dir",
             Field::Continuing => "again",
             Field::Transcript => "thread",
+            Field::SubAgent => "helper",
+            Field::SessionId => "sid",
+            Field::Source => "cause",
+            Field::EventName => "event",
         }
+    }
+    fn advise(&self, event: Option<&Value>, said: &[u16]) -> Option<Js> {
+        let name = event.and_then(Value::str).cloned().unwrap_or_else(|| text::j("tool"));
+        Some(cat!["NOTE ", name, "\n", said, "\n"])
+    }
+    fn start_max(&self) -> usize {
+        3000
+    }
+    /// Lines of `ctx <n>`: the last one.
+    fn context(&self, transcript: &[u16], _tail: f64) -> Option<Value> {
+        let all = files::read_text(transcript).ok()?;
+        let last = text::split(&all, '\n').filter_map(|l| l.strip_prefix(text::j("ctx ").as_slice())).last()?;
+        Some(Value::Num(text::to_number(last)))
+    }
+    fn plan<'a>(&self, input: &'a Value) -> Option<Plan<'a>> {
+        let spent = input.at("spent")?;
+        let windows = [window(spent.at("five")), window(spent.at("week"))];
+        if windows.iter().all(Option::is_none) {
+            return None;
+        }
+        let asked = input.at("asked_at").and_then(Value::number);
+        let why = asked.is_none().then(|| text::j("no asked_at in its input"));
+        Some(Plan { windows, session: input.at("sid"), asked: (asked, why) })
+    }
+    fn ours_status(&self, setting: Option<&Value>) -> Result<bool, Fail> {
+        Ok(setting.is_some_and(Value::truthy))
+    }
+    fn feeds(&self, agent_root: &[u16]) -> Result<bool, Fail> {
+        Ok(files::exists(&bar(agent_root)))
+    }
+    fn unfed(&self, agent_root: &[u16]) -> Js {
+        cat!["no bar of Gizmo's in ", bar(agent_root)]
     }
     fn hold(&self, reason: &[u16]) -> Option<Js> {
         Some(cat!["HOLD\n", reason, "\n"])
@@ -127,5 +182,8 @@ impl Host for Standin {
     }
     fn is_session(&self, name: &[u16]) -> bool {
         text::eq(name, NAME)
+    }
+    fn turn(&self, pid: &str, env: &[Js]) -> Turn {
+        turn(pid, env)
     }
 }
