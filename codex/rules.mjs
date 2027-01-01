@@ -85,6 +85,7 @@ function text(projects) {
 	if (withBus.length) out.push(
 		rule(["sh", copies("open.sh"), withBus], "Opens a roster Codex agent of a listed project, minimized. Arguments: the agent's name and first words; both are judged by the program (caller, roster, folder, consent, six windows), the words are marked as not the owner's."),
 		rule(["sh", copies("close.sh"), withBus], "Closes a window that open.sh opened. Arguments: the agent's name; refused unless the caller is the leader or the opener, at rest, with no letter waiting."),
+		rule(["sh", copies("leader-window.sh"), withBus], "Says in one line whether a leader's window is open on a listed project. Arguments: nothing more is read. It changes nothing."),
 	)
 	return `${out.join("\n")}\n`
 }

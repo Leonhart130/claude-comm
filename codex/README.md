@@ -26,6 +26,7 @@ git repository. Nobody answers for you; `open.sh` refuses and gives the command.
 | you | `leader` · `leader <name>` · `leader .` | the Codex that leads, in this terminal; the bridges start. `leader --reprendre`: the same conversation again |
 | leader, chief | `sh <current>/open.sh <project> <agent> ["first words"]` | the agent's window, minimized, never taking the keyboard |
 | leader, or who opened | `sh <current>/close.sh <project> <agent>` | closed, if at rest and no letter waits |
+| a Codex that would lead | `sh <current>/leader-window.sh <project>` | one line: `AUCUNE`, `OUVERTE : conversation …, depuis …`, or `INCONNU` (never read it as "nobody") |
 | any agent | `node <current>/bus/comm.mjs send <agent> --ref <file> --note "..."` | a letter (`inbox`, `sent`, `log`, `who`, `whoami` too; `claim.mjs take\|release\|list`) |
 
 `<current>` is the full path `/home/<you>/.local/share/claude-toolbox/codex/current`, `<project>` the project's full path. A
@@ -68,7 +69,7 @@ every window is closed.
 - `comm.mjs`: a window signs with its own name; the project is that of the folder it runs the command in, which it chooses: it
   can write under the same name in another project's bus. `--from` is the leader's only. `inbox` can move an unreadable letter aside.
 - `claim.mjs`: writes a small file under `.comm/claims/` of any folder given with `--root`; `--force` takes another's claim.
-- `open.sh`, `close.sh`: the project is fixed in the rule; the program judges the rest.
+- `open.sh`, `close.sh`: the project is fixed in the rule; the program judges the rest. `leader-window.sh`: reads only.
 - `node` and `sh` are pinned to their real paths: a file of that name written by a window stays in the sandbox.
 
 Rules of your own in `~/.codex/rules/` add to these. One that allows a program without its full path also allows any file of

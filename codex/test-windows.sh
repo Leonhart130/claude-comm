@@ -1,5 +1,5 @@
 #!/bin/sh
-# sh test-windows.sh [open] [profile] [guards] [close] [leader] [rules] [bench]     no section = all but bench
+# sh test-windows.sh [open] [profile] [guards] [close] [window] [leader] [rules] [bench]     no section = all but bench
 # A false `codex` and a false `kitten` first on PATH, a home, a runtime folder and projects of their own: no window, no real Codex,
 # nothing of the machine's user read or written. Each section is a few seconds. `bench` needs the real Codex of a bench:
 #   CODEX_BENCH=<folder of bin/codex 0.180.0> MODEL_KIT=<folder of model.mjs> BENCH_BASE=<a folder outside /tmp> sh test-windows.sh bench
@@ -194,6 +194,28 @@ section_profile() {
 	rm -f "$file"
 }
 
+section_window() {
+	project w git
+	W="sh $T/code/leader-window.sh"
+	has "no window: none" "$(run $W "$P")" "AUCUNE :"
+	by_hand "$P/chief/expert"
+	has "  an agent's window is not a leader's" "$(run $W "$P")" "AUCUNE :"
+	for p in $HANDS; do kill "$p" 2>/dev/null; done; forget
+	by_hand "$P"
+	id=$(basename "$(ls "$T"/codex-home/sessions/rollout-x-*.jsonl)" .jsonl); id=${id#rollout-x-}
+	r=$(run $W "$P")
+	has "one open: its conversation" "$r" "OUVERTE : conversation $id, depuis le $(date +%Y-%m-%d) à "
+	hasnt "  not said the asker's, who is a person" "$r" "la vôtre"
+	is "  one line" "$(echo "$r" | wc -l)" 1
+	has "  asked from that window: it is the asker's" "$(run env CODEX_THREAD_ID="$id" $W "$P")" ", la vôtre"
+	r=$(run env CODEX_THREAD_ID=unseen $W "$P"); code=$?
+	has "an asker that cannot see itself: cannot tell" "$r" "INCONNU :"
+	hasnt "  never none" "$r" "AUCUNE"
+	is "  and its exit says so" "$code" 4
+	for p in $HANDS; do kill "$p" 2>/dev/null; done; forget
+	has "a folder that is not there: cannot tell" "$(run $W "$T/home/Dev/nothing")" "INCONNU :"
+}
+
 section_guards() {
 	project g git
 	by_hand "$P/chief/expert"
@@ -362,6 +384,8 @@ exit 0"
 	is "judged: the bus by the copy's own path, as a letter says it" "$(judge node $copy/bus/comm.mjs send x)" allow
 	for v in take release list; do is "judged: claim $v" "$(judge node $c/bus/claim.mjs $v x)" allow; done
 	is "judged: open" "$(judge sh $c/open.sh "$P" expert words)" allow
+	is "judged: leader-window" "$(judge sh $c/leader-window.sh "$P")" allow
+	is "judged: leader-window of another folder" "$(judge sh $c/leader-window.sh "$T/home")" none
 	is "judged: close" "$(judge sh $c/close.sh "$P" expert)" allow
 	for v in dismiss init hook; do is "judged: bus $v" "$(judge node $c/bus/comm.mjs $v)" none; done
 	is "judged: the project's own bus" "$(judge node "$P/.comm/bin/comm.mjs" send x)" none
@@ -432,10 +456,10 @@ section_bench() {
 	rm -rf "$B"
 }
 
-sections=${*:-open profile guards close leader rules}
+sections=${*:-open profile guards close window leader rules}
 for s in $sections; do
 	: > "$T/codex-home/config.toml"; rm -rf "$T/home/Dev"/*
-	case $s in open | profile | guards | close | leader | rules | bench) section_$s; forget ;; *) fail "no section $s" ;; esac
+	case $s in open | profile | guards | close | window | leader | rules | bench) section_$s; forget ;; *) fail "no section $s" ;; esac
 done
 printf '%s ok, %s failed (%s)\n' "$ok" "$bad" "$sections"
 [ "$bad" = 0 ]

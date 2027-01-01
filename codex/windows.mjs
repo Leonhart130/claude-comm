@@ -4,6 +4,7 @@
  *   node windows.mjs leader [--reprendre] [project]      the Codex that leads, in THIS terminal
  *   node windows.mjs open <project> <agent> ["words"]    an agent's window, minimized   (open.sh holds the lock)
  *   node windows.mjs close <project> <agent>             closes what `open` opened      (close.sh holds the lock)
+ *   node windows.mjs window <project>                    one line: is a leader's window open on it   (leader-window.sh)
  * Run outside Codex's sandbox through an allow rule: every argument is an agent's to choose, and is judged here.
  * A missing proof leaves things as they are. What a person reads is French.
  */
@@ -44,6 +45,7 @@ const bootMs = () => Number(/^btime (\d+)/m.exec(readFileSync("/proc/stat", "utf
 /** Every Codex that holds a terminal, so a window: never a service, never a `codex queue` of a bridge. */
 function codexWindows() {
 	const out = []
+	out.unread = 0
 	for (const pid of readdirSync("/proc").filter((p) => /^\d+$/.test(p))) {
 		try {
 			if (readFileSync(`/proc/${pid}/comm`, "utf8") !== "codex\n") continue
@@ -53,7 +55,7 @@ function codexWindows() {
 			if (argv.some((a) => ["app-server", "exec-server", "queue", "login", "exec", "execpolicy", "mcp-server"].includes(a))) continue
 			const major = (tty >> 8) & 0xfff, minor = tty & 0xff
 			out.push({ pid: Number(pid), cwd: readlinkSync(`/proc/${pid}/cwd`), tty: major >= 136 && major <= 143 ? `pts/${(major - 136) * 256 + minor}` : "un terminal", since: bootMs() + Number(s[19]) * 10 })
-		} catch {}
+		} catch { if (existsSync(`/proc/${pid}/comm`)) try { if (readFileSync(`/proc/${pid}/comm`, "utf8") === "codex\n") out.unread++ } catch {} }
 	}
 	return out
 }
@@ -501,13 +503,39 @@ async function leader(args) {
 	process.exitCode = code
 }
 
+// ---- is a leader's window open
+const day = (t) => { const d = new Date(t); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} à ${hm(t)}` }
+const homeOf = (pid) => { try { return readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").find((v) => v.startsWith("CODEX_HOME="))?.slice(11) || CODEX_HOME } catch { return CODEX_HOME } }
+const unsure = (why) => { say(`INCONNU : ${why}. Ne concluez pas qu'aucune fenêtre de leader n'est ouverte.`); process.exitCode = 4 }
+/** One line, for a Codex that asks before it takes a leader's place. Only outside a sandbox: inside one the other programs are hidden. */
+function window_(project) {
+	const folder = real(projectPath(project))
+	if (!folder) return unsure(`je ne trouve pas le dossier ${clean(projectPath(project))}`)
+	const bus = findRoot(folder), root = bus && bus !== HOME ? bus : folder
+	const all = codexWindows(), me = env.CODEX_THREAD_ID
+	const held_ = new Map(all.map((w) => [w.pid, held(w.pid, homeOf(w.pid))]))
+	// A Codex that asks and cannot see its own window sees nobody else's either.
+	let first = ""
+	try { first = readFileSync("/proc/1/comm", "utf8").trim() } catch {}
+	if (first === "bwrap" || (me && !all.some((w) => held_.get(w.pid).includes(me)))) return unsure("je ne vois pas les autres fenêtres (commande lancée dans le bac à sable ?)")
+	const here = all.filter((w) => w.cwd === root)
+	if (!here.length) return all.unread ? unsure("un Codex tourne dont je ne peux pas lire le dossier") : say("AUCUNE : pas de fenêtre de leader ouverte sur ce projet.")
+	say(`OUVERTE : ${here.map((w) => {
+		const home = homeOf(w.pid)
+		const id = held_.get(w.pid).map((i) => ({ i, f: rollout(i, home) })).filter((c) => c.f && meta(c.f.f).thread_source === "user").sort((a, b) => b.f.at - a.f.at)[0]?.i
+		return `conversation ${id || "pas encore connue"}, depuis le ${day(w.since)} (${w.tty})${me && held_.get(w.pid).includes(me) ? ", la vôtre" : ""}`
+	}).join(" ; ")}.`)
+}
+
 const [verb, ...args] = process.argv.slice(2)
 try {
 	if (verb === "leader") await leader(args)
 	else if (verb === "open" && args.length <= 3) await open(...args)
 	else if (verb === "close" && args.length === 2) await close(...args)
+	else if (verb === "window" && args.length === 1) window_(args[0])
 	else no("✗ Usage : leader [--reprendre] [projet] · open.sh <projet> <agent> [\"premiers mots\"] · close.sh <projet> <agent>")
 } catch (e) {
-	say(e instanceof No ? e.message : `✗ Erreur imprévue, rien de plus n'est fait : ${clean(e.stack || e.message).slice(0, 600)}`)
-	process.exitCode = 1
+	if (verb === "window") unsure(clean(e.message).slice(0, 300))
+	else say(e instanceof No ? e.message : `✗ Erreur imprévue, rien de plus n'est fait : ${clean(e.stack || e.message).slice(0, 600)}`)
+	process.exitCode ||= 1
 }
