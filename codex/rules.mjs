@@ -6,7 +6,8 @@
  *   node rules.mjs --check <project>...    says what differs from what stands; writes nothing; exit 1 if anything does
  *   node rules.mjs --install               installs the programs only, and says where
  * A project is a name under ~/Dev or a path. The list REPLACES the last one: give them all.
- * A rule is a program AND its verb. Never git (a commit runs hooks a window can write), never a script under a project (its
+ * A rule is a program AND its verb. The bus and the claims only through bus.sh, which walls them in: comm.mjs and claim.mjs themselves
+ * follow whatever a window wrote, and outside the sandbox that replaced any file of the owner's. Never git (a commit runs hooks a window can write), never a script under a project (its
  * leader's window can rewrite it), and not config.mjs, which no agent needs outside: they go to Codex's reviewer.
  */
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
@@ -63,8 +64,6 @@ function roots(args) {
 	}))].sort()
 }
 
-const executables = (name, more) => [...new Set([...(process.env.PATH || "").split(":").filter((d) => d.startsWith("/")).map((d) => join(d, name)), ...more].filter(existsSync).flatMap((f) => [f, realpathSync(f)]))]
-
 function text(projects) {
 	const q = (x) => Array.isArray(x) ? `[${x.map(q).join(", ")}]` : JSON.stringify(x)
 	const rule = (pattern, why) => `# ${why}\nprefix_rule(pattern = ${q(pattern)}, decision = "allow")`
@@ -75,12 +74,11 @@ function text(projects) {
 		`# To take it all away: rm ${q(RULES)}   (windows opened after that no longer have it).`,
 		`# Projects whose windows may be opened and closed: ${withBus.length ? q(withBus) : "none"}.`,
 		"",
-		"# Without these two, a file NAMED node or sh that a window writes anywhere (./node) would match the rules below and run outside.",
-		host("node", executables("node", [process.execPath, "/usr/bin/node"])),
+		"# Without this, a file NAMED sh that a window writes anywhere (./sh) would match the rules below and run outside.",
 		host("sh", ["/bin/sh", "/usr/bin/sh"]),
 		"",
-		rule(["node", copies("bus/comm.mjs"), ["send", "inbox", "sent", "whoami", "log", "who"]], "The bus. Arguments: send writes one letter in the inbox of a roster name, signed by the window's own name (--from: the leader only; --force: a --ref that does not exist yet); inbox, sent, log, who read, and move an unreadable letter to .comm/corrupt/. The project is the one of the folder the command is run in, which the window chooses: it can act under the same name in another project that has a bus."),
-		rule(["node", copies("bus/claim.mjs"), ["take", "release", "list"]], "Claims. Arguments: take and release write one small file under .comm/claims/ of the project of the folder, or of --root <any folder>; --force takes or releases another's claim; --purpose is free text in that file."),
+		rule(["sh", copies("bus.sh"), ["send", "inbox", "sent", "whoami", "log", "who"]], "The bus. Project and name are the window's own (its environment); writes in that project's .comm only, behind a wall. Arguments: send writes one letter to a roster name (--from: the leader only; --force: a --ref that does not exist yet); inbox, sent, log, who read, and move an unreadable letter to .comm/corrupt/."),
+		rule(["sh", copies("bus.sh"), "claim", ["take", "release", "list"]], "Claims, same program and same wall. Arguments: take and release write one small file under the project's .comm/claims/; --force takes or releases another's claim; --purpose is free text in that file."),
 	]
 	if (withBus.length) out.push(
 		rule(["sh", copies("open.sh"), withBus], "Opens a roster Codex agent of a listed project, minimized. Arguments: the agent's name and first words; both are judged by the program (caller, roster, folder, consent, six windows), the words are marked as not the owner's."),
@@ -100,10 +98,10 @@ function proven(file, projects) {
 			const r = spawnSync("codex", ["execpolicy", "check", "--resolve-host-executables", "--rules", draft, "--", ...cmd], { encoding: "utf8", env: { ...process.env, CODEX_HOME: home }, timeout: 20_000 })
 			try { const o = JSON.parse(r.stdout); if (!Array.isArray(o.matchedRules)) throw 0; return o.decision ?? "none" } catch { return die(`✗ Codex n'a pas pu juger les règles (${String(r.stderr || r.error?.message).trim().slice(-300)}). Rien n'est écrit.`) }
 		}
-		const comm = join(CURRENT, "bus", "comm.mjs"), p = projects.find((x) => existsSync(join(x, ".comm", "config.json")))
+		const comm = join(CURRENT, "bus", "comm.mjs"), bus = join(CURRENT, "bus.sh"), p = projects.find((x) => existsSync(join(x, ".comm", "config.json")))
 		const want = [
-			[["node", comm, "send", "x"], "allow"], [["node", comm, "config"], "none"], [["node", comm, "dismiss"], "none"],
-			[["./node", comm, "send"], "none"], [["git", "commit"], "none"], [["git", "push"], "none"],
+			[["sh", bus, "send", "x"], "allow"], [["sh", bus, "claim", "take", "x"], "allow"], [["sh", bus, "dismiss"], "none"], [["sh", bus, "claim", "x"], "none"],
+			[["node", comm, "send", "x"], "none"], [["node", join(CURRENT, "bus", "claim.mjs"), "take"], "none"], [["./sh", bus, "send"], "none"], [["git", "commit"], "none"], [["git", "push"], "none"],
 			...(p ? [[["node", join(p, ".comm", "bin", "comm.mjs"), "send"], "none"], [["sh", join(CURRENT, "open.sh"), p, "a"], "allow"], [["sh", join(CURRENT, "open.sh"), "/elsewhere", "a"], "none"]] : []),
 		]
 		for (const [cmd, w] of want) {

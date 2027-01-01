@@ -5,20 +5,21 @@
  *   node windows.mjs open <project> <agent> ["words"]    an agent's window, minimized   (open.sh holds the lock)
  *   node windows.mjs close <project> <agent>             closes what `open` opened      (close.sh holds the lock)
  *   node windows.mjs window <project>                    one line: is a leader's window open on it   (leader-window.sh)
+ *   node windows.mjs bus <verb> [arguments]              the bus for a window, behind a wall         (bus.sh)
  * Run outside Codex's sandbox through an allow rule: every argument is an agent's to choose, and is judged here.
  * A missing proof leaves things as they are. What a person reads is French.
  */
-import { appendFileSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { closeSync, constants, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs"
 import { spawn, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { homedir } from "node:os"
-import { basename, dirname, join, resolve, sep } from "node:path"
+import { basename, dirname, join, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 // In the installed copy the bus's files stand in bus/ (start.sh makes it); in the repository, in bin/.
 const BUS = existsSync(join(HERE, "bus", "comm.mjs")) ? join(HERE, "bus") : join(HERE, "..", "bin")
-const { findRoot, loadConfig, leads } = await import(join(BUS, "comm.mjs"))
+const { findRoot, loadConfig, leads, askerOf } = await import(join(BUS, "comm.mjs"))
 const { programFor } = await import(join(BUS, "session-registry.mjs"))
 const { CODEX_SHAPES } = await import(join(BUS, "config.mjs"))
 
@@ -207,6 +208,7 @@ const stands = (p) => { try { return !!lstatSync(p) } catch { return false } }
  */
 function prepare(root, dir) {
 	noCodexBelow(root, dir)
+	const x = excludeFile(dir)
 	// These two are refused when they are not real folders: one is where the window may write, the other where it takes settings.
 	for (const n of [".tmp", ".codex"]) realFolder(join(dir, n))
 	const added = []
@@ -215,14 +217,33 @@ function prepare(root, dir) {
 		for (const n of [".comm", ".claude", ".codex", ".agents", ".aws"]) if (!stands(join(at, n))) mkdirSync(join(at, n))
 		if (!stands(join(at, ".mcp.json"))) { writeFileSync(join(at, ".mcp.json"), '{"mcpServers":{}}\n'); if (at === dir) added.push(".mcp.json") }
 	}
-	const f = git(dir, "--git-path", "info/exclude")
-	if (!f) return
-	const x = resolve(dir, f)
+	if (!x) return
 	let had = ""
 	try { had = readFileSync(x, "utf8") } catch {}
 	const lines = [".tmp/", ...added].filter((l) => !had.split("\n").includes(l))
 	if (!lines.length) return
-	try { mkdirSync(dirname(x), { recursive: true }); appendFileSync(x, `${had && !had.endsWith("\n") ? "\n" : ""}${lines.join("\n")}\n`) } catch {}
+	let fd = null
+	try {
+		mkdirSync(dirname(x), { recursive: true })
+		fd = openSync(x, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW, 0o666)
+		// The file really held, read back: a folder swapped for a link since the look above is seen here.
+		if (readlinkSync(`/proc/self/fd/${fd}`) === x) writeSync(fd, `${had && !had.endsWith("\n") ? "\n" : ""}${lines.join("\n")}\n`)
+	} catch {} finally { if (fd !== null) closeSync(fd) }
+}
+/**
+ * The info/exclude of the folder's repository, or null. Refused when it, or a folder above it, is a link: a window can make a repository
+ * in its folder, and what is added there would land where the link says. `dir` and what is above it are real already.
+ */
+function excludeFile(dir) {
+	const f = git(dir, "--git-path", "info/exclude")
+	if (!f) return null
+	const x = resolve(dir, f)
+	for (let p = x; p !== dir && !dir.startsWith(p + sep) && p !== dirname(p); p = dirname(p)) {
+		let s = null
+		try { s = lstatSync(p) } catch {}
+		if (s?.isSymbolicLink()) no(`✗ ${p} est un lien : je n'écris pas à travers (git y tient la liste de ce qu'il ignore). Je n'ouvre rien : regardez-le.`)
+	}
+	return x
 }
 /**
  * The reviewer and the effort go by a profile: as -c, 0.180.0 warns the owner in the window, and `--approve-for-me` holds for the
@@ -454,7 +475,7 @@ async function leader(args) {
 			const copy = /^copy: (.+)$/m.exec(String(r.stdout))?.[1]
 			let rules = ""
 			try { rules = readFileSync(join(CODEX_HOME, "rules", "toolbox.rules"), "utf8") } catch {}
-			if (copy && (!rules.includes(join(copy, "bus", "comm.mjs")) || !rules.includes(JSON.stringify(root)))) say(`⚠ Les règles ne connaissent pas ce projet ou cette version : « node ${join(copy, "rules.mjs")} <tous les projets> » les refait. Sans cela, chaque réponse passe par le relecteur.`)
+			if (copy && (!rules.includes(join(copy, "bus.sh")) || !rules.includes(JSON.stringify(root)))) say(`⚠ Les règles ne connaissent pas ce projet ou cette version : « node ${join(copy, "rules.mjs")} <tous les projets> » les refait. Sans cela, chaque réponse passe par le relecteur.`)
 		}
 		if (!env.KITTY_LISTEN_ON) say("⚠ Ce terminal n'est pas kitty : le leader ne pourra pas ouvrir de fenêtres d'experts.")
 	} else if (team) {
@@ -526,15 +547,66 @@ function window_(project) {
 	}).join(" ; ")}.`)
 }
 
+// ---- the bus, for a window (bus.sh)
+const BUS_VERBS = ["send", "inbox", "sent", "whoami", "log", "who"], CLAIM_VERBS = ["take", "release", "list"]
+/**
+ * comm.mjs takes a --ref from the folder of the agent the letter concerns, and refuses an absolute one. Here it is absolute, or relative
+ * to the caller's own folder, and is rewritten. Who the letter concerns is found as comm.mjs finds it; what it would refuse is left to it.
+ */
+function spokeRef(root, cfg, me, dir, args) {
+	const value = (flag) => { const i = args.indexOf(flag); return i < 0 ? undefined : args[i + 1] }
+	const ref = value("--ref")
+	if (!ref) return args
+	const from = (me === cfg.leader && value("--from")) || me
+	let to = null
+	for (let i = 0; i < args.length && to === null; i++) if (!args[i].startsWith("--")) to = args[i]; else if (args[i] !== "--force") i++
+	if (/^@(asker|demandeur)$/.test(to)) to = askerOf(root, cfg, from)
+	if (!to || !own(cfg.agents, to)) return args
+	const base = resolve(root, cfg.agents[from === cfg.leader || leads(cfg, from, to) ? to : from] ?? ".")
+	return args.map((a, i) => i === args.indexOf("--ref") + 1 ? relative(base, resolve(dir, ref)) || "." : a)
+}
+/**
+ * The bus, outside the sandbox and behind a wall: everything is read-only but the project's .comm. What a window chooses (its folder,
+ * the arguments) decides neither the project nor the name: both come from the environment it was opened with.
+ */
+function bus(args) {
+	const [verb, ...rest] = args, claim = verb === "claim"
+	if (claim ? !CLAIM_VERBS.includes(rest[0]) : !BUS_VERBS.includes(verb)) no(`✗ bus.sh n'a pas ce verbe. Il a : ${BUS_VERBS.join(", ")}, et claim ${CLAIM_VERBS.join(" | ")}.`)
+	if (claim && rest.includes("--root")) no("✗ --root n'est pas accepté ici : le projet est celui de votre fenêtre.")
+	const me = env.CLAUDE_COMM_AGENT, asked = env.TOOLBOX_ROOT
+	if (!me || !asked) no("✗ Cette fenêtre n'a pas de nom sur le bus (elle n'a été ouverte ni par « leader » ni par open.sh) : rien n'est fait.")
+	const root = real(asked)
+	const list = readJson(join(dirname(HERE), "projects.json"))?.projects
+	if (!root || !Array.isArray(list) || !list.includes(root)) no("✗ Ce projet n'est pas dans la liste des règles (rules.mjs) : rien n'est fait.")
+	const cfg = config(root)
+	if (!own(cfg.agents, me)) no(`✗ « ${clean(me)} » n'est pas sur la liste du projet : rien n'est fait.`)
+	const dir = real(resolve(root, cfg.agents[me]))
+	if (!dir || (dir !== root && !dir.startsWith(root + sep))) no(`✗ Le dossier de ${me} n'est pas dans le projet : rien n'est fait.`)
+	const bwrap = onPath("bwrap") || no("✗ bwrap est introuvable, et le courrier ne passe pas sans ce mur : rien n'est fait.")
+	// The one folder that may be written: opened here, never a link, and handed to bwrap as it is. Swapped meanwhile, the new one is read-only.
+	const comm = join(root, ".comm")
+	let fd
+	try { fd = openSync(comm, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW) } catch { no(`✗ ${comm} devrait être un dossier et n'en est pas un (lien ou fichier) : rien n'est fait.`) }
+	const program = claim ? [join(BUS, "claim.mjs"), ...rest, "--root", root] : [join(BUS, "comm.mjs"), verb, ...(verb === "send" ? spokeRef(root, cfg, me, dir, rest) : rest)]
+	// Run from the project's root, never from a folder a window writes: the bus takes the project from the nearest .comm/config.json above.
+	const r = spawnSync(bwrap, ["--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--bind-fd", "3", comm, "--chdir", root, process.execPath, ...program], { stdio: ["inherit", "inherit", "pipe", fd] })
+	closeSync(fd)
+	const err = String(r.stderr || "")
+	process.stderr.write(err)
+	if (r.status === null || (r.status !== 0 && err.startsWith("bwrap: "))) no("✗ Le mur (bwrap) n'a pas tenu : le courrier ne passe pas sans lui.")
+	process.exitCode = r.status
+}
+
 const [verb, ...args] = process.argv.slice(2)
 try {
 	if (verb === "leader") await leader(args)
 	else if (verb === "open" && args.length <= 3) await open(...args)
 	else if (verb === "close" && args.length === 2) await close(...args)
 	else if (verb === "window" && args.length === 1) window_(args[0])
+	else if (verb === "bus") bus(args)
 	else no("✗ Usage : leader [--reprendre] [projet] · open.sh <projet> <agent> [\"premiers mots\"] · close.sh <projet> <agent>")
 } catch (e) {
 	if (verb === "window") unsure(clean(e.message).slice(0, 300))
 	else say(e instanceof No ? e.message : `✗ Erreur imprévue, rien de plus n'est fait : ${clean(e.stack || e.message).slice(0, 600)}`)
-	process.exitCode ||= 1
+	process.exitCode ||= verb === "bus" ? 2 : 1
 }

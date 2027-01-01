@@ -1,7 +1,8 @@
 # A team of Codex on the bus
 
 A leader at the root of a project, chiefs and experts in their own folders, each a Codex window, writing to each other through
-the project's bus (`.comm/`). Written for Codex 0.180.0 on Linux, windows in kitty. Messages on screen are in French.
+the project's bus (`.comm/`). Written for Codex 0.180.0 on Linux, windows in kitty; needs `bwrap` (bubblewrap). Messages on screen are
+in French.
 
 ## Install
 
@@ -27,10 +28,11 @@ git repository. Nobody answers for you; `open.sh` refuses and gives the command.
 | leader, chief | `sh <current>/open.sh <project> <agent> ["first words"]` | the agent's window, minimized, never taking the keyboard |
 | leader, or who opened | `sh <current>/close.sh <project> <agent>` | closed, if at rest and no letter waits |
 | a Codex that would lead | `sh <current>/leader-window.sh <project>` | one line: `AUCUNE`, `OUVERTE : conversation …, depuis …`, or `INCONNU` (never read it as "nobody") |
-| any agent | `node <current>/bus/comm.mjs send <agent> --ref <file> --note "..."` | a letter (`inbox`, `sent`, `log`, `who`, `whoami` too; `claim.mjs take\|release\|list`) |
+| any agent | `sh <current>/bus.sh send <agent> --ref <file> --note "..."` | a letter (`inbox`, `sent`, `log`, `who`, `whoami` too; `claim take\|release\|list`) |
 
 `<current>` is the full path `/home/<you>/.local/share/claude-toolbox/codex/current`, `<project>` the project's full path. A
-rule matches a command as it is written: type the full path, one command alone, no pipe, no `>`, no `$` or backquote.
+rule matches a command as it is written: type the full path, one command alone, no pipe, no `>`, no `$` or backquote. A `--ref` is
+an absolute path, or relative to your own folder.
 
 **Every agent's page must say this line**: *termine ton tour ; ton courrier arrive entre deux tours : n'attends jamais dedans.*
 
@@ -48,7 +50,7 @@ one that moved to another conversation (`/new`, `/clear`, `/resume`), and whatev
 
 ## When a letter does not arrive
 
-1. Is the agent's window open? A letter waits in the inbox until it is (`node <current>/bus/comm.mjs inbox <agent>`, from the project).
+1. Is the agent's window open? A letter waits in the inbox until it is (`node .comm/bin/comm.mjs inbox <agent>`, from the project).
 2. Is its turn over? A letter enters between two turns; after an Esc, at the end of the next one.
 3. Does its bridge run? `sh <current>/start.sh <project> --list`, and its log: `<project>/.comm/bridge/<agent>.log`.
 4. Is the project's consent given and `"program"` right? `node <project>/.comm/bin/config.mjs`.
@@ -67,16 +69,18 @@ every window is closed.
 
 ## What each rule lets its arguments do
 
-- `comm.mjs`: a window signs with its own name; the project is that of the folder it runs the command in, which it chooses: it
-  can write under the same name in another project's bus. `--from` is the leader's only. `inbox` can move an unreadable letter aside.
-- `claim.mjs`: writes a small file under `.comm/claims/` of any folder given with `--root`; `--force` takes another's claim.
+- `bus.sh`: the project and the name are those the window was opened with (`TOOLBOX_ROOT`, `CLAUDE_COMM_AGENT`), never the folder
+  it runs the command in; a window opened otherwise is refused. The bus then runs behind a wall: everything is read-only but that
+  project's `.comm`, so whatever a window has laid there (a link, a file) nothing outside it is written, renamed or deleted. It
+  signs with its own name (`--from` is the leader's only). `inbox` can move an unreadable letter aside; `claim release --force`
+  takes another's claim; `--root` is refused. `comm.mjs` and `claim.mjs` themselves stay inside the sandbox.
 - `open.sh`, `close.sh`: the project is fixed in the rule; the program judges the rest. `leader-window.sh`: reads only.
-- `node` and `sh` are pinned to their real paths: a file of that name written by a window stays in the sandbox.
+- `sh` is pinned to its real paths: a file of that name written by a window stays in the sandbox.
 
 Rules of your own in `~/.codex/rules/` add to these. One that allows a program without its full path also allows any file of
 that name, and one that allows a tool able to write or run anything opens the sandbox by itself: read yours.
 
 ## Arms
 
-`sh codex/test-windows.sh` (false `codex` and `kitten`, no window); sections `open guards close leader rules`, and `bench`,
+`sh codex/test-windows.sh` (false `codex` and `kitten`, no window); sections `open profile guards close window leader bus rules`, and `bench`,
 which needs a real 0.180.0 and a stand-in model (its header).

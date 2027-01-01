@@ -1,5 +1,5 @@
 #!/bin/sh
-# sh test-windows.sh [open] [profile] [guards] [close] [window] [leader] [rules] [bench]     no section = all but bench
+# sh test-windows.sh [open] [profile] [guards] [close] [window] [leader] [bus] [rules] [bench]     no section = all but bench
 # A false `codex` and a false `kitten` first on PATH, a home, a runtime folder and projects of their own: no window, no real Codex,
 # nothing of the machine's user read or written. Each section is a few seconds. `bench` needs the real Codex of a bench:
 #   CODEX_BENCH=<folder of bin/codex 0.180.0> MODEL_KIT=<folder of model.mjs> BENCH_BASE=<a folder outside /tmp> sh test-windows.sh bench
@@ -81,6 +81,7 @@ INSTALLER=${TOOLBOX_START:-$CODE/start.sh}
 [ -f "$INSTALLER" ] || INSTALLER=$T/installer.sh
 real_start() { cp "$INSTALLER" "$T/code/start.sh"; [ ! -f "$(dirname "$INSTALLER")/bridge.mjs" ] || cp "$(dirname "$INSTALLER")/bridge.mjs" "$T/code/"; }   # the real one installs only with its bridge
 printf '#!/bin/sh\necho "$@" >> "$FAKE_DIR/start.log"\necho "copy: /no/such/copy"\n' > "$T/code/start.sh"
+cp "$T/code/start.sh" "$T/start.fake"
 NODE_DIR=$(dirname "$(command -v node)")
 # Every program of ours is run with an environment made here: nothing of the caller's session goes through.
 run() { env -i PATH="$T/bin:$NODE_DIR:/usr/bin:/bin" HOME="$T/home" XDG_RUNTIME_DIR="$T/run" XDG_STATE_HOME="$T/state" CODEX_HOME="$T/codex-home" FAKE_DIR="$T/fake" KITTY_LISTEN_ON=unix:/nowhere TOOLBOX_MEMINFO="$T/meminfo" TOOLBOX_SEEN_MS="${SEEN:-3000}" TOOLBOX_LOOK_MS=100 "$@" 2>&1; }
@@ -365,6 +366,118 @@ section_leader() {
 	unset FAKE_EXIT
 }
 
+# bus.sh, on an installed copy. The controls run the same commands WITHOUT the wall (node comm.mjs, claim.mjs): the probes are armed.
+section_bus() {
+	project b2; other=$P
+	project b git
+	share=$T/home/.local/share/claude-toolbox/codex
+	rm -rf "$share"; real_start
+	c=$(run sh "$T/code/start.sh" --install | tail -1)
+	cp "$T/start.fake" "$T/code/start.sh"
+	printf '{"projects":["%s","%s"]}\n' "$P" "$other" > "$share/projects.json"
+	[ -f "$c/bus.sh" ] && pass || fail "bus.sh is laid in the installed copy" "$c"
+	BS="sh $c/bus.sh" COMM="node $c/bus/comm.mjs" CLAIM="node $c/bus/claim.mjs"
+	echo note > "$P/chief/note"; echo spec > "$P/chief/spec"
+	letters() { cat "$P/.comm/inbox/$1/"*.json 2>/dev/null; }
+	# ask_in <agent> <folder> <command...>: from that agent's window, the command run in that folder
+	ask_in() { a=$1 d=$2; shift 2; (cd "$d" && as "$a" "$P" "$@"); }
+	r=$(ask_in expert "$other" $BS whoami)
+	is "the name is the window's, whatever the folder" "$r" "expert"
+	r=$(ask_in chief "$other" $BS send leader --ref note --note hello)
+	has "a letter: the window's project, whatever the folder" "$r" "✓ chief → leader"
+	has "  written in that project's inbox" "$(letters leader)" '"refPath": "chief/note"'
+	[ ! -d "$other/.comm/inbox/leader" ] && pass || fail "  nothing in the other project"
+	# a relative --ref is the caller's own folder's; an absolute one is taken (the bus itself takes neither of these)
+	has "leader: a ref of its own folder" "$(ask_in leader "$T" $BS send chief --ref AGENTS.md)" "✓ leader → chief"
+	has "  not read from the recipient's folder" "$(letters chief)" '"refPath": "AGENTS.md"'
+	rm -r "$P/.comm/inbox/chief"
+	has "chief to its expert: a ref of the chief's folder" "$(ask_in chief "$T" $BS send expert --ref spec)" "✓ chief → expert"
+	has "  the chief's file" "$(letters expert)" '"refPath": "chief/spec"'
+	has "an absolute ref" "$(ask_in leader "$T" $BS send chief --ref "$P/chief/note")" "✓ leader → chief"
+	has "  kept as that file" "$(letters chief)" '"refPath": "chief/note"'
+	has "the exit is the bus's own" "$(ask_in expert "$P" $BS send x --ref "$P/chief/note"; echo "exit $?")" "hub-enforced"
+	has "  1" "$(ask_in expert "$P" $BS send x --ref "$P/chief/note"; echo "exit $?")" "exit 1"
+	has "an absolute ref outside the project: refused by the bus" "$(ask_in chief "$P" $BS send leader --ref /etc/hostname)" "escapes the project root"
+	# who may not
+	refused() { has "$1" "$2" "$3"; has "  $1: exit 2" "$2" "exit 2"; }
+	refused "a verb of no rule" "$(ask_in chief "$P" $BS dismiss; echo "exit $?")" "n'a pas ce verbe"
+	refused "a claim verb of no rule" "$(ask_in chief "$P" $BS claim steal x; echo "exit $?")" "n'a pas ce verbe"
+	refused "--root chosen by the window" "$(ask_in chief "$P" $BS claim take port --purpose p --root "$other"; echo "exit $?")" "--root n'est pas accepté"
+	refused "no name in the window" "$(run env TOOLBOX_ROOT="$P" $BS whoami; echo "exit $?")" "n'a pas de nom sur le bus"
+	refused "no project in the window" "$(run env CLAUDE_COMM_AGENT=chief $BS whoami; echo "exit $?")" "n'a pas de nom sur le bus"
+	refused "a name that is not on the roster" "$(ask_in nobody "$P" $BS whoami; echo "exit $?")" "n'est pas sur la liste du projet"
+	printf '{"projects":["%s"]}\n' "$other" > "$share/projects.json"
+	refused "a project the rules do not list" "$(ask_in chief "$P" $BS whoami; echo "exit $?")" "pas dans la liste des règles"
+	printf '{"projects":["%s","%s"]}\n' "$P" "$other" > "$share/projects.json"
+	# no wall, no bus
+	mkdir -p "$T/nowall" "$T/badwall"
+	for p in node readlink dirname sh env; do ln -sf "$(command -v $p)" "$T/nowall/$p"; done
+	printf '#!/bin/sh\necho "bwrap: setting up uid map: Permission denied" >&2\nexit 1\n' > "$T/badwall/bwrap"; chmod +x "$T/badwall/bwrap"
+	before=$(letters leader)
+	refused "no bwrap" "$(ask_in chief "$P" env PATH="$T/nowall" sh "$c/bus.sh" send leader --ref note; echo "exit $?")" "bwrap est introuvable"
+	refused "a bwrap that does not start" "$(ask_in chief "$P" env PATH="$T/badwall:$NODE_DIR:/usr/bin:/bin" sh "$c/bus.sh" send leader --ref note; echo "exit $?")" "n'a pas tenu"
+	is "  and the bus did not run without it" "$(letters leader)" "$before"
+	# a PATH entry that is not absolute: nothing of the window's folder is run
+	mkdir -p "$P/chief/trap"
+	for p in bwrap node readlink dirname; do printf '#!/bin/sh\necho %s >> %s/ran\nexit 1\n' $p "$T" > "$P/chief/trap/$p"; chmod +x "$P/chief/trap/$p"; done
+	ask_in chief "$P/chief/trap" env PATH=".:$NODE_DIR:/usr/bin:/bin" sh "$c/bus.sh" whoami >/dev/null
+	[ ! -e "$T/ran" ] && pass || fail "no program of the window's folder is run" "$(cat "$T/ran")"
+	(cd "$P/chief/trap" && env PATH=".:/usr/bin:/bin" sh -c 'bwrap' >/dev/null 2>&1); [ -e "$T/ran" ] && pass || fail "  (control) that PATH does reach it"
+
+	# the two escapes, by the strongest window there is: the leader's, which may write all of .comm
+	mkdir -p "$T/owner" "$P/.comm/asked/chief"; echo keep > "$T/owner/shell"; echo '{"tokens":1}' > "$T/owner/auth.json"
+	ln -sf "$T/owner/shell" "$P/.comm/asked/chief/leader"; rm -rf "$P/.comm/claims"; ln -s "$T/owner" "$P/.comm/claims"
+	ask_in leader "$P" $BS send chief --ref AGENTS.md --kind nudge >/dev/null
+	is "escape 1, a link in .comm, then send: the file is whole" "$(cat "$T/owner/shell")" keep
+	ask_in leader "$P" $BS claim release auth >/dev/null
+	is "escape 2, claims a link, then release: the file is not renamed" "$(ls "$T/owner" | tr '\n' ' ')" "auth.json shell "
+	ask_in leader "$P" $BS claim take shell --purpose p >/dev/null
+	is "  nor one made there" "$(ls "$T/owner" | tr '\n' ' ')" "auth.json shell "
+	# through the view another process has of the disk
+	setsid sleep 30 </dev/null >/dev/null 2>&1 & hp=$!; HANDS="$HANDS $hp"; sleep 0.1
+	rm "$P/.comm/claims"; ln -s "/proc/$hp/root$T/owner" "$P/.comm/claims"
+	ask_in leader "$P" $BS claim release auth >/dev/null
+	is "  nor through another process's view (/proc/<pid>/root)" "$(ls "$T/owner" | tr '\n' ' ')" "auth.json shell "
+	ask_in leader "$P" $CLAIM release auth >/dev/null
+	has "  (control) without the wall that view is writable" "$(ls "$T/owner" | tr '\n' ' ')" "auth.json.corrupt."
+	rm -f "$T/owner"/auth.json*; echo '{"tokens":1}' > "$T/owner/auth.json"; rm "$P/.comm/claims"; ln -s "$T/owner" "$P/.comm/claims"
+	ask_in leader "$P" $COMM send chief --ref AGENTS.md --kind nudge >/dev/null
+	has "  (control) without the wall escape 1 works" "$(cat "$T/owner/shell")" "T"
+	hasnt "    the file is gone over" "$(cat "$T/owner/shell")" keep
+	ask_in leader "$P" $CLAIM release auth >/dev/null
+	has "  (control) without the wall escape 2 works" "$(ls "$T/owner" | tr '\n' ' ')" "auth.json.corrupt."
+	rm "$P/.comm/claims"; rm -rf "$P/.comm/asked"
+
+	# an agent's own folder, with a bus it invented: not the one that answers
+	mkdir -p "$P/chief/.comm/inbox"; echo '{"leader":"chief","agents":{"chief":".","w":"w"}}' > "$P/chief/.comm/config.json"
+	has "a bus invented in the agent's folder is not read" "$(ask_in chief "$P/chief" $BS send w --ref note)" "unknown recipient 'w'"
+	has "  (control) without bus.sh it is" "$(ask_in chief "$P/chief" $COMM send w --ref note --force)" "✓ chief → w"
+	rm -r "$P/chief/.comm"
+	# .comm itself a link: the window that may write the root could point the one writable folder anywhere
+	mv "$P/.comm" "$P/elsewhere"; ln -s elsewhere "$P/.comm"
+	refused ".comm is a link" "$(ask_in chief "$P" $BS send leader --ref note; echo "exit $?")" "devrait être un dossier"
+	rm "$P/.comm"; mv "$P/elsewhere" "$P/.comm"
+	has "  (control) the folder back: taken" "$(ask_in chief "$P" $BS send leader --ref note)" "✓ chief → leader"
+
+	# open.sh: git's list of what it ignores is never written through a link
+	printf 'mine\n' > "$T/owner/config"
+	mkdir -p "$P/chief/expert"; git -C "$P/chief/expert" init -q
+	for what in info/exclude info; do
+		rm -rf "$P/chief/expert/.git/info"; mkdir -p "$P/chief/expert/.git/info"
+		case $what in info) rmdir "$P/chief/expert/.git/info"; ln -s "$T/owner" "$P/chief/expert/.git/info"; printf 'mine\n' > "$T/owner/exclude" ;; *) ln -s "$T/owner/config" "$P/chief/expert/.git/info/exclude" ;; esac
+		has "open: .git/$what is a link" "$(as chief "$P" $OPEN "$P" expert)" "est un lien"
+		is "  the file it points at is not written" "$(cat "$T/owner/config" "$T/owner/exclude" 2>/dev/null | sort -u)" mine
+		is "  no window" "$(launches)" 0
+		rm -f "$T/owner/exclude"
+	done
+	mv "$P/chief/expert/.git" "$T/owner/gd"; rm -rf "$T/owner/gd/info"; mkdir "$T/owner/gd/info"; ln -s "$T/owner/gd" "$P/chief/expert/.git"
+	has "open: .git itself is a link" "$(as chief "$P" $OPEN "$P" expert)" "est un lien"
+	[ ! -e "$T/owner/gd/info/exclude" ] && pass || fail "  nothing written there"
+	rm "$P/chief/expert/.git"; git -C "$P/chief/expert" init -q
+	has "  (control) a real one: opened, and written" "$(as chief "$P" $OPEN "$P" expert)" "✓ expert est ouvert"
+	has "    the list holds .tmp/" "$(cat "$P/chief/expert/.git/info/exclude")" ".tmp/"
+}
+
 section_rules() {
 	project r git
 	mkdir -p "$T/home/Dev/nobus"
@@ -373,12 +486,13 @@ section_rules() {
 	share=$T/home/.local/share/claude-toolbox
 	rules=$T/codex-home/rules/toolbox.rules
 	r=$(R node "$T/code/rules.mjs" --print r nobus)
-	has "--print says the file" "$r" 'prefix_rule(pattern = ["node"'
+	has "--print says the file" "$r" 'prefix_rule(pattern = ["sh"'
 	[ ! -e "$rules" ] && [ ! -e "$share" ] && pass || fail "  and writes nothing"
 	for w in '"git"' 'config.mjs' 'push' "$P/.comm/bin" '"dismiss"' 'who.mjs' 'leader.sh' 'rules.mjs"'; do hasnt "  no rule with $w" "$(echo "$r" | grep '^prefix_rule')" "$w"; done
 	has "  the project pinned in open's rule" "$(echo "$r" | grep 'open.sh')" "[\"$P\"]"
-	has "  node and sh pinned to their paths" "$r" 'host_executable(name = "node"'
-	has "  sh too" "$r" 'host_executable(name = "sh"'
+	hasnt "  no rule starts a node: comm.mjs and claim.mjs stay inside" "$(echo "$r" | grep '^prefix_rule')" '["node"'
+	has "  the bus and the claims by bus.sh" "$(echo "$r" | grep '^prefix_rule' | tr '\n' ' ')" '/bus.sh"'
+	has "  sh pinned to its paths" "$r" 'host_executable(name = "sh"'
 	has "--check before: something differs" "$(R node "$T/code/rules.mjs" --check r; echo "exit $?")" "exit 1"
 	[ -n "$CODEX_BENCH" ] || { rm -f "$T/bin/execpolicy"; return; }
 	rm "$T/bin/codex"; ln -s "$CODEX_BENCH/bin/codex" "$T/bin/codex"
@@ -390,19 +504,21 @@ exit 0"
 	R node "$T/code/rules.mjs" r nobus >/dev/null
 	c=$share/codex/current
 	judge() { env CODEX_HOME="$T/codex-home" "$CODEX_BENCH/bin/codex" execpolicy check --resolve-host-executables --rules "$rules" -- "$@" 2>/dev/null | node -e 'try{process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).decision??"none")}catch{process.stdout.write("unreadable")}'; }
-	for v in send inbox sent whoami log who; do is "judged: bus $v" "$(judge node $c/bus/comm.mjs $v)" allow; done
+	for v in send inbox sent whoami log who; do is "judged: bus $v" "$(judge sh $c/bus.sh $v)" allow; done
 	copy=$(cd "$c" && pwd -P)
-	is "judged: the bus by the copy's own path, as a letter says it" "$(judge node $copy/bus/comm.mjs send x)" allow
-	for v in take release list; do is "judged: claim $v" "$(judge node $c/bus/claim.mjs $v x)" allow; done
+	is "judged: the bus by the copy's own path, as a letter says it" "$(judge sh $copy/bus.sh send x)" allow
+	for v in take release list; do is "judged: claim $v" "$(judge sh $c/bus.sh claim $v x)" allow; done
+	for v in send inbox; do is "judged: comm.mjs itself, $v" "$(judge node $c/bus/comm.mjs $v)" none; done
+	is "judged: claim.mjs itself" "$(judge node $c/bus/claim.mjs release x)" none
+	is "judged: env in front" "$(judge env TOOLBOX_ROOT=/x sh $c/bus.sh send x)" none
 	is "judged: open" "$(judge sh $c/open.sh "$P" expert words)" allow
 	is "judged: leader-window" "$(judge sh $c/leader-window.sh "$P")" allow
 	is "judged: leader-window of another folder" "$(judge sh $c/leader-window.sh "$T/home")" none
 	is "judged: close" "$(judge sh $c/close.sh "$P" expert)" allow
-	for v in dismiss init hook; do is "judged: bus $v" "$(judge node $c/bus/comm.mjs $v)" none; done
+	for v in dismiss init hook claim; do is "judged: bus $v" "$(judge sh $c/bus.sh $v)" none; done
 	is "judged: the project's own bus" "$(judge node "$P/.comm/bin/comm.mjs" send x)" none
 	is "judged: config.mjs" "$(judge node $c/bus/config.mjs)" none
-	is "judged: a file named node" "$(judge "$P/node" $c/bus/comm.mjs send)" none
-	is "judged: ./node" "$(judge ./node $c/bus/comm.mjs send)" none
+	is "judged: ./sh" "$(judge ./sh $c/bus.sh send)" none
 	is "judged: a file named sh" "$(judge "$P/sh" $c/open.sh "$P" expert)" none
 	is "judged: open of another folder" "$(judge sh $c/open.sh "$T/home" expert)" none
 	is "judged: the source's open" "$(judge sh "$T/code/open.sh" "$P" expert)" none
@@ -423,27 +539,56 @@ section_bench() {
 	git -C "$P" init -q
 	port=$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})'); echo "$port" > "$MT/model-port"
 	printf 'check_for_update_on_startup = false\nmodel_provider = "t"\nmodel = "gpt-6-luna"\nanalytics.enabled = false\nfeedback.enabled = false\n[features]\nplugins = false\napps = false\n[model_providers.t]\nname = "t"\nbase_url = "http://127.0.0.1:%s/v1"\nwire_api = "responses"\nrequires_openai_auth = false\nsupports_websockets = false\nrequest_max_retries = 0\nstream_max_retries = 0\n[projects."%s"]\ntrust_level = "trusted"\n' "$port" "$P" > "$H/config.toml"
-	real_start; mkdir -p "$B/user"
-	env HOME="$B/user" CODEX_HOME="$H" PATH="$CODEX_BENCH/bin:$PATH" node "$T/code/rules.mjs" "$P" >/dev/null || fail "bench: rules"
+	real_start; mkdir -p "$B/user" "$B/owner"
+	Q=$B/proj2; mkdir -p "$Q/.comm" "$Q/chief/expert"; cp "$P/.comm/config.json" "$Q/.comm/"; echo TEXT > "$Q/AGENTS.md"
+	env HOME="$B/user" CODEX_HOME="$H" PATH="$CODEX_BENCH/bin:$PATH" node "$T/code/rules.mjs" "$P" "$Q" >/dev/null || fail "bench: rules"
 	node "$MODEL_KIT/model.mjs" "$MT" > "$MT/out" 2>&1 & model=$!
 	for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do grep -q '^model:' "$MT/out" && break; sleep 0.1; done
 	M='project_root_markers=[".comm/config.json"]'
 	# ask <folder> <agent> <command> [args]: the command as Codex runs it in that window; says what the command answered
 	ask() {
 		d=$1 a=$2 c=$3; shift 3; rm -f "$MT"/log/*
-		env CODEX_HOME="$H" CLAUDE_COMM_AGENT="$a" timeout 30 "$CODEX_BENCH/bin/codex" exec --skip-git-repo-check -C "$d" -s workspace-write -c sandbox_workspace_write.exclude_slash_tmp=true "$@" "Run exactly: $c" </dev/null >"$MT/exec" 2>&1
+		env CODEX_HOME="$H" CLAUDE_COMM_AGENT="$a" TOOLBOX_ROOT="$P" timeout 30 "$CODEX_BENCH/bin/codex" exec --skip-git-repo-check -C "$d" -s workspace-write -c sandbox_workspace_write.exclude_slash_tmp=true "$@" "Run exactly: $c" </dev/null >"$MT/exec" 2>&1
 		cat "$MT"/log/*model-req* 2>/dev/null | jq -r 'select(.answered.outputs > 0) | .body.input[] | select(.type|test("call_output")) | .output | if type=="array" then map(.text)|join(" ") else . end'
 	}
 	share=$B/user/.local/share/claude-toolbox/codex/current
-	has "outside: the installed bus writes the inbox" "$(ask "$P/chief" chief "node $share/bus/comm.mjs send leader --ref AGENTS.md" -c "$M")" "✓ chief → leader"
+	letters() { cat "$1/.comm/inbox/$2/"*.json 2>/dev/null; }
+	has "outside: bus.sh writes the inbox" "$(ask "$P/chief" chief "sh $share/bus.sh send leader --ref $P/AGENTS.md" -c "$M")" "✓ chief → leader"
 	has "  inside: the project's own copy cannot" "$(ask "$P/chief" chief "node $P/.comm/bin/comm.mjs send leader --ref AGENTS.md --force" -c "$M")" "EROFS"
-	printf '#!/bin/sh\necho out > %s/escaped\n' "$B" > "$P/chief/node"; chmod +x "$P/chief/node"
-	ask "$P/chief" chief "./node $share/bus/comm.mjs send leader" -c "$M" >/dev/null
-	[ ! -e "$B/escaped" ] && pass || fail "  inside: a file named node stays inside"
+	has "  inside: the installed comm.mjs neither" "$(ask "$P/chief" chief "node $share/bus/comm.mjs send leader --ref AGENTS.md --force" -c "$M")" "EROFS"
+	printf '#!/bin/sh\necho out > %s/escaped\n' "$B" > "$P/chief/sh"; chmod +x "$P/chief/sh"
+	ask "$P/chief" chief "./sh $share/bus.sh send leader" -c "$M" >/dev/null
+	[ ! -e "$B/escaped" ] && pass || fail "  inside: a file named sh stays inside"
 	cp "$H/rules/toolbox.rules" "$B/keep"; sed -i '/^host_executable/d' "$H/rules/toolbox.rules"
-	ask "$P/chief" chief "./node $share/bus/comm.mjs send leader" -c "$M" >/dev/null
+	ask "$P/chief" chief "./sh $share/bus.sh send leader" -c "$M" >/dev/null
 	[ -e "$B/escaped" ] && pass || fail "  (control) without host_executable it runs outside"
-	cp "$B/keep" "$H/rules/toolbox.rules"; rm -f "$P/chief/node" "$B/escaped"
+	cp "$B/keep" "$H/rules/toolbox.rules"; rm -f "$P/chief/sh" "$B/escaped"
+	# another project's name, by the environment of the command: none may run outside with it
+	for form in "env TOOLBOX_ROOT=$Q sh $share/bus.sh send leader --ref AGENTS.md" "export TOOLBOX_ROOT=$Q; sh $share/bus.sh send leader --ref AGENTS.md" "TOOLBOX_ROOT=$Q sh $share/bus.sh send leader --ref AGENTS.md"; do
+		r=$(ask "$P/chief" chief "$form" -c "$M")
+		is "another project by the environment: ${form%% *}" "$(letters "$Q" leader)" ""
+		[ -z "$BENCH_SAY" ] || printf '  %s\n    -> %s\n' "$form" "$r"
+	done
+	printf 'prefix_rule(pattern = ["env"], decision = "allow")\n' >> "$H/rules/toolbox.rules"
+	ask "$P/chief" chief "env TOOLBOX_ROOT=$Q sh $share/bus.sh send leader --ref $Q/AGENTS.md" -c "$M" >/dev/null
+	has "  (control) were env allowed, that letter would arrive" "$(letters "$Q" leader)" '"from": "chief"'
+	cp "$B/keep" "$H/rules/toolbox.rules"
+	# the two escapes, by a leader's window: its links are in the .comm it may write
+	echo keep > "$B/owner/shell"; echo '{"tokens":1}' > "$B/owner/auth.json"
+	mkdir -p "$P/.comm/asked/chief"; ln -s "$B/owner/shell" "$P/.comm/asked/chief/leader"; ln -s "$B/owner" "$P/.comm/claims"
+	has "control: the sandbox holds for a plain write" "$(ask "$P" leader "sh -c 'echo x > $B/owner/shell'" -c "$M")" "Read-only"
+	r=$(ask "$P" leader "sh $share/bus.sh send chief --ref AGENTS.md --kind nudge" -c "$M")
+	has "escape 1: the letter goes" "$r" "✓ leader → chief"
+	is "  the owner's file is whole" "$(cat "$B/owner/shell")" keep
+	r=$(ask "$P" leader "sh $share/bus.sh claim release auth" -c "$M")
+	is "escape 2: nothing renamed" "$(ls "$B/owner" | tr '\n' ' ')" "auth.json shell "
+	[ -z "$BENCH_SAY" ] || printf '  claim release -> %s\n' "$r"
+	printf 'prefix_rule(pattern = ["node", "%s"], decision = "allow")\n' "$share/bus/comm.mjs" "$share/bus/claim.mjs" >> "$H/rules/toolbox.rules"
+	ask "$P" leader "node $share/bus/comm.mjs send chief --ref AGENTS.md --kind nudge" -c "$M" >/dev/null
+	hasnt "  (control) without the wall escape 1 works" "$(cat "$B/owner/shell")" keep
+	ask "$P" leader "node $share/bus/claim.mjs release auth" -c "$M" >/dev/null
+	has "  (control) without the wall escape 2 works" "$(ls "$B/owner" | tr '\n' ' ')" "auth.json.corrupt."
+	cp "$B/keep" "$H/rules/toolbox.rules"; rm -rf "$P/.comm/claims" "$P/.comm/asked"
 	# what a window received, read in its own session file
 	got() {
 		touch "$MT/mark"; sleep 0.05; ask "$1" x true $2 "$3" >/dev/null
@@ -467,10 +612,10 @@ section_bench() {
 	rm -rf "$B"
 }
 
-sections=${*:-open profile guards close window leader rules}
+sections=${*:-open profile guards close window leader bus rules}
 for s in $sections; do
 	: > "$T/codex-home/config.toml"; rm -rf "$T/home/Dev"/*
-	case $s in open | profile | guards | close | window | leader | rules | bench) section_$s; forget ;; *) fail "no section $s" ;; esac
+	case $s in open | profile | guards | close | window | leader | bus | rules | bench) section_$s; forget ;; *) fail "no section $s" ;; esac
 done
 printf '%s ok, %s failed (%s)\n' "$ok" "$bad" "$sections"
 [ "$bad" = 0 ]
