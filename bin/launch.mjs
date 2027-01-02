@@ -366,9 +366,9 @@ const argv = ["@", "launch", `--type=${osWindow ? "os-window" : "window"}`, ...(
 	...(prompt ? [prompt] : [])]
 
 const wake = await import(new URL("wake.mjs", import.meta.url))
-const { sessionPid } = await import(new URL("session-registry.mjs", import.meta.url))
+const { agentPid } = await import(new URL("session-registry.mjs", import.meta.url))
 const before = wake.windows()
-const mine = wake.resolveWindow(sessionPid(), before)
+const mine = wake.resolveWindow(agentPid(), before)
 // EITHER resolution names the caller's window, and for PLACEMENT either is right: a subprocess
 // the session spawned runs in that same window. close.mjs refuses the ancestor answer because it
 // would hand that subprocess the power to close its parent - a question of who may act, not where.

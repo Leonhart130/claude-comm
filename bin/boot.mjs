@@ -45,7 +45,7 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 import { homedir } from "node:os"
 import { execFile, execFileSync, spawnSync } from "node:child_process"
 import { createHash, randomBytes } from "node:crypto"
-import { record as registryRecord, lookup as registryLookup, registryDir, sessionPid, processState } from "./session-registry.mjs"
+import { record as registryRecord, lookup as registryLookup, registryDir, sessionPid, agentPid, processState } from "./session-registry.mjs"
 // NOT AT LINK TIME: boot is what diagnoses these files. A static import of a broken comm.mjs killed boot before its first row, and the session hook hides that.
 let loadConfig = null, allFaults = null
 try { ({ loadConfig } = await import(new URL("comm.mjs", import.meta.url).href)); ({ allFaults } = await import(new URL("config.mjs", import.meta.url).href)) } catch {}
@@ -223,20 +223,20 @@ const TOOL_CONTROLS = ["boot-red.mjs", "context-red.mjs"]   // in test/: this fi
 // `wanted` (test/boot-red.mjs) and the orphan guard just below read these two and nothing else, so the guard refuses exactly the runs that execute the real suite.
 const PROVE_RED_REAL_ARMS = ["gate: a real bus defect (note cap)", "R1 a gate INPUT changing moves --fast"]
 const armWanted = (only, name) => !only || name.includes(only)
-// 🔴 A RUN OF THE REAL SUITE NEEDS THE SESSION ABOVE IT (LESSONS.md §26). Seven of that suite's arms read it: A38 (claim.mjs `take`: sessionPid() is the holder),
-// A46 A53 A57 A106 (`launch.mjs --print`, spawned by the suite itself: it REFUSES when resolveWindow(sessionPid(), windows()) names no caller window),
-// A50 (names sessionPid() in a fake window), A59 (probes the window `resolveWindow(sessionPid())` names). So BOTH: a `claude` ancestor (what
-// sessionPid() finds: argv0 `claude`) and the kitty window it stands in (a window whose shell is an ancestor of it, so `kitty` is an ancestor too).
+// 🔴 A RUN OF THE REAL SUITE NEEDS THE SESSION ABOVE IT (LESSONS.md §26). Seven of that suite's arms read it: A38 (claim.mjs `take`: agentPid() is the holder),
+// A46 A53 A57 A106 (`launch.mjs --print`, spawned by the suite itself: it REFUSES when resolveWindow(agentPid(), windows()) names no caller window),
+// A50 (names agentPid() in a fake window), A59 (probes the window `resolveWindow(agentPid())` names). So BOTH: an agent above (what agentPid() finds: a `claude`,
+// or a codex window) and the kitty window it stands in (a window whose shell is an ancestor of it, so `kitty` is an ancestor too).
 // NAMED, NOT BUILT (review 1, N1): that is a little WEAKER than the arms. A59 wants `resolveWindow(...).how === "foreground process"` (test/attack.mjs, caller59), so a
-// process named `claude` started from a session's Bash (the shape of `claude -p`) passes this guard and leaves A59 without its window; so does a kitty whose socket
-// does not answer. The exact question is `resolveWindow(sessionPid(), windows()).how`; it is not asked here (it needs wake.mjs and a kitty that answers).
-// PURE: the walk, sessionPid()'s answer and the load fault come in, a verdict goes out, so the arm can hand it a table. A walk that cannot finish, or a module that
+// process named `claude` or `codex` started from a session's shell (the shape of `claude -p`, `codex exec`) passes this guard and leaves A59 without its window; so does
+// a kitty whose socket does not answer. The exact question is `resolveWindow(agentPid(), windows()).how`; it is not asked here (it needs wake.mjs and a kitty that answers).
+// PURE: the walk, agentPid()'s answer and the load fault come in, a verdict goes out, so the arm can hand it a table. A walk that cannot finish, or a module that
 // cannot be loaded (walk null), REFUSES (a miss refuses): kind "fault". Missing ancestors: kind "missing".
 function realSuiteWorld(walk, session, loadFault = null) {
-	const found = walk && walk.hits && walk.hits.length ? walk.hits.map((h) => `${h.name} ${h.pid} (by ${h.by})`).join(", ") : walk ? "no claude and no kitty" : "unknown"
+	const found = walk && walk.hits && walk.hits.length ? walk.hits.map((h) => `${h.name} ${h.pid} (by ${h.by})`).join(", ") : walk ? "no claude, no codex and no kitty" : "unknown"
 	if (loadFault || !walk || walk.fault) return { ok: false, kind: "fault", found, why: loadFault ? `the ancestor walk could not run (${loadFault})` : `the ancestor walk could not finish: ${walk ? walk.fault : "no walk"}` }
 	const missing = []
-	if (!(session > 0)) missing.push("a `claude` ancestor (sessionPid() found none)")
+	if (!(session > 0)) missing.push("a `claude` or `codex` window ancestor (agentPid() found none; a `codex` sub-command that opens no window, `app-server` among them, is not one)")
 	if (!walk.hits.some((h) => h.name === "kitty")) missing.push("a `kitty` ancestor (the window that session stands in)")
 	return missing.length ? { ok: false, kind: "missing", found, why: `not above this process: ${missing.join(" and ")}` } : { ok: true, kind: "ok", found, why: "" }
 }
@@ -245,10 +245,10 @@ async function proveRedWorld() {
 	const only = opt("--only", null), needsReal = PROVE_RED_REAL_ARMS.some((n) => armWanted(only, n))
 	let walk = null, loadFault = null
 	try { walk = (await import(new URL("../test/window-owners.mjs", import.meta.url).href)).windowOwnersAbove() } catch (e) { loadFault = `test/window-owners.mjs: ${(e && (e.code || e.message)) || e}` }
-	return { needsReal, ...realSuiteWorld(walk, walk ? sessionPid() : 0, loadFault) }
+	return { needsReal, ...realSuiteWorld(walk, walk ? agentPid() : 0, loadFault) }
 }
-// The launch to type: attached (a background Bash of a claude session in a kitty window), under borne, the caller's own `--only` kept (review 1, N6).
-const proveRedLaunch = (only, stamp) => `cd ${SELF} && BORNE_MAX=2G BORNE_MO=4500 BORNE_TACHES=2000 BORNE_DUREE=9000 borne node bin/boot.mjs --prove-red${only ? ` --only '${only.replace(/'/g, `'\\''`)}'` : ""} > /tmp/comm-prove-red-${stamp}.log 2>&1`
+// The launch to type: attached (a background Bash of a claude session in a kitty window, or a codex's shell outside its sandbox), under borne, the caller's own `--only` kept (review 1, N6).
+const proveRedLaunch = (only, stamp) => `cd ${SELF} && BORNE_MAX=2G BORNE_MO=5500 BORNE_TACHES=2000 BORNE_DUREE=9000 borne node bin/boot.mjs --prove-red${only ? ` --only '${only.replace(/'/g, `'\\''`)}'` : ""} > /tmp/comm-prove-red-${stamp}.log 2>&1`
 // PURE (the arm calls it with a table): the refusal's text, by kind. `missing` -> the launch to type; `fault` -> what could not be read, NO launch line (the form is not the fault).
 function refusalText(w, only, stamp) {
 	const head = `✗ refused - this --prove-red would run the REAL suite (test/attack.mjs: the two arms "${PROVE_RED_REAL_ARMS.join('" and "')}")`
@@ -257,10 +257,10 @@ function refusalText(w, only, stamp) {
 			"  Nothing was written, copied or started. This is not about how it was launched: fix what could not be read or loaded (named above), then run it again.\n" +
 			"  A filtered run that selects neither real-suite arm (--only <another arm>) needs no session and is not refused."
 	return `${head}, and its arms need a session above it - ${w.why}. Found above: ${w.found}.\n` +
-		"  Seven of that suite's arms (A38 A46 A50 A53 A57 A59 A106) read the session above them (sessionPid(), and the kitty window it stands in). A run with neither\n" +
+		"  Seven of that suite's arms (A38 A46 A50 A53 A57 A59 A106) read the session above them (agentPid(): a claude or a codex window; and the kitty window it stands in). A run with neither\n" +
 		"  goes red for its LAUNCH, having held the machine's heavy-command lock for its whole length (LESSONS.md §26). Nothing was written, copied or started.\n" +
-		"  Type it from a Bash of a claude session that stands in a KITTY window (a launch with no kitty above it - `setsid -f`, cron, a unit, a shell outside the session's window - has none),\n" +
-		"  as a background command, under borne (exchange/prove-red-12-10b/run.sh is that form, with a guard that stops the scope on low memory):\n" +
+		"  Type it from a shell of a claude or of a codex session that stands in a KITTY window, the codex one opened with `--no-daemon`: without it its commands run under Codex's shared server, and no window is above them (a launch with no kitty above it - `setsid -f`, cron, a unit, a shell outside the session's window - has none),\n" +
+		"  as a command the session keeps attached (a claude: a background Bash; a codex: outside its sandbox, which hides the processes above), under borne (exchange/prove-red-12-10b/run.sh is that form, with a guard that stops the scope on low memory):\n" +
 		`    ${proveRedLaunch(only, stamp)}\n` +
 		"  A filtered run that selects neither real-suite arm (--only <another arm>) needs no session and is not refused."
 }

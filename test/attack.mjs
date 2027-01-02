@@ -3242,10 +3242,18 @@ const POINTER_SOURCES = (() => {
 	const fromField = spawnSync("node", [join(rootC, ".comm", "bin", "claim.mjs"),
 		"take", "port:4173", "--purpose", "gate", "--root", rootC, "--quiet"], { encoding: "utf8" })
 
+	// ADDED 2027-01-01: exit 0 is not "a claim that holds". With no session found, `take --quiet` records ITS OWN pid, says nothing and exits 0, so this leg
+	// was green over nothing: the record is read, and its holder must be the session above this suite.
+	const { agentPid: ap38 } = await import(pathToFileURL(join(PKG, "bin", "session-registry.mjs")).href)
+	let rec38 = null
+	try { rec38 = JSON.parse(readFileSync(join(rootC, ".comm", "claims", "port:4173.json"), "utf8")) } catch {}
+	const me38 = ap38(), holds = me38 > 0 && rec38?.holder === "session" && rec38?.pid === me38
+
 	check("A38 the claim tool's arms run in the gate, and the field gets a working copy",
-		g.status === 0 && passed === 17 && oldRefused && installed && fromField.status === 0,
+		g.status === 0 && passed === 17 && oldRefused && installed && fromField.status === 0 && holds,
 		`test/claim-red.mjs -> exit ${g.status}, ${passed} arm(s) demonstrated (want 17) in ${((Date.now() - t0) / 1000).toFixed(1)}s; theToolRefusesTheOldFlag=${oldRefused}; ` +
-		`installed into a field project=${installed}; a take THROUGH the installed copy -> exit ${fromField.status}` +
+		`installed into a field project=${installed}; a take THROUGH the installed copy -> exit ${fromField.status}, ` +
+		`its record held by the session above=${holds} (holder ${rec38?.holder}, pid ${rec38?.pid}, session ${me38})` +
 		(g.status === 0 ? "" : `\n      ${out.split("\n").filter((l) => /✗/.test(l)).join("\n      ")}`))
 }
 
@@ -4443,13 +4451,15 @@ const POINTER_SOURCES = (() => {
 	for (const f of ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "config.mjs", "wake.mjs", "session-registry.mjs"])
 		cpSync(join(PKG, "bin", f), join(r46, ".comm", "bin", f))
 	const L = join(r46, ".comm", "bin", "launch.mjs")
+	// a `claude` of the arm's own for the launches that must succeed (2027-01-01): where Claude is not installed, they were red for the world
+	writeFileSync(join(r46, "claude"), "#!/bin/sh\nexit 0\n", { mode: 0o755 }); const env46 = { ...process.env, PATH: `${r46}${delimiter}${process.env.PATH}` }
 	// Every call carries a tier: since 2026-09-13 a launch without one REFUSES (A57), and without the
 	// flags each refusal below would be a refusal for the missing tier, not for the property it names.
 	const run46 = (args, env) => spawnSync(process.execPath, [L, ...args, "--model", "sonnet", "--effort", "low"], { cwd: r46, encoding: "utf8", env })
 
 	// ① a name that is not on the roster is not launchable -- process control obeys the
 	// pointer-not-content rule: the name comes from config.json, never from message text
-	const unknown = run46(["db; rm -rf /", "--print"], process.env)
+	const unknown = run46(["db; rm -rf /", "--print"], env46)
 	const refusesName = unknown.status !== 0 && !/kitten/.test(unknown.stdout)
 
 	// ② THE REFUSAL: no claude resolvable anywhere. No window id, non-zero exit.
@@ -4457,7 +4467,7 @@ const POINTER_SOURCES = (() => {
 	const refusesRuntime = noClaude.status !== 0 && /REFUSING/.test(noClaude.stderr) && !/kitten/.test(noClaude.stdout)
 
 	// ③ the success case, and what it must be worth
-	const okRun = run46(["db", "--print"], process.env)
+	const okRun = run46(["db", "--print"], env46)
 	let built = null, absolute = false
 	try {
 		const j = JSON.parse(okRun.stdout)
@@ -4924,7 +4934,7 @@ const DRAW_IDLE_BOX = `process.stdout.write("\\r\\n"+"─".repeat(60)+"\\r\\n❯
 	// ① THE ID GUARD, armed: a kitten that exits 0 and prints no id at all. It still answers `ls` with
 	// the session in a window: a kitten that showed NO window was refused by the placement guard (④)
 	// before any launch, and ① read that refusal as this one - red for the wrong guard, 2026-10-24.
-	const { sessionPid: sp50 } = await import(pathToFileURL(join(PKG, "bin", "session-registry.mjs")).href)
+	const { agentPid: sp50 } = await import(pathToFileURL(join(PKG, "bin", "session-registry.mjs")).href)
 	const mute = join(r50, "mutebin")
 	mkdirSync(mute, { recursive: true })
 	const muteTree = JSON.stringify([{ id: 1, tabs: [{ id: 7, windows: [{ id: 77, pid: 999999, foreground_processes: [{ pid: sp50() }], user_vars: {} }] }] }])
@@ -13493,7 +13503,7 @@ const d = join(dirname(usagePath()), "seen"); mkdirSync(d, { recursive: true });
 	const r59 = mkdtempSync(join(tmpdir(), "comm-attack-probe-"))
 	atExit(() => { try { rmSync(r59, { recursive: true, force: true }) } catch {} })
 	const wk59 = await import(pathToFileURL(join(PKG, "bin", "wake.mjs")).href)
-	const { sessionPid: sp59 } = await import(pathToFileURL(join(PKG, "bin", "session-registry.mjs")).href)
+	const { agentPid: sp59 } = await import(pathToFileURL(join(PKG, "bin", "session-registry.mjs")).href)
 	const cr59 = wk59.resolveWindow(sp59(), wk59.windows())
 	const caller59 = cr59.ok && cr59.how === "foreground process" ? cr59.win : null
 	const C59 = join(PKG, "bin", "close.mjs")
@@ -16496,6 +16506,7 @@ const next = (i) => { if (i < rest.length) one(rest[i], () => { fin(); next(i + 
 	mkdirSync(join(P, ".comm", "bin"), { recursive: true })
 	for (const f of ["comm.mjs", "who.mjs"]) cpSync(join(PKG, "bin", f), join(P, ".comm", "bin", f))
 	writeFileSync(join(REC, "kitten"), `#!${process.execPath}\nrequire("fs").appendFileSync(${JSON.stringify(KLOG)},process.argv.slice(2).join(" ")+"\\n")\n`, { mode: 0o755 })
+	writeFileSync(join(REC, "claude"), "#!/bin/sh\nexit 0\n", { mode: 0o755 })   // launch's control resolves a `claude` file: where none is installed it was red for the world (2027-01-01)
 	// wake lists kitty windows from /tmp/kitty-<digits> (wake.mjs windows(): a fixed directory) and asks `kitten @ --to unix:<it> ls`: its control acts only if one exists. The
 	// owner's kitty has one; a CI box has none, and the leg was then red with no code change (CHECK of review 1, N2). So the fixture plants its OWN (a file; the recorder is the
 	// only `kitten` on the PATH it gets), and the leg says what it asked: not planted -> NOT ARMED, never a red for the world.
@@ -20439,6 +20450,142 @@ if (how === "hang") { process.on("SIGTERM", () => {}); nap(6_500); if (process.e
 		armed && Object.values(legs).every(Boolean),
 		`${Object.entries(legs).map(([k, v]) => `${armed ? "armed" : "BLIND"}/${k}=${v}`).join("; ")}; at once: ahead ${JSON.stringify(atOnce(good.a.lines))}, serial ${JSON.stringify(atOnce(good.s.lines))}` +
 		(armed && Object.values(legs).every(Boolean) ? "" : ` · first row apart: ${JSON.stringify(off[0] ?? "none").slice(0, 300)} · ${good.a.err} ${[good, bad, noNode].map((x) => `${x.a.rows.length}/${x.s.rows.length}`).join()} · ${text(bad.s, 3).slice(0, 200)} | ${text(bad.s, 4).slice(0, 200)}`.replace(/\n/g, "⏎")))
+}
+
+// ── A214, A215, A216 (2027-01-01): the long checks accept a Codex above them ──
+// A214 - `agentPid()` is what launch.mjs places a pane beside, what claim.mjs records as the holder and what --prove-red's guard asks: the claude or codex WINDOW
+// above. Two ways to be wrong are silent: a claim held by `codex app-server` (a service up for days) never ends, and a Claude whose answer moved would split
+// another window. Read on a TABLE of processes (one thing moves between two rows), then on REAL ones through /proc, each stand-in orphaned by `setsid -f` so
+// that no session of the suite's own stands above it (the `session=0` of the codex rows is that control).
+{
+	const { sessionPid, agentPid, CODEX_NOT_A_WINDOW } = await import(pathToFileURL(join(PKG, "bin", "session-registry.mjs")).href)
+	// chain[0] is the asking process (pid 10), each next one its parent, the last one's parent is pid 1
+	const table = (chain) => ({ stat: (pid) => `${pid} (x) S ${chain[pid - 9] ? pid + 1 : 1} 0`, cmdline: (pid) => chain[pid - 10].join("\0") + "\0" })
+	const ME = ["node", "x.mjs"], SH = ["bash"], K = ["kitty"], INIT = ["systemd"], CL = ["claude"], CW = ["/h/.codex/r/9/bin/codex", "--no-daemon"], SRV = ["codex", "app-server"]
+	// [name, chain, the place in the chain of the claude, the place of the answer] - -1 = nobody
+	// every word of the exported set is a row, and the set is counted: a word taken off it would take its row with it
+	const HELP = ["/h/bin/codex-code-mode-host"], NOWINDOW = [...CODEX_NOT_A_WINDOW], counted = CODEX_NOT_A_WINDOW.size === 28
+	const ROWS = [
+		["a claude window", [ME, SH, CL, K], 2, 2],
+		["claude -p under a claude", [ME, ["claude", "-p"], SH, CL, K], 1, 1],
+		["a codex exec a claude started", [ME, ["codex", "exec", "x"], SH, CL, K], 3, 3],
+		["a claude started under a codex window", [ME, SH, CL, SH, CW, K], 2, 2],
+		["a codex window under a claude: the nearer one", [ME, SH, CW, SH, CL, K], 4, 2],
+		["a codex window", [ME, SH, CW, K], -1, 2],
+		["argv0 with no path", [ME, ["codex"], K], -1, 1],
+		["a resumed codex is a window", [ME, SH, ["codex", "resume", "x"], K], -1, 2],
+		["its helper between", [ME, HELP, CW, K], -1, 2],
+		["the helper alone", [ME, HELP, K], -1, -1],
+		["app-server alone", [ME, SH, SRV, INIT], -1, -1],
+		["app-server after an option", [ME, SH, ["/h/bin/codex", "-c", "a=b", "app-server", "--listen", "x"], INIT], -1, -1],
+		["app-server under a codex window", [ME, SRV, SH, CW, K], -1, 3],
+		...NOWINDOW.map((w) => [`codex ${w} alone`, [ME, SH, ["codex", w], INIT], -1, -1]),
+		["the same chain named kodex", [ME, SH, ["/h/bin/kodex", "--no-daemon"], K], -1, -1],
+		["codex-nightly", [ME, SH, ["/h/bin/codex-nightly"], K], -1, -1],
+		["no agent", [ME, SH, K], -1, -1],
+	]
+	const pidAt = (i) => i < 0 ? 0 : 10 + i
+	const got = ROWS.map(([name, chain, c, a]) => { const s = sessionPid(10, table(chain)), g = agentPid(10, table(chain)); return { name, ok: s === pidAt(c) && g === pidAt(a), s, g } })
+	// under a claude with no codex WINDOW below it (the answer's place is the claude's), the two functions say the same pid
+	const claudeRows = got.filter((_, i) => ROWS[i][2] >= 0 && ROWS[i][2] === ROWS[i][3])
+	const sameUnderClaude = claudeRows.length >= 4 && claudeRows.every((r) => r.g === r.s)
+
+	const o214 = mkdtempSync(join(tmpdir(), "comm-attack-agentpid-"))
+	atExit(() => { try { rmSync(o214, { recursive: true, force: true }) } catch {} })
+	const ask = join(o214, "ask.mjs"), runner = join(o214, "runner.mjs")
+	writeFileSync(ask, `const m = await import(${JSON.stringify(pathToFileURL(join(PKG, "bin", "session-registry.mjs")).href)})\nconsole.log(JSON.stringify({ agent: m.agentPid(), session: m.sessionPid() }))\n`)
+	writeFileSync(runner, `import { spawnSync } from "node:child_process"\nimport { writeFileSync, renameSync } from "node:fs"\n` +
+		`const r = spawnSync(process.execPath, [${JSON.stringify(ask)}], { argv0: "node", encoding: "utf8", timeout: 10000 })\n` +
+		`const o = process.argv[2]\nwriteFileSync(o + ".tmp", JSON.stringify({ stand: process.pid, ...JSON.parse(r.stdout) }))\nrenameSync(o + ".tmp", o)\n`)
+	const real = (name, ...args) => {
+		const link = join(o214, name), out = join(o214, `${name}${args.length}.json`)
+		try { symlinkSync(process.execPath, link) } catch {}
+		spawnSync("setsid", ["-f", link, runner, out, ...args], { stdio: "ignore", timeout: 10000 })
+		for (const until = Date.now() + 10000; Date.now() < until && !existsSync(out); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50));
+		try { return JSON.parse(readFileSync(out, "utf8")) } catch { return null }
+	}
+	const rx = real("codex"), rs = real("codex", "app-server"), rk = real("kodex"), rc = real("claude")
+	const realLegs = {
+		codexWindow: !!rx && rx.stand > 1 && rx.agent === rx.stand && rx.session === 0,
+		appServer: !!rs && rs.agent === 0 && rs.session === 0,
+		kodex: !!rk && rk.agent === 0 && rk.session === 0,
+		claude: !!rc && rc.stand > 1 && rc.agent === rc.stand && rc.session === rc.stand,
+	}
+	check("A214 agentPid() answers the nearest claude or codex WINDOW above - never `codex app-server`, a codex with no window or a name that only starts so",
+		got.every((r) => r.ok) && counted && sameUnderClaude && Object.values(realLegs).every(Boolean),
+		`the ${CODEX_NOT_A_WINDOW.size} words with no window, 28 counted=${counted}; table: ${got.filter((r) => r.ok).length}/${ROWS.length} rows as wanted${got.every((r) => r.ok) ? "" : `, wrong: ${got.filter((r) => !r.ok).map((r) => `${r.name} (session ${r.s}, agent ${r.g})`).join("; ")}`}; ` +
+		`agentPid() = sessionPid() on the ${claudeRows.length} rows with a claude and no codex window below it=${sameUnderClaude}; real processes through /proc, each orphaned: ` +
+		`${Object.entries(realLegs).map(([k, v]) => `${k}=${v}`).join(" ")}` + (Object.values(realLegs).every(Boolean) ? "" : ` ${JSON.stringify({ rx, rs, rk, rc })}`))
+}
+
+// A215 - the walk `test/window-owners.mjs` gives to mutate.mjs: a batch with mutants is refused under whoever it names, so a Codex must be named there as a claude
+// is. By each of its three witnesses alone, and wider than agentPid() on purpose (`app-server` and the helper are named too: refusing more is the safe side).
+{
+	const { windowOwnersAbove } = await import(pathToFileURL(join(PKG, "test", "window-owners.mjs")).href)
+	// this process (10) under ONE other (11) under pid 1
+	const above = ({ comm = "node", argv = ["node"], exe = "/usr/bin/node" }) => windowOwnersAbove(10, {
+		stat: (pid) => `${pid} (x) S ${pid === 10 ? 11 : 1} 0`, comm: (pid) => pid === 11 ? comm : pid === 10 ? "node" : "systemd",
+		cmdline: (pid) => (pid === 11 ? argv : ["node"]).join("\0") + "\0", exe: (pid) => pid === 11 ? exe : "/usr/bin/node" })
+	const ROWS = [
+		["codex by comm", { comm: "codex" }, "codex comm"], ["codex by argv0", { argv: ["/x/bin/codex", "--no-daemon"] }, "codex argv0"],
+		["codex by its program file", { exe: "/h/.codex/packages/standalone/releases/9/bin/codex" }, "codex exe"],
+		["codex app-server", { argv: ["codex", "app-server"] }, "codex argv0"], ["its helper, comm cut at 15", { comm: "codex-code-mode" }, "codex comm"],
+		["the same named kodex", { comm: "kodex", argv: ["/x/bin/kodex"], exe: "/x/bin/kodex" }, ""],
+		["a program in a folder .codex", { exe: "/h/.codex/x/bin/node" }, ""],
+		["a claude, still", { argv: ["claude"] }, "claude argv0"], ["a kitty, still", { exe: "/h/kitty.app/bin/kitty" }, "kitty exe"],
+	]
+	const got = ROWS.map(([name, w, want]) => { const r = above(w), said = r.hits.map((h) => h.pid === 11 ? `${h.name} ${h.by}` : `${h.name}@${h.pid}`).join(","); return { name, ok: !r.fault && said === want, said, fault: r.fault } })
+	check("A215 a codex above is named by the orphan walk, by each witness alone, as a claude is",
+		got.every((r) => r.ok),
+		`${got.filter((r) => r.ok).length}/${ROWS.length} rows as wanted (3 witnesses, app-server, the helper; kodex and a .codex folder are nobody; claude and kitty unchanged)` +
+		(got.every((r) => r.ok) ? "" : `, wrong: ${got.filter((r) => !r.ok).map((r) => `${r.name} -> ${JSON.stringify(r.said)}${r.fault ? ` fault ${r.fault}` : ""}`).join("; ")}`))
+}
+
+// A216 - the two tools that ask agentPid(), run as they are under a stand-in Codex orphaned by `setsid -f`: no claude stands above them, whatever runs the suite,
+// so a tool gone back to sessionPid() reddens here under a Claude too (the seven arms that need a session would see it only under a Codex). No window is opened:
+// launch.mjs runs --print against a fake kitten that shows the stand-in in window 77. ONE variable between the two runs: the stand-in's name.
+{
+	const r216 = mkdtempSync(join(tmpdir(), "comm-attack-codexuse-"))
+	atExit(() => { try { rmSync(r216, { recursive: true, force: true }) } catch {} })
+	mkdirSync(join(r216, ".comm", "bin"), { recursive: true }); mkdirSync(join(r216, "db")); mkdirSync(join(r216, "fakebin"))
+	writeFileSync(join(r216, ".comm", "config.json"), JSON.stringify({ leader: "leader", agents: { leader: ".", db: "db" } }))
+	for (const f of ["comm.mjs", "who.mjs", "launch.mjs", "team.mjs", "config.mjs", "wake.mjs", "session-registry.mjs", "claim.mjs"])
+		cpSync(join(PKG, "bin", f), join(r216, ".comm", "bin", f))
+	writeFileSync(join(r216, "fakebin", "claude"), "#!/bin/sh\nexit 0\n", { mode: 0o755 })
+	writeFileSync(join(r216, "fakebin", "kitten"), `#!${process.execPath}\nif(process.argv.includes("ls"))process.stdout.write(require("node:fs").readFileSync(${JSON.stringify(join(r216, "tree.json"))},"utf8"))\n`, { mode: 0o755 })
+	const runner = join(r216, "runner.mjs")
+	writeFileSync(runner, `import { spawnSync } from "node:child_process"\nimport { writeFileSync, renameSync, readFileSync } from "node:fs"\n` +
+		`const R = ${JSON.stringify(r216)}, o = process.argv[2], me = process.pid\n` +
+		`const env = { ...process.env, PATH: R + "/fakebin" + ${JSON.stringify(delimiter)} + process.env.PATH }\ndelete env.CLAUDE_COMM_AGENT\n` +
+		`const run = (tool, args) => { const r = spawnSync(process.execPath, [R + "/.comm/bin/" + tool, ...args], { cwd: R, env, argv0: "node", encoding: "utf8", timeout: 20000 }); return { code: r.status, out: r.stdout || "", err: r.stderr || "" } }\n` +
+		`writeFileSync(R + "/tree.json", JSON.stringify([{ id: 1, tabs: [{ id: 7, windows: [{ id: 77, pid: me, foreground_processes: [{ pid: me }], user_vars: {} }] }] }]))\n` +
+		`const port = "port:" + process.argv[3], take = () => run("claim.mjs", ["take", port, "--purpose", "arm", "--root", R])\n` +
+		`const first = take(), again = take()\nlet rec = null\ntry { rec = JSON.parse(run("claim.mjs", ["list", "--json", "--root", R]).out).claims.find((c) => c.resource === port).rec } catch {}\n` +
+		`const print = run("launch.mjs", ["db", "--print", "--model", "sonnet", "--effort", "low", "--prompt", "x"])\n` +
+		`writeFileSync(o + ".tmp", JSON.stringify({ stand: me, first, again, rec, print }))\nrenameSync(o + ".tmp", o)\n`)
+	const under = (name, port) => {
+		const link = join(r216, name), out = join(r216, `${name}.json`)
+		symlinkSync(process.execPath, link)
+		spawnSync("setsid", ["-f", link, runner, out, port], { stdio: "ignore", timeout: 10000 })
+		for (const until = Date.now() + 40000; Date.now() < until && !existsSync(out); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50));
+		try { return JSON.parse(readFileSync(out, "utf8")) } catch { return null }
+	}
+	// wake lists kitty windows from /tmp/kitty-<digits> (a fixed folder) and asks the fake kitten about each: this arm plants one of its own, as A162 does,
+	// so it is not red where no kitty of the machine's has one. Not planted -> the two split legs are NOT ARMED, never a red for the world.
+	const SOCK216 = `/tmp/kitty-${process.pid}0216`
+	let sock216 = false
+	try { writeFileSync(SOCK216, "", { flag: "wx" }); sock216 = true; atExit(() => { try { rmSync(SOCK216) } catch {} }) } catch {}
+	const cx = under("codex", "4181"), kx = under("kodex", "4182")
+	try { if (sock216) rmSync(SOCK216) } catch {}
+	const held = !!cx && cx.first.code === 0 && cx.rec?.holder === "session" && cx.rec?.pid === cx.stand
+	const mine = !!cx && cx.again.code === 0 && !/HELD by/.test(cx.again.out)
+	const beside = !sock216 || !!cx && cx.print.code === 0 && /"--match",\s*"window_id:77",\s*"--next-to",\s*"id:77"/.test(cx.print.out)
+	const nobody = !!kx && kx.rec?.holder === "self" && kx.rec?.pid !== kx.stand && (!sock216 || kx.print.code !== 0 && /REFUSING to split/.test(kx.print.err))
+	check("A216 under a codex with no claude above, launch.mjs splits beside its window and claim.mjs records it as the holder",
+		held && mine && beside && nobody,
+		`${sock216 ? "" : "SPLIT LEGS NOT ARMED (no socket file could be planted) · "}claim take -> holder ${cx?.rec?.holder}, the stand-in's own pid=${cx?.rec?.pid === cx?.stand}; a second take by another of its commands is its own=${mine}; launch --print puts the pane beside window 77=${beside}; ` +
+		`control, the same named kodex -> holder ${kx?.rec?.holder}, split refused=${!!kx && /REFUSING to split/.test(kx.print.err)}` +
+		(held && mine && beside && nobody ? "" : ` ${JSON.stringify({ cx, kx }).slice(0, 600)}`))
 }
 
 finish(null)
