@@ -205,14 +205,16 @@ The usage thresholds are the existing `"usage"` ones (passed, said once per wind
 A reading over 30 minutes old is no cause and every line then ends with `[usage reading N min old]`; over 2 hours old while an agent works, it is an
 unreadable source. Its exit resumes the session's turn, so it also cancels a relay or a close that is being armed at that moment (`sinceArming`, `bin/wake.mjs`).
 
-Three differences in the Rust port (`toolbox watch`) matter when timing a wake.
+Two differences in the Rust port (`toolbox watch`) matter when timing a wake.
 
 - A pending SIGTERM before marking a cause gives `STOPPED` and exit 143. The cause stays unmarked. Node can report it, mark it and exit 0.
 - A pass can wait up to 16 seconds for `who` (8 for a previous answer and 8 for its own). Node waits up to 8 seconds.
-- A mail timestamp with a month name (such as `Thu, 01 Jan 2026 00:00:00 GMT`) falls back to the file's modification time, which can delay the reminder.
-  `team --board` shows a date with a month name as it is written; a relay armed with one reads as not armed.
 
 On a network or FUSE folder, a lock file whose close fails is taken as written: a second launch could start 5 s later.
+
+If the working directory has been deleted and the private word list is missing, `leak-check --staged` exits 1 in Node and 3 (`NOT ARMED`) in Rust. Neither checks the staged files.
+
+The Rust port flushes stdout before stderr, so lines from the two streams can appear in a different order on one terminal.
 
 ## Topology is enforced, not documented
 

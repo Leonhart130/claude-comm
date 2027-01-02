@@ -1,4 +1,4 @@
-//! Time as Node has it: the clock, `toISOString`, `Date.parse` for the shapes the bus accepts, and local time read from the
+//! Node's clock, `toISOString`, `Date.parse` for bus stamps and dates typed by hand, and local time read from the
 //! zone files (no crate, no `extern`). Node asks ICU, which carries its own copy of the zones: they agree on any date of the bus.
 
 use crate::text::{self, Js};
@@ -356,8 +356,7 @@ impl Zone {
 }
 
 // ── Date.parse ────────────────────────────────────────────────────────────────────────────────────────────────────
-// V8's DateParser (src/date/dateparser*), cut to the characters the bus's shape of a time can hold: digits, `- + : .`, space,
-// `T` and `Z`. Nothing else reaches it: `is_time` asks the shape first.
+// V8's two readers (src/date/dateparser*). Only bus stamps go through `shaped` first. Files can hold any text.
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Token {
@@ -365,9 +364,30 @@ enum Token {
     Symbol(u8),
     TimeMark,
     Zulu,
+    Month(i64),
+    Meridiem(i64),
+    West(i64),
+    Word,
     Space,
     Unknown,
     End,
+}
+
+fn word(w: &[u8]) -> Token {
+    match w {
+        b"t" => Token::TimeMark,
+        b"z" => Token::Zulu,
+        b"am" => Token::Meridiem(0),
+        b"pm" => Token::Meridiem(12),
+        b"ut" | b"utc" | b"gmt" => Token::West(0),
+        b"edt" => Token::West(4),
+        b"est" | b"cdt" => Token::West(5),
+        b"cst" | b"mdt" => Token::West(6),
+        b"mst" | b"pdt" => Token::West(7),
+        b"pst" => Token::West(8),
+        _ => b"janfebmaraprmayjunjulaugsepoctnovdec".chunks_exact(3)
+            .position(|m| w.starts_with(m)).map_or(Token::Word, |i| Token::Month(i as i64 + 1)),
+    }
 }
 
 struct Scan {
@@ -378,7 +398,8 @@ struct Scan {
 impl Scan {
     fn new(s: &[u16]) -> Scan {
         let mut tokens = Vec::new();
-        let mut units = s.iter().map(|&c| u8::try_from(c).unwrap_or(0)).peekable();
+        let mut units = s.iter().take_while(|&&c| c != 0)
+            .map(|&c| if text::is_space(c) { b' ' } else { u8::try_from(c).unwrap_or(0xff) }).peekable();
         while let Some(c) = units.next() {
             tokens.push(match c {
                 b'0'..=b'9' => {
@@ -396,8 +417,24 @@ impl Scan {
                     Token::Number(n, len)
                 }
                 b':' | b'-' | b'+' | b'.' | b')' => Token::Symbol(c),
-                b'T' | b't' => Token::TimeMark,
-                b'Z' | b'z' => Token::Zulu,
+                b'(' => {
+                    let mut depth = 1usize;
+                    for b in units.by_ref() {
+                        if b == b'(' { depth += 1; }
+                        if b == b')' { depth -= 1; }
+                        if depth == 0 { break; }
+                    }
+                    Token::Unknown
+                }
+                b'A'.. => {
+                    // Only months match by prefix. A fourth letter disqualifies every other keyword.
+                    let mut w = [c.to_ascii_lowercase(), b' ', b' ', b' '];
+                    let mut rest = w.iter_mut().skip(1);
+                    while let Some(b) = units.next_if(|&b| b >= b'A') {
+                        if let Some(slot) = rest.next() { *slot = b.to_ascii_lowercase(); }
+                    }
+                    word(w.trim_ascii_end())
+                }
                 b' ' => Token::Space,
                 _ => Token::Unknown,
             });
@@ -436,6 +473,8 @@ impl Scan {
 #[derive(Default)]
 struct Composed {
     day: Vec<i64>,
+    month: Option<i64>,
+    meridiem: Option<i64>,
     iso: bool,
     time: Vec<i64>,
     sign: Option<i64>,
@@ -615,7 +654,11 @@ fn legacy(s: &mut Scan, c: &mut Composed, mut token: Token) -> Option<()> {
                 }
             }
             Token::Zulu if number_read => c.utc(),
-            Token::Zulu | Token::TimeMark if number_read => return None,
+            Token::Month(m) => { c.month = Some(m); s.skip(b'-'); }
+            Token::Meridiem(offset) if !c.time.is_empty() => c.meridiem = Some(offset),
+            Token::West(h) if number_read => (c.sign, c.hour, c.minute) = (Some(-1), Some(h), Some(0)),
+            Token::Word | Token::TimeMark | Token::Zulu | Token::Meridiem(_) | Token::West(_)
+                if number_read || matches!(s.peek(), Token::Number(..)) => return None,
             Token::Symbol(sign @ (b'+' | b'-')) if (c.hour == Some(0) && c.minute == Some(0)) || !c.time.is_empty() => {
                 c.sign = Some(if sign == b'+' { 1 } else { -1 });
                 let (mut n, mut len) = (0, 0);
@@ -654,7 +697,10 @@ fn parse_date(s: &[u16], zone: &Zone) -> Option<f64> {
     }
     c.day.resize(3, 1);
     let &[a, b, d] = c.day.as_slice() else { return None };
-    let (mut year, month, day) = if c.iso || !(1..=31).contains(&a) { (a, b, d) } else { (d, a, b) };
+    let year_first = c.iso || !(1..=31).contains(&a);
+    let (mut year, month, day) = if let Some(m) = c.month {
+        if year_first { (a, m, b) } else { (b, m, a) }
+    } else if year_first { (a, b, d) } else { (d, a, b) };
     if !c.iso {
         if (0..=49).contains(&year) {
             year += 2000;
@@ -666,7 +712,11 @@ fn parse_date(s: &[u16], zone: &Zone) -> Option<f64> {
         return None;
     }
     c.time.resize(4, 0);
-    let &[hour, minute, second, ms] = c.time.as_slice() else { return None };
+    let &[mut hour, minute, second, ms] = c.time.as_slice() else { return None };
+    if let Some(offset) = c.meridiem {
+        if hour > 12 { return None; }
+        hour = hour % 12 + offset;
+    }
     let in_range = (0..24).contains(&hour) && (0..60).contains(&minute) && (0..60).contains(&second) && (0..1000).contains(&ms);
     if !in_range && (hour != 24 || minute != 0 || second != 0 || ms != 0) {
         return None;
@@ -716,7 +766,7 @@ fn shaped(s: &[u16]) -> bool {
     form && (5..=18).contains(&body) && offset
 }
 
-/// `Date.parse(s)` of whatever a file holds, by V8's two readers (words such as a month's name are passed over).
+/// `Date.parse(s)` of whatever a file holds, including dates with words.
 pub fn date_parse(s: &[u16]) -> Option<f64> {
     parse_date(s, Zone::here())
 }

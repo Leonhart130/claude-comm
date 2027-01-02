@@ -311,6 +311,10 @@ fn team_call(f: &str, args: Vec<Value>, held: &mut Vec<crate::team::Lock>) -> Op
     let first = next();
     let text_of = |v: &Value| v.str().cloned().unwrap_or_default();
     Some(Ok(match f {
+        "dateParse" => {
+            let parsed = time::date_parse(&text_of(&first)).map_or(Value::Null, Value::Num);
+            Value::Arr(json::Arr(vec![first, parsed]))
+        }
         "roleOf" => return Some(team::role_of(&Config::of(first), &text_of(&next())).map(Value::Str)),
         "callerOf" => caller_value(team::caller_of(Some(&first).filter(|s| s.truthy()))),
         "judge" => {

@@ -33,7 +33,9 @@ function found(pattern, flags, text) {
 }
 /** SHA-256 of the strings one after the other: V8's, for the program's own. */
 const sha256 = (...parts) => parts.reduce((h, p) => h.update(p), createHash("sha256")).digest("hex")
-const OWN = { regex, units, found, sha256 }
+// Keep the original string beside its milliseconds. JSON writes NaN as null.
+const dateParse = (s) => [s, Date.parse(s)]
+const OWN = { regex, units, found, sha256, dateParse }
 // a script that cannot be imported (it reads stdin when loaded): its text from the first mark to the second, evaluated
 const CUT = { "cd-guard.mjs": ["const noHeredocs", "\ntry {", "bareCd"] }
 function cut(file, [from, to, names]) {

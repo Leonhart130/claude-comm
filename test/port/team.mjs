@@ -6,7 +6,7 @@ import { writeFileSync, mkdirSync, chmodSync, symlinkSync, utimesSync } from "no
 import { join, dirname } from "node:path"
 import { pathToFileURL } from "node:url"
 import { spawnSync } from "node:child_process"
-import { S, any, msg, logLine, busy, idle, waiting, record, removeAll, clip, makeProject, PAST } from "./core.mjs"
+import { S, any, random, msg, logLine, busy, idle, waiting, record, removeAll, clip, makeProject, PAST } from "./core.mjs"
 import { held } from "./oracle.mjs"
 
 const AGENTS = { leader: ".", app: "app", web: "web", db: "db", doc: "doc" }
@@ -54,24 +54,53 @@ const reportTime = new Date(Math.floor(Date.now() / 60_000) * 60_000 - 3_600_000
 const reportMinute = reportTime.toISOString().slice(5, 16).replace("T", " ")
 const fixReportTime = { do: (D) => utimesSync(join(D, ".comm/inbox/app/m2.json"), reportTime, reportTime) }
 
-// Only Node reads month names. Require the complete board, down to the final newline.
-const wordBoard = (web, db, doc) => new RegExp(`^board for 'a person at a shell' - since your last look, 05-28 00:00
+// Require the whole board on Node's side. `shows` joins stdout and the empty stderr with a newline.
+const wordBoard = (ten) => new RegExp(`^board for 'a person at a shell' - since your last look, 05-28 00:00
 app · not running
   web · not running
-     asked by leader since ${web}
+     asked by leader since 05-28 00:00
 db · not running
-   asked by leader since ${db}
+   asked by leader since ${ten}
   web · not running
-     asked by leader since ${web}
+     asked by leader since 05-28 00:00
   doc · not running
-     asked by leader since ${doc}
-(?![\\s\\S])`)
-const wordTimes = (TZ) => {
-	const ten = TZ === "UTC" ? "05-28 10:00" : "05-28 15:30"
-	return {
-		node: [0, wordBoard("05-28 00:00", ten, ten)],
-		port: [0, wordBoard("May 28 2026", "Thu, 28 May 2026 10:00:00 GMT", "28 May 2026 10:00 UTC")],
-	}
+     asked by leader since ${ten}\\n\\n$`)
+
+// Compare the instant as well as what the board prints. In Paris a local hour may be missing or repeated.
+const MONTHS = "January February March April May June July August September October November December".split(" ")
+const ZONES = "UT UTC GMT Z EDT EST CDT CST MDT MST PDT PST".split(" ")
+const DATES = [
+	AT, "2026-05-28 10:00 UTC", "2026-05-28 10:00 GMT", "2026-05-28 10:00:00 EST", "2026-05-28 10:00 PM",
+	"2026-05-28 (x) 10:00", "May 28 2026", "28 May 2026 10:00 UTC", "2026/05/28 10:00 x", "x 2026/05/28 10:00",
+	"May 5", "May 2026", "May 32", "May 0", "5-May-26", "May5 2026", "2026 May 5", "28 mAy 2026", "jUniper 8 2026",
+	"Thu, 28 May 2026 10:00:00 GMT", "29 Mar 2026 02:30", "25 Oct 2026 02:30", "Thu, 01 Jan 2026 00:00:00 GMT",
+	"May 5 2026 10:00", "May 5 2026 10:00 \0 PM", "2026-05-28 10:00 gMt", "2026-05-28 10:00 pDt",
+	"x2026/05/28", "2026-05-28 (x (PM) 5) 10:00", "28 May 2026 PM", "May 5 2026 10:00\u00a0pm",
+	...["0:15 PM", "12:01 am", "12:02 PM", "13:00 PM", "10:00PM", "10:00Z", "10:00GMT", "10:00 (x)", "10:00 (x",
+		"10:00 PM PST", "10:00 GMT+0230", "10:00 UTC-02:30", "10:00 UTCx", "10:00 CEST", "10:00 é"].map((t) => `2026-05-28 ${t}`),
+	...MONTHS.map((m) => `5 ${m} 2026`), ...ZONES.map((z) => `28 May 2026 10:00 ${z}`),
+]
+function mixedDates(rnd) {
+	const pick = (list) => any(rnd, list), int = (n) => Math.floor(rnd() * n)
+	return Array.from({ length: 512 }, () => {
+		const year = 1998 + int(38), month = int(12), day = 1 + int(28), name = MONTHS[month]
+		const m = pick([name, name.slice(0, 3).toUpperCase(), name.toLowerCase()])
+		const date = pick([`${day} ${m} ${year}`, `${m} ${day}, ${year}`, `${year} ${m} ${day}`, `${day}-${m}-${year}`, `${year}/${month + 1}/${day}`])
+		const clock = `${int(25)}:${String(int(60)).padStart(2, "0")}`
+		return pick(["", "Thu, ", "x "]) + date + pick([" ", " (note) "]) + clock + pick(["", " am", " PM", ""]) + pick(["", "", " " + pick(ZONES), " GMT+0200", " x"])
+	})
+}
+const dateLines = [...DATES, ...mixedDates(random(0x129))].map((s) => [s])
+
+// Each look has a report to include and one to leave out. The mark and the clock stay fixed.
+const boardLook = (name, mark, out, inside, heading) => {
+	const config = { leader: "leader", agents: { leader: ".", web: "web" } }
+	const entry = (id, ts) => row({ id, ts, to: "leader", refPath: undefined, ref: id })
+	return team(`the board, ${name}`, {
+		config, files: { ...(mark && { ".comm/board/a": mark }), ".comm/log.jsonl": [entry("excluded", out), entry("included", inside)].join("\n") },
+		steps: [probe("board", [["$D", config, "a", { now: Date.parse("2026-05-29T09:00:00Z") }]], { person: true })], exit0: true,
+		shows: [heading, /done 05-28 10:00 → leader: included/, /^(?![\s\S]*excluded)/],
+	})
 }
 const SESSIONS = [{ in: "app", record: busy }, { in: "web", record: idle }, { in: "db", record: waiting }, { in: "doc", record: record({ status: "thinking" }) }]
 const boards = (more = {}) => [person("--board"), as(".", "--board"), as("app", "--board"), as("db", "--board"), as("web", "--board"), nested("app", "--board"), as("nobody", "--board")].map((s) => ({ ...s, ...more }))
@@ -177,15 +206,20 @@ const SCENARIOS = [
 	// C2: a time JavaScript cannot read is replaced by the delivery's; one it can read is older than the mark, and is not shown
 	...[["a time with a colon too many", "005:", /done 03-01 10:00 → leader: r/], ["the same time without it", "", /since your last look/]].map(([name, more, shows]) =>
 		team(`the board, ${name}`, { config: { leader: "leader", agents: { leader: ".", web: "web" } }, files: { ".comm/board/a": "2026-02-01T00:00Z", ".comm/log.jsonl": row({ id: "a", to: "leader", ts: `2025-01-01 01:02:03:004:${more}`, delivered: "2026-03-01T10:00Z", refPath: undefined, ref: "r" }) }, steps: [probe("board", [["$D", { leader: "leader", agents: { leader: ".", web: "web" } }, "a", { now: Date.parse("2026-03-02T00:00Z") }]], { person: true })], shows: [shows] })),
-	// N7: every shape a hand can write in a mark's or a request's file, read as Node's `new Date` reads it, in two zones: the
-	// ones of digits, and the ones with a month's name, which `date_parse` of time.rs leaves as written
+	boardLook("a report exactly at the last look", AT, AT, "2026-05-28T10:00:00.001Z", /since your last look, 05-28 10:00/),
+	boardLook("a first look at reports 36 and 23 hours old", null, "2026-05-27T21:00:00.000Z", AT, /your first look: the last 24 h/),
+	...["UTC", "Europe/Paris"].map((TZ) => team(`the board, dates typed by hand, in ${TZ}`, {
+		env: { TZ }, files: { ...asked("leader", "web", "2026-05-28 10:00 PM"), ...asked("leader", "db", "2026/05/28 10:00 x"), ...asked("leader", "doc", "May 5") },
+		steps: [person("--board"), probe("dateParse", dateLines)], exit0: true,
+		shows: [/asked by leader since 05-28 22:00/, /asked by leader since 2026\/05\/28 10:00 x/, /asked by leader since 05-05 00:00/,
+			/"2026\/05\/28 10:00 x",null\]/, TZ === "UTC" ? /"2026-05-28 10:00 PM",1780005600000\]/ : /"2026-05-28 10:00 PM",1779998400000\]/],
+	})),
+	// Marks and requests with and without month names go through the same comparison.
 	...[["digits", ["1", "0", "2026", "2026-05", "2026-05-28", "+002026-05-28T10:00:00Z", "2026/05/28", "t2026-05-28t10:00:00z", "2099-01-01"]], ["words", ["May 28 2026", "28 May 2026 10:00 UTC", "Thu, 28 May 2026 10:00:00 GMT"]]]
-		.flatMap(([kind, shapes]) => ["UTC", "Asia/Kolkata"].map((TZ) => team(`${kind === "words" ? "NAMED: " : ""}the board, times of every shape in ${kind}, in ${TZ}`, { env: { TZ }, files: {
+		.flatMap(([kind, shapes]) => ["UTC", "Asia/Kolkata"].map((TZ) => team(`the board, times of every shape in ${kind}, in ${TZ}`, { env: { TZ }, files: {
 			".comm/board/a_person_at_a_shell": "2026/05/28",
 			...Object.fromEntries(shapes.map((v, i) => [`.comm/asked/${["web", "doc", "db"][i % 3]}/${["leader", "app", "web", "db", "doc"].filter((a) => a !== ["web", "doc", "db"][i % 3])[Math.floor(i / 3)]}`, v])),
-		}, ...(kind === "words"
-			? { steps: [{ ...person("--board"), apart: wordTimes(TZ) }] }
-			: { steps: [person("--board")], shows: [/since your last look, 05-28/] }) }))),
+		}, steps: [person("--board")], exit0: true, shows: [kind === "words" ? wordBoard(TZ === "UTC" ? "05-28 10:00" : "05-28 15:30") : /since your last look, 05-28/] }))),
 	// a box of no agent: nothing sets the torn file aside before the board reads it, and a good report is behind it
 	team("the board, a torn box", { files: { ".comm/inbox/zz/bad.json": "{", ".comm/inbox/zz/ok.json": report({ id: "z" }) }, steps: [person("--board")], shows: [/done [0-9: -]+ → app: web\/R\.md/] }),
 	team("the role, by probe", { steps: [probe("roleOf", JUDGE_CONFIGS.concat(TEAM_SHAPES.map((t) => cfg({ teams: t })), [cfg({ teams: { app: [{ toString: 1 }] } })]).flatMap((c) => ["leader", "app", "web", "db", "doc", "ghost", "", "5"].map((a) => [c, a])))] }),
@@ -221,8 +255,10 @@ const SCENARIOS = [
 
 // ── the controls ─────────────────────────────────────────────────────────────────────────────────────────────────────
 const CONTROLS = [
-	{ name: "changes the board outside the named dates", scenario: "NAMED: the board, times of every shape in words, in UTC",
-		body: '"$REAL" "$@" | sed "s/app · not running/app · running/"', red: /not the answer named for port/ },
+	{ name: "changes the board beside the dates", scenario: "the board, times of every shape in words, in UTC",
+		body: '"$REAL" "$@" | sed "s/app · not running/app · running/"', red: /stdout/ },
+	{ name: "drops PM from an instant", scenario: "the board, dates typed by hand, in UTC",
+		body: '"$REAL" "$@" | sed "s/1780005600000/1779962400000/"', red: /stdout/ },
 	{ name: "swaps a word", body: '"$REAL" "$@" | sed "s/You LEAD/You lead/"', scenario: "the role, by folder", red: /stdout/ },
 	{ name: "leaves a file undone", body: '"$REAL" "$@"; code=$?; rm -f .comm/withdrawn.jsonl ../.comm/withdrawn.jsonl; exit $code', scenario: "a request withdrawn", red: /only Node/ },
 	{ name: "answers one probe wrong", body: '"$REAL" "$@" | sed "s/true/false/"', scenario: "a lock taken", red: /stdout/ },

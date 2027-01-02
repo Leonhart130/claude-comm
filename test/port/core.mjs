@@ -1155,7 +1155,7 @@ export const crate = (dir = CRATE) => Object.fromEntries(sourcesOf(dir).map((f) 
 const code = (t) => t.replace(/\bb?r(#*)"[\s\S]*?"\1|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[^\n][^'\n]*|[^'\\\n])'|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
 	(m) => (m.startsWith("/") ? "" : m.startsWith("'") ? "' '" : '""') + "\n".repeat(m.split("\n").length - 1))
 // `print!` and the three like it panic when their stream cannot be written: a full disk, a reader gone
-const PANICS = /\.unwrap\(\)|\.expect\(|panic!|\be?print(ln)?!|unreachable!|todo!|assert!\(|assert_eq!|[A-Za-z0-9_)\]?]\[|\.split_at\(|\.split_off\(|thread::spawn\(/
+const PANICS = /\.unwrap\(\)|\.expect\(|panic!|\be?print(ln)?!|unreachable!|todo!|assert!\(|assert_eq!|[A-Za-z0-9_)\]?]\[|\.split_at\(|\.split_off\(/
 /** What can fail or end the program besides: a line that holds one says why it cannot, `// no panic: <why>`. A division is
  *  let stand by a number written there and not zero; a clamp, a chunk or a step by numbers that cannot be wrong. */
 const ALSO = [
@@ -1177,7 +1177,7 @@ export function sourceFaults(files) {
 		// `panic = "abort"` cannot be caught: nothing that can fail outside tests
 		...rs.filter(([f]) => f !== "src/tests.rs").flatMap(([f, t]) => { const raw = t.split("\n"); return code(t).split("\n").flatMap((l, i) => {
 			const line = l.replace(/debug_assert(_eq|_ne)?!/g, ""), excused = /\/\/ no panic: \S/.test(raw[i])
-			return PANICS.test(line) || (!excused && (ALSO.some((re) => re.test(line)) || badClamp(line) || SPAWNS.test(line))) ? [`what can panic in ${f}:${i + 1}: ${l.trim().slice(0, 80)}`] : []
+			return PANICS.test(line) || SPAWNS.test(line) || (!excused && (ALSO.some((re) => re.test(line)) || badClamp(line))) ? [`what can panic in ${f}:${i + 1}: ${l.trim().slice(0, 80)}`] : []
 		}) }),
 		...rs.flatMap(([f, t]) => ["unsafe", "extern"].filter((w) => new RegExp(`\\b${w}\\b`).test(code(t).replace(/forbid\(unsafe_code\)/g, ""))).map((w) => `${f} holds "${w}"`)),
 		...rs.filter(([, t]) => Buffer.byteLength(t) > 58_000).map(([f, t]) => `${f} is ${Buffer.byteLength(t)} B, over one Read (58 000 B)`),
@@ -1198,7 +1198,6 @@ export function sourceControls(files = crate()) {
 			["a division by a value", "fn f(a: u8, b: u8) -> u8 { a / b }"], ["a remainder by zero", "fn f(a: u8) -> u8 { a % 0 }"], ["a clamp the wrong way round", "fn f(a: u8) -> u8 { a.clamp(5, 1) }"],
 			["chunks of none", "fn f(a: &[u8]) { for _ in a.chunks(0) {} }"], ["a step of none", "fn f() { for _ in (0..9).step_by(0) {} }"], ["an abort", "fn f() { std::process::abort() }"],
 			["a panic behind a string that holds //", 'fn f(v: Option<u8>) -> u8 { let _ = "a//b"; v.unwrap() }'],
-			["a thread that cannot be refused", "fn f() { std::thread::spawn(|| {}); }"],
 		].map(([what, line]) => [what, plant("src/paths.rs", line), /what can panic in src\/paths\.rs/]),
 		["a thread made with no way to fail", plant("src/paths.rs", "fn f() { std::thread::spawn(|| {}); }"), /what can panic in src\/paths\.rs/],
 		...["println!", "eprintln!", "print!", "eprint!"].map((w) => [`a line by ${w}`, plant("src/paths.rs", `fn f() { ${w}("x") }`), /what can panic in src\/paths\.rs/]),
