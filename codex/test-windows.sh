@@ -451,6 +451,11 @@ section_close() {
 	has "  then it is not open" "$(run $CLOSE "$P" expert)" "expert n'est pas ouvert"
 	as chief "$P" $OPEN "$P" expert >/dev/null
 	has "the leader closes what a chief opened" "$(as leader "$P" $CLOSE "$P" expert)" "✓ expert est fermé"
+	# the kernel's list of locks can miss a lock held all along: `held` reads it three times. (armed) a list that is never read does stop the closing.
+	as chief "$P" $OPEN "$P" expert >/dev/null
+	blind() { printf 'const fs = require("fs"), real = fs.readFileSync; let n = 0\nfs.readFileSync = (f, ...a) => f === "/proc/locks" && %s ? "" : real(f, ...a)\nrequire("module").syncBuiltinESMExports()\n' "$1" > "$T/blind.cjs"; }
+	blind true; has "  (armed) every read of the list empty: it stays" "$(as chief "$P" NODE_OPTIONS="--require $T/blind.cjs" $CLOSE "$P" expert)" "n'est plus sur la conversation ouverte"
+	blind '++n % 3'; has "two reads of the list out of three miss its lock: closed all the same" "$(as chief "$P" NODE_OPTIONS="--require $T/blind.cjs" $CLOSE "$P" expert)" "✓ expert est fermé"
 	forget; : > "$T/fake/helper"
 	as chief "$P" $OPEN "$P" expert >/dev/null; e=$(pid_of expert)
 	: > "$T/fake/spawn"; i=0; while [ -e "$T/fake/spawn" ] && [ $i -lt 30 ]; do sleep 0.1; i=$((i+1)); done; sleep 0.2
