@@ -71,6 +71,7 @@ window "$T/elsewhere" "$(id 4)"; ask "the shared server, a window elsewhere that
 window "$T/elsewhere" "" CODEX_HOME="$T/none"; ask "the shared server, a window elsewhere with a home of its own" one ferme 12; shut
 window "$P/one" "" CLAUDE_COMM_AGENT=two; ask "the shared server, another's window in its folder" one ferme 12 "se présente comme « two »"; shut; kill "$W1"; wait "$W1" 2>/dev/null
 WORD=app-server window "$T/elsewhere" "$I,$(id 4)"; W1=$LAST; window "$T/elsewhere" ""; ask "the shared server, the window elsewhere shows the server's other conversation" one ferme 12; shut; kill "$W1"; wait "$W1" 2>/dev/null
+window "$T/elsewhere" ""; ask "a window elsewhere that holds nothing, and no conversation of ours anywhere" one ferme 12; shut
 mkdir -p "$P/one/own/.comm"; echo '{}' > "$P/one/own/.comm/config.json"; window "$P/one/own" "$I"; ask "a folder below that is a project of its own" one ferme 12; shut; rm -rf "$P/one/own"
 bridge boss; talk "$I" "$P" '"cli"' "$B" "$D"; window "$P" "$I"; ask "the leader, at the root" boss repos 0; ask "a window at the root is not an agent's" one ferme 12; shut
 mkdir -p "$P/nobody"; window "$P/nobody" "$I"; ask "a window in nobody's folder, on the leader's conversation" boss attend 11 "lancée d'un autre dossier"; shut
