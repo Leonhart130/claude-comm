@@ -24,13 +24,73 @@ function units() {
 }
 const OWN = { regex, units }
 
+// ── wake: what its exports say together, and its typing on a scripted window with a clock of its own ──────────────────
+const canon = (v) => Array.isArray(v) ? v.map(canon) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v
+const threw = (call) => { try { return call() } catch (e) { return { throws: e.message } } }
+const squash = (s) => String(s).replace(/\s+/g, "")
+const wakeCalls = (w) => ({
+	screenAsk: (screen, want) => {
+		const s = w.promptAtRest(screen), hidden = w.mayHide(s)
+		const own = (t, o) => typeof t === "string" ? w.busText(t, o) : null
+		return canon({ s, hidden, shows: w.shows(s, want), startOf: w.startOf(s, want), pieceOf: w.pieceOf(s, want), why: w.ownerWhy(s) ?? null, bus: own(s.text, { hidden }), whole: own(s.text) })
+	},
+	rows: (rows) => canon({
+		verdicts: rows.map((r) => threw(() => w.rowVerdict(r))),
+		state: threw(() => { const t = w.turnState(rows); return { state: t.state, row: t.row === null ? null : rows.indexOf(t.row) } }),
+		call: threw(() => w.lastCall(rows)),
+		since: threw(() => w.sinceArming(rows)),
+	}),
+	busText: (t, hidden) => canon(w.busText(t, { hidden })),
+	fresh: (agent, cfg, turn, opts = {}) => canon(w.freshDecision(agent, cfg || null, turn || null, opts)),
+	box: (cfg) => canon(w.boxRules(cfg)),
+	focus: (tree, id) => w.windowHasFocus(tree, id),
+	hold: (sock, id, what, ms) => {
+		const kb = w.holdKeyboard({ sock, id }, what)
+		Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+		if (kb.ok) kb.release()
+		return kb.ok ? { ok: true } : { ok: false, holder: String(kb.holder) }
+	},
+	typing: ({ fn, text = "", opts = {}, phases, sends = [], ours = "bus", looks = [] }) => {
+		const realNow = Date.now, realWait = Atomics.wait
+		let clock = 1000, phase = 0, index = 0, sent = 0, looked = 0
+		const trace = []
+		Date.now = () => clock
+		Atomics.wait = (a, i, v, ms) => { clock += Math.max(0, ms ?? 0); return "timed-out" }
+		const read = () => {
+			const list = phases[Math.min(phase, phases.length - 1)], [screen, cost] = list[Math.min(index, list.length - 1)]
+			index++; clock += cost; trace.push(["r", clock])
+			return w.promptAtRest(screen)
+		}
+		const send = (t) => {
+			trace.push(["s", t, clock]); phase++; index = 0; clock += 1
+			const status = sent < sends.length ? sends[sent] : 0
+			sent++
+			return { status, stderr: "boom\n" }
+		}
+		const ownership = {
+			bus: (t, s) => !!w.busText(t, { hidden: w.mayHide(s) }),
+			clear: (t) => w.sameText(t, "/clear"),
+			piece: (t, s) => w.pieceOf(s, text) && squash(t).length >= Math.min(40, squash(text).length),
+		}
+		try {
+			const result = fn === "eraseOwn" ? w.eraseOwn(read, send, ownership[ours], opts)
+				: fn === "typeAndProve" ? w.typeAndProve(read, send, text, opts)
+				: fn === "startInView" ? w.startInView(read, text, opts.ms, opts.nap, opts.landMs)
+				: fn === "clearFresh" ? w.clearFresh(1, () => looks[Math.min(looked++, looks.length - 1)], send, opts.confirmMs ?? 4000)
+				: null
+			return canon({ result, trace })
+		} finally { Date.now = realNow; Atomics.wait = realWait }
+	},
+})
+
 let isEntry = false
 if (process.argv[1]) try { isEntry = realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)) } catch {}
 if (isEntry) {
 	const [script, fn] = process.argv.slice(2)
 	const bin = join(dirname(dirname(dirname(fileURLToPath(import.meta.url)))), "bin")
 	// "-": no tool of bin/ behind it, V8 itself is the reference (the functions below)
-	const m = script === "-" ? OWN : await import(pathToFileURL(join(bin, script)).href)
+	const tool = script === "-" ? OWN : await import(pathToFileURL(join(bin, script)).href)
+	const m = script === "wake.mjs" ? { ...tool, ...wakeCalls(tool) } : tool
 	for (const line of readFileSync(0, "utf8").split("\n")) {
 		if (!line) continue
 		let said

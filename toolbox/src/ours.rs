@@ -4,6 +4,9 @@
 use crate::procs::{self, Limits};
 use crate::text::Js;
 use crate::files;
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -24,14 +27,23 @@ pub fn quiet(script: &[u16], args: &[&[u16]], limit: Duration) -> bool {
 /// `spawn(node, [script, ...args], { detached: true, stdio: "ignore" }).unref()`: it outlives the hook, in its own session.
 pub fn detached(script: &[u16], args: &[&[u16]]) {
     let c = tool(script, args);
-    let words: Vec<&std::ffi::OsStr> = c.get_args().collect();
+    let words: Vec<&OsStr> = c.get_args().collect();
     procs::detach(c.get_program(), &words);
+}
+
+/// This program's file as it is now: once an install has replaced it while it runs, `current_exe` says "<path> (deleted)"
+/// and nothing starts from that. The new one at the path is meant then, as Node read its script again.
+pub fn program() -> PathBuf {
+    let Ok(exe) = std::env::current_exe() else { return "toolbox".into() };
+    match exe.as_os_str().as_bytes().strip_suffix(b" (deleted)") {
+        Some(there) if !exe.exists() => PathBuf::from(OsStr::from_bytes(there)),
+        _ => exe,
+    }
 }
 
 /// This program, run as another of its tools: what a tool of ours that started another one of ours starts now.
 pub fn own(tool: &str) -> Command {
-    let exe = std::env::current_exe().unwrap_or_else(|_| "toolbox".into());
-    let mut c = Command::new(exe);
+    let mut c = Command::new(program());
     c.arg(tool);
     c
 }

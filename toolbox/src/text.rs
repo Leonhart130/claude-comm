@@ -299,3 +299,49 @@ pub fn locale_compare(a: &[u16], b: &[u16]) -> std::cmp::Ordering {
     let upper = |&c: &u16| (0x41..=0x5a).contains(&c);
     a.iter().map(primary).cmp(b.iter().map(primary)).then_with(|| a.iter().map(upper).cmp(b.iter().map(upper)))
 }
+
+/// `x.toLocaleString("en-US")` of a number: thousands apart by commas, three decimals at most, a half going up.
+pub fn en_us(x: f64) -> String {
+    if x.is_nan() {
+        return "NaN".to_string();
+    }
+    if x.is_infinite() {
+        return if x > 0.0 { "∞" } else { "-∞" }.to_string();
+    }
+    let shortest = format!("{}", x.abs());
+    let (whole, decimals) = shortest.split_once('.').unwrap_or((shortest.as_str(), ""));
+    let mut digits: Vec<u8> = whole.bytes().chain(decimals.bytes().chain(std::iter::repeat(b'0')).take(3)).collect();
+    if decimals.as_bytes().get(3).is_some_and(|&d| d >= b'5') {
+        let mut carried = true;
+        for d in digits.iter_mut().rev() {
+            if *d == b'9' {
+                *d = b'0';
+            } else {
+                *d += 1;
+                carried = false;
+                break;
+            }
+        }
+        if carried {
+            digits.insert(0, b'1'); // no panic: at the start
+        }
+    }
+    let cut = digits.len().saturating_sub(3);
+    let mut out = String::new();
+    if x.is_sign_negative() {
+        out.push('-');
+    }
+    for (i, &d) in digits.iter().enumerate().take(cut) {
+        if i > 0 && (cut - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(char::from(d));
+    }
+    let tail: String = digits.iter().skip(cut).map(|&d| char::from(d)).collect();
+    let tail = tail.trim_end_matches('0');
+    if !tail.is_empty() {
+        out.push('.');
+        out.push_str(tail);
+    }
+    out
+}

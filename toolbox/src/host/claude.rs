@@ -452,3 +452,77 @@ pub fn prompt_taken(transcript: &str, said: &[u16]) -> Result<bool, Fail> {
     }
     Ok(false)
 }
+
+// ── P4: wake ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+mod screen;
+mod transcript;
+
+use super::{Call, Keys, Record, Rung, Since, Turning};
+use crate::wake::Reading;
+
+/// The record of one process, read as bin/wake.mjs's `runtimeRead`: a relative config dir is the SESSION's, resolved from its cwd.
+fn record_of(pid: &str) -> Record {
+    let Some(env) = files::read(&text::j(&format!("/proc/{pid}/environ"))).ok() else { return Record::Unknown };
+    let env: Vec<Js> = env.split(|&b| b == 0).map(text::from_bytes).collect();
+    let value = |k: &str| procs::var(&env, k).to_vec();
+    let mut dir = value("CLAUDE_CONFIG_DIR");
+    if dir.is_empty() {
+        let home = value("HOME");
+        if !home.is_empty() {
+            dir = paths::join(&[&home, &text::j(".claude")]);
+        }
+    }
+    if dir.is_empty() {
+        return Record::Unknown;
+    }
+    if !paths::is_absolute(&dir) {
+        let Some(cwd) = procs::cwd(pid) else { return Record::Unknown };
+        dir = paths::join(&[&cwd, &dir]);
+    }
+    let file = paths::join(&[&dir, &text::j("sessions"), &text::j(&format!("{pid}.json"))]);
+    let rec = match files::read(&file) {
+        Ok(bytes) => json::parse(&bytes),
+        Err(e) if e.code.as_deref() == Some("ENOENT") => return Record::Absent,
+        Err(_) => None,
+    };
+    let Some(rec) = rec else { return Record::Unknown };
+    let tick = procs::start_tick(pid).filter(|t| !t.is_empty());
+    let start = match &rec {
+        Value::Null => None,
+        r => r.at("procStart"),
+    };
+    let same = tick.as_ref().map(|t| start.is_some_and(|s| json::string_of(Some(s)).is_some_and(|s| text::eq(&s, t))));
+    let mine = !(rec.truthy() && start.is_some() && same == Some(false));
+    let waiting = rec.truthy() && same == Some(true) && rec.at("status").is_some_and(|s| s.is("waiting"));
+    Record::Found { mine, waiting }
+}
+
+const KEYS: Keys = Keys { enter: "\r", start: "\u{1}", end: "\u{5}", kill: "\u{15}" };
+
+impl Rung for Claude {
+    fn record(&self, pid: &str) -> Record {
+        record_of(pid)
+    }
+    fn row_verdict(&self, row: &Value) -> Result<Option<&'static str>, Fail> {
+        transcript::row_verdict(row)
+    }
+    fn turn_state(&self, rows: &[Value]) -> Result<Turning, Fail> {
+        transcript::turn_state(rows)
+    }
+    fn last_call(&self, rows: &[Value]) -> Result<Option<Call>, Fail> {
+        transcript::last_call(rows)
+    }
+    fn describe(&self, state: &str, row: Option<&Value>, now: f64) -> Result<Js, Fail> {
+        transcript::describe(state, row, now)
+    }
+    fn since_arming(&self, rows: &[Value]) -> Result<Since, Fail> {
+        transcript::since_arming(rows)
+    }
+    fn at_rest(&self, shown: &[u16]) -> Reading {
+        screen::at_rest(shown)
+    }
+    fn keys(&self) -> &'static Keys {
+        &KEYS
+    }
+}
