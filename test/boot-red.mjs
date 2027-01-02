@@ -935,6 +935,50 @@ export function proveRed(tool) {
 		}
 	}
 
+	// A real parent by argv[0], as in the registry arm. The window and the configured
+	// leader are independent. No real transcript, watch or suite in these fast boots.
+	if (wanted("Codex boot")) {
+		const cfg = join(pkg, ".comm", "config.json"), saved = readFileSync(cfg)
+		const page = join(pkg, "AGENTS.md"), original = existsSync(page) ? readFileSync(page) : null
+		const home = join(tmp, "window41"), rt = join(home, "runtime")
+		mkdirSync(home)
+		for (const host of ["claude", "codex"]) symlinkSync("/bin/sh", join(home, host))
+		const launch = (host) => {
+			const r = spawnSync(join(home, host), ["-c",
+				'unset CLAUDE_COMM_AGENT; "$@"; exit $?', "parent", process.execPath, SELFFILE, "--json", "--fast", "--root", pkg, "--field", tmp],
+				{ cwd: pkg, encoding: "utf8", timeout: 40000, env: { ...process.env, CLAUDE_COMM_RUNTIME: rt, CLAUDE_COMM_AGENT: "reader41" } })
+			let result = { rows: [] }
+			try { result = JSON.parse(r.stdout) } catch {}
+			return (name) => rowOf(result, name)
+		}
+		const set = (program) => writeFileSync(cfg, JSON.stringify({ leader: "chief", agents: { chief: ".", reader41: "reader41" }, program, watch: { keepAliveS: 3300 } }))
+		try {
+			let report = 0
+			try { report = JSON.parse(readFileSync(join(pkg, ".boot-state.json"), "utf8")).reportBytes || 0 } catch {}
+			const size = 28000 - statSync(join(pkg, "STATUS.md")).size - report
+			writeFileSync(page, "x".repeat(size))
+			set({ "*": "codex", chief: "claude" })
+			const cc = launch("claude"), helper = launch("codex")
+			set({ "*": "codex" })
+			const cx = launch("codex")
+			writeFileSync(page, "x".repeat(size + 1))
+			const over = launch("codex")
+			const pid = /codex \/proc\/(\d+)/.exec(cx("session").text)?.[1]
+			assert("Codex boot", !!pid && cx("session").level === OK && /declared "reader41" - honoured/.test(cx("session").text) &&
+				cx("registry").level === OK && cx("registry").text.includes("codex pid " + pid + " - the Claude transcript registry") &&
+				!existsSync(join(rt, "claude-comm", "sessions", pid + ".json")) &&
+				helper("budget").text === cc("budget").text && /CLAUDE\.md \+ STATUS\.md/.test(cc("budget").text) &&
+				cx("budget").level === WARN && /28000 B of 28000 .*AGENTS\.md \+ STATUS\.md/.test(cx("budget").text) &&
+				!cx("budget").text.includes("tokens") && over("budget").level === RED && /28001 B/.test(over("budget").text) &&
+				/node bin\/watch\.mjs/.test(cc("watch").text) && /cannot start under Codex/.test(cx("watch").text) &&
+				!cc("gate").text.includes("--no-daemon") && /--no-daemon.*under borne/.test(cx("gate").text),
+				["session", "registry", "budget", "watch", "gate"].map(k => k + "=" + cx(k).text).join(" / ") + " / over=" + over("budget").text)
+		} finally {
+			writeFileSync(cfg, saved)
+			if (original === null) rmSync(page, { force: true }); else writeFileSync(page, original)
+		}
+	}
+
 	const claudeMd = join(pkg, "CLAUDE.md")
 	arm("budget: tier 0 outgrows its cap", "budget", RED,
 		...swap(claudeMd, (s) => s + "\n" + "x".repeat(30_000)))
