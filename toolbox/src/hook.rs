@@ -2,6 +2,11 @@
 //! specification until the switch), in one process. The bus is a function call; `wake` and `relay --reap` are still started.
 //! What runs at every turn end and every tool call of every agent: it never breaks a session, never loses a letter, never
 //! shows one twice, never says a false sentence. Every path exits 0.
+//!
+//! NAMED difference with Node, in what `ours.rs` starts for the hooks (`wake`, the reaper): a descriptor above 9 that the
+//! host gives the hook is passed on to them; Node closes what it was not asked to pass. `procs::detach` closes 3 to 9 by
+//! the shell it starts through; above 9 a shell cannot, and close-on-exec cannot be set without `unsafe`. Measured 2027-01-01 21h37 on live hooks, 75 s:
+//! 64 wrapper shells and 4 hook programs of this host held 0, 1, 2 and nothing else.
 
 use crate::comm::{self, Answer};
 use crate::host::{self, Field, Host};
@@ -30,7 +35,7 @@ pub struct Here {
 impl Here {
     /// From the stub's path, as Node takes its main module: made absolute, then links followed. Err: there is no such file.
     fn of(stub: &[u16]) -> std::io::Result<Option<Here>> {
-        let real = std::fs::canonicalize(files::os(&config::resolve(&[stub])))?;
+        let real = std::fs::canonicalize(files::os(&config::placed(&[stub])))?;
         let dir = paths::dirname(&files::name(real.as_os_str()));
         let agent_root = paths::dirname(&dir);
         let mut at = dir;
@@ -153,12 +158,12 @@ enum Reading {
 }
 
 /// The relay threshold's word, if the project declares one: `due`'s reason or `notice`'s text. Silent on every error.
-fn relay_word(here: &Here, host: &dyn Host, payload: &Value, which: Reading) -> Option<Js> {
-    let conf = here.config()?;
-    if !has_at_key(&text::from_bytes(&conf)) || !here.module("relay-due.mjs") {
+fn relay_word(here: &Here, host: &dyn Host, payload: &Value, which: Reading, conf: Option<&[u8]>) -> Option<Js> {
+    let conf = conf?;
+    if !has_at_key(&text::from_bytes(conf)) || !here.module("relay-due.mjs") {
         return None;
     }
-    let cfg = json::parse(&conf)?;
+    let cfg = json::parse(conf)?;
     let agent = relay_due::agent_of(&here.project_root, Some(&cfg), &here.agent_root).ok()??;
     if agent.is_empty() {
         return None;
@@ -192,7 +197,7 @@ fn stop(here: &Here, words: &[Js], raw: Option<Vec<u8>>, is_stop: bool) {
     }
     // mail first, always: a turn end is held for a relay only when the bus said nothing
     if is_stop && text::trim(&said).is_empty() {
-        if let Some(reason) = payload.as_ref().and_then(|p| relay_word(here, host, p, Reading::Due)) {
+        if let Some(reason) = payload.as_ref().and_then(|p| relay_word(here, host, p, Reading::Due, here.config().as_deref())) {
             said = Answer::Hold(reason).written(host).unwrap_or_default();
         }
     }
@@ -285,12 +290,14 @@ fn post_tool(here: &Here) {
     let mut used = Js::new();
     let mut soon = Js::new();
     if let Some(p) = main {
+        let conf = here.config();
         // USAGE FIRST: its message to the leader is what the ring below then rings
-        if here.module("usage.mjs") && here.config().is_some_and(|c| js::includes(&text::from_bytes(&c), &text::j("\"usage\""))) {
+        if here.module("usage.mjs") && conf.as_deref().is_some_and(|c| js::includes(&text::from_bytes(c), &text::j("\"usage\""))) {
             let bus = here.tool("comm.mjs");
-            used = usage::check(host, &here.project_root, &here.agent_root, Some(&bus), time::now_ms()).unwrap_or_default();
+            used = usage::check(host, &here.project_root, &here.agent_root, conf.as_deref(), Some(&bus), time::now_ms()).unwrap_or_default();
         }
-        soon = relay_word(here, host, p, Reading::Notice).unwrap_or_default();
+        // read AGAIN, as Node does: the send above may wait 10 s, and the config may have changed meanwhile
+        soon = relay_word(here, host, p, Reading::Notice, here.config().as_deref()).unwrap_or_default();
     }
     ring(here);
     if !used.is_empty() || !soon.is_empty() {

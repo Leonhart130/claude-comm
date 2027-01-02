@@ -110,8 +110,8 @@ fn quoted_for_shell(s: &[u16]) -> Js {
 }
 
 /// `path.resolve` against the folder this runs in.
-fn from_here(p: &[u16]) -> Js {
-    config::resolve(&[p])
+fn from_here(p: &[u16]) -> Result<Js, Stop> {
+    config::resolve(&[p]).map_err(|f| Stop::Crash(f.msg))
 }
 
 /// The refusal of a stamp that was typed and not read.
@@ -160,7 +160,7 @@ fn bell(args: &[Js], tree: &[u16]) -> Result<Said, Stop> {
         return die(cat!["--peer must be a plain name, got ", quoted(&Value::Str(peer))?]);
     }
     let exchange = line.opt("--exchange")?.unwrap_or_else(|| paths::join(&[tree, &text::j("exchange")]));
-    let chan = paths::join(&[&from_here(&exchange), &peer]);
+    let chan = paths::join(&[&from_here(&exchange)?, &peer]);
     let (out_dir, in_dir) = (paths::join(&[&chan, &text::j("out")]), paths::join(&[&chan, &text::j("in")]));
     if !files::exists(&out_dir) {
         return die(cat!["no channel at ", out_dir, " — exchange/README.md has the shape"]);
@@ -186,7 +186,7 @@ fn bell(args: &[Js], tree: &[u16]) -> Result<Said, Stop> {
     let Some(given) = line.opt("--ref")?.filter(|r| !r.is_empty()) else {
         return die(text::j("needs --ref <file>: the artifact. There is no --body; a bell carries a pointer or it carries nothing"));
     };
-    let file = from_here(&given);
+    let file = from_here(&given)?;
     let inside = paths::relative(&out_dir, &file);
     if text::starts_with(&inside, "..") || paths::is_absolute(&inside) {
         return die(cat!["--ref must be a file inside ", out_dir, ", got ", file]);

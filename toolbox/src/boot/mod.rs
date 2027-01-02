@@ -625,7 +625,7 @@ fn refusal(args: &[Js]) -> Option<Js> {
 /// The folder that holds `bin/`: the shim says where `bin/` is; else the nearest above this program that has it.
 pub(crate) fn own_tree() -> Option<Js> {
     if let Some(bin) = std::env::var_os("TOOLBOX_BIN").filter(|v| !v.is_empty()) {
-        return Some(paths::dirname(&config::resolve(&[&files::name(&bin)])));
+        return Some(paths::dirname(&config::placed(&[&files::name(&bin)])));
     }
     let me = std::env::current_exe().ok()?;
     me.ancestors().skip(1).map(|p| files::name(p.as_os_str())).find(|p| exists(&under(p, &["bin", "boot.mjs"])))
@@ -706,7 +706,7 @@ fn stamps_list(root: &[u16], out: &mut Out) {
 /// The hook's own part: refused outside its tree, silent for a sub-agent, and why the session started is counted.
 fn hook_payload(root: &[u16], tree_: &[u16], why: &mut Option<Js>, out: &mut Out) -> Result<Option<Value>, i32> {
     use std::io::{IsTerminal, Read};
-    let elsewhere = config::resolve(&[root]) != config::resolve(&[tree_]);
+    let elsewhere = config::placed(&[root]) != config::placed(&[tree_]);
     if elsewhere && std::env::var_os(names::RUNTIME_VAR).is_none_or(|v| v.is_empty()) {
         let says = cat![
             "boot: --hook --root <other tree> writes the machine-global session registry, which --root does not govern:\n  the entry for THIS pid would name what a probe of ",
@@ -769,9 +769,18 @@ pub fn run(args: &[Js], out: &mut Out) -> i32 {
         out.error(&text::j("boot: the folder holding bin/ is not known: TOOLBOX_BIN names it"));
         return 2;
     };
-    let root = config::resolve(&[opt("--root").unwrap_or(&tree_)]);
-    let parent = paths::dirname(&root);
-    let field_ = config::resolve(&[opt("--field").unwrap_or(&parent)]);
+    // a folder removed under the session, asked for by a relative path: Node throws as it loads
+    let placed = config::resolve(&[opt("--root").unwrap_or(&tree_)]).and_then(|root| {
+        let parent = paths::dirname(&root);
+        config::resolve(&[opt("--field").unwrap_or(&parent)]).map(|field_| (root, field_))
+    });
+    let (root, field_) = match placed {
+        Ok(both) => both,
+        Err(f) => {
+            out.error(&cat!["boot: ", f.msg]);
+            return 1;
+        }
+    };
     let close = has("--close");
     if has("--stamps") && (has("--prove-red") || close) {
         out.error(&text::j("--stamps only lists the late stamps; it does not combine with --prove-red or --close (it would pre-empt them)"));

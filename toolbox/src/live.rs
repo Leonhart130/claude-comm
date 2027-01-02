@@ -3,7 +3,7 @@
 use crate::config::{self, Config};
 use crate::host::{self, Found};
 use crate::text::{self, Js};
-use crate::{time, Fail};
+use crate::{paths, time, Fail};
 pub use crate::host::Turn;
 
 #[derive(Debug)]
@@ -94,12 +94,12 @@ fn takes(agent: &[u16], map: &str) -> Result<(), Fail> {
 
 pub fn live_agents(root: &[u16], cfg: &Config) -> Result<Live, Fail> {
     let mut out = Live { running: ByAgent(Vec::new()), off_bus: ByAgent(Vec::new()), tree: Vec::new() };
-    let here = config::resolve(&[root]);
+    let here = paths::resolve(root, &[]);
     // every host is asked: they live side by side
     for host in host::all() {
         for Found { id, pid, folder, declared, mute, started, turn } in host.sessions() {
             let who = if mute { None } else { config::whoami(root, cfg, &folder, declared.as_deref()) };
-            if config::find_root(&folder).is_some_and(|home| config::resolve(&[&home]) == here) {
+            if config::find_root(&folder).is_some_and(|home| home == here) {
                 out.tree.push(Present { id: id.clone(), pid, cwd: folder.clone(), declared: declared.clone(), agent: who.clone(), bare: mute });
             }
             let Some(who) = who.filter(|w| !w.is_empty()) else {
@@ -113,7 +113,7 @@ pub fn live_agents(root: &[u16], cfg: &Config) -> Result<Live, Fail> {
             };
             let since = started.map(|at| time::clock(Some(at), true)).unwrap_or_default();
             takes(&who, "out[who]")?;
-            out.running.push(who, Session { id, pid, since, turn, command: host.words().command });
+            out.running.push(who, Session { id, pid, since, turn: turn(), command: host.words().command });
         }
     }
     out.running.order();

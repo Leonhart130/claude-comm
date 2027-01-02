@@ -7,6 +7,7 @@ mod lock;
 pub use lock::{held_by, lock_fault, take_lock, Lock, Taken};
 
 use crate::config::{self, Config};
+use crate::grammar::{self, Grammar};
 use crate::json::{self, Obj, Value};
 use crate::registry::{self, object};
 use crate::text::{self, Js};
@@ -131,7 +132,8 @@ pub fn caller_of(state: Option<&Value>) -> Caller {
 
 /// The folder of the scripts, as a sentence names them: a module's path is its real one.
 fn scripts(root: &[u16]) -> Js {
-    let dir = config::resolve(&[&comm::bin_dir(root)]);
+    // absolute, unless TOOLBOX_BIN was typed relative: then as typed where this folder is gone
+    let dir = config::resolve(&[&comm::bin_dir(root)]).unwrap_or_else(|_| comm::bin_dir(root));
     std::fs::canonicalize(files::os(&dir)).map_or(dir, |p| files::name(p.as_os_str()))
 }
 
@@ -165,7 +167,7 @@ pub fn judge(root: &[u16], cfg: &Config, c: &Caller, agent: &[u16]) -> Result<Ju
     }
     let mut may = vec![cat!["'", cfg.leader_text(), "'"]];
     may.extend(config::heads_of(cfg, agent).iter().map(|h| cat!["'", h, "'"]));
-    let here = config::cwd().ok_or_else(|| Fail::said("ENOENT: uv_cwd"))?;
+    let here = config::cwd().ok_or_else(|| Fail::said(config::GONE))?;
     let bus = paths::relative(&here, &paths::join(&[&scripts(root), &text::j("comm.mjs")]));
     no(cat!["'", me, "' is neither the leader nor a chief of '", agent, "': only ", text::join(&may, " or "), " may. Ask them: node ", bus, " send @asker --kind blocked --ref <a file saying why>"])
 }
@@ -190,7 +192,7 @@ pub fn withdraw_cmd(root: &[u16], agent: &[u16]) -> Js {
 
 /// `MM-DD HH:MM` here, of a time in the bus's shape; anything else as it is.
 fn when(iso: &[u16]) -> Js {
-    let Some(ms) = time::instant(iso) else { return iso.to_vec() };
+    let Some(ms) = time::date_parse(iso) else { return iso.to_vec() };
     let f = time::Zone::here().fields_at(ms);
     text::j(&format!("{:02}-{:02} {:02}:{:02}", f.month, f.day, f.hour, f.minute))
 }
@@ -551,55 +553,28 @@ pub fn board(root: &[u16], cfg: &Config, reader: &[u16], now: f64) -> Result<Js,
 
 const HELP: &str = "node .comm/bin/team.mjs                      what is yours: who you lead, who you work for, who you write to directly\nnode .comm/bin/team.mjs --agent-root <dir>   the same for the agent whose stub is there (what the start message prints)\nnode .comm/bin/team.mjs --board              by chief: each member's state, its open requests, its `done` and `blocked` since your last look; pointers only\nnode .comm/bin/team.mjs --withdraw <agent>   the request YOU opened on <agent> (a first turn, a nudge) is withdrawn: yours only, your session decides who you are; recorded in .comm/withdrawn.jsonl";
 
-const KNOWN: &str = "--board";
-const VALUED: [&str; 2] = ["--agent-root", "--withdraw"];
-
-/// An unknown flag, a lookalike of "--" or a bare word refuses the whole call: nothing is read nor done.
-fn refusal(args: &[Js]) -> Option<Js> {
-    let mut why: Vec<Js> = Vec::new();
-    let mut before: Option<&Js> = None;
-    for a in args {
-        let valued = before.is_some_and(|b| VALUED.iter().any(|v| text::eq(b, v)));
-        before = Some(a);
-        if valued {
-            continue;
-        }
-        match a.first() {
-            Some(&c @ (0x2010..=0x2015 | 0x2212)) => {
-                let what = match c {
-                    0x2013 => text::j("an en dash"),
-                    0x2014 => text::j("an em dash"),
-                    _ => text::j(&format!("U+{c:x}")),
-                };
-                why.push(cat![a, " starts with ", what, ", not \"--\""]);
-            }
-            Some(0x2d) => {
-                if !text::eq(a, KNOWN) && !VALUED.iter().any(|v| text::eq(a, v)) {
-                    why.push(cat!["unknown flag ", a]);
-                }
-            }
-            _ => why.push(cat!["unexpected argument ", a, " (this tool takes no bare words)"]),
-        }
-    }
-    (!why.is_empty()).then(|| cat!["team: ", text::join(&why, "; "), " - nothing was done. team.mjs --help"])
-}
-
 /// `toolbox team [--agent-root <dir>] [--board | --withdraw <agent>]`
 pub fn run(args: &[Js], out: &mut Out) -> i32 {
     if args.iter().any(|a| text::eq(a, "--help")) {
         out.line(&text::j(HELP));
         return 0;
     }
-    if let Some(refused) = refusal(args) {
-        out.error(&refused);
+    const GRAMMAR: Grammar = Grammar {
+        tool: "team",
+        known: &["--board"],
+        valued: &["--agent-root", "--withdraw"],
+        words: 0,
+        eaten: false,
+    };
+    if let Some(refused) = grammar::refusal(args, &GRAMMAR) {
+        out.error(refused.strip_suffix(&[0x0a]).unwrap_or(&refused));
         return 2;
     }
     match command(args, out) {
         Ok(code) => code,
-        // where Node dies on what nobody catches: the error's own line, and a name no text can be made of is a TypeError
+        // where Node dies on what nobody catches
         Err(e) => {
-            let kind = if text::eq(&e.msg, "Cannot convert object to primitive value") { "TypeError: " } else { "" };
-            out.error(&cat![kind, e.msg]);
+            out.error(&e.uncaught());
             1
         }
     }
@@ -609,8 +584,8 @@ fn command(args: &[Js], out: &mut Out) -> Result<i32, Fail> {
     let place = |flag: &str| args.iter().position(|a| text::eq(a, flag));
     let after = |i: usize| args.get(i + 1).filter(|a| !a.is_empty());
     let at = match place("--agent-root").and_then(after) {
-        Some(dir) => config::resolve(&[dir]),
-        None => config::cwd().ok_or_else(|| Fail::said("ENOENT: uv_cwd"))?,
+        Some(dir) => config::resolve(&[dir])?,
+        None => config::cwd().ok_or_else(|| Fail::said(config::GONE))?,
     };
     let withdrawing = place("--withdraw");
     let boarding = place("--board").is_some();
@@ -659,13 +634,34 @@ fn command(args: &[Js], out: &mut Out) -> Result<i32, Fail> {
     let folder = files::stat(&at).is_ok_and(|m| m.is_dir());
     let me = folder.then(|| config::whoami(&root, &cfg, &at, config::declared_agent().as_deref())).flatten();
     let me = me.map_or_else(Js::new, |n| text::trim(&text::j(&text::lossy(&n))));
-    let line = role_of(&cfg, &me)?;
-    if !line.is_empty() {
+    for line in yours(&cfg, &me)? {
         out.line(&line);
     }
-    let bad: Vec<Js> = rules::all_faults(&cfg, None).into_iter().map(|f| f.says).collect();
-    if !bad.is_empty() {
-        out.line(&cat!["⚠ .comm/config.json: ", text::join(&bad, "; ")]);
-    }
     Ok(0)
+}
+
+/// The lines of `team` with no flag, for the agent `me`: its role, and what is wrong with the config.
+fn yours(cfg: &Config, me: &[u16]) -> Result<Vec<Js>, Fail> {
+    let mut lines = Vec::new();
+    let line = role_of(cfg, me)?;
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    let bad: Vec<Js> = rules::all_faults(cfg, None).into_iter().map(|f| f.says).collect();
+    if !bad.is_empty() {
+        lines.push(cat!["⚠ .comm/config.json: ", text::join(&bad, "; ")]);
+    }
+    Ok(lines)
+}
+
+/// What `team --agent-root <dir>` prints when it ends well: no line where there is no project, no config it can load, or
+/// where it would end badly.
+pub fn yours_at(dir: &[u16]) -> Vec<Js> {
+    let Ok(at) = config::resolve(&[dir]) else { return Vec::new() };
+    let Some(root) = config::find_root(&at) else { return Vec::new() };
+    let Ok(cfg) = config::load(&root) else { return Vec::new() };
+    let folder = files::stat(&at).is_ok_and(|m| m.is_dir());
+    let me = folder.then(|| config::whoami(&root, &cfg, &at, config::declared_agent().as_deref())).flatten();
+    let me = me.map_or_else(Js::new, |n| text::trim(&text::j(&text::lossy(&n))));
+    yours(&cfg, &me).unwrap_or_default()
 }

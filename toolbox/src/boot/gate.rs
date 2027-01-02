@@ -69,7 +69,7 @@ fn exit_of(r: &Ran) -> Js {
     match (r.error, r.status, r.signal) {
         (Some(code), ..) => text::j(code),
         (None, Some(s), _) => cat![s],
-        (None, None, Some(s)) => text::j(run::signal_name(s)),
+        (None, None, Some(s)) => text::j(s),
         _ => text::j("?"),
     }
 }

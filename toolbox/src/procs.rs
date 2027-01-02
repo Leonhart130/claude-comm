@@ -129,14 +129,19 @@ pub struct Limits {
     pub kill: bool,
     /// its stdout and stderr are read; else `stdio: "ignore"`
     pub read: bool,
+    // ── P7c (boot) ──
+    /// `maxBuffer`, both streams counted together
+    pub max: usize,
+    /// stderr is read too; false: `stdio: ["ignore", "pipe", "ignore"]` (only with `read`)
+    pub errs: bool,
 }
 
 impl Limits {
     pub fn read(time: Duration) -> Limits {
-        Limits { time, kill: false, read: true }
+        Limits { time, kill: false, read: true, max: MAX_BUFFER, errs: true }
     }
     pub fn ignored(time: Duration) -> Limits {
-        Limits { time, kill: false, read: false }
+        Limits { time, kill: false, read: false, max: MAX_BUFFER, errs: true }
     }
 }
 
@@ -158,6 +163,21 @@ fn signal_name(n: i32) -> &'static str {
         15 => "SIGTERM",
         26 => "SIGVTALRM",
         27 => "SIGPROF",
+        // P7c: the rest of what Node names; boot's gate row says the signal that ended its watchdog
+        5 => "SIGTRAP",
+        16 => "SIGSTKFLT",
+        17 => "SIGCHLD",
+        18 => "SIGCONT",
+        19 => "SIGSTOP",
+        20 => "SIGTSTP",
+        21 => "SIGTTIN",
+        22 => "SIGTTOU",
+        23 => "SIGURG",
+        24 => "SIGXCPU",
+        25 => "SIGXFSZ",
+        28 => "SIGWINCH",
+        29 => "SIGIO",
+        30 => "SIGPWR",
         _ => "SIGSYS",
     }
 }
@@ -204,7 +224,7 @@ pub fn spawn_sync(mut c: Command, limits: Limits) -> Done {
     let failed = |code: &'static str| Done { error: Some(code), ..Done::default() };
     c.stdin(Stdio::null());
     if limits.read {
-        c.stdout(Stdio::piped()).stderr(Stdio::piped());
+        c.stdout(Stdio::piped()).stderr(if limits.errs { Stdio::piped() } else { Stdio::null() });
     } else {
         c.stdout(Stdio::null()).stderr(Stdio::null());
     }
@@ -230,7 +250,7 @@ pub fn spawn_sync(mut c: Command, limits: Limits) -> Done {
                 let into = if which == 0 { &mut done.stdout } else { &mut done.stderr };
                 into.extend(chunk);
                 // `maxBuffer` counts both streams together
-                if done.stdout.len() + done.stderr.len() > MAX_BUFFER {
+                if done.stdout.len() + done.stderr.len() > limits.max {
                     done.error = Some("ENOBUFS");
                     break;
                 }
@@ -262,16 +282,15 @@ pub fn spawn_sync(mut c: Command, limits: Limits) -> Done {
 /// `spawn(program, args, { detached: true, stdio: "ignore" }).unref()`: in a session of its own, by `setsid` (the pid stays
 /// the same), which it outlives its caller with; where `setsid` is not, in a process group of its own. It says NOTHING of
 /// whether the program started: `setsid` starts and then exits 127 on one that is not there.
+/// The shell closes the caller's low descriptors before exec (a lock or a pipe can otherwise live for hours).
+/// Named difference from Node: dash accepts only single-digit redirections. Inheritable fds >= 10 can remain open.
 pub fn detach(program: &OsStr, args: &[&OsStr]) {
-    let quiet = |c: &mut Command| {
+    let launch = |c: &mut Command| {
+        c.args(["-c", r#"exec "$@" 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-"#, "sh"]).arg(program).args(args);
         c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         c.spawn().is_ok()
     };
-    let mut c = Command::new("setsid");
-    c.arg(program).args(args);
-    if !quiet(&mut c) {
-        let mut c = Command::new(program);
-        c.args(args).process_group(0);
-        quiet(&mut c);
+    if !launch(Command::new("setsid").arg("/bin/sh")) {
+        launch(Command::new("/bin/sh").process_group(0));
     }
 }

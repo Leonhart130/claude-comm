@@ -1,7 +1,17 @@
 //! JavaScript's `RegExp` with no flag or with `m`, on UTF-16 units, for the patterns a project writes in its config. The
 //! specification's matcher with the old web rules (Annex B), the group modifiers and V8's sentence for each syntax error.
 //! Nothing recurses on the pattern or the text. V8 has no bound and hangs; here a search past `STEPS` or `DEPTH` fails.
+//!
+//! NAMED difference, found by review: V8 13.6 reads a class in the second or a later alternative of a group with a
+//! modifier with the flags from OUTSIDE the group. `(?-i:a|[bc])zorb` with flag `i` matches `Bzorb` there, and
+//! `(?i:zo|[bc])orb` with no flag does not match `Corb`. Here the group's flags hold for all its alternatives, as the
+//! specification says. test/port/leak-check.mjs and regex.mjs hold both answers: the day V8's changes, they redden.
+//!
+//! NAMED difference: a group name's characters past ASCII are judged by std's `is_alphabetic` and `is_alphanumeric`, not by
+//! `ID_Start` and `ID_Continue`: about 14 000 code points in some 290 ranges differ each way round (Unicode 17, Node 24),
+//! too many for a table here. Some names are taken that JavaScript refuses, and some refused that it takes.
 
+mod literal;
 mod run;
 
 use crate::text::{self, Js};
@@ -78,6 +88,9 @@ impl Set {
 /// `Canonicalize` of a case-blind match with no `u` flag: the upper case when it is one unit, and never from outside
 /// ASCII into it.
 pub(crate) fn fold(c: u16) -> u16 {
+    if c < 128 {
+        return u16::from((c as u8).to_ascii_uppercase());
+    }
     // case pairs Rust's tables have and Node 24's (Unicode 17) do not
     if matches!(c, 0x277 | 0x27c | 0xab4b | 0xab4c) {
         return c;
@@ -161,6 +174,9 @@ pub struct Regex {
     /// each name once, in the order they appear, with its groups
     pub names: Vec<(Js, Vec<usize>)>,
     loops: usize,
+    /// what a search may skip (literal.rs)
+    need: Option<Vec<Js>>,
+    first: Option<Set>,
 }
 
 // ── parse ────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -214,6 +230,7 @@ type Parse<T> = Result<T, &'static str>;
 
 const UNTERMINATED_CLASS: &str = "Unterminated character class";
 const NAME: &str = "Invalid capture group name";
+const NAME_BEYOND: &str = "Invalid capture group name (past ASCII this program goes by std's letters, which are not JavaScript's ID_Start and ID_Continue)";
 const NOTHING: &str = "Nothing to repeat";
 
 fn is(c: Option<u16>, want: char) -> bool {
@@ -441,7 +458,7 @@ impl Parser<'_> {
             let Some(ch) = char::from_u32(point) else { return Err(NAME) };
             let ok = ch == '$' || ch == '_' || ch.is_alphabetic() || (!name.is_empty() && (ch.is_alphanumeric() || ch == '\u{200c}' || ch == '\u{200d}'));
             if !ok {
-                return Err(NAME);
+                return Err(if ch.is_ascii() { NAME } else { NAME_BEYOND });
             }
             let mut buf = [0u16; 2];
             name.extend_from_slice(ch.encode_utf16(&mut buf));
@@ -907,11 +924,22 @@ fn compile(nodes: &[Node], root: usize) -> (Vec<Op>, Vec<Vec<usize>>, usize) {
 impl Regex {
     /// `new RegExp(pattern, multiline ? "m" : "")`; the error is its message.
     pub fn new(pattern: &[u16], multiline: bool) -> Result<Regex, Js> {
+        Regex::with(pattern, multiline, false)
+    }
+
+    /// The same with the flag `i` too.
+    pub fn with(pattern: &[u16], multiline: bool, ignore_case: bool) -> Result<Regex, Js> {
         let (total, named) = survey(pattern);
         let mut p = Parser { p: pattern, at: 0, nodes: vec![Node::Empty], sets: Vec::new(), stack: Vec::new(), total, named, opened: 0, disjunctions: 0, names: Vec::new(), references: Vec::new() };
-        p.open(Kind::Whole, Flags { multiline, ..Flags::default() });
+        p.open(Kind::Whole, Flags { multiline, fold: ignore_case, ..Flags::default() });
         let root = p.pattern().map_err(|why| {
-            let flags = if multiline { "m" } else { "" };
+            // V8 writes the flags in its own order
+            let flags = match (ignore_case, multiline) {
+                (true, true) => "im",
+                (true, false) => "i",
+                (false, true) => "m",
+                (false, false) => "",
+            };
             cat!["Invalid regular expression: /", pattern, "/", flags, ": ", why]
         })?;
         let (ops, refs, loops) = compile(&p.nodes, root);
@@ -923,12 +951,24 @@ impl Regex {
                 None => names.push((name, vec![group])),
             }
         }
-        Ok(Regex { ops, sets: p.sets, refs, groups: p.opened, names, loops })
+        let (need, first) = literal::of(&p.nodes, &p.sets, root);
+        Ok(Regex { ops, sets: p.sets, refs, groups: p.opened, names, loops, need, first })
     }
 
     /// `exec`, with no `g` or `y`: the first place from the start where it matches.
     pub fn exec(&self, text: &[u16]) -> Result<Option<Captures>, TooLong> {
         run::search(self, text)
+    }
+
+    /// Some one of these words is in every text it matches in, in canonical forms; None: nothing can be said.
+    pub fn need(&self) -> Option<&[Js]> {
+        self.need.as_deref()
+    }
+
+    /// `test`, starting only where a match can begin, with `more` steps than a search has: one for each unit of a long line
+    /// costs what reading it does.
+    pub fn found(&self, text: &[u16], more: u64) -> Result<bool, TooLong> {
+        run::starting(self, text, self.first.as_ref(), more).map(|m| m.is_some())
     }
 
     pub fn test(&self, text: &[u16]) -> Result<bool, TooLong> {

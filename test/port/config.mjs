@@ -104,6 +104,9 @@ const SCENARIOS = [
 	S("the help", { steps: [["--help"], ["x", "--help"], ["--help", "--file"]] }),
 	S("a bad call", { steps: [["x"], ["--file"], ["--file", "a", "b"], ["--File", "a"], ["", ""]] }),
 	S("no project above", { steps: [{ args: [], in: ".." }, { args: ["--file", "p/R.md"], in: ".." }] }),
+	// S1: a relative path in a folder that is gone is read from nowhere, never from "/"
+	S("in a folder that was removed", { steps: [{ args: [], gone: true }, { args: ["--file", "etc/hostname"], gone: true }, { args: ["--file", ".comm/config.json"], gone: true }, { args: ["--file", "$D/.comm/config.json"], gone: true }, [], ["--file", ".comm/config.json"]],
+		shows: [/uv_cwd/, /config\.json: no fault/] }),
 	S("a config from below", { steps: [{ args: [], in: "app/deep" }] }),
 	S("the project's own faults", { config: cfg({ leader: "ghost", box: 1 }), steps: [[], { args: [], in: "web" }] }),
 	S("a file that cannot be used", { files: { "dir.json": { dir: true }, "shut.json": { mode: 0o000, content: "{}" }, "broken.json": "{", "none.json": "{}", "list.json": "[]", "text.json": "\"x\"", "number.json": "{\"agents\":{\"T=tok\":1}}", "agents.json": "{\"agents\":[]}" },
@@ -182,4 +185,4 @@ function mixed(rnd) {
 	return S("mix", { ...judged("mix", configs), name: "mix", steps: [...configs.map((_, i) => ["--file", `c/${i}.json`]), probe("allFaults", lines), probe("gatherOf", lines), probe("sourcesOn", lines)] })
 }
 
-export const tool = { word: "config", reads: () => true, script: "config.mjs", coverControl: "who is restarted fresh", scenarios: SCENARIOS, controls: CONTROLS, mixed }
+export const tool = { word: "config", reads: () => true, script: "config.mjs", coverControl: "relays", scenarios: SCENARIOS, controls: CONTROLS, mixed }

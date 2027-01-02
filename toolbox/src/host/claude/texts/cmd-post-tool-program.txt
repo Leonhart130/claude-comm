@@ -1,0 +1,1 @@
+[ -x "$CLAUDE_PROJECT_DIR/{{up_slash}}.comm/bin/comm-hook" ] && "$CLAUDE_PROJECT_DIR/{{up_slash}}.comm/bin/comm-hook" "$CLAUDE_PROJECT_DIR/.claude/comm-hook.mjs" post-tool; if [ $? -ne 97 ] && command -v node >/dev/null 2>&1; then node "$CLAUDE_PROJECT_DIR/.claude/comm-hook.mjs" post-tool; fi

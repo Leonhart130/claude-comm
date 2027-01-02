@@ -205,6 +205,12 @@ The usage thresholds are the existing `"usage"` ones (passed, said once per wind
 A reading over 30 minutes old is no cause and every line then ends with `[usage reading N min old]`; over 2 hours old while an agent works, it is an
 unreadable source. Its exit resumes the session's turn, so it also cancels a relay or a close that is being armed at that moment (`sinceArming`, `bin/wake.mjs`).
 
+Three differences in the Rust port (`toolbox watch`) matter when timing a wake.
+
+- A pending SIGTERM before marking a cause gives `STOPPED` and exit 143. The cause stays unmarked. Node can report it, mark it and exit 0.
+- A pass can wait up to 16 seconds for `who` (8 for a previous answer and 8 for its own). Node waits up to 8 seconds.
+- A mail timestamp with a month name (such as `Thu, 01 Jan 2026 00:00:00 GMT`) falls back to the file's modification time, which can delay the reminder.
+
 ## Topology is enforced, not documented
 
 Every message must have the leader at one end, or join two agents a declared team links (below). Any other peer-to-peer send is **refused with an error**, not

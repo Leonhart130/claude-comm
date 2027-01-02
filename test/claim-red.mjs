@@ -11,11 +11,14 @@ import { join, dirname, sep } from "node:path"
 import { tmpdir } from "node:os"
 import { fileURLToPath } from "node:url"
 import { spawnSync } from "node:child_process"
-import { startTimeOf, bootId } from "../bin/session-registry.mjs"
 
 // the tool's record version and its "held" exit code, spelled here: a case that read them from the tool would follow a change to it
 const SCHEMA = 1, EX_HELD = 3
 const claimsDir = (root) => join(root, ".comm", "claims")
+// A holder's start time and boot, read from /proc here and not from bin/session-registry.mjs (a shim of the program exports nothing). The
+// live-holder arm holds them to the tool: a wrong digit in either and it reads that holder as gone.
+const startTimeOf = (pid) => { const s = readFileSync(`/proc/${pid}/stat`, "utf8"); return Number(s.slice(s.lastIndexOf(")") + 2).split(" ")[19]) }
+const bootId = () => readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim()
 
 /**
  * Every arm moves ONE variable against a control built in the same directory by the same

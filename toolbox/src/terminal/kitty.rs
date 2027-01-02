@@ -136,10 +136,16 @@ pub fn send(win: &Window, text: &[u16]) -> Sent {
     Sent { status: r.status, error: r.error, stderr: text::from_bytes(&r.stderr) }
 }
 
-pub fn mark(win: &Window, name: &str, value: &[u16]) {
+/// `server`: what the server's variable is for this call, as for the launch that opened the window; None: unset.
+pub fn mark(win: &Window, name: &str, value: &[u16], server: Option<&[u16]>) {
     let args = [text::j("@"), text::j("--to"), to(&win.sock), text::j("set-user-vars"), text::j("--match"), matched(win), cat![name, "=", value]];
     let args: Vec<&[u16]> = args.iter().map(Vec::as_slice).collect();
-    procs::spawn_sync(kitten(&args), Limits::read(LIMIT));
+    let mut c = kitten(&args);
+    match server {
+        Some(s) => c.env(WORDS.server_var, files::os(s)),
+        None => c.env_remove(WORDS.server_var),
+    };
+    procs::spawn_sync(c, Limits::read(LIMIT));
 }
 
 pub fn answers(server: &[u16], program: &[u16]) -> bool {

@@ -87,8 +87,8 @@ pub fn send(win: &Window, text: &[u16]) -> Sent {
 }
 
 /// Set the mark `name=value` on a window.
-pub fn mark(win: &Window, name: &str, value: &[u16]) {
-    kitty::mark(win, name, value);
+pub fn mark(win: &Window, name: &str, value: &[u16], server: Option<&[u16]>) {
+    kitty::mark(win, name, value, server);
 }
 
 /// Does a server answer at this address? `program`: the folder its program was found in, "" for PATH's.

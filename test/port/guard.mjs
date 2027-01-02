@@ -1,6 +1,6 @@
 /**
  * Claude Toolbox PORT JUDGE, the scenarios of `toolbox relay-guard` against bin/relay-guard.mjs. The git repositories are
- * made under the throwaway home, outside what is compared (their bytes differ from run to run; the tool writes nothing).
+ * made under the throwaway home. Compare .git around each read, never across independently dated fixtures.
  */
 import { writeFileSync, mkdirSync, utimesSync, chmodSync, symlinkSync, rmSync } from "node:fs"
 import { join, dirname } from "node:path"
@@ -36,7 +36,9 @@ const repo = (commits, after = {}, staged = []) => ({ do: (D, { H }) => {
 	for (const rel of staged) git(PAST, "add", "--", rel)
 } })
 const inRepo = (handoff) => relay(handoff, "app", { agents: { ...AGENTS, app: "../home/repo" } })
-const guarded = (name, handoff, ...steps) => S(name, { config: inRepo(handoff), steps: steps.flatMap((s) => [s, ask]) })
+const guarded = (name, handoff, ...steps) => S(name, {
+	// This fixture commits at an age relative to now. Its Git database differs by construction.
+	ignoreBeside: ["home/repo/.git"], config: inRepo(handoff), steps: steps.flatMap((s) => [s, ask]) })
 /** A stand-in for git on the PATH of one step. */
 const fake = (body) => [{ do: (D, { H }) => { mkdirSync(join(H, "bin"), { recursive: true }); writeFileSync(join(H, "bin", "git"), `#!/bin/sh\n${body}\n`, { mode: 0o755 }) } }, { args: ask, env: { PATH: "$H/bin:/usr/bin:/bin" } }]
 
@@ -51,6 +53,7 @@ const SCENARIOS = [
 	S("a bad call", { steps: [["--nope"], ["--agent", "app", "--x"], ["--x", "--agent"], ["--agent"], ["--agent", ""], ["--agent", "--agent"], ["--agent", "--nope"], ["--"]] }),
 	S("no project above", { steps: [{ args: [], in: ".." }, { args: ask, in: ".." }] }),
 	S("the config is broken", { config: "{nope", steps: [[], ask] }),
+	S("in a folder that was removed", { config: relay({ file: "only.md" }), steps: [{ args: ask, gone: true }, { args: [], gone: true }, { args: ask, env: { CLAUDE_COMM_AGENT: "app" }, gone: true }, ask, { args: [], in: "app" }], shows: [/uv_cwd/, /only\.md is there/] }),
 	S("who the session is", { config: relay({ file: "only.md" }), steps: [
 		{ args: [], in: "app" }, { args: ["extra", "words"], in: "app" }, [], { args: [], in: "web" }, { args: [], in: "nobody/here" },
 		{ args: [], env: { CLAUDE_COMM_AGENT: "app" } }, { args: [], env: { CLAUDE_COMM_AGENT: "ghost" } }, { args: [], env: { CLAUDE_COMM_AGENT: "  " }, in: "app" },
@@ -86,6 +89,11 @@ const SCENARIOS = [
 		...fake("printf ' M a\\n M b\\n?? c\\n M d\\n'"), ...fake("printf '  -5  \\n'"), ...fake("printf '1e12\\n'")] }),
 	S("git that is not executable", { config: relay({ file: "n.md", committed: 30 }), files: { "app/n.md": NOTES, "bin/git": { mode: 0o644, content: "x" } }, steps: [{ args: ask, env: { PATH: "$D/bin" } }] }),
 	S("git that never ends", { config: relay({ file: "n.md", committed: 30 }), files: { "app/n.md": NOTES }, steps: fake("exec sleep 60") }),
+	// git ends by itself, and something it started holds its pipes past the 10 s limit: Node keeps what it read and judges
+	// the status. Each takes 10 s a side; the control holds them 3 s.
+	...[["clean", { clean: ["notes"] }, "echo ' M notes/x'", 0, /uncommitted: M notes\/x/], ["committed", { committed: 30 }, "date +%s", 0, /committed 0 min ago/],
+		["a complaint", { committed: 30 }, "echo why >&2", 3, /git log failed: why/]].flatMap(([name, more, says, code, shows]) => [13, 3].map((held) =>
+		S(`git whose child holds its pipes ${held} s, ${name}`, { config: relay({ file: "n.md", ...more }), files: { "app/n.md": NOTES }, steps: fake(`${says}; sleep ${held} & exit ${code}`), shows: [shows] }))),
 	S("the declaration, by probe", { steps: [probe("declared", [{}, { relay: 1 }, { relay: "x" }, { relay: [1, { handoff: 2 }] }, { relay: { app: { handoff: null } } }, { relay: { app: { handoff: [1] } } }, { relay: { app: [] } }, { relay: {} }]
 		.flatMap((more) => ["app", "0", "1", "constructor", "length"].map((a) => [{ agents: AGENTS, ...more }, a])))] }),
 	S("the checks, by probe", { files: { "app/n.md": NOTES }, steps: [{ do: (D) => utimesSync(join(D, "app", "n.md"), PAST, PAST) },
@@ -94,6 +102,7 @@ const SCENARIOS = [
 
 // ── the controls ─────────────────────────────────────────────────────────────────────────────────────────────────────
 const CONTROLS = [
+	{ name: "writes in HOME during a read", scenario: "no relay", body: ': > "$HOME/read-side"; exec "$REAL" "$@"', red: /^step 1 \(--agent app\), on the same project: the program's run changed it: file ~\/home\/read-side$/ },
 	{ name: "swaps a word", body: '"$REAL" "$@" | sed "s/is there/is here/"', scenario: "is the file there", red: /stdout/ },
 	{ name: "exits 0 on a failed check", body: '"$REAL" "$@"; exit 0', scenario: "written recently", red: /exit/ },
 	{ name: "answers one probe wrong", body: '"$REAL" "$@" | sed "s/true/false/"', scenario: "the checks, by probe", red: /stdout/ },
@@ -117,4 +126,4 @@ function mixed(rnd) {
 	return { ...s, name: "mix" }
 }
 
-export const tool = { word: "relay-guard", reads: () => true, script: "relay-guard.mjs", coverControl: "git that is not executable", scenarios: SCENARIOS, controls: CONTROLS, mixed }
+export const tool = { word: "relay-guard", reads: () => true, script: "relay-guard.mjs", coverControl: "a bad call", scenarios: SCENARIOS, controls: CONTROLS, mixed }

@@ -108,14 +108,17 @@ impl std::io::Write for Slow {
 
 #[test]
 fn a_reader_that_says_not_now_is_waited_for_and_only_so_long() {
-    let far = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let patience = std::time::Duration::from_millis(200);
+    // 3 bytes every 15 ms or more: 150 bytes take far longer than the patience, no gap comes near it
+    let all = [b'x'; 150];
     let mut slow = Slow { got: Vec::new(), turn: 0, never: false };
-    assert_eq!(crate::say(&mut slow, b"all of these bytes", far), Ok(()));
-    assert_eq!(slow.got, b"all of these bytes");
-    let patience = std::time::Duration::from_millis(60);
+    let from = std::time::Instant::now();
+    assert_eq!(crate::say(&mut slow, &all, patience), Ok(()));
+    assert_eq!(slow.got, all);
+    assert!(from.elapsed() > patience, "the slow reader was not slow");
     let mut never = Slow { got: Vec::new(), turn: 0, never: true };
     let from = std::time::Instant::now();
-    assert_eq!(crate::say(&mut never, b"none", from + patience), Err(0));
+    assert_eq!(crate::say(&mut never, b"none", patience), Err(0));
     assert!(from.elapsed() >= patience);
 }
 
@@ -151,6 +154,17 @@ fn a_text_that_is_no_json_is_placed_as_v8_places_it() {
         ("{\r\n\"a\":1,\r\n}", 3, 1), ("{\n\r\"a\" 1}", 3, 5), ("{\"\u{2028}\u{1F600}\":1 2}", 1, 10), ("\u{FEFF}{}", 1, 1),
     ] {
         assert_eq!(json::parse_or_where(text.as_bytes()).err(), Some(json::Place { line, column }), "{text:?}");
+    }
+}
+
+#[test]
+fn a_fifth_part_of_a_time_is_no_date_as_for_v8() {
+    // what Node 24 said of each
+    for (s, date) in [
+        ("2025-01-01 01:02:03:004:005:", false), ("2025-01-01 01:02:03:004:", true), ("2025-01-01 01:02:03:004.5", true),
+        ("2025-01-01 01:02:03:004:5", false), ("2025-01-01 01:02:03:004::", false), ("2025-01-01 01:02:03.004.5", false),
+    ] {
+        assert_eq!(time::is_time(&text::j(s)), date, "{s}");
     }
 }
 

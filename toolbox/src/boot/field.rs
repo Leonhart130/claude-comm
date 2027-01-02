@@ -216,7 +216,7 @@ impl Boot {
                 continue;
             }
             let a = join(&self.field, &name);
-            if config::resolve(&[&a]) == self.root {
+            if config::placed(&[&a]) == self.root {
                 continue;
             }
             if is_project(&a) {
@@ -246,7 +246,7 @@ impl Boot {
                     continue;
                 }
                 let b = join(&a, &s);
-                if config::resolve(&[&b]) != self.root && is_project(&b) {
+                if config::placed(&[&b]) != self.root && is_project(&b) {
                     projects.push(Project { path: b, label: cat![&name, "/", &s] });
                 }
             }

@@ -1,6 +1,6 @@
 //! The matcher: a program, a place in the text, and a stack of what to undo and where to go back to.
 
-use super::{fold, Op, Regex, INFINITE};
+use super::{fold, Op, Regex, Set, INFINITE};
 
 /// Instructions one search may run: V8 has no bound.
 const STEPS: u64 = 50_000_000;
@@ -33,6 +33,7 @@ struct Machine<'a> {
     /// where in the stack each open lookaround's barrier is
     barriers: Vec<usize>,
     steps: u64,
+    limit: u64,
 }
 
 fn line_end(c: Option<u16>) -> bool {
@@ -154,7 +155,7 @@ impl Machine<'_> {
         let (mut pc, mut at) = (0, start);
         loop {
             self.steps += 1;
-            if self.steps > STEPS || self.stack.len() > DEPTH {
+            if self.steps > self.limit || self.stack.len() > DEPTH {
                 return Err(TooLong);
             }
             let Some(op) = re.ops.get(pc) else { return Ok(None) };
@@ -239,9 +240,19 @@ impl Machine<'_> {
 }
 
 pub(super) fn search(re: &Regex, text: &[u16]) -> Result<Option<Captures>, TooLong> {
+    starting(re, text, None, 0)
+}
+
+/// `first`: the canonical forms a match can begin with, when every match takes a unit.
+pub(super) fn starting(re: &Regex, text: &[u16], first: Option<&Set>, more: u64) -> Result<Option<Captures>, TooLong> {
     let registers = 2 * (re.groups + 1) + 2 * re.loops;
-    let mut m = Machine { re, text, registers: Vec::new(), stack: Vec::new(), barriers: Vec::new(), steps: 0 };
+    let mut m = Machine { re, text, registers: Vec::new(), stack: Vec::new(), barriers: Vec::new(), steps: 0, limit: STEPS.saturating_add(more) };
     for start in 0..=text.len() {
+        if let Some(first) = first {
+            if !text.get(start).is_some_and(|&c| first.has(fold(c))) {
+                continue;
+            }
+        }
         m.registers.clear();
         m.registers.resize(registers, UNSET);
         m.stack.clear();
