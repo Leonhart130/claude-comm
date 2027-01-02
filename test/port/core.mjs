@@ -967,7 +967,8 @@ export function refusals(tool, cover) {
 	const appeared = tool.throwControl ? cover.throws(tool.throwControl).filter((s) => !s.ran && !missed.includes(s.at)).map((s) => s.at) : []
 	return { total: sites.length, reached: sites.length - missed.length, missed, control: { name: tool.throwControl, appeared } }
 }
-export const coverOf = (tool) => covering(tool.sources ?? [tool.script])
+// `selfCopies`: where the tool's own Node source is run from, when it is a copy of the commit's: its blocks count too
+export const coverOf = (tool) => covering(tool.sources ?? [tool.script], tool.selfCopies?.())
 
 /** The scenarios of `tool` played with Node alone: the blocks of its source none ran, and the control - without the scenario
  *  `tool.coverControl` at least one more block is missed. */

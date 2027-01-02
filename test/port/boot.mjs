@@ -10,6 +10,8 @@ import { join, dirname } from "node:path"
 import { execFileSync } from "node:child_process"
 import { tmpdir } from "node:os"
 import { S, PKG, PAST } from "./core.mjs"
+import { held as oracleHeld } from "./oracle.mjs"
+import { installed } from "./hook.mjs"
 
 /** The last guard behind the stand-ins: no scenario may reach a real window. A call of one is written down and fails. */
 const GUARDED = ["kitten", "kitty", "notify-send", "systemd-run", "systemctl"]
@@ -21,7 +23,7 @@ function selfCopy() {
 	if (made) return made
 	const top = mkdtempSync(join(tmpdir(), "boot-self-")), self = join(top, "self")
 	mkdirSync(join(self, "bin"), { recursive: true })
-	for (const f of readdirSync(join(PKG, "bin"))) if (f.endsWith(".mjs")) copyFileSync(join(PKG, "bin", f), join(self, "bin", f))
+	for (const f of readdirSync(oracleHeld().bin)) if (f.endsWith(".mjs")) copyFileSync(join(oracleHeld().bin, f), join(self, "bin", f))
 	process.on("exit", () => rmSync(top, { recursive: true, force: true }))
 	return (made = self)
 }
@@ -99,11 +101,11 @@ function repo(H, D, { remote = true } = {}) {
 }
 
 /** One boot of a throwaway tree. `files` over BASE (`null` takes one out), `say` over the stand-ins' answers. */
-function boot(name, { files = {}, say = {}, git: gitState = {}, fail, args = ["--fast"], steps, home, env, config, sessions, field = project("one"), base = BASE, shows, liveTimes } = {}) {
+function boot(name, { files = {}, say = {}, git: gitState = {}, fail, args = ["--fast"], steps, home, env, config, sessions, field = project("one"), base = BASE, shows, liveTimes, requires } = {}) {
 	const all = { ...base, ...field, ".standin.json": { ...STANDINS, ...say }, ...files }
 	for (const [k, v] of Object.entries(all)) if (v === null) delete all[k]
 	return S(name, {
-		files: all, config, sessions, shows, liveTimes,
+		files: all, config, sessions, shows, liveTimes, requires,
 		env: { PATH: `$H/path:${NODE_DIR}:/usr/bin:/bin`, BOOT_D: "$D", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", ...env },
 		get port() { return { env: { TOOLBOX_BIN: join(selfCopy(), "bin") } } },
 		home: (H, D) => {
@@ -207,12 +209,14 @@ const MAIL = [
 ]
 
 // 4. the watch
-const watch = (more) => ({ ...CFG, watch: { stuckMin: 10 }, ...more }) // a watch with no source on cannot start
+// a watch with no source on cannot start, and "stuckMin" without "teams" is refused: the 7 scenarios of the lock showed "cannot start" (01-02)
+const watch = (more) => ({ ...CFG, watch: { keepAliveS: 600 }, ...more })
 const WATCHCFG = (w, more) => ({ leader: "leader", agents: CFG.agents, watch: w, ...more })
 const TASKS = "# comment\n\n2026-01-02 03:04\tdo the thing\tthe source\n2025-01-01 00:00\ta task with a very long description that goes on and on past any width one could want for a row of a boot report, so it is cut at a word somewhere here\tfrom R.md line 12 of the file that says it and goes on\n2099-01-01 00:00\tfuture\ts\n2026-02-30 00:00\tnot a day\ts\nbad row\n2026-01-01 00:00\t\tempty task\n2026-01-01 00:00 2026-01-02 00:00\ta\tb\tc\n"
 const WATCH = [
 	boot("watch: not wanted", { config: CFG }),
 	boot("watch: wanted, none", { config: watch(), shows: [/no watch running - when you have nothing to do/] }),
+	boot("watch: stuckMin with no teams is refused", { config: WATCHCFG({ stuckMin: 10 }), shows: [/needs a valid "teams"/] }),
 	boot("watch: its rules refuse it", { config: WATCHCFG("x"), shows: [/⚠ its "watch" cannot start/] }),
 	boot("watch: many faults", { config: WATCHCFG({ every: -1, tasks: 5, nope: 1 }), shows: [/\(\+\d+ more\)/] }),
 	boot("watch: a leader not on the roster", { config: WATCHCFG({}, { leader: "ghost" }), shows: [/'ghost' is not on the roster/] }),
@@ -468,7 +472,7 @@ const ARM_GATE = [
 	gate("the watchdog runs the suite once, with the caller's environment and no argument", { files: { "test/attack.mjs": SUITE }, env: { JUDGE_MARK: "kept" }, shows: [/attack 1\/1/] }),
 ]
 // A211: the field rows, their children asked for three projects at a time; one child of a project at a time; a hang holds its own
-const STAND211 = `import { appendFileSync, readFileSync, renameSync } from "node:fs"
+const STAND211 = `import { appendFileSync, mkdirSync, readFileSync, renameSync } from "node:fs"
 import { basename, dirname, join } from "node:path"
 const a = process.argv.slice(2), D = process.env.BOOT_D
 const kind = a.includes("--check") ? "check" : a[0] === "who" ? "who" : a[0] === "whoami" ? "me" : "claim"
@@ -480,7 +484,9 @@ const how = (JSON.parse(readFileSync(join(D, ".stand211.json"), "utf8"))[name] |
 appendFileSync(order, "start " + kind + "\\n")
 if (kind === "check") {
 	const all = join(D, ".run-starts"), seen = () => { try { return readFileSync(all, "utf8").length } catch { return 0 } }
-	const mine = seen(); appendFileSync(all, "x")
+	// its number is claimed by a folder: a count read then written gave two of them the same one
+    let mine = 0; for (;; mine++) { try { mkdirSync(join(D, ".slot-" + mine)); break } catch {} }
+    appendFileSync(all, "x")
 	if (mine < 3) { for (let i = 0; i < 150 && seen() < 3; i++) nap(10); nap(250); appendFileSync(join(D, ".met-" + mine), seen() + "\\n") }
 }
 if (how === "hang") { process.on("SIGTERM", () => {}); nap(6_000) }
@@ -511,23 +517,37 @@ const ARM_MAIL = [
 	boot("mail: a link as a letter, an agent's box or delivered/ is not followed", { files: { ".comm/inbox/leader/l.json": { link: "../../../R.md" }, ".comm/inbox/leader/1.json": M(), ".comm/inbox/leader/delivered": { link: "../../.." }, ".comm/inbox/web": { link: "leader" }, ".comm/inbox/app/d.json": { link: "/nonexistent" } } }),
 ]
 
-const scenarios = [...ARM_DISK, ...ARM_GATE, ...ARM_LANES, ...ARM_MAIL, ...LINES, ...SESSION, ...CLAIMS, ...BUS, ...MAIL, ...WATCH, ...LEAK, ...TREE, ...ARCHIVE, ...BUDGET, ...STATUS, ...FIELD, ...CHANNEL, ...BRIEFS, ...STAMPS, ...DISK, ...CLOSE_ROW, ...GATE, ...CLOSES]
+// A73: ONE START, ONE ROW - boot's hook and the stub on one start of the root: the stub writes the row, boot writes none
+const startRows = (D) => { const p = join(D, ".comm/handoff/leader.log"); return existsSync(p) ? readFileSync(p, "utf8").trim().split("\n").length : 0 }
+const ARM_START = [
+	boot("start: boot --hook and the stub on one start of the root write one row", { config: CFG, shows: [/written and re-read/], requires: (D) => startRows(D) === 1 ? [] : [`requires: Node wrote ${startRows(D)} start row(s), 1 wanted; the stub said: ${existsSync(join(D, "stub.err")) ? readFileSync(join(D, "stub.err"), "utf8") : "(it was not run)"}`],
+		steps: [{ do: (D) => { const { stub, bin } = installed(); for (const [n, t] of bin) put(join(D, ".comm/bin", n), t); put(join(D, ".claude/comm-hook.mjs"), stub); put(join(D, "payload.json"), { source: "startup", cwd: D, transcript_path: join(D, "R.md"), session_id: "s" }) } },
+			under(["--fast", "--hook"], { record: {}, stdin: { source: "startup", transcript_path: "$D/R.md", session_id: "s" }, then: ["node .claude/comm-hook.mjs session-start < payload.json > /dev/null 2> stub.err"] })] }),
+]
+
+const scenarios = [...ARM_DISK, ...ARM_GATE, ...ARM_LANES, ...ARM_MAIL, ...LINES, ...SESSION, ...CLAIMS, ...BUS, ...MAIL, ...WATCH, ...LEAK, ...TREE, ...ARCHIVE, ...BUDGET, ...STATUS, ...FIELD, ...CHANNEL, ...BRIEFS, ...STAMPS, ...DISK, ...CLOSE_ROW, ...GATE, ...CLOSES, ...ARM_START]
 
 export const tool = {
 	word: "boot",
 	script: "boot.mjs",
 	sources: ["boot.mjs"],
 	nodeLine: (args) => [process.execPath, join(selfCopy(), "bin", "boot.mjs"), ...args],
-	copies: () => ["boot.mjs", "watch.mjs"].map((f) => ({ file: f, path: join(selfCopy(), "bin", f), text: readFileSync(join(PKG, "bin", f), "utf8") })),
+	// the proof of what Node ran is the copy it runs
+	nodeEntry: () => join(selfCopy(), "bin", "boot.mjs"),
+	copies: () => ["boot.mjs", "watch.mjs"].map((f) => ({ file: f, path: join(selfCopy(), "bin", f), text: readFileSync(join(oracleHeld().bin, f), "utf8") })),
 	reads: () => false,
 	// what a run takes and an age of a few seconds, and the watchdog's own program (a `node -e` text there, ours here)
 	smooth: (t) => t.replace(/( in |after )\d+\.\ds/g, "$1<S>s").replace(/(?<![0-9])[0-9]s ago/g, "<now> ago").replace(/oldest \d+s\b/g, "oldest <N>s")
 		// the temporary file a state is written to carries the writer's pid
 		.replace(/(boot-state\.json\.tmp-)\d+/g, "$1<pid>")
+		// the session record the scenario writes for each side, at its own time
+		.replace(/"statusUpdatedAt":\d{13}\b/g, '"statusUpdatedAt":0')
 		// why a JSON text did not parse is each side's own words
 		.replace(/\(Expected property name or '\}' in JSON at position 1 \(line 1 column 2\)\)|\(it is not valid JSON at line 1 column 2\)/g, "(<not JSON>)"),
 	scenarios,
+	selfCopies: () => [{ file: "boot.mjs", path: join(selfCopy(), "bin", "boot.mjs"), text: readFileSync(join(oracleHeld().bin, "boot.mjs"), "utf8") }],
 	coverControl: "field: dormant and awake",
+	throwControl: "field: FIELDS.json with an entry with no why",
 	controls: [
 		{ name: "a program that says another word", scenario: "cli: --json", body: `"$REAL" "$@" | sed 's/level/Level/'`, red: /stdout/ },
 		{ name: "a program that leaves a call undone", scenario: "claims: held only", body: `"$REAL" "$@"; r=$?; rm -f "$BOOT_D/.calls/claim-root"; exit $r`, red: /\.calls\/claim-root/ },
