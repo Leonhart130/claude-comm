@@ -601,13 +601,14 @@ export function gitAbove(T) {
 const AGAIN_MAX = 3
 /** What was played again for it, and what was seen. `between`: for the controls, what happens before a replay. */
 export const newWorld = (between = () => {}) => ({ pairs: 0, replays: 0, gits: new Set(), between })
-/** One pair, judged only with no `.git` above the root, looked at before it and after it; else not judged, played again, at
- *  most AGAIN_MAX times. Still there: a fault in those words, never green. With none there, what differs is red. */
+/** Look before the pair, between its sides and at the end. Keep the first path even if it disappears.
+ *  Only an observed .git triggers this replay, at most AGAIN_MAX times. */
 export function judged(T, pair, world) {
 	for (let n = 0; ; n++) {
-		const before = gitAbove(T)
-		const r = pair()
-		const found = before ?? gitAbove(T)
+		let found = gitAbove(T)
+		const look = () => { found ??= gitAbove(T) }
+		const r = pair(look)
+		look()
 		if (!found) return r
 		world.gits.add(found)
 		if (n === AGAIN_MAX) return { ...r, world: true, faults: [`the world has a .git above the root: ${found}`] }
@@ -631,26 +632,28 @@ export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin =
 	rows.forced = 0
 	try {
 		for (const sc of list) {
-			const both = () => {
+			const both = (look) => {
 				const port = portSide(tool, bin, testbin), base = side()
 				const mine = { ...base, env: { ...base.env, ...seen.env }, other: port }
 				let node = play(k, sc.named?.like ?? sc, { ...mine, twin: sc.named ? undefined : port, reads: tool.reads })
 				const tree = seen.take(sc.name)
 				let own = node
 				if (sc.named?.from) {
+					look()
 					own = play(k, sc, mine)
 					tree.push(...seen.take(sc.name))
 					node = renamed(node, sc.named.from, sc.named.to)
 					node.mute.push(...own.mute)
 					node.unproven += own.unproven
 				}
+				look()
 				const theirs = play(k, sc, { ...port, other: base })
 				rows.replays += node.replays + theirs.replays
 				const missing = unshown(sc, own)
 				return { node, port: theirs, tree, missing, faults: [...node.mute, ...tree.map(loadedWords), ...compare(node, theirs, tool.smooth), ...missing] }
 			}
-			const pair = () => {
-				const r = both(), { node, port } = r
+			const pair = (look) => {
+				const r = both(look), { node, port } = r
 				const turn = at.minuteTurn ?? (Math.floor(node.t0 / 60_000) !== Math.floor(port.t1 / 60_000))
 				if (turn && at.minuteTurn) rows.forced++
 				if (!r.faults.length || r.tree.length || node.mute.length || node.twin.length || r.missing.length) return r
@@ -665,7 +668,8 @@ export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin =
 				]))
 				if (answers(node) !== answers(port)) return r
 				rows.replays++
-				return both()
+				look()
+				return both(look)
 			}
 			const { node, port, tree, faults, world } = judged(k.T, pair, rows.world)
 			rows.push({ name: sc.name, faults, world, tree, mute: node.mute, unproven: node.unproven, commands: port.out.length / 3 - port.observed, observed: port.observed, out: node.out })
@@ -856,6 +860,14 @@ export function playWorld(bin, tool) {
 		const once = { do: () => { if (!laid) { laid = true; mkdirSync(git) } } }
 		const passing = run(bin, { ...sc, steps: [once, ...sc.steps] }, drop)
 		drop()
+		// Gone by the end of the pair. The first Node run alone sees it.
+		let runs = 0
+		const during = { do: () => {
+			if (++runs === 1) mkdirSync(git)
+			else if (runs === 2) drop()
+		} }
+		const brief = run(bin, { ...sc, steps: [during, ...sc.steps] })
+		drop()
 		mkdirSync(git)
 		const left = run(bin, sc)
 		drop()
@@ -864,6 +876,8 @@ export function playWorld(bin, tool) {
 		const words = run(liar, sc)
 		return [
 			control("a .git made above the root during one pair: played again, then green, and counted", passing, !passing.row.faults.length && passing.world.pairs === 1 && passing.world.gits.has(git)),
+			control("a .git present only on Node's side is named and replayed once", brief,
+				runs === 4 && !brief.row.faults.length && brief.world.pairs === 1 && brief.world.replays === 1 && brief.world.gits.has(git)),
 			control("a .git left above the root: red, in those words", left, !!left.row.world && /the world has a \.git above the root/.test(left.row.faults[0] ?? "") && left.world.replays === AGAIN_MAX),
 			control("a difference that says git could not be asked, with no .git above: red", words, !!words.row.faults.length && !words.row.world),
 		]
@@ -1016,11 +1030,13 @@ export function playMany(bin, tool, n, seed, judge = judged) {
 			const sc = tool.mixed(rnd), theirs = portSide(tool, bin)
 			// Replay the same project with the same sampled lines. Count only the pair we judge.
 			const firstLine = lines, firstProven = proven
-			const pair = () => {
+			const pair = (look) => {
 				lines = firstLine
 				proven = firstProven
 				const node = play(k, sc, { ...nodeSide(tool), sample, twin: theirs, reads: tool.reads })
-				const tree = cover.take(`project ${i}`), port = play(k, sc, theirs)
+				const tree = cover.take(`project ${i}`)
+				look?.()
+				const port = play(k, sc, theirs)
 				return { node, faults: [...node.mute, ...tree.map(loadedWords), ...compare(node, port, tool.smooth)] }
 			}
 			const { node, faults: f } = judge(k.T, pair, world)

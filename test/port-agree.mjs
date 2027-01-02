@@ -24,7 +24,8 @@
  * Then each tool's own checks with their controls, the refusals of its Node source counted by the blocks that ran, and a
  * build with a panic planted in a hook (compiled without optimisation: some seconds), with and without the line of main.rs.
  *
- * A pair is not judged with a `.git` in a folder above its throwaway root: played again, at most 3 times, then red.
+ * Look for a parent `.git` before, between and after the two sides. If seen, count the pair and replay it
+ * at most three times. A .git still seen on the last attempt is a fault.
  * Each scenario is built, run with Node, removed, built again at the same path and run with the program. The environment is
  * built, never inherited. The sessions `who` must see are stand-ins the judge starts (argv[0] `claude`, cwd in the throwaway
  * project, a record under a throwaway HOME): the machine's own sessions have no folder there, so they stay out of both.
