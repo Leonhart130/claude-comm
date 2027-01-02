@@ -73,6 +73,14 @@ already have.
 
 
 
+
+## 2027-01-02.1 — bus print `45a5452060b1` — 2027-01-02
+
+- **A claim taken from a Codex window is held by that window.** `node .comm/bin/claim.mjs take <name>` run by a Codex agent recorded the command itself as the holder: the claim read GONE as soon as the command ended, and the next agent could take the same port. It now names the window, and ends with it.
+- **`node .comm/bin/launch.mjs` run from a Codex window opens the new pane beside that window.** It found no window above it and refused the split.
+- **Both need the window to stand above the command.** Open it with `codex --no-daemon`: without it, Codex runs its commands under a shared server, and nobody is found. The same goes for a command run inside Codex's sandbox. There the claim is still recorded, and still reads GONE at once: do not rely on it.
+- **Nothing changes for a Claude agent.** An agent marked `codex` in `"program"` is still refused by `launch.mjs`, `reopen.mjs` and `relay.mjs`.
+
 ## 2026-12-27.3 — bus print `3193b0c97f0f` — 2026-12-27
 
 - **`"program"` in `.comm/config.json` says which program each agent runs**: `{"*": "codex", "<agent>": "claude"}`. With no key every agent is Claude, and nothing changes. **Codex is not supported yet**: for an agent marked `codex`, `launch.mjs`, `reopen.mjs` and `relay.mjs` refuse, nothing is typed into its window, and no usage or relay threshold judges it. Its mail waits in its inbox.

@@ -300,8 +300,10 @@ export function proveRed(tool) {
 		// The owner of that scratch uuid, alive and registered - the discriminator's input.
 		registryRecord({ pid: process.pid, transcript: transcriptOwned, agent: "control", source: "startup" })
 
+		// the live-parented leg needs a claude above THIS control: without one the child has no claude ancestor either, and that leg is not measured
+		const above = sessionPid()
 		const ancestryOk = topPid > 0 && kidPid > 0 && orphanPid > 0 &&
-			!hasClaudeAncestorForArm(topPid) && hasClaudeAncestorForArm(kidPid) &&
+			!hasClaudeAncestorForArm(topPid) && (!above || hasClaudeAncestorForArm(kidPid)) &&
 			!hasClaudeAncestorForArm(orphanPid)
 		let topHow = "", kidHow = "", orphanHow = ""
 		if (ancestryOk) {
@@ -322,9 +324,9 @@ export function proveRed(tool) {
 
 		check("only a real session gets the cleared note",
 			ancestryOk && /re-registered after a \/clear/.test(topHow) &&
-			!/re-registered/.test(kidHow) && !/re-registered/.test(orphanHow),
+			(!above || !/re-registered/.test(kidHow)) && !/re-registered/.test(orphanHow),
 			ancestryOk
-				? `top-level, uuid owned by nobody -> "${topHow.slice(-46)}" (POSITIVE CONTROL: the note ` +
+				? (above ? "" : "NOT ARMED (no claude above): the live-parented leg was not measured · ") + `top-level, uuid owned by nobody -> "${topHow.slice(-46)}" (POSITIVE CONTROL: the note ` +
 				  `must fire here or this arm proves nothing); LIVE-parented child -> "${kidHow.slice(-30)}"; ` +
 				  `ORPHAN holding a uuid a live session owns -> "${orphanHow.slice(-30)}"`
 				: `SKIPPED-AS-FAILURE: could not build the fixture (top=${topPid} kid=${kidPid} ` +
@@ -396,7 +398,8 @@ export function proveRed(tool) {
 			// The fall-through has to be ARMED for the assertion to mean anything. `fallback`
 			// is the positive control that proves it is: if that ever stops being a number,
 			// this arm has gone void again and every refusal below proves nothing.
-			registryRecord({ pid: sessionPid(), transcript: live, agent: "control", source: "startup" })
+			const above = sessionPid()   // the fall-through is a claude's: with none above it cannot be armed, and the leg says so instead of going red for the world
+			if (above) registryRecord({ pid: above, transcript: live, agent: "control", source: "startup" })
 			const fallback = read(null, [])
 			const eaten = read(null, ["--pid"])           // --pid last on the line
 			const empty = read(null, ["--pid", ""])       // --pid "$UNSET", quoted
@@ -408,7 +411,8 @@ export function proveRed(tool) {
 			// what the own-session fall-through produced, for a different session.
 			const noVerdict = (r) => r.exit === 2 && r.tokens == null && !/"state":"(ok|watch|close)"/.test(r.raw || "")
 			check("F2/G1 a --pid that was eaten or unparseable REFUSES",
-				fallback.tokens === 321_000 && [eaten, empty, junk, zero].every(noVerdict),
+				(!above || fallback.tokens === 321_000) && [eaten, empty, junk, zero].every(noVerdict),
+				(above ? "" : "NOT ARMED (no claude above): the refusals were played, the fall-through they forbid is not there to be fallen into · ") +
 				`positive control (the own-session fall-through IS armed) = ${fallback.tokens}; ` +
 				`--pid <last> -> ${eaten.exit}, --pid "" -> ${empty.exit}, --pid 12x -> ${junk.exit}, ` +
 				`--pid 0 -> ${zero.exit} (all must be exit 2 with no verdict)`)

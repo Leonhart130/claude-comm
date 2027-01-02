@@ -149,15 +149,37 @@ export function programFor(cfg, agent) {
  * wrong one. The registry is this rule's natural home, because a registry keyed on a pid
  * is the thing that has to agree with everyone about which pid that is.
  */
-export function sessionPid(from = process.pid) {
+export function sessionPid(from = process.pid, read = PROC_READ) { return ancestorWith(from, isClaudeArgv, read) }
+
+/**
+ * The nearest ancestor that is an agent's WINDOW program: what stands in a kitty window and holds a claim. Asked by the
+ * tools that work under a Codex as under a Claude (launch, claim, the long checks' guard) and by nothing else: every
+ * other caller stays on `sessionPid()`, which finds nobody under a Codex.
+ *
+ * A `claude` by the rule of `sessionPid()`, or a `codex` that opens a window: argv0's basename EXACTLY (its helper
+ * `codex-code-mode-host` is not it) and no sub-command that opens none. The NEAREST of the two wins, being the one that
+ * runs the command: so it answers what `sessionPid()` answers unless a codex window stands between the caller and the claude.
+ */
+export function agentPid(from = process.pid, read = PROC_READ) { return ancestorWith(from, (argv) => isClaudeArgv(argv) || isCodexWindow(argv), read) }
+// The sub-commands of `codex` that open no window. `codex app-server` runs as a service for days: a claim held by it would never end.
+export const CODEX_NOT_A_WINDOW = new Set(["tcp-tunnel", "exec", "e", "review", "login", "logout", "mcp", "mcp-server", "plugin", "app-server", "exec-server", "remote-control", "app", "completion", "update", "doctor", "sandbox", "debug", "queue", "git-credential", "archive", "unarchive", "delete", "migrate-rollouts", "migrate-nfs-db", "features", "help", "execpolicy"])
+const isClaudeArgv = (argv) => basename(argv[0] || "") === "claude"
+const isCodexWindow = (argv) => basename(argv[0] || "") === "codex" && !argv.slice(1).some((w) => CODEX_NOT_A_WINDOW.has(w))
+
+// THE ONE WALK both use. The /proc reader is a parameter, so that an arm can hand it a table.
+const PROC_READ = {
+	stat: (pid) => readFileSync(`/proc/${pid}/stat`, "utf8"),
+	cmdline: (pid) => readFileSync(`/proc/${pid}/cmdline`, "utf8"),
+}
+function ancestorWith(from, isIt, read) {
 	const ppidOf = (pid) => {
 		try {
-			const st = readFileSync(`/proc/${pid}/stat`, "utf8")
+			const st = read.stat(pid)
 			return Number(st.slice(st.lastIndexOf(")") + 2).split(" ")[1]) || 0
 		} catch { return 0 }
 	}
-	const argv0 = (pid) => {
-		try { return basename(readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0")[0] || "") } catch { return "" }
+	const argvOf = (pid) => {
+		try { return read.cmdline(pid).split("\0") } catch { return [] }
 	}
 	// F8 (review #5): measured field depth is 3 (claude -> sh -> node) and no realistic
 	// chain exceeded 12, but exhausting the walk was indistinguishable from "not a session
@@ -167,7 +189,7 @@ export function sessionPid(from = process.pid) {
 	// cycle, and 32 is as cheap as 12.
 	let pid = from
 	for (let i = 0; i < 32 && pid > 1; i++) {
-		if (argv0(pid) === "claude") return pid
+		if (isIt(argvOf(pid))) return pid
 		pid = ppidOf(pid)
 	}
 	return 0

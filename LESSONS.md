@@ -814,14 +814,14 @@ tuée vers 850 s) est entrée dans `STATUS.md`. À 01h07 le 12-10, j'ai lancé `
 `borne`. Deux de ses lignes (« gate: a real bus defect », « R1 a gate INPUT changing ») lancent la **suite réelle** comme témoin, et ce
 témoin est sorti ROUGE sans aucune mutation : A38 A46 A50 A53 A57 A59 A106, « no kitty window for this suite ». **Résultat : 74 min de
 `borne` et deux lignes « could NOT be reddened ».** Les sept bras sont exactement ceux que `FINDINGS.md#mutate-copies` (point 2, le
-12-08) nomme : ils lisent la session au-dessus d'eux (`sessionPid()`, sa fenêtre), et un orphelin n'en a pas. `mutate` REFUSE un lot qui
+12-08) nomme : ils lisent la session au-dessus d'eux (`sessionPid()` alors, `agentPid()` depuis le 01-02 : un claude ou un codex ; et sa fenêtre), et un orphelin n'en a pas. `mutate` REFUSE un lot qui
 a une session au-dessus de lui ; `boot --prove-red` ne refuse pas le cas inverse. La contre-épreuve verte du 12-08 23h50 n'était pas
 orpheline, autant qu'on puisse le lire : sa ligne `LANCEMENTS.tsv` ne dit pas `setsid -f`, et sa sortie finit par `borne exit 0`, la
 ligne qu'imprime l'appel `borne` du shell de session (lu, pas reconstitué). Relancée ainsi à 02h22 (`exchange/prove-red-12-10b/`) : verte, 4 321 s, pic 1 399 Mo, même HEAD `d2bda62`, seul le lancement avait changé.
 
 **Le remède, en garde, construit le 2026-12-19** (`8bf8531`, `ac5b11e`, `6111e3a`) : `boot.mjs --prove-red` sort en 2, avant d'écrire, de copier ou
 de lancer quoi que ce soit, quand il lancerait la suite réelle (pas de `--only`, ou un `--only` qui choisit un des deux bras ci-dessus) sans un
-`claude` ET un `kitty` au-dessus de lui ; il dit ce qu'il a trouvé et la ligne à taper. Si la marche dans `/proc` ne peut pas conclure, il refuse
+`claude` (ou un `codex` à fenêtre) ET un `kitty` au-dessus de lui ; il dit ce qu'il a trouvé et la ligne à taper. Si la marche dans `/proc` ne peut pas conclure, il refuse
 aussi, et nomme ce qui n'a pas pu être lu au lieu d'accuser le lancement. Un `--only` d'un autre bras reste permis en orphelin. La marche est celle
 de `mutate` (`test/window-owners.mjs`). Son bras : « prove-red: an orphaned run of the real suite is refused before it writes ». Nommé, pas
 construit : un `claude -p` lancé depuis le Bash d'une session passe la garde et laisse A59 sans sa fenêtre.

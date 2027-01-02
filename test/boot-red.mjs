@@ -8,7 +8,8 @@ import { join, dirname, basename } from "node:path"
 import { fileURLToPath } from "node:url"
 import { execFileSync, spawnSync, spawn } from "node:child_process"
 import { createHash } from "node:crypto"
-import { sessionPid, startTimeOf, bootId, processState } from "../bin/session-registry.mjs"
+import { sessionPid, agentPid, startTimeOf, bootId, processState } from "../bin/session-registry.mjs"
+import { windowOwnersAbove } from "./window-owners.mjs"
 
 // From the tool, set by proveRed(): its own values and functions. SELF is the tree of the tool that RUNS, SELFFILE that tool.
 let opt, SELF, SELFFILE, PROVE_RED_FILE, PROVE_RED_REAL_ARMS, PROVE_RED_WORLD, armWanted, proveRedLaunch, realSuiteWorld, refusalText
@@ -17,7 +18,7 @@ let hashOf, detectorPrint, pendingStart, newestRelease, age, sha, OK, UNKNOWN, W
 // What an arm whose nested runs are `--prove-red` with no `--only` prints when THIS control has no session above it (the guard would refuse those runs): ✗, never a pass.
 // PURE, by kind like refusalText (CHECK-fix1 S5): a walk that could not be judged is not a missing session, so it names its cause and gives no launch line.
 const couldNotRunNoSession = (w, only, stamp) => ` - THE ARM COULD NOT RUN: ` + (w && w.kind === "missing"
-	? `this control has no session above it (${w.why}), and its nested runs are \`--prove-red\` with no \`--only\`, which the orphan guard refuses there. Launch it from a Bash of a claude session in a kitty window: ${proveRedLaunch(only, stamp)}`
+	? `this control has no session above it (${w.why}), and its nested runs are \`--prove-red\` with no \`--only\`, which the orphan guard refuses there. Launch it from a shell of a claude or codex session in a kitty window (a codex: outside its sandbox, and opened with \`--no-daemon\`: without it its commands run under Codex's shared server, and no window is above them): ${proveRedLaunch(only, stamp)}`
 	: `it could not be judged whether a session is above this control (${w ? w.why : "no verdict"}), and the orphan guard refuses its nested runs in that state. This is not about how it was launched: fix what could not be read or loaded.`)
 const noSessionHere = () => couldNotRunNoSession(PROVE_RED_WORLD, opt("--only", null), new Date().toISOString().replace(/[-:]/g, "").replace(/\..*/, ""))
 // What --prove-red copies from the proven tree into its fixture: the copy reads it, and so does the record's `dirty` (N2).
@@ -587,7 +588,7 @@ export function proveRed(tool) {
 		const LEGS = ["none.quiet", "live", "deadLock", "taskDue.warns", "taskDue.liveWatchSilent", "badRow.warns", "tasksMissing", "tasksFifo", "lockJunk", "lockFifo", "watchInvalid", "noLeader", "noAgents", "configUnreadable", "clearSaysTheSame", "noKey.noRow", "importFails",
 			"noSource", "leaderNotOnRoster", "leaderOther", "lockDeadLink", "watchDirFile", "taskOrder", "lookFails", "leavesNothing", "field.configUnreadable",
 			"field.none.mention", "field.taskDue.notAWord", "field.live", "field.lockUnreadable.named", "field.invalid.noLevel", "field.noKey.notAWord"]
-		ran--; assert("watch: boot says whether the leader's watch lives, and what it could not read", LEGS.every((k) => L[k] === true), `${LEGS.map((k) => `${k}=${L[k]}`).join(" ")}${said.length ? `; ${said.join("; ")}` : ""}`)
+		ran--; assert("watch: boot says whether the leader's watch lives, and what it could not read", LEGS.every((k) => L[k] === true), `${sessionPid() ? "" : "HALF NOT ARMED (no claude above: the registry half of leavesNothing saw nothing) · "}${LEGS.map((k) => `${k}=${L[k]}`).join(" ")}${said.length ? `; ${said.join("; ")}` : ""}`)
 	}
 
 	// 🔴 AMENDED 2026-09-18 and CORRECTED by review #11 R4 (`FINDINGS.md#peer-state`). Mail for a
@@ -2055,7 +2056,11 @@ export function proveRed(tool) {
 	//   ② the same, through `setsid -f` (nothing above it): REFUSED, the text NAMING BOTH missing ancestors (a guard fed a constant session, or one that lost a half, says one)
 	//   ③ orphaned `--only` of an arm that is neither real-suite arm: NOT refused by the guard (it stops at RUNNING) - sub-agents' runs are launched so
 	//   ④ orphaned `--only` of EACH real-suite arm (read from PROVE_RED_REAL_ARMS, the list `wanted` reads): REFUSED, both named
-	//   ⑤ the verdict function, one variable at a time: both above = ok; no claude; no kitty; neither; a walk that could not finish; a module that did not load
+	//   ②b the SAME orphaned run with a stand-in `codex` between it and `setsid -f`: REFUSED still (no kitty), and the session is no longer named as missing - the
+	//   guard's own question is agentPid(), seen under a Claude as under a Codex
+	//   ⑤ the verdict function, one variable at a time: both above = ok; no claude; no kitty; neither; a walk that could not finish; a module that did not load;
+	//   and under a Codex, through the REAL walk and agentPid() on a table of processes: a codex window = ok; the same chain named `kodex`, or `codex app-server`,
+	//   or with no kitty = refused, each naming what is missing
 	//   ⑥ the refusal's TEXT, by kind, on the function that builds it: `missing` carries the kitty-window remedy and the launch with the caller's `--only`; `fault`
 	//   carries its cause and NO launch line
 	// WHAT PROVES "BEFORE IT WRITES": the planted record and the ORDER. A guard that ran after the RUNNING check answers RUNNING (② goes red), and the record is
@@ -2086,8 +2091,24 @@ export function proveRed(tool) {
 			}
 			return { code: existsSync(code) ? Number(rd(code).trim()) : null, out: rd(out) }
 		}
+		// the same, with a stand-in `codex` (node under that name) as the orphan's parent
+		const codexRun = (args) => {
+			const out = join(io, `${++n}.out`), code = join(io, `${n}.code`), pidf = join(io, `${n}.pid`), link = join(io, "codex")
+			const rd = (f) => { try { return readFileSync(f, "utf8") } catch { return "" } }
+			try { symlinkSync(process.execPath, link) } catch {}
+			const runner = 'const f=require("fs"),c=require("child_process"),[o,k,p,...a]=process.argv.slice(1);f.writeFileSync(p,String(process.pid));' +
+				'const r=c.spawnSync(process.execPath,a,{encoding:"utf8",timeout:20000,argv0:"node"});f.writeFileSync(o,String(r.stdout||"")+String(r.stderr||""));f.writeFileSync(k+".tmp",String(r.status));f.renameSync(k+".tmp",k)'
+			const sp = spawnSync("setsid", ["-f", link, "-e", runner, "--", out, code, pidf, nested, "--prove-red", ...args], { stdio: "ignore", timeout: 10000, env })
+			if (sp.error) return { code: null, out: `setsid: ${sp.error.code || sp.error.message}` }
+			for (const until = Date.now() + 25000; Date.now() < until && !existsSync(code); nap(50)) {}
+			if (!existsSync(code)) {
+				const pid = Number(rd(pidf).trim())
+				try { if (pid > 1 && rd(`/proc/${pid}/cmdline`).includes(out)) process.kill(-pid, "SIGKILL") } catch {}
+			}
+			return { code: existsSync(code) ? Number(rd(code).trim()) : null, out: rd(out) }
+		}
 		const REFUSED = /refused - this --prove-red would run the REAL suite/, RUNNING = /another --prove-red is RUNNING/
-		const BOTH = /a `claude` ancestor[\s\S]*a `kitty` ancestor/
+		const BOTH = /a `claude` or `codex` window ancestor[\s\S]*a `kitty` ancestor/
 		const keep = (() => { try { return readFileSync(recFile) } catch { return null } })()
 		let L = null, thrown = null
 		try {
@@ -2098,6 +2119,7 @@ export function proveRed(tool) {
 			const world = !!(PROVE_RED_WORLD && PROVE_RED_WORLD.ok)
 			const a1 = world ? attachedRun([]) : null, a2 = orphanRun([]), a3 = orphanRun(["--only", cheap])
 			const a4 = PROVE_RED_REAL_ARMS.map((m) => orphanRun(["--only", m]))
+			const a2b = codexRun([])
 			const unchanged = readFileSync(recFile).equals(planted)
 			let emptied = false
 			try { emptied = readdirSync(priv).length === 0 } catch {}
@@ -2105,6 +2127,7 @@ export function proveRed(tool) {
 			const ok2 = a2.code === 2 && REFUSED.test(a2.out) && BOTH.test(a2.out) && !RUNNING.test(a2.out)
 			const ok3 = cheapSpared && a3.code === 2 && RUNNING.test(a3.out) && !REFUSED.test(a3.out)
 			const ok4 = a4.every((r) => r.code === 2 && REFUSED.test(r.out) && BOTH.test(r.out) && !RUNNING.test(r.out))
+			const ok2b = a2b.code === 2 && REFUSED.test(a2b.out) && /not above this process: a `kitty` ancestor/.test(a2b.out) && /codex \d+ \(by /.test(a2b.out) && !RUNNING.test(a2b.out)
 			const hit = (name, pid) => ({ name, pid, by: "comm" })
 			const W = (hits, fault = null) => ({ hits, fault })
 			const p = [realSuiteWorld(W([hit("claude", 5), hit("kitty", 4)]), 5), realSuiteWorld(W([hit("kitty", 4)]), 0), realSuiteWorld(W([hit("claude", 5)]), 5),
@@ -2113,21 +2136,34 @@ export function proveRed(tool) {
 			const ok5 = p[0].ok === true && !p[1].ok && /claude/.test(p[1].why) && !/kitty/.test(p[1].why) && !p[2].ok && /kitty/.test(p[2].why) && !/claude/.test(p[2].why) &&
 				!p[3].ok && /claude/.test(p[3].why) && /kitty/.test(p[3].why) && !p[4].ok && p[4].kind === "fault" && /cannot read/.test(p[4].why) &&
 				!p[5].ok && p[5].kind === "fault" && /ERR_MODULE_NOT_FOUND/.test(p[5].why)
+			// the codex rows: this process (9) under a shell (8) under `argv` (7) under `top` (6) under pid 1 - one thing moves between two rows
+			const under = (argv, top = "kitty") => {
+				const T = { 9: [8, ["node"]], 8: [7, ["bash"]], 7: [6, argv], 6: [1, [top]], 1: [0, ["systemd"]] }
+				const comm = (pid) => String(T[pid][1][0]).split("/").pop()
+				const rd = { stat: (pid) => `${pid} (${comm(pid)}) S ${T[pid][0]} 0`, comm, cmdline: (pid) => T[pid][1].join("\0") + "\0", exe: (pid) => `/usr/bin/${comm(pid)}` }
+				const session = agentPid(9, rd)
+				return { session, ...realSuiteWorld(windowOwnersAbove(9, rd), session) }
+			}
+			const cx = under(["/x/bin/codex", "--no-daemon"]), kx = under(["/x/bin/kodex", "--no-daemon"]), sv = under(["/x/bin/codex", "app-server"]), nk = under(["/x/bin/codex", "--no-daemon"], "tmux")
+			const noAgent = (r) => !r.ok && r.session === 0 && r.kind === "missing" && /a `claude` or `codex` window ancestor/.test(r.why) && !/a `kitty` ancestor/.test(r.why)
+			const ok7 = cx.ok === true && cx.session === 7 && /codex 7/.test(cx.found) && noAgent(kx) && noAgent(sv) && /codex 7/.test(sv.found) &&
+				!nk.ok && nk.session === 7 && /a `kitty` ancestor/.test(nk.why) && !/`codex` window ancestor/.test(nk.why)
 			const tm = refusalText({ ...p[3], needsReal: true }, "R1 a gate", "S"), tf = refusalText({ ...p[5], needsReal: true }, "R1 a gate", "S")
 			const cm = couldNotRunNoSession(p[3], "R1 a gate", "S"), cf = couldNotRunNoSession(p[5], "R1 a gate", "S")   // the two arms' own words, same rule
-			const ok6 = /kitty window/.test(cm) && cm.includes("--prove-red --only 'R1 a gate'") && !/kitty window|borne node/.test(cf) && cf.includes(p[5].why) && /KITTY window/.test(tm) && BOTH.test(tm) && tm.includes("borne node bin/boot.mjs --prove-red --only 'R1 a gate' > /tmp/comm-prove-red-S.log") &&
+			const ok6 = /--no-daemon/.test(cm) && /--no-daemon/.test(tm) && /kitty window/.test(cm) && cm.includes("--prove-red --only 'R1 a gate'") && !/kitty window|borne node/.test(cf) && cf.includes(p[5].why) && /KITTY window/.test(tm) && BOTH.test(tm) && tm.includes("borne node bin/boot.mjs --prove-red --only 'R1 a gate' > /tmp/comm-prove-red-S.log") &&
 				/ERR_MODULE_NOT_FOUND/.test(tf) && !/borne node/.test(tf) && !/Type it/.test(tf) && !/attached/i.test(tf)
-			L = { ok1, ok2, ok3, ok4, ok5, ok6, unchanged, emptied, world, cheapSpared, a1, a2, a3, a4 }
+			L = { ok1, ok2, ok2b, a2b, ok3, ok4, ok5, ok6, ok7, codex: [cx, kx, sv, nk], unchanged, emptied, world, cheapSpared, a1, a2, a3, a4 }
 		} catch (e) { thrown = e } finally {
 			try { if (keep) writeFileSync(recFile, keep); else rmSync(recFile, { force: true }) } catch {}
 		}
 		const said = (r) => !r ? "not run" : `exit ${r.code}, ${REFUSED.test(r.out) ? "REFUSED" : RUNNING.test(r.out) ? "stopped at RUNNING" : JSON.stringify(r.out.slice(0, 90))}`
 		if (thrown || !L) assert(NAME, false, `THE LEGS THREW before a verdict: ${(thrown && (thrown.stack || thrown.message)) || thrown}`.split("\n").slice(0, 3).join(" | "))
-		else assert(NAME, L.ok1 && L.ok2 && L.ok3 && L.ok4 && L.ok5 && L.ok6 && L.unchanged && L.emptied,
-			`① attached: ${said(L.a1)}=${L.ok1}; ② the SAME through setsid -f: ${said(L.a2)}, both ancestors named=${L.ok2}; ③ orphaned, --only ${JSON.stringify("archive: a gated doc")}: ${said(L.a3)}=${L.ok3}` +
+		else assert(NAME, L.ok1 && L.ok2 && L.ok2b && L.ok3 && L.ok4 && L.ok5 && L.ok6 && L.ok7 && L.unchanged && L.emptied,
+			`① attached: ${said(L.a1)}=${L.ok1}; ② the SAME through setsid -f: ${said(L.a2)}, both ancestors named=${L.ok2}; ②b orphaned under a stand-in codex: ${said(L.a2b)}, only the kitty named as missing=${L.ok2b}; ③ orphaned, --only ${JSON.stringify("archive: a gated doc")}: ${said(L.a3)}=${L.ok3}` +
 			`${L.cheapSpared ? "" : " (that filter selects a real-suite arm: the control is wrong)"}; ④ orphaned, --only each real-suite arm: ${L.a4.map(said).join(" | ")}, both named=${L.ok4}; ` +
 			`⑤ the verdict, one variable each (both above, no claude, no kitty, neither, a walk that failed, a module that did not load)=${L.ok5}; ` +
 			`⑥ the refusal's text by kind (missing: the kitty-window remedy + the launch with the caller's --only; fault: its cause, no launch line)=${L.ok6}; ` +
+			`⑦ under a codex (a codex window, the same named kodex, codex app-server, no kitty), session and verdict: ${L.codex.map((r) => `${r.session}/${r.ok ? "ok" : "refused"}`).join(" ")}=${L.ok7}; ` +
 			`record unchanged=${L.unchanged}, nested TMPDIR empty=${L.emptied}` +
 			(L.world ? "" : noSessionHere()))
 	}

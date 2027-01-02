@@ -12,11 +12,14 @@ export const PROC = {
 	cmdline: (pid) => readFileSync(`/proc/${pid}/cmdline`, "utf8"),
 	exe: (pid) => readlinkSync(`/proc/${pid}/exe`),
 }
-export const WINDOW_OWNERS = ["claude", "kitty"]
+export const WINDOW_OWNERS = ["claude", "codex", "kitty"]
 export const WALK_HOPS = 64
-// Three witnesses, any one is a hit. comm and argv0's basename by PREFIX (refusing more is the safe direction: `kitty-nightly`, `claude-code`).
+// Three witnesses, any one is a hit. comm and argv0's basename by PREFIX (refusing more is the safe direction: `kitty-nightly`, `claude-code`,
+// `codex-code-mode-host`, and the `codex` sub-commands with no window, `app-server` first, which agentPid() does not take for a session: a batch of
+// mutants is refused under them all the same).
 // The exe, measured on this machine: claude's is `~/.local/share/claude/versions/2.1.332` (its basename is the VERSION, so the path SEGMENT `claude`
-// is what names it), kitty's `~/.local/kitty.app/bin/kitty` (basename). Never a substring of the cmdline: mutate itself runs from `~/Dev/claude-comm`.
+// is what names it), kitty's `~/.local/kitty.app/bin/kitty` and codex's `~/.codex/packages/standalone/releases/<v>/bin/codex` (basename; `.codex` is not the
+// segment). Never a substring of the cmdline: mutate itself runs from `~/Dev/claude-comm`.
 export const ownerOf = ({ comm, argv0, exe }) => {
 	for (const w of WINDOW_OWNERS) {
 		if (comm && comm.startsWith(w)) return { name: w, by: "comm" }
@@ -25,7 +28,7 @@ export const ownerOf = ({ comm, argv0, exe }) => {
 	if (exe) {
 		const segs = exe.replace(/ \(deleted\)$/, "").split("/").filter(Boolean)
 		if (segs.includes("claude")) return { name: "claude", by: "exe" }
-		if ((segs[segs.length - 1] || "").startsWith("kitty")) return { name: "kitty", by: "exe" }
+		for (const w of ["codex", "kitty"]) if ((segs[segs.length - 1] || "").startsWith(w)) return { name: w, by: "exe" }
 	}
 	return null
 }
