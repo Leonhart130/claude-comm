@@ -347,9 +347,9 @@ export function normalized(run, own = (t) => t) {
 	const clock = new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
 	const minutes = new Set()
 	for (let t = run.t0 - 60_000; t <= run.t1 + 60_000; t += 20_000) minutes.add(clock.format(t))
-	const smooth = (text) => {
+	const smooth = (text, name) => {
 		// `own`: what one tool smooths of its own (test/port/<tool>.mjs `smooth`)
-		let t = own(text)
+		let t = own(text, run, name)
 		for (const n of NAMED) t = n.apply(t)
 		t = t.replace(/\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-[0-9a-f]{6}/g, (v) => {
 			const ms = Date.parse(v.slice(0, 24).replace(/T(\d\d)-(\d\d)-(\d\d)-/, "T$1:$2:$3."))
@@ -364,7 +364,7 @@ export function normalized(run, own = (t) => t) {
 		for (const [i, pid] of run.pids.entries()) t = t.replace(new RegExp(`(?<![0-9])(0*)${pid}(?![0-9])`, "g"), `$1<P${i}>`)
 		return t
 	}
-	return [...run.out, ...run.files].map((p) => ({ ...p, name: p.kind === "exit" || p.kind === "stdout" || p.kind === "stderr" ? p.name : smooth(p.name), body: smooth(p.body) }))
+	return [...run.out, ...run.files].map((p) => ({ ...p, name: p.kind === "exit" || p.kind === "stdout" || p.kind === "stderr" ? p.name : smooth(p.name), body: smooth(p.body, p.name) }))
 }
 
 export const clip = (s) => JSON.stringify(s.length > 400 ? `${s.slice(0, 400)}…` : s)

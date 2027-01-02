@@ -4,7 +4,7 @@
  * `kitten` keeps every call in .kitty/calls. Arms of test/attack.mjs: exchange/rust/p8/arms/P5.tsv.
  */
 import { join, dirname } from "node:path"
-import { mkdirSync, writeFileSync } from "node:fs"
+import { mkdirSync, writeFileSync, readFileSync, existsSync, unlinkSync } from "node:fs"
 import { spawn } from "node:child_process"
 import { S } from "./core.mjs"
 import { ENV, stubs, listing, kitty, portLine, inSession, until, byAlone, orphan, reap, control, smooth, said } from "./p5-world.mjs"
@@ -30,11 +30,28 @@ const verify = (name, sc, shows) => close(name, { ...sc, shows, steps: [...sc.be
 const sock = kitty("sock", "")
 
 const REST = '{"type":"user","message":{"content":"work"}}\n{"type":"system","subtype":"turn_duration"}\n'
-/** `close --agent ...` asked by the leader; app's session, at rest unless said, holds the marked window. */
-const theirs = (name, args, { files = {}, before = [], after = [], vars = ME.vars, runtime = null, config = CFG, shows } = {}) => close(name, { config, ...(shows ? { shows } : {}), files: { "t1.jsonl": REST, ...files }, steps: [
-	orphan("app", "$D/t1.jsonl", runtime), listing([{ id: 5, shell: "P0", vars }]), kitty("screen", screen()), kitty("close.sh", `echo '[]' > "$K/ls.json"\n`), ...before,
-	byAlone(args), said("ran.txt"), reap(), ...after,
-] })
+/** A second witness besides the command's own words: every close and its exact target. */
+const target = { do: (D) => {
+	const p = join(D, ".kitty/calls")
+	const calls = (existsSync(p) ? readFileSync(p, "utf8") : "").split("\n").filter(l => l.includes("[close-window]"))
+	const file = join(D, ".comm/close/app.json")
+	const r = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {}
+	const asked = who => existsSync(join(D, ".comm/asked/app", who))
+	write(D, "target.txt", [
+		"target " + (!calls.length ? "none" : calls.length === 1 && calls[0] === "kitten [@] [--to] [unix:/tmp/kitty-101] [close-window] [--match] [id:5]" ? "5 once" : "wrong"),
+		"forced " + r.forced + " by " + r.by, "asked leader " + asked("leader") + " web " + asked("web"),
+	].join("\n") + "\n")
+} }
+const theirs = (name, args, { files = {}, before = [], after = [], vars = ME.vars, runtime = null, config = CFG, shows = [], caller = ".", closes = false } = {}) => close(name, {
+	config, shows: [...shows, closes ? /^target 5 once$/m : /^target none$/m], files: { "t1.jsonl": REST, ...files }, steps: [
+		orphan("app", "$D/t1.jsonl", runtime), listing([{ id: 5, shell: "P0", vars }]), kitty("screen", screen()), kitty("close.sh", `echo '[]' > "$K/ls.json"\n`), ...before,
+		byAlone(args, { in: caller }), said("ran.txt"), target, said("target.txt"), reap(), ...after,
+	],
+})
+const team = cfg({ teams: { web: ["app"] } })
+const forced = ["--agent", "app", "--force"]
+const ownRequest = { ".comm/asked/app/leader": "2026-05-28T10:00:00.000Z\n" }
+const webRequest = { ".comm/asked/app/web": "2026-05-28T10:00:00.000Z\n" }
 
 const SCENARIOS = [
 	close("help", { steps: [["--help"]] }),
@@ -78,20 +95,44 @@ const SCENARIOS = [
 	close("itself is closed with plain close", { steps: [byAlone(["--agent", "app"], { in: "app" }), said("ran.txt")] }),
 	close("an expert may not close another", { config: cfg({ teams: { app: ["web"] } }), steps: [byAlone(["--agent", "app"], { in: "web" }), said("ran.txt")] }),
 	close("an agent that is not running has no window", { steps: [byAlone(["--agent", "app"]), said("ran.txt")] }),
-	theirs("the leader sees what closing an agent at rest would do", ["--agent", "app", "--dry-run"]),
-	theirs("the leader closes an agent at rest, and the probe sees it go", ["--agent", "app"]),
-	theirs("an agent with mail is not closed by another", ["--agent", "app"], { files: MAIL }),
+	theirs("the leader sees what closing an agent at rest would do", ["--agent", "app", "--dry-run"], { shows: [/"would_close": true/] }),
+	theirs("the leader closes an agent at rest, and the probe sees it go", ["--agent", "app"], { closes: true, shows: [/Verified gone/] }),
+	theirs("an agent with mail is not closed by another", ["--agent", "app"], { files: MAIL, shows: [/unfinished/] }),
 	theirs("an agent in the middle of a turn is not closed by another", ["--agent", "app"], { files: { "t1.jsonl": '{"type":"user","message":{"content":"work"}}\n' } }),
-	theirs("words in an agent's box keep its window, forced or not", ["--agent", "app", "--force"], { before: [kitty("screen", screen("half a line"))] }),
-	theirs("a window nobody marked is not closed by another either", ["--agent", "app"], { vars: {} }),
-	theirs("two sessions of one agent: neither window is closed", ["--agent", "app"], { before: [orphan("app", "$D/t1.jsonl")], after: [reap(1)] }),
+	theirs("words in an agent's box keep its window, forced or not", ["--agent", "app", "--force"], { before: [kitty("screen", screen("half a line"))], shows: [/somebody.s words/] }),
+	theirs("a window nobody marked is not closed by another either", ["--agent", "app"], { vars: {}, shows: [/its mark null/] }),
+	theirs("two sessions of one agent: neither window is closed", ["--agent", "app"], { before: [orphan("app", "$D/t1.jsonl")], after: [reap(1)], shows: [/has 2 live sessions/] }),
 	// ── at rest, by the three witnesses: what the bus itself left in the box holds nothing, anything else does ──────
-	theirs("its relay's own sentence in the box does not keep an agent's window", ["--agent", "app"], { files: { ".comm/relay/app.json": { say: "hey app" } }, before: [kitty("screen", screen("hey app"))], shows: [/Verified gone/] }),
-	theirs("the agent program's own clear in the box does not keep an agent's window", ["--agent", "app"], { before: [kitty("screen", screen("/clear"))], shows: [/Verified gone/] }),
+	theirs("its relay's own sentence in the box does not keep an agent's window", ["--agent", "app"], { files: { ".comm/relay/app.json": { say: "hey app" } }, before: [kitty("screen", screen("hey app"))], closes: true, shows: [/Verified gone/] }),
+	theirs("the agent program's own clear in the box does not keep an agent's window", ["--agent", "app"], { before: [kitty("screen", screen("/clear"))], closes: true, shows: [/Verified gone/] }),
 	theirs("a box that may hide somebody's words keeps the window", ["--agent", "app"], { before: [kitty("screen", screen("hey app\r\n  two\r\n  three"))], shows: [/may hide somebody's words/] }),
 	theirs("an agent whose runtime says busy is not closed by another", ["--agent", "app"], { runtime: { status: "busy" }, shows: [/its runtime says busy/] }),
 	theirs("an agent on a dialog is not closed by another", ["--agent", "app"], { runtime: { status: "waiting", waitingFor: "a permission" }, shows: [/it is WAITING on a permission/] }),
 	theirs("an agent another waits on is not closed by a third", ["--agent", "app"], { config: cfg({ teams: { web: ["app"] } }), files: { ".comm/asked/app/web": "2026-05-28T10:00:00.000Z\n" }, shows: [/'web' waits on its work since 2026-05-28/] }),
+	theirs("force cannot close a window marked for a different agent", forced, { vars: { CLAUDE_COMM_LAUNCHED: "web" }, shows: [/its mark "web"/] }),
+	theirs("force cannot close a shell running the agent in front", forced, {
+		before: [listing([{ id: 5, shell: 4, fg: "P0", vars: ME.vars }])], shows: [/its process 4, the session/],
+	}),
+	theirs("force cannot close an agent behind a foreground command", forced, {
+		before: [listing([{ id: 5, shell: "P0", fg: 4, vars: ME.vars }])], shows: [/is not one bin\/launch\.mjs opened|is in no kitty window/],
+	}),
+	theirs("force cannot close on an unreadable transcript", forced, { before: [{ do: D => { unlinkSync(join(D, "t1.jsonl")); mkdirSync(join(D, "t1.jsonl")) } }], shows: [/its turn is unknown/] }),
+	theirs("force cannot close a busy runtime", forced, { runtime: { status: "busy" }, shows: [/its runtime says busy/] }),
+	theirs("a close by the direct chief withdraws that chief's request", ["--agent", "app"], {
+		caller: "web", config: team, files: webRequest, closes: true, shows: [/by 'web'.*Verified gone/, /^asked leader false web false$/m],
+	}),
+	theirs("a forced close withdraws only the leader's own request", forced, {
+		config: team, files: { ...ownRequest, ...webRequest, ...MAIL }, closes: true,
+		shows: [/FORCED.*'web' waits/, /^forced true by leader$/m, /^asked leader false web true$/m],
+	}),
+	theirs("the dry run of a forced close leaves both requests", [...forced, "--dry-run"], {
+		config: team, files: { ...ownRequest, ...webRequest }, shows: [/"would_close": true/, /^asked leader true web true$/m],
+	}),
+	theirs("a failed close cannot withdraw the caller's request", ["--agent", "app"], {
+		config: team, files: ownRequest, closes: true, before: [kitty("close.exit", "7"), kitty("close.sh", ":\n")],
+		shows: [/close-window failed \(exit 7\)/, /^asked leader true web false$/m, /exit 4/],
+	}),
+	theirs("the other agent's claim keeps its window", ["--agent", "app"], { files: CLAIM, shows: [/still holding port:3000/] }),
 ]
 
 // ── its own window, closed: at once, or once the turn that asked has ended ───────────────────────────────────────────

@@ -5,9 +5,9 @@
  * exchange/rust/p8/arms/P5.tsv.
  */
 import { join, dirname } from "node:path"
-import { mkdirSync, writeFileSync } from "node:fs"
+import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs"
 import { S } from "./core.mjs"
-import { ENV, stubs, listing, kitty, portLine, inSession, orphan, reap, control, smooth, said } from "./p5-world.mjs"
+import { ENV, stubs, listing, kitty, portLine, inSession, orphan, reap, control, smooth, said, instant } from "./p5-world.mjs"
 
 const AGENTS = { leader: ".", app: "app", web: "web" }
 const SAY = "resume from STATUS.md"
@@ -46,13 +46,74 @@ const write = (D, rel, v) => { const p = join(D, rel); mkdirSync(dirname(p), { r
 const MAIL = { ".comm/inbox/app/2026-05-28T10-00-00-000Z-abc123.json": { id: "2026-05-28T10-00-00-000Z-abc123", from: "leader", to: "app", kind: "nudge", ref: "R.md", refPath: "R.md", note: "read it", ts: "2026-05-28T10:00:00.000Z", to_state: "idle" } }
 
 /** In a session's `between`: wait for the watcher to have said its pid, into `pid`. */
-const STARTED = `i=0; pid=; while [ -z "$pid" ] && [ $i -lt 100 ]; do sleep 0.05; i=$((i+1)); pid=$(sed -n 's/.*"relay_pid": *\\([0-9]*\\).*/\\1/p' "$JUDGE_DIR/.comm/relay/app.json"); done; sleep 0.3`
+const STARTED = `i=0; pid=
+while [ -z "$pid" ] && [ $i -lt 100 ]; do
+	sleep 0.05; i=$((i+1))
+	p=$(sed -n 's/^relay watcher \\([0-9]*\\) for .app., armed .*/\\1/p' "$JUDGE_DIR/.comm/relay/app.err")
+	if [ "$p" -gt 1 ] 2>/dev/null && grep -q "\\"relay_pid\\": *$p," "$JUDGE_DIR/.comm/relay/app.json" &&
+		tr '\\000' '\\n' < "/proc/$p/cmdline" | grep -Fxq -- "$JUDGE_DIR/.comm/relay/app.json"; then pid=$p; fi
+done
+if [ -z "$pid" ]; then echo "watcher not identified" >> "$JUDGE_DIR/armed.txt"; exit 1; fi`
 const ARMED_AT = "2026-05-28T10:00:00.000Z"
 const record = (more) => ({ agent: "app", window: 5, sock: "/tmp/kitty-101", armed_at: ARMED_AT, say: SAY, guards: ["true"], relayed: null, relay_pid: 999999999, phase: "waiting for its box", ...more })
 /** A record whose watcher is gone, of the session just started. */
 const dead = { do: (D, { pids }) => write(D, ".comm/relay/app.json", record({ session: pids[0] })) }
 const gone = { do: (D) => write(D, ".comm/relay/app.json", record({ session: 999999999 })) }
-const thrice = { do: (D) => write(D, ".comm/relay/app.json", { agent: "app", relayed: false, ended_at: ARMED_AT, woken: [1, 2, 3].map((i) => new Date(Date.now() - i * 60_000).toISOString()) }) }
+const ringTime = instant()
+const thrice = { do: (D) => write(D, ".comm/relay/app.json", { agent: "app", relayed: false, ended_at: ARMED_AT, woken: [1, 2, 3].map((i) => new Date(ringTime(D) - i * 60_000).toISOString()) }) }
+// The output of the arming cannot say whether the watcher succeeded. Read
+// its final record AND what the terminal saw, independently of keys_sent.
+const keys = ["/clear", "\r", SAY]
+const hidden = screen("resume\r\n  from\r\n  STATUS.md")
+const exact = (s) => new RegExp("^" + s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$", "m")
+const outcome = { do: (D) => {
+	const read = p => existsSync(join(D, p)) ? readFileSync(join(D, p), "utf8") : ""
+	const r = JSON.parse(read(".comm/relay/app.json") || "{}")
+	const transcript = join(D, "t1.jsonl")
+	const rows = read("t1.jsonl").split("\n").filter(Boolean).flatMap(line => {
+		try { return [JSON.parse(line)] } catch { return [] }
+	})
+	const proof = rows.some(x => x.type === "user" && !x.isMeta && !x.isSidechain &&
+		(x.message?.content === SAY || (Array.isArray(x.message?.content) &&
+		x.message.content.filter(b => b?.type === "text").map(b => b.text).join("") === SAY)))
+	const traces = read(".kitty/sent").split("\n")
+	if (traces.at(-1) === "") traces.pop()
+	const complete = r.clear?.typed === true && r.clear?.cleared === true &&
+		r.new_transcript === transcript && r.relay_pid === null && r.keys_sent?.enter_after_prompt === (r.relayed === true)
+	const done = r.relayed === true && r.phase === "relayed - its prompt taken by the fresh session" &&
+		r.transcript_now === transcript && proof && !("fresh_note" in r) && !r.refused
+	const refused = r.relayed === false && !proof && r.fresh_note?.includes("CLEARED THIS SESSION") &&
+		r.fresh_note.includes(SAY) && !!r.refused
+	write(D, "after.txt", [
+		"keys " + JSON.stringify(traces), "result " + (!complete ? "incomplete" : done ? "proved" : refused ? "refused with fresh note" : "wrong end"),
+		"again " + !!r.enter_again_at, "start " + !!r.prompt_start?.seen, "reason " + (r.refused ?? "-"),
+	].join("\n") + "\n")
+} }
+const after = (name, { send = SEND, extra = [], presses = ["\r"], reason, again = false, start = false, how = {} } = {}) =>
+	relay(name, { steps: [...terminal, ...(reason ? [thrice] : []), kitty("send.sh", send), ...extra, session([], how), said(), outcome, said("after.txt")],
+		shows: [/relay: armed/, exact("keys " + JSON.stringify([...keys, ...presses])),
+			exact("again " + again), exact("start " + start), ...(reason ? [/^result refused with fresh note$/m, reason] : [/^result proved$/m])] })
+
+// Only the action on a first prompt changes. Control keys never overwrite the text the user submits.
+const onPrompt = (body, controls = "") => sendBut('*) printf \'%s\' "$3" > "$K/typed";', controls + '\n*) printf \'%s\' "$3" > "$K/typed"; ' + body + '; exit 0;')
+const ctrlA = '"$(printf \'\\001\')") ', ctrlE = '"$(printf \'\\005\')") exit 0 ;;'
+const capped = (onA) => onPrompt('cp "$K/hidden" "$K/screen"', ctrlA + onA + ' ;;\n' + ctrlE)
+const hiddenBox = [kitty("hidden", hidden)]
+const late = sendBut('> "$K/screen" ;;\nesac', '> "$K/screen.late" ;;\nesac')
+const draw = `if [ -f "$K/screen.late" ]; then
+	if [ -f "$K/seen" ]; then mv "$K/screen.late" "$K/screen"; else : > "$K/seen"; fi
+fi`
+const retry = sendBut('\telse\n\t\tprintf', `	elif [ ! -f "$K/lost" ]; then
+		: > "$K/lost"
+		# Neither a malformed row, a different prompt, a meta row nor a side chain proves this Enter.
+		cat "$K/decoys" >> "$JUDGE_DIR/t1.jsonl"
+	else
+		printf`)
+const decoys = ['{"type":"user",', ...[{ isMeta: true }, { isSidechain: true }, { message: { content: SAY + " later" } }]
+	.map(extra => JSON.stringify({ type: "user", message: { content: SAY }, ...extra }))].join("\n") + "\n"
+const blocks = sendBut('printf \'{"type":"user","message":{"content":"%s"}}\\n\' "$(cat "$K/typed")"', 'cat "$K/blocks"')
+const blockRow = JSON.stringify({ type: "user", message: { content: [{ type: "text", text: "resume " }, { type: "image" }, { type: "text", text: "from STATUS.md" }] } }) + "\n"
+
 const SCENARIOS = [
 	relay("help", { steps: [["--help"]] }),
 	relay("an unknown flag does nothing", { steps: [["--status", "--agent", "x"]], shows: [/unknown flag --status/] }),
@@ -72,7 +133,40 @@ const SCENARIOS = [
 	armed("the handoff declared is checked by the bus itself", ["--dry-run"], {}, { config: cfg({ relay: { app: { say: SAY, handoff: { file: "handoff", has: "nothing-such" } } } }), shows: [/relay-guard\.mjs' --agent/] }),
 	armed("cancel with nothing armed", ["--cancel"], {}, { shows: [/nothing is armed for 'app'/] }),
 
-	armed("the clear, then the first prompt, each proved", [], {}, { shows: [/relay: armed/, /"relayed": true/] }),
+	after("the clear, then the first prompt, each proved"),
+	after("Enter waits for the prompt to show in the box", {
+		send: late.replace("if [", 'if [ -f "$K/screen.late" ]; then : > "$K/too-early"; exit 1; fi; if ['), extra: [kitty("screen.sh", draw)],
+	}),
+	after("an Enter that is lost is pressed once more, on the prompt left whole", {
+		send: retry, extra: [kitty("decoys", decoys)], presses: ["\r", "\r"], again: true, how: { env: { WAIT_TICKS: "400" } },
+	}),
+	after("a user row of text blocks in the new transcript proves the first prompt", { send: blocks, extra: [kitty("blocks", blockRow)] }),
+	after("after the clear a failed send leaves a fresh note and presses no Enter", {
+		send: onPrompt("exit 7"), presses: [], reason: /first prompt could not be typed \(send-text exit 7\)/,
+	}),
+	after("somebody adds words to the first prompt before Enter", {
+		send: onPrompt('cp "$K/other" "$K/screen"'), extra: [kitty("other", screen(SAY + " later"))],
+		presses: [], reason: /somebody's words are in the box with it - no Enter pressed/,
+	}),
+	after("the first prompt is only partly drawn and stays in the box", {
+		send: onPrompt('cp "$K/partial" "$K/screen"'), extra: [kitty("partial", screen("resume from"))],
+		presses: [], reason: /box never showed it whole within 5 s - no Enter pressed/,
+	}),
+	after("a tall prompt needs its start checked even when every word is visible", {
+		send: capped(":"), extra: hiddenBox, presses: ["\x01", "\r"], start: true,
+	}),
+	after("words hidden above the prompt bring the cursor back without Enter", {
+		send: capped('cp "$K/other" "$K/screen"'), extra: [...hiddenBox, kitty("other", screen("mine " + SAY))],
+		presses: ["\x01", "\x05"], reason: /somebody's words are in front of it - no Enter pressed/,
+	}),
+	after("a box emptied under Ctrl+A gets neither Enter nor Ctrl+E", {
+		send: capped('cp "$K/empty" "$K/screen"'), extra: hiddenBox, presses: ["\x01"], reason: /it left the box when its start was asked for/,
+	}),
+	after("a dialog takes Ctrl+A then the returned prompt proves its start", {
+		send: capped('if [ ! -f "$K/once" ]; then : > "$K/once"; : > "$K/dialog"; fi'),
+		extra: [...hiddenBox, kitty("screen.sh", 'if [ -f "$K/dialog" ]; then rm "$K/dialog"; echo dialog; exit 0; fi')],
+		presses: ["\x01", "\x01", "\r"], start: true,
+	}),
 	armed("a guard red at the moment of the relay types nothing", [], { between: 'rm "$JUDGE_DIR/app/handoff"', env: { WAIT_TICKS: "400" } }),
 	armed("somebody's words in the box type nothing, and the owner is told", [], { between: `cp "$JUDGE_DIR/.kitty/words" "$JUDGE_DIR/.kitty/screen"` }, { before: [...terminal, kitty("words", screen("half a line"))] }),
 	armed("a clear that is not proved types no prompt", [], { env: { WAIT_TICKS: "300" } }, { before: [...terminal, kitty("send.sh", "exit 0\n")] }),
@@ -98,10 +192,8 @@ const SCENARIOS = [
 	relay("reap: a session that is gone too is told to nobody", { steps: [gone, { args: ["--reap", "$D"] }] }),
 
 	armed("a second arming in one turn is already armed", [], { between: '"$@" >> "$JUDGE_DIR/armed.txt" 2>&1' }),
-	armed("a title on the top rule: an empty box is still typed into", [], {}, { before: [...terminal, kitty("empty", titled()), kitty("screen", titled())] }),
+	after("a title on the top rule: an empty box is still typed into", { extra: [kitty("empty", titled()), kitty("screen", titled())] }),
 	armed("a title on the top rule hides no words in the box", [], { between: `cp "$JUDGE_DIR/.kitty/words" "$JUDGE_DIR/.kitty/screen"` }, { before: [...terminal, kitty("words", titled("half a line"))] }),
-	armed("Enter waits for the prompt to show in the box", [], {}, { before: [...terminal, kitty("send.sh", sendBut(`> "$K/screen" ;;\nesac`, `> "$K/screen.late"; ( sleep 1; cp "$K/screen.late" "$K/screen" ) >/dev/null 2>&1 & ;;\nesac`))] }),
-	armed("an Enter that is lost is pressed once more, on the prompt left whole", [], { env: { WAIT_TICKS: "400" } }, { before: [...terminal, kitty("send.sh", sendBut(`\telse\n\t\tprintf`, `\telif [ ! -f "$K/lost" ]; then : > "$K/lost"\n\telse\n\t\tprintf`))] }),
 ]
 
 const CONTROLS = [
@@ -112,8 +204,23 @@ const CONTROLS = [
 
 export const tool = {
 	word: "relay", script: "relay.mjs", reads: () => false, portLine: portLine("relay"),
-	coverControl: "after three rings in an hour it is not rung again", scenarios: SCENARIOS, controls: CONTROLS,
-	// the declared guard is Node's file in Node and a function of the program in the program (a named difference); the
-	// program has no stack to write (another); the three rings of "an hour ago" are written at each side's own instant
-	smooth: (t) => smooth(t.replace(/\n {4}at [^\n]*/g, "").replace(/"woken": ?\[[^\]]*\]/g, (all) => all.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<woken>")).replace(/'[^'\n]*\/node' '[^'\n]*\/relay-guard\.mjs'|'[^'\n]*' relay-guard(?= --agent)/g, "<relay-guard>")),
+	coverControl: "no guard, no relay", scenarios: SCENARIOS, controls: CONTROLS,
+	smooth: (t, run, name) => {
+		// Only the watcher's crash can lose its JS frames. A field in a record
+		// must quote the very stack seen in app.err, up to Node's 2000-unit cut.
+		const report = ".comm/relay/app.err"
+		const diagnostic = run?.files?.find(f => f.name === report)?.body ?? ""
+		const match = /CRASHED at [^\n]+:\n((?:Type)?Error: [^\n]+)((?:\n    at [^\n]+)+)\n$/.exec(diagnostic)
+		if (match) {
+			const [, first, frames] = match
+			if (name === report) t = t.slice(0, -frames.length - 1) + "\n"
+			if (name === ".comm/relay/app.json" || name === ".comm/relay/app.log.jsonl") {
+				const quote = v => Buffer.from(JSON.stringify(Buffer.from(v, "latin1").toString().slice(0, 2000))).toString("latin1")
+				const full = quote(first + frames)
+				t = t.replace(/("crashed":\s*\{\s*"at":\s*"[^"]+",\s*"error":\s*)("(?:\\.|[^"\\])*")/g,
+					(all, key, value) => value === full ? key + quote(first) : all)
+			}
+		}
+		return smooth(t.replace(/'[^'\n]*\/node' '[^'\n]*\/relay-guard\.mjs'|'[^'\n]*' relay-guard(?= --agent)/g, "<relay-guard>"), run, name)
+	},
 }

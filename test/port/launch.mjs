@@ -6,7 +6,7 @@
 import { join, dirname } from "node:path"
 import { mkdirSync, writeFileSync, symlinkSync, chmodSync, rmSync } from "node:fs"
 import { S } from "./core.mjs"
-import { ENV, stubs, listing, kitty, SOCK, portLine, orphan, reap, byAlone, control, smooth } from "./p5-world.mjs"
+import { ENV, stubs, listing, kitty, SOCK, portLine, orphan, reap, byAlone, control, smooth, instant, said } from "./p5-world.mjs"
 
 const AGENTS = { leader: ".", app: "app", web: "web" }
 const CFG = { leader: "leader", agents: AGENTS }
@@ -32,7 +32,10 @@ const elsewhere = () => [listing([{ id: 5, shell: 4 }]), listing([{ id: 5, shell
 const inWindow = (name, args, sc = {}) => launch(name, { ...sc, steps: [...(sc.before ?? opens()), { args, under: 1, ...sc.step }] })
 
 /** A usage reading of this moment, `week` percent of the week used. */
-const reading = (week) => ({ do: (D) => { mkdirSync(join(D, ".run", "claude-comm"), { recursive: true }); writeFileSync(join(D, ".run", "claude-comm", "usage.json"), JSON.stringify({ v: 1, at: Date.now(), five_hour: { pct: 1, resets_at: 4102444800 }, seven_day: { pct: week, resets_at: 4102444800 } })) } })
+const reading = (week, minutes = 0, patch = {}) => {
+	const time = instant()
+	return { do: (D) => { mkdirSync(join(D, ".run", "claude-comm"), { recursive: true }); writeFileSync(join(D, ".run", "claude-comm", "usage.json"), JSON.stringify({ v: 1, at: time(D) - minutes * 60_000, five_hour: { pct: 1, resets_at: 4102444800 }, seven_day: { pct: week, resets_at: 4102444800, ...patch } })) } }
+}
 const SCENARIOS = [
 	// ── the command line ─────────────────────────────────────────────────────────────────────────────────────────────
 	one("help", ["--help"]),
@@ -90,8 +93,8 @@ const SCENARIOS = [
 	one("caps that cannot be read", L(["--print", ...OS]), { config: cfg({ caps: { windows: "two" } }), shows: [/a cap that cannot be read is no cap/] }),
 	launch("past the caps nothing is opened", { config: cfg({ caps: { windows: 1 } }), steps: [orphan("web"), { args: L([...OS, "--print"]) }, reap()], shows: [/past this project's "caps"/] }),
 	one("room left under the caps", L(["--print", ...OS]), { config: cfg({ caps: { windows: 3, working: 2 } }), shows: [/"argv"/] }),
-	one("a threshold with no reading", L(["--print", ...OS]), { config: cfg({ usage: { refuse: true, week: 90 } }), shows: [/REFUSING to launch 'app'/] }),
-	one("a threshold that cannot be read", L(["--print", ...OS]), { config: cfg({ usage: { refuse: true, week: "x" } }), shows: [/a threshold that cannot be read is no threshold/] }),
+	one("a threshold with no reading", L(["--print", ...OS]), { config: cfg({ usage: { refuse: true, statusLine: true, week: 90 } }), shows: [/no usage reading/] }),
+	one("a threshold that cannot be read", L(["--print", ...OS]), { config: cfg({ usage: { refuse: true, statusLine: true, week: "x" } }), shows: [/a threshold that cannot be read is no threshold/] }),
 
 	// ── reopen: the declaration is the authority ─────────────────────────────────────────────────────────────────────
 	one("a reopening of one not declared", L([...MIN, "--reopen"]), { shows: [/not declared in "reopen"/] }),
@@ -107,8 +110,8 @@ const SCENARIOS = [
 	one("a long dash that is no dash", ["app", "—model", "sonnet"], { shows: [/an em dash/] }),
 	one("a threshold that only warns refuses no launch", L(["--print", ...OS]), { config: cfg({ usage: { week: 80 } }), shows: [/"argv"/] }),
 	one("a threshold that cannot be read, with no refusal asked, refuses no launch", L(["--print", ...OS]), { config: cfg({ usage: { week: "much" } }), shows: [/"argv"/] }),
-	launch("past the usage threshold nothing is opened", { config: cfg({ usage: { refuse: true, week: 80 } }), steps: [reading(95), { args: L(["--print", ...OS]) }], shows: [/the week is at 95 %/] }),
-	inWindow("under the threshold the usage figures are said", L(), { config: cfg({ usage: { refuse: true, week: 80 } }), before: [reading(20), ...opens()], shows: [/usage: /] }),
+	launch("past the usage threshold nothing is opened", { config: cfg({ usage: { refuse: true, statusLine: true, week: 80 } }), steps: [reading(95), { args: L(["--print", ...OS]) }], shows: [/the week is at 95 %/] }),
+	inWindow("under the threshold the usage figures are said", L(), { config: cfg({ usage: { refuse: true, statusLine: true, week: 80 } }), before: [reading(20), ...opens()], shows: [/usage: /] }),
 	one("a reopening whose inbox cannot be read", L([...MIN, "--reopen", "--prompt", "y"]), { config: cfg({ caps: { windows: 3 }, reopen: { app: { model: "sonnet", effort: "high", say: "y" } } }), files: { ".comm/inbox/app": "a file" }, shows: [/could not be read/] }),
 	inWindow("a launch lock that cannot be taken", L(), { config: cfg({ caps: { windows: 5 } }), files: { ".comm/launch.lock/held": "" }, shows: [/launch lock cannot be taken|held this project's lock/] }),
 	// ── the programs, found ──────────────────────────────────────────────────────────────────────────────────────────
@@ -141,7 +144,30 @@ const SCENARIOS = [
 	inWindow("a server named by the environment and no caller window: the id is confirmed there", L([...OS]), { step: { env: { KITTY_LISTEN_ON: `unix:${SOCK}` } }, before: [listing([{ id: 5, shell: 4 }]), listing([{ id: 5, shell: 4 }, NEW], "ls.launched"), listing([{ id: 5, shell: 4 }, MARKED], "ls.marked")], shows: [/window: 77 \(os-window\)\n/] }),
 	one("a window of that id on another server is not the one", L([...OS]), { step: { env: { KITTY_LISTEN_ON: "unix:/tmp/kitty-9" } }, before: elsewhere(), shows: [/no such window is there/] }),
 	inWindow("one launch at a time under caps, and what they counted", L(), { config: cfg({ caps: { windows: 5 } }), shows: [/caps:   windows 0\/5, before this one/] }),
-	launch("a chief's launch with a first turn opens a request", { config: cfg({ teams: { web: ["app"] } }), steps: [...opens(), byAlone(["app", ...TIER, "--prompt", "do it"], { in: "web" })] }),
+	launch("a chief's launch with a first turn opens a request", { config: cfg({ teams: { web: ["app"] } }), steps: [...opens(), byAlone(["app", ...TIER, "--prompt", "do it"], { in: "web" }), said("ran.txt")], shows: [/now owes 'web' its/] }),
+	// A threshold applies at equality, and a number is not proof of a current reading.
+	...[["exactly reached", 80, 0, {}, /the week is at 80 %/],
+		["stale", 12, 31, {}, /31 min old/],
+		["from the future", 12, -3, {}, /3 min ahead/],
+		["before reset", 12, 0, { resets_at: 1700000000 }, /from before its reset/],
+		["missing a week", null, 0, {}, /does not hold week/],
+	].map(([label, week, minutes, patch, why]) => launch("refusal with a reading " + label, {
+		config: cfg({ usage: { refuse: true, statusLine: true, week: 80 } }), steps: [reading(week, minutes, patch), { args: L(["--print", ...OS]) }], shows: [why],
+	})),
+	inWindow("zero is no window identifier", L(), { before: [...opens(), kitty("launch.id", "0\n")], shows: [/returned no window id/] }),
+	inWindow("a mark with the wrong name cannot authorise a close", L(), {
+		before: opens([NEW], [{ ...NEW, vars: { CLAUDE_COMM_LAUNCHED: "web" } }]), shows: [/NOT marked .*variable is not on the window/],
+	}),
+	inWindow("the mark failed without a diagnostic", L(), { before: [...opens(), kitty("mark.exit", "7")], shows: [/NOT marked \(exit 7\)/] }),
+	inWindow("the first read after launch misses the window and the next finds it", L(), {
+		before: [listing([MINE]), listing([MINE, NEW], "later"), listing([MINE, MARKED], "ls.marked"),
+			kitty("launch.sh", ': > "$K/launched"\n'), kitty("ls.sh", 'if [ -f "$K/launched" ]; then mv "$K/later" "$K/ls.json"; rm "$K/launched"; fi\n')],
+		shows: [/window: 77 \(split\) in this tab/],
+	}),
+	inWindow("a different focused window cannot change the split target", L(["--print"]), {
+		before: [listing([{ id: 9, tab: 90, shell: 4, focus: true }, MINE])],
+		shows: [/"--match",\s*"window_id:5",\s*"--next-to",\s*"id:5"/, /"--keep-focus"/],
+	}),
 ]
 
 const CONTROLS = [
@@ -155,7 +181,9 @@ const CONTROLS = [
 export const tool = {
 	word: "launch", script: "launch.mjs", reads: () => false, portLine: portLine("launch"),
 	coverControl: "the mark fails: said, the session is up", scenarios: SCENARIOS, controls: CONTROLS,
-	// the asker of a refused split may be the program itself, by its own pid
-	// `"at":<13 digits>`: the usage reading each side's step writes at its own instant
-	smooth: (t) => smooth(t.replace(/\(pid \d+ is in no/g, "(pid <asker> is in no").replace(/("at":)\d{13}/g, "$1<ms>")),
+	smooth: (t, run, name) => {
+		if (name?.endsWith(" stderr") && t.includes("REFUSING to split:") && !run.pids.length)
+			t = t.replace(/\(pid ([1-9]\d{1,6}) is in no kitty window/, (all, id) => +id <= 4194304 ? "(pid <asker> is in no kitty window" : all)
+		return smooth(t, run, name)
+	},
 }
