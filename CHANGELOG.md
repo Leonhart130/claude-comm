@@ -74,6 +74,13 @@ already have.
 
 
 
+
+## 2027-01-02.2 — bus print `feb407fbc518` — 2027-01-02
+
+- **`"codex"` in `.comm/config.json` says what an agent's Codex window is opened with**: `{"*": {"effort": "high"}, "<agent>": {"model": "..."}}`. Without it, Codex's own settings hold.
+- **`node .comm/bin/config.mjs` reads that key.** A model or an effort that cannot be passed is named there, and the tools that open a Codex window refuse it instead of opening with something else. A name that is not on the roster, or any word but `model` and `effort`, is said and ignored.
+- **The bus itself is the same**: letters, `who`, `claim`, `launch`, `close` and `relay` answer as before. Nothing changes for a Claude agent, and nothing is to be restarted.
+
 ## 2027-01-02.1 — bus print `45a5452060b1` — 2027-01-02
 
 - **A claim taken from a Codex window is held by that window.** `node .comm/bin/claim.mjs take <name>` run by a Codex agent recorded the command itself as the holder: the claim read GONE as soon as the command ended, and the next agent could take the same port. It now names the window, and ends with it.

@@ -1344,7 +1344,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// that fires for a reason foreign to what it claims to measure is how a row
 		// gets ignored.
 		let oldest = Infinity
-		for (const rel of ["bin/comm.mjs", "install.mjs", "test/attack.mjs", "test/selftest.mjs"]) {
+		for (const rel of ["bin/comm.mjs", "install.mjs", "test/attack.mjs", "test/selftest.mjs", "test/selftest-codex.mjs"]) {
 			const fp = join(ROOT, rel)
 			if (!existsSync(fp)) continue
 			const mt = statSync(fp).mtimeMs
@@ -2768,7 +2768,7 @@ const report =
 			  .map((m) => `    ${m[1]}. ${m[2].replace(/`/g, "").slice(0, 96)}`).join("\n") + "\n"
 		: "") +
 	"\n  not run here: test/selftest.mjs - it spawns real `claude -p` sessions (minutes), and its" +
-	"\n  BEHAVIOUR half is reported, never gated. Run it before changing delivery.\n" + closeReport
+	"\n  BEHAVIOUR half is reported, never gated. Run it before changing delivery, and test/selftest-codex.mjs.\n" + closeReport
 
 process.stdout.write(report)
 
