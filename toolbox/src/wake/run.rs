@@ -393,7 +393,8 @@ fn main(args: &[Js], out: &mut Out) -> Result<i32, Fail> {
     if has("--resolve") {
         return resolve(opt("--resolve").map(Vec::as_slice).unwrap_or(&[0x30]), out);
     }
-    let cwd = config::cwd().ok_or_else(|| Fail::new(text::j("wake: no working folder")))?;
+    // Node evaluates the default argument of opt("--root", process.cwd()) even for an absolute root.
+    let cwd = config::cwd().ok_or_else(|| Fail::said(config::GONE))?;
     let root = opt("--root").cloned().unwrap_or(cwd);
     let bus = paths::join(&[&root, &text::j(".comm"), &text::j("bin"), &text::j("comm.mjs")]);
     if !files::exists(&bus) {

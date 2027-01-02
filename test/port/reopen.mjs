@@ -163,6 +163,12 @@ const SCENARIOS = [
 	reopen("a lock it cannot take: a try of an earlier burst", { files: LOCKED, steps: [fired("-abcde", "0123456789ab:1"), drained, fired("-zzzzz"), drained, reap] }),
 	reopen("a lock it cannot take: nothing would open", { files: { ...LOCKED, ".comm/inbox/app": { dir: true } }, steps: [...run(), ...run(DRY)] }),
 	reopen("the command line", { steps: [...run(["--help"]), ...run(["--nope", "app"]), ...run([]), ...run(["--now"]), ...run(["app", "web"]), ...run(["app", "--root"]), ...run(["app", "--root", "/proc"]), ...run(["app", "--root", "$D/app", "--dry-run"])] }),
+	reopen("removed cwd with an absolute project", { files: { ".comm/inbox/app": { dir: true } },
+		steps: [{ args: DRY, person: true, gone: true }], exit0: true, shows: [/nothing waiting for it asks anything/] }),
+	reopen("removed cwd with an implicit or relative project", { steps: [
+		{ args: ["app", "--dry-run"], person: true, gone: true },
+		{ args: ["app", "--root", "app", "--dry-run"], person: true, gone: true },
+	], shows: [/ENOENT: process\.cwd failed .*uv_cwd/] }),
 ]
 
 // ── two at once: one window ──────────────────────────────────────────────────────────────────────────────────────────

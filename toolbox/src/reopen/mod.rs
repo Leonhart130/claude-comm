@@ -782,9 +782,9 @@ fn start(args: &[Js], out: &mut Out) -> Step {
         out.error(&text::j("usage: reopen.mjs <agent> [--root <dir>] [--now] [--dry-run]"));
         return Err(Stop::Exit(2));
     }
-    let cwd = config::cwd().ok_or_else(|| Fail { msg: text::j("reopen: no working folder"), code: None })?;
-    let said_root = opt("--root").filter(|r| !r.is_empty()).unwrap_or_else(|| cwd.clone());
-    let mut root = config::resolve(&[&cwd, &said_root])?;
+    // resolve(opt("--root") || process.cwd()): only relative roots need the current directory.
+    let said_root = opt("--root").unwrap_or_default();
+    let mut root = config::resolve(&[&said_root])?;
     // a unit's root is exact: armed with its project's physical path
     if !unit.is_empty() && !files::exists(&config::comm_path(&root, &["config.json"])) {
         out.line(&cat!["reopen ", agent, ": its project at ", root, " is gone: nothing to do"]);

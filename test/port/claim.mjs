@@ -3,7 +3,7 @@
  * takes, lists and releases. Nothing of claim.mjs can be imported (it runs at load), so every export is reached by a
  * command line: `list --json` gives the state, the verdict and the words.
  */
-import { writeFileSync, mkdirSync, chmodSync, symlinkSync, existsSync } from "node:fs"
+import { writeFileSync, mkdirSync, chmodSync, symlinkSync, existsSync, renameSync } from "node:fs"
 import { join, dirname } from "node:path"
 import { spawnSync } from "node:child_process"
 import { S, any, busy, clip, makeProject, removeAll } from "./core.mjs"
@@ -46,6 +46,15 @@ const UNREAD = { ".comm/claims/shut.json": { mode: 0o000, content: "x" }, ".comm
 const ONE = [{ in: "web", record: busy }]
 const LISTS = [["list"], ["list", "--json"]]
 
+// Only these two self claims are volatile. Move the original files after the last read so the
+// ordinary claim comparison sees their bytes and modes. Leave every other neighbour in place.
+const collectSelfClaims = { do: (D, { H }) => {
+	for (const name of ["a.json", "b.json"]) {
+		const file = join(H, "none/.comm/claims", name)
+		if (existsSync(file)) renameSync(file, join(D, `outside-${name}`))
+	}
+} }
+
 const SCENARIOS = [
 	claim("the help", { steps: [["--help"], ["take", "--help"], ["x", "--help", "--nope"]] }),
 	claim("a call refused", { steps: [["--nope"], ["--status", "--agent", "x"], ["list", "--board"], ["take", "a", "b"], ["take", "a", "b", "c"], ["\u2013force"], ["\u2014x"], ["\u2212y"], ["\u2010z"], ["-f"], ["--json=1"], ["--purpose", "--nope", "take", "x", "y"], ["take", "a", "--purpose", "x", "y", "z"]] }),
@@ -79,7 +88,14 @@ const SCENARIOS = [
 	claim("the list of nothing", { files: { ".comm/claims/.k": "" }, steps: [...LISTS.map((a) => person(a))], shows: [/no claims in/, /"claims":\[\]/] }),
 	claim("a name that cannot be said", { steps: [holders([["a", { by: { toString: 1 }, now: true }]]), person(["list"]), person(["list", "--json"]), person(take("a")), person(["release", "a"])] }),
 	claim("a name typed", { steps: [as("app", take("a", "--agent", "web")), as("app", take("a", "--agent", "app")), as("app", take("b", "--agent", "app"), { env: { CLAUDE_COMM_AGENT: "web" } }), as("nobody", take("c", "--agent", "app")), as("nobody", take("d"), { env: { CLAUDE_COMM_AGENT: "ghost" } }), as("nobody", take("e", "--quiet"), { env: { CLAUDE_COMM_AGENT: "ghost" } }), as("app", take("f"), { env: { CLAUDE_COMM_AGENT: " web " } }), as("nobody", take("g", "--agent", "")), person(["list"])], shows: [/a claim's name is asked, never typed/, /a name it REFUSED/, /\[name refused-by-bus, unconfirmed\]/] }),
-	claim("a name where no bus is", { steps: [person(take("a", "--root", "$H/none", "--agent", "someone"), { in: ".." }), person(take("b", "--root", "$H/none"), { in: "..", env: { CLAUDE_COMM_AGENT: "app" } }), { args: take("c", "--agent", "x"), in: "..", person: true }, person(["list", "--root", "$H/none"], { in: ".." })], shows: [/"by_source":"flag"|\[name flag/, /"by_source":"env"|\[name env/] }),
+	claim("a name where no bus is", { steps: [
+		person(take("a", "--root", "$H/none", "--agent", "someone"), { in: ".." }),
+		person(take("b", "--root", "$H/none"), { in: "..", env: { CLAUDE_COMM_AGENT: "app" } }),
+		person(["list", "--root", "$H/none"], { in: ".." }),
+		// The program also rereads list in Node's project. Plant the control on a write after that read.
+		person(take("c", "--agent", "x"), { in: ".." }),
+		collectSelfClaims,
+	], shows: [/"by_source":"flag"|\[name flag/, /"by_source":"env"|\[name env/] }),
 	claim("the config is broken", { config: "{no", steps: [as("app", take("a")), as("app", take("b", "--agent", "app")), person(["list"])], shows: [/"by_source":"(none|refused-by-bus)"/] }),
 	claim("a config with no agents", { config: { leader: "leader" }, steps: [as("app", take("a")), person(["list"])] }),
 	claim("a name the bus says that no claim takes", { config: { leader: "le ader", agents: { "le ader": ".", app: "app" } }, steps: [as(".", take("a")), person(["list"])] }),
@@ -87,6 +103,11 @@ const SCENARIOS = [
 
 // ── the controls ─────────────────────────────────────────────────────────────────────────────────────────────────────
 const CONTROLS = [
+	// Change only the stored author, after the list has already answered.
+	{ name: "lies in a self claim outside the project", scenario: "a name where no bus is", red: /file outside-a\.json: from char/,
+		body: `"$REAL" "$@"; code=$?
+if [ "$2" = take ] && [ "$3" = c ]; then sed -i 's/"by":"someone"/"by":"elsewhere"/' "$HOME/none/.comm/claims/a.json"; fi
+exit "$code"` },
 	{ name: "swaps a word", body: '"$REAL" "$@" | sed "s/claimed/Claimed/"', scenario: "a person takes", red: /stdout/ },
 	{ name: "leaves a file undone", body: '"$REAL" "$@"; code=$?; rm -f .comm/claims/*.json; exit $code', scenario: "a person takes", red: /only Node|the program's run changed it/ },
 	{ name: "exits 0 where it refused", body: '"$REAL" "$@"; exit 0', scenario: "take refused", red: /exit/ },

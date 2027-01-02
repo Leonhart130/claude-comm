@@ -14,6 +14,7 @@
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, chmodSync, symlinkSync, unlinkSync, renameSync, utimesSync, openSync, closeSync, readlinkSync, constants } from "node:fs"
 import { join, dirname } from "node:path"
 import { spawnSync, execFileSync, spawn } from "node:child_process"
+import { checkKitten } from "./blocked.mjs"
 import { tmpdir } from "node:os"
 import { held as oracleHeld } from "./oracle.mjs"
 import { PKG, S, put, msg, mail, mode, aged, random, any, DIR, FIFO, link, tickOf, play } from "./core.mjs"
@@ -85,8 +86,7 @@ export function setup(H, D, o = {}) {
 	mkdirSync(block, { recursive: true })
 	for (const b of BLOCKED) writeFileSync(join(block, b), "#!/bin/sh\nexit 1\n", { mode: 0o755 })
 	const path = PATH.replaceAll("$D", D)
-	const found = spawnSync("/bin/sh", ["-c", "command -v kitten"], { env: { PATH: path }, encoding: "utf8" }).stdout.trim()
-	if (found !== join(NOKITTY ?? join(D, "..", "block"), "kitten")) throw new Error(`a kitten that is not blocked is first on PATH (${found})`)
+	checkKitten(path, NOKITTY ?? block)
 	for (const f of [o.after ?? []].flat()) f(D, H)
 }
 

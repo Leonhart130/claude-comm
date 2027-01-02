@@ -343,6 +343,9 @@ const SCENARIOS = [
 	wake("a bus that cannot answer", { config: "{", steps: [ROOT, [...ROOT, "--agent", "app", "--until-rung"]] }),
 	wake("the command line", { before: [], sessions: [], steps: [["--help"], ["--nope", "--help"], ["--status", "--agent", "app"], ["--root"], ["--root", "--json"], ["--agent"], ["—json"], ["–x"], ["−x"], ["‐x"], ["bare"], ["--resolve", "1", "--dry-run"], ["--resolve", "1", "x"], [...ROOT, "--until-rung", "--json"], ["--root", "$D", "a", "b"], [...ROOT, "--until-rung"], [...ROOT, "--agent", "", "--until-rung"], ["--resolve"]] }),
 	wake("the root as it is said", { steps: [{ args: ["--dry-run", "--json"] }, { args: ["--root", ".", "--dry-run", "--json"] }] }),
+	wake("removed cwd even with an absolute project", { sessions: [], before: [], steps: [
+		{ args: ["--dry-run"], gone: true }, { args: [...ROOT, "--dry-run"], gone: true },
+	], shows: [/ENOENT: process\.cwd failed .*uv_cwd/] }),
 ]
 
 // ── by thousands: screens ────────────────────────────────────────────────────────────────────────────────────────────

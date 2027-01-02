@@ -14,6 +14,7 @@ fn detached_watcher() {
         assert_eq!(fs::read_link("/proc/self/fd/9").unwrap(), std::env::current_dir().unwrap().join("lock"));
         let watcher = r#"
             [ "$1" = 'two words * $x' ] || exit 1
+            printf %s "$$" > actual
             : > ready
             n=0
             while [ ! -f release ] && [ "$n" -lt 500 ]; do /bin/sleep 0.01; n=$((n+1)); done
@@ -53,6 +54,13 @@ fn detached_watcher() {
         let mut pipe = caller.stdout.take().unwrap();
         assert!(caller.wait().unwrap().success());
         until("ready");
+        // The caller has exited. Read the live process itself, not the shell that spawned it.
+        let pid = fs::read_to_string(dir.join("actual")).unwrap().parse::<u32>().unwrap();
+        let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+        // Everything after comm (which can contain spaces or parentheses): state, ppid, pgrp, session.
+        let mut fields = stat.rsplit_once(") ").unwrap().1.split_whitespace().skip(2);
+        let group = fields.next().unwrap().parse::<u32>().unwrap();
+        let session = fields.next().unwrap().parse::<u32>().unwrap();
         let (send, recv) = std::sync::mpsc::channel();
         let reader = std::thread::spawn(move || send.send(pipe.read(&mut [0])).unwrap());
         let free = Command::new("flock")
@@ -67,6 +75,12 @@ fn detached_watcher() {
         until("done");
         reader.join().unwrap();
         fs::remove_dir_all(dir).unwrap();
+        if path == "/usr/bin:/bin" {
+            assert_eq!(session, pid, "setsid must start a new session");
+        } else {
+            assert_ne!(session, pid, "fallback must exercise the group-only path");
+        }
+        assert_eq!(group, pid, "the detached child must lead its process group");
         assert!(
             alive && free && eof,
             "PATH={path}, still waiting={alive}, lock 9 free={free}, pipe 3 EOF={eof}"

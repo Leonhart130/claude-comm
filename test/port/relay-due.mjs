@@ -88,7 +88,10 @@ const EXPORTS = [
 	...HANDOFFS.map((handoff, i) => both(`due and notice: handoff ${i}`, { "t.jsonl": t(call(200_000)) }, [d({ cfg: cfg({ relay: { app: { at: 150_000, handoff } } }), mark: false, relayBin: i % 2 ? "rel/relay.mjs" : "$D/a/../b//relay.mjs" })])),
 ]
 
-const SCENARIOS = [...CLI, ...EXPORTS]
+const SCENARIOS = [...CLI, ...EXPORTS,
+	P("cli: removed cwd before finding the project", { steps: [{ args: ask("app", "$D/t.jsonl"), gone: true }],
+		shows: [/ENOENT: process\.cwd failed .*uv_cwd/] }),
+]
 
 const CONTROLS = [
 	{ name: "swaps one word of the answer", body: '"$REAL" "$@" > "$0.out"; code=$?; sed "s/RELAY SOON/RELAY LATER/" "$0.out"; exit $code', scenario: "cli: over its threshold", red: /stdout/ },

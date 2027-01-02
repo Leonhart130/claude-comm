@@ -259,7 +259,11 @@ pub fn run(args: &[Js], out: &mut Out) -> i32 {
     let (Some(agent), Some(transcript)) = (args.first().filter(|a| !a.is_empty()), args.get(1).filter(|a| !a.is_empty())) else {
         return die(out, &text::j("usage: relay-due.mjs <agent> <transcript.jsonl>"));
     };
-    let Some(root) = config::cwd().and_then(|c| config::find_root(&c)) else { return die(out, &text::j("no .comm/config.json at or above this folder")) };
+    let Some(cwd) = config::cwd() else {
+        out.error(&text::j(config::GONE));
+        return 1;
+    };
+    let Some(root) = config::find_root(&cwd) else { return die(out, &text::j("no .comm/config.json at or above this folder")) };
     let cfg = match config::load(&root) {
         Ok(cfg) => cfg,
         Err(e) => return die(out, &e.msg),

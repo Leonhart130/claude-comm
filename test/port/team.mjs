@@ -48,6 +48,31 @@ const BOXES = {
 	".comm/inbox/db/skip.txt": "x", ".comm/inbox/db/torn.json": "{",
 	".comm/asked/web/app": AT, ".comm/asked/web/db": "2026-05-28 11:12:13+02:00", ".comm/asked/web/leader": "some day", ".comm/asked/web/doc": AT, ".comm/asked/doc/db": "", ".comm/asked/app/leader": AT,
 }
+// m2 has no readable time. The board uses min(mtime, ctime), so fix a recent past minute
+// once for both runs. Keep it inside the first reader's 24 h and require it to be shown.
+const reportTime = new Date(Math.floor(Date.now() / 60_000) * 60_000 - 3_600_000)
+const reportMinute = reportTime.toISOString().slice(5, 16).replace("T", " ")
+const fixReportTime = { do: (D) => utimesSync(join(D, ".comm/inbox/app/m2.json"), reportTime, reportTime) }
+
+// Only Node reads month names. Require the complete board, down to the final newline.
+const wordBoard = (web, db, doc) => new RegExp(`^board for 'a person at a shell' - since your last look, 05-28 00:00
+app · not running
+  web · not running
+     asked by leader since ${web}
+db · not running
+   asked by leader since ${db}
+  web · not running
+     asked by leader since ${web}
+  doc · not running
+     asked by leader since ${doc}
+(?![\\s\\S])`)
+const wordTimes = (TZ) => {
+	const ten = TZ === "UTC" ? "05-28 10:00" : "05-28 15:30"
+	return {
+		node: [0, wordBoard("05-28 00:00", ten, ten)],
+		port: [0, wordBoard("May 28 2026", "Thu, 28 May 2026 10:00:00 GMT", "28 May 2026 10:00 UTC")],
+	}
+}
 const SESSIONS = [{ in: "app", record: busy }, { in: "web", record: idle }, { in: "db", record: waiting }, { in: "doc", record: record({ status: "thinking" }) }]
 const boards = (more = {}) => [person("--board"), as(".", "--board"), as("app", "--board"), as("db", "--board"), as("web", "--board"), nested("app", "--board"), as("nobody", "--board")].map((s) => ({ ...s, ...more }))
 
@@ -123,7 +148,7 @@ const SCENARIOS = [
 	team("a request that cannot be read", { files: { ".comm/asked/web/app": { dir: true }, ".comm/asked/doc/app": { mode: 0o000, content: "x" }, ".comm/asked/db/app": { link: "gone" } }, steps: [as("app", ...W("web")), as("app", ...W("doc")), as("app", ...W("db"))] }),
 	team("a request that cannot be removed", { files: asked("app"), steps: [{ do: (D) => chmodSync(join(D, ".comm/asked/web"), 0o555) }, as("app", ...W("web"))] }),
 	team("the record cannot be written", { files: { ...asked("app", "web", "not a time"), ".comm/withdrawn.jsonl": { dir: true } }, steps: [as("app", ...W("web"))] }),
-	team("the board, every report", { files: BOXES, sessions: SESSIONS, steps: boards() }),
+	team("the board, every report", { files: BOXES, sessions: SESSIONS, env: { TZ: "UTC" }, steps: [fixReportTime, ...boards()], shows: [new RegExp(`blocked ${reportMinute} → app: web/R[.]md`)] }),
 	team("the board in another zone", { files: BOXES, env: { TZ: "Asia/Kolkata" }, steps: [person("--board")] }),
 	team("the board, since the last look", { files: { ...BOXES, ".comm/board/a_person_at_a_shell": "2098-01-01T00:00:00.000Z", ".comm/board/leader": "2099-01-01T12:00:00.000Z\n", ".comm/board/app": "  " }, steps: [person("--board"), person("--board"), as(".", "--board"), as("app", "--board")] }),
 	team("the board, no session running", { files: { ".comm/board/a_person_at_a_shell": "a while ago" }, steps: [person("--board")] }),
@@ -137,12 +162,14 @@ const SCENARIOS = [
 	...[["a time with a colon too many", "005:", /done 03-01 10:00 → leader: r/], ["the same time without it", "", /since your last look/]].map(([name, more, shows]) =>
 		team(`the board, ${name}`, { config: { leader: "leader", agents: { leader: ".", web: "web" } }, files: { ".comm/board/a": "2026-02-01T00:00Z", ".comm/log.jsonl": row({ id: "a", to: "leader", ts: `2025-01-01 01:02:03:004:${more}`, delivered: "2026-03-01T10:00Z", refPath: undefined, ref: "r" }) }, steps: [probe("board", [["$D", { leader: "leader", agents: { leader: ".", web: "web" } }, "a", { now: Date.parse("2026-03-02T00:00Z") }]], { person: true })], shows: [shows] })),
 	// N7: every shape a hand can write in a mark's or a request's file, read as Node's `new Date` reads it, in two zones: the
-	// ones of digits, and the ones with a month's name, which `date_parse` of time.rs does not read yet (apart, to be seen)
+	// ones of digits, and the ones with a month's name, which `date_parse` of time.rs leaves as written
 	...[["digits", ["1", "0", "2026", "2026-05", "2026-05-28", "+002026-05-28T10:00:00Z", "2026/05/28", "t2026-05-28t10:00:00z", "2099-01-01"]], ["words", ["May 28 2026", "28 May 2026 10:00 UTC", "Thu, 28 May 2026 10:00:00 GMT"]]]
-		.flatMap(([kind, shapes]) => ["UTC", "Asia/Kolkata"].map((TZ) => team(`the board, times of every shape in ${kind}, in ${TZ}`, { env: { TZ }, files: {
+		.flatMap(([kind, shapes]) => ["UTC", "Asia/Kolkata"].map((TZ) => team(`${kind === "words" ? "NAMED: " : ""}the board, times of every shape in ${kind}, in ${TZ}`, { env: { TZ }, files: {
 			".comm/board/a_person_at_a_shell": "2026/05/28",
 			...Object.fromEntries(shapes.map((v, i) => [`.comm/asked/${["web", "doc", "db"][i % 3]}/${["leader", "app", "web", "db", "doc"].filter((a) => a !== ["web", "doc", "db"][i % 3])[Math.floor(i / 3)]}`, v])),
-		}, steps: [person("--board")], shows: [/since your last look, 05-28/] }))),
+		}, ...(kind === "words"
+			? { steps: [{ ...person("--board"), apart: wordTimes(TZ) }] }
+			: { steps: [person("--board")], shows: [/since your last look, 05-28/] }) }))),
 	// a box of no agent: nothing sets the torn file aside before the board reads it, and a good report is behind it
 	team("the board, a torn box", { files: { ".comm/inbox/zz/bad.json": "{", ".comm/inbox/zz/ok.json": report({ id: "z" }) }, steps: [person("--board")], shows: [/done [0-9: -]+ → app: web\/R\.md/] }),
 	team("the role, by probe", { steps: [probe("roleOf", JUDGE_CONFIGS.concat(TEAM_SHAPES.map((t) => cfg({ teams: t })), [cfg({ teams: { app: [{ toString: 1 }] } })]).flatMap((c) => ["leader", "app", "web", "db", "doc", "ghost", "", "5"].map((a) => [c, a])))] }),
@@ -164,6 +191,8 @@ const SCENARIOS = [
 
 // ── the controls ─────────────────────────────────────────────────────────────────────────────────────────────────────
 const CONTROLS = [
+	{ name: "changes the board outside the named dates", scenario: "NAMED: the board, times of every shape in words, in UTC",
+		body: '"$REAL" "$@" | sed "s/app · not running/app · running/"', red: /not the answer named for port/ },
 	{ name: "swaps a word", body: '"$REAL" "$@" | sed "s/You LEAD/You lead/"', scenario: "the role, by folder", red: /stdout/ },
 	{ name: "leaves a file undone", body: '"$REAL" "$@"; code=$?; rm -f .comm/withdrawn.jsonl ../.comm/withdrawn.jsonl; exit $code', scenario: "a request withdrawn", red: /only Node/ },
 	{ name: "answers one probe wrong", body: '"$REAL" "$@" | sed "s/true/false/"', scenario: "a lock taken", red: /stdout/ },
