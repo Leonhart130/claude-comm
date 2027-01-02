@@ -40,6 +40,7 @@ I=$(id 1); bridge one
 ask "no window" one ferme 12
 talk "$I" "$P/one" '"cli"' "$B" "$D"; window "$P/one" "$I"; W0=$LAST
 ask "its turn is over" one repos 0
+printf 'const fs = require("fs"), real = fs.readFileSync; let n = 0\nfs.readFileSync = (f, ...a) => f === "/proc/locks" && ++n %% 3 ? "" : real(f, ...a)\nrequire("module").syncBuiltinESMExports()\n' > "$T/miss.cjs"; export NODE_OPTIONS="--require $T/miss.cjs"; ask "two reads of the kernel's list miss its locks, the third holds them" one repos 0; unset NODE_OPTIONS
 ask "the agent beside it has no window" two ferme 12
 talk "$I" "$P/one" '"cli"' "$B" "$D" "$B"; ask "a turn runs" one occupe 10
 big=$(head -c 700000 /dev/zero | tr '\0' x); talk "$I" "$P/one" '"cli"' "$B" "$D" "$B" "{\"type\":\"response_item\",\"payload\":\"$big\"}" '{"type":"response_item","payload":"it says \"task_complete\""}' '{"type":"response_item","payload":{"type":"task_complete"}}'

@@ -98,10 +98,13 @@ const processes = () => all ??= list("/proc").filter((p) => /^\d+$/.test(p)).fla
 	const val = (k) => (env?.find((e) => e.startsWith(`${k}=`)) || "").slice(k.length + 1).trim()
 	return [{ pid: Number(p), server, cwd, as: env && val("CLAUDE_COMM_AGENT"), home: val("CODEX_HOME") || join(val("HOME") || homedir(), ".codex") }]
 })
+/** The kernel's list of locks, read three times and put together. It comes in pieces of 4 KB: a lock released between two pieces hides another, held
+ *  all along (measured 2027-01-02: 291 reads of 12 000 miss one while three programs lock and unlock, 18 on a quiet PC). */
+const lockList = () => [1, 2, 3].map(() => readFileSync("/proc/locks", "utf8")).join("\n")
 /** Who holds the file's write lock. */
 let locks
 function lockedBy(f) {
-	locks ??= new Map([...readFileSync("/proc/locks", "utf8").matchAll(/^\d+: FLOCK\s+\S+\s+WRITE\s+(\d+)\s+([0-9a-f]+):([0-9a-f]+):(\d+)\s/gm)].map((m) => [`${parseInt(m[2], 16)}:${parseInt(m[3], 16)}:${m[4]}`, Number(m[1])]))
+	locks ??= new Map([...lockList().matchAll(/^\d+: FLOCK\s+\S+\s+WRITE\s+(\d+)\s+([0-9a-f]+):([0-9a-f]+):(\d+)\s/gm)].map((m) => [`${parseInt(m[2], 16)}:${parseInt(m[3], 16)}:${m[4]}`, Number(m[1])]))
 	try { const s = statSync(f); return locks.get(`${(s.dev >>> 8) & 0xfff}:${(s.dev & 0xff) | ((s.dev >>> 12) & 0xfff00)}:${s.ino}`) } catch { return undefined }
 }
 function firstLine(f) {

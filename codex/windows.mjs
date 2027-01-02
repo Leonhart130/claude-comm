@@ -142,10 +142,13 @@ function budget(root, dir, { max, names }, lead = false) {
 	}
 	return cut
 }
+/** The kernel's list of locks, read three times and put together. It comes in pieces of 4 KB: a lock released between two pieces hides another, held
+ *  all along (measured 2027-01-02: 291 reads of 12 000 miss one while three programs lock and unlock, 18 on a quiet PC). */
+const lockList = () => [1, 2, 3].map(() => readFileSync("/proc/locks", "utf8")).join("\n")
 /** The conversations whose writer's lock `pid` holds: their ids. */
 function held(pid, home = CODEX_HOME) {
 	const dir = join(home, "thread-writer-locks")
-	const inodes = new Set(readFileSync("/proc/locks", "utf8").split("\n").map((l) => l.trim().split(/\s+/)).filter((w) => w[1] === "FLOCK" && w[4] === String(pid)).map((w) => w[5]?.split(":")[2]))
+	const inodes = new Set(lockList().split("\n").map((l) => l.trim().split(/\s+/)).filter((w) => w[1] === "FLOCK" && w[4] === String(pid)).map((w) => w[5]?.split(":")[2]))
 	let names = []
 	try { names = readdirSync(dir) } catch {}
 	return names.filter((n) => n.endsWith(".lock") && !n.startsWith(".")).filter((n) => { try { return inodes.has(String(statSync(join(dir, n)).ino)) } catch { return false } }).map((n) => n.slice(0, -5))

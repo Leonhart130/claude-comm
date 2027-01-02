@@ -262,7 +262,8 @@ new "the same inode on another device"
 file $A; : > "$d/ch/thread-writer-locks/$A.lock"; win; mail un; i=$(stat -c %i "$d/ch/thread-writer-locks/$A.lock")
 printf 'const fs = require("fs"), real = fs.readFileSync\nfs.readFileSync = (f, ...a) => f === "/proc/locks" ? real(f, ...a) + "999: FLOCK  ADVISORY  WRITE 4242 00:fe:%s 0 EOF\\n" : real(f, ...a)\nrequire("module").syncBuiltinESMExports()\n' "$i" > pre.cjs
 NODE_OPTIONS="--require $d/pre.cjs" B; [ "$(nq $A)" = 0 ] && [ "$(box gpt)" = 1 ]; ok $? "K19: a lock of another device holds nothing here"
-lock $A; B; [ "$(nq $A)" = 1 ]; ok $? "control: its own lock does"
+printf 'const fs = require("fs"), real = fs.readFileSync; let n = 0\nfs.readFileSync = (f, ...a) => f === "/proc/locks" && ++n %% 3 ? "" : real(f, ...a)\nrequire("module").syncBuiltinESMExports()\n' > miss.cjs
+lock $A; NODE_OPTIONS="--require $d/miss.cjs" B; [ "$(nq $A)" = 1 ]; ok $? "control: its own lock does, though two reads of the kernel's list out of three miss it"
 }
 k20() {
 new "a notice that cannot be sent"
