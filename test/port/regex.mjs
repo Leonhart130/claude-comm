@@ -90,6 +90,10 @@ const foundLines = (rnd, n) => lines(rnd, n).map(([p, , t]) => {
 const NAMED_CLASS = { ...probe("regex", [["(?i:zo|[bc])orb", "", "Corb"]]), apart: { node: [0, /^null\n$/], port: [0, /^\{"spans":\[\[0,4\]\]/] } }
 
 const SCENARIOS = [
+	S("a failed branch undoes the capture of its lookahead", {
+		steps: [probe("regex", [["^(?:(?=(a))b|a)\\1$", "", "a"]])], exit0: true, shows: [/"spans":\[\[0,1\],null\]/] }),
+	S("octal 40 leaves its third digit literal", {
+		steps: [probe("regex", [["^\\400$", "", " 0"]])], exit0: true, shows: [/"spans":\[\[0,2\]\]/] }),
 	S("NAMED: a class in a later alternative under (?i: takes the group's flags (V8 takes those outside)", { steps: [NAMED_CLASS, probe("regex", [["(?i:zo|c)orb", "", "Corb"], ["(?i:[bc]orb)", "", "Corb"], ["(?-i:[bc]orb)", "i", "Borb"], ["(?-i:[bc]orb)", "i", "borb"]])] }),
 	S("with `i`: refused or accepted, and where it matches", { steps: [probe("regex", [...SYNTAX.filter((p) => p.length < 1000).map((p) => [p, "i", SOME_TEXTS[2]]), ...CASES.flatMap(([p, t]) => [[p, "i", t], [p, "im", t], [p, "i", t.toUpperCase()]])])] }),
 	S("the shortcuts of `found` change nothing", { steps: [probe("found", FOUND.flatMap(([p, t]) => [[p, "", t], [p, "i", t], [p, "i", t.toUpperCase()], [p, "im", `\n${t}\n`]]))] }),

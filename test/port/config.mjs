@@ -133,6 +133,9 @@ const SCENARIOS = [
 	judged("how the owner is told", keyed("notify", NOTIFY)),
 	judged("the box", keyed("box", BOX)),
 	judged("keys nobody reads", [cfg({ "//": 1, _x: 2, $y: 3, x: 4, "T=tok": 5, "": 6, "a\nb": 7, "9": 8, "__proto__x": 9 }), `{"agents":{"a":"."},"leader":"a","__proto__":1,"constructor":{"n":["K=v"]},"2":0,"1":0}`]),
+	judged("program value cut at exactly 61 units", [cfg({ program: "p".repeat(61) })], { shows: [/p{59}…"/] }),
+	S("overlapping names are cut longest first", { steps: [probe("cutNames", [[["K=x", "K=xyz"], ["K=xyz K=x"]]])],
+		exit0: true, shows: [/K=… K=…/] }),
 	judged("a secret in a name is cut wherever it is quoted", [
 		...NAMES.map((n) => cfg({ [n]: 1, teams: { [n]: [n] }, relay: { [n]: 1 }, program: { [n]: 1 } })),
 		cfg({ deep: [[["A=secret-in-a-list"]]], teams: { app: ["A=secret-in-a-list"] } }),

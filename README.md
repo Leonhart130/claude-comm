@@ -210,6 +210,9 @@ Three differences in the Rust port (`toolbox watch`) matter when timing a wake.
 - A pending SIGTERM before marking a cause gives `STOPPED` and exit 143. The cause stays unmarked. Node can report it, mark it and exit 0.
 - A pass can wait up to 16 seconds for `who` (8 for a previous answer and 8 for its own). Node waits up to 8 seconds.
 - A mail timestamp with a month name (such as `Thu, 01 Jan 2026 00:00:00 GMT`) falls back to the file's modification time, which can delay the reminder.
+  `team --board` shows a date with a month name as it is written; a relay armed with one reads as not armed.
+
+On a network or FUSE folder, a lock file whose close fails is taken as written: a second launch could start 5 s later.
 
 ## Topology is enforced, not documented
 

@@ -94,6 +94,22 @@ const make = (what) => ({ do: (D, { pids, ticks, boot }) => {
 const holder = (v) => (L) => writeFileSync(join(L, "a"), typeof v === "string" ? v : JSON.stringify(v))
 const old = (p) => utimesSync(p, PAST, PAST)
 const DEAD = { pid: 999999999, start: 1, boot: "x", take: "t" }
+// The second open meets the writer only after the probe took a. Before giving that reader the
+// dead holder, replace both names. A fresh read of b and the release of a must spare the successors.
+const SWAP = `mkfifo locks/b || exit 1
+timeout --foreground 6 sh -ec '
+    exec 3>locks/b
+    test -s locks/a
+    mv locks/next-a locks/a
+    mv locks/next-b locks/b
+    printf %s "$1" >&3
+' sh '${JSON.stringify(DEAD)}' &
+writer=$!
+"$@"
+code=$?
+wait "$writer" || code=97
+echo "$code" > "$0"
+`
 const LOCKS = [
 	["nothing there", () => {}],
 	["a dead holder", holder(DEAD)],
@@ -184,6 +200,20 @@ const SCENARIOS = [
 	team("what asks of an agent, by probe", { files: { ...BOXES, ".comm/inbox/web/a.json": msg({ id: "1", ts: "2026-05-28T10:00:02.000Z" }), ".comm/inbox/web/b.json": msg({ id: "2", ts: "2026-05-28T10:00:01.000Z", kind: "blocked" }), ".comm/inbox/web/c.json": msg({ id: "3", kind: "fyi" }), ".comm/inbox/web/d.json": msg({ id: "4", ts: "" }), ".comm/inbox/web/e.json": "null", ".comm/inbox/web/f.json": "[]", ".comm/inbox/web/g.json": msg({ id: "5", ts: "2026-05-28T10:00:01.000Z", from: "x y", kind: "zz" }), ".comm/inbox/doc": "a file" }, steps: [{ do: (D) => { for (const f of ["a", "b", "g"]) utimesSync(join(D, `.comm/inbox/web/${f}.json`), PAST, PAST) } }, probe("asksFor", [["$D", "web"], ["$D", "app"], ["$D", "doc"], ["$D", "ghost"]])] }),
 	team("the page, by probe", { files: BOXES, sessions: SESSIONS, steps: [probe("board", [["$D", CFG, "app", { now: 1_700_000_000_000 }], ["$D", CFG, "é r/x", { now: 0 }], ["$D", cfg({ teams: undefined }), "leader", { now: 4_000_000_000_000 }]], { person: true })] }),
 	team("a lock taken", { sessions: [{ in: "." }], steps: lockSteps("takeLock", [[lock("a"), { waitMs: 60 }]]) }),
+	team("lock successors survive both the steal and the release", {
+		steps: [make((L) => { for (const k of ["a", "b"]) write(L, `next-${k}`, { successor: k }) }),
+			probe("takeLock", ["a", "b"].map((k) => [lock(k), { waitMs: 0 }]), { wrap: SWAP })],
+		exit0: true, shows: [/"ok":true/, /"ok":false,"holder":\{"pid":999999999/],
+		holds: { "locks/a": /"successor":"a"/, "locks/b": /"successor":"b"/ },
+	}),
+	team("lock without a holder after two and a half seconds", {
+		steps: [make((L) => {
+			holder("{")(L)
+			const t = new Date(Date.now() - 2500)
+			utimesSync(join(L, "a"), t, t)
+		}), probe("takeLock", [[lock("a"), { waitMs: 0 }]])],
+		exit0: true, shows: [/"ok":false,"holder":null/], holds: { "locks/a": /\{$/ },
+	}),
 	team("a lock taken twice by one call, and deeper", { steps: [make(() => {}), probe("takeLock", [[lock("a"), { waitMs: 60 }], [lock("a"), { waitMs: 120 }], [lock("sub/deeper/a"), { waitMs: 60 }]]), ...odd("takeLock", [{ waitMs: 60 }])] }),
 	team("what a take would meet", { sessions: [{ in: "." }], steps: [...lockSteps("lockFault", PATHS.map((p) => [lock(p)])), ...odd("lockFault", [])] }),
 	team("who holds a lock", { sessions: [{ in: "." }], steps: [...lockSteps("heldBy", PATHS.map((p) => [lock(p)])), ...odd("heldBy", [])] }),

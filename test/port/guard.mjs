@@ -89,6 +89,13 @@ const SCENARIOS = [
 		...fake("printf ' M a\\n M b\\n?? c\\n M d\\n'"), ...fake("printf '  -5  \\n'"), ...fake("printf '1e12\\n'")] }),
 	S("git that is not executable", { config: relay({ file: "n.md", committed: 30 }), files: { "app/n.md": NOTES, "bin/git": { mode: 0o644, content: "x" } }, steps: [{ args: ask, env: { PATH: "$D/bin" } }] }),
 	S("git that never ends", { config: relay({ file: "n.md", committed: 30 }), files: { "app/n.md": NOTES }, steps: fake("exec sleep 60") }),
+	S("git answers after four seconds", { config: relay({ file: "n.md", clean: ["notes"] }), files: { "app/n.md": NOTES },
+		steps: fake("exec sleep 4"), exit0: true, shows: [/notes: nothing uncommitted/] }),
+	S("git lists four dirty paths", { config: relay({ file: "n.md", clean: ["."] }), files: { "app/n.md": NOTES },
+		steps: fake("printf ' M a\\n M b\\n M c\\n M d\\n'"), shows: [/uncommitted: M a, M b, M c \(\+1\)/] }),
+	// An empty log converts to zero. Even a window reaching back before the epoch needs a commit.
+	S("empty git log with a window reaching the epoch", { config: relay({ file: "n.md", committed: 100_000_000 }), files: { "app/n.md": NOTES },
+		steps: fake("exit 0"), shows: [/✗ committed +n\.md was never committed/] }),
 	// git ends by itself, and something it started holds its pipes past the 10 s limit: Node keeps what it read and judges
 	// the status. Each takes 10 s a side; the control holds them 3 s.
 	...[["clean", { clean: ["notes"] }, "echo ' M notes/x'", 0, /uncommitted: M notes\/x/], ["committed", { committed: 30 }, "date +%s", 0, /committed 0 min ago/],

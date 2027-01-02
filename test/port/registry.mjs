@@ -126,6 +126,14 @@ const SCENARIOS = [
 	S("the session above", { steps: [probe("sessionPid", list, { under: 1 }), probe("sessionPid", list, { under: 2 }), probe("sessionPid", [[0], [1], [2], [999999999], ["x"]], { under: 1 })] }),
 	S("the session above, none", { steps: [probe("sessionPid", list, { person: true })] }),
 	S("record", { sessions: sessions(2), steps: [...STALE, probe("record", RECORDS.map((r) => [r])), probe("lookup", [["$P0"], ["$P1"]])] }),
+	S("record spares a half-written entry at thirty seconds", {
+		sessions: sessions(1), steps: [{ do: (D) => {
+			const rel = `${DIRS}/123.json.tmp-456`, t = new Date(Date.now() - 30_000)
+			write(D, rel, "half")
+			utimesSync(join(D, rel), t, t)
+		} }, probe("record", [[give()]])],
+		exit0: true, shows: [/"ok":true/], holds: { [`${DIRS}/123.json.tmp-456`]: /half$/ },
+	}),
 	S("record, one at a time", { sessions: sessions(1), steps: [probe("record", [[give()]]), probe("lookup", [["$P0"]]), probe("record", [[give({ transcript: "" })]]), probe("lookup", [["$P0"]])] }),
 	S("record, the folder is a file", { sessions: sessions(1), files: { ".run/claude-comm": "x" }, steps: [probe("record", [[give()]]), probe("entries", list), []] }),
 	S("record, the folder is shut", { sessions: sessions(1), steps: [{ do: (D) => { mkdirSync(join(D, DIRS), { recursive: true }); chmodSync(join(D, DIRS), 0o500) } }, probe("record", [[give()]])] }),
