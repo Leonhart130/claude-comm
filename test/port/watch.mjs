@@ -489,19 +489,20 @@ const CHECKS = [{
 	},
 }, {
 	// A NAMED difference: Node's handler waits for the pass in hand, which then says its cause, marks it and exits 0. The
+	// (`j`, not `i`: `till` counts in `i`, and the shell has one scope)
 	// mail is written after the TERM, so any pass that finds it began after the watch was told to stop. Twelve times: the
 	// signals are read every 200 ms and a pass comes every 50.
 	name: "a watch told to stop marks nothing",
 	control: '"$REAL" "$@"; exit 0',
 	play: (bin, k) => {
-		const times = 12, body = `for i in ${Array.from({ length: times }, (_, i) => i + 1).join(" ")}; do
+		const times = 12, body = `for j in ${Array.from({ length: times }, (_, i) => i + 1).join(" ")}; do
 rm -f .comm/watch/leader.state.json .comm/inbox/leader/a.json
 W "$@" --every 0.05
 up
-kill -TERM $(pid $i)
+kill -TERM $(pid $j)
 printf '{"from":"web","ts":"2026-01-01T00:00:00Z"}' > .comm/inbox/leader/.a; mv .comm/inbox/leader/.a .comm/inbox/leader/a.json
-ended $i
-grep -q 'mail|' .comm/watch/leader.state.json 2>/dev/null && echo $i >> "$O/marked"
+ended $j
+grep -q 'mail|' .comm/watch/leader.state.json 2>/dev/null && echo $j >> "$O/marked"
 done`
 		const r = alone(bin, k, watch("told to stop", { unreadMin: 10, keepAliveS: 60 }, { files: { ".comm/inbox/leader/.k": "" }, steps: [held(body, [], "reaped", 40_000)] }))
 		const faults = []
