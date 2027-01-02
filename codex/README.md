@@ -8,7 +8,8 @@ in French.
 
 ```sh
 node codex/rules.mjs <project> [<project>...]     # a name under ~/Dev, or a path. The list replaces the last one: give all.
-ln -sfn ~/.local/share/claude-toolbox/codex/current/leader.sh ~/.local/bin/leader
+rm -f ~/.local/bin/leader     # first: a link of an older install would be written through
+printf '%s\n' '#!/bin/sh' 'exec sh ~/.local/share/claude-toolbox/codex/current/leader.sh "$@"' > ~/.local/bin/leader && chmod 755 ~/.local/bin/leader
 ```
 
 The first command copies the programs where no window can write (`~/.local/share/claude-toolbox/codex/<print>/`, `current`
