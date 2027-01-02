@@ -87,7 +87,7 @@ fn served() -> Vec<Found> {
             declared: Some(value(&record, "as").to_vec()).filter(|d| !d.is_empty()),
             mute: false,
             started: None,
-            turn: doing(&record),
+            turn: { let now = doing(&record); Box::new(move || now) },
             id,
         })
     };
@@ -105,7 +105,7 @@ impl Host for Standin {
                 declared: procs::declared(&p.env),
                 mute: p.line.split('\0').any(|a| a == "--mute") || !procs::var(&p.env, "GIZMO_MUTE").is_empty(),
                 started: procs::started(&p.pid),
-                turn: turn(&p.pid, &p.env),
+                turn: { let (pid, env) = (p.pid, p.env); Box::new(move || turn(&pid, &env)) },
                 folder: p.cwd,
             })
             .collect();

@@ -17,9 +17,10 @@ export const PKG = dirname(dirname(dirname(fileURLToPath(import.meta.url))))
 // Applied to BOTH sides' bytes. Each entry is one thing and its reason; nothing else is smoothed. None today: where the
 // program says a sentence of its own, the judge writes the whole expected text over Node's (below), and compares whole.
 export const NAMED = []
-// A NAMED DIFFERENCE of a scenario (`named: { like, from, to, holds }`): Node cannot take the name `to`. The program, run
-// on the scenario, is held to what Node does for `like`, the same commands on the ordinary name `from`, that name written
-// as the other. What Node says of `to` is the scenario's `shows`, and what it must not have written is `holds`.
+// A NAMED DIFFERENCE of a scenario (`named: { like, from, to }`): the program, run on the scenario, is held to what Node
+// does for the scenario `like`. With `from` and `to`, Node cannot take the name `to`: `like` runs the same commands on the
+// ordinary name `from`, that name written as the other, and Node is also run on the scenario itself for its `shows` and
+// its `holds`. Without them Node would wait for ever on the scenario: it is not run on it.
 function renamed(run, from, to) {
 	// a column padded to the name keeps its width
 	const write = (t) => t.replace(new RegExp(`${from}( *)`, "g"), (m, gap) => gap.length >= 6 ? to.padEnd(from.length + gap.length) : to + gap)
@@ -422,7 +423,7 @@ export const probes = (list) => list.some((sc) => (sc.steps ?? []).some((s) => s
 function unshown(sc, node) {
 	const said = node.out.filter((p) => p.kind !== "exit").map((p) => Buffer.from(p.body, "latin1").toString("utf8")).join("\n")
 	const failed = sc.exit0 ? node.out.filter((p) => p.kind === "exit" && p.body !== "0").map((p) => `it does not reach what it is named for: ${p.name} is ${p.body}, 0 wanted`) : []
-	return [...failed, ...(sc.shows ?? []).filter((re) => !re.test(said)).map((re) => `it does not show what it is named for: ${re} is not in what Node printed`)]
+	return [...failed, ...(sc.holds?.(node) ?? []), ...(sc.shows ?? []).filter((re) => !re.test(said)).map((re) => `it does not show what it is named for: ${re} is not in what Node printed`)]
 }
 
 /** `tool`: what test/port/<tool>.mjs exports. `cover`: Node's side writes its coverage there. The rows carry `ids`. */
@@ -436,14 +437,14 @@ export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin =
 				const port = portSide(tool, bin, testbin), side = nodeSide(tool), mine = { ...side, env: { ...side.env, ...cover?.env } }
 				let node = play(k, sc.named?.like ?? sc, { ...mine, twin: sc.named ? undefined : port, reads: tool.reads }), own = node
 				cover?.take(sc.name)
-				if (sc.named) {
+				if (sc.named?.from) {
 					own = play(k, sc, mine)
 					cover?.take(sc.name)
 					node = renamed(node, sc.named.from, sc.named.to)
 				}
 				const theirs = play(k, sc, port)
 				rows.replays += node.replays + theirs.replays
-				return { node, port: theirs, faults: [...compare(node, theirs, tool.smooth), ...unshown(sc, own), ...(sc.named?.holds(own) ?? [])] }
+				return { node, port: theirs, faults: [...compare(node, theirs, tool.smooth), ...unshown(sc, own)] }
 			}
 			let { node, port, faults } = both()
 			// an age moves with the clock: such a scenario is played once more, never smoothed - and only when nothing else

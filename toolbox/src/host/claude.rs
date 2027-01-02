@@ -58,6 +58,10 @@ fn turn_of(pid: &str, env: &[Js]) -> Turn {
     }
     let file = paths::join(&[&dir, &text::j("sessions"), &text::j(&format!("{pid}.json"))]);
     let unreadable = || Turn::unknown(text::j("its runtime record is unreadable"));
+    // opened only if it is a plain file: a pipe would be waited on for ever
+    if files::stat(&file).is_ok_and(|m| !m.is_file()) {
+        return unreadable();
+    }
     let bytes = match files::read(&file) {
         Ok(b) => b,
         Err(e) if e.code.as_deref() == Some("ENOENT") => return Turn::unknown(text::j("its runtime keeps no record of it")),
@@ -295,7 +299,7 @@ impl Host for Claude {
                 declared: procs::declared(&p.env),
                 mute: command_line(&p.line).is_some_and(bare_flag) || simple_mode(&p.env),
                 started: procs::started(&p.pid),
-                turn: turn_of(&p.pid, &p.env),
+                turn: { let (pid, env) = (p.pid, p.env); Box::new(move || turn_of(&pid, &env)) },
                 folder: p.cwd,
             })
             .collect()

@@ -1,9 +1,9 @@
 /**
  * Claude Toolbox PORT JUDGE, the bus: `node bin/comm.mjs ...` against `toolbox comm ...` (test/port/core.mjs).
  */
-import { mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, chmodSync, utimesSync } from "node:fs"
+import { mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, chmodSync, utimesSync, statSync } from "node:fs"
 import { join } from "node:path"
-import { spawn, spawnSync } from "node:child_process"
+import { spawn, spawnSync, execFileSync } from "node:child_process"
 import { PKG, PAST, AGENTS, CONFIG, put, msg, mail, logLine, link, DIR, FIFO, mode, aged, record, busy, idle, waiting, at, S, random, any, clip, jsonFault, lineColumn, notJson, makeProject, pause } from "./core.mjs"
 import { reviewed } from "./comm-review.mjs"
 
@@ -284,7 +284,7 @@ const asked = (n) => ({
 })
 const HELPER = S("an agent named helper, the control of the two named differences", { ...asked("helper"), exit0: true })
 SCENARIOS.push(HELPER, ...Object.entries(LIST_NAMES).map(([n, dies]) => S(`an agent named ${n}: Node cannot take the name, the program does`, { ...asked(n), shows: dies,
-	named: { like: HELPER, from: "helper", to: n, holds: (node) => node.files.filter((p) => p.kind === "file" && p.name.startsWith(`.comm/inbox/${n}/`)).length === 1 ? [] : ["Node wrote a message under this name: the named difference is no longer one"] } })))
+	named: { like: HELPER, from: "helper", to: n }, holds: (node) => node.files.filter((p) => p.kind === "file" && p.name.startsWith(`.comm/inbox/${n}/`)).length === 1 ? [] : ["Node wrote a message under this name: the named difference is no longer one"] })))
 
 /** One stamp in an inbox and in the log, on a ref that is older than it. */
 const stampedAs = (ts, shows) => {
@@ -309,6 +309,24 @@ SCENARIOS.push(
 	S("dismiss stopped just after the move: what it had to say first is said", { files: { ".comm/inbox/app/a.json": { id: "a" }, ".comm/inbox/app/b.json": link("a.json"), ".comm/log.jsonl": FIFO },
 		shows: [/is a link: not followed/], steps: [{ args: ["dismiss", "--id", "a"], in: "app", wrap: 'exec timeout -s KILL 2 "$@"' }] }),
 )
+
+// ── whose session record is opened (bin/who.mjs: the process's folder first, the record for a session of this project) ─
+const recordOf = (H, pid) => join(H, ".claude", "sessions", `${pid}.json`)
+/** A record nobody has read yet: its last read is older than its last write, so a read shows. */
+const unread = (H, pid, tick) => { idle(H, pid, tick); utimesSync(recordOf(H, pid), 1_500_000_000, new Date()) }
+const pipe = (H, pid) => { mkdirSync(join(H, ".claude", "sessions"), { recursive: true }); execFileSync("mkfifo", [recordOf(H, pid)]) }
+/** A command that waits on a pipe is killed, and shows. */
+const soon = (...args) => ({ args, wrap: 'exec timeout -s KILL 3 "$@"' })
+SCENARIOS.push(S("another project's session records are not opened: a plain one, a pipe", {
+	files: { "../other/x": "x" }, sessions: [{ in: "app", record: unread }, { in: "../other", record: unread }, { in: "../other", record: pipe }], exit0: true,
+	steps: [soon("who"), { do: (D, { H, pids }) => writeFileSync(join(D, "reads.txt"), ["ours", "theirs"].map((n, i) => `${n}: ${statSync(recordOf(H, pids[i])).atimeMs > 1.6e12 ? "read" : "not read"}\n`).join("")) }],
+	// the first line arms the second: a read does show on this file system
+	holds: (node) => node.files.some((p) => p.name === "reads.txt" && p.body.endsWith("ours: read\ntheirs: not read\n")) ? [] : [`Node did not read ours and leave theirs: ${clip(node.files.find((p) => p.name === "reads.txt")?.body ?? "")}`],
+}))
+// a record of ours that is a pipe: Node waits for ever, so the program is held to Node on a record that is no JSON
+const ourRecord = (record, more = {}) => ({ sessions: [{ in: "app", record }], exit0: true, shows: [/its runtime record is unreadable/], steps: [soon("who", "--json"), soon("send", "app", "--ref", "R.md"), soon("who")], ...more })
+const GARBAGE = S("a session record that is no JSON is unreadable", ourRecord((H, pid) => put(H, `.claude/sessions/${pid}.json`, "{")))
+SCENARIOS.push(GARBAGE, S("a session record of ours that is a pipe is unreadable, not opened", ourRecord(pipe, { named: { like: GARBAGE } })))
 
 // ── an answer nobody takes: Node waits for ever, so what is wanted is written here ───────────────────────────────────
 const NOT_NOW = 'import fcntl, os, sys; f = fcntl.F_GETFL; fcntl.fcntl(1, fcntl.F_SETFL, fcntl.fcntl(1, f) | os.O_NONBLOCK)'
