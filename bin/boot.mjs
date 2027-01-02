@@ -773,7 +773,9 @@ const hiddenCodex = codexLeader && !windowPid && !has("--hook")
 	// root must be the target's - and returns nothing otherwise. So a name the bus REFUSES
 	// was being written into both instruments as fact. The bus is asked first now; a
 	// declared name still wins, but it wins through the checks instead of around them.
-	sessionAgent = askBus(session, codexPid && env ? declared : undefined) || "unnamed"
+	const resolved = askBus(session, codexPid && env ? declared : undefined)
+	const unasked = resolved === undefined
+	sessionAgent = resolved || "unnamed"
 	const kitty = (env && env.get("KITTY_LISTEN_ON") || "").match(/kitty-(\d+)/)
 	const where = codexPid ? `codex /proc/${session}` : session ? `/proc/${session}`
 		: hiddenCodex ? "no visible agent window - run outside the sandbox from a kitty window opened with codex --no-daemon" : "no claude ancestor"
@@ -811,9 +813,11 @@ const hiddenCodex = codexLeader && !windowPid && !has("--hook")
 	//
 	// `none` is not a typo: `comm who` prints it as the documented way to take a session OFF
 	// the bus deliberately, so it is the one refusal that is not a fault.
-	const refused = declared && !onBus
+	const refused = !unasked && declared && !onBus
 	const deliberate = declared === "none"
-	const how = declared
+	const how = unasked
+		? "the bus could not be asked here - identity unknown, recording as unnamed"
+		: declared
 		? (onBus && sessionAgent === declared ? `declared "${declared}" - honoured by the bus`
 			: onBus ? `declared "${declared}" but the bus resolved "${sessionAgent}" - the record follows the bus`
 			: deliberate ? `declared "none" - deliberately OFF the bus (the documented recipe); it receives nothing and records as unnamed`
@@ -838,7 +842,7 @@ const hiddenCodex = codexLeader && !windowPid && !has("--hook")
 	// "session: a root that SHIPS the bus and is not ON it".
 	const shipsTheBus = existsSync(join(ROOT, "install.mjs")) && existsSync(join(ROOT, "bin", "comm.mjs"))
 	const authorExempt = shipsTheBus && !existsSync(join(ROOT, ".comm", "config.json"))
-	row("session", refused && !deliberate ? WARN : authorExempt ? WARN : OK, `${how} (${where})` +
+	row("session", unasked || (refused && !deliberate) || authorExempt ? WARN : OK, `${how} (${where})` +
 		`${kitty ? ` - kitty win ${kitty[1]}` : ""}${src}` +
 		(authorExempt ? ` - ⚠ THE ROOT AT ${ROOT} SHIPS THE BUS AND IS NOT ON IT: no .comm/config.json` +
 			" there, so launch.mjs cannot start an agent in it. Run: node install.mjs . --add-agent <name>=<dir>" : ""))
@@ -846,8 +850,8 @@ const hiddenCodex = codexLeader && !windowPid && !has("--hook")
 
 /**
  * The agent name as the BUS resolves it - never a second implementation of the rule.
- * Silent on every failure: a name is a nicety here, and the session is `unnamed`
- * when it cannot get one.
+ * A negative reply (null) is distinct from a failed query (undefined).
+ * In a sandbox spawnSync can report both status 0 and EPERM, with no output.
  */
 function askBus(sessionPidForCwd, declared) {
 	try {
@@ -855,8 +859,11 @@ function askBus(sessionPidForCwd, declared) {
 		try { cwd = readlinkSync(`/proc/${sessionPidForCwd}/cwd`) } catch {}
 		const r = spawnSync(process.execPath, [join(ROOT, "bin", "comm.mjs"), "whoami", "--agent-root", cwd],
 			{ cwd, encoding: "utf8", timeout: 5000, ...(declared === undefined ? {} : { env: { ...process.env, CLAUDE_COMM_AGENT: declared } }) })
-		return r.status === 0 && String(r.stdout).trim() ? String(r.stdout).trim() : null
-	} catch { return null }
+		if (r.error || r.signal) return undefined
+		if (r.status === 1) return null
+		if (r.status === 0) return r.stdout?.trim() || undefined
+	} catch {}
+	return undefined
 }
 
 // -- 1c. the session registry: which transcript is THIS pid writing NOW? -----
@@ -1302,13 +1309,18 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// through a tool, so no preamble inflates it: 7 317 tokens, 2.70 B/token.
 		// Re-measure if this corpus changes character. FINDINGS.md#tier0-calibration
 		const BYTES_PER_TOKEN = 2.70
-		const why = blank ? " - AGENTS.md is empty or whitespace only, so Codex skips it. Add the leader's instructions" : ""
-		row("budget", missing.length || unreadable.length ? RED : total > TIER0_BUDGET ? RED : blank || total > TIER0_BUDGET * 0.85 ? WARN : OK,
-			missing.length || unreadable.length
-				? [missing.length && `tier 0 names ${missing.join(", ")}, which do not exist`, unreadable.length && `tier 0 names ${unreadable.join(", ")}, which are here and cannot be read`].filter(Boolean).join(" - ") + why
-				: `tier 0 is ${total} B of ${TIER0_BUDGET} (${pct}%${codexLeader ? "" : `, ~${Math.round(total / BYTES_PER_TOKEN)} tokens`}) across ${names.join(" + ")}` +
-				  (reported ? ` + ${reported} B of ${codexLeader ? "previous" : "injected"} report` : " (report size not yet recorded)") + why +
-				  (total > TIER0_BUDGET ? " - split it or cut it; raising the cap is not a fix" : ""))
+		const size = total > TIER0_BUDGET * 0.85
+		const causes = codexLeader ? [blank && "agents-empty", size && "tier0-size",
+			missing.length && "tier0-missing", unreadable.length && "tier0-unreadable"].filter(Boolean) : null
+		// --close prints only the first 96 characters of an unacknowledged row.
+		const why = blank ? "AGENTS.md is empty or whitespace only, so Codex skips it. Add the leader's instructions - " : ""
+		const detail = missing.length || unreadable.length
+			? [missing.length && `tier 0 names ${missing.join(", ")}, which do not exist`, unreadable.length && `tier 0 names ${unreadable.join(", ")}, which are here and cannot be read`].filter(Boolean).join(" - ")
+			: `tier 0 is ${total} B of ${TIER0_BUDGET} (${pct}%${codexLeader ? "" : `, ~${Math.round(total / BYTES_PER_TOKEN)} tokens`}) across ${names.join(" + ")}` +
+			  (reported ? ` + ${reported} B of ${codexLeader ? "previous" : "injected"} report` : " (report size not yet recorded)") +
+			  (total > TIER0_BUDGET ? " - split it or cut it; raising the cap is not a fix" : "")
+		row("budget", missing.length || unreadable.length || total > TIER0_BUDGET ? RED : blank || size ? WARN : OK,
+			why + detail, causes)
 	}
 }
 

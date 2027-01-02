@@ -958,17 +958,32 @@ export function proveRed(tool) {
 			copyFileSync(SELFFILE, hidden)
 			for (const f of ["comm.mjs", "config.mjs", "watch.mjs"]) symlinkSync(join(dirname(SELFFILE), f), join(home, f))
 			writeFileSync(join(home, "session-registry.mjs"), `export * from ${JSON.stringify(new URL("../bin/session-registry.mjs", import.meta.url).href)}\nexport const agentPid = () => 0, sessionPid = () => 0\n`)
-			const launch = (host, name = "reader41", hook = false) => {
-				let args = [process.execPath, host ? SELFFILE : hidden, "--json", "--fast", "--root", pkg, "--field", tmp]
+			// Only whoami loses its answer. The report must still reach this control.
+			const lost = join(home, "lost.mjs")
+			writeFileSync(lost, `import cp from "node:child_process"
+import { syncBuiltinESMExports } from "node:module"
+const spawn = cp.spawnSync
+cp.spawnSync = (file, args, opts) => args?.[1] !== "whoami" ? spawn(file, args, opts)
+	: process.env.CLAUDE_COMM_AGENT ? { status: 1, error: new Error("EPERM"), stdout: "" }
+	: { status: 0, stdout: "  " }
+syncBuiltinESMExports()
+`)
+			const launch = (host, name = "reader41", hook = false, lose = false) => {
+				let args = [process.execPath, ...(lose ? ["--import", lost] : []), host ? SELFFILE : hidden, "--json", "--fast", "--root", pkg, "--field", tmp]
 				if (hook) args.push("--hook")
 				if (host) args.unshift(join(home, host), "-c", 'unset CLAUDE_COMM_AGENT; "$@"; exit $?', "parent")
 				if (hook) args.unshift(join(home, "claude"), "-c", '"$@"; exit $?', "outer")
 				const r = spawnSync(args[0], args.slice(1), { cwd: pkg, encoding: "utf8", timeout: 40000,
 					input: hook ? JSON.stringify({ source: "startup", transcript_path: join(home, "hook.jsonl") }) : "",
 					env: { ...process.env, CLAUDE_COMM_RUNTIME: rt, CLAUDE_COMM_AGENT: name } })
-				if (r.error || r.signal) throw r.error || new Error(r.signal)
-				const result = JSON.parse(r.stdout)
-				return (label) => rowOf(result, label)
+				try {
+					if (r.error || r.signal) throw r.error || new Error(r.signal)
+					const result = JSON.parse(r.stdout)
+					return (label) => rowOf(result, label)
+				} catch (e) {
+					const last = r.stderr?.trim().split("\n").at(-1) || "no stderr"
+					throw new Error(`${host || "hidden"} ${name} hook=${hook} lost=${lose} exit=${r.status}: ${e.message} / ${last}`)
+				}
 			}
 			const set = (program, extra = {}) => writeFileSync(cfg, JSON.stringify({ leader: "chief", agents: { chief: ".", reader41: "reader41" }, program, watch: { keepAliveS: 3300, ...extra } }))
 			const advice = r => /--no-daemon.*under borne/.test(r("gate").text)
@@ -987,46 +1002,64 @@ export function proveRed(tool) {
 			writeFileSync(page, body)
 			writeFileSync(proof, "{bad")
 			set({ ...program, chief: "claude" })
-			const cc = launch("claude"), helper = launch("codex")
+			const cc = launch("claude"), helper = launch("codex"), quiet = launch(null)
 			set(program)
 			const cx = launch("codex")
 			const pid = /codex \/proc\/(\d+)/.exec(cx("session").text)?.[1]
 			check(0, pid && okName(cx) && cx("registry").level === OK && cx("registry").text.includes("codex pid " + pid + " - the Claude transcript registry") &&
 				!existsSync(join(rt, "claude-comm", "sessions", pid + ".json")), cx("session").text + " / " + cx("registry").text)
-			check(10, cx("gate").level >= WARN && cx("gate").causes?.includes("prove-red:unreadable"), cx("gate").text)
 			const guest = launch("claude")
-			check(1, start(cc) && start(helper) && blocked(cx) && blocked(guest) && !advice(cc) && advice(helper) && advice(cx) && !advice(guest) &&
+			check(1, !advice(quiet) && /no claude ancestor/.test(quiet("session").text) && start(quiet) && start(cc) && start(helper) && blocked(cx) && blocked(guest) && !advice(cc) && advice(helper) && advice(cx) && !advice(guest) &&
 				helper("budget").text === cc("budget").text && /CLAUDE\.md \+ STATUS\.md/.test(cc("budget").text) && guest("budget").text === cx("budget").text,
-				[cc, helper, cx, guest].map(r => `advice=${advice(r)} watch=${r("watch").text}`).join(" / "))
+				[cc, helper, quiet, cx, guest].map(r => `${r("session").text} advice=${advice(r)} watch=${r("watch").text}`).join(" / "))
 			writeFileSync(page, body + "x")
 			const over = launch("codex")
 			check(2, fits && cx("budget").level === WARN && /28000 B of 28000 .*AGENTS\.md \+ STATUS\.md/.test(cx("budget").text) &&
 				cx("budget").text.includes("+ " + report + " B of previous report") && !cx("budget").text.includes("tokens") &&
+				[cx, over].every(r => r("budget").causes?.join() === "tier0-size") &&
 				over("budget").level === RED && /28001 B/.test(over("budget").text), `room=${size} / ${cx("budget").text} / ${over("budget").text}`)
 			writeFileSync(page, "Read STATUS.md")
 			const blind = launch(null), no = launch(null, "bogus"), visible = launch("codex", "bogus")
 			check(3, okName(blind) && /no visible agent window.*--no-daemon/.test(blind("session").text) &&
 				/no visible agent window/.test(blind("registry").text) && advice(blind), blind("session").text)
-			check(4, denied(no) && denied(visible), no("session").text + " / " + visible("session").text)
+			const gates = [cx, blind].map(r => r("gate"))
+			check(10, gates.every(g => g.level >= WARN && g.causes?.includes("prove-red:unreadable")), gates.map(g => g.text).join(" / "))
+			const unknown = ["reader41", ""].map(n => launch(null, n, false, true)("session"))
+			check(4, denied(no) && denied(visible) && unknown.every(r => r.level === WARN && /bus could not be asked here/.test(r.text) &&
+				!/REFUSED|off the bus|honoured|by directory/i.test(r.text)), [no("session"), visible("session"), ...unknown].map(r => r.text).join(" / "))
 			mkdirSync(dirname(lock), { recursive: true })
 			writeFileSync(lock, "{bad")
-			const bad = launch("codex")("watch")
-			check(5, bad.level === WARN && bad.causes?.includes("watch-unreadable:lock") &&
-				/EJSON.*cannot start under Codex.*remove \.comm\/watch\/chief\.json/.test(bad.text) && !/start one|node bin\/watch/.test(bad.text), bad.text)
+			const both = () => [launch("codex"), launch(null)]
+			const bad = both().map(r => r("watch"))
+			check(5, bad.every(w => w.level === WARN && w.causes?.includes("watch-unreadable:lock") &&
+				/EJSON.*cannot start under Codex.*remove \.comm\/watch\/chief\.json/.test(w.text) && !/start one|node bin\/watch/.test(w.text)),
+				bad.map(w => w.text).join(" / "))
 			rmSync(lock)
 			set(program, { tasks: "due41.tsv" })
 			writeFileSync(tasks, "2020-01-01 09:00\tdo the thing\tsrc\n")
-			const due = launch("codex")
-			check(6, due("watch").level === WARN && due("watch").causes?.includes("watch-task") && /TASK do the thing/.test(due("watch").text) && blocked(due), due("watch").text)
+			const due = both()
+			check(6, due.every(r => r("watch").level === WARN && r("watch").causes?.includes("watch-task") &&
+				/TASK do the thing/.test(r("watch").text) && blocked(r)), due.map(r => r("watch").text).join(" / "))
 			set(program)
+			const mode = statSync(page).mode & 0o777
+			let unreadable
+			chmodSync(page, 0o000)
+			try { unreadable = launch(null)("budget") } finally { chmodSync(page, mode) }
 			rmSync(page)
 			const missing = launch("codex")("budget")
-			check(7, missing.level === RED && /AGENTS\.md.*do not exist/.test(missing.text), missing.text)
-			const empty = ["", " \t\n"].map(s => { writeFileSync(page, s); return launch("codex")("budget") })
-			check(8, empty.every(r => r.level === WARN && /AGENTS\.md is empty or whitespace/.test(r.text)), empty.map(r => r.text).join(" / "))
+			check(7, missing.level === RED && /AGENTS\.md.*do not exist/.test(missing.text) && missing.causes?.includes("tier0-missing") &&
+				unreadable.level === RED && /AGENTS\.md.*EACCES.*cannot be read/.test(unreadable.text) && unreadable.causes?.includes("tier0-unreadable"),
+				missing.text + " / mode 000: " + unreadable.text)
+			const empty = ["", " \t\n"].flatMap(s => { writeFileSync(page, s); return both().map(r => r("budget")) })
+			writeFileSync(page, " ".repeat(fits ? size : 1))
+			const full = launch(null)("budget")
+			check(8, [...empty, full].every(r => r.level === WARN && /^AGENTS\.md is empty or whitespace/.test(r.text.slice(0, 96)) &&
+				r.causes?.includes("agents-empty")) && full.causes?.includes("tier0-size"),
+				[...empty, full].map(r => r.text + " / " + r.causes).join(" / "))
 			writeFileSync(page, "Read STATUS.md")
-			const hooked = launch("codex", "reader41", true)
-			check(9, hooked("registry").level === OK && /hook\.jsonl.*written and re-read/.test(hooked("registry").text) && !advice(hooked), hooked("registry").text)
+			const hooked = launch("codex", "reader41", true), noWindow = launch(null, "reader41", true)
+			check(9, hooked("registry").level === OK && /hook\.jsonl.*written and re-read/.test(hooked("registry").text) && !advice(hooked) &&
+				!advice(noWindow) && /no claude ancestor/.test(noWindow("session").text), hooked("registry").text + " / " + noWindow("session").text)
 		} catch (e) { fault = e.message }
 		finally {
 			for (const [path, before] of saved) {
