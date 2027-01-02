@@ -645,13 +645,17 @@ export function normalized(run, own = (t) => t, minutes = minutesOf(run)) {
 		for (const [i, pid] of run.pids.entries()) t = t.replace(new RegExp(`(?<![0-9])(0*)${pid}(?![0-9])`, "g"), `$1<P${i}>`)
 		return t
 	}
+	// A step's own stand-in session writes its record while the step runs, so each side has its own clock in it. That value
+	// alone, in that file alone: a record written over with the time it is now still shows.
+	const standIn = (name, body) => !name.startsWith("~/home/.claude/sessions/") ? body
+		: body.replace(/("statusUpdatedAt":)(\d{13})\b/g, (all, key, v) => near(Number(v) + 300_000) ? `${key}<AT>` : all)
 	return [...run.out, ...run.files].map((p) => {
 		// Installed scripts are literal copies. Their constants can equal a PID, a tick or a recent stamp.
 		if (p.kind === "file" && /^\.comm\/bin\/[^/]+\.mjs$/.test(p.name)) return p
 		// Arbitrary neighbours have no volatile fields. Only session records in HOME
 		// need the same PID and tick substitutions as the project.
 		if (p.name.startsWith("~/") && !p.name.startsWith("~/home/.claude/sessions/")) return p
-		return { ...p, name: p.kind === "exit" || p.kind === "stdout" || p.kind === "stderr" ? p.name : smooth(p.name), body: smooth(p.body) }
+		return { ...p, name: p.kind === "exit" || p.kind === "stdout" || p.kind === "stderr" ? p.name : smooth(p.name), body: smooth(standIn(p.name, p.body)) }
 	})
 }
 
@@ -1383,6 +1387,15 @@ writeFileSync(process.env.NODE_V8_COVERAGE + "/extra.json", JSON.stringify({resu
 			["the program takes a neighbour away", readBy([yes], sh('rm -f "$HOME/kept"')), "the program's run"],
 			["Node's second run takes a neighbour away", readBy(sh('[ -e "$HOME/../one" ] && rm -f "$HOME/kept"; : > "$HOME/../one"'), [yes]), "Node's second run"],
 		]) controls.push({ name: `during a read, ${what}: seen`, ok: got.length === 1 && got[0] === said(who), got: JSON.stringify(got) })
+		// The stand-in's own clock in its record, two sides seven milliseconds apart; then what must still show.
+		const rec = (ago, more = {}, at = "home/.claude/sessions/9.json") => beside((T) => put(T, at, { sessionId: "s", status: "idle", statusUpdatedAt: Date.now() - ago, ...more }))
+		const clocks = compare(rec(300_000), rec(300_007))
+		controls.push({ name: "a stand-in's own clock in its record is no difference", ok: !clocks.length, got: JSON.stringify(clocks) })
+		for (const [what, diff, file] of [
+			["written over with the time it is now", compare(rec(300_000), rec(0)), "home/.claude/sessions/9.json"],
+			["whose status alone differs", compare(rec(300_000), rec(300_000, { status: "busy" })), "home/.claude/sessions/9.json"],
+			["of the same words, in another file", compare(rec(300_000, {}, "home/other.json"), rec(300_007, {}, "home/other.json")), "home/other.json"],
+		]) controls.push({ name: `the judge sees a session's record ${what}`, ok: diff.length === 1 && diff[0].startsWith(`file ~/${file}:`), got: JSON.stringify(diff) })
 		const filed = (mode) => beside((T) => chmodSync(join(T, "old"), mode)), modes = compare(filed(0o600), filed(0o644))
 		controls.push({ name: "the judge sees the neighbour whose own mode alone differs", ok: modes.length === 1 && modes[0].startsWith("file ~/old:"), got: JSON.stringify(modes) })
 		// --many looks above the root between its two sides: one run done, one to come.
