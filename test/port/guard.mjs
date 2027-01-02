@@ -36,7 +36,9 @@ const repo = (commits, after = {}, staged = []) => ({ do: (D, { H }) => {
 	for (const rel of staged) git(PAST, "add", "--", rel)
 } })
 const inRepo = (handoff) => relay(handoff, "app", { agents: { ...AGENTS, app: "../home/repo" } })
-const guarded = (name, handoff, ...steps) => S(name, { config: inRepo(handoff), steps: steps.flatMap((s) => [s, ask]) })
+const guarded = (name, handoff, ...steps) => S(name, {
+	// This fixture commits at an age relative to now. Its Git database differs by construction.
+	ignoreBeside: ["home/repo/.git"], config: inRepo(handoff), steps: steps.flatMap((s) => [s, ask]) })
 /** A stand-in for git on the PATH of one step. */
 const fake = (body) => [{ do: (D, { H }) => { mkdirSync(join(H, "bin"), { recursive: true }); writeFileSync(join(H, "bin", "git"), `#!/bin/sh\n${body}\n`, { mode: 0o755 }) } }, { args: ask, env: { PATH: "$H/bin:/usr/bin:/bin" } }]
 

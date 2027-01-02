@@ -65,7 +65,8 @@ const longer = { do: (D, { line, env }) => {
 	appendFileSync(copy, "\n")
 	chmodSync(copy, 0o755)
 	cmd[at] = copy
-	again(D, cmd, env)
+	// This copy deliberately contains different executables. Remove just that fixture.
+	try { again(D, cmd, env) } finally { rmSync(copy, { force: true }) }
 } }
 /** The whole history was read `n` times so far, by the git calls. A side that did not says so in a file of its own name. */
 const histories = (n) => ({ do: (D, { line }) => {
@@ -119,16 +120,16 @@ const SCENARIOS = [
 		commit({}, `subject\n\n${long(5200)}\n`),
 		runaway("[0-9a-f]{7} commit object:7", "--commits"),
 	], { list: RUNAWAY }),
-	G("NAMED: a path that matches is masked where the bound is met in its file", [commit({ "d/quux42.txt": `${long(5000)}\n` }), { args: ["--tree"], apart: { node: [1, /<a path matching rule 1> - the PATH itself/], port: [2, /bound of steps at <a path matching rule 1>:1 - nothing was checked/] } }], { list: RUNAWAY }),
+	G("NAMED: a path that matches is masked where the bound is met in its file", [commit({ "d/quux42.txt": `${long(5000)}\n` }), { args: ["--tree"], apart: { node: [1, /<a path matching rule 1> - the PATH itself/], port: [2, /^✗ leak-check FAILED \(--tree\): rule 2 passes the bound of steps at <a path matching rule 1>:1 - nothing was checked\n$/] } }], { list: RUNAWAY }),
 	// no file of such a name can be on disk: the index alone holds it
 	G("NAMED: the bound met in a path itself does not print the path", [commit({ "a.txt": clean }), sh(`blob=$(git rev-parse HEAD:a.txt) && long=zorb && for i in $(seq 1 30); do long="$long/$(printf 'a%.0s' $(seq 1 200))"; done && git update-index --add --cacheinfo "100644,$blob,$long"`), runaway("a path, blob [0-9a-f]{7}", "--staged"),
 		// the program stops at the path, Node goes on to read the blobs: the git calls are not compared here
 		sh("rm .calls")], { list: RUNAWAY }),
-	G("NAMED: a lazy count met by two thousand starts", [files({ m: `${"zorb aaaaaaaaaaaaaaaaaaa ".repeat(2000)}\n` }), { args: ["--message", "m"], apart: { node: [0, /nothing matched/], port: [2, /rule 1 passes the bound of steps at message:1/] } }], { list: "zorb.*?qqq\n" }),
+	G("NAMED: a lazy count met by two thousand starts", [files({ m: `${"zorb aaaaaaaaaaaaaaaaaaa ".repeat(2000)}\n` }), { args: ["--message", "m"], apart: { node: [0, /nothing matched/], port: [2, /^✗ leak-check FAILED \(--message\): rule 1 passes the bound of steps at message:1 - nothing was checked\n$/] } }], { list: "zorb.*?qqq\n" }),
 	// a rule that is a list of names keeps the words a line must hold to be tried at all
 	G("a rule of 300 names, a line of 2 MB with none of them, and the last one on the next line", [files({ c: `${prose}\n`, m: `${prose}\nx ${names(300)[299]} y\n` }), run("--message", "c"), run("--message", "m")], { list: `${names(300).join("|")}\n` }),
 	// a line that holds a name is read by the rule from every start: 30 names on 2 MB of letters are past the bound too
-	G("NAMED: a list of names whose word is in a line of 2 MB is past the bound", [files({ m: `${prose} ${names(30)[29]}\n` }), { args: ["--message", "m"], apart: { node: [1, /message:1 \(rule 1\)/], port: [2, /rule 1 passes the bound of steps at message:1/] } }], { list: `${names(30).join("|")}\n` }),
+	G("NAMED: a list of names whose word is in a line of 2 MB is past the bound", [files({ m: `${prose} ${names(30)[29]}\n` }), { args: ["--message", "m"], apart: { node: [1, /message:1 \(rule 1\)/], port: [2, /^✗ leak-check FAILED \(--message\): rule 1 passes the bound of steps at message:1 - nothing was checked\n$/] } }], { list: `${names(30).join("|")}\n` }),
 	G("a rule of 30 names, the last one in the text", [files({ m: `x ${names(30)[29]} y\n` }), run("--message", "m")], { list: `${names(30).join("|")}\n` }),
 	G("a rule of 600 names, more than its words are kept for, the last one in the text", [files({ m: `x ${names(600)[599]} y\n` }), run("--message", "m")], { list: `${names(600).join("|")}\n` }),
 	// ── branches nothing else plays ──
@@ -276,9 +277,10 @@ function mixed(rnd) {
 	const env = rnd() < 0.3 ? { CLAUDE_COMM_LEAK_CHUNK_BYTES: any(rnd, ["1", "20", "100"]) } : {}
 	const one = (...args) => ({ args, env })
 	const safe = (map) => ({ do: (D, c) => { for (const [rel, v] of Object.entries(map)) { try { commit({ [rel]: v }, "m").do(D, c) } catch {} } } })
-	return G("mix", [safe(some()), safe(some()), { do: (D) => { for (const [rel, v] of Object.entries(some())) { try { add({ [rel]: v }).do(D) } catch {} } } }, one("--staged"), one("--tree"), one("--commits"), one("--tree", "HEAD"), one("--all-cached"), one("--all-cached")], { list })
+	const first = some(), second = some(), staged = some()
+	return G("mix", [safe(first), safe(second), { do: (D) => { for (const [rel, v] of Object.entries(staged)) { try { add({ [rel]: v }).do(D) } catch {} } } }, one("--staged"), one("--tree"), one("--commits"), one("--tree", "HEAD"), one("--all-cached"), one("--all-cached")], { list })
 }
 
-export const tool = { word: "leak-check", script: "leak-check.mjs", sources: ["leak-check.mjs"], coverControl: "hooks: installed and checked", throwControl: "unread: no read bit, a FIFO, a folder",
+export const tool = { word: "leak-check", script: "leak-check.mjs", sources: ["leak-check.mjs"], coverControl: "unread: no read bit, a FIFO, a folder", throwControl: "unread: no read bit, a FIFO, a folder",
 	// `main` refuses a mode it does not know before `check` is called
 	unreached: [/unknown mode/], scenarios: SCENARIOS, controls: CONTROLS, mixed }

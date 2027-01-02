@@ -31,7 +31,7 @@ const UNSEEN = "no new coverage of the expected Node entry (the proof of what No
 const OTHER_TRACE = "only other coverage was written"
 const probeFile = join(PKG, "test", "port", "probe.mjs")
 
-/** V8 writes compact JSON with the application scripts near the end. Look for the full URL field,
+/** V8 writes compact JSON. Look for the full URL field,
  *  reading backwards in overlapping blocks. The collector still parses every report once for coverage and ofTree. */
 function hasEntry(file, field) {
 	const fd = openSync(file, "r")
@@ -245,13 +245,13 @@ const PERSON = `exec 3<&0
   echo $? > "$0" ) &`
 /** [program, args] of a step: the command itself, or it under stand-in sessions, or under none. */
 function wrapped(k, s, argv) {
-	const outer = (all) => s.person ? ["/bin/sh", ["-c", PERSON, join(k.T, "status"), ...all]] : [all[0], all.slice(1)]
+	const outer = (all) => s.person ? ["/bin/sh", ["-c", PERSON, join(k.scratch, "status"), ...all]] : [all[0], all.slice(1)]
 	if (!s.under) return outer(argv)
-	const shell = join(k.T, "claude")
+	const shell = join(k.scratch, "claude")
 	if (!existsSync(shell)) symlinkSync("/bin/sh", shell)
 	const rest = s.record ? JSON.stringify({ sessionId: "s", status: "idle", statusUpdatedAt: Date.now() - 300_000, ...s.record }).slice(1) : ""
 	let all = argv
-	for (let i = 0; i < Number(s.under); i++) all = [shell, "-c", UNDER, "claude", join(k.T, "under"), rest, ...all]
+	for (let i = 0; i < Number(s.under); i++) all = [shell, "-c", UNDER, "claude", join(k.scratch, "under"), rest, ...all]
 	return outer(all)
 }
 
@@ -265,7 +265,7 @@ function checkApart(r, side, apart) {
 }
 
 // ── one side ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-export function snapshot(D) {
+export function snapshot(D, skip = () => false) {
 	const parts = []
 	const walk = (p, rel) => {
 		const st = lstatSync(p)
@@ -275,7 +275,10 @@ export function snapshot(D) {
 			if (name) parts.push({ name, kind: "folder", body: perm })
 			let names
 			try { names = readdirSync(p, { encoding: "buffer" }).sort(Buffer.compare) } catch { return void parts.push({ name: `${name}/?`, kind: "shut", body: "" }) }
-			for (const n of names) walk(Buffer.concat([p, Buffer.from("/"), n]), name ? Buffer.concat([rel, Buffer.from("/"), n]) : n)
+			for (const n of names) {
+				const child = name ? Buffer.concat([rel, Buffer.from("/"), n]) : n
+				if (!skip(child.toString("latin1"))) walk(Buffer.concat([p, Buffer.from("/"), n]), child)
+			}
 		} else if (st.isFile()) {
 			let body
 			try { body = readFileSync(p, "latin1") } catch { body = "(shut)" }
@@ -285,15 +288,20 @@ export function snapshot(D) {
 	walk(Buffer.from(D), Buffer.from(""))
 	return parts
 }
+// Open directories before descending, never links. Keep names as bytes even during cleanup.
 export const removeAll = (T) => {
-	if (!existsSync(T)) return
-	const open = (p) => { try { const st = lstatSync(p); if (!st.isDirectory()) return; chmodSync(p, 0o755); for (const n of readdirSync(p)) open(join(p, n)) } catch {} }
-	open(T)
-	rmSync(T, { recursive: true, force: true })
+	const path = Buffer.from(T)
+	const open = (p) => {
+		const st = lstatSync(p, { throwIfNoEntry: false })
+		if (!st?.isDirectory()) return
+		chmodSync(p, 0o755)
+		for (const n of readdirSync(p, { encoding: "buffer" })) open(Buffer.concat([p, Buffer.from("/"), n]))
+	}
+	open(path)
+	rmSync(path, { recursive: true, force: true })
 }
 
-/** What a scenario's `picture` names beside the project (folders of the throwaway root): only what the steps changed in
- *  them, made or took away, bytes and modes, named `~<folder>/...`. */
+/** Compare changes, including removals, relative to the fixture each side was actually given. */
 function changed(as, before, after) {
 	const was = new Map(before.map((p) => [p.name, p])), out = []
 	for (const p of after) {
@@ -317,6 +325,16 @@ const ageless = (t) => t.replace(AGE, "<AGE>")
 /** Which commands only read, where a tool says nothing of its own (`reads`): the verbs of the bus. */
 const readsOnly = (args) => READS.has(args[0])
 
+// Observations have a deliberately small grammar. No substitutions, redirects, newlines,
+// assignments or user-defined executables. Check each command, including after ; and &&.
+const observation = (s) => {
+	if (s.observe === undefined) return
+	if (typeof s.observe !== "string" || !s.observe.split(/&&|;/).every((part) =>
+		/^(?:cat|cmp|ls|test|grep|echo|cd)(?: +[A-Za-z0-9_./:!-]+)*$/.test(part.trim()) && !/[\r\n]/.test(part))
+		|| ["args", "probe", "wrap", "bytes", "pipe", "unproven", "under", "person", "record", "do"].some((key) => key in s))
+		throw new Error("an observation cannot run a tool step")
+}
+
 /** Run a scenario on one side. `side`: { cmd: [program, ...first arguments], probe, env, line?, node?, port?, twin?, reads?,
  *  sample?, entry? } (`sample()`: more environment per command, `entry(k, args)`: expected Node script).
  *  `line(args)`, when a tool's two command lines differ by more than what comes first, gives the whole of one.
@@ -324,9 +342,14 @@ const readsOnly = (args) => READS.has(args[0])
  *  text that runs the command as "$@" and may leave its exit in "$0".
  *  `mute`: the traced command lines whose own Node entry did not appear in any new report. */
 export function play(k, sc, side) {
-	const { D, H } = k, beside = (sc.picture ?? []).map((rel) => ({ rel, at: join(k.T, rel) }))
+	if (!k.scratch) {
+		const scratch = mkdtempSync(join(dirname(k.T), "port-wrappers-"))
+		try { return play({ ...k, scratch }, sc, side) } finally { removeAll(scratch) }
+	}
+	const { D, H } = k
 	removeAll(D); removeAll(H)
-	for (const b of beside) removeAll(b.at)
+	// Only a judge-owned kit may discard fixtures, not a caller's existing files.
+	const prior = new Set(readdirSync(k.T, "latin1"))
 	mkdirSync(H, { recursive: true })
 	const umask = process.umask(sc.umask ?? 0o002)
 	let children = []
@@ -356,8 +379,6 @@ export function play(k, sc, side) {
 			const line = (args) => by.line ? by.line(args) : [...by.cmd, ...args]
 			// An observation (cat, cmp, ...) receives no tool command. A wrapper always owes a trace.
 			const observing = s.observe !== undefined
-			if (observing && (typeof s.observe !== "string" || /\$(?:[@*]|\{[@*]\})/.test(s.observe)
-				|| ["args", "probe", "wrap", "bytes", "pipe", "unproven", "under", "person", "record"].some((key) => key in s))) throw new Error("an observation cannot run a tool step")
 			const args = observing ? [] : s.probe ? [s.probe] : s.args.map(here), cwd = join(D, s.in ?? ".")
 			mkdirSync(cwd, { recursive: true })
 			const input = s.probe ? s.lines.map((l) => `${number(JSON.stringify(l))}\n`).join("") : s.stdin === undefined ? "" : typeof s.stdin === "string" ? here(s.stdin) : here(JSON.stringify(s.stdin))
@@ -369,24 +390,24 @@ export function play(k, sc, side) {
 			const proof = traced && traceOf(traced, s.probe ? probeFile : by.entry?.(k, args))
 			const [program, ...rest] = observing ? ["/bin/sh", "-c", s.observe] : s.probe ? [...by.probe, ...args] : line(args)
 			let r, status, under = []
-			if (observing) r = spawnSync(program, rest, opts)
+			if (observing) r = spawnSync(program, rest, { ...opts, env: { PATH: "/usr/bin:/bin", HOME: H, TZ: "UTC" } })
 			else if (s.bytes) {
 				// a folder whose name is not UTF-8 cannot be a `cwd` string: a shell goes into it
 				r = spawnSync("/bin/sh", ["-c", 'd=$(printf "$0"); mkdir -p "$d" && cd "$d" && exec "$@"', s.bytes, program, ...rest], opts)
 			} else if (s.pipe || s.wrap) {
-				const file = join(k.T, "status")
+				const file = join(k.scratch, "status")
 				rmSync(file, { force: true })
 				r = spawnSync("/bin/sh", ["-c", s.wrap ?? '{ "$@"; echo $? > "$0"; } | head -c 1', file, program, ...rest], opts)
 				if (existsSync(file)) status = readFileSync(file, "utf8").trim()
 			} else {
 				const [wrapper, words] = wrapped(k, s, [program, ...rest])
-				rmSync(join(k.T, "status"), { force: true })
+				rmSync(join(k.scratch, "status"), { force: true })
 				r = spawnSync(wrapper, words, opts)
-				if (s.person) status = readFileSync(join(k.T, "status"), "utf8").trim()
+				if (s.person) status = readFileSync(join(k.scratch, "status"), "utf8").trim()
 				if (s.person && status === "97") throw new Error("a step for a person ran under a session")
-				if (existsSync(join(k.T, "under"))) {
-					under = readFileSync(join(k.T, "under"), "utf8").trim().split("\n").map((line) => line.split(" "))
-					rmSync(join(k.T, "under"))
+				if (s.under && existsSync(join(k.scratch, "under"))) {
+					under = readFileSync(join(k.scratch, "under"), "utf8").trim().split("\n").map((line) => line.split(" "))
+					rmSync(join(k.scratch, "under"))
 				}
 			}
 			status ??= String(r.status ?? r.signal ?? r.error?.code)
@@ -396,16 +417,14 @@ export function play(k, sc, side) {
 			if (by.node) [stdout, stderr] = [stdout, stderr].map((v) => { const said = ownWords(v); return sc.theirs ? sc.theirs(said, D) : said })
 			return { args, status, stdout, stderr, under }
 		}
-		// how the folders beside the project stand before the first step: both sides are given the same
-		const picture = (b) => existsSync(b.at) ? snapshot(b.at) : []
-		const given = beside.map(picture)
-		// New neighbours of the project outside the named pictures. The wrappers own these three names.
-		const neighbours = () => readdirSync(k.T, "latin1").filter((n) => !["status", "under", "claude"].includes(n)).sort()
-		const before = sc.siblings && new Set(neighbours())
+		// The project is compared in full. No blanket exemptions for home, status, under or claude.
+		const neighbours = () => snapshot(k.T, (name) => name === "p" || sc.ignoreBeside?.includes(name))
+		const before = neighbours()
 		const out = [], twin = []
 		let replays = 0, observed = 0
 		for (const [i, step] of (sc.steps ?? []).entries()) {
 			const s = Array.isArray(step) ? { args: step } : step
+			observation(s)
 			// `other`: the command line and environment of the other side, for a step that has one read what the other wrote
 			const line = (by, args) => by.line ? by.line(args) : [...by.cmd, ...args]
 			if (s.do) { s.do(D, { H, pids, ticks, boot, here, line: (args) => line(side, args), env: { ...env, ...side.env }, other: side.other && ((args) => ({ line: line(side.other, args), env: { ...env, ...side.other.env } })) }); continue }
@@ -441,15 +460,10 @@ export function play(k, sc, side) {
 			if (p.faults.length && p.turned) { p = pair(); replays++ }   // played once more, never smoothed
 			twin.push(...p.faults)
 		}
-		const files = [...snapshot(D), ...beside.flatMap((b, i) => changed(`~${b.rel}`, given[i], picture(b)))]
-		if (before) {
-			for (const name of neighbours()) {
-				if (before.delete(name)) continue
-				files.push({ name: `~/${name}`, kind: "new", body: "" })
-				// The next side (or a replay) must not inherit a new .git or see this file as given.
-				k.discardNew?.(name)
-			}
-			for (const name of before) files.push({ name: `~/${name}`, kind: "gone", body: "" })
+		const files = [...snapshot(D), ...changed("~", before, neighbours())]
+		// A side may create a .git, or alter a fixture beside the project. Recreate it on every run.
+		for (const name of readdirSync(k.T, "latin1")) {
+			if (name !== "p" && name !== "home" && !prior.has(name)) k.discardNew?.(name)
 		}
 		const unproven = (sc.steps ?? []).filter((s) => s.unproven === "killed").length
 		return { out, twin, mute, unproven, observed, replays, files, pids, ticks, t0, t1: Date.now(), tz: env.TZ }
@@ -504,7 +518,12 @@ export function normalized(run, own = (t) => t) {
 		for (const [i, pid] of run.pids.entries()) t = t.replace(new RegExp(`(?<![0-9])(0*)${pid}(?![0-9])`, "g"), `$1<P${i}>`)
 		return t
 	}
-	return [...run.out, ...run.files].map((p) => ({ ...p, name: p.kind === "exit" || p.kind === "stdout" || p.kind === "stderr" ? p.name : smooth(p.name), body: smooth(p.body) }))
+	return [...run.out, ...run.files].map((p) => {
+		// Arbitrary neighbours have no volatile fields. Only session records in HOME
+		// need the same PID and tick substitutions as the project.
+		if (p.name.startsWith("~/") && !p.name.startsWith("~/home/.claude/sessions/")) return p
+		return { ...p, name: p.kind === "exit" || p.kind === "stdout" || p.kind === "stderr" ? p.name : smooth(p.name), body: smooth(p.body) }
+	})
 }
 
 export const clip = (s) => JSON.stringify(s.length > 400 ? `${s.slice(0, 400)}…` : s)
@@ -529,8 +548,9 @@ export function compare(node, port, own) {
 
 function kit(base = tmpdir()) {
 	const T = realpathSync(mkdtempSync(join(base, "comm-port-agree-")))
-	return { T, D: join(T, "p"), H: join(T, "home"), close: () => removeAll(T),
-		discardNew: (name) => rmSync(Buffer.concat([Buffer.from(T + "/"), Buffer.from(name, "latin1")]), { recursive: true, force: true }) }
+	const scratch = realpathSync(mkdtempSync(join(base, "port-wrappers-")))
+	return { T, scratch, D: join(T, "p"), H: join(T, "home"), close: () => { removeAll(T); removeAll(scratch) },
+		discardNew: (name) => removeAll(Buffer.concat([Buffer.from(T + "/"), Buffer.from(name, "latin1")])) }
 }
 /** The path of a tool's Node file, for probe.mjs; "-" (and a tool with none) as it is. */
 const nodeScript = (script) => script && script !== "-" ? join(held().bin, script) : script
@@ -592,6 +612,7 @@ export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin =
 	rows.world = newWorld(at.between)
 	rows.replays = 0
 	rows.looked = 0
+	rows.forced = 0
 	try {
 		for (const sc of list) {
 			const both = () => {
@@ -614,11 +635,12 @@ export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin =
 			}
 			const pair = () => {
 				const r = both(), { node, port } = r
+				const turn = at.minuteTurn ?? (Math.floor(node.t0 / 60_000) !== Math.floor(port.t1 / 60_000))
+				if (turn && at.minuteTurn) rows.forced++
 				if (!r.faults.length || r.tree.length || node.mute.length || node.twin.length || r.missing.length) return r
 				// A minute turning is only a reason to look. Every part must agree without ages,
 				// including the files left in and beside the project. Never discard an id fault.
 				const said = (x) => ages(x.out.map((p) => p.body).join("\n"))
-				const turn = at.minuteTurn || Math.floor(node.t0 / 60_000) !== Math.floor(port.t1 / 60_000)
 				if (!turn && said(node) === said(port)) return r
 				rows.looked++   // the rule was asked: a control that forces the minute proves it was
 				if (alike(node, "Node").length || alike(port, "the program").length) return r
@@ -641,7 +663,7 @@ export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin =
  *  file), and what it left in the coverage must name it. Also a command line that
  *  runs no Node, or starts another Node script. A step that kills Node, without and with the words that say so.
  *  `[]`: the tree has no such file to take. */
-export function proofControls(bin, tool, sc) {
+export function proofControls(bin, tool, sc, testbin = testBuild()) {
 	const name = join("bin", tool.script)
 	if (name === ".." || name.startsWith("../")) throw new Error(`outside the kit: ${tool.script}`)
 	const via = realpathSync(mkdtempSync(join(tmpdir(), "port-shim-")))
@@ -649,21 +671,32 @@ export function proofControls(bin, tool, sc) {
 	// A probe may read a function as text (bareCd). For the load controls use the actual command beside it.
 	const first = sc.steps.findIndex((s) => !s.do && s.observe === undefined)
 	const step = sc.steps[first]?.probe && sc.steps[first + 1]?.args ? sc.steps[first + 1] : sc.steps[first]
-	const cut = { ...sc, shows: [], steps: first < 0 ? [] : [...sc.steps.slice(0, first), step] }
-	const row = (side, one = cut) => playScenarios(bin, tool, [one], undefined, testBuild(), { side: () => side })[0]
+	// On a named difference, compare raw exits here. A program impersonating Node
+	// cannot satisfy Node's regexp, even if both commands have the same exit.
+	const raw = step?.apart ? { ...step, apart: undefined } : step
+	const cut = { ...sc, shows: [], steps: first < 0 ? [] : [...sc.steps.slice(0, first), raw] }
+	const row = (side, one = cut) => playScenarios(bin, tool, [one], undefined, testbin, { side: () => side })[0]
 	const seen = (from) => row(sideFrom(tool, from)).faults
 	const mute = (r) => r.faults.some((f) => f.includes(UNSEEN))
 	// the cut's one command, killed as it starts
 	const killed = (more) => ({ ...cut, steps: cut.steps.map((s) => s.do || s.observe !== undefined ? s : { ...(Array.isArray(s) ? { args: s } : s), wrap: '"$@" & kill -9 $!; wait $!; :', ...more }) })
 	try {
-		if (!existsSync(join(PKG, name))) return []
+		// Exercise the program itself, including the kit helper it can start. Keep Node's
+		// expected entry, even when the program supplies its own command line.
+		const actual = { ...nodeSide(tool), ...portSide(tool, bin, testbin), port: false }
+		const fake = row(actual), right = row(nodeSide(tool))
+		const self = { name: "the program on both sides cannot prove Node ran",
+			ok: mute(fake) && !mute(right) && fake.out[0]?.body === right.out[0]?.body
+				&& (tool.word !== "install" || fake.mute.some((f) => f.includes("/kit/install.mjs ("))),
+			got: JSON.stringify([right.mute, fake.mute, right.out[0]?.body, fake.out[0]?.body]) }
+		if (tool.script === "-" || !existsSync(join(PKG, name))) return [self]
 		const shim = join(via, name)
 		mkdirSync(join(via, "bin"), { recursive: true })
 		mkdirSync(dirname(shim), { recursive: true })
 		writeFileSync(shim, `process.execve(process.execPath, [process.execPath, ${JSON.stringify(join(held().bin, tool.script))}, ...process.argv.slice(2)], process.env)\n`)
 		const files = [[`Node's side taken from the tree's ${name} is a fault`, seen(join(TREE, "bin")), name], [`Node's side taken from a shim of ${name} that stands elsewhere is a fault`, seen(join(via, "bin")), shim]]
 			.map(([what, faults, wanted]) => ({ name: what, ok: faults.includes(loadedWords(wanted)), got: faults.join("; ").slice(0, 300) || "nothing seen" }))
-		const right = row(nodeSide(tool)), none = row({ ...nodeSide(tool), cmd: ["/bin/true"], probe: ["/bin/true"], line: undefined })
+		const none = row({ ...nodeSide(tool), cmd: ["/bin/true"], probe: ["/bin/true"], line: undefined })
 		// A successful command with fresh V8 coverage, but only of an unrelated child.
 		const child = join(via, "other.mjs")
 		writeFileSync(child, 'import { writeSync } from "node:fs"\nwriteSync(1, "other Node\\n")\n')
@@ -671,7 +704,7 @@ export function proofControls(bin, tool, sc) {
 		const wrong = row({ ...nodeSide(tool), cmd: parent, probe: parent, line: undefined })
 		const ran = wrong.out.some((p) => p.kind === "stdout" && p.body === "other Node\n")
 		const silent = row(nodeSide(tool), killed()), said = row(nodeSide(tool), killed({ unproven: "killed" }))
-		return [...files,
+		return [self, ...files,
 			{ name: "a Node side that runs no Node leaves no trace, and that is a fault", ok: mute(none) && !mute(right), got: `no Node: ${mute(none)}, Node's own: ${mute(right)}` },
 			{ name: "coverage of another Node started by the command does not prove the tool ran", ok: ran && wrong.faults.some((f) => f.includes(UNSEEN) && f.includes(OTHER_TRACE)) && !mute(right), got: `child ran: ${ran}, faults: ${wrong.mute.join(", ") || "none"}` },
 			{ name: "a step that kills Node is a fault, unless it says so, and then it is counted", ok: mute(silent) && !mute(said) && said.unproven === 1 && right.unproven === 0, got: `not said: ${mute(silent)}, said: ${mute(said)}, counted ${said.unproven}` }]
@@ -885,6 +918,9 @@ export function playStandin(bin, tool) {
 			const run = play(k, sc, { cmd: [bin, tool.word], probe: [bin, tool.word, "probe"], env: { GIZMO_HOME: join(k.H, "g"), ...(tool.bare ? {} : { TOOLBOX_BIN: held().bin }) }, line: tool.portLine?.(bin) })
 			const outs = normalized(run).filter((p) => p.kind === "stdout").map((p) => Buffer.from(p.body, "latin1").toString("utf8"))
 			const faults = sc.says.flatMap((wanted, i) => (wanted ?? []).filter((re) => !re.test(outs[i] ?? "")).map((re) => `step ${i + 1}: ${re} not in ${clip(outs[i] ?? "")}`))
+			for (const key of ["exits", "errors"]) {
+				if (sc[key] !== undefined && sc[key].length !== outs.length) faults.push(`${key}: ${sc[key].length} for ${outs.length} steps`)
+			}
 			for (const [i, want] of (sc.exits ?? []).entries()) {
 				const got = run.out[i * 3]?.body
 				if (got !== String(want)) faults.push(`step ${i + 1}: exit ${got}, wanted ${want}`)
@@ -988,30 +1024,80 @@ export function playMany(bin, tool, n, seed, judge = judged) {
 
 /** Identical answers, including the exit. Only the trace can tell a silent Node script from /bin/true. */
 export function judgeControls() {
-	const yes = "/bin/true", sc = S("quiet", { files: { "quiet.mjs": "void 0\n" }, steps: [["quiet"], { observe: "printf observed" }] })
+	const yes = "/bin/true", sc = S("quiet", { files: { "quiet.mjs": "void 0\n", "seen": "observed" }, steps: [["quiet"], { observe: "cat seen" }] })
 	const silent = { word: "quiet", script: "quiet.mjs", bare: true, mixed: () => sc,
 		nodeLine: () => [yes], portLine: () => () => [yes], nodeEntry: (k) => join(k.D, "quiet.mjs") }
-	const real = playMany(yes, { ...silent, nodeLine: () => [process.execPath, "quiet.mjs"] }, 1, 1)
+	const speaking = { ...silent, nodeLine: () => [process.execPath, "quiet.mjs"] }
+	const real = playMany(yes, speaking, 1, 1)
+	// One extra coverage entry in the sampled report. Keep the command and its answer unchanged.
+	const url = pathToFileURL(join(TREE, "install.mjs")).href
+	const report = `import {writeFileSync} from "node:fs"
+writeFileSync(process.env.NODE_V8_COVERAGE + "/extra.json", JSON.stringify({result: [{url: ${JSON.stringify(url)}}]}))`
+	const loaded = playMany(yes, { ...speaking, mixed: () => ({ ...sc, files: { ...sc.files, "quiet.mjs": report } }) }, 1, 1)
 	const absent = playMany(yes, silent, 1, 1)
 	// Force two discarded pairs without waiting for a change in the machine's /tmp.
 	const replayed = playMany(yes, silent, 1, 1, (T, pair, world) => { pair(); pair(); return judged(T, pair, world) })
-	const rows = playScenarios(yes, silent, [sc], undefined, yes, { minuteTurn: true })
+	const forced = { minuteTurn: true }
+	const rows = playScenarios(yes, silent, [sc], undefined, yes, forced)
+	// A real trace and a different exit reach the minute rule but cannot be replayed.
+	const clock = playScenarios(yes, { ...speaking, portLine: () => () => ["/bin/false"] }, [sc], undefined, yes, forced)
+	const stale = playScenarios(yes, speaking, [{ ...sc, steps: [["quiet"], { args: ["quiet"], wrap: "exit 0" }] }], undefined, yes)[0]
+	const probe = playScenarios(yes, silent, [{ ...sc, steps: [{ probe: "quiet", lines: [] }] }], undefined, yes,
+		{ side: () => ({ ...nodeSide(silent), probe: [yes] }) })[0]
 	const missing = (f) => f.length === 1 && f[0].includes(UNSEEN)
 	const moved = sideFrom(silent, "/other")
 	const controls = [
+		{ name: "--many names a tree file even with a fresh trace", ok: loaded.faults.length === 1 && loaded.faults[0].faults.includes(loadedWords("install.mjs")), got: JSON.stringify(loaded.faults) },
+		{ name: "a previous step cannot prove the next one", ok: missing(stale.faults) && stale.mute[0]?.startsWith("step 2 "), got: JSON.stringify(stale.faults) },
+		{ name: "a probe needs its own trace", ok: missing(probe.faults) && probe.mute[0]?.includes(probeFile), got: JSON.stringify(probe.faults) },
 		{ name: "--many refuses a sampled line with no Node, even on identical answers", ok: !real.faults.length && missing(absent.faults[0]?.faults ?? []), got: JSON.stringify([real.faults, absent.faults]) },
 		{ name: "--many samples and counts only the final pair", ok: replayed.lines === 1 && replayed.proven === 1, got: `${replayed.lines} lines, ${replayed.proven} sampled` },
-		{ name: "a missing trace cannot be replayed for a minute turning", ok: !rows.replays && missing(rows[0].faults), got: `${rows.replays} replays, ${rows[0].faults}` },
+		{ name: "a missing trace cannot be replayed for a minute turning", ok: rows.forced === 1 && !rows.looked && !rows.replays && missing(rows[0].faults) && clock.looked === 1 && !clock.replays,
+			got: `${rows.forced} forced, ${rows.looked}/${clock.looked} looked, ${rows.replays} replays, ${rows[0].faults}` },
 		{ name: "moving the Node entry replaces even a tool's own command line", ok: !moved.line && moved.cmd[1] === "/other/quiet.mjs", got: String(moved.line) },
 		{ name: "an observation is counted separately and needs no trace", ok: rows[0].out[4]?.body === "observed" && [rows[0], absent, real].every((r) => r.observed === 1 && r.commands === 1), got: `${rows[0].observed}, ${absent.observed}, ${real.observed}` },
 	]
 	const k = kit()
 	try {
-		for (const extra of [{ args: ["--check"] }, { under: 0 }, { person: false }, { record: {} }, ...["$@", "$*", "${@}", "${*}"].map((observe) => ({ observe: "echo " + observe }))]) {
+		const forbidden = ["args", "probe", "wrap", "bytes", "pipe", "unproven", "under", "person", "record", "do"]
+		const commands = ["node ../install.mjs --check", "cat R.md && node ../install.mjs", "cat R.md; node x", "cat $(node x)", "cat R.md\nnode x", "echo $@", "echo $*", "echo ${@}", "echo ${*}"]
+		for (const extra of [...forbidden.map((key) => ({ [key]: false })), ...commands.map((observe) => ({ observe }))]) {
 			let got = "accepted"
-			try { play(k, { steps: [{ observe: "true", ...extra }] }, { cmd: [yes] }) } catch (e) { got = e.message }
+			try { play(k, { steps: [{ observe: "cat R.md", ...extra }] }, { cmd: ["/bin/false"] }) } catch (e) { got = e.message }
 			controls.push({ name: `an observation refuses ${JSON.stringify(extra)}`, ok: got === "an observation cannot run a tool step", got })
 		}
+		const expected = { exits: [0, 0], errors: [/^$/, /^$/] }
+		const stand = (more) => playStandin(yes, { ...silent, standin: [{ ...sc, says: [[], []], ...expected, ...more }] })[0].faults
+		const correct = stand({})
+		for (const key of Object.keys(expected)) {
+			const short = stand({ [key]: expected[key].slice(0, 1) })
+			const wrong = stand({ [key]: key === "exits" ? [0, 7] : [/^$/, /missing/] })
+			controls.push({ name: `stand-in checks the last value of ${key}`, ok: !correct.length && wrong.length === 1 && wrong[0].startsWith("step 2:"), got: JSON.stringify(wrong) })
+			controls.push({ name: `stand-in needs as many ${key} as outputs`, ok: !correct.length && short.includes(`${key}: 1 for 2 steps`), got: JSON.stringify([correct, short]) })
+		}
+		// No tool opts in. An independent side cannot inherit a previous file, even a closed folder.
+		const beside = (make) => play(k, { files: { "../old": "initial" }, steps: [{ do: (D) => make(dirname(D)) }] }, { cmd: [yes] })
+		const left = beside((T) => {
+			put(T, "old", "left")
+			put(T, "status", "left")
+			put(T, "under", "same")
+			put(T, "kind", "same")
+			chmodSync(join(T, "kind"), 0o644)
+			put(T, "claude/a", "closed")
+			chmodSync(join(T, "claude"), 0o500)
+		})
+		const clean = !existsSync(join(k.T, "claude"))
+		const right = beside((T) => {
+			put(T, "old", "right")
+			put(T, "status", "right")
+			mkdirSync(join(T, "under"))
+			// Same body as snapshot's regular file, so only the kind distinguishes them.
+			symlinkSync("644\nsame", join(T, "kind"))
+		})
+		const faults = compare(left, right)
+		for (const name of ["old", "status", "under", "kind", "claude"]) controls.push({
+			name: `the judge sees the neighbour ${name}`, ok: (name !== "claude" || clean) && faults.some((f) => f.startsWith(`file ~/${name}:`)), got: JSON.stringify(faults),
+		})
 	} finally { k.close() }
 	return controls
 }

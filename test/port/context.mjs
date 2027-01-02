@@ -215,4 +215,4 @@ function mixed(rnd) {
 // the seconds a session has been quiet or registered move while the two sides run
 const smooth = (t) => t.replace(/since it registered [\d.]+h ago/g, "since it registered <h>h ago")
 
-export const tool = { word: "context", script: "context.mjs", sources: ["context.mjs"], coverControl: "a pid that is read", scenarios: SCENARIOS, controls: CONTROLS, standin: STANDIN, mixed, smooth }
+export const tool = { word: "context", script: "context.mjs", sources: ["context.mjs"], coverControl: "a hook's payload", scenarios: SCENARIOS, controls: CONTROLS, standin: STANDIN, mixed, smooth }

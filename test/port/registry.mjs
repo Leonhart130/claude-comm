@@ -75,6 +75,8 @@ const SHUFFLED = (() => {
 // ── witnessStart ─────────────────────────────────────────────────────────────────────────────────────────────────────
 const ME = { sid: "s1", root: "$D" }
 const mine = { sessionId: "s1", cwd: "$D" }
+// This fixture writes a record in HOME during the step. Its date is input, not a tool result.
+const recorded = { ...mine, statusUpdatedAt: 1_780_000_000_000 }
 const runtime = (name, v) => ({ do: (D, { H, pids, ticks }) => {
 	const text = (typeof v === "string" ? v : JSON.stringify(v)).replaceAll("$D", D).replace(/"\$([PT])(\d)"/g, (all, kind, i) => (kind === "P" ? pids : ticks)[Number(i)])
 	write(H, `.claude/sessions/${name.replace(/\$P(\d)/, (all, i) => pids[i])}`, text)
@@ -123,7 +125,7 @@ const SCENARIOS = [
 	S("witness, fired by hand", { sessions: sessions(1), steps: [runtime("1.json", { sessionId: "other", cwd: "$D" }), runtime("2.json", "{torn"), runtime("3.json", "null"), runtime("4.txt", mine), witness([ME], { under: 1 }), witness([{ ...ME, pid: 0 }])] }),
 	S("witness, its own file torn", { sessions: sessions(1), steps: [runtime("$P0.json", "{torn"), witness([{ ...ME, pid: "$P0" }])] }),
 	S("witness, a replay of another session", { sessions: sessions(2), steps: [runtime("$P1.json", { ...other, pid: "$P1", procStart: "$T1" }), witness([ME], { under: 1 }), witness([{ ...ME, pid: "$P0" }])] }),
-	S("witness, ours", { steps: [witness([ME], { under: 1, record: mine }), witness([{ sid: "s1", root: "$D" }], { under: 2, record: mine })] }),
+	S("witness, ours", { steps: [witness([ME], { under: 1, record: recorded }), witness([{ sid: "s1", root: "$D" }], { under: 2, record: recorded })] }),
 	S("witness, the file names a recycled pid", { sessions: sessions(1), steps: [runtime("$P0.json", { ...other, procStart: "1" }), witness([{ ...ME, pid: "$P0" }, { ...ME, pid: 0 }])] }),
 	S("witness, a start tick that is a number, or none", { sessions: sessions(1), steps: [runtime("$P0.json", { ...other, procStart: 1 }), witness([{ ...ME, pid: 0 }]), runtime("$P0.json", { ...other, procStart: null }), witness([{ ...ME, pid: 0 }, { ...ME, pid: "$P0" }]), runtime("$P0.json", { pid: "$P0", sessionId: "s1", cwd: "$D" }), witness([{ ...ME, pid: 0 }])] }),
 	S("witness, the file names a process that is gone", { steps: [runtime("1.json", { pid: 999999999, sessionId: "s1", cwd: "$D" }), witness([{ ...ME, pid: 0 }]), runtime("1.json", { pid: 3000000000, sessionId: "s1", cwd: "$D" }), witness([{ ...ME, pid: 0 }])] }),

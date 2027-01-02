@@ -79,7 +79,7 @@ const outside = (more = {}) => (H, D) => {
 function I(name, sc) {
 	const steps = [...(sc.steps ?? [INSTALL()]), KIT]
 	// the picture takes the home (the kit is in it) and the folder outside the project too
-	return S(name, { ...sc, theirs, steps, siblings: true, picture: ["home", "outside"], env: { ...ENV, ...(sc.env ?? {}) }, home: (H, D) => { const kit = putKit(H); sc.home?.(H, D, kit) } })
+	return S(name, { ...sc, theirs, steps, env: { ...ENV, ...(sc.env ?? {}) }, home: (H, D) => { const kit = putKit(H); sc.home?.(H, D, kit) } })
 }
 const conf = (more) => ({ ...CONFIG, ...more })
 const agents = (more, rest = {}) => ({ leader: "leader", agents: { ...AGENTS, ...more }, ...rest })
@@ -170,7 +170,9 @@ const diskScenarios = [
 	...["a\n.comm/\n", ".comm\r\nb", " .comm \n", "x", "x\n\n\n\n", "", "#.comm/\n.comm/x\n", "a .comm"].map(ignore),
 	I("prettier configured, no ignore file", { files: { "app/.prettierrc": "{}", "web/prettier.config.js": "x" }, steps: [INSTALL(), CHECK, INSTALL()] }),
 	I("an ignore file with some of our lines", { files: { "app/.prettierignore": "dist\n  .claude/settings.json  \n\n\n", ".prettierignore": ".claude/comm-hook.mjs\n.claude/settings.json\n.claude/skills/claude-comm/SKILL.md\n" }, steps: [CHECK, INSTALL(), CHECK] }),
-	I("live state committed to git", { shows: [/LIVE BUS STATE/], steps: [GIT_INIT, INSTALL(), write(".comm/log.jsonl", "x\n"), git(["add", "-f", ".comm/config.json", ".comm/log.jsonl", ".comm/bin", ".comm/README.md"]), INSTALL(), CHECK] }),
+	I("live state committed to git", {
+		// The fixture's separate Git index records timestamps and inodes of the two different projects.
+		ignoreBeside: ["gitdir/index"], shows: [/LIVE BUS STATE/], steps: [GIT_INIT, INSTALL(), write(".comm/log.jsonl", "x\n"), git(["add", "-f", ".comm/config.json", ".comm/log.jsonl", ".comm/bin", ".comm/README.md"]), INSTALL(), CHECK] }),
 	I("a git that cannot answer", { shows: [/could not be asked/], files: { "app/.git": "gitdir: nowhere\n", ".git": "gitdir: nowhere\n" } }),
 	I("no git on PATH", { env: { PATH: "$H/nbin" }, files: { ".git": DIR }, shows: [/spawnSync git ENOENT/] }),
 	...LINKS.map((rel) => I(`a link where ${rel} goes`, { files: { "kept.txt": "a person's file\n" }, steps: [linked(rel, join(...rel.split("/").slice(1).map(() => ".."), "kept.txt")), INSTALL(), CHECK] })),
@@ -584,7 +586,7 @@ const standin = [
 	I("an agent moved whose old settings cannot be read is counted as skipped", {
 		config: STANDIN_CONFIG, files: { "web/.claude/settings.json": "{broken comm-hook.mjs" },
 		steps: [INSTALL(), SH("cat web/.claude/settings.json")],
-		exits: [1, 0], errors: [/web:[\s\S]*1 agent\(s\) SKIPPED[\s\S]*web\/\.claude\/settings\.json/], says: [[], [/^\{broken comm-hook\.mjs$/]],
+		exits: [1, 0], errors: [/web:[\s\S]*1 agent\(s\) SKIPPED[\s\S]*web\/\.claude\/settings\.json/, /^$/], says: [[], [/^\{broken comm-hook\.mjs$/]],
 	}),
 ]
 standin[0].says = [[/installed at/], [/in sync/], [/\.gizmo:[\s\S]*guide\.md[\s\S]*"mine"[\s\S]*"onStop": "gizmo-run"[\s\S]*gizmo guide for web; leader leader[\s\S]*gizmo hook[\s\S]*\.gizmo\/run[\s\S]*no-claude/]]
