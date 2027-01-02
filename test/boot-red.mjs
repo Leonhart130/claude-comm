@@ -1032,6 +1032,7 @@ function runProof(tool) {
 		"window identity and registry", "window advice and leader watch", "page limit and previous report",
 		"hidden window and declared name", "refused name", "unreadable watch lock", "due task",
 		"missing instructions", "empty instructions", "hook follows Claude", "gate warning",
+		"retry quotes the window folder", "retry without a window uses PWD",
 	].map((n) => `Codex boot: ${n}`)
 	if (codexChecks.some(wanted)) {
 		const cfg = join(pkg, ".comm", "config.json"), page = join(pkg, "AGENTS.md"), state = join(pkg, ".boot-state.json")
@@ -1042,7 +1043,8 @@ function runProof(tool) {
 		const check = (i, ok, detail) => verdicts.set(i, [!!ok, detail])
 		let fault = "not reached"
 		try {
-			mkdirSync(home)
+			const quotedFolder = join(home, "reader's desk")
+			mkdirSync(quotedFolder, { recursive: true })
 			for (const host of ["claude", "codex"]) symlinkSync("/bin/sh", join(home, host))
 			// The same script, with just the ancestor walk reporting no window, whatever is above this control.
 			const hidden = join(home, "boot.mjs")
@@ -1069,7 +1071,7 @@ syncBuiltinESMExports()
 				if (hook) args.push("--hook")
 				if (host) args.unshift(join(home, host), "-c", 'unset CLAUDE_COMM_AGENT; "$@"; exit $?', "parent")
 				if (hook) args.unshift(join(home, "claude"), "-c", '"$@"; exit $?', "outer")
-				const r = spawnSync(args[0], args.slice(1), { cwd: lose === "killed" ? join(pkg, "test") : pkg, encoding: "utf8", timeout: 40000,
+				const r = spawnSync(args[0], args.slice(1), { cwd: lose === "killed" ? quotedFolder : pkg, encoding: "utf8", timeout: 40000,
 					input: hook ? JSON.stringify({ source: "startup", transcript_path: join(home, "hook.jsonl") }) : "",
 					env: { ...process.env, CLAUDE_COMM_RUNTIME: rt, CLAUDE_COMM_AGENT: name, PROVE_RED_WHO: String(lose) } })
 				try {
@@ -1133,10 +1135,14 @@ syncBuiltinESMExports()
 			const broken = launch(null, "reader41", false, "broken")("session")
 			const off = [null, "claude"].map(host => launch(host, "none", false, "optout")("session"))
 			const killed = launch("claude", "reader41", false, "killed")("session")
+			const quotedBus = "'" + join(pkg, "bin", "comm.mjs").split("'").join("'\\''") + "'"
+			const retry = "node " + quotedBus + " whoami --agent-root "
+			const expectedFolder = "'" + quotedFolder.split("'").join("'\\''") + "'"
+			check(11, killed.level === WARN && killed.text.includes(retry + expectedFolder), killed.text)
+			check(12, broken.level === WARN && broken.text.includes(retry + '"$PWD"'), broken.text)
 			const unknown = [lostHook("session"), exit2, broken, killed, ...["reader41", ""].map(n => launch(null, n, false, true)("session"))]
 			check(4, denied(no) && denied(visible) && off.every(r => r.level === OK && /deliberately OFF/.test(r.text)) && /\/proc\/\d+/.test(off[1].text) &&
-				/killed by SIGKILL/.test(killed.text) && killed.text.includes(join(pkg, "bin", "comm.mjs")) &&
-				killed.text.includes("whoami --agent-root") && killed.text.includes(join(pkg, "test")) &&
+				/killed by SIGKILL/.test(killed.text) &&
 				recorded === "unnamed" && lostHook("registry").level === OK && /declared "bogus".*timed out/.test(lostHook("session").text) &&
 				/declared "reader41".*exit 2/.test(exit2.text) && /exit 1/.test(broken.text) &&
 				unknown.every(r => r.level === WARN && /bus could not be asked here.*unnamed.*whoami/.test(r.text) &&
@@ -1622,18 +1628,25 @@ syncBuiltinESMExports()
 			const r = spawnSync(process.execPath, [boot, "--json", "--fast", "--root", pkg, "--field", tmp], { encoding: "utf8" })
 			return rowOf(JSON.parse(r.stdout), "leak")
 		}
-		let slow, failed
+		let slow, failed, killed
 		try {
-			writeFileSync(boot, src.replace(/(\[lc, "--all-cached"\].*?timeout: )30000/, (_, prefix) => prefix + "1500"))
+			// The caller may be under any window. Exercise the hidden Codex advice deterministically.
+			writeFileSync(boot, src.replace(/(\[lc, "--all-cached"\].*?timeout: )30000/, (_, prefix) => prefix + "1500")
+				.replace(/^const hiddenCodex = .*$/m, "const hiddenCodex = true"))
+			killed = scan('process.kill(process.pid, "SIGKILL")')
 			slow = scan("setTimeout(() => {}, 4000)")
 			failed = scan('console.error("ETIMEDOUT in fixture"); process.exitCode = 7')
 		} finally {
 			writeFileSync(boot, src)
 			writeFileSync(scanner, saved)
 		}
+		assert("leak: a killed scan names the signal without claiming a timeout",
+			killed.level === WARN && killed.causes?.includes("failed") &&
+			killed.text === "the scan FAILED (killed by SIGKILL) - nothing was checked", JSON.stringify(killed))
+		const path = "'" + scanner.split("'").join("'\\''") + "'"
 		assert("leak: only a scan timeout gives the one-off history command",
 			[slow, failed].every(r => r.level === WARN && r.causes?.includes("failed")) &&
-			slow.text === "nothing was checked - 30s timeout (full history can take longer). Run once without this limit: node bin/leak-check.mjs --all-cached" &&
+			slow.text === "nothing was checked - 30s timeout (full history can take longer). Run without this limit outside the sandbox: node " + path + " --all-cached" &&
 			failed.text === "the scan FAILED (exit 7) - nothing was checked: ETIMEDOUT in fixture", JSON.stringify([slow, failed]))
 	}
 	// THE LEAK ROW (`FINDINGS.md#leak-check`). A synthetic word through CLAUDE_COMM_PRIVATE_WORDS - the real list never
@@ -2551,7 +2564,11 @@ syncBuiltinESMExports()
 			const old = readFileSync(state), mail = existsSync(log) ? readFileSync(log) : null
 			const seen = []
 			try {
-				for (const at of [undefined, "", "not a date", new Date().toISOString()]) {
+				writeFileSync(state, JSON.stringify({ reportBytes: 137 }))
+				const first = rowOf(run(true), "gate")
+				assert("gate: report size alone is no recorded green",
+					first.level === WARN && first.text.startsWith("never recorded green - "), JSON.stringify(first))
+				for (const at of [undefined, "", "not a date", new Date().toISOString(), 1]) {
 					writeFileSync(state, JSON.stringify({ ...JSON.parse(old), at }))
 					writeFileSync(log, JSON.stringify({ delivered: at }) + "\n")
 					const res = run(true), g = rowOf(res, "gate"), f = rowOf(res, "field:proj")
@@ -3037,6 +3054,12 @@ syncBuiltinESMExports()
 				// ...and it must change NOTHING: a refusal that half-wrote would be worse than
 				// the defect, since the operator would believe nothing happened.
 				const untouched = JSON.stringify((stateOf().ackCauses || {}).tree || {}) === JSON.stringify(both)
+				touchStatus()
+				const missing = closeRun2([...ackWith("cause A: work in flight"), "--amended", "tree@nope=unknown cause"])
+				assert("close: an unknown amendment signature refuses without discharging either cause",
+					missing.status === 1 && /✗ NOT CLOSED - --amended tree@nope names a cause that was never acknowledged/.test(missing.stdout || "") &&
+					!/✓ CLOSED|⟳ amended/.test(missing.stdout) && JSON.stringify(stateOf().ackCauses?.tree) === JSON.stringify(both),
+					`tree@nope exit ${missing.status}, causes ${JSON.stringify(stateOf().ackCauses?.tree)}`)
 				// Amending A must leave B standing. This is the assertion that fails on a
 				// count keyed by row.
 				touchStatus()

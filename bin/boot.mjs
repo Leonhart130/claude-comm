@@ -739,6 +739,7 @@ if (has("--hook")) {
 
 // The closest window identifies a manual caller. A SessionStart hook still belongs to Claude.
 // The reading budget and watch belong to the configured leader, even when a helper asks.
+const quote = path => "'" + path.replaceAll("'", "'\\''") + "'"
 let codexLeader = false
 let treeLeader = "leader", treeRoster = null
 try { const c = JSON.parse(readDoc(join(ROOT, ".comm", "config.json"), "utf8")); treeLeader = c.leader || treeLeader; treeRoster = c.agents || null; codexLeader = programFor(c, treeLeader) === "codex" } catch {}
@@ -829,7 +830,6 @@ const hiddenCodex = codexLeader && !windowPid && !has("--hook")
 	// `none` is not a typo: `comm who` prints it as the documented way to take a session OFF
 	// the bus deliberately, so it is the one refusal that is not a fault.
 	const refused = !unasked && declared && !onBus
-	const quote = path => "'" + path.replaceAll("'", "'\\''") + "'"
 	const how = unasked
 		? (declared ? `declared "${declared}" - ` : "") +
 			`the bus could not be asked here (${problem}) - identity unknown, recording as unnamed. From the window folder retry node ${quote(join(ROOT, "bin", "comm.mjs"))} whoami --agent-root ${windowFolder ? quote(windowFolder) : '"$PWD"'}`
@@ -1137,15 +1137,18 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// no longer exists, or one holding the word only in a comment all read "in place" to a substring test.
 		const hc = spawnSync(process.execPath, [lc, "--hooks-check"], { cwd: ROOT, encoding: "utf8", timeout: 5000 })
 		const hooksBad = hc.status !== 0 ? ((hc.stderr || "").replace(/^✗ leak-check: /, "").split("\n")[0] || `--hooks-check exit ${hc.status}`) : ""
-		if (r.error?.code === "ETIMEDOUT") row("leak", WARN, "nothing was checked - 30s timeout (full history can take longer). Run once without this limit: node bin/leak-check.mjs --all-cached", ["failed"])
+		const outside = codexPid || hiddenCodex ? " outside the sandbox" : ""
+		const command = "node " + quote(lc)
+		if (r.error?.code === "ETIMEDOUT") row("leak", WARN, `nothing was checked - 30s timeout (full history can take longer). Run without this limit${outside}: ${command} --all-cached`, ["failed"])
+		else if (r.signal) row("leak", WARN, `the scan FAILED (killed by ${r.signal}) - nothing was checked`, ["failed"])
 		else if (r.status === 3 || r.status === 4) row("leak", WARN, `NOT ARMED - ${(r.stderr || "").split("\n")[0].replace(/^✗ leak-check NOT ARMED: /, "")}`, ["unarmed"])
 		// A hit AND unread files says both (CHECK-fix1 N4): the scanner's "and K file(s) were NOT read" line. `--all-cached` is what lists a word that is only in the TREE.
-		else if (r.status === 1) { const un = /and (\d+) (?:tracked|staged) file\(s\) were NOT read \(([^)]*)\)/.exec(r.stderr || ""); row("leak", WARN, `${n} private word(s) in the tracked tree or the history on HEAD - NOT publishable: node bin/leak-check.mjs --all-cached lists them (never the words)` +
+		else if (r.status === 1) { const un = /and (\d+) (?:tracked|staged) file\(s\) were NOT read \(([^)]*)\)/.exec(r.stderr || ""); row("leak", WARN, `${n} private word(s) in the tracked tree or the history on HEAD - NOT publishable. List them (never the words)${outside}: ${command} --all-cached` +
 			(un ? `; and ${un[1]} tracked file(s) were NOT read (${un[2]}), so that list may be incomplete` : ""), ["found"]) }
 		// Exit 5 (boot-reads-why): the scan read what it could, found nothing, and some tracked file could not be read. Not clean, not a crash.
 		else if (r.status === 5) row("leak", WARN, `${(r.stderr || "").split("\n")[0].replace(/^✗ leak-check UNREAD \([^)]*\): /, "").slice(0, 200)} - fix the file, then boot again`, ["unread"])
 		else if (r.status !== 0) row("leak", WARN, `the scan FAILED (exit ${r.status}${r.error ? `, ${r.error.code}` : ""}) - nothing was checked: ${(r.stderr || "").split("\n")[0].slice(0, 120)}`, ["failed"])
-		else if (hooksBad) row("leak", WARN, `clean, but ${hooksBad} - nothing stops the next one: node bin/leak-check.mjs --install-hooks`, ["no-hooks"])
+		else if (hooksBad) row("leak", WARN, `clean, but ${hooksBad} - nothing stops the next one. Run${outside}: ${command} --install-hooks`, ["no-hooks"])
 		else row("leak", OK, "no private word in the tracked tree or any commit on HEAD; the four git hooks are in place")
 	}
 }
@@ -2387,7 +2390,7 @@ try {
 		// comparison it just made is against a print computed the same blind way, so `same`
 		// is true and means nothing.
 		row("gate", fpBlind.length || !prev || !same || !fresh ? WARN : UNKNOWN,
-			!prev ? "never recorded green - run `node bin/boot.mjs` before touching the bus"
+			!prev?.print ? "never recorded green - run `node bin/boot.mjs` before touching the bus"
 				: `NOT RUN (--fast) - last green ${ago(greenAt)}` +
 				  (fpBlind.length ? ` - THE FINGERPRINT IS BLIND to ${fpBlind.join(", ")}, so "these bytes" names less than it sounds like`
 					: same ? " on these bytes" : " on DIFFERENT bytes"))
