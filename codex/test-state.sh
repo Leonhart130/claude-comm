@@ -48,14 +48,14 @@ talk "$I" "$P/one" '"cli"' "$B" "$A"; ask "stopped with Esc" one attend 11 "Éch
 talk "$I" "$P/one" '"cli"' "$B" '{"type":"event_msg","payload":{"type":"task_complete","error":{"message":"limit reached","codex_error_info":"usage_limit_exceeded"}}}'; ask "its turn failed" one attend 11 "limit reached"
 talk "$I" "$P/one" '"cli"' "$B" '{"type":"event_msg","payload":{"type":"task_complete","error":{"message":"x","codex_error_info":"thread_rollback_failed"}}}'; ask "an error that is none" one repos 0
 talk "$I" "$P/one" '"cli"'; ask "no turn yet" one attend 11 "bonjour"
-rm "$CH/sessions/2027/01/"*; ask "no file yet" one attend 11 "bonjour"
+rm "$CH/sessions/2027/01/"*; ask "no file yet" one attend 11 '"why":"elle n'"'"'a encore rien fait'
 talk "$I" "$P/one" '"cli"' "$B" "$D"; nobridge; ask "its bridge does not run" one attend 11 "ne tourne pas"; bridge one
 window "$P/one" "$(id 2)"; talk "$(id 2)" "$P/one" '"cli"' "$B" "$D"; ask "two windows of one name" one attend 11 "2 fen"; shut
 window "$P/one" "$(id 2)" CLAUDE_COMM_AGENT=one; talk "$(id 2)" "$P/one" '"cli"' "$B"; ask "two windows, one says its name: that one counts" one occupe 10; shut; kill "$W0"; wait "$W0" 2>/dev/null
-window "$P/one" "$I" CLAUDE_COMM_AGENT=two; ask "a window there that says another name" one ferme 12; shut
+window "$P/one" "$I" CLAUDE_COMM_AGENT=two; ask "a window there that says another name" one ferme 12 "se présente comme « two »"; shut
 window "$P/one" "$I"; echo '{"named":true}' > "$P/.comm/bridge/one.json"; ask "a window without a name, where the agent's has one" one ferme 12; rm "$P/.comm/bridge/one.json"; shut
 window "$P/one/deep" "$I"; ask "a window in a folder below" one repos 0; shut
-window "$P/one/three" "$I"; ask "a window in another agent's folder below" one ferme 12; shut
+window "$P/one/three" "$I"; ask "a window in another agent's folder below, on its conversation" one attend 11 "lancée d'un autre dossier"; shut
 WORD=queue window "$P/one" "$I"; ask "a codex that is no window" one ferme 12; shut
 window "$P/one" "$I,$(id 3)"; talk "$(id 3)" "$P/one" '{"subagent":"x"}' "$B"; ask "a sub-agent's conversation beside" one repos 0
 talk "$(id 3)" "$P/one" '"cli"' "$B" "$D"; ask "two conversations of its own" one attend 11 "plusieurs conversations"; shut
@@ -64,10 +64,10 @@ talk "$(id 4)" "$P/one" '"cli"' "$B" "$D"; WORD=app-server window "$T/elsewhere"
 talk "$(id 4)" "$P/two" '"cli"' "$B" "$D"; WORD=app-server window "$T/elsewhere" "$(id 4)"; ask "the shared server holds another folder's" one attend 11; shut; kill "$W1"; wait "$W1" 2>/dev/null
 mkdir -p "$P/one/own/.comm"; echo '{}' > "$P/one/own/.comm/config.json"; window "$P/one/own" "$I"; ask "a folder below that is a project of its own" one ferme 12; shut; rm -rf "$P/one/own"
 bridge boss; talk "$I" "$P" '"cli"' "$B" "$D"; window "$P" "$I"; ask "the leader, at the root" boss repos 0; ask "a window at the root is not an agent's" one ferme 12; shut
-mkdir -p "$P/nobody"; window "$P/nobody" "$I"; ask "a window in nobody's folder is not the leader's" boss ferme 12; shut
+mkdir -p "$P/nobody"; window "$P/nobody" "$I"; ask "a window in nobody's folder, on the leader's conversation" boss attend 11 "lancée d'un autre dossier"; shut
 bridge one; other=$T/other-home; mkdir -p "$other/thread-writer-locks"; cp -r "$CH/sessions" "$other/"; talk "$I" "$P/one" '"cli"' "$B" "$D"
 n=$((n+1)); ( cd "$P/one" && exec env CODEX_HOME="$other" bash -c 'exec -a codex perl "$@"' - "$T/fake.pl" "$T/ready.$n" "$other" "$I" ) & KIDS+=($!); LAST=$!; i=0; while [ ! -e "$T/ready.$n" ] && [ $i -lt 100 ]; do sleep 0.05; i=$((i+1)); done
-ask "a window with a home of its own, which the bridge does not read" one attend 11 "hors de ~/.codex"; shut
+ask "a window with a home of its own, which the bridge does not read" one attend 11 "ailleurs que dans ~/.codex"; shut
 talk "$I" "$T/elsewhere" '"cli"' "$B" "$D"; window "$P/one" "$I"; ask "it shows a conversation born elsewhere" one attend 11 "ailleurs"; shut
 talk "$I" "$P/one" '"cli"' "$B" "$D"; sed -i 's/"codex-tui"/"codex_exec"/' "$CH/sessions/2027/01/"*"$I"*; window "$P/one" "$I"; ask "a conversation begun by codex exec" one attend 11 "ailleurs"; shut
 talk "$I" "$P/one" '"cli"' "$B" "$D"; window "$P/one" "$I"; f2="$CH/sessions/2027/01/rollout-2027-01-02T01-00-00-$I.jsonl"; cp "$CH/sessions/2027/01/"*"T00-00-00-$I.jsonl" "$f2"; printf '%s\n' "$B" >> "$f2"; touch -d '+1 second' "$f2"
@@ -81,26 +81,42 @@ kept "{\"failed\":{\"at\":$((now-300000)),\"why\":\"limit\",\"next\":$((now+8000
 out() { kept "{\"out\":[{\"at\":\"$(iso 600)\",$1}]}"; }; G="\"gave\":[{\"id\":\"$I\"}]"
 out "\"queuedAt\":$((now-600000)),$G"; ask "a letter given ten minutes ago, never seen" one attend 11 "pas encore arrivé"; o=$(node "$STATE" "$P" one --json | jq -r .mail.n); [ "$o" = 1 ] && ok=$((ok+1)) || { bad=$((bad+1)); echo "✗ a letter given and not seen counts as not read: $o"; }
 out "\"queuedAt\":$((now-600000)),\"seenAt\":$((now-599000)),$G"; ask "the same, seen" one repos 0; o=$(node "$STATE" "$P" one --json | jq -r .mail.n); [ "$o" = 0 ] && ok=$((ok+1)) || { bad=$((bad+1)); echo "✗ a letter seen counts no more: $o"; }
-out "\"queuedAt\":$((now-20000)),$G"; ask "a letter given 20 seconds ago" one repos 0
+out "\"queuedAt\":$((now-20000)),$G"; ask "a letter given 20 seconds ago" one occupe 10 "vient de lui être donné"
 out "\"queuedAt\":$((now-7200000)),$G"; ask "a letter given two hours ago: given up" one repos 0
 out "\"queuedAt\":$((now-600000)),\"gave\":[{\"id\":\"$(id 9)\"}]"; ask "a letter given to a conversation closed since" one repos 0
-talk "$I" "$P/one" '"cli"' "$B" "$D"; out "\"queuedAt\":$((now-600000)),$G"; ask "its turn has just ended: the letter is about to be read" one repos 0
+talk "$I" "$P/one" '"cli"' "$B" "$D"; out "\"queuedAt\":$((now-600000)),$G"; ask "its turn has just ended: the letter is about to be read" one occupe 10 "vient de lui être donné"
 out "\"tries\":2"; ask "Codex refuses the letter" one attend 11 "refuse"
-many() { printf '{"hours":{"toCodex":['; seq -s, "$1" | sed "s/[0-9][0-9]*/$((now-$2))/g" | tr -d '\n'; printf ']}}'; }
+many() { printf '{"hours":{"toCodex":['; seq -s, "$1" | sed "s/[0-9][0-9]*/$((now-($2)))/g" | tr -d '\n'; printf ']}}'; }
 kept "$(many 20 60000)"; ask "20 messages in the hour" one attend 11 "trop"; kept "$(many 19 60000)"; ask "19 messages in the hour" one repos 0
 kept "$(many 80 7200000)"; ask "80 messages in the day" one attend 11 "trop"; kept "$(many 79 7200000)"; ask "79 messages in the day" one repos 0; kept "$(many 90 90000000)"; ask "90 messages, of the day before" one repos 0
+kept "$(many 25 -60000)"; ask "25 messages counted in the future: a clock gone back" one repos 0
+kept "$(many 20 600000)"; ask "20 in the hour: when the next go is said" one attend 11 "partent le $(date -d "@$(( (now + 3000000) / 1000 ))" '+%d/%m à %H:%M')"
+# its mail, by file, whoever holds it
+files() { o=$(cd / && node "$STATE" "$P" "$2" --json | jq -c '.mail|[.n,.files]'); [ "$o" = "$3" ] && ok=$((ok+1)) || { bad=$((bad+1)); echo "✗ $1: wanted $3, got $o"; [ -z "$FAST" ] || exit 1; }; }
+mkdir -p "$P/.comm/inbox/one" "$P/.comm/delivered"; printf '{"ref":"a.md","refPath":"two/a.md"}' > "$P/.comm/inbox/one/1.json"; printf '{"ref":"b.md","refPath":"b.md"}' > "$P/.comm/delivered/2.json"
+kept '{}'; files "a letter in its box" one "[1,[\"$P/two/a.md\"]]"
+kept '{"taking":["1.json","2.json"]}'; files "the bridge is taking two, one is still in the box" one "[2,[\"$P/two/a.md\",\"$P/b.md\"]]"; rm "$P/.comm/inbox/one/1.json"
+out "\"queuedAt\":$((now-20000)),$G,\"about\":[{\"from\":\"boss\",\"file\":\"$P/c.md\"}]"; files "in Codex's queue, by the coming bridge" one "[1,[\"$P/c.md\"]]"
+out "\"queuedAt\":$((now-20000)),$G,\"text\":\"x\\n  • from 'boss' (x)\\n    read: ../d.md   (relative to you) — y\""; files "in Codex's queue, by bridge 4.2" one "[1,[\"$P/d.md\"]]"
+out "\"queuedAt\":$((now-20000)),$G"; files "in the queue, no file said" one "[1,[null]]"; kept '{}'
+echo '[' > "$P/.comm/inbox/one/3.json"; files "a letter nobody can read" one "[1,[null]]"; chmod 000 "$P/.comm/inbox/one"; files "a box nobody can read" one "[null,null]"; chmod 755 "$P/.comm/inbox/one"; rm -r "$P/.comm/inbox" "$P/.comm/delivered"
 echo '[' > "$P/.comm/bridge/one.json"; ask "a state of the bridge nobody can read" one repos 0; rm "$P/.comm/bridge/one.json"; shut
 bridge boss; talk "$I" "$P" '"cli"' "$B" "$D"; window "$P" "$I"; printf '%s' "$(many 39 60000)" > "$P/.comm/bridge/boss.json"; ask "a leader has 40 in the hour" boss repos 0
 printf '%s' "$(many 40 60000)" > "$P/.comm/bridge/boss.json"; ask "40 messages in the hour to the leader" boss attend 11 "trop"; rm "$P/.comm/bridge/boss.json"; shut; bridge one
 talk "$I" "$P/one" '"cli"' "$B" "$D"; SHY=1 window "$P/one" "$I"; ask "a window whose folder cannot be read" one inconnu 13 "pas tous"; shut
 conf '{"cl":"claude","*":"codex"}'; sed -i 's|"two":"two"|"two":7|' "$P/.comm/config.json"; window "$P/one" "$I"; ask "a roster that breaks the reading" one inconnu 13 "pas pu"; shut; conf '{"*":"codex","cl":"claude"}'
 # a Claude leads: the root's window reads for an agent that has none
-conf '{"one":"codex","two":"codex"}'; talk "$I" "$P" '"cli"' "$B" "$D"; window "$P" "$I"; ask "a Claude leads: the window at the root reads for it, and it is said" one repos 0 "à sa place"; shut
+conf '{"one":"codex","two":"codex"}'; talk "$I" "$P" '"cli"' "$B" "$D"; window "$P" "$I"; ask "a Claude leads: the window at the root reads for it, and it is said" one repos 0 "est fermée ; la fenêtre ChatGPT ouverte à la racine"; W1=$LAST
+window "$P/one" ""; ask "the same, its own window open with nothing in it" one repos 0 "est ouverte, mais aucun message n'y arrive encore"; shut; kill "$W1"; wait "$W1" 2>/dev/null
+window "$P/one" "$I"; ask "a Claude leads: its own window shows a conversation of the root: nothing to say" one repos 0 '"why":""'; shut
 talk "$I" "$P/two" '"cli"' "$B" "$D"; window "$P/two" "$I"; ask "a Claude leads: another agent's window alone" one ferme 12; shut; conf '{"*":"codex","cl":"claude"}'
+conf '{"one":"codex","two":"codex"}'; talk "$I" "$P/one" '"cli"' "$B" "$D"; talk "$(id 3)" "$P/one" '"cli"' "$B" "$D"; window "$P" "$I,$(id 3)"; ask "a Claude leads: the window at the root holds two conversations of its own" one attend 11 "plusieurs conversations"; shut; rm "$CH/sessions/2027/01/"*"$(id 3)"*; conf '{"*":"codex","cl":"claude"}'
 inside() { ( cd / && bwrap --ro-bind / / --unshare-pid --as-pid-1 --proc /proc --dev /dev node "$STATE" "$P" "$1" --json ); }
 say() { printf '{"agents":{"cl":{"pids":[%s],"turns":[%s]}}}' "$1" "$2" > "$P/.comm/said"; }
 say '' ''; bwrap --ro-bind / / --unshare-pid --as-pid-1 --proc /proc true 2>/dev/null || { bad=$((bad+1)); echo "✗ no bwrap here: the sandbox's arms are not played"; }
 for a in one cl; do o=$(inside $a); c=$?; [ $c = 13 ] && ok=$((ok+1)) || { bad=$((bad+1)); echo "✗ in Codex's sandbox, $a: wanted 13, got $c: $o"; }; done
+
+o=$(cd / && bwrap --ro-bind / / --dev-bind /proc /proc --tmpfs /proc/1 node "$STATE" "$P" cl --json); c=$?; [ $c = 13 ] && ok=$((ok+1)) || { bad=$((bad+1)); echo "✗ where /proc hides the others' processes: wanted 13, got $c: $o"; }
 
 # ---- a Claude
 say '' ''; ask "a Claude with no session" cl ferme 12
@@ -113,7 +129,7 @@ say 7,8 '{"pid":7,"state":"idle"},{"pid":8,"state":"busy"}'; ask "two sessions, 
 say 7,8 '{"pid":7,"state":"idle"},{"pid":8,"state":"idle"}'; ask "two sessions at rest" cl repos 0 "une seule"
 say 7,8 '{"pid":7,"state":"idle"},{"pid":8,"state":null,"waiting":true,"why":"x"}'; ask "one at rest, a dialog in the other" cl attend 11 "question"
 say 7 '{"pid":7,"state":"idle"}'; export CLAUDE_COMM_AGENT=zz; ask "asked from a session of its own name" cl repos 0; unset CLAUDE_COMM_AGENT
-mkdir -p "$P/.comm/inbox/cl"; echo '{}' > "$P/.comm/inbox/cl/a.json"; echo x > "$P/.comm/inbox/cl/a.tmp"; ask "a letter in its box is counted" cl repos 0 '"mail":{"n":1,"oldest":"20'; rm -r "$P/.comm/inbox"; ask "no letter" cl repos 0 '"mail":{"n":0,"oldest":null}'
+mkdir -p "$P/.comm/inbox/cl"; echo '{}' > "$P/.comm/inbox/cl/a.json"; echo x > "$P/.comm/inbox/cl/a.tmp"; ask "a letter in its box is counted" cl repos 0 '"mail":{"n":1,"oldest":"20'; rm -r "$P/.comm/inbox"; ask "no letter" cl repos 0 '"mail":{"n":0,"oldest":null,"files":[]}'
 echo 'not json' > "$P/.comm/said"; ask "the bus does not answer" cl inconnu 13
 
 # ---- refusals, the roster, the program

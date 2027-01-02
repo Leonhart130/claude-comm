@@ -1,26 +1,31 @@
 #!/usr/bin/env node
 /**
  * Would a message wake this agent now? One answer for a Claude and for a Codex, for a program that carries messages (an application's
- * watcher) and must tell a person when nobody will read. It reads only: nothing is rung, sent or written.
+ * watcher) and must tell a person when nobody will read. Nothing is rung, sent or written (a Claude's is asked of the bus's `who`, which
+ * sets a letter it cannot read aside, as every command of the bus does).
  *   node state.mjs <project> <agent> [--json]     one line, and the exit code below
  *   node state.mjs <project> --all [--json]       the whole roster, exit 0
  * code  state    what it means
  *  0    repos    it does nothing and a message wakes it (a Claude: once rung, wake.mjs; a Codex: by its bridge)
- *  10   occupe   it works: it reads the message when its turn ends
+ *  10   occupe   it works, or a message has just been given to it: it reads the next one when its turn ends
  *  11   attend   its window is open and a message does NOT wake it: `why` says what is in the way, mostly for a person to do
  *  12   ferme    no window: the message waits for the next opening
  *  13   inconnu  it cannot be told: never to be read as `ferme`, nor as `repos`
  *  2    (none)   refused: no such project or agent, no agent named, or a bus that cannot be read
  * Believe a code only with its line: --json says the same state (a node that is missing or killed has codes of its own).
- * --json: { agent, program, state, why, pids, mail: { n, oldest }, detail }. `mail`: the letters it has not read, in its box or given by the
- *   bridge and not seen in its conversation. HOW TO USE IT: lay the message, ring, ask; a minute later, if your letter still counts in
- *   `mail` and the state is not `occupe`, tell the person, whatever the state says. That covers what no state can foresee.
+ * --json: { agent, program, state, why, pids, mail: { n, oldest, files }, detail }. `mail`: the letters it has not read, wherever they are (its
+ *   box, or the bridge's hands until its conversation shows them); `files`: the whole path each one points at, null for one that cannot be
+ *   read. All three null: the box cannot be read.
+ * HOW TO USE IT. Lay the message, ring, then ask every minute until YOUR file is no more in `mail.files`: it has been read. Tell the person,
+ *   once, when two asks in a row say `ferme` or `attend`, or say `repos` with your file still there. `occupe` for 15 minutes with your file
+ *   there: tell them too, it may wait for their yes. `inconnu`: ask again, and after 15 minutes say that you do not know. A `why`: show it.
  * A Claude's state is the bus's own word (`comm.mjs who --json`, who.mjs turnOf). A Codex's is what its bridge would do now: `look` below
  *   is bridge.mjs's, rule for rule, for both kinds of leader, and test-state-bridge.py asks the real bridge the same questions.
- * LIMITS. True at the instant it is read: a window that opens or changes conversation reads `attend` for a moment (ask twice before you tell).
+ * LIMITS. True at the instant it is read: a window that opens or changes conversation reads `attend` for a moment, hence two asks.
  *   A Claude at rest can still refuse the bell (outside kitty, a person's words in its box, a menu on the screen, a transcript that reads
  *   busy): `wake.mjs --root <project> --agent <agent> --json` says so; `sent: false` without `busy` = tell the person. One whose last turn
  *   died on a usage limit reads `repos`. A Claude opened with CLAUDE_COMM_AGENT=none is no agent's: `ferme`.
+ *   Only windows of the program the config names are looked for: change `program` once the agent's old window is closed.
  *   A Codex that waits for a yes, or pauses by its own `sleep` tool, reads `occupe`. The bridge's defaults are taken (~/.codex, its limits).
  *   It must run outside Codex's sandbox, which hides the other processes: inside it says `inconnu`.
  */
@@ -33,7 +38,7 @@ const CODE = { repos: 0, occupe: 10, attend: 11, ferme: 12, inconnu: 13 }
 const WORDS = { repos: "au repos, un message la réveille", occupe: "au travail", attend: "ouverte, mais un message ne la réveille pas", ferme: "fermée", inconnu: "je ne sais pas" }
 const args = process.argv.slice(2), json = args.includes("--json"), everyone = args.includes("--all"), [project, agent, more] = args.filter((a) => a !== "--json" && a !== "--all")
 const refuse = (s) => { console.error(`✗ ${s}`); process.exit(2) }
-if (!project || more !== undefined || everyone === (agent !== undefined) || [project, agent].some((a) => a === "" || a?.startsWith("-"))) refuse("usage : state.mjs <projet> <agent> [--json]   ou   state.mjs <projet> --all [--json]")
+if (!project || more !== undefined || everyone === (agent !== undefined)) refuse("usage : state.mjs <projet> <agent> [--json]   ou   state.mjs <projet> --all [--json]")
 const list = (d) => { try { return readdirSync(d) } catch { return [] } }
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
 const ROOT = (() => { try { return realpathSync(project) } catch { return refuse(`pas de dossier ${project}`) } })()
@@ -72,7 +77,7 @@ const NOT_A_WINDOW = new Set(["tcp-tunnel", "exec", "e", "review", "login", "log
 const real = (d) => { try { return realpathSync(d) } catch { return d } }
 const inside = (d) => d === ROOT || String(d).startsWith(ROOT + sep)
 /** Whose folder: the deepest agent's that holds it; the root's holds the root itself alone. */
-const ownerOf = (d) => Object.keys(cfg.agents).map((a) => [a, real(resolve(ROOT, cfg.agents[a] || "."))]).sort((x, y) => y[1].length - x[1].length).find(([, p]) => (p === ROOT ? d === ROOT : d === p || String(d).startsWith(p + sep)))?.[0]
+const ownerOf = (d) => Object.keys(cfg.agents).map((a) => [a, resolve(ROOT, cfg.agents[a] || ".")]).sort((x, y) => y[1].length - x[1].length).find(([, p]) => (p === ROOT ? d === ROOT : d === p || String(d).startsWith(p + sep)))?.[0]
 const sameOwner = (d, x) => d === x || (ownerOf(x) !== undefined && ownerOf(d) === ownerOf(x))
 /** 2 the agent's folder; 1 the leader's, a second choice only where a Claude leads; 0 nobody's or another's. */
 const rankOf = (a, d) => { const o = d && ownerOf(d); return o === a ? 2 : o && o === cfg.leader && !TEAM ? 1 : 0 }
@@ -125,7 +130,7 @@ function conversations() {
 function stranger(a, w, named) {
 	if (!w.cwd || !inside(w.cwd) || ownerOf(w.cwd) !== a) return "ailleurs"
 	if (!TEAM) return ""
-	return busOf(w.cwd) !== ROOT ? "ce dossier est un projet à part" : w.as === null ? "ce qu'elle déclare est illisible" : w.as && w.as !== a ? `elle se présente comme « ${w.as.slice(0, 40)} »` : !w.as && named ? "elle n'a pas été ouverte par la commande du projet" : ""
+	return busOf(w.cwd) !== ROOT ? "ce dossier est un projet à part" : w.as === null ? "je ne peux pas vérifier à qui elle est" : w.as && w.as !== a ? `elle se présente comme « ${w.as.slice(0, 40)} »` : !w.as && named ? "elle n'a pas été ouverte par la commande du projet" : ""
 }
 /** bridge.mjs `look`: the windows that hold conversations, and the one a letter would go to (`there`). */
 function look(a, named) {
@@ -204,30 +209,37 @@ function codex(a) {
 	if (!(TEAM ? open : project.length) || (!t && !open)) {
 		const near = project.filter((w) => ownerOf(w.cwd) === a), why = near.map((w) => stranger(a, w, b.named === true))
 		if (hidden() || T.wins.some((w) => !w.cwd)) return ["inconnu", BLIND]
+		const shown = conversations().find((c) => c.head?.tui && ownerOf(c.head.cwd) === a && T.wins.some((w) => w.pid === c.pid && !near.includes(w)))
+		if (shown) return ["attend", "sa conversation est ouverte dans une fenêtre lancée d'un autre dossier, et ses messages n'y arrivent pas : fermez-la, puis rouvrez-la depuis le dossier de l'agent", [shown.pid]]
+		const home = resolve(ROOT, cfg.agents[a] || "."), under = real(home)
+		if (under !== home && T.wins.some((w) => w.cwd === under || w.cwd.startsWith(under + sep))) return ["attend", "elle est ouverte, mais son dossier est un lien, et ses messages n'y arrivent pas : dites-le au leader du projet", []]
 		return ["ferme", near.length ? `une fenêtre ChatGPT est ouverte dans son dossier, mais ce n'est pas la sienne : ${why[0]}` : ""]
 	}
 	const pids = t ? [t.pid] : T.mine.map((w) => w.pid)
 	if (lockedBy(join(ROOT, ".comm", "bridge", `${a}.lock`)) === undefined) return ["attend", "le programme qui lui porte ses messages ne tourne pas", pids]
 	if (!t) return ["attend", T.twins ? `${T.twins} fenêtres sont ouvertes sous ce nom, et aucune ne reçoit de message : fermez celle qui est de trop`
-		: T.moving ? "elle tient plusieurs conversations à la fois : fermez-la, puis rouvrez-la"
+		: T.moving ? "elle tient plusieurs conversations à la fois : fermez-la, puis rouvrez-la avec la commande du projet"
 		: T.fresh ? FIRST
 		: T.elsewhere ? "elle montre une conversation commencée ailleurs : fermez-la, puis rouvrez-la"
-		: T.mine.length && T.mine.every((w) => real(w.home) !== real(HOME)) ? "elle range ses conversations hors de ~/.codex, où ses messages n'arrivent pas"
+		: T.mine.length && T.mine.every((w) => real(w.home) !== real(HOME)) ? "ses conversations sont rangées ailleurs que dans ~/.codex, et ses messages ne peuvent pas y arriver : fermez-la, puis rouvrez-la avec la commande du projet"
 		: `je ne trouve pas sa conversation ; si elle vient de s'ouvrir, ${FIRST}`, pids]
 	const { last } = turns(t), not = (why) => ["attend", why, pids]
 	if (!last) return not(FIRST)
 	if (last.type === "task_started") return ["occupe", "", pids]
 	if (last.type === "turn_aborted") return not("son travail a été arrêté avec Échap : écrivez-lui une phrase, le message suivra")
+	// given, and its turn about to begin (2 to 10 s, measured on 30 letters): neither at rest nor in the way, whatever held it before
+	const letters = openLetters(b), here = (o) => o.queuedAt && o.gave?.some((g) => T.held.has(g.id))
+	if (letters.some((o) => here(o) && (age(o.queuedAt) <= 120_000 || age(last.at) <= 60_000))) return ["occupe", "un message vient de lui être donné", pids]
 	// bridge.mjs `failures` and `held`: the newest end of turn its windows show, else what the bridge keeps
 	const end = T.best.flatMap((w) => conversations().filter((c) => c.pid === w.pid && c.f && c.head?.tui && rankOf(a, c.head.cwd) === T.top)).map(turns).filter((x) => x.done).sort((x, y) => y.done.at - x.done.at)[0]
 	const unread = end && end.done.at > Math.max(b.failed?.at || 0, b.goodAt || 0), failed = !unread ? b.failed : end.done.why && { why: end.done.why, next: resetOf(end) || end.done.at + HOLD }
 	if (failed && failed.next > now && failed.next - now < 8 * 86400_000) return not(`son dernier travail a fini par une erreur (« ${String(failed.why).slice(0, 200)} ») ; nouvel essai ${clock(failed.next)}`)
-	const letters = openLetters(b)
 	if (letters.some((o) => !o.queuedAt && o.tries > 0)) return not("ChatGPT refuse le message pour l'instant ; d'autres essais suivent")
-	if (letters.some((o) => age(o.queuedAt) > 120_000 && age(o.queuedAt) < UNSEEN && age(last.at) > 60_000 && o.gave?.some((g) => T.held.has(g.id)))) return not("le message d'avant n'est pas encore arrivé dans sa conversation : les suivants attendent")
-	const gave = (Array.isArray(b.hours?.toCodex) ? b.hours.toCodex : []).filter((x) => age(x) < 86400_000), lead = TEAM && a === cfg.leader
-	if (gave.length >= (lead ? 240 : 80) || gave.filter((x) => age(x) < 3600_000).length >= (lead ? 40 : 20)) return not("trop de messages en peu de temps : les suivants attendent")
-	return ["repos", rankOf(a, t.head.cwd) === 2 ? "" : "sa fenêtre est fermée ; la fenêtre ChatGPT ouverte à la racine du projet lit à sa place", pids]
+	if (letters.some((o) => here(o) && age(o.queuedAt) < UNSEEN)) return not("le message d'avant n'est pas encore arrivé dans sa conversation : les suivants attendent")
+	const gave = (Array.isArray(b.hours?.toCodex) ? b.hours.toCodex : []).filter((x) => age(x) >= 0), lead = TEAM && a === cfg.leader
+	const full = (ms, max) => { const l = gave.filter((x) => age(x) < ms).sort((x, y) => x - y); return l.length < max ? 0 : l[l.length - max] + ms }, free = Math.max(full(3600_000, lead ? 40 : 20), full(86400_000, lead ? 240 : 80))
+	if (free) return not(`trop de messages en peu de temps : les suivants partent ${clock(free)}`)
+	return ["repos", rankOf(a, t.head.cwd) === 2 || T.mine.some((w) => w.pid === t.pid) ? "" : `sa fenêtre est ${T.mine.length ? "ouverte, mais aucun message n'y arrive encore" : "fermée"} ; la fenêtre ChatGPT ouverte à la racine du projet lit à sa place`, pids]
 }
 /** Where other processes cannot be seen (Codex's sandbox: a pid namespace of its own; a /proc that hides them), no window seen proves nothing. */
 const hidden = () => { try { readFileSync("/proc/1/comm"); return readlinkSync("/proc/self/ns/pid") !== "pid:[4026531836]" } catch { return true } }
@@ -236,9 +248,16 @@ function state(a) {
 	const program = programFor(cfg, a), box = join(ROOT, ".comm", "inbox", a)
 	let r
 	try { r = program === "claude" ? claude(a) : program === "codex" ? codex(a) : ["inconnu", `son « program » dans .comm/config.json est illisible`] } catch (e) { r = ["inconnu", "je n'ai pas pu tout lire", [], String(e.message)] }
-	const mail = list(box).filter((n) => n.endsWith(".json")).flatMap((n) => { try { return [statSync(join(box, n)).mtimeMs] } catch { return [] } })
-	if (program === "codex") mail.push(...openLetters(bridgeOf(a)).map((o) => Date.parse(o.at) || now))
-	return { agent: a, program, state: r[0], why: r[1] || "", pids: r[2] || [], mail: { n: mail.length, oldest: mail.length ? new Date(Math.min(...mail)).toISOString() : null }, detail: r[3] || "" }
+	// each letter by its file, whoever holds it: the box, the bridge between the two (`taking`), or Codex's queue
+	const at = (f) => { try { const m = JSON.parse(readFileSync(f, "utf8")); return [{ t: statSync(f).mtimeMs, file: resolve(ROOT, String(m.refPath || m.ref)) }] } catch { return existsSync(f) ? [{ t: statSync(f).mtimeMs, file: null }] : [] } }
+	let names; try { names = readdirSync(box).filter((n) => n.endsWith(".json")) } catch (e) { names = e.code === "ENOENT" ? [] : null }
+	const b = program === "codex" ? bridgeOf(a) : {}, mail = (names || []).flatMap((n) => at(join(box, n)))
+	mail.push(...(Array.isArray(b.taking) ? b.taking : []).filter((n) => !names?.includes(n)).flatMap((n) => at(join(ROOT, ".comm", "delivered", String(n)))))
+	for (const o of openLetters(b)) {
+		const files = Array.isArray(o.about) ? o.about.map((x) => x.file) : [...String(o.text || "").matchAll(/^ *read: (.*?)(?: {3}\(relative to you\).*)?$/gm)].map((m) => resolve(ROOT, cfg.agents[a] || ".", m[1]))
+		mail.push(...(files.length ? files : [null]).map((file) => ({ t: Date.parse(o.at) || now, file })))
+	}
+	return { agent: a, program, state: r[0], why: r[1] || "", pids: r[2] || [], mail: names ? { n: mail.length, oldest: mail.length ? new Date(Math.min(...mail.map((x) => x.t))).toISOString() : null, files: mail.map((x) => x.file) } : { n: null, oldest: null, files: null }, detail: r[3] || "" }
 }
 const show = (s) => `${s.agent} (${s.program === "codex" ? "ChatGPT" : s.program === "claude" ? "Claude" : "?"}) : ${WORDS[s.state]}${s.why ? ` : ${s.why}` : ""}`
 if (everyone) { const l = Object.keys(cfg.agents).map(state); console.log(json ? JSON.stringify(l) : l.map(show).join("\n")) }
