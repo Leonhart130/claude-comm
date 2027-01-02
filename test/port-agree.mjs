@@ -32,7 +32,7 @@
 import { readFileSync, readdirSync, existsSync, realpathSync } from "node:fs"
 import { join } from "node:path"
 import { pathToFileURL, fileURLToPath } from "node:url"
-import { PKG, CRATE, binaryIn, printOf, build, playScenarios, proofControls, playCoverage, playControls, playWorld, saidWorld, startChecks, playPanic, coverOf, refusals, notRandom, playStandin, playMany, playMutants, sourceFaults, sourceControls, crate, unbuilt, probes } from "./port/core.mjs"
+import { PKG, CRATE, binaryIn, printOf, build, playScenarios, judgeControls, proofControls, playCoverage, playControls, playWorld, saidWorld, startChecks, playPanic, coverOf, refusals, notRandom, playStandin, playMany, playMutants, sourceFaults, sourceControls, crate, unbuilt, probes } from "./port/core.mjs"
 import { held, Refused, oracleControls, gateFaults, judgeFiles } from "./port/oracle.mjs"
 
 /** Every file of test/port/ that exports `tool`, in the order of their names. */
@@ -80,6 +80,7 @@ if (isEntry) {
 		let bad = 0
 		for (const tool of tools) {
 			const r = playCoverage(tool)
+			console.log(`${tool.word}: ${r.observed} observation step(s) on Node’s side`)
 			for (const f of r.tree) { bad++; console.log(`✗ ${f}`) }
 			for (const b of r.missed) console.log(`  never run  ${b.at}  ${b.text}`)
 			if (r.throws.total) console.log(`'${tool.word}': ${r.throws.reached}/${r.throws.total} throw sites ran${r.throws.missed.length ? ` - not: ${r.throws.missed.join(", ")}` : ""}`)
@@ -89,6 +90,15 @@ if (isEntry) {
 			console.log(r.control.appeared.length ? `✓ control: without '${r.control.name}', ${r.control.appeared.length} more (${r.control.appeared[0].at})` : `✗ control: without '${r.control.name}' no block appears`)
 		}
 		process.exit(bad ? 1 : 0)
+	}
+	const observations = (n) => console.log(`· ${n} observation step(s) per side, counted separately from tool commands`)
+	const controls = () => {
+		let bad = 0
+		for (const c of judgeControls()) {
+			if (!c.ok) bad++
+			console.log(`${c.ok ? "✓" : "✗"} control: ${c.name}${c.ok ? "" : " - " + c.got}`)
+		}
+		return bad
 	}
 	const unseen = (n) => n && console.log(`· ${n} step(s) say they end Node from outside (unproven: "killed"): what Node ran there is not proven`)
 	const bin = opt("--bin") ?? binaryIn()
@@ -109,8 +119,9 @@ if (isEntry) {
 		console.log(`seed ${r.seed}: ${r.n} projects, ${r.commands} commands, ${r.outcomes} distinct outcomes, ${r.faults.length} project(s) that differ`)
 		console.log(saidWorld(r.world))
 		console.log(`· what Node loaded was read on ${r.proven} of the ${r.lines} command lines Node was given (one in fifty)`)
+		observations(r.observed)
 		unseen(r.unproven)
-		process.exit(r.faults.length ? 1 : r.commands ? 0 : 2)
+		process.exit(controls() || r.faults.length ? 1 : r.commands ? 0 : 2)
 	}
 	const only = opt("--only")
 	let faults = 0, played = 0
@@ -132,6 +143,7 @@ if (isEntry) {
 		faults += differ
 		console.log(`${rows.length - differ}/${rows.length} scenarios agree, ${rows.reduce((n, r) => n + r.commands, 0)} commands on each side, ${rows.replays} run(s) played again for an age`)
 		console.log(saidWorld(rows.world))
+		observations(rows.reduce((n, r) => n + r.observed, 0))
 		unseen(rows.reduce((n, r) => n + r.unproven, 0))
 		if (only) continue
 		for (const c of playControls(bin, tool)) { const line = `control: a program that ${c.name} is red`; c.ok ? console.log(`✓ ${line}`) : fail(`✗ ${line} - it was not (${c.faults.slice(0, 2).join("; ")})`) }
@@ -163,13 +175,14 @@ if (isEntry) {
 		}
 	}
 	if (!only) {
+		faults += controls()
 		const src = sourceFaults(crate())
 		for (const f of src) console.log(`✗ source: ${f}`)
 		faults += src.length
 		faults += lines.length
 		for (const c of await oracleControls()) c.ok ? console.log(`✓ oracle: ${c.name}`) : fail(`✗ oracle: ${c.name} - not so: ${c.got}`)
 		for (const c of sourceControls()) { if (!c.ok) faults++; console.log(`${c.ok ? "✓" : "✗"} control: ${c.name} planted in the source is red`) }
-		if (existsSync(standin)) for (const tool of tools) for (const r of playStandin(standin, tool)) { if (r.faults.length) faults++; console.log(`${r.faults.length ? "✗" : "✓"} stand-in host: ${r.name}${r.faults.length ? `\n    ${r.faults.join("\n    ")}` : ""}`) }
+		if (existsSync(standin)) for (const tool of tools) for (const r of playStandin(standin, tool)) { if (r.faults.length) faults++; console.log(`${r.faults.length ? "✗" : "✓"} stand-in host: ${r.name} (${r.observed} observations)${r.faults.length ? `\n    ${r.faults.join("\n    ")}` : ""}`) }
 	}
 	process.exit(faults ? 1 : played ? 0 : 2)
 }

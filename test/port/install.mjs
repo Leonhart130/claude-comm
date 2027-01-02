@@ -79,7 +79,7 @@ const outside = (more = {}) => (H, D) => {
 function I(name, sc) {
 	const steps = [...(sc.steps ?? [INSTALL()]), KIT]
 	// the picture takes the home (the kit is in it) and the folder outside the project too
-	return S(name, { ...sc, theirs, steps, picture: ["home", "outside"], env: { ...ENV, ...(sc.env ?? {}) }, home: (H, D) => { const kit = putKit(H); sc.home?.(H, D, kit) } })
+	return S(name, { ...sc, theirs, steps, siblings: true, picture: ["home", "outside"], env: { ...ENV, ...(sc.env ?? {}) }, home: (H, D) => { const kit = putKit(H); sc.home?.(H, D, kit) } })
 }
 const conf = (more) => ({ ...CONFIG, ...more })
 const agents = (more, rest = {}) => ({ leader: "leader", agents: { ...AGENTS, ...more }, ...rest })
@@ -116,7 +116,7 @@ const STATUS = { type: "command", command: "my-status" }
 const statusScenarios = [
 	I("the status line where the project asks", { config: optIn, steps: [INSTALL(), CHECK, write(".comm/config.json", conf({ usage: { statusLine: false } })), INSTALL(), CHECK] }),
 	I("a person's status line in the project is kept", { config: optIn, files: settings({ statusLine: STATUS }), shows: [/own statusLine|feeds/] }),
-	I("a person's status line at user level", { config: optIn, home: home(".claude/settings.json", { statusLine: STATUS }), shows: [/user level/], steps: [INSTALL(), CHECK] }),
+	I("a person's status line at user level", { config: optIn, home: home(".claude/settings.json", JSON.stringify({ statusLine: STATUS }, null, 4)), shows: [/user level/], steps: [INSTALL(), CHECK] }),
 	I("a person's status line under CLAUDE_CONFIG_DIR", { config: optIn, env: { CLAUDE_CONFIG_DIR: "$H/other" }, home: home("other/settings.json", { statusLine: STATUS }), shows: [/user level/] }),
 	I("a user level that cannot be read", { config: optIn, home: home(".claude/settings.json", "{no") }),
 	I("our status line under a person's at user level is taken out", { config: optIn, steps: [INSTALL(), write("u.txt", "x"), { do: (D, { H }) => put(H, ".claude/settings.json", { statusLine: STATUS }) }, INSTALL()] }),
@@ -135,9 +135,23 @@ const statusScenarios = [
 ]
 
 // ── the run twice, --check and its drift ─────────────────────────────────────────────────────────────────────────────
+// Run the same kit both ways. Only the program discovers it by walking up from its own executable.
+// Remove the temporary copy before the picture of the home, keeping the command's exit.
+const above = (step) => ({ ...step, wrap: `if [ "$1" = /bin/sh ]; then exec "$@"; fi
+exe="$HOME/kit/standalone"
+cp -- "$1" "$exe" && chmod +x "$exe" || exit 97
+shift
+unset TOOLBOX_BIN
+"$exe" "$@"
+result=$?
+rm -f "$exe" || exit 98
+exit "$result"` })
 const runScenarios = [
 	I("a first install, then a second: nothing is rewritten", { steps: [INSTALL(), AGE, INSTALL(), DATES, CHECK] }),
 	I("--check before any install", { shows: [/out of date/], steps: [CHECK] }),
+	I("a kit found above the program, with no TOOLBOX_BIN", {
+		exit0: true, shows: [/installed at/, /in sync/], steps: [above(INSTALL()), above(CHECK)],
+	}),
 	I("drift of the bus, a stub, a skill, the README", { shows: [/out of date/], steps: [INSTALL(), add(".comm/bin/comm.mjs", "//x\n"), CHECK, INSTALL(), add("app/.claude/comm-hook.mjs", " "), gone("web/.claude/skills"), add(".comm/README.md", "x"), CHECK, AGE, INSTALL(), DATES, CHECK] }),
 	I("drift of the settings: our hook out, a person's key in", { steps: [INSTALL(), edit("app/.claude/settings.json", (t) => { const s = JSON.parse(t); delete s.hooks.Stop; s.mine = 1; return JSON.stringify(s) }), CHECK, INSTALL(), CHECK] }),
 	I("drift of nothing: a person's key, written as install writes", { steps: [INSTALL(), edit("app/.claude/settings.json", (t) => `${JSON.stringify({ ...JSON.parse(t), mine: 1 }, null, 2)}\n`), CHECK] }),
@@ -555,6 +569,23 @@ const standin = [
 		config: STANDIN_CONFIG, files: { "web/.claude/settings.json": link("../../app/.claude/settings.json") },
 		steps: [INSTALL(), SH("grep -c comm-hook.mjs app/.claude/settings.json; test -L web/.claude/settings.json && echo link-left"), CHECK],
 	}),
+	I("an agent moved keeps a note, a hook in our group and a personal status line", {
+		steps: [INSTALL(), edit("web/.claude/settings.json", (raw) => {
+			const settings = JSON.parse(raw)
+			settings.hooks.Stop[0].hooks.push(MINE)
+			settings.statusLine = STATUS
+			return asWritten(settings)
+		}), write("web/.claude/skills/claude-comm/note", "keep me\n"), write(".comm/config.json", STANDIN_CONFIG), INSTALL(),
+		SH('cd web/.claude && test ! -e skills/claude-comm/SKILL.md && cat skills/claude-comm/note settings.json')],
+		exits: [0, 0, 0],
+		says: [[/installed at/], [/taken out of web\/\.claude\/settings\.json, web\/\.claude\/skills\/claude-comm\/SKILL\.md/],
+			[/^keep me\n/, /"Stop"[\s\S]*"command": "echo mine"/, /"statusLine"[\s\S]*"command": "my-status"/, /^(?![\s\S]*comm-hook\.mjs)/]],
+	}),
+	I("an agent moved whose old settings cannot be read is counted as skipped", {
+		config: STANDIN_CONFIG, files: { "web/.claude/settings.json": "{broken comm-hook.mjs" },
+		steps: [INSTALL(), SH("cat web/.claude/settings.json")],
+		exits: [1, 0], errors: [/web:[\s\S]*1 agent\(s\) SKIPPED[\s\S]*web\/\.claude\/settings\.json/], says: [[], [/^\{broken comm-hook\.mjs$/]],
+	}),
 ]
 standin[0].says = [[/installed at/], [/in sync/], [/\.gizmo:[\s\S]*guide\.md[\s\S]*"mine"[\s\S]*"onStop": "gizmo-run"[\s\S]*gizmo guide for web; leader leader[\s\S]*gizmo hook[\s\S]*\.gizmo\/run[\s\S]*no-claude/]]
 standin[1].says = [[/installed at/], [/in sync/], [/\.claude:[\s\S]*\.gizmo:[\s\S]*gizmo guide for web; leader leader\n4\n/]]
@@ -581,6 +612,7 @@ export const tool = {
 		{ name: "leaves the README out", scenario: "a first install, then a second: nothing is rewritten", body: '"$REAL" "$@"; s=$?; rm -f .comm/README.md; exit $s', red: /\.comm\/README\.md/ },
 		{ name: "drops a person's key", scenario: "a person's keys, their order, digits, a key twice, __proto__, numbers", body: '"$REAL" "$@"; s=$?; sed -i "/\\"zeta\\"/d" app/.claude/settings.json; exit $s', red: /settings\.json/ },
 		{ name: "is green on drift", scenario: "--check before any install", body: '"$REAL" "$@"; exit 0', red: /exit/ },
+		{ name: "writes beside the project", scenario: "--check before any install", body: '"$REAL" "$@"; s=$?; echo x > ../beside; exit $s', red: /^file ~\/beside:/ },
 		{ name: "writes in the person's home", scenario: "a person's status line at user level", body: '"$REAL" "$@"; s=$?; echo x >> "$HOME/.claude/settings.json"; exit $s', red: /^file ~home\/\.claude\/settings\.json/ },
 		{ name: "writes in the kit", scenario: "a first install, then a second: nothing is rewritten", body: '"$REAL" "$@"; s=$?; echo "//" >> "$HOME/kit/bin/comm.mjs"; exit $s', red: /^file ~home\/kit\/bin\/comm\.mjs/ },
 	],

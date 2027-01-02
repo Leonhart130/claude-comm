@@ -418,6 +418,15 @@ export async function oracleControls() {
 		writeFileSync(tool, comm)
 		row("the command line on a changed tree, without --on-purpose, plays nothing: exit 2", refused.status === 2 && /does not play/.test(refused.out), got(refused))
 		row("said on purpose, it ends with 3, and its last line says it again", meant.status === 3 && /✓ red said after/.test(meant.out) && /^· on purpose: .*bin\/comm\.mjs \(changed\)/.test(meant.last), got(meant))
+		// A changed installer is allowed on purpose, but never as the source of the judge's kit.
+		const installer = join(copy, "install.mjs"), original = readFileSync(join(from, "install.mjs")), home = join(T, "kit-home")
+		const packed = join(home, "kit", "install.mjs")
+		writeFileSync(installer, Buffer.concat([original, Buffer.from(" ")]))
+		const kitRun = spawnSync(process.execPath, ["--input-type=module", "-e",
+			`import { putKit } from "./test/port/install.mjs"; putKit(${JSON.stringify(home)})`, "--", "--on-purpose"],
+			{ cwd: copy, env: { ...process.env, XDG_CACHE_HOME: xdg }, encoding: "utf8", timeout: 20_000 })
+		writeFileSync(installer, original)
+		row("on purpose, putKit still copies the commit's install.mjs", kitRun.status === 0 && stat(packed) && readFileSync(packed).equals(original), kitRun.stderr || "kit differs")
 		const judge = join(copy, "test", "port", "guard.mjs"), guard = readFileSync(judge)
 		writeFileSync(judge, `${guard}\nexport const planted = () => join(PKG, "bin", "x.mjs")\n`)
 		const lined = judged("--mutants", list)
@@ -425,12 +434,15 @@ export async function oracleControls() {
 		row("the line gate runs in a mode that plays no scenario", lined.status === 1 && /✗ judge: test\/port\/guard\.mjs/.test(lined.out), got(lined))
 		// port-shim's port-oracle/: Node's files, from the copy it is given, or from the commit once that copy holds a shim
 		const fake = join(T, "toolbox"), shimmed = join(T, "shimmed"), branch = join(T, "branch")
-		writeFileSync(fake, "#!/bin/sh\necho 'usage: toolbox comm x' >&2\nexit 2\n", { mode: 0o755 })
+		writeFileSync(fake, "#!/bin/sh\necho 'usage: toolbox comm x | toolbox install x' >&2\nexit 2\n", { mode: 0o755 })
 		for (const p of [shimmed, branch]) { mkdirSync(p); plain(p) }
 		writeFileSync(join(shimmed, "bin", "comm.mjs"), shim("comm"))
+		writeFileSync(join(shimmed, "install.mjs"), shim("install"))
 		writeFileSync(join(branch, "bin", "comm.mjs"), Buffer.concat([comm, Buffer.from(" ")]))
 		const keptBy = (at) => { const r = spawnSync(process.execPath, [join(copy, "test", "port-shim.mjs"), at, "--bin", fake], { env: { ...process.env, XDG_CACHE_HOME: xdg }, encoding: "utf8", timeout: 30_000 }); const to = join(at, "port-oracle", "bin", "comm.mjs"); return { said: r.stdout + r.stderr, kept: r.status === 0 && stat(to) ? readFileSync(to) : Buffer.from("") } }
 		const onShims = keptBy(shimmed), onBranch = keptBy(branch)
+		const marker = readFileSync(join(shimmed, "install.mjs"), "utf8").split("\n")[1]
+		row("the install shim names the commit's installer even over an earlier shim", onShims.kept.equals(comm) && marker === "// toolbox-stands-for: " + createHash("sha256").update(original).digest("hex"), marker ?? onShims.said)
 		row("port-shim on a copy that holds shims keeps the commit's files as Node's own, never a shim", onShims.kept.equals(comm), onShims.said)
 		row("port-shim on a copy whose Node files are its own keeps those", onBranch.kept.equals(Buffer.concat([comm, Buffer.from(" ")])), onBranch.said)
 		// hook-agree asks the same

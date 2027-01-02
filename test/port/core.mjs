@@ -356,7 +356,8 @@ export function play(k, sc, side) {
 			const line = (args) => by.line ? by.line(args) : [...by.cmd, ...args]
 			// An observation (cat, cmp, ...) receives no tool command. A wrapper always owes a trace.
 			const observing = s.observe !== undefined
-			if (observing && (typeof s.observe !== "string" || s.args || s.probe || s.wrap || s.bytes || s.pipe || s.unproven)) throw new Error("an observation cannot run a tool step")
+			if (observing && (typeof s.observe !== "string" || /\$(?:[@*]|\{[@*]\})/.test(s.observe)
+				|| ["args", "probe", "wrap", "bytes", "pipe", "unproven", "under", "person", "record"].some((key) => key in s))) throw new Error("an observation cannot run a tool step")
 			const args = observing ? [] : s.probe ? [s.probe] : s.args.map(here), cwd = join(D, s.in ?? ".")
 			mkdirSync(cwd, { recursive: true })
 			const input = s.probe ? s.lines.map((l) => `${number(JSON.stringify(l))}\n`).join("") : s.stdin === undefined ? "" : typeof s.stdin === "string" ? here(s.stdin) : here(JSON.stringify(s.stdin))
@@ -398,14 +399,18 @@ export function play(k, sc, side) {
 		// how the folders beside the project stand before the first step: both sides are given the same
 		const picture = (b) => existsSync(b.at) ? snapshot(b.at) : []
 		const given = beside.map(picture)
+		// New neighbours of the project outside the named pictures. The wrappers own these three names.
+		const neighbours = () => readdirSync(k.T, "latin1").filter((n) => !["status", "under", "claude"].includes(n)).sort()
+		const before = sc.siblings && new Set(neighbours())
 		const out = [], twin = []
-		let replays = 0
+		let replays = 0, observed = 0
 		for (const [i, step] of (sc.steps ?? []).entries()) {
 			const s = Array.isArray(step) ? { args: step } : step
 			// `other`: the command line and environment of the other side, for a step that has one read what the other wrote
 			const line = (by, args) => by.line ? by.line(args) : [...by.cmd, ...args]
 			if (s.do) { s.do(D, { H, pids, ticks, boot, here, line: (args) => line(side, args), env: { ...env, ...side.env }, other: side.other && ((args) => ({ line: line(side.other, args), env: { ...env, ...side.other.env } })) }); continue }
 			const r = run(side, s, i)
+			if (s.observe !== undefined) observed++
 			if (s.apart) checkApart(r, side, s.apart)
 			for (const [pid, tick] of r.under) { pids.push(Number(pid)); ticks.push(tick) }
 			// the words as the scenario writes them: a pid put in one is that side's own
@@ -437,8 +442,17 @@ export function play(k, sc, side) {
 			twin.push(...p.faults)
 		}
 		const files = [...snapshot(D), ...beside.flatMap((b, i) => changed(`~${b.rel}`, given[i], picture(b)))]
+		if (before) {
+			for (const name of neighbours()) {
+				if (before.delete(name)) continue
+				files.push({ name: `~/${name}`, kind: "new", body: "" })
+				// The next side (or a replay) must not inherit a new .git or see this file as given.
+				k.discardNew?.(name)
+			}
+			for (const name of before) files.push({ name: `~/${name}`, kind: "gone", body: "" })
+		}
 		const unproven = (sc.steps ?? []).filter((s) => s.unproven === "killed").length
-		return { out, twin, mute, unproven, replays, files, pids, ticks, t0, t1: Date.now(), tz: env.TZ }
+		return { out, twin, mute, unproven, observed, replays, files, pids, ticks, t0, t1: Date.now(), tz: env.TZ }
 	} finally { stop(children); process.umask(umask) }
 }
 
@@ -515,7 +529,8 @@ export function compare(node, port, own) {
 
 function kit(base = tmpdir()) {
 	const T = realpathSync(mkdtempSync(join(base, "comm-port-agree-")))
-	return { T, D: join(T, "p"), H: join(T, "home"), close: () => removeAll(T) }
+	return { T, D: join(T, "p"), H: join(T, "home"), close: () => removeAll(T),
+		discardNew: (name) => rmSync(Buffer.concat([Buffer.from(T + "/"), Buffer.from(name, "latin1")]), { recursive: true, force: true }) }
 }
 /** The path of a tool's Node file, for probe.mjs; "-" (and a tool with none) as it is. */
 const nodeScript = (script) => script && script !== "-" ? join(held().bin, script) : script
@@ -615,7 +630,7 @@ export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin =
 				return both()
 			}
 			const { node, port, tree, faults, world } = judged(k.T, pair, rows.world)
-			rows.push({ name: sc.name, faults, world, tree, mute: node.mute, unproven: node.unproven, commands: node.out.length / 3, out: node.out })
+			rows.push({ name: sc.name, faults, world, tree, mute: node.mute, unproven: node.unproven, commands: port.out.length / 3 - port.observed, observed: port.observed, out: node.out })
 			rows.ids.push(...idsOf(node).values(), ...idsOf(port).values())
 		}
 		return rows
@@ -745,18 +760,20 @@ export const coverOf = (tool) => covering(tool.sources ?? [tool.script])
  *  `tool.coverControl` at least one more block is missed. */
 export function playCoverage(tool, list = tool.scenarios) {
 	const k = kit(), cover = covering(tool.sources ?? [tool.script], tool.copies?.(k.D)), tree = []
+	let observed = 0
 	try {
 		for (const sc of list) {
 			const side = nodeSide(tool)
 			// A named pipe has no writer. As in playScenarios, Node gets only its readable counterpart.
 			for (const sample of sc.named?.from ? [sc.named.like, sc] : [sc.named?.like ?? sc]) {
-				const { mute } = play(k, sample, { ...side, env: { ...side.env, ...cover.env } })
-				tree.push(...[...mute, ...cover.take(sc.name).map(loadedWords)].map((f) => `[${sc.name}] ${f}`))
+				const run = play(k, sample, { ...side, env: { ...side.env, ...cover.env } })
+				observed += run.observed
+				tree.push(...[...run.mute, ...cover.take(sc.name).map(loadedWords)].map((f) => `[${sc.name}] ${f}`))
 			}
 		}
 		const missed = cover.missed(), less = tool.coverControl ? cover.missed(tool.coverControl) : missed
 		const appeared = less.filter((b) => !missed.some((a) => a.at === b.at && a.text === b.text))
-		return { missed, control: { name: tool.coverControl, appeared }, throws: refusals(tool, cover), tree }
+		return { missed, control: { name: tool.coverControl, appeared }, throws: refusals(tool, cover), tree, observed }
 	} finally { cover.close(); k.close() }
 }
 
@@ -868,7 +885,15 @@ export function playStandin(bin, tool) {
 			const run = play(k, sc, { cmd: [bin, tool.word], probe: [bin, tool.word, "probe"], env: { GIZMO_HOME: join(k.H, "g"), ...(tool.bare ? {} : { TOOLBOX_BIN: held().bin }) }, line: tool.portLine?.(bin) })
 			const outs = normalized(run).filter((p) => p.kind === "stdout").map((p) => Buffer.from(p.body, "latin1").toString("utf8"))
 			const faults = sc.says.flatMap((wanted, i) => (wanted ?? []).filter((re) => !re.test(outs[i] ?? "")).map((re) => `step ${i + 1}: ${re} not in ${clip(outs[i] ?? "")}`))
-			return { name: sc.name, faults }
+			for (const [i, want] of (sc.exits ?? []).entries()) {
+				const got = run.out[i * 3]?.body
+				if (got !== String(want)) faults.push(`step ${i + 1}: exit ${got}, wanted ${want}`)
+			}
+			for (const [i, re] of (sc.errors ?? []).entries()) {
+				const err = run.out[i * 3 + 2]?.body ?? ""
+				if (!re.test(err)) faults.push(`step ${i + 1}: ${re} not in stderr ${clip(err)}`)
+			}
+			return { name: sc.name, faults, observed: run.observed }
 		})
 	} finally { k.close() }
 }
@@ -929,9 +954,9 @@ export function sourceControls(files = crate()) {
 
 
 // ── the random mix: a tool's `mixed(rnd)` gives a project and its commands ───────────────────────────────────────────
-export function playMany(bin, tool, n, seed) {
+export function playMany(bin, tool, n, seed, judge = judged) {
 	const k = kit(), rnd = random(seed), faults = [], outcomes = new Set(), world = newWorld(), cover = covering([])
-	let commands = 0, lines = 0, proven = 0, unproven = 0
+	let commands = 0, lines = 0, proven = 0, unproven = 0, observed = 0
 	// what Node loads is read on one command line in fifty, the first among them
 	const sample = () => (lines++ % 50 === 0 ? (proven++, cover.env) : {})
 	try {
@@ -946,7 +971,8 @@ export function playMany(bin, tool, n, seed) {
 				const tree = cover.take(`project ${i}`), port = play(k, sc, theirs)
 				return { node, faults: [...node.mute, ...tree.map(loadedWords), ...compare(node, port, tool.smooth)] }
 			}
-			const { node, faults: f } = judged(k.T, pair, world)
+			const { node, faults: f } = judge(k.T, pair, world)
+			observed += node.observed
 			unproven += node.unproven
 			if (f.length) faults.push({ project: i, faults: f.slice(0, 4) })
 			for (let j = 0; j < node.out.length; j += 3) {
@@ -956,8 +982,38 @@ export function playMany(bin, tool, n, seed) {
 				outcomes.add(`${verb} ${node.out[j].body} ${first}`)
 			}
 		}
-		return { seed, n, commands, proven, lines, unproven, outcomes: outcomes.size, faults, world }
+		return { seed, n, commands: commands - observed, observed, proven, lines, unproven, outcomes: outcomes.size, faults, world }
 	} finally { cover.close(); k.close() }
+}
+
+/** Identical answers, including the exit. Only the trace can tell a silent Node script from /bin/true. */
+export function judgeControls() {
+	const yes = "/bin/true", sc = S("quiet", { files: { "quiet.mjs": "void 0\n" }, steps: [["quiet"], { observe: "printf observed" }] })
+	const silent = { word: "quiet", script: "quiet.mjs", bare: true, mixed: () => sc,
+		nodeLine: () => [yes], portLine: () => () => [yes], nodeEntry: (k) => join(k.D, "quiet.mjs") }
+	const real = playMany(yes, { ...silent, nodeLine: () => [process.execPath, "quiet.mjs"] }, 1, 1)
+	const absent = playMany(yes, silent, 1, 1)
+	// Force two discarded pairs without waiting for a change in the machine's /tmp.
+	const replayed = playMany(yes, silent, 1, 1, (T, pair, world) => { pair(); pair(); return judged(T, pair, world) })
+	const rows = playScenarios(yes, silent, [sc], undefined, yes, { minuteTurn: true })
+	const missing = (f) => f.length === 1 && f[0].includes(UNSEEN)
+	const moved = sideFrom(silent, "/other")
+	const controls = [
+		{ name: "--many refuses a sampled line with no Node, even on identical answers", ok: !real.faults.length && missing(absent.faults[0]?.faults ?? []), got: JSON.stringify([real.faults, absent.faults]) },
+		{ name: "--many samples and counts only the final pair", ok: replayed.lines === 1 && replayed.proven === 1, got: `${replayed.lines} lines, ${replayed.proven} sampled` },
+		{ name: "a missing trace cannot be replayed for a minute turning", ok: !rows.replays && missing(rows[0].faults), got: `${rows.replays} replays, ${rows[0].faults}` },
+		{ name: "moving the Node entry replaces even a tool's own command line", ok: !moved.line && moved.cmd[1] === "/other/quiet.mjs", got: String(moved.line) },
+		{ name: "an observation is counted separately and needs no trace", ok: rows[0].out[4]?.body === "observed" && [rows[0], absent, real].every((r) => r.observed === 1 && r.commands === 1), got: `${rows[0].observed}, ${absent.observed}, ${real.observed}` },
+	]
+	const k = kit()
+	try {
+		for (const extra of [{ args: ["--check"] }, { under: 0 }, { person: false }, { record: {} }, ...["$@", "$*", "${@}", "${*}"].map((observe) => ({ observe: "echo " + observe }))]) {
+			let got = "accepted"
+			try { play(k, { steps: [{ observe: "true", ...extra }] }, { cmd: [yes] }) } catch (e) { got = e.message }
+			controls.push({ name: `an observation refuses ${JSON.stringify(extra)}`, ok: got === "an observation cannot run a tool step", got })
+		}
+	} finally { k.close() }
+	return controls
 }
 
 // ── mutants of the Rust source ───────────────────────────────────────────────────────────────────────────────────────
