@@ -82,6 +82,17 @@ pub enum Field {
     EventName,
 }
 
+/// F5. What one line of a session's transcript says.
+pub struct Line {
+    /// a person's prompt: a turn starts
+    pub prompt: bool,
+    /// the context the call that wrote it was charged for, as its record gives it (JavaScript's `+` of what is there):
+    /// None for a line with no call, or one that adds up to nothing
+    pub tokens: Option<Value>,
+    /// that `+` throws on what is there: Node stops at this line, and gives no figure
+    pub throws: bool,
+}
+
 /// The words of this host in the bus's sentences.
 #[derive(Debug)]
 pub struct Words {
@@ -123,6 +134,13 @@ pub trait Host: Sync {
     /// F11. What the session-start hook writes to be read.
     fn tell(&self, said: &[u16]) -> Option<Js>;
     fn words(&self) -> &'static Words;
+    /// F5. A line of a transcript of its own (its bytes, no line end): None when it is no record.
+    fn transcript_line(&self, line: &[u8]) -> Option<Line>;
+    /// F11. The command line a call is about to run in this host's shell, read in what the before-a-tool hook received:
+    /// None for another tool's call. Err where JavaScript throws on that input.
+    fn shell_call<'a>(&self, payload: &'a Value) -> Result<Option<&'a Js>, Fail>;
+    /// F11. What the before-a-tool hook writes to refuse the call. None: it cannot be written.
+    fn refuse(&self, reason: &[u16]) -> Option<Js>;
     /// F11. What the after-a-tool hook writes to be read: `event` is what the input called itself. None: it cannot be written.
     fn advise(&self, event: Option<&Value>, said: &[u16]) -> Option<Js>;
     /// F11. The longest answer a start may give, in UTF-16 units, before its host hands the model a piece of it.
@@ -187,6 +205,26 @@ pub use claude::{is_model, settings_file, EFFORTS, OWN_ARGS, PROJECT_FILE, WIDEN
 /// Where the first host keeps its own record of each live session, under a home folder.
 pub fn record_dir(home: &[u16]) -> Js {
     claude::record_dir(home)
+}
+
+/// The folder of the first host's transcripts of the sessions started in `cwd`; `named` stands for the host's own when it
+/// is not empty.
+pub fn transcripts_of(home: &[u16], cwd: &[u16], named: &[u16]) -> Js {
+    claude::transcripts_of(home, cwd, named)
+}
+
+/// Whether a file of that folder is a transcript, and the session's id in its name.
+pub fn is_transcript(name: &[u16]) -> bool {
+    claude::is_transcript(name)
+}
+
+pub fn transcript_id(base: &[u16]) -> Js {
+    claude::transcript_id(base)
+}
+
+/// The id a session was launched with, in the target of a file its process holds open: its scratch folder.
+pub fn launched_id(target: &[u16]) -> Option<Js> {
+    claude::launched_id(target)
 }
 
 /// The host a hook is called by, told by what it received.

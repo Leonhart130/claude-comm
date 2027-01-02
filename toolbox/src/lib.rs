@@ -8,13 +8,15 @@ pub mod text;
 #[macro_use]
 pub mod names;
 pub mod host;
-mod hash;
 pub mod install;
 pub mod config;
 pub mod js;
 pub mod files;
 pub mod guard;
+pub mod hash;
 pub mod json;
+pub mod leak;
+pub mod scan;
 pub mod live;
 pub mod mail;
 pub mod paths;
@@ -26,7 +28,9 @@ pub mod team;
 pub mod v8sort;
 pub mod time;
 
+pub mod cd_guard;
 pub mod comm;
+pub mod context;
 pub mod who;
 mod ours;
 pub mod hook;

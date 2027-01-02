@@ -148,7 +148,8 @@ fn sorted(list: Option<Value>, mode: Option<Value>) -> Value {
 
 /// `new RegExp(p, flags).exec(text)`, its places and its named groups' places; `{error}` for a pattern it refuses.
 fn matched(pattern: &[u16], flags: &[u16], text: &[u16]) -> Value {
-    let re = match Regex::new(pattern, text::eq(flags, "m")) {
+    let has = |f: char| text::contains_unit(flags, f);
+    let re = match Regex::with(pattern, has('m'), has('i')) {
         Ok(re) => re,
         Err(why) => return object(vec![("error", Value::Str(why))]),
     };
@@ -168,6 +169,20 @@ fn matched(pattern: &[u16], flags: &[u16], text: &[u16]) -> Value {
     object(vec![("spans", Value::Arr(json::Arr(found.iter().map(span).collect()))), ("named", Value::Obj(named))])
 }
 
+/// `test` by the search with its shortcuts, and whether the text holds a word the pattern needs (true when it needs none):
+/// what the scanner of leak-check does. Node's side: the same pattern's `test`, and true.
+fn found(pattern: &[u16], flags: &[u16], text: &[u16]) -> Value {
+    let has = |f: char| text::contains_unit(flags, f);
+    let re = match Regex::with(pattern, has('m'), has('i')) {
+        Ok(re) => re,
+        Err(why) => return object(vec![("error", Value::Str(why))]),
+    };
+    let Ok(matches) = re.found(text, 0) else { return object(vec![("tooLong", Value::Bool(true))]) };
+    let folded: Js = text.iter().map(|&c| crate::regex::fold(c)).collect();
+    let needed = re.need().is_none_or(|words| words.iter().any(|w| !w.is_empty() && folded.windows(w.len()).any(|at| at == w.as_slice()))); // no panic: a word that is not empty
+    object(vec![("found", Value::Bool(matches)), ("held", Value::Bool(!matches || needed))])
+}
+
 /// What a class and a case-blind match say of every unit.
 fn units() -> Value {
     let list = |v: Vec<Value>| Value::Arr(json::Arr(v));
@@ -184,9 +199,17 @@ fn regex_call(f: &str, args: &[Value]) -> Option<Result<Value, Fail>> {
     let text_of = |i: usize| args.get(i).and_then(Value::str).cloned().unwrap_or_default();
     Some(Ok(match f {
         "regex" => matched(&text_of(0), &text_of(1), &text_of(2)),
+        "found" => found(&text_of(0), &text_of(1), &text_of(2)),
         "units" => units(),
         _ => return None,
     }))
+}
+
+/// SHA-256 of the strings one after the other, as their UTF-8.
+fn digest(parts: &[Value]) -> Value {
+    let parts: Vec<String> = parts.iter().map(|v| text::lossy(v.str().map(Vec::as_slice).unwrap_or_default())).collect();
+    let parts: Vec<&[u8]> = parts.iter().map(String::as_bytes).collect();
+    Value::Str(text::j(&crate::hash::sha256_hex(&parts)))
 }
 
 fn words(list: Vec<Js>) -> Value {
@@ -355,6 +378,8 @@ pub fn run(tool: &str, f: &str) -> i32 {
         let answer = match tool {
             "registry" => registry_call(f, args),
             "regex" => regex_call(f, &args),
+            "leak-check" => (f == "sha256").then(|| Ok(digest(&args))),
+            "cd-guard" => (f == "bareCd").then(|| Ok(crate::cd_guard::probed(args.first().and_then(Value::str).map(Vec::as_slice).unwrap_or_default()))),
             "config" => config_call(f, args),
             "relay-guard" => guard_call(f, args),
             "team" => team_call(f, args, &mut held),

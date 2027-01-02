@@ -53,6 +53,11 @@ fn words(errno: i32) -> (&'static str, &'static str) {
     }
 }
 
+/// The `code` of a system error.
+pub fn code(e: &io::Error) -> &'static str {
+    e.raw_os_error().map_or("ERR_INVALID_ARG_VALUE", code_of)
+}
+
 /// The code Node gives a system error.
 pub fn code_of(errno: i32) -> &'static str {
     words(errno).0

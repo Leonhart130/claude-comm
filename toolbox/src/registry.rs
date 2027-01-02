@@ -383,7 +383,7 @@ pub fn entries() -> Result<Vec<Value>, Fail> {
 }
 
 /// How Node names a value it did not want.
-fn received(v: Option<&Value>) -> Result<Js, Fail> {
+pub(crate) fn received(v: Option<&Value>) -> Result<Js, Fail> {
     Ok(match v {
         None => text::j("undefined"),
         Some(Value::Null) => text::j("null"),

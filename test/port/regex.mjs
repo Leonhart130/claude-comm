@@ -70,11 +70,30 @@ function textOf(rnd, pattern) {
 function lines(rnd, n) {
 	return Array.from({ length: n }, () => {
 		const pattern = rnd() < 0.75 ? grown(rnd, 0) : soup(rnd)
-		return [pattern, rnd() < 0.4 ? "m" : "", textOf(rnd, pattern)]
+		return [pattern, any(rnd, ["", "", "m", "i", "im"]), textOf(rnd, pattern)]
 	})
 }
 
+// ── with `i`, and the shortcuts of `found` (leak-check's `test`): no start is skipped and no needed word is missed ──────
+const FOUND = [...CASES,
+	["abc", "xxABC"], ["a(?:bc|de)f", "ADEF abcf"], ["a(?:bc|)f", "AF"], ["(?:abc)?def", "def"], ["(?:ab){3}c", "ABABABC"], ["(?:ab){2,}c", "ababababc"], ["a{0}bc", "BC"], ["x(?=yz)yz", "XYZ"], ["(?<=ab)cd", "ABCD"], ["(?<!ab)cd", "abcd ecd"], ["ab(?!cd)", "ABCE"], ["(ab)\\1", "abAB"], ["(?=a)\\w+", "Abc"],
+	["[a]b[c]", "ABC"], ["[ab]cd", "BCD"], ["\\u017f", "s S ſ"], ["s", "ſ"], ["\\u212a", "k K"], ["k", "\u212a"], ["ς", "Σ σ"], ["ǅ", "Ǆǅǆ"], ["ß", "ẞ ß SS"], ["straße", "STRASSE STRAẞE STRAßE"], ["(?-i:ABC)d", "ABCD abcd"], ["(?-i:abc)", "ABC"], ["(?i:abc)", "AbC"], ["\\bfoo", "xfoo FOO"],
+	["^abc$", "ABC"], ["a.c", "AXC"], ["a\\.c", "axc a.C"], ["a+b", "AAAB"], ["(?:)abc", "abc"], ["", ""], ["^$", ""], ["x*", ""], ["q\\d{2}z", "Q12Z"], ["é{2}", "ÉÉ"], ["a|bb|ccc", "CCC"], ["(?:one|two)three", "TWOTHREE"], ["pre(?:fix)+end", "PREFIXFIXEND"], [`${"ab".repeat(50)}c`, `${"AB".repeat(50)}C`], [`(?:${"x".repeat(40)}){3}y`, `${"X".repeat(120)}Y`], ["😀x", "😀X"],
+]
+const foundLines = (rnd, n) => lines(rnd, n).map(([p, , t]) => {
+	const plain = rnd() < 0.5 ? p : Array.from({ length: 1 + Math.floor(rnd() * 6) }, () => any(rnd, ["a", "b", "k", "s", "é", "(?:ab)", "(c|d)", "x?", "y+", "[z]", "(?=a)", "(?<=b)", "{2}", "|", "\\b"])).join("")
+	const held = rnd() < 0.5 ? textOf(rnd, plain) : [...plain.replace(/\\b|\(\?<?[=:!]|[()|?+{}[\]]/g, "")].map((c) => (rnd() < 0.5 ? c.toUpperCase() : c)).join("")
+	return [plain, rnd() < 0.8 ? "i" : any(rnd, ["", "m", "im"]), textOf(rnd, plain) + held + textOf(rnd, plain)]
+})
+
+// V8 13.6 reads the class of a later alternative under a modifier with the flags from outside it (regex.rs, header)
+const NAMED_CLASS = { ...probe("regex", [["(?i:zo|[bc])orb", "", "Corb"]]), apart: { node: [0, /^null\n$/], port: [0, /^\{"spans":\[\[0,4\]\]/] } }
+
 const SCENARIOS = [
+	S("NAMED: a class in a later alternative under (?i: takes the group's flags (V8 takes those outside)", { steps: [NAMED_CLASS, probe("regex", [["(?i:zo|c)orb", "", "Corb"], ["(?i:[bc]orb)", "", "Corb"], ["(?-i:[bc]orb)", "i", "Borb"], ["(?-i:[bc]orb)", "i", "borb"]])] }),
+	S("with `i`: refused or accepted, and where it matches", { steps: [probe("regex", [...SYNTAX.filter((p) => p.length < 1000).map((p) => [p, "i", SOME_TEXTS[2]]), ...CASES.flatMap(([p, t]) => [[p, "i", t], [p, "im", t], [p, "i", t.toUpperCase()]])])] }),
+	S("the shortcuts of `found` change nothing", { steps: [probe("found", FOUND.flatMap(([p, t]) => [[p, "", t], [p, "i", t], [p, "i", t.toUpperCase()], [p, "im", `\n${t}\n`]]))] }),
+	...[1, 2, 3].map((k) => S(`the shortcuts on mixed patterns, seed ${k}`, { steps: [probe("found", foundLines(random(k), 3000))] })),
 	S("refused or accepted, the sentence", { steps: [probe("regex", both(SYNTAX, SOME_TEXTS))] }),
 	S("where it matches, and its groups", { steps: [probe("regex", CASES.flatMap(([p, t]) => [[p, "", t], [p, "m", t]]))] }),
 	S("every unit, its classes and its case", { steps: [probe("units", [[]])] }),

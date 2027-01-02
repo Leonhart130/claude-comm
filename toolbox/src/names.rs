@@ -15,6 +15,12 @@ pub const AGENT_VAR: &str = "CLAUDE_COMM_AGENT";
 pub const VAR_PREFIX: &str = "CLAUDE_COMM_";
 /// Another folder for what lives with this boot (the session registry): the checks' own.
 pub const RUNTIME_VAR: &str = "CLAUDE_COMM_RUNTIME";
+/// Another folder of transcripts than the host's: the checks' own.
+pub const PROJECTS_VAR: &str = "CLAUDE_COMM_PROJECTS";
+/// leak-check's private list, and the content it holds at once.
+pub const WORDS_VAR: &str = "CLAUDE_COMM_PRIVATE_WORDS";
+pub const CHUNK_VAR: &str = "CLAUDE_COMM_LEAK_CHUNK_BYTES";
+pub const WORDS_FILE: [&str; 3] = [".config", bus_name!(), "private-words"];
 /// The first line of the help, before the name of the agent program.
 pub const TITLE: &str = concat!(bus_name!(), " — hub-and-spoke message bus for ");
 /// The toolbox's own name, in the sentences that say which version runs.

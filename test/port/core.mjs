@@ -32,11 +32,14 @@ const UNSEEN = "the Node side left no trace of what it ran: nothing proves that 
 // ── what differs on purpose ──────────────────────────────────────────────────────────────────────────────────────────
 // Applied to BOTH sides' bytes. Each entry is one thing and its reason; nothing else is smoothed. None today: where the
 // program says a sentence of its own, the judge writes the whole expected text over Node's (below), and compares whole.
+// A difference of VERDICT is smoothed by nothing: its scenario says NAMED in its name and holds both answers (`apart`).
+//   - V8 13.6 reads the class of a later alternative under a modifier with the outer flags: regex.mjs, leak-check.mjs
+//   - a search past the bound of steps (toolbox/src/regex.rs) says the rule and the place, exit 2: leak-check.mjs
 export const NAMED = []
 /** A failure nobody catches (init, `comm <a name every object answers to> -x`, a folder that is gone): Node prints its
  *  stack, the program one line: the error's own, without its `Error: `. */
 export const STACK = /\n {4}at /
-export const thrown = (stderr) => `${stderr.slice(0, stderr.search(STACK)).split("\n\n").pop().replace(/^Error: /, "")}\n`
+export const thrown = (stderr) => `${stderr.slice(0, stderr.search(STACK)).split("\n\n").pop().replace(/^(?:<ref \*\d+> )?Error: /, "")}\n`
 /** `sanitizeNote` of bin/comm.mjs: what it does to the words of a config it cannot use. */
 const sanitized = (s) => { const flat = s.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").replace(/\s+/g, " ").trim(); return flat.length > 240 ? `${flat.slice(0, 240)} […truncated]` : flat }
 const bytesOf = (s) => Buffer.from(s, "utf8").toString("latin1")
@@ -170,6 +173,7 @@ const UNDER = `pids=$1 rest=$2; shift 2
 tick=$(awk '{sub(/.*\\) /, ""); print $20}' /proc/$$/stat)
 echo "$$ $tick" >> "$pids"
 if [ -n "$rest" ]; then mkdir -p "$HOME/.claude/sessions"; printf '{"pid":%s,"procStart":"%s",%s' $$ "$tick" "$rest" > "$HOME/.claude/sessions/$$.json"; fi
+if [ -n "$ENTRY" ]; then mkdir -p "$CLAUDE_COMM_RUNTIME/claude-comm/sessions"; printf '%s' "$ENTRY" | sed "s/@PID@/$$/g; s/@TICK@/$tick/g" > "$CLAUDE_COMM_RUNTIME/claude-comm/sessions/$$.json"; fi
 "$@"
 exit $?`
 // `$0` where the exit status goes. The walk is the tools' own: a session still above would answer for "nobody".
@@ -193,6 +197,15 @@ function wrapped(k, s, argv) {
 	let all = argv
 	for (let i = 0; i < Number(s.under); i++) all = [shell, "-c", UNDER, "claude", join(k.T, "under"), rest, ...all]
 	return outer(all)
+}
+
+/** A NAMED difference, on a step: `apart: { node: [exit, /re/], port: [exit, /re/] }`. Each side is held to the answer
+ *  named for it; when it gives it, both read alike from there on, and when it does not (the day Node's changes) the side's
+ *  name makes the two differ. */
+function checkApart(r, side, apart) {
+	const who = side.node ? "node" : "port", [exit, re] = apart[who]
+	if (r.status === String(exit) && re.test(Buffer.from(r.stdout + r.stderr, "latin1").toString("utf8"))) [r.status, r.stdout, r.stderr] = ["apart", "", ""]
+	else r.status = `${r.status}, not the answer named for ${who}`
 }
 
 // ── one side ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -328,14 +341,18 @@ export function play(k, sc, side) {
 		const out = [], twin = []
 		for (const [i, step] of (sc.steps ?? []).entries()) {
 			const s = Array.isArray(step) ? { args: step } : step
-			if (s.do) { s.do(D, { H, pids, ticks, boot, here, line: (args) => side.line ? side.line(args) : [...side.cmd, ...args], env: { ...env, ...side.env } }); continue }
+			// `other`: the command line and environment of the other side, for a step that has one read what the other wrote
+			const line = (by, args) => by.line ? by.line(args) : [...by.cmd, ...args]
+			if (s.do) { s.do(D, { H, pids, ticks, boot, here, line: (args) => line(side, args), env: { ...env, ...side.env }, other: side.other && ((args) => ({ line: line(side.other, args), env: { ...env, ...side.other.env } })) }); continue }
 			const r = run(side, s, i)
+			if (s.apart) checkApart(r, side, s.apart)
 			for (const [pid, tick] of r.under) { pids.push(Number(pid)); ticks.push(tick) }
-			const label = `step ${i + 1} (${s.probe ? `probe ${s.probe}` : r.args.join(" ").slice(0, 60)})`
+			// the words as the scenario writes them: a pid put in one is that side's own
+			const label = `step ${i + 1} (${s.probe ? `probe ${s.probe}` : s.observe !== undefined ? "" : s.args.join(" ").slice(0, 60)})`
 			out.push({ name: `${label} exit`, kind: "exit", body: r.status })
 			out.push({ name: `${label} stdout`, kind: "stdout", body: r.stdout })
 			out.push({ name: `${label} stderr`, kind: "stderr", body: r.stderr })
-			if (!side.twin || s.observe !== undefined || s.probe || s.pipe || s.wrap || s.bytes || !(side.reads ?? readsOnly)(r.args)) continue
+			if (!side.twin || s.observe !== undefined || s.probe || s.apart || s.pipe || s.wrap || s.bytes || !(side.reads ?? readsOnly)(r.args)) continue
 			// `who` prints a session's start to the second: a program that says "now" must be a second away from it
 			if (children.length && r.args[0] === "who") pause(Math.max(0, started + 1100 - Date.now()))
 			const pair = () => {
@@ -494,9 +511,9 @@ export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin =
 		for (const sc of list) {
 			const both = () => {
 				const port = portSide(tool, bin, testbin), mine = side()
-				const node = play(k, sc, { ...mine, env: { ...mine.env, ...seen.env }, twin: port, reads: tool.reads })
+				const node = play(k, sc, { ...mine, env: { ...mine.env, ...seen.env }, twin: port, reads: tool.reads, other: port })
 				const tree = seen.take(sc.name)
-				const theirs = play(k, sc, port)
+				const theirs = play(k, sc, { ...port, other: mine })
 				return { node, port: theirs, tree, faults: [...node.mute, ...tree.map(loadedWords), ...compare(node, theirs, tool.smooth), ...unshown(sc, node)] }
 			}
 			const pair = () => {
@@ -522,7 +539,10 @@ export function proofControls(bin, tool, sc) {
 	if (name === ".." || name.startsWith("../")) throw new Error(`outside the kit: ${tool.script}`)
 	const via = realpathSync(mkdtempSync(join(tmpdir(), "port-shim-")))
 	// one step of it is enough, and the faults of its row are read: what the judge would say, not what it noted
-	const cut = { ...sc, shows: [], steps: sc.steps.slice(0, sc.steps.findIndex((s) => !s.do && s.observe === undefined) + 1) }
+	// A probe may read a function as text (bareCd). For the load controls use the actual command beside it.
+	const first = sc.steps.findIndex((s) => !s.do && s.observe === undefined)
+	const step = sc.steps[first]?.probe && sc.steps[first + 1]?.args ? sc.steps[first + 1] : sc.steps[first]
+	const cut = { ...sc, shows: [], steps: first < 0 ? [] : [...sc.steps.slice(0, first), step] }
 	const row = (side, one = cut) => playScenarios(bin, tool, [one], undefined, testBuild(), { side: () => side })[0]
 	const seen = (from) => row(sideFrom(tool, from)).faults
 	const mute = (r) => r.faults.some((f) => f.includes(UNSEEN))
@@ -586,7 +606,7 @@ function covering(sources, copies = []) {
 		throws(without) {
 			return [...texts].flatMap(([file, text]) => {
 				const all = union(file, without)
-				return [...text.matchAll(/\bthrow (?:new Error\b|Object\.assign\(new Error\b)/g)].map((m) => ({ at: `${file}:${text.slice(0, m.index).split("\n").length}`, ran: !!all[m.index] }))
+				return [...text.matchAll(/\bthrow (?:new Error\b|Object\.assign\(new Error\b)/g)].map((m) => ({ at: `${file}:${text.slice(0, m.index).split("\n").length}`, ran: !!all[m.index], said: text.slice(m.index, text.indexOf("\n", m.index)) }))
 			})
 		},
 		/** Each block never run, `without` one scenario: [{ at: "file:line", text }]. */
@@ -614,9 +634,9 @@ function covering(sources, copies = []) {
 }
 
 /** The refusals of a tool, by the blocks that ran: how many, those never run, and the control - without the scenario
- *  `tool.throwControl` at least one of them has run in none. */
+ *  `tool.throwControl` at least one of them has run in none. `tool.unreached`: those no command line can reach. */
 export function refusals(tool, cover) {
-	const sites = cover.throws(), missed = sites.filter((s) => !s.ran).map((s) => s.at)
+	const sites = cover.throws().filter((s) => !(tool.unreached ?? []).some((re) => re.test(s.said))), missed = sites.filter((s) => !s.ran).map((s) => s.at)
 	const appeared = tool.throwControl ? cover.throws(tool.throwControl).filter((s) => !s.ran && !missed.includes(s.at)).map((s) => s.at) : []
 	return { total: sites.length, reached: sites.length - missed.length, missed, control: { name: tool.throwControl, appeared } }
 }

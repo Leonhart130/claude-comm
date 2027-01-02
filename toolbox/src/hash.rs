@@ -12,16 +12,16 @@ fn block(state: &mut [u32; 8], data: &[u8]) {
     for i in 16..64 {
         let at = |back: usize| w.get(i - back).copied().unwrap_or(0);
         let (a, b) = (at(15), at(2));
-        let s0 = a.rotate_right(7) ^ a.rotate_right(18) ^ (a >> 3);
-        let s1 = b.rotate_right(17) ^ b.rotate_right(19) ^ (b >> 10);
+        let s0 = a.rotate_right(7) ^ a.rotate_right(18) ^ (a >> 3); // no panic: a number's rotation
+        let s1 = b.rotate_right(17) ^ b.rotate_right(19) ^ (b >> 10); // no panic: a number's rotation
         let next = at(16).wrapping_add(s0).wrapping_add(at(7)).wrapping_add(s1);
         w.push(next);
     }
     let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *state;
     for (&k, &word) in K.iter().zip(&w) {
-        let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+        let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25); // no panic: a number's rotation
         let one = h.wrapping_add(s1).wrapping_add((e & f) ^ (!e & g)).wrapping_add(k).wrapping_add(word);
-        let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+        let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22); // no panic: a number's rotation
         let two = s0.wrapping_add((a & b) ^ (a & c) ^ (b & c));
         (h, g, f, e, d, c, b, a) = (g, f, e, d.wrapping_add(one), c, b, a, one.wrapping_add(two));
     }
