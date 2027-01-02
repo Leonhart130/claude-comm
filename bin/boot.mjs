@@ -553,7 +553,7 @@ async function watchSaid(root, { tree = false } = {}) {
 	const start = "node bin/watch.mjs, as a background command of the leader's session (from the root of this tree)"
 	const unavailable = "this watch requires a Claude leader and cannot start under Codex"
 	if (lock.state === "unreadable") {
-		const cure = lock.code === "EJSON" || lock.code === "ESHAPE" ? (codexLeader ? unavailable : `start one: ${start}. It replaces this file (if an old watch still lives, both will wake you)`) : "repair or remove that file; if .comm/watch itself is at fault, repair the folder"
+		const cure = lock.code === "EJSON" || lock.code === "ESHAPE" ? (codexLeader ? `${unavailable} - remove .comm/watch/${look.agent}.json` : `start one: ${start}. It replaces this file (if an old watch still lives, both will wake you)`) : "repair or remove that file; if .comm/watch itself is at fault, repair the folder"
 		return { text: `⚠ its lock .comm/watch/${look.agent}.json could not be read (${lock.code}) - whether a watch runs is NOT known; ${cure}`, warn: true, causes: ["watch-unreadable:lock"] }
 	}
 	if (lock.state === "live") return { text: `watch live: pid ${lock.rec.pid}, since ${String(lock.rec.at || "?").slice(0, 16)}Z`, warn: false, causes: [] }
@@ -728,9 +728,14 @@ if (has("--hook")) {
 }
 
 // The closest window identifies a manual caller. A SessionStart hook still belongs to Claude.
+// The reading budget and watch belong to the configured leader, even when a helper asks.
+let codexLeader = false
+let treeLeader = "leader", treeRoster = null
+try { const c = JSON.parse(readDoc(join(ROOT, ".comm", "config.json"), "utf8")); treeLeader = c.leader || treeLeader; treeRoster = c.agents || null; codexLeader = programFor(c, treeLeader) === "codex" } catch {}
 const claudePid = sessionPid()
 const windowPid = has("--hook") ? claudePid : agentPid()
 const codexPid = windowPid && windowPid !== claudePid ? windowPid : 0
+const hiddenCodex = codexLeader && !windowPid && !has("--hook")
 
 // -- 1. session identity, read the way every other scanner reads it ----------
 {
@@ -750,7 +755,9 @@ const codexPid = windowPid && windowPid !== claudePid ? windowPid : 0
 		} catch { env = null }
 	}
 	thisPid = session
-	const declared = env ? (env.get("CLAUDE_COMM_AGENT") || "").trim() : ""
+	// Without a window, whoami inherits the shell's declaration.
+	const declared = env ? (env.get("CLAUDE_COMM_AGENT") || "").trim()
+		: hiddenCodex || codexPid ? (process.env.CLAUDE_COMM_AGENT || "").trim() : ""
 	// The registry needs a subject and this is the only place that resolves one. An off-bus
 	// session is recorded under a name that says exactly what it is rather than dropped.
 	// F7 (review #5). This was `declared || "unnamed"` - the env var alone - while the
@@ -768,7 +775,8 @@ const codexPid = windowPid && windowPid !== claudePid ? windowPid : 0
 	// declared name still wins, but it wins through the checks instead of around them.
 	sessionAgent = askBus(session, codexPid && env ? declared : undefined) || "unnamed"
 	const kitty = (env && env.get("KITTY_LISTEN_ON") || "").match(/kitty-(\d+)/)
-	const where = codexPid ? `codex /proc/${session}` : session ? `/proc/${session}` : "no claude ancestor"
+	const where = codexPid ? `codex /proc/${session}` : session ? `/proc/${session}`
+		: hiddenCodex ? "no visible agent window - run outside the sandbox from a kitty window opened with codex --no-daemon" : "no claude ancestor"
 	const src = payload && payload.source ? ` - started: ${payload.source}` : ""
 	// THE ROW REPORTS WHAT THE BUS RESOLVED, not whether an environment variable was typed.
 	//
@@ -1028,12 +1036,9 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 // the live session's cwd, so a row keyed on it would measure whoever runs the control. Mail for another agent here
 // follows the field's rule (`#peer-state`): waiting for a relaunch its sender was TOLD of is shown; otherwise it
 // gates. Silent when every inbox is empty; an inbox that cannot be read says so (form E).
-// The reading budget and watch belong to the configured leader, even when a helper asks.
-let codexLeader = false
 {
 	const ibx = join(ROOT, ".comm", "inbox")
-	let leader = "leader", roster = null
-	try { const c = JSON.parse(readDoc(join(ROOT, ".comm", "config.json"), "utf8")); leader = c.leader || leader; roster = c.agents || null; codexLeader = programFor(c, leader) === "codex" } catch {}
+	const leader = treeLeader, roster = treeRoster
 	let dirs = []
 	try { dirs = readdirSync(ibx) } catch (e) { if (e && e.code !== "ENOENT") dirs = null }
 	const box = new Map(), bad = []
@@ -1244,7 +1249,7 @@ let codexLeader = false
  * the read set, not the conversation, is what fills a window. This repo's own tier 0
  * was 24 k tokens before that measurement and is ~6 k after.
  *
- * The list is read from a marker in CLAUDE.md rather than hardcoded here, so the file
+ * Codex has a fixed list below. For Claude the marker in CLAUDE.md means the file
  * that TELLS a session what to read is the same file that counts against the cap. A
  * hardcoded copy would drift from the prose the moment someone adds a tier-0 file, and
  * drift in this direction is invisible - the boot just gets quietly more expensive.
@@ -1268,11 +1273,15 @@ let codexLeader = false
 			: claudeWhy ? `CLAUDE.md is here and cannot be read (${claudeWhy}${claudeWhy === "ENOTREG" ? ": not a regular file" : ""}) - the boot read set is ungoverned`
 			: "CLAUDE.md carries no boot-tier0 marker - the boot read set is ungoverned")
 	} else {
-		let total = 0, missing = [], unreadable = []
+		let total = 0, missing = [], unreadable = [], blank = false
 		for (const n of names) {
 			try {
 				const file = join(ROOT, n)
-				if (codexLeader && n === "AGENTS.md") total += readDoc(file).length
+				if (codexLeader && n === "AGENTS.md") {
+					const page = readDoc(file)
+					blank = !page.toString("utf8").trim()
+					total += page.length
+				}
 				else total += statSync(file).size
 			} catch (e) { if (e && e.code === "ENOENT") missing.push(n); else unreadable.push(`${n} (${(e && e.code) || e})`) }   // CHECK-fix1 S3: "do not exist" only on ENOENT
 		}
@@ -1293,11 +1302,12 @@ let codexLeader = false
 		// through a tool, so no preamble inflates it: 7 317 tokens, 2.70 B/token.
 		// Re-measure if this corpus changes character. FINDINGS.md#tier0-calibration
 		const BYTES_PER_TOKEN = 2.70
-		row("budget", missing.length || unreadable.length ? RED : total > TIER0_BUDGET ? RED : total > TIER0_BUDGET * 0.85 ? WARN : OK,
+		const why = blank ? " - AGENTS.md is empty or whitespace only, so Codex skips it. Add the leader's instructions" : ""
+		row("budget", missing.length || unreadable.length ? RED : total > TIER0_BUDGET ? RED : blank || total > TIER0_BUDGET * 0.85 ? WARN : OK,
 			missing.length || unreadable.length
-				? [missing.length && `tier 0 names ${missing.join(", ")}, which do not exist`, unreadable.length && `tier 0 names ${unreadable.join(", ")}, which are here and cannot be read`].filter(Boolean).join(" - ")
+				? [missing.length && `tier 0 names ${missing.join(", ")}, which do not exist`, unreadable.length && `tier 0 names ${unreadable.join(", ")}, which are here and cannot be read`].filter(Boolean).join(" - ") + why
 				: `tier 0 is ${total} B of ${TIER0_BUDGET} (${pct}%${codexLeader ? "" : `, ~${Math.round(total / BYTES_PER_TOKEN)} tokens`}) across ${names.join(" + ")}` +
-				  (reported ? ` + ${reported} B of ${codexLeader ? "previous" : "injected"} report` : " (report size not yet recorded)") +
+				  (reported ? ` + ${reported} B of ${codexLeader ? "previous" : "injected"} report` : " (report size not yet recorded)") + why +
 				  (total > TIER0_BUDGET ? " - split it or cut it; raising the cap is not a fix" : ""))
 	}
 }
@@ -2470,7 +2480,7 @@ try {
 		const pr = proveRedNote(ROOT), r = rows.find((x) => x.label === "gate")
 		if (r) {
 			r.text += ` · ${pr.text}`
-			if (codexPid) r.text += " · Codex: full boot, --close and real --prove-red need an authorized shell attached to the kitty window (codex --no-daemon), under borne with the window ancestors visible"
+			if (codexPid || hiddenCodex) r.text += " · Codex: full boot, --close and real --prove-red need an authorized shell attached to the kitty window (codex --no-daemon), under borne with the window ancestors visible"
 			if (pr.level > r.level) r.level = pr.level
 			if (pr.causes.length) r.causes = [...(r.causes || []), ...pr.causes]
 			if (r.level > worst) worst = r.level
