@@ -10,6 +10,14 @@ import { PKG, testBuild } from "./core.mjs"
 
 const KITTEN = `#!/bin/sh
 K=$JUDGE_DIR/.kitty
+# For an integrated close, answer the detached probe just after the terminal
+# has handled the request. Discovery and standalone probes never wait here.
+if [ "$4" = ls ] && [ -f "$K/verify-after-close" ] && [ ! -f "$K/handled" ] &&
+	grep -zFxq -- --verify "/proc/$PPID/cmdline"; then
+	i=0
+	while [ ! -f "$K/handled" ] && [ "$i" -lt 200 ]; do sleep 0.01; i=$((i+1)); done
+	if [ ! -f "$K/handled" ]; then echo "probe without close" >> "$K/calls"; exit 1; fi
+fi
 { printf 'kitten'; for a in "$@"; do printf ' [%s]' "$a"; done; printf '\\n'; } >> "$K/calls"
 shift
 sock=""
@@ -35,7 +43,7 @@ launch) [ -f "$K/ls.launched" ] && cp "$K/ls.launched" "$K/ls.json"; hook launch
 set-user-vars) [ -f "$K/ls.marked" ] && cp "$K/ls.marked" "$K/ls.json"; hook mark; out mark ;;
 get-text) hook screen; cat "$K/screen" 2>/dev/null; out screen ;;
 send-text) printf '%s\\n' "$3" >> "$K/sent"; hook send "$@"; out send ;;
-close-window) hook close; out close ;;
+close-window) hook close; : > "$K/handled"; out close ;;
 esac
 exit 0
 `
@@ -220,6 +228,14 @@ printf '%s %s\\n' $$ $tick > "$JUDGE_DIR/.kitty/session"
 echo "exit $?" >> "$JUDGE_DIR/armed.txt"
 if [ -f "$JUDGE_DIR/$RECORD" ]; then
 	sed -n 's/.*"closer_pid": *\\([0-9]*\\).*/\\1/p' "$JUDGE_DIR/$RECORD" > "$JUDGE_DIR/.kitty/closer"
+fi
+if [ "$RECORD" = .comm/close/app.json ] && grep -q '^close: armed - ' "$JUDGE_DIR/armed.txt"; then
+	# Check the first read, before any second command or end of turn.
+	if read -r closer < "$JUDGE_DIR/.kitty/closer" && [ "$closer" -gt 1 ] 2>/dev/null &&
+		grep -zFxq -- --after-turn "/proc/$closer/cmdline" &&
+		grep -zFxq -- "$JUDGE_DIR/$RECORD" "/proc/$closer/cmdline"; then
+		echo live > "$JUDGE_DIR/.kitty/armed"
+	fi
 fi
 eval "$between"
 printf '{"type":"system","subtype":"turn_duration"}\\n' >> "$JUDGE_DIR/t0.jsonl"

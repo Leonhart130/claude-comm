@@ -5,7 +5,7 @@
  * exchange/rust/p8/arms/P5.tsv.
  */
 import { join, dirname } from "node:path"
-import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs"
+import { mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync } from "node:fs"
 import { S } from "./core.mjs"
 import { ENV, stubs, listing, kitty, portLine, inSession, orphan, reap, control, smooth, said, instant } from "./p5-world.mjs"
 
@@ -114,6 +114,28 @@ const decoys = ['{"type":"user",', ...[{ isMeta: true }, { isSidechain: true }, 
 const blocks = sendBut('printf \'{"type":"user","message":{"content":"%s"}}\\n\' "$(cat "$K/typed")"', 'cat "$K/blocks"')
 const blockRow = JSON.stringify({ type: "user", message: { content: [{ type: "text", text: "resume " }, { type: "image" }, { type: "text", text: "from STATUS.md" }] } }) + "\n"
 
+// Even a zero exit without a final record leaves work to report. Check both
+// letters at the exit/signal boundaries, with the ids the two senders made.
+const kept = (rc, how) => relay(`kept: status ${rc} means ${how}`, {
+	steps: [...terminal, orphan("app"), dead, { args: ["--kept", "$D/.comm/relay/app.json", String(rc), ARMED_AT] }, reap(),
+		{ do: D => {
+			const read = name => JSON.parse(readFileSync(join(D, ".comm", name), "utf8"))
+			const letter = (to, from, kind, ref) => {
+				const dir = "inbox/" + to
+				const files = existsSync(join(D, ".comm", dir)) ? readdirSync(join(D, ".comm", dir)) : []
+				if (files.length !== 1) return
+				const msg = read(dir + "/" + files[0])
+				if (files[0] === msg.id + ".json" && /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-[a-f0-9]{6}$/.test(msg.id) &&
+					msg.from === from && msg.to === to && msg.kind === kind && msg.refPath === ".comm/relay/app." + ref + ".md") return msg.id
+			}
+			const r = read("relay/app.json")
+			const leader = letter("leader", "app", "blocked", "died"), app = letter("app", "relay.mjs", "fyi", "refused")
+			const sent = leader && app && leader !== app && r.died?.told?.leader === "sent" && r.died?.told?.agent === "sent"
+			write(D, "after.txt", "keeper " + r.died?.how + "\nletters " + (sent ? "both" : "wrong") + "\n")
+		} }, said("after.txt")],
+	shows: [exact("keeper " + how), /^letters both$/m],
+})
+
 const SCENARIOS = [
 	relay("help", { steps: [["--help"]] }),
 	relay("an unknown flag does nothing", { steps: [["--status", "--agent", "x"]], shows: [/unknown flag --status/] }),
@@ -185,6 +207,10 @@ const SCENARIOS = [
 	armed("its log is cut on a line when it grows past its size", [], { between: 'rm "$JUDGE_DIR/app/handoff"', env: { WAIT_TICKS: "400" } }, { files: { ".comm/relay/app.log.jsonl": `${'{"n":"' + "x".repeat(990) + '"}'}\n`.repeat(540) } }),
 
 	// ── the keeper's word on a watcher that ended with none ──────────────────────────────────────────────────────────
+	kept(0, "exited 0 without writing its end"),
+	kept(128, "exited 128 without writing its end"),
+	kept(159, "was killed by signal 31 (SIGSYS)"),
+	kept(160, "was killed by signal 32"),
 	...[["1", "exit 1"], ["137", "KILL"], ["143", "TERM"], ["134", "a fault it could not catch"], ["129", "HUP"], ["130", "INT"], ["70", "exit 70"]].map(([rc, what]) =>
 		relay(`kept: a watcher ended by ${what}`, { steps: [...terminal, orphan("app"), dead, { args: ["--kept", "$D/.comm/relay/app.json", rc, ARMED_AT] }, reap()] })),
 	relay("kept: a record of another arming is not touched", { steps: [...terminal, orphan("app"), dead, { args: ["--kept", "$D/.comm/relay/app.json", "1", "2000-01-01T00:00:00.000Z"] }, reap()] }),

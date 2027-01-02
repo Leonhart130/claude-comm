@@ -180,7 +180,7 @@ const CONTROLS = [
 // the stand-in build is the command line's too: it alone reads the sockets the judge names
 export const tool = {
 	word: "launch", script: "launch.mjs", reads: () => false, portLine: portLine("launch"),
-	coverControl: "the mark fails: said, the session is up", scenarios: SCENARIOS, controls: CONTROLS,
+	coverControl: "minimized with no window of its own", scenarios: SCENARIOS, controls: CONTROLS,
 	smooth: (t, run, name) => {
 		if (name?.endsWith(" stderr") && t.includes("REFUSING to split:") && !run.pids.length)
 			t = t.replace(/\(pid ([1-9]\d{1,6}) is in no kitty window/, (all, id) => +id <= 4194304 ? "(pid <asker> is in no kitty window" : all)

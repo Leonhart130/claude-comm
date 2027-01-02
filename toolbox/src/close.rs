@@ -112,6 +112,19 @@ enum Look {
     Blind,
 }
 
+// In the judge, the same private directory answers the listing and the probe.
+// A direct --verify on a fixture file still sees that file come and go.
+fn socket_present(sock: &[u16]) -> bool {
+    #[cfg(feature = "standin-host")]
+    if terminal::server_pid(sock).is_some() {
+        if let Some(names) = std::env::var_os("JUDGE_SOCKETS") {
+            let names = files::name(&names);
+            return text::split(&names, ' ').any(|name| cat!["/tmp/", name].as_slice() == sock);
+        }
+    }
+    files::exists(sock)
+}
+
 /// `toolbox close --verify <sock> <id> <record>`. THREE STATES, NOT TWO: "I could not look" is never "it worked".
 fn verify(args: &[Js]) -> Result<i32, Stop> {
     let at = |i: usize| args.get(i).cloned().unwrap_or_default();
@@ -119,7 +132,7 @@ fn verify(args: &[Js]) -> Result<i32, Stop> {
     let mut why = Js::new();
     let mut look = || -> Result<Look, Stop> {
         // the terminal unlinks a socket when its server ends: the window went with it
-        if args.get(1).is_none() || !files::exists(&sock) {
+        if args.get(1).is_none() || !socket_present(&sock) {
             return Ok(Look::Gone);
         }
         let r = terminal::list(&sock);
@@ -274,7 +287,7 @@ fn watch_it_go(sock: &[u16], id: &[u16], record: &[u16]) {
     records::detach(&c, None);
 }
 
-/// `toolbox close --after-turn <pid> <sock> <id> <record> <root> <agent> <transcript> <offset> <force>`
+/// `toolbox close --after-turn <pid> <sock> <id> <record> <root> <agent> <transcript> <offset> <force> [parent-publishes]`
 fn after_turn(args: &[Js]) -> Result<i32, Stop> {
     let at = |i: usize| args.get(i).cloned().unwrap_or_else(|| text::j("undefined"));
     let (me, sock, id, record, root, agent, transcript, offset, forced) = (at(1), at(2), at(3), at(4), at(5), at(6), at(7), at(8), at(9));
@@ -283,7 +296,26 @@ fn after_turn(args: &[Js]) -> Result<i32, Stop> {
         note(&record, more);
         Ok(1)
     };
-    note(&record, vec![("closer_pid", Value::Num(f64::from(std::process::id())))]);
+    // The parent publishes the complete arming before it returns. A second
+    // writer here could truncate it under --cancel or restore an older copy.
+    let pid = f64::from(std::process::id());
+    if args.get(10).is_some_and(|s| text::eq(s, "parent-publishes")) {
+        let published = || records::read(&record).is_some_and(|r| {
+            matches!(r.at("deferred"), Some(Value::Bool(true))) && records::whole_pid(r.at("closer_pid")) == Some(pid)
+        });
+        for attempt in 0..=200 {
+            if published() {
+                break;
+            }
+            if attempt == 200 {
+                return Ok(1);
+            }
+            nap(10);
+        }
+    } else {
+        // A direct --after-turn has no publisher.
+        note(&record, vec![("closer_pid", Value::Num(pid))]);
+    }
     let armed = time::now_ms();
     let how = if text::eq(&transcript, "-") {
         // no registry entry at the arming: nothing to read, so the grace alone - and the record says so
@@ -639,7 +671,7 @@ fn own_window(args: &[Js], out: &mut Out) -> Result<i32, Stop> {
         let mut c = ours::own("close");
         let force = text::j(if has("--force") { "force" } else { "-" });
         let pid = text::j(&text::number(me));
-        c.arg("--after-turn").args([&pid, &win.sock, &id, record, root, &launched_for, &transcript, &offset, &force].map(|a| files::os(a)));
+        c.arg("--after-turn").args([&pid, &win.sock, &id, record, root, &launched_for, &transcript, &offset, &force].map(|a| files::os(a))).arg("parent-publishes");
         let closer = records::detach(&c, None);
         // the closer's pid is written HERE, before this returns: a second close in the same turn reads it
         let mut full = records::copy(&state);

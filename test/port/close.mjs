@@ -30,22 +30,54 @@ const verify = (name, sc, shows) => close(name, { ...sc, shows, steps: [...sc.be
 const sock = kitty("sock", "")
 
 const REST = '{"type":"user","message":{"content":"work"}}\n{"type":"system","subtype":"turn_duration"}\n'
+const integrated = kitty("verify-after-close", "")
+const closing = "kitten [@] [--to] [unix:/tmp/kitty-101] [close-window] [--match] [id:5]"
+const look = "kitten [@] [--to] [unix:/tmp/kitty-101] [ls]\n"
+// Count only the probe's final, uninterrupted reads on the exact server.
+// The eight-second negative observation takes more reads on the faster side.
+const observations = (trace, r) => {
+	const tail = trace.split(closing + "\n")
+	if (tail.length !== 2 || !tail[1].length || tail[1].split(look).some(Boolean) ||
+		r?.sock !== "/tmp/kitty-101" || r.window !== 5 || r.blind_looks !== 0) return 0
+	const n = tail[1].length / look.length
+	const elapsed = Date.parse(r.verified_at) - Date.parse(r.closing_at ?? r.at)
+	if (r.gone === true && elapsed >= 0 && n === 1) return n
+	return r.gone === false && elapsed >= 8000 && n >= 4 && n <= 32 ? n : 0
+}
+const compareClose = (t, run, name) => {
+	if (name === ".kitty/calls") {
+		const body = run.files.find(f => f.name === ".comm/close/app.json")?.body
+		if (body) {
+			let r
+			try { r = JSON.parse(body.slice(body.indexOf("\n") + 1)) } catch { return t }
+			const n = observations(t, r)
+			if (n > 1) return t.slice(0, -n * look.length) + look + "(still there after 8 s)\n"
+		}
+	}
+	return smooth(t, run, name)
+}
 /** A second witness besides the command's own words: every close and its exact target. */
 const target = { do: (D) => {
 	const p = join(D, ".kitty/calls")
-	const calls = (existsSync(p) ? readFileSync(p, "utf8") : "").split("\n").filter(l => l.includes("[close-window]"))
+	const trace = existsSync(p) ? readFileSync(p, "utf8") : ""
+	const calls = trace.split("\n").filter(l => l.includes("[close-window]"))
 	const file = join(D, ".comm/close/app.json")
 	const r = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {}
 	const asked = who => existsSync(join(D, ".comm/asked/app", who))
 	write(D, "target.txt", [
-		"target " + (!calls.length ? "none" : calls.length === 1 && calls[0] === "kitten [@] [--to] [unix:/tmp/kitty-101] [close-window] [--match] [id:5]" ? "5 once" : "wrong"),
+		"target " + (!calls.length ? "none" : calls.length === 1 && calls[0] === closing ? "5 once" : "wrong"),
+		"probe " + (!observations(trace, r) ? "unproved" : r.gone ? "gone" : "still there"),
+		"closer " + (existsSync(join(D, ".kitty/armed")) && r.deferred === true && r.closer_pid === null ? "live then cleared" : "unproved"),
+		"failure " + (r.close_failed ?? "-"),
 		"forced " + r.forced + " by " + r.by, "asked leader " + asked("leader") + " web " + asked("web"),
 	].join("\n") + "\n")
 } }
-const theirs = (name, args, { files = {}, before = [], after = [], vars = ME.vars, runtime = null, config = CFG, shows = [], caller = ".", closes = false } = {}) => close(name, {
-	config, shows: [...shows, closes ? /^target 5 once$/m : /^target none$/m], files: { "t1.jsonl": REST, ...files }, steps: [
+const verified = until(".comm/close/app.json", /"verified_at": "[^"]+"[^}]*"gone": (true|false|null)[^}]*"blind_looks": \d+\s*}\s*$/)
+const theirs = (name, args, { files = {}, before = [], after = [], vars = ME.vars, runtime = null, config = CFG, shows = [], caller = ".", closes = false, stays = false } = {}) => close(name, {
+	config, shows: [...shows, ...(closes ? [/^target 5 once$/m, stays ? /^probe still there$/m : /^probe gone$/m] : [/^target none$/m])], files: { "t1.jsonl": REST, ...files }, steps: [
+		integrated,
 		orphan("app", "$D/t1.jsonl", runtime), listing([{ id: 5, shell: "P0", vars }]), kitty("screen", screen()), kitty("close.sh", `echo '[]' > "$K/ls.json"\n`), ...before,
-		byAlone(args, { in: caller }), said("ran.txt"), target, said("target.txt"), reap(), ...after,
+		byAlone(args, { in: caller }), ...(closes ? [verified] : []), said("ran.txt"), target, said("target.txt"), reap(), ...after,
 	],
 })
 const team = cfg({ teams: { web: ["app"] } })
@@ -129,8 +161,12 @@ const SCENARIOS = [
 		config: team, files: { ...ownRequest, ...webRequest }, shows: [/"would_close": true/, /^asked leader true web true$/m],
 	}),
 	theirs("a failed close cannot withdraw the caller's request", ["--agent", "app"], {
-		config: team, files: ownRequest, closes: true, before: [kitty("close.exit", "7"), kitty("close.sh", ":\n")],
-		shows: [/close-window failed \(exit 7\)/, /^asked leader true web false$/m, /exit 4/],
+		config: team, files: ownRequest, closes: true, stays: true, before: [kitty("close.exit", "7"), kitty("close.sh", ":\n")],
+		shows: [/close-window failed \(exit 7\)/, /^asked leader true web false$/m, /^exit 4$/m],
+	}),
+	theirs("a terminal that returns zero but leaves the window cannot withdraw the request", ["--agent", "app"], {
+		config: team, files: ownRequest, closes: true, stays: true, before: [kitty("close.sh", ":\n")],
+		shows: [/the probe says it is still there/, /^asked leader true web false$/m, /^exit 4$/m],
 	}),
 	theirs("the other agent's claim keeps its window", ["--agent", "app"], { files: CLAIM, shows: [/still holding port:3000/] }),
 ]
@@ -140,19 +176,27 @@ const TURN = { "t0.jsonl": '{"type":"user","message":{"content":"work"}}\n' }
 /** The close empties the listing, as a closed window leaves it. */
 const goes = kitty("close.sh", `echo '[]' > "$K/ls.json"\n`)
 const over = (args, how = {}) => inSession(args, { record: ".comm/close/app.json", done: '"verified_at": "\\|_at": ".*"cancel\\|"cancelled_at"\\|"abandoned_at"\\|"session_gone_at"', ...how })
-const asked = (name, args, how = {}, sc = {}) => close(name, { ...sc, files: { ...TURN, ...sc.files }, steps: [...(sc.before ?? [mine(), goes]), over(args, how), until(".comm/close/app.json", /"verified_at": "|"cancelled_at"|"abandoned_at"|"session_gone_at"/), said()] })
+const asked = (name, args, how = {}, sc = {}) => close(name, {
+	...sc, files: { ...TURN, ...sc.files },
+	shows: [...(args.length ? [] : [/^closer live then cleared$/m]), ...(sc.shows ?? [])],
+	steps: [integrated, ...(sc.before ?? [mine(), goes]), over(args, how),
+		until(".comm/close/app.json", /"verified_at": "|"cancelled_at"|"abandoned_at"|"session_gone_at"/), said(), target, said("target.txt")],
+})
+const refused = { before: [mine(), kitty("close.exit", "1"), kitty("close.err", "no such window\n")], shows: [/^target 5 once$/m, /^probe still there$/m] }
 
 SCENARIOS.push(
 	asked("a dry run of its own close says what would happen, and closes nothing", ["--dry-run"]),
-	asked("at once: the window closes and the probe sees it go", ["--now"]),
-	asked("at once: a close the terminal refuses is said, and the window stays", ["--now"], {}, { before: [mine(), kitty("close.exit", "1"), kitty("close.err", "no such window\n")] }),
+	asked("at once: the window closes and the probe sees it go", ["--now"], {}, { shows: [/^probe gone$/m] }),
+	asked("at once: a close the terminal refuses is said, and the window stays", ["--now"], {}, { ...refused, shows: [...refused.shows, /close-window failed \(exit 1\)/, /^exit 4$/m] }),
 	asked("armed: the window closes only after the turn that asked has ended", [], { between: 'sleep 2.6; cp "$JUDGE_DIR/.kitty/calls" "$JUDGE_DIR/calls.in-the-turn"' }),
 	asked("armed: a second asking in the same turn is already armed", [], { between: '"$@" >> "$JUDGE_DIR/armed.txt" 2>&1' }),
 	asked("armed then cancelled: the window stays", [], { between: 'sleep 0.3; "$SIDE0" "$SIDE1" --cancel >> "$JUDGE_DIR/armed.txt" 2>&1' }),
 	asked("armed, then a prompt typed: the window stays", [], { between: `printf '{"type":"user","message":{"content":"one more"}}\\n' >> "$JUDGE_DIR/t0.jsonl"; sleep 0.5` }),
 	asked("armed, then mail: the window stays and the mail is read", [], { between: `mkdir -p "$JUDGE_DIR/.comm/inbox/app"; printf '{"id":"2026-05-28T10-00-00-000Z-abc123","from":"leader","to":"app","kind":"nudge","ref":"R.md","refPath":"R.md","note":"read it","ts":"2026-05-28T10:00:00.000Z","to_state":"busy"}' > "$JUDGE_DIR/.comm/inbox/app/2026-05-28T10-00-00-000Z-abc123.json"` }),
-	asked("armed by a session the registry does not know: closed after the grace alone", [], { env: { UNREGISTERED: "1" } }),
-	asked("armed: a close the terminal refuses is written in the record", [], {}, { before: [mine(), kitty("close.exit", "1"), kitty("close.err", "no such window\n")] }),
+	asked("armed by a session the registry does not know: closed after the grace alone", [], { env: { UNREGISTERED: "1" } }, { shows: [/^probe gone$/m] }),
+	asked("armed: a close the terminal refuses is written in the record", [], {}, {
+		...refused, shows: [...refused.shows, /^failure kitten @ close-window exit 1: no such window$/m],
+	}),
 )
 
 const CONTROLS = [
@@ -163,5 +207,5 @@ const CONTROLS = [
 
 export const tool = {
 	word: "close", script: "close.mjs", reads: () => false, portLine: portLine("close"),
-	coverControl: "the probe sees the window still there", scenarios: SCENARIOS, controls: CONTROLS, smooth,
+	coverControl: "a listing that is no listing is not gone", scenarios: SCENARIOS, controls: CONTROLS, smooth: compareClose,
 }
