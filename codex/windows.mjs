@@ -247,17 +247,14 @@ function below(root, dir, cfg) {
 /**
  * The sandbox writes where a path LEADS: a folder or a .tmp swapped for a link would open the next command anywhere in the home. Each is
  * therefore a writable root of its own, which Codex mounts in every command: a mount point cannot be moved or removed. In the window of
- * whoever is above too, and every folder between (seen on 0.180.0: a folder swapped whole is followed by its own window's next command).
+ * whoever is above too (seen on 0.180.0: a folder swapped whole is followed by its own window's next command). A folder between two of
+ * them is not named: Codex holds it itself.
  * Codex then keeps each root's .git read-only: a repository below, which the window above could write until now, is named as well. Only
  * a real folder: a .git file as a root fails every command.
  */
 function held_roots(dir, subs) {
-	const out = [dir]
-	for (const f of subs) {
-		const way = relative(dir, f).split(sep)
-		for (let i = 1; i <= way.length; i++) out.push(join(dir, ...way.slice(0, i)))
-	}
-	out.push(...out.slice(1).map((d) => join(d, ".git")).filter((g) => { try { return lstatSync(g).isDirectory() } catch { return false } }))
+	const out = [dir, ...subs]
+	out.push(...subs.map((d) => join(d, ".git")).filter((g) => { try { return lstatSync(g).isDirectory() } catch { return false } }))
 	out.push(...[dir, ...subs].map((d) => join(d, ".tmp")))
 	return ["-c", `sandbox_workspace_write.writable_roots=${JSON.stringify([...new Set(out)])}`]
 }

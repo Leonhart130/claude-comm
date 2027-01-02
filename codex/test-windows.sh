@@ -345,6 +345,12 @@ section_window() {
 
 section_guards() {
 	project g git
+	# the time limit of the one-at-a-time lock, on a copy that waits one second instead of ninety
+	mkdir -p "$T/run/claude-toolbox"; sed 's/-w 90 /-w 1 /' "$T/code/open.sh" > "$T/code/open-1s.sh"
+	flock "$T/run/claude-toolbox/codex-windows.lock" sleep 3 & holding=$!; HANDS="$HANDS $holding"; sleep 0.2
+	has "another opening takes too long: said" "$(run sh "$T/code/open-1s.sh" "$P" expert)" "dure trop"
+	is "  and nothing opened" "$(launches)" 0
+	wait $holding
 	by_hand "$P/chief/expert"
 	has "a Codex opened by hand there" "$(run $OPEN "$P" expert)" "Un Codex ouvert à la main est déjà dans"
 	for p in $HANDS; do kill "$p" 2>/dev/null; done; forget
@@ -502,10 +508,6 @@ section_leader() {
 	is "  and nothing opened" "$(lastrun)" ""
 	has "no such folder" "$(L $LEADER nothing)" "Je ne trouve pas le dossier $T/home/Dev/nothing"
 	has "  and the names that exist with a bus" "$(L $LEADER nothing)" "qui ont un bus : l."
-	mkdir -p "$P/apps/web"; sed -i 's|"agents":{|"agents":{"web":"apps/web",|' "$P/.comm/config.json"
-	L $LEADER l >/dev/null
-	has "a folder between is held too" "$(lastrun | grep writable_roots)" "\"$P/apps\",\"$P/apps/web\""
-	forget
 	has "never on the home folder" "$(cd "$T/home" && L $LEADER)" "tout votre dossier personnel"
 	: > "$T/fake/logged-out"
 	has "not logged in" "$(L $LEADER l)" "codex login"
@@ -980,7 +982,7 @@ E2
 	sleep 0.5; grep -qs " $P/chief" /proc/[0-9]*/mountinfo && fail "  nothing stays mounted after close" "$(grep -ls " $P/chief" /proc/[0-9]*/mountinfo)" || pass
 	# a claim a real window takes through bus.sh is that window's, while it stands: only with a bus that looks for a Codex window
 	if grep -qs 'isCodexWindow' "$T/code/bus/session-registry.mjs"; then claim_of_a_window; else notplayed "a claim taken by a real window (this bin/ does not look for one: TOOLBOX_BIN)"; fi
-	# the leader's window, then the same conversation resumed: every folder below, and the one between
+	# the leader's window, then the same conversation resumed: every folder below, and the one between, which Codex holds itself
 	for how in "" --reprendre; do
 		rm -f "$P/lead.out" "$T/fake/win.90" "$T/fake/win.90.say"
 		win python3 -I "$T/pty.py" "$T/fake/win.90" /bin/sh "$T/code/leader.sh" $how "$P" > "$T/lead.log" & HANDS="$HANDS $!"; holder=$!
