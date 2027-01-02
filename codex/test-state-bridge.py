@@ -199,7 +199,7 @@ def _(w): w.talk(1,f"{w.P}/one",ev("task_started",7230),ev("token_count",630,rat
 @sc("a usage limit 40 min ago, its end passed; the week's window, far from full, ends in days","repos")
 def _(w): w.talk(1,f"{w.P}/one",ev("task_started",2430),ev("token_count",2410,rate_limits={"primary":{"used_percent":100,"resets_at":int(time.time())-60},"secondary":{"used_percent":20,"resets_at":int(time.time())+400000}}),ERR(2400)[1]); w.win(f"{w.P}/one",1)
 def play(k,title,f,team,but,mute,want):
-    L=[]; w=W(team,k); w.kids.append(subprocess.Popen(["flock","--no-fork","-n",f"{w.P}/.comm/bridge/one.lock","sleep","60"])); time.sleep(.1)
+    L=[]; w=W(team,k); w.kids.append(subprocess.Popen(["flock","--no-fork","-n",f"{w.P}/.comm/bridge/one.lock","sh","-c","echo; exec sleep 60"],stdout=subprocess.PIPE)); w.kids[-1].stdout.readline()   # the lock is held, however loaded the PC is
     try:
         f(w)
         if w.st is not None: json.dump({"sent":{},"out":[],"hours":{"toClaude":[],"toCodex":[]},"told":{},**w.st},open(f"{w.P}/.comm/bridge/one.json","w"))
