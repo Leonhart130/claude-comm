@@ -5,7 +5,7 @@
  * owner's `tell`) first on PATH, the terminal's sockets `JUDGE_SOCKETS`, and a `claude` that is `/bin/sleep`: what a stand-in
  * launch starts, with a working folder in the agent's, is a session to `who`, and is killed before the next side runs.
  */
-import { writeFileSync, mkdirSync, readFileSync, readdirSync, readlinkSync } from "node:fs"
+import { writeFileSync, mkdirSync, readFileSync, readdirSync, readlinkSync, unlinkSync } from "node:fs"
 import { join, dirname } from "node:path"
 import { spawn, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
@@ -32,6 +32,9 @@ const reap = { do: (D) => {
 		if (!/^\d+$/.test(p)) continue
 		try { if (readlinkSync(`/proc/${p}/cwd`).startsWith(`${D}/`) && readFileSync(`/proc/${p}/cmdline`, "utf8").startsWith(`${D}/.bin/claude\0`)) process.kill(Number(p), "SIGKILL") } catch {}
 	}
+	// what the stand-in's own start wrote is named by its pid, each side its own: taken away once the run is over
+	const dir = join(D, ".run/claude-comm/sessions")
+	try { for (const f of readdirSync(dir)) if (readFileSync(join(dir, f), "utf8").includes("/opened.jsonl")) unlinkSync(join(dir, f)) } catch {}
 } }
 /** What a launch does: a window 77 with a session in app's folder; `takes`: it reads its mail; `marked`: it carries the mark. */
 const launches = ({ session = true, takes = true, marked = true, registered = true } = {}) => ({ ".kitty/launch.sh": [
