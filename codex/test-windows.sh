@@ -191,7 +191,7 @@ section_open() {
 	hasnt "  with no mark" "$(lastrun)" "Transmis"
 	forget
 	end="puis termine ton tour. Ton courrier arrive entre deux tours : n'attends jamais dedans."
-	has "default words: never to wait inside a turn" "$(run $OPEN "$P" expert >/dev/null; lastrun)" "arg=Lis AGENTS.md, puis HANDOFF.md s'il existe, $end"
+	has "default words: never to wait inside a turn" "$(run $OPEN "$P" expert >/dev/null; lastrun)" "arg=Lis AGENTS.md, puis HANDOFF.md s'il existe. S'il donne une tâche commencée et pas finie, reprends-la et finis-la, $end"
 	forget
 	has "the caller's words end the same way" "$(run $OPEN "$P" expert 'Fais le tri.' >/dev/null; lastrun)" "arg=Fais le tri, $end"
 	forget
