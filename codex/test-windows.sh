@@ -681,7 +681,7 @@ section_rules() {
 	if grep -q 'systemctl' "$INSTALLER"; then
 		H=$T/home; units=$H/.config/systemd/user; mkdir -p "$units"; printf '[Service]\nWorkingDirectory=%s\n' "$P" > "$units/codex-bridge-r-leader.service"
 		printf '#!/bin/sh\nexit 0\n' > "$T/bin/systemctl"; chmod +x "$T/bin/systemctl"
-		line=$(sed -n 's/^sh \(.*\)\/start\.sh <project> \(.*--stop\).*/\2/p' "$SRC/README.md")
+		line=$(sed -n 's/^sh \(.*\)\/start\.sh <project> \(.*--stop\).*/\2/p' "$CODE/README.md")
 		has "the page has the line that stops the bridges" "$line" "--stop"
 		run sh "$T/code/start.sh" "$P" $line >/dev/null
 		[ ! -e "$units/codex-bridge-r-leader.service" ] && pass || fail "  the page's line takes the service away" "$line"
