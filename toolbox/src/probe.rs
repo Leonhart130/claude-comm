@@ -581,6 +581,11 @@ fn wake_call(f: &str, args: Vec<Value>) -> Option<Result<Value, Fail>> {
             canon(object(vec![("retryMs", Value::Num(b.retry_ms)), ("notifyAfterMs", Value::Num(b.notify_after_ms)), ("maxMs", Value::Num(b.max_ms))]))
         }
         "focus" => yes(run::window_has_focus(at(0)?, at(1)?)),
+        // the tail read at a size the judge says: the file may hold less by the time it is read
+        "tail" => {
+            let t = read::tail("0", &said(0), num(1) as u64).unwrap_or_else(|why| read::TurnRead { state: "unknown", why, unregistered: false, call: None });
+            canon(object(vec![("state", word(t.state)), ("why", Value::Str(t.why))]))
+        }
         "hold" => {
             let held = lock::hold_keyboard(&said(0), &said(1), &said(2));
             std::thread::sleep(std::time::Duration::from_millis(num(3) as u64));

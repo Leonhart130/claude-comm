@@ -5,7 +5,8 @@
  *
  *   node test/port/probe.mjs <script> <function>
  */
-import { readFileSync, realpathSync } from "node:fs"
+import fs, { readFileSync, realpathSync } from "node:fs"
+import { syncBuiltinESMExports } from "node:module"
 import { join, dirname } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
@@ -44,6 +45,14 @@ const wakeCalls = (w) => ({
 	fresh: (agent, cfg, turn, opts = {}) => canon(w.freshDecision(agent, cfg || null, turn || null, opts)),
 	box: (cfg) => canon(w.boxRules(cfg)),
 	focus: (tree, id) => w.windowHasFocus(tree, id),
+	// `readTurn` with the size a `stat` gave SAID: the transcript may hold less by the time it is read
+	tail: (path, size) => {
+		const real = fs.statSync
+		fs.statSync = (p, ...rest) => { const s = real(p, ...rest); if (p === path) s.size = size; return s }
+		syncBuiltinESMExports()
+		try { return canon(threw(() => { const t = w.readTurn(0, () => ({ ok: true, transcript: path })); return { state: t.state, why: t.why } })) }
+		finally { fs.statSync = real; syncBuiltinESMExports() }
+	},
 	hold: (sock, id, what, ms) => {
 		const kb = w.holdKeyboard({ sock, id }, what)
 		Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)

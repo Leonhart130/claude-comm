@@ -7,7 +7,6 @@ use crate::host::{self, Call, Since};
 use crate::json::{self, Obj, Value};
 use crate::text::{self, Js};
 use crate::{files, paths, registry, time, Fail};
-use std::io::{Read, Seek, SeekFrom};
 
 /// V8's longest text: a tail past it is not read.
 const STRING_MAX: u64 = 536_870_888;
@@ -57,19 +56,17 @@ fn unreadable(code: &str) -> TurnRead {
     TurnRead::new("unknown", cat!["transcript unreadable (", code, ")"])
 }
 
-fn tail(pid: &str, path: &[u16], size: u64) -> Result<TurnRead, Js> {
+pub(crate) fn tail(pid: &str, path: &[u16], size: u64) -> Result<TurnRead, Js> {
     let host = host::rung_of(pid);
     let coded = |e: std::io::Error| text::j(e.raw_os_error().map_or("UNKNOWN", files::code_of));
-    let mut f = std::fs::File::open(files::os(path)).map_err(coded)?;
+    let f = std::fs::File::open(files::os(path)).map_err(coded)?;
     let mut n: u64 = 1 << 16;
     loop {
         let len = n.min(size);
         if len > STRING_MAX {
             return Err(text::j("ERR_STRING_TOO_LONG"));
         }
-        f.seek(SeekFrom::Start(size - len)).map_err(coded)?;
-        let mut bytes = Vec::new();
-        (&mut f).take(len).read_to_end(&mut bytes).map_err(coded)?;
+        let bytes = files::tail_at(&f, size - len, len).map_err(coded)?;
         let all = String::from_utf8_lossy(&bytes);
         let body = if len < size { all.split_once('\n').map_or("", |(_, rest)| rest) } else { &*all };
         let rows = rows_of(body);
@@ -138,11 +135,8 @@ impl Gained {
         if size <= self.pos {
             return;
         }
-        let Ok(mut f) = std::fs::File::open(files::os(transcript)) else { return };
-        let mut bytes = Vec::new();
-        if f.seek(SeekFrom::Start(self.pos)).is_err() || (&mut f).take(size - self.pos).read_to_end(&mut bytes).is_err() {
-            return;
-        }
+        let Ok(f) = std::fs::File::open(files::os(transcript)) else { return };
+        let Ok(bytes) = files::tail_at(&f, self.pos, size - self.pos) else { return };
         let all = String::from_utf8_lossy(&bytes);
         let Some(cut) = all.rfind('\n') else { return };
         let head = all.get(..cut).unwrap_or_default();
