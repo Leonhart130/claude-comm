@@ -332,3 +332,92 @@ pub fn setups() -> Vec<&'static dyn Setup> {
     all.push(&standin::Standin);
     all
 }
+
+// ── P4: wake ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+use crate::wake::Reading;
+
+/// F4/F5. The last real call of a session: when it was made (ms) and the context it carried, as its file gives it.
+#[derive(Debug)]
+pub struct Call {
+    pub at: f64,
+    pub context: Value,
+}
+
+/// F4. The state of a transcript: "idle", "ending" or "busy", and the row that decided, if one did.
+#[derive(Debug, Clone, Copy)]
+pub struct Turning {
+    pub state: &'static str,
+    pub row: Option<usize>,
+}
+
+/// F4. What the rows written since a deferred action was armed say.
+#[derive(Debug)]
+pub enum Since {
+    /// true once the turn that asked has closed
+    Ended(bool),
+    Cancel(Js),
+}
+
+/// F7. The keys of its input box, as characters typed.
+#[derive(Debug)]
+pub struct Keys {
+    pub enter: &'static str,
+    /// to the start, to the end of the line the cursor is on
+    pub start: &'static str,
+    pub end: &'static str,
+    /// empties one visual line, from the end
+    pub kill: &'static str,
+}
+
+/// F3. The runtime's own record of a process.
+#[derive(Debug)]
+pub enum Record {
+    /// it cannot say
+    Unknown,
+    /// a positive absence
+    Absent,
+    /// `mine` false when it is another process's; `waiting` only when its start tick says it is this one's and it is on a dialog
+    Found { mine: bool, waiting: bool },
+}
+
+/// What ringing a session asks of its host, beyond what every tool asks of it.
+pub trait Rung: Host {
+    /// F3. The runtime's record of this process, asked when no registry has it.
+    fn record(&self, pid: &str) -> Record;
+    /// F4. "idle", "busy", or nothing for a row that decides nothing. Err where JavaScript throws.
+    fn row_verdict(&self, row: &Value) -> Result<Option<&'static str>, Fail>;
+    /// F4. The state of a transcript, rows oldest first.
+    fn turn_state(&self, rows: &[Value]) -> Result<Turning, Fail>;
+    /// F4. The last real call among the rows.
+    fn last_call(&self, rows: &[Value]) -> Result<Option<Call>, Fail>;
+    /// F4. Which row decided, in words, as of `now`.
+    fn describe(&self, state: &str, row: Option<&Value>, now: f64) -> Result<Js, Fail>;
+    /// F4. What the rows written since a deferred action was armed say.
+    fn since_arming(&self, rows: &[Value]) -> Result<Since, Fail>;
+    /// F7. Its input box on a screen.
+    fn at_rest(&self, screen: &[u16]) -> Reading;
+    /// F7.
+    fn keys(&self) -> &'static Keys;
+}
+
+/// Every host, as one that can be rung: the list of `all`, in its order.
+fn rung() -> &'static [&'static dyn Rung] {
+    #[cfg(not(feature = "standin-host"))]
+    const ALL: &[&dyn Rung] = &[&claude::Claude];
+    #[cfg(feature = "standin-host")]
+    const ALL: &[&dyn Rung] = &[&claude::Claude, &standin::Standin];
+    ALL
+}
+
+/// `basename(argv[0])` of a process, "" when it cannot be read.
+pub fn name_of(pid: &str) -> Js {
+    let line = crate::procs::cmdline(pid).unwrap_or_default();
+    crate::paths::basename(&text::j(line.split('\0').next().unwrap_or("")), "")
+}
+
+/// The host a process is a session of, by its name: the first when no name says.
+pub fn rung_of(pid: &str) -> &'static dyn Rung {
+    let name = name_of(pid);
+    rung().iter().copied().find(|h| h.is_session(&name)).unwrap_or(&claude::Claude)
+}

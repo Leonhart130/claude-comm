@@ -24,8 +24,14 @@
  * Then each tool's own checks with their controls, the refusals of its Node source counted by the blocks that ran, and a
  * build with a panic planted in a hook (compiled without optimisation: some seconds), with and without the line of main.rs.
  *
- * Look for a parent `.git` before, between and after the two sides. If seen, count the pair and replay it
- * at most three times. A .git still seen on the last attempt is a fault.
+ * In the project and HOME/.claude/sessions, recognized times near the run are smoothed.
+ * Other neighbours retain dates as text. Filesystem timestamps are ignored.
+ * With --mutants, only "hangs": true accepts a timeout as a fault of the program. A Node timeout always prevents a verdict.
+ * For "no answer in 15 s, ended by the judge", replay that scenario 50 times before changing the program.
+ * Look for a parent `.git` before, between and after the sides and at each step, including --many.
+ * A visit entirely between two looks can escape detection. Use a TMPDIR outside any repository.
+ * A timeout is final. Otherwise count each affected pair once and replay it at most three times. A .git seen on the last attempt is a fault.
+ * Read the replay count and paths even on green, since a replay may hide an intermittent failure.
  * Each scenario is built, run with Node, removed, built again at the same path and run with the program. The environment is
  * built, never inherited. The sessions `who` must see are stand-ins the judge starts (argv[0] `claude`, cwd in the throwaway
  * project, a record under a throwaway HOME): the machine's own sessions have no folder there, so they stay out of both.

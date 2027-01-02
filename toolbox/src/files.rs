@@ -32,6 +32,7 @@ fn words(errno: i32) -> (&'static str, &'static str) {
         12 => ("ENOMEM", "not enough memory"),
         13 => ("EACCES", "permission denied"),
         16 => ("EBUSY", "resource busy or locked"),
+        7 => ("E2BIG", "argument list too long"),
         17 => ("EEXIST", "file already exists"),
         18 => ("EXDEV", "cross-device link not permitted"),
         19 => ("ENODEV", "no such device"),
@@ -100,6 +101,20 @@ pub fn is_plain_file(p: &[u16]) -> bool {
 
 pub fn stat(p: &[u16]) -> Result<Metadata, Fail> {
     fs::metadata(os(p)).map_err(|e| failed(&e, "stat", Some(p), None))
+}
+
+/// `Buffer.alloc(len)` filled by ONE `readSync(fd, buf, 0, len, pos)`: what was not read - a file that shrank since its
+/// size was taken - stays zero, and the whole buffer is handed back, as Node decodes it whole. Never a read to the end,
+/// never two reads (rust/COMMON.md, "A tail is read in ONE read").
+pub fn tail_at(file: &fs::File, pos: u64, len: u64) -> io::Result<Vec<u8>> {
+    let len = usize::try_from(len).map_err(|_| io::ErrorKind::OutOfMemory)?;
+    let mut out = Vec::new();
+    out.try_reserve_exact(len).map_err(|_| io::ErrorKind::OutOfMemory)?;
+    out.resize(len, 0);
+    if len > 0 {
+        std::os::unix::fs::FileExt::read_at(file, &mut out, pos)?;
+    }
+    Ok(out)
 }
 
 /// `readFileSync(p)`

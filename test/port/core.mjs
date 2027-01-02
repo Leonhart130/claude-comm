@@ -322,6 +322,17 @@ function changed(as, before, after) {
 /** The verbs that only read: both programs run one after the other on the SAME project, nothing replaced. */
 const READS = new Set(["who", "sent", "log", "inbox", "whoami"])
 export const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+// A child killed by spawnSync's deadline did not choose this exit. A real signal keeps its name.
+const LATE = "no answer in 15 s, ended by the judge"
+const exitOf = (r, status) => r.error?.code === "ETIMEDOUT"
+	? LATE
+	: status ?? String(r.status ?? r.signal ?? r.error?.code)
+// A shell may already have exited with its pipes still open. Only signal its private group.
+function endGroup(r, opts) {
+	if (!opts.detached || r.error?.code !== "ETIMEDOUT") return
+	if (!Number.isSafeInteger(r.pid) || r.pid <= 1) throw new Error(LATE + ", no safe group id")
+	try { process.kill(-r.pid, "SIGKILL") } catch (e) { if (e.code !== "ESRCH") throw e }
+}
 const minuteNow = () => Math.floor(Date.now() / 60_000)
 /** The ages a text prints ("IDLE 12 min", "3 h ago"): counted from a stamp, so they turn at that stamp's own second. */
 const AGE = /IDLE \d+ min|\d+ (?:min|h) ago|just now/g
@@ -380,8 +391,8 @@ export function play(k, sc, side) {
 		// a value that is exactly "$P0" or "$T0" is that number
 		const number = (line) => here(line.replace(/"\$([PT])(\d)"/g, (all, kind, i) => (kind === "P" ? pids : ticks)[Number(i)] ?? all))
 		/** One step by one side, the `i`th. `under`: the sessions it was run under, as [pid, start tick]. */
-		const mute = []
-		const run = (by, s, i) => {
+		const mute = [], cuts = []
+		const run = (by, s, i, pass = "") => {
 			const line = (args) => by.line ? by.line(args) : [...by.cmd, ...args]
 			// An observation (cat, cmp, ...) receives no tool command. A wrapper always owes a trace.
 			const observing = s.observe !== undefined
@@ -391,7 +402,8 @@ export function play(k, sc, side) {
 			const more = Object.fromEntries(Object.entries(s.env ?? {}).map(([key, v]) => [key, v === null ? null : here(v)]))
 			const merged = { ...env, ...more, ...by.env, ...(observing ? {} : by.sample?.()), ...(by.port ? sc.port?.env : {}) }
 			for (const [key, v] of Object.entries(merged)) if (v === null) delete merged[key]
-			const opts = { cwd, env: merged, input, timeout: 15_000, maxBuffer: 64 << 20 }
+			const opts = { cwd, env: merged, input, timeout: by.patience ?? 15_000, maxBuffer: 64 << 20, killSignal: "SIGKILL",
+				detached: !!(s.person || s.under || s.wrap || s.pipe) }
 			const traced = by.node && !observing && s.unproven !== "killed" && merged.NODE_V8_COVERAGE
 			const proof = traced && traceOf(traced, s.probe ? probeFile : by.entry?.(k, args))
 			const [program, ...rest] = observing ? ["/bin/sh", "-c", s.observe] : s.probe ? [...by.probe, ...args] : line(args)
@@ -404,19 +416,22 @@ export function play(k, sc, side) {
 				const file = join(k.scratch, "status")
 				rmSync(file, { force: true })
 				r = spawnSync("/bin/sh", ["-c", s.wrap ?? '{ "$@"; echo $? > "$0"; } | head -c 1', file, program, ...rest], opts)
+				endGroup(r, opts)
 				if (existsSync(file)) status = readFileSync(file, "utf8").trim()
 			} else {
 				const [wrapper, words] = wrapped(k, s, [program, ...rest])
 				rmSync(join(k.scratch, "status"), { force: true })
 				r = spawnSync(wrapper, words, opts)
-				if (s.person) status = readFileSync(join(k.scratch, "status"), "utf8").trim()
+				endGroup(r, opts)
+				if (s.person && r.error?.code !== "ETIMEDOUT") status = readFileSync(join(k.scratch, "status"), "utf8").trim()
 				if (s.person && status === "97") throw new Error("a step for a person ran under a session")
 				if (s.under && existsSync(join(k.scratch, "under"))) {
 					under = readFileSync(join(k.scratch, "under"), "utf8").trim().split("\n").map((line) => line.split(" "))
 					rmSync(join(k.scratch, "under"))
 				}
 			}
-			status ??= String(r.status ?? r.signal ?? r.error?.code)
+			if (r.error?.code === "ETIMEDOUT") cuts.push(`step ${i + 1}${pass}`)
+			status = exitOf(r, status)
 			const missing = proof && proof()
 			if (missing) mute.push(`step ${i + 1} (${args.join(" ").slice(0, 60)}): ${missing}`)
 			let stdout = (r.stdout ?? Buffer.from("")).toString("latin1"), stderr = (r.stderr ?? Buffer.from("")).toString("latin1")
@@ -429,6 +444,7 @@ export function play(k, sc, side) {
 		const out = [], twin = []
 		let replays = 0, observed = 0
 		for (const [i, step] of (sc.steps ?? []).entries()) {
+			side.look?.("step")
 			const s = Array.isArray(step) ? { args: step } : step
 			observation(s)
 			// `other`: the command line and environment of the other side, for a step that has one read what the other wrote
@@ -451,8 +467,8 @@ export function play(k, sc, side) {
 			const picture = () => ({ project: JSON.stringify(snapshot(D)), beside: snapshot(k.T, (name) => name === "p") })
 			const pair = () => {
 				const before = picture(), minute = minuteNow()
-				const a = run(side, s, i), between = picture()
-				const b = run(side.twin, s, i), after = picture()
+				const a = run(side, s, i, ", Node rereading"), between = picture()
+				const b = run(side.twin, s, i, ", program rereading"), after = picture()
 				// the sessions each was run under are its own: their pids are not compared
 				const own = (x, text) => x.under.reduce((t, [pid], n) => t.replace(new RegExp(`(?<![0-9])${pid}(?![0-9])`, "g"), `<U${n}>`), text)
 				const faults = []
@@ -469,7 +485,7 @@ export function play(k, sc, side) {
 				const err = STACK.test(a.stderr) ? thrown(a.stderr) : own(a, a.stderr)
 				if (err !== own(b, b.stderr)) faults.push(`${label} stderr, on the same project: ${differ(err, own(b, b.stderr))}`)
 				const same = [[a.status, b.status], [own(a, a.stdout), own(b, b.stdout)], [err, own(b, b.stderr)]].every(([x, y]) => ageless(x) === ageless(y))
-				return { faults, turned: unchanged && same && (minute !== minuteNow() || ages(a.stdout) !== ages(b.stdout)) }
+				return { faults, turned: !cuts.length && unchanged && same && (minute !== minuteNow() || ages(a.stdout) !== ages(b.stdout)) }
 			}
 			let p = pair()
 			if (p.faults.length && p.turned) { p = pair(); replays++ }   // played once more, never smoothed
@@ -481,7 +497,7 @@ export function play(k, sc, side) {
 			if (name !== "p" && name !== "home" && !prior.has(name)) k.discardNew?.(name)
 		}
 		const unproven = (sc.steps ?? []).filter((s) => s.unproven === "killed").length
-		return { out, twin, mute, unproven, observed, replays, files, pids, ticks, t0, t1: Date.now(), tz: env.TZ }
+		return { out, twin, mute, cuts, unproven, observed, replays, files, pids, ticks, t0, t1: Date.now(), tz: env.TZ }
 	} finally { stop(children); process.umask(umask) }
 }
 
@@ -518,7 +534,7 @@ export function normalized(run, own = (t) => t) {
 	for (let t = run.t0 - 60_000; t <= run.t1 + 60_000; t += 20_000) minutes.add(clock.format(t))
 	const smooth = (text) => {
 		// `own`: what one tool smooths of its own (test/port/<tool>.mjs `smooth`)
-		let t = own(text)
+		let t = own(text, run)
 		for (const n of NAMED) t = n.apply(t)
 		t = t.replace(/\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-[0-9a-f]{6}/g, (v) => {
 			const ms = Date.parse(v.slice(0, 24).replace(/T(\d\d)-(\d\d)-(\d\d)-/, "T$1:$2:$3."))
@@ -545,9 +561,18 @@ export const clip = (s) => JSON.stringify(s.length > 400 ? `${s.slice(0, 400)}â€
 /** Where two texts first differ, with what comes before. */
 const differ = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; const from = Math.max(0, i - 80); return `from char ${i}: node ${clip(a.slice(from, i + 200))} Â· toolbox ${clip(b.slice(from, i + 200))}` }
 
+// Preserve the cause even when an exit is rewritten, or only a second read timed out.
+function cutFaults(node, port) {
+	const a = new Set(node.cuts), b = new Set(port.cuts)
+	return [...new Set([...a, ...b])].map((step) => {
+		const where = step.includes("rereading") ? "on the same project" : !a.has(step) ? "on the program side"
+			: !b.has(step) ? "on the Node side" : "on both sides: nothing was compared"
+		return `${step}: ${LATE}, ${where}`
+	})
+}
 /** The faults of one scenario: what differs, by name. */
 export function compare(node, port, own) {
-	const a = normalized(node, own), b = normalized(port, own), faults = []
+	const a = normalized(node, own), b = normalized(port, own), faults = cutFaults(node, port)
 	const key = (p) => p.kind === "exit" || p.kind === "stdout" || p.kind === "stderr" ? p.name : `file ${p.name}`
 	const theirs = new Map(b.map((p) => [key(p), p]))
 	const only = (p, who) => `${key(p)}: only ${who} ${p.kind === "gone" ? "takes it away" : `leaves it (${clip(p.body)})`}`
@@ -600,29 +625,47 @@ export function gitAbove(T) {
 }
 const AGAIN_MAX = 3
 /** What was played again for it, and what was seen. `between`: for the controls, what happens before a replay. */
-export const newWorld = (between = () => {}) => ({ pairs: 0, replays: 0, gits: new Set(), between })
-/** Look before the pair, between its sides and at the end. Keep the first path even if it disappears.
+export const newWorld = (between = () => {}) => ({ pairs: 0, replays: 0, gits: new Set(), hid: [], between })
+/** Look before the pair, at step boundaries, between its sides and at the end. Keep the first path even if it disappears.
  *  Only an observed .git triggers this replay, at most AGAIN_MAX times. */
 export function judged(T, pair, world) {
 	for (let n = 0; ; n++) {
 		let found = gitAbove(T)
-		const look = () => { found ??= gitAbove(T) }
+		const look = () => {
+			const path = gitAbove(T)
+			if (path) world.gits.add(path)
+			found ??= path
+		}
 		const r = pair(look)
 		look()
 		if (!found) return r
 		world.gits.add(found)
+		if (r.cut) return r   // a deadline is final even if a .git came and went
 		if (n === AGAIN_MAX) return { ...r, world: true, faults: [`the world has a .git above the root: ${found}`] }
 		if (n === 0) world.pairs++
 		world.replays++
+		if (r.faults.length) world.hid.push({ path: found, faults: [...r.faults] })
 		world.between(found)
 		pause(1500)
 	}
 }
-export const saidWorld = (w) => `${w.pairs} pair(s) played again for a .git above the root (${w.replays} replay(s)${w.gits.size ? `; seen: ${[...w.gits].join(", ")}` : ""})`
+export function saidWorld(w) {
+	const count = `${w.pairs} pair(s) played again for a .git above the root (${w.replays} replay(s)${w.gits.size ? `; seen: ${[...w.gits].join(", ")}` : ""})`
+	if (!w.hid.length) return count
+	const total = w.hid.reduce((n, h) => n + h.faults.length, 0)
+	return `${count}; ${w.hid.length} try(ies) thrown away DIFFERED (${total} faults), the first: ${w.hid[0].faults[0].slice(0, 300)}`
+}
+
+// Record the cut before missing evidence. Only playMutants can accept an expected program timeout.
+function incomplete(node, port, tree) {
+	const cuts = cutFaults(node, port)
+	if (cuts.length) return { node, port, tree, cut: cuts[0], faults: [...cuts, ...node.mute, ...tree.map(loadedWords)] }
+}
+
 
 /** `tool`: what test/port/<tool>.mjs exports. `cover`: Node's side writes its coverage there; with none, one of our own, for
  *  what Node loaded. The rows carry `ids` and `world`, and each the files of the tree it loaded (`tree`), the command lines that left no
- *  trace of their own entry (`mute`) and the steps that say they cannot leave one (`unproven`). `at` supplies base, between, side and minuteTurn for controls. */
+ *  trace of their own entry (`mute`) and the steps that say they cannot leave one (`unproven`). `at` supplies base, between, side, judge and minuteTurn for controls. */
 export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin = testBuild(), at = {}) {
 	const k = kit(at.base), rows = [], seen = cover ?? covering([]), side = at.side ?? (() => nodeSide(tool))
 	rows.ids = []
@@ -634,7 +677,7 @@ export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin =
 		for (const sc of list) {
 			const both = (look) => {
 				const port = portSide(tool, bin, testbin), base = side()
-				const mine = { ...base, env: { ...base.env, ...seen.env }, other: port }
+				const mine = { ...base, env: { ...base.env, ...seen.env }, other: port, look }
 				let node = play(k, sc.named?.like ?? sc, { ...mine, twin: sc.named ? undefined : port, reads: tool.reads })
 				const tree = seen.take(sc.name)
 				let own = node
@@ -644,19 +687,24 @@ export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin =
 					tree.push(...seen.take(sc.name))
 					node = renamed(node, sc.named.from, sc.named.to)
 					node.mute.push(...own.mute)
+					node.cuts.push(...own.cuts.map((step) => step + ", original name"))
 					node.unproven += own.unproven
 				}
+				// Check the files Node left before the other side rebuilds this project.
+				const unmet = sc.requires?.(k.D) ?? []
 				look()
-				const theirs = play(k, sc, { ...port, other: base })
+				const theirs = play(k, sc, { ...port, other: base, look })
+				const stopped = incomplete(node, theirs, tree)
+				if (stopped) return stopped
 				rows.replays += node.replays + theirs.replays
-				const missing = unshown(sc, own)
+				const missing = [...unshown(sc, own), ...unmet]
 				return { node, port: theirs, tree, missing, faults: [...node.mute, ...tree.map(loadedWords), ...compare(node, theirs, tool.smooth), ...missing] }
 			}
 			const pair = (look) => {
 				const r = both(look), { node, port } = r
 				const turn = at.minuteTurn ?? (Math.floor(node.t0 / 60_000) !== Math.floor(port.t1 / 60_000))
 				if (turn && at.minuteTurn) rows.forced++
-				if (!r.faults.length || r.tree.length || node.mute.length || node.twin.length || r.missing.length) return r
+				if (!r.faults.length || r.cut || r.tree.length || node.mute.length || node.twin.length || r.missing.length) return r
 				// A minute turning is only a reason to look. Every part must agree without ages,
 				// including the files left in and beside the project. Never discard an id fault.
 				const said = (x) => ages(x.out.map((p) => p.body).join("\n"))
@@ -671,8 +719,8 @@ export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin =
 				look()
 				return both(look)
 			}
-			const { node, port, tree, faults, world } = judged(k.T, pair, rows.world)
-			rows.push({ name: sc.name, faults, world, tree, mute: node.mute, unproven: node.unproven, commands: port.out.length / 3 - port.observed, observed: port.observed, out: node.out })
+			const { node, port, tree, faults, world, cut } = (at.judge ?? judged)(k.T, pair, rows.world)
+			rows.push({ name: sc.name, faults, world, cut, tree, mute: node.mute, unproven: node.unproven, commands: port.out.length / 3 - port.observed, observed: port.observed, out: node.out })
 			rows.ids.push(...idsOf(node).values(), ...idsOf(port).values())
 		}
 		return rows
@@ -839,6 +887,7 @@ export function playControls(bin, tool) {
 			const over = (name, real) => { const p = join(k.T, name); writeFileSync(p, `#!/bin/sh\nREAL='${real}'\n${c.body}\n`, { mode: 0o755 }); return p }
 			// `shows`: one more thing the scenario is said to be named for, to arm that assertion
 			const list = tool.scenarios.filter((s) => s.name === c.scenario).map((s) => c.shows ? { ...s, shows: [...(s.shows ?? []), c.shows] } : s).map((s) => c.exit0 ? { ...s, exit0: true } : s)
+				.map((s) => c.files ? { ...s, files: { ...s.files, ...c.files } } : s)
 			const rows = playScenarios(over("control", bin), tool, list, undefined, over("control-test", testBuild()), { minuteTurn: c.minuteTurn })
 			const [row] = rows
 			return { ...c, ok: !!row?.faults.some((f) => c.red.test(f)) && (!c.minuteTurn || (rows.looked > 0 && !rows.replays && row.faults.every((f) => f.startsWith("file ")))), faults: row?.faults ?? [] }
@@ -876,9 +925,9 @@ export function playWorld(bin, tool) {
 		const words = run(liar, sc)
 		return [
 			control("a .git made above the root during one pair: played again, then green, and counted", passing, !passing.row.faults.length && passing.world.pairs === 1 && passing.world.gits.has(git)),
-			control("a .git present only on Node's side is named and replayed once", brief,
-				runs === 4 && !brief.row.faults.length && brief.world.pairs === 1 && brief.world.replays === 1 && brief.world.gits.has(git)),
-			control("a .git left above the root: red, in those words", left, !!left.row.world && /the world has a \.git above the root/.test(left.row.faults[0] ?? "") && left.world.replays === AGAIN_MAX),
+			control("a .git present only on Node's side is named and replayed once unless another path appears", brief,
+				runs === 2 * (brief.world.replays + 1) && !brief.row.faults.length && brief.world.pairs === 1 && (brief.world.replays === 1 || brief.world.gits.size > 1) && brief.world.gits.has(git)),
+			control("a .git left above the root: red, in those words", left, !!left.row.world && /the world has a \.git above the root/.test(left.row.faults[0] ?? "") && left.world.replays === AGAIN_MAX && left.world.pairs === 1),
 			control("a difference that says git could not be asked, with no .git above: red", words, !!words.row.faults.length && !words.row.world),
 		]
 	} finally { removeAll(base) }
@@ -959,7 +1008,8 @@ export function playStandin(bin, tool) {
 				const err = run.out[i * 3 + 2]?.body ?? ""
 				if (!re.test(err)) faults.push(`step ${i + 1}: ${re} not in stderr ${clip(err)}`)
 			}
-			return { name: sc.name, faults, observed: run.observed }
+			const cuts = cutFaults({}, run)
+			return { name: sc.name, cut: cuts[0], faults: [...cuts, ...faults], observed: run.observed }
 		})
 	} finally { k.close() }
 }
@@ -1033,11 +1083,11 @@ export function playMany(bin, tool, n, seed, judge = judged) {
 			const pair = (look) => {
 				lines = firstLine
 				proven = firstProven
-				const node = play(k, sc, { ...nodeSide(tool), sample, twin: theirs, reads: tool.reads })
+				const node = play(k, sc, { ...nodeSide(tool), sample, twin: theirs, reads: tool.reads, look })
 				const tree = cover.take(`project ${i}`)
 				look?.()
-				const port = play(k, sc, theirs)
-				return { node, faults: [...node.mute, ...tree.map(loadedWords), ...compare(node, port, tool.smooth)] }
+				const port = play(k, sc, { ...theirs, look })
+				return incomplete(node, port, tree) ?? { node, faults: [...node.mute, ...tree.map(loadedWords), ...compare(node, port, tool.smooth)] }
 			}
 			const { node, faults: f } = judge(k.T, pair, world)
 			observed += node.observed
@@ -1151,7 +1201,7 @@ writeFileSync(process.env.NODE_V8_COVERAGE + "/extra.json", JSON.stringify({resu
 		for (const [name, diff, file] of [
 			["taken away", compare(still, beside((T) => rmSync(join(T, "old")))), "old"],
 			["whose folder's mode alone differs", compare(folder(0o700), folder(0o755)), "dir"],
-			["whose date alone differs", compare(dated(1000), dated(0)), "dated"],
+			["whose text is a date", compare(dated(1000), dated(0)), "dated"],
 			["whose name is no UTF-8", compare(still, odd), "\u00ff"],
 		]) controls.push({ name: `the judge sees the neighbour ${name}`,
 			ok: diff.length === 1 && diff[0].startsWith(`file ~/${file}:`) && !(file === "\u00ff" && kept), got: JSON.stringify({ diff, kept }) })
@@ -1163,6 +1213,72 @@ writeFileSync(process.env.NODE_V8_COVERAGE + "/extra.json", JSON.stringify({resu
 		controls.push({ name: "a read cannot write in the fixture's .git",
 			ok: !quiet.length && wrote.length === 1 && wrote[0] === "step 1 (--agent app), on the same project: the program's run changed it: file ~/home/repo/.git/left",
 			got: JSON.stringify([quiet, wrote]) })
+		// What a read takes away or writes over, by either side; what goes from HOME; a file's mode.
+		const readBy = (cmd, twin) => play(k, { files: { "../home/kept": "a" }, steps: [["--agent", "app"]] }, { cmd, reads: () => true, twin: { cmd: twin } }).twin
+		const sh = (text) => ["/bin/sh", "-c", text, "read"], said = (who) => `step 1 (--agent app), on the same project: ${who} changed it: file ~/home/kept`
+		for (const [what, got, who] of [
+			["the program writes over a neighbour", readBy([yes], sh('echo b > "$HOME/kept"')), "the program's run"],
+			["the program takes a neighbour away", readBy([yes], sh('rm -f "$HOME/kept"')), "the program's run"],
+			["Node's second run takes a neighbour away", readBy(sh('[ -e "$HOME/../one" ] && rm -f "$HOME/kept"; : > "$HOME/../one"'), [yes]), "Node's second run"],
+		]) controls.push({ name: `during a read, ${what}: seen`, ok: got.length === 1 && got[0] === said(who), got: JSON.stringify(got) })
+		const filed = (mode) => beside((T) => chmodSync(join(T, "old"), mode)), modes = compare(filed(0o600), filed(0o644))
+		controls.push({ name: "the judge sees the neighbour whose own mode alone differs", ok: modes.length === 1 && modes[0].startsWith("file ~/old:"), got: JSON.stringify(modes) })
+		// --many looks above the root between its two sides: one run done, one to come.
+		let ran = 0
+		const looks = []
+		playMany(yes, { ...silent, mixed: () => ({ ...sc, steps: [{ do: () => { ran++ } }, ...sc.steps] }) }, 1, 1, (T, pair, world) => { pair((where) => looks.push(where ? ran : `between ${ran}`)); return judged(T, pair, world) })
+		controls.push({ name: "--many looks above the root at each step and between its two sides", ok: looks.join() === "0,1,1,between 1,1,2,2", got: JSON.stringify(looks) })
+		// Only an age differs. Between-side looks flank a separate look before the replay.
+		const boundaries = []
+		// The timeout message printed as data must not disable an ordinary age replay.
+		const age = { ...sc, files: { "quiet.mjs": `console.log("${LATE} 1 min ago")` }, steps: [["quiet"]] }
+		const turned = playScenarios(yes, { ...speaking, portLine: () => () => ["/bin/echo", LATE, "2 min ago"] }, [age], undefined, yes,
+			{ minuteTurn: true, judge: (_, pair) => pair((where) => boundaries.push(where ?? "between")) })
+		controls.push({ name: "a look before the minute replay", ok: turned.replays === 1 &&
+			boundaries.join() === "step,between,step,between,step,between,step", got: JSON.stringify(boundaries) })
+		const term = { signal: "SIGTERM" }, late = { ...term, error: { code: "ETIMEDOUT" } }
+		controls.push({ name: "the judge names its own timeout and leaves a real signal alone",
+			ok: exitOf(term) === "SIGTERM" && exitOf(late) === "no answer in 15 s, ended by the judge" &&
+				exitOf(late, "0") === exitOf(late), got: JSON.stringify([exitOf(term), exitOf(late), exitOf(late, "0")]) })
+		for (const more of [{}, { person: true }]) {
+			const cut = play(k, { steps: [{ args: ["3"], ...more }] }, { cmd: ["/bin/sleep"], patience: 200 }), both = compare(cut, cut)
+			controls.push({ name: `a step${more.person ? " of a person" : ""} cut by the judge says so, and on both sides it is a fault`,
+				ok: cut.out[0].body === LATE && both.length === 1 && both[0].endsWith("on both sides: nothing was compared"), got: JSON.stringify([cut.out[0].body, both]) })
+		}
+		// The right code is never red here on a slow PC; the wrong one writes 0.4 s after the cut.
+		play(k, { steps: [{ args: ["-c", 'sleep 0.6; : > "$H/late"'], person: true }] }, { cmd: ["/bin/sh"], patience: 200 })
+		pause(1000)
+		controls.push({ name: "what a shell started ends with the step the judge cuts", ok: !existsSync(join(k.H, "late")), got: "it wrote after its step" })
+		const slow = { cmd: ["/bin/sleep", "3"], patience: 200 }
+		const rows = playScenarios(yes, silent, [{ ...sc, steps: [[]] }], undefined, yes,
+			{ minuteTurn: true, side: () => ({ ...nodeSide(silent), line: () => slow.cmd, patience: slow.patience }) })
+		const first = rows[0]
+		controls.push({ name: "a cut on Node comes before missing evidence and cannot be replayed for age",
+			ok: first.cut?.includes(LATE) && first.faults[0] === first.cut && first.faults[1] === first.mute[0] &&
+				first.mute.length === 1 && !rows.looked && !rows.replays, got: JSON.stringify(first.faults) })
+		const reread = play(k, { steps: [[]] }, { cmd: [yes], reads: () => true, twin: slow })
+		const faultsAgain = compare(reread, play(k, { steps: [[]] }, { cmd: [yes] }))
+		controls.push({ name: "a cut in a second read survives identical primary exits",
+			ok: faultsAgain[0]?.includes("program rereading") && faultsAgain[0].includes(LATE), got: JSON.stringify(faultsAgain) })
+		// Two different parents in a single try. The first is gone by the last look.
+		const outer = join(k.scratch, ".git"), inner = join(k.scratch, "nested/.git"), seen = newWorld()
+		mkdirSync(join(k.scratch, "nested/base"), { recursive: true })
+		writeFileSync(outer, "")
+		judged(join(k.scratch, "nested/base"), (look) => {
+			if (seen.replays) return { faults: [] }
+			rmSync(outer)
+			writeFileSync(inner, "")
+			look()
+			rmSync(inner)
+			return { faults: ["one", "two"] }
+		}, seen)
+		controls.push({ name: "one discarded try retains both parents and both faults",
+			ok: seen.gits.has(outer) && seen.gits.has(inner) && seen.hid[0]?.path === outer &&
+				seen.hid[0].faults.join() === "one,two" && saidWorld(seen).includes("DIFFERED (2 faults)"), got: saidWorld(seen) })
+		const alone = play(k, { steps: [["3"]] }, { cmd: ["/bin/sleep"], patience: 200, port: true })
+		const half = incomplete({ cuts: [], mute: [] }, alone, [])
+		controls.push({ name: "a cut of the program alone is noted and leaves the pair incomplete",
+			ok: alone.cuts.join() === "step 1" && !!half?.cut?.endsWith("on the program side"), got: JSON.stringify([alone.cuts, half]) })
 		for (const perm of [0o600, 0o400]) {
 			const shut = beside((T) => {
 				for (const dir of ["p/shut", "home/shut", "shut"]) {
@@ -1201,15 +1317,23 @@ export function playMutants(mutants, tools) {
 			if (!tool) return { ...m, no: `no tool '${m.tool}'` }
 			if (m.case === "panic") return { ...m, red: playPanic(tool, dir) }
 			const standin = m.case.startsWith("standin: ")
-			const probing = !standin && probes(tool.scenarios.filter((s) => s.name.includes(m.case)))
+			// A tool whose terminal needs the test build must run the mutant there too, even for a check.
+			const probing = !standin && (tool.testOnly || probes(tool.scenarios.filter((s) => s.name.includes(m.case))))
 			const r = build(dir, "pipe", standin || probing ? { features: ["standin-host"] } : {})
 			if (r.status !== 0) return { ...m, no: `it does not build: ${String(r.stderr || r.error).split("\n").filter((l) => l.startsWith("error"))[0]}` }
-			const bin = join(k.T, `bin-${i}`)
+			const bin = join(k.T, `bin-${i}`, "toolbox") // reopen records the executable name in a timer
+			mkdirSync(dirname(bin))
 			copyFileSync(binaryIn(dir), bin); chmodSync(bin, 0o755)
 			rmSync(dir, { recursive: true, force: true })
 			const rows = standin ? playStandin(bin, tool).filter((s) => s.name.includes(m.case.slice(9)))
 				: m.case.startsWith("check: ") ? (tool.checks ?? []).filter((c) => c.name.includes(m.case.slice(7))).map((c) => ({ name: c.name, faults: playCheck(bin, c) }))
 				: playScenarios(bin, tool, tool.scenarios.filter((s) => s.name.includes(m.case)), undefined, probing ? bin : testBuild())
+			// Only an explicitly expected hang can convict on a timeout. A later Node cut still invalidates the run.
+			const stopped = rows.find((row) => row.cut && !(m.hangs === true && row.cut.endsWith("on the program side")))
+			if (stopped) {
+				rmSync(bin, { force: true })
+				return { ...m, no: stopped.cut, world: rows.world }
+			}
 			rmSync(bin, { force: true })   // /tmp is memory
 			const own = rows.find((row) => row.tree?.length || row.mute?.length)
 			if (own) return { ...m, no: own.mute[0] ?? loadedWords(own.tree[0]) }   // every mutant would "redden" for that

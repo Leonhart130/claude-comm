@@ -63,8 +63,10 @@ fn main() {
         }
         "relay-guard" => toolbox::guard::run(args.get(1..).unwrap_or_default(), &mut out),
         "team" => toolbox::team::run(args.get(1..).unwrap_or_default(), &mut out),
+        "wake" => toolbox::wake::run(args.get(1..).unwrap_or_default(), &mut out),
+        "reopen" => toolbox::reopen::run(args.get(1..).unwrap_or_default(), &mut out),
         _ => {
-            out.error(&text::j("usage: toolbox comm <verb> [arguments] | toolbox hook <event> <stub> | toolbox usage [--json] | toolbox relay-due <agent> <transcript> | toolbox config [--file <path>] | toolbox registry | toolbox relay-guard [--agent <name>] | toolbox install [<root>] [--check | --add-agent <name>[=<dir>] | --release <label>] | toolbox team [--board | --withdraw <agent>] | toolbox context [--sessions | --hook | --transcript <path> | --pid <pid>] | toolbox cd-guard | toolbox leak-check <mode> | toolbox --print"));
+            out.error(&text::j("usage: toolbox comm <verb> [arguments] | toolbox hook <event> <stub> | toolbox usage [--json] | toolbox relay-due <agent> <transcript> | toolbox config [--file <path>] | toolbox registry | toolbox relay-guard [--agent <name>] | toolbox install [<root>] [--check | --add-agent <name>[=<dir>] | --release <label>] | toolbox team [--board | --withdraw <agent>] | toolbox context [--sessions | --hook | --transcript <path> | --pid <pid>] | toolbox cd-guard | toolbox leak-check <mode> | toolbox wake [--root <dir>] [--agent <name>] [--dry-run] [--json] | toolbox reopen <agent> [--root <dir>] | toolbox --print"));
             2
         }
     };

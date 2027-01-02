@@ -385,6 +385,7 @@ pub fn run(tool: &str, f: &str) -> i32 {
             "team" => team_call(f, args, &mut held),
             "usage" => usage_call(f, args),
             "relay-due" => relay_due_call(f, args),
+            "wake" => wake_call(f, args),
             _ => None,
         };
         let Some(answer) = answer else {
@@ -404,4 +405,220 @@ pub fn run(tool: &str, f: &str) -> i32 {
     }
     out.flush();
     code
+}
+
+// ── P4: wake ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/// Keys in order, as test/port/probe.mjs says a made object.
+fn canon(v: Value) -> Value {
+    match v {
+        Value::Obj(o) => {
+            let mut pairs: Vec<(Js, Value)> = o.iter().map(|(k, v)| (k.clone(), canon(v.clone()))).collect();
+            pairs.sort_by(|a, b| a.0.cmp(&b.0));
+            let mut out = Obj::new();
+            for (k, v) in pairs {
+                out.set(k, v);
+            }
+            Value::Obj(out)
+        }
+        Value::Arr(a) => list_of(a.0.iter().cloned().map(canon).collect()),
+        v => v,
+    }
+}
+
+fn list_of(v: Vec<Value>) -> Value {
+    Value::Arr(json::Arr(v))
+}
+
+fn items(v: Option<&Value>) -> Vec<Value> {
+    match v {
+        Some(Value::Arr(a)) => a.0.clone(),
+        _ => Vec::new(),
+    }
+}
+
+fn threw(r: Result<Value, Fail>) -> Value {
+    r.unwrap_or_else(|e| object(vec![("throws", Value::Str(e.msg))]))
+}
+
+fn yes(b: bool) -> Value {
+    Value::Bool(b)
+}
+
+/// A window of scripted screens: what follows the nth send, read in order, the last one again and again; a clock of its own.
+struct Script {
+    phases: Vec<Vec<(Js, f64)>>,
+    phase: usize,
+    index: usize,
+    clock: f64,
+    trace: Vec<Value>,
+    sends: Vec<Value>,
+    sent: usize,
+}
+
+impl crate::wake::typing::Typist for Script {
+    fn read(&mut self) -> crate::wake::Reading {
+        let list = self.phases.get(self.phase).or_else(|| self.phases.last());
+        let (screen, cost) = list.and_then(|l| l.get(self.index).or_else(|| l.last())).cloned().unwrap_or_default();
+        self.index += 1;
+        self.clock += cost;
+        self.trace.push(list_of(vec![word("r"), Value::Num(self.clock)]));
+        crate::wake::reading::cursor_counts(host::rung_of("0").at_rest(&screen), true)
+    }
+    fn send(&mut self, typed: &[u16]) -> crate::terminal::Sent {
+        self.trace.push(list_of(vec![word("s"), Value::Str(typed.to_vec()), Value::Num(self.clock)]));
+        self.phase += 1;
+        self.index = 0;
+        self.clock += 1.0;
+        // `status` is what the script says: anything but a number is no 0
+        let status = self.sends.get(self.sent).map_or(Some(0), |s| match s {
+            Value::Num(n) => Some(*n as i32),
+            _ => None,
+        });
+        self.sent += 1;
+        crate::terminal::Sent { status, error: None, stderr: text::j("boom\n") }
+    }
+    fn now(&mut self) -> f64 {
+        self.clock
+    }
+    fn sleep(&mut self, ms: f64) {
+        self.clock += ms.max(0.0);
+    }
+    fn keys(&self) -> &'static host::Keys {
+        host::rung_of("0").keys()
+    }
+}
+
+fn typing(case: &Value) -> Result<Value, Fail> {
+    use crate::wake::{bus, reading, typing};
+    let phase = |p: &Value| items(Some(p)).iter().map(|s| (items(Some(s)).first().and_then(Value::str).cloned().unwrap_or_default(), items(Some(s)).get(1).and_then(Value::number).unwrap_or(1.0))).collect();
+    let mut w = Script { phases: items(case.at("phases")).iter().map(phase).collect(), phase: 0, index: 0, clock: 1000.0, trace: Vec::new(), sends: items(case.at("sends")), sent: 0 };
+    let said = case.at("text").and_then(Value::str).cloned().unwrap_or_default();
+    let opts = case.at("opts");
+    let n = |k: &str, d: f64| opts.and_then(|o| o.at(k)).and_then(Value::number).unwrap_or(d);
+    let ours_kind = case.at("ours").and_then(Value::str).cloned().unwrap_or_else(|| text::j("bus"));
+    let result = match case.at("fn").and_then(Value::str).map(|f| text::lossy(f)).as_deref() {
+        Some("eraseOwn") => {
+            let clear = text::j("/clear");
+            let enough = reading::CUT_MIN.min(reading::squash(&said).len());
+            let ours = |s: &reading::Reading| {
+                let shown = s.text.as_deref().unwrap_or_default();
+                if text::eq(&ours_kind, "clear") {
+                    reading::same_text(s.text.as_ref(), &clear)
+                } else if text::eq(&ours_kind, "piece") {
+                    reading::piece_of(s, &said) && reading::squash(shown).len() >= enough
+                } else {
+                    bus::bus_text(shown, reading::may_hide(s)).is_some()
+                }
+            };
+            let own = opts.and_then(|o| o.at("own")).and_then(Value::str).cloned().unwrap_or_default();
+            let d = typing::Erasing::default();
+            let o = typing::Erasing { press_ms: n("pressMs", d.press_ms), presses: n("presses", 60.0) as usize, own: &own, answer_ms: n("answerMs", d.answer_ms), max_ms: n("maxMs", d.max_ms) };
+            typing::erase_own(&mut w, &ours, &o).value()
+        }
+        Some("typeAndProve") => {
+            let d = typing::Typing::default();
+            let o = typing::Typing {
+                shown_ms: n("shownMs", d.shown_ms),
+                taken_ms: n("takenMs", d.taken_ms),
+                nap: n("nap", d.nap),
+                erase: opts.and_then(|o| o.at("erase")).is_none_or(Value::truthy),
+                land_ms: n("landMs", d.land_ms),
+                answer_ms: n("answerMs", d.answer_ms),
+            };
+            typing::type_and_prove(&mut w, &said, o).value()
+        }
+        Some("startInView") => {
+            let d = typing::Viewing::default();
+            word(typing::start_in_view(&mut w, &said, typing::Viewing { ms: n("ms", d.ms), nap: n("nap", d.nap), land_ms: n("landMs", d.land_ms) }))
+        }
+        Some("clearFresh") => {
+            let looks = items(case.at("looks"));
+            let mut looked = 0;
+            let mut lookup = || {
+                let at = looks.get(looked).or_else(|| looks.last()).cloned().unwrap_or(Value::Null);
+                looked += 1;
+                Ok(at)
+            };
+            crate::wake::read::clear_fresh(&mut w, &mut lookup, n("confirmMs", 4000.0))?.value()
+        }
+        _ => Value::Null,
+    };
+    Ok(canon(object(vec![("result", result), ("trace", list_of(std::mem::take(&mut w.trace)))])))
+}
+
+fn screen_ask(screen: &[u16], want: &[u16]) -> Value {
+    use crate::wake::{bus, reading};
+    let s = host::rung_of("0").at_rest(screen);
+    let hidden = reading::may_hide(&s);
+    let own = |o: Option<bus::Own>| o.map_or(Value::Null, |o| object(vec![("bells", Value::Num(o.bells as f64)), ("cut", yes(o.cut))]));
+    canon(object(vec![
+        ("s", s.value()),
+        ("hidden", yes(hidden)),
+        ("shows", yes(reading::shows(&s, want))),
+        ("startOf", yes(reading::start_of(&s, want))),
+        ("pieceOf", yes(reading::piece_of(&s, want))),
+        ("why", reading::owner_why(&s).map_or(Value::Null, Value::Str)),
+        ("bus", own(s.text.as_ref().and_then(|t| bus::bus_text(t, hidden)))),
+        ("whole", own(s.text.as_ref().and_then(|t| bus::bus_text(t, false)))),
+    ]))
+}
+
+fn rows_ask(rows: &[Value]) -> Value {
+    use crate::host::Since;
+    let h = host::rung_of("0");
+    let verdicts = rows.iter().map(|r| threw(h.row_verdict(r).map(|v| v.map_or(Value::Null, word)))).collect();
+    let state = h.turn_state(rows).map(|t| object(vec![("state", word(t.state)), ("row", t.row.map_or(Value::Null, |i| Value::Num(i as f64)))]));
+    let call = h.last_call(rows).map(|c| c.map_or(Value::Null, |c| object(vec![("at", Value::Num(c.at)), ("context", c.context)])));
+    let since = h.since_arming(rows).map(|s| match s {
+        Since::Ended(ended) => object(vec![("ended", yes(ended))]),
+        Since::Cancel(why) => object(vec![("cancel", Value::Str(why))]),
+    });
+    canon(object(vec![("verdicts", list_of(verdicts)), ("state", threw(state)), ("call", threw(call)), ("since", threw(since))]))
+}
+
+fn wake_call(f: &str, args: Vec<Value>) -> Option<Result<Value, Fail>> {
+    use crate::wake::{bus, lock, read, run};
+    let at = |i: usize| args.get(i);
+    let said = |i: usize| at(i).and_then(Value::str).cloned().unwrap_or_default();
+    let num = |i: usize| at(i).and_then(Value::number).unwrap_or_default();
+    Some(Ok(match f {
+        "screenAsk" => screen_ask(&said(0), &said(1)),
+        "typing" => return Some(typing(at(0)?)),
+        "rows" => rows_ask(&items(at(0))),
+        "busText" => canon(bus::bus_text(&said(0), at(1).is_some_and(Value::truthy)).map_or(Value::Null, |o| object(vec![("bells", Value::Num(o.bells as f64)), ("cut", yes(o.cut))]))),
+        "fresh" => {
+            let turn = at(2).filter(|t| t.truthy()).map(|t| {
+                let call = t.at("call").filter(|c| c.truthy());
+                let call = call.map(|c| host::Call { at: c.at("at").and_then(Value::number).unwrap_or_default(), context: c.at("context").cloned().unwrap_or(Value::Null) });
+                let state = ["idle", "busy", "ending", "unknown"].into_iter().find(|s| t.at("state").is_some_and(|v| v.is(s))).unwrap_or("unknown");
+                read::TurnRead { state, why: Js::new(), unregistered: false, call: Some(call) }
+            });
+            let o = at(3);
+            let n = |k: &str| o.and_then(|o| o.at(k)).and_then(Value::number);
+            let root = o.and_then(|o| o.at("root")).and_then(Value::str).cloned();
+            let fresh = read::Fresh { now: n("now"), age_ms: n("ageMs").unwrap_or(read::FRESH_AGE_MS), min_context: n("minContext").unwrap_or(read::FRESH_MIN_CONTEXT), root: root.as_deref() };
+            let d = read::fresh_decision(&said(0), at(1).filter(|c| c.truthy()), turn.as_ref(), fresh);
+            canon(object(vec![("clear", yes(d.clear)), ("opted", yes(d.opted)), ("why", Value::Str(d.why))]))
+        }
+        "box" => {
+            let b = run::box_rules(at(0));
+            canon(object(vec![("retryMs", Value::Num(b.retry_ms)), ("notifyAfterMs", Value::Num(b.notify_after_ms)), ("maxMs", Value::Num(b.max_ms))]))
+        }
+        "focus" => yes(run::window_has_focus(at(0)?, at(1)?)),
+        // the tail read at a size the judge says: the file may hold less by the time it is read
+        "tail" => {
+            let t = read::tail("0", &said(0), num(1) as u64).unwrap_or_else(|why| read::TurnRead { state: "unknown", why, unregistered: false, call: None });
+            canon(object(vec![("state", word(t.state)), ("why", Value::Str(t.why))]))
+        }
+        "hold" => {
+            let held = lock::hold_keyboard(&said(0), &said(1), &said(2));
+            std::thread::sleep(std::time::Duration::from_millis(num(3) as u64));
+            match held {
+                Ok(_) => object(vec![("ok", yes(true))]),
+                Err(holder) => object(vec![("ok", yes(false)), ("holder", Value::Str(holder))]),
+            }
+        }
+        _ => return None,
+    }))
 }

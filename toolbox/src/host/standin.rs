@@ -238,3 +238,84 @@ impl super::Setup for Standin {
         "their .gizmo/bar"
     }
 }
+
+// ── P4: wake ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+use super::{Call, Keys, Record, Rung, Since, Turning};
+use crate::wake::Reading;
+
+const KEYS: Keys = Keys { enter: "\r", start: "\u{2}", end: "\u{6}", kill: "\u{b}" };
+
+/// A transcript of JSON rows `{"g": "work"|"rest"}`, and `{"g": "call", "at": ms, "n": tokens}`.
+fn verdict(row: &Value) -> Option<&'static str> {
+    match row.at("g") {
+        Some(g) if g.is("work") => Some("busy"),
+        Some(g) if g.is("rest") => Some("idle"),
+        _ => None,
+    }
+}
+
+impl Rung for Standin {
+    fn record(&self, pid: &str) -> Record {
+        let env = procs::environ(pid).unwrap_or_default();
+        let home = procs::var(&env, "GIZMO_HOME");
+        if home.is_empty() {
+            return Record::Unknown;
+        }
+        match files::read_text(&paths::join(&[home, &text::j("turns"), &text::j(pid)])) {
+            Ok(record) => {
+                let mine = procs::start_tick(pid).is_some_and(|t| text::eq(value(&record, "born"), &t));
+                Record::Found { mine, waiting: mine && text::eq(value(&record, "doing"), "ask") }
+            }
+            Err(e) if e.code.as_deref() == Some("ENOENT") => Record::Absent,
+            Err(_) => Record::Unknown,
+        }
+    }
+    fn row_verdict(&self, row: &Value) -> Result<Option<&'static str>, Fail> {
+        Ok(verdict(row))
+    }
+    fn turn_state(&self, rows: &[Value]) -> Result<Turning, Fail> {
+        let found = rows.iter().enumerate().rev().find_map(|(i, r)| verdict(r).map(|v| Turning { state: v, row: Some(i) }));
+        Ok(found.unwrap_or(Turning { state: "idle", row: None }))
+    }
+    fn last_call(&self, rows: &[Value]) -> Result<Option<Call>, Fail> {
+        let call = |r: &Value| {
+            r.at("g").is_some_and(|g| g.is("call")).then_some(())?;
+            Some(Call { at: r.at("at")?.number()?, context: r.at("n")?.clone() })
+        };
+        Ok(rows.iter().rev().find_map(call))
+    }
+    fn describe(&self, state: &str, row: Option<&Value>, _now: f64) -> Result<Js, Fail> {
+        Ok(match row {
+            Some(_) => cat!["Gizmo says ", state],
+            None => text::j("Gizmo has said nothing"),
+        })
+    }
+    fn since_arming(&self, rows: &[Value]) -> Result<Since, Fail> {
+        Ok(Since::Ended(rows.iter().any(|r| verdict(r) == Some("idle"))))
+    }
+    /// `====`, then `> ` and what is typed, then `====`, at the bottom.
+    fn at_rest(&self, shown: &[u16]) -> Reading {
+        let lines: Vec<&[u16]> = text::split(shown, '\n').collect();
+        let edge = |l: &&[u16]| text::eq(l, "====");
+        let mut edges = lines.iter().enumerate().rev().filter(|(_, l)| edge(l)).map(|(i, _)| i);
+        let (Some(bottom), Some(top)) = (edges.next(), edges.next()) else { return Reading::none(text::j("no box of Gizmo's on its screen")) };
+        let inside = lines.get(top + 1..bottom).unwrap_or_default();
+        let said: Vec<Js> = inside.iter().map(|l| text::trim(l.strip_prefix(text::j(">").as_slice()).unwrap_or(l))).filter(|l| !l.is_empty()).collect();
+        if said.is_empty() {
+            return Reading { ok: true, ..Reading::default() };
+        }
+        Reading {
+            typed: true,
+            text: Some(text::join(&said, " ")),
+            rows: Some(inside.len() as f64),
+            blank: Some((inside.len() - said.len()) as f64),
+            why: Some(text::j("somebody's text is in Gizmo's box")),
+            hides_from: 99.0,
+            ..Reading::default()
+        }
+    }
+    fn keys(&self) -> &'static Keys {
+        &KEYS
+    }
+}

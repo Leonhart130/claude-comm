@@ -23,10 +23,15 @@ pub mod paths;
 pub mod procs;
 pub mod regex;
 pub mod registry;
+pub mod reopen;
 pub mod rules;
 pub mod team;
 pub mod v8sort;
 pub mod time;
+pub mod grammar;
+pub mod sha1;
+pub mod terminal;
+pub mod wake;
 
 pub mod cd_guard;
 pub mod comm;

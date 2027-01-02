@@ -40,3 +40,9 @@ pub const NESTED_LINE: &str = concat!(bus_name!(), "-nested: ");
 pub const DRIFT_LINE: &str = concat!(bus_name!(), "-drift: ");
 /// The installer's refusal to merge into a settings file it cannot read.
 pub const UNREAD_SETTINGS: &str = concat!("settings with only ", bus_name!(), "'s hooks. Fix the JSON, then re-run.");
+
+// ── P4: reopen ──────────────────────────────────────────────────────────────────────────────────────────────────────
+/// The mark a window opened for an agent carries: what may close it.
+pub const LAUNCHED_VAR: &str = "CLAUDE_COMM_LAUNCHED";
+/// A terminal server started for the checks: never taken for a real opening.
+pub const BENCH_MARK: &str = "CLAUDE_COMM_BENCH=1";

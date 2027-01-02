@@ -1,54 +1,51 @@
 //! The programs the hooks start: a tool of ours that is still in Node, and `git`. And a function call that keeps the time
 //! limit the process it replaces had.
 
+use crate::procs::{self, Limits};
 use crate::text::Js;
 use crate::files;
-use std::io::{ErrorKind, Read};
-use std::os::unix::process::CommandExt;
-use std::process::{Child, Command, Stdio};
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
+use std::path::PathBuf;
+use std::process::Command;
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// HOW A TOOL OF OURS IS STARTED, in this one place: P4 and P5 (wake, relay) and P3 (team) change this and nothing else.
-fn tool(script: &[u16], args: &[&[u16]]) -> Command {
+pub fn tool(script: &[u16], args: &[&[u16]]) -> Command {
     let mut c = Command::new("node");
     c.arg(files::os(script));
     c.args(args.iter().map(|a| files::os(a)));
     c
 }
 
-/// Wait for a child until `until`; past it, kill it. None: it was killed, or cannot be waited for.
-fn wait_until(child: &mut Child, until: Instant) -> Option<std::process::ExitStatus> {
-    let mut step = Duration::from_micros(200);
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Some(status),
-            Ok(None) if Instant::now() < until => {
-                std::thread::sleep(step);
-                step = (step * 2).min(Duration::from_millis(5));
-            }
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
+/// `spawnSync(node, [script, ...args], { timeout, stdio: "ignore" }).status === 0`
+pub fn quiet(script: &[u16], args: &[&[u16]], limit: Duration) -> bool {
+    procs::spawn_sync(tool(script, args), Limits::ignored(limit)).status == Some(0)
+}
+
+/// `spawn(node, [script, ...args], { detached: true, stdio: "ignore" }).unref()`: it outlives the hook, in its own session.
+pub fn detached(script: &[u16], args: &[&[u16]]) {
+    let c = tool(script, args);
+    let words: Vec<&OsStr> = c.get_args().collect();
+    procs::detach(c.get_program(), &words);
+}
+
+/// This program's file as it is now: once an install has replaced it while it runs, `current_exe` says "<path> (deleted)"
+/// and nothing starts from that. The new one at the path is meant then, as Node read its script again.
+pub fn program() -> PathBuf {
+    let Ok(exe) = std::env::current_exe() else { return "toolbox".into() };
+    match exe.as_os_str().as_bytes().strip_suffix(b" (deleted)") {
+        Some(there) if !exe.exists() => PathBuf::from(OsStr::from_bytes(there)),
+        _ => exe,
     }
 }
 
-/// `spawnSync(node, [script, ...args], { timeout, stdio: "ignore" }).status === 0`
-pub fn quiet(script: &[u16], args: &[&[u16]], limit: Duration) -> bool {
-    let mut c = tool(script, args);
-    c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    let Ok(mut child) = c.spawn() else { return false };
-    wait_until(&mut child, Instant::now() + limit).is_some_and(|s| s.success())
-}
-
-/// `spawn(node, [script, ...args], { detached: true, stdio: "ignore" }).unref()`: it outlives the hook, in its own process group.
-pub fn detached(script: &[u16], args: &[&[u16]]) {
-    let mut c = tool(script, args);
-    c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
-    let _ = c.spawn();
+/// This program, run as another of its tools: what a tool of ours that started another one of ours starts now.
+pub fn own(tool: &str) -> Command {
+    let mut c = Command::new(program());
+    c.arg(tool);
+    c
 }
 
 /// What a command that was waited for gave: `spawnSync`'s `status`, `error` and `stdout`.
@@ -59,63 +56,12 @@ pub struct Ran {
     pub stdout: Vec<u8>,
 }
 
-/// `maxBuffer` when none is given.
-const MAX_BUFFER: usize = 1 << 20;
-
 /// `spawnSync(program, args, { cwd, encoding, timeout })`: its output is read while it runs, and it is never left behind.
 fn run(mut c: Command, program: &str, cwd: &[u16], limit: Duration) -> Ran {
-    let failed = |code: &str| Some(format!("spawnSync {program} {code}"));
-    c.current_dir(files::os(cwd)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-    let mut child = match c.spawn() {
-        Ok(child) => child,
-        Err(e) => return Ran { status: None, error: failed(e.raw_os_error().map_or("UNKNOWN", files::code_of)), stdout: Vec::new() },
-    };
-    let until = Instant::now() + limit;
-    let (to, from) = mpsc::channel::<Vec<u8>>();
-    if let Some(mut pipe) = child.stdout.take() {
-        std::thread::spawn(move || {
-            let mut buf = [0u8; 1 << 16];
-            loop {
-                match pipe.read(&mut buf) {
-                    Ok(0) => break,
-                    Ok(n) => {
-                        if to.send(buf.get(..n).unwrap_or_default().to_vec()).is_err() {
-                            break;
-                        }
-                    }
-                    Err(e) if e.kind() == ErrorKind::Interrupted => {}
-                    Err(_) => break,
-                }
-            }
-        });
-    }
-    let mut stdout = Vec::new();
-    let mut error = None;
-    // until the pipe closes: a process the command left behind can hold it
-    loop {
-        match from.recv_timeout(until.saturating_duration_since(Instant::now())) {
-            Ok(chunk) => {
-                stdout.extend(chunk);
-                if stdout.len() > MAX_BUFFER {
-                    error = failed("ENOBUFS");
-                    break;
-                }
-            }
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                error = failed("ETIMEDOUT");
-                break;
-            }
-        }
-    }
-    if error.is_some() {
-        let _ = child.kill();
-    }
-    let status = wait_until(&mut child, until);
-    if status.is_none() && error.is_none() {
-        error = failed("ETIMEDOUT");
-    }
-    Ran { status: status.and_then(|s| s.code()).filter(|_| error.is_none()), error, stdout }
+    c.current_dir(files::os(cwd));
+    let done = procs::spawn_sync(c, Limits::read(limit));
+    let error = done.error.map(|code| format!("spawnSync {program} {code}"));
+    Ran { status: done.status.filter(|_| error.is_none()), error, stdout: done.stdout }
 }
 
 /// `spawnSync("git", args, { cwd, timeout })`

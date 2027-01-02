@@ -6,7 +6,7 @@ use crate::json::{self, Value};
 use crate::registry::{self, number, object};
 use crate::text::{self, Js};
 use crate::{files, host, paths, procs, time, Fail, Out};
-use std::io::{BufRead, IsTerminal, Read, Seek, SeekFrom};
+use std::io::{BufRead, IsTerminal, Read};
 use std::os::unix::fs::MetadataExt;
 
 /// Where the useful work stops rather than where the wall is.
@@ -222,12 +222,11 @@ fn usage(via: &'static str, scan: Scan, scope: &'static str) -> Usage {
 fn last_usage(path: &[u16], reads: &dyn host::Host) -> Result<Usage, Fail> {
     let size = files::stat(path)?.len();
     let said = |e: std::io::Error| files::failed(&e, "read", None, None);
-    let mut file = std::fs::File::open(files::os(path)).map_err(|e| files::failed(&e, "open", Some(path), None))?;
+    let file = std::fs::File::open(files::os(path)).map_err(|e| files::failed(&e, "open", Some(path), None))?;
     let mut why = "full";
     if size > TAIL {
-        let mut bytes = Vec::new();
-        file.seek(SeekFrom::Start(size - TAIL)).map_err(said)?;
-        (&mut file).take(TAIL).read_to_end(&mut bytes).map_err(said)?;
+        // The positional read leaves the cursor at zero for the full pass below.
+        let bytes = files::tail_at(&file, size - TAIL, TAIL).map_err(said)?;
         // the first line of the window is partial; a window of one line is read whole, as Node does
         let from = bytes.iter().position(|&b| b == b'\n').map_or(0, |i| i + 1);
         let mut scan = Scan::default();
@@ -240,7 +239,6 @@ fn last_usage(path: &[u16], reads: &dyn host::Host) -> Result<Usage, Fail> {
             return Ok(usage("tail", scan, "recent"));
         }
         why = if held { "full (tail held fewer than two whole turns)" } else { "full (tail held no usage)" };
-        file.seek(SeekFrom::Start(0)).map_err(said)?;
     }
     // line by line: a transcript of hundreds of MB is not held whole
     let mut lines = std::io::BufReader::with_capacity(1 << 16, file);

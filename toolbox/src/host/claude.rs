@@ -4,7 +4,6 @@ use super::{Field, Found, Host, Line, Plan, Turn, Window, Words};
 use crate::json::{self, Obj, Value};
 use crate::text::{self, Js};
 use crate::{files, paths, procs, registry, Fail};
-use std::io::{Read, Seek, SeekFrom};
 
 pub struct Claude;
 
@@ -222,7 +221,7 @@ fn call_of(line: &str) -> Option<Value> {
 
 /// `lastContext` of bin/relay-due.mjs: a tail with no call in it is read again twice as far back, up to the whole file.
 fn last_context(transcript: &[u16], tail: f64) -> Option<Value> {
-    let mut f = std::fs::File::open(files::os(transcript)).ok()?;
+    let f = std::fs::File::open(files::os(transcript)).ok()?;
     let size = f.metadata().ok()?.len();
     let mut want = tail;
     loop {
@@ -232,9 +231,7 @@ fn last_context(transcript: &[u16], tail: f64) -> Option<Value> {
             return None;
         }
         let n = asked as u64;
-        let mut bytes = Vec::new();
-        f.seek(SeekFrom::Start(size - n)).ok()?;
-        (&mut f).take(n).read_to_end(&mut bytes).ok()?;
+        let bytes = files::tail_at(&f, size - n, n).ok()?;
         let text = String::from_utf8_lossy(&bytes);
         // the first line of a cut tail is partial
         let body = if n < size { text.split_once('\n').map_or("", |(_, rest)| rest) } else { &*text };
@@ -442,3 +439,77 @@ impl Host for Claude {
 // ── install (P7b) ─────────────────────────────────────────────────────────────
 mod setup;
 pub use setup::project;
+
+// ── P4: wake ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+mod screen;
+mod transcript;
+
+use super::{Call, Keys, Record, Rung, Since, Turning};
+use crate::wake::Reading;
+
+/// The record of one process, read as bin/wake.mjs's `runtimeRead`: a relative config dir is the SESSION's, resolved from its cwd.
+fn record_of(pid: &str) -> Record {
+    let Some(env) = files::read(&text::j(&format!("/proc/{pid}/environ"))).ok() else { return Record::Unknown };
+    let env: Vec<Js> = env.split(|&b| b == 0).map(text::from_bytes).collect();
+    let value = |k: &str| procs::var(&env, k).to_vec();
+    let mut dir = value("CLAUDE_CONFIG_DIR");
+    if dir.is_empty() {
+        let home = value("HOME");
+        if !home.is_empty() {
+            dir = paths::join(&[&home, &text::j(".claude")]);
+        }
+    }
+    if dir.is_empty() {
+        return Record::Unknown;
+    }
+    if !paths::is_absolute(&dir) {
+        let Some(cwd) = procs::cwd(pid) else { return Record::Unknown };
+        dir = paths::join(&[&cwd, &dir]);
+    }
+    let file = paths::join(&[&dir, &text::j("sessions"), &text::j(&format!("{pid}.json"))]);
+    let rec = match files::read(&file) {
+        Ok(bytes) => json::parse(&bytes),
+        Err(e) if e.code.as_deref() == Some("ENOENT") => return Record::Absent,
+        Err(_) => None,
+    };
+    let Some(rec) = rec else { return Record::Unknown };
+    let tick = procs::start_tick(pid).filter(|t| !t.is_empty());
+    let start = match &rec {
+        Value::Null => None,
+        r => r.at("procStart"),
+    };
+    let same = tick.as_ref().map(|t| start.is_some_and(|s| json::string_of(Some(s)).is_some_and(|s| text::eq(&s, t))));
+    let mine = !(rec.truthy() && start.is_some() && same == Some(false));
+    let waiting = rec.truthy() && same == Some(true) && rec.at("status").is_some_and(|s| s.is("waiting"));
+    Record::Found { mine, waiting }
+}
+
+const KEYS: Keys = Keys { enter: "\r", start: "\u{1}", end: "\u{5}", kill: "\u{15}" };
+
+impl Rung for Claude {
+    fn record(&self, pid: &str) -> Record {
+        record_of(pid)
+    }
+    fn row_verdict(&self, row: &Value) -> Result<Option<&'static str>, Fail> {
+        transcript::row_verdict(row)
+    }
+    fn turn_state(&self, rows: &[Value]) -> Result<Turning, Fail> {
+        transcript::turn_state(rows)
+    }
+    fn last_call(&self, rows: &[Value]) -> Result<Option<Call>, Fail> {
+        transcript::last_call(rows)
+    }
+    fn describe(&self, state: &str, row: Option<&Value>, now: f64) -> Result<Js, Fail> {
+        transcript::describe(state, row, now)
+    }
+    fn since_arming(&self, rows: &[Value]) -> Result<Since, Fail> {
+        transcript::since_arming(rows)
+    }
+    fn at_rest(&self, shown: &[u16]) -> Reading {
+        screen::at_rest(shown)
+    }
+    fn keys(&self) -> &'static Keys {
+        &KEYS
+    }
+}
