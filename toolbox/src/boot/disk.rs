@@ -216,18 +216,18 @@ mod tests {
     fn the_limit_is_the_last_size_allowed_and_a_late_walk_says_so() {
         let dir = std::env::temp_dir().join(format!("toolbox-disk-{}", std::process::id()));
         let heavy = dir.join("exchange").join("heavy");
-        assert!(std::fs::create_dir_all(&heavy).is_ok());
-        assert!(std::fs::write(heavy.join("f"), vec![1u8; 2 * MB as usize + 1]).is_ok());
+        assert!(std::fs::create_dir_all(&heavy).is_ok()); // no panic: a unit test
+        assert!(std::fs::write(heavy.join("f"), vec![1u8; 2 * MB as usize + 1]).is_ok()); // no panic: a unit test
         let root = files::name(dir.as_os_str());
         let ask = |limit, started| said_within(&root, false, limit, started).map(|d| (d.level, text::lossy(&d.text), d.causes.len()));
         // a byte over 2 MB, so that the sum is the same where a folder takes no block (a memory filesystem)
-        assert_eq!(ask(3, Instant::now()), Some((OK, "3 MB of 3 (exchange 3)".to_string(), 0)));
+        assert_eq!(ask(3, Instant::now()), Some((OK, "3 MB of 3 (exchange 3)".to_string(), 0))); // no panic: a unit test
         let most = format!("3 MB, over 2: exchange 3 - most: {} (3 MB)", heavy.display());
-        assert_eq!(ask(2, Instant::now()), Some((WARN, most, 1)));
+        assert_eq!(ask(2, Instant::now()), Some((WARN, most, 1))); // no panic: a unit test
         let past = Instant::now().checked_sub(Duration::from_millis(MS as u64 + 1000));
         let late = past.and_then(|at| ask(3, at));
-        assert!(late.as_ref().is_some_and(|(l, t, c)| *l == WARN && *c == 1 && t.starts_with("NOT measured (time limit 5 s met): saw ")), "{late:?}");
-        assert!(std::fs::remove_dir_all(&dir).is_ok());
+        assert!(late.as_ref().is_some_and(|(l, t, c)| *l == WARN && *c == 1 && t.starts_with("NOT measured (time limit 5 s met): saw ")), "{late:?}"); // no panic: a unit test
+        assert!(std::fs::remove_dir_all(&dir).is_ok()); // no panic: a unit test
     }
 }
 
