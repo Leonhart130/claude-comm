@@ -16,9 +16,12 @@
  * --json: { agent, program, state, why, pids, mail: { n, oldest, files }, detail }. `mail`: the letters it has not read, wherever they are (its
  *   box, or the bridge's hands until its conversation shows them); `files`: the whole path each one points at, null for one that cannot be
  *   read. All three null: the box cannot be read.
- * HOW TO USE IT. Lay the message, ring, then ask every minute until YOUR file is no more in `mail.files`: it has been read. Tell the person,
- *   once, when two asks in a row say `ferme` or `attend`, or say `repos` with your file still there. `occupe` for 15 minutes with your file
- *   there: tell them too, it may wait for their yes. `inconnu`: ask again, and after 15 minutes say that you do not know. A `why`: show it.
+ * HOW TO USE IT. One new file for each message, compared by its real path (`files` has no link in the project's own path). Lay it, ring, then ask
+ *   every minute until YOUR file is no more in `mail.files`: it has been read. `files` null, or a null in it: nothing says it was read.
+ *   Tell the person when two asks in a row say `ferme` or `attend`, or say `repos` with your file still there (a Claude: ring again at the
+ *   first); and in any case 15 minutes after you laid it, whatever was said in between: `occupe` may be a wait for their yes, `inconnu` is
+ *   "I do not know". Once for each thing to say: told `occupe`, and its window closes: say that too. A `why`: show it. A letter the
+ *   bridge has given up stays in `files` until another conversation opens: told of it, stop asking.
  * A Claude's state is the bus's own word (`comm.mjs who --json`, who.mjs turnOf). A Codex's is what its bridge would do now: `look` below
  *   is bridge.mjs's, rule for rule, for both kinds of leader, and test-state-bridge.py asks the real bridge the same questions.
  * LIMITS. True at the instant it is read: a window that opens or changes conversation reads `attend` for a moment, hence two asks.
@@ -26,6 +29,7 @@
  *   busy): `wake.mjs --root <project> --agent <agent> --json` says so; `sent: false` without `busy` = tell the person. One whose last turn
  *   died on a usage limit reads `repos`. A Claude opened with CLAUDE_COMM_AGENT=none is no agent's: `ferme`.
  *   Only windows of the program the config names are looked for: change `program` once the agent's old window is closed.
+ *   A Codex launched from elsewhere still reads `ferme` when its conversation was begun by `codex exec`, has no turn yet, or lives in a CODEX_HOME of its own.
  *   A Codex that waits for a yes, or pauses by its own `sleep` tool, reads `occupe`. The bridge's defaults are taken (~/.codex, its limits).
  *   It must run outside Codex's sandbox, which hides the other processes: inside it says `inconnu`.
  */
@@ -211,6 +215,10 @@ function codex(a) {
 		if (hidden() || T.wins.some((w) => !w.cwd)) return ["inconnu", BLIND]
 		const shown = conversations().find((c) => c.head?.tui && ownerOf(c.head.cwd) === a && T.wins.some((w) => w.pid === c.pid && !near.includes(w)))
 		if (shown) return ["attend", "sa conversation est ouverte dans une fenêtre lancée d'un autre dossier, et ses messages n'y arrivent pas : fermez-la, puis rouvrez-la depuis le dossier de l'agent", [shown.pid]]
+		// the shared server holds it: a window that holds nothing, one more than the server's other conversations explain, may be showing it
+		const servers = new Set(processes().filter((p) => p.server).map((p) => p.pid)), kept = conversations().filter((c) => servers.has(c.pid)), ours = (c) => c.head?.tui && ownerOf(c.head.cwd) === a
+		const idle = T.wins.filter((w) => !near.includes(w) && real(w.home) === real(HOME) && !conversations().some((c) => c.pid === w.pid))
+		if (kept.some(ours) && idle.length > kept.filter((c) => !ours(c)).length) return ["attend", "sa conversation semble ouverte dans une fenêtre lancée d'un autre dossier, et ses messages n'y arrivent pas : fermez-la, puis rouvrez-la avec la commande du projet", idle.map((w) => w.pid)]
 		const home = resolve(ROOT, cfg.agents[a] || "."), under = real(home)
 		if (under !== home && T.wins.some((w) => w.cwd === under || w.cwd.startsWith(under + sep))) return ["attend", "elle est ouverte, mais son dossier est un lien, et ses messages n'y arrivent pas : dites-le au leader du projet", []]
 		return ["ferme", near.length ? `une fenêtre ChatGPT est ouverte dans son dossier, mais ce n'est pas la sienne : ${why[0]}` : ""]
@@ -249,11 +257,13 @@ function state(a) {
 	let r
 	try { r = program === "claude" ? claude(a) : program === "codex" ? codex(a) : ["inconnu", `son « program » dans .comm/config.json est illisible`] } catch (e) { r = ["inconnu", "je n'ai pas pu tout lire", [], String(e.message)] }
 	// each letter by its file, whoever holds it: the box, the bridge between the two (`taking`), or Codex's queue
-	const at = (f) => { try { const m = JSON.parse(readFileSync(f, "utf8")); return [{ t: statSync(f).mtimeMs, file: resolve(ROOT, String(m.refPath || m.ref)) }] } catch { return existsSync(f) ? [{ t: statSync(f).mtimeMs, file: null }] : [] } }
+	const at = (f) => { try { const m = JSON.parse(readFileSync(f, "utf8")); const to = m.refPath || m.ref; return [{ t: statSync(f).mtimeMs, file: typeof to === "string" ? resolve(ROOT, to) : null }] } catch { return existsSync(f) ? [{ t: statSync(f).mtimeMs, file: null }] : [] } }
 	let names; try { names = readdirSync(box).filter((n) => n.endsWith(".json")) } catch (e) { names = e.code === "ENOENT" ? [] : null }
-	const b = program === "codex" ? bridgeOf(a) : {}, mail = (names || []).flatMap((n) => at(join(box, n)))
-	mail.push(...(Array.isArray(b.taking) ? b.taking : []).filter((n) => !names?.includes(n)).flatMap((n) => at(join(ROOT, ".comm", "delivered", String(n)))))
+	if (!names) r = ["inconnu", "je ne peux pas lire sa boîte aux lettres", r[2]]
+	const inBox = new Map((names || []).map((n) => [n, at(join(box, n))])), b = program === "codex" ? bridgeOf(a) : {}, mail = [...inBox.values()].flat()
+	mail.push(...(Array.isArray(b.taking) ? b.taking : []).filter((n) => !inBox.get(n)?.length).flatMap((n) => at(join(ROOT, ".comm", "delivered", String(n)))))
 	for (const o of openLetters(b)) {
+		if (!Array.isArray(o.about) && o.text && !/^ *read: /m.test(o.text)) continue   // the bridge's own word to the agent: no letter
 		const files = Array.isArray(o.about) ? o.about.map((x) => x.file) : [...String(o.text || "").matchAll(/^ *read: (.*?)(?: {3}\(relative to you\).*)?$/gm)].map((m) => resolve(ROOT, cfg.agents[a] || ".", m[1]))
 		mail.push(...(files.length ? files : [null]).map((file) => ({ t: Date.parse(o.at) || now, file })))
 	}

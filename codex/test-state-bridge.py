@@ -68,6 +68,7 @@ class W:
         g=open(s.log).read().split() if os.path.exists(s.log) else []
         L=[l[20:] for l in open(f"{s.P}/.comm/bridge/one.log").read().splitlines()] if os.path.exists(f"{s.P}/.comm/bridge/one.log") else [r.stderr[:150]]
         last=[l for l in L if "bridge " not in l[:8]]
+        if not (r.returncode==2 and r.stderr.startswith("✗ bridge: ")) and (r.returncode or not any(l.startswith("bridge ") and " starts: " in l for l in L)): return "DIED",f"exit {r.returncode} {r.stderr[-120:]}"
         return (f"GIVES to {[x[:8] for x in g]}" if g else "gives NOTHING" if any("⏸" in l for l in L) else "SAYS nothing"), (last[-1][:130] if last else "")
     def end(s):
         for k in s.kids: k.kill(); k.wait()
@@ -151,11 +152,13 @@ def _(w): w.talk(1,w.P,*OK()); w.win(f"{w.P}/one",1,CLAUDE_COMM_AGENT="one")
 def _(w): w.talk(1,f"{w.P}/one"); w.win(f"{w.P}/one",1); time.sleep(.05); w.talk(2,f"{w.P}/one",*OK()); w.win(f"{w.P}/one",2)
 @sc("launched from another folder on its conversation","attend")
 def _(w): w.talk(1,f"{w.P}/one",*OK()); w.win(f"{w.D}/elsewhere",1)
+@sc("shared server: its conversation, its window launched from another folder","attend")
+def _(w): w.talk(1,f"{w.P}/one",*OK()); w.win(f"{w.D}/elsewhere",1,word="app-server"); w.win(f"{w.D}/elsewhere")
 @sc("launched from another folder on its conversation, a turn runs","attend")
 def _(w): w.talk(1,f"{w.P}/one",*OK(300),ev("task_started",20)); w.win(f"{w.D}/elsewhere",1)
 @sc("launched from another folder on its conversation, another's window in its folder","repos attend")
 def _(w): w.talk(1,f"{w.P}/one",*OK()); w.win(f"{w.D}/elsewhere",1); w.win(f"{w.P}/one",CLAUDE_COMM_AGENT="two")
-@sc("its folder is a link to another folder of the project","attend")
+@sc("its folder is a link to another folder of the project","attend",but="old: version 4.2 follows the link and gives; the coming one refuses a folder that is a link")
 def _(w): shutil.rmtree(f"{w.P}/one"); os.symlink(f"{w.P}/misc",f"{w.P}/one"); w.talk(1,f"{w.P}/misc",*OK()); w.win(f"{w.P}/misc",1,CLAUDE_COMM_AGENT="one")
 @sc("its failed turn's wait is over, the one try was given 5 s ago","occupe",but="one at a time: that one is about to be read")
 def _(w): w.talk(1,f"{w.P}/one",*ERR(1860)); w.win(f"{w.P}/one",1); w.st={"failed":{"at":ms(1860),"why":"limit","next":ms(-1500)},"out":[{"mark":"pont-00000000","at":iso(6),"text":"x","queuedAt":ms(5),"tries":1,"triedAt":ms(5),"gave":[{"id":idn(1),"f":f"{w.H}/sessions/2027/01/02/rollout-2027-01-02T00-00-00-{idn(1)}.jsonl","pos":0,"pid":1}]}]}
@@ -193,6 +196,8 @@ def _(w): w.talk(1,f"{w.P}/one",*OK()); w.win(f"{w.P}/one",1); w.st={"named":Tru
 def _(w): w.talk(1,f"{w.P}/one",ev("task_started",7230),ev("token_count",7210,rate_limits={"primary":{"used_percent":100,"resets_at":int(time.time())+5400},"secondary":{"used_percent":20,"resets_at":int(time.time())+400000}}),ERR(7200)[1]); w.win(f"{w.P}/one",1)
 @sc("a usage limit 10 min ago, its end passed","attend")
 def _(w): w.talk(1,f"{w.P}/one",ev("task_started",7230),ev("token_count",630,rate_limits={"primary":{"used_percent":100,"resets_at":int(time.time())-60}}),ERR(600)[1]); w.win(f"{w.P}/one",1)
+@sc("a usage limit 40 min ago, its end passed; the week's window, far from full, ends in days","repos")
+def _(w): w.talk(1,f"{w.P}/one",ev("task_started",2430),ev("token_count",2410,rate_limits={"primary":{"used_percent":100,"resets_at":int(time.time())-60},"secondary":{"used_percent":20,"resets_at":int(time.time())+400000}}),ERR(2400)[1]); w.win(f"{w.P}/one",1)
 def play(k,title,f,team,but,mute,want):
     L=[]; w=W(team,k); w.kids.append(subprocess.Popen(["flock","--no-fork","-n",f"{w.P}/.comm/bridge/one.lock","sleep","60"])); time.sleep(.1)
     try:
@@ -203,6 +208,7 @@ def play(k,title,f,team,but,mute,want):
             if team and v=="old": continue
             g,l=w.bridge(v); agree=(s[0] in ("repos","occupe"))==g.startswith("GIVES") and s[0] in CODE and s[1]==CODE[s[0]] and (not g.startswith("SAYS") or mute); meant=but and (v=="old" or not but.startswith("old:"))
             as_told=s[0]==want and s[1]==CODE.get(s[0])   # the state by its name: `given or not` alone takes `ferme` for `attend`
+            if g=="DIED": agree=meant=False   # it measured nothing: no reason excuses that
             L.append((as_told and (agree or bool(meant)),f"{'✗     ' if not as_told else 'ok    ' if agree else 'parts ' if meant else '✗     '} {title} | {who}, {v}: {s[0]} {s[1]} « {s[2][:120]} » ; the bridge {g}"+("" if as_told else f" | wanted {want}")+("" if agree else f" | {l} {'| '+but if meant else ''}")))
     except BaseException as e: L.append((False,f"✗      {title}: not played: {e}"))
     finally: w.end()
