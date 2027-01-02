@@ -337,9 +337,9 @@ function erasing(rnd, said) {
 export function typingCases(seed, n) {
 	const rnd = random(seed)
 	const short = "a line the caller typed, forty characters long at the least, yes"
-	return Array.from({ length: n }, () => {
+	const one = (only) => {
 		const said = any(rnd, [NUDGE, NUDGE, NUDGE, FRESH_NUDGE, short, "/clear"])
-		const fn = any(rnd, ["typeAndProve", "typeAndProve", "typeAndProve", "eraseOwn", "eraseOwn", "eraseOwn", "startInView", "clearFresh"])
+		const fn = only ?? any(rnd, ["typeAndProve", "typeAndProve", "typeAndProve", "eraseOwn", "eraseOwn", "eraseOwn", "startInView", "clearFresh"])
 		const sends = rnd() < 0.08 ? [any(rnd, [1, null, 2])] : rnd() < 0.05 ? [0, 1] : []
 		const opts = fn === "typeAndProve" ? any(rnd, [{}, { erase: false }, { erase: false, landMs: 0 }, { shownMs: 100, takenMs: 100 }, { answerMs: 200 }])
 			: fn === "eraseOwn" ? any(rnd, [{}, {}, { presses: 3 }, { answerMs: 300, maxMs: 2000 }, { answerMs: 5000, maxMs: 8000 }, { own: said }, { own: said, pressMs: 1 }])
@@ -348,7 +348,9 @@ export function typingCases(seed, n) {
 		const looks = [{ ok: rnd() < 0.9, transcript: "a", why: "no entry" }, ...any(rnd, [[], [{ ok: false }, { ok: true, transcript: "b" }], [{ ok: true, transcript: "a" }, { ok: true, transcript: "b" }]])]
 		const phases = fn === "eraseOwn" ? erasing(rnd, said) : script(rnd, said)
 		return [{ fn, text: said, opts, sends, ours, looks, phases }]
-	})
+	}
+	// then some of the rarest on their own, after the others so that those stay as they were
+	return [...Array.from({ length: n }, () => one()), ...Array.from({ length: 600 }, () => one("startInView"))]
 }
 
 // ── by hundreds: transcript rows ─────────────────────────────────────────────────────────────────────────────────────
@@ -485,7 +487,7 @@ export const tool = {
 	smooth: (t) => t
 		// how often a box is read while it is waited on is the machine's speed: one read of a run of the same reads
 		.replace(/(kitten\|@\|--to\|[^\n]*\|get-text\|[^\n]*\n)\1+/g, "$1").replace(/^(\d+\n)n\d+\n$/, "$1n\n")
-		.replace(/"lastCallAt":"[^"]*"/g, '"lastCallAt":"<T>"').replace(/"at":\d{13}/g, '"at":"<MS>"').replace(/^TypeError: /gm, "").replace(/rung \d+s ago/g, "rung Ns ago").replace(/landed \d+ ms ago/g, "landed N ms ago").replace(/"afterMs":\d+/g, '"afterMs":N')
+		.replace(/"lastCallAt":"[^"]*"/g, '"lastCallAt":"<T>"').replace(/"at": ?\d{13}/g, '"at":"<MS>"').replace(/"at":"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z"/g, '"at":"<T>"').replace(/^TypeError: /gm, "").replace(/rung \d+s ago/g, "rung Ns ago").replace(/landed \d+ ms ago/g, "landed N ms ago").replace(/"afterMs":\d+/g, '"afterMs":N')
 		.replace(/\d+ ms later/g, "N ms later").replace(/(transcript row: [^,)"]*), \d+s ago/g, "$1, Ns ago")
 		.replace(/"timestamp":"[^"]*"/g, '"timestamp":"<T>"').replace(/"shownMs":\d+/g, '"shownMs":N').replace(/shown after \d+ ms/g, "shown after N ms")
 		.replace(/"caller":"[^"]*(wake|systemd|init)[^"]*"/g, '"caller":"<itself>"').replace(/"tick":"\d+"/g, '"tick":"<TICK>"').replace(/"pid":\d+,"tick"/g, '"pid":<own>,"tick"'),

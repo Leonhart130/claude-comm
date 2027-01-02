@@ -20,6 +20,7 @@ const ENTRY = { model: "haiku", effort: "low", say: "read your mail" }
 const CFG = { leader: "leader", agents: { leader: ".", app: "app", web: "web" }, caps: ROOM, reopen: { app: ENTRY }, notify: ["tell"], reopenTiming: { startMs: 600, settleMs: 0, retryMs: 1000, tellMs: 0, lockMs: 400 } }
 const cfg = (more = {}, app = {}) => ({ ...CFG, reopen: { app: { ...ENTRY, ...app } }, ...more })
 const NAME = "2026-05-28T10-00-00-000Z-abc123"
+const NEWER = "2026-05-29T10-00-00-000Z-def456"
 const letter = (more = {}, to = "app", name = NAME) => ({ [`.comm/inbox/${to}/${name}.json`]: msg({ to, id: name, ...more }) })
 const BIN = { ".comm/bin": { link: join(PKG, "bin") } }
 const BASE = { ...STUBS, ...BIN, "app/.k": "", "web/.k": "", ".kitty/calls": "", ".kitty/ls-101.json": "[]" }
@@ -79,7 +80,7 @@ const SCENARIOS = [
 	reopen("the launch gives no id", { files: { ".kitty/launch.id": "nope\n" } }),
 	reopen("the launch fails: refused, owner and leader told", { files: { ".kitty/launch.exit": "1\n" }, steps: [...run(), ...run(), ...run([...ROOT, "--now"])] }),
 	reopen("a dry run says it would open it", { steps: run(DRY) }),
-	reopen("over the caps", { config: cfg({ caps: { availableMb: 1e12 } }), steps: [...run(), ...run(DRY)] }),
+	reopen("A206: over the caps", { config: cfg({ caps: { availableMb: 1e12 } }), steps: [...run(), ...run(DRY)] }),
 	reopen("nothing bounds it", { config: cfg({ caps: {} }) }),
 	reopen("nothing waiting", { files: { ".comm/inbox/app": { dir: true }, [`.comm/inbox/app/${NAME}.json`]: "" }, steps: [...run(), ...run(DRY)] }),
 	reopen("an fyi opens nothing", { files: letter({ kind: "fyi" }) }),
@@ -96,6 +97,9 @@ const SCENARIOS = [
 	reopen("the project's launch lock is held", { sessions: [{ in: "web", record: busy }], before: [{ do: (D, { pids, boot }) => put(D, ".comm/launch.lock", { pid: pids[0], start: Number(readFileSync(`/proc/${pids[0]}/stat`, "utf8").split(") ")[1].split(" ")[19]), boot, take: "abc" }) }] }),
 	reopen("the project's launch lock cannot be taken", { files: { ".comm/launch.lock": { dir: true } }, steps: [...run(), ...run(DRY)] }),
 	reopen("a tell lock that cannot be taken", { files: { ".comm/reopen/tell.lock": { dir: true }, ".kitty/launch.exit": "1\n" } }),
+	// ── the arms of test/attack.mjs these carry (p8/arms/P4.tsv): each title says its property ──
+	reopen("A206: a refusal is told once a series of mail, and a newer oldest mail is told again", { files: { ".kitty/launch.exit": "1\n" }, steps: [...run(), ...run([...ROOT, "--now"]), ...run(DRY),
+		{ do: (D) => { spawnSync("/bin/rm", [join(D, `.comm/inbox/app/${NAME}.json`)]); put(D, `.comm/inbox/app/${NEWER}.json`, msg({ to: "app", id: NEWER })) } }, ...run([...ROOT, "--now"]), ...run(DRY)] }),
 	// ── the gather ─────────────────────────────────────────────────────────────────────────────────────────────────
 	reopen("a young mail is gathered: a timer", { config: cfg({}, { gatherMs: 600_000 }), before: [young(5000)], steps: [...run(DRY), ...run(), ...run()] }),
 	reopen("a blocked mail opens at once", { config: cfg({}, { gatherMs: 600_000 }), before: [young(5000, { kind: "blocked" })] }),
@@ -106,16 +110,16 @@ const SCENARIOS = [
 	reopen("a timer's own run, gathering again", { config: cfg({}, { gatherMs: 600_000 }), before: [young(5000)], steps: [fired(), drained, reap] }),
 	reopen("a gather with a usage threshold and no reading", { config: cfg({ usage: { week: 50 } }, { gatherMs: 600_000 }), before: [young(5000)], steps: run(DRY) }),
 	// ── the chain of retries ───────────────────────────────────────────────────────────────────────────────────────
-	reopen("a timer's run refused tries again", { config: cfg({ caps: { availableMb: 1e12 } }), steps: [fired(), drained, fired("", `${H}:0`), drained, fired("-abcde", `${H}:4`), drained, fired("-abcde", `${H}:5`), drained, reap] }),
+	reopen("A205: tries are bounded to six: a timer's run refused tries again", { config: cfg({ caps: { availableMb: 1e12 } }), steps: [fired(), drained, fired("", `${H}:0`), drained, fired("-abcde", `${H}:4`), drained, fired("-abcde", `${H}:5`), drained, reap] }),
 	reopen("a timer's run, its project gone", { steps: [fired("", undefined, ["app", "--root", "$D/gone"]), reap] }),
 	reopen("a lock it cannot take: a hook arms the chain", { files: LOCKED, steps: [...run(), ...run(DRY)] }),
 	reopen("a lock it cannot take, the timer there already", { files: { ...LOCKED, ".kitty/systemd-run.exit": "1\n" }, steps: [...run(), ...run(DRY)] }),
 	reopen("a lock it cannot take: the chain's first try", { files: LOCKED, steps: [fired(), drained, reap] }),
-	reopen("a lock it cannot take: a chain under way", { files: LOCKED, before: [units((u) => [timer(`${u}-abcde`), service(`${u}-abcde`, "inactive")])], steps: [...run(DRY), fired(), drained, reap] }),
+	reopen("A207: one chain a series: a lock it cannot take: a chain under way", { files: LOCKED, before: [units((u) => [timer(`${u}-abcde`), service(`${u}-abcde`, "inactive")])], steps: [...run(DRY), fired(), drained, reap] }),
 	reopen("a lock it cannot take: a pending first try", { files: LOCKED, before: [units((u) => [timer(u), service(`${u}-zz`)])], steps: [...run(DRY)] }),
 	reopen("a lock it cannot take: a running timer counts", { files: LOCKED, before: [units((u) => [timer(`${u}-abcde`, "running")])], steps: [fired(), drained, reap] }),
 	reopen("a lock it cannot take: the listing fails", { files: { ...LOCKED, ".kitty/systemctl.exit": "1\n" }, steps: [fired(), drained, fired(), drained, ...run(DRY), reap] }),
-	reopen("a lock it cannot take: a retry of the chain, then the spent one", { files: LOCKED, steps: [fired("-abcde", `${H}:1`), drained, fired("-abcde", `${H}:5`), drained, reap] }),
+	reopen("A205: a lock it cannot take: a retry of the chain, then the spent one", { files: LOCKED, steps: [fired("-abcde", `${H}:1`), drained, fired("-abcde", `${H}:5`), drained, reap] }),
 	reopen("a lock it cannot take: a try of an earlier burst", { files: LOCKED, steps: [fired("-abcde", "0123456789ab:1"), drained, fired("-zzzzz"), drained, reap] }),
 	reopen("a lock it cannot take: nothing would open", { files: { ...LOCKED, ".comm/inbox/app": { dir: true }, [`.comm/inbox/app/${NAME}.json`]: "" }, steps: [...run(), ...run(DRY)] }),
 	reopen("the command line", { steps: [...run(["--help"]), ...run(["--nope", "app"]), ...run([]), ...run(["--now"]), ...run(["app", "web"]), ...run(["app", "--root"]), ...run(["app", "--root", "/proc"]), ...run(["app", "--root", "$D/app", "--dry-run"])] }),
@@ -167,7 +171,10 @@ export const tool = {
 		.replace(/(?<![\dT:-])\d\d:\d\d(?![\d:])/g, "HH:MM")
 		.replace(/[Pp]id \d+/g, "pid N").replace(/"(pid|start)":\d+/g, '"$1":N').replace(/"take":"[0-9a-z]{2,}"/g, '"take":"T"')
 		.replace(/"started_after_ms": \d+/g, '"started_after_ms": N').replace(/"caller":"[^"]*"/g, '"caller":"<c>"')
-		.replace(/(?<=\/\.bin\/claude\|5\n)\d+/g, "N"),
+		.replace(/(?<=\/\.bin\/claude\|5\n)\d+/g, "N")
+		// what the machine and the clock say, each side its own: the stand-in's pid, the memory free, an age of seconds, the end of a gather
+		.replace(/^(\d{3}\n)\d{3,}\n$/, "$1<pid>\n").replace(/\d+ MB are available/g, "N MB are available")
+		.replace(/\b(is|refused) \d s (old|ago)/g, "$1 N s $2").replace(/("until": )"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z"/g, '$1"<T>"'),
 	scenarios: SCENARIOS,
 	checks: [{ name: "two at once, Node and the program: one window", play: twice, control: CONTROL }],
 	controls: CONTROLS,
