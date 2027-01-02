@@ -7,10 +7,13 @@ in French.
 ## Install
 
 ```sh
-node codex/rules.mjs <project> [<project>...]     # a name under ~/Dev, or a path. The list replaces the last one: give all.
-rm -f ~/.local/bin/leader     # first: a link of an older install would be written through
+node codex/rules.mjs <project> [<project>...]
+rm -f ~/.local/bin/leader
 printf '%s\n' '#!/bin/sh' 'exec sh ~/.local/share/claude-toolbox/codex/current/leader.sh "$@"' > ~/.local/bin/leader && chmod 755 ~/.local/bin/leader
 ```
+
+A project is a name under `~/Dev`, or a path; the list replaces the last one: give them all. `leader` is a small file of its own; what
+stood there goes first, since a link of an older install would be written through.
 
 The first command copies the programs where no window can write (`~/.local/share/claude-toolbox/codex/<print>/`, `current`
 pointing at it; the copy is the one `start.sh` makes) and writes `~/.codex/rules/toolbox.rules`. Run it again after an
@@ -83,11 +86,11 @@ What is left:
 
 ```sh
 rm ~/.codex/rules/toolbox.rules ~/.local/bin/leader ~/.codex/claude-comm-*review.config.toml
-sh ~/.local/share/claude-toolbox/codex/current/start.sh <project> --all --stop  # the bridges, for each project; before the programs are removed
+sh ~/.local/share/claude-toolbox/codex/current/start.sh <project> --all --stop
 rm -r ~/.local/share/claude-toolbox/codex ~/.local/state/claude-toolbox
 ```
 
-In a project, once every window is closed, what was made for the windows can be removed: the empty folders `.agents .aws .codex
+The second line is typed once for each project, before the programs are removed. In a project, once every window is closed, what was made for the windows can be removed: the empty folders `.agents .aws .codex
 .claude .tmp` and `.mcp.json`, at the root and in each agent's folder; in each agent's folder the empty `.comm` too (**never the
 root's**, which is the bus); and the lines added to `.git/info/exclude` (`.tmp/` and each `/…/.mcp.json`).
 
