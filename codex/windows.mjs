@@ -8,6 +8,8 @@
  *   node windows.mjs bus <verb> [arguments]              the bus for a window, behind a wall         (bus.sh)
  * Run outside Codex's sandbox through an allow rule: every argument is an agent's to choose, and is judged here.
  * A missing proof leaves things as they are. What a person reads is French.
+ * LIMITS: a window holds the .tmp of each agent's folder below it (held_roots), so those folders cannot be moved or linked away; their
+ * .codex, .agents and .aws stay writable from above, and what no window holds can still swap a folder (README.md, "Where a window writes").
  */
 import { closeSync, constants, existsSync, ftruncateSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs"
 import { spawn, spawnSync } from "node:child_process"
@@ -208,6 +210,8 @@ function differs(c, dir, team) {
 	const p = c.permission_profile, w = (p?.file_system?.entries || []).filter((e) => e.access === "write")
 	if (p?.type !== "managed") out.push(`il n'y a pas de bac à sable (« ${p?.type ?? c.sandbox_policy?.type ?? "inconnu"} »)`)
 	else if (w.some((e) => e.path?.type === "path" ? e.path.path !== dir && !e.path.path.startsWith(dir + sep) : !(e.path?.value?.kind === "tmpdir" || (!team && e.path?.value?.kind === "slash_tmp")))) out.push("le bac à sable laisse écrire ailleurs que dans le dossier de l'agent")
+	// The one root a team's window cannot have by itself: without it, the roots asked for were not taken, and nothing is held.
+	if (team && !w.some((e) => e.path?.type === "path" && e.path.path === join(dir, ".tmp"))) out.push("le bac à sable ne tient pas le dossier .tmp de l'agent : un dossier peut être remplacé par un lien")
 	if (p?.network && p.network !== "restricted") out.push("le réseau est ouvert dans le bac à sable")
 	return out
 }
@@ -245,18 +249,14 @@ function below(root, dir, cfg) {
 	return [...new Set(theirs)].filter((f) => f.startsWith(dir + sep))
 }
 /**
- * The sandbox writes where a path LEADS: a folder or a .tmp swapped for a link would open the next command anywhere in the home. Each is
- * therefore a writable root of its own, which Codex mounts in every command: a mount point cannot be moved or removed. In the window of
- * whoever is above too (seen on 0.180.0: a folder swapped whole is followed by its own window's next command). A folder between two of
- * them is not named: Codex holds it itself.
- * Codex then keeps each root's .git read-only: a repository below, which the window above could write until now, is named as well. Only
- * a real folder: a .git file as a root fails every command.
+ * The sandbox writes where a path LEADS: a folder or a .tmp swapped for a link would open the next command anywhere in the home. The
+ * .tmp folders are therefore writable roots of their own: Codex mounts each, and every folder on the way to it, in every command, and a
+ * mount point cannot be moved or removed. In the window of whoever is above too, for the agents below (seen on 0.180.0: a folder swapped
+ * whole is followed by its own window's next command). The folders themselves are not named: Codex would lay an empty .git in each,
+ * which hides the root's .gitignore from a search, and keeps a repository not made yet read-only.
  */
 function held_roots(dir, subs) {
-	const out = [dir, ...subs]
-	out.push(...subs.map((d) => join(d, ".git")).filter((g) => { try { return lstatSync(g).isDirectory() } catch { return false } }))
-	out.push(...[dir, ...subs].map((d) => join(d, ".tmp")))
-	return ["-c", `sandbox_workspace_write.writable_roots=${JSON.stringify([...new Set(out)])}`]
+	return ["-c", `sandbox_workspace_write.writable_roots=${JSON.stringify([dir, ...[dir, ...subs].map((d) => join(d, ".tmp"))])}`]
 }
 /**
  * Made for good before a window opens, in its folder and its temporary one: what Codex protects and does not find, it puts there for the
@@ -264,7 +264,6 @@ function held_roots(dir, subs) {
  */
 function prepare(root, dir) {
 	noCodexBelow(root, dir)
-	plain(root, dir)
 	stand(dir)
 }
 /** An agent's folder below a window's own: made when missing, so that it is held from the start. */
@@ -281,14 +280,17 @@ function stand(dir) {
 	for (const at of [dir, join(dir, ".tmp")]) {
 		if (!stands(at)) mkdirSync(at)
 		for (const n of [".comm", ".claude", ".codex", ".agents", ".aws"]) if (!stands(join(at, n))) mkdirSync(join(at, n))
-		if (!stands(join(at, ".mcp.json"))) { writeFileSync(join(at, ".mcp.json"), '{"mcpServers":{}}\n'); if (at === dir) added.push(join(dir, ".mcp.json")) }
+		// `wx` never follows a link: a live window below may lay one between the look and the write, and this runs outside every sandbox.
+		if (!stands(join(at, ".mcp.json"))) try { writeFileSync(join(at, ".mcp.json"), '{"mcpServers":{}}\n', { flag: "wx" }); if (at === dir) added.push(join(dir, ".mcp.json")) } catch (e) { if (e.code !== "EEXIST") throw e }
 	}
 	if (!x) return
 	const top = git(dir, "--show-toplevel")
+	// No work tree = no list to keep: a folder that says it is a bare repository of elsewhere would have that one written.
+	if (!top) return
 	let had = ""
 	try { had = readFileSync(x, "utf8") } catch {}
 	// A bare name would hide every .mcp.json of the repository: the path from its top, what git reads as a pattern escaped.
-	const exact = top ? added.map((p) => `/${relative(top, p).replace(/[\\*?[\]]/g, "\\$&")}`) : []
+	const exact = added.map((p) => `/${relative(top, p).replace(/[\\*?[\]]/g, "\\$&")}`)
 	const lines = [".tmp/", ...exact].filter((l) => !had.split("\n").includes(l))
 	if (!lines.length) return
 	let fd = null

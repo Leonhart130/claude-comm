@@ -53,15 +53,21 @@ one that moved to another conversation (`/new`, `/clear`, `/resume`), one that s
 
 ## Where a window writes
 
-In its folder and in `.tmp` there. Each of those, and in the window of whoever is above the folders of the agents below, is
-held: while a command or a job of that window runs, none can be moved, removed or turned into a link. A repository below
-stays writable from above; `.codex`, `.agents` and `.aws` below do not. What is left:
+In its folder and in `.tmp` there. Its `.tmp`, and in the window of whoever is above the `.tmp` of each agent below, is held:
+while a command or a job of that window runs, neither it nor a folder on the way to it can be moved, removed or turned into a
+link. The folders below are otherwise as they were: their repository, `.codex`, `.agents` and `.aws` are writable from above.
+What is left:
 
 - A window holds the folders the roster listed when it opened. After `add` or a change of folder, close the windows above
   (the leader's: `/quit`) and open them again.
 - Only a window holds. A program outside every sandbox, or a Codex opened by hand, can still swap a folder: a `.tmp` swapped
   so makes every command of that window fail, a whole folder swapped so is written through.
 - A job left running with an emptied environment, started before the opening was over, is not seen by `close.sh`.
+- A folder of the roster that is a link is refused, and so is every window above it, the leader's too: take the link out of
+  the roster.
+- An agent's folder removed from outside while a window above stands cannot be made again from that window: open it again.
+- A `.tmp` below turned into a link from outside stops every command of the windows above too.
+- A plain window on a project that another program leads writes in the whole root and holds nothing.
 
 ## When a letter does not arrive
 

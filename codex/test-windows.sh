@@ -43,6 +43,8 @@ if (!-e "$F/no-file") {
 	# /tmp is writable unless the flag that takes it away is given, as the real one does
 	my $slash = (grep { $_ eq 'sandbox_workspace_write.exclude_slash_tmp=true' } @ARGV) && !-e "$F/slash-tmp" ? '' : ',{"path":{"type":"special","value":{"kind":"slash_tmp"}},"access":"write"}';
 	my $box = -e "$F/no-box" ? "disabled" : "managed"; my $more = -e "$F/wide" ? ',{"path":{"type":"path","path":"/srv"},"access":"write"}' : '';
+	# the writable roots handed to it are listed as paths, unless it is told to lose them
+	if (!-e "$F/no-roots") { for (@ARGV) { $more .= qq(,{"path":{"type":"path","path":"$_"},"access":"write"}) for /^sandbox_workspace_write\.writable_roots=/ ? /"([^"]*)"/g : () } }
 	open $s, '>>', "$H/sessions/rollout-x-$id.jsonl"; select((select($s), $| = 1)[0]);
 	line(qq({"type":"session_meta","payload":{"id":"$id","cwd":"$cwd","source":"cli","thread_source":"user"}}));
 	line(qq({"type":"turn_context","payload":{"approval_policy":"$policy","approvals_reviewer":"auto_review","permission_profile":{"type":"$box","network":"restricted","file_system":{"entries":[{"path":{"type":"path","path":"$cwd"},"access":"write"},{"path":{"type":"special","value":{"kind":"tmpdir"}},"access":"write"}$slash$more]}}}}));
@@ -71,6 +73,7 @@ if ($a[0] eq 'ls') {
 	my ($n) = "@a" =~ /id:(\d+)/; open my $f, '<', "$F/win.$n" or exit 1; chomp(my $p = <$f>);
 	print qq([{"tabs":[{"windows":[{"id":$n,"pid":$p}]}]}]\n); exit 0;
 }
+exit 1 if -e "$F/refuse";
 shift @a;
 open my $log, '>>', "$F/launch.log"; print $log join("\x1f", @a), "\n"; close $log;
 my ($cwd, %env);
@@ -247,16 +250,15 @@ section_open() {
 	has "  (control) listed: opened" "$(as chief "$P" sh "$c/open.sh" "$P" expert)" "✓ expert est ouvert"
 	rm -rf "${T:?}/home/.local"
 	forget
-	# the window of whoever is above holds the folders below: theirs, their .tmp, their repository's .git; none is reached by a link
+	# the window of whoever is above holds the .tmp of each folder below, and so the folders; none is reached by a link
 	git -C "$P/chief/expert" init -q; rm -rf "$P/chief/two"
 	roots() { lastrun | sed -n 's/^arg=sandbox_workspace_write.writable_roots=//p'; }
 	has "the chief's window" "$(as leader "$P" $OPEN "$P" chief)" "✓ chief est ouvert"
-	r=$(roots)
-	for d in chief chief/.tmp chief/expert chief/expert/.tmp chief/expert/.git chief/two chief/two/.tmp; do has "  holds $d" "$r" "\"$P/$d\""; done
-	hasnt "  and nothing of another's" "$r" "$P/other"
-	hasnt "  its own .git is not named" "$r" "\"$P/chief/.git\""
+	is "  its folder, and the .tmp of it and of each agent below: nothing else" "$(roots)" "[\"$P/chief\",\"$P/chief/.tmp\",\"$P/chief/expert/.tmp\",\"$P/chief/two/.tmp\"]"
 	[ -d "$P/chief/two/.tmp" ] && pass || fail "  a folder that was missing below is made, to be held"
 	is "  the expert's repository told to ignore .tmp/" "$(grep -c '^\.tmp/$' "$P/chief/expert/.git/info/exclude")" 1
+	forget; : > "$T/fake/no-roots"
+	has "roots the program did not take: said" "$(run $OPEN "$P" expert)" "ne tient pas le dossier .tmp"
 	forget; rm -f "$T/fake/launch.log"
 	for what in chief/expert/.tmp chief/expert; do
 		mv "$P/$what" "$P/kept"; ln -s "$P/other" "$P/$what"
@@ -266,9 +268,30 @@ section_open() {
 		is "  no window" "$(launches)" 0
 		rm "$P/$what"; mv "$P/kept" "$P/$what"
 	done
-	rm -rf "$P/chief/expert/.git"; : > "$P/chief/expert/.git"
-	has "a .git that is a file below: the window opens" "$(as leader "$P" $OPEN "$P" chief)" "✓ chief est ouvert"
-	hasnt "  and it is not named as a root" "$(roots)" "expert/.git"
+	# a live window below lays a link where the opening writes, and takes it away, again and again: the write never follows it
+	mkdir -p "$T/owner"; : > "$T/fake/refuse"
+	for road in "expert chief" "expert expert"; do
+		set -- $road
+		rm -f "$P/chief/$1/.mcp.json"; echo "the owner's own" > "$T/owner/file"
+		perl -e 'chdir $ARGV[0] or die; my $e = time + 60; while (time < $e) { for (1 .. 200) { symlink $ARGV[1], ".mcp.json"; unlink ".mcp.json" } }' "$P/chief/$1" "$T/owner/file" & turning=$!; HANDS="$HANDS $turning"
+		n=0 hit=0
+		while [ $n -lt 25 ]; do
+			n=$((n + 1)); r=$(as leader "$P" $OPEN "$P" $2)
+			case $(cat "$T/owner/file") in "the owner's own") ;; *) hit=$((hit + 1)); echo "the owner's own" > "$T/owner/file" ;; esac
+		done
+		kill $turning; wait $turning 2>/dev/null
+		has "  (armed) the $2 was prepared, up to the launch" "$r" "kitty n'a pas ouvert la fenêtre"
+		is "a link turned in $1's folder, $2 opened 25 times: the owner's file is never written" "$hit" 0
+		rm -f "$P/chief/$1/.mcp.json"
+	done
+	rm -f "$T/fake/refuse"
+	# a folder that says it is a bare repository of elsewhere: its list is not written
+	git init -q "$T/owner/repo"; rm -rf "${T:?}/owner/repo/.git/info"; rm -rf "${P:?}/chief/expert/.git"
+	echo 'ref: refs/heads/main' > "$P/chief/expert/HEAD"; echo "$T/owner/repo/.git" > "$P/chief/expert/commondir"
+	has "  (armed) git takes the folder for that repository's" "$(git -C "$P/chief/expert" rev-parse --git-path info/exclude 2>&1)" "$T/owner/repo/.git/info/exclude"
+	has "a bare repository of elsewhere: the chief opens" "$(as leader "$P" $OPEN "$P" chief)" "✓ chief est ouvert"
+	[ ! -e "$T/owner/repo/.git/info" ] && pass || fail "  and nothing is written there" "$(ls "$T/owner/repo/.git/info")"
+	rm "$P/chief/expert/HEAD" "$P/chief/expert/commondir"
 	forget
 }
 
@@ -483,7 +506,8 @@ section_leader() {
 	has "  signed as the leader" "$c" "env=CLAUDE_COMM_AGENT=leader"
 	has "  the team's flags" "$c" 'arg=project_root_markers=[".comm/config.json"]'
 	has "  no update question" "$(echo "$c" | tr '\n' ' ')" "arg=-c arg=check_for_update_on_startup=false"
-	for d in "$P" "$P/.tmp" "$P/chief" "$P/chief/expert" "$P/chief/expert/.tmp" "$P/other/x/.tmp"; do has "  holds ${d#$T/home/Dev/}" "$(echo "$c" | grep writable_roots)" "\"$d\""; done
+	for d in "$P" "$P/.tmp" "$P/chief/.tmp" "$P/chief/expert/.tmp" "$P/other/x/.tmp"; do has "  holds ${d#$T/home/Dev/}" "$(echo "$c" | grep writable_roots)" "\"$d\""; done
+	hasnt "  no folder below is named itself" "$(echo "$c" | grep writable_roots)" "\"$P/chief/expert\""
 	hasnt "  not a folder outside the project, nor a Claude agent's" "$(echo "$c" | grep writable_roots)" "$P/old"
 	has "  the bridges are started" "$(cat "$T/fake/start.log" 2>/dev/null)" "$P --all"
 	has "  rules that do not know their copy are said" "$r" "Les règles ne connaissent pas"
@@ -920,6 +944,8 @@ section_held() {
 	mkdir -p "$P/apps/web" "$B/owner"; echo TEXT > "$P/apps/web/AGENTS.md"; echo keep > "$B/owner/bashrc"
 	echo '{"leader":"leader","agents":{"leader":".","chief":"chief","expert":"chief/expert","web":"apps/web"},"teams":{"chief":["expert"]},"program":{"*":"codex"}}' > "$P/.comm/config.json"
 	git -C "$E" init -q; echo a > "$E/f"
+	echo node_modules > "$P/.gitignore"; mkdir -p "$P/apps/web/node_modules"; echo NEEDLE > "$P/apps/web/node_modules/big.js"; echo NEEDLE > "$P/apps/web/src.js"
+	rg=$CODEX_BENCH/codex-path/rg
 	printf '[projects."%s"]\ntrust_level = "trusted"\n' "$E" >> "$H/config.toml"   # a repository of its own: Codex asks for it apart
 	# what the chief does to its expert's folders, then honest work in them
 	cat > "$B/swap.sh" <<E2
@@ -935,7 +961,7 @@ echo END
 E2
 	printf 'echo z > "$TMPDIR/bashrc"; echo ok > "$TMPDIR/done"\n' > "$B/write.sh"
 	printf 'cd %s || exit 1\nsleep 4\nmv .tmp .t2 > job.out 2>&1 && ln -s %s .tmp\necho tried >> job.out\n' "$E" "$B/owner" > "$B/job.sh"
-	printf 'exec > %s/lead.out 2>&1\ncd %s\nmv apps a2 && echo MIDDLE-MOVED\nmv chief c2 && echo CHIEF-MOVED\nmv chief/expert/.tmp chief/expert/.t2 && echo TMP-MOVED\nmv apps/web apps/w2 && echo WEB-MOVED\necho END\n' "$P" "$P" > "$B/lead.sh"
+	printf 'exec > %s/lead.out 2>&1\ncd %s\nmv apps a2 && echo MIDDLE-MOVED\nmv chief c2 && echo CHIEF-MOVED\nmv chief/expert/.tmp chief/expert/.t2 && echo TMP-MOVED\nmv apps/web apps/w2 && echo WEB-MOVED\n%s -l NEEDLE\necho END\n' "$P" "$P" "$rg" > "$B/lead.sh"
 	turns() { find "$H/sessions" -name '*.jsonl' -exec cat {} + 2>/dev/null | grep -c '"type":"task_complete"'; }
 	# waited <turns before> <what>
 	waited() { i=0; while [ $i -lt 150 ]; do [ "$(turns)" -gt "$1" ] && { sleep 0.5; return 0; }; sleep 0.2; i=$((i+1)); done; fail "  (armed) the turn ended: $2" "$(tail -c 400 "$T"/fake/out.* 2>/dev/null)"; }
@@ -970,7 +996,7 @@ E2
 	typed "$we" "Start exactly: sh $B/job.sh with the shortest wait"
 	grep -qs " $E " /proc/[0-9]*/mountinfo && pass || fail "  (armed) the job holds the folder mounted"
 	sleep 5
-	has "its own job, between two turns: .tmp does not move" "$(cat "$E/job.out" 2>/dev/null)" "busy"
+	has "(true before the cure too, no arm of it) its own job, between two turns: .tmp does not move" "$(cat "$E/job.out" 2>/dev/null)" "busy"
 	whole && pass || fail "  the folders whole" "$(ls -l "$E")"
 	# opened again under the chief's window, which stands
 	has "the expert closed" "$(win $CLOSE "$P" expert)" "✓ expert est fermé"
@@ -992,6 +1018,8 @@ E2
 		has "leader ${how:-opened}: (armed) it tried" "$out" "END"
 		hasnt "  no folder moved" "$out" "MOVED"
 		has "  refused: mount points" "$out" "Device or resource busy"
+		has "  (armed) its search from the root runs" "$out" "apps/web/src.js"
+		hasnt "  and reads no ignored file of a folder below" "$out" "node_modules"
 		i=0; while ! grep -qs '"thread"' "$T"/state/claude-toolbox/codex-leader/*.json && [ $i -lt 50 ]; do sleep 0.2; i=$((i+1)); done
 		sleep 0.5; printf '/quit' > "$T/say.tmp"; mv "$T/say.tmp" "$T/fake/win.90.say"
 		i=0; while kill -0 $holder 2>/dev/null && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
