@@ -67,6 +67,10 @@
  *   A conversation is placed by the folder it was BORN in: born elsewhere and resumed in ours, it is foreign and its mail waits.
  *   NOT measured on a real window: that its process's folder stays where it was launched after /resume (if it moves: held, the safe side).
  *   Two projects of one folder name cannot both have services (start.sh refuses the second).
+ *   A reviewer opened anew less than 5 s after a sub-agent takes that sub-agent's place; if the sub-agent's own reviewer has no file, its lock
+ *   explains nobody and our mail is held, the window at rest, while the sub-agent stays loaded (told at 10 min; close then reopen). A reviewer's
+ *   file names its conversation (parent_thread_id, 20 real files of 20, 0.180.0): placing it by that ends this hold, and costs 6 % more wrong
+ *   gifts while a reviewer is not born yet. Not done.
  *   Killed after the send by the bus, before the state is written: the recipient has the file twice.
  *   A lock needs no right to write: a process of Codex's can hold an old conversation's, and the letter goes there.
  *   A /clear (/new) within 5 s of a conversation's or a sub-agent's lock, while Codex's reviewer for it is not there (not yet, or it could not
