@@ -20138,7 +20138,8 @@ for (let i = 0; i < Number(turns); i++) {
 	{
 		const block = readFileSync(join(PKG, "bin", "boot.mjs"), "utf8").match(/^\{\n\tconst ibx = join\(ROOT, "\.comm", "inbox"\)[\s\S]*?\n\}$/m)[0]
 		const said = (put) => { const w = made(), out = []; put(join(w.r, ".comm", "inbox", "leader"))
-			try { new Function("ROOT", "readDoc", "readdirSync", "join", "row", "spawnSync", "OK", "WARN", block)(w.r, readFileSync, readdirSync, join, (l, level, text) => out.push(text), spawnSync, 0, 2) } catch (e) { out.push(`threw ${e.message}`) }
+			const c = JSON.parse(readFileSync(join(w.r, ".comm", "config.json"), "utf8"))   // boot reads these two above the block (`treeLeader`, `treeRoster`)
+			try { new Function("ROOT", "readDoc", "readdirSync", "join", "row", "spawnSync", "OK", "WARN", "treeLeader", "treeRoster", block)(w.r, readFileSync, readdirSync, join, (l, level, text) => out.push(text), spawnSync, 0, 2, c.leader, c.agents) } catch (e) { out.push(`threw ${e.message}`) }
 			return out.join("\n") }
 		const bad = said((d) => writeFileSync(join(d, "m.json"), JSON.stringify(mail({ from: `x${LINE} from`, kind: `x${LINE} kind`, ts: `x${LINE} ts`, ref: `x${LINE} ref`, refPath: undefined }))))
 		const long = said((d) => writeFileSync(join(d, "m.json"), JSON.stringify(mail({ from: "f".repeat(500), refPath: "r".repeat(900), ts: { toString: 1 } }))))
