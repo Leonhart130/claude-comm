@@ -23,3 +23,9 @@ macro_rules! toolbox_name {
         "Claude Toolbox"
     };
 }
+
+// ── P4: reopen ──────────────────────────────────────────────────────────────────────────────────────────────────────
+/// The mark a window opened for an agent carries: what may close it.
+pub const LAUNCHED_VAR: &str = "CLAUDE_COMM_LAUNCHED";
+/// A terminal server started for the checks: never taken for a real opening.
+pub const BENCH_MARK: &str = "CLAUDE_COMM_BENCH=1";

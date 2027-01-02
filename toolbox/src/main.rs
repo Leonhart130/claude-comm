@@ -46,8 +46,10 @@ fn main() {
         "registry" => toolbox::registry::run(&mut out),
         "relay-guard" => toolbox::guard::run(args.get(1..).unwrap_or_default(), &mut out),
         "team" => toolbox::team::run(args.get(1..).unwrap_or_default(), &mut out),
+        "wake" => toolbox::wake::run(args.get(1..).unwrap_or_default(), &mut out),
+        "reopen" => toolbox::reopen::run(args.get(1..).unwrap_or_default(), &mut out),
         _ => {
-            out.error(&text::j("usage: toolbox comm <verb> [arguments] | toolbox hook <event> <stub> | toolbox usage [--json] | toolbox relay-due <agent> <transcript> | toolbox config [--file <path>] | toolbox registry | toolbox relay-guard [--agent <name>] | toolbox team [--board | --withdraw <agent>] | toolbox --print"));
+            out.error(&text::j("usage: toolbox comm <verb> [arguments] | toolbox hook <event> <stub> | toolbox usage [--json] | toolbox relay-due <agent> <transcript> | toolbox config [--file <path>] | toolbox registry | toolbox relay-guard [--agent <name>] | toolbox team [--board | --withdraw <agent>] | toolbox wake [--root <dir>] [--agent <name>] [--dry-run] [--json] | toolbox reopen <agent> [--root <dir>] | toolbox --print"));
             2
         }
     };
