@@ -75,6 +75,13 @@ already have.
 
 
 
+
+## 2027-01-02.3 — bus print `6092d07d5371` — 2027-01-02
+
+- **`"codex"` without `"program"` in `.comm/config.json` is said now**: nothing reads `"codex"` then, and every agent runs on claude. `node .comm/bin/config.mjs` names it and ends with 1, where it answered "no fault"; an install says it too, and so does each agent's start. Nothing refuses to open for it.
+- **The header of `config.mjs` names the folder of the installed Codex tools**, `~/.local/share/claude-toolbox/codex/current/`, and no longer says that `"codex"` is to come.
+- **The bus itself is the same**: letters, `who`, `claim`, `launch`, `close` and `relay` answer as before. Nothing is to be restarted.
+
 ## 2027-01-02.2 — bus print `feb407fbc518` — 2027-01-02
 
 - **`"codex"` in `.comm/config.json` says what an agent's Codex window is opened with**: `{"*": {"effort": "high"}, "<agent>": {"model": "..."}}`. Without it, Codex's own settings hold.
