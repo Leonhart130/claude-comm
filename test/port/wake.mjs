@@ -11,7 +11,7 @@ import { join, dirname } from "node:path"
 import { tmpdir } from "node:os"
 import { spawn, spawnSync } from "node:child_process"
 import { NUDGE, FRESH_NUDGE } from "../../bin/wake.mjs"
-import { S, any, random, msg, idle, busy, waiting, record, PKG, testBuild } from "./core.mjs"
+import { S, any, random, msg, idle, busy, waiting, record, PKG, testBuild, play } from "./core.mjs"
 
 export const SEED = Number(process.env.JUDGE_SEED ?? 20270101)
 
@@ -230,7 +230,7 @@ const SCENARIOS = [
 	wake("no bus beside", { files: { ".comm/bin": { dir: true } }, steps: [ROOT, [...ROOT, "--until-rung", "--agent", "app"]] }),
 	wake("a bus that cannot answer", { config: "{", steps: [ROOT, [...ROOT, "--agent", "app", "--until-rung"]] }),
 	wake("the command line", { before: [], sessions: [], steps: [["--help"], ["--nope", "--help"], ["--status", "--agent", "app"], ["--root"], ["--root", "--json"], ["--agent"], ["—json"], ["–x"], ["−x"], ["‐x"], ["bare"], [...ROOT, "--until-rung"], [...ROOT, "--agent", "", "--until-rung"], ["--resolve"]] }),
-	wake("the root as it is said", { steps: [{ args: ["--dry-run", "--json"] }, { args: ["--root", ".", "--dry-run", "--json"] }, { args: ["--root", "..", "--dry-run"], in: "app" }] }),
+	wake("the root as it is said", { steps: [{ args: ["--dry-run", "--json"] }, { args: ["--root", ".", "--dry-run", "--json"] }] }),
 ]
 
 // ── by thousands: screens ────────────────────────────────────────────────────────────────────────────────────────────
@@ -454,7 +454,21 @@ function exclusion(bin, k) {
 	return faults
 }
 
+/** NAMED, Node's defect 41: with a relative --root, Node asks the bus by a path that cwd reads again, finds none and exits 2;
+ *  the program asks in process and goes on. Held on both sides: anything else is red. */
+const CLIMBING = wake("named: a relative --root that climbs", { steps: [{ args: ["--root", "..", "--dry-run"], in: "app" }] })
+function climbing(bin, k) {
+	const said = (side) => { const r = play(k, CLIMBING, side).out; return ["exit", "stdout", "stderr"].map((kind) => String(r.find((x) => x.kind === kind)?.body ?? "")) }
+	const node = said({ cmd: [process.execPath, join(PKG, "bin", "wake.mjs")], env: {}, node: true })
+	const port = said({ cmd: [doorOf(bin), "wake"], env: { TOOLBOX_BIN: join(PKG, "bin") }, port: true })
+	const faults = []
+	if (node[0] !== "2" || node[1] !== "" || node[2] !== "wake: the bus did not answer `who --json`\n") faults.push(`Node: ${JSON.stringify(node)}`)
+	if (port[0] !== "0" || !/app: would wake in window 30/.test(port[1]) || port[2] !== "") faults.push(`the program: ${JSON.stringify(port)}`)
+	return faults
+}
+
 const CHECKS = [
+	{ name: "named: a relative --root that climbs", play: climbing, control: CONTROL },
 	{ name: "the mix meets every verdict", play: (bin, k) => mix(bin, k, bin.endsWith("control")), control: CONTROL },
 	{ name: "one typist at a window, Node and the program", play: exclusion, control: CONTROL },
 ]
