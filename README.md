@@ -12,7 +12,8 @@ those names, so renaming them would break those projects. An independent project
 **In plain words:** when several AI coding assistants (Claude Code sessions) work on one project, each in its own
 folder, this lets them pass notes to each other - a lead assistant hands out work, the others report back - without a
 person copying messages between windows. Every note points at a file; the file holds the work. Free to read, use and
-adapt under the [MIT licence](LICENSE). Trying it needs Linux, Node.js and Claude Code: see [Install](#install).
+adapt under the [MIT licence](LICENSE). Trying it needs Linux, Node.js and Claude Code: see [Install](#install). A team of Codex
+windows works on the same bus, with tools of its own: [`codex/README.md`](codex/README.md).
 
 **The problem it removes:** the owner is the message bus. A correction found mid-round waits for the
 round to end; an expert that finishes or blocks is invisible until you look at that split.
@@ -225,7 +226,7 @@ wait rather than guess. A send to the leader still goes to the leader, with a wa
 
 **What runs under a declaration** (since `2026-11-08.3`, `FINDINGS.md#teams-b`). With `teams`, only the leader or a chief of an agent launches it, proved from the
 session's own process, and a first turn opens a request. `close.mjs --agent <x>`: the same two close a window `launch.mjs` opened, at rest, verified gone, by name in its record. `"caps"` refuses
-a launch past `working`, `windows` or `availableMb`, with the numbers. An agent whose `"program"` is `"codex"` is not opened, rung or relayed yet: a `send` to it may still print that `"reopen"` opens it, `reopen.mjs` then refuses, and its mail waits. `"reopen"` opens a closed agent when mail that asks reaches it, from the sender's hook, once, minimized, inside the caps, and a refusal
+a launch past `working`, `windows` or `availableMb`, with the numbers. An agent whose `"program"` is `"codex"` is never opened, rung or relayed by these tools, which say "not supported yet": its window is opened and closed by `codex/open.sh` and `codex/close.sh`, and a bridge gives it its mail between two turns (`codex/README.md`). A `send` to it may still print that `"reopen"` opens it: `reopen.mjs` then refuses, and the mail waits for its window. `"reopen"` opens a closed agent when mail that asks reaches it, from the sender's hook, once, minimized, inside the caps, and a refusal
 tells the owner and the leader; its `"gatherMs"` waits until the oldest such mail has that age, so a burst is one opening, a systemd `--user` timer
 ending it, and a kind in `"now"` (default `["blocked"]`) opens at once (since `2026-11-29.2`, work's 115, `FINDINGS.md#reopen-gather`). With no live socket
 carried, it opens in the kitty that STARTED first and is not a test bench (a kitty whose own environment holds `CLAUDE_COMM_BENCH=1`), never the first
