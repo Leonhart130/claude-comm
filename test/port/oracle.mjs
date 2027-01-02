@@ -209,10 +209,11 @@ let mine
 export const held = () => (mine ??= nodeOracle())
 /** For a judge's neighbour (port-shim, hook-agree, whose suite also runs in copies with no git and no toolbox/: this file
  *  imports nothing of the repo at its head): where Node's files are taken. The tree's, its own Node files; once one of
- *  them is a shim or calls the program, the commit's. */
-export function nodeRoot(tree) {
+ *  them is a shim or calls the program, the commit's. Asked on purpose: a tree that differs from the commit is why they are
+ *  asked (a switched `install.mjs` is a big file that calls the program: a change, no shim). `more`: for its control. */
+export function nodeRoot(tree, more) {
 	const files = [...walk(tree, "bin"), ...walk(tree, "install.mjs")].filter((f) => f.endsWith(".mjs"))
-	return files.some((f) => isShim(join(tree, f))) || programFaults(tree, files).length ? held().root : tree
+	return files.some((f) => isShim(join(tree, f))) || programFaults(tree, files).length ? nodeOracle({ ...more, onPurpose: true }).root : tree
 }
 
 // ── no tool's judge may reach the tree's Node side by itself ─────────────────────────────────────────────────────────
@@ -435,6 +436,13 @@ export async function oracleControls() {
 		// hook-agree asks the same
 		const theirs = nodeRoot(repo), became = moved("install.mjs", plus("install.mjs", '\nif (process.argv[9]) process.execve("/x", [])\n'), () => nodeRoot(repo))
 		row("a judge's neighbour takes the tree's Node files, and the commit's once one of them is a way to the program", theirs === repo && became === from, `${theirs} then ${became}`)
+		// the copy the suite plays on: its install.mjs, rewritten to write the program's stub, differs and is no shim
+		const rewritten = moved("install.mjs", plus("install.mjs", '\nif (process.argv[9]) process.execve("/x", [])\n'), () => {
+			let root
+			try { root = nodeRoot(repo, { repo, cache, commit: good }) } catch (e) { root = e.message }
+			return { root, asked: ask().no }
+		})
+		row("a judge's neighbour is not refused the commit's files for the change that sent it there", rewritten.root === realpathSync(join(cache, good)) && /install\.mjs \(changed\)/.test(rewritten.asked), `${rewritten.root}; the judge itself: ${rewritten.asked.slice(0, 120)}`)
 		spawnSync("mkfifo", [fifo])
 		spawn("timeout", ["20", "sh", "-c", WRITES, "sh", fifo, join(xdg, "claude-toolbox-oracle", ORACLE, "bin", "comm.mjs")], { stdio: "ignore" }).on("error", () => {}).unref()
 		const written = judged("--mutants", fifo)

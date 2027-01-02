@@ -11,7 +11,7 @@
  * else into a throwaway project: the exports come from the oracle by an absolute path, and the command line BECOMES the program
  * (process.execve: same pid, same parent, same stdin; no process in between for an arm to kill or to count in its place).
  * Where the copy already holds shims, or a Node file that calls the program, Node's own is not in it: the oracle's files, and
- * the stub's text, are then those of the judge's commit (test/port/oracle.mjs, held()), never a shim.
+ * the stub's text, are then those of the judge's commit (test/port/oracle.mjs, nodeRoot()), never a shim.
  * TOOLBOX_BIN is the shim's own folder: a tool names, and looks for, the files beside it.
  * The hook stub: install.mjs writes its text into each project, so on the copy that text is a shim too, `toolbox hook <event>
  * <itself>`. Who it is and where its bus stands is read from its own path, as in Node's.
@@ -77,7 +77,7 @@ ${ENTRY}	become(${JSON.stringify(bin)}, ["hook", args[0] ?? "", at, ...args.slic
 
 function main(argv) {
 	const no = (why) => { console.error(`✗ ${why}`); process.exit(2) }
-	// read by held() of oracle.mjs from the command line itself
+	// taken and not used: nodeRoot() of oracle.mjs asks on purpose by itself
 	if (argv.includes("--on-purpose")) argv.splice(argv.indexOf("--on-purpose"), 1)
 	const take = (flag) => { const i = argv.indexOf(flag); return i < 0 ? null : argv.splice(i, 2)[1] ?? "" }
 	const PKG = realpathSync(dirname(dirname(fileURLToPath(import.meta.url))))

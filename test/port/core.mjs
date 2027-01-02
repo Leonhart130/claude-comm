@@ -26,6 +26,8 @@ function ofTree(url) {
 	if (isShim(path)) return path
 }
 const loadedWords = (f) => `the Node side loaded ${f}: the program would be compared with itself (the proof of what Node ran, test/port/core.mjs)`
+/** The same proof, its other half: a Node command line that leaves no coverage file has shown nothing of what ran. */
+const UNSEEN = "the Node side left no trace of what it ran: nothing proves that it was Node (the proof of what Node ran, test/port/core.mjs)"
 
 // ── what differs on purpose ──────────────────────────────────────────────────────────────────────────────────────────
 // Applied to BOTH sides' bytes. Each entry is one thing and its reason; nothing else is smoothed. None today: where the
@@ -154,6 +156,8 @@ export const stop = (children) => { for (const c of children) { c.stdin.destroy(
  *    under: n, record: {...}   run under n stand-in sessions, each with this record (without `record`, none)
  *    person: true              run with no session above it at all (its parent is gone before it starts); with `under`,
  *                              none above the stand-ins
+ *    unproven: "killed"        the step ends Node from outside (a signal, an abort), which writes no coverage: without
+ *                              these words such a step is a fault, and the judge counts those that say them
  *  In args, stdin, lines and env: $D the project, $H the home, $P0 $T0 a stand-in session's pid and start tick, $BOOT. */
 export const at = (dir, ...args) => ({ args, in: dir })
 export const S = (name, sc) => ({ name, ...sc })
@@ -232,7 +236,8 @@ const readsOnly = (args) => READS.has(args[0])
  *  sample? } (`sample()`: more environment, asked before each command line).
  *  `line(args)`, when a tool's two command lines differ by more than what comes first, gives the whole of one.
  *  `twin`: the other side, which runs each read-only step after this one, on this project. A step may name `wrap`, a shell
- *  text that runs the command as "$@" and may leave its exit in "$0". */
+ *  text that runs the command as "$@" and may leave its exit in "$0".
+ *  `mute`: the command lines of a `node` side that left no coverage file, where one was asked for. */
 export function play(k, sc, side) {
 	const { D, H } = k
 	removeAll(D); removeAll(H)
@@ -259,8 +264,9 @@ export function play(k, sc, side) {
 		const here = (v) => v.replaceAll("$D", D).replaceAll("$H", H).replaceAll("$BOOT", boot).replace(/\$([PT])(\d)/g, (all, kind, i) => (kind === "P" ? pids : ticks)[Number(i)] ?? all)
 		// a value that is exactly "$P0" or "$T0" is that number
 		const number = (line) => here(line.replace(/"\$([PT])(\d)"/g, (all, kind, i) => (kind === "P" ? pids : ticks)[Number(i)] ?? all))
-		/** One step by one side. `under`: the sessions it was run under, as [pid, start tick]. */
-		const run = (by, s) => {
+		/** One step by one side, the `i`th. `under`: the sessions it was run under, as [pid, start tick]. */
+		const mute = []
+		const run = (by, s, i) => {
 			const line = (args) => by.line ? by.line(args) : [...by.cmd, ...args]
 			const args = s.probe ? [s.probe] : s.args.map(here), cwd = join(D, s.in ?? ".")
 			mkdirSync(cwd, { recursive: true })
@@ -269,6 +275,8 @@ export function play(k, sc, side) {
 			const merged = { ...env, ...more, ...by.env, ...by.sample?.(), ...(by.port ? sc.port?.env : {}) }
 			for (const [key, v] of Object.entries(merged)) if (v === null) delete merged[key]
 			const opts = { cwd, env: merged, input, timeout: 15_000, maxBuffer: 64 << 20 }
+			// NOT the tree's files alone: none at all is no proof either (a `cmd` that is the program, an environment dropped)
+			const traced = by.node ? merged.NODE_V8_COVERAGE : undefined, traces = () => readdirSync(traced).length, before = traced && traces()
 			const [program, ...rest] = s.probe ? [...by.probe, ...args] : line(args)
 			let r, status, under = []
 			if (s.bytes) {
@@ -291,6 +299,7 @@ export function play(k, sc, side) {
 				}
 			}
 			status ??= String(r.status ?? r.signal ?? r.error?.code)
+			if (traced && s.unproven !== "killed" && traces() <= before) mute.push(`step ${i + 1} (${args.join(" ").slice(0, 60)}): ${UNSEEN}`)
 			let stdout = (r.stdout ?? Buffer.from("")).toString("latin1"), stderr = (r.stderr ?? Buffer.from("")).toString("latin1")
 			if (by.node) [stdout, stderr] = [stdout, stderr].map((v) => { const said = ownWords(v); return sc.theirs ? sc.theirs(said, D) : said })
 			return { args, status, stdout, stderr, under }
@@ -299,7 +308,7 @@ export function play(k, sc, side) {
 		for (const [i, step] of (sc.steps ?? []).entries()) {
 			const s = Array.isArray(step) ? { args: step } : step
 			if (s.do) { s.do(D, { H, pids, ticks, boot, here, line: (args) => side.line ? side.line(args) : [...side.cmd, ...args], env: { ...env, ...side.env } }); continue }
-			const r = run(side, s)
+			const r = run(side, s, i)
 			for (const [pid, tick] of r.under) { pids.push(Number(pid)); ticks.push(tick) }
 			const label = `step ${i + 1} (${s.probe ? `probe ${s.probe}` : r.args.join(" ").slice(0, 60)})`
 			out.push({ name: `${label} exit`, kind: "exit", body: r.status })
@@ -310,8 +319,8 @@ export function play(k, sc, side) {
 			if (children.length && r.args[0] === "who") pause(Math.max(0, started + 1100 - Date.now()))
 			const pair = () => {
 				const before = JSON.stringify(snapshot(D)), minute = minuteNow()
-				const a = run(side, s), between = JSON.stringify(snapshot(D))
-				const b = run(side.twin, s), after = JSON.stringify(snapshot(D))
+				const a = run(side, s, i), between = JSON.stringify(snapshot(D))
+				const b = run(side.twin, s, i), after = JSON.stringify(snapshot(D))
 				// the sessions each was run under are its own: their pids are not compared
 				const own = (x, text) => x.under.reduce((t, [pid], n) => t.replace(new RegExp(`(?<![0-9])${pid}(?![0-9])`, "g"), `<U${n}>`), text)
 				const faults = []
@@ -327,7 +336,8 @@ export function play(k, sc, side) {
 			if (p.faults.length && p.turned) p = pair()   // played once more, never smoothed
 			twin.push(...p.faults)
 		}
-		return { out, twin, files: snapshot(D), pids, ticks, t0, t1: Date.now(), tz: env.TZ }
+		const unproven = (sc.steps ?? []).filter((s) => s.unproven === "killed").length
+		return { out, twin, mute, unproven, files: snapshot(D), pids, ticks, t0, t1: Date.now(), tz: env.TZ }
 	} finally { stop(children); process.umask(umask) }
 }
 
@@ -422,7 +432,8 @@ function unshown(sc, node) {
 }
 
 /** `tool`: what test/port/<tool>.mjs exports. `cover`: Node's side writes its coverage there; with none, one of our own, for
- *  what Node loaded. The rows carry `ids`, and each the files of the tree it loaded (`tree`). */
+ *  what Node loaded. The rows carry `ids`, and each the files of the tree it loaded (`tree`), the command lines that left no
+ *  trace (`mute`) and the steps that say they cannot leave one (`unproven`). */
 export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin = testBuild(), side = () => nodeSide(tool)) {
 	const k = kit(), rows = [], seen = cover ?? covering([])
 	rows.ids = []
@@ -433,13 +444,13 @@ export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin =
 				const node = play(k, sc, { ...mine, env: { ...mine.env, ...seen.env }, twin: port, reads: tool.reads })
 				const tree = seen.take(sc.name)
 				const theirs = play(k, sc, port)
-				return { node, port: theirs, tree, faults: [...tree.map(loadedWords), ...compare(node, theirs, tool.smooth), ...unshown(sc, node)] }
+				return { node, port: theirs, tree, faults: [...node.mute, ...tree.map(loadedWords), ...compare(node, theirs, tool.smooth), ...unshown(sc, node)] }
 			}
 			let { node, port, tree, faults } = both()
 			// an age moves with the clock: such a pair is played once more, never smoothed
 			const said = (r) => ages(r.out.map((p) => p.body).join("\n"))
 			if (faults.length && (Math.floor(node.t0 / 60_000) !== Math.floor(port.t1 / 60_000) || said(node) !== said(port))) ({ node, port, tree, faults } = both())
-			rows.push({ name: sc.name, faults, tree, commands: node.out.length / 3, out: node.out })
+			rows.push({ name: sc.name, faults, tree, mute: node.mute, unproven: node.unproven, commands: node.out.length / 3, out: node.out })
 			rows.ids.push(...idsOf(node).values(), ...idsOf(port).values())
 		}
 		return rows
@@ -447,18 +458,28 @@ export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin =
 }
 /** The controls of the proof, on one scenario, one thing moved: where Node's side is taken. From the tree's bin/; and from
  *  a shim that stands elsewhere, as a copy of a switched tree would: it becomes another program (here Node on the commit's
- *  file), and what it left in the coverage must name it. `[]`: the tree has no such file to take. */
+ *  file), and what it left in the coverage must name it. And a Node side that leaves no coverage at all: a command line that
+ *  runs no Node; a step that kills Node, without and with the words that say so. `[]`: the tree has no such file to take. */
 export function proofControls(bin, tool, sc) {
 	const name = `bin/${tool.script}`, via = realpathSync(mkdtempSync(join(tmpdir(), "port-shim-")))
 	// one step of it is enough, and the faults of its row are read: what the judge would say, not what it noted
 	const cut = { ...sc, shows: [], steps: sc.steps.slice(0, sc.steps.findIndex((s) => !s.do) + 1) }
-	const seen = (from) => playScenarios(bin, tool, [cut], undefined, testBuild(), () => sideFrom(tool, from))[0].faults
+	const row = (side, one = cut) => playScenarios(bin, tool, [one], undefined, testBuild(), () => side)[0]
+	const seen = (from) => row(sideFrom(tool, from)).faults
+	const mute = (r) => r.faults.some((f) => f.includes(UNSEEN))
+	// the cut's one command, killed as it starts
+	const killed = (more) => ({ ...cut, steps: cut.steps.map((s) => s.do ? s : { ...(Array.isArray(s) ? { args: s } : s), wrap: '"$@" & kill -9 $!; wait $!; :', ...more }) })
 	try {
 		if (!existsSync(join(PKG, name))) return []
 		const shim = join(via, tool.script)
 		writeFileSync(shim, `process.execve(process.execPath, [process.execPath, ${JSON.stringify(join(held().bin, tool.script))}, ...process.argv.slice(2)], process.env)\n`)
-		return [[`Node's side taken from the tree's ${name} is a fault`, seen(join(TREE, "bin")), name], [`Node's side taken from a shim of ${name} that stands elsewhere is a fault`, seen(via), shim]]
+		const files = [[`Node's side taken from the tree's ${name} is a fault`, seen(join(TREE, "bin")), name], [`Node's side taken from a shim of ${name} that stands elsewhere is a fault`, seen(via), shim]]
 			.map(([what, faults, wanted]) => ({ name: what, ok: faults.includes(loadedWords(wanted)), got: faults.join("; ").slice(0, 300) || "nothing seen" }))
+		const right = row(nodeSide(tool)), none = row({ ...nodeSide(tool), cmd: ["/bin/true"], probe: ["/bin/true"], line: undefined })
+		const silent = row(nodeSide(tool), killed()), said = row(nodeSide(tool), killed({ unproven: "killed" }))
+		return [...files,
+			{ name: "a Node side that runs no Node leaves no trace, and that is a fault", ok: mute(none) && !mute(right), got: `no Node: ${mute(none)}, Node's own: ${mute(right)}` },
+			{ name: "a step that kills Node is a fault, unless it says so, and then it is counted", ok: mute(silent) && !mute(said) && said.unproven === 1 && right.unproven === 0, got: `not said: ${mute(silent)}, said: ${mute(said)}, counted ${said.unproven}` }]
 	} finally { rmSync(via, { recursive: true, force: true }) }
 }
 
@@ -547,8 +568,8 @@ export function playCoverage(tool, list = tool.scenarios) {
 	try {
 		for (const sc of list) {
 			const side = nodeSide(tool)
-			play(k, sc, { ...side, env: { ...side.env, ...cover.env } })
-			tree.push(...cover.take(sc.name).map((f) => `[${sc.name}] ${loadedWords(f)}`))
+			const { mute } = play(k, sc, { ...side, env: { ...side.env, ...cover.env } })
+			tree.push(...[...mute, ...cover.take(sc.name).map(loadedWords)].map((f) => `[${sc.name}] ${f}`))
 		}
 		const missed = cover.missed(), less = tool.coverControl ? cover.missed(tool.coverControl) : missed
 		const appeared = less.filter((b) => !missed.some((a) => a.at === b.at && a.text === b.text))
@@ -693,13 +714,14 @@ export function sourceControls(files = crate()) {
 // ── the random mix: a tool's `mixed(rnd)` gives a project and its commands ───────────────────────────────────────────
 export function playMany(bin, tool, n, seed) {
 	const k = kit(), rnd = random(seed), faults = [], outcomes = new Set(), cover = covering([])
-	let commands = 0, lines = 0, proven = 0
+	let commands = 0, lines = 0, proven = 0, unproven = 0
 	// what Node loads is read on one command line in fifty, the first among them
 	const sample = () => (lines++ % 50 === 0 ? (proven++, cover.env) : {})
 	try {
 		for (let i = 0; i < n; i++) {
 			const sc = tool.mixed(rnd), theirs = portSide(tool, bin), node = play(k, sc, { ...nodeSide(tool), sample, twin: theirs, reads: tool.reads })
-			const tree = cover.take(`project ${i}`), port = play(k, sc, theirs), f = [...tree.map(loadedWords), ...compare(node, port, tool.smooth)]
+			const tree = cover.take(`project ${i}`), port = play(k, sc, theirs), f = [...node.mute, ...tree.map(loadedWords), ...compare(node, port, tool.smooth)]
+			unproven += node.unproven
 			if (f.length) faults.push({ project: i, faults: f.slice(0, 4) })
 			for (let j = 0; j < node.out.length; j += 3) {
 				commands++
@@ -708,7 +730,7 @@ export function playMany(bin, tool, n, seed) {
 				outcomes.add(`${verb} ${node.out[j].body} ${first}`)
 			}
 		}
-		return { seed, n, commands, proven, lines, outcomes: outcomes.size, faults }
+		return { seed, n, commands, proven, lines, unproven, outcomes: outcomes.size, faults }
 	} finally { cover.close(); k.close() }
 }
 
@@ -740,8 +762,8 @@ export function playMutants(mutants, tools) {
 				: m.case.startsWith("check: ") ? (tool.checks ?? []).filter((c) => c.name.includes(m.case.slice(7))).map((c) => ({ name: c.name, faults: playCheck(bin, c) }))
 				: playScenarios(bin, tool, tool.scenarios.filter((s) => s.name.includes(m.case)), undefined, probing ? bin : testBuild())
 			rmSync(bin, { force: true })   // /tmp is memory
-			const own = rows.find((row) => row.tree?.length)
-			if (own) return { ...m, no: loadedWords(own.tree[0]) }   // every mutant would "redden" for that
+			const own = rows.find((row) => row.tree?.length || row.mute?.length)
+			if (own) return { ...m, no: own.mute[0] ?? loadedWords(own.tree[0]) }   // every mutant would "redden" for that
 			if (!rows.length) return { ...m, no: `no scenario of '${m.case}'` }
 			return { ...m, red: rows.filter((row) => row.faults.length).map((row) => `[${row.name}] ${row.faults[0]}`) }
 		})

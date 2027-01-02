@@ -16,7 +16,8 @@
  *
  * Node's side is a COMMIT (test/port/oracle.mjs), never the tree: where it cannot be that, nothing is played (exit 2). And
  * what Node LOADS is read at each step (NODE_V8_COVERAGE; with --many, on one command line in fifty): one file of the
- * tree's bin/, hook/ or install.mjs is a fault.
+ * tree's bin/, hook/ or install.mjs is a fault, and so is a Node command line that leaves none. A step that ends Node from
+ * outside says so (`unproven: "killed"`), and those steps are counted in what is printed.
  *
  * The verbs that only read (who, sent, log, inbox, whoami) also run one after the other on ONE project, nothing replaced.
  * Then each tool's own checks with their controls, the refusals of its Node source counted by the blocks that ran, and a
@@ -87,6 +88,7 @@ if (isEntry) {
 		}
 		process.exit(bad ? 1 : 0)
 	}
+	const unseen = (n) => n && console.log(`· ${n} step(s) say they end Node from outside (unproven: "killed"): what Node ran there is not proven`)
 	const bin = opt("--bin") ?? binaryIn()
 	const why = opt("--bin") ? (existsSync(bin) ? null : `no binary at ${bin}`) : unbuilt(bin)
 	if (why) { console.log(why); process.exit(2) }
@@ -104,6 +106,7 @@ if (isEntry) {
 		for (const f of r.faults.slice(0, 20)) console.log(`✗ project ${f.project}\n    ${f.faults.join("\n    ")}`)
 		console.log(`seed ${r.seed}: ${r.n} projects, ${r.commands} commands, ${r.outcomes} distinct outcomes, ${r.faults.length} project(s) that differ`)
 		console.log(`· what Node loaded was read on ${r.proven} of the ${r.lines} command lines Node was given (one in fifty)`)
+		unseen(r.unproven)
 		process.exit(r.faults.length ? 1 : r.commands ? 0 : 2)
 	}
 	const only = opt("--only")
@@ -124,6 +127,7 @@ if (isEntry) {
 		for (const r of rows.filter((r) => r.faults.length)) { differ++; console.log(`✗ ${r.name}\n    ${r.faults.slice(0, 5).join("\n    ")}${r.faults.length > 5 ? `\n    … ${r.faults.length - 5} more` : ""}`) }
 		faults += differ
 		console.log(`${rows.length - differ}/${rows.length} scenarios agree, ${rows.reduce((n, r) => n + r.commands, 0)} commands on each side`)
+		unseen(rows.reduce((n, r) => n + r.unproven, 0))
 		if (only) continue
 		for (const c of playControls(bin, tool)) { const line = `control: a program that ${c.name} is red`; c.ok ? console.log(`✓ ${line}`) : fail(`✗ ${line} - it was not (${c.faults.slice(0, 2).join("; ")})`) }
 		for (const c of playChecks(bin, tool)) {

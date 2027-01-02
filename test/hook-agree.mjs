@@ -211,6 +211,8 @@ const NOTES_ITS_CALL = 'printf \'%s\\n\' "$@" > "$HOOK_AGREE_NOTES/args"\ncat > 
 
 /** One throwaway folder: an installed project to copy, the binary side's fake node, and the two control binaries. */
 function kit() {
+	// before a folder is made: a refusal leaves none behind
+	const node = nodeRoot(PKG)
 	const T = realpathSync(mkdtempSync(join(tmpdir(), "comm-hook-agree-")))
 	const tpl = join(T, "tpl"), D = join(T, "p"), fake = join(T, "fake"), block = join(T, "block"), notes = join(T, "notes")
 	const bare = join(T, "fake-bare"), broken = join(T, "fake-broken")
@@ -225,7 +227,7 @@ function kit() {
 	const base = { HOME: join(T, "home"), TZ: "UTC" }
 	writeFileSync(join(tpl, ".comm", "config.json"), JSON.stringify(plain(tpl, 0).config))
 	const path = (...first) => [...first, block, dirname(process.execPath), "/usr/bin", "/bin"].join(delimiter)
-	execFileSync(process.execPath, [join(nodeRoot(PKG), "install.mjs"), tpl], { env: { ...base, PATH: path() }, stdio: "pipe" })
+	execFileSync(process.execPath, [join(node, "install.mjs"), tpl], { env: { ...base, PATH: path() }, stdio: "pipe" })
 	writeFileSync(join(tpl, ".comm", "bin", "wake.mjs"),
 		'import { appendFileSync } from "node:fs"\nappendFileSync(new URL("../../wake-calls", import.meta.url), process.argv.slice(2).join(" ") + "\\n")\n')
 	const found = spawnSync("sh", ["-c", "command -v kitten"], { env: { PATH: path() }, encoding: "utf8" }).stdout.trim()
