@@ -203,6 +203,28 @@ const historyChecks = [
 		green(plan)
 		assert(!run().history.includes(path))
 	}],
+	["neighbours", ({state,dir,run,green})=>{
+		const up=dirname(dir)
+		const cutRed=(folder,name)=>{
+			fs.mkdirSync(join(up,folder),{mode:0o700})
+			const path=join(up,folder,"red-"+state.head+"-"+name+".json")
+			fs.writeFileSync(path,"")
+			return path
+		}
+		fs.writeFileSync(join(up,".parts-file"),"")
+		fs.mkdirSync(join(up,".parts-v0"))
+		const cuts=[cutRed(".parts-v2","1"),cutRed(".parts-v3","2")]
+		const r=run()
+		assert.equal(r.status,1)
+		for (const path of cuts) {
+			assert(r.history.includes("unreadable red "+path))
+			explain(path)
+		}
+		const closed=join(up,".parts-v2")
+		fs.chmodSync(closed,0)
+		try { assert.throws(run,/EACCES/) } finally { fs.chmodSync(closed,0o700) }
+		green([])
+	}],
 	["torn red", ({state,dir,run,green})=>{
 		state.manual="anchor"
 		assert(run().status)
