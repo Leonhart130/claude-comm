@@ -2555,7 +2555,8 @@ syncBuiltinESMExports()
 					writeFileSync(state, JSON.stringify({ ...JSON.parse(old), at }))
 					writeFileSync(log, JSON.stringify({ delivered: at }) + "\n")
 					const res = run(true), g = rowOf(res, "gate"), f = rowOf(res, "field:proj")
-					seen.push([g.level, g.text, f.text.match(/last delivery (?:date unknown|\S+ ago)/)?.[0]])
+					// boot adds " · prove-red ..." to every gate row, full and --fast: judge the row's own words, before it
+					seen.push([g.level, g.text.split(" · ")[0], f.text.match(/last delivery (?:date unknown|\S+ ago)/)?.[0]])
 				}
 			} finally {
 				writeFileSync(state, old)
