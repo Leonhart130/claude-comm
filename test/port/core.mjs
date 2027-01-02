@@ -576,6 +576,7 @@ export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin =
 	rows.ids = []
 	rows.world = newWorld(at.between)
 	rows.replays = 0
+	rows.looked = 0
 	try {
 		for (const sc of list) {
 			const both = () => {
@@ -604,6 +605,7 @@ export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin =
 				const said = (x) => ages(x.out.map((p) => p.body).join("\n"))
 				const turn = at.minuteTurn || Math.floor(node.t0 / 60_000) !== Math.floor(port.t1 / 60_000)
 				if (!turn && said(node) === said(port)) return r
+				rows.looked++   // the rule was asked: a control that forces the minute proves it was
 				if (alike(node, "Node").length || alike(port, "the program").length) return r
 				const answers = (x) => JSON.stringify(normalized(x, tool.smooth).map((p) => [
 					p.name, p.kind, ageless(x === node && p.kind === "stderr" && STACK.test(p.body) ? thrown(p.body) : p.body),
@@ -769,7 +771,7 @@ export function playControls(bin, tool) {
 			const list = tool.scenarios.filter((s) => s.name === c.scenario).map((s) => c.shows ? { ...s, shows: [...(s.shows ?? []), c.shows] } : s).map((s) => c.exit0 ? { ...s, exit0: true } : s)
 			const rows = playScenarios(over("control", bin), tool, list, undefined, over("control-test", testBuild()), { minuteTurn: c.minuteTurn })
 			const [row] = rows
-			return { ...c, ok: !!row?.faults.some((f) => c.red.test(f)) && (!c.minuteTurn || (!rows.replays && row.faults.every((f) => f.startsWith("file ")))), faults: row?.faults ?? [] }
+			return { ...c, ok: !!row?.faults.some((f) => c.red.test(f)) && (!c.minuteTurn || (rows.looked > 0 && !rows.replays && row.faults.every((f) => f.startsWith("file ")))), faults: row?.faults ?? [] }
 		})
 	} finally { k.close() }
 }

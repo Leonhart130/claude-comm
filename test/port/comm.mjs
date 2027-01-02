@@ -342,7 +342,9 @@ ${free ? 'r = os.open("/proc/self/fd/1", os.O_RDONLY); os.read(r, 4096); os.clos
 sys.stderr.write("the pipe is full\\n"); sys.stderr.flush()
 ${shared ? "os.dup2(1, 2)" : ""}
 os.execv(sys.argv[1], sys.argv[1:])`
-const late = (free) => `{ python3 -c '${fill(free)}' "$@"; echo $? > "$0"; } | { sleep 1; cat; }`
+/** Comes one second after the pipe is full, however long the filling took (10 s at most). */
+const COMES = 'import array, fcntl, termios, time\nn = array.array("i", [0])\nfor _ in range(1000):\n fcntl.ioctl(0, termios.FIONREAD, n)\n if n[0] >= 61440: break\n time.sleep(0.01)\ntime.sleep(1)'
+const late = (free) => `{ python3 -c '${fill(free)}' "$@"; echo $? > "$0"; } | { python3 -c '${COMES}'; cat; }`
 const warnings = (n) => ({
 	files: { ...Object.fromEntries(Array.from({ length: n }, (_, i) => [`.comm/inbox/app/a${i}.json`, link("x")])), ".comm/inbox/app/m.json": msg() },
 	steps: [{ args: ["dismiss"], in: "app", wrap: late(n > 1) }], exit0: true,
@@ -364,7 +366,7 @@ SCENARIOS.push(
 const NEVER = "import time; time.sleep(14)"
 /** A reader that makes room at each read but takes longer than the bound over the whole answer. */
 const SLOWLY = 'import os, sys, time\nwith open(sys.argv[1], "wb") as f:\n while True:\n  time.sleep(2.7)\n  b = os.read(0, 65536)\n  if not b: break\n  f.write(b)'
-const lost = (done) => new RegExp(`^the pipe is full\\ntoolbox: the reader made no room for 10 s: 0 of its [1-9][0-9]* bytes were written, the rest is lost${done}\\n$`)
+const lost = (done, n = 0) => new RegExp(`^the pipe is full\\ntoolbox: the reader made no room for 10 s: ${n} of its [1-9][0-9]* bytes were written, the rest is lost${done}\\n$`)
 const waits = (D, f = "m.json") => existsSync(join(D, ".comm", "inbox", "app", f))
 const one = { files: Object.fromEntries([mail("app", "m.json", msg())]) }
 const BOUND = [
@@ -372,6 +374,7 @@ const BOUND = [
 	{ name: "dismiss", in: "app", words: "dismiss", sc: one, exit: "1", says: lost("; the dismiss IS done, do not run it again"), left: (D) => !waits(D) },
 	{ name: "hook stop", in: "app", words: "hook stop", sc: one, exit: "0", says: lost(""), left: (D) => !waits(D) },
 	{ name: "inbox", in: "app", words: "inbox", sc: one, exit: "1", says: lost(""), left: waits },
+	{ name: "inbox, cut after one page", in: "app", words: "inbox", sc: { files: many(60) }, free: true, exit: "1", says: lost("", 4096), left: (D) => waits(D, "m0.json") },
 	{ name: "inbox to a slow reader", in: "app", words: "inbox", sc: { files: many(1100) }, slow: true, exit: "0", says: /^the pipe is nonblock\n$/, left: (D) => waits(D, "m0.json") },
 ]
 const checkBound = (name, cases, control) => ({
@@ -387,7 +390,7 @@ const checkBound = (name, cases, control) => ({
 			const node = c.slow ? spawnSync(process.execPath, [join(held().bin, "comm.mjs"), ...c.words.split(" ")], { cwd: join(D, c.in), env, maxBuffer: 64 << 20 }).stdout : null
 			const at = Date.now()
 			spawn("/bin/sh", ["-c", '{ printf "{}" | python3 -c "$1" "$3" comm $4 2>"$0/err"; echo $? >"$0/status"; date +%s%3N >"$0/ended"; } | python3 -c "$2" "$0/taken"; : >"$0/done"',
-				out, c.slow ? SET : fill(false, c.shared), c.slow ? SLOWLY : NEVER, bin, c.words], { cwd: join(D, c.in), env, stdio: "ignore", detached: true }).unref()
+				out, c.slow ? SET : fill(c.free, c.shared), c.slow ? SLOWLY : NEVER, bin, c.words], { cwd: join(D, c.in), env, stdio: "ignore", detached: true }).unref()
 			return { c, D, out, node, at }
 		})
 		return () => started.flatMap(({ c, D, out, node, at }) => {
