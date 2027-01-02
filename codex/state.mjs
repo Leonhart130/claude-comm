@@ -5,6 +5,7 @@
  * sets a letter it cannot read aside, as every command of the bus does).
  *   node state.mjs <project> <agent> [--json]     one line, and the exit code below
  *   node state.mjs <project> --all [--json]       the whole roster, exit 0
+ *   --bus <folder>: the bus whose code is run, in place of the project's own .comm/bin, for a caller that must not run what a window writes.
  * code  state    what it means
  *  0    repos    it does nothing and a message wakes it (a Claude: once rung, wake.mjs; a Codex: by its bridge)
  *  10   occupe   it works, or a message has just been given to it: it reads the next one when its turn ends
@@ -40,13 +41,15 @@ import { dirname, join, resolve, sep } from "node:path"
 
 const CODE = { repos: 0, occupe: 10, attend: 11, ferme: 12, inconnu: 13 }
 const WORDS = { repos: "au repos, un message la réveille", occupe: "au travail", attend: "ouverte, mais un message ne la réveille pas", ferme: "fermée", inconnu: "je ne sais pas" }
-const args = process.argv.slice(2), json = args.includes("--json"), everyone = args.includes("--all"), [project, agent, more] = args.filter((a) => a !== "--json" && a !== "--all")
-const refuse = (s) => { console.error(`✗ ${s}`); process.exit(2) }
+const args = process.argv.slice(2), refuse = (s) => { console.error(`✗ ${s}`); process.exit(2) }
+const at = args.indexOf("--bus"), given = at < 0 ? null : args.splice(at, 2)[1]
+if (at >= 0 && !given) refuse("--bus demande un dossier")
+const json = args.includes("--json"), everyone = args.includes("--all"), [project, agent, more] = args.filter((a) => a !== "--json" && a !== "--all")
 if (!project || more !== undefined || everyone === (agent !== undefined)) refuse("usage : state.mjs <projet> <agent> [--json]   ou   state.mjs <projet> --all [--json]")
 const list = (d) => { try { return readdirSync(d) } catch { return [] } }
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
 const ROOT = (() => { try { return realpathSync(project) } catch { return refuse(`pas de dossier ${project}`) } })()
-const BIN = join(ROOT, ".comm", "bin")
+const BIN = given ? resolve(given) : join(ROOT, ".comm", "bin")
 const cfg = (() => { try { const c = JSON.parse(readFileSync(join(ROOT, ".comm", "config.json"), "utf8")); if (!c.agents || typeof c.agents !== "object") throw new Error("pas d'agents"); return c } catch (e) { return refuse(`pas de bus lisible dans ${ROOT} : ${e.message}`) } })()
 if (agent !== undefined && !own(cfg.agents, agent)) refuse(`« ${agent} » n'est pas un agent de ce projet`)
 const { programFor } = await import(join(BIN, "session-registry.mjs")).catch((e) => refuse(`le bus de ${ROOT} est incomplet : ${e.message}`))

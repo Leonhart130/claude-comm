@@ -702,17 +702,59 @@ const BUS_VERBS = ["send", "inbox", "sent", "whoami", "log", "who"], CLAIM_VERBS
  * to the caller's own folder, and is rewritten. Who the letter concerns is found as comm.mjs finds it; what it would refuse is left to it.
  */
 function spokeRef(root, cfg, me, dir, args) {
-	const value = (flag) => { const i = args.indexOf(flag); return i < 0 ? undefined : args[i + 1] }
-	const ref = value("--ref")
-	if (!ref) return args
-	const from = (me === cfg.leader && value("--from")) || me
-	let to = null
-	for (let i = 0; i < args.length && to === null; i++) if (!args[i].startsWith("--")) to = args[i]; else if (args[i] !== "--force") i++
-	if (/^@(asker|demandeur)$/.test(to)) to = askerOf(root, cfg, from)
-	if (!to || !own(cfg.agents, to)) return args
+	const ref = args[args.indexOf("--ref") + 1], { from, to } = addressee(root, cfg, me, args)
+	if (!args.includes("--ref") || !ref || !to) return args
 	const base = resolve(root, cfg.agents[from === cfg.leader || leads(cfg, from, to) ? to : from] ?? ".")
 	return args.map((a, i) => i === args.indexOf("--ref") + 1 ? relative(base, resolve(dir, ref)) || "." : a)
 }
+/** Whom a `send` goes to, and from whom, as comm.mjs finds them. `to` null: nobody of the list, and comm.mjs says what it says. */
+function addressee(root, cfg, me, args) {
+	const i = args.indexOf("--from"), from = (me === cfg.leader && i >= 0 && args[i + 1]) || me
+	let to = null
+	for (let i = 0; i < args.length && to === null; i++) if (!args[i].startsWith("--")) to = args[i]; else if (args[i] !== "--force") i++
+	if (/^@(asker|demandeur)$/.test(to)) to = askerOf(root, cfg, from)
+	return { from, to: to && own(cfg.agents, to) ? to : null }
+}
+/*
+ * The bus knows a Claude's sessions only: of a Codex it says "NOT running" with its window open (seen with a real window, and a chief told its
+ * leader something false from it). comm.mjs runs behind the wall and is not touched: for a Codex its words on that are taken out here, and
+ * state.mjs's are put in their place, asked AFTER the bus has run. state.mjs is run outside the wall: its code is the installed copy's
+ * (--bus), never the project's .comm, which a window writes; and it is asked of one Codex agent at a time, never --all (a Claude's state is
+ * asked of the bus, which writes).
+ */
+function wakes(root, to) {
+	const r = spawnSync(process.execPath, [join(HERE, "state.mjs"), "--bus", BUS, root, to, "--json"], { encoding: "utf8", timeout: Number(env.TOOLBOX_STATE_MS || 10_000), killSignal: "SIGKILL" })
+	try {
+		const s = JSON.parse(r.stdout)
+		if (!r.error && s.agent === to && ["repos", "occupe", "attend", "ferme"].includes(s.state)) return { state: s.state, why: clean(s.why || "").slice(0, 300).replace(/[\s.]+$/, "") }
+	} catch {}
+	return { state: "inconnu", why: "" }
+}
+const AFTER_SEND = {
+	repos: (to, why) => `'${to}' va lire la lettre tout de suite${why ? ` (${why})` : ""}.`,
+	occupe: (to, why) => `'${to}' travaille : la lettre sera lue à la fin de son tour${why ? ` (${why})` : ""}.`,
+	attend: (to, why) => `'${to}' ne la lit pas encore : ${why || "quelque chose l'en empêche"}. La lettre attend.`,
+	ferme: (to, why) => `La fenêtre de '${to}' est fermée : la lettre attend sa prochaine ouverture${why ? ` (${why})` : ""}.`,
+	inconnu: (to) => `'${to}' : je ne sais pas si sa fenêtre est ouverte ; la lettre est dans sa boîte.`,
+}
+const IN_WHO = { repos: "au repos, joignable", occupe: "au travail", attend: "ouverte, le courrier attend", ferme: "fermée", inconnu: "je ne sais pas" }
+/** What `send` printed, its line on whether `to` runs (and the ring lines under it) replaced. No such line: nothing is added. */
+function sentTo(out, root, to) {
+	const l = out.split("\n"), i = l.findIndex((x) => x.startsWith(`  '${to}' is NOT running `) || x.startsWith(`  '${to}' is running `))
+	if (i < 0) return out
+	let n = 1
+	while (/^  (The doorbell tries|End your turn, or ring now:|If it is idle, only a ring) /.test(l[i + n] || "")) n++
+	const s = wakes(root, to)
+	l.splice(i, n, `  ${AFTER_SEND[s.state](to, s.why)}`)
+	return l.join("\n")
+}
+/** What `who` printed, "not running" replaced on each Codex agent's line. */
+const rosterOf = (out, root, cfg) => out.split("\n").map((l) => {
+	const m = /^  ○ (\S+) +not running */.exec(l)
+	if (!m || !own(cfg.agents, m[1]) || programFor(cfg, m[1]) !== "codex") return l
+	const s = wakes(root, m[1])
+	return `  ${s.state === "ferme" || s.state === "inconnu" ? "○" : "●"} ${m[1].padEnd(18)} ${IN_WHO[s.state].padEnd(39)} ${l.slice(m[0].length)}`
+}).join("\n")
 /**
  * The bus, outside the sandbox and behind a wall: everything is read-only but the project's .comm. What a window chooses (its folder,
  * the arguments) decides neither the project nor the name: both come from the environment it was opened with.
@@ -736,9 +778,16 @@ function bus(args) {
 	let fd
 	try { fd = openSync(comm, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW) } catch { no(`✗ ${comm} devrait être un dossier et n'en est pas un (lien ou fichier) : rien n'est fait.`) }
 	const program = claim ? [join(BUS, "claim.mjs"), ...rest, "--root", root] : [join(BUS, "comm.mjs"), verb, ...(verb === "send" ? spokeRef(root, cfg, me, dir, rest) : rest)]
+	// Whose words are read again before they are shown: a letter to a Codex, and the roster.
+	const to = verb === "send" ? addressee(root, cfg, me, rest).to : null
+	const again = (to && programFor(cfg, to) === "codex") || (verb === "who" && !rest.includes("--json"))
 	// Run from the project's root, never from a folder a window writes: the bus takes the project from the nearest .comm/config.json above.
-	const r = spawnSync(bwrap, ["--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--bind-fd", "3", comm, "--chdir", root, process.execPath, ...program], { stdio: ["inherit", "inherit", "pipe", fd] })
+	const r = spawnSync(bwrap, ["--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--bind-fd", "3", comm, "--chdir", root, process.execPath, ...program], { stdio: ["inherit", again ? "pipe" : "inherit", "pipe", fd] })
 	closeSync(fd)
+	if (again) {
+		const out = String(r.stdout || "")
+		process.stdout.write(r.status !== 0 ? out : to ? sentTo(out, root, to) : rosterOf(out, root, cfg))
+	}
 	const err = String(r.stderr || "")
 	process.stderr.write(err)
 	if (r.status === null || (r.status !== 0 && err.startsWith("bwrap: "))) no("✗ Le mur (bwrap) n'a pas tenu : le courrier ne passe pas sans lui.")

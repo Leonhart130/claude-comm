@@ -96,6 +96,8 @@ root's**, which is the bus); and the lines added to `.git/info/exclude` (`.tmp/`
   project's `.comm`, so whatever a window has laid there (a link, a file) nothing outside it is written, renamed or deleted. It
   signs with its own name (`--from` is the leader's only). `inbox` can move an unreadable letter aside; `claim release --force`
   takes another's claim; `--root` is refused. `comm.mjs` and `claim.mjs` themselves stay inside the sandbox.
+  The bus knows whether a Claude runs, not a Codex: after a letter to a Codex, and on its lines of `who`, the word is
+  `state.mjs`'s, run outside the wall from the installed copy's own code (`--bus`), never from the project's `.comm`.
 - `open.sh`, `close.sh`: the project is fixed in the rule; the program judges the rest. `leader-window.sh`: reads only.
 - `sh` is pinned to its real paths: a file of that name written by a window stays in the sandbox.
 

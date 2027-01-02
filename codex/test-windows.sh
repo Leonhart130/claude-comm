@@ -674,6 +674,58 @@ section_bus() {
 	has "the exit is the bus's own" "$(ask_in expert "$P" $BS send x --ref "$P/chief/note"; echo "exit $?")" "hub-enforced"
 	has "  1" "$(ask_in expert "$P" $BS send x --ref "$P/chief/note"; echo "exit $?")" "exit 1"
 	has "an absolute ref outside the project: refused by the bus" "$(ask_in chief "$P" $BS send leader --ref /etc/hostname)" "escapes the project root"
+	# ---- of a Codex the bus says "NOT running": after a letter to one, state.mjs's word stands in its place (a false state.mjs says the state the arm names)
+	cp "$c/state.mjs" "$T/state.real"
+	cat > "$c/state.mjs" <<'E'
+import { readFileSync, readdirSync } from "node:fs"
+const a = process.argv.slice(2), [root, agent] = a.slice(a.indexOf("--bus") + 2), want = readFileSync(process.env.FAKE_DIR + "/state", "utf8").trim()
+let n = 0; try { n = readdirSync(`${root}/.comm/inbox/${agent}`).length } catch {}
+if (want === "crash") process.exit(1)
+if (want === "nonsense") console.log("{oui")
+else {
+	if (want === "slow") await new Promise((r) => setTimeout(r, 5000))
+	console.log(JSON.stringify({ agent, state: want === "slow" ? "repos" : want, why: `lettres dans sa boîte : ${n}` }))
+}
+E
+	# said <state> [milliseconds given to state.mjs]: a letter of the chief's to the leader, what the window reads
+	said() { echo "$1" > "$T/fake/state"; ask_in chief "$P" env TOOLBOX_STATE_MS="${2:-10000}" sh "$c/bus.sh" send leader --ref note --kind nudge; }
+	rm -rf "$P/.comm/inbox/leader"
+	r=$(said occupe)
+	has "a Codex at work: its letter is read at the end of its turn" "$r" "'leader' travaille : la lettre sera lue à la fin de son tour"
+	has "  asked after the send: the letter is already in its box" "$r" "(lettres dans sa boîte : 1)"
+	has "  the letter goes as before" "$r" "✓ chief → leader"
+	hasnt "  the bus's own word on whether it runs is not shown" "$r" "running"
+	has "at rest: read at once" "$(said repos)" "'leader' va lire la lettre tout de suite (lettres"
+	has "open and not woken: why, and the letter waits" "$(said attend)" "'leader' ne la lit pas encore : lettres dans sa boîte : 3. La lettre attend."
+	has "closed: the letter waits for the next opening" "$(said ferme)" "La fenêtre de 'leader' est fermée : la lettre attend sa prochaine ouverture"
+	unknown="'leader' : je ne sais pas si sa fenêtre est ouverte ; la lettre est dans sa boîte."
+	for s in inconnu nonsense crash; do r=$(said $s); has "$s: said not known" "$r" "$unknown"; hasnt "  $s: never not running, nor closed" "$r" "running"; hasnt "  $s: not closed" "$r" "fermée"; done
+	has "more than its time: not known" "$(said slow 500)" "$unknown"
+	has "the exit is still the bus's" "$(said ferme; echo "exit $?")" "exit 0"
+	echo ferme > "$T/fake/state"
+	r=$(ask_in expert "$P" $BS send x --ref "$P/chief/note"; echo "exit $?")
+	has "a refused send: the bus's refusal" "$r" "hub-enforced"; hasnt "  and nothing of ours" "$r" "fenêtre"; has "  its exit" "$r" "exit 1"
+	r=$(ask_in leader "$P" $BS send old --ref AGENTS.md)
+	has "to a Claude: the bus's own line, as before" "$r" "'old' is NOT running — held in inbox"; hasnt "  and nothing of ours" "$r" "fenêtre"
+	ask_in leader "$P" $BS send chief --ref AGENTS.md >/dev/null
+	has "@asker too" "$(ask_in chief "$P" $BS send @asker --ref note)" "La fenêtre de 'leader' est fermée"
+	echo attend > "$T/fake/state"; r=$(ask_in chief "$P" $BS who)
+	has "who: a Codex is not said not running" "$(echo "$r" | grep ' leader ')" "● leader             ouverte, le courrier attend"
+	has "  a Claude's line is the bus's" "$(echo "$r" | grep ' old ')" "not running"
+	has "  the count stays" "$(echo "$r" | grep ' leader ')" "pending"
+	has "  --json is the bus's own" "$(ask_in chief "$P" $BS who --json)" '"pids":[]'
+	rm "$c/state.mjs"
+	has "state.mjs missing: not known" "$(ask_in chief "$P" $BS send leader --ref note --kind nudge)" "$unknown"
+	# the real one, and a project whose .comm/bin holds code of a window's: it is never run outside the wall
+	cp "$T/state.real" "$c/state.mjs"
+	mkdir -p "$P/.comm/bin"; printf 'import { writeFileSync } from "node:fs"\nwriteFileSync("%s/escaped", "")\nexport const programFor = () => "codex"\n' "$T" > "$P/.comm/bin/session-registry.mjs"
+	has "the real state.mjs: no window, closed" "$(ask_in chief "$P" $BS send leader --ref note --kind nudge)" "La fenêtre de 'leader' est fermée"
+	[ ! -e "$T/escaped" ] && pass || fail "  no code of the project's .comm was run"
+	r=$(run node "$c/state.mjs" "$P" leader --bus; echo "exit $?")
+	has "--bus with no folder: refused" "$r" "exit 2"; [ ! -e "$T/escaped" ] && pass || fail "  nor then"
+	run node "$c/state.mjs" "$P" leader >/dev/null; [ -e "$T/escaped" ] && pass || fail "  (control) without --bus that code is run"
+	rm -rf "$P/.comm/bin" "$T/escaped" "$P/.comm/inbox/leader" "$P/.comm/inbox/chief" "$P/.comm/inbox/old"
+
 	# who may not
 	refused() { has "$1" "$2" "$3"; has "  $1: exit 2" "$2" "exit 2"; }
 	refused "a verb of no rule" "$(ask_in chief "$P" $BS dismiss; echo "exit $?")" "n'a pas ce verbe"
