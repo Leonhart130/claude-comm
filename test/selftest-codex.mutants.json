@@ -170,5 +170,203 @@
         "missing: bridge sighting, third completed turn, delivery log row; pending=1 archived=1"
       ]
     ]
+  },
+  {
+    "id": "b1",
+    "why": "The second letter repeats the first letter's pointer.",
+    "file": "codex/bridge.mjs",
+    "find": "\tconst words = ofBus(said)\n",
+    "replace": "\tconst words = [...(st.before || []), ofBus(said)].join(\"\\n\\n\"); st.before = [...(st.before || []), ofBus(said)]\n",
+    "args": [
+      "--prove-red"
+    ],
+    "expect": [
+      [
+        "FAIL during idle / second letter on the same bridge"
+      ],
+      [
+        "wrong mark or pointer in thread or model request"
+      ]
+    ]
+  },
+  {
+    "id": "b2",
+    "why": "At startup a new bridge sees an empty inbox and decides to ignore all mail.",
+    "file": "codex/bridge.mjs",
+    "find": "} else if (!existsSync(STATE)) keep()",
+    "replace": "} else if (!existsSync(STATE)) { keep(); var bareStart = !list(INBOX).some((n) => n.endsWith(\".json\")) }",
+    "also": [
+      {
+        "find": "function toCodex() {\n",
+        "replace": "function toCodex() {\n\tif (bareStart) return\n"
+      }
+    ],
+    "expect": [
+      [
+        "idle / leave the new inbox empty for 3 s"
+      ],
+      [
+        "timeout after 45000 ms waiting for idle / next turn, receipt and model input"
+      ],
+      [
+        "missing: bridge sighting, second completed turn, delivery log row; pending=1 archived=0"
+      ]
+    ]
+  },
+  {
+    "id": "b4",
+    "why": "The bridge holds the second letter for 30 seconds before queueing it.",
+    "file": "codex/bridge.mjs",
+    "find": "\tst.taking = mail; keep()\n",
+    "replace": "\tif (mail.some((n) => age(statSync(join(INBOX, n)).mtimeMs) < 30_000) && st.out.some((o) => o.seenAt)) return\n\tst.taking = mail; keep()\n",
+    "args": [
+      "--prove-red"
+    ],
+    "expect": [
+      [
+        "FAIL during idle / second letter on the same bridge"
+      ],
+      [
+        "ms [sent2, queued2, start3]"
+      ],
+      [
+        "second letter waited at least 30 s for the queue"
+      ]
+    ]
+  },
+  {
+    "id": "p1",
+    "why": "A new bridge with an empty inbox delivers only one letter.",
+    "file": "codex/bridge.mjs",
+    "find": "} else if (!existsSync(STATE)) keep()",
+    "replace": "} else if (!existsSync(STATE)) { keep(); var bareStart = !list(INBOX).some((n) => n.endsWith(\".json\")) }",
+    "also": [
+      {
+        "find": "function toCodex() {\n",
+        "replace": "function toCodex() {\n\tif (bareStart && st.out.some((o) => o.seenAt)) return\n"
+      }
+    ],
+    "expect": [
+      [
+        "idle / watch 13 s at rest before the second letter"
+      ],
+      [
+        "timeout after 45000 ms waiting for idle / second letter on the same bridge"
+      ],
+      [
+        "missing: bridge sighting, third completed turn, delivery log row; pending=1 archived=1"
+      ]
+    ]
+  },
+  {
+    "id": "p2",
+    "why": "The first letter on a new bridge waits 30 seconds for the queue.",
+    "file": "codex/bridge.mjs",
+    "find": "} else if (!existsSync(STATE)) keep()",
+    "replace": "} else if (!existsSync(STATE)) { keep(); var freshStart = true }",
+    "also": [
+      {
+        "find": "\tst.taking = mail; keep()\n",
+        "replace": "\tif (freshStart && !st.out.length && mail.some((n) => age(statSync(join(INBOX, n)).mtimeMs) < 30_000)) return\n\tst.taking = mail; keep()\n"
+      }
+    ],
+    "expect": [
+      [
+        "FAIL during idle / next turn, receipt and model input"
+      ],
+      [
+        "ms [sent, queued, start2]"
+      ],
+      [
+        "first letter waited at least 30 s for the queue"
+      ]
+    ]
+  },
+  {
+    "id": "p3",
+    "why": "A bridge with saved state ignores an idle window until its next turn.",
+    "file": "codex/bridge.mjs",
+    "find": "const keep = () => {",
+    "replace": "const again = existsSync(STATE) ? now() : 0\nconst keep = () => {",
+    "also": [
+      {
+        "find": "\tif (!t) return waiting(T, mail, open)\n",
+        "replace": "\tif (!t) return waiting(T, mail, open)\n\tif (again && turns(t).last?.type === \"task_complete\" && turns(t).last.at < again) return\n"
+      }
+    ],
+    "args": [
+      "--prove-red"
+    ],
+    "expect": [
+      [
+        "NO BRIDGE:"
+      ],
+      [
+        "timeout after 45000 ms waiting for busy / next turn, receipt and model input"
+      ],
+      [
+        "missing: bridge sighting, second completed turn, delivery log row; pending=1 archived=0"
+      ]
+    ]
+  },
+  {
+    "id": "p4",
+    "why": "The second letter mentions the first file in prose.",
+    "file": "codex/bridge.mjs",
+    "find": "\tconst words = ofBus(said)\n",
+    "replace": "\tconst words = ofBus(said) + (st.out.length ? `\\n\\nUne lettre pour toi n'est jamais arrivée. Elle portait : ${(st.out.at(-1).about || []).map((a) => named(a.file)).join(\", \")}. Relis ce fichier.` : \"\")\n",
+    "args": [
+      "--prove-red"
+    ],
+    "expect": [
+      [
+        "FAIL during idle / second letter on the same bridge"
+      ],
+      [
+        "wrong mark or pointer in thread or model request"
+      ]
+    ]
+  },
+  {
+    "id": "p5",
+    "why": "The bridge stops looking for mail after ten idle seconds.",
+    "file": "codex/bridge.mjs",
+    "find": ", idle = !mail.length && !st.out.some((o) => !o.seenAt)\n",
+    "replace": ", idle = !mail.length && !st.out.some((o) => !o.seenAt)\n\ttoCodex.busyAt ??= now(); if (now() - toCodex.busyAt > 10_000) return; if (!idle) toCodex.busyAt = now()\n",
+    "expect": [
+      [
+        "idle / watch 13 s at rest before the second letter"
+      ],
+      [
+        "timeout after 45000 ms waiting for idle / second letter on the same bridge"
+      ],
+      [
+        "missing: bridge sighting, third completed turn, delivery log row; pending=1 archived=1"
+      ]
+    ]
+  },
+  {
+    "id": "p6",
+    "why": "The first inbox scan on a new bridge is its last if the inbox is empty.",
+    "file": "codex/bridge.mjs",
+    "find": "} else if (!existsSync(STATE)) keep()",
+    "replace": "} else if (!existsSync(STATE)) { keep(); var freshStart = true }",
+    "also": [
+      {
+        "find": "function toCodex() {\n",
+        "replace": "function toCodex() {\n\tif (freshStart && (toCodex.bare ??= !list(INBOX).some((n) => n.endsWith(\".json\")))) return\n"
+      }
+    ],
+    "expect": [
+      [
+        "idle / leave the new inbox empty for 3 s"
+      ],
+      [
+        "timeout after 45000 ms waiting for idle / next turn, receipt and model input"
+      ],
+      [
+        "missing: bridge sighting, second completed turn, delivery log row; pending=1 archived=0"
+      ]
+    ]
   }
 ]

@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 // Linux, Node 24, util-linux script. No desktop, login, installed bus or paid model.
 // Run directly, then with --prove-red. --local exercises the judge without Codex or the bridge.
+// TOOLBOX_TREE selects the source tree (default: the parent of this test directory).
+// Run --local on an unchanged tree only. It checks each edit in the mutant table before the trials.
 // Source delivery only. Also require test/attack.mjs, codex/test-bridge.sh and codex/test-windows.sh for release.
 // test-windows.sh judges the launcher. Here we only compare the text of a few lines.
-// One expert. With --prove-red a second letter follows the first completed delivery on the same bridge.
-// No return path, window choice, authority wording, sender note, leader inbox, service or restart.
-// The model cannot open files. The watch ends after ten seconds at rest.
+// One expert. At rest send again after a 13 s watch. In --prove-red send twice on each restored bridge.
+// No return path, window choice, authority wording, sender note, leader inbox, service or live service restart.
+// The model cannot open files. Watch for duplicates for 13 seconds at rest.
+// Each letter sent with the bridge up must reach the queue in under 30 s. Allow 45 s for delivery and the turn.
 // Killing only this process with SIGKILL can leave the model and bridge running. Use a disposable process scope.
 // CODEX_BENCH selects an executable named codex or a directory containing bin/codex.
 // BENCH_BASE sets the scratch parent (default: user cache). Scratch under /tmp is refused.
@@ -49,10 +52,10 @@ function checkWindow(source) {
   requireThat(expected.length===2 && equal(literals(source),expected) &&
     source.includes("bin, ...TEAM_FLAGS, ...held_roots(dir, subs)") &&
     source.includes("const want = { approvals_reviewer: "+JSON.stringify(reviewer)+","),
-    "the TEXT of these lines changed in windows.mjs: compare them, then copy them here")
+    "the TEXT of these lines changed in windows.mjs: compare FLAGS, TEAM_FLAGS, the launch with held_roots and "+
+    "want.approvals_reviewer. Copy the reviewed flags and reviewer to selftest-codex.mjs and update checkWindow's launch and want text.")
 }
-function checkMutants() {
-  const table=json(join(here,"selftest-codex.mutants.json"))
+function checkMutants(table=json(join(here,"selftest-codex.mutants.json"))) {
   requireThat(Array.isArray(table) && table.length>0,"empty mutant table")
   const ids=new Set()
   for (const m of table) {
@@ -135,6 +138,16 @@ function unread(s,finished) {
   requireThat(equal(s.inbox,[s.mail]) && !s.archive.length && !s.log.length && !s.out.length,
     "expected intact pending mail, no archive, log or bridge record")
 }
+// Check the queue timestamp on the first poll that sees it, even without a new turn.
+// The first send in --prove-red deliberately waits for a missing bridge.
+function queueTime(s,rescue=false) {
+  const i=s.first?1:0, queued=s.out[i]?.queuedAt
+  if (queued==null || (!i && rescue)) return
+  const sent=Date.parse(s.mail.ts), wait=queued-sent
+  const key=i?"sent2, queued2, start3":"sent, queued, start2"
+  requireThat(wait<30000,(i?"second":"first")+" letter waited at least 30 s for the queue ("+wait+" ms)"+
+    " ms ["+key+"] "+JSON.stringify([sent,queued,s.starts[i+1]?.ms]))
+}
 function delivered(s,rescue=false) {
   single(s)
   const sequence=s.first ? [s.first,s] : [s], n=sequence.length
@@ -153,6 +166,7 @@ function delivered(s,rescue=false) {
     requireThat(equal(s.first.out[0],s.out[0]) && equal(s.first.log[0],s.log[0]) &&
       equal(letters(s.first)[0],seen[0]) && requests(s.first)[0]===asked[0],"first delivery changed")
   }
+  queueTime(s,rescue)
   checkTurn(s,0)
   for (const [i,{mail,ref}] of sequence.entries()) {
     sent({...s,mail,ref,busy:i===0 && s.busy},i)
@@ -171,7 +185,8 @@ function delivered(s,rescue=false) {
     const u=seen[i]
     requireThat(u && s.starts[i+1].i<u.i && u.i<s.ends[i+1].i,"missing, early or repeated user message")
     const matches = t => t && t.split(head).length===2 && t.includes("[Message porté par un programme, "+o.mark+",") &&
-      t.includes("from 'leader'") && t.includes('read: "' + ref + '"') && t.includes("partent de "+s.cwd+".")
+      (!i || !t.includes(s.first.ref)) && t.includes("from 'leader'") && t.split('    read: "').length===2 &&
+      t.includes('\n    read: "' + ref + '"') && t.includes("partent de "+s.cwd+".")
     requireThat(matches(u.text) && matches(asked[i]),"wrong mark or pointer in thread or model request")
   }
 }
@@ -376,12 +391,22 @@ function emptyProblem(f,pid) {
   return "no startup log for bridge "+pid
 }
 async function startEmpty(f,name) {
-  // The startup log precedes the inbox scan. Only an empty pass can clear this
-  // old wait for a closed window before we send. No mail or queue entry is seeded.
-  dir(dirname(bridgeState(f)))
-  write(bridgeState(f),JSON.stringify({sent:{},out:[],closed:Date.now()}))
+  requireThat(!fs.existsSync(bridgeState(f)) && !files(join(f.comm,"inbox",app)).length,
+    "expected a new bridge and an empty inbox")
+  if (f.busy) {
+    // Only an empty pass can clear the wait for a closed window before we send.
+    dir(dirname(bridgeState(f)))
+    write(bridgeState(f),JSON.stringify({sent:{},out:[],closed:Date.now()}))
+  }
   const {child}=beginBridge(f)
-  await until(f,name+" / first empty bridge pass",()=>ready(f,child.pid),10000,()=>emptyProblem(f,child.pid))
+  const phase=f.busy?"first empty bridge pass":"new bridge log and state"
+  await until(f,name+" / "+phase,()=>ready(f,child.pid),10000,()=>emptyProblem(f,child.pid))
+  if (!f.busy) {
+    // On the first day both the log and the state can precede the first inbox scan.
+    step(name+" / leave the new inbox empty for 3 s")
+    await sleep(3000)
+    live(f)
+  }
 }
 function single(s) {
   requireThat(!s.out.some(o=>o.gave?.length>1),"bridge repeated the delivery")
@@ -472,7 +497,10 @@ async function arm(busy) {
     if (red) unread(same(snapshot(f)),!busy)
     // During handover the hook can move a pending file between readdir and read.
     const poll=()=>{
-      try { return same(snapshot(f)) } catch (e) { if (e.code==="ENOENT") return; throw e }
+      let s
+      try { s=same(snapshot(f)) } catch (e) { if (e.code==="ENOENT") return; throw e }
+      queueTime(s,red)
+      return s
     }
     if (busy) {
       await until(f,name+" / first turn still active at queue",()=>{
@@ -496,6 +524,11 @@ async function arm(busy) {
       await quiet(f,12,s=>unread(same(s),true))
       console.log("  NO BRIDGE: "+f.mail.id+" pending 1 -> 1, no row, no second turn")
       step(name+" / restore only the bridge for a positive control")
+      if (busy) {
+        // A service restart can find a saved state and an already idle window.
+        dir(dirname(bridgeState(f)))
+        write(bridgeState(f),JSON.stringify({sent:{},out:[]}))
+      }
       beginBridge(f)
     }
     const first=await until(f,name+" / next turn, receipt and model input",()=>{
@@ -508,20 +541,25 @@ async function arm(busy) {
       delivered(s,red)
       return s
     },45000)
-    if (red) {
-      step(name+" / send another letter after the restored bridge finished delivery")
+    if (!red && !busy) {
+      step(name+" / watch 13 s at rest before the second letter")
+      await quiet(f,13,s=>delivered(same(s)))
+    }
+    if (red || !busy) {
+      step(name+" / send another letter on the same bridge")
       nextLetter(f,first)
       await until(f,name+" / second letter on the same bridge",()=>{
         const s=poll()
         if (!s) return
         single(s)
         if (!s.out[1]?.seenAt || s.ends.length<3 || s.log.length<2) return
-        delivered(s,true)
+        console.log("  ms [sent2, queued2, start3] "+JSON.stringify([Date.parse(s.mail.ts),s.out[1].queuedAt,s.starts[2]?.ms]))
+        delivered(s,red)
         return true
       },45000)
     }
-    step(name+" / watch 10 s for duplicates")
-    await quiet(f,10,s=>delivered(same(s),red))
+    step(name+" / watch 13 s for duplicates")
+    await quiet(f,13,s=>delivered(same(s),red))
     const s=same(snapshot(f))
     delivered(s,red)
     const times=[s.starts[0].ms,Date.parse(first.mail.ts),s.out[0].queuedAt,s.ends[0].ms,s.starts[1].ms]
@@ -535,6 +573,9 @@ async function arm(busy) {
 }
 
 async function local() {
+  const sample=json(join(here,"selftest-codex.mutants.json"))[0]
+  assert.throws(()=>checkMutants([{...sample,find:"not a target\0"}]),/expected one match, found 0/)
+  assert.throws(()=>checkMutants([{...sample,find:"\n"}]),/expected one match, found (?:[2-9]|\d{2,})$/)
   step("offline / isolated send by the source CLI")
   const f=fixture(scratch,true)
   send(f)
@@ -583,6 +624,11 @@ async function local() {
   const restored={...good,out:[{...good.out[0],queuedAt:at+101}]}
   delivered(restored,true)
   const reject=(fn,why)=>assert.throws(fn,why)
+  const late={...idle,out:[{...idle.out[0],queuedAt:at+30000}]}
+  reject(()=>delivered(late),/first letter waited at least 30 s/)
+  queueTime(late,true)
+  queueTime({...late,out:[{queuedAt:at+29999}]})
+  reject(()=>queueTime({...late,out:[{queuedAt:at+30000}],starts:[]}),/first letter waited/)
   assert.equal(progress(good),"missing: none; pending=0 archived=1")
   assert.equal(progress({...good,log:[]}),"missing: delivery log row; pending=0 archived=1")
   reject(()=>delivered({...good,out:[{...good.out[0],gave:[...good.out[0].gave,...good.out[0].gave]}]}),/bridge repeated/)
@@ -594,6 +640,12 @@ async function local() {
   reject(()=>delivered({...good,users:[good.users[0],{...good.users[1],text:wrongBase}]}),/wrong mark or pointer/)
   reject(()=>delivered(restored),/not queued during/)
   reject(()=>delivered({...good,archive:[]}),/archived/)
+  reject(()=>delivered({...good,inbox:[m]}),/archived/)
+  reject(()=>delivered({...good,out:[...good.out,...good.out]}),/bridge did not see/)
+  reject(()=>delivered({...good,starts:[good.starts[0],{...good.starts[1],i:good.ends[0].i}]}),/overlapping/)
+  reject(()=>delivered({...good,ends:[good.ends[0],{...good.ends[1],id:"wrong"}]}),/mismatched/)
+  reject(()=>delivered({...idle,ends:[{...idle.ends[0],ms:at+1},idle.ends[1]]}),/send outside/)
+  reject(()=>delivered({...good,prompts:[f.prompt,text.replace(mark,"pont-00000000")]}),/wrong mark/)
   reject(()=>delivered({...good,log:[row,row]}),/delivery log/)
   reject(()=>delivered({...good,log:[{...row,id:"other"}]}),/delivery log/)
   reject(()=>delivered({...good,log:[{...row,ref:"other"}]}),/delivery log/)
@@ -630,6 +682,30 @@ async function local() {
   const pair=snapshot(f)
   delivered(pair,true)
   assert.equal(progress(pair),"missing: none; pending=0 archived=2")
+  const rejectPair=(edits,why)=>reject(()=>delivered({...pair,...edits},true),why)
+  rejectPair({mail:{...second,id:m.id}},/reused/)
+  rejectPair({ref:m.ref},/reused/)
+  rejectPair({mail:{...second,ts:new Date(at+109).toISOString()}},/not queued after/)
+  rejectPair({out:[restored.out[0],{...nextOut,queuedAt:secondAt+30000}]},/waited at least 30 s/)
+  rejectPair({out:[{...restored.out[0],seenAt:at+111},nextOut]},/first delivery changed/)
+  rejectPair({log:[{...row,delivered:second.ts},nextRow]},/first delivery changed/)
+  rejectPair({users:pair.users.map(u=>u.text===text?{...u,text:text+" "}:u)},/first delivery changed/)
+  rejectPair({prompts:[f.prompt,text,text,nextText]},/repeated letter/)
+  rejectPair({prompts:[f.prompt,text,nextText,m.ref]},/repeated letter/)
+  const prose=nextText+" Please read "+m.ref+" again."
+  rejectPair({prompts:[f.prompt,text,prose]},/wrong mark or pointer/)
+  rejectPair({users:[...pair.users.slice(0,-1),{...pair.users.at(-1),text:prose}]},/wrong mark or pointer/)
+  reject(()=>queueTime({...pair,out:[pair.out[0],{queuedAt:secondAt+30000}],starts:[]},true),/second letter waited/)
+  const extra=nextText+'\n    read: "'+f.ref+'"'
+  rejectPair({prompts:[f.prompt,text,extra]},/wrong mark or pointer/)
+  rejectPair({users:[...pair.users.slice(0,-1),{...pair.users.at(-1),text:extra}]},/wrong mark or pointer/)
+  rejectPair({prompts:[f.prompt,text,nextText.replace(f.ref,m.ref)]},/wrong mark or pointer/)
+  rejectPair({archive:[second,second]},/archived/)
+  rejectPair({archive:[m,second,second]},/archived/)
+  const renamed=join(done,"renamed.json")
+  fs.renameSync(join(done,name),renamed)
+  try { reject(()=>snapshot(f),/archive filename mismatch/) }
+  finally { fs.renameSync(renamed,join(done,name)) }
   reject(()=>delivered({...pair,out:[...restored.out,{...nextOut,queuedAt:at}]},true),/not queued after/)
   reject(()=>delivered({...pair,archive:[m,m]},true),/archived/)
   reject(()=>delivered({...pair,log:[row,row]},true),/delivery log/)
@@ -660,6 +736,7 @@ async function main() {
   requireThat(process.argv.length<=3 && [undefined,"--local","--prove-red"].includes(mode),
     "usage: node selftest-codex.mjs [--prove-red | --local]")
   process.umask(0o077)
+  const started=performance.now()
   const base=resolve(process.env.BENCH_BASE||cache)
   let ancestor=base
   while (!fs.existsSync(ancestor)) ancestor=dirname(ancestor)
@@ -687,8 +764,9 @@ async function main() {
   requireThat(!interrupted,interrupted)
   step("cleanup")
   fs.rmSync(scratch,{recursive:true,force:true})
+  console.log("elapsed "+(mode||"plain")+" "+Math.round(performance.now()-started)+" ms")
   if (mode!=="--local") console.log(red?"PASS --prove-red: at rest and after the long turn, the pending letter and a new one each arrived once on the restored bridge.":
-    "PASS: delivered once at rest and after a 15 s turn. Now run with --prove-red.")
+    "PASS: delivered once at rest, again after 13 s of rest, and once after a 15 s turn. Now run with --prove-red.")
 }
 for (const sig of ["SIGINT","SIGTERM","SIGHUP"]) process.on(sig,()=>{interrupted=sig})
 main().catch(e=>{

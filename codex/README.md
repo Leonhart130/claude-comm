@@ -114,6 +114,8 @@ For a private folder, run `export TMPDIR=$(mktemp -d /var/tmp/claude-toolbox-XXX
 Run `sh codex/test-bridge.sh` for the bridge and `bash codex/test-state.sh` for the state command.
 Then run `python3 -I codex/test-state-bridge.py` to compare the state with what the bridge delivers.
 
-`node test/selftest-codex.mjs` and `--prove-red`: a real letter to a real Codex window, and none without the bridge (48 s and 94 s, 2027-01-02); `--local` first, half a second.
+Run `node test/selftest-codex.mjs --local` first (about half a second). Run it again without flags, then with `--prove-red`.
+The first trial sends another letter after 13 seconds of rest. The second checks that nothing arrives without the bridge and that delivery resumes when it returns.
+Each successful trial prints its elapsed time in milliseconds.
 `sh codex/test-windows.sh` (false `codex` and `kitten`, no window); sections `open profile guards close window leader bus rules`, and `held`
 and `bench`, which need a real 0.180.0 and a stand-in model (their header); without them `held` says it was not played.
