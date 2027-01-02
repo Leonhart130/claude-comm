@@ -7,7 +7,7 @@ mod tell;
 use crate::config::{self, Config};
 use crate::grammar::{self, Grammar};
 use crate::{host, ours};
-use crate::json::{Obj, Value};
+use crate::json::{self, Obj, Value};
 use crate::procs::{self, Done, Limits};
 use crate::team::{self, Lock, Taken};
 use crate::terminal;
@@ -624,7 +624,8 @@ impl Reopen<'_> {
             if pids.is_some() && pid == 0.0 && now() - t0 > 3000.0 {
                 break;
             }
-            started = pid != 0.0 && (registry::lookup(pid).is_ok() || self.asks(&self.agent).is_some_and(|left| !left.iter().any(|m| same(m.at("ts"), Some(&covers)))));
+            // the FIELD `ok`: `lookup` answers for a pid that never registered too, and says so there
+            started = pid != 0.0 && (json::truthy(registry::lookup(pid)?.at("ok")) || self.asks(&self.agent).is_some_and(|left| !left.iter().any(|m| same(m.at("ts"), Some(&covers)))));
             agent::sleep(200.0);
         }
         if !started {
@@ -652,14 +653,14 @@ impl Reopen<'_> {
         }
         agent::sleep(self.times.settle.min(1000.0));
         self.launch_lock = None;
-        self.mark(pid, &window_said, &opened_for)?;
+        self.mark(pid, &window_said, &opened_for, server.as_ref())?;
         self.say(&cat!["opened in window ", window_said, ", for ", waiting.len(), " message(s)"]);
         done()
     }
 
     /// A session nothing can close holds its place under the caps until a person comes: marked here if that is all it lacks,
     /// said if not.
-    fn mark(&mut self, pid: f64, window: &[u16], opened_for: &Value) -> Step {
+    fn mark(&mut self, pid: f64, window: &[u16], opened_for: &Value, server: Option<&Js>) -> Step {
         let marked = |w: &Resolved, agent: &[u16]| match w {
             Resolved::Found { win, .. } => win.vars.obj().and_then(|v| v.get(&text::j(names::LAUNCHED_VAR))).and_then(Value::str).is_some_and(|v| v == agent),
             Resolved::No { .. } => false,
@@ -676,7 +677,7 @@ impl Reopen<'_> {
         if !marked(&found, &self.agent) {
             if let Resolved::Found { win, .. } = &found {
                 if win.shell_pid.as_ref().and_then(Value::number) == Some(pid) {
-                    terminal::mark(win, names::LAUNCHED_VAR, &self.agent);
+                    terminal::mark(win, names::LAUNCHED_VAR, &self.agent, server.map(Vec::as_slice));
                     found = look()?;
                 }
             }
