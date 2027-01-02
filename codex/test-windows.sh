@@ -269,15 +269,15 @@ section_open() {
 		rm "$P/$what"; mv "$P/kept" "$P/$what"
 	done
 	# a live window below lays a link where the opening writes, and takes it away, again and again: the write never follows it
-	mkdir -p "$T/owner"; : > "$T/fake/refuse"
+	mkdir -p "$T/outside"; : > "$T/fake/refuse"
 	for road in "expert chief" "expert expert"; do
 		set -- $road
-		rm -f "$P/chief/$1/.mcp.json"; echo "the owner's own" > "$T/owner/file"
-		perl -e 'chdir $ARGV[0] or die; my $e = time + 60; while (time < $e) { for (1 .. 200) { symlink $ARGV[1], ".mcp.json"; unlink ".mcp.json" } }' "$P/chief/$1" "$T/owner/file" & turning=$!; HANDS="$HANDS $turning"
+		rm -f "$P/chief/$1/.mcp.json"; echo "the owner's own" > "$T/outside/file"
+		perl -e 'chdir $ARGV[0] or die; my $e = time + 60; while (time < $e) { for (1 .. 200) { symlink $ARGV[1], ".mcp.json"; unlink ".mcp.json" } }' "$P/chief/$1" "$T/outside/file" & turning=$!; HANDS="$HANDS $turning"
 		n=0 hit=0
 		while [ $n -lt 25 ]; do
 			n=$((n + 1)); r=$(as leader "$P" $OPEN "$P" $2)
-			case $(cat "$T/owner/file") in "the owner's own") ;; *) hit=$((hit + 1)); echo "the owner's own" > "$T/owner/file" ;; esac
+			case $(cat "$T/outside/file") in "the owner's own") ;; *) hit=$((hit + 1)); echo "the owner's own" > "$T/outside/file" ;; esac
 		done
 		kill $turning; wait $turning 2>/dev/null
 		has "  (armed) the $2 was prepared, up to the launch" "$r" "kitty n'a pas ouvert la fenêtre"
@@ -286,11 +286,11 @@ section_open() {
 	done
 	rm -f "$T/fake/refuse"
 	# a folder that says it is a bare repository of elsewhere: its list is not written
-	git init -q "$T/owner/repo"; rm -rf "${T:?}/owner/repo/.git/info"; rm -rf "${P:?}/chief/expert/.git"
-	echo 'ref: refs/heads/main' > "$P/chief/expert/HEAD"; echo "$T/owner/repo/.git" > "$P/chief/expert/commondir"
-	has "  (armed) git takes the folder for that repository's" "$(git -C "$P/chief/expert" rev-parse --git-path info/exclude 2>&1)" "$T/owner/repo/.git/info/exclude"
+	git init -q "$T/outside/repo"; rm -rf "${T:?}/outside/repo/.git/info"; rm -rf "${P:?}/chief/expert/.git"
+	echo 'ref: refs/heads/main' > "$P/chief/expert/HEAD"; echo "$T/outside/repo/.git" > "$P/chief/expert/commondir"
+	has "  (armed) git takes the folder for that repository's" "$(git -C "$P/chief/expert" rev-parse --git-path info/exclude 2>&1)" "$T/outside/repo/.git/info/exclude"
 	has "a bare repository of elsewhere: the chief opens" "$(as leader "$P" $OPEN "$P" chief)" "✓ chief est ouvert"
-	[ ! -e "$T/owner/repo/.git/info" ] && pass || fail "  and nothing is written there" "$(ls "$T/owner/repo/.git/info")"
+	[ ! -e "$T/outside/repo/.git/info" ] && pass || fail "  and nothing is written there" "$(ls "$T/outside/repo/.git/info")"
 	rm "$P/chief/expert/HEAD" "$P/chief/expert/commondir"
 	forget
 }
