@@ -268,8 +268,14 @@ function checkApart(r, side, apart) {
 export function snapshot(D, skip = () => false) {
 	const parts = []
 	const walk = (p, rel) => {
-		const st = lstatSync(p)
-		const name = rel.toString("latin1"), perm = (st.mode & 0o7777).toString(8)
+		const name = rel.toString("latin1")
+		let st
+		try { st = lstatSync(p) } catch (e) {
+			// A directory can list a name without allowing a lookup of that child.
+			if (e.code !== "EACCES" && e.code !== "EPERM") throw e
+			return void parts.push({ name, kind: "shut", body: e.code })
+		}
+		const perm = (st.mode & 0o7777).toString(8)
 		if (st.isSymbolicLink()) parts.push({ name, kind: "link", body: readlinkSync(p, "latin1") })
 		else if (st.isDirectory()) {
 			if (name) parts.push({ name, kind: "folder", body: perm })
@@ -440,21 +446,29 @@ export function play(k, sc, side) {
 			if (!side.twin || s.observe !== undefined || s.probe || s.apart || s.pipe || s.wrap || s.bytes || !(side.reads ?? readsOnly)(r.args)) continue
 			// `who` prints a session's start to the second: a program that says "now" must be a second away from it
 			if (children.length && r.args[0] === "who") pause(Math.max(0, started + 1100 - Date.now()))
+			// The twin also runs on Node's project. Its writes can otherwise look identical on both sides.
+			const picture = () => ({ project: JSON.stringify(snapshot(D)), beside: neighbours() })
 			const pair = () => {
-				const before = JSON.stringify(snapshot(D)), minute = minuteNow()
-				const a = run(side, s, i), between = JSON.stringify(snapshot(D))
-				const b = run(side.twin, s, i), after = JSON.stringify(snapshot(D))
+				const before = picture(), minute = minuteNow()
+				const a = run(side, s, i), between = picture()
+				const b = run(side.twin, s, i), after = picture()
 				// the sessions each was run under are its own: their pids are not compared
 				const own = (x, text) => x.under.reduce((t, [pid], n) => t.replace(new RegExp(`(?<![0-9])${pid}(?![0-9])`, "g"), `<U${n}>`), text)
 				const faults = []
-				if (between !== before) faults.push(`${label}, on the same project: Node's second run changed it`)
-				if (after !== between) faults.push(`${label}, on the same project: the program's run changed it`)
+				const checkRead = (who, from, to) => {
+					const why = `${label}, on the same project: ${who} changed it`
+					if (from.project !== to.project) faults.push(why)
+					for (const p of changed("~", from.beside, to.beside)) faults.push(`${why}: file ${p.name}`)
+				}
+				checkRead("Node's second run", before, between)
+				checkRead("the program's run", between, after)
+				const unchanged = !faults.length
 				if (a.status !== b.status) faults.push(`${label}, on the same project: exit ${a.status} / ${b.status}`)
 				if (own(a, a.stdout) !== own(b, b.stdout)) faults.push(`${label} stdout, on the same project: ${differ(own(a, a.stdout), own(b, b.stdout))}`)
 				const err = STACK.test(a.stderr) ? thrown(a.stderr) : own(a, a.stderr)
 				if (err !== own(b, b.stderr)) faults.push(`${label} stderr, on the same project: ${differ(err, own(b, b.stderr))}`)
 				const same = [[a.status, b.status], [own(a, a.stdout), own(b, b.stdout)], [err, own(b, b.stderr)]].every(([x, y]) => ageless(x) === ageless(y))
-				return { faults, turned: before === between && between === after && same && (minute !== minuteNow() || ages(a.stdout) !== ages(b.stdout)) }
+				return { faults, turned: unchanged && same && (minute !== minuteNow() || ages(a.stdout) !== ages(b.stdout)) }
 			}
 			let p = pair()
 			if (p.faults.length && p.turned) { p = pair(); replays++ }   // played once more, never smoothed
@@ -1098,6 +1112,22 @@ writeFileSync(process.env.NODE_V8_COVERAGE + "/extra.json", JSON.stringify({resu
 		for (const name of ["old", "status", "under", "kind", "claude"]) controls.push({
 			name: `the judge sees the neighbour ${name}`, ok: (name !== "claude" || clean) && faults.some((f) => f.startsWith(`file ~/${name}:`)), got: JSON.stringify(faults),
 		})
+		for (const perm of [0o600, 0o400]) {
+			const shut = beside((T) => {
+				for (const dir of ["p/shut", "home/shut", "shut"]) {
+					put(T, dir + "/child", "hidden")
+					chmodSync(join(T, dir), perm)
+				}
+			})
+			const next = beside(() => {})
+			const names = compare(next, shut)
+			const again = compare(next, beside(() => {}))
+			for (const dir of ["shut", "~/home/shut", "~/shut"]) controls.push({
+				name: `a directory without search permission (${perm.toString(8)}) at ${dir} names its child and leaves the next run clean`,
+				ok: !again.length && names.some((f) => f.startsWith(`file ${dir}/child: only the program leaves it`)),
+				got: JSON.stringify({ names, again }),
+			})
+		}
 	} finally { k.close() }
 	return controls
 }

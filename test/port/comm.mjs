@@ -442,6 +442,7 @@ SCENARIOS.push(S("time, a stamp written today", { env: { TZ: "Asia/Tokyo" }, liv
 
 // ── the controls: a program that swaps a word, one that leaves a file undone, one that exits 1: each red, by what differs ──
 const CONTROLS = [
+	{ name: "writes in HOME during a read", scenario: "who, nobody", body: ': > "$HOME/read-side"; exec "$REAL" "$@"', red: /^step 1 \(who\), on the same project: the program's run changed it: file ~\/home\/read-side$/ },
 	// Force a change of minute. Replaying would hide the missing file: only the first send loses it.
 	{ name: "loses only the first send as the minute turns", scenario: "send, reopen with no gathering", minuteTurn: true,
 		body: '"$REAL" "$@"; code=$?; if [ "$2" = send ] && [ ! -f "$0.lost" ]; then : > "$0.lost"; rm -f .comm/inbox/app/*Z-??????.json; fi; exit $code',

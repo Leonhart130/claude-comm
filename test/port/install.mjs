@@ -615,7 +615,7 @@ export const tool = {
 		{ name: "drops a person's key", scenario: "a person's keys, their order, digits, a key twice, __proto__, numbers", body: '"$REAL" "$@"; s=$?; sed -i "/\\"zeta\\"/d" app/.claude/settings.json; exit $s', red: /settings\.json/ },
 		{ name: "is green on drift", scenario: "--check before any install", body: '"$REAL" "$@"; exit 0', red: /exit/ },
 		{ name: "writes beside the project", scenario: "--check before any install", body: '"$REAL" "$@"; s=$?; echo x > ../beside; exit $s', red: /^file ~\/beside:/ },
-		{ name: "writes in the person's home", scenario: "a person's status line at user level", body: '"$REAL" "$@"; s=$?; echo x >> "$HOME/.claude/settings.json"; exit $s', red: /^file ~home\/\.claude\/settings\.json/ },
-		{ name: "writes in the kit", scenario: "a first install, then a second: nothing is rewritten", body: '"$REAL" "$@"; s=$?; echo "//" >> "$HOME/kit/bin/comm.mjs"; exit $s', red: /^file ~home\/kit\/bin\/comm\.mjs/ },
+		{ name: "writes in the person's home", scenario: "a person's status line at user level", body: '"$REAL" "$@"; s=$?; echo x >> "$HOME/.claude/settings.json"; exit $s', red: /^file ~\/home\/\.claude\/settings\.json/ },
+		{ name: "writes in the kit", scenario: "a first install, then a second: nothing is rewritten", body: '"$REAL" "$@"; s=$?; echo "//" >> "$HOME/kit/bin/comm.mjs"; exit $s', red: /^file ~\/home\/kit\/bin\/comm\.mjs/ },
 	],
 }

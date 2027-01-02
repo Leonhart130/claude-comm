@@ -96,6 +96,7 @@ const SCENARIOS = [
 
 // ── the controls ─────────────────────────────────────────────────────────────────────────────────────────────────────
 const CONTROLS = [
+	{ name: "writes in HOME during a read", scenario: "no relay", body: ': > "$HOME/read-side"; exec "$REAL" "$@"', red: /^step 1 \(--agent app\), on the same project: the program's run changed it: file ~\/home\/read-side$/ },
 	{ name: "swaps a word", body: '"$REAL" "$@" | sed "s/is there/is here/"', scenario: "is the file there", red: /stdout/ },
 	{ name: "exits 0 on a failed check", body: '"$REAL" "$@"; exit 0', scenario: "written recently", red: /exit/ },
 	{ name: "answers one probe wrong", body: '"$REAL" "$@" | sed "s/true/false/"', scenario: "the checks, by probe", red: /stdout/ },
