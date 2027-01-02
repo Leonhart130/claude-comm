@@ -847,7 +847,7 @@ section_bench() {
 	has "close after a turn with a command: closed" "$(win $CLOSE "$P" expert)" "✓ expert est fermé"
 	# the job started after the opening was over, then within it
 	for late in "Slow 3: " ""; do
-		sleep 0.5; : > "$MT/mark"; r=$(win $OPEN "$P" expert "${late}Start exactly: sleep 3111 with the shortest wait")
+		: > "$T/fake/pty"; sleep 0.5; : > "$MT/mark"; r=$(win $OPEN "$P" expert "${late}Start exactly: sleep 3111 with the shortest wait")
 		has "opened again, a job to leave behind (${late:-at once})" "$r" "✓ expert est ouvert"
 		ended && pass || fail "  (armed) its turn ended (${late:-at once})"
 		sleep 0.5; pgrep -f '^sleep 3111$' >/dev/null && pass || fail "  (armed) the job outlived its turn (${late:-at once})"
@@ -857,7 +857,7 @@ section_bench() {
 		[ -z "$BENCH_SAY" ] || printf '  -> %s\n' "$r"
 		pkill -f '^sleep 3111$'; sleep 1
 		has "  the job gone: closed (${late:-at once})" "$(win $CLOSE "$P" expert)" "✓ expert est fermé"
-		forget
+		unwindow; forget
 	done
 	rm -f "$T/fake/pty"; forget; cp "$B/config.keep" "$H/config.toml"
 	# what a window received, read in its own session file
