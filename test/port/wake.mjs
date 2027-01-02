@@ -127,6 +127,12 @@ export const wake = (name, sc) => S(name, {
 	steps: [...((sc.watched ?? (sc.steps ?? []).some((s) => (s.args ?? s).includes?.("--until-rung"))) ? [] : [NOWATCH]), ...(sc.before ?? [listing(), registered(0, () => closed())]), ...(sc.steps ?? [["--root", "$D"]])],
 })
 const ROOT = ["--root", "$D"]
+const said = (content, more = {}) => ({ type: "user", message: { content }, timestamp: iso(4000), ...more })
+const replied = (more = {}, top = {}) => ({ type: "assistant", message: { stop_reason: "end_turn", content: [], ...more }, timestamp: iso(3000), ...top })
+/** One transcript for each kind of row that can be the last to say where a turn stands. */
+const DECIDING = [() => [said("go")], () => [said("go"), replied({}, { isApiErrorMessage: true })], () => [said("go"), replied({ model: "<synthetic>" })], () => [said("go"), replied({ stop_reason: "tool_use" })],
+	() => [said("go"), replied(), { type: "system", subtype: "stop_hook_summary" }], () => [said("go"), replied()], () => [said("[Request interrupted by user]")], () => [said([{ type: "tool_result", content: "x" }])],
+	() => [said("Stop hook feedback: x", { isMeta: true })], () => [said("<bash-input>ls</bash-input>")], () => [{ type: "system", subtype: "turn_duration" }]]
 const watch = (agent = "app") => [...ROOT, "--agent", agent, "--until-rung"]
 const ran = (...args) => [{ args: args.length ? args[0] : ROOT }, drained]
 const startTick = (pid) => { const s = readFileSync(`/proc/${pid}/stat`, "utf8"); return s.slice(s.lastIndexOf(") ") + 2).split(" ")[19] }
@@ -172,6 +178,7 @@ const SCENARIOS = [
 	wake("the watcher finds a box that answers no key", { files: screens(box({ input: BELL_NARROW.slice(-3) })), steps: [{ args: watch() }] }),
 	wake("the watcher finds somebody typing", { files: screens(TYPED), steps: [{ args: watch() }] }),
 	wake("the watcher rings", { steps: [{ args: watch() }] }),
+	wake("A62: the turn says which row decided it", { before: [listing(), registered(0, () => [])], steps: [["--resolve", "$P0"], ...DECIDING.flatMap((rows) => [registered(0, rows), ["--resolve", "$P0"]])] }),
 	// ── the arms of test/attack.mjs these carry (p8/arms/P4.tsv): each title says its property ──
 	wake("A98: a paste folded on the input line is neither rung over nor erased", { files: screens(box({ input: ["[Pasted text #1 +12 lines]"] })), watched: false, steps: [ROOT, drained, UNWATCH, watch()] }),
 	wake("A98: the bus's bell with somebody's words after it is neither sent nor erased", { files: screens(box({ input: wrap(`${NUDGE} and this is mine`, 56) })), watched: false, steps: [ROOT, drained, UNWATCH, watch()] }),
@@ -229,7 +236,7 @@ const SCENARIOS = [
 	wake("a history past a megabyte rotates", { files: { ".comm/wake/rings.jsonl": "x".repeat((1 << 20) + 1) }, steps: ran() }),
 	wake("no bus beside", { files: { ".comm/bin": { dir: true } }, steps: [ROOT, [...ROOT, "--until-rung", "--agent", "app"]] }),
 	wake("a bus that cannot answer", { config: "{", steps: [ROOT, [...ROOT, "--agent", "app", "--until-rung"]] }),
-	wake("the command line", { before: [], sessions: [], steps: [["--help"], ["--nope", "--help"], ["--status", "--agent", "app"], ["--root"], ["--root", "--json"], ["--agent"], ["—json"], ["–x"], ["−x"], ["‐x"], ["bare"], [...ROOT, "--until-rung"], [...ROOT, "--agent", "", "--until-rung"], ["--resolve"]] }),
+	wake("the command line", { before: [], sessions: [], steps: [["--help"], ["--nope", "--help"], ["--status", "--agent", "app"], ["--root"], ["--root", "--json"], ["--agent"], ["—json"], ["–x"], ["−x"], ["‐x"], ["bare"], ["--resolve", "1", "--dry-run"], ["--resolve", "1", "x"], [...ROOT, "--until-rung", "--json"], ["--root", "$D", "a", "b"], [...ROOT, "--until-rung"], [...ROOT, "--agent", "", "--until-rung"], ["--resolve"]] }),
 	wake("the root as it is said", { steps: [{ args: ["--dry-run", "--json"] }, { args: ["--root", ".", "--dry-run", "--json"] }] }),
 ]
 

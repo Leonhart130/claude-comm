@@ -34,10 +34,12 @@ const reap = { do: (D) => {
 	}
 } }
 /** What a launch does: a window 77 with a session in app's folder; `takes`: it reads its mail; `marked`: it carries the mark. */
-const launches = ({ session = true, takes = true, marked = true } = {}) => ({ ".kitty/launch.sh": [
+const launches = ({ session = true, takes = true, marked = true, registered = true } = {}) => ({ ".kitty/launch.sh": [
 	`d=$JUDGE_DIR`,
 	session ? `cd "$d/app" && { "$d/.bin/claude" 5 </dev/null >/dev/null 2>&1 & echo $! > "$d/.kitty/started"; }` : `echo 999999999 > "$d/.kitty/started"`,
 	`read p < "$d/.kitty/started"`,
+	// the session's own start, as the hook of a real one writes it
+	session && registered ? `mkdir -p "$d/.run/claude-comm/sessions"; : > "$d/opened.jsonl"; printf '{"pid":%s,"boot":"%s","start":%s,"transcript":"%s","agent":"app","source":"startup","at":1780000000000}' "$p" "$(cat /proc/sys/kernel/random/boot_id)" "$(awk '{print $22}' /proc/$p/stat)" "$d/opened.jsonl" > "$d/.run/claude-comm/sessions/$p.json"` : ``,
 	`printf '[{"id":1,"tabs":[{"id":2,"windows":[{"id":77,"pid":%s,"in_alternate_screen":true,"user_vars":${marked ? '{"CLAUDE_COMM_LAUNCHED":"app"}' : "{}"},"foreground_processes":[{"pid":%s}]}]}]}]' "$p" "$p" > "$d/.kitty/ls-101.json"`,
 	takes ? `rm -f "$d"/.comm/inbox/app/*.json` : ``,
 ].join("\n") + "\n" })
@@ -73,7 +75,9 @@ const H = hash(NAME).slice(0, 12)
 
 const SCENARIOS = [
 	reopen("a closed agent with mail is opened", {}),
-	reopen("opened, its session not in the registry and its mail still there", { files: launches({ takes: false }), steps: run() }),
+	reopen("opened, its session not in the registry and its mail still there", { files: launches({ takes: false, registered: false }), steps: run() }),
+	reopen("opened, its session started and its mail still there", { files: launches({ takes: false }), steps: run() }),
+	reopen("opened, its session started, its window without the mark", { files: launches({ takes: false, marked: false }), steps: run() }),
 	reopen("opened, and its session dies at once", { files: launches({ session: false, takes: false }) }),
 	reopen("opened, without its mark", { files: launches({ marked: false }) }),
 	reopen("opened, no window found", { files: { ".kitty/launch.sh": "true\n" } }),
@@ -174,7 +178,7 @@ export const tool = {
 		.replace(/(?<=\/\.bin\/claude\|5\n)\d+/g, "N")
 		// what the machine and the clock say, each side its own: the stand-in's pid, the memory free, an age of seconds, the end of a gather
 		.replace(/^(\d{3}\n)\d{3,}\n$/, "$1<pid>\n").replace(/\d+ MB are available/g, "N MB are available")
-		.replace(/\b(is|refused) \d s (old|ago)/g, "$1 N s $2").replace(/("until": )"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z"/g, '$1"<T>"'),
+		.replace(/\b(is|refused) \d s (old|ago)/g, "$1 N s $2").replace(/("(?:until|at)": )"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z"/g, '$1"<T>"'),
 	scenarios: SCENARIOS,
 	checks: [{ name: "two at once, Node and the program: one window", play: twice, control: CONTROL }],
 	controls: CONTROLS,
