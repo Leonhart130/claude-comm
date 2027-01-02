@@ -403,7 +403,7 @@ function mixed(rnd) {
 }
 
 // ── the long texts, and the stand-in host ────────────────────────────────────────────────────────────────────────────
-const generator = (from) => spawnSync(process.execPath, [join(PKG, "toolbox", "install-texts.mjs"), "--check", ...(from ? ["--from", from] : process.argv.includes("--on-purpose") ? ["--on-purpose"] : [])], { encoding: "utf8" })
+const generator = (from = join(origin, "install.mjs")) => spawnSync(process.execPath, [join(PKG, "toolbox", "install-texts.mjs"), "--check", "--from", from], { encoding: "utf8" })
 const texts = {
 	name: "the long texts of the program are install.mjs's own bytes",
 	play(bin, k) {
@@ -569,6 +569,8 @@ standin[4].says = [[/installed at/], [/^4\nlink-left/], [/claude-comm-drift: \["
 export const tool = {
 	word: "install", script: "../install.mjs", bare: true, scenarios, mixed, standin,
 	nodeLine: (args) => [...NODE, ...args],
+	// putKit copies the oracle here. The shell may reach the same file through a link.
+	nodeEntry: ({ H }) => join(H, "kit", "install.mjs"),
 	sources: [], copies: (D) => [{ file: "install.mjs", path: join(dirname(D), "home", "kit", "install.mjs"), text: readFileSync(join(origin, "install.mjs"), "utf8") }],
 	covered: "install.mjs", coverControl: "the code to install changes while it runs", world: part === 1 ? "--check before any install" : undefined,
 	smooth: (t) => t.replace(/\.tmp-[0-9a-f]{8}\b/g, ".tmp-<R>"),

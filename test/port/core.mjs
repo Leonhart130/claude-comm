@@ -3,7 +3,7 @@
  * then with the program, times and ids replaced, what differs said by name; the controls, the source's gates, the mutants.
  * A tool's scenarios live in test/port/<tool>.mjs, which exports `tool`; test/port-agree.mjs is the command line.
  */
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, cpSync, lstatSync, copyFileSync, readlinkSync, symlinkSync, chmodSync, utimesSync, realpathSync } from "node:fs"
+import { openSync, readSync, fstatSync, closeSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, cpSync, lstatSync, copyFileSync, readlinkSync, symlinkSync, chmodSync, utimesSync, realpathSync } from "node:fs"
 import { join, dirname } from "node:path"
 import { spawnSync, spawn, execFileSync } from "node:child_process"
 import { tmpdir } from "node:os"
@@ -26,8 +26,46 @@ function ofTree(url) {
 	if (isShim(path)) return path
 }
 const loadedWords = (f) => `the Node side loaded ${f}: the program would be compared with itself (the proof of what Node ran, test/port/core.mjs)`
-/** The same proof, its other half: a Node command line that leaves no coverage file has shown nothing of what ran. */
-const UNSEEN = "the Node side left no trace of what it ran: nothing proves that it was Node (the proof of what Node ran, test/port/core.mjs)"
+/** A trace of a helper is not a trace of the command under test (install starts comm.mjs itself). */
+const UNSEEN = "no new coverage of the expected Node entry (the proof of what Node ran, test/port/core.mjs)"
+const OTHER_TRACE = "only other coverage was written"
+const probeFile = join(PKG, "test", "port", "probe.mjs")
+
+/** V8 writes compact JSON with the application scripts near the end. Look for the full URL field,
+ *  reading backwards in overlapping blocks. The collector still parses every report once for coverage and ofTree. */
+function hasEntry(file, field) {
+	const fd = openSync(file, "r")
+	try {
+		const buf = Buffer.allocUnsafe(16 * 1024 + field.length - 1)
+		let end = fstatSync(fd).size
+		while (end >= field.length) {
+			const start = Math.max(0, end - buf.length)
+			let n = 0
+			while (n < end - start) {
+				const got = readSync(fd, buf, n, end - start - n, start + n)
+				if (!got) return false
+				n += got
+			}
+			if (buf.subarray(0, n).includes(field)) return true
+			if (!start) break
+			end = start + field.length - 1
+		}
+		return false
+	} finally { closeSync(fd) }
+}
+
+/** Freeze the expected path before running the step, independently of the command injected by a control. */
+function traceOf(dir, entry) {
+	const before = new Set(readdirSync(dir))
+	let file
+	if (entry) try { file = realpathSync(entry) } catch { /* a missing entry cannot be proven */ }
+	const field = file && Buffer.from(`"url":${JSON.stringify(pathToFileURL(file).href)}`)
+	return () => {
+		const fresh = readdirSync(dir).filter((f) => !before.has(f))
+		if (field && fresh.some((f) => hasEntry(join(dir, f), field))) return
+		return `${UNSEEN}: ${entry ?? "no entry specified"} (${fresh.length ? OTHER_TRACE : "no coverage was written"})`
+	}
+}
 
 // ── what differs on purpose ──────────────────────────────────────────────────────────────────────────────────────────
 // Applied to BOTH sides' bytes. Each entry is one thing and its reason; nothing else is smoothed. None today: where the
@@ -259,11 +297,11 @@ const ages = (t) => String(t.match(/IDLE \d+ min|\d+ (?:min|h) ago/g))
 const readsOnly = (args) => READS.has(args[0])
 
 /** Run a scenario on one side. `side`: { cmd: [program, ...first arguments], probe, env, line?, node?, port?, twin?, reads?,
- *  sample? } (`sample()`: more environment, asked before each command line).
+ *  sample?, entry? } (`sample()`: more environment per command, `entry(k, args)`: expected Node script).
  *  `line(args)`, when a tool's two command lines differ by more than what comes first, gives the whole of one.
  *  `twin`: the other side, which runs each read-only step after this one, on this project. A step may name `wrap`, a shell
  *  text that runs the command as "$@" and may leave its exit in "$0".
- *  `mute`: the command lines of a `node` side that left no coverage file, where one was asked for. */
+ *  `mute`: the traced command lines whose own Node entry did not appear in any new report. */
 export function play(k, sc, side) {
 	const { D, H } = k, beside = (sc.picture ?? []).map((rel) => ({ rel, at: join(k.T, rel) }))
 	removeAll(D); removeAll(H)
@@ -305,8 +343,8 @@ export function play(k, sc, side) {
 			const merged = { ...env, ...more, ...by.env, ...(observing ? {} : by.sample?.()), ...(by.port ? sc.port?.env : {}) }
 			for (const [key, v] of Object.entries(merged)) if (v === null) delete merged[key]
 			const opts = { cwd, env: merged, input, timeout: 15_000, maxBuffer: 64 << 20 }
-			// NOT the tree's files alone: none at all is no proof either (a `cmd` that is the program, an environment dropped)
-			const traced = by.node && !observing ? merged.NODE_V8_COVERAGE : undefined, traces = () => readdirSync(traced).length, before = traced && traces()
+			const traced = by.node && !observing && s.unproven !== "killed" && merged.NODE_V8_COVERAGE
+			const proof = traced && traceOf(traced, s.probe ? probeFile : by.entry?.(k, args))
 			const [program, ...rest] = observing ? ["/bin/sh", "-c", s.observe] : s.probe ? [...by.probe, ...args] : line(args)
 			let r, status, under = []
 			if (observing) r = spawnSync(program, rest, opts)
@@ -330,7 +368,8 @@ export function play(k, sc, side) {
 				}
 			}
 			status ??= String(r.status ?? r.signal ?? r.error?.code)
-			if (traced && s.unproven !== "killed" && traces() <= before) mute.push(`step ${i + 1} (${args.join(" ").slice(0, 60)}): ${UNSEEN}`)
+			const missing = proof && proof()
+			if (missing) mute.push(`step ${i + 1} (${args.join(" ").slice(0, 60)}): ${missing}`)
 			let stdout = (r.stdout ?? Buffer.from("")).toString("latin1"), stderr = (r.stderr ?? Buffer.from("")).toString("latin1")
 			if (by.node) [stdout, stderr] = [stdout, stderr].map((v) => { const said = ownWords(v); return sc.theirs ? sc.theirs(said, D) : said })
 			return { args, status, stdout, stderr, under }
@@ -457,7 +496,12 @@ function kit(base = tmpdir()) {
 }
 /** The path of a tool's Node file, for probe.mjs; "-" (and a tool with none) as it is. */
 const nodeScript = (script) => script && script !== "-" ? join(held().bin, script) : script
-const nodeSide = (tool) => ({ cmd: [process.execPath, join(held().bin, tool.script ?? "")], probe: [process.execPath, join(PKG, "test", "port", "probe.mjs"), nodeScript(tool.script)], env: {}, node: true, line: tool.nodeLine })
+const nodeSide = (tool) => ({
+	cmd: [process.execPath, join(held().bin, tool.script ?? "")], probe: [process.execPath, probeFile, nodeScript(tool.script)],
+	env: {}, node: true, line: tool.nodeLine,
+	// A tool with no script of its own can run a stub named on its command line.
+	entry: tool.nodeEntry ?? ((k, args) => tool.script ? nodeScript(tool.script) : tool.nodeLine?.(args)[1]),
+})
 /** The same, Node's files taken from `from`: for the control of the proof alone. */
 const sideFrom = (tool, from) => { const side = nodeSide(tool); return { ...side, line: undefined, cmd: [side.cmd[0], join(from, tool.script)], probe: [...side.probe.slice(0, 2), join(from, tool.script)] } }
 // `bare`: a tool whose program finds its bus by itself is never told where it is
@@ -502,7 +546,7 @@ export const saidWorld = (w) => `${w.pairs} pair(s) played again for a .git abov
 
 /** `tool`: what test/port/<tool>.mjs exports. `cover`: Node's side writes its coverage there; with none, one of our own, for
  *  what Node loaded. The rows carry `ids` and `world`, and each the files of the tree it loaded (`tree`), the command lines that left no
- *  trace (`mute`) and the steps that say they cannot leave one (`unproven`). `at` supplies base, between and side for controls. */
+ *  trace of their own entry (`mute`) and the steps that say they cannot leave one (`unproven`). `at` supplies base, between and side for controls. */
 export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin = testBuild(), at = {}) {
 	const k = kit(at.base), rows = [], seen = cover ?? covering([]), side = at.side ?? (() => nodeSide(tool))
 	rows.ids = []
@@ -532,8 +576,9 @@ export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin =
 }
 /** The controls of the proof, on one scenario, one thing moved: where Node's side is taken. From the tree's bin/; and from
  *  a shim that stands elsewhere, as a copy of a switched tree would: it becomes another program (here Node on the commit's
- *  file), and what it left in the coverage must name it. And a Node side that leaves no coverage at all: a command line that
- *  runs no Node; a step that kills Node, without and with the words that say so. `[]`: the tree has no such file to take. */
+ *  file), and what it left in the coverage must name it. Also a command line that
+ *  runs no Node, or starts another Node script. A step that kills Node, without and with the words that say so.
+ *  `[]`: the tree has no such file to take. */
 export function proofControls(bin, tool, sc) {
 	const name = join("bin", tool.script)
 	if (name === ".." || name.startsWith("../")) throw new Error(`outside the kit: ${tool.script}`)
@@ -557,9 +602,16 @@ export function proofControls(bin, tool, sc) {
 		const files = [[`Node's side taken from the tree's ${name} is a fault`, seen(join(TREE, "bin")), name], [`Node's side taken from a shim of ${name} that stands elsewhere is a fault`, seen(join(via, "bin")), shim]]
 			.map(([what, faults, wanted]) => ({ name: what, ok: faults.includes(loadedWords(wanted)), got: faults.join("; ").slice(0, 300) || "nothing seen" }))
 		const right = row(nodeSide(tool)), none = row({ ...nodeSide(tool), cmd: ["/bin/true"], probe: ["/bin/true"], line: undefined })
+		// A successful command with fresh V8 coverage, but only of an unrelated child.
+		const child = join(via, "other.mjs")
+		writeFileSync(child, 'import { writeSync } from "node:fs"\nwriteSync(1, "other Node\\n")\n')
+		const parent = ["/bin/sh", "-c", '"$0" "$1"; exit $?', process.execPath, child]
+		const wrong = row({ ...nodeSide(tool), cmd: parent, probe: parent, line: undefined })
+		const ran = wrong.out.some((p) => p.kind === "stdout" && p.body === "other Node\n")
 		const silent = row(nodeSide(tool), killed()), said = row(nodeSide(tool), killed({ unproven: "killed" }))
 		return [...files,
 			{ name: "a Node side that runs no Node leaves no trace, and that is a fault", ok: mute(none) && !mute(right), got: `no Node: ${mute(none)}, Node's own: ${mute(right)}` },
+			{ name: "coverage of another Node started by the command does not prove the tool ran", ok: ran && wrong.faults.some((f) => f.includes(UNSEEN) && f.includes(OTHER_TRACE)) && !mute(right), got: `child ran: ${ran}, faults: ${wrong.mute.join(", ") || "none"}` },
 			{ name: "a step that kills Node is a fault, unless it says so, and then it is counted", ok: mute(silent) && !mute(said) && said.unproven === 1 && right.unproven === 0, got: `not said: ${mute(silent)}, said: ${mute(said)}, counted ${said.unproven}` }]
 	} finally { rmSync(via, { recursive: true, force: true }) }
 }

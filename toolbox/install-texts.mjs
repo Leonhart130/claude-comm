@@ -3,7 +3,7 @@
  * THE LONG TEXTS OF `toolbox install`, cut out of install.mjs, which is their one source until the switch. Not shipped.
  *
  *   node toolbox/install-texts.mjs             writes the files
- *   node toolbox/install-texts.mjs --check     exit 1, each file named, when one is not what the Node oracle’s install.mjs gives
+ *   node toolbox/install-texts.mjs --check     exit 1, each file named, when one is not what install.mjs gives today
  *   node toolbox/install-texts.mjs ... --from <install.mjs>   reads another copy (the check's own control)
  *
  * The program holds them by `include_str!`, so they are in its source's print (toolbox/build.mjs) and a released binary writes
@@ -14,7 +14,6 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, realpa
 import { join, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 import { createHash } from "node:crypto"
-import { held } from "../test/port/oracle.mjs"
 
 const CRATE = dirname(fileURLToPath(import.meta.url))
 const HOST = join("src", "host", "claude", "texts"), BUS = join("src", "install", "texts")
@@ -118,7 +117,7 @@ let isEntry = false
 if (process.argv[1]) try { isEntry = realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)) } catch {}
 if (isEntry) {
 	const argv = process.argv.slice(2), from = argv.indexOf("--from")
-	const texts = textsOf(readFileSync(from < 0 ? join(held().root, "install.mjs") : argv[from + 1], "utf8"))
+	const texts = textsOf(readFileSync(from < 0 ? join(CRATE, "..", "install.mjs") : argv[from + 1], "utf8"))
 	const drift = []
 	for (const [rel, text] of Object.entries(texts)) {
 		const p = join(CRATE, rel)
