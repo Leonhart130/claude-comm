@@ -1628,14 +1628,30 @@ syncBuiltinESMExports()
 			const r = spawnSync(process.execPath, [boot, "--json", "--fast", "--root", pkg, "--field", tmp], { encoding: "utf8" })
 			return rowOf(JSON.parse(r.stdout), "leak")
 		}
-		let slow, failed, killed
+		// The caller may be under any window: each world is set by hand, and a line that no longer matches says so.
+		const world = (seen, hidden) => {
+			let text = src
+			for (const [line, put] of [[/(\[lc, "--all-cached"\].*?timeout: )30000/, "$11500"],
+				[/^const codexPid = .*$/m, `const codexPid = ${seen ? process.pid : 0}`], [/^const hiddenCodex = .*$/m, `const hiddenCodex = ${hidden}`]]) {
+				if (!line.test(text)) throw new Error(`the leak control no longer finds ${line} in bin/boot.mjs`)
+				text = text.replace(line, put === "$11500" ? (_, prefix) => prefix + "1500" : put)
+			}
+			writeFileSync(boot, text)
+		}
+		const tooSlow = "setTimeout(() => {}, 4000)"
+		let slow, failed, killed, seenSlow, noCodex, typed
 		try {
-			// The caller may be under any window. Exercise the hidden Codex advice deterministically.
-			writeFileSync(boot, src.replace(/(\[lc, "--all-cached"\].*?timeout: )30000/, (_, prefix) => prefix + "1500")
-				.replace(/^const hiddenCodex = .*$/m, "const hiddenCodex = true"))
+			world(true, false)
+			seenSlow = scan(tooSlow)
+			world(false, false)
+			noCodex = scan(tooSlow)
+			world(false, true)
 			killed = scan('process.kill(process.pid, "SIGKILL")')
-			slow = scan("setTimeout(() => {}, 4000)")
+			slow = scan(tooSlow)
 			failed = scan('console.error("ETIMEDOUT in fixture"); process.exitCode = 7')
+			// The advice, typed as printed from a folder below the tree: it must act on the tree.
+			writeFileSync(scanner, "console.log(process.cwd())\n")
+			typed = spawnSync("/bin/sh", ["-c", (slow.text || "").split("sandbox: ")[1] || "exit 9"], { cwd: join(pkg, "test"), encoding: "utf8" })
 		} finally {
 			writeFileSync(boot, src)
 			writeFileSync(scanner, saved)
@@ -1643,11 +1659,16 @@ syncBuiltinESMExports()
 		assert("leak: a killed scan names the signal without claiming a timeout",
 			killed.level === WARN && killed.causes?.includes("failed") &&
 			killed.text === "the scan FAILED (killed by SIGKILL) - nothing was checked", JSON.stringify(killed))
-		const path = "'" + scanner.split("'").join("'\\''") + "'"
+		const history = "cd '" + pkg.split("'").join("'\\''") + "' && node bin/leak-check.mjs --all-cached"
+		const limit = "nothing was checked - 30s timeout (full history can take longer). Run without this limit"
 		assert("leak: only a scan timeout gives the one-off history command",
 			[slow, failed].every(r => r.level === WARN && r.causes?.includes("failed")) &&
-			slow.text === "nothing was checked - 30s timeout (full history can take longer). Run without this limit outside the sandbox: node " + path + " --all-cached" &&
+			slow.text === limit + " outside the sandbox: " + history &&
 			failed.text === "the scan FAILED (exit 7) - nothing was checked: ETIMEDOUT in fixture", JSON.stringify([slow, failed]))
+		assert("leak: only a Codex, seen or hidden, is told to leave the sandbox",
+			seenSlow.text === limit + " outside the sandbox: " + history && noCodex.text === limit + ": " + history, JSON.stringify([seenSlow, noCodex]))
+		assert("leak: the printed command, typed from a folder below, acts on this tree",
+			typed.status === 0 && typed.stdout.trim() === realpathSync(pkg), `exit ${typed.status}, ran in ${typed.stdout.trim()}, tree ${realpathSync(pkg)} ${typed.stderr.trim()}`)
 	}
 	// THE LEAK ROW (`FINDINGS.md#leak-check`). A synthetic word through CLAUDE_COMM_PRIVATE_WORDS - the real list never
 	// enters a fixture. Hooks installed for the arm and REMOVED after it, so no later arm's commit runs them. One variable
