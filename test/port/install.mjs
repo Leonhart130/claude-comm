@@ -9,8 +9,12 @@ import { mkdirSync, copyFileSync, readdirSync, readFileSync, writeFileSync, syml
 import { join, dirname } from "node:path"
 import { execFileSync, spawnSync } from "node:child_process"
 import { PKG, S, link, DIR, put, jsonFault, thrown, any, PAST, CONFIG, AGENTS, snapshot, clip } from "./core.mjs"
-import { printOf as hookPrintOf, pinFault } from "../../hook/build.mjs"
+import { pathToFileURL } from "node:url"
+import { held, ORACLE } from "./oracle.mjs"
 import { textsOf } from "../../toolbox/install-texts.mjs"
+
+const origin = held().root
+const { printOf: hookPrintOf } = await import(pathToFileURL(join(origin, "hook", "build.mjs")).href)
 
 // ── the kit ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 const NOTE = (label, print, body) => `## ${label} — bus print \`${print}\` — 2026-05-28\n\n${body}\n\n`
@@ -20,9 +24,9 @@ export function putKit(H) {
 	const kit = join(H, "kit")
 	mkdirSync(join(kit, "bin"), { recursive: true })
 	mkdirSync(join(kit, "hook", "src"), { recursive: true })
-	copyFileSync(join(PKG, "install.mjs"), join(kit, "install.mjs"))
-	for (const f of readdirSync(join(PKG, "bin"))) if (f.endsWith(".mjs")) copyFileSync(join(PKG, "bin", f), join(kit, "bin", f))
-	for (const f of HOOK_FILES) copyFileSync(join(PKG, "hook", f), join(kit, "hook", f))
+	copyFileSync(join(origin, "install.mjs"), join(kit, "install.mjs"))
+	for (const f of readdirSync(join(origin, "bin"))) if (f.endsWith(".mjs")) copyFileSync(join(origin, "bin", f), join(kit, "bin", f))
+	for (const f of HOOK_FILES) copyFileSync(join(origin, "hook", f), join(kit, "hook", f))
 	writeFileSync(join(kit, "CHANGELOG.md"), CHANGELOG)
 	// a node and nothing else beside it on PATH
 	mkdirSync(join(H, "nbin"), { recursive: true })
@@ -34,7 +38,7 @@ const NODE = ["/bin/sh", "-c", 'exec node "${TOOLBOX_BIN%/bin}/install.mjs" "$@"
 const INSTALL = (...args) => ({ args })
 const CHECK = INSTALL("--check")
 /** A step that only prints, on both sides: what a scenario is named for is then in what Node printed. */
-const SH = (wrap) => ({ args: [], wrap })
+const SH = (observe) => ({ observe })
 const SHOW = (...files) => SH(`cat ${files.join(" ")}`)
 
 // ── what a step does between two runs ────────────────────────────────────────────────────────────────────────────────
@@ -278,8 +282,8 @@ const RETIRED_NAMES = ["ledger.mjs", "restart-signal.mjs", "restart.mjs", "hando
 let old
 function oldBytes() {
 	if (old !== undefined) return old
-	const out = spawnSync("git", ["-C", PKG, "log", "--all", "--format=%H", "-n", "40", "--diff-filter=AM", "--", "bin/pair.mjs"], { encoding: "utf8" })
-	const listed = textsOf(readFileSync(join(PKG, "install.mjs"), "utf8"))["src/install/texts/retired.txt"] ?? ""
+	const out = spawnSync("git", ["-C", PKG, "log", ORACLE, "--format=%H", "-n", "40", "--diff-filter=AM", "--", "bin/pair.mjs"], { encoding: "utf8" })
+	const listed = textsOf(readFileSync(join(origin, "install.mjs"), "utf8"))["src/install/texts/retired.txt"] ?? ""
 	for (const rev of String(out.stdout).split("\n").filter(Boolean)) {
 		const blob = spawnSync("git", ["-C", PKG, "show", `${rev}:bin/pair.mjs`])
 		if (blob.status === 0 && listed.includes(sha16(blob.stdout))) return (old = blob.stdout)
@@ -299,7 +303,7 @@ const retiredScenarios = [
 
 // ── the program in front of the tool-call hook ───────────────────────────────────────────────────────────────────────
 const TARGET = "hook/target/x86_64-unknown-linux-gnu/release/comm-hook"
-const PRINT = hookPrintOf(join(PKG, "hook"))
+const PRINT = hookPrintOf(join(origin, "hook"))
 const program = (body) => ({ mode: 0o755, body: `#!/bin/sh\n${body}\n` })
 const built = (p) => (H, D, kit) => { mkdirSync(dirname(join(kit, TARGET)), { recursive: true }); writeFileSync(join(kit, TARGET), p.body, { mode: p.mode }) }
 const GOOD = program(`[ "$1" = --print ] && echo ${PRINT}`), WRONG = program("echo 0000000000000000"), SLOW = program("sleep 5"), FAILS = program(`echo ${PRINT}; exit 1`)
@@ -332,7 +336,7 @@ const STUBS = "app/.claude/comm-hook.mjs", SETTINGS = "app/.claude/settings.json
 const NAMED_LIKE = { type: "command", command: 'node "$CLAUDE_PROJECT_DIR/.claude/comm-hook.mjs" stopped' }
 const newer = { do: (D, { H }) => { const p = join(H, "kit", "CHANGELOG.md"); writeFileSync(p, readFileSync(p, "utf8").replace("## t.1", () => `${NOTE("t.2", "000000000000", "- later")}## t.1`)) } }
 /** The Nth rename of the run that follows fails: the temporary file is written, and does not take the file's place. */
-const FAILS_AT = (n) => SH(`strace -f -qq -o /dev/null -e trace=rename,renameat,renameat2 -e inject=rename,renameat,renameat2:error=EPERM:when=${n} "$@"`)
+const FAILS_AT = (n) => ({ args: [], wrap: `strace -f -qq -o /dev/null -e trace=rename,renameat,renameat2 -e inject=rename,renameat,renameat2:error=EPERM:when=${n} "$@"` })
 const branchScenarios = [
 	I("a person's hooks beside ours under SessionStart and PostToolUseFailure", { files: settings({ hooks: { SessionStart: [{ hooks: [MINE] }], PostToolUseFailure: [{ matcher: "x", hooks: [MINE] }] } }), shows: [/echo mine/], steps: [INSTALL(), CHECK, SHOW(SETTINGS)] }),
 	I("a person's status line in the project is kept where the project asks for none", { files: settings({ statusLine: STATUS }), shows: [/my-status/], steps: [INSTALL(), CHECK, SHOW(SETTINGS)] }),
@@ -399,14 +403,14 @@ function mixed(rnd) {
 }
 
 // ── the long texts, and the stand-in host ────────────────────────────────────────────────────────────────────────────
-const generator = (from) => spawnSync(process.execPath, [join(PKG, "toolbox", "install-texts.mjs"), "--check", ...(from ? ["--from", from] : [])], { encoding: "utf8" })
+const generator = (from) => spawnSync(process.execPath, [join(PKG, "toolbox", "install-texts.mjs"), "--check", ...(from ? ["--from", from] : process.argv.includes("--on-purpose") ? ["--on-purpose"] : [])], { encoding: "utf8" })
 const texts = {
 	name: "the long texts of the program are install.mjs's own bytes",
 	play(bin, k) {
 		const faults = [], same = generator()
 		if (same.status !== 0) faults.push(`install-texts.mjs --check: exit ${same.status} ${same.stdout}${same.stderr}`)
 		// its control: one byte of the notice moved in a copy of install.mjs
-		const moved = join(k.T, "install.mjs"), src = readFileSync(join(PKG, "install.mjs"), "utf8")
+		const moved = join(k.T, "install.mjs"), src = readFileSync(join(origin, "install.mjs"), "utf8")
 		writeFileSync(moved, src.replace("by hand to see what it does", "by hand to see what It does"))
 		if (generator(moved).status !== 1) faults.push("install-texts.mjs --check is green on a copy of install.mjs with a text moved")
 		// and what the binary writes is that stub
@@ -474,7 +478,7 @@ const otherSource = {
 		}
 		const shim = (stands) => (k) => writeFileSync(join(k.H, "kit", "install.mjs"), `#!/usr/bin/env node\n// toolbox-stands-for: ${stands}\n// a shim\n`)
 		fresh(k); accepted(k, faults, "before the shim", bin, [])
-		shim(sha(join(PKG, "install.mjs")))(k)
+		shim(sha(join(origin, "install.mjs")))(k)
 		accepted(k, faults, "a shim with the right line", bin, ["--check"]); accepted(k, faults, "a shim with the right line", bin, [])
 		shim("0".repeat(64))(k)
 		refused(k, faults, "a shim with a wrong line", bin, ["--check"], words)
@@ -528,11 +532,11 @@ const asWritten = (v) => `${JSON.stringify(v, null, 2)}\n`
 const standin = [
 	I("an agent of another program gets that host's files and none of the first's", {
 		config: STANDIN_CONFIG, files: { "web/.gizmo/hooks.json": { mine: [1], onStop: "x" }, "web/.prettierrc": "{}" },
-		steps: [INSTALL(), CHECK, { args: ["-c"], probe: undefined, args: ["--check"], wrap: 'cd web && ls -A . .gizmo && cat .gizmo/hooks.json .gizmo/guide.md .gizmo/run .prettierignore; test ! -e .claude && echo no-claude' }],
+		steps: [INSTALL(), CHECK, SH('cd web && ls -A . .gizmo && cat .gizmo/hooks.json .gizmo/guide.md .gizmo/run .prettierignore; test ! -e .claude && echo no-claude')],
 	}),
 	I("two hosts in one folder: each its own files, no agent armed twice", {
 		config: { leader: "leader", agents: { leader: ".", app: "app", web: "app" }, program: { web: "codex" } },
-		steps: [INSTALL(), CHECK, { args: [], wrap: 'cd app && ls -A . .gizmo .claude && cat .gizmo/guide.md && grep -c comm-hook.mjs .claude/settings.json' }],
+		steps: [INSTALL(), CHECK, SH('cd app && ls -A . .gizmo .claude && cat .gizmo/guide.md && grep -c comm-hook.mjs .claude/settings.json')],
 	}),
 	I("a relay at arms no agent of the other program on every tool", {
 		config: conf({ program: { app: "codex", web: "codex" }, relay: { "*": { at: 1000 } } }),
@@ -565,7 +569,7 @@ standin[4].says = [[/installed at/], [/^4\nlink-left/], [/claude-comm-drift: \["
 export const tool = {
 	word: "install", script: "../install.mjs", bare: true, scenarios, mixed, standin,
 	nodeLine: (args) => [...NODE, ...args],
-	sources: [], copies: (D) => [{ file: "install.mjs", path: join(dirname(D), "home", "kit", "install.mjs"), text: readFileSync(join(PKG, "install.mjs"), "utf8") }],
+	sources: [], copies: (D) => [{ file: "install.mjs", path: join(dirname(D), "home", "kit", "install.mjs"), text: readFileSync(join(origin, "install.mjs"), "utf8") }],
 	covered: "install.mjs", coverControl: "the code to install changes while it runs", world: part === 1 ? "--check before any install" : undefined,
 	smooth: (t) => t.replace(/\.tmp-[0-9a-f]{8}\b/g, ".tmp-<R>"),
 	// in the first part alone: parts run side by side

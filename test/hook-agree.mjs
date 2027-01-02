@@ -8,7 +8,8 @@
  *   ... --bin <path>                                  another binary: its print is then not compared
  *   node test/hook-agree.mjs --mutants <file.json>    builds each mutant of hook/ and says whether its case reddens (compiles)
  *
- * The Node side is the REAL stub, written by the real install.mjs into a throwaway project; its wake.mjs is a stand-in that
+ * The Node side is the REAL stub, written by the real install.mjs (the tree's; once a Node file of the tree is a shim or calls
+ * the program, that of the port judge's commit: test/port/oracle.mjs) into a throwaway project; its wake.mjs is a stand-in that
  * notes its call, so no bell leaves. The binary's side has a `node` first on PATH that notes its arguments and its stdin.
  * Both start from the same bytes at the same path (built, run, removed, built again), with an environment built, not inherited.
  * A201 (test/attack.mjs) plays the table. Exit 0: no fault. 1: faults. 2: nothing was compared.
@@ -20,6 +21,7 @@ import { createHash } from "node:crypto"
 import { tmpdir } from "node:os"
 import { fileURLToPath } from "node:url"
 import { HERE as HOOK, binaryIn, printOf, sourcesOf, build } from "../hook/build.mjs"
+import { nodeRoot, Refused } from "./port/oracle.mjs"
 
 const PKG = dirname(dirname(fileURLToPath(import.meta.url)))
 const DONE = 97   // the one exit the hook's line reads as "nothing left to do" (hook/src/main.rs): wanted of every silence and every handover
@@ -209,6 +211,8 @@ const NOTES_ITS_CALL = 'printf \'%s\\n\' "$@" > "$HOOK_AGREE_NOTES/args"\ncat > 
 
 /** One throwaway folder: an installed project to copy, the binary side's fake node, and the two control binaries. */
 function kit() {
+	// before a folder is made: a refusal leaves none behind
+	const node = nodeRoot(PKG)
 	const T = realpathSync(mkdtempSync(join(tmpdir(), "comm-hook-agree-")))
 	const tpl = join(T, "tpl"), D = join(T, "p"), fake = join(T, "fake"), block = join(T, "block"), notes = join(T, "notes")
 	const bare = join(T, "fake-bare"), broken = join(T, "fake-broken")
@@ -223,7 +227,7 @@ function kit() {
 	const base = { HOME: join(T, "home"), TZ: "UTC" }
 	writeFileSync(join(tpl, ".comm", "config.json"), JSON.stringify(plain(tpl, 0).config))
 	const path = (...first) => [...first, block, dirname(process.execPath), "/usr/bin", "/bin"].join(delimiter)
-	execFileSync(process.execPath, [join(PKG, "install.mjs"), tpl], { env: { ...base, PATH: path() }, stdio: "pipe" })
+	execFileSync(process.execPath, [join(node, "install.mjs"), tpl], { env: { ...base, PATH: path() }, stdio: "pipe" })
 	writeFileSync(join(tpl, ".comm", "bin", "wake.mjs"),
 		'import { appendFileSync } from "node:fs"\nappendFileSync(new URL("../../wake-calls", import.meta.url), process.argv.slice(2).join(" ") + "\\n")\n')
 	const found = spawnSync("sh", ["-c", "command -v kitten"], { env: { PATH: path() }, encoding: "utf8" }).stdout.trim()
@@ -452,6 +456,8 @@ let isEntry = false
 if (process.argv[1]) try { isEntry = realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url)) } catch {}
 if (isEntry) {
 	const argv = process.argv.slice(2), opt = (name) => { const i = argv.indexOf(name); return i < 0 ? undefined : argv[i + 1] }
+	try { if (nodeRoot(PKG) !== PKG) console.log("· the Node stub is written by the judge's commit: the tree's Node files are a way to the program") }
+	catch (e) { if (!(e instanceof Refused)) throw e; console.log(e.message); process.exit(2) }
 	if (argv.includes("--mutants")) {
 		let survived = 0
 		for (const m of playMutants(JSON.parse(readFileSync(opt("--mutants"), "utf8")))) {
