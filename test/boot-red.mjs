@@ -48,6 +48,17 @@ function writeProveRed(root, rec) {
  * semantics; it is labelled informational rather than dressed up as a gate.
  */
 export function proveRed(tool) {
+	if (!tool.parts) return runProof(tool)
+	try { return runProof(tool) } catch (e) {
+		const why = String(e.message || e).replace(/^proof parts: /, "").replace(/[\r\n]+/g, " ")
+		console.error("proof parts: " + why)
+		process.exit(1)
+	}
+}
+
+function runProof(tool) {
+	// Local to this call. A future hand-written ✗ must survive even a kill before failed++.
+	let console = globalThis.console
 	// A name the tool stopped passing would be `undefined` here and turn a control red, or green, for no reason of its own.
 	const gone = ("opt SELF SELFFILE PROVE_RED_FILE PROVE_RED_REAL_ARMS PROVE_RED_WORLD armWanted proveRedLaunch realSuiteWorld refusalText " +
 		"hashOf detectorPrint pendingStart newestRelease age sha OK UNKNOWN WARN RED GATE_BACKSTOP_MS").split(" ").filter((n) => tool[n] === undefined)
@@ -264,7 +275,7 @@ export function proveRed(tool) {
 	const rowOf = (res, label) => res.rows.find((x) => x.label === label) || { level: -1, text: "" }
 	const LV = { "-1": "absent", 0: "ok", 1: "unknown", 2: "warn", 3: "RED" }
 
-	let failed = 0, observe = null, accumulated = 0
+	let failed = 0, observe = null, accumulated = 0, proofAt = startedAt, history = ""
 	// `--only <substring>` — RUN ONE PART OF THE CONTROL WHEN THE WHOLE WILL NOT RUN.
 	//
 	// Added 2026-09-05 after this control was KILLED TWICE by the kernel's out-of-memory
@@ -292,9 +303,10 @@ export function proveRed(tool) {
 	const wanted = (name) => armWanted(ONLY, name)
 	const assert = (name, pass, detail) => {
 		if (!selected(name)) return
-		observe?.(name, pass)
+		const line = `  ${pass ? "✓" : "✗"} ${name.padEnd(34)} ${detail}`
+		observe?.(name, pass, line)
 		if (!pass) failed++
-		console.log(`  ${pass ? "✓" : "✗"} ${name.padEnd(34)} ${detail}`)
+		globalThis.console.log(line)
 	}
 	const arm = (name, label, want, apply, revert, fast = true) => {
 		if (!selected(name)) return
@@ -303,9 +315,10 @@ export function proveRed(tool) {
 		const after = level(run(fast), label)
 		revert()
 		const pass = before < want && after === want
-		observe?.(name, pass)
+		const line = `  ${pass ? "✓" : "✗"} ${name.padEnd(34)} control=${LV[before]} -> armed=${LV[after]} (want ${LV[want]})`
+		observe?.(name, pass, line)
 		if (!pass) failed++
-		console.log(`  ${pass ? "✓" : "✗"} ${name.padEnd(34)} control=${LV[before]} -> armed=${LV[after]} (want ${LV[want]})`)
+		globalThis.console.log(line)
 	}
 
 	const swap = (p, fn) => {
@@ -347,7 +360,7 @@ export function proveRed(tool) {
 	// `["failed:A126"]` and nothing more, and could not be triaged. Each real run asks the gate row for the suite's whole
 	// output (PROVE_RED_SUITE_OUT); when the level is not the one its arm wants, that output is copied beside this
 	// control's record (`.boot-prove-red.<run>.out`, ignored) and the arm's report names the file. Earlier copies are
-	// removed before the runs, so a file there is always the last run's. Armed on the stub just below.
+	// removed before ordinary runs. Resumed runs retain a separate file per failure in the receipt directory.
 	const suiteRun = (root, name) => {
 		const out = join(tmp, `suite-${name}.out`)
 		rmSync(out, { force: true })
@@ -368,8 +381,8 @@ export function proveRed(tool) {
 	}
 	function playReal(part = null) {
 		if (!part && !wanted(NOTE_CAP) && !wanted(R1_INPUT)) return
-		const evidence = (name) => join(SELF, `.boot-prove-red.${name}.out`)
-		for (const name of ["control", "note-cap", "anchor"]) if (!part || (part === "note" ? "note-cap" : part) === name) rmSync(evidence(name), { force: true })
+		const evidence = (name) => checkpoint ? join(checkpoint, `suite-${name}-${randomUUID()}.out`) : join(SELF, `.boot-prove-red.${name}.out`)
+		if (!checkpoint) for (const name of ["control", "note-cap", "anchor"]) rmSync(evidence(name), { force: true })
 		const realGate = (name, wants) => { const r = suiteRun(pkgReal, name); r.kept = keepIf(r, wants(r), evidence(name)); return r }
 		if (!part || part === "control") realControl = realGate("control", (r) => r.level === OK)
 		// The bus defect is restored in the FIXTURE while the gate stays byte-identical,
@@ -3546,26 +3559,38 @@ export function proveRed(tool) {
 		const result = runParts({ dir, names, real,
 			measure, first,
 			safe: () => registryVerdict()[0],
-			play(part, report) {
+			play(part, report, record) {
 				observe = report
+				const capture = method => (...args) => {
+					const line = args.join(" ")
+					const mark = line.match(/^\s*✗\s*(.*)/)
+					if (mark) record(mark[1] || part, line)
+					globalThis.console[method](...args)
+				}
+				console = { ...globalThis.console, log: capture("log"), error: capture("error") }
 				if (part === "stub") {
 					playStub()
 					// The quick half of R1 must be true before this part can be saved.
-					if (fastAfter !== WARN) console.log("R1: --fast did not warn after the anchor changed")
-					return fastAfter === WARN
+					if (fastAfter !== WARN) console.log("✗ R1: --fast did not warn after the anchor changed")
+					return fastAfter === WARN && !failed
 				}
 				if (part === "control") {
 					playReal(part)
-					console.log("real control " + verdictOf(realControl))
-					return realControl.level === OK
+					const line = "real control " + verdictOf(realControl)
+					if (realControl.level !== OK) record("real control", line)
+					console.log(line)
+					return realControl.level === OK && !failed
 				}
 				// Entry here requires a validated control and stub, including the --fast half.
 				realControl = { level: OK }
 				playReal(part)
 				if (part === "anchor") judgeAnchor(WARN)
-				return true
+				return !failed
 			},
 		})
+		console = globalThis.console
+		history = result.history
+		proofAt = result.at ?? startedAt
 		ran = result.ran
 		accumulated = result.seconds
 		if (!result.ok && !failed) failed++
@@ -3584,7 +3609,7 @@ export function proveRed(tool) {
 	let recorded = null
 	if (!ONLY) {
 		try {
-			writeProveRed(SELF, { v: 1, at: startedAt, end: new Date().toISOString(), secs, verdict: failed ? "red" : "green", failed, ran, head: provenHead, release: provenRelease,
+			writeProveRed(SELF, { v: 1, at: proofAt, end: new Date().toISOString(), secs, verdict: failed ? "red" : "green", failed, ran, head: provenHead, release: provenRelease,
 				detector: provenDetector, dirty: provenDirty })
 			recorded = true
 		} catch (e) { recorded = (e && e.code) || String(e) }
@@ -3595,6 +3620,7 @@ export function proveRed(tool) {
 		: "✓ every gating boot row demonstrated able to go red"}`)
 	console.log(`  ${secs} s (${age(secs * 1000)}) - ${recorded === true ? `recorded in ${join(SELF, PROVE_RED_FILE)}, which the gate row prints`
 		: recorded === null ? "NOT recorded: a filtered run is not a control" : `✗ NOT RECORDED (${recorded}): the gate row goes on printing the previous one`}\n`)
+	if (history) console.log(history)
 	process.exit(failed || nothingRan || (recorded !== true && recorded !== null) ? 1 : 0)
 }
 
@@ -3644,7 +3670,7 @@ export function proofParts() {
 			execFileSync("/bin/sh", ["-c", 'command -v "$1"', "sh", name], { encoding: "utf8", stdio: ["ignore","pipe","pipe"] }).trim()),
 			...["bin/boot.mjs","test/boot-red.mjs","test/attack.mjs","hook/build.mjs"].map(p => join(root,p)),
 			...["release.sh","inner.sh","release-lib.sh"].map(p => join(drivers,p)),
-			...["when-free.sh","guarded.sh","tmp-room.sh"].map(p => join(queue,p))]
+			join(queue,"tmp-room.sh")]
 		return { head, root, tools: paths.map(p => [realpathSync(p), file(p)]) }
 	}
 
@@ -3675,12 +3701,39 @@ export function proofParts() {
 			["stub", names.filter(n => !real.includes(n))], ["control", []],
 			["note", [real[0]]], ["anchor", [real[1]]],
 		]
-		let control = "", complete = 0, seconds = 0
+		let control = "", complete = 0, seconds = 0, oldest = Infinity
+		// One permanent file per occurrence, written before printing the line.
+		const prefix = "red-" + id + "-"
+		function remember(part, name, line) {
+			const data = { part, name, at: new Date().toISOString(), head: key.head, key, line }
+			const path = join(dir, prefix + randomUUID() + ".json")
+			writeFileSync(path, JSON.stringify({ data, check: digest(data) }) + "\n", { flag: "wx", mode: 0o600, flush: true })
+			red.push(name)
+		}
+		function past() {
+			let clear = true
+			const all = []
+			for (const f of readdirSync(dir).sort()) {
+				if (!f.startsWith(prefix) || !f.endsWith(".json")) continue
+				const path = join(dir, f), why = path + ".why"
+				need(lstatSync(path).isFile(), "invalid red " + path)
+				let entry
+				try { entry = JSON.parse(readFileSync(path, "utf8")) } catch { need(false, "unreadable red " + path) }
+				const { data, check } = entry ?? {}
+				need(data && check === digest(data) && digest(data.key) === id && data.head === key.head, "invalid red " + path)
+				const st = lstatSync(why, { throwIfNoEntry: false })
+				const firstLine = st?.isFile() && readFileSync(why, "utf8").split(/[\r\n]/, 1)[0].trim()
+				if (!firstLine) clear = false
+				all.push(`${data.part} / ${data.name} at ${data.at} — ${firstLine || "explain in " + why}`)
+			}
+			return { clear, history: `proof history: ${clear ? "clear" : "pending"} on ${key.head} — ${all.join(" | ") || "none"}`.replace(/[\r\n]+/g, " ") }
+		}
 		function read(path, part, expected, parent) {
 			try {
 				if (!lstatSync(path).isFile()) return null
 				const { data, check } = JSON.parse(readFileSync(path, "utf8"))
-				if (check !== digest(data) || data.v !== 1 || digest(data.key) !== id || data.part !== part ||
+				if (check !== digest(data) || data.v !== 2 || digest(data.key) !== id || data.part !== part ||
+					!Number.isSafeInteger(data.start) || data.start <= 0 || data.start > Date.now() ||
 					data.parent !== parent || !/^[a-f0-9-]{36}$/.test(data.run) || data.ok !== true ||
 					!Number.isSafeInteger(data.seconds) || data.seconds < 0 || !Array.isArray(data.rows) || data.rows.length !== expected.length ||
 					!data.rows.every((row, i) => Array.isArray(row) && row.length === 2 && row[0] === expected[i] && row[1] === true)) return null
@@ -3694,19 +3747,20 @@ export function proofParts() {
 				let data = read(path, part, expected, parent)
 				if (!data) {
 					const start = Date.now(), seen = new Map()
-					const passed = play(part, (name, pass) => {
+					const record = (name, line) => remember(part, name, line)
+					const passed = play(part, (name, pass, line) => {
+						if (!pass) record(name, line ?? "✗ " + name)
 						need(expected.includes(name) && !seen.has(name), "unexpected or duplicate " + name)
 						seen.set(name, !!pass)
 						done.set(name, !!pass)
-						if (!pass) red.push(name)
-					})
+					}, record)
 					if (passed !== true || red.length || seen.size !== expected.length) {
-						if (passed !== true) red.push(part)
+						if (!red.length) record(part, passed !== true ? "✗ " + part + " failed" : "✗ missing: " + expected.filter(n => !seen.has(n)).join(" | "))
 						break
 					}
 					need(safe(), "registry changed")
 					fixed()
-					data = { v: 1, key, part, parent, run: randomUUID(), ok: true, rows: expected.map(n => [n, true]), seconds: Math.ceil((Date.now()-start)/1000) }
+					data = { v: 2, key, part, start, parent, run: randomUUID(), ok: true, rows: expected.map(n => [n, true]), seconds: Math.ceil((Date.now()-start)/1000) }
 					const tmp = path + "." + data.run
 					try {
 						writeFileSync(tmp, JSON.stringify({ data, check: digest(data) }) + "\n", { flag: "wx", mode: 0o600 })
@@ -3719,17 +3773,21 @@ export function proofParts() {
 					for (const [n] of data.rows) { done.set(n, true); log("  ✓ " + n + " (receipt)") }
 				}
 				if (part === "control") control = data.run
+				oldest = Math.min(oldest, data.start)
 				seconds += data.seconds
 				receipts.push(() => read(path, part, expected, parent)?.run === data.run)
 				complete++
 			}
 			fixed()
-			need(safe() && receipts.every(f => f()), "final check failed")
+			need(safe(), "registry changed")
+			need(receipts.every(f => f()), "final receipt check failed")
 		} finally {
 			const missing = names.filter(n => !done.has(n))
 			log(`${done.size}/${names.length} controls, ${complete}/${plan.length} parts; missing: ${missing.join(" | ") || "none"}; red: ${red.join(" | ") || "none"}`)
 		}
-		return { ok: complete === plan.length && done.size === names.length && !red.length, ran: done.size, seconds }
+		const { clear, history } = past()
+		return { ok: complete === plan.length && done.size === names.length && !red.length && clear, ran: done.size, seconds,
+			at: complete ? new Date(oldest).toISOString() : null, history }
 	}
 	return { identity, inventory, runParts }
 }
