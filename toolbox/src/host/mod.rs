@@ -121,7 +121,8 @@ pub struct Found {
     pub mute: bool,
     /// when it started, in ms
     pub started: Option<f64>,
-    pub turn: Turn,
+    /// its turn, read when asked: for a session of the project alone, never for every process of the machine
+    pub turn: Box<dyn FnOnce() -> Turn>,
 }
 
 pub trait Host: Sync {

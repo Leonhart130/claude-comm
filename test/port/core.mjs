@@ -74,6 +74,16 @@ function traceOf(dir, entry) {
 //   - V8 13.6 reads the class of a later alternative under a modifier with the outer flags: regex.mjs, leak-check.mjs
 //   - a search past the bound of steps (toolbox/src/regex.rs) says the rule and the place, exit 2: leak-check.mjs
 export const NAMED = []
+// A NAMED DIFFERENCE of a scenario (`named: { like, from, to }`): the program, run on the scenario, is held to what Node
+// does for the scenario `like`. With `from` and `to`, Node cannot take the name `to`: `like` runs the same commands on the
+// ordinary name `from`, that name written as the other, and Node is also run on the scenario itself for its `shows` and
+// its `holds`. Without them Node would wait for ever on the scenario: it is not run on it.
+function renamed(run, from, to) {
+	// a column padded to the name keeps its width
+	const write = (t) => t.replace(new RegExp(`${from}( *)`, "g"), (m, gap) => gap.length >= 6 ? to.padEnd(from.length + gap.length) : to + gap)
+	const all = (list) => list.map((p) => ({ ...p, name: write(p.name), body: write(p.body) }))
+	return { ...run, out: all(run.out), files: all(run.files) }
+}
 /** A failure nobody catches (init, `comm <a name every object answers to> -x`, a folder that is gone): Node prints its
  *  stack, the program one line: the error's own, without its `Error: `. */
 export const STACK = /\n {4}at /
@@ -172,7 +182,14 @@ function looseSession(D, cwd, env) {
 	for (let i = 0; i < 2000 && !readFileSync(`/proc/${pid}/cmdline`, "utf8").startsWith(shell); i++) spawnSync("/bin/sleep", ["0.005"])
 	return { pid, stdin: { destroy() {} }, kill: () => { try { process.kill(pid, "SIGKILL") } catch {} } }
 }
-/** `{ in: folder, argv, argv0, env, record, loose }`: a dash that waits on its stdin, so nothing to kill but itself. */
+/** A copy of the shell under a name and a mode of its own: the system names a process by its file, and shuts the /proc
+ *  entries of one whose file cannot be read. */
+function shellAs(D, name, mode = 0o755) {
+	const p = join(dirname(D), name)
+	if (!existsSync(p)) { copyFileSync("/bin/sh", p); chmodSync(p, mode) }
+	return p
+}
+/** `{ in: folder, argv, argv0, env, record, loose, program, mode }`: a dash that waits on its stdin, so nothing to kill but itself. */
 export function startSessions(D, H, list = [], env) {
 	return list.map((s) => {
 		const e = { ...env, ...(s.env ?? {}) }
@@ -182,7 +199,8 @@ export function startSessions(D, H, list = [], env) {
 			s.record?.(H, child.pid, tickOf(child.pid))
 			return child
 		}
-		const child = spawn("/bin/sh", ["-c", "read x", ...(s.argv ?? [])], { argv0: s.argv0 ?? "claude", cwd: join(D, s.in ?? "."), env: e, stdio: ["pipe", "ignore", "ignore"] })
+		const program = s.program === undefined ? "/bin/sh" : shellAs(D, s.program, s.mode)
+		const child = spawn(program, ["-c", "read x", ...(s.argv ?? [])], { argv0: s.argv0 ?? "claude", cwd: join(D, s.in ?? "."), env: e, stdio: ["pipe", "ignore", "ignore"] })
 		if (!child.pid) throw new Error("a stand-in session did not start")
 		child.on("error", () => {})
 		s.record?.(H, child.pid, tickOf(child.pid))
@@ -289,10 +307,13 @@ function changed(as, before, after) {
 
 /** The verbs that only read: both programs run one after the other on the SAME project, nothing replaced. */
 const READS = new Set(["who", "sent", "log", "inbox", "whoami"])
-const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+export const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 const minuteNow = () => Math.floor(Date.now() / 60_000)
 /** The ages a text prints ("IDLE 12 min", "3 h ago"): counted from a stamp, so they turn at that stamp's own second. */
-const ages = (t) => String(t.match(/IDLE \d+ min|\d+ (?:min|h) ago/g))
+const AGE = /IDLE \d+ min|\d+ (?:min|h) ago|just now/g
+const ages = (t) => String(t.match(AGE))
+/** A run is played again for an age alone: never unless its exits, and its answers without their ages, are the other's. */
+const ageless = (t) => t.replace(AGE, "<AGE>")
 /** Which commands only read, where a tool says nothing of its own (`reads`): the verbs of the bus. */
 const readsOnly = (args) => READS.has(args[0])
 
@@ -378,6 +399,7 @@ export function play(k, sc, side) {
 		const picture = (b) => existsSync(b.at) ? snapshot(b.at) : []
 		const given = beside.map(picture)
 		const out = [], twin = []
+		let replays = 0
 		for (const [i, step] of (sc.steps ?? []).entries()) {
 			const s = Array.isArray(step) ? { args: step } : step
 			// `other`: the command line and environment of the other side, for a step that has one read what the other wrote
@@ -407,15 +429,16 @@ export function play(k, sc, side) {
 				if (own(a, a.stdout) !== own(b, b.stdout)) faults.push(`${label} stdout, on the same project: ${differ(own(a, a.stdout), own(b, b.stdout))}`)
 				const err = STACK.test(a.stderr) ? thrown(a.stderr) : own(a, a.stderr)
 				if (err !== own(b, b.stderr)) faults.push(`${label} stderr, on the same project: ${differ(err, own(b, b.stderr))}`)
-				return { faults, turned: minute !== minuteNow() || ages(a.stdout) !== ages(b.stdout) }
+				const same = [[a.status, b.status], [own(a, a.stdout), own(b, b.stdout)], [err, own(b, b.stderr)]].every(([x, y]) => ageless(x) === ageless(y))
+				return { faults, turned: before === between && between === after && same && (minute !== minuteNow() || ages(a.stdout) !== ages(b.stdout)) }
 			}
 			let p = pair()
-			if (p.faults.length && p.turned) p = pair()   // played once more, never smoothed
+			if (p.faults.length && p.turned) { p = pair(); replays++ }   // played once more, never smoothed
 			twin.push(...p.faults)
 		}
 		const files = [...snapshot(D), ...beside.flatMap((b, i) => changed(`~${b.rel}`, given[i], picture(b)))]
 		const unproven = (sc.steps ?? []).filter((s) => s.unproven === "killed").length
-		return { out, twin, mute, unproven, files, pids, ticks, t0, t1: Date.now(), tz: env.TZ }
+		return { out, twin, mute, unproven, replays, files, pids, ticks, t0, t1: Date.now(), tz: env.TZ }
 	} finally { stop(children); process.umask(umask) }
 }
 
@@ -511,7 +534,8 @@ export const probes = (list) => list.some((sc) => (sc.steps ?? []).some((s) => s
 /** What a scenario is named for, read in what Node printed: two programs that agree on another refusal prove nothing. */
 function unshown(sc, node) {
 	const said = node.out.filter((p) => p.kind !== "exit").map((p) => Buffer.from(p.body, "latin1").toString("utf8")).join("\n")
-	return (sc.shows ?? []).filter((re) => !re.test(said)).map((re) => `it does not show what it is named for: ${re} is not in what Node printed`)
+	const failed = sc.exit0 ? node.out.filter((p) => p.kind === "exit" && p.body !== "0").map((p) => `it does not reach what it is named for: ${p.name} is ${p.body}, 0 wanted`) : []
+	return [...failed, ...(sc.holds?.(node) ?? []), ...(sc.shows ?? []).filter((re) => !re.test(said)).map((re) => `it does not show what it is named for: ${re} is not in what Node printed`)]
 }
 
 // ── a `.git` above the throwaway root ──────────────────────────────────────────────────────────────────────────────
@@ -546,26 +570,47 @@ export const saidWorld = (w) => `${w.pairs} pair(s) played again for a .git abov
 
 /** `tool`: what test/port/<tool>.mjs exports. `cover`: Node's side writes its coverage there; with none, one of our own, for
  *  what Node loaded. The rows carry `ids` and `world`, and each the files of the tree it loaded (`tree`), the command lines that left no
- *  trace of their own entry (`mute`) and the steps that say they cannot leave one (`unproven`). `at` supplies base, between and side for controls. */
+ *  trace of their own entry (`mute`) and the steps that say they cannot leave one (`unproven`). `at` supplies base, between, side and minuteTurn for controls. */
 export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin = testBuild(), at = {}) {
 	const k = kit(at.base), rows = [], seen = cover ?? covering([]), side = at.side ?? (() => nodeSide(tool))
 	rows.ids = []
 	rows.world = newWorld(at.between)
+	rows.replays = 0
 	try {
 		for (const sc of list) {
 			const both = () => {
-				const port = portSide(tool, bin, testbin), mine = side()
-				const node = play(k, sc, { ...mine, env: { ...mine.env, ...seen.env }, twin: port, reads: tool.reads, other: port })
+				const port = portSide(tool, bin, testbin), base = side()
+				const mine = { ...base, env: { ...base.env, ...seen.env }, other: port }
+				let node = play(k, sc.named?.like ?? sc, { ...mine, twin: sc.named ? undefined : port, reads: tool.reads })
 				const tree = seen.take(sc.name)
-				const theirs = play(k, sc, { ...port, other: mine })
-				return { node, port: theirs, tree, faults: [...node.mute, ...tree.map(loadedWords), ...compare(node, theirs, tool.smooth), ...unshown(sc, node)] }
+				let own = node
+				if (sc.named?.from) {
+					own = play(k, sc, mine)
+					tree.push(...seen.take(sc.name))
+					node = renamed(node, sc.named.from, sc.named.to)
+					node.mute.push(...own.mute)
+					node.unproven += own.unproven
+				}
+				const theirs = play(k, sc, { ...port, other: base })
+				rows.replays += node.replays + theirs.replays
+				const missing = unshown(sc, own)
+				return { node, port: theirs, tree, missing, faults: [...node.mute, ...tree.map(loadedWords), ...compare(node, theirs, tool.smooth), ...missing] }
 			}
 			const pair = () => {
-				let r = both()
-				// an age moves with the clock: such a pair is played once more, never smoothed
+				const r = both(), { node, port } = r
+				if (!r.faults.length || r.tree.length || node.mute.length || node.twin.length || r.missing.length) return r
+				// A minute turning is only a reason to look. Every part must agree without ages,
+				// including the files left in and beside the project. Never discard an id fault.
 				const said = (x) => ages(x.out.map((p) => p.body).join("\n"))
-				if (r.faults.length && !r.tree.length && !r.node.mute.length && (Math.floor(r.node.t0 / 60_000) !== Math.floor(r.port.t1 / 60_000) || said(r.node) !== said(r.port))) r = both()
-				return r
+				const turn = at.minuteTurn || Math.floor(node.t0 / 60_000) !== Math.floor(port.t1 / 60_000)
+				if (!turn && said(node) === said(port)) return r
+				if (alike(node, "Node").length || alike(port, "the program").length) return r
+				const answers = (x) => JSON.stringify(normalized(x, tool.smooth).map((p) => [
+					p.name, p.kind, ageless(x === node && p.kind === "stderr" && STACK.test(p.body) ? thrown(p.body) : p.body),
+				]))
+				if (answers(node) !== answers(port)) return r
+				rows.replays++
+				return both()
 			}
 			const { node, port, tree, faults, world } = judged(k.T, pair, rows.world)
 			rows.push({ name: sc.name, faults, world, tree, mute: node.mute, unproven: node.unproven, commands: node.out.length / 3, out: node.out })
@@ -701,8 +746,11 @@ export function playCoverage(tool, list = tool.scenarios) {
 	try {
 		for (const sc of list) {
 			const side = nodeSide(tool)
-			const { mute } = play(k, sc, { ...side, env: { ...side.env, ...cover.env } })
-			tree.push(...[...mute, ...cover.take(sc.name).map(loadedWords)].map((f) => `[${sc.name}] ${f}`))
+			// A named pipe has no writer. As in playScenarios, Node gets only its readable counterpart.
+			for (const sample of sc.named?.from ? [sc.named.like, sc] : [sc.named?.like ?? sc]) {
+				const { mute } = play(k, sample, { ...side, env: { ...side.env, ...cover.env } })
+				tree.push(...[...mute, ...cover.take(sc.name).map(loadedWords)].map((f) => `[${sc.name}] ${f}`))
+			}
 		}
 		const missed = cover.missed(), less = tool.coverControl ? cover.missed(tool.coverControl) : missed
 		const appeared = less.filter((b) => !missed.some((a) => a.at === b.at && a.text === b.text))
@@ -718,9 +766,10 @@ export function playControls(bin, tool) {
 			// both binaries are stood in for: the command line's, and the test build's, which answers a probe
 			const over = (name, real) => { const p = join(k.T, name); writeFileSync(p, `#!/bin/sh\nREAL='${real}'\n${c.body}\n`, { mode: 0o755 }); return p }
 			// `shows`: one more thing the scenario is said to be named for, to arm that assertion
-			const list = tool.scenarios.filter((s) => s.name === c.scenario).map((s) => c.shows ? { ...s, shows: [...(s.shows ?? []), c.shows] } : s)
-			const [row] = playScenarios(over("control", bin), tool, list, undefined, over("control-test", testBuild()))
-			return { ...c, ok: !!row?.faults.some((f) => c.red.test(f)), faults: row?.faults ?? [] }
+			const list = tool.scenarios.filter((s) => s.name === c.scenario).map((s) => c.shows ? { ...s, shows: [...(s.shows ?? []), c.shows] } : s).map((s) => c.exit0 ? { ...s, exit0: true } : s)
+			const rows = playScenarios(over("control", bin), tool, list, undefined, over("control-test", testBuild()), { minuteTurn: c.minuteTurn })
+			const [row] = rows
+			return { ...c, ok: !!row?.faults.some((f) => c.red.test(f)) && (!c.minuteTurn || (!rows.replays && row.faults.every((f) => f.startsWith("file ")))), faults: row?.faults ?? [] }
 		})
 	} finally { k.close() }
 }
@@ -754,18 +803,23 @@ export function playWorld(bin, tool) {
 }
 
 // ── a tool's own checks, each with its control: the same check on a program that does one thing wrong must find it ──
+// A check that waits on a clock has `start(bin, k)`, which returns what reads it, in place of `play`: started before the
+// scenarios and read after them, it costs the judge no time of its own.
 export function playCheck(bin, check) {
 	const k = kit()
-	try { return check.play(bin, k) } finally { k.close() }
+	try { return check.start ? check.start(bin, k)() : check.play(bin, k) } finally { k.close() }
 }
-export function playChecks(bin, tool) {
+export function startChecks(bin, tool) {
 	return (tool.checks ?? []).map((check) => {
-		const k = kit()
-		try {
-			const faults = playCheck(bin, check), p = join(k.T, "control")
-			writeFileSync(p, `#!/bin/sh\nREAL='${bin}'\n${check.control}\n`, { mode: 0o755 })
-			return { name: check.name, faults, armed: playCheck(p, check).length > 0 }
-		} finally { k.close() }
+		const one = (control) => {
+			const k = kit()
+			let program = bin
+			if (control) { program = join(k.T, "control"); writeFileSync(program, `#!/bin/sh\nREAL='${bin}'\n${check.control}\n`, { mode: 0o755 }) }
+			const read = check.start ? check.start(program, k) : () => check.play(program, k)
+			return () => { try { return read() } finally { k.close() } }
+		}
+		const real = one(false), control = one(true)
+		return () => ({ name: check.name, faults: real(), armed: control().length > 0 })
 	})
 }
 

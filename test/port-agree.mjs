@@ -32,7 +32,7 @@
 import { readFileSync, readdirSync, existsSync, realpathSync } from "node:fs"
 import { join } from "node:path"
 import { pathToFileURL, fileURLToPath } from "node:url"
-import { PKG, CRATE, binaryIn, printOf, build, playScenarios, proofControls, playCoverage, playControls, playWorld, saidWorld, playChecks, playPanic, coverOf, refusals, notRandom, playStandin, playMany, playMutants, sourceFaults, sourceControls, crate, unbuilt, probes } from "./port/core.mjs"
+import { PKG, CRATE, binaryIn, printOf, build, playScenarios, proofControls, playCoverage, playControls, playWorld, saidWorld, startChecks, playPanic, coverOf, refusals, notRandom, playStandin, playMany, playMutants, sourceFaults, sourceControls, crate, unbuilt, probes } from "./port/core.mjs"
 import { held, Refused, oracleControls, gateFaults, judgeFiles } from "./port/oracle.mjs"
 
 /** Every file of test/port/ that exports `tool`, in the order of their names. */
@@ -119,6 +119,7 @@ if (isEntry) {
 		const list = only ? tool.scenarios.filter((s) => s.name.includes(only)) : tool.scenarios
 		if (!list.length) continue
 		const cover = only ? undefined : coverOf(tool)
+		const checks = only ? [] : startChecks(bin, tool)
 		const rows = playScenarios(bin, tool, list, cover)
 		if (argv.includes("--say")) for (const row of rows) {
 			const words = (p) => Buffer.from(p.body, "latin1").toString("utf8")
@@ -129,13 +130,14 @@ if (isEntry) {
 		let differ = 0
 		for (const r of rows.filter((r) => r.faults.length)) { differ++; console.log(`✗ ${r.name}\n    ${r.faults.slice(0, 5).join("\n    ")}${r.faults.length > 5 ? `\n    … ${r.faults.length - 5} more` : ""}`) }
 		faults += differ
-		console.log(`${rows.length - differ}/${rows.length} scenarios agree, ${rows.reduce((n, r) => n + r.commands, 0)} commands on each side`)
+		console.log(`${rows.length - differ}/${rows.length} scenarios agree, ${rows.reduce((n, r) => n + r.commands, 0)} commands on each side, ${rows.replays} run(s) played again for an age`)
 		console.log(saidWorld(rows.world))
 		unseen(rows.reduce((n, r) => n + r.unproven, 0))
 		if (only) continue
 		for (const c of playControls(bin, tool)) { const line = `control: a program that ${c.name} is red`; c.ok ? console.log(`✓ ${line}`) : fail(`✗ ${line} - it was not (${c.faults.slice(0, 2).join("; ")})`) }
 		for (const c of playWorld(bin, tool)) c.ok ? console.log(`✓ control: ${c.name}`) : fail(`✗ control: ${c.name} - it was not (${c.said})`)
-		for (const c of playChecks(bin, tool)) {
+		for (const read of checks) {
+			const c = read()
 			c.faults.length ? fail(`✗ ${c.name}\n    ${c.faults.slice(0, 5).join("\n    ")}${c.faults.length > 5 ? `\n    … ${c.faults.length - 5} more` : ""}`) : console.log(`✓ ${c.name}`)
 			c.armed ? console.log(`✓ control: the same check finds a program that is wrong`) : fail(`✗ control of '${c.name}': it finds nothing in a wrong program`)
 		}

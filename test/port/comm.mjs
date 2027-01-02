@@ -1,10 +1,10 @@
 /**
  * Claude Toolbox PORT JUDGE, the bus: `node bin/comm.mjs ...` against `toolbox comm ...` (test/port/core.mjs).
  */
-import { mkdirSync, writeFileSync, chmodSync, utimesSync } from "node:fs"
+import { mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, chmodSync, utimesSync, statSync, symlinkSync } from "node:fs"
 import { join } from "node:path"
-import { spawnSync } from "node:child_process"
-import { PAST, AGENTS, CONFIG, put, msg, mail, logLine, link, DIR, FIFO, mode, aged, record, busy, idle, waiting, at, S, random, any, clip, jsonFault, lineColumn, notJson } from "./core.mjs"
+import { spawn, spawnSync, execFileSync } from "node:child_process"
+import { PAST, AGENTS, CONFIG, put, msg, mail, logLine, link, DIR, FIFO, mode, aged, record, busy, idle, waiting, at, S, random, any, clip, jsonFault, lineColumn, notJson, makeProject, pause } from "./core.mjs"
 import { reviewed } from "./comm-review.mjs"
 import { held } from "./oracle.mjs"
 
@@ -88,7 +88,12 @@ const SCENARIOS = [
 	S("send, .comm/inbox is a file", { files: { ".comm/inbox": "x" }, steps: [send("app"), ["who"]] }),
 	S("send, the inbox cannot be written", { files: { ".comm/inbox/app/keep": "k" }, steps: [{ do: (D) => chmodSync(join(D, ".comm/inbox/app"), 0o500) }, send("app"), { do: (D) => chmodSync(join(D, ".comm/inbox/app"), 0o775) }] }),
 	S("send, reopen declared", { shows: [/leader → web  \[done\]/, /'web' is NOT running — held in inbox, "reopen" opens it at/], config: { leader: "leader", agents: AGENTS, reopen: { app: { gatherMs: 90_000 }, web: { gatherMs: 1000, now: ["fyi", "done"] } } }, steps: [send("app"), send("app", "--kind", "blocked"), send("app", "--kind", "fyi"), send("web", "--kind", "done"), send("web", "--kind", "nudge")] }),
-	S("send, reopen of odd shapes", { config: { leader: "leader", agents: { leader: ".", app: "app", web: "web", "0": "z" }, reopen: ["x"] }, steps: [send("0"), send("app")] }),
+	// `own(cfg.reopen, to)`: the places of a list or a text are keys of it, and `length`
+	S("send, reopen of odd shapes", { config: { leader: "leader", agents: { leader: ".", app: "app", web: "web", "0": "z" }, reopen: ["x"] }, files: { "z/R.md": "x" }, exit0: true,
+		shows: [/'0' is NOT running — held in inbox, "reopen" opens it at/, /'app' is NOT running — held in inbox, delivered when/], steps: [send("0"), send("app")] }),
+	...[["a text", "x"], ["a list", []], ["a list of settings", [{ gatherMs: 90_000 }]]].map(([what, reopen]) =>
+		S(`send, reopen that is ${what}, asked for keys of its own`, { config: { leader: "leader", agents: { leader: ".", app: "app", "0": "z", "00": "y", length: "w" }, reopen }, files: { "z/R.md": "x", "y/R.md": "x", "w/R.md": "x" }, exit0: true,
+			shows: [/'length' is NOT running — held in inbox, "reopen" opens it/, /'00' is NOT running — held in inbox, delivered when/], steps: [send("0"), send("00"), send("length"), send("app")] })),
 	S("send, reopen with no gathering", { shows: [/leader → web/], config: { leader: "leader", agents: AGENTS, reopen: { app: 0, web: { gatherMs: 3_600_001 } } }, steps: [send("app"), send("web")] }),
 	S("send, stdout closed early", { steps: [{ args: send("app"), pipe: true }, at("app", "inbox")] }),
 
@@ -240,6 +245,175 @@ SCENARIOS.push(
 		shows: [/the pipe is nonblock/, /acknowledges EVERY pending message/], steps: [{ args: ["inbox", "app"], wrap: NONBLOCK }, { args: ["log", "--n", "1500"], wrap: NONBLOCK }] }),
 )
 
+// ── what the check of fix 1 found no scenario would say (p1/CHECK1.md, S1): each reddens one wrong program ─────────
+const since = (ms) => (H, pid, tick) => record({ statusUpdatedAt: Date.now() - ms })(H, pid, tick)
+/** Every control character, and the two line ends of Unicode. */
+const CONTROL_CHARS = [..."\u0001\u001b\u007f\u0085\u009b\u009f\u2028\u2029\u00a0"]
+SCENARIOS.push(
+	S("a ref into a folder beside the project whose name begins alike", { files: { "../p-beside/f.md": "x" }, steps: [["send", "app", "--ref", "../../p-beside/f.md"], ["send", "app", "--ref", "../../p-beside/f.md", "--force"], at("app", "inbox")] }),
+	S("a folder beside an agent's whose name begins alike", { files: { "app2/x": "x", ".comm/inbox/app/m.json": msg() }, steps: [at("app2", "whoami"), at("app2", "inbox"), hook("stop", {}, { in: "app2" }), hook("stop", { cwd: "$D/app2" })] }),
+	S("asked by one who is no chief of it any more", { config: teams({ app: ["web"] }), files: { "db/R.md": "d", ".comm/asked/web/db": "2026-05-28T10:00:00.000Z", ".comm/asked/web/ghost": "x" }, steps: [at("web", "send", "@asker", "--ref", "R.md"), at("web", "send", "leader", "--ref", "R.md")] }),
+	S("dismiss, four names taken in delivered/", { files: { ".comm/inbox/app/m.json": msg({ id: "m" }), ...Object.fromEntries(["", ".1", ".2", ".3"].map((n) => [`.comm/delivered/m${n}.json`, `old${n}`])) }, steps: [at("app", "dismiss")] }),
+	S("names of 64 and 65", { files: Object.fromEntries([64, 65].map((n) => mail("app", `n${n}.json`, msg({ id: `n${n}`, from: "a".repeat(n) })))), steps: [at("app", "inbox"), hook("stop"), ["log"]] }),
+	S("stale: the latest stamp is not the last read", { liveTimes: true, files: { "app/old.md": aged(60), ".comm/log.jsonl": ["2099-01-01T00:00:00.000Z", "2020-01-01T00:00:00.000Z"].map((ts) => logLine({ ts })).join("\n") }, steps: [["send", "app", "--ref", "old.md"]] }),
+	S("ages past the half", { liveTimes: true, files: { "app/a": aged(10.7), "app/b": aged(100), ...Object.fromEntries(["a", "b"].map((f) => mail("app", `${f}.json`, msg({ id: f, ref: f, refPath: `app/${f}` })))) }, steps: [hook("stop")] }),
+	S("idle past the half minute", { sessions: [{ in: "app", record: since(340_000) }], steps: [["who"], send("app")] }),
+	S("simple mode, on", { sessions: [{ in: "app", env: { CLAUDE_CODE_SIMPLE: "on" }, record: idle }], steps: [["who"], send("app")] }),
+	S("two shared inboxes, one named in digits", { config: { leader: "leader", agents: { leader: ".", zed: "app", "7": "web" } }, sessions: [{ in: "app", record: idle }, { in: "app", record: idle }, { in: "web", record: idle }, { in: "web", record: idle }], steps: [["who"]] }),
+	S("two sessions off the bus by one word", { sessions: [{ in: "app", env: { CLAUDE_COMM_AGENT: "none" } }, { in: "app", env: { CLAUDE_COMM_AGENT: "none" } }], steps: [["who"]] }),
+	S("unread config: a turn that a hold made go on", { config: "{", steps: [hook("stop", { stop_hook_active: true }), hook("stop")] }),
+	S("session-start: every control character in a notice", { steps: [hook("session-start", {}, { args: ["--notice", `a${Array.from({ length: 31 }, (_, i) => String.fromCharCode(i + 1)).join("")}\u007f\u009b\u2028b`] })] }),
+	S("every control character in a ref and a note", { files: { ".comm/inbox/app/m.json": msg({ ref: `r${CONTROL_CHARS.join("x")}`, refPath: "", note: CONTROL_CHARS.join("x") }) }, steps: [at("app", "inbox"), hook("stop"), ["log"]] }),
+	// the start tick is read after the LAST `) ` of /proc/<pid>/stat
+	S("a session whose process name holds ') '", { sessions: [{ in: "app", program: "a) b", record: idle }], shows: [/IDLE \d+ min/], steps: [["who"], send("app")] }),
+	// Node's own silence, copied: /proc/<pid>/cwd of such a process is shut even to its user
+	S("a session whose program cannot be read is not seen", { sessions: [{ in: "app", program: "shut", mode: 0o111, record: idle }], shows: [/○ app +not running/], steps: [["who"], send("app")] }),
+)
+
+// ── what a second reader of the bus found (exchange/passation/chatgpt/vers-claude/03, points 1, 3, 5) ───────────────
+/** NAMED DIFFERENCE, these two names only: bin/who.mjs hangs two lists of its own, `offBus` and `tree`, on the object that
+ *  holds each agent's sessions. An agent of such a name has the list read as its sessions: Node's `send` dies before it
+ *  writes, `sent` and `who` say what is not so or die. The program reads the agent's own. Kept: the defect is Node's. */
+const LIST_NAMES = {
+	offBus: [/✗ \(live \|\| \[\]\)\.map is not a function/],
+	tree: [/✗ Cannot read properties of undefined \(reading 'state'\)/, /PENDING — 'tree' is running/],
+}
+const asked = (n) => ({
+	config: { leader: "leader", agents: { leader: ".", [n]: "h" } }, sessions: [{ in: ".", record: idle }],
+	files: { "h/B": "", [`.comm/inbox/${n}/a.json`]: { from: "leader", kind: "nudge", ref: "B", ts: "2025-01-01T12:00Z" } },
+	steps: [["send", n, "--ref", "B"], ["sent"], ["who"], ["who", "--json"], ["inbox", n]],
+})
+const HELPER = S("an agent named helper, the control of the two named differences", { ...asked("helper"), exit0: true })
+SCENARIOS.push(HELPER, ...Object.entries(LIST_NAMES).map(([n, dies]) => S(`an agent named ${n}: Node cannot take the name, the program does`, { ...asked(n), shows: dies,
+	named: { like: HELPER, from: "helper", to: n }, holds: (node) => node.files.filter((p) => p.kind === "file" && p.name.startsWith(`.comm/inbox/${n}/`)).length === 1 ? [] : ["Node wrote a message under this name: the named difference is no longer one"] })))
+
+/** One stamp in an inbox and in the log, on a ref that is older than it. */
+const stampedAs = (ts, shows) => {
+	const m = { id: "a", from: "leader", to: "app", to_agent: "app", kind: "nudge", ref: "old.md", ts, delivered: ts }
+	return { shows, files: { "app/old.md": aged(2_000_000), ".comm/inbox/app/a.json": m, ".comm/log.jsonl": JSON.stringify(m) }, steps: [["inbox", "app"], ["log"], ["send", "app", "--ref", "old.md"]] }
+}
+/** Times of one to six parts, however they are joined: what does not fit is dropped or refused, as V8 does. */
+function manyParts(seed, n) {
+	const rnd = random(seed), out = []
+	while (out.length < n) {
+		let t = any(rnd, ["0", "00", "01", "12", "23", "24"])
+		for (let k = Math.floor(rnd() * 6); k > 0; k--) t += any(rnd, [":", ":", ":", ".", "::"]) + any(rnd, ["0", "00", "1", "02", "59", "60", "004", "999"])
+		t += any(rnd, ["", "", ":", "."])
+		if (t.length >= 5 && t.length <= 18) out.push(`2025-01-01 ${t}${any(rnd, ["", "", "Z", "+01:00"])}`)
+	}
+	return out
+}
+SCENARIOS.push(
+	S("time, a fifth part: no date, as for V8", stampedAs("2025-01-01 01:02:03:004:005:", [/\(bad time\) {2}leader/])),
+	S("time, four parts: a date, and the warning", stampedAs("2025-01-01 01:02:03:004:", [/has not changed since your last message to 'app' \(2025-01-01 01:02:03:004:\)/])),
+	// the log cannot be appended to: the command is stopped there, the message already moved
+	S("dismiss stopped just after the move: what it had to say first is said", { files: { ".comm/inbox/app/a.json": { id: "a" }, ".comm/inbox/app/b.json": link("a.json"), ".comm/log.jsonl": FIFO },
+		shows: [/is a link: not followed/], steps: [{ args: ["dismiss", "--id", "a"], in: "app", wrap: 'exec timeout -s KILL 2 "$@"' }] }),
+)
+
+// ── whose session record is opened (bin/who.mjs: the process's folder first, the record for a session of this project) ─
+const recordOf = (H, pid) => join(H, ".claude", "sessions", `${pid}.json`)
+/** A record nobody has read yet: its last read is older than its last write, so a read shows. */
+const unread = (H, pid, tick) => { idle(H, pid, tick); utimesSync(recordOf(H, pid), 1_500_000_000, new Date()) }
+const pipe = (H, pid) => { mkdirSync(join(H, ".claude", "sessions"), { recursive: true }); execFileSync("mkfifo", [recordOf(H, pid)]) }
+/** A command that waits on a pipe is killed, and shows. */
+const soon = (...args) => ({ args, wrap: 'exec timeout -s KILL 3 "$@"' })
+SCENARIOS.push(S("another project's session records are not opened: a plain one, a pipe", {
+	files: { "../other/x": "x" }, sessions: [{ in: "app", record: unread }, { in: "../other", record: unread }, { in: "../other", record: pipe }], exit0: true,
+	steps: [soon("who"), { do: (D, { H, pids }) => writeFileSync(join(D, "reads.txt"), ["ours", "theirs"].map((n, i) => `${n}: ${statSync(recordOf(H, pids[i])).atimeMs > 1.6e12 ? "read" : "not read"}\n`).join("")) }],
+	// the first line arms the second: a read does show on this file system
+	holds: (node) => node.files.some((p) => p.name === "reads.txt" && p.body.endsWith("ours: read\ntheirs: not read\n")) ? [] : [`Node did not read ours and leave theirs: ${clip(node.files.find((p) => p.name === "reads.txt")?.body ?? "")}`],
+}))
+// a record of ours that is a pipe: Node waits for ever, so the program is held to Node on a record that is no JSON
+const ourRecord = (record, more = {}) => ({ sessions: [{ in: "app", record }], exit0: true, shows: [/its runtime record is unreadable/], steps: [soon("who", "--json"), soon("send", "app", "--ref", "R.md"), soon("who")], ...more })
+const GARBAGE = S("a session record that is no JSON is unreadable", ourRecord((H, pid) => put(H, `.claude/sessions/${pid}.json`, "{")))
+SCENARIOS.push(GARBAGE, S("a session record of ours that is a pipe is unreadable, not opened", ourRecord(pipe, { named: { like: GARBAGE } })))
+
+// ── an answer nobody takes: Node waits for ever, so what is wanted is written here ───────────────────────────────────
+const NOT_NOW = 'import fcntl, os, sys; f = fcntl.F_GETFL; fcntl.fcntl(1, fcntl.F_SETFL, fcntl.fcntl(1, f) | os.O_NONBLOCK)'
+// Fill stdout before exec. For a partial write leave just one page free.
+// To test the shared pipe, report the setup first, then give stderr the same open file description.
+const fill = (free, shared = false) => `${NOT_NOW}
+n = 65536
+while n:
+ try: os.write(1, b"x" * n)
+ except BlockingIOError: n //= 2
+${free ? 'r = os.open("/proc/self/fd/1", os.O_RDONLY); os.read(r, 4096); os.close(r)' : ""}
+sys.stderr.write("the pipe is full\\n"); sys.stderr.flush()
+${shared ? "os.dup2(1, 2)" : ""}
+os.execv(sys.argv[1], sys.argv[1:])`
+const late = (free) => `{ python3 -c '${fill(free)}' "$@"; echo $? > "$0"; } | { sleep 1; cat; }`
+const warnings = (n) => ({
+	files: { ...Object.fromEntries(Array.from({ length: n }, (_, i) => [`.comm/inbox/app/a${i}.json`, link("x")])), ".comm/inbox/app/m.json": msg() },
+	steps: [{ args: ["dismiss"], in: "app", wrap: late(n > 1) }], exit0: true,
+	shows: [/the pipe is full/, /is a link: not followed/, /dismissed 1 message/],
+	holds: (node) => (node.out[1].body.match(/is a link: not followed/g) ?? []).length === n ? [] : [`expected ${n} link warnings on stdout`],
+})
+SCENARIOS.push(
+	S("dismiss, a warning on a full pipe, the reader comes later", warnings(1)),
+	S("dismiss, warnings longer than the room in the pipe, the reader comes later", warnings(60)),
+	S("a session record that is a link to a good one", { sessions: [{ in: "app", record: (H, pid, tick) => {
+		put(H, `kept/${pid}.json`, { pid, procStart: tick, status: "busy", statusUpdatedAt: 1_780_000_000_000 })
+		mkdirSync(join(H, ".claude/sessions"), { recursive: true })
+		symlinkSync(join(H, `kept/${pid}.json`), recordOf(H, pid))
+	} }], steps: [["who"], ["who", "--json"], send("app")], exit0: true, shows: [/"state":"busy"/, /and BUSY/] }),
+	S("send, reopen that is an empty text, asked for its length", { config: { leader: "leader", agents: { leader: ".", length: "w" }, reopen: "" },
+		files: { "w/R.md": "x" }, steps: [send("length")], exit0: true, shows: [/leader → length/, /delivered when you next launch it/] }),
+)
+/** A reader that takes nothing and stays past the bound. */
+const NEVER = "import time; time.sleep(14)"
+/** A reader that makes room at each read but takes longer than the bound over the whole answer. */
+const SLOWLY = 'import os, sys, time\nwith open(sys.argv[1], "wb") as f:\n while True:\n  time.sleep(2.7)\n  b = os.read(0, 65536)\n  if not b: break\n  f.write(b)'
+const lost = (done) => new RegExp(`^the pipe is full\\ntoolbox: the reader made no room for 10 s: 0 of its [1-9][0-9]* bytes were written, the rest is lost${done}\\n$`)
+const waits = (D, f = "m.json") => existsSync(join(D, ".comm", "inbox", "app", f))
+const one = { files: Object.fromEntries([mail("app", "m.json", msg())]) }
+const BOUND = [
+	{ name: "send", in: ".", words: "send app --ref R.md", exit: "1", says: lost("; the message IS in the inbox, do not send it again"), left: (D) => readdirSync(join(D, ".comm", "inbox", "app")).length === 1 },
+	{ name: "dismiss", in: "app", words: "dismiss", sc: one, exit: "1", says: lost("; the dismiss IS done, do not run it again"), left: (D) => !waits(D) },
+	{ name: "hook stop", in: "app", words: "hook stop", sc: one, exit: "0", says: lost(""), left: (D) => !waits(D) },
+	{ name: "inbox", in: "app", words: "inbox", sc: one, exit: "1", says: lost(""), left: waits },
+	{ name: "inbox to a slow reader", in: "app", words: "inbox", sc: { files: many(1100) }, slow: true, exit: "0", says: /^the pipe is nonblock\n$/, left: (D) => waits(D, "m0.json") },
+]
+const checkBound = (name, cases, control) => ({
+	name, control,
+	/** Every case at once, each in a project of its own; what is returned waits for them and says what is wrong. */
+	start(bin, { T, H }) {
+		mkdirSync(H, { recursive: true })
+		const started = cases.map((c, i) => {
+			const D = join(T, `bound-${i}`), out = join(T, `bound-${i}.out`)
+			makeProject(D, c.sc ?? {})
+			mkdirSync(out)
+			const env = { PATH: "/usr/bin:/bin", HOME: H, TZ: "UTC", CLAUDE_COMM_RUNTIME: join(D, ".run"), TOOLBOX_BIN: held().bin }
+			const node = c.slow ? spawnSync(process.execPath, [join(held().bin, "comm.mjs"), ...c.words.split(" ")], { cwd: join(D, c.in), env, maxBuffer: 64 << 20 }).stdout : null
+			const at = Date.now()
+			spawn("/bin/sh", ["-c", '{ printf "{}" | python3 -c "$1" "$3" comm $4 2>"$0/err"; echo $? >"$0/status"; date +%s%3N >"$0/ended"; } | python3 -c "$2" "$0/taken"; : >"$0/done"',
+				out, c.slow ? SET : fill(false, c.shared), c.slow ? SLOWLY : NEVER, bin, c.words], { cwd: join(D, c.in), env, stdio: "ignore", detached: true }).unref()
+			return { c, D, out, node, at }
+		})
+		return () => started.flatMap(({ c, D, out, node, at }) => {
+			const read = (f) => existsSync(join(out, f)) ? readFileSync(join(out, f), "utf8") : ""
+			while (!existsSync(join(out, "done")) && Date.now() - at < 45_000) pause(100)
+			if (!existsSync(join(out, "done"))) return [`${c.name}: it had not ended after 45 s`]
+			const status = read("status").trim(), said = read("err"), took = Number(read("ended")) - at, faults = []
+			if (status !== c.exit) faults.push(`${c.name}: exit ${status}, ${c.exit} wanted`)
+			if (!c.says.test(said)) faults.push(`${c.name}: stderr ${clip(said)}`)
+			if (!Number.isFinite(took) || took < (c.slow ? 10_500 : 9_900) || (c.shared && took >= 12_000)) faults.push(`${c.name}: it ended after ${took} ms${c.slow ? ", too soon to have tried the bound" : ""}`)
+			if (!c.left(D)) faults.push(`${c.name}: the project was not left as the work leaves it`)
+			if (c.slow && !(existsSync(join(out, "taken")) && readFileSync(join(out, "taken")).equals(node))) faults.push(`${c.name}: ${existsSync(join(out, "taken")) ? readFileSync(join(out, "taken")).length : 0} bytes taken, Node's answer has ${node.length}, or others`)
+			return faults
+		})
+	},
+})
+const hideCut = '"$REAL" "$@"; code=$?; [ $code = 1 ] && exit 0; exit $code'
+const bound = checkBound("the reader made no room for 10 s (a reader that takes nothing), or made room in time", BOUND, hideCut)
+const noDismiss = checkBound("dismiss with nothing to do", [
+	{ name: "dismiss with nothing to do", in: "app", words: "dismiss --id zz", sc: one, exit: "1", says: lost(""), left: waits },
+], hideCut)
+const shared = checkBound("hook stop, both streams on one full pipe, under 12 s", [
+	{ name: "hook stop 2>&1", in: "app", words: "hook stop", sc: one, shared: true, exit: "0", says: /^the pipe is full\n$/,
+		left: (D) => !waits(D) && existsSync(join(D, ".comm/delivered", msg().id + ".json")) && existsSync(join(D, ".comm/log.jsonl")) },
+], 'sleep 3; exec "$REAL" "$@"')
+
 // ── time ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 /** Strings of the bus's shape of a time, and near it: `log` prints whether each passes, `sent` prints its local time. */
 function stamps(seed, n) {
@@ -260,10 +434,15 @@ const EDGES = ["2027-03-14T01:59:59", "2027-03-14T02:30:00", "2027-03-14T03:00:0
 const timeScenario = (name, tz, list) => S(name, { env: { TZ: tz }, files: { ".comm/log.jsonl": list.map((s, i) => logLine({ delivered: s, ts: s, ref: `r${i}` })).join("\n") }, steps: [["log", "--n", "100000"], ["sent", "--n", "100000"]] })
 for (const [i, tz] of TZS.entries()) SCENARIOS.push(timeScenario(`time, TZ ${tz === null ? "unset" : `'${tz}'`}`, tz, [...EDGES, ...stamps(100 + i, 60)]))
 SCENARIOS.push(timeScenario("time, many shapes", "America/New_York", stamps(7, 1500)))
+SCENARIOS.push(timeScenario("time, many parts", "UTC", manyParts(3, 1500)))
 SCENARIOS.push(S("time, a stamp written today", { env: { TZ: "Asia/Tokyo" }, liveTimes: true, steps: [send("app"), hook("stop"), ["sent"], ["log"], at("app", "inbox")] }))
 
 // ── the controls: a program that swaps a word, one that leaves a file undone, one that exits 1: each red, by what differs ──
 const CONTROLS = [
+	// Force a change of minute. Replaying would hide the missing file: only the first send loses it.
+	{ name: "loses only the first send as the minute turns", scenario: "send, reopen with no gathering", minuteTurn: true,
+		body: '"$REAL" "$@"; code=$?; if [ "$2" = send ] && [ ! -f "$0.lost" ]; then : > "$0.lost"; rm -f .comm/inbox/app/*Z-??????.json; fi; exit $code',
+		red: /^file \.comm\/inbox\/app\/[^/]+\.json: only Node leaves it/ },
 	{ name: "swaps one word of one answer", body: '"$REAL" "$@" > "$0.out"; code=$?; sed "s/ pending/ waiting/" "$0.out"; exit $code', scenario: "inbox, two pending", red: /stdout/ },
 	{ name: "leaves a file undone", body: '"$REAL" "$@"; code=$?; rm -f ../.comm/log.jsonl .comm/log.jsonl; exit $code', scenario: "stop: the chain of holds", red: /file \.comm\/log\.jsonl: only Node/ },
 	{ name: "exits 1 in place of 0", body: '"$REAL" "$@"; code=$?; [ $code = 0 ] && exit 1; exit $code', scenario: "help and unknown flags", red: /exit/ },
@@ -272,6 +451,15 @@ const CONTROLS = [
 	{ name: "is right, where the scenario is named for what Node never prints,", body: 'exec "$REAL" "$@"', scenario: "stop: the chain of holds", shows: /never printed by anyone/, red: /does not show what it is named for/ },
 	{ name: "ends every id alike", body: '"$REAL" "$@"; code=$?; for r in . ..; do for f in $r/.comm/inbox/*/*Z-??????.json; do [ -f "$f" ] || continue; n=$(echo "$f" | sed -E "s/Z-[0-9a-f]{6}\\.json/Z-abc123.json/"); [ "$f" = "$n" ] || { sed -E "s/Z-[0-9a-f]{6}/Z-abc123/g" "$f" > "$n"; rm "$f"; }; done; done; exit $code', scenario: "send, every kind", red: /^ids: / },
 ]
+
+// A program that fails whole, once, says no age at all: that is not an age that turned. Two places play a run again, one
+// control each: its call beside Node, on Node's project; and its call on its own.
+const failsWho = (nth) => `n=$(cat "$0.n${nth}" 2>/dev/null || echo 0); if [ "$2" = who ]; then echo $((n+1)) > "$0.n${nth}"; if [ $n = ${nth} ]; then echo boom >&2; exit 7; fi; fi; exec "$REAL" "$@"`
+CONTROLS.push(
+	{ name: "fails whole, once, beside Node,", body: failsWho(0), scenario: "idle past the half minute", red: /on the same project: exit 0 \/ 7/ },
+	{ name: "fails whole, once, on its own run,", body: failsWho(1), scenario: "idle past the half minute", red: /step 1 \(who\) exit: / },
+	{ name: "is right, where a scenario wants every step to succeed and one does not,", body: 'exec "$REAL" "$@"', scenario: "send, refused recipients", exit0: true, red: /0 wanted/ },
+)
 
 // ── a panic planted where a hook has read what it was called with; and the line of main.rs that holds it ──
 const PANIC = {
@@ -400,4 +588,4 @@ function mixed(rnd) {
 }
 
 /** What the judge takes of this tool. */
-export const tool = { word: "comm", script: "comm.mjs", sources: ["comm.mjs", "who.mjs"], coverControl: "init", scenarios: SCENARIOS, controls: CONTROLS, standin: STANDIN, mixed, checks: [positions], panic: PANIC, throwControl: "send, every refusal of a ref" }
+export const tool = { word: "comm", script: "comm.mjs", sources: ["comm.mjs", "who.mjs"], coverControl: "init", scenarios: SCENARIOS, controls: CONTROLS, standin: STANDIN, mixed, checks: [positions, bound, noDismiss, shared], panic: PANIC, throwControl: "send, every refusal of a ref" }

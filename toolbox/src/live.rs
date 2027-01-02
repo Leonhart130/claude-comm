@@ -113,7 +113,7 @@ pub fn live_agents(root: &[u16], cfg: &Config) -> Result<Live, Fail> {
             };
             let since = started.map(|at| time::clock(Some(at), true)).unwrap_or_default();
             takes(&who, "out[who]")?;
-            out.running.push(who, Session { id, pid, since, turn, command: host.words().command });
+            out.running.push(who, Session { id, pid, since, turn: turn(), command: host.words().command });
         }
     }
     out.running.order();
