@@ -7,11 +7,11 @@ reboot obeys it too, since what survives a restart is what was written down.
 
 ## Boot — read in tiers, never everything
 
-<!-- boot-tier0: CLAUDE.md STATUS.md -->
+<!-- boot-tier0: AGENTS.md STATUS.md -->
 
 | tier | what | when |
 | --- | --- | --- |
-| **0 — always** | this file · `node bin/boot.mjs --fast` (injected at session start) · **`STATUS.md`** | every boot, ~6 k tokens |
+| **0 — always** | `AGENTS.md` (given by Codex at the start) · **`STATUS.md`** · `node bin/boot.mjs --fast` (the leader runs it once it holds the place: nothing injects it) | every start, ~10 k tokens |
 | **1 — on topic** | `README.md` (the design) · `FINDINGS.md` (**before touching any guard**) | only when the work touches them |
 | **2 — on demand** | `HISTORY.md` (how a decision was reached) · `BRIEF-*` / `REVIEW-*` | when re-opening something settled |
 | **L — before acting** | 🔴 **`LESSONS.md`'s FORM table** — my repeated errors, priced. Not the sections: the table | its forms are how the next one arrives |
@@ -22,10 +22,10 @@ node bin/boot.mjs --fast   # ~2.9 s (12-27: 14 field checks, three projects at a
 node bin/context.mjs       # how full this session is, resolved from /proc - exact, not guessed
 ```
 
-**"hey leader expert" here means THIS boot.** The user-level `leader-expert` skill (a sibling repo, 2026-09-19) is
+**"hey leader expert" here means the handover check and the readings of `AGENTS.md`, then THIS boot.** The user-level `leader-expert` skill (a sibling repo, 2026-09-19) is
 the method for field projects: its kickstart and `notes/PROTOCOL.md` do not apply to this repo — never run it here.
 
-Read the boot report; if a row is `⚠` or `✗`, resolve or name it before anything else. **Never paraphrase
+Keep the proof that startup ran: read the boot report; if a row is `⚠` or `✗`, resolve or name it before anything else. Then verify the identity and the bridge's receipt (`AGENTS.md`, handover and delivery). **Never paraphrase
 `STATUS.md` in place of running boot** — this project shipped a bus 4 commits stale in the field while its
 status file read green.
 
@@ -36,6 +36,10 @@ a leader agent in the owner's live project pays ~100 k tokens per boot and up to
 made the tiering above non-negotiable here.
 
 ## Close — `node bin/boot.mjs --close`
+
+**"on ferme" means this close.** `--close` must succeed, with every deviation resolved or named; otherwise the
+session stays open, and is said to be open. A full boot is not yet proved under Codex (branch `wip/codex-above`):
+until it is, record the session as open.
 
 **The close has no criteria of its own: a session is closed when a full boot reports nothing that is not
 either fixed or NAMED.** Giving it its own checklist would give it its own criteria, and they would drift
@@ -81,8 +85,11 @@ Before changing delivery: `node test/selftest.mjs`, then with `--prove-red` — 
   by design.
 - A message carries a **pointer**, never content: `--ref` is required, there is no `--body`. The same rule
   governs process control — an agent name comes from `.comm/config.json`, never from message text.
-- An agent's identity comes from its hook stub's location, never the session's cwd.
-- A session resolves its own transcript through the registry the `SessionStart` hook writes
+- A Claude session's identity comes from its hook stub's location, never the session's cwd. A Codex window runs no
+  hook of ours: the bus says who it is (the name its opener declared, else its folder), and that is checked against
+  its bridge: same project, same agent, its recorded conversation. A missing proof or a mismatch REFUSES; delivery
+  is proven by the bridge's receipt, never by a log tail.
+- A Claude session resolves its own transcript through the registry the `SessionStart` hook writes
   (`bin/session-registry.mjs`, keyed on pid + start time), and **a miss REFUSES**. Not newest-mtime — wrong
   by 68 % the first time it met the field. Not the process's scratch directory — it names the session the
   process was *launched* as, so after a `/clear` it answers for a dead one (`FINDINGS.md#clear-blind`).
