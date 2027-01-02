@@ -4,6 +4,8 @@
 #   sh test-bridge.sh          every scenario, four at a time     sh test-bridge.sh s3    one       BRIDGE=<file> sh test-bridge.sh    on another
 # V3, V4, V42: the older bridges a state is taken over from, kept beside the main checkout outside the repository; absent = SKIP, said.
 H=$(cd "$(dirname -- "$0")" && pwd); R=$(cd "$H/.." && pwd)
+sh "$H/test-scratch.sh" "${TMPDIR:-/tmp}" TMPDIR || exit 2
+if [ -n "$1" ] && [ -n "$BRIDGE_T" ]; then sh "$H/test-scratch.sh" "$BRIDGE_T" BRIDGE_T || exit 2; fi
 # A scenario is a shell function: one named as a command of the system or of the shell would hide it (`cut`, 01-02: every `lock` hung).
 taken() { sh -c 'command -v "$1" > /dev/null' sh "$1"; }
 taken cut && taken test && ! taken zz-no-such-command || { echo "the check of the names cannot see a command: stop"; exit 1; }   # its control
@@ -478,6 +480,7 @@ kwin() {
 new "which conversation"
 file $A; lock $A; mail un; B; [ "$(box gpt)" = 1 ]; ok $? "B2c: a held lock and no window: it waits"
 (cd "$PJ" && exec bash -c 'exec -a codex node -e "setTimeout(() => {}, 20000)" login') & w="$w $!"; sleep 0.3; B; [ "$(box gpt)" = 1 ]; ok $? "N5: codex login is no window"
+(cd "$PJ" && exec bash -c 'exec -a codex node -e "setTimeout(() => {}, 20000)" execpolicy check') & w="$w $!"; sleep 0.3; B; [ "$(box gpt)" = 1 ]; ok $? "N4: codex execpolicy is no window"
 unlock $A; win; meta $A cli codex-tui /home/autre/projet; turned $A 600; lock $A; B; [ "$(nq $A)" = 0 ]; ok $? "W3: another project's conversation"
 meta $C; sed -i 's/"source":"vscode"/"source":{"subagent":{"other":"guardian"}}/' "$(S $C)"; turned $C 600; lock $C; B; [ "$(nq $C)" = 0 ] && [ "$(box gpt)" = 1 ]; ok $? "W2: a guardian's conversation"
 }
@@ -720,7 +723,7 @@ rm "${PJ:?}/chief/.comm/config.json"; br chief; [ "$(nq $CH)" = 1 ]; ok $? "an e
 }
 t8() {
 newteam "the installed copy answers the same project and agent as the bridge"
-sh "$START" --install > copy.txt 2>&1; copy=$(tail -1 copy.txt); [ -f "$copy/bridge.mjs" ] && [ -f "$copy/bus/comm.mjs" ] && [ -f "$copy/bus/claim.mjs" ] && [ "$(sh "$copy/start.sh" --install)" = "$copy" ]; ok $? "installed, and installing from the copy gives the same print"
+sh "$START" --install > copy.txt 2>&1; copy=$(tail -1 copy.txt); [ -f "$copy/bridge.mjs" ] && cmp -s "$(dirname "$START")/README.md" "$copy/README.md" && [ -f "$copy/bus/comm.mjs" ] && [ -f "$copy/bus/claim.mjs" ] && [ "$(sh "$copy/start.sh" --install)" = "$copy" ]; ok $? "installed, and installing from the copy gives the same print"
 BUSD=$copy/bus; k=0
 for g in . nobody chief chief/sub chief/expert chief/expert/sub; do
 	dg=$PJ/$g; [ $g = . ] && dg=$PJ

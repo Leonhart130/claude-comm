@@ -6,7 +6,11 @@ codex, nothing rung. STATE=<file> judges another copy; OLD=<file> asks that olde
 first red. Last line = the verdict."""
 import json, os, shutil, subprocess, sys, tempfile, time, datetime
 from concurrent.futures import ThreadPoolExecutor
-H=os.path.dirname(os.path.abspath(__file__)); D=os.path.realpath(tempfile.mkdtemp(prefix="state-bridge-"))
+H=os.path.dirname(os.path.abspath(__file__))
+# tempfile.gettempdir() probes by writing a file. Pick and check the parent first, then pin it.
+parent=os.path.realpath(os.environ.get("TMPDIR") or os.environ.get("TEMP") or os.environ.get("TMP") or "/tmp")
+if subprocess.call(["sh",f"{H}/test-scratch.sh",parent,"TMPDIR"]): sys.exit(2)
+D=tempfile.mkdtemp(prefix="state-bridge-",dir=parent)
 os.mkdir(f"{D}/bus"); shutil.copy(f"{H}/../bin/session-registry.mjs",f"{D}/bus/"); os.mkdir(f"{D}/nokitty")
 for k in ("kitty","kitten"): open(f"{D}/nokitty/{k}","w").write("#!/bin/sh\nexit 1\n"); os.chmod(f"{D}/nokitty/{k}",0o755)
 open(f"{D}/bus/wake.mjs","w").write("process.exit(0)\n")
@@ -136,6 +140,8 @@ def _(w): shutil.rmtree(f"{w.P}/one"); os.makedirs(f"{w.D}/real"); os.symlink(f"
 def _(w): w.talk(1,f"{w.P}/one",*OK(200000),ev("task_started",172800)); w.win(f"{w.P}/one",1)
 @sc("a turn that sleeps by its own tool for 3 h","occupe")
 def _(w): w.talk(1,f"{w.P}/one",ev("task_started"),{"timestamp":iso(50),"type":"response_item","payload":{"type":"function_call","name":"sleep","arguments":"{\"duration_ms\":10800000}","call_id":"c1"}}); w.win(f"{w.P}/one",1)
+@sc("codex execpolicy has no window","ferme",but="old: version 4.2 counted execpolicy as a window")
+def _(w): w.talk(1,f"{w.P}/one",*OK()); w.win(f"{w.P}/one",1,word="execpolicy")
 @sc("window with a profile named `review` (codex -p review)","ferme")
 def _(w): w.talk(1,f"{w.P}/one",*OK()); w.win(f"{w.P}/one",1,word="review")
 @sc("another agent's value in the roster is no path","inconnu",mute=True)
@@ -236,7 +242,7 @@ def play(k,title,f,team,but,mute,want):
     finally: w.end()
     return L
 only=sys.argv[1:]; J=[(title,f,team,but,mute,want[-1] if team else want[0]) for title,f,teams,but,mute,want in S if not only or any(o in title for o in only) for team in teams]
-with ThreadPoolExecutor(int(os.environ.get("LANES","4"))) as X: 
+with ThreadPoolExecutor(int(os.environ.get("LANES","4"))) as X:
     R=[]
     for l in X.map(lambda a:play(a[0],*a[1]),enumerate(J)):
         R+=l

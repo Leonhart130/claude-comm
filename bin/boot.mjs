@@ -2492,7 +2492,7 @@ try {
 		const pr = proveRedNote(ROOT), r = rows.find((x) => x.label === "gate")
 		if (r) {
 			r.text += ` · ${pr.text}`
-			if (codexPid || hiddenCodex) r.text += " · Codex: full boot, --close and real --prove-red need an authorized shell attached to the kitty window (codex --no-daemon), under borne with the window ancestors visible"
+			if (codexPid || hiddenCodex) r.text += " · Codex: full boot, --close and real --prove-red need an authorized shell attached to the kitty window (codex --no-daemon), under borne with the window ancestors visible. Set TMPDIR=/var/tmp/<yours> outside every project, with no bus above it"
 			if (pr.level > r.level) r.level = pr.level
 			if (pr.causes.length) r.causes = [...(r.causes || []), ...pr.causes]
 			if (r.level > worst) worst = r.level

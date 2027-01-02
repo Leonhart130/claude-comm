@@ -62,6 +62,7 @@ M=[
  ('B1d a second give not counted', [('st.hours.toCodex.push(now())','if (o.gave.length === 1) st.hours.toCodex.push(now())')], 'kcount', 'B1d'),
  ('S7c no limit on the drain', [('if (held() || over("toCodex", AGENT)) return\n\t// a config','if (held()) return\n\t// a config')], 'kcount', 'S7c'),
  ('B2c no window needed', [('if (!windowOpen())','if (0)')], 'kwin', 'B2c'),
+ ('N4 execpolicy is a window', [(', "execpolicy"]', ']')], 'kwin', 'N4: codex execpolicy'),
  ('N5 login is a window', [(' || a.slice(1).some((w) => NOT_A_WINDOW.has(w))','')], 'kwin', 'N5'),
  ('W2 a guardian taken', [('sub = typeof p.source === "object"','sub = false')], 'kwin', 'W2'),
  ('W3 any project', [('rank: !sub && inside(p.cwd) && p.originator === "codex-tui" ? rankOf(p.cwd) : 0','rank: !sub && p.originator === "codex-tui" ? rankOf(p.cwd) || 1 : 0')], 'kwin', 'W3'),
@@ -362,6 +363,7 @@ open(MUT+'/control.mjs','w').write(src)
 def started(name,text):   # a copy of start.sh installs the programs beside it: a tree of its own
     t=f'{W}/{name}'; os.makedirs(t+'/codex'); shutil.copytree(REPO+'/bin',t+'/bin'); shutil.copy(REPO+'/install.mjs',t)
     open(t+'/codex/bridge.mjs','w').write(src); open(t+'/codex/start.sh','w').write(text)
+    shutil.copy(H+'README.md',t+'/codex/')
     return t+'/codex/start.sh'
 def run(env,scen):
     return subprocess.run(['timeout','90','sh',TEST,scen],env={**os.environ,'TMPDIR':W+'/tmp',**env},capture_output=True,text=True)

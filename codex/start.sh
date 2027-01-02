@@ -23,7 +23,7 @@ install_copy() {
 	else bus=$H/../bin; names=$(sed -n 's/^const BUS_FILES = \[\(.*\)\]$/\1/p' "$H/../install.mjs" | tr -d '",'); fi
 	[ -n "$names" ] || { echo "✗ the list of the bus's files cannot be read" >&2; return 1; }
 	mkdir -p "$BASE" && t=$(mktemp -d "$BASE/.new-XXXXXX") && [ -n "$t" ] && mkdir "$t/bus" || return 1
-	for f in "$H"/*.mjs "$H"/*.sh; do case "${f##*/}" in test-*|mutate-*|'*'.*) continue;; esac; cp "$f" "$t/" || return 1; done
+	for f in "$H"/*.mjs "$H"/*.sh "$H"/README.md; do case "${f##*/}" in test-*|mutate-*|'*'.*) continue;; esac; cp "$f" "$t/" || return 1; done
 	for f in $names; do cp "$bus/$f" "$t/bus/" || return 1; done
 	print=$(print_of "$t") && [ -n "$print" ] || return 1
 	# N3: a copy already there is good only if its print is still its name

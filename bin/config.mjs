@@ -10,11 +10,12 @@
  * Exit 0: no fault. 1: faults. 2: the file cannot be read, or a bad call. It changes nothing.
  *
  *   .comm/config.json  "program": {"*": "codex", "<agent>": "claude"}   which program each agent runs; no key = "claude".
- *                      "codex" is not supported yet: for such an agent launch.mjs, reopen.mjs and relay.mjs refuse, wake.mjs types
- *                      nothing into its window, and no usage or relay threshold judges it. A value nobody can read stops launch,
+ *                      For a Codex agent, launch.mjs, reopen.mjs and relay.mjs refuse. The wake.mjs tool types
+ *                      nothing into its window and no usage or relay threshold judges it. A value nobody can read stops launch,
  *                      reopen, relay and wake's typing, and no RELAY SOON and no RELAY DUE is said while it cannot be read.
  *   .comm/config.json  "codex": {"*": {"effort": "high"}, "<agent>": {"model": "..."}}   what a Codex window is opened with
- *                      (codex/windows.mjs); no key = Codex's own settings.
+ *                      by default. Without this key Codex uses its own settings. The installed tools are in
+ *                      ~/.local/share/claude-toolbox/codex/current/ (open.sh, close.sh, bus.sh and README.md).
  *
  * NOT imported by the bus, which has no room (A22), nor by anything the hook stub loads at a tool call. So what those need stays
  * with them: comm.mjs's `teamFaults` and loadConfig's own refusal ("agents"), and how relay-due.mjs reads "at", wake.mjs "box",
@@ -363,13 +364,14 @@ const codexRefusals = (cfg, only = null) => codexEntries(cfg, only).filter(([a, 
 	.flatMap(([a, e]) => Object.entries(CODEX_SHAPES).filter(([k, re]) => e[k] !== undefined && !(typeof e[k] === "string" && re.test(e[k]))).map(([k]) => `"codex" ${JSON.stringify(a)} "${k}" is ${held(e[k])}, not ${k === "model" ? "a model's name" : "an effort, one word"}`))
 function codexUnread(cfg, only = null) {
 	if (cfg.codex === undefined) return []
-	if (!isObj(cfg.codex)) return [`"codex" is ${held(cfg.codex)}, not {"*": {"effort": "high"}}: every window is opened with Codex's own settings`]
-	return codexEntries(cfg, only).flatMap(([a, e]) => {
+	const unread = cfg.program === undefined ? ['Nothing reads "codex" without "program". All agents run on claude by default.'] : []
+	if (!isObj(cfg.codex)) return [...unread, `"codex" is ${held(cfg.codex)}, not {"*": {"effort": "high"}}: every window is opened with Codex's own settings`]
+	return unread.concat(codexEntries(cfg, only).flatMap(([a, e]) => {
 		const at = `"codex" ${JSON.stringify(a)}`
 		if (a !== "*" && !own(cfg.agents, a)) return [`${at}: not on the roster, so nothing reads it`]
 		if (!isObj(e)) return [`${at} is ${held(e)}, not {"model": ..., "effort": ...}: nothing of it is read`]
 		return Object.keys(e).filter((k) => !own(CODEX_SHAPES, k)).map((k) => `${at} has ${JSON.stringify(k)}: only "model" and "effort" are read`)
-	})
+	}))
 }
 
 // ── THE TABLE: a row is [key, who refuses on it (null: only SAID), its sentences]. A key in no row, and not "agents" (loadConfig's), no tool reads. ──

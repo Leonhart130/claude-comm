@@ -75,7 +75,7 @@ What is left:
 1. Is the agent's window open? A letter waits in the inbox until it is (`node .comm/bin/comm.mjs inbox <agent>`, from the project).
 2. Is its turn over? A letter enters between two turns; after an Esc, at the end of the next one.
 3. Does its bridge run? `sh <current>/start.sh <project> --list`, and its log: `<project>/.comm/bridge/<agent>.log`.
-4. Is the project's consent given and `"program"` right? `node <project>/.comm/bin/config.mjs`.
+4. Is the project's consent given and `"program"` right? `node <project>/.comm/bin/config.mjs --file <project>/.comm/config.json`.
 5. Start over: `/quit` in the window (or `close.sh`), then open it again. The letter is not lost.
 
 ## Take it all away
@@ -107,6 +107,12 @@ Rules of your own in `~/.codex/rules/` add to these. One that allows a program w
 that name, and one that allows a tool able to write or run anything opens the sandbox by itself: read yours.
 
 ## Arms
+
+From the repository, set `TMPDIR=/var/tmp/<yours>` outside every project, with no bus above it, for the gate and these checks.
+For a private folder, run `export TMPDIR=$(mktemp -d /var/tmp/claude-toolbox-XXXXXXXX)`. Use the same precaution for `BENCH_BASE` if set.
+
+Run `sh codex/test-bridge.sh` for the bridge and `bash codex/test-state.sh` for the state command.
+Then run `python3 -I codex/test-state-bridge.py` to compare the state with what the bridge delivers.
 
 `node test/selftest-codex.mjs` and `--prove-red`: a real letter to a real Codex window, and none without the bridge (48 s and 94 s, 2027-01-02); `--local` first, half a second.
 `sh codex/test-windows.sh` (false `codex` and `kitten`, no window); sections `open profile guards close window leader bus rules`, and `held`

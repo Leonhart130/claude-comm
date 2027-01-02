@@ -7,6 +7,13 @@
 # TOOLBOX_CODEX=<folder> tests that copy of the programs (a mutant) instead of this one; TOOLBOX_BIN=<folder> that bus.
 SRC=$(cd "$(dirname -- "$0")" && pwd)
 CODE=${TOOLBOX_CODEX:-$SRC}
+sh "$SRC/test-scratch.sh" "${TMPDIR:-/tmp}" TMPDIR || exit 2
+case " ${*:-held} " in *" bench "*|*" held "*)
+	if [ -d "$BENCH_BASE" ]; then
+		sh "$SRC/test-scratch.sh" "$BENCH_BASE" BENCH_BASE || exit 2
+		BENCH_BASE=$(realpath -e -- "$BENCH_BASE") || exit 2
+	fi ;;
+esac
 T=$(mktemp -d "${TMPDIR:-/tmp}/team-windows-XXXXXX") && [ -n "$T" ] && cd "$T" || exit 1
 T=$(pwd -P)
 ok=0 bad=0 skipped=0
@@ -114,14 +121,14 @@ while True:
 os.waitpid(pid, 0)
 E
 printf 'MemAvailable:    9000000 kB\n' > "$T/meminfo"
-cp "$CODE"/*.sh "$CODE"/*.mjs "$T/code/" 2>/dev/null
+cp "$CODE"/*.sh "$CODE"/*.mjs "$CODE"/README.md "$T/code/" 2>/dev/null
 mkdir -p "$T/code/bus"; cp "${TOOLBOX_BIN:-$SRC/../bin}"/*.mjs "$T/code/bus/"
 # The bridge's start.sh installs the copy: the real one when it stands beside, else a stand-in of the same layout.
 cat > "$T/installer.sh" <<'E'
 #!/bin/sh
 H=$(cd "$(dirname -- "$0")" && pwd); BASE=$HOME/.local/share/claude-toolbox/codex
 mkdir -p "$BASE" && t=$(mktemp -d "$BASE/.new-XXXXXX") && [ -n "$t" ] && mkdir "$t/bus" || exit 1
-cp "$H"/*.mjs "$H"/*.sh "$t/" && cp "$H"/bus/*.mjs "$t/bus/" || exit 1
+cp "$H"/*.mjs "$H"/*.sh "$H"/README.md "$t/" && cp "$H"/bus/*.mjs "$t/bus/" || exit 1
 p=$(cd "$t" && find . -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-12)
 [ -d "$BASE/$p" ] || mv -T "$t" "$BASE/$p"; [ ! -d "$t" ] || rm -rf "${t:?}"; echo "$BASE/$p"
 E
@@ -334,6 +341,8 @@ section_profile() {
 	rm -f "$file"
 	say() { run node "$T/code/bus/config.mjs" --file "$T/c.json"; }
 	echo '{"leader":"l","agents":{"l":"."},"codex":{"*":{"effort":"high"},"l":{"model":"gpt-x.1"}}}' > "$T/c.json"
+	has "config: no program, no Codex window" "$(say)" 'Nothing reads "codex" without "program"'
+	sed -i 's/"codex":/"program":{"*":"codex"},"codex":/' "$T/c.json"
 	is "config: a good codex key, no fault" "$(say)" "config.json: no fault"
 	echo '{"leader":"l","agents":{"l":"."},"codex":{"*":{"effort":"Very High","speed":1},"l":{"model":"a b"},"gone":{}}}' > "$T/c.json"
 	r=$(say)
@@ -846,6 +855,9 @@ section_rules() {
 	has "written, and judged by the real Codex" "$(R node "$T/code/rules.mjs" r nobus)" "✓ Règles écrites et jugées par Codex"
 	has "  --check then: up to date" "$(R node "$T/code/rules.mjs" --check r nobus; echo "exit $?")" "à jour.
 exit 0"
+	printf '\n' >> "$T/code/README.md"
+	has "  --check notices a change to the page alone" "$(R node "$T/code/rules.mjs" --check r nobus)" "README.md"
+	cp "$CODE/README.md" "$T/code/README.md"
 	sed -i 's/"log", "who"/"log"/' "$rules"
 	has "  --check says what differs" "$(R node "$T/code/rules.mjs" --check r nobus; echo "exit $?")" "manque : prefix_rule"
 	R node "$T/code/rules.mjs" r nobus >/dev/null

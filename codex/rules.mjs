@@ -31,7 +31,7 @@ function differing() {
 	const same = (a, b) => { try { return readFileSync(a).equals(readFileSync(b)) } catch { return false } }
 	let bus = []
 	try { bus = readdirSync(join(CURRENT, "bus")) } catch {}
-	const ours = readdirSync(SRC).filter((n) => /\.(sh|mjs)$/.test(n) && !/^(test|mutate)-/.test(n))
+	const ours = readdirSync(SRC).filter((n) => n === "README.md" || /\.(sh|mjs)$/.test(n) && !/^(test|mutate)-/.test(n))
 	const out = [...ours.filter((n) => !same(join(SRC, n), join(CURRENT, n))), ...bus.filter((n) => !same(join(BUS, n), join(CURRENT, "bus", n))).map((n) => `bus/${n}`)]
 	return bus.length ? out : [...out, "bus/"]
 }

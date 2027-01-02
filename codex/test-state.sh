@@ -4,6 +4,7 @@
 # are what the real bridge does is test-state-bridge.py's question; here each condition has its arm, and the Claudes, refusals and options.
 # Each answer is asked with its exit code; the last line says how many.
 H=$(cd "$(dirname -- "$0")" && pwd); STATE=${STATE:-$H/state.mjs}; SRC=${TOOLBOX_BIN:-$H/../bin}
+sh "$H/test-scratch.sh" "${TMPDIR:-/tmp}" TMPDIR || exit 2
 T=$(mktemp -d "${TMPDIR:-/tmp}/state-test-XXXXXX") && [ -n "$T" ] && T=$(cd "$T" && pwd -P) || exit 1
 KIDS=(); trap 'nobridge; kill "${KIDS[@]}" 2>/dev/null; rm -rf "${T:?}"' EXIT
 ok=0 bad=0
@@ -61,6 +62,7 @@ window "$P/one" "$I" CLAUDE_COMM_AGENT=two; ask "a window there that says anothe
 window "$P/one" "$I"; echo '{"named":true}' > "$P/.comm/bridge/one.json"; ask "a window without a name, where the agent's has one" one ferme 12; rm "$P/.comm/bridge/one.json"; shut
 window "$P/one/deep" "$I"; ask "a window in a folder below" one repos 0; shut
 window "$P/one/three" "$I"; ask "a window in another agent's folder below, on its conversation" one attend 11 "lancée d'un autre dossier"; shut
+WORD=execpolicy window "$P/one" "$I"; ask "codex execpolicy is no window" one ferme 12; shut
 WORD=queue window "$P/one" "$I"; ask "a codex that is no window" one ferme 12; shut
 window "$P/one" "$I,$(id 3)"; talk "$(id 3)" "$P/one" '{"subagent":"x"}' "$B"; ask "a sub-agent's conversation beside" one repos 0
 talk "$(id 3)" "$P/one" '"cli"' "$B" "$D"; ask "two conversations of its own" one attend 11 "plusieurs conversations"; shut

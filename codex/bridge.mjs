@@ -369,7 +369,7 @@ function leaderless() {
 
 // ── Claude -> Codex
 const inside = (d) => d === ROOT || String(d).startsWith(ROOT + sep)
-const NOT_A_WINDOW = new Set(["tcp-tunnel", "exec", "e", "review", "login", "logout", "mcp", "mcp-server", "plugin", "app-server", "exec-server", "remote-control", "app", "completion", "update", "doctor", "sandbox", "debug", "queue", "git-credential", "archive", "unarchive", "delete", "migrate-rollouts", "migrate-nfs-db", "features", "help"])
+const NOT_A_WINDOW = new Set(["tcp-tunnel", "exec", "e", "review", "login", "logout", "mcp", "mcp-server", "plugin", "app-server", "exec-server", "remote-control", "app", "completion", "update", "doctor", "sandbox", "debug", "queue", "git-credential", "archive", "unarchive", "delete", "migrate-rollouts", "migrate-nfs-db", "features", "help", "execpolicy"])
 /** The folder of a `codex` process that opens a window (not one of its sub-commands that open none), or null. */
 function windowCwd(p) {
 	try {
