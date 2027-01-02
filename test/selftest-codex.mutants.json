@@ -164,7 +164,7 @@
         "NO BRIDGE:"
       ],
       [
-        "timeout after 45000 ms waiting for idle / second letter on the same bridge"
+        "timeout after 45000 ms waiting for busy / second letter on the same bridge"
       ],
       [
         "missing: bridge sighting, third completed turn, delivery log row; pending=1 archived=1"
@@ -227,7 +227,7 @@
         "FAIL during idle / second letter on the same bridge"
       ],
       [
-        "ms [sent2, queued2, start3]"
+        "ms) [sent2, queued2, start3]"
       ],
       [
         "second letter waited at least 30 s for the queue"
@@ -275,7 +275,7 @@
         "FAIL during idle / next turn, receipt and model input"
       ],
       [
-        "ms [sent, queued, start2]"
+        "ms) [sent, queued, start2]"
       ],
       [
         "first letter waited at least 30 s for the queue"
@@ -302,7 +302,7 @@
         "NO BRIDGE:"
       ],
       [
-        "timeout after 45000 ms waiting for busy / next turn, receipt and model input"
+        "timeout after 45000 ms waiting for idle / next turn, receipt and model input"
       ],
       [
         "missing: bridge sighting, second completed turn, delivery log row; pending=1 archived=0"
@@ -366,6 +366,75 @@
       ],
       [
         "missing: bridge sighting, second completed turn, delivery log row; pending=1 archived=0"
+      ]
+    ]
+  },
+  {
+    "id": "q1",
+    "why": "The bridge stops checking for mail after its second idle scan.",
+    "file": "codex/bridge.mjs",
+    "find": "function toCodex() {\n",
+    "replace": "function toCodex() {\n\tif (toCodex.deaf) return\n",
+    "also": [
+      {
+        "find": "\twatched = now()\n",
+        "replace": "\twatched = now()\n\tif (idle && (toCodex.rests = (toCodex.rests || 0) + 1) > 1) toCodex.deaf = true\n"
+      }
+    ],
+    "expect": [
+      [
+        "idle / leave the new inbox empty for 3 s"
+      ],
+      [
+        "timeout after 45000 ms waiting for idle / next turn, receipt and model input"
+      ],
+      [
+        "missing: bridge sighting, second completed turn, delivery log row; pending=1 archived=0"
+      ]
+    ]
+  },
+  {
+    "id": "q2",
+    "why": "On first start the bridge ignores mail sent before the last turn ended.",
+    "file": "codex/bridge.mjs",
+    "find": "} else if (!existsSync(STATE)) keep()",
+    "replace": "} else if (!existsSync(STATE)) { keep(); var fresh = true }",
+    "also": [
+      {
+        "find": "\tst.taking = mail; keep()\n",
+        "replace": "\tif (fresh && !st.out.length && turns(t).last?.type === \"task_complete\" && mail.every((n) => statSync(join(INBOX, n)).mtimeMs < turns(t).last.at)) return\n\tst.taking = mail; keep()\n"
+      }
+    ],
+    "args": [
+      "--prove-red"
+    ],
+    "expect": [
+      [
+        "NO BRIDGE:"
+      ],
+      [
+        "timeout after 45000 ms waiting for busy / next turn, receipt and model input"
+      ],
+      [
+        "missing: bridge sighting, second completed turn, delivery log row; pending=1 archived=0"
+      ]
+    ]
+  },
+  {
+    "id": "q4",
+    "why": "The second letter claims the first never arrived and repeats its mark.",
+    "file": "codex/bridge.mjs",
+    "find": "\tconst words = ofBus(said)\n",
+    "replace": "\tconst words = ofBus(said) + (st.out.length ? `\\n\\nUne lettre pour toi (${st.out.at(-1).mark}) n'est jamais arrivée dans cette conversation. Je n'ai pas gardé ce qu'elle portait : demande à ceux dont tu attends une réponse.` : \"\")\n",
+    "args": [
+      "--prove-red"
+    ],
+    "expect": [
+      [
+        "FAIL during idle / second letter on the same bridge"
+      ],
+      [
+        "wrong mark or pointer in thread or model request"
       ]
     ]
   }

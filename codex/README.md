@@ -115,7 +115,9 @@ Run `sh codex/test-bridge.sh` for the bridge and `bash codex/test-state.sh` for 
 Then run `python3 -I codex/test-state-bridge.py` to compare the state with what the bridge delivers.
 
 Run `node test/selftest-codex.mjs --local` first (about half a second). Run it again without flags, then with `--prove-red`.
-The first trial sends another letter after 13 seconds of rest. The second checks that nothing arrives without the bridge and that delivery resumes when it returns.
+Both longer trials need a real `codex` on `PATH` and use a stand-in model. They check that each letter reaches the Codex conversation and the model exactly once.
+The plain trial sends another letter after 13 seconds of rest. With `--prove-red`, mail must stay pending without the bridge and arrive when it starts.
+The plain trial took 75 s and `--prove-red` took 99 s on the test machine.
 Each successful trial prints its elapsed time in milliseconds.
 `sh codex/test-windows.sh` (false `codex` and `kitten`, no window); sections `open profile guards close window leader bus rules`, and `held`
 and `bench`, which need a real 0.180.0 and a stand-in model (their header); without them `held` says it was not played.

@@ -146,7 +146,7 @@ function queueTime(s,rescue=false) {
   const sent=Date.parse(s.mail.ts), wait=queued-sent
   const key=i?"sent2, queued2, start3":"sent, queued, start2"
   requireThat(wait<30000,(i?"second":"first")+" letter waited at least 30 s for the queue ("+wait+" ms)"+
-    " ms ["+key+"] "+JSON.stringify([sent,queued,s.starts[i+1]?.ms]))
+    " ["+key+"] "+JSON.stringify([sent,queued,s.starts[i+1]?.ms]))
 }
 function delivered(s,rescue=false) {
   single(s)
@@ -185,7 +185,8 @@ function delivered(s,rescue=false) {
     const u=seen[i]
     requireThat(u && s.starts[i+1].i<u.i && u.i<s.ends[i+1].i,"missing, early or repeated user message")
     const matches = t => t && t.split(head).length===2 && t.includes("[Message porté par un programme, "+o.mark+",") &&
-      (!i || !t.includes(s.first.ref)) && t.includes("from 'leader'") && t.split('    read: "').length===2 &&
+      (!i || ![s.first.ref,basename(s.first.ref),s.first.out[0].mark].some(x=>t.includes(x))) &&
+      t.includes("from 'leader'") && t.split('    read: "').length===2 &&
       t.includes('\n    read: "' + ref + '"') && t.includes("partent de "+s.cwd+".")
     requireThat(matches(u.text) && matches(asked[i]),"wrong mark or pointer in thread or model request")
   }
@@ -377,7 +378,7 @@ async function until(f,label,test,ms=35000,diagnose=()=>progress(snapshot(f))) {
 }
 function beginBridge(f) {
   return launch(f,"bridge",process.execPath,[bridge,"--bus",bus,"--root",f.root,"--home",f.home,
-    "--agent",app,"--codex",codex,"--every-ms","350","--retry-ms","1500"])
+    "--agent",app,"--codex",codex,"--every-ms","350","--retry-ms","1500",...(red?[]:["--watch-ms","2000"])])
 }
 function ready(f,pid) {
   return fs.existsSync(bridgeLog(f)) && read(bridgeLog(f)).includes(`bridge ${pid} starts: ${app} (`) &&
@@ -524,8 +525,8 @@ async function arm(busy) {
       await quiet(f,12,s=>unread(same(s),true))
       console.log("  NO BRIDGE: "+f.mail.id+" pending 1 -> 1, no row, no second turn")
       step(name+" / restore only the bridge for a positive control")
-      if (busy) {
-        // A service restart can find a saved state and an already idle window.
+      // Restart at rest. For mail sent mid-turn, start for the first time after the turn ends.
+      if (!busy) {
         dir(dirname(bridgeState(f)))
         write(bridgeState(f),JSON.stringify({sent:{},out:[]}))
       }
@@ -692,10 +693,12 @@ async function local() {
   rejectPair({users:pair.users.map(u=>u.text===text?{...u,text:text+" "}:u)},/first delivery changed/)
   rejectPair({prompts:[f.prompt,text,text,nextText]},/repeated letter/)
   rejectPair({prompts:[f.prompt,text,nextText,m.ref]},/repeated letter/)
-  const prose=nextText+" Please read "+m.ref+" again."
-  rejectPair({prompts:[f.prompt,text,prose]},/wrong mark or pointer/)
-  rejectPair({users:[...pair.users.slice(0,-1),{...pair.users.at(-1),text:prose}]},/wrong mark or pointer/)
-  reject(()=>queueTime({...pair,out:[pair.out[0],{queuedAt:secondAt+30000}],starts:[]},true),/second letter waited/)
+  for (const mention of [m.ref,basename(m.ref),mark]) {
+    const prose=nextText+" Please read "+mention+" again."
+    rejectPair({prompts:[f.prompt,text,prose]},/wrong mark or pointer/)
+    rejectPair({users:[...pair.users.slice(0,-1),{...pair.users.at(-1),text:prose}]},/wrong mark or pointer/)
+  }
+  reject(()=>queueTime({...pair,out:[pair.out[0],{queuedAt:secondAt+30000}],starts:[]},true),/second letter waited .*\(30000 ms\) \[sent2, queued2, start3\]/)
   const extra=nextText+'\n    read: "'+f.ref+'"'
   rejectPair({prompts:[f.prompt,text,extra]},/wrong mark or pointer/)
   rejectPair({users:[...pair.users.slice(0,-1),{...pair.users.at(-1),text:extra}]},/wrong mark or pointer/)
