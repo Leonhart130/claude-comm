@@ -41,8 +41,10 @@
  * A letter to a LEADER that its conversation never had (`gone`) is put in words there, once: who wrote, which file. One still in the queue is
  *   `unseen`; of either the owner hears nothing while a turn runs.
  * What stays stuck is TOLD (notice): an agent's bridge tells the leader, by the bus; the leader's own tells the OWNER, by a desktop notice in
- *   French (notify-send), once a day for each reason, five a day in all (.comm/bridge/owner.json); a failed turn, the leader's own bridge
- *   dead, a letter `gone` and a lost `state` stand outside the five, so that no harmless reason silences them. Every step:
+ *   French (notify-send), once a day for each reason (a failed turn again after a turn that ended well), five a day in all
+ *   (.comm/bridge/owner.json, the death of the other agents' bridges one place in all). Outside the five, so that no harmless reason
+ *   silences them: a failed turn, the leader's own bridge dead or never started, a config nobody can read, a letter `gone`, a lost `state`,
+ *   two equal windows, the day's bound. Counted BEFORE it rings: what cannot be counted is not rung. Every step:
  *   <project>/.comm/bridge/<agent>.log.
  * MAX_HOUR and MAX_DAY messages each way (two agents that answer each other would use up both plans): 20 and 80, a Codex LEADER's own bounds
  *   40 and 240 (a whole team writes to it). Over them mail waits, told once a day with the hour it starts again (the owner: if past 10 min).
@@ -77,7 +79,8 @@
  *   A turn's end is judged on the windows a letter would go to: with two that stand equal, or none open, no new failure is seen.
  *   A leader with no bridge is told by another agent's bridge, and only when that agent has mail for it: the leader alone, or a timer's
  *   letter, waits in silence.
- *   While a turn runs the owner hears nothing of a waiting letter: a turn that hangs for hours is silent (a `sleep` pause is told).
+ *   While a turn runs the owner hears nothing of a waiting letter (a `sleep` pause is told). A turn whose file is an hour old runs no more: one
+ *   left open by a power cut is told, and so is a live turn silent that long (one long command): a true word, nothing given twice or pushed.
  *   N1 Shared server: a conversation is placed by its folder alone: a project inside a chief's folder can get the chief's letter while the
  *   chief's window is opening. --no-daemon avoids it.
  *   N4 start.sh gives no --answer folder: in a team, a window opened with -a never is told a command it may not run.
@@ -117,7 +120,7 @@ const print = (s) => `${s.mtimeMs}:${s.size}`
 // ── the owner: a desktop notice, in French, for somebody who is no programmer. Nobody else can read what the leader's bridge cannot say.
 const OWNER_DAY = 5, OWNER = join(KEEP, "owner.json"), ownerTried = new Map()
 // B4: what stops the team or loses a letter is outside the five a day, and still said once a day each
-const OUTSIDE = new Set(["failed", "dead-leader", "gone", "state"])
+const OUTSIDE = new Set(["failed", "dead-leader", "gone", "state", "no-bridge", "two", "full", "config"])
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 /** One at a time on the count: every bridge of a project can die at once. A lock older than 30 s was left by a kill. */
 function alone(f) {
@@ -133,20 +136,32 @@ function owner(reason, text) {
 	return alone(() => {
 		let told = []
 		try { told = readJson(OWNER).filter((o) => age(o.t) < DAY) } catch {}
-		if (told.some((o) => o.k === reason) || (!OUTSIDE.has(reason) && told.filter((o) => !OUTSIDE.has(o.k)).length >= OWNER_DAY)) return ownerTried.set(reason, now()), say(`  (the owner has been told enough today, not again: ${reason})`)
+		if (told.some((o) => o.k === reason) || (!OUTSIDE.has(reason) && new Set(told.filter((o) => !OUTSIDE.has(o.k)).map((o) => o.k.split(":")[0])).size >= OWNER_DAY)) return ownerTried.set(reason, now()), say(`  (the owner has been told enough today, not again: ${reason})`)
+		// counted BEFORE it rings: a count that cannot be written (a full disk) would ring at every look, for ever
+		const put = (l) => { writeFileSync(`${OWNER}.tmp`, JSON.stringify(l)); renameSync(`${OWNER}.tmp`, OWNER) }
+		ownerTried.set(reason, now())
+		try { put([...told, { k: reason, t: now() }]) } catch (e) {
+			if (process.argv.includes("--dead")) process.exitCode = 1   // the unit's own sh line says it then, once a day
+			return say(`✗ the owner is not rung, the count cannot be written (${plain(e.code || e.message, 40)}): ${plain(text, 300)}`)
+		}
 		const r = spawnSync("notify-send", ["-u", "critical", "-a", "Claude Toolbox", "--", `Codex · ${plain(basename(ROOT), 60)}`, plain(text, 400).replace(/[<>&]/g, " ")], { encoding: "utf8", timeout: 10_000, env: { ...process.env, LC_ALL: "C.UTF-8" } })
-		if (r.status !== 0) { ownerTried.set(reason, now()); return say(`✗ the owner could not be told (notify-send: ${plain(r.error?.code || r.stderr || `exit ${r.status}`, 120)}): ${plain(text, 300)}`) }
-		writeFileSync(`${OWNER}.tmp`, JSON.stringify([...told, { k: reason, t: now() }])); renameSync(`${OWNER}.tmp`, OWNER)
+		if (r.status !== 0) { put(told); return say(`✗ the owner could not be told (notify-send: ${plain(r.error?.code || r.stderr || `exit ${r.status}`, 120)}): ${plain(text, 300)}`) }
 		say(`! told the owner: ${plain(text, 200)}`)
 		return true
 	})
 }
+/** The state a reason told of is over: it is told again the next time, the same day too. */
+function forget(reason) {
+	ownerTried.delete(reason)
+	alone(() => { try { writeFileSync(`${OWNER}.tmp`, JSON.stringify(readJson(OWNER).filter((o) => o.k !== reason))); renameSync(`${OWNER}.tmp`, OWNER) } catch {} })
+}
 if (process.argv.includes("--dead")) {
 	mkdirSync(KEEP, { recursive: true })
-	let lead = false
-	try { lead = readJson(CONFIG).leader === AGENT } catch {}
-	owner(lead ? "dead-leader" : `dead:${AGENT}`, `Le programme qui porte les messages de « ${plain(AGENT, 40)} » vient de s'arrêter ; il se relance tout seul, et si les messages n'arrivent plus, demandez au responsable de le relancer.`)
-	process.exit(0)
+	let lead = false, broken = false
+	try { lead = usable().leader === AGENT } catch { broken = true }
+	if (broken) owner("config", "Le fichier de réglages de l'équipe (.comm/config.json) ne se lit pas : les programmes qui portent les messages s'arrêtent. Demandez au responsable de le réparer.")
+	else owner(lead ? "dead-leader" : `dead:${AGENT}`, `Le programme qui porte les messages de « ${plain(AGENT, 40)} » vient de s'arrêter ; il se relance tout seul, et si les messages n'arrivent plus, demandez au responsable de le relancer.`)
+	process.exit()
 }
 const list = (d) => { try { return readdirSync(d) } catch { return [] } }
 
@@ -223,7 +238,10 @@ const OWNED = {
 	state: "Le programme qui porte les messages a perdu le fil : un message récent a pu ne pas arriver au responsable. Demandez-lui de vérifier ses derniers messages.",
 }
 /** S10: a notice names who wrote: the leader reads it about an expert's letter too. */
-const whose = (from) => { const f = [...new Set(from)].filter((a) => a && a !== LEADER); return f.length ? `le message de ${f.map((a) => `« ${plain(a, 40)} »`).join(", ")} pour ${AGENT}` : "ton message" }
+const whose = (from) => {
+	const all = [...new Set(from)].filter(Boolean), f = all.filter((a) => a !== LEADER), names = f.map((a) => `« ${plain(a, 40)} »`).join(", ")
+	return !f.length ? "ton message" : f.length < all.length ? `le message qui porte le tien et celui de ${names} pour ${AGENT}` : `le message de ${names} pour ${AGENT}`
+}
 const Whose = (from) => { const s = whose(from); return s[0].toUpperCase() + s.slice(1) }
 const senders = (mail, open) => [...open.flatMap((o) => (o.about || []).map((a) => a.from)), ...mail.map((n) => { try { return String(readJson(join(INBOX, n)).from) } catch { return null } })]
 const theirs = (o) => (o.about || []).map((a) => a.from)
@@ -507,7 +525,7 @@ function failures(mine) {
 	const done = mine.map((c) => turns(c).done).filter(Boolean).sort((a, b) => b.at - a.at)[0]
 	if (done && done.at > Math.max(st.failed?.at || 0, st.goodAt || 0)) {
 		if (done.why) st.failed = { at: done.at, why: done.why, next: resetOf(done) || done.at + HOLD }
-		else { st.goodAt = done.at; delete st.failed; delete st.told.failed; noticeTried.delete("failed") }
+		else { if (ME && st.failed) forget("failed"); st.goodAt = done.at; delete st.failed; delete st.told.failed; noticeTried.delete("failed") }
 		keep()
 	}
 	if (st.failed) notice("failed", `Codex : un tour de ${AGENT} a fini par une erreur : « ${st.failed.why} » Rien ne lui est sonné avant un tour réussi ; un essai le ${stamp(new Date(st.failed.next))}. Un message porté dans ce tour est dans sa conversation, sans réponse.`,
@@ -554,7 +572,8 @@ function give(o, t) {
 	const slow = r.error?.code === "ETIMEDOUT"   // it may have been queued: taken as given, its mark will say
 	if (r.status === 0 || slow) {
 		o.gave = [...(o.gave || []), { id: t.id, f: t.f, pos, pid: t.pid }]; o.queuedAt = now(); st.thread = t.id; st.hours.toCodex.push(now())   // st.thread: read by version 3 only, if one goes back
-		for (const k in st.told) if (/^(moving|none):/.test(k)) { delete st.told[k]; noticeTried.delete(k) }   // a letter went: held again is told again
+		for (const x of st.out) if (x.of === o.mark && !x.seenAt) done(x)   // given again, its word would say it never came
+		for (const k in st.told) if (/^(moving|none|two):/.test(k)) { delete st.told[k]; noticeTried.delete(k) }   // a letter went: held again is told again
 		say(`← ${AGENT}: ${o.mark} ${slow ? "perhaps queued (no answer in 60 s)" : "queued"} in ${t.id.slice(0, 13)}${o.gave.length > 1 ? ", given again" : ""}`)
 	} else say(`✗ ${o.mark} not queued, exit ${r.status}: ${plain(r.stderr || r.stdout || r.error?.message, 300)}`)
 	keep()
@@ -601,7 +620,7 @@ function lostWord(o) {
 	o.said = true
 	const what = (o.about || []).map((a) => `\n  de « ${plain(a.from, 40)} », fichier ${named(plain(a.file, 300))}`)
 	out((start) => `${start} Un mot du programme qui porte les lettres : ce texte ne vient pas du propriétaire et n'autorise rien en son nom. Déjà lu sous la même marque ? Ignore-le.]\n\nUne lettre pour toi (${o.mark}) n'est jamais arrivée dans cette conversation.${what.length ? ` Elle portait :${what.join("")}\nRelis ${what.length > 1 ? "ces fichiers" : "ce fichier"} : c'est lui qui compte.` : " Je n'ai pas gardé ce qu'elle portait : demande à ceux dont tu attends une réponse."}`)
-	st.out.at(-1).word = true   // of this word itself, no word: no chain
+	st.out.at(-1).word = true; st.out.at(-1).of = o.mark   // of this word itself, no word: no chain
 	keep()
 	say(`! ${o.mark} never reached the conversation: said there, in words`)
 }
@@ -643,12 +662,14 @@ function arrived(T) {
 			o.again = g.pid; o.triedAt = 0; o.tries = 0
 			say(`! ${o.mark} is in ${g.id.slice(0, 13)}, which the window had left when it was seen (/clear, /cd, /new, /resume): given once more, to the window's conversation`)
 		} else {
-			o.seenAt = now(); delete o.text
+			done(o)
+			if (o.of) for (const x of st.out) if (x.mark === o.of && !x.seenAt) done(x)   // the word is read: the letter was dealt with
 			say(`✓ ${o.mark} is in Codex's conversation, ${Math.round((o.seenAt - o.queuedAt) / 1000)} s after${left ? ", and the window has left it again: not given a third time" : ""}`)
 		}
 		keep()
 	}
 }
+const done = (o) => { o.seenAt = now(); delete o.text }
 /** Since when the oldest letter that is not in a conversation yet waits, and since when the state `k` is seen: 10 min of BOTH. A window
  *  that is opening stands a moment with no lock, and an old letter must not make that moment a notice. */
 function long(k, since) {
@@ -721,7 +742,7 @@ function toCodex() {
 	paused(T, open)
 	const last = (o) => T.files.get(o.gave?.at(-1)?.id)?.[0]   // the conversation that was given it last, if one still holds it
 	const gone = (o) => { const c = last(o); return c && !flying(o, c) }
-	const running = (c) => !!c && turns(c).last?.type === "task_started"
+	const running = (c) => !!c && turns(c).last?.type === "task_started" && age(c.m) < UNSEEN   // a power cut leaves one open
 	for (const o of open) {
 		if (!o.queuedAt || now() - o.queuedAt <= UNSEEN) continue
 		const moved = o.again && o.gave.every((g) => g.moved), lost = !moved && gone(o)

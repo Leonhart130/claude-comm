@@ -11,7 +11,7 @@
 H=$(cd "$(dirname -- "$0")" && pwd); BASE=$HOME/.local/share/claude-toolbox/codex; D=$HOME/.config/systemd/user
 
 # N2: one at a time: two at once wrote the same .tmp files
-[ "$2" = --list ] || { mkdir -p "$BASE" && exec 9> "$BASE/.lock" && flock -w 120 9 || { echo "✗ $BASE/.lock cannot be taken: another start.sh?" >&2; exit 1; }; }
+[ "$2" = --list ] || { mkdir -p "$BASE" && exec 9> "$BASE/.lock" && flock -w 60 9 || { echo "✗ $BASE/.lock cannot be taken: another start.sh?" >&2; exit 1; }; }
 
 print_of() { (cd "$1" && find . -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-12); }
 # the bus's files: those of the copy we stand in, else those the installer names in this repository

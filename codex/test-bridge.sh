@@ -914,6 +914,63 @@ post chief leader UN; br leader; [ "$(nq $X)" = 0 ] && [ "$(box leader)" = 1 ]; 
 newteam "F1: the leader's window shows a conversation born elsewhere"; windows; shut wl; conv $X "$PJ"; at side "$PJ" $X; conv $A "$d/elsewhere"; dec leader wl $A
 post chief leader UN; br leader; [ "$(nq $X)" = 0 ] && [ "$(nq $A)" = 0 ] && [ "$(box leader)" = 1 ]; ok $? "F1: a conversation born elsewhere: held"
 }
+used5() { node -e 'require("fs").writeFileSync(process.argv[1],JSON.stringify(["a","b","c","d","e"].map(k=>({k,t:Date.now()}))))' "$PJ/.comm/bridge/owner.json"; : > "$d/notified"; }   # the owner's five are used
+deaf() {
+newteam "F4: what leaves the leader deaf stands outside the five"; windows; br leader
+used5; counted leader 240 72000000 280000; post chief leader UN; br leader; [ "$(told 'reprend')" = 1 ]; ok $? "F4: the day's bound is told though five are used"
+used5; counted leader 0 0 0; conv $X "$PJ"; at side "$PJ" $X; br leader; waited; br leader; [ "$(told 'Deux fenêtres')" = 1 ]; ok $? "F4: two equal windows too"
+used5; br chief; waited; br chief; [ "$(told 'ne tourne pas')" = 1 ]; ok $? "F4: a leader with no bridge too"
+shut side; shut wl; used5; br leader; waited; br leader; [ "$(told .)" = 0 ]; ok $? "control: a closed window stays inside the five"
+}
+oneplace() {
+newteam "F5: one fault that fells every bridge takes one place of the five"; windows
+for a in chief chief2 expert expert2 other; do br $a --dead; done; [ "$(told 'vient de s.arrêter')" = 5 ]; ok $? "control: each death is told"
+shut wl; post chief leader UN; br leader; waited; br leader; [ "$(told 'fermée')" = 1 ]; ok $? "F5: the leader's closed window is still told"
+rm "$PJ/.comm/bridge/owner.json"; used5; echo '{ broken' > "$PJ/.comm/config.json"; for a in leader chief chief2; do br $a --dead; done; [ "$(told 'réglages')" = 1 ] && [ "$(told .)" = 1 ]; ok $? "F5: a config nobody can read: one reason for all, told though five are used"
+}
+uncounted() {
+newteam "F2: the count cannot be written"; windows; shut wl; post chief leader UN; br leader; waited; mkdir "$PJ/.comm/bridge/owner.json.tmp"
+br leader; br leader; br leader --dead 2> /dev/null; br leader --dead 2> /dev/null; [ "$(told .)" = 0 ]; ok $? "F2: not rung, and so never at every look"
+r=0; br leader --dead 2> /dev/null || r=$?; [ $r != 0 ]; ok $? "F2: the dead unit gets a failure back: its sh line says it, once a day"
+rmdir "$PJ/.comm/bridge/owner.json.tmp"; br leader; br leader; [ "$(told 'fermée')" = 1 ] && [ "$(told .)" = 1 ]; ok $? "control: it can be written again: told, once"
+}
+twice() {
+newteam "F3: a lost letter, its word read, then a new conversation"; windows
+post chief leader PERDU; br leader; : > "q/$L0"; turned $L0 100; AG=leader age 3700000; br leader; br leader; grep -q "n'est jamais arrivée" "q/$L0"; ok $? "control: said in words"
+arrive $L0; br leader; conv $X "$PJ"; shut wl; at wl "$PJ" $X; AG=leader age 3700000; br leader; br leader; [ "$(nq $X)" = 0 ]; ok $? "F3: the word read: the letter is done with, not given to the next conversation"
+newteam "F3: a lost letter, its word not read yet, then a new conversation"; windows
+post chief leader PERDU; br leader; : > "q/$L0"; turned $L0 100; AG=leader age 3700000; br leader; br leader; shut wl; conv $X "$PJ"; at wl "$PJ" $X; AG=leader age 3700000; br leader; grep -q PERDU "q/$X"; ok $? "control: the letter is given to the new conversation"
+arrive $X; br leader; br leader; ! grep -q "jamais arrivée" "$(S $X)" && [ "$(nq $X)" = 0 ]; ok $? "F3: and never a word after it that it did not arrive"
+}
+cut() {
+newteam "F6: a turn left open by a power cut"; windows
+ev $L0 task_started 15000; post chief leader UN; br leader; AG=leader age 3700000; touch -d '2 hours ago' "$(S $L0)"; br leader; br leader; [ "$(told "attend depuis plus d'une heure")" = 1 ] && [ "$(nq $L0)" = 1 ]; ok $? "F6: its file an hour old: no turn runs, the owner is told, nothing given twice"
+}
+equal() {
+newteam "F7: a chief's two equal windows, cured, then equal again"; windows; conv $X "$PJ/chief"; at side "$PJ/chief" $X
+post . chief UN; br chief; waited; br chief; [ "$(inl 'Deux fen')" = 1 ]; ok $? "control: told"
+hold side; br chief; [ "$(nq $CH)" = 1 ]; ok $? "control: one closed: given"; arrive $CH; br chief; rm -f "$PJ"/.comm/inbox/leader/*
+hold side $X; post . chief DEUX; br chief; waited; br chief; br chief; [ "$(inl 'Deux fen')" = 1 ]; ok $? "F7: the same two equal again: told again"
+}
+stops() {
+newteam "note 8: two stops of the leader the same day"; windows; br leader
+ev $L0 task_complete 200 ',"error":{"message":"usage limit reached"}'; br leader; br leader; [ "$(told 'arrêté sur une erreur')" = 1 ]; ok $? "control: the first stop is told, once"
+turned $L0 100; br leader; ev $L0 task_complete 5 ',"error":{"message":"usage limit reached"}'; br leader; br leader; [ "$(told 'arrêté sur une erreur')" = 2 ]; ok $? "note 8: after a turn that ended well, the next stop is told"
+}
+both() {
+newteam "note 11: a letter of the leader's and one of a chief's, lost together"; windows
+post . expert DUCHEF; post chief expert DUPETIT; br expert; [ "$(nq $EX)" = 1 ]; ok $? "control: both in one message"
+: > "q/$EX"; turned $EX 100; AG=expert age 3700000; br expert; br expert; [ "$(inl 'le tien et celui de « chief »')" -ge 1 ]; ok $? "note 11: the leader's and the chief's are both named"
+}
+again2() {
+newteam "uncovered: a letter found again, lost in its turn"; windows
+br leader; post chief leader RETROUVE; n=$(ls "$PJ/.comm/inbox/leader"); mkdir -p "$PJ/.comm/delivered"; mv "$PJ/.comm/inbox/leader/$n" "$PJ/.comm/delivered/"
+node -e 'const f=process.argv[1],fs=require("fs"),s=JSON.parse(fs.readFileSync(f));s.taking=[process.argv[2]];fs.writeFileSync(f,JSON.stringify(s))' "$PJ/.comm/bridge/leader.json" "$n"; br leader; [ "$(nq $L0)" = 1 ]; ok $? "control: found again and given"
+: > "q/$L0"; turned $L0 100; AG=leader age 3700000; br leader; br leader; grep -qF "de « chief », fichier \"$PJ/chief/brief.md\"" "q/$L0"; ok $? "its word names who wrote and which file"
+newteam "uncovered: one wait ends another"; windows; shut wl; at wl "$PJ" $B4; post chief leader UN; br leader; waited; at wl "$PJ" $B4; hold wl $L0 $X; conv $X "$PJ"; br leader; : > "$d/notified"; rm -f "$PJ/.comm/bridge/owner.json"; hold wl $B4; br leader; [ "$(told .)" = 0 ]; ok $? "a state seen again after another: its ten minutes start again"
+newteam "uncovered: only its own mail makes a bridge say the leader has none"; windows; post chief2 leader UN; br chief; waited; br chief; [ "$(told .)" = 0 ]; ok $? "another's letter: the chief's bridge says nothing"
+br chief2; waited; br chief2; [ "$(told 'ne tourne pas')" = 1 ]; ok $? "control: the writer's own bridge says it"
+}
 outside() {
 newteam "B4: five harmless reasons, then what stops the team"; windows
 five() { node -e 'require("fs").writeFileSync(process.argv[1],JSON.stringify(process.argv.slice(2).map(k=>({k,t:Date.now()}))))' "$PJ/.comm/bridge/owner.json" "$@"; : > "$d/notified"; }
@@ -1001,7 +1058,7 @@ for a in owner chief-dead; do r=0; sh "$START" "$PJ" $a > o6 2>&1 || r=$?; r2=0;
 
 if [ -n "$1" ]; then "$1"; exit $f; fi
 export BRIDGE START V3 V4 V42 BRIDGE_T="$T"; me=$H/$(basename -- "$0")
-all='s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 k1 k4 k4b k5 k6 k8 k9 k10 k12 k13 k13b k15 k18 k19 k20 k21 g1 g1b g2 g2b g3 g3b g3c e1 e2 r1 i1 i2 i3 i4 i5 v3 kin kring kwin kstate kcount kpiece kslow kpause s14b q1 q2 q4 q5 d1 d2 d3 d4 kname krec g3d onewin ownproc again resend noturn noturn2 nobox quote quote2 aA aB aC aD aG twoours sub sub2 link names unread t1 t2 t3 t4 t4b t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 opening opening2 twoforeign ownerfold ourlock box000 v4 v42 pause pause2 said_paths many found lost longturn twin twin2 outside short morning visitor inner desktop nobridge named_in_it born units bounds own stays'
+all='s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 k1 k4 k4b k5 k6 k8 k9 k10 k12 k13 k13b k15 k18 k19 k20 k21 g1 g1b g2 g2b g3 g3b g3c e1 e2 r1 i1 i2 i3 i4 i5 v3 kin kring kwin kstate kcount kpiece kslow kpause s14b q1 q2 q4 q5 d1 d2 d3 d4 kname krec g3d onewin ownproc again resend noturn noturn2 nobox quote quote2 aA aB aC aD aG twoours sub sub2 link names unread t1 t2 t3 t4 t4b t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 opening opening2 twoforeign ownerfold ourlock box000 v4 v42 pause pause2 said_paths many found lost longturn twin twin2 outside short morning visitor inner desktop nobridge named_in_it born units bounds own stays deaf oneplace uncounted twice cut equal stops both again2'
 printf '%s\n' $all | xargs -P 4 -I@ sh -c 'sh "$1" @ > "$2/@.out" 2>&1; echo $? > "$2/@.exit"' sh "$me" "$T"
 for s in $all; do cat "$T/$s.out"; [ "$(cat "$T/$s.exit")" = 0 ] || f=1; done
 k=$(cat "$T"/*.out | grep -c '^  SKIP'); echo; [ $f = 0 ] && echo "ALL OK$([ "$k" = 0 ] || echo " ($k SKIPPED)")" || echo "SOME FAILED"; exit $f
