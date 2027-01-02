@@ -529,7 +529,8 @@ export function play(k, sc, side) {
 				// A held watch runs the command behind its session. Setup steps run no tool.
 				const envDo = { ...env, ...side.env, ...(s.runsTool ? side.sample?.() : {}) }
 				const proof = s.runsTool && side.node && envDo.NODE_V8_COVERAGE && traceOf(envDo.NODE_V8_COVERAGE, side.entry?.(k, []))
-				s.do(D, { H, scratch: k.scratch, pids, ticks, boot, here, line: (args) => line(side, args), env: envDo, other: side.other && ((args) => ({ line: line(side.other, args), env: { ...env, ...side.other.env } })) })
+				const cut = () => cuts.push(`step ${i + 1} (held)`)
+				s.do(D, { H, cut, scratch: k.scratch, pids, ticks, boot, here, line: (args) => line(side, args), env: envDo, other: side.other && ((args) => ({ line: line(side.other, args), env: { ...env, ...side.other.env } })) })
 				const missing = proof && proof()
 				if (missing) mute.push(`step ${i + 1} (held): ${missing}`)
 				continue
@@ -653,7 +654,8 @@ function cutFaults(node, port) {
 	return [...new Set([...a, ...b])].map((step) => {
 		const where = step.includes("rereading") ? "on the same project" : !a.has(step) ? "on the program side"
 			: !b.has(step) ? "on the Node side" : "on both sides: nothing was compared"
-		return `${step}: ${LATE}, ${where}`
+		const why = step.endsWith(" (held)") ? "the held step did not finish" : LATE
+		return `${step}: ${why}, ${where}`
 	})
 }
 /** The faults of one scenario: what differs, by name. */
@@ -793,9 +795,9 @@ export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin =
 				look()
 				const theirs = play(k, sc, { ...port, other: base, look })
 				const stopped = incomplete(node, theirs, tree)
-				if (stopped) return stopped
+				const missing = node.cuts.length ? [] : [...unshown(sc, own), ...unmet]
+				if (stopped) return { ...stopped, missing }
 				rows.replays += node.replays + theirs.replays
-				const missing = [...unshown(sc, own), ...unmet]
 				return { node, port: theirs, tree, missing, faults: [...node.mute, ...tree.map(loadedWords), ...compare(node, theirs, tool.smooth), ...missing] }
 			}
 			const pair = (look) => {
@@ -817,8 +819,8 @@ export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin =
 				look()
 				return both(look)
 			}
-			const { node, port, tree, faults, world, cut } = (at.judge ?? judged)(k.T, pair, rows.world)
-			rows.push({ name: sc.name, faults, world, cut, tree, mute: node.mute, unproven: node.unproven, commands: port.out.length / 3 - port.observed, observed: port.observed, out: node.out })
+			const { node, port, tree, faults, world, cut, missing } = (at.judge ?? judged)(k.T, pair, rows.world)
+			rows.push({ name: sc.name, faults, world, cut, tree, missing, mute: node.mute, unproven: node.unproven, commands: port.out.length / 3 - port.observed, observed: port.observed, out: node.out })
 			rows.ids.push(...idsOf(node).values(), ...idsOf(port).values())
 		}
 		return rows
@@ -1460,14 +1462,19 @@ export function playMutants(mutants, tools) {
 				return { ...m, no: stopped.cut, world: rows.world }
 			}
 			rmSync(bin, { force: true })   // /tmp is memory
-			const unproved = rows.find((row) => row.tree?.length || row.mute?.length)
-			if (unproved) return { ...m, no: unproved.mute[0] ?? loadedWords(unproved.tree[0]) }   // every mutant would "redden" for that
+			// Missing evidence on the reference side cannot convict a mutant.
+			const unproved = rows.find((row) => row.tree?.length || row.mute?.length || row.missing?.length)
+			if (unproved) return { ...m, no: unproved.mute?.[0] ?? unproved.missing?.[0] ?? loadedWords(unproved.tree[0]) }   // every mutant would "redden" for that
 			if (!rows.length) return { ...m, no: `no scenario of '${m.case}'` }
 			const red = rows.filter((row) => row.faults.length && !row.world).map((row) => `[${row.name}] ${row.faults[0]}`)
 			if (!red.length && rows.some((row) => row.world)) return { ...m, no: "the world has a .git above the root: not judged" }
 			return { ...m, red, world: rows.world }
-			// a step that gives up is not a red: it is said, and the next mutant is played
-		} catch (e) { return { ...m, no: `the judge stopped: ${e.message}` } } finally { useStandin(previous) } })
+		} catch (e) {
+			// Even a step that throws a non-Error owes a verdict. Keep the next mutant independent.
+			let why = "unknown error"
+			try { why = String(e?.message ?? e) } catch {}
+			return { ...m, no: `the judge stopped: ${why}` }
+		} finally { useStandin(previous) } })
 	} finally { k.close() }
 }
 

@@ -9,6 +9,7 @@
  * of what the judge reads, a temporary file's writer, Node's path in "spawnSync <node> ...".
  */
 import { writeFileSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, existsSync, utimesSync, chmodSync, symlinkSync, rmSync, copyFileSync } from "node:fs"
+import { isDeepStrictEqual } from "node:util"
 import { join, dirname } from "node:path"
 import { spawnSync, execFileSync } from "node:child_process"
 import { S, any, msg, record, busy, idle, removeAll, play } from "./core.mjs"
@@ -19,7 +20,11 @@ const DIRS = { "app/.k": "", "web/.k": "", "db/.k": "", "nobody/.k": "", ".h/.k"
 const CFG = { leader: "leader", agents: AGENTS, teams: { app: ["web"] } }
 /** `keepAliveS` 0.3 unless said: two passes at --every 0.2. */
 const cfg = (watch = {}, more = {}) => ({ ...CFG, ...more, watch: { keepAliveS: 0.3, ...watch } })
-const watch = (name, w, sc = {}) => S(name, { config: cfg(w), ...sc, files: { ...DIRS, ...sc.files } })
+// A second held step moves the first one's evidence aside. Check both the live and the saved folders.
+const finished = (D) => readdirSync(D, { withFileTypes: true })
+	.filter((d) => d.isDirectory() && d.name.startsWith(".h") && existsSync(join(D, d.name, "never")))
+	.map((d) => `${d.name}/never: the held step did not finish`)
+const watch = (name, w, sc = {}) => S(name, { requires: finished, config: cfg(w), ...sc, files: { ...DIRS, ...sc.files } })
 
 // ── times, written when the step is reached ──────────────────────────────────────────────────────────────────────────
 const MIN = 60_000, HOUR = 60 * MIN
@@ -82,23 +87,26 @@ const OUTER = `S=$1 mode=$2; shift 2
 /** `actions`: shell text run by the stand-in session; `"$@"` is this side's watch, `$NODE` Node's, `$P0` and `$T0` the
  *  pid and start of the scenario's first session. `want`: the status files that must be there before the step ends (a
  *  session killed writes no `done`). `long`: the step may take that many ms (a `who` that is late takes 8 s, twice). */
-const held = (actions, want = [], mode = "reaped", long = 15_000) => ({ runsTool: true, do: (D, { line, env, pids, ticks, scratch }) => {
+const held = (actions, want = [], mode = "reaped", long = 15_000) => ({ runsTool: true, do: (D, { line, env, pids, ticks, scratch, cut }) => {
 	const NODE = [process.execPath, join(oracleHeld().bin, "watch.mjs")]
 	const O = join(D, ".h"), shell = join(scratch, "claude")
 	// what an earlier step of this kind left is compared too: set aside, not removed
-	if (existsSync(join(O, "done")) || existsSync(join(O, "status1"))) renameSync(O, join(D, `.h-${readdirSync(D).filter((n) => /^\.h-\d+$/.test(n)).length + 1}`))
+	if (existsSync(join(O, "never")) || existsSync(join(O, "done")) || existsSync(join(O, "status1"))) renameSync(O, join(D, `.h-${readdirSync(D).filter((n) => /^\.h-\d+$/.test(n)).length + 1}`))
 	removeAll(O)
 	mkdirSync(O, { recursive: true })
 	if (!existsSync(shell)) symlinkSync("/bin/sh", shell)
 	// An explicit Node partner must not supply the trace owed by "$@".
 	const names = `NODE=${quote(NODE[0])}; NODEW=${quote(NODE[1])}; P0=${pids[0] ?? ""}; T0=${ticks[0] ?? ""}; TILL=${long / 20}`
 	const r = spawnSync("/bin/sh", ["-c", OUTER, "sh", shell, mode, O, `${names}\n${actions}`, ...line([])], { cwd: D, env: { ...env, INNER, RUN }, encoding: "utf8", timeout: long + 5000 })
+	if (r.error && r.error.code !== "ETIMEDOUT") throw r.error
 	if (r.status !== 0) writeFileSync(join(O, "never"), `the harness: ${r.stderr}`)
 	const there = () => existsSync(join(O, "no-lease")) || (want.length ? want.every((n) => existsSync(join(O, `status${n}`)) && readFileSync(join(O, `status${n}`), "utf8").endsWith("\n")) : existsSync(join(O, "done")))
 	for (let i = 0; i < long / 20 && !there(); i++) nap(20)
 	if (!there()) writeFileSync(join(O, "never"), `the step was not over after ${long / 1000} s`)
 	nap(50)
 	if (existsSync(join(O, "no-lease"))) throw new Error("could not take the write lease on the session record")
+	// Charge the timeout to this side and step, even when both sides left identical files.
+	if (existsSync(join(O, "never"))) cut()
 	// HOME is compared too. Keep the stand-in's identity even after its death or a torn record.
 	const session = join(O, "session")
 	if (existsSync(session)) {
@@ -140,7 +148,9 @@ const letters = (name, sc) => watch(name, { unreadMin: 10, letters: ["ex/in"], .
 const reply = (name, header, ms = MIN) => old(`ex/out/${name}`, ms, `---\n${header}\n---\nbody\n`)
 
 // a plain file under a write lease: an open waits for the lease to be given back or broken by the kernel
-const LEASE = `HOLD() { python3 -Ic 'import fcntl,os,signal,sys; signal.signal(signal.SIGIO,signal.SIG_IGN); signal.alarm(40); f=os.open(sys.argv[1],os.O_RDWR); fcntl.fcntl(f,fcntl.F_SETLEASE,fcntl.F_WRLCK); open(sys.argv[1]+"-held","w").close(); signal.pause()' "$1" </dev/null >/dev/null 2>&1 & H=$!; till '[ -e .h/f-held ] || ! kill -0 "$H" 2>/dev/null'; [ -e "$1-held" ] || { : > "$O/no-lease"; exit 1; }; }
+const ASKED = { ".h/f-asked": /asked/ }
+const LEASE = `HOLD() { python3 -Ic 'import fcntl,os,signal,sys; signal.signal(signal.SIGIO,lambda *_:open(sys.argv[1]+"-asked","w").write("asked")); signal.alarm(40); f=os.open(sys.argv[1],os.O_RDWR); fcntl.fcntl(f,fcntl.F_SETLEASE,fcntl.F_WRLCK); open(sys.argv[1]+"-held","w").close()
+while True: signal.pause()' "$1" </dev/null >/dev/null 2>&1 & H=$!; till '[ -e .h/f-held ] || ! kill -0 "$H" 2>/dev/null'; [ -e "$1-held" ] || { : > "$O/no-lease"; exit 1; }; }
 R="$HOME/.claude/sessions/$P0.json"
 REC() { printf '{"pid":%s,"procStart":"%s","sessionId":"s",%s,"statusUpdatedAt":1000000000000}' $P0 $T0 "$1"; }
 `
@@ -317,11 +327,11 @@ const SCENARIOS = [
 	watch("the first kept by Node, then read", { unreadMin: 10, memoryMb: 1e9 }, { steps: [mail("a.json", 30 * MIN), held(`W /usr/bin/env -u NODE_V8_COVERAGE "$NODE" "$NODEW" --every 0.2\nended 1\nW "$@" --every 0.2\nended 2`)] }),
 
 	// ── a `who` that is held, late or too long ──
-	stuck("who held by a record it waits for, at the start", { shows: [/who is asking could not be read: .*ETIMEDOUT/], sessions: [{ in: "web", record: idle }], steps: [held(`${LEASE}cp "$R" .h/f; HOLD .h/f; mv .h/f "$R"\nW "$@" --every 0.2\nended 1\nkill $H; rm .h/f-held`, [], "reaped", 30_000)] }),
-	stuck("who held by a record it waits for, while the watch runs", { shows: [/UNREADABLE - who: [^\n]*ETIMEDOUT/], watch: { keepAliveS: 60 }, sessions: [{ in: "web", record: idle }], steps: [held(`${LEASE}W "$@" --every 0.1\nup\ncp "$R" .h/f; HOLD .h/f; mv .h/f "$R"\nended 1\nkill $H; rm .h/f-held "$R"`, [], "reaped", 30_000)] }),
+	stuck("who held by a record it waits for, at the start", { holds: ASKED, shows: [/who is asking could not be read: .*ETIMEDOUT/], sessions: [{ in: "web", record: idle }], steps: [held(`${LEASE}cp "$R" .h/f; HOLD .h/f; mv .h/f "$R"\nW "$@" --every 0.2\nended 1\nkill $H; rm .h/f-held`, [], "reaped", 30_000)] }),
+	stuck("who held by a record it waits for, while the watch runs", { holds: ASKED, shows: [/UNREADABLE - who: [^\n]*ETIMEDOUT/], watch: { keepAliveS: 60 }, sessions: [{ in: "web", record: idle }], steps: [held(`${LEASE}W "$@" --every 0.1\nup\ncp "$R" .h/f; HOLD .h/f; mv .h/f "$R"\nended 1\nkill $H; rm .h/f-held "$R"`, [], "reaped", 30_000)] }),
 	// the first `who` is let go after its 8 s, with a record that says a dialog: what it answers then is nobody's
 	// the late answer says idle and the dialog begins after it was made, before the next pass: only a `who` asked anew shows it
-	stuck("who answers late, and what it answers late is thrown away", { shows: [/DIALOG - /], watch: { keepAliveS: 13 }, sessions: [{ in: "db", record: idle }], steps: [held(`${LEASE}W "$@" --every 3\nup\ncp "$R" .h/rec\nREC '"status":"idle"' > .h/f; HOLD .h/f; mv .h/f "$R"\nsleep 12.5\ncp .h/rec "$R.new"; mv "$R.new" "$R"\nkill $H\nsleep 0.5\nREC '"status":"waiting","waitingFor":"x"' > "$R.new"; mv "$R.new" "$R"\nended 1\nrm .h/rec .h/f-held`, [], "reaped", 30_000)] }),
+	stuck("who answers late, and what it answers late is thrown away", { holds: ASKED, shows: [/DIALOG - /], watch: { keepAliveS: 13 }, sessions: [{ in: "db", record: idle }], steps: [held(`${LEASE}W "$@" --every 3\nup\ncp "$R" .h/rec\nREC '"status":"idle"' > .h/f; HOLD .h/f; mv .h/f "$R"\nsleep 12.5\ncp .h/rec "$R.new"; mv "$R.new" "$R"\nkill $H\nsleep 0.5\nREC '"status":"waiting","waitingFor":"x"' > "$R.new"; mv "$R.new" "$R"\nended 1\nrm .h/rec .h/f-held`, [], "reaped", 30_000)] }),
 	stuck("who answers past its 1 MiB, at the start", { shows: [/who is asking could not be read: .*ENOBUFS/], sessions: [{ in: "web", record: record({ status: "x".repeat(1_100_000) }) }], steps: [run()] }),
 	stuck("who answers past its 1 MiB while the watch runs", { shows: [/UNREADABLE - who: [^\n]*ENOBUFS/], watch: { keepAliveS: 60 }, sessions: [{ in: "web", record: idle }], steps: [held(`W "$@" --every 0.1\nup\nR="$HOME/.claude/sessions/$P0.json"\n{ printf '{"pid":%s,"procStart":"%s","sessionId":"s","status":"' $P0 $T0; head -c 1100000 /dev/zero | tr '\\0' x; printf '"}'; } > .h/big; mv .h/big "$R"\nended 1\nrm "$R"`)] }),
 
@@ -334,7 +344,7 @@ const SCENARIOS = [
 	watch("a fault held whose half hour ends while the watch lives", { unreadMin: 10, keepAliveS: 4 }, { shows: [/UNREADABLE - inbox: /], files: { ".comm/inbox/leader": "x" }, steps: [state(() => ({ said: { "fault|inbox|ENOTDIR": said(30 * MIN - 1500) } })), run(".", ["--every", "0.1"])] }),
 	watch("the time of the last pass is written again after a minute", { memoryMb: 1 }, { steps: [held(`mkdir -p .comm/watch\nP=$(( $(date +%s) - 61 ))000\nprintf '{"said":{},"over":{},"floors":{},"unseen":{},"pass":%s,"heard":{"pid":%s,"start":%s,"boot":"%s","id":"s"}}' $P $$ "$tick" "$(cat /proc/sys/kernel/random/boot_id)" > .comm/watch/leader.state.json\nW "$@" --every 0.2\nended 1\nN=$(grep -o '"pass":[0-9]*' .comm/watch/leader.state.json | cut -d: -f2)\nif [ $(( N - P )) -gt 30000 ]; then echo new; else echo old; fi > "$O/pass"`)] }),
 	watch("a pace of thirty seconds makes one pass in the first seconds", { unreadMin: 10, keepAliveS: 60 }, { shows: [/STOPPED - a signal, SIGTERM/], files: { ".comm/inbox/leader": "x" }, steps: [held(`W ${LONG}\nup\nsleep 1\nkill -TERM $(pid 1)\nended 1`)] }),
-	stuck("the session above dies while a pass is held, with a cause to say", { shows: [/SESSION GONE - /], watch: { keepAliveS: 60 }, config: cfg({ stuckMin: 10, keepAliveS: 60 }, { usage: { session: 80 } }), sessions: [{ in: "web", record: idle }], steps: [reading({ five_hour: { pct: 10 } }), held(`${LEASE}W "$@" --every 0.2\nup\ncp "$R" .h/f; HOLD .h/f; mv .h/f "$R"\nsleep 0.7\nprintf '{"v":1,"at":%s,"five_hour":{"pct":95}}' $(date +%s)000 > .run/claude-comm/usage.json\n/bin/sh -c 'sleep 0.5; kill $1' sh $H &\nkill -9 $$`, [1])] }),
+	stuck("the session above dies while a pass is held, with a cause to say", { holds: ASKED, shows: [/SESSION GONE - /], watch: { keepAliveS: 60 }, config: cfg({ stuckMin: 10, keepAliveS: 60 }, { usage: { session: 80 } }), sessions: [{ in: "web", record: idle }], steps: [reading({ five_hour: { pct: 10 } }), held(`${LEASE}W "$@" --every 0.2\nup\ncp "$R" .h/f; HOLD .h/f; mv .h/f "$R"\nsleep 0.7\nprintf '{"v":1,"at":%s,"five_hour":{"pct":95}}' $(date +%s)000 > .run/claude-comm/usage.json\n/bin/sh -c 'sleep 0.5; kill $1' sh $H &\nkill -9 $$`, [1])] }),
 
 	// ── stderr that cannot be written ──
 	watch("stderr that cannot be written loses no cause", { memoryMb: ABOVE }, { shows: [/ MEMORY - /], steps: [held(`mkdir -p .comm/watch\nprintf '{' > .comm/watch/leader.state.json\nW /bin/sh -c 'exec "$@" 2>/dev/full' sh "$@" --every 0.2\nended 1`), held(`rm .comm/watch/leader.state.json; mkdir .comm/watch/leader.state.json\nW /bin/sh -c 'exec "$@" 2>/dev/full' sh "$@" --every 0.2\nended 1`), numbered()] }),
@@ -419,14 +429,14 @@ export const SMOOTH = [
 	// Node says its own path where the program, which starts no `node` to ask `who`, says the word
 	["Node's path", (t) => t.replace(/spawnSync [^ "]*\/node(?=[ "\\])/g, "spawnSync node")],
 	// Only this repeated config fault has a parser message cut at 160, possibly mid-word on a long path.
-	// Keep the source and code on the line and in both log entries. Other JSON errors still owe their place.
-	["the clipped config error", (t) => t.replace(/((?:UNREADABLE - |"thing":")config: could not be read on two passes in a row \(EPARSE\)) (?:\\.|[^"\\\r\n])+/g, "$1")],
+	// Keep the filename and reason through `cannot be used:` in the line and logs. Other JSON errors still owe their place.
+	["the clipped config error", (t) => t.replace(/((?:UNREADABLE - |"thing":")config: could not be read on two passes in a row \(EPARSE\) (?:\\.|[^"\\\r\n])*? cannot be used:) (?:\\.|[^"\\\r\n])+/g, "$1")],
 	// a file that is not JSON is said with its place, not in V8's words
 	["V8's place", (t) => t.replace(/Expected property name or '\}' in JSON at position \d+ \(line (\d+) column (\d+)\)/g, "it is not valid JSON at line $1 column $2")],
 	// ... and the age of what is dated from the fixed instant, which a minute may pass between the two sides (its `since` is compared)
 	["the age of a letter dated from the fixed instant", (t) => t.replace(/\bunread (1[7-9]\d|[23]\d\d) min\b/g, "unread <long> min")],
-	// ... and of a dialog "since" a time no date holds, counted in thousands of millions of minutes
-	["an age no date holds", (t) => t.replace(/\bfor \d{9,} min\b/g, "for <ages> min")],
+	// ... and of a dialog "since" a time no date holds, counted in tens of millions of minutes or more
+	["an age no date holds", (t) => t.replace(/\bfor \d{8,} min\b/g, "for <ages> min")],
 	["V8's words with no place", (t) => t.replace(/Unexpected end of JSON input|Unexpected token '(?:[^'\n]{1,6})', "(?:[^"\n]{0,40})" is not valid JSON/g, "it is not valid JSON at line 1 column 1")],
 	// a lock's error is its code
 	["the fields of Node's error", (t) => t.replace(/"errno":-?\d+,("code":"\w+"),"syscall":"\w+","path":"[^"]*"(,"dest":"[^"]*")?/g, "$1")],
@@ -497,6 +507,7 @@ function mixed(rnd) {
 /** A check plays the program alone: `sc`'s steps, its files read back, and the said of each step. */
 const alone = (bin, k, sc, env = {}) => {
 	const r = play(k, sc, { cmd: [bin, "watch"], probe: [bin, "watch", "probe"], port: true, env: { ...env, TOOLBOX_BIN: oracleHeld().bin } })
+	if (r.cuts.length) throw new Error(`${sc.name}: cut at ${r.cuts.join(", ")}`)
 	const said = (kind) => r.out.filter((p) => p.kind === kind).map((p) => Buffer.from(p.body, "latin1").toString("utf8"))
 	return { exit: said("exit"), stdout: said("stdout"), stderr: said("stderr"), left: new Map(r.files.map((f) => [f.name, f.body.slice(f.body.indexOf("\n") + 1)])) }
 }
@@ -513,6 +524,38 @@ const CHECKS = [{
 		if (starts !== 1) faults.push(`${starts} starts of env, 1 wanted`)
 		if (r.exit[0] !== "3" || !/ KEEP-ALIVE - /.test(r.stdout[0] ?? "")) faults.push(`exit ${r.exit[0]}, ${JSON.stringify(r.stdout[0])}: the watch did not go on to its end`)
 		if (!CANNOT.test(r.stderr[0] ?? "")) faults.push(`nothing said of it: ${JSON.stringify(r.stderr[0])}`)
+		return faults
+	},
+}, {
+	// Hold the original inode open across replacement. Prove the second exec used the replacement's path.
+	name: "a program replaced during the watch starts again under its own name",
+	control: 'exec "$REAL" "$@"',
+	play: (bin, k) => {
+		const copy = join(k.T, "watch copy"), launcher = join(k.T, "start-replaced")
+		copyFileSync(bin, copy)
+		chmodSync(copy, 0o755)
+		writeFileSync(launcher, `#!/bin/sh
+set -e
+exec 3<"$COPY"
+rm "$COPY"
+cp "$ORIGINAL" "$COPY"
+chmod 755 "$COPY"
+exec /proc/self/fd/3 "$@"
+`, { mode: 0o755 })
+		const env = `#!/bin/sh
+if [ "$1" = --block-signal=TERM,INT,HUP ] && [ "$2" != cat ]; then
+	printf '%s\\n' "$2" >> .h/reexec
+fi
+exec /usr/bin/env "$@"
+`
+		const r = alone(launcher, k, watch("replaced", {}, {
+			env: { PATH: "$D/.bin:/usr/bin:/bin", ORIGINAL: bin, COPY: copy },
+			files: { ".bin/env": { mode: 0o755, content: env } }, steps: [run()],
+		}))
+		const faults = []
+		if (r.exit[0] !== "3" || !/ KEEP-ALIVE - /.test(r.stdout[0] ?? "")) faults.push(`exit ${r.exit[0]}, ${JSON.stringify(r.stdout[0])}, ${JSON.stringify(r.stderr[0])}`)
+		const path = r.left.get(".h/reexec")
+		if (path !== Buffer.from(copy + "\n").toString("latin1")) faults.push(`wanted one restart at ${copy}, got ${JSON.stringify(path)}`)
 		return faults
 	},
 }, {
@@ -591,12 +634,16 @@ done`
 timeout 5 /bin/sh -c 'exec 3>T; kill -TERM "$1"' sh "$(pid 1)" || echo "no stop during the read" >> "$O/never"
 ended 1`
 		const faults = []
+		const over = { resets_at: SOON(), pct: 95, T: 80 }, firstSeen = unseen("web", "norun", 2 * MIN)
+		const seed = state({ pass: ago(MIN), over: { session: over }, unseen: firstSeen })
 		const restart = step((D) => {
 			rmSync(join(D, "T"))
 			write(D, "T", "")
 			const path = join(D, ".comm/watch/leader.state.json")
 			if (!existsSync(path)) return faults.push("the stop left no state")
 			const st = JSON.parse(readFileSync(path, "utf8"))
+			if (!isDeepStrictEqual(st.over?.session, over)) faults.push("the stop lost over.session")
+			if (!isDeepStrictEqual(st.unseen?.web, firstSeen.web)) faults.push("the stop lost unseen.web")
 			const floor = st.floors?.[join(D, "ex/in")]
 			if (!Number.isFinite(floor) || floor !== st.pass - 24 * HOUR) return faults.push("the first 24 h floor is missing or wrong")
 			if (!st.said || Object.keys(st.said).length) faults.push("the first pass must leave an empty said")
@@ -604,7 +651,7 @@ ended 1`
 			const at = (floor + 1) / 1000
 			utimesSync(join(D, "ex/in/a.md"), at, at)
 		})
-		const r = alone(bin, k, letters("the first floor", { watch: { tasks: "T" }, files: { T: { fifo: true } }, steps: [old("ex/in/a.md", 23 * HOUR), held(body), restart, run()] }))
+		const r = alone(bin, k, letters("the first floor", { watch: { tasks: "T" }, files: { T: { fifo: true } }, steps: [old("ex/in/a.md", 23 * HOUR), seed, held(body), restart, run()] }))
 		const line = r.left.get(".h/out1") ?? ""
 		if (r.left.has(".h/never")) faults.push(r.left.get(".h/never"))
 		if (r.left.get(".h/status1") !== "143\n" || !/ STOPPED - a signal, SIGTERM - /.test(line) || / LETTER - /.test(line)) faults.push(`the first watch did not stop cleanly: ${JSON.stringify(line)}`)

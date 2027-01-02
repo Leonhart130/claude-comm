@@ -575,7 +575,11 @@ function exclusion(bin, k) {
  *  the program asks in process and goes on. Held on both sides: anything else is red. */
 const CLIMBING = wake("named: a relative --root that climbs", { steps: [{ args: ["--root", "..", "--dry-run"], in: "app" }] })
 function climbing(bin, k) {
-	const said = (side) => { const r = play(k, CLIMBING, side).out; return ["exit", "stdout", "stderr"].map((kind) => String(r.find((x) => x.kind === kind)?.body ?? "")) }
+	const said = (side) => {
+		const r = play(k, CLIMBING, side)
+		if (r.cuts.length) throw new Error(`climbing: ${side.node ? "Node" : "program"} cut at ${r.cuts.join(", ")}`)
+		return ["exit", "stdout", "stderr"].map((kind) => String(r.out.find((x) => x.kind === kind)?.body ?? ""))
+	}
 	const node = said({ cmd: [process.execPath, wakeFile], env: {}, node: true })
 	const port = said({ cmd: [doorOf(bin), "wake"], env: { TOOLBOX_BIN: held().bin }, port: true })
 	const faults = []
