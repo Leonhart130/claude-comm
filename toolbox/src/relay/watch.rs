@@ -736,7 +736,9 @@ pub fn after_turn(args: &[Js]) -> i32 {
         Err((notes, End::Threw(e))) => (notes, e),
     };
     // A FAULT ANYWHERE IS A REFUSAL, said like one: the record, the owner, the agent's next Stop
-    let stack = cat!["Error: ", fault.msg];
+    // the two faults a transcript row can cause are JavaScript's TypeError; there is no stack to give
+    let js_type = ["Cannot read properties of", "Cannot convert"].iter().any(|p| text::starts_with(&fault.msg, p));
+    let stack = cat![if js_type { "TypeError: " } else { "Error: " }, fault.msg];
     let already = if w.ending { " (its end already written)" } else { "" };
     log(&cat!["relay watcher ", pid, " CRASHED at ", records::now(), text::j(already), ":\n", stack]);
     if w.ending {

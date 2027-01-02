@@ -66,9 +66,10 @@ ${body}
  *  (none is a stand-in's), and how many times a wait of a fixed length looked - a line repeated three times or more, and
  *  the count of blind looks, become "several". */
 export const smooth = (t) => t
-	.replace(/(ancestor of pid |above pid |relay watcher |the armed closer \(pid |the closer, pid |watcher, pid )\d+/g, "$1<own>")
+	.replace(/(ancestor of pid |above pid |relay watcher |the armed closer \(pid |the closer, pid |watcher, pid |its watcher \(pid )\d+/g, "$1<own>")
 	.replace(/("(?:closer_pid|relay_pid|woke_agent)": ?)\d+/g, "$1<own>")
 	.replace(/(inside another claude session \(pid |the relay of '\w+' \(pid |"pid":)\d{3,}/g, "$1<own>")
+	.replace(/("waited_ms": ?)\d+/g, "$1<ms>")
 	.replace(/("blind_looks": )(?:[4-9]|\d\d+)\b/g, "$1<several>")
 	.replace(/^(.*\n)(?:\1){2,}/gm, "$1$1(several)\n")
 
@@ -137,11 +138,13 @@ echo "exit $?" >> "$JUDGE_DIR/ran.txt"
 } })
 
 /** A registered session of `agent` that no session started, left running until `reap`. */
-export const orphan = (agent, transcript = "/t/o.jsonl") => ({ do: (D, { pids, ticks, boot }) => {
+export const orphan = (agent, transcript = "/t/o.jsonl", runtime = null) => ({ do: (D, { pids, ticks, boot, env }) => {
 	const shell = shellIn(D)
-	const pid = Number(String(spawnSync("/bin/sh", ["-c", `cd "$1" && { "$2" -c 'sleep 25; :' </dev/null >/dev/null 2>&1 & echo $!; }`, "sh", join(D, agent), shell], { encoding: "utf8" }).stdout).trim())
+	const pid = Number(String(spawnSync("/bin/sh", ["-c", `cd "$1" && { "$2" -c 'sleep 25; :' </dev/null >/dev/null 2>&1 & echo $!; }`, "sh", join(D, agent), shell], { encoding: "utf8", ...(runtime ? { env: filled(D, env, {}) } : {}) }).stdout).trim())
 	const tick = readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").pop().split(" ")[19]
 	pids.push(pid); ticks.push(tick)
+	// the agent program's own record of it (`~/.claude/sessions/<pid>.json`), where a scenario gives one
+	if (runtime) { const own = join(env.HOME, ".claude", "sessions"); mkdirSync(own, { recursive: true }); writeFileSync(join(own, `${pid}.json`), JSON.stringify({ procStart: tick, ...runtime })) }
 	const at = join(D, ".run", "claude-comm", "sessions")
 	mkdirSync(at, { recursive: true })
 	writeFileSync(join(at, `${pid}.json`), JSON.stringify({ v: 1, pid, start: Number(tick), boot, transcript: transcript.replaceAll("$D", D), agent, source: "startup", at: "2026-05-28T10:00:00.000Z" }))
@@ -151,6 +154,7 @@ export const reap = (rank = 0) => ({ do: (D, { pids }) => { try { process.kill(p
 /** The session: a shell named as the agent program, registered, which runs the tool, ends its turn, and waits for the end
  *  of what the tool armed. `$1`: what it does between the arming and the turn's end. */
 const BODY = `
+n=$1; shift $((n + 1))
 between=$1; shift
 tick=$(sed 's/.*) //' /proc/$$/stat | cut -d' ' -f20)
 boot=$(cat /proc/sys/kernel/random/boot_id)
@@ -176,7 +180,7 @@ sleep 0.3
  *  relay is Node's on both sides. */
 export const inSession = (args, { record, done, between = ":", env: more = {}, deeper = false, words = [], byNode = false }) => ({ do: (D, { pids, ticks, line, env }) => {
 	const shell = shellIn(D), who = join(D, ".kitty", "session")
-	const inner = [shell, "-c", deeper ? BODY : ALONE + BODY, "claude", ...words, between, ...(byNode ? [process.execPath, join(PKG, "bin", "relay.mjs"), ...args] : line(args))]
+	const inner = [shell, "-c", deeper ? BODY : ALONE + BODY, "claude", String(words.length), ...words, between, ...(byNode ? [process.execPath, join(PKG, "bin", "relay.mjs"), ...args] : line(args))]
 	// a session under another one: the outer one is alone, the inner one is its child
 	const argv = deeper ? [shell, "-c", `${ALONE}"$@"; exit $?`, "claude", ...inner] : inner
 	// `SIDE0 SIDE1`: the side's own program, for what is done between; `NODE0 NODE1`: Node's, whatever the side

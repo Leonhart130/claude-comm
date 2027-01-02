@@ -27,6 +27,8 @@ const MINE = { id: 5, tab: 10, shell: "__ME__" }
 const NEW = { id: 77, tab: 10, shell: 4, vars: {} }
 const MARKED = { ...NEW, vars: { CLAUDE_COMM_LAUNCHED: "app" } }
 const opens = (wins = [NEW], marked = [MARKED]) => [listing([MINE]), listing([MINE, ...wins], "ls.launched"), listing([MINE, ...marked], "ls.marked")]
+// no window of these holds whoever asks: the session above the judge is a real one, and must find itself nowhere
+const elsewhere = () => [listing([{ id: 5, shell: 4 }]), listing([{ id: 5, shell: 4 }, NEW], "ls.launched"), listing([{ id: 5, shell: 4 }, MARKED], "ls.marked")]
 const inWindow = (name, args, sc = {}) => launch(name, { ...sc, steps: [...(sc.before ?? opens()), { args, under: 1, ...sc.step }] })
 
 /** A usage reading of this moment, `week` percent of the week used. */
@@ -100,13 +102,13 @@ const SCENARIOS = [
 	one("reopen with no caps", L([...MIN, "--reopen", "--prompt", "y"]), { config: cfg({ reopen: { app: { model: "sonnet", effort: "high", say: "y" } } }), shows: [/REFUSING --reopen/] }),
 
 	// ── flags with no value, and the usage threshold ────────────────────────────────────────────────────────────────
-	one("an effort flag with no value", ["app", "--model", "sonnet", "--effort"], { shows: [/no --effort:/] }),
+	one("an effort flag with no value", ["app", "--model", "sonnet", "--effort"], { shows: [/--effort "" is not an effort level/] }),
 	one("a flag where a value is due", ["app", "--effort", "--model", "sonnet"], { shows: [/as a FLAG/] }),
 	one("a long dash that is no dash", ["app", "—model", "sonnet"], { shows: [/an em dash/] }),
-	one("a usage threshold with no reading refuses", L(["--print", ...OS]), { config: cfg({ usage: { week: 80 } }), shows: [/no usage reading/] }),
-	one("a usage threshold that cannot be read refuses", L(["--print", ...OS]), { config: cfg({ usage: { week: "much" } }), shows: [/a threshold that cannot be read is no threshold/] }),
-	launch("past the usage threshold nothing is opened", { config: cfg({ usage: { week: 80 } }), steps: [reading(95), { args: L(["--print", ...OS]) }], shows: [/the week is at 95 %/] }),
-	inWindow("under the threshold the usage figures are said", L(), { config: cfg({ usage: { week: 80 } }), before: [reading(20), ...opens()], shows: [/usage: /] }),
+	one("a threshold that only warns refuses no launch", L(["--print", ...OS]), { config: cfg({ usage: { week: 80 } }), shows: [/"argv"/] }),
+	one("a threshold that cannot be read, with no refusal asked, refuses no launch", L(["--print", ...OS]), { config: cfg({ usage: { week: "much" } }), shows: [/"argv"/] }),
+	launch("past the usage threshold nothing is opened", { config: cfg({ usage: { refuse: true, week: 80 } }), steps: [reading(95), { args: L(["--print", ...OS]) }], shows: [/the week is at 95 %/] }),
+	inWindow("under the threshold the usage figures are said", L(), { config: cfg({ usage: { refuse: true, week: 80 } }), before: [reading(20), ...opens()], shows: [/usage: /] }),
 	one("a reopening whose inbox cannot be read", L([...MIN, "--reopen", "--prompt", "y"]), { config: cfg({ caps: { windows: 3 }, reopen: { app: { model: "sonnet", effort: "high", say: "y" } } }), files: { ".comm/inbox/app": "a file" }, shows: [/could not be read/] }),
 	inWindow("a launch lock that cannot be taken", L(), { config: cfg({ caps: { windows: 5 } }), files: { ".comm/launch.lock/held": "" }, shows: [/launch lock cannot be taken|held this project's lock/] }),
 	// ── the programs, found ──────────────────────────────────────────────────────────────────────────────────────────
@@ -128,7 +130,7 @@ const SCENARIOS = [
 	inWindow("a long first turn is shown cut", L(["--prompt", "p".repeat(80)]), { shows: [/first turn: "p{57}\.\.\."/] }),
 	inWindow("a separate window, minimized", L([...MIN]), { shows: [/window: 77 \(os-window\)/] }),
 	inWindow("the pane lands in another tab", L(), { before: [listing([MINE]), listing([MINE, { ...NEW, tab: 11 }], "ls.launched"), listing([MINE, { ...MARKED, tab: 11 }], "ls.marked")], shows: [/NOT the caller's tab/] }),
-	one("no window to ask from and no server named", L([...OS]), { before: opens(), shows: [/instance unconfirmed/] }),
+	one("no window to ask from and no server named", L([...OS]), { before: elsewhere(), shows: [/instance unconfirmed/] }),
 	inWindow("the terminal refuses", L(), { before: [...opens(), kitty("launch.exit", "1"), kitty("launch.err", "no such tab\n")], shows: [/kitten @ launch failed \(exit 1\): no such tab/] }),
 	inWindow("no window id returned", L(), { before: [...opens(), kitty("launch.id", "nope\n")], shows: [/returned no window id/] }),
 	inWindow("a window id that is no whole number", L(), { before: [...opens(), kitty("launch.id", "7.5\n")], shows: [/returned no window id/] }),
@@ -137,7 +139,7 @@ const SCENARIOS = [
 	inWindow("the mark exits 0 and marks nothing", L(), { before: [listing([MINE]), listing([MINE, NEW], "ls.launched")], shows: [/exited 0 and the variable is not on the window/] }),
 	inWindow("another tier is passed exactly too", ["app", "--model", "claude-opus-4-1", "--effort", "xhigh", "--prompt", "go"], { shows: [/--model claude-opus-4-1 --effort xhigh/] }),
 	inWindow("a server named by the environment and no caller window: the id is confirmed there", L([...OS]), { step: { env: { KITTY_LISTEN_ON: `unix:${SOCK}` } }, before: [listing([{ id: 5, shell: 4 }]), listing([{ id: 5, shell: 4 }, NEW], "ls.launched"), listing([{ id: 5, shell: 4 }, MARKED], "ls.marked")], shows: [/window: 77 \(os-window\)\n/] }),
-	inWindow("a window of that id on another server is not the one", L([...OS]), { step: { env: { KITTY_LISTEN_ON: "unix:/tmp/kitty-9" } }, shows: [/no such window is there/] }),
+	one("a window of that id on another server is not the one", L([...OS]), { step: { env: { KITTY_LISTEN_ON: "unix:/tmp/kitty-9" } }, before: elsewhere(), shows: [/no such window is there/] }),
 	inWindow("one launch at a time under caps, and what they counted", L(), { config: cfg({ caps: { windows: 5 } }), shows: [/caps:   windows 0\/5, before this one/] }),
 	launch("a chief's launch with a first turn opens a request", { config: cfg({ teams: { web: ["app"] } }), steps: [...opens(), byAlone(["app", ...TIER, "--prompt", "do it"], { in: "web" })] }),
 ]
@@ -154,5 +156,6 @@ export const tool = {
 	word: "launch", script: "launch.mjs", reads: () => false, portLine: portLine("launch"),
 	coverControl: "the mark fails: said, the session is up", scenarios: SCENARIOS, controls: CONTROLS,
 	// the asker of a refused split may be the program itself, by its own pid
-	smooth: (t) => smooth(t.replace(/\(pid \d+ is in no/g, "(pid <asker> is in no")),
+	// `"at":<13 digits>`: the usage reading each side's step writes at its own instant
+	smooth: (t) => smooth(t.replace(/\(pid \d+ is in no/g, "(pid <asker> is in no").replace(/("at":)\d{13}/g, "$1<ms>")),
 }

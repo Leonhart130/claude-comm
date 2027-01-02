@@ -701,6 +701,7 @@ fn ring(root: &[u16], state: &mut Obj, dry: bool, out: &mut Out) -> Result<(), S
         }
     } else {
         out.error(&cat!["close: ⚠ could not ring anyone before closing - ", js::shown(rings.at("failed"))?, "; an idle recipient of this session's mail is not told"]);
+        out.flush(); // Node's two streams are written as they go: what follows comes after this line
     }
     Ok(())
 }

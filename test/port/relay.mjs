@@ -24,10 +24,11 @@ const relay = (name, sc) => S(name, { config: CFG, env: ENV, ...sc, files: { ...
  *  its Enter writes the user row. */
 const SEND = `
 case "$3" in
-/clear) printf '%s' cleared > "$K/typed"; printf '%s\\n' "$(cat "$K/empty")" > "$K/screen" ;;
+/clear) printf '%s' cleared > "$K/typed"; printf 'some words above\\r\\n${RULE}\\r\\n❯ /clear\\r\\n${RULE}\\r\\n  status line\\r\\n' > "$K/screen" ;;
 "$(printf '\\r')") if [ "$(cat "$K/typed")" = cleared ]; then
 		sed -i 's/t0\\.jsonl/t1.jsonl/' "$JUDGE_DIR"/.run/claude-comm/sessions/*.json
 		: > "$JUDGE_DIR/t1.jsonl"
+		cat "$K/empty" > "$K/screen"
 	else
 		printf '{"type":"user","message":{"content":"%s"}}\\n' "$(cat "$K/typed")" >> "$JUDGE_DIR/t1.jsonl"
 		cat "$K/empty" > "$K/screen"
@@ -71,7 +72,7 @@ const SCENARIOS = [
 	armed("the handoff declared is checked by the bus itself", ["--dry-run"], {}, { config: cfg({ relay: { app: { say: SAY, handoff: { file: "handoff", has: "nothing-such" } } } }), shows: [/relay-guard\.mjs' --agent/] }),
 	armed("cancel with nothing armed", ["--cancel"], {}, { shows: [/nothing is armed for 'app'/] }),
 
-	armed("the clear, then the first prompt, each proved", [], {}, { shows: [/relay: armed/] }),
+	armed("the clear, then the first prompt, each proved", [], {}, { shows: [/relay: armed/, /"relayed": true/] }),
 	armed("a guard red at the moment of the relay types nothing", [], { between: 'rm "$JUDGE_DIR/app/handoff"', env: { WAIT_TICKS: "400" } }),
 	armed("somebody's words in the box type nothing, and the owner is told", [], { between: `cp "$JUDGE_DIR/.kitty/words" "$JUDGE_DIR/.kitty/screen"` }, { before: [...terminal, kitty("words", screen("half a line"))] }),
 	armed("a clear that is not proved types no prompt", [], { env: { WAIT_TICKS: "300" } }, { before: [...terminal, kitty("send.sh", "exit 0\n")] }),
@@ -90,7 +91,7 @@ const SCENARIOS = [
 	armed("its log is cut on a line when it grows past its size", [], { between: 'rm "$JUDGE_DIR/app/handoff"', env: { WAIT_TICKS: "400" } }, { files: { ".comm/relay/app.log.jsonl": `${'{"n":"' + "x".repeat(990) + '"}'}\n`.repeat(540) } }),
 
 	// ── the keeper's word on a watcher that ended with none ──────────────────────────────────────────────────────────
-	...[["1", "exit 1"], ["137", "KILL"], ["143", "TERM"], ["134", "a fault it could not catch"]].map(([rc, what]) =>
+	...[["1", "exit 1"], ["137", "KILL"], ["143", "TERM"], ["134", "a fault it could not catch"], ["129", "HUP"], ["130", "INT"], ["70", "exit 70"]].map(([rc, what]) =>
 		relay(`kept: a watcher ended by ${what}`, { steps: [...terminal, orphan("app"), dead, { args: ["--kept", "$D/.comm/relay/app.json", rc, ARMED_AT] }, reap()] })),
 	relay("kept: a record of another arming is not touched", { steps: [...terminal, orphan("app"), dead, { args: ["--kept", "$D/.comm/relay/app.json", "1", "2000-01-01T00:00:00.000Z"] }, reap()] }),
 	relay("reap: a relay whose watcher is gone is written down", { steps: [...terminal, orphan("app"), dead, { args: ["--reap", "$D"] }, reap()] }),
@@ -111,7 +112,8 @@ const CONTROLS = [
 
 export const tool = {
 	word: "relay", script: "relay.mjs", reads: () => false, portLine: portLine("relay"),
-	coverControl: "a clear that is not proved types no prompt", scenarios: SCENARIOS, controls: CONTROLS,
-	// the declared guard is Node's file in Node and a function of the program in the program (a named difference)
-	smooth: (t) => smooth(t.replace(/'[^'\n]*\/node' '[^'\n]*\/relay-guard\.mjs'|'[^'\n]*' relay-guard(?= --agent)/g, "<relay-guard>")),
+	coverControl: "after three rings in an hour it is not rung again", scenarios: SCENARIOS, controls: CONTROLS,
+	// the declared guard is Node's file in Node and a function of the program in the program (a named difference); the
+	// program has no stack to write (another); the three rings of "an hour ago" are written at each side's own instant
+	smooth: (t) => smooth(t.replace(/\n {4}at [^\n]*/g, "").replace(/"woken": ?\[[^\]]*\]/g, (all) => all.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "<woken>")).replace(/'[^'\n]*\/node' '[^'\n]*\/relay-guard\.mjs'|'[^'\n]*' relay-guard(?= --agent)/g, "<relay-guard>")),
 }

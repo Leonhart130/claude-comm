@@ -373,6 +373,7 @@ fn launch(args: &[Js], out: &mut Out) -> Result<(), Stop> {
         let teams = cfg.at("teams").and_then(Value::obj).is_some() && faults.is_empty();
         if !teams {
             out.error(&cat!["  ⚠ \"teams\" is IGNORED, so anyone may launch: ", faults.first().cloned().unwrap_or_else(|| text::j("undefined"))]);
+            out.flush();
         }
         if !reopening && teams {
             let c = team::caller_of(team::live_state(&root).as_ref());
@@ -552,6 +553,7 @@ fn launch(args: &[Js], out: &mut Out) -> Result<(), Stop> {
         out.line(&js::stringify(&Value::Obj(o), 2)?);
         if first.is_none() {
             out.error(&text::j(NO_PROMPT_WARNING));
+            out.flush();
         }
         return Ok(());
     }

@@ -31,8 +31,8 @@ const sock = kitty("sock", "")
 
 const REST = '{"type":"user","message":{"content":"work"}}\n{"type":"system","subtype":"turn_duration"}\n'
 /** `close --agent ...` asked by the leader; app's session, at rest unless said, holds the marked window. */
-const theirs = (name, args, { files = {}, before = [], after = [], vars = ME.vars } = {}) => close(name, { files: { "t1.jsonl": REST, ...files }, steps: [
-	orphan("app", "$D/t1.jsonl"), listing([{ id: 5, shell: "P0", vars }]), kitty("screen", screen()), kitty("close.sh", `echo '[]' > "$K/ls.json"\n`), ...before,
+const theirs = (name, args, { files = {}, before = [], after = [], vars = ME.vars, runtime = null, config = CFG, shows } = {}) => close(name, { config, ...(shows ? { shows } : {}), files: { "t1.jsonl": REST, ...files }, steps: [
+	orphan("app", "$D/t1.jsonl", runtime), listing([{ id: 5, shell: "P0", vars }]), kitty("screen", screen()), kitty("close.sh", `echo '[]' > "$K/ls.json"\n`), ...before,
 	byAlone(args), said("ran.txt"), reap(), ...after,
 ] })
 
@@ -85,6 +85,13 @@ const SCENARIOS = [
 	theirs("words in an agent's box keep its window, forced or not", ["--agent", "app", "--force"], { before: [kitty("screen", screen("half a line"))] }),
 	theirs("a window nobody marked is not closed by another either", ["--agent", "app"], { vars: {} }),
 	theirs("two sessions of one agent: neither window is closed", ["--agent", "app"], { before: [orphan("app", "$D/t1.jsonl")], after: [reap(1)] }),
+	// ── at rest, by the three witnesses: what the bus itself left in the box holds nothing, anything else does ──────
+	theirs("its relay's own sentence in the box does not keep an agent's window", ["--agent", "app"], { files: { ".comm/relay/app.json": { say: "hey app" } }, before: [kitty("screen", screen("hey app"))], shows: [/Verified gone/] }),
+	theirs("the agent program's own clear in the box does not keep an agent's window", ["--agent", "app"], { before: [kitty("screen", screen("/clear"))], shows: [/Verified gone/] }),
+	theirs("a box that may hide somebody's words keeps the window", ["--agent", "app"], { before: [kitty("screen", screen("hey app\r\n  two\r\n  three"))], shows: [/may hide somebody's words/] }),
+	theirs("an agent whose runtime says busy is not closed by another", ["--agent", "app"], { runtime: { status: "busy" }, shows: [/its runtime says busy/] }),
+	theirs("an agent on a dialog is not closed by another", ["--agent", "app"], { runtime: { status: "waiting", waitingFor: "a permission" }, shows: [/it is WAITING on a permission/] }),
+	theirs("an agent another waits on is not closed by a third", ["--agent", "app"], { config: cfg({ teams: { web: ["app"] } }), files: { ".comm/asked/app/web": "2026-05-28T10:00:00.000Z\n" }, shows: [/'web' waits on its work since 2026-05-28/] }),
 ]
 
 // ── its own window, closed: at once, or once the turn that asked has ended ───────────────────────────────────────────
