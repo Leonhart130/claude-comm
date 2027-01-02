@@ -25,8 +25,12 @@ B={"new":f"{H}/bridge.mjs",**({"old":os.environ["OLD"]} if os.environ.get("OLD")
 STATE=os.environ.get("STATE",f"{H}/state.mjs")
 BASE={**os.environ,"PATH":f"{D}/nokitty:{os.environ['PATH']}"}
 for k in ("CLAUDE_COMM_AGENT","CLAUDE_PROJECT_DIR","CODEX_HOME"): BASE.pop(k,None)
+# a false window opens its reviewer beside each conversation, as the real one (a lock with no file, its id with an f in front, 0.3 s after);
+# -<id>: not for that one; @<s>: waits; NOG: none (the shared server's)
 PERL=r'''use Fcntl qw(:flock); my ($ready,$home,$ids)=@ARGV; my @h;
-for (split /,/,$ids){ open my $l,'>',"$home/thread-writer-locks/$_.lock" or die; flock $l,LOCK_EX; push @h,$l }
+sub take { my $f="$home/thread-writer-locks/$_[0].lock"; open my $l,'>',$f or die; flock $l,LOCK_EX; push @h,$l }
+for (split /,/,$ids){ if (/^@(.*)/){ select undef,undef,undef,$1; next }
+  my $bare=s/^-//; take($_); if (!$bare && !$ENV{NOG}){ select undef,undef,undef,0.3; take("f".substr($_,1)) } }
 open my $r,'>',$ready; close $r; sleep 60;'''
 open(f"{D}/fake.pl","w").write(PERL)
 iso=lambda ago: datetime.datetime.fromtimestamp(time.time()-ago,datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
@@ -43,14 +47,16 @@ class W:
     def conf(s,c): json.dump(c,open(f"{s.P}/.comm/config.json","w"))
     def mkhome(s,h): os.makedirs(f"{h}/thread-writer-locks"); os.makedirs(f"{h}/sessions/2027/01/02")
     def talk(s,i,cwd,*evs,originator="codex-tui",source="cli",home=None):
-        f=f"{home or s.H}/sessions/2027/01/02/rollout-2027-01-02T00-00-00-{idn(i)}.jsonl"
-        open(f,"w").write("".join(json.dumps(x,separators=(",",":"))+"\n" for x in [{"timestamp":iso(9000),"type":"session_meta","payload":{"id":idn(i),"cwd":cwd,"originator":originator,"source":source}},*evs]))
+        sid=i if isinstance(i,str) else idn(i)
+        f=f"{home or s.H}/sessions/2027/01/02/rollout-2027-01-02T00-00-00-{sid}.jsonl"
+        open(f,"w").write("".join(json.dumps(x,separators=(",",":"))+"\n" for x in [{"timestamp":iso(9000),"type":"session_meta","payload":{"id":sid,"cwd":cwd,"originator":originator,"source":source}},*evs]))
     def win(s,cwd,*ids,home=None,word=None,**env):
         s.n+=1; r=f"{s.D}/ready{s.n}"; h=home or s.H
         e={**s.base,**env}
         if home: e["CODEX_HOME"]=home
-        k=subprocess.Popen(["/x/bin/codex",f"{D}/fake.pl",r,h,",".join(idn(i) for i in ids)]+([word] if word else []),executable="/usr/bin/perl",cwd=cwd,env=e); s.kids.append(k)
-        for _ in range(200):
+        if word=="app-server": e["NOG"]="1"
+        k=subprocess.Popen(["/x/bin/codex",f"{D}/fake.pl",r,h,",".join(idn(i) if isinstance(i,int) else "-"+idn(-int(i)) if i[0]=="-" else i for i in ids)]+([word] if word else []),executable="/usr/bin/perl",cwd=cwd,env=e); s.kids.append(k)
+        for _ in range(600):
             if os.path.exists(r): return
             time.sleep(.02)
         raise SystemExit("a false window did not start")
@@ -193,6 +199,22 @@ def _(w): w.talk(1,f"{w.P}/one",*OK()); w.win(f"{w.P}/one",1); w.st={"named":Tru
 def _(w): w.talk(1,f"{w.P}/one",ev("task_started",7230),ev("token_count",7210,rate_limits={"primary":{"used_percent":100,"resets_at":int(time.time())+5400},"secondary":{"used_percent":20,"resets_at":int(time.time())+400000}}),ERR(7200)[1]); w.win(f"{w.P}/one",1)
 @sc("a usage limit 10 min ago, its end passed","attend")
 def _(w): w.talk(1,f"{w.P}/one",ev("task_started",7230),ev("token_count",630,rate_limits={"primary":{"used_percent":100,"resets_at":int(time.time())-60}}),ERR(600)[1]); w.win(f"{w.P}/one",1)
+# the reviewer Codex opens beside each conversation: every window above holds one. "-1": conversation 1 without its own; "@5.3": waits
+GUARD={"subagent":{"other":"guardian"}}
+@sc("guardian: a fresh window and its reviewer: no turn yet","attend")
+def _(w): w.win(f"{w.P}/one",1)
+@sc("guardian: at rest, and a lock born just after the reviewer","attend")
+def _(w): w.talk(1,f"{w.P}/one",*OK()); w.win(f"{w.P}/one",1,"-5")
+@sc("guardian: at rest, its reviewer with its file, a lock born just after","attend")
+def _(w): w.talk(1,f"{w.P}/one",*OK()); w.talk("f0000001-0000-4000-8000-000000000000",f"{w.P}/one",*OK(),source=GUARD); w.win(f"{w.P}/one",1,"-5")
+@sc("guardian: a lock born more than 5 s after","attend")
+def _(w): w.talk(1,f"{w.P}/one",*OK()); w.win(f"{w.P}/one","-1","@5.3","-5")
+@sc("guardian: a lock born before the conversation's","attend")
+def _(w): w.talk(1,f"{w.P}/one",*OK()); w.win(f"{w.P}/one","-5","-1")
+@sc("guardian: another window's lock born just after","repos attend")
+def _(w): w.talk(1,f"{w.P}/one",*OK()); w.win(f"{w.P}/one","-1"); w.win(f"{w.P}/one","-5")
+@sc("guardian: shared server, a lock born just after its conversation","attend")
+def _(w): w.talk(1,f"{w.P}/one",*OK()); w.win(f"{w.D}/elsewhere","-1","-5",word="app-server"); w.win(f"{w.P}/one",CLAUDE_COMM_AGENT="one")
 def play(k,title,f,team,but,mute,want):
     L=[]; w=W(team,k); w.kids.append(subprocess.Popen(["flock","--no-fork","-n",f"{w.P}/.comm/bridge/one.lock","sleep","60"])); time.sleep(.1)
     try:

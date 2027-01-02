@@ -104,12 +104,30 @@ function firstLine(f) {
 	const fd = openSync(f, "r")
 	try { const b = Buffer.alloc(1 << 20), n = readSync(fd, b, 0, b.length, 0), i = b.indexOf(10); return JSON.parse(b.subarray(0, i < 0 ? n : i).toString("utf8")) } finally { closeSync(fd) }
 }
-/** The conversations whose writer's lock is held now: { id, pid, f: the newest file or none, m, head }, sub-agents' left out. */
+/** Codex's reviewer, the guardian, is opened beside every conversation as soon as it is ready, in a window on-request with auto_review, as
+ *  all of ours are: a conversation of its own, with a writer's lock at once and a file only at its first review (0.180.0, guardian-v2
+ *  `on_thread_ready`). Until then it is a lock with no file that no window shows. It is known by the BIRTH of its lock file: just after that
+ *  of the conversation it reviews, in the same process. It explains that one only (one each), and a guardian explains none.
+ *  GUARDIAN_MS: born 0.22 and 0.39 s after on two real windows; 5 s holds on a loaded machine. Born later or before, of another process, or
+ *  with no birth time to read (0): the lock counts like any other, and the mail is held.
+ *  `locks`: { pid, born, none: it has no file, head }. Returns the guardians among them. */
+const GUARDIAN_MS = 5000
+function guardians(locks) {
+	const out = new Set(), had = new Set()
+	for (const g of [...locks].sort((a, b) => a.born - b.born)) {
+		if (!g.born || !(g.none || g.head?.guardian)) continue
+		const of = locks.filter((c) => c !== g && c.pid === g.pid && c.born && !c.head?.guardian && !out.has(c) && !had.has(c) && c.born <= g.born && g.born - c.born <= GUARDIAN_MS).sort((a, b) => b.born - a.born)[0]
+		if (of) { had.add(of); out.add(g) }
+	}
+	return out
+}
+/** The conversations whose writer's lock is held now: { id, pid, born, f: the newest file or none, m, head }, sub-agents' and reviewers' left out. */
 let talks
 function conversations() {
 	if (talks) return talks
 	const d = join(HOME, "thread-writer-locks"), best = new Map()
-	const held = list(d).filter((n) => /^[0-9a-f-]{36}\.lock$/.test(n)).map((n) => ({ id: n.slice(0, 36), pid: lockedBy(join(d, n)) })).filter((l) => l.pid !== undefined), ids = new Set(held.map((l) => l.id))
+	const born = (f) => { try { return statSync(f).birthtimeMs } catch { return 0 } }
+	const held = list(d).filter((n) => /^[0-9a-f-]{36}\.lock$/.test(n)).map((n) => ({ id: n.slice(0, 36), pid: lockedBy(join(d, n)), born: born(join(d, n)) })).filter((l) => l.pid !== undefined), ids = new Set(held.map((l) => l.id))
 	const walk = (dir, deep) => {
 		let es; try { es = readdirSync(dir, { withFileTypes: true }) } catch { return }
 		for (const e of es) {
@@ -120,11 +138,13 @@ function conversations() {
 		}
 	}
 	if (held.length) walk(join(HOME, "sessions"), 0)
-	return talks = held.map((l) => {
+	const each = held.map((l) => {
 		let head = null
-		try { const p = firstLine(best.get(l.id).f).payload || {}; head = { sub: typeof p.source === "object", cwd: p.cwd, tui: p.originator === "codex-tui" } } catch {}   // no file yet, or half written
-		return { ...l, ...best.get(l.id), head }
-	}).filter((c) => !c.head?.sub)
+		try { const p = firstLine(best.get(l.id).f).payload || {}; head = { sub: typeof p.source === "object", guardian: p.source?.subagent?.other === "guardian", cwd: p.cwd, tui: p.originator === "codex-tui" } } catch {}   // no file yet, or half written
+		return { ...l, ...best.get(l.id), none: !best.has(l.id), head }
+	})
+	const reviewers = guardians(each.filter((c) => !processes().some((p) => p.server && p.pid === c.pid)))   // never in the shared server
+	return talks = each.filter((c) => !c.head?.sub && !reviewers.has(c))
 }
 /** bridge.mjs `stranger`, in a team: why the window w is not the agent a's, or nothing. */
 function stranger(a, w, named) {

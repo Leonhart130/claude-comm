@@ -28,7 +28,13 @@ M=[('shell is rest','|| x.status === "shell"',''),('busy claude','if (some((x) =
 ("the coming bridge's files",'Array.isArray(o.about) ?','false ?'),("4.2's files",'/^ *read: ','/^ *nothing: '),('no file said','files.length ? files : [null]','files'),('a box nobody can read','e.code === "ENOENT" ? [] : null','[]'),('a letter nobody can read','existsSync(f) ? [{ t: statSync(f).mtimeMs, file: null }] : []','[]'),
 ('it reads in its place: said','return ["repos", rankOf(','return ["repos", true || rankOf('),("the day's limit",', full(86400_000, lead ? 240 : 80))',')'),("the hour's limit",'Math.max(full(3600_000, lead ? 40 : 20), ','Math.max('),("a leader's hour",'lead ? 40 : 20','20'),
 ('the day before','gave.filter((x) => age(x) < ms)','gave.slice()'),('no agent named','|| everyone === (agent !== undefined)) ','|| (everyone && agent !== undefined)) '),('the roster and an agent','|| everyone === (agent !== undefined)) ','|| (!everyone && agent === undefined)) '),
-('the letters in its box','names = readdirSync(box).filter((n) => n.endsWith(".json"))','names = []'),('half a letter','names = readdirSync(box).filter((n) => n.endsWith(".json"))','names = readdirSync(box)'),('the letters given, not seen','for (const o of openLetters(b)) {','for (const o of []) {')]
+('the letters in its box','names = readdirSync(box).filter((n) => n.endsWith(".json"))','names = []'),('half a letter','names = readdirSync(box).filter((n) => n.endsWith(".json"))','names = readdirSync(box)'),('the letters given, not seen','for (const o of openLetters(b)) {','for (const o of []) {'),
+# Codex's reviewer (`guardians`, bridge.mjs's text)
+('guardian: the rule undone','const reviewers = guardians(','const reviewers = new Set() || guardians('),('guardian: no limit',' && g.born - c.born <= GUARDIAN_MS',''),
+("guardian: another process's",'c.pid === g.pid && ',''),('guardian: not one each',' && !had.has(c)',''),('guardian: a guardian explains one',' && !c.head?.guardian && !out.has(c)',''),
+('guardian: in the shared server too','guardians(each.filter((c) => !processes().some((p) => p.server && p.pid === c.pid)))','guardians(each)'),('guardian: with its file, takes none','!(g.none || g.head?.guardian)','!g.none'),
+('guardian: no birth time is one','const out = new Set(), had = new Set()','for (const l of locks) l.born ||= 1; const out = new Set(), had = new Set()'),
+('guardian: born before','c.born <= g.born && g.born - c.born <= GUARDIAN_MS','Math.abs(g.born - c.born) <= GUARDIAN_MS'),("guardian: a sub-agent's explains none",'!c.head?.guardian && ','!c.head?.sub && ')]
 def one(cmd,f,**k): r=subprocess.run(cmd,env={**os.environ,"STATE":f,"LANES":"2",**k},capture_output=True,text=True,timeout=240); return r.returncode,r.stdout
 def play(src,**k):
     with tempfile.NamedTemporaryFile("w",suffix=".mjs",delete=False,encoding="utf8") as f: f.write(src)

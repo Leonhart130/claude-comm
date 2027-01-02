@@ -35,7 +35,8 @@ if (@ARGV && $ARGV[0] eq 'login') {
 open my $r, '>', "$F/run.$$"; print $r join("\n", "cwd=" . getcwd(), (map { "arg=$_" } @ARGV), (map { "env=$_=$ENV{$_}" } grep { /^(CLAUDE|TOOLBOX|TMP|CODEX_HOME)/ } sort keys %ENV)), "\n"; close $r;
 my $id = (@ARGV && $ARGV[0] eq 'resume') ? $ARGV[1] : "0000-$$";
 open my $l, '>', "$H/thread-writer-locks/$id.lock"; flock $l, LOCK_EX;
-# as 0.180.0 does: a second lock from the start, which never has a file
+# as 0.180.0 does: its reviewer's lock, opened a moment after the conversation's, with no file before a first review
+select(undef, undef, undef, 0.3);
 open my $l2, '>', "$H/thread-writer-locks/9999-$$.lock"; flock $l2, LOCK_EX;
 sub line { print $s "$_[0]\n" }
 if (!-e "$F/no-file") {
@@ -492,6 +493,30 @@ section_close() {
 	has "mail that arrives meanwhile: it stays" "$(as chief "$P" timeout 20 $CLOSE "$P" expert)" "Une lettre vient d'arriver"
 	kill $w 2>/dev/null; wait $w 2>/dev/null; rm "$P/.comm/bridge/expert.json" "$P/.comm/inbox/expert/2.json"
 	has "  (control) without it: closed" "$(as chief "$P" $CLOSE "$P" expert)" "✓ expert est fermé"
+
+	# ---- Codex's reviewer, a conversation of its own beside the window's: it never keeps the window open, but a review in progress does
+	forget; rm -rf "$P/.comm/bridge" "$P/.comm/inbox/expert"
+	as chief "$P" $OPEN "$P" expert >/dev/null; e=$(pid_of expert); l=$T/codex-home/thread-writer-locks/9999-$e.lock
+	[ -f "$l" ] && ! flock -n "$l" true && ! ls "$T"/codex-home/sessions/*-9999-"$e".jsonl >/dev/null 2>&1 && pass || fail "  (armed) the reviewer's lock is held, and it has no file"
+	has "the reviewer with no file yet: closed" "$(as chief "$P" $CLOSE "$P" expert)" "✓ expert est fermé"
+	as chief "$P" $OPEN "$P" expert >/dev/null; e=$(pid_of expert); reviewed "$e" task_started task_complete
+	has "the reviewer at rest, after a review: closed" "$(as chief "$P" $CLOSE "$P" expert)" "✓ expert est fermé"
+	as chief "$P" $OPEN "$P" expert >/dev/null; e=$(pid_of expert); reviewed "$e" task_started task_complete task_started
+	has "a review in progress: it stays" "$(as chief "$P" $CLOSE "$P" expert)" "expert travaille encore"
+	reviewed "$e"
+	has "the reviewer's file where no turn was begun: closed" "$(as chief "$P" $CLOSE "$P" expert)" "✓ expert est fermé"
+	# (control) that leave is the reviewer's alone: another sub-agent of which no row says a turn keeps the window
+	as chief "$P" $OPEN "$P" expert >/dev/null; e=$(pid_of expert); f=$T/codex-home/sessions/rollout-x-9999-$e.jsonl
+	printf '{"type":"session_meta","payload":{"id":"9999-%s","source":{"subagent":{"thread_spawn":{"depth":1}}},"thread_source":"subagent"}}\n' "$e" > "$f"
+	has "a sub-agent with no row about a turn: it stays" "$(as chief "$P" $CLOSE "$P" expert)" "ne dit que son tour est fini"
+	echo '{"type":"event_msg","payload":{"type":"task_complete"}}' >> "$f"
+	has "  at rest: closed" "$(as chief "$P" $CLOSE "$P" expert)" "✓ expert est fermé"
+}
+# the reviewer's file, its head as the real one writes it. <the window's pid> [event types...]
+reviewed() {
+	g=$T/codex-home/sessions/rollout-x-9999-$1.jsonl
+	printf '{"type":"session_meta","payload":{"id":"9999-%s","source":{"subagent":{"other":"guardian"}},"thread_source":"guardian_review","originator":"codex-tui"}}\n' "$1" > "$g"; shift
+	for t in "$@"; do printf '{"type":"event_msg","payload":{"type":"%s"}}\n' "$t" >> "$g"; done
 }
 
 section_leader() {

@@ -460,7 +460,8 @@ async function open(project, agent, words) {
 	}
 
 	// The conversation that was opened, and the settings really in force: both from Codex's own files. A window of 0.180.0 holds a
-	// second lock from its start, which never has a file: only a conversation with a file is one.
+	// second lock from its start, its reviewer's (bridge.mjs `guardians`), with no file before a first review: only a conversation with a
+	// file that says `user` is the one.
 	let context = null
 	for (const end = Date.now() + Number(env.TOOLBOX_SEEN_MS || SEEN_MS); Date.now() < end && !context; await sleep(250)) {
 		await elsewhere()
@@ -517,10 +518,13 @@ async function close(project, agent) {
 			if (id === e.thread) no(`✗ Le fichier de la conversation de ${agent} a disparu : je ne ferme pas.`)
 			continue
 		}
-		if (id !== e.thread && meta(f.f).thread_source !== "subagent") no(`✗ La fenêtre de ${agent} tient une autre conversation que celle qui a été ouverte : je ne ferme pas.`)
+		// A sub-agent's, by the bridge's own test (its reviewer is one): `source` is an object.
+		const m = meta(f.f)
+		if (id !== e.thread && typeof m.source !== "object") no(`✗ La fenêtre de ${agent} tient une autre conversation que celle qui a été ouverte : je ne ferme pas.`)
 		const turn = turnOf(f.f)
 		if (turn === "busy") no(`✗ ${agent} travaille encore (son tour n'est pas fini) : il reste ouvert.`)
-		if (turn !== "rest") no(`✗ Rien dans le fichier de la conversation de ${agent} ne dit que son tour est fini : je ne ferme pas.`)
+		// Codex's reviewer with a file where no turn was begun holds nothing: a review in progress is the line above.
+		if (turn !== "rest" && m.source?.subagent?.other !== "guardian") no(`✗ Rien dans le fichier de la conversation de ${agent} ne dit que son tour est fini : je ne ferme pas.`)
 	}
 	// A job outlives the turn that started it (a build, a long test), and ends with the window.
 	if (!Array.isArray(e.children)) no(`✗ Je ne sais pas ce que la fenêtre de ${agent} faisait tourner à son ouverture : je ne ferme pas. Fermez-la vous-même (/quit).`)

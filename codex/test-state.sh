@@ -13,17 +13,21 @@ cp "$SRC/session-registry.mjs" "$P/.comm/bin/"
 printf 'import { readFileSync } from "node:fs"\nif (!process.env.CLAUDE_COMM_AGENT) process.stdout.write(readFileSync(new URL("../said", import.meta.url), "utf8"))\n' > "$P/.comm/bin/comm.mjs"
 conf() { printf '{"leader":"boss","agents":{"boss":".","one":"one","two":"two","three":"one/three","cl":"cl"},"program":%s}' "$1" > "$P/.comm/config.json"; }
 conf '{"*":"codex","cl":"claude"}'
-# the false codex: <folder> <lock ids, comma> ; holds the locks until killed
+# the false codex: <folder> <lock ids, comma> ; holds the locks until killed. As the real one it opens its reviewer beside each conversation
+# (a lock with no file, its id with an f in front, 0.3 s after); -<id>: not for that one; @<s>: waits. NOG=1: none (the shared server's).
 cat > "$T/fake.pl" <<'X'
 use Fcntl qw(:flock); my ($ready, $home, $ids) = @ARGV; my @h; syscall(157, 4, 0, 0, 0, 0) if $ENV{SHY};   # SHY: what stands in /proc for it is closed to others
-for (split /,/, $ids) { open my $l, '>', "$home/thread-writer-locks/$_.lock" or die; flock $l, LOCK_EX; push @h, $l }
+sub take { my $f = "$home/thread-writer-locks/$_[0].lock"; if (open my $s, "+<", $f) { unlink $f if flock $s, LOCK_EX | LOCK_NB; close $s }   # left by a kill: made anew, as Codex sweeps it
+	open my $l, ">>", $f or die; flock $l, LOCK_EX; push @h, $l }
+for (split /,/, $ids) { if (/^@(.*)/) { select undef, undef, undef, $1; next }
+	my $bare = s/^-//; take($_); if (!$bare && !$ENV{NOG}) { select undef, undef, undef, 0.3; take("f" . substr($_, 1)) } }
 open my $r, '>', $ready; close $r; sleep 600;
 X
 n=0
 id() { printf '%08d-0000-4000-8000-000000000000' "$1"; }
 window() { # <folder> <ids> [VAR=value...]  ; WORD=<a word of its command line>
-	d=$1 ids=$2; shift 2; n=$((n+1)); ( cd "$d" && exec env -u CLAUDE_COMM_AGENT CODEX_HOME="$CH" "$@" bash -c 'exec -a /x/bin/codex perl "$@"' - "$T/fake.pl" "$T/ready.$n" "$CH" "$ids" $WORD ) & KIDS+=($!); LAST=$!
-	i=0; while [ ! -e "$T/ready.$n" ] && [ $i -lt 100 ]; do sleep 0.05; i=$((i+1)); done; [ -e "$T/ready.$n" ] || { bad=$((bad+1)); echo "✗ a false window did not start in $d"; }; }
+	d=$1 ids=$2; shift 2; n=$((n+1)); nog=; [ "$WORD" != app-server ] || nog=1; ( cd "$d" && exec env -u CLAUDE_COMM_AGENT CODEX_HOME="$CH" NOG="$nog" "$@" bash -c 'exec -a /x/bin/codex perl "$@"' - "$T/fake.pl" "$T/ready.$n" "$CH" "$ids" $WORD ) & KIDS+=($!); LAST=$!
+	i=0; while [ ! -e "$T/ready.$n" ] && [ $i -lt 300 ]; do sleep 0.05; i=$((i+1)); done; [ -e "$T/ready.$n" ] || { bad=$((bad+1)); echo "✗ a false window did not start in $d"; }; }
 shut() { kill "$LAST" 2>/dev/null; wait "$LAST" 2>/dev/null; }
 talk() { # <id> <cwd> <source json> <line...> : a conversation's file
 	f="$CH/sessions/2027/01/rollout-2027-01-02T00-00-00-$1.jsonl"; printf '{"type":"session_meta","payload":{"id":"%s","cwd":"%s","originator":"codex-tui","source":%s}}\n' "$1" "$2" "$3" > "$f"; shift 3; for l in "$@"; do printf '%s\n' "$l" >> "$f"; done; }
@@ -105,6 +109,23 @@ bridge boss; talk "$I" "$P" '"cli"' "$B" "$D"; window "$P" "$I"; printf '%s' "$(
 printf '%s' "$(many 40 60000)" > "$P/.comm/bridge/boss.json"; ask "40 messages in the hour to the leader" boss attend 11 "trop"; rm "$P/.comm/bridge/boss.json"; shut; bridge one
 talk "$I" "$P/one" '"cli"' "$B" "$D"; SHY=1 window "$P/one" "$I"; ask "a window whose folder cannot be read" one inconnu 13 "pas tous"; shut
 conf '{"cl":"claude","*":"codex"}'; sed -i 's|"two":"two"|"two":7|' "$P/.comm/config.json"; window "$P/one" "$I"; ask "a roster that breaks the reading" one inconnu 13 "pas pu"; shut; conf '{"*":"codex","cl":"claude"}'
+# ---- the reviewer Codex opens beside each conversation (a lock with no file, born just after): every window above holds one
+J=$(id 5); sfile() { echo "$CH/sessions/2027/01/rollout-2027-01-02T00-00-00-$1.jsonl"; }
+reviewed() { g="f$(echo "$1" | cut -c2-)"; talk "$g" "$P/one" '{"subagent":{"other":"guardian"}}' "$B" "$D"; }   # its file after a first review
+bridge one; talk "$I" "$P/one" '"cli"' "$B" "$D"; rm -f "$(sfile "$J")"; GI="f$(echo "$I" | cut -c2-)"
+window "$P/one" "$I"; ask "a window at rest and its reviewer with no file" one repos 0; shut
+rm "$(sfile "$I")"; window "$P/one" "$I"; ask "a window with no turn yet and its reviewer: not one that moves" one attend 11 '"why":"elle n'"'"'a encore rien fait'; shut; talk "$I" "$P/one" '"cli"' "$B" "$D"
+window "$P/one" "$I,-$J"; ask "one each: a lock born just after the reviewer, before its own is there" one attend 11 "plusieurs conversations"; shut
+reviewed "$I"; window "$P/one" "$I,-$J"; ask "a reviewer with its file is still that conversation's: the next lock counts" one attend 11 "plusieurs conversations"; shut
+window "$P/one" "-$GI,-$J"; ask "a reviewer whose conversation is gone explains none" one attend 11 '"why":"elle n'"'"'a encore rien fait'; shut; rm "$(sfile "$GI")"
+window "$P/one" "-$I,@5.3,-$J"; ask "a lock born more than 5 s after counts" one attend 11 "plusieurs conversations"; shut
+window "$P/one" "-$J,-$I"; ask "a lock born before is no reviewer" one attend 11 "plusieurs conversations"; shut
+window "$P/one" "-$I"; W1=$LAST; window "$P/one" "-$J"; ask "another process's lock, born just after: two windows" one attend 11 "2 fen"; shut; kill "$W1"; wait "$W1" 2>/dev/null
+printf 'const fs = require("fs"), real = fs.statSync\nfs.statSync = (f, ...a) => { const s = real(f, ...a); if (String(f).endsWith(".lock")) s.birthtimeMs = 0; return s }\nrequire("module").syncBuiltinESMExports()\n' > "$T/nobirth.cjs"
+window "$P/one" "$I"; NODE_OPTIONS="--require $T/nobirth.cjs" ask "no birth time to read: the reviewer counts" one attend 11 "plusieurs conversations"; ask "  (control) read: at rest" one repos 0; shut
+WORD=app-server window "$T/elsewhere" "$I,-$J"; W1=$LAST; window "$P/one" ""; ask "the shared server: a lock born just after counts there" one attend 11; shut; kill "$W1"; wait "$W1" 2>/dev/null
+WORD=app-server window "$T/elsewhere" "$I"; W1=$LAST; window "$P/one" ""; ask "  (control) alone there" one repos 0; shut; kill "$W1"; wait "$W1" 2>/dev/null
+
 # a Claude leads: the root's window reads for an agent that has none
 conf '{"one":"codex","two":"codex"}'; talk "$I" "$P" '"cli"' "$B" "$D"; window "$P" "$I"; ask "a Claude leads: the window at the root reads for it, and it is said" one repos 0 "est fermée ; la fenêtre ChatGPT ouverte à la racine"; W1=$LAST
 window "$P/one" ""; ask "the same, its own window open with nothing in it" one repos 0 "est ouverte, mais aucun message n'y arrive encore"; shut; kill "$W1"; wait "$W1" 2>/dev/null
