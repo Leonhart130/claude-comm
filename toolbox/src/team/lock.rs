@@ -1,5 +1,10 @@
 //! One launch at a time: the lock of bin/team.mjs (`takeLock`, `lockFault`, `heldBy`), for the tools that open sessions.
 //! Files are made by an exclusive create and filled after; a lock whose holder is gone is no lock.
+//!
+//! NAMED DIFFERENCE, the close: Node asks `closeSync` for its result, and an error there (EIO) refuses and removes the file.
+//! std gives no result for a close, and this crate takes no `unsafe` and no `extern`: the lock is held and the tool goes on.
+//! It could matter only where a write's failure is first told at the close (a network or FUSE folder): a lock file left
+//! short is no holder after 5 s, and a second launch could then take it while the first still works.
 
 use crate::json::{self, Value};
 use crate::registry::{self, object};
