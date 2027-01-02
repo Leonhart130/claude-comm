@@ -43,7 +43,11 @@ export const wrap = (text, width) => {
 	return out
 }
 const EMPTY = box({ cursor: "start" })
-const BELL = box({ input: wrap(NUDGE, 56) })
+/** A box as wide as its one row of `text`. */
+const oneRow = (text, more = {}) => box({ input: [text], top: rule(text.length + 4), bottom: rule(text.length + 4), ...more })
+/** The bell on ONE row: a box of several rows brings a Ctrl+A before its Enter, and a phase is spent on it - the cases of an
+ *  ordinary ring left by another door, before any Enter. */
+const BELL = oneRow(NUDGE)
 const BELL_NARROW = wrap(NUDGE, 70)
 const TYPED = box({ input: ["stop there, I am writing"] })
 const DIALOG = paint(["● Bash(rm -rf x)", "", "Do you want to proceed?", "❯ 1. Yes", "  2. No", "", "Esc to cancel · Tab to amend"])
@@ -54,22 +58,26 @@ d=$JUDGE_DIR/.kitty
 printf '%s|' kitten "$@" >> "$d/calls"; echo >> "$d/calls"
 to=101; v=$2; [ "$2" = --to ] && { to=\${3##*kitty-}; v=$4; }
 case "$v" in
-launch) [ -f "$d/launch.exit" ] && { read s < "$d/launch.exit"; echo "no such tab" >&2; exit "$s"; }
+launch) printf 'server|%s|\\n' "$KITTY_LISTEN_ON" >> "$d/calls"
+	[ -f "$d/launch.exit" ] && { read s < "$d/launch.exit"; echo "no such tab" >&2; exit "$s"; }
 	[ -f "$d/launch.sh" ] && sh "$d/launch.sh"
 	[ -f "$d/launch.id" ] && { cat "$d/launch.id"; exit 0; }
 	echo 77; exit 0 ;;
-ls) [ -f "$d/ls-$to.json" ] || exit 1; while IFS= read -r l || [ -n "$l" ]; do printf '%s\\n' "$l"; done < "$d/ls-$to.json"; exit 0 ;;
+ls) [ -f "$d/on.ls" ] && sh "$d/on.ls"
+	[ -f "$d/ls-$to.json" ] || exit 1; while IFS= read -r l || [ -n "$l" ]; do printf '%s\\n' "$l"; done < "$d/ls-$to.json"; exit 0 ;;
 get-text) [ -f "$d/get.sleep" ] && { read s < "$d/get.sleep"; exec sleep "$s"; }
 	[ -f "$d/get.exit" ] && { read s < "$d/get.exit"; exit "$s"; }
 	p=0; [ -f "$d/phase" ] && read p < "$d/phase"
 	while [ ! -d "$d/screens/$p" ] && [ "$p" -gt 0 ]; do p=$((p-1)); done
 	n=0; [ -f "$d/n$p" ] && read n < "$d/n$p"; n=\${n#n}; echo "n$((n+1))" > "$d/n$p"
+	[ -f "$d/read.$p.$n" ] && sh "$d/read.$p.$n"
 	while [ ! -f "$d/screens/$p/$n" ] && [ "$n" -gt 0 ]; do n=$((n-1)); done
 	[ -f "$d/screens/$p/$n" ] && cat "$d/screens/$p/$n"; exit 0 ;;
 send-text) [ -f "$d/send.exit" ] && { read s < "$d/send.exit"; echo "boom" >&2; exit "$s"; }
 	p=0; [ -f "$d/phase" ] && read p < "$d/phase"; p=$((p+1)); echo $p > "$d/phase"
 	[ -f "$d/on.$p" ] && sh "$d/on.$p"
 	exit 0 ;;
+set-user-vars) printf 'server|%s|\\n' "$KITTY_LISTEN_ON" >> "$d/calls" ;;
 esac
 exit 0
 `
@@ -78,7 +86,13 @@ printf '%s|' ${name} "$@" >> "$JUDGE_DIR/.kitty/calls"; echo >> "$JUDGE_DIR/.kit
 [ -f "$JUDGE_DIR/.kitty/${name}.exit" ] && { read s < "$JUDGE_DIR/.kitty/${name}.exit"; exit "$s"; }
 exit 0
 `
-export const STUBS = Object.fromEntries([["kitten", KITTEN], ...["kitty", "notify-send", "systemd-run", "systemctl", "tell"].map((n) => [n, SAYS(n)])]
+/** `systemctl` also LISTS: what a scenario laid in `.kitty/units` is what `list-units` prints. */
+const SYSTEMCTL = SAYS("systemctl").replace(/exit 0\n$/, `case " $* " in *" list-units "*) printf 'colors|%s|\\n' "$SYSTEMD_COLORS" >> "$JUDGE_DIR/.kitty/calls"
+[ -f "$JUDGE_DIR/.kitty/units" ] && while IFS= read -r l || [ -n "$l" ]; do printf '%s\\n' "$l"; done < "$JUDGE_DIR/.kitty/units" ;; esac
+exit 0
+`)
+export const SILENT_SYSTEMCTL = { mode: 0o755, content: SAYS("systemctl") }
+export const STUBS = Object.fromEntries([["kitten", KITTEN], ["systemctl", SYSTEMCTL], ...["kitty", "notify-send", "systemd-run", "tell"].map((n) => [n, SAYS(n)])]
 	.map(([name, content]) => [`.bin/${name}`, { mode: 0o755, content }]))
 const GUARD = process.env.JUDGE_GUARD ? `:${process.env.JUDGE_GUARD}` : ""
 export const ENV = { PATH: `$D/.bin${GUARD}:/usr/bin:/bin`, JUDGE_DIR: "$D", JUDGE_SOCKETS: "kitty-101", NODE_OPTIONS: `--require=${join(PKG, "test", "port", "sockets.cjs")}`, NOKITTY_LOG: "$D/.nokitty" }
@@ -136,13 +150,16 @@ const NESTED = { do: (D, { line, env }) => {
 		out += `${r.status}\n${named(r.stdout ?? "")}${named(r.stderr ?? "")}`
 	}
 	try { process.kill(-outer.pid, "SIGKILL") } catch {}
-	rmSync(said, { force: true })
+	// the listing holds this side's own pids: taken away, what it gave is in `nested.out` under names
+	rmSync(said, { force: true }); rmSync(join(D, ".kitty/ls-101.json"), { force: true })
 	put(D, "nested.out", out)
 } }
 /** A scenario of the command: one stand-in session in app's folder, idle, its window listed, a letter waiting. */
+/** A scenario that lays screens of its own has THOSE alone: a default one left under them answered a phase it never named. */
+const DEFAULT_SCREENS = screens(EMPTY, BELL, EMPTY)
 export const wake = (name, sc) => S(name, {
 	config: CFG, sessions: [{ in: "app", record: idle }], ...sc,
-	files: { ...BASE, ...letter(), ...screens(EMPTY, BELL, EMPTY), ...sc.files },
+	files: { ...BASE, ...letter(), ...(Object.keys(sc.files ?? {}).some((k) => k.startsWith(".kitty/screens/")) ? {} : DEFAULT_SCREENS), ...sc.files },
 	env: { ...ENV, ...sc.env },
 	steps: [...((sc.watched ?? (sc.steps ?? []).some((s) => (s.args ?? s).includes?.("--until-rung"))) ? [] : [NOWATCH]), ...(sc.before ?? [listing(), registered(0, () => closed())]), ...(sc.steps ?? [["--root", "$D"]])],
 })
@@ -169,8 +186,38 @@ const clearOn = (n, rows) => ({ do: (D, { pids, ticks, boot }) => {
 } })
 const HOLDER = (more) => ({ do: (D, { pids, ticks }) => put(D, ".run/claude-comm/typing/kitty-101-30.json", { pid: pids[0], tick: ticks[0], at: NOW(), what: "a relay for web", ...more(pids, ticks) }) })
 const rang = (agent, ago) => ({ do: (D) => put(D, `.comm/wake/${agent}.json`, { at: iso(ago), agent, pid: 1, window: 30 }) })
+/** The keys the window was sent, a line each. */
+const sent = (D) => readFileSync(join(D, ".kitty", "calls"), "utf8").split("\n").filter((l) => l.includes("|send-text|"))
+const pressed = (D, n, key = "\r") => {
+	const got = sent(D).filter((l) => l.endsWith(`|${key}|`)).length
+	return got >= n ? [] : [`requires: Node sent ${JSON.stringify(key)} ${got} time(s), ${n} wanted`]
+}
+const unsaid = (D, text) => sent(D).some((l) => l.endsWith(`|${text}|`)) ? [`requires: Node typed ${JSON.stringify(text.slice(0, 20))}`] : []
+const unpressed = (D) => sent(D).length ? [`requires: Node sent ${sent(D).length} key(s), none wanted`] : []
+/** After the nth send, the session's transcript gains `rows`. */
+const appended = (n, rows) => ({ do: (D) => {
+	put(D, ".kitty/more", lines(rows()))
+	put(D, `.kitty/on.${n}`, `cat "$JUDGE_DIR/.kitty/more" >> "$JUDGE_DIR/t0.jsonl"\n`)
+} })
+/** While the read `n` of phase `p` is answered, `files` land in the project. */
+const landed = (p, n, files) => ({ do: (D) => {
+	const moves = Object.entries(files).map(([rel, v], i) => { put(D, `.kitty/landing.${i}`, v); return `mkdir -p "$JUDGE_DIR/${dirname(rel)}"; mv "$JUDGE_DIR/.kitty/landing.${i}" "$JUDGE_DIR/${rel}"` })
+	put(D, `.kitty/read.${p}.${n}`, `${moves.join("\n")}\n`)
+} })
+/** The keyboard's lock is a FIFO: who takes the keyboard waits on it, and by then has read the last ring. The other ring's
+ *  note is written at that moment, then a holder that is dead. */
+const ringsAtTheLock = { do: (D) => {
+	const fifo = join(D, ".run/claude-comm/typing/kitty-101-30.json")
+	mkdirSync(dirname(fifo), { recursive: true }); mkdirSync(join(D, ".comm/wake"), { recursive: true })
+	spawnSync("/usr/bin/mkfifo", [fifo])
+	const note = JSON.stringify({ at: new Date().toISOString(), agent: "app", pid: 1, window: 30 })
+	spawn("/usr/bin/timeout", ["10", "/bin/sh", "-c", 'exec 3>"$0"; printf %s "$1" > "$2"; printf %s \'{"pid":999999999,"tick":"1","at":0,"what":"x"}\' >&3', fifo, note, join(D, ".comm/wake/app.json")], { stdio: "ignore", detached: true }).unref()
+} }
+const told = (D, re) => re.test(readFileSync(join(D, ".kitty", "calls"), "utf8")) ? [] : [`requires: Node told nobody ${re}`]
+/** What a box that hides its start shows after each press from the end: its last line gone, a hidden one come down on top. */
+const PRESSED = [[2, 5], [1, 4], [0, 3], [0, 2], [0, 1]].map(([a, b]) => box({ input: BELL_NARROW.slice(a, b) }))
 const SCENARIOS = [
-	wake("an empty box is rung, and the ring proved", { steps: ran() }),
+	wake("an empty box is rung, and the ring proved", { shows: [/woke app/], requires: (D) => pressed(D, 1), steps: ran() }),
 	wake("rung, said as JSON", { steps: ran([...ROOT, "--json"]) }),
 	wake("a second ring within the quiet period", { steps: [{ args: ROOT }, drained, { args: ROOT }, drained, { args: [...ROOT, "--json"] }, drained] }),
 	wake("a quiet ring whose turn answered it is rung again", { before: [listing(), registered(0, () => closed(1000, 5000)), rang("app", 30_000)], steps: ran() }),
@@ -182,9 +229,9 @@ const SCENARIOS = [
 	wake("the screen never answers", { files: { ".kitty/get.sleep": "6\n" }, steps: ran() }),
 	wake("send-text fails", { files: { ".kitty/send.exit": "1\n" }, steps: ran([...ROOT, "--json"]) }),
 	wake("somebody types as the bell goes in", { files: screens(EMPTY, box({ input: [`y${NUDGE.slice(0, 50)}`] })), steps: ran([...ROOT, "--json"]) }),
-	wake("the Enter is lost once", { files: screens(EMPTY, BELL, BELL, EMPTY), steps: ran([...ROOT, "--json"]) }),
-	wake("the Enter is lost twice and the hook leaves the text", { files: screens(EMPTY, BELL), steps: ran([...ROOT, "--json"]) }),
-	wake("the Enter is lost twice and the watcher erases", { files: screens(EMPTY, BELL, BELL, BELL, EMPTY), steps: [{ args: watch() }] }),
+	wake("the Enter is lost once", { shows: [/"sent": ?true/], requires: (D) => pressed(D, 2), files: screens(EMPTY, BELL, BELL, EMPTY), steps: ran([...ROOT, "--json"]) }),
+	wake("the Enter is lost twice and the hook leaves the text", { shows: [/Enter was not taken, twice/], files: screens(EMPTY, BELL, BELL, BELL), requires: (D) => pressed(D, 2), steps: ran([...ROOT, "--json"]) }),
+	wake("the Enter is lost twice and the watcher erases", { files: screens(EMPTY, BELL, BELL, BELL, EMPTY), requires: (D) => [...pressed(D, 2), ...pressed(D, 1, "\x15")], steps: [{ args: watch() }] }),
 	wake("the box is never seen to hold the bell", { files: screens(EMPTY, EMPTY, EMPTY), steps: ran([...ROOT, "--json"]) }),
 	wake("a dialog comes over the bell before its Enter", { files: screens(EMPTY, DIALOG), steps: ran([...ROOT, "--json"]) }),
 	wake("a box that hides its start, brought into view", { files: screens(EMPTY, box({ input: BELL_NARROW.slice(-3), mark: "  " }).replace("  ", `❯${NB}`), box({ input: BELL_NARROW.slice(0, 3), cursor: "start" }), box({ input: BELL_NARROW.slice(-3) }), EMPTY), steps: ran([...ROOT, "--json"]) }),
@@ -194,16 +241,25 @@ const SCENARIOS = [
 	wake("an earlier bell sits whole and its Enter changes nothing", { files: screens(box({ input: [NUDGE] }), box({ input: [NUDGE] })), steps: ran([...ROOT, "--json"]) }),
 	wake("an earlier bell, somebody's word after the Enter", { files: screens(box({ input: [NUDGE] }), box({ input: [`${NUDGE} wait`] })), steps: ran([...ROOT, "--json"]) }),
 	wake("two bells that hide their start: the hook leaves them", { files: screens(box({ input: BELL_NARROW.slice(-3) })), steps: ran([...ROOT, "--json"]) }),
-	wake("two bells that hide their start: the watcher erases and rings", { files: screens(box({ input: BELL_NARROW.slice(-3) }), box({ input: BELL_NARROW.slice(0, 2) }), box({ input: BELL_NARROW.slice(0, 1) }), EMPTY, BELL, EMPTY), steps: [{ args: watch() }] }),
-	wake("the watcher finds a box that answers no key", { files: screens(box({ input: BELL_NARROW.slice(-3) })), steps: [{ args: watch() }] }),
+	wake("two bells that hide their start: the watcher erases and rings", { files: screens(...PRESSED, EMPTY, BELL, EMPTY), requires: (D) => [...pressed(D, 5, "\x15"), ...pressed(D, 1)], steps: [{ args: watch() }] }),
+	// the bell's end on one row under a hidden line: one press and one Ctrl+E, each waited for, then the watch gives up and tells
+	wake("the watcher finds a box that answers no key", { files: screens(oneRow(NUDGE.slice(-60), { top: `─── ↑ 1 more ${rule(52)}`, mark: "  " })), requires: (D) => [...pressed(D, 1, "\x15"), ...pressed(D, 1, "\x05"), ...told(D, /ne répond plus à ses touches/)], steps: [{ args: watch() }] }),
 	wake("the watcher finds somebody typing", { files: screens(TYPED), steps: [{ args: watch() }] }),
+	wake("a bell on several rows is brought into view, then sent", { shows: [/"sent": ?true/], requires: (D) => [...pressed(D, 1, "\x01"), ...pressed(D, 1)], files: screens(EMPTY, box({ input: wrap(NUDGE, 56) }), box({ input: wrap(NUDGE, 56), cursor: "start" }), EMPTY), steps: ran([...ROOT, "--json"]) }),
+	wake("words come after the erase, at the last look", { files: screens(...PRESSED, [EMPTY, EMPTY, TYPED]), requires: (D) => [...pressed(D, 5, "\x15"), ...unsaid(D, NUDGE)], steps: [{ args: watch() }] }),
+	wake("cold and big: words come once the clear is confirmed", { config: cfg({ freshRestart: ["app"] }), files: screens(EMPTY, EMPTY, TYPED), before: [listing(), registered(0, old), clearOn(2, [])], shows: [/not rung after the clear/], requires: (D) => unsaid(D, FRESH_NUDGE), steps: ran([...ROOT, "--json"]) }),
+	wake("cold and big: a reply ends while the clear is not confirmed", { config: cfg({ freshRestart: ["app"] }), files: screens(EMPTY, EMPTY, EMPTY), before: [listing(), registered(0, old), appended(2, () => [replied()])], shows: [/the session now reads ending/], requires: (D) => unsaid(D, NUDGE), steps: ran([...ROOT, "--json"]) }),
+	wake("cold and big: a relay's letter lands after the decision", { config: cfg({ freshRestart: ["app"] }), before: [listing(), registered(0, old), landed(0, 0, letter("app", { from: "relay.mjs", id: "2026-05-29T10-00-00-000Z-def456" }))], requires: (D) => [...unsaid(D, "/clear"), ...pressed(D, 1)], steps: ran([...ROOT, "--json"]) }),
+	wake("an earlier bell sits whole above a line hidden below", { files: screens(oneRow(NUDGE, { bottom: `─── ↓ 1 more ${rule(30)}` })), shows: [/hiddenBelow/], requires: (D) => unpressed(D), steps: ran([...ROOT, "--json"]) }),
+	wake("another ring notes itself before the keyboard is held", { before: [listing(), registered(0, () => closed()), ringsAtTheLock], shows: [/another ring landed/], requires: (D) => unpressed(D), steps: ran([...ROOT, "--json"]) }),
+	wake("a turn running whose last row is the system's", { before: [listing(), registered(0, () => closed(1000, 60_000, [{ type: "system", subtype: "scheduled_task_fire" }]))], shows: [/mid-turn, not rung[^"]*the turn closed/], requires: (D) => unpressed(D), steps: ran([...ROOT, "--json"]) }),
 	wake("the watcher rings", { steps: [{ args: watch() }] }),
 	wake("A189: a session a session started has no window of its own", { sessions: [], before: [], steps: [NESTED] }),
 	wake("A62: the turn says which row decided it", { before: [listing(), registered(0, () => [])], steps: [["--resolve", "$P0"], ...DECIDING.flatMap((rows) => [registered(0, rows), ["--resolve", "$P0"]])] }),
 	// ── the arms of test/attack.mjs these carry (p8/arms/P4.tsv): each title says its property ──
 	wake("A98: a paste folded on the input line is neither rung over nor erased", { files: screens(box({ input: ["[Pasted text #1 +12 lines]"] })), watched: false, steps: [ROOT, drained, UNWATCH, watch()] }),
 	wake("A98: the bus's bell with somebody's words after it is neither sent nor erased", { files: screens(box({ input: wrap(`${NUDGE} and this is mine`, 56) })), watched: false, steps: [ROOT, drained, UNWATCH, watch()] }),
-	wake("A125: a box hiding its start on the main screen is neither validated nor erased", { before: [listing([0], { in_alternate_screen: false }), registered(0, () => closed())], files: screens(box({ input: BELL_NARROW.slice(-3) })), watched: false, steps: [ROOT, drained, UNWATCH, watch()] }),
+	wake("A125: a box hiding its start on the main screen is never validated by an Enter: it is erased first", { before: [listing([0], { in_alternate_screen: false }), registered(0, () => closed())], files: screens(...PRESSED, EMPTY, BELL, EMPTY), requires: (D) => [...pressed(D, 5, "\x15"), ...(sent(D)[0]?.endsWith("|\x15|") ? [] : ["requires: Node's first key was not Ctrl+U"])], watched: false, steps: [ROOT, drained, UNWATCH, watch()] }),
 	wake("A66: a dry run decides each name opted in, mail or none, the leader and an unknown one too", { config: cfg({ freshRestart: ["app", "web", "leader", "ghost"] }), steps: [[...ROOT, "--dry-run"], [...ROOT, "--dry-run", "--json"]] }),
 	wake("A154: a watcher that waits ends when its project is gone", { config: cfg({ box: { retryMs: 4000, maxMs: 0 } }), before: [listing(), registered(0, () => closed()), { do: (D) => { spawn("/bin/sh", ["-c", `sleep 0.4; rm '${D}/.comm/bin'`], { stdio: "ignore", detached: true }).unref() } }], steps: [{ args: watch() }] }),
 	wake("A163: a permission dialog quoted above an empty box is no dialog", { files: screens(box({ above: ["Do you want to proceed?", "❯ 1. Yes", "  2. No", "", "Esc to cancel · Tab to amend"], cursor: "start" }), BELL, EMPTY) }),
@@ -227,7 +283,7 @@ const SCENARIOS = [
 	wake("a tail grown until a row decides", { before: [listing(), registered(0, () => [...closed(), { type: "system", subtype: "away", pad: "x".repeat(300_000) }])], steps: ran([...ROOT, "--dry-run"]) }),
 	wake("a dry run, every agent opted in", { config: cfg({ freshRestart: ["app", "web", "leader", "ghost"] }), sessions: [{ in: "app", record: idle }, { in: "web", record: idle }], files: letter("web"), before: [listing([0, 1]), registered(0, old), registered(1, () => closed(1000, 60_000), "web")], steps: [[...ROOT, "--dry-run"], [...ROOT, "--dry-run", "--json"]] }),
 	wake("a list of agents that is no list", { config: cfg({ freshRestart: "app" }), steps: [[...ROOT, "--dry-run"]] }),
-	wake("cold and big: cleared first, confirmed, then rung", { config: cfg({ freshRestart: ["app"] }), files: screens(EMPTY, EMPTY, EMPTY, box({ input: wrap(FRESH_NUDGE, 56) }), EMPTY), before: [listing(), registered(0, old), clearOn(2, [])], steps: ran([...ROOT, "--json"]) }),
+	wake("cold and big: cleared first, confirmed, then rung", { config: cfg({ freshRestart: ["app"] }), files: screens(EMPTY, EMPTY, EMPTY, oneRow(FRESH_NUDGE), EMPTY), before: [listing(), registered(0, old), clearOn(2, [])], steps: ran([...ROOT, "--json"]) }),
 	wake("cold and big: a clear that is not confirmed", { config: cfg({ freshRestart: ["app"] }), files: screens(EMPTY, EMPTY, EMPTY, BELL, EMPTY), before: [listing(), registered(0, old)], steps: ran() }),
 	wake("cold and big: the clear stays in the box", { config: cfg({ freshRestart: ["app"] }), files: screens(EMPTY, box({ input: ["/clear"] }), box({ input: ["/clear"] }), EMPTY, BELL, EMPTY), before: [listing(), registered(0, old)], steps: ran([...ROOT, "--json"]) }),
 	wake("cold and big: send-text fails on the clear", { config: cfg({ freshRestart: ["app"] }), files: { ".kitty/send.exit": "2\n" }, before: [listing(), registered(0, old)], steps: ran() }),
@@ -497,7 +553,26 @@ function climbing(bin, k) {
 	return faults
 }
 
+/** A transcript REPLACED between its `stat` and its read: N bytes were asked for and N-1 are there. Node's one read leaves a
+ *  zero at the end and decodes it with the rest: the last line is no row. A read to the end says another turn, and types. */
+function shortTail(bin, k) {
+	const rows = ['{"type":"user","message":{"content":"bonjour"}}', '{"type":"system","subtype":"turn_duration"}']
+	const cases = [rows, [rows[1], rows[0]]].flatMap((pair, i) => [0, 1].map((more) => {
+		const path = join(k.T, `tail${i}${more}.jsonl`)
+		writeFileSync(path, pair.join("\n"))
+		return [path, Buffer.byteLength(pair.join("\n")) + more]
+	}))
+	const input = cases.map((c) => `${JSON.stringify(c)}\n`).join(""), env = { PATH: "/usr/bin:/bin", HOME: k.T, TZ: "UTC", CLAUDE_COMM_RUNTIME: sockDir(k) }
+	const said = (program, args) => String(spawnSync(program, args, { input, env, cwd: k.T }).stdout).trim().split("\n")
+	const node = said(process.execPath, [join(PKG, "test", "port", "probe.mjs"), "wake.mjs", "tail"]), port = said(doorOf(bin), ["wake", "probe", "tail"])
+	const faults = cases.flatMap((_, i) => node[i] === port[i] ? [] : [`case ${i}: Node ${node[i]} · the program ${port[i] ?? "nothing"}`])
+	// the positive control: one byte more than there is CHANGES what Node says, or the cases arm nothing
+	if (node[0] === node[1]) faults.push(`Node says the same of N and N+1 bytes: ${node[0]}`)
+	return faults
+}
+
 const CHECKS = [
+	{ name: "a transcript shorter than the size it was read for", play: shortTail, control: CONTROL },
 	{ name: "named: a relative --root that climbs", play: climbing, control: CONTROL },
 	{ name: "the mix meets every verdict", play: (bin, k) => mix(bin, k, bin.endsWith("control")), control: CONTROL },
 	{ name: "one typist at a window, Node and the program", play: exclusion, control: CONTROL },
@@ -506,6 +581,8 @@ const CHECKS = [
 // the control is a TEST build with one thing wrong: the program under judgement may be the released one, which the judge never plays
 const CONTROLS = [
 	{ name: "says one line more of a ring", scenario: "an empty box is rung, and the ring proved", red: /stdout/, body: `[ "$1" = --print ] && { echo control+standin; exit 0; }\n'${testBuild()}' "$@"; s=$?; echo more; exit $s` },
+	// the judge's own hole, put back: a default screen under a scenario's own answered the phase it never named
+	{ name: "a phase left to a default screen", scenario: "the Enter is lost twice and the hook leaves the text", files: screens([], [], EMPTY, EMPTY), red: /does not show|requires: /, body: `[ "$1" = --print ] && { echo control+standin; exit 0; }\nexec '${testBuild()}' "$@"` },
 ]
 
 export const tool = {
@@ -513,8 +590,9 @@ export const tool = {
 	// the command line is played on the TEST build: its terminal's sockets are the judge's (never /tmp's)
 	portLine: (bin) => (args) => [doorOf(bin), "wake", ...args],
 	smooth: (t) => t
-		// how often a box is read while it is waited on is the machine's speed: one read of a run of the same reads
-		.replace(/(kitten\|@\|--to\|[^\n]*\|get-text\|[^\n]*\n)\1+/g, "$1").replace(/^(\d+\n)n\d+\n$/, "$1n\n")
+		// how often a box is read while it is WAITED on is the machine's speed: a run of 6 reads and more is said as 6, and a
+		// shorter one is said whole - a second look that is lost shows
+		.replace(/(kitten\|@\|--to\|[^\n]*\|get-text\|[^\n]*\n)\1{5,}/g, "$1$1$1$1$1$1").replace(/^(\d+\n)n(\d+)\n$/, (all, mode, n) => `${mode}n${Math.min(Number(n), 6)}\n`)
 		.replace(/"lastCallAt":"[^"]*"/g, '"lastCallAt":"<T>"').replace(/"at": ?\d{13}/g, '"at":"<MS>"').replace(/"at":"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z"/g, '"at":"<T>"').replace(/^TypeError: /gm, "").replace(/rung \d+s ago/g, "rung Ns ago").replace(/landed \d+ ms ago/g, "landed N ms ago").replace(/"afterMs":\d+/g, '"afterMs":N')
 		.replace(/\d+ ms later/g, "N ms later").replace(/(transcript row: [^,)"]*), \d+s ago/g, "$1, Ns ago")
 		.replace(/"timestamp":"[^"]*"/g, '"timestamp":"<T>"').replace(/"shownMs":\d+/g, '"shownMs":N').replace(/shown after \d+ ms/g, "shown after N ms")

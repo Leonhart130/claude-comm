@@ -349,7 +349,7 @@ export function normalized(run, own = (t) => t) {
 	for (let t = run.t0 - 60_000; t <= run.t1 + 60_000; t += 20_000) minutes.add(clock.format(t))
 	const smooth = (text) => {
 		// `own`: what one tool smooths of its own (test/port/<tool>.mjs `smooth`)
-		let t = own(text)
+		let t = own(text, run)
 		for (const n of NAMED) t = n.apply(t)
 		t = t.replace(/\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-[0-9a-f]{6}/g, (v) => {
 			const ms = Date.parse(v.slice(0, 24).replace(/T(\d\d)-(\d\d)-(\d\d)-/, "T$1:$2:$3."))
@@ -412,8 +412,10 @@ export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin =
 				const port = portSide(tool, bin, testbin), side = nodeSide(tool)
 				const node = play(k, sc, { ...side, env: { ...side.env, ...cover?.env }, twin: port, reads: tool.reads })
 				cover?.take(sc.name)
+				// `requires`: what Node's side must have LEFT, read in its folder before the program's side takes it
+				const unmet = sc.requires?.(k.D) ?? []
 				const theirs = play(k, sc, port)
-				return { node, port: theirs, faults: [...compare(node, theirs, tool.smooth), ...unshown(sc, node)] }
+				return { node, port: theirs, faults: [...compare(node, theirs, tool.smooth), ...unshown(sc, node), ...unmet] }
 			}
 			let { node, port, faults } = both()
 			// an age moves with the clock: such a pair is played once more, never smoothed
@@ -523,7 +525,8 @@ export function playControls(bin, tool) {
 			// both binaries are stood in for: the command line's, and the test build's, which answers a probe
 			const over = (name, real) => { const p = join(k.T, name); writeFileSync(p, `#!/bin/sh\nREAL='${real}'\n${c.body}\n`, { mode: 0o755 }); return p }
 			// `shows`: one more thing the scenario is said to be named for, to arm that assertion
-			const list = tool.scenarios.filter((s) => s.name === c.scenario).map((s) => c.shows ? { ...s, shows: [...(s.shows ?? []), c.shows] } : s)
+			// `files`: laid over the scenario's, to put back a hole of a stand-in
+			const list = tool.scenarios.filter((s) => s.name === c.scenario).map((s) => ({ ...s, shows: [...(s.shows ?? []), ...(c.shows ? [c.shows] : [])], files: { ...s.files, ...c.files } }))
 			const [row] = playScenarios(over("control", bin), tool, list, undefined, over("control-test", testBuild()))
 			return { ...c, ok: !!row?.faults.some((f) => c.red.test(f)), faults: row?.faults ?? [] }
 		})
