@@ -154,6 +154,11 @@ const SCENARIOS = [
 	watch("mail just over its age", { unreadMin: 10 }, { steps: [mail("a.json", 10 * MIN + 100), run()] }),
 	watch("mail said lately, and long ago", { unreadMin: 10 }, { steps: [mail("a.json", 60 * MIN), state(() => ({ said: { "mail|a.json": said(30 * MIN - 8000) } })), run(), state(() => ({ said: { "mail|a.json": said(30 * MIN + 100) } })), run()] }),
 	watch("mail at another pace", { unreadMin: 10, repeatMin: 5 }, { steps: [mail("a.json", 60 * MIN), state(() => ({ said: { "mail|a.json": said(5 * MIN + 100) } })), run()] }),
+	// (the next pass forgets a record in the future by itself: only the line of the FIRST pass, which another cause ends, shows whether it was taken as said)
+	watch("a clock put back, beside another cause", { unreadMin: 10, memoryMb: ABOVE }, { shows: [/ MAIL - [^\n]*MEMORY/], steps: [mail("a.json", 60 * MIN), state(() => ({ said: { "mail|a.json": { at: Date.now() + HOUR, pace: "never" } } })), run()] }),
+	// (`once` is an old record's "never": the pace of a CAUSE judges whether it is said, the pace of the RECORD how long it is kept. A letter is never said twice, so its
+	// old record, an hour old and past the half hour a repeating one is kept, shows it)
+	letters("a state file with keys of every kind, an old once that still holds", { shows: [/KEEP-ALIVE - /], steps: [at("ex/in/a.md", WHEN), state((D) => ({ said: { [`letter|${join(D, "ex/in/a.md")}|${WHEN}`]: { at: ago(HOUR), once: true } } })), run()] }),
 	watch("a clock put back", { unreadMin: 10 }, { steps: [mail("a.json", 60 * MIN), state(() => ({ said: { "mail|a.json": { at: Date.now() + HOUR, pace: "never" } } })), run()] }),
 	watch("mail that says no time", { unreadMin: 10 }, { steps: [old(".comm/inbox/leader/torn.json", 20 * MIN, "{"), old(".comm/inbox/leader/nul.json", 21 * MIN, "null"), old(".comm/inbox/leader/zero.json", 22 * MIN, "0"), old(".comm/inbox/leader/ts.json", 23 * MIN, JSON.stringify({ ts: "not a time", from: 7 })), old(".comm/inbox/leader/list.json", 24 * MIN, "[]"), old(".comm/inbox/leader/note.txt", 99 * MIN), run()] }),
 	watch("mail whose names are odd", { unreadMin: 1 }, { steps: [mail("é sp \"q\" \u{1F600}.json", 5 * MIN, { from: "x y\u0001é\u{1F600}" }), mail(`${"l".repeat(200)}.json`, 4 * MIN, { from: "" }), step((D) => { const p = Buffer.concat([Buffer.from(join(D, ".comm/inbox/leader/")), Buffer.from([0xff, 0xfe]), Buffer.from(".json")]); writeFileSync(p, "{}"); utimesSync(p, 1_700_000_000, 1_700_000_000) }), run()] }),
@@ -384,6 +389,8 @@ export const SMOOTH = [
 	["Node's path", (t) => t.replace(/spawnSync [^ "]*\/node(?=[ "\\])/g, "spawnSync node")],
 	// a file that is not JSON is said with its place, not in V8's words
 	["V8's place", (t) => t.replace(/Expected property name or '\}' in JSON at position \d+ \(line (\d+) column (\d+)\)/g, "it is not valid JSON at line $1 column $2")],
+	// ... and the age of what is dated from the fixed instant, which a minute may pass between the two sides (its `since` is compared)
+	["the age of a letter dated from the fixed instant", (t) => t.replace(/\bunread (1[7-9]\d|[23]\d\d) min\b/g, "unread <long> min")],
 	["V8's words with no place", (t) => t.replace(/Unexpected end of JSON input|Unexpected token '(?:[^'\n]{1,6})', "(?:[^"\n]{0,40})" is not valid JSON/g, "it is not valid JSON at line 1 column 1")],
 	// a lock's error is its code
 	["the fields of Node's error", (t) => t.replace(/"errno":-?\d+,("code":"\w+"),"syscall":"\w+","path":"[^"]*"(,"dest":"[^"]*")?/g, "$1")],
