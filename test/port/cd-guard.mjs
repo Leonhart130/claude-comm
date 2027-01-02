@@ -3,6 +3,7 @@
  * its function on commands mixed from the pieces its header names (--many, or the scenarios' own seeds). No `$D`, `$H`,
  * `$P0` in a command: the judge writes paths there, on both sides.
  */
+import { spawnSync } from "node:child_process"
 import { S, any, random } from "./core.mjs"
 
 const call = (command, more = {}) => ({ args: [], stdin: { tool_name: "Bash", tool_input: { command }, ...more } })
@@ -97,4 +98,17 @@ const STANDIN = [
 /** V8's sentence for a text that is no JSON is its own. */
 const smooth = (t) => t.replace(/(could not read this call \()(?!Cannot read|Unexpected end of JSON input\))[\s\S]*?(\); nothing was checked)/g, "$1<why>$2")
 
-export const tool = { word: "cd-guard", script: "cd-guard.mjs", sources: ["cd-guard.mjs"], coverControl: "what it cannot read is said and let run", scenarios: SCENARIOS, controls: CONTROLS, standin: STANDIN, mixed, smooth }
+// the answers of the walk back were right, only late: the hook has 5 s, and a guard that has not answered has refused nothing
+const quick = {
+	name: "100 KB of `cd $a;` is answered within 2 s",
+	play(bin, { T }) {
+		const input = JSON.stringify({ tool_name: "Bash", tool_input: { command: "a=1;".repeat(2000) + "cd $a;".repeat(17_000) } })
+		const from = performance.now()
+		const r = spawnSync(bin, ["cd-guard"], { cwd: T, input, env: { HOME: T, PATH: "/usr/bin:/bin" }, timeout: 15_000 })
+		const ms = performance.now() - from
+		return r.status === 0 && ms < 2000 ? [] : [`exit ${r.status ?? r.signal} after ${ms.toFixed(0)} ms`]
+	},
+	control: 'sleep 3; exec "$REAL" "$@"',
+}
+
+export const tool = { word: "cd-guard", script: "cd-guard.mjs", sources: ["cd-guard.mjs"], coverControl: "what it cannot read is said and let run", scenarios: SCENARIOS, controls: CONTROLS, checks: [quick], standin: STANDIN, mixed, smooth }
