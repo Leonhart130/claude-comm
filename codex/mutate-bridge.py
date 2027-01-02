@@ -273,7 +273,8 @@ M=[
  ('guardian: in the shared server too', [('guardians(each.filter((l) => !served(l.pid)))', 'guardians(each)')], 'gd8', 'counts there'),
  ('guardian: with its file, takes none', [('!(g.none || g.head?.guardian)', '!g.none')], 'gd4', 'still the one of that conversation'),
  ('guardian: no birth time is one', [('const out = new Set(), had = new Set()', 'for (const l of locks) l.born ||= 1; const out = new Set(), had = new Set()')], 'gd9', 'birth 0'),
- ('guardian: born before', [('c.born <= g.born && g.born - c.born <= GUARDIAN_MS', 'Math.abs(g.born - c.born) <= GUARDIAN_MS')], 'gd10', 'born before the conversation'),
+ ('guardian: born before', [('c.born < g.born && g.born - c.born <= GUARDIAN_MS', 'Math.abs(g.born - c.born) <= GUARDIAN_MS')], 'gd10', 'born before the conversation'),
+ ('guardian: born at the same instant', [('c.born < g.born', 'c.born <= g.born')], 'gd10', 'born at the same instant'),
  ("guardian: a sub-agent's explains none", [('!c.head?.guardian && ', '!c.head?.sub && ')], 'gd6', "it is the sub-agent's"),
 ]
 MS=[('K8 ten starts and no more', 'StartLimitIntervalSec=0', 'StartLimitIntervalSec=600', 'k8', 'K8:'),

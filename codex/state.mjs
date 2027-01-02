@@ -118,7 +118,9 @@ function firstLine(f) {
  *  all of ours are: a conversation of its own, with a writer's lock at once and a file only at its first review (0.180.0, guardian-v2
  *  `on_thread_ready`). Until then it is a lock with no file that no window shows. It is known by the BIRTH of its lock file: just after that
  *  of the conversation it reviews, in the same process. It explains that one only (one each), and a guardian explains none.
- *  GUARDIAN_MS: born 0.22 and 0.39 s after on two real windows; 5 s holds on a loaded machine. Born later or before, of another process, or
+ *  GUARDIAN_MS: born 0.22 and 0.39 s after on two real windows; 5 s holds on a loaded machine. STRICTLY after: two files made in the same tick of
+ *  the kernel's clock carry the same birth, and one with no file would explain the other, which then explains the conversation - a new one would go
+ *  unseen. Born later, before or at the same instant, of another process, or
  *  with no birth time to read (0): the lock counts like any other, and the mail is held.
  *  `locks`: { pid, born, none: it has no file, head }. Returns the guardians among them. */
 const GUARDIAN_MS = 5000
@@ -126,7 +128,7 @@ function guardians(locks) {
 	const out = new Set(), had = new Set()
 	for (const g of [...locks].sort((a, b) => a.born - b.born)) {
 		if (!g.born || !(g.none || g.head?.guardian)) continue
-		const of = locks.filter((c) => c !== g && c.pid === g.pid && c.born && !c.head?.guardian && !out.has(c) && !had.has(c) && c.born <= g.born && g.born - c.born <= GUARDIAN_MS).sort((a, b) => b.born - a.born)[0]
+		const of = locks.filter((c) => c !== g && c.pid === g.pid && c.born && !c.head?.guardian && !out.has(c) && !had.has(c) && c.born < g.born && g.born - c.born <= GUARDIAN_MS).sort((a, b) => b.born - a.born)[0]
 		if (of) { had.add(of); out.add(g) }
 	}
 	return out

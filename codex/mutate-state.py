@@ -36,7 +36,7 @@ M=[('shell is rest','|| x.status === "shell"',''),('busy claude','if (some((x) =
 ("guardian: another process's",'c.pid === g.pid && ',''),('guardian: not one each',' && !had.has(c)',''),('guardian: a guardian explains one',' && !c.head?.guardian && !out.has(c)',''),
 ('guardian: in the shared server too','guardians(each.filter((c) => !processes().some((p) => p.server && p.pid === c.pid)))','guardians(each)'),('guardian: with its file, takes none','!(g.none || g.head?.guardian)','!g.none'),
 ('guardian: no birth time is one','const out = new Set(), had = new Set()','for (const l of locks) l.born ||= 1; const out = new Set(), had = new Set()'),
-('guardian: born before','c.born <= g.born && g.born - c.born <= GUARDIAN_MS','Math.abs(g.born - c.born) <= GUARDIAN_MS'),("guardian: a sub-agent's explains none",'!c.head?.guardian && ','!c.head?.sub && ')]
+('guardian: born before','c.born < g.born && g.born - c.born <= GUARDIAN_MS','Math.abs(g.born - c.born) <= GUARDIAN_MS'),('guardian: born at the same instant','c.born < g.born','c.born <= g.born'),("guardian: a sub-agent's explains none",'!c.head?.guardian && ','!c.head?.sub && ')]
 def one(cmd,f,**k): r=subprocess.run(cmd,env={**os.environ,"STATE":f,"LANES":"2",**k},capture_output=True,text=True,timeout=240); return r.returncode,r.stdout
 def play(src,**k):
     with tempfile.NamedTemporaryFile("w",suffix=".mjs",delete=False,encoding="utf8") as f: f.write(src)

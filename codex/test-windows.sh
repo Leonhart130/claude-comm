@@ -699,7 +699,7 @@ E
 	has "open and not woken: why, and the letter waits" "$(said attend)" "'leader' ne la lit pas encore : lettres dans sa boîte : 3. La lettre attend."
 	has "closed: the letter waits for the next opening" "$(said ferme)" "La fenêtre de 'leader' est fermée : la lettre attend sa prochaine ouverture"
 	unknown="'leader' : je ne sais pas si sa fenêtre est ouverte ; la lettre est dans sa boîte."
-	for s in inconnu nonsense crash; do r=$(said $s); has "$s: said not known" "$r" "$unknown"; hasnt "  $s: never not running, nor closed" "$r" "running"; hasnt "  $s: not closed" "$r" "fermée"; done
+	for s in inconnu nonsense crash; do r=$(said $s); has "$s: said not known" "$r" "$unknown"; hasnt "  $s: never not running" "$r" "running"; hasnt "  $s: not closed" "$r" "fermée"; done
 	has "more than its time: not known" "$(said slow 500)" "$unknown"
 	has "the exit is still the bus's" "$(said ferme; echo "exit $?")" "exit 0"
 	echo ferme > "$T/fake/state"

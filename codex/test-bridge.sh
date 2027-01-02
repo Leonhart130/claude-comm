@@ -1142,6 +1142,8 @@ gd10() {
 new "guardian: a lock born before"
 file $A; hold w1 $X NOG; hold w1 $X $A NOG; mail un; B; [ "$(nq $A)" = 0 ] && [ "$(box gpt)" = 1 ]; ok $? "born before the conversation, it is not its reviewer: held"
 hold w1 $A; B; [ "$(nq $A)" = 1 ]; ok $? "control: gone: given"
+: > "q/$A"; printf 'const fs = require("fs"), real = fs.statSync\nfs.statSync = (f, ...a) => { const s = real(f, ...a), m = /^(.*\\/)(ffffffff-aaaa|01a2d28d-0000)[^/]*\\.lock$/.exec(String(f)); if (m) s.birthtimeMs = real(m[1] + "%s.lock").birthtimeMs + 300; return s }\nrequire("module").syncBuiltinESMExports()\n' $A > tie.cjs
+hold w1 $A $X NOG; mail deux; NODE_OPTIONS="--require $d/tie.cjs" B; [ "$(nq $A)" = 0 ] && [ "$(box gpt)" = 1 ] && several; ok $? "born at the same instant as the reviewer: neither explains the other, held"
 }
 gd11() {
 new "guardian: a side chat (as before: its own lock counts)"
