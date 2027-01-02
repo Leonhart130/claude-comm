@@ -109,7 +109,7 @@ that name, and one that allows a tool able to write or run anything opens the sa
 ## Arms
 
 From the repository, set `TMPDIR=/var/tmp/<yours>` outside every project, with no bus above it, for the gate and these checks.
-For a private folder, run `export TMPDIR=$(mktemp -d /var/tmp/claude-toolbox-XXXXXXXX)`. Use the same precaution for `BENCH_BASE` if set.
+For a private folder, run `export TMPDIR=$(mktemp -d /var/tmp/claude-toolbox-XXXXXXXX)` in a shell outside the sandbox: inside it, `/var/tmp` is read-only. Use the same precaution for `BENCH_BASE` if set.
 
 Run `sh codex/test-bridge.sh` for the bridge and `bash codex/test-state.sh` for the state command.
 Then run `python3 -I codex/test-state-bridge.py` to compare the state with what the bridge delivers.

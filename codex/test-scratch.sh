@@ -1,7 +1,7 @@
 #!/bin/sh
 # Check the physical parent before even mktemp. A fixture without a bus would use the first one above it.
 refuse() {
-	printf '%s\n' "$1. Use a folder outside every project, e.g. export $2=\$(mktemp -d /var/tmp/claude-toolbox-XXXXXXXX)" >&2
+	printf '%s\n' "$1. Use a folder outside every project, in a shell outside the sandbox, e.g. export $2=\$(mktemp -d /var/tmp/claude-toolbox-XXXXXXXX)" >&2
 	exit 2
 }
 d=$(realpath -e -- "$1" 2>/dev/null) && [ -d "$d" ] || refuse "Cannot resolve the scratch folder" "$2"

@@ -194,4 +194,9 @@ ref() { o=$(node "$STATE" "${@:2}" 2>&1); c=$?; [ $c = 2 ] && ok=$((ok+1)) || { 
 ref "no argument"; ref "a name that is not there" "$P" ghost; ref "a name every object has" "$P" toString; ref "no project" "$T/none" one; ref "a folder without a bus" "$T/elsewhere" one; ref "a word too many" "$P" one two; ref "an unknown option" "$P" one --al; ref "no agent named" "$P"; ref "an agent without a letter" "$P" ""; ref "the roster and an agent" "$P" one --all
 o=$(node "$STATE" "$P" --all --json); c=$?; [ $c = 0 ] && [ "$(printf '%s' "$o" | jq -r 'map(.agent+"="+.state)|join(" ")')" = "boss=ferme one=ferme two=ferme three=ferme cl=repos" ] && ok=$((ok+1)) || { bad=$((bad+1)); echo "✗ the roster: $c $o"; }
 conf '"codex"'; ask "a program nobody can read" one inconnu 13 program
+
+# ---- the scratch folder's own refusal looks ABOVE the folder too, for either witness of a bus
+mkdir -p "$T/s1/.comm" "$T/s1/a/b" "$T/s2/.comm/bin" "$T/s2/a" "$T/s3/a"; echo '{}' > "$T/s1/.comm/config.json"; : > "$T/s2/.comm/bin/comm.mjs"
+scr() { o=$(sh "$H/test-scratch.sh" "$2" TMPDIR 2>&1); c=$?; [ "$c$o" = "$3" ] || { [ "$3" = 2 ] && case "$c$o" in "2Scratch folder inside a bus project."*) :;; *) false;; esac; } && ok=$((ok+1)) || { bad=$((bad+1)); echo "✗ scratch, $1: wanted $3, got $c: $o"; }; }
+scr "two levels under a config" "$T/s1/a/b" 2; scr "under a bus program alone" "$T/s2/a" 2; scr "the project itself" "$T/s1" 2; scr "a plain folder" "$T/s3/a" 0
 echo "state: $ok good, $bad bad"; [ $bad = 0 ]
