@@ -1139,17 +1139,18 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		const hooksBad = hc.status !== 0 ? ((hc.stderr || "").replace(/^✗ leak-check: /, "").split("\n")[0] || `--hooks-check exit ${hc.status}`) : ""
 		const outside = codexPid || hiddenCodex ? " outside the sandbox" : ""
 		// leak-check works on the folder it is typed in: a whole path alone would scan, or hook, another one.
-		const command = "cd " + quote(ROOT) + " && node bin/leak-check.mjs"
-		if (r.error?.code === "ETIMEDOUT") row("leak", WARN, `nothing was checked - 30s timeout (full history can take longer). Run without this limit${outside}: ${command} --all-cached`, ["failed"])
+		// Keep the reader in the original folder after either command.
+		const command = (mode) => "(cd " + quote(ROOT) + " && node bin/leak-check.mjs " + mode + ")"
+		if (r.error?.code === "ETIMEDOUT") row("leak", WARN, `nothing was checked - 30s timeout (full history can take longer). Run without this limit${outside}: ${command("--all-cached")}`, ["failed"])
 		else if (r.signal && !r.error) row("leak", WARN, `the scan FAILED (killed by ${r.signal}) - nothing was checked`, ["failed"])
 		else if (r.status === 3 || r.status === 4) row("leak", WARN, `NOT ARMED - ${(r.stderr || "").split("\n")[0].replace(/^✗ leak-check NOT ARMED: /, "")}`, ["unarmed"])
 		// A hit AND unread files says both (CHECK-fix1 N4): the scanner's "and K file(s) were NOT read" line. `--all-cached` is what lists a word that is only in the TREE.
-		else if (r.status === 1) { const un = /and (\d+) (?:tracked|staged) file\(s\) were NOT read \(([^)]*)\)/.exec(r.stderr || ""); row("leak", WARN, `${n} private word(s) in the tracked tree or the history on HEAD - NOT publishable. List them (never the words)${outside}: ${command} --all-cached` +
+		else if (r.status === 1) { const un = /and (\d+) (?:tracked|staged) file\(s\) were NOT read \(([^)]*)\)/.exec(r.stderr || ""); row("leak", WARN, `${n} private word(s) in the tracked tree or the history on HEAD - NOT publishable. List them (never the words)${outside}: ${command("--all-cached")}` +
 			(un ? `; and ${un[1]} tracked file(s) were NOT read (${un[2]}), so that list may be incomplete` : ""), ["found"]) }
 		// Exit 5 (boot-reads-why): the scan read what it could, found nothing, and some tracked file could not be read. Not clean, not a crash.
 		else if (r.status === 5) row("leak", WARN, `${(r.stderr || "").split("\n")[0].replace(/^✗ leak-check UNREAD \([^)]*\): /, "").slice(0, 200)} - fix the file, then boot again`, ["unread"])
 		else if (r.status !== 0) row("leak", WARN, `the scan FAILED (exit ${r.status}${r.error ? `, ${r.error.code}` : ""}) - nothing was checked: ${(r.stderr || "").split("\n")[0].slice(0, 120)}`, ["failed"])
-		else if (hooksBad) row("leak", WARN, `clean, but ${hooksBad} - nothing stops the next one. Run${outside}: ${command} --install-hooks`, ["no-hooks"])
+		else if (hooksBad) row("leak", WARN, `clean, but ${hooksBad} - nothing stops the next one. Run${outside}: ${command("--install-hooks")}`, ["no-hooks"])
 		else row("leak", OK, "no private word in the tracked tree or any commit on HEAD; the four git hooks are in place")
 	}
 }

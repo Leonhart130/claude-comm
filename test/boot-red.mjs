@@ -1618,6 +1618,7 @@ syncBuiltinESMExports()
 			`an inbox on NO roster, sender told -> ${LV[ghost.level]} ${JSON.stringify(ghost.causes || [])}; reviewer RUNNING -> ${LV[inFlight.level]}; ` +
 			`the bus not answering -> ${LV[unasked.level]} ${JSON.stringify(unasked.causes || [])}`)
 	}
+	const leakCommand = (mode) => "(cd '" + pkg.split("'").join("'\\''") + "' && node bin/leak-check.mjs " + mode + ")"
 	// Shorten only the history scan in the fixture's boot. A normal failure can
 	// mention ETIMEDOUT on stderr without hitting the deadline.
 	{
@@ -1651,7 +1652,8 @@ syncBuiltinESMExports()
 			failed = scan('console.error("ETIMEDOUT in fixture"); process.exitCode = 7')
 			// The advice, typed as printed from a folder below the tree: it must act on the tree.
 			writeFileSync(scanner, "console.log(process.cwd())\n")
-			typed = spawnSync("/bin/sh", ["-c", (slow.text || "").split("sandbox: ")[1] || "exit 9"], { cwd: join(pkg, "test"), encoding: "utf8" })
+			const advice = slow.text?.match(/Run without this limit(?: outside the sandbox)?: ([\s\S]+)$/)?.[1] || "exit 9"
+			typed = spawnSync("/bin/sh", ["-c", advice + " && pwd -P"], { cwd: join(pkg, "test"), encoding: "utf8" })
 		} finally {
 			writeFileSync(boot, src)
 			writeFileSync(scanner, saved)
@@ -1659,16 +1661,20 @@ syncBuiltinESMExports()
 		assert("leak: a killed scan names the signal without claiming a timeout",
 			killed.level === WARN && killed.causes?.includes("failed") &&
 			killed.text === "the scan FAILED (killed by SIGKILL) - nothing was checked", JSON.stringify(killed))
-		const history = "cd '" + pkg.split("'").join("'\\''") + "' && node bin/leak-check.mjs --all-cached"
+		const history = leakCommand("--all-cached")
 		const limit = "nothing was checked - 30s timeout (full history can take longer). Run without this limit"
 		assert("leak: only a scan timeout gives the one-off history command",
 			[slow, failed].every(r => r.level === WARN && r.causes?.includes("failed")) &&
 			slow.text === limit + " outside the sandbox: " + history &&
 			failed.text === "the scan FAILED (exit 7) - nothing was checked: ETIMEDOUT in fixture", JSON.stringify([slow, failed]))
 		assert("leak: only a Codex, seen or hidden, is told to leave the sandbox",
-			seenSlow.text === limit + " outside the sandbox: " + history && noCodex.text === limit + ": " + history, JSON.stringify([seenSlow, noCodex]))
+			[seenSlow, slow].every(r => r.text === limit + " outside the sandbox: " + history) &&
+			noCodex.text === limit + ": " + history, JSON.stringify([seenSlow, slow, noCodex]))
 		assert("leak: the printed command, typed from a folder below, acts on this tree",
-			typed.status === 0 && typed.stdout.trim() === realpathSync(pkg), `exit ${typed.status}, ran in ${typed.stdout.trim()}, tree ${realpathSync(pkg)} ${typed.stderr.trim()}`)
+			typed.status === 0 && typed.stdout.startsWith(realpathSync(pkg) + "\n"), JSON.stringify([typed.status, typed.stdout, typed.stderr]))
+		assert("leak: the printed command leaves the caller in the original folder",
+			typed.status === 0 && typed.stdout === realpathSync(pkg) + "\n" + realpathSync(join(pkg, "test")) + "\n",
+			JSON.stringify([typed.status, typed.stdout, typed.stderr]))
 	}
 	// THE LEAK ROW (`FINDINGS.md#leak-check`). A synthetic word through CLAUDE_COMM_PRIVATE_WORDS - the real list never
 	// enters a fixture. Hooks installed for the arm and REMOVED after it, so no later arm's commit runs them. One variable
@@ -1730,6 +1736,10 @@ syncBuiltinESMExports()
 		const texts = [clean, inTree, inMsg, inMsgAgain, inPast, beforeNew, newWord, beforeSwap, swapped, unarmed, staleHook, noX, noHooks].map((r) => r.text).join(" ")
 		const silent = ![W, W2, W3].some((w) => new RegExp(w, "i").test(texts))
 		const found = (r) => r.level === WARN && (r.causes || []).includes("found"), hooksBad = (r) => r.level === WARN && (r.causes || []).includes("no-hooks")
+		const hooksHere = hooksBad(noHooks) && noHooks.text.endsWith(": " + leakCommand("--install-hooks"))
+		const scanHere = found(inTree) && inTree.text.endsWith(": " + leakCommand("--all-cached"))
+		assert("leak: the hook and private word commands both select this tree",
+			hooksHere && scanHere, `--install-hooks targets this tree=${hooksHere}, --all-cached targets this tree=${scanHere}`)
 		assert("leak: a private word in the tree, a message or a PAST commit warns; no list is NOT ARMED; no hooks warns",
 			clean.level === OK && found(inTree) && found(inMsg) && found(inMsgAgain) && beforeNew.level === OK && found(newWord) &&
 			beforeSwap.level === OK && found(swapped) && found(inPast) &&
