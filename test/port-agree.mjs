@@ -163,7 +163,10 @@ if (isEntry) {
 		}
 		// the proof's own controls: the same scenario, Node's files taken from where they must not be
 		if (tool.script) {
-			const proof = proofControls(bin, tool, list[0], standin)
+			// A named difference of EXITS cannot serve: the first control wants the program's exit and Node's alike, to tell
+			// "no proof" from "another answer" (leak-check's first scenario was one, and its control was red for that alone).
+			const parts = (s) => s.steps.some((t) => t.apart && t.apart.node[0] !== t.apart.port[0])
+			const proof = proofControls(bin, tool, list.find((s) => !parts(s)) ?? list[0], standin)
 			if (!proof.length) console.log(`· no ${join("bin", tool.script)} in the tree: the proof of what Node loads is not armed for '${tool.word}'`)
 			for (const c of proof) c.ok ? console.log(`✓ control: ${c.name}`) : fail(`✗ control: ${c.name} - not seen (${c.got})`)
 		}
