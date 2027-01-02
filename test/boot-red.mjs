@@ -2,12 +2,12 @@
  * The negative control of bin/boot.mjs, run as `node bin/boot.mjs --prove-red [--only <name>]`: the tool imports this file only
  * then, and passes it what it needs (it runs when imported, so this file never imports it back). The orphan guard stays in the tool.
  */
-import { readFileSync, writeFileSync, renameSync, closeSync, openSync, existsSync, readdirSync, statSync, utimesSync, mkdtempSync, mkdirSync, cpSync, copyFileSync, rmSync, unlinkSync, symlinkSync, readlinkSync, chmodSync, constants as fsConstants } from "node:fs"
+import { realpathSync, lstatSync, readFileSync, writeFileSync, renameSync, closeSync, openSync, existsSync, readdirSync, statSync, utimesSync, mkdtempSync, mkdirSync, cpSync, copyFileSync, rmSync, unlinkSync, symlinkSync, readlinkSync, chmodSync, constants as fsConstants } from "node:fs"
 import { tmpdir, homedir } from "node:os"
-import { join, dirname, basename } from "node:path"
+import { isAbsolute, join, dirname, basename } from "node:path"
 import { fileURLToPath } from "node:url"
 import { execFileSync, spawnSync, spawn } from "node:child_process"
-import { createHash } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { sessionPid, agentPid, startTimeOf, bootId, processState } from "../bin/session-registry.mjs"
 import { windowOwnersAbove } from "./window-owners.mjs"
 
@@ -85,6 +85,9 @@ export function proveRed(tool) {
 	// MemoryMax, oomd) is a SIGKILL, and a lock held at that moment stays. The limit of `git()`, 5 s and the default signal: with `.git/info/exclude` a FIFO this call
 	// waited without end. No leg sees either (it runs once, before the fixture exists): NAMED.
 	const provenDirty = (() => { try { return execFileSync("git", ["--no-optional-locks", "status", "--porcelain", "--untracked-files=all", "--", ...FIXTURE_ENTRIES, ".claude/settings.json"], { cwd: SELF, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }).trim() !== "" } catch { return null } })()
+	const checkpoint = opt("--resume-proof", null)
+	const measure = () => tool.parts.identity(SELF, tool.binary, process.env.REL_DRIVERS, dirname(checkpoint))
+	const first = checkpoint ? measure() : null
 	// R5: THE START IS RECORDED FIRST, the last verdict kept beside it, so a run that crashes or is killed (borne's MemoryMax, oomd,
 	// a timeout) leaves a `started` the row reports, instead of the previous green printed on as if nothing had run.
 	if (!opt("--only", null)) {
@@ -261,7 +264,7 @@ export function proveRed(tool) {
 	const rowOf = (res, label) => res.rows.find((x) => x.label === label) || { level: -1, text: "" }
 	const LV = { "-1": "absent", 0: "ok", 1: "unknown", 2: "warn", 3: "RED" }
 
-	let failed = 0
+	let failed = 0, observe = null, accumulated = 0
 	// `--only <substring>` — RUN ONE PART OF THE CONTROL WHEN THE WHOLE WILL NOT RUN.
 	//
 	// Added 2026-09-05 after this control was KILLED TWICE by the kernel's out-of-memory
@@ -289,6 +292,7 @@ export function proveRed(tool) {
 	const wanted = (name) => armWanted(ONLY, name)
 	const assert = (name, pass, detail) => {
 		if (!selected(name)) return
+		observe?.(name, pass)
 		if (!pass) failed++
 		console.log(`  ${pass ? "✓" : "✗"} ${name.padEnd(34)} ${detail}`)
 	}
@@ -299,6 +303,7 @@ export function proveRed(tool) {
 		const after = level(run(fast), label)
 		revert()
 		const pass = before < want && after === want
+		observe?.(name, pass)
 		if (!pass) failed++
 		console.log(`  ${pass ? "✓" : "✗"} ${name.padEnd(34)} control=${LV[before]} -> armed=${LV[after]} (want ${LV[want]})`)
 	}
@@ -310,6 +315,78 @@ export function proveRed(tool) {
 
 	console.log("\nboot negative control - one variable per arm, boot.mjs itself untouched\n")
 
+	// ══ THE REAL SUITE: the two arms whose property IS test/attack.mjs's verdict (LESSONS.md §19) ══════════════════
+	// Three runs of the real suite, ~1 000 s each on 2026-12-01, in `pkgReal` (a copy of this fixture taken before any boot
+	// ran, the real suite put back): the suite as is, which must be GREEN - the control both arms share, without which a
+	// suite red in a fixture for any other reason (A126 on 12-01) would pass them both; then one variable each.
+	// Every other arm runs the stub: it is about what boot does with a verdict, never about which verdict the suite gives.
+	const ANCHOR = (t) => t.replace(/^## `#A17`/m, "## `#A17-renamed`")
+	// 🔴 EACH RED MUST BE ITS OWN ARM'S (review round 2, R2): a RED from any cause passed both arms - measured with a stand-in
+	// blind to both defects whose earlier run leaked into the next and failed an unrelated A99. The suite's arms that own each
+	// defect, read in test/attack.mjs on 12-02 (merged 9e46ed3): A3 "oversized note capped" (l.370) and A27 "every FINDINGS
+	// pointer resolves" (l.1289). Renumber either there and these arms go red, naming the id they looked for.
+	const NOTE_CAP_ARM = "failed:A3", ANCHOR_ARM = "failed:A27"
+	const caught = (r, cause) => !!r && r.level === RED && (r.causes || []).includes(cause)
+	// 🔴 AND FOR ITS OWN REASON, NOT ONLY UNDER ITS OWN ID (round 3, N1): a stand-in whose leftovers failed A3 and A27
+	// THEMSELVES passed both arms, and the real suite records A3 red once for a foreign reason ("A3 went red at 7623 chars
+	// rendering 8 of A2's leftovers", test/attack.mjs ~l.360). So each arm reads its suite arm's ✗ line in the run's whole
+	// output (`r.out`, written through PROVE_RED_SUITE_OUT): A3's "50 000-char note -> N chars" must show the WHOLE note
+	// rendered, N >= NOTE_SENT; A27's `dangling=` lists must name the renamed anchor. NOTE_SENT is the note A3 sends: measured
+	// 12-02 with A3's own steps on this branch (not the suite), the notice is 868 chars capped and 50 617 uncapped, and
+	// A2's leftovers gave 7 623. The threshold sits between the foreign cause and the defect, by its definition.
+	const NOTE_SENT = 50000, ANCHOR_ID = "A17"
+	const outOf = (r) => { try { return readFileSync(r.out, "utf8") } catch { return "" } }
+	const failLine = (r, id) => outOf(r).split("\n").find((l) => new RegExp(`^\\s+✗ ${id}\\b`).test(l)) || ""
+	const noteRendered = (r) => { const m = /-> (\d+) chars/.exec(failLine(r, "A3")); return m ? Number(m[1]) : null }
+	const danglingOf = (r) => [...failLine(r, "A27").matchAll(/dangling=([^;]*)/g)].flatMap((m) => m[1].split(",").map((s) => s.trim()))
+	const capCaught = (r) => caught(r, NOTE_CAP_ARM) && (noteRendered(r) || 0) >= NOTE_SENT
+	const anchorCaught = (r) => caught(r, ANCHOR_ARM) && danglingOf(r).includes(ANCHOR_ID)
+	const capWhy = (r) => `A3 rendered ${noteRendered(r) === null ? "NO A3 ✗ LINE" : `${noteRendered(r)} chars`} (want >= ${NOTE_SENT}: the whole note)`
+	const anchorWhy = (r) => `A27 dangling: ${danglingOf(r).filter((d) => d && d !== "none").join(", ") || "NONE"} (want ${ANCHOR_ID})`
+	// 🔴 A VERDICT IT DID NOT WANT KEEPS ITS EVIDENCE (the A126 triage, fix 3, 12-02): the 12-01 red here survived as
+	// `["failed:A126"]` and nothing more, and could not be triaged. Each real run asks the gate row for the suite's whole
+	// output (PROVE_RED_SUITE_OUT); when the level is not the one its arm wants, that output is copied beside this
+	// control's record (`.boot-prove-red.<run>.out`, ignored) and the arm's report names the file. Earlier copies are
+	// removed before the runs, so a file there is always the last run's. Armed on the stub just below.
+	const suiteRun = (root, name) => {
+		const out = join(tmp, `suite-${name}.out`)
+		rmSync(out, { force: true })
+		return { ...rowOf(runAt(root, false, { PROVE_RED_SUITE_OUT: out }), "gate"), out }
+	}
+	const keepIf = (r, matched, dest) => {
+		if (matched) return ""
+		try { copyFileSync(r.out, dest); return `; its output KEPT in ${dest}` } catch (e) { return `; its output NOT kept (${(e && e.code) || e})` }
+	}
+	const verdictOf = (r) => `${LV[r.level]}${r.causes && r.causes.length ? ` ${JSON.stringify(r.causes.slice(0, 4))}` : ""}${r.kept || ""}`
+	let realControl = null, realAnchor = null, fastAfter = null
+	function judgeAnchor(after) {
+		const full = realAnchor ? realAnchor.level : -1, ctl = realControl ? realControl.level : -1
+		assert(R1_INPUT, after === WARN && ctl === OK && !!realAnchor && anchorCaught(realAnchor),
+			`one anchor renamed in FINDINGS.md -> fast=${LV[after]} full=${realAnchor ? verdictOf(realAnchor) : LV[full]} ` +
+			`(want RED naming ${ANCHOR_ARM}: ${caught(realAnchor, ANCHOR_ARM)}; ${realAnchor ? anchorWhy(realAnchor) : "NO REAL RUN"}; ` +
+			`the real suite unmutated -> ${realControl ? verdictOf(realControl) : LV[ctl]})`)
+	}
+	function playReal(part = null) {
+		if (!part && !wanted(NOTE_CAP) && !wanted(R1_INPUT)) return
+		const evidence = (name) => join(SELF, `.boot-prove-red.${name}.out`)
+		for (const name of ["control", "note-cap", "anchor"]) if (!part || (part === "note" ? "note-cap" : part) === name) rmSync(evidence(name), { force: true })
+		const realGate = (name, wants) => { const r = suiteRun(pkgReal, name); r.kept = keepIf(r, wants(r), evidence(name)); return r }
+		if (!part || part === "control") realControl = realGate("control", (r) => r.level === OK)
+		// The bus defect is restored in the FIXTURE while the gate stays byte-identical,
+		// and the CONSTANT is left alone: raising MAX_NOTE would move the detector as well
+		// as the input, which proves a gate can be broken, not that it can detect.
+		if (part ? part === "note" : wanted(NOTE_CAP)) {
+			const [breakBus, fixBus] = swap(join(pkgReal, "bin", "comm.mjs"), (s) => s.replace(/return flat\.length > MAX_NOTE[^\n]*/, "return flat"))
+			breakBus(); const armed = realGate("note-cap", capCaught); fixBus()
+			assert(NOTE_CAP, realControl.level === OK && capCaught(armed),
+				`the REAL suite: control=${verdictOf(realControl)} -> armed=${verdictOf(armed)} (want ok, then RED naming ${NOTE_CAP_ARM}: ${caught(armed, NOTE_CAP_ARM)}; ` +
+				`${capWhy(armed)})`)
+		}
+		if (part ? part === "anchor" : wanted(R1_INPUT)) { const [b, u] = swap(join(pkgReal, "FINDINGS.md"), ANCHOR); b(); realAnchor = realGate("anchor", anchorCaught); u() }
+	}
+
+	// This block is skipped only on a complete, matching stub receipt.
+	function playStub() {
 	const [rmFindings, addFindings] = [() => g("rm", "--cached", "-q", "FINDINGS.md"), () => g("add", "FINDINGS.md")]
 	arm("archive: a gated doc left untracked", "archive", RED, rmFindings, addFindings)
 
@@ -2271,67 +2348,7 @@ export function proveRed(tool) {
 			(L.world ? "" : noSessionHere()))
 	}
 
-	// ══ THE REAL SUITE: the two arms whose property IS test/attack.mjs's verdict (LESSONS.md §19) ══════════════════
-	// Three runs of the real suite, ~1 000 s each on 2026-12-01, in `pkgReal` (a copy of this fixture taken before any boot
-	// ran, the real suite put back): the suite as is, which must be GREEN - the control both arms share, without which a
-	// suite red in a fixture for any other reason (A126 on 12-01) would pass them both; then one variable each.
-	// Every other arm runs the stub: it is about what boot does with a verdict, never about which verdict the suite gives.
-	const ANCHOR = (t) => t.replace(/^## `#A17`/m, "## `#A17-renamed`")
-	// 🔴 EACH RED MUST BE ITS OWN ARM'S (review round 2, R2): a RED from any cause passed both arms - measured with a stand-in
-	// blind to both defects whose earlier run leaked into the next and failed an unrelated A99. The suite's arms that own each
-	// defect, read in test/attack.mjs on 12-02 (merged 9e46ed3): A3 "oversized note capped" (l.370) and A27 "every FINDINGS
-	// pointer resolves" (l.1289). Renumber either there and these arms go red, naming the id they looked for.
-	const NOTE_CAP_ARM = "failed:A3", ANCHOR_ARM = "failed:A27"
-	const caught = (r, cause) => !!r && r.level === RED && (r.causes || []).includes(cause)
-	// 🔴 AND FOR ITS OWN REASON, NOT ONLY UNDER ITS OWN ID (round 3, N1): a stand-in whose leftovers failed A3 and A27
-	// THEMSELVES passed both arms, and the real suite records A3 red once for a foreign reason ("A3 went red at 7623 chars
-	// rendering 8 of A2's leftovers", test/attack.mjs ~l.360). So each arm reads its suite arm's ✗ line in the run's whole
-	// output (`r.out`, written through PROVE_RED_SUITE_OUT): A3's "50 000-char note -> N chars" must show the WHOLE note
-	// rendered, N >= NOTE_SENT; A27's `dangling=` lists must name the renamed anchor. NOTE_SENT is the note A3 sends: measured
-	// 12-02 with A3's own steps on this branch (not the suite), the notice is 868 chars capped and 50 617 uncapped, and
-	// A2's leftovers gave 7 623. The threshold sits between the foreign cause and the defect, by its definition.
-	const NOTE_SENT = 50000, ANCHOR_ID = "A17"
-	const outOf = (r) => { try { return readFileSync(r.out, "utf8") } catch { return "" } }
-	const failLine = (r, id) => outOf(r).split("\n").find((l) => new RegExp(`^\\s+✗ ${id}\\b`).test(l)) || ""
-	const noteRendered = (r) => { const m = /-> (\d+) chars/.exec(failLine(r, "A3")); return m ? Number(m[1]) : null }
-	const danglingOf = (r) => [...failLine(r, "A27").matchAll(/dangling=([^;]*)/g)].flatMap((m) => m[1].split(",").map((s) => s.trim()))
-	const capCaught = (r) => caught(r, NOTE_CAP_ARM) && (noteRendered(r) || 0) >= NOTE_SENT
-	const anchorCaught = (r) => caught(r, ANCHOR_ARM) && danglingOf(r).includes(ANCHOR_ID)
-	const capWhy = (r) => `A3 rendered ${noteRendered(r) === null ? "NO A3 ✗ LINE" : `${noteRendered(r)} chars`} (want >= ${NOTE_SENT}: the whole note)`
-	const anchorWhy = (r) => `A27 dangling: ${danglingOf(r).filter((d) => d && d !== "none").join(", ") || "NONE"} (want ${ANCHOR_ID})`
-	// 🔴 A VERDICT IT DID NOT WANT KEEPS ITS EVIDENCE (the A126 triage, fix 3, 12-02): the 12-01 red here survived as
-	// `["failed:A126"]` and nothing more, and could not be triaged. Each real run asks the gate row for the suite's whole
-	// output (PROVE_RED_SUITE_OUT); when the level is not the one its arm wants, that output is copied beside this
-	// control's record (`.boot-prove-red.<run>.out`, ignored) and the arm's report names the file. Earlier copies are
-	// removed before the runs, so a file there is always the last run's. Armed on the stub just below.
-	const suiteRun = (root, name) => {
-		const out = join(tmp, `suite-${name}.out`)
-		rmSync(out, { force: true })
-		return { ...rowOf(runAt(root, false, { PROVE_RED_SUITE_OUT: out }), "gate"), out }
-	}
-	const keepIf = (r, matched, dest) => {
-		if (matched) return ""
-		try { copyFileSync(r.out, dest); return `; its output KEPT in ${dest}` } catch (e) { return `; its output NOT kept (${(e && e.code) || e})` }
-	}
-	const verdictOf = (r) => `${LV[r.level]}${r.causes && r.causes.length ? ` ${JSON.stringify(r.causes.slice(0, 4))}` : ""}${r.kept || ""}`
-	let realControl = null, realAnchor = null
-	if (wanted(NOTE_CAP) || wanted(R1_INPUT)) {
-		const evidence = (name) => join(SELF, `.boot-prove-red.${name}.out`)
-		for (const name of ["control", "note-cap", "anchor"]) rmSync(evidence(name), { force: true })
-		const realGate = (name, wants) => { const r = suiteRun(pkgReal, name); r.kept = keepIf(r, wants(r), evidence(name)); return r }
-		realControl = realGate("control", (r) => r.level === OK)
-		// The bus defect is restored in the FIXTURE while the gate stays byte-identical,
-		// and the CONSTANT is left alone: raising MAX_NOTE would move the detector as well
-		// as the input, which proves a gate can be broken, not that it can detect.
-		if (wanted(NOTE_CAP)) {
-			const [breakBus, fixBus] = swap(join(pkgReal, "bin", "comm.mjs"), (s) => s.replace(/return flat\.length > MAX_NOTE[^\n]*/, "return flat"))
-			breakBus(); const armed = realGate("note-cap", capCaught); fixBus()
-			assert(NOTE_CAP, realControl.level === OK && capCaught(armed),
-				`the REAL suite: control=${verdictOf(realControl)} -> armed=${verdictOf(armed)} (want ok, then RED naming ${NOTE_CAP_ARM}: ${caught(armed, NOTE_CAP_ARM)}; ` +
-				`${capWhy(armed)})`)
-		}
-		if (wanted(R1_INPUT)) { const [b, u] = swap(join(pkgReal, "FINDINGS.md"), ANCHOR); b(); realAnchor = realGate("anchor", anchorCaught); u() }
-	}
+	if (!tool.parts) playReal()
 
 	// THE EVIDENCE IS KEPT - armed where it costs milliseconds: the same two helpers on the STUB fixture, its suite made to
 	// fail with a line that only a kept output can carry. ONE VARIABLE, the suite's verdict. POSITIVE CONTROLS: the failing
@@ -2374,11 +2391,8 @@ export function proveRed(tool) {
 		const withoutIt = level(run(true), "gate")
 		assert("R1 .claude/settings.json is in the gate's print", fastLevel === UNKNOWN && withWiring === WARN && withoutIt === fastLevel,
 			`the row before -> ${LV[fastLevel]} (want ${LV[UNKNOWN]}: from a row that already warns this leg would prove nothing); written after a green -> ${LV[withWiring]} (want ${LV[WARN]}); taken away again -> ${LV[withoutIt]} (want ${LV[fastLevel]}, as before)`)
-		const full = realAnchor ? realAnchor.level : -1, ctl = realControl ? realControl.level : -1
-		assert(R1_INPUT, after === WARN && ctl === OK && !!realAnchor && anchorCaught(realAnchor),
-			`one anchor renamed in FINDINGS.md -> fast=${LV[after]} full=${realAnchor ? verdictOf(realAnchor) : LV[full]} ` +
-			`(want RED naming ${ANCHOR_ARM}: ${caught(realAnchor, ANCHOR_ARM)}; ${realAnchor ? anchorWhy(realAnchor) : "NO REAL RUN"}; ` +
-			`the real suite unmutated -> ${realControl ? verdictOf(realControl) : LV[ctl]})`)
+		fastAfter = after
+		if (!tool.parts) judgeAnchor(after)
 	}
 
 	// F8/F9 — an input the fingerprint COULD NOT READ is not the same as one that did not
@@ -3478,7 +3492,10 @@ export function proveRed(tool) {
 			`archive in a directory with no repository -> ${LV[lv]}`)
 	}
 
-	{
+	assert("the control leaves the machine's real registry untouched", ...registryVerdict())
+	} // playStub
+
+	function registryVerdict() {
 		const realAfter = snapReal()
 		const changed = [], vanished = [], leaked = [], foreign = [], departed = [], relived = []
 		for (const [f, v] of realBefore) {
@@ -3512,13 +3529,47 @@ export function proveRed(tool) {
 			;(v.transcript && v.transcript.startsWith(tmp) ? leaked : foreign).push(f)
 		}
 		const moved = changed.length + vanished.length + leaked.length
-		assert("the control leaves the machine's real registry untouched", moved === 0,
+		return [moved === 0,
 			`${REAL_REG}: ` +
 			(moved === 0 ? "no entry changed, vanished, or appeared carrying a fixture transcript"
 				: `THIS CONTROL MOVED IT - changed ${JSON.stringify(changed)}, vanished ${JSON.stringify(vanished)}, fixture transcripts ${JSON.stringify(leaked)}`) +
 			(foreign.length ? ` · ${foreign.length} session(s) started on this machine during the run (${foreign.join(", ")}) - the world moving, not this control` : "") +
 			(relived.length ? ` · ${relived.length} live session(s) re-recorded themselves during the run (${relived.join(", ")}) to their own transcripts - the world moving, not this control` : "") +
-			(departed.length ? ` · ${departed.length} session(s) ENDED during the run (${departed.join(", ")}) - their pids are gone, so this control did not remove them` : ""))
+			(departed.length ? ` · ${departed.length} session(s) ENDED during the run (${departed.join(", ")}) - their pids are gone, so this control did not remove them` : "")]
+	}
+
+	if (!tool.parts) playStub()
+	else {
+		const { inventory, runParts } = tool.parts
+		const names = inventory(readFileSync(fileURLToPath(import.meta.url), "utf8"), real)
+		const dir = checkpoint
+		const result = runParts({ dir, names, real,
+			measure, first,
+			safe: () => registryVerdict()[0],
+			play(part, report) {
+				observe = report
+				if (part === "stub") {
+					playStub()
+					// The quick half of R1 must be true before this part can be saved.
+					if (fastAfter !== WARN) console.log("R1: --fast did not warn after the anchor changed")
+					return fastAfter === WARN
+				}
+				if (part === "control") {
+					playReal(part)
+					console.log("real control " + verdictOf(realControl))
+					return realControl.level === OK
+				}
+				// Entry here requires a validated control and stub, including the --fast half.
+				realControl = { level: OK }
+				playReal(part)
+				if (part === "anchor") judgeAnchor(WARN)
+				return true
+			},
+		})
+		ran = result.ran
+		accumulated = result.seconds
+		if (!result.ok && !failed) failed++
+		if (result.ok && !failed) console.log(`✓ proof parts complete on ${first.head}`)
 	}
 
 	// A RUN THAT ASSERTED NOTHING IS NOT A PASS, and it used to print a tick and exit 0.
@@ -3529,7 +3580,7 @@ export function proveRed(tool) {
 	// ITS OWN LENGTH AND VERDICT, RECORDED (LESSONS.md §19): beside .boot-state.json in the tree it proved, read by the gate
 	// row. A filtered run is not a control and leaves the last record standing. A record that does not land fails the run:
 	// the row would go on printing the previous one, and a control nobody can see is the one this record exists to end.
-	const secs = Math.round((Date.now() - T0) / 1000)
+	const secs = Math.max(accumulated, Math.round((Date.now() - T0) / 1000))
 	let recorded = null
 	if (!ONLY) {
 		try {
@@ -3574,4 +3625,111 @@ function stubSuite(real) {
 		...arms.map((a) => `check(${JSON.stringify(a)})`),
 		`console.log("\\n  ${arms.length} of ${arms.length} declared arms reported")`,
 		'console.log("\\n✓ all adversarial checks passed")', ""].join("\n")
+}
+
+export function proofParts() {
+	// Optional checkpoints for a full boot negative control. Only the label's locked
+	// launcher supplies a directory. Integrity against interruption, not forgery.
+	const sum = b => createHash("sha256").update(b).digest("hex")
+	const digest = x => sum(JSON.stringify(x))
+	const need = (ok, why) => { if (!ok) throw new Error("proof parts: " + why) }
+	const file = p => sum(readFileSync(p))
+	const git = (cwd, ...args) => execFileSync("git", ["--no-optional-locks", ...args], { cwd, timeout: 5000, encoding: "utf8", stdio: ["ignore","pipe","pipe"] }).trim()
+
+	function identity(root, binary, drivers, queue) {
+		const head = git(root, "rev-parse", "--verify", "HEAD")
+		need(/^[0-9a-f]{40,64}$/.test(head) && head === process.env.REL_HEAD, "HEAD changed")
+		need(!git(root, "status", "--porcelain", "--untracked-files=all"), "tree changed")
+		const paths = [process.execPath, binary, ...["node","git","sh","timeout","borne"].map(name =>
+			execFileSync("/bin/sh", ["-c", 'command -v "$1"', "sh", name], { encoding: "utf8", stdio: ["ignore","pipe","pipe"] }).trim()),
+			...["bin/boot.mjs","test/boot-red.mjs","test/attack.mjs","hook/build.mjs"].map(p => join(root,p)),
+			...["release.sh","inner.sh","release-lib.sh"].map(p => join(drivers,p)),
+			...["when-free.sh","guarded.sh","tmp-room.sh"].map(p => join(queue,p))]
+		return { head, root, tools: paths.map(p => [realpathSync(p), file(p)]) }
+	}
+
+	// Current declarations use literal calls, named constants and one expanded
+	// Codex list. A new form cannot silently pass: compare every observed verdict
+	// to this inventory, including on the first run.
+	function inventory(source, real) {
+		const words = (re, s = source) => Array.from(s.matchAll(re), m => JSON.parse(m[1]))
+		const literal = words(/\b(?:arm|assert)\(("(?:[^"\\]|\\.)*")\s*,/g)
+		const named = words(/\bconst (?:NAME|KEEP|PRN|ONE|ORPHAN_ARM) = ("(?:[^"\\]|\\.)*")/g)
+		const block = source.match(/const codexChecks = \[([\s\S]*?)\]\.map\(\(n\) => `Codex boot: \$\{n\}`\)/)
+		need(block, "unknown Codex declarations")
+		const codex = words(/("(?:[^"\\]|\\.)*")/g, block[1]).map(n => "Codex boot: " + n)
+		const names = [...literal, ...named, ...codex, ...real]
+		need(literal.length && named.length && codex.length && real.length === 2 && new Set(names).size === names.length, "ambiguous inventory")
+		return names
+	}
+
+	function runParts({ dir, names, real, measure, first, play, safe, log = console.log }) {
+		need(isAbsolute(dir), "an absolute receipt directory is required")
+		mkdirSync(dir, { recursive: true, mode: 0o700 })
+		const st = lstatSync(dir)
+		need(st.isDirectory() && st.uid === process.getuid() && !(st.mode & 0o077), "not a private directory")
+		const key = first || measure(), id = digest(key), done = new Map(), red = [], receipts = []
+		const fixed = () => need(digest(measure()) === id, "inputs changed")
+		need(names.length > 2 && real.length === 2 && real.every(n => names.includes(n)) && new Set(names).size === names.length, "invalid plan")
+		const plan = [
+			["stub", names.filter(n => !real.includes(n))], ["control", []],
+			["note", [real[0]]], ["anchor", [real[1]]],
+		]
+		let control = "", complete = 0, seconds = 0
+		function read(path, part, expected, parent) {
+			try {
+				if (!lstatSync(path).isFile()) return null
+				const { data, check } = JSON.parse(readFileSync(path, "utf8"))
+				if (check !== digest(data) || data.v !== 1 || digest(data.key) !== id || data.part !== part ||
+					data.parent !== parent || !/^[a-f0-9-]{36}$/.test(data.run) || data.ok !== true ||
+					!Number.isSafeInteger(data.seconds) || data.seconds < 0 || !Array.isArray(data.rows) || data.rows.length !== expected.length ||
+					!data.rows.every((row, i) => Array.isArray(row) && row.length === 2 && row[0] === expected[i] && row[1] === true)) return null
+				return data
+			} catch { return null }
+		}
+		try {
+			for (const [part, expected] of plan) {
+				const path = join(dir, part + ".json"), parent = control
+				fixed()
+				let data = read(path, part, expected, parent)
+				if (!data) {
+					const start = Date.now(), seen = new Map()
+					const passed = play(part, (name, pass) => {
+						need(expected.includes(name) && !seen.has(name), "unexpected or duplicate " + name)
+						seen.set(name, !!pass)
+						done.set(name, !!pass)
+						if (!pass) red.push(name)
+					})
+					if (passed !== true || red.length || seen.size !== expected.length) {
+						if (passed !== true) red.push(part)
+						break
+					}
+					need(safe(), "registry changed")
+					fixed()
+					data = { v: 1, key, part, parent, run: randomUUID(), ok: true, rows: expected.map(n => [n, true]), seconds: Math.ceil((Date.now()-start)/1000) }
+					const tmp = path + "." + data.run
+					try {
+						writeFileSync(tmp, JSON.stringify({ data, check: digest(data) }) + "\n", { flag: "wx", mode: 0o600 })
+						renameSync(tmp, path)
+					} finally { rmSync(tmp, { force: true }) }
+					need(read(path, part, expected, parent)?.run === data.run, "receipt not readable")
+					log("saved " + part)
+				} else {
+					log("resumed " + part)
+					for (const [n] of data.rows) { done.set(n, true); log("  ✓ " + n + " (receipt)") }
+				}
+				if (part === "control") control = data.run
+				seconds += data.seconds
+				receipts.push(() => read(path, part, expected, parent)?.run === data.run)
+				complete++
+			}
+			fixed()
+			need(safe() && receipts.every(f => f()), "final check failed")
+		} finally {
+			const missing = names.filter(n => !done.has(n))
+			log(`${done.size}/${names.length} controls, ${complete}/${plan.length} parts; missing: ${missing.join(" | ") || "none"}; red: ${red.join(" | ") || "none"}`)
+		}
+		return { ok: complete === plan.length && done.size === names.length && !red.length, ran: done.size, seconds }
+	}
+	return { identity, inventory, runParts }
 }

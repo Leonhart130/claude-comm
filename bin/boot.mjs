@@ -13,6 +13,7 @@
  *                                  Its arms are test/boot-red.mjs, loaded only then; the orphan guard is here.
  *                                  LAUNCH IT ATTACHED: a background Bash of a claude session in a kitty window, under borne - never `setsid -f`.
  *                                  Its real-suite arms read the session above them; a run with none is refused (exit 2, nothing written) and prints the form to type.
+ *   node bin/boot.mjs --prove-red --resume-proof <absolute dir>   the same control in four parts, each with its receipt there: an interrupted run loses the part it was playing. Typed by a release's launcher only. Refused beside --only
  *
  * Three rules, each of them already paid for once:
  *
@@ -58,7 +59,7 @@ if (process.argv.includes("--help")) {
 	process.exit(0)
 }
 // An unknown flag REFUSES and does nothing (A162; work's letter 219: `--status --agent x` armed a relay), before any read of a session, a window or a file.
-const KNOWN = new Set(["--fast","--json","--stamps","--prove-red","--hook","--close"]), VALUED = new Set(["--ack","--amended","--field","--only","--root"])
+const KNOWN = new Set(["--fast","--json","--stamps","--prove-red","--hook","--close"]), VALUED = new Set(["--ack","--amended","--field","--only","--root","--resume-proof"])
 // What the parse does not consume is refused too, whatever it looks like (A162; fix 1: S1, S3, S4). Nothing is done for: an unknown flag; a lookalike of "--"
 // (U+2010-2015, U+2212: an en dash, an em dash, a minus sign); a bare word past the tool's grammar (`words`); a flag of another mode of this call (`allowed`);
 // a valued flag with no value, or whose value is a flag (`eaten`). The value of a valued flag is never read as a flag.
@@ -75,11 +76,15 @@ const refusal = (tool, argv, { known, valued, words = 0, allowed = null, eaten =
 	return why.length ? `${tool}: ${why.join("; ")} - nothing was done. ${tool}.mjs --help\n` : null
 }
 // --ack and --amended are flags of --close, --only of --prove-red: outside their mode they were read by nobody and the full gate ran
-const MODE = new Set([...KNOWN, ...VALUED].filter((f) => !(["--ack", "--amended"].includes(f) && !has("--close")) && !(f === "--only" && !has("--prove-red"))))
+const MODE = new Set([...KNOWN, ...VALUED].filter((f) => !(["--ack", "--amended"].includes(f) && !has("--close")) && !(["--only", "--resume-proof"].includes(f) && !has("--prove-red"))))
 const refused = refusal("boot", ARGV, { known: KNOWN, valued: VALUED, eaten: true, allowed: MODE })
 if (refused) { process.stderr.write(refused); process.exit(2) }
 const opt = (f, d) => { const i = ARGV.indexOf(f); return i >= 0 && ARGV[i + 1] ? ARGV[i + 1] : d }
 
+if (has("--resume-proof") && (has("--only") || !opt("--resume-proof", null))) {
+	console.error("boot: --resume-proof needs a directory and a full --prove-red without --only")
+	process.exit(2)
+}
 const SELF = dirname(dirname(fileURLToPath(import.meta.url)))
 const ROOT = resolve(opt("--root", SELF))
 // Field installs are found beside this repo rather than from a hardcoded list: the
@@ -668,7 +673,9 @@ if (has("--prove-red")) {
 	if (!existsSync(at)) { console.error("✗ refused - --prove-red needs test/boot-red.mjs beside this bin/, and it is not there"); process.exit(2) }
 	const red = await import(at.href)   // a fault INSIDE it is Node's to say, with its line
 	refuseOrphan(PROVE_RED_WORLD)
-	red.proveRed({ opt, SELF, SELFFILE: fileURLToPath(import.meta.url), PROVE_RED_FILE, PROVE_RED_REAL_ARMS, PROVE_RED_WORLD, armWanted, proveRedLaunch, realSuiteWorld, refusalText,
+	const parts = has("--resume-proof") ? red.proofParts() : null
+	const binary = parts ? (await import(new URL("../hook/build.mjs", import.meta.url).href)).binaryIn() : null
+	red.proveRed({ parts, binary, opt, SELF, SELFFILE: fileURLToPath(import.meta.url), PROVE_RED_FILE, PROVE_RED_REAL_ARMS, PROVE_RED_WORLD, armWanted, proveRedLaunch, realSuiteWorld, refusalText,
 		hashOf, detectorPrint, pendingStart, newestRelease, age, sha, OK, UNKNOWN, WARN, RED, GATE_BACKSTOP_MS })
 }
 
