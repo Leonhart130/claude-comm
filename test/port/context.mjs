@@ -185,7 +185,7 @@ const CONTROLS = [
 ]
 
 const STANDIN = [
-	{ name: "the other host's transcript, by its hook", files: { [T]: "ask\nspent 100\nask\nspent 200\nask\nspent 300\n" }, steps: [{ args: ["--hook"], stdin: { gizmo: 1, thread: T } }, { args: ["--hook"], stdin: { gizmo: 1, transcript_path: T } }], says: [[/^context: 300 \/ 1,000,000 tokens \(0%\) - OK\n  session rate: ~100\/turn over 2 turn\(s\) -> ~5997 rounds before close\n  source: hook payload - read full\n$/], [/carried no transcript_path/]] },
+	{ name: "the other host's transcript, by its hook", exits: [0, 2], files: { [T]: "ask\nspent 100\nask\nspent 200\nask\nspent 300\n" }, steps: [{ args: ["--hook"], stdin: { gizmo: 1, thread: T } }, { args: ["--hook"], stdin: { gizmo: 1, transcript_path: T } }], says: [[/^context: 300 \/ 1,000,000 tokens \(0%\) - OK\n  session rate: ~100\/turn over 2 turn\(s\) -> ~5997 rounds before close\n  source: hook payload - read full\n$/], [/carried no transcript_path/]] },
 ]
 
 // ── transcripts mixed from pieces ────────────────────────────────────────────────────────────────────────────────────

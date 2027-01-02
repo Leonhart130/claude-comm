@@ -560,6 +560,7 @@ const standin = [
 	}),
 	// S2: an agent moved to another program leaves the first one unarmed, both ways; a person's own stays byte for byte
 	I("an agent moved to another program is taken out of the first one's files, and back", {
+		exits: [0, 1, 0, 0, 0, 1, 0, 0, 0],
 		config: conf({ usage: { statusLine: true } }),
 		files: { "web/.claude/settings.json": THEIRS, "web/.gizmo/hooks.json": { mine: [1] }, "first.json": asWritten(THEIRS), "second.json": asWritten({ mine: [1] }) },
 		steps: [INSTALL(), write(".comm/config.json", conf({ usage: { statusLine: true }, program: { web: "codex" } })), CHECK, INSTALL(),
@@ -568,6 +569,7 @@ const standin = [
 			SH("cmp web/.gizmo/hooks.json second.json && echo second-as-before; test ! -e web/.gizmo/guide.md && echo no-second-guide; grep -c comm-hook.mjs web/.claude/settings.json"), CHECK],
 	}),
 	I("a moved agent whose old files are reached through a link: left as they are, and said", {
+		exits: [0, 0, 1],
 		config: STANDIN_CONFIG, files: { "web/.claude/settings.json": link("../../app/.claude/settings.json") },
 		steps: [INSTALL(), SH("grep -c comm-hook.mjs app/.claude/settings.json; test -L web/.claude/settings.json && echo link-left"), CHECK],
 	}),

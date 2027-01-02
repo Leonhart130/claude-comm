@@ -447,7 +447,8 @@ export function play(k, sc, side) {
 			// `who` prints a session's start to the second: a program that says "now" must be a second away from it
 			if (children.length && r.args[0] === "who") pause(Math.max(0, started + 1100 - Date.now()))
 			// The twin also runs on Node's project. Its writes can otherwise look identical on both sides.
-			const picture = () => ({ project: JSON.stringify(snapshot(D)), beside: neighbours() })
+			// Fixture exclusions only apply across projects. Even .git must stay unchanged during a read.
+			const picture = () => ({ project: JSON.stringify(snapshot(D)), beside: snapshot(k.T, (name) => name === "p") })
 			const pair = () => {
 				const before = picture(), minute = minuteNow()
 				const a = run(side, s, i), between = picture()
@@ -549,14 +550,15 @@ export function compare(node, port, own) {
 	const a = normalized(node, own), b = normalized(port, own), faults = []
 	const key = (p) => p.kind === "exit" || p.kind === "stdout" || p.kind === "stderr" ? p.name : `file ${p.name}`
 	const theirs = new Map(b.map((p) => [key(p), p]))
+	const only = (p, who) => `${key(p)}: only ${who} ${p.kind === "gone" ? "takes it away" : `leaves it (${clip(p.body)})`}`
 	for (const p of a) {
 		const q = theirs.get(key(p))
 		theirs.delete(key(p))
-		if (!q) { faults.push(`${key(p)}: only Node leaves it (${clip(p.body)})`); continue }
+		if (!q) { faults.push(only(p, "Node")); continue }
 		const wanted = p.kind === "stderr" && STACK.test(p.body) ? thrown(p.body) : p.body
 		if (p.kind !== q.kind || wanted !== q.body) faults.push(`${key(p)}: ${p.kind !== q.kind ? `${p.kind} / ${q.kind}` : differ(wanted, q.body)}`)
 	}
-	for (const [name, q] of theirs) faults.push(`${name}: only the program leaves it (${clip(q.body)})`)
+	for (const q of theirs.values()) faults.push(only(q, "the program"))
 	return [...faults, ...(node.twin ?? []), ...alike(node, "Node"), ...alike(port, "the program")]
 }
 
@@ -935,7 +937,7 @@ export function playStandin(bin, tool) {
 			for (const key of ["exits", "errors"]) {
 				if (sc[key] !== undefined && sc[key].length !== outs.length) faults.push(`${key}: ${sc[key].length} for ${outs.length} steps`)
 			}
-			for (const [i, want] of (sc.exits ?? []).entries()) {
+			for (const [i, want] of (sc.exits ?? outs.map(() => 0)).entries()) {
 				const got = run.out[i * 3]?.body
 				if (got !== String(want)) faults.push(`step ${i + 1}: exit ${got}, wanted ${want}`)
 			}
@@ -1083,6 +1085,13 @@ writeFileSync(process.env.NODE_V8_COVERAGE + "/extra.json", JSON.stringify({resu
 		const expected = { exits: [0, 0], errors: [/^$/, /^$/] }
 		const stand = (more) => playStandin(yes, { ...silent, standin: [{ ...sc, says: [[], []], ...expected, ...more }] })[0].faults
 		const correct = stand({})
+		// No explicit exits: a correct first answer cannot cover a failing last step.
+		const implicit = (last) => playStandin(yes, { ...silent, standin: [{
+			steps: [["quiet"], { args: [], wrap: `exit ${last}` }], says: [[], []],
+		}] })[0].faults
+		const zero = implicit(0), nine = implicit(9)
+		controls.push({ name: "stand-in expects zero on every step by default",
+			ok: !zero.length && nine.length === 1 && nine[0] === "step 2: exit 9, wanted 0", got: JSON.stringify([zero, nine]) })
 		for (const key of Object.keys(expected)) {
 			const short = stand({ [key]: expected[key].slice(0, 1) })
 			const wrong = stand({ [key]: key === "exits" ? [0, 7] : [/^$/, /missing/] })
@@ -1112,6 +1121,32 @@ writeFileSync(process.env.NODE_V8_COVERAGE + "/extra.json", JSON.stringify({resu
 		for (const name of ["old", "status", "under", "kind", "claude"]) controls.push({
 			name: `the judge sees the neighbour ${name}`, ok: (name !== "claude" || clean) && faults.some((f) => f.startsWith(`file ~/${name}:`)), got: JSON.stringify(faults),
 		})
+		const still = beside(() => {})
+		// Check the words independently of the detection of a missing file.
+		const gone = { ...still, files: [...still.files, { name: "~/old", kind: "gone", body: "" }] }
+		const words = [...compare(still, gone), ...compare(gone, still)]
+		controls.push({ name: "the judge says which side took a neighbour away",
+			ok: words.length === 2 && words[0] === "file ~/old: only the program takes it away" && words[1] === "file ~/old: only Node takes it away",
+			got: JSON.stringify(words) })
+		const dated = (ago) => beside((T) => put(T, "dated", new Date(Date.now() - ago).toISOString()))
+		const folder = (mode) => beside((T) => mkdirSync(join(T, "dir"), { mode }))
+		const odd = beside((T) => writeFileSync(Buffer.concat([Buffer.from(T + "/"), Buffer.from([0xff])]), "x"))
+		const kept = readdirSync(k.T, "latin1").includes("\u00ff")
+		for (const [name, diff, file] of [
+			["taken away", compare(still, beside((T) => rmSync(join(T, "old")))), "old"],
+			["whose folder's mode alone differs", compare(folder(0o700), folder(0o755)), "dir"],
+			["whose date alone differs", compare(dated(1000), dated(0)), "dated"],
+			["whose name is no UTF-8", compare(still, odd), "\u00ff"],
+		]) controls.push({ name: `the judge sees the neighbour ${name}`,
+			ok: diff.length === 1 && diff[0].startsWith(`file ~/${file}:`) && !(file === "\u00ff" && kept), got: JSON.stringify({ diff, kept }) })
+		// Two independent fixtures may have different commits, but neither reader writes to the one it is given.
+		const gitRead = (cmd) => play(k, { files: { "../home/repo/.git/HEAD": "ref: refs/heads/main\n" },
+			ignoreBeside: ["home/repo/.git"], steps: [["--agent", "app"]] },
+			{ cmd: [yes], reads: () => true, twin: { cmd } }).twin
+		const quiet = gitRead([yes]), wrote = gitRead(["/bin/sh", "-c", ': > "$HOME/repo/.git/left"', "read"])
+		controls.push({ name: "a read cannot write in the fixture's .git",
+			ok: !quiet.length && wrote.length === 1 && wrote[0] === "step 1 (--agent app), on the same project: the program's run changed it: file ~/home/repo/.git/left",
+			got: JSON.stringify([quiet, wrote]) })
 		for (const perm of [0o600, 0o400]) {
 			const shut = beside((T) => {
 				for (const dir of ["p/shut", "home/shut", "shut"]) {

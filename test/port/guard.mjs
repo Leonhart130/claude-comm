@@ -1,6 +1,6 @@
 /**
  * Claude Toolbox PORT JUDGE, the scenarios of `toolbox relay-guard` against bin/relay-guard.mjs. The git repositories are
- * made under the throwaway home, outside what is compared (their bytes differ from run to run; the tool writes nothing).
+ * made under the throwaway home. Compare .git around each read, never across independently dated fixtures.
  */
 import { writeFileSync, mkdirSync, utimesSync, chmodSync, symlinkSync, rmSync } from "node:fs"
 import { join, dirname } from "node:path"

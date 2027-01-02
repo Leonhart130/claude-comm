@@ -3,6 +3,7 @@
  * Claude Toolbox PORT AGREE - `node bin/<tool>.mjs ...` against `toolbox <tool> ...` (toolbox/). One property: FOR THE SAME
  * COMMANDS IN THE SAME PROJECT, same stdout, stderr and exit, same files left (names, kinds, modes, bytes), once times and
  * random ids are replaced.
+ * A green run with --only, --coverage or --mutants skips the judge's own controls and cannot vouch for the judge.
  *
  *   node test/port-agree.mjs                          every tool: its scenarios, its controls, then the source's gates
  *   node test/port-agree.mjs --tool <name>            that tool alone (comm, regex, ...: one file each in test/port/)
