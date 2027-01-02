@@ -395,6 +395,8 @@ export const SMOOTH = [
 	["V8's place", (t) => t.replace(/Expected property name or '\}' in JSON at position \d+ \(line (\d+) column (\d+)\)/g, "it is not valid JSON at line $1 column $2")],
 	// ... and the age of what is dated from the fixed instant, which a minute may pass between the two sides (its `since` is compared)
 	["the age of a letter dated from the fixed instant", (t) => t.replace(/\bunread (1[7-9]\d|[23]\d\d) min\b/g, "unread <long> min")],
+	// ... and of a dialog "since" a time no date holds, counted in thousands of millions of minutes
+	["an age no date holds", (t) => t.replace(/\bfor \d{9,} min\b/g, "for <ages> min")],
 	["V8's words with no place", (t) => t.replace(/Unexpected end of JSON input|Unexpected token '(?:[^'\n]{1,6})', "(?:[^"\n]{0,40})" is not valid JSON/g, "it is not valid JSON at line 1 column 1")],
 	// a lock's error is its code
 	["the fields of Node's error", (t) => t.replace(/"errno":-?\d+,("code":"\w+"),"syscall":"\w+","path":"[^"]*"(,"dest":"[^"]*")?/g, "$1")],
