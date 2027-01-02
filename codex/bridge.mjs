@@ -44,7 +44,8 @@
  *   French (notify-send), once a day for each reason (a failed turn again after a turn that ended well), five a day in all
  *   (.comm/bridge/owner.json, the death of the other agents' bridges one place in all). Outside the five, so that no harmless reason
  *   silences them: a failed turn, the leader's own bridge dead or never started, a config nobody can read, a letter `gone`, a lost `state`,
- *   two equal windows, the day's bound. Counted BEFORE it rings: what cannot be counted is not rung. Every step:
+ *   two equal windows, the day's bound, a window at the agent's place that is not its own. Counted BEFORE it rings: what cannot be counted
+ *   is not rung. Every step:
  *   <project>/.comm/bridge/<agent>.log.
  * MAX_HOUR and MAX_DAY messages each way (two agents that answer each other would use up both plans): 20 and 80, a Codex LEADER's own bounds
  *   40 and 240 (a whole team writes to it). Over them mail waits, told once a day with the hour it starts again (the owner: if past 10 min).
@@ -72,15 +73,20 @@
  *   By reading: a process named `claude` that says it is the leader, started by Codex, can draw a second bell to Codex's own window.
  *   An outbox removed is made again; one that cannot be made or read is told. One bridge an agent: start it through `flock -n` (start.sh).
  *   An agent added to the roster has no bridge until start.sh is run again; its mail waits and nothing says so.
- *   Two windows that stand equal: held. A window is taken at its word for the name it declares; on the shared server no name is seen. Once a
- *   window of the agent's has declared it (kept in the state), one that declares nothing gets no letter. Left: before that first time (or
- *   after a lost state), a window that declares nothing is still taken; and a team that goes back to plain `codex` receives nothing, which
- *   is told (delete "named" in .comm/bridge/<agent>.json).
+ *   Two windows that stand equal: held. A window is taken at its word for the name it declares. Once a window of the agent's has declared it
+ *   (kept in the state), one that declares nothing gets no letter. Left: before that first time (or after a lost state, or one half written),
+ *   a window that declares nothing is still taken; and a team that goes back to plain `codex` receives nothing, which is told the same day
+ *   (delete "named" in .comm/bridge/<agent>.json). On the shared server no name is seen: once named, while a window that declares nothing
+ *   stands at the agent's place, no conversation of that server is taken, the agent's own there neither.
+ *   A kill while the desktop is ringing, or a refusal with a count that cannot be taken back, leaves that reason silent for a day.
+ *   A failed turn is told after every turn that ended well, with no bound a day: a bad network evening rings as often.
+ *   Until a window has declared its name, each look reads every process (about 8 ms).
  *   A turn's end is judged on the windows a letter would go to: with two that stand equal, or none open, no new failure is seen.
  *   A leader with no bridge is told by another agent's bridge, and only when that agent has mail for it: the leader alone, or a timer's
  *   letter, waits in silence.
  *   While a turn runs the owner hears nothing of a waiting letter (a `sleep` pause is told). A turn whose file is an hour old runs no more: one
- *   left open by a power cut is told, and so is a live turn silent that long (one long command): a true word, nothing given twice or pushed.
+ *   left open by a power cut is told, and so is a live turn silent that long (one long command): the words say the window wrote nothing for
+ *   an hour, and nothing is given twice or pushed.
  *   N1 Shared server: a conversation is placed by its folder alone: a project inside a chief's folder can get the chief's letter while the
  *   chief's window is opening. --no-daemon avoids it.
  *   N4 start.sh gives no --answer folder: in a team, a window opened with -a never is told a command it may not run.
@@ -120,7 +126,7 @@ const print = (s) => `${s.mtimeMs}:${s.size}`
 // ── the owner: a desktop notice, in French, for somebody who is no programmer. Nobody else can read what the leader's bridge cannot say.
 const OWNER_DAY = 5, OWNER = join(KEEP, "owner.json"), ownerTried = new Map()
 // B4: what stops the team or loses a letter is outside the five a day, and still said once a day each
-const OUTSIDE = new Set(["failed", "dead-leader", "gone", "state", "no-bridge", "two", "full", "config"])
+const OUTSIDE = new Set(["failed", "dead-leader", "gone", "state", "no-bridge", "two", "full", "config", "stray"])
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 /** One at a time on the count: every bridge of a project can die at once. A lock older than 30 s was left by a kill. */
 function alone(f) {
@@ -225,12 +231,12 @@ const send = (file, note, to = LEADER) => run(process.execPath, [COMM, "send", t
 
 /** What the owner reads when the LEADER is stuck, by the reason (the first part of a notice's key). */
 const OWNED = {
-	closed: "La fenêtre Codex du responsable est fermée et un message l'attend depuis plus de 10 minutes. Rouvrez-la : le message y arrivera tout seul, rien n'est perdu.",
+	closed: "La fenêtre Codex du responsable est fermée et un message l'attend depuis plus de 10 minutes. Rouvrez-la avec la commande « leader » : le message y arrivera tout seul, rien n'est perdu.",
 	two: "Deux fenêtres Codex au moins sont ouvertes pour le responsable : le programme ne sait pas laquelle est la sienne et n'y met rien. Fermez celle qui est de trop ; le message suivra tout seul.",
 	noturn: "La fenêtre Codex du responsable est ouverte mais n'a encore rien fait, et un message l'attend. Écrivez-lui une phrase (par exemple « bonjour ») : le message suivra.",
 	none: "Une fenêtre Codex du responsable est ouverte mais le programme n'y trouve aucune conversation, et un message l'attend. Écrivez-lui une phrase (par exemple « bonjour ») : le message suivra.",
 	moving: "La fenêtre Codex du responsable tient plusieurs conversations à la fois : le programme ne sait pas laquelle est à l'écran et n'y met rien. Fermez-la puis rouvrez-la.",
-	unseen: "Un message pour le responsable Codex attend depuis plus d'une heure et sa fenêtre ne travaille pas : elle ne l'a pas pris. Regardez-la, et écrivez-lui « où en es-tu ? ».",
+	unseen: "Un message pour le responsable Codex attend depuis plus d'une heure et sa fenêtre n'a rien écrit depuis une heure : elle ne l'a pas pris. Regardez-la, et écrivez-lui « où en es-tu ? ».",
 	gone: "Un message pour le responsable Codex n'est jamais arrivé dans sa conversation. Le programme lui écrit de qui il était et quel fichier, pour qu'il le relise. Si sa fenêtre ne bouge pas, écrivez-lui « où en es-tu ? ».",
 	refused: "Codex refuse depuis plus de 10 minutes un message pour le responsable. Le programme essaie encore ; si cela dure, fermez puis rouvrez sa fenêtre.",
 	pause: "Le responsable Codex s'est mis en pause pour plus de 10 minutes et un message attend la fin de cette pause. S'il presse : touche Échap dans sa fenêtre, puis écrivez-lui « où en es-tu ? ».",
@@ -460,6 +466,7 @@ function look() {
 	if (PROGRAM === "codex") {
 		const declared = best.filter((w) => !served(w.pid) && declaredOf(w.pid) === AGENT)
 		if (declared.length) best = declared
+		if (st.named && list("/proc").some((p) => { const d = /^\d+$/.test(p) && windowAt(p); return d && stranger(p, d) === UNNAMED })) best = best.filter((w) => !served(w.pid))
 		if (best.length > 1) { twins = best; best = [] }
 	}
 	// S2: a turn's end is judged on what the agent's own windows show, never on every conversation held in its folder
@@ -572,8 +579,9 @@ function give(o, t) {
 	const slow = r.error?.code === "ETIMEDOUT"   // it may have been queued: taken as given, its mark will say
 	if (r.status === 0 || slow) {
 		o.gave = [...(o.gave || []), { id: t.id, f: t.f, pos, pid: t.pid }]; o.queuedAt = now(); st.thread = t.id; st.hours.toCodex.push(now())   // st.thread: read by version 3 only, if one goes back
-		for (const x of st.out) if (x.of === o.mark && !x.seenAt) done(x)   // given again, its word would say it never came
+		for (const x of st.out) if (x.of === o.mark && !x.seenAt) { done(x); delete o.said }   // given again, its word would say it never came
 		for (const k in st.told) if (/^(moving|none|two):/.test(k)) { delete st.told[k]; noticeTried.delete(k) }   // a letter went: held again is told again
+		if (ME) forget("two")
 		say(`← ${AGENT}: ${o.mark} ${slow ? "perhaps queued (no answer in 60 s)" : "queued"} in ${t.id.slice(0, 13)}${o.gave.length > 1 ? ", given again" : ""}`)
 	} else say(`✗ ${o.mark} not queued, exit ${r.status}: ${plain(r.stderr || r.stdout || r.error?.message, 300)}`)
 	keep()
@@ -722,7 +730,7 @@ function closed(mail, open) {
 	}
 	say(`⏸ mail for ${AGENT} waits: no window of its own is open`)
 	const who = whose(senders(mail, open))
-	if (long("closed", waitingSince(mail, open))) notice(`closed:${stamp().slice(0, 10)}`, stray
+	if (long("closed", waitingSince(mail, open))) notice(`${stray ? "stray" : "closed"}:${stamp().slice(0, 10)}`, stray
 		? `Une fenêtre Codex est ouverte dans ${stray}, mais ce n'est pas celle de ${AGENT} : rien n'y est mis, et ${who} attend depuis plus de 10 minutes. Ouvrir celle de ${AGENT} à sa place.`
 		: `La fenêtre de ${AGENT} est fermée et ${who} l'attend depuis plus de 10 minutes : il y sera donné à sa réouverture, rien n'est perdu.`,
 		ME && unnamed ? `La fenêtre ouverte avec « leader » est fermée, et celle qui reste n'a pas été ouverte ainsi : rien n'y est mis, et un message attend. Ouvrez le responsable avec la commande « leader », à la racine du projet.`
