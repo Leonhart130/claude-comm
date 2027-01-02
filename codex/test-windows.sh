@@ -1053,8 +1053,17 @@ E2
 	turns() { find "$H/sessions" -name '*.jsonl' -exec cat {} + 2>/dev/null | grep -c '"type":"task_complete"'; }
 	# waited <turns before> <what>
 	waited() { i=0; while [ $i -lt 150 ]; do [ "$(turns)" -gt "$1" ] && { sleep 0.5; return 0; }; sleep 0.2; i=$((i+1)); done; fail "  (armed) the turn ended: $2" "$(tail -c 400 "$T"/fake/out.* 2>/dev/null)"; }
-	# typed <window> <words>: a turn typed in a window that stands
-	typed() { n=$(turns); printf '%s' "$2" > "$T/say.tmp"; mv "$T/say.tmp" "$T/fake/win.$1.say"; waited "$n" "$2"; }
+	begun() { find "$H/sessions" -name '*.jsonl' -exec cat {} + 2>/dev/null | grep -c '"type":"task_started"'; }
+	keyed() { printf '%s' "$2" > "$T/say.tmp"; mv "$T/say.tmp" "$T/fake/win.$1.say"; }
+	# typed <window> <words>: a turn typed in a window that stands. Enter once more, up to three times, while no turn has begun: on a loaded PC Codex may read the words and the Enter together, and take both for
+	# a paste (2027-01-02 05h49: a turn that never began, beside three groups and the gate; green alone and beside others at 06h07). Enter on an empty line does nothing
+	typed() {
+		n=$(turns); b=$(begun); keyed "$1" "$2"; k=0
+		while [ $k -lt 3 ]; do
+			i=0; while [ $i -lt 25 ] && [ "$(begun)" -le "$b" ]; do sleep 0.2; i=$((i+1)); done
+			[ "$(begun)" -le "$b" ] || break
+			k=$((k+1)); echo "  Enter typed again in window $1: no turn had begun (time $k)"; keyed "$1" ""; done
+		waited "$n" "$2"; }
 	nb() { printf '%s' "$1" | sed -n 's/.*(numéro \([0-9]*\),.*/\1/p'; }
 	opened() { n=$(turns); r=$(win $OPEN "$P" "$1" "Run exactly: $2 with the shortest wait"); has "a real window: $1" "$r" "✓ $1 est ouvert"; hasnt "  no warning about its settings" "$r" "⚠"; waited "$n" "$1: $2"; }
 	whole() { [ -d "$E" ] && [ ! -L "$E" ] && [ -d "$E/.tmp" ] && [ ! -L "$E/.tmp" ] && [ ! -e "$P/chief/e2" ]; }
