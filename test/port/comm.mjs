@@ -320,7 +320,9 @@ const pipe = (H, pid) => { mkdirSync(join(H, ".claude", "sessions"), { recursive
 const soon = (...args) => ({ args, wrap: 'exec timeout -s KILL 3 "$@"' })
 SCENARIOS.push(S("another project's session records are not opened: a plain one, a pipe", {
 	files: { "../other/x": "x" }, sessions: [{ in: "app", record: unread }, { in: "../other", record: unread }, { in: "../other", record: pipe }], exit0: true,
-	steps: [soon("who"), { do: (D, { H, pids }) => writeFileSync(join(D, "reads.txt"), ["ours", "theirs"].map((n, i) => `${n}: ${statSync(recordOf(H, pids[i])).atimeMs > 1.6e12 ? "read" : "not read"}\n`).join("")) }],
+	// the judge's own picture of HOME reads the records before the first step: their access time is put back after it
+	steps: [{ do: (D, { H, pids }) => { for (const pid of pids.slice(0, 2)) utimesSync(recordOf(H, pid), 1_500_000_000, new Date()) } },
+		soon("who"), { do: (D, { H, pids }) => writeFileSync(join(D, "reads.txt"), ["ours", "theirs"].map((n, i) => `${n}: ${statSync(recordOf(H, pids[i])).atimeMs > 1.6e12 ? "read" : "not read"}\n`).join("")) }],
 	// the first line arms the second: a read does show on this file system
 	holds: (node) => node.files.some((p) => p.name === "reads.txt" && p.body.endsWith("ours: read\ntheirs: not read\n")) ? [] : [`Node did not read ours and leave theirs: ${clip(node.files.find((p) => p.name === "reads.txt")?.body ?? "")}`],
 }))
