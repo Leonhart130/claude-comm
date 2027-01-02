@@ -44,6 +44,7 @@ I=$(id 1); bridge one
 ask "no window" one ferme 12
 talk "$I" "$P/one" '"cli"' "$B" "$D"; window "$P/one" "$I"; W0=$LAST
 ask "its turn is over" one repos 0
+printf 'const fs = require("fs"), real = fs.readFileSync; let n = 0\nfs.readFileSync = (f, ...a) => f === "/proc/locks" && ++n %% 3 ? "" : real(f, ...a)\nrequire("module").syncBuiltinESMExports()\n' > "$T/miss.cjs"; export NODE_OPTIONS="--require $T/miss.cjs"; ask "two reads of the kernel's list miss its locks, the third holds them" one repos 0; unset NODE_OPTIONS
 ask "the agent beside it has no window" two ferme 12
 talk "$I" "$P/one" '"cli"' "$B" "$D" "$B"; ask "a turn runs" one occupe 10
 big=$(head -c 700000 /dev/zero | tr '\0' x); talk "$I" "$P/one" '"cli"' "$B" "$D" "$B" "{\"type\":\"response_item\",\"payload\":\"$big\"}" '{"type":"response_item","payload":"it says \"task_complete\""}' '{"type":"response_item","payload":{"type":"task_complete"}}'
@@ -66,6 +67,14 @@ talk "$(id 3)" "$P/one" '"cli"' "$B" "$D"; ask "two conversations of its own" on
 window "$P/one" ""; ask "it holds no conversation" one attend 11 "conversation"; W1=$LAST
 talk "$(id 4)" "$P/one" '"cli"' "$B" "$D"; WORD=app-server window "$T/elsewhere" "$(id 4)"; ask "the shared server holds it" one repos 0; shut
 talk "$(id 4)" "$P/two" '"cli"' "$B" "$D"; WORD=app-server window "$T/elsewhere" "$(id 4)"; ask "the shared server holds another folder's" one attend 11; shut; kill "$W1"; wait "$W1" 2>/dev/null
+# the shared server holds its conversation, no window stands in its folder: one elsewhere that holds nothing may be showing it
+talk "$I" "$P/one" '"cli"' "$B" "$D"; talk "$(id 4)" "$T/elsewhere" '"cli"' "$B" "$D"; WORD=app-server window "$T/elsewhere" "$I"; W1=$LAST
+ask "the shared server, no window at all" one ferme 12
+window "$T/elsewhere" ""; ask "the shared server, a window elsewhere that holds nothing" one attend 11 "semble ouverte"; ask "the same, the agent beside" two ferme 12; shut
+window "$T/elsewhere" "$(id 4)"; ask "the shared server, a window elsewhere that holds its own" one ferme 12; shut
+window "$T/elsewhere" "" CODEX_HOME="$T/none"; ask "the shared server, a window elsewhere with a home of its own" one ferme 12; shut
+window "$P/one" "" CLAUDE_COMM_AGENT=two; ask "the shared server, another's window in its folder" one ferme 12 "se présente comme « two »"; shut; kill "$W1"; wait "$W1" 2>/dev/null
+WORD=app-server window "$T/elsewhere" "$I,$(id 4)"; W1=$LAST; window "$T/elsewhere" ""; ask "the shared server, the window elsewhere shows the server's other conversation" one ferme 12; shut; kill "$W1"; wait "$W1" 2>/dev/null
 mkdir -p "$P/one/own/.comm"; echo '{}' > "$P/one/own/.comm/config.json"; window "$P/one/own" "$I"; ask "a folder below that is a project of its own" one ferme 12; shut; rm -rf "$P/one/own"
 bridge boss; talk "$I" "$P" '"cli"' "$B" "$D"; window "$P" "$I"; ask "the leader, at the root" boss repos 0; ask "a window at the root is not an agent's" one ferme 12; shut
 mkdir -p "$P/nobody"; window "$P/nobody" "$I"; ask "a window in nobody's folder, on the leader's conversation" boss attend 11 "lancée d'un autre dossier"; shut
@@ -99,11 +108,14 @@ kept "$(many 20 600000)"; ask "20 in the hour: when the next go is said" one att
 files() { o=$(cd / && node "$STATE" "$P" "$2" --json | jq -c '.mail|[.n,.files]'); [ "$o" = "$3" ] && ok=$((ok+1)) || { bad=$((bad+1)); echo "✗ $1: wanted $3, got $o"; [ -z "$FAST" ] || exit 1; }; }
 mkdir -p "$P/.comm/inbox/one" "$P/.comm/delivered"; printf '{"ref":"a.md","refPath":"two/a.md"}' > "$P/.comm/inbox/one/1.json"; printf '{"ref":"b.md","refPath":"b.md"}' > "$P/.comm/delivered/2.json"
 kept '{}'; files "a letter in its box" one "[1,[\"$P/two/a.md\"]]"
-kept '{"taking":["1.json","2.json"]}'; files "the bridge is taking two, one is still in the box" one "[2,[\"$P/two/a.md\",\"$P/b.md\"]]"; rm "$P/.comm/inbox/one/1.json"
+cp "$P/.comm/inbox/one/1.json" "$P/.comm/delivered/"; kept '{"taking":["1.json","2.json"]}'; files "the bridge is taking two, one read in the box and moved since: counted once" one "[2,[\"$P/two/a.md\",\"$P/b.md\"]]"; rm "$P/.comm/inbox/one/1.json"
+ln -s gone "$P/.comm/inbox/one/2.json"; kept '{"taking":["2.json"]}'; files "listed in the box, moved before it was read" one "[1,[\"$P/b.md\"]]"; rm "$P/.comm/inbox/one/2.json"
+kept '{}'; echo '{"note":"x"}' > "$P/.comm/inbox/one/4.json"; files "a letter that says no file" one "[1,[null]]"; rm "$P/.comm/inbox/one/4.json"
+out "\"queuedAt\":$((now-20000)),$G,\"text\":\"Ta lettre n'est PAS partie\""; files "the bridge's own word is no letter" one "[0,[]]"
 out "\"queuedAt\":$((now-20000)),$G,\"about\":[{\"from\":\"boss\",\"file\":\"$P/c.md\"}]"; files "in Codex's queue, by the coming bridge" one "[1,[\"$P/c.md\"]]"
 out "\"queuedAt\":$((now-20000)),$G,\"text\":\"x\\n  • from 'boss' (x)\\n    read: ../d.md   (relative to you) — y\""; files "in Codex's queue, by bridge 4.2" one "[1,[\"$P/d.md\"]]"
 out "\"queuedAt\":$((now-20000)),$G"; files "in the queue, no file said" one "[1,[null]]"; kept '{}'
-echo '[' > "$P/.comm/inbox/one/3.json"; files "a letter nobody can read" one "[1,[null]]"; chmod 000 "$P/.comm/inbox/one"; files "a box nobody can read" one "[null,null]"; chmod 755 "$P/.comm/inbox/one"; rm -r "$P/.comm/inbox" "$P/.comm/delivered"
+echo '[' > "$P/.comm/inbox/one/3.json"; files "a letter nobody can read" one "[1,[null]]"; chmod 000 "$P/.comm/inbox/one"; files "a box nobody can read" one "[null,null]"; ask "a box nobody can read: nothing says it will wake" one inconnu 13 "boîte aux lettres"; chmod 755 "$P/.comm/inbox/one"; rm -r "$P/.comm/inbox" "$P/.comm/delivered"
 echo '[' > "$P/.comm/bridge/one.json"; ask "a state of the bridge nobody can read" one repos 0; rm "$P/.comm/bridge/one.json"; shut
 bridge boss; talk "$I" "$P" '"cli"' "$B" "$D"; window "$P" "$I"; printf '%s' "$(many 39 60000)" > "$P/.comm/bridge/boss.json"; ask "a leader has 40 in the hour" boss repos 0
 printf '%s' "$(many 40 60000)" > "$P/.comm/bridge/boss.json"; ask "40 messages in the hour to the leader" boss attend 11 "trop"; rm "$P/.comm/bridge/boss.json"; shut; bridge one

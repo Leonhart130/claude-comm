@@ -34,6 +34,7 @@ M=[
  ('K15 the name again', [("Il vient d'un agent, PAS","Il vient de « ${LEADER} », un agent, PAS")], 'k15', 'K15:'),
  ('K16 name as it is', [('name.replace(/[^\\w .-]/g, "?")','name')], 'k15', 'K16:'),
  ('K18 no longer calm', [('Object.hasOwn(st.sent, name) ? REWRITE : SETTLE','SETTLE')], 'k18', 'K18: written again'),
+ ('K19 one read of the locks', [('[1, 2, 3].map(','[1].map(')], 'k19', 'two reads of the kernel'),
  ('K19 inode alone', [('`${parseInt(m[2], 16)}:${parseInt(m[3], 16)}:${m[4]}`', 'm[4]'), ('const lockKey = (s) => `${(s.dev >>> 8) & 0xfff}:${(s.dev & 0xff) | ((s.dev >>> 12) & 0xfff00)}:${s.ino}`', 'const lockKey = (s) => String(s.ino)')], 'k19', 'K19:'),
  ('K20 a file a try', [('createHash("sha1").update(key).digest("hex").slice(0, 12)','now()')], 'k20', 'K20:'),
  ('K21 read whole', [('const words = head(f)','const words = readFileSync(f, "utf8")')], 'k21', 'K21:'),
