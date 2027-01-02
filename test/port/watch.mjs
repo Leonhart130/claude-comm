@@ -325,6 +325,16 @@ const SCENARIOS = [
 	// A186
 	watch("what was said to a session that still lives is not said again", { unreadMin: 10 }, { shows: [/KEEP-ALIVE - /], sessions: [{ in: "app", record: idle }], steps: [mail("a.json", 60 * MIN), state((D, { pids, ticks, boot }) => ({ said: { "mail|a.json": said(MIN, "never") }, heard: { pid: pids[0], start: Number(ticks[0]), boot, id: "s" } })), run()] }),
 
+	// ── branches --coverage still named ──
+	use("a window kept with a threshold no text can hold: the source says why", { shows: [/UNREADABLE - usage: [^\n]*Cannot convert object to primitive value/], steps: [state(() => ({ over: { session: { resets_at: 5, pct: 91, T: { toString: 1 } } } })), reading({ five_hour: { pct: 2 } }), run(), run()] }),
+	watch("a state whose windows are no object", {}, { steps: [state({ over: 5, floors: 5, unseen: 5, said: 5 }), run(), state({ over: [1] }), run()] }),
+	watch("the lock of a watch under another session is refused, without calling it this session's own", { keepAliveS: 60 }, { shows: [/already has a watch: pid [^\n]*\) - one per age/], files: { ".comm/watch/.k": "" }, steps: [held(`sleep 20 & p=$!
+t=$(awk '{sub(/.*\\) /, ""); print $20}' /proc/$p/stat); b=$(cat /proc/sys/kernel/random/boot_id)
+printf '{"pid":%s,"start":%s,"boot":"%s","at":"2026-01-01T00:00:00.000Z","session":{"pid":%s,"start":%s,"boot":"%s"}}' $p $t $b $p $t $b > .comm/watch/leader.json
+W "$@" --every 0.2
+ended 1
+kill $p`)] }),
+
 	// ── the exports a boot reads, by probe ──
 	...(() => {
 		const me = { pid: "$P0", start: "$T0", boot: "$BOOT" }, gone = { pid: 999999999, start: 1, boot: "x" }
@@ -388,7 +398,7 @@ function smooth(t, without) {
 function mixed(rnd) {
 	const maybe = (p) => rnd() < p
 	const names = Object.keys(AGENTS)
-	const w = { keepAliveS: maybe(0.85) ? 0.001 : 0.25 }
+	const w = { keepAliveS: maybe(0.85) ? 0.1 : 0.3 }   // two passes, or three: a tiny time would be one or two by the millisecond
 	for (const [k, v, p] of [["unreadMin", 10, 0.7], ["tasks", "T.tsv", 0.5], ["stuckMin", 10, 0.6], ["memoryMb", any(rnd, [1, 1e9]), 0.4], ["repeatMin", any(rnd, [5, 30, 500]), 0.3], ["note", "a note", 0.3]]) if (maybe(p)) w[k] = v
 	if (w.unreadMin && maybe(0.6)) w.letters = any(rnd, [["ex/in"], ["ex/in", "ex/gone"], ["ex/out", "ex/in"]])
 	if (maybe(0.1)) w.leave = { [any(rnd, names)]: any(rnd, ["2099-01-01", "2000-01-01"]) }
@@ -415,21 +425,23 @@ function mixed(rnd) {
 	const heard = any(rnd, [null, null, { pid: 999999999, start: 1, boot: "x" }])
 	const box = maybe(0.05)
 	const setup = step((D) => {
-		for (const [name, ms, from] of mails) if (!box) write(D, `.comm/inbox/${who}/${name}`, msg({ from, ts: iso(ago(ms)) }))
+		// one instant for every time of the case: two ages that are equal give two equal times on both sides (the causes are sorted by them, ties by name)
+		const at0 = Date.now(), back = (ms) => at0 - ms
+		for (const [name, ms, from] of mails) if (!box) write(D, `.comm/inbox/${who}/${name}`, msg({ from, ts: iso(back(ms)) }))
 		if (box) write(D, `.comm/inbox/${who}`, "x")
 		mkdirSync(join(D, "ex/in"), { recursive: true })
-		for (const [rel, ms, text] of lets) aged(D, rel, ms, text)
+		for (const [rel, ms, text] of lets) { write(D, rel, text); utimesSync(join(D, rel), back(ms) / 1000, back(ms) / 1000) }
 		const at = {}
-		for (const [a, b, ms] of asks) { at[a] ??= ago(ms); write(D, `.comm/asked/${a}/${b}`, iso(ago(ms))) }
-		for (const [a, ms] of starts) write(D, `.comm/handoff/${a}.log`, `${JSON.stringify({ at: iso(ago(ms)), event: "start" })}\n`)
+		for (const [a, b, ms] of asks) { at[a] ??= back(ms); write(D, `.comm/asked/${a}/${b}`, iso(back(ms))) }
+		for (const [a, ms] of starts) write(D, `.comm/handoff/${a}.log`, `${JSON.stringify({ at: iso(back(ms)), event: "start" })}\n`)
 		if (tasks) write(D, "T.tsv", `${tasks}\n`)
 		if (usage) {
 			const resets = usage.resets === null ? null : Math.floor(Date.now() / 1000) + usage.resets
-			write(D, USAGE, { v: 1, at: ago(usage.ms), five_hour: { pct: usage.five, resets_at: resets }, seven_day: { pct: usage.seven, resets_at: resets } })
+			write(D, USAGE, { v: 1, at: back(usage.ms), five_hour: { pct: usage.five, resets_at: resets }, seven_day: { pct: usage.seven, resets_at: resets } })
 		}
-		const said = Object.fromEntries(kept.map(([k, ms, pace, gone]) => [k, { at: ago(ms), pace, ...(gone === null ? {} : { goneSince: ago(gone) }) }]))
-		for (const [a, , ms] of norun) if (at[a]) said[`norun|${a}|${at[a]}`] = { at: ago(ms), pace: "never" }
-		write(D, `.comm/watch/${who}.state.json`, { said, over: Object.fromEntries(Object.entries(over).map(([k, o]) => [k, { resets_at: Math.floor(Date.now() / 1000) + o.resets, pct: o.pct, T: o.T }])), floors: {}, unseen: Object.fromEntries(seenFirst.map(([a, what, ms]) => [a, { what, since: ago(ms) }])), pass: pass === null ? null : ago(pass), heard })
+		const said = Object.fromEntries(kept.map(([k, ms, pace, gone]) => [k, { at: back(ms), pace, ...(gone === null ? {} : { goneSince: back(gone) }) }]))
+		for (const [a, , ms] of norun) if (at[a]) said[`norun|${a}|${at[a]}`] = { at: back(ms), pace: "never" }
+		write(D, `.comm/watch/${who}.state.json`, { said, over: Object.fromEntries(Object.entries(over).map(([k, o]) => [k, { resets_at: Math.floor(Date.now() / 1000) + o.resets, pct: o.pct, T: o.T }])), floors: {}, unseen: Object.fromEntries(seenFirst.map(([a, what, ms]) => [a, { what, since: back(ms) }])), pass: pass === null ? null : back(pass), heard })
 	})
 	// both runs under one session; a share under two, the first gone, as a relay by a new process is
 	const how = { kept: !maybe(0.15) }, dir = who === "leader" ? "." : who
