@@ -255,6 +255,9 @@ never known. *A pointer that silently resolves to the wrong file is worse than o
 ```bash
 node test/selftest.mjs              # stands up a scratch project, installs real hooks, runs real sessions
 node test/selftest.mjs --prove-red  # removes ONLY the hook — the signal must vanish
+node test/selftest-codex.mjs --local  # half a second, no Codex: the test's own judge, and its table of broken trees
+node test/selftest-codex.mjs       # the same question for a Codex window: a real Codex, a stand-in model, no login, no usage
+node test/selftest-codex.mjs --prove-red  # removes ONLY the bridge — the letter must stay in its box
 node test/attack.mjs                # the adversarial arms (it prints their count); aborts on regression
 node test/latency.mjs <log.jsonl>   # re-derive the delivery-latency table from a log
 ```
@@ -325,6 +328,14 @@ with you, which is worse than no gate, and it makes a green run weak evidence to
 `--prove-red` strips **only** the hook, leaving the message and the file identical — one variable moved. The
 mail must then survive undelivered. **A self-test that stays green with its own mechanism removed is testing
 nothing.**
+
+`selftest-codex.mjs` asks the transport question of a **Codex** window, and needs no Claude: a real `codex` in a hidden window,
+a stand-in model beside it (`test/codex-model.mjs`), the real bridge. A letter must come once, after the turn and never in the
+middle of it, with its pointer whole, and be logged. It does not test the model, and it follows few letters: `codex/test-bridge.sh`
+holds the rest (many letters, a new folder, a restart), so both must be green. `test/selftest-codex.mutants.json` lists broken trees
+that it must redden (`TOOLBOX_TREE` = a copy with one of them). A change of delivery plays the two self-tests, each bare then with
+`--prove-red`, the Codex one with `--local` first: nothing else says that the table still fits the code;
+a program that is not installed makes its test fail: that is a test **not played**, never a pass.
 
 ## Porting to another project
 

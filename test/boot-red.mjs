@@ -1509,7 +1509,7 @@ export function proveRed(tool) {
 		// approximating: the first version of this arm left test/selftest.mjs untouched, the row
 		// saw a spread of days, and it reported the arm broken when the arm was staging the
 		// wrong world. A fixture that is not the row s input measures something else.
-		const files = ["STATUS.md", "bin/comm.mjs", "install.mjs", "test/attack.mjs", "test/selftest.mjs"]
+		const files = ["STATUS.md", "bin/comm.mjs", "install.mjs", "test/attack.mjs", "test/selftest.mjs", "test/selftest-codex.mjs"]
 			.map((r) => join(pkg, r)).filter((f2) => existsSync(f2))
 		const saved = files.map((f2) => { const st = statSync(f2); return [f2, st.atime, st.mtime] })
 		const now = Date.now()

@@ -108,5 +108,6 @@ that name, and one that allows a tool able to write or run anything opens the sa
 
 ## Arms
 
+`node test/selftest-codex.mjs` and `--prove-red`: a real letter to a real Codex window, and none without the bridge (48 s and 94 s, 2027-01-02); `--local` first, half a second.
 `sh codex/test-windows.sh` (false `codex` and `kitten`, no window); sections `open profile guards close window leader bus rules`, and `held`
 and `bench`, which need a real 0.180.0 and a stand-in model (their header); without them `held` says it was not played.

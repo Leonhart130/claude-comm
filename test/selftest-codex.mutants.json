@@ -1,0 +1,174 @@
+[
+  {
+    "id": "g1",
+    "why": "The bridge only checks the inbox it saw at startup.",
+    "file": "codex/bridge.mjs",
+    "find": "const mail = list(INBOX).filter((n) => n.endsWith(\".json\")), idle",
+    "replace": "const mail = (toCodex.first ??= list(INBOX).filter((n) => n.endsWith(\".json\"))).filter((n) => existsSync(join(INBOX, n))), idle",
+    "expect": [
+      [
+        "missing: bridge sighting, second completed turn, delivery log row"
+      ],
+      [
+        "pending=1 archived=0"
+      ],
+      [
+        "starts: app ("
+      ]
+    ]
+  },
+  {
+    "id": "g2",
+    "why": "The bridge retries a letter that is still in the same conversation's queue.",
+    "file": "codex/bridge.mjs",
+    "find": "if (had.includes(t.id) || (!o.again && had.some((id) => T.held.has(id))) || now()",
+    "replace": "if (now()",
+    "expect": [
+      [
+        "bridge repeated the delivery"
+      ],
+      [
+        "given again"
+      ]
+    ]
+  },
+  {
+    "id": "g3",
+    "why": "The bridge counts a reviewer as a second conversation in the agent's window.",
+    "file": "codex/bridge.mjs",
+    "find": "function guardians(locks) {\n",
+    "replace": "function guardians(locks) {\n\treturn new Set()\n",
+    "expect": [
+      [
+        "missing: bridge sighting, second completed turn, delivery log row"
+      ],
+      [
+        "its window holds several conversations"
+      ]
+    ]
+  },
+  {
+    "id": "g4",
+    "why": "The bridge drops the directory from the path in the letter.",
+    "file": "codex/bridge.mjs",
+    "find": "a + named(path) + z",
+    "replace": "a + named(basename(path)) + z",
+    "expect": [
+      [
+        "wrong mark or pointer in thread or model request"
+      ]
+    ]
+  },
+  {
+    "id": "g7",
+    "why": "The hub lets one expert send directly to another.",
+    "file": "bin/comm.mjs",
+    "find": "if (from !== cfg.leader && to !== cfg.leader && !linked(cfg, from, to)) {",
+    "replace": "if (false) {",
+    "expect": [
+      [
+        "hub allowed a direct send from web to app"
+      ]
+    ]
+  },
+  {
+    "id": "r1",
+    "why": "The bridge queues the same letter twice.",
+    "file": "codex/bridge.mjs",
+    "find": "const r = run(CODEX, [\"queue\", \"--thread\", t.id, \"--message\", o.text], { cwd: ROOT, env: { ...process.env, CODEX_HOME: HOME } })",
+    "replace": "const r = run(CODEX, [\"queue\", \"--thread\", t.id, \"--message\", o.text], { cwd: ROOT, env: { ...process.env, CODEX_HOME: HOME } })\n\tif (r.status === 0) run(CODEX, [\"queue\", \"--thread\", t.id, \"--message\", o.text], { cwd: ROOT, env: { ...process.env, CODEX_HOME: HOME } })",
+    "expect": [
+      [
+        "extra turn after delivery",
+        "repeated letter in thread or model request"
+      ]
+    ]
+  },
+  {
+    "id": "r2",
+    "why": "The bridge reports a successful queue without handing the letter to Codex.",
+    "file": "codex/bridge.mjs",
+    "find": "const r = run(CODEX, [\"queue\", \"--thread\", t.id, \"--message\", o.text], { cwd: ROOT, env: { ...process.env, CODEX_HOME: HOME } })",
+    "replace": "const r = { status: 0, stdout: \"\", stderr: \"\" }",
+    "expect": [
+      [
+        "missing: bridge sighting, second completed turn; pending=0 archived=1"
+      ],
+      [
+        "queued in "
+      ]
+    ]
+  },
+  {
+    "id": "r8",
+    "why": "The bridge injects user text before the current turn ends.",
+    "file": "codex/bridge.mjs",
+    "find": "const r = run(CODEX, [\"queue\", \"--thread\", t.id, \"--message\", o.text], { cwd: ROOT, env: { ...process.env, CODEX_HOME: HOME } })",
+    "replace": "const mid = turns(t).last?.type === \"task_started\"; if (mid) appendFileSync(t.f, JSON.stringify({ timestamp: new Date().toISOString(), type: \"response_item\", payload: { type: \"message\", role: \"user\", content: [{ type: \"input_text\", text: o.text }] } }) + \"\\n\"); const r = mid ? { status: 0, stdout: \"\", stderr: \"\" } : run(CODEX, [\"queue\", \"--thread\", t.id, \"--message\", o.text], { cwd: ROOT, env: { ...process.env, CODEX_HOME: HOME } })",
+    "expect": [
+      [
+        "mail visible in the middle of a turn"
+      ]
+    ]
+  },
+  {
+    "id": "m1",
+    "why": "The bridge stops checking for mail after one confirmed delivery.",
+    "file": "codex/bridge.mjs",
+    "find": "function toCodex() {\n",
+    "replace": "function toCodex() {\n\tif (st.out.some((o) => o.seenAt)) return\n",
+    "args": [
+      "--prove-red"
+    ],
+    "expect": [
+      [
+        "NO BRIDGE:"
+      ],
+      [
+        "timeout after 45000 ms waiting for idle / second letter on the same bridge"
+      ],
+      [
+        "missing: bridge sighting, third completed turn, delivery log row; pending=1 archived=1"
+      ]
+    ]
+  },
+  {
+    "id": "m4",
+    "why": "The letter tells the reader to resolve its path from the project root instead of the agent's folder.",
+    "file": "codex/bridge.mjs",
+    "find": "partent de ${DIR}.",
+    "replace": "partent de ${ROOT}.",
+    "expect": [
+      [
+        "wrong mark or pointer in thread or model request"
+      ]
+    ]
+  },
+  {
+    "id": "m6",
+    "why": "A bridge started without a state file never checks for mail added after its first scan.",
+    "file": "codex/bridge.mjs",
+    "find": "} else if (!existsSync(STATE)) keep()",
+    "replace": "} else if (!existsSync(STATE)) { keep(); var freshStart = true }",
+    "also": [
+      {
+        "find": "const mail = list(INBOX).filter((n) => n.endsWith(\".json\")), idle",
+        "replace": "const mail = (freshStart ? (toCodex.first ??= list(INBOX).filter((n) => n.endsWith(\".json\"))).filter((n) => existsSync(join(INBOX, n))) : list(INBOX).filter((n) => n.endsWith(\".json\"))), idle"
+      }
+    ],
+    "args": [
+      "--prove-red"
+    ],
+    "expect": [
+      [
+        "NO BRIDGE:"
+      ],
+      [
+        "timeout after 45000 ms waiting for idle / second letter on the same bridge"
+      ],
+      [
+        "missing: bridge sighting, third completed turn, delivery log row; pending=1 archived=1"
+      ]
+    ]
+  }
+]
