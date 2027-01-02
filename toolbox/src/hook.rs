@@ -3,9 +3,9 @@
 //! What runs at every turn end and every tool call of every agent: it never breaks a session, never loses a letter, never
 //! shows one twice, never says a false sentence. Every path exits 0.
 //!
-//! NAMED difference with Node, in what `ours.rs` starts for the hooks (`wake`, the reaper): a descriptor above 2 that the
-//! host gives the hook is passed on to them; Node closes what it was not asked to pass. A reaper that lives on then holds
-//! such a pipe open. Not cured: close-on-exec cannot be set without `unsafe`. Measured 2027-01-01 21h37 on live hooks, 75 s:
+//! NAMED difference with Node, in what `ours.rs` starts for the hooks (`wake`, the reaper): a descriptor above 9 that the
+//! host gives the hook is passed on to them; Node closes what it was not asked to pass. `procs::detach` closes 3 to 9 by
+//! the shell it starts through; above 9 a shell cannot, and close-on-exec cannot be set without `unsafe`. Measured 2027-01-01 21h37 on live hooks, 75 s:
 //! 64 wrapper shells and 4 hook programs of this host held 0, 1, 2 and nothing else.
 
 use crate::comm::{self, Answer};

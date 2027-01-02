@@ -1062,20 +1062,26 @@ export function playCheck(bin, check) {
 	const k = kit()
 	try { return check.start ? check.start(bin, k)() : check.play(bin, k) } finally { k.close() }
 }
+// A check that THROWS (a step cut on a busy PC) is red in those words, and the tool's judging goes on. A control that throws
+// has shown nothing of a wrong program: NOT armed, and `stopped` says why.
 export function startChecks(bin, tool) {
 	return (tool.checks ?? []).map((check) => {
 		const real = check.probe ? testBuild() : bin
 		const one = (body) => {
 			const k = kit()
-			let program = real
-			if (body !== undefined) { program = join(k.T, "control"); writeFileSync(program, `#!/bin/sh\nREAL=${quoted(real)}\n${body}\n`, { mode: 0o755 }) }
-			const read = check.start ? check.start(program, k) : () => check.play(program, k)
-			return () => { try { return read() } finally { k.close() } }
+			let read
+			try {
+				let program = real
+				if (body !== undefined) { program = join(k.T, "control"); writeFileSync(program, `#!/bin/sh\nREAL=${quoted(real)}\n${body}\n`, { mode: 0o755 }) }
+				read = check.start ? check.start(program, k) : () => check.play(program, k)
+			} catch (e) { read = () => { throw e } }
+			return () => { try { return { faults: read() } } catch (e) { return { faults: [], stopped: String(e?.message ?? e) } } finally { k.close() } }
 		}
 		const run = one(), controls = [check.control].flat().map(one)
 		return () => {
-			const faults = run(), results = controls.map((read) => read())
-			return { name: check.name, faults, armed: results.length > 0 && results.every((r) => r.length > 0) }
+			const own = run(), results = controls.map((read) => read())
+			return { name: check.name, faults: own.stopped === undefined ? own.faults : [`the check stopped: ${own.stopped}`],
+				armed: results.length > 0 && results.every((r) => r.faults.length > 0), stopped: results.map((r) => r.stopped).filter((x) => x !== undefined) }
 		}
 	})
 }

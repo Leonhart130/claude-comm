@@ -162,7 +162,7 @@ if (isEntry) {
 		for (const read of checks) {
 			const c = read()
 			c.faults.length ? fail(`✗ ${c.name}\n    ${c.faults.slice(0, 5).join("\n    ")}${c.faults.length > 5 ? `\n    … ${c.faults.length - 5} more` : ""}`) : console.log(`✓ ${c.name}`)
-			c.armed ? console.log(`✓ control: the same check finds a program that is wrong`) : fail(`✗ control of '${c.name}': it finds nothing in a wrong program`)
+			c.armed ? console.log(`✓ control: the same check finds a program that is wrong`) : fail(`✗ control of '${c.name}': ${c.stopped.length ? `it stopped: ${c.stopped.join("; ")}` : "it finds nothing in a wrong program"}`)
 		}
 		// the proof's own controls: the same scenario, Node's files taken from where they must not be
 		if (tool.script) {
@@ -172,7 +172,7 @@ if (isEntry) {
 			const proof = proofControls(bin, tool, list.find((s) => !parts(s)) ?? list[0], standin)
 			if (!proof.length) console.log(`· no ${join("bin", tool.script)} in the tree: the proof of what Node loads is not armed for '${tool.word}'`)
 			for (const c of proof) c.ok ? console.log(`✓ control: ${c.name}`) : fail(`✗ control: ${c.name} - not seen (${c.got})`)
-		}
+		} else console.log(`· '${tool.word}' names no script of its own: the proof of what Node loads is not armed for it`)
 		// `fewIds`: a tool that sends a letter now and then; its ids are only held apart within a run
 		const odd = rows.ids.length && !tool.fewIds ? notRandom(rows.ids) : null
 		if (!tool.fewIds) odd ? fail(`✗ ids: ${odd}`) : console.log(`✓ ids: ${rows.ids.length} ids of both sides end as random ones do`)

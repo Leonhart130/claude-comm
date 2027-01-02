@@ -591,7 +591,8 @@ exec /usr/bin/env "$@"
 	// mail is written after the TERM, so any pass that finds it began after the watch was told to stop. Twelve times: the
 	// signals are read every 200 ms and a pass comes every 50.
 	name: "a watch told to stop marks nothing",
-	control: '"$REAL" "$@"; exit 0',
+	// it hands the TERM on and waits twice: a shell that dies alone leaves the watch and its lock, and the next one is refused
+	control: '"$REAL" "$@" & c=$!; trap "kill -TERM $c" TERM; wait $c; wait $c; exit 0',
 	play: (bin, k) => {
 		const times = 12, body = `for j in ${Array.from({ length: times }, (_, i) => i + 1).join(" ")}; do
 rm -f .comm/watch/leader.state.json .comm/inbox/leader/a.json
