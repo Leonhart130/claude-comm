@@ -58,6 +58,15 @@ pub fn process_fault(p: &[u16]) -> Option<&'static str> {
     NOT_A_PROGRAM.iter().any(|n| text::eq(p, n)).then_some("is a shell or a runtime, every one of which would pass for a session of this program")
 }
 
+/// What lets a sandboxed command of the program whose process is `process` write the bus's folder.
+pub fn sandbox_hint(process: &[u16], folder: &[u16]) -> Js {
+    if text::eq(process, "codex") {
+        cat!["start it with --add-dir ", folder]
+    } else {
+        cat!["it must be let write ", folder]
+    }
+}
+
 /// One entry of "programs", as far as it can be read.
 #[derive(Debug, Clone)]
 pub struct Declared {

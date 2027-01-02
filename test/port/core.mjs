@@ -167,6 +167,10 @@ const PERSON = `exec 3<&0
   echo $? > "$0" ) &`
 /** [program, args] of a step: the command itself, or it under stand-in sessions, or under none. */
 function wrapped(k, s, argv) {
+	// `sandbox`: the command alone gets a PID namespace of its own, as an agent program's sandbox does (the programs above
+	// it are hidden from it); "read-only" also keeps it from writing the bus's folder
+	const ro = s.sandbox === "read-only" ? ["--ro-bind", join(k.D, ".comm"), join(k.D, ".comm")] : []
+	if (s.sandbox) argv = ["/usr/bin/bwrap", "--dev-bind", "/", "/", "--unshare-pid", "--proc", "/proc", "--die-with-parent", ...ro, ...argv]
 	const outer = (all) => s.person ? ["/bin/sh", ["-c", PERSON, join(k.T, "status"), ...all]] : [all[0], all.slice(1)]
 	// `chain`: stand-ins named as agent programs, the outermost first
 	if (s.chain) {

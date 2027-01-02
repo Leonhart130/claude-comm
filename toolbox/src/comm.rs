@@ -848,7 +848,7 @@ impl Here<'_> {
             }
         };
         let to_state = if sessions.is_empty() {
-            "not-running"
+            level0::absent(cfg, &from)
         } else if turn == Some("idle") {
             "idle"
         } else {
@@ -887,8 +887,7 @@ impl Here<'_> {
         let ago = if at != 0.0 { cat![text::round((time::now_ms() - at) / 60000.0), " min ago"] } else { text::j("when unknown") };
         if files::is_link(&done) {
             out.line(&cat!["  ⚠ ", mail::link_said(&done), " Mail waits."]);
-        } else if let Some(program) = caller::level0(cfg, to) {
-            level0::sent_to(out, root, cfg, to, &program, Some(&run).filter(|_| !sessions.is_empty()))
+        } else if level0::sent_to(out, root, cfg, from, to, Some(&run).filter(|_| !sessions.is_empty())) {
         } else if sessions.is_empty() {
             let how = match reopen_of(cfg, to).filter(|_| !text::eq(&m.kind, "fyi")) {
                 Some(g) => cat!["\"reopen\" opens it ", gather(g, &m.kind), " this project's next hook"],
@@ -1025,7 +1024,7 @@ impl Here<'_> {
                 };
                 // "lands when relaunched" is FALSE while a session there is declared off the bus
                 let off = live.off_bus.get(&to).and_then(|o| o.first());
-                if let Some(said) = level0::pending(cfg, &to) {
+                if let Some(said) = level0::pending(cfg, who.map(Vec::as_slice), &to, length > 0) {
                     said
                 } else if length > 0 {
                     cat!["⧗ PENDING — '", to, "' is running but has not ended a turn since; it will not see this until it does"]
@@ -1226,10 +1225,10 @@ pub fn run(args: &[Js], out: &mut Out) -> i32 {
             Ok(code) => return code,
             Err(e) => Err(e),
         },
-        "send" => here.send(out),
+        "send" => level0::writable(&here, "send").and_then(|()| here.send(out)),
         "inbox" => here.inbox(out),
         "sent" => here.sent(out),
-        "dismiss" => here.dismiss(out),
+        "dismiss" => level0::writable(&here, "dismiss").and_then(|()| here.dismiss(out)),
         "who" => who::render(out, &here.root, &here.cfg, here.me.as_deref(), here.rest),
         "log" => here.log(out),
         _ => {

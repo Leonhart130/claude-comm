@@ -4,7 +4,7 @@
 use super::Answer;
 use crate::caller;
 use crate::config::{self, Config};
-use crate::host::declared::{Declared, CANNOT_SAY};
+use crate::host::declared::{self, Declared, CANNOT_SAY};
 use crate::json::{Obj, Value};
 use crate::mail::Message;
 use crate::names::TAG;
@@ -32,14 +32,51 @@ pub(super) fn hook_of_nobody(cfg: &Config, me: &[u16], session_start: bool) -> O
     Some(Answer::Nothing)
 }
 
-/// `send`'s status line: how the mail will be read, never "at its turn boundary". `running`: None when no session is.
-pub(super) fn sent_to(out: &mut Out, root: &[u16], cfg: &Config, to: &[u16], program: &Declared, running: Option<&Js>) {
-    let read = reads(root, cfg, to, program);
+/// `send`'s status line where Node's would be false: to a level-0 agent (read by its instructions, never "at its turn
+/// boundary"), or from a sandbox that hides who runs. `running`: None when no session is seen. False: Node's line holds.
+pub(super) fn sent_to(out: &mut Out, root: &[u16], cfg: &Config, from: &[u16], to: &[u16], running: Option<&Js>) -> bool {
+    let hidden = running.is_none() && caller::hidden(cfg, Some(from));
+    let Some(program) = caller::level0(cfg, to) else {
+        if hidden {
+            out.line(&cat!["  '", to, "': whether it is running cannot be told from this sandbox — held in inbox."]);
+        }
+        return hidden;
+    };
+    let read = reads(root, cfg, to, &program);
     let name = config::name_said(&program.name);
     match running {
+        None if hidden => out.line(&cat!["  '", to, "': whether it is running cannot be told from this sandbox — held in inbox. Level 0 (", name, "), no hook there: ", read, "."]),
         None => out.line(&cat!["  '", to, "' is NOT running — held in inbox. Level 0 (", name, "), no hook there: ", read, "."]),
         Some(run) => out.line(&cat!["  ", run, " — level 0 (", name, "), no hook there: ", read, ". Busy or idle: ", CANNOT_SAY, "."]),
     }
+    true
+}
+
+/// What the message records of its recipient: "not-running" is what `boot` takes for "the sender was told".
+pub(super) fn absent(cfg: &Config, from: &[u16]) -> &'static str {
+    if caller::hidden(cfg, Some(from)) {
+        "unknown"
+    } else {
+        "not-running"
+    }
+}
+
+/// A level-0 agent's program may run its commands in a sandbox where .comm/ is read-only: nothing is claimed done there.
+pub(super) fn writable(here: &super::Here, verb: &str) -> Result<(), Fail> {
+    let (root, cfg) = (&here.root, &here.cfg);
+    let Some(program) = here.me.as_deref().and_then(|m| caller::level0(cfg, m)) else { return Ok(()) };
+    let folder = config::comm_path(root, &[]);
+    let probe = config::comm_path(root, &[".write-check"]);
+    let Err(e) = files::write(&probe, &[]) else {
+        let _ = files::remove(&probe);
+        return Ok(());
+    };
+    let (done, kept) = if verb == "send" { ("sent", "") } else { ("dismissed", ", and the mail stays pending") };
+    Err(Fail::new(cat![
+        "nothing was ", done, kept, ": .comm/ cannot be written from here (", e.code.unwrap_or_default(), "). ",
+        config::name_said(&program.name), " runs commands in a sandbox: ",
+        declared::sandbox_hint(program.process.as_deref().unwrap_or_default(), &folder), "."
+    ]))
 }
 
 /// By its instructions file, from its own folder.
@@ -94,6 +131,9 @@ pub(super) fn dismissed(when: &[u16], to: &[u16]) -> Js {
 }
 
 /// A pending message of a level-0 agent: no relaunch and no turn end delivers it.
-pub(super) fn pending(cfg: &Config, to: &[u16]) -> Option<Js> {
-    caller::level0(cfg, to).is_some().then(|| cat!["⧗ pending — '", to, "' is level 0, no hook there: it lands when it reads its inbox"])
+pub(super) fn pending(cfg: &Config, from: Option<&[u16]>, to: &[u16], running: bool) -> Option<Js> {
+    if caller::level0(cfg, to).is_some() {
+        return Some(cat!["⧗ pending — '", to, "' is level 0, no hook there: it lands when it reads its inbox"]);
+    }
+    (!running && caller::hidden(cfg, from)).then(|| cat!["⧗ pending — whether '", to, "' is running cannot be told from this sandbox"])
 }

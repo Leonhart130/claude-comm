@@ -73,6 +73,10 @@ fn as_json(out: &mut Out, root: &[u16], cfg: &Config, me: Option<&[u16]>, live: 
     o.put_str("root", root);
     let leader = cfg.leader().map(|l| json::stringify(l, 0));
     o.put("you", me.filter(|m| !m.is_empty()).map_or(Value::Null, |m| Value::Str(m.to_vec())));
+    if caller::hidden(cfg, me) {
+        // an empty list of pids says nothing here
+        o.put("hidden", Value::Bool(true));
+    }
     o.put("agents", Value::Obj(agents));
     let all = json::stringify(&Value::Obj(o), 0).ok_or_else(|| fails("Maximum call stack size exceeded"))?;
     // `leader` is written as the file holds it, between `root` and `you`
@@ -95,6 +99,7 @@ pub fn render(out: &mut Out, root: &[u16], cfg: &Config, me: Option<&[u16]>, res
     if flag("--json") {
         return as_json(out, root, cfg, me, &live);
     }
+    let hidden = caller::hidden(cfg, me);
     let nobody = text::j("(not inside a known agent directory)");
     // somebody in an agent's folder who is not that agent is said so, not "outside"
     let other = match me {
@@ -116,7 +121,12 @@ pub fn render(out: &mut Out, root: &[u16], cfg: &Config, me: Option<&[u16]>, res
         }
         let off = live.off_bus.get(id);
         let level0 = caller::level0(cfg, id).is_some();
-        let mut state = text::j(if level0 { "not running · level 0" } else { "not running" });
+        let mut state = match (hidden, level0) {
+            (true, true) => cat![caller::HIDDEN, " · level 0"],
+            (true, false) => text::j(caller::HIDDEN),
+            (false, true) => text::j("not running · level 0"),
+            (false, false) => text::j("not running"),
+        };
         if let Some(l) = l {
             let who = live::named(l.iter().map(|x| (x.pid, &x.id)), ",");
             let since = match l.first() {
@@ -201,6 +211,9 @@ pub fn render(out: &mut Out, root: &[u16], cfg: &Config, me: Option<&[u16]>, res
         out.line(&cat!["\n  ⚠ ", n, " corrupt message file(s) in .comm/corrupt/"]);
     }
     out.line(&text::j("\n  ● running   ○ not running (mail waits for it)"));
+    if hidden {
+        out.line(&text::j("  ⚠ this command runs in a sandbox that hides other processes: who is running cannot be said from here. A message sent now waits in its inbox."));
+    }
     Ok(())
 }
 

@@ -39,9 +39,37 @@ const stdin = (step, said) => ({ ...step, stdin: said })
 
 const K = (name, sc) => ({ name, config: CFG, ...sc, files: { ...FILES, ...sc.files } })
 
+/** gem runs codex, whose commands run in a sandbox: the program above them is hidden, its variable is not. */
+const SBOX = { ...CFG, programs: { codex: entry("codex", "AGENTS.md") }, program: { gem: "codex" }, teams: { gem: ["app"] } }
+const boxed = (sandbox, ...args) => ({ ...by("codex").in("gem", ...args), sandbox, env: { CODEX_THREAD_ID: "t" } })
+const DOES = (sandbox) => [
+	["comm", "whoami"], ["comm", "inbox"], SEND("leader"), ["comm", "dismiss", "--id", "2026-05-28T10-00-00-000Z-abc123"], ["comm", "sent"], ["comm", "log"], ["comm", "who"], ["comm", "who", "--json"],
+	["config"], ["team", "--board"], ["team", "--withdraw", "app"],
+].map((args) => boxed(sandbox, ...args))
+
 const NO_STATE = /IDLE|"state": ?"idle"|· working|turn boundary/
 
 const CASES = [
+	// ── a sandbox that hides processes, and one that also shuts the bus's folder ───────────────────────────────────
+	K("sandbox: the bus read-only", {
+		config: SBOX, files: { ...FOR_GEM, "gem/AGENTS.md": "read your inbox\n" }, sessions: [{ in: ".", record: busy }], steps: DOES("read-only"),
+		shows: [/^gem$/m, /nothing was sent: \.comm\/ cannot be written from here \(EROFS\)/, /nothing was dismissed, and the mail stays pending/, /start it with --add-dir \$D\/\.comm/,
+			/leader +cannot say from this sandbox/, /"hidden": ?true/, /app · cannot say from this sandbox/, /runs in a sandbox that hides its own session/, /\.comm\/inbox\/gem\/m\.json \(file\)/],
+		never: [/✓ dismissed/, /✓ gem →/, /leader +not running/, /gem +not running/, /this is no session/],
+		control: { moved: "the bus's folder can be written", steps: DOES(true), shows: [/✓ gem → leader/, /✓ dismissed 1 message/, /'leader': whether it is running cannot be told from this sandbox/, /whether 'leader' is running cannot be told/, /"to_state": ?"unknown"/], never: [/cannot be written/, /NOT running/] },
+	}),
+	K("sandbox: who runs cannot be said, not even of nobody", {
+		config: SBOX, files: { "gem/AGENTS.md": "read your inbox\n" }, steps: [boxed(true, ...SEND("app")), boxed(true, "comm", "who")],
+		shows: [/'app': whether it is running cannot be told from this sandbox/, /app +cannot say from this sandbox/, /who is running cannot be said from here/],
+		never: [/NOT running/, /app +not running/],
+		control: { moved: "no sandbox", steps: [boxed(false, ...SEND("app")), boxed(false, "comm", "who")], shows: [/'app' is NOT running/, /app +not running/], never: [/sandbox/] },
+	}),
+	K("sandbox: a claude agent's command says what it always said", {
+		steps: [{ ...by("claude").in("app", ...SEND("leader")), sandbox: true }],
+		files: { "app/R.md": "x\n" },
+		shows: [/'leader' is NOT running — held in inbox/], never: [/sandbox/, /level 0/],
+		control: { moved: "app runs a level-0 program", config: { ...CFG, program: { ...CFG.program, app: "gemini" } }, steps: [{ ...by("gemini").in("app", ...SEND("leader")), sandbox: true }], shows: [/'leader': whether it is running cannot be told/] },
+	}),
 	// ── who and send ───────────────────────────────────────────────────────────────────────────────────────────────
 	K("declared and running", {
 		sessions: [GEM], steps: [person("comm", "who"), person("comm", "who", "--json"), person(...SEND("gem", "R.md"))],
@@ -283,6 +311,8 @@ function said(bin, k, sc) {
 	const run = play(k, sc, side)
 	// an age is counted from a fixed stamp: it moves with the day
 	const smooth = (t) => t.replaceAll(bin, "<BIN>").replaceAll(k.D, "$D").replaceAll(k.H, "$H").replace(/written (?:just now|\d+ (?:s|min|h|d) ago)/g, "written <AGO>")
+		// said when a folder above the scratch one holds a `.git` git cannot read: the machine's doing, not the case's
+		.replace(/(?:\\n|\n)+claude-comm: git could not be asked[^\n]*?the question is unanswered\./g, "")
 	return normalized(run, smooth).filter((p) => p.kind === "exit" || p.kind === "stdout" || p.kind === "stderr" || KEPT.test(p.name))
 		.map((p) => `${p.name}${p.kind === "file" ? " (file)" : ""}: ${Buffer.from(p.body, "latin1").toString("utf8")}`)
 }

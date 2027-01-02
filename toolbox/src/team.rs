@@ -506,10 +506,11 @@ fn reports(root: &[u16], since: &[u16], roster: &Obj) -> (Vec<Value>, Vec<Js>) {
 
 // ── the board ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-fn state_word(state: Option<&Value>, a: &[u16], declared: &[Declared]) -> Js {
+fn state_word(state: Option<&Value>, a: &[u16], declared: &[Declared], hidden: bool) -> Js {
     let Some(state) = state else { return text::j("state ?") };
     let running = pids(state.at("agents").and_then(Value::obj).and_then(|o| o.get(a)));
     match running.as_slice() {
+        [] if hidden => text::j(caller::HIDDEN),
         [] => text::j("not running"),
         [pid] => {
             let t = turn_in(declared, *pid);
@@ -536,6 +537,7 @@ fn said(v: Option<&Value>) -> Js {
 
 /// By chief: each member's state, its open requests, its `done` and `blocked` since the reader's last look.
 pub fn board(root: &[u16], cfg: &Config, reader: &[u16], now: f64) -> Result<Js, Fail> {
+    let hidden = caller::hidden(cfg, Some(reader));
     let t = teams_of(cfg)?;
     let plain = |&c: &u16| u8::try_from(c).is_ok_and(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b));
     let name: Js = reader.iter().map(|c| if plain(c) { *c } else { u16::from(b'_') }).collect();
@@ -557,7 +559,7 @@ pub fn board(root: &[u16], cfg: &Config, reader: &[u16], now: f64) -> Result<Js,
         lines.push(cat!["⚠ \"teams\" is IGNORED, so a star: ", first]);
     }
     let member = |lines: &mut Vec<Js>, a: &[u16], indent: &str| {
-        lines.push(cat![indent, a, " · ", state_word(state.as_ref(), a, &caller::declared_in(cfg))]);
+        lines.push(cat![indent, a, " · ", state_word(state.as_ref(), a, &caller::declared_in(cfg), hidden)]);
         for asker in config::askers_of(root, cfg, a) {
             let at = files::read_text(&paths::join(&[&config::asked(root, a), &asker])).map_or_else(|_| Js::new(), |s| when(&text::trim(&s)));
             let at = if at.is_empty() { at } else { cat![" since ", at] };
@@ -691,12 +693,20 @@ fn command(args: &[Js], out: &mut Out) -> Result<i32, Fail> {
         }
     }
     let declared = caller::declared_in(&cfg);
+    // a level-0 command in a sandbox: it has no session it can see, and it is no person either
+    let here = config::cwd().and_then(|c| config::whoami(&root, &cfg, &c, config::declared_agent().as_deref()));
+    let hidden = here.clone().filter(|a| caller::hidden(&cfg, Some(a)));
     if let Some(w) = withdrawing {
         let Some(agent) = after(w).filter(|a| !text::starts_with(a, "--")) else {
             out.error(&text::j("usage: node .comm/bin/team.mjs --withdraw <agent>   the request you opened on <agent>, yours only"));
             return Ok(2);
         };
         let caller = caller_in(&declared, live_state(&root).as_ref());
+        if let Some(me) = hidden.as_ref().filter(|_| !caller.session) {
+            let folder = config::asked(&root, agent);
+            out.error(&cat!["team: nothing withdrawn - '", me, "' runs in a sandbox that hides its own session, and a request is withdrawn by the session that opened it. A person removes one by hand: ", paths::join(&[&folder, me])]);
+            return Ok(2);
+        }
         let r = withdraw(&root, &cfg, &caller, agent, time::now_ms());
         if r.ok {
             out.line(&r.line);
@@ -708,7 +718,9 @@ fn command(args: &[Js], out: &mut Out) -> Result<i32, Fail> {
     if boarding {
         // the session's own name when there is one: this shell may have moved. No session is a person, whatever folder
         let c = caller_in(&declared, live_state(&root).as_ref());
-        let reader = if !c.session {
+        let reader = if let Some(me) = hidden.clone().filter(|_| !c.session) {
+            me
+        } else if !c.session {
             text::j("a person at a shell")
         } else if c.nested != 0.0 {
             text::j("a sub-session")

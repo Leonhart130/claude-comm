@@ -68,6 +68,19 @@ pub fn caller(declared: &[Declared]) -> Option<Program> {
     program_from(f64::from(std::os::unix::process::parent_id()), declared).or_else(|| marked(declared))
 }
 
+/// What is said of a running agent from a sandbox: never "not running", which nobody there can know.
+pub const HIDDEN: &str = "cannot say from this sandbox";
+
+/// Whether this command sees only the processes of a sandbox of its own: there pid 2 is not the kernel's `kthreadd`.
+pub fn blind() -> bool {
+    crate::files::read(&text::j("/proc/2/comm")).map_or(true, |c| !c.starts_with(b"kthreadd"))
+}
+
+/// `agent` is level 0, whose commands run in its program's sandbox, and this one cannot see who runs.
+pub fn hidden(cfg: &Config, agent: Option<&[u16]>) -> bool {
+    agent.is_some_and(|a| level0(cfg, a).is_some()) && blind()
+}
+
 pub fn declared_in(cfg: &Config) -> Vec<Declared> {
     declared::all_of(cfg.value())
 }
