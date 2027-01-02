@@ -72,10 +72,15 @@ fn word(s: &str) -> Value {
     Value::Str(text::j(s))
 }
 
-/// Changes at every boot, and a start tick counts from the boot.
+/// Changes at every boot, and a start tick counts from the boot. Read once a process and kept, a failed read too, as
+/// Node's module constant: read again, one failure says another boot, and a live holder is taken for gone.
 pub fn boot_id() -> Option<Js> {
-    let id = files::read_text(&text::j("/proc/sys/kernel/random/boot_id")).ok()?;
-    Some(text::trim(&id).to_vec()).filter(|id| !id.is_empty())
+    static ID: std::sync::OnceLock<Option<Js>> = std::sync::OnceLock::new();
+    ID.get_or_init(|| {
+        let id = files::read_text(&text::j("/proc/sys/kernel/random/boot_id")).ok()?;
+        Some(text::trim(&id).to_vec()).filter(|id| !id.is_empty())
+    })
+    .clone()
 }
 
 fn is_boot(v: Option<&Value>) -> bool {
@@ -87,7 +92,11 @@ fn is_boot(v: Option<&Value>) -> bool {
 
 /// Field 22 of /proc/<pid>/stat.
 pub fn start_time_of(pid: f64) -> Option<f64> {
-    let t = text::to_number(&text::j(&procs::start_tick(&text::number(pid))?));
+    start_time_at(&text::number(pid))
+}
+
+fn start_time_at(pid: &str) -> Option<f64> {
+    let t = text::to_number(&text::j(&procs::start_tick(pid)?));
     (t.is_finite() && t >= 0.0).then_some(t)
 }
 
@@ -296,32 +305,38 @@ fn take(v: &mut Value, k: &str) -> Option<Value> {
 
 /// `{ok: true, transcript, agent, source, at}`, or `{ok: false, why}`.
 pub fn lookup(pid: f64) -> Result<Value, Fail> {
-    if pid == 0.0 || pid.is_nan() {
+    lookup_value(&Value::Num(pid))
+}
+
+/// `lookup` of a value as it was given: a text "42" reads the entry filed under 42, and is not the number 42 written in it.
+pub fn lookup_value(given: &Value) -> Result<Value, Fail> {
+    if !given.truthy() {
         return Ok(refused(None, text::j("no pid to look up")));
     }
-    let raw = read_json(&entry_path(&registry_dir(), pid)).filter(Value::truthy);
+    let pid = string(Some(given))?;
+    let raw = read_json(&paths::join(&[&registry_dir(), &cat![&pid, ".json"]])).filter(Value::truthy);
     let Some(mut raw) = raw else {
         return Ok(object(vec![
             ("ok", yes(false)),
-            ("why", said(cat!["pid ", pid, " is not in the session registry"])),
+            ("why", said(cat!["pid ", &pid, " is not in the session registry"])),
             ("hint", word("the SessionStart hook never recorded it - a session older than the registry, or a hook that did not run")),
         ]));
     };
-    if !matches!(raw.at("pid"), Some(Value::Num(n)) if *n == pid) {
+    if !strict(raw.at("pid"), Some(given)) {
         let other = string(raw.at("pid"))?;
-        return Ok(refused(None, cat!["the registry entry filed under pid ", pid, " names pid ", other]));
+        return Ok(refused(None, cat!["the registry entry filed under pid ", &pid, " names pid ", other]));
     }
     if !is_boot(raw.at("boot")) {
-        return Ok(refused(None, cat!["the entry for pid ", pid, " was written before the last reboot - that pid is not this process"]));
+        return Ok(refused(None, cat!["the entry for pid ", &pid, " was written before the last reboot - that pid is not this process"]));
     }
-    let Some(start) = start_time_of(pid) else { return Ok(refused(None, cat!["pid ", pid, " is not running"])) };
+    let Some(start) = start_time_at(&text::lossy(&pid)) else { return Ok(refused(None, cat!["pid ", &pid, " is not running"])) };
     if !same_start(Some(start), raw.at("start")) {
         let at = string(raw.at("start"))?;
-        let why = cat!["pid ", pid, " started at tick ", start, ", the registry entry at ", at, " - the pid was RECYCLED, so this is a miss and not an answer"];
+        let why = cat!["pid ", &pid, " started at tick ", start, ", the registry entry at ", at, " - the pid was RECYCLED, so this is a miss and not an answer"];
         return Ok(refused(None, why));
     }
     if !json::truthy(raw.at("transcript")) {
-        return Ok(refused(None, cat!["the registry entry for pid ", pid, " carries no transcript"]));
+        return Ok(refused(None, cat!["the registry entry for pid ", &pid, " carries no transcript"]));
     }
     let mut out = Obj::new();
     out.put("ok", yes(true));
@@ -378,6 +393,10 @@ pub fn entries() -> Result<Vec<Value>, Fail> {
         }
         out.push(Value::Obj(e));
     }
+    // two are compared, and JavaScript throws on an `at` it cannot turn into a text: before anything is said
+    if out.len() > 1 {
+        out.iter().filter_map(|e| e.at("at")).filter(|v| matches!(v, Value::Arr(_) | Value::Obj(_))).try_for_each(|v| string(Some(v)).map(drop))?;
+    }
     // V8's own order: the comparator never says "equal"
     Ok(v8sort::sort(out, |a, b| !below(a.at("at"), b.at("at"))))
 }
@@ -425,7 +444,7 @@ pub fn run(out: &mut Out) -> i32 {
     match listed {
         Ok(()) => 0,
         Err(x) => {
-            out.error(&x.msg);
+            out.error(&x.uncaught());
             1
         }
     }

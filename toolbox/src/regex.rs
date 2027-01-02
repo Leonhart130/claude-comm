@@ -2,10 +2,14 @@
 //! specification's matcher with the old web rules (Annex B), the group modifiers and V8's sentence for each syntax error.
 //! Nothing recurses on the pattern or the text. V8 has no bound and hangs; here a search past `STEPS` or `DEPTH` fails.
 //!
-//! One NAMED difference, found by review: V8 13.6 reads a class in the second or a later alternative of a group with a
+//! NAMED difference, found by review: V8 13.6 reads a class in the second or a later alternative of a group with a
 //! modifier with the flags from OUTSIDE the group. `(?-i:a|[bc])zorb` with flag `i` matches `Bzorb` there, and
 //! `(?i:zo|[bc])orb` with no flag does not match `Corb`. Here the group's flags hold for all its alternatives, as the
 //! specification says. test/port/leak-check.mjs and regex.mjs hold both answers: the day V8's changes, they redden.
+//!
+//! NAMED difference: a group name's characters past ASCII are judged by std's `is_alphabetic` and `is_alphanumeric`, not by
+//! `ID_Start` and `ID_Continue`: about 14 000 code points in some 290 ranges differ each way round (Unicode 17, Node 24),
+//! too many for a table here. Some names are taken that JavaScript refuses, and some refused that it takes.
 
 mod literal;
 mod run;
@@ -226,6 +230,7 @@ type Parse<T> = Result<T, &'static str>;
 
 const UNTERMINATED_CLASS: &str = "Unterminated character class";
 const NAME: &str = "Invalid capture group name";
+const NAME_BEYOND: &str = "Invalid capture group name (past ASCII this program goes by std's letters, which are not JavaScript's ID_Start and ID_Continue)";
 const NOTHING: &str = "Nothing to repeat";
 
 fn is(c: Option<u16>, want: char) -> bool {
@@ -453,7 +458,7 @@ impl Parser<'_> {
             let Some(ch) = char::from_u32(point) else { return Err(NAME) };
             let ok = ch == '$' || ch == '_' || ch.is_alphabetic() || (!name.is_empty() && (ch.is_alphanumeric() || ch == '\u{200c}' || ch == '\u{200d}'));
             if !ok {
-                return Err(NAME);
+                return Err(if ch.is_ascii() { NAME } else { NAME_BEYOND });
             }
             let mut buf = [0u16; 2];
             name.extend_from_slice(ch.encode_utf16(&mut buf));

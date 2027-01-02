@@ -373,6 +373,10 @@ const TRACED = !/^TracerPid:\s*0$/m.test(readFileSync("/proc/self/status", "utf8
 if (TRACED) console.log("under a tracer: the scenario with a rename that fails is LEFT OUT")
 
 const every = [...branchScenarios.filter((s) => !(TRACED && /a rename that fails/.test(s.name))), ...runScenarios, ...settingsScenarios, ...statusScenarios, ...diskScenarios, ...argumentScenarios, ...addScenarios, ...configScenarios, ...nestedScenarios, ...versionScenarios, ...retiredScenarios, ...programScenarios, ...sessionScenarios]
+every.push(I("a relative project in a folder that was removed", {
+	steps: [{ args: ["--check"], gone: true }, { args: [".", "--check"], gone: true }, CHECK],
+	shows: [/uv_cwd/, /out of date/],
+}))
 // `INSTALL_PART=k/n`: one part of them, for parts run side by side. The controls' scenarios are in every part.
 const CONTROLLED = ["a first install, then a second: nothing is rewritten", "a person's keys, their order, digits, a key twice, __proto__, numbers", "--check before any install", "a person's status line at user level"]
 const [part, parts] = (process.env.INSTALL_PART ?? "1/1").split("/").map(Number)

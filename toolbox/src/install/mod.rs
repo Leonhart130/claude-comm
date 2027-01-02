@@ -546,8 +546,8 @@ fn whole(args: &[Js], out: &mut Out) -> Ended {
         say.err(&why);
         return Ok(1);
     }
-    let here = config::cwd().unwrap_or_else(|| text::j("/"));
-    let root = paths::resolve(&here, &[&got.root.clone().unwrap_or_else(|| here.clone())]);
+    // An absolute project needs no cwd. A missing cwd must never turn a relative project into one under /.
+    let root = config::resolve(&[got.root.as_deref().unwrap_or_default()])?;
     let file_root = real(&root).unwrap_or_else(|_| root.clone());
     let add: Vec<(Js, Js)> = got.add.iter().map(|spec| match spec.iter().position(|&c| c == u16::from(b'=')) {
         Some(eq) if eq > 0 => (spec.get(..eq).unwrap_or_default().to_vec(), spec.get(eq + 1..).unwrap_or_default().to_vec()),
@@ -619,7 +619,7 @@ fn add_agents(run: &mut Run, cfg: &mut Cfg, cfg_path: &[u16], add: &[(Js, Js)]) 
             run.say.err(&cat!["\u{2717} \"", id, "\" is not a usable agent name (letters, digits, . _ - ; it becomes an inbox directory)"]);
             return Ok(Some(2));
         }
-        let abs = config::resolve(&[&run.root, dir]);
+        let abs = config::placed(&[&run.root, dir]);
         let cabs = canon_path(&abs);
         if abs != run.root && !abs.starts_with(&cat![run.root, "/"]) && !inside(&cabs, &run.file_root) {
             run.say.err(&cat!["\u{2717} ", abs, " is outside ", run.root, " \u{2014} an agent's directory must live inside the project"]);
@@ -630,7 +630,7 @@ fn add_agents(run: &mut Run, cfg: &mut Cfg, cfg_path: &[u16], add: &[(Js, Js)]) 
                 Ok(v) => Folder::of(v),
                 Err(function) => Folder { text: None, truthy: true, got: function.clone() },
             };
-            let there = config::resolve(&[&run.root, folder.path()?]);
+            let there = config::placed(&[&run.root, folder.path()?]);
             let existing = folder.path()?.clone();
             if there != abs && canon_path(&there) != cabs {
                 run.say.err(&cat!["\u{2717} \"", id, "\" is already on the roster at ", json::quote(&existing), ".\n  Moving an agent that may have mail waiting is not what this command does \u{2014} its inbox\n  would stay addressed to the old entry. Edit .comm/config.json deliberately if you mean it."]);
@@ -639,7 +639,7 @@ fn add_agents(run: &mut Run, cfg: &mut Cfg, cfg_path: &[u16], add: &[(Js, Js)]) 
             run.say.log(&cat!["  \u{b7} ", id, " is already on the roster at ", existing]);
             continue;
         }
-        let from_real = config::resolve(&[&run.file_root, dir]);
+        let from_real = config::placed(&[&run.file_root, dir]);
         let stored = if text::eq(dir, ".") {
             text::j(".")
         } else if cabs != from_real && inside(&cabs, &run.file_root) {

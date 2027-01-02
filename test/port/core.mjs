@@ -3,7 +3,7 @@
  * then with the program, times and ids replaced, what differs said by name; the controls, the source's gates, the mutants.
  * A tool's scenarios live in test/port/<tool>.mjs, which exports `tool`; test/port-agree.mjs is the command line.
  */
-import { openSync, readSync, fstatSync, closeSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, cpSync, lstatSync, copyFileSync, readlinkSync, symlinkSync, chmodSync, utimesSync, realpathSync } from "node:fs"
+import { openSync, readSync, fstatSync, closeSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync, cpSync, lstatSync, copyFileSync, readlinkSync, symlinkSync, chmodSync, utimesSync, realpathSync, renameSync } from "node:fs"
 import { join, dirname } from "node:path"
 import { spawnSync, spawn, execFileSync } from "node:child_process"
 import { tmpdir } from "node:os"
@@ -151,8 +151,13 @@ export function makeProject(D, sc) {
 	put(D, "app/only.md", "app's\n")
 	// web sends and is sent to: without this file both sides refused the ref, and agreed on a refusal that is not the subject
 	put(D, "web/R.md", "web's\n")
+	const made = []
 	for (const [rel, v] of [...Object.entries(sc.files ?? {})]) {
 		const p = join(D, rel)
+		// an entry is made on a bare place: one that takes away what an earlier one made leaves a state the title does not name
+		const gone = made.find((m) => m === p || m.startsWith(`${p}/`))
+		if (gone) throw new Error(`scenario '${sc.name}': the entry '${rel}' of its files removes '${gone.slice(D.length + 1)}', which an earlier entry made`)
+		made.push(p)
 		mkdirSync(dirname(p), { recursive: true })
 		rmSync(p, { recursive: true, force: true })
 		// a text has a `.link` method of its own: only an object says what to make
@@ -174,13 +179,16 @@ export const record = (more) => (H, pid, tick) => put(H, `.claude/sessions/${pid
 export const busy = record({ status: "busy" }), idle = record({}), waiting = record({ status: "waiting", waitingFor: "permission prompt" })
 /** `loose`: a stand-in with no session above it at all - the judge itself may run under a real one. Its shell ends first,
  *  so the system adopts it; it ends by itself after a minute if the judge is cut. */
-function looseSession(D, cwd, env) {
+function looseSession(D, cwd, env, nested) {
 	const shell = join(dirname(D), "claude")
 	if (!existsSync(shell)) symlinkSync("/bin/sh", shell)
-	const pid = Number(spawnSync("/bin/sh", ["-c", '"$0" -c "sleep 60; :" claude </dev/null >/dev/null 2>&1 & echo $!', shell], { cwd, env, encoding: "utf8" }).stdout)
+	const one = '"$0" -c "sleep 60; :" claude </dev/null >/dev/null 2>&1 &'
+	// `nested`: a stand-in that starts another and waits for it; the second is the session asked about
+	const script = nested ? `"$0" -c '${one} echo $! $$; exec >/dev/null 2>&1; wait' "$0" </dev/null 2>/dev/null &` : `${one} echo $!`
+	const [pid, ...above] = String(spawnSync("/bin/sh", ["-c", script, shell], { cwd, env, encoding: "utf8" }).stdout).trim().split(" ").map(Number)
 	if (!pid) throw new Error("a stand-in session did not start")
 	for (let i = 0; i < 2000 && !readFileSync(`/proc/${pid}/cmdline`, "utf8").startsWith(shell); i++) spawnSync("/bin/sleep", ["0.005"])
-	return { pid, stdin: { destroy() {} }, kill: () => { try { process.kill(pid, "SIGKILL") } catch {} } }
+	return { pid, stdin: { destroy() {} }, kill: () => { for (const p of [pid, ...above]) try { process.kill(p, "SIGKILL") } catch {} } }
 }
 /** A copy of the shell under a name and a mode of its own: the system names a process by its file, and shuts the /proc
  *  entries of one whose file cannot be read. */
@@ -189,13 +197,13 @@ function shellAs(D, name, mode = 0o755) {
 	if (!existsSync(p)) { copyFileSync("/bin/sh", p); chmodSync(p, mode) }
 	return p
 }
-/** `{ in: folder, argv, argv0, env, record, loose, program, mode }`: a dash that waits on its stdin, so nothing to kill but itself. */
+/** `{ in: folder, argv, argv0, env, record, loose, program, mode, nested }`: a dash that waits on its stdin, so nothing to kill but itself. */
 export function startSessions(D, H, list = [], env) {
 	return list.map((s) => {
 		const e = { ...env, ...(s.env ?? {}) }
 		for (const [k, v] of Object.entries(e)) if (v === null) delete e[k]; else e[k] = v.replaceAll("$H", H).replaceAll("$D", D)
 		if (s.loose) {
-			const child = looseSession(D, join(D, s.in ?? "."), e)
+			const child = looseSession(D, join(D, s.in ?? "."), e, s.nested)
 			s.record?.(H, child.pid, tickOf(child.pid))
 			return child
 		}
@@ -212,7 +220,10 @@ export const stop = (children) => { for (const c of children) { c.stdin.destroy(
 // ── the scenarios ────────────────────────────────────────────────────────────────────────────────────────────────────
 /** A step: [args] from the root, or { args, in, env, stdin, pipe, do }. Also:
  *    probe: "<function>", lines: [[argument, ...], ...]   one call a line of the tool's export, Node's and the program's
+ *    of: "<word>"              of a probe: the tool whose export it is, when not the scenario's own (bin/<word>.mjs)
  *    under: n, record: {...}   run under n stand-in sessions, each with this record (without `record`, none)
+ *    then: [[args], ...]       more commands of the tool that the same session runs after this one; a text is a shell line
+ *    gone: true                the command runs in a folder that was removed under it
  *    person: true              run with no session above it at all (its parent is gone before it starts); with `under`,
  *                              none above the stand-ins
  *    unproven: "killed"        the step ends Node from outside (a signal, an abort), which writes no coverage: without
@@ -243,8 +254,13 @@ const PERSON = `exec 3<&0
   done
   "$@" <&3
   echo $? > "$0" ) &`
+const quoted = (v) => `'${v.replaceAll("'", `'\\''`)}'`
 /** [program, args] of a step: the command itself, or it under stand-in sessions, or under none. */
-function wrapped(k, s, argv) {
+function wrapped(k, s, command) {
+	// `then`: more commands the same session runs after the first, each exit said between them
+	// `gone`: a folder is made, entered and removed, then the command takes the shell's place in it
+	const typed = s.gone ? ["/bin/sh", "-c", 'mkdir "$PWD/gone" && cd "$PWD/gone" && rmdir "$PWD" && exec "$@"', "gone", ...command] : command
+	const argv = s.then ? ["/bin/sh", "-c", [typed, ...s.then].map((a) => typeof a === "string" ? a : a.map(quoted).join(" ")).join('\necho "exit $?"\n')] : typed
 	const outer = (all) => s.person ? ["/bin/sh", ["-c", PERSON, join(k.scratch, "status"), ...all]] : [all[0], all.slice(1)]
 	if (!s.under) return outer(argv)
 	const shell = join(k.scratch, "claude")
@@ -263,6 +279,58 @@ function checkApart(r, side, apart) {
 	if (r.status === String(exit) && re.test(Buffer.from(r.stdout + r.stderr, "latin1").toString("utf8"))) [r.status, r.stdout, r.stderr] = ["apart", "", ""]
 	else r.status = `${r.status}, not the answer named for ${who}`
 }
+
+// ── a session that stays from one step to the next ───────────────────────────────────────────────────────────────────
+// `kept: true` on a step `under: 1`: the steps of a folder run under ONE stand-in, so what one of them told is not heard
+// again by a session that is gone. It is loose, as a `person`'s: nothing above it. `$1` its folder, `$2` the rest of its
+// record. It runs each command handed to it as a file, and ends when told, or alone after a minute with none.
+const KEPT = `d=$1 rest=$2
+p=$$
+while read -r p x < /proc/$p/stat; do
+  p=$(awk '{sub(/.*\\) /, ""); print $2}' /proc/$p/stat)
+  [ "$p" -gt 1 ] || break
+  a=$(tr '\\0' '\\n' < /proc/$p/cmdline | head -n 1)
+  [ "\${a##*/}" = claude ] && { echo "under a session" > "$d/session"; exit 1; }
+done
+tick=$(awk '{sub(/.*\\) /, ""); print $20}' /proc/$$/stat)
+if [ -n "$rest" ]; then mkdir -p "$HOME/.claude/sessions"; printf '{"pid":%s,"procStart":"%s",%s' $$ "$tick" "$rest" > "$HOME/.claude/sessions/$$.json"; fi
+echo "$$ $tick" > "$d/session.tmp"; mv "$d/session.tmp" "$d/session"
+i=0
+while [ ! -e "$d/stop" ] && [ $i -lt 6000 ]; do
+  if [ -e "$d/cmd" ]; then mv "$d/cmd" "$d/run"; . "$d/run"; echo $? > "$d/status.tmp"; mv "$d/status.tmp" "$d/status"; i=0
+  else sleep 0.01; i=$((i+1)); fi
+done`
+const until = (there, ms) => { for (let i = 0; i < ms / 5 && !there(); i++) pause(5); return there() }
+/** The session of `folder`, started at its first step. `all`: the scenario's, by folder. */
+function keptSession(k, all, folder, cwd, env, record) {
+	const had = all.get(folder)
+	if (had) return { ...had, made: false }
+	const shell = join(k.scratch, "claude")
+	if (!existsSync(shell)) symlinkSync("/bin/sh", shell)
+	const dir = mkdtempSync(join(k.scratch, "kept-"))
+	const rest = record ? JSON.stringify({ sessionId: "s", status: "idle", statusUpdatedAt: Date.now() - 300_000, ...record }).slice(1) : ""
+	spawnSync("/bin/sh", ["-c", '"$0" -c "$1" claude "$2" "$3" </dev/null >/dev/null 2>&1 &', shell, KEPT, dir, rest], { cwd, env })
+	const file = join(dir, "session")
+	if (!until(() => existsSync(file), 10_000)) throw new Error("a kept stand-in session did not start")
+	const [pid, tick] = readFileSync(file, "utf8").trim().split(" ")
+	if (!Number(pid)) throw new Error("a kept stand-in session has a session above it")
+	const session = { dir, pid: Number(pid), tick }
+	all.set(folder, session)
+	return { ...session, made: true }
+}
+/** One command run by a kept session, as `spawnSync` answers it. */
+function keptRun(session, cwd, env, argv) {
+	const at = (f) => join(session.dir, f)
+	// the program goes by a shell after `env`: a path that holds `=` would be a variable to `env`
+	const words = ["/bin/sh", "-c", 'cd "$1" || exit 99; shift; exec "$@"', "sh", cwd, "/usr/bin/env", "-i", ...Object.entries(env).map(([key, v]) => `${key}=${v}`), "/bin/sh", "-c", 'exec "$@"', "sh", ...argv]
+	rmSync(at("status"), { force: true })
+	writeFileSync(at("cmd.tmp"), `${words.map(quoted).join(" ")} </dev/null >${quoted(at("out"))} 2>${quoted(at("err"))}\n`)
+	renameSync(at("cmd.tmp"), at("cmd"))
+	const over = until(() => existsSync(at("status")), 15_000)
+	const read = (f) => (existsSync(at(f)) ? readFileSync(at(f)) : Buffer.from(""))
+	return { status: over ? readFileSync(at("status"), "utf8").trim() : "TIMEOUT", error: over ? undefined : { code: "ETIMEDOUT" }, stdout: read("out"), stderr: read("err") }
+}
+const endKept = (all) => { for (const s of all.values()) { writeFileSync(join(s.dir, "stop"), ""); try { process.kill(s.pid, "SIGKILL") } catch {} } all.clear() }
 
 // ── one side ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 export function snapshot(D, skip = () => false) {
@@ -348,7 +416,7 @@ const observation = (s) => {
 	if (s.observe === undefined) return
 	if (typeof s.observe !== "string" || !s.observe.split(/&&|;/).every((part) =>
 		/^(?:cat|cmp|ls|test|grep|echo|cd)(?: +[A-Za-z0-9_./:!-]+)*$/.test(part.trim()) && !/[\r\n]/.test(part))
-		|| ["args", "probe", "wrap", "bytes", "pipe", "unproven", "under", "person", "record", "do"].some((key) => key in s))
+		|| ["args", "probe", "wrap", "bytes", "pipe", "unproven", "under", "person", "record", "kept", "runsTool", "do", "then", "gone", "of"].some((key) => key in s))
 		throw new Error("an observation cannot run a tool step")
 }
 
@@ -370,6 +438,7 @@ export function play(k, sc, side) {
 	mkdirSync(H, { recursive: true })
 	const umask = process.umask(sc.umask ?? 0o002)
 	let children = []
+	const kept = new Map()
 	try {
 		// the session registry is a throwaway one too, inside the project so that what is written there is compared
 		const env = { HOME: H, TZ: "UTC", PATH: "/usr/bin:/bin", CLAUDE_COMM_RUNTIME: "$D/.run", ...(sc.env ?? {}) }
@@ -404,9 +473,10 @@ export function play(k, sc, side) {
 			for (const [key, v] of Object.entries(merged)) if (v === null) delete merged[key]
 			const opts = { cwd, env: merged, input, timeout: by.patience ?? 15_000, maxBuffer: 64 << 20, killSignal: "SIGKILL",
 				detached: !!(s.person || s.under || s.wrap || s.pipe) }
+			const probed = s.of ? (by.port ? [by.probe[0], s.of, "probe"] : [...by.probe.slice(0, -1), nodeScript(`${s.of}.mjs`)]) : by.probe
 			const traced = by.node && !observing && s.unproven !== "killed" && merged.NODE_V8_COVERAGE
 			const proof = traced && traceOf(traced, s.probe ? probeFile : by.entry?.(k, args))
-			const [program, ...rest] = observing ? ["/bin/sh", "-c", s.observe] : s.probe ? [...by.probe, ...args] : line(args)
+			const [program, ...rest] = observing ? ["/bin/sh", "-c", s.observe] : s.probe ? [...probed, ...args] : line(args)
 			let r, status, under = []
 			if (observing) r = spawnSync(program, rest, { ...opts, env: { PATH: "/usr/bin:/bin", HOME: H, TZ: "UTC" } })
 			else if (s.bytes) {
@@ -418,8 +488,14 @@ export function play(k, sc, side) {
 				r = spawnSync("/bin/sh", ["-c", s.wrap ?? '{ "$@"; echo $? > "$0"; } | head -c 1', file, program, ...rest], opts)
 				endGroup(r, opts)
 				if (existsSync(file)) status = readFileSync(file, "utf8").trim()
+			} else if (s.kept && Number(s.under) === 1) {
+				const session = keptSession(k, kept, s.in ?? ".", cwd, merged, s.record)
+				r = keptRun(session, cwd, merged, [program, ...rest])
+				status = r.status
+				if (session.made) under = [[String(session.pid), session.tick]]
 			} else {
-				const [wrapper, words] = wrapped(k, s, [program, ...rest])
+				const whole = s.then && { ...s, then: s.then.map((more) => typeof more === "string" ? here(more) : line(more.map(here))) }
+				const [wrapper, words] = wrapped(k, whole || s, [program, ...rest])
 				rmSync(join(k.scratch, "status"), { force: true })
 				r = spawnSync(wrapper, words, opts)
 				endGroup(r, opts)
@@ -449,7 +525,15 @@ export function play(k, sc, side) {
 			observation(s)
 			// `other`: the command line and environment of the other side, for a step that has one read what the other wrote
 			const line = (by, args) => by.line ? by.line(args) : [...by.cmd, ...args]
-			if (s.do) { s.do(D, { H, pids, ticks, boot, here, line: (args) => line(side, args), env: { ...env, ...side.env }, other: side.other && ((args) => ({ line: line(side.other, args), env: { ...env, ...side.other.env } })) }); continue }
+			if (s.do) {
+				// A held watch runs the command behind its session. Setup steps run no tool.
+				const envDo = { ...env, ...side.env, ...(s.runsTool ? side.sample?.() : {}) }
+				const proof = s.runsTool && side.node && envDo.NODE_V8_COVERAGE && traceOf(envDo.NODE_V8_COVERAGE, side.entry?.(k, []))
+				s.do(D, { H, scratch: k.scratch, pids, ticks, boot, here, line: (args) => line(side, args), env: envDo, other: side.other && ((args) => ({ line: line(side.other, args), env: { ...env, ...side.other.env } })) })
+				const missing = proof && proof()
+				if (missing) mute.push(`step ${i + 1} (held): ${missing}`)
+				continue
+			}
 			const r = run(side, s, i)
 			if (s.observe !== undefined) observed++
 			if (s.apart) checkApart(r, side, s.apart)
@@ -498,7 +582,9 @@ export function play(k, sc, side) {
 		}
 		const unproven = (sc.steps ?? []).filter((s) => s.unproven === "killed").length
 		return { out, twin, mute, cuts, unproven, observed, replays, files, pids, ticks, t0, t1: Date.now(), tz: env.TZ }
-	} finally { stop(children); process.umask(umask) }
+	} finally {
+		try { endKept(kept) } finally { stop(children); process.umask(umask) }
+	}
 }
 
 /** The ids `send` made during a run: its stamp to the random end. */
@@ -605,13 +691,25 @@ const nodeSide = (tool) => ({
 const sideFrom = (tool, from) => { const side = nodeSide(tool); return { ...side, line: undefined, cmd: [side.cmd[0], join(from, tool.script)], probe: [...side.probe.slice(0, 2), join(from, tool.script)] } }
 // `bare`: a tool whose program finds its bus by itself is never told where it is
 const portSide = (tool, bin, testbin = testBuild()) => ({ cmd: [bin, tool.word], probe: [testbin, tool.word, "probe"], env: tool.bare ? {} : { TOOLBOX_BIN: held().bin }, port: true, line: tool.portLine?.(bin) })
-export const testBuild = () => binaryIn(CRATE, "target/standin")
+let standinSaid
+/** `--standin <path>`: the build every probe step and stand-in scenario plays. */
+export const useStandin = (path) => { standinSaid = path }
+export const testBuild = () => standinSaid ?? binaryIn(CRATE, "target/standin")
 export const probes = (list) => list.some((sc) => (sc.steps ?? []).some((s) => s.probe))
 /** What a scenario is named for, read in what Node printed: two programs that agree on another refusal prove nothing. */
 function unshown(sc, node) {
-	const said = node.out.filter((p) => p.kind !== "exit").map((p) => Buffer.from(p.body, "latin1").toString("utf8")).join("\n")
 	const failed = sc.exit0 ? node.out.filter((p) => p.kind === "exit" && p.body !== "0").map((p) => `it does not reach what it is named for: ${p.name} is ${p.body}, 0 wanted`) : []
-	return [...failed, ...(sc.holds?.(node) ?? []), ...(sc.shows ?? []).filter((re) => !re.test(said)).map((re) => `it does not show what it is named for: ${re} is not in what Node printed`)]
+	const words = (body) => Buffer.from(body, "latin1").toString("utf8")
+	// what a run started behind a stand-in session said stands in its files, under `.h`
+	const held = sc.steps?.some((s) => s.runsTool) ? node.files.filter((f) => f.kind === "file" && /^\.h(-\d+)?\/(out|err)\d+$/.test(f.name))
+		.map((f) => ({ body: f.body.slice(f.body.indexOf("\n") + 1) })) : []
+	const said = [...node.out.filter((p) => p.kind !== "exit"), ...held].map((p) => words(p.body)).join("\n")
+	// `holds`: what a file Node left must say, for what no step's output can (a hook started by the scenario itself)
+	const files = typeof sc.holds === "function" ? sc.holds(node) : Object.entries(sc.holds ?? {}).flatMap(([file, re]) => {
+		const part = node.files.find((p) => p.name === file)
+		return part?.kind === "file" && re.test(words(part.body)) ? [] : [`it does not show what it is named for: ${re} is not in the file ${file} Node left`]
+	})
+	return [...failed, ...files, ...(sc.shows ?? []).filter((re) => !re.test(said)).map((re) => `it does not show what it is named for: ${re} is not in what Node printed`)]
 }
 
 // ── a `.git` above the throwaway root ──────────────────────────────────────────────────────────────────────────────
@@ -886,9 +984,19 @@ export function playControls(bin, tool) {
 			// both binaries are stood in for: the command line's, and the test build's, which answers a probe
 			const over = (name, real) => { const p = join(k.T, name); writeFileSync(p, `#!/bin/sh\nREAL='${real}'\n${c.body}\n`, { mode: 0o755 }); return p }
 			// `shows`: one more thing the scenario is said to be named for, to arm that assertion
-			const list = tool.scenarios.filter((s) => s.name === c.scenario).map((s) => c.shows ? { ...s, shows: [...(s.shows ?? []), c.shows] } : s).map((s) => c.exit0 ? { ...s, exit0: true } : s)
-				.map((s) => c.files ? { ...s, files: { ...s.files, ...c.files } } : s)
-			const rows = playScenarios(over("control", bin), tool, list, undefined, over("control-test", testBuild()), { minuteTurn: c.minuteTurn })
+			const list = tool.scenarios.filter((s) => s.name === c.scenario).map((s) => ({
+				...s,
+				...(c.shows ? { shows: [...(s.shows ?? []), c.shows] } : {}),
+				...(c.files ? { files: { ...s.files, ...c.files } } : {}),
+				...(c.exit0 ? { exit0: true } : {}),
+			}))
+			let rows
+			try {
+				rows = playScenarios(over("control", bin), tool, list, undefined, over("control-test", testBuild()), { minuteTurn: c.minuteTurn })
+			} catch (e) {
+				if (!c.files || !e.message.includes("of its files removes")) throw e
+				rows = [{ faults: [e.message] }]
+			}
 			const [row] = rows
 			return { ...c, ok: !!row?.faults.some((f) => c.red.test(f)) && (!c.minuteTurn || (rows.looked > 0 && !rows.replays && row.faults.every((f) => f.startsWith("file ")))), faults: row?.faults ?? [] }
 		})
@@ -942,15 +1050,19 @@ export function playCheck(bin, check) {
 }
 export function startChecks(bin, tool) {
 	return (tool.checks ?? []).map((check) => {
-		const one = (control) => {
+		const real = check.probe ? testBuild() : bin
+		const one = (body) => {
 			const k = kit()
-			let program = bin
-			if (control) { program = join(k.T, "control"); writeFileSync(program, `#!/bin/sh\nREAL='${bin}'\n${check.control}\n`, { mode: 0o755 }) }
+			let program = real
+			if (body !== undefined) { program = join(k.T, "control"); writeFileSync(program, `#!/bin/sh\nREAL=${quoted(real)}\n${body}\n`, { mode: 0o755 }) }
 			const read = check.start ? check.start(program, k) : () => check.play(program, k)
 			return () => { try { return read() } finally { k.close() } }
 		}
-		const real = one(false), control = one(true)
-		return () => ({ name: check.name, faults: real(), armed: control().length > 0 })
+		const run = one(), controls = [check.control].flat().map(one)
+		return () => {
+			const faults = run(), results = controls.map((read) => read())
+			return { name: check.name, faults, armed: results.length > 0 && results.every((r) => r.length > 0) }
+		}
 	})
 }
 
@@ -1022,7 +1134,8 @@ export const crate = (dir = CRATE) => Object.fromEntries(sourcesOf(dir).map((f) 
  *  string opens no comment and a quote inside a comment no string. */
 const code = (t) => t.replace(/\bb?r(#*)"[\s\S]*?"\1|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[^\n][^'\n]*|[^'\\\n])'|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
 	(m) => (m.startsWith("/") ? "" : m.startsWith("'") ? "' '" : '""') + "\n".repeat(m.split("\n").length - 1))
-const PANICS = /\.unwrap\(\)|\.expect\(|panic!|unreachable!|todo!|assert!\(|assert_eq!|[A-Za-z0-9_)\]?]\[|\.split_at\(|\.split_off\(/
+// `print!` and the three like it panic when their stream cannot be written: a full disk, a reader gone
+const PANICS = /\.unwrap\(\)|\.expect\(|panic!|\be?print(ln)?!|unreachable!|todo!|assert!\(|assert_eq!|[A-Za-z0-9_)\]?]\[|\.split_at\(|\.split_off\(|thread::spawn\(/
 /** What can fail or end the program besides: a line that holds one says why it cannot, `// no panic: <why>`. A division is
  *  let stand by a number written there and not zero; a clamp, a chunk or a step by numbers that cannot be wrong. */
 const ALSO = [
@@ -1031,6 +1144,8 @@ const ALSO = [
 	/[/%]=?(?!\s*=?\s*[1-9][0-9_]*(\.[0-9]+)?(e[0-9]+)?(_?[iuf](8|16|32|64|128|size))?(?![\w.]))/,
 	/\.(chunks|chunks_exact|chunks_mut|rchunks|windows|step_by)\((?!\s*[1-9][0-9_]*\s*\))/,
 ]
+/** `thread::spawn` panics where no thread can be made; `Builder::spawn` says so. */
+const SPAWNS = /thread::spawn\b/
 const badClamp = (line) => [...line.matchAll(/\.clamp\(([^()]*(?:\([^()]*\))?[^()]*)\)/g)].some(([, args]) => { const n = args.split(",").map((a) => Number(a.trim().replaceAll("_", ""))); return n.length !== 2 || !(n[0] <= n[1]) })
 export function sourceFaults(files) {
 	const rs = Object.entries(files).filter(([f]) => f.endsWith(".rs"))
@@ -1042,7 +1157,7 @@ export function sourceFaults(files) {
 		// `panic = "abort"` cannot be caught: nothing that can fail outside tests
 		...rs.filter(([f]) => f !== "src/tests.rs").flatMap(([f, t]) => { const raw = t.split("\n"); return code(t).split("\n").flatMap((l, i) => {
 			const line = l.replace(/debug_assert(_eq|_ne)?!/g, ""), excused = /\/\/ no panic: \S/.test(raw[i])
-			return PANICS.test(line) || (!excused && (ALSO.some((re) => re.test(line)) || badClamp(line))) ? [`what can panic in ${f}:${i + 1}: ${l.trim().slice(0, 80)}`] : []
+			return PANICS.test(line) || (!excused && (ALSO.some((re) => re.test(line)) || badClamp(line) || SPAWNS.test(line))) ? [`what can panic in ${f}:${i + 1}: ${l.trim().slice(0, 80)}`] : []
 		}) }),
 		...rs.flatMap(([f, t]) => ["unsafe", "extern"].filter((w) => new RegExp(`\\b${w}\\b`).test(code(t).replace(/forbid\(unsafe_code\)/g, ""))).map((w) => `${f} holds "${w}"`)),
 		...rs.filter(([, t]) => Buffer.byteLength(t) > 58_000).map(([f, t]) => `${f} is ${Buffer.byteLength(t)} B, over one Read (58 000 B)`),
@@ -1063,9 +1178,14 @@ export function sourceControls(files = crate()) {
 			["a division by a value", "fn f(a: u8, b: u8) -> u8 { a / b }"], ["a remainder by zero", "fn f(a: u8) -> u8 { a % 0 }"], ["a clamp the wrong way round", "fn f(a: u8) -> u8 { a.clamp(5, 1) }"],
 			["chunks of none", "fn f(a: &[u8]) { for _ in a.chunks(0) {} }"], ["a step of none", "fn f() { for _ in (0..9).step_by(0) {} }"], ["an abort", "fn f() { std::process::abort() }"],
 			["a panic behind a string that holds //", 'fn f(v: Option<u8>) -> u8 { let _ = "a//b"; v.unwrap() }'],
+			["a thread that cannot be refused", "fn f() { std::thread::spawn(|| {}); }"],
 		].map(([what, line]) => [what, plant("src/paths.rs", line), /what can panic in src\/paths\.rs/]),
+		["a thread made with no way to fail", plant("src/paths.rs", "fn f() { std::thread::spawn(|| {}); }"), /what can panic in src\/paths\.rs/],
+		...["println!", "eprintln!", "print!", "eprint!"].map((w) => [`a line by ${w}`, plant("src/paths.rs", `fn f() { ${w}("x") }`), /what can panic in src\/paths\.rs/]),
 		["a second package", sourceFaults({ ...files, "Cargo.lock": `${files["Cargo.lock"]}\n[[package]]\n` }), /2 packages/],
 	].map(([name, faults, red]) => ({ name, ok: faults.some((f) => red.test(f)) }))
+		// and what must stay green beside its red twin: a thread whose making can fail
+		.concat({ name: "a thread whose making can fail", green: true, ok: !plant("src/paths.rs", "fn f() { let _ = std::thread::Builder::new().spawn(|| {}); }").some((f) => /what can panic in src\/paths\.rs/.test(f)) })
 }
 
 
@@ -1141,7 +1261,7 @@ writeFileSync(process.env.NODE_V8_COVERAGE + "/extra.json", JSON.stringify({resu
 	]
 	const k = kit()
 	try {
-		const forbidden = ["args", "probe", "wrap", "bytes", "pipe", "unproven", "under", "person", "record", "do"]
+		const forbidden = ["args", "probe", "wrap", "bytes", "pipe", "unproven", "under", "person", "record", "kept", "runsTool", "do", "then", "gone", "of"]
 		const commands = ["node ../install.mjs --check", "cat R.md && node ../install.mjs", "cat R.md; node x", "cat $(node x)", "cat R.md\nnode x", "echo $@", "echo $*", "echo ${@}", "echo ${*}"]
 		for (const extra of [...forbidden.map((key) => ({ [key]: false })), ...commands.map((observe) => ({ observe }))]) {
 			let got = "accepted"
@@ -1306,7 +1426,8 @@ writeFileSync(process.env.NODE_V8_COVERAGE + "/extra.json", JSON.stringify({resu
 export function playMutants(mutants, tools) {
 	const k = kit()
 	try {
-		return mutants.map((m, i) => {
+		const previous = standinSaid
+		return mutants.map((m, i) => { try {
 			const dir = join(k.T, `mutant-${i}`)
 			cpSync(CRATE, dir, { recursive: true, filter: (p) => !p.startsWith(join(CRATE, "target")) })
 			const f = join(dir, m.file.replace(/^toolbox\//, "")), t = readFileSync(f, "utf8"), found = t.split(m.find).length - 1
@@ -1317,17 +1438,21 @@ export function playMutants(mutants, tools) {
 			if (!tool) return { ...m, no: `no tool '${m.tool}'` }
 			if (m.case === "panic") return { ...m, red: playPanic(tool, dir) }
 			const standin = m.case.startsWith("standin: ")
+			const own = m.case.startsWith("check: ") ? (tool.checks ?? []).filter((c) => c.name.includes(m.case.slice(7))) : []
 			// A tool whose terminal needs the test build must run the mutant there too, even for a check.
-			const probing = !standin && (tool.testOnly || probes(tool.scenarios.filter((s) => s.name.includes(m.case))))
+			const probing = !standin && (tool.testOnly || own.some((c) => c.probe) || probes(tool.scenarios.filter((s) => s.name.includes(m.case))))
 			const r = build(dir, "pipe", standin || probing ? { features: ["standin-host"] } : {})
 			if (r.status !== 0) return { ...m, no: `it does not build: ${String(r.stderr || r.error).split("\n").filter((l) => l.startsWith("error"))[0]}` }
 			const bin = join(k.T, `bin-${i}`, "toolbox") // reopen records the executable name in a timer
 			mkdirSync(dirname(bin))
 			copyFileSync(binaryIn(dir), bin); chmodSync(bin, 0o755)
 			rmSync(dir, { recursive: true, force: true })
+			// Even a broken --print must never send a test-only command to the intact binary.
+			useStandin(bin)
 			const rows = standin ? playStandin(bin, tool).filter((s) => s.name.includes(m.case.slice(9)))
-				: m.case.startsWith("check: ") ? (tool.checks ?? []).filter((c) => c.name.includes(m.case.slice(7))).map((c) => ({ name: c.name, faults: playCheck(bin, c) }))
-				: playScenarios(bin, tool, tool.scenarios.filter((s) => s.name.includes(m.case)), undefined, probing ? bin : testBuild())
+				// `check: ` opens a tool's own check, and a scenario's name too (usage): the checks first, else the scenarios
+				: own.length ? own.map((c) => ({ name: c.name, faults: playCheck(bin, c) }))
+				: playScenarios(bin, tool, tool.scenarios.filter((s) => s.name.includes(m.case)), undefined, bin)
 			// Only an explicitly expected hang can convict on a timeout. A later Node cut still invalidates the run.
 			const stopped = rows.find((row) => row.cut && !(m.hangs === true && row.cut.endsWith("on the program side")))
 			if (stopped) {
@@ -1335,13 +1460,14 @@ export function playMutants(mutants, tools) {
 				return { ...m, no: stopped.cut, world: rows.world }
 			}
 			rmSync(bin, { force: true })   // /tmp is memory
-			const own = rows.find((row) => row.tree?.length || row.mute?.length)
-			if (own) return { ...m, no: own.mute[0] ?? loadedWords(own.tree[0]) }   // every mutant would "redden" for that
+			const unproved = rows.find((row) => row.tree?.length || row.mute?.length)
+			if (unproved) return { ...m, no: unproved.mute[0] ?? loadedWords(unproved.tree[0]) }   // every mutant would "redden" for that
 			if (!rows.length) return { ...m, no: `no scenario of '${m.case}'` }
 			const red = rows.filter((row) => row.faults.length && !row.world).map((row) => `[${row.name}] ${row.faults[0]}`)
 			if (!red.length && rows.some((row) => row.world)) return { ...m, no: "the world has a .git above the root: not judged" }
 			return { ...m, red, world: rows.world }
-		})
+			// a step that gives up is not a red: it is said, and the next mutant is played
+		} catch (e) { return { ...m, no: `the judge stopped: ${e.message}` } } finally { useStandin(previous) } })
 	} finally { k.close() }
 }
 

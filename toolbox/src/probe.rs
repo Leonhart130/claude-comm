@@ -8,7 +8,7 @@ use crate::regex::Regex;
 use crate::registry::{self, number, object, Entry};
 use crate::text::{self, Js};
 use crate::{host, relay_due, rules, time, usage, Fail, Out};
-use std::io::Read;
+use std::io::BufRead;
 
 /// A key taken out of an argument.
 fn take(v: &mut Value, k: &str) -> Option<Value> {
@@ -45,7 +45,8 @@ fn registry_call(f: &str, mut args: Vec<Value>) -> Option<Result<Value, Fail>> {
         "sessionPid" => Value::Num(a.map_or_else(registry::own_session, |p| registry::session_pid(number(Some(p))))),
         "record" => registry::record(entry(first?)),
         "refresh" => return Some(registry::refresh(entry(first?))),
-        "lookup" => return Some(registry::lookup(number(a))),
+        // the value as it was given, for the type is part of the question
+        "lookup" => return Some(registry::lookup_value(a.unwrap_or(&Value::Null))),
         "entries" => return Some(registry::entries().map(|l| Value::Arr(json::Arr(l)))),
         "witnessStart" => {
             let pid = a.and_then(|o| o.at("pid")).map_or_else(registry::own_session, |p| number(Some(p)));
@@ -96,7 +97,7 @@ fn usage_call(f: &str, mut args: Vec<Value>) -> Option<Result<Value, Fail>> {
         "check" => {
             let o = first?;
             let bus = o.at("bus").and_then(Value::str);
-            return Some(usage::check(host::first(), &s_of(o.at("projectRoot")), &s_of(o.at("agentRoot")), bus.map(Vec::as_slice), now_of(o.at("now"))).map(string));
+            return Some(usage::check(host::first(), &s_of(o.at("projectRoot")), &s_of(o.at("agentRoot")), None, bus.map(Vec::as_slice), now_of(o.at("now"))).map(string));
         }
         "statusline" => {
             let raw = text::lossy(&s_of(first));
@@ -360,16 +361,46 @@ fn team_call(f: &str, args: Vec<Value>, held: &mut Vec<crate::team::Lock>) -> Op
     }))
 }
 
+/// The exports of the watch a boot reads: `takeLock`, `watchAlive`, `readWatch`, `watchLook`.
+fn watch_call(f: &str, args: Vec<Value>) -> Option<Result<Value, Fail>> {
+    use crate::watch::lock;
+    let mut args = args.into_iter();
+    let first = args.next().unwrap_or(Value::Null);
+    let text_of = |v: &Value| v.str().cloned().unwrap_or_default();
+    Some(Ok(match f {
+        "takeLock" => {
+            let agent = args.next();
+            let session = args.next();
+            let said = |pairs| Ok(object(pairs));
+            return Some(match lock::take_lock(&text_of(&first), agent.as_ref(), session) {
+                Ok(lock::Take::Ok(path)) => said(vec![("ok", Value::Bool(true)), ("path", Value::Str(path))]),
+                Ok(lock::Take::Held(other)) => said(vec![("held", other)]),
+                Ok(lock::Take::Error(e)) => said(vec![("error", object(e.code.as_deref().map(|c| ("code", word(c))).into_iter().collect()))]),
+                Err(e) => Err(e),
+            });
+        }
+        "watchAlive" => Value::Bool(lock::watch_alive(&first)),
+        "readWatch" => lock::read_watch(&text_of(&first), args.next().as_ref()),
+        "watchLook" => {
+            let cfg = Config::of(args.next().unwrap_or(Value::Null));
+            let tasks = args.next().is_some_and(|v| v.truthy());
+            return Some(lock::watch_look(&text_of(&first), &cfg, tasks).map(|v| v.unwrap_or(Value::Null)).map_err(Fail::new));
+        }
+        _ => return None,
+    }))
+}
+
 pub fn run(tool: &str, f: &str) -> i32 {
-    let mut input = Vec::new();
-    if std::io::stdin().read_to_end(&mut input).is_err() {
-        return 2;
-    }
+    // a line is answered as it comes: a caller may hold what a call took while another asks
     let mut out = Out::default();
     let mut code = 0;
     let mut held = Vec::new();
-    for line in input.split(|&b| b == b'\n').filter(|l| !l.is_empty()) {
-        let Some(Value::Arr(mut args)) = registry::parsed(line) else {
+    for line in std::io::stdin().lock().split(b'\n') {
+        let Ok(line) = line else { return 2 };
+        if line.is_empty() {
+            continue;
+        }
+        let Some(Value::Arr(mut args)) = registry::parsed(&line) else {
             out.error(&text::j("probe: a line is no JSON list"));
             code = 2;
             break;
@@ -383,6 +414,7 @@ pub fn run(tool: &str, f: &str) -> i32 {
             "config" => config_call(f, args),
             "relay-guard" => guard_call(f, args),
             "team" => team_call(f, args, &mut held),
+            "watch" => watch_call(f, args),
             "usage" => usage_call(f, args),
             "relay-due" => relay_due_call(f, args),
             "wake" => wake_call(f, args),
@@ -402,6 +434,7 @@ pub fn run(tool: &str, f: &str) -> i32 {
             Some(s) => out.line(&s),
             None => out.line(&json::stringify(&object(vec![("throws", word("Maximum call stack size exceeded"))]), 0).unwrap_or_default()),
         }
+        out.flush();
     }
     out.flush();
     code

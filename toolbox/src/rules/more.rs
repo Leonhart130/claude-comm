@@ -521,26 +521,30 @@ pub fn run(args: &[Js], out: &mut Out) -> i32 {
         out.line(&text::j(HELP));
         return 0;
     }
-    let mut die = |m: Js| {
+    fn die(out: &mut Out, m: Js) -> i32 {
         out.error(&cat!["config: ", m]);
         2
-    };
+    }
     let file = match args {
         [] => None,
         [flag, path] if text::eq(flag, "--file") => Some(path),
-        _ => return die(text::j("usage: node .comm/bin/config.mjs [--file <path>]")),
+        _ => return die(out, text::j("usage: node .comm/bin/config.mjs [--file <path>]")),
     };
     let loaded = match file {
-        Some(f) => config::load_file(&config::resolve(&[f])),
+        Some(f) => config::resolve(&[f]).and_then(|p| config::load_file(&p)),
         None => {
-            let Some(here) = config::cwd() else { return die(text::j("ENOENT: uv_cwd")) };
-            let Some(root) = config::find_root(&here) else { return die(cat!["no .comm/config.json at or above ", here]) };
+            // where Node dies on what nobody catches
+            let Some(here) = config::cwd() else {
+                out.error(&text::j(config::GONE));
+                return 1;
+            };
+            let Some(root) = config::find_root(&here) else { return die(out, cat!["no .comm/config.json at or above ", here]) };
             config::load(&root)
         }
     };
     let cfg = match loaded {
         Ok(cfg) => cfg,
-        Err(e) => return die(e.msg),
+        Err(e) => return die(out, e.msg),
     };
     let faults = all_faults(&cfg, None);
     for f in &faults {

@@ -350,7 +350,7 @@ fn git_notice(run: &mut Run) {
 fn folder_ids(entries: &[(Js, Js)], cfg: &Cfg, root: &[u16], agent_root: &[u16], folder: &str) -> Vec<Js> {
     entries
         .iter()
-        .filter(|(a, rel)| config::resolve(&[root, rel]) == agent_root && host::setup_of(registry::program_for(Some(&cfg.value), a)).folder() == folder)
+        .filter(|(a, rel)| config::placed(&[root, rel]) == agent_root && host::setup_of(registry::program_for(Some(&cfg.value), a)).folder() == folder)
         .map(|(a, _)| a.clone())
         .collect()
 }
@@ -512,7 +512,7 @@ pub fn install(kit: &Kit, run: &mut Run, cfg: &mut Cfg, comm_dir: &[u16], cfg_pa
     let mut left: Vec<Js> = Vec::new();
     let user_has_own = host::setup_of(None).user_status();
     for (id, rel) in &entries {
-        let agent_root = config::resolve(&[&run.root, rel]);
+        let agent_root = config::placed(&[&run.root, rel]);
         if !files::exists(&agent_root) {
             run.results.missing.push(cat![id, " \u{2192} ", agent_root]);
             continue;
@@ -534,7 +534,7 @@ pub fn install(kit: &Kit, run: &mut Run, cfg: &mut Cfg, comm_dir: &[u16], cfg_pa
             let shared = ids.len() > 1;
             let folder = entries.iter().find(|(a, _)| Some(a) == ids.first()).map(|(_, rel)| rel.clone()).unwrap_or_default();
             let folder = if folder.is_empty() { text::j(".") } else { folder };
-            let home = config::resolve(&[&run.file_root, &folder]);
+            let home = config::placed(&[&run.file_root, &folder]);
             let skill = setup.skill(&SkillAt {
                 ids: &ids,
                 leader: &leader,
@@ -762,7 +762,7 @@ pub fn install(kit: &Kit, run: &mut Run, cfg: &mut Cfg, comm_dir: &[u16], cfg_pa
     let mut unfed: Vec<Js> = Vec::new();
     for (id, rel) in &entries {
         let thresholds = usage::thresholds_for(usage_cfg, id);
-        let root = config::resolve(&[&run.root, rel]);
+        let root = config::placed(&[&run.root, rel]);
         if thresholds.iter().any(Option::is_some) && registry::program_for(Some(value), id) != Some(host::OTHER_PROGRAM) && files::exists(&root) && !reader.feeds(&root)? {
             unfed.push(cat!["'", id, "'"]);
         }

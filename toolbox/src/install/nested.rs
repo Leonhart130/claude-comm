@@ -51,7 +51,7 @@ fn bus_from(d: &[u16], stop: Option<&[u16]>) -> Option<Js> {
 fn under(real_root: &[u16], p: &Folder) -> Result<Js, Fail> {
     let dot = text::j(".");
     let folder: &[u16] = if p.truthy { p.path()? } else { &dot };
-    Ok(config::resolve(&[real_root, folder]))
+    Ok(config::placed(&[real_root, folder]))
 }
 
 /// Who a stub speaks for, by the bus's own rule: the longest folder first, an agent at the root owning the root alone.
@@ -73,7 +73,7 @@ pub fn find(run: &Run, cfg: &Cfg) -> Result<Vec<Found>, Fail> {
     let entries = cfg.entries()?;
     let mut out = Vec::new();
     for (id, rel) in &entries {
-        let agent_root = config::resolve(&[&run.root, rel.path()?]);
+        let agent_root = config::placed(&[&run.root, rel.path()?]);
         let setup = host::setup_of(registry::program_for(Some(&cfg.value), id));
         let folder = setup.folder();
         let Ok(there) = real(&agent_root) else { continue }; // no folder: section 2 says so
@@ -106,9 +106,9 @@ pub fn find(run: &Run, cfg: &Cfg) -> Result<Vec<Found>, Fail> {
                         let theirs = folder_of(&entries, who);
                         let theirs = match theirs {
                             Some(f) => under(real_root, f)?,
-                            None => config::resolve(&[real_root, &text::j(".")]),
+                            None => config::placed(&[real_root, &text::j(".")]),
                         };
-                        theirs != config::resolve(&[real_root, rel.path()?])
+                        theirs != config::placed(&[real_root, rel.path()?])
                     }
                 };
                 if other {

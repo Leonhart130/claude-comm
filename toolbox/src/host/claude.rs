@@ -393,7 +393,7 @@ impl Host for Claude {
         }
     }
     fn unfed(&self, agent_root: &[u16]) -> Js {
-        let file = paths::relative(&crate::config::resolve(&[agent_root]), &crate::config::resolve(&[&settings(agent_root, "settings.json")]));
+        let file = paths::relative(&crate::config::placed(&[agent_root]), &crate::config::placed(&[&settings(agent_root, "settings.json")]));
         cat!["no statusLine of the bus in ", file, " (or a person's own in settings.local.json hides it)"]
     }
     fn hold(&self, reason: &[u16]) -> Option<Js> {
@@ -512,4 +512,22 @@ impl Rung for Claude {
     fn keys(&self) -> &'static Keys {
         &KEYS
     }
+}
+
+// ── watch ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/// The `sessionId` of `<config>/sessions/<pid>.json`, believed only when its `procStart` is the start given.
+pub(super) fn running_id(pid: f64, start: Option<f64>) -> Option<Js> {
+    let var = |k: &str| std::env::var_os(k).map(|v| crate::files::name(&v));
+    let dir = match var("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()) {
+        Some(dir) => dir,
+        None => crate::paths::join(&[&var("HOME")?, &crate::text::j(".claude")]),
+    };
+    let file = crate::paths::join(&[&dir, &crate::text::j("sessions"), &cat![pid, ".json"]]);
+    let record = crate::json::parse(&crate::files::read(&file).ok()?)?;
+    let start = start.map_or_else(|| crate::text::j("null"), |s| cat![s]);
+    if crate::json::string_of(record.at("procStart"))? != start {
+        return None;
+    }
+    record.at("sessionId").and_then(crate::json::Value::str).cloned()
 }

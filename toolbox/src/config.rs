@@ -9,10 +9,24 @@ pub fn cwd() -> Option<Js> {
     std::env::current_dir().ok().map(|p| files::name(p.as_os_str()))
 }
 
-/// `path.resolve(p...)` from this process's folder.
-pub fn resolve(parts: &[&[u16]]) -> Js {
-    let here = cwd().unwrap_or_else(|| text::j("/"));
-    paths::resolve(&here, parts)
+/// What is true of every call that needs the folder when it was removed under the session: Node's own words. Never "no bus
+/// here", which followed would make a second one, and never "/" in the folder's place.
+pub const GONE: &str = "ENOENT: process.cwd failed with error no such file or directory, the current working directory was likely removed without changing the working directory, uv_cwd";
+
+/// `path.resolve(p...)` from this process's folder, which is asked only when no part is absolute, as Node does. Err(GONE)
+/// when it is asked and was removed.
+pub fn resolve(parts: &[&[u16]]) -> Result<Js, Fail> {
+    if parts.iter().any(|p| paths::is_absolute(p)) {
+        return Ok(paths::resolve(&[], parts));
+    }
+    let here = cwd().ok_or_else(|| Fail::said(GONE))?;
+    Ok(paths::resolve(&here, parts))
+}
+
+/// `resolve` for a caller with nothing to answer in its place: one of its parts is absolute, so nothing is asked of the
+/// folder. Where none is and the folder is gone, the parts stay relative, and what opens them fails: never from "/".
+pub fn placed(parts: &[&[u16]]) -> Js {
+    resolve(parts).unwrap_or_else(|_| paths::join(parts))
 }
 
 pub fn comm_path(root: &[u16], parts: &[&str]) -> Js {
@@ -24,7 +38,8 @@ pub fn comm_path(root: &[u16], parts: &[&str]) -> Js {
 
 /// Up from `start` to the folder holding `.comm/config.json`.
 pub fn find_root(start: &[u16]) -> Option<Js> {
-    let mut dir = resolve(&[start]);
+    // a caller whose folder may be gone has resolved `start` itself and said so
+    let mut dir = resolve(&[start]).ok()?;
     loop {
         if files::exists(&comm_path(&dir, &["config.json"])) {
             return Some(dir);
@@ -142,16 +157,16 @@ pub fn whoami(root: &[u16], cfg: &Config, cwd: &[u16], declared: Option<&[u16]>)
             return None;
         }
         let home = find_root(cwd)?;
-        return (resolve(&[&home]) == resolve(&[root])).then(|| d.to_vec());
+        return (resolve(&[&home]).ok()? == resolve(&[root]).ok()?).then(|| d.to_vec());
     }
-    let abs = resolve(&[cwd]);
-    let base = resolve(&[root]);
+    let abs = resolve(&[cwd]).ok()?;
+    let base = resolve(&[root]).ok()?;
     let mut entries: Vec<(&Js, Js)> = cfg
         .agents()
         .iter()
         .map(|(id, p)| {
             let p = p.str().filter(|p| !p.is_empty()).cloned().unwrap_or_else(|| text::j("."));
-            (id, resolve(&[&base, &p]))
+            (id, paths::resolve(&base, &[&p]))
         })
         .collect();
     // stable: two agents on one folder keep the file's order

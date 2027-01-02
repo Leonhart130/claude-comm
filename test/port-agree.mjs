@@ -40,7 +40,7 @@
 import { readFileSync, readdirSync, existsSync, realpathSync } from "node:fs"
 import { join } from "node:path"
 import { pathToFileURL, fileURLToPath } from "node:url"
-import { PKG, CRATE, binaryIn, printOf, build, playScenarios, judgeControls, proofControls, playCoverage, playControls, playWorld, saidWorld, startChecks, playPanic, coverOf, refusals, notRandom, playStandin, playMany, playMutants, sourceFaults, sourceControls, crate, unbuilt, probes } from "./port/core.mjs"
+import { PKG, CRATE, binaryIn, printOf, build, playScenarios, judgeControls, proofControls, playCoverage, playControls, playWorld, saidWorld, startChecks, playPanic, coverOf, refusals, notRandom, playStandin, playMany, playMutants, sourceFaults, sourceControls, crate, unbuilt, probes, useStandin } from "./port/core.mjs"
 import { held, Refused, oracleControls, gateFaults, judgeFiles } from "./port/oracle.mjs"
 
 /** Every file of test/port/ that exports `tool`, in the order of their names. */
@@ -72,6 +72,8 @@ if (isEntry) {
 		if ((written.length || lines.length) && code === 0) process.exitCode = 1
 		else if (node.purpose && code === 0) process.exitCode = 3
 	})
+	// Some controls capture the test build when their module loads.
+	if (opt("--standin")) useStandin(opt("--standin"))
 	const all = await toolsOf()
 	const named = opt("--tool"), tools = named === undefined ? all : all.filter((t) => t.word === named)
 	if (!tools.length) { console.log(`no tool '${named}' (known: ${all.map((t) => t.word).join(", ")})`); process.exit(2) }
@@ -114,8 +116,9 @@ if (isEntry) {
 	if (why) { console.log(why); process.exit(2) }
 	// the build with the stand-in host and the probe verb: probe steps and the stand-in scenarios play it
 	const standin = opt("--standin") ?? binaryIn(CRATE, "target/standin")
+	useStandin(standin)
 	const stale = opt("--standin") ? null : unbuilt(standin, `${printOf()}+standin`)
-	if (stale && tools.some((t) => t.standin || probes(t.scenarios) || t.mixed)) {
+	if (stale && tools.some((t) => t.standin || t.testOnly || t.checks?.some((c) => c.probe) || probes(t.scenarios) || t.mixed)) {
 		const r = build(CRATE, "pipe", { target: "target/standin", features: ["standin-host"] })
 		if (r.status !== 0) { console.log(`✗ the test build does not build:\n${r.stderr}`); process.exit(1) }
 	}
@@ -167,8 +170,9 @@ if (isEntry) {
 			if (!proof.length) console.log(`· no ${join("bin", tool.script)} in the tree: the proof of what Node loads is not armed for '${tool.word}'`)
 			for (const c of proof) c.ok ? console.log(`✓ control: ${c.name}`) : fail(`✗ control: ${c.name} - not seen (${c.got})`)
 		}
-		const odd = rows.ids.length ? notRandom(rows.ids) : null
-		odd ? fail(`✗ ids: ${odd}`) : console.log(`✓ ids: ${rows.ids.length} ids of both sides end as random ones do`)
+		// `fewIds`: a tool that sends a letter now and then; its ids are only held apart within a run
+		const odd = rows.ids.length && !tool.fewIds ? notRandom(rows.ids) : null
+		if (!tool.fewIds) odd ? fail(`✗ ids: ${odd}`) : console.log(`✓ ids: ${rows.ids.length} ids of both sides end as random ones do`)
 		const t = refusals(tool, cover)
 		cover.close()
 		if (t.total) {
@@ -189,7 +193,7 @@ if (isEntry) {
 		faults += src.length
 		faults += lines.length
 		for (const c of await oracleControls()) c.ok ? console.log(`✓ oracle: ${c.name}`) : fail(`✗ oracle: ${c.name} - not so: ${c.got}`)
-		for (const c of sourceControls()) { if (!c.ok) faults++; console.log(`${c.ok ? "✓" : "✗"} control: ${c.name} planted in the source is red`) }
+		for (const c of sourceControls()) { if (!c.ok) faults++; console.log(`${c.ok ? "✓" : "✗"} control: ${c.name} planted in the source is ${c.green ? "not " : ""}red`) }
 		if (existsSync(standin)) for (const tool of tools) for (const r of playStandin(standin, tool)) { if (r.faults.length) faults++; console.log(`${r.faults.length ? "✗" : "✓"} stand-in host: ${r.name} (${r.observed} observations)${r.faults.length ? `\n    ${r.faults.join("\n    ")}` : ""}`) }
 	}
 	process.exit(faults ? 1 : played ? 0 : 2)

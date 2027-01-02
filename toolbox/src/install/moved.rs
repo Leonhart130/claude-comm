@@ -68,7 +68,7 @@ pub fn leave(run: &mut Run, cfg: &Cfg, entries: &[(Js, Js)], id: &[u16], agent_r
     done.push(there.clone());
     let wanted: Vec<&str> = entries
         .iter()
-        .filter(|(_, rel)| real(&config::resolve(&[&run.root, rel])).is_ok_and(|r| r == there))
+        .filter(|(_, rel)| real(&config::placed(&[&run.root, rel])).is_ok_and(|r| r == there))
         .map(|(a, _)| host::setup_of(registry::program_for(Some(&cfg.value), a)).folder())
         .collect();
     for setup in host::setups().into_iter().filter(|s| !wanted.contains(&s.folder())) {

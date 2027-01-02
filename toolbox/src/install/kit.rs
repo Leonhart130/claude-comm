@@ -7,9 +7,9 @@ use crate::hash::sha256_hex;
 use crate::text::{self, Js};
 use super::{real, shq};
 use crate::{config, files, host, paths, Fail};
-use std::io::Read;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use crate::procs::{self, Limits};
+use std::process::Command;
+use std::time::Duration;
 
 /// The sha256 of the install.mjs the long texts were cut from (toolbox/install-texts.mjs writes it, and the judge holds it).
 const BUILT_FROM: &str = include_str!("texts/install-sha256.txt");
@@ -175,36 +175,12 @@ struct Asked {
     late: bool,
 }
 
-/// `spawnSync(p, ["--print"], { encoding: "utf8", timeout, killSignal: "SIGKILL" })`. Until P4's `procs::spawn_sync` is
-/// shared.
+/// `spawnSync(p, ["--print"], { encoding: "utf8", timeout, killSignal: "SIGKILL" })`.
 fn asked_print(p: &[u16], limit: Duration) -> Asked {
-    let none = Asked { said: None, late: false };
-    let Ok(mut child) = Command::new(files::os(p)).arg("--print").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else { return none };
-    let until = Instant::now() + limit;
-    let (to, from) = std::sync::mpsc::channel::<Vec<u8>>();
-    if let Some(mut pipe) = child.stdout.take() {
-        std::thread::spawn(move || {
-            let mut all = Vec::new();
-            let _ = (&mut pipe).take(1 << 20).read_to_end(&mut all);
-            let _ = to.send(all);
-        });
-    }
-    // until the pipe closes: a process it left behind can hold it
-    let out = from.recv_timeout(until.saturating_duration_since(Instant::now())).ok();
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return match out {
-                Some(out) => Asked { said: status.success().then_some(out), late: false },
-                None => Asked { said: None, late: true },
-            },
-            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(2)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Asked { said: None, late: true };
-            }
-        }
-    }
+    let mut command = Command::new(files::os(p));
+    command.arg("--print");
+    let ran = procs::spawn_sync(command, Limits { time: limit, kill: true, read: true });
+    Asked { said: (ran.status == Some(0)).then_some(ran.stdout), late: ran.error == Some("ETIMEDOUT") }
 }
 
 impl Kit {
@@ -213,7 +189,8 @@ impl Kit {
     pub fn find() -> Result<Kit, Js> {
         if let Some(bin) = std::env::var_os("TOOLBOX_BIN").filter(|v| !v.is_empty()) {
             let bin = files::name(&bin);
-            return Kit::at(&paths::dirname(&config::resolve(&[&bin])), &cat!["the folder above TOOLBOX_BIN=", bin]);
+            let path = config::resolve(&[&bin]).map_err(|e| e.msg)?;
+            return Kit::at(&paths::dirname(&path), &cat!["the folder above TOOLBOX_BIN=", bin]);
         }
         let none = || text::j(concat!("\u{2717} ", toolbox_name!(), ": no folder holding bin/ and install.mjs beside this program, and TOOLBOX_BIN is not set"));
         let exe = std::env::current_exe().map_err(|_| none())?;

@@ -2,9 +2,11 @@
  * Claude Toolbox PORT JUDGE, the scenarios of `toolbox registry` against bin/session-registry.mjs: the listing by its
  * command line, and every export by a probe step. A session above is always a stand-in (`under`), or none (`pid` given).
  */
-import { writeFileSync, mkdirSync, utimesSync, chmodSync, symlinkSync } from "node:fs"
+import { writeFileSync, mkdirSync, utimesSync, chmodSync, symlinkSync, readFileSync, readdirSync } from "node:fs"
 import { join, dirname } from "node:path"
-import { S, any, random } from "./core.mjs"
+import { spawnSync } from "node:child_process"
+import { S, PKG, any, random, clip, makeProject, removeAll } from "./core.mjs"
+import { held } from "./oracle.mjs"
 
 const DIRS = ".run/claude-comm/sessions"
 const write = (D, rel, v) => { const p = join(D, rel); mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, typeof v === "string" ? v : JSON.stringify(v)) }
@@ -20,6 +22,21 @@ const session = (more = {}) => ({ in: ".", ...more })
 const sessions = (n) => Array.from({ length: n }, () => session())
 const list = [[]]
 const probe = (fn, lines, more = {}) => ({ probe: fn, lines, ...more })
+
+// an `at` that cannot be turned into a text throws where two entries are compared; alone, nothing is compared
+const UNSAID = [["an object", { toString: 1 }], ["in a list", [{ toString: null }]]].flatMap(([what, at]) => [
+	S(`two entries, an at that cannot be compared, ${what}`, { sessions: sessions(2), steps: [entry(0, { at }), entry(1), [], probe("entries", list)], shows: [/Cannot convert object to primitive value/] }),
+	S(`one entry, an at that cannot be compared, ${what}`, { sessions: sessions(1), steps: [entry(0, { at }), probe("entries", list)] }),
+])
+
+// what relay-due holds a step told against (the same throw of JavaScript, by its two hooks): an object with no `toString`
+// of its own is a NaN and holds the turn, one that has it makes Node say nothing and leave the file
+const FILLED = JSON.stringify({ type: "assistant", message: { usage: { input_tokens: 200_000 } } }) + "\n"
+const ASK = { root: "$D", cfg: { agents: { app: "app" }, relay: { "*": { at: 100_000 } } }, agent: "app", relayBin: "/x/relay.mjs", payload: { transcript_path: "t.jsonl" }, now: 0 }
+const TOLD = [["a step with its own toString", { step: { toString: 0 } }], ["a step in a list", { step: [{ toString: 1 }] }], ["a notice with its own toString", { notice: { toString: 1 } }],
+	["a step that is an empty object", { step: {} }], ["a step with its own valueOf", { step: { valueOf: 0 }, notice: { valueOf: 0 } }]]
+const HELD = TOLD.flatMap(([what, told]) => ["due", "notice"].map((fn) =>
+	S(`a step told, ${fn}, ${what}`, { files: { "t.jsonl": FILLED, ".comm/relay/app.due.json": JSON.stringify({ transcript: "t.jsonl", ...told }) }, steps: [{ ...probe(fn, [[ASK]]), of: "relay-due" }] })))
 
 // ── programFor ───────────────────────────────────────────────────────────────────────────────────────────────────────
 const AGENT_NAMES = ["a", "b", "*", "constructor", "__proto__", "toString", "7", "length"]
@@ -85,13 +102,15 @@ const witness = (lines, more = {}) => probe("witnessStart", lines.map((l) => [l]
 const other = { pid: "$P0", procStart: "$T0", sessionId: "s1", cwd: "$D" }
 
 const SCENARIOS = [
+	...UNSAID,
+	...HELD,
 	S("no registry folder", { steps: [[], ["--help"], ["anything", "x"], probe("entries", list), probe("registryDir", list), probe("bootId", list)] }),
 	S("a released build takes the word probe for any other", { steps: [{ args: ["probe", "programFor"], stdin: '[null,"a"]\n' }] }),
 	S("one live entry", { sessions: sessions(1), steps: [entry(0), [], probe("lookup", [["$P0"]]), probe("entries", list)] }),
 	S("fields missing or falsy", { sessions: sessions(4), steps: [entry(0, { source: null, agent: "" }), entry(1, { source: undefined, agent: undefined, at: undefined }), entry(2, { source: 5, agent: ["a", "b"], at: 7 }), entry(3, { source: {}, agent: true, at: null }), []] }),
 	S("a transcript that is no text kills the listing", { sessions: sessions(2), steps: [entry(0, { at: "2" }), entry(1, { transcript: 7, at: "1" }), []] }),
 	S("entries that are no session", { sessions: sessions(2), steps: [entry(0), ...STALE, [], probe("entries", list)] }),
-	S("a file filed under a name with leading zeros", { sessions: sessions(1), steps: [entry(0), entry(0, {}, "0$.json"), entry(0, {}, "00$.json"), []] }),
+	S("a file filed under a name with leading zeros", { sessions: sessions(1), steps: [entry(0), entry(0, { transcript: "/t/one-zero.jsonl" }, "0$.json"), entry(0, { transcript: "/t/two-zeros.jsonl" }, "00$.json"), []] }),
 	S("the same millisecond, and others", { ordered: true, sessions: sessions(5), steps: [entry(0), entry(1, { at: "2026-05-28T10:00:00.001Z" }), entry(2), entry(3, { at: "2026-05-28T09:00:00.000Z" }), entry(4), [], probe("entries", list)] }),
 	S("at of every kind", { ordered: true, sessions: sessions(AT_VALUES.length), steps: [...AT_VALUES.map((at, i) => entry(i, { at })), [], probe("entries", list)] }),
 	many("thirty entries with ties", 30, (i) => `2026-05-28T10:00:0${(i * 7) % 4}.000Z`),
@@ -114,7 +133,9 @@ const SCENARIOS = [
 	S("lookup, a pid that is not running", { steps: [{ do: (D, { boot }) => write(D, `${DIRS}/999999999.json`, { pid: 999999999, boot, start: 5, transcript: "t" }) }, probe("lookup", [[999999999]]), probe("entries", list), []] }),
 	S("record, the entry is a folder", { sessions: sessions(1), steps: [{ do: (D, { pids }) => mkdirSync(join(D, DIRS, `${pids[0]}.json`, "in"), { recursive: true }) }, probe("record", [[give()]]), []] }),
 	S("record under another umask", { umask: 0o077, sessions: sessions(1), env: { CLAUDE_COMM_RUNTIME: "$D/.run/deep/er" }, steps: [probe("record", [[give()]])] }),
-	S("lookup, every way to miss", { sessions: sessions(1), steps: [probe("lookup", [[0], [999999999], ["$P0"]]), ...LOOKUPS.flatMap((more) => [entry(0, more), probe("lookup", [["$P0"]])]), file(`${DIRS}/1.json`, "[1]"), file(`${DIRS}/2.json`, "5"), file(`${DIRS}/3.json`, "\"x\""), file(`${DIRS}/4.json`, "0"), file(`${DIRS}/5.json`, "{\"pid\":\"5\"}"), probe("lookup", [[1], [2], [3], [4], [5]])] }),
+	S("lookup, every way to miss", { sessions: sessions(1), steps: [probe("lookup", [[0], [999999999], ["$P0"]]), ...LOOKUPS.flatMap((more) => [entry(0, more), probe("lookup", [["$P0"]])]), file(`${DIRS}/1.json`, "[1]"), file(`${DIRS}/2.json`, "5"), file(`${DIRS}/3.json`, "\"x\""), file(`${DIRS}/4.json`, "0"), file(`${DIRS}/5.json`, "{\"pid\":\"5\"}"), probe("lookup", [[1], [2], [3], [4], [5]]),
+		// the value as it is given: a text reads the entry of that name and is not the number written in it
+		file(`${DIRS}/42.json`, { pid: 42, transcript: "/t/42" }), probe("lookup", [["42"], [42], ["43"], [[42]], [true], [""], ["$P0 "]])] }),
 	S("refresh", { sessions: sessions(1), steps: [probe("refresh", [[give()]]), probe("refresh", [[give()]]), probe("refresh", [[give({ agent: "web" })]]), probe("refresh", [[give({ transcript: "/t/other" })]]), probe("refresh", [[give({ transcript: "" })]]), probe("refresh", [[{ transcript: "t" }]]), probe("refresh", [[give({ transcript: ["a"] })]]), probe("refresh", [[give({ transcript: ["a"] })]]), probe("lookup", [["$P0"]])] }),
 	// witness: a session above (under), in the project or not
 	S("witness, the session above runs elsewhere", { steps: [witness([ME, { sid: "s1", root: "$D/app" }, { sid: "s1", root: "$D/ap" }, { sid: "s1" }, { sid: "s1", root: "" }], { under: 1 }), witness([{ sid: "s1", root: "$D/app" }], { under: 1, in: "app" })] }),
@@ -159,4 +180,41 @@ function mixed(rnd) {
 // an entry is written as `<pid>.json.tmp-<its writer's pid>`, and Node's writer and the program are two processes
 const smooth = (t) => t.replace(/(\.json\.tmp-)\d{4,}/g, "$1<writer>")
 
-export const tool = { word: "registry", script: "session-registry.mjs", reads: () => true, smooth, coverControl: "witness, its own file torn", scenarios: SCENARIOS, controls: CONTROLS, mixed }
+// ── a boot id that cannot be read ────────────────────────────────────────────────────────────────────────────────────
+/** One open of the boot id, the `n`th of a process, fails with EIO; each call on both sides, what it said and what it left.
+ *  The first failing is the proof that the fault is reached; the second failing changes nothing where it is read once. */
+const BOOT_ONCE = {
+	name: "a boot id that cannot be read, the first time or the second",
+	probe: true,
+	play(bin, k) {
+		const { T, D, H } = k, faults = []
+		const boot = readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim()
+		const stat = readFileSync(`/proc/${process.pid}/stat`, "utf8"), start = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19])
+		const node = (script, fn) => [process.execPath, join(PKG, "test", "port", "probe.mjs"), join(held().bin, script), fn]
+		const lock = join(D, ".comm", "launch.lock"), holder = JSON.stringify({ pid: process.pid, start, boot, take: "t" })
+		const calls = [
+			["record", "session-registry.mjs", "registry", [{ pid: process.pid, transcript: "/t/new.jsonl", agent: "app", source: "startup" }]],
+			["takeLock", "team.mjs", "team", [lock, { waitMs: 60 }]],
+		]
+		for (const when of [1, 2]) for (const [fn, script, word, args] of calls) {
+			const [theirs, ours] = [node(script, fn), [bin, word, "probe", fn]].map((cmd) => {
+				removeAll(D); makeProject(D, {})
+				if (fn === "takeLock") writeFileSync(lock, holder)
+				const r = spawnSync("/usr/bin/strace", ["-f", "-qq", "-o", join(T, "trace"), "-P", "/proc/sys/kernel/random/boot_id", "-e", "trace=openat", "-e", `inject=openat:error=EIO:when=${when}`, ...cmd],
+					{ cwd: D, input: JSON.stringify(args) + "\n", env: { PATH: "/usr/bin:/bin", HOME: H, TZ: "UTC", CLAUDE_COMM_RUNTIME: join(D, ".run") }, encoding: "utf8", timeout: 15_000 })
+				let left = 0
+				try { left = readdirSync(join(D, ".run", "claude-comm", "sessions")).length } catch {}
+				let held = ""
+				try { held = readFileSync(lock, "utf8") === holder ? "the holder's" : "taken" } catch {}
+				return `${String(r.stdout).trim()} | ${left} entries | lock ${held} | exit ${r.status}`
+			})
+			if (theirs !== ours) faults.push(`${fn}, open ${when} fails: Node ${clip(theirs)} / the program ${clip(ours)}`)
+			const wanted = { "record 1": /"ok":false.*0 entries/, "record 2": /"ok":true.*1 entries/, "takeLock 2": /"ok":false.*the holder's/ }[`${fn} ${when}`]
+			if (wanted && !wanted.test(theirs)) faults.push(`${fn}, open ${when} fails: Node itself gave ${clip(theirs)}`)
+		}
+		return faults
+	},
+	control: '"$REAL" "$@" | sed "s/true/false/"',
+}
+
+export const tool = { word: "registry", script: "session-registry.mjs", reads: () => true, smooth, coverControl: "witness, its own file torn", checks: [BOOT_ONCE], scenarios: SCENARIOS, controls: CONTROLS, mixed }

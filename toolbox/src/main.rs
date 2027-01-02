@@ -38,6 +38,7 @@ fn main() {
         "install" => {
             std::process::exit(toolbox::install::run(args.get(1..).unwrap_or_default(), &mut out));
         }
+        "claim" => toolbox::claim::run(args.get(1..).unwrap_or_default(), &mut out),
         "config" => toolbox::rules::run(args.get(1..).unwrap_or_default(), &mut out),
         "hook" => {
             // as above; a hook says what it says as it goes, and ends here
@@ -65,8 +66,13 @@ fn main() {
         "team" => toolbox::team::run(args.get(1..).unwrap_or_default(), &mut out),
         "wake" => toolbox::wake::run(args.get(1..).unwrap_or_default(), &mut out),
         "reopen" => toolbox::reopen::run(args.get(1..).unwrap_or_default(), &mut out),
+        "watch" => {
+            // what nobody caught: Node's watch would end with 1
+            std::panic::set_hook(Box::new(|_| std::process::exit(1)));
+            toolbox::watch::run(args.get(1..).unwrap_or_default(), &mut out)
+        }
         _ => {
-            out.error(&text::j("usage: toolbox comm <verb> [arguments] | toolbox hook <event> <stub> | toolbox usage [--json] | toolbox relay-due <agent> <transcript> | toolbox config [--file <path>] | toolbox registry | toolbox relay-guard [--agent <name>] | toolbox install [<root>] [--check | --add-agent <name>[=<dir>] | --release <label>] | toolbox team [--board | --withdraw <agent>] | toolbox context [--sessions | --hook | --transcript <path> | --pid <pid>] | toolbox cd-guard | toolbox leak-check <mode> | toolbox wake [--root <dir>] [--agent <name>] [--dry-run] [--json] | toolbox reopen <agent> [--root <dir>] | toolbox --print"));
+            out.error(&text::j("usage: toolbox comm <verb> [arguments] | toolbox hook <event> <stub> | toolbox claim take|list|release ... | toolbox usage [--json] | toolbox relay-due <agent> <transcript> | toolbox config [--file <path>] | toolbox registry | toolbox relay-guard [--agent <name>] | toolbox install [<root>] [--check | --add-agent <name>[=<dir>] | --release <label>] | toolbox team [--board | --withdraw <agent>] | toolbox context [--sessions | --hook | --transcript <path> | --pid <pid>] | toolbox cd-guard | toolbox leak-check <mode> | toolbox wake [--root <dir>] [--agent <name>] [--dry-run] [--json] | toolbox reopen <agent> [--root <dir>] | toolbox watch [--every <s>] | toolbox --print"));
             2
         }
     };

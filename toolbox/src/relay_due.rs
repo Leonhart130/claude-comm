@@ -58,7 +58,7 @@ pub fn agent_of(root: &[u16], cfg: Option<&Value>, agent_root: &[u16]) -> Result
     let mut here = Vec::new();
     for a in js::entries(agents) {
         let Some(folder) = a.text else { return Err(Fail::said("The \"paths[1]\" argument must be of type string")) };
-        if config::resolve(&[root, &folder]) == agent_root {
+        if config::resolve(&[root, &folder])? == agent_root {
             here.push(a.key);
         }
     }
@@ -68,11 +68,11 @@ pub fn agent_of(root: &[u16], cfg: Option<&Value>, agent_root: &[u16]) -> Result
         return Ok(here.pop());
     }
     if !declared.is_empty() && js::has_own(agents, &declared) {
-        let mut d = config::resolve(&[agent_root]);
+        let mut d = config::resolve(&[agent_root])?;
         while !files::exists(&config::comm_path(&d, &["config.json"])) && paths::dirname(&d) != d {
             d = paths::dirname(&d);
         }
-        if d == config::resolve(&[root]) {
+        if d == config::resolve(&[root])? {
             return Ok(Some(declared));
         }
     }
@@ -200,7 +200,7 @@ pub fn due(ask: &Ask) -> Result<Value, Fail> {
     };
     if let Some(told) = &r.told {
         let step = told.at("step");
-        if number(step) >= r.step {
+        if js::number_or_thrown(step)? >= r.step {
             return Ok(held(cat!["already held at ", k(number(step)), " for this session; next at ", k(r.step + STEP)]));
         }
     }
@@ -224,8 +224,8 @@ pub fn notice(ask: &Ask) -> Result<Value, Fail> {
         Err(why) => return Ok(quiet(why)),
     };
     if let Some(told) = &r.told {
-        let or_0 = |key: &str| if json::truthy(told.at(key)) { number(told.at(key)) } else { 0.0 };
-        let (step, notice) = (or_0("step"), or_0("notice"));
+        let or_0 = |key: &str| if json::truthy(told.at(key)) { js::number_or_thrown(told.at(key)) } else { Ok(0.0) };
+        let (step, notice) = (or_0("step")?, or_0("notice")?);
         // `Math.max` of a NaN is NaN
         let most = if step.is_nan() || notice.is_nan() { f64::NAN } else { step.max(notice) };
         if most >= r.step {
@@ -276,7 +276,7 @@ pub fn run(args: &[Js], out: &mut Out) -> i32 {
         Ok(both) => both,
         // Node dies with its stack
         Err(e) => {
-            out.error(&e.msg);
+            out.error(&js::uncaught(&e.msg));
             return 1;
         }
     };

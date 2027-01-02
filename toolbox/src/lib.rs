@@ -12,6 +12,7 @@ pub mod install;
 pub mod config;
 pub mod js;
 pub mod files;
+pub mod claim;
 pub mod guard;
 pub mod hash;
 pub mod json;
@@ -42,6 +43,7 @@ pub mod hook;
 mod start;
 pub mod relay_due;
 pub mod usage;
+pub mod watch;
 
 /// The judge's way into what no command line reaches. Never in a released build.
 #[cfg(feature = "standin-host")]
@@ -72,6 +74,14 @@ impl Fail {
     }
     pub fn coded(msg: Js, code: &str) -> Fail {
         Fail { msg, code: Some(code.to_string()) }
+    }
+    /// The line said where Node dies on what nobody catches: a value no text can be made of is a TypeError there.
+    pub fn uncaught(self) -> Js {
+        if text::eq(&self.msg, "Cannot convert object to primitive value") {
+            cat!["TypeError: ", self.msg]
+        } else {
+            self.msg
+        }
     }
 }
 
@@ -167,4 +177,12 @@ fn say(to: &mut dyn Write, bytes: &[u8], patience: Duration) -> Result<(), usize
         }
     }
     Ok(())
+}
+
+// ── watch ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/// One line on stderr, at once. One that cannot be written (a full disk, a reader gone) is lost and nothing else:
+/// `eprintln!` panics there, and a panic ends the program with what it had to say unsaid.
+pub fn complain(line: &str) {
+    let _ = writeln!(std::io::stderr(), "{line}");
 }
