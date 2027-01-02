@@ -30,11 +30,13 @@ pub struct Present {
     pub declared: Option<Js>,
     pub agent: Option<Js>,
     pub bare: bool,
+    pub level0: bool,
 }
 
 /// A session in an agent's folder that declared itself off the bus: what it declared.
 #[derive(Debug)]
 pub struct Off {
+    pub level0: bool,
     pub declared: Js,
 }
 
@@ -120,16 +122,16 @@ pub fn live_agents(root: &[u16], cfg: &Config) -> Result<Live, Fail> {
             let (pid, mute, started) = (*pid, *mute, *started);
             let named = if mute { None } else { config::whoami(root, cfg, folder, declared.as_deref()) };
             // a session of another program than the agent's is not that agent: it is nobody, here as on the command line
-            let other = named.as_ref().is_some_and(|w| names.as_ref().is_some_and(|n| !n.contains(&caller::runs(cfg, w))));
+            let other = cfg.at(host::declared::CONFIG_KEY).is_some() && named.as_ref().is_some_and(|w| names.as_ref().is_some_and(|n| !n.contains(&caller::runs(cfg, w))));
             let who = if other { None } else { named };
             if config::find_root(folder).is_some_and(|home| config::resolve(&[&home]) == here) {
-                out.tree.push(Present { id: id.clone(), pid, cwd: folder.clone(), declared: declared.clone(), agent: who.clone(), bare: mute });
+                out.tree.push(Present { id: id.clone(), pid, cwd: folder.clone(), declared: declared.clone(), agent: who.clone(), bare: mute, level0: entry.is_some() });
             }
             let Some(who) = who.filter(|w| !w.is_empty()) else {
                 if let (Some(declared), false, false) = (declared, mute, other) {
                     if let Some(in_dir) = config::whoami(root, cfg, folder, None).filter(|w| !w.is_empty()) {
                         takes(&in_dir, "offBus[inDir]")?;
-                        out.off_bus.push(in_dir, Off { declared: declared.clone() });
+                        out.off_bus.push(in_dir, Off { declared: declared.clone(), level0: entry.is_some() });
                     }
                 }
                 continue;

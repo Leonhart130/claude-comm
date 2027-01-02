@@ -111,7 +111,7 @@ const WORDS: Words = Words {
 };
 
 impl Host for Declared {
-    /// F1: one process, one session.
+    /// F1: a matching process is evidence of presence. A helper can match too.
     fn sessions(&self) -> Vec<Found> {
         let Some(process) = &self.process else { return Vec::new() };
         procs::matching(|line| argv0_name(line) == *process)

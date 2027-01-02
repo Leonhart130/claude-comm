@@ -148,10 +148,12 @@ pub fn render(out: &mut Out, root: &[u16], cfg: &Config, me: Option<&[u16]>, res
             }
         }
         let many = match (l, off) {
+            (Some(l), _) if l.len() > 1 && level0 => cat!["  ", l.len(), " processes"],
             (Some(l), _) if l.len() > 1 => cat!["  ⚠ ", l.len(), " SESSIONS SHARE THIS INBOX"],
             (None, Some(off)) => {
                 let said: Vec<Js> = names.iter().map(|n| (*n).clone()).collect();
-                cat!["  ⚠ ", off.len(), " session(s) here declared OFF-BUS (", AGENT_VAR, "=", text::join(&said, ", "), ")"]
+                let unit = match (off.iter().any(|s| s.level0), off.len()) { (true, 1) => " process", (true, _) => " processes", _ => " session(s)" };
+                cat!["  ⚠ ", off.len(), unit, " here declared OFF-BUS (", AGENT_VAR, "=", text::join(&said, ", "), ")"]
             }
             _ => Js::new(),
         };
@@ -161,7 +163,7 @@ pub fn render(out: &mut Out, root: &[u16], cfg: &Config, me: Option<&[u16]>, res
             (None, code) => cat!["⚠ inbox unreadable (", code.flatten().unwrap_or_else(|| "undefined".into()), ")"],
         };
         let link = c.link.map_or_else(Js::new, |l| cat!["  ⚠ ", l]);
-        let dot = if l.is_some() { "●" } else { "○" };
+        let dot = if l.is_some() { "●" } else if hidden { "?" } else { "○" };
         out.line(&cat!["  ", dot, " ", text::pad_end(id, 18), " ", text::pad_end(&state, 39), " ", waiting, link, many]);
     }
     // who receives mail is not who holds this directory
@@ -178,12 +180,13 @@ pub fn render(out: &mut Out, root: &[u16], cfg: &Config, me: Option<&[u16]>, res
                 out.line(&cat!["  ○ ", text::pad_end(&tag, 18), " ", text::pad_end(&pid, 40), s.cwd]);
             }
         } else {
-            out.line(&cat!["\n  ⚠ ", others.len(), " other live session(s) in this tree receive no mail — but they are"]);
+            let unit = match (others.iter().any(|s| s.level0), others.len()) { (true, 1) => "process", (true, _) => "processes", _ => "session(s)" };
+            out.line(&cat!["\n  ⚠ ", others.len(), " other live ", unit, " in this tree receive no mail — but they are"]);
             out.line(&text::j("    WRITING somewhere in it. Run 'who --all' to see where."));
         }
     }
     // the condition that loses mail in silence
-    let shared: Vec<Js> = live.running.iter().filter(|(_, v)| v.len() > 1).map(|(id, v)| cat!["'", id, "' has ", v.len(), " live sessions"]).collect();
+    let shared: Vec<Js> = live.running.iter().filter(|(_, v)| v.len() > 1 && !v.iter().any(|s| s.level0)).map(|(id, v)| cat!["'", id, "' has ", v.len(), " live sessions"]).collect();
     if !shared.is_empty() {
         out.line(&cat!["\n  ⚠ ", text::join(&shared, "; "), "."]);
         out.line(&text::j("    Mail is drained by whichever ends a turn FIRST — the others never see it,"));
@@ -201,7 +204,7 @@ pub fn render(out: &mut Out, root: &[u16], cfg: &Config, me: Option<&[u16]>, res
         out.line(&cat!["      then start it there — it keeps its own inbox and can still write to '", leader, "'."]);
         out.line(&text::j("    Or declare identity per session, which is the only way when the directory is shared:"));
         // the command of the program whose sessions share an inbox
-        let command = live.running.iter().find(|(_, v)| v.len() > 1).and_then(|(_, v)| v.first()).map_or_else(|| text::j(host::words().command), |s| s.command.clone());
+        let command = live.running.iter().find(|(_, v)| v.len() > 1 && !v.iter().any(|s| s.level0)).and_then(|(_, v)| v.first()).map_or_else(|| text::j(host::words().command), |s| s.command.clone());
         out.line(&cat!["      ", AGENT_VAR, "=", text::pad_end(&leader, pad), " ", command, "   # the one that should get the mail"]);
         out.line(&cat!["      ", AGENT_VAR, "=", text::pad_end(&text::j("none"), pad), " ", command, "   # off the bus: receives nothing AND cannot send"]);
     }
@@ -210,9 +213,11 @@ pub fn render(out: &mut Out, root: &[u16], cfg: &Config, me: Option<&[u16]>, res
     if n > 0 {
         out.line(&cat!["\n  ⚠ ", n, " corrupt message file(s) in .comm/corrupt/"]);
     }
-    out.line(&text::j("\n  ● running   ○ not running (mail waits for it)"));
     if hidden {
+        out.line(&text::j("\n  ● running   ? visibility limited (mail waits in the inbox)"));
         out.line(&text::j("  ⚠ this command runs in a sandbox that hides other processes: who is running cannot be said from here. A message sent now waits in its inbox."));
+    } else {
+        out.line(&text::j("\n  ● running   ○ not running (mail waits for it)"));
     }
     Ok(())
 }

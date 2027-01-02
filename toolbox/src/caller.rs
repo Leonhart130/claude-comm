@@ -78,7 +78,15 @@ pub fn blind() -> bool {
 
 /// `agent` is level 0, whose commands run in its program's sandbox, and this one cannot see who runs.
 pub fn hidden(cfg: &Config, agent: Option<&[u16]>) -> bool {
-    agent.is_some_and(|a| level0(cfg, a).is_some()) && blind()
+    let foreign = match agent {
+        Some(a) => level0(cfg, a).is_some(),
+        None => {
+            // A rejected caller may still be looking out of the same sandbox.
+            let programs = declared_in(cfg);
+            !programs.is_empty() && caller(&programs).is_some_and(|p| !p.host)
+        }
+    };
+    foreign && blind()
 }
 
 pub fn declared_in(cfg: &Config) -> Vec<Declared> {
@@ -94,10 +102,12 @@ pub fn runs(cfg: &Config, agent: &[u16]) -> Js {
 /// `runs`, of the whole file's value.
 pub fn runs_in(cfg: &Value, agent: &[u16]) -> Js {
     let said = cfg.at("program").and_then(Value::obj).and_then(|p| p.get(agent).or_else(|| p.at("*"))).and_then(Value::str);
-    let known = |s: &Js| {
-        host::PROGRAMS.iter().any(|p| text::eq(s, p)) || declared::KNOWN.iter().any(|(_, n)| text::eq(s, n)) || declared::all_of(cfg).iter().any(|d| d.name == *s)
-    };
-    said.filter(|s| known(s)).cloned().unwrap_or_else(|| text::j(host::DEFAULT_PROGRAM))
+    said.filter(|s| configured(cfg, s)).cloned().unwrap_or_else(|| text::j(host::DEFAULT_PROGRAM))
+}
+
+/// Recognizing an ancestor by process name does not make it a valid config entry.
+pub fn configured(cfg: &Value, name: &[u16]) -> bool {
+    host::PROGRAMS.iter().any(|p| text::eq(name, p)) || declared::all_of(cfg).iter().any(|d| d.name.as_slice() == name)
 }
 
 /// The declared program `agent` runs: it is at level 0.

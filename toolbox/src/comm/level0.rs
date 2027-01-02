@@ -66,10 +66,11 @@ pub(super) fn writable(here: &super::Here, verb: &str) -> Result<(), Fail> {
     let (root, cfg) = (&here.root, &here.cfg);
     let Some(program) = here.me.as_deref().and_then(|m| caller::level0(cfg, m)) else { return Ok(()) };
     let folder = config::comm_path(root, &[]);
-    let probe = config::comm_path(root, &[".write-check"]);
-    let Err(e) = files::write(&probe, &[]) else {
-        let _ = files::remove(&probe);
-        return Ok(());
+    // Dismissal can ignore a failed move. Check the mount without ever opening an existing file for writing.
+    let leaf = cat![".write-check-", std::process::id(), "-", super::random_hex()];
+    let probe = crate::paths::join(&[&folder, &leaf]);
+    let Err(e) = files::create_new(&probe) else {
+        return files::remove(&probe);
     };
     let (done, kept) = if verb == "send" { ("sent", "") } else { ("dismissed", ", and the mail stays pending") };
     Err(Fail::new(cat![

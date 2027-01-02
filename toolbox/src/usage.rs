@@ -544,7 +544,25 @@ pub fn run(args: &[Js], out: &mut Out) -> i32 {
     }
 }
 
+fn requested_level0() -> Option<Js> {
+    let cwd = config::cwd()?;
+    let cfg = config::load(&config::find_root(&cwd)?).ok()?;
+    let programs = crate::caller::declared_in(&cfg);
+    if programs.is_empty() {
+        return None;
+    }
+    let calling = crate::caller::caller(&programs)?;
+    programs.into_iter().find(|d| calling.names.contains(&d.name)).map(|d| d.name)
+}
+
 fn said_of_reading(json_wanted: bool, out: &mut Out) -> Result<i32, Fail> {
+    if let Some(program) = requested_level0() {
+        out.error(&cat!["usage: the machine reading is for ", host::DEFAULT_PROGRAM, ". ", config::name_said(&program), " is level 0: its plan usage is unknown."]);
+        if json_wanted {
+            out.line(&text::j("null"));
+        }
+        return Ok(1);
+    }
     let r = read();
     if json_wanted {
         let said = match &r {

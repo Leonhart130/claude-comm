@@ -107,8 +107,8 @@ export const record = (more) => (H, pid, tick) => put(H, `.claude/sessions/${pid
 export const busy = record({ status: "busy" }), idle = record({}), waiting = record({ status: "waiting", waitingFor: "permission prompt" })
 /** `loose`: a stand-in with no session above it at all - the judge itself may run under a real one. Its shell ends first,
  *  so the system adopts it; it ends by itself after a minute if the judge is cut. */
-function looseSession(D, cwd, env) {
-	const shell = join(dirname(D), "claude")
+function looseSession(D, cwd, env, loose) {
+	const shell = join(dirname(D), loose === "gemini" ? "gemini" : "claude")
 	if (!existsSync(shell)) symlinkSync("/bin/sh", shell)
 	const pid = Number(spawnSync("/bin/sh", ["-c", '"$0" -c "sleep 60; :" claude </dev/null >/dev/null 2>&1 & echo $!', shell], { cwd, env, encoding: "utf8" }).stdout)
 	if (!pid) throw new Error("a stand-in session did not start")
@@ -121,7 +121,7 @@ export function startSessions(D, H, list = [], env) {
 		const e = { ...env, ...(s.env ?? {}) }
 		for (const [k, v] of Object.entries(e)) if (v === null) delete e[k]; else e[k] = v.replaceAll("$H", H).replaceAll("$D", D)
 		if (s.loose) {
-			const child = looseSession(D, join(D, s.in ?? "."), e)
+			const child = looseSession(D, join(D, s.in ?? "."), e, s.loose)
 			s.record?.(H, child.pid, tickOf(child.pid))
 			return child
 		}
@@ -171,23 +171,23 @@ function wrapped(k, s, argv) {
 	// it are hidden from it); "read-only" also keeps it from writing the bus's folder
 	const ro = s.sandbox === "read-only" ? ["--ro-bind", join(k.D, ".comm"), join(k.D, ".comm")] : []
 	if (s.sandbox) argv = ["/usr/bin/bwrap", "--dev-bind", "/", "/", "--unshare-pid", "--proc", "/proc", "--die-with-parent", ...ro, ...argv]
-	const outer = (all) => s.person ? ["/bin/sh", ["-c", PERSON, join(k.T, "status"), ...all]] : [all[0], all.slice(1)]
+	const outer = (all) => s.person ? ["/bin/sh", ["-c", PERSON, join(k.scratch ?? k.T, "status"), ...all]] : [all[0], all.slice(1)]
 	// `chain`: stand-ins named as agent programs, the outermost first
 	if (s.chain) {
 		let all = argv
 		for (const name of [...s.chain].reverse()) {
-			const shell = join(k.T, name)
+			const shell = join(k.scratch ?? k.T, name)
 			if (!existsSync(shell)) symlinkSync("/bin/sh", shell)
-			all = [shell, "-c", UNDER, name, join(k.T, "under"), "", ...all]
+			all = [shell, "-c", UNDER, name, join(k.scratch ?? k.T, "under"), "", ...all]
 		}
 		return outer(all)
 	}
 	if (!s.under) return outer(argv)
-	const shell = join(k.T, "claude")
+	const shell = join(k.scratch ?? k.T, "claude")
 	if (!existsSync(shell)) symlinkSync("/bin/sh", shell)
 	const rest = s.record ? JSON.stringify({ sessionId: "s", status: "idle", statusUpdatedAt: Date.now() - 300_000, ...s.record }).slice(1) : ""
 	let all = argv
-	for (let i = 0; i < Number(s.under); i++) all = [shell, "-c", UNDER, "claude", join(k.T, "under"), rest, ...all]
+	for (let i = 0; i < Number(s.under); i++) all = [shell, "-c", UNDER, "claude", join(k.scratch ?? k.T, "under"), rest, ...all]
 	return outer(all)
 }
 
@@ -274,19 +274,19 @@ export function play(k, sc, side) {
 				// a folder whose name is not UTF-8 cannot be a `cwd` string: a shell goes into it
 				r = spawnSync("/bin/sh", ["-c", 'd=$(printf "$0"); mkdir -p "$d" && cd "$d" && exec "$@"', s.bytes, program, ...rest], opts)
 			} else if (s.pipe || s.wrap) {
-				const file = join(k.T, "status")
+				const file = join(k.scratch ?? k.T, "status")
 				rmSync(file, { force: true })
 				r = spawnSync("/bin/sh", ["-c", s.wrap ?? '{ "$@"; echo $? > "$0"; } | head -c 1', file, program, ...rest], opts)
 				if (existsSync(file)) status = readFileSync(file, "utf8").trim()
 			} else {
 				const [wrapper, words] = wrapped(k, s, [program, ...rest])
-				rmSync(join(k.T, "status"), { force: true })
+				rmSync(join(k.scratch ?? k.T, "status"), { force: true })
 				r = spawnSync(wrapper, words, opts)
-				if (s.person) status = readFileSync(join(k.T, "status"), "utf8").trim()
+				if (s.person) status = readFileSync(join(k.scratch ?? k.T, "status"), "utf8").trim()
 				if (s.person && status === "97") throw new Error("a step for a person ran under a session")
-				if (existsSync(join(k.T, "under"))) {
-					under = readFileSync(join(k.T, "under"), "utf8").trim().split("\n").map((line) => line.split(" "))
-					rmSync(join(k.T, "under"))
+				if (existsSync(join(k.scratch ?? k.T, "under"))) {
+					under = readFileSync(join(k.scratch ?? k.T, "under"), "utf8").trim().split("\n").map((line) => line.split(" "))
+					rmSync(join(k.scratch ?? k.T, "under"))
 				}
 			}
 			status ??= String(r.status ?? r.signal ?? r.error?.code)
@@ -294,11 +294,13 @@ export function play(k, sc, side) {
 			if (by.node) [stdout, stderr] = [stdout, stderr].map((v) => { const said = ownWords(v); return sc.theirs ? sc.theirs(said, D) : said })
 			return { args, status, stdout, stderr, under }
 		}
+		side.ready?.()
 		const out = [], twin = []
 		for (const [i, step] of (sc.steps ?? []).entries()) {
 			const s = Array.isArray(step) ? { args: step } : step
 			if (s.do) { s.do(D, { H, pids, ticks, boot, here, line: (args) => side.line ? side.line(args) : [...side.cmd, ...args], env: { ...env, ...side.env } }); continue }
-			const r = run(side, s)
+			const began = Date.now(), r = run(side, s)
+			side.after?.(s, r, began, Date.now())
 			for (const [pid, tick] of r.under) { pids.push(Number(pid)); ticks.push(tick) }
 			const label = `step ${i + 1} (${s.probe ? `probe ${s.probe}` : r.args.join(" ").slice(0, 60)})`
 			out.push({ name: `${label} exit`, kind: "exit", body: r.status })
@@ -686,7 +688,29 @@ export function playMany(bin, tool, n, seed) {
 // [{ name, tool, file, find, replace, case }]: `tool` "comm" when none; `file` from the repo's root (toolbox/src/...), `find`
 // there exactly once, `case` a part of the name of a scenario that must redden (or "standin: <part>", "check: <part>" for one
 // of the tool's checks, "panic" for the planted panic, "source" for the source's gates).
-export function playMutants(mutants, tools, owns = []) {
+// A broken witness (including a stale board date) cannot convict a mutant.
+export function intact(mutants, tools, owns, bin, standin) {
+	const failures = []
+	for (const kind of owns) {
+		const prefix = `${kind.word}: `
+		const wanted = mutants.filter((m) => m.case.startsWith(prefix))
+		if (!wanted.length) continue
+		const rows = kind.play(bin, "", false, standin)
+		for (const m of wanted) if (!rows.some((r) => r.name.includes(m.case.slice(prefix.length)))) failures.push("missing " + m.case)
+		for (const row of rows) if (row.faults.length) failures.push(`${row.name}: ${row.faults[0]}`)
+	}
+	for (const m of mutants.filter((m) => m.case.startsWith("check: "))) {
+		const tool = tools.find((t) => t.word === (m.tool ?? "comm"))
+		for (const c of (tool?.checks ?? []).filter((c) => c.name.includes(m.case.slice(7)))) failures.push(...playCheck(bin, c))
+	}
+	return failures
+}
+
+export function playMutants(mutants, tools, owns = [], original = binaryIn(), standinBin = testBuild()) {
+	if (owns.some((o) => mutants.some((m) => m.case.startsWith(o.word + ": ")))) {
+		const faults = intact(mutants, tools, owns, original, standinBin)
+		if (faults.length) return mutants.map((m) => ({ ...m, no: "intact witness failed: " + faults[0] }))
+	}
 	const k = kit()
 	try {
 		return mutants.map((m, i) => {
@@ -699,12 +723,13 @@ export function playMutants(mutants, tools, owns = []) {
 			// "level0: <part>": a kind with expected outputs of its own, and no Node side
 			const kind = owns.find((o) => m.case.startsWith(`${o.word}: `))
 			if (kind) {
-				const r = build(dir, "pipe")
+				const only = m.case.slice(kind.word.length + 2)
+				const r = build(dir, "pipe", kind.needsProbe?.(only) ? { features: ["standin-host"] } : {})
 				if (r.status !== 0) return { ...m, no: `it does not build: ${String(r.stderr || r.error).split("\n").filter((l) => l.startsWith("error"))[0]}` }
 				const bin = join(k.T, `bin-${i}`)
 				copyFileSync(binaryIn(dir), bin); chmodSync(bin, 0o755)
 				rmSync(dir, { recursive: true, force: true })
-				const rows = kind.play(bin, m.case.slice(kind.word.length + 2))
+				const rows = kind.play(bin, only, false, bin)
 				rmSync(bin, { force: true })
 				if (!rows.length) return { ...m, no: `no case of '${m.case}'` }
 				return { ...m, red: rows.filter((row) => row.faults.length).map((row) => `[${row.name}] ${row.faults[0]}`) }

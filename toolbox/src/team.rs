@@ -373,7 +373,12 @@ pub fn caps_check(cfg: &Config, state: &Value) -> Result<Caps, Fail> {
         let (most, said) = read(v)?;
         line.push(cat!["working ", working.len(), "/", said]);
         if working.len() as f64 >= most {
-            over.push(cat![working.len(), " sessions are working (", names(&working), ") and the cap is ", said]);
+            if working.iter().any(|(a, _)| caller::level0(cfg, a).is_some()) {
+                let phrase = if working.len() == 1 { " process counts" } else { " processes count" };
+                over.push(cat![working.len(), phrase, " towards working (", names(&working), ") and the cap is ", said]);
+            } else {
+                over.push(cat![working.len(), " sessions are working (", names(&working), ") and the cap is ", said]);
+            }
         }
     }
     if let Some(v) = cap("windows") {
@@ -526,6 +531,9 @@ fn state_word(state: Option<&Value>, a: &[u16], declared: &[Declared], hidden: b
             } else {
                 t.status.filter(|s| !s.is_empty()).map_or_else(|| text::j("turn ?"), |s| cat![s, " (its runtime's word)"])
             }
+        }
+        several if state.at("agents").and_then(Value::obj).and_then(|o| o.get(a)).is_some_and(|v| v.at("level").is_some()) => {
+            cat![several.len(), " processes · ", host::declared::CANNOT_SAY]
         }
         several => cat![several.len(), " sessions"],
     }

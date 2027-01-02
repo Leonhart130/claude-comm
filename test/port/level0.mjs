@@ -5,16 +5,16 @@
  * and differs.
  *
  *   node test/port-agree.mjs --tool level0 [--only <text>]
- *   node test/port-agree.mjs --tool level0 --pin [--only <text>]    writes level0.expected.json: read its diff before keeping it
+ *   node test/port-agree.mjs --tool level0 --pin --only <exact reviewed title>    inspect the diff before keeping it
  *
  * The program alone runs, in the throwaway project, under stand-ins: a shell whose argv[0] is the name of an agent program
  * is that program to whoever walks its parents. No agent program is ever started.
  */
-import { existsSync, readFileSync, writeFileSync, mkdtempSync, realpathSync } from "node:fs"
+import { readdirSync, existsSync, readFileSync, writeFileSync, mkdtempSync, realpathSync } from "node:fs"
 import { join, dirname } from "node:path"
 import { tmpdir } from "node:os"
 import { fileURLToPath } from "node:url"
-import { play, normalized, removeAll, clip, PKG, msg, mail, busy } from "./core.mjs"
+import { play, normalized, snapshot, testBuild, removeAll, clip, PKG, msg, mail, busy } from "./core.mjs"
 
 const EXPECTED = join(dirname(fileURLToPath(import.meta.url)), "level0.expected.json")
 
@@ -44,21 +44,52 @@ const SBOX = { ...CFG, programs: { codex: entry("codex", "AGENTS.md") }, program
 const boxed = (sandbox, ...args) => ({ ...by("codex").in("gem", ...args), sandbox, env: { CODEX_THREAD_ID: "t" } })
 const DOES = (sandbox) => [
 	["comm", "whoami"], ["comm", "inbox"], SEND("leader"), ["comm", "dismiss", "--id", "2026-05-28T10-00-00-000Z-abc123"], ["comm", "sent"], ["comm", "log"], ["comm", "who"], ["comm", "who", "--json"],
-	["config"], ["team", "--board"], ["team", "--withdraw", "app"],
+	["config"], ["team", "--board"], ["team", "--withdraw", "app"], ["team", "--board"],
 ].map((args) => boxed(sandbox, ...args))
 
 const NO_STATE = /IDLE|"state": ?"idle"|· working|turn boundary/
 
+const readWho = (folder) => ({ ...boxed(true, "comm", "who", "--json"), in: folder })
+const CAP = { ...CFG, caps: { working: 1 } }
+const cap = (pids) => ({ probe: "capsCheck", lines: [[CAP, { agents: { gem: { pids } } }]] })
 const CASES = [
+	K("sandbox: nobody sees no host pids", {
+		config: SBOX, steps: [readWho("app")], shows: [/"you":null,"hidden":true/],
+		control: { moved: "the caller is in its own folder", steps: [readWho("gem")], shows: [/"you":"gem","hidden":true/] },
+	}),
+	K("sandbox: assignment alone and a full declaration", {
+		config: { ...PLAIN, program: SBOX.program }, steps: [readWho("gem")], shows: [/"you":"gem"/], never: [/"level"/, /"hidden"/],
+		control: { moved: "the process is declared", config: { ...PLAIN, program: SBOX.program, programs: SBOX.programs }, shows: [/"hidden":true/, /"level":0/] },
+	}),
+	K("config: recognizing an ancestor does not declare it", {
+		config: { ...PLAIN, program: CFG.program }, steps: [person("config"), by("gemini").in("gem", "comm", "whoami")],
+		shows: [/"program" "gem" is "gemini"/, /which runs claude: it is nobody/],
+		control: { moved: "the entry is present", config: CFG, shows: [/no fault/, /^gem$/m] },
+	}),
+	K("two processes do not prove two sessions", {
+		config: SBOX, sessions: [{ in: "gem", argv0: "codex" }, { in: "gem", argv0: "codex", argv: ["queue"] }],
+		ordered: true, steps: [person("comm", "who")], shows: [/2 processes/], never: [/session/i],
+		control: { moved: "no helper", sessions: [{ in: "gem", argv0: "codex" }], shows: [/running \(pid <P0>\)/], never: [/2 processes/] },
+	}),
+	K("usage: the machine reading belongs to the first host", {
+		files: { ".run/claude-comm/usage.json": { v: 1, at: 123 } }, steps: [by("gemini").in("gem", "usage", "--json")],
+		shows: [/^null$/m, /machine reading is for claude/, /gemini is level 0/],
+		control: { moved: "a person asks", steps: [{ ...person("usage", "--json"), in: "gem" }], shows: [/^{"v":1,"at":123}$/m], never: [/level 0/] },
+	}),
+	K("level 0: the working cap sees the unknown process", {
+		config: CAP, sessions: [{ ...GEM, loose: "gemini" }], steps: [cap(["$P0"])],
+		shows: [/"over":\["1 process counts towards working \(gem\) and the cap is 1"\]/, /working 1\/1/],
+		control: { moved: "the census is empty", sessions: [], steps: [cap([])], shows: [/"over":\[\]/, /working 0\/1/] },
+	}),
 	// ── a sandbox that hides processes, and one that also shuts the bus's folder ───────────────────────────────────
 	K("sandbox: the bus read-only", {
-		config: SBOX, files: { ...FOR_GEM, "gem/AGENTS.md": "read your inbox\n" }, sessions: [{ in: ".", record: busy }], steps: DOES("read-only"),
+		config: SBOX, board: true, files: { ".comm/.write-check": "old\n", ...FOR_GEM, "gem/AGENTS.md": "read your inbox\n" }, sessions: [{ in: ".", record: busy }], steps: DOES("read-only"),
 		shows: [/^gem$/m, /nothing was sent: \.comm\/ cannot be written from here \(EROFS\)/, /nothing was dismissed, and the mail stays pending/, /start it with --add-dir \$D\/\.comm/,
 			/leader +cannot say from this sandbox/, /"hidden": ?true/, /app · cannot say from this sandbox/, /runs in a sandbox that hides its own session/, /\.comm\/inbox\/gem\/m\.json \(file\)/],
 		never: [/✓ dismissed/, /✓ gem →/, /leader +not running/, /gem +not running/, /this is no session/],
 		control: { moved: "the bus's folder can be written", steps: DOES(true), shows: [/✓ gem → leader/, /✓ dismissed 1 message/, /'leader': whether it is running cannot be told from this sandbox/, /whether 'leader' is running cannot be told/, /"to_state": ?"unknown"/], never: [/cannot be written/, /NOT running/] },
 	}),
-	K("sandbox: who runs cannot be said, not even of nobody", {
+	K("sandbox: who runs cannot be said by the sender", {
 		config: SBOX, files: { "gem/AGENTS.md": "read your inbox\n" }, steps: [boxed(true, ...SEND("app")), boxed(true, "comm", "who")],
 		shows: [/'app': whether it is running cannot be told from this sandbox/, /app +cannot say from this sandbox/, /who is running cannot be said from here/],
 		never: [/NOT running/, /app +not running/],
@@ -256,7 +287,7 @@ const CASES = [
 		shows: [/LEAD/],
 		control: { moved: "a codex is above", steps: [by("codex").in("gem", "team")], shows: [/nobody on this bus/], never: [/LEAD/] },
 	}),
-	K("level 0: the board and the caps count it as unknown, never idle", {
+	K("level 0: the board counts it as unknown, never idle", {
 		config: { ...CFG, teams: { app: ["gem"] }, caps: { working: 1 } }, sessions: [GEM], steps: [person("team", "--board")],
 		shows: [/gem · cannot say \(level 0\)/], never: [/gem · idle/i],
 		control: { moved: "its process is not seen", sessions: [{ in: "gem", argv0: "/opt/x/other" }], never: [/cannot say/] },
@@ -305,17 +336,71 @@ const CASES = [
 
 // ── playing ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 const KEPT = /^(\.comm\/(inbox|delivered|asked)\/.*|\.comm\/log\.jsonl|\.run\/.*)$/
-/** What a case leaves, as lines: each step's exit, stdout and stderr, then the bus's own files. */
-function said(bin, k, sc) {
-	const side = { cmd: [bin], env: { TOOLBOX_BIN: join(PKG, "bin") }, port: true, line: (args) => [bin, ...args] }
-	const run = play(k, sc, side)
-	// an age is counted from a fixed stamp: it moves with the day
-	const smooth = (t) => t.replaceAll(bin, "<BIN>").replaceAll(k.D, "$D").replaceAll(k.H, "$H").replace(/written (?:just now|\d+ (?:s|min|h|d) ago)/g, "written <AGO>")
-		// said when a folder above the scratch one holds a `.git` git cannot read: the machine's doing, not the case's
-		.replace(/(?:\\n|\n)+claude-comm: git could not be asked[^\n]*?the question is unanswered\./g, "")
-	return normalized(run, smooth).filter((p) => p.kind === "exit" || p.kind === "stdout" || p.kind === "stderr" || KEPT.test(p.name))
-		.map((p) => `${p.name}${p.kind === "file" ? " (file)" : ""}: ${Buffer.from(p.body, "latin1").toString("utf8")}`)
+// Only normalize the exact line for the message written by this step, in the test's UTC zone.
+const minute = (iso) => iso.slice(5, 16).replace("T", " ")
+function current(iso, begin, end) {
+	const t = Date.parse(iso)
+	return t >= begin && t <= end && new Date(t).toISOString() === iso
 }
+function doneLine(body, m, begin, end) {
+	if (!m || m.from !== "gem" || m.to !== "leader" || m.kind !== "done" || m.refPath !== "gem/R.md" || !current(m.ts, begin, end)) return body
+	const line = "   done " + minute(m.ts) + " → leader: gem/R.md"
+	return body.split("\n").map((s) => s === line ? "   done <SENT> → leader: gem/R.md" : s).join("\n")
+}
+function boardCheck(D) {
+	let message, since
+	return (s, r, begin, end) => {
+		if (s.args?.join(" ") === SEND("leader").join(" ") && r.status === "0") {
+			const dir = join(D, ".comm/inbox/leader"), names = readdirSync(dir)
+			if (names.length === 1) message = [JSON.parse(readFileSync(join(dir, names[0]), "utf8")), begin, end]
+		}
+		if (s.args?.join(" ") !== "team --board") return
+		const path = join(D, ".comm/board/gem")
+		let body = Buffer.from(r.stdout, "latin1").toString("utf8")
+		if (since) body = body.replace("board for 'gem' - since your last look, " + minute(since) + "\n", "board for 'gem' - since your last look, <LOOK>\n")
+		else if (message) body = doneLine(body, ...message)
+		r.stdout = Buffer.from(body).toString("latin1")
+		if (existsSync(path)) {
+			since = readFileSync(path, "utf8")
+			if (!current(since, begin, end)) throw new Error("board receipt outside its step")
+		}
+	}
+}
+
+// Keep the old pins for mail, plus every other change in the project and beside it.
+function effects(before, after) {
+	const old = new Map(before.map((p) => [p.name, p]))
+	const out = [], label = (p) => p.name.startsWith("p/") ? p.name.slice(2) : "~/" + p.name
+	for (const p of after) {
+		const prev = old.get(p.name), name = label(p)
+		old.delete(p.name)
+		if (!KEPT.test(name) && (prev?.kind !== p.kind || prev.body !== p.body)) out.push({ ...p, name })
+	}
+	for (const p of old.values()) out.push({ name: label(p), kind: "removed", body: "" })
+	return out
+}
+function said(bin, sc, probe) {
+	const base = realpathSync(mkdtempSync(join(tmpdir(), "comm-level0-")))
+	try {
+		const T = mkdtempSync(join(base, "case-")), scratch = mkdtempSync(join(base, "tools-"))
+		const k = { T, scratch, D: join(T, "p"), H: join(T, "home") }
+		let before
+		const side = { cmd: [bin], env: { TOOLBOX_BIN: join(PKG, "bin") }, port: true, line: (args) => [bin, ...args],
+			probe: [probe, "team", "probe"], ready: () => { before = snapshot(T) }, after: sc.board ? boardCheck(k.D) : undefined }
+		const run = play(k, sc, side)
+		const delta = effects(before, snapshot(T))
+		const smooth = (t) => t.replaceAll(bin, "<BIN>").replaceAll(k.D, "$D").replaceAll(k.H, "$H").replace(/written (?:just now|\d+ (?:s|min|h|d) ago)/g, "written <AGO>")
+			.replace(/(?:\\n|\n)+claude-comm: git could not be asked[^\n]*?the question is unanswered\./g, "")
+		const mail = run.files.filter((p) => KEPT.test(p.name))
+		const files = [...mail, ...delta.filter((p) => !p.name.startsWith("~/"))]
+		const lines = normalized({ ...run, files }, smooth)
+		const extra = lines.splice(run.out.length + mail.length)
+		extra.push(...delta.filter((p) => p.name.startsWith("~/")))
+		const words = (p) => p.name + (p.kind === "file" ? " (file)" : "") + ": " + Buffer.from(p.body, "latin1").toString("utf8")
+		return [...lines.map(words), ...extra.map((p) => JSON.stringify([p.kind, p.name, p.body]))]
+	} finally { removeAll(base) }
+}
+const withoutLabels = (lines) => lines.map((l) => l.replace(/^step \d+ \(.*?\) (exit|stdout|stderr): /, "$1: "))
 const holds = (lines, sc) => {
 	// of a step, what it said alone (its name holds the command's words); of a file, its name too
 	const text = lines.map((l) => l.startsWith("step ") ? l.slice(l.indexOf(": ") + 2) : l).join("\n")
@@ -324,26 +409,25 @@ const holds = (lines, sc) => {
 const first = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return i === a.length && i === b.length ? null : `line ${i + 1}: expected ${clip(b[i] ?? "(nothing)")}, got ${clip(a[i] ?? "(nothing)")}` }
 
 /** [{ name, faults }] of the cases whose name holds `only`. `pin`: what is said is written as what is expected. */
-function playCases(bin, only = "", pin = false) {
-	const T = realpathSync(mkdtempSync(join(tmpdir(), "comm-level0-"))), k = { T, D: join(T, "p"), H: join(T, "home") }
-	const expected = existsSync(EXPECTED) ? JSON.parse(readFileSync(EXPECTED, "utf8")) : {}
-	try {
-		const rows = CASES.filter((c) => c.name.includes(only)).map((c) => {
-			const { control, ...main } = c, moved = { ...main, shows: [], never: [], ...control, files: { ...main.files, ...control.files } }
-			const got = { main: said(bin, k, main), control: said(bin, k, moved) }
-			const faults = [...holds(got.main, main), ...holds(got.control, moved).map((f) => `control (${control.moved}): ${f}`)]
-			// a control whose output is the case's own has moved nothing
-			if (!first(got.main, got.control)) faults.push(`control (${control.moved}): the same output as the case`)
-			if (pin) expected[c.name] = got
-			else for (const side of ["main", "control"]) {
-				const d = first(got[side], expected[c.name]?.[side] ?? [])
-				if (d) faults.push(`${side === "main" ? "" : "control: "}${d}`)
-			}
-			return { name: c.name, faults, got }
-		})
-		if (pin) writeFileSync(EXPECTED, `${JSON.stringify(Object.fromEntries(CASES.flatMap((c) => expected[c.name] ? [[c.name, expected[c.name]]] : [])), null, "\t")}\n`)
-		return rows
-	} finally { removeAll(T) }
+function playCases(bin, only = "", pin = false, probe = testBuild()) {
+	const expected = JSON.parse(readFileSync(EXPECTED, "utf8"))
+	if (pin && (!expected[only] || !CASES.some((c) => c.name === only))) throw new Error("--pin requires one existing reviewed case by exact title")
+	const rows = CASES.filter((c) => pin ? c.name === only : c.name.includes(only)).map((c) => {
+		const { control, ...main } = c, moved = { ...main, shows: [], never: [], ...control, files: { ...main.files, ...control.files } }
+		const got = { main: said(bin, main, probe), control: said(bin, moved, probe) }
+		const faults = [...holds(got.main, main), ...holds(got.control, moved).map((f) => `control (${control.moved}): ${f}`)]
+		// a control whose output is the case's own has moved nothing
+		if (!first(withoutLabels(got.main), withoutLabels(got.control))) faults.push(`control (${control.moved}): the same output as the case`)
+		if (pin) expected[c.name] = got
+		else for (const side of ["main", "control"]) {
+			const d = first(got[side], expected[c.name]?.[side] ?? [])
+			if (d) faults.push(`${side === "main" ? "" : "control: "}${d}`)
+		}
+		return { name: c.name, faults, got }
+	})
+	if (pin && rows.every((r) => !r.faults.length)) writeFileSync(EXPECTED, `${JSON.stringify(Object.fromEntries(CASES.flatMap((c) => expected[c.name] ? [[c.name, expected[c.name]]] : [])), null, "\t")}\n`)
+	return rows
 }
 
-export const own = { word: "level0", play: playCases }
+export const own = { word: "level0", play: playCases,
+	needsProbe: (only) => CASES.some((c) => c.name.includes(only) && [...c.steps, ...(c.control.steps ?? [])].some((s) => s.probe)) }

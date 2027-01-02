@@ -152,7 +152,7 @@ fn other() -> &'static str {
 }
 
 fn known_program(cfg: &Config, v: Option<&Value>) -> bool {
-    v.and_then(Value::str).is_some_and(|v| has_word(&PROGRAMS, v) || caller::declared_in(cfg).iter().any(|d| d.name == *v))
+    v.and_then(Value::str).is_some_and(|v| caller::configured(cfg.value(), v))
 }
 
 /// A program that is not the default one: the other name, or a declared one.

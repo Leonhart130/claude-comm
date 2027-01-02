@@ -41,6 +41,10 @@ const sizes = { files: {
 const ages = { files: { "app/a": aged(0), "app/b": aged(10, ""), "app/c": aged(89), "app/d": aged(300, "x".repeat(2000)), ...Object.fromEntries(["a", "b", "c", "d"].map((f) => mail("app", `${f}.json`, msg({ id: f, ref: `app/${f}`, refPath: `app/${f}` })))) } }
 
 const SCENARIOS = [
+	S("who without programs keeps the original census even with a program assignment", {
+		config: { leader: "leader", agents: { leader: ".", app: "app" }, program: { app: "codex" } },
+		sessions: [{ in: "app", record: busy }], steps: [{ args: ["who", "--json"], person: true }, { args: ["who"], person: true }],
+	}),
 	// ── who is who ──
 	S("whoami, by the folder", { steps: [["whoami"], at("app", "whoami"), at("web", "whoami"), at(".comm", "whoami"), at("app/deep/er", "whoami")], files: { "app/deep/er": DIR } }),
 	S("whoami, agents on one folder and nested", { config: { leader: "leader", agents: { leader: ".", two: "app", app: "app", sub: "./app/sub/", up: "../p/web", blank: "" } }, files: { "app/sub/x": "x" }, steps: [at("app", "whoami"), at("app/sub", "whoami"), at("web", "whoami"), ["whoami"]] }),

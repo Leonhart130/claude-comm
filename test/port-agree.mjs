@@ -8,7 +8,7 @@
  *   node test/port-agree.mjs --tool <name>            that tool alone (comm, regex, ...: one file each in test/port/)
  *   node test/port-agree.mjs --only <text>            the scenarios whose name holds <text>
  *   node test/port-agree.mjs ... --say                with each, the first line Node answered at each step
- *   node test/port-agree.mjs --tool level0 [--pin]    the kind with no Node side (test/port/level0.mjs): expected outputs
+ *   node test/port-agree.mjs --tool level0            checks the reviewed pins. To refresh one, add --pin --only <exact title>
  *   node test/port-agree.mjs --coverage               each block of the tool's Node source that no scenario ran (Node alone)
  *   node test/port-agree.mjs --many <n> --seed <s>    n projects and command lists mixed from the same pieces (--tool: comm)
  *   node test/port-agree.mjs --mutants <file.json>    builds each mutant of toolbox/ and says whether its case reddens (compiles)
@@ -49,14 +49,6 @@ if (isEntry) {
 	const named = opt("--tool"), tools = named === undefined ? all : all.filter((t) => t.word === named)
 	const kinds = named === undefined ? owns : owns.filter((o) => o.word === named)
 	if (!tools.length && !kinds.length) { console.log(`no tool '${named}' (known: ${[...all, ...owns].map((t) => t.word).join(", ")})`); process.exit(2) }
-	if (argv.includes("--mutants")) {
-		let survived = 0
-		for (const m of playMutants(JSON.parse(readFileSync(opt("--mutants"), "utf8")), all, owns)) {
-			if (!m.red?.length) survived++
-			console.log(`${m.red?.length ? "✓ red" : "✗ NOT RED"} ${m.name} | ${m.no ?? m.red?.[0] ?? `no scenario of '${m.case}' reddens`}`)
-		}
-		process.exit(survived ? 1 : 0)
-	}
 	if (argv.includes("--coverage")) {
 		let bad = 0
 		for (const tool of tools) {
@@ -70,15 +62,27 @@ if (isEntry) {
 		}
 		process.exit(bad ? 1 : 0)
 	}
+	const mutants = argv.includes("--mutants") ? JSON.parse(readFileSync(opt("--mutants"), "utf8")) : null
+	const witness = mutants && owns.some((o) => mutants.some((m) => m.case.startsWith(o.word + ": ")))
 	const bin = opt("--bin") ?? binaryIn()
-	const why = opt("--bin") ? (existsSync(bin) ? null : `no binary at ${bin}`) : unbuilt(bin)
+	const why = mutants && !witness ? null : opt("--bin") ? (existsSync(bin) ? null : `no binary at ${bin}`) : unbuilt(bin)
 	if (why) { console.log(why); process.exit(2) }
 	// the build with the stand-in host and the probe verb: probe steps and the stand-in scenarios play it
 	const standin = opt("--standin") ?? binaryIn(CRATE, "target/standin")
-	const stale = opt("--standin") ? null : unbuilt(standin, `${printOf()}+standin`)
-	if (stale && tools.some((t) => t.standin || probes(t.scenarios) || t.mixed)) {
+	const stale = opt("--standin") || (mutants && !witness) ? null : unbuilt(standin, `${printOf()}+standin`)
+	const needProbe = owns.some((o) => o.needsProbe?.(mutants ? "" : opt("--only") ?? "") &&
+		(mutants ? mutants.some((m) => m.case.startsWith(o.word + ": ")) : kinds.includes(o)))
+	if (stale && (needProbe || (!mutants && tools.some((t) => t.standin || probes(t.scenarios) || t.mixed)))) {
 		const r = build(CRATE, "pipe", { target: "target/standin", features: ["standin-host"] })
 		if (r.status !== 0) { console.log(`✗ the test build does not build:\n${r.stderr}`); process.exit(1) }
+	}
+	if (mutants) {
+		let survived = 0
+		for (const m of playMutants(mutants, all, owns, bin, standin)) {
+			if (!m.red?.length) survived++
+			console.log(`${m.red?.length ? "✓ red" : "✗ NOT RED"} ${m.name} | ${m.no ?? m.red?.[0] ?? `no scenario of '${m.case}' reddens`}`)
+		}
+		process.exit(survived ? 1 : 0)
 	}
 	if (argv.includes("--many")) {
 		const tool = all.find((t) => t.word === (named ?? "comm"))
@@ -128,12 +132,12 @@ if (isEntry) {
 		}
 	}
 	for (const kind of kinds) {
-		const rows = kind.play(bin, only ?? "", argv.includes("--pin"))
+		const rows = kind.play(bin, only ?? "", argv.includes("--pin"), standin)
 		if (!rows.length) continue
 		played += rows.length
 		if (argv.includes("--say")) for (const r of rows) console.log(`· ${r.name}\n${["main", "control"].map((s) => r.got[s].map((l) => `    ${s}  ${l.replace(/\n/g, "⏎").slice(0, 600)}`).join("\n")).join("\n")}`)
 		for (const r of rows.filter((r) => r.faults.length)) { faults++; console.log(`✗ ${r.name}\n    ${r.faults.slice(0, 6).join("\n    ")}`) }
-		console.log(`${rows.filter((r) => !r.faults.length).length}/${rows.length} ${kind.word} cases hold, each with its control${argv.includes("--pin") ? " (expected outputs WRITTEN)" : ""}`)
+		console.log(`${rows.filter((r) => !r.faults.length).length}/${rows.length} ${kind.word} cases hold, each with its control${argv.includes("--pin") && !rows.some((r) => r.faults.length) ? " (expected outputs WRITTEN)" : ""}`)
 	}
 	if (!only) {
 		const src = sourceFaults(crate())

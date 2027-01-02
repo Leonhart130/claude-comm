@@ -1,4 +1,86 @@
 {
+	"sandbox: nobody sees no host pids": {
+		"main": [
+			"step 1 (comm who --json) exit: 0",
+			"step 1 (comm who --json) stdout: {\"root\":\"$D\",\"leader\":\"leader\",\"you\":null,\"hidden\":true,\"agents\":{\"leader\":{\"pids\":[],\"pending\":0,\"turns\":[]},\"app\":{\"pids\":[],\"pending\":0,\"turns\":[]},\"gem\":{\"pids\":[],\"pending\":0,\"turns\":[],\"level\":0,\"program\":\"codex\"}}}\n",
+			"step 1 (comm who --json) stderr: "
+		],
+		"control": [
+			"step 1 (comm who --json) exit: 0",
+			"step 1 (comm who --json) stdout: {\"root\":\"$D\",\"leader\":\"leader\",\"you\":\"gem\",\"hidden\":true,\"agents\":{\"leader\":{\"pids\":[],\"pending\":0,\"turns\":[]},\"app\":{\"pids\":[],\"pending\":0,\"turns\":[]},\"gem\":{\"pids\":[],\"pending\":0,\"turns\":[],\"level\":0,\"program\":\"codex\"}}}\n",
+			"step 1 (comm who --json) stderr: "
+		]
+	},
+	"sandbox: assignment alone and a full declaration": {
+		"main": [
+			"step 1 (comm who --json) exit: 0",
+			"step 1 (comm who --json) stdout: {\"root\":\"$D\",\"leader\":\"leader\",\"you\":\"gem\",\"agents\":{\"leader\":{\"pids\":[],\"pending\":0,\"turns\":[]},\"app\":{\"pids\":[],\"pending\":0,\"turns\":[]},\"gem\":{\"pids\":[],\"pending\":0,\"turns\":[]}}}\n",
+			"step 1 (comm who --json) stderr: "
+		],
+		"control": [
+			"step 1 (comm who --json) exit: 0",
+			"step 1 (comm who --json) stdout: {\"root\":\"$D\",\"leader\":\"leader\",\"you\":\"gem\",\"hidden\":true,\"agents\":{\"leader\":{\"pids\":[],\"pending\":0,\"turns\":[]},\"app\":{\"pids\":[],\"pending\":0,\"turns\":[]},\"gem\":{\"pids\":[],\"pending\":0,\"turns\":[],\"level\":0,\"program\":\"codex\"}}}\n",
+			"step 1 (comm who --json) stderr: "
+		]
+	},
+	"config: recognizing an ancestor does not declare it": {
+		"main": [
+			"step 1 (config) exit: 1",
+			"step 1 (config) stdout: \"program\" \"gem\" is \"gemini\", not \"claude\" or \"codex\" [launch refuses]\n1 fault(s)\n",
+			"step 1 (config) stderr: ",
+			"step 2 (comm whoami) exit: 1",
+			"step 2 (comm whoami) stdout: ",
+			"step 2 (comm whoami) stderr: ✗ this command was run by gemini (process <P0> above this command), and was taken for 'gem' (by its folder), which runs claude: it is nobody on this bus. If gemini is that agent's program, add to .comm/config.json: \"programs\": {\"gemini\": {\"process\": \"gemini\", \"start\": [\"gemini\"], \"instructions\": \"AGENTS.md\"}}, \"program\": {\"gem\": \"gemini\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n"
+		],
+		"control": [
+			"step 1 (config) exit: 0",
+			"step 1 (config) stdout: config.json: no fault\n",
+			"step 1 (config) stderr: ",
+			"step 2 (comm whoami) exit: 0",
+			"step 2 (comm whoami) stdout: gem\n",
+			"step 2 (comm whoami) stderr: "
+		]
+	},
+	"two processes do not prove two sessions": {
+		"main": [
+			"step 1 (comm who) exit: 0",
+			"step 1 (comm who) stdout: project: $D\nleader:  leader\nyou:     leader\n\n  ○ leader             not running                             \n  ○ app                not running                             \n  ● gem                running (pid <P0>,<P1>) since <HM> · level 0   2 processes\n\n  ● running   ○ not running (mail waits for it)\n",
+			"step 1 (comm who) stderr: "
+		],
+		"control": [
+			"step 1 (comm who) exit: 0",
+			"step 1 (comm who) stdout: project: $D\nleader:  leader\nyou:     leader\n\n  ○ leader             not running                             \n  ○ app                not running                             \n  ● gem                running (pid <P0>) since <HM> · cannot say (level 0) \n\n  ● running   ○ not running (mail waits for it)\n",
+			"step 1 (comm who) stderr: "
+		]
+	},
+	"usage: the machine reading belongs to the first host": {
+		"main": [
+			"step 1 (usage --json) exit: 1",
+			"step 1 (usage --json) stdout: null\n",
+			"step 1 (usage --json) stderr: usage: the machine reading is for claude. gemini is level 0: its plan usage is unknown.\n",
+			".run/claude-comm: 775",
+			".run/claude-comm/usage.json (file): 664\n{\n  \"v\": 1,\n  \"at\": 123\n}"
+		],
+		"control": [
+			"step 1 (usage --json) exit: 0",
+			"step 1 (usage --json) stdout: {\"v\":1,\"at\":123}\n",
+			"step 1 (usage --json) stderr: ",
+			".run/claude-comm: 775",
+			".run/claude-comm/usage.json (file): 664\n{\n  \"v\": 1,\n  \"at\": 123\n}"
+		]
+	},
+	"level 0: the working cap sees the unknown process": {
+		"main": [
+			"step 1 (probe capsCheck) exit: 0",
+			"step 1 (probe capsCheck) stdout: {\"over\":[\"1 process counts towards working (gem) and the cap is 1\"],\"line\":\"working 1/1\"}\n",
+			"step 1 (probe capsCheck) stderr: "
+		],
+		"control": [
+			"step 1 (probe capsCheck) exit: 0",
+			"step 1 (probe capsCheck) stdout: {\"over\":[],\"line\":\"working 0/1\"}\n",
+			"step 1 (probe capsCheck) stderr: "
+		]
+	},
 	"sandbox: the bus read-only": {
 		"main": [
 			"step 1 (comm whoami) exit: 0",
@@ -20,7 +102,7 @@
 			"step 6 (comm log) stdout: (no deliveries yet)\n",
 			"step 6 (comm log) stderr: ",
 			"step 7 (comm who) exit: 0",
-			"step 7 (comm who) stdout: project: $D\nleader:  leader\nyou:     gem\n\n  ○ leader             cannot say from this sandbox            \n  ○ app                cannot say from this sandbox            \n  ○ gem                cannot say from this sandbox · level 0  1 pending\n\n  ● running   ○ not running (mail waits for it)\n  ⚠ this command runs in a sandbox that hides other processes: who is running cannot be said from here. A message sent now waits in its inbox.\n",
+			"step 7 (comm who) stdout: project: $D\nleader:  leader\nyou:     gem\n\n  ? leader             cannot say from this sandbox            \n  ? app                cannot say from this sandbox            \n  ? gem                cannot say from this sandbox · level 0  1 pending\n\n  ● running   ? visibility limited (mail waits in the inbox)\n  ⚠ this command runs in a sandbox that hides other processes: who is running cannot be said from here. A message sent now waits in its inbox.\n",
 			"step 7 (comm who) stderr: ",
 			"step 8 (comm who --json) exit: 0",
 			"step 8 (comm who --json) stdout: {\"root\":\"$D\",\"leader\":\"leader\",\"you\":\"gem\",\"hidden\":true,\"agents\":{\"leader\":{\"pids\":[],\"pending\":0,\"turns\":[]},\"app\":{\"pids\":[],\"pending\":0,\"turns\":[]},\"gem\":{\"pids\":[],\"pending\":1,\"turns\":[],\"level\":0,\"program\":\"codex\"}}}\n",
@@ -34,6 +116,9 @@
 			"step 11 (team --withdraw app) exit: 2",
 			"step 11 (team --withdraw app) stdout: ",
 			"step 11 (team --withdraw app) stderr: team: nothing withdrawn - 'gem' runs in a sandbox that hides its own session, and a request is withdrawn by the session that opened it. A person removes one by hand: $D/.comm/asked/app/gem\n",
+			"step 12 (team --board) exit: 0",
+			"step 12 (team --board) stdout: board for 'gem' - your first look: the last 24 h\ngem · cannot say from this sandbox\n  app · cannot say from this sandbox\n⚠ your last look could not be written ($D/.comm/board/gem): the next look shows these again\n",
+			"step 12 (team --board) stderr: ",
 			".comm/inbox/gem: 775",
 			".comm/inbox/gem/m.json (file): 664\n{\n  \"id\": \"2026-05-28T10-00-00-000Z-abc123\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"2026-05-28T10:00:00.000Z\",\n  \"to_state\": \"idle\"\n}"
 		],
@@ -57,7 +142,7 @@
 			"step 6 (comm log) stdout: <T>  leader → gem  [nudge]  R.md\n",
 			"step 6 (comm log) stderr: ",
 			"step 7 (comm who) exit: 0",
-			"step 7 (comm who) stdout: project: $D\nleader:  leader\nyou:     gem\n\n  ○ leader             cannot say from this sandbox            1 pending\n  ○ app                cannot say from this sandbox            \n  ○ gem                cannot say from this sandbox · level 0  \n\n  ● running   ○ not running (mail waits for it)\n  ⚠ this command runs in a sandbox that hides other processes: who is running cannot be said from here. A message sent now waits in its inbox.\n",
+			"step 7 (comm who) stdout: project: $D\nleader:  leader\nyou:     gem\n\n  ? leader             cannot say from this sandbox            1 pending\n  ? app                cannot say from this sandbox            \n  ? gem                cannot say from this sandbox · level 0  \n\n  ● running   ? visibility limited (mail waits in the inbox)\n  ⚠ this command runs in a sandbox that hides other processes: who is running cannot be said from here. A message sent now waits in its inbox.\n",
 			"step 7 (comm who) stderr: ",
 			"step 8 (comm who --json) exit: 0",
 			"step 8 (comm who --json) stdout: {\"root\":\"$D\",\"leader\":\"leader\",\"you\":\"gem\",\"hidden\":true,\"agents\":{\"leader\":{\"pids\":[],\"pending\":1,\"turns\":[]},\"app\":{\"pids\":[],\"pending\":0,\"turns\":[]},\"gem\":{\"pids\":[],\"pending\":0,\"turns\":[],\"level\":0,\"program\":\"codex\"}}}\n",
@@ -66,30 +151,39 @@
 			"step 9 (config) stdout: config.json: no fault\n",
 			"step 9 (config) stderr: ",
 			"step 10 (team --board) exit: 0",
-			"step 10 (team --board) stdout: board for 'gem' - your first look: the last 24 h\ngem · cannot say from this sandbox\n   done 01-02 02:36 → leader: gem/R.md\n  app · cannot say from this sandbox\n",
+			"step 10 (team --board) stdout: board for 'gem' - your first look: the last 24 h\ngem · cannot say from this sandbox\n   done <SENT> → leader: gem/R.md\n  app · cannot say from this sandbox\n",
 			"step 10 (team --board) stderr: ",
 			"step 11 (team --withdraw app) exit: 2",
 			"step 11 (team --withdraw app) stdout: ",
 			"step 11 (team --withdraw app) stderr: team: nothing withdrawn - 'gem' runs in a sandbox that hides its own session, and a request is withdrawn by the session that opened it. A person removes one by hand: $D/.comm/asked/app/gem\n",
+			"step 12 (team --board) exit: 0",
+			"step 12 (team --board) stdout: board for 'gem' - since your last look, <LOOK>\ngem · cannot say from this sandbox\n  app · cannot say from this sandbox\n",
+			"step 12 (team --board) stderr: ",
 			".comm/delivered/2026-05-28T10-00-00-000Z-abc123.json (file): 664\n{\n  \"id\": \"2026-05-28T10-00-00-000Z-abc123\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"2026-05-28T10:00:00.000Z\",\n  \"to_state\": \"idle\"\n}",
 			".comm/inbox/gem: 775",
 			".comm/inbox/leader: 775",
 			".comm/inbox/leader/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"gem\",\n  \"to\": \"leader\",\n  \"kind\": \"done\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"unknown\"\n}",
-			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gem\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gem/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"dismissed_by\":\"gem\",\"delivered\":\"<NOW>\",\"via\":\"dismiss\",\"to_agent\":\"gem\",\"id_src\":\"cli\"}\n"
+			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gem\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gem/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"dismissed_by\":\"gem\",\"delivered\":\"<NOW>\",\"via\":\"dismiss\",\"to_agent\":\"gem\",\"id_src\":\"cli\"}\n",
+			"[\"folder\",\".comm/board\",\"775\"]",
+			"[\"file\",\".comm/board/gem\",\"664\\n<T>\"]",
+			"[\"folder\",\".comm/delivered\",\"775\"]",
+			"[\"removed\",\".comm/inbox/gem/m.json\",\"\"]"
 		]
 	},
-	"sandbox: who runs cannot be said, not even of nobody": {
+	"sandbox: who runs cannot be said by the sender": {
 		"main": [
 			"step 1 (comm send app --ref R.md --note read it) exit: 0",
 			"step 1 (comm send app --ref R.md --note read it) stdout: ✓ gem → app  [nudge]  they will read: R.md\n  ↳ resolved: app/R.md   (base: app/ — the 'app' spoke, whoever sends)\n  'app': whether it is running cannot be told from this sandbox — held in inbox.\n",
 			"step 1 (comm send app --ref R.md --note read it) stderr: ",
 			"step 2 (comm who) exit: 0",
-			"step 2 (comm who) stdout: project: $D\nleader:  leader\nyou:     gem\n\n  ○ leader             cannot say from this sandbox            \n  ○ app                cannot say from this sandbox            1 pending\n  ○ gem                cannot say from this sandbox · level 0  \n\n  ● running   ○ not running (mail waits for it)\n  ⚠ this command runs in a sandbox that hides other processes: who is running cannot be said from here. A message sent now waits in its inbox.\n",
+			"step 2 (comm who) stdout: project: $D\nleader:  leader\nyou:     gem\n\n  ? leader             cannot say from this sandbox            \n  ? app                cannot say from this sandbox            1 pending\n  ? gem                cannot say from this sandbox · level 0  \n\n  ● running   ? visibility limited (mail waits in the inbox)\n  ⚠ this command runs in a sandbox that hides other processes: who is running cannot be said from here. A message sent now waits in its inbox.\n",
 			"step 2 (comm who) stderr: ",
 			".comm/asked/app: 775",
 			".comm/asked/app/gem (file): 664\n<T>",
 			".comm/inbox/app: 775",
-			".comm/inbox/app/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"gem\",\n  \"to\": \"app\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"app/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"unknown\"\n}"
+			".comm/inbox/app/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"gem\",\n  \"to\": \"app\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"app/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"unknown\"\n}",
+			"[\"folder\",\".comm/asked\",\"775\"]",
+			"[\"folder\",\".comm/inbox\",\"775\"]"
 		],
 		"control": [
 			"step 1 (comm send app --ref R.md --note read it) exit: 0",
@@ -101,7 +195,9 @@
 			".comm/asked/app: 775",
 			".comm/asked/app/gem (file): 664\n<T>",
 			".comm/inbox/app: 775",
-			".comm/inbox/app/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"gem\",\n  \"to\": \"app\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"app/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}"
+			".comm/inbox/app/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"gem\",\n  \"to\": \"app\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"app/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}",
+			"[\"folder\",\".comm/asked\",\"775\"]",
+			"[\"folder\",\".comm/inbox\",\"775\"]"
 		]
 	},
 	"sandbox: a claude agent's command says what it always said": {
@@ -110,14 +206,16 @@
 			"step 1 (comm send leader --ref R.md --note read it) stdout: ✓ app → leader  [done]  they will read: app/R.md\n  ↳ resolved: app/R.md   (base: app/ — the 'app' spoke, whoever sends)\n  'leader' is NOT running — held in inbox, delivered when you next launch it.\n",
 			"step 1 (comm send leader --ref R.md --note read it) stderr: ",
 			".comm/inbox/leader: 775",
-			".comm/inbox/leader/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"app\",\n  \"to\": \"leader\",\n  \"kind\": \"done\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"app/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}"
+			".comm/inbox/leader/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"app\",\n  \"to\": \"leader\",\n  \"kind\": \"done\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"app/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}",
+			"[\"folder\",\".comm/inbox\",\"775\"]"
 		],
 		"control": [
 			"step 1 (comm send leader --ref R.md --note read it) exit: 0",
 			"step 1 (comm send leader --ref R.md --note read it) stdout: ✓ app → leader  [done]  they will read: app/R.md\n  ↳ resolved: app/R.md   (base: app/ — the 'app' spoke, whoever sends)\n  'leader': whether it is running cannot be told from this sandbox — held in inbox.\n",
 			"step 1 (comm send leader --ref R.md --note read it) stderr: ",
 			".comm/inbox/leader: 775",
-			".comm/inbox/leader/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"app\",\n  \"to\": \"leader\",\n  \"kind\": \"done\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"app/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"unknown\"\n}"
+			".comm/inbox/leader/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"app\",\n  \"to\": \"leader\",\n  \"kind\": \"done\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"app/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"unknown\"\n}",
+			"[\"folder\",\".comm/inbox\",\"775\"]"
 		]
 	},
 	"declared and running": {
@@ -132,7 +230,8 @@
 			"step 3 (comm send gem --ref R.md --note read it) stdout: ✓ leader → gem  [nudge]  they will read: R.md\n  ↳ resolved: gem/R.md   (base: gem/ — the 'gem' spoke, whoever sends)\n  'gem' is running (pid <P0>) — level 0 (gemini), no hook there: it is read by `inbox`, typed by the agent itself, as its instructions (GEMINI.md) have it: at its start and at its end of work. Busy or idle: cannot say (level 0).\n",
 			"step 3 (comm send gem --ref R.md --note read it) stderr: ",
 			".comm/inbox/gem: 775",
-			".comm/inbox/gem/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"running\"\n}"
+			".comm/inbox/gem/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"running\"\n}",
+			"[\"folder\",\".comm/inbox\",\"775\"]"
 		],
 		"control": [
 			"step 1 (comm who) exit: 0",
@@ -145,7 +244,8 @@
 			"step 3 (comm send gem --ref R.md --note read it) stdout: ✓ leader → gem  [nudge]  they will read: R.md\n  ↳ resolved: gem/R.md   (base: gem/ — the 'gem' spoke, whoever sends)\n  'gem' is NOT running — held in inbox. Level 0 (gemini), no hook there: it is read by `inbox`, typed by the agent itself, as its instructions (GEMINI.md) have it: at its start and at its end of work.\n",
 			"step 3 (comm send gem --ref R.md --note read it) stderr: ",
 			".comm/inbox/gem: 775",
-			".comm/inbox/gem/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}"
+			".comm/inbox/gem/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}",
+			"[\"folder\",\".comm/inbox\",\"775\"]"
 		]
 	},
 	"declared and absent": {
@@ -157,7 +257,8 @@
 			"step 2 (comm send gem --ref R.md --note read it) stdout: ✓ leader → gem  [nudge]  they will read: R.md\n  ↳ resolved: gem/R.md   (base: gem/ — the 'gem' spoke, whoever sends)\n  'gem' is NOT running — held in inbox. Level 0 (gemini), no hook there: it is read by `inbox`, typed by the agent itself, as its instructions (GEMINI.md) have it: at its start and at its end of work.\n",
 			"step 2 (comm send gem --ref R.md --note read it) stderr: ",
 			".comm/inbox/gem: 775",
-			".comm/inbox/gem/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}"
+			".comm/inbox/gem/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}",
+			"[\"folder\",\".comm/inbox\",\"775\"]"
 		],
 		"control": [
 			"step 1 (comm who) exit: 0",
@@ -167,7 +268,8 @@
 			"step 2 (comm send gem --ref R.md --note read it) stdout: ✓ leader → gem  [nudge]  they will read: R.md\n  ↳ resolved: gem/R.md   (base: gem/ — the 'gem' spoke, whoever sends)\n  'gem' is NOT running — held in inbox, delivered when you next launch it.\n",
 			"step 2 (comm send gem --ref R.md --note read it) stderr: ",
 			".comm/inbox/gem: 775",
-			".comm/inbox/gem/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}"
+			".comm/inbox/gem/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}",
+			"[\"folder\",\".comm/inbox\",\"775\"]"
 		]
 	},
 	"an instructions file that is not there": {
@@ -176,14 +278,16 @@
 			"step 1 (comm send gem --ref R.md --note read it) stdout: ✓ leader → gem  [nudge]  they will read: R.md\n  ↳ resolved: gem/R.md   (base: gem/ — the 'gem' spoke, whoever sends)\n  'gem' is NOT running — held in inbox. Level 0 (gemini), no hook there: it is read by `inbox`, typed by the agent itself, as its instructions (NOWHERE.md, which is not there yet) have it: at its start and at its end of work.\n",
 			"step 1 (comm send gem --ref R.md --note read it) stderr: ",
 			".comm/inbox/gem: 775",
-			".comm/inbox/gem/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}"
+			".comm/inbox/gem/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}",
+			"[\"folder\",\".comm/inbox\",\"775\"]"
 		],
 		"control": [
 			"step 1 (comm send gem --ref R.md --note read it) exit: 0",
 			"step 1 (comm send gem --ref R.md --note read it) stdout: ✓ leader → gem  [nudge]  they will read: R.md\n  ↳ resolved: gem/R.md   (base: gem/ — the 'gem' spoke, whoever sends)\n  'gem' is NOT running — held in inbox. Level 0 (gemini), no hook there: it is read by `inbox`, typed by the agent itself, as its instructions (NOWHERE.md) have it: at its start and at its end of work.\n",
 			"step 1 (comm send gem --ref R.md --note read it) stderr: ",
 			".comm/inbox/gem: 775",
-			".comm/inbox/gem/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}"
+			".comm/inbox/gem/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}",
+			"[\"folder\",\".comm/inbox\",\"775\"]"
 		]
 	},
 	"two agents of two programs": {
@@ -197,7 +301,7 @@
 		],
 		"control": [
 			"step 1 (comm who) exit: 0",
-			"step 1 (comm who) stdout: project: $D\nleader:  leader\nyou:     leader\n\n  ○ leader             not running                             \n  ● app                running (pid <P1>) since <HM> · working \n  ○ gem                not running · level 0                   \n\n  ⚠ 1 other live session(s) in this tree receive no mail — but they are\n    WRITING somewhere in it. Run 'who --all' to see where.\n\n  ● running   ○ not running (mail waits for it)\n",
+			"step 1 (comm who) stdout: project: $D\nleader:  leader\nyou:     leader\n\n  ○ leader             not running                             \n  ● app                running (pid <P1>) since <HM> · working \n  ○ gem                not running · level 0                   \n\n  ⚠ 1 other live process in this tree receive no mail — but they are\n    WRITING somewhere in it. Run 'who --all' to see where.\n\n  ● running   ○ not running (mail waits for it)\n",
 			"step 1 (comm who) stderr: ",
 			"step 2 (comm who --json) exit: 0",
 			"step 2 (comm who --json) stdout: {\"root\":\"$D\",\"leader\":\"leader\",\"you\":\"leader\",\"agents\":{\"leader\":{\"pids\":[],\"pending\":0,\"turns\":[]},\"app\":{\"pids\":[<P1>],\"pending\":0,\"turns\":[{\"pid\":<P1>,\"state\":\"busy\",\"at\":<AT>}]},\"gem\":{\"pids\":[],\"pending\":0,\"turns\":[],\"level\":0,\"program\":\"gemini\"}}}\n",
@@ -221,7 +325,7 @@
 		],
 		"control": [
 			"step 1 (comm who) exit: 0",
-			"step 1 (comm who) stdout: project: $D\nleader:  leader\nyou:     leader\n\n  ○ leader             not running                             \n  ● app                running (pid <P0>) since <HM> · working \n  ○ gem                not running · level 0                   \n\n  ⚠ 1 other live session(s) in this tree receive no mail — but they are\n    WRITING somewhere in it. Run 'who --all' to see where.\n\n  ● running   ○ not running (mail waits for it)\n",
+			"step 1 (comm who) stdout: project: $D\nleader:  leader\nyou:     leader\n\n  ○ leader             not running                             \n  ● app                running (pid <P0>) since <HM> · working \n  ○ gem                not running · level 0                   \n\n  ⚠ 1 other live process in this tree receive no mail — but they are\n    WRITING somewhere in it. Run 'who --all' to see where.\n\n  ● running   ○ not running (mail waits for it)\n",
 			"step 1 (comm who) stderr: ",
 			"step 2 (comm whoami) exit: 0",
 			"step 2 (comm whoami) stdout: gem\n",
@@ -351,7 +455,8 @@
 			"step 2 (comm send app --ref R.md --note read it) stdout: ✓ leader → app  [nudge]  they will read: R.md\n  ↳ resolved: app/R.md   (base: app/ — the 'app' spoke, whoever sends)\n  'app' is NOT running — held in inbox, delivered when you next launch it.\n",
 			"step 2 (comm send app --ref R.md --note read it) stderr: ",
 			".comm/inbox/app: 775",
-			".comm/inbox/app/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"leader\",\n  \"to\": \"app\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"app/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}"
+			".comm/inbox/app/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"leader\",\n  \"to\": \"app\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"app/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}",
+			"[\"folder\",\".comm/inbox\",\"775\"]"
 		],
 		"control": [
 			"step 1 (comm whoami) exit: 1",
@@ -371,7 +476,8 @@
 			"step 2 (comm send leader --ref R.md --note read it) stdout: ✓ gem → leader  [done]  they will read: gem/R.md\n  ↳ resolved: gem/R.md   (base: gem/ — the 'gem' spoke, whoever sends)\n  'leader' is NOT running — held in inbox, delivered when you next launch it.\n",
 			"step 2 (comm send leader --ref R.md --note read it) stderr: ",
 			".comm/inbox/leader: 775",
-			".comm/inbox/leader/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"gem\",\n  \"to\": \"leader\",\n  \"kind\": \"done\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}"
+			".comm/inbox/leader/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"gem\",\n  \"to\": \"leader\",\n  \"kind\": \"done\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}",
+			"[\"folder\",\".comm/inbox\",\"775\"]"
 		],
 		"control": [
 			"step 1 (comm whoami) exit: 1",
@@ -399,7 +505,8 @@
 			"step 2 (comm send app --ref R.md --note read it) stdout: ✓ leader → app  [nudge]  they will read: R.md\n  ↳ resolved: app/R.md   (base: app/ — the 'app' spoke, whoever sends)\n  'app' is NOT running — held in inbox, delivered when you next launch it.\n",
 			"step 2 (comm send app --ref R.md --note read it) stderr: ",
 			".comm/inbox/app: 775",
-			".comm/inbox/app/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"leader\",\n  \"to\": \"app\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"app/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}"
+			".comm/inbox/app/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"leader\",\n  \"to\": \"app\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"app/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}",
+			"[\"folder\",\".comm/inbox\",\"775\"]"
 		]
 	},
 	"caller: a person": {
@@ -411,7 +518,8 @@
 			"step 2 (comm send app --ref R.md --note read it) stdout: ✓ leader → app  [nudge]  they will read: R.md\n  ↳ resolved: app/R.md   (base: app/ — the 'app' spoke, whoever sends)\n  'app' is NOT running — held in inbox, delivered when you next launch it.\n",
 			"step 2 (comm send app --ref R.md --note read it) stderr: ",
 			".comm/inbox/app: 775",
-			".comm/inbox/app/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"leader\",\n  \"to\": \"app\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"app/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}"
+			".comm/inbox/app/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"leader\",\n  \"to\": \"app\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"app/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}",
+			"[\"folder\",\".comm/inbox\",\"775\"]"
 		],
 		"control": [
 			"step 1 (comm whoami) exit: 1",
@@ -505,7 +613,9 @@
 			"step 2 (comm dismiss) stderr: ",
 			".comm/delivered/2026-05-28T10-00-00-000Z-abc123.json (file): 664\n{\n  \"id\": \"2026-05-28T10-00-00-000Z-abc123\",\n  \"from\": \"app\",\n  \"to\": \"leader\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"2026-05-28T10:00:00.000Z\",\n  \"to_state\": \"idle\"\n}",
 			".comm/inbox/leader: 775",
-			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"app\",\"to\":\"leader\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"delivered\":\"<NOW>\",\"via\":\"dismiss\",\"to_agent\":\"leader\",\"id_src\":\"cli\"}\n"
+			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"app\",\"to\":\"leader\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"delivered\":\"<NOW>\",\"via\":\"dismiss\",\"to_agent\":\"leader\",\"id_src\":\"cli\"}\n",
+			"[\"folder\",\".comm/delivered\",\"775\"]",
+			"[\"removed\",\".comm/inbox/leader/m.json\",\"\"]"
 		]
 	},
 	"nobody: who and log only show": {
@@ -602,7 +712,9 @@
 			"step 4 (comm sent leader) stderr: ",
 			".comm/delivered/2026-05-28T10-00-00-000Z-abc123.json (file): 664\n{\n  \"id\": \"2026-05-28T10-00-00-000Z-abc123\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"2026-05-28T10:00:00.000Z\",\n  \"to_state\": \"idle\"\n}",
 			".comm/inbox/gem: 775",
-			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gem\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gem/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"dismissed_by\":\"gem\",\"delivered\":\"<NOW>\",\"via\":\"dismiss\",\"to_agent\":\"gem\",\"id_src\":\"cli\"}\n"
+			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gem\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gem/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"dismissed_by\":\"gem\",\"delivered\":\"<NOW>\",\"via\":\"dismiss\",\"to_agent\":\"gem\",\"id_src\":\"cli\"}\n",
+			"[\"folder\",\".comm/delivered\",\"775\"]",
+			"[\"removed\",\".comm/inbox/gem/m.json\",\"\"]"
 		],
 		"control": [
 			"step 1 (comm inbox) exit: 0",
@@ -619,7 +731,9 @@
 			"step 4 (comm sent leader) stderr: ",
 			".comm/delivered/2026-05-28T10-00-00-000Z-abc123.json (file): 664\n{\n  \"id\": \"2026-05-28T10-00-00-000Z-abc123\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"2026-05-28T10:00:00.000Z\",\n  \"to_state\": \"idle\"\n}",
 			".comm/inbox/gem: 775",
-			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gem\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gem/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"delivered\":\"<NOW>\",\"via\":\"dismiss\",\"to_agent\":\"gem\",\"id_src\":\"cli\"}\n"
+			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gem\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gem/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"delivered\":\"<NOW>\",\"via\":\"dismiss\",\"to_agent\":\"gem\",\"id_src\":\"cli\"}\n",
+			"[\"folder\",\".comm/delivered\",\"775\"]",
+			"[\"removed\",\".comm/inbox/gem/m.json\",\"\"]"
 		]
 	},
 	"level 0: a dismissal of all keeps the hard words": {
@@ -632,7 +746,9 @@
 			"step 2 (comm sent leader) stderr: ",
 			".comm/delivered/2026-05-28T10-00-00-000Z-abc123.json (file): 664\n{\n  \"id\": \"2026-05-28T10-00-00-000Z-abc123\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"2026-05-28T10:00:00.000Z\",\n  \"to_state\": \"idle\"\n}",
 			".comm/inbox/gem: 775",
-			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gem\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gem/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"delivered\":\"<NOW>\",\"via\":\"dismiss\",\"to_agent\":\"gem\",\"id_src\":\"cli\"}\n"
+			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gem\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gem/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"delivered\":\"<NOW>\",\"via\":\"dismiss\",\"to_agent\":\"gem\",\"id_src\":\"cli\"}\n",
+			"[\"folder\",\".comm/delivered\",\"775\"]",
+			"[\"removed\",\".comm/inbox/gem/m.json\",\"\"]"
 		],
 		"control": [
 			"step 1 (comm dismiss --id 2026-05-28T10-00-00-000Z-abc123) exit: 0",
@@ -643,7 +759,9 @@
 			"step 2 (comm sent leader) stderr: ",
 			".comm/delivered/2026-05-28T10-00-00-000Z-abc123.json (file): 664\n{\n  \"id\": \"2026-05-28T10-00-00-000Z-abc123\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"2026-05-28T10:00:00.000Z\",\n  \"to_state\": \"idle\"\n}",
 			".comm/inbox/gem: 775",
-			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gem\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gem/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"dismissed_by\":\"gem\",\"delivered\":\"<NOW>\",\"via\":\"dismiss\",\"to_agent\":\"gem\",\"id_src\":\"cli\"}\n"
+			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gem\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gem/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"dismissed_by\":\"gem\",\"delivered\":\"<NOW>\",\"via\":\"dismiss\",\"to_agent\":\"gem\",\"id_src\":\"cli\"}\n",
+			"[\"folder\",\".comm/delivered\",\"775\"]",
+			"[\"removed\",\".comm/inbox/gem/m.json\",\"\"]"
 		]
 	},
 	"level 0: another's dismissal by id keeps the hard words": {
@@ -656,7 +774,9 @@
 			"step 2 (comm sent leader) stderr: ",
 			".comm/delivered/2026-05-28T10-00-00-000Z-abc123.json (file): 664\n{\n  \"id\": \"2026-05-28T10-00-00-000Z-abc123\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"2026-05-28T10:00:00.000Z\",\n  \"to_state\": \"idle\"\n}",
 			".comm/inbox/gem: 775",
-			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gem\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gem/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"delivered\":\"<NOW>\",\"via\":\"dismiss\",\"to_agent\":\"gem\",\"id_src\":\"cli\"}\n"
+			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gem\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gem/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"delivered\":\"<NOW>\",\"via\":\"dismiss\",\"to_agent\":\"gem\",\"id_src\":\"cli\"}\n",
+			"[\"folder\",\".comm/delivered\",\"775\"]",
+			"[\"removed\",\".comm/inbox/gem/m.json\",\"\"]"
 		],
 		"control": [
 			"step 1 (comm dismiss --id 2026-05-28T10-00-00-000Z-abc123) exit: 0",
@@ -667,7 +787,9 @@
 			"step 2 (comm sent leader) stderr: ",
 			".comm/delivered/2026-05-28T10-00-00-000Z-abc123.json (file): 664\n{\n  \"id\": \"2026-05-28T10-00-00-000Z-abc123\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"2026-05-28T10:00:00.000Z\",\n  \"to_state\": \"idle\"\n}",
 			".comm/inbox/gem: 775",
-			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gem\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gem/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"dismissed_by\":\"gem\",\"delivered\":\"<NOW>\",\"via\":\"dismiss\",\"to_agent\":\"gem\",\"id_src\":\"cli\"}\n"
+			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gem\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gem/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"dismissed_by\":\"gem\",\"delivered\":\"<NOW>\",\"via\":\"dismiss\",\"to_agent\":\"gem\",\"id_src\":\"cli\"}\n",
+			"[\"folder\",\".comm/delivered\",\"775\"]",
+			"[\"removed\",\".comm/inbox/gem/m.json\",\"\"]"
 		]
 	},
 	"level 0: team serves it": {
@@ -682,16 +804,20 @@
 			"step 1 (team) stderr: team: this command was run by codex (process <P0> above this command), and was taken for 'gem' (by its folder), which runs gemini: it is nobody on this bus. If codex is that agent's program, add to .comm/config.json: \"programs\": {\"codex\": {\"process\": \"codex\", \"start\": [\"codex\"], \"instructions\": \"AGENTS.md\"}}, \"program\": {\"gem\": \"codex\"}. If it is another agent, it needs a folder of its own, or CLAUDE_COMM_AGENT=<its name>.\n"
 		]
 	},
-	"level 0: the board and the caps count it as unknown, never idle": {
+	"level 0: the board counts it as unknown, never idle": {
 		"main": [
 			"step 1 (team --board) exit: 0",
 			"step 1 (team --board) stdout: board for 'a person at a shell' - your first look: the last 24 h\napp · not running\n  gem · cannot say (level 0)\n",
-			"step 1 (team --board) stderr: "
+			"step 1 (team --board) stderr: ",
+			"[\"folder\",\".comm/board\",\"775\"]",
+			"[\"file\",\".comm/board/a_person_at_a_shell\",\"664\\n<T>\"]"
 		],
 		"control": [
 			"step 1 (team --board) exit: 0",
 			"step 1 (team --board) stdout: board for 'a person at a shell' - your first look: the last 24 h\napp · not running\n  gem · not running\n",
-			"step 1 (team --board) stderr: "
+			"step 1 (team --board) stderr: ",
+			"[\"folder\",\".comm/board\",\"775\"]",
+			"[\"file\",\".comm/board/a_person_at_a_shell\",\"664\\n<T>\"]"
 		]
 	},
 	"level 0: relay-due says why not": {
@@ -729,7 +855,9 @@
 			"step 1 (hook stop .claude/stub.mjs) stderr: ",
 			".comm/delivered/2026-05-28T10-00-00-000Z-abc123.json (file): 664\n{\n  \"id\": \"2026-05-28T10-00-00-000Z-abc123\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"2026-05-28T10:00:00.000Z\",\n  \"to_state\": \"idle\"\n}",
 			".comm/inbox/gem: 775",
-			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gem\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gem/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"delivered\":\"<NOW>\",\"via\":\"hook\",\"to_agent\":\"gem\",\"id_src\":\"stub\"}\n"
+			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gem\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gem/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"delivered\":\"<NOW>\",\"via\":\"hook\",\"to_agent\":\"gem\",\"id_src\":\"stub\"}\n",
+			"[\"folder\",\".comm/delivered\",\"775\"]",
+			"[\"removed\",\".comm/inbox/gem/m.json\",\"\"]"
 		]
 	},
 	"hook: another program fires a claude agent's": {
@@ -752,7 +880,9 @@
 			"step 1 (hook stop .claude/stub.mjs) stderr: ",
 			".comm/delivered/2026-05-28T10-00-00-000Z-abc123.json (file): 664\n{\n  \"id\": \"2026-05-28T10-00-00-000Z-abc123\",\n  \"from\": \"leader\",\n  \"to\": \"app\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"2026-05-28T10:00:00.000Z\",\n  \"to_state\": \"idle\"\n}",
 			".comm/inbox/app: 775",
-			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"app\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"delivered\":\"<NOW>\",\"via\":\"hook\",\"to_agent\":\"app\",\"id_src\":\"stub\"}\n"
+			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"app\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"delivered\":\"<NOW>\",\"via\":\"hook\",\"to_agent\":\"app\",\"id_src\":\"stub\"}\n",
+			"[\"folder\",\".comm/delivered\",\"775\"]",
+			"[\"removed\",\".comm/inbox/app/m.json\",\"\"]"
 		]
 	},
 	"hook: claude in a declared agent's folder": {
@@ -775,7 +905,9 @@
 			"step 2 (hook stop .claude/stub.mjs) stderr: ",
 			".comm/delivered/2026-05-28T10-00-00-000Z-abc123.json (file): 664\n{\n  \"id\": \"2026-05-28T10-00-00-000Z-abc123\",\n  \"from\": \"leader\",\n  \"to\": \"gem\",\n  \"kind\": \"nudge\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gem/R.md\",\n  \"note\": \"read it\",\n  \"ts\": \"2026-05-28T10:00:00.000Z\",\n  \"to_state\": \"idle\"\n}",
 			".comm/inbox/gem: 775",
-			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gem\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gem/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"delivered\":\"<NOW>\",\"via\":\"hook\",\"to_agent\":\"gem\",\"id_src\":\"stub\"}\n"
+			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gem\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gem/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"delivered\":\"<NOW>\",\"via\":\"hook\",\"to_agent\":\"gem\",\"id_src\":\"stub\"}\n",
+			"[\"folder\",\".comm/delivered\",\"775\"]",
+			"[\"removed\",\".comm/inbox/gem/m.json\",\"\"]"
 		]
 	},
 	"the bridge: a service that sends and takes the mail": {
@@ -790,7 +922,9 @@
 			".comm/inbox/gpt: 775",
 			".comm/inbox/leader: 775",
 			".comm/inbox/leader/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"gpt\",\n  \"to\": \"leader\",\n  \"kind\": \"done\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gpt/R.md\",\n  \"note\": \"from the bridge\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}",
-			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gpt\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gpt/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"delivered\":\"<NOW>\",\"via\":\"hook\",\"to_agent\":\"gpt\",\"id_src\":\"declared\"}\n"
+			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gpt\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gpt/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"delivered\":\"<NOW>\",\"via\":\"hook\",\"to_agent\":\"gpt\",\"id_src\":\"declared\"}\n",
+			"[\"folder\",\".comm/delivered\",\"775\"]",
+			"[\"removed\",\".comm/inbox/gpt/m.json\",\"\"]"
 		],
 		"control": [
 			"step 1 (comm send leader --ref R.md --note from the bridge) exit: 1",
