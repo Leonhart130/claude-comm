@@ -129,6 +129,22 @@ window "$P/one" "$I"; ask "a window at rest and its reviewer with no file" one r
 rm "$(sfile "$I")"; window "$P/one" "$I"; ask "a window with no turn yet and its reviewer: not one that moves" one attend 11 '"why":"elle n'"'"'a encore rien fait'; shut; talk "$I" "$P/one" '"cli"' "$B" "$D"
 window "$P/one" "$I,-$J"; ask "one each: a lock born just after the reviewer, before its own is there" one attend 11 "plusieurs conversations"; shut
 reviewed "$I"; window "$P/one" "$I,-$J"; ask "a reviewer with its file is still that conversation's: the next lock counts" one attend 11 "plusieurs conversations"; shut
+# a reviewer with its file takes its own conversation first: a new one born before it, or at its instant, is not taken for a reviewer
+window "$P/one" "-$I,@0.05,-$J,@0.05,-$GI"; ask "a reviewer with its file: a new one born before it counts" one attend 11 "plusieurs conversations"
+printf 'const fs = require("fs"), real = fs.statSync\nfs.statSync = (f, ...a) => { const s = real(f, ...a); if (/\\/00000005-[^/]*\\.lock$/.test(String(f))) s.birthtimeMs = real(String(f).replace(/[^/]*$/, "%s.lock")).birthtimeMs; return s }\nrequire("module").syncBuiltinESMExports()\n' "$GI" > "$T/tie2.cjs"
+NODE_OPTIONS="--require $T/tie2.cjs" ask "a reviewer with its file: a new one born at its instant counts" one attend 11 "plusieurs conversations"; shut
+window "$P/one" "-$I,@0.05,-$GI"; ask "  (control) without the new one: at rest" one repos 0; shut
+K=$(id 7); GK="f$(echo "$K" | cut -c2-)"; talk "$K" "$P/one" '{"subagent":{"thread_spawn":{"depth":1}}}' "$B" "$D"; reviewed "$K"
+window "$P/one" "$I,@0.05,-$K,@0.05,-$J,@0.05,-$GK"; ask "a sub-agent's reviewer with its file: a new one born before it counts" one attend 11 "plusieurs conversations"
+sed "s/$GI/$GK/" "$T/tie2.cjs" > "$T/tie3.cjs"; NODE_OPTIONS="--require $T/tie3.cjs" ask "a sub-agent's reviewer with its file: a new one born at its instant counts" one attend 11 "plusieurs conversations"; shut
+window "$P/one" "$I,@0.05,-$K,@0.05,-$GK"; ask "  (control) the sub-agent alone: at rest" one repos 0; shut; rm "$(sfile "$K")" "$(sfile "$GK")"
+# after a /clear the one that was left is held a minute: the word is to wait, before closing anything
+window "$P/one" "$I,-$J"; ask "several: wait two minutes first" one attend 11 "attendez deux minutes"; shut
+# a file the bus or a window wrote is opened only if it is a plain one: a pipe would hold the answer for ever. <title> <code wanted, or any> <args>
+quick() { t=$1 w=$2; shift 2; o=$(cd / && timeout 5 node "$STATE" "$@" 2>&1); c=$?; if [ $c != 124 ] && { [ "$w" = any ] || [ $c = "$w" ]; }; then ok=$((ok+1)); else bad=$((bad+1)); echo "✗ $t: got $c (124 = no answer in 5 s): $o"; [ -z "$FAST" ] || exit 1; fi; }
+mkdir -p "$P/.comm/inbox/one"; mkfifo "$P/.comm/inbox/one/pipe.json"; quick "a pipe for a letter" any "$P" one --json; case "$o" in *'"n":1'*) ok=$((ok+1));; *) bad=$((bad+1)); echo "✗ the pipe is still counted as a letter: $o";; esac; rm "$P/.comm/inbox/one/pipe.json"
+mv "$P/.comm/bridge" "$T/bridge.kept"; mkdir "$P/.comm/bridge"; mkfifo "$P/.comm/bridge/one.json"; quick "a pipe for the bridge's state" any "$P" one --json; rm -r "$P/.comm/bridge"; mv "$T/bridge.kept" "$P/.comm/bridge"
+mkdir -p "$T/piped/.comm"; mkfifo "$T/piped/.comm/config.json"; quick "a pipe for the roster" 2 "$T/piped" one --json; rm -r "$T/piped"
 window "$P/one" "-$GI,-$J"; ask "a reviewer whose conversation is gone explains none" one attend 11 '"why":"elle n'"'"'a encore rien fait'; shut; rm "$(sfile "$GI")"
 window "$P/one" "-$I,@5.3,-$J"; ask "a lock born more than 5 s after counts" one attend 11 "plusieurs conversations"; shut
 window "$P/one" "-$J,-$I"; ask "a lock born before is no reviewer" one attend 11 "plusieurs conversations"; shut
@@ -155,6 +171,7 @@ o=$(cd / && bwrap --ro-bind / / --dev-bind /proc /proc --tmpfs /proc/1 node "$ST
 
 # ---- a Claude
 say '' ''; ask "a Claude with no session" cl ferme 12
+o=$(cd / && node "$STATE" "$P" cl --bus "$P/.comm/bin" --json 2>&1); c=$?; case "$c $o" in "13 "*'"state":"inconnu"'*) ok=$((ok+1));; *) bad=$((bad+1)); echo "✗ no bus is run for a Claude with --bus: got $c: $o"; [ -z "$FAST" ] || exit 1;; esac
 say 7 '{"pid":7,"state":"idle"}'; ask "a Claude at rest" cl repos 0
 say 7 '{"pid":7,"state":null,"status":"shell","why":"its runtime says shell"}'; ask "at rest, a command behind" cl repos 0
 say 7 '{"pid":7,"state":"busy"}'; ask "a Claude that works" cl occupe 10

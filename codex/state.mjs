@@ -48,9 +48,11 @@ const json = args.includes("--json"), everyone = args.includes("--all"), [projec
 if (!project || more !== undefined || everyone === (agent !== undefined)) refuse("usage : state.mjs <projet> <agent> [--json]   ou   state.mjs <projet> --all [--json]")
 const list = (d) => { try { return readdirSync(d) } catch { return [] } }
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
+/** The text of a file of the project's, which a window may have made a pipe: only a plain file is opened, or the answer never comes. */
+const plain = (f) => { if (!statSync(f).isFile()) throw new Error(`${f} n'est pas un fichier`); return readFileSync(f, "utf8") }
 const ROOT = (() => { try { return realpathSync(project) } catch { return refuse(`pas de dossier ${project}`) } })()
 const BIN = given ? resolve(given) : join(ROOT, ".comm", "bin")
-const cfg = (() => { try { const c = JSON.parse(readFileSync(join(ROOT, ".comm", "config.json"), "utf8")); if (!c.agents || typeof c.agents !== "object") throw new Error("pas d'agents"); return c } catch (e) { return refuse(`pas de bus lisible dans ${ROOT} : ${e.message}`) } })()
+const cfg = (() => { try { const c = JSON.parse(plain(join(ROOT, ".comm", "config.json"))); if (!c.agents || typeof c.agents !== "object") throw new Error("pas d'agents"); return c } catch (e) { return refuse(`pas de bus lisible dans ${ROOT} : ${e.message}`) } })()
 if (agent !== undefined && !own(cfg.agents, agent)) refuse(`« ${agent} » n'est pas un agent de ce projet`)
 const { programFor } = await import(join(BIN, "session-registry.mjs")).catch((e) => refuse(`le bus de ${ROOT} est incomplet : ${e.message}`))
 
@@ -61,6 +63,8 @@ const rests = (x) => x.state === "idle" || x.status === "shell"
 const BLIND = "je ne vois pas tous les programmes de ce PC"
 let said
 function claude(a) {
+	// --bus is for a caller that runs nothing a window writes: the roster is read again after a send, and may say « claude » by now
+	if (given) return ["inconnu", "avec --bus, aucun programme des messages n'est lancé pour un Claude"]
 	if (!said) {
 		const env = { ...process.env }; delete env.CLAUDE_COMM_AGENT; delete env.CLAUDE_PROJECT_DIR
 		const r = spawnSync(process.execPath, [join(BIN, "comm.mjs"), "who", "--json"], { cwd: ROOT, env, encoding: "utf8", timeout: 20_000 })
@@ -122,13 +126,16 @@ function firstLine(f) {
  *  the kernel's clock carry the same birth, and one with no file would explain the other, which then explains the conversation - a new one would go
  *  unseen. Born later, before or at the same instant, of another process, or
  *  with no birth time to read (0): the lock counts like any other, and the mail is held.
+ *  A reviewer that has its file has reviewed something: it is placed FIRST, and only on a conversation that has a file. Else a new
+ *  conversation born before it, with no file yet, took the one that was left for its own, and this reviewer stayed out as every sub-agent
+ *  does: the one that was left alone was seen, and given the letter.
  *  `locks`: { pid, born, none: it has no file, head }. Returns the guardians among them. */
 const GUARDIAN_MS = 5000
 function guardians(locks) {
 	const out = new Set(), had = new Set()
-	for (const g of [...locks].sort((a, b) => a.born - b.born)) {
+	for (const g of [...locks].sort((a, b) => a.none - b.none || a.born - b.born)) {
 		if (!g.born || !(g.none || g.head?.guardian)) continue
-		const of = locks.filter((c) => c !== g && c.pid === g.pid && c.born && !c.head?.guardian && !out.has(c) && !had.has(c) && c.born < g.born && g.born - c.born <= GUARDIAN_MS).sort((a, b) => b.born - a.born)[0]
+		const of = locks.filter((c) => c !== g && c.pid === g.pid && c.born && !c.head?.guardian && !out.has(c) && !had.has(c) && (g.none || !c.none) && c.born < g.born && g.born - c.born <= GUARDIAN_MS).sort((a, b) => b.born - a.born)[0]
 		if (of) { had.add(of); out.add(g) }
 	}
 	return out
@@ -230,7 +237,7 @@ function resetOf({ done, limits }) {
 		return at > now ? at : null
 	} catch { return null }
 }
-const bridgeOf = (a) => { try { const b = JSON.parse(readFileSync(join(ROOT, ".comm", "bridge", `${a}.json`), "utf8")); return b && typeof b === "object" ? b : {} } catch { return {} } }
+const bridgeOf = (a) => { try { const b = JSON.parse(plain(join(ROOT, ".comm", "bridge", `${a}.json`))); return b && typeof b === "object" ? b : {} } catch { return {} } }
 const openLetters = (b) => (Array.isArray(b.out) ? b.out : []).filter((o) => o && !o.seenAt)
 const clock = (t) => { const d = new Date(t), z = (n) => String(n).padStart(2, "0"); return `le ${z(d.getDate())}/${z(d.getMonth() + 1)} à ${z(d.getHours())}:${z(d.getMinutes())}` }
 const FIRST = "elle n'a encore rien fait : écrivez-lui une phrase, par exemple « bonjour »"
@@ -254,7 +261,7 @@ function codex(a) {
 	const pids = t ? [t.pid] : T.mine.map((w) => w.pid)
 	if (lockedBy(join(ROOT, ".comm", "bridge", `${a}.lock`)) === undefined) return ["attend", "le programme qui lui porte ses messages ne tourne pas", pids]
 	if (!t) return ["attend", T.twins ? `${T.twins} fenêtres sont ouvertes sous ce nom, et aucune ne reçoit de message : fermez celle qui est de trop`
-		: T.moving ? "elle tient plusieurs conversations à la fois : fermez-la, puis rouvrez-la avec la commande du projet"
+		: T.moving ? "elle tient plusieurs conversations à la fois : attendez deux minutes (après un /clear, la conversation quittée reste une minute) ; si cela dure, fermez-la, puis rouvrez-la avec la commande du projet"
 		: T.fresh ? FIRST
 		: T.elsewhere ? "elle montre une conversation commencée ailleurs : fermez-la, puis rouvrez-la"
 		: T.mine.length && T.mine.every((w) => real(w.home) !== real(HOME)) ? "ses conversations sont rangées ailleurs que dans ~/.codex, et ses messages ne peuvent pas y arriver : fermez-la, puis rouvrez-la avec la commande du projet"
@@ -285,7 +292,7 @@ function state(a) {
 	let r
 	try { r = program === "claude" ? claude(a) : program === "codex" ? codex(a) : ["inconnu", `son « program » dans .comm/config.json est illisible`] } catch (e) { r = ["inconnu", "je n'ai pas pu tout lire", [], String(e.message)] }
 	// each letter by its file, whoever holds it: the box, the bridge between the two (`taking`), or Codex's queue
-	const at = (f) => { try { const m = JSON.parse(readFileSync(f, "utf8")); const to = m.refPath || m.ref; return [{ t: statSync(f).mtimeMs, file: typeof to === "string" ? resolve(ROOT, to) : null }] } catch { return existsSync(f) ? [{ t: statSync(f).mtimeMs, file: null }] : [] } }
+	const at = (f) => { try { const m = JSON.parse(plain(f)); const to = m.refPath || m.ref; return [{ t: statSync(f).mtimeMs, file: typeof to === "string" ? resolve(ROOT, to) : null }] } catch { return existsSync(f) ? [{ t: statSync(f).mtimeMs, file: null }] : [] } }
 	let names; try { names = readdirSync(box).filter((n) => n.endsWith(".json")) } catch (e) { names = e.code === "ENOENT" ? [] : null }
 	if (!names) r = ["inconnu", "je ne peux pas lire sa boîte aux lettres", r[2]]
 	const inBox = new Map((names || []).map((n) => [n, at(join(box, n))])), b = program === "codex" ? bridgeOf(a) : {}, mail = [...inBox.values()].flat()

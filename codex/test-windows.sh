@@ -709,6 +709,12 @@ E
 	has "to a Claude: the bus's own line, as before" "$r" "'old' is NOT running — held in inbox"; hasnt "  and nothing of ours" "$r" "fenêtre"
 	ask_in leader "$P" $BS send chief --ref AGENTS.md >/dev/null
 	has "@asker too" "$(ask_in chief "$P" $BS send @asker --ref note)" "La fenêtre de 'leader' est fermée"
+	# `sent` says it of a Codex too: a letter to one and a letter to a Claude, both waiting
+	ask_in leader "$P" $BS send old --ref AGENTS.md >/dev/null; ask_in leader "$P" $BS send chief --ref AGENTS.md >/dev/null
+	r=$(ask_in leader "$P" $BS sent)
+	has "sent: a Codex's waiting letter is not yet read" "$(echo "$r" | grep ' chief ')" "⧗ pas encore lue"
+	hasnt "  nor said not running" "$(echo "$r" | grep ' chief ')" "running"
+	has "  a Claude's line is the bus's" "$(echo "$r" | grep ' old ')" "'old' is not running; lands when relaunched"
 	echo attend > "$T/fake/state"; r=$(ask_in chief "$P" $BS who)
 	has "who: a Codex is not said not running" "$(echo "$r" | grep ' leader ')" "● leader             ouverte, le courrier attend"
 	has "  a Claude's line is the bus's" "$(echo "$r" | grep ' old ')" "not running"

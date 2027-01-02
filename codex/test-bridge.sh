@@ -301,11 +301,12 @@ g1() {
 new "2g: a window that holds two conversations"
 file $A; file $C; touch -d '1 hour ago' "$(S $C)"; hold w1 $A $C; mail un; B; [ "$(nq $A)" = 0 ] && [ "$(nq $C)" = 0 ] && [ "$(box gpt)" = 1 ] && grep -q 'several conversations' "$L"; ok $? "2g: moving: neither is given, the log says so"
 [ "$(box leader)" = 0 ]; ok $? "not told yet"; waited; B; B; [ "$(inl 'plusieurs conversations')" = 1 ]; ok $? "2g: ten minutes of it: the leader is told, once"
+grep -q 'après un /clear' "$PJ"/.comm/bridge/*avis* && ! grep -q 'serveur partagé' "$PJ"/.comm/bridge/*avis*; ok $? "a window of its own: the shared server is not blamed"
 turned $C 5; hold w1 $C; B; [ "$(nq $C)" = 1 ] && [ "$(nq $A)" = 0 ]; ok $? "one is left: given at once, its turn ended 5 s ago"
 }
 g1b() {
 new "2g: a sub-agent's lock"
-file $A; meta $C; sed -i 's/"source":"vscode"/"source":{"subagent":{"other":"guardian"}}/' "$(S $C)"; turned $C 5; hold w1 $A; hold w1 $A $C NOG; mail un; B; [ "$(nq $A)" = 1 ] && [ "$(nq $C)" = 0 ]; ok $? "2g: it does not count: the window is not moving"   # NOG: a reviewer has no reviewer of its own
+file $A; meta $C; sed -i 's/"source":"vscode"/"source":{"subagent":{"other":"guardian"}}/' "$(S $C)"; turned $C 5; hold w1 $A $C NOG; mail un; B; [ "$(nq $A)" = 1 ] && [ "$(nq $C)" = 0 ]; ok $? "2g: it does not count: the window is not moving"   # NOG: C is the one reviewer of A, Codex keeps one
 }
 g2() {
 new "2g: a window with no turn yet"
@@ -396,6 +397,7 @@ IN=$d/autre; win; there=$!; IN=; B; [ "$(nq $A)" = 1 ]; ok $? "S5: a window stan
 arrive $A; B; grep -q '✓ pont-' "$L" && ! grep -q 'had left' "$L"; ok $? "S5: seen, and not taken as a window that has left"
 kill $there; sleep 0.2; mail deux; B; [ "$(nq $A)" = 0 ] && [ "$(box gpt)" = 1 ]; ok $? "S5: that window closed, its lock stays: held again"
 waited; B; [ "$(inl 'plusieurs conversations')" = 1 ]; ok $? "S5: ten minutes: the leader is told"
+grep -q 'serveur partagé' "$PJ"/.comm/bridge/*avis*; ok $? "(control) the server's window: the server is named"
 }
 gpt2() { mkdir -p "$PJ/gpt2/sous"; node -e 'const f=process.argv[1],fs=require("fs"),c=JSON.parse(fs.readFileSync(f));c.agents.gpt2="gpt2";fs.writeFileSync(f,JSON.stringify(c))' "$PJ/.comm/config.json"; meta $A cli codex-tui "$PJ/gpt"; turned $A 600; meta $C cli codex-tui "$PJ/gpt2"; turned $C 600; serve srv $A $C; }
 d2() {
@@ -1145,6 +1147,24 @@ hold w1 $A; B; [ "$(nq $A)" = 1 ]; ok $? "control: gone: given"
 : > "q/$A"; printf 'const fs = require("fs"), real = fs.statSync\nfs.statSync = (f, ...a) => { const s = real(f, ...a), m = /^(.*\\/)(ffffffff-aaaa|01a2d28d-0000)[^/]*\\.lock$/.exec(String(f)); if (m) s.birthtimeMs = real(m[1] + "%s.lock").birthtimeMs + 300; return s }\nrequire("module").syncBuiltinESMExports()\n' $A > tie.cjs
 hold w1 $A $X NOG; mail deux; NODE_OPTIONS="--require $d/tie.cjs" B; [ "$(nq $A)" = 0 ] && [ "$(box gpt)" = 1 ] && several; ok $? "born at the same instant as the reviewer: neither explains the other, held"
 }
+gd12() {
+new "guardian: a reviewer with its file takes its own conversation first"
+file $A; reviewed $A; hold w1 $A NOG; hold w1 $A $X NOG; hold w1 $A $X $(gtwin $A) NOG; mail un; B; [ "$(nq $A)" = 0 ] && [ "$(box gpt)" = 1 ] && several; ok $? "a new one born before that reviewer: held"
+hold w1 $A $(gtwin $A) NOG; B; [ "$(nq $A)" = 1 ]; ok $? "control: the new one gone: given"
+new "guardian: the same, born at the reviewer's instant"
+file $A; reviewed $A; hold w1 $A NOG; hold w1 $A $(gtwin $A) NOG; hold w1 $A $(gtwin $A) $X NOG; sametick $X $(gtwin $A); mail un; NODE_OPTIONS="--require $d/tie.cjs" B; [ "$(nq $A)" = 0 ] && [ "$(box gpt)" = 1 ] && several; ok $? "born before that reviewer: held (the same instant)"
+}
+gd13() {
+new "guardian: the same with a sub-agent in the conversation's place"
+file $A; subagent $C; hold w1 $A; hold w1 $A $C NOG; hold w1 $A $C $X NOG; hold w1 $A $C $X $(gtwin $C) NOG; mail un; B; [ "$(nq $A)" = 0 ] && [ "$(box gpt)" = 1 ] && several; ok $? "a new one born before the sub-agent's reviewer: held"
+hold w1 $A $C $(gtwin $C) NOG; B; [ "$(nq $A)" = 1 ]; ok $? "control: the new one gone: given"
+new "guardian: a sub-agent's reviewer, born at the new one's instant"
+file $A; subagent $C; hold w1 $A; hold w1 $A $C NOG; hold w1 $A $C $(gtwin $C) NOG; hold w1 $A $C $(gtwin $C) $X NOG; sametick $X $(gtwin $C); mail un; NODE_OPTIONS="--require $d/tie.cjs" B; [ "$(nq $A)" = 0 ] && [ "$(box gpt)" = 1 ] && several; ok $? "born before the sub-agent's reviewer: held (the same instant)"
+}
+# a sub-agent's conversation and its reviewer, both with their files
+subagent() { meta $1; sed -i 's/"source":"vscode"/"source":{"subagent":{"thread_spawn":{"depth":1}}}/' "$(S $1)"; turned $1 600; reviewed $1; }
+# <a lock> <another>: the first is read with the second's birth, as two files made in one tick
+sametick() { printf 'const fs = require("fs"), real = fs.statSync\nfs.statSync = (f, ...a) => { const s = real(f, ...a); if (String(f).endsWith("/%s.lock")) s.birthtimeMs = real(String(f).replace(/[^/]*$/, "%s.lock")).birthtimeMs; return s }\nrequire("module").syncBuiltinESMExports()\n' "$1" "$2" > tie.cjs; }
 gd11() {
 new "guardian: a side chat (as before: its own lock counts)"
 file $A; hold w1 $A; meta $C; sed -i 's/"source":"vscode"/"source":"cli","thread_source":"tui_side_chat"/' "$(S $C)"; turned $C 5; hold w1 $A $C; mail un; B; [ "$(nq $A)" = 0 ] && [ "$(nq $C)" = 0 ] && [ "$(box gpt)" = 1 ]; ok $? "held while it is open"
@@ -1153,7 +1173,7 @@ hold w1 $A; B; [ "$(nq $A)" = 1 ]; ok $? "closed: given"
 
 if [ -n "$1" ]; then "$1"; exit $f; fi
 export BRIDGE START V3 V4 V42 BRIDGE_T="$T"; me=$H/$(basename -- "$0")
-all='s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 k1 k4 k4b k5 k6 k8 k9 k10 k12 k13 k13b k15 k18 k19 k20 k21 g1 g1b g2 g2b g3 g3b g3c e1 e2 r1 i1 i2 i3 i4 i5 v3 kin kring kwin kstate kcount kpiece kslow kpause s14b q1 q2 q4 q5 d1 d2 d3 d4 kname krec g3d onewin ownproc again resend noturn noturn2 nobox quote quote2 aA aB aC aD aG twoours sub sub2 symlinked names unread t1 t2 t3 t4 t4b t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 opening opening2 twoforeign ownerfold ourlock box000 v4 v42 pause pause2 said_paths many found lost longturn twin twin2 outside short morning visitor inner desktop nobridge named_in_it born units bounds own stays deaf oneplace uncounted twice powercut equal stops both again2 shared gd1 gd2 gd3 gd4 gd5 gd6 gd7 gd8 gd9 gd10 gd11'
+all='s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 k1 k4 k4b k5 k6 k8 k9 k10 k12 k13 k13b k15 k18 k19 k20 k21 g1 g1b g2 g2b g3 g3b g3c e1 e2 r1 i1 i2 i3 i4 i5 v3 kin kring kwin kstate kcount kpiece kslow kpause s14b q1 q2 q4 q5 d1 d2 d3 d4 kname krec g3d onewin ownproc again resend noturn noturn2 nobox quote quote2 aA aB aC aD aG twoours sub sub2 symlinked names unread t1 t2 t3 t4 t4b t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 opening opening2 twoforeign ownerfold ourlock box000 v4 v42 pause pause2 said_paths many found lost longturn twin twin2 outside short morning visitor inner desktop nobridge named_in_it born units bounds own stays deaf oneplace uncounted twice powercut equal stops both again2 shared gd1 gd2 gd3 gd4 gd5 gd6 gd7 gd8 gd9 gd10 gd11 gd12 gd13'
 printf '%s\n' $all | xargs -P 4 -I@ sh -c 'timeout -k 5 300 sh "$1" @ > "$2/@.out" 2>&1; r=$?; [ $r != 124 ] || echo "  FAIL scenario @ not ended after 300 s" >> "$2/@.out"; echo $r > "$2/@.exit"' sh "$me" "$T"
 for s in $all; do cat "$T/$s.out"; [ "$(cat "$T/$s.exit")" = 0 ] || f=1; done
 k=$(cat "$T"/*.out | grep -c '^  SKIP'); echo; [ $f = 0 ] && echo "ALL OK$([ "$k" = 0 ] || echo " ($k SKIPPED)")" || echo "SOME FAILED"; exit $f

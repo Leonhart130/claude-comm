@@ -748,6 +748,11 @@ function sentTo(out, root, to) {
 	l.splice(i, n, `  ${AFTER_SEND[s.state](to, s.why)}`)
 	return l.join("\n")
 }
+/** What `sent` printed: of a Codex the bus cannot say whether it runs, so a letter that waits is only not yet read. */
+const notYet = (out, cfg) => out.split("\n").map((l) => {
+	const m = /⧗ (?:pending|PENDING|STUCK) — (?:a session in )?'([^']*)'[^⧗]*$/.exec(l)
+	return m && own(cfg.agents, m[1]) && programFor(cfg, m[1]) === "codex" ? `${l.slice(0, m.index)}⧗ pas encore lue` : l
+}).join("\n")
 /** What `who` printed, "not running" replaced on each Codex agent's line. */
 const rosterOf = (out, root, cfg) => out.split("\n").map((l) => {
 	const m = /^  ○ (\S+) +not running */.exec(l)
@@ -778,15 +783,15 @@ function bus(args) {
 	let fd
 	try { fd = openSync(comm, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW) } catch { no(`✗ ${comm} devrait être un dossier et n'en est pas un (lien ou fichier) : rien n'est fait.`) }
 	const program = claim ? [join(BUS, "claim.mjs"), ...rest, "--root", root] : [join(BUS, "comm.mjs"), verb, ...(verb === "send" ? spokeRef(root, cfg, me, dir, rest) : rest)]
-	// Whose words are read again before they are shown: a letter to a Codex, and the roster.
+	// Whose words are read again before they are shown: a letter to a Codex, what was sent, and the roster.
 	const to = verb === "send" ? addressee(root, cfg, me, rest).to : null
-	const again = (to && programFor(cfg, to) === "codex") || (verb === "who" && !rest.includes("--json"))
+	const again = (to && programFor(cfg, to) === "codex") || verb === "sent" || (verb === "who" && !rest.includes("--json"))
 	// Run from the project's root, never from a folder a window writes: the bus takes the project from the nearest .comm/config.json above.
-	const r = spawnSync(bwrap, ["--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--bind-fd", "3", comm, "--chdir", root, process.execPath, ...program], { stdio: ["inherit", again ? "pipe" : "inherit", "pipe", fd] })
+	const r = spawnSync(bwrap, ["--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--bind-fd", "3", comm, "--chdir", root, process.execPath, ...program], { stdio: ["inherit", again ? "pipe" : "inherit", "pipe", fd], maxBuffer: 1 << 26 })
 	closeSync(fd)
 	if (again) {
 		const out = String(r.stdout || "")
-		process.stdout.write(r.status !== 0 ? out : to ? sentTo(out, root, to) : rosterOf(out, root, cfg))
+		process.stdout.write(r.status !== 0 ? out : to ? sentTo(out, root, to) : verb === "sent" ? notYet(out, cfg) : rosterOf(out, root, cfg))
 	}
 	const err = String(r.stderr || "")
 	process.stderr.write(err)

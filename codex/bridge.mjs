@@ -69,9 +69,11 @@
  *   Two projects of one folder name cannot both have services (start.sh refuses the second).
  *   Killed after the send by the bus, before the state is written: the recipient has the file twice.
  *   A lock needs no right to write: a process of Codex's can hold an old conversation's, and the letter goes there.
- *   A /clear (/new) within 5 s of a conversation's lock, while Codex's reviewer for it is not there (it could not open): the new conversation
- *   is taken for that reviewer, and a letter can go to the one that was left. A lock file left by a kill and used again keeps its old birth:
- *   its reviewer counts, and the mail waits until that window's first reviewed command or its closing.
+ *   A /clear (/new) within 5 s of a conversation's or a sub-agent's lock, while Codex's reviewer for it is not there (not yet, or it could not
+ *   open): the new conversation is taken for that reviewer, and a letter can go to the one that was left. A lock file left by a kill is swept
+ *   by the next Codex's first lock (writer_lock.rs `acquire`); it is used again, with its old birth, only if that sweep was skipped (another
+ *   Codex held the home's coordination lock) or the kill came after this window's first lock: its reviewer counts, and the mail waits until
+ *   that window's first reviewed command or its closing.
  *   20 000 files that are not carried: about 1 s a look, one notice, a state of 1.3 MB.
  *   By reading: a process named `claude` that says it is the leader, started by Codex, can draw a second bell to Codex's own window.
  *   An outbox removed is made again; one that cannot be made or read is told. One bridge an agent: start it through `flock -n` (start.sh).
@@ -419,13 +421,16 @@ function heldLocks() {
  *  the kernel's clock carry the same birth, and one with no file would explain the other, which then explains the conversation - a new one would go
  *  unseen. Born later, before or at the same instant, of another process, or
  *  with no birth time to read (0): the lock counts like any other, and the mail is held.
+ *  A reviewer that has its file has reviewed something: it is placed FIRST, and only on a conversation that has a file. Else a new
+ *  conversation born before it, with no file yet, took the one that was left for its own, and this reviewer stayed out as every sub-agent
+ *  does: the one that was left alone was seen, and given the letter.
  *  `locks`: { pid, born, none: it has no file, head }. Returns the guardians among them. */
 const GUARDIAN_MS = 5000
 function guardians(locks) {
 	const out = new Set(), had = new Set()
-	for (const g of [...locks].sort((a, b) => a.born - b.born)) {
+	for (const g of [...locks].sort((a, b) => a.none - b.none || a.born - b.born)) {
 		if (!g.born || !(g.none || g.head?.guardian)) continue
-		const of = locks.filter((c) => c !== g && c.pid === g.pid && c.born && !c.head?.guardian && !out.has(c) && !had.has(c) && c.born < g.born && g.born - c.born <= GUARDIAN_MS).sort((a, b) => b.born - a.born)[0]
+		const of = locks.filter((c) => c !== g && c.pid === g.pid && c.born && !c.head?.guardian && !out.has(c) && !had.has(c) && (g.none || !c.none) && c.born < g.born && g.born - c.born <= GUARDIAN_MS).sort((a, b) => b.born - a.born)[0]
 		if (of) { had.add(of); out.add(g) }
 	}
 	return out
@@ -730,7 +735,7 @@ function waiting(T, mail, open) {
 	say(T.moving ? `⏸ mail for ${AGENT} waits: its window holds several conversations, it moves from one to another` : `⏸ mail for ${AGENT} waits: its window has had no turn yet`)
 	// S1: ten minutes of the STATE too: a letter of the night and a window just opened are no fault
 	if (long(k, since)) notice(`${k}:${w.ids.join("+")}`, T.moving
-		? `La fenêtre de ${AGENT} tient plusieurs conversations à la fois et ${who} attend depuis plus de 10 minutes : je ne sais pas laquelle elle montre, je ne donne rien. Le serveur partagé de Codex fait cela : ouvrir la fenêtre avec --no-daemon.`
+		? `La fenêtre de ${AGENT} tient plusieurs conversations à la fois et ${who} attend depuis plus de 10 minutes : je ne sais pas laquelle elle montre, je ne donne rien. ${served(w.pid) ? "Le serveur partagé de Codex fait cela : ouvrir la fenêtre avec --no-daemon." : "Ce n'est pas le passage de l'une à l'autre après un /clear, qui dure une minute : fermer la fenêtre, puis la rouvrir."}`
 		: `La fenêtre de ${AGENT} est ouverte et n'a pas encore eu de tour ; la lettre viendra avec son premier.`)
 }
 /** A letter queued behind a turn that sleeps by its own tool waits for the pause to end: only input for the ACTIVE turn cuts it short.
