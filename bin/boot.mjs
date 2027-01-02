@@ -781,9 +781,10 @@ const hiddenCodex = codexLeader && !windowPid && !has("--hook")
 	// root must be the target's - and returns nothing otherwise. So a name the bus REFUSES
 	// was being written into both instruments as fact. The bus is asked first now; a
 	// declared name still wins, but it wins through the checks instead of around them.
-	const resolved = askBus(session, codexPid && env ? declared : undefined)
-	const unasked = resolved === undefined
-	sessionAgent = resolved || "unnamed"
+	const deliberate = declared === "none"
+	const { agent, problem } = deliberate ? {} : askBus(session, codexPid && env ? declared : undefined)
+	const unasked = !!problem
+	sessionAgent = agent || "unnamed"
 	const kitty = (env && env.get("KITTY_LISTEN_ON") || "").match(/kitty-(\d+)/)
 	const where = codexPid ? `codex /proc/${session}` : session ? `/proc/${session}`
 		: hiddenCodex ? "no visible agent window - run outside the sandbox from a kitty window opened with codex --no-daemon" : "no claude ancestor"
@@ -822,9 +823,9 @@ const hiddenCodex = codexLeader && !windowPid && !has("--hook")
 	// `none` is not a typo: `comm who` prints it as the documented way to take a session OFF
 	// the bus deliberately, so it is the one refusal that is not a fault.
 	const refused = !unasked && declared && !onBus
-	const deliberate = declared === "none"
 	const how = unasked
-		? "the bus could not be asked here - identity unknown, recording as unnamed"
+		? (declared ? `declared "${declared}" - ` : "") +
+			`the bus could not be asked here (${problem}) - identity unknown, recording as unnamed. Check the window folder and retry node bin/comm.mjs whoami there`
 		: declared
 		? (onBus && sessionAgent === declared ? `declared "${declared}" - honoured by the bus`
 			: onBus ? `declared "${declared}" but the bus resolved "${sessionAgent}" - the record follows the bus`
@@ -858,20 +859,29 @@ const hiddenCodex = codexLeader && !windowPid && !has("--hook")
 
 /**
  * The agent name as the BUS resolves it - never a second implementation of the rule.
- * A negative reply (null) is distinct from a failed query (undefined).
+ * A negative reply ({}) is distinct from a failed query ({ problem }).
  * In a sandbox spawnSync can report both status 0 and EPERM, with no output.
  */
 function askBus(sessionPidForCwd, declared) {
+	const failure = e => {
+		const code = e?.code || (/^E[A-Z]+$/.test(e?.message) && e.message) || e?.name || "unknown error"
+		return { problem: code === "ETIMEDOUT" ? "timed out after 5 s"
+			: code === "ENOENT" ? "window folder or executable missing (ENOENT)" : `whoami failed (${code})` }
+	}
 	try {
 		let cwd = ROOT
 		try { cwd = readlinkSync(`/proc/${sessionPidForCwd}/cwd`) } catch {}
 		const r = spawnSync(process.execPath, [join(ROOT, "bin", "comm.mjs"), "whoami", "--agent-root", cwd],
 			{ cwd, encoding: "utf8", timeout: 5000, ...(declared === undefined ? {} : { env: { ...process.env, CLAUDE_COMM_AGENT: declared } }) })
-		if (r.error || r.signal) return undefined
-		if (r.status === 1) return null
-		if (r.status === 0) return r.stdout?.trim() || undefined
-	} catch {}
-	return undefined
+		if (r.error) return failure(r.error)
+		if (r.signal) return { problem: "killed by " + r.signal }
+		// An unhandled Node error and an unusable roster also exit 1. Never echo arbitrary stderr.
+		const err = r.stderr || ""
+		if (r.status === 1 && (!err || err.replace(/\r?\n$/, "") === "no .comm/ found above cwd. Run `comm init` at your project root.")) return {}
+		if (r.status !== 0) return { problem: `exit ${r.status}` + (err ? " with a diagnostic" : "") }
+		const agent = r.stdout?.trim()
+		return agent ? { agent } : { problem: "empty reply" }
+	} catch (e) { return failure(e) }
 }
 
 // -- 1c. the session registry: which transcript is THIS pid writing NOW? -----
@@ -1318,7 +1328,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// Re-measure if this corpus changes character. FINDINGS.md#tier0-calibration
 		const BYTES_PER_TOKEN = 2.70
 		const size = total > TIER0_BUDGET * 0.85
-		const causes = codexLeader ? [blank && "agents-empty", size && "tier0-size",
+		const causes = codexLeader ? [blank && "agents-empty", total > TIER0_BUDGET ? "tier0-over" : size && "tier0-size",
 			missing.length && "tier0-missing", unreadable.length && "tier0-unreadable"].filter(Boolean) : null
 		// --close prints only the first 96 characters of an unacknowledged row.
 		const why = blank ? "AGENTS.md is empty or whitespace only, so Codex skips it. Add the leader's instructions - " : ""
