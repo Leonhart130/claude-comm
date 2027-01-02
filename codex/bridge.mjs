@@ -70,7 +70,10 @@
  *   By reading: a process named `claude` that says it is the leader, started by Codex, can draw a second bell to Codex's own window.
  *   An outbox removed is made again; one that cannot be made or read is told. One bridge an agent: start it through `flock -n` (start.sh).
  *   An agent added to the roster has no bridge until start.sh is run again; its mail waits and nothing says so.
- *   Two windows that stand equal: held. A window is taken at its word for the name it declares; on the shared server no name is seen.
+ *   Two windows that stand equal: held. A window is taken at its word for the name it declares; on the shared server no name is seen. Once a
+ *   window of the agent's has declared it (kept in the state), one that declares nothing gets no letter. Left: before that first time (or
+ *   after a lost state), a window that declares nothing is still taken; and a team that goes back to plain `codex` receives nothing, which
+ *   is told (delete "named" in .comm/bridge/<agent>.json).
  *   A turn's end is judged on the windows a letter would go to: with two that stand equal, or none open, no new failure is seen.
  *   A leader with no bridge is told by another agent's bridge, and only when that agent has mail for it: the leader alone, or a timer's
  *   letter, waits in silence.
@@ -356,10 +359,17 @@ function stranger(p, d) {
 	if (PROGRAM !== "codex") return ""
 	if (busOf(d) !== ROOT) return "the bus answers another project there (a .comm/config.json of its own)"
 	const as = declaredOf(p)
-	return as === null ? "what it declares cannot be read" : as && as !== AGENT ? `it declares itself '${plain(as, 40)}'` : ""
+	return as === null ? "what it declares cannot be read" : as && as !== AGENT ? `it declares itself '${plain(as, 40)}'` : !as && st.named ? UNNAMED : ""
 }
+const UNNAMED = "it declares no name, and a window of this agent's did"
 const stands = (p) => { const d = windowAt(p); return d !== null && !stranger(p, d) }
 const ownOpen = () => readdirSync("/proc").some((p) => /^\d+$/.test(p) && stands(p))
+/** Once a window of this agent's has declared its name, one that declares nothing is never taken for it (the owner's own `codex` at the
+ *  root, after the leader's closed). Any standing window that declares counts, with a conversation of ours or none yet; kept in the state. */
+function sawName() {
+	if (st.named || PROGRAM !== "codex") return
+	if (list("/proc").some((p) => /^\d+$/.test(p) && stands(p) && declaredOf(p) === AGENT)) { st.named = true; keep() }
+}
 /** The write locks of the machine: a file's key, and who holds it. */
 const locksNow = () => new Map([...readFileSync("/proc/locks", "utf8").matchAll(/^\d+: FLOCK\s+\S+\s+WRITE\s+(\d+)\s+([0-9a-f]+):([0-9a-f]+):(\d+)\s/gm)].map((m) => [`${parseInt(m[2], 16)}:${parseInt(m[3], 16)}:${m[4]}`, Number(m[1])]))
 // a lock is a device AND an inode; the kernel packs major and minor into st.dev this way
@@ -684,17 +694,18 @@ function paused(T, open) {
 /** Leader on codex and no window of the agent's: the mail waits, never elsewhere; after 10 min somebody is told. */
 function closed(mail, open) {
 	ended(...WAITS)
-	let stray = null   // a window that stands where the agent's would, and is not it
+	let stray = null, unnamed = false   // a window that stands where the agent's would, and is not it
 	for (const p of list("/proc")) {
 		const d = /^\d+$/.test(p) && windowAt(p), why = d && stranger(p, d)
-		if (why && (ownerOf(d) === AGENT || ownerOf(d) === undefined)) { say(`  a window stands in ${d}, and gets nothing: ${why}`); if (d === DIR || d.startsWith(DIR + sep)) stray = d }
+		if (why && (ownerOf(d) === AGENT || ownerOf(d) === undefined)) { say(`  a window stands in ${d}, and gets nothing: ${why}`); if (d === DIR || d.startsWith(DIR + sep)) { stray = d; unnamed ||= why === UNNAMED } }
 	}
 	say(`⏸ mail for ${AGENT} waits: no window of its own is open`)
 	const who = whose(senders(mail, open))
 	if (long("closed", waitingSince(mail, open))) notice(`closed:${stamp().slice(0, 10)}`, stray
 		? `Une fenêtre Codex est ouverte dans ${stray}, mais ce n'est pas celle de ${AGENT} : rien n'y est mis, et ${who} attend depuis plus de 10 minutes. Ouvrir celle de ${AGENT} à sa place.`
 		: `La fenêtre de ${AGENT} est fermée et ${who} l'attend depuis plus de 10 minutes : il y sera donné à sa réouverture, rien n'est perdu.`,
-		ME && stray ? `Une fenêtre Codex est ouverte dans le dossier « ${plain(basename(stray), 60)} », mais pas là où il faut pour le responsable : rien n'y est mis, et un message attend. Ouvrez le responsable avec la commande « leader », à la racine du projet.` : undefined)
+		ME && unnamed ? `La fenêtre ouverte avec « leader » est fermée, et celle qui reste n'a pas été ouverte ainsi : rien n'y est mis, et un message attend. Ouvrez le responsable avec la commande « leader », à la racine du projet.`
+		: ME && stray ? `Une fenêtre Codex est ouverte dans le dossier « ${plain(basename(stray), 60)} », mais pas là où il faut pour le responsable : rien n'y est mis, et un message attend. Ouvrez le responsable avec la commande « leader », à la racine du projet.` : undefined)
 }
 let watched = 0
 function toCodex() {
@@ -773,7 +784,7 @@ function tellLost() {
 try { recover() } catch (e) { say(`✗ recover: ${plain(e.message, 200)}`) }
 for (;;) {
 	try { await refresh() } catch (e) { say(`✗ refresh: ${plain(e.message, 200)}`) }
-	for (const step of [tellLost, toClaude, ringLeader, toCodex]) try { step() } catch (e) { say(`✗ ${step.name}: ${plain(e.message, 200)}`) }
+	for (const step of [tellLost, toClaude, ringLeader, sawName, toCodex]) try { step() } catch (e) { say(`✗ ${step.name}: ${plain(e.message, 200)}`) }
 	if (process.argv.includes("--once")) break
 	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, EVERY)
 }

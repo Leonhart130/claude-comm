@@ -228,9 +228,16 @@ M=[
  ('S9 the lock not looked at', [('if (!since.length || held) return', 'if (!since.length) return')], 'nobridge', 'holds its lock'),
  ('S9 told at once', [('if (long("nobridge", since)) owner(', 'if (1) owner(')], 'nobridge', 'not at once'),
  ('S10 the writer not named', [('const f = [...new Set(from)].filter((a) => a && a !== LEADER)', 'const f = []')], 'named_in_it', 'reads whose'),
- ('S10 a window at the wrong place is closed', [('if (d === DIR || d.startsWith(DIR + sep)) stray = d', '')], 't4', "not at the leader's place"),
+ ('S10 a window at the wrong place is closed', [('{ stray = d; unnamed ||= why === UNNAMED }', '{}')], 't4', "not at the leader's place"),
  ('S10 born elsewhere not seen', [('const elsewhere = [...windows.values()].some((w) => !w.rank && !served(w.pid) && stands(w.pid))', 'const elsewhere = false')], 'born', 'not told to write'),
  ('N5 the bridge takes the names', [('if (AGENT === "owner" || AGENT.endsWith("-dead")) die', 'if (0) die')], 'own', 'by start.sh and by the bridge'),
+ # the cures of CHECK-A (2027-01-02)
+ ('F1 no window is remembered', [('stands(p) && declaredOf(p) === AGENT)) { st.named = true', 'false)) { st.named = true')], 'stays', 'its window closed'),
+ ('F1 remembered and not acted on', [('!as && st.named ? UNNAMED : ""', '""')], 'stays', 'its window closed'),
+ ('F1 not kept across a restart', [('{ st.named = true; keep() }', '{ st.named = true }')], 'stays', 'across a restart'),
+ ('F1 only a window that holds a conversation', [('list("/proc").some((p) => /^\\d+$/.test(p) && stands(p) && declaredOf(p) === AGENT)', 'heldLocks().some((l) => stands(String(l.pid)) && declaredOf(l.pid) === AGENT)')], 'stays', 'only opening'),
+ ('F1 any name counts, none too', [('stands(p) && declaredOf(p) === AGENT)) { st.named = true', 'stands(p))) { st.named = true')], 'stays', 'nobody ever declared'),
+ ('F1 the owner reads of a wrong place', [('ME && unnamed ?', 'ME && 0 ?')], 'stays', 'letters wait'),
 ]
 MS=[('K8 ten starts and no more', 'StartLimitIntervalSec=0', 'StartLimitIntervalSec=600', 'k8', 'K8:'),
  ('5 no OnFailure', 'OnFailure=$DEAD\n', '', 't15', 'OnFailure'),

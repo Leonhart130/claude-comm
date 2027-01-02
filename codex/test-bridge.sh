@@ -896,6 +896,24 @@ waited; br chief; br chief; [ "$(inl 'Deux fenêtres')" = 1 ]; ok $? "B3: ten mi
 shut side; br chief; [ "$(nq $CH)" = 1 ]; ok $? "control: one closed: given"
 }
 
+dec() { export CLAUDE_COMM_AGENT=$1; at "$2" "$PJ" $3; unset CLAUDE_COMM_AGENT; }   # <agent> <window> [conversation]: one that declares it
+stays() {
+newteam "F1: a team where no window ever declared a name"; windows; shut wl; conv $X "$PJ"; at side "$PJ" $X
+post chief leader UN; br leader; [ "$(nq $X)" = 1 ] && ! grep -q '"named"' "$PJ/.comm/bridge/leader.json"; ok $? "control: nobody ever declared: the one window at the root receives, as before"
+newteam "F1: the leader's window closes, the owner's own codex at the root stays"; windows; shut wl; dec leader wl $L0; conv $X "$PJ"; at side "$PJ" $X
+post chief leader UN; br leader; [ "$(nq $L0)" = 1 ] && [ "$(nq $X)" = 0 ]; ok $? "control: both open: the declared one"; arrive $L0; br leader
+shut wl; post chief leader DEUX; br leader; [ "$(nq $X)" = 0 ] && [ "$(box leader)" = 1 ]; ok $? "F1: its window closed: held, never the owner's own"
+waited; br leader; br leader; [ "$(told 'celle qui reste')" = 1 ] && [ "$(nq $X)" = 0 ]; ok $? "F1: ten minutes: the owner is told that letters wait"
+dec leader wl $L0; br leader; [ "$(nq $L0)" = 1 ]; ok $? "control: opened again, declaring: given"
+newteam "F1: a letter queued to the leader, its window closes before reading it"; windows; shut wl; dec leader wl $L0; conv $X "$PJ"; at side "$PJ" $X
+post chief leader UN; br leader; shut wl; : > "q/$L0"; AG=leader age 60000; br leader; br leader; [ "$(nq $X)" = 0 ]; ok $? "F1: not given again to the owner's window"
+newteam "F1: declared while no letter waits"; windows; shut wl; dec leader wl $L0; br leader; shut wl; conv $X "$PJ"; at side "$PJ" $X
+post chief leader UN; br leader; [ "$(nq $X)" = 0 ] && [ "$(box leader)" = 1 ]; ok $? "F1: kept across a restart of the bridge: held"
+newteam "F1: the leader's window stands, its lock not taken yet"; windows; shut wl; conv $X "$PJ"; at side "$PJ" $X; export CLAUDE_COMM_AGENT=leader; win; unset CLAUDE_COMM_AGENT
+post chief leader UN; br leader; [ "$(nq $X)" = 0 ] && [ "$(box leader)" = 1 ]; ok $? "F1: a window only opening: held"
+newteam "F1: the leader's window shows a conversation born elsewhere"; windows; shut wl; conv $X "$PJ"; at side "$PJ" $X; conv $A "$d/elsewhere"; dec leader wl $A
+post chief leader UN; br leader; [ "$(nq $X)" = 0 ] && [ "$(nq $A)" = 0 ] && [ "$(box leader)" = 1 ]; ok $? "F1: a conversation born elsewhere: held"
+}
 outside() {
 newteam "B4: five harmless reasons, then what stops the team"; windows
 five() { node -e 'require("fs").writeFileSync(process.argv[1],JSON.stringify(process.argv.slice(2).map(k=>({k,t:Date.now()}))))' "$PJ/.comm/bridge/owner.json" "$@"; : > "$d/notified"; }
@@ -983,7 +1001,7 @@ for a in owner chief-dead; do r=0; sh "$START" "$PJ" $a > o6 2>&1 || r=$?; r2=0;
 
 if [ -n "$1" ]; then "$1"; exit $f; fi
 export BRIDGE START V3 V4 V42 BRIDGE_T="$T"; me=$H/$(basename -- "$0")
-all='s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 k1 k4 k4b k5 k6 k8 k9 k10 k12 k13 k13b k15 k18 k19 k20 k21 g1 g1b g2 g2b g3 g3b g3c e1 e2 r1 i1 i2 i3 i4 i5 v3 kin kring kwin kstate kcount kpiece kslow kpause s14b q1 q2 q4 q5 d1 d2 d3 d4 kname krec g3d onewin ownproc again resend noturn noturn2 nobox quote quote2 aA aB aC aD aG twoours sub sub2 link names unread t1 t2 t3 t4 t4b t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 opening opening2 twoforeign ownerfold ourlock box000 v4 v42 pause pause2 said_paths many found lost longturn twin twin2 outside short morning visitor inner desktop nobridge named_in_it born units bounds own'
+all='s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 k1 k4 k4b k5 k6 k8 k9 k10 k12 k13 k13b k15 k18 k19 k20 k21 g1 g1b g2 g2b g3 g3b g3c e1 e2 r1 i1 i2 i3 i4 i5 v3 kin kring kwin kstate kcount kpiece kslow kpause s14b q1 q2 q4 q5 d1 d2 d3 d4 kname krec g3d onewin ownproc again resend noturn noturn2 nobox quote quote2 aA aB aC aD aG twoours sub sub2 link names unread t1 t2 t3 t4 t4b t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 opening opening2 twoforeign ownerfold ourlock box000 v4 v42 pause pause2 said_paths many found lost longturn twin twin2 outside short morning visitor inner desktop nobridge named_in_it born units bounds own stays'
 printf '%s\n' $all | xargs -P 4 -I@ sh -c 'sh "$1" @ > "$2/@.out" 2>&1; echo $? > "$2/@.exit"' sh "$me" "$T"
 for s in $all; do cat "$T/$s.out"; [ "$(cat "$T/$s.exit")" = 0 ] || f=1; done
 k=$(cat "$T"/*.out | grep -c '^  SKIP'); echo; [ $f = 0 ] && echo "ALL OK$([ "$k" = 0 ] || echo " ($k SKIPPED)")" || echo "SOME FAILED"; exit $f
