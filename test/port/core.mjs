@@ -607,18 +607,27 @@ export function notRandom(ends) {
 	return null
 }
 
-/** Times and random ids out: ids by rank of appearance, so that two messages swapped still show. A stamp or a start tick
- *  has no rank: two of them are equal or not by a millisecond's chance. */
-export function normalized(run, own = (t) => t) {
-	const ranks = { ID: new Map() }
-	const rank = (kind, v) => { if (!ranks[kind].has(v)) ranks[kind].set(v, ranks[kind].size + 1); return `<${kind}${ranks[kind].get(v)}>` }
-	const near = (ms) => ms >= run.t0 - 5000 && ms <= run.t1 + 5000
-	// the times of day the run went through, in its zone
+// Each run contributes its own local clock readings, including the existing one-minute margins.
+function minutesOf(run, minutes = new Set()) {
 	let zone = run.tz ? run.tz.replace(/^:/, "") : run.tz === "" ? "UTC" : undefined
 	try { new Intl.DateTimeFormat("en-GB", { timeZone: zone }) } catch { zone = zone === "JST-9" ? "Asia/Tokyo" : "UTC" }
 	const clock = new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
-	const minutes = new Set()
 	for (let t = run.t0 - 60_000; t <= run.t1 + 60_000; t += 20_000) minutes.add(clock.format(t))
+	return minutes
+}
+
+// Share only clock readings, never the interval between runs or either side's five-second window.
+function paired(node, port, own) {
+	const minutes = minutesOf(port, minutesOf(node))
+	return [normalized(node, own, minutes), normalized(port, own, minutes)]
+}
+
+/** Times and random ids out: ids by rank of appearance, so that two messages swapped still show. A stamp or a start tick
+ *  has no rank: two of them are equal or not by a millisecond's chance. */
+export function normalized(run, own = (t) => t, minutes = minutesOf(run)) {
+	const ranks = { ID: new Map() }
+	const rank = (kind, v) => { if (!ranks[kind].has(v)) ranks[kind].set(v, ranks[kind].size + 1); return `<${kind}${ranks[kind].get(v)}>` }
+	const near = (ms) => ms >= run.t0 - 5000 && ms <= run.t1 + 5000
 	const smooth = (text) => {
 		// `own`: what one tool smooths of its own (test/port/<tool>.mjs `smooth`)
 		let t = own(text, run)
@@ -637,6 +646,8 @@ export function normalized(run, own = (t) => t) {
 		return t
 	}
 	return [...run.out, ...run.files].map((p) => {
+		// Installed scripts are literal copies. Their constants can equal a PID, a tick or a recent stamp.
+		if (p.kind === "file" && /^\.comm\/bin\/[^/]+\.mjs$/.test(p.name)) return p
 		// Arbitrary neighbours have no volatile fields. Only session records in HOME
 		// need the same PID and tick substitutions as the project.
 		if (p.name.startsWith("~/") && !p.name.startsWith("~/home/.claude/sessions/")) return p
@@ -660,7 +671,7 @@ function cutFaults(node, port) {
 }
 /** The faults of one scenario: what differs, by name. */
 export function compare(node, port, own) {
-	const a = normalized(node, own), b = normalized(port, own), faults = cutFaults(node, port)
+	const [a, b] = paired(node, port, own), faults = cutFaults(node, port)
 	const key = (p) => p.kind === "exit" || p.kind === "stdout" || p.kind === "stderr" ? p.name : `file ${p.name}`
 	const theirs = new Map(b.map((p) => [key(p), p]))
 	const only = (p, who) => `${key(p)}: only ${who} ${p.kind === "gone" ? "takes it away" : `leaves it (${clip(p.body)})`}`
@@ -811,10 +822,11 @@ export function playScenarios(bin, tool, list = tool.scenarios, cover, testbin =
 				if (!turn && said(node) === said(port)) return r
 				rows.looked++   // the rule was asked: a control that forces the minute proves it was
 				if (alike(node, "Node").length || alike(port, "the program").length) return r
-				const answers = (x) => JSON.stringify(normalized(x, tool.smooth).map((p) => [
-					p.name, p.kind, ageless(x === node && p.kind === "stderr" && STACK.test(p.body) ? thrown(p.body) : p.body),
+				const [a, b] = paired(node, port, tool.smooth)
+				const answers = (parts, reference) => JSON.stringify(parts.map((p) => [
+					p.name, p.kind, ageless(reference && p.kind === "stderr" && STACK.test(p.body) ? thrown(p.body) : p.body),
 				]))
-				if (answers(node) !== answers(port)) return r
+				if (answers(a, true) !== answers(b, false)) return r
 				rows.replays++
 				look()
 				return both(look)
@@ -1226,6 +1238,27 @@ export function playMany(bin, tool, n, seed, judge = judged) {
 	} finally { cover.close(); k.close() }
 }
 
+// The two margins overlap at 12:51 and 12:52. Only the first covers 12:50.
+function clockControls() {
+	const run = (minute, text, name = "notes") => {
+		const at = Date.UTC(2027, 0, 2, 12, minute, 25)
+		return { t0: at, t1: at, tz: "UTC", pids: [], ticks: [], out: [], files: [{ name, kind: "file", body: "644\n" + text }] }
+	}
+	const at = (a, b) => compare(run(51, a), run(52, b))
+	const fixed = "a doorbell at 12:50:25Z"
+	const same = [...at(fixed, fixed), ...at("12:53", "12:53")]
+	const different = at("12:47", "12:48")
+	const local = at("12:51:01", "12:52:25")
+	const script = (m) => run(m, "60000 43200000 2027-01-02T12:50:25.000Z", ".comm/bin/wake.mjs")
+	const copy = compare({ ...script(50), pids: [60000], ticks: [43200000] }, script(51))
+	const changed = compare(run(50, "12:50", ".comm/bin/wake.mjs"), run(51, "12:51", ".comm/bin/wake.mjs"))
+	return [
+		{ name: "a fixed clock reading in only one margin agrees in either direction", ok: !same.length && !local.length, got: JSON.stringify([same, local]) },
+		{ name: "different hours outside both margins still differ", ok: different.length === 1 && different[0].startsWith("file notes:"), got: JSON.stringify(different) },
+		{ name: "numbers in a copied script stay literal", ok: !copy.length && changed.length === 1, got: JSON.stringify([copy, changed]) },
+	]
+}
+
 /** Identical answers, including the exit. Only the trace can tell a silent Node script from /bin/true. */
 export function judgeControls() {
 	const yes = "/bin/true", sc = S("quiet", { files: { "quiet.mjs": "void 0\n", "seen": "observed" }, steps: [["quiet"], { observe: "cat seen" }] })
@@ -1251,6 +1284,7 @@ writeFileSync(process.env.NODE_V8_COVERAGE + "/extra.json", JSON.stringify({resu
 	const missing = (f) => f.length === 1 && f[0].includes(UNSEEN)
 	const moved = sideFrom(silent, "/other")
 	const controls = [
+		...clockControls(),
 		{ name: "--many names a tree file even with a fresh trace", ok: loaded.faults.length === 1 && loaded.faults[0].faults.includes(loadedWords("install.mjs")), got: JSON.stringify(loaded.faults) },
 		{ name: "a previous step cannot prove the next one", ok: missing(stale.faults) && stale.mute[0]?.startsWith("step 2 "), got: JSON.stringify(stale.faults) },
 		{ name: "a probe needs its own trace", ok: missing(probe.faults) && probe.mute[0]?.includes(probeFile), got: JSON.stringify(probe.faults) },
