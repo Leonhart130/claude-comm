@@ -4,7 +4,6 @@
 use crate::json::{self, Value};
 use crate::text::{self, Js};
 use crate::{files, js, paths, time, Fail};
-use std::io::{Read, Seek, SeekFrom};
 
 const READ_MAX: u64 = 1 << 24;
 
@@ -179,27 +178,18 @@ pub fn already_read(transcript: &[u16], file: &[u16], verdict: &Verdict) -> Opti
     };
     let base = paths::basename(file, "");
     let holds = |s: &[u16]| js::includes(s, &want) || js::includes(&unnumbered(s), &want);
-    let mut open = match std::fs::File::open(files::os(transcript)) {
+    let open = match std::fs::File::open(files::os(transcript)) {
         Ok(f) => f,
         Err(e) => return lost(&text::j(code(&e))),
     };
     let mut n = 1u64 << 16;
     loop {
         let len = n.min(size).min(READ_MAX);
-        let mut buf = vec![0; usize::try_from(len).unwrap_or_default()];
-        let got = open.seek(SeekFrom::Start(size - len)).and_then(|_| {
-            let mut filled = 0;
-            while let Some(rest) = buf.get_mut(filled..).filter(|r| !r.is_empty()) {
-                match open.read(rest)? {
-                    0 => break,
-                    k => filled += k,
-                }
-            }
-            Ok(())
-        });
-        if let Err(e) = got {
-            return lost(&text::j(code(&e)));
-        }
+        // one read, and what it did not bring stays zero, as Node's
+        let buf = match files::tail_at(&open, size - len, len) {
+            Ok(buf) => buf,
+            Err(e) => return lost(&text::j(code(&e))),
+        };
         let all = text::from_bytes(&buf);
         let mut lines: Vec<Js> = text::split(&all, '\n').map(<[u16]>::to_vec).collect();
         if len < size && !lines.is_empty() {

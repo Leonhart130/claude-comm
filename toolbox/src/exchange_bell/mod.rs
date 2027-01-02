@@ -148,6 +148,8 @@ pub(crate) struct Peer {
     pub agent: Js,
     /// `JSON.stringify(agent)`
     pub agent_json: Js,
+    /// as given, for the record of the ring
+    pub agent_value: Value,
     pub file: Js,
     pub said: Js,
 }
@@ -234,7 +236,7 @@ fn bell(args: &[Js], tree: &[u16]) -> Result<Said, Stop> {
         return answer(3, cat!["○ ", name, " is not rung: ", why, ". Nothing typed, nothing recorded. The file is written and waits: ", file, "\n"]);
     }
 
-    let target = Peer { agent_json: quoted(&agent)?, peer, chan, project, agent: name, file, said };
+    let target = Peer { agent_json: quoted(&agent)?, peer, chan, project, agent: name, agent_value: agent, file, said };
     ring::ring(&line, &target)
 }
 
