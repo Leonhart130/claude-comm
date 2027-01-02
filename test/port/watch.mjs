@@ -165,6 +165,8 @@ const SCENARIOS = [
 	watch("twelve mails, ten named", { unreadMin: 1 }, { shows: [/\+9 more: [\s\S]* 2 more at the next start[\s\S]*\+1 more: [\s\S]* KEEP-ALIVE - /], steps: [step((D) => { const ts = iso(ago(5 * MIN)); for (let i = 0; i < 12; i++) write(D, `.comm/inbox/leader/m${String(11 - i).padStart(2, "0")}.json`, msg({ from: "web", ts: i < 6 ? ts : iso(ago((6 + i) * MIN)) })) }), run(), run(), run()] }),
 	watch("a mail that is a folder or a link", { unreadMin: 1 }, { files: { ".comm/inbox/leader/d.json": { dir: true }, ".comm/inbox/leader/l.json": { link: "gone" } }, steps: [run()] }),
 	watch("a box that cannot be read", { unreadMin: 10, memoryMb: 1e9 }, { files: { ".comm/inbox/leader": { dir: true } }, steps: [step((D) => chmodSync(join(D, ".comm/inbox/leader"), 0)), run(), run(), step((D) => chmodSync(join(D, ".comm/inbox/leader"), 0o755))] }),
+	// the keep-alive falls between the second pass and the third: a fault that waited for a third would be a KEEP-ALIVE
+	watch("a box that is a link to nothing, a cause at its second pass", { unreadMin: 10, keepAliveS: 0.15 }, { shows: [/UNREADABLE - inbox/], files: { ".comm/inbox/leader": { link: "gone/where" } }, steps: [run()] }),
 	watch("a box that is a link to nothing", { unreadMin: 10 }, { files: { ".comm/inbox/leader": { link: "gone/where" } }, steps: [run(), run()] }),
 	watch("a box that is a file", { unreadMin: 10 }, { files: { ".comm/inbox/leader": "x" }, steps: [run()] }),
 	watch("a box under a link to nothing", { unreadMin: 10 }, { files: { ".comm/inbox": { link: "gone" } }, steps: [run()] }),
@@ -265,7 +267,7 @@ const SCENARIOS = [
 
 	// ── who would hear ──
 	watch("what was said to a session that is gone", { unreadMin: 10 }, { steps: [mail("a.json", 60 * MIN), mail("b.json", 61 * MIN), state(() => ({ said: { "mail|a.json": said(MIN, "never"), "mail|b.json": said(12 * HOUR + 100, "never") }, heard: { pid: 999999999, start: 1, boot: "x", id: "s" } })), run()] }),
-	watch("a conversation cleared under one process", { unreadMin: 10 }, { steps: [mail("a.json", 60 * MIN), held(`printf '{"said":{"norun|web|1":{"at":%s,"pace":"never"},"mail|a.json":{"at":%s,"pace":"never"}},"heard":{"pid":%s,"start":%s,"boot":"b","id":"other"}}' $(date +%s)000 $(date +%s)000 $$ "$tick" > .comm/watch/leader.state.json\nW "$@" --every 0.2`)], config: cfg({ unreadMin: 10 }) }),
+	watch("a conversation cleared under one process", { unreadMin: 10 }, { shows: [/KEEP-ALIVE - /], steps: [mail("a.json", 60 * MIN), held(`mkdir -p .comm/watch; printf '{"said":{"norun|web|1":{"at":%s,"pace":"never"},"mail|a.json":{"at":%s,"pace":"never"}},"heard":{"pid":%s,"start":%s,"boot":"%s","id":"other"}}' $(date +%s)000 $(date +%s)000 $$ "$tick" "$(cat /proc/sys/kernel/random/boot_id)" > .comm/watch/leader.state.json\nW "$@" --every 0.2`)], config: cfg({ unreadMin: 10 }) }),
 	stuck("a conversation cleared while the watch runs", { watch: { keepAliveS: 60 }, steps: [ask("web", "leader", 40 * MIN), state((D) => ({ pass: ago(MIN), unseen: unseen("web", "norun", 4 * MIN), said: { [`norun|web|${Date.parse(readFileSync(join(D, ".comm/asked/web/leader"), "utf8"))}`]: said(20 * MIN, "never") } })), held(`W "$@" --every 0.2\nup\nsleep 0.5\nrec t\nended 1`)] }),
 	watch("the same session, its id not read", {}, { steps: [held(`rec s\nW "$@" --every 0.2\nended 1\nprintf x > "$HOME/.claude/sessions/$$.json"\nW "$@" --every 0.2\nended 2`)] }),
 
