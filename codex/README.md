@@ -36,7 +36,8 @@ git repository. Nobody answers for you; `open.sh` refuses and gives the command.
 rule matches a command as it is written: type the full path, one command alone, no pipe, no `>`, no `$` or backquote. A `--ref` is
 an absolute path, or relative to your own folder.
 
-**Every agent's page must say this line**: *termine ton tour ; ton courrier arrive entre deux tours : n'attends jamais dedans.*
+**Every agent's page (its `AGENTS.md`) must say two lines**: *termine ton tour ; ton courrier arrive entre deux tours : n'attends jamais dedans*, and who is
+above it: *ton supérieur est `<agent>` : tu lui réponds par lettre*. Without the second, a real Codex wrote its answer and did not send it, twice of two.
 
 Only those commands run outside the sandbox without being judged. A commit, a push, an install and anything else go to Codex's
 reviewer, which reads what you allowed in the project's `AGENTS.md`. The leader's window can write that file: known and
