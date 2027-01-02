@@ -159,7 +159,7 @@ const NESTED = { do: (D, { line, env }) => {
 const DEFAULT_SCREENS = screens(EMPTY, BELL, EMPTY)
 export const wake = (name, sc) => S(name, {
 	config: CFG, sessions: [{ in: "app", record: idle }], ...sc,
-	files: { ...BASE, ...letter(), ...(Object.keys(sc.files ?? {}).some((k) => k.startsWith(".kitty/screens/")) ? {} : DEFAULT_SCREENS), ...sc.files },
+	files: { ...BASE, ...(Object.hasOwn(sc.files ?? {}, ".comm/inbox/app") ? {} : letter()), ...(Object.keys(sc.files ?? {}).some((k) => k.startsWith(".kitty/screens/")) ? {} : DEFAULT_SCREENS), ...sc.files },
 	env: { ...ENV, ...sc.env },
 	steps: [...((sc.watched ?? (sc.steps ?? []).some((s) => (s.args ?? s).includes?.("--until-rung"))) ? [] : [NOWATCH]), ...(sc.before ?? [listing(), registered(0, () => closed())]), ...(sc.steps ?? [["--root", "$D"]])],
 })
@@ -221,7 +221,7 @@ const SCENARIOS = [
 	wake("rung, said as JSON", { steps: ran([...ROOT, "--json"]) }),
 	wake("a second ring within the quiet period", { steps: [{ args: ROOT }, drained, { args: ROOT }, drained, { args: [...ROOT, "--json"] }, drained] }),
 	wake("a quiet ring whose turn answered it is rung again", { before: [listing(), registered(0, () => closed(1000, 5000)), rang("app", 30_000)], steps: ran() }),
-	wake("nothing waits", { files: { ".comm/inbox/app/2026-05-28T10-00-00-000Z-abc123.json": "" , ".comm/inbox/app": { dir: true } }, steps: [ROOT, [...ROOT, "--json"], [...ROOT, "--agent", "ghost"]] }),
+	wake("nothing waits", { files: { ".comm/inbox/app": { dir: true } }, steps: [ROOT, [...ROOT, "--json"], [...ROOT, "--agent", "ghost"]] }),
 	wake("somebody's words are on the line", { files: screens(TYPED), steps: ran([...ROOT, "--json"]) }),
 	wake("a dialog over the box: never typed into", { files: screens(DIALOG), steps: ran() }),
 	wake("no input box", { files: screens("just a prompt $\r\n"), steps: ran() }),
@@ -266,7 +266,7 @@ const SCENARIOS = [
 	wake("A164: a waiting record of another start of the pid announces no dialog", { sessions: [{ in: "app", record: waiting }], before: [listing(), registered(0, () => [{ type: "user", message: { content: "go" } }]),
 		{ do: (D, { H, pids }) => { const f = join(H, ".claude/sessions", `${pids[0]}.json`); writeFileSync(f, JSON.stringify({ ...JSON.parse(readFileSync(f, "utf8")), procStart: "1" })) } }], steps: ran([...ROOT, "--json"]) }),
 	wake("a ring leaves a watcher behind it, which finds the ring quiet", { watched: true, config: cfg({ box: { retryMs: 4000, maxMs: 0 } }), steps: ran() }),
-	wake("the watcher finds the mail taken", { files: { ".comm/inbox/app/2026-05-28T10-00-00-000Z-abc123.json": "", ".comm/inbox/app": { dir: true } }, steps: [{ args: watch() }] }),
+	wake("the watcher finds the mail taken", { files: { ".comm/inbox/app": { dir: true } }, steps: [{ args: watch() }] }),
 	wake("the watcher finds the session gone", { sessions: [], before: [listing([])], steps: [{ args: watch() }] }),
 	wake("the watcher finds an inbox it cannot read", { files: { ".comm/inbox/app": "a file" }, steps: [{ args: watch() }] }),
 	wake("the watcher finds a turn running", { before: [listing(), registered(0, () => closed(1000, 60_000, [{ type: "user", message: { content: "more" } }]))], steps: [{ args: watch() }] }),

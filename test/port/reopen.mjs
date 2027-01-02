@@ -65,7 +65,7 @@ const aged = (sc) => sc.young ? [] : Object.entries(sc.files ?? {}).filter(([k, 
 	.map(([k]) => ({ do: (D) => { const t = (Date.now() - 60_000) / 1000; utimesSync(join(D, k), t, t) } }))
 export const reopen = (name, sc) => S(name, {
 	config: CFG, ...sc,
-	files: { ...BASE, ...letter(), ...launches(), ...sc.files },
+	files: { ...BASE, ...(Object.hasOwn(sc.files ?? {}, ".comm/inbox/app") ? {} : letter()), ...launches(), ...sc.files },
 	env: { ...REENV, ...sc.env },
 	steps: [NODE, SLEEPER, ...aged(sc), ...(sc.before ?? []), ...(sc.steps ?? run()), reap],
 })
@@ -104,7 +104,7 @@ const SCENARIOS = [
 	reopen("a dry run says it would open it", { steps: run(DRY) }),
 	reopen("A206: over the caps", { config: cfg({ caps: { availableMb: 1e12 } }), steps: [...run(), ...run(DRY)] }),
 	reopen("nothing bounds it", { config: cfg({ caps: {} }) }),
-	reopen("nothing waiting", { files: { ".comm/inbox/app": { dir: true }, [`.comm/inbox/app/${NAME}.json`]: "" }, steps: [...run(), ...run(DRY)] }),
+	reopen("nothing waiting", { files: { ".comm/inbox/app": { dir: true } }, steps: [...run(), ...run(DRY)] }),
 	reopen("an fyi opens nothing", { files: letter({ kind: "fyi" }) }),
 	reopen("not declared", { steps: [...run(["web", "--root", "$D"]), ...run(["ghost", "--root", "$D"])] }),
 	reopen("already running", { sessions: [{ in: "app", record: idle }], steps: [...run(), ...run(DRY)] }),
@@ -118,7 +118,7 @@ const SCENARIOS = [
 	}, steps: run() }),
 	reopen("newer mail than the opening", { before: [record({ tried: "2000-01-01T00:00:00.000Z" })] }),
 	reopen("refused just now: a later hook's", { before: [record(() => ({ refused_at: at(100), refused: "x" }))], files: {}, config: cfg({ reopenTiming: { ...CFG.reopenTiming, retryMs: 60_000 } }), steps: [...run(), ...run([...ROOT, "--now"])] }),
-	reopen("an inbox that cannot be read", { files: { ".comm/inbox/app": "a file", [`.comm/inbox/app/${NAME}.json`]: "" }, steps: [...run(), ...run()] }),
+	reopen("an inbox that cannot be read", { files: { ".comm/inbox/app": "a file" }, steps: [...run(), ...run()] }),
 	reopen("a program this one does not open", { config: cfg({ program: { app: "codex" } }), steps: [...run(), ...run(DRY)] }),
 	reopen("a program nobody can read", { config: cfg({ program: 5 }), steps: [...run(DRY), ...run()] }),
 	reopen("a usage threshold and no reading", { config: cfg({ usage: { week: 50 } }), steps: [...run(DRY), ...run(), ...run()] }),
@@ -159,7 +159,7 @@ const SCENARIOS = [
 	reopen("a lock it cannot take: the listing fails", { files: { ...LOCKED, ".kitty/systemctl.exit": "1\n" }, steps: [fired(), drained, fired(), drained, ...run(DRY), reap] }),
 	reopen("A205: a lock it cannot take: a retry of the chain, then the spent one", { files: LOCKED, steps: [fired("-abcde", `${H}:1`), drained, fired("-abcde", `${H}:5`), drained, reap] }),
 	reopen("a lock it cannot take: a try of an earlier burst", { files: LOCKED, steps: [fired("-abcde", "0123456789ab:1"), drained, fired("-zzzzz"), drained, reap] }),
-	reopen("a lock it cannot take: nothing would open", { files: { ...LOCKED, ".comm/inbox/app": { dir: true }, [`.comm/inbox/app/${NAME}.json`]: "" }, steps: [...run(), ...run(DRY)] }),
+	reopen("a lock it cannot take: nothing would open", { files: { ...LOCKED, ".comm/inbox/app": { dir: true } }, steps: [...run(), ...run(DRY)] }),
 	reopen("the command line", { steps: [...run(["--help"]), ...run(["--nope", "app"]), ...run([]), ...run(["--now"]), ...run(["app", "web"]), ...run(["app", "--root"]), ...run(["app", "--root", "/proc"]), ...run(["app", "--root", "$D/app", "--dry-run"])] }),
 ]
 
