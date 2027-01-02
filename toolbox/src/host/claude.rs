@@ -370,3 +370,85 @@ impl Host for Claude {
         turn_of(pid, env)
     }
 }
+
+// ── P5: launch, close, relay ────────────────────────────────────────────────────────────────────────────────────────
+
+/// Where its program is looked for past PATH, under a home folder.
+pub fn program_places(home: &[u16]) -> [Js; 3] {
+    [paths::join(&[home, &text::j(".local"), &text::j("bin")]), text::j("/usr/local/bin"), text::j("/usr/bin")]
+}
+
+/// The words that start a session of it: the program, the project's own arguments BEFORE the tier (an option that takes
+/// several values would swallow the first prompt), the tier, then the first prompt when there is one.
+pub fn launch_words(program: &[u16], extra: &[Js], model: &[u16], effort: &[u16], prompt: Option<&[u16]>) -> Vec<Js> {
+    let mut words = vec![program.to_vec()];
+    words.extend(extra.iter().cloned());
+    words.extend([text::j("--model"), model.to_vec(), text::j("--effort"), effort.to_vec()]);
+    words.extend(prompt.map(<[u16]>::to_vec));
+    words
+}
+
+/// What a launch says of the tier when it refuses one.
+pub fn tier_help() -> Js {
+    cat![
+        "  --model  opus | sonnet | haiku | fable, or a full id such as claude-sonnet-5\n",
+        "  --effort ", text::j(&EFFORTS.join(" | ")), "\n",
+        "  Choose for the TASK. First field rule (atlas, 2026-09-13): sonnet for a bounded task whose output an\n",
+        "  external check REFUSES; never for adversarial review, law, or the leader. Effort high by default,\n",
+        "  xhigh for review and law. An indication, not a measurement: .comm/README.md. No default, on purpose."
+    ]
+}
+
+/// The machine's own settings, whose tier a launch without one would inherit.
+pub const MACHINE_SETTINGS: &str = "~/.claude/settings.json";
+
+/// A run that prints and ends: it has no prompt to type into.
+pub fn print_run(words: &[Js]) -> bool {
+    words.iter().any(|w| text::eq(w, "-p") || text::eq(w, "--print"))
+}
+
+/// The hook stub the installer writes in an agent's folder.
+pub fn hook_stub(folder: &[u16]) -> Js {
+    paths::join(&[folder, &text::j(".claude"), &text::j("comm-hook.mjs")])
+}
+
+/// Did a session take `said` as a prompt? A user row of its transcript carrying exactly it. Err where JavaScript throws.
+pub fn prompt_taken(transcript: &str, said: &[u16]) -> Result<bool, Fail> {
+    for line in transcript.split('\n') {
+        if !line.contains("\"user\"") {
+            continue;
+        }
+        let Some(row) = json::parse(line.as_bytes()) else { continue };
+        if matches!(row, Value::Null) {
+            return Err(Fail::said("Cannot read properties of null (reading 'type')"));
+        }
+        let set = |k: &str| row.at(k).is_some_and(Value::truthy);
+        if !row.at("type").is_some_and(|t| t.is("user")) || set("isMeta") || set("isSidechain") {
+            continue;
+        }
+        let content = row.at("message").and_then(|m| m.at("content"));
+        let words = match content {
+            Some(Value::Str(s)) => s.clone(),
+            Some(Value::Arr(parts)) => {
+                let mut all = Js::new();
+                for part in &parts.0 {
+                    if matches!(part, Value::Null) {
+                        return Err(Fail::said("Cannot read properties of null (reading 'type')"));
+                    }
+                    if part.at("type").is_some_and(|t| t.is("text")) {
+                        match part.at("text") {
+                            None | Some(Value::Null) => {}
+                            text => all.extend(json::string_of(text).ok_or_else(|| Fail::said("Cannot convert object to primitive value"))?),
+                        }
+                    }
+                }
+                all
+            }
+            _ => Js::new(),
+        };
+        if text::trim(&words) == text::trim(said) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}

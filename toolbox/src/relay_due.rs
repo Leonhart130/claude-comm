@@ -44,7 +44,7 @@ pub fn armed_for(record: Option<&Value>, transcript: &[u16], now: f64) -> Result
     }
     let pid = r.at("relay_pid").filter(|p| p.truthy());
     let alive = pid.and_then(|p| json::string_of(Some(p))).is_some_and(|pid| {
-        files::read_text(&cat!["/proc/", pid, "/cmdline"]).is_ok_and(|line| js::includes(&line, &text::j("relay.mjs")))
+        files::read_text(&cat!["/proc/", pid, "/cmdline"]).is_ok_and(|line| crate::records::is_relay_line(&line))
     });
     if alive {
         return Ok(true);

@@ -27,6 +27,11 @@ pub mod grammar;
 pub mod sha1;
 pub mod terminal;
 
+pub mod records;
+pub mod launch;
+pub mod close;
+pub mod relay;
+
 pub mod comm;
 pub mod who;
 mod ours;
@@ -83,6 +88,10 @@ impl Out {
     pub fn line(&mut self, s: &[u16]) {
         self.write(s);
         self.said.push(b'\n');
+    }
+    /// What `error` was given, for a call that reads another tool's.
+    pub fn errors(&self) -> text::Js {
+        text::from_bytes(&self.complained)
     }
     /// `console.error`
     pub fn error(&mut self, s: &[u16]) {

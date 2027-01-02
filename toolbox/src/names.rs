@@ -23,3 +23,9 @@ macro_rules! toolbox_name {
         "Claude Toolbox"
     };
 }
+
+// ── P5: launch, close, relay ──
+/// The mark a launch puts on the window it opened: what lets that window close itself.
+pub const LAUNCHED_VAR: &str = concat!("CLAUDE_COMM_", "LAUNCHED");
+/// The installer, as a sentence names it.
+pub const INSTALLER: &str = concat!("node <", bus_name!(), ">/install.mjs");

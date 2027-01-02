@@ -204,3 +204,6 @@ pub fn caller(payload: &Value) -> &'static dyn Host {
 pub fn words() -> &'static Words {
     claude::Claude.words()
 }
+
+// ── P5: launch, close, relay ────────────────────────────────────────────────────────────────────────────────────────
+pub use claude::{hook_stub, launch_words, print_run, program_places, prompt_taken, tier_help, MACHINE_SETTINGS};

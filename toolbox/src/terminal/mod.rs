@@ -119,3 +119,7 @@ pub fn program_dir(paths: &[Js], home: &[u16]) -> Option<Js> {
 pub fn words() -> &'static Words {
     &kitty::WORDS
 }
+
+// ── P5: launch, close, relay ────────────────────────────────────────────────────────────────────────────────────────
+mod tend;
+pub use tend::{ambient, close, list, lists, open, opening, set_mark, Opening, CLOSING, LISTING, MARKING, OPENING, OWN_KEYS, SERVER};
