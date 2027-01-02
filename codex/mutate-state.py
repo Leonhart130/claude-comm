@@ -35,8 +35,8 @@ M=[('shell is rest','|| x.status === "shell"',''),('busy claude','if (some((x) =
 ('guardian: the rule undone','const reviewers = guardians(','const reviewers = new Set() || guardians('),('guardian: no limit',' && g.born - c.born <= GUARDIAN_MS',''),
 ("guardian: another process's",'c.pid === g.pid && ',''),('guardian: not one each',' && !had.has(c)',''),('guardian: a guardian explains one',' && !c.head?.guardian && !out.has(c)',''),
 ('guardian: in the shared server too','guardians(each.filter((c) => !processes().some((p) => p.server && p.pid === c.pid)))','guardians(each)'),('guardian: with its file, takes none','!(g.none || g.head?.guardian)','!g.none'),
-('guardian: no birth time is one','const out = new Set(), had = new Set()','for (const l of locks) l.born ||= 1; const out = new Set(), had = new Set()'),
-('guardian: born before','c.born < g.born && g.born - c.born <= GUARDIAN_MS','Math.abs(g.born - c.born) <= GUARDIAN_MS'),('guardian: born at the same instant','c.born < g.born','c.born <= g.born'),('guardian: a reviewer with a file is not placed first','a.none - b.none || a.born - b.born','a.born - b.born'),('guardian: a reviewer with a file takes one with none','(g.none || !c.none) && ',''),
+('guardian: no birth time, the time of writing taken','statSync(f).birthtimeMs } catch','statSync(f).birthtimeMs || statSync(f).mtimeMs } catch'),
+('guardian: born before','c.born < g.born && g.born - c.born <= GUARDIAN_MS','Math.abs(g.born - c.born) <= GUARDIAN_MS','born before is no reviewer'),('guardian: born at the same instant','c.born < g.born','c.born <= g.born','born at the same instant'),('guardian: a reviewer with a file is not placed first','a.none - b.none || a.born - b.born','a.born - b.born'),('guardian: a reviewer with a file takes one with none','(g.none || !c.none) && ',''),
 ('a pipe for a letter','JSON.parse(plain(f))','JSON.parse(readFileSync(f, "utf8"))'),("a pipe for the bridge's state",'JSON.parse(plain(join(ROOT, ".comm", "bridge"','JSON.parse(readFileSync(join(ROOT, ".comm", "bridge"'),('a pipe for the roster','JSON.parse(plain(join(ROOT, ".comm", "config.json")))','JSON.parse(readFileSync(join(ROOT, ".comm", "config.json"), "utf8"))'),('a Claude asked of the bus with --bus','if (given) return ["inconnu"','if (false) return ["inconnu"'),('several: closed at once',': attendez deux minutes',': tout de suite'),("guardian: a sub-agent's explains none",'!c.head?.guardian && ','!c.head?.sub && ')]
 def one(cmd,f,**k): r=subprocess.run(cmd,env={**os.environ,"STATE":f,"LANES":"2",**k},capture_output=True,text=True,timeout=240); return r.returncode,r.stdout
 def play(src,**k):
@@ -46,9 +46,9 @@ def play(src,**k):
         c,o=one(["bash",f"{H}/test-state.sh"],f.name,**k); return (c,o) if c else one(["python3","-I",f"{H}/test-state-bridge.py"],f.name,**k)
     finally: os.unlink(f.name)
 def judge(m):
-    t,a,b=m
+    t,a,b,*own=m   # own: words of the arm that must be among the reds; without it, any red
     if S.count(a)!=1: return False,f"✗ {t}: found {S.count(a)} times"
-    c,o=play(S.replace(a,b),FAST="1"); L=[l for l in o.splitlines() if l.startswith("✗")]
+    c,o=play(S.replace(a,b),FAST="" if own else "1"); L=[l for l in o.splitlines() if l.startswith("✗") and (not own or own[0] in l)]
     return c>0 and bool(L),("red  " if c>0 and L else "✗ NOT PLAYED " if c else "✗ UNSEEN ")+t+(": "+L[0][2:110] if L else "")
 c,o=play(S); print("as it is:",o.strip().splitlines()[-1],flush=True); J=[m for m in M if not sys.argv[1:] or any(w in m[0] for w in sys.argv[1:])]
 if os.environ.get("HALF"): J=J[int(os.environ["HALF"])::2]

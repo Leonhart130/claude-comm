@@ -1144,8 +1144,17 @@ gd10() {
 new "guardian: a lock born before"
 file $A; hold w1 $X NOG; hold w1 $X $A NOG; mail un; B; [ "$(nq $A)" = 0 ] && [ "$(box gpt)" = 1 ]; ok $? "born before the conversation, it is not its reviewer: held"
 hold w1 $A; B; [ "$(nq $A)" = 1 ]; ok $? "control: gone: given"
-: > "q/$A"; printf 'const fs = require("fs"), real = fs.statSync\nfs.statSync = (f, ...a) => { const s = real(f, ...a), m = /^(.*\\/)(ffffffff-aaaa|01a2d28d-0000)[^/]*\\.lock$/.exec(String(f)); if (m) s.birthtimeMs = real(m[1] + "%s.lock").birthtimeMs + 300; return s }\nrequire("module").syncBuiltinESMExports()\n' $A > tie.cjs
-hold w1 $A $X NOG; mail deux; NODE_OPTIONS="--require $d/tie.cjs" B; [ "$(nq $A)" = 0 ] && [ "$(box gpt)" = 1 ] && several; ok $? "born at the same instant as the reviewer: neither explains the other, held"
+}
+gd14() {
+new "guardian: born at the same instant as a reviewer that has no file"
+l=$d/ch/thread-writer-locks; file $A; hold w1 $A; hold w1 $A $X NOG; [ -e "$l/$(gtwin $A).lock" ] && ! flock -n "$l/$(gtwin $A).lock" true; ok $? "(armed) the reviewer's lock is held"
+sametick $X $(gtwin $A); mail un; NODE_OPTIONS="--require $d/tie.cjs" B; [ "$(nq $A)" = 0 ] && [ "$(box gpt)" = 1 ] && several; ok $? "born at the same instant: neither explains the other, held"
+hold w1 $A; B; [ "$(nq $A)" = 1 ]; ok $? "control: the new one gone: given"
+# births apart, this drawing of three is held too (gd3); the one that is given apart and held in one tick is a conversation and one lock
+new "guardian: one lock with no file, born after the conversation or in its tick"
+file $A; hold w1 $A; mail un; B; [ "$(nq $A)" = 1 ]; ok $? "control: born apart, it is the reviewer: given"
+new "guardian: the same, born in its conversation's tick"
+file $A; hold w1 $A; sametick $(gtwin $A) $A; mail un; NODE_OPTIONS="--require $d/tie.cjs" B; [ "$(nq $A)" = 0 ] && [ "$(box gpt)" = 1 ] && several; ok $? "born in its conversation's instant: it counts, held"
 }
 gd12() {
 new "guardian: a reviewer with its file takes its own conversation first"
@@ -1173,7 +1182,7 @@ hold w1 $A; B; [ "$(nq $A)" = 1 ]; ok $? "closed: given"
 
 if [ -n "$1" ]; then "$1"; exit $f; fi
 export BRIDGE START V3 V4 V42 BRIDGE_T="$T"; me=$H/$(basename -- "$0")
-all='s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 k1 k4 k4b k5 k6 k8 k9 k10 k12 k13 k13b k15 k18 k19 k20 k21 g1 g1b g2 g2b g3 g3b g3c e1 e2 r1 i1 i2 i3 i4 i5 v3 kin kring kwin kstate kcount kpiece kslow kpause s14b q1 q2 q4 q5 d1 d2 d3 d4 kname krec g3d onewin ownproc again resend noturn noturn2 nobox quote quote2 aA aB aC aD aG twoours sub sub2 symlinked names unread t1 t2 t3 t4 t4b t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 opening opening2 twoforeign ownerfold ourlock box000 v4 v42 pause pause2 said_paths many found lost longturn twin twin2 outside short morning visitor inner desktop nobridge named_in_it born units bounds own stays deaf oneplace uncounted twice powercut equal stops both again2 shared gd1 gd2 gd3 gd4 gd5 gd6 gd7 gd8 gd9 gd10 gd11 gd12 gd13'
+all='s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 k1 k4 k4b k5 k6 k8 k9 k10 k12 k13 k13b k15 k18 k19 k20 k21 g1 g1b g2 g2b g3 g3b g3c e1 e2 r1 i1 i2 i3 i4 i5 v3 kin kring kwin kstate kcount kpiece kslow kpause s14b q1 q2 q4 q5 d1 d2 d3 d4 kname krec g3d onewin ownproc again resend noturn noturn2 nobox quote quote2 aA aB aC aD aG twoours sub sub2 symlinked names unread t1 t2 t3 t4 t4b t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 opening opening2 twoforeign ownerfold ourlock box000 v4 v42 pause pause2 said_paths many found lost longturn twin twin2 outside short morning visitor inner desktop nobridge named_in_it born units bounds own stays deaf oneplace uncounted twice powercut equal stops both again2 shared gd1 gd2 gd3 gd4 gd5 gd6 gd7 gd8 gd9 gd10 gd11 gd12 gd13 gd14'
 printf '%s\n' $all | xargs -P 4 -I@ sh -c 'timeout -k 5 300 sh "$1" @ > "$2/@.out" 2>&1; r=$?; [ $r != 124 ] || echo "  FAIL scenario @ not ended after 300 s" >> "$2/@.out"; echo $r > "$2/@.exit"' sh "$me" "$T"
 for s in $all; do cat "$T/$s.out"; [ "$(cat "$T/$s.exit")" = 0 ] || f=1; done
 k=$(cat "$T"/*.out | grep -c '^  SKIP'); echo; [ $f = 0 ] && echo "ALL OK$([ "$k" = 0 ] || echo " ($k SKIPPED)")" || echo "SOME FAILED"; exit $f

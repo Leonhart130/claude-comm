@@ -148,8 +148,9 @@ mv "$P/.comm/bridge" "$T/bridge.kept"; mkdir "$P/.comm/bridge"; mkfifo "$P/.comm
 mkdir -p "$T/piped/.comm"; mkfifo "$T/piped/.comm/config.json"; quick "a pipe for the roster" 2 "$T/piped" one --json; rm -r "$T/piped"
 window "$P/one" "-$GI,-$J"; ask "a reviewer whose conversation is gone explains none" one attend 11 '"why":"elle n'"'"'a encore rien fait'; shut; rm "$(sfile "$GI")"
 window "$P/one" "-$I,@5.3,-$J"; ask "a lock born more than 5 s after counts" one attend 11 "plusieurs conversations"; shut
-window "$P/one" "-$J,-$I"; ask "a lock born before is no reviewer" one attend 11 "plusieurs conversations"; shut
+window "$P/one" "-$J,@0.05,-$I"; ask "a lock born before is no reviewer" one attend 11 "plusieurs conversations"; shut
 printf 'const fs = require("fs"), real = fs.statSync\nfs.statSync = (f, ...a) => { const s = real(f, ...a), m = /^(.*\\/)(00000005|f0000001)-[^/]*\\.lock$/.exec(String(f)); if (m) s.birthtimeMs = real(m[1] + "%s.lock").birthtimeMs + 300; return s }\nrequire("module").syncBuiltinESMExports()\n' "$I" > "$T/tie.cjs"
+rm -f "$(sfile "$GI")"   # neither of the two with no birth apart has a file: a reviewer that has its own takes its conversation first
 window "$P/one" "$I,-$J"; export NODE_OPTIONS="--require $T/tie.cjs"; ask "a lock born at the same instant as the reviewer: neither explains the other" one attend 11 "plusieurs conversations"; unset NODE_OPTIONS; shut
 window "$P/one" "-$I"; W1=$LAST; window "$P/one" "-$J"; ask "another process's lock, born just after: two windows" one attend 11 "2 fen"; shut; kill "$W1"; wait "$W1" 2>/dev/null
 printf 'const fs = require("fs"), real = fs.statSync\nfs.statSync = (f, ...a) => { const s = real(f, ...a); if (String(f).endsWith(".lock")) s.birthtimeMs = 0; return s }\nrequire("module").syncBuiltinESMExports()\n' > "$T/nobirth.cjs"
