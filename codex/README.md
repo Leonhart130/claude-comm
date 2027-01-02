@@ -51,6 +51,18 @@ Limits of `open.sh`: six agent windows on the machine (the leaders' not counted)
 one that moved to another conversation (`/new`, `/clear`, `/resume`), one that still runs something started since its opening
 (a build, a long test: it is named; `/stop` there ends it), and whatever it cannot prove.
 
+## Where a window writes
+
+In its folder and in `.tmp` there. Each of those, and in the window of whoever is above the folders of the agents below, is
+held: while a command or a job of that window runs, none can be moved, removed or turned into a link. A repository below
+stays writable from above; `.codex`, `.agents` and `.aws` below do not. What is left:
+
+- A window holds the folders the roster listed when it opened. After `add` or a change of folder, close the windows above
+  (the leader's: `/quit`) and open them again.
+- Only a window holds. A program outside every sandbox, or a Codex opened by hand, can still swap a folder: a `.tmp` swapped
+  so makes every command of that window fail, a whole folder swapped so is written through.
+- A job left running with an emptied environment, started before the opening was over, is not seen by `close.sh`.
+
 ## When a letter does not arrive
 
 1. Is the agent's window open? A letter waits in the inbox until it is (`node .comm/bin/comm.mjs inbox <agent>`, from the project).
@@ -86,5 +98,5 @@ that name, and one that allows a tool able to write or run anything opens the sa
 
 ## Arms
 
-`sh codex/test-windows.sh` (false `codex` and `kitten`, no window); sections `open profile guards close window leader bus rules`, and `bench`,
-which needs a real 0.180.0 and a stand-in model (its header).
+`sh codex/test-windows.sh` (false `codex` and `kitten`, no window); sections `open profile guards close window leader bus rules`, and `held`
+and `bench`, which need a real 0.180.0 and a stand-in model (their header); without them `held` says it was not played.

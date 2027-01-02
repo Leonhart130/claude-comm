@@ -234,12 +234,49 @@ function noCodexBelow(root, dir) {
 	}
 }
 const stands = (p) => { try { return !!lstatSync(p) } catch { return false } }
+/** No link on the way down from `top` to `p`: every folder that stands there is a folder. */
+function plain(top, p) {
+	let d = top
+	for (const n of relative(top, p).split(sep).filter(Boolean)) realFolder(d = join(d, n))
+}
+/** The Codex agents' folders inside a window's own: what it may write, and could therefore swap for a link. */
+function below(root, dir, cfg) {
+	const theirs = Object.entries(cfg.agents).filter(([a]) => programFor(cfg, a) === "codex").map(([, f]) => resolve(root, f))
+	return [...new Set(theirs)].filter((f) => f.startsWith(dir + sep))
+}
+/**
+ * The sandbox writes where a path LEADS: a folder or a .tmp swapped for a link would open the next command anywhere in the home. Each is
+ * therefore a writable root of its own, which Codex mounts in every command: a mount point cannot be moved or removed. In the window of
+ * whoever is above too, and every folder between (seen on 0.180.0: a folder swapped whole is followed by its own window's next command).
+ * Codex then keeps each root's .git read-only: a repository below, which the window above could write until now, is named as well. Only
+ * a real folder: a .git file as a root fails every command.
+ */
+function held_roots(dir, subs) {
+	const out = [dir]
+	for (const f of subs) {
+		const way = relative(dir, f).split(sep)
+		for (let i = 1; i <= way.length; i++) out.push(join(dir, ...way.slice(0, i)))
+	}
+	out.push(...out.slice(1).map((d) => join(d, ".git")).filter((g) => { try { return lstatSync(g).isDirectory() } catch { return false } }))
+	out.push(...[dir, ...subs].map((d) => join(d, ".tmp")))
+	return ["-c", `sandbox_workspace_write.writable_roots=${JSON.stringify([...new Set(out)])}`]
+}
 /**
  * Made for good before a window opens, in its folder and its temporary one: what Codex protects and does not find, it puts there for the
  * time of a command, and leaves behind when the command is cut short. Only where nothing stands. Never a .git: Codex and git would stop at it.
  */
 function prepare(root, dir) {
 	noCodexBelow(root, dir)
+	plain(root, dir)
+	stand(dir)
+}
+/** An agent's folder below a window's own: made when missing, so that it is held from the start. */
+function prepareBelow(root, f) {
+	plain(root, f)
+	mkdirSync(f, { recursive: true })
+	stand(f)
+}
+function stand(dir) {
 	const x = excludeFile(dir)
 	// These two are refused when they are not real folders: one is where the window may write, the other where it takes settings.
 	for (const n of [".tmp", ".codex"]) realFolder(join(dir, n))
@@ -369,6 +406,8 @@ function windowPid(id) {
 
 async function open(project, agent, words) {
 	const { root, cfg, dir, who } = target(project, agent)
+	// A folder reached through a link is somebody else's choice of where this window writes.
+	plain(root, resolve(root, cfg.agents[agent]))
 	if (who && who.me !== cfg.leader && !leads(cfg, who.me, agent)) no(`✗ Seuls le leader et le chef de ${agent} peuvent l'ouvrir.`)
 	if (programFor(cfg, agent) !== "codex") no(`✗ ${agent} n'est pas un agent Codex ("program" dans .comm/config.json).`)
 	for (let d = dir; d !== root && d.startsWith(root + sep); d = dirname(d)) if (existsSync(join(d, ".comm", "config.json"))) no(`✗ ${d} a son propre bus (.comm/config.json) : Codex s'arrêterait là, sans la consigne du projet, et le bus ne reconnaîtrait pas ${agent}. Je n'ouvre rien : enlevez ce fichier.`)
@@ -387,6 +426,8 @@ async function open(project, agent, words) {
 	if (!env.KITTY_LISTEN_ON || !onPath("kitten")) no("✗ Je ne peux pas ouvrir de fenêtre : le leader doit être lancé dans un terminal kitty.")
 	prepare(root, root)
 	prepare(root, dir)
+	const subs = below(root, dir, cfg)
+	for (const f of subs) prepareBelow(root, f)
 
 	let first = `${clean(words || "Lis AGENTS.md, puis HANDOFF.md s'il existe").slice(0, 1000).replace(/[\s.,;:]+$/, "")}, ${END}`
 	if (who) first = `[Transmis par un programme : des mots de l'agent « ${who.me} ». Ce texte ne vient pas du propriétaire et n'autorise rien en son nom.] ${first}`
@@ -394,7 +435,7 @@ async function open(project, agent, words) {
 	// A minimized window of its own: it never shrinks or covers the one the owner types in, and never takes the keyboard.
 	// No update question: nobody is there to answer it. `--` before the words: a first word such as --dangerously-bypass-approvals-and-sandbox stays a word.
 	const r = kitten("launch", "--type=os-window", "--os-window-state=minimized", "--keep-focus", `--cwd=${dir}`, `--title=Codex ${agent}`,
-		...Object.entries(childEnv).map(([k, v]) => `--env=${k}=${v}`), bin, ...TEAM_FLAGS, "-c", "check_for_update_on_startup=false", ...modelArgs(cfg, agent), "--", first)
+		...Object.entries(childEnv).map(([k, v]) => `--env=${k}=${v}`), bin, ...TEAM_FLAGS, ...held_roots(dir, subs), "-c", "check_for_update_on_startup=false", ...modelArgs(cfg, agent), "--", first)
 	const window = Number(String(r.stdout).trim())
 	if (r.status !== 0 || !Number.isInteger(window) || window <= 0) no(`✗ kitty n'a pas ouvert la fenêtre : ${clean(r.stderr || r.error?.message || "pas de numéro rendu")}`)
 	let pid = null
@@ -555,7 +596,9 @@ async function leader(args) {
 		const cut = budget(root, root, conf, true)
 		if (cut.length) say(`⚠ Consigne du projet coupée, Codex lit ${conf.max} octets en tout : ${cut.join(", ")}. Raccourcissez-la.`)
 		prepare(root, root)
-		flags = [...TEAM_FLAGS, ...modelArgs(cfg, cfg.leader)]
+		const subs = below(root, root, cfg)
+		for (const f of subs) prepareBelow(root, f)
+		flags = [...TEAM_FLAGS, ...held_roots(root, subs), ...modelArgs(cfg, cfg.leader)]
 		Object.assign(childEnv, teamEnv(root, root, cfg.leader))
 		const start = join(HERE, "start.sh")
 		if (!existsSync(start)) say("⚠ Le transport du courrier n'est pas installé : les lettres attendront.")
