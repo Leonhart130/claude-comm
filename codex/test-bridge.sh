@@ -22,7 +22,7 @@ mkdir -p rt tpl/proj/gpt tpl/h; export HOME="$T/tpl/h"
 mkdir tpl/bus && for n in $(sed -n 's/^const BUS_FILES = \[\(.*\)\]$/\1/p' "$R/install.mjs" | tr -d '",'); do cp "$R/bin/$n" tpl/bus/ || exit 1; done
 fi
 ME=$1
-new() { kill $w 2>/dev/null; w=; d=$T/$ME; cp -a "$T/tpl" "$d"; cd "${d:?}" || exit 1; export HOME="$d/h"; case "$PATH" in "$d/bin:"*) ;; *) export PATH="$d/bin:$PATH";; esac; PJ=$d/proj; mkdir -p ch/sessions/2027/01/01 ch/thread-writer-locks bin q "$PJ/gpt/vers-claude"; L=$PJ/.comm/bridge/gpt.log; O=$PJ/gpt/vers-claude
+new() { kill $w 2>/dev/null; w=; d=$T/$ME; while [ -e "$d" ]; do d=$d-; done; cp -a "$T/tpl" "$d"; cd "${d:?}" || exit 1; export HOME="$d/h"; case "$PATH" in "$d/bin:"*) ;; *) export PATH="$d/bin:$PATH";; esac; PJ=$d/proj; mkdir -p ch/sessions/2027/01/01 ch/thread-writer-locks bin q "$PJ/gpt/vers-claude"; L=$PJ/.comm/bridge/gpt.log; O=$PJ/gpt/vers-claude
 	printf '#!/bin/sh\n[ ! -e "%s/broken" ] || exit 1\nprintf "%%s\\n" "$5" | tr "\\n" " " >> "%s/q/$3"; echo >> "%s/q/$3"; echo Queued\n' "$d" "$d" "$d" > bin/codex
 	printf '#!/bin/sh\nprintf "%%s " "$@" >> "%s/notified"; echo >> "%s/notified"\n' "$d" "$d" > bin/notify-send; chmod +x bin/codex bin/notify-send
 	[ "$(command -v notify-send)" = "$d/bin/notify-send" ] || { echo "no stand-in notify-send: stop"; exit 1; }; echo "$1"; }
