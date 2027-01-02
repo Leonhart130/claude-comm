@@ -49,8 +49,8 @@ instruction to amend the protocol, because a guard defensible every time it is b
 and the rate is the signal. **That count is how both protocols improve: an amendment needs evidence, not an
 opinion, and it lands as a gated change with an arm, never as prose.**
 
-Before changing delivery: `node test/selftest.mjs` and `node test/selftest.mjs --prove-red` — minutes, real
-sessions. Boot deliberately does not run them.
+Before changing delivery: `node test/selftest.mjs`, then with `--prove-red` — minutes, real sessions; for Codex,
+`test/selftest-codex.mjs` with `--local`, then the same two, and `codex/test-bridge.sh`. Boot deliberately does not run them.
 
 ## The standard this repo is held to
 
@@ -58,7 +58,7 @@ sessions. Boot deliberately does not run them.
   checked anything.
 - **Every gate proves it can go red** — one variable moved, the detector byte-identical:
   `bin/boot.mjs --prove-red` · `bin/context.mjs --prove-red` · `test/attack.mjs` ·
-  `test/selftest.mjs --prove-red`.
+  `test/selftest.mjs --prove-red` · `test/selftest-codex.mjs --prove-red`.
 - 🔴 **And that a gate CAN redden is not yet proof it reddens for the property in its own title.** Amended
   2026-09-04 on evidence: five of seven findings in one review pass were about the arms, not the code — an
   arm that asserted a refusal and measured a registry miss, a snapshot that compared filenames while the

@@ -12,7 +12,8 @@ those names, so renaming them would break those projects. An independent project
 **In plain words:** when several AI coding assistants (Claude Code sessions) work on one project, each in its own
 folder, this lets them pass notes to each other - a lead assistant hands out work, the others report back - without a
 person copying messages between windows. Every note points at a file; the file holds the work. Free to read, use and
-adapt under the [MIT licence](LICENSE). Trying it needs Linux, Node.js and Claude Code: see [Install](#install).
+adapt under the [MIT licence](LICENSE). Trying it needs Linux, Node.js and Claude Code: see [Install](#install). A team of Codex
+windows works on the same bus, with tools of its own: [`codex/README.md`](codex/README.md).
 
 **The problem it removes:** the owner is the message bus. A correction found mid-round waits for the
 round to end; an expert that finishes or blocks is invisible until you look at that split.
@@ -225,7 +226,7 @@ wait rather than guess. A send to the leader still goes to the leader, with a wa
 
 **What runs under a declaration** (since `2026-11-08.3`, `FINDINGS.md#teams-b`). With `teams`, only the leader or a chief of an agent launches it, proved from the
 session's own process, and a first turn opens a request. `close.mjs --agent <x>`: the same two close a window `launch.mjs` opened, at rest, verified gone, by name in its record. `"caps"` refuses
-a launch past `working`, `windows` or `availableMb`, with the numbers. An agent whose `"program"` is `"codex"` is not opened, rung or relayed yet: a `send` to it may still print that `"reopen"` opens it, `reopen.mjs` then refuses, and its mail waits. `"reopen"` opens a closed agent when mail that asks reaches it, from the sender's hook, once, minimized, inside the caps, and a refusal
+a launch past `working`, `windows` or `availableMb`, with the numbers. An agent whose `"program"` is `"codex"` is never opened, rung or relayed by these tools, which say "not supported yet": its window is opened and closed by `codex/open.sh` and `codex/close.sh`, and a bridge gives it its mail between two turns (`codex/README.md`). A `send` to it may still print that `"reopen"` opens it: `reopen.mjs` then refuses, and the mail waits for its window. `"reopen"` opens a closed agent when mail that asks reaches it, from the sender's hook, once, minimized, inside the caps, and a refusal
 tells the owner and the leader; its `"gatherMs"` waits until the oldest such mail has that age, so a burst is one opening, a systemd `--user` timer
 ending it, and a kind in `"now"` (default `["blocked"]`) opens at once (since `2026-11-29.2`, work's 115, `FINDINGS.md#reopen-gather`). With no live socket
 carried, it opens in the kitty that STARTED first and is not a test bench (a kitty whose own environment holds `CLAUDE_COMM_BENCH=1`), never the first
@@ -254,6 +255,9 @@ never known. *A pointer that silently resolves to the wrong file is worse than o
 ```bash
 node test/selftest.mjs              # stands up a scratch project, installs real hooks, runs real sessions
 node test/selftest.mjs --prove-red  # removes ONLY the hook — the signal must vanish
+node test/selftest-codex.mjs --local  # half a second, no Codex: the test's own judge, and its table of broken trees
+node test/selftest-codex.mjs       # the same question for a Codex window: a real Codex, a stand-in model, no login, no usage
+node test/selftest-codex.mjs --prove-red  # removes ONLY the bridge — the letter must stay in its box
 node test/attack.mjs                # the adversarial arms (it prints their count); aborts on regression
 node test/latency.mjs <log.jsonl>   # re-derive the delivery-latency table from a log
 ```
@@ -324,6 +328,14 @@ with you, which is worse than no gate, and it makes a green run weak evidence to
 `--prove-red` strips **only** the hook, leaving the message and the file identical — one variable moved. The
 mail must then survive undelivered. **A self-test that stays green with its own mechanism removed is testing
 nothing.**
+
+`selftest-codex.mjs` asks the transport question of a **Codex** window, and needs no Claude: a real `codex` in a hidden window,
+a stand-in model beside it (`test/codex-model.mjs`), the real bridge. A letter must come once, after the turn and never in the
+middle of it, with its pointer whole, and be logged. It does not test the model, and it follows few letters: `codex/test-bridge.sh`
+holds the rest (many letters, a new folder, a restart), so both must be green. `test/selftest-codex.mutants.json` lists broken trees
+that it must redden (`TOOLBOX_TREE` = a copy with one of them). A change of delivery plays the two self-tests, each bare then with
+`--prove-red`, the Codex one with `--local` first: nothing else says that the table still fits the code;
+a program that is not installed makes its test fail: that is a test **not played**, never a pass.
 
 ## Porting to another project
 

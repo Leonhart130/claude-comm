@@ -13,6 +13,7 @@
  *                                  Its arms are test/boot-red.mjs, loaded only then; the orphan guard is here.
  *                                  LAUNCH IT ATTACHED: a background Bash of a claude session in a kitty window, under borne - never `setsid -f`.
  *                                  Its real-suite arms read the session above them; a run with none is refused (exit 2, nothing written) and prints the form to type.
+ *   node bin/boot.mjs --prove-red --resume-proof <absolute dir>   the same control in four parts, each with its receipt there: an interrupted run loses the part it was playing. Typed by a release's launcher only. Refused beside --only
  *
  * Three rules, each of them already paid for once:
  *
@@ -45,7 +46,7 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 import { homedir } from "node:os"
 import { execFile, execFileSync, spawnSync } from "node:child_process"
 import { createHash, randomBytes } from "node:crypto"
-import { record as registryRecord, lookup as registryLookup, registryDir, sessionPid, agentPid, processState } from "./session-registry.mjs"
+import { record as registryRecord, lookup as registryLookup, registryDir, sessionPid, agentPid, programFor, processState } from "./session-registry.mjs"
 // NOT AT LINK TIME: boot is what diagnoses these files. A static import of a broken comm.mjs killed boot before its first row, and the session hook hides that.
 let loadConfig = null, allFaults = null
 try { ({ loadConfig } = await import(new URL("comm.mjs", import.meta.url).href)); ({ allFaults } = await import(new URL("config.mjs", import.meta.url).href)) } catch {}
@@ -58,7 +59,7 @@ if (process.argv.includes("--help")) {
 	process.exit(0)
 }
 // An unknown flag REFUSES and does nothing (A162; work's letter 219: `--status --agent x` armed a relay), before any read of a session, a window or a file.
-const KNOWN = new Set(["--fast","--json","--stamps","--prove-red","--hook","--close"]), VALUED = new Set(["--ack","--amended","--field","--only","--root"])
+const KNOWN = new Set(["--fast","--json","--stamps","--prove-red","--hook","--close"]), VALUED = new Set(["--ack","--amended","--field","--only","--root","--resume-proof"])
 // What the parse does not consume is refused too, whatever it looks like (A162; fix 1: S1, S3, S4). Nothing is done for: an unknown flag; a lookalike of "--"
 // (U+2010-2015, U+2212: an en dash, an em dash, a minus sign); a bare word past the tool's grammar (`words`); a flag of another mode of this call (`allowed`);
 // a valued flag with no value, or whose value is a flag (`eaten`). The value of a valued flag is never read as a flag.
@@ -75,11 +76,15 @@ const refusal = (tool, argv, { known, valued, words = 0, allowed = null, eaten =
 	return why.length ? `${tool}: ${why.join("; ")} - nothing was done. ${tool}.mjs --help\n` : null
 }
 // --ack and --amended are flags of --close, --only of --prove-red: outside their mode they were read by nobody and the full gate ran
-const MODE = new Set([...KNOWN, ...VALUED].filter((f) => !(["--ack", "--amended"].includes(f) && !has("--close")) && !(f === "--only" && !has("--prove-red"))))
+const MODE = new Set([...KNOWN, ...VALUED].filter((f) => !(["--ack", "--amended"].includes(f) && !has("--close")) && !(["--only", "--resume-proof"].includes(f) && !has("--prove-red"))))
 const refused = refusal("boot", ARGV, { known: KNOWN, valued: VALUED, eaten: true, allowed: MODE })
 if (refused) { process.stderr.write(refused); process.exit(2) }
 const opt = (f, d) => { const i = ARGV.indexOf(f); return i >= 0 && ARGV[i + 1] ? ARGV[i + 1] : d }
 
+if (has("--resume-proof") && (has("--only") || !opt("--resume-proof", null))) {
+	console.error("boot: --resume-proof needs a directory and a full --prove-red without --only")
+	process.exit(2)
+}
 const SELF = dirname(dirname(fileURLToPath(import.meta.url)))
 const ROOT = resolve(opt("--root", SELF))
 // Field installs are found beside this repo rather than from a hardcoded list: the
@@ -551,12 +556,13 @@ async function watchSaid(root, { tree = false } = {}) {
 	}
 	if (bad.length) return { text: `⚠ ${invalid}`, warn: true, causes: ["watch-invalid"] }
 	const start = "node bin/watch.mjs, as a background command of the leader's session (from the root of this tree)"
+	const unavailable = "this watch requires a Claude leader and cannot start under Codex"
 	if (lock.state === "unreadable") {
-		const cure = lock.code === "EJSON" || lock.code === "ESHAPE" ? `start one: ${start}. It replaces this file (if an old watch still lives, both will wake you)` : "repair or remove that file; if .comm/watch itself is at fault, repair the folder"
+		const cure = lock.code === "EJSON" || lock.code === "ESHAPE" ? (codexLeader ? `${unavailable} - remove .comm/watch/${look.agent}.json` : `start one: ${start}. It replaces this file (if an old watch still lives, both will wake you)`) : "repair or remove that file; if .comm/watch itself is at fault, repair the folder"
 		return { text: `⚠ its lock .comm/watch/${look.agent}.json could not be read (${lock.code}) - whether a watch runs is NOT known; ${cure}`, warn: true, causes: ["watch-unreadable:lock"] }
 	}
 	if (lock.state === "live") return { text: `watch live: pid ${lock.rec.pid}, since ${String(lock.rec.at || "?").slice(0, 16)}Z`, warn: false, causes: [] }
-	const file = cfg.watch.tasks, how = `when you have nothing to do: ${start}`
+	const file = cfg.watch.tasks, how = codexLeader ? unavailable : `when you have nothing to do: ${start}`
 	if (look.tasks && !Array.isArray(look.tasks)) return { text: `⚠ no watch running, and its tasks file ${cutAtWord(file, 60, 60)} could not be read (${look.tasks.code}) - what is due is NOT known: repair or write it, or correct "tasks" in .comm/config.json`, warn: true, causes: ["watch-unreadable:tasks"] }
 	if (look.tasks && look.tasks.length) {
 		const f = look.tasks[0], due = f.kind === "TASK"   // the due ones come first, the oldest at the head
@@ -667,7 +673,9 @@ if (has("--prove-red")) {
 	if (!existsSync(at)) { console.error("✗ refused - --prove-red needs test/boot-red.mjs beside this bin/, and it is not there"); process.exit(2) }
 	const red = await import(at.href)   // a fault INSIDE it is Node's to say, with its line
 	refuseOrphan(PROVE_RED_WORLD)
-	red.proveRed({ opt, SELF, SELFFILE: fileURLToPath(import.meta.url), PROVE_RED_FILE, PROVE_RED_REAL_ARMS, PROVE_RED_WORLD, armWanted, proveRedLaunch, realSuiteWorld, refusalText,
+	const parts = has("--resume-proof") ? red.proofParts() : null
+	const binary = parts ? (await import(new URL("../hook/build.mjs", import.meta.url).href)).binaryIn() : null
+	red.proveRed({ parts, binary, opt, SELF, SELFFILE: fileURLToPath(import.meta.url), PROVE_RED_FILE, PROVE_RED_REAL_ARMS, PROVE_RED_WORLD, armWanted, proveRedLaunch, realSuiteWorld, refusalText,
 		hashOf, detectorPrint, pendingStart, newestRelease, age, sha, OK, UNKNOWN, WARN, RED, GATE_BACKSTOP_MS })
 }
 
@@ -726,13 +734,23 @@ if (has("--hook")) {
 	}
 }
 
+// The closest window identifies a manual caller. A SessionStart hook still belongs to Claude.
+// The reading budget and watch belong to the configured leader, even when a helper asks.
+let codexLeader = false
+let treeLeader = "leader", treeRoster = null
+try { const c = JSON.parse(readDoc(join(ROOT, ".comm", "config.json"), "utf8")); treeLeader = c.leader || treeLeader; treeRoster = c.agents || null; codexLeader = programFor(c, treeLeader) === "codex" } catch {}
+const claudePid = sessionPid()
+const windowPid = has("--hook") ? claudePid : agentPid()
+const codexPid = windowPid && windowPid !== claudePid ? windowPid : 0
+const hiddenCodex = codexLeader && !windowPid && !has("--hook")
+
 // -- 1. session identity, read the way every other scanner reads it ----------
 {
 	// The walk itself lives in bin/session-registry.mjs, imported by boot, by
 	// bin/context.mjs and by the generated field hook stub. It used to be written out
 	// here and again there; three copies of "which pid is this session" is three
 	// chances for them to disagree about the answer every instrument is keyed on.
-	const session = sessionPid()
+	const session = windowPid
 	let env = null
 	if (session) {
 		try {
@@ -744,7 +762,9 @@ if (has("--hook")) {
 		} catch { env = null }
 	}
 	thisPid = session
-	const declared = env ? (env.get("CLAUDE_COMM_AGENT") || "").trim() : ""
+	// Without a window, whoami inherits the shell's declaration.
+	const declared = env ? (env.get("CLAUDE_COMM_AGENT") || "").trim()
+		: hiddenCodex || codexPid ? (process.env.CLAUDE_COMM_AGENT || "").trim() : ""
 	// The registry needs a subject and this is the only place that resolves one. An off-bus
 	// session is recorded under a name that says exactly what it is rather than dropped.
 	// F7 (review #5). This was `declared || "unnamed"` - the env var alone - while the
@@ -760,9 +780,10 @@ if (has("--hook")) {
 	// root must be the target's - and returns nothing otherwise. So a name the bus REFUSES
 	// was being written into both instruments as fact. The bus is asked first now; a
 	// declared name still wins, but it wins through the checks instead of around them.
-	sessionAgent = askBus(session) || "unnamed"
+	sessionAgent = askBus(session, codexPid && env ? declared : undefined) || "unnamed"
 	const kitty = (env && env.get("KITTY_LISTEN_ON") || "").match(/kitty-(\d+)/)
-	const where = session ? `/proc/${session}` : "no claude ancestor"
+	const where = codexPid ? `codex /proc/${session}` : session ? `/proc/${session}`
+		: hiddenCodex ? "no visible agent window - run outside the sandbox from a kitty window opened with codex --no-daemon" : "no claude ancestor"
 	const src = payload && payload.source ? ` - started: ${payload.source}` : ""
 	// THE ROW REPORTS WHAT THE BUS RESOLVED, not whether an environment variable was typed.
 	//
@@ -835,12 +856,12 @@ if (has("--hook")) {
  * Silent on every failure: a name is a nicety here, and the session is `unnamed`
  * when it cannot get one.
  */
-function askBus(sessionPidForCwd) {
+function askBus(sessionPidForCwd, declared) {
 	try {
 		let cwd = ROOT
 		try { cwd = readlinkSync(`/proc/${sessionPidForCwd}/cwd`) } catch {}
 		const r = spawnSync(process.execPath, [join(ROOT, "bin", "comm.mjs"), "whoami", "--agent-root", cwd],
-			{ cwd, encoding: "utf8", timeout: 5000 })
+			{ cwd, encoding: "utf8", timeout: 5000, ...(declared === undefined ? {} : { env: { ...process.env, CLAUDE_COMM_AGENT: declared } }) })
 		return r.status === 0 && String(r.stdout).trim() ? String(r.stdout).trim() : null
 	} catch { return null }
 }
@@ -865,7 +886,9 @@ function askBus(sessionPidForCwd) {
  *     `lookup`, the same function `bin/context.mjs` will use, and must come back with
  *     the same transcript.
  */
-{
+if (codexPid) {
+	row("registry", OK, `codex pid ${codexPid} - the Claude transcript registry and bin/context.mjs do not cover this window`)
+} else {
 	// F4 (review #5). At `SessionStart` the payload's `transcript_path` is a PROMISE, not
 	// a file: Claude Code creates it afterwards. Measured on two real cold starts, the gap
 	// was 9.1 s and 18.6 s - so the row this project reads at every session start was ⚠ on
@@ -903,7 +926,7 @@ function askBus(sessionPidForCwd) {
 	} else if (!thisPid) {
 		// Not a session at all: a script, a cron shell, a fixture run. There is nothing
 		// to register, and inventing a warning here would train people to ignore the row.
-		row("registry", OK, "no claude ancestor - not a session, nothing to register")
+		row("registry", OK, "no visible agent window - nothing to register")
 	} else if (back.ok && !existsSync(back.transcript) && !justPromised(back)) {
 		// The row used to say "bin/context.mjs can resolve this session" on the strength of
 		// a lookup alone - a claim about ANOTHER tool that this one had not checked. When
@@ -1022,8 +1045,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 // gates. Silent when every inbox is empty; an inbox that cannot be read says so (form E).
 {
 	const ibx = join(ROOT, ".comm", "inbox")
-	let leader = "leader", roster = null
-	try { const c = JSON.parse(readDoc(join(ROOT, ".comm", "config.json"), "utf8")); leader = c.leader || leader; roster = c.agents || null } catch {}
+	const leader = treeLeader, roster = treeRoster
 	let dirs = []
 	try { dirs = readdirSync(ibx) } catch (e) { if (e && e.code !== "ENOENT") dirs = null }
 	const box = new Map(), bad = []
@@ -1234,7 +1256,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
  * the read set, not the conversation, is what fills a window. This repo's own tier 0
  * was 24 k tokens before that measurement and is ~6 k after.
  *
- * The list is read from a marker in CLAUDE.md rather than hardcoded here, so the file
+ * Codex has a fixed list below. For Claude the marker in CLAUDE.md means the file
  * that TELLS a session what to read is the same file that counts against the cap. A
  * hardcoded copy would drift from the prose the moment someone adds a tier-0 file, and
  * drift in this direction is invisible - the boot just gets quietly more expensive.
@@ -1245,7 +1267,8 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 {
 	const TIER0_BUDGET = 28_000
 	let names = [], claudeWhy = ""
-	try {
+	if (codexLeader) names = ["AGENTS.md", "STATUS.md"]
+	else try {
 		const m = readDoc(join(ROOT, "CLAUDE.md"), "utf8").match(/<!--\s*boot-tier0:([^>]*?)-->/)
 		if (m) names = m[1].trim().split(/\s+/).filter(Boolean)
 	} catch (e) { claudeWhy = (e && e.code) || String(e) }   // boot-reads-why: a file that could not be read is not a file without a marker
@@ -1257,9 +1280,17 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 			: claudeWhy ? `CLAUDE.md is here and cannot be read (${claudeWhy}${claudeWhy === "ENOTREG" ? ": not a regular file" : ""}) - the boot read set is ungoverned`
 			: "CLAUDE.md carries no boot-tier0 marker - the boot read set is ungoverned")
 	} else {
-		let total = 0, missing = [], unreadable = []
+		let total = 0, missing = [], unreadable = [], blank = false
 		for (const n of names) {
-			try { total += statSync(join(ROOT, n)).size } catch (e) { if (e && e.code === "ENOENT") missing.push(n); else unreadable.push(`${n} (${(e && e.code) || e})`) }   // CHECK-fix1 S3: "do not exist" only on ENOENT
+			try {
+				const file = join(ROOT, n)
+				if (codexLeader && n === "AGENTS.md") {
+					const page = readDoc(file)
+					blank = !page.toString("utf8").trim()
+					total += page.length
+				}
+				else total += statSync(file).size
+			} catch (e) { if (e && e.code === "ENOENT") missing.push(n); else unreadable.push(`${n} (${(e && e.code) || e})`) }   // CHECK-fix1 S3: "do not exist" only on ENOENT
 		}
 		// R10: the --fast report is injected into every session, so it IS tier 0 - and
 		// CLAUDE.md's table listed it while the marker did not, which is exactly the drift
@@ -1278,11 +1309,12 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// through a tool, so no preamble inflates it: 7 317 tokens, 2.70 B/token.
 		// Re-measure if this corpus changes character. FINDINGS.md#tier0-calibration
 		const BYTES_PER_TOKEN = 2.70
-		row("budget", missing.length || unreadable.length ? RED : total > TIER0_BUDGET ? RED : total > TIER0_BUDGET * 0.85 ? WARN : OK,
+		const why = blank ? " - AGENTS.md is empty or whitespace only, so Codex skips it. Add the leader's instructions" : ""
+		row("budget", missing.length || unreadable.length ? RED : total > TIER0_BUDGET ? RED : blank || total > TIER0_BUDGET * 0.85 ? WARN : OK,
 			missing.length || unreadable.length
-				? [missing.length && `tier 0 names ${missing.join(", ")}, which do not exist`, unreadable.length && `tier 0 names ${unreadable.join(", ")}, which are here and cannot be read`].filter(Boolean).join(" - ")
-				: `tier 0 is ${total} B of ${TIER0_BUDGET} (${pct}%, ~${Math.round(total / BYTES_PER_TOKEN)} tokens) across ${names.join(" + ")}` +
-				  (reported ? ` + ${reported} B of injected report` : " (report size not yet recorded)") +
+				? [missing.length && `tier 0 names ${missing.join(", ")}, which do not exist`, unreadable.length && `tier 0 names ${unreadable.join(", ")}, which are here and cannot be read`].filter(Boolean).join(" - ") + why
+				: `tier 0 is ${total} B of ${TIER0_BUDGET} (${pct}%${codexLeader ? "" : `, ~${Math.round(total / BYTES_PER_TOKEN)} tokens`}) across ${names.join(" + ")}` +
+				  (reported ? ` + ${reported} B of ${codexLeader ? "previous" : "injected"} report` : " (report size not yet recorded)") + why +
 				  (total > TIER0_BUDGET ? " - split it or cut it; raising the cap is not a fix" : ""))
 	}
 }
@@ -1312,7 +1344,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// that fires for a reason foreign to what it claims to measure is how a row
 		// gets ignored.
 		let oldest = Infinity
-		for (const rel of ["bin/comm.mjs", "install.mjs", "test/attack.mjs", "test/selftest.mjs"]) {
+		for (const rel of ["bin/comm.mjs", "install.mjs", "test/attack.mjs", "test/selftest.mjs", "test/selftest-codex.mjs"]) {
 			const fp = join(ROOT, rel)
 			if (!existsSync(fp)) continue
 			const mt = statSync(fp).mtimeMs
@@ -2455,6 +2487,7 @@ try {
 		const pr = proveRedNote(ROOT), r = rows.find((x) => x.label === "gate")
 		if (r) {
 			r.text += ` · ${pr.text}`
+			if (codexPid || hiddenCodex) r.text += " · Codex: full boot, --close and real --prove-red need an authorized shell attached to the kitty window (codex --no-daemon), under borne with the window ancestors visible"
 			if (pr.level > r.level) r.level = pr.level
 			if (pr.causes.length) r.causes = [...(r.causes || []), ...pr.causes]
 			if (r.level > worst) worst = r.level
@@ -2735,7 +2768,7 @@ const report =
 			  .map((m) => `    ${m[1]}. ${m[2].replace(/`/g, "").slice(0, 96)}`).join("\n") + "\n"
 		: "") +
 	"\n  not run here: test/selftest.mjs - it spawns real `claude -p` sessions (minutes), and its" +
-	"\n  BEHAVIOUR half is reported, never gated. Run it before changing delivery.\n" + closeReport
+	"\n  BEHAVIOUR half is reported, never gated. Run it before changing delivery, and test/selftest-codex.mjs.\n" + closeReport
 
 process.stdout.write(report)
 
