@@ -648,7 +648,7 @@ export function normalized(run, own = (t) => t, minutes = minutesOf(run)) {
 	// A step's own stand-in session writes its record while the step runs, so each side has its own clock in it. That value
 	// alone, in that file alone: a record written over with the time it is now still shows.
 	const standIn = (name, body) => !name.startsWith("~/home/.claude/sessions/") ? body
-		: body.replace(/("statusUpdatedAt":)(\d{13})\b/g, (all, key, v) => near(Number(v) + 300_000) ? `${key}<AT>` : all)
+		: body.replace(/("statusUpdatedAt": ?)(\d{13})\b/g, (all, key, v) => near(Number(v) + 300_000) ? `${key}<AT>` : all)
 	return [...run.out, ...run.files].map((p) => {
 		// Installed scripts are literal copies. Their constants can equal a PID, a tick or a recent stamp.
 		if (p.kind === "file" && /^\.comm\/bin\/[^/]+\.mjs$/.test(p.name)) return p
@@ -1387,14 +1387,19 @@ writeFileSync(process.env.NODE_V8_COVERAGE + "/extra.json", JSON.stringify({resu
 			["the program takes a neighbour away", readBy([yes], sh('rm -f "$HOME/kept"')), "the program's run"],
 			["Node's second run takes a neighbour away", readBy(sh('[ -e "$HOME/../one" ] && rm -f "$HOME/kept"; : > "$HOME/../one"'), [yes]), "Node's second run"],
 		]) controls.push({ name: `during a read, ${what}: seen`, ok: got.length === 1 && got[0] === said(who), got: JSON.stringify(got) })
-		// The stand-in's own clock in its record, two sides seven milliseconds apart; then what must still show.
-		const rec = (ago, more = {}, at = "home/.claude/sessions/9.json") => beside((T) => put(T, at, { sessionId: "s", status: "idle", statusUpdatedAt: Date.now() - ago, ...more }))
-		const clocks = compare(rec(300_000), rec(300_007))
-		controls.push({ name: "a stand-in's own clock in its record is no difference", ok: !clocks.length, got: JSON.stringify(clocks) })
+		// The stand-in's own clock in its record, on one line as a step's session writes it and on several as `record` does,
+		// the second side always over 100 ms ahead of the first; then, on one line, what must still show.
+		const rec = (ago, more = {}, { at = "home/.claude/sessions/9.json", form = JSON.stringify } = {}) =>
+			beside((T) => put(T, at, form({ sessionId: "s", status: "idle", statusUpdatedAt: Date.now() - ago, ...more })))
+		for (const [lines, form] of [["one line", JSON.stringify], ["several lines", (v) => v]]) {
+			const two = [rec(300_000, {}, { form }), rec(299_900, {}, { form })], clocks = compare(...two)
+			const [a, b] = two.map((run) => run.files.map((p) => /"statusUpdatedAt": ?(\d{13})/.exec(p.body)?.[1]).find(Boolean))
+			controls.push({ name: `a stand-in's own clock in its record, on ${lines}, is no difference`, ok: !clocks.length && a > 0 && b > a, got: JSON.stringify({ a, b, clocks }) })
+		}
 		for (const [what, diff, file] of [
 			["written over with the time it is now", compare(rec(300_000), rec(0)), "home/.claude/sessions/9.json"],
 			["whose status alone differs", compare(rec(300_000), rec(300_000, { status: "busy" })), "home/.claude/sessions/9.json"],
-			["of the same words, in another file", compare(rec(300_000, {}, "home/other.json"), rec(300_007, {}, "home/other.json")), "home/other.json"],
+			["of the same words, in another file", compare(rec(300_000, {}, { at: "home/other.json" }), rec(299_900, {}, { at: "home/other.json" })), "home/other.json"],
 		]) controls.push({ name: `the judge sees a session's record ${what}`, ok: diff.length === 1 && diff[0].startsWith(`file ~/${file}:`), got: JSON.stringify(diff) })
 		const filed = (mode) => beside((T) => chmodSync(join(T, "old"), mode)), modes = compare(filed(0o600), filed(0o644))
 		controls.push({ name: "the judge sees the neighbour whose own mode alone differs", ok: modes.length === 1 && modes[0].startsWith("file ~/old:"), got: JSON.stringify(modes) })
