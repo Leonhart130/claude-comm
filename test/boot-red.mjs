@@ -50,7 +50,8 @@ function writeProveRed(root, rec) {
 export function proveRed(tool) {
 	if (!tool.parts) return runProof(tool)
 	try { return runProof(tool) } catch (e) {
-		const why = String(e.message || e).replace(/^proof parts: /, "").replace(/[\r\n]+/g, " ")
+		if (e?.stack) console.error(e)
+		const why = String(e?.message || e).replace(/^proof parts: /, "").replace(/[\r\n]+/g, " ")
 		console.error("proof parts: " + why)
 		process.exit(1)
 	}
@@ -275,7 +276,7 @@ function runProof(tool) {
 	const rowOf = (res, label) => res.rows.find((x) => x.label === label) || { level: -1, text: "" }
 	const LV = { "-1": "absent", 0: "ok", 1: "unknown", 2: "warn", 3: "RED" }
 
-	let failed = 0, observe = null, accumulated = 0, proofAt = startedAt, history = ""
+	let failed = 0, observe = null, accumulated = 0, proofAt = startedAt, history = "", pendingOnly = false
 	// `--only <substring>` — RUN ONE PART OF THE CONTROL WHEN THE WHOLE WILL NOT RUN.
 	//
 	// Added 2026-09-05 after this control was KILLED TWICE by the kernel's out-of-memory
@@ -3558,7 +3559,7 @@ function runProof(tool) {
 		const dir = checkpoint
 		const result = runParts({ dir, names, real,
 			measure, first,
-			safe: () => registryVerdict()[0],
+			safe: registryVerdict,
 			play(part, report, record) {
 				observe = report
 				const capture = method => (...args) => {
@@ -3590,6 +3591,7 @@ function runProof(tool) {
 		})
 		console = globalThis.console
 		history = result.history
+		pendingOnly = result.pendingOnly
 		proofAt = result.at ?? startedAt
 		ran = result.ran
 		accumulated = result.seconds
@@ -3614,7 +3616,8 @@ function runProof(tool) {
 			recorded = true
 		} catch (e) { recorded = (e && e.code) || String(e) }
 	}
-	console.log(`\n${failed ? `✗ ${failed} boot row(s) could NOT be reddened - that row is decoration`
+	console.log(`\n${pendingOnly ? "✗ all parts passed, but an earlier failure still needs an explanation"
+		: failed ? `✗ ${failed} boot row(s) could NOT be reddened - that row is decoration`
 		: nothingRan ? `✗ --only ${JSON.stringify(ONLY)} selected NO arm - ${skipped} skipped, NOTHING was asserted. This is not a control.`
 		: skipped ? `✓ every arm matching ${JSON.stringify(ONLY)} passed - ⚠ ${skipped} SKIPPED: a filtered run is NOT a green control`
 		: "✓ every gating boot row demonstrated able to go red"}`)
@@ -3702,29 +3705,51 @@ export function proofParts() {
 			["note", [real[0]]], ["anchor", [real[1]]],
 		]
 		let control = "", complete = 0, seconds = 0, oldest = Infinity
-		// One permanent file per occurrence, written before printing the line.
-		const prefix = "red-" + id + "-"
+		// Receipts depend on all inputs. An unexplained failure follows the commit across launcher changes.
+		const prefix = "red-" + key.head + "-"
 		function remember(part, name, line) {
 			const data = { part, name, at: new Date().toISOString(), head: key.head, key, line }
-			const path = join(dir, prefix + randomUUID() + ".json")
-			writeFileSync(path, JSON.stringify({ data, check: digest(data) }) + "\n", { flag: "wx", mode: 0o600, flush: true })
+			const path = join(dir, prefix + randomUUID() + ".json"), tmp = path + ".tmp"
+			try {
+				writeFileSync(tmp, JSON.stringify({ data, check: digest(data) }) + "\n", { flag: "wx", mode: 0o600, flush: true })
+				renameSync(tmp, path)
+			} finally { rmSync(tmp, { force: true }) }
 			red.push(name)
+			return path
+		}
+		function checkRegistry(part) {
+			const verdict = safe()
+			const [ok, detail] = Array.isArray(verdict) ? verdict : [verdict]
+			if (ok) return
+			const reason = "registry changed" + (detail ? ": " + detail : "")
+			const path = remember(part, "registry", reason)
+			need(false, part + ": " + reason + " — explain in " + path + ".why")
 		}
 		function past() {
 			let clear = true
 			const all = []
 			for (const f of readdirSync(dir).sort()) {
-				if (!f.startsWith(prefix) || !f.endsWith(".json")) continue
+				// The previous format named a 64-digit key digest. Read its checked head if available.
+				const legacy = /^red-[0-9a-f]{64}-/.test(f)
+				if ((!f.startsWith(prefix) && !legacy) || !f.endsWith(".json")) continue
 				const path = join(dir, f), why = path + ".why"
-				need(lstatSync(path).isFile(), "invalid red " + path)
-				let entry
-				try { entry = JSON.parse(readFileSync(path, "utf8")) } catch { need(false, "unreadable red " + path) }
-				const { data, check } = entry ?? {}
-				need(data && check === digest(data) && digest(data.key) === id && data.head === key.head, "invalid red " + path)
-				const st = lstatSync(why, { throwIfNoEntry: false })
-				const firstLine = st?.isFile() && readFileSync(why, "utf8").split(/[\r\n]/, 1)[0].trim()
+				let description = "unreadable red " + path
+				try {
+					if (lstatSync(path).isFile()) {
+						const { data, check } = JSON.parse(readFileSync(path, "utf8"))
+						if (data && check === digest(data) && data.head && data.key?.head === data.head) {
+							if (data.head !== key.head && !f.startsWith(prefix)) continue
+							if (data.head === key.head) description = `${data.part} / ${data.name} at ${data.at}`
+						}
+					}
+				} catch {} // Even a torn legacy file needs an explanation.
+				let firstLine = ""
+				try {
+					const st = lstatSync(why, { throwIfNoEntry: false })
+					if (st?.isFile()) firstLine = readFileSync(why, "utf8").split(/[\r\n]/, 1)[0].trim()
+				} catch {}
 				if (!firstLine) clear = false
-				all.push(`${data.part} / ${data.name} at ${data.at} — ${firstLine || "explain in " + why}`)
+				all.push(`${description} — ${firstLine || "explain in " + why}`)
 			}
 			return { clear, history: `proof history: ${clear ? "clear" : "pending"} on ${key.head} — ${all.join(" | ") || "none"}`.replace(/[\r\n]+/g, " ") }
 		}
@@ -3748,17 +3773,23 @@ export function proofParts() {
 				if (!data) {
 					const start = Date.now(), seen = new Map()
 					const record = (name, line) => remember(part, name, line)
-					const passed = play(part, (name, pass, line) => {
+					const report = (name, pass, line) => {
 						if (!pass) record(name, line ?? "✗ " + name)
 						need(expected.includes(name) && !seen.has(name), "unexpected or duplicate " + name)
 						seen.set(name, !!pass)
 						done.set(name, !!pass)
-					}, record)
+					}
+					let passed
+					try { passed = play(part, report, record) }
+					catch (e) {
+						const path = record("exception", e?.stack || String(e))
+						throw new Error(`proof parts: ${part}: ${e?.message || e} — explain in ${path}.why`, { cause: e })
+					}
 					if (passed !== true || red.length || seen.size !== expected.length) {
 						if (!red.length) record(part, passed !== true ? "✗ " + part + " failed" : "✗ missing: " + expected.filter(n => !seen.has(n)).join(" | "))
 						break
 					}
-					need(safe(), "registry changed")
+					checkRegistry(part)
 					fixed()
 					data = { v: 2, key, part, start, parent, run: randomUUID(), ok: true, rows: expected.map(n => [n, true]), seconds: Math.ceil((Date.now()-start)/1000) }
 					const tmp = path + "." + data.run
@@ -3779,14 +3810,15 @@ export function proofParts() {
 				complete++
 			}
 			fixed()
-			need(safe(), "registry changed")
+			checkRegistry("final")
 			need(receipts.every(f => f()), "final receipt check failed")
 		} finally {
 			const missing = names.filter(n => !done.has(n))
 			log(`${done.size}/${names.length} controls, ${complete}/${plan.length} parts; missing: ${missing.join(" | ") || "none"}; red: ${red.join(" | ") || "none"}`)
 		}
 		const { clear, history } = past()
-		return { ok: complete === plan.length && done.size === names.length && !red.length && clear, ran: done.size, seconds,
+		const passed = complete === plan.length && done.size === names.length && !red.length
+		return { ok: passed && clear, pendingOnly: passed && !clear, ran: done.size, seconds,
 			at: complete ? new Date(oldest).toISOString() : null, history }
 	}
 	return { identity, inventory, runParts }

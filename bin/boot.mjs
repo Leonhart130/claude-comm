@@ -2288,7 +2288,7 @@ try {
 	// test/ THE SAME WAY since 2026-12-25: claim-red.mjs, then edge-legs.mjs (A128's 47 legs) and edge-screens.mjs (A130) were each found
 	// outside a list written by hand. Named here: what a person runs and no arm of the gate executes, imports or reads.
 	// TOOL_CONTROLS are out of the gate as their two tools are (NOT_GATE_INPUTS); A27 and A28 read their pointers, as they read the tools'.
-	const NOT_GATE_TESTS = new Set([...TOOL_CONTROLS, "box-real.mjs", "kitty-resolve.mjs", "latency.mjs", "mutate.mjs", "teams-real.mjs", "turn-corpus.mjs", "window-owners.mjs"])
+	const NOT_GATE_TESTS = new Set([...TOOL_CONTROLS, "box-real.mjs", "kitty-resolve.mjs", "latency.mjs", "mutate.mjs", "proof-parts.mjs", "teams-real.mjs", "turn-corpus.mjs", "window-owners.mjs"])
 	let gateCode = [], gateTests = ["test/attack.mjs"]
 	// WHAT COULD NOT BE READ IS PART OF THE FINGERPRINT, and part of the row. Review #6 F8
 	// and F9, both raised as "what I did not check" and both real:
