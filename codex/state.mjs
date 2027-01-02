@@ -3,20 +3,25 @@
  * Would a message wake this agent now? One answer for a Claude and for a Codex, for a program that carries messages (an application's
  * watcher) and must tell a person when nobody will read. It reads only: nothing is rung, sent or written.
  *   node state.mjs <project> <agent> [--json]     one line, and the exit code below
- *   node state.mjs <project> [--json]             the whole roster, exit 0
+ *   node state.mjs <project> --all [--json]       the whole roster, exit 0
  * code  state    what it means
- *  0    repos    its window is open and it does nothing: a message wakes it (a Claude: once rung, wake.mjs; a Codex: by its bridge)
- *  10   occupe   its window is open and it works: it reads the message when its turn ends
+ *  0    repos    it does nothing and a message wakes it (a Claude: once rung, wake.mjs; a Codex: by its bridge)
+ *  10   occupe   it works: it reads the message when its turn ends
  *  11   attend   its window is open and a message does NOT wake it: `why` says what is in the way, mostly for a person to do
  *  12   ferme    no window: the message waits for the next opening
  *  13   inconnu  it cannot be told: never to be read as `ferme`, nor as `repos`
- *  2    (none)   refused: no such project or agent, or a bus that cannot be read
- * A Claude's state is the bus's own word (`comm.mjs who --json`, who.mjs turnOf). A Codex's comes from what Codex 0.180.0 leaves: the
- * process of a window holds the writer's lock of its conversation, whose file says the last turn's start or end. Whose window it is:
- * the rule of bridge.mjs (`stranger`, `ownerOf`), or a message would go to one window and the answer come from another.
- * LIMITS. True at the instant it is read. A Claude outside kitty reads `repos` and cannot be rung; so does one whose input box holds a
- *   person's words (wake.mjs leaves them, and tells the owner). A Codex that waits for a yes reads `occupe`: its turn is running.
- *   While a Claude leads, the bridge gives the mail of an agent with no window to a Codex opened at the leader's folder: here `ferme`.
+ *  2    (none)   refused: no such project or agent, no agent named, or a bus that cannot be read
+ * Believe a code only with its line: --json says the same state (a node that is missing or killed has codes of its own).
+ * --json: { agent, program, state, why, pids, mail: { n, oldest }, detail }. `mail`: the letters it has not read, in its box or given by the
+ *   bridge and not seen in its conversation. HOW TO USE IT: lay the message, ring, ask; a minute later, if your letter still counts in
+ *   `mail` and the state is not `occupe`, tell the person, whatever the state says. That covers what no state can foresee.
+ * A Claude's state is the bus's own word (`comm.mjs who --json`, who.mjs turnOf). A Codex's is what its bridge would do now: `look` below
+ *   is bridge.mjs's, rule for rule, for both kinds of leader, and test-state-bridge.py asks the real bridge the same questions.
+ * LIMITS. True at the instant it is read: a window that opens or changes conversation reads `attend` for a moment (ask twice before you tell).
+ *   A Claude at rest can still refuse the bell (outside kitty, a person's words in its box, a menu on the screen, a transcript that reads
+ *   busy): `wake.mjs --root <project> --agent <agent> --json` says so; `sent: false` without `busy` = tell the person. One whose last turn
+ *   died on a usage limit reads `repos`. A Claude opened with CLAUDE_COMM_AGENT=none is no agent's: `ferme`.
+ *   A Codex that waits for a yes, or pauses by its own `sleep` tool, reads `occupe`. The bridge's defaults are taken (~/.codex, its limits).
  *   It must run outside Codex's sandbox, which hides the other processes: inside it says `inconnu`.
  */
 import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs"
@@ -25,10 +30,10 @@ import { homedir } from "node:os"
 import { dirname, join, resolve, sep } from "node:path"
 
 const CODE = { repos: 0, occupe: 10, attend: 11, ferme: 12, inconnu: 13 }
-const WORDS = { repos: "ouverte, au repos", occupe: "ouverte, au travail", attend: "ouverte, mais un message ne la réveille pas", ferme: "fermée", inconnu: "je ne sais pas" }
-const args = process.argv.slice(2), json = args.includes("--json"), [project, agent, more] = args.filter((a) => a !== "--json")
+const WORDS = { repos: "au repos, un message la réveille", occupe: "au travail", attend: "ouverte, mais un message ne la réveille pas", ferme: "fermée", inconnu: "je ne sais pas" }
+const args = process.argv.slice(2), json = args.includes("--json"), everyone = args.includes("--all"), [project, agent, more] = args.filter((a) => a !== "--json" && a !== "--all")
 const refuse = (s) => { console.error(`✗ ${s}`); process.exit(2) }
-if (!project || more || [project, agent].some((a) => a?.startsWith("-"))) refuse("usage : state.mjs <projet> [<agent>] [--json]")
+if (!project || more !== undefined || everyone === (agent !== undefined) || [project, agent].some((a) => a === "" || a?.startsWith("-"))) refuse("usage : state.mjs <projet> <agent> [--json]   ou   state.mjs <projet> --all [--json]")
 const list = (d) => { try { return readdirSync(d) } catch { return [] } }
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
 const ROOT = (() => { try { return realpathSync(project) } catch { return refuse(`pas de dossier ${project}`) } })()
@@ -41,6 +46,7 @@ const { programFor } = await import(join(BIN, "session-registry.mjs")).catch((e)
 // `shell`, the runtime's own word: its turn is over and a command of its own still runs behind (2.1.358: three sessions of three had written
 // their turn's end in that same second). wake.mjs rings it, watch.mjs calls it quiet
 const rests = (x) => x.state === "idle" || x.status === "shell"
+const BLIND = "je ne vois pas tous les programmes de ce PC"
 let said
 function claude(a) {
 	if (!said) {
@@ -49,118 +55,191 @@ function claude(a) {
 		try { said = JSON.parse(r.stdout).agents } catch { said = {} }
 	}
 	const w = own(said, a) ? said[a] : null
-	if (!w || !Array.isArray(w.turns)) return ["inconnu", "le bus n'a pas répondu"]
+	if (!w || !Array.isArray(w.turns)) return ["inconnu", "le programme des messages n'a pas répondu"]
 	const t = w.turns, pids = t.map((x) => x.pid), some = (f) => t.some(f)
-	if (!t.length) return ["ferme", "", pids]
-	if (t.every(rests)) return ["repos", t.length > 1 ? `${t.length} fenêtres ouvertes sous ce nom : une seule lira` : "", pids]
+	if (!t.length) return hidden() ? ["inconnu", BLIND] : ["ferme"]
 	if (some((x) => x.state === "busy")) return ["occupe", "", pids]
+	if (t.every(rests)) return ["repos", t.length > 1 ? `${t.length} fenêtres ouvertes sous ce nom : une seule lira` : "", pids]
 	if (some((x) => x.waiting)) return ["attend", "une question est à l'écran : quelqu'un doit y répondre", pids]
-	return ["inconnu", String(t.find((x) => !rests(x)).why || "son programme ne dit pas ce qu'il fait"), pids]
+	return ["inconnu", "son programme ne dit pas ce qu'il fait", pids, String(t.find((x) => !rests(x)).why || "")]
 }
 
-// ---- a Codex
+// ---- a Codex: what its bridge would do. HOLD, UNSEEN, MAX_* and the two errors that are none: bridge.mjs's own
+const HOME = join(homedir(), ".codex"), HOLD = 1800_000, UNSEEN = 3600_000, now = Date.now(), age = (t) => now - t
+const TEAM = programFor(cfg, cfg.leader) === "codex"
+const USAGE = new Set(["usage_limit_exceeded", "api_key_spend_limit_exceeded", "project_spend_limit_exceeded", "organization_spend_limit_exceeded", "gateway_spend_limit_exceeded"])
 const NOT_A_WINDOW = new Set(["tcp-tunnel", "exec", "e", "review", "login", "logout", "mcp", "mcp-server", "plugin", "app-server", "exec-server", "remote-control", "app", "completion", "update", "doctor", "sandbox", "debug", "queue", "git-credential", "archive", "unarchive", "delete", "migrate-rollouts", "migrate-nfs-db", "features", "help", "execpolicy"])
-const folder = (a) => { const d = resolve(ROOT, cfg.agents[a] || "."); try { return realpathSync(d) } catch { return d } }
+const real = (d) => { try { return realpathSync(d) } catch { return d } }
+const inside = (d) => d === ROOT || String(d).startsWith(ROOT + sep)
 /** Whose folder: the deepest agent's that holds it; the root's holds the root itself alone. */
-const ownerOf = (d) => Object.keys(cfg.agents).map((a) => [a, folder(a)]).sort((x, y) => y[1].length - x[1].length).find(([, p]) => (p === ROOT ? d === ROOT : d === p || d.startsWith(p + sep)))?.[0]
+const ownerOf = (d) => Object.keys(cfg.agents).map((a) => [a, real(resolve(ROOT, cfg.agents[a] || "."))]).sort((x, y) => y[1].length - x[1].length).find(([, p]) => (p === ROOT ? d === ROOT : d === p || String(d).startsWith(p + sep)))?.[0]
+const sameOwner = (d, x) => d === x || (ownerOf(x) !== undefined && ownerOf(d) === ownerOf(x))
+/** 2 the agent's folder; 1 the leader's, a second choice only where a Claude leads; 0 nobody's or another's. */
+const rankOf = (a, d) => { const o = d && ownerOf(d); return o === a ? 2 : o && o === cfg.leader && !TEAM ? 1 : 0 }
 const busOf = (d) => { for (let x = d; ; x = dirname(x)) { if (existsSync(join(x, ".comm", "config.json"))) return x; if (x === dirname(x)) return null } }
 /** Every codex process: its folder, its environment (null: unreadable), and whether it is a window or the server several windows share. */
-function processes() {
-	const out = []
-	for (const p of list("/proc")) if (/^\d+$/.test(p)) try {
-		const argv = readFileSync(`/proc/${p}/cmdline`, "utf8").split("\0")
-		if (!/(^|\/)codex$/.test(argv[0])) continue
-		const server = argv.includes("app-server")
-		if (!server && argv.slice(1).some((w) => NOT_A_WINDOW.has(w))) continue
-		let env = null, cwd = null
-		try { env = readFileSync(`/proc/${p}/environ`, "utf8").split("\0") } catch {}
-		try { cwd = readlinkSync(`/proc/${p}/cwd`) } catch {}
-		const val = (k) => (env?.find((e) => e.startsWith(`${k}=`)) || "").slice(k.length + 1).trim()
-		out.push({ pid: Number(p), server, cwd, as: env && val("CLAUDE_COMM_AGENT"), home: val("CODEX_HOME") || join(val("HOME") || homedir(), ".codex") })
-	} catch {}
-	return out
-}
-/** The file's write lock is held: by this process, or by any when none is named. */
+let all
+const processes = () => all ??= list("/proc").filter((p) => /^\d+$/.test(p)).flatMap((p) => {
+	let argv; try { argv = readFileSync(`/proc/${p}/cmdline`, "utf8").split("\0") } catch { return [] }
+	const server = argv.includes("app-server")
+	if (!/(^|\/)codex$/.test(argv[0]) || (!server && argv.slice(1).some((w) => NOT_A_WINDOW.has(w)))) return []
+	let env = null, cwd = null
+	try { cwd = readlinkSync(`/proc/${p}/cwd`) } catch { if (!existsSync(`/proc/${p}`)) return [] }   // it ended meanwhile
+	try { env = readFileSync(`/proc/${p}/environ`, "utf8").split("\0") } catch {}
+	const val = (k) => (env?.find((e) => e.startsWith(`${k}=`)) || "").slice(k.length + 1).trim()
+	return [{ pid: Number(p), server, cwd, as: env && val("CLAUDE_COMM_AGENT"), home: val("CODEX_HOME") || join(val("HOME") || homedir(), ".codex") }]
+})
+/** Who holds the file's write lock. */
 let locks
 function lockedBy(f) {
 	locks ??= new Map([...readFileSync("/proc/locks", "utf8").matchAll(/^\d+: FLOCK\s+\S+\s+WRITE\s+(\d+)\s+([0-9a-f]+):([0-9a-f]+):(\d+)\s/gm)].map((m) => [`${parseInt(m[2], 16)}:${parseInt(m[3], 16)}:${m[4]}`, Number(m[1])]))
 	try { const s = statSync(f); return locks.get(`${(s.dev >>> 8) & 0xfff}:${(s.dev & 0xff) | ((s.dev >>> 12) & 0xfff00)}:${s.ino}`) } catch { return undefined }
 }
-/** The conversations a process holds, sub-agents' left out: { id, f: its newest file or null, cwd }. */
-function conversations({ pid, home }) {
-	const d = join(home, "thread-writer-locks"), ids = list(d).filter((n) => /^[0-9a-f-]{36}\.lock$/.test(n) && lockedBy(join(d, n)) === pid).map((n) => n.slice(0, 36)), best = new Map()
-	const walk = (dir, deep) => {
-		let es; try { es = readdirSync(dir, { withFileTypes: true }) } catch { return }
-		for (const e of es) {
-			const f = join(dir, e.name)
-			if (e.isDirectory()) { if (deep < 4) walk(f, deep + 1); continue }
-			const id = e.name.endsWith(".jsonl") && ids.find((i) => e.name.includes(i))
-			if (id) try { const m = statSync(f).mtimeMs; if (!best.has(id) || m > best.get(id).m) best.set(id, { f, m }) } catch {}
-		}
-	}
-	if (ids.length) walk(join(home, "sessions"), 0)
-	return ids.flatMap((id) => {
-		const f = best.get(id)?.f
-		if (!f) return [{ id, f: null, cwd: null }]
-		try { const p = firstLine(f).payload || {}; return typeof p.source === "object" ? [] : [{ id, f, cwd: p.cwd }] } catch { return [{ id, f: null, cwd: null }] }
-	})
-}
 function firstLine(f) {
 	const fd = openSync(f, "r")
 	try { const b = Buffer.alloc(1 << 20), n = readSync(fd, b, 0, b.length, 0), i = b.indexOf(10); return JSON.parse(b.subarray(0, i < 0 ? n : i).toString("utf8")) } finally { closeSync(fd) }
 }
-/** The last line of the file that says a turn began or ended, read from the end. */
-function lastTurn(f) {
-	const fd = openSync(f, "r")
+/** The conversations whose writer's lock is held now: { id, pid, f: the newest file or none, m, head }, sub-agents' left out. */
+let talks
+function conversations() {
+	if (talks) return talks
+	const d = join(HOME, "thread-writer-locks"), best = new Map()
+	const held = list(d).filter((n) => /^[0-9a-f-]{36}\.lock$/.test(n)).map((n) => ({ id: n.slice(0, 36), pid: lockedBy(join(d, n)) })).filter((l) => l.pid !== undefined), ids = new Set(held.map((l) => l.id))
+	const walk = (dir, deep) => {
+		let es; try { es = readdirSync(dir, { withFileTypes: true }) } catch { return }
+		for (const e of es) {
+			const f = join(dir, e.name)
+			if (e.isDirectory() && deep < 4) { walk(f, deep + 1); continue }
+			const id = e.isFile() && (e.name.match(/^rollout-.*?([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:_[0-9a-f-]+)?\.jsonl$/) || [])[1]
+			if (ids.has(id)) { const m = statSync(f).mtimeMs; if (!best.has(id) || m > best.get(id).m) best.set(id, { f, m }) }
+		}
+	}
+	if (held.length) walk(join(HOME, "sessions"), 0)
+	return talks = held.map((l) => {
+		let head = null
+		try { const p = firstLine(best.get(l.id).f).payload || {}; head = { sub: typeof p.source === "object", cwd: p.cwd, tui: p.originator === "codex-tui" } } catch {}   // no file yet, or half written
+		return { ...l, ...best.get(l.id), head }
+	}).filter((c) => !c.head?.sub)
+}
+/** bridge.mjs `stranger`, in a team: why the window w is not the agent a's, or nothing. */
+function stranger(a, w, named) {
+	if (!w.cwd || !inside(w.cwd) || ownerOf(w.cwd) !== a) return "ailleurs"
+	if (!TEAM) return ""
+	return busOf(w.cwd) !== ROOT ? "ce dossier est un projet à part" : w.as === null ? "ce qu'elle déclare est illisible" : w.as && w.as !== a ? `elle se présente comme « ${w.as.slice(0, 40)} »` : !w.as && named ? "elle n'a pas été ouverte par la commande du projet" : ""
+}
+/** bridge.mjs `look`: the windows that hold conversations, and the one a letter would go to (`there`). */
+function look(a, named) {
+	const wins = processes().filter((p) => !p.server), servers = new Set(processes().filter((p) => p.server).map((p) => p.pid)), seen = conversations(), windows = new Map()
+	const mine = wins.filter((w) => !stranger(a, w, named)), stands = (pid) => mine.some((w) => w.pid === pid), rank = (d) => (inside(d) ? rankOf(a, d) : 0)
+	const standing = (is) => wins.filter((w) => w.cwd && !seen.some((c) => c.pid === w.pid) && is(w.cwd)).length
+	const rankHead = (c) => (c.head?.tui ? rank(c.head.cwd) : 0)
+	for (const c of seen) {
+		// in the shared server, a conversation of another folder is another window's only when as many windows stand there, and one where ours are
+		if (c.head && servers.has(c.pid)) {
+			const here = seen.filter((l) => l.pid === c.pid), top = Math.max(1, ...here.map(rankHead))
+			if (rank(c.head.cwd) < top && standing((d) => sameOwner(d, c.head.cwd)) >= here.filter((l) => l.head && sameOwner(l.head.cwd, c.head.cwd)).length && standing((d) => rank(d) === top)) continue
+		}
+		const w = windows.get(c.pid) || { pid: c.pid, ids: [], rank: 0, conv: null }
+		let r = c.head ? rankHead(c) : rank(wins.find((x) => x.pid === c.pid)?.cwd)
+		if (TEAM && !servers.has(c.pid) && !stands(c.pid)) r = 0   // a conversation of ours shown by a window that is not ours
+		w.ids.push(c.id); w.rank = Math.max(w.rank, r)
+		if (r && c.head) w.conv = c
+		windows.set(c.pid, w)
+	}
+	const top = Math.max(0, ...[...windows.values()].map((w) => w.rank))
+	let best = [...windows.values()].filter((w) => top && w.rank === top), twins = 0
+	if (TEAM) {   // the window that says the agent's name goes first; two that stand equal are nobody's pick
+		const says = best.filter((w) => mine.find((x) => x.pid === w.pid)?.as === a)
+		if (says.length) best = says
+		if (named && wins.some((w) => w.as === "" && w.cwd && ownerOf(w.cwd) === a && busOf(w.cwd) === ROOT)) best = best.filter((w) => !servers.has(w.pid))
+		if (best.length > 1) { twins = best.length; best = [] }
+	}
+	return { wins, mine, windows, top, twins, best, held: new Set(seen.map((c) => c.id)), there: best.filter((w) => w.ids.length === 1 && w.conv).map((w) => w.conv).sort((x, y) => y.m - x.m)[0],
+		moving: best.some((w) => w.ids.length > 1), fresh: best.some((w) => w.ids.length === 1 && !w.conv), elsewhere: [...windows.values()].some((w) => !w.rank && !servers.has(w.pid) && stands(w.pid)) }
+}
+/** The file's last turn line (`last`) and the last turn run to its end (`done`, and after a usage limit the last `limits` before it), read from the end. */
+function turns(c) {
+	const fd = openSync(c.f, "r"), t = { last: null, done: null, limits: null }, enough = () => t.done && (!t.done.usage || t.limits)
 	try {
-		let at = statSync(f).size, rest = Buffer.alloc(0)
-		while (at > 0) {
+		let at = statSync(c.f).size, rest = Buffer.alloc(0)
+		while (at > 0 && !enough()) {
 			const n = Math.min(at, 1 << 18), b = Buffer.alloc(n)
 			at -= n; readSync(fd, b, 0, n, at); rest = Buffer.concat([b, rest])
 			const first = at > 0 ? rest.indexOf(10) : -1
 			if (at > 0 && first < 0) continue
 			for (const line of rest.subarray(first + 1).toString("utf8").split("\n").reverse()) {
+				if (enough()) break
+				if (t.done) { if (line.includes('"type":"token_count"') && line.includes('"rate_limits":{')) t.limits = line; continue }
 				if (!/"(task_started|task_complete|turn_aborted)"/.test(line)) continue
-				try { const o = JSON.parse(line); if (o.type === "event_msg" && ["task_started", "task_complete", "turn_aborted"].includes(o.payload?.type)) return o.payload } catch {}
+				try {
+					const o = JSON.parse(line), type = o.type === "event_msg" && o.payload?.type
+					if (!["task_started", "task_complete", "turn_aborted"].includes(type)) continue
+					const e = o.payload.error, info = e?.codex_error_info, name = typeof info === "string" ? info : info && Object.keys(info)[0]
+					const x = { type, at: Date.parse(o.timestamp) || c.m, usage: USAGE.has(name), why: !e || name === "thread_rollback_failed" || name === "active_turn_not_steerable" ? null : String(e.message || name || "").replace(/\s+/g, " ").trim().slice(0, 200) || "sans raison" }
+					t.last ??= x; if (type === "task_complete") t.done = x
+				} catch {}
 			}
 			rest = rest.subarray(0, Math.max(first, 0))
 		}
-		return null
+		return t
 	} finally { closeSync(fd) }
 }
-let all
-function codex(a) {
-	all ??= processes()
-	const windows = all.filter((p) => !p.server), bridge = join(ROOT, ".comm", "bridge")
-	const named = (() => { try { return JSON.parse(readFileSync(join(bridge, `${a}.json`), "utf8")).named === true } catch { return false } })()
-	let mine = windows.filter((w) => w.cwd && ownerOf(w.cwd) === a && busOf(w.cwd) === ROOT && (w.as === null || w.as === a || (!w.as && !named)))
-	if (mine.some((w) => w.as === a)) mine = mine.filter((w) => w.as === a)
-	const pids = mine.map((w) => w.pid)
-	if (!mine.length) return windows.some((w) => !w.cwd) || hidden() ? ["inconnu", "je ne vois pas tous les programmes de ce PC"] : ["ferme", "", pids]
-	if (mine.length > 1) return ["attend", `${mine.length} fenêtres sont ouvertes sous ce nom : le courrier n'est donné à aucune`, pids]
-	const [w] = mine
-	if (lockedBy(join(bridge, `${a}.lock`)) === undefined) return ["attend", "le programme qui lui porte son courrier (le pont) ne tourne pas", pids]
-	let held = conversations(w)
-	if (!held.length) held = all.filter((p) => p.server && p.home === w.home).flatMap(conversations).filter((c) => c.cwd === w.cwd)   // a window of the shared server holds nothing itself
-	if (!held.length) return ["inconnu", "je ne trouve pas la conversation de sa fenêtre", pids]
-	if (held.length > 1) return ["inconnu", "sa fenêtre passe d'une conversation à une autre", pids]
-	const t = held[0].f && lastTurn(held[0].f)
-	if (!t) return ["attend", "elle n'a pas encore eu de tour : quelqu'un doit y écrire une première fois", pids]
-	if (t.type === "task_started") return ["occupe", "", pids]
-	if (t.type === "turn_aborted") return ["attend", "son dernier tour a été arrêté avec Échap : le message passera après le prochain tour", pids]
-	const info = t.error?.codex_error_info, name = typeof info === "string" ? info : info && Object.keys(info)[0]
-	if (t.error && name !== "thread_rollback_failed" && name !== "active_turn_not_steerable") return ["attend", `son dernier tour a fini par une erreur : ${String(t.error.message || name || "sans raison").replace(/\s+/g, " ").slice(0, 200)}`, pids]
-	return ["repos", "", pids]
+/** bridge.mjs `resetOf`: when the usage limit that stopped the turn ends, if the file says it and it is to come. */
+function resetOf({ done, limits }) {
+	if (!done.usage || !limits) return null
+	try {
+		const r = JSON.parse(limits).payload.rate_limits, ws = [r.primary, r.secondary].filter((w) => w?.resets_at), full = ws.filter((w) => w.used_percent >= 100)
+		const at = Math.max(...(full.length ? full : ws.slice(0, 1)).map((w) => w.resets_at * 1000))
+		return at > now ? at : null
+	} catch { return null }
 }
-/** Inside a sandbox the other programs are hidden, and no window seen proves nothing. */
-const hidden = () => { try { return readFileSync("/proc/1/comm", "utf8").trim() === "bwrap" } catch { return true } }
+const bridgeOf = (a) => { try { const b = JSON.parse(readFileSync(join(ROOT, ".comm", "bridge", `${a}.json`), "utf8")); return b && typeof b === "object" ? b : {} } catch { return {} } }
+const openLetters = (b) => (Array.isArray(b.out) ? b.out : []).filter((o) => o && !o.seenAt)
+const clock = (t) => { const d = new Date(t), z = (n) => String(n).padStart(2, "0"); return `le ${z(d.getDate())}/${z(d.getMonth() + 1)} à ${z(d.getHours())}:${z(d.getMinutes())}` }
+const FIRST = "elle n'a encore rien fait : écrivez-lui une phrase, par exemple « bonjour »"
+function codex(a) {
+	const b = bridgeOf(a), T = look(a, b.named === true), t = T.there, project = T.wins.filter((w) => w.cwd && inside(w.cwd))
+	// `closed` of the bridge in a team, its `windowOpen` where a Claude leads; there, a window of the agent's is also one whose conversation is
+	const open = T.mine.length > 0 || (!TEAM && T.top === 2)
+	if (!(TEAM ? open : project.length) || (!t && !open)) {
+		const near = project.filter((w) => ownerOf(w.cwd) === a), why = near.map((w) => stranger(a, w, b.named === true))
+		if (hidden() || T.wins.some((w) => !w.cwd)) return ["inconnu", BLIND]
+		return ["ferme", near.length ? `une fenêtre ChatGPT est ouverte dans son dossier, mais ce n'est pas la sienne : ${why[0]}` : ""]
+	}
+	const pids = t ? [t.pid] : T.mine.map((w) => w.pid)
+	if (lockedBy(join(ROOT, ".comm", "bridge", `${a}.lock`)) === undefined) return ["attend", "le programme qui lui porte ses messages ne tourne pas", pids]
+	if (!t) return ["attend", T.twins ? `${T.twins} fenêtres sont ouvertes sous ce nom, et aucune ne reçoit de message : fermez celle qui est de trop`
+		: T.moving ? "elle tient plusieurs conversations à la fois : fermez-la, puis rouvrez-la"
+		: T.fresh ? FIRST
+		: T.elsewhere ? "elle montre une conversation commencée ailleurs : fermez-la, puis rouvrez-la"
+		: T.mine.length && T.mine.every((w) => real(w.home) !== real(HOME)) ? "elle range ses conversations hors de ~/.codex, où ses messages n'arrivent pas"
+		: `je ne trouve pas sa conversation ; si elle vient de s'ouvrir, ${FIRST}`, pids]
+	const { last } = turns(t), not = (why) => ["attend", why, pids]
+	if (!last) return not(FIRST)
+	if (last.type === "task_started") return ["occupe", "", pids]
+	if (last.type === "turn_aborted") return not("son travail a été arrêté avec Échap : écrivez-lui une phrase, le message suivra")
+	// bridge.mjs `failures` and `held`: the newest end of turn its windows show, else what the bridge keeps
+	const end = T.best.flatMap((w) => conversations().filter((c) => c.pid === w.pid && c.f && c.head?.tui && rankOf(a, c.head.cwd) === T.top)).map(turns).filter((x) => x.done).sort((x, y) => y.done.at - x.done.at)[0]
+	const unread = end && end.done.at > Math.max(b.failed?.at || 0, b.goodAt || 0), failed = !unread ? b.failed : end.done.why && { why: end.done.why, next: resetOf(end) || end.done.at + HOLD }
+	if (failed && failed.next > now && failed.next - now < 8 * 86400_000) return not(`son dernier travail a fini par une erreur (« ${String(failed.why).slice(0, 200)} ») ; nouvel essai ${clock(failed.next)}`)
+	const letters = openLetters(b)
+	if (letters.some((o) => !o.queuedAt && o.tries > 0)) return not("ChatGPT refuse le message pour l'instant ; d'autres essais suivent")
+	if (letters.some((o) => age(o.queuedAt) > 120_000 && age(o.queuedAt) < UNSEEN && age(last.at) > 60_000 && o.gave?.some((g) => T.held.has(g.id)))) return not("le message d'avant n'est pas encore arrivé dans sa conversation : les suivants attendent")
+	const gave = (Array.isArray(b.hours?.toCodex) ? b.hours.toCodex : []).filter((x) => age(x) < 86400_000), lead = TEAM && a === cfg.leader
+	if (gave.length >= (lead ? 240 : 80) || gave.filter((x) => age(x) < 3600_000).length >= (lead ? 40 : 20)) return not("trop de messages en peu de temps : les suivants attendent")
+	return ["repos", rankOf(a, t.head.cwd) === 2 ? "" : "sa fenêtre est fermée ; la fenêtre ChatGPT ouverte à la racine du projet lit à sa place", pids]
+}
+/** Where other processes cannot be seen (Codex's sandbox: a pid namespace of its own; a /proc that hides them), no window seen proves nothing. */
+const hidden = () => { try { readFileSync("/proc/1/comm"); return readlinkSync("/proc/self/ns/pid") !== "pid:[4026531836]" } catch { return true } }
 
 function state(a) {
-	const program = programFor(cfg, a)
+	const program = programFor(cfg, a), box = join(ROOT, ".comm", "inbox", a)
 	let r
-	try { r = program === "claude" ? claude(a) : program === "codex" ? codex(a) : ["inconnu", `son "program" dans .comm/config.json est illisible`] } catch (e) { r = ["inconnu", `je n'ai pas pu lire : ${e.message}`] }
-	return { agent: a, program, state: r[0], why: r[1] || "", pids: r[2] || [] }
+	try { r = program === "claude" ? claude(a) : program === "codex" ? codex(a) : ["inconnu", `son « program » dans .comm/config.json est illisible`] } catch (e) { r = ["inconnu", "je n'ai pas pu tout lire", [], String(e.message)] }
+	const mail = list(box).filter((n) => n.endsWith(".json")).flatMap((n) => { try { return [statSync(join(box, n)).mtimeMs] } catch { return [] } })
+	if (program === "codex") mail.push(...openLetters(bridgeOf(a)).map((o) => Date.parse(o.at) || now))
+	return { agent: a, program, state: r[0], why: r[1] || "", pids: r[2] || [], mail: { n: mail.length, oldest: mail.length ? new Date(Math.min(...mail)).toISOString() : null }, detail: r[3] || "" }
 }
 const show = (s) => `${s.agent} (${s.program === "codex" ? "ChatGPT" : s.program === "claude" ? "Claude" : "?"}) : ${WORDS[s.state]}${s.why ? ` : ${s.why}` : ""}`
-if (agent !== undefined) { const s = state(agent); console.log(json ? JSON.stringify(s) : show(s)); process.exitCode = CODE[s.state] }
-else { const l = Object.keys(cfg.agents).map(state); console.log(json ? JSON.stringify(l) : l.map(show).join("\n")) }
+if (everyone) { const l = Object.keys(cfg.agents).map(state); console.log(json ? JSON.stringify(l) : l.map(show).join("\n")) }
+else { const s = state(agent); console.log(json ? JSON.stringify(s) : show(s)); process.exitCode = CODE[s.state] }

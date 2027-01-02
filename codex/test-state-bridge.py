@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""python3 -I test-state-bridge.py [words of a title...]      does state.mjs say what the REAL bridge does? Each case: a false window, what
+state.mjs says, then one letter put to bridge.mjs (--once, a stub bus, a false codex that only notes the conversation it is given). `repos` or
+`occupe` = the bridge gave it; `attend` or `ferme` = it did not. A title with a reason (`but`) may part from it: the reason says why. No real
+codex, nothing rung. STATE=<file> judges another copy; OLD=<file> asks that older bridge too, where a Claude leads; LANES (4) at once; FAST=1 stops at the
+first red. Last line = the verdict."""
+import json, os, shutil, subprocess, sys, tempfile, time, datetime
+from concurrent.futures import ThreadPoolExecutor
+H=os.path.dirname(os.path.abspath(__file__)); D=os.path.realpath(tempfile.mkdtemp(prefix="state-bridge-"))
+os.mkdir(f"{D}/bus"); shutil.copy(f"{H}/../bin/session-registry.mjs",f"{D}/bus/"); os.mkdir(f"{D}/nokitty")
+for k in ("kitty","kitten"): open(f"{D}/nokitty/{k}","w").write("#!/bin/sh\nexit 1\n"); os.chmod(f"{D}/nokitty/{k}",0o755)
+open(f"{D}/bus/wake.mjs","w").write("process.exit(0)\n")
+open(f"{D}/bus/comm.mjs","w").write(r'''// stub bus: `hook stop` drains the inbox of CLAUDE_COMM_AGENT; `send` is logged
+import { readdirSync, renameSync, mkdirSync, appendFileSync } from "node:fs"
+import { join } from "node:path"
+const a = process.argv.slice(2), me = process.env.CLAUDE_COMM_AGENT, R = process.cwd()
+if (a[0] === "hook") { const d = join(R, ".comm/inbox", me), l = readdirSync(d); mkdirSync(join(R, ".comm/delivered"), { recursive: true }); for (const n of l) renameSync(join(d, n), join(R, ".comm/delivered", n)); if (l.length) console.log(JSON.stringify({ reason: `[claude-comm] ${l.length} message\n  • from 'boss' (x)\n    read: a.md   (relative to you) — x` })) }
+if (a[0] === "send") appendFileSync(join(R, "sent.log"), a.join(" ").slice(0, 400) + "\n")
+''')
+open(f"{D}/fakecodex","w").write(r'''#!/bin/sh
+[ -n "$FAKE_REFUSE" ] && { echo refused >&2; exit 1; }
+echo "$3" >> "$FAKE_LOG"
+'''); os.chmod(f"{D}/fakecodex",0o755)
+B={"new":f"{H}/bridge.mjs",**({"old":os.environ["OLD"]} if os.environ.get("OLD") else {})}
+STATE=os.environ.get("STATE",f"{H}/state.mjs")
+BASE={**os.environ,"PATH":f"{D}/nokitty:{os.environ['PATH']}"}
+for k in ("CLAUDE_COMM_AGENT","CLAUDE_PROJECT_DIR","CODEX_HOME"): BASE.pop(k,None)
+PERL=r'''use Fcntl qw(:flock); my ($ready,$home,$ids)=@ARGV; my @h;
+for (split /,/,$ids){ open my $l,'>',"$home/thread-writer-locks/$_.lock" or die; flock $l,LOCK_EX; push @h,$l }
+open my $r,'>',$ready; close $r; sleep 60;'''
+open(f"{D}/fake.pl","w").write(PERL)
+iso=lambda ago: datetime.datetime.fromtimestamp(time.time()-ago,datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+idn=lambda n:f"{n:08d}-0000-4000-8000-000000000000"
+ms=lambda ago:int((time.time()-ago)*1000)
+def ev(t,ago=60,**k): return {"timestamp":iso(ago),"type":"event_msg","payload":{"type":t,**k}}
+class W:
+    def __init__(s,team,k):   # a folder and a home of its own: the cases are played side by side
+        s.D=f"{D}/{k}"; s.P=f"{s.D}/proj"; s.H=f"{s.D}/home/.codex"; s.base={**BASE,"HOME":f"{s.D}/home"}
+        for d in (f"{s.P}/.comm/bin",f"{s.P}/.comm/bridge",f"{s.P}/.comm/inbox/one",f"{s.P}/one/deep",f"{s.P}/two",f"{s.P}/misc",f"{s.D}/elsewhere"): os.makedirs(d)
+        s.mkhome(s.H); shutil.copy(f"{D}/bus/session-registry.mjs",f"{s.P}/.comm/bin/")
+        s.conf({"leader":"boss","agents":{"boss":".","one":"one","two":"two"},"program":{"*":"codex"} if team else {"one":"codex","two":"codex"}})
+        s.kids=[]; s.n=0; s.st=None; s.args=[]; s.env={}; s.log=f"{s.D}/given"
+    def conf(s,c): json.dump(c,open(f"{s.P}/.comm/config.json","w"))
+    def mkhome(s,h): os.makedirs(f"{h}/thread-writer-locks"); os.makedirs(f"{h}/sessions/2027/01/02")
+    def talk(s,i,cwd,*evs,originator="codex-tui",source="cli",home=None):
+        f=f"{home or s.H}/sessions/2027/01/02/rollout-2027-01-02T00-00-00-{idn(i)}.jsonl"
+        open(f,"w").write("".join(json.dumps(x,separators=(",",":"))+"\n" for x in [{"timestamp":iso(9000),"type":"session_meta","payload":{"id":idn(i),"cwd":cwd,"originator":originator,"source":source}},*evs]))
+    def win(s,cwd,*ids,home=None,word=None,**env):
+        s.n+=1; r=f"{s.D}/ready{s.n}"; h=home or s.H
+        e={**s.base,**env}
+        if home: e["CODEX_HOME"]=home
+        k=subprocess.Popen(["/x/bin/codex",f"{D}/fake.pl",r,h,",".join(idn(i) for i in ids)]+([word] if word else []),executable="/usr/bin/perl",cwd=cwd,env=e); s.kids.append(k)
+        for _ in range(200):
+            if os.path.exists(r): return
+            time.sleep(.02)
+        raise SystemExit("a false window did not start")
+    def state(s):
+        r=subprocess.run(["node",STATE,s.P,"one","--json"],capture_output=True,text=True,env=s.base,cwd="/")
+        try: o=json.loads(r.stdout); return o["state"],r.returncode,o["why"]
+        except Exception: return "?",r.returncode,(r.stdout+r.stderr)[:200]
+    def bridge(s,v):
+        for f in os.listdir(f"{s.P}/.comm/bridge"):
+            if not f.endswith(".lock"): os.unlink(f"{s.P}/.comm/bridge/{f}")
+        if s.st is not None: json.dump({"sent":{},"out":[],"hours":{"toClaude":[],"toCodex":[]},"told":{},**s.st},open(f"{s.P}/.comm/bridge/one.json","w"))
+        json.dump({"from":"boss","to":"one","ref":"a.md","note":"x"},open(f"{s.P}/.comm/inbox/one/m.json","w"))
+        if os.path.exists(s.log): os.unlink(s.log)
+        r=subprocess.run(["node",B[v],"--root",s.P,"--agent","one","--home",s.H,"--codex",f"{D}/fakecodex","--bus",f"{D}/bus","--once",*s.args],capture_output=True,text=True,env={**s.base,"FAKE_LOG":s.log,**s.env},cwd="/",timeout=30)
+        g=open(s.log).read().split() if os.path.exists(s.log) else []
+        L=[l[20:] for l in open(f"{s.P}/.comm/bridge/one.log").read().splitlines()] if os.path.exists(f"{s.P}/.comm/bridge/one.log") else [r.stderr[:150]]
+        last=[l for l in L if "bridge " not in l[:8]]
+        return (f"GIVES to {[x[:8] for x in g]}" if g else "gives NOTHING"), (last[-1][:130] if last else "")
+    def end(s):
+        for k in s.kids: k.kill(); k.wait()
+S=[]; CODE={"repos":0,"occupe":10,"attend":11,"ferme":12,"inconnu":13}
+def sc(title,teams=(False,True),but=""):
+    def d(f): S.append((title,f,teams,but)); return f
+    return d
+OK=lambda ago=60:(ev("task_started",ago+30),ev("task_complete",ago))
+ERR=lambda ago,**k:(ev("task_started",ago+30),ev("task_complete",ago,error={"message":"You've hit your usage limit","codex_error_info":"usage_limit_exceeded"}))
+@sc("control: at rest")
+def _(w): w.talk(1,f"{w.P}/one",*OK()); w.win(f"{w.P}/one",1)
+@sc("conversation BORN ELSEWHERE, resumed in its window")
+def _(w): w.talk(1,f"{w.D}/elsewhere",*OK()); w.win(f"{w.P}/one",1,CLAUDE_COMM_AGENT="one")
+@sc("conversation begun by `codex exec`, resumed in its window")
+def _(w): w.talk(1,f"{w.P}/one",*OK(),originator="codex_exec",source="exec"); w.win(f"{w.P}/one",1,CLAUDE_COMM_AGENT="one")
+@sc("its window has a CODEX_HOME of its own")
+def _(w): h=f"{w.D}/h2"; w.mkhome(h); w.talk(1,f"{w.P}/one",*OK(),home=h); w.win(f"{w.P}/one",1,home=h,CLAUDE_COMM_AGENT="one")
+@sc("20 messages given within the hour")
+def _(w): w.talk(1,f"{w.P}/one",*OK()); w.win(f"{w.P}/one",1); w.st={"hours":{"toClaude":[],"toCodex":[ms(600)]*20}}
+@sc("a letter given 10 min ago, never seen, a turn ended since")
+def _(w): w.talk(1,f"{w.P}/one",*OK(300)); w.win(f"{w.P}/one",1); w.st={"out":[{"mark":"pont-00000000","at":iso(600),"text":"x","queuedAt":ms(600),"tries":1,"triedAt":ms(600),"gave":[{"id":idn(1),"f":f"{w.H}/sessions/2027/01/02/rollout-2027-01-02T00-00-00-{idn(1)}.jsonl","pos":0,"pid":1}]}]}
+@sc("Codex refuses the letter (`codex queue` exits 1)",but="the first refusal cannot be foreseen; `mail` says it a minute later")
+def _(w): w.talk(1,f"{w.P}/one",*OK()); w.win(f"{w.P}/one",1); w.env={"FAKE_REFUSE":"1"}
+@sc("held by a failure of ANOTHER conversation (limit, 5 min ago), an older one resumed")
+def _(w): w.talk(1,f"{w.P}/one",*OK(7200)); w.win(f"{w.P}/one",1); w.st={"failed":{"at":ms(300),"why":"limit","next":ms(-1500)}}
+@sc("its last turn failed 5 min ago")
+def _(w): w.talk(1,f"{w.P}/one",*ERR(300)); w.win(f"{w.P}/one",1)
+@sc("its last turn failed 2 h ago, the hold is over")
+def _(w): w.talk(1,f"{w.P}/one",*ERR(7200)); w.win(f"{w.P}/one",1)
+@sc("after Codex refused it once (tries 1, not queued)")
+def _(w): w.talk(1,f"{w.P}/one",*OK()); w.win(f"{w.P}/one",1); w.env={"FAKE_REFUSE":"1"}; w.st={"out":[{"mark":"pont-00000000","at":iso(600),"text":"x","tries":1,"triedAt":ms(5)}]}
+@sc("failed 31 min ago, written in the bridge's state, its hold just over")
+def _(w): w.talk(1,f"{w.P}/one",*ERR(1860)); w.win(f"{w.P}/one",1); w.st={"failed":{"at":ms(1860),"why":"limit","next":ms(60)}}
+@sc("a letter just given, 5 s ago, its turn not begun",but="one at a time: the next goes once this one is read, seconds later")
+def _(w): w.talk(1,f"{w.P}/one",*OK(300)); w.win(f"{w.P}/one",1); w.st={"out":[{"mark":"pont-00000000","at":iso(6),"text":"x","queuedAt":ms(5),"tries":1,"triedAt":ms(5),"gave":[{"id":idn(1),"f":f"{w.H}/sessions/2027/01/02/rollout-2027-01-02T00-00-00-{idn(1)}.jsonl","pos":0,"pid":1}]}]}
+@sc("Esc",but="given into the queue, which Codex serves only after the next turn")
+def _(w): w.talk(1,f"{w.P}/one",ev("task_started"),ev("turn_aborted",50)); w.win(f"{w.P}/one",1)
+@sc("two windows in its folder, both at rest")
+def _(w): w.talk(1,f"{w.P}/one",*OK()); w.win(f"{w.P}/one",1); w.talk(2,f"{w.P}/one",*OK()); w.win(f"{w.P}/one",2)
+@sc("two windows, one DECLARES it and rests; the other, written last, was stopped by Esc",but="where a Claude leads, given to the last written, into its queue: as after any Esc")
+def _(w): w.talk(1,f"{w.P}/one",*OK()); w.win(f"{w.P}/one",1,CLAUDE_COMM_AGENT="one"); time.sleep(.05); w.talk(2,f"{w.P}/one",ev("task_started"),ev("turn_aborted",50)); w.win(f"{w.P}/one",2)
+@sc("window launched at the ROOT, its conversation born in the agent's folder")
+def _(w): w.talk(1,f"{w.P}/one",*OK()); w.win(w.P,1)
+@sc("window in its folder that declares another name")
+def _(w): w.talk(1,f"{w.P}/one",*OK()); w.win(f"{w.P}/one",1,CLAUDE_COMM_AGENT="two")
+@sc("its folder below is a project of its own")
+def _(w): os.makedirs(f"{w.P}/one/deep/.comm"); open(f"{w.P}/one/deep/.comm/config.json","w").write("{}"); w.talk(1,f"{w.P}/one/deep",*OK()); w.win(f"{w.P}/one/deep",1)
+@sc("no window of its own, a Codex at the root (the leader's folder)")
+def _(w): w.talk(1,w.P,*OK()); w.win(w.P,1)
+@sc("no window of its own, a Codex in a folder of nobody (<root>/misc)",but="old: version 4.2 took nobody's folder for the leader's")
+def _(w): w.talk(1,f"{w.P}/misc",*OK()); w.win(f"{w.P}/misc",1)
+@sc("shared server: its conversation, and one of a folder whose window closed")
+def _(w): w.talk(1,f"{w.P}/one",*OK()); w.talk(2,f"{w.D}/elsewhere",*OK()); w.win(f"{w.D}/elsewhere",1,2,word="app-server"); w.win(f"{w.P}/one",CLAUDE_COMM_AGENT="one")
+@sc("shared server: its conversation, and a window elsewhere with no turn yet")
+def _(w): w.talk(1,f"{w.P}/one",*OK()); w.win(f"{w.D}/elsewhere",1,2,word="app-server"); w.win(f"{w.P}/one",CLAUDE_COMM_AGENT="one"); w.win(f"{w.D}/elsewhere")
+@sc("its folder is a link")
+def _(w): shutil.rmtree(f"{w.P}/one"); os.makedirs(f"{w.D}/real"); os.symlink(f"{w.D}/real",f"{w.P}/one"); w.talk(1,f"{w.D}/real",*OK()); w.win(f"{w.D}/real",1,CLAUDE_COMM_AGENT="one")
+@sc("a turn left open 2 days ago (killed), window resumed since")
+def _(w): w.talk(1,f"{w.P}/one",*OK(200000),ev("task_started",172800)); w.win(f"{w.P}/one",1)
+@sc("a turn that sleeps by its own tool for 3 h")
+def _(w): w.talk(1,f"{w.P}/one",ev("task_started"),{"timestamp":iso(50),"type":"response_item","payload":{"type":"function_call","name":"sleep","arguments":"{\"duration_ms\":10800000}","call_id":"c1"}}); w.win(f"{w.P}/one",1)
+@sc("window with a profile named `review` (codex -p review)")
+def _(w): w.talk(1,f"{w.P}/one",*OK()); w.win(f"{w.P}/one",1,word="review")
+@sc("another agent's value in the roster is no path")
+def _(w): w.conf({"leader":"boss","agents":{"boss":".","one":"one","two":7},"program":{"one":"codex"}}); w.talk(1,f"{w.P}/one",*OK()); w.win(f"{w.P}/one",1)
+@sc("shared server: its conversation alone")
+def _(w): w.talk(1,f"{w.P}/one",*OK()); w.win(f"{w.D}/elsewhere",1,word="app-server"); w.win(f"{w.P}/one",CLAUDE_COMM_AGENT="one")
+@sc("shared server: its conversation, its window closed")
+def _(w): w.talk(1,f"{w.P}/one",*OK()); w.win(f"{w.D}/elsewhere",1,word="app-server")
+@sc("shared server: its conversation, and another folder's whose window stands")
+def _(w): w.talk(1,f"{w.P}/one",*OK()); w.talk(2,f"{w.P}/two",*OK()); w.win(f"{w.D}/elsewhere",1,2,word="app-server"); w.win(f"{w.P}/one",CLAUDE_COMM_AGENT="one"); w.win(f"{w.P}/two",CLAUDE_COMM_AGENT="two")
+@sc("no window at all")
+def _(w): pass
+@sc("another agent's window alone")
+def _(w): w.talk(2,f"{w.P}/two",*OK()); w.win(f"{w.P}/two",2)
+@sc("a window with no conversation yet")
+def _(w): w.win(f"{w.P}/one")
+@sc("a conversation with no file yet")
+def _(w): w.win(f"{w.P}/one",1)
+@sc("two conversations in one window")
+def _(w): w.talk(1,f"{w.P}/one",*OK()); w.talk(2,f"{w.P}/one",*OK()); w.win(f"{w.P}/one",1,2)
+@sc("a sub-agent's conversation beside its own")
+def _(w): w.talk(1,f"{w.P}/one",*OK()); w.talk(2,f"{w.P}/one",*OK(),source={"subagent":"x"}); w.win(f"{w.P}/one",1,2)
+@sc("a turn runs")
+def _(w): w.talk(1,f"{w.P}/one",*OK(300),ev("task_started",20)); w.win(f"{w.P}/one",1)
+@sc("its own window has had no turn, a Codex at rest stands at the root")
+def _(w): w.win(f"{w.P}/one",1); w.talk(2,w.P,*OK()); w.win(w.P,2)
+@sc("19 messages within the hour, 79 in the day")
+def _(w): w.talk(1,f"{w.P}/one",*OK()); w.win(f"{w.P}/one",1); w.st={"hours":{"toClaude":[],"toCodex":[ms(7200)]*60+[ms(600)]*19}}
+@sc("80 messages in the day")
+def _(w): w.talk(1,f"{w.P}/one",*OK()); w.win(f"{w.P}/one",1); w.st={"hours":{"toClaude":[],"toCodex":[ms(7200)]*80}}
+@sc("a letter given 2 h ago, never seen, no turn since: given up, the next pass")
+def _(w): w.talk(1,f"{w.P}/one",*OK(9000)); w.win(f"{w.P}/one",1); w.st={"out":[{"mark":"pont-00000000","at":iso(7200),"text":"x","queuedAt":ms(7200),"tries":1,"triedAt":ms(7200),"gave":[{"id":idn(1),"f":f"{w.H}/sessions/2027/01/02/rollout-2027-01-02T00-00-00-{idn(1)}.jsonl","pos":0,"pid":1}]}]}
+@sc("a failure the bridge keeps, and a good turn since")
+def _(w): w.talk(1,f"{w.P}/one",*OK(60)); w.win(f"{w.P}/one",1); w.st={"failed":{"at":ms(300),"why":"limit","next":ms(-1500)}}
+@sc("two errors that leave a turn good: active_turn_not_steerable")
+def _(w): w.talk(1,f"{w.P}/one",ev("task_started",90),ev("task_complete",60,error={"message":"x","codex_error_info":{"active_turn_not_steerable":{}}})); w.win(f"{w.P}/one",1)
+@sc("one window declares a name, a second declares nothing")
+def _(w): w.talk(1,f"{w.P}/one",*OK()); w.win(f"{w.P}/one",1,CLAUDE_COMM_AGENT="one"); w.talk(2,f"{w.P}/one",*OK()); w.win(f"{w.P}/one",2)
+@sc("a window that declares nothing, where the agent's has a name",teams=(True,))
+def _(w): w.talk(1,f"{w.P}/one",*OK()); w.win(f"{w.P}/one",1); w.st={"named":True}
+@sc("a usage limit 2 h ago, its end still to come in the file")
+def _(w): w.talk(1,f"{w.P}/one",ev("task_started",7230),ev("token_count",7210,rate_limits={"primary":{"used_percent":100,"resets_at":int(time.time())+5400},"secondary":{"used_percent":20,"resets_at":int(time.time())+400000}}),ERR(7200)[1]); w.win(f"{w.P}/one",1)
+@sc("a usage limit 10 min ago, its end passed")
+def _(w): w.talk(1,f"{w.P}/one",ev("task_started",7230),ev("token_count",630,rate_limits={"primary":{"used_percent":100,"resets_at":int(time.time())-60}}),ERR(600)[1]); w.win(f"{w.P}/one",1)
+def play(k,title,f,team,but):
+    L=[]; w=W(team,k); w.kids.append(subprocess.Popen(["flock","--no-fork","-n",f"{w.P}/.comm/bridge/one.lock","sleep","60"])); time.sleep(.1)
+    try:
+        f(w)
+        if w.st is not None: json.dump({"sent":{},"out":[],"hours":{"toClaude":[],"toCodex":[]},"told":{},**w.st},open(f"{w.P}/.comm/bridge/one.json","w"))
+        s=w.state(); who="a team" if team else "a Claude leads"
+        for v in B:
+            if team and v=="old": continue
+            g,l=w.bridge(v); agree=(s[0] in ("repos","occupe"))==g.startswith("GIVES") and s[0] in CODE and s[1]==CODE[s[0]]; meant=but and (v=="old" or not but.startswith("old:"))
+            L.append((agree or bool(meant),f"{'ok    ' if agree else 'parts ' if meant else '✗     '} {title} | {who}, {v}: {s[0]} {s[1]} « {s[2][:120]} » ; the bridge {g}"+("" if agree else f" | {l} {'| '+but if meant else ''}")))
+    except BaseException as e: L.append((False,f"✗      {title}: not played: {e}"))
+    finally: w.end()
+    return L
+only=sys.argv[1:]; J=[(title,f,team,but) for title,f,teams,but in S if not only or any(o in title for o in only) for team in teams]
+with ThreadPoolExecutor(int(os.environ.get("LANES","4"))) as X: 
+    R=[]
+    for l in X.map(lambda a:play(a[0],*a[1]),enumerate(J)):
+        R+=l
+        if os.environ.get("FAST") and not all(g for g,_ in l): X.shutdown(wait=True,cancel_futures=True); break
+for _,l in R: print(l)
+shutil.rmtree(D,ignore_errors=True); bad=sum(not g for g,_ in R)
+print(f"state against the bridge: {len(R)} asked, {bad} not as the bridge"); sys.exit(bad!=0 or not R)

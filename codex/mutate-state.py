@@ -1,24 +1,42 @@
 #!/usr/bin/env python3
-"""python3 -I mutate-state.py      undoes each condition of state.mjs alone: test-state.sh must redden each time. Exit 0 when all do, and the file as it is stays green."""
+"""python3 -I mutate-state.py [words of a title...]      undoes each condition of state.mjs alone: test-state.sh, or else test-state-bridge.py, must redden
+each time; LANES (4) at once. Exit 0 when all do, and the file as it is stays green on both."""
 import os,subprocess,sys,tempfile
-H=os.path.dirname(os.path.abspath(__file__)); S=open(f"{H}/state.mjs").read()
-M=[("shell is rest",'|| x.status === "shell"',''),("busy claude",'if (some((x) => x.state === "busy"))','if (false)'),("dialog",'if (some((x) => x.waiting))','if (false)'),("no session",'if (!t.length) return','if (false) return'),
-("the bus that says nothing",'if (!w || !Array.isArray(w.turns)) return ["inconnu"','if (!w || !Array.isArray(w.turns)) return ["ferme"'),("two at rest: said",'t.length > 1 ? `${t.length} fenêtres ouvertes sous ce nom : une seule lira` : ""','""'),
-("not a window",'if (!server && argv.slice(1).some((w) => NOT_A_WINDOW.has(w))) continue',''),("the deepest folder",'y[1].length - x[1].length','x[1].length - y[1].length'),("the root holds itself alone",'p === ROOT ? d === ROOT : ',''),
-("a folder below",' || d.startsWith(p + sep)',''),("a project of its own",' && busOf(w.cwd) === ROOT',''),("another name",'w.as === a || (!w.as && !named)','true'),("no name where one is known",'(!w.as && !named)','!w.as'),("the one that says its name",'if (mine.some((w) => w.as === a)) mine = mine.filter((w) => w.as === a)',''),
-("no window",': ["ferme", "", pids]',': ["inconnu", "", pids]'),("two windows",'if (mine.length > 1)','if (false)'),("its bridge",'if (lockedBy(join(bridge, `${a}.lock`)) === undefined)','if (false)'),
-("the shared server",'if (!held.length) held = all.filter','if (false) held = all.filter'),("the shared server, whose",'.filter((c) => c.cwd === w.cwd)',''),("no conversation",'if (!held.length) return ["inconnu"','if (!held.length) return ["repos"'),("two conversations",'if (held.length > 1)','if (false)'),
-("whose lock",'lockedBy(join(d, n)) === pid','lockedBy(join(d, n))'),("a sub-agent",'typeof p.source === "object" ? [] : ',''),("no turn",'if (!t) return ["attend"','if (!t) return ["repos"'),("a turn runs",'if (t.type === "task_started") return ["occupe", "", pids]',''),("Esc",'if (t.type === "turn_aborted")','if (false)'),
-("a failed turn",'if (t.error && name','if (false && name'),("an error that is none",' && name !== "thread_rollback_failed"',''),("words in a text",'if (o.type === "event_msg" && ["task_started"','if (["task_started"'),("read to the beginning",'if (at > 0 && first < 0) continue','if (at > 0 && first < 0) return null'),
-("its own home",'val("CODEX_HOME") || ',''),("a name of every object",'!own(cfg.agents, agent)','!(agent in cfg.agents)'),("a word too many",'|| more ',''),("an option",'|| [project, agent].some((a) => a?.startsWith("-"))',''),("the program nobody can read",'["inconnu", `son "program"','["ferme", `son "program"'),("the code",'process.exitCode = CODE[s.state]','')]
-def play(src):
-    with tempfile.NamedTemporaryFile("w",suffix=".mjs",delete=False) as f: f.write(src)
-    try: r=subprocess.run(["bash",f"{H}/test-state.sh"],env={**os.environ,"STATE":f.name},capture_output=True,text=True,timeout=120); return r.returncode,r.stdout
+from concurrent.futures import ThreadPoolExecutor
+H=os.path.dirname(os.path.abspath(__file__)); S=open(f"{H}/state.mjs",encoding="utf8").read()
+M=[("shell is rest",'|| x.status === "shell"',''),("busy claude",'if (some((x) => x.state === "busy"))','if (false)'),("dialog",'if (some((x) => x.waiting))','if (false)'),("no session",'if (!t.length) return hidden()','if (false) return hidden()'),
+("a Claude in the sandbox",'return hidden() ? ["inconnu", BLIND] : ["ferme"]','return ["ferme"]'),("a dialog beside one at rest",'if (t.every(rests))','if (t.some(rests))'),("the caller's own name",'delete env.CLAUDE_COMM_AGENT;',''),
+("the bus that says nothing",'if (!w || !Array.isArray(w.turns)) return ["inconnu"','if (!w || !Array.isArray(w.turns)) return ["ferme"'),("two at rest: said",'t.length > 1 ? `${t.length} fenêtres ouvertes sous ce nom : une seule lira` : ""','""'),("the runtime's own words",'pids, String(t.find((x) => !rests(x)).why || "")]','pids]'),
+("not a window",'|| (!server && argv.slice(1).some((w) => NOT_A_WINDOW.has(w)))',''),("the deepest folder",'y[1].length - x[1].length','x[1].length - y[1].length'),("the root holds itself alone",'p === ROOT ? d === ROOT : ',''),
+("a folder below",' || String(d).startsWith(p + sep)))',' || false))'),("a project of its own",'return busOf(w.cwd) !== ROOT ?','return false ?'),("another name",'w.as && w.as !== a ? `elle','false ? `elle'),("no name where one is known",': !w.as && named ?',': false ?'),("the one that says its name",'if (says.length) best = says',''),
+("the unnamed window beside the shared server",'best = best.filter((w) => !servers.has(w.pid))','{}'),("two windows",'if (best.length > 1)','if (false)'),("a team takes no other window's",'if (TEAM && !servers.has(c.pid) && !stands(c.pid)) r = 0',''),("a Claude leads: no twins",'	if (TEAM) {   // the window','	if (true) {   // the window'),("the last written",'y.m - x.m)[0],','x.m - y.m)[0],'),
+("the best rank",'w.rank === top), twins','w.rank), twins'),("the leader's folder, a second choice",'o === cfg.leader && !TEAM ? 1 : 0','false ? 1 : 0'),("the leader's folder, in a team",'o === cfg.leader && !TEAM ? 1 : 0','o === cfg.leader ? 1 : 0'),("it reads in its place: said",'? "" : "sa fenêtre est fermée','? "" : false && "sa fenêtre est fermée'),
+("the shared server: another window's",'&& standing((d) => rank(d) === top)) continue',') {}'),("as many windows as conversations",'.length && standing((d) => rank(d) === top)) continue','.length * 0 && standing((d) => rank(d) === top)) continue'),("one still stands where ours are",' && standing((d) => rank(d) === top)) continue',') continue'),("a window with a lock explains none",'!seen.some((c) => c.pid === w.pid) && ',''),
+("closed in a team",'if (!(TEAM ? open : project.length) ||','if ('),("its window, another's conversation",'|| (!TEAM && T.top === 2)',''),("a closed window",'|| (!t && !open))',')'),("no window",'return ["ferme", near.length','return ["inconnu", near.length'),("a window beside that is not its own",'near.length ? `une fenêtre','false ? `une fenêtre'),
+("a folder that cannot be read",'if (hidden() || T.wins.some((w) => !w.cwd))','if (hidden())'),("a Codex in the sandbox",'if (hidden() || T.wins','if (T.wins'),("its bridge",'if (lockedBy(join(ROOT, ".comm", "bridge", `${a}.lock`)) === undefined)','if (false)'),
+("several conversations: why",': T.moving ?',': false ?'),("no file yet: why",': T.fresh ?',': false ?'),("born elsewhere: why",': T.elsewhere ?',': false ?'),("a home of its own: why",': T.mine.length && T.mine.every',': false && T.mine.every'),
+("begun by codex exec",'(c.head?.tui ? rank(c.head.cwd) : 0)','(c.head ? rank(c.head.cwd) : 0)'),("a sub-agent",'.filter((c) => !c.head?.sub)',''),("the newest file",'m > best.get(id).m','m < best.get(id).m'),("whose lock",'.filter((l) => l.pid !== undefined)',''),
+("no turn",'if (!last) return not(FIRST)','if (!last) return ["repos"]'),("a turn runs",'if (last.type === "task_started") return ["occupe", "", pids]',''),("Esc",'if (last.type === "turn_aborted")','if (false)'),
+("a failed turn",'failed = !unread ? b.failed : end.done.why &&','failed = !unread ? b.failed : false &&'),("a failure the bridge keeps",'!unread ? b.failed :','!unread ? null :'),("a good turn since",'const unread = end && end.done.at > Math.max(b.failed?.at || 0, b.goodAt || 0)','const unread = end && !b.failed'),("its wait is over",'failed.next > now && ',''),("a clock gone back",' && failed.next - now < 8 * 86400_000',''),
+("the limit's own end",'next: resetOf(end) || ','next: '),("the limit's end has passed",'return at > now ? at : null','return at'),("the window that is full",'(full.length ? full : ws.slice(0, 1))','ws'),("rollback is no error",'name === "thread_rollback_failed" || ',''),("not steerable is no error",' || name === "active_turn_not_steerable"',''),("an error's name as an object",'info && Object.keys(info)[0]','null'),
+("refused",'if (letters.some((o) => !o.queuedAt && o.tries > 0))','if (false)'),("given, never seen",'if (letters.some((o) => age(o.queuedAt)','if (false && letters.some((o) => age(o.queuedAt)'),("just given",'age(o.queuedAt) > 120_000 && ',''),("given up after an hour",' && age(o.queuedAt) < UNSEEN',''),("its turn has just ended",' && age(last.at) > 60_000',''),("given to another, closed since",' && o.gave?.some((g) => T.held.has(g.id))',''),("seen",'.filter((o) => o && !o.seenAt)','.filter((o) => o)'),
+("the day's limit",'gave.length >= (lead ? 240 : 80) || ',''),("the hour's limit",' || gave.filter((x) => age(x) < 3600_000).length >= (lead ? 40 : 20)',''),("a leader's hour",'>= (lead ? 40 : 20)','>= 20'),("the day before",'.filter((x) => age(x) < 86400_000)',''),
+("words in a text",'type = o.type === "event_msg" && o.payload?.type','type = o.payload?.type'),("read to the beginning",'if (at > 0 && first < 0) continue','if (at > 0 && first < 0) break'),("a throw",'r = ["inconnu", "je n\'ai pas pu tout lire"','r = ["repos", "je n\'ai pas pu tout lire"'),("a hidden /proc",'} catch { return true } }\n\nfunction state','} catch { return false } }\n\nfunction state'),
+("a name of every object",'!own(cfg.agents, agent)','!(agent in cfg.agents)'),("a word too many",'|| more !== undefined ',''),("no agent named",'|| everyone === (agent !== undefined) ','|| (everyone && agent !== undefined) '),("the roster and an agent",'|| everyone === (agent !== undefined) ','|| (!everyone && agent === undefined) '),("an option",' || a?.startsWith("-"))',')'),("an empty name",'a === "" || ',''),
+("the program nobody can read",'["inconnu", `son « program »','["ferme", `son « program »'),("the code",'process.exitCode = CODE[s.state]',''),("the letters in its box",'.filter((n) => n.endsWith(".json")).flatMap','.filter(() => false).flatMap'),("half a letter",'const mail = list(box).filter((n) => n.endsWith(".json"))','const mail = list(box)'),("the letters given, not seen",'if (program === "codex") mail.push','if (false) mail.push')]
+def one(cmd,f,**k): r=subprocess.run(cmd,env={**os.environ,"STATE":f,"LANES":"2",**k},capture_output=True,text=True,timeout=240); return r.returncode,r.stdout
+def play(src,**k):
+    with tempfile.NamedTemporaryFile("w",suffix=".mjs",delete=False,encoding="utf8") as f: f.write(src)
+    try:
+        if subprocess.run(["node","--check",f.name],capture_output=True).returncode: return -1,"✗ it does not parse"
+        c,o=one(["bash",f"{H}/test-state.sh"],f.name,**k); return (c,o) if c else one(["python3","-I",f"{H}/test-state-bridge.py"],f.name,**k)
     finally: os.unlink(f.name)
-bad=0
-c,o=play(S); print("as it is:",o.strip().splitlines()[-1]); bad+=c!=0
-for t,a,b in M:
-    if S.count(a)!=1: print(f"✗ {t}: found {S.count(a)} times"); bad+=1; continue
-    c,o=play(S.replace(a,b)); L=[l for l in o.splitlines() if l.startswith("✗")]
-    print(("red  " if c else "✗ UNSEEN ")+t+(": "+L[0][2:90] if L else "")); bad+=c==0
-print(f"mutants of state: {len(M)}, {bad} not as wanted"); sys.exit(bad!=0)
+def judge(m):
+    t,a,b=m
+    if S.count(a)!=1: return False,f"✗ {t}: found {S.count(a)} times"
+    c,o=play(S.replace(a,b),FAST="1"); L=[l for l in o.splitlines() if l.startswith("✗")]
+    return c>0 and bool(L),("red  " if c>0 and L else "✗ NOT PLAYED " if c else "✗ UNSEEN ")+t+(": "+L[0][2:110] if L else "")
+c,o=play(S); print("as it is:",o.strip().splitlines()[-1],flush=True); J=[m for m in M if not sys.argv[1:] or any(w in m[0] for w in sys.argv[1:])]; bad=c!=0
+with ThreadPoolExecutor(int(os.environ.get("LANES","4"))) as X:
+    for g,l in X.map(judge,J): print(l,flush=True); bad+=not g
+print(f"mutants of state: {len(J)}, {bad} not as wanted"); sys.exit(bad!=0 or not J)
