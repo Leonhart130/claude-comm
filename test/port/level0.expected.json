@@ -857,6 +857,8 @@
 			".comm/inbox/gem: 775",
 			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gem\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gem/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"delivered\":\"<NOW>\",\"via\":\"hook\",\"to_agent\":\"gem\",\"id_src\":\"stub\"}\n",
 			"[\"folder\",\".comm/delivered\",\"775\"]",
+			"[\"folder\",\".comm/stop\",\"775\"]",
+			"[\"file\",\".comm/stop/gem.json\",\"664\\n{\\\"t\\\":null,\\\"n\\\":1}\"]",
 			"[\"removed\",\".comm/inbox/gem/m.json\",\"\"]"
 		]
 	},
@@ -882,6 +884,8 @@
 			".comm/inbox/app: 775",
 			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"app\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"delivered\":\"<NOW>\",\"via\":\"hook\",\"to_agent\":\"app\",\"id_src\":\"stub\"}\n",
 			"[\"folder\",\".comm/delivered\",\"775\"]",
+			"[\"folder\",\".comm/stop\",\"775\"]",
+			"[\"file\",\".comm/stop/app.json\",\"664\\n{\\\"t\\\":null,\\\"n\\\":1}\"]",
 			"[\"removed\",\".comm/inbox/app/m.json\",\"\"]"
 		]
 	},
@@ -924,6 +928,8 @@
 			".comm/inbox/leader/<ID1>.json (file): 664\n{\n  \"id\": \"<ID1>\",\n  \"from\": \"gpt\",\n  \"to\": \"leader\",\n  \"kind\": \"done\",\n  \"ref\": \"R.md\",\n  \"refPath\": \"gpt/R.md\",\n  \"note\": \"from the bridge\",\n  \"ts\": \"<T>\",\n  \"to_state\": \"not-running\"\n}",
 			".comm/log.jsonl (file): 664\n{\"id\":\"2026-05-28T10-00-00-000Z-abc123\",\"from\":\"leader\",\"to\":\"gpt\",\"kind\":\"nudge\",\"ref\":\"R.md\",\"refPath\":\"gpt/R.md\",\"note\":\"read it\",\"ts\":\"2026-05-28T10:00:00.000Z\",\"to_state\":\"idle\",\"delivered\":\"<NOW>\",\"via\":\"hook\",\"to_agent\":\"gpt\",\"id_src\":\"declared\"}\n",
 			"[\"folder\",\".comm/delivered\",\"775\"]",
+			"[\"folder\",\".comm/stop\",\"775\"]",
+			"[\"file\",\".comm/stop/gpt.json\",\"664\\n{\\\"t\\\":null,\\\"n\\\":1}\"]",
 			"[\"removed\",\".comm/inbox/gpt/m.json\",\"\"]"
 		],
 		"control": [
