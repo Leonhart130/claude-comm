@@ -449,7 +449,7 @@ const TWICE = [
 	H("two at once: one agent twice after a tool", { wake: WAKE_HELD, files: both, steps: [held("post-tool", payload({ hook_event_name: "PostToolUse" })), post(), released] }),
 	H("two at once: a turn's end while a tool's call rings", { wake: WAKE_HELD, files: { ...both, ...inbox("app", 1) }, steps: [held("post-tool", payload({ hook_event_name: "PostToolUse" })), stopped(), released] }),
 	// the only hold before the mail is moved: both read it, both tell it, as Node does
-	H("two at once: one agent's turn ends twice", { shows: [/1 message arrived for 'app'/], holds: { "bg.out": /1 message arrived for 'app'/ }, files: { ...inbox("app", 1), ...transcript(), ".comm/stop/app.json": FIFO },
+	H("two at once: one agent's turn ends twice", { shows: [/1 message arrived for 'app'/], holds: { "bg.out": /1 message arrived for 'app'/, "bg.exit": /^\d+\n0\n$/ }, files: { ...inbox("app", 1), ...transcript(), ".comm/stop/app.json": FIFO },
 		steps: [heldAtCount(payload({ hook_event_name: "Stop", stop_hook_active: true })), stopped(), releasedAtCount] }),
 ]
 
@@ -459,9 +459,10 @@ const nodeOnly = (D) => { const d = join(D, "..", "nodeonly"); rmSync(d, { recur
 const NODE_ONLY = [...(NOKITTY ? [NOKITTY] : []), "$D/../nodeonly"].join(":")
 /** The hook with its outputs in a pipe, as a host reads it: did the pipe end while the reaper lived? */
 const piped = (event, stdin, agent = "app") => ({ do: (D, { line, here, env, pids }) => {
-	const script = '"$@" 2>&1 | cat; [ -e "$0/reaper.done" ] && echo "held until the reaper ended" || echo "the pipe ended while the reaper lived"'
+	const script = '{ "$@" 2>&1; echo $? > "$0/hook.status"; } | cat; [ -e "$0/reaper.done" ] && echo "held until the reaper ended" || echo "the pipe ended while the reaper lived"'
 	const r = spawnSync("/bin/sh", ["-c", script, D, ...line([event, here(STUBS[agent])])], { argv0: "claude", cwd: join(D, agent), env, input: here(JSON.stringify(stdin)), timeout: 15_000 })
 	pids.push(r.pid)
+	if (r.status !== 0) throw new Error(`the piped hook's shell ended with ${r.status ?? r.signal}`)
 	writeFileSync(join(D, "pipe.txt"), r.stdout ?? "")
 } })
 /** What the held hook has said so far. */
@@ -472,13 +473,57 @@ const nothingGoesAfter = { do: (D) => {
 	try { closeSync(openSync(join(D, ".comm", "log.jsonl"), constants.O_WRONLY | constants.O_NONBLOCK)); nap(500) } catch {}
 } }
 
+
+/** A tool's call whose letter's send waits at the bus's log, a pipe. Seen, into seen.txt: a reader was there; and either
+ *  nobody lets it go (the hook ends late, and no reader is left behind), or, `letGo`, `meanwhile` acts and 3 s later the
+ *  send gets an empty log to read and a reader for its line. */
+const sendHeld = ({ letGo = false, meanwhile = () => {} } = {}) => ({ do: (D, side) => {
+	const log = join(D, ".comm", "log.jsonl")
+	const opened = (flags) => { try { closeSync(openSync(log, flags | constants.O_NONBLOCK)); return "a reader was left" } catch (e) { return e.code } }
+	const t0 = Date.now()
+	const pid = background(D, side, "post-tool", payload({ hook_event_name: "PostToolUse", tool_name: "Bash" }), "app")
+	while (!waitsOnPipe(D) && !ended(D) && Date.now() - t0 < 9000) nap()
+	const seen = [`reader: ${waitsOnPipe(D) ? "yes" : "no"}`]
+	let drain
+	if (letGo && seen[0] === "reader: yes") {
+		meanwhile(D)
+		nap(3000)
+		// succeeds only if the send still waits: its read then ends, empty
+		seen.push(`let go: ${opened(constants.O_WRONLY) === "a reader was left" ? "yes" : "nobody there"}`)
+		drain = spawn("/bin/sh", ["-c", 'cat "$0/.comm/log.jsonl" > "$0/log.drained"', D], { stdio: "ignore", detached: true })
+		drain.unref()
+	}
+	for (let i = 0; i < 900 && !ended(D); i++) nap()
+	if (!ended(D)) { seen.push("the hook did not end"); try { process.kill(-pid, "SIGKILL") } catch {} }
+	if (!letGo) seen.push(`ended: ${Date.now() - t0 >= 9000 ? "late" : "early"}`, `after: ${opened(constants.O_WRONLY)}`)
+	else {
+		// a drain nobody wrote to waits for ever: ended here
+		nap(200)
+		if (drain) try { process.kill(-drain.pid, "SIGKILL") } catch {}
+		const here = (p) => { try { return readdirSync(join(D, p)).filter((n) => n.endsWith(".json")).length } catch { return 0 } }
+		seen.push(`letters: ${here(".comm/inbox/leader")}`, `due: ${existsSync(join(D, ".comm", "relay", "app.due.json")) ? "written" : "none"}`)
+	}
+	writeFileSync(join(D, "seen.txt"), seen.join("\n") + "\n")
+} })
+const reconfigured = (config) => (D) => { put(D, ".comm/config.json.new", config); renameSync(join(D, ".comm", "config.json.new"), join(D, ".comm", "config.json")) }
+const heldSend = (name, sc) => H(name, { ...sc, files: { ...sc.files, ".comm/log.jsonl": FIFO }, after: [fed, reading(99, 10)] })
+const NOT_SOON = /^(?![\s\S]*RELAY SOON)[\s\S]*Your leader 'leader' has been told/
+
 const GIVEN = [
-	H("stop: the reaper holds nothing of the hook's pipe", { relay: RELAY_LIVES, files: quiet, after: armed("app"), holds: { "pipe.txt": /ended while the reaper lived/ }, steps: [piped("stop", payload({ hook_event_name: "Stop", transcript_path: "" })), settled] }),
+	H("stop: the reaper holds nothing of the hook's pipe", { relay: RELAY_LIVES, files: quiet, after: armed("app"), holds: { "pipe.txt": /ended while the reaper lived/, "hook.status": /^\d+\n0\n$/ }, steps: [piped("stop", payload({ hook_event_name: "Stop", transcript_path: "" })), settled] }),
 	H("stop: the doorbell rings before the reaper starts", { wake: WAKE_SLOW, files: { ...inbox("leader", 1), ...transcript() }, after: armed("app"), holds: { "calls.log": /"tool":"relay".*"woke"/ }, steps: [stopped({ transcript_path: "" }), settled] }),
 	H("stop: the answer is said before the ring", { wake: WAKE_HELD, files: { ...inbox("app", 1), ...inbox("leader", 1), ...transcript() }, holds: { "said.txt": /1 message arrived for 'app'/ }, steps: [held("stop", payload({ hook_event_name: "Stop" })), saidSoFar, released] }),
 	H("stop: a reaper where no setsid is", { files: quiet, after: [armed("app"), nodeOnly], holds: { "calls.log": /"tool":"relay"/ }, steps: [stopped({ transcript_path: "" }, { env: { PATH: NODE_ONLY, OWN_UNSAID: "1" } }), settled] }),
 	H("post-tool: past, fired from another agent's folder, with a letter that rings", { files: unseen, after: [fed, reading(99, 10)], shows: [/Your leader 'leader' has been told/], holds: { "calls.log": /"tool":"wake".*\/web"/ }, steps: [post({}, { in: "web" })] }),
-	H("post-tool: a send past its time is ended, and no letter goes after", { wake: WAKE_OPENS_LOG, files: { ...unseen, ".comm/log.jsonl": FIFO }, after: [fed, reading(99, 10)], shows: [/Telling your leader 'leader' FAILED/], steps: [post(), nothingGoesAfter] }),
+	heldSend("post-tool: a send past its time is ended, and no letter goes after", { wake: WAKE_OPENS_LOG, files: unseen,
+		holds: { "seen.txt": /\nreader: yes\nended: late\nafter: ENXIO\n$/, "bg.out": /Telling your leader 'leader' FAILED/, "bg.exit": /^\d+\n0\n$/ }, steps: [sendHeld(), nothingGoesAfter] }),
+	heldSend("post-tool: a send let go within its time tells the leader, one letter", { files: { ...noMail, ...transcript(call(1000)) },
+		holds: { "seen.txt": /\nreader: yes\nlet go: yes\nletters: 1\ndue: none\n$/, "bg.out": /Your leader 'leader' has been told/, "bg.exit": /^\d+\n0\n$/ }, steps: [sendHeld({ letGo: true })] }),
+	// the relay's advice reads the config after the send, whichever way it changed while the send waited
+	heldSend("post-tool: the relay rule taken out while the send waits", { files: { ...noMail, ...transcript(call(200_000)) },
+		holds: { "seen.txt": /\ndue: none\n$/, "bg.out": NOT_SOON, "bg.exit": /^\d+\n0\n$/ }, steps: [sendHeld({ letGo: true, meanwhile: reconfigured(cfg({ relay: {} })) })] }),
+	heldSend("post-tool: the relay rule put in while the send waits", { config: cfg({ relay: {} }), files: { ...noMail, ...transcript(call(200_000)) },
+		holds: { "seen.txt": /\ndue: written\n$/, "bg.out": /RELAY SOON/, "bg.exit": /^\d+\n0\n$/ }, steps: [sendHeld({ letGo: true, meanwhile: reconfigured(CFG) })] }),
 ]
 
 /** A stub in a folder that is on no roster. */
@@ -610,7 +655,7 @@ const withoutAModule = {
 /** A start whose answer goes into a pipe already full, read only 2 s later: was the note marked as shown meanwhile? */
 const heldStart = { do: (D, { line, here, env }) => {
 	writeFileSync(join(D, "bg.in"), here(JSON.stringify(payload({ hook_event_name: "SessionStart", source: "startup" }))))
-	const script = '{ head -c 65536 /dev/zero; "$@" < "$0/bg.in"; } | { sleep 2; if [ -e "$0/.comm/.seen-app" ]; then echo marked; else echo not marked; fi > "$0/while-held"; tail -c +65537 > "$0/bg.out"; }'
+	const script = '{ head -c 65536 /dev/zero; "$@" < "$0/bg.in"; echo $? > "$0/hook.status"; } | { sleep 2; if [ -e "$0/.comm/.seen-app" ]; then echo marked; else echo not marked; fi > "$0/while-held"; tail -c +65537 > "$0/bg.out"; }'
 	const r = spawnSync("/bin/sh", ["-c", script, D, ...line(["session-start", here(STUBS.app)])], { argv0: "claude", cwd: join(D, "app"), env, timeout: 15_000 })
 	if (r.status !== 0) throw new Error("the held start did not end")
 } }
@@ -623,6 +668,8 @@ const marksAfterTheWord = {
 		const text = (run, name) => Buffer.from(run.files.find((p) => p.name === name)?.body ?? "", "latin1").toString("utf8").replace(/^\d+\n/, "")
 		const node = play(k, sc, { cmd: [process.execPath], env: {}, line: tool.nodeLine }), port = play(k, sc, { cmd: [bin, "hook"], env: {}, line: tool.portLine(bin) })
 		return [
+			text(node, "hook.status") !== "0\n" && `Node's hook ended with ${JSON.stringify(text(node, "hook.status"))}`,
+			text(port, "hook.status") !== "0\n" && `the program's hook ended with ${JSON.stringify(text(port, "hook.status"))}`,
 			text(node, "while-held") !== "marked\n" && "Node had not marked: the difference is not what it was",
 			text(port, "while-held") !== "not marked\n" && "the program marked a notice nobody had read",
 			!/Claude Toolbox is now/.test(text(port, "bg.out")) && "the program's answer did not come",

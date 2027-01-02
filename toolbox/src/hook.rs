@@ -290,14 +290,14 @@ fn post_tool(here: &Here) {
     let mut used = Js::new();
     let mut soon = Js::new();
     if let Some(p) = main {
-        // read once for the two looks below: nothing of ours writes it between them
         let conf = here.config();
         // USAGE FIRST: its message to the leader is what the ring below then rings
         if here.module("usage.mjs") && conf.as_deref().is_some_and(|c| js::includes(&text::from_bytes(c), &text::j("\"usage\""))) {
             let bus = here.tool("comm.mjs");
             used = usage::check(host, &here.project_root, &here.agent_root, conf.as_deref(), Some(&bus), time::now_ms()).unwrap_or_default();
         }
-        soon = relay_word(here, host, p, Reading::Notice, conf.as_deref()).unwrap_or_default();
+        // read AGAIN, as Node does: the send above may wait 10 s, and the config may have changed meanwhile
+        soon = relay_word(here, host, p, Reading::Notice, here.config().as_deref()).unwrap_or_default();
     }
     ring(here);
     if !used.is_empty() || !soon.is_empty() {
