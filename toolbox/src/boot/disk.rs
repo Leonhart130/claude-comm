@@ -155,19 +155,24 @@ impl Walk {
 
 /// None for no row: neither place is there.
 pub fn said(root: &[u16], with_scratch: bool) -> Option<Said> {
+    said_within(root, with_scratch, LIMIT, Instant::now())
+}
+
+/// `limit` in MB, and when the walk began: the unit tests move them, nothing else does.
+fn said_within(root: &[u16], with_scratch: bool, limit: u64, started: Instant) -> Option<Said> {
     let home = home();
     let mut places: Vec<(&str, Js)> = vec![("exchange", under(root, &["exchange"]))];
     if with_scratch {
         places.push(("scratch", under(&home, &[".cache", names::SCRATCH])));
     }
-    let mut walk = Walk { started: Instant::now(), linked: HashSet::new(), folders: Vec::new(), unread: None, late: false, present: false };
+    let mut walk = Walk { started, linked: HashSet::new(), folders: Vec::new(), unread: None, late: false, present: false };
     let sizes: Vec<u64> = places.iter().map(|(_, p)| walk.size(p)).collect();
     if !walk.present {
         return None;
     }
     let mb = |bytes: u64| bytes.div_ceil(MB);
     let all: u64 = sizes.iter().sum();
-    let over = all > LIMIT * MB;
+    let over = all > limit * MB;
     let parts = join_all(&places.iter().zip(&sizes).map(|((name, _), &s)| cat![*name, " ", mb(s)]).collect::<Vec<_>>(), ", ");
     let bad = if walk.late {
         Some(text::j(&format!("time limit {} s met", MS / 1000)))
@@ -175,7 +180,7 @@ pub fn said(root: &[u16], with_scratch: bool) -> Option<Said> {
         walk.unread.as_ref().map(|(why, path)| cat![why, " on ", typed(path, &home)])
     };
     if bad.is_none() && !over {
-        return Some(Said { level: OK, text: cat![mb(all), " MB of ", LIMIT, " (", parts, ")"], causes: Vec::new() });
+        return Some(Said { level: OK, text: cat![mb(all), " MB of ", limit, " (", parts, ")"], causes: Vec::new() });
     }
     let mut most: Option<&Folder> = None;
     for f in &walk.folders {
@@ -184,8 +189,8 @@ pub fn said(root: &[u16], with_scratch: bool) -> Option<Said> {
         }
     }
     let head = match &bad {
-        Some(bad) => cat!["NOT measured (", bad, "): ", if over { "at least" } else { "saw" }, " ", mb(all), " MB, limit ", LIMIT],
-        None => cat![mb(all), " MB, over ", LIMIT],
+        Some(bad) => cat!["NOT measured (", bad, "): ", if over { "at least" } else { "saw" }, " ", mb(all), " MB, limit ", limit],
+        None => cat![mb(all), " MB, over ", limit],
     };
     let mut said = cat![head, ": ", parts];
     if let Some(m) = most.filter(|_| over) {
@@ -199,6 +204,31 @@ pub fn said(root: &[u16], with_scratch: bool) -> Option<Said> {
         causes.push(text::j("disk:over"));
     }
     Some(Said { level: WARN, text: said, causes })
+}
+
+/// What no scenario can hold: 4 000 MB of real blocks, and a clock.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn the_limit_is_the_last_size_allowed_and_a_late_walk_says_so() {
+        let dir = std::env::temp_dir().join(format!("toolbox-disk-{}", std::process::id()));
+        let heavy = dir.join("exchange").join("heavy");
+        assert!(std::fs::create_dir_all(&heavy).is_ok());
+        assert!(std::fs::write(heavy.join("f"), vec![1u8; 2 * MB as usize + 1]).is_ok());
+        let root = files::name(dir.as_os_str());
+        let ask = |limit, started| said_within(&root, false, limit, started).map(|d| (d.level, text::lossy(&d.text), d.causes.len()));
+        // a byte over 2 MB, so that the sum is the same where a folder takes no block (a memory filesystem)
+        assert_eq!(ask(3, Instant::now()), Some((OK, "3 MB of 3 (exchange 3)".to_string(), 0)));
+        let most = format!("3 MB, over 2: exchange 3 - most: {} (3 MB)", heavy.display());
+        assert_eq!(ask(2, Instant::now()), Some((WARN, most, 1)));
+        let past = Instant::now().checked_sub(Duration::from_millis(MS as u64 + 1000));
+        let late = past.and_then(|at| ask(3, at));
+        assert!(late.as_ref().is_some_and(|(l, t, c)| *l == WARN && *c == 1 && t.starts_with("NOT measured (time limit 5 s met): saw ")), "{late:?}");
+        assert!(std::fs::remove_dir_all(&dir).is_ok());
+    }
 }
 
 impl super::Boot {

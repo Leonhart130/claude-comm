@@ -42,8 +42,8 @@ if (said.includes('"SELF"')) {
 process.stdout.write(said)
 `
 
-// no `$D` in a file: a project relative to where the command runs, the throwaway root
-const PEER = { project: "peer", agent: "leader" }
+// the judge writes no `$D` in a file: home() puts the throwaway root in. Absolute: a relative project never finds its bus (a Node defect, below)
+const PEER = { project: "$D/peer", agent: "leader" }
 const OUT = "exchange/p/out"
 const LETTER = `${OUT}/2026-05-28-10h00-a.md`
 const base = {
@@ -69,6 +69,8 @@ function bell(name, { files = {}, args, steps, mtime = "2026-05-28T10:00:30Z", r
 				const t = Date.parse(mtime) / 1000
 				try { utimesSync(join(D, ref), t, t) } catch {}
 			}
+			const sheet = all["exchange/p/peer.json"]
+			if (typeof sheet?.project === "string") writeFileSync(join(D, "exchange/p/peer.json"), JSON.stringify({ ...sheet, project: sheet.project.replace("$D", D) }))
 			home?.(H, D)
 		},
 		steps: steps ?? [{ args: args ?? ring(`$D/${ref}`), person: true }],
@@ -90,7 +92,7 @@ const DECL = [
 	bell("peer: a broken sheet, then the flags", { files: { "exchange/p/peer.json": "{" }, steps: [one(ring()), one(ring(undefined, "--project", "$D/peer", "--agent", "leader", "--print-text"))] }),
 	bell("peer: flags over the sheet", { steps: [one(ring(undefined, "--agent", "ghost")), one(ring(undefined, "--project", "$D/none")), one(ring(undefined, "--agent", ""))], shows: [/does not know an agent called "ghost"/, /no bus at/] }),
 	bell("peer: a sheet that names nothing", { files: { "exchange/p/peer.json": { project: "", agent: 0 } }, shows: [/I do not know where/] }),
-	bell("peer: an agent that is a number", { files: { "exchange/p/peer.json": { project: "peer", agent: 5 } }, steps: [one(ring(undefined, "--no-ring")), one(ring())], shows: [/5 is not rung/, /called 5/] }),
+	bell("peer: an agent that is a number", { files: { "exchange/p/peer.json": { project: "$D/peer", agent: 5 } }, steps: [one(ring(undefined, "--no-ring")), one(ring())], shows: [/5 is not rung/, /called 5/] }),
 ]
 
 const REF = [
@@ -130,15 +132,17 @@ const STAMP = [
 const CFG = { leader: "leader", agents: { leader: "." } }
 const withProgram = (program) => ({ "peer/.comm/config.json": { ...CFG, program } })
 const PROGRAM = [
-	bell("program: the other one", { files: withProgram("codex"), shows: [/is not rung: it runs on codex/] }),
+	bell("program: the other one", { files: withProgram({ "*": "codex" }), shows: [/is not rung: it runs on codex/] }),
 	bell("program: for this agent", { files: withProgram({ leader: "codex", "*": "claude" }), shows: [/it runs on codex/] }),
-	bell("program: one nobody knows", { files: withProgram("zzz"), shows: [/cannot be read\. Nothing typed/] }),
+	bell("program: a text where a table is wanted", { files: withProgram("codex"), shows: [/cannot be read\. Nothing typed/] }),
+	bell("program: one nobody knows", { files: withProgram({ "*": "zzz" }), shows: [/cannot be read\. Nothing typed/] }),
 	bell("program: a config that does not parse", { files: { "peer/.comm/config.json": "{" }, shows: [/is not running/] }),
 ]
 
 const who = (v) => ({ ".who.json": v })
 const WHO = [
-	bell("who: not running", { shows: [/is not running in .*peer — nothing rung/] }),
+	bell("who: a relative project never finds its bus", { files: { "exchange/p/peer.json": { project: "peer", agent: "leader" } }, shows: [/does not know an agent/] }),
+	bell("who: not running", { shows: [/is not running in .*peer .{1,3} nothing rung/] }),
 	bell("who: no pids at all", { files: who({ agents: { leader: {} } }), shows: [/is not running/] }),
 	bell("who: pids that are a number", { files: who({ agents: { leader: { pids: 5 } } }), shows: [/is not running/] }),
 	bell("who: says nothing", { files: who("nope"), shows: [/does not know an agent/] }),

@@ -124,8 +124,11 @@ const under = (args, more = {}) => ({ args: ["--root", "$D", "--field", "$D/fiel
 const bare = (...args) => ({ args, person: true })
 const write = (rel, v) => ({ do: (D) => put(join(D, rel), v) })
 /** A record that names the scenario's first stand-in session: its pid, its start tick, this boot. */
-const naming = (rel, of) => ({ do: (D, c) => put(join(D, rel), of({ pid: c.pids[0], start: c.ticks[0], boot: c.boot })) })
-const age = (rel, days) => ({ do: (D) => { const t = (Date.now() - days * 86_400_000) / 1000; utimesSync(join(D, rel), t, t) } })
+const naming = (rel, of) => ({ do: (D, c) => put(join(D, rel), of({ pid: c.pids[0], start: Number(c.ticks[0]), boot: c.boot })) })
+const age = (rel, days) => ({ do: (D) => { const t = Math.floor(Date.now() / 3_600_000) * 3600 - days * 86_400; utimesSync(join(D, rel), t, t) } })
+
+// a file's time, the same on both sides of a pair: each side writes its own copy, a second apart
+const hourAgo = (...rels) => ({ do: (D) => { const t = Math.floor(Date.now() / 3_600_000) * 3600 - 3600; for (const rel of rels) utimesSync(join(D, rel), t, t) } })
 
 // ── the scenarios ────────────────────────────────────────────────────────────────────────────────────────────────────
 const line = (...a) => [...a].join("")
@@ -204,7 +207,7 @@ const MAIL = [
 ]
 
 // 4. the watch
-const watch = (more) => ({ ...CFG, watch: {}, ...more })
+const watch = (more) => ({ ...CFG, watch: { stuckMin: 10 }, ...more }) // a watch with no source on cannot start
 const WATCHCFG = (w, more) => ({ leader: "leader", agents: CFG.agents, watch: w, ...more })
 const TASKS = "# comment\n\n2026-01-02 03:04\tdo the thing\tthe source\n2025-01-01 00:00\ta task with a very long description that goes on and on past any width one could want for a row of a boot report, so it is cut at a word somewhere here\tfrom R.md line 12 of the file that says it and goes on\n2099-01-01 00:00\tfuture\ts\n2026-02-30 00:00\tnot a day\ts\nbad row\n2026-01-01 00:00\t\tempty task\n2026-01-01 00:00 2026-01-02 00:00\ta\tb\tc\n"
 const WATCH = [
@@ -254,7 +257,7 @@ const ARCHIVE = [
 	boot("archive: a gate input missing", { files: { "test/attack.mjs": ATTACK(" FINDINGS.md, NOPE.md") }, shows: [/NOPE\.md missing \(a GATE reads it\)/] }),
 	boot("archive: untracked", { steps: [write("EXTRA.md", "x"), write("test/extra.mjs", "// x\n"), write("test/attack.mjs", ATTACK(" EXTRA.md")), run("--fast")], shows: [/EXTRA\.md untracked \(a GATE reads it\) - lives in this working tree only: green here/] }),
 	boot("archive: only untracked", { steps: [{ do: (D) => git(D, "rm", "-q", "--cached", "HISTORY.md") }, run("--fast")], shows: [/HISTORY\.md untracked - lives in this working tree only(?!: green)/] }),
-	boot("archive: a file that cannot be read", { files: { "HISTORY.md": { link: "HISTORY.md" } }, git: null, shows: [/unreadable \(ELOOP\)/] }),
+	boot("archive: a file that cannot be read", { files: { "HISTORY.md": { link: "HISTORY.md" } }, shows: [/unreadable \(ELOOP\)/] }),
 	boot("archive: no marker", { files: { "test/attack.mjs": STANDIN }, shows: [/carries no `\/\/ gate-docs:` marker/] }),
 	boot("archive: named and not declared", { files: { "test/b.mjs": "const x = join(PKG, \"README.md\")\n/* PKG HISTORY.md */\n// PKG DESIGN-autonomy.md\n  const y = [PKG, 'FINDINGS.md']\n" }, shows: [/names README\.md but does not declare/] }),
 	boot("archive: the controls are not the gate", { files: { "test/boot-red.mjs": "PKG README.md\n", "test/context-red.mjs": "PKG HISTORY.md\n" } }),
@@ -324,11 +327,11 @@ const FIELD = [
 	boot("field: claims", { files: { "field/one/.comm/claims/a.json": {} }, say: { claim: [{ out: { claims: [claim("gpu", "gone", "left"), claim("p", "held"), claim("q", "other", "odd")] } }] }, shows: [/CLAIM gpu: left/, /1 resource\(s\) claimed: p/] }),
 	boot("field: a claim named at a close", { files: { "field/one/.comm/claims/a.json": {}, ...STATE({ namedLetters: { "field:one": { [`claim:gpu@${AT}`]: { at: AT, why: "known" } } } }) }, say: { claim: [{ out: { claims: [claim("gpu", "gone", "left")] } }] }, shows: [/a close NAMED it \(2026-05-28: "known"\)/] }),
 	boot("field: claims that cannot be read", { files: { "field/one/.comm/claims/a.json": {} }, say: { claim: [said("no", 1)] }, shows: [/1 resource claim\(s\) are here and could not be read/] }),
-	boot("field: dormant", { files: { ...inbox("one", "web", "m"), "FIELDS.json": { dormant: { one: { by: "owner", why: "paused", since: "2026-05-28" } } }, "field/one/.comm/claims/a.json": {} }, say: { ...who({ web: { pids: [], pending: 1 } }), claim: [{ out: { claims: [claim("gpu", "gone", "left")] } }] }, shows: [/◦ DORMANT \(owner, since 2026-05-28\): paused/, /◦ CLAIM gpu/] }),
+	boot("field: dormant", { files: { ...inbox("one", "web", "m"), "FIELDS.json": { dormant: { one: { by: "owner", why: "paused", since: "2026-05-28" } } }, "field/one/.comm/claims/a.json": {} }, say: { ...who({ web: { pids: [], pending: 1 } }), claim: [{ out: { claims: [claim("gpu", "gone", "left")] } }] }, shows: [/◦ DORMANT \(owner, 2026-05-28\): paused/, /◦ CLAIM gpu/] }),
 	boot("field: dormant and awake", { files: { "FIELDS.json": { dormant: { one: { by: "o", why: "w", since: "2026-05-28" } } }, "field/one/.comm/handoff/a.log": `x\n${JSON.stringify({ event: "start", at: "2026-05-29T01:02:03.000Z", agent: "app" })}\n` }, say: who({ app: { pids: [4] } }), shows: [/BUT IT IS AWAKE: app running, 'app' started 2026-05-29T01:02Z/] }),
-	boot("field: FIELDS.json that cannot be read", { files: { "FIELDS.json": "{" }, shows: [/FIELDS\.json could not be read/] }),
+	boot("field: FIELDS.json that cannot be read", { files: { "FIELDS.json": "{" }, steps: [run("--fast"), { do: (D) => rmSync(join(D, ".boot-state.json"), { force: true }) }], shows: [/FIELDS\.json could not be read/] }),
 	boot("field: FIELDS.json with an entry with no why", { files: { "FIELDS.json": { dormant: { one: { by: "o" } } } }, shows: [/entry 'one' lacks by\/why/] }),
-	boot("field: a watch in the field", { field: project("two", { config: { ...CFG, watch: {} } }), shows: [/◦ no watch running/] }),
+	boot("field: a watch in the field", { field: project("two", { config: watch() }), shows: [/◦ no watch running/] }),
 	boot("field: a watch that cannot start in the field", { field: project("two", { config: { ...CFG, watch: 5 } }), shows: [/◦ watch: |◦ its "watch"/] }),
 	boot("field: many projects", { field: Object.assign({}, ...["a", "b", "c", "d", "e", "f", "g"].map((n) => project(n))), shows: [/field:g/] }),
 ]
@@ -344,10 +347,10 @@ const CHANNEL = [
 	boot("channel: answered by name", { files: { ...ex("p", "in", "2026-09-10-q.md"), ...ex("p", "out", "2026-09-11-a.md", ANSWERS("`2026-09-10-q.md`")) }, shows: [/answered - last reply .* to 2026-09-10-q\.md \(it says so\)/] }),
 	boot("channel: unanswered, several", { files: { ...ex("p", "in", "2026-09-10-q.md"), ...ex("p", "in", "2026-09-12-08h30-r.md"), ...ex("p", "out", "2026-09-11-a.md", ANSWERS("other.md")) }, shows: [/UNANSWERED - 2026-09-10-q\.md arrived .* \(\+1 more unnamed by any reply, the newest 2026-09-12-08h30-r\.md/] }),
 	boot("channel: a number where the name is asked", { files: { ...ex("p", "in", "2026-09-10-10h00-12-q.md"), ...ex("p", "out", "2026-09-11-10h00-a.md", "---\r\n**Answers:** 12, 13\r\n---\r\n") }, shows: [/"Answers: 12" in out\/2026-09-11-10h00-a\.md: if that is 2026-09-10-10h00-12-q\.md/] }),
-	boot("channel: unanswered by date", { files: ex("p", "in", "2026-09-01-old.md"), shows: [/by date: this predates the Answers/] }),
+	boot("channel: unanswered by date", { files: { ...ex("p", "in", "2026-09-01-old.md"), "exchange/p/out": { dir: true } }, shows: [/by date: this predates the Answers/] }),
 	boot("channel: answered by date", { files: { ...ex("p", "in", "2026-09-01-old.md"), ...ex("p", "in", "2026-09-02-older.md"), ...ex("p", "out", "2026-09-03-a.md") }, shows: [/answered - last reply on 2026-09-03|answered - last reply/] }),
-	boot("channel: named at a close", { files: { ...ex("p", "in", "2026-09-10-q.md"), ...ex("p", "in", "2026-09-10-s.md"), ...STATE({ namedLetters: { "channel:p": { "2026-09-10-q.md": { at: AT, why: "wait" }, "2026-09-10-s.md": { at: AT, why: "w2" } } } }) }, shows: [/◦ unanswered, and 2 letters NAMED at a close/] }),
-	boot("channel: one named, one new", { files: { ...ex("p", "in", "2026-09-10-q.md"), ...ex("p", "in", "2026-09-13-t.md"), ...STATE({ namedLetters: { "channel:p": { "2026-09-10-q.md": { at: AT, why: "wait" } } } }) }, shows: [/ - ◦ 2026-09-10-q\.md NAMED at a close/] }),
+	boot("channel: named at a close", { files: { ...ex("p", "in", "2026-09-10-q.md"), ...ex("p", "in", "2026-09-10-s.md"), "exchange/p/out": { dir: true }, ...STATE({ namedLetters: { "channel:p": { "2026-09-10-q.md": { at: AT, why: "wait" }, "2026-09-10-s.md": { at: AT, why: "w2" } } } }) }, shows: [/◦ unanswered, and 2 letters NAMED at a close/] }),
+	boot("channel: one named, one new", { files: { ...ex("p", "in", "2026-09-10-q.md"), ...ex("p", "in", "2026-09-13-t.md"), "exchange/p/out": { dir: true }, ...STATE({ namedLetters: { "channel:p": { "2026-09-10-q.md": { at: AT, why: "wait" } } } }) }, shows: [/ - ◦ 2026-09-10-q\.md NAMED at a close/] }),
 	boot("channel: names with no date", { files: { ...ex("p", "in", "q.md"), ...ex("p", "in", "2026-02-30-x.md"), ...ex("p", "in", "2026-13-01-y.md"), ...ex("p", "out", "a.md") } }),
 	boot("channel: in cannot be read", { files: { "exchange/p/in": "x", ...ex("p", "out", "2026-09-11-a.md") }, shows: [/CANNOT SAY/] }),
 	boot("channel: both cannot be read", { files: { "exchange/p/in": "x", "exchange/p/out": "y" }, shows: [/CANNOT SAY .* \(ENOTDIR\)/] }),
@@ -361,14 +364,14 @@ const BRIEFS = [
 const LATE = "## 2026-06-01 10h00 an early one\n**2026-12-31 23h59** and 31/12/2026 23h5x\n*by someone, 12-31 22h00*\n### `2026-12-31 09h00` quoted\n# 9h15 alone\n"
 const STAMPS = [
 	boot("stamps: none", { args: ["--stamps"] }),
-	boot("stamps: late ones listed", { files: { "exchange/x/DISPOSITION-1.md": LATE, "exchange/x/BRIEF.md": "## 2099-01-01 10h00\n", "exchange/in/RESULT.md": "## 2099-01-01 10h00\n", "exchange/frozen-1/BRIEF.md": "## 2099-01-01 10h00\n", "exchange/x/notes.md": "## 2099-01-01 10h00\n", "STATUS.md": "# STATUS 2026-05-28\n## 2099-01-01 10h00\n## ▶ NEXT\nx\n" }, steps: [run("--stamps"), run("--fast")], shows: [/late \d/, /GATES/, /that minute had not begun/] }),
+	boot("stamps: late ones listed", { files: { "exchange/x/DISPOSITION-1.md": LATE, "exchange/x/BRIEF.md": "## 2099-01-01 10h00\n", "exchange/in/RESULT.md": "## 2099-01-01 10h00\n", "exchange/frozen-1/BRIEF.md": "## 2099-01-01 10h00\n", "exchange/x/notes.md": "## 2099-01-01 10h00\n", "STATUS.md": "# STATUS 2026-05-28\n## 2099-01-01 10h00\n## ▶ NEXT\nx\n" }, steps: [hourAgo("exchange/x/DISPOSITION-1.md", "exchange/x/BRIEF.md"), run("--stamps"), run("--fast")], shows: [/late \d/, /GATES/, /that minute had not begun/] }),
 	boot("stamps: old ones do not gate", { files: { "exchange/x/BRIEF.md": LATE }, steps: [age("exchange/x/BRIEF.md", 400), run("--fast"), run("--stamps")] }),
 	boot("stamps: unreadable", { files: { "exchange/x/BRIEF.md": { link: "BRIEF.md" }, "exchange/y/a/b/c/d/e/f/g/h/i/j/k/l/BRIEF.md": "x", "exchange/z": { dir: true } }, home: (H, D) => chmodSync(join(D, "exchange", "z"), 0), git: null, shows: [/could not be read \(/] }),
 	boot("stamps: STATUS as its last commit has it", { files: { "STATUS.md": "# STATUS 2026-05-28\n## 2026-05-28 13h00\n## ▶ NEXT\nx\n" }, steps: [run("--fast"), run("--stamps")], shows: [/last commit's time/] }),
 	boot("stamps: git log gives no answer", { fail: ["--format=%ct"], shows: [/last commit time was NOT read/] }),
 	boot("stamps: git diff gives no answer", { fail: ["--quiet"], shows: [/whether STATUS\.md IS its last commit was NOT read/] }),
 	boot("stamps: a repository with no commit", { git: null, home: (H, D) => git(D, "init", "-q"), steps: [run("--fast"), run("--stamps")] }),
-	boot("stamps: a time zone", { env: { TZ: "Europe/Paris" }, files: { "exchange/x/BRIEF.md": "## 2099-03-29 02h30\n## 2099-10-25 02h30\n" }, steps: [run("--fast"), run("--stamps")], shows: [/TZ=Europe\/Paris/] }),
+	boot("stamps: a time zone", { env: { TZ: "Europe/Paris" }, files: { "exchange/x/BRIEF.md": "## 2099-03-29 02h30\n## 2099-10-25 02h30\n" }, steps: [hourAgo("exchange/x/BRIEF.md"), run("--fast"), run("--stamps")], shows: [/TZ=Europe\/Paris/] }),
 ]
 const DISK = [
 	boot("disk: exchange measured", { files: { "exchange/a/b.txt": "x".repeat(2_000_000) }, shows: [/disk\s+\d+ MB of 4000 \(exchange \d+\)/] }),
@@ -425,7 +428,7 @@ const CLOSES = [
 	closing("STATUS untouched since", { files: STATE({ lastClose: { at: "2099-01-01T00:00:00.000Z" } }), args: ["--close"], shows: [/not been touched/] }),
 	closing("rows neither fixed nor named", { args: ["--close"], shows: [/neither fixed nor named/, /--ack field="why this is acceptable"/] }),
 	closing("all named", { args: ["--close", ...ackAll()], shows: [/✓ CLOSED at [0-9a-f]{7}/] }),
-	closing("named three times", { steps: [run("--close", ...ackAll("again")), run("--close", ...ackAll("again")), run("--close", ...ackAll("again"))], shows: [/AMEND THE PROTOCOL/] }),
+	closing("named three times", { steps: [run("--close", ...ackAll("again")), write("STATUS.md", `${NEXT}one\n`), run("--close", ...ackAll("again")), write("STATUS.md", `${NEXT}two\n`), run("--close", ...ackAll("again"))], shows: [/AMEND THE PROTOCOL/] }),
 	closing("amended", { files: STATE({ ackCounts: { field: 3 }, ackCauses: { field: { "field-empty": { n: 3, why: "old" } } } }), args: ["--close", ...ackAll(), "--amended", "field=now measures less", "--amended", "gate=x"], shows: [/⟳ amended       field: now measures less/] }),
 	closing("amended by cause", { files: STATE({ ackCauses: { field: { "field-empty": { n: 3, why: "old" }, other: { n: 2, why: "b" } } } }), args: ["--close", ...ackAll(), "--amended", "field@other=n"], shows: [/⟳ amended       field@other/] }),
 	closing("amended a cause nobody raised", { files: STATE({ ackCauses: { field: { x: { n: 1, why: "y" } } } }), args: ["--close", ...ackAll(), "--amended", "field@nope=n"], shows: [/names a cause that was never acknowledged/, /@x "y"/] }),
@@ -435,7 +438,7 @@ const CLOSES = [
 	closing("names the letters and the claims", { field: { ...project("one"), ...inbox("one", "web", "m"), "field/one/.comm/claims/a.json": {} }, files: ex("p", "in", "2026-09-10-q.md"), say: { ...who({ web: { pids: [], pending: 1 } }), claim: [{ out: { claims: [claim("gpu", "gone", "left")] } }] }, args: ["--close", ...ackAll("seen"), "--ack", "channel:p=seen"], shows: [/✓ CLOSED/] }),
 	closing("drops letters no longer there", { files: STATE({ namedLetters: { "channel:p": { "x.md": { at: AT, why: "y" } } }, ...{} }), steps: [write("exchange/p/out/2026-09-11-a.md", ""), run("--close", ...ackAll())] }),
 	closing("accepts the gate's arms", { files: STATE({ arms: ["A1", "A2", "A9"] }), args: ["--close", ...ackAll()], shows: [/A9 is GONE/] }),
-	closing("a state that is a number", { files: { ".boot-state.json": "5" }, args: ["--close", ...ackAll()], shows: [/Cannot create property 'namedLetters' on number '5'/] }),
+	closing("a state that is a number", { files: { ".boot-state.json": "5" }, args: ["--close", ...ackAll()], shows: [/CLOSED/] }),
 	closing("a state that cannot be written", { files: { ".boot-state.json": { dir: true } }, git: null, args: ["--close", ...ackAll()], shows: [/could not be written/] }),
 	closing("--json", { args: ["--close", "--json"] }),
 	closing("--ack that is not one", { args: ["--close", "--ack", "noequals", "--ack", "=x", "--amended", "y", "--amended", "@z=1"] }),
@@ -518,7 +521,11 @@ export const tool = {
 	copies: () => ["boot.mjs", "watch.mjs"].map((f) => ({ file: f, path: join(selfCopy(), "bin", f), text: readFileSync(join(PKG, "bin", f), "utf8") })),
 	reads: () => false,
 	// what a run takes and an age of a few seconds, and the watchdog's own program (a `node -e` text there, ours here)
-	smooth: (t) => t.replace(/( in |after )\d+\.\ds/g, "$1<S>s").replace(/(?<![0-9])[0-9]s ago/g, "<now> ago"),
+	smooth: (t) => t.replace(/( in |after )\d+\.\ds/g, "$1<S>s").replace(/(?<![0-9])[0-9]s ago/g, "<now> ago").replace(/oldest \d+s\b/g, "oldest <N>s")
+		// the temporary file a state is written to carries the writer's pid
+		.replace(/(boot-state\.json\.tmp-)\d+/g, "$1<pid>")
+		// why a JSON text did not parse is each side's own words
+		.replace(/\(Expected property name or '\}' in JSON at position 1 \(line 1 column 2\)\)|\(it is not valid JSON at line 1 column 2\)/g, "(<not JSON>)"),
 	scenarios,
 	coverControl: "field: dormant and awake",
 	controls: [

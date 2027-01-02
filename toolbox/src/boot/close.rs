@@ -262,12 +262,9 @@ fn mutation<'a>(named: &'a Named, rows: &'a [&'a Row], open: &'a [usize], head: 
                     Some(p) => plus_one(p.at("n")),
                     None => Value::Num(1.0),
                 };
-                let why = prev.map_or_else(|| Some(Value::Str(why.clone())), |p| p.at("why").cloned());
                 let mut entry = Obj::new();
                 entry.put("n", n);
-                if let Some(why) = why {
-                    entry.put("why", why);
-                }
+                entry.put("why", Value::Str(why.clone())); // the latest words given, not the first
                 of_row.set(sig, Value::Obj(entry));
             }
             causes.set(r.label.clone(), Value::Obj(of_row));
