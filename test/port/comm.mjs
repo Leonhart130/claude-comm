@@ -274,7 +274,7 @@ const CONTROLS = [
 
 // ── a panic planted where a hook has read what it was called with; and the line of main.rs that holds it ──
 const PANIC = {
-	plant: { file: "src/comm.rs", find: "let p = Payload::read();", replace: 'let p = Payload::read();\n    if !argv.is_empty() { panic!("planted") }' },
+	plant: { file: "src/comm.rs", find: "let p = Payload::of(raw);", replace: 'let p = Payload::of(raw);\n    if !argv.is_empty() { panic!("planted") }' },
 	shield: { file: "src/main.rs", find: "std::panic::set_hook(Box::new(|_| std::process::exit(0)));" },
 }
 
