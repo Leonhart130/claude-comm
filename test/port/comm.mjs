@@ -308,7 +308,7 @@ SCENARIOS.push(
 	S("time, four parts: a date, and the warning", stampedAs("2025-01-01 01:02:03:004:", [/has not changed since your last message to 'app' \(2025-01-01 01:02:03:004:\)/])),
 	// the log cannot be appended to: the command is stopped there, the message already moved
 	S("dismiss stopped just after the move: what it had to say first is said", { files: { ".comm/inbox/app/a.json": { id: "a" }, ".comm/inbox/app/b.json": link("a.json"), ".comm/log.jsonl": FIFO },
-		shows: [/is a link: not followed/], steps: [{ args: ["dismiss", "--id", "a"], in: "app", wrap: 'exec timeout -s KILL 2 "$@"' }] }),
+		shows: [/is a link: not followed/], steps: [{ args: ["dismiss", "--id", "a"], in: "app", unproven: "killed", wrap: 'exec timeout -s KILL 2 "$@"' }] }),
 )
 
 // ── whose session record is opened (bin/who.mjs: the process's folder first, the record for a session of this project) ─
