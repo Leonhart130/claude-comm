@@ -3528,13 +3528,13 @@ function runProof(tool) {
 			}
 			// A LIVE SESSION REWRITES ITS OWN ENTRY (2026-09-19): atlas's leader was compacted mid-run and its hook
 			// re-recorded it, `source: compact`, pointing at its own real transcript - and this arm called it damage. The
-			// only transcripts this control handles are its fixtures'. So the world moving (#A20) is narrow: the pid still
-			// LIVES and its entry now names a REAL Claude transcript (~/.claude/projects/). Anything else stays damage -
+			// only transcripts this control handles are its fixtures'. A session may close after /clear or compaction.
+			// Allow its own transcript (~/.claude/projects/) even then. Anything else stays damage -
 			// this arm exists because a probe once rewrote a live entry to a SCRATCHPAD path, outside any fixture.
 			else if (realAfter.get(f).hash !== v.hash) {
 				const t = realAfter.get(f).transcript, pid = Number(String(f).replace(/\.json$/, ""))
 				const own = typeof t === "string" && !t.startsWith(tmp) && t.startsWith(join(homedir(), ".claude", "projects") + "/") &&
-					Number.isFinite(pid) && existsSync(`/proc/${pid}`)
+					Number.isFinite(pid)
 				;(own ? relived : changed).push(f)
 			}
 		}
@@ -3548,7 +3548,7 @@ function runProof(tool) {
 			(moved === 0 ? "no entry changed, vanished, or appeared carrying a fixture transcript"
 				: `THIS CONTROL MOVED IT - changed ${JSON.stringify(changed)}, vanished ${JSON.stringify(vanished)}, fixture transcripts ${JSON.stringify(leaked)}`) +
 			(foreign.length ? ` · ${foreign.length} session(s) started on this machine during the run (${foreign.join(", ")}) - the world moving, not this control` : "") +
-			(relived.length ? ` · ${relived.length} live session(s) re-recorded themselves during the run (${relived.join(", ")}) to their own transcripts - the world moving, not this control` : "") +
+			(relived.length ? ` · ${relived.length} session(s) re-recorded themselves during the run (${relived.join(", ")}) to their own transcripts - the world moving, not this control` : "") +
 			(departed.length ? ` · ${departed.length} session(s) ENDED during the run (${departed.join(", ")}) - their pids are gone, so this control did not remove them` : "")]
 	}
 
@@ -3595,7 +3595,7 @@ function runProof(tool) {
 		proofAt = result.at ?? startedAt
 		ran = result.ran
 		accumulated = result.seconds
-		if (!result.ok && !failed) failed++
+		if (!result.ok && !pendingOnly && !failed) failed++
 		if (result.ok && !failed) console.log(`✓ proof parts complete on ${first.head}`)
 	}
 
@@ -3611,7 +3611,7 @@ function runProof(tool) {
 	let recorded = null
 	if (!ONLY) {
 		try {
-			writeProveRed(SELF, { v: 1, at: proofAt, end: new Date().toISOString(), secs, verdict: failed ? "red" : "green", failed, ran, head: provenHead, release: provenRelease,
+			writeProveRed(SELF, { v: 1, at: proofAt, end: new Date().toISOString(), secs, verdict: pendingOnly ? "pending" : failed ? "red" : "green", failed, ran, head: provenHead, release: provenRelease,
 				detector: provenDetector, dirty: provenDirty })
 			recorded = true
 		} catch (e) { recorded = (e && e.code) || String(e) }
@@ -3624,7 +3624,7 @@ function runProof(tool) {
 	console.log(`  ${secs} s (${age(secs * 1000)}) - ${recorded === true ? `recorded in ${join(SELF, PROVE_RED_FILE)}, which the gate row prints`
 		: recorded === null ? "NOT recorded: a filtered run is not a control" : `✗ NOT RECORDED (${recorded}): the gate row goes on printing the previous one`}\n`)
 	if (history) console.log(history)
-	process.exit(failed || nothingRan || (recorded !== true && recorded !== null) ? 1 : 0)
+	process.exit(pendingOnly || failed || nothingRan || (recorded !== true && recorded !== null) ? 1 : 0)
 }
 
 /**
@@ -3656,6 +3656,7 @@ function stubSuite(real) {
 		'console.log("\\n✓ all adversarial checks passed")', ""].join("\n")
 }
 
+// Run the isolated receipt and verdict checks with node test/proof-parts.mjs.
 export function proofParts() {
 	// Optional checkpoints for a full boot negative control. Only the label's locked
 	// launcher supplies a directory. Integrity against interruption, not forgery.
@@ -3707,14 +3708,17 @@ export function proofParts() {
 		let control = "", complete = 0, seconds = 0, oldest = Infinity
 		// Receipts depend on all inputs. An unexplained failure follows the commit across launcher changes.
 		const prefix = "red-" + key.head + "-"
+		class RedWriteError extends Error {}
 		function remember(part, name, line) {
-			const data = { part, name, at: new Date().toISOString(), head: key.head, key, line }
-			const path = join(dir, prefix + randomUUID() + ".json"), tmp = path + ".tmp"
-			try {
-				writeFileSync(tmp, JSON.stringify({ data, check: digest(data) }) + "\n", { flag: "wx", mode: 0o600, flush: true })
-				renameSync(tmp, path)
-			} finally { rmSync(tmp, { force: true }) }
 			red.push(name)
+			const data = { part, name, at: new Date().toISOString(), head: key.head, key, line }
+			const path = join(dir, prefix + randomUUID() + ".json")
+			// Keep even an empty file after a cut write. past() requires an explanation for it.
+			try {
+				writeFileSync(path, JSON.stringify({ data, check: digest(data) }) + "\n", { flag: "wx", mode: 0o600, flush: true })
+			} catch (e) {
+				throw new RedWriteError(`${part} / ${name} could not be kept (${e.message}): ${line}`, { cause: e })
+			}
 			return path
 		}
 		function checkRegistry(part) {
@@ -3728,18 +3732,26 @@ export function proofParts() {
 		function past() {
 			let clear = true
 			const all = []
-			for (const f of readdirSync(dir).sort()) {
+			// A different release label must not hide this commit's reds. Only the current
+			// directory owns legacy names, which do not identify the commit by name.
+			const here = join(dir, "."), up = dirname(here), paths = readdirSync(here).map(f => [here, f])
+			for (const entry of readdirSync(up, { withFileTypes: true })) {
+				const sibling = join(up, entry.name)
+				if (!entry.name.startsWith(".parts-") || !entry.isDirectory() || sibling === here) continue
+				for (const f of readdirSync(sibling)) if (f.startsWith(prefix)) paths.push([sibling, f])
+			}
+			for (const [folder, f] of paths.sort()) {
 				// The previous format named a 64-digit key digest. Read its checked head if available.
 				const legacy = /^red-[0-9a-f]{64}-/.test(f)
 				if ((!f.startsWith(prefix) && !legacy) || !f.endsWith(".json")) continue
-				const path = join(dir, f), why = path + ".why"
+				const path = join(folder, f), why = path + ".why"
 				let description = "unreadable red " + path
 				try {
 					if (lstatSync(path).isFile()) {
 						const { data, check } = JSON.parse(readFileSync(path, "utf8"))
 						if (data && check === digest(data) && data.head && data.key?.head === data.head) {
 							if (data.head !== key.head && !f.startsWith(prefix)) continue
-							if (data.head === key.head) description = `${data.part} / ${data.name} at ${data.at}`
+							if (data.head === key.head) description = `${data.part} / ${data.name} at ${data.at}` + (folder === here ? "" : " in " + path)
 						}
 					}
 				} catch {} // Even a torn legacy file needs an explanation.
@@ -3782,6 +3794,7 @@ export function proofParts() {
 					let passed
 					try { passed = play(part, report, record) }
 					catch (e) {
+						if (e instanceof RedWriteError) throw e
 						const path = record("exception", e?.stack || String(e))
 						throw new Error(`proof parts: ${part}: ${e?.message || e} — explain in ${path}.why`, { cause: e })
 					}

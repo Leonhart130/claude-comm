@@ -322,15 +322,16 @@ function proveRedNote(root) {
 		if (processState(st) === "alive") run = ` · one RUNNING since ${st.at.slice(0, 16)}Z (pid ${st.pid})`
 		else { run = ` · one started ${st.at.slice(0, 16)}Z and NEVER FINISHED: crashed or killed`; causes.push("prove-red:unfinished") }
 	}
-	if (typeof rec.at !== "string" || !/^\d{4}-\d{2}-\d{2}T/.test(rec.at) || isNaN(Date.parse(rec.at)) || !Number.isFinite(rec.secs) || !["green", "red"].includes(rec.verdict) ||
+	if (typeof rec.at !== "string" || !/^\d{4}-\d{2}-\d{2}T/.test(rec.at) || isNaN(Date.parse(rec.at)) || !Number.isFinite(rec.secs) || !["green", "red", "pending"].includes(rec.verdict) ||
 		!(typeof rec.release === "string" || rec.release === null) || typeof rec.detector !== "string" || ![true, false, null].includes(rec.dirty)) {
 		// A first run in flight (or crashed) has a `started` and nothing else yet: that is not a corrupt record.
 		if (rec.at === undefined && run) return { level: WARN, text: `NO prove-red finished yet${run}`, causes: causes.length ? causes : ["prove-red:none"] }
 		return { level: WARN, text: `the prove-red record is unreadable (not its shape)${run}`, causes: ["prove-red:unreadable", ...causes] }
 	}
 	const day = rec.at.slice(0, 10)
-	let text = `prove-red ${day} (${age(Date.now() - Date.parse(rec.at))} ago): ${age(rec.secs * 1000)}, ${rec.verdict === "green" ? "green" : `RED (${rec.failed} row(s))`}`
-	if (rec.verdict !== "green") causes.push("prove-red:red")
+	const verdict = rec.verdict === "pending" ? "pending explanation" : rec.verdict === "green" ? "green" : `RED (${rec.failed} row(s))`
+	let text = `prove-red ${day} (${age(Date.now() - Date.parse(rec.at))} ago): ${age(rec.secs * 1000)}, ${verdict}`
+	if (rec.verdict !== "green") causes.push("prove-red:" + rec.verdict)
 	if (rec.dirty === true) { text += " on a DIRTY tree"; causes.push("prove-red:dirty") }
 	// CHECK-fix4 S1: `null` is a `git status` that gave no answer (its limit, or no git). It was printed as NOTHING, which reads as a clean tree: it is said, and warns.
 	else if (rec.dirty === null) { text += " on a tree whose state was NOT read (git status gave no answer)"; causes.push("prove-red:dirty-unknown") }
