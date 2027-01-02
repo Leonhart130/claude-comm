@@ -37,14 +37,21 @@ ev() { printf '{"timestamp":"%s","type":"event_msg","payload":{"type":"%s"%s}}\n
 turned() { ev $1 task_started $(($2 + 1)); ev $1 task_complete $2 "$3"; }   # a turn that ended $2 seconds ago
 file() { meta "$@"; turned $1 600; }
 # One process that holds the locks of several conversations, as a Codex window does: `hold <name> <ids held from now>`. It is a window of the project (IN: its folder).
+# As the real one it opens its reviewer beside each conversation it takes (`gtwin <id>`: a lock with no file, 0.3 s after); the word NOG among
+# the ids: not for those taken now. A lock file left unlocked is made anew, as Codex sweeps it (a new birth); the word OLD keeps it.
 hold() { n=$1; shift
 	if [ ! -e "$d/$n.ctl" ]; then : > "$d/$n.ctl"
 		cat > "$d/holder.pl" <<'P'
-use Fcntl ":flock"; my ($c, $dir) = @ARGV; my %h;
+use Fcntl ":flock"; my ($c, $dir) = @ARGV; my (%h, %g, $last);
+sub twin { "ffffffff" . substr($_[0], 8) }
+sub take { my ($f, $old) = ("$dir/$_[0].lock", $_[1]); if (!$old && open my $s, "+<", $f) { unlink $f if flock $s, LOCK_EX | LOCK_NB; close $s }
+	open my $x, ">>", $f or die; flock $x, LOCK_EX or die; $x }
 while (1) {
-	if (open my $f, "<", $c) { my $l = <$f> // ""; close $f; my %w = map { $_ => 1 } grep { $_ ne "." } split " ", $l;
-		for (keys %h) { delete $h{$_} unless $w{$_} }
-		for (keys %w) { next if $h{$_}; open my $x, ">>", "$dir/$_.lock" or die; flock $x, LOCK_EX or die; $h{$_} = $x }
+	if (open my $f, "<", $c) { my $l = <$f> // ""; close $f;
+		if ($l ne $last) { $last = $l; my %w = map { $_ => 1 } grep { $_ ne "." } split " ", $l; my ($nog, $old) = (delete $w{NOG}, delete $w{OLD});
+			for (keys %h) { next if $w{$_}; delete $h{$_}; unlink "$dir/$_.lock"; unlink "$dir/" . twin($_) . ".lock" if delete $g{$_} }
+			my @new = sort grep { !$h{$_} } keys %w; $h{$_} = take($_, $old) for @new;
+			if (@new && !$nog) { select undef, undef, undef, 0.3; $g{$_} = take(twin($_)) for @new } }
 		open my $a, ">", "$c.ack"; print $a $l; close $a }
 	select undef, undef, undef, 0.02 }
 P
@@ -58,7 +65,7 @@ mail() { echo brief > "$PJ/brief.md"; (cd "$PJ" && node .comm/bin/comm.mjs send 
 said() { while IFS= read -r l; do [ -z "$l" ] || printf '{"timestamp":"%s","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"%s"}]}}\n' "$(date -u +%FT%T.%3NZ)" "$(printf '%s' "$l" | sed 's/\\/\\\\/g; s/"/\\"/g; s/\t/ /g')"; done; }
 arrive() { said < "q/$1" >> "$(S $1)"; : > "q/$1"; }
 # Codex's shared server: one process of that name holds the locks of several windows
-serve() { SRV=app-server; hold "$@"; SRV=; }
+serve() { SRV=app-server; hold "$@" NOG; SRV=; }   # the rule is not for the shared server: its scenarios hold no reviewer
 # messages in the leader's inbox that hold these words; `sent <name>`: those that point at that file of the outbox
 inl() { cat "$PJ"/.comm/inbox/leader/*.json 2>/dev/null | grep -c -- "$1"; }
 sent() { inl "\"ref\": \"vers-claude/$1"; }
@@ -1076,9 +1083,74 @@ for a in owner chief-dead; do r=0; sh "$START" "$PJ" $a > o6 2>&1 || r=$?; r2=0;
 [ ! -e "$U/codex-bridge-proj-owner.service" ] && [ -f "$U/codex-bridge-proj-chief-dead.service" ] && grep -q -- '--dead ' "$U/codex-bridge-proj-chief-dead.service"; ok $? "N5: chief's own dead unit is left as it was"
 }
 
+# ── Codex's reviewer (the guardian): in every window on-request with auto_review, a lock with no file born just after a conversation's.
+gtwin() { echo "ffffffff$(echo "$1" | cut -c9-)"; }
+# its file after a first review, its head as the real one writes it. <the conversation it reviews>
+reviewed() { g=$(gtwin $1); printf '{"type":"session_meta","payload":{"id":"%s","cwd":"%s","source":{"subagent":{"other":"guardian"}},"thread_source":"guardian_review","originator":"codex-tui"}}\n' $g "$PJ" > "$(S $g)"; turned $g 5; }
+several() { grep -q 'several conversations' "$L"; }
+gd1() {
+new "guardian: a window at rest and its reviewer, which has no file"
+file $A; hold w1 $A; mail un; B; [ "$(nq $A)" = 1 ] && ! several; ok $? "given: the reviewer is no second conversation"
+arrive $A; B; grep -q '✓ pont-' "$L" && ! grep -q 'had left' "$L"; ok $? "seen, and not taken as a window that has left"
+}
+gd2() {
+new "guardian: a window with no turn yet and its reviewer"
+hold w1 $A; mail un; B; [ "$(box gpt)" = 1 ] && grep -q 'has had no turn yet' "$L" && ! several; ok $? "one conversation with no turn yet, not a window that moves"
+file $A; B; [ "$(nq $A)" = 1 ]; ok $? "its first turn: given"
+}
+gd3() {
+new "guardian: one each (/clear right after the window opened)"
+file $A; hold w1 $A; hold w1 $A $X NOG; mail un; B; [ "$(nq $A)" = 0 ] && [ "$(box gpt)" = 1 ] && several; ok $? "the new one, before its reviewer is there, is no second reviewer of the first: held"
+hold w1 $A; hold w1 $A $X; B; [ "$(nq $A)" = 0 ] && [ "$(box gpt)" = 1 ]; ok $? "the new one with its reviewer: held"
+hold w1; hold w1 $A NOG; hold w1 $A $X NOG; B; [ "$(nq $A)" = 1 ]; ok $? "control: no reviewer of the first's own: a lock born just after is taken for it (the header's LIMITS)"
+}
+gd4() {
+new "guardian: a reviewer that has its file by now"
+file $A; hold w1 $A; reviewed $A; hold w1 $A $X NOG; mail un; B; [ "$(nq $A)" = 0 ] && [ "$(box gpt)" = 1 ]; ok $? "it is still the one of that conversation: a lock born just after is held for a conversation"
+hold w1 $A; B; [ "$(nq $A)" = 1 ]; ok $? "control: alone again: given"
+hold w1 $(gtwin $A) NOG; hold w1 $(gtwin $A) $X NOG; mail deux; : > "$L"; B; grep -q 'has had no turn yet' "$L"; ok $? "a reviewer whose conversation is gone explains none: the lock born after it is the window's"
+}
+gd5() {
+new "guardian: a lock born long after, and one left by a kill"
+file $A; file $C; : > "$d/ch/thread-writer-locks/$C.lock"; hold w1 $A NOG; sleep 5.3; hold w1 $A $X NOG; mail un; B; [ "$(nq $A)" = 0 ] && [ "$(box gpt)" = 1 ] && several; ok $? "a reviewer that could not open, then /clear: born over 5 s after, held"
+hold w1; hold w1 $C OLD; B; [ "$(nq $C)" = 0 ] && [ "$(box gpt)" = 1 ]; ok $? "a conversation resumed on a lock left by a kill: its old birth explains no reviewer: held"
+hold w1; hold w1 $C; B; [ "$(nq $C)" = 1 ]; ok $? "control: that lock made anew: given"
+}
+gd6() {
+new "guardian: a sub-agent's reviewer"
+file $A; hold w1 $A; sleep 5.3; meta $C; sed -i 's/"source":"vscode"/"source":{"subagent":{"thread_spawn":{"depth":1}}}/' "$(S $C)"; turned $C 5; hold w1 $A $C; mail un; B; [ "$(nq $A)" = 1 ]; ok $? "born long after the window's own, it is the sub-agent's: given"
+arrive $A; B; hold w1 $A $X NOG; mail deux; B; [ "$(nq $A)" = 0 ] && [ "$(box gpt)" = 1 ]; ok $? "control: with no sub-agent, a lock born as late counts"
+}
+gd7() {
+newteam "guardian: never another process's"; conv $CH "$PJ/chief"; at wc "$PJ/chief" $CH NOG; at side "$PJ/chief" $B4 NOG
+post . chief UN; br chief; [ "$(nq $CH)" = 0 ] && [ "$(box chief)" = 1 ]; ok $? "a second window with no turn, born just after: two windows, held"
+shut side; br chief; [ "$(nq $CH)" = 1 ]; ok $? "control: that window closed: given"
+}
+gd8() {
+new "guardian: the rule is not for the shared server"
+file $A; win; serve srv $A; serve srv $A $X; mail un; B; [ "$(nq $A)" = 0 ] && [ "$(box gpt)" = 1 ]; ok $? "a lock with no file born just after counts there, as before: held"
+serve srv $A; B; [ "$(nq $A)" = 1 ]; ok $? "control: gone: given"
+}
+gd9() {
+new "guardian: a birth time that cannot be read"
+printf 'const fs = require("fs"), real = fs.statSync\nfs.statSync = (f, ...a) => { const s = real(f, ...a); if (String(f).endsWith(".lock")) s.birthtimeMs = 0; return s }\nrequire("module").syncBuiltinESMExports()\n' > pre.cjs
+file $A; hold w1 $A; mail un; NODE_OPTIONS="--require $d/pre.cjs" B; [ "$(nq $A)" = 0 ] && [ "$(box gpt)" = 1 ] && several; ok $? "birth 0: it counts, held"
+B; [ "$(nq $A)" = 1 ]; ok $? "control: read: given"
+}
+gd10() {
+new "guardian: a lock born before"
+file $A; hold w1 $X NOG; hold w1 $X $A NOG; mail un; B; [ "$(nq $A)" = 0 ] && [ "$(box gpt)" = 1 ]; ok $? "born before the conversation, it is not its reviewer: held"
+hold w1 $A; B; [ "$(nq $A)" = 1 ]; ok $? "control: gone: given"
+}
+gd11() {
+new "guardian: a side chat (as before: its own lock counts)"
+file $A; hold w1 $A; meta $C; sed -i 's/"source":"vscode"/"source":"cli","thread_source":"tui_side_chat"/' "$(S $C)"; turned $C 5; hold w1 $A $C; mail un; B; [ "$(nq $A)" = 0 ] && [ "$(nq $C)" = 0 ] && [ "$(box gpt)" = 1 ]; ok $? "held while it is open"
+hold w1 $A; B; [ "$(nq $A)" = 1 ]; ok $? "closed: given"
+}
+
 if [ -n "$1" ]; then "$1"; exit $f; fi
 export BRIDGE START V3 V4 V42 BRIDGE_T="$T"; me=$H/$(basename -- "$0")
-all='s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 k1 k4 k4b k5 k6 k8 k9 k10 k12 k13 k13b k15 k18 k19 k20 k21 g1 g1b g2 g2b g3 g3b g3c e1 e2 r1 i1 i2 i3 i4 i5 v3 kin kring kwin kstate kcount kpiece kslow kpause s14b q1 q2 q4 q5 d1 d2 d3 d4 kname krec g3d onewin ownproc again resend noturn noturn2 nobox quote quote2 aA aB aC aD aG twoours sub sub2 symlinked names unread t1 t2 t3 t4 t4b t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 opening opening2 twoforeign ownerfold ourlock box000 v4 v42 pause pause2 said_paths many found lost longturn twin twin2 outside short morning visitor inner desktop nobridge named_in_it born units bounds own stays deaf oneplace uncounted twice powercut equal stops both again2 shared'
+all='s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 k1 k4 k4b k5 k6 k8 k9 k10 k12 k13 k13b k15 k18 k19 k20 k21 g1 g1b g2 g2b g3 g3b g3c e1 e2 r1 i1 i2 i3 i4 i5 v3 kin kring kwin kstate kcount kpiece kslow kpause s14b q1 q2 q4 q5 d1 d2 d3 d4 kname krec g3d onewin ownproc again resend noturn noturn2 nobox quote quote2 aA aB aC aD aG twoours sub sub2 symlinked names unread t1 t2 t3 t4 t4b t5 t6 t7 t8 t9 t10 t11 t12 t13 t14 t15 opening opening2 twoforeign ownerfold ourlock box000 v4 v42 pause pause2 said_paths many found lost longturn twin twin2 outside short morning visitor inner desktop nobridge named_in_it born units bounds own stays deaf oneplace uncounted twice powercut equal stops both again2 shared gd1 gd2 gd3 gd4 gd5 gd6 gd7 gd8 gd9 gd10 gd11'
 printf '%s\n' $all | xargs -P 4 -I@ sh -c 'timeout -k 5 300 sh "$1" @ > "$2/@.out" 2>&1; r=$?; [ $r != 124 ] || echo "  FAIL scenario @ not ended after 300 s" >> "$2/@.out"; echo $r > "$2/@.exit"' sh "$me" "$T"
 for s in $all; do cat "$T/$s.out"; [ "$(cat "$T/$s.exit")" = 0 ] || f=1; done
 k=$(cat "$T"/*.out | grep -c '^  SKIP'); echo; [ $f = 0 ] && echo "ALL OK$([ "$k" = 0 ] || echo " ($k SKIPPED)")" || echo "SOME FAILED"; exit $f

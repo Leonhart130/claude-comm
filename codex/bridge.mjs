@@ -13,7 +13,7 @@
  *                 which is sent by the bus under its name (`--answer folder`): to the leader, or to the `to: <agent>` of its first line.
  *   A LEADER that runs on codex has no outbox and rings nobody; an agent's mail never falls back on a window of the root.
  * WHICH CONVERSATION (after a /clear a bell to the OLD one runs a turn no window shows): the one writer's lock a window's PROCESS
- *   holds, sub-agents' apart. Two or more: it is moving (/clear, /cd, /new, /resume), nothing is given until one is left. One with no file
+ *   holds, sub-agents' apart, and the reviewer Codex opens beside each one (`guardians`). Two or more: it is moving (/clear, /cd, /new, /resume), nothing is given until one is left. One with no file
  *   yet: no turn yet, the mail waits; after 10 min somebody is told. Windows of the agent's folder first, else (a leader that is a Claude
  *   only) of the leader's, the last written. In a team on codex, a window that DECLARES the agent (CLAUDE_COMM_AGENT, as ours are opened)
  *   goes first, and two that stand equal are not chosen between: the letter is held, and it is told. A window open and no conversation of ours held at all: after 10 min, told once a day.
@@ -69,6 +69,9 @@
  *   Two projects of one folder name cannot both have services (start.sh refuses the second).
  *   Killed after the send by the bus, before the state is written: the recipient has the file twice.
  *   A lock needs no right to write: a process of Codex's can hold an old conversation's, and the letter goes there.
+ *   A /clear (/new) within 5 s of a conversation's lock, while Codex's reviewer for it is not there (it could not open): the new conversation
+ *   is taken for that reviewer, and a letter can go to the one that was left. A lock file left by a kill and used again keeps its old birth:
+ *   its reviewer counts, and the mail waits until that window's first reviewed command or its closing.
  *   20 000 files that are not carried: about 1 s a look, one notice, a state of 1.3 MB.
  *   By reading: a process named `claude` that says it is the leader, started by Codex, can draw a second bell to Codex's own window.
  *   An outbox removed is made again; one that cannot be made or read is told. One bridge an agent: start it through `flock -n` (start.sh).
@@ -402,8 +405,25 @@ const lockKey = (s) => `${(s.dev >>> 8) & 0xfff}:${(s.dev & 0xff) | ((s.dev >>> 
 function heldLocks() {
 	const locked = locksNow()
 	const d = join(HOME, "thread-writer-locks"), held = []
-	for (const n of list(d)) if (/^[0-9a-f-]{36}\.lock$/.test(n)) try { const pid = locked.get(lockKey(statSync(join(d, n)))); if (pid !== undefined) held.push({ id: n.slice(0, 36), pid }) } catch {}
+	for (const n of list(d)) if (/^[0-9a-f-]{36}\.lock$/.test(n)) try { const s = statSync(join(d, n)), pid = locked.get(lockKey(s)); if (pid !== undefined) held.push({ id: n.slice(0, 36), pid, born: s.birthtimeMs }) } catch {}
 	return held
+}
+/** Codex's reviewer, the guardian, is opened beside every conversation as soon as it is ready, in a window on-request with auto_review, as
+ *  all of ours are: a conversation of its own, with a writer's lock at once and a file only at its first review (0.180.0, guardian-v2
+ *  `on_thread_ready`). Until then it is a lock with no file that no window shows. It is known by the BIRTH of its lock file: just after that
+ *  of the conversation it reviews, in the same process. It explains that one only (one each), and a guardian explains none.
+ *  GUARDIAN_MS: born 0.22 and 0.39 s after on two real windows; 5 s holds on a loaded machine. Born later or before, of another process, or
+ *  with no birth time to read (0): the lock counts like any other, and the mail is held.
+ *  `locks`: { pid, born, none: it has no file, head }. Returns the guardians among them. */
+const GUARDIAN_MS = 5000
+function guardians(locks) {
+	const out = new Set(), had = new Set()
+	for (const g of [...locks].sort((a, b) => a.born - b.born)) {
+		if (!g.born || !(g.none || g.head?.guardian)) continue
+		const of = locks.filter((c) => c !== g && c.pid === g.pid && c.born && !c.head?.guardian && !out.has(c) && !had.has(c) && c.born <= g.born && g.born - c.born <= GUARDIAN_MS).sort((a, b) => b.born - a.born)[0]
+		if (of) { had.add(of); out.add(g) }
+	}
+	return out
 }
 function firstLine(f) {
 	const fd = openSync(f, "r")
@@ -418,7 +438,7 @@ const heads = new Map()
 function headOf(f) {
 	if (!heads.has(f)) try {
 		const p = firstLine(f).payload || {}, sub = typeof p.source === "object"
-		heads.set(f, { sub, cwd: p.cwd, rank: !sub && inside(p.cwd) && p.originator === "codex-tui" ? rankOf(p.cwd) : 0 })
+		heads.set(f, { sub, guardian: p.source?.subagent?.other === "guardian", cwd: p.cwd, rank: !sub && inside(p.cwd) && p.originator === "codex-tui" ? rankOf(p.cwd) : 0 })
 	} catch { return null }   // half written: looked at again
 	return heads.get(f)
 }
@@ -435,12 +455,14 @@ function walk(d, deep, see) {
 const served = (p) => { try { return readFileSync(`/proc/${p}/cmdline`, "utf8").split("\0").includes("app-server") } catch { return false } }
 /** The same folder, or one of the same agent (the deepest folder's rule). */
 const sameOwner = (d, x) => d === x || (ownerOf(x) !== undefined && ownerOf(d) === ownerOf(x))
-/** A window is a PROCESS that holds writer's locks, sub-agents' left out. One: that conversation is the one it shows. More: it is moving
+/** A window is a PROCESS that holds writer's locks, sub-agents' and its reviewers' left out. One: that conversation is the one it shows. More: it is moving
  *  and nothing says which. `there`: what can be given to, among the windows of the best rank, the last written first. */
 function look() {
 	const locks = heldLocks(), held = new Set(locks.map((l) => l.id)), files = new Map(), windows = new Map()
 	if (locks.length) walk(join(HOME, "sessions"), 0, (f, id) => { if (held.has(id)) files.set(id, [...(files.get(id) || []), { id, f, m: statSync(f).mtimeMs }].sort((a, b) => b.m - a.m)) })
-	const seen = locks.map((l) => { const file = files.get(l.id)?.[0]; return { ...l, file, head: file && headOf(file.f) } }).filter((l) => !l.head?.sub)
+	const each = locks.map((l) => { const file = files.get(l.id)?.[0]; return { ...l, file, none: !file, head: file && headOf(file.f) } })
+	const reviewers = guardians(each.filter((l) => !served(l.pid)))   // never in the shared server: there a lock with no file counts
+	const seen = each.filter((l) => !l.head?.sub && !reviewers.has(l))
 	let cwds   // where the live windows stand: read once, and only where the shared server holds a lock
 	const standing = (is) => (cwds ??= list("/proc").filter((p) => /^\d+$/.test(p) && !locks.some((l) => l.pid === Number(p))).map(windowCwd).filter((d) => d !== null)).filter(is).length
 	for (const { id, pid, file, head } of seen) {
