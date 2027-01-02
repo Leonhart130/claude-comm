@@ -1058,6 +1058,7 @@ cp.spawnSync = (file, args, opts) => args?.[1] !== "whoami" ? spawn(file, args, 
 	: process.env.PROVE_RED_WHO === "exit2" ? { status: 2, stdout: "", stderr: "" }
 	: process.env.PROVE_RED_WHO === "broken" ? { status: 1, stdout: "", stderr: "SyntaxError: broken bus" }
 	: process.env.PROVE_RED_WHO === "optout" ? { status: 0, stdout: "reader41" }
+	: process.env.PROVE_RED_WHO === "killed" ? { status: null, signal: "SIGKILL" }
 	: process.env.PROVE_RED_WHO === "timeout" ? { status: null, error: { code: "ETIMEDOUT" }, signal: "SIGTERM" }
 	: process.env.CLAUDE_COMM_AGENT ? { status: 1, error: new Error("EPERM"), stdout: "" }
 	: { status: 0, stdout: "  " }
@@ -1068,7 +1069,7 @@ syncBuiltinESMExports()
 				if (hook) args.push("--hook")
 				if (host) args.unshift(join(home, host), "-c", 'unset CLAUDE_COMM_AGENT; "$@"; exit $?', "parent")
 				if (hook) args.unshift(join(home, "claude"), "-c", '"$@"; exit $?', "outer")
-				const r = spawnSync(args[0], args.slice(1), { cwd: pkg, encoding: "utf8", timeout: 40000,
+				const r = spawnSync(args[0], args.slice(1), { cwd: lose === "killed" ? join(pkg, "test") : pkg, encoding: "utf8", timeout: 40000,
 					input: hook ? JSON.stringify({ source: "startup", transcript_path: join(home, "hook.jsonl") }) : "",
 					env: { ...process.env, CLAUDE_COMM_RUNTIME: rt, CLAUDE_COMM_AGENT: name, PROVE_RED_WHO: String(lose) } })
 				try {
@@ -1130,14 +1131,17 @@ syncBuiltinESMExports()
 			const recorded = recordedPid && JSON.parse(readFileSync(join(rt, "claude-comm", "sessions", recordedPid + ".json"), "utf8")).agent
 			const exit2 = launch("codex", "reader41", false, "exit2")("session")
 			const broken = launch(null, "reader41", false, "broken")("session")
-			const off = launch(null, "none", false, "optout")("session")
-			const unknown = [lostHook("session"), exit2, broken, ...["reader41", ""].map(n => launch(null, n, false, true)("session"))]
-			check(4, denied(no) && denied(visible) && off.level === OK && /deliberately OFF/.test(off.text) &&
+			const off = [null, "claude"].map(host => launch(host, "none", false, "optout")("session"))
+			const killed = launch("claude", "reader41", false, "killed")("session")
+			const unknown = [lostHook("session"), exit2, broken, killed, ...["reader41", ""].map(n => launch(null, n, false, true)("session"))]
+			check(4, denied(no) && denied(visible) && off.every(r => r.level === OK && /deliberately OFF/.test(r.text)) && /\/proc\/\d+/.test(off[1].text) &&
+				/killed by SIGKILL/.test(killed.text) && killed.text.includes(join(pkg, "bin", "comm.mjs")) &&
+				killed.text.includes("whoami --agent-root") && killed.text.includes(join(pkg, "test")) &&
 				recorded === "unnamed" && lostHook("registry").level === OK && /declared "bogus".*timed out/.test(lostHook("session").text) &&
 				/declared "reader41".*exit 2/.test(exit2.text) && /exit 1/.test(broken.text) &&
 				unknown.every(r => r.level === WARN && /bus could not be asked here.*unnamed.*whoami/.test(r.text) &&
 					!/REFUSED|off the bus|honoured|by directory/i.test(r.text)),
-				`registry agent=${recorded} / ` + [no("session"), visible("session"), off, ...unknown].map(r => r.text).join(" / "))
+				`registry agent=${recorded} / ` + [no("session"), visible("session"), ...off, ...unknown].map(r => r.text).join(" / "))
 			mkdirSync(dirname(lock), { recursive: true })
 			writeFileSync(lock, "{bad")
 			const both = () => [launch("codex"), launch(null)]
@@ -1607,6 +1611,30 @@ syncBuiltinESMExports()
 			`corrupt -> ${LV[corrupt.level]}; stopped reviewer, stamped idle -> ${LV[idleStamped.level]} ${JSON.stringify(idleStamped.causes || [])} (told idle is not told "waits for a relaunch"); ` +
 			`an inbox on NO roster, sender told -> ${LV[ghost.level]} ${JSON.stringify(ghost.causes || [])}; reviewer RUNNING -> ${LV[inFlight.level]}; ` +
 			`the bus not answering -> ${LV[unasked.level]} ${JSON.stringify(unasked.causes || [])}`)
+	}
+	// Shorten only the history scan in the fixture's boot. A normal failure can
+	// mention ETIMEDOUT on stderr without hitting the deadline.
+	{
+		const boot = join(pkg, "bin", "boot.mjs"), scanner = join(pkg, "bin", "leak-check.mjs")
+		const src = readFileSync(boot, "utf8"), saved = readFileSync(scanner)
+		const scan = (body) => {
+			writeFileSync(scanner, 'if (process.argv[2] === "--all-cached") { ' + body + ' }\n')
+			const r = spawnSync(process.execPath, [boot, "--json", "--fast", "--root", pkg, "--field", tmp], { encoding: "utf8" })
+			return rowOf(JSON.parse(r.stdout), "leak")
+		}
+		let slow, failed
+		try {
+			writeFileSync(boot, src.replace(/(\[lc, "--all-cached"\].*?timeout: )30000/, (_, prefix) => prefix + "1500"))
+			slow = scan("setTimeout(() => {}, 4000)")
+			failed = scan('console.error("ETIMEDOUT in fixture"); process.exitCode = 7')
+		} finally {
+			writeFileSync(boot, src)
+			writeFileSync(scanner, saved)
+		}
+		assert("leak: only a scan timeout gives the one-off history command",
+			[slow, failed].every(r => r.level === WARN && r.causes?.includes("failed")) &&
+			slow.text === "nothing was checked - 30s timeout (full history can take longer). Run once without this limit: node bin/leak-check.mjs --all-cached" &&
+			failed.text === "the scan FAILED (exit 7) - nothing was checked: ETIMEDOUT in fixture", JSON.stringify([slow, failed]))
 	}
 	// THE LEAK ROW (`FINDINGS.md#leak-check`). A synthetic word through CLAUDE_COMM_PRIVATE_WORDS - the real list never
 	// enters a fixture. Hooks installed for the arm and REMOVED after it, so no later arm's commit runs them. One variable
@@ -2516,6 +2544,30 @@ syncBuiltinESMExports()
 	{
 		run(false)   // re-record a green on the restored tree
 		const quiet = level(run(true), "gate")
+		// A matching fingerprint alone cannot date a green. Pair each receipt with the same
+		// delivery timestamp in the fixture's log. Restore both before the next fingerprint.
+		{
+			const state = join(pkg, ".boot-state.json"), log = join(proj, ".comm", "log.jsonl")
+			const old = readFileSync(state), mail = existsSync(log) ? readFileSync(log) : null
+			const seen = []
+			try {
+				for (const at of [undefined, "", "not a date", new Date().toISOString()]) {
+					writeFileSync(state, JSON.stringify({ ...JSON.parse(old), at }))
+					writeFileSync(log, JSON.stringify({ delivered: at }) + "\n")
+					const res = run(true), g = rowOf(res, "gate"), f = rowOf(res, "field:proj")
+					seen.push([g.level, g.text, f.text.match(/last delivery (?:date unknown|\S+ ago)/)?.[0]])
+				}
+			} finally {
+				writeFileSync(state, old)
+				if (mail === null) rmSync(log, { force: true })
+				else writeFileSync(log, mail)
+			}
+			assert("gate: a green with no readable date warns even on the same bytes",
+				seen.every(([level, text], i) => i === 3 ? level === UNKNOWN && /last green \d+[smhd] ago on these bytes$/.test(text)
+					: level === WARN && text.endsWith("last green date unknown on these bytes")), JSON.stringify(seen))
+			assert("field: a logged delivery can have an unknown date",
+				seen.every(([, , text], i) => i === 3 ? /^last delivery \d+[smhd] ago$/.test(text) : text === "last delivery date unknown"), JSON.stringify(seen))
+		}
 		const [breakTool, fixTool] = swap(join(pkg, "bin", "claim.mjs"), (t) => `${t}\n// one byte the gate runs\n`)
 		breakTool()
 		const moved = level(run(true), "gate")
@@ -2979,7 +3031,8 @@ syncBuiltinESMExports()
 				// mechanism, and it cost a 13-minute run to see.
 				touchStatus()
 				const bare = closeRun2([...ackWith("cause A: work in flight"), "--amended", "tree=guessing"])
-				const refused = /carries \d+ acknowledged causes and --amended named none/.test(bare.stdout || "")
+				const refused = bare.status === 1 && /✗ NOT CLOSED.*carries \d+ acknowledged causes and --amended named none/.test(bare.stdout || "") &&
+					!/✓ CLOSED|⟳ amended/.test(bare.stdout)
 				// ...and it must change NOTHING: a refusal that half-wrote would be worse than
 				// the defect, since the operator would believe nothing happened.
 				const untouched = JSON.stringify((stateOf().ackCauses || {}).tree || {}) === JSON.stringify(both)
@@ -2990,7 +3043,8 @@ syncBuiltinESMExports()
 				const after = (stateOf().ackCauses || {}).tree || {}
 				const aGone = !after[sigA], bStands = !!after[sigB]
 				assert("close: an amendment discharges ONE cause, not the whole row",
-					separate && aGone && bStands && refused && untouched && (amended.status === 0),
+					separate && aGone && bStands && refused && untouched && amended.status === 0 &&
+					/⟳ amended/.test(amended.stdout) && /✓ CLOSED/.test(amended.stdout),
 					`two causes on one row (${sigA}, ${sigB}) -> A=${sigA && both[sigA] && both[sigA].n}x B=${sigB && both[sigB] && both[sigB].n}x kept apart=${separate}; ` +
 					`a bare --amended while BOTH stand -> REFUSED=${refused}, state untouched=${untouched}; ` +
 					`--amended tree@${sigA} -> A cleared=${aGone}, **B still standing=${bStands}** (this is the one ` +

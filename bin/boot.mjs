@@ -525,6 +525,8 @@ const age = (ms) => {
 	if (s < 172800) return `${Math.round(s / 3600)}h`
 	return `${Math.round(s / 86400)}d`
 }
+const dateMs = (value) => typeof value === "string" ? Date.parse(value) : NaN
+const ago = (at) => Number.isFinite(at) ? `${age(Date.now() - at)} ago` : "date unknown"
 /**
  * THE WATCH (bin/watch.mjs, the night watch's part 2). boot is read by THIS repo's leader only, who can start a watch in its own session and in nobody else's: so THIS tree's `watch` row may warn,
  * and a `field:` row gets one mention, always `◦`, with no level and no cause. A tree whose `.comm/config.json` has no "watch" gets not a word. The rule "is a watch alive" is `watchAlive` in
@@ -782,7 +784,11 @@ const hiddenCodex = codexLeader && !windowPid && !has("--hook")
 	// was being written into both instruments as fact. The bus is asked first now; a
 	// declared name still wins, but it wins through the checks instead of around them.
 	const deliberate = declared === "none"
-	const { agent, problem } = deliberate ? {} : askBus(session, codexPid && env ? declared : undefined)
+	let windowFolder
+	if (session && !deliberate) {
+		try { windowFolder = readlinkSync(`/proc/${session}/cwd`) } catch {}
+	}
+	const { agent, problem } = deliberate ? {} : askBus(windowFolder || ROOT, codexPid && env ? declared : undefined)
 	const unasked = !!problem
 	sessionAgent = agent || "unnamed"
 	const kitty = (env && env.get("KITTY_LISTEN_ON") || "").match(/kitty-(\d+)/)
@@ -823,9 +829,10 @@ const hiddenCodex = codexLeader && !windowPid && !has("--hook")
 	// `none` is not a typo: `comm who` prints it as the documented way to take a session OFF
 	// the bus deliberately, so it is the one refusal that is not a fault.
 	const refused = !unasked && declared && !onBus
+	const quote = path => "'" + path.replaceAll("'", "'\\''") + "'"
 	const how = unasked
 		? (declared ? `declared "${declared}" - ` : "") +
-			`the bus could not be asked here (${problem}) - identity unknown, recording as unnamed. Check the window folder and retry node bin/comm.mjs whoami there`
+			`the bus could not be asked here (${problem}) - identity unknown, recording as unnamed. From the window folder retry node ${quote(join(ROOT, "bin", "comm.mjs"))} whoami --agent-root ${windowFolder ? quote(windowFolder) : '"$PWD"'}`
 		: declared
 		? (onBus && sessionAgent === declared ? `declared "${declared}" - honoured by the bus`
 			: onBus ? `declared "${declared}" but the bus resolved "${sessionAgent}" - the record follows the bus`
@@ -862,15 +869,13 @@ const hiddenCodex = codexLeader && !windowPid && !has("--hook")
  * A negative reply ({}) is distinct from a failed query ({ problem }).
  * In a sandbox spawnSync can report both status 0 and EPERM, with no output.
  */
-function askBus(sessionPidForCwd, declared) {
+function askBus(cwd, declared) {
 	const failure = e => {
 		const code = e?.code || (/^E[A-Z]+$/.test(e?.message) && e.message) || e?.name || "unknown error"
 		return { problem: code === "ETIMEDOUT" ? "timed out after 5 s"
 			: code === "ENOENT" ? "window folder or executable missing (ENOENT)" : `whoami failed (${code})` }
 	}
 	try {
-		let cwd = ROOT
-		try { cwd = readlinkSync(`/proc/${sessionPidForCwd}/cwd`) } catch {}
 		const r = spawnSync(process.execPath, [join(ROOT, "bin", "comm.mjs"), "whoami", "--agent-root", cwd],
 			{ cwd, encoding: "utf8", timeout: 5000, ...(declared === undefined ? {} : { env: { ...process.env, CLAUDE_COMM_AGENT: declared } }) })
 		if (r.error) return failure(r.error)
@@ -1132,7 +1137,8 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		// no longer exists, or one holding the word only in a comment all read "in place" to a substring test.
 		const hc = spawnSync(process.execPath, [lc, "--hooks-check"], { cwd: ROOT, encoding: "utf8", timeout: 5000 })
 		const hooksBad = hc.status !== 0 ? ((hc.stderr || "").replace(/^✗ leak-check: /, "").split("\n")[0] || `--hooks-check exit ${hc.status}`) : ""
-		if (r.status === 3 || r.status === 4) row("leak", WARN, `NOT ARMED - ${(r.stderr || "").split("\n")[0].replace(/^✗ leak-check NOT ARMED: /, "")}`, ["unarmed"])
+		if (r.error?.code === "ETIMEDOUT") row("leak", WARN, "nothing was checked - 30s timeout (full history can take longer). Run once without this limit: node bin/leak-check.mjs --all-cached", ["failed"])
+		else if (r.status === 3 || r.status === 4) row("leak", WARN, `NOT ARMED - ${(r.stderr || "").split("\n")[0].replace(/^✗ leak-check NOT ARMED: /, "")}`, ["unarmed"])
 		// A hit AND unread files says both (CHECK-fix1 N4): the scanner's "and K file(s) were NOT read" line. `--all-cached` is what lists a word that is only in the TREE.
 		else if (r.status === 1) { const un = /and (\d+) (?:tracked|staged) file\(s\) were NOT read \(([^)]*)\)/.exec(r.stderr || ""); row("leak", WARN, `${n} private word(s) in the tracked tree or the history on HEAD - NOT publishable: node bin/leak-check.mjs --all-cached lists them (never the words)` +
 			(un ? `; and ${un[1]} tracked file(s) were NOT read (${un[2]}), so that list may be incomplete` : ""), ["found"]) }
@@ -1156,7 +1162,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		const dirty = (statusOut || "").split("\n").filter(Boolean).length
 		const aheadRaw = git("rev-list", "--count", "@{u}..HEAD")
 		const ahead = aheadRaw === null ? -1 : Number(aheadRaw)
-		const bits = [`${h} ${age(Date.now() - Number(ct) * 1000)} ago`, statusOut === null ? "uncommitted count NOT known (git status gave no answer)" : dirty ? `${dirty} uncommitted` : "clean"]
+		const bits = [`${h} ${ago(ct ? Number(ct) * 1000 : NaN)}`, statusOut === null ? "uncommitted count NOT known (git status gave no answer)" : dirty ? `${dirty} uncommitted` : "clean"]
 		if (ahead > 0) bits.push(`${ahead} unpushed`)
 		else if (ahead < 0) bits.push("no upstream")
 		row("tree", dirty || ahead !== 0 || statusOut === null ? WARN : OK, `${bits.join(" - ")} - "${rest.join(" ").slice(0, 44)}"`,
@@ -1666,7 +1672,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 		let last = null
 		try {
 			const lines = readDoc(join(p, ".comm", "log.jsonl"), "utf8").trim().split("\n")
-			last = JSON.parse(lines[lines.length - 1]).delivered || null
+			last = dateMs(JSON.parse(lines[lines.length - 1]).delivered)
 		} catch {}
 		// WHAT THIS PROJECT'S AGENTS ARE HOLDING. The port collision (`FINDINGS.md#claim-file`)
 		// happened between two agents in ONE tree, and the peer's own written port registry
@@ -1811,7 +1817,7 @@ if (existsSync(join(ROOT, ".comm", "bin"))) {
 				: `${pending} pending (oldest ${age(Date.now() - oldest)}) - the bus could not be asked who is running`,
 			...(inboxBad.length ? [`⚠ ${inboxBad.length} inbox${inboxBad.length > 1 ? "es" : ""} could not be read (${inboxBad.slice(0, 3).map((x) => `${x.name}: ${x.code}`).join(", ")}${inboxBad.length > 3 ? `, and ${inboxBad.length - 3} more` : ""}) - mail waiting there is NOT counted above`] : []),
 			...(whoSilent ? [`⚠ \`comm who\` ${whoWhy} - which agents are running, and whether two share an inbox, is NOT known`] : []),
-			last ? `last delivery ${age(Date.now() - Date.parse(last))} ago` : "no delivery logged",
+			last === null ? "no delivery logged" : `last delivery ${ago(last)}`,
 			// Held is information; a holder that is GONE is a crash somebody should see, and
 			// it is the state a naive claim tool turns into a lock nobody can clear.
 			...(shared.length ? [`⚠ ONE INBOX, TWO SESSIONS: ${shared.join(", ")} - mail goes to whichever ends a turn first, the others never see it, and the sender is told it was delivered`] : []),
@@ -2374,14 +2380,15 @@ try {
 		// PAST; the row is read as a verdict about NOW, and the header's own rule 3 forbids
 		// inferring one from the other. UNKNOWN is the honest ceiling for a gate not run.
 		const same = prev && prev.print === print
-		const fresh = prev && Date.now() - Date.parse(prev.at) < 864e5
+		const greenAt = dateMs(prev?.at)
+		const fresh = Number.isFinite(greenAt) && Date.now() - greenAt < 864e5
 		// A fingerprint taken over inputs this process could not read does not get to say
 		// "these bytes". It says which ones it could not see, and it drops to WARN: the
 		// comparison it just made is against a print computed the same blind way, so `same`
 		// is true and means nothing.
 		row("gate", fpBlind.length || !prev || !same || !fresh ? WARN : UNKNOWN,
 			!prev ? "never recorded green - run `node bin/boot.mjs` before touching the bus"
-				: `NOT RUN (--fast) - last green ${age(Date.now() - Date.parse(prev.at))} ago` +
+				: `NOT RUN (--fast) - last green ${ago(greenAt)}` +
 				  (fpBlind.length ? ` - THE FINGERPRINT IS BLIND to ${fpBlind.join(", ")}, so "these bytes" names less than it sounds like`
 					: same ? " on these bytes" : " on DIFFERENT bytes"))
 	} else {
@@ -2707,7 +2714,7 @@ if (CLOSE) {
 			lines.push(`  ✗ NOT CLOSED - ${updateStateWhy || ".boot-state.json could not be written."}`)
 			lines.push("    The acknowledgements and the close timestamp did not land, so the next boot would")
 			lines.push("    inherit no record of this close at all. Fix the file, then close again.")
-		} else {
+		} else if (!closeFailed) {
 		for (const [label, { why, sig }] of AMENDED)
 			lines.push(`  ⟳ amended       ${label}${sig ? "@" + sig : ""}: ${why} - THAT CAUSE's count is cleared, ` +
 				`any other cause on the row still stands, and the amendment is recorded`)
