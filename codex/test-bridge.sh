@@ -305,7 +305,7 @@ turned $C 5; hold w1 $C; B; [ "$(nq $C)" = 1 ] && [ "$(nq $A)" = 0 ]; ok $? "one
 }
 g1b() {
 new "2g: a sub-agent's lock"
-file $A; meta $C; sed -i 's/"source":"vscode"/"source":{"subagent":{"other":"guardian"}}/' "$(S $C)"; turned $C 5; hold w1 $A $C; mail un; B; [ "$(nq $A)" = 1 ] && [ "$(nq $C)" = 0 ]; ok $? "2g: it does not count: the window is not moving"
+file $A; meta $C; sed -i 's/"source":"vscode"/"source":{"subagent":{"other":"guardian"}}/' "$(S $C)"; turned $C 5; hold w1 $A; hold w1 $A $C NOG; mail un; B; [ "$(nq $A)" = 1 ] && [ "$(nq $C)" = 0 ]; ok $? "2g: it does not count: the window is not moving"   # NOG: a reviewer has no reviewer of its own
 }
 g2() {
 new "2g: a window with no turn yet"
