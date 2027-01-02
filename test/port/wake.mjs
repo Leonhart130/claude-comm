@@ -119,6 +119,26 @@ const BIN = { ".comm/bin": { link: join(PKG, "bin") } }
 const BASE = { ...STUBS, ...BIN, "app/.k": "", "web/.k": "", ".kitty/calls": "" }
 /** The judge lets the watch go: what the next step starts may look. */
 const UNWATCH = { do: (D) => rmSync(join(D, ".comm/wake/trying"), { recursive: true, force: true }) }
+/** Two stand-in sessions, the second started by the first, in one window whose shell is the judge: what `--resolve` says of
+ *  each is left in `nested.out`, the pids by name. */
+const NESTED = { do: (D, { line, env }) => {
+	const shell = join(D, ".bin", "claude"), said = join(D, "nested.pid")
+	spawnSync("/bin/ln", ["-sf", "/bin/sh", shell])
+	const outer = spawn(shell, ["-c", '"$0" -c "$1" & wait', shell, `echo $$ > '${said}'; sleep 20; :`], { detached: true, stdio: "ignore", env: { PATH: "/usr/bin:/bin" } })
+	let inner = 0
+	for (let i = 0; i < 600 && !inner; i++) { spawnSync("/bin/sleep", ["0.01"]); try { inner = Number(readFileSync(said, "utf8")) } catch {} }
+	put(D, ".kitty/ls-101.json", [{ id: 1, tabs: [{ id: 2, windows: [{ id: 30, pid: process.pid, in_alternate_screen: true, user_vars: {}, foreground_processes: [{ pid: inner }] }] }] }])
+	const named = (t) => [[inner, "<inner>"], [outer.pid, "<outer>"], [process.pid, "<judge>"]].reduce((out, [pid, name]) => out.replace(new RegExp(`(?<![0-9])${pid}(?![0-9])`, "g"), name), t)
+	let out = inner ? "" : "the inner session did not start\n"
+	for (const pid of [inner, outer.pid]) {
+		const [program, ...rest] = line(["--resolve", String(pid)])
+		const r = spawnSync(program, rest, { cwd: D, env, encoding: "utf8", timeout: 10_000 })
+		out += `${r.status}\n${named(r.stdout ?? "")}${named(r.stderr ?? "")}`
+	}
+	try { process.kill(-outer.pid, "SIGKILL") } catch {}
+	rmSync(said, { force: true })
+	put(D, "nested.out", out)
+} }
 /** A scenario of the command: one stand-in session in app's folder, idle, its window listed, a letter waiting. */
 export const wake = (name, sc) => S(name, {
 	config: CFG, sessions: [{ in: "app", record: idle }], ...sc,
@@ -178,6 +198,7 @@ const SCENARIOS = [
 	wake("the watcher finds a box that answers no key", { files: screens(box({ input: BELL_NARROW.slice(-3) })), steps: [{ args: watch() }] }),
 	wake("the watcher finds somebody typing", { files: screens(TYPED), steps: [{ args: watch() }] }),
 	wake("the watcher rings", { steps: [{ args: watch() }] }),
+	wake("A189: a session a session started has no window of its own", { sessions: [], before: [], steps: [NESTED] }),
 	wake("A62: the turn says which row decided it", { before: [listing(), registered(0, () => [])], steps: [["--resolve", "$P0"], ...DECIDING.flatMap((rows) => [registered(0, rows), ["--resolve", "$P0"]])] }),
 	// ── the arms of test/attack.mjs these carry (p8/arms/P4.tsv): each title says its property ──
 	wake("A98: a paste folded on the input line is neither rung over nor erased", { files: screens(box({ input: ["[Pasted text #1 +12 lines]"] })), watched: false, steps: [ROOT, drained, UNWATCH, watch()] }),
